@@ -234,6 +234,22 @@ pub fn is_mark(c: u32) -> bool {
     matches!(general_category(c), gc::MN | gc::MC | gc::ME)
 }
 
+/// Si `c` puede formar un solo caracter con lo que tiene delante: una marca (no un selector de
+/// variante, que pide otro glifo) o una vocal o final del hangul.
+pub(crate) fn joins_previous(c: char) -> bool {
+    let c = u32::from(c);
+    (0x1160..=0x11FF).contains(&c) || is_mark(c) && !matches!(c, 0x180B..=0x180D | 0x180F | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// `s` compuesto (NFC), si tiene algo que unir y asi cambia.
+pub fn compose(s: &str) -> Option<String> {
+    if s.is_ascii() || !s.chars().skip(1).any(joins_previous) {
+        return None;
+    }
+    let composed: String = rsm_unicode::normalize(s.chars().map(u32::from), true, false).into_iter().filter_map(char::from_u32).collect();
+    (composed != s).then_some(composed)
+}
+
 /// Caracter espejo (Bidi_Mirroring_Glyph).
 pub fn mirror(c: u32) -> Option<u32> {
     tables::MIRRORS.binary_search_by_key(&c, |m| m.0).ok().map(|i| tables::MIRRORS[i].1)

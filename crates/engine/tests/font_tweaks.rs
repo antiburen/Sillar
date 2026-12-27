@@ -356,3 +356,30 @@ fn small_caps_are_made_from_capitals_where_the_font_has_none() {
         "weight small-caps,weight oblique-only small-caps,small-caps,"
     );
 }
+
+/// Lo escrito descompuesto se pinta con el caracter compuesto, y con la cara que lo tenga aunque su
+/// `unicode-range` no tenga las marcas sueltas (css-fonts-4 5.3).
+#[test]
+fn a_decomposed_letter_takes_the_face_that_has_the_composed_one() {
+    let Some(mut t) = page(&format!(
+        "<!DOCTYPE html><style>@font-face{{font-family:V;src:local(Tahoma);unicode-range:U+1EA0-1EF9}}\
+         span{{font:100px V, Times New Roman;white-space:nowrap}} #a,#b{{font-family:Tahoma}}</style>\
+         <span id=a>e\u{301}x</span><br><span id=b>\u{e9}x</span><br>\
+         <span style='color:#000001'>e\u{323}\u{302}</span><script>{BOX}</script>"
+    )) else {
+        return;
+    };
+    assert_eq!(t.js("w('a') === w('b')"), "true");
+    let list = t.paint();
+    let painted: Vec<(String, usize)> = list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            rsm_gfx::Item::Glyphs { font, color, glyphs, .. } if *color == rsm_gfx::Color::rgb(0, 0, 1) => {
+                Some((list.fonts.get(font.0 as usize)?.names().family, glyphs.len()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(painted, [("Tahoma".to_string(), 1)]);
+}

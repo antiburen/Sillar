@@ -524,6 +524,8 @@ impl WebFonts {
             let chars = &mut seen.entry(std::ptr::from_ref(g)).or_insert_with(|| (g, HashSet::new())).1;
             // Un espacio entre palabras tambien se pinta con su cara, como en Chrome.
             chars.extend(text.chars().map(|c| if c.is_ascii_whitespace() { 0x20 } else { u32::from(c) }));
+            // Lo escrito descompuesto puede pintarse con la cara que tiene el compuesto.
+            chars.extend(rsm_text::unicode::compose(text).iter().flat_map(|s| s.chars().map(u32::from)));
         }
     }
 

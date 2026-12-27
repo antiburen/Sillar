@@ -491,10 +491,15 @@ impl TextShaper {
         let relevant = || g.chars().filter(|&c| !unicode::is_default_ignorable(c as u32) && !matches!(c as u32, 0xFE0E | 0xFE0F) && !c.is_control());
         let first = relevant().next();
         let wants_emoji = g.contains('\u{FE0F}') || (is_emoji_presentation(first.unwrap_or(' ') as u32) && !g.contains('\u{FE0E}'));
+        // Escrito descompuesto, vale tambien la cara que tenga el caracter compuesto (css-fonts-4 5.3).
+        let composed = unicode::compose(g);
         let mut covers = |id: u32| -> bool {
             // Fuera de su `unicode-range` una cara no se usa, tenga o no el glifo; y sin mirarlo
             // no hace falta abrirla.
-            if !self.db.face(id).is_some_and(|f| f.tweaks.is_none() || relevant().all(|c| f.in_range(c))) {
+            let face = self.db.face(id);
+            let whole = face.is_some_and(|f| f.tweaks.is_none() || relevant().all(|c| f.in_range(c)));
+            let joined = composed.as_deref().filter(|s| face.is_some_and(|f| f.tweaks.is_none() || s.chars().all(|c| f.in_range(c))));
+            if !whole && joined.is_none() {
                 return false;
             }
             let at = match loaded.iter().position(|l| l.0 == id) {
@@ -504,7 +509,7 @@ impl TextShaper {
                     loaded.len() - 1
                 }
             };
-            loaded[at].1.as_ref().is_some_and(|f| relevant().all(|c| f.has_char(c)))
+            loaded[at].1.as_ref().is_some_and(|f| whole && relevant().all(|c| f.has_char(c)) || joined.is_some_and(|s| s.chars().all(|c| f.has_char(c))))
         };
         if wants_emoji
             && let Some(id) = self.db.match_family("Segoe UI Emoji", &style.query)
@@ -513,8 +518,10 @@ impl TextShaper {
             return Some(id);
         }
         let key = first.unwrap_or(' ');
+        // Una familia repartida por `unicode-range` puede tener el compuesto en otra cara.
+        let other = composed.as_deref().and_then(|s| s.chars().next()).filter(|&c| c != key);
         for set in chain {
-            for &id in set.faces_for(key) {
+            for &id in set.faces_for(key).iter().chain(other.iter().flat_map(|&c| set.faces_for(c))) {
                 if covers(id) {
                     return Some(id);
                 }
@@ -522,10 +529,12 @@ impl TextShaper {
         }
         let Some(first) = first else { return first_face(chain) };
         let lang = style.lang.as_deref();
-        if let Some(id) = self.db.fallback(first, &style.query, lang)
-            && covers(id)
-        {
-            return Some(id);
+        for c in std::iter::once(first).chain(other) {
+            if let Some(id) = self.db.fallback(c, &style.query, lang)
+                && covers(id)
+            {
+                return Some(id);
+            }
         }
         // Al menos el caracter base.
         let usable = || chain.iter().flat_map(|c| c.faces_for(first)).copied().find(|&id| self.db.face(id).is_some_and(|f| f.in_range(first)));

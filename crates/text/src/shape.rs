@@ -297,10 +297,34 @@ fn normalize_marks(info: &mut [GlyphInfo]) {
     }
 }
 
+/// Los caracteres de `text` con su posicion, cada letra unida a sus marcas en el compuesto que la
+/// fuente tenga.
+fn composed_chars(font: &Font, text: &str) -> Vec<(usize, char)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    if text.is_ascii() || !chars.iter().any(|c| unicode::joins_previous(c.1)) {
+        return chars;
+    }
+    let mut out = Vec::with_capacity(chars.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let mut j = i + 1;
+        while j < chars.len() && unicode::joins_previous(chars[j].1) {
+            j += 1;
+        }
+        let (start, end) = (chars[i].0, chars.get(j).map_or(text.len(), |c| c.0));
+        match unicode::compose(&text[start..end]).filter(|s| s.chars().count() < j - i && s.chars().all(|c| font.has_char(c))) {
+            Some(s) => out.extend(s.chars().map(|c| (start, c))),
+            None => out.extend_from_slice(&chars[i..j]),
+        }
+        i = j;
+    }
+    out
+}
+
 /// Da forma a `text` (un tramo ya itemizado). `base` se suma a los clusters.
 pub fn shape(font: &Font, text: &str, base: u32, params: &ShapeParams) -> Vec<ShapedGlyph> {
     let mut info: Vec<GlyphInfo> = Vec::with_capacity(text.len());
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let chars = composed_chars(font, text);
     let mut k = 0;
     while k < chars.len() {
         let (off, ch) = chars[k];

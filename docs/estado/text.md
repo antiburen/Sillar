@@ -19,6 +19,8 @@ No soportado o pendiente:
 - `font-synthesis` gobierna la negrita, la inclinación y las versalitas simuladas. `position` no existe (un valor que la
   nombre se rechaza entero) porque no hay `font-variant-position`. Las versalitas simuladas son las mayúsculas de la
   fuente al 70 %, con el grosor que les queda; las mayúsculas salen como en `text-transform`, sin reglas por idioma.
+- Lo escrito descompuesto (una letra y sus acentos) se compone si la fuente tiene el carácter, y vale para elegirla
+  (css-fonts-4 5.3); no se prueba el prefijo más largo que cubra cada fuente (paso 3).
 - Emoji en formatos `sbix`, `CBDT` y `SVG`; variaciones de COLRv1; `MVAR` y `avar` v2.
 - Con `font-optical-sizing: auto` el eje `opsz` sigue al tamaño de letra; ningún otro eje se ajusta solo.
 - Las genéricas (`sans-serif`, `monospace`...) cambian según el idioma del documento como en Chrome para Windows (árabe,

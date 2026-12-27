@@ -726,6 +726,7 @@ name = "rsm-text"
 version = "0.1.0"
 dependencies = [
  "rsm-codec",
+ "rsm-unicode",
 ]
 
 [[package]]

@@ -53,7 +53,7 @@ crate rsm-image      2  rsm-arch rsm-codec rsm-av1 rsm-vp8 dev:rsm-sys
 crate rsm-idb        1  rsm-codec rsm-store dev:rsm-sys
 # El sistema de archivos privado de cada origen, del lado del navegador.
 crate rsm-opfs       2  rsm-sys rsm-codec rsm-store rsm-files rsm-protocol
-crate rsm-text       1  rsm-codec
+crate rsm-text       1  rsm-codec rsm-unicode
 # Direct3D 11 y DirectComposition (con unsafe).
 crate rsm-sys-gpu     2  rsm-sys rsm-sys-ffi
 crate rsm-webgl-gpu  3  rsm-sys rsm-webgl rsm-sys-gpu
