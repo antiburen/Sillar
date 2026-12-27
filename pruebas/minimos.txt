@@ -91,6 +91,7 @@ crypto-vectores tls-chacha20-poly1305 316
 crypto-vectores tls-ecdsa 2556
 crypto-vectores tls-hkdf 252
 crypto-vectores tls-hmac 522
+crypto-vectores tls-mlkem768 575
 crypto-vectores tls-rsa-pkcs1 2330
 crypto-vectores tls-rsa-pss 785
 crypto-vectores tls-x25519 518

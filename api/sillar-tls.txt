@@ -52,6 +52,7 @@ Error:: fn alert_to_send(&self) -> Option<Alert>
 NamedGroup:: const SECP256R1: NamedGroup = NamedGroup(0x0017)
 NamedGroup:: const SECP384R1: NamedGroup = NamedGroup(0x0018)
 NamedGroup:: const X25519: NamedGroup = NamedGroup(0x001d)
+NamedGroup:: const X25519MLKEM768: NamedGroup = NamedGroup(0x11ec)
 NamedGroup:: fn name(self) -> &'static str
 Stream:: fn socket(&self) -> &TcpStream
 TlsStream:: fn closed_without_notify(&self) -> bool
@@ -143,13 +144,16 @@ server: Faults.double_ccs: bool
 server: Faults.ee_extra: Option<(u16, Vec<u8>)>
 server: Faults.empty_handshake_record: bool
 server: Faults.empty_records: u32
+server: Faults.groups: Option<&'static [u16]>
 server: Faults.hello_suite: Option<u16>
 server: Faults.key_updates: u32
 server: Faults.late_ccs: bool
+server: Faults.mangle_share: Option<fn(&mut Vec<u8>)>
 server: Faults.oversize_record: bool
 server: Faults.request_cert: bool
 server: Faults.retry_group: Option<u16>
 server: Faults.second_retry: bool
+server: Faults.share_group: Option<u16>
 server: Faults.split_ticket_then_close: bool
 server: Faults.staple: Option<Vec<u8>>
 server: Faults.tickets: u32

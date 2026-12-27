@@ -23,6 +23,10 @@ Certificate:: fn signed_by(&self, issuer: &PublicKey) -> bool
 ChaCha20Poly1305:: fn new(key: &[u8; 32]) -> ChaCha20Poly1305
 ChaCha20Poly1305:: fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8], tag: &[u8; 16]) -> bool
 ChaCha20Poly1305:: fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Option<[u8; 16]>
+DecapsKey:: fn as_bytes(&self) -> &[u8; DK_LEN]
+DecapsKey:: fn decapsulate(&self, ct: &[u8]) -> Result<SharedSecret, Error>
+DecapsKey:: fn from_bytes(data: &[u8]) -> Result<DecapsKey, Error>
+DecapsKey:: fn from_seed(seed: &[u8; 64]) -> (DecapsKey, [u8; EK_LEN])
 EcCurve:: const fn size(self) -> usize
 EcdhKey:: fn agree(&self, peer: &[u8]) -> Option<Vec<u8>>
 EcdhKey:: fn curve(&self) -> EcCurve
@@ -58,6 +62,12 @@ Jwk:: fn field_mut(&mut self, name: &str) -> Option<&mut Option<String>>
 Jwk:: fn from_json(data: &[u8]) -> Option<Jwk>
 Jwk:: fn text_len(&self) -> usize
 Jwk:: fn to_json(&self) -> Vec<u8>
+Keccak:: fn absorb(&mut self, data: &[u8])
+Keccak:: fn finish(mut self) -> Xof
+Keccak:: fn sha3_256() -> Keccak
+Keccak:: fn sha3_512() -> Keccak
+Keccak:: fn shake128() -> Keccak
+Keccak:: fn shake256() -> Keccak
 Key:: fn algorithm(&self) -> &KeyAlgorithm
 Key:: fn deserialize(b: &[u8]) -> Option<Key>
 Key:: fn extractable(&self) -> bool
@@ -92,6 +102,7 @@ Sha512:: fn finish_vec(self) -> Vec<u8>
 Sha512:: fn new() -> Sha512
 Sha512:: fn new_384() -> Sha512
 Sha512:: fn update(&mut self, mut data: &[u8])
+SharedSecret:: fn as_bytes(&self) -> &[u8; SS_LEN]
 Usage:: fn from_name(s: &str) -> Option<Usage>
 Usage:: fn name(self) -> &'static str
 Usages:: const fn empty() -> Usages
@@ -110,6 +121,7 @@ X25519Key:: fn agree(&self, peer: &[u8; 32]) -> Option<[u8; 32]>
 X25519Key:: fn from_secret(secret: [u8; 32]) -> X25519Key
 X25519Key:: fn generate() -> Result<X25519Key, Error>
 X25519Key:: fn public(&self) -> [u8; 32]
+Xof:: fn squeeze(&mut self, out: &mut [u8])
 alg: Alg::AesCbc
 alg: Alg::AesCtr
 alg: Alg::AesGcm
@@ -194,17 +206,22 @@ impl Aes
 impl AesGcm
 impl Alg
 impl ChaCha20Poly1305
+impl DecapsKey
 impl Default for Sha256
 impl Default for Sha512
 impl Drop for Aes
 impl Drop for AesGcm
 impl Drop for ChaCha20Poly1305
+impl Drop for DecapsKey
 impl Drop for Jwk
+impl Drop for Keccak
 impl Drop for KeyData
 impl Drop for Normalized
 impl Drop for Sha256
 impl Drop for Sha512
+impl Drop for SharedSecret
 impl Drop for X25519Key
+impl Drop for Xof
 impl EcCurve
 impl EcdhKey
 impl Error
@@ -214,6 +231,7 @@ impl HashKind
 impl Hasher
 impl Hmac
 impl Jwk
+impl Keccak
 impl Key
 impl KeyAlgorithm
 impl KeyType
@@ -222,9 +240,11 @@ impl Poly1305
 impl PublicKey
 impl Sha256
 impl Sha512
+impl SharedSecret
 impl Usage
 impl Usages
 impl X25519Key
+impl Xof
 impl std::fmt::Debug for Key
 impl<'a> Certificate<'a>
 impl<'a> Reader<'a>
@@ -255,6 +275,11 @@ jwk: enum JwkValue<'a>
 jwk: fn b64_decode(s: &str) -> Option<Vec<u8>>
 jwk: fn b64_encode(data: &[u8]) -> String
 jwk: struct Jwk
+keccak: fn sha3_256(parts: &[&[u8]]) -> [u8; 32]
+keccak: fn sha3_512(parts: &[&[u8]]) -> [u8; 64]
+keccak: fn shake256(parts: &[&[u8]], out: &mut [u8])
+keccak: struct Keccak
+keccak: struct Xof
 key: AlgValue::Bytes(Vec<u8>)
 key: AlgValue::Hash(&'static str)
 key: AlgValue::Num(u32)
@@ -285,9 +310,20 @@ key: enum KeyType
 key: enum Usage
 key: struct Key
 key: struct Usages(u16)
+mlkem: const CT_LEN: usize
+mlkem: const DK_LEN: usize
+mlkem: const EK_LEN: usize
+mlkem: const SS_LEN: usize
+mlkem: fn encapsulate(ek: &[u8]) -> Result<([u8; CT_LEN], SharedSecret), Error>
+mlkem: fn encapsulate_with(ek: &[u8], m: &[u8; 32]) -> Result<([u8; CT_LEN], SharedSecret), Error>
+mlkem: fn generate() -> Result<(DecapsKey, [u8; EK_LEN]), Error>
+mlkem: struct DecapsKey(Box<[u8; DK_LEN]>)
+mlkem: struct SharedSecret([u8; SS_LEN])
 mod alg
 mod der
 mod jwk
+mod keccak
+mod mlkem
 mod prim
 mod prim::aes
 mod prim::chacha
