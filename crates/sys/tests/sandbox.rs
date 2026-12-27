@@ -5,7 +5,7 @@
 
 #![cfg(windows)]
 
-use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::ipc::{Channel, Limits, Peer, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::process::{Process, ProcessAccess};
 use sillar_sys::sandbox::{self, SandboxConfig};
 use std::collections::BTreeMap;
@@ -196,7 +196,7 @@ fn sandboxed_child_is_contained() {
     let shm = SharedMemory::create(SHM_LEN).unwrap();
     shm.write(0, b"hola-desde-padre").unwrap();
     shm.atomic_u32(4096).unwrap().store(1, Ordering::Release);
-    let h = shm.share_with(std::os::windows::io::AsHandle::as_handle(&child), SharedAccess::ReadWrite).unwrap();
+    let h = shm.share_with(Peer::process(std::os::windows::io::AsHandle::as_handle(&child)), SharedAccess::ReadWrite).unwrap();
     let sysdir = sillar_sys::system::system_directory().unwrap();
     let params = format!(
         "tcp={}\nudp={}\nsecret={}\nhome={}\nwrite={}\nsysdir={}\nparent={}\nshm={}",

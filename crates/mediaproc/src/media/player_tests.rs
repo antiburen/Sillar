@@ -598,7 +598,7 @@ impl Fake {
                 FromMedia::VideoConfig { width, height, .. } => {
                     assert_eq!((width, height), (320, 180));
                     let mine = sillar_sys::ipc::SharedMemory::create(layout.total_len()).unwrap();
-                    let theirs = mine.share_with(sillar_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
+                    let theirs = mine.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadWrite).unwrap();
                     let theirs = sillar_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), layout.total_len(), SharedAccess::ReadWrite).unwrap();
                     reader = sillar_media::shared::FrameReader::new(Shm(mine), layout);
                     self.tx.send(Cmd::Frames(Shm(theirs), width, height)).unwrap();
@@ -944,7 +944,7 @@ fn whatever_happens_the_clock_goes_on_while_there_is_data() {
 /// Memoria compartida vista desde los dos lados.
 fn pair(len: usize) -> (Shm, Shm) {
     let mine = sillar_sys::ipc::SharedMemory::create(len).unwrap();
-    let theirs = mine.share_with(sillar_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
+    let theirs = mine.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadWrite).unwrap();
     let theirs = sillar_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), len, SharedAccess::ReadWrite).unwrap();
     (Shm(mine), Shm(theirs))
 }

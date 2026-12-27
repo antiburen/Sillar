@@ -60,7 +60,6 @@ use sillar_sys::sandbox::{self, SandboxConfig, SandboxedProcess};
 use sillar_url::{Origin, Site, Url};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
-use std::os::windows::io::AsHandle;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1150,7 +1149,7 @@ impl Processes {
         let Some(h) = self.hosts.get(&p.host) else { return };
         let Some(layout) = SurfaceLayout::new(p.width, p.height) else { return };
         let Ok(shm) = SharedMemory::create(layout.total_len()) else { return };
-        let Ok(handle) = shm.share_with(h.process.as_handle(), SharedAccess::ReadWrite) else { return };
+        let Ok(handle) = shm.share_with(h.process.peer(), SharedAccess::ReadWrite) else { return };
         // Copia del contenido para componer; se conserva lo que ya habia.
         let (w, hgt) = (p.width as usize, p.height as usize);
         let mut data = vec![0u8; w * hgt * 4];

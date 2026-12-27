@@ -166,6 +166,16 @@ impl Pipe {
         self.transfer(w.0.as_raw_handle(), true, buf.as_ptr().cast_mut(), len, timeout)
     }
 
+    /// En Windows un handle se duplica directamente en el otro proceso: nada viaja por delante.
+    pub(super) fn flush(&self, _: &mut Waiter, _: Option<Duration>) -> Result<(), IpcError> {
+        Ok(())
+    }
+
+    /// No hay tramas propias: toda cabecera es la de un mensaje.
+    pub(super) fn own_frame(&self, _: &mut Waiter, _header: u32, _: Option<Duration>) -> Result<bool, IpcError> {
+        Ok(false)
+    }
+
     /// Cancela las operaciones en curso y las que vengan.
     pub(super) fn stop(&self) {
         // SAFETY: `stop` es un evento valido propiedad de `self`.

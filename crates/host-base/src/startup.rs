@@ -32,7 +32,7 @@ pub trait Child {
 
 impl Child for sillar_sys::sandbox::SandboxedProcess {
     fn cpu(&self) -> Option<Duration> {
-        sillar_sys::process::cpu_time(std::os::windows::io::AsHandle::as_handle(self)).ok()
+        self.cpu_time().ok()
     }
     fn exited(&self) -> bool {
         self.wait(Some(Duration::ZERO)).ok().flatten().is_some()

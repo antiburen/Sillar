@@ -11,7 +11,6 @@
 use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedMemory};
 use sillar_sys::process::{self as sp, Process, ProcessAccess};
 use sillar_sys::sandbox::{self, MediaProfile, SandboxConfig};
-use std::os::windows::io::AsHandle;
 use std::time::Duration;
 
 /// Dato que solo tienen los procesos de este binario, en la misma direccion en todos (ASLR
@@ -162,7 +161,7 @@ fn assert_broker_can_manage(label: &str, c: Child) {
     let m = Process::open(c.pid, ProcessAccess::Manage).unwrap_or_else(|e| panic!("{label}: el navegador no gestiona al hijo: {e}"));
     assert!(m.set_background(true).is_ok(), "{label}");
     let shm = SharedMemory::create(4096).unwrap();
-    assert!(shm.share_with(c.proc.as_handle(), SharedAccess::ReadOnly).is_ok(), "{label}: no se duplica memoria compartida al hijo");
+    assert!(shm.share_with(c.proc.peer(), SharedAccess::ReadOnly).is_ok(), "{label}: no se duplica memoria compartida al hijo");
     c.proc.kill().unwrap_or_else(|e| panic!("{label}: el navegador no termina al hijo: {e}"));
     // Sin plazo: quedo en segundo plano, y con el equipo ocupado tarda en tener turno para acabar.
     assert!(c.proc.wait(None).unwrap().is_some(), "{label}: el hijo no termino");

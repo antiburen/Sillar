@@ -237,7 +237,8 @@ impl Channel {
         let w = &mut *lock(&inner.wr);
         let header = (msg.len() as u32).to_le_bytes();
         let t = inner.limits.write_timeout;
-        let r = inner.write_all(w, &header, t).and_then(|()| inner.write_all(w, msg, t));
+        // Delante del mensaje, lo que el sistema tenga que mandar para que se pueda entender.
+        let r = inner.pipe.flush(w, t).and_then(|()| inner.write_all(w, &header, t)).and_then(|()| inner.write_all(w, msg, t));
         if r.is_err() {
             inner.broken.store(true, Ordering::Release);
         }
@@ -253,14 +254,25 @@ impl Channel {
         let w = &mut *lock(&inner.rd);
         let t = inner.limits.read_timeout;
         let mut header = [0u8; HEADER];
-        if let Err((e, got)) = inner.read_exact(w, &mut header, t) {
-            inner.broken.store(true, Ordering::Release);
-            return Err(match e {
-                IpcError::Disconnected if got > 0 => IpcError::Truncated,
-                e => e,
-            });
-        }
-        let len = u32::from_le_bytes(header) as usize;
+        let len = loop {
+            if let Err((e, got)) = inner.read_exact(w, &mut header, t) {
+                inner.broken.store(true, Ordering::Release);
+                return Err(match e {
+                    IpcError::Disconnected if got > 0 => IpcError::Truncated,
+                    e => e,
+                });
+            }
+            let header = u32::from_le_bytes(header);
+            // Las tramas propias del sistema (los descriptores, en Linux) no son mensajes.
+            match inner.pipe.own_frame(w, header, t) {
+                Ok(true) => {}
+                Ok(false) => break header as usize,
+                Err(e) => {
+                    inner.broken.store(true, Ordering::Release);
+                    return Err(e);
+                }
+            }
+        };
         let max = inner.limits.max_message;
         if len > max {
             inner.broken.store(true, Ordering::Release);

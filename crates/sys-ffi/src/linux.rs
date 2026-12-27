@@ -26,8 +26,23 @@ pub const ESRCH: i32 = 3;
 pub const EINTR: i32 = 4;
 pub const POLLIN: i16 = 1;
 pub const POLLOUT: i16 = 4;
+pub const MSG_CTRUNC: c_int = 0x8;
 pub const MSG_DONTWAIT: c_int = 0x40;
 pub const MSG_NOSIGNAL: c_int = 0x4000;
+pub const MSG_CMSG_CLOEXEC: c_int = 0x4000_0000;
+pub const SOL_SOCKET: c_int = 1;
+pub const SCM_RIGHTS: c_int = 1;
+pub const MAP_SHARED: c_int = 0x01;
+pub const MFD_CLOEXEC: c_uint = 0x1;
+pub const MFD_ALLOW_SEALING: c_uint = 0x2;
+pub const MFD_NOEXEC_SEAL: c_uint = 0x8;
+pub const F_ADD_SEALS: c_int = 1033;
+pub const F_GET_SEALS: c_int = 1034;
+pub const F_SEAL_SEAL: c_int = 0x1;
+pub const F_SEAL_SHRINK: c_int = 0x2;
+pub const F_SEAL_GROW: c_int = 0x4;
+pub const F_SEAL_WRITE: c_int = 0x8;
+pub const EINVAL: i32 = 22;
 pub const PRIO_PROCESS: c_int = 0;
 pub const SCHED_IDLE: c_int = 5;
 pub const SCHED_RESET_ON_FORK: c_int = 0x4000_0000;
@@ -87,6 +102,31 @@ pub struct statfs {
     pub rest: [u64; 15],
 }
 
+#[repr(C)]
+pub struct iovec {
+    pub iov_base: *mut c_void,
+    pub iov_len: usize,
+}
+
+/// `struct msghdr` de 64 bits.
+#[repr(C)]
+pub struct msghdr {
+    pub msg_name: *mut c_void,
+    pub msg_namelen: u32,
+    pub msg_iov: *mut iovec,
+    pub msg_iovlen: usize,
+    pub msg_control: *mut c_void,
+    pub msg_controllen: usize,
+    pub msg_flags: c_int,
+}
+
+impl Default for msghdr {
+    fn default() -> Self {
+        let null = std::ptr::null_mut();
+        msghdr { msg_name: null, msg_namelen: 0, msg_iov: std::ptr::null_mut(), msg_iovlen: 0, msg_control: null, msg_controllen: 0, msg_flags: 0 }
+    }
+}
+
 unsafe extern "C" {
     pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
     pub fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
@@ -103,8 +143,12 @@ unsafe extern "C" {
     pub safe fn sched_getscheduler(pid: c_int) -> c_int;
     pub safe fn __errno_location() -> *mut c_int;
     pub fn poll(fds: *mut pollfd, count: u64, timeout_ms: c_int) -> c_int;
-    pub fn recv(fd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
     pub fn send(fd: c_int, buf: *const c_void, len: usize, flags: c_int) -> isize;
+    pub fn sendmsg(fd: c_int, msg: *const msghdr, flags: c_int) -> isize;
+    pub fn recvmsg(fd: c_int, msg: *mut msghdr, flags: c_int) -> isize;
+    pub fn memfd_create(name: *const c_char, flags: c_uint) -> c_int;
+    pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    pub safe fn geteuid() -> u32;
     pub fn localtime_r(time: *const i64, out: *mut tm) -> *mut tm;
     /// Vuelve a mirar la zona puesta (`TZ` y `/etc/localtime`); tiene su propio cerrojo.
     pub safe fn tzset();

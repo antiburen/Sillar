@@ -11,7 +11,17 @@ Prototipo de GPU (`gpu`, sin usar aún por el navegador): dispositivo Direct3D 1
 `d3dcompiler_47.dll`, texturas y superficies de composición compartidas entre procesos y presentación por
 DirectComposition; diseño, tabla de compatibilidad con el sandbox y medidas en `docs/GPU.md`.
 
+En Linux hay canal entre procesos y memoria compartida (`socketpair` y `memfd` sellados; los descriptores viajan solo
+del navegador al hijo), probados contra un otro extremo hostil sin aislar. Todavía no se puede lanzar ningún proceso:
+falta el aislamiento.
+
 No soportado o pendiente:
+- Linux: una región de solo lectura lo es frente a `mmap`, `mprotect` y reabrirla; su dueño (el mismo usuario) aún
+  puede cambiarle el modo con `fchmod`, que tendrá que negar el filtro de llamadas del aislamiento.
+- Linux: el núcleo cuenta por usuario los descriptores enviados y sin recoger, y los compara con el límite de abiertos
+  de quien envía: un hijo que no lee puede impedir compartir con los demás hasta que se le da por perdido. El navegador
+  tendrá que subir ese límite al arrancar.
+- Linux: una región recibida no se puede volver a compartir (en Windows sí); hoy nadie lo hace.
 - Gestos de touchpad de precisión (sin fases ni inercia) y arrastrar y soltar que no sea de archivos.
 - Certificados de cliente, pinning y Certificate Transparency.
 - La renegociación de TLS 1.2 no está probada contra un servidor real.

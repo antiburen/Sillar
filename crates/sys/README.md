@@ -10,8 +10,8 @@ A module that has something of each system is split: `module.rs` holds the inter
 `wait`, `process`, `system`, `time`; `alloc` needs no system of its own). What Linux does not have yet returns an
 "unsupported" error. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
 and `crypto/linux.rs` keeps the few calls other crates still make, which fail) and `sandbox` (nothing passes as
-isolated) has a Linux substitute in `sandbox_linux.rs`; `ipc`, `media`, `net`, `power`, `scratch`, `tls` and `window` only exist on
-Windows for now.
+isolated) has a Linux substitute in `sandbox_linux.rs`; `ipc` works on both (on Linux, a `socketpair` and sealed
+`memfd` regions); `media`, `net`, `power`, `scratch`, `tls` and `window` only exist on Windows for now.
 
 ## Allowed dependencies
 `sillar-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries; the C library on Linux), and
@@ -40,10 +40,15 @@ nothing else.
   can cause undefined behavior with valid Rust arguments.
 - No in-house cryptography (RULES, rule 2).
 - Handles that cross into another process are duplicated with minimal access rights.
+- On Linux, descriptors travel only from the browser to its children: the browser reads without a control buffer, so
+  the kernel installs none that a child sends. What a message carries is a token, never a descriptor number. Every
+  shared region is sealed against resizing; a read-only share is an `O_RDONLY` descriptor of a `0400` file (its owner
+  can still change the mode, which the sandbox has to forbid) and a frozen one is also sealed against writing.
 
 ## How to test
 `cargo test -p sillar-sys` (sandbox, media and audio on the real system; nothing is audible: audio goes to a
-null sink). Not directly in the smoke level: it is covered by `sillar --test processes`.
+null sink). Not directly in the smoke level: it is covered by `sillar --test processes`. On Linux,
+`tests/ipc_hostil.rs` runs the channel and the shared memory against a lying or dying peer (this same binary).
 
 ## Key files
 `src/sandbox.rs`, `src/process.rs` and `src/process/`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
