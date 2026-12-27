@@ -301,6 +301,9 @@ pub fn ejecutar(raiz: &Path, minimos: &Tabla, solo: Option<&str>) -> Ejecucion {
         if !ok {
             eprintln!("{}", cola(&salida));
             e.errores.push(s.nombre.to_string());
+        } else if resultados.iter().any(|(k, v)| minimos.get(k).is_some_and(|m| v < m)) {
+            // Donde se queda corta en otra maquina no se puede repetir a mano.
+            eprintln!("por debajo del minimo:\n{}", cola(&salida));
         }
         e.resultados.extend(resultados);
     }
