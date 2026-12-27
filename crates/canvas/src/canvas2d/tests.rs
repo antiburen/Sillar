@@ -277,3 +277,73 @@ fn write_clips_and_premultiplies() {
         }
     }
 }
+
+/// Las marcas quedan donde las pone el compositor de texto, se pinte con un color, con un
+/// degradado (por contornos) o se mida: `measureText` abarca lo pintado.
+#[test]
+fn marks_are_painted_where_they_are_measured() {
+    use w::CanvasBackend;
+    let kit = CanvasKit::new(Arc::new(FontDb::system(64 << 20)));
+    let (width, height) = (200u32, 120u32);
+    let font = w::FontSpec {
+        families: vec!["sans-serif".into()],
+        size: 40.0,
+        weight: 400.0,
+        italic: false,
+        oblique: false,
+        stretch: 100.0,
+        caps: "normal".into(),
+        letter_spacing: 0.0,
+        word_spacing: 0.0,
+        lang: None,
+    };
+    let black = [0, 0, 0, 255];
+    let colour = w::CanvasPaint::Color(black);
+    let gradient = w::CanvasPaint::Gradient(Arc::new(w::GradientSpec {
+        shape: w::GradientShape::Linear { x0: 0.0, y0: 0.0, x1: 200.0, y1: 0.0 },
+        stops: vec![(0.0, black), (1.0, black)],
+    }));
+    let st = state(&mut Rng(1));
+    let st = w::DrawState {
+        transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        alpha: 1.0,
+        op: w::CompositeOp::SourceOver,
+        shadow: None,
+        filters: Vec::new(),
+        clip: None,
+        ..st
+    };
+    let (x, y) = (30.0, 70.0);
+    // Tonos sobre vocales del tailandes y diacriticos apilados.
+    for text in ["\u{e17}\u{e35}\u{e48}\u{e1b}\u{e39}\u{e49}", "q\u{302}\u{302}j\u{323}", "Ab"] {
+        for paint in [&colour, &gradient] {
+            let mut c = canvas(&kit, width, height, false);
+            c.draw(
+                &st,
+                w::DrawOp::Text {
+                    text,
+                    font: &font,
+                    x,
+                    y,
+                    max_width: None,
+                    anchor: w::TextAnchor::Left,
+                    baseline: w::TextBaseline::Alphabetic,
+                    rtl: false,
+                    paint,
+                    stroke: None,
+                },
+            );
+            let m = c.measure_text(text, &font);
+            let data = &c.image.as_ref().unwrap().data;
+            let painted: Vec<u32> = (0..height).filter(|row| (0..width).any(|col| data[((row * width + col) * 4 + 3) as usize] > 128)).collect();
+            let (Some(&top), Some(&bottom)) = (painted.first(), painted.last()) else {
+                continue;
+            };
+            let (wanted_top, wanted_bottom) = (y - m.actual_ascent, y + m.actual_descent);
+            assert!(
+                (top as f32 - wanted_top).abs() <= 2.0 && (bottom as f32 + 1.0 - wanted_bottom).abs() <= 2.0,
+                "{text:?}: pintado de {top} a {bottom}, medido de {wanted_top} a {wanted_bottom}"
+            );
+        }
+    }
+}

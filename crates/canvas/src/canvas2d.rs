@@ -430,7 +430,7 @@ fn text_outline(laid: &Laid, embolden: bool) -> Path {
         for g in &run.glyphs {
             let skew = if run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
             for dx in rsm_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size) {
-                let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset + dx, y: -g.y_offset, skew };
+                let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset + dx, y: g.y_offset, skew };
                 run.font.outline(g.id, &mut sink);
             }
             x += g.x_advance;
@@ -1070,8 +1070,9 @@ impl w::CanvasBackend for GfxCanvas {
                 if let Some(bb) = run.font.glyph_bbox(g.id) {
                     l = l.min(x + g.x_offset + bb.x_min * scale);
                     r = r.max(x + g.x_offset + bb.x_max * scale);
-                    top = top.max(bb.y_max * scale + g.y_offset);
-                    bottom = bottom.min(bb.y_min * scale + g.y_offset);
+                    // `y_offset` va hacia abajo; la caja de la fuente, hacia arriba.
+                    top = top.max(bb.y_max * scale - g.y_offset);
+                    bottom = bottom.min(bb.y_min * scale - g.y_offset);
                 }
                 x += g.x_advance;
             }
