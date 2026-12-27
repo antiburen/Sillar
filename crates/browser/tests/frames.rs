@@ -1417,6 +1417,96 @@ fn what_was_taken_from_an_initial_document_reads_nothing_of_another_origin() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Carga en la pestana `tab` el `about:blank` que se queda con el documento ya creado de la
+/// ventana que acaba de darlo.
+fn adopting_tab(p: &mut Processes, net: &NetContext, seen: &mut Seen, origin: &str, tab: u64) -> Tab {
+    let (window, nav) = asks_blank(p, seen);
+    seen.events.clear();
+    p.bind_window(window, tab);
+    let key = SiteKey::for_url(&Url::parse(origin).unwrap(), true);
+    let page = p.create_page(PageOptions { key: key.clone(), net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true }).unwrap();
+    p.tab_page(tab, page);
+    let (head, body, _) = net.client.fetch(Request::navigate(nav.url.clone())).collect().unwrap();
+    p.set_inherited(page, nav.inherited.clone());
+    let doc = p.load_document(page, &head, String::new(), 1).unwrap();
+    assert!(p.document_data(page, doc, &body));
+    p.document_end(page, doc, None);
+    Tab { id: tab, page: Some((page, key)) }
+}
+
+/// En una ventana que se abrio yendo a una direccion, el primer documento, si es del origen de su
+/// `about:blank` inicial, va en la misma `Window` (HTML, "create and initialize a Document
+/// object") y encuentra los oyentes, los `on*` y las propiedades que se le pusieron; no uno de
+/// otro origen, ni uno que llegue despues, ni tras `document.write`. En una que nacio en blanco no
+/// se conserva nada, como en Chrome y Firefox (whatwg/html#3267).
+#[test]
+fn only_a_window_opened_with_an_address_keeps_what_its_initial_document_put_on_it() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><script>
+        let got = [];
+        onmessage = e => { got.push(e.data); if (/^(dos|tres)/.test(e.data)) document.title = `llegado ${got.join()}`; };
+        function put(w) {
+            w.mark = 7;
+            w.addEventListener('load', () => got.push(`oyente ${w.mark}`));
+            w.onload = () => got.push(`onload ${w.document.URL.slice(-4)}`);
+        }
+        const w = window.open('/dos');
+        put(w);
+        </script>",
+    );
+    let says = |name: &str| format!("addEventListener('load', () => opener.postMessage(`{name} ${{seen}}`, '*'));");
+    for (path, name) in [("/dos", "dos"), ("/tres", "tres")] {
+        a.page(path, &format!("<!DOCTYPE html><script>const seen = window.mark; {}</script>", says(name)));
+    }
+    b.page("/otro", &format!("<!DOCTYPE html><script>opener.postMessage(`otro ${{window.mark}}`, '*'); location.replace('{}');</script>", a.url("/tres")));
+
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    let opener = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let url = opened(&mut p, &mut seen, 2);
+    let mut tab = Tab { id: 2, page: None };
+    tab.go(&mut p, &net, &url);
+    assert_eq!(title_starting(&mut p, &mut seen, "llegado"), "llegado oyente 7,onload /dos,dos 7", "{:#?}", p.console(1));
+
+    // El que llega despues del primero ya tiene la suya.
+    seen.titles.clear();
+    seen.events.clear();
+    p.test_eval(opener, "got = []; w.mark = 9; w.location = '/tres';");
+    let url = opened(&mut p, &mut seen, 2);
+    tab.go(&mut p, &net, &url);
+    assert_eq!(title_starting(&mut p, &mut seen, "llegado"), "llegado tres undefined", "{:#?}", p.console(1));
+
+    // En blanco: ni las propiedades ni sus `load` llegan a la pagina nueva.
+    seen.titles.clear();
+    seen.events.clear();
+    p.test_eval(opener, "got = []; const blank = window.open(); put(blank); blank.location = '/dos';");
+    let mut tab = adopting_tab(&mut p, &net, &mut seen, &a.url("/"), 3);
+    let url = tab.asks(&mut p, &mut seen);
+    tab.go(&mut p, &net, &url);
+    assert_eq!(title_starting(&mut p, &mut seen, "llegado"), "llegado dos undefined", "{:#?}", p.console(1));
+
+    // Otro origen, y despues uno del mismo que quien la abrio.
+    seen.titles.clear();
+    seen.events.clear();
+    p.test_eval(opener, &format!("got = []; put(window.open('{}'));", b.url("/otro")));
+    let url = opened(&mut p, &mut seen, 4);
+    let mut tab = Tab { id: 4, page: None };
+    tab.go(&mut p, &net, &url);
+    let url = tab.asks(&mut p, &mut seen);
+    tab.go(&mut p, &net, &url);
+    assert_eq!(title_starting(&mut p, &mut seen, "llegado"), "llegado otro undefined,tres undefined", "{:#?}", p.console(1));
+
+    // `document.write` lo hace dejar de ser el inicial.
+    seen.titles.clear();
+    seen.events.clear();
+    p.test_eval(opener, "got = []; const written = window.open('/dos?escrita'); put(written); written.document.write('x'); written.document.close();");
+    let url = opened(&mut p, &mut seen, 5);
+    Tab { id: 5, page: None }.go(&mut p, &net, &url);
+    assert_eq!(title_starting(&mut p, &mut seen, "llegado"), "llegado dos undefined", "{:#?}", p.console(1));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {

@@ -7,7 +7,7 @@ use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::shadow::Seen;
 use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value, ValueType};
+use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value, ValueType};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -1705,6 +1705,51 @@ fn unwatch_devices(cx: &Cx, key: u64) {
     if key == 0 && cx.host().devices() {
         (crate::areas::areas().device_unlisten)(cx);
     }
+}
+
+/// Los oyentes de la ventana, en su orden y cada uno con su funcion (la de un `on*`, la que se
+/// puso), para pasarlos a la de otro documento del mismo origen. Los de un atributo son de su
+/// documento y se quedan.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn window_listeners(cx: &Cx, rt: &mut Runtime) -> Res<Vec<(Listener, Rooted)>> {
+    let list = cx.s.borrow().listeners.get(&0).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    if list.is_empty() {
+        return Ok(out);
+    }
+    let g = rt.global_object();
+    let (on, added) = (handler_store(cx, rt, g)?, cx.slot_obj(rt, g, slot::LISTENERS)?);
+    for l in list {
+        let f = if l.handler { get(cx, rt, on, &l.ty)? } else { listener_fn(cx, rt, added, l.id)? };
+        if f.is_object() {
+            out.push((l, rt.root(f)));
+        }
+    }
+    Ok(out)
+}
+
+/// Pone en la ventana los que dio [`window_listeners`] en otra.
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn add_window_listeners(cx: &Cx, rt: &mut Runtime, from: Vec<(Listener, Rooted)>) -> Res<()> {
+    let g = rt.global_object();
+    for (l, f) in from {
+        let f = f.get(rt);
+        if l.handler {
+            let on = handler_store(cx, rt, g)?;
+            define(cx, rt, on, &l.ty, f)?;
+            ensure_handler_listener(cx, rt, 0, &l.ty)?;
+        } else {
+            let id = {
+                let mut s = cx.s.borrow_mut();
+                s.listener_serial += 1;
+                s.listener_serial
+            };
+            let added = cx.slot_obj(rt, g, slot::LISTENERS)?;
+            define(cx, rt, added, &id.to_string(), f)?;
+            cx.s.borrow_mut().listeners.entry(0).or_default().push(Listener { id, removed: Rc::new(Cell::new(false)), ..l });
+        }
+    }
+    Ok(())
 }
 
 /// La ventana tiene algun oyente de `ty`.

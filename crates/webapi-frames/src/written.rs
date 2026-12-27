@@ -34,6 +34,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
             return Ok(true);
         }
     }
+    crate::carry::opened(cx);
     events::erase_listeners(cx, rt)?;
     rsm_webapi_core::domcore::clear_document(cx, rt)?;
     cx.page.borrow_mut().frame.loaded.clear();

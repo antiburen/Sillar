@@ -96,9 +96,21 @@ pub struct Agent {
     /// El valor de terminacion del runtime, para instalar las demas ventanas.
     terminate: Value,
     heap: usize,
+    /// La pagina cuyo proximo documento sigue a su `about:blank` inicial.
+    after_initial: Option<u32>,
 }
 
 impl Agent {
+    /// Lo que dice el navegador del proximo documento de `page`: si es el primero despues de su
+    /// `about:blank` inicial, del que entonces toma lo que tenia la ventana.
+    pub fn follows_initial(&mut self, page: u32, yes: bool) {
+        if yes {
+            self.after_initial = Some(page);
+        } else if self.after_initial == Some(page) {
+            self.after_initial = None;
+        }
+    }
+
     /// Documentos vivos del agente.
     pub fn documents(&self) -> usize {
         self.registry.live().len()
@@ -259,7 +271,7 @@ impl Window {
         let registry = Rc::new(rsm_webapi_core::agent::Registry::default());
         registry.join(page, &self.cx);
         self.seen = (rt.gc_count(), rt.memory_usage());
-        Some(Agent { rt: Some(rt), registry, terminate: self.cx.hp().terminate, heap: self.heap })
+        Some(Agent { rt: Some(rt), registry, terminate: self.cx.hp().terminate, heap: self.heap, after_initial: None })
     }
 
     /// Como [`Window::with_parser`], para otro documento de `agent`: en un realm nuevo de su
@@ -294,6 +306,11 @@ impl Window {
         if let Err(e) = w.hide_unsupported() {
             agent.rt = w.rt.0.take();
             return Err(e);
+        }
+        if agent.after_initial.take_if(|p| *p == page).is_some()
+            && let Some(rt) = w.rt.0.as_deref_mut()
+        {
+            rsm_webapi_frames::carry::give_to(&agent.registry, rt, page, &w.cx);
         }
         Ok(Ok(w))
     }

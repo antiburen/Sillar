@@ -1393,6 +1393,7 @@ impl Processes {
             return None;
         }
         // Cualquier otro documento deja el que se creo para ella sin pagina.
+        let follows = self.follows_initial_document(page);
         let adoption = self.take_adoption(page, inherited.as_ref());
         let doc = self.next_doc;
         self.next_doc += 1;
@@ -1511,8 +1512,8 @@ impl Processes {
         }
         self.note_data_blocked(page, &context);
         let _ = self.send_page(page, context);
-        if let Some((opener, key)) = adoption {
-            let _ = self.send_page(page, ToRenderer::AdoptPopup { page, doc, opener, key });
+        if adoption.is_some() || (follows && !pdf) {
+            let _ = self.send_page(page, ToRenderer::AdoptPopup { page, doc, from: adoption });
         }
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
         self.tell_members(page, true);

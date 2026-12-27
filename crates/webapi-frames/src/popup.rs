@@ -131,6 +131,10 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
     // Su `opener` es la ventana de verdad de quien la abrio, no una vista.
     let opener = in_realm(rt, realm, |rt| rt.root(mine));
     crate::frames::remember(&c, WindowRef::Opener, opener);
+    // Lo que tenga de mas desde ahora pasa a la del documento que llegue (ver `carry`).
+    if d.loads {
+        in_realm(rt, realm, |rt| crate::carry::born(&c, rt));
+    }
     with(cx, |s| s.windows.popups.woken.push((key, c)));
     if !d.loads {
         cx.host().window_op(WindowOp::Materialize(key));
@@ -167,8 +171,12 @@ pub fn abandon(cx: &Cx, rt: &mut Runtime, key: u32) {
     // Lo que se guardo de el ya no alcanza a la ventana, que puede pasar a ser de otro origen.
     c.page.borrow_mut().stand_in = None;
     let Some(realm) = c.realm.get() else { return };
-    if let (Some(window), Some(mine)) = (rt.realm_global(realm), cx.realm.get()) {
-        crate::identity::show(cx, mine, rt, WindowRef::Popup(key), window);
+    let r = WindowRef::Popup(key);
+    if let Some(mine) = cx.realm.get() {
+        crate::carry::take_from(&c, rt, cx, mine, &r);
+        if let Some(window) = rt.realm_global(realm) {
+            crate::identity::show(cx, mine, rt, r, window);
+        }
     }
     rt.remove_realm(realm);
 }

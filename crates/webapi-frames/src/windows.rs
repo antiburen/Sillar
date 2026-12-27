@@ -44,6 +44,7 @@ pub(crate) struct WindowsState {
     unblocked: bool,
     /// Los documentos iniciales de las emergentes en blanco.
     pub popups: crate::popup::Popups,
+    pub carry: crate::carry::Carry,
 }
 
 pub(crate) fn is_closed(cx: &Cx, r: &WindowRef) -> bool {
@@ -119,6 +120,7 @@ pub fn state(cx: &Cx, s: WindowState) {
         }
         WindowState::Closed(WindowRef::Opener) => with(cx, |s| s.windows.opener = false),
         WindowState::Closed(r) => {
+            crate::carry::forget(cx, &r);
             set_address(cx, r.clone(), "");
             mark_closed(cx, r)
         }

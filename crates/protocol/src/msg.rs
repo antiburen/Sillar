@@ -43,9 +43,11 @@ wire_enum! {
         /// `visible`: tiene fotogramas. `background`: su pestana no se ve.
         CreatePage = 2 { page: PageId, width: u32, height: u32, scale: f32, zoom: f32, visible: bool, background: bool },
         ClosePage = 3 { page: PageId },
-        /// Precede al `LoadDocument` de un `about:blank` cuyo documento ya creo el de la pagina
-        /// `opener`, del mismo agente, para la emergente que llama `key`: se lo queda `page`.
-        AdoptPopup = 38 { page: PageId, doc: DocumentId, opener: PageId, key: u32 },
+        /// Precede al `LoadDocument` del documento de una emergente que sigue a un `about:blank`
+        /// inicial ya creado. Con `from` (pagina que lo creo, del mismo agente, y clave de la
+        /// emergente) es ese mismo `about:blank`: se lo queda `page`. Sin el, es el primero de una
+        /// que se abrio yendo a una direccion: si es del origen del inicial, toma lo que este tenia.
+        AdoptPopup = 38 { page: PageId, doc: DocumentId, from: Option<(PageId, u32)> },
         /// El navegador deja atras la pagina (se cierra o el usuario se va a otra): el script que
         /// este corriendo en ella, si sigue dentro de `after_ms`, se corta. Sus oyentes de salida
         /// corren despues con su tope de siempre. Va antes de lo que la retira.

@@ -46,8 +46,8 @@ pub(super) struct Claim {
     pub script: Option<(u64, u64, bool)>,
     /// (documento, origen) de un marco o de un `about:blank`: el que no sale de su URL.
     pub origin: Option<(u64, String)>,
-    /// (documento, pagina que lo creo, clave) del `about:blank` de una emergente ya creado.
-    pub adopt: Option<(u64, PageId, u32)>,
+    /// (documento, lo que trae `AdoptPopup`) del que sigue al inicial de una emergente.
+    pub adopt: Option<(u64, Option<(PageId, u32)>)>,
 }
 
 impl Process {
@@ -64,16 +64,16 @@ impl Process {
         let Some(origin) = Url::parse(&from).ok().map(|u| u.origin()).filter(|o| !o.is_opaque()) else { return };
         p.member = Some(Membership { id, origin, isolated });
         self.enter_agent(page);
-        if let Some((_, opener, key)) = claim.adopt.filter(|a| a.0 == doc) {
-            self.adopt_popup(page, opener, key);
-        }
+        self.adopt_popup(page, claim.adopt.filter(|a| a.0 == doc).map(|a| a.1));
     }
 
-    /// Da a `page` el documento que el de `opener` creo para la emergente `key`, si las dos son
-    /// del mismo agente. Si no, carga uno nuevo.
-    fn adopt_popup(&mut self, page: PageId, opener: PageId, key: u32) {
-        let shared = |g: &&mut Group| g.members.contains(&page) && g.members.contains(&opener);
-        let Some(agent) = self.agents.iter_mut().find(shared).and_then(|g| g.agent.as_mut()) else { return };
+    /// Lo que el documento de `page` toma del inicial de su emergente (ver `AdoptPopup`). El que
+    /// creo otra pagina se le da si las dos son del mismo agente; si no, carga uno nuevo.
+    fn adopt_popup(&mut self, page: PageId, from: Option<Option<(PageId, u32)>>) {
+        let Some(group) = self.agents.iter_mut().find(|g| g.members.contains(&page)) else { return };
+        let Some(agent) = group.agent.as_mut() else { return };
+        agent.follows_initial(page, from == Some(None));
+        let Some((opener, key)) = from.flatten().filter(|f| group.members.contains(&f.0)) else { return };
         let Some(services) = self.pages.get_mut(&page).and_then(|p| p.engine.script_services()) else { return };
         let Some(popup) = self.pages.get_mut(&opener).and_then(|o| o.engine.take_popup(agent, key, page, services)) else { return };
         if let Some(p) = self.pages.get_mut(&page) {

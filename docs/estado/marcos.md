@@ -275,8 +275,6 @@ pestaña carga otra cosa antes (la lleva allí el usuario, por ejemplo), el docu
 sigue en `false` y `w` pasa a ser la ventana con lo que llegue. Lo que navegue desde él sustituye su entrada del historial.
 
 Desviaciones conocidas de ese documento inicial:
-- Al llegar el primer documento del mismo origen la norma reutiliza su `Window`; aquí es otro: lo puesto en él (`w.foo = 1`)
-  se pierde. Las referencias a la ventana (`w`) siguen valiendo.
 - Mientras no tiene página no hay `sessionStorage` (`SecurityError`), `history.length` es 1 y un permiso que pida se da por
   denegado.
 - Tras `w.location = url` sin haberla mirado antes, `w.document` da `SecurityError` (Chrome da el inicial hasta que llega la otra).
@@ -286,6 +284,21 @@ que se abre hasta que llega esa dirección. Vive en quien la abrió: la pestaña
 `w.location` (leer y navegar), `w.document`, `w.opener = null`, `w.close()`, `w.focus()` y añadir propiedades u oyentes funcionan.
 Cuando llega el documento (o el usuario lleva la pestaña a otra parte) se retira: `w` pasa a ser la ventana con lo que llegue, y lo
 que se guardara del inicial ya no alcanza a la ventana. Con una descarga o un 204 no llega ninguno y se queda.
+
+El primero que llega del mismo origen va en la `Window` del inicial (HTML, «create and initialize a Document object»):
+encuentra los oyentes de la ventana, sus `on*` y las propiedades que se le añadieron, y esos `load` se llaman. No los de otro
+origen (también tras una redirección o con `sandbox` en su CSP), ni los que lleguen después, ni si antes se hizo
+`document.write` en el inicial. Se quedan atrás lo cambiado en los intrínsecos, los `let`/`const`, lo puesto sobre un nombre
+que la ventana ya tenía y el `signal` de un oyente.
+
+**A propósito, distinto de la norma: las que nacen en blanco no conservan la `Window`** (`window.open()`, `'about:blank'`, un
+`<iframe>` sin `src` o con `about:blank`). Las referencias (`w`) siguen valiendo, pero la página que llega no encuentra lo que
+se le puso ni se llaman sus `onload`/`load`. La norma, en «create and initialize a Document object», reutiliza la `Window`
+siempre que el documento activo sea el `about:blank` inicial y del mismo origen. Medido en Chrome 159 y Firefox 162 sin
+ventana, en 127.0.0.1: ninguno la conserva en esos casos (tampoco al rato, con `location.replace` ni por su nombre) y los dos
+la conservan si la ventana se abrió ya con una dirección. Es la cuestión abierta whatwg/html#3267, y lo que pide WPT
+`window-reuse.tentative.html`. Seguir la letra haría además que un `onload` puesto para escribir «cargando» machacara la
+página de destino.
 
 Desviaciones conocidas de ese:
 - Lo que se escriba en él no se ve en la pestaña, y lo que pida (imágenes, `fetch`, `w.open`, enviar un formulario) no sale.

@@ -759,6 +759,13 @@ impl Processes {
         out.push(PageEvent::Window { page, window, nav: Some(nav), features: None });
     }
 
+    /// El proximo documento de `page` es el primero de una ventana que se abrio yendo a una
+    /// direccion, cuyo `about:blank` inicial tiene quien la abrio.
+    pub(crate) fn follows_initial_document(&self, page: PageId) -> bool {
+        let own = self.window_of(page).and_then(|w| self.windows.all.get(&w));
+        own.and_then(|w| w.asleep.as_ref()).is_some_and(|a| !crate::Inherited::is_blank(&a.url))
+    }
+
     /// El documento ya creado que le toca a la pagina `page`, que carga uno con lo heredado
     /// `loads`: (pagina que lo tiene, clave). Se da una vez, y solo si quien lo creo sigue ahi.
     pub(crate) fn take_adoption(&mut self, page: PageId, loads: Option<&std::sync::Arc<crate::Inherited>>) -> Option<(PageId, u32)> {
