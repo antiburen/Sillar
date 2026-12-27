@@ -9,7 +9,8 @@
 #![allow(clippy::wrong_self_convention, clippy::should_implement_trait, clippy::new_without_default)]
 
 // Modulos de rsm-js-base con sus rutas de siempre (`crate::value`...).
-use rsm_js_base::{bigint, numconv, strings, unicode, value};
+use rsm_js_base::{bigint, numconv, strings, value};
+use rsm_unicode as unicode;
 
 #[doc(hidden)]
 pub mod ast;

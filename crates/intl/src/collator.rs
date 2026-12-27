@@ -4,7 +4,7 @@
 
 use crate::data;
 use rsm_js_base::strings::{Str, View};
-use rsm_js_base::unicode;
+use rsm_unicode as unicode;
 use std::cmp::Ordering;
 
 pub struct Collator {

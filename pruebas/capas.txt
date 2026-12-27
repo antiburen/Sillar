@@ -22,8 +22,10 @@ crate rsm-url        0  dev:rsm-sys
 crate rsm-encoding   0  dev:rsm-sys
 crate rsm-dom        0
 crate rsm-js-base    0
+# Propiedades Unicode y normalizacion, sin nada del motor.
+crate rsm-unicode    0
 # Datos y algoritmos de Intl: nada del motor (una capa por debajo de rsm-js, que es quien los usa).
-crate rsm-intl       1  rsm-js-base
+crate rsm-intl       1  rsm-js-base rsm-unicode
 crate rsm-temporal   0
 crate rsm-media      0
 crate rsm-webaudio   0
@@ -65,7 +67,7 @@ crate rsm-capture    3  rsm-sys rsm-sys-capture rsm-media rsm-protocol dev:rsm-c
 crate rsm-sw         2  rsm-idb rsm-url
 crate rsm-cache      3  rsm-sys rsm-url rsm-idb rsm-cache-wire rsm-protocol
 crate rsm-profile    2  rsm-sys rsm-url rsm-protocol
-crate rsm-js-syntax  1  rsm-js-base
+crate rsm-js-syntax  1  rsm-js-base rsm-unicode
 crate rsm-wasm       3  rsm-shmem
 
 # Capa 2: cascada, pintura, compilador de JS y TLS.
@@ -82,7 +84,7 @@ crate rsm-js-compiler 2 rsm-js-base rsm-js-syntax
 crate rsm-gpuhost    5  rsm-sys rsm-protocol rsm-gpuproc rsm-webgl rsm-host-base rsm-sys-gpu
 crate rsm-net        4  rsm-sys rsm-codec rsm-url rsm-tls rsm-idb dev:rsm-net
 crate rsm-layout     3  rsm-dom rsm-css rsm-text dev:rsm-sys
-crate rsm-js         3  rsm-js-base rsm-js-syntax rsm-js-compiler rsm-shmem rsm-temporal rsm-intl dev:rsm-sys
+crate rsm-js         3  rsm-js-base rsm-unicode rsm-js-syntax rsm-js-compiler rsm-shmem rsm-temporal rsm-intl dev:rsm-sys
 crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl rsm-arch
 # Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: rsm-codec y rsm-sys (CNG,
 # cifrado) en F1; rsm-image, rsm-text y rsm-gfx en F2 (docs/estado/pdf.md).

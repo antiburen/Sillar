@@ -4,7 +4,7 @@ The data and algorithms behind `Intl` (ECMA-402) that know nothing about the Jav
 only keeps the `Intl.*` objects.
 
 ## Allowed dependencies
-`rsm-js-base` (its strings and Unicode tables). Never the runtime.
+`rsm-js-base` (its strings) and `rsm-unicode`. Never the runtime.
 
 ## Public interface
 - `data`: the CLDR and UCD tables in `data/intl.bin`, read in place.

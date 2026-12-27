@@ -36,7 +36,7 @@ binario-crate rsm-html 208155
 binario-crate rsm-idb 283940
 binario-crate rsm-image 261537
 binario-crate rsm-js 1608939
-binario-crate rsm-js-base 71509
+binario-crate rsm-js-base 82996
 binario-crate rsm-js-compiler 147946
 binario-crate rsm-js-syntax 234028
 binario-crate rsm-layout 553976
@@ -58,6 +58,7 @@ binario-crate rsm-sw 179872
 binario-crate rsm-sys 343399
 binario-crate rsm-text 384261
 binario-crate rsm-tls 66616
+binario-crate rsm-unicode 10850
 binario-crate rsm-url 78206
 binario-crate rsm-vp8 77000
 binario-crate rsm-wasm 352229

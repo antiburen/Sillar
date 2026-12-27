@@ -31,6 +31,7 @@ rsm-av1 = { path = "crates/av1" }
 rsm-vp8 = { path = "crates/vp8" }
 rsm-codecs = { path = "crates/codecs" }
 rsm-opus = { path = "crates/opus" }
+rsm-unicode = { path = "crates/unicode" }
 rsm-url = { path = "crates/url" }
 rsm-encoding = { path = "crates/encoding" }
 rsm-net = { path = "crates/net" }

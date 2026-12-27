@@ -284,12 +284,13 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | selectors | css-syntax, dom | Level 4 selectors: parsing, specificity and matching against the DOM |
 | css-values | css-syntax | values, `calc()`, colors, property table, shorthands, declarations, `@media` |
 | css | css-syntax, selectors, css-values, dom | facade: stylesheets, cascade, computed styles, invalidation; re-exports the interface of the previous three |
-| js-base | - | JS engine base: 8-byte value, strings, number-text conversion, BigInt, Unicode tables |
-| js-syntax | js-base | JS engine front end: lexer, AST, parser with early errors, regular expressions |
+| unicode | - | Unicode properties and normalization, without anything of the engine |
+| js-base | - | JS engine base: 8-byte value, strings, number-text conversion, BigInt |
+| js-syntax | js-base, unicode | JS engine front end: lexer, AST, parser with early errors, regular expressions |
 | js-compiler | js-base, js-syntax | JS engine compiler: AST to bytecode, scopes and captures |
 | temporal | - | `Temporal` without the engine: parsing, exact time arithmetic, calendars and the classes the script sees |
-| intl | js-base | the data and algorithms of `Intl` without the engine: CLDR and UCD tables, language tags, collation, plural rules, segmentation, number and date formatting |
-| js | js-base, js-syntax, js-compiler, intl, shmem, temporal | VM, GC, builtins, the `Intl` objects and modules, without knowing about the DOM; re-exports `Value` from js-base |
+| intl | js-base, unicode | the data and algorithms of `Intl` without the engine: CLDR and UCD tables, language tags, collation, plural rules, segmentation, number and date formatting |
+| js | js-base, unicode, js-syntax, js-compiler, intl, shmem, temporal | VM, GC, builtins, the `Intl` objects and modules, without knowing about the DOM; re-exports `Value` from js-base |
 | wasm | shmem | WebAssembly: decoder, validator and interpreter (no JIT), store and instantiation |
 | webapi-wasm | wasm, js, webapi-core | WebAssembly JS API (web API area) |
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |

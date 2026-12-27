@@ -432,6 +432,7 @@ name = "rsm-intl"
 version = "0.1.0"
 dependencies = [
  "rsm-js-base",
+ "rsm-unicode",
 ]
 
 [[package]]
@@ -445,6 +446,7 @@ dependencies = [
  "rsm-shmem",
  "rsm-sys",
  "rsm-temporal",
+ "rsm-unicode",
 ]
 
 [[package]]
@@ -464,6 +466,7 @@ name = "rsm-js-syntax"
 version = "0.1.0"
 dependencies = [
  "rsm-js-base",
+ "rsm-unicode",
 ]
 
 [[package]]
@@ -732,6 +735,10 @@ dependencies = [
  "rsm-crypto",
  "rsm-sys",
 ]
+
+[[package]]
+name = "rsm-unicode"
+version = "0.1.0"
 
 [[package]]
 name = "rsm-url"

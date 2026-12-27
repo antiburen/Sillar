@@ -1,5 +1,5 @@
 //! Base del motor JavaScript: el valor de 8 bytes y sus identificadores, cadenas, conversion
-//! entre numeros y texto, enteros grandes y tablas de Unicode. No depende de nada.
+//! entre numeros y texto y enteros grandes. No depende de nada.
 //!
 //! Interno de rsm-js: los integradores usan `rsm-js`, que reexporta [`value::Value`].
 #![forbid(unsafe_code)]
@@ -17,8 +17,5 @@ pub mod numconv;
 mod shortest;
 #[doc(hidden)]
 pub mod strings;
-#[doc(hidden)]
-pub mod unicode;
-mod unicode_data;
 #[doc(hidden)]
 pub mod value;

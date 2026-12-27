@@ -1,0 +1,10 @@
+[package]
+name = "rsm-unicode"
+description = "Propiedades Unicode y normalizacion"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

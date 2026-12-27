@@ -7,7 +7,7 @@
 
 use crate::data;
 use rsm_js_base::strings::View;
-use rsm_js_base::unicode;
+use rsm_unicode as unicode;
 
 // Valores de las tablas (los mismos indices que en el generador).
 mod g {

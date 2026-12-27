@@ -2,7 +2,7 @@
 
 use crate::unicode_data::*;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub const CATS: [(&str, &str); 30] = [
     ("Lu", "Uppercase_Letter"),
     ("Ll", "Lowercase_Letter"),
@@ -45,16 +45,16 @@ fn category(c: u32) -> u32 {
     lookup(CATEGORIES, 5, c)
 }
 /// Letra (categoria L*).
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub fn is_letter(c: u32) -> bool {
     matches!(category(c), 0..=4)
 }
 /// L* y Nl, mas Other_ID_Start.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub fn is_id_start(c: u32) -> bool {
     matches!(category(c), 0..=4 | 9) && c != 0x2E2F || matches!(c, 0x2118 | 0x212E | 0x309B | 0x309C | 0x1885 | 0x1886)
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub fn is_id_continue(c: u32) -> bool {
     is_id_start(c) || matches!(category(c), 5 | 6 | 8 | 11) || matches!(c, 0xB7 | 0x387 | 0x1369..=0x1371 | 0x19DA | 0x30FB | 0xFF65)
 }
@@ -120,7 +120,7 @@ const ALIASES: [(&str, &str); 44] = [
 ];
 
 /// Rangos de una propiedad de `\p{...}`; None si no se admite.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub fn property(name: &str, value: Option<&str>) -> Option<Vec<(u32, u32)>> {
     let gc = |v: &str| -> Option<Vec<(u32, u32)>> {
         if let Some(i) = CATS.iter().position(|c| c.0 == v || c.1 == v) {
@@ -242,11 +242,8 @@ fn push_decomp(c: u32, compat: bool, out: &mut Vec<u32>) {
     match decomp(c) {
         // Las tablas no tienen ciclos y su profundidad es de 3 como mucho.
         Some((f, u)) if compat || f & 1 == 0 => {
-            let v = crate::strings::View::U16(u);
-            let mut i = 0;
-            while let Some((c, n)) = v.code_point(i) {
-                push_decomp(c, compat, out);
-                i += n;
+            for c in char::decode_utf16(u.iter().copied()).flatten() {
+                push_decomp(u32::from(c), compat, out);
             }
         }
         _ => out.push(c),
@@ -272,9 +269,9 @@ fn compositions() -> &'static std::collections::HashMap<(u32, u32), u32> {
             if e[1] & 3 == 0
                 && let Some((_, u)) = decomp(e[0])
             {
-                let w = crate::strings::View::U16(u);
-                if let Some((a, n)) = w.code_point(0)
-                    && let Some((b, _)) = w.code_point(n)
+                let mut w = char::decode_utf16(u.iter().copied()).flatten().map(u32::from);
+                if let Some(a) = w.next()
+                    && let Some(b) = w.next()
                 {
                     map.insert((a, b), e[0]);
                 }
@@ -285,7 +282,7 @@ fn compositions() -> &'static std::collections::HashMap<(u32, u32), u32> {
 }
 
 /// Normaliza una secuencia de puntos de codigo.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)]
 pub fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) -> Vec<u32> {
     let mut v = Vec::new();
     for c in cps {
