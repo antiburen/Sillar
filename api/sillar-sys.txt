@@ -1,9 +1,6 @@
 # Interfaz publica de sillar-sys (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-AesEcb:: fn decrypt(&self, _data: &[u8]) -> Result<Vec<u8>, CryptoError>
 AesEcb:: fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>, CryptoError>
-AesEcb:: fn encrypt(&self, _data: &[u8]) -> Result<Vec<u8>, CryptoError>
 AesEcb:: fn encrypt(&self, data: &[u8]) -> Result<Vec<u8>, CryptoError>
-AesEcb:: fn new(_key: &[u8]) -> Result<AesEcb, CryptoError>
 AesEcb:: fn new(key: &[u8]) -> Result<AesEcb, CryptoError>
 AesGcmKey:: fn decrypt(&self, _iv: &[u8], _aad: &[u8], _data: &[u8], _tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
 AesGcmKey:: fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
@@ -57,6 +54,7 @@ Codec:: fn is_video(self) -> bool
 Codec:: fn probe(self) -> io::Result<()>
 Container:: const ALL: [Container; 6] = [Container::Mp4, Container::Mp3, Container::Adts, Container::Wav, Container::WebM, Container::Flac]
 Container:: fn available(self) -> bool
+CryptoError:: const UNAVAILABLE: CryptoError = CryptoError(u32::MAX)
 Curve:: const fn size(self) -> usize
 Demuxer:: fn audio_decoder(&self, index: u32) -> io::Result<AudioDecoder>
 Demuxer:: fn duration(&self) -> Option<i64>
@@ -88,12 +86,6 @@ FrozenMemory:: fn len(&self) -> usize
 FrozenMemory:: fn open_file(path: &std::path::Path) -> io::Result<FrozenMemory>
 FrozenMemory:: fn share_with(&self, process: BorrowedHandle<'_>) -> io::Result<SharedHandle>
 HashAlg:: const fn output_len(self) -> usize
-Hasher:: fn algorithm(&self) -> HashAlg
-Hasher:: fn finish(self) -> Result<Vec<u8>, CryptoError>
-Hasher:: fn new(_alg: HashAlg) -> Result<Hasher, CryptoError>
-Hasher:: fn new(alg: HashAlg) -> Result<Hasher, CryptoError>
-Hasher:: fn update(&mut self, _data: &[u8])
-Hasher:: fn update(&mut self, data: &[u8])
 LowMemoryMonitor:: fn is_low(&self) -> io::Result<bool>
 LowMemoryMonitor:: fn new() -> io::Result<LowMemoryMonitor>
 LowMemoryMonitor:: fn wait(&self, timeout: Option<Duration>) -> io::Result<bool>
@@ -257,69 +249,74 @@ alloc: fn reset_peak()
 alloc: fn thread_bytes() -> isize
 alloc: struct Counting
 alloc: struct ThreadCounting
+crypto: Curve::P256
+crypto: Curve::P384
+crypto: Curve::P521
+crypto: EcPrivate.d: Vec<u8>
+crypto: EcPrivate.x: Vec<u8>
+crypto: EcPrivate.y: Vec<u8>
 crypto: HashAlg::Md5
 crypto: HashAlg::Sha1
 crypto: HashAlg::Sha256
 crypto: HashAlg::Sha384
 crypto: HashAlg::Sha512
+crypto: RsaPrivate.d: Vec<u8>
+crypto: RsaPrivate.dp: Vec<u8>
+crypto: RsaPrivate.dq: Vec<u8>
+crypto: RsaPrivate.e: Vec<u8>
+crypto: RsaPrivate.n: Vec<u8>
+crypto: RsaPrivate.p: Vec<u8>
+crypto: RsaPrivate.q: Vec<u8>
+crypto: RsaPrivate.qi: Vec<u8>
+crypto: RsaPublic.e: Vec<u8>
+crypto: RsaPublic.n: Vec<u8>
+crypto: RsaSignPad::Pkcs1
+crypto: RsaSignPad::Pss { salt: u32 }
+crypto: enum Curve
 crypto: enum HashAlg
-crypto: fn hash(_alg: HashAlg, _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto: fn protect(_plain: &[u8], _entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto: enum RsaSignPad
 crypto: fn random_bytes(buf: &mut [u8]) -> Result<(), CryptoError>
 crypto: fn random_u64() -> Result<u64, CryptoError>
-crypto: fn sha256(_data: &[u8]) -> Result<[u8; 32], CryptoError>
-crypto: fn unprotect(_data: &[u8], _entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto: fn system_crypto() -> Option<&'static dyn SystemCrypto>
 crypto: struct CryptoError(pub u32)
-crypto: struct Hasher(Infallible)
-crypto::keys: Curve::P256
-crypto::keys: Curve::P384
-crypto::keys: Curve::P521
-crypto::keys: EcPrivate.d: Vec<u8>
-crypto::keys: EcPrivate.x: Vec<u8>
-crypto::keys: EcPrivate.y: Vec<u8>
-crypto::keys: RsaPrivate.d: Vec<u8>
-crypto::keys: RsaPrivate.dp: Vec<u8>
-crypto::keys: RsaPrivate.dq: Vec<u8>
-crypto::keys: RsaPrivate.e: Vec<u8>
-crypto::keys: RsaPrivate.n: Vec<u8>
-crypto::keys: RsaPrivate.p: Vec<u8>
-crypto::keys: RsaPrivate.q: Vec<u8>
-crypto::keys: RsaPrivate.qi: Vec<u8>
-crypto::keys: RsaPublic.e: Vec<u8>
-crypto::keys: RsaPublic.n: Vec<u8>
-crypto::keys: RsaSignPad::Pkcs1
-crypto::keys: RsaSignPad::Pss { salt: u32 }
-crypto::keys: enum Curve
-crypto::keys: enum RsaSignPad
-crypto::keys: fn aes_cbc_decrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn aes_cbc_encrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn aes_cbc_raw(_key: &[u8], _iv: &[u8], _data: &[u8], _encrypt: bool) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn aes_gcm_decrypt(_key: &[u8], _iv: &[u8], _aad: &[u8], _data: &[u8], _tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn aes_gcm_encrypt(_key: &[u8], _iv: &[u8], _aad: &[u8], _data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
-crypto::keys: fn ec_generate(_curve: Curve) -> Result<EcPrivate, CryptoError>
-crypto::keys: fn ec_public_from_private(_curve: Curve, _d: &[u8]) -> Result<EcPrivate, CryptoError>
-crypto::keys: fn ec_public_valid(_curve: Curve, _x: &[u8], _y: &[u8]) -> bool
-crypto::keys: fn ecdh(_curve: Curve, _key: &EcPrivate, _px: &[u8], _py: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn ecdsa_sign(_curve: Curve, _key: &EcPrivate, _digest: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn ecdsa_verify(_curve: Curve, _x: &[u8], _y: &[u8], _digest: &[u8], _sig: &[u8]) -> Result<bool, CryptoError>
-crypto::keys: fn hmac(_alg: HashAlg, _key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn pbkdf2(_alg: HashAlg, _password: &[u8], _salt: &[u8], _iterations: u64, _out: &mut [u8]) -> Result<(), CryptoError>
-crypto::keys: fn pbkdf2_stoppable(_alg: HashAlg, _password: &[u8], _salt: &[u8], _iterations: u64, _out: &mut [u8], _stop: &dyn Fn() -> bool) -> Result<bool, CryptoError>
-crypto::keys: fn rc4_legacy_pdf(_key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn rsa_generate(_bits: u32) -> Result<RsaPrivate, CryptoError>
-crypto::keys: fn rsa_oaep_decrypt(_key: &RsaPrivate, _hash: HashAlg, _label: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn rsa_oaep_encrypt(_key: &RsaPublic, _hash: HashAlg, _label: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn rsa_private_roundtrip(_key: &RsaPrivate) -> Result<RsaPrivate, CryptoError>
-crypto::keys: fn rsa_private_valid(_key: &RsaPrivate) -> bool
-crypto::keys: fn rsa_public_valid(_key: &RsaPublic) -> bool
-crypto::keys: fn rsa_sign(_key: &RsaPrivate, _hash: HashAlg, _digest: &[u8], _pad: RsaSignPad) -> Result<Vec<u8>, CryptoError>
-crypto::keys: fn rsa_verify(_key: &RsaPublic, _hash: HashAlg, _digest: &[u8], _sig: &[u8], _pad: RsaSignPad) -> Result<bool, CryptoError>
-crypto::keys: fn wipe(buf: &mut [u8])
-crypto::keys: struct AesEcb(Infallible)
-crypto::keys: struct AesGcmKey(Infallible)
-crypto::keys: struct EcPrivate
-crypto::keys: struct RsaPrivate
-crypto::keys: struct RsaPublic
+crypto: struct EcPrivate
+crypto: struct RsaPrivate
+crypto: struct RsaPublic
+crypto: use linux::keys
+crypto: use os::{Hasher, hash, protect, sha256, unprotect}
+crypto::keys: fn aes_cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn aes_cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn aes_cbc_raw(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn aes_gcm_decrypt(key: &[u8], iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn aes_gcm_encrypt(key: &[u8], iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
+crypto::keys: fn ec_generate(curve: Curve) -> Result<EcPrivate, CryptoError>
+crypto::keys: fn ec_public_from_private(curve: Curve, d: &[u8]) -> Result<EcPrivate, CryptoError>
+crypto::keys: fn ec_public_valid(curve: Curve, x: &[u8], y: &[u8]) -> bool
+crypto::keys: fn ecdh(curve: Curve, key: &EcPrivate, px: &[u8], py: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn ecdsa_sign(curve: Curve, key: &EcPrivate, digest: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn ecdsa_verify(curve: Curve, x: &[u8], y: &[u8], digest: &[u8], sig: &[u8]) -> Result<bool, CryptoError>
+crypto::keys: fn hmac(alg: HashAlg, key: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn pbkdf2(alg: HashAlg, password: &[u8], salt: &[u8], iterations: u64, out: &mut [u8]) -> Result<(), CryptoError>
+crypto::keys: fn pbkdf2_stoppable(alg: HashAlg, password: &[u8], salt: &[u8], iterations: u64, out: &mut [u8], stop: &dyn Fn() -> bool) -> Result<bool, CryptoError>
+crypto::keys: fn rc4_legacy_pdf(key: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn rsa_generate(bits: u32) -> Result<RsaPrivate, CryptoError>
+crypto::keys: fn rsa_oaep_decrypt(key: &RsaPrivate, hash: HashAlg, label: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn rsa_oaep_encrypt(key: &RsaPublic, hash: HashAlg, label: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn rsa_private_roundtrip(key: &RsaPrivate) -> Result<RsaPrivate, CryptoError>
+crypto::keys: fn rsa_private_valid(key: &RsaPrivate) -> bool
+crypto::keys: fn rsa_public_valid(key: &RsaPublic) -> bool
+crypto::keys: fn rsa_sign(key: &RsaPrivate, hash: HashAlg, digest: &[u8], pad: RsaSignPad) -> Result<Vec<u8>, CryptoError>
+crypto::keys: fn rsa_verify(key: &RsaPublic, hash: HashAlg, digest: &[u8], sig: &[u8], pad: RsaSignPad) -> Result<bool, CryptoError>
+crypto::keys: struct AesEcb(Key)
+crypto::keys: struct AesGcmKey(Key)
+crypto::keys: use crate::memory::wipe
+crypto::keys: use super::{Curve, EcPrivate, RsaPrivate, RsaPublic, RsaSignPad}
+crypto::linux::keys: fn aes_cbc_decrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::linux::keys: fn aes_cbc_encrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::linux::keys: fn aes_cbc_raw(_key: &[u8], _iv: &[u8], _data: &[u8], _encrypt: bool) -> Result<Vec<u8>, CryptoError>
+crypto::linux::keys: fn hmac(_alg: HashAlg, _key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::linux::keys: fn rc4_legacy_pdf(_key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::linux::keys: struct AesGcmKey(Infallible)
 impl AesEcb
 impl AesGcmKey
 impl AsHandle for SandboxedProcess
@@ -332,6 +329,7 @@ impl Channel
 impl CivilTime
 impl Codec
 impl Container
+impl CryptoError
 impl Curve
 impl Default for Limits
 impl Default for SandboxConfig
@@ -344,7 +342,6 @@ impl Drop for AsyncChannel
 impl Drop for Demuxer
 impl Drop for EcPrivate
 impl Drop for EventLoop
-impl Drop for Hasher
 impl Drop for PowerRequest
 impl Drop for Region
 impl Drop for RsaPrivate
@@ -359,7 +356,6 @@ impl EventLoopProxy
 impl From<io::Error> for TlsError
 impl FrozenMemory
 impl HashAlg
-impl Hasher
 impl LowMemoryMonitor
 impl MediaWriter
 impl NamedProbe
@@ -522,6 +518,7 @@ media::stream: trait ByteSource: Send + Sync + 'static
 media::writer: struct MediaWriter
 memory: const MAX_REGION: usize
 memory: const MAX_RESERVED: usize
+memory: fn wipe(buf: &mut [u8])
 memory: struct Region
 mod alloc
 mod crypto
@@ -533,6 +530,7 @@ mod memory
 mod net
 mod power
 mod process
+mod random
 mod replace
 mod sandbox
 mod scratch
@@ -582,6 +580,8 @@ process: struct ThreadBoost(os::ThreadBoost)
 process: use os::BorrowedProcess
 process: use windows::priority_class
 process::windows: fn priority_class(process: BorrowedHandle<'_>) -> io::Result<u32>
+random: fn bytes(buf: &mut [u8]) -> io::Result<()>
+random: fn u64() -> io::Result<u64>
 replace: Bad::Damaged
 replace: Bad::Unread
 replace: Stored::Damaged
@@ -736,7 +736,6 @@ tls::test_root: fn set_test_root(der: &[u8])
 unsafe impl GlobalAlloc for Counting
 unsafe impl GlobalAlloc for ThreadCounting
 unsafe impl Send for AesGcmKey
-unsafe impl Send for Hasher
 unsafe impl Send for Region
 unsafe impl Send for SharedMemory
 unsafe impl Sync for Region

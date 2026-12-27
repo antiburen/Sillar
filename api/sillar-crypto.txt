@@ -42,6 +42,7 @@ Error::Operation(&'static str)
 Error::Syntax(&'static str)
 Error::Type(&'static str)
 Format:: fn from_name(s: &str) -> Option<Format>
+Hash:: fn digest(self, data: &[u8]) -> Result<Vec<u8>, Error>
 Hash:: fn name(self) -> &'static str
 Hash::Sha1
 Hash::Sha256
@@ -78,6 +79,10 @@ Key:: fn usages(&self) -> Usages
 KeyAlgorithm:: fn alg(&self) -> Alg
 KeyAlgorithm:: fn describe(&self) -> Vec<(&'static str, AlgValue)>
 KeyType:: fn name(self) -> &'static str
+Md5:: fn digest(data: &[u8]) -> [u8; 16]
+Md5:: fn finish(mut self) -> [u8; 16]
+Md5:: fn new() -> Md5
+Md5:: fn update(&mut self, mut data: &[u8])
 Normalized:: fn new(alg: Alg) -> Normalized
 Poly1305:: fn finish(mut self) -> [u8; 16]
 Poly1305:: fn new(key: &[u8; 32]) -> Poly1305
@@ -94,6 +99,10 @@ Reader:: fn read(&mut self) -> Option<(u8, &'a [u8])>
 Reader:: fn remaining(&self) -> &'a [u8]
 Reader:: fn small(&mut self) -> Option<u32>
 Reader:: fn uint(&mut self) -> Option<&'a [u8]>
+Sha1:: fn digest(data: &[u8]) -> [u8; 20]
+Sha1:: fn finish(mut self) -> [u8; 20]
+Sha1:: fn new() -> Sha1
+Sha1:: fn update(&mut self, mut data: &[u8])
 Sha256:: fn digest(data: &[u8]) -> [u8; 32]
 Sha256:: fn finish(mut self) -> [u8; 32]
 Sha256:: fn new() -> Sha256
@@ -193,6 +202,10 @@ der: fn wrap(tag: u8, body: &[u8]) -> Vec<u8>
 der: struct Reader<'a>
 enum Error
 enum Hash
+fachada: fn ec_generate(curve: Curve) -> Result<EcPrivate, Error>
+fachada: fn ec_public_from_private(curve: Curve, d: &[u8]) -> Result<EcPrivate, Error>
+fachada: fn ecdsa_sign(curve: Curve, key: &EcPrivate, digest: &[u8]) -> Result<Vec<u8>, Error>
+fachada: use sillar_sys::crypto::{Curve, EcPrivate}
 fn ct_eq(a: &[u8], b: &[u8]) -> bool
 fn wipe(buf: &mut [u8])
 hmac: const MAX_HMAC_BITS: u32
@@ -207,6 +220,8 @@ impl AesGcm
 impl Alg
 impl ChaCha20Poly1305
 impl DecapsKey
+impl Default for Md5
+impl Default for Sha1
 impl Default for Sha256
 impl Default for Sha512
 impl Drop for Aes
@@ -216,7 +231,9 @@ impl Drop for DecapsKey
 impl Drop for Jwk
 impl Drop for Keccak
 impl Drop for KeyData
+impl Drop for Md5
 impl Drop for Normalized
+impl Drop for Sha1
 impl Drop for Sha256
 impl Drop for Sha512
 impl Drop for SharedSecret
@@ -226,6 +243,7 @@ impl EcCurve
 impl EcdhKey
 impl Error
 impl Format
+impl From<prim::HashKind> for Hash
 impl Hash
 impl HashKind
 impl Hasher
@@ -235,9 +253,11 @@ impl Keccak
 impl Key
 impl KeyAlgorithm
 impl KeyType
+impl Md5
 impl Normalized
 impl Poly1305
 impl PublicKey
+impl Sha1
 impl Sha256
 impl Sha512
 impl SharedSecret
@@ -321,6 +341,7 @@ mlkem: struct DecapsKey(Box<[u8; DK_LEN]>)
 mlkem: struct SharedSecret([u8; SS_LEN])
 mod alg
 mod der
+mod fachada
 mod jwk
 mod keccak
 mod mlkem
@@ -328,7 +349,9 @@ mod prim
 mod prim::aes
 mod prim::chacha
 mod prim::gcm
+mod prim::heredado
 mod prim::hkdf
+mod prim::sha1
 mod prim::sha2
 mod prim::sig
 mod x509
@@ -373,6 +396,7 @@ prim: use aes::Aes
 prim: use chacha::ChaCha20Poly1305
 prim: use gcm::AesGcm
 prim: use hkdf::{Hmac, derive_secret, hkdf_expand, hkdf_expand_label, hkdf_extract, hmac}
+prim: use sha1::Sha1
 prim: use sha2::{HashKind, Hasher, Sha256, Sha512}
 prim: use sig::{EcCurve, PublicKey, SigAlg, verify}
 prim::aes: struct Aes
@@ -383,6 +407,7 @@ prim::chacha: struct ChaCha20Poly1305
 prim::chacha: struct Poly1305
 prim::gcm: const MAX_INPUT: u64
 prim::gcm: struct AesGcm
+prim::heredado: struct Md5
 prim::hkdf: const MAX_LABEL: usize
 prim::hkdf: fn derive_secret(kind: HashKind, secret: &[u8], label: &[u8], transcript_hash: &[u8]) -> Option<Vec<u8>>
 prim::hkdf: fn hkdf_expand(kind: HashKind, prk: &[u8], info: &[u8], len: usize) -> Option<Vec<u8>>
@@ -390,6 +415,7 @@ prim::hkdf: fn hkdf_expand_label(kind: HashKind, secret: &[u8], label: &[u8], co
 prim::hkdf: fn hkdf_extract(kind: HashKind, salt: &[u8], ikm: &[u8]) -> Vec<u8>
 prim::hkdf: fn hmac(kind: HashKind, key: &[u8], data: &[u8]) -> Vec<u8>
 prim::hkdf: struct Hmac
+prim::sha1: struct Sha1
 prim::sha2: HashKind::Sha256
 prim::sha2: HashKind::Sha384
 prim::sha2: HashKind::Sha512
