@@ -110,6 +110,10 @@ pub(crate) struct Env {
     pub scripting: bool,
     /// Un compositor del anfitrion desplaza el documento (ver [`crate::compose`]).
     pub composited: bool,
+    /// La pestana no se ve: el `visibilityState` de sus documentos. `visible` es si hay fotogramas.
+    pub background: bool,
+    /// Marco que el anfitrion dijo que no muestra, con la pestana a la vista.
+    pub unseen: bool,
     /// La pagina es un marco dentro de otra: su lienzo no tiene fondo propio.
     pub subframe: bool,
     /// La ventana del sistema no esta delante.
@@ -750,7 +754,7 @@ impl View {
             scroll_ends: MovedBoxes::default(),
             scroll_gesture: false,
             scroll_hold: None,
-            hidden_since: (!env.visible).then(Instant::now),
+            hidden_since: (!env.visible && env.background).then(Instant::now),
             shadow: Default::default(),
             style_csp: Vec::new(),
             style_verdicts: HashMap::new(),
@@ -821,9 +825,10 @@ impl View {
     pub fn set_visible(&mut self, visible: bool, now: Instant) {
         self.env.visible = visible;
         self.shared.images.borrow_mut().set_visible(visible);
-        match (visible, self.hidden_since) {
-            (false, None) => self.hidden_since = Some(now),
-            (true, Some(t)) => {
+        // Las animaciones se paran con la pestana de fondo; en un marco sin mostrar siguen su reloj.
+        match (!visible && self.env.background, self.hidden_since) {
+            (true, None) => self.hidden_since = Some(now),
+            (false, Some(t)) => {
                 // Por pasos de 100 us, para que los inicios sigan en la rejilla de los relojes.
                 let away = now.saturating_duration_since(t).as_micros() as u64;
                 self.anims.shift(Duration::from_micros(away - away % 100));

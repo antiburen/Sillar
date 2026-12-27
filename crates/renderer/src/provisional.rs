@@ -327,7 +327,7 @@ impl PageEngine for Provisional {
         host.invalidate(None);
     }
 
-    fn set_visible(&mut self, host: &mut dyn EngineHost, visible: bool) {
+    fn set_visibility(&mut self, host: &mut dyn EngineHost, visible: bool, _background: bool) {
         if visible {
             host.invalidate(None);
         }

@@ -240,7 +240,7 @@ impl Compositor {
                     v.surface = None;
                 }
             }
-            T::Visibility { page, visible } => {
+            T::Visibility { page, visible, .. } => {
                 let Some(v) = self.views.get_mut(&page) else { return };
                 v.visible = visible;
                 if !visible {
@@ -516,7 +516,7 @@ mod tests {
         let (main, _woken) = wait::channel();
         let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
         let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
-        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true }));
+        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true, background: false }));
         let layout = SurfaceLayout::new(100, 100).unwrap();
         c.views.get_mut(&1).unwrap().surface = Some(Surface::new(1, SharedMemory::create(layout.total_len()).unwrap(), layout));
         let list = Arc::new(rsm_gfx::DisplayList::default());
@@ -551,7 +551,7 @@ mod tests {
         let (url, status_text, content_type) = ("https://a.example/".into(), "OK".into(), "text/html".into());
         let kind = rsm_protocol::ResponseKind::Basic;
         let head = rsm_protocol::ResponseHead { url, status: 200, status_text, content_type, headers: Vec::new(), kind, redirected: false };
-        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 10, height: 10, scale: 1.0, zoom: 1.0, visible: true }));
+        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 10, height: 10, scale: 1.0, zoom: 1.0, visible: true, background: false }));
         c.handle(Msg::Browser(ToRenderer::LoadDocument { page: 1, doc: 2, response: head, secure_context: true }));
         let event = InputEvent::Wheel { x: 1, y: 1, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() };
         let wheel = |doc| Msg::Browser(ToRenderer::Input { page: 1, doc, event: event.clone() });

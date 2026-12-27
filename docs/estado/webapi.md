@@ -396,8 +396,13 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   fuera de pantalla nada interseca, y la carga diferida espera a que el marco esté cerca. Con el marco de otro
   origen que la pestaña, `rootBounds` es `null` y ni `rootMargin` ni `scrollMargin` se aplican (tampoco el margen
   de la carga diferida: carga al verse). Límites: un marco del origen de la pestaña metido dentro de uno ajeno se
-  trata como ajeno; en un marco no hay avisos hasta que responde quien lo contiene; y un marco fuera de pantalla
-  no corre fotogramas (`document.hidden` es `true`, Chrome dice `false`).
+  trata como ajeno; y en un marco no hay avisos hasta que responde quien lo contiene.
+- `document.visibilityState` es el de la pestaña en todos sus documentos: un marco fuera de pantalla o con
+  `display: none` sigue `visible`. Sin mostrarse, el del origen de la pestaña conserva `requestAnimationFrame`
+  (a 10 por segundo; Chrome a 60), sus temporizadores y sus animaciones; el de otro origen no tiene fotogramas y
+  sus temporizadores van a 1 por segundo, como en Chrome. Diferencias: un marco de otro origen a la vista pero sin
+  hueco (0×0 o `visibility: hidden`) se trata como no mostrado; las animaciones sin fin de un marco sin mostrar no
+  avisan de cada vuelta; y su vídeo se sigue parando.
 - La entrada `navigation` da los tiempos, tamaños y protocolo de la petición del documento, `type` (también
   `reload` y `back_forward`) y `redirectCount` (0 si alguna redirección pasó por otro origen).
 - `PerformanceObserver` (entrega en una tarea) con `element`, `event`, `first-input`, `largest-contentful-paint`,

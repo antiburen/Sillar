@@ -178,6 +178,11 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
     };
     {
         let mut p = c.page.borrow_mut();
+        // El estado de visibilidad es el de la pestana: nace con el de quien lo contiene.
+        (p.hidden, p.ev.throttled) = {
+            let parent = cx.page.borrow();
+            (parent.hidden, parent.ev.throttled)
+        };
         p.frame.origin = Some(origin);
         p.frame.base = Some(base);
         p.ready_state = "complete";

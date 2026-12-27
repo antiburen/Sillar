@@ -47,6 +47,9 @@ const CONSOLE_RATE: f32 = 50.0;
 const TASK_SLICE: Duration = Duration::from_millis(12);
 /// Separacion minima entre fotogramas de `requestAnimationFrame`.
 const FRAME: Duration = Duration::from_millis(15);
+/// La de un marco del origen de la pestana que no se muestra: sus `requestAnimationFrame` llegan
+/// (Chrome no lo frena), sin gastar lo que uno a la vista.
+const UNSEEN_FRAME: Duration = Duration::from_millis(100);
 /// Sin mas noticias de un gesto en este tiempo, ha terminado.
 const SCROLL_SETTLE: Duration = Duration::from_millis(100);
 /// Vueltas de la cola de peticiones de los scripts en una sola llamada.
@@ -542,13 +545,17 @@ impl Doc {
             return Some(now);
         }
         let at = s.window.next_wakeup().map(|ms| if ms <= 0.0 { now } else { s.instant(ms).max(now) });
+        let every = self.frame_every(now);
         // Lo que el `delay` de un `IntersectionObserver` aplazo; vencido, toca fotograma.
-        let retry = s.window.observer_retry().filter(|_| self.view.env.visible).map(|ms| s.instant(ms));
+        let retry = s.window.observer_retry().filter(|_| every.is_some()).map(|ms| s.instant(ms));
         // Con observadores de visibilidad tambien cuenta lo que solo cambia como se pinta.
-        let repaint = s.window.tracks_visibility() && (self.view.pending() || self.view.style_gen != self.observed_styles) && !self.paint_blocked(now);
+        let repaint = self.view.env.visible
+            && s.window.tracks_visibility()
+            && (self.view.pending() || self.view.style_gen != self.observed_styles)
+            && !self.paint_blocked(now);
         // Un fotograma pendiente lo pide `request_frame`; aqui solo la espera minima. Los
         // callbacks de reposo y los observadores nuevos tambien corren en el fotograma. Sin verse
-        // (pestana de fondo, marco con `display: none`) no hay fotogramas: pedir despertar
+        // (pestana de fondo, marco de otro origen sin mostrar) no hay fotogramas: pedir despertar
         // dejaba el renderer dando vueltas sin parar (el marco oculto de anuncios de YouTube con
         // `requestAnimationFrame` pendiente: 9 s de CPU en 24).
         // Tambien un cambio de geometria que los observadores aun no han visto, llegado despues
@@ -562,9 +569,20 @@ impl Doc {
             || retry.is_some_and(|t| t <= now)
             || s.window.wants_animation_frame()
             || s.window.wants_idle()
-            || s.window.has_new_observations();
-        let frame = (wants && self.view.env.visible).then(|| self.frame_at.map_or(now, |f| (f + FRAME).max(now)));
+            || s.window.has_new_observations()
+            || !self.view.env.visible && self.view.anims.ending();
+        let frame = every.filter(|_| wants).map(|every| self.frame_at.map_or(now, |f| (f + every).max(now)));
         [at, frame, retry.filter(|&t| t > now)].into_iter().flatten().min()
+    }
+
+    /// Cada cuanto toca un fotograma a este documento, si le toca alguno.
+    fn frame_every(&self, now: Instant) -> Option<Duration> {
+        let env = &self.view.env;
+        if env.visible {
+            return Some(FRAME);
+        }
+        // Sin verse, con el pintado retenido no se pide despertar: llegara con la hoja.
+        (!env.background && !env.foreign_to_top && !self.paint_blocked(now)).then_some(UNSEEN_FRAME)
     }
 
     /// Hay algo que el paso de renderizado aun no ha dado. El ultimo pudo ser hace menos de un
@@ -632,10 +650,10 @@ impl Doc {
         if !ran {
             self.raw = raw;
         }
-        let due = self.frame_at.is_none_or(|f| now >= f + FRAME);
+        let due = self.frame_every(now).is_some_and(|every| self.frame_at.is_none_or(|f| now >= f + every));
         // Mientras el primer pintado espera a las hojas no hay "actualizar el renderizado": un
         // layout del documento sin estilos se tiraria al llegar la hoja.
-        if self.view.env.visible && due && !self.paint_blocked(now) {
+        if due && !self.paint_blocked(now) {
             self.frame(host, now, false);
         }
         if self.dom.script().is_some_and(|s| s.window.wants_animation_frame()) {
@@ -691,6 +709,10 @@ impl Doc {
     /// documento que se va: sin lo que no es del paso (tareas ociosas, respuestas a entradas).
     pub(crate) fn frame(&mut self, host: &mut dyn Host, now: Instant, leaving: bool) {
         self.frame_at = Some(now);
+        // Sin pintar nadie mas pide que se muestreen las animaciones.
+        if !self.view.env.visible {
+            self.view.animating();
+        }
         // `pagereveal`, lo primero del primer paso del documento (y del primero al volver).
         if self.reveal_due() {
             // Sin oyentes no ejecuta nada: un `<meta charset>` tardio aun puede rehacer el documento.

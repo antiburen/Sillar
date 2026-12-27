@@ -96,6 +96,7 @@ fn build(init: EngineInit) -> Engine {
         waker: init.waker.clone(),
     };
     let mut page = Page::new(options);
+    page.set_background(init.background);
     page.set_video_overlay(true);
     page.tab_leaves();
     Engine {
@@ -1758,11 +1759,11 @@ impl PageEngine for Engine {
     fn timer_due(&self) -> Option<Instant> {
         self.page.timer_due()
     }
-    fn set_visible(&mut self, host: &mut dyn EngineHost, visible: bool) {
+    fn set_visibility(&mut self, host: &mut dyn EngineHost, visible: bool, background: bool) {
         if !visible {
             self.forms.report(&self.page, host, true);
         }
-        self.page.set_visible(&mut Bridge(host, &self.services), visible);
+        self.page.set_visibility(&mut Bridge(host, &self.services), visible, background);
     }
     fn set_gl_layers(&mut self, host: &mut dyn EngineHost, on: bool) {
         self.page.set_gl_overlay(&mut Bridge(host, &self.services), on);

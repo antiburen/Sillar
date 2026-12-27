@@ -466,6 +466,9 @@ pub(crate) struct PageState {
     pub(crate) scale: f32,
     pub(crate) zoom: f32,
     pub(crate) visible: bool,
+    /// Lo ultimo dicho al renderer de si su pestana esta de fondo; en un marco que su documento
+    /// aun no coloco, nada.
+    background_told: Option<bool>,
     surface: Option<Surface>,
     pub(crate) content: Option<Arc<rsm_gfx::Image>>,
     /// La pagina ya pinto en la superficie actual (`content` no es solo lo que habia antes).
@@ -939,6 +942,7 @@ impl Processes {
                 scale: o.scale.clamp(limits::MIN_SCALE, limits::MAX_SCALE),
                 zoom: o.zoom.clamp(limits::MIN_ZOOM, limits::MAX_ZOOM),
                 visible: o.visible,
+                background_told: frame.is_none().then_some(!o.visible),
                 surface: None,
                 content: None,
                 drawn: false,
@@ -992,8 +996,10 @@ impl Processes {
         if let Some(id) = frame {
             self.link_frame_page(id, page);
         }
+        // Un marco no nace de fondo porque aun no se muestre: lo esta si lo esta su pestana.
+        let background = self.pages.get(&self.top_of(page)).is_none_or(|t| !t.visible);
         let p = &self.pages[&page];
-        let m = ToRenderer::CreatePage { page, width: p.width, height: p.height, scale: p.scale, zoom: p.zoom, visible: p.visible };
+        let m = ToRenderer::CreatePage { page, width: p.width, height: p.height, scale: p.scale, zoom: p.zoom, visible: p.visible, background };
         // La prioridad que le toca, antes de que el proceso empiece a trabajar en la pagina.
         self.update_priority(host);
         // Que el proceso ya la tenga al recibir la pagina no se ve desde fuera de forma fiable (la
@@ -1737,12 +1743,19 @@ impl Processes {
         self.tab_changed(page);
     }
 
+    /// `visible`: la pagina se muestra. En un marco, que no se muestre no la pone de fondo: eso lo
+    /// decide su pestana, y todos sus documentos comparten el estado.
     pub fn set_visible(&mut self, page: PageId, visible: bool) {
+        let top = self.top_of(page);
+        let background = match top == page {
+            true => !visible,
+            false => self.pages.get(&top).is_none_or(|t| !t.visible),
+        };
         let Some(p) = self.pages.get_mut(&page) else { return };
-        if p.visible == visible {
+        if p.visible == visible && p.background_told == Some(background) {
             return;
         }
-        p.visible = visible;
+        (p.visible, p.background_told) = (visible, Some(background));
         if !visible {
             p.surface = None;
             p.content = None;
@@ -1751,7 +1764,7 @@ impl Processes {
         }
         let host = p.host;
         self.media.set_page_visible(page, visible);
-        self.send_page(page, ToRenderer::Visibility { page, visible });
+        self.send_page(page, ToRenderer::Visibility { page, visible, background });
         if visible {
             self.make_surface(page);
         }

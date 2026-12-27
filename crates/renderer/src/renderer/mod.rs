@@ -460,6 +460,8 @@ struct Page {
     engine: Box<dyn PageEngine>,
     ctx: PageCtx,
     visible: bool,
+    /// Su pestana no se ve: con un marco sin mostrar no basta.
+    background: bool,
     next_tick: Option<Instant>,
     /// Se pidio un aviso de refresco al compositor.
     asked: bool,
@@ -676,7 +678,7 @@ impl Process {
                 });
                 return true;
             }
-            T::CreatePage { page, width, height, scale, zoom, visible } => {
+            T::CreatePage { page, width, height, scale, zoom, visible, background } => {
                 let mut engine = (self.factory)(EngineInit {
                     page: *page,
                     fonts: self.fonts.clone(),
@@ -685,6 +687,7 @@ impl Process {
                     scale: *scale,
                     zoom: *zoom,
                     visible: *visible,
+                    background: *background,
                     scheme: self.scheme,
                     waker: self.waker.clone(),
                     environment: self.environment.clone(),
@@ -717,6 +720,7 @@ impl Process {
                         engine,
                         ctx,
                         visible: *visible,
+                        background: *background,
                         next_tick: None,
                         asked: false,
                         frame: false,
@@ -932,6 +936,7 @@ impl Process {
                 scale,
                 zoom,
                 visible: p.visible,
+                background: p.background,
                 scheme: self.scheme,
                 waker: self.waker.clone(),
                 environment: self.environment.clone(),
@@ -989,11 +994,12 @@ impl Process {
                 e.set_screen(h, rsm_webapi::ScreenInfo { screen: r(screen), avail: r(avail), window: r(window), view: r(view), zoom: 0.0 });
                 h.dirty = true;
             }
-            T::Visibility { visible, .. } => {
+            T::Visibility { visible, background, .. } => {
                 h.leaving |= !visible;
-                p.visible = visible;
-                p.gc_on_hide = !visible;
-                e.set_visible(h, visible);
+                // La basura se recoge al dejar de mostrarse, no en un marco que nunca se vio.
+                p.gc_on_hide = !visible && (p.visible || p.gc_on_hide);
+                (p.visible, p.background) = (visible, background);
+                e.set_visibility(h, visible, background);
                 h.dirty = true;
             }
             T::GlLayers { on, .. } => e.set_gl_layers(h, on),
@@ -1577,7 +1583,7 @@ mod tests {
         assert!(matches!(incoming(&other, ToRenderer::MediaFormats { formats: vec![rsm_media::mime::GPU_DECIDED.to_string()] }), Incoming::Engine(_)));
         assert!(other.wait_decided(std::time::Duration::ZERO, std::time::Duration::ZERO, || {}).is_some_and(|f| f.gpu_decided()));
         assert_eq!(incoming(&g, ToRenderer::FrameTick { page: 1 }), Incoming::Compositor(ToRenderer::FrameTick { page: 1 }));
-        let shown = || ToRenderer::Visibility { page: 1, visible: true };
+        let shown = || ToRenderer::Visibility { page: 1, visible: true, background: false };
         assert_eq!(incoming(&g, shown()), Incoming::Both(shown()));
     }
 
@@ -1591,6 +1597,7 @@ mod tests {
             scale: 1.0,
             zoom: 1.0,
             visible: true,
+            background: false,
             scheme: ColorScheme::Light,
             waker: Arc::new(|| {}),
             environment: Arc::default(),
@@ -2030,7 +2037,7 @@ mod tests {
 
     fn open(p: &mut Process, o: Opened) {
         let Opened { page, doc, url, agent, isolated, frame, html } = o;
-        p.handle(ToRenderer::CreatePage { page, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true });
+        p.handle(ToRenderer::CreatePage { page, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true, background: false });
         p.handle(ToRenderer::ScriptContext {
             page,
             doc,
@@ -2156,7 +2163,7 @@ mod tests {
         const TOP: PageId = 7;
         const CHILD: PageId = 8;
         let (mut p, out, _comp) = process();
-        p.handle(ToRenderer::CreatePage { page: 9, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true });
+        p.handle(ToRenderer::CreatePage { page: 9, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true, background: false });
         assert!(!p.collect_loaded(), "sin documento");
         p.handle(ToRenderer::ClosePage { page: 9 });
         let html = "<!DOCTYPE html><body><iframe src='/hijo'></iframe><script>var a = [1];</script>";
@@ -2191,7 +2198,7 @@ mod tests {
         const PAGE: PageId = 7;
         const OTHER: PageId = 9;
         let html = "<!DOCTYPE html><script>var keep = []; for (let i = 0; i < 200000; i++) keep.push({ i, name: 'n' + i });</script>";
-        let hide = |p: &mut Process, page| p.handle(ToRenderer::Visibility { page, visible: false });
+        let hide = |p: &mut Process, page| p.handle(ToRenderer::Visibility { page, visible: false, background: true });
         let loaded = || {
             let (mut p, out, comp) = process();
             open(&mut p, Opened { page: PAGE, doc: 1, url: "https://a.ejemplo.test/", agent: 5, isolated: false, frame: None, html });
@@ -2209,12 +2216,12 @@ mod tests {
         let (mut p, _out, _comp) = loaded();
         assert!(!p.collect_loaded(), "a la vista y grande");
         assert_eq!(p.pages[&PAGE].collected, 1, "ya se miro");
-        p.handle(ToRenderer::CreatePage { page: OTHER, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true });
+        p.handle(ToRenderer::CreatePage { page: OTHER, width: 200, height: 200, scale: 1.0, zoom: 1.0, visible: true, background: false });
         hide(&mut p, PAGE);
         assert!(!p.collect_hidden(), "hay otra a la vista");
         hide(&mut p, OTHER);
         assert!(p.collect_hidden());
-        p.handle(ToRenderer::Visibility { page: PAGE, visible: true });
+        p.handle(ToRenderer::Visibility { page: PAGE, visible: true, background: false });
         hide(&mut p, PAGE);
         assert!(!p.collect_hidden(), "no ha crecido");
 

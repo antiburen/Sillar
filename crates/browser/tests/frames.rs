@@ -8150,3 +8150,73 @@ fn the_implicit_root_is_the_viewport_of_the_tab_from_inside_any_frame() {
     }
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
+
+/// El estado de visibilidad es el de la pestana y lo comparten todos sus documentos: un marco que
+/// no se muestra sigue `visible`. Sin fotogramas se quedan (como en Chrome) solo los de otro
+/// origen que no se muestran; los demas los siguen teniendo, mas espaciados.
+#[test]
+fn a_frame_out_of_view_is_not_a_hidden_document() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    let child = |name: &str| {
+        format!(
+            "<!DOCTYPE html><script>let changes = 0; document.addEventListener('visibilitychange', () => changes++);
+            onmessage = () => {{
+              let ran = false;
+              requestAnimationFrame(() => ran = true);
+              setTimeout(() => top.postMessage('{name} ' + document.visibilityState + ' ' + ran + ' ' + changes, '*'), 700);
+            }};
+            top.postMessage('{name} listo', '*');</script>"
+        )
+    };
+    let frames = [
+        ("visto", false, "left:0;top:0"),
+        ("lejos", false, "left:0;top:3000px"),
+        ("nada", false, "display:none"),
+        ("ajeno", true, "left:120px;top:0"),
+        ("ajeno-lejos", true, "left:120px;top:3000px"),
+        ("ajeno-nada", true, "display:none"),
+    ];
+    let mut html = String::from("<!DOCTYPE html><title>espera</title><html style='overflow:hidden'><body style='margin:0;height:6000px'>");
+    for (name, foreign, style) in frames {
+        let site = if foreign { &b } else { &a };
+        site.page(&format!("/{name}"), &child(name));
+        html += &format!("<iframe src='{}' style='border:0;position:absolute;width:100px;height:80px;{style}'></iframe>", site.url(&format!("/{name}")));
+    }
+    html += "<script>const seen = {};
+        addEventListener('message', e => {
+          const [name, ...rest] = e.data.split(' ');
+          seen[name] = rest.join(' ');
+          if (Object.keys(seen).length === 6) document.title = Object.keys(seen).sort().map(k => k + '=' + seen[k]).join(';');
+        });
+        function ask() {
+          for (const k in seen) delete seen[k];
+          for (const f of document.querySelectorAll('iframe')) f.contentWindow.postMessage('di', '*');
+        }</script>";
+    a.page("/", &html);
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    let told = |state: &str, changes: u32, ran: [bool; 6]| {
+        let names = ["ajeno", "ajeno-lejos", "ajeno-nada", "lejos", "nada", "visto"];
+        names.iter().zip(ran).map(|(n, ran)| format!("{n}={state} {ran} {changes}")).collect::<Vec<_>>().join(";")
+    };
+    wait_title(&mut p, &mut seen, &["ajeno", "ajeno-lejos", "ajeno-nada", "lejos", "nada", "visto"].map(|n| format!("{n}=listo")).join(";"));
+    let mut step = |p: &mut Processes, code: &str, want: String| {
+        if !code.is_empty() {
+            p.test_eval(page, code);
+        }
+        // Lo que tarda en saberse donde queda cada marco.
+        pump(p, &mut seen, Duration::from_millis(600), |_, _| false);
+        seen.titles.clear();
+        p.test_eval(page, "document.title = 'preguntado'; ask()");
+        wait_title(p, &mut seen, &want);
+    };
+    step(&mut p, "", told("visible", 0, [true, false, false, true, true, true]));
+    step(&mut p, "scrollTo(0, 3000)", told("visible", 0, [false, true, false, true, true, true]));
+    p.set_visible(page, false);
+    step(&mut p, "", told("hidden", 1, [false; 6]));
+    p.set_visible(page, true);
+    step(&mut p, "", told("visible", 2, [false, true, false, true, true, true]));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}

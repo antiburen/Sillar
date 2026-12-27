@@ -390,6 +390,8 @@ impl Page {
             scale: o.scale,
             zoom: o.zoom,
             visible: o.visible,
+            background: !o.visible,
+            unseen: false,
             dark: o.dark,
             reduced_motion: o.reduced_motion,
             fonts: o.fonts,
@@ -1204,13 +1206,30 @@ impl Page {
     }
 
     pub fn set_visible(&mut self, host: &mut dyn Host, visible: bool) {
-        self.env.visible = visible;
+        self.set_visibility(host, visible, !visible);
+    }
+
+    /// Antes de cargar el primer documento: un marco que aun no se muestra no es por ello una
+    /// pestana de fondo.
+    pub fn set_background(&mut self, background: bool) {
+        self.env.background = background;
+    }
+
+    /// `visible`: el documento tiene fotogramas. `background`: la pestana no se ve. Un marco que
+    /// no se muestra pierde lo primero sin estar por ello oculto.
+    pub fn set_visibility(&mut self, host: &mut dyn Host, visible: bool, background: bool) {
+        let unseen = !visible && !background;
+        (self.env.visible, self.env.background, self.env.unseen) = (visible, background, unseen);
         if let Some(d) = &mut self.doc {
             let now = d.now();
+            (d.view.env.background, d.view.env.unseen) = (background, unseen);
             d.view.set_visible(visible, now);
+            // Como Chrome, se frena al de otro origen que la pestana.
+            let throttled = unseen && d.view.env.foreign_to_top;
             d.js(move |w| {
                 w.set_on_screen(visible);
-                w.set_hidden(!visible);
+                w.set_throttled(throttled);
+                w.set_hidden(background);
             });
         }
         if let Some(d) = &mut self.doc {

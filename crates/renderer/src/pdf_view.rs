@@ -697,6 +697,7 @@ mod tests {
             scale: 1.0,
             zoom: 1.0,
             visible: true,
+            background: false,
             scheme: rsm_protocol::ColorScheme::Light,
             waker: Arc::new(|| {}),
             environment: Arc::default(),

@@ -489,7 +489,7 @@ mod tests {
         link.deliver(12, vec![6]);
         assert_eq!(rx.recv_timeout(CAP), Ok(Some(vec![6])));
         // Una pagina que se vuelve a crear con el mismo numero empieza de cero.
-        link.page_message(&ToRenderer::CreatePage { page: 1, width: 1, height: 1, scale: 1.0, zoom: 1.0, visible: true });
+        link.page_message(&ToRenderer::CreatePage { page: 1, width: 1, height: 1, scale: 1.0, zoom: 1.0, visible: true, background: false });
         let rx = ask_in_thread(&link, &browser, 1, 13, 14);
         link.deliver(14, vec![7]);
         assert_eq!(rx.recv_timeout(CAP), Ok(Some(vec![7])));

@@ -46,6 +46,16 @@ fn in_blank_documents(cx: &Cx, rt: &mut Runtime, mut f: impl FnMut(&Cx, &mut Run
     }
 }
 
+/// Lo que un documento hace al cambiar su estado de visibilidad.
+fn visibility_changed(cx: &Cx, rt: &mut Runtime) {
+    let _ = rsm_webapi_perf::timeline::visibility_changed(cx, rt);
+    if cx.page.borrow().hidden {
+        let _ = rsm_webapi_devices::release_wake_locks(cx, rt);
+    }
+    let root = cx.doc().root();
+    let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(root), "visibilitychange", true, false, true);
+}
+
 /// `nombre: mensaje` de un error de JS.
 fn error_text(rt: &mut Runtime, e: Value) -> String {
     let name = rt.get_property(e, "name").and_then(|n| rt.value_to_string(n)).unwrap_or_default();
@@ -1319,20 +1329,34 @@ impl Window {
     pub fn set_on_screen(&self, on_screen: bool) {
         self.cx.wk.on_screen.store(on_screen, std::sync::atomic::Ordering::Relaxed);
     }
-    /// Cambio de visibilidad: `visibilitychange` y estrangulado de temporizadores.
+    /// Cambio de visibilidad: `visibilitychange` y estrangulado de temporizadores. Es el estado de
+    /// la pestana: lo comparten los documentos en blanco de sus marcos.
     pub fn set_hidden(&mut self, hidden: bool) {
         if self.cx.page.borrow().hidden == hidden {
             return;
         }
         self.cx.page.borrow_mut().hidden = hidden;
-        self.run(|cx, rt| {
-            let _ = rsm_webapi_perf::timeline::visibility_changed(cx, rt);
-            if cx.page.borrow().hidden {
-                let _ = rsm_webapi_devices::release_wake_locks(cx, rt);
+        self.run(move |cx, rt| {
+            visibility_changed(cx, rt);
+            for c in crate::blank::render_order(cx) {
+                if !crate::blank::is_retired(&c.cx) {
+                    c.cx.page.borrow_mut().hidden = hidden;
+                    crate::blank::in_realm(rt, c.realm, |rt| visibility_changed(&c.cx, rt));
+                }
             }
-            let root = cx.doc().root();
-            let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(root), "visibilitychange", true, false, true);
         });
+    }
+    /// El estado con el que nace el documento, sin avisar, y si nace estrangulado.
+    pub fn start_hidden(&self, hidden: bool, throttled: bool) {
+        let mut p = self.cx.page.borrow_mut();
+        (p.hidden, p.ev.throttled) = (hidden, throttled);
+    }
+    /// Temporizadores como en una pestana de fondo sin que el documento este oculto.
+    pub fn set_throttled(&self, throttled: bool) {
+        self.cx.page.borrow_mut().ev.throttled = throttled;
+        for c in crate::blank::descendants(&self.cx) {
+            c.cx.page.borrow_mut().ev.throttled = throttled;
+        }
     }
     /// `beforeunload`: devuelve verdadero si la pagina pide confirmar la salida.
     pub fn before_unload(&mut self) -> bool {

@@ -30,6 +30,8 @@ pub struct EngineInit {
     pub scale: f32,
     pub zoom: f32,
     pub visible: bool,
+    /// La pestana no se ve (un marco puede no ser `visible` sin estarlo).
+    pub background: bool,
     pub scheme: ColorScheme,
     /// Despierta al hilo principal desde otro hilo: provoca un `tick` de las paginas.
     pub waker: Arc<dyn Fn() + Send + Sync>,
@@ -482,7 +484,7 @@ pub trait PageEngine {
     fn set_zoom(&mut self, host: &mut dyn EngineHost, zoom: f32) {}
     /// Pantalla y ventana del navegador (ver `ToRenderer::Screen`).
     fn set_screen(&mut self, host: &mut dyn EngineHost, screen: rsm_webapi::ScreenInfo) {}
-    fn set_visible(&mut self, host: &mut dyn EngineHost, visible: bool) {}
+    fn set_visibility(&mut self, host: &mut dyn EngineHost, visible: bool, background: bool) {}
     /// Cuando vence el temporizador mas cercano de los scripts.
     fn timer_due(&self) -> Option<Instant> {
         None

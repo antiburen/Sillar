@@ -302,6 +302,16 @@ impl Animations {
         }) || self.scripted.iter().any(|s| s.anim.moving())
     }
 
+    /// Alguna en marcha va a acabar: quien no se pinta la sigue muestreando hasta entonces.
+    pub fn ending(&self) -> bool {
+        let ends = |a: &Animation| a.moving() && a.count.is_finite();
+        self.targets.values().any(|t| {
+            t.transitions.values().any(|x| x.clock.paused.is_none())
+                || t.custom_transitions.values().any(|x| x.clock.paused.is_none())
+                || t.animations.iter().any(ends)
+        }) || self.scripted.iter().any(|s| ends(&s.anim))
+    }
+
     /// Quita las que un guion puso en una transicion de vista que acabo: sus pseudoelementos ya no
     /// existen, y sus numeros serian de otros nombres en la siguiente.
     pub fn end_view_transition(&mut self) {

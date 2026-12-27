@@ -176,7 +176,7 @@ fn credential_messages_are_bounded() {
 fn samples_to_renderer() -> Vec<ToRenderer> {
     vec![
         ToRenderer::Init { version: PROTOCOL_VERSION, font_index: Bytes(vec![1, 2, 3]), font_files: 3, scheme: ColorScheme::Dark, locale: "es".into() },
-        ToRenderer::CreatePage { page: 1, width: 800, height: 600, scale: 1.5, zoom: 1.0, visible: true },
+        ToRenderer::CreatePage { page: 1, width: 800, height: 600, scale: 1.5, zoom: 1.0, visible: true, background: false },
         ToRenderer::ClosePage { page: 1 },
         ToRenderer::FrameRemoved { page: 1 },
         ToRenderer::Abandon { page: 1, after_ms: 5000 },
@@ -205,7 +205,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Input { page: 1, doc: 1, event: InputEvent::MouseLeave {} },
         ToRenderer::Input { page: 1, doc: 1, event: InputEvent::MouseMotion { dx: -7, dy: 3, buttons: 1, mods: mods() } },
         ToRenderer::Resize { page: 1, width: 10, height: 20, scale: 2.0 },
-        ToRenderer::Visibility { page: 1, visible: false },
+        ToRenderer::Visibility { page: 1, visible: false, background: true },
         ToRenderer::Find { page: 1, find_id: 3, text: "hola".into(), forward: true, match_case: false, find_next: true },
         ToRenderer::StopFind { page: 1, action: StopFindAction::Clear },
         ToRenderer::Zoom { page: 1, factor: 1.25 },

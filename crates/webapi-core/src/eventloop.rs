@@ -121,6 +121,8 @@ pub struct LoopState {
     pub next_idle: u32,
     /// Hay objetivos de observadores que aun no recibieron su primer aviso.
     pub observing: bool,
+    /// Marco de otro origen que no se muestra: sus temporizadores van como en una pestana de fondo.
+    pub throttled: bool,
     /// Algun observador de tamano o interseccion observo algo aqui alguna vez.
     pub observers: bool,
     /// Hay `IntersectionObserver` de raiz implicita con objetivos, y alguno con margen.
@@ -376,7 +378,7 @@ fn set_timer(cx: &Cx, rt: &mut Runtime, call: &CallInfo, repeat: bool) -> HostRe
     let args = array(rt, &extra)?;
     let (nesting, hidden, count) = {
         let p = cx.page.borrow();
-        (p.ev.nesting, p.hidden, p.ev.timers.len())
+        (p.ev.nesting, p.hidden || p.ev.throttled, p.ev.timers.len())
     };
     if count >= MAX_TIMERS {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Too many timers."));
@@ -454,7 +456,10 @@ fn run_timer(cx: &Cx, rt: &mut Runtime, id: u32) -> Res<()> {
     match repeat {
         Some(iv) => {
             let now = cx.now();
-            let hidden = cx.page.borrow().hidden;
+            let hidden = {
+                let p = cx.page.borrow();
+                p.hidden || p.ev.throttled
+            };
             let mut iv = if nesting > TIMER_NESTING { iv.max(4.0) } else { iv };
             if hidden {
                 iv = iv.max(1000.0);

@@ -40,7 +40,8 @@ wire_enum! {
     pub enum ToRenderer {
         /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
         Init = 1 { version: u16, font_index: Bytes, font_files: u32, scheme: ColorScheme, locale: String },
-        CreatePage = 2 { page: PageId, width: u32, height: u32, scale: f32, zoom: f32, visible: bool },
+        /// `visible`: tiene fotogramas. `background`: su pestana no se ve.
+        CreatePage = 2 { page: PageId, width: u32, height: u32, scale: f32, zoom: f32, visible: bool, background: bool },
         ClosePage = 3 { page: PageId },
         /// Precede al `LoadDocument` de un `about:blank` cuyo documento ya creo el de la pagina
         /// `opener`, del mismo agente, para la emergente que llama `key`: se lo queda `page`.
@@ -69,7 +70,8 @@ wire_enum! {
         /// el se descarta ([`InputEvent::acts_on_document`]).
         Input = 12 { page: PageId, doc: DocumentId, event: InputEvent },
         Resize = 13 { page: PageId, width: u32, height: u32, scale: f32 },
-        Visibility = 14 { page: PageId, visible: bool },
+        /// Como en `CreatePage`: un marco que no se muestra deja de ser `visible` sin estar en `background`.
+        Visibility = 14 { page: PageId, visible: bool, background: bool },
         Find = 15 { page: PageId, find_id: u32, text: String, forward: bool, match_case: bool, find_next: bool },
         StopFind = 16 { page: PageId, action: StopFindAction },
         Zoom = 17 { page: PageId, factor: f32 },
