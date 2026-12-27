@@ -257,3 +257,27 @@ fn call_ligadas_y_spread_entregan_sus_argumentos() {
         "o;o:1:2:3;;:4;o:a:b;o:a:b:c:d;o:a:b:c:e;o:a:b:c:f:g;:1::3;true;4950;4950;9900;4950;abc;9;-Infinity",
     );
 }
+
+#[test]
+fn super_de_clases_y_de_lo_que_no_es_una_clase() {
+    check(
+        "class A { constructor(a) { this.a = a; this.nt = new.target.name; } }
+         class B extends A { x = 'campo'; constructor() { super(1); this.b = this.x + this.a; } }
+         class C extends B {}
+         const r = [], c = new C(); r.push(c.a, c.nt, c.b, c instanceof A);
+         class D extends A { constructor() { try { this.z = 1; } catch (e) { r.push(e.name); } super(2); try { super(3); } catch (e) { r.push(e.name); } } }
+         r.push(new D().a);
+         const P = new Proxy(C, { get(t, k) { if (k === 'prototype') r.push('prototype'); return t[k]; } });
+         r.push(Reflect.construct(C, [], P).a);
+         class E extends Array {} r.push(new E(3).length);
+         class F extends Object { constructor() { super(); this.ok = true; } } r.push(new F().ok);
+         function G() { this.g = 'g'; } class H extends G {} r.push(new H().g);
+         class K extends A { constructor(...a) { super(...a); } } r.push(new K(9).a);
+         class Y { constructor() { this.s = new Error().stack; } } class X extends Y { constructor() { super(); } }
+         const s = new X().s; r.push(s.includes('new Y'), s.includes('new X'));
+         const M = class extends (class { constructor() { throw new Error('dentro'); } }) {};
+         try { new M(); } catch (e) { r.push(e.message); }
+         r.join()",
+        "1,C,campo1,true,ReferenceError,ReferenceError,2,prototype,1,3,true,g,9,true,true,dentro",
+    );
+}

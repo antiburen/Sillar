@@ -1307,6 +1307,33 @@ impl Runtime {
                         _ => slow!(),
                     }
                 }
+                // `super(...)` de una clase escrita en JS: el marco del padre, sin salir del bucle.
+                Op::SuperCall(b, argc, d) => {
+                    safepoint!();
+                    let (f, new_target) = (reg!(b), reg!(b + 1));
+                    let Some(fo) = f.as_obj() else { slow!() };
+                    let x = self.heap.obj(fo);
+                    let next = match &x.kind {
+                        Kind::Func(fd) if x.flags & oflags::CTOR != 0 => fd.clone(),
+                        _ => slow!(),
+                    };
+                    let this = if next.code.flags & flags::DERIVED != 0 { Value::EMPTY } else { call_rt!(self.construct_this(new_target)) };
+                    sync!();
+                    let args = base + b as usize + 2;
+                    let dst = (base + d as usize) as u32;
+                    if self.push_simple_new(fo, &next.code, this, args, argc as usize, dst, new_target) {
+                        fi += 1;
+                        self.callers.push(std::mem::replace(&mut data, next));
+                        code = &data.code;
+                        (base, pc) = (args, 0);
+                        ops = &code.ops[..];
+                        reload!();
+                    } else {
+                        drop(next);
+                        tri!(self.push_frame(fo, this, args, argc as usize, new_target, dst, F_CONSTRUCT));
+                        enter!();
+                    }
+                }
                 Op::New(b, argc, d) => {
                     safepoint!();
                     let f = reg!(b);
