@@ -96,6 +96,8 @@ pub struct Media {
     pub player: Option<u32>,
     pub control: Option<Control<Mem>>,
     frames: Option<FrameReader<Mem>>,
+    /// Tras un cambio de tamano, la memoria del nuevo mientras no se ve.
+    next: Option<FrameReader<Mem>>,
     /// Numero del ultimo fotograma convertido, y si se hizo a media resolucion.
     seen: Option<(u32, bool)>,
     picture: Option<Arc<Image>>,
@@ -259,8 +261,7 @@ impl Medias {
     /// Tamano en pixeles del fotograma actual de un video. Con pixeles que no son cuadrados no es
     /// su tamano natural, que es el que se ve.
     pub fn frame_size(&self, n: NodeId) -> Option<(u32, u32)> {
-        let shown = self.map.get(&n).and_then(|m| m.control.as_ref()).and_then(Control::frame_size);
-        shown.or_else(|| self.size(n))
+        self.map.get(&n).and_then(Media::frame_size).or_else(|| self.size(n))
     }
 
     /// Reproductor de `n` si ya ha mostrado algun fotograma (en el anillo o, si se decodifica en
@@ -336,6 +337,7 @@ impl Medias {
             player: None,
             control: None,
             frames: None,
+            next: None,
             seen: None,
             picture: None,
             pool: Vec::new(),
@@ -461,7 +463,7 @@ impl Medias {
                         capture.clear();
                     }
                     m.gpu = false;
-                    (m.control, m.frames, m.seen, m.picture) = (None, None, None, None);
+                    (m.control, m.frames, m.next, m.seen, m.picture) = (None, None, None, None, None);
                     // Un `play()` del mismo script llega antes de que se abra: sigue contando.
                     (m.started, m.watched, m.ambient) = (!m.el.paused, true, false);
                     m.pool.clear();
@@ -473,7 +475,7 @@ impl Medias {
                     if let Some(p) = m.player.take() {
                         self.orders.push(Order::Close(p, n));
                     }
-                    (m.control, m.frames) = (None, None);
+                    (m.control, m.frames, m.next) = (None, None, None);
                     if let Some(capture) = &m.capture {
                         capture.clear();
                     }
@@ -684,6 +686,7 @@ impl Medias {
     /// Imagen actual del video para un hueco de ese ancho en pixeles.
     pub fn picture(&mut self, n: NodeId, width: f32) -> Option<Arc<Image>> {
         let m = self.map.get_mut(&n)?;
+        m.show_new_frames();
         let Some((reader, control)) = m.frames.as_mut().zip(m.control.as_ref()) else { return m.picture.clone() };
         let (seq, l) = (control.frame_seq(), reader.layout());
         if seq == 0 {
@@ -718,6 +721,41 @@ impl Medias {
     /// Memoria aproximada de los fotogramas.
     pub fn memory(&self) -> usize {
         self.map.values().flat_map(|m| m.pool.iter().chain(&m.picture)).map(|i| i.data.len()).sum()
+    }
+}
+
+impl Media {
+    /// Memoria de fotogramas nueva. Si la de ahora tiene imagen, la nueva (la de otro tamano)
+    /// espera: se sigue dibujando la de antes hasta que la nueva tenga la suya.
+    fn new_frames(&mut self, new: Option<FrameReader<Mem>>) {
+        if self.frames.as_ref().is_some_and(|f| f.peek().is_some()) {
+            self.next = new;
+        } else {
+            (self.frames, self.next, self.seen) = (new, None, None);
+        }
+    }
+
+    /// Pasa a la memoria nueva cuando ya tiene fotograma y su tamano natural es el que dice el
+    /// elemento (su aviso ya llego) o el de la de antes: `videoWidth`, `drawImage` y
+    /// `requestVideoFrameCallback` cambian a la vez.
+    fn show_new_frames(&mut self) {
+        let Some(size) = self.next.as_ref().and_then(FrameReader::natural) else { return };
+        if size == (self.el.width, self.el.height) || self.frames.as_ref().and_then(FrameReader::natural) == Some(size) {
+            (self.frames, self.seen) = (self.next.take(), None);
+        }
+    }
+
+    /// Hay un tamano nuevo que aun no se ve.
+    pub fn switching(&self) -> bool {
+        !self.gpu && self.next.is_some()
+    }
+
+    /// Pixeles del fotograma que se ve: los de su memoria o, en la GPU, los que dice el control.
+    pub fn frame_size(&self) -> Option<(u32, u32)> {
+        match &self.frames {
+            Some(f) if !self.gpu && f.peek().is_some() => Some((f.layout().width, f.layout().height)),
+            _ => self.control.as_ref().and_then(Control::frame_size),
+        }
     }
 }
 

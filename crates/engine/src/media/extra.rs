@@ -75,12 +75,12 @@ impl Doc {
                 .filter_map(|(n, m)| {
                     let base = m.frame_wait?;
                     let seq = m.control.as_ref().map_or(0, Control::frame_seq);
-                    if seq == base {
+                    if seq == base || m.switching() {
                         return None;
                     }
                     m.frame_wait = None;
                     // Los pixeles del fotograma, no el tamano natural (como en Chrome).
-                    let (width, height) = m.control.as_ref().and_then(Control::frame_size).unwrap_or((m.el.width, m.el.height));
+                    let (width, height) = m.frame_size().unwrap_or((m.el.width, m.el.height));
                     // `mediaTime` es la marca del propio fotograma, no por donde va el reloj.
                     let media_time = m.control.as_ref().map_or_else(|| m.time(), |c| c.frame_time().max(0) as f64 / rsm_media::TICKS as f64);
                     Some((*n, w::VideoFrame { width, height, media_time, presented: seq }))

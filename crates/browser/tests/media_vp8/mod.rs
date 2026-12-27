@@ -382,9 +382,8 @@ fn walk(file: &str, via: &str, codecs: &str, sound: bool) -> Run {
     // Lo que se vio al reproducir son los tres colores en su orden y acaba en el ultimo (un equipo
     // cargado puede saltarse alguno).
     let mut at = 0;
-    // Al cambiar de tamano hay un momento sin imagen que dibujar (la memoria del tamano nuevo aun
-    // esta vacia).
-    for shot in seen.split(" | ").filter(|s| !s.ends_with(" 0,0,0,0")) {
+    // Ni un momento sin imagen, ni un fotograma de un tamano que `videoWidth` aun no dice.
+    for shot in seen.split(" | ") {
         let second = (at..3).find(|&s| {
             let color: Vec<i32> = shot.split_once(' ').unwrap().1.split(',').filter_map(|c| c.parse().ok()).collect();
             color.iter().zip(RGB[s]).all(|(&a, b)| (a - i32::from(b)).abs() <= 10)

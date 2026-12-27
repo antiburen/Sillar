@@ -431,15 +431,23 @@ pub struct FrameWriter<M> {
     layout: FrameLayout,
     front: usize,
     serial: u32,
+    /// Ver [`FrameWriter::set_natural`].
+    natural: u64,
 }
 
 impl<M: SharedBytes> FrameWriter<M> {
     pub fn new(mem: M, layout: FrameLayout) -> Option<FrameWriter<M>> {
-        (mem.len() >= layout.total_len()).then(|| FrameWriter { mem, layout, front: 0, serial: 0 })
+        (mem.len() >= layout.total_len()).then(|| FrameWriter { mem, layout, front: 0, serial: 0, natural: 0 })
     }
 
     pub fn layout(&self) -> FrameLayout {
         self.layout
+    }
+
+    /// Tamano natural del video de los fotogramas que se publiquen desde ahora (con la proporcion
+    /// de sus pixeles).
+    pub fn set_natural(&mut self, width: u32, height: u32) {
+        self.natural = u64::from(width) << 32 | u64::from(height);
     }
 
     /// Escribe un fotograma en un hueco libre y lo publica. `rows` recibe el numero de fila y
@@ -462,6 +470,7 @@ impl<M: SharedBytes> FrameWriter<M> {
         self.mem.store_u64(base + 8, time as u64);
         self.mem.store_u32(base + 16, matrix);
         self.mem.store_u32(base + 20, u32::from(full_range));
+        self.mem.store_u64(base + 24, self.natural);
         let w = l.width as usize;
         for r in 0..l.height as usize {
             let at = l.luma(slot, r);
@@ -508,6 +517,18 @@ impl<M: SharedBytes> FrameReader<M> {
         let base = (slot < FRAME_SLOTS).then(|| self.layout.slot(slot))?;
         let serial = self.mem.load_u32(base);
         (serial != 0 && serial & 1 == 0).then(|| (self.mem.load_u32(base + 16), self.mem.load_u32(base + 20) != 0))
+    }
+
+    /// Tamano natural del video al que pertenece el fotograma publicado; el de sus pixeles si
+    /// quien lo escribio no lo dijo. Solo sirve para compararlo: no se valida.
+    pub fn natural(&self) -> Option<(u32, u32)> {
+        let slot = self.mem.load_u32(F_FRONT) as usize;
+        let base = (slot < FRAME_SLOTS).then(|| self.layout.slot(slot))?;
+        let serial = self.mem.load_u32(base);
+        (serial != 0 && serial & 1 == 0).then(|| match self.mem.load_u64(base + 24) {
+            0 => (self.layout.width, self.layout.height),
+            v => ((v >> 32) as u32, v as u32),
+        })
     }
 
     /// Empieza a leer el fotograma publicado por filas sueltas. Al acabar, [`Self::intact`]

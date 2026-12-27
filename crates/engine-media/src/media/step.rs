@@ -74,8 +74,7 @@ impl Medias {
             }
             MediaUpdate::Frames { memory, width, height } => {
                 if let Some(m) = self.map.get_mut(&n) {
-                    m.frames = FrameLayout::new(width, height).and_then(|l| FrameReader::new(memory, l));
-                    m.seen = None;
+                    m.new_frames(FrameLayout::new(width, height).and_then(|l| FrameReader::new(memory, l)));
                 }
             }
             MediaUpdate::Origin { opaque } => {
@@ -101,6 +100,9 @@ impl Medias {
                 }
                 if doc.get(n).is_some() {
                     self.with(doc, n, base, |e, m, activated, clock| e.update(s, m, activated, clock));
+                }
+                if let Some(m) = self.map.get_mut(&n) {
+                    m.show_new_frames();
                 }
             }
         }
@@ -135,6 +137,7 @@ impl Medias {
         }
         let connected = doc.is_connected(n);
         let Some(m) = self.map.get_mut(&n) else { return };
+        m.show_new_frames();
         let listed = doc.attr(n, "controlslist").is_some_and(|l| l.split_ascii_whitespace().any(|t| t == "nofullscreen"));
         *redraw |= std::mem::replace(&mut m.no_fullscreen, listed && !full) != (listed && !full);
         let gone = std::mem::replace(&mut m.connected, connected) && !connected;

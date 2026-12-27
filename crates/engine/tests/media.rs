@@ -750,3 +750,52 @@ fn source_buffer_takes_loose_mp3_and_adts_with_generated_timestamps() {
     ];
     assert_eq!(t.host.titles.last().map(String::as_str), Some(want.join("|").as_str()));
 }
+
+/// Al cambiar de tamano, `videoWidth`, `resize`, `drawImage` y `requestVideoFrameCallback` pasan a
+/// la vez al fotograma nuevo (HTML: las dimensiones son las del video que se representa); hasta
+/// entonces sigue el de antes, sin hueco.
+#[test]
+fn a_new_frame_size_is_shown_when_the_element_says_it() {
+    use rsm_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
+    use std::sync::Arc;
+    let (mut t, player) = driven(
+        "const c = document.createElement('canvas'); c.width = 4; c.height = 2; const x = c.getContext('2d');
+        v.onresize = () => log.push(v.videoWidth + 'x' + v.videoHeight);
+        window.look = () => { x.clearRect(0, 0, 4, 2); x.drawImage(v, 0, 0, 4, 2); const d = x.getImageData(2, 1, 1, 1).data; return v.videoWidth + 'x' + v.videoHeight + ' ' + d[0] + ' ' + d[3]; };
+        window.frame = () => v.requestVideoFrameCallback((n, m) => log.push('cuadro ' + m.width + 'x' + m.height + ' ' + v.videoWidth));",
+    );
+    let control = Arc::new(LocalBytes::new(CONTROL_LEN));
+    t.page.media_event(&mut t.host, player, MediaUpdate::Control(Box::new(control.clone())));
+    t.page.media_event(&mut t.host, player, MediaUpdate::Origin { opaque: false });
+    // La memoria nueva llega vacia, y el fotograma despues.
+    let memory = |t: &mut Test, width: u32, height: u32| {
+        let layout = FrameLayout::new(width, height).unwrap();
+        let memory = Arc::new(LocalBytes::new(layout.total_len()));
+        t.page.media_event(&mut t.host, player, MediaUpdate::Frames { memory: Box::new(memory.clone()), width, height });
+        t.tick(50);
+        FrameWriter::new(memory, layout).unwrap()
+    };
+    let publish = |t: &mut Test, w: &mut FrameWriter<Arc<LocalBytes>>, luma: u8| {
+        w.publish(&Control(control.clone()), 0, 1, true, |chroma, _, row| row(&[if chroma { 128 } else { luma }; 128]));
+        t.tick(50);
+    };
+    let mut first = memory(&mut t, 64, 36);
+    publish(&mut t, &mut first, 100);
+    assert_eq!(t.js("log.splice(0); look()"), "64x36 100 255");
+    let mut second = memory(&mut t, 32, 18);
+    assert_eq!(t.js("look()"), "64x36 100 255", "sin hueco");
+    t.js("frame(); 0");
+    publish(&mut t, &mut second, 200);
+    assert_eq!(t.js("look() + ' / ' + log.join()"), "64x36 100 255 / ", "aun no se dijo el tamano");
+    say(&mut t, player, Update::Resize { width: 32, height: 18 });
+    t.tick(50);
+    t.tick(50);
+    assert_eq!(t.js("look()"), "32x18 200 255");
+    assert_eq!(t.js("log.splice(0).sort().join()"), "32x18,cuadro 32x18 32");
+    // Otra memoria con el mismo tamano natural (pixeles de otra forma) no espera ningun aviso.
+    let mut third = memory(&mut t, 128, 72);
+    third.set_natural(32, 18);
+    assert_eq!(t.js("look()"), "32x18 200 255");
+    publish(&mut t, &mut third, 50);
+    assert_eq!(t.js("look() + ' / ' + log.join()"), "32x18 50 255 / ");
+}

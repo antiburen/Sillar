@@ -270,7 +270,9 @@ pub(crate) struct Player {
     /// Ordenes recibidas antes de que hubiera proceso o reloj.
     pub early: Mutex<Early>,
     /// Fotogramas del video, para componerlos en la ventana.
-    frames: Mutex<Option<Arc<Mutex<FrameReader<media::Shm>>>>>,
+    frames: FrameSlot<media::Shm>,
+    /// Tras un cambio de tamano, la del nuevo mientras no tiene imagen.
+    next_frames: FrameSlot<media::Shm>,
     /// Hacia el hilo que alimenta un reproductor de Media Source Extensions.
     mse: Mutex<Option<std::sync::mpsc::Sender<rsm_protocol::MseOp>>>,
     /// De incognito: decodifica en el proceso de GPU de ese perfil, que no mezcla pixeles con
@@ -418,9 +420,31 @@ impl Player {
 /// Numero del proximo proceso de medios: cada uno tiene el suyo, nunca repetido.
 static NEXT_PROCESS: AtomicU64 = AtomicU64::new(1);
 
-/// Si el reproductor ya tiene (o tiene en camino) la memoria de fotogramas de `layout`.
-fn has_frames<M: SharedBytes>(current: &Mutex<Option<Arc<Mutex<FrameReader<M>>>>>, layout: FrameLayout) -> bool {
-    lock(current).as_ref().is_some_and(|r| lock(r).layout() == layout)
+type FrameSlot<M> = Mutex<Option<Arc<Mutex<FrameReader<M>>>>>;
+
+/// Si la ultima memoria de fotogramas pedida (la que se ve o la que espera) es la de `layout`.
+fn has_frames<M: SharedBytes>(current: &FrameSlot<M>, next: &FrameSlot<M>, layout: FrameLayout) -> bool {
+    let last = lock(next).clone().or_else(|| lock(current).clone());
+    last.is_some_and(|r| lock(&r).layout() == layout)
+}
+
+/// Memoria de fotogramas nueva. Si la que se ve tiene imagen, la nueva (la de otro tamano)
+/// espera a tener la suya: la pantalla no se queda sin nada que componer.
+fn add_frames<M: SharedBytes>(current: &FrameSlot<M>, next: &FrameSlot<M>, new: Option<Arc<Mutex<FrameReader<M>>>>) {
+    let shown = lock(current).clone().is_some_and(|r| lock(&r).natural().is_some());
+    let (to, other) = if shown { (next, None) } else { (current, Some(next)) };
+    *lock(to) = new;
+    if let Some(other) = other {
+        *lock(other) = None;
+    }
+}
+
+/// Pasa a la memoria nueva si ya tiene un fotograma.
+fn show_new_frames<M: SharedBytes>(current: &FrameSlot<M>, next: &FrameSlot<M>) {
+    let mut next = lock(next);
+    if next.clone().is_some_and(|r| lock(&r).natural().is_some()) {
+        *lock(current) = next.take();
+    }
 }
 
 /// Marca si el video se decodifica en la GPU (al dejarla se olvida el fotograma). Devuelve si
@@ -879,7 +903,7 @@ impl Inner {
                 let Some(layout) = FrameLayout::new(width, height) else { return };
                 // Una peticion repetida del mismo tamano no crea otra memoria ni manda otro mensaje:
                 // el anterior va de camino y no se pierde.
-                if has_frames(&p.frames, layout) {
+                if has_frames(&p.frames, &p.next_frames, layout) {
                     return;
                 }
                 let len = layout.total_len();
@@ -890,7 +914,7 @@ impl Inner {
                 else {
                     return;
                 };
-                *lock(&p.frames) = FrameReader::new(media::Shm(shm), layout).map(|r| Arc::new(Mutex::new(r)));
+                add_frames(&p.frames, &p.next_frames, FrameReader::new(media::Shm(shm), layout).map(|r| Arc::new(Mutex::new(r))));
                 p.tell(MediaEvent::Frames { handle: a.0, len: len as u64, width, height });
                 proc.control(&ToMedia::Frames { player: key, handle: b.0, len: len as u64, width, height });
             }
@@ -922,7 +946,10 @@ impl Inner {
                     }
                 }
             }
-            F::Frame { .. } => (self.listener)(HubEvent::Frame { page: p.page }),
+            F::Frame { .. } => {
+                show_new_frames(&p.frames, &p.next_frames);
+                (self.listener)(HubEvent::Frame { page: p.page });
+            }
             F::Ended { .. } => {
                 // Con `loop`, de vuelta al principio aqui mismo: si la pagina esta ocupada (un
                 // script largo), el video sigue en bucle. Si hay un salto suyo en curso, o el
@@ -1581,6 +1608,7 @@ impl MediaHub {
             playing: AtomicBool::new(false),
             early: Mutex::default(),
             frames: Mutex::new(None),
+            next_frames: Mutex::new(None),
             mse: Mutex::new(None),
             incognito,
             gpu_frame: Mutex::new(None),
@@ -1646,6 +1674,7 @@ impl MediaHub {
             playing: AtomicBool::new(false),
             early: Mutex::default(),
             frames: Mutex::new(None),
+            next_frames: Mutex::new(None),
             mse: Mutex::new(Some(tx)),
             incognito,
             gpu_frame: Mutex::new(None),
@@ -2066,6 +2095,7 @@ impl Drop for MediaHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rsm_media::shared::{CONTROL_LEN, Control, FrameWriter, LocalBytes};
 
     /// Un proceso que acaba solo se quita a si mismo: si su clave ya es de otro (el renderer se
     /// cerro y se lanzo uno nuevo), ese sigue. Sin decir cual, se quita el que haya.
@@ -2136,12 +2166,43 @@ mod tests {
     #[test]
     fn a_repeated_frame_request_is_not_answered_twice() {
         let (small, big) = (FrameLayout::new(64, 64).unwrap(), FrameLayout::new(128, 72).unwrap());
-        let current = Mutex::new(None);
-        assert!(!has_frames::<media::Shm>(&current, small));
-        let shm = SharedMemory::create(small.total_len()).unwrap();
-        *lock(&current) = FrameReader::new(media::Shm(shm), small).map(|r| Arc::new(Mutex::new(r)));
-        assert!(has_frames(&current, small));
-        assert!(!has_frames(&current, big));
+        let (current, next) = (Mutex::new(None), Mutex::new(None));
+        assert!(!has_frames::<Arc<LocalBytes>>(&current, &next, small));
+        add_frames(&current, &next, frames(small).1);
+        assert!(has_frames(&current, &next, small));
+        assert!(!has_frames(&current, &next, big));
+    }
+
+    type Frames = (FrameWriter<Arc<LocalBytes>>, Option<Arc<Mutex<FrameReader<Arc<LocalBytes>>>>>);
+
+    fn frames(layout: FrameLayout) -> Frames {
+        let memory = Arc::new(LocalBytes::new(layout.total_len()));
+        let reader = FrameReader::new(memory.clone(), layout).map(|r| Arc::new(Mutex::new(r)));
+        (FrameWriter::new(memory, layout).unwrap(), reader)
+    }
+
+    /// Tras un cambio de tamano se sigue componiendo la memoria de antes hasta que la nueva tiene
+    /// un fotograma.
+    #[test]
+    fn the_old_frame_stays_until_the_new_size_has_one() {
+        let (small, big) = (FrameLayout::new(64, 64).unwrap(), FrameLayout::new(128, 72).unwrap());
+        let control = Control(Arc::new(LocalBytes::new(CONTROL_LEN)));
+        let gray = |w: &mut FrameWriter<Arc<LocalBytes>>| w.publish(&control, 0, 1, true, |_, _, row| row(&[128; 128]));
+        let (current, next): (FrameSlot<Arc<LocalBytes>>, FrameSlot<Arc<LocalBytes>>) = (Mutex::new(None), Mutex::new(None));
+        let shown = || lock(&current).clone().map(|r| lock(&r).layout());
+        // Sin imagen todavia no hay nada que conservar: la nueva entra enseguida.
+        add_frames(&current, &next, frames(small).1);
+        let (mut first, reader) = frames(big);
+        add_frames(&current, &next, reader);
+        assert_eq!(shown(), Some(big));
+        gray(&mut first);
+        let (mut second, reader) = frames(small);
+        add_frames(&current, &next, reader);
+        show_new_frames(&current, &next);
+        assert_eq!((shown(), has_frames(&current, &next, small), has_frames(&current, &next, big)), (Some(big), true, false));
+        gray(&mut second);
+        show_new_frames(&current, &next);
+        assert_eq!(shown(), Some(small));
     }
 
     #[test]

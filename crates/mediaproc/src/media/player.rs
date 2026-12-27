@@ -807,10 +807,12 @@ impl Player {
             return;
         }
         self.preview = false;
-        show_size(v, f.natural(), &self.o);
+        let natural = f.natural();
         self.o.control.set_frame_size(w, h);
         self.o.control.set_frame_time(f.time);
-        let Some(v) = &mut self.video else { return };
+        if let Some(x) = &mut v.writer {
+            x.set_natural(natural.0, natural.1);
+        }
         match (&mut v.writer, &f.frame) {
             (Some(w), Decoded::Local(frame)) => publish(w, &self.o.control, frame),
             (Some(w), Decoded::Soft(s)) => {
@@ -820,6 +822,8 @@ impl Player {
             }
             _ => return,
         }
+        // Ya publicado: quien reciba el tamano nuevo tiene el fotograma al que corresponde.
+        show_size(v, natural, &self.o);
         let _ = self.o.chan.send(&FromMedia::Frame { player: self.o.player }.encode());
     }
 
