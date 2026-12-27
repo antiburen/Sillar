@@ -1,10 +1,12 @@
 //! Mapas de teclado en el formato de texto XKB, como los entrega un compositor de Wayland: [`Keymap`] los lee y
 //! resuelve niveles, grupos y modificadores virtuales; [`Keyboard`] convierte las teclas en pulsaciones con su
-//! tecla virtual, posicion y texto, y lleva la repeticion con un reloj que se le pasa. El mapa es dato ajeno.
+//! tecla virtual, posicion y texto, lleva la repeticion con un reloj que se le pasa y compone con las tablas de
+//! [`Compose`]. El mapa y las tablas son datos ajenos.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod compose;
 mod keyboard;
 mod keymap;
 mod keysym;
@@ -14,6 +16,10 @@ mod parse;
 mod tests;
 mod vk;
 
+pub use compose::{
+    Compose, Env, MAX_COMPOSE_DEPTH, MAX_COMPOSE_FILE, MAX_COMPOSE_INCLUDES, MAX_COMPOSE_NODES, MAX_COMPOSE_RESULT, MAX_COMPOSE_SEQUENCE, MAX_COMPOSE_TOTAL,
+    Read,
+};
 pub use keyboard::{Keyboard, MAX_RATE, Mods, Stroke};
 pub use keymap::{Keymap, Lookup};
 pub use keysym::Sym;

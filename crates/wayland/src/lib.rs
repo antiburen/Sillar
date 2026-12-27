@@ -7,19 +7,26 @@
 
 mod client;
 mod conn;
+mod cursor;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
 mod input;
+mod popup;
 pub mod proto;
+mod scale;
 #[cfg(test)]
 mod tests;
 mod window;
 pub mod wire;
+pub mod xcursor;
 
 pub use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Platform};
 pub use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS};
+pub use cursor::Shape;
 pub use input::{Area, Button, HitTest, MAX_REGIONS, edge};
+pub use scale::{MAX_SCALE, UNIT};
 pub use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State};
+pub use xcursor::CursorImage;
 
 use std::fmt;
 use std::io;

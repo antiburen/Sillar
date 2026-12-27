@@ -2,10 +2,12 @@
 
 use crate::Error;
 use crate::conn::{Connection, DISPLAY, Object, Role};
+use crate::cursor::Cursor;
 use crate::input::{Area, Button, Input};
 use crate::proto::{self, Kind};
 use crate::window::{State, Window};
 use crate::wire::{self, Arg, Reader};
+use crate::xcursor::CursorImage;
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 
@@ -28,6 +30,11 @@ pub trait Platform {
     /// Los `len` primeros bytes de un archivo regular recibido (nunca un `mmap`: quien lo recorte mataria al
     /// que lo lee).
     fn read_file(&mut self, fd: Self::Fd, len: usize) -> io::Result<Vec<u8>>;
+    /// La imagen del primero de esos cursores que tenga el tema, para la escala `scale` (en 120avos). Solo se
+    /// pide si el compositor no tiene `cursor-shape-v1`.
+    fn cursor(&mut self, _names: &[&str], _scale: u32) -> Option<CursorImage> {
+        None
+    }
 }
 
 /// Lo que el compositor cuenta, ya validado. Las coordenadas son pixeles de la ventana.
@@ -39,6 +46,19 @@ pub enum Event {
         height: u32,
         state: State,
     },
+    /// La escala ha cambiado, en 120avos; le sigue un `Resized`.
+    Scale {
+        window: u32,
+        scale: u32,
+    },
+    /// El compositor avisa de que ha dejado de verse o de que vuelve a verse.
+    Suspended {
+        window: u32,
+        suspended: bool,
+    },
+    /// El teclado se va un momento a un arrastre que ha pedido la ventana, que no pierde el foco: no queda
+    /// nada pulsado.
+    KeysReleased,
     /// Hay que pintar: tamano nuevo o [`Client::request_redraw`], al ritmo de los fotogramas.
     Redraw {
         window: u32,
@@ -98,18 +118,28 @@ pub enum Event {
 }
 
 /// Un monitor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Output {
-    /// Pixeles del modo en uso; `(0, 0)` mientras no se sepa.
+    /// Pixeles del modo en uso, ya girado; `(0, 0)` mientras no se sepa.
     pub size: (u32, u32),
     /// En milesimas de hercio; 0 sin dato.
     pub refresh_mhz: u32,
+    /// La escala entera que anuncia.
+    pub scale: u32,
+}
+
+impl Default for Output {
+    fn default() -> Output {
+        Output { size: (0, 0), refresh_mhz: 0, scale: 1 }
+    }
 }
 
 pub(crate) struct OutputObject {
     pub name: u32,
     pub id: u32,
     version: u32,
+    /// El giro pone el ancho del modo a lo alto.
+    turned: bool,
     pub data: Output,
 }
 
@@ -117,7 +147,7 @@ pub(crate) struct Seat {
     name: u32,
     pub id: u32,
     version: u32,
-    pointer: Option<u32>,
+    pub pointer: Option<u32>,
     keyboard: Option<u32>,
 }
 
@@ -140,6 +170,10 @@ pub struct Client<P: Platform> {
     pub(crate) wm_base: Bound,
     pub(crate) seat: Option<Seat>,
     pub(crate) outputs: Vec<OutputObject>,
+    pub(crate) scale_manager: Option<u32>,
+    pub(crate) viewporter: Option<u32>,
+    shape_manager: Option<u32>,
+    pub(crate) cursor: Cursor<P::Pool>,
     ready: bool,
     broken: bool,
     pub(crate) windows: BTreeMap<u32, Window<P::Pool>>,
@@ -164,6 +198,10 @@ impl<P: Platform> Client<P> {
             wm_base: (0, 0),
             seat: None,
             outputs: Vec::new(),
+            scale_manager: None,
+            viewporter: None,
+            shape_manager: None,
+            cursor: Cursor::default(),
             ready: false,
             broken: false,
             windows: BTreeMap::new(),
@@ -280,7 +318,15 @@ impl<P: Platform> Client<P> {
             Kind::Surface => self.on_surface(object, opcode, r)?,
             Kind::XdgSurface => self.on_xdg_surface(object, r)?,
             Kind::Toplevel => self.on_toplevel(object, opcode, r)?,
-            Kind::Compositor | Kind::ShmPool => return Err(Error::Protocol("suceso desconocido")),
+            Kind::Popup => self.on_popup(object, opcode, r)?,
+            Kind::FractionalScale => {
+                let scale = r.uint()?;
+                if let Role::Window(window) = object.role {
+                    self.on_fraction(window, scale)?;
+                }
+            }
+            // Las demas no tienen sucesos: un codigo suyo ya se ha rechazado.
+            _ => return Err(Error::Protocol("suceso desconocido")),
         }
         args.end()
     }
@@ -329,6 +375,10 @@ impl<P: Platform> Client<P> {
                 self.conn.request(out.id, proto::output::RELEASE, &[])?;
             }
             self.conn.retire(out.id);
+            for w in self.windows.values_mut() {
+                w.outputs.retain(|&o| o != out.id);
+            }
+            self.rescale_all()?;
         }
         Ok(())
     }
@@ -357,7 +407,17 @@ impl<P: Platform> Client<P> {
         for (name, version) in outputs {
             self.bind_output(name, version)?;
         }
+        // Lo que puede faltar.
+        self.scale_manager = self.optional("wp_fractional_scale_manager_v1", Kind::ScaleManager)?;
+        self.viewporter = self.optional("wp_viewporter", Kind::Viewporter)?;
+        self.shape_manager = self.optional("wp_cursor_shape_manager_v1", Kind::ShapeManager)?;
         Ok(())
+    }
+
+    /// Enlaza en su version 1 lo que no es imprescindible.
+    fn optional(&mut self, interface: &str, kind: Kind) -> Result<Option<u32>, Error> {
+        let Some(name) = self.globals.iter().find(|g| g.interface == interface && g.version >= 1).map(|g| g.name) else { return Ok(None) };
+        self.bind(name, interface, kind, 1).map(Some)
     }
 
     fn bind_seat(&mut self, name: u32, version: u32) -> Result<(), Error> {
@@ -373,7 +433,7 @@ impl<P: Platform> Client<P> {
         }
         let version = version.min(4);
         let id = self.bind(name, "wl_output", Kind::Output, version)?;
-        self.outputs.push(OutputObject { name, id, version, data: Output::default() });
+        self.outputs.push(OutputObject { name, id, version, turned: false, data: Output::default() });
         Ok(())
     }
 
@@ -414,9 +474,18 @@ impl<P: Platform> Client<P> {
                 let pointer = self.conn.create(Kind::Pointer, version, Role::None)?;
                 seat.pointer = Some(pointer);
                 self.conn.request(id, proto::seat::GET_POINTER, &[Arg::Uint(pointer)])?;
+                if let Some(manager) = self.shape_manager {
+                    let device = self.conn.create(Kind::ShapeDevice, 1, Role::None)?;
+                    self.conn.request(manager, proto::shape_manager::GET_POINTER, &[Arg::Uint(device), Arg::Uint(pointer)])?;
+                    self.cursor.device = Some(device);
+                }
             }
             (false, Some(pointer)) => {
                 seat.pointer = None;
+                if let Some(device) = self.cursor.device.take() {
+                    self.conn.request(device, proto::shape_device::DESTROY, &[])?;
+                    self.conn.retire(device);
+                }
                 self.conn.request(pointer, proto::pointer::RELEASE, &[])?;
                 self.conn.retire(pointer);
                 self.pointer_gone();
@@ -443,31 +512,36 @@ impl<P: Platform> Client<P> {
 
     fn on_output(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
         let Role::Global(name) = object.role else { return Ok(()) };
+        let side = |v: i32| u32::try_from(v).ok().filter(|v| (1..=65_535).contains(v));
+        let out = self.outputs.iter_mut().find(|o| o.name == name);
         match opcode {
-            // geometry
-            0 => {
+            proto::output::GEOMETRY => {
                 for _ in 0..5 {
                     r.int()?;
                 }
                 r.string()?;
                 r.string()?;
-                r.int()?;
+                let transform = r.int()?;
+                if let Some(out) = out {
+                    out.turned = transform & 1 != 0;
+                }
             }
             proto::output::MODE => {
                 let (flags, width, height, refresh) = (r.uint()?, r.int()?, r.int()?, r.int()?);
-                let side = |v: i32| u32::try_from(v).ok().filter(|v| (1..=65_535).contains(v));
                 if flags & proto::output::MODE_CURRENT != 0
                     && let (Some(width), Some(height)) = (side(width), side(height))
-                    && let Some(out) = self.outputs.iter_mut().find(|o| o.name == name)
+                    && let Some(out) = out
                 {
-                    out.data = Output { size: (width, height), refresh_mhz: u32::try_from(refresh).unwrap_or(0) };
+                    out.data.size = if out.turned { (height, width) } else { (width, height) };
+                    out.data.refresh_mhz = u32::try_from(refresh).unwrap_or(0);
                 }
             }
-            // done
-            2 => {}
-            // scale
-            3 => {
-                r.int()?;
+            proto::output::DONE => return self.rescale_all(),
+            proto::output::SCALE => {
+                let scale = side(r.int()?).filter(|&s| s <= crate::scale::MAX_SCALE / crate::scale::UNIT);
+                if let (Some(scale), Some(out)) = (scale, out) {
+                    out.data.scale = scale;
+                }
             }
             // name, description
             _ => {

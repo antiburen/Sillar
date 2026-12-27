@@ -1,14 +1,14 @@
 //! Ventanas en Linux: un cliente de Wayland (`sillar_wayland`) sobre el socket del compositor, con el mapa de
 //! teclado de `sillar_xkb`. Aqui esta la interfaz de ventanas; el socket, los pasos del bucle y la traduccion de
-//! los sucesos, en `display`. Las coordenadas son pixeles a escala 1 y las ventanas no tienen posicion en pantalla. Lo que
-//! falta (dialogos, portapapeles, IME, cursores, pantalla completa) contesta «no disponible» o no hace nada,
-//! segun permita la firma.
+//! los sucesos, en `display`. Las coordenadas son pixeles y las ventanas no tienen posicion en pantalla: la de
+//! una emergente va respecto a su duena. Lo que falta (dialogos, portapapeles, IME, flotantes) contesta «no
+//! disponible» o no hace nada, segun permita la firma.
 
-use super::{
+use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
+use crate::window::{
     Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, PanelButton, PanelState, Rect, SizeState,
     TimerId, WindowAttributes, WindowId,
 };
-use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, region, size_state};
 use sillar_wayland as wl;
 use std::cell::Cell;
 use std::io::{self, Write};
@@ -196,6 +196,7 @@ pub struct Window {
     id: u32,
     /// El tamano de lo ultimo que pinto quien la usa; `(0, 0)` si no hay superficie suya.
     drawn: Cell<(u32, u32)>,
+    background: u32,
     _not_send: PhantomData<Rc<()>>,
 }
 
@@ -223,7 +224,7 @@ impl Window {
         let shared = Rc::clone(&el.shared);
         let wanted = wl::Attributes { title: &attrs.title, app_id: APP_ID, size: attrs.size, min_size: attrs.min_size, visible: attrs.visible };
         let id = shared.client.borrow_mut().create_window(&wanted)?;
-        let window = Window { shared, id, drawn: Cell::new((0, 0)), _not_send: PhantomData };
+        let window = Window { shared, id, drawn: Cell::new((0, 0)), background: attrs.background, _not_send: PhantomData };
         let deadline = Instant::now() + PATIENCE;
         while !window.info().is_some_and(|i| i.configured) {
             window.shared.wait_for(deadline)?;
@@ -234,12 +235,25 @@ impl Window {
         Ok(window)
     }
 
-    pub fn new_popup(_el: &EventLoop, _owner: &Window, _rect: Rect, _background: u32) -> io::Result<Window> {
-        Err(missing())
+    /// Una emergente sin foco, oculta hasta [`show`](Self::show). `rect` va en pixeles respecto a `owner`.
+    pub fn new_popup(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window> {
+        Window::popup(el, owner, rect, background, true)
     }
 
-    pub fn new_tooltip(_el: &EventLoop, _owner: &Window, _rect: Rect, _background: u32) -> io::Result<Window> {
-        Err(missing())
+    /// Como [`new_popup`](Self::new_popup), sin recibir el puntero: lo que se hace encima llega a lo de debajo.
+    pub fn new_tooltip(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window> {
+        Window::popup(el, owner, rect, background, false)
+    }
+
+    fn popup(el: &EventLoop, owner: &Window, rect: Rect, background: u32, input: bool) -> io::Result<Window> {
+        let shared = Rc::clone(&el.shared);
+        let id = shared.client.borrow_mut().create_popup(owner.id, region(&rect), input)?;
+        Ok(Window { shared, id, drawn: Cell::new((0, 0)), background, _not_send: PhantomData })
+    }
+
+    /// Donde esta una emergente respecto a su duena.
+    fn placed(&self) -> Option<wl::Rect> {
+        self.shared.client.borrow().popup_rect(self.id)
     }
 
     pub fn new_floating(_el: &EventLoop, _title: &str, _rect: Rect, _min_size: (u32, u32), _topmost: bool) -> io::Result<Window> {
@@ -282,6 +296,11 @@ impl Window {
 
     /// Wayland no deja que una ventana se de el foco: `activate` no hace nada.
     pub fn show(&self, _activate: bool) {
+        // Una emergente sin nada pintado sale con su color.
+        if self.placed().is_some() && self.drawn.get() == (0, 0) {
+            // Con la conexion rota lo dira `run`.
+            let _ = self.fill(self.background);
+        }
         self.send(|c, id| c.set_visible(id, true));
     }
 
@@ -301,20 +320,24 @@ impl Window {
         self.send(|c, id| c.set_maximized(id, true));
     }
 
-    /// Quita el maximizado. Una ventana minimizada solo la puede recuperar el usuario.
+    /// Quita el maximizado. Una ventana que no se ve solo la puede recuperar el usuario, y se queda como esta:
+    /// volvera maximizada si lo estaba.
     pub fn restore(&self) {
-        self.send(|c, id| c.set_maximized(id, false));
+        if !self.is_minimized() {
+            self.send(|c, id| c.set_maximized(id, false));
+        }
     }
 
     pub fn activate(&self) {}
 
     pub fn is_maximized(&self) -> bool {
-        self.state() == SizeState::Maximized
+        self.info().is_some_and(|i| i.state == wl::State::Maximized)
     }
 
-    /// El compositor no lo cuenta.
+    /// Lo que el compositor dice que no se ve (`suspended`, `xdg_wm_base` 6): minimizada o no. Uno anterior no
+    /// lo cuenta.
     pub fn is_minimized(&self) -> bool {
-        false
+        self.state() == SizeState::Minimized
     }
 
     pub fn is_visible(&self) -> bool {
@@ -322,15 +345,18 @@ impl Window {
     }
 
     pub fn state(&self) -> SizeState {
-        self.info().map_or(SizeState::Normal, |i| size_state(i.state))
+        self.info().map_or(SizeState::Normal, |i| shown_state(&i))
     }
 
     pub fn inner_size(&self) -> (u32, u32) {
         self.info().map_or((0, 0), |i| i.size)
     }
 
-    /// La ventana entera es el area de contenido, y no tiene posicion conocida.
+    /// La ventana entera es el area de contenido, y solo la de una emergente tiene posicion.
     pub fn outer_rect(&self) -> Rect {
+        if let Some(r) = self.placed() {
+            return Rect::new(r.x, r.y, r.width, r.height);
+        }
         let (width, height) = self.inner_size();
         Rect::new(0, 0, width as i32, height as i32)
     }
@@ -340,24 +366,30 @@ impl Window {
         (Rect::new(0, 0, width as i32, height as i32), self.is_maximized())
     }
 
-    /// Solo el tamano, y solo mientras no este maximizada.
+    /// Una emergente se mueve; de las demas, solo el tamano y mientras no esten maximizadas.
     pub fn set_outer_rect(&self, r: Rect) {
+        if self.placed().is_some() {
+            return self.send(|c, id| c.place_popup(id, region(&r)));
+        }
         let side = |v: i32| u32::try_from(v).unwrap_or(0);
         self.send(|c, id| c.set_size(id, (side(r.width), side(r.height))));
     }
 
-    /// Sin posiciones en pantalla, las del area de contenido.
+    /// Sin posiciones en pantalla, las del area de contenido de la ventana (de la duena, en una emergente).
     pub fn client_to_screen(&self, x: i32, y: i32) -> (i32, i32) {
-        (x, y)
+        self.placed().map_or((x, y), |r| (r.x.saturating_add(x), r.y.saturating_add(y)))
     }
 
-    /// La escala aun no se atiende: el compositor amplia lo pintado si hace falta.
     pub fn dpi(&self) -> u32 {
-        96
+        dpi(self.scale())
     }
 
     pub fn scale_factor(&self) -> f32 {
-        1.0
+        self.scale() as f32 / wl::UNIT as f32
+    }
+
+    fn scale(&self) -> u32 {
+        self.info().map_or(wl::UNIT, |i| i.scale)
     }
 
     pub fn is_dark(&self) -> bool {
@@ -469,7 +501,25 @@ impl Window {
         self.shared.client.borrow_mut().set_hit_test(self.id, hit);
     }
 
-    pub fn set_cursor(&self, _c: Cursor) {}
+    pub fn set_cursor(&self, c: Cursor) {
+        let shape = match c {
+            Cursor::Arrow => wl::Shape::Default,
+            Cursor::Text => wl::Shape::Text,
+            Cursor::Hand => wl::Shape::Pointer,
+            Cursor::Wait => wl::Shape::Wait,
+            Cursor::Progress => wl::Shape::Progress,
+            Cursor::Crosshair => wl::Shape::Crosshair,
+            Cursor::Move => wl::Shape::Move,
+            Cursor::ResizeNS => wl::Shape::NsResize,
+            Cursor::ResizeEW => wl::Shape::EwResize,
+            Cursor::ResizeNWSE => wl::Shape::NwseResize,
+            Cursor::ResizeNESW => wl::Shape::NeswResize,
+            Cursor::NotAllowed => wl::Shape::NotAllowed,
+            Cursor::Help => wl::Shape::Help,
+            Cursor::Hidden => wl::Shape::Hidden,
+        };
+        self.send(|c, id| c.set_cursor(id, shape));
+    }
 
     pub fn set_ime_allowed(&self, _allowed: bool) {}
 
@@ -487,7 +537,10 @@ impl Window {
         self.state() == SizeState::Fullscreen
     }
 
-    pub fn set_fullscreen(&self, _on: bool) {}
+    /// El estado cambia cuando el compositor lo confirma, con un `Resized`.
+    pub fn set_fullscreen(&self, on: bool) {
+        self.send(|c, id| c.set_fullscreen(id, on));
+    }
 
     pub fn set_aspect(&self, _aspect: (u32, u32)) {}
 

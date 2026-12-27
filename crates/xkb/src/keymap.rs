@@ -45,6 +45,7 @@ pub struct Keymap {
     types: Vec<Type>,
     alt: u32,
     logo: u32,
+    level3: u32,
 }
 
 /// El tipo que corresponde a una tecla que no dice el suyo.
@@ -212,7 +213,7 @@ impl Keymap {
 
         let named = |name: &str| raw.vmods.iter().position(|v| v.0 == name).map_or(0, |i| vmods[i]);
         let or = |mask: u32, fallback: u32| if mask == 0 { fallback } else { mask };
-        Ok(Keymap { keys, types, alt: or(named("Alt"), mask::MOD1), logo: or(named("Super"), mask::MOD4) })
+        Ok(Keymap { keys, types, alt: or(named("Alt"), mask::MOD1), logo: or(named("Super"), mask::MOD4), level3: named("LevelThree") })
     }
 
     fn group_of(key: &Key, group: u32) -> Option<&Group> {
@@ -262,6 +263,11 @@ impl Keymap {
     /// El modificador real de Alt.
     pub fn alt(&self) -> u32 {
         self.alt
+    }
+
+    /// El de AltGr (`LevelThree`); 0 si el mapa no lo tiene.
+    pub fn level3(&self) -> u32 {
+        self.level3
     }
 
     /// El de la tecla del sistema (Super).

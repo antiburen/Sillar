@@ -29,6 +29,31 @@ pub enum Request {
     Maximize,
     Unmaximize,
     Minimize,
+    Fullscreen,
+    Unfullscreen,
+    /// `wp_viewport.set_destination`: superficie y tamano logico.
+    Destination(usize, i32, i32),
+    BufferScale(usize, i32),
+    /// Una superficie sin region de entrada.
+    NoInput(usize),
+    /// Una emergente: superficie, la de su duena, tamano, ancla y desplazamiento.
+    Popup {
+        surface: usize,
+        parent: usize,
+        size: (i32, i32),
+        at: (i32, i32),
+    },
+    DestroyPopup(usize),
+    /// `wl_pointer.set_cursor`: serie, superficie (si la hay) y punto.
+    SetCursor {
+        serial: u32,
+        surface: Option<usize>,
+        hot: (i32, i32),
+    },
+    SetShape {
+        serial: u32,
+        shape: u32,
+    },
     Move {
         serial: u32,
     },
@@ -71,11 +96,29 @@ enum Object {
     WmBase,
     XdgSurface(usize),
     Toplevel(usize),
+    Popup(usize),
+    Positioner,
+    Region,
+    Viewporter,
+    Viewport(usize),
+    ScaleManager,
+    Fraction(usize),
+    ShapeManager,
+    ShapeDevice,
+}
+
+/// Lo dicho a un `xdg_positioner`.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    size: (i32, i32),
+    anchor: (i32, i32),
+    offset: (i32, i32),
 }
 
 #[derive(Clone, Copy)]
 struct Buffer {
-    pool: u32,
+    /// Cual de `memory`: sigue ahi aunque el `wl_shm_pool` se destruya y su numero se use de nuevo.
+    memory: usize,
     offset: usize,
     width: u32,
     height: u32,
@@ -96,6 +139,14 @@ pub struct Surface {
     fixed: Option<(u32, u32)>,
     acked: Option<u32>,
     initial_commit: bool,
+    /// El `xdg_popup`, si es una emergente.
+    popup: u32,
+    viewport: u32,
+    fraction: u32,
+    /// El tamano logico pedido al `viewport`.
+    pub destination: Option<(i32, i32)>,
+    pub buffer_scale: i32,
+    pub gone: bool,
     /// Bufer puesto.
     pub mapped: bool,
     /// Lo que se ve: BGRA, filas seguidas.
@@ -120,8 +171,11 @@ pub struct Fake<S: Files> {
     input_fds: VecDeque<S::Fd>,
     output: Vec<u8>,
     output_fds: Vec<S::Fd>,
-    pools: HashMap<u32, (S::Fd, usize)>,
+    /// Cada `wl_shm_pool` vivo, por su numero, y la memoria de todos los que ha habido, con su tamano.
+    pools: HashMap<u32, usize>,
+    memory: Vec<(S::Fd, usize)>,
     buffers: HashMap<u32, Buffer>,
+    places: HashMap<u32, Place>,
     /// Entregados y sin devolver: superficie, bufer y su contenido al entregarse.
     held: Vec<(usize, u32, Vec<u8>)>,
     pub surfaces: Vec<Surface>,
@@ -129,6 +183,9 @@ pub struct Fake<S: Files> {
     pointer: u32,
     keyboard: u32,
     wm_base: u32,
+    registry: u32,
+    outputs: Vec<u32>,
+    shape_device: u32,
     serial: u32,
 }
 
@@ -149,13 +206,18 @@ impl<S: Files> Fake<S> {
             output: Vec::new(),
             output_fds: Vec::new(),
             pools: HashMap::new(),
+            memory: Vec::new(),
             buffers: HashMap::new(),
+            places: HashMap::new(),
             held: Vec::new(),
             surfaces: Vec::new(),
             seat: 0,
             pointer: 0,
             keyboard: 0,
             wm_base: 0,
+            registry: 0,
+            outputs: Vec::new(),
+            shape_device: 0,
             serial: 100,
         }
     }
@@ -226,6 +288,7 @@ impl<S: Files> Fake<S> {
             (Object::Display, proto::display::GET_REGISTRY) => {
                 let registry = r.uint()?;
                 self.create(registry, Object::Registry);
+                self.registry = registry;
                 for (i, (interface, version)) in self.globals.clone().into_iter().enumerate() {
                     self.send(registry, proto::registry::GLOBAL, &[Arg::Uint(i as u32 + 1), Arg::Str(interface), Arg::Uint(version)]);
                 }
@@ -240,7 +303,8 @@ impl<S: Files> Fake<S> {
                 let (pool, size) = (r.uint()?, r.int()?);
                 self.create(pool, Object::Pool);
                 let fd = self.input_fds.pop_front().ok_or(Error::Protocol("memoria sin descriptor"))?;
-                self.pools.insert(pool, (fd, size.max(0) as usize));
+                self.pools.insert(pool, self.memory.len());
+                self.memory.push((fd, size.max(0) as usize));
                 self.requests.push(Request::CreatePool(size));
             }
             (Object::Pool, proto::shm_pool::CREATE_BUFFER) => {
@@ -248,12 +312,14 @@ impl<S: Files> Fake<S> {
                 let (offset, width, height, stride) = (r.int()?, r.int()?, r.int()?, r.int()?);
                 let format = r.uint()?;
                 self.create(buffer, Object::Buffer);
-                let size = self.pools.get(&id).map_or(0, |p| p.1);
+                let memory = *self.pools.get(&id).ok_or(Error::Protocol("memoria desconocida"))?;
+                let size = self.memory[memory].1;
                 let bytes = i64::from(stride) * i64::from(height) + i64::from(offset);
-                if offset < 0 || width <= 0 || height <= 0 || stride != width.saturating_mul(4) || bytes > size as i64 || format != proto::shm::XRGB8888 {
+                let known = format == proto::shm::XRGB8888 || format == proto::shm::ARGB8888;
+                if offset < 0 || width <= 0 || height <= 0 || stride != width.saturating_mul(4) || bytes > size as i64 || !known {
                     return Err(Error::Protocol("bufer fuera de su memoria"));
                 }
-                self.buffers.insert(buffer, Buffer { pool: id, offset: offset as usize, width: width as u32, height: height as u32 });
+                self.buffers.insert(buffer, Buffer { memory, offset: offset as usize, width: width as u32, height: height as u32 });
             }
             (Object::Pool, proto::shm_pool::DESTROY) => self.destroy(id),
             (Object::Buffer, proto::buffer::DESTROY) => {
@@ -273,6 +339,95 @@ impl<S: Files> Fake<S> {
             }
             (Object::Seat, proto::seat::RELEASE) | (Object::Pointer, proto::pointer::RELEASE) => self.destroy(id),
             (Object::Keyboard, proto::keyboard::RELEASE) | (Object::Output, proto::output::RELEASE) => self.destroy(id),
+            (Object::Pointer, proto::pointer::SET_CURSOR) => {
+                let (serial, surface) = (r.uint()?, r.uint()?);
+                let hot = (r.int()?, r.int()?);
+                let surface = match self.objects.get(&surface) {
+                    Some(Object::Surface(i)) => Some(*i),
+                    _ if surface == 0 => None,
+                    _ => return Err(Error::Protocol("cursor sin superficie")),
+                };
+                self.requests.push(Request::SetCursor { serial, surface, hot });
+            }
+            (Object::WmBase, proto::wm_base::CREATE_POSITIONER) => {
+                let place = r.uint()?;
+                self.create(place, Object::Positioner);
+                self.places.insert(place, Place::default());
+            }
+            (Object::Positioner, _) => {
+                let place = self.places.entry(id).or_default();
+                match opcode {
+                    proto::positioner::DESTROY => self.destroy(id),
+                    proto::positioner::SET_SIZE => place.size = (r.int()?, r.int()?),
+                    proto::positioner::SET_ANCHOR_RECT => {
+                        place.anchor = (r.int()?, r.int()?);
+                        if (r.int()?, r.int()?) != (1, 1) {
+                            self.violations.push("ancla de otro tamano".into());
+                        }
+                    }
+                    proto::positioner::SET_OFFSET => place.offset = (r.int()?, r.int()?),
+                    proto::positioner::SET_ANCHOR | proto::positioner::SET_GRAVITY | proto::positioner::SET_CONSTRAINT_ADJUSTMENT => {
+                        r.uint()?;
+                    }
+                    _ => return Err(Error::Protocol("peticion de posicionador desconocida")),
+                }
+            }
+            (Object::XdgSurface(i), proto::xdg_surface::GET_POPUP) => {
+                let (popup, parent, place) = (r.uint()?, r.uint()?, r.uint()?);
+                let Some(Object::XdgSurface(parent)) = self.objects.get(&parent).copied() else { return Err(Error::Protocol("sin duena")) };
+                if !self.surfaces[parent].mapped {
+                    self.violations.push("emergente sobre una superficie sin bufer".into());
+                }
+                let place = self.places.get(&place).copied().unwrap_or_default();
+                let held = &self.surfaces[parent];
+                let factor = held.buffer_scale.max(1);
+                let (width, height) = held.destination.unwrap_or((held.size.0 as i32 / factor, held.size.1 as i32 / factor));
+                if !(0..width).contains(&place.anchor.0) || !(0..height).contains(&place.anchor.1) {
+                    self.violations.push(format!("ancla fuera de su duena: {:?} en {width} x {height}", place.anchor));
+                }
+                self.create(popup, Object::Popup(i));
+                self.surfaces[i].popup = popup;
+                let at = (place.anchor.0 + place.offset.0, place.anchor.1 + place.offset.1);
+                self.requests.push(Request::Popup { surface: i, parent, size: place.size, at });
+            }
+            (Object::Popup(i), proto::popup::DESTROY) => {
+                self.requests.push(Request::DestroyPopup(i));
+                self.destroy(id);
+            }
+            (Object::Compositor, proto::compositor::CREATE_REGION) => {
+                let region = r.uint()?;
+                self.create(region, Object::Region);
+            }
+            (Object::Region, proto::region::DESTROY) => self.destroy(id),
+            (Object::Viewporter, proto::viewporter::GET_VIEWPORT) => {
+                let (viewport, surface) = (r.uint()?, r.uint()?);
+                let Some(Object::Surface(i)) = self.objects.get(&surface).copied() else { return Err(Error::Protocol("sin superficie")) };
+                self.create(viewport, Object::Viewport(i));
+                self.surfaces[i].viewport = viewport;
+            }
+            (Object::Viewport(i), proto::viewport::SET_DESTINATION) => {
+                let (width, height) = (r.int()?, r.int()?);
+                self.surfaces[i].destination = Some((width, height));
+                self.requests.push(Request::Destination(i, width, height));
+            }
+            (Object::Viewport(_), proto::viewport::DESTROY) | (Object::Fraction(_), proto::fractional_scale::DESTROY) => self.destroy(id),
+            (Object::ScaleManager, proto::scale_manager::GET_FRACTIONAL_SCALE) => {
+                let (fraction, surface) = (r.uint()?, r.uint()?);
+                let Some(Object::Surface(i)) = self.objects.get(&surface).copied() else { return Err(Error::Protocol("sin superficie")) };
+                self.create(fraction, Object::Fraction(i));
+                self.surfaces[i].fraction = fraction;
+            }
+            (Object::ShapeManager, proto::shape_manager::GET_POINTER) => {
+                let device = r.uint()?;
+                r.uint()?;
+                self.shape_device = device;
+                self.create(device, Object::ShapeDevice);
+            }
+            (Object::ShapeDevice, proto::shape_device::SET_SHAPE) => {
+                let (serial, shape) = (r.uint()?, r.uint()?);
+                self.requests.push(Request::SetShape { serial, shape });
+            }
+            (Object::ShapeDevice, proto::shape_device::DESTROY) => self.destroy(id),
             (Object::WmBase, proto::wm_base::GET_XDG_SURFACE) => {
                 let (xdg, surface) = (r.uint()?, r.uint()?);
                 let Some(Object::Surface(i)) = self.objects.get(&surface).copied() else { return Err(Error::Protocol("sin superficie")) };
@@ -333,7 +488,11 @@ impl<S: Files> Fake<S> {
                 self.create(id, Object::Output);
                 let mode = [Arg::Uint(proto::output::MODE_CURRENT), Arg::Int(1920), Arg::Int(1080), Arg::Int(60_000)];
                 self.send(id, proto::output::MODE, &mode);
+                self.outputs.push(id);
             }
+            "wp_viewporter" => self.create(id, Object::Viewporter),
+            "wp_fractional_scale_manager_v1" => self.create(id, Object::ScaleManager),
+            "wp_cursor_shape_manager_v1" => self.create(id, Object::ShapeManager),
             _ => return Err(Error::Protocol("enlace de algo que no se conoce")),
         }
         Ok(())
@@ -345,6 +504,7 @@ impl<S: Files> Fake<S> {
                 self.held.retain(|h| h.0 != i);
                 let id = self.surfaces[i].id;
                 self.surfaces[i].mapped = false;
+                self.surfaces[i].gone = true;
                 // Los avisos de fotograma se van con su superficie.
                 for callback in [self.surfaces[i].frame.take(), self.surfaces[i].new_frame.take()].into_iter().flatten() {
                     self.destroy(callback);
@@ -360,6 +520,15 @@ impl<S: Files> Fake<S> {
             proto::surface::DAMAGE_BUFFER => {
                 let rect = Rect::new(r.int()?, r.int()?, r.int()?, r.int()?);
                 self.surfaces[i].damage.push(rect);
+            }
+            proto::surface::SET_INPUT_REGION => {
+                r.uint()?;
+                self.requests.push(Request::NoInput(i));
+            }
+            proto::surface::SET_BUFFER_SCALE => {
+                let scale = r.int()?;
+                self.surfaces[i].buffer_scale = scale;
+                self.requests.push(Request::BufferScale(i, scale));
             }
             proto::surface::FRAME => {
                 let callback = r.uint()?;
@@ -388,7 +557,7 @@ impl<S: Files> Fake<S> {
             Some(id) => self.present(i, id, damage)?,
             None => {
                 let s = &mut self.surfaces[i];
-                if !std::mem::replace(&mut s.initial_commit, true) && s.toplevel != 0 && self.auto_configure {
+                if !std::mem::replace(&mut s.initial_commit, true) && (s.toplevel != 0 || s.popup != 0) && self.auto_configure {
                     self.configure(i, 0, 0, &[]);
                 }
             }
@@ -400,17 +569,24 @@ impl<S: Files> Fake<S> {
         let buffer = *self.buffers.get(&id).ok_or(Error::Protocol("bufer desconocido"))?;
         let surface = &self.surfaces[i];
         let size = (buffer.width, buffer.height);
-        if surface.acked.is_none() {
+        if surface.acked.is_none() && surface.xdg != 0 {
             self.violations.push("pone un bufer sin haber confirmado".into());
         }
-        if surface.fixed.is_some_and(|fixed| fixed != size) {
+        // Con `viewport` o escala entera, lo que se compara es lo que ocupa.
+        let shown = surface.destination.map(|d| (d.0 as u32, d.1 as u32));
+        let factor = surface.buffer_scale.max(1) as u32;
+        let shown = shown.unwrap_or((size.0 / factor, size.1 / factor));
+        if size.0 % factor != 0 || size.1 % factor != 0 {
+            self.violations.push(format!("bufer {size:?} que no es multiplo de su escala {factor}"));
+        }
+        if surface.fixed.is_some_and(|fixed| fixed != shown) {
             self.violations.push(format!("maximizada pide {:?} y llega {size:?}", surface.fixed));
         }
         if self.held.iter().any(|h| h.1 == id) {
             self.violations.push("vuelve a poner un bufer sin devolver".into());
         }
         let stride = buffer.width as usize * 4;
-        let (fd, _) = self.pools.get(&buffer.pool).ok_or(Error::Protocol("memoria destruida"))?;
+        let (fd, _) = &self.memory[buffer.memory];
         let pixels = self.files.read(fd, buffer.offset, stride * buffer.height as usize);
         let surface = &mut self.surfaces[i];
         if surface.size != size || !surface.mapped {
@@ -450,6 +626,11 @@ impl<S: Files> Fake<S> {
             toplevel::SET_MAXIMIZED => Request::Maximize,
             toplevel::UNSET_MAXIMIZED => Request::Unmaximize,
             toplevel::SET_MINIMIZED => Request::Minimize,
+            toplevel::SET_FULLSCREEN => {
+                r.uint()?;
+                Request::Fullscreen
+            }
+            toplevel::UNSET_FULLSCREEN => Request::Unfullscreen,
             toplevel::MOVE => {
                 r.uint()?;
                 Request::Move { serial: r.uint()? }
@@ -475,6 +656,15 @@ impl<S: Files> Fake<S> {
         self.surfaces[i].toplevel
     }
 
+    /// El `xdg_popup` y el `wp_fractional_scale_v1` de una superficie.
+    pub fn popup_of(&self, i: usize) -> u32 {
+        self.surfaces[i].popup
+    }
+
+    pub fn fraction_of(&self, i: usize) -> u32 {
+        self.surfaces[i].fraction
+    }
+
     pub fn seat(&self) -> u32 {
         self.seat
     }
@@ -483,9 +673,14 @@ impl<S: Files> Fake<S> {
         let serial = self.next_serial();
         let words: Vec<u8> = states.iter().flat_map(|s| s.to_ne_bytes()).collect();
         let fixed = states.iter().any(|&s| s == toplevel::STATE_MAXIMIZED || s == toplevel::STATE_FULLSCREEN);
-        let (top, xdg) = (self.surfaces[i].toplevel, self.surfaces[i].xdg);
+        let (top, popup, xdg) = (self.surfaces[i].toplevel, self.surfaces[i].popup, self.surfaces[i].xdg);
+        // Lo que se exige a una ventana maximizada es el tamano logico.
         self.surfaces[i].sent.push((serial, width, height, fixed));
-        self.send(top, toplevel::CONFIGURE, &[Arg::Int(width as i32), Arg::Int(height as i32), Arg::Array(&words)]);
+        if top != 0 {
+            self.send(top, toplevel::CONFIGURE, &[Arg::Int(width as i32), Arg::Int(height as i32), Arg::Array(&words)]);
+        } else {
+            self.send(popup, proto::popup::CONFIGURE, &[Arg::Int(0), Arg::Int(0), Arg::Int(width as i32), Arg::Int(height as i32)]);
+        }
         self.send(xdg, proto::xdg_surface::CONFIGURE, &[Arg::Uint(serial)]);
         serial
     }
@@ -513,12 +708,51 @@ impl<S: Files> Fake<S> {
         }
         let (_, id, pixels) = self.held.remove(0);
         if let Some(buffer) = self.buffers.get(&id).copied()
-            && let Some((fd, _)) = self.pools.get(&buffer.pool)
+            && let Some((fd, _)) = self.memory.get(buffer.memory)
             && self.files.read(fd, buffer.offset, pixels.len()) != pixels
         {
             self.violations.push("escribe en un bufer sin devolver".into());
         }
         self.send(id, proto::buffer::RELEASE, &[]);
+    }
+
+    pub fn popup_done(&mut self, i: usize) {
+        self.send(self.surfaces[i].popup, proto::popup::POPUP_DONE, &[]);
+    }
+
+    pub fn preferred_scale(&mut self, i: usize, scale: u32) {
+        self.send(self.surfaces[i].fraction, proto::fractional_scale::PREFERRED_SCALE, &[Arg::Uint(scale)]);
+    }
+
+    /// `wl_surface.preferred_buffer_scale`.
+    pub fn preferred_buffer_scale(&mut self, i: usize, factor: i32) {
+        self.send(self.surfaces[i].id, proto::surface::PREFERRED_BUFFER_SCALE, &[Arg::Int(factor)]);
+    }
+
+    /// La ventana entra en el monitor `output` (en el orden en que se enlazaron) o sale de el.
+    pub fn surface_output(&mut self, i: usize, output: usize, entered: bool) {
+        let opcode = if entered { proto::surface::ENTER } else { proto::surface::LEAVE };
+        self.send(self.surfaces[i].id, opcode, &[Arg::Uint(self.outputs[output])]);
+    }
+
+    /// Escala entera, giro y modo de un monitor, con su `done`.
+    pub fn output(&mut self, output: usize, scale: i32, transform: i32, (width, height): (i32, i32)) {
+        let id = self.outputs[output];
+        let geometry = [Arg::Int(0), Arg::Int(0), Arg::Int(0), Arg::Int(0), Arg::Int(0), Arg::Str("m"), Arg::Str("m"), Arg::Int(transform)];
+        self.send(id, proto::output::GEOMETRY, &geometry);
+        self.send(id, proto::output::MODE, &[Arg::Uint(proto::output::MODE_CURRENT), Arg::Int(width), Arg::Int(height), Arg::Int(75_000)]);
+        self.send(id, proto::output::SCALE, &[Arg::Int(scale)]);
+        self.send(id, proto::output::DONE, &[]);
+    }
+
+    /// Un global que desaparece, por su nombre.
+    pub fn remove_global(&mut self, name: u32) {
+        self.send(self.registry, proto::registry::GLOBAL_REMOVE, &[Arg::Uint(name)]);
+    }
+
+    /// Los `len` primeros bytes del bufer de la imagen que tiene puesta una superficie.
+    pub fn pixels(&self, i: usize) -> &[u8] {
+        &self.surfaces[i].screen
     }
 
     pub fn ping(&mut self) -> u32 {

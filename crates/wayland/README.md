@@ -10,10 +10,13 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 ## Public interface
 - `Client<P: Platform>`: `receive`, `output`/`sent`, `poll_event`, `ready`, `broken`.
 - Windows: `create_window`, `destroy_window`, `info`, `set_title`, `set_min_size`, `set_maximized`,
-  `set_minimized`, `set_size`, `set_visible`, `set_hit_test`, `request_redraw`.
+  `set_fullscreen`, `set_minimized`, `set_size`, `set_visible`, `set_hit_test`, `request_redraw`, `output_of`.
+- Popups: `create_popup` (with or without input), `place_popup`, `popup_rect`. No grab.
+- Pointer: `set_cursor` (`Shape`): `cursor-shape-v1`, or else an image of the theme (`xcursor`).
+- Sizes and coordinates are pixels; `Info::scale` is in 120ths (`UNIT`), up to `MAX_SCALE`.
 - Painting: `take_canvas`, `commit_canvas` (with damage), `canvas`, `release_surface`, `surface_bytes`.
 - `Platform`: what the operating system provides (a pool of shared memory and its descriptor, writing into
-  it, reading the keyboard map file).
+  it, reading the keyboard map file, a cursor image).
 - `Event`, `HitTest`/`Area`: title bar and resize borders are decided here, on the client side.
 - `wire`: the message codec. `fake` (feature `pruebas`): a scripted compositor that also checks what a client
   must not do.
@@ -22,7 +25,12 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 - `#![forbid(unsafe_code)]`. The compositor is foreign data: a malformed message, an unknown object or opcode
   or a size out of range closes the connection with an error; no panic, no unbounded loop or memory.
 - Limits: message 64 KiB, 4096 objects, 512 globals, 32 outputs, 64 queued descriptors, 4 MiB of pending
-  output, keyboard map 1 MiB, buffers of 16384 pixels a side and 256 MiB.
+  output, keyboard map 1 MiB, buffers of 16384 pixels a side and 256 MiB, scale 16, 8 nested popups, 128
+  cursor images.
+- Cursor theme files are foreign data too: 16 MiB a file, 256 pixels a side, 16 themes followed, names that
+  cannot leave the theme directory.
+- Keyboard focus lost while the compositor runs a move, resize or window menu asked by us, with the window
+  still active, is not reported (`KeysReleased` is).
 - A buffer the compositor holds is never written; nothing waits for a release: the frame is presented when it
   arrives.
 - Each window keeps a private copy of its pixels and two shared buffers; memory is not allocated again at
@@ -34,5 +42,6 @@ messages, caps and thousands of mutated conversations. Against a real compositor
 `cargo run --release -p sillar-sys --example ventana`.
 
 ## Key files
-`src/client.rs` (registry, seat, dispatch), `src/window.rs` (surfaces and buffers), `src/input.rs`,
-`src/conn.rs` (objects and queues), `src/wire.rs`, `src/fake.rs`.
+`src/client.rs` (registry, seat, outputs, dispatch), `src/window.rs` (surfaces and buffers), `src/popup.rs`,
+`src/scale.rs`, `src/input.rs`, `src/cursor.rs`, `src/xcursor.rs`, `src/conn.rs` (objects and queues),
+`src/wire.rs`, `src/fake.rs`.

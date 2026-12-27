@@ -1,18 +1,20 @@
 //! El lado del compositor de las ventanas de Linux: su socket, lo que el sistema pone al cliente de Wayland
-//! (`sillar_wayland`: memoria compartida y lectura del mapa de teclado), los pasos del bucle y la traduccion de
-//! lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
+//! (`sillar_wayland`: memoria compartida, el mapa de teclado y el tema de cursores), las tablas de Compose, los
+//! pasos del bucle y la traduccion de lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
+
+pub(crate) mod window;
 
 use crate::ipc::{self, SharedMemory};
 use crate::window::{Event, HitArea, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
 use sillar_wayland::{self as wl, Client, Platform};
-use sillar_xkb::{Keyboard, Stroke};
+use sillar_xkb::{Compose, Keyboard, Stroke};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +26,29 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 /// Bytes de una lectura y lecturas seguidas como mucho: un compositor que no calle no deja sin turno al resto.
 const CHUNK: usize = 4096;
 const READS: usize = 64;
+/// `O_NONBLOCK`: abrir una tuberia con nombre puesta donde se espera un archivo no deja esperando.
+const NONBLOCK: i32 = 0o4000;
+
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// Los bytes de un archivo regular de como mucho `max`, de los que nombra la configuracion del usuario.
+pub(crate) fn read_data(path: &str, max: usize) -> Option<Vec<u8>> {
+    let file = File::options().read(true).custom_flags(NONBLOCK).open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(max as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= max).then_some(bytes)
+}
+
+/// La tabla de Compose del usuario o del sistema.
+fn compose() -> Option<Compose> {
+    let table = Compose::load(&variable, &mut |path| read_data(path, sillar_xkb::MAX_COMPOSE_FILE));
+    table.map_err(|e| eprintln!("sin tabla de Compose ({}): las teclas muertas no escriben", e.what)).ok()
+}
 
 pub(crate) struct System;
 
@@ -50,6 +75,10 @@ impl Platform for System {
         let mut bytes = vec![0; len];
         file.read_exact_at(&mut bytes, 0)?;
         Ok(bytes)
+    }
+
+    fn cursor(&mut self, names: &[&str], scale: u32) -> Option<wl::CursorImage> {
+        wl::xcursor::load(names, scale, &variable, &mut |path| read_data(path, wl::xcursor::MAX_CURSOR_FILE))
     }
 }
 
@@ -125,6 +154,8 @@ pub(crate) struct Shared {
     pub(crate) socket: UnixStream,
     pub(crate) client: RefCell<wl::Client<System>>,
     pub(crate) keyboard: RefCell<Keyboard>,
+    /// Aun no se han buscado las tablas de Compose.
+    pub(crate) compose_wanted: Cell<bool>,
     pub(crate) queue: RefCell<VecDeque<Event>>,
     pub(crate) timers: RefCell<Vec<Timer>>,
     pub(crate) next_timer: Cell<usize>,
@@ -145,6 +176,7 @@ impl Shared {
             socket,
             client: RefCell::new(wl::Client::new(System)?),
             keyboard: RefCell::new(Keyboard::new()),
+            compose_wanted: Cell::new(true),
             queue: RefCell::default(),
             timers: RefCell::default(),
             next_timer: Cell::new(1),
@@ -229,10 +261,28 @@ impl Shared {
     }
 
     fn typed(&self, window: u32, s: Stroke) {
-        let mods = Modifiers { shift: s.mods.shift, ctrl: s.mods.ctrl, alt: s.mods.alt, win: s.mods.logo };
-        self.emit(window, WindowEvent::Key(KeyEvent { key: s.vk, scancode: s.scancode, extended: s.extended, pressed: s.pressed, repeat: s.repeat, mods }));
-        if let Some(c) = s.text {
-            self.emit(window, WindowEvent::Text(c.to_string()));
+        // Como en Windows, antes de AltGr va su Ctrl.
+        for k in s.altgr_control().iter().chain([&s]) {
+            let mods = Modifiers { shift: k.mods.shift, ctrl: k.mods.ctrl, alt: k.mods.alt, win: k.mods.logo };
+            let key = KeyEvent { key: k.vk, scancode: k.scancode, extended: k.extended, pressed: k.pressed, repeat: k.repeat, mods };
+            self.emit(window, WindowEvent::Key(key));
+        }
+        if let Some(text) = s.composed.or_else(|| s.text.map(String::from)) {
+            self.emit(window, WindowEvent::Text(text));
+        }
+    }
+
+    /// Un cambio de tamano o de estado; lo que no se ve cuenta como minimizado.
+    fn resized(&self, window: u32) {
+        let Some(info) = self.client.borrow().info(window) else { return };
+        let ((width, height), state) = (info.size, shown_state(&info));
+        // El cambio de tamano que llega con el aviso ya puede haberlo dicho.
+        let last = self.queue.borrow().iter().rev().find_map(|e| match *e {
+            Event::Window { id, event: WindowEvent::Resized { width, height, state } } if id.0 == window as usize => Some((width, height, state)),
+            _ => None,
+        });
+        if last != Some((width, height, state)) {
+            self.emit(window, WindowEvent::Resized { width, height, state });
         }
     }
 
@@ -241,7 +291,15 @@ impl Shared {
         loop {
             let Some(event) = self.client.borrow_mut().poll_event() else { return };
             match event {
-                wl::Event::Resized { window, width, height, state } => self.emit(window, WindowEvent::Resized { width, height, state: size_state(state) }),
+                wl::Event::Resized { window, width, height, state } => {
+                    let hidden = self.client.borrow().info(window).is_some_and(|i| i.suspended);
+                    let state = if hidden { SizeState::Minimized } else { size_state(state) };
+                    self.emit(window, WindowEvent::Resized { width, height, state });
+                }
+                wl::Event::Suspended { window, .. } => self.resized(window),
+                // Como en Windows, la escala en puntos por pulgada: 96 es 1.
+                wl::Event::Scale { window, scale } => self.emit(window, WindowEvent::ScaleChanged { dpi: dpi(scale) }),
+                wl::Event::KeysReleased => self.keyboard.borrow_mut().release_all(),
                 wl::Event::Redraw { window } => self.emit(window, WindowEvent::RedrawRequested),
                 wl::Event::Close { window } => self.emit(window, WindowEvent::CloseRequested),
                 wl::Event::Focus { window, focused } => {
@@ -273,6 +331,9 @@ impl Shared {
                     self.emit(window, WindowEvent::Wheel { x, y, delta_x: dx, delta_y: dy, precise, mods: self.mods() })
                 }
                 wl::Event::Keymap(text) => {
+                    if self.compose_wanted.replace(false) {
+                        self.keyboard.borrow_mut().set_compose(compose());
+                    }
                     // Sin mapa no hay teclas; el resto de la ventana sigue valiendo.
                     if let Err(e) = self.keyboard.borrow_mut().set_keymap(&text) {
                         eprintln!("mapa de teclado que no se puede leer (linea {}: {}): no habra teclas", e.line, e.what);
@@ -291,7 +352,15 @@ impl Shared {
     }
 }
 
-pub(crate) fn size_state(state: wl::State) -> SizeState {
+pub(crate) fn dpi(scale: u32) -> u32 {
+    scale.saturating_mul(96).saturating_add(wl::UNIT / 2) / wl::UNIT
+}
+
+pub(crate) fn shown_state(info: &wl::Info) -> SizeState {
+    if info.suspended { SizeState::Minimized } else { size_state(info.state) }
+}
+
+fn size_state(state: wl::State) -> SizeState {
     match state {
         wl::State::Normal => SizeState::Normal,
         wl::State::Maximized => SizeState::Maximized,

@@ -1,7 +1,7 @@
-//! Ventanas, eventos, dialogos del sistema y portapapeles. En Linux todavia no hay: no se puede
-//! crear un bucle de eventos ni una ventana, y lo demas contesta «no disponible».
+//! Ventanas, eventos, dialogos del sistema y portapapeles. En Linux hay ventanas sobre Wayland
+//! (`display::window`); lo que aun falta contesta «no disponible».
 
-mod data;
+pub(crate) mod data;
 mod types;
 
 #[cfg(windows)]
@@ -10,9 +10,7 @@ mod windows;
 pub use windows::*;
 
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-pub use linux::*;
+pub use crate::display::window::*;
 
 pub use data::{PanelButton, PanelState};
 pub use types::*;

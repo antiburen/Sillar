@@ -4,6 +4,8 @@
 use crate::{Error, Keyboard, Keymap, MAX_TEXT, Mods, Stroke, Sym, mask};
 use std::time::{Duration, Instant};
 
+mod compose;
+
 const MAP: &str = r#"xkb_keymap {
 xkb_keycodes "(unnamed)" {
     minimum = 8;
@@ -138,9 +140,9 @@ fn levels_follow_the_modifiers_of_each_type() {
     assert_eq!(typed(&map, AD03, mask::MOD5, 0), Some('€'));
     assert_eq!(typed(&map, AE01, mask::SHIFT, 0), Some('!'));
     assert_eq!(typed(&map, AE01, mask::LOCK, 0), Some('1'));
-    // Muerta: hay tecla, pero no se compone todavia.
+    // Muerta: no escribe sola, y cada una es la suya (`dead_acute`).
     assert_eq!(typed(&map, AC11, 0, 0), None);
-    assert_eq!(map.lookup(AC11, 0, 0).unwrap().sym, Sym::DEAD);
+    assert_eq!(map.lookup(AC11, 0, 0).unwrap().sym, Sym(0xFE51));
     assert_eq!(map.lookup(200, 0, 0), None);
 }
 
@@ -252,7 +254,8 @@ fn control_alt_and_logo_write_nothing_but_altgr_does() {
     }
     k.set_modifiers(mask::MOD5, 0, 0, 0);
     let s = stroke(&mut k, 16);
-    assert_eq!((s.text, s.mods), (Some('@'), Mods::default()));
+    // AltGr escribe y, como en Windows, llega como Ctrl+Alt.
+    assert_eq!((s.text, s.mods), (Some('@'), Mods { ctrl: true, alt: true, ..Mods::default() }));
     // La suelta no escribe.
     assert_eq!(k.key(16, false, Instant::now()).unwrap().text, None);
 }

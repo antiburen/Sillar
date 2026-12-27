@@ -2,6 +2,7 @@
 
 mod hostile;
 mod input;
+mod screen;
 mod vectors;
 mod window;
 
@@ -17,6 +18,11 @@ pub(super) type Memory = Rc<RefCell<Vec<u8>>>;
 #[derive(Default)]
 pub(super) struct TestPlatform {
     pub pools: usize,
+    /// Si hay tema de cursores, y lo que se le ha pedido.
+    pub theme: bool,
+    pub asked: Vec<(String, u32)>,
+    /// El tema no tiene imagenes mas grandes que las de escala 1.
+    pub small: bool,
 }
 
 impl Platform for TestPlatform {
@@ -32,6 +38,13 @@ impl Platform for TestPlatform {
     fn write_pool(&mut self, pool: &Memory, offset: usize, data: &[u8]) -> io::Result<()> {
         pool.borrow_mut()[offset..offset + data.len()].copy_from_slice(data);
         Ok(())
+    }
+
+    fn cursor(&mut self, names: &[&str], scale: u32) -> Option<crate::CursorImage> {
+        self.asked.push((names[0].to_string(), scale));
+        let side = if self.small { 24 } else { 24 * scale.div_ceil(120) };
+        let pixels = vec![0x7F; (side * side * 4) as usize];
+        self.theme.then_some(crate::CursorImage { width: side, height: side, hot_x: side / 2, hot_y: 2, nominal: side, base: 24, pixels })
     }
 
     fn read_file(&mut self, fd: Memory, len: usize) -> io::Result<Vec<u8>> {

@@ -20,23 +20,28 @@ micrófono, y quien los pide recibe «no disponible».
 
 En Linux hay ventanas sobre Wayland, directamente por su socket (`sillar-wayland` y `sillar-xkb`, sin `libwayland`,
 `libxkbcommon` ni X11): bucle con despertares y temporizadores, ventanas `xdg_toplevel` sin marco del sistema, pintado
-con sombra y dos búferes `wl_shm` con daño, ratón (botones, rueda, doble clic), teclado (grupos, niveles, texto,
-repetición) y mover, redimensionar, minimizar, maximizar y cerrar con la barra propia. Probadas contra un compositor de
-mentira y, a mano, contra GNOME 46 sin pantalla (`cargo run -p sillar-sys --example ventana`). Con esto el navegador
-abre su ventana e interfaz, pero sin renderer no carga paginas; navegar no se ha probado.
+con sombra y dos búferes `wl_shm` con daño, escala fraccionaria y varios monitores, pantalla completa, emergentes y
+etiquetas (`xdg_popup`), formas de cursor (`cursor-shape-v1` o el tema Xcursor), ratón (botones, rueda, doble clic),
+teclado (grupos, niveles, texto, repetición, teclas muertas, Compose y AltGr) y mover, redimensionar, minimizar,
+maximizar y cerrar con la barra propia. Probadas contra un compositor de mentira y, a mano, contra GNOME 46 sin
+pantalla (`cargo run -p sillar-sys --example ventana`). Con esto el navegador abre su ventana e interfaz, pero sin
+renderer no carga paginas; navegar no se ha probado.
 
 No soportado o pendiente:
 - Linux: sin lanzar procesos no hay renderer, medios ni captura. Sin claves del sistema no se guardan contraseñas,
   perfil cifrado ni registros de service workers.
-- Linux, ventanas: escala fija a 1 (96 ppp); sin formas de cursor, pantalla completa, IME, teclas muertas ni Compose
-  (no se puede escribir «á»), portapapeles, diálogos, ventanas emergentes o flotantes, arrastrar y soltar, panel
-  multimedia, puntero bloqueado ni mensajes entre procesos del bucle (`send_to_loop`). `activate` no hace nada,
-  `restore` solo quita el maximizado, `is_minimized` siempre es falso y no hay posiciones en pantalla. Se conecta por
-  `WAYLAND_DISPLAY` y `XDG_RUNTIME_DIR` (no por `WAYLAND_SOCKET`); un compositor sin lo mínimo (`wl_compositor` 4,
-  `wl_shm`, `wl_seat` 5, `xdg_wm_base` 2) da error.
-- Linux, teclado: los nombres de símbolo que no están en la tabla (entre ellos armenio y cingalés) no escriben nada; en
-  disposiciones no latinas sin grupo latino el `keyCode` sale de la posición; las teclas de puntuación toman el
-  `keyCode` de su posición.
+- Linux, ventanas: sin IME, portapapeles, diálogos, ventanas flotantes, arrastrar y soltar, panel multimedia, puntero
+  bloqueado ni mensajes entre procesos del bucle (`send_to_loop`). `activate` no hace nada y no hay posiciones en
+  pantalla. `is_minimized` es lo que el compositor dice que no se ve (`suspended`, `xdg_wm_base` 6; GNOME lo dice a los
+  pocos segundos) y `restore` no puede sacar de ahí. Las emergentes no piden agarre: no reciben el teclado ni se cierran
+  al pulsar fuera, y moverlas las crea de nuevo. Los cursores animados se quedan en su primer fotograma, y sin
+  `cursor-shape-v1` se piden al tema a escala entera. Ocultar y volver a enseñar una ventana no repite su título,
+  identificador ni tamaño mínimo. Se conecta por `WAYLAND_DISPLAY` y `XDG_RUNTIME_DIR` (no por `WAYLAND_SOCKET`); un
+  compositor sin lo mínimo (`wl_compositor` 4, `wl_shm`, `wl_seat` 5, `xdg_wm_base` 2) da error.
+- Linux, teclado: los nombres de símbolo que no están en la tabla no escriben nada. El `keyCode` de la puntuación sigue
+  a Windows en las disposiciones española, latinoamericana, alemana y francesa; en las demás sale de la posición. Las
+  líneas de Compose que piden modificadores se saltan, y dos nombres de un mismo carácter (el antiguo y el Unicode) no
+  se distinguen en una secuencia. Sin tabla de Compose las teclas muertas no escriben.
 - Linux: una región de solo lectura lo es frente a `mmap`, `mprotect` y reabrirla; su dueño (el mismo usuario) aún
   puede cambiarle el modo con `fchmod`, que tendrá que negar el filtro de llamadas del aislamiento.
 - Linux: el núcleo cuenta por usuario los descriptores enviados y sin recoger, y los compara con el límite de abiertos

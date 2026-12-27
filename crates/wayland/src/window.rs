@@ -4,8 +4,11 @@
 use crate::Error;
 use crate::client::{Client, Event, Output, Platform};
 use crate::conn::{Object, Role};
+use crate::cursor::Shape;
 use crate::input::HitTest;
+use crate::popup::Popup;
 use crate::proto::{self, Kind};
+use crate::scale::{UNIT, pixels, points};
 use crate::wire::{Arg, Reader};
 use std::io;
 
@@ -15,9 +18,9 @@ pub const MAX_SIDE: u32 = 16_384;
 pub const MAX_BUFFER_BYTES: usize = 256 << 20;
 /// Rectangulos de dano que se guardan sueltos; con mas, su envolvente.
 const MAX_DAMAGE: usize = 16;
-/// Lo mas largo de un titulo, en bytes: un mensaje grande no lo admite cualquier compositor.
 /// Cuantos tamanos ya cambiados se recuerdan.
 const MAX_SUPERSEDED: usize = 8;
+/// Lo mas largo de un titulo, en bytes: un mensaje grande no lo admite cualquier compositor.
 const MAX_TITLE: usize = 2048;
 
 /// Rectangulo en pixeles.
@@ -101,18 +104,32 @@ pub struct Attributes<'a> {
     pub visible: bool,
 }
 
-/// Como esta una ventana.
+/// Como esta una ventana. Los tamanos, en pixeles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
     pub size: (u32, u32),
     /// El tamano cuando no esta maximizada ni a pantalla completa.
     pub floating: (u32, u32),
     pub state: State,
+    /// El compositor dice que no se ve (minimizada, en otro escritorio...).
+    pub suspended: bool,
+    /// En 120avos.
+    pub scale: u32,
     /// El compositor ya ha dicho su tamano.
     pub configured: bool,
     pub visible: bool,
     /// El area util que sugiere el compositor.
     pub bounds: Option<(u32, u32)>,
+}
+
+/// Lo que dice el ultimo `xdg_toplevel.configure`.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Pending {
+    size: (u32, u32),
+    state: State,
+    resizing: bool,
+    activated: bool,
+    suspended: bool,
 }
 
 /// Una confirmacion que se le debe al compositor.
@@ -126,7 +143,7 @@ struct Ack {
 }
 
 /// Un bufer y la memoria que lo respalda.
-struct Slot<Pool> {
+pub(crate) struct Slot<Pool> {
     /// La memoria, su `wl_shm_pool` y sus bytes.
     pool: Option<(Pool, u32, usize)>,
     /// El `wl_buffer` y su tamano.
@@ -146,44 +163,125 @@ impl<Pool> Default for Slot<Pool> {
 }
 
 pub(crate) struct Window<Pool> {
+    /// Cero en una emergente que no esta a la vista.
     pub surface: u32,
-    xdg: u32,
+    pub xdg: u32,
+    /// El `xdg_toplevel`, o el `xdg_popup` si es una emergente.
     pub toplevel: u32,
-    configured: bool,
-    hidden: bool,
+    pub popup: Option<Popup>,
+    pub configured: bool,
+    pub hidden: bool,
     /// Hay un bufer puesto en la superficie.
-    has_content: bool,
-    size: (u32, u32),
+    pub has_content: bool,
+    /// En unidades logicas, como `floating` y `bounds`.
+    pub size: (u32, u32),
     floating: (u32, u32),
     /// Los tamanos que tenia antes de elegir otro ella sola. Un `configure` suelto que aun traiga uno de estos se
     /// mando antes de que el compositor viera el nuevo.
     superseded: Vec<(u32, u32)>,
     pub state: State,
+    /// El compositor la tiene por la ventana activa.
+    pub activated: bool,
+    suspended: bool,
     bounds: Option<(u32, u32)>,
-    /// Lo que dice el ultimo `xdg_toplevel.configure`: tamano, estado y si se esta redimensionando.
-    pending: ((u32, u32), State, bool),
+    pub pending: Pending,
     ack: Option<Ack>,
+    /// El tamano en pixeles de lo ultimo puesto.
     committed: (u32, u32),
     /// La sombra: BGRA, filas seguidas. Vacia si se ha soltado.
     canvas: Vec<u8>,
     canvas_size: (u32, u32),
     /// Lo cambiado desde el ultimo `commit`.
     damage: Damage,
-    slots: [Slot<Pool>; 2],
-    frame: Option<u32>,
+    pub slots: [Slot<Pool>; 2],
+    pub frame: Option<u32>,
     redraw_wanted: bool,
     pub redraw_queued: bool,
     pub hit: HitTest,
-    output: Option<u32>,
+    pub cursor: Shape,
+    /// Los monitores en los que esta, el ultimo en entrar al final.
+    pub outputs: Vec<u32>,
+    /// La escala en uso, en 120avos, y lo que ha dicho el compositor.
+    pub scale: u32,
+    pub preferred_fraction: Option<u32>,
+    pub preferred_integer: Option<u32>,
+    pub viewport: Option<u32>,
+    /// El `wp_fractional_scale_v1`.
+    pub fraction: Option<u32>,
+    /// Lo ultimo dicho al `viewport` y a la superficie.
+    destination: (u32, u32),
+    buffer_scale: u32,
 }
 
 impl<Pool> Window<Pool> {
+    pub(crate) fn blank(size: (u32, u32), hidden: bool, scale: u32) -> Window<Pool> {
+        Window {
+            surface: 0,
+            xdg: 0,
+            toplevel: 0,
+            popup: None,
+            configured: false,
+            hidden,
+            has_content: false,
+            size,
+            floating: size,
+            superseded: Vec::new(),
+            state: State::Normal,
+            activated: false,
+            suspended: false,
+            bounds: None,
+            pending: Pending::default(),
+            ack: None,
+            committed: (0, 0),
+            canvas: Vec::new(),
+            canvas_size: (0, 0),
+            damage: Damage::default(),
+            slots: Default::default(),
+            frame: None,
+            redraw_wanted: false,
+            redraw_queued: false,
+            hit: HitTest::default(),
+            cursor: Shape::Default,
+            outputs: Vec::new(),
+            scale,
+            preferred_fraction: None,
+            preferred_integer: None,
+            viewport: None,
+            fraction: None,
+            destination: (0, 0),
+            buffer_scale: 1,
+        }
+    }
+
+    /// El tamano en pixeles de uno logico.
+    pub(crate) fn physical(&self, (width, height): (u32, u32)) -> (u32, u32) {
+        clamp((pixels(width, self.scale), pixels(height, self.scale)))
+    }
+
+    /// En pixeles.
     pub fn size(&self) -> (u32, u32) {
-        self.size
+        self.physical(self.size)
+    }
+
+    /// Si tiene bordes de los que tirar.
+    pub fn resizable(&self) -> bool {
+        self.popup.is_none() && self.state == State::Normal
     }
 
     fn resizing(&self) -> bool {
-        self.pending.2
+        self.pending.resizing
+    }
+
+    /// Lo que se olvida al quitar el bufer de la superficie: el compositor configura de nuevo al ensenarla.
+    pub(crate) fn unmapped(&mut self) {
+        self.has_content = false;
+        self.configured = false;
+        self.suspended = false;
+        self.activated = false;
+        self.ack = None;
+        self.committed = (0, 0);
+        self.destination = (0, 0);
+        self.buffer_scale = 1;
     }
 }
 
@@ -215,7 +313,7 @@ fn trimmed(title: &str) -> String {
     out
 }
 
-fn unknown() -> Error {
+pub(crate) fn unknown() -> Error {
     Error::Io(io::Error::new(io::ErrorKind::NotFound, "no hay tal ventana"))
 }
 
@@ -233,36 +331,12 @@ impl<P: Platform> Client<P> {
         self.conn.request(self.wm_base.0, proto::wm_base::GET_XDG_SURFACE, &[Arg::Uint(xdg), Arg::Uint(surface)])?;
         let toplevel = self.conn.create(Kind::Toplevel, self.wm_base.1, Role::Window(id))?;
         self.conn.request(xdg, proto::xdg_surface::GET_TOPLEVEL, &[Arg::Uint(toplevel)])?;
+        let mut window = Window::blank(clamp(attrs.size), !attrs.visible, UNIT);
+        (window.surface, window.xdg, window.toplevel) = (surface, xdg, toplevel);
+        window.viewport = self.viewport_for(surface, Role::Window(id))?;
+        window.fraction = self.fraction_for(surface, Role::Window(id))?;
         self.next_window += 1;
-        let floating = clamp(attrs.size);
-        self.windows.insert(
-            id,
-            Window {
-                surface,
-                xdg,
-                toplevel,
-                configured: false,
-                hidden: !attrs.visible,
-                has_content: false,
-                size: floating,
-                floating,
-                superseded: Vec::new(),
-                state: State::Normal,
-                bounds: None,
-                pending: ((0, 0), State::Normal, false),
-                ack: None,
-                committed: (0, 0),
-                canvas: Vec::new(),
-                canvas_size: (0, 0),
-                damage: Damage::default(),
-                slots: Default::default(),
-                frame: None,
-                redraw_wanted: false,
-                redraw_queued: false,
-                hit: HitTest::default(),
-                output: None,
-            },
-        );
+        self.windows.insert(id, window);
         self.set_title(id, attrs.title)?;
         self.conn.request(toplevel, proto::toplevel::SET_APP_ID, &[Arg::Str(attrs.app_id)])?;
         self.set_min_size(id, attrs.min_size)?;
@@ -271,12 +345,33 @@ impl<P: Platform> Client<P> {
         Ok(id)
     }
 
+    /// El `viewport` y el aviso de escala van antes que su superficie.
+    pub(crate) fn drop_scaling(&mut self, viewport: Option<u32>, fraction: Option<u32>) -> Result<(), Error> {
+        for (object, opcode) in [(viewport, proto::viewport::DESTROY), (fraction, proto::fractional_scale::DESTROY)] {
+            if let Some(object) = object {
+                self.conn.request(object, opcode, &[])?;
+                self.conn.retire(object);
+            }
+        }
+        Ok(())
+    }
+
     pub fn destroy_window(&mut self, id: u32) -> Result<(), Error> {
+        for popup in self.popups_of(id) {
+            self.hide_popup(popup)?;
+        }
+        if self.windows.get(&id).is_some_and(|w| w.popup.is_some()) {
+            self.hide_popup(id)?;
+            self.windows.remove(&id);
+            self.window_gone(id);
+            return Ok(());
+        }
         let Some(mut w) = self.windows.remove(&id) else { return Ok(()) };
         self.window_gone(id);
         if self.broken() {
             return Ok(());
         }
+        self.drop_scaling(w.viewport, w.fraction)?;
         self.conn.request(w.toplevel, proto::toplevel::DESTROY, &[])?;
         self.conn.request(w.xdg, proto::xdg_surface::DESTROY, &[])?;
         self.conn.request(w.surface, proto::surface::DESTROY, &[])?;
@@ -293,7 +388,7 @@ impl<P: Platform> Client<P> {
         Ok(())
     }
 
-    fn drop_slot(&mut self, slot: &mut Slot<P::Pool>) -> Result<(), Error> {
+    pub(crate) fn drop_slot(&mut self, slot: &mut Slot<P::Pool>) -> Result<(), Error> {
         if let Some((buffer, _)) = slot.buffer.take() {
             self.conn.request(buffer, proto::buffer::DESTROY, &[])?;
             self.conn.retire(buffer);
@@ -309,47 +404,79 @@ impl<P: Platform> Client<P> {
 
     pub fn info(&self, id: u32) -> Option<Info> {
         let w = self.windows.get(&id)?;
-        Some(Info { size: w.size, floating: w.floating, state: w.state, configured: w.configured, visible: !w.hidden, bounds: w.bounds })
+        // Una emergente mide lo que pidio su duena, sin el redondeo de ida y vuelta.
+        let asked = w.popup.as_ref().map(|p| (p.rect.width as u32, p.rect.height as u32));
+        Some(Info {
+            size: asked.unwrap_or_else(|| w.size()),
+            floating: asked.unwrap_or_else(|| w.physical(w.floating)),
+            state: w.state,
+            suspended: w.suspended,
+            scale: w.scale,
+            configured: w.configured,
+            visible: !w.hidden,
+            bounds: w.bounds.map(|b| w.physical(b)),
+        })
     }
 
-    /// El monitor en el que esta la ventana, o el primero.
+    /// El ultimo monitor en el que ha entrado la ventana, o el primero.
     pub fn output_of(&self, id: u32) -> Option<Output> {
-        let on = self.windows.get(&id).and_then(|w| w.output);
+        let w = self.windows.get(&id);
+        let w = w.and_then(|w| w.popup.as_ref()).and_then(|p| self.windows.get(&p.parent)).or(w);
+        let on = w.and_then(|w| w.outputs.last().copied());
         let out = self.outputs.iter().find(|o| Some(o.id) == on).or_else(|| self.outputs.first())?;
         (out.data.size != (0, 0)).then_some(out.data)
     }
 
-    pub fn set_title(&mut self, id: u32, title: &str) -> Result<(), Error> {
+    /// El `xdg_toplevel` de la ventana; `None` en una emergente, que no atiende estas peticiones.
+    fn toplevel(&self, id: u32) -> Result<Option<u32>, Error> {
         self.alive()?;
-        let toplevel = self.windows.get(&id).ok_or_else(unknown)?.toplevel;
-        self.conn.request(toplevel, proto::toplevel::SET_TITLE, &[Arg::Str(&trimmed(title))])
+        let w = self.windows.get(&id).ok_or_else(unknown)?;
+        Ok(w.popup.is_none().then_some(w.toplevel))
     }
 
+    fn ask(&mut self, id: u32, opcode: u16, args: &[Arg<'_>]) -> Result<(), Error> {
+        match self.toplevel(id)? {
+            Some(toplevel) => self.conn.request(toplevel, opcode, args),
+            None => Ok(()),
+        }
+    }
+
+    pub fn set_title(&mut self, id: u32, title: &str) -> Result<(), Error> {
+        self.ask(id, proto::toplevel::SET_TITLE, &[Arg::Str(&trimmed(title))])
+    }
+
+    /// En unidades logicas.
     pub fn set_min_size(&mut self, id: u32, (width, height): (u32, u32)) -> Result<(), Error> {
-        self.alive()?;
-        let toplevel = self.windows.get(&id).ok_or_else(unknown)?.toplevel;
         let side = |v: u32| Arg::Int(v.min(MAX_SIDE) as i32);
-        self.conn.request(toplevel, proto::toplevel::SET_MIN_SIZE, &[side(width), side(height)])
+        self.ask(id, proto::toplevel::SET_MIN_SIZE, &[side(width), side(height)])
     }
 
     pub fn set_maximized(&mut self, id: u32, on: bool) -> Result<(), Error> {
-        self.alive()?;
-        let toplevel = self.windows.get(&id).ok_or_else(unknown)?.toplevel;
         let opcode = if on { proto::toplevel::SET_MAXIMIZED } else { proto::toplevel::UNSET_MAXIMIZED };
-        self.conn.request(toplevel, opcode, &[])
+        self.ask(id, opcode, &[])
+    }
+
+    /// El compositor lo confirma (o no) con su siguiente `configure`.
+    pub fn set_fullscreen(&mut self, id: u32, on: bool) -> Result<(), Error> {
+        // Sin monitor: en el que este.
+        match on {
+            true => self.ask(id, proto::toplevel::SET_FULLSCREEN, &[Arg::Uint(0)]),
+            false => self.ask(id, proto::toplevel::UNSET_FULLSCREEN, &[]),
+        }
     }
 
     pub fn set_minimized(&mut self, id: u32) -> Result<(), Error> {
-        self.alive()?;
-        let toplevel = self.windows.get(&id).ok_or_else(unknown)?.toplevel;
-        self.conn.request(toplevel, proto::toplevel::SET_MINIMIZED, &[])
+        self.ask(id, proto::toplevel::SET_MINIMIZED, &[])
     }
 
     /// El tamano que la propia ventana se pone cuando no lo fija el compositor.
     pub fn set_size(&mut self, id: u32, size: (u32, u32)) -> Result<(), Error> {
         self.alive()?;
         let w = self.windows.get_mut(&id).ok_or_else(unknown)?;
-        let size = clamp(size);
+        if w.popup.is_some() {
+            return Ok(());
+        }
+        let size = clamp((points(size.0.min(MAX_SIDE), w.scale), points(size.1.min(MAX_SIDE), w.scale)));
         w.floating = size;
         if w.state != State::Normal || w.size == size {
             return Ok(());
@@ -360,7 +487,8 @@ impl<P: Platform> Client<P> {
         if let Some(ack) = &mut w.ack {
             ack.size = size;
         }
-        self.events.push_back(Event::Resized { window: id, width: size.0, height: size.1, state: State::Normal });
+        let (width, height) = w.physical(size);
+        self.events.push_back(Event::Resized { window: id, width, height, state: State::Normal });
         self.push_redraw(id);
         Ok(())
     }
@@ -374,6 +502,9 @@ impl<P: Platform> Client<P> {
         }
         w.hidden = !visible;
         let surface = w.surface;
+        if w.popup.is_some() {
+            return if visible { self.realize(id) } else { self.unrealize(id) };
+        }
         if visible {
             if w.configured {
                 w.damage.all(w.canvas_size);
@@ -381,11 +512,13 @@ impl<P: Platform> Client<P> {
             }
             return self.conn.request(surface, proto::surface::COMMIT, &[]);
         }
+        // Sus emergentes no pueden seguir sin ella.
+        for popup in self.popups_of(id) {
+            self.hide_popup(popup)?;
+        }
+        let Some(w) = self.windows.get_mut(&id) else { return Ok(()) };
         if w.has_content {
-            w.has_content = false;
-            w.configured = false;
-            w.ack = None;
-            w.committed = (0, 0);
+            w.unmapped();
             if let Some(frame) = w.frame.take() {
                 self.conn.retire(frame);
             }
@@ -412,7 +545,7 @@ impl<P: Platform> Client<P> {
         }
     }
 
-    fn push_redraw(&mut self, id: u32) {
+    pub(crate) fn push_redraw(&mut self, id: u32) {
         let Some(w) = self.windows.get_mut(&id) else { return };
         w.redraw_wanted = false;
         if !std::mem::replace(&mut w.redraw_queued, true) {
@@ -507,8 +640,15 @@ impl<P: Platform> Client<P> {
             return Ok(());
         }
         let size = w.canvas_size;
+        // Lo que ocupa en la superficie: el tamano de la ventana o, con otro pintado, su equivalente.
+        let logical = if size == w.size() { w.size } else { (points(size.0, w.scale).max(1), points(size.1, w.scale).max(1)) };
+        // Sin `viewporter` la escala es entera y el bufer tiene que ser multiplo de ella.
+        let factor = if w.viewport.is_some() { 1 } else { (w.scale / UNIT).max(1) };
+        if size.0 % factor != 0 || size.1 % factor != 0 {
+            return Ok(());
+        }
         let ack = match w.ack {
-            Some(a) if a.size == size || (!a.fixed && !a.resizing) => Some(a.serial),
+            Some(a) if w.physical(a.size) == size || (!a.fixed && !a.resizing) => Some(a.serial),
             // Maximizada se espera al tamano exacto; y sin confirmar no se puede poner el primer bufer.
             Some(a) if a.fixed || !w.has_content => return Ok(()),
             _ => None,
@@ -567,6 +707,17 @@ impl<P: Platform> Client<P> {
         slot.busy = true;
         slot.discard = false;
         let surface = w.surface;
+        if let Some(viewport) = w.viewport
+            && w.destination != logical
+        {
+            let args = [Arg::Int(logical.0 as i32), Arg::Int(logical.1 as i32)];
+            self.conn.request(viewport, proto::viewport::SET_DESTINATION, &args)?;
+            w.destination = logical;
+        }
+        if w.buffer_scale != factor {
+            self.conn.request(surface, proto::surface::SET_BUFFER_SCALE, &[Arg::Int(factor as i32)])?;
+            w.buffer_scale = factor;
+        }
         self.conn.request(surface, proto::surface::ATTACH, &[Arg::Uint(buffer), Arg::Int(0), Arg::Int(0)])?;
         for r in w.damage.0.drain(..) {
             let args = [Arg::Int(r.x), Arg::Int(r.y), Arg::Int(r.width), Arg::Int(r.height)];
@@ -582,8 +733,15 @@ impl<P: Platform> Client<P> {
             w.ack = None;
         }
         self.conn.request(surface, proto::surface::COMMIT, &[])?;
+        let mapped_now = !w.has_content;
         w.has_content = true;
         w.committed = size;
+        // Ya puede tener emergentes encima.
+        if mapped_now {
+            for popup in self.popups_of(id) {
+                self.realize(popup)?;
+            }
+        }
         Ok(())
     }
 
@@ -613,15 +771,13 @@ impl<P: Platform> Client<P> {
     pub(crate) fn on_surface(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
         let value = r.uint()?;
         let Role::Window(id) = object.role else { return Ok(()) };
-        if let Some(w) = self.windows.get_mut(&id) {
-            match opcode {
-                proto::surface::ENTER => w.output = Some(value),
-                proto::surface::LEAVE if w.output == Some(value) => w.output = None,
-                // Escala y giro preferidos: aun no se atienden.
-                _ => {}
-            }
+        match opcode {
+            proto::surface::ENTER => self.on_surface_output(id, value, true),
+            proto::surface::LEAVE => self.on_surface_output(id, value, false),
+            proto::surface::PREFERRED_BUFFER_SCALE => self.on_integer_scale(id, value as i32),
+            // El giro preferido: el contenido se entrega derecho.
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     pub(crate) fn on_toplevel(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
@@ -644,7 +800,13 @@ impl<P: Platform> Client<P> {
                     State::Normal
                 };
                 if let Some(w) = self.windows.get_mut(&id) {
-                    w.pending = (size, state, has(proto::toplevel::STATE_RESIZING));
+                    w.pending = Pending {
+                        size,
+                        state,
+                        resizing: has(proto::toplevel::STATE_RESIZING),
+                        activated: has(proto::toplevel::STATE_ACTIVATED),
+                        suspended: has(proto::toplevel::STATE_SUSPENDED),
+                    };
                 }
             }
             proto::toplevel::CLOSE => self.events.push_back(Event::Close { window: id }),
@@ -662,13 +824,31 @@ impl<P: Platform> Client<P> {
         Ok(())
     }
 
+    /// `xdg_popup`: donde ha quedado, que se cierre o que se ha recolocado.
+    pub(crate) fn on_popup(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        let Role::Window(id) = object.role else { return Err(Error::Protocol("popup sin ventana")) };
+        match opcode {
+            // Se pidio deslizar sin cambiar de tamano: donde quede no cambia nada aqui.
+            proto::popup::CONFIGURE => {
+                for _ in 0..4 {
+                    r.int()?;
+                }
+                Ok(())
+            }
+            proto::popup::POPUP_DONE => self.hide_popup(id),
+            proto::popup::REPOSITIONED => r.uint().map(drop),
+            _ => Err(Error::Protocol("suceso de popup desconocido")),
+        }
+    }
+
     /// `xdg_surface.configure`: aplica lo acumulado.
     pub(crate) fn on_xdg_surface(&mut self, object: Object, r: &mut Reader<'_>) -> Result<(), Error> {
         let serial = r.uint()?;
         let Role::Window(id) = object.role else { return Err(Error::Protocol("xdg_surface sin ventana")) };
         let Some(w) = self.windows.get_mut(&id) else { return Ok(()) };
         let first = !w.configured;
-        let ((mut width, mut height), state, resizing) = w.pending;
+        let popup = w.popup.is_some();
+        let Pending { size: (mut width, mut height), state, resizing, activated, suspended } = w.pending;
         // Cero: el tamano lo elige la ventana, dentro del area que se le sugiere.
         let bounds = w.bounds.filter(|_| first).unwrap_or((MAX_SIDE, MAX_SIDE));
         if width == 0 {
@@ -677,27 +857,43 @@ impl<P: Platform> Client<P> {
         if height == 0 {
             height = w.floating.1.min(bounds.1);
         }
-        let mut size = clamp((width, height));
+        let mut size = if popup { w.size } else { clamp((width, height)) };
         if state == State::Normal && w.state == State::Normal && !resizing && w.superseded.contains(&size) {
             size = w.size;
         } else {
             w.superseded.clear();
         }
-        if state == State::Normal {
+        if state == State::Normal && !popup {
             w.floating = size;
         }
         let changed = first || size != w.size || state != w.state;
+        let hidden_changed = suspended != w.suspended;
         w.size = size;
         w.state = state;
+        w.activated = activated;
+        w.suspended = suspended;
         w.configured = true;
         w.ack = Some(Ack { serial, size, fixed: state != State::Normal, resizing });
-        if !w.has_content && w.canvas_size == size {
-            w.damage.all(size);
+        let physical = w.physical(size);
+        // Al ponerla (otra vez) se entrega entera. Una emergente vale con lo que haya pintado su duena.
+        if !w.has_content && (w.canvas_size == physical || (popup && w.canvas_size != (0, 0))) {
+            w.damage.all(w.canvas_size);
         }
-        let current = w.has_content && w.committed == size;
+        let current = w.has_content && w.committed == physical;
         if changed {
-            self.events.push_back(Event::Resized { window: id, width: size.0, height: size.1, state });
+            if !popup {
+                self.events.push_back(Event::Resized { window: id, width: physical.0, height: physical.1, state });
+            }
             self.push_redraw(id);
+        }
+        if hidden_changed {
+            self.events.push_back(Event::Suspended { window: id, suspended });
+            if !suspended {
+                self.push_redraw(id);
+            }
+        }
+        if !activated && !popup {
+            self.deactivated(id);
         }
         self.present(id)?;
         // Lo puesto ya tiene ese tamano y no habia nada que presentar: basta confirmar.

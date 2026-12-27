@@ -4,6 +4,7 @@
 use crate::Error;
 use crate::client::{Client, Event, MAX_KEYMAP, Platform};
 use crate::proto;
+use crate::scale::{UNIT, pixels, signed};
 use crate::window::{Rect, State};
 use crate::wire::{Arg, Reader};
 
@@ -50,13 +51,20 @@ pub struct HitTest {
 }
 
 impl HitTest {
-    /// Con `resizable`, los bordes mandan sobre las regiones.
-    pub(crate) fn area(&self, x: i32, y: i32, (width, height): (u32, u32), resizable: bool) -> Area {
+    /// Como [`Self::scaled_area`] a escala 1.
+    #[cfg(test)]
+    pub(crate) fn area(&self, x: i32, y: i32, size: (u32, u32), resizable: bool) -> Area {
+        self.scaled_area(x, y, size, resizable, UNIT)
+    }
+
+    /// Con `resizable`, los bordes mandan sobre las regiones. Crecen con la escala, en 120avos.
+    pub(crate) fn scaled_area(&self, x: i32, y: i32, (width, height): (u32, u32), resizable: bool, scale: u32) -> Area {
         let (width, height) = (width as i32, height as i32);
-        if resizable && (x < BORDER || y < BORDER || x >= width - BORDER || y >= height - BORDER) {
-            let row = y < BORDER || y >= height - BORDER;
-            let column = x < BORDER || x >= width - BORDER;
-            let reach = |along: bool| if along { CORNER } else { BORDER };
+        let (border, corner) = (pixels(BORDER as u32, scale) as i32, pixels(CORNER as u32, scale) as i32);
+        if resizable && (x < border || y < border || x >= width - border || y >= height - border) {
+            let row = y < border || y >= height - border;
+            let column = x < border || x >= width - border;
+            let reach = |along: bool| if along { corner } else { border };
             let mut edges = 0;
             if x < reach(row) {
                 edges |= edge::LEFT;
@@ -131,7 +139,7 @@ impl Axis {
 #[derive(Default)]
 pub(crate) struct Input {
     /// La ventana bajo el puntero.
-    pointer: Option<u32>,
+    pub pointer: Option<u32>,
     x: i32,
     y: i32,
     click: Option<Click>,
@@ -142,6 +150,10 @@ pub(crate) struct Input {
     axes: [Axis; 2],
     /// La ventana con el foco del teclado.
     keyboard: Option<u32>,
+    /// La ventana que ha pedido moverse, redimensionarse o su menu: el compositor se lleva el teclado.
+    grab: Option<u32>,
+    /// La que lo ha cedido asi y sigue teniendo el foco.
+    held: Option<u32>,
 }
 
 /// De coma fija a pixel. Un compositor no manda nada lejos de la ventana.
@@ -151,12 +163,12 @@ fn pixel(v: f64) -> i32 {
 
 impl<P: Platform> Client<P> {
     fn window_of_surface(&self, surface: u32) -> Option<u32> {
-        self.windows.iter().find(|(_, w)| w.surface == surface).map(|(&id, _)| id)
+        self.windows.iter().find(|(_, w)| w.surface == surface && surface != 0).map(|(&id, _)| id)
     }
 
-    fn area_at(&self, window: u32) -> Area {
+    pub(crate) fn area_at(&self, window: u32) -> Area {
         let (x, y) = (self.input.x, self.input.y);
-        self.windows.get(&window).map_or(Area::Client, |w| w.hit.area(x, y, w.size(), w.state == State::Normal))
+        self.windows.get(&window).map_or(Area::Client, |w| w.hit.scaled_area(x, y, w.size(), w.resizable(), w.scale))
     }
 
     fn motion(&mut self) {
@@ -175,8 +187,24 @@ impl<P: Platform> Client<P> {
     }
 
     pub(crate) fn keyboard_gone(&mut self) {
-        if let Some(window) = self.input.keyboard.take() {
+        self.input.grab = None;
+        for window in [self.input.keyboard.take(), self.input.held.take()].into_iter().flatten() {
             self.events.push_back(Event::Focus { window, focused: false });
+        }
+    }
+
+    /// Ya no es la ventana activa: el arrastre que se llevo el teclado no se lo va a devolver.
+    pub(crate) fn deactivated(&mut self, id: u32) {
+        if self.input.held == Some(id) {
+            self.input.held = None;
+            self.events.push_back(Event::Focus { window: id, focused: false });
+        }
+    }
+
+    /// La superficie de una emergente se va; la ventana sigue.
+    pub(crate) fn surface_gone(&mut self, id: u32) {
+        if self.input.pointer == Some(id) {
+            self.pointer_gone();
         }
     }
 
@@ -186,8 +214,12 @@ impl<P: Platform> Client<P> {
         input.keyboard = input.keyboard.filter(|&w| w != id);
         input.armed = input.armed.filter(|a| a.0 != id);
         input.drag = input.drag.filter(|d| d.0 != id);
+        input.grab = input.grab.filter(|&w| w != id);
+        input.held = input.held.filter(|&w| w != id);
         self.events.retain(|e| match e {
             Event::Resized { window, .. }
+            | Event::Scale { window, .. }
+            | Event::Suspended { window, .. }
             | Event::Redraw { window }
             | Event::Close { window }
             | Event::Focus { window, .. }
@@ -196,26 +228,33 @@ impl<P: Platform> Client<P> {
             | Event::Button { window, .. }
             | Event::Wheel { window, .. }
             | Event::Key { window, .. } => *window != id,
-            Event::Keymap(_) | Event::Modifiers { .. } | Event::RepeatInfo { .. } => true,
+            Event::Keymap(_) | Event::Modifiers { .. } | Event::RepeatInfo { .. } | Event::KeysReleased => true,
         });
     }
 
     pub(crate) fn on_pointer(&mut self, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
         match opcode {
             proto::pointer::ENTER => {
-                let (_serial, surface) = (r.uint()?, r.uint()?);
-                (self.input.x, self.input.y) = (pixel(r.fixed()?), pixel(r.fixed()?));
+                let (serial, surface) = (r.uint()?, r.uint()?);
+                let at = (r.fixed()?, r.fixed()?);
                 self.input.pointer = self.window_of_surface(surface);
+                self.point_at(at);
+                // El puntero entra sin forma: hay que ponerla.
+                (self.cursor.serial, self.cursor.applied) = (serial, None);
+                self.apply_cursor()?;
                 self.motion();
             }
             proto::pointer::LEAVE => {
                 r.uint()?;
                 r.uint()?;
+                self.cursor.applied = None;
                 self.pointer_gone();
             }
             proto::pointer::MOTION => {
                 r.uint()?;
-                (self.input.x, self.input.y) = (pixel(r.fixed()?), pixel(r.fixed()?));
+                let at = (r.fixed()?, r.fixed()?);
+                self.point_at(at);
+                self.apply_cursor()?;
                 self.motion();
                 self.drag()?;
             }
@@ -253,6 +292,13 @@ impl<P: Platform> Client<P> {
         Ok(())
     }
 
+    /// De las unidades de la superficie a pixeles de la ventana.
+    fn point_at(&mut self, (x, y): (f64, f64)) {
+        let scale = self.input.pointer.and_then(|w| self.windows.get(&w)).map_or(UNIT, |w| w.scale);
+        let factor = f64::from(scale) / f64::from(UNIT);
+        (self.input.x, self.input.y) = (pixel(x * factor), pixel(y * factor));
+    }
+
     fn wheel(&mut self) {
         let [vertical, horizontal] = std::mem::take(&mut self.input.axes);
         let Some(window) = self.input.pointer else { return };
@@ -269,22 +315,32 @@ impl<P: Platform> Client<P> {
     /// Una pulsacion en la barra que se mueve: el compositor arrastra la ventana.
     fn drag(&mut self) -> Result<(), Error> {
         let Some((window, serial, x, y)) = self.input.drag else { return Ok(()) };
-        if (self.input.x - x).abs() <= SLOP && (self.input.y - y).abs() <= SLOP {
+        let slop = self.slop(window);
+        if (self.input.x - x).abs() <= slop && (self.input.y - y).abs() <= slop {
             return Ok(());
         }
         self.input.drag = None;
         // Un arrastre no es la primera mitad de un doble clic.
         self.input.click = None;
         let (Some(w), Some(seat)) = (self.windows.get(&window), &self.seat) else { return Ok(()) };
+        self.input.grab = Some(window);
         self.conn.request(w.toplevel, proto::toplevel::MOVE, &[Arg::Uint(seat.id), Arg::Uint(serial)])
+    }
+
+    /// Los pixeles de holgura de un clic, a la escala de la ventana.
+    fn slop(&self, window: u32) -> i32 {
+        signed(SLOP, self.windows.get(&window).map_or(UNIT, |w| w.scale), pixels)
     }
 
     fn button(&mut self, button: Button, pressed: bool, serial: u32, time: u32) -> Result<(), Error> {
         let Some(window) = self.input.pointer else { return Ok(()) };
         let (x, y, area) = (self.input.x, self.input.y, self.area_at(window));
+        let slop = self.slop(window);
         let clicks = if pressed {
+            // Una pulsacion nueva: el arrastre que se pidiera ya no esta en marcha.
+            self.input.grab = None;
             let again = self.input.click.as_ref().is_some_and(|c| {
-                c.window == window && c.button == button && time.wrapping_sub(c.time) <= DOUBLE_CLICK_MS && (x - c.x).abs() <= SLOP && (y - c.y).abs() <= SLOP
+                c.window == window && c.button == button && time.wrapping_sub(c.time) <= DOUBLE_CLICK_MS && (x - c.x).abs() <= slop && (y - c.y).abs() <= slop
             });
             let count = match &self.input.click {
                 Some(c) if again => c.count.saturating_add(1),
@@ -296,11 +352,13 @@ impl<P: Platform> Client<P> {
             1
         };
         self.events.push_back(Event::Button { window, button, pressed, x, y, area, clicks });
-        let (Some(w), Some(seat)) = (self.windows.get(&window), &self.seat) else { return Ok(()) };
+        // Una emergente no tiene barra ni bordes propios del compositor.
+        let (Some(w), Some(seat)) = (self.windows.get(&window).filter(|w| w.popup.is_none()), &self.seat) else { return Ok(()) };
         let (toplevel, seat, maximized) = (w.toplevel, seat.id, w.state == State::Maximized);
         let toggle = if maximized { proto::toplevel::UNSET_MAXIMIZED } else { proto::toplevel::SET_MAXIMIZED };
         match (pressed, button, area) {
             (true, Button::Left, Area::Border(edges)) => {
+                self.input.grab = Some(window);
                 self.conn.request(toplevel, proto::toplevel::RESIZE, &[Arg::Uint(seat), Arg::Uint(serial), Arg::Uint(edges)])?;
             }
             (true, Button::Left, Area::Caption) => {
@@ -312,6 +370,7 @@ impl<P: Platform> Client<P> {
                 }
             }
             (true, Button::Right, Area::Caption) => {
+                self.input.grab = Some(window);
                 let args = [Arg::Uint(seat), Arg::Uint(serial), Arg::Int(x), Arg::Int(y)];
                 self.conn.request(toplevel, proto::toplevel::SHOW_WINDOW_MENU, &args)?;
             }
@@ -351,8 +410,14 @@ impl<P: Platform> Client<P> {
             proto::keyboard::ENTER => {
                 let (_serial, surface) = (r.uint()?, r.uint()?);
                 r.array()?;
+                let entered = self.window_of_surface(surface);
+                // Vuelve a quien se lo habia cedido: no ha pasado nada.
+                if entered.is_some() && self.input.held == entered {
+                    (self.input.keyboard, self.input.held, self.input.grab) = (entered, None, None);
+                    return Ok(());
+                }
                 self.keyboard_gone();
-                if let Some(window) = self.window_of_surface(surface) {
+                if let Some(window) = entered {
                     self.input.keyboard = Some(window);
                     self.events.push_back(Event::Focus { window, focused: true });
                 }
@@ -360,11 +425,20 @@ impl<P: Platform> Client<P> {
             proto::keyboard::LEAVE => {
                 r.uint()?;
                 r.uint()?;
-                self.keyboard_gone();
+                let grabbed = self.input.grab.filter(|&w| self.input.keyboard == Some(w));
+                match grabbed.filter(|w| self.windows.get(w).is_some_and(|w| w.activated)) {
+                    // Se lo lleva el arrastre que la ventana ha pedido y sigue siendo la activa.
+                    Some(window) => {
+                        (self.input.keyboard, self.input.held) = (None, Some(window));
+                        self.events.push_back(Event::KeysReleased);
+                    }
+                    None => self.keyboard_gone(),
+                }
             }
             proto::keyboard::KEY => {
                 let (_serial, _time, code, state) = (r.uint()?, r.uint()?, r.uint()?, r.uint()?);
                 if let Some(window) = self.input.keyboard {
+                    self.input.grab = None;
                     self.events.push_back(Event::Key { window, code, pressed: state == 1 });
                 }
             }
