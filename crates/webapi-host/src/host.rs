@@ -722,6 +722,9 @@ pub enum WindowOp {
     FocusSelf,
     /// El documento creo el de la emergente en blanco `key`, que abrio ([`crate::Host::popup_host`]).
     Materialize(u32),
+    /// `window.opener = null` en el documento inicial de la emergente `key`, que va a una
+    /// direccion y abrio este documento.
+    DisownPopup(u32),
 }
 
 /// Lo que el navegador dice de la ventana del documento y de las que conoce

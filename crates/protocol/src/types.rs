@@ -755,6 +755,9 @@ wire_enum! {
         Place = 6 { resize: bool, relative: bool, x: i32, y: i32 },
         /// El documento creo el de la emergente en blanco `key`, que abrio, y necesita pagina.
         Materialize = 7 { key: u32 },
+        /// `window.opener = null` desde el documento inicial de la emergente `key`, que va a una
+        /// direccion y no tiene pagina: lo manda quien la abrio.
+        DisownPopup = 8 { key: u32 },
     }
 }
 
@@ -788,7 +791,7 @@ impl WindowOp {
             WindowOp::Open { url, name, .. } => url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
-            WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } | WindowOp::Materialize { .. } => true,
+            WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } | WindowOp::Materialize { .. } | WindowOp::DisownPopup { .. } => true,
         }
     }
 }

@@ -726,8 +726,8 @@ impl Processes {
         self.open_window(page, name, noopener, nav, features, out).map(Target::Window)
     }
 
-    /// Apunta lo que hereda una ventana recien abierta en blanco, si la abrio un documento
-    /// superior sin `sandbox`: solo ese puede crear su documento antes de que cargue.
+    /// Apunta lo que hereda una ventana recien abierta, si la abrio un documento superior sin
+    /// `sandbox`: solo ese puede crear su documento inicial antes de que cargue.
     fn may_sleep(&mut self, window: u32, (page, doc, key): (PageId, DocumentId, u32), url: Url) {
         if self.top_of(page) != page || self.frame_sandbox(page) != 0 {
             return;
@@ -749,7 +749,8 @@ impl Processes {
         let Some(doc) = self.page_doc(page) else { return };
         let Some(Target::Window(window)) = self.windows.keys.get(&(page, doc, key)).map(|o| o.target) else { return };
         let Some(a) = self.windows.all.get_mut(&window).and_then(|w| w.asleep.as_mut()) else { return };
-        if (a.page, a.doc, a.key) != (page, doc, key) || std::mem::replace(&mut a.woken, true) {
+        // La que va a una direccion no carga nada para el: se queda en quien la abrio.
+        if (a.page, a.doc, a.key) != (page, doc, key) || !crate::Inherited::is_blank(&a.url) || std::mem::replace(&mut a.woken, true) {
             return;
         }
         let (url, inherited) = (a.url.clone(), a.inherited.clone());
@@ -777,7 +778,9 @@ impl Processes {
     /// ventana cerrada.
     pub(crate) fn refuse_adoption(&mut self, page: PageId) {
         let Some(window) = self.window_of(page) else { return };
-        let Some(a) = self.windows.all.get_mut(&window).and_then(|w| w.asleep.take()).filter(|a| a.woken) else { return };
+        // La de una que va a una direccion sigue: el documento puede cargarse en otro proceso.
+        let taken = self.windows.all.get_mut(&window).and_then(|w| w.asleep.take_if(|a| a.woken || crate::Inherited::is_blank(&a.url)));
+        let Some(a) = taken.filter(|a| a.woken) else { return };
         self.send_window_state(a.page, a.doc, WindowState::Closed { window: WindowRef::Popup { key: a.key } });
     }
 
@@ -872,13 +875,21 @@ impl Processes {
         Some(id)
     }
 
+    /// `opener = null` en la ventana `window`.
+    fn disown(&mut self, window: u32) {
+        if let Some(opener) = self.windows.all.get_mut(&window).and_then(|w| w.opener.take()) {
+            self.keep_dropped_opener(window, opener);
+            self.tell_frames_opener(window);
+        }
+    }
+
     pub(crate) fn on_window_op(&mut self, page: PageId, op: WindowOp, out: &mut Vec<PageEvent>) {
         match op {
             WindowOp::Open { key, url, name, features, noopener, referrer_policy, user_gesture } => {
                 let Some(doc) = self.page_doc(page) else { return };
-                let blank = Url::parse(if url.is_empty() { "about:blank" } else { &url }).ok().filter(crate::Inherited::is_blank);
+                let first = Url::parse(if url.is_empty() { "about:blank" } else { &url }).ok();
                 let target = self.script_open(page, Asked { url, name, noopener, referrer_policy, user_gesture, features }, out);
-                if let (Some(url), Some(Target::Window(w)), false) = (blank, target, noopener) {
+                if let (Some(url), Some(Target::Window(w)), false) = (first, target, noopener) {
                     self.may_sleep(w, (page, doc, key), url);
                 }
                 let r = WindowRef::Popup { key };
@@ -954,10 +965,22 @@ impl Processes {
             WindowOp::Disown {} => {
                 if self.top_of(page) == page
                     && let Some(window) = self.window_of(page)
-                    && let Some(opener) = self.windows.all.get_mut(&window).and_then(|w| w.opener.take())
                 {
-                    self.keep_dropped_opener(window, opener);
-                    self.tell_frames_opener(window);
+                    self.disown(window);
+                }
+            }
+            // De las que abrio este documento, la de un inicial que no tiene pagina.
+            WindowOp::DisownPopup { key } => {
+                let Some(doc) = self.page_doc(page) else { return };
+                if let Some(Target::Window(window)) = self.windows.keys.get(&(page, doc, key)).map(|o| o.target)
+                    && self.windows.all.get(&window).and_then(|w| w.opener).is_some_and(|o| Some(o.0) == self.window_of(page))
+                {
+                    self.disown(window);
+                    // Si ya llego su documento, aun cree tenerlo.
+                    let shown = self.windows.all.get(&window).and_then(|w| w.page);
+                    if let Some((shown, doc)) = shown.and_then(|p| Some((p, self.page_doc(p)?))) {
+                        self.send_window_state(shown, doc, WindowState::Closed { window: WindowRef::Opener {} });
+                    }
                 }
             }
         }

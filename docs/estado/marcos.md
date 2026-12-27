@@ -281,9 +281,24 @@ Desviaciones conocidas de ese documento inicial:
   denegado.
 - Tras `w.location = url` sin haberla mirado antes, `w.document` da `SecurityError` (Chrome da el inicial hasta que llega la otra).
 
+Una nueva y sin nombre que va a una dirección `http(s)` (con las mismas condiciones) tiene también su `about:blank` inicial desde
+que se abre hasta que llega esa dirección. Vive en quien la abrió: la pestaña carga ya la dirección y no lo enseña. Desde él
+`w.location` (leer y navegar), `w.document`, `w.opener = null`, `w.close()`, `w.focus()` y añadir propiedades u oyentes funcionan.
+Cuando llega el documento (o el usuario lleva la pestaña a otra parte) se retira: `w` pasa a ser la ventana con lo que llegue, y lo
+que se guardara del inicial ya no alcanza a la ventana. Con una descarga o un 204 no llega ninguno y se queda.
+
+Desviaciones conocidas de ese:
+- Lo que se escriba en él no se ve en la pestaña, y lo que pida (imágenes, `fetch`, `w.open`, enviar un formulario) no sale.
+  Sus tareas no corren: ni temporizadores ni lo que se le mande con `postMessage` antes de que llegue la otra (en Chrome y Firefox
+  corren hasta entonces).
+- `document.write` o `document.open` en él no detienen la navegación; en Chrome y Firefox la detienen y se queda lo escrito.
+- Como en la norma, su `referrer` es la dirección de quien la abrió (Chrome y Firefox dan la cadena vacía) y su URL base la de
+  aquel (Firefox también; Chrome da `about:blank`). `history.length` es 1 (ellos, 0).
+- No da `pagehide` ni `unload` al irse (Chrome da `pagehide`; Firefox, los dos).
+
 Pendiente:
 - `popup.closed` ya es `true` tras `close()` aunque el usuario decida quedarse (Chrome ejecuta `beforeunload` en el acto).
-- Una ventana nueva con dirección `http(s)`, con nombre, o en blanco abierta por un marco o con `sandbox`, se ve como de otro origen
+- Una ventana nueva con nombre, o abierta por un marco o con `sandbox`, se ve como de otro origen
   hasta su primer documento (no se puede escribir en ella ni leer su `location`, que en Chrome da `about:blank`). `popup.frames`
   no se conoce antes de tener documento. Desde un marco, `parent.opener` y `top.opener` son la ventana que abrió la suya (con
   `postMessage`, también desde uno aislado o de otro origen); `window.open` desde un marco por su nombre no le da uno propio.

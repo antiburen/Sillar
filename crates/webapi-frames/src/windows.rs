@@ -192,7 +192,10 @@ pub fn set_opener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let v = call.arg(0);
     if v == Value::NULL {
         if with(cx, |s| std::mem::take(&mut s.windows.opener)) {
-            cx.host().window_op(WindowOp::Disown);
+            match rsm_webapi_core::page::stand_in(cx) {
+                Some((key, opener)) => opener.host().window_op(WindowOp::DisownPopup(key)),
+                None => cx.host().window_op(WindowOp::Disown),
+            }
         }
     } else {
         let g = rt.global_object();
@@ -222,6 +225,11 @@ pub fn closing(cx: &Cx) -> bool {
 /// este puede cerrarla (su `sandbox`), y `closed` no cambia hasta que la cierre.
 #[doc(hidden)] // para rsm-webapi
 pub fn close(cx: &Cx, foreign: Option<(u32, Rc<Cx>)>) {
+    if let Some((key, opener)) = rsm_webapi_core::page::stand_in(cx) {
+        with(cx, |s| s.windows.closing = true);
+        close_remote(&opener, &WindowRef::Popup(key));
+        return;
+    }
     let allowed = cx.page.borrow().frame.depth == 0 && with(cx, |s| s.windows.script_opened && !s.windows.closing);
     if allowed {
         match foreign {
@@ -264,6 +272,10 @@ pub fn may_navigate(cx: &Cx, rt: &mut Runtime, from: &Cx, mine: u32) -> Res<()> 
 #[doc(hidden)] // para rsm-webapi
 pub fn focus(cx: &Cx, rt: &mut Runtime, foreign: Option<(u32, Rc<Cx>)>) -> Res<()> {
     crate::focus::take(cx, rt)?;
+    if let Some((key, opener)) = rsm_webapi_core::page::stand_in(cx) {
+        opener.host().window_op(WindowOp::Focus(WindowRef::Popup(key)));
+        return Ok(());
+    }
     let opened = foreign.and_then(|(page, sender)| Some((link_to(&sender, page).filter(|r| matches!(r, WindowRef::Popup(_)))?, sender)));
     match opened {
         Some((r, sender)) => sender.host().window_op(WindowOp::Focus(r)),

@@ -1186,6 +1186,7 @@ impl e::Host for Bridge<'_> {
             e::WindowOp::Disown => p::WindowOp::Disown {},
             e::WindowOp::FocusSelf => p::WindowOp::FocusSelf {},
             e::WindowOp::Materialize(key) => p::WindowOp::Materialize { key },
+            e::WindowOp::DisownPopup(key) => p::WindowOp::DisownPopup { key },
             e::WindowOp::Place { resize, relative, x, y } => p::WindowOp::Place { resize, relative, x, y },
         };
         self.after_writes().window_op(op);

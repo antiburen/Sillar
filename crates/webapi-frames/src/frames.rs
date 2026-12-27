@@ -81,10 +81,12 @@ function list(indices, names) {
 const QUIET = { __proto__: null, window: true, self: true, frames: true, parent: true, top: true, opener: true, closed: true, length: true, close: true, focus: true, blur: true };
 const reflect = Reflect.get, assign = Reflect.set, has = Reflect.has, define = Reflect.defineProperty, remove = Reflect.deleteProperty;
 const protoOf = Reflect.getPrototypeOf, adopt = Reflect.setPrototypeOf, names = Reflect.ownKeys;
-// Una emergente en blanco aun sin documento: lo primero que no sea lo de `QUIET` se lo da, y
+// A la que va a una direccion, ademas, escribirle no le da documento: el inicial no atiende nada.
+const LOADING = { __proto__: QUIET, postMessage: true };
+// Una emergente aun sin documento: lo primero que no sea lo de `quiet` se lo da, y
 // desde entonces `it()` es su ventana y esto no se vuelve a usar. Lo no configurable se copia al
 // objetivo, que es lo que exige un `Proxy` para poder contestarlo.
-function sleeping(view, wake, it) {
+function sleeping(view, wake, it, quiet) {
   return {
     __proto__: null,
     getPrototypeOf(t) { return wake(it()) ? protoOf(it()) : view.getPrototypeOf(t); },
@@ -104,13 +106,13 @@ function sleeping(view, wake, it) {
       return d;
     },
     has(t, k) { return wake(it()) ? has(it(), k) : view.has(t, k); },
-    get(t, k, receiver) { return QUIET[k] !== true && wake(it()) ? reflect(it(), k, receiver) : view.get(t, k, receiver); },
+    get(t, k, receiver) { return quiet[k] !== true && wake(it()) ? reflect(it(), k, receiver) : view.get(t, k, receiver); },
     set(t, k, v, receiver) { return k !== 'location' && wake(it()) ? assign(it(), k, v, receiver) : view.set(t, k, v, receiver); },
     ownKeys(t) { return wake(it()) ? names(it()) : view.ownKeys(t); },
   };
 }
 // `known`: se le reconoce por su propia identidad y no por la de otra ventana que lo recibe.
-function proxy(op, own, keys, known, wake) {
+function proxy(op, own, keys, known, wake, quiet) {
   const deny = k => op(7, k);
   const lookup = k => {
     const d = own(k);
@@ -140,7 +142,7 @@ function proxy(op, own, keys, known, wake) {
     },
     ownKeys() { return keys(); },
   };
-  const p = new P(create(null), wake === undefined ? view : sleeping(view, wake, () => p));
+  const p = new P(create(null), wake === undefined ? view : sleeping(view, wake, () => p, quiet));
   if (known) apply(addMade, made, [p]);
   return p;
 }
@@ -220,7 +222,7 @@ function view(op, as, deferred) {
     if (known !== undefined) return known;
     const child = op(1, k);
     return child === undefined ? undefined : data(child, false);
-  }, () => list(op(2), WINDOW_NAMES), as === undefined, deferred ? w => op(15, w) : undefined);
+  }, () => list(op(2), WINDOW_NAMES), as === undefined, deferred ? w => op(15, w) : undefined, deferred === 2 ? LOADING : QUIET);
   if (as !== undefined) {
     self = as;
   } else {
@@ -532,9 +534,12 @@ pub(crate) fn make_view(cx: &Cx, rt: &mut Runtime, r: WindowRef, as_window: Opti
     let op = rt.new_function("", 5, move |rt, call| window_op(&c2, rt, &r, call));
     let made = match as_window {
         Some(window) => call(cx, rt, view, Value::UNDEFINED, &[op, window]),
-        // Una emergente que aun no tiene documento lo toma al primer acceso (ver `popup`).
-        None if asleep => call(cx, rt, view, Value::UNDEFINED, &[op, Value::UNDEFINED, Value::TRUE]),
-        None => call(cx, rt, view, Value::UNDEFINED, &[op]),
+        // Una emergente que aun no tiene documento lo toma al primer acceso (ver `popup`); 2, la
+        // que va a una direccion.
+        None => match asleep {
+            Some(loads) => call(cx, rt, view, Value::UNDEFINED, &[op, Value::UNDEFINED, Value::number(if loads { 2.0 } else { 1.0 })]),
+            None => call(cx, rt, view, Value::UNDEFINED, &[op]),
+        },
     }?;
     rt.mark_window_view(made);
     Ok(made)

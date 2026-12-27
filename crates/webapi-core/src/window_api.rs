@@ -227,6 +227,12 @@ pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target:
     if own && !(crate::areas::areas().navigation_to)(cx, rt, &url, replace, source)? {
         return Ok(());
     }
+    // El inicial de una emergente que va a una direccion no tiene pestana: la navega quien la abrio.
+    if own && let Some((key, opener)) = crate::page::stand_in(cx) {
+        let gesture = crate::page::transient_activation(&opener);
+        opener.host().navigate_window(crate::host::WindowRef::Popup(key), url.as_str(), replace, gesture);
+        return Ok(());
+    }
     let user_gesture = crate::page::transient_activation(cx);
     cx.host().navigate(NavigationRequest {
         url: url.as_str().to_string(),

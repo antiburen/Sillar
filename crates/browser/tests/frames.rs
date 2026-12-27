@@ -1335,6 +1335,88 @@ fn a_blank_popup_gets_a_resize_when_its_tab_gives_it_a_size() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Una ventana que va a una direccion tiene desde que se abre el `about:blank` inicial (HTML,
+/// "create a new browsing context and document"), y lo que pida de su ventana desde el llega al
+/// navegador: soltar el `opener`, navegarla y cerrarla.
+#[test]
+fn a_popup_going_to_an_address_has_its_initial_document_until_that_arrives() {
+    let a = Site::start("127.0.0.1");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><script>
+        const w = window.open('/dos'), d = w.document;
+        let saw = `${w.location.href} ${d.readyState} ${d.referrer === location.href} ${d.baseURI === location.href} ${w.opener === window}`;
+        d.body.append('cargando');
+        w.opener = null;
+        saw += ` ${w.opener}`;
+        // En otra tarea: el navegador ya tiene lo que se le pidio en esta.
+        setTimeout(() => document.title = 'soltada');
+        const t = setInterval(() => {
+            if (w.document === d || w.document.title === '') return;
+            clearInterval(t);
+            document.title = `llego ${saw} ${w.document.title} ${w.opener}`;
+        }, 20);
+        </script>",
+    );
+    a.page("/dos", "<!DOCTYPE html><script>document.title = `dos ${window.opener}`;</script>");
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    let opener = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let url = opened(&mut p, &mut seen, 2);
+    title_starting(&mut p, &mut seen, "soltada");
+    load_in_tab(&mut p, &net, &url, 2);
+    let all = title_starting(&mut p, &mut seen, "llego");
+    assert_eq!(all, "llego about:blank complete true true true null dos null null", "{:#?}", p.console(1));
+
+    seen.events.clear();
+    p.test_eval(opener, "window.n = window.open('/otra'); n.document.title = 'x';");
+    opened(&mut p, &mut seen, 3);
+    p.test_eval(opener, "n.location.href = '/ido';");
+    let gone = |s: &Seen| s.events.iter().any(|e| matches!(e, PageEvent::Window { nav: Some(nav), .. } if nav.url.path() == "/ido"));
+    assert!(pump_progress(&mut p, &mut seen, 1, Duration::from_secs(40), |_, s| gone(s)), "{:#?}", seen.events);
+    p.test_eval(opener, "n.close(); document.title = `cerrada ${n.closed}`;");
+    let shut = |s: &Seen| s.events.iter().any(|e| matches!(e, PageEvent::CloseWindow { .. }));
+    assert!(pump_progress(&mut p, &mut seen, 1, Duration::from_secs(40), |_, s| shut(s)), "{:#?}", seen.events);
+    assert_eq!(title_starting(&mut p, &mut seen, "cerrada"), "cerrada true");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
+/// Con una direccion de otro origen, redirigida a uno, o que llega aislada por su CSP, lo que se
+/// guardo del documento inicial no alcanza al que llega.
+#[test]
+fn what_was_taken_from_an_initial_document_reads_nothing_of_another_origin() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page("/", "<!DOCTYPE html><title>espera</title><script>onmessage = e => { document.title = `llegado ${e.data}`; };</script>");
+    let told = "<!DOCTYPE html><title>ajena</title><script>opener.postMessage(`${location.pathname} ${window.mark}`, '*');</script>";
+    b.page("/otro", told);
+    b.page("/redirigido", told);
+    a.page_with("/salta", &format!("Location: {}\r\n", b.url("/redirigido")), "");
+    a.page_with("/aislado", "Content-Security-Policy: sandbox allow-scripts\r\n", told);
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    let opener = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    for (tab, to, path) in [(2, b.url("/otro"), "/otro"), (3, a.url("/salta"), "/redirigido"), (4, a.url("/aislado"), "/aislado")] {
+        seen.titles.clear();
+        seen.events.clear();
+        p.test_eval(
+            opener,
+            &format!(
+                "window.k = window.open('{to}'); window.doc = k.document; window.loc = k.location; k.mark = 'privado';
+                 k.addEventListener('message', () => {{}});"
+            ),
+        );
+        let url = opened(&mut p, &mut seen, tab);
+        load_in_tab(&mut p, &net, &url, tab);
+        assert_eq!(title_starting(&mut p, &mut seen, "llegado"), format!("llegado {path} undefined"));
+        p.test_eval(
+            opener,
+            "var t = f => { try { return `${f()}`; } catch (e) { return e.name; } };
+             document.title = `queda ${t(() => k.document.URL)} ${t(() => k.mark)} ${t(() => doc.URL)} ${t(() => loc.href)} ${t(() => doc.defaultView && doc.defaultView.document.URL)}`;",
+        );
+        let all = title_starting(&mut p, &mut seen, "queda");
+        assert_eq!(all, "queda SecurityError SecurityError about:blank about:blank about:blank", "{path}: {:#?}", p.console(1));
+    }
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {

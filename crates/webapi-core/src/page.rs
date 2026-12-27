@@ -41,6 +41,9 @@ pub struct PageState {
     pub load_events: bool,
     /// Dentro de `print()`: los que pidan sus sucesos no hacen nada.
     pub printing: bool,
+    /// En el documento inicial de una emergente que va a una direccion, que no tiene pagina: la
+    /// clave con que la conoce quien la abrio y este, que pide lo que aquel pida de su ventana.
+    pub stand_in: Option<(u32, std::rc::Weak<Cx>)>,
     /// Ya se dio el primer paso de renderizado (`pagereveal`); deja de estarlo al volver de la
     /// cache de ida y vuelta.
     pub revealed: bool,
@@ -137,6 +140,7 @@ impl PageState {
             print_pending: false,
             load_events: false,
             printing: false,
+            stand_in: None,
             revealed: false,
             last_modified: None,
             content_type: "text/html".into(),
@@ -189,6 +193,12 @@ impl PageState {
     pub fn origin(&self) -> rsm_url::Origin {
         self.frame.origin.clone().unwrap_or_else(|| self.url.origin())
     }
+}
+
+/// Ver [`PageState::stand_in`].
+#[doc(hidden)] // para rsm-webapi-frames
+pub fn stand_in(cx: &Cx) -> Option<(u32, std::rc::Rc<Cx>)> {
+    cx.page.borrow().stand_in.as_ref().and_then(|(key, opener)| Some((*key, opener.upgrade()?)))
 }
 
 /// Activacion transitoria del HTML, como Chrome: durante un gesto del usuario y hasta

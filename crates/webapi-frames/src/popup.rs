@@ -1,11 +1,15 @@
-//! Documento inicial de una ventana emergente en blanco (`window.open()` o a `about:blank`).
+//! Documento inicial de una ventana emergente: en blanco (`window.open()` o a `about:blank`) o el
+//! que tiene mientras llega el de su direccion.
 //!
 //! La norma lo crea dentro de `window.open`. Aqui se crea la primera vez que quien la abrio pide
 //! de ella algo que una vista de otro origen no contesta igual, pero lo que hereda (origen, URL
 //! base, CSP, `referrer`) se apunta al abrirla. Es otra ventana en un realm del mismo runtime,
 //! como el documento en blanco de un marco, cuya `window` es el objeto que la pagina ya tenia.
-//! Nada suyo corre ni pide nada hasta que el navegador le da una pagina, que se queda con ella
-//! (ver [`take`]); si no llega a darsela, se retira (ver [`discard`]).
+//! El de una en blanco: nada suyo corre ni pide nada hasta que el navegador le da una pagina, que
+//! se queda con ella (ver [`take`]); si no llega a darsela, se retira (ver [`discard`]). El de una
+//! que va a una direccion no la tiene nunca: dura hasta que llega esta (ver [`abandon`]), y lo que
+//! pida de su ventana (navegarla, cerrarla, enfocarla, soltar su `opener`) lo pide quien la abrio
+//! (`PageState::stand_in`).
 
 use crate::with;
 use rsm_js::{Runtime, Value};
@@ -31,16 +35,15 @@ struct Deferred {
     origin: Origin,
     base: Url,
     policies: Vec<CspPolicy>,
+    /// Va a una direccion.
+    loads: bool,
 }
 
-/// Apunta, al abrirla sin nombre, lo que hereda la ventana `key` de direccion `url` (vacia o
-/// `about:blank`). Solo la de un documento superior, sin `sandbox` y con origen: las demas se
-/// quedan sin acceso hasta que carguen.
+/// Apunta, al abrirla sin nombre, lo que hereda la ventana `key` de direccion `url` (vacia,
+/// `about:blank` o una a la que va). Solo la de un documento superior, sin `sandbox` y con origen:
+/// las demas se quedan sin acceso hasta que carguen.
 pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
-    let blank = url.is_empty() || Url::parse(url).is_ok_and(|u| u.scheme() == "about" && u.path() == "blank");
-    if !blank {
-        return;
-    }
+    let loads = !(url.is_empty() || Url::parse(url).is_ok_and(|u| u.scheme() == "about" && u.path() == "blank"));
     // Antes de tomar la pagina: la apunta en ella.
     let base = rsm_webapi_core::page::base_url(cx);
     let p = cx.page.borrow();
@@ -49,7 +52,7 @@ pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
         return;
     }
     let options = WindowOptions {
-        url: if url.is_empty() { "about:blank".into() } else { url.into() },
+        url: if url.is_empty() || loads { "about:blank".into() } else { url.into() },
         referrer: p.url.as_str().to_string(),
         languages: p.languages.clone(),
         cookies_allowed: p.cookies_allowed,
@@ -64,11 +67,13 @@ pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
     };
     let policies = p.scripts.policies.clone();
     drop(p);
-    with(cx, |s| s.windows.popups.deferred.push(Deferred { key, options, origin, base, policies }));
+    with(cx, |s| s.windows.popups.deferred.push(Deferred { key, options, origin, base, policies, loads }));
 }
 
-pub(crate) fn deferred(cx: &Cx, r: &WindowRef) -> bool {
-    matches!(r, WindowRef::Popup(k) if with(cx, |s| s.windows.popups.deferred.iter().any(|d| d.key == *k)))
+/// Si `r` aun no tiene el documento que se le puede dar, y entonces si va a una direccion.
+pub(crate) fn deferred(cx: &Cx, r: &WindowRef) -> Option<bool> {
+    let WindowRef::Popup(k) = *r else { return None };
+    with(cx, |s| s.windows.popups.deferred.iter().find(|d| d.key == k).map(|d| d.loads))
 }
 
 /// La ventana `r` va a otra parte: no tendra documento inicial.
@@ -113,6 +118,7 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
         p.frame.base = Some(d.base);
         p.ready_state = "complete";
         p.scripts.policies = d.policies;
+        p.stand_in = d.loads.then(|| (key, Rc::downgrade(&cx.self_rc())));
     }
     if let Err(e) = in_realm(rt, realm, |rt| (rsm_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
         cx.console(ConsoleLevel::Warn, &format!("The initial document of a window could not be set up: {e}"));
@@ -126,7 +132,9 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
     let opener = in_realm(rt, realm, |rt| rt.root(mine));
     crate::frames::remember(&c, WindowRef::Opener, opener);
     with(cx, |s| s.windows.popups.woken.push((key, c)));
-    cx.host().window_op(WindowOp::Materialize(key));
+    if !d.loads {
+        cx.host().window_op(WindowOp::Materialize(key));
+    }
     true
 }
 
@@ -155,7 +163,10 @@ pub fn discard(cx: &Cx, rt: &mut Runtime, key: u32) {
 /// la tome si es de este origen.
 pub fn abandon(cx: &Cx, rt: &mut Runtime, key: u32) {
     with(cx, |s| s.windows.popups.deferred.retain(|d| d.key != key));
-    let Some(realm) = take(cx, key).and_then(|c| c.realm.get()) else { return };
+    let Some(c) = take(cx, key) else { return };
+    // Lo que se guardo de el ya no alcanza a la ventana, que puede pasar a ser de otro origen.
+    c.page.borrow_mut().stand_in = None;
+    let Some(realm) = c.realm.get() else { return };
     if let (Some(window), Some(mine)) = (rt.realm_global(realm), cx.realm.get()) {
         crate::identity::show(cx, mine, rt, WindowRef::Popup(key), window);
     }
