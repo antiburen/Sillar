@@ -2289,6 +2289,8 @@ fn key_names(key: Key, vk: u16, shift: bool) -> (String, String, u32) {
             0xb1 => named("MediaTrackPrevious", "MediaTrackPrevious", 177),
             0xb2 => named("MediaStop", "MediaStop", 178),
             0xb3 => named("MediaPlayPause", "MediaPlayPause", 179),
+            // La tecla que se queda el IME.
+            0xe5 => named("Process", "", 229),
             0x2d => named("Insert", "Insert", 45),
             0xba => named(if shift { ":" } else { ";" }, "Semicolon", 186),
             0xbb => named(if shift { "+" } else { "=" }, "Equal", 187),
@@ -2424,11 +2426,14 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, buttons: u8) -> w::Trust
         },
         DomEvent::BeforeInput(text, input_type) | DomEvent::Inserted(text, input_type) => {
             // Al quitar, deshacer o partir la linea no hay texto que dar.
-            let data = (!text.is_empty() && *input_type != "insertLineBreak").then(|| text.clone());
+            // Lo compuesto lleva el texto de su `compositionupdate`, aunque este vacio.
+            let composed = *input_type == "insertCompositionText";
+            let data = (composed || !text.is_empty() && *input_type != "insertLineBreak").then(|| text.clone());
             let kind = if matches!(e, DomEvent::Inserted(..)) { "input" } else { "beforeinput" };
-            T::Input { kind: kind.into(), data, input_type: (*input_type).into(), is_composing: false }
+            T::Input { kind: kind.into(), data, input_type: (*input_type).into(), is_composing: composed }
         }
         DomEvent::TextInput(text) => T::Input { kind: "textInput".into(), data: Some(text.clone()), input_type: String::new(), is_composing: false },
+        DomEvent::Composition(kind, text) => T::Input { kind: (*kind).into(), data: Some(text.clone()), input_type: String::new(), is_composing: false },
         DomEvent::Input("") => T::Simple { kind: "input".into(), bubbles: true, cancelable: false },
         DomEvent::Input(input_type) => T::Input { kind: "input".into(), data: None, input_type: (*input_type).into(), is_composing: false },
         // Al milisegundo, como lo dan los demas navegadores (0.1 y no 0.10000000149).

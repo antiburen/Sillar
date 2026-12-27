@@ -274,6 +274,24 @@ impl TextEdit {
         }
     }
 
+    /// El texto de una composicion en curso o, con `done`, el definitivo, que la acaba. Devuelve
+    /// lo que queda escrito de el: el definitivo no pasa de `max`.
+    pub fn compose(&mut self, s: &str, cursor: Option<usize>, done: bool, max: Option<usize>) -> String {
+        if !done {
+            self.set_preedit(s, cursor);
+            return s.to_string();
+        }
+        self.cancel_preedit();
+        let from = self.selection().start;
+        self.insert(s, max);
+        self.text[from..self.caret.max(from)].to_string()
+    }
+
+    /// Da por bueno el texto provisional, y lo devuelve.
+    pub fn keep_preedit(&mut self) -> String {
+        self.preedit.take().map_or_else(String::new, |r| self.text[r].to_string())
+    }
+
     /// Quita el texto provisional.
     pub fn cancel_preedit(&mut self) {
         if self.preedit.is_some() {

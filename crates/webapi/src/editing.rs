@@ -141,7 +141,7 @@ fn api(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let range_at = crate::shadow_selection::raw_get_range_at(cx, rt);
     rsm_webapi_core::bind::define_native(cx, rt, natives, "getRangeAt", range_at, false)?;
     native(cx, rt, natives, "input", 3, input)?;
-    native(cx, rt, natives, "before", 6, before)?;
+    native(cx, rt, natives, "before", 7, before)?;
     native(cx, rt, natives, "composition", 3, composition)?;
     native(cx, rt, natives, "transfer", 2, transfer)?;
     native(cx, rt, natives, "focused", 0, |cx, rt, _| {
@@ -269,10 +269,10 @@ pub(crate) fn user(cx: &Rc<Cx>, rt: &mut Runtime, edit: &UserEdit) -> Res<()> {
 }
 
 /// Composicion con IME: el texto provisional o, con `done`, el definitivo.
-pub(crate) fn compose(cx: &Rc<Cx>, rt: &mut Runtime, value: &str, done: bool) -> Res<()> {
+pub(crate) fn compose(cx: &Rc<Cx>, rt: &mut Runtime, value: Option<&str>, done: bool) -> Res<()> {
     let api = api(cx, rt)?;
     let f = get(cx, rt, api, "compose")?;
-    let value = rt.string(value).map_err(|e| cx.jerr(e))?;
+    let value = text(cx, rt, value)?;
     let keep = rt.root(value);
     edit_command(cx, rt, |rt| call(cx, rt, f, Value::UNDEFINED, &[value, Value::boolean(done)])).map_err(|e| own_error(cx, rt, e))?;
     drop(keep);
@@ -285,7 +285,7 @@ fn input(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
     input_event(cx, rt, call_, "input", false, composing, call_.arg(4))
 }
 
-/// `beforeinput`: (nodo, `inputType`, `data`, cancelable, rangos, `dataTransfer`). `false` si lo
+/// `beforeinput`: (nodo, `inputType`, `data`, cancelable, rangos, `dataTransfer`, definitivo). `false` si lo
 /// cancelaron.
 fn before(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
     let cancelable = rt.to_boolean(call_.arg(3));
@@ -319,7 +319,9 @@ fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelab
     }
     let go = events::dispatch(cx, rt, Tgt::Node(n), call_.arg(0), ev, d)?;
     // Lo tecleado en un editable se anuncia ademas con `textInput` (al partir la linea, con "\n").
-    if !go || name != "beforeinput" || !matches!(kind.as_str(), "insertText" | "insertLineBreak" | "insertParagraph") {
+    // Lo compuesto, solo con el texto definitivo.
+    let typed = matches!(kind.as_str(), "insertText" | "insertLineBreak" | "insertParagraph") || rt.to_boolean(call_.arg(6));
+    if !go || name != "beforeinput" || !typed {
         return Ok(Value::boolean(go));
     }
     let (ev, d) = events::new_trusted_event(cx, rt, "TextEvent", "textInput", true, true)?;

@@ -145,10 +145,11 @@ impl Doc {
         self.reveal_caret();
     }
 
-    /// Composicion con IME en el editable: el texto provisional o, con `done`, el definitivo.
-    pub(crate) fn user_compose(&mut self, text: String, done: bool) {
+    /// Composicion con IME en el editable: el texto provisional o, con `done`, el definitivo. Sin
+    /// texto, se queda el que habia.
+    pub(crate) fn user_compose(&mut self, text: Option<String>, done: bool) {
         self.push_selection();
-        self.js(move |w| w.compose(&text, done));
+        self.js(move |w| w.compose(text.as_deref(), done));
         self.show_caret();
         self.reveal_caret();
     }

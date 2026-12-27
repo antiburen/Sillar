@@ -76,7 +76,7 @@ pub enum TrustedEvent {
         key_code: u32,
         char_code: u32,
     },
-    /// `beforeinput` o `input`.
+    /// `beforeinput`, `input`, `textInput` o `composition*`.
     Input {
         kind: String,
         data: Option<String>,
@@ -183,7 +183,9 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         TrustedEvent::Wheel { .. } => ("WheelEvent", "wheel".to_string(), true, true),
         TrustedEvent::Keyboard { kind, .. } => ("KeyboardEvent", kind.clone(), true, true),
         TrustedEvent::Input { kind, .. } if kind == "textInput" => ("TextEvent", kind.clone(), true, true),
-        TrustedEvent::Input { kind, .. } => ("InputEvent", kind.clone(), true, kind == "beforeinput"),
+        TrustedEvent::Input { kind, .. } if kind.starts_with("composition") => ("CompositionEvent", kind.clone(), true, kind == "compositionstart"),
+        // Lo que compone un IME no se puede impedir.
+        TrustedEvent::Input { kind, input_type, .. } => ("InputEvent", kind.clone(), true, kind == "beforeinput" && input_type != "insertCompositionText"),
         TrustedEvent::Animation { kind, .. } => ("AnimationEvent", kind.clone(), true, false),
         TrustedEvent::Transition { kind, .. } => ("TransitionEvent", kind.clone(), true, false),
         TrustedEvent::Snap { kind, bubbles, .. } => ("SnapEvent", kind.clone(), *bubbles, false),

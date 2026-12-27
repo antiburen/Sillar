@@ -2350,10 +2350,10 @@ impl Window {
         });
     }
     /// Composicion con IME en el editable: texto provisional o, con `done`, definitivo.
-    pub fn compose(&mut self, text: &str, done: bool) {
-        let text = text.to_string();
+    pub fn compose(&mut self, text: Option<&str>, done: bool) {
+        let text = text.map(str::to_string);
         self.run(move |cx, rt| {
-            let _ = crate::editing::compose(&cx.self_rc(), rt, &text, done);
+            let _ = crate::editing::compose(&cx.self_rc(), rt, text.as_deref(), done);
         });
     }
 

@@ -214,6 +214,11 @@ No soportado o pendiente:
 - `beforeinput`/`input`: los tipos, `data` y `getTargetRanges()` siguen Input Events 2. Donde Chrome se aparta, la
   norma: deshacer y rehacer no dan rangos en un editable, y uno `plaintext-only` sí los da. Sin nada que borrar queda el
   `beforeinput`, como en Chrome.
+- Composición con IME (en campos y editables): `composition*`, `insertCompositionText` con `isComposing` y `textInput`
+  en el orden de Chrome; solo `compositionstart` se puede impedir (UI Events). Si un script mueve el foco,
+  `compositionend` llega después de `blur` (Chrome, antes). Al IME de Windows no se le dice que acabe (haría falta
+  `ImmNotifyIME` en `rsm-sys`): al cambiar de campo o pulsar dentro del texto, lo que se sigue componiendo vuelve a
+  salir donde esté el cursor, y Chrome en cambio lo confirma. No probado con un IME real.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

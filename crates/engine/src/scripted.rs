@@ -340,6 +340,9 @@ impl Doc {
         let click = matches!(event, DomEvent::Mouse { kind: "click", .. });
         let ev = script::placed(script::moved(script::trusted(&event, mods, buttons), self.input.movement), screen);
         let mut ev = script::keyed(ev, self.input.down, self.input.detail, mods.shift);
+        if let w::TrustedEvent::Keyboard { is_composing, .. } = &mut ev {
+            *is_composing = self.input.composing.is_some();
+        }
         // Los de una transicion de vista dicen de que nombre son.
         if let DomEvent::Anim { pseudo: Some(p), .. } = event
             && let Some(text) = self.view.styles.transition_pseudo_text(p)
@@ -967,6 +970,7 @@ impl Doc {
             }
         }
         if q.focus.is_some() {
+            self.composition_left();
             // Lo que quedaba a medias en el campo de fecha u hora que el foco dejo.
             for n in q.left_moments {
                 self.edit_moment(n, |m, _, _| m.leave());

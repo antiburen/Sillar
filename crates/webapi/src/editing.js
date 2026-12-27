@@ -1707,6 +1707,15 @@
   let composing = null, compositions = 0;
   const compose = (text, done) => {
     if (composing !== null && composing.node !== null && !isConnected(composing.node)) composing = null;
+    // Sin texto, lo escrito se queda como esta y solo se acaba.
+    if (text === null || (composing !== null && done && text === '' && composing.len === 0)) {
+      const c = composing;
+      composing = null;
+      if (c === null) return;
+      const kept = text === null && c.node !== null && c.start + c.len <= length(c.node) ? textData(c.node).slice(c.start, c.start + c.len) : '';
+      N.composition(c.host, 'compositionend', kept);
+      return;
+    }
     let r = current();
     if (composing === null) {
       if (r === null || text === '') return;
@@ -1723,7 +1732,7 @@
     r = current();
     if (r === null || composing !== c) return;
     const ranges = [new StaticRange({ startContainer: startC(r), startOffset: startO(r), endContainer: endC(r), endOffset: endO(r) })];
-    N.before(host, 'insertCompositionText', text, false, ranges, null);
+    N.before(host, 'insertCompositionText', text, false, ranges, null, done && text !== '');
     r = current();
     if (r === null || composing !== c) return;
     record(host, c.kind, () => {
@@ -1740,7 +1749,7 @@
       c.len = text.length;
       if (done) rebalanceCaret(text.length);
     });
-    N.input(host, 'insertCompositionText', text === '' ? null : text, true, null);
+    N.input(host, 'insertCompositionText', text, true, null);
     if (done) {
       composing = null;
       N.composition(host, 'compositionend', text);

@@ -35,6 +35,7 @@ mod dnd;
 pub(crate) use dnd::Dnd;
 pub(crate) mod frame;
 mod framefocus;
+mod ime;
 
 /// Desplazamiento de una muesca de rueda o de una flecha, en px CSS.
 const WHEEL_STEP: f32 = 100.0;
@@ -120,6 +121,8 @@ pub(crate) struct InputState {
     aux_pressed: Option<(NodeId, u8)>,
     /// Codigo virtual de la ultima tecla.
     pub vk: u16,
+    /// Donde hay una composicion con IME en curso.
+    pub composing: Option<NodeId>,
     /// Codigo virtual de la tecla cuyo `keydown` cancelo la pagina, hasta que se suelta o llega
     /// otra: su texto no se escribe, ni se hace la orden de edicion que venga detras.
     pub keydown_cancelled: Option<u16>,
@@ -344,6 +347,7 @@ impl Doc {
     pub(crate) fn focus(&mut self, n: Option<NodeId>, keyboard: bool) {
         let old = self.view.ui.focus;
         if old != n {
+            self.end_composition();
             self.close_popup(true);
             // Al salir de un campo de fecha u hora, lo que quedaba a medias en su parte.
             if let Some(old) = old.filter(|o| matches!(self.kind(*o), Some(Kind::Moment(_)))) {
@@ -578,36 +582,9 @@ impl Doc {
                 if self.picker_open() || self.input.keydown_cancelled.is_some_and(|vk| vk != 229) || self.input.eaten == Some(Key::Space) && t == " " => {}
             InputEvent::ImePreedit { .. } | InputEvent::ImeCommit(_) | InputEvent::ImeEnd if self.picker_open() => {}
             InputEvent::Text(t) => self.type_text(t),
-            InputEvent::ImePreedit { text, cursor } => {
-                if let Some(n) = self.editing() {
-                    if let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n) {
-                        c.edit.set_preedit(truncate(text, 4096), *cursor);
-                    }
-                    self.after_edit(n, false);
-                } else if self.editing_root().is_some() {
-                    self.user_compose(truncate(text, 4096).to_string(), false);
-                }
-            }
-            InputEvent::ImeCommit(t) => {
-                if let Some(n) = self.editing() {
-                    if let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n) {
-                        c.edit.cancel_preedit();
-                    }
-                    self.insert(n, t);
-                } else if self.editing_root().is_some() {
-                    self.user_compose(truncate(t, MAX_COMPOSITION).to_string(), true);
-                }
-            }
-            InputEvent::ImeEnd => {
-                if let Some(n) = self.editing() {
-                    if let Some(c) = self.view.shared.forms.borrow_mut().get_mut(n) {
-                        c.edit.cancel_preedit();
-                    }
-                    self.after_edit(n, false);
-                } else if self.editing_root().is_some() {
-                    self.user_compose(String::new(), true);
-                }
-            }
+            InputEvent::ImePreedit { text, cursor } => self.ime(truncate(text, 4096), *cursor, false),
+            InputEvent::ImeCommit(t) => self.ime(t, None, true),
+            InputEvent::ImeEnd => self.ime_end(),
             InputEvent::Focus(on) => {
                 self.window_switched(*on);
                 self.show_caret();

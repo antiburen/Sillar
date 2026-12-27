@@ -22,6 +22,8 @@ pub(crate) enum DomEvent {
     TextInput(String),
     /// `input` de un cambio que no es teclear (pegar, cortar), con su `inputType`.
     Input(&'static str),
+    /// `composition*`, con su `data`.
+    Composition(&'static str, String),
     /// `input` de un texto que entra en un campo (teclear, pegar, soltar), con el y su `inputType`.
     Inserted(String, &'static str),
     /// `animation*` o `transition*`: nombre de la animacion o propiedad y tiempo transcurrido en
