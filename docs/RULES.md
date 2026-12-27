@@ -29,6 +29,9 @@ Chromium is a reference for architecture and behavior, never a dependency.
      13.5, 14.1, 16.1, 16.3, 16.4, 17.2 and 18.3; BSD, notice in `THIRD-PARTY-NOTICES.txt` 1.7). Only the numbers; no code of the RFC.
    - `crates/tls/src/rfc8448.rs` (test data only): handshake traces from RFC 8448 (Copyright (c) 2019 IETF Trust and the
      document authors, under the IETF Trust Legal Provisions; notice in the file header).
+   - Short test vectors of cryptographic algorithms published in RFCs (IETF Trust Legal Provisions) and by NIST (public
+     domain), inside the tests of `sillar-crypto`, `sillar-tls` and the crates that use them, each with its document and
+     section next to it. Only inputs and expected outputs; no code. Large suites (Wycheproof) stay outside the tree.
    The VP9 tables come from its specification document (each one names its section).
 2. **Cryptography only in `sillar-crypto` and `sillar-tls`.** Our own cryptography lives only in those two crates, in safe
    Rust; it passes the RFC, NIST and Wycheproof vectors and is constant-time wherever it touches secrets (no branches or
