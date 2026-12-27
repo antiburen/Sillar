@@ -1611,11 +1611,13 @@ impl Window {
             let _ = crate::window_api::evaluate_media(cx, rt);
         });
     }
-    /// Despacha `resize` en la ventana.
+    /// Cambio el tamano del viewport: `resize` en la ventana y, despues, como en HTML, lo de
+    /// [`Self::media_changed`].
     pub fn resized(&mut self) {
         self.run(|cx, rt| {
             let _ = crate::events::fire(cx, rt, crate::events::Tgt::Window, "resize", false, false, true);
             let _ = crate::extras::on_resize(cx, rt);
+            let _ = crate::window_api::screen_changed(cx, rt);
             let _ = crate::window_api::evaluate_media(cx, rt);
         });
     }

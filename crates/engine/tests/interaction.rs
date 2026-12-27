@@ -554,3 +554,28 @@ fn svg_links_are_followed_with_scripts() {
     assert_eq!(click(&mut t, "href=javascript:void(window.hit=1)"), ",1");
     assert_eq!(click(&mut t, "href=#no onclick=event.preventDefault()"), ",");
 }
+
+/// `matches` dice lo que vale ahora: el oyente de `resize`, que corre antes que el de `change`, ya
+/// ve el tamano nuevo, y leerlo no se lleva el aviso.
+#[test]
+fn a_media_query_read_while_resizing_tells_the_new_size() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><script>const m = matchMedia('(max-width: 500px)'), log = [m.matches];
+        onresize = () => log.push('resize', m.matches, matchMedia('(max-width: 500px)').matches);
+        m.onchange = e => log.push('change', e.matches, m.matches);</script>",
+    );
+    t.page.resize(&mut t.host, 400, 300, 1.0);
+    t.settle();
+    assert_eq!(t.js("log.splice(0).join()"), "false,resize,true,true,change,true,true");
+    t.page.resize(&mut t.host, 800, 300, 1.0);
+    t.settle();
+    assert_eq!(t.js("log.splice(0).join()"), "resize,false,false,change,false,false");
+    // El zoom cambia los px CSS de la ventana; una escala que los deja igual, no.
+    t.page.set_zoom(&mut t.host, 2.0);
+    t.settle();
+    assert_eq!(t.js("innerWidth + ' ' + log.splice(0).join()"), "400 resize,true,true,change,true,true");
+    t.page.resize(&mut t.host, 1600, 600, 2.0);
+    t.settle();
+    assert_eq!(t.js("innerWidth + ' ' + log.splice(0).join()"), "400 ");
+}

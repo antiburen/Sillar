@@ -1132,12 +1132,8 @@ impl Page {
     }
 
     pub fn resize(&mut self, host: &mut dyn Host, width: u32, height: u32, scale: f32) {
-        let same = (self.env.width, self.env.height, self.env.scale) == (width, height, scale);
         (self.env.width, self.env.height, self.env.scale) = (width, height, scale);
         self.env_changed(host);
-        if let Some(d) = self.doc.as_mut().filter(|_| !same) {
-            d.js(|w| w.resized());
-        }
         self.sync(host);
     }
 
@@ -1183,10 +1179,13 @@ impl Page {
     fn env_changed(&mut self, host: &mut dyn Host) {
         if let Some(d) = &mut self.doc {
             let env = Env { scripting: d.view.env.scripting, ..self.env.clone() };
+            // El tamano en px CSS: tambien lo cambia el zoom, y no lo cambia pasar a un monitor con
+            // otra escala en el que la ventana mide lo mismo.
+            let resized = env.css_size() != d.view.env.css_size();
             d.view.environment_changed(env);
             d.view.canvas.forget();
             d.repick_pictures(host);
-            d.js(|w| w.media_changed());
+            d.js(|w| if resized { w.resized() } else { w.media_changed() });
         }
         host.invalidate(None);
     }

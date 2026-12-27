@@ -576,6 +576,7 @@ fn random_uuid(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
 #[doc(hidden)] // interno de rsm-webapi
 pub struct MqlData {
     pub media: String,
+    /// Lo que valia la ultima vez que se aviso con `change`, o al crearla.
     pub matches: bool,
 }
 fn mql_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
@@ -890,12 +891,13 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             sv(rt, &m.unwrap_or_default())
         })
         .getter("matches", |cx, rt, call| {
+            // El valor de ahora, no el del ultimo `change`: `resize` llega antes que el y lo mira.
             let d = mql_of(cx, rt, call.this);
             let m = d.and_then(|d| match cx.s.borrow().objs.get(d) {
-                Some(ObjData::Mql(m)) => Some(m.matches),
+                Some(ObjData::Mql(m)) => Some(m.media.clone()),
                 _ => None,
             });
-            boolean(m.unwrap_or(false))
+            boolean(m.is_some_and(|m| cx.host().media_matches(&m)))
         })
         .method("addListener", 1, |cx, rt, call| {
             let key = crate::cx::unpack(cx.obj_data(rt, call.this).unwrap_or(0));
