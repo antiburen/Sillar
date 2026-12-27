@@ -2,7 +2,7 @@
 
 #![cfg(windows)]
 
-use sillar_sys::window::{EventLoop, end_loop_owner, send_to_loop};
+use sillar_sys::window::{EventLoop, end_loop_owner, running_from, send_to_loop};
 use std::time::{Duration, Instant};
 
 const NAME: &str = "SILLAR_SYS_BUCLE_COLGADO";
@@ -49,11 +49,15 @@ fn only_a_hung_loop_of_the_same_program_is_closed() {
         }
     };
     let other = std::env::var_os("SystemRoot").map(|r| std::path::PathBuf::from(r).join("explorer.exe")).unwrap();
+    let me = std::env::current_exe().unwrap();
+    let seen = (running_from(&me), running_from(&other));
     let refused = end_loop_owner(&name, &other).map_err(|e| e.kind());
     let alive = matches!(child.try_wait(), Ok(None));
     let closed = end_loop_owner(&name, &std::env::current_exe().unwrap()).map_err(|e| e.kind());
     let _ = child.kill();
     let _ = child.wait();
+    assert_eq!(seen, (true, false));
+    assert!(!running_from(&me), "ya cerrado");
     assert_eq!((before, at_once), (Err(Some(5)), true));
     assert_eq!((error, later), (std::io::ErrorKind::TimedOut, std::io::ErrorKind::TimedOut));
     assert_eq!(refused, Err(std::io::ErrorKind::PermissionDenied));

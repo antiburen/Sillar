@@ -136,7 +136,7 @@ pub(super) fn user_folders() -> Vec<PathBuf> {
     [gui::FOLDERID_DESKTOP, gui::FOLDERID_DOCUMENTS, gui::FOLDERID_DOWNLOADS].iter().filter_map(|id| known_folder(id).ok()).collect()
 }
 
-fn known_folder(id: &GUID) -> io::Result<PathBuf> {
+pub(crate) fn known_folder(id: &GUID) -> io::Result<PathBuf> {
     let shell = Shell32::get()?;
     let ole = Ole32::get()?;
     let mut p: *mut u16 = std::ptr::null_mut();

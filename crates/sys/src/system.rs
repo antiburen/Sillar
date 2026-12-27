@@ -17,6 +17,8 @@ mod linux;
 use linux as os;
 
 use os::random_u64;
+#[cfg(windows)]
+pub(crate) use windows::known_folder;
 /// Si la sesion de este proceso esta desconectada (sin pantalla ni escritorio remoto que la
 /// muestre). Entonces Windows puede no componer lo que DirectComposition pone en una ventana
 /// nueva hasta que se vuelve a conectar. La sesion 0, la de los servicios, nunca cuenta como

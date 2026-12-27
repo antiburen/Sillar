@@ -772,6 +772,19 @@ pub fn silent_browser_running(exes: &[&str]) -> bool {
     })
 }
 
+/// Si otro proceso con una ventana principal o un bucle de Sillar ejecuta `exe`.
+pub fn running_from(exe: &Path) -> bool {
+    let Ok(u) = User32::get() else { return false };
+    let me = crate::process::current_pid();
+    let full = |p: &Path| std::fs::canonicalize(p).map(|p| p.to_string_lossy().to_lowercase()).ok();
+    let Some(wanted) = full(exe) else { return false };
+    let windows = top_windows(u, std::ptr::null_mut(), class_name(CLASS_MAIN), None);
+    windows.chain(loops(u, None)).any(|(_, pid)| {
+        let image = Process::open(pid, ProcessAccess::QueryLimited).and_then(|p| p.image_path());
+        pid != me && image.is_ok_and(|p| full(&p).as_ref() == Some(&wanted))
+    })
+}
+
 fn is_exe(image: &Path, wanted: &str) -> bool {
     let whole = wanted.contains(['\\', '/']);
     let own = if whole { Some(image.as_os_str()) } else { image.file_name() };

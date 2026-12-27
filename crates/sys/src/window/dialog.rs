@@ -81,6 +81,10 @@ pub enum Buttons {
     /// Reintentar y Cancelar.
     RetryCancel,
     Ok,
+    /// Si y No con Si por omision, para preguntas sin riesgo.
+    Question,
+    /// Un Ok que solo informa.
+    Info,
 }
 
 /// Aviso sin ventana propietaria, delante de las demas. `true` si se responde Si o Reintentar.
@@ -88,15 +92,19 @@ pub fn message(title: &str, text: &str, buttons: Buttons) -> bool {
     const MB_ICONWARNING: u32 = 0x30;
     const MB_SETFOREGROUND: u32 = 0x1_0000;
     const MB_DEFBUTTON2: u32 = 0x100;
+    const MB_ICONQUESTION: u32 = 0x20;
+    const MB_ICONINFORMATION: u32 = 0x40;
     let flags = match buttons {
-        Buttons::Ok => 0,
-        Buttons::YesNo => 0x4 | MB_DEFBUTTON2,
-        Buttons::RetryCancel => 0x5,
+        Buttons::Ok => MB_ICONWARNING,
+        Buttons::YesNo => MB_ICONWARNING | 0x4 | MB_DEFBUTTON2,
+        Buttons::RetryCancel => MB_ICONWARNING | 0x5,
+        Buttons::Question => MB_ICONQUESTION | 0x4,
+        Buttons::Info => MB_ICONINFORMATION,
     };
     let Ok(u) = User32::get() else { return false };
     let (text, title) = (zstr(text), zstr(title));
     // SAFETY: cadenas terminadas en NUL que viven durante la llamada.
-    let answer = unsafe { (u.MessageBoxW)(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags | MB_ICONWARNING | MB_SETFOREGROUND) };
+    let answer = unsafe { (u.MessageBoxW)(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags | MB_SETFOREGROUND) };
     matches!(answer, 4 | 6)
 }
 

@@ -5,6 +5,8 @@
 //! que contesta que no.
 pub mod alloc;
 pub mod crypto;
+#[cfg(windows)]
+pub mod install;
 pub mod ipc;
 pub mod links;
 #[cfg(windows)]
