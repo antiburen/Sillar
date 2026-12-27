@@ -428,6 +428,8 @@ impl Tree {
             return;
         }
         self.any_dirty = true;
+        // Una raiz de sombra no tiene caja: sus hijos van en la de su anfitrion.
+        let node = doc.shadow_host(node).unwrap_or(node);
         if let Some(s) = self.slot_mut(node) {
             s.dirty = true;
         }
