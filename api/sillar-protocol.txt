@@ -1380,6 +1380,7 @@ types::frame_features: const CLIPBOARD_WRITE: u32
 types::frame_features: const CREDENTIALS: u32
 types::frame_features: const DEVICES: u32
 types::frame_features: const DRAG: u32
+types::frame_features: const FILE_STORAGE: u32
 types::frame_features: const FULLSCREEN: u32
 types::frame_features: const GAMEPAD: u32
 types::frame_features: const GEOLOCATION: u32

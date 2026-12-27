@@ -91,6 +91,7 @@ Processes:: fn fetch_threads(&self, page: PageId) -> (usize, usize)
 Processes:: fn file_chooser_reply(&self, chooser: u32) -> impl FnOnce(Option<Vec<PathBuf>>) + Send + 'static
 Processes:: fn file_chooser_waiting(&self, chooser: u32) -> bool
 Processes:: fn file_reads(&self, page: PageId) -> (usize, usize)
+Processes:: fn file_store_of(&self, page: PageId) -> Option<String>
 Processes:: fn files_chosen(&mut self, chooser: u32, paths: Option<Vec<PathBuf>>)
 Processes:: fn find(&mut self, page: PageId, find_id: u32, text: &str, forward: bool, match_case: bool, find_next: bool)
 Processes:: fn flush_joint_history(&mut self)
@@ -182,6 +183,7 @@ Processes:: fn service_worker_held_messages(&self) -> usize
 Processes:: fn service_worker_registrations(&self, incognito: bool) -> usize
 Processes:: fn service_worker_script_bytes(&self, incognito: bool) -> usize
 Processes:: fn service_worker_threads(&self) -> usize
+Processes:: fn set_all_disk(&mut self, on: bool)
 Processes:: fn set_capture_key(&mut self, key: IdKey)
 Processes:: fn set_color_scheme(&mut self, dark: bool)
 Processes:: fn set_delivery(&mut self, page: PageId, test: TestDelivery)
@@ -306,6 +308,7 @@ frames::storage_access: fn remember_rule(permissions: &mut Vec<(String, u32)>, h
 frames::storage_access: fn set_clear_on_exit_setting(permissions: &mut Vec<(String, u32)>, on: bool)
 frames::storage_access: fn set_third_party_setting(permissions: &mut Vec<(String, u32)>, v: u32)
 frames::storage_access: fn third_party_setting(permissions: &[(String, u32)]) -> u32
+fs_access: FsConfig.data_dirs: Vec<PathBuf>
 fs_access: FsConfig.journal: Option<PathBuf>
 fs_access: FsConfig.own_dirs: Vec<PathBuf>
 fs_access: FsConfig.user_dir: Option<PathBuf>
@@ -379,6 +382,7 @@ host: struct SiteKey
 host: use crate::delivery::TestDelivery
 host: use crate::frames::pip::PipVideo
 host: use crate::frames::storage_access
+host: use crate::local_files::{ALL_DISK_KEY, all_disk_setting, set_all_disk_setting}
 host: use crate::network::{broker, scripts}
 host: use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo, Traversal}
 host: use crate::requests::{capture, passkeys}
@@ -454,6 +458,9 @@ joint_history: fn new_entry_id() -> String
 joint_history: struct Asked
 joint_history: struct FrameChange
 joint_history: struct FrameShown
+local_files: const ALL_DISK_KEY: &str
+local_files: fn all_disk_setting(permissions: &[(String, u32)]) -> bool
+local_files: fn set_all_disk_setting(permissions: &mut Vec<(String, u32)>, on: bool)
 local_files: struct LocalDoc
 mod abandon
 mod frame_entries
@@ -471,6 +478,7 @@ network::broker: DocContext.local: Option<crate::LocalDoc>
 network::broker: DocContext.origin: Origin
 network::broker: DocContext.policy: sillar_net::permissions_policy::Policy
 network::broker: DocContext.sandbox: u32
+network::broker: DocContext.top_file: Option<std::sync::Arc<str>>
 network::broker: DocContext.top_origin: Origin
 network::broker: DocContext.top_site: Site
 network::broker: DocContext.url: Url

@@ -67,6 +67,7 @@ const CLEAR_COOKIES: &Text
 const CLEAR_DATA: &Text
 const CLEAR_DATA_LINK: &Text
 const CLEAR_DOWNLOADS: &Text
+const CLEAR_FILE_DATA: &Text
 const CLEAR_HISTORY: &Text
 const CLEAR_ON_EXIT_SITE: &Text
 const CLEAR_RANGE: &Text
@@ -311,6 +312,13 @@ const SET_KEEP_FORM_TEXT: &Text
 const SET_KEEP_FORM_TEXT_HINT: &Text
 const SET_LANGUAGE: &Text
 const SET_LANGUAGE_TEXT: &Text
+const SET_LOCAL_DISK: &Text
+const SET_LOCAL_DISK_TEXT: &Text
+const SET_LOCAL_FILES: &Text
+const SET_LOCAL_FILES_TEXT: &Text
+const SET_LOCAL_FOLDER: &Text
+const SET_LOCAL_FOLDER_TEXT: &Text
+const SET_LOCAL_NEVER_TEXT: &Text
 const SET_OPEN_PDF: &Text
 const SET_PRIVACY: &Text
 const SET_PRIVACY_TEXT: &Text

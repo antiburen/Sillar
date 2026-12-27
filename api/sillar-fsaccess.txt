@@ -1,5 +1,7 @@
 # Interfaz publica de sillar-fsaccess (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Places:: fn child(&self, dir: &Path, name: &str, directory: bool) -> Result<PathBuf, WalkError>
+Places:: fn disk_file(&self, folder: &Folder, shown: &Path, path: &Path, kind: Kind, directory: bool, own_machine: impl Fn(&Path) -> bool) -> Result<PathBuf, WalkError>
+Places:: fn folder_of(&self, folder: &Path) -> Result<Folder, Refusal>
 Places:: fn from_env(var: impl Fn(&str) -> Option<OsString>, own: &[PathBuf], folders: &[PathBuf]) -> Places
 Places:: fn list(&self, dir: &Path) -> Result<Vec<Entry>, WalkError>
 Places:: fn local_file(&self, folder: &Folder, shown: &Path, path: &Path, kind: Kind, directory: bool) -> Result<PathBuf, WalkError>
@@ -8,6 +10,7 @@ Places:: fn pick(&self, chosen: &Path, directory: bool) -> Result<PathBuf, Refus
 Places:: fn pick_save(&self, chosen: &Path) -> Result<PathBuf, Refusal>
 Places:: fn removable(&self, path: &Path, recursive: bool) -> Result<(), WalkError>
 Places:: fn resolve(&self, root: &Path, names: &[String], directory: bool) -> Result<PathBuf, WalkError>
+Places:: fn with_data(mut self, data: &[PathBuf]) -> Places
 Places:: fn writable(&self, path: &Path, directory: bool) -> Result<(), Refusal>
 impl Kind
 impl Places
@@ -21,6 +24,7 @@ local: Kind::Media
 local: Kind::Script
 local: Kind::Style
 local: enum Kind
+local: fn storage_key(path: &Path) -> Option<String>
 local: struct Folder
 names: fn valid_name(name: &str) -> bool
 names: fn writable_name(name: &str) -> bool
@@ -35,7 +39,7 @@ places: Refusal::System
 places: Refusal::WholeFolder
 places: enum Refusal
 places: struct Places
-use local::{Folder, Kind}
+use local::{Folder, Kind, storage_key}
 use names::{valid_name, writable_name}
 use places::{Places, Refusal}
 use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}
