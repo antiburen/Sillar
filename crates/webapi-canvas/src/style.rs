@@ -2,11 +2,40 @@
 
 use crate::canvas_api::{CanvasFilter, FontSpec};
 use rsm_css::{AbsColor, ColorSpace};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Colores ya interpretados que se guardan: un dibujo alterna entre unos pocos, e interpretar cada
+/// uno cuesta mas que ponerlo. Con estos topes no pasan de unas decenas de KB.
+const MAX_COLOURS: usize = 256;
+const MAX_COLOUR_BYTES: usize = 48;
+
+thread_local! {
+    static COLOURS: RefCell<HashMap<Box<str>, AbsColor>> = RefCell::default();
+}
 
 /// Color CSS en su espacio. `currentcolor` es negro (no hay estilo del lienzo) y `light-dark()`,
 /// que depende de el, no vale (como en Chrome).
 pub fn parse_css_color(s: &str) -> Option<AbsColor> {
+    // Lo que depende de `currentColor` no se guarda.
+    let keep = s.len() <= MAX_COLOUR_BYTES && !s.as_bytes().windows(7).any(|w| w.eq_ignore_ascii_case(b"current"));
+    if keep && let Some(c) = COLOURS.with_borrow(|kept| kept.get(s).copied()) {
+        return Some(c);
+    }
+    let colour = read_css_color(s)?;
+    if keep {
+        COLOURS.with_borrow_mut(|kept| {
+            if kept.len() >= MAX_COLOURS {
+                kept.clear();
+            }
+            kept.insert(s.into(), colour);
+        });
+    }
+    Some(colour)
+}
+
+fn read_css_color(s: &str) -> Option<AbsColor> {
     let t = s.trim();
     if t.is_empty() || t.len() > 4096 || t.to_ascii_lowercase().contains("light-dark(") {
         return None;
@@ -368,4 +397,45 @@ pub fn parse_filter(s: &str) -> Option<Vec<CanvasFilter>> {
         rest = rest[close + 1..].trim_start();
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colour_kept_is_the_colour_read_again() {
+        let samples = [
+            "#36c",
+            " RED ",
+            "rgba(1, 2, 3, 0.5)",
+            "hsl(20 50% 40%)",
+            "color(display-p3 1 0 0)",
+            "lab(50% 40 59.5)",
+            "color-mix(in srgb, red, blue)",
+            "currentColor",
+            "color-mix(in srgb, CurrentColor, red)",
+            "nope",
+            "",
+            "light-dark(red, blue)",
+        ];
+        for _ in 0..2 {
+            for s in samples {
+                assert_eq!(parse_css_color(s), read_css_color(s), "{s}");
+            }
+        }
+        COLOURS.with_borrow(|kept| {
+            assert!(kept.contains_key("#36c"));
+            assert!(kept.keys().all(|k| !k.to_ascii_lowercase().contains("current")));
+        });
+    }
+
+    #[test]
+    fn the_colours_kept_have_a_bound() {
+        for i in 0..3 * MAX_COLOURS {
+            assert!(parse_css_color(&format!("rgb({}, {}, 0)", i % 256, i / 256)).is_some());
+        }
+        parse_css_color(&format!("#fff{}", " ".repeat(200)));
+        COLOURS.with_borrow(|kept| assert!(kept.len() <= MAX_COLOURS && kept.keys().all(|k| k.len() <= MAX_COLOUR_BYTES)));
+    }
 }
