@@ -7,7 +7,7 @@
 
 use crate::frames::walk::Walk;
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{FocusAt, InputEvent, PageId, Rect, ToRenderer};
+use rsm_protocol::{FocusAt, InputEvent, MouseButton, PageId, Rect, ToRenderer};
 use std::time::Instant;
 
 /// El foco de una pestana; solo vale en su pagina de nivel superior.
@@ -20,6 +20,21 @@ pub(crate) struct Tab {
     pub used: Option<PageId>,
     /// Un Tab que aun no se sabe adonde lleva (ver `walk`).
     pub walk: Option<Box<Walk>>,
+    /// La ultima pulsacion con que el usuario pidio abrir aparte (Ctrl o Mayus): quien la recibio
+    /// y cuando. Vale para una pestana.
+    aside: Option<(PageId, Instant)>,
+}
+
+/// Lo que dice `event` sobre abrir aparte: un clic o un Intro con Ctrl o Mayus lo piden, y otra
+/// pulsacion lo deshace. Las propias teclas modificadoras no dicen nada.
+fn aside(event: &InputEvent) -> Option<bool> {
+    match event {
+        InputEvent::MouseUp { button: MouseButton::Left, mods, .. } => Some(mods.ctrl || mods.shift),
+        InputEvent::Key { key: 13, pressed: true, mods, .. } => Some(mods.ctrl || mods.shift),
+        InputEvent::Key { key: 16 | 17 | 160..=163, .. } => None,
+        InputEvent::MouseDown { .. } | InputEvent::Key { pressed: true, .. } => Some(false),
+        _ => None,
+    }
 }
 
 impl Processes {
@@ -31,6 +46,12 @@ impl Processes {
         if gesture && let Some(p) = self.pages.get_mut(&page).filter(|p| p.sees_current()) {
             (p.last_input, p.activated) = (Some(Instant::now()), Some(p.doc));
         }
+        if let Some(asked) = aside(&event) {
+            let top = self.top_of(page);
+            if let Some(t) = self.pages.get_mut(&top) {
+                t.tree.focus.aside = asked.then(|| (page, Instant::now()));
+            }
+        }
         // Componer texto tambien es escribir.
         if gesture || matches!(event, InputEvent::ImeStart {} | InputEvent::ImePreedit { .. } | InputEvent::ImeCommit { .. }) {
             let top = self.top_of(page);
@@ -40,6 +61,14 @@ impl Processes {
         }
         self.drag_press(page, &event);
         self.send_input(page, event);
+    }
+
+    /// Gasta la pulsacion con Ctrl o Mayus que el navegador entrego a `page`, si la hubo hace poco.
+    pub(crate) fn take_aside(&mut self, page: PageId) -> bool {
+        let top = self.top_of(page);
+        let recent = self.cfg.user_activation;
+        let Some(t) = self.pages.get_mut(&top) else { return false };
+        t.tree.focus.aside.take_if(|(p, at)| *p == page && at.elapsed() < recent).is_some()
     }
 
     /// La pestana de `page` tiene o deja de tener el teclado de su ventana (se escribe en la barra

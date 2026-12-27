@@ -132,8 +132,14 @@ fn start_at(scenario: &str, path: &str) -> Run {
 /// Hace que el renderer de la pagina que ataca haga lo suyo y recoge lo que salga hasta que lo
 /// diga en la consola o muera.
 fn attack(r: &mut Run) -> Vec<PageEvent> {
+    attack_with(r, Modifiers::default())
+}
+
+/// [`attack`] tras un clic con esas teclas.
+fn attack_with(r: &mut Run, mods: Modifiers) -> Vec<PageEvent> {
     let page = r.page;
-    r.p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods: Modifiers::default() });
+    r.p.input(page, InputEvent::MouseDown { button: MouseButton::Left, x: 10, y: 10, clicks: 1, mods });
+    r.p.input(page, InputEvent::MouseUp { button: MouseButton::Left, x: 10, y: 10, mods });
     let end = Instant::now() + Duration::from_secs(60);
     let mut all = Vec::new();
     while Instant::now() < end {
@@ -155,6 +161,23 @@ fn navigations(events: &[PageEvent]) -> Vec<&PageNavigation> {
             _ => None,
         })
         .collect()
+}
+
+/// Un documento aislado sin `allow-popups` solo abre aparte con la pulsacion con Ctrl o Mayus que
+/// le entrego el navegador: una pestana por pulsacion, de una direccion de la web, y nada por
+/// mucho que lo pida su renderer.
+#[test]
+fn a_hostile_sandboxed_renderer_opens_apart_only_what_a_ctrl_click_allows() {
+    for (mods, opens) in
+        [(Modifiers::default(), 0), (Modifiers { ctrl: true, ..Modifiers::default() }, 1), (Modifiers { shift: true, ..Modifiers::default() }, 1)]
+    {
+        let mut r = start_at("aparte", "/caja");
+        let events = attack_with(&mut r, mods);
+        let opened: Vec<(&str, u32)> = navigations(&events).iter().map(|n| (n.url.as_str(), n.sandbox)).collect();
+        assert_eq!(opened.len(), opens, "{mods:?} {opened:?}");
+        // Sin el aislamiento de quien lo pide, como en Chrome.
+        assert!(opened.iter().all(|&o| o == ("http://a.invalid/uno", 0)), "{opened:?}");
+    }
 }
 
 #[test]
@@ -363,6 +386,15 @@ fn hostile_main() -> ! {
             send(&navigate(page, doc, "about:srcdoc", "GET", Disposition::CurrentTab));
             send(&navigate(page, doc, "about:blank", "GET", Disposition::CurrentTab));
             send(&navigate(page, doc, "about:blank#otra", "GET", Disposition::NewForegroundTab));
+        }
+        "aparte" => {
+            // Ni un envio, ni el documento vacio, ni otro esquema.
+            send(&navigate(page, doc, "about:blank", "GET", Disposition::NewForegroundTab));
+            send(&navigate(page, doc, "data:text/html,x", "GET", Disposition::NewBackgroundTab));
+            let first = navigate(page, doc, "http://a.invalid/uno", "GET", Disposition::NewBackgroundTab);
+            send(&first);
+            send(&navigate(page, doc, "http://a.invalid/dos", "GET", Disposition::NewWindow));
+            send(&first);
         }
         "base_mentirosa" => {
             let base = |url: &str| ToBrowser::DocumentBase { page, doc, url: url.into() };

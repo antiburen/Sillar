@@ -2872,6 +2872,10 @@ impl Processes {
         // que es de la pestana entera (titulo, icono, busqueda) no sale de el.
         let framed = p.tree.link.is_some();
         let top = self.top_of(page);
+        // Abrir aparte con Ctrl o Mayus lo decide la pulsacion que entrego el navegador (una vez).
+        let aside = matches!(&m, B::Navigate { disposition, url, method, form: false, .. } if *disposition != Disposition::CurrentTab
+            && url.starts_with("http") && method.eq_ignore_ascii_case("get"))
+            && self.take_aside(page);
         // Un marco, o la pagina oculta de un service worker de otro sitio.
         let cross = self.cross_site(page);
         let flags = self.frame_sandbox(page);
@@ -3088,7 +3092,8 @@ impl Processes {
                     };
                     return self.navigate_own_frame(page, source, gesture, replace);
                 }
-                if disposition != Disposition::CurrentTab && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
+                // Aunque su `sandbox` no deje ventanas, como en Chrome, donde ademas no lo hereda.
+                if disposition != Disposition::CurrentTab && !aside && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
                     return;
                 }
                 if disposition != Disposition::CurrentTab {
@@ -3116,7 +3121,7 @@ impl Processes {
                     user_gesture: gesture,
                     replace: replace || p.initial_document,
                     form_check: check,
-                    sandbox: flags,
+                    sandbox: if aside { 0 } else { flags },
                     inherited: None,
                 };
                 // De lo apuntado de quien lo pide; `nav` lleva ya su origen como iniciador.

@@ -1398,7 +1398,7 @@ impl Runner {
                         _ => MouseButton::Left,
                     };
                     let clicks = if args.get(2) == Some(&"doble") { 2 } else { 1 };
-                    let m = Modifiers::default();
+                    let m = Modifiers { ctrl: args.get(2) == Some(&"ctrl"), shift: args.get(2) == Some(&"mayus"), ..Modifiers::default() };
                     self.mouse = Some((x, y));
                     app.window_event(el, w, WindowEvent::MouseMove { x, y, area: HitArea::Client, mods: m });
                     app.window_event(el, w, WindowEvent::MouseDown { button, x, y, area: HitArea::Client, clicks, mods: m });

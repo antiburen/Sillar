@@ -63,7 +63,10 @@ y su referente), resuelto desde el marco: `_self` es el marco, `_parent` la pág
 `referrerpolicy` y el `form-action` de su CSP, y un enlace que quita su marco al pulsarlo no navega nada. Con `sandbox` en el
 elemento: `_parent` y `_top` piden `allow-top-navigation` (o `-by-user-activation`; `_parent` solo si la página es la pestaña),
 las ventanas nuevas `allow-popups` y `allow-popups-to-escape-sandbox`, los formularios `allow-forms`, y un nombre no navega
-marcos ni ventanas que ya existan. Como en Chrome, al documento en blanco lo rige el `sandbox` que había al insertar el marco
+marcos ni ventanas que ya existan. Ctrl o Mayús+clic (o Intro) en un enlace lo abre aparte aunque no haya `allow-popups`,
+y como en Chrome la pestaña o la ventana nueva no hereda el `sandbox` ni tiene `opener`: en un marco de otro proceso lo
+decide el navegador con la pulsación que él mismo le entregó (una pestaña por pulsación, solo direcciones de la web),
+nunca porque lo diga su renderer. Como en Chrome, al documento en blanco lo rige el `sandbox` que había al insertar el marco
 (o al pedir ese documento con `src` o `srcdoc`): cambiar el atributo no lo cambia hasta que llegue otro, y uno `javascript:`
 corre en el que hay.
 
@@ -281,8 +284,8 @@ Pendiente:
   `postMessage`, también desde uno aislado o de otro origen); `window.open` desde un marco por su nombre no le da uno propio.
 - Un marco con `sandbox` necesita `allow-popups` y `allow-popups-to-escape-sandbox`: el aislamiento no se hereda a una pestaña, y
   sin poder heredarlo no se abre (`null` y aviso en la consola).
-- Ctrl o Mayús+clic en un enlace de un marco con `sandbox` sin `allow-popups` no hace nada; Chrome abre la pestaña o
-  la ventana.
+- El botón central sobre un enlace de un marco con `sandbox` sin `allow-popups` y de otro proceso no hace nada; Chrome
+  abre la pestaña, como con Ctrl.
 - De la `location` de una ventana del mismo origen que no comparte agente no se pueden asignar las partes (`hash = ...`; sí
   `href`, `assign` y `replace`) ni está `ancestorOrigins`, `popup.document` da `SecurityError` y la emergente no lee la de su
   `opener`.

@@ -250,6 +250,15 @@ go.onclick = () => {{
         "/dentro" => format!(
             "<!doctype html><script>{DIO} dio('aislado', window.open('/nada?aislado')).then(() => parent.postMessage('hecho', '*'));</script>"
         ),
+        // Marcos sin `allow-popups`, con guiones y sin ellos, con un enlace que llena la pantalla.
+        "/aparte" => r#"<!doctype html><title>listo</title><style>iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts" src="/enlace?guiones"></iframe>"#.into(),
+        "/aparte_quieto" => r#"<!doctype html><title>listo</title><style>iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><iframe sandbox src="/enlace?quieto"></iframe>"#.into(),
+        // El mismo origen: este vive en el proceso de su pagina.
+        "/aparte_mismo" => r#"<!doctype html><title>listo</title><style>iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-same-origin" srcdoc="<a target=_blank href='/quien?mismo' style='position:fixed;left:0;top:0;width:100%;height:100%'>abrir</a>"></iframe>"#.into(),
+        "/enlace" => format!(
+            r#"<!doctype html><a href="/quien?{}" style="position:fixed;left:0;top:0;width:100%;height:100%">abrir</a>"#,
+            path.split_once('?').map_or("", |q| q.1)
+        ),
         // Con `allow-popups` y sin escapar, las ventanas que abre heredan su aislamiento.
         "/hereda" => r#"<!doctype html><title>listo</title><style>iframe{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts allow-popups" src="/botones"></iframe>"#.into(),
         "/botones" => format!(
@@ -1375,6 +1384,29 @@ fn a_popup_of_a_sandboxed_frame_inherits_its_sandbox() {
     let mut answers = s.answers();
     answers.sort();
     assert_eq!(answers, ["quien/enlace/null", "quien/script/null"], "{log}");
+}
+
+/// Ctrl+clic en un enlace de un marco aislado sin `allow-popups` lo abre aparte, con guiones o sin
+/// ellos, y como en Chrome la pestana nueva no hereda su `sandbox`. Un clic corriente sigue en el
+/// marco.
+#[test]
+fn a_ctrl_click_in_a_sandboxed_frame_opens_a_tab_of_its_own() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    for (path, tag) in [("/aparte", "guiones"), ("/aparte_quieto", "quieto"), ("/aparte_mismo", "mismo")] {
+        let script =
+            [open(s.port, path, "listo"), format!("clic 200 300 ctrl\nesperar_pestanas 120 127.0.0.1* {tag}\ntecla ctrl+2\nesperar_titulo {tag} 120\nsalir\n")]
+                .concat();
+        let log = run(tag, &script);
+        let want = format!("quien/{tag}/http://127.0.0.1:{}", s.port);
+        assert!(s.answers().contains(&want), "{:?} {log}", s.answers());
+    }
+    // Mayus pide una ventana.
+    let script = [open(s.port, "/aparte_mismo", "listo"), "clic 200 300 mayus\nesperar_pestanas 120 127.0.0.1* | mismo*\nsalir\n".into()].concat();
+    let log = run("mayus", &script);
+    assert!(!log.contains("hay abiertas"), "{log}");
 }
 
 /// Lo que `navigator.wakeLock` sujeta se suelta al ocultar la pestana, al minimizar, al navegar,

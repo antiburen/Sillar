@@ -1322,10 +1322,10 @@ impl Doc {
             let u = url.into_string();
             self.js(move |w| w.open_link(&u, link));
             // Solo la que acaba de pedirse, si se pidio alguna: la abre el usuario.
-            if disposition == Disposition::BackgroundTab
+            if disposition != Disposition::CurrentTab
                 && let Some(n) = q.borrow_mut().blank_navigations.get_mut(before)
             {
-                (n.background, n.request.user_gesture) = (true, true);
+                (n.background, n.request.user_gesture, n.request.aside) = (disposition == Disposition::BackgroundTab, true, true);
             }
             return;
         }

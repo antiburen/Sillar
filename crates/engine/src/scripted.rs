@@ -1170,6 +1170,9 @@ impl Doc {
         let target = element_target(&request.target);
         let has = |want: &str| rel.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case(want));
         let may_top = sandbox.top || (sandbox.top_by_user && request.user_gesture);
+        // Lo que el usuario abre aparte, como en Chrome, sin `allow-popups`. Un marco asi en este
+        // proceso es de su origen: con scripts ya podria quitarse el `sandbox`.
+        let may_open = sandbox.popups || background || request.aside && request.user_gesture;
         // Destino: el marco `frame` (`None`) o lo que diga `go`.
         let to = if target == "_self" {
             (depth == 0).then_some(None)
@@ -1183,10 +1186,10 @@ impl Doc {
         } else if target.eq_ignore_ascii_case("_top") {
             (!sandbox.sandboxed || may_top).then_some(Some("_top"))
         } else if target.eq_ignore_ascii_case("_blank") {
-            sandbox.popups.then_some(Some("_blank"))
+            may_open.then_some(Some("_blank"))
         } else if sandbox.sandboxed {
             // No navega marcos ni ventanas por su nombre: lo que no es suyo es una ventana nueva.
-            sandbox.popups.then_some(Some("_blank"))
+            may_open.then_some(Some("_blank"))
         } else {
             Some(Some(target))
         };
