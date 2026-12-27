@@ -72,6 +72,26 @@ fn css_images_are_requested_only_when_used() {
     assert_eq!(t.urls(), ["https://example.test/dir/usada.png"]);
 }
 
+/// Recalcular la pagina entera (aqui, al ensanchar la ventana) tambien mira las imagenes de fondo
+/// que solo usan los arboles de sombra, los de dentro de otros incluidos.
+#[test]
+fn a_full_restyle_requests_the_images_of_shadow_trees() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><style>@media (min-width: 900px) { p { background: url(luz.png) } }</style><body><p>x</p><div id=h></div>");
+    t.js(
+        "var wide = (tag, file) => '<style>@media (min-width: 900px) { ' + tag + ' { background: url(' + file + ') } ' + tag + '::before { content: \\'\\'; background: url(antes-' + file + ') } }</style><' + tag + '>y</' + tag + '>';\
+         var a = h.attachShadow({ mode: 'open' }); a.innerHTML = wide('b', 'sombra.png') + '<div></div>';\
+         var b = a.querySelector('div').attachShadow({ mode: 'open' }); b.innerHTML = wide('i', 'honda.png'); 0",
+    );
+    t.settle();
+    assert_eq!(t.urls(), [""; 0]);
+    t.page.resize(&mut t.host, 1000, 600, 1.0);
+    t.settle();
+    let mut urls: Vec<&str> = t.urls().into_iter().map(|u| u.rsplit('/').next().unwrap_or(u)).collect();
+    urls.sort_unstable();
+    assert_eq!(urls, ["antes-honda.png", "antes-sombra.png", "honda.png", "luz.png", "sombra.png"]);
+}
+
 #[test]
 fn web_fonts_load_when_text_needs_them() {
     let mut t = Test::new();

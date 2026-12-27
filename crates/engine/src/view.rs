@@ -1909,7 +1909,7 @@ impl View {
                 v.dedup();
                 Box::new(v.into_iter())
             }
-            None => Box::new(doc.descendants(doc.root())),
+            None => Box::new(doc.shadow_including_inclusive_descendants(doc.root())),
         };
         self.images_checked = 0;
         for n in nodes {
