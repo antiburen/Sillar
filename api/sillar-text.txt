@@ -2,6 +2,7 @@
 BidiInfo:: fn is_pure_ltr(&self) -> bool
 BidiInfo:: fn new(text: &str, base: Option<u8>) -> BidiInfo
 BidiInfo:: fn visual_runs(&self, text: &str, line: Range<usize>) -> Vec<(Range<usize>, u8)>
+BitmapGlyph:: fn rect(&self, size: f32) -> (f32, f32, f32, f32)
 BoundsPainter:: fn new(font: &'a Font) -> Self
 Buffer:: fn is_empty(&self) -> bool
 Buffer:: fn len(&self) -> usize
@@ -20,6 +21,7 @@ FamilyName:: fn windows_families_for(&self, lang: Option<&str>) -> &'static [&'s
 Font:: fn advance(&self, gid: u16) -> f32
 Font:: fn axes(&self) -> &[Axis]
 Font:: fn axis_value(&self, tag: Tag) -> Option<f32>
+Font:: fn bitmap_glyph(&self, gid: u16, ppem: f32) -> Option<bitmap::BitmapGlyph<'_>>
 Font:: fn coords(&self) -> &[f32]
 Font:: fn data(&self) -> &FontBytes
 Font:: fn data_bytes(&self) -> usize
@@ -30,6 +32,7 @@ Font:: fn from_data(data: FontBytes, index: u32) -> Result<Font, FontError>
 Font:: fn glyph_bbox(&self, gid: u16) -> Option<BBox>
 Font:: fn glyph_index(&self, c: char) -> u16
 Font:: fn glyph_variant(&self, c: char, selector: char) -> Option<u16>
+Font:: fn has_bitmap_glyphs(&self) -> bool
 Font:: fn has_char(&self, c: char) -> bool
 Font:: fn has_color_glyphs(&self) -> bool
 Font:: fn has_table(&self, tag: Tag) -> bool
@@ -287,6 +290,14 @@ font: struct FontBytes(Arc<dyn AsRef<[u8]> + Send + Sync>)
 font: struct FontMetrics
 font: trait OutlineSink
 font: use reader::Tag
+font::bitmap: BitmapGlyph.height: u32
+font::bitmap: BitmapGlyph.left: i32
+font::bitmap: BitmapGlyph.png: &'a [u8]
+font::bitmap: BitmapGlyph.ppem_x: u16
+font::bitmap: BitmapGlyph.ppem_y: u16
+font::bitmap: BitmapGlyph.top: i32
+font::bitmap: BitmapGlyph.width: u32
+font::bitmap: struct BitmapGlyph<'a>
 font::colr: BoundsPainter.bbox: Option<BBox>
 font::colr: Brush::Linear { p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), stops: Vec<ColorStop>, extend: Extend }
 font::colr: Brush::Radial { c0: (f32, f32), r0: f32, c1: (f32, f32), r1: f32, stops: Vec<ColorStop>, extend: Extend }
@@ -486,6 +497,7 @@ glyph: struct GlyphRenderOptions
 glyph: struct Synthesis
 impl BBoxSink
 impl BidiInfo
+impl BitmapGlyph<'_>
 impl Buffer
 impl Caps
 impl ColorPainter for BoundsPainter<'_>
@@ -530,6 +542,7 @@ impl<'a> OutlineRaster<'a>
 impl<'a> Reader<'a>
 mod db
 mod font
+mod font::bitmap
 mod font::cff
 mod font::cmap
 mod font::colr
@@ -625,6 +638,7 @@ shaper: struct TextShaper
 shaper: struct TextStyle
 shaper: struct VMetrics
 system: SystemFace.opsz: Option<f32>
+system: SystemFace.preferred: u8
 system: SystemFace.weights: Vec<f32>
 system: struct SystemFace
 unicode: fn bidi_class(c: u32) -> u8

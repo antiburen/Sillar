@@ -208,6 +208,7 @@ stylesheet: StyleRule.rules: Vec<CssRule>
 stylesheet: StyleRule.selectors: SelectorList
 stylesheet: StyleSheet.disabled: bool
 stylesheet: StyleSheet.media: MediaList
+stylesheet: StyleSheet.opaque: bool
 stylesheet: StyleSheet.options: ParseOptions
 stylesheet: StyleSheet.rules: Vec<CssRule>
 stylesheet: ViewTransitionRule.navigation: Option<bool>
