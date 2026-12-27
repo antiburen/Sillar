@@ -2,7 +2,7 @@
 //! `navigator` (ventanas y workers), si existe `window.chrome` y las Client Hints de agente de
 //! usuario (`Sec-CH-UA*` y `navigator.userAgentData`).
 //!
-//! Por defecto: el agente de Chrome, `window.chrome` con lo que trae Chrome y sin Client Hints (ver
+//! Por defecto: el agente de Chrome con el nombre de Sillar al final, `window.chrome` con lo que trae Chrome y sin Client Hints (ver
 //! [`default_client_hints`]). Las opciones ocultas
 //! `--ua=chrome|propio|minimo|hibrido`, `--window-chrome=si|no` y
 //! `--client-hints=sillar|sillar-chromium|no` sirven para medir que hacen las webs con cada identidad:
@@ -26,9 +26,9 @@ pub fn net_client_hints(h: ClientHints) -> sillar_net::ClientHints {
     }
 }
 
-/// Client Hints que van con este agente de usuario si no se pidieron otras. Con el de Chrome (el de
-/// por defecto), ninguna de momento: con la marca Sillar alguna web grande (Reddit) pide demostrar
-/// que se es humano, y sin ellas no. Con los agentes que ya nombran a Sillar, su marca: con el
+/// Client Hints que van con este agente de usuario si no se pidieron otras. Con el de por defecto
+/// (y con el de Chrome), ninguna de momento: con la marca Sillar alguna web grande (Reddit) pide demostrar
+/// que se es humano, y sin ellas no. Con los agentes que se piden para medir, su marca: con el
 /// hibrido, Sillar y Chromium; con el propio, solo Sillar. Con el minimo, que no es de navegador de
 /// escritorio, ninguna.
 pub fn default_client_hints(ua: Option<UaVariant>) -> Option<ClientHints> {
@@ -42,13 +42,14 @@ pub fn default_client_hints(ua: Option<UaVariant>) -> Option<ClientHints> {
 /// Agente de usuario que se anuncia.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UaVariant {
-    /// El de Chrome (reducido), el mismo que manda la red por defecto.
+    /// El de Chrome (reducido), sin el nombre de Sillar.
     Chrome,
     /// Con la forma de los de escritorio, pero diciendo que es Sillar y sin `Chrome/` ni `Safari/`.
     Own,
     /// Solo el nombre y la version.
     Minimal,
-    /// El de Chrome con `Sillar/<version>` al final, como hacen Edge (`Edg/`) y Opera (`OPR/`).
+    /// El de por defecto: el de Chrome con `Sillar/` al final, como hacen Edge (`Edg/`) y Opera
+    /// (`OPR/`). Pedido aqui, con las Client Hints de [`default_client_hints`].
     Hybrid,
 }
 
@@ -66,10 +67,10 @@ impl UaVariant {
     pub fn user_agent(self) -> String {
         let v = env!("CARGO_PKG_VERSION");
         match self {
-            UaVariant::Chrome => sillar_net::default_user_agent(),
+            UaVariant::Chrome => sillar_url::ua::CHROME_USER_AGENT.into(),
             UaVariant::Own => format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Sillar/{v}"),
             UaVariant::Minimal => format!("Sillar/{v}"),
-            UaVariant::Hybrid => format!("{} Sillar/{v}", sillar_net::default_user_agent()),
+            UaVariant::Hybrid => sillar_net::default_user_agent(),
         }
     }
 }
@@ -113,12 +114,14 @@ mod tests {
     #[test]
     fn variants_are_coherent() {
         let v = env!("CARGO_PKG_VERSION");
-        assert_eq!(UaVariant::parse("chrome").unwrap().user_agent(), sillar_net::default_user_agent());
+        let chrome = UaVariant::parse("chrome").unwrap().user_agent();
+        assert!(chrome.ends_with(" Safari/537.36"), "{chrome}");
         let own = UaVariant::parse("propio").unwrap().user_agent();
         assert_eq!(own, format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Sillar/{v}"));
         assert!(!own.contains("Chrome/") && !own.contains("Safari/"));
         assert_eq!(UaVariant::parse("minimo").unwrap().user_agent(), format!("Sillar/{v}"));
-        assert_eq!(UaVariant::parse("hibrido").unwrap().user_agent(), format!("{} Sillar/{v}", sillar_net::default_user_agent()));
+        assert_eq!(UaVariant::parse("hibrido").unwrap().user_agent(), format!("{chrome} Sillar/{}.0.0.0", sillar_net::CHROME_MAJOR));
+        assert_eq!(UaVariant::Hybrid.user_agent(), sillar_net::default_user_agent());
         assert_eq!(UaVariant::parse("otro"), None);
         assert!(renderer_env(None, None, None).is_empty());
         let env = renderer_env(Some(UaVariant::Minimal), Some(true), Some(ClientHints::Own));

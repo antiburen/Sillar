@@ -214,12 +214,14 @@ fn window_chrome_is_chromes() {
     check(Some(UaVariant::Chrome), Some(true), None, &ua, CHROME_JSON);
 }
 
-/// Sin opciones, la red y la pagina dicen el mismo agente de Chrome, con la misma version (antes
+/// Sin opciones, la red y la pagina dicen el mismo agente, el de Chrome con el nombre de Sillar al
+/// final, con la misma version (antes
 /// la red decia 143 y `navigator` 140), y la ventana tiene el `window.chrome` de Chrome.
 #[test]
 fn defaults_are_coherent() {
     assert_eq!(sillar_net::default_user_agent(), sillar_webapi::USER_AGENT);
-    assert!(sillar_webapi::USER_AGENT.contains(&format!(" Chrome/{}.0.0.0 ", sillar_net::CHROME_MAJOR)));
+    let major = sillar_net::CHROME_MAJOR;
+    assert!(sillar_webapi::USER_AGENT.ends_with(&format!(" Chrome/{major}.0.0.0 Safari/537.36 Sillar/{major}.0.0.0")));
     check(None, None, None, sillar_webapi::USER_AGENT, CHROME_JSON);
 }
 

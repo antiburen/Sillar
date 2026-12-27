@@ -9,7 +9,7 @@ use sillar_url::{Origin, Url};
 /// Version mayor de Chrome que se anuncia (la misma que ve `navigator`: [`sillar_url::ua`]).
 pub use sillar_url::ua::CHROME_MAJOR;
 
-/// User-Agent reducido de Chrome: sin version real del sistema ni datos de la maquina. Es el
+/// User-Agent que se anuncia: sin version real del sistema ni datos de la maquina. Es el
 /// mismo que da `navigator.userAgent` ([`sillar_url::ua::USER_AGENT`]).
 pub fn default_user_agent() -> String {
     sillar_url::ua::USER_AGENT.to_string()

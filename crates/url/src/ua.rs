@@ -3,7 +3,7 @@
 //! digan versiones distintas. Esta aqui porque este es el unico crate que comparten los dos sin
 //! dependencias nuevas.
 
-/// Version mayor de Chrome que se anuncia, como texto (de aqui salen las dos constantes).
+/// Version mayor de Chrome que se anuncia, como texto (de aqui salen las constantes).
 macro_rules! chrome_major {
     () => {
         "159"
@@ -14,8 +14,20 @@ macro_rules! chrome_major {
 pub const CHROME_MAJOR: u32 = parse_u32(chrome_major!());
 
 /// User-Agent reducido de Chrome: sin version real del sistema ni datos de la maquina.
-pub const USER_AGENT: &str =
+pub const CHROME_USER_AGENT: &str =
     concat!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/", chrome_major!(), ".0.0.0 Safari/537.36");
+
+/// El que se anuncia: el de Chrome, que es lo que muchas webs buscan para dar su pagina normal, y
+/// detras el nombre de Sillar, como hace Edge (`Edg/`). El numero es el de la version de Chrome con
+/// la que es compatible y no el suyo: WhatsApp Web, por ejemplo, lo lee como la version del
+/// navegador y con uno mas bajo pide actualizar.
+pub const USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/",
+    chrome_major!(),
+    ".0.0.0 Safari/537.36 Sillar/",
+    chrome_major!(),
+    ".0.0.0"
+);
 
 /// `platformVersion` de las Client Hints en Windows, como Chrome: la version del contrato
 /// `Windows.Foundation.UniversalApiContract` de cada compilacion (la tabla de Microsoft para
@@ -73,6 +85,7 @@ mod tests {
     #[test]
     fn version_and_string_agree() {
         assert_eq!(CHROME_MAJOR, 159);
-        assert!(USER_AGENT.contains(&format!(" Chrome/{CHROME_MAJOR}.0.0.0 ")), "{USER_AGENT}");
+        assert!(CHROME_USER_AGENT.contains(&format!(" Chrome/{CHROME_MAJOR}.0.0.0 ")), "{CHROME_USER_AGENT}");
+        assert_eq!(USER_AGENT, format!("{CHROME_USER_AGENT} Sillar/{CHROME_MAJOR}.0.0.0"));
     }
 }
