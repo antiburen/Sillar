@@ -295,6 +295,10 @@ impl Doc {
             if n == root {
                 break;
             }
+            // El `<body>` que dio su `overflow` al viewport no se desplaza: lo hace la raiz.
+            if !self.view.layout.is_scroll_container(n) {
+                continue;
+            }
             let Some(st) = self.view.styles.style(n) else { continue };
             let can = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
             let m = self.view.layout.scroll_metrics(n);

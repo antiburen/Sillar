@@ -164,6 +164,37 @@ fn wheel_keyboard_and_nested_scrolling() {
     assert_eq!(t.page.scroll_position().1, 40.0);
 }
 
+/// El `overflow` del `<body>` que pasa al viewport (CSS Overflow 3, 3.3) es del documento: el
+/// `<body>` no se desplaza, y la rueda y las teclas que lo encuentran al subir siguen hasta la raiz.
+#[test]
+fn the_overflow_a_body_gives_to_the_viewport_does_not_make_it_a_scroller() {
+    let page = |html: &str, listener: &str| {
+        format!(
+            "<!DOCTYPE html><style>html,body{{height:100%;margin:0}} html{{{html}}} body{{overflow-x:auto;overflow-y:scroll}}</style>\
+             <body><div id=c tabindex=0 style='height:2300px'></div><script>{listener}</script>"
+        )
+    };
+    let wheel = |t: &mut Test| {
+        t.input(InputEvent::Wheel { x: 100, y: 300, dx: 0.0, dy: -1.0, precise: true, mods: Modifiers::default() });
+    };
+    for listener in ["", "addEventListener('wheel', () => 0, { passive: false })"] {
+        let mut t = Test::scripted();
+        t.load(&page("", listener));
+        wheel(&mut t);
+        assert_eq!(t.page.scroll_position().1, 100.0, "{listener}");
+        t.js("c.focus(); 0");
+        t.key(Key::PageDown).tick(400);
+        assert!(t.page.scroll_position().1 > 500.0, "{listener}");
+        assert_eq!(t.js("document.body.scrollTop"), "0", "{listener}");
+    }
+    // Con `overflow` propio en `<html>` el del `<body>` se queda en el: es una caja mas.
+    let mut t = Test::scripted();
+    t.load(&page("overflow:hidden", ""));
+    wheel(&mut t);
+    assert_eq!(t.page.scroll_position().1, 0.0);
+    assert_eq!(t.js("document.body.scrollTop"), "100");
+}
+
 #[test]
 fn scrollbar_drag_and_sticky() {
     let mut t = Test::new();
