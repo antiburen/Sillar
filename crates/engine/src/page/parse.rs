@@ -298,6 +298,12 @@ impl Doc {
             self.view.node_inserted(self.dom.doc(), n);
             self.element_added(host, n, true);
         }
+        // Sin pagina suponia un tamano: si el de la pestana es otro, el viewport cambio.
+        let assumed = rsm_webapi::Viewport::default();
+        let (width, height) = self.view.env.css_size();
+        if (f64::from(width), f64::from(height)) != (assumed.width, assumed.height) {
+            self.js(|w| w.resized());
+        }
     }
 
     /// Recibe datos del documento. Devuelve la codificacion con la que hay que volver a empezar.

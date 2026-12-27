@@ -260,7 +260,8 @@ Una ventana nueva en blanco y sin nombre (`window.open()` sin dirección o a `ab
 con origen y sin `sandbox`) da su documento a quien la abrió en cuanto lo mira: vacío, completo, en modo peculiar, sin
 `load`, con el origen, la URL base y la CSP de cuando se abrió y su dirección como `referrer`. El renderer lo crea al primer
 acceso y entonces el navegador carga en la pestaña el `about:blank` que se lo queda, con lo que tiene apuntado él. Lo que se
-pida en ese documento mientras no tiene página (`fetch`, imágenes, temporizadores, mensajes) sale cuando la tiene. Si la
+pida en ese documento mientras no tiene página (`fetch`, imágenes, temporizadores, mensajes) sale cuando la tiene. Hasta
+entonces mide 1280x720; al recibirla pasa al tamaño de la pestaña, con `resize`. Si la
 ventana se cierra o no llega a tenerla, `closed` es `true`, lo que se guardó de ella sigue sin fallar y no pide nada. Si la
 pestaña carga otra cosa antes (la lleva allí el usuario, por ejemplo), el documento inicial se descarga igual, pero `closed`
 sigue en `false` y `w` pasa a ser la ventana con lo que llegue. Lo que navegue desde él sustituye su entrada del historial.

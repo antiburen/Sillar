@@ -1303,6 +1303,38 @@ fn a_window_that_drops_its_opener_still_reaches_it_by_a_kept_reference() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// El documento inicial de una ventana en blanco supone un tamano mientras no tiene pagina; al
+/// recibirla pasa al de la pestana, y la ventana lo cuenta con `resize`.
+#[test]
+fn a_blank_popup_gets_a_resize_when_its_tab_gives_it_a_size() {
+    let a = Site::start("127.0.0.1");
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><script>
+        const w = window.open(), before = `${w.innerWidth}x${w.innerHeight}`, wide = w.matchMedia('(width: 640px)');
+        const said = [], say = what => { said.push(what); document.title = said.join(); };
+        let times = 0;
+        w.onresize = () => say(`talla ${++times} ${before} ${w.innerWidth}x${w.innerHeight}`);
+        wide.onchange = e => say(`medios ${e.matches}`);
+        </script>",
+    );
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let (window, nav) = asks_blank(&mut p, &mut seen);
+    p.bind_window(window, 2);
+    let key = SiteKey::for_url(&Url::parse(&a.url("/")).unwrap(), true);
+    let page = p.create_page(PageOptions { key, net: net.clone(), width: 640, height: 400, scale: 1.0, zoom: 1.0, visible: true }).unwrap();
+    p.tab_page(2, page);
+    let (head, body, _) = net.client.fetch(Request::navigate(nav.url.clone())).collect().unwrap();
+    p.set_inherited(page, nav.inherited.clone());
+    let doc = p.load_document(page, &head, String::new(), 1).unwrap();
+    assert!(p.document_data(page, doc, &body));
+    p.document_end(page, doc, None);
+    wait_title(&mut p, &mut seen, "medios");
+    assert_eq!(seen.title(), "talla 1 1280x720 640x400,medios true", "{:#?}", p.console(1));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {
