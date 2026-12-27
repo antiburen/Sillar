@@ -28,7 +28,6 @@ use sillar_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
 use sillar_sys::sandbox::{self, MediaProfile, SandboxedProcess};
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::os::windows::io::AsHandle;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
@@ -345,11 +344,11 @@ const CAPTURE_FRAMES: usize = 1 << 15;
 pub(crate) fn capture_sound(inner: &Inner, mixer: &Mixer, p: &Arc<Player>) {
     let Ok(ring) = SharedMemory::create(sillar_media::shared::ring_len(CAPTURE_FRAMES)) else { return };
     inner.captures.fetch_add(1, Ordering::AcqRel);
-    let Ok(handle) = ring.share_with(p.renderer.as_handle(), SharedAccess::ReadWrite) else { return };
+    let Ok(handle) = ring.share_with(p.renderer.peer(), SharedAccess::ReadWrite) else { return };
     let len = ring.len() as u64;
     let of = p.clone();
     let Some(control) = mixer.capture(p.key, media::Shm(ring), Box::new(move || *lock(&of.opaque) == Some(false))) else { return };
-    let Ok(control) = control.0.share_with(p.renderer.as_handle(), SharedAccess::ReadOnly) else { return };
+    let Ok(control) = control.0.share_with(p.renderer.peer(), SharedAccess::ReadOnly) else { return };
     p.tell(MediaEvent::CaptureRing { handle: handle.0, len, control: control.0 });
 }
 
@@ -909,8 +908,7 @@ impl Inner {
                 let len = layout.total_len();
                 let Ok(shm) = SharedMemory::create(len) else { return p.fail(3, "memoria de video") };
                 let Some(proc) = lock(&p.process).clone() else { return };
-                let (Ok(a), Ok(b)) =
-                    (shm.share_with(p.renderer.as_handle(), SharedAccess::ReadOnly), shm.share_with(proc.process.as_handle(), SharedAccess::ReadWrite))
+                let (Ok(a), Ok(b)) = (shm.share_with(p.renderer.peer(), SharedAccess::ReadOnly), shm.share_with(proc.process.peer(), SharedAccess::ReadWrite))
                 else {
                     return;
                 };
@@ -1732,8 +1730,8 @@ impl MediaHub {
         let shared = (|| {
             let control = SharedMemory::create(sillar_media::shared::CONTROL_LEN).ok()?;
             let ring = SharedMemory::create(sillar_media::shared::ring_len(frames)).ok()?;
-            let c = control.share_with(renderer.as_handle(), SharedAccess::ReadOnly).ok()?;
-            let r = ring.share_with(renderer.as_handle(), SharedAccess::ReadWrite).ok()?;
+            let c = control.share_with(renderer.peer(), SharedAccess::ReadOnly).ok()?;
+            let r = ring.share_with(renderer.peer(), SharedAccess::ReadWrite).ok()?;
             Some((control, ring, c, r))
         })();
         let mixer = inner.mixer();

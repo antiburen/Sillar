@@ -1,6 +1,5 @@
 use super::*;
-use sillar_sys::process::current_process;
-use std::os::windows::io::AsHandle;
+use sillar_sys::ipc::Peer;
 
 const AT: (PageId, DocumentId) = (4, 7);
 
@@ -8,7 +7,7 @@ const AT: (PageId, DocumentId) = (4, 7);
 fn memory(serial: u32, section: u32) -> CodecEvent {
     let len = 2 * codec_slot_len(64, 64);
     let shm = SharedMemory::create(len).unwrap();
-    let handle = shm.share_with(current_process().as_handle(), SharedAccess::ReadOnly).unwrap().0;
+    let handle = shm.share_with(Peer::this_process(), SharedAccess::ReadOnly).unwrap().0;
     CodecEvent::Memory { memory: serial, section, handle, len: len as u64, slots: 2, width: 64, height: 64 }
 }
 

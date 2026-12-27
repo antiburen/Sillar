@@ -1427,7 +1427,7 @@ impl GpuWindow {
         self.behind = false;
         if !same || self.shm.is_none() {
             let shm = SharedMemory::create(len)?;
-            let h = shm.share_with(self.proc.process.as_handle(), SharedAccess::ReadOnly)?;
+            let h = shm.share_with(self.proc.process.peer(), SharedAccess::ReadOnly)?;
             if !self.proc.send(&ToGpu::Pixels { surface: self.id, handle: h.0, len: len as u64, width, height }) {
                 return Err(std::io::Error::other("proceso de GPU terminado"));
             }

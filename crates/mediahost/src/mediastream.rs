@@ -16,7 +16,6 @@ use sillar_protocol::media::{MAX_MEDIA_CHUNK, ToMedia};
 use sillar_protocol::{MediaEvent, MseOp};
 use sillar_sys::ipc::{IpcError, SharedAccess, SharedMemory};
 use sillar_sys::sandbox::MediaProfile;
-use std::os::windows::io::AsHandle;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -356,8 +355,8 @@ fn open(inner: &Arc<Inner>, p: &Arc<Player>, kind: Option<Container>, total: Opt
     let err = |_| (3u8, "memoria compartida".to_string());
     let control = SharedMemory::create(CONTROL_LEN).map_err(err)?;
     let audio = SharedMemory::create(ring_len(RING_FRAMES)).map_err(err)?;
-    let to_renderer = control.share_with(p.renderer.as_handle(), SharedAccess::ReadOnly).map_err(err)?;
-    let media = proc.process.as_handle();
+    let to_renderer = control.share_with(p.renderer.peer(), SharedAccess::ReadOnly).map_err(err)?;
+    let media = proc.process.peer();
     let hc = control.share_with(media, SharedAccess::ReadWrite).map_err(err)?;
     let ha = audio.share_with(media, SharedAccess::ReadWrite).map_err(err)?;
     // Video H.264 en el proceso de GPU del perfil si lo hay.

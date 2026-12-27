@@ -380,7 +380,7 @@ impl Broker {
     #[cfg(feature = "pruebas")]
     pub fn share_here(&self, stream: u32) -> Option<(u64, usize)> {
         let memory = &self.streams.get(&stream)?.memory;
-        let handle = memory.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
+        let handle = memory.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).ok()?;
         Some((handle.0, memory.len()))
     }
 
@@ -391,7 +391,7 @@ impl Broker {
         self.streams
             .values()
             .filter_map(|s| {
-                let handle = s.memory.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
+                let handle = s.memory.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).ok()?;
                 SharedMemory::open_received(handle, s.memory.len(), SharedAccess::ReadOnly).ok()
             })
             .collect()

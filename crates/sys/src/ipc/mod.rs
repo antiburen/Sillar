@@ -1,14 +1,19 @@
-//! Comunicacion entre procesos: canal duplex enmarcado sobre una tuberia con nombre y
-//! memoria compartida.
+//! Comunicacion entre procesos: canal duplex enmarcado (en Windows, una tuberia con nombre; en
+//! Linux, un par de sockets) y memoria compartida (secciones; en Linux, `memfd` sellados cuyos
+//! descriptores viajan por el canal, solo del navegador a sus hijos).
 //!
 //! Formato de trama: longitud `u32` little-endian seguida de los bytes del mensaje. El
 //! receptor nunca reserva memoria segun la longitud declarada: crece por bloques a medida
-//! que llegan los datos y corta en [`Limits::max_message`].
+//! que llegan los datos y corta en [`Limits::max_message`]. En Linux, el bit alto de la longitud
+//! marca una trama de descriptores, que va delante del mensaje que los cita.
 
 mod channel;
+#[cfg(target_os = "linux")]
+mod handoff;
 mod shm;
 
 pub use channel::{AsyncChannel, Channel, IpcError, Limits, Patience};
-pub use shm::{FrozenMemory, SharedAccess, SharedHandle, SharedMemory};
+pub use shm::{FrozenMemory, Peer, SharedAccess, SharedHandle, SharedMemory};
 
+#[cfg(windows)]
 pub(crate) use channel::pipe_pair;
