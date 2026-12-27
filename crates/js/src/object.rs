@@ -1180,6 +1180,11 @@ impl Runtime {
         let v = self.get_o(o, atom::LENGTH)?;
         Ok(self.to_length(v)? as usize)
     }
+    /// Array denso y sin un solo hueco: sus elementos son lo que se leeria uno a uno, sin mirar
+    /// el prototipo ni ejecutar nada.
+    pub(crate) fn is_full(&self, o: ObjId) -> bool {
+        self.is_dense(o) && !self.heap.obj(o).elems().iter().any(|v| v.is_empty())
+    }
     /// Array denso sin huecos ni propiedades de indice aparte: permite accesos directos.
     pub(crate) fn is_dense(&self, o: ObjId) -> bool {
         let ob = self.heap.obj(o);
@@ -1202,7 +1207,7 @@ impl Runtime {
     /// Elementos de un objeto tipo array (CreateListFromArrayLike).
     pub(crate) fn list_from(&mut self, v: Value) -> Res<Vec<Value>> {
         let Some(o) = v.as_obj() else { return Err(self.type_err("CreateListFromArrayLike called on non-object")) };
-        if self.is_dense(o) {
+        if self.is_full(o) {
             let v = self.heap.obj(o).elems().to_vec();
             self.tmp.extend(v.iter().filter(|x| x.is_heap()));
             return Ok(v);

@@ -214,3 +214,46 @@ fn una_pagina_colgada_en_setters_se_interrumpe() {
         assert!(n < 20_000.0, "{n} setters despues de pedir la interrupcion: {src}");
     }
 }
+
+#[test]
+fn apply_lee_la_lista_como_siempre() {
+    check(
+        "const f = function () { return Array.prototype.map.call(arguments, String).join('|') + ' ' + arguments.length + ' ' + (1 in arguments); };
+         const cuantos = function () { return arguments.length; };
+         const r = [];
+         r.push(f.apply(null, [1, , 3]));
+         const d = [1, 2, 3]; delete d[1]; r.push(f.apply(null, d));
+         Array.prototype[1] = 'p'; r.push(f.apply(null, [1, , 3])); delete Array.prototype[1];
+         const log = [];
+         const h = [1, 2, 3];
+         Object.defineProperty(h, 1, { get() { log.push('leo 1'); h[2] = 'c'; h.push('mas'); return 'g'; }, configurable: true });
+         r.push(f.apply(null, h), log.join());
+         const like = { get length() { log.push('length'); return 3; }, get 0() { log.push('0'); return 'a'; }, get 1() { log.push('1'); return 'b'; }, get 2() { log.push('2'); return 'c'; } };
+         log.length = 0; r.push(f.apply(null, like), log.join());
+         r.push(cuantos.apply(null, new Array(200000).fill(1)));
+         try { cuantos.apply(null, new Array(1 << 20).fill(1)); r.push('cabe'); } catch (e) { r.push(e.name); }
+         try { cuantos.apply(null, { length: 2 ** 30 }); r.push('cabe'); } catch (e) { r.push(e.name); }
+         const a = [1, 2]; r.push((function (x, y) { a.length = 0; return x + y; }).apply(null, a));
+         (function () { r.push(cuantos.apply(null, arguments)); })(1, 2, 3);
+         r.join(';')",
+        "1|undefined|3 3 true;1|undefined|3 3 true;1|p|3 3 true;1|g|c 3 true;leo 1;a|b|c 3 true;length,0,1,2;200000;RangeError;RangeError;3;3",
+    );
+}
+
+#[test]
+fn call_ligadas_y_spread_entregan_sus_argumentos() {
+    check(
+        "function f() { return [this && this.n, ...arguments].join(':'); }
+         const o = { n: 'o' }, r = [];
+         r.push(f.call(o), f.call(o, 1, 2, 3), f.call(), f.call(null, 4));
+         const g = f.bind(o, 'a', 'b'), h = g.bind({ n: 'no' }, 'c');
+         r.push(g(), h('d'), h.call({ n: 'x' }, 'e'), h.apply(null, ['f', 'g']), f(...[1, , 3]), new (f.bind(o, 1))(2) instanceof f);
+         const muchos = [];
+         for (let i = 0; i < 100; i++) muchos.push({ i });
+         const sum = (...a) => a.reduce((s, x) => s + x.i, 0);
+         r.push(sum.apply(null, muchos), sum.call(null, ...muchos), sum.bind(null, ...muchos)(...muchos), sum(...muchos));
+         r.push(String.prototype.concat.call('a', 'b', 'c'), Math.max.apply(null, [3, 9, 1]), Math.max.call(null));
+         r.join(';')",
+        "o;o:1:2:3;;:4;o:a:b;o:a:b:c:d;o:a:b:c:e;o:a:b:c:f:g;:1::3;true;4950;4950;9900;4950;abc;9;-Infinity",
+    );
+}

@@ -13,6 +13,25 @@ use crate::value::*;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
+/// De donde salen los argumentos de una llamada que hace el propio motor.
+#[derive(Clone, Copy)]
+pub(crate) enum ArgSource<'a> {
+    Slice(&'a [Value]),
+    /// Los `n` de la pila a partir de `from`.
+    Stack {
+        from: usize,
+        n: usize,
+    },
+    /// Los elementos de un array denso y sin huecos.
+    Elems(ObjId),
+    /// Los atados de la funcion ligada `bound` y, detras, los `n` de la pila a partir de `from`.
+    Bound {
+        bound: ObjId,
+        from: usize,
+        n: usize,
+    },
+}
+
 /// Funcion que el codigo nativo llama muchas veces seguidas (callbacks de `map`, `forEach`,
 /// `sort`...): se mira una vez si es de bytecode y admite el marco sencillo.
 pub(crate) struct Callback {
@@ -276,6 +295,13 @@ impl Runtime {
         self.natives.pop();
         r
     }
+    /// Los argumentos atados de la funcion ligada `f`.
+    fn bound_args(&self, f: ObjId) -> &[Value] {
+        match &self.heap.obj(f).kind {
+            Kind::Bound(b) => &b.2,
+            _ => &[],
+        }
+    }
     /// La nativa en curso no sale en la pila (`new Error`, `captureStackTrace`).
     pub(crate) fn hide_native(&mut self) {
         if let Some(n) = self.natives.last_mut() {
@@ -285,6 +311,13 @@ impl Runtime {
 
     /// Llama a una funcion cualquiera desde codigo nativo.
     pub(crate) fn call(&mut self, f: Value, this: Value, args: &[Value]) -> Res<Value> {
+        self.call_with(f, this, ArgSource::Slice(args))
+    }
+
+    /// [`Self::call`] con los argumentos donde ya estan: se copian a su sitio de la pila sin
+    /// pedir memoria para una lista aparte.
+    #[inline]
+    pub(crate) fn call_with(&mut self, f: Value, this: Value, args: ArgSource<'_>) -> Res<Value> {
         let Some(fo) = f.as_obj() else { return Err(self.not_fn(f)) };
         if self.heap.obj(fo).flags & oflags::CALLABLE == 0 {
             return Err(self.not_fn(f));
@@ -294,15 +327,31 @@ impl Runtime {
         }
         // Un bucle nativo que solo llama a funciones cortas tambien debe poder cortarse.
         self.tick()?;
-        if self.stack.len() + args.len() + 2 > self.limits.stack_values {
+        let argc = match args {
+            ArgSource::Slice(a) => a.len(),
+            ArgSource::Stack { n, .. } => n,
+            ArgSource::Elems(o) => self.heap.obj(o).elems().len(),
+            ArgSource::Bound { bound, n, .. } => n + self.bound_args(bound).len(),
+        };
+        if self.stack.len() + argc + 2 > self.limits.stack_values {
             return Err(self.overflow());
         }
         self.native_depth += 1;
         let sp = self.stack.len();
         self.stack.push(f);
         self.stack.push(this);
-        self.stack.extend_from_slice(args);
-        let r = self.call_at(fo, this, sp + 2, args.len(), Value::EMPTY);
+        match args {
+            ArgSource::Slice(a) => self.stack.extend_from_slice(a),
+            ArgSource::Stack { from, n } => self.stack.extend_from_within(from..from + n),
+            ArgSource::Elems(o) => self.stack.extend_from_slice(self.heap.obj(o).elems()),
+            ArgSource::Bound { bound, from, n } => {
+                if let Kind::Bound(b) = &self.heap.obj(bound).kind {
+                    self.stack.extend_from_slice(&b.2);
+                }
+                self.stack.extend_from_within(from..from + n);
+            }
+        }
+        let r = self.call_at(fo, this, sp + 2, argc, Value::EMPTY);
         self.stack.truncate(sp);
         self.native_depth -= 1;
         let r = r?;
@@ -356,12 +405,12 @@ impl Runtime {
                 r
             }
             Kind::Bound(b) => {
-                let (target, bthis, pre) = (b.0, b.1, b.2.clone());
-                let mut all = pre;
-                all.extend_from_slice(&self.stack[args..args + argc]);
+                let (target, bthis) = (b.0, b.1);
                 if new_target.is_empty() {
-                    self.call(target, bthis, &all)
+                    self.call_with(target, bthis, ArgSource::Bound { bound: fo, from: args, n: argc })
                 } else {
+                    let mut all = self.bound_args(fo).to_vec();
+                    all.extend_from_slice(&self.stack[args..args + argc]);
                     let nt = if new_target == Value::obj(fo) { target } else { new_target };
                     self.construct(target, &all, nt)
                 }
@@ -1415,17 +1464,14 @@ impl Runtime {
                         if f.as_obj().is_none_or(|o| self.heap.obj(o).flags & oflags::CALLABLE == 0) {
                             tri!(Err(self.call_site_not_fn(f)));
                         }
-                        let list = self.stack[args..args + argc as usize].to_vec();
-                        reg!(d) = tri!(self.call(f, reg!(b + 1), &list));
+                        reg!(d) = tri!(self.call_with(f, reg!(b + 1), ArgSource::Stack { from: args, n: argc as usize }));
                     }
                     Op::CallArr(b, d) => {
                         sync!();
                         safepoint!();
-                        let list = match reg!(b + 2).as_obj() {
-                            Some(a) => self.heap.obj(a).elems().to_vec(),
-                            None => Vec::new(),
-                        };
-                        reg!(d) = tri!(self.call(reg!(b), reg!(b + 1), &list));
+                        // La lista la acaba de montar el propio marco: densa y sin huecos.
+                        let list = reg!(b + 2).as_obj().map_or(ArgSource::Slice(&[]), ArgSource::Elems);
+                        reg!(d) = tri!(self.call_with(reg!(b), reg!(b + 1), list));
                     }
                     Op::CallEval(b, argc, d) => {
                         sync!();

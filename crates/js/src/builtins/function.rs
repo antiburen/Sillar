@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::bytecode::flags;
+use crate::interp::ArgSource;
 
 fn noop(_: &mut Runtime, _: Args) -> Res<Value> {
     Ok(Value::UNDEFINED)
@@ -125,19 +126,26 @@ fn fn_apply(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.type_err("Function.prototype.apply was called on a non-function"));
     }
     let list = rt.arg(&a, 1);
-    let args = if list.is_nullish() { Vec::new() } else { rt.list_from(list)? };
+    if list.is_nullish() {
+        return rt.call(a.this, rt.arg(&a, 0), &[]);
+    }
+    // Un array sin huecos se copia de donde esta: leerlo no ejecuta nada.
+    if let Some(o) = list.as_obj()
+        && rt.is_full(o)
+    {
+        return rt.call_with(a.this, rt.arg(&a, 0), ArgSource::Elems(o));
+    }
+    let args = rt.list_from(list)?;
     rt.call(a.this, rt.arg(&a, 0), &args)
 }
 fn fn_call(rt: &mut Runtime, a: Args) -> Res<Value> {
     if !rt.is_callable(a.this) {
         return Err(rt.type_err("Function.prototype.call was called on a non-function"));
     }
-    let args = rt.args_vec(&a);
-    let (this, rest) = match args.split_first() {
-        Some((t, r)) => (*t, r),
-        None => (Value::UNDEFINED, &[][..]),
-    };
-    rt.call(a.this, this, rest)
+    // El primero es el `this`; los demas se copian de donde estan.
+    let n = (a.argc as usize).saturating_sub(1);
+    let from = a.base as usize + usize::from(n > 0);
+    rt.call_with(a.this, rt.arg(&a, 0), ArgSource::Stack { from, n })
 }
 fn fn_bind(rt: &mut Runtime, a: Args) -> Res<Value> {
     let Some(target) = a.this.as_obj().filter(|_| rt.is_callable(a.this)) else {
