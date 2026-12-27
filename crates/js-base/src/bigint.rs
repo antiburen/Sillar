@@ -292,6 +292,12 @@ impl Big {
         v
     }
     pub fn bitop(&self, o: &Big, f: impl Fn(u32, u32) -> u32) -> Big {
+        // Sin signos no hace falta el complemento a dos: lo que a un numero le falta son ceros.
+        if !self.neg && !o.neg && f(0, 0) == 0 {
+            let at = |m: &[u32], i: usize| m.get(i).copied().unwrap_or(0);
+            let len = self.mag.len().max(o.mag.len());
+            return Big::new(false, (0..len).map(|i| f(at(&self.mag, i), at(&o.mag, i))).collect());
+        }
         let len = self.mag.len().max(o.mag.len()) + 1;
         let (a, b) = (self.twos(len), o.twos(len));
         let mut v: Vec<u32> = a.iter().zip(&b).map(|(&x, &y)| f(x, y)).collect();
@@ -344,8 +350,16 @@ impl Big {
         if digits.is_empty() || digits.len() > MAX_LIMBS * 8 {
             return None;
         }
+        if radix.is_power_of_two() {
+            return Big::parse_bits(digits, radix);
+        }
+        // Lo que cabe en 64 bits, de una vez.
+        if radix == 10 && digits.len() <= 19 {
+            let value = digits.iter().try_fold(0u64, |v, &c| Some(v * 10 + u64::from((c as char).to_digit(10)?)))?;
+            return Some(Big::from_u64(value));
+        }
         // Se agrupan digitos por limb para reducir el coste.
-        let mut mag: Vec<u32> = Vec::new();
+        let mut mag: Vec<u32> = Vec::with_capacity(digits.len() * (radix.ilog2() as usize + 1) / 32 + 1);
         let (mut acc, mut mul) = (0u32, 1u32);
         for &c in digits {
             let d = (c as char).to_digit(radix)?;
@@ -359,9 +373,58 @@ impl Big {
         mul_small(&mut mag, mul, acc);
         Some(Big::new(false, mag))
     }
+    /// En una base potencia de dos cada cifra son unos bits: se colocan sin multiplicar.
+    fn parse_bits(digits: &[u8], radix: u32) -> Option<Big> {
+        let width = radix.trailing_zeros() as usize;
+        let mut mag = vec![0u32; (digits.len() * width).div_ceil(32)];
+        for (k, &c) in digits.iter().rev().enumerate() {
+            let d = (c as char).to_digit(radix)?;
+            let (limb, off) = (k * width / 32, k * width % 32);
+            mag[limb] |= d << off;
+            if off + width > 32 {
+                mag[limb + 1] |= d >> (32 - off);
+            }
+        }
+        Some(Big::new(false, mag))
+    }
+    /// Lo contrario de [`Big::parse_bits`].
+    fn bits_string(&self, radix: u32) -> String {
+        let width = radix.trailing_zeros() as usize;
+        let digits = self.bits().div_ceil(width);
+        let mut out = String::with_capacity(digits + 1);
+        if self.neg {
+            out.push('-');
+        }
+        for k in (0..digits).rev() {
+            let (limb, off) = (k * width / 32, k * width % 32);
+            let mut d = self.mag[limb] >> off;
+            if off + width > 32 {
+                d |= self.mag.get(limb + 1).map_or(0, |&next| next << (32 - off));
+            }
+            out.push(crate::numconv::digit_char(d & (radix - 1)));
+        }
+        out
+    }
     pub fn to_string_radix(&self, radix: u32) -> String {
         if self.is_zero() {
             return "0".into();
+        }
+        if radix.is_power_of_two() {
+            return self.bits_string(radix);
+        }
+        let mut out: Vec<u8> = Vec::with_capacity(self.mag.len() * 32 / radix.ilog2() as usize + 2);
+        // Hasta 64 bits se divide el numero entero, sin copiarlo.
+        if let [low] | [low, _] = self.mag[..] {
+            let mut v = u64::from(low) | self.mag.get(1).map_or(0, |&high| u64::from(high) << 32);
+            while v != 0 {
+                out.push(crate::numconv::digit_char((v % u64::from(radix)) as u32) as u8);
+                v /= u64::from(radix);
+            }
+            if self.neg {
+                out.push(b'-');
+            }
+            out.reverse();
+            return String::from_utf8(out).unwrap_or_default();
         }
         let (mut chunk, mut n) = (radix, 1);
         while chunk as u64 * radix as u64 <= u32::MAX as u64 {
@@ -369,7 +432,6 @@ impl Big {
             n += 1;
         }
         let mut v = self.mag.clone();
-        let mut out: Vec<u8> = Vec::new();
         while !v.is_empty() {
             let mut r = div_small(&mut v, chunk);
             for _ in 0..n {

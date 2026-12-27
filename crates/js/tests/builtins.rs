@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
-use common::{check, ev_in, runtime};
+use common::{check, ev, ev_in, runtime};
 
 #[test]
 fn object_y_function() {
@@ -1147,4 +1147,15 @@ fn los_huecos_se_desplazan_con_el_array() {
             "3,2,true,p,4",
         ),
     ]);
+}
+
+/// Texto y `BigInt` de ida y vuelta en todas las bases, contra la cuenta hecha con la propia aritmetica.
+#[test]
+fn bigint_text_round_trips() {
+    let src = "const digits = '0123456789abcdefghijklmnopqrstuvwxyz'; \
+        const read = (s, r) => { let v = 0n; for (const c of s.replace('-', '')) v = v * BigInt(r) + BigInt(digits.indexOf(c)); return s[0] === '-' ? -v : v }; \
+        const values = [0n, 1n]; for (const bits of [31n, 32n, 33n, 63n, 64n, 65n, 96n, 127n, 521n]) { const top = 1n << bits; values.push(top - 1n, top, top + 1n, top / 3n) } \
+        let bad = ''; for (const v of values) for (const x of [v, -v]) { for (let r = 2; r <= 36; r++) if (read(x.toString(r), r) !== x || x.toString(r)[0] === '0' && x !== 0n) bad += r + ':' + x + ' '; \
+        for (const [p, r] of [['0x', 16], ['0o', 8], ['0b', 2], ['', 10]]) if (BigInt(p + '00' + v.toString(r)) !== v) bad += p + v + ' ' } bad";
+    assert_eq!(ev(src), "");
 }

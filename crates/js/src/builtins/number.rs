@@ -3,6 +3,7 @@
 use super::*;
 use crate::bigint::Big;
 use crate::numconv;
+use crate::value::BigId;
 
 fn this_number(rt: &mut Runtime, v: Value) -> Res<f64> {
     match v.v() {
@@ -159,9 +160,10 @@ impl Runtime {
         }
     }
 }
-fn this_bigint(rt: &mut Runtime, v: Value) -> Res<Big> {
+/// El `BigInt` de `this`, sin copiarlo.
+fn this_bigint(rt: &mut Runtime, v: Value) -> Res<BigId> {
     match v.v() {
-        V::Big(b) => Ok(rt.big(b).clone()),
+        V::Big(b) => Ok(b),
         V::Obj(o) => match rt.heap.obj(o).kind {
             Kind::Prim(p) if p.is_bigint() => this_bigint(rt, p),
             _ => Err(rt.type_err("BigInt.prototype method called on incompatible receiver")),
@@ -201,16 +203,17 @@ fn bigint_to_string(rt: &mut Runtime, a: Args) -> Res<Value> {
     let b = this_bigint(rt, a.this)?;
     let (which, _) = rt.fn_data(&a);
     if which == 1 {
-        let v = rt.new_big(b)?;
+        let v = Value::big(b);
         return crate::intl::number::to_locale_string(rt, v, rt.arg(&a, 0), rt.arg(&a, 1));
     }
     let r = radix_arg(rt, rt.arg(&a, 0))?;
-    rt.work(b.mag.len() * b.mag.len())?;
-    Ok(rt.str(&b.to_string_radix(r)))
+    let len = rt.big(b).mag.len();
+    rt.work(len * len)?;
+    let text = rt.big(b).to_string_radix(r);
+    Ok(rt.str(&text))
 }
 fn bigint_value_of(rt: &mut Runtime, a: Args) -> Res<Value> {
-    let b = this_bigint(rt, a.this)?;
-    rt.new_big(b)
+    Ok(Value::big(this_bigint(rt, a.this)?))
 }
 
 pub(super) fn init(rt: &mut Runtime) {
