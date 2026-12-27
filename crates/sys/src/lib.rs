@@ -4,6 +4,8 @@
 //! es en Linux otro archivo, `sandbox_linux.rs`, sobre `sillar-sys-jail`.
 pub mod alloc;
 pub mod crypto;
+#[cfg(target_os = "linux")]
+mod display;
 #[cfg(windows)]
 pub mod install;
 pub mod ipc;

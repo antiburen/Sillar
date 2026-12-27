@@ -769,6 +769,8 @@ version = "0.1.0"
 dependencies = [
  "sillar-sys-ffi",
  "sillar-sys-jail",
+ "sillar-wayland",
+ "sillar-xkb",
 ]
 
 [[package]]
@@ -862,6 +864,10 @@ version = "0.1.0"
 dependencies = [
  "sillar-shmem",
 ]
+
+[[package]]
+name = "sillar-wayland"
+version = "0.1.0"
 
 [[package]]
 name = "sillar-webapi"
@@ -1377,6 +1383,10 @@ dependencies = [
  "sillar-sys-gpu",
  "sillar-webgl",
 ]
+
+[[package]]
+name = "sillar-xkb"
+version = "0.1.0"
 
 [[package]]
 name = "sillar-xtask"

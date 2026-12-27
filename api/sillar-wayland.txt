@@ -1,0 +1,308 @@
+# Interfaz publica de sillar-wayland (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Client:: fn broken(&self) -> bool
+Client:: fn canvas(&self, id: u32) -> Option<(&[u8], u32, u32)>
+Client:: fn commit_canvas(&mut self, id: u32, canvas: Vec<u8>, width: u32, height: u32, changed: Option<&[Rect]>) -> Result<(), Error>
+Client:: fn create_window(&mut self, attrs: &Attributes<'_>) -> Result<u32, Error>
+Client:: fn destroy_window(&mut self, id: u32) -> Result<(), Error>
+Client:: fn info(&self, id: u32) -> Option<Info>
+Client:: fn new(platform: P) -> Result<Client<P>, Error>
+Client:: fn object_count(&self) -> usize
+Client:: fn output(&self) -> (&[u8], &[P::Fd])
+Client:: fn output_of(&self, id: u32) -> Option<Output>
+Client:: fn poll_event(&mut self) -> Option<Event>
+Client:: fn ready(&self) -> bool
+Client:: fn receive(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = P::Fd>) -> Result<(), Error>
+Client:: fn release_surface(&mut self, id: u32) -> Result<(), Error>
+Client:: fn request_redraw(&mut self, id: u32)
+Client:: fn sent(&mut self, bytes: usize, fds: usize)
+Client:: fn set_hit_test(&mut self, id: u32, mut hit: HitTest)
+Client:: fn set_maximized(&mut self, id: u32, on: bool) -> Result<(), Error>
+Client:: fn set_min_size(&mut self, id: u32, (width, height): (u32, u32)) -> Result<(), Error>
+Client:: fn set_minimized(&mut self, id: u32) -> Result<(), Error>
+Client:: fn set_size(&mut self, id: u32, size: (u32, u32)) -> Result<(), Error>
+Client:: fn set_title(&mut self, id: u32, title: &str) -> Result<(), Error>
+Client:: fn set_visible(&mut self, id: u32, visible: bool) -> Result<(), Error>
+Client:: fn surface_bytes(&self, id: u32) -> usize
+Client:: fn take_canvas(&mut self, id: u32, width: u32, height: u32) -> Result<Vec<u8>, Error>
+Error::Io(io::Error)
+Error::Protocol(&'static str)
+Error::Server { object: u32, code: u32, message: String }
+Error::Unsupported(&'static str)
+Fake:: fn bounds(&mut self, i: usize, width: i32, height: i32)
+Fake:: fn button(&mut self, code: u32, pressed: bool, time: u32) -> u32
+Fake:: fn close(&mut self, i: usize)
+Fake:: fn configure(&mut self, i: usize, width: u32, height: u32, states: &[u32]) -> u32
+Fake:: fn feed(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = S::Fd>)
+Fake:: fn frame(&mut self, i: usize)
+Fake:: fn key(&mut self, code: u32, pressed: bool)
+Fake:: fn key_enter(&mut self, i: usize)
+Fake:: fn key_leave(&mut self, i: usize)
+Fake:: fn keymap(&mut self, format: u32, text: &[u8], size: u32)
+Fake:: fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32)
+Fake:: fn motion(&mut self, x: i32, y: i32)
+Fake:: fn new(files: S) -> Fake<S>
+Fake:: fn ping(&mut self) -> u32
+Fake:: fn pointer_enter(&mut self, i: usize, x: i32, y: i32)
+Fake:: fn pointer_event(&mut self, opcode: u16, args: &[Arg<'_>])
+Fake:: fn pointer_frame(&mut self)
+Fake:: fn pointer_leave(&mut self, i: usize)
+Fake:: fn release(&mut self)
+Fake:: fn repeat_info(&mut self, rate: i32, delay: i32)
+Fake:: fn seat(&self) -> u32
+Fake:: fn send(&mut self, object: u32, opcode: u16, args: &[Arg<'_>])
+Fake:: fn send_raw(&mut self, bytes: &[u8])
+Fake:: fn take_output(&mut self) -> (Vec<u8>, Vec<S::Fd>)
+Fake:: fn toplevel_of(&self, i: usize) -> u32
+Kind:: fn events(self, version: u32) -> u16
+Reader:: fn array(&mut self) -> Result<&'a [u8], Error>
+Reader:: fn end(&self) -> Result<(), Error>
+Reader:: fn fixed(&mut self) -> Result<f64, Error>
+Reader:: fn int(&mut self) -> Result<i32, Error>
+Reader:: fn new(data: &'a [u8]) -> Reader<'a>
+Reader:: fn string(&mut self) -> Result<&'a str, Error>
+Reader:: fn uint(&mut self) -> Result<u32, Error>
+Rect:: const fn new(x: i32, y: i32, width: i32, height: i32) -> Rect
+Rect:: fn contains(&self, x: i32, y: i32) -> bool
+client: Event::Button { window: u32, button: Button, pressed: bool, x: i32, y: i32, area: Area, clicks: u32 }
+client: Event::Close { window: u32 }
+client: Event::Focus { window: u32, focused: bool }
+client: Event::Key { window: u32, code: u32, pressed: bool }
+client: Event::Keymap(Vec<u8>)
+client: Event::Leave { window: u32 }
+client: Event::Modifiers { depressed: u32, latched: u32, locked: u32, group: u32 }
+client: Event::Motion { window: u32, x: i32, y: i32, area: Area }
+client: Event::Redraw { window: u32 }
+client: Event::RepeatInfo { rate: i32, delay: i32 }
+client: Event::Resized { window: u32, width: u32, height: u32, state: State }
+client: Event::Wheel { window: u32, x: i32, y: i32, dx: f32, dy: f32, precise: bool }
+client: Output.refresh_mhz: u32
+client: Output.size: (u32, u32)
+client: Platform: fn create_pool(&mut self, len: usize) -> io::Result<(Self::Pool, Self::Fd)>
+client: Platform: fn read_file(&mut self, fd: Self::Fd, len: usize) -> io::Result<Vec<u8>>
+client: Platform: fn write_pool(&mut self, pool: &Self::Pool, offset: usize, data: &[u8]) -> io::Result<()>
+client: Platform: type Fd
+client: Platform: type Pool
+client: const MAX_GLOBALS: usize
+client: const MAX_KEYMAP: usize
+client: const MAX_OUTPUTS: usize
+client: enum Event
+client: struct Client<P: Platform>
+client: struct Output
+client: trait Platform
+conn: const MAX_OBJECTS: usize
+conn: const MAX_OUTPUT: usize
+conn: const MAX_QUEUED_FDS: usize
+enum Error
+fake: Fake.auto_configure: bool
+fake: Fake.auto_release: bool
+fake: Fake.files: S
+fake: Fake.globals: Vec<(&'static str, u32)>
+fake: Fake.requests: Vec<Request>
+fake: Fake.seat_capabilities: u32
+fake: Fake.surfaces: Vec<Surface>
+fake: Fake.violations: Vec<String>
+fake: Files: fn file(&mut self, bytes: &[u8]) -> Self::Fd
+fake: Files: fn read(&mut self, fd: &Self::Fd, offset: usize, len: usize) -> Vec<u8>
+fake: Files: type Fd
+fake: Request::Ack(u32)
+fake: Request::AppId(String)
+fake: Request::Bind(String, u32)
+fake: Request::CreatePool(i32)
+fake: Request::DestroyWindow
+fake: Request::Detach
+fake: Request::Maximize
+fake: Request::Menu { serial: u32, x: i32, y: i32 }
+fake: Request::MinSize(i32, i32)
+fake: Request::Minimize
+fake: Request::Move { serial: u32 }
+fake: Request::Pong(u32)
+fake: Request::Present { width: u32, height: u32, damage: Vec<Rect> }
+fake: Request::Resize { serial: u32, edges: u32 }
+fake: Request::Title(String)
+fake: Request::Unmaximize
+fake: Surface.mapped: bool
+fake: Surface.screen: Vec<u8>
+fake: Surface.size: (u32, u32)
+fake: enum Request
+fake: struct Fake<S: Files>
+fake: struct Surface
+fake: trait Files
+impl Button
+impl From<Error> for io::Error
+impl From<io::Error> for Error
+impl HitTest
+impl Kind
+impl Rect
+impl fmt::Display for Error
+impl std::error::Error for Error
+impl<'a> Reader<'a>
+impl<P: Platform> Client<P>
+impl<S: Files> Fake<S>
+input: Area::Border(u32)
+input: Area::Caption
+input: Area::Client
+input: Area::Close
+input: Area::Maximize
+input: Area::Minimize
+input: Button::Back
+input: Button::Forward
+input: Button::Left
+input: Button::Middle
+input: Button::Right
+input: HitTest.caption_height: i32
+input: HitTest.regions: Vec<(Rect, Area)>
+input: const MAX_REGIONS: usize
+input: enum Area
+input: enum Button
+input: struct HitTest
+input::edge: const BOTTOM: u32
+input::edge: const LEFT: u32
+input::edge: const RIGHT: u32
+input::edge: const TOP: u32
+mod fake
+mod proto
+mod proto::buffer
+mod proto::compositor
+mod proto::display
+mod proto::keyboard
+mod proto::output
+mod proto::pointer
+mod proto::registry
+mod proto::seat
+mod proto::shm
+mod proto::shm_pool
+mod proto::surface
+mod proto::toplevel
+mod proto::wm_base
+mod proto::xdg_surface
+mod wire
+proto: Kind::Buffer
+proto: Kind::Callback
+proto: Kind::Compositor
+proto: Kind::Display
+proto: Kind::Keyboard
+proto: Kind::Output
+proto: Kind::Pointer
+proto: Kind::Registry
+proto: Kind::Seat
+proto: Kind::Shm
+proto: Kind::ShmPool
+proto: Kind::Surface
+proto: Kind::Toplevel
+proto: Kind::WmBase
+proto: Kind::XdgSurface
+proto: enum Kind
+proto::buffer: const DESTROY: u16
+proto::buffer: const RELEASE: u16
+proto::compositor: const CREATE_SURFACE: u16
+proto::display: const DELETE_ID: u16
+proto::display: const ERROR: u16
+proto::display: const GET_REGISTRY: u16
+proto::display: const SYNC: u16
+proto::keyboard: const ENTER: u16
+proto::keyboard: const FORMAT_XKB_V1: u32
+proto::keyboard: const KEY: u16
+proto::keyboard: const KEYMAP: u16
+proto::keyboard: const LEAVE: u16
+proto::keyboard: const MODIFIERS: u16
+proto::keyboard: const RELEASE: u16
+proto::keyboard: const REPEAT_INFO: u16
+proto::output: const MODE: u16
+proto::output: const MODE_CURRENT: u32
+proto::output: const RELEASE: u16
+proto::pointer: const AXIS: u16
+proto::pointer: const AXIS_DISCRETE: u16
+proto::pointer: const AXIS_SOURCE: u16
+proto::pointer: const AXIS_STOP: u16
+proto::pointer: const AXIS_VALUE120: u16
+proto::pointer: const BUTTON: u16
+proto::pointer: const ENTER: u16
+proto::pointer: const FRAME: u16
+proto::pointer: const LEAVE: u16
+proto::pointer: const MOTION: u16
+proto::pointer: const RELEASE: u16
+proto::registry: const BIND: u16
+proto::registry: const GLOBAL: u16
+proto::registry: const GLOBAL_REMOVE: u16
+proto::seat: const CAPABILITIES: u16
+proto::seat: const GET_KEYBOARD: u16
+proto::seat: const GET_POINTER: u16
+proto::seat: const HAS_KEYBOARD: u32
+proto::seat: const HAS_POINTER: u32
+proto::seat: const RELEASE: u16
+proto::shm: const CREATE_POOL: u16
+proto::shm: const XRGB8888: u32
+proto::shm_pool: const CREATE_BUFFER: u16
+proto::shm_pool: const DESTROY: u16
+proto::surface: const ATTACH: u16
+proto::surface: const COMMIT: u16
+proto::surface: const DAMAGE_BUFFER: u16
+proto::surface: const DESTROY: u16
+proto::surface: const ENTER: u16
+proto::surface: const FRAME: u16
+proto::surface: const LEAVE: u16
+proto::toplevel: const CLOSE: u16
+proto::toplevel: const CONFIGURE: u16
+proto::toplevel: const CONFIGURE_BOUNDS: u16
+proto::toplevel: const DESTROY: u16
+proto::toplevel: const MOVE: u16
+proto::toplevel: const RESIZE: u16
+proto::toplevel: const SET_APP_ID: u16
+proto::toplevel: const SET_MAXIMIZED: u16
+proto::toplevel: const SET_MINIMIZED: u16
+proto::toplevel: const SET_MIN_SIZE: u16
+proto::toplevel: const SET_TITLE: u16
+proto::toplevel: const SHOW_WINDOW_MENU: u16
+proto::toplevel: const STATE_FULLSCREEN: u32
+proto::toplevel: const STATE_MAXIMIZED: u32
+proto::toplevel: const STATE_RESIZING: u32
+proto::toplevel: const UNSET_MAXIMIZED: u16
+proto::wm_base: const GET_XDG_SURFACE: u16
+proto::wm_base: const PING: u16
+proto::wm_base: const PONG: u16
+proto::xdg_surface: const ACK_CONFIGURE: u16
+proto::xdg_surface: const CONFIGURE: u16
+proto::xdg_surface: const DESTROY: u16
+proto::xdg_surface: const GET_TOPLEVEL: u16
+use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Platform}
+use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS}
+use input::{Area, Button, HitTest, MAX_REGIONS, edge}
+use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State}
+window: Attributes.app_id: &'a str
+window: Attributes.min_size: (u32, u32)
+window: Attributes.size: (u32, u32)
+window: Attributes.title: &'a str
+window: Attributes.visible: bool
+window: Info.bounds: Option<(u32, u32)>
+window: Info.configured: bool
+window: Info.floating: (u32, u32)
+window: Info.size: (u32, u32)
+window: Info.state: State
+window: Info.visible: bool
+window: Rect.height: i32
+window: Rect.width: i32
+window: Rect.x: i32
+window: Rect.y: i32
+window: State::Fullscreen
+window: State::Maximized
+window: State::Normal
+window: const MAX_BUFFER_BYTES: usize
+window: const MAX_SIDE: u32
+window: enum State
+window: struct Attributes<'a>
+window: struct Info
+window: struct Rect
+wire: Arg::Array(&'a [u8])
+wire: Arg::Int(i32)
+wire: Arg::Str(&'a str)
+wire: Arg::Uint(u32)
+wire: Header.object: u32
+wire: Header.opcode: u16
+wire: Header.size: usize
+wire: const HEADER: usize
+wire: const MAX_MESSAGE: usize
+wire: enum Arg<'a>
+wire: fn header(bytes: &[u8]) -> Result<Option<Header>, Error>
+wire: fn write(out: &mut Vec<u8>, object: u32, opcode: u16, args: &[Arg<'_>]) -> Result<(), Error>
+wire: struct Header
+wire: struct Reader<'a>

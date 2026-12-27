@@ -19,3 +19,5 @@ pub use shm::{FrozenMemory, Peer, SharedAccess, SharedHandle, SharedMemory};
 pub(crate) use channel::ChildPeer;
 #[cfg(windows)]
 pub(crate) use channel::pipe_pair;
+#[cfg(target_os = "linux")]
+pub(crate) use channel::{STREAM_SEND, receive_stream, send_stream, wait_stream};

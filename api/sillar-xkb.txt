@@ -1,0 +1,61 @@
+# Interfaz publica de sillar-xkb (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Error.line: u32
+Error.what: &'static str
+Keyboard:: fn deadline(&self) -> Option<Instant>
+Keyboard:: fn key(&mut self, code: u32, pressed: bool, now: Instant) -> Option<Stroke>
+Keyboard:: fn mods(&self) -> Mods
+Keyboard:: fn new() -> Keyboard
+Keyboard:: fn release_all(&mut self)
+Keyboard:: fn repeat(&mut self, now: Instant) -> Option<Stroke>
+Keyboard:: fn set_keymap(&mut self, text: &[u8]) -> Result<(), Error>
+Keyboard:: fn set_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32)
+Keyboard:: fn set_repeat(&mut self, rate: i32, delay: i32)
+Keymap:: fn alt(&self) -> u32
+Keymap:: fn base(&self, code: u32, group: u32) -> Sym
+Keymap:: fn logo(&self) -> u32
+Keymap:: fn lookup(&self, code: u32, mods: u32, group: u32) -> Option<Lookup>
+Keymap:: fn modmap(&self, code: u32) -> u32
+Keymap:: fn parse(text: &[u8]) -> Result<Keymap, Error>
+Keymap:: fn repeats(&self, code: u32) -> bool
+Sym:: const NONE: Sym = Sym(0)
+Sym:: fn is_keypad(self) -> bool
+Sym:: fn to_char(self) -> Option<char>
+const MAX_TEXT: usize
+impl Keyboard
+impl Keymap
+impl Sym
+impl fmt::Display for Error
+impl std::error::Error for Error
+keyboard: Mods.alt: bool
+keyboard: Mods.ctrl: bool
+keyboard: Mods.logo: bool
+keyboard: Mods.shift: bool
+keyboard: Stroke.extended: bool
+keyboard: Stroke.mods: Mods
+keyboard: Stroke.pressed: bool
+keyboard: Stroke.repeat: bool
+keyboard: Stroke.scancode: u16
+keyboard: Stroke.text: Option<char>
+keyboard: Stroke.vk: u16
+keyboard: const MAX_RATE: u32
+keyboard: struct Keyboard
+keyboard: struct Mods
+keyboard: struct Stroke
+keymap: Lookup.consumed: u32
+keymap: Lookup.sym: Sym
+keymap: struct Keymap
+keymap: struct Lookup
+keysym: struct Sym(pub u32)
+mask: const CONTROL: u32
+mask: const LOCK: u32
+mask: const MOD1: u32
+mask: const MOD2: u32
+mask: const MOD3: u32
+mask: const MOD4: u32
+mask: const MOD5: u32
+mask: const SHIFT: u32
+mod mask
+struct Error
+use keyboard::{Keyboard, MAX_RATE, Mods, Stroke}
+use keymap::{Keymap, Lookup}
+use keysym::Sym

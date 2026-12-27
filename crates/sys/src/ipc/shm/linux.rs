@@ -154,6 +154,13 @@ impl SharedMemory {
         Ok(SharedMemory { os: Some(file), ptr, len, access: SharedAccess::ReadWrite })
     }
 
+    /// Otro descriptor de una region creada aqui, con sus mismos derechos, para quien no es un hijo y lo
+    /// recibe por su propio protocolo (el compositor de ventanas).
+    pub(crate) fn descriptor(&self) -> io::Result<OwnedFd> {
+        let file = self.os.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "una region recibida no se vuelve a compartir"))?;
+        Ok(file.try_clone()?.into())
+    }
+
     /// El contenido de un archivo entero en solo lectura. Si solo el administrador puede escribirlo,
     /// sus paginas son las de la cache del sistema; si no, se copia: cualquiera podria acortarlo y
     /// matar con `SIGBUS` a quien lo lee.

@@ -1,0 +1,479 @@
+//! El arranque (registro y globales), el reparto de sucesos y lo que no es de una ventana.
+
+use crate::Error;
+use crate::conn::{Connection, DISPLAY, Object, Role};
+use crate::input::{Area, Button, Input};
+use crate::proto::{self, Kind};
+use crate::window::{State, Window};
+use crate::wire::{self, Arg, Reader};
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+
+/// Globales anunciados a la vez.
+pub const MAX_GLOBALS: usize = 512;
+/// Salidas que se siguen; las demas se ignoran.
+pub const MAX_OUTPUTS: usize = 32;
+/// Lo mas que mide un mapa de teclado.
+pub const MAX_KEYMAP: usize = 1 << 20;
+
+/// Lo que pone el sistema operativo.
+pub trait Platform {
+    /// Un descriptor que viaja por el socket.
+    type Fd;
+    /// Memoria compartida con el compositor.
+    type Pool;
+    /// `len` bytes a cero y un descriptor de ellos para el compositor.
+    fn create_pool(&mut self, len: usize) -> io::Result<(Self::Pool, Self::Fd)>;
+    fn write_pool(&mut self, pool: &Self::Pool, offset: usize, data: &[u8]) -> io::Result<()>;
+    /// Los `len` primeros bytes de un archivo regular recibido (nunca un `mmap`: quien lo recorte mataria al
+    /// que lo lee).
+    fn read_file(&mut self, fd: Self::Fd, len: usize) -> io::Result<Vec<u8>>;
+}
+
+/// Lo que el compositor cuenta, ya validado. Las coordenadas son pixeles de la ventana.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Resized {
+        window: u32,
+        width: u32,
+        height: u32,
+        state: State,
+    },
+    /// Hay que pintar: tamano nuevo o [`Client::request_redraw`], al ritmo de los fotogramas.
+    Redraw {
+        window: u32,
+    },
+    Close {
+        window: u32,
+    },
+    Focus {
+        window: u32,
+        focused: bool,
+    },
+    Motion {
+        window: u32,
+        x: i32,
+        y: i32,
+        area: Area,
+    },
+    Leave {
+        window: u32,
+    },
+    Button {
+        window: u32,
+        button: Button,
+        pressed: bool,
+        x: i32,
+        y: i32,
+        area: Area,
+        clicks: u32,
+    },
+    /// En muescas; positivo es arriba y a la derecha.
+    Wheel {
+        window: u32,
+        x: i32,
+        y: i32,
+        dx: f32,
+        dy: f32,
+        precise: bool,
+    },
+    /// El mapa de teclado, tal como llega (texto XKB, quiza con su NUL).
+    Keymap(Vec<u8>),
+    Modifiers {
+        depressed: u32,
+        latched: u32,
+        locked: u32,
+        group: u32,
+    },
+    /// `code` es el de evdev.
+    Key {
+        window: u32,
+        code: u32,
+        pressed: bool,
+    },
+    RepeatInfo {
+        rate: i32,
+        delay: i32,
+    },
+}
+
+/// Un monitor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Output {
+    /// Pixeles del modo en uso; `(0, 0)` mientras no se sepa.
+    pub size: (u32, u32),
+    /// En milesimas de hercio; 0 sin dato.
+    pub refresh_mhz: u32,
+}
+
+pub(crate) struct OutputObject {
+    pub name: u32,
+    pub id: u32,
+    version: u32,
+    pub data: Output,
+}
+
+pub(crate) struct Seat {
+    name: u32,
+    pub id: u32,
+    version: u32,
+    pointer: Option<u32>,
+    keyboard: Option<u32>,
+}
+
+struct Global {
+    name: u32,
+    interface: String,
+    version: u32,
+}
+
+/// Un objeto enlazado: identificador y version.
+pub(crate) type Bound = (u32, u32);
+
+pub struct Client<P: Platform> {
+    pub(crate) conn: Connection<P::Fd>,
+    pub(crate) platform: P,
+    registry: u32,
+    globals: Vec<Global>,
+    pub(crate) compositor: Bound,
+    pub(crate) shm: Bound,
+    pub(crate) wm_base: Bound,
+    pub(crate) seat: Option<Seat>,
+    pub(crate) outputs: Vec<OutputObject>,
+    ready: bool,
+    broken: bool,
+    pub(crate) windows: BTreeMap<u32, Window<P::Pool>>,
+    pub(crate) next_window: u32,
+    pub(crate) events: VecDeque<Event>,
+    pub(crate) input: Input,
+}
+
+impl<P: Platform> Client<P> {
+    /// Deja pedidos el registro y la primera ida y vuelta.
+    pub fn new(platform: P) -> Result<Client<P>, Error> {
+        let mut conn = Connection::new();
+        let registry = conn.create(Kind::Registry, 1, Role::None)?;
+        conn.request(DISPLAY, proto::display::GET_REGISTRY, &[Arg::Uint(registry)])?;
+        let mut client = Client {
+            conn,
+            platform,
+            registry,
+            globals: Vec::new(),
+            compositor: (0, 0),
+            shm: (0, 0),
+            wm_base: (0, 0),
+            seat: None,
+            outputs: Vec::new(),
+            ready: false,
+            broken: false,
+            windows: BTreeMap::new(),
+            next_window: 1,
+            events: VecDeque::new(),
+            input: Input::default(),
+        };
+        client.sync(0)?;
+        Ok(client)
+    }
+
+    /// Los globales estan enlazados y ya se pueden crear ventanas.
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+
+    /// La conexion se ha roto: ya no se procesa ni se pide nada.
+    pub fn broken(&self) -> bool {
+        self.broken
+    }
+
+    /// Procesa lo llegado. Un error rompe la conexion para siempre.
+    pub fn receive(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = P::Fd>) -> Result<(), Error> {
+        self.alive()?;
+        let done = self.conn.push_input(bytes, fds).and_then(|()| self.dispatch());
+        self.broken |= done.is_err();
+        done
+    }
+
+    /// Los bytes y descriptores que faltan por enviar.
+    pub fn output(&self) -> (&[u8], &[P::Fd]) {
+        self.conn.output()
+    }
+
+    pub fn sent(&mut self, bytes: usize, fds: usize) {
+        self.conn.sent(bytes, fds);
+    }
+
+    pub fn poll_event(&mut self) -> Option<Event> {
+        let event = self.events.pop_front()?;
+        if let Event::Redraw { window } = event
+            && let Some(w) = self.windows.get_mut(&window)
+        {
+            w.redraw_queued = false;
+        }
+        Some(event)
+    }
+
+    /// Objetos del protocolo vivos o a la espera de `delete_id` (para las pruebas de topes).
+    pub fn object_count(&self) -> usize {
+        self.conn.objects()
+    }
+
+    pub(crate) fn alive(&self) -> Result<(), Error> {
+        if self.broken { Err(Error::Protocol("la conexion ya esta rota")) } else { Ok(()) }
+    }
+
+    fn sync(&mut self, round: u8) -> Result<(), Error> {
+        let callback = self.conn.create(Kind::Callback, 1, Role::Sync(round))?;
+        self.conn.request(DISPLAY, proto::display::SYNC, &[Arg::Uint(callback)])
+    }
+
+    fn dispatch(&mut self) -> Result<(), Error> {
+        let input = std::mem::take(&mut self.conn.input);
+        let mut at = 0;
+        let result = loop {
+            let head = match wire::header(&input[at..]) {
+                Ok(Some(head)) if input.len() - at >= head.size => head,
+                Ok(_) => break Ok(()),
+                Err(e) => break Err(e),
+            };
+            let body = &input[at + wire::HEADER..at + head.size];
+            at += head.size;
+            if let Err(e) = self.message(head.object, head.opcode, body) {
+                break Err(e);
+            }
+        };
+        // Lo que aun no esta entero.
+        self.conn.input.extend_from_slice(&input[at..]);
+        result
+    }
+
+    fn message(&mut self, id: u32, opcode: u16, body: &[u8]) -> Result<(), Error> {
+        let object = self.conn.object(id).ok_or(Error::Protocol("suceso de un objeto desconocido"))?;
+        if opcode >= object.kind.events(object.version) {
+            return Err(Error::Protocol("suceso desconocido"));
+        }
+        if object.dead {
+            // El descriptor llega igual: hay que recogerlo para no desordenar los siguientes.
+            if object.kind == Kind::Keyboard && opcode == proto::keyboard::KEYMAP {
+                drop(self.conn.take_fd()?);
+            }
+            return Ok(());
+        }
+        let mut args = Reader::new(body);
+        let r = &mut args;
+        match object.kind {
+            Kind::Display => self.on_display(opcode, r)?,
+            Kind::Registry => self.on_registry(opcode, r)?,
+            Kind::Callback => self.on_callback(id, object, r)?,
+            // Los formatos: XRGB8888 es obligatorio en todo compositor.
+            Kind::Shm => {
+                r.uint()?;
+            }
+            Kind::WmBase => {
+                let serial = r.uint()?;
+                self.conn.request(id, proto::wm_base::PONG, &[Arg::Uint(serial)])?;
+            }
+            Kind::Seat => self.on_seat(opcode, r)?,
+            Kind::Pointer => self.on_pointer(opcode, r)?,
+            Kind::Keyboard => self.on_keyboard(opcode, r)?,
+            Kind::Output => self.on_output(object, opcode, r)?,
+            Kind::Buffer => self.on_release(object)?,
+            Kind::Surface => self.on_surface(object, opcode, r)?,
+            Kind::XdgSurface => self.on_xdg_surface(object, r)?,
+            Kind::Toplevel => self.on_toplevel(object, opcode, r)?,
+            Kind::Compositor | Kind::ShmPool => return Err(Error::Protocol("suceso desconocido")),
+        }
+        args.end()
+    }
+
+    fn on_display(&mut self, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        if opcode == proto::display::ERROR {
+            let (object, code, message) = (r.uint()?, r.uint()?, r.string()?);
+            return Err(Error::Server { object, code, message: message.chars().take(200).collect() });
+        }
+        self.conn.deleted(r.uint()?)
+    }
+
+    fn on_registry(&mut self, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        let name = r.uint()?;
+        if opcode == proto::registry::GLOBAL_REMOVE {
+            return self.removed(name);
+        }
+        let (interface, version) = (r.string()?, r.uint()?);
+        if self.globals.len() >= MAX_GLOBALS {
+            return Err(Error::Protocol("demasiados globales"));
+        }
+        self.globals.push(Global { name, interface: interface.to_string(), version });
+        // Lo que se enchufa despues del arranque.
+        if self.ready {
+            match interface {
+                "wl_output" => self.bind_output(name, version)?,
+                "wl_seat" if self.seat.is_none() && version >= 5 => self.bind_seat(name, version)?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn removed(&mut self, name: u32) -> Result<(), Error> {
+        self.globals.retain(|g| g.name != name);
+        if self.seat.as_ref().is_some_and(|s| s.name == name) {
+            self.set_capabilities(0)?;
+            if let Some(seat) = self.seat.take() {
+                self.conn.request(seat.id, proto::seat::RELEASE, &[])?;
+                self.conn.retire(seat.id);
+            }
+        }
+        if let Some(i) = self.outputs.iter().position(|o| o.name == name) {
+            let out = self.outputs.remove(i);
+            if out.version >= 3 {
+                self.conn.request(out.id, proto::output::RELEASE, &[])?;
+            }
+            self.conn.retire(out.id);
+        }
+        Ok(())
+    }
+
+    /// Enlaza el global `name` con la interfaz y version dadas.
+    fn bind(&mut self, name: u32, interface: &str, kind: Kind, version: u32) -> Result<u32, Error> {
+        let id = self.conn.create(kind, version, Role::Global(name))?;
+        let args = [Arg::Uint(name), Arg::Str(interface), Arg::Uint(version), Arg::Uint(id)];
+        self.conn.request(self.registry, proto::registry::BIND, &args)?;
+        Ok(id)
+    }
+
+    fn require(&mut self, interface: &str, kind: Kind, min: u32, max: u32, missing: &'static str) -> Result<(u32, Bound), Error> {
+        let global = self.globals.iter().find(|g| g.interface == interface && g.version >= min);
+        let (name, version) = global.map(|g| (g.name, g.version.min(max))).ok_or(Error::Unsupported(missing))?;
+        Ok((name, (self.bind(name, interface, kind, version)?, version)))
+    }
+
+    fn bind_globals(&mut self) -> Result<(), Error> {
+        self.compositor = self.require("wl_compositor", Kind::Compositor, 4, 6, "falta wl_compositor 4")?.1;
+        self.shm = self.require("wl_shm", Kind::Shm, 1, 1, "falta wl_shm")?.1;
+        self.wm_base = self.require("xdg_wm_base", Kind::WmBase, 2, 6, "falta xdg_wm_base 2")?.1;
+        let (name, (id, version)) = self.require("wl_seat", Kind::Seat, 5, 8, "falta wl_seat 5")?;
+        self.seat = Some(Seat { name, id, version, pointer: None, keyboard: None });
+        let outputs: Vec<(u32, u32)> = self.globals.iter().filter(|g| g.interface == "wl_output").map(|g| (g.name, g.version)).collect();
+        for (name, version) in outputs {
+            self.bind_output(name, version)?;
+        }
+        Ok(())
+    }
+
+    fn bind_seat(&mut self, name: u32, version: u32) -> Result<(), Error> {
+        let version = version.min(8);
+        let id = self.bind(name, "wl_seat", Kind::Seat, version)?;
+        self.seat = Some(Seat { name, id, version, pointer: None, keyboard: None });
+        Ok(())
+    }
+
+    fn bind_output(&mut self, name: u32, version: u32) -> Result<(), Error> {
+        if self.outputs.len() >= MAX_OUTPUTS {
+            return Ok(());
+        }
+        let version = version.min(4);
+        let id = self.bind(name, "wl_output", Kind::Output, version)?;
+        self.outputs.push(OutputObject { name, id, version, data: Output::default() });
+        Ok(())
+    }
+
+    fn on_callback(&mut self, id: u32, object: Object, r: &mut Reader<'_>) -> Result<(), Error> {
+        r.uint()?;
+        self.conn.retire(id);
+        match object.role {
+            Role::Sync(0) => {
+                self.bind_globals()?;
+                self.sync(1)
+            }
+            Role::Sync(_) => {
+                self.ready = true;
+                Ok(())
+            }
+            Role::Window(window) => {
+                self.on_frame(window, id);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn on_seat(&mut self, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        if opcode == proto::seat::CAPABILITIES {
+            let capabilities = r.uint()?;
+            self.set_capabilities(capabilities)
+        } else {
+            r.string().map(drop)
+        }
+    }
+
+    fn set_capabilities(&mut self, capabilities: u32) -> Result<(), Error> {
+        let Some(seat) = &mut self.seat else { return Ok(()) };
+        let (id, version) = (seat.id, seat.version);
+        match (capabilities & proto::seat::HAS_POINTER != 0, seat.pointer) {
+            (true, None) => {
+                let pointer = self.conn.create(Kind::Pointer, version, Role::None)?;
+                seat.pointer = Some(pointer);
+                self.conn.request(id, proto::seat::GET_POINTER, &[Arg::Uint(pointer)])?;
+            }
+            (false, Some(pointer)) => {
+                seat.pointer = None;
+                self.conn.request(pointer, proto::pointer::RELEASE, &[])?;
+                self.conn.retire(pointer);
+                self.pointer_gone();
+            }
+            _ => {}
+        }
+        let Some(seat) = &mut self.seat else { return Ok(()) };
+        match (capabilities & proto::seat::HAS_KEYBOARD != 0, seat.keyboard) {
+            (true, None) => {
+                let keyboard = self.conn.create(Kind::Keyboard, version, Role::None)?;
+                seat.keyboard = Some(keyboard);
+                self.conn.request(id, proto::seat::GET_KEYBOARD, &[Arg::Uint(keyboard)])?;
+            }
+            (false, Some(keyboard)) => {
+                seat.keyboard = None;
+                self.conn.request(keyboard, proto::keyboard::RELEASE, &[])?;
+                self.conn.retire(keyboard);
+                self.keyboard_gone();
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn on_output(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        let Role::Global(name) = object.role else { return Ok(()) };
+        match opcode {
+            // geometry
+            0 => {
+                for _ in 0..5 {
+                    r.int()?;
+                }
+                r.string()?;
+                r.string()?;
+                r.int()?;
+            }
+            proto::output::MODE => {
+                let (flags, width, height, refresh) = (r.uint()?, r.int()?, r.int()?, r.int()?);
+                let side = |v: i32| u32::try_from(v).ok().filter(|v| (1..=65_535).contains(v));
+                if flags & proto::output::MODE_CURRENT != 0
+                    && let (Some(width), Some(height)) = (side(width), side(height))
+                    && let Some(out) = self.outputs.iter_mut().find(|o| o.name == name)
+                {
+                    out.data = Output { size: (width, height), refresh_mhz: u32::try_from(refresh).unwrap_or(0) };
+                }
+            }
+            // done
+            2 => {}
+            // scale
+            3 => {
+                r.int()?;
+            }
+            // name, description
+            _ => {
+                r.string()?;
+            }
+        }
+        Ok(())
+    }
+}

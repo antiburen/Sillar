@@ -204,7 +204,7 @@ impl Pipe {
     pub(super) fn read(&self, w: &mut Waiter, buf: &mut [u8], timeout: Option<Duration>) -> Result<usize, IpcError> {
         let child = matches!(self.end, End::Child(_));
         let mut cut = false;
-        let r = self.retry(libc::POLLIN, timeout, |fd| receive(fd, buf, child.then_some(&mut w.arrived), &mut cut));
+        let r = self.retry(libc::POLLIN, timeout, |fd| receive::<CONTROL>(fd, buf, child.then_some(&mut w.arrived), &mut cut));
         if cut {
             return Err(self.cut(if child { "mas descriptores de los que caben" } else { "un hijo ha mandado descriptores" }));
         }
@@ -228,15 +228,8 @@ impl Pipe {
         let End::Browser(outbox) = &self.end else { return Ok(()) };
         for batch in outbox.take().chunks(BATCH) {
             let mut frame = (DESCRIPTORS | (batch.len() * 8) as u32).to_le_bytes().to_vec();
-            let mut control = [0u64; CONTROL];
-            // `struct cmsghdr`: longitud (8 bytes), nivel y tipo (4 y 4), y detras los descriptores.
-            control[0] = (16 + 4 * batch.len()) as u64;
-            control[1] = libc::SOL_SOCKET as u64 | (libc::SCM_RIGHTS as u64) << 32;
-            for (i, (token, fd)) in batch.iter().enumerate() {
-                frame.extend_from_slice(&token.to_le_bytes());
-                control[2 + i / 2] |= u64::from(fd.as_raw_fd() as u32) << (32 * (i % 2));
-            }
-            let used = 16 + (4 * batch.len()).next_multiple_of(8);
+            batch.iter().for_each(|(token, _)| frame.extend_from_slice(&token.to_le_bytes()));
+            let (control, used) = rights(batch.iter().map(|(_, fd)| fd.as_raw_fd()));
             let sent = self.retry(libc::POLLOUT, timeout, |fd| send_descriptors(fd, &frame, &control, used));
             let mut done = sent.map_err(|e| self.failed(e))?;
             // Los descriptores van con el primer byte; lo que falte, como datos.
@@ -288,9 +281,9 @@ impl Pipe {
 /// `recvmsg` sin bloquear. Con `arrived`, con sitio para los descriptores, que se apuntan todos ahi
 /// (lo que sobre se cierra al soltarlos). Sin el, sin bufer de control: el nucleo no instala ninguno.
 /// `cut`: venian descriptores que no han cabido.
-fn receive(fd: i32, buf: &mut [u8], arrived: Option<&mut Vec<OwnedFd>>, cut: &mut bool) -> isize {
+fn receive<const WORDS: usize>(fd: i32, buf: &mut [u8], arrived: Option<&mut Vec<OwnedFd>>, cut: &mut bool) -> isize {
     let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
-    let mut control = [0u64; CONTROL];
+    let mut control = [0u64; WORDS];
     let mut msg = libc::msghdr { msg_iov: &mut iov, msg_iovlen: 1, ..libc::msghdr::default() };
     if arrived.is_some() {
         msg.msg_control = control.as_mut_ptr().cast();
@@ -305,7 +298,7 @@ fn receive(fd: i32, buf: &mut [u8], arrived: Option<&mut Vec<OwnedFd>>, cut: &mu
     let Some(arrived) = arrived else { return n };
     // Todas las cabeceras y todos los descriptores de cada una: el relleno del bufer puede dejar
     // entrar mas de los que se pidieron.
-    let words = (msg.msg_controllen / 8).min(CONTROL);
+    let words = (msg.msg_controllen / 8).min(WORDS);
     let mut at = 0;
     while at + 2 <= words {
         let len = control[at] as usize;
@@ -324,6 +317,22 @@ fn receive(fd: i32, buf: &mut [u8], arrived: Option<&mut Vec<OwnedFd>>, cut: &mu
     n
 }
 
+/// El bufer de control que lleva estos descriptores (hasta [`BATCH`]) y lo que ocupa.
+fn rights(fds: impl ExactSizeIterator<Item = i32>) -> ([u64; CONTROL], usize) {
+    let mut control = [0u64; CONTROL];
+    let n = fds.len().min(BATCH);
+    if n == 0 {
+        return (control, 0);
+    }
+    // `struct cmsghdr`: longitud (8 bytes), nivel y tipo (4 y 4), y detras los descriptores.
+    control[0] = (16 + 4 * n) as u64;
+    control[1] = libc::SOL_SOCKET as u64 | (libc::SCM_RIGHTS as u64) << 32;
+    for (i, fd) in fds.take(n).enumerate() {
+        control[2 + i / 2] |= u64::from(fd as u32) << (32 * (i % 2));
+    }
+    (control, 16 + (4 * n).next_multiple_of(8))
+}
+
 fn send_descriptors(fd: i32, data: &[u8], control: &[u64; CONTROL], used: usize) -> isize {
     // `sendmsg` no escribe en los buferes: los punteros mutables solo satisfacen la estructura.
     let mut iov = libc::iovec { iov_base: data.as_ptr().cast_mut().cast(), iov_len: data.len() };
@@ -336,4 +345,45 @@ fn send_descriptors(fd: i32, data: &[u8], control: &[u64; CONTROL], used: usize)
     };
     // SAFETY: `msg` apunta a datos y control que viven durante la llamada.
     unsafe { libc::sendmsg(fd, &msg, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL) }
+}
+
+// Lo que necesita un protocolo ajeno sobre un socket de flujo (el del compositor): bytes y descriptores
+// en los dos sentidos, sin tramas, y una espera sobre ese socket y el aviso de despertar.
+
+/// Descriptores que se mandan de una vez, como mucho.
+pub(crate) const STREAM_SEND: usize = BATCH;
+/// Sitio para los de una lectura: el otro extremo puede juntar mas de los que aqui se mandan.
+const STREAM_CONTROL: usize = 2 + 32 / 2;
+
+/// Escribe sin esperar. Los descriptores (hasta [`STREAM_SEND`]) van con el primer byte.
+pub(crate) fn send_stream(socket: &UnixStream, data: &[u8], fds: &[OwnedFd]) -> io::Result<usize> {
+    let (control, used) = rights(fds.iter().map(AsRawFd::as_raw_fd));
+    usize::try_from(send_descriptors(socket.as_raw_fd(), data, &control, used)).map_err(|_| io::Error::last_os_error())
+}
+
+/// Lee sin esperar y apunta en `arrived` los descriptores que vengan. Si no han cabido todos, es un error.
+pub(crate) fn receive_stream(socket: &UnixStream, buf: &mut [u8], arrived: &mut Vec<OwnedFd>) -> io::Result<usize> {
+    let mut cut = false;
+    let n = receive::<STREAM_CONTROL>(socket.as_raw_fd(), buf, Some(arrived), &mut cut);
+    let n = usize::try_from(n).map_err(|_| io::Error::last_os_error())?;
+    if cut {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "han llegado mas descriptores de los que caben"));
+    }
+    Ok(n)
+}
+
+/// Espera a que haya algo que leer en `socket` o en `wake`, a que `socket` admita escritura (si `write`)
+/// o a que pase `timeout`. Dice que: (leer, escribir, despertar). Un corte cuenta como algo que leer.
+pub(crate) fn wait_stream(socket: &UnixStream, write: bool, wake: &UnixStream, timeout: Option<Duration>) -> io::Result<(bool, bool, bool)> {
+    let ms = timeout.map_or(-1, |t| i32::try_from(t.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));
+    let events = if write { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN };
+    let mut fds = [libc::pollfd { fd: socket.as_raw_fd(), events, revents: 0 }, libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+    // SAFETY: dos elementos escribibles; los descriptores viven mientras duran los prestamos.
+    match libc::check(unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) }) {
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok((false, false, false)),
+        Err(e) => return Err(e),
+    }
+    let [socket, wake] = fds.map(|f| f.revents);
+    Ok((socket & !libc::POLLOUT != 0, socket & libc::POLLOUT != 0, wake != 0))
 }

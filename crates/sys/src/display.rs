@@ -1,0 +1,315 @@
+//! El lado del compositor de las ventanas de Linux: su socket, lo que el sistema pone al cliente de Wayland
+//! (`sillar_wayland`: memoria compartida y lectura del mapa de teclado), los pasos del bucle y la traduccion de
+//! lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
+
+use crate::ipc::{self, SharedMemory};
+use crate::window::{Event, HitArea, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
+use sillar_wayland::{self as wl, Client, Platform};
+use sillar_xkb::{Keyboard, Stroke};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// Lo que se espera al compositor al conectar y al crear una ventana.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
+/// Bytes de una lectura y lecturas seguidas como mucho: un compositor que no calle no deja sin turno al resto.
+const CHUNK: usize = 4096;
+const READS: usize = 64;
+
+pub(crate) struct System;
+
+impl Platform for System {
+    type Fd = OwnedFd;
+    type Pool = SharedMemory;
+
+    fn create_pool(&mut self, len: usize) -> io::Result<(SharedMemory, OwnedFd)> {
+        let memory = SharedMemory::create(len)?;
+        let fd = memory.descriptor()?;
+        Ok((memory, fd))
+    }
+
+    fn write_pool(&mut self, pool: &SharedMemory, offset: usize, data: &[u8]) -> io::Result<()> {
+        pool.write(offset, data)
+    }
+
+    fn read_file(&mut self, fd: OwnedFd, len: usize) -> io::Result<Vec<u8>> {
+        let file = File::from(fd);
+        // Con `pread` sobre un archivo: ni una tuberia puede dejar esperando ni un recorte mata al lector.
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "el mapa de teclado no es un archivo"));
+        }
+        let mut bytes = vec![0; len];
+        file.read_exact_at(&mut bytes, 0)?;
+        Ok(bytes)
+    }
+}
+
+/// El socket que dicen `WAYLAND_DISPLAY` (por defecto `wayland-0`) y `XDG_RUNTIME_DIR`.
+pub(crate) fn connect() -> io::Result<UnixStream> {
+    connect_with(|name| std::env::var_os(name))
+}
+
+pub(crate) fn connect_with(env: impl Fn(&str) -> Option<OsString>) -> io::Result<UnixStream> {
+    let missing = |why: String| io::Error::new(io::ErrorKind::Unsupported, format!("sin compositor de Wayland: {why}"));
+    let mut path = PathBuf::from(env("WAYLAND_DISPLAY").filter(|v| !v.is_empty()).unwrap_or_else(|| "wayland-0".into()));
+    if !path.is_absolute() {
+        let dir = env("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute());
+        path = dir.ok_or_else(|| missing("no hay XDG_RUNTIME_DIR".into()))?.join(path);
+    }
+    UnixStream::connect(&path).map_err(|e| missing(e.to_string()))
+}
+
+/// Manda lo que quepa sin esperar. `true`: queda algo.
+fn flush(socket: &UnixStream, client: &RefCell<Client<System>>) -> io::Result<bool> {
+    let mut client = client.borrow_mut();
+    loop {
+        let (bytes, fds) = client.output();
+        if bytes.is_empty() {
+            return Ok(false);
+        }
+        let count = fds.len().min(ipc::STREAM_SEND);
+        // Con mas descriptores de los que caben, poco texto por envio: ninguno puede llegar despues del
+        // mensaje que lo usa.
+        let len = if count < fds.len() { bytes.len().min(16) } else { bytes.len() };
+        match ipc::send_stream(socket, &bytes[..len], &fds[..count]) {
+            Ok(sent) => client.sent(sent, count),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Lee lo que haya y se lo da al cliente. Un corte del compositor es un error, despues de atender lo que
+/// dejo dicho.
+fn read(socket: &UnixStream, client: &RefCell<Client<System>>) -> io::Result<()> {
+    let mut buf = [0; CHUNK];
+    for _ in 0..READS {
+        let mut fds = Vec::new();
+        match ipc::receive_stream(socket, &mut buf, &mut fds) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::BrokenPipe, "el compositor ha cerrado la conexion")),
+            Ok(n) => client.borrow_mut().receive(&buf[..n], fds)?,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// El aviso de despertar: un byte en un socket propio, y solo uno sin atender.
+pub(crate) struct Wake {
+    pub(crate) write: UnixStream,
+    pub(crate) pending: AtomicBool,
+    pub(crate) alive: AtomicBool,
+}
+
+pub(crate) struct Timer {
+    pub(crate) id: usize,
+    pub(crate) interval: Duration,
+    pub(crate) due: Instant,
+}
+
+/// Lo que comparten el bucle y sus ventanas. Ningun prestamo sigue abierto al llamar al manejador ni a quien
+/// pinta: desde ellos se puede usar cualquier metodo.
+pub(crate) struct Shared {
+    pub(crate) socket: UnixStream,
+    pub(crate) client: RefCell<wl::Client<System>>,
+    pub(crate) keyboard: RefCell<Keyboard>,
+    pub(crate) queue: RefCell<VecDeque<Event>>,
+    pub(crate) timers: RefCell<Vec<Timer>>,
+    pub(crate) next_timer: Cell<usize>,
+    /// La ventana con el teclado.
+    pub(crate) focus: Cell<Option<u32>>,
+    pub(crate) wake: Arc<Wake>,
+    pub(crate) woken: UnixStream,
+    pub(crate) quit: Cell<bool>,
+    pub(crate) running: Cell<bool>,
+}
+
+impl Shared {
+    pub(crate) fn connect(socket: UnixStream) -> io::Result<Shared> {
+        let (woken, write) = UnixStream::pair()?;
+        woken.set_nonblocking(true)?;
+        write.set_nonblocking(true)?;
+        let shared = Shared {
+            socket,
+            client: RefCell::new(wl::Client::new(System)?),
+            keyboard: RefCell::new(Keyboard::new()),
+            queue: RefCell::default(),
+            timers: RefCell::default(),
+            next_timer: Cell::new(1),
+            focus: Cell::new(None),
+            wake: Arc::new(Wake { write, pending: AtomicBool::new(false), alive: AtomicBool::new(true) }),
+            woken,
+            quit: Cell::new(false),
+            running: Cell::new(false),
+        };
+        let deadline = Instant::now() + PATIENCE;
+        while !shared.client.borrow().ready() {
+            shared.wait_for(deadline)?;
+        }
+        Ok(shared)
+    }
+
+    /// Manda lo que quepa sin esperar.
+    pub(crate) fn flush(&self) -> io::Result<()> {
+        flush(&self.socket, &self.client).map(drop)
+    }
+
+    /// Un paso esperando algo concreto del compositor, con un plazo por si no contesta.
+    pub(crate) fn wait_for(&self, deadline: Instant) -> io::Result<()> {
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "el compositor de Wayland no contesta"));
+        }
+        self.step(true, Some(deadline))
+    }
+
+    /// Manda lo pendiente, espera (con `block`, hasta el primer plazo), lee y deja en la cola lo que haya.
+    pub(crate) fn step(&self, block: bool, limit: Option<Instant>) -> io::Result<()> {
+        self.translate();
+        if self.client.borrow().broken() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "la conexion con el compositor esta rota"));
+        }
+        let pending = match flush(&self.socket, &self.client) {
+            Ok(pending) => pending,
+            // Antes de cortar el compositor suele decir por que.
+            Err(e) => return read(&self.socket, &self.client).and(Err(e)),
+        };
+        let due = self.timers.borrow().iter().map(|t| t.due).chain(self.keyboard.borrow().deadline()).chain(limit).min();
+        let idle = block && (limit.is_some() || self.queue.borrow().is_empty());
+        let timeout = if idle { due.map(|d| d.saturating_duration_since(Instant::now())) } else { Some(Duration::ZERO) };
+        let (readable, _, woken) = ipc::wait_stream(&self.socket, pending, &self.woken, timeout)?;
+        if readable {
+            read(&self.socket, &self.client)?;
+            self.translate();
+        }
+        if woken {
+            let mut bytes = [0; 8];
+            while matches!((&self.woken).read(&mut bytes), Ok(n) if n > 0) {}
+            // Primero se vacia y luego se baja la marca: un `wake` entre medias queda cubierto por este.
+            if self.wake.pending.swap(false, Ordering::AcqRel) {
+                self.queue.borrow_mut().push_back(Event::Wake);
+            }
+        }
+        self.expire(Instant::now());
+        flush(&self.socket, &self.client)?;
+        Ok(())
+    }
+
+    /// Temporizadores y repeticion de tecla que ya tocan.
+    fn expire(&self, now: Instant) {
+        for t in self.timers.borrow_mut().iter_mut().filter(|t| t.due <= now) {
+            self.queue.borrow_mut().push_back(Event::Timer(TimerId(t.id)));
+            // Tras un paron no se recuperan los perdidos.
+            t.due = (t.due + t.interval).max(now);
+        }
+        let repeated = self.keyboard.borrow_mut().repeat(now);
+        if let (Some(stroke), Some(window)) = (repeated, self.focus.get()) {
+            self.typed(window, stroke);
+        }
+    }
+
+    fn emit(&self, window: u32, event: WindowEvent) {
+        self.queue.borrow_mut().push_back(Event::Window { id: WindowId(window as usize), event });
+    }
+
+    fn mods(&self) -> Modifiers {
+        let m = self.keyboard.borrow().mods();
+        Modifiers { shift: m.shift, ctrl: m.ctrl, alt: m.alt, win: m.logo }
+    }
+
+    fn typed(&self, window: u32, s: Stroke) {
+        let mods = Modifiers { shift: s.mods.shift, ctrl: s.mods.ctrl, alt: s.mods.alt, win: s.mods.logo };
+        self.emit(window, WindowEvent::Key(KeyEvent { key: s.vk, scancode: s.scancode, extended: s.extended, pressed: s.pressed, repeat: s.repeat, mods }));
+        if let Some(c) = s.text {
+            self.emit(window, WindowEvent::Text(c.to_string()));
+        }
+    }
+
+    /// Lo que ha contado el cliente, a la cola de eventos.
+    pub(crate) fn translate(&self) {
+        loop {
+            let Some(event) = self.client.borrow_mut().poll_event() else { return };
+            match event {
+                wl::Event::Resized { window, width, height, state } => self.emit(window, WindowEvent::Resized { width, height, state: size_state(state) }),
+                wl::Event::Redraw { window } => self.emit(window, WindowEvent::RedrawRequested),
+                wl::Event::Close { window } => self.emit(window, WindowEvent::CloseRequested),
+                wl::Event::Focus { window, focused } => {
+                    if focused {
+                        self.focus.set(Some(window));
+                    } else {
+                        self.focus.set(None);
+                        self.keyboard.borrow_mut().release_all();
+                    }
+                    self.emit(window, WindowEvent::Activated(focused));
+                    self.emit(window, WindowEvent::Focused(focused));
+                }
+                wl::Event::Motion { window, x, y, area } => self.emit(window, WindowEvent::MouseMove { x, y, area: hit_area(area), mods: self.mods() }),
+                wl::Event::Leave { window } => self.emit(window, WindowEvent::MouseLeave),
+                wl::Event::Button { window, button, pressed, x, y, area, clicks } => {
+                    let button = match button {
+                        wl::Button::Left => MouseButton::Left,
+                        wl::Button::Right => MouseButton::Right,
+                        wl::Button::Middle => MouseButton::Middle,
+                        wl::Button::Back => MouseButton::Back,
+                        wl::Button::Forward => MouseButton::Forward,
+                    };
+                    let (area, mods) = (hit_area(area), self.mods());
+                    let event =
+                        if pressed { WindowEvent::MouseDown { button, x, y, area, clicks, mods } } else { WindowEvent::MouseUp { button, x, y, area, mods } };
+                    self.emit(window, event);
+                }
+                wl::Event::Wheel { window, x, y, dx, dy, precise } => {
+                    self.emit(window, WindowEvent::Wheel { x, y, delta_x: dx, delta_y: dy, precise, mods: self.mods() })
+                }
+                wl::Event::Keymap(text) => {
+                    // Sin mapa no hay teclas; el resto de la ventana sigue valiendo.
+                    if let Err(e) = self.keyboard.borrow_mut().set_keymap(&text) {
+                        eprintln!("mapa de teclado que no se puede leer (linea {}: {}): no habra teclas", e.line, e.what);
+                    }
+                }
+                wl::Event::Modifiers { depressed, latched, locked, group } => self.keyboard.borrow_mut().set_modifiers(depressed, latched, locked, group),
+                wl::Event::Key { window, code, pressed } => {
+                    let stroke = self.keyboard.borrow_mut().key(code, pressed, Instant::now());
+                    if let Some(stroke) = stroke {
+                        self.typed(window, stroke);
+                    }
+                }
+                wl::Event::RepeatInfo { rate, delay } => self.keyboard.borrow_mut().set_repeat(rate, delay),
+            }
+        }
+    }
+}
+
+pub(crate) fn size_state(state: wl::State) -> SizeState {
+    match state {
+        wl::State::Normal => SizeState::Normal,
+        wl::State::Maximized => SizeState::Maximized,
+        wl::State::Fullscreen => SizeState::Fullscreen,
+    }
+}
+
+fn hit_area(area: wl::Area) -> HitArea {
+    match area {
+        wl::Area::Client => HitArea::Client,
+        wl::Area::Caption => HitArea::Caption,
+        wl::Area::Minimize => HitArea::Minimize,
+        wl::Area::Maximize => HitArea::Maximize,
+        wl::Area::Close => HitArea::Close,
+        wl::Area::Border(_) => HitArea::Border,
+    }
+}
+
+pub(crate) fn region(rect: &Rect) -> wl::Rect {
+    wl::Rect::new(rect.x, rect.y, rect.width, rect.height)
+}

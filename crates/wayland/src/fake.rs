@@ -1,0 +1,603 @@
+//! Compositor de mentira para las pruebas: el otro extremo del cable, sin hilos ni relojes. Contesta al
+//! arranque como uno de verdad, manda lo que el guion diga y apunta en [`Fake::violations`] lo que el cliente
+//! haga mal. La «pantalla» de cada superficie solo se actualiza en las zonas danadas, como la de un compositor:
+//! un dano que se quede corto la deja distinta de la sombra.
+//!
+//! Comparte el codec con el cliente, asi que este se prueba ademas con vectores escritos a mano.
+
+use crate::proto::{self, toplevel};
+use crate::wire::{self, Arg, Reader};
+use crate::{Error, Rect};
+use std::collections::{HashMap, VecDeque};
+
+/// Los descriptores del compositor: como fabrica un archivo para el cliente y como lee su memoria.
+pub trait Files {
+    type Fd;
+    /// Un archivo regular con `bytes`.
+    fn file(&mut self, bytes: &[u8]) -> Self::Fd;
+    /// `len` bytes desde `offset` de una memoria que mando el cliente.
+    fn read(&mut self, fd: &Self::Fd, offset: usize, len: usize) -> Vec<u8>;
+}
+
+/// Lo que el cliente ha pedido y a las pruebas les interesa.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Bind(String, u32),
+    Title(String),
+    AppId(String),
+    MinSize(i32, i32),
+    Maximize,
+    Unmaximize,
+    Minimize,
+    Move {
+        serial: u32,
+    },
+    Resize {
+        serial: u32,
+        edges: u32,
+    },
+    Menu {
+        serial: u32,
+        x: i32,
+        y: i32,
+    },
+    Ack(u32),
+    Pong(u32),
+    CreatePool(i32),
+    /// Un `commit` con bufer nuevo: tamano y zonas danadas.
+    Present {
+        width: u32,
+        height: u32,
+        damage: Vec<Rect>,
+    },
+    Detach,
+    DestroyWindow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Object {
+    Display,
+    Registry,
+    Callback,
+    Compositor,
+    Shm,
+    Pool,
+    Buffer,
+    Surface(usize),
+    Seat,
+    Pointer,
+    Keyboard,
+    Output,
+    WmBase,
+    XdgSurface(usize),
+    Toplevel(usize),
+}
+
+#[derive(Clone, Copy)]
+struct Buffer {
+    pool: u32,
+    offset: usize,
+    width: u32,
+    height: u32,
+}
+
+/// Una superficie, en el orden en que se crearon.
+#[derive(Default)]
+pub struct Surface {
+    id: u32,
+    xdg: u32,
+    toplevel: u32,
+    attach: Option<u32>,
+    damage: Vec<Rect>,
+    frame: Option<u32>,
+    new_frame: Option<u32>,
+    sent: Vec<(u32, u32, u32, bool)>,
+    /// Del ultimo `configure` confirmado: tamano obligatorio, si lo hay.
+    fixed: Option<(u32, u32)>,
+    acked: Option<u32>,
+    initial_commit: bool,
+    /// Bufer puesto.
+    pub mapped: bool,
+    /// Lo que se ve: BGRA, filas seguidas.
+    pub screen: Vec<u8>,
+    pub size: (u32, u32),
+}
+
+pub struct Fake<S: Files> {
+    pub files: S,
+    /// Lo que anuncia el registro: interfaz y version. Se cambia antes de que el cliente pida el registro.
+    pub globals: Vec<(&'static str, u32)>,
+    pub seat_capabilities: u32,
+    /// Contesta `configure(0, 0)` al primer `commit` de una ventana.
+    pub auto_configure: bool,
+    /// Devuelve cada bufer en cuanto se entrega, como hace Mutter con memoria compartida.
+    pub auto_release: bool,
+    pub requests: Vec<Request>,
+    pub violations: Vec<String>,
+    objects: HashMap<u32, Object>,
+    highest: u32,
+    input: Vec<u8>,
+    input_fds: VecDeque<S::Fd>,
+    output: Vec<u8>,
+    output_fds: Vec<S::Fd>,
+    pools: HashMap<u32, (S::Fd, usize)>,
+    buffers: HashMap<u32, Buffer>,
+    /// Entregados y sin devolver: superficie, bufer y su contenido al entregarse.
+    held: Vec<(usize, u32, Vec<u8>)>,
+    pub surfaces: Vec<Surface>,
+    seat: u32,
+    pointer: u32,
+    keyboard: u32,
+    wm_base: u32,
+    serial: u32,
+}
+
+impl<S: Files> Fake<S> {
+    pub fn new(files: S) -> Fake<S> {
+        Fake {
+            files,
+            globals: vec![("wl_compositor", 6), ("wl_shm", 2), ("xdg_wm_base", 6), ("wl_seat", 8), ("wl_output", 4)],
+            seat_capabilities: proto::seat::HAS_POINTER | proto::seat::HAS_KEYBOARD,
+            auto_configure: true,
+            auto_release: true,
+            requests: Vec::new(),
+            violations: Vec::new(),
+            objects: HashMap::from([(1, Object::Display)]),
+            highest: 1,
+            input: Vec::new(),
+            input_fds: VecDeque::new(),
+            output: Vec::new(),
+            output_fds: Vec::new(),
+            pools: HashMap::new(),
+            buffers: HashMap::new(),
+            held: Vec::new(),
+            surfaces: Vec::new(),
+            seat: 0,
+            pointer: 0,
+            keyboard: 0,
+            wm_base: 0,
+            serial: 100,
+        }
+    }
+
+    /// Lo llegado del cliente.
+    pub fn feed(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = S::Fd>) {
+        self.input.extend_from_slice(bytes);
+        self.input_fds.extend(fds);
+        let input = std::mem::take(&mut self.input);
+        let mut at = 0;
+        while let Ok(Some(head)) = wire::header(&input[at..]) {
+            if input.len() - at < head.size {
+                break;
+            }
+            let body = &input[at + wire::HEADER..at + head.size];
+            at += head.size;
+            if let Err(e) = self.request(head.object, head.opcode, body) {
+                self.violations.push(format!("peticion {} de {}: {e}", head.opcode, head.object));
+            }
+        }
+        self.input.extend_from_slice(&input[at..]);
+    }
+
+    /// Lo que hay que entregar al cliente.
+    pub fn take_output(&mut self) -> (Vec<u8>, Vec<S::Fd>) {
+        (std::mem::take(&mut self.output), std::mem::take(&mut self.output_fds))
+    }
+
+    pub fn send(&mut self, object: u32, opcode: u16, args: &[Arg<'_>]) {
+        if let Err(e) = wire::write(&mut self.output, object, opcode, args) {
+            self.violations.push(format!("suceso imposible: {e}"));
+        }
+    }
+
+    /// Bytes tal cual, para los mensajes rotos.
+    pub fn send_raw(&mut self, bytes: &[u8]) {
+        self.output.extend_from_slice(bytes);
+    }
+
+    fn next_serial(&mut self) -> u32 {
+        self.serial += 1;
+        self.serial
+    }
+
+    fn create(&mut self, id: u32, object: Object) {
+        if self.objects.insert(id, object).is_some() || id > self.highest + 1 {
+            self.violations.push(format!("identificador {id} mal repartido"));
+        }
+        self.highest = self.highest.max(id);
+    }
+
+    fn destroy(&mut self, id: u32) {
+        self.objects.remove(&id);
+        self.send(1, proto::display::DELETE_ID, &[Arg::Uint(id)]);
+    }
+
+    fn request(&mut self, id: u32, opcode: u16, body: &[u8]) -> Result<(), Error> {
+        let object = *self.objects.get(&id).ok_or(Error::Protocol("objeto desconocido"))?;
+        let mut r = Reader::new(body);
+        match (object, opcode) {
+            (Object::Display, proto::display::SYNC) => {
+                let callback = r.uint()?;
+                self.create(callback, Object::Callback);
+                let serial = self.next_serial();
+                self.send(callback, 0, &[Arg::Uint(serial)]);
+                self.destroy(callback);
+            }
+            (Object::Display, proto::display::GET_REGISTRY) => {
+                let registry = r.uint()?;
+                self.create(registry, Object::Registry);
+                for (i, (interface, version)) in self.globals.clone().into_iter().enumerate() {
+                    self.send(registry, proto::registry::GLOBAL, &[Arg::Uint(i as u32 + 1), Arg::Str(interface), Arg::Uint(version)]);
+                }
+            }
+            (Object::Registry, proto::registry::BIND) => self.bind(&mut r)?,
+            (Object::Compositor, proto::compositor::CREATE_SURFACE) => {
+                let surface = r.uint()?;
+                self.create(surface, Object::Surface(self.surfaces.len()));
+                self.surfaces.push(Surface { id: surface, ..Surface::default() });
+            }
+            (Object::Shm, proto::shm::CREATE_POOL) => {
+                let (pool, size) = (r.uint()?, r.int()?);
+                self.create(pool, Object::Pool);
+                let fd = self.input_fds.pop_front().ok_or(Error::Protocol("memoria sin descriptor"))?;
+                self.pools.insert(pool, (fd, size.max(0) as usize));
+                self.requests.push(Request::CreatePool(size));
+            }
+            (Object::Pool, proto::shm_pool::CREATE_BUFFER) => {
+                let buffer = r.uint()?;
+                let (offset, width, height, stride) = (r.int()?, r.int()?, r.int()?, r.int()?);
+                let format = r.uint()?;
+                self.create(buffer, Object::Buffer);
+                let size = self.pools.get(&id).map_or(0, |p| p.1);
+                let bytes = i64::from(stride) * i64::from(height) + i64::from(offset);
+                if offset < 0 || width <= 0 || height <= 0 || stride != width.saturating_mul(4) || bytes > size as i64 || format != proto::shm::XRGB8888 {
+                    return Err(Error::Protocol("bufer fuera de su memoria"));
+                }
+                self.buffers.insert(buffer, Buffer { pool: id, offset: offset as usize, width: width as u32, height: height as u32 });
+            }
+            (Object::Pool, proto::shm_pool::DESTROY) => self.destroy(id),
+            (Object::Buffer, proto::buffer::DESTROY) => {
+                if self.held.iter().any(|h| h.1 == id) {
+                    self.violations.push("destruye un bufer sin devolver".into());
+                }
+                self.destroy(id);
+            }
+            (Object::Surface(i), _) => self.surface_request(i, opcode, &mut r)?,
+            (Object::Seat, proto::seat::GET_POINTER) => {
+                self.pointer = r.uint()?;
+                self.create(self.pointer, Object::Pointer);
+            }
+            (Object::Seat, proto::seat::GET_KEYBOARD) => {
+                self.keyboard = r.uint()?;
+                self.create(self.keyboard, Object::Keyboard);
+            }
+            (Object::Seat, proto::seat::RELEASE) | (Object::Pointer, proto::pointer::RELEASE) => self.destroy(id),
+            (Object::Keyboard, proto::keyboard::RELEASE) | (Object::Output, proto::output::RELEASE) => self.destroy(id),
+            (Object::WmBase, proto::wm_base::GET_XDG_SURFACE) => {
+                let (xdg, surface) = (r.uint()?, r.uint()?);
+                let Some(Object::Surface(i)) = self.objects.get(&surface).copied() else { return Err(Error::Protocol("sin superficie")) };
+                self.create(xdg, Object::XdgSurface(i));
+                self.surfaces[i].xdg = xdg;
+            }
+            (Object::WmBase, proto::wm_base::PONG) => {
+                let serial = r.uint()?;
+                self.requests.push(Request::Pong(serial));
+            }
+            (Object::XdgSurface(i), proto::xdg_surface::GET_TOPLEVEL) => {
+                let top = r.uint()?;
+                self.create(top, Object::Toplevel(i));
+                self.surfaces[i].toplevel = top;
+            }
+            (Object::XdgSurface(i), proto::xdg_surface::ACK_CONFIGURE) => {
+                let serial = r.uint()?;
+                let surface = &mut self.surfaces[i];
+                let found = surface.sent.iter().find(|s| s.0 == serial).copied();
+                if found.is_none() || surface.acked.is_some_and(|last| serial <= last) {
+                    self.violations.push(format!("confirma la serie {serial}, que no toca"));
+                } else if let Some((_, width, height, fixed)) = found {
+                    surface.fixed = fixed.then_some((width, height));
+                }
+                surface.acked = Some(serial);
+                self.requests.push(Request::Ack(serial));
+            }
+            (Object::XdgSurface(_), proto::xdg_surface::DESTROY) => self.destroy(id),
+            (Object::Toplevel(_), _) => self.toplevel_request(id, opcode, &mut r)?,
+            _ => return Err(Error::Protocol("peticion desconocida")),
+        }
+        r.end()
+    }
+
+    fn bind(&mut self, r: &mut Reader<'_>) -> Result<(), Error> {
+        let (name, interface, version, id) = (r.uint()?, r.string()?, r.uint()?, r.uint()?);
+        let offered = self.globals.get(name.wrapping_sub(1) as usize).copied();
+        if offered.is_none_or(|(i, v)| i != interface || version == 0 || version > v) {
+            self.violations.push(format!("enlaza {interface} {version}, que no se ofrece"));
+        }
+        self.requests.push(Request::Bind(interface.to_string(), version));
+        match interface {
+            "wl_compositor" => self.create(id, Object::Compositor),
+            "wl_shm" => {
+                self.create(id, Object::Shm);
+                self.send(id, 0, &[Arg::Uint(proto::shm::XRGB8888)]);
+            }
+            "xdg_wm_base" => {
+                self.create(id, Object::WmBase);
+                self.wm_base = id;
+            }
+            "wl_seat" => {
+                self.create(id, Object::Seat);
+                self.seat = id;
+                self.send(id, proto::seat::CAPABILITIES, &[Arg::Uint(self.seat_capabilities)]);
+            }
+            "wl_output" => {
+                self.create(id, Object::Output);
+                let mode = [Arg::Uint(proto::output::MODE_CURRENT), Arg::Int(1920), Arg::Int(1080), Arg::Int(60_000)];
+                self.send(id, proto::output::MODE, &mode);
+            }
+            _ => return Err(Error::Protocol("enlace de algo que no se conoce")),
+        }
+        Ok(())
+    }
+
+    fn surface_request(&mut self, i: usize, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        match opcode {
+            proto::surface::DESTROY => {
+                self.held.retain(|h| h.0 != i);
+                let id = self.surfaces[i].id;
+                self.surfaces[i].mapped = false;
+                // Los avisos de fotograma se van con su superficie.
+                for callback in [self.surfaces[i].frame.take(), self.surfaces[i].new_frame.take()].into_iter().flatten() {
+                    self.destroy(callback);
+                }
+                self.destroy(id);
+            }
+            proto::surface::ATTACH => {
+                let buffer = r.uint()?;
+                r.int()?;
+                r.int()?;
+                self.surfaces[i].attach = Some(buffer);
+            }
+            proto::surface::DAMAGE_BUFFER => {
+                let rect = Rect::new(r.int()?, r.int()?, r.int()?, r.int()?);
+                self.surfaces[i].damage.push(rect);
+            }
+            proto::surface::FRAME => {
+                let callback = r.uint()?;
+                self.create(callback, Object::Callback);
+                self.surfaces[i].new_frame = Some(callback);
+            }
+            proto::surface::COMMIT => self.commit(i)?,
+            _ => return Err(Error::Protocol("peticion de superficie desconocida")),
+        }
+        Ok(())
+    }
+
+    fn commit(&mut self, i: usize) -> Result<(), Error> {
+        if let Some(frame) = self.surfaces[i].new_frame.take() {
+            self.surfaces[i].frame = Some(frame);
+        }
+        let damage = std::mem::take(&mut self.surfaces[i].damage);
+        match self.surfaces[i].attach.take() {
+            Some(0) => {
+                self.requests.push(Request::Detach);
+                let s = &mut self.surfaces[i];
+                (s.mapped, s.initial_commit, s.acked, s.fixed) = (false, false, None, None);
+                s.sent.clear();
+                self.held.retain(|h| h.0 != i);
+            }
+            Some(id) => self.present(i, id, damage)?,
+            None => {
+                let s = &mut self.surfaces[i];
+                if !std::mem::replace(&mut s.initial_commit, true) && s.toplevel != 0 && self.auto_configure {
+                    self.configure(i, 0, 0, &[]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn present(&mut self, i: usize, id: u32, damage: Vec<Rect>) -> Result<(), Error> {
+        let buffer = *self.buffers.get(&id).ok_or(Error::Protocol("bufer desconocido"))?;
+        let surface = &self.surfaces[i];
+        let size = (buffer.width, buffer.height);
+        if surface.acked.is_none() {
+            self.violations.push("pone un bufer sin haber confirmado".into());
+        }
+        if surface.fixed.is_some_and(|fixed| fixed != size) {
+            self.violations.push(format!("maximizada pide {:?} y llega {size:?}", surface.fixed));
+        }
+        if self.held.iter().any(|h| h.1 == id) {
+            self.violations.push("vuelve a poner un bufer sin devolver".into());
+        }
+        let stride = buffer.width as usize * 4;
+        let (fd, _) = self.pools.get(&buffer.pool).ok_or(Error::Protocol("memoria destruida"))?;
+        let pixels = self.files.read(fd, buffer.offset, stride * buffer.height as usize);
+        let surface = &mut self.surfaces[i];
+        if surface.size != size || !surface.mapped {
+            surface.screen = pixels.clone();
+            surface.size = size;
+        } else {
+            for r in &damage {
+                if r.x < 0 || r.y < 0 || r.x + r.width > size.0 as i32 || r.y + r.height > size.1 as i32 {
+                    self.violations.push(format!("dano fuera del bufer: {r:?}"));
+                    continue;
+                }
+                for row in r.y..r.y + r.height {
+                    let at = row as usize * stride + r.x as usize * 4;
+                    let range = at..at + r.width as usize * 4;
+                    surface.screen[range.clone()].copy_from_slice(&pixels[range]);
+                }
+            }
+        }
+        surface.mapped = true;
+        self.requests.push(Request::Present { width: size.0, height: size.1, damage });
+        self.held.push((i, id, pixels));
+        if self.auto_release {
+            self.release();
+        }
+        Ok(())
+    }
+
+    fn toplevel_request(&mut self, id: u32, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        let request = match opcode {
+            toplevel::DESTROY => {
+                self.destroy(id);
+                Request::DestroyWindow
+            }
+            toplevel::SET_TITLE => Request::Title(r.string()?.to_string()),
+            toplevel::SET_APP_ID => Request::AppId(r.string()?.to_string()),
+            toplevel::SET_MIN_SIZE => Request::MinSize(r.int()?, r.int()?),
+            toplevel::SET_MAXIMIZED => Request::Maximize,
+            toplevel::UNSET_MAXIMIZED => Request::Unmaximize,
+            toplevel::SET_MINIMIZED => Request::Minimize,
+            toplevel::MOVE => {
+                r.uint()?;
+                Request::Move { serial: r.uint()? }
+            }
+            toplevel::RESIZE => {
+                r.uint()?;
+                Request::Resize { serial: r.uint()?, edges: r.uint()? }
+            }
+            toplevel::SHOW_WINDOW_MENU => {
+                r.uint()?;
+                Request::Menu { serial: r.uint()?, x: r.int()?, y: r.int()? }
+            }
+            _ => return Err(Error::Protocol("peticion de ventana desconocida")),
+        };
+        self.requests.push(request);
+        Ok(())
+    }
+
+    // ----- lo que manda el guion -----
+
+    /// El `xdg_toplevel` de una superficie y el `wl_seat` enlazado, para mandar sucesos a mano.
+    pub fn toplevel_of(&self, i: usize) -> u32 {
+        self.surfaces[i].toplevel
+    }
+
+    pub fn seat(&self) -> u32 {
+        self.seat
+    }
+
+    pub fn configure(&mut self, i: usize, width: u32, height: u32, states: &[u32]) -> u32 {
+        let serial = self.next_serial();
+        let words: Vec<u8> = states.iter().flat_map(|s| s.to_ne_bytes()).collect();
+        let fixed = states.iter().any(|&s| s == toplevel::STATE_MAXIMIZED || s == toplevel::STATE_FULLSCREEN);
+        let (top, xdg) = (self.surfaces[i].toplevel, self.surfaces[i].xdg);
+        self.surfaces[i].sent.push((serial, width, height, fixed));
+        self.send(top, toplevel::CONFIGURE, &[Arg::Int(width as i32), Arg::Int(height as i32), Arg::Array(&words)]);
+        self.send(xdg, proto::xdg_surface::CONFIGURE, &[Arg::Uint(serial)]);
+        serial
+    }
+
+    pub fn bounds(&mut self, i: usize, width: i32, height: i32) {
+        self.send(self.surfaces[i].toplevel, toplevel::CONFIGURE_BOUNDS, &[Arg::Int(width), Arg::Int(height)]);
+    }
+
+    pub fn close(&mut self, i: usize) {
+        self.send(self.surfaces[i].toplevel, toplevel::CLOSE, &[]);
+    }
+
+    /// Cumple el aviso de fotograma pendiente.
+    pub fn frame(&mut self, i: usize) {
+        if let Some(callback) = self.surfaces[i].frame.take() {
+            self.send(callback, 0, &[Arg::Uint(0)]);
+            self.destroy(callback);
+        }
+    }
+
+    /// Devuelve el bufer entregado hace mas tiempo, tras comprobar que no se ha escrito en el.
+    pub fn release(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        let (_, id, pixels) = self.held.remove(0);
+        if let Some(buffer) = self.buffers.get(&id).copied()
+            && let Some((fd, _)) = self.pools.get(&buffer.pool)
+            && self.files.read(fd, buffer.offset, pixels.len()) != pixels
+        {
+            self.violations.push("escribe en un bufer sin devolver".into());
+        }
+        self.send(id, proto::buffer::RELEASE, &[]);
+    }
+
+    pub fn ping(&mut self) -> u32 {
+        let serial = self.next_serial();
+        self.send(self.wm_base, proto::wm_base::PING, &[Arg::Uint(serial)]);
+        serial
+    }
+
+    fn fixed(v: i32) -> Arg<'static> {
+        Arg::Int(v * 256)
+    }
+
+    pub fn pointer_enter(&mut self, i: usize, x: i32, y: i32) {
+        let serial = self.next_serial();
+        let surface = self.surfaces[i].id;
+        self.send(self.pointer, proto::pointer::ENTER, &[Arg::Uint(serial), Arg::Uint(surface), Self::fixed(x), Self::fixed(y)]);
+        self.pointer_frame();
+    }
+
+    pub fn pointer_leave(&mut self, i: usize) {
+        let serial = self.next_serial();
+        let surface = self.surfaces[i].id;
+        self.send(self.pointer, proto::pointer::LEAVE, &[Arg::Uint(serial), Arg::Uint(surface)]);
+        self.pointer_frame();
+    }
+
+    pub fn motion(&mut self, x: i32, y: i32) {
+        self.send(self.pointer, proto::pointer::MOTION, &[Arg::Uint(0), Self::fixed(x), Self::fixed(y)]);
+        self.pointer_frame();
+    }
+
+    /// `code`: `BTN_*` de evdev. Devuelve la serie.
+    pub fn button(&mut self, code: u32, pressed: bool, time: u32) -> u32 {
+        let serial = self.next_serial();
+        let args = [Arg::Uint(serial), Arg::Uint(time), Arg::Uint(code), Arg::Uint(u32::from(pressed))];
+        self.send(self.pointer, proto::pointer::BUTTON, &args);
+        self.pointer_frame();
+        serial
+    }
+
+    pub fn pointer_frame(&mut self) {
+        self.send(self.pointer, proto::pointer::FRAME, &[]);
+    }
+
+    /// Un suceso cualquiera del puntero.
+    pub fn pointer_event(&mut self, opcode: u16, args: &[Arg<'_>]) {
+        self.send(self.pointer, opcode, args);
+    }
+
+    pub fn keymap(&mut self, format: u32, text: &[u8], size: u32) {
+        let fd = self.files.file(text);
+        self.send(self.keyboard, proto::keyboard::KEYMAP, &[Arg::Uint(format), Arg::Uint(size)]);
+        self.output_fds.push(fd);
+    }
+
+    pub fn key_enter(&mut self, i: usize) {
+        let serial = self.next_serial();
+        let surface = self.surfaces[i].id;
+        self.send(self.keyboard, proto::keyboard::ENTER, &[Arg::Uint(serial), Arg::Uint(surface), Arg::Array(&[])]);
+    }
+
+    pub fn key_leave(&mut self, i: usize) {
+        let serial = self.next_serial();
+        let surface = self.surfaces[i].id;
+        self.send(self.keyboard, proto::keyboard::LEAVE, &[Arg::Uint(serial), Arg::Uint(surface)]);
+    }
+
+    pub fn key(&mut self, code: u32, pressed: bool) {
+        let serial = self.next_serial();
+        self.send(self.keyboard, proto::keyboard::KEY, &[Arg::Uint(serial), Arg::Uint(0), Arg::Uint(code), Arg::Uint(u32::from(pressed))]);
+    }
+
+    pub fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+        let serial = self.next_serial();
+        let args = [Arg::Uint(serial), Arg::Uint(depressed), Arg::Uint(latched), Arg::Uint(locked), Arg::Uint(group)];
+        self.send(self.keyboard, proto::keyboard::MODIFIERS, &args);
+    }
+
+    pub fn repeat_info(&mut self, rate: i32, delay: i32) {
+        self.send(self.keyboard, proto::keyboard::REPEAT_INFO, &[Arg::Int(rate), Arg::Int(delay)]);
+    }
+}

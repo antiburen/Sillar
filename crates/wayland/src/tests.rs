@@ -1,0 +1,124 @@
+//! El cliente contra el compositor de mentira, todo en memoria: los descriptores son vectores compartidos.
+
+mod hostile;
+mod input;
+mod vectors;
+mod window;
+
+use crate::fake::{Fake, Files};
+use crate::{Attributes, Client, Error, Event, Platform};
+use std::cell::RefCell;
+use std::io;
+use std::rc::Rc;
+
+pub(super) type Memory = Rc<RefCell<Vec<u8>>>;
+
+/// El lado del cliente.
+#[derive(Default)]
+pub(super) struct TestPlatform {
+    pub pools: usize,
+}
+
+impl Platform for TestPlatform {
+    type Fd = Memory;
+    type Pool = Memory;
+
+    fn create_pool(&mut self, len: usize) -> io::Result<(Memory, Memory)> {
+        self.pools += 1;
+        let memory = Rc::new(RefCell::new(vec![0; len]));
+        Ok((memory.clone(), memory))
+    }
+
+    fn write_pool(&mut self, pool: &Memory, offset: usize, data: &[u8]) -> io::Result<()> {
+        pool.borrow_mut()[offset..offset + data.len()].copy_from_slice(data);
+        Ok(())
+    }
+
+    fn read_file(&mut self, fd: Memory, len: usize) -> io::Result<Vec<u8>> {
+        fd.borrow().get(..len).map(<[u8]>::to_vec).ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
+/// El lado del compositor.
+pub(super) struct TestFiles;
+
+impl Files for TestFiles {
+    type Fd = Memory;
+
+    fn file(&mut self, bytes: &[u8]) -> Memory {
+        Rc::new(RefCell::new(bytes.to_vec()))
+    }
+
+    fn read(&mut self, fd: &Memory, offset: usize, len: usize) -> Vec<u8> {
+        fd.borrow()[offset..offset + len].to_vec()
+    }
+}
+
+pub(super) struct Rig {
+    pub client: Client<TestPlatform>,
+    pub fake: Fake<TestFiles>,
+}
+
+impl Rig {
+    /// Sin arrancar: para cambiar antes lo que ofrece el compositor.
+    pub fn cold() -> Rig {
+        Rig { client: Client::new(TestPlatform::default()).unwrap(), fake: Fake::new(TestFiles) }
+    }
+
+    pub fn new() -> Rig {
+        let mut rig = Rig::cold();
+        rig.turn().unwrap();
+        assert!(rig.client.ready());
+        rig
+    }
+
+    /// Cruza lo pendiente en los dos sentidos hasta que ninguno tenga nada.
+    pub fn turn(&mut self) -> Result<(), Error> {
+        // Cada vuelta mueve mensajes; si no se acaba nunca, hay un bucle en el protocolo.
+        for _ in 0..1000 {
+            let (bytes, fds) = self.client.output();
+            let (bytes, fds) = (bytes.to_vec(), fds.to_vec());
+            self.client.sent(bytes.len(), fds.len());
+            self.fake.feed(&bytes, fds);
+            let (answer, fds) = self.fake.take_output();
+            if answer.is_empty() && bytes.is_empty() {
+                return Ok(());
+            }
+            self.client.receive(&answer, fds)?;
+        }
+        panic!("el dialogo no termina");
+    }
+
+    pub fn events(&mut self) -> Vec<Event> {
+        self.turn().unwrap();
+        std::iter::from_fn(|| self.client.poll_event()).collect()
+    }
+
+    pub fn window(&mut self, width: u32, height: u32) -> u32 {
+        let attrs = Attributes { title: "prueba", app_id: "sillar", size: (width, height), min_size: (100, 80), visible: true };
+        self.client.create_window(&attrs).unwrap()
+    }
+
+    /// Pinta `value` en `rect` de la sombra y presenta solo eso.
+    pub fn draw(&mut self, window: u32, (width, height): (u32, u32), rect: crate::Rect, value: u8) {
+        let mut canvas = self.client.take_canvas(window, width, height).unwrap();
+        for y in rect.y..rect.y + rect.height {
+            let at = (y as usize * width as usize + rect.x as usize) * 4;
+            canvas[at..at + rect.width as usize * 4].fill(value);
+        }
+        self.client.commit_canvas(window, canvas, width, height, Some(&[rect])).unwrap();
+        self.turn().unwrap();
+    }
+
+    /// Lo que ensena el compositor es lo que hay en la sombra.
+    pub fn assert_screen(&self, surface: usize, window: u32) {
+        let (canvas, width, height) = self.client.canvas(window).unwrap();
+        assert_eq!(self.fake.surfaces[surface].size, (width, height));
+        assert!(self.fake.surfaces[surface].screen == canvas, "la pantalla no es la sombra");
+        self.assert_clean();
+    }
+
+    pub fn assert_clean(&self) {
+        assert_eq!(self.fake.violations, Vec::<String>::new());
+    }
+}

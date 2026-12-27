@@ -1,0 +1,12 @@
+[package]
+name = "sillar-xkb"
+description = "Mapas de teclado XKB en Rust seguro: lectura del formato de texto, niveles, grupos, modificadores virtuales y repeticion"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

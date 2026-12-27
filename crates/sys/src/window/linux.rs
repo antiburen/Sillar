@@ -1,88 +1,166 @@
-//! En Linux todavia no hay ventanas. No se puede crear un bucle de eventos, asi que ni el bucle
-//! ni las ventanas pueden tener un valor.
+//! Ventanas en Linux: un cliente de Wayland (`sillar_wayland`) sobre el socket del compositor, con el mapa de
+//! teclado de `sillar_xkb`. Aqui esta la interfaz de ventanas; el socket, los pasos del bucle y la traduccion de
+//! los sucesos, en `display`. Las coordenadas son pixeles a escala 1 y las ventanas no tienen posicion en pantalla. Lo que
+//! falta (dialogos, portapapeles, IME, cursores, pantalla completa) contesta «no disponible» o no hace nada,
+//! segun permita la firma.
 
-use super::{Cursor, Event, Frame, FrameOptions, HitTestConfig, Image, PanelButton, PanelState, Rect, SizeState, TimerId, WindowAttributes, WindowId};
-use std::io;
+use super::{
+    Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, PanelButton, PanelState, Rect, SizeState,
+    TimerId, WindowAttributes, WindowId,
+};
+use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, region, size_state};
+use sillar_wayland as wl;
+use std::cell::Cell;
+use std::io::{self, Write};
 use std::marker::PhantomData;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 /// Bytes maximos de un mensaje de [`send_to_loop`].
 pub const MAX_LOOP_MESSAGE: usize = 64 * 1024;
 
-/// Sin valores: lo que lo contiene no existe.
-#[derive(Clone, Debug)]
-enum Never {}
-
-/// Con `Drop`, como lo que sustituye: soltar a mano uno de estos tipos vale en todos los sistemas.
-impl Drop for Never {
-    fn drop(&mut self) {
-        match *self {}
-    }
-}
+/// Con lo que el escritorio agrupa las ventanas del programa.
+const APP_ID: &str = "sillar";
+/// Con mas zonas de dano que estas, [`Window::present`] copia el marco entero.
+const MAX_DAMAGE: usize = 32;
 
 fn missing() -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, "sin ventanas en Linux")
+    io::Error::new(io::ErrorKind::Unsupported, "no disponible en las ventanas de Linux")
 }
 
-/// Bucle de eventos del hilo actual.
+thread_local! {
+    static LOOP_ON_THREAD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Bucle de eventos del hilo actual (uno por hilo).
 pub struct EventLoop {
-    never: Never,
-    _not_send: PhantomData<Rc<()>>,
+    shared: Rc<Shared>,
 }
 
-/// Despierta el bucle desde cualquier hilo.
-#[derive(Clone, Debug)]
+/// Despierta el bucle desde cualquier hilo. Varios `wake` antes de que el bucle los atienda producen un solo
+/// [`Event::Wake`].
+#[derive(Clone)]
 pub struct EventLoopProxy {
-    never: Never,
+    wake: Arc<Wake>,
+}
+
+impl std::fmt::Debug for EventLoopProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EventLoopProxy")
+    }
 }
 
 impl EventLoopProxy {
     pub fn wake(&self) -> io::Result<()> {
-        match self.never {}
+        if !self.wake.alive.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "bucle terminado"));
+        }
+        if self.wake.pending.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        (&self.wake.write).write_all(&[0])
     }
 }
 
 impl EventLoop {
     pub fn new() -> io::Result<EventLoop> {
-        Err(missing())
+        EventLoop::over(display::connect)
     }
 
-    pub fn listen(&self, _name: &str) {
-        match self.never {}
+    fn over(socket: impl FnOnce() -> io::Result<UnixStream>) -> io::Result<EventLoop> {
+        if LOOP_ON_THREAD.with(|c| c.replace(true)) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ya hay un bucle en este hilo"));
+        }
+        let shared = socket().and_then(Shared::connect);
+        if shared.is_err() {
+            LOOP_ON_THREAD.with(|c| c.set(false));
+        }
+        Ok(EventLoop { shared: Rc::new(shared?) })
     }
 
-    pub fn stop_listening(&self) {
-        match self.never {}
-    }
+    /// Aun nadie puede encontrar este bucle desde otro proceso: ver [`send_to_loop`].
+    pub fn listen(&self, _name: &str) {}
+
+    pub fn stop_listening(&self) {}
 
     pub fn proxy(&self) -> EventLoopProxy {
-        match self.never {}
+        EventLoopProxy { wake: Arc::clone(&self.shared.wake) }
     }
 
-    pub fn run<F: FnMut(Event)>(&self, _handler: F) -> io::Result<()> {
-        match self.never {}
+    /// Ejecuta el bucle hasta [`exit`](Self::exit). Un error del protocolo o el corte del compositor terminan
+    /// con error.
+    pub fn run<F: FnMut(Event)>(&self, mut handler: F) -> io::Result<()> {
+        let shared = &*self.shared;
+        if shared.running.replace(true) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "run reentrante"));
+        }
+        struct Clear<'a>(&'a Cell<bool>);
+        impl Drop for Clear<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
+        let _clear = Clear(&shared.running);
+        loop {
+            shared.translate();
+            loop {
+                let next = shared.queue.borrow_mut().pop_front();
+                let Some(event) = next else { break };
+                handler(event);
+            }
+            if shared.quit.replace(false) {
+                return shared.flush();
+            }
+            shared.step(true, None)?;
+        }
     }
 
+    /// Atiende lo pendiente sin esperar ni llamar a ningun manejador (los eventos se descartan), para quien
+    /// tiene ventanas abiertas pero no usa [`Self::run`]: sin contestar a sus avisos el compositor daria las
+    /// ventanas por colgadas.
     pub fn pump(&self) {
-        match self.never {}
+        let shared = &*self.shared;
+        if !shared.running.get() {
+            // Un fallo de la conexion lo dira el siguiente `run`.
+            let _ = shared.step(false, None);
+            shared.queue.borrow_mut().clear();
+        }
     }
 
+    /// Pide terminar `run` al volver al bucle.
     pub fn exit(&self) {
-        match self.never {}
+        self.shared.quit.set(true);
     }
 
-    pub fn set_timer(&self, _interval: Duration) -> io::Result<TimerId> {
-        match self.never {}
+    /// Temporizador periodico. Genera [`Event::Timer`] hasta [`kill_timer`](Self::kill_timer).
+    pub fn set_timer(&self, interval: Duration) -> io::Result<TimerId> {
+        let interval = interval.max(MIN_TIMER);
+        let due = Instant::now().checked_add(interval).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "intervalo demasiado largo"))?;
+        let id = self.shared.next_timer.get();
+        self.shared.next_timer.set(id + 1);
+        self.shared.timers.borrow_mut().push(Timer { id, interval, due });
+        Ok(TimerId(id))
     }
 
-    pub fn kill_timer(&self, _id: TimerId) {
-        match self.never {}
+    pub fn kill_timer(&self, id: TimerId) {
+        self.shared.timers.borrow_mut().retain(|t| t.id != id.0);
+        self.shared.queue.borrow_mut().retain(|e| !matches!(e, Event::Timer(t) if *t == id));
     }
 
+    /// Los fotogramas llegan como [`RedrawRequested`](super::WindowEvent::RedrawRequested); no hay espera que bloquee el hilo.
     pub fn wait_for_vblank(&self) -> io::Result<()> {
-        match self.never {}
+        Err(missing())
+    }
+}
+
+impl Drop for EventLoop {
+    fn drop(&mut self) {
+        self.shared.wake.alive.store(false, Ordering::Release);
+        LOOP_ON_THREAD.with(|c| c.set(false));
     }
 }
 
@@ -113,15 +191,47 @@ pub fn silent_browser_running(_exes: &[&str]) -> bool {
 }
 
 /// Ventana propia.
-#[derive(Debug)]
 pub struct Window {
-    never: Never,
+    shared: Rc<Shared>,
+    id: u32,
+    /// El tamano de lo ultimo que pinto quien la usa; `(0, 0)` si no hay superficie suya.
+    drawn: Cell<(u32, u32)>,
     _not_send: PhantomData<Rc<()>>,
 }
 
+impl std::fmt::Debug for Window {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Window").field("id", &self.id).finish_non_exhaustive()
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        // Con la conexion rota no queda nada que deshacer.
+        self.send(|c, id| c.destroy_window(id));
+        let id = WindowId(self.id as usize);
+        self.shared.queue.borrow_mut().retain(|e| !matches!(e, Event::Window { id: of, .. } if *of == id));
+        if self.shared.focus.get() == Some(self.id) {
+            self.shared.focus.set(None);
+        }
+    }
+}
+
 impl Window {
-    pub fn new(_el: &EventLoop, _attrs: &WindowAttributes) -> io::Result<Window> {
-        Err(missing())
+    /// Crea la ventana y espera a que el compositor diga su tamano. Si es visible sale ya con el color de fondo.
+    pub fn new(el: &EventLoop, attrs: &WindowAttributes) -> io::Result<Window> {
+        let shared = Rc::clone(&el.shared);
+        let wanted = wl::Attributes { title: &attrs.title, app_id: APP_ID, size: attrs.size, min_size: attrs.min_size, visible: attrs.visible };
+        let id = shared.client.borrow_mut().create_window(&wanted)?;
+        let window = Window { shared, id, drawn: Cell::new((0, 0)), _not_send: PhantomData };
+        let deadline = Instant::now() + PATIENCE;
+        while !window.info().is_some_and(|i| i.configured) {
+            window.shared.wait_for(deadline)?;
+        }
+        if attrs.visible {
+            window.fill(attrs.background)?;
+        }
+        Ok(window)
     }
 
     pub fn new_popup(_el: &EventLoop, _owner: &Window, _rect: Rect, _background: u32) -> io::Result<Window> {
@@ -136,196 +246,269 @@ impl Window {
         Err(missing())
     }
 
+    fn info(&self) -> Option<wl::Info> {
+        self.shared.client.borrow().info(self.id)
+    }
+
+    /// Una peticion y lo que quepa al socket. Si falla porque la conexion se ha roto, lo dira `run`.
+    fn send(&self, request: impl FnOnce(&mut wl::Client<System>, u32) -> Result<(), wl::Error>) {
+        let done = request(&mut self.shared.client.borrow_mut(), self.id);
+        if done.is_ok() {
+            let _ = self.shared.flush();
+        }
+    }
+
+    fn fill(&self, color: u32) -> io::Result<()> {
+        let (width, height) = self.inner_size();
+        let mut canvas = self.shared.client.borrow_mut().take_canvas(self.id, width, height)?;
+        if color != 0 {
+            canvas.as_chunks_mut::<4>().0.iter_mut().for_each(|p| *p = color.to_le_bytes());
+        }
+        self.commit(canvas, width, height, None)
+    }
+
+    fn commit(&self, canvas: Vec<u8>, width: u32, height: u32, changed: Option<&[wl::Rect]>) -> io::Result<()> {
+        self.shared.client.borrow_mut().commit_canvas(self.id, canvas, width, height, changed)?;
+        self.shared.flush()
+    }
+
     pub fn id(&self) -> WindowId {
-        match self.never {}
+        WindowId(self.id as usize)
     }
 
-    pub fn set_title(&self, _title: &str) {
-        match self.never {}
+    pub fn set_title(&self, title: &str) {
+        self.send(|c, id| c.set_title(id, title));
     }
 
+    /// Wayland no deja que una ventana se de el foco: `activate` no hace nada.
     pub fn show(&self, _activate: bool) {
-        match self.never {}
+        self.send(|c, id| c.set_visible(id, true));
     }
 
     pub fn hide(&self) {
-        match self.never {}
+        self.send(|c, id| c.set_visible(id, false));
     }
 
     pub fn minimize(&self) {
-        match self.never {}
+        self.send(|c, id| c.set_minimized(id));
     }
 
     pub fn minimize_without_activating(&self) {
-        match self.never {}
+        self.minimize();
     }
 
     pub fn maximize(&self) {
-        match self.never {}
+        self.send(|c, id| c.set_maximized(id, true));
     }
 
+    /// Quita el maximizado. Una ventana minimizada solo la puede recuperar el usuario.
     pub fn restore(&self) {
-        match self.never {}
+        self.send(|c, id| c.set_maximized(id, false));
     }
 
-    pub fn activate(&self) {
-        match self.never {}
-    }
+    pub fn activate(&self) {}
 
     pub fn is_maximized(&self) -> bool {
-        match self.never {}
+        self.state() == SizeState::Maximized
     }
 
+    /// El compositor no lo cuenta.
     pub fn is_minimized(&self) -> bool {
-        match self.never {}
+        false
     }
 
     pub fn is_visible(&self) -> bool {
-        match self.never {}
+        self.info().is_some_and(|i| i.visible)
     }
 
     pub fn state(&self) -> SizeState {
-        match self.never {}
+        self.info().map_or(SizeState::Normal, |i| size_state(i.state))
     }
 
     pub fn inner_size(&self) -> (u32, u32) {
-        match self.never {}
+        self.info().map_or((0, 0), |i| i.size)
     }
 
+    /// La ventana entera es el area de contenido, y no tiene posicion conocida.
     pub fn outer_rect(&self) -> Rect {
-        match self.never {}
+        let (width, height) = self.inner_size();
+        Rect::new(0, 0, width as i32, height as i32)
     }
 
     pub fn normal_placement(&self) -> (Rect, bool) {
-        match self.never {}
+        let (width, height) = self.info().map_or((0, 0), |i| i.floating);
+        (Rect::new(0, 0, width as i32, height as i32), self.is_maximized())
     }
 
-    pub fn set_outer_rect(&self, _r: Rect) {
-        match self.never {}
+    /// Solo el tamano, y solo mientras no este maximizada.
+    pub fn set_outer_rect(&self, r: Rect) {
+        let side = |v: i32| u32::try_from(v).unwrap_or(0);
+        self.send(|c, id| c.set_size(id, (side(r.width), side(r.height))));
     }
 
-    pub fn client_to_screen(&self, _x: i32, _y: i32) -> (i32, i32) {
-        match self.never {}
+    /// Sin posiciones en pantalla, las del area de contenido.
+    pub fn client_to_screen(&self, x: i32, y: i32) -> (i32, i32) {
+        (x, y)
     }
 
+    /// La escala aun no se atiende: el compositor amplia lo pintado si hace falta.
     pub fn dpi(&self) -> u32 {
-        match self.never {}
+        96
     }
 
     pub fn scale_factor(&self) -> f32 {
-        match self.never {}
+        1.0
     }
 
     pub fn is_dark(&self) -> bool {
-        match self.never {}
+        false
     }
 
     pub fn frame_rect(&self) -> Rect {
-        match self.never {}
+        self.outer_rect()
     }
 
+    fn output(&self) -> Option<wl::Output> {
+        self.shared.client.borrow().output_of(self.id)
+    }
+
+    /// Todo ceros si el compositor no lo ha dicho.
     pub fn monitor_rect(&self) -> Rect {
-        match self.never {}
+        let (width, height) = self.output().map_or((0, 0), |o| o.size);
+        Rect::new(0, 0, width as i32, height as i32)
     }
 
     pub fn monitor_work_area(&self) -> Rect {
-        match self.never {}
+        match self.info().and_then(|i| i.bounds) {
+            Some((width, height)) => Rect::new(0, 0, width as i32, height as i32),
+            None => self.monitor_rect(),
+        }
     }
 
     pub fn refresh_rate(&self) -> Option<u32> {
-        match self.never {}
+        self.output().map(|o| o.refresh_mhz.saturating_add(500) / 1000).filter(|&hz| hz > 0)
     }
 
     pub fn request_redraw(&self) {
-        match self.never {}
+        self.shared.client.borrow_mut().request_redraw(self.id);
     }
 
-    pub fn present(&self, _frame: &Frame<'_>, _damage: &[Rect]) -> io::Result<()> {
-        match self.never {}
+    pub fn present(&self, frame: &Frame<'_>, damage: &[Rect]) -> io::Result<()> {
+        let (width, height) = (frame.width, frame.height);
+        if width == 0 || height == 0 || width > MAX_SURFACE_SIDE || height > MAX_SURFACE_SIDE || frame.stride < width as usize {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "marco invalido"));
+        }
+        let needed = frame.stride.checked_mul(height as usize - 1).and_then(|v| v.checked_add(width as usize));
+        if needed.is_none_or(|n| frame.pixels.len() < n) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "bufer de pixeles corto"));
+        }
+        let fresh = self.drawn.get() != (width, height);
+        let bounds = Rect::new(0, 0, width as i32, height as i32);
+        let whole = fresh || damage.is_empty() || damage.len() > MAX_DAMAGE;
+        let rects: Vec<Rect> = if whole { vec![bounds] } else { damage.iter().filter_map(|r| r.intersect(&bounds)).collect() };
+        self.draw(width, height, &rects, |canvas| {
+            for r in &rects {
+                for row in r.y as usize..(r.y + r.height) as usize {
+                    let (x, n) = (r.x as usize, r.width as usize);
+                    let from = &frame.pixels[row * frame.stride + x..][..n];
+                    let to = &mut canvas[(row * width as usize + x) * 4..][..n * 4];
+                    to.as_chunks_mut::<4>().0.iter_mut().zip(from).for_each(|(to, from)| *to = from.to_le_bytes());
+                }
+            }
+        })
     }
 
-    pub fn has_surface(&self, _width: u32, _height: u32) -> bool {
-        match self.never {}
+    pub fn has_surface(&self, width: u32, height: u32) -> bool {
+        self.drawn.get() == (width, height) && self.shared.client.borrow().canvas(self.id).is_some_and(|c| (c.1, c.2) == (width, height))
     }
 
+    /// Suelta la sombra y la memoria compartida. Lo ya ensenado lo conserva el compositor.
     pub fn release_surface(&self, _keep_screen: bool) {
-        match self.never {}
+        self.drawn.set((0, 0));
+        self.send(|c, id| c.release_surface(id));
     }
 
     pub fn surface_bytes(&self) -> usize {
-        match self.never {}
+        self.shared.client.borrow().surface_bytes(self.id)
     }
 
-    pub fn draw(&self, _width: u32, _height: u32, _changed: &[Rect], _paint: impl FnOnce(&mut [u8])) -> io::Result<()> {
-        match self.never {}
+    /// Como en los demas sistemas: `paint` recibe los pixeles (BGRX, filas seguidas de `width` pixeles) y
+    /// `changed` son las zonas que va a cambiar. Sin [`Self::has_surface`] empieza en negro y se muestra entera.
+    pub fn draw(&self, width: u32, height: u32, changed: &[Rect], paint: impl FnOnce(&mut [u8])) -> io::Result<()> {
+        let mut canvas = self.shared.client.borrow_mut().take_canvas(self.id, width, height)?;
+        let fresh = self.drawn.get() != (width, height);
+        if fresh {
+            canvas.fill(0);
+        }
+        paint(&mut canvas);
+        self.drawn.set((width, height));
+        let changed: Vec<wl::Rect> = changed.iter().map(region).collect();
+        self.commit(canvas, width, height, (!fresh).then_some(&changed[..]))
     }
 
+    /// Lo ultimo pintado (no se lee la pantalla).
     pub fn capture(&self) -> io::Result<Image> {
-        match self.never {}
+        let client = self.shared.client.borrow();
+        let Some((bytes, width, height)) = client.canvas(self.id) else {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "la ventana no tiene superficie"));
+        };
+        Ok(Image { width, height, pixels: bytes.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect() })
     }
 
-    pub fn set_hit_test(&self, _cfg: HitTestConfig) {
-        match self.never {}
+    pub fn set_hit_test(&self, cfg: HitTestConfig) {
+        let area = |a| match a {
+            HitArea::Client => wl::Area::Client,
+            HitArea::Caption => wl::Area::Caption,
+            HitArea::Minimize => wl::Area::Minimize,
+            HitArea::Maximize => wl::Area::Maximize,
+            HitArea::Close => wl::Area::Close,
+            HitArea::Border => wl::Area::Border(wl::edge::TOP),
+        };
+        let regions = cfg.regions.iter().take(MAX_HIT_REGIONS).map(|(r, a)| (region(r), area(*a))).collect();
+        let hit = wl::HitTest { caption_height: cfg.caption_height, regions };
+        self.shared.client.borrow_mut().set_hit_test(self.id, hit);
     }
 
-    pub fn set_cursor(&self, _c: Cursor) {
-        match self.never {}
-    }
+    pub fn set_cursor(&self, _c: Cursor) {}
 
-    pub fn set_ime_allowed(&self, _allowed: bool) {
-        match self.never {}
-    }
+    pub fn set_ime_allowed(&self, _allowed: bool) {}
 
-    pub fn set_ime_cursor_area(&self, _area: Rect) {
-        match self.never {}
-    }
+    pub fn set_ime_cursor_area(&self, _area: Rect) {}
 
-    pub fn cancel_ime(&self) {
-        match self.never {}
-    }
+    pub fn cancel_ime(&self) {}
 
-    pub fn set_frame_options(&self, _f: FrameOptions) {
-        match self.never {}
-    }
+    pub fn set_frame_options(&self, _f: FrameOptions) {}
 
-    pub fn set_min_size(&self, _w: u32, _h: u32) {
-        match self.never {}
+    pub fn set_min_size(&self, w: u32, h: u32) {
+        self.send(|c, id| c.set_min_size(id, (w, h)));
     }
 
     pub fn is_fullscreen(&self) -> bool {
-        match self.never {}
+        self.state() == SizeState::Fullscreen
     }
 
-    pub fn set_fullscreen(&self, _on: bool) {
-        match self.never {}
-    }
+    pub fn set_fullscreen(&self, _on: bool) {}
 
-    pub fn set_aspect(&self, _aspect: (u32, u32)) {
-        match self.never {}
-    }
+    pub fn set_aspect(&self, _aspect: (u32, u32)) {}
 
-    pub fn simulate_mouse_move(&self, _x: i32, _y: i32) {
-        match self.never {}
-    }
+    pub fn simulate_mouse_move(&self, _x: i32, _y: i32) {}
 
     pub fn lock_pointer(&self, _unadjusted: bool) -> bool {
-        match self.never {}
+        false
     }
 
-    pub fn unlock_pointer(&self) {
-        match self.never {}
-    }
+    pub fn unlock_pointer(&self) {}
 
-    pub fn set_media_panel(&self, _state: Option<&PanelState>) -> io::Result<()> {
-        match self.never {}
+    pub fn set_media_panel(&self, state: Option<&PanelState>) -> io::Result<()> {
+        state.map_or(Ok(()), |_| Err(missing()))
     }
 
     pub fn has_media_panel(&self) -> bool {
-        match self.never {}
+        false
     }
 
     pub fn take_media_buttons(&self) -> Vec<PanelButton> {
-        match self.never {}
+        Vec::new()
     }
 }
 
@@ -434,11 +617,11 @@ pub mod dialog {
 
     /// Una ventana como duena de un dialogo que se muestra desde otro hilo.
     #[derive(Clone, Copy, Debug)]
-    pub struct DialogOwner(std::convert::Infallible);
+    pub struct DialogOwner(());
 
     impl DialogOwner {
-        pub fn of(w: &Window) -> DialogOwner {
-            match w.never {}
+        pub fn of(_w: &Window) -> DialogOwner {
+            DialogOwner(())
         }
     }
 
@@ -452,15 +635,4 @@ pub mod dialog {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_loop_is_created_and_nothing_is_claimed_to_be_there() {
-        let kind = |e: io::Error| e.kind();
-        assert_eq!(EventLoop::new().err().map(kind), Some(io::ErrorKind::Unsupported));
-        assert_eq!(clipboard::get_text().err().map(kind), Some(io::ErrorKind::Unsupported));
-        assert_eq!(dialog::open_files(None, "", &[], false).err().map(kind), Some(io::ErrorKind::Unsupported));
-        assert!(!auth::available());
-    }
-}
+mod tests;
