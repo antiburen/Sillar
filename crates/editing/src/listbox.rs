@@ -237,7 +237,7 @@ pub struct Popup {
 
 pub enum Content {
     List(List),
-    Moment(Open),
+    Picker(Open),
 }
 
 impl Popup {
@@ -245,7 +245,7 @@ impl Popup {
     /// que la abre se lo da.
     pub fn kept(&self, focus: Option<NodeId>) -> bool {
         match &self.content {
-            Content::Moment(o) => o.focus == focus,
+            Content::Picker(o) => o.focus == focus,
             Content::List(_) => focus == Some(self.node),
         }
     }
@@ -255,22 +255,22 @@ impl Popup {
         !matches!(&self.content, Content::List(l) if l.suggest.is_some())
     }
 
-    /// Es el selector de fecha u hora.
-    pub fn moment(&self) -> bool {
-        matches!(self.content, Content::Moment(_))
+    /// Es un selector de fecha, hora o color.
+    pub fn picker(&self) -> bool {
+        matches!(self.content, Content::Picker(_))
     }
 
     pub fn list(&self) -> Option<&List> {
         match &self.content {
             Content::List(l) => Some(l),
-            Content::Moment(_) => None,
+            Content::Picker(_) => None,
         }
     }
 
     pub fn list_mut(&mut self) -> Option<&mut List> {
         match &mut self.content {
             Content::List(l) => Some(l),
-            Content::Moment(_) => None,
+            Content::Picker(_) => None,
         }
     }
 }

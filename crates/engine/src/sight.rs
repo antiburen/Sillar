@@ -43,7 +43,7 @@ impl View {
         // Lo que el motor pinta encima de la pagina: un desplegable abierto. El selector de fechas
         // o de color no dice cuanto ocupa.
         let list = match &self.popup {
-            Some(p) if p.moment() => return none(),
+            Some(p) if p.picker() => return none(),
             Some(p) => crate::picker::rect(self, doc, p),
             None => None,
         };

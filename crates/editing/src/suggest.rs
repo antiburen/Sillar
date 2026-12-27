@@ -7,6 +7,7 @@
 
 use crate::forms::{self, Forms};
 use crate::util::{collapse, trim};
+use rsm_css::{AbsColor, Color};
 use rsm_dom::{Document, NodeId};
 
 /// De lo escrito, lo que se compara.
@@ -51,6 +52,14 @@ fn text(doc: &Document, option: NodeId) -> String {
     let shown = |n: &NodeId| !std::iter::successors(parent(doc, *n), |a| parent(doc, *a)).take_while(|a| *a != option).any(script);
     let parts = doc.descendants(option).filter(shown).filter_map(|n| doc.get(n).and_then(|c| c.as_text()));
     collapse(&parts.collect::<String>())
+}
+
+/// Las muestras de un campo de color: las sugerencias que son un color, como las escribiria su
+/// valor.
+pub fn colors(doc: &Document, n: NodeId, alpha: bool, p3: bool, most: usize) -> Vec<String> {
+    let Some(list) = datalist(doc, n) else { return Vec::new() };
+    let color = |o| Color::parse_detached(&value(doc, o)).map(|c| c.resolve(AbsColor::BLACK).in_well(alpha, p3));
+    options(doc, list).filter_map(color).take(most).collect()
 }
 
 /// El campo `n` tiene algo que ofrecer.

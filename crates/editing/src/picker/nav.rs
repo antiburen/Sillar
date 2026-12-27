@@ -167,7 +167,7 @@ impl Model {
             out
         };
         match act {
-            Act::Row(_) => Outcome::default(),
+            Act::Row(_) | Act::Color(_) => Outcome::default(),
             Act::Clear => Outcome { set: Some(String::new()), end: Some(End::Commit) },
             Act::Today => {
                 let Some(x) = self.today_value() else { return Outcome::default() };

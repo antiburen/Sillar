@@ -1236,6 +1236,7 @@ impl Doc {
                         self.set_checked(n, on);
                     }
                     Kind::Radio => self.set_checked(n, true),
+                    Kind::Color => self.open_picker(n),
                     Kind::Submit | Kind::ImageButton => {
                         if let Some(f) = forms::owner(doc, n) {
                             self.submit(host, f, Some(n));

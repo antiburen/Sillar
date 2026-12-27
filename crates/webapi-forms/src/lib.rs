@@ -89,7 +89,7 @@ fn limits(d: &Document, n: NodeId, kind: Kind) -> Limits {
 }
 
 /// Saneado del valor segun el tipo.
-fn sanitize(t: &str, v: &str, multiple: bool) -> String {
+fn sanitize(t: &str, v: &str, d: &Document, n: NodeId) -> String {
     let strip_nl = |s: &str| s.chars().filter(|c| *c != '\n' && *c != '\r').collect::<String>();
     let trim = |s: &str| s.trim_matches(|c: char| c.is_ascii_whitespace()).to_string();
     match t {
@@ -97,7 +97,7 @@ fn sanitize(t: &str, v: &str, multiple: bool) -> String {
         "url" => trim(&strip_nl(v)),
         "email" => {
             let s = strip_nl(v);
-            if multiple { s.split(',').map(trim).collect::<Vec<_>>().join(",") } else { trim(&s) }
+            if has_attr(d, n, "multiple") { s.split(',').map(trim).collect::<Vec<_>>().join(",") } else { trim(&s) }
         }
         "number" => match parse_float(v) {
             Some(_) if !v.is_empty() && v.trim() == v && !v.ends_with('.') && v.parse::<f64>().is_ok() => v.to_string(),
@@ -107,10 +107,7 @@ fn sanitize(t: &str, v: &str, multiple: bool) -> String {
             Some(x) => rsm_webapi_core::window_api::fmt_num(x),
             None => String::new(),
         },
-        "color" => {
-            let l = v.to_ascii_lowercase();
-            if l.len() == 7 && l.starts_with('#') && l[1..].bytes().all(|b| b.is_ascii_hexdigit()) { l } else { "#000000".into() }
-        }
+        "color" => rsm_css::Color::well(v, has_attr(d, n, "alpha"), get_attr(d, n, "colorspace").as_deref()),
         "date" | "time" | "month" | "week" | "datetime-local" => MomentType::of(t).and_then(|ty| rsm_formvalue::sanitize(ty, v)).unwrap_or_default(),
         _ => v.to_string(),
     }
@@ -149,7 +146,7 @@ fn control_value_in(d: &Document, s: &State, n: NodeId) -> String {
                 Mode::Value => {
                     let raw = match x.and_then(|x| x.value.clone()) {
                         Some(v) => v,
-                        None => sanitize(&t, &get_attr(d, n, "value").unwrap_or_default(), has_attr(d, n, "multiple")),
+                        None => sanitize(&t, &get_attr(d, n, "value").unwrap_or_default(), d, n),
                     };
                     if t == "range" {
                         let (min, max) = range_bounds(d, n);
@@ -1137,21 +1134,7 @@ fn has_activation(d: &Document, n: NodeId) -> bool {
         "button" | "label" | "summary" => true,
         "input" => !matches!(
             input_type(d, n).as_str(),
-            "hidden"
-                | "text"
-                | "search"
-                | "tel"
-                | "url"
-                | "email"
-                | "password"
-                | "number"
-                | "range"
-                | "color"
-                | "date"
-                | "month"
-                | "week"
-                | "time"
-                | "datetime-local"
+            "hidden" | "text" | "search" | "tel" | "url" | "email" | "password" | "number" | "range" | "date" | "month" | "week" | "time" | "datetime-local"
         ),
         _ => false,
     }
@@ -1250,6 +1233,13 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
                     }
                 }
                 "file" => (rsm_webapi_core::areas::areas().files_choose)(cx, rt, a)?,
+                // Como la norma, enseñar el selector pide un gesto del usuario y lo gasta.
+                "color" if rsm_webapi_core::page::transient_activation(cx) => {
+                    rsm_webapi_core::page::consume_activation(cx);
+                    if rsm_webapi_core::blank::up(cx).is_none() {
+                        cx.with_host(|h, d| h.show_picker(d, a));
+                    }
+                }
                 "button" => {
                     (areas().forms.invoke_popover)(cx, rt, a)?;
                 }
@@ -1480,8 +1470,7 @@ fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
     match name.as_str() {
         "input" => match value_mode(&t) {
             Mode::Value => {
-                let multiple = has_attr(&cx.doc(), n, "multiple");
-                let s = sanitize(&t, v, multiple);
+                let s = sanitize(&t, v, &cx.doc(), n);
                 let len = rsm_webapi_core::domcore::utf16_len(&s);
                 let mut st = cx.s.borrow_mut();
                 let x = st.node_extra.entry(n).or_default();

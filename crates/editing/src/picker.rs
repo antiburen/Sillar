@@ -5,13 +5,14 @@
 //! Los valores van en las unidades de [`rsm_formvalue::number`]. Ningun recorrido es abierto:
 //! buscar el siguiente valor admitido es una cuenta, con `step` enorme o sin ninguno que valga.
 
+pub mod color;
 mod draw;
 mod layout;
 mod nav;
 
 use crate::forms::{self, Forms};
 pub use draw::{Look, Op, Rgb, draw, font};
-pub use layout::{Act, Item, Shown};
+pub use layout::{Act, Item, Shown, place};
 pub use nav::{End, Outcome, Press, State, Stop};
 use rsm_dom::{Document, NodeId};
 use rsm_formvalue::{Kind, Limits, MAX_YEAR, MomentType, Part, Style, days_from_civil, days_in_month};
@@ -50,23 +51,35 @@ pub struct Cell {
     pub cursor: bool,
 }
 
-/// El selector abierto en un campo de fecha u hora.
+/// El selector abierto en un campo de fecha, hora o color.
 pub struct Open {
-    pub ty: MomentType,
     /// El foco al abrirlo: si se va a otro sitio, se cierra.
     pub focus: Option<NodeId>,
     /// El valor al abrirlo, que Escape devuelve, y el del ultimo `change`.
     original: String,
     pub changed: String,
-    /// Donde esta el teclado y que se ve.
-    pub state: State,
     /// La casilla bajo el raton.
     pub hover: Option<usize>,
+    pub body: Body,
+}
+
+/// Que selector es.
+pub enum Body {
+    /// El de fecha u hora: donde esta el teclado y que se ve.
+    Moment(MomentType, State),
+    Color(Box<color::Palette>),
 }
 
 impl Open {
-    pub fn new(ty: MomentType, focus: Option<NodeId>, value: String) -> Open {
-        Open { ty, focus, original: value.clone(), changed: value, state: State::default(), hover: None }
+    pub fn new(body: Body, focus: Option<NodeId>, value: String) -> Open {
+        Open { focus, original: value.clone(), changed: value, hover: None, body }
+    }
+
+    /// Se solto el raton, o se vuelve a pulsar: ya no se arrastra nada.
+    pub fn release(&mut self) {
+        if let Body::Color(palette) = &mut self.body {
+            palette.drag = None;
+        }
     }
 
     /// El valor al que vuelve Escape, que ya no dara `change`.

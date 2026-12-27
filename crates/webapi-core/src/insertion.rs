@@ -225,6 +225,7 @@ pub(crate) fn attribute_steps(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str
                 cx.with_host(|h, d| h.text_tracks_changed(d, p));
             }
         }
+        ("input", "alpha" | "colorspace") => crate::forms::color_rewritten(cx, el),
         ("meta", "content" | "http-equiv") => meta_policy(cx, el),
         ("script", "src") if connected() && old.is_none() && present => crate::scripts::on_connected(cx, rt, el)?,
         ("img", "src" | "srcset" | "sizes" | "crossorigin" | "referrerpolicy") => image_changed(cx, rt, el, true)?,

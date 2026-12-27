@@ -23,7 +23,7 @@ impl Look {
     }
 
     /// Papel, tinta, apagado, borde, bajo el raton, elegido y su tinta.
-    fn colors(self) -> [Rgb; 7] {
+    pub(super) fn colors(self) -> [Rgb; 7] {
         match self {
             Look::List => [(255, 255, 255), (0, 0, 0), (118, 118, 118), (118, 118, 118), (255, 255, 255), (25, 103, 210), (255, 255, 255)],
             Look::Light => [(255, 255, 255), (32, 33, 36), (128, 134, 139), (190, 190, 190), (232, 240, 254), (25, 103, 210), (255, 255, 255)],
@@ -40,6 +40,8 @@ pub enum Op {
     Line(Rect, f32, f32, Rgb),
     /// Texto desde `x`, con la linea base en `y`.
     Text(f32, f32, String, Rgb),
+    /// Gradiente de izquierda a derecha, o de arriba abajo: paradas con su color y su alfa.
+    Shade(Rect, Vec<(f32, Rgb, u8)>, bool),
 }
 
 /// La letra del selector. No es la de la pagina: con una suya podria enseñar otras cifras.

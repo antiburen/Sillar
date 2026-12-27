@@ -209,6 +209,8 @@ const HTML_CLASSES: &[ClassDef] = &[
         &["input"],
         &[
             ("accept", R::S("accept")),
+            ("alpha", R::B("alpha")),
+            ("colorSpace", R::E("colorspace", &["limited-srgb", "display-p3"], "limited-srgb", "limited-srgb")),
             ("alt", R::S("alt")),
             ("autocomplete", R::S("autocomplete")),
             ("defaultChecked", R::B("checked")),

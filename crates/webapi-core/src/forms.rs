@@ -77,6 +77,22 @@ pub fn form_owner(_cx: &Cx, d: &Document, n: NodeId) -> Option<NodeId> {
     d.parser_form_owner(n).filter(|&f| domcore::root_of(d, f) == domcore::root_of(d, n))
 }
 
+/// `alpha` o `colorspace` cambiaron en el campo de color `n`: un valor puesto por un script o por
+/// el usuario se vuelve a escribir; si nadie lo toco, sale otra vez del atributo `value`.
+pub(crate) fn color_rewritten(cx: &Cx, n: NodeId) {
+    let (alpha, colorspace) = {
+        let d = cx.doc();
+        if input_type(&d, n) != "color" {
+            return;
+        }
+        (has_attr(&d, n, "alpha"), get_attr(&d, n, "colorspace"))
+    };
+    if let Some(x) = cx.s.borrow_mut().node_extra.get_mut(&n) {
+        x.value = x.value.take().filter(|_| x.dirty_value).map(|v| rsm_css::Color::well(&v, alpha, colorspace.as_deref()));
+    }
+    cx.with_host(|h, d| h.attribute_changed(d, n, "", None));
+}
+
 pub fn input_type(d: &Document, n: NodeId) -> String {
     let t = get_attr(d, n, "type").unwrap_or_default().to_ascii_lowercase();
     const KNOWN: &[&str] = &[

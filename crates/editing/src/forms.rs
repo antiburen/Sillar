@@ -182,7 +182,7 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
     match kind {
         Kind::Area => normalize(&doc.text_content(n)),
         Kind::Text | Kind::Password => doc.attr(n, "value").unwrap_or("").chars().filter(|c| !matches!(c, '\n' | '\r')).take(MAX_FIELD / 4).collect(),
-        Kind::Color => doc.attr(n, "value").filter(|v| v.len() == 7 && v.starts_with('#')).unwrap_or("#000000").to_string(),
+        Kind::Color => rsm_css::Color::well(doc.attr(n, "value").unwrap_or(""), doc.attr(n, "alpha").is_some(), doc.attr(n, "colorspace")),
         Kind::Range => {
             let (min, max) = range_limits(doc, n);
             let v = doc.attr(n, "value").and_then(number).unwrap_or(min + (max - min) / 2.0);
@@ -545,14 +545,15 @@ impl Forms {
 
     /// El selector de fecha u hora puso un valor: las partes se vuelven a sacar de el. `true`
     /// si cambio.
-    pub fn pick_moment(&mut self, doc: &Document, n: NodeId, value: &str) -> bool {
-        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_))) else { return false };
+    pub fn pick(&mut self, doc: &Document, n: NodeId, value: &str) -> bool {
+        let Some(c) = self.controls.get_mut(&n).filter(|c| matches!(c.kind, Kind::Moment(_) | Kind::Color)) else { return false };
         // Al borrar se va tambien lo escrito a medias, aunque no hubiera valor.
         let changed = c.edit.text() != value;
         if !changed && !value.is_empty() {
             return false;
         }
         c.edit.set(value.to_string());
+        c.dirty = true;
         c.moment.empty();
         self.revision += 1;
         self.validate(doc, n);

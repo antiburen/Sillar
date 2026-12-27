@@ -34,6 +34,8 @@ pub enum Act {
     Today,
     /// Elegir la fila de una lista ([`crate::listbox`]).
     Row(usize),
+    /// Una parte del selector de color.
+    Color(super::color::Zone),
 }
 
 /// Algo que se pinta: una casilla, un rotulo o una flecha.
@@ -76,6 +78,16 @@ impl Shown {
     }
 }
 
+/// Donde va un selector de `(w, h)` junto a `field`: debajo, encima si no cabe y, si no, donde
+/// quepa; `None` si no cabe entero en el viewport.
+pub fn place((w, h): (f32, f32), field: Rect, (vw, vh): (f32, f32)) -> Option<Rect> {
+    if w > vw || h > vh {
+        return None;
+    }
+    let y = if field.bottom() + h <= vh || field.y < h { field.bottom() } else { field.y - h };
+    Some(Rect::new(field.x.min(vw - w).max(0.0), y.min(vh - h).max(0.0), w, h))
+}
+
 impl Model {
     /// Ancho de la rejilla y alto que ocupa con su cabecera.
     fn grid_size(&self) -> (f32, f32) {
@@ -95,12 +107,7 @@ impl Model {
     /// Debajo del campo, encima si no cabe y, si no, donde quepa. En un viewport en el que no
     /// cabe entero no hay selector: el campo se sigue escribiendo.
     pub fn place(&self, field: Rect, viewport: (f32, f32)) -> Option<Rect> {
-        let ((w, h), (vw, vh)) = (self.size(), viewport);
-        if w > vw || h > vh {
-            return None;
-        }
-        let y = if field.bottom() + h <= vh || field.y < h { field.bottom() } else { field.y - h };
-        Some(Rect::new(field.x.min(vw - w).max(0.0), y.min(vh - h).max(0.0), w, h))
+        place(self.size(), field, viewport)
     }
 
     /// Lo que se ve puesto en `rect` con el selector como esta en `st`.

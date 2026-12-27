@@ -362,6 +362,27 @@ impl AbsColor {
         }
     }
 
+    /// Como lo escribe un `<input type=color>` ("serialize a color well control color"): en
+    /// sRGB, con las componentes de 8 bits, o en Display P3.
+    pub fn in_well(self, alpha: bool, p3: bool) -> String {
+        let a = if alpha { zero_nan(self.alpha).clamp(0.0, 1.0) } else { 1.0 };
+        let mut out = String::new();
+        if p3 {
+            let c = self.convert(ColorSpace::DisplayP3).c.map(zero_nan);
+            Self::new(ColorSpace::DisplayP3, c, a).write(&mut out);
+            return out;
+        }
+        let byte = |v: f32| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0);
+        let c = self.convert(ColorSpace::Srgb).c.map(|v| byte(zero_nan(v)));
+        if alpha {
+            Self::new(ColorSpace::Srgb, c.map(|v| v / 255.0), byte(a) / 255.0).write(&mut out);
+        } else {
+            // Sin `alpha`, como los campos de color de siempre.
+            let _ = write!(out, "#{:02x}{:02x}{:02x}", c[0] as u8, c[1] as u8, c[2] as u8);
+        }
+        out
+    }
+
     pub fn write(&self, out: &mut String) {
         use ColorSpace as S;
         if SPECIFIED.get()
@@ -481,6 +502,15 @@ impl Color {
 
     pub fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         Self::parse_with(p, cx, false)
+    }
+
+    /// El valor de un `<input type=color>` al que le llega `text`, con su atributo `alpha` o sin
+    /// el y con lo que diga `colorspace` ("update a color well control color" de HTML). Lo que no
+    /// es un color es negro.
+    pub fn well(text: &str, alpha: bool, colorspace: Option<&str>) -> String {
+        let color = Self::parse_detached(text).map_or(AbsColor::BLACK, |c| c.resolve(AbsColor::BLACK));
+        let p3 = colorspace.is_some_and(|c| c.eq_ignore_ascii_case("display-p3"));
+        color.in_well(alpha, p3)
     }
 
     /// Un color suelto y entero, sin elemento (lienzos): los colores del sistema van en su

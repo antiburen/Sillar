@@ -616,7 +616,7 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
         Kind::Moment(_) => crate::moments::paint(p, n, st, rect, color),
         Kind::Color => {
             let value = p.v.shared.forms.borrow().value(doc, n);
-            let c = crate::svg::parse_color(&value, Color::BLACK).unwrap_or(Color::BLACK);
+            let c = rsm_css::Color::parse_detached(&value).map_or(Color::BLACK, |c| util::color(c.resolve(rsm_css::AbsColor::BLACK)));
             let r = p.snap(rect);
             p.rec.rect(r, c);
             p.rec.border(r, Radii::default(), [BorderSide { width: 1.0, color: EDGE, style: BorderStyle::Solid }; 4]);

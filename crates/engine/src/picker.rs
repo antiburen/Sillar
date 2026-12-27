@@ -1,5 +1,5 @@
 //! Lo que un control despliega sobre la pagina: la lista de un `<select>`, las sugerencias de
-//! un `<input list>` y el calendario y las listas de hora. Que hay, donde va y que hacen las
+//! un `<input list>`, el calendario, las listas de hora y el selector de color. Que hay, donde va y que hacen las
 //! teclas lo dice rsm-editing ([`rsm_editing::listbox`], [`rsm_editing::picker`]); aqui se pinta
 //! y se atiende. La pagina no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
 
@@ -13,9 +13,10 @@ use rsm_css::values::Visibility;
 use rsm_dom::{Document, NodeId};
 use rsm_editing::forms::{self, Kind};
 use rsm_editing::listbox::{Content, List, Popup};
-use rsm_editing::picker::{Act, End, Look, Model, Move, Op, Open, Outcome, Press, Shown, draw, font};
+use rsm_editing::picker::color::Palette;
+use rsm_editing::picker::{Act, Body, End, Look, Model, Move, Op, Open, Outcome, Press, Shown, draw, font};
 use rsm_editing::suggest;
-use rsm_gfx::{BorderSide, BorderStyle, Color, Point, Radii};
+use rsm_gfx::{BorderSide, BorderStyle, Color, Gradient, Paint, Point, Radii};
 use rsm_layout::Rect;
 use std::rc::Rc;
 
@@ -30,12 +31,21 @@ fn suggests(v: &View, doc: &Document, n: NodeId) -> bool {
     v.ui.focus == Some(n) && v.shared.forms.borrow().kind(n) == Some(Kind::Text) && usable(v, doc, n)
 }
 
-/// El campo de fecha u hora `n` tal como esta, con su selector; `None` si ya no puede tenerlo.
+/// El campo del selector `open` sigue pudiendo tenerlo: utilizable, con el foco donde estaba y
+/// sin haber cambiado de tipo.
+fn holds(v: &View, doc: &Document, n: NodeId, open: &Open) -> bool {
+    let kind = v.shared.forms.borrow().kind(n);
+    let same = match &open.body {
+        Body::Moment(ty, _) => kind == Some(Kind::Moment(*ty)),
+        Body::Color(_) => kind == Some(Kind::Color),
+    };
+    same && usable(v, doc, n) && v.ui.focus == open.focus
+}
+
+/// El campo de fecha u hora `n` tal como esta, para su selector.
 fn model(v: &View, doc: &Document, n: NodeId, open: &Open) -> Option<Model> {
-    if !usable(v, doc, n) || v.ui.focus != open.focus {
-        return None;
-    }
-    Model::of(&v.shared.forms.borrow(), doc, n, open.ty, v.utc_offset_ms)
+    let Body::Moment(ty, _) = open.body else { return None };
+    Model::of(&v.shared.forms.borrow(), doc, n, ty, v.utc_offset_ms)
 }
 
 /// Lo que se ve de `popup`; `None` si ya no puede verse.
@@ -43,9 +53,17 @@ fn shown(v: &View, doc: &Document, popup: &Popup) -> Option<Shown> {
     let n = popup.node;
     let field = v.layout.bounding_client_rect(n)?;
     match &popup.content {
-        Content::Moment(open) => {
-            let model = model(v, doc, n, open)?;
-            Some(model.show(model.place(field, v.env.css_size())?, &open.state))
+        Content::Picker(open) => {
+            if !holds(v, doc, n, open) {
+                return None;
+            }
+            match &open.body {
+                Body::Moment(_, state) => {
+                    let model = model(v, doc, n, open)?;
+                    Some(model.show(model.place(field, v.env.css_size())?, state))
+                }
+                Body::Color(palette) => palette.show(field, v.env.css_size()),
+            }
         }
         Content::List(list) => {
             if list.suggest.is_some() && !suggests(v, doc, n) {
@@ -69,14 +87,15 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
     let (v, doc) = (p.v, p.doc);
     let Some(shown) = shown(v, doc, popup) else { return };
     let own = v.styles.style(popup.node);
-    let (look, st, hover) = match &popup.content {
-        Content::Moment(open) => {
+    let (look, st, hover, palette) = match &popup.content {
+        Content::Picker(open) => {
             let dark = own.is_some_and(|s| s.inherited.color_scheme.use_dark(v.env.dark));
-            (if dark { Look::Dark } else { Look::Light }, Rc::new(font()), open.hover)
+            let palette = if let Body::Color(p) = &open.body { Some(p) } else { None };
+            (if dark { Look::Dark } else { Look::Light }, Rc::new(font()), open.hover, palette)
         }
         Content::List(_) => {
             let Some(st) = own else { return };
-            (Look::List, st, None)
+            (Look::List, st, None, None)
         }
     };
     let color = |(r, g, b)| Color::rgb(r, g, b);
@@ -85,7 +104,11 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
     p.rec.shadow(q, Radii::uniform(look.radius() * p.s), Point::new(0.0, 2.0 * p.s), 8.0 * p.s, 0.0, Color::rgba(0, 0, 0, 70), false);
     let depth = p.rec.depth();
     p.rec.push_clip(q, Radii::default());
-    for op in draw(&shown, look, hover, line(&shaper, &st), &|t| measure(&shaper, &st, t)) {
+    let ops = match palette {
+        Some(palette) => palette.draw(shown.rect, look),
+        None => draw(&shown, look, hover, line(&shaper, &st), &|t| measure(&shaper, &st, t)),
+    };
+    for op in ops {
         match op {
             Op::Fill(at, radius, c) => p.rec.rounded_rect(p.snap(at), Radii::uniform(radius * p.s), color(c)),
             Op::Line(at, radius, width, c) => {
@@ -94,6 +117,12 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
             }
             Op::Text(x, baseline, text, c) => {
                 label(p, &st, &text, x, baseline, color(c));
+            }
+            Op::Shade(at, stops, down) => {
+                let at = p.snap(at);
+                let end = if down { Point::new(at.x, at.bottom()) } else { Point::new(at.right(), at.y) };
+                let stops = stops.into_iter().map(|(o, (r, g, b), a)| (o, Color::rgba(r, g, b, a))).collect();
+                p.rec.rect(at, Paint::Gradient(std::sync::Arc::new(Gradient::linear(Point::new(at.x, at.y), end, stops))));
             }
         }
     }
@@ -124,15 +153,17 @@ fn pressed(key: Key, shift: bool) -> Option<Press> {
 }
 
 impl Doc {
-    /// Abre el selector del campo de fecha u hora `n`, si puede tenerlo y cabe.
+    /// Abre el selector del campo de fecha, hora o color `n`, si puede tenerlo y cabe.
     pub(crate) fn open_picker(&mut self, n: NodeId) {
         // Ya abierto en ese campo (una pagina llama a `showPicker()` al pulsarlo): sigue como esta.
-        if self.view.popup.as_ref().is_some_and(|p| p.node == n && matches!(p.content, Content::Moment(_))) {
+        if self.view.popup.as_ref().is_some_and(|p| p.node == n && p.picker()) {
             return;
         }
         self.flush();
-        let ty = match self.kind(n) {
-            Some(Kind::Moment(ty)) => ty,
+        let value = self.view.shared.forms.borrow().text(n).unwrap_or_default();
+        let body = match self.kind(n) {
+            Some(Kind::Moment(ty)) => Body::Moment(ty, Default::default()),
+            Some(Kind::Color) => Body::Color(Box::new(Palette::new(self.dom.doc(), n, &value))),
             // `showPicker()` en un campo con sugerencias las abre.
             Some(Kind::Text) => {
                 self.suggest(n);
@@ -140,8 +171,7 @@ impl Doc {
             }
             _ => return self.open_list(n),
         };
-        let value = self.view.shared.forms.borrow().text(n).unwrap_or_default();
-        let popup = Popup { node: n, content: Content::Moment(Open::new(ty, self.view.ui.focus, value)) };
+        let popup = Popup { node: n, content: Content::Picker(Open::new(body, self.view.ui.focus, value)) };
         if shown(&self.view, self.dom.doc(), &popup).is_some() {
             self.view.popup = Some(popup);
             self.view.canvas.stale = true;
@@ -176,7 +206,7 @@ impl Doc {
     }
 
     pub(crate) fn picker_open(&self) -> bool {
-        self.view.popup.as_ref().is_some_and(Popup::moment)
+        self.view.popup.as_ref().is_some_and(Popup::picker)
     }
 
     /// Algo desplegado que se queda con el raton y el teclado: el selector o la lista de un
@@ -195,12 +225,16 @@ impl Doc {
         self.view.popup.as_ref().and_then(|p| rect(&self.view, self.dom.doc(), p)).is_some_and(|r| r.contains(x, y))
     }
 
-    /// El selector abierto, con lo que hay ahora en su campo.
-    fn picker(&mut self) -> Option<(NodeId, Model, &mut Open)> {
-        let Popup { node: n, content: Content::Moment(open) } = self.view.popup.as_ref()? else { return None };
-        let (n, model) = (*n, model(&self.view, self.dom.doc(), *n, open)?);
+    /// El selector abierto; el de fecha u hora, con lo que hay ahora en su campo.
+    fn picker(&mut self) -> Option<(NodeId, Option<Model>, &mut Open)> {
+        let Popup { node: n, content: Content::Picker(open) } = self.view.popup.as_ref()? else { return None };
+        let (n, doc) = (*n, self.dom.doc());
+        let model = model(&self.view, doc, n, open);
+        if !holds(&self.view, doc, n, open) || matches!(open.body, Body::Moment(..)) && model.is_none() {
+            return None;
+        }
         match &mut self.view.popup.as_mut()?.content {
-            Content::Moment(open) => Some((n, model, open)),
+            Content::Picker(open) => Some((n, model, open)),
             Content::List(_) => None,
         }
     }
@@ -215,6 +249,11 @@ impl Doc {
         let (doc, text) = (self.dom.doc(), self.view.shared.forms.borrow().text(n).unwrap_or_default());
         let found = match self.view.popup.as_mut().map(|p| &mut p.content) {
             Some(Content::List(list)) => list.refresh(doc, n, &text),
+            // Un script pudo cambiar el color.
+            Some(Content::Picker(Open { body: Body::Color(palette), .. })) => {
+                palette.sync(&text);
+                true
+            }
             _ => true,
         };
         if !found || self.view.popup.as_ref().is_some_and(|p| shown(&self.view, doc, p).is_none()) {
@@ -227,7 +266,7 @@ impl Doc {
     pub(crate) fn close_popup(&mut self, commit: bool) {
         let Some(popup) = self.view.popup.take() else { return };
         self.view.canvas.stale = true;
-        let Content::Moment(open) = popup.content else { return };
+        let Content::Picker(open) = popup.content else { return };
         if commit && self.view.shared.forms.borrow().text(popup.node).is_some_and(|v| v != open.changed) {
             self.dispatch(popup.node, DomEvent::Simple("change"));
         }
@@ -253,7 +292,7 @@ impl Doc {
 
     /// Pone en el campo lo elegido y avisa con `input`.
     fn picker_set(&mut self, n: NodeId, value: &str) {
-        if self.view.shared.forms.borrow_mut().pick_moment(self.dom.doc(), n, value) {
+        if self.view.shared.forms.borrow_mut().pick(self.dom.doc(), n, value) {
             self.after_edit_as(n, true, DomEvent::Simple("input"));
         }
     }
@@ -266,8 +305,8 @@ impl Doc {
         }
         // Lo que se hizo al oir `input` puede haberlo cerrado ya.
         let original = match self.view.popup.as_mut().filter(|p| p.node == n).map(|p| &mut p.content) {
-            Some(Content::Moment(open)) if out.end == Some(End::Restore) => open.restore(),
-            Some(Content::Moment(_)) if out.end == Some(End::Commit) => return self.close_popup(true),
+            Some(Content::Picker(open)) if out.end == Some(End::Restore) => open.restore(),
+            Some(Content::Picker(_)) if out.end == Some(End::Commit) => return self.close_popup(true),
             _ => return,
         };
         self.picker_set(n, &original);
@@ -306,16 +345,24 @@ impl Doc {
             return;
         }
         let Some(press) = pressed(key, mods.shift) else { return };
-        let out = model.press(&mut open.state, press);
+        let out = match (&mut open.body, model) {
+            (Body::Moment(_, state), Some(model)) => model.press(state, press),
+            (Body::Color(palette), _) => palette.press(press),
+            _ => return,
+        };
         self.picker_apply(n, out);
     }
 
     /// Un boton del raton con algo desplegado; `false` si ademas sigue a la pagina.
     pub(crate) fn popup_press(&mut self, x: f32, y: f32, left: bool) -> bool {
+        if let Some(Content::Picker(open)) = self.view.popup.as_mut().map(|p| &mut p.content) {
+            open.release();
+        }
         let Some(popup) = &self.view.popup else { return false };
         let shown = shown(&self.view, self.dom.doc(), popup);
         let act = shown.as_ref().filter(|_| left).and_then(|s| s.at(x, y)).map(|(_, a)| a);
-        let inside = shown.is_some_and(|s| s.rect.contains(x, y));
+        let rect = shown.as_ref().map(|s| s.rect);
+        let inside = rect.is_some_and(|r| r.contains(x, y));
         // Un clic fuera de unas sugerencias las cierra y ademas es de la pagina.
         let kept = inside || popup.modal();
         // Fuera de la lista de un `<select>` se queda lo elegido con el teclado.
@@ -328,9 +375,14 @@ impl Doc {
         } else if let Some(Act::Row(i)) = act {
             self.choose_row(i);
         } else if let Some(act) = act
+            && let Some(rect) = rect
             && let Some((n, model, open)) = self.picker()
         {
-            let out = model.act(&mut open.state, act);
+            let out = match (&mut open.body, model, act) {
+                (Body::Moment(_, state), Some(model), _) => model.act(state, act),
+                (Body::Color(palette), _, Act::Color(zone)) => palette.press_at(zone, rect, x, y),
+                _ => return kept,
+            };
             self.picker_apply(n, out);
         }
         kept
@@ -352,12 +404,12 @@ impl Doc {
                 }
             }
             // Sobre la rejilla pasa de pagina y sobre una columna la mueve. Fuera no hace nada.
-            Some(Content::Moment(_)) => {
+            Some(Content::Picker(_)) => {
                 let Some(column) = column else { return true };
                 self.view.canvas.stale = true;
-                let Some((n, model, open)) = self.picker() else { return true };
-                if let Some(down) = open.state.notch(notches) {
-                    let out = model.wheel(&mut open.state, column, down);
+                let Some((n, Some(model), Open { body: Body::Moment(_, state), .. })) = self.picker() else { return true };
+                if let Some(down) = state.notch(notches) {
+                    let out = model.wheel(state, column, down);
                     self.picker_apply(n, out);
                 }
             }
@@ -372,10 +424,22 @@ impl Doc {
     /// El raton se movio sobre lo desplegado: `false` si no esta sobre ello.
     pub(crate) fn popup_hover(&mut self, x: f32, y: f32) -> bool {
         let shown = self.view.popup.as_ref().and_then(|p| shown(&self.view, self.dom.doc(), p));
+        // Arrastrando en el selector de color se sigue aunque se salga de el.
+        let (held, rect) = (self.input.left, shown.as_ref().map(|s| s.rect));
+        if let Some(rect) = rect
+            && let Some((n, _, Open { body: Body::Color(palette), .. })) = self.picker()
+        {
+            if held && palette.drag.is_some() {
+                let out = palette.drag_to(rect, x, y);
+                self.picker_apply(n, out);
+                return true;
+            }
+            palette.drag = None;
+        }
         let Some(shown) = shown.filter(|s| s.rect.contains(x, y)) else { return false };
         let at = shown.at(x, y);
         let moved = match self.view.popup.as_mut().map(|p| &mut p.content) {
-            Some(Content::Moment(open)) => std::mem::replace(&mut open.hover, at.map(|a| a.0)) != open.hover,
+            Some(Content::Picker(open)) => std::mem::replace(&mut open.hover, at.map(|a| a.0)) != open.hover,
             Some(Content::List(list)) => matches!(at, Some((_, Act::Row(i))) if list.point_at(i)),
             None => false,
         };

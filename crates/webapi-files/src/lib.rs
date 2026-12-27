@@ -144,10 +144,10 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             "Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.",
         ));
     }
-    // El de fecha y hora lo abre el motor; los demas tipos no tienen selector propio aqui.
     if is_file(cx, n) {
         choose(cx, rt, n)?;
     } else if rsm_webapi_core::blank::up(cx).is_none() {
+        rsm_webapi_core::page::consume_activation(cx);
         cx.with_host(|h, d| h.show_picker(d, n));
     }
     UNDEF
