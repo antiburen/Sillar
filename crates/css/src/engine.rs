@@ -528,7 +528,9 @@ impl<'a> Pass<'a> {
     /// Contenedor de consultas mas cercano con ese nombre: cual, su ancho, su alto y si su eje en
     /// linea es vertical.
     fn container(&self, data: &FastMap<NodeId, ElementData>, node: NodeId, name: Option<&str>) -> Option<(NodeId, Option<f32>, Option<f32>, bool)> {
-        for a in self.doc.ancestors(node) {
+        // Por el arbol aplanado: desde una sombra se ven los contenedores de fuera, y lo ranurado
+        // ve los que envuelven su slot.
+        for a in self.doc.flat_chain(node).skip(1) {
             let Some(d) = data.get(&a) else { continue };
             let l = &d.style.layout;
             if l.container_type == ContainerType::Normal || name.is_some_and(|n| !l.container_name.0.iter().any(|c| &*c.0 == n)) {
@@ -1917,13 +1919,14 @@ impl StyleEngine {
     /// `None` cuando deja de conocerse.
     /// Alguna hoja tiene consultas de contenedor: los estilos dependen del layout.
     pub fn uses_container_queries(&self) -> bool {
-        self.stylist.as_ref().is_some_and(|s| s.containers.len() > 1)
+        self.stylist.as_ref().is_some_and(|s| s.containers.len() > 1) || self.scoped.built.values().any(|s| s.containers.len() > 1)
     }
 
     /// Si el estilo de `node` puede depender del layout: hay consultas de contenedor y un
     /// contenedor por encima.
     pub fn depends_on_layout(&self, doc: &Document, node: NodeId) -> bool {
-        self.uses_container_queries() && doc.ancestors(node).any(|a| self.data.get(&a).is_some_and(|d| d.style.layout.container_type != ContainerType::Normal))
+        let container = |a: NodeId| self.data.get(&a).is_some_and(|d| d.style.layout.container_type != ContainerType::Normal);
+        self.uses_container_queries() && doc.flat_chain(node).skip(1).any(container)
     }
 
     pub fn set_container_size(&mut self, node: NodeId, size: Option<(f32, f32)>) {
@@ -2393,7 +2396,8 @@ impl StyleEngine {
                 .filter(|c| !c.0.is_empty() || c.1 != 0);
                 let containers = old.is_some_and(|o| {
                     // Con unidades relativas en alguna condicion, tambien cuenta su fuente.
-                    let font = pass.stylist.relative_containers && new.style.layout.container_type != ContainerType::Normal && o.style.font != new.style.font;
+                    let relative = pass.stylist.relative_containers || pass.scoped.values().any(|s| s.relative_containers);
+                    let font = relative && new.style.layout.container_type != ContainerType::Normal && o.style.font != new.style.font;
                     font || o.style.layout.container_type != new.style.layout.container_type
                         || o.style.layout.container_name != new.style.layout.container_name
                         || (new.style.layout.container_type != ContainerType::Normal && takes_size_containment(&o.style) != takes_size_containment(&new.style))
