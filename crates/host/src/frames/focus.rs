@@ -20,16 +20,17 @@ pub(crate) struct Tab {
     pub used: Option<PageId>,
     /// Un Tab que aun no se sabe adonde lleva (ver `walk`).
     pub walk: Option<Box<Walk>>,
-    /// La ultima pulsacion con que el usuario pidio abrir aparte (Ctrl o Mayus): quien la recibio
+    /// La ultima pulsacion con que el usuario pidio abrir aparte (ver `aside`): quien la recibio
     /// y cuando. Vale para una pestana.
     aside: Option<(PageId, Instant)>,
 }
 
-/// Lo que dice `event` sobre abrir aparte: un clic o un Intro con Ctrl o Mayus lo piden, y otra
-/// pulsacion lo deshace. Las propias teclas modificadoras no dicen nada.
+/// Lo que dice `event` sobre abrir aparte: el boton central, y un clic o un Intro con Ctrl o Mayus,
+/// lo piden, y otra pulsacion lo deshace. Las propias teclas modificadoras no dicen nada.
 fn aside(event: &InputEvent) -> Option<bool> {
     match event {
         InputEvent::MouseUp { button: MouseButton::Left, mods, .. } => Some(mods.ctrl || mods.shift),
+        InputEvent::MouseUp { button: MouseButton::Middle, .. } => Some(true),
         InputEvent::Key { key: 13, pressed: true, mods, .. } => Some(mods.ctrl || mods.shift),
         InputEvent::Key { key: 16 | 17 | 160..=163, .. } => None,
         InputEvent::MouseDown { .. } | InputEvent::Key { pressed: true, .. } => Some(false),
@@ -63,7 +64,7 @@ impl Processes {
         self.send_input(page, event);
     }
 
-    /// Gasta la pulsacion con Ctrl o Mayus que el navegador entrego a `page`, si la hubo hace poco.
+    /// Gasta la pulsacion para abrir aparte que el navegador entrego a `page`, si la hubo hace poco.
     pub(crate) fn take_aside(&mut self, page: PageId) -> bool {
         let top = self.top_of(page);
         let recent = self.cfg.user_activation;

@@ -2872,7 +2872,7 @@ impl Processes {
         // que es de la pestana entera (titulo, icono, busqueda) no sale de el.
         let framed = p.tree.link.is_some();
         let top = self.top_of(page);
-        // Abrir aparte con Ctrl o Mayus lo decide la pulsacion que entrego el navegador (una vez).
+        // Abrir aparte con Ctrl, Mayus o el boton central lo decide la pulsacion que entrego el navegador (una vez).
         let aside = matches!(&m, B::Navigate { disposition, url, method, form: false, .. } if *disposition != Disposition::CurrentTab
             && url.starts_with("http") && method.eq_ignore_ascii_case("get"))
             && self.take_aside(page);

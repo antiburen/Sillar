@@ -1403,6 +1403,10 @@ fn a_ctrl_click_in_a_sandboxed_frame_opens_a_tab_of_its_own() {
         let want = format!("quien/{tag}/http://127.0.0.1:{}", s.port);
         assert!(s.answers().contains(&want), "{:?} {log}", s.answers());
     }
+    // El boton central, como Ctrl.
+    let script = [open(s.port, "/aparte", "listo"), "clic 200 300 central\nesperar_pestanas 120 127.0.0.1* guiones\nsalir\n".into()].concat();
+    let log = run("central", &script);
+    assert!(!log.contains("hay abiertas"), "{log}");
     // Mayus pide una ventana.
     let script = [open(s.port, "/aparte_mismo", "listo"), "clic 200 300 mayus\nesperar_pestanas 120 127.0.0.1* | mismo*\nsalir\n".into()].concat();
     let log = run("mayus", &script);
