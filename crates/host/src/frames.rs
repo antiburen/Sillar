@@ -854,6 +854,7 @@ impl Processes {
         if let Some(id) = self.child_frame(page, key) {
             let top = self.frames.get(&id).map_or(page, |f| f.top);
             if let Some(shown) = self.frames.get(&id).and_then(|f| f.page) {
+                self.abandon(shown, crate::abandon::CLOSED_MS);
                 self.frame_gone(shown, out);
             }
             self.tell_removed(id);

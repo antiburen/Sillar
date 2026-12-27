@@ -10,6 +10,7 @@
 // Textos de la interfaz con su ruta de siempre (`crate::strings`).
 use rsm_strings as strings;
 
+mod abandon;
 mod area;
 mod capture;
 mod clipboard;

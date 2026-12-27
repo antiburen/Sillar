@@ -30,6 +30,8 @@ const REFUSED_PER_SECOND: u32 = WASM_MEMORY_PER_SECOND / 4;
 pub struct Waiting {
     pub fonts: Arc<FontReplies>,
     pub memory: Arc<Replies>,
+    /// Y lo que no puede esperar a que el hilo principal mire.
+    pub(crate) abandoned: Arc<crate::abandon::Abandoned>,
 }
 
 /// Desde ahora, la memoria de WebAssembly del proceso por encima de la libre se pide por `chan`.

@@ -341,6 +341,7 @@ impl App {
     /// queda como estaba.
     pub(crate) fn show_resubmission(&mut self, w: usize, t: usize, j: usize) {
         self.cancel_nav(w, t);
+        self.user_leaves(w, t);
         let tab = &mut self.windows[w].tabs[t];
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);

@@ -2188,6 +2188,11 @@ impl Runtime {
             self.ticks = 1;
             return Err(Value::TERMINATE);
         }
+        if crate::cutoff::due() {
+            self.stop = Some(Stop::Interrupted);
+            self.ticks = 1;
+            return Err(Value::TERMINATE);
+        }
         if let Some(d) = self.deadline
             && Instant::now() >= d
         {

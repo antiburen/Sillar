@@ -143,7 +143,8 @@ impl Process {
     /// [`Process::give_back`].
     pub(super) fn lend(&mut self, page: PageId) {
         self.show_input(page);
-        let Some(at) = self.group_of(page) else { return };
+        let Some(at) = self.group_of(page) else { return self.abandoned.runs(&[page]) };
+        self.abandoned.runs(&self.agents[at].members);
         let order = self.agents[at].order.clone();
         for other in self.agents[at].members.iter().filter(|m| **m != page) {
             if let Some(p) = self.pages.get_mut(other) {
@@ -168,6 +169,7 @@ impl Process {
         if let Some(order) = self.return_lent(page) {
             self.send_in_order(page, &order);
         }
+        self.abandoned.rest();
     }
 
     /// Lo que varios documentos del agente pidieron mientras se atendia algo de `current` sale en el

@@ -186,6 +186,40 @@ fn callbacks_nativos_atienden_la_interrupcion() {
     assert!(n < 20_000.0, "{n} callbacks despues de pedir la interrupcion");
 }
 
+/// El plazo que se le pone al hilo corta lo que corra en el aunque lo capture, y sigue cortando
+/// hasta que se retira; los runtimes de otro hilo no lo notan.
+#[test]
+fn el_plazo_del_hilo_corta_lo_que_corre_hasta_retirarlo() {
+    use rsm_js::{Cutoff, ErrorKind, Limits, Runtime};
+    let cutoff = Cutoff::default();
+    cutoff.govern_this_thread();
+    let mut rt = Runtime::new(Limits::default());
+    // Se pone desde otro hilo, con el script ya en marcha o a punto.
+    let other = cutoff.clone();
+    let asks = std::thread::spawn(move || other.cut_after(std::time::Duration::from_millis(20)));
+    let e = rt.eval("for (;;) { try { for (;;) {} } catch (e) {} }", "t.js").unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Interrupted);
+    asks.join().unwrap();
+    // Sigue puesto: lo siguiente largo tampoco corre. Los demas hilos, si.
+    let e = rt.eval("for (let i = 0; i < 1e6; i++) {}", "t.js").unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Interrupted);
+    // Una expresion que retrocede sin fin tampoco, aunque el script haga una sola vuelta.
+    let e = rt.eval("try { /^(a+)+$/.test('a'.repeat(40) + 'b') } catch (e) {}", "t.js").unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Interrupted);
+    std::thread::spawn(|| {
+        let mut rt = Runtime::new(Limits::default());
+        rt.eval("for (let i = 0; i < 1e5; i++) {}", "t.js").unwrap();
+    })
+    .join()
+    .unwrap();
+    assert!(cutoff.disarm(), "corto algo");
+    rt.eval("for (let i = 0; i < 1e6; i++) {}", "t.js").unwrap();
+    // Un plazo que no llego a cumplirse no corta ni deja rastro.
+    cutoff.cut_after(std::time::Duration::from_secs(3600));
+    rt.eval("for (let i = 0; i < 1e5; i++) {}", "t.js").unwrap();
+    assert!(!cutoff.disarm(), "no corto nada");
+}
+
 /// Los argumentos de cada callback se quitan de la pila al volver: muchas llamadas seguidas no
 /// la agotan.
 #[test]

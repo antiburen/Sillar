@@ -61,6 +61,12 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   40 años antes y después del actual, sin nombre; antes, el horario estándar.
 - Enlaces visitados: cada sitio solo ve los que él mismo llevó a seguir (por sitio de nivel superior y origen, en memoria).
 - Aleatoriedad y resúmenes: CNG dentro del renderer, comprobado en el sandbox real.
+- Dejar atrás una página cuyo script no acaba no espera a su tope de 20 s (`ToRenderer::Abandon`; la política es del
+  navegador): si el usuario cierra la pestaña o la ventana, o el documento quita el marco, lo que corre se corta al
+  segundo; si el usuario se va a otra parte (barra, historial, recargar, marcador) o la página se cierra con `close()`,
+  a los 5 s. Se cuenta desde que el documento se deja de verdad (no si acaba en descarga, en un 204 o en quedarse). Solo
+  se corta lo que corría al saberlo, nunca los oyentes de salida, ni un runtime que comparta una página que se queda, ni
+  nada por una navegación que pide la propia página. El documento cortado no entra en la cache de ida y vuelta.
 - Un script colgado se corta a los 20 s, y la consola dice dónde estaba. El aviso «la página no responde» (esperar o
   salir) es como el de Chrome: solo lo arma lo que el usuario manda (pulsaciones, teclas, rueda, texto) y la página no
   confirma en 15 s; entonces se pregunta a su hilo principal, con 1 s de plazo. Solo para la pestaña visible de una

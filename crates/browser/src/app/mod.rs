@@ -151,6 +151,9 @@ pub struct Shared {
     pub(crate) next_nav_asked: Option<Arc<Asked>>,
     /// Lo que hereda el `about:blank` que pide una pagina.
     pub(crate) next_nav_inherited: Option<Arc<Inherited>>,
+    /// Se esta atendiendo algo que pidio la pagina (recargar, recorrer su historial): lo que se
+    /// navegue ahora no es de quien usa el navegador.
+    page_asks: bool,
     /// Decisiones de permisos tomadas en incognito (solo `permissions`): en memoria hasta que se
     /// cierra la ultima ventana de incognito.
     pub(crate) incog_permissions: profile::Settings,
@@ -454,6 +457,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         next_nav_gesture: None,
         next_nav_asked: None,
         next_nav_inherited: None,
+        page_asks: false,
         incog_permissions: profile::Settings::default(),
         incog_zoom: Default::default(),
         clock: Default::default(),
@@ -1091,6 +1095,7 @@ impl App {
             }
         }
         if let Some(p) = t.page {
+            self.s.procs.abandon(p, crate::abandon::CLOSED_MS);
             self.s.procs.close_page(p);
         }
         for c in &t.bfcache {
@@ -1158,6 +1163,15 @@ impl App {
         if matches!(self.windows[w].tabs[i].view, View::Unloaded) {
             self.reload(w, i, false);
         }
+    }
+
+    /// Cierra la pestana `i` porque lo pide una pagina (`close()`), que puede estar acabando lo
+    /// que hacia: su plazo es el de quien se va, y es el que cuenta.
+    pub(crate) fn close_tab_for_page(&mut self, w: usize, i: usize) {
+        if let Some(page) = self.windows.get(w).and_then(|x| x.tabs.get(i)).and_then(|t| t.page) {
+            self.s.procs.abandon(page, crate::abandon::LEFT_MS);
+        }
+        self.close_tab(w, i);
     }
 
     pub fn close_tab(&mut self, w: usize, i: usize) {
@@ -1247,10 +1261,21 @@ impl App {
         }
     }
 
+    /// Quien usa el navegador deja el documento de la pestana `t`: si tiene un script que no
+    /// acaba, su renderer lo corta (ver `rsm_host::abandon`). Se llama antes de retirarlo.
+    pub(crate) fn user_leaves(&mut self, w: usize, t: usize) {
+        if !self.s.page_asks
+            && let Some(page) = self.windows[w].tabs[t].page
+        {
+            self.s.procs.abandon(page, crate::abandon::LEFT_MS);
+        }
+    }
+
     pub(crate) fn navigate_internal(&mut self, w: usize, t: usize, i: Internal, tr: Transition) {
         self.cancel_nav(w, t);
         let Ok(url) = Url::parse(i.url()) else { return };
         self.swap_away(w, t);
+        self.user_leaves(w, t);
         let tab = &mut self.windows[w].tabs[t];
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);
@@ -1278,6 +1303,11 @@ impl App {
     pub fn navigate(&mut self, w: usize, t: usize, url: Url, tr: Transition, req: Option<Request>) {
         let given = self.s.next_nav_asked.take();
         let inherited = self.s.next_nav_inherited.take();
+        // La interfaz no trae peticion, salvo al recargar.
+        let by_user = !self.s.page_asks && (req.is_none() || tr == Transition::Reload);
+        if by_user && !matches!(url.scheme(), "http" | "https" | "file" | "data") && !Inherited::is_blank(&url) {
+            self.user_leaves(w, t);
+        }
         if url.scheme() == "rsm" {
             match Internal::from_url(&url) {
                 Some(i) => return self.navigate_internal(w, t, i, tr),
@@ -1360,6 +1390,7 @@ impl App {
             started: Instant::now(),
             gesture,
             from_page,
+            by_user,
             click,
             initiator,
             held: None,
@@ -1440,7 +1471,9 @@ impl App {
             }
             j as usize
         };
+        self.s.page_asks = !user;
         self.traverse_to(w, t, j, user);
+        self.s.page_asks = false;
     }
 
     /// Desde el menu de atras y adelante: la entrada elegida, aunque los botones la salten.
@@ -1623,6 +1656,9 @@ impl App {
         let incog = self.windows[w].incognito;
         let hsts = n.url.host_str().is_some_and(|h| self.s.ctx(incog).client.hsts().is_known(h));
         let kind = nav::error_kind(&error, &n.url, hsts);
+        if n.by_user {
+            self.user_leaves(w, t);
+        }
         self.show_error(w, t, n.url, kind, n.transition);
         let tb = &mut self.windows[w].tabs[t];
         tb.mark_asked(n.request.as_deref());
@@ -1693,6 +1729,10 @@ impl App {
         let park = self.windows[w].tabs[t].nav.as_ref().is_some_and(|n| !n.replace && n.transition != Transition::Reload);
         let old = self.windows[w].tabs[t].page;
         let held = old.and_then(|p| self.s.procs.content(p).cloned());
+        // Aqui ya esta decidido que se va (no es una descarga ni un 204), y antes de congelarlo.
+        if self.windows[w].tabs[t].nav.as_ref().is_some_and(|n| n.by_user) {
+            self.user_leaves(w, t);
+        }
         if park {
             self.park_current(w, t);
         }
@@ -2209,7 +2249,9 @@ impl App {
                 // Ni es un gesto del usuario: sin `Sec-Fetch-User`, y no devuelve su descarga
                 // automatica a quien ya la gasto.
                 self.s.next_nav_gesture = Some(false);
+                self.s.page_asks = true;
                 self.reload(w, t, false);
+                self.s.page_asks = false;
                 // Si no llego a pedirse nada, no es para la siguiente.
                 self.s.next_nav_asked = None;
                 self.s.next_nav_gesture = None;

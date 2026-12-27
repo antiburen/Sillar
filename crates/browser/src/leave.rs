@@ -200,7 +200,7 @@ impl App {
                             let from = self.find_tab(from).unwrap_or((w, t));
                             self.page_navigate(el, from, *nav, Some((w, t)));
                         }
-                        None => self.close_tab(w, t),
+                        None => self.close_tab_for_page(w, t),
                     }
                 }
                 return;

@@ -22,6 +22,7 @@ use crate::{fonts, pdf_view, wasm_memory};
 pub mod webgl;
 mod zones;
 
+use crate::abandon;
 use crate::compositor::{self, Msg, Positions};
 use crate::devices;
 use crate::idle_gc::{self, Pace};
@@ -182,6 +183,13 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
             }
             // Se apunta aqui, antes de entregar la respuesta que el script espere.
             Ok(ToRenderer::FrameRemoved { page }) => removed::mark(page),
+            // Se apunta aqui: el hilo principal puede estar dentro del script que hay que cortar.
+            Ok(m @ ToRenderer::Abandon { page, after_ms }) => {
+                waiting.abandoned.abandon(page, after_ms);
+                if tx.send(Wake::Message(m)).is_err() {
+                    break 0;
+                }
+            }
             // El hilo principal esta esperandola.
             Ok(m @ (ToRenderer::DialogReply { .. } | ToRenderer::CookieReply { .. })) => dialogs::on_message(&m),
             Ok(m) => {
@@ -261,7 +269,9 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     files::install(chan.clone());
     let rcomp = comp.clone();
     let rchan = chan.clone();
-    let waiting = wasm_memory::Waiting { fonts: replies.clone(), memory };
+    let abandoned = Arc::new(abandon::Abandoned::default());
+    abandoned.govern_this_thread();
+    let waiting = wasm_memory::Waiting { fonts: replies.clone(), memory, abandoned: abandoned.clone() };
     // Por que se acaba el proceso si no lo pidio el navegador: el codigo de salida lo dice (ver `salida_por`).
     let salida = Arc::new(AtomicI32::new(0));
     let rsal = salida.clone();
@@ -297,6 +307,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         outbox: Outbox::default(),
         gc_pace: Default::default(),
         captures: Default::default(),
+        abandoned,
     };
     // Lo recibido y aun sin atender: la entrada del usuario se adelanta al resto (ver `next`).
     let mut backlog: VecDeque<Wake> = VecDeque::new();
@@ -501,6 +512,8 @@ struct Process {
     gc_pace: Pace,
     /// Capturas de transiciones entre documentos que esperan al que llega.
     captures: transition::Captures,
+    /// Las paginas que el navegador deja atras, para cortar lo que corra en ellas.
+    abandoned: Arc<abandon::Abandoned>,
 }
 
 impl Process {
@@ -725,7 +738,13 @@ impl Process {
                 );
                 return true;
             }
+            // Si llega a atenderse, no habia un script colgado: lo que venga corre con su tope.
+            T::Abandon { .. } => {
+                self.abandoned.rest();
+                return true;
+            }
             T::ClosePage { page } => {
+                self.abandoned.forget(*page);
                 // El documento se va (otra pagina, otro sitio, la pestana se cierra): sus oyentes
                 // de salida corren con su plazo y solo sale lo que puede enviar un documento
                 // retirado. Uno congelado ya recibio `pagehide`.
@@ -843,6 +862,7 @@ impl Process {
         };
         // El documento que se va deja su agente antes de que el nuevo entre en el suyo.
         if let T::LoadDocument { doc, response, .. } = &m {
+            self.abandoned.forget(page_id);
             self.retire_from_agent(page_id);
             if !pdf_view::is_pdf(&response.content_type) {
                 self.join_agent(page_id, *doc, &response.url);
@@ -852,6 +872,7 @@ impl Process {
         // queda sola en el se queda: el runtime que se congela es el del agente.
         let freezing = matches!(m, T::Freeze { .. });
         if matches!(m, T::Thaw { .. }) {
+            self.abandoned.forget(page_id);
             self.enter_agent(page_id);
         }
         self.lend(page_id);
@@ -862,8 +883,11 @@ impl Process {
         self.handle_page(page_id, m);
         self.give_back(page_id);
         self.report_left_behind();
-        if freezing && self.pages.get(&page_id).is_some_and(|p| p.frozen) && !self.alone_in_agent(page_id) {
-            self.leave_agent(page_id);
+        if freezing && self.pages.get(&page_id).is_some_and(|p| p.frozen) {
+            self.abandoned.forget(page_id);
+            if !self.alone_in_agent(page_id) {
+                self.leave_agent(page_id);
+            }
         }
         true
     }
@@ -1061,7 +1085,8 @@ impl Process {
                 }
             }
             T::Freeze { page } => {
-                let ok = e.freeze(h);
+                // Con un script cortado el documento quedo a medias: no se guarda para volver a el.
+                let ok = !self.abandoned.was_cut(page) && e.freeze(h);
                 p.frozen = ok;
                 h.out.push(ToBrowser::Frozen { page, doc: h.doc, ok });
             }
@@ -1986,6 +2011,7 @@ mod tests {
             outbox: Outbox::default(),
             gc_pace: Default::default(),
             captures: Default::default(),
+            abandoned: Default::default(),
         };
         (p, rx, comp_rx)
     }

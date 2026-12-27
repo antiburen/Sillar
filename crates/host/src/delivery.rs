@@ -74,6 +74,7 @@ fn page_of(m: &ToRenderer) -> Option<PageId> {
         R::CreatePage { page, .. }
         | R::ClosePage { page }
         | R::FrameRemoved { page }
+        | R::Abandon { page, .. }
         | R::Surface { page, .. }
         | R::SurfaceAck { page, .. }
         | R::Input { page, .. }

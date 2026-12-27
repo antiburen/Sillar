@@ -179,6 +179,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::CreatePage { page: 1, width: 800, height: 600, scale: 1.5, zoom: 1.0, visible: true },
         ToRenderer::ClosePage { page: 1 },
         ToRenderer::FrameRemoved { page: 1 },
+        ToRenderer::Abandon { page: 1, after_ms: 5000 },
         ToRenderer::Surface { page: 1, surface: 2, handle: 0x1234, width: 800, height: 600 },
         ToRenderer::SurfaceAck { page: 1, surface: 2, buffer: 1 },
         ToRenderer::FrameTick { page: 1 },

@@ -199,6 +199,7 @@ mod api;
 mod brand;
 mod buffers;
 mod builtins;
+mod cutoff;
 mod embed;
 mod eval;
 mod fast;
@@ -228,6 +229,7 @@ pub use api::{
 };
 pub use brand::{LENIENT_THIS, MemberKind, RETURNS_PROMISE};
 pub use builtins::{Matcher, identifier_char, pattern_matches};
+pub use cutoff::Cutoff;
 pub use embed::{Embedder, EmbedderId, Slot};
 pub use eval::{LazyWork, Prepared, compile_threads, set_compile_thread_init, set_thread_stack_budget, spawn_background_compile, spawn_compile};
 pub use internal::internal_compiles;

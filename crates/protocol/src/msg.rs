@@ -45,6 +45,10 @@ wire_enum! {
         /// Precede al `LoadDocument` de un `about:blank` cuyo documento ya creo el de la pagina
         /// `opener`, del mismo agente, para la emergente que llama `key`: se lo queda `page`.
         AdoptPopup = 38 { page: PageId, doc: DocumentId, opener: PageId, key: u32 },
+        /// El navegador deja atras la pagina (se cierra o el usuario se va a otra): el script que
+        /// este corriendo en ella, si sigue dentro de `after_ms`, se corta. Sus oyentes de salida
+        /// corren despues con su tope de siempre. Va antes de lo que la retira.
+        Abandon = 39 { page: PageId, after_ms: u32 },
         /// Superficie compartida (ver [`SurfaceLayout`]); `handle` es valido en el renderer.
         Surface = 4 { page: PageId, surface: u32, handle: u64, width: u32, height: u32 },
         /// El navegador ya copio el buffer `buffer`: el renderer puede reutilizarlo.

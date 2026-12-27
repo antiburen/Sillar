@@ -86,6 +86,9 @@ impl App {
         }
         self.cancel_nav(w, t);
         self.swap_back(w, t, j, page);
+        if user {
+            self.user_leaves(w, t);
+        }
         let held = self.windows[w].tabs[t].page.and_then(|p| self.s.procs.content(p).cloned());
         if !self.park_current(w, t)
             && let Some(p) = self.windows[w].tabs[t].page.take()

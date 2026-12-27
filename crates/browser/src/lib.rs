@@ -20,6 +20,7 @@ pub(crate) mod dates;
 mod devices;
 pub(crate) mod dialogs;
 pub use rsm_gpuproc::gpu;
+pub use rsm_host::abandon;
 pub use rsm_host::host;
 pub use rsm_profile::downloads;
 pub mod autofill_ui;

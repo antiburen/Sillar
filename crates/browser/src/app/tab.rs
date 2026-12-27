@@ -132,6 +132,9 @@ pub struct NavInFlight {
     pub gesture: bool,
     /// La pidio una pagina (no la interfaz) y no es recarga ni recorrido.
     pub(crate) from_page: bool,
+    /// La pidio quien usa el navegador, tambien recargando o en el historial: cuando se deje el
+    /// documento actual, un script suyo que no acabe se corta (ver `rsm_host::abandon`).
+    pub(crate) by_user: bool,
     /// Pulsacion (pestana, `input_seq`) durante la que la pidio una pagina, con gesto o sin el.
     pub click: Option<(u64, u64)>,
     /// Origen del documento que la pidio (para las descargas automaticas de un sitio).

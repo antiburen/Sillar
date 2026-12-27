@@ -15,6 +15,7 @@ pub use rsm_host_base::inbox;
 use rsm_profile::storage;
 use rsm_strings as strings;
 
+pub mod abandon;
 mod capture_streams;
 /// Las extensiones que admite el atributo `accept`, para el filtro del selector.
 pub use rsm_files::extensions as accepted_extensions;

@@ -105,7 +105,7 @@ impl App {
                 if let Some((w, t)) = self.s.procs.window_tab(window).and_then(|id| self.find_tab(id)) {
                     let asker = self.windows[from.0].tabs[from.1].id;
                     if !self.window_leave_asks(w, t, asker, None) {
-                        self.close_tab(w, t);
+                        self.close_tab_for_page(w, t);
                     }
                 }
             }

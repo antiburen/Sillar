@@ -41,6 +41,24 @@ const JS_HEAP: usize = 384 << 20;
 /// Tiempo maximo de una tarea de script. Es mayor que el plazo con el que el navegador da
 /// la pagina por colgada: el usuario ve antes el aviso y puede esperar o cerrarla.
 const JS_TASK_TIME: Duration = Duration::from_secs(20);
+
+#[cfg(feature = "pruebas")]
+static TEST_TASK_TIME: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
+/// Solo pruebas: en este proceso, las tareas duran hasta `time`. Con un tope que no llega, lo unico
+/// que para un bucle es `Abandon`, y la prueba no depende de cual llegue antes.
+#[cfg(feature = "pruebas")]
+pub fn set_test_task_time(time: Duration) {
+    let _ = TEST_TASK_TIME.set(time);
+}
+
+fn task_time() -> Duration {
+    #[cfg(feature = "pruebas")]
+    if let Some(&time) = TEST_TASK_TIME.get() {
+        return time;
+    }
+    JS_TASK_TIME
+}
 /// Cuota de un area de almacenamiento: la misma que aplica el navegador.
 #[cfg(test)]
 const STORAGE_QUOTA: usize = area::QUOTA;
@@ -1584,7 +1602,7 @@ impl PageEngine for Engine {
                         data_blocked: c.data_blocked,
                         budget: budget(tab),
                         heap_bytes: JS_HEAP,
-                        task_time: JS_TASK_TIME,
+                        task_time: task_time(),
                         // Regla 9: el presupuesto de una tarea cuenta CPU del hilo, no reloj de pared.
                         budget_clock: Some(|| rsm_sys::process::current_thread_cpu_time().ok()),
                         time_origin_ms: c.time_origin_ms as f64,

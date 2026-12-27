@@ -20,6 +20,8 @@ pub fn is_control(m: &ToRenderer) -> bool {
         // Antes que la respuesta que deja seguir a su script y que su `ClosePage`.
         | R::FrameRemoved { .. }
         | R::ClosePage { .. }
+        // No espera detras de la red: cuanto antes se sepa, antes cuenta su plazo.
+        | R::Abandon { .. }
         | R::Surface { .. }
         | R::SurfaceAck { .. }
         | R::Input { .. }
