@@ -2641,6 +2641,23 @@ impl Heap {
         v.reverse();
         v
     }
+    /// Las claves de cadena de una forma compartida (no un diccionario), en orden de insercion y
+    /// pidiendo memoria una vez.
+    pub(crate) fn shared_string_keys(&self, shape: ShapeId, only_enum: bool) -> Vec<PropKey> {
+        let mut v = Vec::with_capacity(self.shapes.items[shape.0 as usize].count as usize);
+        let mut s = shape;
+        while s != ROOT_SHAPE {
+            let x = &self.shapes.items[s.0 as usize];
+            if let Some(k @ PropKey::Str(_)) = x.key
+                && (!only_enum || x.attrs & A_E != 0)
+            {
+                v.push(k);
+            }
+            s = x.parent;
+        }
+        v.reverse();
+        v
+    }
     /// Como [`Heap::own_shape_keys`], con la ranura donde esta cada una: quien las recorre todas
     /// no tiene que buscarlas despues, ni hace que se indexe la forma.
     pub(crate) fn own_shape_slots(&self, o: ObjId) -> Vec<(PropKey, u8, u32)> {

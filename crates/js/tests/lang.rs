@@ -1159,3 +1159,21 @@ fn congelar_no_ocupa_memoria_por_objeto() {
         assert!(grown < 2000 * 100, "{how}: {grown}");
     }
 }
+
+/// El orden y el filtro de las claves propias, con la lista que ya sale hecha y con la que se
+/// junta de indices, nombres y simbolos.
+#[test]
+fn claves_propias_en_su_orden() {
+    let mut rt = common::runtime();
+    let src = "const r = [], s = Symbol('s');
+        const o = { b: 1, a: 2 }; Object.defineProperty(o, 'oculta', { value: 3 }); o.c = 4; o[s] = 5;
+        const nombres = x => { const k = []; for (const n in x) k.push(n); return k.join('.'); };
+        r.push(Object.keys(o).join('.'), nombres(o), Object.getOwnPropertyNames(o).join('.'), Reflect.ownKeys(o).length, Object.keys({ ...o }).join('.'));
+        const f = function () {}; f.z = 1; f.y = 2; r.push(Object.keys(f).join('.'));
+        delete o.b; o.b = 6; r.push(Object.keys(o).join('.'), Object.getOwnPropertyNames(o).join('.'));
+        const n = { x: 1, 2: 'dos', 1: 'uno' }; r.push(Object.keys(n).join('.'), Object.getOwnPropertyNames(n).join('.'));
+        const a = [7]; a.k = 1; r.push(Object.keys(a).join('.'), Object.getOwnPropertyNames(a).join('.'), Object.getOwnPropertyNames(new String('hi')).join('.'));
+        r.push(Object.keys({}).length, Object.getOwnPropertyNames([]).join('.'));
+        r.join()";
+    assert_eq!(common::ev_in(&mut rt, src), "b.a.c,b.a.c,b.a.oculta.c,5,b.a.c,z.y,a.c.b,a.oculta.c.b,1.2.x,1.2.x,0.k,0.length.k,0.1.length,0,length");
+}

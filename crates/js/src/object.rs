@@ -967,8 +967,7 @@ impl Runtime {
             && !self.heap.is_dict(ob.shape)
         {
             // Forma compartida: sin claves de indice.
-            let keys = self.heap.own_shape_keys(o).into_iter();
-            return keys.filter(|(k, a)| matches!(k, PropKey::Str(_)) && (!only_enum || a & A_E != 0)).map(|k| k.0).collect();
+            return self.heap.shared_string_keys(ob.shape, only_enum);
         }
         if let Kind::Namespace(n) = &self.heap.obj(o).kind {
             let mut out: Vec<PropKey> = if strings { n.names.iter().map(|e| e.0).collect() } else { Vec::new() };
@@ -1015,6 +1014,10 @@ impl Runtime {
         }
         if idx.len() > dense {
             idx.sort_unstable();
+        }
+        // Solo claves con nombre, lo corriente: su lista ya es la respuesta.
+        if idx.is_empty() && syms.is_empty() && !(strings && !only_enum && (is_arr || is_str)) {
+            return rest;
         }
         let mut out: Vec<PropKey> = idx.into_iter().map(PropKey::Index).collect();
         if strings && !only_enum && (is_arr || is_str) {
