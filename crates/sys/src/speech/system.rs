@@ -353,30 +353,34 @@ impl Output for AudioOutput {
 fn run(u: &Utterance, muted: bool, orders: &Receiver<Order>, report: &Closing) -> Result<(), Failure> {
     let token = chosen(u, installed().map_err(|_| Failure::Synthesis)?)?;
     let mut open = || AudioOutput::open(RATE, 1, DEVICE_BUFFER_MS, None).map(|o| Box::new(o) as Box<dyn Output>);
-    say(u, token.as_ref(), muted, orders, report, &mut open, BUFFERED)
+    say(u, token.as_ref(), muted, orders, report, &mut open, BUFFERED).map_err(|_| Failure::Synthesis)
+}
+
+/// Anade a un error en que paso de decir una frase salio.
+fn at_step(step: &'static str) -> impl Fn(io::Error) -> io::Error {
+    move |e| io::Error::new(e.kind(), format!("{step}: {e}"))
 }
 
 /// Dice `u` con la voz de `token` (la de siempre de SAPI si no hay) por la salida que da `open`,
 /// con `buffered` bytes sintetizados por delante como mucho.
-fn say(u: &Utterance, token: Option<&ComPtr>, muted: bool, orders: &Receiver<Order>, report: &Closing, open: Open, buffered: usize) -> Result<(), Failure> {
-    let failed = |_: io::Error| Failure::Synthesis;
-    let voice = create(&CLSID_SP_VOICE, &IID_SP_VOICE).map_err(failed)?;
+fn say(u: &Utterance, token: Option<&ComPtr>, muted: bool, orders: &Receiver<Order>, report: &Closing, open: Open, buffered: usize) -> io::Result<()> {
+    let voice = create(&CLSID_SP_VOICE, &IID_SP_VOICE).map_err(at_step("crear la voz"))?;
     let v = voice.as_ptr();
     let pcm = Pcm::new(buffered);
-    let stream = sink(pcm.clone()).map_err(failed)?;
-    let mut out = open().map_err(failed)?;
+    let stream = sink(pcm.clone()).map_err(at_step("crear el flujo"))?;
+    let mut out = open().map_err(at_step("abrir la salida"))?;
     let interest = SPFEI_FLAGCHECK | (1 << SPEI_WORD_BOUNDARY) | (1 << SPEI_SENTENCE_BOUNDARY);
     let loud = (u.volume.clamp(0.0, 1.0) * 100.0).round() as u16;
     // SAFETY: cada llamada usa la firma de su posicion en `ISpVoice`; los punteros viven la llamada.
     unsafe {
         // Antes que nada, para que nada salga por la salida de SAPI; con su formato (sin cambios).
-        hr_check(com_call!(v, slot::SET_OUTPUT, fn(*mut c_void, i32) -> HRESULT, stream.as_ptr(), 0)).map_err(failed)?;
+        hr_check(com_call!(v, slot::SET_OUTPUT, fn(*mut c_void, i32) -> HRESULT, stream.as_ptr(), 0)).map_err(at_step("poner la salida"))?;
         if let Some(t) = token {
-            hr_check(com_call!(v, slot::SET_VOICE, fn(*mut c_void) -> HRESULT, t.as_ptr())).map_err(failed)?;
+            hr_check(com_call!(v, slot::SET_VOICE, fn(*mut c_void) -> HRESULT, t.as_ptr())).map_err(at_step("poner la voz"))?;
         }
-        hr_check(com_call!(v, slot::SET_INTEREST, fn(u64, u64) -> HRESULT, interest, interest)).map_err(failed)?;
-        hr_check(com_call!(v, slot::SET_RATE, fn(i32) -> HRESULT, sapi_rate(u.rate))).map_err(failed)?;
-        hr_check(com_call!(v, slot::SET_VOLUME, fn(u16) -> HRESULT, loud)).map_err(failed)?;
+        hr_check(com_call!(v, slot::SET_INTEREST, fn(u64, u64) -> HRESULT, interest, interest)).map_err(at_step("pedir los avisos"))?;
+        hr_check(com_call!(v, slot::SET_RATE, fn(i32) -> HRESULT, sapi_rate(u.rate))).map_err(at_step("poner la velocidad"))?;
+        hr_check(com_call!(v, slot::SET_VOLUME, fn(u16) -> HRESULT, loud)).map_err(at_step("poner el volumen"))?;
     }
     let (input, at, flags) = if u.pitch == 1.0 {
         (wide(&u.text), None, SPF_IS_NOT_XML)
@@ -388,7 +392,7 @@ fn say(u: &Utterance, token: Option<&ComPtr>, muted: bool, orders: &Receiver<Ord
         // SAFETY: `text` es nulo o acaba en cero; con `SPF_ASYNC` SAPI copia lo que necesita.
         unsafe { com_call!(v, slot::SPEAK, fn(*const u16, u32, *mut u32) -> HRESULT, text, flags, std::ptr::null_mut()) }
     };
-    hr_check(speak(input.as_ptr(), flags | SPF_ASYNC)).map_err(failed)?;
+    hr_check(speak(input.as_ptr(), flags | SPF_ASYNC)).map_err(at_step("hablar"))?;
     report.say(Event::Start);
     let position = |p: isize| {
         let p = usize::try_from(p).unwrap_or(0);
@@ -429,7 +433,7 @@ fn say(u: &Utterance, token: Option<&ComPtr>, muted: bool, orders: &Receiver<Ord
                 player.lost();
                 match open() {
                     Ok(other) if lost < LOST_OUTPUTS => out = other,
-                    _ => break Err(failed(e)),
+                    _ => break Err(at_step("escribir en la salida")(e)),
                 }
             }
         }
