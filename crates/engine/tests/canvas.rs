@@ -951,3 +951,39 @@ fn huge_dashes_scales_and_patterns_end_at_once() {
     assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// `putImageData` con filas enteras, trozos y medidas al reves, y lo que lee `getImageData`: la
+/// misma perturbacion en el mismo sitio, se lea entero o a trozos.
+#[test]
+fn image_data_goes_in_and_comes_out_whole_or_in_parts() {
+    let mut t = page("<canvas id=c width=40 height=30></canvas><script>window.x = c.getContext('2d');</script>");
+    // Cada pixel dice donde estaba en el ImageData, con huecos para que la perturbacion no los confunda.
+    t.js("window.d = new ImageData(20, 10); for (let i = 0; i < 200; i++) d.data.set([10 * (i % 20), 20 * (i / 20 | 0), 100, 255], 4 * i); \
+          window.at = (px, py) => Array.from(x.getImageData(px, py, 1, 1).data, v => v & 254).join();");
+    t.js("x.putImageData(d, 5, 4);");
+    assert_eq!(t.js("at(5, 4) + ' ' + at(24, 13) + ' ' + at(25, 4)"), "0,0,100,254 190,180,100,254 0,0,0,0");
+    // Filas enteras de un trozo, y un trozo de columnas, con medidas negativas.
+    t.js("x.clearRect(0, 0, 40, 30); x.putImageData(d, 5, 4, 0, 3, 20, 2);");
+    assert_eq!(t.js("at(5, 6) + ' ' + at(5, 7) + ' ' + at(24, 8) + ' ' + at(5, 9)"), "0,0,0,0 0,60,100,254 190,80,100,254 0,0,0,0");
+    t.js("x.clearRect(0, 0, 40, 30); x.putImageData(d, 0, 0, 6, 2, -3, -1);");
+    assert_eq!(t.js("at(3, 1) + ' ' + at(5, 1) + ' ' + at(6, 1) + ' ' + at(2, 1)"), "30,20,100,254 50,20,100,254 0,0,0,0 0,0,0,0");
+    // Fuera del lienzo por un lado.
+    t.js("x.clearRect(0, 0, 40, 30); x.putImageData(d, -18, 25);");
+    assert_eq!(t.js("at(0, 25) + ' ' + at(1, 29) + ' ' + at(2, 25)"), "180,0,100,254 190,80,100,254 0,0,0,0");
+    // Los bytes se miran despues de convertir los demas argumentos.
+    t.js("x.clearRect(0, 0, 40, 30); x.putImageData(d, { valueOf() { d.data[0] = 200; return 0; } }, 0);");
+    assert_eq!(t.js("at(0, 0)"), "200,0,100,254");
+    // Un bufer transferido ya no se puede escribir, y leer da un ImageData nuevo cada vez.
+    assert_eq!(
+        t.js("const e = new ImageData(2, 2); e.data.buffer.transfer(); try { x.putImageData(e, 0, 0); 'escrito' } catch (err) { err.name }"),
+        "TypeError"
+    );
+    assert_eq!(
+        t.js("const r = x.getImageData(0, 0, 40, 30), s = x.getImageData(0, 0, 40, 30); [r instanceof ImageData, r.data.constructor.name, r.data.length, r.data !== s.data, r.data.buffer.byteLength].join()"),
+        "true,Uint8ClampedArray,4800,true,4800"
+    );
+    let same = "const whole = x.getImageData(0, 0, 40, 30).data, part = x.getImageData(7, 3, 11, 9).data; \
+                part.every((v, i) => v === whole[4 * (40 * (3 + (i / 44 | 0)) + 7) + i % 44])";
+    assert_eq!(t.js(same), "true");
+    assert!(t.errors().is_empty(), "{:?}", t.errors());
+}

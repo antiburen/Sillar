@@ -30,6 +30,7 @@ use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::style::*;
 use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -1026,15 +1027,29 @@ fn get_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         let s = surface.borrow();
         read_pixels(cx, rt, &s, x as i32, y as i32, w as u32, h as u32, "getImageData")?
     };
-    new_image_data(cx, rt, w as u32, h as u32, Some(&px), None)
+    // El ArrayBuffer se queda con los pixeles leidos, sin otra copia.
+    let buffer = rt.array_buffer_from_vec(px).map_err(|e| cx.jerr(e))?;
+    let view = cx.misc(rt, "u8c");
+    let data = crate::bind::call(cx, rt, view, Value::UNDEFINED, &[buffer])?;
+    image_data_with(cx, rt, w as u32, h as u32, data, None)
 }
 
 fn put_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this_ctx(cx, rt, call)?;
     need(cx, rt, call, 3, "putImageData")?;
-    let Some((w, h, bytes)) = image_data_of(cx, rt, call.arg(0))? else {
-        return Err(cx.type_error(rt, "Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'."));
+    // Sin copiar sus bytes, que pueden ser muchos: se miran despues de convertir los demas
+    // argumentos, como pide el estandar.
+    const NOT_AN_IMAGE: &str = "Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.";
+    let image = call.arg(0);
+    let owner = &*rsm_webapi_core::blank::holder(cx, rt, image);
+    let size = owner.obj_data(rt, image).and_then(|d| match owner.s.borrow().objs.get(d) {
+        Some(&ObjData::ImageData(w, h)) => Some((w, h)),
+        _ => None,
+    });
+    let Some((w, h)) = size else {
+        return Err(cx.type_error(rt, NOT_AN_IMAGE));
     };
+    let data = owner.slot_get(rt, image, "data")?;
     let dx = to_num(cx, rt, call.arg(1))?;
     let dy = to_num(cx, rt, call.arg(2))?;
     let mut dirty = (0.0, 0.0, w as f64, h as f64);
@@ -1060,12 +1075,20 @@ fn put_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return UNDEF;
     }
     let (cw, ch) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let mut sub = Vec::with_capacity(cw as usize * ch as usize * 4);
-    for row in y0 as usize..y1 as usize {
-        let s = (row * w as usize + x0 as usize) * 4;
-        sub.extend_from_slice(&bytes[s..s + cw as usize * 4]);
-    }
     let Some(surface) = with_ctx(cx, d, |c| c.surface.clone()) else { return UNDEF };
+    let Some(bytes) = rt.buffer_bytes(data).filter(|b| b.len() == w as usize * h as usize * 4) else {
+        return Err(cx.type_error(rt, NOT_AN_IMAGE));
+    };
+    let row = |y: usize| {
+        let s = (y * w as usize + x0 as usize) * 4;
+        &bytes[s..s + cw as usize * 4]
+    };
+    // Con filas enteras ya estan seguidas en el ImageData.
+    let sub = if cw == w {
+        Cow::Borrowed(&bytes[y0 as usize * w as usize * 4..y1 as usize * w as usize * 4])
+    } else {
+        Cow::Owned((y0 as usize..y1 as usize).flat_map(row).copied().collect::<Vec<u8>>())
+    };
     {
         let mut s = surface.borrow_mut();
         if let Some(b) = s.backend.as_mut() {
