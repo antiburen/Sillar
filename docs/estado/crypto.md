@@ -38,8 +38,9 @@ aplica las variantes `?1-1000` (`pbkdf2`, `hkdf`) y los workers del arnes agotan
 `sillar-crypto` es la unica puerta (`fachada` y `seal`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no
 hay, usa lo propio. `sillar-sys` solo da el azar (`random`), el sellado del perfil (DPAPI) y ese rasgo, temporal, que
 implementa CNG. `cargo x comprobar` rechaza que otro crate nombre `sillar_sys::crypto` (regla `puerta`). Lo propio cubre
-los resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), la verificacion ECDSA y RSA y, en P-256, P-384 y
-P-521, generar, ECDH y firmar; y, para lo que piden los demas crates, AES-CBC y AES-GCM sobre el AES propio y, solo como
+los resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), la verificacion ECDSA y, en P-256, P-384 y P-521,
+generar, ECDH y firmar; RSA entero (verificar, generar, importar, firmar, cifrar y descifrar OAEP, ver «RSA con la
+privada»); y, para lo que piden los demas crates, AES-CBC y AES-GCM sobre el AES propio y, solo como
 herencia de PDF (no se ofrecen a las paginas), MD5 (RFC 1321) y RC4 (RFC 6229), este con cada acceso a su permutacion
 recorriendo los 256 bytes. Con CNG, todo eso sigue siendo de CNG.
 
@@ -48,9 +49,7 @@ archivos, rellenos, identificadores de dispositivos) pasan a lo propio, que da e
 crea la particion, no se guarda ninguna opaca aparcada, el renderer no arranca y el aviso silencioso se deniega ya. La
 excepcion es el identificador de una entrada del historial, que se queda vacio.
 
-No hay RSA privado ni RSA-OAEP: generar, firmar, cifrar, descifrar, envolver y desenvolver con RSA, e importar una
-privada RSA, dan `NotSupportedError`, y `SubtleCrypto.supports` contesta `false`. Los topes de PBKDF2, HMAC y RSA de
-arriba no cambian.
+Los topes de PBKDF2, HMAC y RSA de arriba no cambian, y `SubtleCrypto.supports` contesta lo mismo que con CNG.
 
 **Datos guardados en Linux: no disponibles** (falta decidir como se guarda la clave del usuario). `seal::protect` y
 `unprotect` contestan que no estan y nada se guarda en claro en su lugar. IndexedDB, Cache Storage, el sistema de
@@ -60,7 +59,7 @@ marcadores, sesion, descargas, `localStorage`, contrasenas) falla al guardar y n
 en disco no se toca ni se da por perdido.
 
 Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
-un sistema sin CNG y `SILLAR_CRIPTO=parcial` usa lo propio donde existe y CNG para el RSA privado. Vectores de RFC 1321
+un sistema sin CNG; `SILLAR_CRIPTO=parcial` hoy es lo mismo, porque a lo propio ya no le falta nada. Vectores de RFC 1321
 (A.5), 2202 (3) y 6070 (2, sin el de 2^24 iteraciones) y contraste con CNG con semilla (`prim/viejos_tests.rs`).
 
 ## Base criptografica de TLS (`prim` y `x509`)
@@ -143,9 +142,39 @@ longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del
   (`curvas/privado/tests.rs`); contraste con CNG en los dos sentidos y Wycheproof `ecdh` (ficheros `webcrypto` y
   `ecpoint`) caso a caso (`propio_tests.rs`). Sin prueba: la reduccion de `r` cuando `x(kG) >= n` (probabilidad 2^-128).
 
-Falta: RSA privado (con `Vec`: `num` reserva y no borra por producto) y que un revisor independiente mire todo lo
-anterior antes de usarlo donde hoy va CNG. El desensamblado de la firma, ECDH y la limpieza de la pila se miraron en
+Falta que un revisor independiente mire todo lo anterior antes de usarlo donde hoy va CNG. El desensamblado de la firma, ECDH y la limpieza de la pila se miraron en
 Windows, antes de conectarlos; no en Linux. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
+
+### RSA con la privada
+`rsa_privado`, solo sin CNG: generar, importar, firmar PKCS #1 v1.5 y PSS, cifrar y descifrar OAEP.
+- **Operacion**: Montgomery de longitud fija (`num::secreto`), ventana fija de 4 bits leyendo la tabla entera, cegado de
+  la base con un `r` nuevo cada vez, CRT y comprobacion con la publica antes de entregar (si no cuadra, `OperationError`
+  y no sale nada). Sin azar no hay operacion. OAEP da un solo error y junta sus comprobaciones sin ramas.
+- **Generacion** (FIPS 186-5, A.1.3 y B.3.1; `e = 65537`): primos de al menos `raiz(2) 2^(n-1)`, separados mas de
+  `2^(n-100)`, con `n` sus bits; `d` modulo `mcm(p-1, q-1)` y mayor que `2^n`; Miller-Rabin con bases al azar, 16 rondas
+  desde 1024 bits por primo y 40 por debajo. **Importacion**: `n = p q`, y `dp`, `dq` y `qi` los que salen de `p`, `q`
+  y `e`, con los mismos errores que con CNG (no contrastado en Windows).
+- **Tiempo**: sin ramas, indices ni divisiones sobre secretos. Se ramifica sobre longitudes (tambien las de `p` y `q`),
+  sobre rechazar un valor al azar, sobre aceptar o no una clave y sobre el resultado de cada comprobacion. Excepcion
+  buscada: el inverso del cegado va en tiempo variable sobre `r s`, con `s` otro valor al azar, que no dice nada de `r`.
+  El exponente no se ciega. En el desensamblado de x86-64 en release (Linux) las divisiones son todas sobre longitudes o
+  primos publicos; **los saltos condicionales no se han repasado** y otra version del compilador podria introducirlos.
+  Medidas con claves distintas (CRT solo y operacion completa, unas 4000 muestras por clase): sin diferencia fuera del
+  ruido. Por WebCrypto firmar varia hasta un 0,3 % entre claves, en el orden de la tasa de rechazo de `r`, que depende
+  de `n` (publico); la causa es la mas probable, no esta demostrada.
+- **Borrado**: enteros y bytes secretos se borran al soltarse (escritura volatil) y cada operacion publica limpia al
+  salir 32 KiB de pila. A diferencia de las curvas, la pila **no se ha barrido** para comprobarlo, y la prueba es del
+  texto: falla si se quita un borrado conocido, no si aparece una copia nueva. No se alcanzan los registros. Fuera de
+  `rsa_privado` quedan copias: exportar monta el DER en un `Vec` que realoja, un DER o JWK que falla a medias suelta
+  partes sin borrar y el texto descifrado se entrega en un `Vec` corriente.
+- Medida (release, un hilo, maquina de desarrollo antigua y muy cargada; 2048 / 3072 / 4096 bits): generar (mediana)
+  0,2-0,3 s / 0,9 s / 2,7-2,9 s (hasta 9 s); firmar 4,3 / 12 / 32-35 ms; descifrar 4,3-7 / 12 / 33 ms; importar 5,4 / 15
+  / 36 ms; verificar 0,15-0,23 / 0,33 / 0,6-0,7 ms. El diseno pedia en 2048 firmar en menos de 3 ms y verificar en menos
+  de 0,1 ms: **aqui no se cumple**. Generar 8192 bits tarda de 20 a 90 s (cinco claves) y no se puede interrumpir.
+- Pruebas: vectores fijos de un modelo propio (firmas exactas, OAEP bueno y malo), fallo inyectado en `dp`, `dq`, `qi` y
+  `e`, claves hostiles, primos conocidos, y con `SILLAR_WYCHEPROOF_DIR` las firmas PKCS #1 v1.5 (134), OAEP (366) y la
+  primalidad. Sin prueba: el numero de rondas de Miller-Rabin ni la distancia entre `p` y `q` de lo generado (quitar la
+  exigencia no hace fallar nada).
 
 ## SHA-3 y ML-KEM-768 (para TLS)
 `keccak` (FIPS 202: SHA3-256/512, SHAKE128/256) y `mlkem` (FIPS 203, solo ML-KEM-768), propios, en Rust seguro. No se
@@ -157,7 +186,7 @@ marcha): generar 31 us, encapsular 34 us, desencapsular 42 us (X25519: 69 us por
 No hay: ML-KEM-512 y 1024, ML-DSA, comprobacion por pares de una clave importada.
 
 ## No soportado
-- `generateKey` de RSA con exponente distinto de 65537 (CNG no genera otros) y modulos que no son multiplo de 64 bits entre
+- `generateKey` de RSA con exponente distinto de 65537 (ni CNG ni lo propio generan otros) y modulos que no son multiplo de 64 bits entre
   512 y 8192: `OperationError`. Importar claves con otros exponentes, y de hasta 16384 bits, si funciona.
 - Lo barato (y, sin hilos, todo) se resuelve en la misma llamada, no en una tarea aparte como pide la especificacion: el
   resultado ya esta cuando vuelve la llamada y sus reacciones corren en el siguiente punto de control de microtareas.

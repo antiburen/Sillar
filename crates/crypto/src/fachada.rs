@@ -2,14 +2,14 @@
 //! (Windows) y lo propio donde no.
 //!
 //! Se elige en cada llamada con [`system_crypto`]. Con CNG el producto usa CNG, como siempre; lo propio es para los
-//! sistemas sin el. No esta propio el RSA privado (firmar y generar) ni RSA-OAEP: sin CNG dan `NotSupportedError`.
+//! sistemas sin el, y cubre todo lo que se pide por aqui.
 //!
 //! Un fallo del sistema nunca acaba en un valor fijo: los resumenes y HMAC-SHA-256, que valen lo mismo los haga
 //! quien los haga, pasan entonces a lo propio ([`sha256`], [`hmac_sha256`]); lo demas, azar incluido, da error.
 //!
 //! Solo en las pruebas (`cfg(test)` o la funcion `pruebas`) la variable `SILLAR_CRIPTO` aparta CNG:
 //! - `propio`: lo mismo que un sistema sin CNG;
-//! - `parcial`: lo propio donde existe y CNG para lo que falta.
+//! - `parcial`: lo propio donde existe y CNG para lo que falta. Ya no falta nada: hoy es lo mismo que `propio`.
 
 use sillar_sys::crypto::{CryptoError, HashAlg, RsaPrivate, RsaPublic, RsaSignPad, SystemCrypto, SystemGcm, system_crypto};
 pub use sillar_sys::crypto::{Curve, EcPrivate};
@@ -21,52 +21,28 @@ use crate::prim::pbkdf2::derivar;
 use crate::prim::sha1::Resumen;
 use crate::prim::{AesGcm, HashKind, Hmac, Sha256};
 use crate::rsa_nucleo::Publica;
+use crate::rsa_privado;
 use crate::{Error, Hash, op_err};
 
-const SIN_RSA: Error = Error::NotSupported("RSA private key operations and RSA-OAEP are not supported on this system");
-
-/// La criptografia del sistema, para lo que tambien esta propio.
+/// La criptografia del sistema, si la hay y las pruebas no la apartan.
 fn sistema() -> Option<&'static dyn SystemCrypto> {
     #[cfg(any(test, feature = "pruebas"))]
-    if apartado() != Apartado::Nada {
+    if apartado() {
         return None;
     }
     system_crypto()
 }
 
-/// La criptografia del sistema, para lo que solo ella tiene.
-fn solo_sistema() -> Result<&'static dyn SystemCrypto, Error> {
-    #[cfg(any(test, feature = "pruebas"))]
-    if apartado() == Apartado::Todo {
-        return Err(SIN_RSA);
-    }
-    system_crypto().ok_or(SIN_RSA)
-}
-
-/// Si hay RSA privado y RSA-OAEP.
-pub(crate) fn hay_rsa_privado() -> bool {
-    solo_sistema().is_ok()
-}
-
 #[cfg(any(test, feature = "pruebas"))]
-#[derive(Clone, Copy, PartialEq)]
-enum Apartado {
-    Nada,
-    Parcial,
-    Todo,
-}
-
-#[cfg(any(test, feature = "pruebas"))]
-fn apartado() -> Apartado {
-    static APARTADO: std::sync::LazyLock<Apartado> = std::sync::LazyLock::new(|| {
+fn apartado() -> bool {
+    static APARTADO: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
         let v = std::env::var("SILLAR_CRIPTO").unwrap_or_default();
         let a = match v.as_str() {
-            "" => Apartado::Nada,
-            "parcial" => Apartado::Parcial,
-            "propio" => Apartado::Todo,
+            "" => false,
+            "parcial" | "propio" => true,
             _ => panic!("SILLAR_CRIPTO: {v:?} no es `propio` ni `parcial`"),
         };
-        if a != Apartado::Nada {
+        if a {
             eprintln!("sillar-crypto: SILLAR_CRIPTO={v}");
         }
         a
@@ -298,27 +274,48 @@ pub(crate) fn rsa_verify(key: &RsaPublic, h: Hash, digest: &[u8], sig: &[u8], pa
 }
 
 pub(crate) fn rsa_generate(bits: u32) -> Result<RsaPrivate, Error> {
-    solo_sistema()?.rsa_generate(bits).map_err(op_err)
+    match sistema() {
+        Some(s) => s.rsa_generate(bits).map_err(op_err),
+        None => rsa_privado::generar(bits),
+    }
 }
 
+/// Si la privada tiene una forma que se puede usar.
 pub(crate) fn rsa_private_valid(key: &RsaPrivate) -> Result<bool, Error> {
-    Ok(solo_sistema()?.rsa_private_valid(key))
+    Ok(match sistema() {
+        Some(s) => s.rsa_private_valid(key),
+        None => rsa_privado::valida(key),
+    })
 }
 
+/// La clave tal como quedaria guardada: con CNG, con los parametros CRT que recalcule; lo propio devuelve la misma si ya
+/// son los que salen de `p`, `q` y `e`, y error si no.
 pub(crate) fn rsa_private_roundtrip(key: &RsaPrivate) -> Result<RsaPrivate, Error> {
-    solo_sistema()?.rsa_private_roundtrip(key).map_err(op_err)
+    match sistema() {
+        Some(s) => s.rsa_private_roundtrip(key).map_err(op_err),
+        None => rsa_privado::comprobada(key),
+    }
 }
 
 pub(crate) fn rsa_sign(key: &RsaPrivate, h: Hash, digest: &[u8], pad: RsaSignPad) -> Result<Vec<u8>, Error> {
-    solo_sistema()?.rsa_sign(key, h.sys(), digest, pad).map_err(op_err)
+    match sistema() {
+        Some(s) => s.rsa_sign(key, h.sys(), digest, pad).map_err(op_err),
+        None => rsa_privado::firmar(key, h, digest, pad),
+    }
 }
 
 pub(crate) fn rsa_oaep_encrypt(key: &RsaPublic, h: Hash, label: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
-    solo_sistema()?.rsa_oaep_encrypt(key, h.sys(), label, data).map_err(op_err)
+    match sistema() {
+        Some(s) => s.rsa_oaep_encrypt(key, h.sys(), label, data).map_err(op_err),
+        None => rsa_privado::cifrar_oaep(key, h, label, data),
+    }
 }
 
 pub(crate) fn rsa_oaep_decrypt(key: &RsaPrivate, h: Hash, label: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
-    solo_sistema()?.rsa_oaep_decrypt(key, h.sys(), label, data).map_err(op_err)
+    match sistema() {
+        Some(s) => s.rsa_oaep_decrypt(key, h.sys(), label, data).map_err(op_err),
+        None => rsa_privado::descifrar_oaep(key, h, label, data),
+    }
 }
 
 #[cfg(test)]

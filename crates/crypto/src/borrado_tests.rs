@@ -74,6 +74,48 @@ fn lo_secreto_se_borra_al_soltarse() {
     assert_eq!(palabras, [0; 9]);
 }
 
+/// Cada operacion de RSA con datos secretos llama a una funcion que no se inserta y despues limpia su pila; los enteros
+/// y los bytes secretos van en tipos que se borran al soltarse.
+#[test]
+fn rsa_privado_limpia_y_borra() {
+    let producto = include_str!("rsa_privado.rs").split("#[cfg(test)]").next().unwrap();
+    let lineas: Vec<&str> = producto.lines().collect();
+    let fuera_de_linea = |nombre: &str| {
+        let i = lineas.iter().position(|l| l.starts_with(&format!("fn {nombre}("))).unwrap_or_else(|| panic!("no esta {nombre}"));
+        assert_eq!(lineas[i - 1], "#[inline(never)]", "{nombre} tiene que quedar fuera de linea");
+    };
+    let mut publicas = Vec::new();
+    for l in &lineas {
+        let Some(resto) = l.strip_prefix("pub fn ").or_else(|| l.strip_prefix("pub(crate) fn ")) else { continue };
+        let nombre = resto.split(['(', '<']).next().unwrap();
+        let cuerpo = codigo(body(producto, l));
+        assert_eq!(cuerpo.len(), 5, "{nombre}: {cuerpo:?}");
+        let llamada = cuerpo[1].strip_prefix("let r = ").unwrap_or_else(|| panic!("{nombre}: {}", cuerpo[1]));
+        let en = llamada.split('(').next().unwrap();
+        assert!(en.ends_with("_en") && !llamada.contains('?'), "{nombre}: {llamada}");
+        assert_eq!((cuerpo[2], cuerpo[3]), ("borrar_pila();", "r"), "{nombre} no limpia la pila al salir");
+        fuera_de_linea(en);
+        publicas.push(nombre);
+    }
+    for esperada in ["valida", "comprobada", "firmar", "cifrar_oaep", "descifrar_oaep", "generar"] {
+        assert!(publicas.contains(&esperada), "falta {esperada}");
+    }
+    fuera_de_linea("borrar_pila");
+    exige(producto, "fn borrar_pila()", &["let mut pila = [0u64; TRAMO];", "wipe_words(&mut pila);"]);
+    let fijo = include_str!("num/secreto.rs");
+    exige(fijo, "pub(crate) fn borrar(&mut self)", &["wipe_u64(&mut self.0);"]);
+    exige(fijo, "impl Drop for Num", &["self.borrar();"]);
+    exige(fijo, "pub(crate) struct Mont", &["m: Num,", "r2: Num,"]);
+    exige(producto, "struct Privada", &["p: Mont,", "q: Mont,", "dp: Num,", "dq: Num,", "qi: Num,"]);
+    // Los bytes secretos, tambien.
+    exige(producto, "fn a_bytes(", &["let mut b = Secret(vec![0; largo]);"]);
+    exige(producto, "fn codificar_pss(", &["let mut em = Secret(vec![0; k]);"]);
+    exige(producto, "fn codificar_oaep(", &["let mut em = Secret(vec![0; k]);"]);
+    exige(producto, "fn cegar(&self", &["let mut b = Secret(vec![0; self.k]);"]);
+    exige(producto, "fn mgf1_xor(", &["wipe(&mut bloque);"]);
+    exige(include_str!("rsa_privado/primos.rs"), "fn al_azar(", &["let mut b = Secret(vec![0; bits.div_ceil(8)]);"]);
+}
+
 /// `black_box` sirve de barrera de tiempo constante, no para borrar: no garantiza que la escritura quede. Un borrado
 /// hecho con el se reconoce en que le pasa la referencia de lo borrado.
 #[test]

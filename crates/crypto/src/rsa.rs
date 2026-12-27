@@ -1,5 +1,4 @@
-//! RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP (por la [`fachada`](crate::fachada): sin CNG solo hay verificar e importar
-//! claves publicas).
+//! RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP (por la [`fachada`](crate::fachada): CNG o lo propio).
 
 use crate::alg::{Alg, Normalized};
 use crate::der::{self, Reader};
@@ -141,6 +140,9 @@ fn ct_mod(x: &[u8], m: &[u8]) -> Vec<u64> {
         }
     }
     crate::wipe_u64(&mut t);
+    // El modulo es `p - 1` o `q - 1`.
+    let mut ml = ml;
+    crate::wipe_u64(&mut ml);
     r
 }
 
@@ -151,9 +153,10 @@ fn crt_matches(d: &[u8], f: &[u8], df: &[u8]) -> bool {
     if last & 1 == 0 {
         return false;
     }
-    let mut fm1 = head.to_vec();
-    fm1.push(last - 1);
-    let mut r = ct_mod(d, &fm1);
+    let mut fm1 = Secret(Vec::with_capacity(f.len()));
+    fm1.0.extend_from_slice(head);
+    fm1.0.push(last - 1);
+    let mut r = ct_mod(d, &fm1.0);
     let mut want = limbs(strip(df), r.len());
     let mut diff = 0u64;
     for (a, b) in r.iter().zip(&want) {

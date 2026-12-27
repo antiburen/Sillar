@@ -2,10 +2,9 @@
 //! sus usos y su `extractable`, formatos (raw, SPKI, PKCS #8 y JWK) y las operaciones de la
 //! especificacion de W3C con sus errores exactos.
 //!
-//! Este crate es la puerta a la criptografia. Los resumenes, HMAC, PBKDF2, las curvas y la clave publica
-//! RSA pasan por la [`fachada`]: CNG donde el sistema lo tiene (Windows) y lo propio donde no. AES (con
-//! sus modos), HKDF, Ed25519 y X25519 son siempre propios. Sin CNG no hay RSA privado ni RSA-OAEP
-//! (`NotSupportedError`). `prim` y `x509` son la base de TLS: primitivas y certificados X.509 con las
+//! Este crate es la puerta a la criptografia. Los resumenes, HMAC, PBKDF2, las curvas y RSA pasan por la
+//! [`fachada`]: CNG donde el sistema lo tiene (Windows) y lo propio donde no. AES (con sus modos), HKDF,
+//! Ed25519 y X25519 son siempre propios. `prim` y `x509` son la base de TLS: primitivas y certificados X.509 con las
 //! comprobaciones de la hoja de Chrome.
 //! `keccak` (SHA-3 y SHAKE) y `mlkem` (ML-KEM-768) son propios y sirven al TLS poscuantico. Los
 //! formatos llegan de la pagina o del servidor: se leen sin panicos, sin recursion sin limite y con
@@ -19,8 +18,8 @@ pub mod alg;
 mod azar_tests;
 #[cfg(test)]
 mod borrado_tests;
-// Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`): verificar firmas y, en las curvas, generar, ECDH
-// y firmar. La `fachada` la usa donde no hay CNG.
+// Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`, `rsa_privado`): verificar firmas; en las curvas,
+// generar, ECDH y firmar; en RSA, generar, firmar y OAEP. La `fachada` la usa donde no hay CNG.
 mod curvas;
 pub mod der;
 mod ec;
@@ -41,8 +40,13 @@ pub mod prim;
 mod propio_tests;
 mod rsa;
 mod rsa_nucleo;
+mod rsa_privado;
 pub mod seal;
 mod store;
+/// El lector de vectores de la suite externa, para las pruebas de dentro.
+#[cfg(test)]
+#[path = "../tests/comun/vectores.rs"]
+mod vectores;
 pub mod x509;
 
 pub use alg::{Alg, Member, Normalized, Op, Ty, Value, dictionary};

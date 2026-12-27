@@ -5,11 +5,13 @@
 //!
 //! **Tiempo:** constante respecto a los **valores** (sin ramas ni indices que dependan de ellos), para que sirva
 //! tambien con claves privadas; lo que no lo es termina en `_publico` y solo admite datos publicos. La longitud en
-//! palabras y en bits del modulo es publica. Los temporales no se borran: con arreglos fijos los limpia quien usa
-//! secretos (`curvas::privado` borra su tramo de pila al salir); antes de usarlo en RSA privado, con `Vec`, hay que
-//! evitar las reservas por producto y borrar.
+//! palabras y en bits del modulo es publica. Los temporales de [`Modulo`] no se borran: con arreglos fijos los limpia
+//! quien usa secretos (`curvas::privado` borra su tramo de pila al salir). Con `Vec` solo vale para datos publicos: la
+//! privada de RSA va por [`secreto`], que no reserva por producto y borra.
 
-/// Operandos: un arreglo fijo (curvas) o un `Vec` (RSA), siempre de la longitud del modulo.
+pub(crate) mod secreto;
+
+/// Operandos: un arreglo fijo (curvas) o un `Vec` (RSA publico), siempre de la longitud del modulo.
 pub trait Palabras: Clone + AsRef<[u64]> + AsMut<[u64]> {}
 
 impl<T: Clone + AsRef<[u64]> + AsMut<[u64]>> Palabras for T {}

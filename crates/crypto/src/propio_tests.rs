@@ -22,8 +22,7 @@ impl Azar {
     }
 }
 
-#[path = "../tests/comun/vectores.rs"]
-mod vectores;
+use crate::vectores;
 
 const CURVAS: [Curve; 3] = [Curve::P256, Curve::P384, Curve::P521];
 

@@ -1,5 +1,6 @@
 //! Operacion publica de RSA y comprobacion de firmas (RFC 8017): RSAVP1 (5.2.2), RSASSA-PKCS1-v1_5 (8.2.2) y
-//! RSASSA-PSS (8.1.2, con EMSA-PSS-VERIFY de 9.1.2 y MGF1 de B.2.1). Clave, resumen y firma son publicos.
+//! RSASSA-PSS (8.1.2, con EMSA-PSS-VERIFY de 9.1.2 y MGF1 de B.2.1). Clave, resumen y firma son publicos. Lo que toca la
+//! privada esta en [`rsa_privado`](crate::rsa_privado).
 
 use crate::Hash;
 use crate::num::{self, Modulo};
@@ -47,6 +48,23 @@ fn prefijo(h: Hash) -> &'static [u8] {
     }
 }
 
+/// EMSA-PKCS1-v1_5 (RFC 8017, 9.2) del `resumen` en `largo` bytes; `None` si el resumen no mide lo que los de `h` o no
+/// quedan al menos ocho bytes 0xff de relleno. La comparten verificar y firmar.
+pub fn codificar_pkcs1(h: Hash, resumen: &[u8], largo: usize) -> Option<Vec<u8>> {
+    let t = prefijo(h).len() + resumen.len();
+    if resumen.len() != h.len() || largo < t + 11 {
+        return None;
+    }
+    let mut em = vec![0xffu8; largo];
+    em[0] = 0;
+    em[1] = 1;
+    let inicio = largo - t;
+    em[inicio - 1] = 0;
+    em[inicio..inicio + prefijo(h).len()].copy_from_slice(prefijo(h));
+    em[inicio + prefijo(h).len()..].copy_from_slice(resumen);
+    Some(em)
+}
+
 impl Publica {
     /// `n` y `e` big-endian. `None` si el modulo no es impar de [`MIN_BITS`] a [`MAX_BITS`] bits o el exponente no es
     /// impar, mayor que 1 y de como mucho [`MAX_EXPONENTE`] bytes.
@@ -87,23 +105,8 @@ impl Publica {
 
     /// RSASSA-PKCS1-v1_5: se codifica lo esperado y se compara entero (no se analiza lo recibido).
     pub fn verificar_pkcs1_publico(&self, h: Hash, resumen: &[u8], firma: &[u8]) -> bool {
-        if resumen.len() != h.len() {
-            return false;
-        }
         let Some(em) = self.rsavp1(firma) else { return false };
-        let t = prefijo(h).len() + resumen.len();
-        // Al menos ocho bytes 0xff de relleno.
-        if em.len() < t + 11 {
-            return false;
-        }
-        let mut esperado = vec![0xffu8; em.len()];
-        esperado[0] = 0;
-        esperado[1] = 1;
-        let inicio = em.len() - t;
-        esperado[inicio - 1] = 0;
-        esperado[inicio..inicio + prefijo(h).len()].copy_from_slice(prefijo(h));
-        esperado[inicio + prefijo(h).len()..].copy_from_slice(resumen);
-        em == esperado
+        codificar_pkcs1(h, resumen, em.len()).is_some_and(|esperado| em == esperado)
     }
 
     /// RSASSA-PSS con MGF1 del mismo resumen y sal de `sal` bytes exactos.

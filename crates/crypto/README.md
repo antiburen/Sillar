@@ -9,10 +9,10 @@ system, and X.509 certificates with Chrome's checks for a server leaf. RULES, ru
 `sillar-tls`; CNG is a temporary backend until each primitive has its own version.
 
 This crate is the only door to hashing, MAC, key derivation and public-key operations: `fachada` asks
-`sillar_sys::crypto::system_crypto()` and uses CNG when there is one and our own code when there is not (Linux). Without a
-system backend RSA private-key operations and RSA-OAEP fail with `NotSupportedError`. In tests (`cfg(test)` or the
-feature `pruebas`) `SILLAR_CRIPTO=propio` behaves like a system without CNG and `SILLAR_CRIPTO=parcial` keeps CNG only for
-what has no version of ours.
+`sillar_sys::crypto::system_crypto()` and uses CNG when there is one and our own code when there is not (Linux),
+including RSA key generation, signing and OAEP. In tests (`cfg(test)` or the feature `pruebas`) `SILLAR_CRIPTO=propio`
+behaves like a system without CNG; `SILLAR_CRIPTO=parcial` keeps CNG only for what has no version of ours, which today
+is nothing.
 
 ## Allowed dependencies
 `sillar-sys` (the system backend, randomness and memory wiping) and `sillar-url` (the Public Suffix
@@ -51,6 +51,10 @@ List, for certificate wildcards in `x509::policy`).
 - ML-KEM: no branches, indices, `/` or `%` on secrets (reduction and compression are multiply-and-shift), implicit
   rejection with a mask; the input checks of FIPS 203 7.2 and 7.3; a malformed length is an error, a tampered ciphertext is
   not. Seeds, keys, polynomials and Keccak states are wiped when dropped (compiler copies on the stack are out of reach).
+- Own RSA private operations (`rsa_privado`): fixed-length Montgomery, fixed window over the whole table, base blinding,
+  CRT, and the result is checked with the public key before it is returned; OAEP decoding accumulates every check without
+  branches. The one variable-time step is the inverse of the blinding factor, computed over a masked value. What cannot be
+  guaranteed is listed in `docs/estado/crypto.md`.
 - Tag and MAC comparisons are constant-time. Key material is overwritten when dropped (`Key`, `Jwk`,
   `KeyData`, intermediates) and is not shown in `Debug`.
 - `Key::serialize` carries the material even if the key is not extractable (like Chrome, for `postMessage` and IndexedDB); on
@@ -59,7 +63,8 @@ List, for certificate wildcards in `x509::policy`).
 ## How to test
 `cargo test -p sillar-crypto` (RFC 8032, 5869, 6234/FIPS 180-4, 4231, 8439, 7748, the GCM specification, the first RFC 8448
 key schedule secrets, RFC 1321 A.5, RFC 2202 section 3 and RFC 6070 section 2, the NIST examples of SHA-3 and SHAKE, the ML-KEM-768 key of RFC 9935, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
-`cargo test -p sillar-sys crypto::keys` (primitive vectors). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
+`cargo test -p sillar-sys crypto::keys` (primitive vectors). `SILLAR_WYCHEPROOF_DIR=<dir> cargo test -p sillar-crypto`
+also runs Wycheproof against the own code (including RSA private-key operations and primality). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
 through WebCrypto, and the `tls-*` families through `prim` and `mlkem`) and the `WebCryptoAPI` WPT in `crates/engine/tests/wpt.rs`.
 
 ## Key files
@@ -69,4 +74,5 @@ through WebCrypto, and the `tls-*` families through `prim` and `mlkem`) and the 
 `sig.rs`), `src/x509/` (`mod.rs`, `policy.rs`).
 Own public-key code, used only where there is no CNG: `src/num.rs` (bignums), `src/curvas.rs` (NIST curves,
 ECDSA verification), `src/curvas/privado.rs` (key generation, ECDH, ECDSA signing), `src/rsa_nucleo.rs` (RSA
-verification), compared with CNG in `src/propio_tests.rs`.
+verification), compared with CNG in `src/propio_tests.rs`; `src/rsa_privado.rs` (RSA signing, OAEP, import checks),
+`src/rsa_privado/primos.rs` (key generation) and `src/num/secreto.rs` (constant-time fixed-length integers).
