@@ -5,7 +5,7 @@ use crate::app::tab::View;
 use crate::app::{App, Download};
 use crate::host::NetContext;
 use crate::profile::{self, DownloadRecord, Profile};
-use rsm_url::Url;
+use sillar_url::Url;
 
 /// Carga lo que el contexto de red normal toma del perfil.
 pub(crate) fn open_stored(profile: &mut Profile, normal: &NetContext) {

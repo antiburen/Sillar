@@ -7,7 +7,7 @@
 //! mayusculas, con parametros que no se usan (`report-to`). Repetidas, con otra cosa detras, mal
 //! formadas o fuera de un contexto seguro, la politica es `unsafe-none`, como en Chrome.
 //!
-//! Lo que hace cumplir `rsm-net` con la politica del documento que pide
+//! Lo que hace cumplir `sillar-net` con la politica del documento que pide
 //! ([`crate::Request::embedder_policy`]):
 //!
 //! - `require-corp`: una respuesta `no-cors` de otro origen sin `Cross-Origin-Resource-Policy`
@@ -22,7 +22,7 @@
 use crate::error::BlockReason;
 use crate::headers::Headers;
 use crate::permissions_policy::{Feature, Policy};
-use rsm_url::{Origin, Site, Url};
+use sillar_url::{Origin, Site, Url};
 
 /// `Cross-Origin-Opener-Policy`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -307,7 +307,7 @@ pub(crate) fn corp_allows(
     if initiator.same_origin(&target) {
         return Ok(());
     }
-    // Como hasta ahora en `rsm-net`, el valor sin distinguir mayusculas.
+    // Como hasta ahora en `sillar-net`, el valor sin distinguir mayusculas.
     let mut policy = match headers.get("cross-origin-resource-policy").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("same-origin") => Some(Corp::SameOrigin),
         Some("same-site") => Some(Corp::SameSite),
@@ -365,7 +365,7 @@ pub(crate) fn worker_allowed(owner: Coep, url: &Url, headers: &Headers) -> Resul
 mod tests {
     use super::*;
     use crate::permissions_policy::{Allowlist, Container, declared_allowlist};
-    use rsm_url::Origin;
+    use sillar_url::Origin;
 
     fn h(pairs: &[(&str, &str)]) -> Headers {
         let mut h = Headers::new();

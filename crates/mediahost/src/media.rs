@@ -12,20 +12,20 @@
 
 use super::mediastream;
 use super::mixer::{Listener, Meter, Mixer, Notice};
-use rsm_gpuhost::gpu::GpuHost;
-use rsm_host_base::send::post;
-use rsm_host_base::startup;
-use rsm_media::mime::Formats;
-use rsm_media::scale::{Cover, Placement, compose};
-use rsm_media::shared::{FrameLayout, FrameReader, SharedBytes};
-use rsm_mediaproc::media;
-use rsm_net::Request;
-use rsm_protocol::VideoRect;
-use rsm_protocol::gpu::{FromGpu, ToGpu};
-use rsm_protocol::media::{FromMedia, ToMedia};
-use rsm_protocol::{DocumentId, MediaCommand, MediaEvent, PageId, PlayerId, ToRenderer};
-use rsm_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::{self, MediaProfile, SandboxedProcess};
+use sillar_gpuhost::gpu::GpuHost;
+use sillar_host_base::send::post;
+use sillar_host_base::startup;
+use sillar_media::mime::Formats;
+use sillar_media::scale::{Cover, Placement, compose};
+use sillar_media::shared::{FrameLayout, FrameReader, SharedBytes};
+use sillar_mediaproc::media;
+use sillar_net::Request;
+use sillar_protocol::VideoRect;
+use sillar_protocol::gpu::{FromGpu, ToGpu};
+use sillar_protocol::media::{FromMedia, ToMedia};
+use sillar_protocol::{DocumentId, MediaCommand, MediaEvent, PageId, PlayerId, ToRenderer};
+use sillar_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::{self, MediaProfile, SandboxedProcess};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::windows::io::AsHandle;
@@ -45,7 +45,7 @@ pub const MAX_AUDIO_OUTPUTS_PER_PAGE: usize = 16;
 const MEMORY_LIMIT: usize = 2 << 30;
 /// Un proceso de medios sin reproductores se conserva este tiempo por si llega otro.
 const LINGER: Duration = Duration::from_secs(10);
-/// Arranque (ver [`rsm_host_base::startup`]): sin avanzar en [`START_STALL`], o gastados
+/// Arranque (ver [`sillar_host_base::startup`]): sin avanzar en [`START_STALL`], o gastados
 /// [`START_CPU_LIMIT`] de CPU propia sin saludar, es un fallo. Con el equipo saturado un
 /// arranque sano puede tardar mucho mas de reloj; un tope de reloj (20 s) lo daba por fallido.
 const START_STALL: Duration = Duration::from_secs(15);
@@ -77,7 +77,7 @@ struct Decodes {
 /// Si el video no tiene otra via que la GPU: HEVC, y VP9 mayor de lo que se decodifica por
 /// software.
 fn gpu_only(codec: u8, width: u32, height: u32) -> bool {
-    codec == rsm_protocol::gpu::VIDEO_CODEC_HEVC || (codec == rsm_protocol::gpu::VIDEO_CODEC_VP9 && !rsm_media::vp9::software_ok(width, height))
+    codec == sillar_protocol::gpu::VIDEO_CODEC_HEVC || (codec == sillar_protocol::gpu::VIDEO_CODEC_VP9 && !sillar_media::vp9::software_ok(width, height))
 }
 
 /// El proceso de GPU en el que abrir un video del perfil `incognito` (siempre el de su perfil, o
@@ -92,8 +92,8 @@ fn choose_gpu<G: Clone>(
     height: u32,
     caps: impl Fn(&G) -> Decodes,
 ) -> Option<(G, bool)> {
-    let hevc = codec == rsm_protocol::gpu::VIDEO_CODEC_HEVC;
-    let vp9 = codec == rsm_protocol::gpu::VIDEO_CODEC_VP9;
+    let hevc = codec == sillar_protocol::gpu::VIDEO_CODEC_HEVC;
+    let vp9 = codec == sillar_protocol::gpu::VIDEO_CODEC_VP9;
     let only = gpu_only(codec, width, height);
     let composes = compositing[usize::from(incognito)];
     let g = gpus[usize::from(incognito)].as_ref()?;
@@ -116,7 +116,7 @@ fn renderer_has_room(busy: usize) -> bool {
 pub struct GpuCaps {
     /// Ya se sabe (arranco, no hay o no puede), o se recuerda de la sesion anterior.
     pub decided: bool,
-    /// El proceso de GPU ya no esta arrancando ([`rsm_media::mime::GPU_READY`]).
+    /// El proceso de GPU ya no esta arrancando ([`sillar_media::mime::GPU_READY`]).
     pub ready: bool,
     pub hevc: bool,
     pub vp9: Option<(u32, u32)>,
@@ -125,22 +125,22 @@ pub struct GpuCaps {
 
 /// Los formatos de los procesos de medios mas lo que decodifica el proceso de GPU: HEVC, que
 /// solo se decodifica por hardware, y VP9 en Media Source Extensions. Cuando ya se sabe que hace
-/// el proceso de GPU, [`rsm_media::mime::GPU_DECIDED`]: hasta entonces el renderer espera antes de
+/// el proceso de GPU, [`sillar_media::mime::GPU_DECIDED`]: hasta entonces el renderer espera antes de
 /// responder por HEVC o VP9, como Chrome.
 pub fn with_gpu(base: &Formats, caps: GpuCaps) -> Formats {
     let mut names = base.names().to_vec();
     if caps.decided {
-        names.push(rsm_media::mime::GPU_DECIDED.to_string());
+        names.push(sillar_media::mime::GPU_DECIDED.to_string());
     }
     if caps.ready {
-        names.push(rsm_media::mime::GPU_READY.to_string());
+        names.push(sillar_media::mime::GPU_READY.to_string());
     }
     if caps.hevc {
-        names.push(rsm_media::mime::codec::HEVC.to_string());
+        names.push(sillar_media::mime::codec::HEVC.to_string());
     }
     for (ten_bit, size) in [(false, caps.vp9), (true, caps.vp9_10)] {
         if let Some((w, h)) = size {
-            names.push(rsm_media::mime::mse_vp9_name(ten_bit, w, h));
+            names.push(sillar_media::mime::mse_vp9_name(ten_bit, w, h));
         }
     }
     Formats::new(names)
@@ -152,9 +152,9 @@ const LOOP_SEQ: u32 = 0;
 /// Al parar, si el reloj paso de la posicion que vio la pagina en mas que esto (la orden tardo en
 /// llegar: con el equipo cargado, decimas de segundo), se vuelve a ella. Menos de un fotograma a
 /// 60 fps no se ve: no compensa decodificar de nuevo.
-const PAUSE_REWIND: i64 = rsm_media::TICKS / 60;
+const PAUSE_REWIND: i64 = sillar_media::TICKS / 60;
 /// Desde cuanto antes del final se esta ya en el ultimo fotograma: no se salta mas alla.
-const END_SLACK: i64 = rsm_media::TICKS / 20;
+const END_SLACK: i64 = sillar_media::TICKS / 20;
 
 /// Adonde volver para tener otra vez la imagen de un video que dejo la GPU con su reloj en `at`;
 /// `None`, a ninguna parte. No se salta si esta sonando y `unbroken` (su sonido no debe cortarse),
@@ -225,7 +225,7 @@ impl Process {
     /// sus reproductores acaban con error al notarlo su canal.
     pub(crate) fn control(&self, m: &ToMedia) {
         if let Err(IpcError::Unresponsive) = self.chan.send_control(m.encode()) {
-            eprintln!("rsmium: el proceso de medios no lee lo que se le manda; se termina");
+            eprintln!("sillar: el proceso de medios no lee lo que se le manda; se termina");
             let _ = self.process.kill();
         }
     }
@@ -274,7 +274,7 @@ pub(crate) struct Player {
     /// Tras un cambio de tamano, la del nuevo mientras no tiene imagen.
     next_frames: FrameSlot<media::Shm>,
     /// Hacia el hilo que alimenta un reproductor de Media Source Extensions.
-    mse: Mutex<Option<std::sync::mpsc::Sender<rsm_protocol::MseOp>>>,
+    mse: Mutex<Option<std::sync::mpsc::Sender<sillar_protocol::MseOp>>>,
     /// De incognito: decodifica en el proceso de GPU de ese perfil, que no mezcla pixeles con
     /// el normal.
     pub incognito: bool,
@@ -313,7 +313,7 @@ pub(super) struct Output {
 }
 
 /// Tramas del anillo de una salida a `rate` muestras por segundo: un cuarto de segundo, de sobra
-/// para lo que el contexto calcula por delante (`rsm_webapi_audio::LEAD`).
+/// para lo que el contexto calcula por delante (`sillar_webapi_audio::LEAD`).
 fn output_frames(rate: u32) -> usize {
     (rate as usize / 4).next_power_of_two().clamp(1 << 12, 1 << 18)
 }
@@ -343,7 +343,7 @@ const CAPTURE_FRAMES: usize = 1 << 15;
 /// Crea el anillo por el que la pagina lee el sonido de `p`, lo comparte con su renderer y se lo da
 /// al mezclador. Sin memoria no se contesta: el elemento sigue sonando por su cuenta.
 pub(crate) fn capture_sound(inner: &Inner, mixer: &Mixer, p: &Arc<Player>) {
-    let Ok(ring) = SharedMemory::create(rsm_media::shared::ring_len(CAPTURE_FRAMES)) else { return };
+    let Ok(ring) = SharedMemory::create(sillar_media::shared::ring_len(CAPTURE_FRAMES)) else { return };
     inner.captures.fetch_add(1, Ordering::AcqRel);
     let Ok(handle) = ring.share_with(p.renderer.as_handle(), SharedAccess::ReadWrite) else { return };
     let len = ring.len() as u64;
@@ -535,7 +535,7 @@ pub(crate) struct Inner {
     gpu_counters: Arc<GpuCounters>,
     processes: Mutex<HashMap<(u32, MediaProfile), Arc<Process>>>,
     /// Lanzamientos en curso, por la misma clave. El arranque puede tardar minutos (ver
-    /// [`rsm_host_base::startup`]) y se espera sin el candado de `processes`: cerrar un renderer o apagar
+    /// [`sillar_host_base::startup`]) y se espera sin el candado de `processes`: cerrar un renderer o apagar
     /// el perfil de extensiones (desde el hilo de la interfaz) no espera a ningun arranque.
     launching: Mutex<HashMap<(u32, MediaProfile), Arc<Launching>>>,
     players: Mutex<HashMap<u32, Arc<Player>>>,
@@ -566,7 +566,7 @@ pub(crate) struct Inner {
     /// proceso, se les contesta que no. Una por reproductor vivo (la ultima que pidio): un proceso
     /// de medios que repita `GpuOpen` no la hace crecer.
     gpu_waiting: Mutex<Vec<GpuWaiting>>,
-    /// Hilos `rsm-medios-mse` vivos de este navegador (ver [`MediaHub::mse_threads`]).
+    /// Hilos `sillar-medios-mse` vivos de este navegador (ver [`MediaHub::mse_threads`]).
     mse_threads: Arc<AtomicUsize>,
     /// Anillos de captura creados (ver [`capture_sound`]).
     captures: AtomicUsize,
@@ -608,7 +608,7 @@ impl Inner {
     /// extensiones permitido, que es el unico que lo abre.
     fn current_formats(&self) -> Option<Formats> {
         let g = lock(&self.formats);
-        let mut names: Vec<String> = g.0.clone()?.into_iter().filter(|n| n != rsm_media::mime::Container::WebM.name()).collect();
+        let mut names: Vec<String> = g.0.clone()?.into_iter().filter(|n| n != sillar_media::mime::Container::WebM.name()).collect();
         if self.extensions.load(Ordering::Acquire) {
             for n in g.1.iter().flatten() {
                 if !names.contains(n) {
@@ -729,7 +729,7 @@ impl Inner {
         let limits = startup::Limits { stall: self.cfg.start_stall.unwrap_or(START_STALL), cpu_limit: self.cfg.start_cpu_limit.unwrap_or(START_CPU_LIMIT) };
         let (got, waited) = startup::wait(&rx, &p.process, 1, limits, &|| true);
         match got.first() {
-            Some(FromMedia::Hello { version }) if *version == rsm_protocol::media::MEDIA_PROTOCOL_VERSION => Ok((p, rx)),
+            Some(FromMedia::Hello { version }) if *version == sillar_protocol::media::MEDIA_PROTOCOL_VERSION => Ok((p, rx)),
             _ => {
                 // Codigo de salida si ya termino (con el canal roto, termina enseguida): dice si fue
                 // el propio proceso o el sistema al cargarlo.
@@ -817,7 +817,7 @@ impl Inner {
             return;
         }
         let inner = self.clone();
-        let _ = std::thread::Builder::new().name("rsm-medios-previo".into()).stack_size(256 << 10).spawn(move || {
+        let _ = std::thread::Builder::new().name("sillar-medios-previo".into()).stack_size(256 << 10).spawn(move || {
             let _ = inner.process((host, profile));
         });
     }
@@ -847,7 +847,7 @@ impl Inner {
         }
         self.codecs.process_gone(&p);
         // Quien ejecuta esto es el hilo lector de ese canal: soltarlo aqui seria esperarse a si mismo.
-        let _ = std::thread::Builder::new().name("rsm-medios-fin".into()).spawn(move || drop(p));
+        let _ = std::thread::Builder::new().name("sillar-medios-fin".into()).spawn(move || drop(p));
     }
 
     /// Mensaje de un proceso de medios. Se valida contra lo que el navegador sabe.
@@ -1065,7 +1065,7 @@ impl Inner {
         let inner = Arc::downgrade(self);
         let pid = gpu.pid();
         let counters = Arc::clone(&self.gpu_counters);
-        let sink: rsm_gpuhost::gpu::VideoSink = Arc::new(move |m: FromGpu| {
+        let sink: sillar_gpuhost::gpu::VideoSink = Arc::new(move |m: FromGpu| {
             let Some(p) = weak.upgrade() else { return };
             let player = p.key;
             let to = match m {
@@ -1109,8 +1109,9 @@ impl Inner {
         let waiting: Vec<Arc<Player>> = lock(&self.players).values().filter(|p| p.gpu_only_waiting.load(Ordering::Acquire) != 0).cloned().collect();
         for p in waiting {
             let codec = p.gpu_only_waiting.load(Ordering::Acquire);
-            let can =
-                self.gpu(p.incognito).is_some_and(|g| if codec == rsm_protocol::gpu::VIDEO_CODEC_HEVC { g.dxva_hevc() } else { g.dxva_vp9(false).is_some() });
+            let can = self
+                .gpu(p.incognito)
+                .is_some_and(|g| if codec == sillar_protocol::gpu::VIDEO_CODEC_HEVC { g.dxva_hevc() } else { g.dxva_vp9(false).is_some() });
             if can
                 && p.gpu_only_waiting.swap(0, Ordering::AcqRel) != 0
                 && let Some(proc) = &*lock(&p.process)
@@ -1446,7 +1447,7 @@ impl MediaHub {
     /// [`HubEvent::Formats`].
     pub fn probe(&self) {
         let inner = self.inner.clone();
-        let _ = std::thread::Builder::new().name("rsm-medios-formatos".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("sillar-medios-formatos".into()).spawn(move || {
             for profile in [MediaProfile::Strict, MediaProfile::Extensions] {
                 let known = {
                     let g = lock(&inner.formats);
@@ -1459,7 +1460,7 @@ impl MediaHub {
                     Ok(x) => x,
                     Err(e) => {
                         if profile == MediaProfile::Strict {
-                            eprintln!("rsmium: no se pudo comprobar que medios se reproducen: {e}");
+                            eprintln!("sillar: no se pudo comprobar que medios se reproducen: {e}");
                         }
                         continue;
                     }
@@ -1621,7 +1622,7 @@ impl MediaHub {
         });
         lock(&inner.players).insert(key, p.clone());
         let i2 = inner.clone();
-        let spawned = std::thread::Builder::new().name("rsm-medios-red".into()).stack_size(512 << 10).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-medios-red".into()).stack_size(512 << 10).spawn(move || {
             if let Err((code, why)) = mediastream::run(&i2, &p, &source, &request, &mime)
                 && !p.closed()
             {
@@ -1700,7 +1701,7 @@ impl MediaHub {
         }
         inner.mse_threads.fetch_add(1, Ordering::AcqRel);
         let gone = Gone(inner.mse_threads.clone());
-        let spawned = std::thread::Builder::new().name("rsm-medios-mse".into()).stack_size(512 << 10).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-medios-mse".into()).stack_size(512 << 10).spawn(move || {
             let _gone = gone;
             if let Err((code, why)) = mediastream::run_mse(&i2, &p, &rx)
                 && !p.closed()
@@ -1729,8 +1730,8 @@ impl MediaHub {
         lock(&inner.outputs).insert(key, Output { page, id, host });
         let frames = output_frames(sample_rate);
         let shared = (|| {
-            let control = SharedMemory::create(rsm_media::shared::CONTROL_LEN).ok()?;
-            let ring = SharedMemory::create(rsm_media::shared::ring_len(frames)).ok()?;
+            let control = SharedMemory::create(sillar_media::shared::CONTROL_LEN).ok()?;
+            let ring = SharedMemory::create(sillar_media::shared::ring_len(frames)).ok()?;
             let c = control.share_with(renderer.as_handle(), SharedAccess::ReadOnly).ok()?;
             let r = ring.share_with(renderer.as_handle(), SharedAccess::ReadWrite).ok()?;
             Some((control, ring, c, r))
@@ -1787,7 +1788,7 @@ impl MediaHub {
     }
 
     /// Datos o cambios del `MediaSource` de un reproductor (ya validados).
-    pub fn mse(&self, page: PageId, id: PlayerId, op: rsm_protocol::MseOp) {
+    pub fn mse(&self, page: PageId, id: PlayerId, op: sillar_protocol::MseOp) {
         if let Some(p) = self.find(page, id)
             && let Some(tx) = &*lock(&p.mse)
         {
@@ -2095,7 +2096,7 @@ impl Drop for MediaHub {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_media::shared::{CONTROL_LEN, Control, FrameWriter, LocalBytes};
+    use sillar_media::shared::{CONTROL_LEN, Control, FrameWriter, LocalBytes};
 
     /// Un proceso que acaba solo se quita a si mismo: si su clave ya es de otro (el renderer se
     /// cerro y se lanzo uno nuevo), ese sigue. Sin decir cual, se quita el que haya.
@@ -2122,7 +2123,7 @@ mod tests {
     /// esta acabando.
     #[test]
     fn leaving_the_gpu_returns_to_the_current_instant() {
-        let s = rsm_media::TICKS;
+        let s = sillar_media::TICKS;
         for playing in [false, true] {
             assert_eq!(redo_target(2 * s, 10 * s, playing, false), Some(2 * s));
             assert_eq!(redo_target(2 * s, -1, playing, false), Some(2 * s), "sin duracion conocida (Media Source)");
@@ -2136,7 +2137,7 @@ mod tests {
     /// Perder la GPU sonando con sonido no salta (cortaria el audio); parado, o sin sonido, si.
     #[test]
     fn losing_the_gpu_while_sounding_does_not_seek() {
-        let s = rsm_media::TICKS;
+        let s = sillar_media::TICKS;
         let lost = |playing: bool, audio: bool| redo_target(2 * s, 10 * s, playing, keeps_sound(false, false, playing && audio));
         assert_eq!(lost(true, true), None);
         assert_eq!(lost(true, false), Some(2 * s), "sin sonido, la imagen se rehace con un salto");
@@ -2234,7 +2235,7 @@ mod tests {
     /// nunca en el del otro perfil aunque el suyo no este; cada uno con si compone su perfil.
     #[test]
     fn videos_open_on_their_own_profiles_gpu() {
-        use rsm_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
+        use sillar_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
         let all = |_: &&str| Decodes { h264: true, hevc: true, vp9: true };
         let both = [Some("normal"), Some("incognito")];
         for codec in [VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9] {
@@ -2284,10 +2285,10 @@ mod tests {
         assert!(!starting.gpu_decided());
         let caps = GpuCaps { decided: true, ready: true, hevc: true, vp9: Some((8192, 8192)), vp9_10: None };
         let f = with_gpu(&base, caps);
-        assert!(f.gpu_decided() && f.gpu_ready() && f.has(rsm_media::mime::codec::HEVC));
+        assert!(f.gpu_decided() && f.gpu_ready() && f.has(sillar_media::mime::codec::HEVC));
         // Lo recordado dice lo mismo, pero sin dar el proceso por arrancado.
         let remembered = with_gpu(&base, GpuCaps { ready: false, ..caps });
-        assert!(remembered.gpu_decided() && !remembered.gpu_ready() && remembered.has(rsm_media::mime::codec::HEVC));
+        assert!(remembered.gpu_decided() && !remembered.gpu_ready() && remembered.has(sillar_media::mime::codec::HEVC));
         assert_eq!(f.vp9_hardware(false), Some((8192, 8192)));
         assert_eq!(f.vp9_hardware(true), None);
         assert!(f.mse_webm("video/webm; codecs=\"vp9\""));

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-wasm"
+name = "sillar-wasm"
 description = "WebAssembly: decodificador, validador e interprete, sin JIT"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-shmem.workspace = true
+sillar-shmem.workspace = true
 
 [features]
 # Cuenta las instrucciones internas ejecutadas por clase (`Store::profile`); solo para medir.

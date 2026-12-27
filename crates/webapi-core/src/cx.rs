@@ -22,16 +22,16 @@
 
 use crate::host::{ConsoleLevel, ControlState, Host};
 use crate::obj::{NodeListData, ObjData};
-use rsm_dom::FastMap;
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_html::Parser;
-use rsm_js::{ClassId, ErrorType, HostResult, MemberKind, Rooted, Runtime, Value};
+use sillar_dom::FastMap;
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_html::Parser;
+use sillar_js::{ClassId, ErrorType, HostResult, MemberKind, Rooted, Runtime, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, Ref, RefCell, RefMut};
 use std::rc::Rc;
 
 /// Resultado de las operaciones internas: `Err` lleva el valor JS lanzado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub type Res<T> = Result<T, Value>;
 
 /// Etiquetas del dato opaco de los objetos del anfitrion (8 bits altos).
@@ -54,7 +54,7 @@ fn next_serial() -> u32 {
 pub(crate) fn pack(tag: u64, serial: u32, index: u32) -> u64 {
     (tag << 56) | (((serial & 0x00FF_FFFF) as u64) << 32) | index as u64
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn unpack(data: u64) -> (u64, u32, u32) {
     (data >> 56, ((data >> 32) & 0x00FF_FFFF) as u32, data as u32)
 }
@@ -89,7 +89,7 @@ impl DocSlot {
         }
     }
     /// El analizador aun no ha terminado el elemento `n`.
-    pub fn is_open(&self, n: rsm_dom::NodeId) -> bool {
+    pub fn is_open(&self, n: sillar_dom::NodeId) -> bool {
         matches!(self, DocSlot::Parsing(p) if p.is_open(n))
     }
     pub fn get(&self) -> &Document {
@@ -107,7 +107,7 @@ impl DocSlot {
 }
 
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Wrap {
     pub node: Option<NodeId>,
     pub val: Value,
@@ -117,7 +117,7 @@ pub struct Wrap {
 }
 
 /// Tabla de objetos del anfitrion con huecos reutilizables.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Slab {
     pub items: Vec<Option<(u32, ObjData)>>,
     free: Vec<u32>,
@@ -238,7 +238,7 @@ fn pure_data(d: &ObjData) -> bool {
 
 /// Avisos de los finalizadores, que se atienden fuera del GC.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Finalized {
     pub wraps: Vec<u64>,
     pub objs: Vec<u64>,
@@ -248,7 +248,7 @@ pub struct Finalized {
 
 /// Oyente de eventos registrado (la funcion vive en JS).
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Listener {
     pub id: u64,
     pub ty: Rc<str>,
@@ -260,7 +260,7 @@ pub struct Listener {
     pub handler: bool,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct State {
     pub wraps: Vec<Wrap>,
     pub wrap_serial: u32,
@@ -313,7 +313,7 @@ impl State {
 /// Objetos que un envoltorio da siempre iguales (`el.style`, `el.classList`...). Ademas de en su
 /// almacen privado, que es el que vale y el que viaja al adoptarlo, cada uno va en un nombre privado
 /// propio del envoltorio, para leerlo con una sola busqueda.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 #[derive(Clone, Copy)]
 pub enum Kept {
     Style,
@@ -340,7 +340,7 @@ impl Kept {
 }
 
 /// Funciones JS internas y valores fijos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Helpers {
     pub slots: Rooted,
     /// Nombre privado del objeto al que sujeta otro que no necesita almacen (ver
@@ -357,7 +357,7 @@ pub struct Helpers {
     pub misc: RefCell<FastMap<&'static str, Rooted>>,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Cx {
     pub doc: RefCell<DocSlot>,
     pub host: RefCell<Box<dyn Host>>,
@@ -378,9 +378,9 @@ pub struct Cx {
     pub cv: crate::canvas::CanvasState,
     pub me: RefCell<std::rc::Weak<Cx>>,
     /// Realm de la ventana en su runtime: solo los objetos de este realm son suyos.
-    pub realm: Cell<Option<rsm_js::RealmId>>,
+    pub realm: Cell<Option<sillar_js::RealmId>>,
     /// `window.event`: el evento cuyo oyente de esta ventana esta en marcha.
-    pub(crate) current_event: Cell<rsm_js::Value>,
+    pub(crate) current_event: Cell<sillar_js::Value>,
     pub(crate) reports: RefCell<crate::csp::Reports>,
     /// Documentos iniciales `about:blank` de sus marcos y, si esta ventana es uno, quien la contiene.
     pub blank: crate::blank::Blank,
@@ -390,26 +390,26 @@ pub struct Cx {
     pub dead: Cell<bool>,
     /// El `Host` de un documento apartado, por si vuelve para sus oyentes de salida.
     pub parked: RefCell<Option<Rc<RefCell<Box<dyn Host>>>>>,
-    /// Estado de las otras ventanas que ve esta; lo maneja `rsm-webapi-frames`.
+    /// Estado de las otras ventanas que ve esta; lo maneja `sillar-webapi-frames`.
     pub frames: RefCell<Option<Box<dyn std::any::Any>>>,
     pub idb: crate::areas::IdbState,
-    /// Estado de WebCrypto (operaciones en otros hilos); lo maneja `rsm-webapi-crypto`.
+    /// Estado de WebCrypto (operaciones en otros hilos); lo maneja `sillar-webapi-crypto`.
     pub crypto: RefCell<Option<Box<dyn std::any::Any>>>,
-    /// Estado de Cache Storage; lo maneja `rsm-webapi-cache`.
+    /// Estado de Cache Storage; lo maneja `sillar-webapi-cache`.
     pub cache: std::cell::OnceCell<Box<dyn std::any::Any>>,
     /// Estado de los service workers (area `webapi-sw`).
     pub sw: std::cell::OnceCell<Box<dyn std::any::Any>>,
-    /// Estado de Web Audio; lo maneja `rsm-webapi-audio`.
+    /// Estado de Web Audio; lo maneja `sillar-webapi-audio`.
     pub audio: std::cell::OnceCell<Box<dyn std::any::Any>>,
-    /// Estado de `BroadcastChannel` y Web Locks; lo maneja `rsm-webapi-coord`.
+    /// Estado de `BroadcastChannel` y Web Locks; lo maneja `sillar-webapi-coord`.
     pub coord: RefCell<Option<Box<dyn std::any::Any>>>,
-    /// Estado de `rsm-webapi-devices`.
+    /// Estado de `sillar-webapi-devices`.
     pub devices: RefCell<Option<Box<dyn std::any::Any>>>,
-    /// Promesas de claves de acceso en espera; las maneja `rsm-webapi-credentials`.
+    /// Promesas de claves de acceso en espera; las maneja `sillar-webapi-credentials`.
     pub credentials: RefCell<Option<Box<dyn std::any::Any>>>,
-    /// Estado de `navigator.mediaDevices`; lo maneja `rsm-webapi-capture`.
+    /// Estado de `navigator.mediaDevices`; lo maneja `sillar-webapi-capture`.
     pub capture: RefCell<Option<Box<dyn std::any::Any>>>,
-    /// Los `PermissionStatus` entregados, para su `change`; los maneja `rsm-webapi`.
+    /// Los `PermissionStatus` entregados, para su `change`; los maneja `sillar-webapi`.
     pub permission_statuses: RefCell<Option<Box<dyn std::any::Any>>>,
 }
 
@@ -454,7 +454,7 @@ impl Cx {
             cv: Default::default(),
             me: RefCell::new(std::rc::Weak::new()),
             realm: Cell::new(None),
-            current_event: Cell::new(rsm_js::Value::UNDEFINED),
+            current_event: Cell::new(sillar_js::Value::UNDEFINED),
             reports: Default::default(),
             blank: Default::default(),
             agent: Default::default(),
@@ -508,7 +508,7 @@ impl Cx {
         drop((pending, s, d));
         // En el orden en que entraron, que es el de pintado.
         changed.sort_unstable_by_key(|c| c.0);
-        let mask = rsm_css::StateFlags::MODAL.0 | rsm_css::StateFlags::POPOVER_OPEN.0;
+        let mask = sillar_css::StateFlags::MODAL.0 | sillar_css::StateFlags::POPOVER_OPEN.0;
         for (entry, n) in changed {
             let flags = crate::state::element_state(self, n).0 & mask;
             let state = ControlState { value: String::new(), checked: false, selected: Vec::new(), selection: None, flags, reset: false, layer: Some(entry) };
@@ -540,9 +540,9 @@ impl Cx {
         v == self.hp().terminate
     }
     /// Convierte un error del API del motor en el valor a relanzar.
-    pub fn jerr(&self, e: rsm_js::JsError) -> Value {
+    pub fn jerr(&self, e: sillar_js::JsError) -> Value {
         match e.kind {
-            rsm_js::ErrorKind::Thrown => e.value,
+            sillar_js::ErrorKind::Thrown => e.value,
             _ => {
                 self.terminated.set(true);
                 self.hp().terminate
@@ -678,20 +678,20 @@ impl Cx {
         s.objs.insert(d)
     }
     /// Como [`Cx::new_obj`] respetando `new.target` (subclases del script).
-    pub fn new_obj_for(&self, rt: &mut Runtime, call: &rsm_js::CallInfo, class: ClassId, d: ObjData) -> Res<Value> {
+    pub fn new_obj_for(&self, rt: &mut Runtime, call: &sillar_js::CallInfo, class: ClassId, d: ObjData) -> Res<Value> {
         let data = self.insert_obj(d);
         let v = rt.new_host_object_for(call, class, data)?;
         self.stamp(rt, v)?;
         Ok(v)
     }
     /// Como `new_obj_for`, sin almacen privado (ver `new_event_obj`).
-    pub(crate) fn new_obj_for_bare(&self, rt: &mut Runtime, call: &rsm_js::CallInfo, class: ClassId, d: ObjData) -> Res<Value> {
+    pub(crate) fn new_obj_for_bare(&self, rt: &mut Runtime, call: &sillar_js::CallInfo, class: ClassId, d: ObjData) -> Res<Value> {
         let data = self.insert_obj(d);
         rt.new_host_object_for(call, class, data)
     }
     /// Dato de un objeto del anfitrion creado en el realm de esta ventana. Los de otras ventanas
     /// del mismo runtime tienen sus propias tablas: aqui no son nada.
-    pub fn own_data(&self, rt: &Runtime, v: Value) -> Option<(rsm_js::ClassId, u64)> {
+    pub fn own_data(&self, rt: &Runtime, v: Value) -> Option<(sillar_js::ClassId, u64)> {
         let d = rt.host_data(v)?;
         match self.realm.get() {
             Some(r) if rt.realm_of(v) != Some(r) => None,
@@ -1283,7 +1283,7 @@ pub(crate) fn obj_finalizer(fin: Rc<RefCell<Finalized>>) -> impl FnMut(u64) + 's
     }
 }
 /// Atajo para devolver `undefined`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub const UNDEF: HostResult = Ok(Value::UNDEFINED);
 
 /// Tipo de nodo DOM (`nodeType`).

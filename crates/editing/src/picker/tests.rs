@@ -144,7 +144,7 @@ fn the_grid_as_each_language_shows_it() {
 
 #[test]
 fn it_is_placed_inside_the_viewport() {
-    use rsm_layout::Rect;
+    use sillar_layout::Rect;
     let m = date("2024-03-15");
     let (w, h) = m.size();
     let at = |x, y| m.place(Rect::new(x, y, 120.0, 20.0), (800.0, 600.0)).map(|r| (r.x, r.y));
@@ -221,7 +221,7 @@ fn today_only_when_today_is_allowed() {
         assert_eq!(out.set.as_deref(), on.then_some("2026-12-24"), "{attrs:?}");
         assert_eq!(out.end, on.then_some(End::Commit), "{attrs:?}");
         let (w, h) = m.size();
-        let shown = m.show(rsm_layout::Rect::new(0.0, 0.0, w, h), &st);
+        let shown = m.show(sillar_layout::Rect::new(0.0, 0.0, w, h), &st);
         let button = shown.items.iter().find(|i| i.text == "Hoy").unwrap();
         assert_eq!((button.act.is_some(), button.muted), (on, !on), "{attrs:?}");
     }
@@ -236,7 +236,7 @@ fn the_buttons_of_the_header_move_the_value_by_a_month() {
     let turn = |mut m: Model, by: i64| {
         let mut st = State::default();
         let out = m.act(&mut st, Act::Page(by));
-        m.value = out.set.as_deref().and_then(|v| rsm_formvalue::number(Kind::Moment(m.ty), v)).or(m.value);
+        m.value = out.set.as_deref().and_then(|v| sillar_formvalue::number(Kind::Moment(m.ty), v)).or(m.value);
         (out.set.unwrap_or_default(), m.title(m.shown_month(&st)))
     };
     assert_eq!(turn(date("2024-03-16"), -1), ("2024-02-16".into(), "febrero de 2024".into()));
@@ -258,7 +258,7 @@ fn the_list_of_months_shows_one_year() {
     let mut st = State { stop: Stop::Title, ..State::default() };
     assert_eq!(m.press(&mut st, Press::Enter), Outcome::default());
     let (w, h) = m.size();
-    let rect = rsm_layout::Rect::new(0.0, 0.0, w, h);
+    let rect = sillar_layout::Rect::new(0.0, 0.0, w, h);
     let shown = m.show(rect, &st);
     // El año, las dos flechas y sus doce meses, haya los que haya.
     assert_eq!(shown.items.len(), 15);

@@ -1,12 +1,12 @@
-# rsm-webfonts
+# sillar-webfonts
 
 The web fonts of a document (`@font-face` and `FontFace`): which faces the text needs, their download, the
 `font-display` deadlines and the font database of the page with the ones that have arrived. Opening a downloaded
-file runs on the threads of `rsm-pool`. Split out of `rsm-engine` (docs/CRATE-SPLIT.md), which asks the embedder
+file runs on the threads of `sillar-pool`. Split out of `sillar-engine` (docs/CRATE-SPLIT.md), which asks the embedder
 for the bytes.
 
 ## Allowed dependencies
-`rsm-css`, `rsm-dom`, `rsm-text`, `rsm-layout` (how a font is asked for), `rsm-webapi-host` (the `FontFace` entry), `rsm-pool`.
+`sillar-css`, `sillar-dom`, `sillar-text`, `sillar-layout` (how a font is asked for), `sillar-webapi-host` (the `FontFace` entry), `sillar-pool`.
 
 ## Public interface
 `limits`. The rest is internal to the engine.
@@ -16,7 +16,7 @@ for the bytes.
   parse is just a face that failed.
 
 ## How to test
-Through the engine: `cargo test -p rsm-engine`.
+Through the engine: `cargo test -p sillar-engine`.
 
 ## Key files
 `src/lib.rs`.

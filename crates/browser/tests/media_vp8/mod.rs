@@ -2,7 +2,7 @@
 //! cambiar de tamano a mitad, con alfa, cortado y hostil. Los videos se generan aqui.
 
 use super::{Run, gpu_off, mutate, open, open_site};
-use rsm_mediaproc::vp8_by_hand as encoder;
+use sillar_mediaproc::vp8_by_hand as encoder;
 use std::time::{Duration, Instant};
 
 /// Colores (Y, U, V) de cada segundo y como se ven en pantalla: rojo, azul y blanco.

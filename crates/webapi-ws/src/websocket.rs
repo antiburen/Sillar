@@ -3,15 +3,15 @@
 //! eventos y las comprobaciones previas (sintaxis de la URL, subprotocolos, contenido mixto,
 //! puertos vetados y CSP `connect-src`). El navegador las vuelve a hacer: lo de aqui solo niega.
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::data::{self, BlobData};
-use rsm_webapi_core::events;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::websocket::WsData;
-use rsm_webapi_host::host::{WsData as WsPayload, WsId, WsNotice, WsOpen};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::data::{self, BlobData};
+use sillar_webapi_core::events;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::websocket::WsData;
+use sillar_webapi_host::host::{WsData as WsPayload, WsId, WsNotice, WsOpen};
 
 /// Conexiones vivas por documento.
 const MAX_PER_DOCUMENT: usize = 200;
@@ -99,7 +99,7 @@ fn forget(cx: &Cx, id: WsId) {
 /// Fallo antes o durante la conexion: `error` y `close` (1006) en una tarea.
 fn fail_later(cx: &Cx, rt: &mut Runtime, obj: Value) {
     let me = rt.root(obj);
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let o = me.get(rt);
@@ -126,7 +126,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "WebSocket")?;
     let raw = arg_str(cx, rt, call, 0)?;
     // WebSocket: el parser de URL, siempre en UTF-8 (no la codificacion del documento).
-    let Some(mut url) = rsm_webapi_core::page::resolve_utf8(cx, &raw) else {
+    let Some(mut url) = sillar_webapi_core::page::resolve_utf8(cx, &raw) else {
         return Err(dom_err(cx, rt, "SyntaxError", &format!("The URL '{raw}' is invalid.")));
     };
     match url.scheme() {
@@ -171,7 +171,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if protocols.len() > MAX_PROTOCOLS {
         return Err(dom_err(cx, rt, "SyntaxError", "Too many subprotocols."));
     }
-    let doc = rsm_webapi_core::page::policy_url(cx);
+    let doc = sillar_webapi_core::page::policy_url(cx);
     if doc.scheme() == "https" && url.scheme() == "ws" && !url.is_potentially_trustworthy() {
         return Err(dom_err(
             cx,
@@ -180,9 +180,9 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             &format!("An insecure WebSocket connection may not be initiated from a page loaded over HTTPS. The URL is '{}'.", url.as_str()),
         ));
     }
-    let mark = rsm_webapi_core::csp::mark(cx);
-    let allowed = rsm_webapi_core::csp::check_connect(cx, &url);
-    rsm_webapi_core::csp::locate(cx, rt, mark);
+    let mark = sillar_webapi_core::csp::mark(cx);
+    let allowed = sillar_webapi_core::csp::check_connect(cx, &url);
+    sillar_webapi_core::csp::locate(cx, rt, mark);
     let c = cx.c().get("WebSocket");
     let origin = {
         let o = url.origin().serialize();
@@ -224,7 +224,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// Lo que el integrador cuenta de una conexion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_notice(cx: &Cx, rt: &mut Runtime, id: WsId, n: WsNotice) -> Res<()> {
     let Some(root) = cx.page.borrow().ws.socks.get(&id).map(|r| r.get(rt)) else { return Ok(()) };
     let Some(d) = ws_of(cx, rt, root) else { return Ok(()) };
@@ -290,7 +290,7 @@ fn send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let v = call.arg(0);
     let payload = if let Some(b) = data::blob_of(cx, rt, v) {
         // Los mensajes salen en orden: un archivo se lee aqui.
-        match rsm_webapi_core::files::read_now(cx, &b.bytes) {
+        match sillar_webapi_core::files::read_now(cx, &b.bytes) {
             Some(x) => WsPayload::Binary(x.to_vec()),
             None => return Err(dom_err(cx, rt, "NotReadableError", "The requested file could not be read.")),
         }
@@ -362,7 +362,7 @@ fn close(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &std::rc::Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let et = reg.get("EventTarget");
     let ws = Cls::new(cx, "WebSocket")
@@ -416,6 +416,6 @@ pub fn register(cx: &std::rc::Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()
             },
         );
     let ws = events::handler_props(ws, &["open", "error", "close", "message"]).obj(rt, reg);
-    rsm_webapi_core::classes::constants(rt, ws, &[("CONNECTING", 0), ("OPEN", 1), ("CLOSING", 2), ("CLOSED", 3)])?;
+    sillar_webapi_core::classes::constants(rt, ws, &[("CONNECTING", 0), ("OPEN", 1), ("CLOSING", 2), ("CLOSED", 3)])?;
     Ok(())
 }

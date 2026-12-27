@@ -7,16 +7,16 @@ use std::f64::consts::{PI, TAU};
 /// Puntos maximos de un trazado: a partir de ahi se ignoran las ordenes que anaden mas.
 pub const MAX_PATH_POINTS: usize = 1 << 22;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn apply(m: &Matrix, x: f64, y: f64) -> (f64, f64) {
     (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
 }
 
 /// `a * b`: primero `b`, despues `a`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn mul(a: &Matrix, b: &Matrix) -> Matrix {
     [
         a[0] * b[0] + a[2] * b[1],
@@ -28,7 +28,7 @@ pub fn mul(a: &Matrix, b: &Matrix) -> Matrix {
     ]
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn invert(m: &Matrix) -> Option<Matrix> {
     let det = m[0] * m[3] - m[1] * m[2];
     if det == 0.0 || !det.is_finite() {
@@ -40,7 +40,7 @@ pub fn invert(m: &Matrix) -> Option<Matrix> {
 
 /// Constructor de trazados: los puntos se guardan ya transformados con la matriz del momento.
 #[derive(Clone, Debug, Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Builder {
     pub path: CanvasPath,
     /// Hay un subtrazado abierto (tras `moveTo` o un dibujo).
@@ -335,7 +335,7 @@ impl Builder {
 }
 
 /// Trazado transformado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn transformed(p: &CanvasPath, t: &Matrix) -> CanvasPath {
     if *t == IDENTITY {
         return p.clone();
@@ -409,7 +409,7 @@ fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 
 /// `isPointInPath`: punto en pixeles del lienzo. Sigue las curvas y el borde cuenta como dentro;
 /// cada subtrazado se cierra para rellenarlo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn contains(p: &CanvasPath, even_odd: bool, x: f64, y: f64) -> bool {
     let mut around = Around { x, y, winding: 0, on: false };
     let (mut start, mut last) = ((0.0, 0.0), (0.0, 0.0));
@@ -464,7 +464,7 @@ pub fn contains(p: &CanvasPath, even_odd: bool, x: f64, y: f64) -> bool {
 
 /// Datos de trazado SVG (`new Path2D('M 0 0 L 10 10 Z')`). Ante un error se queda con lo
 /// leido hasta ahi, como el estandar de SVG.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn parse_svg(d: &str, b: &mut Builder) {
     let m = &IDENTITY;
     let s = d.as_bytes();

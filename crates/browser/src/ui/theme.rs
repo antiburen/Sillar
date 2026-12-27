@@ -1,6 +1,6 @@
 //! Colores de la interfaz: claro, oscuro e incognito.
 
-use rsm_gfx::Color;
+use sillar_gfx::Color;
 
 const fn c(rgb: u32) -> Color {
     Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)

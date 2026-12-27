@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::{Document, NodeId, ShadowMode, ShadowRoot};
+use sillar_css::*;
+use sillar_dom::{Document, NodeId, ShadowMode, ShadowRoot};
 
 /// `<div id=host class=h><span id=light slot=s>x</span><b id=unassigned>y</b></div>` con una raiz
 /// `<p id=inner part=label><slot name=s></slot></p>`.

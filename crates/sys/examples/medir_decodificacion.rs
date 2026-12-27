@@ -1,7 +1,7 @@
 //! Coste de decodificar un MP4 entero lo mas rapido posible, sin presentarlo.
-//! Uso: `cargo run --release -p rsm-sys --example medir_decodificacion -- <archivo.mp4> [audio]`.
+//! Uso: `cargo run --release -p sillar-sys --example medir_decodificacion -- <archivo.mp4> [audio]`.
 
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, StreamKind};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, StreamKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

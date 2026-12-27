@@ -2,10 +2,10 @@
 //! en `highlights.js`, que no corre hasta que la pagina usa alguno; el motor lee de aqui lo que hay
 //! que pintar ([`highlights`]), con los extremos que los rangos tengan en ese momento.
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{call, get, own_list, to_num, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{call, get, own_list, to_num, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Rangos que se pintan como mucho, entre todos los resaltados.
@@ -24,12 +24,12 @@ pub struct HighlightRanges {
 }
 
 /// Deja en la ventana los nombres y `CSS.highlights`, sin evaluar el guion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let global = rt.global_object();
     // Solo en ventanas. La instalacion que sigue al cambio de ambito de un worker llega antes de
     // que conste que lo es: se le conoce por su clase base.
-    if rsm_webapi_core::worker::is_worker(cx) || rt.own_data_property(global, "WorkerGlobalScope").is_some() {
+    if sillar_webapi_core::worker::is_worker(cx) || rt.own_data_property(global, "WorkerGlobalScope").is_some() {
         return Ok(());
     }
     for name in ["Highlight", "HighlightRegistry"] {
@@ -58,7 +58,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     if api.is_object() {
         return Ok(api);
     }
-    let init = rt.eval_internal(include_str!("highlights.js"), "rsm:highlights").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("highlights.js"), "sillar:highlights").map_err(|e| cx.jerr(e))?;
     // Lo de abajo ejecuta codigo: el guion se sujeta mientras.
     let keep_init = rt.root(init);
     let c = cx.clone();
@@ -69,7 +69,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let keep_hit = rt.root(hit);
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
-    let helpers = rsm_webapi_core::deferred::helpers(cx, rt);
+    let helpers = sillar_webapi_core::deferred::helpers(cx, rt);
     let api = call(cx, rt, init, Value::UNDEFINED, &[changed, hit, originals, helpers[1]])?;
     cx.set_misc(rt, "highlightApi", api);
     drop((keep, keep_hit, keep_init));
@@ -112,7 +112,7 @@ pub fn highlight_work(cx: &Cx, rt: &mut Runtime) -> f64 {
 /// `getClientRects()`, que un `StaticRange` no tiene. En Rust, sin pasar por los lectores de
 /// `DOMRect`, que la pagina puede cambiar.
 fn hit(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let Some((start, end)) = rsm_webapi_core::range::range_points(cx, rt, call.arg(0)) else { return Ok(Value::boolean(false)) };
+    let Some((start, end)) = sillar_webapi_core::range::range_points(cx, rt, call.arg(0)) else { return Ok(Value::boolean(false)) };
     let (x, y) = (to_num(cx, rt, call.arg(1))?, to_num(cx, rt, call.arg(2))?);
     let rects = cx.with_host(|h, d| h.range_rects(d, start, end));
     Ok(Value::boolean(rects.iter().any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)))
@@ -138,7 +138,7 @@ fn read(cx: &Cx, rt: &mut Runtime, list: Value) -> Res<Vec<HighlightRanges>> {
         let ranges = own_list(cx, rt, ranges)?;
         let count = ranges.len().min(left);
         left -= count;
-        let points = ranges[..count].iter().filter_map(|&r| rsm_webapi_core::range::range_points(cx, rt, r)).collect();
+        let points = ranges[..count].iter().filter_map(|&r| sillar_webapi_core::range::range_points(cx, rt, r)).collect();
         out.push(HighlightRanges { name: name.to_string().into(), ranges: points });
     }
     Ok(out)

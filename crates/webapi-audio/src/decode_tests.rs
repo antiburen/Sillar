@@ -648,7 +648,7 @@ fn flac_samples_scale_like_chrome() {
     let mut w = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0data".to_vec();
     w.extend((all.len() as u32).to_le_bytes());
     w.extend(&all);
-    let wav = rsm_webaudio::wav::decode(&w).unwrap();
+    let wav = sillar_webaudio::wav::decode(&w).unwrap();
     let ours: Vec<f32> = (i16::MIN..=i16::MAX).map(|v| f(i64::from(v), 16)).collect();
     assert_eq!(wav.channels[0], ours);
 }

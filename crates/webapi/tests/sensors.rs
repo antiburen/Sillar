@@ -1,12 +1,12 @@
 //! Los sensores de movimiento y orientacion desde los scripts (`sensors.js`), con el navegador de
 //! mentira: lo que sale de la ventana y lo que se le dice a mano. Quien puede leerlos, cuando y con
-//! que redondeo se prueba en `rsm-devices`; el recorrido entero en `crates/browser/tests/sensors.rs`.
+//! que redondeo se prueba en `sillar-devices`; el recorrido entero en `crates/browser/tests/sensors.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::devices::*;
-use rsm_webapi::*;
+use sillar_webapi::devices::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

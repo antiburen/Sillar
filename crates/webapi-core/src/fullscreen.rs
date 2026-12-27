@@ -1,13 +1,13 @@
 //! Lo del nucleo sobre la pantalla completa: el estado del documento, que consultan el estilo
 //! (`:fullscreen`) y el bucle de eventos. La API (`requestFullscreen` y compania) es de
-//! `rsm-webapi-fullscreen`, a la que el nucleo llama por sus enganches (ver `areas`).
+//! `sillar-webapi-fullscreen`, a la que el nucleo llama por sus enganches (ver `areas`).
 
-use rsm_dom::NodeId;
-use rsm_js::Rooted;
+use sillar_dom::NodeId;
+use sillar_js::Rooted;
 
 /// Estado de pantalla completa del documento.
 #[derive(Default)]
-#[doc(hidden)] // para rsm-webapi-fullscreen
+#[doc(hidden)] // para sillar-webapi-fullscreen
 pub struct FullscreenState {
     /// Elementos a pantalla completa, en orden de entrada.
     pub stack: Vec<NodeId>,

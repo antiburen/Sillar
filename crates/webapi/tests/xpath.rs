@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 fn run(page: &str, script: &str) -> String {
     let (mut w, _) = window_with(page, WindowOptions::default());

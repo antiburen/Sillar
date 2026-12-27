@@ -1,9 +1,9 @@
 //! Pruebas sobre fuentes reales del sistema. Cada prueba se omite si falta la fuente.
 #![forbid(unsafe_code)]
 
-use rsm_text::font::{BBoxSink, Font, Tag, face_count};
-use rsm_text::shape::{ShapeParams, shape};
-use rsm_text::unicode::Script;
+use sillar_text::font::{BBoxSink, Font, Tag, face_count};
+use sillar_text::shape::{ShapeParams, shape};
+use sillar_text::unicode::Script;
 use std::path::PathBuf;
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
@@ -179,7 +179,7 @@ fn emoji_colr() {
     let g = f.glyph_index('😀');
     assert_ne!(g, 0);
     assert!(f.is_color_glyph(g));
-    let b = rsm_text::font::colr::color_glyph_bounds(&f, g).unwrap();
+    let b = sillar_text::font::colr::color_glyph_bounds(&f, g).unwrap();
     assert!(b.x_max > b.x_min && b.y_max > b.y_min);
 }
 
@@ -261,9 +261,9 @@ fn soft_hyphen_is_invisible() {
     let with = shape(&f, "ab\u{AD}c\u{AD}", 0, &p);
     let without = shape(&f, "abc", 0, &p);
     assert_eq!(with.len(), 3);
-    let ids = |g: &[rsm_text::shape::ShapedGlyph]| g.iter().map(|g| g.id).collect::<Vec<_>>();
+    let ids = |g: &[sillar_text::shape::ShapedGlyph]| g.iter().map(|g| g.id).collect::<Vec<_>>();
     assert_eq!(ids(&with), ids(&without));
-    let width = |g: &[rsm_text::shape::ShapedGlyph]| g.iter().map(|g| g.x_advance).sum::<f32>();
+    let width = |g: &[sillar_text::shape::ShapedGlyph]| g.iter().map(|g| g.x_advance).sum::<f32>();
     assert_eq!(width(&with), width(&without));
     // Las letras conservan su posicion en el texto original.
     assert_eq!(with[2].cluster, 4);

@@ -4,15 +4,15 @@
 //! anfitrion (separar un `ArrayBuffer`, comprimir y descomprimir) y los enganches con los que el
 //! nucleo crea y lee flujos (cuerpos de `fetch`, `Response` y `Blob`).
 //!
-//! Interno de rsm-webapi.
+//! Interno de sillar-webapi.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod intrinsics;
 
-use rsm_codec::{Decoder, Format, deflate};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::{bind, blank, cx};
+use sillar_codec::{Decoder, Format, deflate};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::{bind, blank, cx};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -117,7 +117,7 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
         None => load(&c, rt),
     });
     cx.set_misc(rt, "loadStreams", loader);
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, &CLASSES, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, &CLASSES, |cx, rt| {
         let loader = cx.misc(rt, "loadStreams");
         let hooks = bind::call(cx, rt, loader, Value::UNDEFINED, &[])?;
         bind::get(cx, rt, hooks, "classes")
@@ -136,7 +136,7 @@ pub fn install_late(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
 /// Se buscan todos porque un objeto creado por codigo de otro realm lleva el del que corria.
 fn peers(cx: &cx::Cx, rt: &Runtime) -> Vec<Value> {
     let mut all = blank::family(cx);
-    if let Some((agent, _)) = rsm_webapi_core::agent::of(&all[0]) {
+    if let Some((agent, _)) = sillar_webapi_core::agent::of(&all[0]) {
         all.extend(agent.live().iter().flat_map(|m| blank::family(&m.cx)));
     }
     let origin = cx.page.borrow().origin();
@@ -152,12 +152,12 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     if !loaded.is_undefined() {
         return Ok(loaded);
     }
-    rsm_webapi_core::deferred::loaded(cx, "streams");
+    sillar_webapi_core::deferred::loaded(cx, "streams");
     let codecs: Rc<RefCell<Codecs>> = Rc::default();
     let native = rt.object();
     let add = |rt: &mut Runtime, name: &str, f: NativeFn| {
         let f = rt.new_function(name, 1, move |rt, call| f(rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, native, name, f, true)
+        sillar_webapi_core::bind::define_native(cx, rt, native, name, f, true)
     };
     let shared = cx.clone();
     add(rt, "react", Box::new(move |rt, call| rt.react(call.arg(0), call.arg(1), call.arg(2)).map_err(|e| shared.jerr(e))))?;
@@ -247,12 +247,12 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
             Ok(Value::UNDEFINED)
         }),
     )?;
-    let factory = rt.eval_internal(include_str!("streams.js"), "rsm:streams").map_err(|e| cx.jerr(e))?;
+    let factory = rt.eval_internal(include_str!("streams.js"), "sillar:streams").map_err(|e| cx.jerr(e))?;
     let intrinsics = cx.misc(rt, "streamIntrinsics");
     let hooks = bind::call(cx, rt, factory, Value::UNDEFINED, &[native, intrinsics])?;
     let classes = bind::get(cx, rt, hooks, "classes")?;
     let names = rt.own_string_keys(classes).map_err(|e| cx.jerr(e))?;
-    rsm_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
     cx.set_misc(rt, "streamHooks", hooks);
     for name in [
         "hostStream",

@@ -1,12 +1,12 @@
-//! Resource Timing hacia el renderer: los tiempos y tamanos que mide `rsm-net` (ya opacos si no
+//! Resource Timing hacia el renderer: los tiempos y tamanos que mide `sillar-net` (ya opacos si no
 //! paso `Timing-Allow-Origin`; eso lo decide la red, aqui no se cambia) pasados al protocolo, en
 //! decimas de milisegundo (la resolucion de `performance.now()`).
 
-use rsm_protocol as p;
+use sillar_protocol as p;
 
 /// Tiempos de la cabecera de una respuesta. `withheld`: su cuerpo no llegara al renderer
 /// (bloqueado por ORB o por tipo): cuenta como un error de red, con los tiempos opacos.
-pub fn resource_timing(t: &rsm_net::Timing, withheld: bool, headers: &rsm_net::Headers) -> p::ResourceTiming {
+pub fn resource_timing(t: &sillar_net::Timing, withheld: bool, headers: &sillar_net::Headers) -> p::ResourceTiming {
     if withheld || !t.timing_allow_passed {
         return p::ResourceTiming {
             marks: vec![0; p::limits::TIMING_MARKS],
@@ -87,14 +87,14 @@ fn server_timing<'a>(values: impl Iterator<Item = &'a str>) -> String {
 
 /// Tiempos de la peticion de un documento (Navigation Timing). Las redirecciones solo se ven si
 /// todas fueron del mismo origen que el documento.
-pub fn navigation_timing(head: &rsm_net::ResponseHead) -> p::ResourceTiming {
+pub fn navigation_timing(head: &sillar_net::ResponseHead) -> p::ResourceTiming {
     document_timing(&head.timing, &head.url_list, &head.url, &head.headers)
 }
 
-fn document_timing(timing: &rsm_net::Timing, url_list: &[rsm_url::Url], url: &rsm_url::Url, headers: &rsm_net::Headers) -> p::ResourceTiming {
+fn document_timing(timing: &sillar_net::Timing, url_list: &[sillar_url::Url], url: &sillar_url::Url, headers: &sillar_net::Headers) -> p::ResourceTiming {
     // El documento recibe sus tiempos aunque venga de otro origen (HTML): `Timing-Allow-Origin`
     // solo decide lo que ve quien lo pidio.
-    let mut t = resource_timing(&rsm_net::Timing { timing_allow_passed: true, ..timing.clone() }, false, headers);
+    let mut t = resource_timing(&sillar_net::Timing { timing_allow_passed: true, ..timing.clone() }, false, headers);
     if url_list.iter().any(|u| u.origin() != url.origin()) {
         t.marks[..2].fill(0);
     }
@@ -103,7 +103,7 @@ fn document_timing(timing: &rsm_net::Timing, url_list: &[rsm_url::Url], url: &rs
 
 /// `redirectCount` del documento: cuantas redirecciones siguio su peticion, o 0 si alguna paso
 /// por otro origen (como sus tiempos).
-pub fn redirect_count(head: &rsm_net::ResponseHead) -> u32 {
+pub fn redirect_count(head: &sillar_net::ResponseHead) -> u32 {
     let origin = head.url.origin();
     if head.url_list.iter().any(|u| u.origin() != origin) {
         return 0;
@@ -113,12 +113,12 @@ pub fn redirect_count(head: &rsm_net::ResponseHead) -> u32 {
 
 /// Tiempos de un documento que no vino de la red.
 pub fn no_timing() -> p::ResourceTiming {
-    resource_timing(&rsm_net::Timing::default(), false, &rsm_net::Headers::new())
+    resource_timing(&sillar_net::Timing::default(), false, &sillar_net::Headers::new())
 }
 
 /// Fin y tamanos del cuerpo. `withheld`: el cuerpo no llego al renderer (bloqueado por ORB o
 /// por tipo): como un error de red, sin tamanos.
-pub fn body_timing(b: &rsm_net::BodyTiming, withheld: bool) -> p::BodyTiming {
+pub fn body_timing(b: &sillar_net::BodyTiming, withheld: bool) -> p::BodyTiming {
     let (transfer_size, encoded_body_size, decoded_body_size) = if withheld { (0, 0, 0) } else { (b.transfer_size, b.encoded_body_size, b.decoded_body_size) };
     p::BodyTiming { response_end: b.response_end_tenths().min(p::limits::MAX_TIMING), transfer_size, encoded_body_size, decoded_body_size }
 }
@@ -131,7 +131,7 @@ mod tests {
     /// protocolo.
     #[test]
     fn opaque_when_blocked_or_without_tao() {
-        let t = rsm_net::Timing {
+        let t = sillar_net::Timing {
             fetch_start: 1000,
             domain_lookup_start: 1000,
             domain_lookup_end: 2000,
@@ -143,25 +143,25 @@ mod tests {
             timing_allow_passed: true,
             ..Default::default()
         };
-        let mut headers = rsm_net::Headers::new();
+        let mut headers = sillar_net::Headers::new();
         for (n, v) in
             [("content-type", "application/ld+json; charset=utf-8"), ("content-encoding", "br"), ("server-timing", "db;dur=5"), ("server-timing", "app")]
         {
             headers.append(n, v);
         }
-        let resource_timing = |t: &rsm_net::Timing, withheld: bool| super::resource_timing(t, withheld, &headers);
+        let resource_timing = |t: &sillar_net::Timing, withheld: bool| super::resource_timing(t, withheld, &headers);
         let shown = resource_timing(&t, false);
         assert_eq!((shown.content_type.as_str(), shown.content_encoding.as_str(), shown.server_timing.as_str()), ("application/json", "br", "db;dur=5,app"));
         assert_eq!(shown.marks, vec![0, 0, 10, 10, 20, 20, 30, 0, 30, 0, 90]);
         // De la cache pero retenida (ORB) o sin TAO: el estado de la cache no sale.
-        let cached = rsm_net::Timing { from_cache: true, ..t.clone() };
+        let cached = sillar_net::Timing { from_cache: true, ..t.clone() };
         assert!(resource_timing(&cached, false).from_cache);
         assert!(!resource_timing(&cached, true).from_cache);
-        assert!(!resource_timing(&rsm_net::Timing { timing_allow_passed: false, ..cached }, false).from_cache);
+        assert!(!resource_timing(&sillar_net::Timing { timing_allow_passed: false, ..cached }, false).from_cache);
         let blocked = resource_timing(&t, true);
         assert!(!blocked.timing_allow_passed && blocked.marks.iter().all(|m| *m == 0) && blocked.next_hop_protocol.is_empty());
         assert!(blocked.content_type.is_empty() && blocked.content_encoding.is_empty() && blocked.server_timing.is_empty());
-        let no_tao = resource_timing(&rsm_net::Timing { timing_allow_passed: false, ..t }, false);
+        let no_tao = resource_timing(&sillar_net::Timing { timing_allow_passed: false, ..t }, false);
         assert!(!no_tao.timing_allow_passed);
         for timing in [shown, blocked, no_tao] {
             let head = p::ResponseHead {
@@ -175,7 +175,7 @@ mod tests {
             };
             assert!(p::ToRenderer::NetResponse { page: 1, request: 1, head, timing: Box::new(timing) }.validate().is_ok());
         }
-        let b = rsm_net::BodyTiming { response_end: 12_345, transfer_size: 1300, encoded_body_size: 1000, decoded_body_size: 4000 };
+        let b = sillar_net::BodyTiming { response_end: 12_345, transfer_size: 1300, encoded_body_size: 1000, decoded_body_size: 4000 };
         assert_eq!(body_timing(&b, false).encoded_body_size, 1000);
         assert_eq!(body_timing(&b, false).response_end, 123);
         let w = body_timing(&b, true);
@@ -210,13 +210,13 @@ mod tests {
     /// En la entrada de navegacion las redirecciones solo se ven si todas son del mismo origen.
     #[test]
     fn navigation_redirects_are_hidden_across_origins() {
-        let url = rsm_url::Url::parse("https://a.example/fin").unwrap();
-        let t = rsm_net::Timing { redirect_start: 100, redirect_end: 900, fetch_start: 900, timing_allow_passed: true, ..Default::default() };
-        let none = rsm_net::Headers::new();
-        let marks = |from: &str| document_timing(&t, &[rsm_url::Url::parse(from).unwrap(), url.clone()], &url, &none).marks[..3].to_vec();
+        let url = sillar_url::Url::parse("https://a.example/fin").unwrap();
+        let t = sillar_net::Timing { redirect_start: 100, redirect_end: 900, fetch_start: 900, timing_allow_passed: true, ..Default::default() };
+        let none = sillar_net::Headers::new();
+        let marks = |from: &str| document_timing(&t, &[sillar_url::Url::parse(from).unwrap(), url.clone()], &url, &none).marks[..3].to_vec();
         assert_eq!(marks("https://a.example/inicio"), [1, 9, 9]);
         assert_eq!(marks("https://b.example/inicio"), [0, 0, 9]);
-        let t = rsm_net::Timing { timing_allow_passed: false, ..t };
+        let t = sillar_net::Timing { timing_allow_passed: false, ..t };
         assert_eq!(document_timing(&t, std::slice::from_ref(&url), &url, &none).marks[2], 9);
     }
 }

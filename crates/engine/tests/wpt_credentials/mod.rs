@@ -1,14 +1,14 @@
 //! Claves de acceso en el arnes de WPT: hace de navegador, con lo justo de sus reglas para estas
-//! pruebas (las de verdad se prueban en `rsm-host`), y tiene el autenticador virtual que maneja
+//! pruebas (las de verdad se prueban en `sillar-host`), y tiene el autenticador virtual que maneja
 //! `test_driver`. Solo existe en esta prueba: el navegador no incluye nada de esto.
 
 mod authenticator;
 
 use super::common::Test;
 use authenticator::{Config, Protocol, Virtual};
-use rsm_sys::webauthn::{self as sys, Authenticator, Cancel, Owner};
-use rsm_url::{Host, Url, psl};
-use rsm_webapi::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
+use sillar_sys::webauthn::{self as sys, Authenticator, Cancel, Owner};
+use sillar_url::{Host, Url, psl};
+use sillar_webapi::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
 
 /// La parte de `testdriver-vendor.js` de los autenticadores virtuales: cada orden espera en una
 /// cola a que el arnes la atienda.
@@ -79,7 +79,7 @@ fn relying_party(t: &Test, asked: &Option<String>) -> Result<(String, String), C
 
 /// Ni el origen ni el reto en base64url tienen nada que escapar.
 fn client_data_json(kind: &str, challenge: &[u8], origin: &str) -> Vec<u8> {
-    let challenge = rsm_codec::base64::encode_url(challenge, false);
+    let challenge = sillar_codec::base64::encode_url(challenge, false);
     format!(r#"{{"type":"{kind}","challenge":"{challenge}","origin":"{origin}","crossOrigin":false}}"#).into_bytes()
 }
 
@@ -103,7 +103,7 @@ impl Browser {
         let args: std::collections::HashMap<&str, &str> = words.filter_map(|w| w.split_once('=')).collect();
         let text = |k: &str| args.get(k).copied().unwrap_or("");
         let flag = |k: &str, default: bool| args.get(k).map_or(default, |v| *v == "true");
-        let bytes = |k: &str| rsm_codec::base64::decode_url(text(k).as_bytes()).unwrap_or_default();
+        let bytes = |k: &str| sillar_codec::base64::decode_url(text(k).as_bytes()).unwrap_or_default();
         let id = text("id").parse().unwrap_or(0);
         match name {
             "add" => {

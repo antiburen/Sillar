@@ -2,15 +2,15 @@
 //! mismo archivo ADTS (`.aac`) o MP4. Cada modo va en su proceso, para que la memoria de uno no
 //! se cuente en el otro.
 //!
-//! Uso: `cargo run --release -p rsm-codecs --example medir_aac -- generar <salida.mp4|.aac> <Hz> <canales> <segundos>`
+//! Uso: `cargo run --release -p sillar-codecs --example medir_aac -- generar <salida.mp4|.aac> <Hz> <canales> <segundos>`
 //! y despues `... -- propio|sistema <archivo> [veces]`.
 #![forbid(unsafe_code)]
 
-use rsm_codecs::aac::{Config, Decoder};
-use rsm_media::{adts, mp4};
-use rsm_sys::alloc::{Counting, live, peak, reset_peak};
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
-use rsm_sys::process::{current_cpu_time, current_memory_usage};
+use sillar_codecs::aac::{Config, Decoder};
+use sillar_media::{adts, mp4};
+use sillar_sys::alloc::{Counting, live, peak, reset_peak};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::process::{current_cpu_time, current_memory_usage};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -93,7 +93,7 @@ fn system(data: &Arc<Vec<u8>>) -> std::io::Result<(u64, usize, u32)> {
     demux.select(audio, true)?;
     let mut dec = demux.audio_decoder(audio)?;
     let (mut samples, mut pcm) = (0u64, Vec::new());
-    let mut pull = |d: &mut rsm_sys::media::AudioDecoder, samples: &mut u64| -> std::io::Result<()> {
+    let mut pull = |d: &mut sillar_sys::media::AudioDecoder, samples: &mut u64| -> std::io::Result<()> {
         while let Some(c) = d.pull(&mut pcm)? {
             *samples += c.frames as u64;
             pcm.clear();

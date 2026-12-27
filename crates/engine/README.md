@@ -1,12 +1,12 @@
-# rsm-engine
+# sillar-engine
 
 Page engine: progressive loading, style, layout, painting, images, web fonts, basic SVG,
 interaction, forms, CSS animations, media and scripts. It knows nothing about processes, IPC or the network.
 
 ## Allowed dependencies
-The renderer crates: `rsm-url`, `rsm-dom`, `rsm-html`, `rsm-css`, `rsm-image`, `rsm-text`,
-`rsm-gfx`, `rsm-layout`, `rsm-js`, `rsm-webapi`, `rsm-media`, `rsm-svg`, `rsm-pictures` (the page's images), `rsm-strings` (visible text of the controls). Never
-`rsm-sys`, `rsm-net` or the protocol.
+The renderer crates: `sillar-url`, `sillar-dom`, `sillar-html`, `sillar-css`, `sillar-image`, `sillar-text`,
+`sillar-gfx`, `sillar-layout`, `sillar-js`, `sillar-webapi`, `sillar-media`, `sillar-svg`, `sillar-pictures` (the page's images), `sillar-strings` (visible text of the controls). Never
+`sillar-sys`, `sillar-net` or the protocol.
 
 ## Public interface
 `Page` (document bytes, input, `Commit` with the display list of what is visible), `host::Host` (what
@@ -18,9 +18,9 @@ it asks the host for: resources, clock, dialogs), `compose`, `autofill`, `limits
 - Damaged regions are computed so as not to repaint or leak content from another page.
 
 ## How to test
-`cargo test -p rsm-engine` (end-to-end tests with a fake `Host` in `tests/common`).
+`cargo test -p sillar-engine` (end-to-end tests with a fake `Host` in `tests/common`).
 WPT through the engine (folders with minimums in `pruebas/minimos.txt`): `cargo x suites --solo wpt-engine`; by hand,
-`RSM_WPT_DIR`, `RSM_WPT_DIRS` (comma-separated folders), `RSM_WPT_HILOS` and `RSM_WPT_VERBOSE` with `--test wpt`.
+`SILLAR_WPT_DIR`, `SILLAR_WPT_DIRS` (comma-separated folders), `SILLAR_WPT_HILOS` and `SILLAR_WPT_VERBOSE` with `--test wpt`.
 Only subtests from files that finish count toward the minimums: one that hangs is given up as lost after
 300 turns and 10 real seconds without new subtests, and whatever it manages to add before that depends on the machine. The
 WPT server (files, `.headers`, `.sub.`, rewritten `.py` handlers, WebSocket) lives in `tests/wptserve`, with no network.
@@ -28,5 +28,5 @@ Smoke: `--test lifecycle` and `--test scripts`.
 
 ## Key files
 `src/page.rs`, `src/view.rs`, `src/paint/`, `src/script.rs`, `src/scripted.rs`, `src/input.rs`,
-`src/forms.rs`, `src/pictures.rs`, `src/fonts.rs`, `src/svg.rs` (what `rsm-svg` takes from the page), `src/media.rs` (what `rsm-engine-media` needs from the page),
-`Host` and its types are in `rsm-engine-host`.
+`src/forms.rs`, `src/pictures.rs`, `src/fonts.rs`, `src/svg.rs` (what `sillar-svg` takes from the page), `src/media.rs` (what `sillar-engine-media` needs from the page),
+`Host` and its types are in `sillar-engine-host`.

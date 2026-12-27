@@ -16,7 +16,7 @@ use PropertyValue as V;
 
 /// Resultado de expandir un shorthand. El valor de una propiedad logica lleva la variante de
 /// su fisica de referencia.
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub type Expanded = Vec<(LonghandId, PropertyValue)>;
 
 macro_rules! shorthands {
@@ -717,7 +717,7 @@ fn pair(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
 }
 
 /// Expande un shorthand (salvo `all`). Deja el cursor al final si tiene exito.
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     use ShorthandId as S;
     // Las tolerancias del modo quirks solo valen en estos shorthands.

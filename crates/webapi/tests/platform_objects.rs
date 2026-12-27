@@ -110,7 +110,7 @@ fn named_properties_without_a_setter_cannot_be_written() {
 
 #[test]
 fn indices_of_named_objects_are_names_and_setters_take_definitions() {
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() };
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() };
     let (mut w, _) = window_with("<!DOCTYPE html><body><div id=d></div><select id=s><option>a</option></select></body>", opts);
     check(
         &mut w,

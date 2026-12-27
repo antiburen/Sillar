@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_gfx::{RenderOptions, Renderer};
+use sillar_gfx::{RenderOptions, Renderer};
 
 struct Picture {
     bytes: Vec<u8>,

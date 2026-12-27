@@ -8,12 +8,12 @@ pub use marcos::FrameRestore;
 
 use crate::app::tab::{Entry, Tab, Transition};
 use crate::host::Processes;
-use rsm_host::frame_forms::{self, FrameForm};
-use rsm_host::new_entry_id;
-use rsm_host::{Asked, Inherited};
-use rsm_net::ResponseHead;
-use rsm_protocol::{Bytes, DocumentId, FormState, HistoryItem, HistoryView, PageId};
-use rsm_url::{Origin, Url};
+use sillar_host::frame_forms::{self, FrameForm};
+use sillar_host::new_entry_id;
+use sillar_host::{Asked, Inherited};
+use sillar_net::ResponseHead;
+use sillar_protocol::{Bytes, DocumentId, FormState, HistoryItem, HistoryView, PageId};
+use sillar_url::{Origin, Url};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -160,7 +160,7 @@ impl Entries {
     }
 
     /// El icono no se guarda: no cuenta como cambio.
-    pub(crate) fn set_favicon(&mut self, i: usize, image: Arc<rsm_gfx::Image>) {
+    pub(crate) fn set_favicon(&mut self, i: usize, image: Arc<sillar_gfx::Image>) {
         if let Some(e) = self.list.get_mut(i) {
             e.favicon = Some(image);
         }
@@ -730,7 +730,7 @@ mod tests {
         t.page = Some(1);
         let form = |url: &str| {
             let (name, kind, values) = ("q".into(), "text".into(), vec!["x".into()]);
-            let control = rsm_protocol::SavedControl { form: "No owner".into(), name, kind, nth: 0, values, card_code: false };
+            let control = sillar_protocol::SavedControl { form: "No owner".into(), name, kind, nth: 0, values, card_code: false };
             FormState { url: url.into(), controls: vec![control] }
         };
         // De otra pagina o de otra direccion no es de la entrada.

@@ -1,12 +1,12 @@
 //! Las listas desplegables: la de un `<select>` y la de sugerencias de un `<input list>`. Que
-//! filas se ven, donde y que hacen las teclas. Lo pinta y lo maneja rsm-engine, como el
+//! filas se ven, donde y que hacen las teclas. Lo pinta y lo maneja sillar-engine, como el
 //! selector de fechas ([`crate::picker`]), y solo se construyen las filas que se ven.
 
 use crate::forms::{self, Choice, Forms};
 use crate::picker::{Act, Item, Move, Open, Press, Shown};
 use crate::suggest;
-use rsm_dom::{Document, NodeId};
-use rsm_layout::Rect;
+use sillar_dom::{Document, NodeId};
+use sillar_layout::Rect;
 
 /// Filas que se ven como mucho.
 pub const PAGE: usize = 20;

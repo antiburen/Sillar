@@ -1,0 +1,389 @@
+# Interfaz publica de sillar-sys-ffi (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+ComPtr:: fn as_ptr(&self) -> *mut c_void
+ComPtr:: fn query(&self, iid: &GUID) -> io::Result<ComPtr>
+ComPtr:: unsafe fn from_out(hr: HRESULT, p: *mut c_void) -> io::Result<ComPtr>
+ComPtr:: unsafe fn from_raw(p: *mut c_void) -> Option<ComPtr>
+SystemLibrary:: fn load(name: &str) -> io::Result<SystemLibrary>
+SystemLibrary:: fn symbol(&self, name: &str) -> io::Result<*mut c_void>
+SystemLibrary:: unsafe fn loaded(module: w32::HMODULE) -> SystemLibrary
+SystemLibrary:: unsafe fn unload(&self)
+com: GUID.d1: u32
+com: GUID.d2: u16
+com: GUID.d3: u16
+com: GUID.d4: [u8; 8]
+com: PROPVARIANT.extra: u64
+com: PROPVARIANT.reserved: [u16; 3]
+com: PROPVARIANT.value: u64
+com: PROPVARIANT.vt: u16
+com: const E_ABORT: HRESULT
+com: const E_FAIL: HRESULT
+com: const E_INVALIDARG: HRESULT
+com: const E_NOINTERFACE: HRESULT
+com: const E_NOTIMPL: HRESULT
+com: const E_POINTER: HRESULT
+com: const GUID_NULL: GUID
+com: const IID_ICLASSFACTORY: GUID
+com: const IID_ID3D11TEXTURE2D: GUID
+com: const IID_IUNKNOWN: GUID
+com: const S_OK: HRESULT
+com: const VT_I8: u16
+com: const VT_UI8: u16
+com: const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> GUID
+com: fn create_from_dll(dll: &str, clsid: &GUID, iid: &GUID) -> io::Result<ComPtr>
+com: fn hr_check(hr: HRESULT) -> io::Result<()>
+com: fn hr_error(hr: HRESULT) -> io::Error
+com: fn init_thread() -> io::Result<()>
+com: struct ComPtr(NonNull<c_void>)
+com: struct Combase from ""
+com: struct GUID
+com: struct PROPVARIANT
+impl Clone for ComPtr
+impl ComPtr
+impl Drop for ComPtr
+impl SystemLibrary
+k32: ACL.AceCount: u16
+k32: ACL.AclRevision: u8
+k32: ACL.AclSize: u16
+k32: ACL.Sbz1: u8
+k32: ACL.Sbz2: u16
+k32: DYNAMIC_TIME_ZONE_INFORMATION.Bias: i32
+k32: DYNAMIC_TIME_ZONE_INFORMATION.DaylightBias: i32
+k32: DYNAMIC_TIME_ZONE_INFORMATION.DaylightDate: SYSTEMTIME
+k32: DYNAMIC_TIME_ZONE_INFORMATION.DaylightName: [u16; 32]
+k32: DYNAMIC_TIME_ZONE_INFORMATION.DynamicDaylightTimeDisabled: u8
+k32: DYNAMIC_TIME_ZONE_INFORMATION.StandardBias: i32
+k32: DYNAMIC_TIME_ZONE_INFORMATION.StandardDate: SYSTEMTIME
+k32: DYNAMIC_TIME_ZONE_INFORMATION.StandardName: [u16; 32]
+k32: DYNAMIC_TIME_ZONE_INFORMATION.TimeZoneKeyName: [u16; 128]
+k32: FILETIME.dwHighDateTime: u32
+k32: FILETIME.dwLowDateTime: u32
+k32: IO_COUNTERS.counters: [u64; 6]
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.ActiveProcessLimit: u32
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.Affinity: usize
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.LimitFlags: u32
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.MaximumWorkingSetSize: usize
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.MinimumWorkingSetSize: usize
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.PerJobUserTimeLimit: i64
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.PerProcessUserTimeLimit: i64
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.PriorityClass: u32
+k32: JOBOBJECT_BASIC_LIMIT_INFORMATION.SchedulingClass: u32
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.IoInfo: IO_COUNTERS
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.JobMemoryLimit: usize
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.PeakJobMemoryUsed: usize
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.PeakProcessMemoryUsed: usize
+k32: JOBOBJECT_EXTENDED_LIMIT_INFORMATION.ProcessMemoryLimit: usize
+k32: MEMORYSTATUSEX.dwLength: u32
+k32: MEMORYSTATUSEX.dwMemoryLoad: u32
+k32: MEMORYSTATUSEX.ullAvailExtendedVirtual: u64
+k32: MEMORYSTATUSEX.ullAvailPageFile: u64
+k32: MEMORYSTATUSEX.ullAvailPhys: u64
+k32: MEMORYSTATUSEX.ullAvailVirtual: u64
+k32: MEMORYSTATUSEX.ullTotalPageFile: u64
+k32: MEMORYSTATUSEX.ullTotalPhys: u64
+k32: MEMORYSTATUSEX.ullTotalVirtual: u64
+k32: MEMORY_BASIC_INFORMATION.AllocationBase: *mut c_void
+k32: MEMORY_BASIC_INFORMATION.AllocationProtect: u32
+k32: MEMORY_BASIC_INFORMATION.BaseAddress: *mut c_void
+k32: MEMORY_BASIC_INFORMATION.PartitionId: u16
+k32: MEMORY_BASIC_INFORMATION.Protect: u32
+k32: MEMORY_BASIC_INFORMATION.RegionSize: usize
+k32: MEMORY_BASIC_INFORMATION.State: u32
+k32: MEMORY_BASIC_INFORMATION.Type: u32
+k32: MODULEINFO.EntryPoint: *mut c_void
+k32: MODULEINFO.SizeOfImage: u32
+k32: MODULEINFO.lpBaseOfDll: *mut c_void
+k32: OBJECT_ATTRIBUTES.Attributes: u32
+k32: OBJECT_ATTRIBUTES.Length: u32
+k32: OBJECT_ATTRIBUTES.ObjectName: *const UNICODE_STRING
+k32: OBJECT_ATTRIBUTES.RootDirectory: HANDLE
+k32: OBJECT_ATTRIBUTES.SecurityDescriptor: *const c_void
+k32: OBJECT_ATTRIBUTES.SecurityQualityOfService: *const c_void
+k32: OSVERSIONINFOW.dwBuildNumber: u32
+k32: OSVERSIONINFOW.dwMajorVersion: u32
+k32: OSVERSIONINFOW.dwMinorVersion: u32
+k32: OSVERSIONINFOW.dwOSVersionInfoSize: u32
+k32: OSVERSIONINFOW.dwPlatformId: u32
+k32: OSVERSIONINFOW.szCSDVersion: [u16; 128]
+k32: OVERLAPPED.Internal: usize
+k32: OVERLAPPED.InternalHigh: usize
+k32: OVERLAPPED.Offset: u32
+k32: OVERLAPPED.OffsetHigh: u32
+k32: OVERLAPPED.hEvent: HANDLE
+k32: PROCESS_INFORMATION.dwProcessId: u32
+k32: PROCESS_INFORMATION.dwThreadId: u32
+k32: PROCESS_INFORMATION.hProcess: HANDLE
+k32: PROCESS_INFORMATION.hThread: HANDLE
+k32: PROCESS_MEMORY_COUNTERS_EX.PageFaultCount: u32
+k32: PROCESS_MEMORY_COUNTERS_EX.PagefileUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.PeakPagefileUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.PeakWorkingSetSize: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.PrivateUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.QuotaNonPagedPoolUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.QuotaPagedPoolUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.QuotaPeakNonPagedPoolUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.QuotaPeakPagedPoolUsage: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.WorkingSetSize: usize
+k32: PROCESS_MEMORY_COUNTERS_EX.cb: u32
+k32: PROCESS_POWER_THROTTLING_STATE.ControlMask: u32
+k32: PROCESS_POWER_THROTTLING_STATE.StateMask: u32
+k32: PROCESS_POWER_THROTTLING_STATE.Version: u32
+k32: SECURITY_ATTRIBUTES.bInheritHandle: BOOL
+k32: SECURITY_ATTRIBUTES.lpSecurityDescriptor: *mut c_void
+k32: SECURITY_ATTRIBUTES.nLength: u32
+k32: SECURITY_CAPABILITIES.AppContainerSid: PSID
+k32: SECURITY_CAPABILITIES.Capabilities: *mut SID_AND_ATTRIBUTES
+k32: SECURITY_CAPABILITIES.CapabilityCount: u32
+k32: SECURITY_CAPABILITIES.Reserved: u32
+k32: SID_AND_ATTRIBUTES.Attributes: u32
+k32: SID_AND_ATTRIBUTES.Sid: PSID
+k32: STARTUPINFOEXW.StartupInfo: STARTUPINFOW
+k32: STARTUPINFOEXW.lpAttributeList: *mut c_void
+k32: STARTUPINFOW.cb: u32
+k32: STARTUPINFOW.cbReserved2: u16
+k32: STARTUPINFOW.dwFillAttribute: u32
+k32: STARTUPINFOW.dwFlags: u32
+k32: STARTUPINFOW.dwX: u32
+k32: STARTUPINFOW.dwXCountChars: u32
+k32: STARTUPINFOW.dwXSize: u32
+k32: STARTUPINFOW.dwY: u32
+k32: STARTUPINFOW.dwYCountChars: u32
+k32: STARTUPINFOW.dwYSize: u32
+k32: STARTUPINFOW.hStdError: HANDLE
+k32: STARTUPINFOW.hStdInput: HANDLE
+k32: STARTUPINFOW.hStdOutput: HANDLE
+k32: STARTUPINFOW.lpDesktop: *mut u16
+k32: STARTUPINFOW.lpReserved2: *mut u8
+k32: STARTUPINFOW.lpReserved: *mut u16
+k32: STARTUPINFOW.lpTitle: *mut u16
+k32: STARTUPINFOW.wShowWindow: u16
+k32: SYSTEMTIME.wDay: u16
+k32: SYSTEMTIME.wDayOfWeek: u16
+k32: SYSTEMTIME.wHour: u16
+k32: SYSTEMTIME.wMilliseconds: u16
+k32: SYSTEMTIME.wMinute: u16
+k32: SYSTEMTIME.wMonth: u16
+k32: SYSTEMTIME.wSecond: u16
+k32: SYSTEMTIME.wYear: u16
+k32: THREAD_POWER_THROTTLING_STATE.ControlMask: u32
+k32: THREAD_POWER_THROTTLING_STATE.StateMask: u32
+k32: THREAD_POWER_THROTTLING_STATE.Version: u32
+k32: TIME_ZONE_INFORMATION.Bias: i32
+k32: TIME_ZONE_INFORMATION.DaylightBias: i32
+k32: TIME_ZONE_INFORMATION.DaylightDate: SYSTEMTIME
+k32: TIME_ZONE_INFORMATION.DaylightName: [u16; 32]
+k32: TIME_ZONE_INFORMATION.StandardBias: i32
+k32: TIME_ZONE_INFORMATION.StandardDate: SYSTEMTIME
+k32: TIME_ZONE_INFORMATION.StandardName: [u16; 32]
+k32: TOKEN_DEFAULT_DACL.DefaultDacl: *mut ACL
+k32: UNICODE_STRING.Buffer: *const u16
+k32: UNICODE_STRING.Length: u16
+k32: UNICODE_STRING.MaximumLength: u16
+k32: const ACL_REVISION: u32
+k32: const BELOW_NORMAL_PRIORITY_CLASS: u32
+k32: const CONTAINER_INHERIT_ACE: u32
+k32: const CREATE_SUSPENDED: u32
+k32: const CREATE_UNICODE_ENVIRONMENT: u32
+k32: const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32
+k32: const DACL_SECURITY_INFORMATION: u32
+k32: const DETACHED_PROCESS: u32
+k32: const DIRECTORY_ALL_ACCESS: u32
+k32: const DIRECTORY_CREATE_OBJECT: u32
+k32: const DIRECTORY_CREATE_SUBDIRECTORY: u32
+k32: const DIRECTORY_QUERY: u32
+k32: const DIRECTORY_TRAVERSE: u32
+k32: const DISABLE_MAX_PRIVILEGE: u32
+k32: const DRIVE_FIXED: u32
+k32: const DUPLICATE_CLOSE_SOURCE: u32
+k32: const DUPLICATE_SAME_ACCESS: u32
+k32: const ERROR_ALREADY_EXISTS: i32
+k32: const ERROR_BROKEN_PIPE: i32
+k32: const ERROR_INSUFFICIENT_BUFFER: i32
+k32: const ERROR_IO_PENDING: i32
+k32: const ERROR_MOD_NOT_FOUND: u32
+k32: const ERROR_MORE_DATA: i32
+k32: const ERROR_NO_DATA: i32
+k32: const ERROR_OPERATION_ABORTED: i32
+k32: const ERROR_PIPE_CONNECTED: i32
+k32: const ERROR_PIPE_NOT_CONNECTED: i32
+k32: const EVENT_ALL_ACCESS: u32
+k32: const EXTENDED_STARTUPINFO_PRESENT: u32
+k32: const FILE_FLAG_FIRST_PIPE_INSTANCE: u32
+k32: const FILE_FLAG_OVERLAPPED: u32
+k32: const FILE_MAP_ALL_ACCESS: u32
+k32: const FILE_MAP_READ: u32
+k32: const FILE_MAP_WRITE: u32
+k32: const FILE_SHARE_READ: u32
+k32: const GENERIC_ALL: u32
+k32: const GENERIC_READ: u32
+k32: const GENERIC_WRITE: u32
+k32: const GMEM_MOVEABLE: u32
+k32: const HANDLE_FLAG_INHERIT: u32
+k32: const HKEY_CURRENT_USER: isize
+k32: const IDLE_PRIORITY_CLASS: u32
+k32: const INFINITE: u32
+k32: const INHERIT_ONLY_ACE: u32
+k32: const JOB_OBJECT_LIMIT_ACTIVE_PROCESS: u32
+k32: const JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION: u32
+k32: const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32
+k32: const JOB_OBJECT_LIMIT_PROCESS_MEMORY: u32
+k32: const JOB_OBJECT_UILIMIT_ALL: u32
+k32: const JobObjectBasicUIRestrictions: i32
+k32: const JobObjectExtendedLimitInformation: i32
+k32: const LABEL_SECURITY_INFORMATION: u32
+k32: const LOAD_LIBRARY_SEARCH_SYSTEM32: u32
+k32: const LowMemoryResourceNotification: i32
+k32: const MEM_COMMIT: u32
+k32: const MEM_RELEASE: u32
+k32: const MEM_RESERVE: u32
+k32: const MOVEFILE_REPLACE_EXISTING: u32
+k32: const MOVEFILE_WRITE_THROUGH: u32
+k32: const MUI_LANGUAGE_NAME: u32
+k32: const NORMAL_PRIORITY_CLASS: u32
+k32: const OBJECT_INHERIT_ACE: u32
+k32: const OBJ_CASE_INSENSITIVE: u32
+k32: const OPEN_EXISTING: u32
+k32: const PAGE_EXECUTE_READ: u32
+k32: const PAGE_EXECUTE_READWRITE: u32
+k32: const PAGE_EXECUTE_WRITECOPY: u32
+k32: const PAGE_GUARD: u32
+k32: const PAGE_NOACCESS: u32
+k32: const PAGE_READONLY: u32
+k32: const PAGE_READWRITE: u32
+k32: const PAGE_WRITECOPY: u32
+k32: const PIPE_ACCESS_DUPLEX: u32
+k32: const PIPE_READMODE_BYTE: u32
+k32: const PIPE_REJECT_REMOTE_CLIENTS: u32
+k32: const PIPE_TYPE_BYTE: u32
+k32: const PIPE_WAIT: u32
+k32: const PROCESS_DUP_HANDLE: u32
+k32: const PROCESS_POWER_THROTTLING_CURRENT_VERSION: u32
+k32: const PROCESS_POWER_THROTTLING_EXECUTION_SPEED: u32
+k32: const PROCESS_QUERY_INFORMATION: u32
+k32: const PROCESS_QUERY_LIMITED_INFORMATION: u32
+k32: const PROCESS_SET_INFORMATION: u32
+k32: const PROCESS_TERMINATE: u32
+k32: const PROCESS_VM_READ: u32
+k32: const PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: usize
+k32: const PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY: usize
+k32: const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize
+k32: const PROC_THREAD_ATTRIBUTE_JOB_LIST: usize
+k32: const PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY: usize
+k32: const PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES: usize
+k32: const PROTECTED_DACL_SECURITY_INFORMATION: u32
+k32: const ProcessASLRPolicy: i32
+k32: const ProcessChildProcessPolicy: i32
+k32: const ProcessControlFlowGuardPolicy: i32
+k32: const ProcessDEPPolicy: i32
+k32: const ProcessDynamicCodePolicy: i32
+k32: const ProcessExtensionPointDisablePolicy: i32
+k32: const ProcessFontDisablePolicy: i32
+k32: const ProcessImageLoadPolicy: i32
+k32: const ProcessPowerThrottling: i32
+k32: const ProcessSignaturePolicy: i32
+k32: const ProcessStrictHandleCheckPolicy: i32
+k32: const ProcessSystemCallDisablePolicy: i32
+k32: const READ_CONTROL: u32
+k32: const RRF_RT_REG_DWORD: u32
+k32: const SECURITY_DESCRIPTOR_LEN: usize
+k32: const SECURITY_DESCRIPTOR_REVISION: u32
+k32: const SECURITY_IDENTIFICATION: u32
+k32: const SECURITY_MAX_SID_SIZE: usize
+k32: const SECURITY_SQOS_PRESENT: u32
+k32: const SEC_COMMIT: u32
+k32: const SE_GROUP_ENABLED: u32
+k32: const SE_GROUP_INTEGRITY: u32
+k32: const SE_GROUP_LOGON_ID: u32
+k32: const SE_KERNEL_OBJECT: i32
+k32: const STARTF_USESTDHANDLES: u32
+k32: const STILL_ACTIVE: u32
+k32: const SYMBOLIC_LINK_ALL_ACCESS: u32
+k32: const SYNCHRONIZE: u32
+k32: const SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP: u32
+k32: const SYSTEM_MANDATORY_LABEL_NO_READ_UP: u32
+k32: const SYSTEM_MANDATORY_LABEL_NO_WRITE_UP: u32
+k32: const SecurityImpersonation: i32
+k32: const THREAD_POWER_THROTTLING_CURRENT_VERSION: u32
+k32: const THREAD_POWER_THROTTLING_EXECUTION_SPEED: u32
+k32: const THREAD_PRIORITY_ERROR_RETURN: i32
+k32: const THREAD_PRIORITY_HIGHEST: i32
+k32: const THREAD_PRIORITY_NORMAL: i32
+k32: const THREAD_QUERY_LIMITED_INFORMATION: u32
+k32: const THREAD_SET_INFORMATION: u32
+k32: const TIMER_MODIFY_STATE: u32
+k32: const TIME_ZONE_ID_INVALID: u32
+k32: const TOKEN_ADJUST_DEFAULT: u32
+k32: const TOKEN_ALL_ACCESS: u32
+k32: const TOKEN_ASSIGN_PRIMARY: u32
+k32: const TOKEN_DUPLICATE: u32
+k32: const TOKEN_QUERY: u32
+k32: const ThreadPowerThrottling: i32
+k32: const TokenDefaultDacl: i32
+k32: const TokenGroups: i32
+k32: const TokenImpersonation: i32
+k32: const TokenIntegrityLevel: i32
+k32: const TokenIsAppContainer: i32
+k32: const TokenSecurityAttributes: i32
+k32: const TokenUser: i32
+k32: const WAIT_FAILED: u32
+k32: const WAIT_OBJECT_0: u32
+k32: const WAIT_TIMEOUT: u32
+k32: const WRITE_DAC: u32
+k32: const WRITE_OWNER: u32
+k32: const WinBuiltinUsersSid: i32
+k32: const WinCreatorOwnerRightsSid: i32
+k32: const WinLocalSystemSid: i32
+k32: const WinLowLabelSid: i32
+k32: const WinMediumLabelSid: i32
+k32: const WinRestrictedCodeSid: i32
+k32: const WinWorldSid: i32
+k32: struct ACL
+k32: struct DYNAMIC_TIME_ZONE_INFORMATION
+k32: struct FILETIME
+k32: struct IO_COUNTERS
+k32: struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+k32: struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+k32: struct MEMORYSTATUSEX
+k32: struct MEMORY_BASIC_INFORMATION
+k32: struct MODULEINFO
+k32: struct OBJECT_ATTRIBUTES
+k32: struct OSVERSIONINFOW
+k32: struct OVERLAPPED
+k32: struct PROCESS_INFORMATION
+k32: struct PROCESS_MEMORY_COUNTERS_EX
+k32: struct PROCESS_POWER_THROTTLING_STATE
+k32: struct SECURITY_ATTRIBUTES
+k32: struct SECURITY_CAPABILITIES
+k32: struct SID_AND_ATTRIBUTES
+k32: struct STARTUPINFOEXW
+k32: struct STARTUPINFOW
+k32: struct SYSTEMTIME
+k32: struct THREAD_POWER_THROTTLING_STATE
+k32: struct TIME_ZONE_INFORMATION
+k32: struct TOKEN_DEFAULT_DACL
+k32: struct UNICODE_STRING
+library: struct SystemLibrary(*mut c_void)
+macro com_call!
+macro dll_api!
+mod com
+mod k32
+mod w32
+unsafe impl Send for ComPtr
+unsafe impl Send for SystemLibrary
+unsafe impl Sync for ComPtr
+use library::SystemLibrary
+w32: const INVALID_HANDLE_VALUE: HANDLE
+w32: fn check(ok: BOOL) -> io::Result<()>
+w32: fn check_hr(hr: HRESULT) -> io::Result<()>
+w32: fn from_wide(s: &[u16]) -> String
+w32: fn load_system_library(name: &str) -> io::Result<HMODULE>
+w32: fn random_bytes(buf: &mut [u8]) -> io::Result<()>
+w32: fn random_u64() -> io::Result<u64>
+w32: fn wide(s: impl AsRef<OsStr>) -> io::Result<Vec<u16>>
+w32: type BOOL = i32
+w32: type HANDLE = *mut c_void
+w32: type HMODULE = *mut c_void
+w32: type HRESULT = i32
+w32: type HWND = *mut c_void
+w32: type PSID = *mut c_void
+w32: unsafe fn free_library(module: HMODULE)

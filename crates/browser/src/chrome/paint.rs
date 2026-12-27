@@ -8,8 +8,8 @@ use crate::app::omnibox::SugKind;
 use crate::app::tab::{Internal, Security, View};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
-use rsm_gfx::{Color, DisplayList, ImageQuality, Item, Rect, Transform};
-use rsm_sys::window::{HitArea, Rect as SRect};
+use sillar_gfx::{Color, DisplayList, ImageQuality, Item, Rect, Transform};
+use sillar_sys::window::{HitArea, Rect as SRect};
 use std::time::Instant;
 
 type P<'a> = Painter<'a, Hit>;
@@ -19,7 +19,7 @@ fn ring(p: &mut P, r: Rect, radius: f32, t: &Theme) {
 }
 
 /// Copia una zona de la pagina, que empieza en `origin`, a la superficie de la ventana.
-fn copy_rows(img: &rsm_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize, r: &SRect) {
+fn copy_rows(img: &sillar_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize, r: &SRect) {
     let len = r.width as usize * 4;
     for y in r.y..r.y + r.height {
         let from = ((y - origin.1) as usize * img.width as usize + (r.x - origin.0) as usize) * 4;
@@ -33,7 +33,7 @@ fn copy_rows(img: &rsm_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: us
 /// En `r` (la caja de un video que compone la GPU), donde ninguna capa de la interfaz tapa, deja
 /// los pixeles no opacos de la pagina tal cual: transparentes en el hueco del video y
 /// semitransparentes donde la pagina pinta encima (los controles de un reproductor).
-fn punch(img: &rsm_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize, r: &SRect, overlays: &[SRect]) {
+fn punch(img: &sillar_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize, r: &SRect, overlays: &[SRect]) {
     for y in r.y..r.y + r.height {
         for x in r.x..r.x + r.width {
             if overlays.iter().any(|o| o.x <= x && x < o.x + o.width && o.y <= y && y < o.y + o.height) {
@@ -53,7 +53,7 @@ fn punch(img: &rsm_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize,
 /// Pinta en `r`, sobre lo de la pagina que ya hay en `px`, la interfaz que flota (lo de `list` desde
 /// `from`), sin el fondo de la ventana ni la pagina en memoria: sobre un video de la GPU, sus
 /// esquinas redondeadas, sombras y partes translucidas se mezclan con lo que la GPU pone debajo.
-fn float_over(raster: &rsm_gfx::Renderer, list: &DisplayList, from: usize, px: &mut [u8], stride: usize, r: &SRect) {
+fn float_over(raster: &sillar_gfx::Renderer, list: &DisplayList, from: usize, px: &mut [u8], stride: usize, r: &SRect) {
     let mut over = list.clone();
     over.background = Color::TRANSPARENT;
     // La escala de la ventana (el primer elemento) sigue; delante, el origen de `r`.
@@ -75,7 +75,7 @@ fn float_over(raster: &rsm_gfx::Renderer, list: &DisplayList, from: usize, px: &
     }
 }
 
-/// Sin pintar mucho este tiempo (ver [`rsm_gfx::idle`]), una ventana presentada por GPU suelta su
+/// Sin pintar mucho este tiempo (ver [`sillar_gfx::idle`]), una ventana presentada por GPU suelta su
 /// copia.
 pub(crate) const IDLE_COPY: std::time::Duration = std::time::Duration::from_millis(1500);
 
@@ -142,20 +142,20 @@ impl BrowserWindow {
         let videos = page.map_or(&[][..], |p| sh.procs.videos(p));
         let (w, h) = (self.w, self.h);
         // Videos que compone el proceso de GPU debajo de la ventana (solo si esta presenta por GPU).
-        let offset = |r: rsm_protocol::Rect| rsm_protocol::Rect::new(r.x + cx, r.y + cy, r.width, r.height);
-        let gpu_layers: Vec<(rsm_protocol::PlayerId, rsm_protocol::gpu::VideoLayer)> = match (&self.gpu, page, &content) {
+        let offset = |r: sillar_protocol::Rect| sillar_protocol::Rect::new(r.x + cx, r.y + cy, r.width, r.height);
+        let gpu_layers: Vec<(sillar_protocol::PlayerId, sillar_protocol::gpu::VideoLayer)> = match (&self.gpu, page, &content) {
             (Some(_), Some(page), Some(_)) => videos
                 .iter()
                 .filter_map(|v| {
                     // Desplazada a la ventana, una caja que el proceso de GPU no aceptaria haria
                     // rechazar la presentacion entera: ese video no va por la GPU.
-                    let dest = Some(offset(v.dest)).filter(rsm_protocol::Rect::is_sane)?;
+                    let dest = Some(offset(v.dest)).filter(sillar_protocol::Rect::is_sane)?;
                     let (stream, frame) = sh.procs.media.gpu_layer(page, v.player)?;
                     let a = offset(v.area);
                     let area = SRect::new(a.x, a.y, a.width, a.height).intersect(&port)?;
                     Some((
                         v.player,
-                        rsm_protocol::gpu::VideoLayer { stream, frame, dest, area: rsm_protocol::Rect::new(area.x, area.y, area.width, area.height) },
+                        sillar_protocol::gpu::VideoLayer { stream, frame, dest, area: sillar_protocol::Rect::new(area.x, area.y, area.width, area.height) },
                     ))
                 })
                 .collect(),
@@ -164,21 +164,21 @@ impl BrowserWindow {
         // Lienzos WebGL que compone el proceso de GPU, igual que los videos, cada uno encima de
         // los que la pagina pinta antes (`after`, contado entre los que van aqui). Con la ventana
         // por GDI no hay capas: la pagina los pinta (se le dice abajo).
-        let gl_layers: Vec<rsm_protocol::gpu::GlLayer> = match (&self.gpu, page, &content) {
+        let gl_layers: Vec<sillar_protocol::gpu::GlLayer> = match (&self.gpu, page, &content) {
             (Some(_), Some(page), Some(_)) => sh
                 .procs
                 .gl_layers(page)
                 .into_iter()
                 .filter_map(|(context, l)| {
-                    let dest = Some(offset(l.dest)).filter(rsm_protocol::Rect::is_sane)?;
+                    let dest = Some(offset(l.dest)).filter(sillar_protocol::Rect::is_sane)?;
                     let a = offset(l.area);
                     let area = SRect::new(a.x, a.y, a.width, a.height).intersect(&port)?;
                     let below = &videos[..usize::from(l.after).min(videos.len())];
                     let after = gpu_layers.iter().filter(|(p, _)| below.iter().any(|v| v.player == *p)).count() as u8;
-                    Some(rsm_protocol::gpu::GlLayer {
+                    Some(sillar_protocol::gpu::GlLayer {
                         context,
                         dest,
-                        area: rsm_protocol::Rect::new(area.x, area.y, area.width, area.height),
+                        area: sillar_protocol::Rect::new(area.x, area.y, area.width, area.height),
                         backdrop: l.backdrop,
                         after,
                     })
@@ -190,7 +190,7 @@ impl BrowserWindow {
             sh.procs.set_gl_layers(page, self.gpu.is_some());
         }
         // Si cambia que videos o lienzos compone la GPU, o donde, su caja se repinta entera.
-        let rect = |a: rsm_protocol::Rect| SRect::new(a.x, a.y, a.width, a.height);
+        let rect = |a: sillar_protocol::Rect| SRect::new(a.x, a.y, a.width, a.height);
         let boxes: Vec<(u64, SRect)> = gpu_layers
             .iter()
             .map(|(p, l)| (u64::from(*p), rect(l.area)))
@@ -210,7 +210,7 @@ impl BrowserWindow {
         let list = (!ui.is_empty()).then(|| self.record_ui(sh));
         let changed: Vec<SRect> = direct.iter().chain(&ui).copied().collect();
         let stride = self.w as usize * 4;
-        let on_gpu: Vec<rsm_protocol::PlayerId> = gpu_layers.iter().map(|l| l.0).collect();
+        let on_gpu: Vec<sillar_protocol::PlayerId> = gpu_layers.iter().map(|l| l.0).collect();
         let overlays = self.overlays.clone();
         // Un video tapa toda la zona: se compone directamente, sin copiar antes la pagina.
         let under_video = |r: &SRect| {
@@ -234,7 +234,7 @@ impl BrowserWindow {
                 }
             }
             if let Some((list, _)) = &list {
-                let irects: Vec<rsm_gfx::IRect> = ui.iter().map(|r| rsm_gfx::IRect::new(r.x, r.y, r.width, r.height)).collect();
+                let irects: Vec<sillar_gfx::IRect> = ui.iter().map(|r| sillar_gfx::IRect::new(r.x, r.y, r.width, r.height)).collect();
                 sh.raster.render(list, px, w, h, stride, &irects);
             }
             // Lo que flota sobre un video o un lienzo de la GPU se vuelve a pintar sobre lo de la
@@ -262,7 +262,7 @@ impl BrowserWindow {
                 }
             }
         };
-        let layers: Vec<rsm_protocol::gpu::VideoLayer> = gpu_layers.iter().map(|l| l.1).collect();
+        let layers: Vec<sillar_protocol::gpu::VideoLayer> = gpu_layers.iter().map(|l| l.1).collect();
         match &mut self.gpu {
             Some(g) => {
                 if g.draw(w, h, crate::host::gpu::Damage { changed: &changed, covered: &covered }, &layers, &gl_layers, paint).is_err() {
@@ -296,7 +296,7 @@ impl BrowserWindow {
         }
     }
 
-    /// Tras `after` sin pintar mucho (ver [`rsm_gfx::idle`]), suelta la copia que se sube a la GPU: la
+    /// Tras `after` sin pintar mucho (ver [`sillar_gfx::idle`]), suelta la copia que se sube a la GPU: la
     /// memoria compartida guarda lo mismo y de ahi vuelve al pintar, sin repintarlo todo.
     pub fn release_idle_copy(&mut self, after: std::time::Duration) {
         if Instant::now() >= self.paints.release_at(after)
@@ -427,7 +427,7 @@ impl BrowserWindow {
                     let whole = (!sh.procs.videos(page).is_empty())
                         .then(|| sh.procs.snapshot(page))
                         .flatten()
-                        .and_then(|d| rsm_gfx::Image::new(img.width, img.height, d));
+                        .and_then(|d| sillar_gfx::Image::new(img.width, img.height, d));
                     p.b.draw_image(whole.as_ref().unwrap_or(img), r, ImageQuality::Pixelated);
                 }
             }
@@ -479,9 +479,9 @@ impl BrowserWindow {
             if is_active {
                 // Pestana activa unida a la barra con "pies" curvos.
                 let body = Rect::new(r.x, r.y, r.w, r.h + 1.0);
-                p.b.rounded_rect(body, rsm_gfx::Radii([(8.0, 8.0), (8.0, 8.0), (0.0, 0.0), (0.0, 0.0)]), t.toolbar);
+                p.b.rounded_rect(body, sillar_gfx::Radii([(8.0, 8.0), (8.0, 8.0), (0.0, 0.0), (0.0, 0.0)]), t.toolbar);
                 for (fx, flip) in [(r.x - 8.0, false), (r.right(), true)] {
-                    let mut path = rsm_gfx::Path::new();
+                    let mut path = sillar_gfx::Path::new();
                     let y1 = r.bottom() + 1.0;
                     if flip {
                         path.move_to(fx, y1 - 8.0);
@@ -493,7 +493,7 @@ impl BrowserWindow {
                         path.line_to(fx + 8.0, y1);
                     }
                     path.close();
-                    p.b.fill_path(path, rsm_gfx::FillRule::NonZero, t.toolbar);
+                    p.b.fill_path(path, sillar_gfx::FillRule::NonZero, t.toolbar);
                 }
             } else {
                 if hovered {
@@ -513,10 +513,10 @@ impl BrowserWindow {
             let icon = Rect::new(icon_x, r.y + (r.h - 16.0) / 2.0, 16.0, 16.0);
             if tab.loading {
                 let ang = now.duration_since(tab.load_start).as_secs_f32() * 6.0;
-                let mut path = rsm_gfx::Path::new();
-                path.arc(rsm_gfx::Point::new(icon.x + 8.0, icon.y + 8.0), 6.5, 6.5, ang, 4.2, false);
+                let mut path = sillar_gfx::Path::new();
+                path.arc(sillar_gfx::Point::new(icon.x + 8.0, icon.y + 8.0), 6.5, 6.5, ang, 4.2, false);
                 let col = if tab.nav.as_ref().is_some_and(|n| n.doc.is_none()) { t.text_dim } else { t.accent };
-                p.b.stroke_path(path, rsm_gfx::Stroke { width: 2.0, cap: rsm_gfx::LineCap::Round, ..Default::default() }, col);
+                p.b.stroke_path(path, sillar_gfx::Stroke { width: 2.0, cap: sillar_gfx::LineCap::Round, ..Default::default() }, col);
             } else if let Some(img) = tab.favicon() {
                 p.b.draw_image(img, icon, ImageQuality::High);
             } else {
@@ -612,16 +612,16 @@ impl BrowserWindow {
         if let Some(d) = l.downloads {
             self.tool_button(p, t, d, Icon::Download, Hit::Downloads, true);
             if let Some(prog) = sh.download_progress(self.incognito) {
-                let mut path = rsm_gfx::Path::new();
+                let mut path = sillar_gfx::Path::new();
                 path.arc(
-                    rsm_gfx::Point::new(d.x + d.w / 2.0, d.y + d.h / 2.0),
+                    sillar_gfx::Point::new(d.x + d.w / 2.0, d.y + d.h / 2.0),
                     13.0,
                     13.0,
                     -std::f32::consts::FRAC_PI_2,
                     prog.max(0.05) * std::f32::consts::TAU,
                     false,
                 );
-                p.b.stroke_path(path, rsm_gfx::Stroke { width: 2.0, ..Default::default() }, t.accent);
+                p.b.stroke_path(path, sillar_gfx::Stroke { width: 2.0, ..Default::default() }, t.accent);
             }
         }
         self.tool_button(p, t, l.menu, Icon::Menu, Hit::AppMenu, true);
@@ -829,7 +829,7 @@ impl BrowserWindow {
         };
         let w = (p.fonts.measure(&text, 12.0, false) + 16.0).min(c.w * 0.6);
         let r = Rect::new(c.x, c.bottom() - 24.0, w, 24.0);
-        p.b.rounded_rect(r, rsm_gfx::Radii([(0.0, 0.0), (6.0, 6.0), (0.0, 0.0), (0.0, 0.0)]), t.status);
+        p.b.rounded_rect(r, sillar_gfx::Radii([(0.0, 0.0), (6.0, 6.0), (0.0, 0.0), (0.0, 0.0)]), t.status);
         p.stroke_rrect(r, 0.0, 1.0, t.separator);
         p.text_in(&text, Rect::new(r.x + 8.0, r.y, r.w - 12.0, r.h), 12.0, t.text, false, Align::Left);
     }
@@ -875,7 +875,7 @@ impl BrowserWindow {
         } else if let Some(pp) = &tab.permission {
             // Acceso al almacenamiento: lo pide un marco y vale solo dentro de este sitio.
             let what = match (pp.kind, tab.url().and_then(|u| u.host_str())) {
-                (rsm_protocol::PermissionKind::StorageAccess, Some(top)) => {
+                (sillar_protocol::PermissionKind::StorageAccess, Some(top)) => {
                     let fonts = p.fonts;
                     s::storage_access_prompt(&origin::elide(top, |h| fonts.measure(h, 13.0, false) <= 274.0))
                 }

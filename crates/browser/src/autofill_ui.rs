@@ -12,11 +12,11 @@ use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE};
 use crate::passwords::{Offer, PasswordStore, csv, generator};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme};
-use rsm_gfx::Rect;
-use rsm_protocol::autofill::{AutofillField, FieldRole, SubmittedForm};
-use rsm_protocol::{DocumentId, PageId};
-use rsm_sys::window::EventLoop;
-use rsm_url::Origin;
+use sillar_gfx::Rect;
+use sillar_protocol::autofill::{AutofillField, FieldRole, SubmittedForm};
+use sillar_protocol::{DocumentId, PageId};
+use sillar_sys::window::EventLoop;
+use sillar_url::Origin;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -250,12 +250,12 @@ impl App {
         }
         let ok = if a.test {
             a.test_reauth.unwrap_or(false)
-        } else if !rsm_sys::window::auth::available() {
+        } else if !sillar_sys::window::auth::available() {
             a.message = Some(s::PW_REAUTH_UNAVAILABLE.into());
             false
         } else {
-            let prompt = rsm_sys::window::auth::ReauthPrompt { caption: s::PW_REAUTH_CAPTION.into(), message: s::PW_REAUTH_MESSAGE.into() };
-            matches!(prompt.show(Some(&self.windows[w].win)), Ok(rsm_sys::window::auth::Reauth::Verified))
+            let prompt = sillar_sys::window::auth::ReauthPrompt { caption: s::PW_REAUTH_CAPTION.into(), message: s::PW_REAUTH_MESSAGE.into() };
+            matches!(prompt.show(Some(&self.windows[w].win)), Ok(sillar_sys::window::auth::Reauth::Verified))
         };
         let a = &mut self.s.autofill;
         if ok {
@@ -274,7 +274,7 @@ impl App {
             return false;
         }
         let data = csv::export(self.s.autofill.store.all());
-        let ok = rsm_sys::system::write_atomic(path, data.as_bytes()).is_ok();
+        let ok = sillar_sys::system::write_atomic(path, data.as_bytes()).is_ok();
         let a = &mut self.s.autofill;
         a.export_warning = false;
         a.message = Some(if ok { s::PW_EXPORTED.into() } else { s::PW_FILE_ERROR.into() });
@@ -389,8 +389,8 @@ impl App {
                     // Los guiones usan `contrasenas exportar <archivo>`: ningun dialogo del sistema.
                     return;
                 }
-                let filters = [rsm_sys::window::dialog::FileFilter { name: "CSV".into(), patterns: "*.csv".into() }];
-                if let Ok(Some(p)) = rsm_sys::window::dialog::save_file(Some(&self.windows[w].win), s::PW_EXPORT, &filters, s::PW_EXPORT_FILE) {
+                let filters = [sillar_sys::window::dialog::FileFilter { name: "CSV".into(), patterns: "*.csv".into() }];
+                if let Ok(Some(p)) = sillar_sys::window::dialog::save_file(Some(&self.windows[w].win), s::PW_EXPORT, &filters, s::PW_EXPORT_FILE) {
                     self.export_passwords(w, &p);
                 }
             }
@@ -398,8 +398,8 @@ impl App {
                 if self.s.test {
                     return;
                 }
-                let filters = [rsm_sys::window::dialog::FileFilter { name: "CSV".into(), patterns: "*.csv".into() }];
-                if let Ok(v) = rsm_sys::window::dialog::open_files(Some(&self.windows[w].win), s::PW_IMPORT, &filters, false)
+                let filters = [sillar_sys::window::dialog::FileFilter { name: "CSV".into(), patterns: "*.csv".into() }];
+                if let Ok(v) = sillar_sys::window::dialog::open_files(Some(&self.windows[w].win), s::PW_IMPORT, &filters, false)
                     && let Some(p) = v.first()
                 {
                     self.import_passwords(p);

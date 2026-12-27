@@ -1,9 +1,9 @@
 //! Lectura de valores sueltos de atributos de SVG: colores y longitudes.
 
 use crate::util;
-use rsm_css::values::AutoLength;
-use rsm_css::{AbsColor, DeclarationBlock, ParseOptions, PropertyValue, Value};
-use rsm_gfx::Color;
+use sillar_css::values::AutoLength;
+use sillar_css::{AbsColor, DeclarationBlock, ParseOptions, PropertyValue, Value};
+use sillar_gfx::Color;
 use std::borrow::Cow;
 use std::rc::Rc;
 

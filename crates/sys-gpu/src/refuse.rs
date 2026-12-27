@@ -11,9 +11,9 @@
 //! vuelve a cargarse se desvia otra vez. Ante cualquier cosa inesperada se deja todo como esta
 //! (se pierde el atajo, no otra cosa) y se anota una vez.
 
-use rsm_sys_ffi::SystemLibrary;
-use rsm_sys_ffi::k32;
-use rsm_sys_ffi::w32::{self, HANDLE, HMODULE};
+use sillar_sys_ffi::SystemLibrary;
+use sillar_sys_ffi::k32;
+use sillar_sys_ffi::w32::{self, HANDLE, HMODULE};
 use std::ffi::c_void;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -53,7 +53,7 @@ pub fn refuse_library_load(importer: &str, library: &str) -> io::Result<()> {
     if !plain(importer) || !plain(library) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "nombre de biblioteca invalido"));
     }
-    let mut path = rsm_sys::system::system_directory()?.into_os_string().into_string().unwrap_or_default();
+    let mut path = sillar_sys::system::system_directory()?.into_os_string().into_string().unwrap_or_default();
     if path.is_empty() || !path.is_ascii() {
         return Err(io::Error::new(io::ErrorKind::Unsupported, "carpeta del sistema inesperada"));
     }
@@ -149,7 +149,7 @@ unsafe extern "system" fn loaded_notice(reason: u32, data: *const Loaded, _conte
 /// Anota, una vez por proceso, que no se ha podido aplicar.
 fn log(why: &str) {
     if !LOGGED.swap(true, Ordering::AcqRel) {
-        let text = format!("rsmium: no se desvia la carga negada: {why}");
+        let text = format!("sillar: no se desvia la carga negada: {why}");
         // Sin `eprintln!`: entraria en panico si no se puede escribir, y aqui se llega desde el
         // aviso del cargador.
         let _ = writeln!(io::stderr(), "{text}");

@@ -1,4 +1,4 @@
-//! La lectura de lo que un `Blob` tiene en archivos elegidos (ver [`rsm_webapi_host::files`]).
+//! La lectura de lo que un `Blob` tiene en archivos elegidos (ver [`sillar_webapi_host::files`]).
 //!
 //! En la ventana se pide al navegador sin parar la pagina ([`read`]) y la respuesta llega por
 //! [`data`]. Un worker lee esperando en su hilo, y tambien espera [`read_now`], que es para lo que
@@ -8,9 +8,9 @@ use crate::cx::{Cx, Res};
 use crate::data::BlobData;
 use crate::limits::MAX_BLOB_BYTES;
 use crate::obj::{ObjData, Picked};
-use rsm_dom::NodeId;
-use rsm_js::{HostResult, Runtime, Value};
-use rsm_webapi_host::files::{BlobBytes, ChosenFile, Piece};
+use sillar_dom::NodeId;
+use sillar_js::{HostResult, Runtime, Value};
+use sillar_webapi_host::files::{BlobBytes, ChosenFile, Piece};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub struct Reading {
 pub struct Choosing {
     pub input: NodeId,
     /// Mantiene vivo el campo aunque salga del documento.
-    pub keep: rsm_js::Rooted,
+    pub keep: sillar_js::Rooted,
     pub got: Vec<ChosenFile>,
 }
 

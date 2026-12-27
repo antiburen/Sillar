@@ -6,8 +6,8 @@
 //! Servidor solo en 127.0.0.1; `localhost` hace de otro sitio.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -17,21 +17,21 @@ use std::time::Instant;
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -101,9 +101,9 @@ fn serve(mut s: TcpStream) {
                 BREAK.lock().unwrap().push(port);
                 "ok".to_string()
             }
-            // Su puerto vuelve a ser de este equipo (ver `rsm_net::test_local_port`).
+            // Su puerto vuelve a ser de este equipo (ver `sillar_net::test_local_port`).
             "/dentro" => {
-                rsm_net::test_local_port(port);
+                sillar_net::test_local_port(port);
                 String::new()
             }
             _ => String::new(),
@@ -141,7 +141,7 @@ struct Browser {
 
 impl Browser {
     fn new(name: &str) -> Browser {
-        let dir = std::env::temp_dir().join(format!("rsmium-iniciador-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-iniciador-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Browser { dir, port: listen() }
@@ -164,10 +164,10 @@ impl Browser {
             window_size: Some((900, 600)),
             child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
             no_gpu: true,
-            lang: rsm_strings::Lang::parse("es"),
+            lang: sillar_strings::Lang::parse("es"),
             ..Options::default()
         };
-        assert_eq!(rsmium::app::run(options, Instant::now()), 0);
+        assert_eq!(sillar::app::run(options, Instant::now()), 0);
         let log = std::fs::read_to_string(self.dir.join("prueba.log")).unwrap_or_default();
         assert!(log.is_empty(), "{log}");
     }
@@ -310,7 +310,7 @@ fn a_page_entry_asked_from_the_public_network_does_not_reach_the_local_one_later
     }
     let b = Browser::new("red");
     let far = listen();
-    rsm_net::test_public_port(far);
+    sillar_net::test_public_port(far);
     let at_far = |rest: &str| format!("http://127.0.0.1:{far}/{rest}");
     let steps = [
         format!("navegar {}\n{}", at_far("fin"), wait("fin")),

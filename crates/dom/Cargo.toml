@@ -1,5 +1,5 @@
 [package]
-name = "rsm-dom"
+name = "sillar-dom"
 description = "Arbol DOM en arena con identificadores generacionales"
 version.workspace = true
 edition.workspace = true

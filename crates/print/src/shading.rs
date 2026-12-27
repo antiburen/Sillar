@@ -4,8 +4,8 @@
 use crate::Error;
 use crate::content::{Document, Sheet, matrix};
 use crate::object::num;
-use rsm_gfx::list::{GradientKind, Spread};
-use rsm_gfx::{Color, Gradient};
+use sillar_gfx::list::{GradientKind, Spread};
+use sillar_gfx::{Color, Gradient};
 use std::fmt::Write as _;
 use std::io::Write;
 

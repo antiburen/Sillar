@@ -31,10 +31,10 @@ use crate::order::{AgentOrder, Emitted, Held as SetAside};
 use crate::page::{Doc, Fetch, Held};
 use crate::script::{self, DocTime, Queue, align};
 use crate::util::{collapse, trim};
-use rsm_dom::NodeId;
-use rsm_editing::point::byte_of;
-use rsm_url::Url;
-use rsm_webapi as w;
+use sillar_dom::NodeId;
+use sillar_editing::point::byte_of;
+use sillar_url::Url;
+use sillar_webapi as w;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -60,10 +60,10 @@ struct Changes {
     /// Controles cuyo valor o marca cambiaron los scripts.
     states: Vec<(NodeId, w::ControlState)>,
     /// Dialogos modales y popovers: el estado que cuenta lo lleva la ventana.
-    modal: Vec<(u32, NodeId, rsm_css::StateFlags)>,
+    modal: Vec<(u32, NodeId, sillar_css::StateFlags)>,
     selection: Option<((NodeId, u32), (NodeId, u32))>,
     highlights: Vec<w::HighlightRanges>,
-    frame_highlights: rsm_engine_highlight::Frames,
+    frame_highlights: sillar_engine_highlight::Frames,
     time: DocTime,
 }
 
@@ -72,11 +72,11 @@ impl Changes {
         let mut seen = HashSet::new();
         let changed = std::mem::take(&mut s.q.borrow_mut().controls);
         let changed: Vec<NodeId> = changed.into_iter().filter(|n| seen.insert(*n)).collect();
-        let layer = rsm_css::StateFlags::MODAL.0 | rsm_css::StateFlags::POPOVER_OPEN.0;
-        let mut modal: Vec<(u32, NodeId, rsm_css::StateFlags)> = changed
+        let layer = sillar_css::StateFlags::MODAL.0 | sillar_css::StateFlags::POPOVER_OPEN.0;
+        let mut modal: Vec<(u32, NodeId, sillar_css::StateFlags)> = changed
             .iter()
             .filter(|&&n| s.window.document().element(n).is_some_and(|e| e.is_html("dialog") || e.attr("popover").is_some()))
-            .map(|&n| (s.window.layer_entry(n), n, rsm_css::StateFlags(s.window.element_state(n).0 & layer)))
+            .map(|&n| (s.window.layer_entry(n), n, sillar_css::StateFlags(s.window.element_state(n).0 & layer)))
             .collect();
         // En el orden en que entraron, que es el de pintado, no en el del primer cambio.
         modal.sort_by_key(|m| m.0);
@@ -203,7 +203,7 @@ impl Doc {
         }
     }
 
-    /// Devuelve la vida a una ventana apartada porque su marco se quito (ver `rsm-webapi`).
+    /// Devuelve la vida a una ventana apartada porque su marco se quito (ver `sillar-webapi`).
     pub(crate) fn revive(&mut self) {
         if let Some(s) = self.dom.script_mut() {
             s.window.revive();
@@ -1494,7 +1494,7 @@ impl Doc {
                 if !doc.is_connected(n) {
                     continue;
                 }
-                let tag = doc.element(n).filter(|e| e.namespace == rsm_dom::Namespace::Html || e.is_style()).map(|e| e.name.as_str().to_string());
+                let tag = doc.element(n).filter(|e| e.namespace == sillar_dom::Namespace::Html || e.is_style()).map(|e| e.name.as_str().to_string());
                 let is = |x: NodeId, names: &[&str]| doc.element(x).is_some_and(|e| names.iter().any(|t| e.is_html(t)));
                 (tag, std::iter::once(n).chain(doc.ancestors(n)).take(3).find(|a| is(*a, &["select", "textarea"])))
             };

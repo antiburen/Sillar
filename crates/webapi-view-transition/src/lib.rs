@@ -2,14 +2,14 @@
 //! documento). Las fases estan en `view_transition.js`, que no se carga hasta que se usa; capturar y
 //! pintar son del motor, al que se llega por el anfitrion y que contesta con [`event`].
 //!
-//! Interno de rsm-webapi: la fachada lo engancha.
+//! Interno de sillar-webapi: la fachada lo engancha.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{call, define_native, get, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{call, define_native, get, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
 use std::rc::Rc;
 
 /// Donde se guarda el objeto del guion.
@@ -22,7 +22,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let global = rt.global_object();
     // Solo en las ventanas. Al montar un worker se llama con su global ya sin `Document`, antes de
     // que `is_worker` lo diga.
-    if rsm_webapi_core::worker::is_worker(cx) || !rt.has_property(global, "Document").map_err(|e| cx.jerr(e))? {
+    if sillar_webapi_core::worker::is_worker(cx) || !rt.has_property(global, "Document").map_err(|e| cx.jerr(e))? {
         return Ok(());
     }
     for name in ["ViewTransition", "ViewTransitionTypeSet"] {
@@ -72,7 +72,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     if !done.is_undefined() {
         return Ok(done);
     }
-    let init = rt.eval_internal(include_str!("view_transition.js"), "rsm:view-transition").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("view_transition.js"), "sillar:view-transition").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
     let natives = [("start", 1, start_capture as Native), ("outbound", 1, outbound), ("inbound", 1, inbound), ("updated", 1, updated), ("skip", 1, skip)];
@@ -98,9 +98,9 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
 
 /// `startViewTransition(cambio)` o `({ update, types })`; el argumento lo entiende el guion.
 fn start(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> HostResult {
-    let node = rsm_webapi_core::document::this_doc(cx, rt, c)?;
+    let node = sillar_webapi_core::document::this_doc(cx, rt, c)?;
     // Sin pantalla que mirar (documento oculto, en blanco o hecho por un script), solo cambia.
-    let hidden = node != cx.doc().root() || cx.page.borrow().hidden || cx.dead.get() || rsm_webapi_core::blank::is_blank_frame(cx);
+    let hidden = node != cx.doc().root() || cx.page.borrow().hidden || cx.dead.get() || sillar_webapi_core::blank::is_blank_frame(cx);
     let api = load(cx, rt)?;
     let f = get(cx, rt, api, "start")?;
     call(cx, rt, f, Value::UNDEFINED, &[c.arg(0), Value::boolean(hidden), c.this])
@@ -190,7 +190,7 @@ fn hold(cx: &Rc<Cx>, _: &mut Runtime, c: &CallInfo) -> Res<Value> {
 /// Encola la llamada a la funcion como una tarea.
 fn later(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {
     let f = rt.root(c.arg(0));
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let f = f.get(rt);

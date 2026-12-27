@@ -5,12 +5,12 @@
 //! se sujetan para que puedan recibir `ended` aunque el script ya no las tenga.
 
 use crate::{State, object, state};
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::capture::{AudioFeed, CAPTURING, CaptureError, CaptureOp, DeviceKind, MediaDevice, StreamAudio};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::capture::{AudioFeed, CAPTURING, CaptureError, CaptureOp, DeviceKind, MediaDevice, StreamAudio};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ struct Stream {
 fn new_id(cx: &Cx) -> String {
     let mut bytes = [0; 16];
     cx.host().random_bytes(&mut bytes);
-    rsm_webapi_core::window_api::uuid(bytes)
+    sillar_webapi_core::window_api::uuid(bytes)
 }
 
 // ---- getUserMedia ----
@@ -294,7 +294,7 @@ pub(crate) fn ended(cx: &Cx, rt: &mut Runtime, stream: u32) -> Res<()> {
     }
     for (_, object) in live {
         let target = object.get(rt);
-        rsm_webapi_core::events::fire_at(cx, rt, target, "ended", false, false)?;
+        sillar_webapi_core::events::fire_at(cx, rt, target, "ended", false, false)?;
     }
     Ok(())
 }
@@ -489,7 +489,7 @@ fn overconstrained(cx: &Cx, rt: &mut Runtime, constraint: &str, message: &str) -
 // ---- el sonido, para otras areas ----
 
 fn has_streams(cx: &Cx) -> bool {
-    rsm_webapi_core::page::secure_context(cx) && cx.host().capture_streams()
+    sillar_webapi_core::page::secure_context(cx) && cx.host().capture_streams()
 }
 
 /// La primera pista de audio de `v`, si es un `MediaStream`.
@@ -536,7 +536,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         })
         .obj(rt, reg);
     let track = Cls::new(cx, "MediaStreamTrack").parent(reg.get("EventTarget"));
-    rsm_webapi_core::events::handler_props(track, &["mute", "unmute", "ended"])
+    sillar_webapi_core::events::handler_props(track, &["mute", "unmute", "ended"])
         .getter("kind", |cx, rt, call| {
             track_of(cx, rt, call.this)?;
             sv(rt, "audio")
@@ -595,7 +595,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .method("applyConstraints", 0, apply_constraints)
         .obj(rt, reg);
     let stream = Cls::new(cx, "MediaStream").parent(reg.get("EventTarget")).ctor(construct);
-    rsm_webapi_core::events::handler_props(stream, &["addtrack", "removetrack"])
+    sillar_webapi_core::events::handler_props(stream, &["addtrack", "removetrack"])
         .getter("id", |cx, rt, call| {
             let s = stream_of(cx, rt, call.this)?;
             sv(rt, &s.id)

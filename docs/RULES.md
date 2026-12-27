@@ -30,29 +30,29 @@ Chromium is a reference for architecture and behavior, never a dependency.
    - `crates/tls/src/rfc8448.rs` (test data only): handshake traces from RFC 8448 (Copyright (c) 2019 IETF Trust and the
      document authors, under the IETF Trust Legal Provisions; notice in the file header).
    The VP9 tables come from its specification document (each one names its section).
-2. **Cryptography only in `rsm-crypto` and `rsm-tls`.** Our own cryptography lives only in those two crates, in safe
+2. **Cryptography only in `sillar-crypto` and `sillar-tls`.** Our own cryptography lives only in those two crates, in safe
    Rust; it passes the RFC, NIST and Wycheproof vectors and is constant-time wherever it touches secrets (no branches or
-   indices that depend on them; secrets are wiped when dropped). CNG and Schannel (`rsm-sys`) stay only as a temporary
+   indices that depend on them; secrets are wiped when dropped). CNG and Schannel (`sillar-sys`) stay only as a temporary
    backend behind an interface that does not depend on the operating system, until each primitive has its own version.
-   Randomness comes from the operating system through `rsm-sys`. Certificate validation is never disabled or made optional.
+   Randomness comes from the operating system through `sillar-sys`. Certificate validation is never disabled or made optional.
 3. **`unsafe` only in a few isolated crates, one per reason**, listed in `CRATES_UNSAFE` (`crates/xtask/src/confinamiento.rs`):
-   - `rsm-sys`: operating system calls (FFI), and nothing else.
-   - `rsm-sys-gpu`: Direct3D 11, DXGI and DirectComposition. No network, files, processes or registry in its code.
-   - `rsm-sys-ffi`: the raw FFI those calls are built on (Win32 types, `kernel32`, COM, loading system libraries). Only
+   - `sillar-sys`: operating system calls (FFI), and nothing else.
+   - `sillar-sys-gpu`: Direct3D 11, DXGI and DirectComposition. No network, files, processes or registry in its code.
+   - `sillar-sys-ffi`: the raw FFI those calls are built on (Win32 types, `kernel32`, COM, loading system libraries). Only
      crates of this list depend on it, none re-exports it, and its types appear in their public signatures only under
      `#[doc(hidden)]`; `cargo x comprobar` checks all three.
-   - `rsm-sys-capture`: camera and microphone capture (FFI), and nothing else.
-   - `rsm-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
+   - `sillar-sys-capture`: camera and microphone capture (FFI), and nothing else.
+   - `sillar-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
      system, so it works the same on Windows and Linux.
-   - `rsm-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
+   - `sillar-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
 
    Every other crate inherits `unsafe_code = "forbid"` from the workspace lints, and `cargo x comprobar` rejects
    `unsafe` (and any `allow(unsafe_code)`) outside the list; every target root outside the list also carries
    `#![forbid(unsafe_code)]` (and each `lib.rs` `#![doc(test(attr(forbid(unsafe_code))))]`). FFI (`#[link]`, `extern`
-   blocks) only in `rsm-sys`, `rsm-sys-ffi`, `rsm-sys-gpu` and `rsm-sys-capture`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
+   blocks) only in `sillar-sys`, `sillar-sys-ffi`, `sillar-sys-gpu` and `sillar-sys-capture`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
    undefined behavior with valid Rust arguments), a `// SAFETY:` comment on every block, its own tests, and a security
    review on every change. Adding a crate to the list, or a new reason to an existing one, is a coordinator decision.
-   SIMD only through `rsm_arch::simd`: a witness token that exists after the CPU has been detected, `simd_fn!` to declare
+   SIMD only through `sillar_arch::simd`: a witness token that exists after the CPU has been detected, `simd_fn!` to declare
    the accelerated function (body in safe code), and loads and stores from references. No other route to intrinsics.
 4. **All web input is hostile.** No panics, no unbounded recursion, no memory allocations
    dictated by a size declared in the input. Explicit limits in constants.

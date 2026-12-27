@@ -1,13 +1,13 @@
 //! La respuesta OCSP grapada con Schannel y la validacion de Windows, contra el servidor de prueba
-//! de `rsm-tls` y un respondedor OCSP propio, todo en 127.0.0.1. Windows confia en la CA de prueba
+//! de `sillar-tls` y un respondedor OCSP propio, todo en 127.0.0.1. Windows confia en la CA de prueba
 //! solo dentro de este proceso (`set_test_root`); no se toca ningun almacen del sistema.
 #![forbid(unsafe_code)]
 
-use rsm_net::*;
-use rsm_sys::crypto::keys::{self as sys, Curve};
-use rsm_sys::tls::set_test_root;
-use rsm_tls::server::{self, Ca, Faults, LEAF_SERIAL, OcspStatus, Setup};
-use rsm_url::Url;
+use sillar_net::*;
+use sillar_sys::crypto::keys::{self as sys, Curve};
+use sillar_sys::tls::set_test_root;
+use sillar_tls::server::{self, Ca, Faults, LEAF_SERIAL, OcspStatus, Setup};
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -93,7 +93,7 @@ fn connect(staple: Staple, online: OcspStatus) -> (Verdict, usize) {
     let setup = Setup {
         chain,
         key,
-        suite: rsm_tls::CipherSuite::AES_128_GCM_SHA256,
+        suite: sillar_tls::CipherSuite::AES_128_GCM_SHA256,
         alpn: vec![b"http/1.1".to_vec()],
         faults: Faults { staple, ..Faults::default() },
         http_reply: Some(REPLY.to_vec()),

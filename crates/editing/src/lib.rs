@@ -2,8 +2,8 @@
 //! (`fieldtext`), el estado y el envio de los formularios (`forms`) y la seleccion, la busqueda y la
 //! copia (`selection`). No conoce JavaScript ni la red.
 //!
-//! Interno del motor: `rsm-engine` lo usa con sus rutas de siempre (`crate::forms`...) y reexporta sus
-//! limites en `rsm_engine::limits`.
+//! Interno del motor: `sillar-engine` lo usa con sus rutas de siempre (`crate::forms`...) y reexporta sus
+//! limites en `sillar_engine::limits`.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -18,7 +18,7 @@ pub mod form_memory;
 #[doc(hidden)]
 pub mod forms;
 pub mod limits;
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub mod listbox;
 #[doc(hidden)]
 mod listpick;
@@ -30,7 +30,7 @@ pub mod picker;
 pub mod point;
 #[doc(hidden)]
 pub mod selection;
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub mod suggest;
 #[doc(hidden)]
 pub mod util;

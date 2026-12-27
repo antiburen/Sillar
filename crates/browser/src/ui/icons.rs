@@ -1,6 +1,6 @@
 //! Iconos vectoriales propios, dibujados en una caja de 20x20 unidades.
 
-use rsm_gfx::{Builder, Color, FillRule, LineCap, LineJoin, Path, Point, Rect, Stroke, Transform};
+use sillar_gfx::{Builder, Color, FillRule, LineCap, LineJoin, Path, Point, Rect, Stroke, Transform};
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,7 +175,7 @@ pub fn draw(b: &mut Builder, icon: Icon, r: Rect, col: Color) {
             st(b, arc(10.0, 8.0, 3.5, PI, PI));
             st(b, poly(&[(6.5, 8.0), (6.5, 9.0)], false));
             st(b, poly(&[(13.5, 8.0), (13.5, 9.0)], false));
-            b.fill_path(Path::rounded_rect(Rect::new(4.5, 9.0, 11.0, 8.0), rsm_gfx::Radii::uniform(1.5)), FillRule::NonZero, col);
+            b.fill_path(Path::rounded_rect(Rect::new(4.5, 9.0, 11.0, 8.0), sillar_gfx::Radii::uniform(1.5)), FillRule::NonZero, col);
         }
         Icon::Download => {
             st(b, poly(&[(10.0, 3.0), (10.0, 12.5)], false));

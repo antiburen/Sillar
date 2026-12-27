@@ -1,10 +1,10 @@
 //! Nucleos AVX2 de CELT: las mariposas de la FFT y el filtro de peine. Las mismas operaciones que
 //! las versiones escalares, en el mismo orden: dan las mismas muestras.
 
-use rsm_arch::simd;
+use sillar_arch::simd;
 use std::arch::x86_64::*;
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Las mariposas de radix `p` (4, 3 o 2) de un bloque de `p * m` complejos de la FFT de CELT,
     /// de ocho en ocho y lo que sobra de cuatro en cuatro. Las partes reales van en `re`, las
     /// imaginarias en `im` y los giros de la rama `q`, en `twr` y `twi` desde `(q - 1) * m`.
@@ -89,7 +89,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Un tramo del filtro de peine de CELT de ocho en ocho muestras, con `src` desde dos antes de la de
     /// hace un periodo: las mismas sumas en el mismo orden. Devuelve las que ha hecho.
     pub(crate) fn comb_run(Avx2; cur: &mut [f32], src: &[f32], g: &[f32; 3]) -> usize {

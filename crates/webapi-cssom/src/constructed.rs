@@ -7,14 +7,15 @@ use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::rules::{SheetData, SheetRec, detach_all, refill, this_sheet};
 use crate::shadow::{CONSTRUCTED, add_constructed_sheet, modify_style_sheet};
-use rsm_js::{CallInfo, HostResult, Runtime};
+use sillar_js::{CallInfo, HostResult, Runtime};
 
-fn parse_sheet(cx: &Cx, text: &str) -> rsm_css::StyleSheet {
+fn parse_sheet(cx: &Cx, text: &str) -> sillar_css::StyleSheet {
     let base = cx.page.borrow().url.as_str().to_string();
-    let mut s = rsm_css::StyleSheet::parse(text, rsm_css::ParseOptions { quirks: false, base: Some(base.into()) });
+    let mut s = sillar_css::StyleSheet::parse(text, sillar_css::ParseOptions { quirks: false, base: Some(base.into()) });
     // Las hojas construidas no admiten `@import`.
-    s.rules
-        .retain(|r| !matches!(r, rsm_css::CssRule::Import(_)) && !matches!(r, rsm_css::CssRule::Unknown { name, .. } if name.eq_ignore_ascii_case("import")));
+    s.rules.retain(|r| {
+        !matches!(r, sillar_css::CssRule::Import(_)) && !matches!(r, sillar_css::CssRule::Unknown { name, .. } if name.eq_ignore_ascii_case("import"))
+    });
     s
 }
 
@@ -26,7 +27,7 @@ pub(crate) fn sheet_ctor(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult 
     let media = dict_get(cx, rt, c.arg(0), "media")?;
     let media = if media.is_undefined() { String::new() } else { to_str(cx, rt, media)?.into() };
     let disabled = dict_bool(cx, rt, c.arg(0), "disabled", false)?;
-    let sheet = rsm_css::StyleSheet { media: rsm_css::MediaList::parse_str(&media), disabled, ..Default::default() };
+    let sheet = sillar_css::StyleSheet { media: sillar_css::MediaList::parse_str(&media), disabled, ..Default::default() };
     let id = add_constructed_sheet(cx, rt, sheet)?;
     let data = SheetData { rec: SheetRec::by_id(id), href: None, title: None };
     let class = cx.c().get("CSSStyleSheet");

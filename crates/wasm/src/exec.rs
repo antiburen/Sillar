@@ -8,7 +8,7 @@ use crate::ins::{Cold, Ins};
 use crate::simd;
 use crate::store::{FUEL_CHECK, Frame, FuncInst, Host, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, slots};
 use crate::types;
-use rsm_shmem::LinearBytes;
+use sillar_shmem::LinearBytes;
 
 trait Get {
     fn get(v: u64) -> Self;

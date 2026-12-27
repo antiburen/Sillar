@@ -5,16 +5,16 @@
 //! `hostile_child_entry` solo actuan si el proceso fue lanzado por `sandbox::launch`.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{
+use sillar::host::broker::{MAX_FETCH_THREADS_PER_PAGE, MAX_FETCH_THREADS_PER_RENDERER};
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{
     CacheMode, ConsoleLevel, Credentials, Destination, InputEvent, LoadState, NetErrorCode, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer,
 };
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::broker::{MAX_FETCH_THREADS_PER_PAGE, MAX_FETCH_THREADS_PER_RENDERER};
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -32,13 +32,13 @@ fn omitida(motivo: impl std::fmt::Display) {
 /// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
 #[test]
 fn gpu_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::gpu::child_entry();
     }
 }
 
-fn gpu_on() -> rsmium::host::gpu::GpuConfig {
-    rsmium::host::gpu::GpuConfig {
+fn gpu_on() -> sillar::host::gpu::GpuConfig {
+    sillar::host::gpu::GpuConfig {
         enabled: true,
         launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
         ..Default::default()
@@ -48,14 +48,14 @@ fn gpu_on() -> rsmium::host::gpu::GpuConfig {
 #[test]
 fn renderer_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::provisional::create);
+        sillar::renderer::child_main(sillar::renderer::provisional::create);
     }
 }
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -75,7 +75,7 @@ fn fonts() -> Arc<FontShare> {
     F.get_or_init(|| Arc::new(FontShare::system())).clone()
 }
 
-/// Conexiones WebSocket por origen en un perfil (`MAX_PER_ORIGIN` de `rsm-host`, que no es publico).
+/// Conexiones WebSocket por origen en un perfil (`MAX_PER_ORIGIN` de `sillar-host`, que no es publico).
 const WS_PER_ORIGIN: usize = 64;
 
 /// Servidor HTTP minimo; guarda las cabeceras recibidas.
@@ -160,7 +160,7 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
                     "/csp" | "/csp-ro" | "/csp-form" | "/meta-form" => ("text/html; charset=utf-8", b"<html><title>csp</title></html>".to_vec()),
                     "/" => (
                         "text/html; charset=utf-8",
-                        b"<html><head><title>Prueba local</title></head><body>Hola RSmium desde el servidor local</body></html>".to_vec(),
+                        b"<html><head><title>Prueba local</title></head><body>Hola Sillar desde el servidor local</body></html>".to_vec(),
                     ),
                     "/ocupada" => ("text/html; charset=utf-8", BUSY.as_bytes().to_vec()),
                     // Un documento HTML de verdad: ORB lo bloquea. (Un texto sin marcas servido como
@@ -253,7 +253,7 @@ fn processes_with(entry: &str, env: Vec<(OsString, OsString)>, tweak: impl FnOnc
         freeze_timeout: Duration::from_secs(120),
         gpu: gpu_on(),
         // Nunca se abre un dispositivo de audio.
-        media: rsmium::host::media::MediaConfig { null_audio: true, ..Default::default() },
+        media: sillar::host::media::MediaConfig { null_audio: true, ..Default::default() },
         ..HostConfig::default()
     };
     tweak(&mut cfg);
@@ -311,7 +311,7 @@ fn navigation_timing_reaches_the_document() {
     let url = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
     let (mut head, body, _) = net.client.fetch(Request::navigate(url)).collect().unwrap();
     // Tiempos fijos (en microsegundos): la respuesta tardo 5 s, sin esperar de verdad.
-    head.timing = rsm_net::Timing {
+    head.timing = sillar_net::Timing {
         domain_lookup_start: 1_000,
         domain_lookup_end: 2_000,
         connect_start: 2_000,
@@ -327,7 +327,7 @@ fn navigation_timing_reaches_the_document() {
         .unwrap();
     let doc = p.load_document(page, &head, String::new(), 1).unwrap();
     assert!(p.document_data(page, doc, &body));
-    p.document_timing(page, doc, &rsm_net::BodyTiming { response_end: 5_001_000, transfer_size: 400, encoded_body_size: 100, decoded_body_size: 100 });
+    p.document_timing(page, doc, &sillar_net::BodyTiming { response_end: 5_001_000, transfer_size: 400, encoded_body_size: 100, decoded_body_size: 100 });
     p.document_end(page, doc, None);
     let mut title = String::new();
     pump_until(&mut p, Duration::from_secs(30), |e| {
@@ -377,7 +377,7 @@ fn end_to_end_local_server() {
     assert!(evs.iter().any(|e| matches!(e, PageEvent::Frame { page: x, .. } if *x == page2)));
 
     // Busqueda en la pagina.
-    p.find(page, 1, "rsmium", true, false, false);
+    p.find(page, 1, "sillar", true, false, false);
     let mut found = None;
     pump_until(&mut p, Duration::from_secs(10), |e| {
         if let PageEvent::FindResult { matches, .. } = e {
@@ -389,8 +389,8 @@ fn end_to_end_local_server() {
     assert_eq!(found, Some(1));
 
     // Copiar: solo como respuesta a la orden del navegador.
-    p.edit(page, rsm_protocol::EditCommand::SelectAll, None);
-    p.edit(page, rsm_protocol::EditCommand::Copy, None);
+    p.edit(page, sillar_protocol::EditCommand::SelectAll, None);
+    p.edit(page, sillar_protocol::EditCommand::Copy, None);
     let mut copied = String::new();
     pump_until(&mut p, Duration::from_secs(10), |e| {
         if let PageEvent::Clipboard { data, .. } = e {
@@ -399,7 +399,7 @@ fn end_to_end_local_server() {
         }
         false
     });
-    assert!(copied.contains("Hola RSmium"));
+    assert!(copied.contains("Hola Sillar"));
 
     p.close_page(page);
     p.close_page(page2);
@@ -426,7 +426,7 @@ fn reduced_motion_scrolls_in_one_step() {
 /// Fotogramas que produce una muesca de rueda mientras un script bloquea la pagina: los que
 /// llegan antes de que el script termine.
 fn wheel_frames_while_busy(reduced_motion: bool) -> u32 {
-    use rsm_protocol::{InputEvent, Modifiers, MouseButton};
+    use sillar_protocol::{InputEvent, Modifiers, MouseButton};
     let (port, _log) = server();
     let net = net();
     let mut p = processes("engine_child_entry", vec![]);
@@ -505,7 +505,7 @@ fn fetch(page: u32, doc: u64, request: u32, url: &str, headers: Vec<(String, Str
         csp_src: Vec::new(),
         worker: 0,
         paced: false,
-        priority: rsm_protocol::FetchPriority::Auto,
+        priority: sillar_protocol::FetchPriority::Auto,
     }
 }
 
@@ -513,7 +513,7 @@ fn fetch(page: u32, doc: u64, request: u32, url: &str, headers: Vec<(String, Str
 const FLOOD: u32 = 1500;
 
 fn chunk(page: u32, request: u32, offset: u64, len: usize) -> ToBrowser {
-    ToBrowser::UploadChunk { page, request, offset, data: rsm_protocol::Bytes(vec![7; len]) }
+    ToBrowser::UploadChunk { page, request, offset, data: sillar_protocol::Bytes(vec![7; len]) }
 }
 
 /// Un POST cuyo cuerpo, de `length` bytes, se anuncia para mandarlo en trozos.
@@ -529,14 +529,14 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL").unwrap_or_default();
-    let port2 = std::env::var("RSM_PUERTO2").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL").unwrap_or_default();
+    let port2 = std::env::var("SILLAR_PUERTO2").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
     if scenario == "sin_hello" {
         send(&ToBrowser::Pong { seq: 1 });
     } else {
-        send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+        send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     }
     let (mut page, mut doc, mut url, mut surface) = (0, 0, String::new(), 0);
     // Lo que el navegador entrega de cookies y almacenamiento antes del documento.
@@ -571,22 +571,22 @@ fn hostile_main() -> ! {
         // Peticiones de video ya resueltas (flujo y fotograma del proceso de GPU): solo las crea el
         // navegador; un renderer que las manda miente.
         "video_resuelto" => {
-            let r = rsm_webgl::gl::remote::Request::VideoTextureAt { stream: 1, frame: 1, target: 0x0DE1, level: 0, flip: false };
-            send(&ToBrowser::Gl { page, doc, ctx: 1, data: rsm_protocol::Bytes(r.encode()) });
+            let r = sillar_webgl::gl::remote::Request::VideoTextureAt { stream: 1, frame: 1, target: 0x0DE1, level: 0, flip: false };
+            send(&ToBrowser::Gl { page, doc, ctx: 1, data: sillar_protocol::Bytes(r.encode()) });
         }
         "video_pixeles_resuelto" => {
-            let r = rsm_webgl::gl::remote::Request::VideoPixelsAt { stream: 1, frame: 1 };
-            send(&ToBrowser::Gl { page, doc, ctx: u32::MAX, data: rsm_protocol::Bytes(r.encode()) });
+            let r = sillar_webgl::gl::remote::Request::VideoPixelsAt { stream: 1, frame: 1 };
+            send(&ToBrowser::Gl { page, doc, ctx: u32::MAX, data: sillar_protocol::Bytes(r.encode()) });
         }
         // Lectura de video por un contexto de WebGL, y una orden de WebGL por el de las lecturas.
         "video_fuera_de_contexto" => {
-            let r = rsm_webgl::gl::remote::Request::VideoPixels { player: 1 };
-            send(&ToBrowser::Gl { page, doc, ctx: 1, data: rsm_protocol::Bytes(r.encode()) });
+            let r = sillar_webgl::gl::remote::Request::VideoPixels { player: 1 };
+            send(&ToBrowser::Gl { page, doc, ctx: 1, data: sillar_protocol::Bytes(r.encode()) });
         }
         "orden_en_contexto_de_video" => {
-            let r = rsm_webgl::gl::remote::Request::VideoTexture { player: 1, target: 0x0DE1, level: 0, flip: false };
-            let ctx = rsm_webgl::gl::remote::VIDEO_PIXELS_CTX;
-            send(&ToBrowser::Gl { page, doc, ctx, data: rsm_protocol::Bytes(r.encode()) });
+            let r = sillar_webgl::gl::remote::Request::VideoTexture { player: 1, target: 0x0DE1, level: 0, flip: false };
+            let ctx = sillar_webgl::gl::remote::VIDEO_PIXELS_CTX;
+            send(&ToBrowser::Gl { page, doc, ctx, data: sillar_protocol::Bytes(r.encode()) });
         }
         // Salidas de Web Audio que el renderer nunca cierra: ni al congelarse la pagina (dice que
         // si) ni al cambiar de documento.
@@ -604,7 +604,7 @@ fn hostile_main() -> ! {
                             _ => true,
                         };
                         if !scenario.ends_with("sin_play") && scenario != "marco_tras_congelar" {
-                            send(&ToBrowser::MediaCommand { page, player: 7, command: rsm_protocol::MediaCommand::Play {} });
+                            send(&ToBrowser::MediaCommand { page, player: 7, command: sillar_protocol::MediaCommand::Play {} });
                         }
                     }
                     Ok(_) => {}
@@ -618,7 +618,7 @@ fn hostile_main() -> ! {
                 match ToRenderer::decode(&b) {
                     Ok(ToRenderer::Freeze { .. }) => {
                         send(&ToBrowser::AudioOpen { page, doc, player: 7, sample_rate: 48_000 });
-                        send(&ToBrowser::MediaCommand { page, player: 7, command: rsm_protocol::MediaCommand::Play {} });
+                        send(&ToBrowser::MediaCommand { page, player: 7, command: sillar_protocol::MediaCommand::Play {} });
                         send(&frame_navigate(page, doc));
                     }
                     Ok(_) => {}
@@ -634,7 +634,7 @@ fn hostile_main() -> ! {
                     Ok(ToRenderer::Thaw { .. }) => {
                         send(&ToBrowser::Frozen { page, doc, ok: true });
                         send(&ToBrowser::AudioOpen { page, doc, player: 7, sample_rate: 48_000 });
-                        send(&ToBrowser::MediaCommand { page, player: 7, command: rsm_protocol::MediaCommand::Play {} });
+                        send(&ToBrowser::MediaCommand { page, player: 7, command: sillar_protocol::MediaCommand::Play {} });
                     }
                     Ok(_) => {}
                     Err(_) => break,
@@ -644,7 +644,7 @@ fn hostile_main() -> ! {
         "audio_sin_cerrar" => {
             let open = |doc: u64| {
                 send(&ToBrowser::AudioOpen { page, doc, player: 7, sample_rate: 48_000 });
-                send(&ToBrowser::MediaCommand { page, player: 7, command: rsm_protocol::MediaCommand::Play {} });
+                send(&ToBrowser::MediaCommand { page, player: 7, command: sillar_protocol::MediaCommand::Play {} });
             };
             open(doc);
             let mut doc = doc;
@@ -674,11 +674,11 @@ fn hostile_main() -> ! {
         // Renderer honrado: pide video justo cuando el proceso de GPU (el de incognito) arranca.
         // El navegador las guarda hasta que arranca y las resuelve entonces: no lo expulsa.
         "video_con_gpu_arrancando" => {
-            use rsm_webgl::gl::remote::{Request, VIDEO_PIXELS_CTX};
-            send(&ToBrowser::Gl { page, doc, ctx: 0, data: rsm_protocol::Bytes(Vec::new()) });
+            use sillar_webgl::gl::remote::{Request, VIDEO_PIXELS_CTX};
+            send(&ToBrowser::Gl { page, doc, ctx: 0, data: sillar_protocol::Bytes(Vec::new()) });
             let tex = Request::VideoTexture { player: 1, target: 0x0DE1, level: 0, flip: false };
-            send(&ToBrowser::Gl { page, doc, ctx: 1, data: rsm_protocol::Bytes(tex.encode()) });
-            send(&ToBrowser::Gl { page, doc, ctx: VIDEO_PIXELS_CTX, data: rsm_protocol::Bytes(Request::VideoPixels { player: 1 }.encode()) });
+            send(&ToBrowser::Gl { page, doc, ctx: 1, data: sillar_protocol::Bytes(tex.encode()) });
+            send(&ToBrowser::Gl { page, doc, ctx: VIDEO_PIXELS_CTX, data: sillar_protocol::Bytes(Request::VideoPixels { player: 1 }.encode()) });
             let mut got = Vec::new();
             while got.len() < 3 {
                 let Ok(b) = chan.recv() else { break };
@@ -756,9 +756,9 @@ fn hostile_main() -> ! {
                     }
                 }
                 send(&ToBrowser::SetCookie { page, doc, line: "cerrada=1".into() });
-                let op = rsm_protocol::StorageOp::Set { key: "cerrada".into(), value: "1".into() };
+                let op = sillar_protocol::StorageOp::Set { key: "cerrada".into(), value: "1".into() };
                 send(&ToBrowser::Storage { page, doc, request: 1, op });
-                send(&ToBrowser::Storage { page, doc, request: 2, op: rsm_protocol::StorageOp::Get { key: "cerrada".into() } });
+                send(&ToBrowser::Storage { page, doc, request: 2, op: sillar_protocol::StorageOp::Get { key: "cerrada".into() } });
                 send(&fetch(page, doc, 3, &format!("{url}no-cerrada"), vec![]));
                 let mut m = fetch(page, doc, 4, &format!("{url}ka-cerrada"), vec![]);
                 if let ToBrowser::Fetch { keepalive, .. } = &mut m {
@@ -766,10 +766,10 @@ fn hostile_main() -> ! {
                 }
                 send(&m);
                 send(&report("despues de cerrar".into()));
-                // Con `RSM_CERRADA_FIN`, despues el titulo de la otra pagina: la prueba sabe asi que
+                // Con `SILLAR_CERRADA_FIN`, despues el titulo de la otra pagina: la prueba sabe asi que
                 // el navegador ya proceso todo lo anterior (los mensajes de un renderer se atienden
                 // en orden).
-                if std::env::var("RSM_CERRADA_FIN").is_ok()
+                if std::env::var("SILLAR_CERRADA_FIN").is_ok()
                     && let Some(o) = other
                 {
                     send(&ToBrowser::TitleChanged { page: o, doc: 0, title: "fin".into() });
@@ -781,7 +781,7 @@ fn hostile_main() -> ! {
         // lanza y contesta. Despues, una para una pagina ya cerrada y otra para un documento
         // retirado: contexto perdido, no silencio (el renderer se quedaria esperando siempre).
         "gl_sin_respuesta" => {
-            use rsm_webgl::gl::remote::Request;
+            use sillar_webgl::gl::remote::Request;
             // Lo que va llegando: la otra pagina (que abre la prueba en este renderer), su
             // documento, si ya se cerro la primera, y la respuesta de cada contexto.
             #[derive(Default)]
@@ -804,7 +804,7 @@ fn hostile_main() -> ! {
                 }
                 true
             };
-            let cmd = || rsm_protocol::Bytes(Request::Commands(Vec::new()).encode());
+            let cmd = || sillar_protocol::Bytes(Request::Commands(Vec::new()).encode());
             let mut s = Seen::default();
             send(&ToBrowser::Gl { page, doc, ctx: 1, data: cmd() });
             while !s.replies.contains_key(&1) && step(&mut s) {}
@@ -813,7 +813,7 @@ fn hostile_main() -> ! {
             while !s.replies.contains_key(&2) && step(&mut s) {}
             send(&ToBrowser::Gl { page: s.other, doc: s.other_doc - 1, ctx: 3, data: cmd() });
             while !s.replies.contains_key(&3) && step(&mut s) {}
-            use rsm_webgl::gl::remote::Reply;
+            use sillar_webgl::gl::remote::Reply;
             let n = |c: u32| match s.replies.get(&c).map(|d| Reply::decode(d)) {
                 Some(Ok(Reply::Ok)) => "bien",
                 Some(Ok(Reply::Lost)) => "perdido",
@@ -828,9 +828,9 @@ fn hostile_main() -> ! {
         // Ordenes de WebGL vacias para un contexto: el cierre es cosa del navegador, no una
         // peticion. Se contesta contexto perdido y el proceso de GPU no se queda debiendo nada.
         "gl_vacio" => {
-            use rsm_webgl::gl::remote::{Reply, Request};
+            use sillar_webgl::gl::remote::{Reply, Request};
             let ask = |ctx: u32, data: Vec<u8>| -> &'static str {
-                send(&ToBrowser::Gl { page, doc, ctx, data: rsm_protocol::Bytes(data) });
+                send(&ToBrowser::Gl { page, doc, ctx, data: sillar_protocol::Bytes(data) });
                 loop {
                     let Ok(b) = chan.recv() else { return "ninguna" };
                     if let Ok(ToRenderer::Gl { ctx: c, data }) = ToRenderer::decode(&b)
@@ -855,7 +855,7 @@ fn hostile_main() -> ! {
         // final una normal.
         "javascript" => {
             let code = || "javascript:alert(1)".to_string();
-            let navigate = |url: String, disposition: rsm_protocol::Disposition| ToBrowser::Navigate {
+            let navigate = |url: String, disposition: sillar_protocol::Disposition| ToBrowser::Navigate {
                 page,
                 doc,
                 url,
@@ -870,7 +870,7 @@ fn hostile_main() -> ! {
                 referrer_policy: ReferrerPolicy::Default,
                 form: false,
             };
-            let other = |window: Option<rsm_protocol::WindowRef>, name: &str| ToBrowser::NavigateFrame {
+            let other = |window: Option<sillar_protocol::WindowRef>, name: &str| ToBrowser::NavigateFrame {
                 page,
                 doc,
                 window,
@@ -887,13 +887,13 @@ fn hostile_main() -> ! {
                 opener: true,
                 referrer_policy: ReferrerPolicy::Default,
             };
-            send(&navigate(code(), rsm_protocol::Disposition::CurrentTab));
-            send(&navigate(code(), rsm_protocol::Disposition::NewForegroundTab));
-            send(&other(Some(rsm_protocol::WindowRef::Top {}), ""));
+            send(&navigate(code(), sillar_protocol::Disposition::CurrentTab));
+            send(&navigate(code(), sillar_protocol::Disposition::NewForegroundTab));
+            send(&other(Some(sillar_protocol::WindowRef::Top {}), ""));
             send(&other(None, "_top"));
             send(&other(None, "_blank"));
             send(&other(None, "nombrada"));
-            let open = rsm_protocol::WindowOp::Open {
+            let open = sillar_protocol::WindowOp::Open {
                 key: 1,
                 url: code(),
                 name: String::new(),
@@ -903,10 +903,10 @@ fn hostile_main() -> ! {
                 user_gesture: true,
             };
             send(&ToBrowser::Window { page, doc, op: open });
-            send(&navigate(format!("{url}centinela"), rsm_protocol::Disposition::CurrentTab));
+            send(&navigate(format!("{url}centinela"), sillar_protocol::Disposition::CurrentTab));
         }
         "retirado" => {
-            use rsm_protocol::StorageOp;
+            use sillar_protocol::StorageOp;
             let set = |page: u32, doc: u64, request: u32, key: &str| ToBrowser::Storage {
                 page,
                 doc,
@@ -937,7 +937,7 @@ fn hostile_main() -> ! {
                     let mut m = fetch(page, doc, request, &format!("{url}{path}"), vec![]);
                     if let ToBrowser::Fetch { body, method, keepalive, .. } = &mut m {
                         if size > 0 {
-                            *body = Some(rsm_protocol::Bytes(vec![b'x'; size]));
+                            *body = Some(sillar_protocol::Bytes(vec![b'x'; size]));
                             *method = "POST".into();
                         }
                         *keepalive = ka;
@@ -999,7 +999,7 @@ fn hostile_main() -> ! {
             }
         }
         // Cada documento nuevo de la pagina: 16 peticiones con `keepalive` del anterior a un servidor
-        // que no contesta (`RSM_PUERTO2`).
+        // que no contesta (`SILLAR_PUERTO2`).
         "retenido" => {
             let mut old = doc;
             while let Ok(b) = chan.recv() {
@@ -1016,7 +1016,7 @@ fn hostile_main() -> ! {
             }
         }
         // CSP `connect-src` en el navegador: redirecciones abiertas del propio origen hacia otro
-        // servidor (`RSM_PUERTO2`) en `no-cors`, como baliza y, tras navegar, desde el documento
+        // servidor (`SILLAR_PUERTO2`) en `no-cors`, como baliza y, tras navegar, desde el documento
         // retirado; y una peticion directa que el renderer manda sin sus listas (miente).
         "csp_redir" => {
             let target = format!("http://127.0.0.1:{port2}");
@@ -1032,7 +1032,7 @@ fn hostile_main() -> ! {
                     *csp_src = lists;
                     if keepalive {
                         *method = "POST".into();
-                        *body = Some(rsm_protocol::Bytes(b"x".to_vec()));
+                        *body = Some(sillar_protocol::Bytes(b"x".to_vec()));
                     }
                 }
                 m
@@ -1183,13 +1183,13 @@ fn hostile_main() -> ! {
                 method: "POST".into(),
                 upload: None,
                 files: Vec::new(),
-                body: Some(rsm_protocol::Bytes(b"a=1".to_vec())),
+                body: Some(sillar_protocol::Bytes(b"a=1".to_vec())),
                 content_type: Some("application/x-www-form-urlencoded".into()),
-                disposition: rsm_protocol::Disposition::CurrentTab,
+                disposition: sillar_protocol::Disposition::CurrentTab,
                 user_gesture: false,
                 replace: false,
                 form,
-                referrer_policy: rsm_protocol::ReferrerPolicy::Default,
+                referrer_policy: sillar_protocol::ReferrerPolicy::Default,
             };
             send(&nav(format!("{target}/directo"), true));
             send(&nav(format!("{base}redir?a={target}/salto"), true));
@@ -1214,13 +1214,13 @@ fn hostile_main() -> ! {
                     method: method.into(),
                     upload: None,
                     files: Vec::new(),
-                    body: (method == "POST").then(|| rsm_protocol::Bytes(b"a=1".to_vec())),
+                    body: (method == "POST").then(|| sillar_protocol::Bytes(b"a=1".to_vec())),
                     content_type: None,
                     disposition,
                     user_gesture: false,
                     replace: false,
                     form,
-                    referrer_policy: rsm_protocol::ReferrerPolicy::Default,
+                    referrer_policy: sillar_protocol::ReferrerPolicy::Default,
                 })
             };
             let window = |name: &str, to: String, opener: bool| {
@@ -1233,16 +1233,16 @@ fn hostile_main() -> ! {
                     method: "POST".into(),
                     upload: None,
                     files: Vec::new(),
-                    body: Some(rsm_protocol::Bytes(b"a=1".to_vec())),
+                    body: Some(sillar_protocol::Bytes(b"a=1".to_vec())),
                     content_type: None,
                     user_gesture: false,
                     replace: false,
                     form: true,
                     opener,
-                    referrer_policy: rsm_protocol::ReferrerPolicy::Default,
+                    referrer_policy: sillar_protocol::ReferrerPolicy::Default,
                 })
             };
-            use rsm_protocol::Disposition::{CurrentTab, NewForegroundTab};
+            use sillar_protocol::Disposition::{CurrentTab, NewForegroundTab};
             meta("form-action 'self'");
             nav(format!("{target}/directo"), "GET", true, CurrentTab);
             nav(format!("{target}/post"), "POST", true, CurrentTab);
@@ -1294,7 +1294,7 @@ fn hostile_main() -> ! {
         // Pide sin pasar por sus APIs cookies, `localStorage`, IndexedDB y Cache, y cuenta lo que
         // le llega. El ultimo en pedirse es `localStorage`: su respuesta cierra la cuenta.
         "pide_datos" => {
-            use rsm_protocol::{Bytes, StorageOp};
+            use sillar_protocol::{Bytes, StorageOp};
             send(&report(format!("contexto {handed}")));
             let storage = |request, op| ToBrowser::Storage { page, doc, request, op };
             send(&ToBrowser::GetCookies { page, doc, request: 1 });
@@ -1335,7 +1335,7 @@ fn hostile_main() -> ! {
         }
         // Pide un lock y consulta los que hay sin pasar por `navigator.locks`.
         "pide_locks" => {
-            use rsm_protocol::LockOp;
+            use sillar_protocol::LockOp;
             let locks = |op| ToBrowser::Locks { page, doc, ctx: 0, op };
             send(&locks(LockOp::Request { id: 1, name: "l".into(), exclusive: true, if_available: false, steal: false }));
             send(&locks(LockOp::Query { id: 2 }));
@@ -1393,7 +1393,7 @@ fn hostile_main() -> ! {
             send(&open(2, "ws://publico.invalid/x"));
             send(&open(3, "ftp://127.0.0.1/x"));
             // Ordenes sobre conexiones que no existen: se ignoran.
-            send(&ToBrowser::WsSend { page, doc, socket: 99, binary: false, data: rsm_protocol::Bytes(b"x".to_vec()) });
+            send(&ToBrowser::WsSend { page, doc, socket: 99, binary: false, data: sillar_protocol::Bytes(b"x".to_vec()) });
             send(&ToBrowser::WsClose { page, doc, socket: 98, code: None, reason: String::new() });
             let mut closed = 0;
             let mut sent_text = false;
@@ -1404,7 +1404,7 @@ fn hostile_main() -> ! {
                         send(&report(format!("abierto {socket} {protocol}")));
                         if !sent_text {
                             sent_text = true;
-                            send(&ToBrowser::WsSend { page, doc, socket, binary: false, data: rsm_protocol::Bytes(b"hola".to_vec()) });
+                            send(&ToBrowser::WsSend { page, doc, socket, binary: false, data: sillar_protocol::Bytes(b"hola".to_vec()) });
                         }
                     }
                     Ok(ToRenderer::WsMessage { socket, binary, data, .. }) => {
@@ -1429,7 +1429,7 @@ fn hostile_main() -> ! {
             send(&fetch(page, doc, 2, &format!("http://127.0.0.1:{port2}/secreto"), headers));
             send(&fetch(page, doc, 3, &format!("http://127.0.0.1:{port2}/dato.txt"), vec![]));
             // Escribir en el portapapeles sin orden del navegador.
-            let data = rsm_protocol::ClipboardData { text: Some("malicioso".into()), ..Default::default() };
+            let data = sillar_protocol::ClipboardData { text: Some("malicioso".into()), ..Default::default() };
             send(&ToBrowser::ClipboardWrite { page, doc, command_id: 1, request: 0, data });
             let mut done = 0;
             while done < 3 {
@@ -1584,7 +1584,7 @@ fn hostile(scenario: &str, extra: Vec<(OsString, OsString)>) -> (Processes, u32,
 
 fn hostile_with(scenario: &str, extra: Vec<(OsString, OsString)>, tweak: impl FnOnce(&mut HostConfig)) -> (Processes, u32, NetContext) {
     let (port, _) = server();
-    let mut env = vec![("RSM_HOSTIL".into(), scenario.into())];
+    let mut env = vec![("SILLAR_HOSTIL".into(), scenario.into())];
     env.extend(extra);
     let net = net();
     let mut p = processes_with("hostile_child_entry", env, tweak);
@@ -1803,7 +1803,7 @@ fn video_requests_wait_for_the_gpu_without_killing_the_renderer() {
 fn every_gl_message_gets_an_answer() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "gl_sin_respuesta".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "gl_sin_respuesta".into())]);
     let (first, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     // La primera respuesta llega con el proceso de GPU ya lanzado (o sin el, si no hay GPU).
     let end = Instant::now() + Duration::from_secs(240);
@@ -1834,7 +1834,7 @@ fn every_gl_message_gets_an_answer() {
 fn empty_gl_orders_do_not_kill_the_gpu() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "gl_vacio".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "gl_vacio".into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     let end = Instant::now() + Duration::from_secs(240);
     while Instant::now() < end && !p.console(page).iter().any(|l| l.contains("terminado")) {
@@ -1861,7 +1861,7 @@ fn empty_gl_orders_do_not_kill_the_gpu() {
 fn audio_outputs_do_not_outlive_freezing_or_navigation() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "audio_sin_cerrar".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "audio_sin_cerrar".into())]);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, _) = load(&mut p, &net, &url);
     let wait = |p: &mut Processes, n: usize| {
@@ -1916,7 +1916,7 @@ fn a_page_that_never_answers_freeze_opens_nothing() {
     let (port, _) = server();
     let net = net();
     let cfg = |c: &mut HostConfig| c.freeze_timeout = Duration::from_millis(500);
-    let mut p = processes_with("hostile_child_entry", vec![("RSM_HOSTIL".into(), "sin_contestar".into())], cfg);
+    let mut p = processes_with("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "sin_contestar".into())], cfg);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     p.freeze(page);
     let evs = pump_until(&mut p, Duration::from_secs(30), |e| matches!(e, PageEvent::Frozen { .. }));
@@ -1932,7 +1932,7 @@ fn a_page_that_never_answers_freeze_opens_nothing() {
 fn thawing_with_the_answer_in_flight_leaves_the_page_normal() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "descongelar_en_vuelo".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "descongelar_en_vuelo".into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     p.freeze(page);
     p.thaw(page);
@@ -1952,7 +1952,7 @@ fn media_on_a_frozen_page_is_a_violation() {
     let (port, _) = server();
     let net = net();
     for scenario in ["audio_tras_congelar", "mse_tras_congelar", "play_tras_congelar", "audio_sin_play", "mse_sin_play", "marco_tras_congelar"] {
-        let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), scenario.into())]);
+        let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), scenario.into())]);
         let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
         p.freeze(page);
         let evs = pump_until(&mut p, Duration::from_secs(30), |e| matches!(e, PageEvent::Frozen { .. }));
@@ -1973,7 +1973,7 @@ fn media_on_a_frozen_page_is_a_violation() {
 fn javascript_urls_never_become_navigations() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "javascript".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "javascript".into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     // La ultima que manda es una normal: al llegar, las anteriores ya estan decididas.
     let evs = pump_until(&mut p, Duration::from_secs(30), |e| matches!(e, PageEvent::Navigate { .. }));
@@ -1993,7 +1993,7 @@ fn javascript_urls_never_become_navigations() {
 fn audio_outputs_are_per_page() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "audio_sin_cerrar".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "audio_sin_cerrar".into())]);
     let url = format!("http://127.0.0.1:{port}/");
     let (first, _) = load(&mut p, &net, &url);
     let end = Instant::now() + Duration::from_secs(30);
@@ -2019,7 +2019,7 @@ fn retired_document_writes_with_its_own_origin() {
     let (port1, log1) = server();
     let (port2, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "retirado".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "retirado".into())]);
     let (page, old) = load(&mut p, &net, &format!("http://127.0.0.1:{port1}/"));
     // Mismo sitio (y proceso), otro origen: la misma pagina recibe el documento nuevo.
     let (head, body, _) = net.client.fetch(Request::navigate(Url::parse(&format!("http://127.0.0.1:{port2}/")).unwrap())).collect().unwrap();
@@ -2027,8 +2027,8 @@ fn retired_document_writes_with_its_own_origin() {
     assert!(p.document_data(page, new, &body));
     p.document_end(page, new, None);
     let stored = |origin: &str, key: &str| {
-        let r = net.storage.apply("http://127.0.0.1", origin, &rsm_protocol::StorageOp::Get { key: key.into() });
-        matches!(r, rsm_protocol::StorageResult::Value { value: Some(_) })
+        let r = net.storage.apply("http://127.0.0.1", origin, &sillar_protocol::StorageOp::Get { key: key.into() });
+        matches!(r, sillar_protocol::StorageResult::Value { value: Some(_) })
     };
     let (o1, o2) = (format!("http://127.0.0.1:{port1}"), format!("http://127.0.0.1:{port2}"));
     let end = Instant::now() + Duration::from_secs(20);
@@ -2095,7 +2095,7 @@ fn retired_document_writes_with_its_own_origin() {
 fn closed_page_sends_only_what_a_retired_document_may() {
     let (port, log) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "cerrada".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "cerrada".into())]);
     let (page, doc) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     // Arrancado ya: con el equipo cargado, un renderer aun arrancando no llegaba a ver el cierre
     // antes de que acabe su plazo (el de un renderer colgado) y no mandaba nada.
@@ -2116,8 +2116,8 @@ fn closed_page_sends_only_what_a_retired_document_may() {
         log.lock().unwrap().iter().filter_map(|l| l.lines().next()).collect::<Vec<_>>()
     );
     let origin = format!("http://127.0.0.1:{port}");
-    let r = net.storage.apply("http://127.0.0.1", &origin, &rsm_protocol::StorageOp::Get { key: "cerrada".into() });
-    assert!(matches!(r, rsm_protocol::StorageResult::Value { value: Some(_) }), "{r:?}");
+    let r = net.storage.apply("http://127.0.0.1", &origin, &sillar_protocol::StorageOp::Get { key: "cerrada".into() });
+    assert!(matches!(r, sillar_protocol::StorageResult::Value { value: Some(_) }), "{r:?}");
     assert!(!asked("/no-cerrada"));
     assert!(p.violations.is_empty(), "{:?}", p.violations);
     // Otro renderer escribe en nombre de la pagina cerrada.
@@ -2139,7 +2139,7 @@ fn closed_page_sends_only_what_a_retired_document_may() {
 fn a_closed_page_still_writes_after_a_long_stall() {
     let (port, log) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "cerrada".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "cerrada".into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     wait_started(&mut p, page);
     p.close_page(page);
@@ -2169,7 +2169,7 @@ fn closing_incognito_forgets_its_closed_pages_and_renderers() {
     let (port, log) = server();
     let net = net();
     assert!(net.incognito);
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "cerrada".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "cerrada".into())]);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, _) = load(&mut p, &net, &url);
     let old: Vec<u32> = p.memory_report().iter().map(|r| r.pid).collect();
@@ -2194,7 +2194,7 @@ fn closing_incognito_forgets_its_closed_pages_and_renderers() {
 fn clearing_data_forgets_what_closed_pages_could_send() {
     let (port, log) = server();
     let net = net();
-    let env = vec![("RSM_HOSTIL".into(), "cerrada".into()), ("RSM_CERRADA_FIN".into(), "1".into())];
+    let env = vec![("SILLAR_HOSTIL".into(), "cerrada".into()), ("SILLAR_CERRADA_FIN".into(), "1".into())];
     let mut p = processes("hostile_child_entry", env);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, _) = load(&mut p, &net, &url);
@@ -2336,7 +2336,7 @@ fn reused_request_numbers_do_not_mix_surviving_and_new_fetches() {
         }
     });
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "reuso".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "reuso".into())]);
     let url = format!("http://127.0.0.1:{port}/");
     // El documento: sin cuerpo (la ruta vacia).
     let (page, _) = load(&mut p, &net, &url);
@@ -2382,7 +2382,7 @@ fn reused_request_numbers_do_not_mix_surviving_and_new_fetches() {
 fn before_unload_needs_activation_the_browser_saw() {
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "salida".into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "salida".into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
     // Hasta que el navegador sepa de sus oyentes (el aviso va detras). No vale el «hostil: listo»
     // del arranque, que va antes: con el equipo cargado, la prueba seguia sin ellos.
@@ -2395,7 +2395,7 @@ fn before_unload_needs_activation_the_browser_saw() {
     // Sin entrada: ni se espera.
     assert!(!p.before_unload(page));
     // Con entrada en su documento: se espera y se pregunta.
-    p.input(page, InputEvent::MouseDown { button: rsm_protocol::MouseButton::Left, x: 5, y: 5, clicks: 1, mods: Default::default() });
+    p.input(page, InputEvent::MouseDown { button: sillar_protocol::MouseButton::Left, x: 5, y: 5, clicks: 1, mods: Default::default() });
     for _ in 0..2 {
         assert!(p.before_unload(page));
         let evs = pump_until(&mut p, Duration::from_secs(20), |e| matches!(e, PageEvent::BeforeUnload { .. }));
@@ -2415,7 +2415,7 @@ fn connect_src_blocks_redirects_before_connecting() {
     let (target, target_log) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "csp_redir".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "csp_redir".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let url = format!("http://127.0.0.1:{port}/csp");
     let (page, _) = load(&mut p, &net, &url);
     let end = Instant::now() + Duration::from_secs(20);
@@ -2450,7 +2450,7 @@ fn workers_have_their_own_csp_in_the_browser() {
     let (target, target_log) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "csp_workers".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "csp_workers".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/csp"));
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end && !p.console(page).iter().any(|l| l.contains("workers")) {
@@ -2472,7 +2472,8 @@ fn workers_do_not_take_the_csp_of_a_redirect_to_another_origin() {
     let (target, target_log) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "csp_workers_redir".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p =
+        processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "csp_workers_redir".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/csp"));
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end && !p.console(page).iter().any(|l| l.contains("redir ")) {
@@ -2493,7 +2494,7 @@ fn report_only_csp_never_blocks_in_the_browser() {
     let (target, target_log) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "csp_ro".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "csp_ro".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/csp-ro"));
     let asked = |path: &str| target_log.lock().unwrap().iter().any(|l| l.starts_with(&format!("GET {path} ")));
     let end = Instant::now() + Duration::from_secs(20);
@@ -2513,9 +2514,9 @@ fn form_action_in_the_browser() {
     let (target, _) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "csp_form".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "csp_form".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/csp-form"));
-    let mut navs: Vec<Box<rsmium::host::PageNavigation>> = Vec::new();
+    let mut navs: Vec<Box<sillar::host::PageNavigation>> = Vec::new();
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end && !navs.iter().any(|n| n.url.path() == "/enlace") {
         for e in pump_until(&mut p, Duration::from_millis(100), |_| false) {
@@ -2542,7 +2543,7 @@ fn form_action_of_a_meta_policy_in_the_browser() {
     let (target, _) = server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "meta_form".into()), ("RSM_PUERTO2".into(), target.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "meta_form".into()), ("SILLAR_PUERTO2".into(), target.to_string().into())]);
     let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/meta-form"));
     let mut out = Vec::new();
     let end = Instant::now() + Duration::from_secs(20);
@@ -2603,7 +2604,7 @@ fn retired_keepalive_that_does_not_fit_waits_its_turn() {
     });
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "retenido".into()), ("RSM_PUERTO2".into(), hang.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "retenido".into()), ("SILLAR_PUERTO2".into(), hang.to_string().into())]);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, _) = load(&mut p, &net, &url);
     let (head, body, _) = net.client.fetch(Request::navigate(Url::parse(&url).unwrap())).collect().unwrap();
@@ -2632,7 +2633,7 @@ fn retired_keepalive_cannot_starve_the_profile() {
     let (hang, held) = hanging_server();
     let (port, _) = server();
     let net = net();
-    let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "retenido".into()), ("RSM_PUERTO2".into(), hang.to_string().into())]);
+    let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "retenido".into()), ("SILLAR_PUERTO2".into(), hang.to_string().into())]);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, _) = load(&mut p, &net, &url);
     for _ in 0..6 {
@@ -2779,22 +2780,22 @@ fn a_retiring_renderer_without_cpu_is_given_up_to_the_cap() {
 /// de IndexedDB, sin sentido, le cuestan la expulsion).
 #[test]
 fn a_renderer_asking_for_a_blocked_sites_data_gets_nothing() {
-    use rsm_net::cookies::{CookieContext, SameSiteContext};
-    use rsm_protocol::{StorageOp, StorageResult};
+    use sillar_net::cookies::{CookieContext, SameSiteContext};
+    use sillar_protocol::{StorageOp, StorageResult};
     for blocked in [true, false] {
         let (port, _) = server();
         let net = net();
         let origin = format!("http://127.0.0.1:{port}");
         let url = Url::parse(&format!("{origin}/")).unwrap();
-        let top = rsm_url::Site::from_url(&url);
+        let top = sillar_url::Site::from_url(&url);
         let cc = CookieContext { url: &url, top_level_site: &top, same_site: SameSiteContext::SameSite, http_api: true, storage_access: false };
         assert!(net.client.cookies().set_from_script(&cc, "antes=1"));
         let stored = |net: &NetContext, key: &str| net.storage.apply("http://127.0.0.1", &origin, &StorageOp::Get { key: key.into() });
         net.storage.apply("http://127.0.0.1", &origin, &StorageOp::Set { key: "antes".into(), value: "1".into() });
         if blocked {
-            net.client.cookies().set_site_rule("127.0.0.1", Some(rsm_net::cookies::SiteRule::Block));
+            net.client.cookies().set_site_rule("127.0.0.1", Some(sillar_net::cookies::SiteRule::Block));
         }
-        let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "pide_datos".into())]);
+        let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "pide_datos".into())]);
         let (page, _) = load(&mut p, &net, url.as_str());
         let end = Instant::now() + Duration::from_secs(300);
         let mut evs = Vec::new();
@@ -2829,9 +2830,9 @@ fn a_renderer_asking_for_a_blocked_sites_locks_gets_none() {
         let (port, _) = server();
         let net = net();
         if blocked {
-            net.client.cookies().set_site_rule("127.0.0.1", Some(rsm_net::cookies::SiteRule::Block));
+            net.client.cookies().set_site_rule("127.0.0.1", Some(sillar_net::cookies::SiteRule::Block));
         }
-        let mut p = processes("hostile_child_entry", vec![("RSM_HOSTIL".into(), "pide_locks".into())]);
+        let mut p = processes("hostile_child_entry", vec![("SILLAR_HOSTIL".into(), "pide_locks".into())]);
         let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
         // El tope solo protege contra un cuelgue de la prueba.
         let end = Instant::now() + Duration::from_secs(300);
@@ -2863,7 +2864,7 @@ fn renderer_over_memory_limit_is_killed() {
     let net = net();
     let cfg = HostConfig {
         launch_args: ["hostile_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
-        launch_env: vec![("RSM_HOSTIL".into(), "memoria".into())],
+        launch_env: vec![("SILLAR_HOSTIL".into(), "memoria".into())],
         soft_memory_limit: 128 << 20,
         gpu: gpu_on(),
         ..HostConfig::default()
@@ -2933,10 +2934,11 @@ fn ws_server() -> (u16, Arc<Mutex<Vec<String>>>) {
                 let head = String::from_utf8_lossy(&buf).to_string();
                 log.lock().unwrap().push(head.clone());
                 let key = head.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap_or("").trim().to_string();
-                let digest = rsm_sys::crypto::hash(rsm_sys::crypto::HashAlg::Sha1, format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()).unwrap();
+                let digest =
+                    sillar_sys::crypto::hash(sillar_sys::crypto::HashAlg::Sha1, format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()).unwrap();
                 let reply = format!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\nSec-WebSocket-Protocol: chat\r\n\r\n",
-                    rsm_codec::base64::encode(&digest)
+                    sillar_codec::base64::encode(&digest)
                 );
                 if s.write_all(reply.as_bytes()).is_err() {
                     return;
@@ -3004,7 +3006,7 @@ fn ws_server() -> (u16, Arc<Mutex<Vec<String>>>) {
 #[test]
 fn websockets_are_opened_by_the_browser_and_mediated() {
     let (wsport, wslog) = ws_server();
-    let (mut p, page, _) = hostile("sockets", vec![("RSM_PUERTO2".into(), wsport.to_string().into())]);
+    let (mut p, page, _) = hostile("sockets", vec![("SILLAR_PUERTO2".into(), wsport.to_string().into())]);
     let end = Instant::now() + Duration::from_secs(30);
     while Instant::now() < end && !p.console(page).iter().any(|l| l.contains("terminado")) {
         pump_until(&mut p, Duration::from_millis(300), |_| false);
@@ -3107,7 +3109,7 @@ fn hostile_websocket_orders_are_killed() {
             held.push(s);
         }
     });
-    let v = expect_killed_with("ws_duplicado", vec![("RSM_PUERTO2".into(), port.to_string().into())], |_| {});
+    let v = expect_killed_with("ws_duplicado", vec![("SILLAR_PUERTO2".into(), port.to_string().into())], |_| {});
     assert!(v[0].contains("repetido"), "{v:?}");
     let v = expect_killed("ws_ajeno");
     assert!(v[0].contains("documento"), "{v:?}");
@@ -3116,7 +3118,7 @@ fn hostile_websocket_orders_are_killed() {
 #[test]
 fn hostile_requests_are_mediated() {
     let (port2, log2) = server();
-    let (mut p, page, _) = hostile("peticiones", vec![("RSM_PUERTO2".into(), port2.to_string().into())]);
+    let (mut p, page, _) = hostile("peticiones", vec![("SILLAR_PUERTO2".into(), port2.to_string().into())]);
     let mut clip = false;
     let end = Instant::now() + Duration::from_secs(30);
     while Instant::now() < end && !p.console(page).iter().any(|l| l.contains("terminado")) {
@@ -3302,7 +3304,7 @@ fn cancelled_fetches_count_until_their_threads_end() {
     let client = Client::new(Config { incognito: true, max_workers: 4, response_timeout: long, read_timeout: long, ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
-    let env = vec![("RSM_HOSTIL".into(), "pedir_y_cancelar".into())];
+    let env = vec![("SILLAR_HOSTIL".into(), "pedir_y_cancelar".into())];
     let mut p = processes_with("hostile_child_entry", env, |c| {
         // Lo que se mide son los hilos, no la inundacion de mensajes.
         c.max_pending = 1 << 20;
@@ -3456,7 +3458,7 @@ fn volver_a_una_pestana_o_a_una_pagina_guardada() {
 fn un_fotograma_tardio_no_devuelve_a_la_vista_un_documento_retirado() {
     let (port, _) = server();
     let net = net();
-    let env = vec![("RSM_HOSTIL".into(), "fotograma_tardio".into())];
+    let env = vec![("SILLAR_HOSTIL".into(), "fotograma_tardio".into())];
     let mut p = processes_with("hostile_child_entry", env, |c| c.first_paint_hold = Duration::ZERO);
     let url = format!("http://127.0.0.1:{port}/");
     let (page, first) = load(&mut p, &net, &url);
@@ -3511,7 +3513,7 @@ fn holding_server() -> (u16, std::sync::mpsc::Sender<()>) {
 }
 
 /// Carga en `page` un documento que se titula `name` y, con cada tecla, `name` y la tecla.
-fn show(p: &mut Processes, page: u32, head: &rsm_net::ResponseHead, name: &str, then: &str) -> u64 {
+fn show(p: &mut Processes, page: u32, head: &sillar_net::ResponseHead, name: &str, then: &str) -> u64 {
     let body = format!(
         "<!DOCTYPE html><body>{name}<script>onkeydown = e => document.title = '{name} ' + e.key; onbeforeunload = () => 1; document.title = '{name}'; {then}</script>"
     );
@@ -3532,8 +3534,8 @@ fn seen(p: &mut Processes, page: u32, doc: u64) -> Vec<PageEvent> {
     evs
 }
 
-fn key(key: u16) -> rsm_protocol::InputEvent {
-    rsm_protocol::InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: rsm_protocol::Modifiers::default(), ask: 0 }
+fn key(key: u16) -> sillar_protocol::InputEvent {
+    sillar_protocol::InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: sillar_protocol::Modifiers::default(), ask: 0 }
 }
 
 fn titled(what: &'static str) -> impl Fn(&PageEvent) -> bool {
@@ -3767,7 +3769,7 @@ fn h2_server(size: usize) -> (u16, Arc<AtomicUsize>, std::sync::mpsc::Sender<()>
 fn an_unread_http2_body_stops_its_server() {
     const SIZE: usize = 32 << 20;
     let (port, written, release) = h2_server(SIZE);
-    rsm_net::test_h2c_port(port);
+    sillar_net::test_h2c_port(port);
     let mut p = processes("engine_child_entry", vec![]);
     let (page, _) = load(&mut p, &net(), &format!("http://127.0.0.1:{port}/"));
     pump_until(&mut p, Duration::from_secs(60), titled("parado"));

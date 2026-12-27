@@ -2,7 +2,7 @@
 
 use crate::Error;
 use crate::object::Pdf;
-use rsm_gfx::Image;
+use sillar_gfx::Image;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::{Arc, Weak};

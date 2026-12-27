@@ -1,7 +1,7 @@
 //! Comportamiento del grafo, API y entradas hostiles (sin referencias externas).
 #![forbid(unsafe_code)]
 
-use rsm_webaudio::*;
+use sillar_webaudio::*;
 use std::sync::Arc;
 
 const SR: f32 = 44100.0;

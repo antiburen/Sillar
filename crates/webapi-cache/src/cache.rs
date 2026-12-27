@@ -1,9 +1,9 @@
 //! Cache Storage en la ventana: `caches`, `CacheStorage` y `Cache`.
 //!
 //! La API esta en JavaScript (`cache.js`) y se instala la primera vez que se toca uno de sus
-//! nombres, solo en un contexto seguro. Los datos viven en el proceso navegador (`rsm-cache`), con
+//! nombres, solo en un contexto seguro. Los datos viven en el proceso navegador (`sillar-cache`), con
 //! el que se habla con mensajes asincronos ([`crate::host::Host::cache_send`] y [`receive`]): cada
-//! llamada es un elemento de `rsm_idb::tlv` con el formato de `rsm-cache-wire`, y la particion la
+//! llamada es un elemento de `sillar_idb::tlv` con el formato de `sillar-cache-wire`, y la particion la
 //! pone el navegador, no la pagina. Este modulo da al JavaScript lo que no puede hacer solo: leer
 //! y crear `Request` y `Response` por dentro, construir las llamadas comprobando los limites del
 //! formato (lo que no cabe se rechaza aqui: el navegador expulsa al renderer que se los salta) y
@@ -23,13 +23,13 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
-use rsm_cache_wire::{
+use sillar_cache_wire::{
     BatchOp, Call, Failure, HIDDEN_PREFIX, Headers, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, MAX_BATCH, MAX_BODY, MAX_CALL, MAX_HANDLES,
     MAX_HEADER_BYTES, MAX_HEADERS, MAX_IN_FLIGHT, MAX_METHOD, MAX_NAME, MAX_STATUS_TEXT, MAX_URL, Mode, Options, Outcome, Reply, Request, Response,
     ResponseType, Target,
 };
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_js::{Runtime, Value};
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_js::{Runtime, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
@@ -126,7 +126,7 @@ fn state_if(cx: &Cx) -> Option<&State> {
 
 /// Las interfaces y los accesores `caches` y `navigator.storage`, todos perezosos y solo en un
 /// contexto seguro.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if !crate::page::secure_context(cx) {
         return Ok(());
@@ -143,25 +143,25 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
              dp(p, 'caches', gopd({ get caches() { return install().caches; } }, 'caches'));\
              const nav = g.navigator, np = nav !== null && typeof nav === 'object' ? Object.getPrototypeOf(nav) : null;\
              if (np !== null) dp(np, 'storage', gopd({ get storage() { install(); return read(np, 'storage', this); } }, 'storage')); })",
-            "rsm:cache-boot",
+            "sillar:cache-boot",
         )
         .map_err(|e| cx.jerr(e))?;
     call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
         ensure(cx, rt)?;
         Ok(cx.misc(rt, "cacheClasses"))
     })
 }
 
-type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>;
+type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &sillar_js::CallInfo) -> Res<Value>>;
 
 /// Evalua `cache.js` y le da las primitivas.
 fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if state(cx).installed.replace(true) {
         return Ok(());
     }
-    rsm_webapi_core::deferred::loaded(cx, "cache");
-    let init = rt.eval_internal(include_str!("cache.js"), "rsm:cache").map_err(|e| cx.jerr(e))?;
+    sillar_webapi_core::deferred::loaded(cx, "cache");
+    let init = rt.eval_internal(include_str!("cache.js"), "sillar:cache").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
     let fns: Vec<(&str, u32, Native)> = vec![
@@ -248,13 +248,13 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     for (name, arity, f) in fns {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
     let classes = get(cx, rt, api, "classes")?;
-    rsm_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
     cx.set_misc(rt, "cacheClasses", classes);
     for (k, name) in [("receive", "cacheReceive"), ("broken", "cacheBroken")] {
         let v = get(cx, rt, api, k)?;
@@ -287,7 +287,7 @@ fn cache_name(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Vec<u16>> {
 }
 
 /// `open`, `has` y `delete` de `CacheStorage`: `(id, nombre)`.
-fn storage_call(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo, which: u8) -> Res<Value> {
+fn storage_call(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo, which: u8) -> Res<Value> {
     let id = id_of(cx, rt, call.arg(0))?;
     let name = cache_name(cx, rt, call.arg(1))?;
     let c = match which {
@@ -358,7 +358,7 @@ fn wire_request(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Request>> {
 }
 
 /// `respInfo(respuesta)`: `[estado, cuerpo inservible, Vary con *, tipo, sin cuerpo]`.
-fn resp_info(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn resp_info(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let Some(p) = crate::fetchobj::response_parts(cx, rt, call.arg(0))? else { return Err(cx.type_error(rt, "Illegal invocation")) };
     let all = p.headers.iter().chain(&p.hidden);
     let vary_star =
@@ -367,7 +367,7 @@ fn resp_info(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Valu
     Ok(rt.array(&[Value::number(f64::from(p.status)), Value::boolean(p.unusable), Value::boolean(vary_star), ty, Value::boolean(p.null_body)])?)
 }
 
-fn parked(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn parked(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let marks = crate::fetchobj::response_parts(cx, rt, call.arg(0))?.map_or(Vec::new(), |p| p.marks);
     let promise = rt.create_promise();
     let root = rt.root(promise);
@@ -381,7 +381,7 @@ fn parked(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> 
 
 /// `query(id, manejador o -1, nombre de cache, peticion o null, ignoreSearch, ignoreMethod,
 /// ignoreVary, modo, saltar)`: `false` si la consulta no puede encontrar nada (no se envia).
-fn query(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn query(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let id = id_of(cx, rt, call.arg(0))?;
     let target = match call.arg(1).as_number() {
         Some(h) if h >= 0.0 => Target::Handle(id_of(cx, rt, call.arg(1))?),
@@ -465,7 +465,7 @@ fn hidden(kind: ResponseType, marks: &[String]) -> Option<Response> {
 
 /// `batch(id, manejador, operaciones)`: cada una `[0, peticion, respuesta, cuerpo]` (`put`) o
 /// `[1, peticion, ignoreSearch, ignoreMethod, ignoreVary]` (`delete`).
-fn batch(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn batch(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let id = id_of(cx, rt, call.arg(0))?;
     let handle = id_of(cx, rt, call.arg(1))?;
     let list = list_from(cx, rt, call.arg(2), MAX_BATCH + 1)?;
@@ -510,7 +510,7 @@ fn batch(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
 }
 
 /// El navegador puede leer la llamada sin pasarse de su memoria de estructura
-/// (`rsm_idb::tlv::MAX_DECODED`, que cuenta cada elemento).
+/// (`sillar_idb::tlv::MAX_DECODED`, que cuenta cada elemento).
 fn fits_decode(item: &Item) -> bool {
     fn count(i: &Item) -> usize {
         match i {
@@ -518,7 +518,7 @@ fn fits_decode(item: &Item) -> bool {
             _ => 1,
         }
     }
-    count(item).saturating_mul(std::mem::size_of::<Item>()) <= rsm_idb::tlv::MAX_DECODED
+    count(item).saturating_mul(std::mem::size_of::<Item>()) <= sillar_idb::tlv::MAX_DECODED
 }
 
 // ---- envio ----
@@ -550,7 +550,7 @@ pub fn set_in_flight_limit_for_tests(limit: Option<usize>) {
 }
 
 /// Final de cada tarea: lo que cabe sale hacia el navegador, en orden.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn after_task(cx: &Cx) {
     let Some(s) = state_if(cx) else { return };
     if s.broken.get() {
@@ -612,7 +612,7 @@ fn relay_send(cx: &Cx, s: &State) {
 }
 
 /// Llamadas del worker `ctx` (tramas completas o a medias): esperan su turno en la ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn relay_up(cx: &Cx, ctx: u32, data: Vec<u8>) {
     let s = state(cx);
     {
@@ -634,7 +634,7 @@ pub fn relay_up(cx: &Cx, ctx: u32, data: Vec<u8>) {
                 break;
             }
             let Some(body) = r.up.get(pos + 4..pos + 4 + n) else { break };
-            let Some(id) = rsm_cache_wire::peek_call_id(body) else {
+            let Some(id) = sillar_cache_wire::peek_call_id(body) else {
                 r.broken = true;
                 break;
             };
@@ -654,7 +654,7 @@ pub fn relay_up(cx: &Cx, ctx: u32, data: Vec<u8>) {
 
 /// Respuestas del navegador para el worker `ctx` (la ventana se las reenvia tal cual): se
 /// descuentan sus llamadas.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn relay_down(cx: &Cx, ctx: u32, mut data: &[u8]) {
     let Some(s) = state_if(cx) else { return };
     let mut relays = s.relays.borrow_mut();
@@ -673,12 +673,12 @@ pub fn relay_down(cx: &Cx, ctx: u32, mut data: &[u8]) {
         data = &data[k..];
         if r.head.len() == 4 {
             let n = u32::from_le_bytes([r.head[0], r.head[1], r.head[2], r.head[3]]) as usize;
-            if !(PEEK..=rsm_idb::tlv::MAX_FRAME).contains(&n) {
+            if !(PEEK..=sillar_idb::tlv::MAX_FRAME).contains(&n) {
                 r.broken = true;
             }
         } else if r.head.len() == 4 + PEEK {
             let n = u32::from_le_bytes([r.head[0], r.head[1], r.head[2], r.head[3]]) as usize;
-            let id = rsm_cache_wire::peek_reply_id(&r.head[4..]);
+            let id = sillar_cache_wire::peek_reply_id(&r.head[4..]);
             match id.and_then(|id| r.sent.iter().position(|x| x.id == Some(id))) {
                 Some(pos) => {
                     for x in r.sent.drain(..=pos) {
@@ -707,7 +707,7 @@ pub fn relay_down(cx: &Cx, ctx: u32, mut data: &[u8]) {
 }
 
 /// El worker `ctx` termino: su cuenta se suelta y el navegador cierra su corriente.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn relay_gone(cx: &Cx, ctx: u32) {
     let Some(s) = state_if(cx) else { return };
     let Some(r) = s.relays.borrow_mut().remove(&ctx) else { return };
@@ -724,7 +724,7 @@ pub fn relay_gone(cx: &Cx, ctx: u32) {
 
 /// El documento en blanco `cx` salio de su marco: lo que tenia en vuelo deja de contar y el
 /// navegador cierra su corriente.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn retired(cx: &Cx) {
     let Some(s) = state_if(cx) else { return };
     s.out.borrow_mut().clear();
@@ -766,7 +766,7 @@ fn unblock() {
 }
 
 /// Tiene llamadas sin respuesta (no puede entrar en la cache de ida y vuelta).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn busy(cx: &Cx) -> bool {
     state_if(cx).is_some_and(|s| s.sent.borrow().iter().any(|x| x.id.is_some()) || s.out.borrow().iter().any(|x| x.id.is_some()))
 }
@@ -774,7 +774,7 @@ pub fn busy(cx: &Cx) -> bool {
 // ---- respuestas ----
 
 /// Bytes de respuestas del navegador.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn receive(cx: &Cx, data: &[u8]) {
     let s = state(cx);
     if s.broken.get() {
@@ -990,14 +990,14 @@ mod tests {
     /// `fits_decode` acepta exactamente lo que el navegador decodifica con su presupuesto.
     #[test]
     fn fits_decode_igual_que_el_navegador() {
-        let max = rsm_idb::tlv::MAX_DECODED / std::mem::size_of::<Item>();
+        let max = sillar_idb::tlv::MAX_DECODED / std::mem::size_of::<Item>();
         for (n, ok) in [(max, true), (max + 1, false)] {
             // La lista y sus `n - 1` elementos: `n` en total.
             let it = Item::List(vec![Item::Null; n - 1]);
             let mut enc = Vec::new();
             it.encode(&mut enc);
             assert_eq!(fits_decode(&it), ok, "{n}");
-            assert_eq!(Item::decode_with_budget(&enc, rsm_idb::tlv::MAX_DECODED).is_some(), ok, "{n}");
+            assert_eq!(Item::decode_with_budget(&enc, sillar_idb::tlv::MAX_DECODED).is_some(), ok, "{n}");
         }
     }
 }

@@ -1,12 +1,12 @@
 //! Con un archivo tomado por otro (sin dejar ni leerlo) al arrancar.
 
 use super::super::*;
-use rsm_protocol::StorageOp;
+use sillar_protocol::StorageOp;
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rsm-perfil-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-perfil-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -282,7 +282,7 @@ fn borrar_datos_se_lleva_lo_de_antes_lo_nuevo_y_lo_apartado() {
     let mut p = Profile::open(&d);
     visit(&mut p, "https://b.example/");
     assert!(!p.save(), "queda pendiente");
-    let side = rsm_sys::replace::beside(&file);
+    let side = sillar_sys::replace::beside(&file);
     assert!(side.exists());
     p.clear_history_since(-1);
     assert!(p.save());

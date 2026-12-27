@@ -1,16 +1,16 @@
-# rsm-webapi-coord
+# sillar-webapi-coord
 
 Cross-tab coordination for scripts: `BroadcastChannel` and Web Locks (`navigator.locks`, only in secure
 contexts). The JavaScript API (`coord.js`) is installed on first use, like IndexedDB; message distribution and
-the lock queues are handled by the browser (`rsm_coord`), which is reached through `Host::coord_send` and
-answers with `CoordEvent`. The core (`rsm-webapi-core`) calls it through its hooks (`areas.rs`) and the
-`rsm-webapi` facade registers it.
+the lock queues are handled by the browser (`sillar_coord`), which is reached through `Host::coord_send` and
+answers with `CoordEvent`. The core (`sillar-webapi-core`) calls it through its hooks (`areas.rs`) and the
+`sillar-webapi` facade registers it.
 
 ## Allowed dependencies
-`rsm-js`, `rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-js`, `sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Public interface
-None for embedders: whatever is marked `#[doc(hidden)]` is internal to rsm-webapi.
+None for embedders: whatever is marked `#[doc(hidden)]` is internal to sillar-webapi.
 
 ## Security invariants
 - The scope (profile, partition and origin) is set by the browser from the document; the renderer only picks
@@ -22,5 +22,5 @@ None for embedders: whatever is marked `#[doc(hidden)]` is internal to rsm-webap
 - A document with open channels, locks or requests does not enter the back/forward cache.
 
 ## How to test
-`cargo test -p rsm-webapi --test coord`, `cargo test -p rsm-coord` and, with real processes,
-`cargo test -p rsmium --test coord`.
+`cargo test -p sillar-webapi --test coord`, `cargo test -p sillar-coord` and, with real processes,
+`cargo test -p sillar --test coord`.

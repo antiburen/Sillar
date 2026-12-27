@@ -3,8 +3,8 @@
 //! del presupuesto antes de reservarlo. Va en su propio binario, con una sola prueba: el asignador
 //! cuenta todos los hilos.
 #![forbid(unsafe_code)]
-use rsm_codecs::vorbis::{Error, Ident, MAX_SETUP_BYTES, Setup};
-use rsm_sys::alloc::{Counting, live, peak, reset_peak};
+use sillar_codecs::vorbis::{Error, Ident, MAX_SETUP_BYTES, Setup};
+use sillar_sys::alloc::{Counting, live, peak, reset_peak};
 
 #[global_allocator]
 static A: Counting = Counting;

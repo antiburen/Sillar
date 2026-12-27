@@ -3,8 +3,8 @@
 //! con el decodificador de Windows (Media Foundation) sobre los mismos archivos.
 #![forbid(unsafe_code)]
 
-use rsm_codecs::flac::*;
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, StreamKind};
+use sillar_codecs::flac::*;
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, StreamKind};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -572,7 +572,7 @@ fn mf_decode(data: &[u8]) -> std::io::Result<(u32, usize, Vec<f32>)> {
     let mut dec = demux.audio_decoder(audio)?;
     let mut all = Vec::new();
     let mut pcm = Vec::new();
-    let mut pull = |d: &mut rsm_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
+    let mut pull = |d: &mut sillar_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
         while d.pull(&mut pcm)?.is_some() {
             all.append(&mut pcm);
         }

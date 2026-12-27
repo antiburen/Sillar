@@ -1,6 +1,6 @@
 //! Errores tipados de la red.
 
-use rsm_sys::tls::{CertificateInfo, TlsError};
+use sillar_sys::tls::{CertificateInfo, TlsError};
 use std::fmt;
 
 /// Motivo concreto de un certificado rechazado.
@@ -117,7 +117,7 @@ impl NetError {
     pub(crate) fn from_io(e: &std::io::Error, phase: TimeoutPhase) -> NetError {
         use std::io::ErrorKind::*;
         // La dio por muerta el keepalive: como una cortada (en Chrome, `ERR_CONNECTION_RESET`).
-        if rsm_sys::net::is_keepalive_failure(e) {
+        if sillar_sys::net::is_keepalive_failure(e) {
             return NetError::ConnectionClosed;
         }
         match e.kind() {

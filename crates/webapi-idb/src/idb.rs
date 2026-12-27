@@ -2,9 +2,9 @@
 //!
 //! La API (las interfaces `IDB*`) esta en JavaScript (`idb.js`), con las primitivas capturadas
 //! antes que la pagina, y se instala la primera vez que se toca uno de sus nombres. Los datos
-//! no estan aqui: viven en el proceso navegador (`rsm-idb`), con el que se habla con mensajes
+//! no estan aqui: viven en el proceso navegador (`sillar-idb`), con el que se habla con mensajes
 //! asincronos ([`crate::Host::idb_send`] y [`crate::Window::idb_message`]) en el formato de
-//! `rsm_idb::tlv`. Este modulo da al JavaScript lo que no puede hacer solo:
+//! `sillar_idb::tlv`. Este modulo da al JavaScript lo que no puede hacer solo:
 //!
 //! - pasar listas a bytes y al reves, y el clonado estructurado de los valores (los bytes de
 //!   `message.rs`, con `Blob`, `ArrayBuffer`, `Date`, `Map`...);
@@ -23,15 +23,15 @@ use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::worker::{HostItem, Item as CItem};
-use rsm_idb::tlv::{Item, frame};
-use rsm_idb::{Extracted, Key, KeyPath};
-use rsm_js::{Runtime, Value, ValueType};
+use sillar_idb::tlv::{Item, frame};
+use sillar_idb::{Extracted, Key, KeyPath};
+use sillar_js::{Runtime, Value, ValueType};
 use std::rc::Rc;
 
 /// Bytes de un valor guardado como mucho (el clon ya en bytes).
-pub const MAX_VALUE_BYTES: usize = rsm_idb::engine::MAX_VALUE;
+pub const MAX_VALUE_BYTES: usize = sillar_idb::engine::MAX_VALUE;
 /// Profundidad de listas al pasar de JavaScript a bytes.
-const MAX_LIST_DEPTH: u32 = rsm_idb::tlv::MAX_DEPTH - 2;
+const MAX_LIST_DEPTH: u32 = sillar_idb::tlv::MAX_DEPTH - 2;
 /// Pasos (eventos) que se atienden por tarea.
 const STEPS_PER_TASK: usize = 512;
 
@@ -51,7 +51,7 @@ const INTERFACES: &[&str] = &[
 ];
 
 /// Nombre global de IndexedDB (tambien existe en los workers).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_global(name: &str) -> bool {
     name == "indexedDB" || INTERFACES.contains(&name) || name == "IDBVersionChangeEvent"
 }
@@ -59,7 +59,7 @@ pub fn is_global(name: &str) -> bool {
 // ---- instalacion ----
 
 /// Las interfaces y el accesor `indexedDB`, todos perezosos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
     let inst = rt.new_function("", 0, move |rt, _| {
@@ -71,11 +71,11 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         .eval_internal(
             "(function (install) { 'use strict'; const g = globalThis, dp = Object.defineProperty, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
              dp(p, 'indexedDB', Object.getOwnPropertyDescriptor({ get indexedDB() { return install().indexedDB; } }, 'indexedDB')); })",
-            "rsm:idb-boot",
+            "sillar:idb-boot",
         )
         .map_err(|e| cx.jerr(e))?;
     call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, INTERFACES, |cx, rt| {
         ensure(cx, rt)?;
         Ok(cx.misc(rt, "idbClasses"))
     })
@@ -86,11 +86,11 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if cx.idb.installed.replace(true) {
         return Ok(());
     }
-    rsm_webapi_core::deferred::loaded(cx, "indexeddb");
-    let init = rt.eval_internal(include_str!("idb.js"), "rsm:idb").map_err(|e| cx.jerr(e))?;
+    sillar_webapi_core::deferred::loaded(cx, "indexeddb");
+    let init = rt.eval_internal(include_str!("idb.js"), "sillar:idb").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    let fns: Vec<(&str, u32, Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>)> = vec![
+    let fns: Vec<(&str, u32, Box<dyn Fn(&Rc<Cx>, &mut Runtime, &sillar_js::CallInfo) -> Res<Value>>)> = vec![
         (
             "send",
             1,
@@ -194,16 +194,16 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     for (name, arity, f) in fns {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     // Las `DOMStringList` son las de la ventana (hay una sola interfaz).
     let list = cx.misc(rt, "stringList");
-    rsm_webapi_core::bind::define_native(cx, rt, n, "stringList", list, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, n, "stringList", list, false)?;
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
     let classes = get(cx, rt, api, "classes")?;
-    rsm_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, classes, INTERFACES)?;
     cx.set_misc(rt, "idbClasses", classes);
     for (k, name) in [("receive", "idbReceive"), ("step", "idbStep"), ("cleanup", "idbCleanup"), ("busy", "idbBusy")] {
         let v = get(cx, rt, api, k)?;
@@ -281,7 +281,7 @@ fn from_item(cx: &Cx, rt: &mut Runtime, it: &Item) -> Res<Value> {
 
 /// `dispatch(objetivo, tipo, clase, burbujea, cancelable, padres, versionVieja, versionNueva)`:
 /// bit 0 si se cancelo, bit 1 si algun oyente lanzo.
-fn dispatch(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn dispatch(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let target = call.arg(0);
     let ty = to_str(cx, rt, call.arg(1))?;
     let class = to_str(cx, rt, call.arg(2))?;
@@ -310,7 +310,7 @@ fn dispatch(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value
 // ---- entrada y salida ----
 
 /// Bytes de respuestas del navegador (o, en un worker, de la ventana).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn receive(cx: &Cx, data: &[u8]) {
     if cx.idb.broken.get() {
         return;
@@ -415,7 +415,7 @@ fn checkpoint(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// Final de cada tarea: transacciones creadas en ella pasan a inactivas (y quiza se
 /// confirman), y lo escrito sale hacia el navegador.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn after_task(cx: &Cx, rt: &mut Runtime) {
     if cx.idb.cleanup.replace(false) {
         cx.idb.activity.set(true);
@@ -443,12 +443,12 @@ pub(crate) fn flush(cx: &Cx) {
 // ---- rutas de claves sobre el clon ----
 
 /// Funcion del motor del navegador para evaluar rutas sobre valores guardados.
-pub fn extractor() -> rsm_idb::Extractor {
+pub fn extractor() -> sillar_idb::Extractor {
     std::sync::Arc::new(|v: &[u8], p: &KeyPath, multi: bool| extract(v, p, multi))
 }
 
 /// Funcion del motor del navegador para guardar las claves generadas dentro de los valores.
-pub fn injector() -> rsm_idb::Injector {
+pub fn injector() -> sillar_idb::Injector {
     std::sync::Arc::new(|v: &[u8], p: &[u16], k: &Key| inject(v, p, k))
 }
 

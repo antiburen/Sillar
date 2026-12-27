@@ -3,10 +3,10 @@
 //! una decision del usuario (la toma la aplicacion, con [`PageEvent::Permission`]).
 
 use crate::host::{PageEvent, Processes};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::{ClipboardData, ClipboardStatus, DocumentId, EditCommand, MediaMenuAction, PageId, PermissionKind, RequestId, ToRenderer, limits};
-use rsm_sys::window::Image;
-use rsm_sys::window::clipboard::Contents;
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::{ClipboardData, ClipboardStatus, DocumentId, EditCommand, MediaMenuAction, PageId, PermissionKind, RequestId, ToRenderer, limits};
+use sillar_sys::window::Image;
+use sillar_sys::window::clipboard::Contents;
 use std::time::Instant;
 
 /// Escrituras que admite cada pulsacion.
@@ -233,7 +233,7 @@ impl Processes {
             if data.pixel_bytes() == i.pixels.len().checked_mul(4) {
                 for chunk in i.pixels.chunks(limits::MAX_CLIPBOARD_CHUNK / 4) {
                     let bytes = chunk.iter().flat_map(|p| p.to_le_bytes()).collect();
-                    self.send_page(page, ToRenderer::ClipboardPixels { page, data: rsm_protocol::Bytes(bytes) });
+                    self.send_page(page, ToRenderer::ClipboardPixels { page, data: sillar_protocol::Bytes(bytes) });
                 }
             } else {
                 (data.width, data.height) = (0, 0);

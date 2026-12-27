@@ -10,9 +10,9 @@ use crate::geom::{Rect, Sides, snap, snap_up};
 use crate::grid_place::SubAxis;
 use crate::text::{FontStyleInfo, TextCtx};
 use crate::tree::{Cache, Kind, Tree, flag::*};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_dom::Document;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_dom::Document;
 use std::rc::Rc;
 
 /// Cifras de una pasada.
@@ -80,7 +80,7 @@ pub(crate) fn margins(st: &ComputedStyle, cb_w: f32) -> Margins {
 
 pub(crate) fn padding(st: &ComputedStyle, cb_w: f32) -> Sides {
     let s = &st.surround;
-    let p = |l: &rsm_css::LengthPercentage| snap(l.resolve_non_negative(cb_w));
+    let p = |l: &sillar_css::LengthPercentage| snap(l.resolve_non_negative(cb_w));
     Sides { t: p(&s.padding_top), r: p(&s.padding_right), b: p(&s.padding_bottom), l: p(&s.padding_left) }
 }
 
@@ -195,7 +195,7 @@ impl Engine<'_> {
         is_scroller(x.style()) && !x.is(OVERFLOW_TO_VIEWPORT) && x.kind != Kind::Table
     }
 
-    /// `text-align` usado. `rsm-css` ya resuelve `match-parent`; aqui se cubren los estilos
+    /// `text-align` usado. `sillar-css` ya resuelve `match-parent`; aqui se cubren los estilos
     /// hechos a mano (cajas anonimas) que aun lo lleven.
     pub fn text_align(&self, b: u32) -> TextAlign {
         let mut i = b;
@@ -421,7 +421,7 @@ impl Engine<'_> {
             let n = self.natural_of(b);
             if n.width.is_none() && n.height.is_none() && n.ratio().is_some() && l.width == Size::Auto && self.height_value(b, &l.height, 0.0, None).is_none() {
                 let floor = match &l.min_width {
-                    Size::Length(rsm_css::LengthPercentage::Px(v)) => self.to_border_box(&st, *v, extra),
+                    Size::Length(sillar_css::LengthPercentage::Px(v)) => self.to_border_box(&st, *v, extra),
                     _ => extra,
                 };
                 return (floor, floor);
@@ -434,7 +434,7 @@ impl Engine<'_> {
             return (if squeeze { extra } else { w }, w);
         }
         let px = |e: &Self, s: &Size| match s {
-            Size::Length(rsm_css::LengthPercentage::Px(v)) => Some(e.to_border_box(&st, *v, extra)),
+            Size::Length(sillar_css::LengthPercentage::Px(v)) => Some(e.to_border_box(&st, *v, extra)),
             _ => None,
         };
         let (mut mn, mut mx) = match &l.width {

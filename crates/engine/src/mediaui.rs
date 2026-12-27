@@ -12,12 +12,12 @@ use crate::host::{Host, Key};
 use crate::media::Media;
 use crate::page::Doc;
 use crate::paint::{Painter, draw_run};
-use rsm_css::ComputedStyle;
-use rsm_dom::NodeId;
-use rsm_engine_media::Canvas;
-pub(crate) use rsm_engine_media::mediaui::{BAR, Part, has_controls, parts};
-use rsm_gfx::{Color, Rect};
-use rsm_layout::Rect as LRect;
+use sillar_css::ComputedStyle;
+use sillar_dom::NodeId;
+use sillar_engine_media::Canvas;
+pub(crate) use sillar_engine_media::mediaui::{BAR, Part, has_controls, parts};
+use sillar_gfx::{Color, Rect};
+use sillar_layout::Rect as LRect;
 
 const SEEK_STEP: f64 = 5.0;
 const VOLUME_STEP: f64 = 0.05;
@@ -36,14 +36,14 @@ impl Canvas for Painter<'_> {
     fn label(&mut self, st: &ComputedStyle, text: &str, x: f32, baseline: f32, color: Color) {
         label(self, st, text, x, baseline, color);
     }
-    fn glyphs(&mut self, run: &rsm_text::ShapedRun, x: f32, baseline: f32, color: Color) {
+    fn glyphs(&mut self, run: &sillar_text::ShapedRun, x: f32, baseline: f32, color: Color) {
         draw_run(&mut self.rec, &run.font, run, x, baseline, self.s, color);
     }
 }
 
 fn shown(p: &Painter, n: NodeId, m: &Media) -> bool {
     let focused = p.v.ui.focus == Some(n) && p.v.ui.focus_visible;
-    rsm_engine_media::mediaui::shown(m, focused)
+    sillar_engine_media::mediaui::shown(m, focused)
 }
 
 /// Si se ven los controles de `n`, para quien no tiene el elemento prestado.
@@ -60,7 +60,7 @@ pub(crate) fn paint(p: &mut Painter, n: NodeId, st: &ComputedStyle, r: LRect, fu
     if video && !shown(p, n, m) {
         return;
     }
-    rsm_engine_media::mediaui::paint(p, m, video, st, r, full);
+    sillar_engine_media::mediaui::paint(p, m, video, st, r, full);
 }
 
 impl Doc {
@@ -224,7 +224,7 @@ impl Doc {
         }
     }
 
-    pub(crate) fn media_user(&mut self, n: NodeId, f: impl FnOnce(&mut rsm_media::element::Element, &rsm_media::element::Markup, Option<i64>)) {
+    pub(crate) fn media_user(&mut self, n: NodeId, f: impl FnOnce(&mut sillar_media::element::Element, &sillar_media::element::Markup, Option<i64>)) {
         let base = self.view.shared.base();
         self.view.shared.media.borrow_mut().user(self.dom.doc(), n, &base, f);
         self.view.canvas.stale = true;
@@ -238,13 +238,13 @@ impl Doc {
             return false;
         }
         let jump = |d: f64| {
-            move |e: &mut rsm_media::element::Element, _: &rsm_media::element::Markup, clock: Option<i64>| {
+            move |e: &mut sillar_media::element::Element, _: &sillar_media::element::Markup, clock: Option<i64>| {
                 let to = e.current_time(clock) + d;
                 e.seek(to.max(0.0), clock);
             }
         };
         let louder = |d: f64| {
-            move |e: &mut rsm_media::element::Element, _: &rsm_media::element::Markup, clock: Option<i64>| {
+            move |e: &mut sillar_media::element::Element, _: &sillar_media::element::Markup, clock: Option<i64>| {
                 e.set_volume((e.volume + d).clamp(0.0, 1.0), e.muted && d < 0.0, true, clock);
             }
         };

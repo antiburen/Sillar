@@ -1,7 +1,7 @@
 //! `WebGLRenderingContext` (WebGL 1) y sus objetos y extensiones.
 //!
 //! Cada llamada se valida aqui con el mismo estado de GL que usa el proceso de GPU
-//! ([`rsm_webgl::gl::State`]): si da error se anota para `getError` y no se envia nada; si no,
+//! ([`sillar_webgl::gl::State`]): si da error se anota para `getError` y no se envia nada; si no,
 //! se anade su orden al flujo, que se entrega al integrador ([`WebGlBackend`]) al acabar la
 //! tarea, al leer pixeles o al llenarse. El renderer no toca nunca la GPU.
 //!
@@ -24,15 +24,15 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::gl_backend::{CanvasLayer, GlPixelFormat, GlPixels, WebGlBackend};
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webgl::caps;
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::consts2::*;
-use rsm_webgl::gl::remote::MAX_CONTEXTS_PER_PAGE;
-use rsm_webgl::gl::{self as gl, Attrs, Cmd, GlError, State, UKind};
-use rsm_webgl::glsl::ir::{Kind, Scalar};
-pub(crate) use rsm_webgl::pixels::*;
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webgl::caps;
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::consts2::*;
+use sillar_webgl::gl::remote::MAX_CONTEXTS_PER_PAGE;
+use sillar_webgl::gl::{self as gl, Attrs, Cmd, GlError, State, UKind};
+use sillar_webgl::glsl::ir::{Kind, Scalar};
+pub(crate) use sillar_webgl::pixels::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -275,7 +275,7 @@ fn context_attributes(cx: &Cx, rt: &mut Runtime, opts: Value, webgl2: bool) -> R
 
 /// `getContext('webgl')` (modo 3 del lienzo) y `getContext('webgl2')` (modo 4) de `el`, un
 /// `<canvas>` (con su nodo `n`) o un `OffscreenCanvas`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, opts: Value, webgl2: bool) -> HostResult {
     let req = context_attributes(cx, rt, opts, webgl2)?;
     let existing = cx.slot_get(rt, el, "ctx")?;
@@ -366,7 +366,7 @@ pub fn get_context(cx: &Cx, rt: &mut Runtime, n: Option<NodeId>, el: Value, opts
 /// `texImage2D`...) o para exportarla (`toDataURL`...): el dibujo de esta tarea si lo hay (sin
 /// presentarlo) y si no lo presentado; vacio si, sin `preserveDrawingBuffer`, ya se compuso a la
 /// vista. `None`: no es WebGL, o el contexto se perdio.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn canvas_snapshot(cx: &Cx, rt: &mut Runtime, el: Value) -> Res<Option<crate::Bitmap>> {
     let ctx = cx.slot_get(rt, el, "ctx")?;
     let Some(d) = ctx_of(cx, rt, ctx) else { return Ok(None) };
@@ -516,7 +516,7 @@ thread_local! {
 }
 
 /// Publica los fotogramas del lienzo por defecto que cambiaron en esta tarea.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn flush(cx: &Cx, rt: &mut Runtime) {
     let key = cx as *const Cx as usize;
     let ids: Vec<u64> = CONTEXTS.with(|c| {
@@ -616,7 +616,7 @@ const LAYER_BACKOFF: (u64, u64) = (60, 3840);
 /// El anfitrion no pudo poner la capa de estos `<canvas>` (`Host::canvas_layer`): vuelven a la
 /// ruta de siempre en el acto ([`flush`]), con lo ultimo presentado, y la intentan de nuevo
 /// pasado un rato que crece con cada rechazo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn refuse_layers(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
     let key = cx as *const Cx as usize;
     let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
@@ -634,7 +634,7 @@ pub fn refuse_layers(cx: &Cx, rt: &mut Runtime, nodes: &[NodeId]) {
 
 /// Lo que se ve ahora de los lienzos de `nodes` que van como capa del anfitrion, para dejarlo
 /// quieto en una imagen (las transiciones de vista). Sin tocar el contexto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn layer_stills(cx: &Cx, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)> {
     let key = cx as *const Cx as usize;
     let ids: Vec<u64> = CONTEXTS.with(|c| c.borrow().iter().filter(|(k, _)| *k == key).map(|(_, d)| *d).collect());
@@ -1144,7 +1144,7 @@ fn uniform(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: UKind, vector: bool
             return UNDEF;
         }
         let Some(list) = number_window(cx, rt, call, 2, 3, true, d)? else { return UNDEF };
-        if transpose { rsm_webgl::pixels::transpose(kind, list) } else { list }
+        if transpose { sillar_webgl::pixels::transpose(kind, list) } else { list }
     } else if vector {
         let float = matches!(kind, UKind::Float(_));
         if webgl2 {
@@ -1552,16 +1552,16 @@ fn attachment_param(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         // Lo de WebGL 2 da sus propios valores; se traducen al de las demas consultas.
         Ok(match s.attachment_parameter(target, att, p)? {
-            gl::AttParam::Num(v) => rsm_webgl::query::Param::Num(v),
-            gl::AttParam::Null => rsm_webgl::query::Param::Null,
-            gl::AttParam::Texture(x) => rsm_webgl::query::Param::Obj(rsm_webgl::query::ObjKind::Texture, Some(x)),
-            gl::AttParam::Renderbuffer(x) => rsm_webgl::query::Param::Obj(rsm_webgl::query::ObjKind::Renderbuffer, Some(x)),
+            gl::AttParam::Num(v) => sillar_webgl::query::Param::Num(v),
+            gl::AttParam::Null => sillar_webgl::query::Param::Null,
+            gl::AttParam::Texture(x) => sillar_webgl::query::Param::Obj(sillar_webgl::query::ObjKind::Texture, Some(x)),
+            gl::AttParam::Renderbuffer(x) => sillar_webgl::query::Param::Obj(sillar_webgl::query::ObjKind::Renderbuffer, Some(x)),
         })
     })
 }
 
 /// Consulta al estado: con el contexto perdido, nada; un error se anota y da `null`.
-fn query(cx: &Cx, rt: &mut Runtime, d: u64, f: impl FnOnce(&State) -> Result<rsm_webgl::query::Param, GlError>) -> HostResult {
+fn query(cx: &Cx, rt: &mut Runtime, d: u64, f: impl FnOnce(&State) -> Result<sillar_webgl::query::Param, GlError>) -> HostResult {
     let o = with(cx, d, |g| {
         if g.lost {
             return Out::Null;
@@ -1634,9 +1634,9 @@ fn draw_instanced(cx: &Cx, rt: &mut Runtime, call: &CallInfo, elements: bool) ->
 
 // ---- registro de clases ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    let h = rt.eval_internal(HELPERS_JS, "rsm:webgl").map_err(|e| cx.jerr(e))?;
+    let h = rt.eval_internal(HELPERS_JS, "sillar:webgl").map_err(|e| cx.jerr(e))?;
     for (k, name) in [("f32", "gl_f32"), ("i32", "gl_i32"), ("u32", "gl_u32"), ("list", "gl_list")] {
         let v = get(cx, rt, h, k)?;
         cx.set_misc(rt, name, v);
@@ -1693,7 +1693,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 /// Con WebGL 2 desactivado, sus interfaces no existen. Las de WebGL estan siempre, como en Chrome:
 /// si hay con que dibujar lo dice `getContext` (null si no). Preguntarlo al crear la ventana seria
 /// esperar al proceso de GPU en cada documento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hide_disabled(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if cx.with_host(|h, _| h.webgl2_enabled()) {
         return Ok(());
@@ -1726,7 +1726,7 @@ const GLOBALS: &[&str] = &[
     "WebGLTransformFeedback",
     "WebGLVertexArrayObject",
 ];
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_global(name: &str) -> bool {
     GLOBALS.contains(&name)
 }

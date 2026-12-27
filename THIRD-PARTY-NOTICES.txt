@@ -1,23 +1,23 @@
-THIRD-PARTY NOTICES FOR RSMIUM
+THIRD-PARTY NOTICES FOR SILLAR
 
-RSmium itself is free software under the GNU General Public License, version 3 only (see LICENSE).
-It uses no third-party packages. The executable, rsmium.exe, does contain third-party data (tables
+Sillar itself is free software under the GNU General Public License, version 3 only (see LICENSE).
+It uses no third-party packages. The executable, sillar.exe, does contain third-party data (tables
 converted into our own source files) and the Rust standard library. This file lists them and carries
 the notices their licenses ask to travel with a binary. They keep their own licenses; nothing here
-changes the license of RSmium.
+changes the license of Sillar.
 
-File paths are those of the source repository, https://github.com/antiburen/RSmium, where each file
+File paths are those of the source repository, https://github.com/antiburen/Sillar, where each file
 says where its data comes from. The source of a released executable, including every converted data
 file, is that repository at the tag of the release.
 
 Contents
-  Part 1. Data in rsmium.exe
-  Part 2. Runtime libraries in rsmium.exe
-  Part 3. Data used only by tests (not in rsmium.exe)
+  Part 1. Data in sillar.exe
+  Part 2. Runtime libraries in sillar.exe
+  Part 3. Data used only by tests (not in sillar.exe)
   Part 4. License texts referred to above
 
 ====================================================================================================
-Part 1. Data in rsmium.exe
+Part 1. Data in sillar.exe
 ====================================================================================================
 
 1.1 Public Suffix List
@@ -30,8 +30,8 @@ Part 1. Data in rsmium.exe
     This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
     the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-    The list is included in rsmium.exe in executable form. Its Source Code Form, as used, is the file
-    named above in the RSmium repository at the tag of the release, available at no charge; the
+    The list is included in sillar.exe in executable form. Its Source Code Form, as used, is the file
+    named above in the Sillar repository at the tag of the release, available at no charge; the
     original is at the address above.
 
 1.2 Unicode Character Database, IDNA mapping table and CLDR
@@ -197,7 +197,7 @@ POSSIBILITY OF SUCH DAMAGE.
     The materials are provided "as is"; the Alliance for Open Media, its members and contributors
     disclaim any warranties.
 
-    RSmium contains an AV1 decoder. The Alliance for Open Media Patent License 1.0 asks for its text
+    Sillar contains an AV1 decoder. The Alliance for Open Media Patent License 1.0 asks for its text
     to be reproduced with any implementation: Part 4, D.
 
 1.10 Tables from IETF RFCs
@@ -283,10 +283,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     License:  no license text accompanies these tables in the source file.
 
 ====================================================================================================
-Part 2. Runtime libraries in rsmium.exe
+Part 2. Runtime libraries in sillar.exe
 ====================================================================================================
 
-rsmium.exe is linked with the Rust standard library and runtime, https://github.com/rust-lang/rust ,
+sillar.exe is linked with the Rust standard library and runtime, https://github.com/rust-lang/rust ,
 under the Apache License, version 2.0, or the MIT license, at the recipient's option, except where
 noted. They include:
 
@@ -332,7 +332,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Part 3. Data used only by tests (not in rsmium.exe)
+Part 3. Data used only by tests (not in sillar.exe)
 ====================================================================================================
 
 crates/tls/src/rfc8448.rs: handshake traces from RFC 8448, Example Handshake Traces for TLS 1.3.

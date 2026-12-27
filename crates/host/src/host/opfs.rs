@@ -1,14 +1,14 @@
 //! El sistema de archivos del origen (`navigator.storage.getDirectory`): cada peticion va a
-//! `rsm_opfs` con el origen y la particion que fijo el navegador, y aqui se entregan las
+//! `sillar_opfs` con el origen y la particion que fijo el navegador, y aqui se entregan las
 //! respuestas. El disco lo toca su hilo.
 
 use super::{PageEvent, Processes};
 use crate::cache::SharedUsage;
 use crate::delivery::Payer;
 use crate::files::{Unsent, info};
-use rsm_files::Source;
-use rsm_opfs::{Answer, Client, Hub, OriginKey, Wake};
-use rsm_protocol::{DocumentId, FsAnswer, FsCall, FsError, PageId, RequestId, ToRenderer, limits};
+use sillar_files::Source;
+use sillar_opfs::{Answer, Client, Hub, OriginKey, Wake};
+use sillar_protocol::{DocumentId, FsAnswer, FsCall, FsError, PageId, RequestId, ToRenderer, limits};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -40,7 +40,7 @@ impl OriginFiles {
             let (mine, others) = (shared.clone(), shared);
             let sink = move |key: &OriginKey, bytes| mine.set_files(key, bytes);
             let site = move |origin: &str| {
-                let site = rsm_cache::site_of(origin);
+                let site = sillar_cache::site_of(origin);
                 others.idb_of_site(&site) + others.cache_of_site(origin) + others.sw_of_site(&site) + others.files_of_site(&site)
             };
             files.hub.set_usage(incognito == 1, Box::new(sink), Box::new(site));
@@ -139,7 +139,7 @@ impl Processes {
     }
 
     /// El permiso de lectura de lo que da `getFile()`.
-    fn opfs_file(&mut self, key: Read, chosen: &rsm_files::Chosen) -> FsAnswer {
+    fn opfs_file(&mut self, key: Read, chosen: &sillar_files::Chosen) -> FsAnswer {
         let failed = FsAnswer::Failed { why: FsError::NotReadable };
         if chosen.name.len() > limits::MAX_FILE_NAME {
             return failed;
@@ -156,7 +156,7 @@ impl Processes {
                 let count = self.opfs.read_count.entry(owner).or_default();
                 match old {
                     Some((id, _)) => self.files.grants.remove(id),
-                    None if *count >= rsm_files::MAX_FILES => return failed,
+                    None if *count >= sillar_files::MAX_FILES => return failed,
                     None => *count += 1,
                 }
                 self.files.holders.insert(owner);

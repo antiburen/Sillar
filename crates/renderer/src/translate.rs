@@ -1,10 +1,10 @@
 //! De los mensajes del navegador a lo que entiende el motor: la entrada del usuario y las novedades
 //! del reproductor; y las ventanas, en los dos sentidos.
 
-use rsm_engine::host as e;
-use rsm_protocol as p;
-use rsm_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::window::vk;
+use sillar_engine::host as e;
+use sillar_protocol as p;
+use sillar_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::window::vk;
 
 fn mods(m: &p::Modifiers) -> e::Modifiers {
     e::Modifiers { shift: m.shift, ctrl: m.ctrl, alt: m.alt, meta: m.meta }
@@ -62,17 +62,17 @@ pub(crate) fn input(ev: &p::InputEvent) -> Option<e::InputEvent> {
 }
 
 /// Traduce una novedad del reproductor. La memoria compartida se abre aqui, de solo lectura.
-pub(crate) fn media_update(ev: p::MediaEvent) -> Option<rsm_engine::MediaUpdate> {
+pub(crate) fn media_update(ev: p::MediaEvent) -> Option<sillar_engine::MediaUpdate> {
     use p::MediaEvent as E;
-    use rsm_engine::MediaUpdate as U;
-    use rsm_media::element::Update as S;
+    use sillar_engine::MediaUpdate as U;
+    use sillar_media::element::Update as S;
     let open_as = |handle: u64, len: usize, access| {
         let shm = SharedMemory::open_received(SharedHandle(handle), len, access).ok()?;
         Some(Box::new(crate::media::Shm(shm)))
     };
     let open = |handle: u64, len: usize| open_as(handle, len, SharedAccess::ReadOnly);
     Some(match ev {
-        E::Control { handle } => U::Control(open(handle, rsm_media::shared::CONTROL_LEN)?),
+        E::Control { handle } => U::Control(open(handle, sillar_media::shared::CONTROL_LEN)?),
         E::Frames { handle, len, width, height } => U::Frames { memory: open(handle, usize::try_from(len).ok()?)?, width, height },
         E::Metadata { duration, width, height, has_audio, has_video, seekable } => {
             U::State(S::Metadata { duration, width, height, has_audio, has_video, seekable })
@@ -91,7 +91,7 @@ pub(crate) fn media_update(ev: p::MediaEvent) -> Option<rsm_engine::MediaUpdate>
         // Aqui se apunta por donde va la lectura: el anillo tambien se abre con escritura.
         E::CaptureRing { handle, len, control } => U::CaptureRing {
             ring: open_as(handle, usize::try_from(len).ok()?, SharedAccess::ReadWrite)?,
-            control: open(control, rsm_media::shared::CONTROL_LEN)?,
+            control: open(control, sillar_media::shared::CONTROL_LEN)?,
         },
     })
 }
@@ -188,9 +188,9 @@ pub(crate) fn tab_step(step: Option<e::TabStep>) -> p::TabStep {
 }
 
 /// Novedad de Web Locks del navegador, para la pagina.
-pub(crate) fn lock_event(ev: p::LockEvent) -> rsm_webapi::CoordEvent {
-    use rsm_webapi::CoordEvent as C;
-    let entries = |l: Vec<p::LockInfo>| l.into_iter().map(|i| rsm_webapi::LockEntry { name: i.name, exclusive: i.exclusive, client: i.client }).collect();
+pub(crate) fn lock_event(ev: p::LockEvent) -> sillar_webapi::CoordEvent {
+    use sillar_webapi::CoordEvent as C;
+    let entries = |l: Vec<p::LockInfo>| l.into_iter().map(|i| sillar_webapi::LockEntry { name: i.name, exclusive: i.exclusive, client: i.client }).collect();
     match ev {
         p::LockEvent::Granted { id } => C::Granted(id),
         p::LockEvent::NotAvailable { id } => C::NotAvailable(id),

@@ -12,13 +12,13 @@
 //! (`PageState::stand_in`).
 
 use crate::with;
-use rsm_js::{Runtime, Value};
-use rsm_url::{Origin, Url};
-use rsm_webapi_core::CspPolicy;
-use rsm_webapi_core::blank::in_realm;
-use rsm_webapi_core::cx::{Cx, DocSlot};
-use rsm_webapi_core::global::{Install, WindowOptions};
-use rsm_webapi_host::host::{ConsoleLevel, WindowOp, WindowRef};
+use sillar_js::{Runtime, Value};
+use sillar_url::{Origin, Url};
+use sillar_webapi_core::CspPolicy;
+use sillar_webapi_core::blank::in_realm;
+use sillar_webapi_core::cx::{Cx, DocSlot};
+use sillar_webapi_core::global::{Install, WindowOptions};
+use sillar_webapi_host::host::{ConsoleLevel, WindowOp, WindowRef};
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -45,7 +45,7 @@ struct Deferred {
 pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
     let loads = !(url.is_empty() || Url::parse(url).is_ok_and(|u| u.scheme() == "about" && u.path() == "blank"));
     // Antes de tomar la pagina: la apunta en ella.
-    let base = rsm_webapi_core::page::base_url(cx);
+    let base = sillar_webapi_core::page::base_url(cx);
     let p = cx.page.borrow();
     let origin = p.origin();
     if p.frame.depth > 0 || p.sandboxed_origin || p.sandbox_navigation.is_some() || origin.is_opaque() {
@@ -99,9 +99,9 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
     let Some(host) = cx.host().popup_host(key) else { return false };
     let mine = rt.window_object();
     let Some(realm) = rt.create_realm_in(window) else { return false };
-    let doc = DocSlot::Owned(Box::new(rsm_html::parse_document("", rsm_html::ParserOptions { scripting: true, ..Default::default() })));
+    let doc = DocSlot::Owned(Box::new(sillar_html::parse_document("", sillar_html::ParserOptions { scripting: true, ..Default::default() })));
     let terminate = cx.hp().terminate;
-    let made = in_realm(rt, realm, |rt| rsm_webapi_core::global::install(rt, host, &d.options, doc, false, Install::Member(terminate)));
+    let made = in_realm(rt, realm, |rt| sillar_webapi_core::global::install(rt, host, &d.options, doc, false, Install::Member(terminate)));
     let c = match made {
         Ok(c) => c,
         Err(e) => {
@@ -120,10 +120,10 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
         p.scripts.policies = d.policies;
         p.stand_in = d.loads.then(|| (key, Rc::downgrade(&cx.self_rc())));
     }
-    if let Err(e) = in_realm(rt, realm, |rt| (rsm_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
+    if let Err(e) = in_realm(rt, realm, |rt| (sillar_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
         cx.console(ConsoleLevel::Warn, &format!("The initial document of a window could not be set up: {e}"));
     }
-    rsm_webapi_core::extras::born_loaded(&c);
+    sillar_webapi_core::extras::born_loaded(&c);
     // La zona horaria, para los hilos que cree; la del runtime ya es la de quien la abrio.
     c.wk.time_zone.borrow_mut().clone_from(&cx.wk.time_zone.borrow());
     c.wk.zone.borrow_mut().clone_from(&cx.wk.zone.borrow());

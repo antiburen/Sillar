@@ -4,8 +4,8 @@
 //! solos pasado el plazo que tendrian, y que dicen que han acabado.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -14,22 +14,22 @@ use std::time::Duration;
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::page::set_test_task_time(Duration::from_secs(3600));
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::page::set_test_task_time(Duration::from_secs(3600));
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -214,7 +214,7 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
 /// Ejecuta el guion en un perfil nuevo y devuelve los titulos que anoto. Las esperas del guion son
 /// topes contra cuelgues: ninguna decide nada por cuanto tarde.
 fn run(name: &str, script: &str) -> Vec<String> {
-    let dir = std::env::temp_dir().join(format!("rsmium-abandono-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-abandono-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), format!("{script}titulo titulos.txt\nsalir\n")).unwrap();
@@ -225,10 +225,10 @@ fn run(name: &str, script: &str) -> Vec<String> {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);

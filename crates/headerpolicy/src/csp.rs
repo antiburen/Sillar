@@ -1,11 +1,11 @@
 //! CSP en el navegador: las cabeceras que guarda de cada documento y las listas que aplica a cada
 //! peticion. Las de solo aviso (`-Report-Only`) nunca llegan aqui: el navegador no bloquea con
-//! ellas. La comparacion es la del renderer (`rsm_webapi_host::csp::redirect_allowed`), sin
-//! caminos. Lo que comprueba la red (redirecciones, medios y workers) esta en `rsm-host`.
+//! ellas. La comparacion es la del renderer (`sillar_webapi_host::csp::redirect_allowed`), sin
+//! caminos. Lo que comprueba la red (redirecciones, medios y workers) esta en `sillar-host`.
 
-use rsm_protocol::{Destination, limits};
-use rsm_url::Url;
-use rsm_webapi_host::csp::{DENY_ALL, Policy as CspPolicy, redirect_allowed};
+use sillar_protocol::{Destination, limits};
+use sillar_url::Url;
+use sillar_webapi_host::csp::{DENY_ALL, Policy as CspPolicy, redirect_allowed};
 
 /// Cabeceras CSP que se guardan de un documento.
 const MAX_HEADERS: usize = 16;

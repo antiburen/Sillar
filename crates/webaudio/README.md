@@ -1,4 +1,4 @@
-# rsm-webaudio
+# sillar-webaudio
 
 DSP engine of the Web Audio API: a graph of nodes, AudioParam with its automation timeline, channel mixing and the
 nodes of the specification, processed in quanta of 128 samples. It is pure and deterministic: no JS, no operating
@@ -60,7 +60,7 @@ parameters of the AudioListener). Parameter indexes per node: see `NodeKind` and
   and a NaN becomes the default value. Filters, IIR and compressor clear their state of non-finite values.
 
 ## How to test
-`cargo test -p rsm-webaudio`. The references in `tests/chrome.rs` come from Chrome 159 with OfflineAudioContext
+`cargo test -p sillar-webaudio`. The references in `tests/chrome.rs` come from Chrome 159 with OfflineAudioContext
 (local pages); each case states its tolerance.
 
 ## Key files

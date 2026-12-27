@@ -1,7 +1,7 @@
-//! La deteccion propia de `rsm-arch` (`CPUID` y `XGETBV`, sin `std`) dice lo mismo que la de `std` en esta maquina.
+//! La deteccion propia de `sillar-arch` (`CPUID` y `XGETBV`, sin `std`) dice lo mismo que la de `std` en esta maquina.
 #![cfg(target_arch = "x86_64")]
 
-use rsm_arch::simd::{Avx2, Sse41, Ssse3};
+use sillar_arch::simd::{Avx2, Sse41, Ssse3};
 
 #[test]
 fn igual_que_is_x86_feature_detected() {

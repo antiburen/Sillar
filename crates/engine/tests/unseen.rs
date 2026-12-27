@@ -5,7 +5,7 @@
 mod common;
 
 use common::Test;
-use rsm_engine::host::FrameOptions;
+use sillar_engine::host::FrameOptions;
 
 // La animacion sin fin no despierta a quien no se pinta.
 const PAGE: &str = "<!DOCTYPE html><style>@keyframes s { to { opacity: 0.5 } } #b { animation: s 1s infinite }</style>

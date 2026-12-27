@@ -1,7 +1,7 @@
 //! Esquemas sin red: `data:` (Fetch, "data: URL processor") y `file:`.
 
 use crate::error::NetError;
-use rsm_url::Url;
+use sillar_url::Url;
 use std::path::PathBuf;
 
 /// Resultado de procesar una URL `data:`.
@@ -24,13 +24,13 @@ pub fn parse_data_url(url: &Url) -> Option<DataUrl> {
     let input = s.as_str().strip_prefix("data:")?;
     let comma = input.find(',')?;
     let mut mime = trim_ascii_ws(&input[..comma]).to_string();
-    let mut body = rsm_url::percent::percent_decode(&input.as_bytes()[comma + 1..]);
+    let mut body = sillar_url::percent::percent_decode(&input.as_bytes()[comma + 1..]);
     // `;base64` al final (sin distinguir mayusculas, espacios permitidos antes de "base64").
     let lower = mime.to_ascii_lowercase();
     if let Some(semi) = lower.rfind(';')
         && trim_ascii_ws(&lower[semi + 1..]) == "base64"
     {
-        body = rsm_codec::base64::decode_forgiving(&body)?;
+        body = sillar_codec::base64::decode_forgiving(&body)?;
         mime.truncate(semi);
     }
     let mut mime = trim_ascii_ws(&mime).to_string();
@@ -52,7 +52,7 @@ pub fn file_path(url: &Url) -> Result<PathBuf, NetError> {
         None | Some("") | Some("localhost") => {}
         Some(_) => return Err(NetError::UnsupportedScheme("file: con host remoto".into())),
     }
-    let decoded = rsm_url::percent::percent_decode(url.path().as_bytes());
+    let decoded = sillar_url::percent::percent_decode(url.path().as_bytes());
     let path = String::from_utf8(decoded).map_err(|_| NetError::InvalidUrl)?;
     if path.contains('\0') {
         return Err(NetError::InvalidUrl);
@@ -121,11 +121,11 @@ pub fn directory_listing(dir: &std::path::Path, url: &Url) -> Result<Vec<u8>, Ne
     let mut entries: Vec<(String, bool)> =
         rd.flatten().take(MAX_LISTING).map(|e| (e.file_name().to_string_lossy().to_string(), e.file_type().map(|t| t.is_dir()).unwrap_or(false))).collect();
     entries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.to_lowercase().cmp(&b.0.to_lowercase())));
-    let title = html_escape(&String::from_utf8_lossy(&rsm_url::percent::percent_decode(url.path().as_bytes())));
+    let title = html_escape(&String::from_utf8_lossy(&sillar_url::percent::percent_decode(url.path().as_bytes())));
     let mut out = format!("<!DOCTYPE html><meta charset=\"utf-8\"><title>{title}</title><h1>{title}</h1><ul>");
     out.push_str("<li><a href=\"../\">..</a></li>");
     for (name, is_dir) in entries {
-        let href = rsm_url::percent::percent_encode(name.as_bytes(), rsm_url::percent::COMPONENT);
+        let href = sillar_url::percent::percent_encode(name.as_bytes(), sillar_url::percent::COMPONENT);
         let slash = if is_dir { "/" } else { "" };
         out.push_str(&format!("<li><a href=\"{href}{slash}\">{}{slash}</a></li>", html_escape(&name)));
     }

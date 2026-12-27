@@ -1,13 +1,13 @@
 //! `showOpenFilePicker`, `showDirectoryPicker` y los `FileSystem*Handle` desde los scripts
 //! (`fsaccess.js`), con el navegador de mentira: lo que sale de la ventana y lo que se le
-//! contesta a mano. Lo que se puede abrir se prueba en `rsm-fsaccess`; el recorrido entero en
+//! contesta a mano. Lo que se puede abrir se prueba en `sillar-fsaccess`; el recorrido entero en
 //! `crates/browser/tests/file_access.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::fsaccess::*;
-use rsm_webapi::*;
+use sillar_webapi::fsaccess::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

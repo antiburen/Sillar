@@ -2,15 +2,15 @@
 //! completa por GDI (lo actual) frente a DirectComposition, y CPU de decodificar H.264 por
 //! software frente a DXVA.
 //!
-//! Uso: `cargo run --release -p rsm-sys --example medir_gpu -- [video.mp4]`. Sin archivo genera
+//! Uso: `cargo run --release -p sillar-sys --example medir_gpu -- [video.mp4]`. Sin archivo genera
 //! un H.264 de 1080p30 a 8 Mb/s con contenido en movimiento y ruido. Abre una ventana propia sin
 //! activarla durante unos segundos y la cierra al acabar.
 
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
-use rsm_sys::process::{cpu_cycles, current_process, cycles_per_second};
-use rsm_sys::window::{Event, EventLoop, Frame, Window, WindowAttributes};
-use rsm_sys_gpu::DemuxerGpu;
-use rsm_sys_gpu::{Device, Driver, Presenter, Program};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::process::{cpu_cycles, current_process, cycles_per_second};
+use sillar_sys::window::{Event, EventLoop, Frame, Window, WindowAttributes};
+use sillar_sys_gpu::DemuxerGpu;
+use sillar_sys_gpu::{Device, Driver, Presenter, Program};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -57,7 +57,7 @@ fn measure(frames: u32, mut f: impl FnMut(u32)) -> (f64, f64) {
 fn presentation() {
     let el = EventLoop::new().unwrap();
     let attrs = WindowAttributes {
-        title: "rsm-medir-gpu".into(),
+        title: "sillar-medir-gpu".into(),
         size: (1920, 1080),
         position: Some((0, 0)),
         visible: true,
@@ -146,7 +146,7 @@ fn presentation() {
 
 fn make_video() -> Vec<u8> {
     let (w, h, n) = (1920usize, 1080usize, 300u32);
-    let dir = std::env::temp_dir().join(format!("rsm-medir-gpu-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-medir-gpu-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("video.mp4");
     let mut wr = MediaWriter::create(&path).unwrap();

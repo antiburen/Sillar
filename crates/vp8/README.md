@@ -1,4 +1,4 @@
-# rsm-vp8
+# sillar-vp8
 
 VP8 decoder written from [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386), in safe Rust: single key frames (the
 ones in lossy WebP) and video streams, with inter frames, golden and alternate references and hidden frames. Output
@@ -6,7 +6,7 @@ is the Y, U and V planes; colour conversion belongs to the caller. An empty pack
 previous picture stays.
 
 ## Allowed dependencies
-None (`rsm-sys` in tests, for MD5).
+None (`sillar-sys` in tests, for MD5).
 
 ## Public interface
 `dims`, `decode` (one key frame), `Decoder` (a video stream), `Picture`, `Error`.
@@ -22,9 +22,9 @@ None (`rsm-sys` in tests, for MD5).
 ## Key files
 `src/lib.rs` (interface and references), `src/decode.rs` (macroblocks), `src/header.rs`, `src/modes.rs`,
 `src/coeffs.rs`, `src/intra.rs`, `src/mc.rs`, `src/filter.rs`, `src/tables.rs`. The `*_simd.rs` files are the same
-kernels with SSE (through `rsm_arch::simd`); the scalar code stays as the reference and the tests compare both.
+kernels with SSE (through `sillar_arch::simd`); the scalar code stays as the reference and the tests compare both.
 
 ## How to test
-`cargo test -p rsm-vp8` (hostile input; the official vectors if `RSM_VP8_VECTORES` is set) and
-`cargo test -p rsm-image` (lossy WebP). Performance: `examples/vp8bench.rs` (video, on an IVF file) and
+`cargo test -p sillar-vp8` (hostile input; the official vectors if `SILLAR_VP8_VECTORES` is set) and
+`cargo test -p sillar-image` (lossy WebP). Performance: `examples/vp8bench.rs` (video, on an IVF file) and
 `crates/image/examples/imgtool.rs` (WebP).

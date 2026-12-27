@@ -44,7 +44,7 @@ fn give(t: &mut Test, name: &str, bytes: &[u8]) {
     t.js(&format!("self.{name} = new Uint8Array([{}]); ''", list.join(",")));
 }
 
-/// Un archivo de las pruebas de `rsm-image`.
+/// Un archivo de las pruebas de `sillar-image`.
 fn image_fixture(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../image/tests/data").join(name);
     std::fs::read(path).unwrap()
@@ -72,7 +72,7 @@ fn gif(loops: Option<u8>, delays: &[u8]) -> Vec<u8> {
 fn jpeg(orientation: Option<u8>) -> Vec<u8> {
     let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]];
     let px: Vec<u8> = (0..48).flat_map(|y| (0..64).flat_map(move |x| colors[usize::from(y >= 24) * 2 + usize::from(x >= 32)])).collect();
-    let mut out = rsm_image::encode_jpeg(64, 48, &px, rsm_image::PixelFormat::Straight, 0.95).unwrap();
+    let mut out = sillar_image::encode_jpeg(64, 48, &px, sillar_image::PixelFormat::Straight, 0.95).unwrap();
     if let Some(o) = orientation {
         let mut exif = b"\xff\xe1\x00\x22Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
         exif.extend_from_slice(&[o, 0, 0, 0, 0, 0, 0]);

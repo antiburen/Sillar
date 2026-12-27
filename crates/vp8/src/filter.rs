@@ -1,6 +1,6 @@
 //! Filtro de bucle (RFC 6386, seccion 15).
 
-use rsm_arch::simd::Ssse3;
+use sillar_arch::simd::Ssse3;
 
 use crate::filter_simd::{self as fast, Limits};
 use crate::frame::{Frame, Plane};

@@ -4,8 +4,8 @@
 use super::{CARET_BLINK, Doc, Fetch, PAINT_BLOCK, TIDY_AFTER, TIDY_MIN, TIDY_PERIOD};
 use crate::controls;
 use crate::host::*;
-use rsm_dom::NodeId;
-use rsm_gfx::IRect;
+use sillar_dom::NodeId;
+use sillar_gfx::IRect;
 use std::time::Instant;
 
 impl Doc {
@@ -327,7 +327,7 @@ impl Doc {
             Some(f.caret(caret))
         });
         let caret =
-            field.or_else(|| editable.and(self.view.selection).and_then(|s| rsm_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)));
+            field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)));
         let s = self.view.env.px();
         let state = caret.map(|c| IRect::new((c.x * s) as i32, (c.y * s) as i32, 1, (c.h * s).ceil() as i32));
         if self.input.text_input != Some(state) {

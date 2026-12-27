@@ -12,38 +12,38 @@
 //! - `input`, `forms`, `edit`, `controls`: interaccion y formularios nativos.
 //! - `media`, `mediaui`: `<audio>` y `<video>`, y sus controles nativos.
 //! - `anim`: transiciones y animaciones CSS.
-//! - `dom`, `script`, `scripted`: propiedad del documento, puente con `rsm-webapi` y ciclo de
+//! - `dom`, `script`, `scripted`: propiedad del documento, puente con `sillar-webapi` y ciclo de
 //!   vida de los scripts.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 // Animaciones con su ruta de siempre (`crate::anim`).
-use rsm_anim::anim;
+use sillar_anim::anim;
 // Edicion de texto con sus rutas de siempre (`crate::forms`...).
-use rsm_editing::{edit, fieldtext, forms, moment, selection};
+use sillar_editing::{edit, fieldtext, forms, moment, selection};
 pub mod autofill;
 mod editable;
 // Rasterizador del lienzo 2D con su ruta de siempre (`crate::canvas2d`).
-use rsm_canvas::canvas2d;
+use sillar_canvas::canvas2d;
 mod clipboard;
-pub use rsm_compose as compose;
-pub use rsm_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES};
+pub use sillar_compose as compose;
+pub use sillar_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES};
 mod controls;
 mod cues;
 mod moments;
-use rsm_compose::display;
+use sillar_compose::display;
 mod dom;
 mod focus;
-use rsm_webfonts as fonts;
+use sillar_webfonts as fonts;
 mod form_memory;
 mod frames;
 mod frameset;
 mod hooks;
 pub mod host {
-    pub use rsm_engine_host::*;
+    pub use sillar_engine_host::*;
 }
 // El almacen de imagenes con su ruta de siempre (`crate::images`).
-use rsm_pictures as images;
+use sillar_pictures as images;
 mod input;
 pub mod limits;
 mod media;
@@ -56,7 +56,7 @@ mod perfwatch;
 mod picker;
 mod pictures;
 // Hilos de decodificacion con su ruta de siempre (`crate::pool`).
-use rsm_pool as pool;
+use sillar_pool as pool;
 mod script;
 mod scripted;
 mod shadow;
@@ -71,9 +71,9 @@ pub use compose::{GlPlace, VideoLayer};
 pub use media::MediaUpdate;
 pub use order::{AgentOrder, Emitted};
 pub use page::{Commit, Page, Popup};
-pub use rsm_css::PageBox;
-pub use rsm_drag as drag;
-pub use rsm_editing::form_memory::SavedControl;
-/// Para bajar la prioridad de los hilos que compilan scripts (vease `rsm_js`).
-pub use rsm_js::{Cutoff, set_compile_thread_init, set_thread_stack_budget};
 pub use script::response_head;
+pub use sillar_css::PageBox;
+pub use sillar_drag as drag;
+pub use sillar_editing::form_memory::SavedControl;
+/// Para bajar la prioridad de los hilos que compilan scripts (vease `sillar_js`).
+pub use sillar_js::{Cutoff, set_compile_thread_init, set_thread_stack_budget};

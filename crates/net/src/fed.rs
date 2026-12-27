@@ -5,7 +5,7 @@ use crate::error::NetError;
 use crate::headers::Headers;
 use crate::request::{AddressSpace, ReferrerPolicy};
 use crate::response::{Canceller, Event, Fetch, HttpVersion, ResponseHead, ResponseType};
-use rsm_url::Url;
+use sillar_url::Url;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

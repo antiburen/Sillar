@@ -1,7 +1,7 @@
 //! Valores de texto del contexto 2D: colores, `font` y `filter`.
 
 use crate::canvas_api::{CanvasFilter, FontSpec};
-use rsm_css::{AbsColor, ColorSpace};
+use sillar_css::{AbsColor, ColorSpace};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
@@ -63,7 +63,7 @@ fn read_css_color(s: &str) -> Option<AbsColor> {
     if t.is_empty() || t.len() > 4096 || t.to_ascii_lowercase().contains("light-dark(") {
         return None;
     }
-    Some(rsm_css::Color::parse_detached(t)?.resolve(AbsColor::BLACK))
+    Some(sillar_css::Color::parse_detached(t)?.resolve(AbsColor::BLACK))
 }
 
 /// Color CSS a RGBA sin premultiplicar.

@@ -1,4 +1,4 @@
-# rsm-webapi-typedom
+# sillar-webapi-typedom
 
 CSS Typed OM para scripts: los valores (`CSSStyleValue`, `CSSKeywordValue`, `CSSUnparsedValue`,
 `CSSNumericValue`, `CSSUnitValue` y las `CSSMath*`, las transformaciones, `CSSImageValue`,
@@ -11,10 +11,10 @@ pinta. En un worker estan solo las clases que Chrome le da, sin `CSS`
 ni los miembros de elementos.
 
 ## Dependencias permitidas
-`rsm-css`, `rsm-css-syntax`, `rsm-dom`, `rsm-js`, `rsm-webapi-core`.
+`sillar-css`, `sillar-css-syntax`, `sillar-dom`, `sillar-js`, `sillar-webapi-core`.
 
 ## Interfaz publica
-Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de rsm-webapi.
+Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de sillar-webapi.
 
 ## Invariantes de seguridad
 - El guion toma lo que usa antes de que la pagina pueda cambiarlo y el estado de cada objeto va en un
@@ -24,5 +24,5 @@ Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de rsm-webapi.
 - Lo que las primitivas crean a medias va enraizado: `Runtime::array` no sujeta lo que devuelve.
 
 ## Pruebas
-`cargo test -p rsm-engine --test typedom`; las trampas de la pagina, en `--test internal`, y la recoleccion
-en cada reserva, `cargo test -p rsm-webapi --test typedom`.
+`cargo test -p sillar-engine --test typedom`; las trampas de la pagina, en `--test internal`, y la recoleccion
+en cada reserva, `cargo test -p sillar-webapi --test typedom`.

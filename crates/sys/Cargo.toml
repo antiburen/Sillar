@@ -1,5 +1,5 @@
 [package]
-name = "rsm-sys"
+name = "sillar-sys"
 description = "Llamadas al sistema operativo: FFI propia a Win32 tras APIs seguras (uno de los crates con unsafe)"
 version.workspace = true
 edition.workspace = true
@@ -11,7 +11,7 @@ license.workspace = true
 pruebas = []
 
 [dependencies]
-rsm-sys-ffi.workspace = true
+sillar-sys-ffi.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

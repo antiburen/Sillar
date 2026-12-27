@@ -1,5 +1,5 @@
 //! Agente de usuario que anuncia el navegador: una sola fuente para la cabecera `User-Agent` de la
-//! red (`rsm-net`) y para `navigator.userAgent` y `appVersion` (`rsm-webapi`), para que nunca
+//! red (`sillar-net`) y para `navigator.userAgent` y `appVersion` (`sillar-webapi`), para que nunca
 //! digan versiones distintas. Esta aqui porque este es el unico crate que comparten los dos sin
 //! dependencias nuevas.
 

@@ -4,9 +4,9 @@
 //! tamano. Cerrarla desde la ventana, o que la pagina desaparezca, se le dice al documento.
 
 use crate::host::{PageEvent, Processes, USER_ACTIVATION};
-use rsm_media::scale::Cover;
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::{DocumentId, PageId, PipAsk, PipEvent, PlayerId, Rect, ToRenderer, VideoRect};
+use sillar_media::scale::Cover;
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::{DocumentId, PageId, PipAsk, PipEvent, PlayerId, Rect, ToRenderer, VideoRect};
 
 /// De quien es la ventana: el video `player` del documento `doc`, y su tamano natural.
 #[derive(Clone, Copy)]

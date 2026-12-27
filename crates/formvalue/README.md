@@ -1,12 +1,12 @@
-# rsm-formvalue
+# sillar-formvalue
 
 The values of numeric and date and time form fields, as HTML defines them: parsing and formatting,
 `min`, `max` and `step` (constraint validation and `stepUp`/`stepDown`), and how each language
-writes dates and times. It is the single place for these rules: the engine's forms (`rsm-editing`)
-and the script API (`rsm-webapi-core`) both use it.
+writes dates and times. It is the single place for these rules: the engine's forms (`sillar-editing`)
+and the script API (`sillar-webapi-core`) both use it.
 
 ## Allowed dependencies
-`rsm-strings` (validation messages).
+`sillar-strings` (validation messages).
 
 ## Public interface
 `Kind`, `MomentType`, `number`, `format`, `sanitize`, `Limits`, `range_message`, the calendar
@@ -18,7 +18,7 @@ functions, `Style` with `Part` and `Piece`, and `autofill` (`Role`, `FormKind`, 
   than the length of its input.
 
 ## How to test
-`cargo test -p rsm-formvalue`.
+`cargo test -p sillar-formvalue`.
 
 ## Key files
 `src/lib.rs` (values and limits), `src/style.rs` (languages), `src/autofill.rs` (autofill heuristics).

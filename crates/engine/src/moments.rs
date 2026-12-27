@@ -6,11 +6,11 @@ use crate::forms::{self, Forms, Kind};
 use crate::moment::{Moment, MomentType, Piece, wants_seconds};
 use crate::paint::Painter;
 use crate::view::View;
-use rsm_css::ComputedStyle;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{BorderSide, BorderStyle, Color, Radii};
-use rsm_layout::{NaturalSize, Rect as LRect};
-use rsm_text::TextShaper;
+use sillar_css::ComputedStyle;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{BorderSide, BorderStyle, Color, Radii};
+use sillar_layout::{NaturalSize, Rect as LRect};
+use sillar_text::TextShaper;
 
 /// Fondo de la parte elegida.
 const CHOSEN: Color = Color::rgb(25, 103, 210);

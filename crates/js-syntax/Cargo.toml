@@ -1,5 +1,5 @@
 [package]
-name = "rsm-js-syntax"
+name = "sillar-js-syntax"
 description = "Frente del motor JavaScript: lexer, AST, parser y expresiones regulares"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js-base.workspace = true
-rsm-unicode.workspace = true
+sillar-js-base.workspace = true
+sillar-unicode.workspace = true
 
 [lints]
 workspace = true

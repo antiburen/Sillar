@@ -1,12 +1,12 @@
 //! Valores de CSS: numeros y `calc()`, colores, valores de cada propiedad, tabla de propiedades,
 //! abreviaturas, declaraciones, propiedades personalizadas y consultas de medios.
 //!
-//! Interno de rsm-css: los integradores usan la fachada `rsm-css`, que reexporta lo publico.
+//! Interno de sillar-css: los integradores usan la fachada `sillar-css`, que reexporta lo publico.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-// Modulos de rsm-css-syntax con sus rutas de siempre (`crate::parser`...).
-use rsm_css_syntax::{limits, parser, token, util};
+// Modulos de sillar-css-syntax con sus rutas de siempre (`crate::parser`...).
+use sillar_css_syntax::{limits, parser, token, util};
 
 #[doc(hidden)]
 pub mod calc;

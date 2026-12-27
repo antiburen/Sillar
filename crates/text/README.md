@@ -1,10 +1,10 @@
-# rsm-text
+# sillar-text
 
 OpenType fonts (TrueType, CFF/CFF2, variable, color, WOFF/WOFF2), system font database,
 shaping, bidi, line breaking and glyph rasterization.
 
 ## Allowed dependencies
-`rsm-codec` (WOFF/WOFF2).
+`sillar-codec` (WOFF/WOFF2).
 
 ## Public interface
 `Font`, `FontDb` (`FontQuery`, CSS font matching and fallback), `TextShaper`/`ShapedRun`, `GlyphCache`,
@@ -16,8 +16,8 @@ shaping, bidi, line breaking and glyph rasterization.
 - The glyph cache has a budget in bytes.
 
 ## How to test
-`cargo test -p rsm-text`. With `RSM_UCD_DIR` the Unicode conformance files are run.
-Not part of the smoke level: it is covered by `rsm-engine --test lifecycle`.
+`cargo test -p sillar-text`. With `SILLAR_UCD_DIR` the Unicode conformance files are run.
+Not part of the smoke level: it is covered by `sillar-engine --test lifecycle`.
 
 ## Key files
 `src/font/`, `src/db.rs`, `src/shaper.rs`, `src/shape.rs`, `src/raster.rs`, `src/glyph.rs`,

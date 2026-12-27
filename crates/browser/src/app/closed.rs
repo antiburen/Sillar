@@ -4,7 +4,7 @@
 
 use crate::app::App;
 use crate::app::tab::{Entry, Internal, Tab, Transition};
-use rsm_url::Url;
+use sillar_url::Url;
 use std::sync::Arc;
 
 /// Pestanas cerradas recordadas.
@@ -32,7 +32,7 @@ impl App {
     pub(crate) fn keep_address_closed(&mut self, url: Url, title: String) {
         let mut kept = Tab::new(self.s.id());
         let mut entry = Entry { url, title, favicon: None, post: false, doc: None, state: Default::default() };
-        entry.state.asked = Some(Arc::new(rsm_host::Asked::unknown()));
+        entry.state.asked = Some(Arc::new(sillar_host::Asked::unknown()));
         kept.commit_entry(entry, Transition::Generated, false);
         self.push_closed(kept);
     }
@@ -80,7 +80,7 @@ fn trim(closed: &mut Vec<Tab>, max: usize, max_bytes: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::StorageOp;
+    use sillar_protocol::StorageOp;
 
     fn tab(id: u64, stored: usize) -> Tab {
         let mut t = Tab::new(id);

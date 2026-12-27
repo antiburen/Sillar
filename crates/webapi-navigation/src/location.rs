@@ -1,9 +1,9 @@
 //! Donde dice `navigateerror` que fallo, como Chrome: un `Error`, donde se creo; el abandono de
 //! una navegacion, la linea que se estaba ejecutando; lo demas, el documento sin linea.
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::cx::Cx;
-use rsm_webapi_core::page;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::cx::Cx;
+use sillar_webapi_core::page;
 
 /// Mensaje, fichero, linea y columna. `own`: el error lo pone el navegador.
 pub fn describe(cx: &Cx, rt: &mut Runtime, error: Value, own: bool) -> (String, String, u32, u32) {
@@ -40,6 +40,6 @@ fn running(trace: &str) -> Option<(String, u32, u32)> {
         let column = parts.next()?.parse().ok()?;
         let line = parts.next()?.parse().ok()?;
         let source = parts.next()?;
-        (!source.starts_with("rsm:")).then(|| (source.to_string(), line, column))
+        (!source.starts_with("sillar:")).then(|| (source.to_string(), line, column))
     })
 }

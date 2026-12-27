@@ -1,5 +1,0 @@
-# Interfaz publica de rsm-webapi-view-transition (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-fn arrive(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value>
-fn event(cx: &Cx, rt: &mut Runtime, id: u32, event: ViewTransitionEvent) -> Res<()>
-fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
-fn leave(cx: &Rc<Cx>, rt: &mut Runtime, types: &[Box<str>]) -> Res<Value>

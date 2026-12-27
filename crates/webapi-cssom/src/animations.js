@@ -1,7 +1,7 @@
 // Web Animations: `Element.animate()`, `Animation`, `KeyframeEffect`, `DocumentTimeline` y
 // `getAnimations()`. El reloj y los estados de las animaciones de scripts se llevan aqui; el motor
 // solo muestrea los fotogramas clave con el tiempo local que se le da en cada cambio
-// (`RsmAnimHost.set`). Las de CSS (`CSSAnimation`, `CSSTransition`) las lleva el motor: su objeto
+// (`SillarAnimHost.set`). Las de CSS (`CSSAnimation`, `CSSTransition`) las lleva el motor: su objeto
 // copia aqui su estado antes de leerlo (`get`) y le envia lo que el script cambia (`control`).
 // "Pendiente" (`pending`) es lo que ve el script hasta el fotograma siguiente a `play()` o
 // `pause()`: `ready` sin cumplir y, si habia un tiempo guardado, `startTime` sin fijar. El inicio
@@ -11,8 +11,8 @@
 // solo, sin pasar por aqui.
 (later, ran) => {
   'use strict';
-  const g = globalThis, H = g.RsmAnimHost;
-  delete g.RsmAnimHost;
+  const g = globalThis, H = g.SillarAnimHost;
+  delete g.SillarAnimHost;
   const hostList = H.list, hostGet = H.get, hostFrames = H.frames, hostControl = H.control, hostOnCss = H.onCss, hostPseudo = H.pseudo;
   const hostEventId = H.eventId, hostSample = H.sample, hostCssTimeline = H.cssTimeline, hostParseRange = H.parseRange, hostParseInset = H.parseInset;
   const construct = Reflect.construct;

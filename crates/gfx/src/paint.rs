@@ -292,7 +292,7 @@ fn upright_row(data: &[u8], (w, h): (u32, u32), within: ((i32, i32), (i32, i32))
         r.get(o..o + 4).map_or(0, |p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]))
     };
     #[cfg(target_arch = "x86_64")]
-    if let Some(cpu) = rsm_arch::simd::Ssse3::detect() {
+    if let Some(cpu) = sillar_arch::simd::Ssse3::detect() {
         let row = Upright { top, bottom, across, start, step, u, du, sl, sr, ay, op };
         return upright_simd(cpu, &row, out);
     }
@@ -355,7 +355,7 @@ fn pair(row: &[u8], x0: i64, across: (i32, i32)) -> i64 {
 // La misma cuenta entera que la via escalar, los cuatro canales a la vez: primero las dos filas
 // (como mucho 255 * 256, en 16 bits) y despues las dos columnas, que dan 32.
 #[cfg(target_arch = "x86_64")]
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     fn upright_simd(Ssse3; row: &Upright<'_>, out: &mut [u32]) {
         let Upright { top, bottom, across, start, step, mut u, du, sl, sr, ay, op } = *row;
         // Cada canal de los dos pixeles, juntos y en 16 bits: B0 B1 G0 G1 R0 R1 A0 A1.
@@ -488,7 +488,7 @@ impl PImage {
             return row.nearest(out);
         }
         #[cfg(target_arch = "x86_64")]
-        if let Some(cpu) = rsm_arch::simd::Ssse3::detect() {
+        if let Some(cpu) = sillar_arch::simd::Ssse3::detect() {
             return pattern_simd(cpu, row, out);
         }
         row.bilinear(out);
@@ -591,7 +591,7 @@ impl<'a> PatternRow<'a> {
 
 // La cuenta de `upright_simd`, con las filas y el peso vertical de cada pixel.
 #[cfg(target_arch = "x86_64")]
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     fn pattern_simd(Ssse3; row: PatternRow<'_>, out: &mut [u32]) {
         let PatternRow { data, wide, mut across, mut down, op } = row;
         let spread = _mm_set_epi8(-1, 7, -1, 3, -1, 6, -1, 2, -1, 5, -1, 1, -1, 4, -1, 0);

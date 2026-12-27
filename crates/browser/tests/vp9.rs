@@ -1,14 +1,14 @@
 //! VP9 por hardware (DXVA) contra los vectores oficiales: el analizador propio
-//! (`rsm-media::vp9`) decide; el decodificador de Direct3D 11 decodifica; y se compara el MD5 de
+//! (`sillar-media::vp9`) decide; el decodificador de Direct3D 11 decodifica; y se compara el MD5 de
 //! cada fotograma mostrado, leido de la superficie, con el de libvpx. Da una linea `SUITE` con
 //! los vectores que salen bit a bit.
 //!
-//! Se omite (y lo dice) sin `RSM_VP9_VECTORES`, sin GPU de hardware o sin VP9 por DXVA.
+//! Se omite (y lo dice) sin `SILLAR_VP9_VECTORES`, sin GPU de hardware o sin VP9 por DXVA.
 
 #![forbid(unsafe_code)]
 
-use rsm_media::vp9;
-use rsm_sys_gpu::{Device, Driver, HwCodec, HwDecoder, hw_buffer};
+use sillar_media::vp9;
+use sillar_sys_gpu::{Device, Driver, HwCodec, HwDecoder, hw_buffer};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
@@ -18,7 +18,7 @@ fn omitida(motivo: impl std::fmt::Display) {
 }
 
 fn md5(bytes: &[&[u8]]) -> String {
-    let mut h = rsm_sys::crypto::Hasher::new(rsm_sys::crypto::HashAlg::Md5).expect("md5");
+    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
     for b in bytes {
         h.update(b);
     }
@@ -46,8 +46,8 @@ fn md5_nv12(nv12: &[u8], sw: usize, sh: usize, w: usize, h: usize) -> String {
 
 fn webm_frames(data: &[u8]) -> Vec<Vec<u8>> {
     let data = data.to_vec();
-    let Ok(mut d) = rsm_media::webm::Demuxer::open(&data) else { return Vec::new() };
-    let Some(track) = d.tracks.iter().find(|t| t.kind == rsm_media::webm::TrackKind::Video).map(|t| t.number) else { return Vec::new() };
+    let Ok(mut d) = sillar_media::webm::Demuxer::open(&data) else { return Vec::new() };
+    let Some(track) = d.tracks.iter().find(|t| t.kind == sillar_media::webm::TrackKind::Video).map(|t| t.number) else { return Vec::new() };
     let mut out = Vec::new();
     while let Ok(Some(f)) = d.next(&data) {
         if f.track == track {
@@ -132,8 +132,8 @@ fn expected(md5: &str) -> Vec<(String, usize, usize)> {
 
 #[test]
 fn vp9_dxva_official_vectors() {
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
-        omitida("sin RSM_VP9_VECTORES");
+    let Ok(dir) = std::env::var("SILLAR_VP9_VECTORES") else {
+        omitida("sin SILLAR_VP9_VECTORES");
         return;
     };
     let dev = match Device::create(Driver::Hardware, true) {
@@ -147,7 +147,7 @@ fn vp9_dxva_official_vectors() {
         omitida("la GPU no decodifica VP9");
         return;
     }
-    let filter = std::env::var("RSM_VP9_FILTRO").unwrap_or_default();
+    let filter = std::env::var("SILLAR_VP9_FILTRO").unwrap_or_default();
     let mut names: Vec<_> = std::fs::read_dir(&dir)
         .expect("carpeta de vectores")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())

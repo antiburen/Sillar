@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::time::Duration;
 
 #[test]

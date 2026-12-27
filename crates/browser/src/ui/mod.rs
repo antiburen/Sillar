@@ -1,4 +1,4 @@
-//! Primitivas de dibujo de la interfaz sobre `rsm-gfx`: texto, iconos y zonas de impacto.
+//! Primitivas de dibujo de la interfaz sobre `sillar-gfx`: texto, iconos y zonas de impacto.
 
 pub mod edit;
 pub mod icons;
@@ -6,8 +6,8 @@ pub(crate) mod origin;
 pub mod theme;
 pub(crate) mod url_view;
 
-use rsm_gfx::{Builder, Color, FillRule, Path, Point, Radii, Rect, Stroke};
-use rsm_text::{FamilyName, FontDb, FontQuery, ShapedRun, TextShaper, TextStyle};
+use sillar_gfx::{Builder, Color, FillRule, Path, Point, Radii, Rect, Stroke};
+use sillar_text::{FamilyName, FontDb, FontQuery, ShapedRun, TextShaper, TextStyle};
 use std::sync::Arc;
 
 pub use icons::Icon;

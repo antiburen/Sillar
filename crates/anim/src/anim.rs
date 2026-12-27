@@ -25,17 +25,17 @@
 use crate::limits::MAX_ANIMATIONS;
 pub use crate::timeline::{Attachment, LinkSource, Measured, NamedRanges, Query, TimelineState};
 use crate::timeline::{Link, unlink, whole};
-use rsm_css::values::{
+use sillar_css::values::{
     AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, IterationCount,
     RangeBound, TimelineRangeName, TransitionBehavior, TransitionProperty,
 };
-use rsm_css::{
+use sillar_css::{
     AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframesRule, LonghandId, ParseOptions, PropertyId, PropertyValue,
     PseudoElement, Registry, StyleEngine, interpolate,
 };
-use rsm_dom::{Document, NodeId};
-use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
-pub use rsm_webapi_host::timeline::{LinkClock, ScriptLink, TimelinePosition, TimelineRange, TimelineRef, TimelineSample};
+use sillar_dom::{Document, NodeId};
+use sillar_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
+pub use sillar_webapi_host::timeline::{LinkClock, ScriptLink, TimelinePosition, TimelineRange, TimelineRef, TimelineSample};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -205,7 +205,7 @@ struct Sample {
 /// Aviso para los scripts: `transition*` con la propiedad o `animation*` con el nombre de la
 /// animacion, y el tiempo transcurrido de la fase activa en segundos.
 #[derive(Debug, Clone, PartialEq)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Event {
     pub node: NodeId,
     /// El pseudoelemento de `node` al que pasa, si no es a el.
@@ -234,7 +234,7 @@ fn remember(done: &mut HashMap<u64, CssAnimation>, info: CssAnimation) {
 
 /// Fotograma clave de una transicion o animacion de CSS, con sus valores calculados.
 #[derive(Clone, Debug, PartialEq)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct CssFrame {
     /// El `animation-composition` del fotograma, si lo dice.
     pub composite: Option<AnimationComposition>,
@@ -256,7 +256,7 @@ fn keyframes_of(doc: &Document, styles: &StyleEngine, (node, pseudo): Key, name:
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Animations {
     pub(crate) targets: HashMap<Key, Target>,
     /// Los que tienen alguna animacion que sigue una linea de desplazamiento.
@@ -602,7 +602,7 @@ impl Animations {
 
     /// Si `n`, que pasa a `display: none`, sigue mostrandose mientras dura la transicion de
     /// `display` (con `allow-discrete`): la que ya corre, o la que empieza si se mostraba.
-    fn leaving(&self, key: Key, was_shown: bool, a: &rsm_css::Animation) -> bool {
+    fn leaving(&self, key: Key, was_shown: bool, a: &sillar_css::Animation) -> bool {
         if self.targets.get(&key).is_some_and(|t| t.transitions.contains_key(&LonghandId::display)) {
             return true;
         }
@@ -1649,10 +1649,10 @@ fn place(mut out: Vec<Frame>, ranges: Option<&NamedRanges>, lead: f32, base: &Co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_css::{Device, KeyframeOffset, NoState, Origin, ParseOptions, StyleSheet};
+    use sillar_css::{Device, KeyframeOffset, NoState, Origin, ParseOptions, StyleSheet};
 
     fn setup(css: &str) -> (Document, StyleEngine, NodeId, Animations) {
-        let doc = rsm_html::parse_document("<div id=a>x</div>", rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document("<div id=a>x</div>", sillar_html::ParserOptions::default());
         let mut s = StyleEngine::new(Device::default());
         s.add_sheet(Rc::new(StyleSheet::parse(css, ParseOptions::default())), Origin::Author);
         s.restyle(&doc, &NoState);

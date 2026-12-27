@@ -365,7 +365,7 @@ impl WindowsAuthenticator {
             let (flag, id) = (flag.clone(), id);
             // SAFETY: `id` es una copia local del identificador de la operacion.
             let abort = move || unsafe { (dll.WebAuthNCancelCurrentOperation)(&id) };
-            let repeat = std::thread::Builder::new().name("rsm-passkey-cancel".into()).spawn(move || {
+            let repeat = std::thread::Builder::new().name("sillar-passkey-cancel".into()).spawn(move || {
                 insist(&flag, abort, std::thread::sleep);
             });
             // Sin hilo (sistema agotado) se avisa al menos una vez: este es el hilo de la

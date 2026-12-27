@@ -4,7 +4,7 @@
 //! interfaz.
 
 use super::Processes;
-use rsm_protocol::{DocumentId, MediaButton, MediaPanelInfo, PageId, ToRenderer};
+use sillar_protocol::{DocumentId, MediaButton, MediaPanelInfo, PageId, ToRenderer};
 use std::time::Instant;
 
 /// Caracteres de un titulo, artista o album que se ensenan.

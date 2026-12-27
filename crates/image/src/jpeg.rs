@@ -4,7 +4,7 @@
 
 use crate::common::{Image, Limits, be16, orient_dest};
 use crate::{Error, Format, Info, jpeg_simd};
-use rsm_arch::simd::Avx2;
+use sillar_arch::simd::Avx2;
 use std::sync::LazyLock;
 
 pub(crate) const ZZ: [u8; 64] = [

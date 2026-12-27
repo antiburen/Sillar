@@ -1,12 +1,12 @@
-# rsm-webapi-dialogs
+# sillar-webapi-dialogs
 
 `dialog`, the `popover` attribute with its invokers, command buttons (`command`, `commandfor`) and `CloseWatcher` for
 scripts, and the close watcher stack that decides what Escape or a click outside closes.
-Split out of `rsm-webapi-forms` (docs/CRATE-SPLIT.md): the core keeps the state of the document and calls here through
-its hooks (`areas.rs`, `Forms`), and forms reach dialogs the same way; the `rsm-webapi` facade registers them.
+Split out of `sillar-webapi-forms` (docs/CRATE-SPLIT.md): the core keeps the state of the document and calls here through
+its hooks (`areas.rs`, `Forms`), and forms reach dialogs the same way; the `sillar-webapi` facade registers them.
 
 ## Allowed dependencies
-`rsm-dom`, `rsm-js`, `rsm-webapi-core`.
+`sillar-dom`, `sillar-js`, `sillar-webapi-core`.
 
 ## Public interface
 None for embedders: the facade is the only user (`hooks`).
@@ -19,7 +19,7 @@ None for embedders: the facade is the only user (`hooks`).
 - Popover and dialog state is per document and goes with it.
 
 ## How to test it
-`cargo test -p rsm-webapi --test command --test dom --test events`; `cargo test -p rsm-engine --test dialogs --test inert`.
+`cargo test -p sillar-webapi --test command --test dom --test events`; `cargo test -p sillar-engine --test dialogs --test inert`.
 
 ## Key files
 `src/dialog.rs`, `src/popover.rs`, `src/closewatch.rs`, `src/command.rs`.

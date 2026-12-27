@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 fn loaded(body: &str, script: &str) -> Test {
     let mut t = Test::scripted();
@@ -612,9 +612,9 @@ fn un_arrastre_que_nadie_lleva_se_cancela_al_empezar() {
 /// Pantalla de 1920x1080, ventana en (200, 100) y el viewport del documento en (210, 180), en px
 /// fisicos.
 fn on_screen(t: &mut Test) {
-    let r = |x, y, width, height| rsm_webapi::Rect { x, y, width, height };
+    let r = |x, y, width, height| sillar_webapi::Rect { x, y, width, height };
     let screen = r(0.0, 0.0, 1920.0, 1080.0);
-    let info = rsm_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
+    let info = sillar_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
     t.page.set_screen(&mut t.host, info);
 }
 

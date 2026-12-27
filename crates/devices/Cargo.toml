@@ -1,5 +1,5 @@
 [package]
-name = "rsm-devices"
+name = "sillar-devices"
 description = "Dispositivos del equipo del lado del navegador: quien puede pedir y que le llega a cada documento, sin E/S"
 version.workspace = true
 edition.workspace = true
@@ -11,9 +11,9 @@ license.workspace = true
 pruebas = []
 
 [dependencies]
-rsm-protocol.workspace = true
-rsm-sys.workspace = true
-rsm-url.workspace = true
+sillar-protocol.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
 
 [lints]
 workspace = true

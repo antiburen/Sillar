@@ -1,7 +1,7 @@
 //! Los macrobloques de un fotograma, en orden de barrido: modos, coeficientes, prediccion, residuo y,
 //! al final, el filtro de bucle.
 
-use rsm_arch::simd::Ssse3;
+use sillar_arch::simd::Ssse3;
 
 use crate::boolean::Bool;
 use crate::coeffs::read_coefs;

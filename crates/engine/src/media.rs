@@ -1,6 +1,6 @@
 //! `<audio>` y `<video>` de un documento.
 //!
-//! Cada elemento tiene su maquina de estados ([`rsm_media::element`]), que comparten los
+//! Cada elemento tiene su maquina de estados ([`sillar_media::element`]), que comparten los
 //! scripts, los controles nativos y el reproductor. El reproductor es del anfitrion: aqui se
 //! le dan ordenes y se lee su memoria compartida (reloj y fotogramas).
 //!
@@ -10,15 +10,15 @@
 //! Un video que nadie ve (pestana oculta o fuera de la ventana) y que no suena se para de
 //! verdad: ni reloj, ni descarga, ni decodificacion. Si suena, solo deja de decodificar imagen.
 //!
-//! El estado y el reproductor estan en `rsm-engine-media`; aqui, lo que necesita el documento.
+//! El estado y el reproductor estan en `sillar-engine-media`; aqui, lo que necesita el documento.
 
 use crate::host::Host;
 use crate::page::Doc;
-use rsm_dom::NodeId;
-pub use rsm_engine_media::MediaUpdate;
-pub(crate) use rsm_engine_media::media::{Look, Media, Medias, Order, is_media, lazy, playable};
-use rsm_media::element::{Command, Update};
-use rsm_webapi as w;
+use sillar_dom::NodeId;
+pub use sillar_engine_media::MediaUpdate;
+pub(crate) use sillar_engine_media::media::{Look, Media, Medias, Order, is_media, lazy, playable};
+use sillar_media::element::{Command, Update};
+use sillar_webapi as w;
 use std::time::Instant;
 
 mod extra;
@@ -115,7 +115,7 @@ impl Doc {
             )
         };
         for o in audio {
-            use rsm_engine_media::webaudio::AudioOrder as A;
+            use sillar_engine_media::webaudio::AudioOrder as A;
             match o {
                 A::Open { player, rate } => host.audio_open(player, rate),
                 A::Play(p, on) => host.media_command(p, if on { Command::Play } else { Command::Pause { at: None } }),

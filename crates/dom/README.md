@@ -1,4 +1,4 @@
-# rsm-dom
+# sillar-dom
 
 Arena-based DOM tree with generational identifiers, shadow trees with slots and flat tree.
 
@@ -16,7 +16,7 @@ None.
 - Atom limits (`MAX_ATOMS`, `MAX_ATOM_BYTES`).
 
 ## How to test
-`cargo test -p rsm-dom`. Covered in the smoke tests by `rsm-html --test api` and `rsm-webapi --test dom`.
+`cargo test -p sillar-dom`. Covered in the smoke tests by `sillar-html --test api` and `sillar-webapi --test dom`.
 
 ## Key files
 `src/lib.rs` (types and operations), `src/tree.rs`, `src/shadow.rs`, `src/atom.rs`, `src/ids.rs` (`id` index).

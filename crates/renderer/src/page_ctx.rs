@@ -3,12 +3,12 @@
 
 use crate::engine::{self, EngineHost, FetchRequest, NavigationRequest};
 use crate::{clipboard, devices, passkeys};
-use rsm_engine::host::Clipboard;
-use rsm_protocol::{
+use sillar_engine::host::Clipboard;
+use sillar_protocol::{
     Bytes, ConsoleLevel, ContextMenuInfo, Credentials, Cursor, DocumentId, LoadState, MediaCommand, MediaCors, PageId, PermissionKind, PlayerId, Rect,
     RequestId, StorageOp, ToBrowser, limits,
 };
-use rsm_text::FontDb;
+use sillar_text::FontDb;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ impl PageCtx {
 
     /// Los bytes de la fuente `blob:` del reproductor `player`, como el cuerpo de una peticion.
     /// Sin ellos (la URL no es de un `Blob`, o no caben en una subida) el navegador lo da por fallido.
-    fn media_blob(&mut self, player: u32, blob: Option<(String, rsm_webapi::BlobBytes)>) {
+    fn media_blob(&mut self, player: u32, blob: Option<(String, sillar_webapi::BlobBytes)>) {
         let fits = |b: &(Arc<[u8]>, Vec<_>)| b.0.len() as u64 <= limits::MAX_UPLOAD_BODY && b.1.len() <= limits::MAX_CHOSEN_FILES;
         let blob = blob.map(|(ty, b)| (ty, b.body())).filter(|(_, b)| fits(b));
         let (ty, bytes, files) = match blob {
@@ -258,7 +258,7 @@ impl EngineHost for PageCtx {
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         self.out.push(ToBrowser::FaviconChanged { page: self.id, doc: self.doc, width, height, rgba: Bytes(rgba) });
     }
-    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+    fn start_drag(&mut self, offer: sillar_drag::Offer) {
         self.out.push(ToBrowser::Drag { page: self.id, doc: self.doc, ask: crate::drag::start(offer) });
     }
     fn set_cursor(&mut self, cursor: Cursor) {
@@ -328,11 +328,11 @@ impl EngineHost for PageCtx {
     fn scroll_position(&mut self, x: f32, y: f32) {
         self.out.push(ToBrowser::ScrollPosition { page: self.id, doc: self.doc, x, y });
     }
-    fn form_state(&mut self, state: &rsm_protocol::FormState) {
+    fn form_state(&mut self, state: &sillar_protocol::FormState) {
         self.out.push(ToBrowser::FormState { page: self.id, doc: self.doc, state: Box::new(state.clone()) });
     }
-    fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate) {
-        let state = |b: &[u8]| rsm_protocol::Bytes(b.to_vec());
+    fn same_document_navigation(&mut self, update: &sillar_webapi::HistoryUpdate) {
+        let state = |b: &[u8]| sillar_protocol::Bytes(b.to_vec());
         self.out.push(ToBrowser::SameDocumentNavigation {
             page: self.id,
             doc: self.doc,
@@ -344,15 +344,15 @@ impl EngineHost for PageCtx {
             history_state: state(&update.history_state),
         });
     }
-    fn history_command(&mut self, command: rsm_webapi::HistoryCommand) {
-        use rsm_webapi::HistoryCommand as C;
+    fn history_command(&mut self, command: sillar_webapi::HistoryCommand) {
+        use sillar_webapi::HistoryCommand as C;
         let (page, doc) = (self.id, self.doc);
         self.out.push(match command {
             C::Traverse { key } => ToBrowser::HistoryTraverse { page, doc, key },
             C::CancelTraverse { key } => ToBrowser::HistoryTraverseCanceled { page, doc, key },
             C::Stop => ToBrowser::HistoryStop { page, doc, frame: 0 },
             C::StopFrame { frame } => ToBrowser::HistoryStop { page, doc, frame },
-            C::NavigationState { state } => ToBrowser::HistoryNavigationState { page, doc, state: rsm_protocol::Bytes(state) },
+            C::NavigationState { state } => ToBrowser::HistoryNavigationState { page, doc, state: sillar_protocol::Bytes(state) },
             // La vista la mueve el motor, y el recorrido aplazado ya lo sabe el navegador.
             C::Scroll(_) | C::Traversed { .. } => return,
         });
@@ -360,10 +360,10 @@ impl EngineHost for PageCtx {
     fn text_input_state(&mut self, editable: bool, caret: Rect) {
         self.out.push(ToBrowser::TextInputState { page: self.id, editable, caret });
     }
-    fn autofill_focus(&mut self, field: Option<rsm_protocol::autofill::AutofillField>) {
+    fn autofill_focus(&mut self, field: Option<sillar_protocol::autofill::AutofillField>) {
         self.out.push(ToBrowser::AutofillFocus { page: self.id, doc: self.doc, field });
     }
-    fn form_submitted(&mut self, form: rsm_protocol::autofill::SubmittedForm) {
+    fn form_submitted(&mut self, form: sillar_protocol::autofill::SubmittedForm) {
         self.out.push(ToBrowser::FormSubmitted { page: self.id, doc: self.doc, form });
     }
     fn invalidate(&mut self, _rect: Option<Rect>) {
@@ -403,7 +403,7 @@ impl EngineHost for PageCtx {
     }
     fn meta_policy(&mut self, policy: &str) {
         // Una que no cabe no se pierde: el navegador lo niega todo.
-        let policy = if policy.len() > limits::MAX_META_CSP { rsm_webapi::CSP_DENY_ALL } else { policy };
+        let policy = if policy.len() > limits::MAX_META_CSP { sillar_webapi::CSP_DENY_ALL } else { policy };
         self.out.push(ToBrowser::MetaPolicy { page: self.id, doc: self.doc, policy: policy.to_string() });
     }
     fn document_base(&mut self, url: &str) {
@@ -421,7 +421,7 @@ impl EngineHost for PageCtx {
     fn visibility_wanted(&mut self, wanted: u8) {
         self.out.push(ToBrowser::VisibilityWanted { page: self.id, doc: self.doc, wanted });
     }
-    fn frame_sight(&mut self, frame: u32, given: Option<rsm_protocol::Rect>, place: Option<rsm_protocol::Place>) {
+    fn frame_sight(&mut self, frame: u32, given: Option<sillar_protocol::Rect>, place: Option<sillar_protocol::Place>) {
         self.out.push(ToBrowser::FrameSight { page: self.id, doc: self.doc, frame, given, place });
     }
     fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>) {
@@ -440,7 +440,7 @@ impl EngineHost for PageCtx {
             self.out.push(ToBrowser::Cache { page: self.id, doc: self.doc, ctx, data: Bytes(c.to_vec()) });
         }
     }
-    fn shared_worker(&mut self, r: rsm_webapi::SharedWorkerRequest) {
+    fn shared_worker(&mut self, r: sillar_webapi::SharedWorkerRequest) {
         let credentials = match r.credentials.as_str() {
             "omit" => Credentials::Omit,
             "include" => Credentials::Include,
@@ -468,16 +468,16 @@ impl EngineHost for PageCtx {
             self.out.push(ToBrowser::ServiceWorker { page: self.id, doc: self.doc, ctx, data: Bytes(c.to_vec()) });
         }
     }
-    fn capture(&mut self, op: rsm_webapi::capture::CaptureOp) {
+    fn capture(&mut self, op: sillar_webapi::capture::CaptureOp) {
         self.out.push(ToBrowser::Capture { page: self.id, doc: self.doc, op: crate::capture::to_browser(op) });
     }
-    fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
+    fn device(&mut self, op: sillar_webapi::devices::DeviceOp) {
         self.out.push(ToBrowser::Device { page: self.id, doc: self.doc, op: devices::to_browser(op) });
     }
-    fn codec(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+    fn codec(&mut self, decoder: u32, op: sillar_webapi::codecs::CodecOp) {
         self.codecs.send((self.id, self.doc), decoder, op, &mut self.out);
     }
-    fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    fn credentials(&mut self, op: sillar_webapi::credentials::CredentialsOp) {
         if let Some(op) = passkeys::to_browser(op) {
             self.out.push(ToBrowser::Credentials { page: self.id, doc: self.doc, op });
         }
@@ -490,17 +490,17 @@ impl EngineHost for PageCtx {
             engine::CoordMsg::Gone => ToBrowser::CoordGone { page, doc, ctx },
         });
     }
-    fn post_message(&mut self, target: rsm_protocol::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>) {
+    fn post_message(&mut self, target: sillar_protocol::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>) {
         // Un origen mas largo no es el de ninguna ventana. El tamano de los datos ya lo comprobo
         // quien los serializo.
         if !target_origin.is_empty() && target_origin.len() <= limits::MAX_ORIGIN {
             self.out.push(ToBrowser::PostMessage { page: self.id, doc: self.doc, target, target_origin: target_origin.into(), data: Bytes(data), ports });
         }
     }
-    fn window_op(&mut self, op: rsm_protocol::WindowOp) {
+    fn window_op(&mut self, op: sillar_protocol::WindowOp) {
         self.out.push(ToBrowser::Window { page: self.id, doc: self.doc, op });
     }
-    fn navigate_frame(&mut self, window: Option<rsm_protocol::WindowRef>, name: &str, req: NavigationRequest) {
+    fn navigate_frame(&mut self, window: Option<sillar_protocol::WindowRef>, name: &str, req: NavigationRequest) {
         (self.navigated, self.leaving) = (true, true);
         let id = self.id();
         let (body, upload) = self.body(id, req.body.map(Arc::from));
@@ -529,7 +529,7 @@ impl EngineHost for PageCtx {
         cors: MediaCors,
         mime: &str,
         csp_src: Vec<Vec<String>>,
-        blob: Option<(String, rsm_webapi::BlobBytes)>,
+        blob: Option<(String, sillar_webapi::BlobBytes)>,
         audio: bool,
     ) {
         let mime: String = mime.chars().filter(|c| !c.is_control()).take(64).collect();
@@ -547,7 +547,7 @@ impl EngineHost for PageCtx {
     fn media_close(&mut self, player: PlayerId) {
         self.out.push(ToBrowser::MediaClose { page: self.id, player });
     }
-    fn media_panel(&mut self, panel: Option<rsm_protocol::MediaPanelInfo>) {
+    fn media_panel(&mut self, panel: Option<sillar_protocol::MediaPanelInfo>) {
         self.out.push(ToBrowser::MediaPanel { page: self.id, doc: self.doc, panel });
     }
     fn media_open_mse(&mut self, player: PlayerId) {
@@ -559,14 +559,14 @@ impl EngineHost for PageCtx {
             self.out.push(open);
         }
     }
-    fn media_mse(&mut self, player: PlayerId, op: rsm_protocol::MseOp) {
+    fn media_mse(&mut self, player: PlayerId, op: sillar_protocol::MseOp) {
         if !op.is_valid() {
             return;
         }
         // De varios "fin del medio" seguidos solo cuenta el ultimo: un script los alterna sin
         // esperar a nada y cada uno seria un mensaje.
-        if matches!(op, rsm_protocol::MseOp::End { .. })
-            && matches!(self.out.last(), Some(ToBrowser::MediaMse { page, player: p, op: rsm_protocol::MseOp::End { .. } }) if *page == self.id && *p == player)
+        if matches!(op, sillar_protocol::MseOp::End { .. })
+            && matches!(self.out.last(), Some(ToBrowser::MediaMse { page, player: p, op: sillar_protocol::MseOp::End { .. } }) if *page == self.id && *p == player)
         {
             self.out.pop();
         }
@@ -581,7 +581,7 @@ impl EngineHost for PageCtx {
     fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool) {
         self.out.push(ToBrowser::PointerLock { page: self.id, doc: self.doc, request: id, on, unadjusted });
     }
-    fn picture_in_picture(&mut self, player: PlayerId, ask: rsm_protocol::PipAsk, width: u32, height: u32) {
+    fn picture_in_picture(&mut self, player: PlayerId, ask: sillar_protocol::PipAsk, width: u32, height: u32) {
         self.out.push(ToBrowser::PictureInPicture { page: self.id, doc: self.doc, player, ask, width, height });
     }
     fn frame_fullscreen_exit(&mut self, frame: u32) {

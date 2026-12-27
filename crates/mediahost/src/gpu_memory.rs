@@ -13,8 +13,8 @@
 //! [`MediaHub::remember_gpu`]: super::media::MediaHub::remember_gpu
 
 use super::media::{GpuCaps, MediaHub};
-use rsm_gpuhost::gpu::{GpuHost, GpuStatus};
-use rsm_profile::profile;
+use sillar_gpuhost::gpu::{GpuHost, GpuStatus};
+use sillar_profile::profile;
 use std::path::Path;
 
 const FILE: &str = "gpu-formats";
@@ -100,7 +100,7 @@ fn store(dir: &Path, change: &Change) {
     // puede borrar, anuncia lo viejo hasta que el proceso de GPU conteste).
     let _ = match change {
         Change::Keep => Ok(()),
-        Change::Forget => rsm_sys::replace::remove(&dir.join(FILE)),
+        Change::Forget => sillar_sys::replace::remove(&dir.join(FILE)),
         Change::Save(c) => profile::save_file(&dir.join(FILE), None, encode(*c).as_bytes()),
     };
 }

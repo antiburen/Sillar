@@ -19,7 +19,7 @@ Si otro programa tiene abierto un archivo y el sistema no deja borrarlo, se anot
 la misma carpeta), no se vuelve a leer, se reintenta espaciando (de un segundo a un minuto) y al salir, y al arrancar se
 borra antes de leer nada. Si la propia lista no se puede leer, no se lee nada de lo que había y «borrar datos» (todo o por
 intervalo) lo borra igual. Lo mismo en Cache Storage, en la caché HTTP y en los registros de service workers
-(`rsm_idb::erase`).
+(`sillar_idb::erase`).
 Un archivo que no se puede leer (tomado por otro programa, o que no se descifra) no se escribe encima ni se recorta (solo se
 recorta la cola que un corte dejó a medias), y la web no ve un origen vacío: `open`, `databases` y `deleteDatabase` fallan con
 `UnknownError` y la petición siguiente lo vuelve a intentar, sin reiniciar. Lo que no se descifra en tres arranques y a lo
@@ -32,7 +32,7 @@ Las respuestas esperan en una cola por renderer hasta que caben en su canal; con
 la cola de su transacción (en orden) y siguen cuando se vacía. Solo mientras entre todas las transacciones en marcha de ese
 renderer haya menos de 64 MiB de operaciones retenidas: pasado eso se ejecutan, y con 512 MiB de respuestas sin recoger el renderer se expulsa.
 
-Conformidad con web-platform-tests (`IndexedDB`, en el arnés de `rsm-webapi`): 1328/1397 subpruebas (95,1 %). Casi todo lo
+Conformidad con web-platform-tests (`IndexedDB`, en el arnés de `sillar-webapi`): 1328/1397 subpruebas (95,1 %). Casi todo lo
 que falla depende de lo que el arnés no tiene (marcos de otro origen, `RemoteContextHelper`, workers dentro del arnés,
 `SharedArrayBuffer`, `Float16Array`, Storage Buckets) o de clonar `DOMMatrix`, `DOMPoint` e `ImageData`.
 

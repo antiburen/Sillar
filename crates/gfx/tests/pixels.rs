@@ -2,12 +2,12 @@
 //! codec y mutaciones aleatorias de display lists.
 #![forbid(unsafe_code)]
 
-use rsm_gfx::convolve::{Convolution, Edge};
-use rsm_gfx::filter::{Drawing, Graph, Input, Porter, Primitive, Step};
-use rsm_gfx::lighting::{Light, Lighting};
-use rsm_gfx::list::{Gradient, ImageId};
-use rsm_gfx::noise::Turbulence;
-use rsm_gfx::*;
+use sillar_gfx::convolve::{Convolution, Edge};
+use sillar_gfx::filter::{Drawing, Graph, Input, Porter, Primitive, Step};
+use sillar_gfx::lighting::{Light, Lighting};
+use sillar_gfx::list::{Gradient, ImageId};
+use sillar_gfx::noise::Turbulence;
+use sillar_gfx::*;
 use std::sync::Arc;
 
 const W: u32 = 64;

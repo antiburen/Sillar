@@ -9,8 +9,8 @@ use crate::lighting::{Light, Lighting};
 use crate::list::*;
 use crate::noise::{MAX_OCTAVES, Turbulence};
 use crate::path::{LineCap, LineJoin, MAX_DASHES, Path, Radii, Stroke, Verb};
-use rsm_text::Font;
-use rsm_text::raster::FillRule;
+use sillar_text::Font;
+use sillar_text::raster::FillRule;
 use std::sync::Arc;
 
 const MAGIC: &[u8; 4] = b"RSDL";

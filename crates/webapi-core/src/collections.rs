@@ -2,19 +2,19 @@
 //!
 //! `childNodes` y `children` no guardan lista: cuentan y avanzan sobre los hermanos con un
 //! cursor. Las demas guardan la suya y la recalculan solo cuando cambia aquello de lo que
-//! dependen (marcas por nodo de `rsm-dom`); entre cambios, `item(i)` y `length` cuestan O(1).
+//! dependen (marcas por nodo de `sillar-dom`); entre cambios, `item(i)` y `length` cuestan O(1).
 
 use crate::bind::{Cls, Reg, arg_str, to_u32};
 use crate::cx::{Cx, Res};
 use crate::domcore::get_attr;
 use crate::obj::{NodeListData, ObjData};
-use rsm_dom::{ChildCursor, DEP_CLASS, DEP_HREF, DEP_NAME, DEP_OWNER, Document, Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{ChildCursor, DEP_CLASS, DEP_HREF, DEP_NAME, DEP_OWNER, Document, Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[derive(Clone, PartialEq)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum CollKind {
     /// Hijos elemento.
     Children,
@@ -53,7 +53,7 @@ pub enum CollKind {
     WindowNamed(Rc<str>),
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct CollData {
     pub root: NodeId,
     pub kind: CollKind,
@@ -147,7 +147,7 @@ fn matches(cx: &Cx, d: &Document, root: NodeId, kind: &CollKind, n: NodeId) -> b
             if classes.is_empty() {
                 return false;
             }
-            let quirks = d.quirks_mode == rsm_dom::QuirksMode::Quirks;
+            let quirks = d.quirks_mode == sillar_dom::QuirksMode::Quirks;
             let have: Vec<&str> = e.classes().collect();
             classes.iter().all(|c| have.iter().any(|h| if quirks { h.eq_ignore_ascii_case(c) } else { h == c }))
         }
@@ -168,15 +168,15 @@ fn matches(cx: &Cx, d: &Document, root: NodeId, kind: &CollKind, n: NodeId) -> b
         CollKind::FieldsetElements => crate::forms::is_collected(d, n),
         CollKind::Name(name) => html && e.attr("name") == Some(name),
         CollKind::AllNamed(name) => all_names(e, name),
-        CollKind::DocumentNamed(name) => rsm_dom::document_names(e, name),
-        CollKind::WindowNamed(name) => rsm_dom::window_names(e, name),
+        CollKind::DocumentNamed(name) => sillar_dom::document_names(e, name),
+        CollKind::WindowNamed(name) => sillar_dom::window_names(e, name),
         CollKind::ChildNodes | CollKind::Labels | CollKind::ControlsNamed(..) => false,
     }
 }
 
-/// En `document.all` (su clase, en `rsm-webapi-dom`) el `name` solo cuenta en algunos elementos.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn all_names(e: &rsm_dom::Element, name: &str) -> bool {
+/// En `document.all` (su clase, en `sillar-webapi-dom`) el `name` solo cuenta en algunos elementos.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn all_names(e: &sillar_dom::Element, name: &str) -> bool {
     const NAMED: [&str; 14] = ["a", "button", "embed", "form", "frame", "frameset", "iframe", "img", "input", "map", "meta", "object", "select", "textarea"];
     e.attr("id") == Some(name) || (e.namespace == Namespace::Html && NAMED.contains(&&*e.name.as_str()) && e.attr("name") == Some(name))
 }
@@ -218,7 +218,7 @@ fn compute(cx: &Cx, d: &Document, c: &CollData) -> Vec<NodeId> {
     out
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn with_items<R>(cx: &Cx, data: u64, f: impl FnOnce(&Document, &[NodeId]) -> R) -> Option<R> {
     let d = cx.doc();
     let s = cx.s.borrow();
@@ -253,7 +253,7 @@ pub fn items(cx: &Cx, rt: &Runtime, v: Value) -> Option<Vec<NodeId>> {
     with_items(cx, d, |_, it| it.to_vec())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn length(cx: &Cx, data: u64) -> u32 {
     if let Some(ObjData::Collection(c)) = cx.s.borrow().objs.get(data)
         && let Some(elements) = c.siblings()
@@ -269,7 +269,7 @@ pub fn length(cx: &Cx, data: u64) -> u32 {
     }
     with_items(cx, data, |_, it| it.len() as u32).unwrap_or(0)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn item(cx: &Cx, data: u64, i: u32) -> Option<NodeId> {
     if let Some(ObjData::Collection(c)) = cx.s.borrow().objs.get(data)
         && let Some(elements) = c.siblings()
@@ -300,7 +300,7 @@ fn named(cx: &Cx, data: u64, name: &str) -> Option<NodeId> {
     .flatten()
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn names(cx: &Cx, data: u64) -> Vec<String> {
     with_items(cx, data, |d, it| {
         let mut out: Vec<String> = Vec::new();
@@ -362,7 +362,7 @@ pub fn live_list(cx: &Cx, rt: &mut Runtime, owner: NodeId, kind: CollKind) -> Re
     Ok(v)
 }
 /// `HTMLCollection` viva (o `HTMLFormControlsCollection`/`HTMLOptionsCollection`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn collection(cx: &Cx, rt: &mut Runtime, root: NodeId, kind: CollKind) -> Res<Value> {
     let class = match kind {
         CollKind::FormElements => "HTMLFormControlsCollection",
@@ -566,7 +566,7 @@ fn named_list(cx: &Cx, rt: &mut Runtime, owner: NodeId, name: &str, fieldset: bo
 
 /// `form[name]`: el control (o la imagen) de ese nombre, la lista si hay varios y, si ya no hay
 /// ninguno, el que lo tuvo (el "past names map" de la norma) mientras siga siendo del formulario.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn form_property(cx: &Cx, rt: &mut Runtime, form: NodeId, name: &str) -> Res<Option<Value>> {
     if name.is_empty() {
         return Ok(None);
@@ -638,12 +638,12 @@ fn form_named_item(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// Instala iteradores y `forEach` copiando los de `Array.prototype`.
-pub(crate) fn install(rt: &mut Runtime) -> Result<(), rsm_js::JsError> {
+pub(crate) fn install(rt: &mut Runtime) -> Result<(), sillar_js::JsError> {
     rt.eval_internal(
         "(() => { const A = Array.prototype, d = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: typeof k === 'string' });\
          for (const C of [NodeList, RadioNodeList]) { const p = C.prototype; d(p, 'forEach', A.forEach); d(p, 'entries', A.entries); d(p, 'keys', A.keys); d(p, 'values', A.values); d(p, Symbol.iterator, A.values); }\
          for (const C of [HTMLCollection, typeof DOMRectList === 'function' && DOMRectList, typeof FileList === 'function' && FileList].filter(Boolean)) d(C.prototype, Symbol.iterator, A.values); })()",
-        "rsm:colecciones",
+        "sillar:colecciones",
     )?;
     Ok(())
 }

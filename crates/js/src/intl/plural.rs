@@ -1,10 +1,10 @@
-//! `Intl.PluralRules`, sobre las reglas de `rsm_intl::plural`.
+//! `Intl.PluralRules`, sobre las reglas de `sillar_intl::plural`.
 
 use super::data;
 use super::number::{self, Dec, NumberFormat, digits_props, read_digits};
 use super::*;
-use rsm_intl::plural::ORDER;
-pub(crate) use rsm_intl::plural::{categories, category};
+use sillar_intl::plural::ORDER;
+pub(crate) use sillar_intl::plural::{categories, category};
 
 pub(crate) struct PluralRules {
     pub ordinal: bool,

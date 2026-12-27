@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 /// Consulta cada nombre y deja en `window.res` `nombre=estado|name` o `nombre=Error: mensaje`.
 const PROBE: &str = r#"
@@ -22,7 +22,7 @@ window.res = null;
 })();
 "#;
 
-fn probe(w: &mut rsm_webapi::Window, names: &[&str]) -> String {
+fn probe(w: &mut sillar_webapi::Window, names: &[&str]) -> String {
     let list = names.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
     js(w, &format!("var NAMES = [{list}];{PROBE}"));
     w.run_tasks(10);

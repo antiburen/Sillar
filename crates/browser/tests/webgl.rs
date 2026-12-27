@@ -5,8 +5,8 @@
 //! cuelga). Las pruebas que necesitan una GPU de hardware se omiten (y lo dicen) si no la hay.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,21 +21,21 @@ fn omitida(motivo: impl std::fmt::Display) {
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -46,7 +46,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 }
 
 fn hardware() -> bool {
-    rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, false).ok().and_then(|d| d.adapter().ok()).is_some_and(|a| !a.software)
+    sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, false).ok().and_then(|d| d.adapter().ok()).is_some_and(|a| !a.software)
 }
 
 /// Pagina que dibuja un triangulo rojo que cubre el lienzo, lee el centro y deja en el titulo
@@ -222,8 +222,8 @@ impl Outcome {
     /// Pixeles de una captura (RGBA) que cumplen `f`.
     fn pixels(&self, name: &str, f: impl Fn(&[u8; 4]) -> bool) -> usize {
         let Ok(data) = std::fs::read(self.dir.join(name)) else { return 0 };
-        let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-        let Ok(img) = rsm_image::decode(&data, &limits) else { return 0 };
+        let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+        let Ok(img) = sillar_image::decode(&data, &limits) else { return 0 };
         img.rgba.as_chunks::<4>().0.iter().filter(|p| f(p)).count()
     }
 
@@ -253,7 +253,7 @@ fn run(tag: &str, script: &str, gpu_test: Option<&str>, no_gpu: bool) -> Outcome
 }
 
 fn run_env(tag: &str, script: &str, gpu_test: Option<&str>, no_gpu: bool, renderer_env: Vec<(std::ffi::OsString, std::ffi::OsString)>) -> Outcome {
-    let dir = std::env::temp_dir().join(format!("rsmium-webgl-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-webgl-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -261,7 +261,7 @@ fn run_env(tag: &str, script: &str, gpu_test: Option<&str>, no_gpu: bool, render
         profile_dir: Some(dir.join("perfil")),
         custom_profile: true,
         // Las pruebas esperan los titulos en espanol, tambien con Windows en otro idioma.
-        lang: rsm_strings::Lang::parse("es"),
+        lang: sillar_strings::Lang::parse("es"),
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
@@ -272,12 +272,12 @@ fn run_env(tag: &str, script: &str, gpu_test: Option<&str>, no_gpu: bool, render
         renderer_env,
         // `fallo-lanzamiento-<n>`: los primeros n lanzamientos de renderer fallan.
         renderer_launch_failures: tag.strip_prefix("fallo-lanzamiento-").and_then(|n| n.parse().ok()).unwrap_or(0),
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     Outcome { dir, code, elapsed: t.elapsed() }
 }
 
@@ -750,8 +750,8 @@ fn three_js_scene_matches_reference() {
 /// Video H.264 de 64x64 con cuatro colores: rojo arriba a la izquierda, verde arriba a la
 /// derecha, azul abajo a la izquierda y blanco abajo a la derecha (NV12, BT.601 limitado).
 fn quadrants_clip(tag: &str) -> Vec<u8> {
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-    let dir = std::env::temp_dir().join(format!("rsmium-webgl-video-{}-{tag}", std::process::id()));
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    let dir = std::env::temp_dir().join(format!("sillar-webgl-video-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clip.mp4");
     let (w, h) = (64usize, 64usize);
@@ -1251,7 +1251,7 @@ fn other_pages_cannot_read_a_gpu_video() {
          ventana 0\ngpu gpu.txt\ntecla ctrl+n\nesperar 1000\nventana 2\nnavegar http://127.0.0.1:{victim}/sonda-video\nesperar_carga\nesperar_titulo sonda: 90\ntitulo titulos.txt\n\
          ventana 0\ngpu gpu.txt\nsalir\n"
     );
-    let env = vec![("RSM_PRUEBA_SONDA_VIDEO".into(), "1".into())];
+    let env = vec![("SILLAR_PRUEBA_SONDA_VIDEO".into(), "1".into())];
     let o = run_env("video-sonda", &s, None, false, env);
     assert_eq!(o.code, 0);
     let t = o.titles();
@@ -1288,7 +1288,7 @@ fn cross_origin_gpu_video_cannot_be_read() {
         "esperar_gpu\nnavegar http://127.0.0.1:{page}/mezcla/{foreign}/sonda-video\nesperar_carga\nesperar_video_gpu 2\ngpu gpu.txt\n\
          esperar_titulo sonda: 300\ntitulo titulos.txt\ngpu gpu.txt\nsalir\n"
     );
-    let env = vec![("RSM_PRUEBA_SONDA_VIDEO".into(), "1".into())];
+    let env = vec![("SILLAR_PRUEBA_SONDA_VIDEO".into(), "1".into())];
     let o = run_env("video-ajeno", &s, None, false, env);
     assert_eq!(o.code, 0);
     let t = o.titles();
@@ -1320,5 +1320,5 @@ fn renderer_launch_failures_are_retried_and_recoverable() {
     );
     let o = run("fallo-lanzamiento-4", &s, None, true);
     assert_eq!(o.code, 0);
-    assert_eq!(o.titles(), vec![rsmium::strings::CRASH_TITLE.to_string(), "webgl:sin-contexto".to_string()]);
+    assert_eq!(o.titles(), vec![sillar::strings::CRASH_TITLE.to_string(), "webgl:sin-contexto".to_string()]);
 }

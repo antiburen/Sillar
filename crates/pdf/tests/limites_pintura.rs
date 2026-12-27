@@ -5,18 +5,18 @@
 mod common;
 
 use common::PdfWriter;
-use rsm_gfx::Item;
-use rsm_pdf::color::ColorSpace;
-use rsm_pdf::content::{Content, Op};
-use rsm_pdf::function::Function;
-use rsm_pdf::shading::{Shade, Shading};
-use rsm_pdf::{Document, Error, Limits, NoFonts, Object, Ref, Rendered};
+use sillar_gfx::Item;
+use sillar_pdf::color::ColorSpace;
+use sillar_pdf::content::{Content, Op};
+use sillar_pdf::function::Function;
+use sillar_pdf::shading::{Shade, Shading};
+use sillar_pdf::{Document, Error, Limits, NoFonts, Object, Ref, Rendered};
 
 const BUDGET: Error = Error::Limit("trabajo de la pagina");
 const BYTES: Error = Error::Limit("bytes decodificados de la pagina");
 
 fn z(data: &[u8]) -> Vec<u8> {
-    rsm_codec::deflate::zlib_compress(data)
+    sillar_codec::deflate::zlib_compress(data)
 }
 
 /// Documento de una pagina con `content`, recursos `res`, entradas extra de la pagina y objetos
@@ -89,9 +89,9 @@ fn ps_function(ops: usize, inputs: usize) -> (String, Vec<u8>) {
 
 #[test]
 fn open_clips_are_capped() {
-    let r = render(doc_with(&b"q 0 0 100 100 re W n ".repeat(rsm_pdf::render::MAX_OPEN + 50), "", "", &[], &[]));
+    let r = render(doc_with(&b"q 0 0 100 100 re W n ".repeat(sillar_pdf::render::MAX_OPEN + 50), "", "", &[], &[]));
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert_eq!(count(&r, |i| matches!(i, Item::PushClipPath(..))), rsm_pdf::render::MAX_OPEN);
+    assert_eq!(count(&r, |i| matches!(i, Item::PushClipPath(..))), sillar_pdf::render::MAX_OPEN);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn glyphs_count_as_operators() {
 
 #[test]
 fn path_segments_are_capped() {
-    let n = rsm_pdf::render::MAX_PATH_SEGMENTS + 10;
+    let n = sillar_pdf::render::MAX_PATH_SEGMENTS + 10;
     let mut c = b"0 0 m ".to_vec();
     c.extend(b"1 1 l ".repeat(n));
     assert_eq!(render(doc_with(&c, "", "", &[], &[])).error, Some(Error::Limit("segmentos de un trazado")));
@@ -149,7 +149,7 @@ fn mask_group(content: &[u8]) -> (u32, String, Vec<u8>) {
 
 #[test]
 fn soft_masks_are_capped() {
-    let max = rsm_pdf::render::MAX_SOFT_MASKS;
+    let max = sillar_pdf::render::MAX_SOFT_MASKS;
     let content = b"q /M gs 0 0 1 1 re f Q ".repeat(max + 8);
     let r = render(doc_with(&content, MASK_RES, "", &[], &[mask_group(b"1 g 0 0 100 100 re f")]));
     assert!(r.error.is_none(), "{:?}", r.error);
@@ -164,7 +164,7 @@ fn masks_are_rasterized_small() {
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(!r.list.images.is_empty());
     for img in &r.list.images {
-        assert!(img.width as u64 * img.height as u64 <= rsm_pdf::render::MAX_MASK_PIXELS, "{}x{}", img.width, img.height);
+        assert!(img.width as u64 * img.height as u64 <= sillar_pdf::render::MAX_MASK_PIXELS, "{}x{}", img.width, img.height);
     }
 }
 
@@ -240,7 +240,7 @@ fn recursive_patterns_stop() {
 
 #[test]
 fn annotations_are_capped() {
-    let max = rsm_pdf::render::MAX_ANNOTS;
+    let max = sillar_pdf::render::MAX_ANNOTS;
     let annots = format!("/Annots [{}]", "10 0 R ".repeat(max + 10));
     let pdf = doc_with(
         b"",
@@ -295,7 +295,7 @@ fn soft_mask_rasterization_is_charged() {
     // Mascara vacia sobre una pagina de un millon de pixeles: solo se cobra rasterizarla.
     let r = render_with(doc_with(b"/M gs 0 0 1 1 re f", MASK_RES, "", &[], &[mask_group(b"")]), Limits::default(), 10.0);
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert!(r.work.0 as f64 >= 1e6 / rsm_pdf::render::AREA_PER_STEP, "{:?}", r.work);
+    assert!(r.work.0 as f64 >= 1e6 / sillar_pdf::render::AREA_PER_STEP, "{:?}", r.work);
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn shadings_charge_the_area_they_paint() {
     );
     let r = render_with(pdf, Limits::default(), 10.0);
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert!(r.work.0 as f64 >= 10.0 * 1e6 / rsm_pdf::render::AREA_PER_STEP, "{:?}", r.work);
+    assert!(r.work.0 as f64 >= 10.0 * 1e6 / sillar_pdf::render::AREA_PER_STEP, "{:?}", r.work);
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn form_xobjects_are_charged_and_decoded_once() {
     // Un formulario vacio cuesta su `Do`.
     let r = page(b" ");
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert!(r.work.0 >= n * rsm_pdf::render::DO_STEPS, "{:?}", r.work);
+    assert!(r.work.0 >= n * sillar_pdf::render::DO_STEPS, "{:?}", r.work);
     // El contenido (100 KB) se decodifica una vez, no mil.
     let r = page(&b"% relleno\n".repeat(10_000));
     assert!(r.error.is_none(), "{:?}", r.error);
@@ -368,7 +368,7 @@ fn images_charge_the_area_they_paint() {
     // Una imagen de 2 x 2 sobre una pagina de un millon de pixeles.
     let r = render_with(image_page("/Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8", &[0, 85, 170, 255], 100), Limits::default(), 10.0);
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert!(r.work.0 as f64 >= 1e6 / rsm_pdf::render::AREA_PER_STEP, "{:?}", r.work);
+    assert!(r.work.0 as f64 >= 1e6 / sillar_pdf::render::AREA_PER_STEP, "{:?}", r.work);
 }
 
 // --- Fuentes ---
@@ -397,14 +397,14 @@ fn padded_truetype(len: usize) -> Vec<u8> {
 
 #[test]
 fn font_programs_are_capped() {
-    let max = rsm_pdf::font::MAX_FONT_BYTES;
+    let max = sillar_pdf::font::MAX_FONT_BYTES;
     let text = b"BT /F 50 Tf 10 10 Td (A) Tj ET";
     assert_eq!(fills(&render(truetype_page(&padded_truetype(1000), text, false))), 1);
     let r = render(truetype_page(&padded_truetype(max + 1), text, false));
     assert_eq!(fills(&r), 0);
     // No se analiza: se cobra solo decodificarlo (lo que infla Flate) y poco mas.
     let inflate = (max / 4) as u64;
-    assert_eq!(rsm_pdf::filters::OUTPUT_BYTES_PER_STEP, 4);
+    assert_eq!(sillar_pdf::filters::OUTPUT_BYTES_PER_STEP, 4);
     assert!(r.work.0 < inflate + (max / 64) as u64, "{:?}", r.work);
 }
 
@@ -416,7 +416,7 @@ fn direct_fonts_load_once() {
     assert!(r.work.1 < 3 * (64 << 10), "{:?}", r.work);
     // Ni el diccionario: cien `Tf` cuestan como una carga (y sus operadores).
     let one = render(truetype_page(&prog, b"BT /F 10 Tf ET\n", true));
-    assert!(r.work.0 < one.work.0 + 99 * rsm_pdf::render::FONT_STEPS / 8, "{:?} {:?}", r.work, one.work);
+    assert!(r.work.0 < one.work.0 + 99 * sillar_pdf::render::FONT_STEPS / 8, "{:?} {:?}", r.work, one.work);
 }
 
 #[test]
@@ -432,7 +432,7 @@ fn shared_font_programs_load_once() {
 fn font_loading_is_charged() {
     let prog = padded_truetype(64 << 10);
     let r = render(truetype_page(&prog, b"BT /F 10 Tf ET", false));
-    assert!(r.work.0 >= rsm_pdf::render::FONT_STEPS + (64 << 10) / 16, "{:?}", r.work);
+    assert!(r.work.0 >= sillar_pdf::render::FONT_STEPS + (64 << 10) / 16, "{:?}", r.work);
 }
 
 /// CFF con `glyphs` glifos cuyo juego de caracteres apunta todo al mismo SID, una cadena de `len`
@@ -472,7 +472,7 @@ fn cff_same_sid(len: usize, glyphs: usize) -> Vec<u8> {
 fn cff_glyph_names_are_read_once() {
     // 4 000 glifos con el mismo nombre de 16 KB: el trabajo es lo que ocupa el programa.
     let d = cff_same_sid(16 << 10, 4000);
-    let info = rsm_pdf::fontfile::cff_info(&d).unwrap();
+    let info = sillar_pdf::fontfile::cff_info(&d).unwrap();
     assert_eq!(info.glyphs, 4000);
     assert!(info.work < 2 * d.len() as u64, "{} para {} bytes", info.work, d.len());
 }
@@ -486,7 +486,7 @@ fn postscript_programs_are_capped() {
         let doc = objects(&[], &[stream(10, &d, &s)], Limits::default());
         Function::parse(&doc, &r(10)).err()
     };
-    assert_eq!(parse(rsm_pdf::function::MAX_PS_OPS + 10), Some(Error::Limit("programa PostScript")));
+    assert_eq!(parse(sillar_pdf::function::MAX_PS_OPS + 10), Some(Error::Limit("programa PostScript")));
     assert_eq!(parse(60_000), None);
 }
 
@@ -497,7 +497,7 @@ fn postscript_nesting_is_capped() {
         let doc = objects(&[], &[stream(10, "/FunctionType 4 /Domain [0 1] /Range [0 1]", src.as_bytes())], Limits::default());
         Function::parse(&doc, &r(10)).err()
     };
-    assert_eq!(parse(rsm_pdf::function::MAX_STACK + 5), Some(Error::Limit("anidado de PostScript")));
+    assert_eq!(parse(sillar_pdf::function::MAX_STACK + 5), Some(Error::Limit("anidado de PostScript")));
     assert_eq!(parse(50), None);
 }
 
@@ -513,7 +513,7 @@ fn nested_stitching(depth: usize) -> String {
 #[test]
 fn nested_functions_are_capped() {
     let parse = |depth| Function::parse(&objects(&[obj(10, &nested_stitching(depth))], &[], Limits::default()), &r(10)).err();
-    assert_eq!(parse(rsm_pdf::function::MAX_DEPTH + 2), Some(Error::Limit("funciones anidadas")));
+    assert_eq!(parse(sillar_pdf::function::MAX_DEPTH + 2), Some(Error::Limit("funciones anidadas")));
     assert_eq!(parse(5), None);
 }
 
@@ -528,7 +528,7 @@ fn stitching_pieces_are_capped() {
         );
         Function::parse(&objects(&[obj(10, &f)], &[], Limits::default()), &r(10)).err()
     };
-    assert_eq!(parse(rsm_pdf::function::MAX_STITCH + 1), Some(Error::Limit("tramos de una funcion")));
+    assert_eq!(parse(sillar_pdf::function::MAX_STITCH + 1), Some(Error::Limit("tramos de una funcion")));
     assert_eq!(parse(100), None);
 }
 
@@ -576,7 +576,7 @@ fn sampled_inputs_are_capped() {
         let d = format!("/FunctionType 0 /Domain [{}] /Range [0 1] /Size [{}] /BitsPerSample 8", "0 1 ".repeat(m), "2 ".repeat(m));
         Function::parse(&objects(&[], &[stream(10, &d, &vec![0; 1 << m])], Limits::default()), &r(10)).err()
     };
-    let max = rsm_pdf::function::MAX_SAMPLED_INPUTS;
+    let max = sillar_pdf::function::MAX_SAMPLED_INPUTS;
     assert_eq!(parse(max + 1), Some(Error::Limit("entradas o salidas de funcion muestreada")));
     assert_eq!(parse(max), None);
 }
@@ -589,7 +589,7 @@ fn sampled_functions_are_capped_and_charged() {
         Function::parse(&objects(&[], &[stream(10, &d, &data)], l), &r(10)).err()
     };
     // Mas muestras que el tope, aunque los datos sean pocos (un bit cada una).
-    assert_eq!(parse(rsm_pdf::function::MAX_SAMPLES + 8, 1, Limits::default()), Some(Error::Limit("muestras de una funcion")));
+    assert_eq!(parse(sillar_pdf::function::MAX_SAMPLES + 8, 1, Limits::default()), Some(Error::Limit("muestras de una funcion")));
     // Un millon de muestras: 1 MB de datos y 4 de muestras, mas que los 3 MB que se permiten.
     let small = Limits { max_decoded_total: 3 << 20, ..Limits::default() };
     assert_eq!(parse(1 << 20, 8, small.clone()), Some(Error::Limit("bytes decodificados del documento")));
@@ -680,7 +680,7 @@ fn nested_color_spaces_are_capped() {
         let doc = objects(&[obj(10, &cs)], &[], Limits::default());
         ColorSpace::parse(&doc, &r(10), None).err()
     };
-    assert_eq!(parse(rsm_pdf::color::MAX_DEPTH + 2), Some(Error::Limit("espacios de color anidados")));
+    assert_eq!(parse(sillar_pdf::color::MAX_DEPTH + 2), Some(Error::Limit("espacios de color anidados")));
     assert_eq!(parse(3), None);
 }
 
@@ -691,7 +691,7 @@ fn devicen_components_are_capped() {
         let doc = objects(&[obj(10, &format!("[/DeviceN [{names}] /DeviceGray << /FunctionType 2 /Domain [0 1] /N 1 >>]"))], &[], Limits::default());
         ColorSpace::parse(&doc, &r(10), None).err()
     };
-    let max = rsm_pdf::color::MAX_COMPONENTS;
+    let max = sillar_pdf::color::MAX_COMPONENTS;
     assert_eq!(parse(max + 1), Some(Error::Limit("componentes de DeviceN")));
     assert_eq!(parse(max), None);
 }
@@ -702,7 +702,7 @@ fn operands_are_capped() {
     let data = format!("{}m", "0 ".repeat(1000));
     let mut c = Content::new(data.as_bytes(), &doc);
     match c.next(&doc).unwrap() {
-        Some(Op::Op(name, args)) => assert_eq!((name, args.len()), (&b"m"[..], rsm_pdf::content::MAX_OPERANDS)),
+        Some(Op::Op(name, args)) => assert_eq!((name, args.len()), (&b"m"[..], sillar_pdf::content::MAX_OPERANDS)),
         _ => panic!("se esperaba un operador"),
     }
 }
@@ -714,7 +714,7 @@ fn inline_image_keys_are_capped() {
     let data = format!("BI {keys}/W 1 /H 1 /BPC 8 /CS /G ID x EI");
     let mut c = Content::new(data.as_bytes(), &doc);
     match c.next(&doc).unwrap() {
-        Some(Op::InlineImage(dict, _)) => assert_eq!(dict.len(), rsm_pdf::content::MAX_INLINE_KEYS),
+        Some(Op::InlineImage(dict, _)) => assert_eq!(dict.len(), sillar_pdf::content::MAX_INLINE_KEYS),
         _ => panic!("se esperaba una imagen en linea"),
     }
 }
@@ -737,7 +737,7 @@ fn polys(doc: &Document) -> usize {
 #[test]
 fn mesh_vertices_are_capped() {
     // Banderas 3 (sin triangulo previo: se saltan) hasta pasado el tope y luego un triangulo.
-    let max = rsm_pdf::shading::MAX_VERTICES;
+    let max = sillar_pdf::shading::MAX_VERTICES;
     let mut v = vec![(3, 0, 0, 0); max];
     v.extend([(0, 0, 0, 0), (0, 10, 0, 0), (0, 0, 10, 0)]);
     let doc = objects(&[], &[free_mesh(&v)], Limits::default());
@@ -753,7 +753,7 @@ fn mesh_triangles_are_capped() {
     let data: Vec<u8> = (0..2 * w).flat_map(|i| [(i % 256) as u8, (i / w) as u8, 0]).collect();
     let d = format!("/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /VerticesPerRow {w} /Decode [0 100 0 100 0 1]");
     let doc = objects(&[], &[stream(10, &d, &data)], Limits::default());
-    assert_eq!(polys(&doc), rsm_pdf::shading::MAX_POLYS);
+    assert_eq!(polys(&doc), sillar_pdf::shading::MAX_POLYS);
 }
 
 #[test]
@@ -767,7 +767,7 @@ fn meshes_charge_their_work() {
 
 #[test]
 fn function_shadings_charge_their_pixels() {
-    let side = rsm_pdf::shading::FUNCTION_SIDE as u64;
+    let side = sillar_pdf::shading::FUNCTION_SIDE as u64;
     let doc = objects(
         &[obj(10, "<< /ShadingType 1 /ColorSpace /DeviceGray /Function 11 0 R >>")],
         &[stream(11, "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]", b"{ pop }")],
@@ -816,7 +816,7 @@ fn offpage_pattern(cell: &[u8], res: &str) -> Vec<u8> {
 fn tiles_charge_the_area_they_cover_on_the_page() {
     // 200 rellenos de celda entera: en cada una de las 4 teselas de la pagina cuestan 200 x 2 500
     // pixeles, aunque en la tesela de origen (fuera de la pagina) no ocupen nada.
-    let per_tile = 200 * 2500 / rsm_pdf::render::AREA_PER_STEP as u64;
+    let per_tile = 200 * 2500 / sillar_pdf::render::AREA_PER_STEP as u64;
     let r = render(offpage_pattern(&b"0 0 1 1 re f\n".repeat(200), ""));
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.work.0 >= 4 * per_tile, "{:?}", r.work);
@@ -838,7 +838,7 @@ fn tiles_are_charged_before_they_are_recorded() {
     let small = Limits { max_page_steps: 300, ..Limits::default() };
     let r = render_with(offpage_pattern(b"0 0 1 1 re f", ""), small, 1.0);
     assert_eq!(r.error, Some(BUDGET));
-    let page = rsm_gfx::Rect::new(0.0, 0.0, 100.0, 100.0);
+    let page = sillar_gfx::Rect::new(0.0, 0.0, 100.0, 100.0);
     let mut at = vec![(0.0f32, 0.0f32)];
     for it in &r.list.items {
         match it {
@@ -892,13 +892,13 @@ fn direct_fonts_are_found_by_name() {
 #[test]
 fn direct_fonts_are_remembered_up_to_a_cap() {
     // Mas fuentes directas que el tope, usadas dos veces: las que no caben se cargan otra vez.
-    let max = rsm_pdf::render::MAX_DIRECT_FONTS;
+    let max = sillar_pdf::render::MAX_DIRECT_FONTS;
     let n = max + 16;
     let fonts: String = (0..n).map(|i| format!("/F{i} << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> ")).collect();
     let tfs: String = (0..n).map(|i| format!("BT /F{i} 12 Tf ET\n")).collect::<String>().repeat(2);
     let r = render(doc_with(tfs.as_bytes(), &format!("/Font << {fonts} >>"), "", &[], &[]));
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert!(r.work.0 >= (n + 16) as u64 * rsm_pdf::render::FONT_STEPS, "{:?}", r.work);
+    assert!(r.work.0 >= (n + 16) as u64 * sillar_pdf::render::FONT_STEPS, "{:?}", r.work);
 }
 
 /// Imagen DeviceN de `n` tintas y `side` x `side` pixeles iguales, con una funcion barata.
@@ -914,7 +914,7 @@ fn cheap_devicen(n: usize, side: usize) -> Vec<u8> {
 #[test]
 fn wide_devicen_pixels_are_charged() {
     // Con mas de cuatro tintas cada pixel cuesta un paso mas, aunque todos sean del mismo color.
-    let px = rsm_pdf::image::PIXEL_STEPS;
+    let px = sillar_pdf::image::PIXEL_STEPS;
     let r = render(cheap_devicen(5, 512));
     assert!(r.error.is_none(), "{:?}", r.error);
     assert!(r.work.0 >= 512 * 512 * (px + 1), "{:?}", r.work);
@@ -924,7 +924,7 @@ fn wide_devicen_pixels_are_charged() {
     assert!(r.work.0 >= 256 * 256 * (px + 8), "{:?}", r.work);
     // Con cuatro, no (mas inflar sus muestras).
     let r = render(cheap_devicen(4, 512));
-    let inflate = 512 * 512 * 4 / rsm_pdf::filters::OUTPUT_BYTES_PER_STEP;
+    let inflate = 512 * 512 * 4 / sillar_pdf::filters::OUTPUT_BYTES_PER_STEP;
     assert!(r.work.0 < 512 * 512 * px + inflate + 512 * 512 / 4, "{:?}", r.work);
 }
 
@@ -935,7 +935,7 @@ fn display_list_memory_is_charged() {
     let bytes = |content: &[u8]| render(doc_with(content, "", "", &[], &[])).work.1;
     // Diez mil rectangulos: cada uno, un elemento y sus cuatro puntos como poco.
     let rects = bytes(&b"0 0 1 1 re f\n".repeat(10_000)) - bytes(&b"0 0 1 1 re n\n".repeat(10_000));
-    let per = rsm_pdf::render::LIST_ITEM_BYTES as u64 + 4 * 8;
+    let per = sillar_pdf::render::LIST_ITEM_BYTES as u64 + 4 * 8;
     assert!(rects >= 10_000 * per, "{rects}");
     // Un trazado de 200 000 puntos.
     let path = |end: &str| format!("0 0 m\n{}{end}\n", "1 1 l 0 0 l\n".repeat(100_000));
@@ -954,7 +954,7 @@ fn page_budget_errors_name_the_page() {
 fn sampled_evaluation_is_charged() {
     // Sombreado de tipo 1 con una funcion muestreada de dos entradas: cada evaluacion interpola
     // cuatro esquinas.
-    let side = rsm_pdf::shading::FUNCTION_SIDE as u64;
+    let side = sillar_pdf::shading::FUNCTION_SIDE as u64;
     let doc = objects(
         &[obj(10, "<< /ShadingType 1 /ColorSpace /DeviceGray /Function 11 0 R >>")],
         &[stream(11, "/FunctionType 0 /Domain [0 1 0 1] /Range [0 1] /Size [2 2] /BitsPerSample 8", &[0, 255, 255, 0])],
@@ -987,7 +987,7 @@ fn function_work_is_charged_after_each_operator() {
 #[test]
 fn cff_analysis_is_charged() {
     let d = cff_same_sid(16 << 10, 4000);
-    let info = rsm_pdf::fontfile::cff_info(&d).unwrap();
+    let info = sillar_pdf::fontfile::cff_info(&d).unwrap();
     let font = "<< /Type /Font /Subtype /Type1 /BaseFont /X /FontDescriptor 11 0 R >>";
     let pdf = doc_with(
         b"BT /F 10 Tf ET",
@@ -997,7 +997,7 @@ fn cff_analysis_is_charged() {
         &[stream(12, "/Subtype /Type1C", &d)],
     );
     let r = render(pdf);
-    let want = rsm_pdf::render::FONT_STEPS + d.len() as u64 / 16 + info.work / 16;
+    let want = sillar_pdf::render::FONT_STEPS + d.len() as u64 / 16 + info.work / 16;
     assert!(r.work.0 >= want, "{:?} < {want}", r.work);
 }
 
@@ -1107,7 +1107,7 @@ fn tiles_never_overflow_the_list() {
     );
     let r = render(pdf);
     assert_eq!(r.error, Some(Error::Limit("elementos de la pagina")));
-    assert!(r.list.items.len() <= rsm_pdf::render::MAX_ITEMS, "{}", r.list.items.len());
+    assert!(r.list.items.len() <= sillar_pdf::render::MAX_ITEMS, "{}", r.list.items.len());
 }
 
 // --- Quinta revision ---
@@ -1119,9 +1119,9 @@ fn layers_are_charged_by_what_they_paint() {
     // A 8 pixeles por punto. Cada relleno con mezcla abre una capa del tamano de lo que pinta,
     // dentro del recorte.
     // Una capa con mezcla, doce veces su area (medido frente a los rellenos); una normal, 1,5.
-    assert_eq!(rsm_pdf::render::BLEND_LAYER_WEIGHT, 12.0);
-    assert_eq!(rsm_pdf::render::LAYER_WEIGHT, 1.5);
-    let weight = 12.0 / rsm_pdf::render::AREA_PER_STEP;
+    assert_eq!(sillar_pdf::render::BLEND_LAYER_WEIGHT, 12.0);
+    assert_eq!(sillar_pdf::render::LAYER_WEIGHT, 1.5);
+    let weight = 12.0 / sillar_pdf::render::AREA_PER_STEP;
     let steps = |content: String| {
         let r = render_with(doc_with(content.as_bytes(), ALPHA_RES, "", &[], &[]), Limits::default(), 8.0);
         assert!(r.error.is_none(), "{:?}", r.error);
@@ -1183,14 +1183,14 @@ fn layers_in_tiles_are_charged() {
         r.work.0 as f64
     };
     let diff = steps(true) - steps(false);
-    let per_layer = 6400.0 * rsm_pdf::render::BLEND_LAYER_WEIGHT / rsm_pdf::render::AREA_PER_STEP;
+    let per_layer = 6400.0 * sillar_pdf::render::BLEND_LAYER_WEIGHT / sillar_pdf::render::AREA_PER_STEP;
     assert!(diff >= 20.0 * 100.0 * per_layer, "{diff}");
 }
 
 #[test]
 fn group_and_pattern_layers_are_charged() {
-    let area = 640_000.0 * rsm_pdf::render::BLEND_LAYER_WEIGHT / rsm_pdf::render::AREA_PER_STEP;
-    let normal = 640_000.0 * rsm_pdf::render::LAYER_WEIGHT / rsm_pdf::render::AREA_PER_STEP;
+    let area = 640_000.0 * sillar_pdf::render::BLEND_LAYER_WEIGHT / sillar_pdf::render::AREA_PER_STEP;
+    let normal = 640_000.0 * sillar_pdf::render::LAYER_WEIGHT / sillar_pdf::render::AREA_PER_STEP;
     let steps = |content: &[u8], res: &str, streams: &[Strm]| {
         let r = render_with(doc_with(content, res, "", &[], streams), Limits::default(), 8.0);
         assert!(r.error.is_none(), "{:?}", r.error);
@@ -1209,7 +1209,7 @@ fn group_and_pattern_layers_are_charged() {
     assert!(diff >= area, "{diff}");
     // Mascara suave: la capa del contenido y la de la mascara, ademas de rasterizarla.
     let masked = steps(b"/M gs 0 0 1 1 re f", MASK_RES, &[mask_group(b"")]);
-    assert!(masked >= 640_000.0 / rsm_pdf::render::AREA_PER_STEP + 2.0 * normal, "{masked}");
+    assert!(masked >= 640_000.0 / sillar_pdf::render::AREA_PER_STEP + 2.0 * normal, "{masked}");
 }
 
 #[test]
@@ -1271,7 +1271,7 @@ fn resources_borrowed_from_another_object_are_not_its_own() {
 
 #[test]
 fn direct_fonts_of_shared_and_inherited_resources_load_once() {
-    let font = rsm_pdf::render::FONT_STEPS;
+    let font = sillar_pdf::render::FONT_STEPS;
     // Recursos indirectos con una fuente directa, en un formulario pintado cien veces.
     let r = fonts_page(
         &b"/X Do\n".repeat(100),
@@ -1335,7 +1335,7 @@ fn devicen_colors_in_the_same_slot_stay_apart() {
 fn wide_devicen_color_cache_is_capped() {
     // 32 tintas: la cache es un mapa con tope. Dos pasadas por mas colores que el tope: en la
     // segunda, los que no cupieron se calculan (y cobran) otra vez.
-    let max = rsm_pdf::image::MAX_COLOR_CACHE;
+    let max = sillar_pdf::image::MAX_COLOR_CACHE;
     let distinct = max + 1000;
     let (w, h) = (4096, (2 * distinct).div_ceil(4096));
     let color = |c: usize| {
@@ -1362,7 +1362,7 @@ fn wide_devicen_color_cache_is_capped() {
     // Segunda pasada igual que la primera, o toda de un color ya guardado.
     let again = image(&|c| c);
     let cached = image(&|_| 0);
-    assert!(again - cached >= 1000 * rsm_pdf::image::COLOR_STEPS, "{again} {cached}");
+    assert!(again - cached >= 1000 * sillar_pdf::image::COLOR_STEPS, "{again} {cached}");
 }
 
 #[test]
@@ -1377,11 +1377,11 @@ fn mesh_polygons_are_charged() {
     let Shade::Polys(polys) = &sh.shade else { panic!("sin poligonos") };
     let n = polys.len();
     assert!(n > 30_000, "{n}");
-    assert!(doc.work().1 - before >= rsm_pdf::shading::polys_bytes(polys) as u64, "{}", doc.work().1 - before);
+    assert!(doc.work().1 - before >= sillar_pdf::shading::polys_bytes(polys) as u64, "{}", doc.work().1 - before);
     // Pintarlo graba los poligonos: cada uno, un elemento y sus puntos.
     let bytes = |content: &[u8]| render(doc_with(content, "/Shading << /S 10 0 R >>", "", &[], &[stream(10, &dict, &data)])).work.1;
     let diff = bytes(b"/S sh /S sh") - bytes(b"/S sh");
-    let per = (rsm_pdf::render::LIST_ITEM_BYTES + 3 * 8) as u64;
+    let per = (sillar_pdf::render::LIST_ITEM_BYTES + 3 * 8) as u64;
     assert!(diff >= n as u64 * per, "{diff} {}", n as u64 * per);
 }
 
@@ -1408,15 +1408,15 @@ fn recomputed_colors_are_charged_at_their_calibration() {
     };
     let per = (image(true) - image(false)) as f64 / (side * side - 1) as f64;
     assert!((64.0..64.0 + 40.0).contains(&per), "{per}");
-    assert_eq!(rsm_pdf::image::COLOR_STEPS, 64);
+    assert_eq!(sillar_pdf::image::COLOR_STEPS, 64);
 }
 
 #[test]
 fn list_items_are_charged_what_they_take() {
     // Lo medido: el elemento en una lista que crece al doble, su trazado compartido y sus verbos.
     let item = std::mem::size_of::<Item>() as u64;
-    let floor = 2 * item + std::mem::size_of::<rsm_gfx::Path>() as u64 + 16;
-    assert!(rsm_pdf::render::LIST_ITEM_BYTES as u64 >= floor);
+    let floor = 2 * item + std::mem::size_of::<sillar_gfx::Path>() as u64 + 16;
+    assert!(sillar_pdf::render::LIST_ITEM_BYTES as u64 >= floor);
     let bytes = |content: &[u8]| render(doc_with(content, "", "", &[], &[])).work.1;
     let per = (bytes(&b"0 0 1 1 re f\n".repeat(10_000)) - bytes(&b"0 0 1 1 re n\n".repeat(10_000))) / 10_000;
     assert!(per >= floor + 4 * 8, "{per}");
@@ -1429,7 +1429,7 @@ fn path_points_are_charged_by_what_they_reserve() {
     let five = b"0 0 m 1 0 l 1 1 l 0 1 l 0 0.5 l f\n";
     let none = b"0 0 m 1 0 l 1 1 l 0 1 l 0 0.5 l n\n";
     let per = (bytes(&five.repeat(10_000)) - bytes(&none.repeat(10_000))) / 10_000;
-    assert!(per >= rsm_pdf::render::LIST_ITEM_BYTES as u64 + 8 * 8, "{per}");
+    assert!(per >= sillar_pdf::render::LIST_ITEM_BYTES as u64 + 8 * 8, "{per}");
 }
 
 #[test]

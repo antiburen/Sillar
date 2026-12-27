@@ -3,10 +3,10 @@
 
 mod common;
 use common::*;
-use rsm_js::Limits;
-use rsm_webapi::WindowOptions;
+use sillar_js::Limits;
+use sillar_webapi::WindowOptions;
 
-fn small() -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn small() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let opts = WindowOptions { url: "https://example.test/".into(), limits: Limits { heap_bytes: 24 << 20, ..Limits::default() }, ..Default::default() };
     window_with("<!DOCTYPE html><body></body>", opts)
 }

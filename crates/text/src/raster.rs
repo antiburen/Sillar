@@ -1,5 +1,5 @@
 //! Rasterizador de cobertura por area exacta (acumulacion de areas con signo por celda).
-//! Lo usan los glifos y tambien `rsm-gfx` para rellenar paths.
+//! Lo usan los glifos y tambien `sillar-gfx` para rellenar paths.
 
 use crate::font::OutlineSink;
 

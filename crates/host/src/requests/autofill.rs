@@ -7,9 +7,9 @@
 //! permite, para las pruebas), ni en un marco de otro origen que la pestana.
 
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::autofill::{AutofillField, FieldRole, SubmittedForm, valid_fill};
-use rsm_protocol::{DocumentId, PageId, ToRenderer};
-use rsm_url::{Origin, Url};
+use sillar_protocol::autofill::{AutofillField, FieldRole, SubmittedForm, valid_fill};
+use sillar_protocol::{DocumentId, PageId, ToRenderer};
+use sillar_url::{Origin, Url};
 
 /// Origen en el que se pueden guardar y rellenar credenciales.
 pub fn eligible_origin(origin: &Origin, loopback_http: bool) -> bool {
@@ -81,7 +81,7 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::eligible_origin;
-    use rsm_url::Url;
+    use sillar_url::Url;
 
     #[test]
     fn only_secure_origins() {

@@ -1,7 +1,7 @@
 //! El motor de expresiones con textos largos, sus atajos sin retroceso y su corte.
 #![forbid(unsafe_code)]
 
-use rsm_js::{ErrorKind, Limits, Runtime};
+use sillar_js::{ErrorKind, Limits, Runtime};
 use std::time::{Duration, Instant};
 
 fn ev(rt: &mut Runtime, src: &str) -> String {

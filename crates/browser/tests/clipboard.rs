@@ -5,16 +5,16 @@
 //! El mismo binario de prueba hace de renderer. Servidores solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{ClipboardData, ClipboardStatus, ConsoleLevel, InputEvent, Modifiers, MouseButton, PermissionKind, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_sys::window::Image;
-use rsm_sys::window::clipboard::Contents;
-use rsm_url::Url;
-use rsmium::app::{ChildLaunch, Options};
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::app::{ChildLaunch, Options};
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{ClipboardData, ClipboardStatus, ConsoleLevel, InputEvent, Modifiers, MouseButton, PermissionKind, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_sys::window::Image;
+use sillar_sys::window::clipboard::Contents;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -24,21 +24,21 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -92,7 +92,7 @@ fn server(page: String) -> u16 {
 /// Ejecuta el navegador con `script` y un perfil propio; devuelve los titulos anotados en
 /// `titulos.txt`, lo anotado en `clip.txt` y el registro del guion.
 fn run(tag: &str, script: &str) -> (Vec<String>, Vec<String>, String) {
-    let dir = std::env::temp_dir().join(format!("rsmium-portapapeles-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-portapapeles-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -103,10 +103,10 @@ fn run(tag: &str, script: &str) -> (Vec<String>, Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, Instant::now()), 0);
     // Un paso que agota su plazo no detiene el guion: sin esto solo lo alargaria.
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     assert!(!log.contains("plazo agotado"), "{log}");
@@ -304,7 +304,7 @@ fn start(scenario: &str) -> (Processes, u32) {
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
     let cfg = HostConfig {
         launch_args: args("hostile_child_entry"),
-        launch_env: vec![(OsString::from("RSM_HOSTIL_PORTAPAPELES"), OsString::from(scenario))],
+        launch_env: vec![(OsString::from("SILLAR_HOSTIL_PORTAPAPELES"), OsString::from(scenario))],
         ping_interval: Duration::from_millis(300),
         hang_timeout: Duration::from_secs(20),
         ..HostConfig::default()
@@ -413,10 +413,10 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_PORTAPAPELES").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_PORTAPAPELES").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {
@@ -437,11 +437,11 @@ fn hostile_main() -> ! {
         send(&ToBrowser::ClipboardWrite { page, doc, command_id, request, data });
     };
     let pixels = |data: Vec<u8>| {
-        send(&ToBrowser::ClipboardPixels { page, data: rsm_protocol::Bytes(data) });
+        send(&ToBrowser::ClipboardPixels { page, data: sillar_protocol::Bytes(data) });
     };
     match scenario.as_str() {
         // `encode` no valida: el navegador debe rechazarlo al decodificar.
-        "trozo_enorme" => pixels(vec![0; rsm_protocol::limits::MAX_CLIPBOARD_CHUNK + 1]),
+        "trozo_enorme" => pixels(vec![0; sillar_protocol::limits::MAX_CLIPBOARD_CHUNK + 1]),
         "doc_ajeno" => {
             send(&ToBrowser::ClipboardRead { page, doc: doc + 5, request: 1, image: false });
         }

@@ -1,15 +1,15 @@
 # pdf
 
-**Resumen:** visor de PDF propio en construcción (`rsm-pdf`). Hecho: F0 (léxico, límites, presupuesto y
+**Resumen:** visor de PDF propio en construcción (`sillar-pdf`). Hecho: F0 (léxico, límites, presupuesto y
 arneses de fuzz y del corpus de pdf.js), F1 (objetos, xref, reparación, object streams, filtros y cifrado
-estándar), F2 (pintura de páginas a una display list de `rsm-gfx`) y F3 (visor en el navegador, en su
+estándar), F2 (pintura de páginas a una display list de `sillar-gfx`) y F3 (visor en el navegador, en su
 proceso, con barra, zoom, desplazamiento y descarga, también en `<embed>`, `<object>` y marcos). Con el visor
 activado, `navigator.plugins` anuncia las 5 entradas de PDF de Chrome y `navigator.pdfViewerEnabled` es true.
 
 Diseño:
 - El PDF se interpreta y se pinta en un renderer con sandbox, con origen opaco y proceso aparte (clave
   `pdf`, sitio de nivel superior y perfil), nunca en el navegador. El broker solo transporta los bytes.
-- El visor está escrito en Rust y pinta con `rsm-gfx`; no crea runtime de JavaScript.
+- El visor está escrito en Rust y pinta con `sillar-gfx`; no crea runtime de JavaScript.
 - Por defecto los PDF se abren en el navegador; un ajuste los descarga (y entonces plugins vacíos y
   `pdfViewerEnabled` false).
 
@@ -34,7 +34,7 @@ Fases:
   1,5·10⁸ pasos por documento: unas cinco pasadas sobre un archivo de 512 MB. Las claves repetidas de un
   diccionario de más de 32 se buscan en un conjunto (antes, el análisis era cuadrático).
 - F2, hecha y revisada (con los arreglos de la tercera, la cuarta y la quinta revisión): `Document::render(página, escala, fuentes)`
-  interpreta el contenido y graba una display list de `rsm-gfx` en píxeles de dispositivo (recorte, `/Rotate`
+  interpreta el contenido y graba una display list de `sillar-gfx` en píxeles de dispositivo (recorte, `/Rotate`
   y escala).
   - Trazados, relleno no nulo y par-impar, trazos con grosor, extremos, uniones y discontinuas, recortes,
     pila `q`/`Q` y `cm`.
@@ -42,10 +42,10 @@ Fases:
     `/Alternate`, Indexed, Separation y DeviceN con funciones de tipo 0, 2, 3 y 4 (la calculadora
     PostScript se aplana a saltos, sin recursión).
   - Imágenes de 1 a 16 bits con `/Decode`, máscaras de stencil, `/Mask` por clave de color y por imagen,
-    `/SMask`, imágenes en línea y DCT por `rsm-image`; se reducen a 16 Mpx como mucho.
+    `/SMask`, imágenes en línea y DCT por `sillar-image`; se reducen a 16 Mpx como mucho.
   - Form XObjects con su `/BBox` y `/Matrix`, grupos de transparencia, modos de fusión, alfa constante y
     máscaras suaves de luminosidad y de alfa (se rasterizan aparte).
-  - Sombreados 1 a 7 (`sh` y patrones): axiales y radiales como degradados de `rsm-gfx`, de función como
+  - Sombreados 1 a 7 (`sh` y patrones): axiales y radiales como degradados de `sillar-gfx`, de función como
     imagen y mallas como polígonos planos; patrones de teselas, pintados una vez y repetidos.
   - Texto: modos de pintura 0 a 7 (el recorte con glifos de contorno), `Tc`, `Tw`, `Tz`, `TL`, `Ts` y
     `TJ`; fuentes Type3, TrueType y CFF incrustadas (el CFF desnudo se envuelve en un sfnt mínimo) y las 14
@@ -73,11 +73,11 @@ Fases:
       vacíos) y 128 bytes de coeficientes por bloque a la memoria;
     - lo que costará rasterizar lo grabado (`render/cost.rs`), dentro del recorte y la página: cada
       relleno o recorte 200 pasos, cada trazo 400; cada segmento tras aplanar (con la tolerancia de
-      `rsm-gfx`) 2, y uno por cada 8 segmentos y baldosa de 256×32 que toca su caja; 1,5 por cada fila
+      `sillar-gfx`) 2, y uno por cada 8 segmentos y baldosa de 256×32 que toca su caja; 1,5 por cada fila
       o columna que cruzan sus lados; y un paso por cada 4 píxeles de su caja (2,25 veces si no es un
       rectángulo derecho; la de un trazo, con su grosor), más los tramos de las discontinuas;
     - dibujar una imagen, 4 veces más por píxel que un relleno (9 girada), más uno por cada 16
-      imágenes distintas ya grabadas (el grabador de `rsm-gfx` las busca una a una); un degradado, 5
+      imágenes distintas ya grabadas (el grabador de `sillar-gfx` las busca una a una); un degradado, 5
       veces más; cada capa de opacidad, grupo o máscara suave, 1,5 veces el área en que se
       rasteriza, y una con modo de mezcla, 12. La capa de un relleno, trazo o imagen se recorta a la
       caja de lo que pinta (también dentro de las teselas). Cada tesela de un patrón se cobra antes de
@@ -98,11 +98,11 @@ Fases:
     documento. Las cachés del documento se vacían al pasar de `Limits::max_cache_bytes` (128 MB).
     Al pasarse un límite, la página se queda con lo pintado y lo dice en `Rendered::error`; lo que no se
     pudo pintar se cuenta en `Rendered::skipped`, y el trabajo hecho, en `Rendered::work`.
-  - Corpus de pdf.js (3 primeras páginas a escala 1; `RSM_PDF_ESCALA` la cambia): se pintan sin error
+  - Corpus de pdf.js (3 primeras páginas a escala 1; `SILLAR_PDF_ESCALA` la cambia): se pintan sin error
     1 114 documentos y 874 dejan tinta, igual a escala 0,5 y 2.
 - F3, hecha a falta de revisión:
   - Una respuesta `application/pdf` o `text/pdf` (por su `Content-Type`, nunca por olfateo) se abre en el
-    visor (`rsm-renderer`, `pdf_view.rs`) en lugar del motor de páginas. Va a un proceso aparte del visor
+    visor (`sillar-renderer`, `pdf_view.rs`) en lugar del motor de páginas. Va a un proceso aparte del visor
     (`SiteKey::for_pdf`), uno por sitio del PDF, sitio de la pestaña y perfil: origen opaco, sin scripts, sin
     compartir proceso con el sitio que lo sirve ni con PDF de otros sitios incrustados en la misma página.
     Un proceso del visor solo carga PDF de su sitio, y uno de páginas nunca carga un PDF.
@@ -135,7 +135,7 @@ No soportado o pendiente:
 - Todo lo de F4 y F5. Del visor: contraseñas, rotar, modo de dos páginas, miniaturas, texto
   seleccionable, búsqueda (F4) e impresión (F5); los fragmentos `#page=` y `#zoom=` se ignoran.
 - Pintura: Type1 incrustada y Type0/CID (F4: hasta entonces su texto no se pinta); acentos por `seac` en
-  CFF (falta en `rsm-text`); los glifos Type3 no recortan en los modos 4 a 7; el trazo con patrón pinta
+  CFF (falta en `sillar-text`); los glifos Type3 no recortan en los modos 4 a 7; el trazo con patrón pinta
   color liso; los radiales sin `/Extend` de círculos no concéntricos son aproximados; JPX, JBIG2 y CCITT se
   ven como un hueco gris; CMYK y espacios ICC sin gestión de color (v2); sin sobreimpresión ni grupos
   aislados y knockout exactos.
@@ -147,8 +147,8 @@ No soportado o pendiente:
   si un día se ejecutan, será en un realm propio sin acceso al DOM de ninguna página, como hace Chrome.
 - Formularios rellenables, JBIG2, CCITT, JPX, CMaps CJK predefinidos, carga por rangos y color ICC (v2).
 
-Pruebas: `cargo test -p rsm-pdf`; el visor, `cargo test -p rsm-renderer --lib pdf_view`, y de extremo a
-extremo, `cargo test -p rsmium --test frames pdf_` (marco con su proceso, pintura, descarga y ajuste). Corpus externo: el de pdf.js (`test/pdfs`, Apache 2.0), versión fijada en
-`pruebas/suites.txt`; se descarga aparte con `RSM_PDFJS_DIR` y nunca entra en el repositorio ni en el
+Pruebas: `cargo test -p sillar-pdf`; el visor, `cargo test -p sillar-renderer --lib pdf_view`, y de extremo a
+extremo, `cargo test -p sillar --test frames pdf_` (marco con su proceso, pintura, descarga y ajuste). Corpus externo: el de pdf.js (`test/pdfs`, Apache 2.0), versión fijada en
+`pruebas/suites.txt`; se descarga aparte con `SILLAR_PDFJS_DIR` y nunca entra en el repositorio ni en el
 binario. Mínimos de la suite en `pruebas/minimos.txt` (`pdfjs lexico`, `abiertos`, `paginas`, `contenidos` y
 `contrasena_correcta`).

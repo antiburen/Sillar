@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -22,7 +22,7 @@ impl Net {
     fn new(html: &str, files: &[(&str, &str)], csp: &[&str]) -> Net {
         let sh = Rc::new(Shared::default());
         let files = files.iter().map(|(k, v)| (if k.contains("://") { k.to_string() } else { format!("{BASE}{k}") }, v.to_string())).collect();
-        let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+        let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
         parser.feed_str(html);
         parser.finish();
         let opts = WindowOptions { url: BASE.into(), csp: csp.iter().map(|s| s.to_string()).collect(), ..Default::default() };
@@ -31,14 +31,14 @@ impl Net {
         loop {
             let ev = n.w.parser().unwrap().run();
             match ev {
-                rsm_html::ParseEvent::Script(s) => {
+                sillar_html::ParseEvent::Script(s) => {
                     if n.w.parser_script(s) == ScriptOutcome::Blocking {
                         n.serve();
                         n.w.run_blocking_script();
                     }
                     n.w.parser().unwrap().script_finished();
                 }
-                rsm_html::ParseEvent::Done => break,
+                sillar_html::ParseEvent::Done => break,
                 _ => {}
             }
         }

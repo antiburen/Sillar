@@ -2,11 +2,11 @@
 
 use crate::memory::{Account, Charge, MAX_BUFFER};
 use crate::{MAX_SAFE, detach, dictionary, enforce, missing, needs_argument, transfer_list};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -302,7 +302,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("close", 0, |cx, rt, call| {
             this(cx, rt, call)?;
             crate::update::<Audio>(cx, rt, call.this, |a| a.samples = None);
-            (rsm_webapi_core::areas::areas().media_freed)(cx, rt)?;
+            (sillar_webapi_core::areas::areas().media_freed)(cx, rt)?;
             Ok(Value::UNDEFINED)
         })
         .method("copyTo", 2, copy_to)

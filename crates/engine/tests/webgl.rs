@@ -355,7 +355,7 @@ fn calls_on_the_wasm_heap_copy_only_what_they_read() {
              '#version 300 es\nprecision highp float;\nuniform vec4 c;\nuniform sampler2D s;\nuniform int k;\nout vec4 o;\nvoid main() { o = k == 7 ? texture(s, vec2(0.5)) + c : vec4(1.0); }');
         gl.getError()
         "#);
-    let before = rsm_shmem::copied_bytes();
+    let before = sillar_shmem::copied_bytes();
     let r = t.js(r#"
         const p = gl.getParameter(gl.CURRENT_PROGRAM);
         const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -371,7 +371,7 @@ fn calls_on_the_wasm_heap_copy_only_what_they_read() {
         px(8, 8) + ' ' + gl.getError()
         "#);
     assert_eq!(r, "255,255,0,255 0");
-    let copied = rsm_shmem::copied_bytes() - before;
+    let copied = sillar_shmem::copied_bytes() - before;
     assert!(copied < 1024, "{copied} bytes copiados");
 }
 

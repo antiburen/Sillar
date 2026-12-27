@@ -12,20 +12,20 @@
 //! ([`MAX_PENDING_BYTES`]: datos y parametros copiados mas una cota del resultado, que se cuenta al
 //! encolar y se libera al entregar); lo que se pase se rechaza con `OperationError`, salvo la primera
 //! pendiente de la ventana, que siempre pasa (una sola operacion grande funciona como sin hilos). Cada operacion
-//! tiene ademas su trabajo acotado en `rsm-crypto` (claves HMAC, PBKDF2, generacion RSA): casi todas
+//! tiene ademas su trabajo acotado en `sillar-crypto` (claves HMAC, PBKDF2, generacion RSA): casi todas
 //! las hace CNG de una vez y no se pueden interrumpir.
 //!
 //! El material de las claves solo pasa entre hilos del renderer. Al cerrarse la ventana se suelta el
 //! estado: lo que aun no empezo se descarta (y se borra), un PBKDF2 largo en curso se corta
-//! ([`rsm_crypto::stoppable`]) y lo demas que tengan entre manos lo acaban (acotado); los hilos tiran
+//! ([`sillar_crypto::stoppable`]) y lo demas que tengan entre manos lo acaban (acotado); los hilos tiran
 //! el resultado y siguen con otras ventanas o terminan; ninguna promesa queda retenida.
 //!
 //! Sin hilos (workers, documentos en blanco o un integrador sin servicios para otros hilos) todo
 //! se hace en la llamada.
 
 use crate::cx::{Cx, Res};
-use rsm_crypto as c;
-use rsm_js::{Rooted, Runtime, Value};
+use sillar_crypto as c;
+use sillar_js::{Rooted, Runtime, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -287,7 +287,7 @@ fn run() {
 
 /// Como despertar a la ventana desde otro hilo, si esta ventana puede usar hilos.
 fn services(cx: &Cx) -> Option<Box<dyn Fn() + Send + Sync>> {
-    if rsm_webapi_core::blank::is_blank_frame(cx) {
+    if sillar_webapi_core::blank::is_blank_frame(cx) {
         return None;
     }
     let s = cx.host().thread_services()?;
@@ -361,7 +361,7 @@ pub(crate) fn submit(cx: &Cx, rt: &mut Runtime, p: Value, job: Job, settle: fn(&
         }
         more
     };
-    if spawn && std::thread::Builder::new().name("rsm-webcrypto".into()).spawn(run).is_err() {
+    if spawn && std::thread::Builder::new().name("sillar-webcrypto".into()).spawn(run).is_err() {
         // Sin hilo nuevo: si no queda ninguno en el proceso, se atiende aqui mismo.
         let alone = {
             let mut pl = pool();
@@ -402,7 +402,7 @@ pub(crate) fn pump(cx: &Cx, settle: fn(&Cx, &mut Runtime, Value, Outcome) -> Res
     let mut did = false;
     for _ in 0..want {
         let dropped = cx.page.borrow().ev.dropped_tasks;
-        rsm_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, settle)));
+        sillar_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, settle)));
         if cx.page.borrow().ev.dropped_tasks != dropped {
             break;
         }

@@ -9,7 +9,7 @@
 use crate::cookie_watch::Watchers;
 use crate::held::{Gone, Keep};
 use crate::time;
-use rsm_url::{Host, Site, Url};
+use sillar_url::{Host, Site, Url};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -313,7 +313,7 @@ pub(crate) fn registrable_or_host(host: &str) -> String {
     if is_ip_host(host) {
         return host.to_string();
     }
-    rsm_url::psl::registrable_domain(host).unwrap_or(host).to_string()
+    sillar_url::psl::registrable_domain(host).unwrap_or(host).to_string()
 }
 
 impl CookieJar {
@@ -663,14 +663,14 @@ impl CookieJar {
         // Dominio.
         let (domain, host_only) = match &p.domain {
             Some(d) => {
-                let d = match rsm_url::idna::domain_to_ascii(d, false) {
+                let d = match sillar_url::idna::domain_to_ascii(d, false) {
                     Ok(a) => a,
                     Err(_) => return false,
                 };
                 if d.is_empty() {
                     return false;
                 }
-                if rsm_url::psl::is_public_suffix(&d) {
+                if sillar_url::psl::is_public_suffix(&d) {
                     if d == host {
                         (host.clone(), true)
                     } else {

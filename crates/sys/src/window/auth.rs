@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn config_is_prepared_without_showing_anything() {
-        let p = ReauthPrompt { caption: "RSmium".into(), message: "Confirma que eres tú para ver la contraseña".into() };
+        let p = ReauthPrompt { caption: "Sillar".into(), message: "Confirma que eres tú para ver la contraseña".into() };
         let c = p.config().unwrap();
         assert_eq!(c.flags, CREDUIWIN_ENUMERATE_CURRENT_USER);
         assert!(!c.save_checkbox);

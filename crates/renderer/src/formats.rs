@@ -7,8 +7,8 @@
 //! ([`crate::renderer::still_waiting`]).
 
 use crate::renderer::{WAIT_NOTICE, still_waiting};
-use rsm_media::mime::Formats;
-use rsm_sys::ipc::Channel;
+use sillar_media::mime::Formats;
+use sillar_sys::ipc::Channel;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ impl Gate {
 
     /// Lo ultimo anunciado dice que el proceso de GPU ya no esta arrancando. No espera.
     pub fn ready(&self) -> bool {
-        self.lock().as_ref().is_some_and(|n| n.iter().any(|s| s == rsm_media::mime::GPU_READY))
+        self.lock().as_ref().is_some_and(|n| n.iter().any(|s| s == sillar_media::mime::GPU_READY))
     }
 
     pub fn deliver(&self, names: &[String]) {
@@ -102,7 +102,7 @@ mod tests {
         let other = g.clone();
         let t = std::thread::spawn(move || {
             other.deliver(&["mp4".into(), "hevc".into()]);
-            other.deliver(&["mp4".into(), "hevc".into(), rsm_media::mime::GPU_DECIDED.into()]);
+            other.deliver(&["mp4".into(), "hevc".into(), sillar_media::mime::GPU_DECIDED.into()]);
         });
         // Sin plazo real: termina en cuanto llega la marca.
         let f = g.wait_decided(Duration::from_secs(3600), Duration::from_secs(3600), || {}).expect("formatos decididos");
@@ -121,7 +121,7 @@ mod tests {
         for _ in 0..3 {
             hears.recv_timeout(Duration::from_secs(600)).expect("aviso de que sigue esperando");
         }
-        g.deliver(&[rsm_media::mime::GPU_DECIDED.into()]);
+        g.deliver(&[sillar_media::mime::GPU_DECIDED.into()]);
         assert!(t.join().unwrap().is_some());
         assert!(g.wait_decided(Duration::ZERO, Duration::ZERO, || panic!("ya estaban")).is_some());
     }
@@ -131,7 +131,7 @@ mod tests {
     fn gives_up_once() {
         let g = Gate::new();
         assert!(g.wait_decided(Duration::ZERO, Duration::from_secs(1), || {}).is_none());
-        g.deliver(&[rsm_media::mime::GPU_DECIDED.into()]);
+        g.deliver(&[sillar_media::mime::GPU_DECIDED.into()]);
         assert!(g.wait_decided(Duration::from_secs(3600), Duration::from_secs(1), || {}).is_none(), "ya se rindio");
     }
 }

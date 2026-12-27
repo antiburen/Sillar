@@ -2,7 +2,7 @@
 //! compilarlos en el runtime, con sus funciones aplazadas compiladas tambien fuera.
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Prepared, Runtime};
+use sillar_js::{Limits, Prepared, Runtime};
 use std::sync::mpsc;
 
 fn units(s: &str) -> Vec<u16> {
@@ -37,7 +37,7 @@ fn prepare_elsewhere(text: String, name: &str, module: bool, lazy: bool) -> Prep
         }
         let _ = tx.send(p);
     };
-    assert!(rsm_js::spawn_compile(Box::new(job)));
+    assert!(sillar_js::spawn_compile(Box::new(job)));
     rx.recv().unwrap()
 }
 

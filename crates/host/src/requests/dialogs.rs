@@ -3,8 +3,8 @@
 //! se cancela cuando su pagina se cierra o carga otro documento.
 
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer, limits, sandbox};
-use rsm_url::{Origin, Url};
+use sillar_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer, limits, sandbox};
+use sillar_url::{Origin, Url};
 
 /// Quien habla en el dialogo de un documento, y si es un marco que no es del origen de la pestana
 /// (`top`, el del documento de arriba; `None` si el que pregunta es ese): la interfaz lo dice como

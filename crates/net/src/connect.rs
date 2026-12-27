@@ -137,7 +137,7 @@ pub(crate) fn resolve(host: &str, port: u16, timeout: Duration, cancel: &AtomicB
     }
     let (tx, rx) = mpsc::channel();
     let name = host.to_string();
-    let spawned = std::thread::Builder::new().name("rsm-dns".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("sillar-dns".into()).spawn(move || {
         let r = (name.as_str(), port).to_socket_addrs().map(|it| it.collect::<Vec<_>>());
         DNS_THREADS.fetch_sub(1, Ordering::AcqRel);
         let _ = tx.send(r);
@@ -212,7 +212,7 @@ pub(crate) fn connect(addrs: Vec<SocketAddr>, timeout: Duration, cancel: &Atomic
             let tx = tx.clone();
             let remaining = deadline - now;
             let ok = std::thread::Builder::new()
-                .name("rsm-connect".into())
+                .name("sillar-connect".into())
                 .spawn(move || {
                     let _ = tx.send(TcpStream::connect_timeout(&addr, remaining));
                 })
@@ -230,7 +230,7 @@ pub(crate) fn connect(addrs: Vec<SocketAddr>, timeout: Duration, cancel: &Atomic
             Ok(Ok(s)) => {
                 let _ = s.set_nodelay(true);
                 // Si no se puede poner, la conexion sirve igual.
-                let _ = rsm_sys::net::set_keepalive(&s, KEEPALIVE, KEEPALIVE);
+                let _ = sillar_sys::net::set_keepalive(&s, KEEPALIVE, KEEPALIVE);
                 return Ok(s);
             }
             Ok(Err(e)) => {
@@ -247,7 +247,7 @@ pub(crate) fn connect(addrs: Vec<SocketAddr>, timeout: Duration, cancel: &Atomic
 /// Transporte: TCP sin cifrar, TLS de Schannel o TLS 1.3 propio (`crate::tls`).
 pub(crate) enum Stream {
     Plain(TcpStream),
-    Tls(Box<rsm_sys::tls::TlsStream<TcpStream>>),
+    Tls(Box<sillar_sys::tls::TlsStream<TcpStream>>),
     Own(Box<crate::tls::OwnStream>),
 }
 
@@ -268,7 +268,7 @@ impl Stream {
     }
 
     /// Datos de seguridad de la conexion (`None` sin TLS).
-    pub(crate) fn tls_info(&self) -> Option<&rsm_sys::tls::ConnectionInfo> {
+    pub(crate) fn tls_info(&self) -> Option<&sillar_sys::tls::ConnectionInfo> {
         match self {
             Stream::Plain(_) => None,
             Stream::Tls(t) => Some(t.info()),
@@ -411,7 +411,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let s = connect(vec![dead, good], Duration::from_secs(5), &cancel, &|_| true).unwrap();
         assert_eq!(s.peer_addr().unwrap(), good);
-        assert_eq!(rsm_sys::net::keepalive(&s).unwrap(), Some((KEEPALIVE, KEEPALIVE)), "toda conexion lleva keepalive");
+        assert_eq!(sillar_sys::net::keepalive(&s).unwrap(), Some((KEEPALIVE, KEEPALIVE)), "toda conexion lleva keepalive");
         let blocked = connect(vec![good], Duration::from_secs(5), &cancel, &|_| false);
         assert!(matches!(blocked, Err(NetError::Blocked(_))));
     }

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-css"
+name = "sillar-css"
 description = "Parser CSS, selectores, cascada y estilos computados"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css-syntax.workspace = true
-rsm-selectors.workspace = true
-rsm-css-values.workspace = true
-rsm-dom.workspace = true
+sillar-css-syntax.workspace = true
+sillar-selectors.workspace = true
+sillar-css-values.workspace = true
+sillar-dom.workspace = true
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

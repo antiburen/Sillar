@@ -1,12 +1,12 @@
 //! El filtro de bucle (RFC 6386, seccion 15) de 16 en 16 pixeles: los de un filo de luma, o los dos de color
 //! juntos (8 de U y 8 de V). Da lo mismo, byte a byte, que el escalar de `filter.rs`.
 
-// Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `rsm_arch::simd`).
+// Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `sillar_arch::simd`).
 #![allow(clippy::needless_range_loop)]
 
 use std::arch::x86_64::*;
 
-use rsm_arch::simd::{chunk, chunk_mut, load64, load128, store64, store128};
+use sillar_arch::simd::{chunk, chunk_mut, load64, load128, store64, store128};
 
 use crate::filter::Kind;
 
@@ -188,7 +188,7 @@ macro_rules! rows {
     }};
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Un filo horizontal de luma: `at` es el primer pixel de debajo.
     pub(crate) fn luma_across_rows(Ssse3; p: &mut [u8], stride: usize, at: usize, kind: Kind, limits: Limits) {
         let first = at - 4 * stride;
@@ -205,7 +205,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// El mismo filo horizontal en U y en V.
     pub(crate) fn chroma_across_rows(Ssse3; u: &mut [u8], v_plane: &mut [u8], stride: usize, at: usize, kind: Kind, limits: Limits) {
         let first = at - 4 * stride;
@@ -223,7 +223,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Un filo vertical de luma: `at` es el pixel de arriba a la derecha del filo.
     pub(crate) fn luma_across_columns(Ssse3; p: &mut [u8], stride: usize, at: usize, kind: Kind, limits: Limits) {
         let first = at - 4;
@@ -244,7 +244,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// El mismo filo vertical en U y en V.
     pub(crate) fn chroma_across_columns(Ssse3; u: &mut [u8], v_plane: &mut [u8], stride: usize, at: usize, kind: Kind, limits: Limits) {
         let first = at - 4;

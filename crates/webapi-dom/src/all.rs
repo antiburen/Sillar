@@ -1,11 +1,11 @@
 //! La clase de `document.all`: por posicion y por nombre, y tambien se puede llamar. El objeto lo
-//! crea `rsm-webapi-core`, que ademas guarda sus elementos.
+//! crea `sillar-webapi-core`, que ademas guarda sus elementos.
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, arg_str, need, to_str};
-use rsm_webapi_core::collections::{CollKind, all_names, collection, item, length, names, with_items};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, arg_str, need, to_str};
+use sillar_webapi_core::collections::{CollKind, all_names, collection, item, length, names, with_items};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 /// Los datos de la coleccion de `v`.

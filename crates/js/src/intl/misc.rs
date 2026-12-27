@@ -1,11 +1,11 @@
-//! `Intl.RelativeTimeFormat`, `Intl.ListFormat` e `Intl.DisplayNames`, sobre `rsm_intl`.
+//! `Intl.RelativeTimeFormat`, `Intl.ListFormat` e `Intl.DisplayNames`, sobre `sillar_intl`.
 
 use super::number;
 use super::*;
-pub(crate) use rsm_intl::list::ListFormat;
-pub(crate) use rsm_intl::names::DisplayNames;
-use rsm_intl::relative::REL_UNITS;
-pub(crate) use rsm_intl::relative::Relative;
+pub(crate) use sillar_intl::list::ListFormat;
+pub(crate) use sillar_intl::names::DisplayNames;
+use sillar_intl::relative::REL_UNITS;
+pub(crate) use sillar_intl::relative::Relative;
 
 // ---- RelativeTimeFormat ----
 

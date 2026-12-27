@@ -8,9 +8,9 @@ mod border_image;
 mod boxes;
 mod clip;
 mod gradient;
-/// Lo de `rsm-svg` que usan los recortes, las mascaras y las imagenes.
+/// Lo de `sillar-svg` que usan los recortes, las mascaras y las imagenes.
 mod svg {
-    pub(crate) use rsm_svg::{Clip, Pictures, SvgSize, html_clip, html_mask, path_contains};
+    pub(crate) use sillar_svg::{Clip, Pictures, SvgSize, html_clip, html_mask, path_contains};
 }
 mod util {
     pub(crate) use super::color;
@@ -20,14 +20,14 @@ pub use border_image::outsets;
 pub use boxes::{content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box};
 pub use clip::{Cover, Cut, within};
 
-use rsm_compose::display::Recorder;
-use rsm_css::values::{BlendMode as CssBlend, ImageRendering, UrlRef};
-use rsm_css::{AbsColor, ComputedStyle, StyleEngine, VisitedColors};
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{BlendMode, Color, Image as Bitmap, ImageQuality, Rect};
-use rsm_layout::Layout;
-use rsm_svg::{Hidden, Resources};
-use rsm_text::TextShaper;
+use sillar_compose::display::Recorder;
+use sillar_css::values::{BlendMode as CssBlend, ImageRendering, UrlRef};
+use sillar_css::{AbsColor, ComputedStyle, StyleEngine, VisitedColors};
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{BlendMode, Color, Image as Bitmap, ImageQuality, Rect};
+use sillar_layout::Layout;
+use sillar_svg::{Hidden, Resources};
+use sillar_text::TextShaper;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -83,11 +83,11 @@ pub struct Boxes<'a, H: Host> {
 }
 
 impl<H: Host> Boxes<'_, H> {
-    fn snap(&self, r: rsm_layout::Rect) -> Rect {
+    fn snap(&self, r: sillar_layout::Rect) -> Rect {
         snap(self.s, r)
     }
 
-    fn scaled(&self, r: rsm_layout::Rect) -> Rect {
+    fn scaled(&self, r: sillar_layout::Rect) -> Rect {
         scaled(self.s, r)
     }
 
@@ -109,13 +109,13 @@ impl<H: Host> Boxes<'_, H> {
 }
 
 /// Rectangulo en pixeles fisicos, a `s` por px CSS, ajustado a la rejilla.
-pub fn snap(s: f32, r: rsm_layout::Rect) -> Rect {
+pub fn snap(s: f32, r: sillar_layout::Rect) -> Rect {
     let f = |v: f32| (v * s).clamp(-FAR, FAR).round();
     Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom()))
 }
 
 /// Como [`snap`], sin ajustar.
-pub fn scaled(s: f32, r: rsm_layout::Rect) -> Rect {
+pub fn scaled(s: f32, r: sillar_layout::Rect) -> Rect {
     let f = |v: f32| (v * s).clamp(-FAR, FAR);
     Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom()))
 }

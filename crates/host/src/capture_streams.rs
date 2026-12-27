@@ -1,6 +1,6 @@
 //! `getUserMedia` en el navegador, del lado de las paginas: la pregunta, el indicador y lo que
 //! se le manda a cada documento. El orden y el estado de cada peticion los lleva
-//! `rsm_capture::sessions`.
+//! `sillar_capture::sessions`.
 //!
 //! Aqui lo contestado a la pregunta del microfono vale mientras dure el documento. Lo que el
 //! usuario quiere recordar del sitio lo guarda el navegador, que contesta con ello sin preguntar;
@@ -8,12 +8,12 @@
 
 use crate::host::Processes;
 use crate::page_events::PageEvent;
-use rsm_capture::listing::Listing;
-use rsm_capture::sessions::Act;
-use rsm_capture::{CaptureError, Device};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::capture::CaptureEvent;
-use rsm_protocol::{DocumentId, PageId, ToRenderer};
+use sillar_capture::listing::Listing;
+use sillar_capture::sessions::Act;
+use sillar_capture::{CaptureError, Device};
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::capture::CaptureEvent;
+use sillar_protocol::{DocumentId, PageId, ToRenderer};
 use std::collections::HashSet;
 
 /// Preguntas cerradas sin contestar tras las que un documento deja de preguntar.
@@ -134,12 +134,12 @@ impl Processes {
         }
         let mut acts = self.captures.sessions.retain(alive, Some(listing));
         if self.captures.private_key.is_none() {
-            self.captures.private_key = rsm_capture::IdKey::random();
+            self.captures.private_key = sillar_capture::IdKey::random();
         }
         let mut sessions = std::mem::take(&mut self.captures.sessions);
         acts.extend(sessions.advance(listing, |(page, _), devices: &[Device], exact, ideal| {
             let (key, origin) = self.identity(page).ok_or(CaptureError::NotReadable)?;
-            rsm_capture::choose(devices, exact, ideal, &key, &origin).cloned()
+            sillar_capture::choose(devices, exact, ideal, &key, &origin).cloned()
         }));
         self.captures.sessions = sessions;
         acts
@@ -217,6 +217,6 @@ impl Processes {
     /// Pruebas: tramas escritas en cada anillo guardado.
     #[cfg(feature = "pruebas")]
     pub fn watched_capture_rings(&self) -> Vec<u64> {
-        self.captures.watched.iter().map(|m| m.load_u64(rsm_media::shared::LIVE_WRITTEN).unwrap_or(0)).collect()
+        self.captures.watched.iter().map(|m| m.load_u64(sillar_media::shared::LIVE_WRITTEN).unwrap_or(0)).collect()
     }
 }

@@ -2,10 +2,10 @@
 //! y quien abre los aparatos; aqui se traduce y se mapea lo capturado, de solo lectura.
 
 use crate::media::Shm;
-use rsm_media::shared::LiveReader;
-use rsm_protocol::capture as p;
-use rsm_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
-use rsm_webapi::capture as w;
+use sillar_media::shared::LiveReader;
+use sillar_protocol::capture as p;
+use sillar_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
+use sillar_webapi::capture as w;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub(crate) fn to_browser(op: w::CaptureOp) -> p::CaptureOp {

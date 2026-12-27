@@ -1,17 +1,17 @@
 //! Medicion de conformidad con html5lib-tests (tokenizer y tree-construction).
 //!
 //! Los ficheros de pruebas no forman parte del repositorio: se indica su carpeta raiz con la
-//! variable de entorno `RSM_HTML5LIB_DIR`. Sin ella la prueba no hace nada. Ejecutar con
-//! `cargo test -p rsm-html --test html5lib -- --nocapture` para ver los porcentajes.
+//! variable de entorno `SILLAR_HTML5LIB_DIR`. Sin ella la prueba no hace nada. Ejecutar con
+//! `cargo test -p sillar-html --test html5lib -- --nocapture` para ver los porcentajes.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
-use rsm_html::tokenizer::{State, Token, tokenize};
-use rsm_html::{ParserOptions, parse_document, parse_fragment};
+use sillar_dom::{Document, Namespace, NodeData, NodeId};
+use sillar_html::tokenizer::{State, Token, tokenize};
+use sillar_html::{ParserOptions, parse_document, parse_fragment};
 
 // ------------------------------------------------------------------ JSON minimo
 
@@ -340,7 +340,7 @@ fn run_tokenizer(dir: &Path) -> (usize, usize, usize) {
                 ft += 1;
                 if got == expected {
                     fp += 1;
-                } else if std::env::var("RSM_HTML5LIB_VERBOSE").is_ok() {
+                } else if std::env::var("SILLAR_HTML5LIB_VERBOSE").is_ok() {
                     println!("FAIL {:?} [{st}]\n  got {got:?}\n  exp {expected:?}", t.get("description"));
                 }
             }
@@ -454,7 +454,7 @@ fn run_trees(dir: &Path) -> (usize, usize) {
                     _ => (Namespace::Html, ctx),
                 };
                 let mut doc = Document::new();
-                let c = doc.create(NodeData::Element(rsm_dom::Element::new(ns, name)));
+                let c = doc.create(NodeData::Element(sillar_dom::Element::new(ns, name)));
                 let frag = parse_fragment(&mut doc, c, data, scripting);
                 dump(&doc, frag, 0, &mut got);
             } else {
@@ -464,7 +464,7 @@ fn run_trees(dir: &Path) -> (usize, usize) {
             ft += 1;
             if got == expected {
                 fp += 1;
-            } else if std::env::var("RSM_HTML5LIB_VERBOSE").is_ok() {
+            } else if std::env::var("SILLAR_HTML5LIB_VERBOSE").is_ok() {
                 println!("FAIL {}:\n{data}\n--- got\n{got}--- expected\n{expected}", f.display());
             }
         }
@@ -480,8 +480,8 @@ fn run_trees(dir: &Path) -> (usize, usize) {
 
 #[test]
 fn html5lib_conformance() {
-    let Ok(root) = std::env::var("RSM_HTML5LIB_DIR") else {
-        omitida("sin RSM_HTML5LIB_DIR");
+    let Ok(root) = std::env::var("SILLAR_HTML5LIB_DIR") else {
+        omitida("sin SILLAR_HTML5LIB_DIR");
         return;
     };
     let root = PathBuf::from(root);

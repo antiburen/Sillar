@@ -1,9 +1,9 @@
 //! Claves de proceso de los documentos de un grupo aislado (COOP + COEP).
 #![forbid(unsafe_code)]
 
-use rsm_host::host::SiteKey;
-use rsm_net::Headers;
-use rsm_url::Url;
+use sillar_host::host::SiteKey;
+use sillar_net::Headers;
+use sillar_url::Url;
 
 const COI: &[(&str, &str)] = &[("cross-origin-opener-policy", "same-origin"), ("cross-origin-embedder-policy", "require-corp")];
 

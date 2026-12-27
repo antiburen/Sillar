@@ -67,7 +67,7 @@ impl StyleEngine {
         let entry = self.transition.as_ref()?.names.get(usize::from(index))?;
         let name = if entry.auto { "match-element" } else { &*entry.name };
         let mut out = format!("::{}(", pseudo.name());
-        rsm_css_syntax::util::write_ident(name, &mut out);
+        sillar_css_syntax::util::write_ident(name, &mut out);
         out.push(')');
         Some(out)
     }

@@ -1,6 +1,6 @@
 //! Reproduccion de medios: todo lo que no depende del sistema operativo.
 //!
-//! Los codecs son los de Windows (Media Foundation, en `rsm-sys`) y se ejecutan en un proceso
+//! Los codecs son los de Windows (Media Foundation, en `sillar-sys`) y se ejecutan en un proceso
 //! de medios aislado; aqui vive la logica que comparten el renderer, el navegador y ese proceso:
 //!
 //! - [`element`]: maquina de estados de `HTMLMediaElement` (eventos en su orden, promesas de

@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 fn key(w: &mut Window, key: &str, code: u32) {
     let e = TrustedEvent::Keyboard {

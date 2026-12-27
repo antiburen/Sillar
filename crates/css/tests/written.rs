@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_css::{DeclarationBlock, ParseOptions};
+use sillar_css::{DeclarationBlock, ParseOptions};
 
 fn block(text: &str) -> DeclarationBlock {
     DeclarationBlock::parse(text, &ParseOptions::default())

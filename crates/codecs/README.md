@@ -1,13 +1,13 @@
-# rsm-codecs
+# sillar-codecs
 
 In-house decoders: Vorbis I, MP3 (layer III of MPEG-1, 2 and 2.5), FLAC, AAC-LC and VP9
-profile 0, 8-bit; VP8 pending. Opus is in `rsm-opus`. The media process uses them and, for `decodeAudioData` (Vorbis, MP3, FLAC and
-AAC-LC, the latter with a switch, `decode::OWN_AAC`), so does the renderer through `rsm-webapi-audio`: there they run
+profile 0, 8-bit; VP8 pending. Opus is in `sillar-opus`. The media process uses them and, for `decodeAudioData` (Vorbis, MP3, FLAC and
+AAC-LC, the latter with a switch, `decode::OWN_AAC`), so does the renderer through `sillar-webapi-audio`: there they run
 inside the renderer's sandbox, like WAV. Study and plan in `docs/WEBM.md`.
 
 ## Allowed dependencies
-`rsm-arch`, only for the safe SIMD layer (`rsm_arch::simd`). In tests and examples, also `rsm-media` (WebM,
-MP4 and ADTS demuxers), `rsm-opus` (the measuring example) and, from `rsm-sys`, MD5 via CNG, Media Foundation, the counting allocator and the process
+`sillar-arch`, only for the safe SIMD layer (`sillar_arch::simd`). In tests and examples, also `sillar-media` (WebM,
+MP4 and ADTS demuxers), `sillar-opus` (the measuring example) and, from `sillar-sys`, MD5 via CNG, Media Foundation, the counting allocator and the process
 CPU time and memory.
 
 ## Public interface
@@ -33,16 +33,16 @@ CPU time and memory.
   (third-party data, `docs/RULES.md`).
 
 ## How to test
-`cargo test -p rsm-codecs --release`. Conformance against the official vectors if their folder is given:
-`RSM_VP9_VECTORES` (VP9 vectors with their `.md5`); it prints `SUITE` lines for `pruebas/minimos.txt`. MP3 is compared in its tests with Media Foundation (files from its encoder and synthetic
+`cargo test -p sillar-codecs --release`. Conformance against the official vectors if their folder is given:
+`SILLAR_VP9_VECTORES` (VP9 vectors with their `.md5`); it prints `SUITE` lines for `pruebas/minimos.txt`. MP3 is compared in its tests with Media Foundation (files from its encoder and synthetic
 streams that cover the whole syntax) and with values measured in Chrome where the two differ; FLAC, with a test
 encoder (every subframe type) and with Media Foundation (`tests/flac.rs`); Vorbis, with a generator of random streams
 (`src/vorbis/synthetic.rs`: floors 0 and 1, residues 0, 1 and 2, couplings, submaps and truncated packets) and
 digests of what Chrome gives with them (`src/vorbis/tests.rs`). AAC, the same way (`src/aac/synthetic.rs` and
 `src/aac/tests.rs`: every tool, window sequence and layout, with digests from Chrome) and with Media Foundation on
-files from its encoder; `tests/aac_memoria.rs` measures its memory and `RSM_AAC_VECTORES` takes a folder of
+files from its encoder; `tests/aac_memoria.rs` measures its memory and `SILLAR_AAC_VECTORES` takes a folder of
 conformance vectors (`.mp4` with `.s16`). Performance:
-`cargo run --release -p rsm-codecs --example medir_codecs -- <webm> audio|video`, and `--example medir_aac` against
+`cargo run --release -p sillar-codecs --example medir_codecs -- <webm> audio|video`, and `--example medir_aac` against
 Media Foundation.
 
 ## Key files

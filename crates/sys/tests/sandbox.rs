@@ -3,9 +3,9 @@
 //! El mismo binario de prueba hace de hijo: `sandbox_child_entry` no hace nada salvo que el
 //! proceso haya sido lanzado por `sandbox::launch`.
 
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::process::{Process, ProcessAccess};
-use rsm_sys::sandbox::{self, SandboxConfig};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::process::{Process, ProcessAccess};
+use sillar_sys::sandbox::{self, SandboxConfig};
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
@@ -145,7 +145,7 @@ fn child_body(chan: &Channel) {
     let _ = chan.send(format!("hilos_workers|PERMITIDO|{creados} hilos, suma {suma}").as_bytes());
 
     // Portapapeles al final: con win32k desactivado ni siquiera puede cargarse user32.
-    let r = rsm_sys::window::clipboard::get_text();
+    let r = sillar_sys::window::clipboard::get_text();
     send(
         chan,
         "leer_portapapeles",
@@ -178,9 +178,9 @@ fn sandboxed_child_is_contained() {
     udp.set_nonblocking(true).unwrap();
     let tag = format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
     let user_dir = std::env::temp_dir(); // dentro del perfil del usuario, solo accesible por el
-    let secret = user_dir.join(format!("rsm-sandbox-secreto-{tag}.txt"));
+    let secret = user_dir.join(format!("sillar-sandbox-secreto-{tag}.txt"));
     std::fs::write(&secret, b"secreto").unwrap();
-    let write_target = user_dir.join(format!("rsm-sandbox-escritura-{tag}.txt"));
+    let write_target = user_dir.join(format!("sillar-sandbox-escritura-{tag}.txt"));
     let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| user_dir.clone());
 
     let cfg = SandboxConfig {
@@ -195,7 +195,7 @@ fn sandboxed_child_is_contained() {
     shm.write(0, b"hola-desde-padre").unwrap();
     shm.atomic_u32(4096).unwrap().store(1, Ordering::Release);
     let h = shm.share_with(std::os::windows::io::AsHandle::as_handle(&child), SharedAccess::ReadWrite).unwrap();
-    let sysdir = rsm_sys::system::system_directory().unwrap();
+    let sysdir = sillar_sys::system::system_directory().unwrap();
     let params = format!(
         "tcp={}\nudp={}\nsecret={}\nhome={}\nwrite={}\nsysdir={}\nparent={}\nshm={}",
         tcp.local_addr().unwrap(),
@@ -296,7 +296,7 @@ fn sandboxed_child_is_contained() {
 
 #[test]
 fn launch_rejects_reserved_env() {
-    let cfg = SandboxConfig { env: vec![("RSM_SANDBOX_IPC".into(), "1".into())], ..SandboxConfig::default() };
+    let cfg = SandboxConfig { env: vec![("SILLAR_SANDBOX_IPC".into(), "1".into())], ..SandboxConfig::default() };
     assert!(sandbox::launch(&cfg).is_err());
 }
 
@@ -308,7 +308,7 @@ fn loop_sender_child_entry() {
     }
     let Ok(chan) = sandbox::child_channel(Limits::default()) else { std::process::exit(3) };
     let name = chan.recv().map(|n| String::from_utf8_lossy(&n).into_owned()).unwrap_or_default();
-    let said = match std::panic::catch_unwind(|| rsm_sys::window::send_to_loop(&name, b"fuga", Duration::from_secs(10))) {
+    let said = match std::panic::catch_unwind(|| sillar_sys::window::send_to_loop(&name, b"fuga", Duration::from_secs(10))) {
         Ok(Ok(())) => "PERMITIDO".to_string(),
         Ok(Err(e)) => format!("bloqueado: {e}"),
         Err(_) => "bloqueado: panico".to_string(),
@@ -322,9 +322,9 @@ fn loop_sender_child_entry() {
 /// escucha: si alguien afloja el sandbox y pasan a poder, se nota aqui.
 #[test]
 fn a_sandboxed_child_cannot_send_to_a_listening_loop() {
-    use rsm_sys::window::{Event, EventLoop};
+    use sillar_sys::window::{Event, EventLoop};
     let el = EventLoop::new().unwrap();
-    let name = format!("rsm-sys.aislado.{}", std::process::id());
+    let name = format!("sillar-sys.aislado.{}", std::process::id());
     el.listen(&name);
     let mut got = Vec::new();
     for (who, base) in [("renderer", SandboxConfig::default()), ("gpu", sandbox::gpu_config())] {
@@ -358,7 +358,7 @@ fn a_sandboxed_child_cannot_send_to_a_listening_loop() {
     assert!(got.is_empty(), "llego algo de un proceso aislado: {got:?}");
     // Sin aislar si llega: el bucle escuchaba de verdad.
     let n = name.clone();
-    let control = std::thread::spawn(move || rsm_sys::window::send_to_loop(&n, b"control", Duration::from_secs(60)));
+    let control = std::thread::spawn(move || sillar_sys::window::send_to_loop(&n, b"control", Duration::from_secs(60)));
     el.run(|ev| {
         if let Event::Message(data) = ev {
             got.push(data);

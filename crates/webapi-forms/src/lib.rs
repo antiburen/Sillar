@@ -1,34 +1,34 @@
 //! Formularios: valores, comprobacion de validez, envio, activacion (`click`), `dialog`,
 //! `details`, `img`, `meter`, `progress` y popover. Las consultas puras estan en el nucleo
-//! (`rsm_webapi_core::forms`), que llama aqui por sus enganches ([`HOOKS`]).
+//! (`sillar_webapi_core::forms`), que llama aqui por sus enganches ([`HOOKS`]).
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_css::StateFlags;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_formvalue::{Kind, Limits, MomentType, Style, civil_from_days, days_from_civil};
-use rsm_html::encoding::Encoding;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::areas::areas;
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, State, UNDEF};
-use rsm_webapi_core::data::BlobData;
-use rsm_webapi_core::domcore::{self, get_attr, has_attr};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::elements::{parse_float, parse_int};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::forms::{
+use sillar_css::StateFlags;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_formvalue::{Kind, Limits, MomentType, Style, civil_from_days, days_from_civil};
+use sillar_html::encoding::Encoding;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::areas::areas;
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, State, UNDEF};
+use sillar_webapi_core::data::BlobData;
+use sillar_webapi_core::domcore::{self, get_attr, has_attr};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::elements::{parse_float, parse_int};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::forms::{
     Entry, Validity, ValiditySeen, checked, checked_in, display_size, entry_str, explicit_selected, form_owner, html_is, image_source, input_type, is_disabled,
     is_listed, label_control, local, multipart, node_of_data, option_disabled, option_select, option_selected, option_selected_in, select_options,
     set_user_validity, state_changed, tag,
 };
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::host::ConsoleLevel;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::host::ConsoleLevel;
 
 /// Lo que el nucleo llama de este crate.
-pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
+pub const HOOKS: sillar_webapi_core::areas::Forms = sillar_webapi_core::areas::Forms {
     register,
     install: install_named_constructors,
     click: click_method,
@@ -48,8 +48,8 @@ pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
     invalid,
     dispatch_click,
     commit_value,
-    // Lo demas lo pone `rsm-webapi-dialogs`.
-    ..rsm_webapi_core::areas::Forms::NONE
+    // Lo demas lo pone `sillar-webapi-dialogs`.
+    ..sillar_webapi_core::areas::Forms::NONE
 };
 
 fn is_submittable(d: &Document, n: NodeId) -> bool {
@@ -73,14 +73,14 @@ fn value_mode(t: &str) -> Mode {
 
 /// El numero que vale un valor en los campos que lo tienen (numeros, fechas y horas).
 fn numeric_value(t: &str, v: &str) -> Option<f64> {
-    rsm_formvalue::number(Kind::of(t)?, v)
+    sillar_formvalue::number(Kind::of(t)?, v)
 }
 
 /// El valor de un campo de tipo `t` que vale `x`.
 fn format_number(t: &str, x: f64) -> Option<String> {
     match Kind::of(t)? {
-        Kind::Number | Kind::Range => x.is_finite().then(|| rsm_webapi_core::window_api::fmt_num(x)),
-        Kind::Moment(ty) => rsm_formvalue::format(ty, x),
+        Kind::Number | Kind::Range => x.is_finite().then(|| sillar_webapi_core::window_api::fmt_num(x)),
+        Kind::Moment(ty) => sillar_formvalue::format(ty, x),
     }
 }
 
@@ -102,18 +102,18 @@ fn sanitize(t: &str, v: &str, d: &Document, n: NodeId) -> String {
             if has_attr(d, n, "multiple") { s.split(',').map(trim).collect::<Vec<_>>().join(",") } else { trim(&s) }
         }
         "number" => {
-            if rsm_formvalue::valid_float(v) {
+            if sillar_formvalue::valid_float(v) {
                 v.to_string()
             } else {
                 String::new()
             }
         }
-        "range" => match v.parse::<f64>().ok().filter(|_| rsm_formvalue::valid_float(v)) {
-            Some(x) => rsm_webapi_core::window_api::fmt_num(x),
+        "range" => match v.parse::<f64>().ok().filter(|_| sillar_formvalue::valid_float(v)) {
+            Some(x) => sillar_webapi_core::window_api::fmt_num(x),
             None => String::new(),
         },
-        "color" => rsm_css::Color::well(v, has_attr(d, n, "alpha"), get_attr(d, n, "colorspace").as_deref()),
-        "date" | "time" | "month" | "week" | "datetime-local" => MomentType::of(t).and_then(|ty| rsm_formvalue::sanitize(ty, v)).unwrap_or_default(),
+        "color" => sillar_css::Color::well(v, has_attr(d, n, "alpha"), get_attr(d, n, "colorspace").as_deref()),
+        "date" | "time" | "month" | "week" | "datetime-local" => MomentType::of(t).and_then(|ty| sillar_formvalue::sanitize(ty, v)).unwrap_or_default(),
         _ => v.to_string(),
     }
 }
@@ -139,7 +139,7 @@ fn shown_value_in(d: &Document, s: &State, n: NodeId) -> String {
     match files {
         [] => String::new(),
         [one] if one.path.is_none() => one.file.as_ref().map_or(String::new(), |f| f.0.to_string()),
-        many => rsm_strings::file_count(many.len()),
+        many => sillar_strings::file_count(many.len()),
     }
 }
 fn control_value_in(d: &Document, s: &State, n: NodeId) -> String {
@@ -164,7 +164,7 @@ fn control_value_in(d: &Document, s: &State, n: NodeId) -> String {
                         if v > max {
                             v -= step;
                         }
-                        return rsm_webapi_core::window_api::fmt_num(v);
+                        return sillar_webapi_core::window_api::fmt_num(v);
                     }
                     raw
                 }
@@ -298,7 +298,7 @@ fn set_selected_index(cx: &Cx, rt: &mut Runtime, sel: NodeId, i: i32) {
 /// El `select` de una coleccion `options`.
 fn options_root(cx: &Cx, data: u64) -> Option<NodeId> {
     match cx.s.borrow().objs.get(data) {
-        Some(ObjData::Collection(c)) if c.kind == rsm_webapi_core::collections::CollKind::Options => Some(c.root),
+        Some(ObjData::Collection(c)) if c.kind == sillar_webapi_core::collections::CollKind::Options => Some(c.root),
         _ => None,
     }
 }
@@ -471,7 +471,7 @@ fn built_in_validity(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut Val
                         };
                         v.type_mismatch = if has_attr(d, n, "multiple") { value.split(',').any(|x| !ok(x)) } else { !ok(&value) };
                     }
-                    "url" => v.type_mismatch = rsm_url::Url::parse(&value).is_err(),
+                    "url" => v.type_mismatch = sillar_url::Url::parse(&value).is_err(),
                     _ => {}
                 }
                 if matches!(t.as_str(), "text" | "search" | "url" | "tel" | "email" | "password")
@@ -489,7 +489,7 @@ fn built_in_validity(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut Val
                     }
                 }
                 if let Some(kind) = Kind::of(&t)
-                    && let Some(x) = rsm_formvalue::number(kind, &value)
+                    && let Some(x) = sillar_formvalue::number(kind, &value)
                 {
                     let limits = limits(d, n, kind);
                     v.range_underflow = limits.underflow(x);
@@ -569,7 +569,7 @@ fn control_invalid(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut Valid
     let bad = !v.valid() && will_validate(d, n)
         || pattern.is_some_and(|p| {
             *seen.patterns.entry((p, value, has_attr(d, n, "multiple"))).or_insert_with_key(|(p, value, multiple)| {
-                let fails = |v: &str| rsm_js::pattern_matches(p, v) == Some(false);
+                let fails = |v: &str| sillar_js::pattern_matches(p, v) == Some(false);
                 if *multiple { value.split(',').any(fails) } else { fails(value) }
             })
         });
@@ -608,7 +608,7 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     let kind = if local(&d, n) == "input" { input_type(&d, n) } else { local(&d, n) };
     let len = || control_value_in(&d, &cx.s.borrow(), n).encode_utf16().count();
     let limit = |a: &str| get_attr(&d, n, a).and_then(|x| parse_int(&x)).map_or(0, |x| x.max(0) as usize);
-    use rsm_strings as t;
+    use sillar_strings as t;
     Ok(if v.bad_input {
         if kind == "number" { t::FORM_NUMBER.into() } else { t::FORM_BAD_DATE.into() }
     } else if v.value_missing {
@@ -634,7 +634,7 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     } else if v.range_underflow || v.range_overflow || v.step_mismatch {
         let value = control_value_in(&d, &cx.s.borrow(), n);
         let style = Style::of(t::lang().code());
-        Kind::of(&kind).and_then(|k| rsm_formvalue::range_message(&limits(&d, n, k), rsm_formvalue::number(k, &value)?, &style)).unwrap_or_default()
+        Kind::of(&kind).and_then(|k| sillar_formvalue::range_message(&limits(&d, n, k), sillar_formvalue::number(k, &value)?, &style)).unwrap_or_default()
     } else {
         String::new()
     })
@@ -675,9 +675,9 @@ fn check_form(cx: &Cx, rt: &mut Runtime, f: NodeId, report: bool) -> Res<bool> {
 }
 fn report_invalid(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let anchor = cx.s.borrow().node_extra.get(&n).and_then(|x| x.face.as_ref()).and_then(|f| f.anchor);
-    if let Some(t) = rsm_webapi_core::focus::focus_node(cx, rt, anchor.unwrap_or(n))? {
+    if let Some(t) = sillar_webapi_core::focus::focus_node(cx, rt, anchor.unwrap_or(n))? {
         cx.with_host(|h, d| {
-            h.scroll_into_view(d, t, "nearest", "nearest", rsm_webapi_core::ScrollBehavior::Auto);
+            h.scroll_into_view(d, t, "nearest", "nearest", sillar_webapi_core::ScrollBehavior::Auto);
             h.report_invalid(d, t);
         });
     }
@@ -726,7 +726,7 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
             if let Some(kind) = Kind::of(&t) {
                 let limits = limits(d, n, kind);
                 if kind == Kind::Range || limits.min.is_some() || limits.max.is_some() {
-                    let value = rsm_formvalue::number(kind, &control_value_in(d, s, n));
+                    let value = sillar_formvalue::number(kind, &control_value_in(d, s, n));
                     let out = kind != Kind::Range && value.is_some_and(|x| limits.underflow(x) || limits.overflow(x));
                     f |= if out { StateFlags::OUT_OF_RANGE.0 } else { StateFlags::IN_RANGE.0 };
                 }
@@ -839,7 +839,7 @@ pub(crate) fn construct_entries(cx: &Cx, rt: &mut Runtime, form: NodeId, submitt
 const BUILDING_ENTRIES: u32 = 4;
 
 fn fire_formdata(cx: &Cx, rt: &mut Runtime, form: NodeId, list: Vec<(String, Entry)>) -> Res<Vec<(String, Entry)>> {
-    let fd = rsm_webapi_core::data::new_form_data(cx, rt, list)?;
+    let fd = sillar_webapi_core::data::new_form_data(cx, rt, list)?;
     let keep = rt.root(fd);
     let out = (|| {
         let fw = cx.wrap(rt, form)?;
@@ -847,12 +847,12 @@ fn fire_formdata(cx: &Cx, rt: &mut Runtime, form: NodeId, list: Vec<(String, Ent
         cx.slot_set(rt, ev, "formData", keep.get(rt))?;
         events::dispatch(cx, rt, Tgt::Node(form), fw, ev, d)?;
         let v = keep.get(rt);
-        let entries = rsm_webapi_core::data::form_data_entries(cx, rt, v).unwrap_or_default();
+        let entries = sillar_webapi_core::data::form_data_entries(cx, rt, v).unwrap_or_default();
         Ok(entries
             .into_iter()
             .map(|(k, v)| match v {
-                rsm_webapi_core::data::FdValue::Str(s) => (k, Entry::Str(s)),
-                rsm_webapi_core::data::FdValue::File(b) => (k, Entry::File(b)),
+                sillar_webapi_core::data::FdValue::Str(s) => (k, Entry::Str(s)),
+                sillar_webapi_core::data::FdValue::File(b) => (k, Entry::File(b)),
             })
             .collect())
     })();
@@ -861,7 +861,7 @@ fn fire_formdata(cx: &Cx, rt: &mut Runtime, form: NodeId, list: Vec<(String, Ent
 }
 
 /// El usuario envia el formulario sin pulsar su boton (Intro en un campo).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn implicit_submission(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId>) -> Res<()> {
     submit_form(cx, rt, form, submitter, false, false)
 }
@@ -905,7 +905,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
     // "Pick an encoding for the form": la primera etiqueta valida de `accept-charset` o la del documento.
     let enc = match get_attr(&cx.doc(), form, "accept-charset") {
         Some(list) => list.split(|c: char| c.is_ascii_whitespace()).find_map(|l| Encoding::for_label(l.as_bytes())).unwrap_or(Encoding::Utf8),
-        None => rsm_webapi_core::page::doc_encoding(cx),
+        None => sillar_webapi_core::page::doc_encoding(cx),
     }
     .output_encoding();
     let Some(entries) = construct_entries(cx, rt, form, submitter, enc.name())? else { return Ok(()) };
@@ -915,8 +915,8 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
     }
     let action = attr("action", "formaction").filter(|s| !s.is_empty());
     let url = match action {
-        Some(a) => rsm_webapi_core::page::resolve(cx, &a),
-        None => Some(rsm_webapi_core::page::doc_url(cx)),
+        Some(a) => sillar_webapi_core::page::resolve(cx, &a),
+        None => Some(sillar_webapi_core::page::doc_url(cx)),
     };
     let Some(mut url) = url else { return Ok(()) };
     let method = attr("method", "formmethod").unwrap_or_default().to_ascii_lowercase();
@@ -931,17 +931,17 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
         return Ok(());
     }
     let pairs: Vec<(String, String)> = entries.iter().map(|(k, v)| (k.clone(), entry_str(v).to_string())).collect();
-    let encoded = rsm_url::form_urlencoded::serialize_encoded(pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())), &|s, sink| {
-        rsm_html::encoding::encode_or_fail(enc, s, sink)
+    let encoded = sillar_url::form_urlencoded::serialize_encoded(pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())), &|s, sink| {
+        sillar_html::encoding::encode_or_fail(enc, s, sink)
     });
     let scheme = url.scheme().to_string();
-    let user_gesture = rsm_webapi_core::page::transient_activation(cx);
+    let user_gesture = sillar_webapi_core::page::transient_activation(cx);
     let req = if method == "post" && (scheme == "http" || scheme == "https") {
         let (body, ct) = match enctype.as_str() {
             "multipart/form-data" => {
                 let mut b = [0u8; 12];
                 cx.host().random_bytes(&mut b);
-                let boundary = format!("----RsmFormBoundary{}", b.iter().map(|x| format!("{:02x}", x)).collect::<String>());
+                let boundary = format!("----SillarFormBoundary{}", b.iter().map(|x| format!("{:02x}", x)).collect::<String>());
                 let Some(body) = multipart(&entries, &boundary, enc) else {
                     cx.console(ConsoleLevel::Warn, "form submission blocked: the files are too large");
                     return Ok(());
@@ -950,12 +950,12 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             }
             "text/plain" => {
                 let text: String = pairs.iter().map(|(k, v)| format!("{k}={v}\r\n")).collect();
-                (rsm_html::encoding::encode(enc, &text).into_owned().into(), "text/plain".into())
+                (sillar_html::encoding::encode(enc, &text).into_owned().into(), "text/plain".into())
             }
             _ => (encoded.into_bytes().into(), "application/x-www-form-urlencoded".into()),
         };
         let (body, files) = body.body();
-        rsm_webapi_host::host::NavigationRequest {
+        sillar_webapi_host::host::NavigationRequest {
             url: url.as_str().to_string(),
             method: "POST".into(),
             body: Some(body.to_vec()),
@@ -963,7 +963,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             content_type: Some(ct),
             target,
             user_gesture,
-            replace: rsm_webapi_core::page::replaces_entry(cx),
+            replace: sillar_webapi_core::page::replaces_entry(cx),
             form: true,
             source: Some(form),
             aside,
@@ -973,7 +973,7 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             // Con el `?` aunque no haya campos: la consulta queda vacia, no ausente.
             url.set_search(&format!("?{encoded}"));
         }
-        rsm_webapi_host::host::NavigationRequest {
+        sillar_webapi_host::host::NavigationRequest {
             url: url.as_str().to_string(),
             method: "GET".into(),
             body: None,
@@ -981,28 +981,28 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             content_type: None,
             target,
             user_gesture,
-            replace: rsm_webapi_core::page::replaces_entry(cx),
+            replace: sillar_webapi_core::page::replaces_entry(cx),
             form: true,
             source: Some(form),
             aside,
         }
     };
     // CSP `form-action` (sin respaldo de `default-src`): negada, no se envia.
-    let doc = rsm_webapi_core::page::policy_url(cx);
-    let mark = rsm_webapi_core::csp::mark(cx);
-    let allowed = rsm_webapi_core::csp::check(cx, "form-action", url.as_str(), |p| p.allows(&["form-action"], &url, &doc));
-    rsm_webapi_core::csp::locate(cx, rt, mark);
+    let doc = sillar_webapi_core::page::policy_url(cx);
+    let mark = sillar_webapi_core::csp::mark(cx);
+    let allowed = sillar_webapi_core::csp::check(cx, "form-action", url.as_str(), |p| p.allows(&["form-action"], &url, &doc));
+    sillar_webapi_core::csp::locate(cx, rt, mark);
     if !allowed {
         return Ok(());
     }
     // Una accion `javascript:` no envia nada.
     if scheme == "javascript" {
-        return (rsm_webapi_core::areas::areas().javascript_navigation)(cx, rt, url.as_str(), &req.target, None);
+        return (sillar_webapi_core::areas::areas().javascript_navigation)(cx, rt, url.as_str(), &req.target, None);
     }
     cx.host().form_submitted(form);
     if (req.target.is_empty() || req.target.eq_ignore_ascii_case("_self"))
-        && let Ok(u) = rsm_url::Url::parse(&req.url)
-        && !(rsm_webapi_core::areas::areas().navigation_form)(cx, rt, u, form, (req.method == "POST").then_some(&pairs[..]))?
+        && let Ok(u) = sillar_url::Url::parse(&req.url)
+        && !(sillar_webapi_core::areas::areas().navigation_form)(cx, rt, u, form, (req.method == "POST").then_some(&pairs[..]))?
     {
         return Ok(());
     }
@@ -1013,8 +1013,8 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
 /// Si el `sandbox` deja a este documento sin formularios: el suyo o el de un marco en blanco que
 /// lo contiene.
 fn sandboxed(cx: &Cx) -> bool {
-    let Some((p, n)) = rsm_webapi_core::blank::up(cx) else { return cx.page.borrow().sandboxed_forms };
-    let attr = rsm_webapi_core::blank::frame_sandbox(&p, n);
+    let Some((p, n)) = sillar_webapi_core::blank::up(cx) else { return cx.page.borrow().sandboxed_forms };
+    let attr = sillar_webapi_core::blank::frame_sandbox(&p, n);
     attr.is_some_and(|s| !s.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case("allow-forms"))) || sandboxed(&p)
 }
 
@@ -1025,7 +1025,7 @@ fn reset_form(cx: &Cx, rt: &mut Runtime, form: NodeId) -> Res<()> {
     let controls = form_controls(cx, form);
     for &c in &controls {
         if cx.doc().is_form_associated(c) {
-            rsm_webapi_core::custom::face_reset(cx, rt, c);
+            sillar_webapi_core::custom::face_reset(cx, rt, c);
         }
     }
     let mut s = cx.s.borrow_mut();
@@ -1139,11 +1139,11 @@ fn svg_href(d: &Document, n: NodeId) -> Option<&str> {
 
 fn has_activation(d: &Document, n: NodeId) -> bool {
     if svg_href(d, n).is_some() {
-        return !rsm_webapi_core::elements::is_editable(d, n);
+        return !sillar_webapi_core::elements::is_editable(d, n);
     }
     match tag(d, n).as_deref().unwrap_or_default() {
         // Un enlace en una zona editable no se sigue: ahi se escribe.
-        "a" | "area" => has_attr(d, n, "href") && !rsm_webapi_core::elements::is_editable(d, n),
+        "a" | "area" => has_attr(d, n, "href") && !sillar_webapi_core::elements::is_editable(d, n),
         "button" | "label" | "summary" => true,
         "input" => !matches!(
             input_type(d, n).as_str(),
@@ -1204,9 +1204,9 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
         "a" | "area" => {
             let href = svg.or_else(|| get_attr(&cx.doc(), a, "href")).unwrap_or_default();
             // Aparte, un enlace `javascript:` no hace nada.
-            if let Some(u) = rsm_webapi_core::page::resolve(cx, &href).filter(|u| !aside || u.scheme() != "javascript") {
+            if let Some(u) = sillar_webapi_core::page::resolve(cx, &href).filter(|u| !aside || u.scheme() != "javascript") {
                 let tgt = if aside { "_blank".into() } else { get_attr(&cx.doc(), a, "target").unwrap_or_default() };
-                rsm_webapi_core::window_api::navigate_from(cx, rt, u, false, &tgt, Some(a), aside)?;
+                sillar_webapi_core::window_api::navigate_from(cx, rt, u, false, &tgt, Some(a), aside)?;
             }
         }
         "button" => {
@@ -1245,11 +1245,11 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
                         reset_form(cx, rt, f)?;
                     }
                 }
-                "file" => (rsm_webapi_core::areas::areas().files_choose)(cx, rt, a)?,
+                "file" => (sillar_webapi_core::areas::areas().files_choose)(cx, rt, a)?,
                 // Como la norma, enseñar el selector pide un gesto del usuario y lo gasta.
-                "color" if rsm_webapi_core::page::transient_activation(cx) => {
-                    rsm_webapi_core::page::consume_activation(cx);
-                    if rsm_webapi_core::blank::up(cx).is_none() {
+                "color" if sillar_webapi_core::page::transient_activation(cx) => {
+                    sillar_webapi_core::page::consume_activation(cx);
+                    if sillar_webapi_core::blank::up(cx).is_none() {
                         cx.with_host(|h, d| h.show_picker(d, a));
                     }
                 }
@@ -1269,7 +1269,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
                 if !is_disabled(&cx.doc(), c) {
                     synthetic_click(cx, rt, c, false)?;
                 }
-                rsm_webapi_core::focus::focus_node(cx, rt, c)?;
+                sillar_webapi_core::focus::focus_node(cx, rt, c)?;
             }
         }
         "summary" => {
@@ -1353,7 +1353,7 @@ pub(crate) fn image_extras(c: Cls) -> Cls {
         let n = this_element(cx, rt, call)?;
         num(cx.with_host(|h, d| h.client_rects(d, n)).first().map_or(0.0, |r| r.y))
     })
-    .method("decode", 0, rsm_webapi_core::eventloop::image_decode)
+    .method("decode", 0, sillar_webapi_core::eventloop::image_decode)
 }
 
 // ---- controles ----
@@ -1368,7 +1368,7 @@ fn this_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo, names: &[&str]) -> R
 
 /// El control de `this`: el elemento, o el de su `ElementInternals`.
 fn control_of<const INTERNALS: bool>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
-    if INTERNALS { rsm_webapi_core::custom::face_el(cx, rt, call) } else { this_element(cx, rt, call) }
+    if INTERNALS { sillar_webapi_core::custom::face_el(cx, rt, call) } else { this_element(cx, rt, call) }
 }
 
 fn validity_obj<const INTERNALS: bool>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -1401,10 +1401,10 @@ fn show_select_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult 
     if foreign {
         return fail(cx, rt, "SecurityError", "called from cross-origin iframe");
     }
-    if !rsm_webapi_core::page::transient_activation(cx) {
+    if !sillar_webapi_core::page::transient_activation(cx) {
         return fail(cx, rt, "NotAllowedError", "requires user activation");
     }
-    if rsm_webapi_core::blank::up(cx).is_none() {
+    if sillar_webapi_core::blank::up(cx).is_none() {
         cx.with_host(|h, d| h.show_picker(d, n));
     }
     UNDEF
@@ -1469,7 +1469,7 @@ fn constraint_mixin(c: Cls) -> Cls {
             if v.is_object() {
                 return Ok(v);
             }
-            let l = rsm_webapi_core::collections::live_list(cx, rt, n, rsm_webapi_core::collections::CollKind::Labels)?;
+            let l = sillar_webapi_core::collections::live_list(cx, rt, n, sillar_webapi_core::collections::CollKind::Labels)?;
             cx.slot_set(rt, call.this, "labels", l)?;
             Ok(l)
         })
@@ -1484,7 +1484,7 @@ fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
         "input" => match value_mode(&t) {
             Mode::Value => {
                 let s = sanitize(&t, v, &cx.doc(), n);
-                let len = rsm_webapi_core::domcore::utf16_len(&s);
+                let len = sillar_webapi_core::domcore::utf16_len(&s);
                 let mut st = cx.s.borrow_mut();
                 let x = st.node_extra.entry(n).or_default();
                 x.value = Some(s);
@@ -1510,7 +1510,7 @@ fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
         },
         "textarea" => {
             let s = v.replace("\r\n", "\n").replace('\r', "\n");
-            let len = rsm_webapi_core::domcore::utf16_len(&s);
+            let len = sillar_webapi_core::domcore::utf16_len(&s);
             let mut st = cx.s.borrow_mut();
             let x = st.node_extra.entry(n).or_default();
             x.value = Some(s);
@@ -1541,15 +1541,15 @@ fn set_value(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
     Ok(())
 }
 
-pub use rsm_webapi_host::host::ControlState;
+pub use sillar_webapi_host::host::ControlState;
 
 /// El integrador cambia el valor por una accion del usuario (ya validada).
 /// Estado de un control tal como lo ven los scripts, para que el integrador lo pinte.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn control_state(cx: &Cx, n: NodeId) -> Option<crate::ControlState> {
     let d = cx.doc();
     let name = local(&d, n);
-    if !d.element(n).is_some_and(|e| e.namespace == rsm_dom::Namespace::Html) || !matches!(name.as_str(), "input" | "textarea" | "select") {
+    if !d.element(n).is_some_and(|e| e.namespace == sillar_dom::Namespace::Html) || !matches!(name.as_str(), "input" | "textarea" | "select") {
         return None;
     }
     let s = cx.s.borrow();
@@ -1602,7 +1602,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
         let reset = take_value_set(cx, n);
         let state = {
             let d = cx.doc();
-            let Some(e) = d.element(n).filter(|e| e.namespace == rsm_dom::Namespace::Html) else { continue };
+            let Some(e) = d.element(n).filter(|e| e.namespace == sillar_dom::Namespace::Html) else { continue };
             let s = cx.s.borrow();
             match &*e.name.as_str() {
                 name @ ("input" | "textarea" | "select" | "button") => ControlState {
@@ -1635,7 +1635,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
 
 /// El usuario movio el cursor o la seleccion de un campo de texto: lo ven `selectionStart` y
 /// compania, con sus eventos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_selection_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, start: u32, end: u32, backward: bool) -> Res<()> {
     {
         let mut s = cx.s.borrow_mut();
@@ -1646,16 +1646,16 @@ pub fn set_selection_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, start: u32,
             return Ok(());
         }
     }
-    rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "selectionchange", true, false)?;
+    sillar_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "selectionchange", true, false)?;
     if start != end {
-        rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "select", true, false)?;
+        sillar_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "select", true, false)?;
     }
     Ok(())
 }
 
 /// El navegador devuelve a un control lo que se dejo en el (vuelta atras o sesion restaurada):
 /// el valor, la marca o las `<option>` elegidas. Como en Chrome, sin eventos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn restore_state(cx: &Cx, rt: &mut Runtime, n: NodeId, value: Option<&str>, checked: Option<bool>, selected: Option<&[NodeId]>) -> Res<()> {
     if let Some(v) = value {
         set_value(cx, rt, n, v)?;
@@ -1676,7 +1676,7 @@ pub fn restore_state(cx: &Cx, rt: &mut Runtime, n: NodeId, value: Option<&str>, 
     Ok(())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()> {
     // Antes del primer cambio desde el ultimo `change`, lo que habia. Lo que un script ponga
     // despues no lo mueve (como Chrome).
@@ -1694,7 +1694,7 @@ pub fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res
 
 /// El usuario eligio `picked` en un `<select>`: esas opciones y ninguna otra. Van por nodo: dos
 /// pueden tener el mismo valor.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_selected_from_user(cx: &Cx, rt: &mut Runtime, select: NodeId, picked: &[NodeId]) {
     let picked: std::collections::HashSet<NodeId> = picked.iter().copied().collect();
     let changed: Vec<NodeId> = {
@@ -1727,7 +1727,7 @@ fn commits(d: &Document, n: NodeId) -> bool {
 
 /// El usuario confirma lo escrito en `n` (deja el campo, pulsa Intro o lo rellena): `change` si
 /// no es lo que habia antes de cambiarlo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn commit_value(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let before = cx.s.borrow_mut().node_extra.get_mut(&n).and_then(|x| x.before_edit.take());
     // Como Chrome, haber escrito cuenta aunque se vuelva a lo que habia y no haya `change`.
@@ -1741,7 +1741,7 @@ pub fn commit_value(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
 }
 
 /// `search`, en un campo de busqueda: al pulsar Intro o al vaciarlo con Escape.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn search(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let searches = html_is(&cx.doc(), n, "input") && input_type(&cx.doc(), n) == "search";
     if searches {
@@ -1751,7 +1751,7 @@ pub fn search(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
 }
 
 /// El usuario dejo (o no) a medias un campo de fecha u hora.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_bad_input(cx: &Cx, rt: &mut Runtime, n: NodeId, bad: bool) {
     cx.s.borrow_mut().node_extra.entry(n).or_default().bad_input = bad;
     state_changed(cx, rt, n);
@@ -1766,7 +1766,7 @@ fn selection_mixin(c: Cls) -> Cls {
         if !applies(&cx.doc(), n) {
             return Ok(Value::NULL);
         }
-        let len = rsm_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
+        let len = sillar_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
         let s = cx.s.borrow();
         let x = s.node_extra.get(&n);
         let (a, b, back) = x.map_or((len, len, false), |x| {
@@ -1784,7 +1784,7 @@ fn selection_mixin(c: Cls) -> Cls {
         }
     }
     fn set_range(cx: &Cx, rt: &mut Runtime, n: NodeId, a: u32, b: u32, dir: Option<&str>) -> Res<()> {
-        let len = rsm_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
+        let len = sillar_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
         let b = b.min(len);
         let a = a.min(b);
         {
@@ -1796,8 +1796,8 @@ fn selection_mixin(c: Cls) -> Cls {
             (x.sel_set, x.sel_script) = (true, true);
         }
         state_changed(cx, rt, n);
-        rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "selectionchange", true, false)?;
-        rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "select", true, false)?;
+        sillar_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "selectionchange", true, false)?;
+        sillar_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(n), "select", true, false)?;
         Ok(())
     }
     c.accessor(
@@ -1844,8 +1844,8 @@ fn selection_mixin(c: Cls) -> Cls {
         let n = this_element(cx, rt, call)?;
         if applies(&cx.doc(), n) {
             // Como Chrome, `select()` da el foco al control (`execCommand('copy')` copia de ahi).
-            rsm_webapi_core::focus::focus_node(cx, rt, n)?;
-            let len = rsm_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
+            sillar_webapi_core::focus::focus_node(cx, rt, n)?;
+            let len = sillar_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n));
             set_range(cx, rt, n, 0, len, None)?;
         }
         UNDEF
@@ -1884,7 +1884,7 @@ fn selection_mixin(c: Cls) -> Cls {
         out.extend_from_slice(&units[b as usize..]);
         let new = String::from_utf16_lossy(&out);
         set_value(cx, rt, n, &new)?;
-        let end = a + rsm_webapi_core::domcore::utf16_len(&text);
+        let end = a + sillar_webapi_core::domcore::utf16_len(&text);
         let mode = opt_str(cx, rt, call.arg(3))?.unwrap_or_else(|| "preserve".into());
         let (s2, e2) = match mode.as_str() {
             "select" => (a, end),
@@ -2012,7 +2012,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                     let v = control_value(cx, &cx.doc(), n);
                     // Un mes da el primero de sus dias.
                     let ms = if t == "month" {
-                        rsm_formvalue::read_month(&v).map(|(y, m)| days_from_civil(i64::from(y), m, 1) as f64 * 86_400_000.0)
+                        sillar_formvalue::read_month(&v).map(|(y, m)| days_from_civil(i64::from(y), m, 1) as f64 * 86_400_000.0)
                     } else {
                         numeric_value(&t, &v)
                     };
@@ -2120,7 +2120,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
             )
             .getter("textLength", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["textarea"])?;
-                num(rsm_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n)) as f64)
+                num(sillar_webapi_core::domcore::utf16_len(&control_value(cx, &cx.doc(), n)) as f64)
             }),
         "HTMLSelectElement" => constraint_mixin(c)
             .method("showPicker", 0, show_select_picker)
@@ -2130,18 +2130,18 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
             })
             .getter("options", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["select"])?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "options", rsm_webapi_core::collections::CollKind::Options)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "options", sillar_webapi_core::collections::CollKind::Options)
             })
             .getter("selectedOptions", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["select"])?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "selectedOptions", rsm_webapi_core::collections::CollKind::SelectedOptions)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "selectedOptions", sillar_webapi_core::collections::CollKind::SelectedOptions)
             })
             .accessor(
                 "length",
                 |cx, rt, call| {
                     let n = this_control(cx, rt, call, &["select"])?;
                     let c = option_list(cx, rt, n)?;
-                    num(rsm_webapi_core::collections::len_of(cx, rt, c) as f64)
+                    num(sillar_webapi_core::collections::len_of(cx, rt, c) as f64)
                 },
                 |cx, rt, call| {
                     let n = this_control(cx, rt, call, &["select"])?;
@@ -2209,9 +2209,9 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 |cx, rt, d, i| {
                     let Some(n) = node_of_data(cx, rt, d) else { return Ok(None) };
                     let c = option_list(cx, rt, n)?;
-                    rsm_webapi_core::collections::item_of(cx, rt, c, i).map(|o| cx.wrap(rt, o)).transpose()
+                    sillar_webapi_core::collections::item_of(cx, rt, c, i).map(|o| cx.wrap(rt, o)).transpose()
                 },
-                |cx, rt, d| node_of_data(cx, rt, d).and_then(|n| option_list(cx, rt, n).ok()).map_or(0, |c| rsm_webapi_core::collections::len_of(cx, rt, c)),
+                |cx, rt, d| node_of_data(cx, rt, d).and_then(|n| option_list(cx, rt, n).ok()).map_or(0, |c| sillar_webapi_core::collections::len_of(cx, rt, c)),
             )
             .indexed_setter(|cx, rt, d, i, v| match node_of_data(cx, rt, d) {
                 Some(n) => set_option_at(cx, rt, n, i, v),
@@ -2288,12 +2288,12 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
             .named_properties_first()
             .getter("elements", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["form"])?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "elements", rsm_webapi_core::collections::CollKind::FormElements)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "elements", sillar_webapi_core::collections::CollKind::FormElements)
             })
             .getter("length", |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["form"])?;
-                let c = rsm_webapi_core::collections::cached_collection(cx, rt, n, "elements", rsm_webapi_core::collections::CollKind::FormElements)?;
-                num(rsm_webapi_core::collections::len_of(cx, rt, c) as f64)
+                let c = sillar_webapi_core::collections::cached_collection(cx, rt, n, "elements", sillar_webapi_core::collections::CollKind::FormElements)?;
+                num(sillar_webapi_core::collections::len_of(cx, rt, c) as f64)
             })
             .accessor(
                 "action",
@@ -2301,8 +2301,8 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                     let n = this_element(cx, rt, call)?;
                     let v = get_attr(&cx.doc(), n, "action").filter(|s| !s.is_empty());
                     let out = match v {
-                        Some(a) => rsm_webapi_core::page::resolve(cx, &a).map(|u| u.as_str().to_string()).unwrap_or(a),
-                        None => rsm_webapi_core::page::doc_url(cx).as_str().to_string(),
+                        Some(a) => sillar_webapi_core::page::resolve(cx, &a).map(|u| u.as_str().to_string()).unwrap_or(a),
+                        None => sillar_webapi_core::page::doc_url(cx).as_str().to_string(),
                     };
                     sv(rt, &out)
                 },
@@ -2356,17 +2356,19 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 |cx, rt, d, i| {
                     let Some(n) = node_of_data(cx, rt, d) else { return Ok(None) };
                     let c = element_list(cx, rt, n)?;
-                    rsm_webapi_core::collections::item_of(cx, rt, c, i).map(|x| cx.wrap(rt, x)).transpose()
+                    sillar_webapi_core::collections::item_of(cx, rt, c, i).map(|x| cx.wrap(rt, x)).transpose()
                 },
-                |cx, rt, d| node_of_data(cx, rt, d).and_then(|n| element_list(cx, rt, n).ok()).map_or(0, |c| rsm_webapi_core::collections::len_of(cx, rt, c)),
+                |cx, rt, d| {
+                    node_of_data(cx, rt, d).and_then(|n| element_list(cx, rt, n).ok()).map_or(0, |c| sillar_webapi_core::collections::len_of(cx, rt, c))
+                },
             )
             .named_getter(|cx, rt, d, name| match node_of_data(cx, rt, d) {
-                Some(n) => rsm_webapi_core::collections::form_property(cx, rt, n, name),
+                Some(n) => sillar_webapi_core::collections::form_property(cx, rt, n, name),
                 None => Ok(None),
             }),
         "HTMLFieldSetElement" => constraint_mixin(c).getter("type", |_, rt, _| sv(rt, "fieldset")).getter("elements", |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
-            rsm_webapi_core::collections::cached_collection(cx, rt, n, "elements", rsm_webapi_core::collections::CollKind::FieldsetElements)
+            sillar_webapi_core::collections::cached_collection(cx, rt, n, "elements", sillar_webapi_core::collections::CollKind::FieldsetElements)
         }),
         "HTMLOutputElement" => constraint_mixin(c)
             .getter("type", |_, rt, _| sv(rt, "output"))
@@ -2430,11 +2432,11 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
         "HTMLIFrameElement" | "HTMLFrameElement" => c
             .getter("contentDocument", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                (rsm_webapi_core::areas::areas().content_document)(cx, rt, n)
+                (sillar_webapi_core::areas::areas().content_document)(cx, rt, n)
             })
             .getter("contentWindow", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                (rsm_webapi_core::areas::areas().content_window)(cx, rt, n)
+                (sillar_webapi_core::areas::areas().content_window)(cx, rt, n)
             }),
         _ => c,
     }
@@ -2442,21 +2444,21 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
 
 /// `select.options` y `form.elements`, las colecciones guardadas en el nodo.
 fn option_list(cx: &Cx, rt: &mut Runtime, sel: NodeId) -> Res<Value> {
-    rsm_webapi_core::collections::cached_collection(cx, rt, sel, "options", rsm_webapi_core::collections::CollKind::Options)
+    sillar_webapi_core::collections::cached_collection(cx, rt, sel, "options", sillar_webapi_core::collections::CollKind::Options)
 }
 fn element_list(cx: &Cx, rt: &mut Runtime, form: NodeId) -> Res<Value> {
-    rsm_webapi_core::collections::cached_collection(cx, rt, form, "elements", rsm_webapi_core::collections::CollKind::FormElements)
+    sillar_webapi_core::collections::cached_collection(cx, rt, form, "elements", sillar_webapi_core::collections::CollKind::FormElements)
 }
 fn form_action(cx: &Cx, rt: &mut Runtime, n: NodeId) -> HostResult {
     let v = get_attr(&cx.doc(), n, "formaction").filter(|s| !s.is_empty());
     let out = match v {
-        Some(a) => rsm_webapi_core::page::resolve(cx, &a).map(|u| u.as_str().to_string()).unwrap_or(a),
-        None => rsm_webapi_core::page::doc_url(cx).as_str().to_string(),
+        Some(a) => sillar_webapi_core::page::resolve(cx, &a).map(|u| u.as_str().to_string()).unwrap_or(a),
+        None => sillar_webapi_core::page::doc_url(cx).as_str().to_string(),
     };
     sv(rt, &out)
 }
 fn call_raw(cx: &Cx, rt: &mut Runtime, f: Value, args: &[Value]) -> HostResult {
-    rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, args)
+    sillar_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, args)
 }
 
 fn meter_progress(c: Cls, meter: bool) -> Cls {
@@ -2470,13 +2472,13 @@ fn meter_progress(c: Cls, meter: bool) -> Cls {
             if !v.is_finite() {
                 return Err(cx.type_error(rt, "The provided double value is non-finite."));
             }
-            domcore::set_attribute(cx, rt, n, None, None, a, &rsm_webapi_core::window_api::fmt_num(v))?;
+            domcore::set_attribute(cx, rt, n, None, None, a, &sillar_webapi_core::window_api::fmt_num(v))?;
             UNDEF
         }
     }
     let c = c.getter("labels", |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        rsm_webapi_core::collections::live_list(cx, rt, n, rsm_webapi_core::collections::CollKind::Labels)
+        sillar_webapi_core::collections::live_list(cx, rt, n, sillar_webapi_core::collections::CollKind::Labels)
     });
     if meter {
         let get = |which: u8| {
@@ -2529,7 +2531,7 @@ fn meter_progress(c: Cls, meter: bool) -> Cls {
                     return Err(cx.type_error(rt, "The provided double value is non-finite."));
                 }
                 if v > 0.0 {
-                    domcore::set_attribute(cx, rt, n, None, None, "max", &rsm_webapi_core::window_api::fmt_num(v))?;
+                    domcore::set_attribute(cx, rt, n, None, None, "max", &sillar_webapi_core::window_api::fmt_num(v))?;
                 }
                 UNDEF
             },
@@ -2586,7 +2588,7 @@ pub(crate) fn install_named_constructors(cx: &std::rc::Rc<Cx>, rt: &mut Runtime)
     let c2 = cx.clone();
     let opt = rt.new_function("", 4, move |rt, call| option_ctor(&c2, rt, call));
     let c3 = cx.clone();
-    let audio = rt.new_function("", 1, move |rt, call| (rsm_webapi_core::areas::areas().media_audio_ctor)(&c3, rt, call));
+    let audio = rt.new_function("", 1, move |rt, call| (sillar_webapi_core::areas::areas().media_audio_ctor)(&c3, rt, call));
     let f = rt.eval_internal(
         "(function (mkImage, mkOption, mkAudio) { 'use strict'; const apply = Reflect.apply, TE = TypeError;\
           const d = (name, mk, proto, len) => { const C = { [name]: function () { if (new.target === undefined) throw new TE(\"Failed to construct '\" + name + \"': Please use the 'new' operator.\"); return apply(mk, undefined, arguments); } }[name];\
@@ -2594,7 +2596,7 @@ pub(crate) fn install_named_constructors(cx: &std::rc::Rc<Cx>, rt: &mut Runtime)
             Object.defineProperty(globalThis, name, { value: C, writable: true, configurable: true }); };\
           d('Image', mkImage, HTMLImageElement.prototype, 0); d('Option', mkOption, HTMLOptionElement.prototype, 0);\
           d('Audio', mkAudio, HTMLAudioElement.prototype, 0); })",
-        "rsm:ctors",
+        "sillar:ctors",
     )
     .map_err(|e| cx.jerr(e))?;
     rt.call_raw(f, Value::UNDEFINED, &[img, opt, audio])?;

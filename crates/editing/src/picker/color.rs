@@ -1,6 +1,6 @@
 //! El selector de un `<input type=color>`: un cuadro de saturacion y brillo, el tono, la opacidad
 //! si el campo la admite y las muestras de su `<datalist>`. Que hay, donde va y que hacen el
-//! teclado y el raton; lo pinta y lo maneja rsm-engine. No hay cuentagotas: leer la pantalla no
+//! teclado y el raton; lo pinta y lo maneja sillar-engine. No hay cuentagotas: leer la pantalla no
 //! es cosa de una pagina.
 //!
 //! El tono, la saturacion y el brillo se cuentan en el espacio de color del campo (sRGB o
@@ -9,9 +9,9 @@
 use super::draw::{Op, Rgb};
 use super::{Act, End, Item, Look, Move, Outcome, Press, Shown, place};
 use crate::suggest;
-use rsm_css::{AbsColor, Color, ColorSpace};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::Rect;
+use sillar_css::{AbsColor, Color, ColorSpace};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::Rect;
 
 const PAD: f32 = 8.0;
 const WIDE: f32 = 220.0;

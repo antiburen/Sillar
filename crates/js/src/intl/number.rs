@@ -1,9 +1,9 @@
-//! `Intl.NumberFormat`, sobre el formato de `rsm_intl::number`: las opciones y los objetos.
+//! `Intl.NumberFormat`, sobre el formato de `sillar_intl::number`: las opciones y los objetos.
 
 use super::data;
 use super::*;
-pub(crate) use rsm_intl::number::{Dec, Digits, Mode, NumberFormat, UNITS};
-use rsm_intl::number::{RoundingType, is_unit};
+pub(crate) use sillar_intl::number::{Dec, Digits, Mode, NumberFormat, UNITS};
+use sillar_intl::number::{RoundingType, is_unit};
 
 const MODES: [&str; 9] = ["ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfExpand", "halfTrunc", "halfEven"];
 const MODE_VALUES: [Mode; 9] =

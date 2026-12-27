@@ -1,6 +1,6 @@
 use super::fake::Fake;
 use super::*;
-use rsm_sys::speech::{Playing, Speech};
+use sillar_sys::speech::{Playing, Speech};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -233,7 +233,7 @@ impl Speech for Broken {
         super::fake::voices()
     }
 
-    fn speak(&self, _: &Utterance, _: bool, _: rsm_sys::speech::Report) -> Box<dyn Playing> {
+    fn speak(&self, _: &Utterance, _: bool, _: sillar_sys::speech::Report) -> Box<dyn Playing> {
         unreachable!("aqui no se habla")
     }
 }

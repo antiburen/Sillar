@@ -1,7 +1,7 @@
 //! Perfil por funcion de JS (diagnostico, apagado por omision): en cada comprobacion de
 //! interrupcion (cada `TICKS` saltos hacia atras o llamadas) se reparte el tiempo transcurrido
 //! entre la funcion en ejecucion (propio) y las de la pila (inclusivo). El recolector va aparte.
-//! Se activa con `RSM_JS_PERFIL` en el entorno o con [`Runtime::set_js_profiling`]; apagado
+//! Se activa con `SILLAR_JS_PERFIL` en el entorno o con [`Runtime::set_js_profiling`]; apagado
 //! solo cuesta mirar un `Option` en esa comprobacion, en las entradas y en el recolector.
 
 use crate::heap::Code;

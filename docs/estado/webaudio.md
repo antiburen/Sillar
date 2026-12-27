@@ -1,4 +1,4 @@
-# Web Audio (`rsm-webaudio`, `rsm-webapi-audio`)
+# Web Audio (`sillar-webaudio`, `sillar-webapi-audio`)
 
 ## Hecho
 - Interfaces con la forma de Chrome 159 (nombres, herencia, `length` de constructores y metodos,
@@ -8,7 +8,7 @@
   constructores, `OfflineAudioCompletionEvent` y `AudioProcessingEvent`. La API se instala al primer uso
   de cualquiera de sus nombres (no cuesta nada a las paginas que no la usan). Solo en ventanas, no en
   workers (como Chrome).
-- Proceso de la senal en Rust (`rsm-webaudio`, sin dependencias): cuanto de 128 tramas, mezcla de canales
+- Proceso de la senal en Rust (`sillar-webaudio`, sin dependencias): cuanto de 128 tramas, mezcla de canales
   del estandar, automatizacion de `AudioParam` (a-rate y k-rate), y los nodos `Gain`, `ConstantSource`,
   `Oscillator` (con `PeriodicWave`), `AudioBufferSource`, `Analyser`, `Delay`, `StereoPanner`,
   `BiquadFilter`, `IIRFilter`, `WaveShaper`, `ChannelSplitter`, `ChannelMerger`, `DynamicsCompressor`,
@@ -23,13 +23,13 @@
   `baseLatency` 0,01, `destination.maxChannelCount` 2, `renderQuantumSize` 128. `outputLatency` es 0 al
   arrancar y despues el adelanto medio de lo calculado sobre lo oido, en multiplos de 8 ms como Chrome sin
   permiso de microfono (aqui 0,040, como el Chrome 159 medido): lo fija el diseno, no el equipo.
-- Hilo de audio (`rsm-webapi-audio`, `live.rs`): los contextos en marcha se calculan en un hilo aparte, asi
+- Hilo de audio (`sillar-webapi-audio`, `live.rs`): los contextos en marcha se calculan en un hilo aparte, asi
   que siguen sonando y su reloj avanzando con un `alert`, `confirm` o `prompt` abierto o durante un
   script largo (como en Chrome). Hay un hilo por proceso de renderizado (un proceso sirve a un solo
   sitio), no uno por documento: hasta 64 contextos por ventana harian muchas pilas para el mismo
   trabajo. Se crea con el primer contexto y duerme sin despertares si no hay ninguno en marcha; una
   pagina sin `AudioContext` no lo tiene. Como el del mezclador, va con prioridad `HIGHEST` dentro de su
-  proceso, fuera de EcoQoS y en la tarea "Audio" de MMCSS (`rsm-sys`; en el renderer entra desde dentro
+  proceso, fuera de EcoQoS y en la tarea "Audio" de MMCSS (`sillar-sys`; en el renderer entra desde dentro
   del sandbox). Un renderer con alguna pagina sonando no pasa a segundo plano aunque este oculta.
 - Cada contexto en tiempo real lleva dos grafos con las mismas llamadas: el de los scripts, que
   responde al momento (errores, `value` recien puesto, nodos nuevos) y no se calcula, y el que suena,
@@ -54,17 +54,17 @@
   con la CPU ocupada (6 en 10 s) y con 30 ms, cientos; sin subir la prioridad del hilo, de 1 a 5 cortes
   de 10 ms incluso en reposo. Chrome 159 en la misma maquina: `baseLatency` 0,01, `outputLatency`
   0,040 a 0,048, `playbackStats.averageLatency` 0,048 y ningun corte en los dos casos.
-- En el motor (`rsm-engine`, `webaudio.rs`) cada salida es un reproductor mas, con un numero del
+- En el motor (`sillar-engine`, `webaudio.rs`) cada salida es un reproductor mas, con un numero del
   mismo espacio que los de `<video>`: `AudioOpen { player, sample_rate }` al navegador, que responde
   con `MediaEvent::Control` (bloque de control de solo lectura, con el reloj) y
-  `MediaEvent::AudioRing` (anillo `rsm_media::shared` que escribe el renderer, en estereo: mono se
+  `MediaEvent::AudioRing` (anillo `sillar_media::shared` que escribe el renderer, en estereo: mono se
   duplica y de mas de dos canales quedan los dos primeros). `resume`/`suspend` son
   `MediaCommand::Play`/`Pause`; `close`, `MediaClose`. Hasta que llega el anillo no se acepta nada
   y el contexto sigue con su reloj. Al destruirse el documento (navegacion o reinicio por un
   `<meta charset>` tardio) el motor suelta todas sus salidas y manda `MediaClose` por cada una; desde
   ahi no abre mas (tampoco desde `pagehide` o `unload`). Una pagina con una salida abierta no entra
   en la cache de ida y vuelta.
-- En el navegador (`rsm-host`, `MediaHub::open_audio`) cada salida es una voz del mezclador, como las
+- En el navegador (`sillar-host`, `MediaHub::open_audio`) cada salida es una voz del mezclador, como las
   de `<video>`: el navegador crea el bloque de control (compartido solo con el renderer de la pagina,
   de solo lectura) y el anillo (solo con ese renderer, de lectura y escritura; un cuarto de segundo,
   entre 4096 y 262 144 tramas), y suena por el dispositivo o, en pruebas, por el sumidero nulo. Tope
@@ -98,7 +98,7 @@
     uno sin ninguna conexion que el script no guarda se puede recoger (lo mismo los `AudioWorkletNode`).
 - `AudioWorklet`, en tiempo real y sin conexion, como Chrome 159 (nombres, errores y mensajes medidos
   sin ventana). Solo en contextos seguros (tambien los nombres `AudioWorklet` y `AudioWorkletNode`).
-  - Cada contexto con `addModule` tiene un hilo y un motor propios (`rsm-worklet`, un worker de otro
+  - Cada contexto con `addModule` tiene un hilo y un motor propios (`sillar-worklet`, un worker de otro
     tipo: `webapi-core/src/worker/worklet.rs`). En un `AudioContext` ese hilo calcula ademas su grafo,
     que deja de calcular el hilo de audio comun. Un procesador lento o colgado solo calla a su contexto.
   - El grafo no llama a nadie (`webaudio/src/worklet.rs`): se detiene en cada nodo con procesador,
@@ -117,7 +117,7 @@
     silencio de ese procesador; los demas siguen. En tiempo real cada llamada tiene un tope de CPU (el
     presupuesto por tarea de la pagina, 10 s como mucho); sin conexion, ninguno, como en Chrome: cerrar
     la pagina o el contexto corta el bucle.
-  - Prioridad del hilo (`rsm-webapi`, `worklet_priority.rs`; `ThreadBoost` en `rsm-sys`): en tiempo
+  - Prioridad del hilo (`sillar-webapi`, `worklet_priority.rs`; `ThreadBoost` en `sillar-sys`): en tiempo
     real va a la mas alta de su clase (`HIGHEST`) y sin EcoQoS, sin MMCSS (no entra en la franja de
     tiempo real: corre codigo de la pagina), y solo mientras cumple. Baja a normal con un `process`
     de mas de 25 ms, con 4 cuantos seguidos cuyos procesadores tardan mas de lo que suenan o con mas
@@ -155,13 +155,13 @@
     (`about:blank`, `srcdoc`) no hay hilos (tampoco workers) y `addModule` rechaza; sin
     `UserActivation` ni `DOMException` en el global; un `processorerror` por algo lanzado que no es un
     `Error` lleva linea y columna 0.
-  - WPT `webaudio/` (arnes de `rsm-webapi`): los archivos de worklet con `AudioContext` caducan en el
+  - WPT `webaudio/` (arnes de `sillar-webapi`): los archivos de worklet con `AudioContext` caducan en el
     arnes porque no da activacion del usuario (con ella, a mano, pasan casi todos; quedan
     `renderSizeHint`, que no existe aqui, `AudioWorklet.port`, que Chrome 159 no tiene, y casos
     sueltos de `processorerror`).
 - `decodeAudioData` (promesa y retrollamadas, el `ArrayBuffer` queda separado como en Chrome): WAV
   (PCM de 8, 16, 24 y 32 bits y coma flotante de 32 y 64) y Opus en WebM/Matroska y en Ogg, con
-  decodificadores propios (`rsm-opus` y `rsm-codecs`, demultiplexores `rsm-media::webm` y `rsm-media::ogg`),
+  decodificadores propios (`sillar-opus` y `sillar-codecs`, demultiplexores `sillar-media::webm` y `sillar-media::ogg`),
   remuestreado a la frecuencia del contexto. Opus: la primera pista de audio; sin las muestras de
   relleno del principio (en WebM, como Chrome, el mayor entre `CodecDelay` redondeado a la unidad de
   tiempo del archivo, 6,5 ms con la de 1 ms son 7 ms, y el `pre-skip` de `OpusHead`; en Ogg, el
@@ -172,13 +172,13 @@
   `EncodingError`). En Ogg, las paginas con CRC mal se saltan y un paquete que pierde un trozo se
   descarta; no se recorta el principio por la posicion de granulo de la primera pagina (flujos que
   no empiezan en 0) y los flujos encadenados acaban en el primero.
-- `decodeAudioData` de Opus en MP4 no fragmentado (`rsm-media::mp4`: la primera pista de audio,
+- `decodeAudioData` de Opus en MP4 no fragmentado (`sillar-media::mp4`: la primera pista de audio,
   sus tablas leidas del archivo sin copiarlas). Como Chrome, de lo decodificado queda la ventana de
   la primera edicion con contenido de la lista de edicion (`media_time` y su duracion) y de ella se
   quita el `pre-skip` de `dOps`; sin lista, todo menos el `pre-skip`. Medido con Chrome 159 sobre
   MP4 propios de 200 paquetes de 960 muestras (la misma longitud y las mismas muestras, a -100 dB):
 
-  | `pre-skip` | Lista de edicion | Chrome | RSmium |
+  | `pre-skip` | Lista de edicion | Chrome | Sillar |
   |---|---|---|---|
   | 312 | ninguna | 191 688 | 191 688 |
   | 312 | `media_time` 312, 191 688 | 191 376 | 191 376 |
@@ -191,7 +191,7 @@
   ediciones vacias del principio no cuentan, una duracion de cero llega hasta el final y los
   tiempos pasan a 48 kHz hacia abajo. No se admiten aun MP3 en MP4 ni el MP4
   fragmentado en `decodeAudioData`.
-- AAC-LC con decodificador propio (`rsm-codecs::aac`, MP4 y ADTS; interruptor `decode::OWN_AAC`).
+- AAC-LC con decodificador propio (`sillar-codecs::aac`, MP4 y ADTS; interruptor `decode::OWN_AAC`).
   `<video>` y MSE no cambian: siguen con el de Windows.
   - AAC-LC de 1024 muestras, mono, estereo y hasta 7.1 (`channelConfiguration` 1 a 7 o
     `program_config_element`), todas las ventanas, pulsos, TNS, M/S, intensidad y PNS. HE-AAC
@@ -224,8 +224,8 @@
     son 220); ADTS a 44,1 kHz, remuestreando, 1,7 s en 2600 tareas de 0,6 ms, dos de 40 a 50 ms y
     261 MiB de pico. 5.1 (150 s): 0,45 s, 722 tareas (peor 3 ms), 166 MiB. Entre tarea y tarea
     corren los temporizadores de la pagina.
-- `decodeAudioData` de MP3 (capa III: MPEG-1, MPEG-2 y MPEG-2.5, `rsm-codecs::mp3` con
-  `rsm-media::mp3`), a la frecuencia del archivo: la etiqueta ID3v2 del principio y la ID3v1 del
+- `decodeAudioData` de MP3 (capa III: MPEG-1, MPEG-2 y MPEG-2.5, `sillar-codecs::mp3` con
+  `sillar-media::mp3`), a la frecuencia del archivo: la etiqueta ID3v2 del principio y la ID3v1 del
   final se saltan, hacen falta dos tramas seguidas que cuadren para reconocerlo, y se quitan las
   muestras que diga la etiqueta de LAME (`retraso + 529` al principio, `relleno - 529` al final) o
   `iTunSMPB` (su retraso al principio, y se deja su longitud), como Chrome; sin ellas, nada. Como
@@ -245,7 +245,7 @@
   codificador conocido los usa. La sintesis usa una DCT rapida de 32 y las IMDCT, DCT-IV por una
   DFT de 9 (o de 3); las subbandas a cero no se transforman. Tres minutos de estereo a 128 kb/s, en
   unos 0,19 s de CPU (Chrome, unos 0,34 s en la misma maquina).
-- `decodeAudioData` de FLAC (`rsm-codecs::flac`, RFC 9639): archivo `.flac` (tambien tras una
+- `decodeAudioData` de FLAC (`sillar-codecs::flac`, RFC 9639): archivo `.flac` (tambien tras una
   etiqueta ID3v2), en Ogg y en WebM/Matroska (`A_FLAC`), de 4 a 32 bits y hasta 8 canales, a la
   frecuencia del archivo. Como Chrome: hasta 16 bits las muestras se llevan a 16 y pasan a `[-1, 1]`
   como en un WAV (los positivos entre 32 767, los negativos entre 32 768); no se recorta nada (ni con el total de `STREAMINFO` ni con la
@@ -256,7 +256,7 @@
   cabecera; metadatos sin su ultimo bloque, error. Comprobado contra Chrome (`decodeAudioData` de
   archivos hechos a mano) y contra Media Foundation. Diferencia con Chrome: una trama con otros bits
   por muestra que `STREAMINFO` se salta (Chrome la decodifica).
-- `decodeAudioData` de Vorbis (`rsm-codecs::vorbis`, especificacion de Xiph): en Ogg y en
+- `decodeAudioData` de Vorbis (`sillar-codecs::vorbis`, especificacion de Xiph): en Ogg y en
   WebM/Matroska (`A_VORBIS`, cabeceras con el encaje de Xiph en `CodecPrivate`), hasta 8 canales
   y 655 350 Hz (como FLAC),
   a la frecuencia y con los canales de la cabecera (no los de la pista), en el orden de Chrome (el de
@@ -283,7 +283,7 @@
   cambian con la carga y en Opus la razon por ronda va de 0,76 a 1,11, asi que los dos estan a la
   par):
 
-  | Formato | Chrome, ms | RSmium, ms | RSmium, segundos de CPU por hora de audio |
+  | Formato | Chrome, ms | Sillar, ms | Sillar, segundos de CPU por hora de audio |
   |---|---|---|---|
   | FLAC | 269 | 128 | 2,4 |
   | Vorbis en Ogg | 311 | 179 | 3,3 |
@@ -357,7 +357,7 @@
   48 a 44,1 kHz dan 44 099). Respuesta a tonos (medida en `decodeAudioData`), respecto de Nyquist de
   la senal mas lenta:
 
-  | Frecuencia | Chrome | RSmium |
+  | Frecuencia | Chrome | Sillar |
   |---|---|---|
   | 0,5 | 0,00 dB | 0,00 dB |
   | 0,8 | -0,34 dB (-0,48 al bajar) | -0,44 dB |
@@ -418,7 +418,7 @@
 - `DynamicsCompressorNode` no da las muestras de Chrome (y por eso tampoco su huella de audio). La
   especificacion fija la estructura (pre-retardo de 6 ms, `[[detector average]]`, `[[compressor gain]]`,
   makeup `(1/curva(1))^0.6`) y deja al navegador la forma de la rodilla, la curva del detector y la de
-  la envolvente. Medido contra Chrome 159 (`cargo run --release -p rsm-webaudio --example medir_compresor`):
+  la envolvente. Medido contra Chrome 159 (`cargo run --release -p sillar-webaudio --example medir_compresor`):
   - Curva estatica (continua de -60 a +12 dB, y con otros `threshold`/`knee`/`ratio`): a menos del
     0,03 %, salvo con `ratio` 1 (Chrome sigue comprimiendo un poco: ganancia 1,026 a -60 dB).
   - Dinamica: Chrome cae mucho al empezar (ganancia 0,24 a los 6 ms con `attack` 0,003 frente a 0,495

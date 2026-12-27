@@ -672,7 +672,7 @@ mod pruebas {
     use super::*;
 
     fn crate_de_prueba(nombre: &str, archivos: &[(&str, &str)]) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-api-{nombre}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-api-{nombre}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         for (r, t) in archivos {
             let p = d.join(r);

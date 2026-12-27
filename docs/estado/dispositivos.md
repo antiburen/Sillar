@@ -1,13 +1,13 @@
 # Dispositivos del equipo
 
-Reparto: la API web (`rsm-webapi-devices`) solo dice lo que quiere el documento; el proceso navegador
-(`rsm-host`, con las reglas y el estado en `rsm-devices`) comprueba contexto seguro, documento actual, politica de
-permisos y que la pestana se vea, pide el permiso a la interfaz y es el unico que habla con Windows (por `rsm-sys`). Antes del permiso la pagina solo sabe que la API
+Reparto: la API web (`sillar-webapi-devices`) solo dice lo que quiere el documento; el proceso navegador
+(`sillar-host`, con las reglas y el estado en `sillar-devices`) comprueba contexto seguro, documento actual, politica de
+permisos y que la pestana se vea, pide el permiso a la interfaz y es el unico que habla con Windows (por `sillar-sys`). Antes del permiso la pagina solo sabe que la API
 existe.
 
 ## Ubicacion (`navigator.geolocation`)
-Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de terceros. `rsm-sys`
-(`location`) lo lleva en un hilo propio; `rsm_devices::location` lleva las peticiones.
+Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de terceros. `sillar-sys`
+(`location`) lo lleva en un hilo propio; `sillar_devices::location` lleva las peticiones.
 
 ### Soportado
 - `getCurrentPosition`, `watchPosition`, `clearWatch`, `enableHighAccuracy`, `timeout`, `maximumAge`, y
@@ -25,12 +25,12 @@ Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de 
 - El elemento HTML `<geolocation>`.
 
 ### Pruebas
-Con proveedores de mentira (`rsm_devices::location::fake`): ninguna prueba toca el de Windows, que puede
-ensenar avisos. De `rsm-sys` solo se comprueba la disposicion de las interfaces contra las cabeceras del SDK.
+Con proveedores de mentira (`sillar_devices::location::fake`): ninguna prueba toca el de Windows, que puede
+ensenar avisos. De `sillar-sys` solo se comprueba la disposicion de las interfaces contra las cabeceras del SDK.
 Sin probar con el equipo real: el aviso de Windows y lo que pasa con la ubicacion apagada en los ajustes.
 
 ## Mandos de juego (`getGamepads`, `Gamepad`)
-Con XInput (`rsm-sys`, `gamepad`); `rsm_devices::gamepad` decide quien sabe de ellos y los lee en un hilo.
+Con XInput (`sillar-sys`, `gamepad`); `sillar_devices::gamepad` decide quien sabe de ellos y los lee en un hilo.
 
 ### Soportado
 - `navigator.getGamepads()`, `gamepadconnected` / `gamepaddisconnected`, `Gamepad`, `GamepadButton`,
@@ -47,12 +47,12 @@ Con XInput (`rsm-sys`, `gamepad`); `rsm_devices::gamepad` decide quien sabe de e
 - No hay exigencia de contexto seguro, como en Chrome de hoy.
 
 ### Pruebas
-Con mandos de mentira (`rsm_devices::gamepad::fake`, orden `mando` del modo de prueba). Sin probar con un mando
+Con mandos de mentira (`sillar_devices::gamepad::fake`, orden `mando` del modo de prueba). Sin probar con un mando
 de verdad.
 
 ## Lectura en voz alta (`speechSynthesis`)
-Con SAPI y las voces "OneCore" instaladas en Windows (`rsm-sys`, `speech`); ningun servicio de terceros. La cola
-de todos los documentos la lleva el navegador (`rsm_devices::speech`) y suena una frase cada vez. SAPI solo
+Con SAPI y las voces "OneCore" instaladas en Windows (`sillar-sys`, `speech`); ningun servicio de terceros. La cola
+de todos los documentos la lleva el navegador (`sillar_devices::speech`) y suena una frase cada vez. SAPI solo
 sintetiza, a un flujo nuestro; lo que suena sale por la misma salida (WASAPI) que el resto del sonido, con una
 decima de segundo en cola: la pausa corta a media palabra y silenciar la pestana calla al momento. Los avisos de
 palabra y frase se dan cuando su sonido ha salido.
@@ -87,13 +87,13 @@ suyo, con una excepcion: `cancel` de otro documento quita la frase en pausa (y l
 - En el documento en blanco de un marco no se habla.
 
 ### Pruebas
-Con voces de mentira: ninguna prueba suena. En el navegador, `rsm_devices::speech::fake`. En `rsm-sys`, la
+Con voces de mentira: ninguna prueba suena. En el navegador, `sillar_devices::speech::fake`. En `sillar-sys`, la
 disposicion de las interfaces contra las cabeceras del SDK, lo que suena y cuando (`speech::player`) y el camino
 entero por SAPI con un motor de mentira puesto dentro del proceso de la prueba, sin registro ni altavoz. Sin
 probar con las voces de verdad.
 
 ## Movimiento y orientacion (`DeviceMotionEvent`, `DeviceOrientationEvent`, `Sensor`)
-Con `Windows.Devices.Sensors` (`rsm-sys`, `sensors`); `rsm_devices::sensors` decide quien lee que y lo redondea
+Con `Windows.Devices.Sensors` (`sillar-sys`, `sensors`); `sillar_devices::sensors` decide quien lee que y lo redondea
 antes de que salga del navegador.
 
 ### Soportado
@@ -116,12 +116,12 @@ antes de que salga del navegador.
 - `referenceFrame: 'screen'` se admite pero las lecturas son las del aparato.
 
 ### Pruebas
-Con sensores de mentira (`rsm_devices::sensors::fake`, orden `sensor` del modo de prueba). Sin probar con un equipo
+Con sensores de mentira (`sillar_devices::sensors::fake`, orden `sensor` del modo de prueba). Sin probar con un equipo
 que tenga sensores.
 
 ## Arrastrar y soltar
-La pagina pone los elementos y los sucesos (`rsm-engine`, con el modelo de `rsm-drag`); la sesion la lleva el
-proceso navegador (`rsm-host`, `drag.rs`), que solo cree a un renderer que dice que arrastra si el vio la
+La pagina pone los elementos y los sucesos (`sillar-engine`, con el modelo de `sillar-drag`); la sesion la lleva el
+proceso navegador (`sillar-host`, `drag.rs`), que solo cree a un renderer que dice que arrastra si el vio la
 pulsacion, y cada una vale una vez. Sin proveedor no se arrastra nada y la pagina no ve ningun cambio: **el
 navegador de verdad aun no tiene ninguno** (falta OLE); el modo de prueba y el corredor de WPT usan uno de mentira.
 

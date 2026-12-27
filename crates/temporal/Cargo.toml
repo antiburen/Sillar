@@ -1,5 +1,5 @@
 [package]
-name = "rsm-temporal"
+name = "sillar-temporal"
 description = "Temporal de ECMAScript: aritmetica exacta, ISO 8601, calendarios y zonas, sin depender del motor"
 version.workspace = true
 edition.workspace = true

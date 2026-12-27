@@ -2,7 +2,7 @@
 //! contesta al momento con [`FIX`] (con alta precision, con un fallo, para que la prueba vea que la
 //! opcion llega); el manual contesta cuando la prueba quiere.
 
-use rsm_sys::location::{Failure, Fix, Provider, Report, Subscription};
+use sillar_sys::location::{Failure, Fix, Provider, Report, Subscription};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 

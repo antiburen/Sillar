@@ -1,17 +1,17 @@
 //! Lo que Web IDL fija de cada interfaz, espacio de nombres y miembro que hay en la ventana, leido
 //! de los IDL de las normas: orden de las claves, datos y accesores, atributos, `name` y `length`,
 //! `@@toStringTag`, herencia, constantes, donde vive cada miembro y las propiedades de `window`.
-//! Los IDL no estan en el repositorio: `RSM_WPT_DIR` (la raiz de web-platform-tests, con
-//! `interfaces/`). El informe entero, con lo que sobra, en el archivo de `RSM_IDL_INFORME`.
-//! El orden de las claves se mira ademas en los workers. Con `RSM_IDL_TABLA=<archivo>` escribe la
-//! tabla del orden de los miembros (`rsm-webapi-core/src/idl_order_table.rs`).
+//! Los IDL no estan en el repositorio: `SILLAR_WPT_DIR` (la raiz de web-platform-tests, con
+//! `interfaces/`). El informe entero, con lo que sobra, en el archivo de `SILLAR_IDL_INFORME`.
+//! El orden de las claves se mira ademas en los workers. Con `SILLAR_IDL_TABLA=<archivo>` escribe la
+//! tabla del orden de los miembros (`sillar-webapi-core/src/idl_order_table.rs`).
 #![forbid(unsafe_code)]
 
 mod common;
 
 use common::threads::*;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
@@ -70,7 +70,7 @@ const ERRATA: &[(&str, &str)] = &[
 
 fn idl(root: &Path) -> String {
     let mut files: Vec<_> = std::fs::read_dir(root.join("interfaces"))
-        .expect("interfaces/ en RSM_WPT_DIR")
+        .expect("interfaces/ en SILLAR_WPT_DIR")
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "idl"))
         .collect();
@@ -79,7 +79,7 @@ fn idl(root: &Path) -> String {
     ERRATA.iter().fold(all, |all, (wrong, right)| all.replace(wrong, right))
 }
 
-/// La tabla de `rsm-webapi-core`, de las interfaces que hay y sus madres.
+/// La tabla de `sillar-webapi-core`, de las interfaces que hay y sus madres.
 fn table(rows: &BTreeMap<String, (String, String)>, present: &BTreeSet<String>) -> String {
     let mut wanted = present.clone();
     for name in present {
@@ -95,7 +95,7 @@ fn table(rows: &BTreeMap<String, (String, String)>, present: &BTreeSet<String>) 
          //! El orden de los miembros de cada interfaz y espacio de nombres que tiene el navegador, sacado\n\
          //! de los IDL de las normas (DOM, HTML, Fetch, CSSOM y las demas, como las publica\n\
          //! `interfaces/` de web-platform-tests). Solo nombres y su orden. Se rehace con\n\
-         //! `RSM_WPT_DIR=<web-platform-tests> RSM_IDL_TABLA=<este archivo> cargo test -p rsm-webapi --test webidl`.\n\n\
+         //! `SILLAR_WPT_DIR=<web-platform-tests> SILLAR_IDL_TABLA=<este archivo> cargo test -p sillar-webapi --test webidl`.\n\n\
          /// Una linea por interfaz, ordenadas por nombre: el nombre, la que hereda (`-` si ninguna) y\n\
          /// sus miembros en el orden del IDL.\n\
          pub(crate) const TABLE: &str = \"\\\n{}\";\n",
@@ -118,11 +118,11 @@ fn parts(w: &mut Window, report: &str) -> [Vec<String>; 4] {
 
 #[test]
 fn las_interfaces_son_como_dicen_sus_idl() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
-        let _ = std::io::stderr().write_all(b"OMITIDA las_interfaces_son_como_dicen_sus_idl: sin RSM_WPT_DIR\n");
+    let Ok(root) = std::env::var("SILLAR_WPT_DIR") else {
+        let _ = std::io::stderr().write_all(b"OMITIDA las_interfaces_son_como_dicen_sus_idl: sin SILLAR_WPT_DIR\n");
         return;
     };
-    let mut language = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut language = sillar_js::Runtime::new(sillar_js::Limits::default());
     let names = language.eval("Object.getOwnPropertyNames(globalThis).join()", "names.js").expect("nombres del lenguaje");
     let names = language.value_to_string(names).expect("texto");
     let args = format!("{}, {}.split(',')", literal(&idl(Path::new(&root))), literal(&names));
@@ -149,7 +149,7 @@ fn las_interfaces_son_como_dicen_sus_idl() {
             Some((f.next()?.to_string(), (f.next()?.to_string(), f.next().unwrap_or_default().to_string())))
         })
         .collect();
-    if let Ok(out) = std::env::var("RSM_IDL_TABLA") {
+    if let Ok(out) = std::env::var("SILLAR_IDL_TABLA") {
         std::fs::write(out, table(&rows, &present)).expect("tabla");
     }
     deviations.retain(|d| !ON_PURPOSE.iter().any(|(start, _)| d.starts_with(start)));
@@ -162,7 +162,7 @@ fn las_interfaces_son_como_dicen_sus_idl() {
         deviations.join("\n"),
         extras.join("\n")
     );
-    if let Ok(out) = std::env::var("RSM_IDL_INFORME") {
+    if let Ok(out) = std::env::var("SILLAR_IDL_INFORME") {
         std::fs::write(out, &text).expect("informe");
     }
     assert!(present.len() > 400, "{text}");

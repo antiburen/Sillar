@@ -2,8 +2,8 @@
 
 use crate::cx::Cx;
 use crate::forms::ValiditySeen;
-use rsm_css::{ElementState, StateFlags};
-use rsm_dom::NodeId;
+use sillar_css::{ElementState, StateFlags};
+use sillar_dom::NodeId;
 use std::cell::RefCell;
 
 /// Vista del estado dinamico: lo que conoce este crate (foco, formularios,
@@ -32,7 +32,7 @@ impl ElementState for StateView<'_> {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn element_state(cx: &Cx, node: NodeId) -> StateFlags {
     let mut f = match cx.host.try_borrow() {
         Ok(h) => h.interaction_state(node).0,

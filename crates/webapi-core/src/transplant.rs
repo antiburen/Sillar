@@ -27,8 +27,8 @@ use crate::bind::{define, get};
 use crate::cx::{Cx, Listener, Res, slot};
 use crate::exc::dom_err;
 use crate::obj::{NodeListData, ObjData};
-use rsm_dom::NodeId;
-use rsm_js::{RealmId, Rooted, Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{RealmId, Rooted, Runtime, Value};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -156,7 +156,7 @@ fn copy_tree(from: &Cx, to: &Cx, root: NodeId, pairs: &mut Vec<(NodeId, NodeId)>
     let mut top = None;
     let mut stack: Vec<(NodeId, Option<NodeId>)> = vec![(root, None)];
     while let Some((n, parent)) = stack.pop() {
-        let data = from.doc().get(n).map(|x| x.data.clone()).unwrap_or(rsm_dom::NodeData::DocumentFragment);
+        let data = from.doc().get(n).map(|x| x.data.clone()).unwrap_or(sillar_dom::NodeData::DocumentFragment);
         let content = from.doc().element(n).and_then(|e| e.template_contents);
         let new = to.doc_mut().create(crate::domcore::strip_template(data));
         if let Some(p) = parent {

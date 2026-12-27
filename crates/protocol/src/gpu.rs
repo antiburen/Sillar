@@ -6,7 +6,7 @@
 //!
 //! Punto de conexion de WebGL: [`ToGpu::GlCommands`] lleva un bloque de ordenes de dibujo ya
 //! validadas por el renderer para un contexto, en el formato que defina el modulo de WebGL
-//! (`rsm_protocol::gpu::gl`, por hacer); el proceso de GPU las vuelve a validar antes de
+//! (`sillar_protocol::gpu::gl`, por hacer); el proceso de GPU las vuelve a validar antes de
 //! ejecutarlas y contesta con [`FromGpu::GlReply`]. Los contextos los crea y destruye el
 //! navegador en nombre de cada renderer, que nunca nombra superficies ni videos ajenos.
 

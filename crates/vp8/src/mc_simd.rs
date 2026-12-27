@@ -1,12 +1,12 @@
 //! Los filtros de subpixel (RFC 6386, seccion 18) con SSSE3, de 8 en 8 pixeles. Dan lo mismo, byte a byte,
 //! que el escalar de `mc.rs`.
 
-// Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `rsm_arch::simd`).
+// Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `sillar_arch::simd`).
 #![allow(clippy::needless_range_loop)]
 
 use std::arch::x86_64::*;
 
-use rsm_arch::simd::{chunk, load64, load128, store64};
+use sillar_arch::simd::{chunk, load64, load128, store64};
 
 /// Los bytes que junta cada pareja de coeficientes: (1, 2), (3, 4) y (0, 5), para que ningun
 /// producto de `pmaddubsw` sature (ningun par suma mas de 128 en positivo).
@@ -52,7 +52,7 @@ fn put(dst: &mut [u8], at: usize, w: usize, v: [u8; 8]) {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// El bloque de `w` (16, 8 o 4) x `h` cuyo primer pixel de origen es `src[from]`, con los filtros `tx` y `ty`;
     /// uno con 128 en el centro no hace nada.
     #[allow(clippy::too_many_arguments)]

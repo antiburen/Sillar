@@ -1,0 +1,415 @@
+# Interfaz publica de sillar-wasm (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+CompiledModule:: fn memory_estimate(&self) -> usize
+CompiledModule:: fn uses_shared_memory(&self) -> bool
+ElemSegment:: fn is_empty(&self) -> bool
+ElemSegment:: fn len(&self) -> usize
+Error.kind: ErrorKind
+Error.message: Cow<'static, str>
+Error.offset: usize
+ErrorKind::Invalid
+ErrorKind::Malformed
+ImportDesc:: fn kind(&self) -> ExternKind
+Marks:: fn reached(&self, n: Node) -> bool
+Marks:: fn take_fresh(&mut self) -> Vec<Node>
+MemoryBudget:: fn can_charge(&self, n: u64) -> bool
+MemoryBudget:: fn cap(&self) -> u64
+MemoryBudget:: fn cover_peak(&self, old: u64)
+MemoryBudget:: fn new(cap: u64) -> MemoryBudget
+MemoryBudget:: fn release(&self, n: u64)
+MemoryBudget:: fn release_outside(&self, n: u64)
+MemoryBudget:: fn set_cap(&self, cap: u64)
+MemoryBudget:: fn set_grantor(&self, who: Box<dyn MemoryGrantor>, free: u64, step: u64)
+MemoryBudget:: fn settle(&self)
+MemoryBudget:: fn try_charge(&self, n: u64) -> bool
+MemoryBudget:: fn try_charge_outside(&self, n: u64) -> bool
+MemoryBudget:: fn used(&self) -> u64
+Module:: fn custom_bytes(&self, c: &CustomSection) -> &[u8]
+Module:: fn data_bytes(&self, d: &DataSegment) -> &[u8]
+Module:: fn func_type(&self, f: u32) -> Option<&crate::types::FuncType>
+RefType:: const EXNREF: RefType = RefType
+RefType:: const EXTERNREF: RefType = RefType
+RefType:: const FUNCREF: RefType = RefType
+StorageType:: fn unpacked(self) -> ValType
+Store:: fn adopt_shared_memory(&mut self, m: Arc<sillar_shmem::SharedMemory>, memory64: bool) -> u32
+Store:: fn alloc_exception(&mut self, tag: u32, vals: &[Val]) -> u32
+Store:: fn alloc_global(&mut self, val: ValType, mutable: bool, v: Val) -> u32
+Store:: fn alloc_host_func(&mut self, ty: &FuncType, id: u32) -> u32
+Store:: fn alloc_host_func_canonical(&mut self, ty: u32, id: u32) -> u32
+Store:: fn alloc_memory(&mut self, min: u64, max: Option<u64>, memory64: bool, shared: bool) -> Result<u32, InstantiateError>
+Store:: fn alloc_table(&mut self, elem: RefType, min: u64, max: Option<u64>, table64: bool, init: Val) -> Result<u32, InstantiateError>
+Store:: fn alloc_tag(&mut self, ty: &FuncType) -> u32
+Store:: fn call(&mut self, f: u32, args: &[Val], host: &mut dyn Host) -> Result<Vec<Val>, Trap>
+Store:: fn canonical_val(map: &[u32], v: ValType) -> ValType
+Store:: fn exception(&self, e: u32) -> Option<(u32, Vec<Val>)>
+Store:: fn exception_tag(&self, e: u32) -> Option<u32>
+Store:: fn export(&self, inst: u32, name: &str) -> Option<Extern>
+Store:: fn exports(&self, inst: u32) -> &[(String, Extern)]
+Store:: fn func_origin(&self, f: u32) -> Option<Result<u32, u32>>
+Store:: fn func_type(&self, f: u32) -> Option<&FuncType>
+Store:: fn gc_collect_now(&mut self)
+Store:: fn gc_hold(&mut self, v: u64)
+Store:: fn gc_root(&mut self, v: u64)
+Store:: fn gc_stats(&self) -> (usize, usize)
+Store:: fn gc_unhold(&mut self, v: u64)
+Store:: fn gc_unroot(&mut self, v: u64)
+Store:: fn generation(&self, n: Node) -> u32
+Store:: fn global_get(&self, g: u32) -> Option<Val>
+Store:: fn global_set(&mut self, g: u32, v: Val) -> bool
+Store:: fn global_type(&self, g: u32) -> Option<GlobalType>
+Store:: fn global_val_type(&self, g: u32) -> Option<ValType>
+Store:: fn heap_hierarchy(&self, h: crate::types::HeapType) -> crate::types::Hierarchy
+Store:: fn instance_count(&self) -> usize
+Store:: fn instantiate(&mut self, cm: &Arc<CompiledModule>, imports: &[Extern], host: &mut dyn Host) -> Result<u32, InstantiateError>
+Store:: fn mark(&self, m: &mut Marks, n: Node)
+Store:: fn mark_run(&self, m: &mut Marks)
+Store:: fn mark_start(&self) -> Marks
+Store:: fn memory(&self, m: u32) -> Option<&[u8]>
+Store:: fn memory_can_grow(&self, m: u32, delta: u64) -> bool
+Store:: fn memory_data_mut(&mut self, m: u32) -> Option<&mut LinearBytes>
+Store:: fn memory_grow(&mut self, m: u32, delta: u64) -> Option<u64>
+Store:: fn memory_info(&self, m: u32) -> Option<(u64, Option<u64>, bool)>
+Store:: fn memory_len(&self, m: u32) -> Option<u64>
+Store:: fn memory_mut(&mut self, m: u32) -> Option<&mut [u8]>
+Store:: fn module_types(&mut self, m: &Module) -> Vec<u32>
+Store:: fn new() -> Store
+Store:: fn pin(&mut self, n: Node) -> usize
+Store:: fn pin_mark(&self) -> usize
+Store:: fn profile(&self) -> Vec<(u64, String)>
+Store:: fn profile_listing(&self, n: usize) -> String
+Store:: fn profile_pairs(&self) -> Vec<(u64, String)>
+Store:: fn ref_kind(&self, v: u64) -> RefKind
+Store:: fn set_memory_budget(&mut self, b: Arc<MemoryBudget>)
+Store:: fn shared_memory(&self, m: u32) -> Option<&Arc<sillar_shmem::SharedMemory>>
+Store:: fn sweep(&mut self, m: &Marks)
+Store:: fn table_elem_type(&self, t: u32) -> Option<crate::types::RefType>
+Store:: fn table_get(&self, t: u32, i: u64) -> Option<Val>
+Store:: fn table_grow(&mut self, t: u32, delta: u64, init: Val) -> Option<u64>
+Store:: fn table_set(&mut self, t: u32, i: u64, v: Val) -> bool
+Store:: fn table_size(&self, t: u32) -> Option<u64>
+Store:: fn tag_params(&self, t: u32) -> Option<Vec<ValType>>
+Store:: fn unpin(&mut self, mark: usize)
+Store:: fn val_matches(&self, v: &crate::Val, t: ValType) -> bool
+SubType:: fn func(&self) -> Option<&FuncType>
+Trap:: fn new(kind: TrapKind) -> Trap
+ValType:: const EXTERNREF: ValType = ValType::Ref(RefType::EXTERNREF)
+ValType:: const FUNCREF: ValType = ValType::Ref(RefType::FUNCREF)
+ValType:: fn defaultable(self) -> bool
+ValType:: fn is_num(self) -> bool
+ValType:: fn is_ref(self) -> bool
+budget: MemoryGrantor: fn lower(&self, total: u64) -> bool
+budget: MemoryGrantor: fn raise(&self, total: u64) -> bool
+budget: struct MemoryBudget
+budget: trait MemoryGrantor: Send + Sync
+enum ErrorKind
+fn decode(bytes: &[u8]) -> Result<Module, Error>
+fn validate(bytes: &[u8]) -> Result<(), Error>
+gc: RefKind::Array
+gc: RefKind::Host(u32)
+gc: RefKind::I31(i32)
+gc: RefKind::Null
+gc: RefKind::Struct
+gc: const MAX_GC_HEAP_BYTES: usize
+gc: enum RefKind
+gc: fn i31_ref(n: i32) -> crate::Val
+impl CompiledModule
+impl Drop for Store
+impl ElemSegment
+impl Error
+impl ImportDesc
+impl Marks
+impl MemoryBudget
+impl Module
+impl RefType
+impl StorageType
+impl Store
+impl SubType
+impl Trap
+impl ValType
+impl fmt::Debug for MemoryBudget
+impl fmt::Display for Error
+impl fmt::Display for Trap
+impl sillar_shmem::Budget for MemoryBudget
+impl std::error::Error for Error
+limits: const MAX_ARRAY_NEW_FIXED: u32
+limits: const MAX_BLOCK_DEPTH: usize
+limits: const MAX_BR_TABLE_TARGETS: u32
+limits: const MAX_DATA_SEGMENTS: u32
+limits: const MAX_ELEMS_PER_SEGMENT: u32
+limits: const MAX_ELEM_SEGMENTS: u32
+limits: const MAX_EXPORTS: u32
+limits: const MAX_FUNCTIONS: u32
+limits: const MAX_FUNCTION_BYTES: u32
+limits: const MAX_GLOBALS: u32
+limits: const MAX_IMPORTS: u32
+limits: const MAX_LOCALS: u32
+limits: const MAX_MEMORIES: u32
+limits: const MAX_MEMORY32_PAGES: u64
+limits: const MAX_MEMORY64_PAGES: u64
+limits: const MAX_MODULE_BYTES: usize
+limits: const MAX_OPERAND_STACK: usize
+limits: const MAX_PARAMS: u32
+limits: const MAX_RESULTS: u32
+limits: const MAX_STRUCT_FIELDS: u32
+limits: const MAX_SUBTYPE_DEPTH: u32
+limits: const MAX_TABLES: u32
+limits: const MAX_TABLE_SIZE: u64
+limits: const MAX_TAGS: u32
+limits: const MAX_TYPES: u32
+limits: const PAGE_SIZE: u64
+mod limits
+mod module
+mod types
+module: ConstExpr.ops: Vec<ConstOp>
+module: ConstOp::AnyConvertExtern
+module: ConstOp::ArrayNew(u32)
+module: ConstOp::ArrayNewDefault(u32)
+module: ConstOp::ArrayNewFixed(u32, u32)
+module: ConstOp::ExternConvertAny
+module: ConstOp::F32(u32)
+module: ConstOp::F64(u64)
+module: ConstOp::GlobalGet(u32)
+module: ConstOp::I32(i32)
+module: ConstOp::I32Add
+module: ConstOp::I32Mul
+module: ConstOp::I32Sub
+module: ConstOp::I64(i64)
+module: ConstOp::I64Add
+module: ConstOp::I64Mul
+module: ConstOp::I64Sub
+module: ConstOp::RefFunc(u32)
+module: ConstOp::RefI31
+module: ConstOp::RefNull(HeapType)
+module: ConstOp::StructNew(u32)
+module: ConstOp::StructNewDefault(u32)
+module: ConstOp::V128([u8; 16])
+module: CustomSection.name: String
+module: CustomSection.range: Range<usize>
+module: DataMode::Active { mem: u32, offset: ConstExpr }
+module: DataMode::Passive
+module: DataSegment.mode: DataMode
+module: DataSegment.range: Range<usize>
+module: ElemItems::Exprs(Vec<ConstExpr>)
+module: ElemItems::Funcs(Vec<u32>)
+module: ElemMode::Active { table: u32, offset: ConstExpr }
+module: ElemMode::Declarative
+module: ElemMode::Passive
+module: ElemSegment.items: ElemItems
+module: ElemSegment.mode: ElemMode
+module: ElemSegment.ty: RefType
+module: Export.index: u32
+module: Export.kind: ExternKind
+module: Export.name: String
+module: ExternKind::Func
+module: ExternKind::Global
+module: ExternKind::Memory
+module: ExternKind::Table
+module: ExternKind::Tag
+module: FuncBody.code: Range<usize>
+module: FuncBody.locals: Vec<(u32, ValType)>
+module: Global.init: ConstExpr
+module: Global.ty: GlobalType
+module: Import.desc: ImportDesc
+module: Import.module: String
+module: Import.name: String
+module: ImportDesc::Func(u32)
+module: ImportDesc::Global(GlobalType)
+module: ImportDesc::Memory(MemoryType)
+module: ImportDesc::Table(TableType)
+module: ImportDesc::Tag(TagType)
+module: Module.bytes: Vec<u8>
+module: Module.code: Vec<FuncBody>
+module: Module.customs: Vec<CustomSection>
+module: Module.data_count: Option<u32>
+module: Module.datas: Vec<DataSegment>
+module: Module.elems: Vec<ElemSegment>
+module: Module.exports: Vec<Export>
+module: Module.funcs: Vec<u32>
+module: Module.globals: Vec<Global>
+module: Module.imports: Vec<Import>
+module: Module.memories: Vec<MemoryType>
+module: Module.num_imported_funcs: u32
+module: Module.num_imported_globals: u32
+module: Module.num_imported_memories: u32
+module: Module.num_imported_tables: u32
+module: Module.num_imported_tags: u32
+module: Module.start: Option<u32>
+module: Module.tables: Vec<Table>
+module: Module.tags: Vec<TagType>
+module: Module.types: Vec<SubType>
+module: Table.init: Option<ConstExpr>
+module: Table.ty: TableType
+module: enum ConstOp
+module: enum DataMode
+module: enum ElemItems
+module: enum ElemMode
+module: enum ExternKind
+module: enum ImportDesc
+module: struct ConstExpr
+module: struct CustomSection
+module: struct DataSegment
+module: struct ElemSegment
+module: struct Export
+module: struct FuncBody
+module: struct Global
+module: struct Import
+module: struct Module
+module: struct Table
+reach: Node::Exn(u32)
+reach: Node::Extern(u32)
+reach: Node::Func(u32)
+reach: Node::Global(u32)
+reach: Node::Import(u32)
+reach: Node::Instance(u32)
+reach: Node::Memory(u32)
+reach: Node::Object(u64)
+reach: Node::Table(u32)
+reach: Node::Tag(u32)
+reach: enum Node
+reach: struct Marks
+store: CompiledModule.module: Module
+store: Extern::Func(u32)
+store: Extern::Global(u32)
+store: Extern::Memory(u32)
+store: Extern::Table(u32)
+store: Extern::Tag(u32)
+store: Host: fn call(&mut self, store: &mut Store, id: u32, args: &[Val]) -> Result<Vec<Val>, Trap>
+store: Host: fn can_block(&self) -> bool
+store: Host: fn check_interrupt(&mut self) -> Result<(), Trap>
+store: InstantiateError::Link(String)
+store: InstantiateError::Resource(String)
+store: InstantiateError::Trap(Trap)
+store: Trap.kind: TrapKind
+store: TrapKind::ArrayOutOfBounds
+store: TrapKind::CastFailure
+store: TrapKind::DivByZero
+store: TrapKind::Exception(u32)
+store: TrapKind::ExpectedSharedMemory
+store: TrapKind::Host(String)
+store: TrapKind::IndirectCallTypeMismatch
+store: TrapKind::IntOverflow
+store: TrapKind::Interrupted
+store: TrapKind::InvalidConversion
+store: TrapKind::MemoryOutOfBounds
+store: TrapKind::NullArray
+store: TrapKind::NullFunction
+store: TrapKind::NullI31
+store: TrapKind::NullReference
+store: TrapKind::NullStruct
+store: TrapKind::OutOfMemory
+store: TrapKind::RemByZero
+store: TrapKind::StackExhausted
+store: TrapKind::TableOutOfBounds
+store: TrapKind::TruncOverflow
+store: TrapKind::UnalignedAtomic
+store: TrapKind::UndefinedElement
+store: TrapKind::UninitializedElement
+store: TrapKind::Unreachable
+store: TrapKind::Unsupported(&'static str)
+store: TrapKind::WaitNotAllowed
+store: Val::AnyRef(u64)
+store: Val::ExnRef(Option<u32>)
+store: Val::ExternRef(Option<u32>)
+store: Val::F32(u32)
+store: Val::F64(u64)
+store: Val::FuncRef(Option<u32>)
+store: Val::I32(i32)
+store: Val::I64(i64)
+store: Val::V128(u128)
+store: const MAX_ACTIVATIONS: u32
+store: const MAX_FRAMES: usize
+store: const MAX_STACK_SLOTS: usize
+store: enum Extern
+store: enum InstantiateError
+store: enum TrapKind
+store: enum Val
+store: fn compile(bytes: &[u8]) -> Result<Arc<CompiledModule>, Error>
+store: struct CompiledModule
+store: struct Store
+store: struct Trap
+store: trait Host
+struct Error
+types: CompositeType::Array(FieldType)
+types: CompositeType::Func(FuncType)
+types: CompositeType::Struct(Vec<FieldType>)
+types: FieldType.mutable: bool
+types: FieldType.storage: StorageType
+types: FuncType.params: Vec<ValType>
+types: FuncType.results: Vec<ValType>
+types: GlobalType.mutable: bool
+types: GlobalType.val: ValType
+types: HeapType::Any
+types: HeapType::Array
+types: HeapType::Concrete(u32)
+types: HeapType::Eq
+types: HeapType::Exn
+types: HeapType::Extern
+types: HeapType::Func
+types: HeapType::I31
+types: HeapType::NoExn
+types: HeapType::NoExtern
+types: HeapType::NoFunc
+types: HeapType::None
+types: HeapType::Struct
+types: Hierarchy::Any
+types: Hierarchy::Exn
+types: Hierarchy::Extern
+types: Hierarchy::Func
+types: Limits.max: Option<u64>
+types: Limits.min: u64
+types: MemoryType.limits: Limits
+types: MemoryType.memory64: bool
+types: MemoryType.shared: bool
+types: RefType.heap: HeapType
+types: RefType.nullable: bool
+types: StorageType::I16
+types: StorageType::I8
+types: StorageType::Val(ValType)
+types: SubType.canon: u32
+types: SubType.composite: CompositeType
+types: SubType.depth: u32
+types: SubType.is_final: bool
+types: SubType.rec_start: u32
+types: SubType.supertype: Option<u32>
+types: TableType.elem: RefType
+types: TableType.limits: Limits
+types: TableType.table64: bool
+types: TagType.type_index: u32
+types: TypeContext: fn sub_type(&self, idx: u32) -> Option<&SubType>
+types: ValType::F32
+types: ValType::F64
+types: ValType::I32
+types: ValType::I64
+types: ValType::Ref(RefType)
+types: ValType::V128
+types: enum CompositeType
+types: enum HeapType
+types: enum Hierarchy
+types: enum StorageType
+types: enum ValType
+types: fn bottom_of<C: TypeContext + ?Sized>(ctx: &C, h: HeapType) -> HeapType
+types: fn composite_subtype<C: TypeContext + ?Sized>(ctx: &C, a: &CompositeType, b: &CompositeType) -> bool
+types: fn concrete_subtype<C: TypeContext + ?Sized>(ctx: &C, x: u32, y: u32) -> bool
+types: fn field_subtype<C: TypeContext + ?Sized>(ctx: &C, a: FieldType, b: FieldType) -> bool
+types: fn heap_subtype<C: TypeContext + ?Sized>(ctx: &C, a: HeapType, b: HeapType) -> bool
+types: fn hierarchy<C: TypeContext + ?Sized>(ctx: &C, h: HeapType) -> Hierarchy
+types: fn limits_match(a: Limits, b: Limits) -> bool
+types: fn ref_subtype<C: TypeContext + ?Sized>(ctx: &C, a: RefType, b: RefType) -> bool
+types: fn storage_subtype<C: TypeContext + ?Sized>(ctx: &C, a: StorageType, b: StorageType) -> bool
+types: fn top_of<C: TypeContext + ?Sized>(ctx: &C, h: HeapType) -> HeapType
+types: fn val_subtype<C: TypeContext + ?Sized>(ctx: &C, a: ValType, b: ValType) -> bool
+types: struct FieldType
+types: struct FuncType
+types: struct GlobalType
+types: struct Limits
+types: struct MemoryType
+types: struct RefType
+types: struct SubType
+types: struct TableType
+types: struct TagType
+types: trait TypeContext
+use budget::{MemoryBudget, MemoryGrantor}
+use gc::{MAX_GC_HEAP_BYTES, RefKind, i31_ref}
+use module::Module
+use reach::{Marks, Node}
+use sillar_shmem::{Budget, LinearBytes, SharedMemory}
+use store::{CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, compile}

@@ -1,23 +1,23 @@
-//! Lienzo del contexto 2D de `canvas` sobre el rasterizador de `rsm-gfx`.
+//! Lienzo del contexto 2D de `canvas` sobre el rasterizador de `sillar-gfx`.
 //!
-//! Cada orden se rasteriza con `rsm-gfx` en una capa del tamano de su caja (la parte que cae en
+//! Cada orden se rasteriza con `sillar-gfx` en una capa del tamano de su caja (la parte que cae en
 //! el lienzo) y se compone sobre los pixeles del lienzo con la operacion de composicion, el
 //! alfa global, el recorte, la sombra y los filtros. Los pixeles viven en una `Image` de
-//! `rsm-gfx`: la instantanea que se pinta en la pagina la comparte sin copiarla, y solo si se
+//! `sillar-gfx`: la instantanea que se pinta en la pagina la comparte sin copiarla, y solo si se
 //! vuelve a dibujar mientras la pagina aun la usa se copia una vez.
 //!
 //! Sin `unsafe`; los buffers temporales se acotan al lienzo.
 
 use crate::mix::{self, Mix, Rows};
-use rsm_gfx::blend::{apply_color_filter, blend_solid, blend_solid_mask, blur};
-use rsm_gfx::path::stroke_polygons;
-use rsm_gfx::{
+use sillar_gfx::blend::{apply_color_filter, blend_solid, blend_solid_mask, blur};
+use sillar_gfx::path::stroke_polygons;
+use sillar_gfx::{
     Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Piece, Point, Rect, Renderer, Stroke, Transform,
 };
-use rsm_text::font::OutlineSink;
-use rsm_text::raster::Rasterizer;
-use rsm_text::{Caps, FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
-use rsm_webapi_host::canvas_api as w;
+use sillar_text::font::OutlineSink;
+use sillar_text::raster::Rasterizer;
+use sillar_text::{Caps, FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
+use sillar_webapi_host::canvas_api as w;
 use std::sync::{Arc, PoisonError, RwLock};
 use textcache::Fonts;
 
@@ -36,7 +36,7 @@ const PIXELS_PER_THREAD: i64 = 1_000_000;
 const BIG_FILL: f32 = 1_500_000.0;
 
 /// Lo que comparten los lienzos de una pagina (o de un worker).
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct CanvasKit {
     renderer: Arc<Renderer>,
     /// Cambia cuando cambian las fuentes del documento (ver [`CanvasKit::set_fonts`]).
@@ -49,7 +49,7 @@ fn fonts_of(db: Arc<FontDb>) -> Arc<Fonts> {
 
 impl CanvasKit {
     pub fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit> {
-        let mut renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
+        let mut renderer = Renderer::new(sillar_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
         renderer.set_pixels_per_thread(PIXELS_PER_THREAD);
         Arc::new(CanvasKit { renderer: Arc::new(renderer), fonts: RwLock::new(fonts_of(fonts)) })
     }
@@ -71,7 +71,7 @@ impl CanvasKit {
 }
 
 /// Lienzo de pixeles BGRA premultiplicados.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct GfxCanvas {
     kit: Arc<CanvasKit>,
     image: Option<Arc<Image>>,
@@ -192,25 +192,25 @@ fn gradient(g: &w::GradientSpec) -> Option<Paint> {
             if x0 == x1 && y0 == y1 {
                 return None;
             }
-            rsm_gfx::list::GradientKind::Linear { start: Point::new(x0, y0), end: Point::new(x1, y1) }
+            sillar_gfx::list::GradientKind::Linear { start: Point::new(x0, y0), end: Point::new(x1, y1) }
         }
         w::GradientShape::Radial { x0, y0, r0, x1, y1, r1 } => {
             if x0 == x1 && y0 == y1 && r0 == r1 {
                 return None;
             }
-            rsm_gfx::list::GradientKind::Radial { c0: Point::new(x0, y0), r0, c1: Point::new(x1, y1), r1 }
+            sillar_gfx::list::GradientKind::Radial { c0: Point::new(x0, y0), r0, c1: Point::new(x1, y1), r1 }
         }
         w::GradientShape::Conic { angle, x, y } => {
             let a = angle.to_degrees() + 90.0;
-            rsm_gfx::list::GradientKind::Conic { center: Point::new(x, y), start_angle: a, end_angle: a + 360.0 }
+            sillar_gfx::list::GradientKind::Conic { center: Point::new(x, y), start_angle: a, end_angle: a + 360.0 }
         }
     };
-    let spread = if matches!(g.shape, w::GradientShape::Conic { .. }) { rsm_gfx::list::Spread::Repeat } else { rsm_gfx::list::Spread::Pad };
+    let spread = if matches!(g.shape, w::GradientShape::Conic { .. }) { sillar_gfx::list::Spread::Repeat } else { sillar_gfx::list::Spread::Pad };
     Some(Paint::Gradient(Arc::new(Gradient { kind, stops, spread, transform: Transform::IDENTITY, premultiplied: false })))
 }
 
-/// Imagen de `rsm-gfx` sobre los pixeles de un `Bitmap` (sin copia).
-#[doc(hidden)] // interno de rsm-engine
+/// Imagen de `sillar-gfx` sobre los pixeles de un `Bitmap` (sin copia).
+#[doc(hidden)] // interno de sillar-engine
 pub fn image_of(b: &w::Bitmap) -> Option<Arc<Image>> {
     Image::from_shared(b.width, b.height, b.data.clone())
 }
@@ -325,7 +325,7 @@ fn copy_1_to_1(t: &Transform, src: [f32; 4], dst: [f32; 4], image: &Image) -> Op
     (inside(from.0, size.0, image.width) && inside(from.1, size.1, image.height)).then_some(Copy1To1 { from, at, size })
 }
 
-/// Sumidero de contornos de glifos a un `Path` de `rsm-gfx`, ya colocado.
+/// Sumidero de contornos de glifos a un `Path` de `sillar-gfx`, ya colocado.
 struct GlyphPath<'a> {
     path: &'a mut Path,
     scale: f32,
@@ -393,7 +393,7 @@ fn text_style(f: &w::FontSpec) -> TextStyle {
 
 /// Texto con forma: tramos en orden visual con su desplazamiento horizontal.
 struct Laid {
-    runs: Vec<(rsm_text::ShapedRun, f32)>,
+    runs: Vec<(sillar_text::ShapedRun, f32)>,
     width: f32,
     /// El alto y el bajo de la fuente, en pixeles enteros como los da Chrome.
     ascent: f32,
@@ -441,8 +441,8 @@ fn text_outline(laid: &Laid, embolden: bool) -> Path {
         let scale = run.size / upem;
         let mut x = *x0;
         for g in &run.glyphs {
-            let skew = if run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
-            for dx in rsm_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size) {
+            let skew = if run.synthesis.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
+            for dx in sillar_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size) {
                 let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset + dx, y: g.y_offset, skew };
                 run.font.outline(g.id, &mut sink);
             }
@@ -460,7 +460,7 @@ impl GfxCanvas {
         let upright = tt.b == 0.0 && tt.c == 0.0 && tt.a > 0.0 && (tt.a - tt.d).abs() < 1e-4;
         for (run, x0) in &laid.runs {
             let size = run.size * tt.a;
-            if !upright || size > rsm_text::glyph::MAX_GLYPH_PX || !run.font.has_color_glyphs() {
+            if !upright || size > sillar_text::glyph::MAX_GLYPH_PX || !run.font.has_color_glyphs() {
                 continue;
             }
             let (mut x, mut y) = (*x0, 0.0);
@@ -1193,17 +1193,17 @@ fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
 fn encode(rgba: &[u8], width: u32, height: u32, mime: &str, quality: Option<f64>) -> Option<(String, Vec<u8>)> {
     if mime.eq_ignore_ascii_case("image/jpeg") {
         // Calidad fuera de 0..=1 o sin dar: la de Chrome.
-        let q = quality.filter(|q| (0.0..=1.0).contains(q)).unwrap_or(rsm_image::DEFAULT_JPEG_QUALITY);
-        let jpeg = rsm_image::encode_jpeg(width, height, rgba, rsm_image::PixelFormat::Straight, q).ok()?;
+        let q = quality.filter(|q| (0.0..=1.0).contains(q)).unwrap_or(sillar_image::DEFAULT_JPEG_QUALITY);
+        let jpeg = sillar_image::encode_jpeg(width, height, rgba, sillar_image::PixelFormat::Straight, q).ok()?;
         return Some(("image/jpeg".into(), jpeg));
     }
     // Cualquier otro tipo cae en PNG, como pide el estandar.
-    let png = rsm_image::encode_png(width, height, rgba, rsm_image::PixelFormat::Straight).ok()?;
+    let png = sillar_image::encode_png(width, height, rgba, sillar_image::PixelFormat::Straight).ok()?;
     Some(("image/png".into(), png))
 }
 
 /// Hace un trabajo de `Host::offload`, en el hilo que sea.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn run(work: w::CanvasWork) -> w::CanvasDone {
     match work {
         w::CanvasWork::Decode(bytes) => w::CanvasDone::Decoded(decode(&bytes)),
@@ -1233,10 +1233,10 @@ fn premultiply(from: &[u8], to: &mut [u8]) {
 }
 
 /// Decodifica una imagen a `Bitmap` (`createImageBitmap(blob)`).
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn decode(bytes: &[u8]) -> Option<w::Bitmap> {
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, ..rsm_image::Limits::default() };
-    let mut img = rsm_image::decode(bytes, &limits).ok()?;
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, ..sillar_image::Limits::default() };
+    let mut img = sillar_image::decode(bytes, &limits).ok()?;
     for p in img.rgba.as_chunks_mut::<4>().0 {
         p.swap(0, 2);
     }

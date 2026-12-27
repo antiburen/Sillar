@@ -2,15 +2,15 @@
 //! (scripts, recursos, manejadores `on*`, `details`, foco).
 
 use crate::cx::{Cx, Res};
-use rsm_dom::{Atom, Namespace, NodeId};
-use rsm_js::Runtime;
+use sillar_dom::{Atom, Namespace, NodeId};
+use sillar_js::Runtime;
 
 fn is_resource(name: &str) -> bool {
     matches!(name, "img" | "link" | "style" | "iframe" | "frame" | "object" | "embed" | "video" | "audio" | "source" | "input" | "base" | "meta")
 }
 
 /// `<image>` de SVG: carga como un `<img>`.
-fn is_svg_image(e: &rsm_dom::Element) -> bool {
+fn is_svg_image(e: &sillar_dom::Element) -> bool {
     e.namespace == Namespace::Svg && (e.name == *"image" || e.name == *"feImage")
 }
 
@@ -86,7 +86,7 @@ const MAX_META_POLICIES: usize = 64;
 /// del arbol del documento: su politica rige desde ya, tambien lo que pida el integrador, y
 /// quitarlo o cambiarlo despues no la retira, como en Chrome. En un arbol de sombra no cuenta.
 /// (Los del parser de la red los pone el integrador.)
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn meta_policy(cx: &Cx, el: NodeId) {
     let content = {
         let d = cx.doc();
@@ -105,7 +105,7 @@ pub fn meta_policy(cx: &Cx, el: NodeId) {
         let mut page = cx.page.borrow_mut();
         let policies = &mut page.scripts.policies;
         let full = policies.len() >= MAX_META_POLICIES;
-        let text = if full { rsm_webapi_host::csp::DENY_ALL } else { &content };
+        let text = if full { sillar_webapi_host::csp::DENY_ALL } else { &content };
         let before = policies.len();
         // Repetir la misma no restringe mas.
         for p in crate::csp::Policy::parse_list(text) {

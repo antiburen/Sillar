@@ -2,8 +2,8 @@
 
 use crate::nums;
 use crate::sexp::Sexp;
-use rsm_wasm::types::{FuncType, HeapType, RefType, ValType};
-use rsm_wasm::{CompiledModule, Extern, Host, InstantiateError, Store, Trap, TrapKind, Val};
+use sillar_wasm::types::{FuncType, HeapType, RefType, ValType};
+use sillar_wasm::{CompiledModule, Extern, Host, InstantiateError, Store, Trap, TrapKind, Val};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -223,7 +223,7 @@ fn nan64(b: u64, canonical: bool) -> bool {
 }
 
 pub fn matches(store: &Store, v: &Val, e: &Expect) -> bool {
-    use rsm_wasm::RefKind;
+    use sillar_wasm::RefKind;
     let kind = |v: &Val| match v {
         Val::AnyRef(x) => store.ref_kind(*x),
         _ => RefKind::Null,

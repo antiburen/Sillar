@@ -9,11 +9,11 @@
 use super::Painter;
 use crate::page::Doc;
 use crate::view::View;
-use rsm_css::ComputedStyle;
-use rsm_dom::{Document, NodeId};
-use rsm_engine_paint::content_radii;
-use rsm_gfx::{Color, IRect};
-use rsm_layout::{PaintItem, PaintKind};
+use sillar_css::ComputedStyle;
+use sillar_dom::{Document, NodeId};
+use sillar_engine_paint::content_radii;
+use sillar_gfx::{Color, IRect};
+use sillar_layout::{PaintItem, PaintKind};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -35,7 +35,7 @@ pub(crate) struct Blank {
     dark: bool,
     /// Lo de `CSS.highlights` de los documentos en blanco de dentro, por los elementos que llevan
     /// a cada uno.
-    pub highlights: rsm_engine_highlight::Frames,
+    pub highlights: sillar_engine_highlight::Frames,
 }
 
 impl Blank {
@@ -103,7 +103,7 @@ impl View {
     /// Entrega a la vista del documento en blanco del marco `n` lo suyo de `CSS.highlights`.
     pub(crate) fn hand_highlights(&mut self, n: NodeId) {
         let Some((_, child)) = self.frames.get_mut(&n) else { return };
-        let (own, deeper) = rsm_engine_highlight::under(&self.blank.highlights, n);
+        let (own, deeper) = sillar_engine_highlight::under(&self.blank.highlights, n);
         if child.custom_highlights != own {
             child.custom_highlights = own;
             child.canvas.stale = true;

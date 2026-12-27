@@ -15,7 +15,7 @@ Summary:
   Media Foundation spends 7.5-11 ms and 33-46 ms. For Opus, Media Foundation is faster than Chrome.
 - Matching libvpx on VP9 **is not achievable with safe Rust alone**: in Rust 1.100 no SIMD intrinsic can be called without
   `unsafe` from a normal function, and autovectorization leaves the kernels 2 to 4 times behind hand-written SIMD. It is
-  achievable if `rsm-sys` offers a safe entry point (about 300 lines, see "Proposal"), which requires a decision on rule 3.
+  achievable if `sillar-sys` offers a safe entry point (about 300 lines, see "Proposal"), which requires a decision on rule 3.
   Opus and Vorbis cost so little that SIMD makes no difference.
 
 ## 1. Existing decoders in Rust
@@ -53,7 +53,7 @@ SIMD costs.
 | [`oximedia-codec`](https://docs.rs/crate/oximedia-codec/0.1.5/source/src/vp8/decoder.rs) 0.1.5 | Apache-2.0 | Inter frames come out grey: there is no motion compensation | Not usable |
 | `image-webp`, `zenwebp` | MIT/Apache | Key frames only (WebP) | Add nothing over what we have |
 
-The best option for VP8 is our own: `rsm-vp8` already decodes key frames (boolean decoder, coefficients,
+The best option for VP8 is our own: `sillar-vp8` already decodes key frames (boolean decoder, coefficients,
 intra, IDCT/WHT and loop filter, 1,100 lines) according to [RFC 6386](https://www.rfc-editor.org/rfc/rfc6386). The RFC
 includes the complete reference decoder, which serves as a guide.
 
@@ -94,9 +94,9 @@ The main guide is Xiph's Vorbis I specification.
   before measuring and everything is decoded as fast as possible. For audio, `OfflineAudioContext.decodeAudioData` 40 times
   (FFmpeg with libopus, which also demuxes and converts). The CPU of all Chrome processes is summed between two marks on the
   page. That harness launches processes, so it is not in the repository (the project rules forbid `std::process::Command`).
-- Media Foundation (the current path): `cargo run --release -p rsm-sys --example medir_webm -- <archivo.webm> video|audio [veces]`.
+- Media Foundation (the current path): `cargo run --release -p sillar-sys --example medir_webm -- <archivo.webm> video|audio [veces]`.
   It demuxes everything before measuring, decodes with the player's threads and measures the process CPU
-  (`rsm_sys::process::current_cpu_time`).
+  (`sillar_sys::process::current_cpu_time`).
 
 ### Results
 
@@ -135,12 +135,12 @@ Target:
   with the same feature, but not from a normal function: an `unsafe` is always needed at the entry.
 - Loads and stores (`_mm_loadu_si128`, `_mm256_storeu_si256`) take pointers and are always `unsafe`. `__m128i` cannot be
   built from an `[i16; 8]` with `From`, and `std::simd` is still unstable (`portable_simd`).
-- Conclusion: with rule 3 as it stands, the code in `rsm-media` cannot use a single intrinsic. Only autovectorization is
+- Conclusion: with rule 3 as it stands, the code in `sillar-media` cannot use a single intrinsic. Only autovectorization is
   left, with SSE2 or with whatever baseline is set for the whole binary. Windows 11 24H2 requires x86-64-v2 (SSE4.2), but not
   AVX2, which is missing on some supported Pentium and Celeron CPUs.
 
 ### Microbenchmark
-`cargo run --release -p rsm-media --example medir_vp9` measures the 8x8 inverse DCT with addition to the destination
+`cargo run --release -p sillar-media --example medir_vp9` measures the 8x8 inverse DCT with addition to the destination
 (`vpx_idct8x8_64_add`) and the two-pass 8-tap convolution of motion prediction (`vpx_convolve8`), at 8x8, 16x16 and 64x64.
 Each kernel has a scalar version like the C one and versions written for the autovectorizer: fixed 32-bit lanes, or 16-bit
 lanes with saturating additions in libvpx's order, which is exact. The program checks that they all give the same result.
@@ -166,8 +166,8 @@ lost there to bounds checks if they are not taken care of. With that:
 | Option | Kernels vs. libvpx | Whole decoder vs. libvpx |
 |---|---|---|
 | A. Safe Rust only, autovectorized | 2-4x | **1.6-2.2x** CPU |
-| B. One entry `unsafe` per tile in `rsm-sys`, autovectorized inside | 1.6-2.4x | 1.4-1.8x |
-| C. B plus intrinsics written in safe code on top of `rsm-sys` wrappers | ~1x | **1.0-1.1x** |
+| B. One entry `unsafe` per tile in `sillar-sys`, autovectorized inside | 1.6-2.4x | 1.4-1.8x |
+| C. B plus intrinsics written in safe code on top of `sillar-sys` wrappers | ~1x | **1.0-1.1x** |
 
 The published figures agree: `rusty_vp9`, with AVX2, runs at between 0.54 and 1.1 times FFmpeg's speed; `rav1d-safe`,
 without assembly, is 1.5 times slower than dav1d; `opus-rs` and `opus-pure`, with SIMD, match libopus.
@@ -178,15 +178,15 @@ For Opus and Vorbis the rule does not matter in practice: decoding is on the ord
 affects the MDCT and a few CELT correlations.
 
 ### Proposal for option C (needs approval regarding rule 3)
-An `rsm_arch::simd` module (first in `rsm-sys`, moved to `rsm-arch` with the CPU instructions), with all its `unsafe` inside that crate:
+An `sillar_arch::simd` module (first in `sillar-sys`, moved to `sillar-arch` with the CPU instructions), with all its `unsafe` inside that crate:
 - Capability witness tokens (`Ssse3`, `Avx2`): zero-sized types that only CPU detection constructs.
 - A macro that declares, in the crate using it, a `#[target_feature]` function with a body written by the user and a safe
-  wrapper that requires the witness token. The `unsafe` call is in the macro's text, in `rsm-sys`. Verified: with
+  wrapper that requires the witness token. The `unsafe` call is in the macro's text, in `sillar-sys`. Verified: with
   `unsafe_code = "deny"` in the user crate, the expansion compiles, and an `unsafe` written in the body is still rejected.
   It is sound because the witness token proves the feature and the body is checked as safe code.
 - Loads and stores from fixed-size references (`&[u8; 16]`, `&mut [i16; 8]`...), as safe `#[target_feature]` functions.
 
-The open question is one of interpretation: the rule says "`unsafe` only in `rsm-sys`", and the text complies, but the
+The open question is one of interpretation: the rule says "`unsafe` only in `sillar-sys`", and the text complies, but the
 effect takes place in another crate. If it is not accepted, option A is what remains and the performance target would not
 be met for VP9.
 
@@ -196,19 +196,19 @@ Each piece is accepted when it meets its conformance and performance targets and
 truncated and mutated files with a fixed seed, no panics, limits in constants, and memory reserved only for sizes already
 validated against `MAX_VIDEO_SIDE`/`MAX_VIDEO_PIXELS`. The official vectors never go into the repository: the tests read
 them from a folder given by an environment variable and are skipped if it does not exist. The MD5 sums of the vectors are
-computed with CNG (`rsm-sys`), not with an in-house MD5 (rule 2).
+computed with CNG (`sillar-sys`), not with an in-house MD5 (rule 2).
 
-The codecs would go in a new crate with no system dependencies, depending only on `std`, or in modules of `rsm-media`.
+The codecs would go in a new crate with no system dependencies, depending only on `std`, or in modules of `sillar-media`.
 Size estimate, in lines of Rust including tests; in parentheses, the size of the reference projects:
 
 | Order | Piece | Size | Conformance |
 |---|---|---|---|
-| 0 | WebM/Matroska demuxer (EBML, tracks, clusters, blocks and lacing, `Cues` for seeking, unknown sizes) in `rsm-media`, like `fmp4` | 1.5-2 k | Files from Commons and the `.webm` files from the libvpx vectors; mutated data |
+| 0 | WebM/Matroska demuxer (EBML, tracks, clusters, blocks and lacing, `Cues` for seeking, unknown sizes) in `sillar-media`, like `fmp4` | 1.5-2 k | Files from Commons and the `.webm` files from the libvpx vectors; mutated data |
 | 1 | Opus: range decoder, SILK, CELT (MDCT with an in-house FFT), hybrid, stereo, basic concealment, WebM channel mapping | 9-12 k (12-35 k) | The 12 vectors of RFC 6716/8251 with the `opus_compare` quality measure, which has to be rewritten (~200 lines) |
 | 2 | VP9 profile 0, 8-bit: headers, probabilities and adaptation, partition tree, intra, inter (8 taps, reference scaling), the four transforms from 4 to 32 and ADST, loop filter, segmentation, tiles and threading by columns and wavefront loop filter; then the SIMD kernels | 13-17 k (13.5-30 k) | The libvpx profile 0 `vp90-2-*` vectors, MD5 per video frame |
-| 3 | VP8 inter: extends `rsm-vp8` (shared with WebP) and adds motion vectors, partitioning, six-tap and bilinear filters, golden and alternate references, persistent probabilities and segment map | 3-4 k new | `vp80-00-comprehensive-001` to `-017`, MD5 |
+| 3 | VP8 inter: extends `sillar-vp8` (shared with WebP) and adds motion vectors, partitioning, six-tap and bilinear filters, golden and alternate references, persistent probabilities and segment map | 3-4 k new | `vp80-00-comprehensive-001` to `-017`, MD5 |
 | 4 | Vorbis: headers, floor 0 and 1, residue 0-2, coupling, IMDCT and windows | 3-4 k (2-4.7 k) | There are no official vectors: compare against another reference decode, for example Chrome's, with a tolerance |
-| - | `rsm_arch::simd` (if approved) | ~300 | Tests for the wrappers |
+| - | `sillar_arch::simd` (if approved) | ~300 | Tests for the wrappers |
 
 Integration, without relaxing anything:
 - In the media process, `Container::WebM` stops going to Media Foundation: in-house demuxer and decoders. They deliver I420
@@ -228,26 +228,26 @@ Integration, without relaxing anything:
 
 ## 5. Phase 2 progress
 
-Decision taken: GPU decoding (DXVA) when available and, otherwise, in-house decoders accelerated with `rsm_arch::simd`. No
+Decision taken: GPU decoding (DXVA) when available and, otherwise, in-house decoders accelerated with `sillar_arch::simd`. No
 code is copied from any third-party project.
 
-- Done: `rsm_arch::simd` (witness tokens `Ssse3`/`Sse41`/`Avx2`, `simd_fn!`, loads and stores from references, and
+- Done: `sillar_arch::simd` (witness tokens `Ssse3`/`Sse41`/`Avx2`, `simd_fn!`, loads and stores from references, and
   `chunk`). There are tests, and `compile_fail` doctests that show that an `unsafe` written in the body and a hand-forged
   witness token are rejected. It is the only route to SIMD according to `docs/RULES.md`.
-- Done: `rsm_media::webm`, the demuxer. It reads headers, tracks (VP8, VP9, AV1, Opus, Vorbis; encrypted or compressed ones
+- Done: `sillar_media::webm`, the demuxer. It reads headers, tracks (VP8, VP9, AV1, Opus, Vorbis; encrypted or compressed ones
   are flagged), simple blocks and block groups, Xiph, fixed and EBML lacing, `DiscardPadding`, segments and clusters of
   unknown size, and seeks via `Cues` or by walking clusters. It has 6000 mutated variants with a fixed seed and reads the
-  real files in the `RSM_WEBM_MUESTRAS` folder if it exists. The media process does not use it yet.
-- Done: Opus in the `rsm-opus` crate (`#![forbid(unsafe_code)]`; its only dependency is `rsm-arch`, for SIMD). It includes the SILK layer in
+  real files in the `SILLAR_WEBM_MUESTRAS` folder if it exists. The media process does not use it yet.
+- Done: Opus in the `sillar-opus` crate (`#![forbid(unsafe_code)]`; its only dependency is `sillar-arch`, for SIMD). It includes the SILK layer in
   the specification's exact fixed point with its resampling to 48 kHz, the CELT layer in floating point, the hybrid modes,
   redundancy, mode transitions and packet loss concealment. The RFC 8251 corrections are applied. It also reads `OpusHead`
   and decodes multistream (family 1, up to 8 channels): Media Foundation does not decode the 5.1 used by Wikimedia Commons.
-  - Conformance: the 12 official RFC 8251 vectors, read from the `RSM_OPUS_VECTORES` folder. The final range decoder state
+  - Conformance: the 12 official RFC 8251 vectors, read from the `SILLAR_OPUS_VECTORES` folder. The final range decoder state
     matches on every packet. Quality is 99.2-100 in stereo and 96-99.8 in mono, measured with the same metric as the RFC's
     comparison tool, rewritten in the tests. The RFC recommends more than 90 at 48 kHz.
   - Hostile input: 40,000 random packets with every TOC configuration, and all packets from the vectors mutated or
     truncated, with overflow checks (dev profile), no panics and no non-finite samples.
-  - Performance: `cargo run --release -p rsm-codecs --example medir_codecs -- <archivo.webm> audio` demuxes and decodes
+  - Performance: `cargo run --release -p sillar-codecs --example medir_codecs -- <archivo.webm> audio` demuxes and decodes
     within the measured time, like `decodeAudioData`. With the 5.1 soundtrack of Big Buck Bunny (Wikimedia Commons, 634 s,
     4 streams) and five rounds interleaved with Chrome on the same loaded machine: median of 212x real time per second of
     CPU, against 180x for Chrome (libopus).
@@ -257,10 +257,10 @@ code is copied from any third-party project.
     third-party data in `docs/RULES.md`.
   - The conformance test prints `SUITE codec-opus vectores N` (vector and number of channels that pass) for
     `pruebas/minimos.txt`.
-- In progress: VP9 profile 0 (8-bit, 4:2:0) in `rsm-codecs`, written from the specification document (v0.7); each table in
+- In progress: VP9 profile 0 (8-bit, 4:2:0) in `sillar-codecs`, written from the specification document (v0.7); each table in
   `vp9/tables.rs` states the section it comes from. Superframes (annex B), the three references with scaling, tiles,
   segmentation, probability adaptation, motion vectors from the previous video frame, and loop filter.
-  - Conformance: the 303 official VP9 profile 0 vectors (WebM and IVF, `RSM_VP9_VECTORES` folder) match bit for bit, by
+  - Conformance: the 303 official VP9 profile 0 vectors (WebM and IVF, `SILLAR_VP9_VECTORES` folder) match bit for bit, by
     MD5 of each video frame computed with CNG; including reference scaling, sizes from 2 to 19200 pixels and SVC with three
     spatial layers (like libvpx, the last visible video frame of a superframe is shown). It prints
     `SUITE codec-vp9 vectores N`.

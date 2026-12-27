@@ -1,7 +1,7 @@
 //! Proceso de medios: ejecuta los decodificadores del sistema sobre datos hostiles.
 //!
 //! Lo lanza el navegador con el sandbox del renderer mas lo minimo que Media Foundation
-//! necesita ([`rsm_sys::sandbox::media_config`]) y solo habla con el navegador: recibe los
+//! necesita ([`sillar_sys::sandbox::media_config`]) y solo habla con el navegador: recibe los
 //! bytes del medio y devuelve metadatos por IPC, fotogramas NV12 y audio en memoria compartida.
 //! No conoce URL, cookies ni la pagina. Si un archivo malicioso lo tumba, la pagina recibe un
 //! error en su elemento y nada mas.
@@ -18,13 +18,13 @@ mod remote;
 use crate::codec;
 use cache::Cache;
 use player::{Cmd, Opened, Pulse};
-use rsm_media::mime;
-use rsm_media::shared::{CONTROL_LEN, Control, SharedBytes};
-use rsm_protocol::media::{FromMedia, MAX_MEDIA_MESSAGE, MEDIA_PROTOCOL_VERSION, ToMedia};
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::media as sys;
-use rsm_sys::sandbox::{self, MediaProfile};
-use rsm_sys::wait;
+use sillar_media::mime;
+use sillar_media::shared::{CONTROL_LEN, Control, SharedBytes};
+use sillar_protocol::media::{FromMedia, MAX_MEDIA_MESSAGE, MEDIA_PROTOCOL_VERSION, ToMedia};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::media as sys;
+use sillar_sys::sandbox::{self, MediaProfile};
+use sillar_sys::wait;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -33,14 +33,14 @@ use std::time::Duration;
 pub const ARG_STRICT: &str = "--medios";
 pub const ARG_EXTENSIONS: &str = "--medios-extensiones";
 /// Variable de entorno equivalente, para lanzar el proceso desde un binario de pruebas.
-pub const ENV_PROFILE: &str = "RSM_MEDIOS";
+pub const ENV_PROFILE: &str = "SILLAR_MEDIOS";
 /// Reproductores simultaneos por proceso.
 pub const MAX_PLAYERS: usize = 64;
 
 /// Segundos que un paso de decodificacion puede durar, sin contar la espera de la red.
 const STUCK_SECONDS: u32 = 10;
 
-/// Memoria compartida entre procesos con la interfaz de `rsm-media`.
+/// Memoria compartida entre procesos con la interfaz de `sillar-media`.
 pub struct Shm(pub SharedMemory);
 
 impl SharedBytes for Shm {
@@ -109,7 +109,7 @@ fn child_main(profile: MediaProfile) -> ! {
     std::process::exit(0)
 }
 
-/// Contenedor del sistema para cada contenedor de `rsm-media`.
+/// Contenedor del sistema para cada contenedor de `sillar-media`.
 fn container(c: mime::Container) -> sys::Container {
     match c {
         mime::Container::Mp4 => sys::Container::Mp4,
@@ -203,7 +203,7 @@ fn run(chan: &Arc<Channel>) {
     let watched: Arc<Mutex<Vec<Watched>>> = Arc::default();
     let watch_codecs = codec::Watch::default();
     let (c2, w2, k2) = (chan.clone(), watched.clone(), watch_codecs.clone());
-    let _ = std::thread::Builder::new().name("rsm-medios-vigia".into()).stack_size(64 << 10).spawn(move || watch(&c2, &w2, &k2));
+    let _ = std::thread::Builder::new().name("sillar-medios-vigia".into()).stack_size(64 << 10).spawn(move || watch(&c2, &w2, &k2));
     let mut codecs = codec::Codecs::new(chan.clone(), watch_codecs);
     let mut players: HashMap<u32, Handle> = HashMap::new();
     while let Ok(bytes) = chan.recv() {
@@ -253,7 +253,7 @@ fn run(chan: &Arc<Channel>) {
                     pulse,
                     gpu: gpu.clone(),
                 };
-                let spawned = std::thread::Builder::new().name("rsm-medios".into()).spawn(move || player::run(o));
+                let spawned = std::thread::Builder::new().name("sillar-medios".into()).spawn(move || player::run(o));
                 if spawned.is_err() {
                     let _ = chan.send(&FromMedia::Error { player, code: 3, message: "sin hilo".into() }.encode());
                     continue;
@@ -355,7 +355,7 @@ mod tests {
         let handle = Handle { cache: Arc::new(Cache::new(1, None, false, mine.clone(), control)), tx: wait::channel().0, mse: None, gpu: Some(shared.clone()) };
         let open = {
             let (chan, shared) = (mine.clone(), shared.clone());
-            move || remote::Remote::open(1, chan.clone(), shared.clone(), rsm_protocol::gpu::VIDEO_CODEC_H264, 64, 64, Vec::new()).is_err()
+            move || remote::Remote::open(1, chan.clone(), shared.clone(), sillar_protocol::gpu::VIDEO_CODEC_H264, 64, 64, Vec::new()).is_err()
         };
         let (done, waited) = mpsc::channel();
         let first = open.clone();
@@ -389,7 +389,7 @@ mod tests {
         let (done, waited) = mpsc::channel();
         let chan = mine.clone();
         std::thread::spawn(move || {
-            let _ = done.send(remote::Remote::open(1, chan, shared, rsm_protocol::gpu::VIDEO_CODEC_H264, 64, 64, Vec::new()).is_err());
+            let _ = done.send(remote::Remote::open(1, chan, shared, sillar_protocol::gpu::VIDEO_CODEC_H264, 64, 64, Vec::new()).is_err());
         });
         assert_eq!(waited.recv_timeout(Duration::from_secs(60)), Ok(true), "la apertura acaba con error");
         // Y no se llego a pedir: entre lo que salio hacia el navegador (hasta que se suelta el

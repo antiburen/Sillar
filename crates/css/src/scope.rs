@@ -5,7 +5,7 @@ use crate::matching::MatchContext;
 use crate::selector::{Combinator, PseudoClass, Selector, SelectorList, Simple};
 use crate::stylist::Rule;
 use crate::util::name_hash;
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 use std::rc::Rc;
 
 /// Candidatas a raiz de un alcance que se miran por elemento, las mas cercanas: acota el coste de

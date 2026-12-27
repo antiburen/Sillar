@@ -5,9 +5,9 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
-use rsmium::profile::Profile;
+use sillar::app::{ChildLaunch, Options};
+use sillar::profile::Profile;
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -18,21 +18,21 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -286,7 +286,7 @@ fn seen(want: &str) -> String {
 
 impl Browser {
     fn new(tag: &str) -> Browser {
-        let dir = std::env::temp_dir().join(format!("rsmium-sesion-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-sesion-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (port, asked) = server();
@@ -328,7 +328,7 @@ impl Browser {
         std::fs::write(self.dir.join("guion.txt"), script).unwrap();
         let _ = std::fs::remove_file(self.dir.join("pestanas.txt"));
         let urls = urls.iter().map(|n| self.url(n)).collect();
-        assert_eq!(rsmium::app::run(Options { incognito, urls, ..options(&self.dir, "guion.txt") }, Instant::now()), 0);
+        assert_eq!(sillar::app::run(Options { incognito, urls, ..options(&self.dir, "guion.txt") }, Instant::now()), 0);
         let log = std::fs::read_to_string(self.dir.join("prueba.log")).unwrap_or_default();
         assert!(log.is_empty(), "{log}");
         std::fs::read_to_string(self.dir.join("pestanas.txt")).unwrap_or_default().lines().map(str::to_string).collect()
@@ -361,7 +361,7 @@ fn options(dir: &Path, script: &str) -> Options {
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
         // Los nombres de las paginas internas cambian con el idioma.
-        lang: rsm_strings::Lang::parse("es"),
+        lang: sillar_strings::Lang::parse("es"),
         ..Options::default()
     }
 }
@@ -486,14 +486,14 @@ fn wait_for(file: &Path, mut alive: impl FnMut() -> bool) -> bool {
 }
 
 /// Variable con la carpeta de la sesion que otro proceso va a cortar.
-const CUT: &str = "RSM_PRUEBA_CORTE";
+const CUT: &str = "SILLAR_PRUEBA_CORTE";
 
 /// El navegador que se corta: lo ejecuta [`a_cut_browser_comes_back_as_it_was`] en su propio
 /// proceso. Sin la variable no hace nada.
 #[test]
 fn cut_session_child() {
     let Some(dir) = std::env::var_os(CUT).filter(|_| !sandbox::is_sandboxed_child()) else { return };
-    rsmium::app::run(options(Path::new(&dir), "guion.txt"), Instant::now());
+    sillar::app::run(options(Path::new(&dir), "guion.txt"), Instant::now());
 }
 
 #[test]
@@ -563,8 +563,8 @@ fn starting_in_incognito_neither_restores_nor_touches_the_session() {
 }
 
 /// Variables del arranque que hace de segundo: la carpeta y lo que pide.
-const SECOND: &str = "RSM_PRUEBA_SEGUNDO";
-const ASKED: &str = "RSM_PRUEBA_PEDIDO";
+const SECOND: &str = "SILLAR_PRUEBA_SEGUNDO";
+const ASKED: &str = "SILLAR_PRUEBA_PEDIDO";
 
 /// El segundo arranque de [`another_start_hands_over_to_the_running_browser`], en su propio proceso.
 /// Sin las variables no hace nada.
@@ -577,7 +577,7 @@ fn second_start_child() {
     let urls = words.map(str::to_string).collect();
     // Con guion, por si el otro no estuviera: no quitaria el foco a nadie.
     let opts = Options { handoff_in_test: true, incognito, urls, ..options(Path::new(&dir), "segundo.txt") };
-    assert_eq!(rsmium::app::run(opts, Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, Instant::now()), 0);
 }
 
 #[test]
@@ -677,7 +677,7 @@ fn a_hung_browser_is_only_closed_if_the_user_asks() {
     let ready = wait_for(&b.dir.join("listo.txt"), || matches!(hung.try_wait(), Ok(None)));
     let start = |answer| {
         let opts = Options { handoff_in_test: true, profile_answer: Some(answer), ..options(&b.dir, "segundo.txt") };
-        rsmium::app::run(opts, Instant::now())
+        sillar::app::run(opts, Instant::now())
     };
     // No quiere cerrarlo: este no se abre y el otro sigue.
     let declined = ready.then(|| start(false));
@@ -693,13 +693,13 @@ fn a_hung_browser_is_only_closed_if_the_user_asks() {
 }
 
 /// Variable con la carpeta del navegador que hace de version anterior.
-const OLDER: &str = "RSM_PRUEBA_ANTERIOR";
+const OLDER: &str = "SILLAR_PRUEBA_ANTERIOR";
 
 /// Un navegador como los de antes: una ventana a la vista y sin anunciarse. Sin la variable no hace
 /// nada.
 #[test]
 fn older_browser_child() {
-    use rsm_sys::window::{Event, EventLoop, Window, WindowAttributes};
+    use sillar_sys::window::{Event, EventLoop, Window, WindowAttributes};
     let Some(dir) = std::env::var_os(OLDER).map(PathBuf::from).filter(|_| !sandbox::is_sandboxed_child()) else { return };
     let el = EventLoop::new().unwrap();
     let attrs = WindowAttributes { title: "anterior".into(), size: (200, 120), position: Some((40, 40)), visible: true, activate: false, ..Default::default() };
@@ -728,7 +728,7 @@ fn the_profile_is_not_shared_with_an_older_browser_left_open() {
     // Como con el perfil de siempre, que es el que las versiones anteriores pueden tener.
     let start = || {
         let opts = Options { custom_profile: false, handoff_in_test: true, profile_answer: Some(false), ..options(&b.dir, "segundo.txt") };
-        rsmium::app::run(opts, Instant::now())
+        sillar::app::run(opts, Instant::now())
     };
     let with_it = ready.then(start);
     std::fs::write(b.dir.join("fin.txt"), b"").unwrap();

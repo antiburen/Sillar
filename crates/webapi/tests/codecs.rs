@@ -1,12 +1,12 @@
 //! WebCodecs, datos: `VideoFrame`, `AudioData`, los trozos codificados y `VideoColorSpace`. Los
 //! valores que se comparan son los de Chrome 159 sin ventana, salvo donde se dice. Lo que necesita
-//! pintar de verdad (lienzo, WebGL, workers) esta en las pruebas de rsm-engine.
+//! pintar de verdad (lienzo, WebGL, workers) esta en las pruebas de sillar-engine.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::Window;
-use rsm_webapi_host::canvas_api::{CanvasDone, CanvasWork};
+use sillar_webapi::Window;
+use sillar_webapi_host::canvas_api::{CanvasDone, CanvasWork};
 use std::sync::{Mutex, MutexGuard};
 
 /// Las pruebas que llenan la memoria van de una en una: el tope del proceso es de todas.
@@ -474,9 +474,9 @@ fn run_held(sh: &Shared) -> (u32, CanvasDone, u64) {
     assert_eq!(held.len(), 1);
     let (id, work) = held.remove(0);
     let CanvasWork::Run { job, .. } = work else { panic!("otro trabajo: {work:?}") };
-    let before = rsm_webapi_decoders::frames_made();
+    let before = sillar_webapi_decoders::frames_made();
     let done = CanvasDone::Ran((job.0)());
-    (id, done, rsm_webapi_decoders::frames_made() - before)
+    (id, done, sillar_webapi_decoders::frames_made() - before)
 }
 
 /// Lo que otro hilo esta descomprimiendo deja de hacerse al cerrar, al reiniciar, al cambiar de

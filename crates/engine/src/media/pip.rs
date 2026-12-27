@@ -3,7 +3,7 @@
 
 use crate::host::{Host, PictureInPictureEvent as Event};
 use crate::page::Doc;
-use rsm_webapi::PipNotice;
+use sillar_webapi::PipNotice;
 
 impl Doc {
     /// El anfitrion cuenta algo de la ventana flotante del reproductor `player`; `width` y

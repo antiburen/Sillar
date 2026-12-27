@@ -4,11 +4,11 @@
 
 mod common;
 use common::*;
-use rsm_dom::NodeData;
+use sillar_dom::NodeData;
 
 /// Pone en `deep` una cadena de 200.000 plantillas, cada una en el contenido de la anterior. Se
 /// monta en el arbol directamente: bajar por ella desde un guion envolveria cada nivel.
-fn nest(w: &mut rsm_webapi::Window) {
+fn nest(w: &mut sillar_webapi::Window) {
     js(w, "var host = document.createElement('div'); host.id = 'h'; host.innerHTML = '<template></template>'; document.body.append(host); 0");
     {
         let mut d = w.document_mut();

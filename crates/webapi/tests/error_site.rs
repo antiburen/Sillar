@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::rc::Rc;
 
 /// Recoge lo que llega a `onerror` y a `unhandledrejection`.
@@ -16,7 +16,7 @@ onunhandledrejection = e => rejected.push(String(e.reason));
 /// Carga `html` y sirve cada guion externo con su tipo de respuesta.
 fn load(html: &str, files: &[(&str, &str, &str)]) -> (Window, Rc<Shared>) {
     let shared = Rc::new(Shared::default());
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str(&format!("{LOG}{html}"));
     parser.finish();
     let opts = WindowOptions { url: "https://example.test/p".into(), ..Default::default() };
@@ -46,7 +46,7 @@ fn load(html: &str, files: &[(&str, &str, &str)]) -> (Window, Rc<Shared>) {
     loop {
         let event = w.parser().unwrap().run();
         match event {
-            rsm_html::ParseEvent::Script(n) => {
+            sillar_html::ParseEvent::Script(n) => {
                 if w.parser_script(n) == ScriptOutcome::Blocking {
                     serve(&mut w);
                     assert!(w.blocking_script_ready());
@@ -54,7 +54,7 @@ fn load(html: &str, files: &[(&str, &str, &str)]) -> (Window, Rc<Shared>) {
                 }
                 w.parser().unwrap().script_finished();
             }
-            rsm_html::ParseEvent::Done => break,
+            sillar_html::ParseEvent::Done => break,
             _ => {}
         }
     }

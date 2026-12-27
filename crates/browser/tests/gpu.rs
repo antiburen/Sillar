@@ -9,9 +9,9 @@
 //! GPU de hardware se omiten (y lo dicen) si no la hay.
 #![forbid(unsafe_code)]
 
-use rsm_host::host::gpu::{GpuConfig, GpuHost, GpuStatus};
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_host::host::gpu::{GpuConfig, GpuHost, GpuStatus};
+use sillar_sys::sandbox;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -26,21 +26,21 @@ fn omitida(motivo: impl std::fmt::Display) {
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -52,7 +52,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 }
 
 fn hardware() -> Option<(u32, String)> {
-    let d = rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, false).ok()?;
+    let d = sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, false).ok()?;
     let a = d.adapter().ok().filter(|a| !a.software)?;
     Some((a.vendor_id, a.description))
 }
@@ -83,8 +83,8 @@ impl Outcome {
     /// La captura muestra una ventana pintada: ni negra, ni blanca, ni de un solo color.
     fn painted(&self, name: &str) -> bool {
         let Ok(data) = std::fs::read(self.dir.join(name)) else { return false };
-        let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-        let Ok(img) = rsm_image::decode(&data, &limits) else { return false };
+        let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+        let Ok(img) = sillar_image::decode(&data, &limits) else { return false };
         let mut colors = std::collections::HashSet::new();
         for px in img.rgba.as_chunks::<4>().0.iter().step_by(97) {
             colors.insert([px[0] >> 3, px[1] >> 3, px[2] >> 3]);
@@ -96,8 +96,8 @@ impl Outcome {
     /// 640x360 que la pagina pone arriba a la izquierda, debajo de la barra.
     fn video_luma(&self, name: &str) -> Option<u32> {
         let data = std::fs::read(self.dir.join(name)).ok()?;
-        let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-        let img = rsm_image::decode(&data, &limits).ok()?;
+        let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+        let img = sillar_image::decode(&data, &limits).ok()?;
         let w = img.width as usize;
         let sum: u32 = (300..308).flat_map(|y| (300..308).map(move |x| (x, y))).map(|(x, y)| u32::from(img.rgba[(y * w + x) * 4 + 1])).sum();
         Some(sum / 64)
@@ -110,7 +110,7 @@ fn run_app(tag: &str, script: &str, gpu_test: Option<&str>, block: Option<u32>, 
 
 /// Como [`run_app`], con `tweak` para cambiar alguna opcion mas.
 fn run_app_with(tag: &str, script: &str, gpu_test: Option<&str>, block: Option<u32>, incognito_too: bool, tweak: impl FnOnce(&mut Options)) -> Outcome {
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-{tag}", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -127,14 +127,14 @@ fn run_app_with(tag: &str, script: &str, gpu_test: Option<&str>, block: Option<u
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         gpu_test: gpu_test.map(Into::into),
         gpu_block_vendor: block,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     let mut opts = opts;
     tweak(&mut opts);
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     Outcome { dir, code, elapsed: t.elapsed() }
 }
 
@@ -215,8 +215,8 @@ fn dip(img_width: u32, v: usize) -> usize {
 
 /// Parte de la ventana en que dos capturas difieren.
 fn difference(o: &Outcome, a: &str, b: &str) -> f64 {
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-    let read = |n: &str| rsm_image::decode(&std::fs::read(o.dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e}")), &limits).unwrap();
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+    let read = |n: &str| sillar_image::decode(&std::fs::read(o.dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e}")), &limits).unwrap();
     let (a, b) = (read(a), read(b));
     assert_eq!((a.width, a.height), (b.width, b.height));
     let pairs = a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks::<4>().0);
@@ -537,7 +537,7 @@ fn presents_by_gpu_and_falls_back_on_crash() {
     };
     // Ademas de lo que presenta la GPU (`capturar`), que Windows lo componga en la ventana: solo se
     // puede mirar con la sesion conectada.
-    let composed = !rsm_sys::system::session_disconnected();
+    let composed = !sillar_sys::system::session_disconnected();
     if !composed {
         omitida("sesion desconectada: no se comprueba que Windows componga la ventana");
     }
@@ -734,11 +734,11 @@ salir
 
 /// Video H.264 de 4 s, 640x360, que cambia de brillo cada segundo (sin audio).
 fn clip() -> Vec<u8> {
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
     // Cada llamada en su carpeta: varias pruebas lo generan a la vez.
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-video-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-video-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clip.mp4");
     let mut w = MediaWriter::create(&path).unwrap();
@@ -891,7 +891,7 @@ gpu gpu.txt
 capturar c.png
 salir
 ";
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-video", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-video", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -907,7 +907,7 @@ salir
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     assert_not_hung(&o);
@@ -1092,9 +1092,9 @@ fn hevc_plays_only_on_gpu() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-    let decodes = rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain));
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-hevc-{}", std::process::id()));
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    let decodes = sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(sillar_sys_gpu::HwCodec::HevcMain));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-hevc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("h.mp4");
     let made = (|| -> std::io::Result<Vec<u8>> {
@@ -1128,7 +1128,7 @@ fn hevc_plays_only_on_gpu() {
         } else {
             "esperar_gpu\nesperar_video_gpu 1\nesperar_fotogramas_gpu 60\nesperar_video_gpu 1\ngpu gpu.txt\nconsola consola.txt\ncapturar a.png\nsalir\n"
         };
-        let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-{tag}", std::process::id()));
         // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
@@ -1145,7 +1145,7 @@ fn hevc_plays_only_on_gpu() {
         };
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
-        let code = rsmium::app::run(opts, Instant::now());
+        let code = sillar::app::run(opts, Instant::now());
         let o = Outcome { dir, code, elapsed: t.elapsed() };
         let console = std::fs::read_to_string(o.dir.join("consola.txt")).unwrap_or_default();
         (o, console)
@@ -1162,8 +1162,8 @@ fn hevc_plays_only_on_gpu() {
     // Y se ve: la pagina abre el hueco aunque ningun fotograma pase por la memoria de la CPU
     // (con HEVC nunca pasa ninguno). Grises del video en la caja, no la pagina en blanco.
     let data = std::fs::read(o.dir.join("a.png")).unwrap_or_default();
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-    let gray = rsm_image::decode(&data, &limits).map_or(0, |img| {
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+    let gray = sillar_image::decode(&data, &limits).map_or(0, |img| {
         img.rgba.as_chunks::<4>().0.iter().filter(|p| (40..235).contains(&p[1]) && p[0].abs_diff(p[1]) < 12 && p[2].abs_diff(p[1]) < 12).count()
     });
     assert!(gray > 100_000, "el HEVC se ve en su caja: {gray} pixeles grises");
@@ -1239,8 +1239,8 @@ fn leak_server(data: Vec<u8>) -> u16 {
 /// Pixeles magenta de una captura.
 fn magenta(o: &Outcome, name: &str) -> usize {
     let Ok(data) = std::fs::read(o.dir.join(name)) else { return usize::MAX };
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-    let Ok(img) = rsm_image::decode(&data, &limits) else { return usize::MAX };
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+    let Ok(img) = sillar_image::decode(&data, &limits) else { return usize::MAX };
     img.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 200 && p[1] < 60 && p[2] > 200).count()
 }
 
@@ -1278,7 +1278,7 @@ fn video_box_never_shows_other_content() {
         script.push_str(&format!("esperar 250\ncapturar otra{i}.png\n"));
     }
     script.push_str("gpu gpu.txt\nsalir\n");
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-fuga", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-fuga", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -1294,7 +1294,7 @@ fn video_box_never_shows_other_content() {
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     assert_not_hung(&o);
@@ -1318,8 +1318,8 @@ fn video_box_never_shows_other_content() {
     // Y la caja muestra el video (grises del clip), no un agujero negro.
     let gray = |name: &str| {
         let data = std::fs::read(o.dir.join(name)).unwrap_or_default();
-        let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-        rsm_image::decode(&data, &limits).map_or(0, |img| {
+        let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+        sillar_image::decode(&data, &limits).map_or(0, |img| {
             img.rgba.as_chunks::<4>().0.iter().filter(|p| (40..220).contains(&p[1]) && p[0].abs_diff(p[1]) < 12 && p[2].abs_diff(p[1]) < 12).count()
         })
     };
@@ -1447,7 +1447,7 @@ fn the_next_session_answers_about_decoders_before_the_gpu_starts() {
         return;
     }
     let url = format!("http://127.0.0.1:{}/", page_server(DECODERS, &[]));
-    let profile = std::env::temp_dir().join(format!("rsmium-gpu-{}-recordado", std::process::id()));
+    let profile = std::env::temp_dir().join(format!("sillar-gpu-{}-recordado", std::process::id()));
     let _ = std::fs::remove_dir_all(&profile);
     let run = |tag: &str, script: &str, gpu_test: Option<&str>| {
         let (url, profile) = (url.clone(), profile.clone());
@@ -1495,13 +1495,13 @@ fn a_remembered_decoder_that_is_gone_ends_in_an_error_and_is_forgotten() {
         omitida("sin GPU de hardware");
         return;
     };
-    if !rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain)) {
+    if !sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.supports_hw_codec(sillar_sys_gpu::HwCodec::HevcMain)) {
         omitida("la GPU no decodifica HEVC");
         return;
     }
     const CLIPS: &[(&str, &[u8])] = &[("/v.mp4", include_bytes!("data/hevc-gris-40.mp4")), ("/f.mp4", include_bytes!("data/hevc-gris-frag.mp4"))];
     let url = format!("http://127.0.0.1:{}/", page_server(BELIEVES, CLIPS));
-    let profile = std::env::temp_dir().join(format!("rsmium-gpu-{}-perdido", std::process::id()));
+    let profile = std::env::temp_dir().join(format!("sillar-gpu-{}-perdido", std::process::id()));
     let _ = std::fs::remove_dir_all(&profile);
     let memory = profile.join("gpu-formats");
     // Primera sesion: se aprende que hay HEVC.
@@ -1587,7 +1587,7 @@ fn a_gpu_start_nobody_needs_is_abandoned() {
     let cfg = GpuConfig {
         enabled: true,
         launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
-        launch_env: vec![(rsmium::gpu::ENV_TEST.into(), "vueltas".into())],
+        launch_env: vec![(sillar::gpu::ENV_TEST.into(), "vueltas".into())],
         start_cpu_limit: Some(Duration::from_secs(36_000)),
         ..GpuConfig::default()
     };
@@ -1654,7 +1654,7 @@ fn translucent_page_over_gpu_video_blends_with_the_current_frame() {
         script.push_str(&format!("esperar_fotogramas_gpu 9\ncapturar c{i}.png\n"));
     }
     script.push_str("gpu gpu.txt\nsalir\n");
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-capa", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-capa", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -1670,17 +1670,17 @@ fn translucent_page_over_gpu_video_blends_with_the_current_frame() {
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     assert_not_hung(&o);
     let r = o.reports();
     assert!(r[0].contains("videos_gpu 1"), "el video se compone en la GPU: {}", r[0]);
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
     let mut bad = Vec::new();
     for i in 0..12 {
         let name = format!("c{i}.png");
-        let img = rsm_image::decode(&std::fs::read(o.dir.join(&name)).unwrap(), &limits).unwrap();
+        let img = sillar_image::decode(&std::fs::read(o.dir.join(&name)).unwrap(), &limits).unwrap();
         // El video mide 640 DIP, empieza en x = 20 del contenido (que va de lado a lado) y en la
         // primera fila no blanca bajo la barra; la capa, 280 filas mas abajo, de x = 220 a 340. La
         // escala de la captura sale del ancho del video (con la pantalla al 200 %, el doble).
@@ -1760,8 +1760,8 @@ salir
     assert!(r[0].contains("videos_gpu 1") && r[0].contains("ventana 0 normal gpu "), "el video se compone en la GPU: {}", r[0]);
     let screen = std::fs::read_to_string(o.dir.join("pantalla.txt")).unwrap_or_default();
     assert!(screen.starts_with("pagina http://127.0.0.1") && screen.contains(" con_aviso sin_barras"), "{screen}");
-    let limits = rsm_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
-    let img = rsm_image::decode(&std::fs::read(o.dir.join("a.png")).unwrap(), &limits).unwrap();
+    let limits = sillar_image::Limits { max_pixels: 1 << 26, max_bytes: 1 << 28, max_dimension: 1 << 14 };
+    let img = sillar_image::decode(&std::fs::read(o.dir.join("a.png")).unwrap(), &limits).unwrap();
     let w = img.width as usize;
     let px = |x: usize, y: usize| <[u8; 3]>::try_from(&img.rgba[(y * w + x) * 4..][..3]).unwrap();
     // El fondo del aviso (opaco, #202124): filas de arriba con un buen tramo de ese color.
@@ -1809,10 +1809,10 @@ const HIGH_BANDS: [u8; 4] = [60, 110, 160, 210];
 
 /// MP4 fragmentado de 2 s (30 fps, sin audio) con su patron de franjas.
 fn quality(width: u32, height: u32, vertical: bool) -> Vec<u8> {
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-calidad-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-calidad-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("v.mp4");
     let mut w = MediaWriter::create_fragmented(&path).unwrap();
@@ -1925,7 +1925,7 @@ fn mse_quality_switch_decodes_each_part_with_its_own_parameters() {
         let tag = if no_gpu { "calidad-sin-gpu" } else { "calidad" };
         let wait_gpu = if no_gpu { "" } else { "esperar_gpu\n" };
         let script = format!("{wait_gpu}navegar http://127.0.0.1:{port}/\nesperar_titulo mse: 120 avance\ntitulo titulos.txt\ngpu gpu.txt\nsalir\n");
-        let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-{tag}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-{tag}", std::process::id()));
         // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
@@ -1937,12 +1937,12 @@ fn mse_quality_switch_decodes_each_part_with_its_own_parameters() {
             window_size: Some((900, 600)),
             no_gpu,
             child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
-            urls: vec!["rsm://ajustes/".into()],
+            urls: vec!["sillar://ajustes/".into()],
             ..Options::default()
         };
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
-        let code = rsmium::app::run(opts, Instant::now());
+        let code = sillar::app::run(opts, Instant::now());
         let o = Outcome { dir, code, elapsed: t.elapsed() };
         drop(_g);
         let title = std::fs::read_to_string(o.dir.join("titulos.txt")).unwrap_or_default();
@@ -1962,10 +1962,10 @@ fn mse_quality_switch_decodes_each_part_with_its_own_parameters() {
 
 /// Audio AAC fragmentado de `seconds` s, en silencio (nada que oir aunque se abriera un dispositivo).
 fn silent_aac(seconds: u32) -> Vec<u8> {
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-aac-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-aac-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.mp4");
     let mut w = MediaWriter::create_fragmented(&path).unwrap();
@@ -2049,7 +2049,7 @@ fn mse_clock_waits_for_video_when_audio_runs_ahead() {
             });
         }
     });
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-mse-espera", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-mse-espera", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -2060,12 +2060,12 @@ fn mse_clock_waits_for_video_when_audio_runs_ahead() {
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     let title = std::fs::read_to_string(o.dir.join("titulos.txt")).unwrap_or_default();
@@ -2077,8 +2077,8 @@ fn mse_clock_waits_for_video_when_audio_runs_ahead() {
 /// animaciones de Apple (que se ven a un cuarto de velocidad): cada 0,4 s, un gris, con franjas de 40 pixeles que se invierten en cada
 /// fotograma (sin su referencia, un fotograma P no sale bien).
 fn one_keyframe_clip() -> Vec<u8> {
-    use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-clave-{}", std::process::id()));
+    use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-clave-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("v.mp4");
     let mut w = MediaWriter::create(&path).unwrap();
@@ -2142,7 +2142,7 @@ fn gpu_to_software_without_a_keyframe_ahead_keeps_playing() {
     let script = format!(
         "esperar_gpu\nnavegar http://127.0.0.1:{port}/\nesperar_video_gpu 1\njs document.querySelector('video').loop = false, document.querySelector('video').style.transform = 'rotate(1deg)'\nesperar_video_gpu 0 60\ngpu gpu.txt\nesperar_titulo gpu: 60\ntitulo titulos.txt\nsalir\n"
     );
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-clave", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-clave", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -2153,12 +2153,12 @@ fn gpu_to_software_without_a_keyframe_ahead_keeps_playing() {
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     let title = std::fs::read_to_string(o.dir.join("titulos.txt")).unwrap_or_default();
@@ -2245,7 +2245,7 @@ fn video_returns_to_the_gpu_after_falling_to_software() {
     let script = format!(
         "esperar_gpu\nnavegar http://127.0.0.1:{port}/\nesperar_video_gpu 1\njs {v} = 'rotate(1deg)'\nesperar_video_gpu 0 60\ngpu gpu.txt\njs {v} = ''\nesperar_video_gpu 1 60\ngpu gpu.txt\nsalir\n"
     );
-    let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-vuelta", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-vuelta", std::process::id()));
     // Lo que dejo una prueba fallida de otro proceso con el mismo numero no cuenta.
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
@@ -2256,12 +2256,12 @@ fn video_returns_to_the_gpu_after_falling_to_software() {
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let t = Instant::now();
-    let code = rsmium::app::run(opts, Instant::now());
+    let code = sillar::app::run(opts, Instant::now());
     let o = Outcome { dir, code, elapsed: t.elapsed() };
     drop(_g);
     assert_eq!(o.code, 0, "{}", o.script_log());
@@ -2323,18 +2323,18 @@ go();
 /// VP9 en Media Source Extensions: se decodifica en el proceso de GPU con el analizador propio,
 /// tambien en incognito (en el suyo); en un tamano que el controlador no decodifica (66x66 en
 /// una RTX 2060) sigue por el VP9 propio por software, e `isTypeSupported` espera al proceso de
-/// GPU aunque arranque tarde. Con los vectores oficiales de `RSM_VP9_VECTORES`, como
+/// GPU aunque arranque tarde. Con los vectores oficiales de `SILLAR_VP9_VECTORES`, como
 /// `vp9_dxva_official_vectors`.
 #[test]
 fn vp9_mse_plays_on_gpu_and_falls_back_to_software() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
-        omitida("sin RSM_VP9_VECTORES");
+    let Ok(dir) = std::env::var("SILLAR_VP9_VECTORES") else {
+        omitida("sin SILLAR_VP9_VECTORES");
         return;
     };
-    if !rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.hw_codec_max(rsm_sys_gpu::HwCodec::Vp9Profile0).is_some()) {
+    if !sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, true).is_ok_and(|d| d.hw_codec_max(sillar_sys_gpu::HwCodec::Vp9Profile0).is_some()) {
         omitida("sin VP9 por hardware");
         return;
     }
@@ -2344,7 +2344,7 @@ fn vp9_mse_plays_on_gpu_and_falls_back_to_software() {
     let run = |name: &str, incognito: bool, late: bool| {
         let data = std::fs::read(format!("{dir}/{name}")).expect("vector");
         let port = vp9_mse_server(data);
-        let dir = std::env::temp_dir().join(format!("rsmium-gpu-{}-vp9-{name}-{incognito}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-gpu-{}-vp9-{name}-{incognito}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let url = format!("http://127.0.0.1:{port}/");
         let open = if late { String::new() } else { format!("esperar_gpu\nnavegar {url}\n") };
@@ -2355,14 +2355,14 @@ fn vp9_mse_plays_on_gpu_and_falls_back_to_software() {
             test_script: Some(dir.join("guion.txt")),
             window_size: Some((900, 600)),
             child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
-            urls: vec![if late { url } else { "rsm://ajustes/".into() }],
+            urls: vec![if late { url } else { "sillar://ajustes/".into() }],
             gpu_test: late.then(|| "tarde".into()),
             incognito,
             ..Options::default()
         };
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
         let t = Instant::now();
-        let code = rsmium::app::run(opts, Instant::now());
+        let code = sillar::app::run(opts, Instant::now());
         let o = Outcome { dir, code, elapsed: t.elapsed() };
         assert_eq!(o.code, 0);
         let title = std::fs::read_to_string(o.dir.join("titulo.txt")).unwrap_or_default().trim().to_string();
@@ -2398,7 +2398,7 @@ fn vp9_mse_plays_on_gpu_and_falls_back_to_software() {
 }
 
 /// Variable con la que este binario hace de navegador (ver `fake_browser_entry`).
-const FAKE_BROWSER: &str = "RSM_NAVEGADOR_FALSO";
+const FAKE_BROWSER: &str = "SILLAR_NAVEGADOR_FALSO";
 
 /// Hace de navegador: lanza el proceso de GPU como lo hace el navegador, dice su pid y espera a
 /// que lo maten.
@@ -2411,8 +2411,8 @@ fn fake_browser_entry() {
     cfg.args = args("gpu_child_entry");
     // `dormido`: duerme un minuto antes de saludar, sin leer el canal, asi que cerrarse este no lo
     // termina: solo el job. No llega a tocar el controlador: vale en un equipo sin GPU.
-    cfg.env = vec![(rsmium::gpu::ENV.into(), "1".into()), (rsmium::gpu::ENV_TEST.into(), "dormido".into())];
-    cfg.limits = rsmium::gpu::channel_limits();
+    cfg.env = vec![(sillar::gpu::ENV.into(), "1".into()), (sillar::gpu::ENV_TEST.into(), "dormido".into())];
+    cfg.limits = sillar::gpu::channel_limits();
     let (process, _channel) = sandbox::launch(&cfg).unwrap();
     println!("GPU-PID {}", process.pid());
     std::thread::sleep(Duration::from_secs(120));
@@ -2422,7 +2422,7 @@ fn fake_browser_entry() {
 /// termina el sistema al cerrarse el job, cuyo unico handle tenia el navegador.
 #[test]
 fn gpu_process_ends_with_an_abruptly_killed_browser() {
-    use rsm_sys::process::{Process, ProcessAccess};
+    use sillar_sys::process::{Process, ProcessAccess};
     use std::io::BufRead;
     struct Browser(std::process::Child);
     impl Drop for Browser {

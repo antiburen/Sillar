@@ -1,5 +1,5 @@
 //! `WebSocket` y `EventSource` para scripts. El nucleo llama a este crate por sus enganches (ver
-//! `rsm_webapi_core::areas`); los datos de cada conexion se quedan en el nucleo.
+//! `sillar_webapi_core::areas`); los datos de cada conexion se quedan en el nucleo.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]

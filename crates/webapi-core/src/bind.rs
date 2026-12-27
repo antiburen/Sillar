@@ -1,19 +1,19 @@
 //! Ayudas para declarar clases y convertir valores segun WebIDL.
 
 use crate::cx::{Cx, Res};
-use rsm_js::{CallInfo, ClassBuilder, ClassId, HostResult, Runtime, Value, ValueType};
+use sillar_js::{CallInfo, ClassBuilder, ClassId, HostResult, Runtime, Value, ValueType};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Constructor de clases con el contexto ya capturado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Cls {
     pub b: ClassBuilder,
     cx: Rc<Cx>,
     name: String,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub trait Hf: Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult + 'static {}
 impl<T: Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult + 'static> Hf for T {}
 
@@ -213,7 +213,7 @@ impl Cls {
         self
     }
     /// Sus objetos van con su elemento cuando este pasa a otra ventana (ver `transplant.rs`).
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn movable(mut self) -> Self {
         self.b = self.b.movable();
         self
@@ -244,7 +244,7 @@ impl Cls {
 
 /// Registro de clases por nombre.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Reg {
     pub by_name: HashMap<String, ClassId>,
 }
@@ -263,15 +263,15 @@ impl Reg {
 }
 // ---- conversiones ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn sv(rt: &mut Runtime, v: &str) -> HostResult {
     Ok(rt.string(v)?)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn num(n: f64) -> HostResult {
     Ok(Value::number(n))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn boolean(b: bool) -> HostResult {
     Ok(Value::boolean(b))
 }
@@ -379,7 +379,7 @@ impl std::borrow::Borrow<str> for ArgStr {
 
 /// ToString de WebIDL (DOMString). Una cadena primitiva ASCII corta no ejecuta codigo ni reserva; lo
 /// demas (objetos con su `toString`, sustitutos sueltos) sigue el camino de la maquina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<ArgStr> {
     let mut short = [0; SHORT_ARG];
     if let Some(n) = rt.short_ascii(v, &mut short).map(str::len) {
@@ -390,12 +390,12 @@ pub fn to_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<ArgStr> {
     }
     rt.value_to_string(v).map(|s| ArgStr(ArgText::Long(s))).map_err(|e| cx.jerr(e))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn arg_str(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<ArgStr> {
     to_str(cx, rt, call.arg(i))
 }
 /// Argumento obligatorio: TypeError si falta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn need(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) -> Res<()> {
     if call.args.len() < n {
         let missing = format!("{n} argument{} required, but only {} present.", if n == 1 { "" } else { "s" }, call.args.len());
@@ -410,11 +410,11 @@ pub(crate) fn to_str_nullable(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option
     if v.is_null() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 /// Argumento opcional: undefined es `None`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn opt_str(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
     if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_num(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<f64> {
     if let Some(n) = v.as_number() {
         return Ok(n);
@@ -433,18 +433,18 @@ fn modulo_int(n: f64, bits: u32, signed: bool) -> f64 {
     }
     r
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_i32(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<i32> {
     Ok(modulo_int(to_num(cx, rt, v)?, 32, true) as i32)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_u32(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u32> {
     Ok(modulo_int(to_num(cx, rt, v)?, 32, false) as u32)
 }
 pub fn to_u16(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<u16> {
     Ok(modulo_int(to_num(cx, rt, v)?, 16, false) as u16)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_i64(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<i64> {
     let n = to_num(cx, rt, v)?;
     if !n.is_finite() {
@@ -452,7 +452,7 @@ pub fn to_i64(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<i64> {
     }
     Ok(n.trunc().clamp(-9007199254740991.0, 9007199254740991.0) as i64)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_bool(rt: &Runtime, v: Value) -> bool {
     rt.to_boolean(v)
 }
@@ -460,14 +460,14 @@ pub fn is_callable(rt: &Runtime, v: Value) -> bool {
     rt.type_of(v) == ValueType::Function
 }
 /// Lee un miembro de un diccionario (puede ejecutar getters del script).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dict_get(cx: &Cx, rt: &mut Runtime, dict: Value, name: &str) -> Res<Value> {
     if !dict.is_object() {
         return Ok(Value::UNDEFINED);
     }
     rt.get_property(dict, name).map_err(|e| cx.jerr(e))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dict_bool(cx: &Cx, rt: &mut Runtime, dict: Value, name: &str, default: bool) -> Res<bool> {
     let v = dict_get(cx, rt, dict, name)?;
     Ok(if v.is_undefined() { default } else { rt.to_boolean(v) })
@@ -480,22 +480,22 @@ pub fn dict_num(cx: &Cx, rt: &mut Runtime, dict: Value, name: &str) -> Res<Optio
     let v = dict_get(cx, rt, dict, name)?;
     if v.is_undefined() { Ok(None) } else { to_num(cx, rt, v).map(Some) }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn get(cx: &Cx, rt: &mut Runtime, o: Value, name: &str) -> Res<Value> {
     rt.get_property(o, name).map_err(|e| cx.jerr(e))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn define(cx: &Cx, rt: &mut Runtime, o: Value, name: &str, v: Value) -> Res<()> {
     rt.define_property(o, name, v, true).map_err(|e| cx.jerr(e))
 }
 /// Pone el nativo `name` en `natives`, el objeto que recibe un guion interno. Todos pasan por aqui: otro
 /// con el mismo nombre taparia al primero sin que nada lo dijera, y con `debug_assertions` es un fallo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn define_native(cx: &Cx, rt: &mut Runtime, natives: Value, name: &str, f: Value, enumerable: bool) -> Res<()> {
     debug_assert!(rt.own_data_property(natives, name).is_none(), "nativo repetido: `{name}`");
     rt.define_property(natives, name, f, enumerable).map_err(|e| cx.jerr(e))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn call(cx: &Cx, rt: &mut Runtime, f: Value, this: Value, args: &[Value]) -> Res<Value> {
     let r = rt.call_raw(f, this, args);
     if let Err(e) = r
@@ -506,20 +506,20 @@ pub fn call(cx: &Cx, rt: &mut Runtime, f: Value, this: Value, args: &[Value]) ->
     r
 }
 /// Array JS a partir de valores.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn array(rt: &mut Runtime, items: &[Value]) -> Res<Value> {
     Ok(rt.array(items)?)
 }
 /// Como [`list_from`] para un array que hizo el navegador: por indice, sin el iterador, que la
 /// pagina puede cambiar (y con el se llevaria el array y lo que tiene dentro).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn own_list(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Vec<Value>> {
     let len = get(cx, rt, v, "length")?;
     (0..to_num(cx, rt, len)? as u32).map(|i| rt.get_index(v, i).map_err(|e| cx.jerr(e))).collect()
 }
 
 /// Recorre un iterable o array-like sencillo (arrays y objetos con `length`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn list_from(cx: &Cx, rt: &mut Runtime, v: Value, max: usize) -> Res<Vec<Value>> {
     if !v.is_object() {
         return Err(cx.type_error(rt, "Value is not a sequence"));

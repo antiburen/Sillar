@@ -6,7 +6,7 @@
 
 use crate::headers::Headers;
 use crate::isolation::{Bare, Sf};
-use rsm_url::{Origin, Url};
+use sillar_url::{Origin, Url};
 
 /// Cuantos rasgos hay.
 const COUNT: usize = 16;

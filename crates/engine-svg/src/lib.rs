@@ -1,4 +1,4 @@
-//! El pegamento del motor con `rsm-svg` para un `<svg>` en linea ya colocado: donde cae en la
+//! El pegamento del motor con `sillar-svg` para un `<svg>` en linea ya colocado: donde cae en la
 //! ventana lo de dentro, que hay bajo un punto y lo que preguntan los guiones del DOM de SVG. No
 //! conoce el documento del motor: toma el documento, sus estilos y su layout.
 #![forbid(unsafe_code)]
@@ -7,13 +7,13 @@
 mod smil;
 pub use smil::{Smil, is_animator};
 
-use rsm_css::{ComputedStyle, StyleEngine};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{Point, Transform};
-use rsm_layout::{Affine, Hit, Island, Layout, Part, Rect, StyleChange};
-use rsm_svg::{ForeignPlace, Hidden, Resources};
-use rsm_text::TextShaper;
-use rsm_webapi_host::host as w;
+use sillar_css::{ComputedStyle, StyleEngine};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::{Point, Transform};
+use sillar_layout::{Affine, Hit, Island, Layout, Part, Rect, StyleChange};
+use sillar_svg::{ForeignPlace, Hidden, Resources};
+use sillar_text::TextShaper;
+use sillar_webapi_host::host as w;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ use std::rc::Rc;
 /// (los anidados se conocen al colocar el de fuera). Devuelve las cajas colocadas.
 pub fn place_foreign(doc: &Document, styles: &StyleEngine, hidden: &Hidden, shaper: &TextShaper, layout: &mut Layout) -> u64 {
     let mut laid_out = 0;
-    for _ in 0..=rsm_layout::limits::MAX_ISLAND_DEPTH {
+    for _ in 0..=sillar_layout::limits::MAX_ISLAND_DEPTH {
         let found = layout.islands();
         // Cada `<svg>` se recorre una vez, tenga los que tenga.
         let mut places: HashMap<NodeId, HashMap<NodeId, ForeignPlace>> = HashMap::new();
@@ -29,7 +29,7 @@ pub fn place_foreign(doc: &Document, styles: &StyleEngine, hidden: &Hidden, shap
         for (node, host, size) in found {
             let of = places
                 .entry(host)
-                .or_insert_with(|| rsm_svg::foreign_places(doc, Some((styles, hidden)), shaper, host, size).into_iter().map(|p| (p.node, p)).collect());
+                .or_insert_with(|| sillar_svg::foreign_places(doc, Some((styles, hidden)), shaper, host, size).into_iter().map(|p| (p.node, p)).collect());
             if let Some(p) = of.get(&node) {
                 let Transform { a, b, c, d, e, f } = p.matrix;
                 changed |= layout.set_island(node, Island { width: p.width, height: p.height, matrix: Affine { a, b, c, d, e, f } });
@@ -105,7 +105,7 @@ impl<'a> Page<'a> {
     /// `getScreenCTM`).
     fn transforms(&self, node: NodeId) -> Option<(Transform, Transform)> {
         let o = self.outer(node)?;
-        let (near, outer) = rsm_svg::ctm(self.doc, self.styles_of(), &self.shaper, node, o.size)?;
+        let (near, outer) = sillar_svg::ctm(self.doc, self.styles_of(), &self.shaper, node, o.size)?;
         let [a, b, c, d, e, f] = self.layout.client_transform(o.root)?;
         let screen = Transform::new(a, b, c, d, e, f).pre(&Transform::translate(o.offset.0, o.offset.1)).pre(&outer);
         Some((near, screen))
@@ -126,14 +126,14 @@ impl<'a> Page<'a> {
                 &*name,
                 "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern" | "linearGradient" | "radialGradient" | "filter" | "title" | "desc" | "metadata"
             ) || e.attr("display").is_some_and(|d| d.trim() == "none")
-                || self.styles.style(n).is_some_and(|s| s.layout.display == rsm_css::values::Display::None)
+                || self.styles.style(n).is_some_and(|s| s.layout.display == sillar_css::values::Display::None)
         };
         if std::iter::successors(Some(node), parent).any(apart) {
             return None;
         }
         let o = self.outer(node)?;
         // Sin nada que dibujar (un `<g>` vacio), un punto en el origen.
-        let b = rsm_svg::geometry(doc, self.styles_of(), &self.shaper, node, o.size, None, Some(self.resources))?.bbox.unwrap_or_default();
+        let b = sillar_svg::geometry(doc, self.styles_of(), &self.shaper, node, o.size, None, Some(self.resources))?.bbox.unwrap_or_default();
         let screen = self.transforms(node)?.1;
         let corners = [(b.x, b.y), (b.x + b.w, b.y), (b.x, b.y + b.h), (b.x + b.w, b.y + b.h)].map(|(x, y)| screen.apply(Point::new(x, y)));
         let (xs, ys) = (corners.map(|p| p.x), corners.map(|p| p.y));
@@ -144,19 +144,19 @@ impl<'a> Page<'a> {
 
     pub fn geometry(&self, node: NodeId, at: Option<f64>) -> Option<w::SvgGeometry> {
         let at = at.map(|a| a as f32);
-        let g = rsm_svg::geometry(self.doc, self.styles_of(), &self.shaper, node, self.size(node), at, Some(self.resources))?;
-        let r = |b: rsm_gfx::Rect| w::Rect { x: f64::from(b.x), y: f64::from(b.y), width: f64::from(b.w), height: f64::from(b.h) };
+        let g = sillar_svg::geometry(self.doc, self.styles_of(), &self.shaper, node, self.size(node), at, Some(self.resources))?;
+        let r = |b: sillar_gfx::Rect| w::Rect { x: f64::from(b.x), y: f64::from(b.y), width: f64::from(b.w), height: f64::from(b.h) };
         Some(w::SvgGeometry { bbox: g.bbox.map(r), length: f64::from(g.length), point: g.point.map(|p| (f64::from(p.x), f64::from(p.y))) })
     }
 
     pub fn point_in(&self, node: NodeId, at: (f64, f64), stroke: bool) -> bool {
         let at = Point::new(at.0 as f32, at.1 as f32);
-        rsm_svg::point_in(self.doc, self.styles_of(), &self.shaper, node, self.size(node), at, stroke, Some(self.resources))
+        sillar_svg::point_in(self.doc, self.styles_of(), &self.shaper, node, self.size(node), at, stroke, Some(self.resources))
     }
 
     pub fn text(&self, node: NodeId) -> Vec<w::SvgChar> {
         let Some(o) = self.outer(node) else { return Vec::new() };
-        let chars = rsm_svg::text_chars(self.doc, self.styles_of(), &self.shaper, node, o.size).unwrap_or_default();
+        let chars = sillar_svg::text_chars(self.doc, self.styles_of(), &self.shaper, node, o.size).unwrap_or_default();
         let pt = |p: Point| (f64::from(p.x), f64::from(p.y));
         chars
             .into_iter()
@@ -173,7 +173,7 @@ impl<'a> Page<'a> {
 
     pub fn text_span(&self, node: NodeId, from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))> {
         let o = self.outer(node)?;
-        rsm_svg::text_span(self.doc, self.styles_of(), &self.shaper, node, o.size, from, count)
+        sillar_svg::text_span(self.doc, self.styles_of(), &self.shaper, node, o.size, from, count)
     }
 
     /// `getCTM` y `getScreenCTM`.
@@ -186,7 +186,7 @@ impl<'a> Page<'a> {
 
     /// Ancho, alto y letra con los que se resuelven las longitudes relativas de `node`.
     pub fn viewport(&self, node: NodeId) -> (f64, f64, f64) {
-        let found = rsm_svg::viewport_of(self.doc, self.styles_of(), &self.shaper, node, self.size(node));
+        let found = sillar_svg::viewport_of(self.doc, self.styles_of(), &self.shaper, node, self.size(node));
         found.map_or((0.0, 0.0, 16.0), |((w, h), em)| (f64::from(w), f64::from(h), f64::from(em)))
     }
 
@@ -205,7 +205,7 @@ impl<'a> Page<'a> {
         let (outer, inner) = (padding_box(&st, probe), content_box(&st, probe));
         let (w, ht) = ((pb.w - (outer.w - inner.w)).max(0.0), (pb.h - (outer.h - inner.h)).max(0.0));
         let (x, y) = (h.x - pb.x - (inner.x - outer.x), h.y - pb.y - (inner.y - outer.y));
-        match rsm_svg::hit_test(self.doc, self.styles_of(), &self.shaper, h.element, w, ht, x, y, Some(self.resources)) {
+        match sillar_svg::hit_test(self.doc, self.styles_of(), &self.shaper, h.element, w, ht, x, y, Some(self.resources)) {
             Some(n) => Hit { node: n, element: n, ..h },
             None => h,
         }

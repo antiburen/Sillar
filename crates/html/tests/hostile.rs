@@ -7,8 +7,8 @@
 //! coste lineal el trabajo se duplica; uno cuadratico lo multiplicaria por cuatro.
 #![forbid(unsafe_code)]
 
-use rsm_dom::{Document, NodeId};
-use rsm_html::{MAX_DEPTH, ParserOptions, parse_document, parse_fragment, serialize, work_taken};
+use sillar_dom::{Document, NodeId};
+use sillar_html::{MAX_DEPTH, ParserOptions, parse_document, parse_fragment, serialize, work_taken};
 
 fn max_element_depth(doc: &Document) -> usize {
     let mut max = 0;

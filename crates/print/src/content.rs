@@ -7,10 +7,10 @@ use crate::Error;
 use crate::font::{Fonts, Run};
 use crate::image::Images;
 use crate::object::{Pdf, Resources, num, op};
-use rsm_gfx::list::ImageId;
-use rsm_gfx::path::Verb;
-use rsm_gfx::render::Renderer;
-use rsm_gfx::{
+use sillar_gfx::list::ImageId;
+use sillar_gfx::path::Verb;
+use sillar_gfx::render::Renderer;
+use sillar_gfx::{
     BlendMode, BorderSide, BorderStyle, Color, DisplayList, FillRule, ImageQuality, Item, LineCap, LineJoin, Paint, Path, Radii, Rect, Stroke, Transform,
 };
 use std::collections::BTreeMap;

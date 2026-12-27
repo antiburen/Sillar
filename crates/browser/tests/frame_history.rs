@@ -5,8 +5,8 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -16,21 +16,21 @@ use std::time::Instant;
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -164,9 +164,9 @@ fn serve(mut s: TcpStream) {
         if target == "/cab?red" {
             FAR.fetch_add(1, Ordering::SeqCst);
         }
-        // Su puerto vuelve a ser de este equipo (ver `rsm_net::test_local_port`).
+        // Su puerto vuelve a ser de este equipo (ver `sillar_net::test_local_port`).
         if path == "/local" {
-            rsm_net::test_local_port(s.local_addr().map_or(0, |a| a.port()));
+            sillar_net::test_local_port(s.local_addr().map_or(0, |a| a.port()));
         }
         let reported;
         let own;
@@ -224,7 +224,7 @@ struct Browser {
 
 impl Browser {
     fn new(tag: &str) -> Browser {
-        let dir = std::env::temp_dir().join(format!("rsmium-marcos-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-marcos-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Browser { dir, port: listen() }
@@ -256,10 +256,10 @@ impl Browser {
             window_size: Some((900, 600)),
             child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
             no_gpu: true,
-            lang: rsm_strings::Lang::parse("es"),
+            lang: sillar_strings::Lang::parse("es"),
             ..Options::default()
         };
-        assert_eq!(rsmium::app::run(options, Instant::now()), 0);
+        assert_eq!(sillar::app::run(options, Instant::now()), 0);
         let log = std::fs::read_to_string(self.dir.join("prueba.log")).unwrap_or_default();
         assert!(log.is_empty(), "{log}");
     }
@@ -592,7 +592,7 @@ fn a_frame_entry_asked_from_the_public_network_does_not_reach_the_local_one_late
     }
     let b = Browser::new("red");
     let far = listen();
-    rsm_net::test_public_port(far);
+    sillar_net::test_public_port(far);
     let script = [
         CLICK.into(),
         inner(&format!("location.href = 'http://127.0.0.1:{far}/pag?p'"), "en_p_4_navigate"),
@@ -768,7 +768,7 @@ fn a_restored_session_brings_back_what_the_frames_added() {
 
 /// Las direcciones que hay en el disco de lo que mostraron los marcos, y quien pidio cada una.
 fn frames_on_disk(b: &Browser) -> Vec<(String, Option<String>)> {
-    let (_, frames) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    let (_, frames) = sillar::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
     frames.into_iter().flat_map(|f| f.steps).flatten().map(|f| (f.url, f.asked.initiator)).collect()
 }
 
@@ -795,7 +795,7 @@ fn private_frames_and_those_of_a_deleted_site_are_not_on_disk() {
     let saved = frames_on_disk(&b);
     assert!(saved.iter().any(|f| f.0 == format!("{other}/pag?l")), "{saved:?}");
     assert!(saved.iter().all(|f| !f.0.contains("privado")), "{saved:?}");
-    let (back, _) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    let (back, _) = sillar::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
     assert!(back.iter().flat_map(|t| &t.entries).all(|e| !e.url.contains("privado")));
     // Otra pestana, del otro sitio, borra sus datos.
     let script = ["esperar_titulo en_l 180\n".into(), format!("tecla ctrl+t\nnavegar {other}/antes\nesperar_titulo antes 180\norden borrar_sitio\n")];
@@ -846,7 +846,7 @@ fn deleting_the_last_hour_leaves_no_frame_address_on_disk() {
     b.open("fijo", "en_a_3_navigate", &script.concat());
     let saved = frames_on_disk(&b);
     assert!(saved.is_empty(), "{saved:?}");
-    let (back, _) = rsmium::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
+    let (back, _) = sillar::profile::Profile::open(&b.dir.join("perfil")).read_session_history();
     assert_eq!(back.iter().map(|t| t.entries.len()).collect::<Vec<_>>(), [1], "{back:?}");
     b.remove();
 }

@@ -1,8 +1,8 @@
 //! De los bytes de una imagen, o de la lista de dibujo de un SVG, a sus pixeles. Lo usan
 //! `<image>` y las imagenes de la pagina.
 
-use rsm_gfx::{Builder, DisplayList, IRect, Image, Transform};
-use rsm_image::Limits;
+use sillar_gfx::{Builder, DisplayList, IRect, Image, Transform};
+use sillar_image::Limits;
 use std::sync::{Arc, Mutex};
 
 /// Lo que se admite al decodificar.
@@ -19,7 +19,7 @@ pub fn looks_like_svg(data: &[u8]) -> bool {
 pub fn decode(data: &[u8], natural: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>> {
     let fits = |d: u32| natural.0 / d >= size.0 && natural.1 / d >= size.1;
     let denom = [8u8, 4, 2].into_iter().find(|d| fits(u32::from(*d))).unwrap_or(1);
-    let img = rsm_image::decode_scaled(data, &LIMITS, denom).ok()?;
+    let img = sillar_image::decode_scaled(data, &LIMITS, denom).ok()?;
     let from = (img.width, img.height);
     // Sin reducir, los pixeles son suyos: no se copian antes de pasarlos a BGRA.
     if size.0 < from.0 && size.1 < from.1 { to_bitmap(&img.rgba, from, size) } else { bgra(img.rgba, from) }
@@ -96,9 +96,9 @@ pub fn rasterize(list: &DisplayList, natural: (f32, f32), size: (u32, u32)) -> O
     // El constructor cerro la transformacion: su contenido va dentro.
     out.items.splice(1..1, list.items.iter().cloned());
     // Una sola copia reducida del rasterizador basta para los trabajos de un hilo.
-    static RASTER: Mutex<Option<rsm_gfx::Renderer>> = Mutex::new(None);
+    static RASTER: Mutex<Option<sillar_gfx::Renderer>> = Mutex::new(None);
     let mut g = RASTER.lock().unwrap_or_else(|p| p.into_inner());
-    let r = g.get_or_insert_with(|| rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 18));
+    let r = g.get_or_insert_with(|| sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 18));
     let stride = size.0 as usize * 4;
     let mut px = vec![0u8; stride * size.1 as usize];
     r.render(&out, &mut px, size.0, size.1, stride, &[IRect::new(0, 0, size.0 as i32, size.1 as i32)]);

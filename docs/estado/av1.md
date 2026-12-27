@@ -23,7 +23,7 @@ No soportado o pendiente:
   de las AVIF reales, 80 MP; maquina compartida): 0,59 veces los ciclos de antes (de unos 360 a unos 215
   ciclos por pixel en el peor turno, de 265 a 156 en el mejor). Por fases, en la ultima medida: teselas
   (prediccion, coeficientes y transformada) 37 ns/px, desbloqueo 24, CDEF 20; la conversion a RGBA de
-  rsm-image va aparte. Lo que se hizo:
+  sillar-image va aparte. Lo que se hizo:
   - CDEF por filas enteras de tamano fijo, con las sumas de la direccion en i32 (caben con muestras de 8
     bits) y la entrada copiada por filas (de 43 a 21 ns/px).
   - DCT especializada por tamano (angulos e indices fijos al compilar) y la inversion de bits con
@@ -33,7 +33,7 @@ No soportado o pendiente:
   - Simbolos: los bits se leen de una reserva de 64 en vez de uno a uno.
   - Prediccion intra en un bufer reutilizado (antes se vaciaban 16 KB por bloque) y escrita por filas, y la
     suma del residuo tambien por filas.
-  - Hilos (`Limits::threads`, 1 por defecto; rsm-image pide los nucleos hasta 4 con `set_decode_threads`):
+  - Hilos (`Limits::threads`, 1 por defecto; sillar-image pide los nucleos hasta 4 con `set_decode_threads`):
     - Teselas: una por hilo, cada una con su propio decodificador del tamano de la tesela (planos y
       datos por bloque solo de su rectangulo), que al acabar se copia a la trama. Las teselas no leen
       fuera de si mismas (la disponibilidad de los vecinos se corta en el borde de la tesela); con

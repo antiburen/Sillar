@@ -2,7 +2,7 @@
 //! El orden de los miembros de cada interfaz y espacio de nombres que tiene el navegador, sacado
 //! de los IDL de las normas (DOM, HTML, Fetch, CSSOM y las demas, como las publica
 //! `interfaces/` de web-platform-tests). Solo nombres y su orden. Se rehace con
-//! `RSM_WPT_DIR=<web-platform-tests> RSM_IDL_TABLA=<este archivo> cargo test -p rsm-webapi --test webidl`.
+//! `SILLAR_WPT_DIR=<web-platform-tests> SILLAR_IDL_TABLA=<este archivo> cargo test -p sillar-webapi --test webidl`.
 
 /// Una linea por interfaz, ordenadas por nombre: el nombre, la que hereda (`-` si ninguna) y
 /// sus miembros en el orden del IDL.

@@ -1,8 +1,8 @@
 //! Arrastrar y soltar entre el motor y el protocolo: aqui solo se traduce. La sesion es del
 //! navegador, que no se fia de este proceso.
 
-use rsm_drag::{Allowed, Effect, Mods, Offer, Tell};
-use rsm_protocol::drag::{DragAsk, DragItem, DragTell};
+use sillar_drag::{Allowed, Effect, Mods, Offer, Tell};
+use sillar_protocol::drag::{DragAsk, DragItem, DragTell};
 
 pub(crate) fn start(offer: Offer) -> DragAsk {
     let items = offer.items.into_iter().map(|(kind, data)| DragItem { kind, data }).collect();
@@ -11,7 +11,7 @@ pub(crate) fn start(offer: Offer) -> DragAsk {
 
 /// Lo que dice el navegador para la pagina, y el numero con el que espera respuesta.
 pub(crate) fn to_page(tell: DragTell) -> (Option<u32>, Tell) {
-    let mods = |m: rsm_protocol::Modifiers| Mods { ctrl: m.ctrl, shift: m.shift, alt: m.alt };
+    let mods = |m: sillar_protocol::Modifiers| Mods { ctrl: m.ctrl, shift: m.shift, alt: m.alt };
     let offer = |items: Vec<DragItem>, allowed, movable| Offer {
         items: items.into_iter().map(|i| (i.kind, i.data)).collect(),
         allowed: Allowed::from_code(allowed),

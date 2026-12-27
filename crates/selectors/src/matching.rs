@@ -3,7 +3,7 @@
 use crate::limits::*;
 use crate::selector::*;
 use crate::util::{FastMap, name_hash};
-use rsm_dom::{Atom, Attribute, Document, Element, Namespace, NodeId, XLINK_NAMESPACE, class_bit};
+use sillar_dom::{Atom, Attribute, Document, Element, Namespace, NodeId, XLINK_NAMESPACE, class_bit};
 use std::cell::{Cell, RefCell};
 
 /// Estado dinamico de un elemento, que solo conoce quien gestiona la interaccion.
@@ -83,7 +83,7 @@ impl ElementState for NoState {
 /// Nombres que se consultan en cada elemento, ya internados: comparar un atributo con ellos
 /// es comparar dos enteros, sin pasar por la tabla de nombres.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub struct Names {
     pub class: Atom,
     pub id: Atom,
@@ -195,7 +195,7 @@ impl<'a> MatchContext<'a> {
         Self {
             doc,
             state,
-            quirks: doc.quirks_mode == rsm_dom::QuirksMode::Quirks,
+            quirks: doc.quirks_mode == sillar_dom::QuirksMode::Quirks,
             visited: VisitedMode::Hidden,
             scope: None,
             scoped: Cell::new(None),
@@ -760,8 +760,8 @@ impl<'a> MatchContext<'a> {
             P::Root => self.doc.document_element() == Some(node),
             P::Scope => self.is_scope(node),
             P::Empty => !self.doc.children(node).any(|c| match self.doc.get(c).map(|n| &n.data) {
-                Some(rsm_dom::NodeData::Element(_)) => true,
-                Some(rsm_dom::NodeData::Text(t)) => !t.is_empty(),
+                Some(sillar_dom::NodeData::Element(_)) => true,
+                Some(sillar_dom::NodeData::Text(t)) => !t.is_empty(),
                 _ => false,
             }),
             P::FirstChild => {

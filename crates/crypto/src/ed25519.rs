@@ -11,7 +11,7 @@
 //! sin orden pequeno y ecuacion sin cofactor `[S]B = R + [k]A`.
 
 use crate::{Error, op_err, wipe};
-use rsm_sys::crypto::{HashAlg, Hasher};
+use sillar_sys::crypto::{HashAlg, Hasher};
 
 const MASK51: u64 = (1 << 51) - 1;
 
@@ -420,7 +420,7 @@ fn sha512(parts: &[&[u8]]) -> Result<[u64; 8], Error> {
 
 /// Escalar `a` (recortado) y prefijo de una semilla.
 fn expand(seed: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), Error> {
-    let mut h = rsm_sys::crypto::hash(HashAlg::Sha512, seed).map_err(op_err)?;
+    let mut h = sillar_sys::crypto::hash(HashAlg::Sha512, seed).map_err(op_err)?;
     let mut a = [0u8; 32];
     let mut prefix = [0u8; 32];
     a.copy_from_slice(&h[..32]);

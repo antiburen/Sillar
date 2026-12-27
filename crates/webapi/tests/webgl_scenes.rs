@@ -141,9 +141,9 @@ fn scene_js(body: &str) -> String {
     )
 }
 
-fn gl_window() -> rsm_webapi::Window {
+fn gl_window() -> sillar_webapi::Window {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(1), webgl: std::cell::Cell::new(true), ..Default::default() });
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), canvas_noise: false, ..Default::default() };
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), canvas_noise: false, ..Default::default() };
     window_with_shared("<!DOCTYPE html><html><body></body></html>", opts, shared).0
 }
 

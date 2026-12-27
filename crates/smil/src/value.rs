@@ -3,7 +3,7 @@
 //! salta de uno a otro.
 
 use crate::limits::MAX_NUMBERS;
-use rsm_css::{AbsColor, DeclarationBlock, ParseOptions, PropertyValue, Value as Declared};
+use sillar_css::{AbsColor, DeclarationBlock, ParseOptions, PropertyValue, Value as Declared};
 
 /// Un texto partido en sus numeros y lo que hay entre ellos.
 #[derive(Clone)]

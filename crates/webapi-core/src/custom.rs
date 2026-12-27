@@ -14,8 +14,8 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
-use rsm_dom::{CustomState, Namespace, NodeId, is_valid_custom_element_name};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{CustomState, Namespace, NodeId, is_valid_custom_element_name};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -47,7 +47,7 @@ const FORM_ASSOCIATED: usize = 5;
 const FORM_RESET: usize = 6;
 const FORM_DISABLED: usize = 7;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Def {
     pub name: String,
     pub local: String,
@@ -60,12 +60,12 @@ pub struct Def {
     pub stack: Vec<Option<NodeId>>,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Reaction {
     Upgrade(usize),
     Callback(usize, Vec<Arg>),
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Arg {
     Str(String),
     Null,
@@ -74,7 +74,7 @@ pub enum Arg {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct CeState {
     pub defs: Vec<Def>,
     /// La definicion de cada constructor. El registro los guarda mientras vive, asi que ninguna
@@ -159,7 +159,7 @@ fn upgrade_candidates(cx: &Cx, local: &str) -> Vec<NodeId> {
 
 /// Posicion en orden de arbol incluyendo sombras: indices desde la raiz (la raiz de sombra va
 /// antes que los hijos de su anfitrion).
-fn tree_position(d: &rsm_dom::Document, n: NodeId) -> Vec<i64> {
+fn tree_position(d: &sillar_dom::Document, n: NodeId) -> Vec<i64> {
     let mut path = Vec::new();
     let mut x = n;
     for _ in 0..4096 {
@@ -191,7 +191,7 @@ impl CeState {
 
 /// Estado de los elementos personalizados de una ventana.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Ce {
     /// Hay alguna definicion: los ambitos `[CEReactions]` estan activos.
     pub on: Cell<bool>,
@@ -216,7 +216,7 @@ impl Ce {
 // ---- ambito [CEReactions] ----
 
 /// Ejecuta un metodo del DOM dentro de su propia cola de elementos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn scoped(cx: &Cx, rt: &mut Runtime, f: impl FnOnce(&mut Runtime) -> HostResult) -> HostResult {
     if !cx.ce.on.get() {
         return f(rt);
@@ -569,7 +569,7 @@ pub(crate) fn after_move(cx: &Cx, rt: &mut Runtime, node: NodeId) {
 }
 
 /// Tras cambiar un atributo.
-pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<rsm_dom::Atom>, old: Option<&str>) {
+pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<sillar_dom::Atom>, old: Option<&str>) {
     if !cx.ce.on.get() {
         return;
     }
@@ -580,7 +580,7 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &s
 }
 
 /// `attributeChangedCallback`.
-fn observed_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<rsm_dom::Atom>, old: Option<&str>) {
+fn observed_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<sillar_dom::Atom>, old: Option<&str>) {
     if cx.doc().custom_state(el) != CustomState::Custom {
         return;
     }
@@ -694,13 +694,13 @@ fn face_check(cx: &Cx, rt: &mut Runtime, el: NodeId) {
 }
 
 /// `formResetCallback`.
-#[doc(hidden)] // para rsm-webapi-forms
+#[doc(hidden)] // para sillar-webapi-forms
 pub fn face_reset(cx: &Cx, rt: &mut Runtime, el: NodeId) {
     enqueue_callback(cx, rt, el, FORM_RESET, Vec::new());
 }
 
 /// El elemento del `ElementInternals` que es `this`, que tiene que ser de formulario.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn face_el(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> Res<NodeId> {
     let el = internals_el(cx, rt, c)?;
     if !cx.doc().is_form_associated(el) {
@@ -743,7 +743,7 @@ pub(crate) fn after_clone(cx: &Cx, rt: &mut Runtime, pairs: &[(NodeId, NodeId)],
 }
 
 /// Mejora los elementos creados (por el parser) desde la ultima llamada.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn catch_up(cx: &Cx, rt: &mut Runtime) {
     if !cx.ce.on.get() {
         return;
@@ -854,7 +854,7 @@ pub(crate) fn set_is_value(cx: &Cx, el: NodeId, is: &str) {
 // ---- constructor de los elementos HTML ----
 
 /// "HTML element constructor" de `HTMLElement` y sus subclases.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn html_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     // Las de elementos dicen de quien es el constructor, al reves que las demas interfaces.
     const ILLEGAL: &str = "Failed to construct 'HTMLElement': Illegal constructor";
@@ -1174,7 +1174,7 @@ fn attach_internals(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 }
 
 /// El elemento del `ElementInternals` que es `this`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn internals_el(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> Res<NodeId> {
     if cx.obj_data(rt, c.this).is_none() {
         return Err(cx.type_error(rt, "Illegal invocation"));
@@ -1207,7 +1207,7 @@ return {
 
 /// Crea `customElements` y los ayudantes internos.
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let h = rt.eval_internal(HELPERS, "rsm:custom").map_err(|e| cx.jerr(e))?;
+    let h = rt.eval_internal(HELPERS, "sillar:custom").map_err(|e| cx.jerr(e))?;
     for (k, name) in [("isCtor", "ceIsCtor"), ("construct", "ceConstruct")] {
         let v = get(cx, rt, h, k)?;
         cx.set_misc(rt, name, v);

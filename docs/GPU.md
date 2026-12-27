@@ -1,7 +1,7 @@
 # GPU acceleration
 
 Status: **phase 2 in progress** (approved profile: the one in 2.5, on by default). Done and tested end to end: a real
-GPU process (`rsmium::gpu`, launched by `host::gpu`) with heartbeat, fallback to software and a blocklist; the window is
+GPU process (`sillar::gpu`, launched by `host::gpu`) with heartbeat, fallback to software and a blocklist; the window is
 presented through DirectComposition from it without the browser loading the driver; incognito has its own GPU process;
 a setting in Settings > System and `--sin-gpu` (run without GPU). Also done: H.264 video through DXVA in the GPU process
 (2.7); measurements in 4.4.
@@ -18,10 +18,10 @@ Every isolated process starts in silent error mode (`sandbox::QUIET_ERROR_MODE`)
 (`nvspcap64.dll`) injects itself into processes that use Direct3D and the signature policy blocks it; without that mode,
 Windows showed a "Bad Image" dialog (0xC0000428) on the desktop and the process waited for it to be closed.
 
-Prototype: `rsm-sys-gpu` (Direct3D 11, DXGI and DirectComposition with our own FFI), `Demuxer::video_decoder_gpu` (DXVA),
+Prototype: `sillar-sys-gpu` (Direct3D 11, DXGI and DirectComposition with our own FFI), `Demuxer::video_decoder_gpu` (DXVA),
 `sandbox::Relax` with three new relaxations (`win32k`, `dynamic_code`, `non_microsoft_binaries`) and
-`process::cpu_cycles`. Tests: `cargo test -p rsm-sys-gpu --test gpu` (those that need a real GPU are skipped, saying so).
-Measurements: `cargo run --release -p rsm-sys-gpu --example medir_gpu -- [video.mp4]`.
+`process::cpu_cycles`. Tests: `cargo test -p sillar-sys-gpu --test gpu` (those that need a real GPU are skipped, saying so).
+Measurements: `cargo run --release -p sillar-sys-gpu --example medir_gpu -- [video.mp4]`.
 
 Measurement machine: Windows 11, NVIDIA GeForce RTX 2060 (driver 32.0.16.2147), Core i5-12600KF, 1920×1080 monitor at
 60 Hz. Only one vendor has been tested: AMD and Intel are still to be measured (section 3.4).
@@ -78,7 +78,7 @@ renderer ---shared memory------+--> GPU process <--------+-------- media process
 ### 2.2 Commands it accepts (all validated as hostile)
 
 The GPU process distrusts whoever talks to it and whoever talks to it distrusts it: if it is compromised, it can only
-lie about pixels. Binary format from `rsm-protocol`, with decoding that validates everything.
+lie about pixels. Binary format from `sillar-protocol`, with decoding that validates everything.
 
 | Command | Validation in the GPU process |
 |---|---|
@@ -173,7 +173,7 @@ Restriction by restriction, for the GPU process:
 | No dynamic code | Yes with NVIDIA; AMD and Intel not measured | — |
 | No child processes, job (1 process, memory, no foreign UI) | Yes; the clipboard stays blocked even though `user32` is loaded | — |
 
-Proposed profile, `RSmium.Gpu`: **the "strict" media profile plus win32k**. Compared with the renderer it relaxes exactly
+Proposed profile, `Sillar.Gpu`: **the "strict" media profile plus win32k**. Compared with the renderer it relaxes exactly
 two things: `registryRead` (the same as media) and win32k calls. It keeps: LPAC, restricted token with low integrity,
 Microsoft binaries only, no dynamic code, no child processes, a job with one process, a memory limit and UI restrictions
 (no clipboard, no handles to foreign windows), no network, no user files, no user registry.
@@ -238,7 +238,7 @@ media process (demuxes, audio, decides when each video frame is due)
   (`MediaHub::reconcile`, with a 2 s margin between switches) and returns it to the GPU once it composes it itself again.
 
 - **Reading video frames.** WebGL (`texImage2D(video)`) and CPU readers (`drawImage`, `createImageBitmap`) request the
-  video frame with `rsm_webgl::gl::remote::Request::VideoTexture`/`VideoPixels` over the WebGL channel; the browser
+  video frame with `sillar_webgl::gl::remote::Request::VideoTexture`/`VideoPixels` over the WebGL channel; the browser
   checks that the player belongs to the page and passes `VideoTextureAt`/`VideoPixelsAt` (stream and video frame) to
   the GPU process, which draws the video frame into the WebGL texture (`Compositor::draw_video`, only in views on the
   same device) or reads it back with bounds (`Videos::frame_for_read`: the requested one or the closest one still
@@ -252,12 +252,12 @@ media process (demuxes, audio, decides when each video frame is due)
 Like Chrome on Windows: HEVC is only played if the GPU decodes it. No Media Foundation decoder is involved (the HEVC one
 is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
 
-- `rsm-media::hevc` (safe Rust, nothing from the system): NAL units, VPS/SPS/PPS, slice headers, POC, short- and
+- `sillar-media::hevc` (safe Rust, nothing from the system): NAL units, VPS/SPS/PPS, slice headers, POC, short- and
   long-term reference picture sets, DPB, output in presentation order, surfaces, RASL pictures after a seek and the DXVA
   structures (`DXVA_PicParams_HEVC`, quantization matrices and short slices) written byte by byte. Everything bounded;
   tested with a synthetic stream with B pictures and with 3000 rounds of mutated input and 2000 of garbage, without
   panics.
-- `rsm_sys_gpu::HwDecoder`: creates the decoder (HEVC Main and Main 10 profiles, NV12 or P010; Main 10 not tested with
+- `sillar_sys_gpu::HwDecoder`: creates the decoder (HEVC Main and Main 10 profiles, NV12 or P010; Main 10 not tested with
   a real video: the GPU encoder used in the tests only produces 8 bits), its surfaces, and passes it those bytes;
   `Device::supports_hw_codec` says whether the adapter can do it.
 - The GPU process uses it with `VIDEO_CODEC_HEVC` through the same entry point as H.264
@@ -269,11 +269,11 @@ is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
   all of them are decoded, in order and with their gray; and 12 rounds of mutated samples without the driver crashing)
   and `hevc_plays_only_on_gpu` in `crates/browser/tests/gpu.rs` (end to end, and `canPlayType` tells the truth with and
   without GPU).
-- Measurement (1080p30 at 8.6 Mb/s, same method as 4.4): RSmium 16.5 / 15.4 / 18.2 / 14.6 % of a core (median 16.0;
+- Measurement (1080p30 at 8.6 Mb/s, same method as 4.4): Sillar 16.5 / 15.4 / 18.2 / 14.6 % of a core (median 16.0;
   most of it is the media process: demuxing, audio and passing the samples) versus headless Chrome with acceleration
   17.2 / 13.6 / 18.7 (median 17.2). With no tools to check it, there is no evidence that headless Chrome actually
   decoded the HEVC; its usage is the same as with H.264.
-- Color: the matrix and the range come from the SPS VUI (`rsm_media::hevc::VuiColor`: BT.709 and SMPTE 240M, BT.601,
+- Color: the matrix and the range come from the SPS VUI (`sillar_media::hevc::VuiColor`: BT.709 and SMPTE 240M, BT.601,
   BT.2020; full range too) and travel with each frame (`FromGpu::VideoFrame`) to the NV12 to RGB shader. With no VUI, or
   with a matrix that is not composited (GBR, YCgCo), as Chrome does: BT.709 in high definition and BT.601 otherwise.
   H.264 takes them from Media Foundation (`MF_MT_YUV_MATRIX` and `MF_MT_VIDEO_NOMINAL_RANGE`, which its decoder gets
@@ -282,17 +282,17 @@ is a paid extension); the GPU process talks directly to `ID3D11VideoDecoder`:
 
 **VP9 (Media Source Extensions)**, following the same path as HEVC:
 
-1. GPU process: `open_decoder` with `VIDEO_CODEC_VP9` creates an `Own` with the `rsm-media::vp9` parser, which gives the
+1. GPU process: `open_decoder` with `VIDEO_CODEC_VP9` creates an `Own` with the `sillar-media::vp9` parser, which gives the
    same events as the HEVC one (configure, decode, output). `FromGpu::Info` carries `dxva_vp9` and `dxva_vp9_10`, the
    largest size the driver accepts (`Device::hw_codec_max`), or (0, 0).
 2. Media process: `Source::gpu_config` gives `VIDEO_CODEC_VP9` and the track size. If the GPU cannot, the local decoder
-   is our own VP9 (`soft.rs` of `rsm-mediaproc`) up to 1080p; above that, as with HEVC, only the GPU (`gpu_only`).
+   is our own VP9 (`soft.rs` of `sillar-mediaproc`) up to 1080p; above that, as with HEVC, only the GPU (`gpu_only`).
 3. Browser: `MediaHub::renderer_formats` adds `mse-vp9:WxH` to the formats of each profile's renderers (each profile
    uses its own GPU process), and the application announces them again when what the GPU process decodes changes.
 
 ## 3. Prototype tests
 
-`cargo test -p rsm-sys-gpu --test gpu`:
+`cargo test -p sillar-sys-gpu --test gpu`:
 
 | Test | What it checks |
 |---|---|
@@ -351,15 +351,15 @@ to 1-2 (only commands and DWM composition, now outside our process). Estimated t
 
 ### 4.4 Measured with the browser: 1080p30 H.264 at 8.6 Mb/s
 
-Video generated by `medios_prueba` (`cargo run --release -p rsmium --example medios_prueba -- v.mp4 <puerto> 1920 1080
+Video generated by `medios_prueba` (`cargo run --release -p sillar --example medios_prueba -- v.mp4 <puerto> 1920 1080
 30 10`), looping and muted, 1600×900 window in test mode. CPU of all browser processes over 20 s, with playback already
 running, in % of a core (`GetProcessTimes`); DWM not included. Three interleaved runs, in the same session and with the
 machine loaded by other processes (which is why software comes out above the 37 % in `docs/estado/medios.md`):
 
 | | Run 1 | Run 2 | Run 3 | **Median** | Typical breakdown |
 |---|---|---|---|---|---|
-| RSmium in software (`--sin-gpu`) | 47.7 | 50.1 | 36.8 | **47.7** | media 37, browser 10 |
-| RSmium with GPU | 16.5 | 14.1 | 12.8 | **14.1** | media 8, GPU 4-5, browser 1.5 |
+| Sillar in software (`--sin-gpu`) | 47.7 | 50.1 | 36.8 | **47.7** | media 37, browser 10 |
+| Sillar with GPU | 16.5 | 14.1 | 12.8 | **14.1** | media 8, GPU 4-5, browser 1.5 |
 | Headless Chrome with acceleration | 17.9 | 15.9 | 10.5 | **15.9** | GPU 4-7, browser 3-6, rest 3-4 |
 
 With the GPU, ~28-29 video frames per second were decoded, all of them in the GPU process (counters from
@@ -396,7 +396,7 @@ With the final code, on a machine loaded by other builds:
 Removing one restriction at a time (LPAC, restricted token, AppContainer, capabilities, job, dynamic code, each other
 mitigation), only removing the signature mitigation changes anything. The low integrity level was not removed on its own.
 
-**Fix.** Before creating the device, the GPU process calls `rsm_sys_gpu::refuse_library_load`: the `LoadLibrary*`
+**Fix.** Before creating the device, the GPU process calls `sillar_sys_gpu::refuse_library_load`: the `LoadLibrary*`
 entries of `nvwgf2umx.dll`'s import table are redirected, and for that exact full path only the answer is "module not
 found". The outcome is the same as before (the DLL never enters) and nothing of the isolation is relaxed. If the driver
 stops matching (another name, imports that are not there), nothing is changed and the behaviour is the old, slow one;
@@ -463,12 +463,12 @@ on Direct3D 11.
 ### 5.4 Connection to the GPU process (done)
 
 ```
-renderer --ToBrowser::Gl {page, doc, ctx} (300)--> browser (rsm-host: graphics/webgl.rs) --ToGpu::GlCommands {context}-->
-GPU process: one rsm_webgl_gpu::Server per context, on the same device and the same thread as composition
+renderer --ToBrowser::Gl {page, doc, ctx} (300)--> browser (sillar-host: graphics/webgl.rs) --ToGpu::GlCommands {context}-->
+GPU process: one sillar_webgl_gpu::Server per context, on the same device and the same thread as composition
 <--FromGpu::GlReply {context}-- browser --ToRenderer::Gl {ctx} (300)--> renderer reader thread --> the waiting call
 ```
 
-- Message contents: `rsm_webgl::gl::remote` (requests: a chunk of commands, pixel readback in strips, a strip of the
+- Message contents: `sillar_webgl::gl::remote` (requests: a chunk of commands, pixel readback in strips, a strip of the
   frame, reset; responses: `Ok`, `Lost`, pixels, `NoPixels`, `Rejected`). Each message fits in `MAX_GL_COMMANDS`; the
   command stream may be split at any byte and the GPU process reassembles it with a limit.
 - The browser hands out the GPU process context numbers (the page never sees them), limits contexts to 16 per page
@@ -491,7 +491,7 @@ GPU process: one rsm_webgl_gpu::Server per context, on the same device and the s
 - Memory: 1 GiB of buffers, textures and renderbuffers per context (`MAX_CONTEXT_BYTES`), 16 contexts per page and the
   GPU process memory limit.
 - Memory: the default framebuffers and the presented layer images of all the contexts in the process share a budget of
-  2 GiB (`rsm_webgl_gpu::Budget`): the default framebuffer always counts; if the presented image does not fit,
+  2 GiB (`sillar_webgl_gpu::Budget`): the default framebuffer always counts; if the presented image does not fit,
   `Snapshot` answers `NoPixels` and the canvas goes on through the usual readback. **Known limit:** the budget belongs to
   the GPU process, not to each site (the GPU process knows nothing about sites): a site with many large canvases (16 per
   page, in several tabs) can use it up, and other sites' canvases lose their layer and go back to the per-frame readback.
@@ -544,11 +544,11 @@ GPU process: one rsm_webgl_gpu::Server per context, on the same device and the s
   - Measured (1920x1080 full screen, 60 fps, RTX 2060, median of 3 versus 2 for Chrome; CPU per frame of browser plus
     renderer, and total with the GPU process):
 
-    | Canvas | RSmium before | RSmium with layer | Chrome |
+    | Canvas | Sillar before | Sillar with layer | Chrome |
     |---|---|---|---|
     | opaque | (the same readback as with alpha) | 0.93 ms (total 1.98) | 1.78 ms (total 3.83) |
     | with alpha | 16 fps, 55.5 ms (total 74) | 0.80 ms (total 1.80) | 1.37 ms (total 2.9, at 56.5 fps) |
-- End-to-end tests: `cargo test -p rsmium --test webgl` (normal and incognito GPU with capture, GPU disabled, a GPU
+- End-to-end tests: `cargo test -p sillar --test webgl` (normal and incognito GPU with capture, GPU disabled, a GPU
   process that crashes on receiving WebGL commands, a real three.js page compared with Chrome and
   `opaque_canvas_is_a_gpu_layer`: an opaque canvas as a layer, with capture, copy between frames, size change and context
   loss; `alpha_canvas_is_a_gpu_layer_over_a_solid_backdrop`: with alpha, premultiplied or not, blending over the
@@ -570,6 +570,6 @@ Open after phase 2: hardware VP9 (in progress), HEVC in Media Source Extensions,
 plane for full-screen video, a win32k filter for the GPU process, and the layer of a canvas with alpha over something
 that is not a solid color (5.4).
 
-Rasterizing pages on the GPU (what would make a complex page paint faster) is not part of phase 2: `rsm-gfx`
+Rasterizing pages on the GPU (what would make a complex page paint faster) is not part of phase 2: `sillar-gfx`
 rasterizes a screen of dense text in parallel on the CPU in 1.9 ms, and the perceived slowness when loading pages comes
 earlier, from style, layout and scripts.

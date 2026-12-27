@@ -4,15 +4,15 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`, `hostile_sw_entry`).
 #![forbid(unsafe_code)]
 
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_net::cookies::{CookieContext, SameSiteContext, SiteRule};
-use rsm_net::{Client, Config, Event, NetError, Proxy, Request};
-use rsm_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, ServiceWorkerTimeouts, SiteKey, TestDelivery};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, ServiceWorkerTimeouts, SiteKey, TestDelivery};
+use sillar::storage::LocalStorage;
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_net::cookies::{CookieContext, SameSiteContext, SiteRule};
+use sillar_net::{Client, Config, Event, NetError, Proxy, Request};
+use sillar_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -535,7 +535,7 @@ fn a_navigation_is_answered_by_the_worker_of_its_scope() {
     assert_eq!(asked(&served, "/sw/nav/por-el-sw"), 1);
     // La recarga forzada no pasa por el: ni le pregunta ni nace controlada.
     let mut hard = Request::navigate(Url::parse(&at("/sw/nav/hecha")).unwrap());
-    hard.cache = rsm_net::CacheMode::Reload;
+    hard.cache = sillar_net::CacheMode::Reload;
     assert_eq!(t.visit(6, &net(false), hard).unwrap().1, "red false");
     // Incognito no tiene ese registro.
     assert_eq!(t.visit(7, &net(true), Request::navigate(Url::parse(&at("/sw/nav/hecha")).unwrap())).unwrap().1, "red false");
@@ -547,7 +547,7 @@ fn a_form_sent_to_a_controlled_scope_reaches_the_worker_with_its_body() {
     let (mut t, root, served) = with_navigations();
     let url = Url::parse(&format!("{root}/sw/nav/envio")).unwrap();
     let mut form = Request::navigate(url.clone());
-    (form.method, form.body) = (rsm_net::Method::Post, rsm_net::Body::from("a=1"));
+    (form.method, form.body) = (sillar_net::Method::Post, sillar_net::Body::from("a=1"));
     assert_eq!(t.visit(1, &net(false), form.clone()).unwrap().1, "POST a=1");
     assert_eq!(asked(&served, "/sw/nav/envio"), 0);
     // El que el hilo manda a la red sale una vez.
@@ -1724,11 +1724,11 @@ fn the_cookie_store_of_a_third_party_worker() {
     n.client.cookies().set_block_third_party(false);
     assert_eq!(t.result(&n, &top), "antes=libre despues=libre,parte,suelta");
     // Entre sitios tampoco se puede poner una `SameSite=Strict`: ni en primera parte aparece.
-    let url = rsm_url::Url::parse(&format!("http://localhost:{port}/")).unwrap();
-    let first = rsm_net::cookies::CookieContext {
+    let url = sillar_url::Url::parse(&format!("http://localhost:{port}/")).unwrap();
+    let first = sillar_net::cookies::CookieContext {
         url: &url,
-        top_level_site: &rsm_url::Site::from_url(&url),
-        same_site: rsm_net::cookies::SameSiteContext::SameSite,
+        top_level_site: &sillar_url::Site::from_url(&url),
+        same_site: sillar_net::cookies::SameSiteContext::SameSite,
         http_api: true,
         storage_access: false,
     };
@@ -1852,7 +1852,7 @@ fn a_broken_worker_does_not_lock_its_site() {
     // Falla: error de red, como en Chrome, hasta que se salta o se quita.
     assert!(t.navigate(2, &at("pagina")).is_err());
     let mut hard = Request::navigate(Url::parse(&at("pagina")).unwrap());
-    hard.cache = rsm_net::CacheMode::Reload;
+    hard.cache = sillar_net::CacheMode::Reload;
     assert_eq!(t.visit(3, &net(false), hard).unwrap().1, "de_la_red");
     // Uno que no suelta su hilo: al vencer el plazo se corta, va a la red y el hilo vuelve a valer.
     assert_eq!(t.navigate(4, &at("bucle")).unwrap().1, "de_la_red");
@@ -1907,7 +1907,7 @@ fn closing_incognito_leaves_nothing_of_its_workers() {
 /// con la recarga forzada, y «borrar los datos de este sitio» lo quita.
 #[test]
 fn the_user_can_get_past_a_broken_worker() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
+    if sillar_sys::sandbox::is_sandboxed_child() {
         return;
     }
     let (port, _) = server();
@@ -1922,17 +1922,17 @@ fn the_user_can_get_past_a_broken_worker() {
     );
     std::fs::write(dir.join("guion.txt"), script).unwrap();
     let args = || ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect::<Vec<std::ffi::OsString>>();
-    let options = rsmium::app::Options {
+    let options = sillar::app::Options {
         profile_dir: Some(dir.join("perfil")),
         custom_profile: true,
         test_script: Some(dir.join("guion.txt")),
         window_size: Some((900, 600)),
-        child_launch: Some(rsmium::app::ChildLaunch { renderer: args(), media: args(), gpu: args() }),
+        child_launch: Some(sillar::app::ChildLaunch { renderer: args(), media: args(), gpu: args() }),
         no_gpu: true,
         service_workers: true,
-        ..rsmium::app::Options::default()
+        ..sillar::app::Options::default()
     };
-    let code = rsmium::app::run(options, Instant::now());
+    let code = sillar::app::run(options, Instant::now());
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     assert!(code == 0 && log.is_empty(), "{code}: {log}");
     for report in ["rota.txt", "otra.txt"] {
@@ -2041,7 +2041,7 @@ fn clearing_blocking_and_clear_on_exit_forget_registrations() {
     assert_eq!(t.result(&n, &url), "registrados 2");
     n.client.cookies().set_site_rule("127.0.0.1", Some(SiteRule::Block));
     let jar = n.client.clone();
-    t.p.clear_service_workers(false, |_, origin| jar.cookies().site_rule(rsmium::idb::host_of(origin)) == Some(SiteRule::Block));
+    t.p.clear_service_workers(false, |_, origin| jar.cookies().site_rule(sillar::idb::host_of(origin)) == Some(SiteRule::Block));
     gone(&mut t, "bloquear");
     assert_eq!(t.result(&n, &url), "error SecurityError: The user denied permission to use Service Worker.");
     t.clean();
@@ -2266,7 +2266,7 @@ fn a_flooding_worker_does_not_grow_the_browser() {
 // ---- disco ----
 
 fn profile_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rsmium-sw-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-sw-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -2576,7 +2576,7 @@ fn a_damaged_file_does_not_get_in_the_way() {
     let dir = profile_dir("danado");
     let url = format!("http://127.0.0.1:{port}/sw/registra");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("roto.sw"), b"RSMSW\x01\x00\x00\x01basura").unwrap();
+    std::fs::write(dir.join("roto.sw"), b"SILSW\x01\x00\x00\x01basura").unwrap();
     std::fs::write(dir.join("medio.tmp"), b"a medias").unwrap();
     let mut t = on_disk(&dir);
     // Se abre en su hilo, sin esperarlo.
@@ -2618,7 +2618,7 @@ fn message(items: Vec<Item>) -> Vec<u8> {
 /// Procesos cuyo hilo hace `scenario`, ya registrado y activo, y la URL a la que navegar.
 fn hostile_worker(scenario: &str) -> (Processes, NetContext, String, Arc<Mutex<Served>>) {
     let (port, served) = server();
-    let env = vec![("RSM_HOSTIL_SW".into(), scenario.into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
+    let env = vec![("SILLAR_HOSTIL_SW".into(), scenario.into()), ("SILLAR_HOSTIL_SW_PORT".into(), port.to_string().into())];
     let mut p = config("hostile_sw_entry", Some(ServiceWorkerTimeouts::default()), env);
     let net = net(false);
     let page = load(&mut p, &net, &format!("http://127.0.0.1:{port}/sw/aislado"));
@@ -2639,7 +2639,7 @@ fn hostile_navigation(
     (p, net): (&mut Processes, &NetContext),
     scenario: &str,
     request: Request,
-    check: &dyn Fn(&Processes, &NetContext, &rsm_net::ResponseHead),
+    check: &dyn Fn(&Processes, &NetContext, &sillar_net::ResponseHead),
 ) -> Result<(String, u16), NetError> {
     let end = Instant::now() + Duration::from_secs(60);
     let pump = |p: &mut Processes| {
@@ -2662,7 +2662,7 @@ fn hostile_navigation(
     got
 }
 
-fn lied_navigation(scenario: &str, check: &dyn Fn(&Processes, &NetContext, &rsm_net::ResponseHead)) -> (Result<(String, u16), NetError>, usize, String) {
+fn lied_navigation(scenario: &str, check: &dyn Fn(&Processes, &NetContext, &sillar_net::ResponseHead)) -> (Result<(String, u16), NetError>, usize, String) {
     let (mut p, net, url, served) = hostile_worker(scenario);
     let request = Request::navigate(Url::parse(&url).unwrap());
     let got = hostile_navigation((&mut p, &net), scenario, request, check);
@@ -2684,11 +2684,11 @@ fn nav_heads(p: &mut Processes, served: &Mutex<Served>, count: usize) -> Vec<Str
 
 #[test]
 fn a_form_the_thread_may_have_sent_is_not_sent_again() {
-    let ignored = |_: &Processes, _: &NetContext, _: &rsm_net::ResponseHead| {};
+    let ignored = |_: &Processes, _: &NetContext, _: &sillar_net::ResponseHead| {};
     // El hilo manda el formulario y muere sin contestar: error, y el servidor lo recibio una vez.
     let (mut p, net, url, served) = hostile_worker("fetch_nav_envio");
     let mut form = Request::navigate(Url::parse(&url).unwrap());
-    (form.method, form.body) = (rsm_net::Method::Post, rsm_net::Body::from("a=1"));
+    (form.method, form.body) = (sillar_net::Method::Post, sillar_net::Body::from("a=1"));
     let got = hostile_navigation((&mut p, &net), "fetch_nav_envio", form, &ignored);
     assert!(got.is_err(), "{got:?}");
     assert_eq!(nav_heads(&mut p, &served, 1), ["POST navigate"]);
@@ -2699,7 +2699,7 @@ fn a_form_the_thread_may_have_sent_is_not_sent_again() {
 
 #[test]
 fn a_thread_gets_a_navigation_of_the_browser_only_once_and_while_its_event_lives() {
-    let ignored = |_: &Processes, _: &NetContext, _: &rsm_net::ResponseHead| {};
+    let ignored = |_: &Processes, _: &NetContext, _: &sillar_net::ResponseHead| {};
     for (scenario, expected) in [
         // Pide dos veces y deja seguir: una con la del navegador, otra suya, y la del navegador.
         ("fetch_nav_repite", &["GET navigate", "GET navigate", "GET same-origin"][..]),
@@ -2745,7 +2745,7 @@ fn what_is_remembered_of_a_navigation_goes_with_its_tab_frame_or_profile() {
 
 #[test]
 fn a_lying_worker_thread_cannot_choose_the_origin_of_a_document() {
-    let ignored = |_: &Processes, _: &NetContext, _: &rsm_net::ResponseHead| {};
+    let ignored = |_: &Processes, _: &NetContext, _: &sillar_net::ResponseHead| {};
     for scenario in ["fetch_nav_ajena", "fetch_nav_opaca"] {
         let (got, asked, _) = lied_navigation(scenario, &ignored);
         assert!(got.is_err(), "{scenario}: {got:?}");
@@ -2762,7 +2762,7 @@ fn a_lying_worker_thread_cannot_choose_the_origin_of_a_document() {
         let key = p.tab_document_key(1, head, false);
         assert_eq!((key.isolated, key.site), (true, asked.origin().serialize()));
         for url in [asked, Url::parse("http://otro.test/x").unwrap()] {
-            let top = rsm_url::Site::from_url(&url);
+            let top = sillar_url::Site::from_url(&url);
             let ctx = CookieContext { url: &url, top_level_site: &top, same_site: SameSiteContext::SameSite, http_api: true, storage_access: false };
             assert_eq!(net.client.cookies().cookie_header(&ctx), None, "{url}");
         }
@@ -2814,7 +2814,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             worker: 0,
             // Sin avisar nunca de lo leido: el navegador deja de leer pronto.
             paced: scenario == "fetch_sin_credito",
-            priority: rsm_protocol::FetchPriority::Auto,
+            priority: sillar_protocol::FetchPriority::Auto,
         };
         send(&message);
         // Dos esperas con el mismo numero a la vez.
@@ -2850,7 +2850,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             // El contexto del hilo: de otro, una pagina oculta no pide nada.
             worker: 1,
             paced: false,
-            priority: rsm_protocol::FetchPriority::Auto,
+            priority: sillar_protocol::FetchPriority::Auto,
         });
     };
     let answer = |event: Item| {
@@ -2876,7 +2876,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
             }
             "fetch_ajena" | "fetch_nav_ajena" => respond("basic", "http://otro.test/x", ""),
             "fetch_nav_url" | "fetch_nav_cabeceras" => respond("default", "http://otro.test/x", ""),
-            "fetch_nav_salto" => respond("opaqueredirect", "", "rsm-parked-999"),
+            "fetch_nav_salto" => respond("opaqueredirect", "", "sillar-parked-999"),
             // Sale cuando su envio ya tiene respuesta (abajo).
             "fetch_nav_envio" => take(9, "POST"),
             "fetch_nav_muere" => std::process::exit(0),
@@ -2891,7 +2891,7 @@ fn hostile_fetch(scenario: &str, port: &str, send: &dyn Fn(&ToBrowser) -> bool, 
                 done();
                 take(9, "GET");
             }
-            _ => respond("opaque", "", "rsm-parked-999"),
+            _ => respond("opaque", "", "sillar-parked-999"),
         }
     };
     while let Some(b) = recv() {
@@ -2947,11 +2947,11 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_SW").unwrap_or_default();
-    let port = std::env::var("RSM_HOSTIL_SW_PORT").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_SW").unwrap_or_default();
+    let port = std::env::var("SILLAR_HOSTIL_SW_PORT").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     if scenario.starts_with("fetch_") {
         hostile_fetch(&scenario, &port, &send, &|| chan.recv().ok());
     }
@@ -3027,7 +3027,7 @@ fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<
         send(&ToBrowser::Fetch {
             page,
             doc,
-            request: request as rsm_protocol::RequestId,
+            request: request as sillar_protocol::RequestId,
             url: format!("http://127.0.0.1:{port}{path}"),
             method: "GET".into(),
             headers: Vec::new(),
@@ -3048,7 +3048,7 @@ fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<
             csp_src: Vec::new(),
             worker,
             paced: false,
-            priority: rsm_protocol::FetchPriority::Auto,
+            priority: sillar_protocol::FetchPriority::Auto,
         });
     };
     open(page, doc, 1, 0, "localhost", "doc-ajeno");
@@ -3095,7 +3095,7 @@ fn hostile_sockets(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<
 #[test]
 fn the_browser_judges_websockets_with_the_policy_of_whoever_opens_them() {
     let (port, served) = server();
-    let env = vec![("RSM_HOSTIL_SW".into(), "websocket".into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
+    let env = vec![("SILLAR_HOSTIL_SW".into(), "websocket".into()), ("SILLAR_HOSTIL_SW_PORT".into(), port.to_string().into())];
     let mut p = config("hostile_sw_entry", Some(ServiceWorkerTimeouts::default()), env);
     let page = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}/sw/ws-doc"));
     let end = Instant::now() + Duration::from_secs(60);
@@ -3117,7 +3117,7 @@ fn the_browser_judges_websockets_with_the_policy_of_whoever_opens_them() {
 /// Carga `path` en un renderer hostil y espera a que lo expulsen (`Ok`) o diga algo (`Err`).
 fn hostile(scenario: &str, path: &str) -> Result<String, String> {
     let (port, served) = server();
-    let env = vec![("RSM_HOSTIL_SW".into(), scenario.into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
+    let env = vec![("SILLAR_HOSTIL_SW".into(), scenario.into()), ("SILLAR_HOSTIL_SW_PORT".into(), port.to_string().into())];
     let timeouts = (scenario != "sin_opcion").then(ServiceWorkerTimeouts::default);
     let mut p = config("hostile_sw_entry", timeouts, env);
     let page = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}{path}"));
@@ -3247,7 +3247,7 @@ fn giving_up_on_a_request_reaches_the_worker() {
 /// la primera linea de la respuesta, y cuantas veces llego al servidor.
 fn lie(scenario: &str) -> (String, usize) {
     let (port, served) = server();
-    let env = vec![("RSM_HOSTIL_SW".into(), scenario.into()), ("RSM_HOSTIL_SW_PORT".into(), port.to_string().into())];
+    let env = vec![("SILLAR_HOSTIL_SW".into(), scenario.into()), ("SILLAR_HOSTIL_SW_PORT".into(), port.to_string().into())];
     let mut p = config("hostile_sw_entry", Some(ServiceWorkerTimeouts::default()), env);
     // Bajo el ambito del registro, para que `claim` la controle.
     let page = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}/sw/aislado"));

@@ -83,7 +83,7 @@ impl Compiler<'_> {
     }
 
     /// Salta (destinos devueltos) si `n` es falso (`when` = false) o verdadero.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn cond_jump(&mut self, n: N, when: bool) -> CResult<Vec<usize>> {
         let m = self.mark();
         let out = match *self.ast.get(n) {
@@ -178,7 +178,7 @@ impl Compiler<'_> {
     }
 
     /// Evalua `n` solo por sus efectos.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn expr_void(&mut self, n: N) -> CResult<()> {
         self.enter()?;
         let m = self.mark();
@@ -523,7 +523,7 @@ impl Compiler<'_> {
         }
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn expr(&mut self, n: N, dst: R) -> CResult<()> {
         self.enter()?;
         let r = self.inferring(n, |c| c.expr_inner(n, dst));
@@ -1424,7 +1424,7 @@ impl Compiler<'_> {
 
     /// Liga `value` al destino `target` (identificador, miembro o patron).
     /// `decl`: tipo de declaracion, o None si es una asignacion.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn bind(&mut self, target: N, value: R, decl: Option<VarKind>) -> CResult<()> {
         let m = self.mark();
         self.at(target);
@@ -1548,7 +1548,7 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn class(&mut self, c: &Class, dst: R, name: Option<Name>) -> CResult<()> {
         let m = self.mark();
         self.enter_scope(c.scope)?;

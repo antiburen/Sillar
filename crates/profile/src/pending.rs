@@ -2,15 +2,15 @@
 //! danado.
 
 use crate::profile;
-use rsm_protocol::wire::{Reader, Wire, Writer};
-use rsm_protocol::wire_struct;
-use rsm_sys::replace::Stored;
+use sillar_protocol::wire::{Reader, Wire, Writer};
+use sillar_protocol::wire_struct;
+use sillar_sys::replace::Stored;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Borrados apuntados por archivo como mucho.
 pub const MAX_NOTES: usize = 10_000;
-const E_NOTES: &[u8] = b"rsmium-borrados-v1";
+const E_NOTES: &[u8] = b"sillar-borrados-v1";
 /// La clase de borrado que vale en todos los almacenes: se pidio borrarlo todo.
 pub const ALL: u8 = 0;
 
@@ -93,9 +93,9 @@ impl Notes {
             self.list.clear();
             self.add(Note { kind: ALL, what: String::new(), since: 0 });
         }
-        let done = rsm_sys::replace::remove(file).is_ok();
+        let done = sillar_sys::replace::remove(file).is_ok();
         if done {
-            rsm_sys::replace::purge(file);
+            sillar_sys::replace::purge(file);
         }
         done
     }
@@ -126,20 +126,20 @@ impl Notes {
         let mut w = Writer::new();
         self.list.put(&mut w);
         if profile::save_file(&self.path, Some(E_NOTES), &w.buf).is_err() {
-            eprintln!("rsmium: borrado sin apuntar");
+            eprintln!("sillar: borrado sin apuntar");
         }
     }
 
     /// Ya estan aplicados.
     pub fn done(self) {
-        let _ = rsm_sys::replace::remove(&self.path);
+        let _ = sillar_sys::replace::remove(&self.path);
     }
 }
 
-/// Lo guardado al lado de `file` mientras no se podia leer ([`rsm_sys::replace::beside`]), y si
+/// Lo guardado al lado de `file` mientras no se podia leer ([`sillar_sys::replace::beside`]), y si
 /// esta ahi sin que se pueda leer tampoco: entonces no se escribe encima.
 pub fn read_beside<T>(file: &Path, entropy: &[u8], decode: impl Fn(&[u8]) -> Option<T>) -> (Option<T>, bool) {
-    let path = rsm_sys::replace::beside(file);
+    let path = sillar_sys::replace::beside(file);
     let value = match profile::read_file(&path, Some(entropy)) {
         Stored::Value(data) => decode(&data),
         Stored::Missing => return (None, false),
@@ -180,10 +180,10 @@ impl Backoff {
 /// Aparta un archivo del perfil que no se entiende, y lo dice (sin la ruta). `false` si no se ha
 /// podido: entonces no se puede escribir encima.
 pub fn set_aside(path: &Path) -> bool {
-    let done = rsm_sys::replace::set_aside(path).is_ok();
+    let done = sillar_sys::replace::set_aside(path).is_ok();
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     let what = if done { "se ha apartado" } else { "no se ha podido apartar" };
-    eprintln!("rsmium: {name} estaba danado y {what}");
+    eprintln!("sillar: {name} estaba danado y {what}");
     done
 }
 

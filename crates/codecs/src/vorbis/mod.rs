@@ -17,7 +17,7 @@ use codebook::{Codebook, take};
 use floor::{Decoded, Floor};
 use mdct::{Block, Mdct};
 use residue::Residue;
-use rsm_arch::simd::Avx2;
+use sillar_arch::simd::Avx2;
 
 /// Canales como mucho.
 pub const MAX_CHANNELS: usize = 8;

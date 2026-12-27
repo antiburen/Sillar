@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub const MAX_ATOMS: usize = 1 << 17;
 /// Bytes de texto que admite la tabla de un hilo.
 pub const MAX_ATOM_BYTES: usize = 8 << 20;
-const OVERFLOW_NAME: &str = "rsm-nombre-descartado";
+const OVERFLOW_NAME: &str = "sillar-nombre-descartado";
 
 /// Nombre internado. No es `Send`: su indice solo vale en el hilo que lo creo.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

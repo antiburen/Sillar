@@ -2,13 +2,13 @@
 //! particion y el origen que fijo el navegador, y las respuestas vuelven troceadas.
 
 use super::{DocContext, NetContext, PageEvent, Processes};
-use rsm_cache::Embedder;
-use rsm_net::isolation::Coep;
-use rsm_protocol::{DocumentId, PageId};
+use sillar_cache::Embedder;
+use sillar_net::isolation::Coep;
+use sillar_protocol::{DocumentId, PageId};
 
 /// Particion y origen de IndexedDB de un documento: la misma particion que `localStorage`
 /// (la de su sitio de nivel superior, o la suya si hay excepcion de cookies de terceros).
-pub(super) fn origin_key(c: &DocContext, net: &NetContext) -> rsm_idb::OriginKey {
+pub(super) fn origin_key(c: &DocContext, net: &NetContext) -> sillar_idb::OriginKey {
     (super::storage_access::storage_partition(c, net), c.origin.serialize())
 }
 
@@ -25,7 +25,7 @@ impl Processes {
         }
         let origin = origin_key(c, &p.net);
         let incognito = p.net.incognito;
-        let client = rsm_idb::Client { host, page, doc, ctx };
+        let client = sillar_idb::Client { host, page, doc, ctx };
         // Lo que ya recogio deja de contar antes de decidir si sus lecturas esperan: en una vuelta
         // del navegador caben muchos trozos.
         self.flush_queues(host);
@@ -54,7 +54,7 @@ impl Processes {
             Coep::RequireCorp => Embedder::RequireCorp,
             Coep::Credentialless => Embedder::Credentialless,
         };
-        if let Err(e) = self.cache.receive(incognito, rsm_idb::Client { host, page, doc, ctx }, &part, data, embedder) {
+        if let Err(e) = self.cache.receive(incognito, sillar_idb::Client { host, page, doc, ctx }, &part, data, embedder) {
             return self.violation(host, e, out);
         }
         self.deliver_cache(out);
@@ -106,7 +106,7 @@ impl Processes {
     }
 
     /// El documento de `c` sigue siendo el de su pagina.
-    fn alive(&self, c: rsm_idb::Client) -> bool {
+    fn alive(&self, c: sillar_idb::Client) -> bool {
         self.pages.get(&c.page).is_some_and(|p| p.host == c.host && p.doc == c.doc)
     }
 
@@ -128,7 +128,7 @@ impl Processes {
     }
 
     /// Descarta lo encolado para los clientes que cumplen `pred`.
-    pub(super) fn forget_storage(&mut self, pred: impl Fn(&rsm_idb::Client) -> bool) {
+    pub(super) fn forget_storage(&mut self, pred: impl Fn(&sillar_idb::Client) -> bool) {
         for (&id, h) in self.hosts.iter_mut() {
             h.storage.forget(&pred);
             self.idb.set_backlog(id, h.storage.idb());
@@ -139,12 +139,12 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_url::{Site, Url};
+    use sillar_url::{Site, Url};
     use std::sync::Arc;
 
     #[test]
     fn partition_follows_local_storage() {
-        let client = rsm_net::Client::new(rsm_net::Config { incognito: true, ..rsm_net::Config::default() }).unwrap();
+        let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..sillar_net::Config::default() }).unwrap();
         let net = NetContext { client, storage: Arc::new(crate::storage::LocalStorage::new()), incognito: true };
         let url = Url::parse("https://widget.example/marco").unwrap();
         let top = Site::from_url(&Url::parse("https://blog.example/").unwrap());
@@ -153,7 +153,7 @@ mod tests {
             top_site: top.clone(),
             top_origin: Url::parse("https://blog.example/").unwrap().origin(),
             url,
-            address_space: rsm_net::AddressSpace::Public,
+            address_space: sillar_net::AddressSpace::Public,
             isolation: Default::default(),
             policy: Default::default(),
             sandbox: 0,

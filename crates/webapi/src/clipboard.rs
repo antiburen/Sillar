@@ -5,19 +5,19 @@
 //! permisos, foco y, para escribir, una pulsacion reciente). Quien decide de verdad es el proceso
 //! navegador, que no se fia de esto y vuelve a comprobarlo; el permiso de lectura lo pide el.
 
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_host::host::{ClipboardData, ClipboardOutcome};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_host::host::{ClipboardData, ClipboardOutcome};
 use std::rc::Rc;
 
 /// Instala `navigator.clipboard` (solo en ventanas y contextos seguros).
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    if !rsm_webapi_core::page::secure_context(cx) {
+    if !sillar_webapi_core::page::secure_context(cx) {
         return Ok(());
     }
-    let init = rt.eval_internal(include_str!("clipboard.js"), "rsm:clipboard").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("clipboard.js"), "sillar:clipboard").map_err(|e| cx.jerr(e))?;
     let natives = rt.object();
     let keep = rt.root(natives);
     native(cx, rt, natives, "check", 1, check)?;
@@ -26,10 +26,10 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     // El saneado analiza HTML que no pone la pagina en ningun sumidero: sin Trusted Types.
     native(cx, rt, natives, "parse", 1, |cx, rt, call| {
         let html = arg_str(cx, rt, call, 0)?;
-        let doc = rsm_webapi_dom::markup::parse_from_string(cx, rt, &html, "text/html")?;
+        let doc = sillar_webapi_dom::markup::parse_from_string(cx, rt, &html, "text/html")?;
         cx.wrap(rt, doc)
     })?;
-    let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
+    let [later, ran] = sillar_webapi_core::deferred::helpers(cx, rt);
     let reply = call(cx, rt, init, Value::UNDEFINED, &[natives, later, ran])?;
     cx.set_misc(rt, "clipReply", reply);
     drop(keep);
@@ -42,22 +42,22 @@ pub(crate) fn native(
     obj: Value,
     name: &str,
     arity: u32,
-    f: impl Fn(&Cx, &mut Runtime, &CallInfo) -> rsm_js::HostResult + 'static,
+    f: impl Fn(&Cx, &mut Runtime, &CallInfo) -> sillar_js::HostResult + 'static,
 ) -> Res<()> {
     let c = cx.clone();
     let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-    rsm_webapi_core::bind::define_native(cx, rt, obj, name, v, false)
+    sillar_webapi_core::bind::define_native(cx, rt, obj, name, v, false)
 }
 
 /// Lo que impide `navigator.clipboard`: 0 nada, 1 la politica de permisos, 2 el foco, 3 (al
 /// escribir) no hay una pulsacion reciente.
-fn check(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {
+fn check(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> sillar_js::HostResult {
     let writing = to_bool(rt, call.arg(0));
     let code = if !cx.host().clipboard_allowed(writing) {
         1
     } else if !cx.host().has_focus() {
         2
-    } else if writing && !rsm_webapi_core::page::transient_activation(cx) {
+    } else if writing && !sillar_webapi_core::page::transient_activation(cx) {
         3
     } else {
         0
@@ -69,7 +69,7 @@ fn optional(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
     if v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
-fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {
+fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> sillar_js::HostResult {
     let id = to_u32(cx, rt, call.arg(0))?;
     let text = optional(cx, rt, call.arg(1))?;
     let html = optional(cx, rt, call.arg(2))?;
@@ -77,7 +77,7 @@ fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {
     boolean(cx.host().clipboard_write(id, ClipboardData { text, html, png }))
 }
 
-fn read(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> rsm_js::HostResult {
+fn read(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> sillar_js::HostResult {
     let id = to_u32(cx, rt, call.arg(0))?;
     let image = to_bool(rt, call.arg(1));
     boolean(cx.host().clipboard_read(id, image))
@@ -115,11 +115,11 @@ pub(crate) fn reply(cx: &Cx, rt: &mut Runtime, id: u32, outcome: ClipboardOutcom
 /// Un `copy`, `cut` o `paste` de confianza en `target` (sin el, el `<body>`). `data` es lo que
 /// lleva el portapapeles al pegar. Devuelve si un oyente cancelo la accion por defecto y, en
 /// `copy` y `cut` cancelados, lo que puso en `clipboardData`.
-pub(crate) fn event(cx: &Cx, rt: &mut Runtime, target: Option<rsm_dom::NodeId>, kind: &str, data: &ClipboardData) -> Res<(bool, ClipboardData)> {
+pub(crate) fn event(cx: &Cx, rt: &mut Runtime, target: Option<sillar_dom::NodeId>, kind: &str, data: &ClipboardData) -> Res<(bool, ClipboardData)> {
     let paste = kind == "paste";
     let node = {
         let d = cx.doc();
-        target.filter(|&n| d.element(n).is_some()).or_else(|| rsm_webapi_core::document::body_of(&d, d.root())).or_else(|| d.document_element())
+        target.filter(|&n| d.element(n).is_some()).or_else(|| sillar_webapi_core::document::body_of(&d, d.root())).or_else(|| d.document_element())
     };
     let (tv, tgt) = match node {
         Some(n) => (cx.wrap(rt, n)?, Tgt::Node(n)),

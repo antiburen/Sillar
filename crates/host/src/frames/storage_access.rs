@@ -10,9 +10,9 @@
 use crate::frames::farewell::Agenda;
 use crate::host::{DocContext, NetContext, PageEvent, PageState, Processes};
 use crate::storage_events::{Writer, is_write};
-use rsm_net::cookies::{CookieContext, CookieJar, SameSiteContext, SiteRule};
-use rsm_protocol::{DocumentId, PageId, RequestId, ToRenderer, limits, sandbox};
-use rsm_url::{Origin, Site, Url};
+use sillar_net::cookies::{CookieContext, CookieJar, SameSiteContext, SiteRule};
+use sillar_protocol::{DocumentId, PageId, RequestId, ToRenderer, limits, sandbox};
+use sillar_url::{Origin, Site, Url};
 
 /// Peticiones con `keepalive` de un documento retirado, y sus cuerpos en total (los topes del
 /// estandar).
@@ -98,7 +98,7 @@ pub(crate) fn retire(p: &mut PageState, cross: bool, csp: Vec<String>, window: s
 
 /// Escritura del documento retirado `doc` de `p` desde el renderer `host`. Lo demas, o fuera de
 /// plazo o de presupuesto, se ignora.
-pub(crate) fn retired_write(p: &mut PageState, host: u32, doc: DocumentId, m: &rsm_protocol::ToBrowser) -> Option<Writer> {
+pub(crate) fn retired_write(p: &mut PageState, host: u32, doc: DocumentId, m: &sillar_protocol::ToBrowser) -> Option<Writer> {
     write(p.retired.as_mut()?, &p.net, host, doc, m)
 }
 
@@ -143,7 +143,7 @@ impl ClosedPages {
     }
 
     /// Escritura de la pagina cerrada `page` (ver [`retired_write`]).
-    pub(crate) fn write(&mut self, host: u32, page: PageId, doc: DocumentId, m: &rsm_protocol::ToBrowser) -> Option<Writer> {
+    pub(crate) fn write(&mut self, host: u32, page: PageId, doc: DocumentId, m: &sillar_protocol::ToBrowser) -> Option<Writer> {
         let (net, r) = self.get(host, page)?;
         write(r, net, host, doc, m)
     }
@@ -151,8 +151,8 @@ impl ClosedPages {
 
 /// Aplica la escritura `m` del documento retirado, salvo las de almacenamiento: esas se devuelven
 /// a quien las reparte entre procesos.
-fn write(r: &mut Retired, net: &NetContext, host: u32, doc: DocumentId, m: &rsm_protocol::ToBrowser) -> Option<Writer> {
-    use rsm_protocol::ToBrowser as B;
+fn write(r: &mut Retired, net: &NetContext, host: u32, doc: DocumentId, m: &sillar_protocol::ToBrowser) -> Option<Writer> {
+    use sillar_protocol::ToBrowser as B;
     if r.doc != doc || r.host != host || r.left == 0 || std::time::Instant::now() >= r.until {
         return None;
     }

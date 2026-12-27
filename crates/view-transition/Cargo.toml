@@ -1,5 +1,5 @@
 [package]
-name = "rsm-view-transition"
+name = "sillar-view-transition"
 description = "Transiciones de vista del mismo documento: que se captura, la hoja que las anima y como se componen"
 version.workspace = true
 edition.workspace = true
@@ -7,12 +7,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-css-syntax.workspace = true
-rsm-dom.workspace = true
-rsm-gfx.workspace = true
-rsm-layout.workspace = true
-rsm-webapi-host.workspace = true
+sillar-css.workspace = true
+sillar-css-syntax.workspace = true
+sillar-dom.workspace = true
+sillar-gfx.workspace = true
+sillar-layout.workspace = true
+sillar-webapi-host.workspace = true
 
 [lints]
 workspace = true

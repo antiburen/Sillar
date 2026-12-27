@@ -1,5 +1,5 @@
 [package]
-name = "rsm-sys-ffi"
+name = "sillar-sys-ffi"
 description = "La FFI cruda que comparten los crates que hablan con Windows: kernel32, COM y la carga de DLL (uno de los crates con unsafe)"
 version.workspace = true
 edition.workspace = true

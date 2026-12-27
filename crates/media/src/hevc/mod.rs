@@ -39,7 +39,7 @@ pub struct VuiColor {
 
 impl VuiColor {
     /// Matriz de YUV a RGB que componer (0 BT.601, 1 BT.709, 2 BT.2020, como
-    /// `rsm_protocol::gpu::FromGpu::VideoFrame`) para una imagen de `height` lineas visibles. Sin
+    /// `sillar_protocol::gpu::FromGpu::VideoFrame`) para una imagen de `height` lineas visibles. Sin
     /// matriz, o con una que no se compone (GBR, YCgCo...), la de siempre: BT.709 en alta
     /// definicion y BT.601 si no (como Chrome).
     pub fn matrix(&self, height: u32) -> u8 {

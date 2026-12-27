@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-canvas"
+name = "sillar-webapi-canvas"
 description = "Lienzo 2D para scripts: contexto 2D, Path2D, gradientes, patrones, OffscreenCanvas y createImageBitmap"
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-js.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-css.workspace = true
+sillar-js.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

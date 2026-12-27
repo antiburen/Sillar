@@ -11,12 +11,12 @@
 
 use crate::page_copy::Surface;
 use crate::renderer::Wake;
-use rsm_engine::compose::{Composer, Frame, ScrollOrder};
-use rsm_gfx::idle::Paints;
-use rsm_gfx::{IRect, Part};
-use rsm_protocol::{ConsoleLevel, DocumentId, InputEvent, PageId, Rect, SurfaceLayout, ToBrowser, ToRenderer};
-use rsm_sys::ipc::{Channel, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::wait;
+use sillar_engine::compose::{Composer, Frame, ScrollOrder};
+use sillar_gfx::idle::Paints;
+use sillar_gfx::{IRect, Part};
+use sillar_protocol::{ConsoleLevel, DocumentId, InputEvent, PageId, Rect, SurfaceLayout, ToBrowser, ToRenderer};
+use sillar_sys::ipc::{Channel, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::wait;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -73,15 +73,15 @@ struct View {
     /// Fotograma de la pagina recibido y aun sin mostrar.
     unseen: bool,
     /// Videos ya comunicados al navegador.
-    videos: Vec<rsm_engine::VideoLayer>,
+    videos: Vec<sillar_engine::VideoLayer>,
     /// Lienzos WebGL que el navegador compone, como `videos`.
-    gl: Vec<rsm_engine::GlPlace>,
+    gl: Vec<sillar_engine::GlPlace>,
     /// Posicion ya comunicada a la pagina.
     told: ((f32, f32), u32),
     /// Mensajes que esperan a que lo grabado este pintado.
     after: Vec<ToBrowser>,
     /// Donde estan los marcos del documento segun lo ultimo que se dijo al navegador.
-    placed: Vec<rsm_engine::compose::PlacedFrame>,
+    placed: Vec<sillar_engine::compose::PlacedFrame>,
     /// Fotogramas desde el ultimo resumen: duraciones, e inicio del ultimo para medir huecos.
     times: Vec<f32>,
     gaps: Vec<f32>,
@@ -93,7 +93,7 @@ pub struct Compositor {
     chan: Arc<Channel>,
     main: wait::Sender<Wake>,
     positions: Positions,
-    raster: rsm_gfx::Renderer,
+    raster: sillar_gfx::Renderer,
     views: HashMap<PageId, View>,
 }
 
@@ -102,9 +102,9 @@ pub fn spawn(chan: Arc<Channel>, main: wait::Sender<Wake>) -> std::io::Result<(S
     let (tx, rx) = channel();
     let positions = Positions::default();
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
-    let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads, ..Default::default() }, 4 << 20, 1 << 20);
+    let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads, ..Default::default() }, 4 << 20, 1 << 20);
     let mut c = Compositor { chan, main, positions: positions.clone(), raster, views: HashMap::new() };
-    std::thread::Builder::new().name("rsm-compositor".into()).spawn(move || c.run(&rx))?;
+    std::thread::Builder::new().name("sillar-compositor".into()).spawn(move || c.run(&rx))?;
     Ok((tx, positions))
 }
 
@@ -313,7 +313,7 @@ impl Compositor {
             let placed = v.composer.frames();
             if placed != v.placed {
                 let rect = |r: &IRect| Rect::new(r.x, r.y, r.w.max(0), r.h.max(0));
-                let frames = placed.iter().take(rsm_protocol::limits::MAX_FRAMES_PER_DOCUMENT).map(|f| rsm_protocol::FramePlacement {
+                let frames = placed.iter().take(sillar_protocol::limits::MAX_FRAMES_PER_DOCUMENT).map(|f| sillar_protocol::FramePlacement {
                     frame: f.key,
                     rect: rect(&f.rect),
                     clip: rect(&f.clip),
@@ -346,12 +346,12 @@ impl Compositor {
                         && let ToBrowser::FrameReady { surface, .. } = &*m
                     {
                         let r = |r: IRect| Rect::new(r.x, r.y, r.w, r.h);
-                        let list = videos.iter().take(16).map(|l| rsm_protocol::VideoRect { player: l.player, dest: r(l.dest), area: r(l.area) }).collect();
+                        let list = videos.iter().take(16).map(|l| sillar_protocol::VideoRect { player: l.player, dest: r(l.dest), area: r(l.area) }).collect();
                         // Cada lienzo encima de los videos que tiene debajo, de los que van en la lista.
                         let gl_list = gl
                             .iter()
                             .take(16)
-                            .map(|l| rsm_protocol::GlRect { ctx: l.ctx, dest: r(l.dest), area: r(l.area), backdrop: l.backdrop, after: l.after.min(16) })
+                            .map(|l| sillar_protocol::GlRect { ctx: l.ctx, dest: r(l.dest), area: r(l.area), backdrop: l.backdrop, after: l.after.min(16) })
                             .collect();
                         let _ = self.chan.send(&ToBrowser::VideoLayers { page, surface: *surface, videos: list, gl: gl_list }.encode());
                         v.videos = videos;
@@ -365,7 +365,7 @@ impl Compositor {
                     }
                     let more = v.composer.gliding();
                     if let Some(text) = v.measure(now, more) {
-                        let m = ToBrowser::Console { page, doc: v.doc, level: ConsoleLevel::Debug, message: text, source: "rsm:tiempos".into(), line: 0 };
+                        let m = ToBrowser::Console { page, doc: v.doc, level: ConsoleLevel::Debug, message: text, source: "sillar:tiempos".into(), line: 0 };
                         let _ = self.chan.send(&m.encode());
                     }
                 }
@@ -429,7 +429,7 @@ enum Painted {
 }
 
 /// Pinta lo que cambio en la copia local y lo lleva a un buffer libre de la superficie.
-fn paint(raster: &rsm_gfx::Renderer, page: PageId, v: &mut View, now: Instant) -> Painted {
+fn paint(raster: &sillar_gfx::Renderer, page: PageId, v: &mut View, now: Instant) -> Painted {
     let (w, h) = (v.width, v.height);
     let Some(s) = v.surface.as_mut().filter(|s| s.layout.width == w && s.layout.height == h) else { return Painted::Blocked };
     if v.composer.size() != Some((w, h)) {
@@ -514,12 +514,12 @@ mod tests {
     fn a_paint_that_finds_nothing_keeps_the_copy_for_a_while() {
         let (chan, _browser) = Channel::pair().unwrap();
         let (main, _woken) = wait::channel();
-        let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
+        let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
         let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
         c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true, background: false }));
         let layout = SurfaceLayout::new(100, 100).unwrap();
         c.views.get_mut(&1).unwrap().surface = Some(Surface::new(1, SharedMemory::create(layout.total_len()).unwrap(), layout));
-        let list = Arc::new(rsm_gfx::DisplayList::default());
+        let list = Arc::new(sillar_gfx::DisplayList::default());
         let commit = |c: &mut Compositor| {
             let frame = Some(Arc::new(Frame::still(list.clone(), 100, 100)));
             c.handle(Msg::Commit { page: 1, doc: 0, frame, order: None });
@@ -546,11 +546,11 @@ mod tests {
     fn wheel_for_another_document_is_dropped() {
         let (chan, _browser) = Channel::pair().unwrap();
         let (main, woken) = wait::channel();
-        let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
+        let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
         let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
         let (url, status_text, content_type) = ("https://a.example/".into(), "OK".into(), "text/html".into());
-        let kind = rsm_protocol::ResponseKind::Basic;
-        let head = rsm_protocol::ResponseHead { url, status: 200, status_text, content_type, headers: Vec::new(), kind, redirected: false };
+        let kind = sillar_protocol::ResponseKind::Basic;
+        let head = sillar_protocol::ResponseHead { url, status: 200, status_text, content_type, headers: Vec::new(), kind, redirected: false };
         c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 10, height: 10, scale: 1.0, zoom: 1.0, visible: true, background: false }));
         c.handle(Msg::Browser(ToRenderer::LoadDocument { page: 1, doc: 2, response: head, secure_context: true }));
         let event = InputEvent::Wheel { x: 1, y: 1, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() };

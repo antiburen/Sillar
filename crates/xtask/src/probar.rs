@@ -251,19 +251,19 @@ pub fn suites(raiz: &Path, solo: Option<&str>, salida: Option<&str>, exigir: boo
 
 /// Lo que se ejecuta con el recolector en cada punto seguro: que y los argumentos de `cargo test`.
 const EN_ESTRES: [(&str, &[&str]); 4] = [
-    ("rsm-js", &["-p", "rsm-js"]),
-    ("la recoleccion de rsm-webapi", &["-p", "rsm-webapi", "--test", "gc"]),
-    ("las clases al azar de rsm-webapi", &["-p", "rsm-webapi", "--test", "dom", CLASES_AL_AZAR]),
-    // Marca con el mismo recolector (ver `rsm_js::Embedder`).
-    ("WebAssembly", &["-p", "rsm-webapi", "--test", "wasm", "--test", "wasm_gc"]),
+    ("sillar-js", &["-p", "sillar-js"]),
+    ("la recoleccion de sillar-webapi", &["-p", "sillar-webapi", "--test", "gc"]),
+    ("las clases al azar de sillar-webapi", &["-p", "sillar-webapi", "--test", "dom", CLASES_AL_AZAR]),
+    // Marca con el mismo recolector (ver `sillar_js::Embedder`).
+    ("WebAssembly", &["-p", "sillar-webapi", "--test", "wasm", "--test", "wasm_gc"]),
 ];
 const CLASES_AL_AZAR: &str = "consultas_por_clase_tras_cambios_al_azar";
 
-/// El recolector en cada punto seguro (`RSM_JS_ESTRES`): un objeto que no se marca o una barrera que
+/// El recolector en cada punto seguro (`SILLAR_JS_ESTRES`): un objeto que no se marca o una barrera que
 /// falta fallan siempre, no solo cuando una recoleccion cae justo ahi. Es lento, por eso es parte
 /// aparte (un trabajo paralelo del nocturno) y no va en `completo`.
 pub fn estres(raiz: &Path, op: &Opciones) -> Veredicto {
-    let op = Opciones { entorno: vec![("RSM_JS_ESTRES", "1")], ..op.clone() };
+    let op = Opciones { entorno: vec![("SILLAR_JS_ESTRES", "1")], ..op.clone() };
     EN_ESTRES.iter().fold(Veredicto::Bien, |peor, (que, args)| {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
         peor.max(ejecucion::probar(raiz, &format!("{que} con el recolector en cada punto seguro"), &args, None, false, &op))
@@ -291,7 +291,9 @@ mod pruebas {
             normales: Default::default(),
             lib: true,
         };
-        for x in [c("rsm-a", "crates/a", &[]), c("rsm-b", "crates/b", &["rsm-a"]), c("rsm-c", "crates/c", &["rsm-b"]), c("rsm-d", "crates/d", &[])] {
+        for x in
+            [c("sillar-a", "crates/a", &[]), c("sillar-b", "crates/b", &["sillar-a"]), c("sillar-c", "crates/c", &["sillar-b"]), c("sillar-d", "crates/d", &[])]
+        {
             g.crates.insert(x.nombre.clone(), x);
         }
         g
@@ -304,8 +306,8 @@ mod pruebas {
     #[test]
     fn alcance_de_cada_ruta() {
         let g = grafo();
-        assert_eq!(alcance(&g, "crates/b/src/lib.rs"), Alcance::Crate("rsm-b".into()));
-        assert_eq!(alcance(&g, "crates/b/tests/data/x.bin"), Alcance::Crate("rsm-b".into()));
+        assert_eq!(alcance(&g, "crates/b/src/lib.rs"), Alcance::Crate("sillar-b".into()));
+        assert_eq!(alcance(&g, "crates/b/tests/data/x.bin"), Alcance::Crate("sillar-b".into()));
         assert_eq!(alcance(&g, "crates/b/README.md"), Alcance::Nada);
         assert_eq!(alcance(&g, "docs/estado/js.md"), Alcance::Nada);
         assert_eq!(alcance(&g, ".github/workflows/ci.yml"), Alcance::Nada);
@@ -320,9 +322,9 @@ mod pruebas {
     fn dependientes_transitivos() {
         let g = grafo();
         let (c, _) = afectados(&g, &["crates/a/src/x.rs".into()]);
-        assert_eq!(lista(c), Some(vec!["rsm-a".into(), "rsm-b".into(), "rsm-c".into()]));
+        assert_eq!(lista(c), Some(vec!["sillar-a".into(), "sillar-b".into(), "sillar-c".into()]));
         let (c, _) = afectados(&g, &["crates/c/src/x.rs".into(), "crates/d/tests/t.rs".into()]);
-        assert_eq!(lista(c), Some(vec!["rsm-c".into(), "rsm-d".into()]));
+        assert_eq!(lista(c), Some(vec!["sillar-c".into(), "sillar-d".into()]));
         let (c, _) = afectados(&g, &["docs/ARCHITECTURE.md".into()]);
         assert_eq!(lista(c), Some(vec![]));
         let (c, m) = afectados(&g, &["crates/a/src/x.rs".into(), "Cargo.toml".into()]);
@@ -342,16 +344,16 @@ mod pruebas {
 
     #[test]
     fn grafo_real_del_workspace() {
-        // El workspace de verdad: rsm-dom lo usan, entre otros, html, css y el navegador.
+        // El workspace de verdad: sillar-dom lo usan, entre otros, html, css y el navegador.
         let g = Grafo::leer(&proceso::raiz()).unwrap();
         let (c, _) = afectados(&g, &["crates/dom/src/lib.rs".into()]);
         let c = c.unwrap();
-        for n in ["rsm-dom", "rsm-html", "rsm-css", "rsm-layout", "rsm-webapi", "rsm-engine", "rsmium"] {
+        for n in ["sillar-dom", "sillar-html", "sillar-css", "sillar-layout", "sillar-webapi", "sillar-engine", "sillar"] {
             assert!(c.contains(n), "falta {n} en {c:?}");
         }
-        assert!(!c.contains("rsm-js") && !c.contains("rsm-sys"));
+        assert!(!c.contains("sillar-js") && !c.contains("sillar-sys"));
         let (c, _) = afectados(&g, &["crates/browser/src/main.rs".into()]);
-        assert_eq!(lista(c), Some(vec!["rsmium".into()]));
+        assert_eq!(lista(c), Some(vec!["sillar".into()]));
     }
 
     #[test]
@@ -374,8 +376,8 @@ mod pruebas {
 
     #[test]
     fn formato_de_humo() {
-        let h = leer_humo("# comentario\n-p rsm-protocol --lib\n\n-p rsmium --test processes  # proceso real\n");
-        assert_eq!(h, [vec!["-p", "rsm-protocol", "--lib"], vec!["-p", "rsmium", "--test", "processes"]]);
+        let h = leer_humo("# comentario\n-p sillar-protocol --lib\n\n-p sillar --test processes  # proceso real\n");
+        assert_eq!(h, [vec!["-p", "sillar-protocol", "--lib"], vec!["-p", "sillar", "--test", "processes"]]);
     }
 
     #[test]

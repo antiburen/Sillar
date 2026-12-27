@@ -4,11 +4,11 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ErrorKind, LinearBytes, Value};
+use sillar_js::{ErrorKind, LinearBytes, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-fn global_buffer(rt: &mut rsm_js::Runtime, data: impl Into<LinearBytes>) -> Value {
+fn global_buffer(rt: &mut sillar_js::Runtime, data: impl Into<LinearBytes>) -> Value {
     let b = rt.wasm_memory_buffer(data).expect("buffer");
     let g = rt.global_object();
     rt.set_property(g, "mem", b).expect("global");
@@ -117,7 +117,7 @@ fn no_cuenta_en_el_monton_de_js_y_sobrevive_al_recolector() {
 #[test]
 fn poll_interrupt_termina_el_script() {
     let mut rt = runtime();
-    // En la pasada con estres (`RSM_JS_ESTRES`) la recoleccion completa hace que el primer paso
+    // En la pasada con estres (`SILLAR_JS_ESTRES`) la recoleccion completa hace que el primer paso
     // ya mire la interrupcion, antes de llegar al anfitrion, que es quien la consulta aqui.
     rt.set_gc_stress(false);
     let polls = Rc::new(RefCell::new(0u32));

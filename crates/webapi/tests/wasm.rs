@@ -48,7 +48,7 @@ const NEST: &str = r#"(module
   (func (export "trap") unreachable)
   (func (export "spin") (loop $l (br $l))))"#;
 
-fn win() -> rsm_webapi::Window {
+fn win() -> sillar_webapi::Window {
     window().0
 }
 
@@ -173,7 +173,8 @@ fn trampa_dentro_de_una_importacion_anidada_y_excepcion_de_js() {
 
 #[test]
 fn interrupcion_con_la_memoria_prestada() {
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), task_time_limit: std::time::Duration::from_millis(200), ..Default::default() };
+    let opts =
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), task_time_limit: std::time::Duration::from_millis(200), ..Default::default() };
     let (mut w, _) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     js(
         &mut w,
@@ -229,13 +230,13 @@ fn la_memoria_de_wasm_no_se_transfiere() {
 
 #[test]
 fn csp_sin_wasm_unsafe_eval() {
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self'".into()], ..Default::default() };
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self'".into()], ..Default::default() };
     let (mut w, _) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     let src = format!("try {{ new WebAssembly.Module({}); 'si' }} catch (e) {{ e.name }}", bytes(ADD));
     assert_eq!(js(&mut w, &src), "CompileError");
     assert_eq!(js(&mut w, &format!("WebAssembly.validate({})", bytes(ADD))), "true");
     let opts =
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self' 'wasm-unsafe-eval'".into()], ..Default::default() };
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self' 'wasm-unsafe-eval'".into()], ..Default::default() };
     let (mut w, _) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     assert_eq!(js(&mut w, &src), "si");
 }
@@ -318,8 +319,8 @@ fn tambien_en_los_workers() {
     assert_eq!(js(&mut w, "log[0]"), "function:42");
 }
 
-fn win_csp(csp: &str) -> rsm_webapi::Window {
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec![csp.into()], ..Default::default() };
+fn win_csp(csp: &str) -> sillar_webapi::Window {
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec![csp.into()], ..Default::default() };
     window_with("<!DOCTYPE html><html><body></body></html>", opts).0
 }
 
@@ -359,7 +360,7 @@ fn instanciar_un_modulo_ya_compilado_bajo_csp() {
 
 #[test]
 fn csp_en_los_workers() {
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self' blob:".into()], ..Default::default() };
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), csp: vec!["script-src 'self' blob:".into()], ..Default::default() };
     let (mut w, sh) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     js(
         &mut w,
@@ -573,9 +574,9 @@ fn excepciones_con_etiquetas_de_js() {
 fn las_nativas_rechazan_asas_no_expuestas() {
     // Las nativas se llaman directamente, sin `wasm.js`: con asas de objetos que existen en el almacen pero
     // que JS no ha recibido, con asas de otro tipo y con asas que no son enteros exactos.
-    rsm_webapi::wasm_keep_natives_for_tests();
+    sillar_webapi::wasm_keep_natives_for_tests();
     let mut w = win();
-    let n = rsm_webapi::wasm_natives_for_tests(w.runtime()).expect("nativas");
+    let n = sillar_webapi::wasm_natives_for_tests(w.runtime()).expect("nativas");
     let g = w.runtime().global_object();
     w.runtime().set_property(g, "N", n).expect("N");
     check(

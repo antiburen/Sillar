@@ -6,13 +6,13 @@
 use super::Painter;
 use crate::display::Recorder;
 use crate::util;
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_dom::NodeId;
-use rsm_gfx::{BlendMode, Color, Filter, GlyphInstance, Path, Point, Rect, Stroke, Transform};
-use rsm_layout::{PaintItem, Part};
-use rsm_text::font::OutlineSink;
-use rsm_text::{Font, ShapedRun, Synthesis};
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_dom::NodeId;
+use sillar_gfx::{BlendMode, Color, Filter, GlyphInstance, Path, Point, Rect, Stroke, Transform};
+use sillar_layout::{PaintItem, Part};
+use sillar_text::font::OutlineSink;
+use sillar_text::{Font, ShapedRun, Synthesis};
 use std::rc::Rc;
 
 /// Linea de decoracion que llega a un texto desde un ancestro.
@@ -134,7 +134,7 @@ impl Painter<'_> {
         let visited = element.and_then(|n| self.visited(n));
         let fill = &st.text.webkit_text_fill_color;
         let mut color = util::color(st.resolve_color(fill));
-        if let Some(v) = visited.filter(|_| *fill == rsm_css::Color::Current) {
+        if let Some(v) = visited.filter(|_| *fill == sillar_css::Color::Current) {
             color = util::color(v.color);
         }
         let font = &run.font.font;
@@ -206,7 +206,7 @@ impl Painter<'_> {
         let again = (!marked.is_empty()).then(|| glyphs.clone());
         self.rec.glyphs(font, size, synth, color, glyphs, ink);
         for (q, m) in marked {
-            self.rec.push_clip(q, rsm_gfx::Radii::default());
+            self.rec.push_clip(q, sillar_gfx::Radii::default());
             if let (Some(c), Some(glyphs)) = (m.color, &again) {
                 self.rec.glyphs(font, size, synth, c, glyphs.clone(), ink);
             }
@@ -238,7 +238,7 @@ impl Painter<'_> {
 
     /// Las marcas de `text-emphasis`, a media altura de la letra, sobre o bajo cada centro.
     fn emphasis(&mut self, mark: char, st: &ComputedStyle, centers: &[f32], (baseline, ascent, descent): (f32, f32, f32)) {
-        let mut style = rsm_layout::text_style(&st.font, None);
+        let mut style = sillar_layout::text_style(&st.font, None);
         style.size /= 2.0;
         let shaper = self.v.shared.shaper();
         let (_, runs) = shaper.shape_paragraph(mark.encode_utf8(&mut [0; 4]), &style, None);
@@ -279,7 +279,7 @@ impl Painter<'_> {
                     p.quad_to(x + step / 2.0, mid + if up { -amp } else { amp * 3.0 }, x + step, mid + amp);
                     (x, up) = (x + step, !up);
                 }
-                self.rec.push_clip(r.inflate(0.0, amp * 3.0), rsm_gfx::Radii::default());
+                self.rec.push_clip(r.inflate(0.0, amp * 3.0), sillar_gfx::Radii::default());
                 self.rec.stroke_path(p, Stroke { width: r.h, ..Default::default() }, c);
                 self.rec.pop();
             }
@@ -292,7 +292,7 @@ impl Painter<'_> {
             return;
         }
         let shaper = self.v.shared.shaper();
-        let style = rsm_layout::text_style(&st.font, None);
+        let style = sillar_layout::text_style(&st.font, None);
         let ascent = shaper.metrics(&style).ascent.round();
         let color = util::color(st.resolve_color(&st.text.color));
         let text = if hyphen { shaper.hyphen(&style) } else { "\u{2026}" };
@@ -309,9 +309,9 @@ impl Painter<'_> {
         let Some(run) = self.v.layout.glyph_run(i) else { return };
         let f = &run.font.font;
         let k = run.font.size * self.s / f32::from(f.units_per_em().max(1));
-        let skew = if run.font.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+        let skew = if run.font.synthesis.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
         for g in &run.glyphs {
-            for dx in rsm_text::synthetic_bold_offsets(run.font.synthesis.bold, run.font.size * self.s) {
+            for dx in sillar_text::synthetic_bold_offsets(run.font.synthesis.bold, run.font.size * self.s) {
                 let m = Transform::new(k, 0.0, skew * k, -k, g.x * self.s + dx, g.y * self.s);
                 f.outline(g.id, &mut PathSink { out, m });
             }
@@ -320,11 +320,11 @@ impl Painter<'_> {
 }
 
 /// Los contornos de unas letras ya colocadas en pixeles fisicos.
-fn glyph_outlines(font: &rsm_layout::FontRef, glyphs: &[GlyphInstance], size: f32) -> Path {
+fn glyph_outlines(font: &sillar_layout::FontRef, glyphs: &[GlyphInstance], size: f32) -> Path {
     let mut out = Path::new();
     let f = &font.font;
     let k = size / f32::from(f.units_per_em().max(1));
-    let skew = if font.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+    let skew = if font.synthesis.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
     for g in glyphs {
         f.outline(g.id, &mut PathSink { out: &mut out, m: Transform::new(k, 0.0, skew * k, -k, g.x, g.y) });
     }

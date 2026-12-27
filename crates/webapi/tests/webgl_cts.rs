@@ -8,7 +8,7 @@ mod common;
 mod cts_comun;
 use common::*;
 use cts_comun::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 
 use std::path::Path;
@@ -68,7 +68,7 @@ fn run_file(root: &Path, rel: &str) -> (u32, u32, bool, String) {
         None => format!("{hook}{html}"),
     };
     let shared = Rc::new(Shared { webgl: Cell::new(true), webgl2: Cell::new(true), seed: Cell::new(7), ..Default::default() });
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str(&html);
     parser.finish();
     let opts = WindowOptions { url: format!("{ORIGIN}/{rel}"), task_time_limit: Duration::from_secs(300), canvas_noise: false, ..Default::default() };
@@ -80,7 +80,7 @@ fn run_file(root: &Path, rel: &str) -> (u32, u32, bool, String) {
             None => break,
         };
         match ev {
-            rsm_html::ParseEvent::Script(n) => {
+            sillar_html::ParseEvent::Script(n) => {
                 if w.parser_script(n) == ScriptOutcome::Blocking {
                     serve(&mut w, &shared, root, &mut served);
                     // Los scripts grandes se compilan en otro hilo: se espera a que esten listos.
@@ -95,7 +95,7 @@ fn run_file(root: &Path, rel: &str) -> (u32, u32, bool, String) {
                     p.script_finished();
                 }
             }
-            rsm_html::ParseEvent::Done | rsm_html::ParseEvent::NeedInput => break,
+            sillar_html::ParseEvent::Done | sillar_html::ParseEvent::NeedInput => break,
             _ => {}
         }
     }

@@ -1,8 +1,8 @@
 //! Correr codigo en un worker dedicado, de modulo, compartido o de servicio y traer lo que da.
 
 use super::*;
-use rsm_idb::tlv::{Item, frame};
-use rsm_webapi::*;
+use sillar_idb::tlv::{Item, frame};
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -72,7 +72,7 @@ pub fn in_thread(kind: Thread, before: &str, code: &str) -> String {
             let version = || Item::List(vec![Item::Num(1.0), Item::str(url), Item::Num(0.0)]);
             let registration = Item::List(vec![Item::Num(1.0), Item::str("https://example.test/dir/"), Item::Num(0.0), Item::Null, Item::Null, version()]);
             let mut start = Vec::new();
-            // `rsm_sw::op::START`.
+            // `sillar_sw::op::START`.
             frame(&Item::List(vec![Item::Num(370.0), registration, version()]), &mut start);
             w.start_service_worker(url, false, start);
         }

@@ -6,13 +6,13 @@
 mod common;
 
 use common::PdfWriter;
-use rsm_pdf::render::{self, AREA_PER_STEP};
-use rsm_pdf::{Document, Error, Limits, NoFonts, Rendered};
+use sillar_pdf::render::{self, AREA_PER_STEP};
+use sillar_pdf::{Document, Error, Limits, NoFonts, Rendered};
 
 const BUDGET: Error = Error::Limit("trabajo de la pagina");
 
 fn z(data: &[u8]) -> Vec<u8> {
-    rsm_codec::deflate::zlib_compress(data)
+    sillar_codec::deflate::zlib_compress(data)
 }
 
 /// Documento de una pagina con `content`, recursos `res` y streams extra (desde el 10).
@@ -47,7 +47,7 @@ fn steps(content: &str, res: &str, objs: &[(u32, String)], streams: &[(u32, Stri
 
 #[test]
 fn content_tokens_and_operators_are_charged() {
-    assert_eq!(rsm_pdf::content::TOKEN_STEPS, 12);
+    assert_eq!(sillar_pdf::content::TOKEN_STEPS, 12);
     assert_eq!(render::OP_STEPS, 40);
     // Cien mil numeros sin operador: cada uno se convierte en operando.
     let n = steps(&format!("{}n", "0 ".repeat(100_000)), "", &[], &[], 1.0);
@@ -82,7 +82,7 @@ fn resource_lookups_are_charged_by_their_category() {
 
 #[test]
 fn color_spaces_are_charged() {
-    assert_eq!(rsm_pdf::color::COLORSPACE_STEPS, 300);
+    assert_eq!(sillar_pdf::color::COLORSPACE_STEPS, 300);
     let n = steps(&"/C cs\n".repeat(1000), "/ColorSpace << /C [/Indexed /DeviceRGB 255 10 0 R] >>", &[], &[(10, String::new(), vec![7; 768])], 1.0);
     assert!(n >= 1000 * (300 + 768 / 2), "{n}");
     // DeviceN analiza ademas su funcion.
@@ -187,8 +187,8 @@ fn distinct_images_are_charged_for_the_recorder_search() {
 
 #[test]
 fn image_pixels_are_charged_at_their_calibration() {
-    assert_eq!(rsm_pdf::image::PIXEL_STEPS, 3);
-    assert_eq!(rsm_pdf::image::WIDE_PIXEL_STEPS, 2);
+    assert_eq!(sillar_pdf::image::PIXEL_STEPS, 3);
+    assert_eq!(sillar_pdf::image::WIDE_PIXEL_STEPS, 2);
     let gray =
         [(10, "/Subtype /Image /Width 1024 /Height 1024 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode".to_string(), z(&[0; 1 << 20]))];
     let n = steps("q 0.01 0 0 0.01 0 0 cm /I Do Q", "/XObject << /I 10 0 R >>", &[], &gray, 1.0);
@@ -234,8 +234,8 @@ fn jpeg(w: u32, h: u32, scans: usize) -> Vec<u8> {
 
 #[test]
 fn jpeg_blocks_and_scans_are_charged() {
-    assert_eq!(rsm_pdf::image::JPEG_BLOCK_STEPS, 9);
-    assert_eq!(rsm_pdf::image::JPEG_PIXEL_STEPS, 2);
+    assert_eq!(sillar_pdf::image::JPEG_BLOCK_STEPS, 9);
+    assert_eq!(sillar_pdf::image::JPEG_PIXEL_STEPS, 2);
     let dct = |j: Vec<u8>| [(10, "/Subtype /Image /Width 2048 /Height 2048 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode".to_string(), j)];
     let blocks = 256 * 256u64;
     let base = steps("q 0.01 0 0 0.01 0 0 cm /I Do Q", "/XObject << /I 10 0 R >>", &[], &dct(jpeg(2048, 2048, 0)), 1.0);
@@ -318,20 +318,20 @@ fn filters_are_charged_by_their_input() {
         &[(10, "/Subtype /Form /BBox [0 0 1 1] /Filter /ASCIIHexDecode".into(), hex_blanks(4 << 20, b""))],
         1.0,
     );
-    assert!(n >= (4 << 20) / rsm_pdf::filters::HEX_BYTES_PER_STEP, "{n}");
+    assert!(n >= (4 << 20) / sillar_pdf::filters::HEX_BYTES_PER_STEP, "{n}");
     // Sin filtro, copiarlo.
     let n = steps("/X Do", "/XObject << /X 10 0 R >>", &[], &[(10, "/Subtype /Form /BBox [0 0 1 1]".into(), vec![b' '; 16 << 20])], 1.0);
-    assert!(n >= (16 << 20) / rsm_pdf::filters::INPUT_BYTES_PER_STEP, "{n}");
+    assert!(n >= (16 << 20) / sillar_pdf::filters::INPUT_BYTES_PER_STEP, "{n}");
     // Flate: su salida.
     let n =
         steps("/X Do", "/XObject << /X 10 0 R >>", &[], &[(10, "/Subtype /Form /BBox [0 0 1 1] /Filter /FlateDecode".into(), z(&vec![b' '; 16 << 20]))], 1.0);
-    assert!(n >= (16 << 20) / rsm_pdf::filters::OUTPUT_BYTES_PER_STEP, "{n}");
+    assert!(n >= (16 << 20) / sillar_pdf::filters::OUTPUT_BYTES_PER_STEP, "{n}");
 }
 
 #[test]
 fn streams_used_again_in_a_page_are_decoded_once() {
     let big = 2 << 20;
-    let once = big as u64 / rsm_pdf::filters::HEX_BYTES_PER_STEP;
+    let once = big as u64 / sillar_pdf::filters::HEX_BYTES_PER_STEP;
     // Glifo de Type3 doscientas veces.
     let t3 = |glyphs: usize| {
         steps(
@@ -434,13 +434,13 @@ fn a_page_does_not_start_with_streams_cached_outside_it() {
     let page = doc.pages().unwrap().remove(0);
     let alone = doc.render(&page, 1.0, &NoFonts);
     assert!(alone.error.is_none(), "{:?}", alone.error);
-    let cs = rsm_pdf::Object::Array(vec![
-        rsm_pdf::Object::Name(b"Indexed".to_vec()),
-        rsm_pdf::Object::Name(b"DeviceRGB".to_vec()),
-        rsm_pdf::Object::Int(255),
-        rsm_pdf::Object::Ref(rsm_pdf::Ref { num: 10, generation: 0 }),
+    let cs = sillar_pdf::Object::Array(vec![
+        sillar_pdf::Object::Name(b"Indexed".to_vec()),
+        sillar_pdf::Object::Name(b"DeviceRGB".to_vec()),
+        sillar_pdf::Object::Int(255),
+        sillar_pdf::Object::Ref(sillar_pdf::Ref { num: 10, generation: 0 }),
     ]);
-    rsm_pdf::color::ColorSpace::parse(&doc, &cs, None).unwrap();
+    sillar_pdf::color::ColorSpace::parse(&doc, &cs, None).unwrap();
     let after = doc.render(&page, 1.0, &NoFonts);
     assert!(after.error.is_none(), "{:?}", after.error);
     // Lo mismo salvo los objetos ya leidos (que guarda el documento): el stream se cobra entero.

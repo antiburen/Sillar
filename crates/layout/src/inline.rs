@@ -6,12 +6,12 @@ use crate::engine::Engine;
 use crate::letter::letter_len;
 use crate::limits::MAX_RUN_BYTES;
 use crate::tree::{NONE, Part, SeqKind, flag::FLOAT};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_text::unicode::bidi::BidiInfo;
-use rsm_text::unicode::linebreak::line_breaks;
-use rsm_text::unicode::segment::grapheme_boundaries;
-use rsm_text::unicode::{bc, bidi_class, is_east_asian};
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_text::unicode::bidi::BidiInfo;
+use sillar_text::unicode::linebreak::line_breaks;
+use sillar_text::unicode::segment::grapheme_boundaries;
+use sillar_text::unicode::{bc, bidi_class, is_east_asian};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

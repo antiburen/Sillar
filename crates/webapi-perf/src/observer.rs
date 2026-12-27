@@ -6,7 +6,7 @@ use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Observadores de rendimiento activos como maximo.
@@ -250,7 +250,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
             v
         }
     };
-    let supported = if rsm_webapi_core::worker::is_worker(cx) { WORKER_TYPES } else { ENTRY_TYPES };
+    let supported = if sillar_webapi_core::worker::is_worker(cx) { WORKER_TYPES } else { ENTRY_TYPES };
     types.retain(|t| supported.contains(&t.as_str()));
     types.dedup();
     if types.is_empty() {

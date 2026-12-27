@@ -11,8 +11,8 @@
 use super::fetch::{self, Intercept};
 use super::*;
 use crate::frames::storage_access::partition_of;
-use rsm_net::{AddressSpace, CacheMode, CertificateInfo, ConnectionInfo, Fetch, Headers, Method, Mode, RedirectMode, Request, ResponseHead, TlsVersion};
-use rsm_protocol::LoadState;
+use sillar_net::{AddressSpace, CacheMode, CertificateInfo, ConnectionInfo, Fetch, Headers, Method, Mode, RedirectMode, Request, ResponseHead, TlsVersion};
+use sillar_protocol::LoadState;
 
 /// Registros que una navegacion deja por comprobar como mucho (los saltos de sus redirecciones).
 const MAX_CHECKS: usize = 20;
@@ -41,7 +41,7 @@ impl Processes {
 
     /// La respuesta a la navegacion del marco `frame` de la pestana `top`. Un marco aislado sin su
     /// origen no es cliente de ningun service worker.
-    pub(super) fn sw_fetch_frame(&mut self, top: PageId, frame: FrameId, client: &rsm_net::Client, request: Request) -> Fetch {
+    pub(super) fn sw_fetch_frame(&mut self, top: PageId, frame: FrameId, client: &sillar_net::Client, request: Request) -> Fetch {
         let found = self.frame_loading(frame).filter(|(_, _, isolated)| !isolated).and_then(|(parent, ..)| {
             let p = self.pages.get(&parent)?;
             let c = p.ctx.as_ref()?;
@@ -223,8 +223,8 @@ impl ServiceWorkers {
 
     /// La precarga que recoge la peticion marcada del hilo de `page`. No es una peticion del
     /// worker (su `connect-src` no la mira), y solo vale si la precarga existe.
-    pub(crate) fn early_preload(&mut self, page: PageId, mode: rsm_protocol::RequestMode, headers: &[(String, String)], url: &str) -> Option<Fetch> {
-        if mode != rsm_protocol::RequestMode::Navigate || !headers.iter().any(|h| h.0.eq_ignore_ascii_case(op::PRELOAD_HEADER)) {
+    pub(crate) fn early_preload(&mut self, page: PageId, mode: sillar_protocol::RequestMode, headers: &[(String, String)], url: &str) -> Option<Fetch> {
+        if mode != sillar_protocol::RequestMode::Navigate || !headers.iter().any(|h| h.0.eq_ignore_ascii_case(op::PRELOAD_HEADER)) {
             return None;
         }
         self.take_preload(page, &Url::parse(url).ok()?)

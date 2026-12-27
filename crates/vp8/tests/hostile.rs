@@ -3,8 +3,8 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_vp8::by_hand::Writer;
-use rsm_vp8::{Decoder, Error, Picture, decode};
+use sillar_vp8::by_hand::Writer;
+use sillar_vp8::{Decoder, Error, Picture, decode};
 
 struct Rng(u64);
 

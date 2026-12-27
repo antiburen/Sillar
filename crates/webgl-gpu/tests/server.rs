@@ -2,12 +2,12 @@
 //! mensajes hostiles.
 #![forbid(unsafe_code)]
 
-use rsm_sys_gpu::GlAlpha;
-use rsm_sys_gpu::gl::Driver;
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::remote::{MAX_MESSAGE, Reply, Request, command_messages};
-use rsm_webgl::gl::{Attrs, Cmd};
-use rsm_webgl_gpu::Server;
+use sillar_sys_gpu::GlAlpha;
+use sillar_sys_gpu::gl::Driver;
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::remote::{MAX_MESSAGE, Reply, Request, command_messages};
+use sillar_webgl::gl::{Attrs, Cmd};
+use sillar_webgl_gpu::Server;
 
 fn send(s: &mut Server, cmds: &[Cmd]) -> bool {
     let mut stream = Vec::new();
@@ -110,7 +110,7 @@ fn ask(s: &mut Server, r: Request) -> Reply {
 #[test]
 fn snapshot_respects_the_video_memory_budget() {
     // 4x2 RGBA son 32 bytes: caben el lienzo y la imagen de uno (64) y el lienzo de otro (96).
-    let budget = rsm_webgl_gpu::Budget::new(100);
+    let budget = sillar_webgl_gpu::Budget::new(100);
     let mut a = Server::with_budget(Driver::Warp, budget.clone());
     let mut b = Server::with_budget(Driver::Warp, budget.clone());
     let init = Cmd::Init { attrs: Attrs { alpha: false, ..Attrs::default() }, width: 4, height: 2 };

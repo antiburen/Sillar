@@ -4,7 +4,7 @@
 //! sigue con lo que dicen las funciones de Windows.
 
 use crate::w32::dll_api;
-use rsm_sys_ffi::SystemLibrary;
+use sillar_sys_ffi::SystemLibrary;
 use std::ffi::c_void;
 
 dll_api! { struct Api {

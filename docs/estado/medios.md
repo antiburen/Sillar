@@ -11,7 +11,7 @@ medios consigue crear de verdad al arrancar. En un Windows 11 con las extensione
 | MP4 | H.264, AAC, MP3; VP9 (8 bits; 10 solo con GPU), Opus y FLAC con los decodificadores propios |
 | WebM | VP8 (decodificador propio, hasta 1080p), VP9 y Opus; un archivo suelto (`src`, `blob:`), solo si el usuario activa «Permitir vídeo WebM/VP9 con un aislamiento menor» (apagado por defecto); por Media Source Extensions, siempre (VP9 por `isTypeSupported` solo con GPU) y también con Vorbis |
 | Sueltos | MP3, AAC (ADTS), WAV, FLAC |
-| Solo con GPU | HEVC (`hvc1`/`hev1`, Main; Main 10 sin probar con un vídeo real) en MP4: decodificado por DXVA en el proceso de GPU con un analizador propio (`rsm-media::hevc`); nunca por software. `canPlayType` y `MediaSource.isTypeSupported` lo anuncian solo si el proceso de GPU lo decodifica. En incógnito, igual, con su propio proceso de GPU |
+| Solo con GPU | HEVC (`hvc1`/`hev1`, Main; Main 10 sin probar con un vídeo real) en MP4: decodificado por DXVA en el proceso de GPU con un analizador propio (`sillar-media::hevc`); nunca por software. `canPlayType` y `MediaSource.isTypeSupported` lo anuncian solo si el proceso de GPU lo decodifica. En incógnito, igual, con su propio proceso de GPU |
 | No | AV1, Ogg, HLS, DASH; Vorbis solo por Media Source Extensions (y Web Audio) |
 
 Aislamiento del proceso que decodifica, comprobado con un hijo real tras decodificar un vídeo: sin red (tampoco loopback), sin
@@ -43,13 +43,13 @@ navegador, 51 % de mediana (decodificación 28 %, navegador 23 %, renderer 0 %) 
 vídeo: 20 % y 392 MB con aceleración; 41 % y 231 MB con todo por software. Sin ventana Chrome no presenta en pantalla, así
 que la comparación le favorece algo.
 
-Tras reducir la CPU (medianas de 3, en la misma sesión y con el equipo igual de cargado por otros procesos): RSmium 37 %
+Tras reducir la CPU (medianas de 3, en la misma sesión y con el equipo igual de cargado por otros procesos): Sillar 37 %
 (decodificación 27 %, navegador 10 %, renderer 0 %) y 139 MB; Chrome sin ventana y todo por software (`--disable-gpu`,
 `--disable-accelerated-video-decode`, `--disable-gpu-compositing`, perfil temporal, sin audio) 39 % y 293 MB. Con el equipo
 tranquilo Chrome bajó a 33 %; el ruido entre tandas es de varios puntos. Lo que cambió:
 - El decodificador H.264 usaba un hilo por procesador lógico (16): coordinarlos costaba casi tanto como decodificar. Ahora
   2, 4 u 8 según el tamaño (los escalones de Chrome con FFmpeg): de 6,5 a 4,1 s de CPU por 900 fotogramas 1080p, y 60 MB
-  menos. `cargo run --release -p rsmium --example medir_decodificacion` lo mide aislado.
+  menos. `cargo run --release -p sillar --example medir_decodificacion` lo mide aislado.
 - El navegador convierte cada fila directamente en la superficie de la ventana, sin filas intermedias, y solo mezcla la
   página en los bloques de 64 píxeles donde pinta algo (una barra de desplazamiento tapaba el vídeo y obligaba a mezclar
   filas enteras); dónde tapa se averigua una vez por fila y se olvida cuando la página la repinta.
@@ -86,7 +86,7 @@ win32k y `registryRead`, y con eso el resto del sandbox se conserva). Lo que har
   hardware y el controlador pasan a procesar datos hostiles: Chrome lo asume con listas de controladores defectuosos.
 
 Media Source Extensions (`MediaSource`, `SourceBuffer`, `SourceBufferList`, `URL.createObjectURL(mediaSource)`): el renderer
-demultiplexa lo que se añade con un analizador propio de MP4 fragmentado (`rsm-media::fmp4`; el de Windows exige el archivo
+demultiplexa lo que se añade con un analizador propio de MP4 fragmentado (`sillar-media::fmp4`; el de Windows exige el archivo
 entero), decide qué muestras quedan (marcas de tiempo, `timestampOffset`, ventana de añadido, sustitución de lo que había en el
 tramo, `remove`, expulsión por cuota de 150 MB con vídeo y 12 MB solo audio, `QuotaExceededError`) y calcula `buffered`; al
 proceso de medios solo le pasa las muestras, que este guarda y entrega a los mismos decodificadores de Windows creados a partir
@@ -109,7 +109,7 @@ Buck Bunny 60fps 4K» se reproduce con imagen y sonido (al sumidero nulo) y avan
 avisos propios de YouTube (`Polymer::Attributes: couldn't decode Array as JSON`). Limitaciones:
 - MP4 fragmentado (H.264, HEVC solo con GPU, VP9, AAC, Opus, FLAC), WebM (VP8, VP9, Opus, Vorbis) y MP3 o AAC (ADTS) sueltos.
   Nada de contenido cifrado (EME), `ManagedMediaSource`, AV1 ni MPEG-2 TS.
-- VP8 en WebM (`rsm-vp8`, por software en el proceso de medios, hasta 1920x1088; mayor, por MSE es un error, y `MediaCapabilities`
+- VP8 en WebM (`sillar-vp8`, por software en el proceso de medios, hasta 1920x1088; mayor, por MSE es un error, y `MediaCapabilities`
   contesta que no; `isTypeSupported` no recibe el tamaño y contesta que sí): el canal alfa
   (`BlockAdditional`) no se decodifica y el vídeo sale opaco (la especificación de WebM y Chrome lo componen con
   transparencia; falta un segundo decodificador para el alfa). Como Chrome, `isTypeSupported` quiere `vp8` tal cual y
@@ -168,22 +168,22 @@ Reproducción sin gesto, saltos y estadísticas, comparados con Chrome sin venta
   archivos, dentro y fuera de lo añadido, reproduciendo y en pausa, al volver a reproducir tras el final y al dar la vuelta con
   `loop`. El primer salto de un vídeo con `preload=metadata` (la miniatura de WhatsApp) tiene imagen en `seeked`. La única
   diferencia es que, con `preload=metadata` y un servidor local rápido, Chrome ya tiene datos antes de saltar (`loadeddata`
-  antes de `seeking`) y RSmium no.
+  antes de `seeking`) y Sillar no.
 - `getVideoPlaybackQuality()` devuelve un `VideoPlaybackQuality` nuevo en cada llamada; también existen `webkitDecodedFrameCount`
   y `webkitDroppedFrameCount`. `totalVideoFrames` cuenta los fotogramas que da el decodificador, incluidos los anteriores al
   punto de un salto. `droppedVideoFrames` cuenta los que tocaba mostrar y se saltaron por llegar tarde; si no se ve, no se
   cuenta. Los contadores empiezan de cero con cada carga. `corruptedVideoFrames` es siempre 0: un fotograma con datos dañados
-  para la reproducción con `MEDIA_ERR_DECODE` en vez de mostrarse. Chrome actualiza sus contadores a ratos; los de RSmium van al
+  para la reproducción con `MEDIA_ERR_DECODE` en vez de mostrarse. Chrome actualiza sus contadores a ratos; los de Sillar van al
   día. No existen `webkitAudioDecodedByteCount` ni `webkitVideoDecodedByteCount`.
 
 VP9 por DXVA:
-- `rsm-media::vp9` lee la cabecera sin comprimir (perfiles 0 y 2; 8 y 10 bits; 4:2:0), parte las supertramas (anexo B),
+- `sillar-media::vp9` lee la cabecera sin comprimir (perfiles 0 y 2; 8 y 10 bits; 4:2:0), parte las supertramas (anexo B),
   lleva las ocho ranuras de referencia y sus tamaños, y llena `DXVA_PicParams_VP9` (208 bytes) y un corte corto por
   fotograma. El fotograma va entero al búfer de datos: la cabecera comprimida y los contextos de probabilidad los
   analiza y guarda el propio hardware, así que el lado de la CPU no decodifica entropía.
 - Con el controlador real (RTX 2060), contra los 296 vectores oficiales de libvpx con su MD5 por fotograma
-  (`crates/browser/tests/vp9.rs`, con `RSM_VP9_VECTORES`): 227 exactos al bit, inter incluidos. Los que fallan:
-  64 de `vp90-2-02-size-*` (8 a 66 px), para los que el controlador no ofrece configuración y `rsm-sys-gpu` responde
+  (`crates/browser/tests/vp9.rs`, con `SILLAR_VP9_VECTORES`): 227 exactos al bit, inter incluidos. Los que fallan:
+  64 de `vp90-2-02-size-*` (8 a 66 px), para los que el controlador no ofrece configuración y `sillar-sys-gpu` responde
   `Unsupported` (lo que deberá ir a la CPU); `vp90-2-13-largescaling` (19200 px, más que el límite de 16384); y cuatro
   `vp90-2-21-resize_inter_*` que bajan a la mitad (160x90) con el decodificador ya creado: el controlador rechaza esos
   fotogramas (`E_INVALIDARG`). El cambio de tamaño en fotogramas inter con referencias escaladas funciona por encima
@@ -192,7 +192,7 @@ VP9 por DXVA:
   espera al siguiente fotograma clave.
 - Lo que no llega al controlador: referencias con una escala fuera de 1/16 a 2 (las tres activas), perfil 1 o 3 con
   4:2:0, un fotograma inter de otro perfil que el decodificador creado, y más de 8192·4352 píxeles
-  (`rsm_media::MAX_VIDEO_PIXELS`, nivel 6.2) o 8192 de lado (`rsm_media::MAX_VIDEO_SIDE`, el mismo para todo el vídeo).
+  (`sillar_media::MAX_VIDEO_PIXELS`, nivel 6.2) o 8192 de lado (`sillar_media::MAX_VIDEO_SIDE`, el mismo para todo el vídeo).
   El proceso de GPU reparte 2 GiB de memoria de vídeo entre todos los flujos, y como mucho 1,5 GiB a los de un mismo
   renderer (el navegador le dice de cuál es cada uno): cuentan las superficies de los decodificadores propios, las de
   Media Foundation (H.264, estimadas en 20 con el tamaño de la pista) y las texturas de los fotogramas copiados; si falta
@@ -225,13 +225,13 @@ VP9 en Media Source Extensions:
   lo daría por colgado a los 8 s (YouTube pregunta al cargar): los contesta el hilo que lee el canal, solo durante esa
   espera. Medido en reposo: la GPU se decide de 0,5 a 1,4 s después de abrir el navegador
   (con carga, más de 8 s); una página que pregunta nada más cargar espera de 0,9 a 1,3 s. Chrome espera sin límite.
-- El renderer lee el WebM con `rsm-media::webm::stream` (mismo `SourceBuffer` que MP4: marcas de tiempo, cuota, `buffered`).
+- El renderer lee el WebM con `sillar-media::webm::stream` (mismo `SourceBuffer` que MP4: marcas de tiempo, cuota, `buffered`).
   Pistas VP9 y Opus; otro codec hace fallar el segmento. Lo que el proceso de medios guarda antes de conocer las
   pistas se cuenta también en bytes (160 MB). Duración de cada muestra como Chrome: la de Opus, la que dice el TOC del
   paquete (RFC 6716; Chrome hace lo mismo); si no, hasta la siguiente de su pista; la última de un cluster, la mayor vista
   (o 63 ms en vídeo y 23 ms en audio), y espera al cierre del cluster.
 - Opus (`audio/webm; codecs="opus"`, también dentro de `video/webm`) se decodifica en el proceso de medios con el
-  decodificador propio (`rsm-opus`, `media/opus.rs`), a 48 kHz, con la ganancia y el mapa de canales de su
+  decodificador propio (`sillar-opus`, `media/opus.rs`), a 48 kHz, con la ganancia y el mapa de canales de su
   `OpusHead`. Como Chrome (`OpusAudioDecoder`, `AudioDiscardHelper`): al empezar y tras cada salto descarta el
   `pre_skip` del codificador, aunque ocupe varios paquetes, y lo que sale va seguido desde el tiempo del primer paquete
   (lo descartado no cuenta; YouTube pone sus paquetes de 20 ms a 0, 21, 41... ms); el `DiscardPadding` de un
@@ -246,16 +246,16 @@ VP9 en Media Source Extensions:
   paquetes CELT cualesquiera (no hay codificador) que suenan en el sumidero nulo.
 - El proceso de medios pide el decodificador de la GPU (`VIDEO_CODEC_VP9`) con el tamaño de la pista. Si el controlador no
   lo acepta (tamaños por debajo de su mínimo, o un cambio de tamaño que rechaza) sigue con el VP9 propio por software
-  (`rsm-codecs::vp9`, perfil 0, hasta 1920x1088; `soft.rs` de `rsm-mediaproc`). Ese límite se comprueba en la cabecera de cada
+  (`sillar-codecs::vp9`, perfil 0, hasta 1920x1088; `soft.rs` de `sillar-mediaproc`). Ese límite se comprueba en la cabecera de cada
   fotograma, también los ocultos y solo intra, antes de reservar nada (`Decoder::set_max_size`). Por encima de 1080p no hay software: espera al proceso de
   GPU como HEVC, no se rinde por lentitud, y si la GPU falla el error llega a la página.
 - Medido en loopback con un VP9 3840x2160 a 30 fps (24 s, solo vídeo) en una RTX 2060: primer fotograma a 200-240 ms del
   `sourceopen`, 0 perdidos en 714 fotogramas. Un vector de 66x66 pasa a software y llega al final. Prueba extremo a extremo:
-  `vp9_mse_plays_on_gpu_and_falls_back_to_software` (`crates/browser/tests/gpu.rs`, con `RSM_VP9_VECTORES`).
+  `vp9_mse_plays_on_gpu_and_falls_back_to_software` (`crates/browser/tests/gpu.rs`, con `SILLAR_VP9_VECTORES`).
 - Un archivo WebM lo abre Media Foundation (perfil de extensiones) y el vídeo se decodifica como el de MSE: VP9 en la GPU si
   se puede y si no con el propio, VP8 siempre con el propio (uno mayor de 1920x1088, con el de Windows).
 - Si el controlador ofrece configuraciones pero alguna no se puede leer (`GetVideoDecoderConfig` falla; se vio una vez
-  con VP9 4K en la RTX 2060), `rsm-sys-gpu` las vuelve a leer hasta tres veces antes de responder `Unsupported`. Sin
+  con VP9 4K en la RTX 2060), `sillar-sys-gpu` las vuelve a leer hasta tres veces antes de responder `Unsupported`. Sin
   configuraciones (tamaños por debajo del mínimo) no se reintenta: crear el decodificador con superficies mayores
   (64, 128 o 256 px) sí da configuración, pero el controlador rechaza después esos fotogramas (`E_INVALIDARG` en los 64
   vectores `vp90-2-02-size-*`), así que siguen yendo a software.
@@ -269,7 +269,7 @@ VP9 en Media Source Extensions:
   diferencia máxima de 0,003. Tras un salto a 15 s, desde 80 ms antes: 28,6 dB en los primeros 20 ms y 48,5 dB en el
   primer segundo; sin ese margen, 8,0 y 27,4 dB.
 
-WebM por trozos para Media Source Extensions (`rsm-media::webm::stream`): segmento de
+WebM por trozos para Media Source Extensions (`sillar-media::webm::stream`): segmento de
 inicialización (EBML, `Segment`, `Info`, `Tracks`) y clusteres de tamaño conocido o desconocido, en trozos de cualquier
 tamaño; los fotogramas salen según se completa cada bloque. Solo guarda un elemento que lee (cabeceras hasta 4 MiB,
 bloques hasta 16 MiB, y un tamaño mayor falla al llegar su cabecera); `Cues`, `SeekHead`, `Void`, capítulos y etiquetas se
@@ -278,7 +278,7 @@ es VP8, VP9, AV1, Opus o Vorbis, o una pista cifrada.
 
 YouTube sin sesión (perfil nuevo, sin Google Search):
 - Con H.264 y AAC, YouTube ofrece como mucho 1080p; Chrome llega a 2160p con VP9 o AV1.
-- CPU y memoria de todo el árbol de procesos con 1080p a 60 fps: RSmium, 80-90 % de un núcleo y 510-600 MB privados;
+- CPU y memoria de todo el árbol de procesos con 1080p a 60 fps: Sillar, 80-90 % de un núcleo y 510-600 MB privados;
   Chrome sin ventana y silenciado, 75-78 % y unos 850 MB. No son situaciones iguales.
 - Los saltos en vídeos que YouTube sirve por GET funcionan. Con SABR (POST a `videoplayback`), YouTube pide el destino
   después de `waiting`, como en Chrome. Su petición lleva ya la estimación de ancho de banda (campo 1.23 de
@@ -292,10 +292,10 @@ Qué cubre WPT y qué cubren las pruebas de proceso real:
 - WPT (`media-source` y `html/semantics/embedded-content/media-elements`) corre en el arnés del motor
   (`crates/engine/tests/wpt.rs`), sin procesos. Su anfitrión de pruebas trae un reproductor
   (`crates/engine/tests/common/player.rs`) que no inventa nada del medio: duración, dimensiones y pistas salen de los
-  demultiplexores de `rsm-media` (`fmp4` para MP4, `webm` para WebM, `mp3` para MP3) sobre los bytes reales, y con Media Source
+  demultiplexores de `sillar-media` (`fmp4` para MP4, `webm` para WebM, `mp3` para MP3) sobre los bytes reales, y con Media Source
   Extensions, de las muestras y lo quitado que la página manda al reproductor. Lo simulado es solo decodificar (todo
   está decodificado al instante) y el reloj, que avanza con el reloj simulado de la prueba. Mide el modelo de la página
-  (estados, eventos, `buffered`, `seekable`, duración, MSE), no la reproducción. El MP3 lo lee `rsm-media::mp3`
+  (estados, eventos, `buffered`, `seekable`, duración, MSE), no la reproducción. El MP3 lo lee `sillar-media::mp3`
   (formato y duración: ID3v2, Xing/Info, VBRI o contando tramas, con límites); sin demultiplexor propio de Ogg, esos
   archivos dan «fuente no admitida» allí.
 - La reproducción de verdad (proceso de medios, decodificadores de Windows y DXVA, reloj del navegador, composición)
@@ -352,7 +352,7 @@ Pistas de texto, fotogramas, tono y sesión de medios:
   llegan con la ventana enfocada llaman a la acción puesta o, sin ninguna, paran y reanudan lo que sonaba; mientras
   están los controles de Windows (abajo), que las entregan ellos, la página solo ve la tecla.
 - Controles de medios de Windows (SMTC: volumen, pantalla de bloqueo, teclas con la ventana en segundo plano): los pone
-  solo el proceso del navegador (`rsm-sys`, `window/media_panel.rs`), de la pestaña que sonó la última. Enseñan título,
+  solo el proceso del navegador (`sillar-sys`, `window/media_panel.rs`), de la pestaña que sonó la última. Enseñan título,
   artista y álbum (acotados y sin caracteres de control; sin `metadata`, el título de la pestaña), si se reproduce, la
   barra de tiempo y «siguiente»/«anterior» si la página los atiende. Lo pulsado llega a la página como acción de
   `mediaSession` y, sin ella, actúa sobre el medio; como en Chrome, todo menos parar y pausar cuenta como gesto. Se
@@ -414,7 +414,7 @@ No soportado o pendiente:
 ## Decodificadores sueltos (`VideoDecoder`)
 
 El proceso de medios sabe decodificar H.264 trozo a trozo y dar cada fotograma en NV12 en huecos de memoria compartida
-(`rsm-mediaproc`, `codec.rs`). El navegador (`rsm-mediahost`, `media/codec.rs`) los reparte: crea la memoria de los
+(`sillar-mediaproc`, `codec.rs`). El navegador (`sillar-mediahost`, `media/codec.rs`) los reparte: crea la memoria de los
 huecos (el proceso escribe, el renderer solo lee), con un tope de 256 MiB por pestaña y 512 MiB en total, y comprueba
 los dos lados: un renderer que devuelve un hueco que no tiene, se pasa de la ventana (8 trozos, 16 MiB) o de 32
 `flush` sin contestar termina, y el proceso de medios que da un hueco que no debe, también. Van en el proceso de medios

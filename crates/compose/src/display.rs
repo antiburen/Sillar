@@ -9,13 +9,13 @@
 //! [`crate::compose`].
 
 use crate::compose::{Move, Space};
-use rsm_gfx::codec::graph_digest;
-use rsm_gfx::filter::Graph;
-use rsm_gfx::{
+use sillar_gfx::codec::graph_digest;
+use sillar_gfx::filter::Graph;
+use sillar_gfx::{
     BlendMode, BorderSide, Builder, Color, DisplayList, FillRule, Filter, GlyphInstance, IRect, Image, ImageQuality, Item, Paint, Path, Point, Radii, Rect,
     Stroke, Transform,
 };
-use rsm_text::{Font, Synthesis};
+use sillar_text::{Font, Synthesis};
 use std::sync::Arc;
 
 /// Distancia a la que se busca de nuevo la coincidencia entre dos listas.
@@ -70,7 +70,7 @@ impl Hash {
         match p {
             Paint::Solid(c) => self.c(*c),
             Paint::Gradient(g) => {
-                use rsm_gfx::list::GradientKind as K;
+                use sillar_gfx::list::GradientKind as K;
                 // El origen del gradiente se desplaza con la caja salvo que este fijo.
                 let t = &g.transform;
                 let at = |x: f32, y: f32| {
@@ -344,7 +344,7 @@ impl Recorder {
         if !t.is_axis_aligned() || !self.layers.is_empty() || self.videos.iter().filter(|h| h.gl == gl).count() >= 16 {
             return false;
         }
-        // Lo que el navegador acepta de un hueco (`rsm_protocol::Rect::is_sane`): uno mas grande
+        // Lo que el navegador acepta de un hueco (`sillar_protocol::Rect::is_sane`): uno mas grande
         // o mas lejos se pinta en la pagina, sin hueco.
         if !hole_fits(&t.map_rect(&dest).round_out()) {
             return false;
@@ -801,7 +801,7 @@ impl Zones {
     }
 }
 
-/// Lado mayor de un hueco y alcance de su origen: los de `rsm_protocol::MAX_SIDE`.
+/// Lado mayor de un hueco y alcance de su origen: los de `sillar_protocol::MAX_SIDE`.
 pub(crate) const HOLE_MAX_SIDE: i32 = 16_384;
 
 /// `r` (en el dispositivo) cabe en lo que el navegador acepta de un hueco.

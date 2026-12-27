@@ -14,8 +14,8 @@ use crate::headers::is_token;
 use crate::policy;
 use crate::request::AddressSpace;
 use crate::wsframe::{self as fr, Assembler, Frame, FrameReader, Message, Violation};
-use rsm_sys::crypto::{HashAlg, hash, random_bytes};
-use rsm_url::{Origin, Site, Url};
+use sillar_sys::crypto::{HashAlg, hash, random_bytes};
+use sillar_url::{Origin, Site, Url};
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -302,7 +302,7 @@ impl Client {
         }
         let inner = self.inner.clone();
         let tx2 = tx.clone();
-        let spawned = std::thread::Builder::new().name("rsm-ws".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-ws".into()).spawn(move || {
             struct Slot;
             impl Drop for Slot {
                 fn drop(&mut self) {
@@ -451,7 +451,7 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
     // Peticion.
     let mut key_raw = [0u8; 16];
     random_bytes(&mut key_raw).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
-    let key = rsm_codec::base64::encode(&key_raw);
+    let key = sillar_codec::base64::encode(&key_raw);
     let mut headers: Vec<(String, String)> = vec![
         ("Host".into(), url.host_port()),
         ("Connection".into(), "Upgrade".into()),
@@ -538,7 +538,7 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
         return Err(NetError::Protocol("Sec-WebSocket-Accept ausente o repetido".into()));
     }
     let digest = hash(HashAlg::Sha1, format!("{key}{GUID}").as_bytes()).map_err(|_| NetError::Config("SHA-1 no disponible".into()))?;
-    if accept != Some(rsm_codec::base64::encode(&digest).as_str()) {
+    if accept != Some(sillar_codec::base64::encode(&digest).as_str()) {
         return Err(NetError::Protocol("Sec-WebSocket-Accept no coincide".into()));
     }
     let neg = fr::negotiate(h.get_combined("sec-websocket-extensions").as_deref(), req.deflate).map_err(|m| NetError::Protocol(m.into()))?;

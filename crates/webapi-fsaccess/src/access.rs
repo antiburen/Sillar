@@ -4,10 +4,10 @@
 use crate::cache::{Browser, CHUNK, Fail};
 use crate::held::{self, Open};
 use crate::{error_name, number, path, send};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::worker;
-use rsm_webapi_host::fsaccess::{FsAnswer, FsCall, FsError, Posted};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::worker;
+use sillar_webapi_host::fsaccess::{FsAnswer, FsCall, FsError, Posted};
 use std::rc::Rc;
 
 /// `open(path, mode)`: la promesa la cumple la respuesta, como las demas.

@@ -2,10 +2,10 @@
 //! renderer puede pedir (`no-cors`, `same-origin`, navegaciones) y lo que ve de las respuestas opacas.
 #![forbid(unsafe_code)]
 
-use rsm_host::host::broker::{DocContext, Reject, build_request, filter_head, form_navigation, opaque_content_class};
-use rsm_net::{Event, Method, Request};
-use rsm_protocol as p;
-use rsm_url::{Site, Url};
+use sillar_host::host::broker::{DocContext, Reject, build_request, filter_head, form_navigation, opaque_content_class};
+use sillar_net::{Event, Method, Request};
+use sillar_protocol as p;
+use sillar_url::{Site, Url};
 use std::time::Duration;
 
 /// Servidor HTTP en 127.0.0.1 que guarda la cabecera de cada peticion y responde con `body`
@@ -49,7 +49,7 @@ fn local_doc(port: u16) -> DocContext {
         top_site: Site::from_url(&url),
         top_origin: url.origin(),
         url,
-        address_space: rsm_net::AddressSpace::Local,
+        address_space: sillar_net::AddressSpace::Local,
         isolation: Default::default(),
         policy: Default::default(),
         sandbox: 0,
@@ -64,7 +64,7 @@ fn no_cors(doc: &DocContext, url: &str, method: &str, headers: &[(&str, &str)]) 
         url,
         method,
         &headers,
-        body.map(rsm_net::Body::from),
+        body.map(sillar_net::Body::from),
         p::Destination::Script,
         p::RequestMode::NoCors,
         p::Credentials::Include,
@@ -74,11 +74,11 @@ fn no_cors(doc: &DocContext, url: &str, method: &str, headers: &[(&str, &str)]) 
     )
 }
 
-fn client() -> rsm_net::Client {
-    let c = rsm_net::Client::new(rsm_net::Config {
+fn client() -> sillar_net::Client {
+    let c = sillar_net::Client::new(sillar_net::Config {
         response_timeout: Duration::from_secs(10),
         read_timeout: Duration::from_secs(10),
-        ..rsm_net::Config::default()
+        ..sillar_net::Config::default()
     })
     .unwrap();
     c.allow_http("127.0.0.1");
@@ -187,7 +187,7 @@ fn opaque_responses_tell_only_that_they_are_not_to_be_kept() {
         }
         let (h, _) = head.expect("respuesta");
         assert_eq!(h.kind, p::ResponseKind::Opaque);
-        let got: Vec<(&str, &str)> = h.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).filter(|h| !h.0.starts_with("x-rsm")).collect();
+        let got: Vec<(&str, &str)> = h.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).filter(|h| !h.0.starts_with("x-sillar")).collect();
         assert_eq!(got, expected.map(|v| ("cache-control", v)).into_iter().collect::<Vec<_>>(), "{cache_control}");
     }
 }
@@ -292,7 +292,7 @@ fn navigations_only_get_or_form_post() {
         "application/x-www-form-urlencoded",
         "text/plain",
         "text/plain;charset=UTF-8",
-        "multipart/form-data; boundary=----RsmFormBoundaryab12",
+        "multipart/form-data; boundary=----SillarFormBoundaryab12",
         "Multipart/Form-Data; Boundary=x",
     ] {
         assert!(form_navigation("POST", Some(ct), Some(b"a=1".to_vec().into())).is_some(), "{ct}");
@@ -318,12 +318,13 @@ fn through_pump(ct: &'static str, body: &'static [u8]) -> (String, Vec<u8>, Opti
     let (port, _) = recording_server(ct, body);
     let doc = local_doc(port);
     let req = no_cors(&doc, &format!("http://localhost:{port}/r"), "GET", &[]).unwrap();
-    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let (a, b) = sillar_sys::ipc::Channel::pair().unwrap();
     let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
     let page: p::PageId = 1;
     // El canal sigue vivo hasta leerlo todo (al cerrarlo se pierde lo que quede en cola).
     let sender = chan.clone();
-    let pumping = std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (page, 7), None, None, None, &Default::default(), None));
+    let pumping =
+        std::thread::spawn(move || sillar_host::host::broker::pump(client().fetch(req), sender, (page, 7), None, None, None, &Default::default(), None));
     let (mut class, mut got) = (None, Vec::new());
     let error;
     loop {
@@ -403,10 +404,10 @@ fn blocked_download_is_cancelled() {
     });
     let doc = local_doc(port);
     let req = no_cors(&doc, &format!("http://localhost:{port}/grande"), "GET", &[]).unwrap();
-    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let (a, b) = sillar_sys::ipc::Channel::pair().unwrap();
     let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
     let sender = chan.clone();
-    let pumping = std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (1, 9), None, None, None, &Default::default(), None));
+    let pumping = std::thread::spawn(move || sillar_host::host::broker::pump(client().fetch(req), sender, (1, 9), None, None, None, &Default::default(), None));
     let mut seen = Vec::new();
     loop {
         let m = p::ToRenderer::decode(&b.recv().unwrap()).unwrap();
@@ -458,10 +459,10 @@ fn pump_pieces(pieces: Vec<Vec<u8>>, gate: Option<std::sync::mpsc::Receiver<()>>
     });
     let doc = local_doc(port);
     let req = no_cors(&doc, &format!("http://127.0.0.1:{port}/datos"), "GET", &[]).unwrap();
-    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let (a, b) = sillar_sys::ipc::Channel::pair().unwrap();
     let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
     let sender = chan.clone();
-    std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (1, 5), None, None, None, &Default::default(), None));
+    std::thread::spawn(move || sillar_host::host::broker::pump(client().fetch(req), sender, (1, 5), None, None, None, &Default::default(), None));
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         while let Ok(m) = b.recv() {
@@ -546,7 +547,7 @@ fn joined_data_goes_before_the_error() {
 /// poder escribir; segun avisa de lo consumido, llega el resto.
 #[test]
 fn a_body_nobody_reads_stops_at_its_cap() {
-    use rsm_host::host::broker::{Pace, UNREAD_PER_REQUEST};
+    use sillar_host::host::broker::{Pace, UNREAD_PER_REQUEST};
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicUsize, Ordering};
     const TOTAL: usize = 64 << 20;
@@ -573,12 +574,13 @@ fn a_body_nobody_reads_stops_at_its_cap() {
     });
     let doc = local_doc(port);
     let req = no_cors(&doc, &format!("http://127.0.0.1:{port}/grande"), "GET", &[]).unwrap();
-    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let (a, b) = sillar_sys::ipc::Channel::pair().unwrap();
     let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
     let sender = chan.clone();
     let pace = Pace::new(Default::default());
     let theirs = Some(pace.clone());
-    let pumping = std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (1, 3), None, None, None, &Default::default(), theirs));
+    let pumping =
+        std::thread::spawn(move || sillar_host::host::broker::pump(client().fetch(req), sender, (1, 3), None, None, None, &Default::default(), theirs));
     let (tx, rx) = std::sync::mpsc::channel();
     let reading = std::thread::spawn(move || {
         while let Ok(m) = b.recv() {
@@ -637,10 +639,10 @@ fn cors_headers_through_pump(extra: &[(&str, &str)], credentials: p::Credentials
         p::ReferrerPolicy::Default,
     )
     .unwrap();
-    let (a, b) = rsm_sys::ipc::Channel::pair().unwrap();
+    let (a, b) = sillar_sys::ipc::Channel::pair().unwrap();
     let chan = std::sync::Arc::new(a.spawn(|_| {}).unwrap());
     let sender = chan.clone();
-    let pumping = std::thread::spawn(move || rsm_host::host::broker::pump(client().fetch(req), sender, (1, 7), None, None, None, &Default::default(), None));
+    let pumping = std::thread::spawn(move || sillar_host::host::broker::pump(client().fetch(req), sender, (1, 7), None, None, None, &Default::default(), None));
     let mut names = Vec::new();
     loop {
         match p::ToRenderer::decode(&b.recv().unwrap()).unwrap() {
@@ -662,10 +664,10 @@ fn cors_headers_through_pump(extra: &[(&str, &str)], credentials: p::Credentials
 #[test]
 fn hidden_headers_of_a_cors_response_never_reach_the_renderer() {
     use p::Credentials::{Include, Omit};
-    let secret = [("X-Secreto", "1"), ("X-Publico", "2"), ("Set-Cookie", "a=1"), ("Vary", "Origin"), ("rsm-hidden-x", "3")];
+    let secret = [("X-Secreto", "1"), ("X-Publico", "2"), ("Set-Cookie", "a=1"), ("Vary", "Origin"), ("sillar-hidden-x", "3")];
     let with = |expose: &'static str| [&secret[..], &[("Access-Control-Expose-Headers", expose)]].concat();
     // `Vary` va apartada: Cache Storage la necesita y ningun script la lee.
-    let safe = ["content-length", "content-type", "rsm-hidden-vary"];
+    let safe = ["content-length", "content-type", "sillar-hidden-vary"];
     let plus = |more: &[&str]| {
         let mut all: Vec<String> = safe.iter().chain(more).map(|n| n.to_string()).collect();
         all.sort();
@@ -679,5 +681,5 @@ fn hidden_headers_of_a_cors_response_never_reach_the_renderer() {
     for name in ["x-secreto", "x-publico", "vary", "access-control-allow-origin"] {
         assert!(open.iter().any(|n| n == name), "{name} {open:?}");
     }
-    assert!(!open.iter().any(|n| n == "set-cookie" || n.starts_with("rsm-hidden-")), "{open:?}");
+    assert!(!open.iter().any(|n| n == "set-cookie" || n.starts_with("sillar-hidden-")), "{open:?}");
 }

@@ -1,17 +1,17 @@
-# rsm-webapi-canvas
+# sillar-webapi-canvas
 
 2D canvas for scripts: `CanvasRenderingContext2D`, `OffscreenCanvasRenderingContext2D`, `Path2D`,
 gradients, patterns, `TextMetrics`, the `ImageData`, `ImageBitmap` and `OffscreenCanvas` constructors,
 `createImageBitmap`, `ImageBitmapRenderingContext` and the `HTMLCanvasElement` methods (`getContext`, `toDataURL`,
-`toBlob`, `transferControlToOffscreen`). Split out of `rsm-webapi-core` (docs/CRATE-SPLIT.md): the core calls it
-through its hooks (`areas.rs`) and the `rsm-webapi` facade registers it. The pixel surfaces, `ImageData`,
+`toBlob`, `transferControlToOffscreen`). Split out of `sillar-webapi-core` (docs/CRATE-SPLIT.md): the core calls it
+through its hooks (`areas.rs`) and the `sillar-webapi` facade registers it. The pixel surfaces, `ImageData`,
 `ImageBitmap` and their transfer between threads stay in the core (`canvas.rs`), because workers and WebGL use them.
 
 ## Allowed dependencies
-`rsm-css`, `rsm-js`, `rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-css`, `sillar-js`, `sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Public interface
-None for embedders: what is marked `#[doc(hidden)]` is internal to rsm-webapi.
+None for embedders: what is marked `#[doc(hidden)]` is internal to sillar-webapi.
 
 ## Security invariants
 - The state of the 2D context and of patterns lives in `ObjData::Area` with its own types (`Ctx2D`,
@@ -22,8 +22,8 @@ None for embedders: what is marked `#[doc(hidden)]` is internal to rsm-webapi.
 - The pixels come from the embedder (`CanvasBackend`), which only receives already resolved commands.
 
 ## How to test it
-Through the facade and the engine: `cargo test -p rsm-webapi` (`tests/dom.rs`, `tests/areas.rs`),
-`cargo test -p rsm-engine --test canvas` and the canvas WPT suites.
+Through the facade and the engine: `cargo test -p sillar-webapi` (`tests/dom.rs`, `tests/areas.rs`),
+`cargo test -p sillar-engine --test canvas` and the canvas WPT suites.
 
 ## Key files
 `src/canvas2d.rs` (context, element, `OffscreenCanvas`, `createImageBitmap`, registration), `src/style.rs`

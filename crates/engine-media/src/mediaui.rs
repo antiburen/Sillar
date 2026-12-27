@@ -3,11 +3,11 @@
 
 use crate::Canvas;
 use crate::media::{Media, playable};
-use rsm_css::ComputedStyle;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{Color, FillRule, Path, Point, Radii};
-use rsm_layout::Rect as LRect;
-use rsm_strings::{CAPTIONS_OFF, CAPTIONS_UNKNOWN};
+use sillar_css::ComputedStyle;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{Color, FillRule, Path, Point, Radii};
+use sillar_layout::Rect as LRect;
+use sillar_strings::{CAPTIONS_OFF, CAPTIONS_UNKNOWN};
 
 /// Alto de la barra y lado de sus botones, en px CSS.
 pub const BAR: f32 = 40.0;
@@ -143,7 +143,7 @@ pub fn paint(p: &mut impl Canvas, m: &Media, video: bool, st: &ComputedStyle, r:
             }
             Part::Time => {
                 let mut st = st.clone();
-                st.set(rsm_css::PropertyValue::font_size(rsm_css::values::Length(12.0)));
+                st.set(sillar_css::PropertyValue::font_size(sillar_css::values::Length(12.0)));
                 let text = format!("{} / {}", clock_text(m.time()), clock_text(if m.el.duration.is_nan() { 0.0 } else { m.el.duration }));
                 p.label(&st, &text, b.x + 2.0, b.y + b.h / 2.0 + 4.0, ink);
             }
@@ -206,7 +206,7 @@ pub fn paint(p: &mut impl Canvas, m: &Media, video: bool, st: &ComputedStyle, r:
                 let (box_ink, text_ink) = if on { (ink, Color::rgb(0, 0, 0)) } else { (dim, ink) };
                 p.recorder().rounded_rect(q, Radii::uniform(3.0 * s), box_ink);
                 let mut small = st.clone();
-                small.set(rsm_css::PropertyValue::font_size(rsm_css::values::Length(10.0)));
+                small.set(sillar_css::PropertyValue::font_size(sillar_css::values::Length(10.0)));
                 p.label(&small, "CC", b.x + b.w / 2.0 - 7.0, b.y + b.h / 2.0 + 3.5, text_ink);
             }
             Part::Choice(i) => {
@@ -226,7 +226,7 @@ pub fn paint(p: &mut impl Canvas, m: &Media, video: bool, st: &ComputedStyle, r:
                     p.recorder().fill_path(polygon(&tick), FillRule::NonZero, Color::WHITE);
                 }
                 let mut small = st.clone();
-                small.set(rsm_css::PropertyValue::font_size(rsm_css::values::Length(13.0)));
+                small.set(sillar_css::PropertyValue::font_size(sillar_css::values::Length(13.0)));
                 p.recorder().push_clip(q, Radii::uniform(0.0));
                 p.label(&small, &name, b.x + 24.0, b.y + b.h / 2.0 + 4.5, Color::WHITE);
                 p.recorder().pop();

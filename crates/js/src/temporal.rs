@@ -1,4 +1,4 @@
-//! `Temporal`: el puente entre el motor y `rsm-temporal`, que tiene la logica. Nada se crea
+//! `Temporal`: el puente entre el motor y `sillar-temporal`, que tiene la logica. Nada se crea
 //! hasta que un realm lo usa: el espacio de nombres y los prototipos nacen con la primera lectura
 //! de `Temporal`, o con el primer `toTemporalInstant`.
 
@@ -8,9 +8,9 @@ use crate::builtins::Args;
 use crate::heap::*;
 use crate::runtime::*;
 use crate::value::*;
-use rsm_temporal::{CLASSES, Error, Host, MemberKind, NamedZone, R, Slot, Type, Val};
+use sillar_temporal::{CLASSES, Error, Host, MemberKind, NamedZone, R, Slot, Type, Val};
 
-/// El prototipo de cada clase, en el orden de `rsm_temporal::CLASSES`.
+/// El prototipo de cada clase, en el orden de `sillar_temporal::CLASSES`.
 const PROTOS: [P; 8] = [
     P::TemporalDuration,
     P::TemporalInstant,
@@ -323,7 +323,7 @@ fn dispatch(rt: &mut Runtime, a: Args) -> Res<Value> {
     let this = bridge.push(a.this);
     let args: Vec<Val> = args.into_iter().map(|v| bridge.push(v)).collect();
     let new_target = (!a.new_target.is_empty() && !a.new_target.is_undefined()).then(|| bridge.push(a.new_target));
-    match rsm_temporal::call(&mut bridge, class, kind, index, this, &args, new_target) {
+    match sillar_temporal::call(&mut bridge, class, kind, index, this, &args, new_target) {
         Ok(v) => Ok(bridge.value(v)),
         Err(Error::Thrown(v)) => Err(bridge.value(v)),
         Err(Error::Type(m)) => Err(bridge.rt.type_err(&m)),

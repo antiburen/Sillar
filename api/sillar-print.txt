@@ -1,0 +1,41 @@
+# Interfaz publica de sillar-print (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Error::Cancelled
+Error::Sink(std::io::Error)
+Error::TooLarge
+Limits.bytes: u64
+Limits.image_bytes: u64
+Limits.pages: usize
+Link.area: Rect
+Link.url: String
+Report.bytes: u64
+Report.dropped_links: usize
+Report.outlined: Vec<String>
+Report.pages: usize
+Report.rasterized: usize
+Settings.created: Option<Date>
+Settings.limits: Limits
+Settings.scale: f32
+Settings.title: String
+Writer:: fn finish(self, stop: &mut dyn FnMut() -> bool) -> Result<(W, Report), Error>
+Writer:: fn new(out: W, settings: &Settings) -> Result<Self, Error>
+Writer:: fn original(&mut self, image: &Arc<Image>, jpeg: Arc<[u8]>)
+Writer:: fn page(&mut self, page: &PrintedPage, links: &[Link], stop: &mut dyn FnMut() -> bool) -> Result<(), Error>
+enum Error
+impl Default for Limits
+impl Default for Settings
+impl std::error::Error for Error
+impl std::fmt::Display for Error
+impl<W: Write> Writer<W>
+meta: Date.day: u8
+meta: Date.hour: u8
+meta: Date.minute: u8
+meta: Date.month: u8
+meta: Date.second: u8
+meta: Date.year: u16
+meta: struct Date
+struct Limits
+struct Link
+struct Report
+struct Settings
+struct Writer<W: Write>
+use meta::Date

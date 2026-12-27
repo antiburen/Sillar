@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 
 use crate::forms::{Choice, Forms, choices};
 
@@ -112,7 +112,7 @@ mod tests {
     use super::*;
 
     fn list(html: &str) -> (Document, NodeId, Forms) {
-        let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
         let n = doc.element_by_id("s").unwrap();
         let mut f = Forms::default();
         f.register(&doc, n);

@@ -4,7 +4,7 @@
 //! espera a ningun renderer.
 
 use crate::host::{PageEvent, Processes, USER_ACTIVATION};
-use rsm_protocol::{DocumentId, PageId, PointerLockResult, ToRenderer, sandbox};
+use sillar_protocol::{DocumentId, PageId, PointerLockResult, ToRenderer, sandbox};
 use std::time::Instant;
 
 /// Bloqueo de una pestana (solo cuenta en la pagina de nivel superior).

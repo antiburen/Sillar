@@ -1,13 +1,13 @@
-# rsm-js
+# sillar-js
 
 JavaScript engine: lexer, parser, bytecode compiler, virtual machine, garbage collector, builtins,
 RegExp, `Intl` and ES modules. It knows nothing about the DOM: the embedder exposes its objects through
-host functions and classes. The base (value, strings, numbers, BigInt, Unicode) lives in `rsm-js-base`, the
-front end (lexer, AST, parser, RegExp) in `rsm-js-syntax`, the bytecode compiler in `rsm-js-compiler` and the data
-and algorithms of `Intl` in `rsm-intl`; this crate re-exports `Value`.
+host functions and classes. The base (value, strings, numbers, BigInt, Unicode) lives in `sillar-js-base`, the
+front end (lexer, AST, parser, RegExp) in `sillar-js-syntax`, the bytecode compiler in `sillar-js-compiler` and the data
+and algorithms of `Intl` in `sillar-intl`; this crate re-exports `Value`.
 
 ## Allowed dependencies
-`rsm-js-base`, `rsm-js-syntax`, `rsm-js-compiler`, `rsm-intl`, `rsm-shmem` (`SharedArrayBuffer`), `rsm-temporal` (`Temporal`).
+`sillar-js-base`, `sillar-js-syntax`, `sillar-js-compiler`, `sillar-intl`, `sillar-shmem` (`SharedArrayBuffer`), `sillar-temporal` (`Temporal`).
 
 ## Public interface
 - `Runtime` with `Limits`: `eval`, modules (`compile_module`, `link_module`, `evaluate_module`), realms,
@@ -34,14 +34,14 @@ and algorithms of `Intl` in `rsm-intl`; this crate re-exports `Value`.
   freed `Slot` never yields another's value.
 - A WebAssembly memory ArrayBuffer cannot be detached by JS (transfer); while its bytes are
   lent to WebAssembly it looks detached (length 0) on every path, and it does not count towards the JS heap.
-- A `SharedArrayBuffer` cannot be detached and does not grow; its bytes live in `rsm-shmem` (never in the buffer's
+- A `SharedArrayBuffer` cannot be detached and does not grow; its bytes live in `sillar-shmem` (never in the buffer's
   `Vec`, so the typed array fast paths do not see them) and are charged to the budget the host gives. Its bytes
   bring the collection forward like those of an ArrayBuffer, and before the `RangeError` for the budget a
   collection runs. `Atomics.wait` is interrupted by `InterruptHandle` and the time budget.
 
 ## How to test
-`cargo test -p rsm-js` (`tests/hostile.rs` takes about 30 s). test262: `cargo x suites --solo test262`
-with `RSM_TEST262_DIR` (minimums in `pruebas/minimos.txt`). Smoke: `-p rsm-js --test lang`.
+`cargo test -p sillar-js` (`tests/hostile.rs` takes about 30 s). test262: `cargo x suites --solo test262`
+with `SILLAR_TEST262_DIR` (minimums in `pruebas/minimos.txt`). Smoke: `-p sillar-js --test lang`.
 
 ## Key files
 `src/interp.rs`, `src/fast.rs`,

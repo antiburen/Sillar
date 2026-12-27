@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 #[test]
 fn preconnect_and_dns_prefetch_are_told_once_per_origin() {
@@ -225,12 +225,12 @@ fn late_font_failure_reveals_text() {
 }
 
 /// (familia, clave) de las fuentes con que se pintan los textos de una lista.
-fn painted_fonts(list: &rsm_gfx::DisplayList) -> Vec<(String, u64)> {
+fn painted_fonts(list: &sillar_gfx::DisplayList) -> Vec<(String, u64)> {
     let mut v: Vec<(String, u64)> = list
         .items
         .iter()
         .filter_map(|i| match i {
-            rsm_gfx::Item::Glyphs { font, .. } => list.fonts.get(font.0 as usize).map(|f| (f.names().family, f.key())),
+            sillar_gfx::Item::Glyphs { font, .. } => list.fonts.get(font.0 as usize).map(|f| (f.names().family, f.key())),
             _ => None,
         })
         .collect();

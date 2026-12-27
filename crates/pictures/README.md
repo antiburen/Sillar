@@ -1,12 +1,12 @@
-# rsm-pictures
+# sillar-pictures
 
 The images of a page: the bytes received for each URL, their pixels decoded in other threads at the size they are
 drawn, animations, and what is kept within budgets once nothing shows them. Also the queue of what a script asks to
-decode or encode off the page's thread (`Offload`). Split out of `rsm-engine`
+decode or encode off the page's thread (`Offload`). Split out of `sillar-engine`
 (`src/images.rs`, `src/handoff.rs`, docs/CRATE-SPLIT.md), moving code only.
 
 ## Allowed dependencies
-`rsm-gfx`, `rsm-image`, `rsm-svg`, `rsm-text`. It knows nothing about the DOM, JavaScript or the network: the
+`sillar-gfx`, `sillar-image`, `sillar-svg`, `sillar-text`. It knows nothing about the DOM, JavaScript or the network: the
 engine fetches the bytes, says which keys are still in use and lends its decoding threads (`Spawn`, `Waker`).
 
 ## Public interface
@@ -24,7 +24,7 @@ document in the engine's threads, delivered in the order asked).
   document what has not started.
 
 ## How to test
-`cargo test -p rsm-pictures`; end to end through `rsm-engine` (`--test images`, `canvas`).
+`cargo test -p sillar-pictures`; end to end through `sillar-engine` (`--test images`, `canvas`).
 
 ## Key files
 `src/lib.rs` (the store), `src/handoff.rs` (a decode the page takes back from another thread), `src/offload.rs`

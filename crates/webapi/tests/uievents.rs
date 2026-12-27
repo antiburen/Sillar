@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::TrustedEvent;
+use sillar_webapi::TrustedEvent;
 
 #[test]
 fn los_manejadores_cuelgan_de_donde_en_chrome() {
@@ -114,7 +114,7 @@ a.releasePointerCapture(1); eq(a.hasPointerCapture(77), false); throws(() => a.s
 // Lo esperado es la salida de Chrome 159.
 #[test]
 fn pointer_tilt_and_angles_fill_each_other_like_chrome() {
-    let (mut w, _) = window_with("<!DOCTYPE html>", rsm_webapi::WindowOptions::default());
+    let (mut w, _) = window_with("<!DOCTYPE html>", sillar_webapi::WindowOptions::default());
     let script = r##"(() => [{tiltX:30,tiltY:20},{tiltX:-30,tiltY:-20},{tiltX:90,tiltY:90},{azimuthAngle:1,altitudeAngle:0.5},{azimuthAngle:4,altitudeAngle:0},{azimuthAngle:7,altitudeAngle:1},{tiltY:45},{altitudeAngle:0.7853981633974483},{tiltX:45,azimuthAngle:1},{},{tiltX:0},{tiltX:200,tiltY:-10}].map(i => { const e = new PointerEvent('x', i); return JSON.stringify(i) + ' ' + [e.tiltX, e.tiltY, e.altitudeAngle, e.azimuthAngle].map(v => Object.is(v, -0) ? '-0' : String(+v.toFixed(12))).join(' '); }).join('\n'))()"##;
     assert_eq!(
         js(&mut w, script),

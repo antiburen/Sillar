@@ -2,10 +2,10 @@
 //! que el motor despacha se hace en el, en su realm; el resto sigue siendo de la ventana.
 
 use super::Window;
-use rsm_dom::NodeId;
-use rsm_js::{RealmId, Runtime};
-use rsm_webapi_core::blank::{Child, descendants, in_realm, is_retired, kid, kid_nodes};
-use rsm_webapi_core::cx::Cx;
+use sillar_dom::NodeId;
+use sillar_js::{RealmId, Runtime};
+use sillar_webapi_core::blank::{Child, descendants, in_realm, is_retired, kid, kid_nodes};
+use sillar_webapi_core::cx::Cx;
 use std::rc::Rc;
 
 /// Tiene un oyente de la rueda que puede cancelarla.
@@ -63,9 +63,9 @@ impl Window {
 
     /// El boton central sobre `link`, un enlace del destino a `url`: pide abrirlo aparte.
     pub fn open_link(&mut self, url: &str, link: NodeId) {
-        let Ok(url) = rsm_url::Url::parse(url) else { return };
+        let Ok(url) = sillar_url::Url::parse(url) else { return };
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_core::window_api::navigate_from(cx, rt, url, false, "_blank", Some(link), false);
+            let _ = sillar_webapi_core::window_api::navigate_from(cx, rt, url, false, "_blank", Some(link), false);
         });
     }
 

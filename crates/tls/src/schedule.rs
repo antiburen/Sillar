@@ -2,8 +2,8 @@
 
 use crate::error::Error;
 use crate::record::Protection;
-use rsm_crypto::prim::{AeadAlg, HashKind, Hasher, derive_secret, hkdf_expand_label, hkdf_extract, hmac};
-use rsm_crypto::{ct_eq, wipe};
+use sillar_crypto::prim::{AeadAlg, HashKind, Hasher, derive_secret, hkdf_expand_label, hkdf_extract, hmac};
+use sillar_crypto::{ct_eq, wipe};
 
 /// Suite de TLS 1.3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

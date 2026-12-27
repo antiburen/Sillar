@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 #[test]
 fn location_e_historial() {
@@ -45,7 +45,7 @@ fn window_status_se_guarda_como_texto() {
     );
 }
 
-/// El `vendor` vacio (RSmium no dice ser de Google, aunque anuncie el agente de Chrome), las
+/// El `vendor` vacio (Sillar no dice ser de Google, aunque anuncie el agente de Chrome), las
 /// barras de la ventana y `navigator.userActivation`, que sigue a los gestos de verdad del usuario.
 #[test]
 fn vendor_barras_y_activacion() {
@@ -356,7 +356,7 @@ fn intl_coherente_con_navigator() {
         ("pt-PT", "pt-PT", "1234,5"),
         ("ja-JP", "en-US", "1,234.5"),
     ] {
-        let opts = rsm_webapi::WindowOptions { languages: vec![lang.into()], ..Default::default() };
+        let opts = sillar_webapi::WindowOptions { languages: vec![lang.into()], ..Default::default() };
         let (mut w, _) = common::window_with("<!DOCTYPE html><p>x", opts);
         w.runtime().set_timezone_offset(0);
         assert_eq!(common::js(&mut w, "navigator.language"), lang);

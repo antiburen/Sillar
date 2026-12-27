@@ -3,15 +3,15 @@
 //! eventos.
 
 use crate::forms::Kind;
-pub use rsm_engine_host::{Clipboard, ClipboardImage, ClipboardOutcome};
+pub use sillar_engine_host::{Clipboard, ClipboardImage, ClipboardOutcome};
 
 use crate::host::{EditCommand, Host};
 use crate::limits::{MAX_CLIPBOARD_PIXELS, MAX_CLIPBOARD_SIDE, MAX_CLIPBOARD_TEXT, MAX_FIELD};
 use crate::page::Doc;
 use crate::util::truncate;
-use rsm_css::values::{Display, UserSelect};
-use rsm_dom::NodeId;
-use rsm_webapi as w;
+use sillar_css::values::{Display, UserSelect};
+use sillar_dom::NodeId;
+use sillar_webapi as w;
 use std::collections::HashSet;
 
 /// Lo que un script quiere hacer con el portapapeles, hasta que se entrega al anfitrion.
@@ -50,11 +50,12 @@ pub(crate) fn from_web(d: w::ClipboardData) -> Option<Clipboard> {
 }
 
 fn decode(png: &[u8]) -> Option<ClipboardImage> {
-    if rsm_image::detect(png) != Some(rsm_image::Format::Png) {
+    if sillar_image::detect(png) != Some(sillar_image::Format::Png) {
         return None;
     }
-    let limits = rsm_image::Limits { max_pixels: (MAX_CLIPBOARD_PIXELS / 4) as u64, max_bytes: MAX_CLIPBOARD_PIXELS as u64, max_dimension: MAX_CLIPBOARD_SIDE };
-    let img = rsm_image::decode(png, &limits).ok().filter(|i| i.complete)?;
+    let limits =
+        sillar_image::Limits { max_pixels: (MAX_CLIPBOARD_PIXELS / 4) as u64, max_bytes: MAX_CLIPBOARD_PIXELS as u64, max_dimension: MAX_CLIPBOARD_SIDE };
+    let img = sillar_image::decode(png, &limits).ok().filter(|i| i.complete)?;
     let mut bgra = img.rgba;
     for p in bgra.as_chunks_mut::<4>().0 {
         let a = u32::from(p[3]);
@@ -76,7 +77,7 @@ pub(crate) fn to_web(c: &Clipboard) -> w::ClipboardData {
         for p in rgba.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
         }
-        rsm_image::encode_png(i.width, i.height, &rgba, rsm_image::PixelFormat::Straight).ok()
+        sillar_image::encode_png(i.width, i.height, &rgba, sillar_image::PixelFormat::Straight).ok()
     });
     w::ClipboardData { text: c.text.clone().filter(|_| text), html: c.html.clone().filter(|_| text), png }
 }
@@ -192,7 +193,7 @@ impl Doc {
     /// El nombre de un elemento HTML que se copia; `None` si se deja fuera (lo que se ejecuta, lo
     /// que no se ve o no se puede seleccionar, y lo que no es HTML).
     fn copied_name(&self, n: NodeId) -> Option<String> {
-        let e = self.dom.doc().element(n).filter(|e| e.namespace == rsm_dom::Namespace::Html)?;
+        let e = self.dom.doc().element(n).filter(|e| e.namespace == sillar_dom::Namespace::Html)?;
         let name = e.name.as_str().to_string();
         let hidden = self.view.styles.style(n).is_some_and(|st| st.layout.display == Display::None || st.misc.user_select == UserSelect::None);
         (!hidden && !listed(DROPPED, &name)).then_some(name)

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-fsaccess"
+name = "sillar-fsaccess"
 description = "Que puede abrir una pagina con los selectores de archivos y carpetas, y como se recorre lo abierto sin salir de ello"
 version.workspace = true
 edition.workspace = true

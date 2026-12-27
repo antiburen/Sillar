@@ -5,8 +5,8 @@
 
 mod common;
 use common::*;
-use rsm_idb::tlv::{Item, frame};
-use rsm_webapi::*;
+use sillar_idb::tlv::{Item, frame};
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -146,7 +146,7 @@ fn worker_methods_do_not_build() {
     let version = || Item::List(vec![Item::Num(1.0), Item::str(url), Item::Num(0.0)]);
     let registration = Item::List(vec![Item::Num(1.0), Item::str("https://example.test/dir/"), Item::Num(0.0), Item::Null, Item::Null, version()]);
     let mut start = Vec::new();
-    // `rsm_sw::op::START`.
+    // `sillar_sw::op::START`.
     frame(&Item::List(vec![Item::Num(370.0), registration, version()]), &mut start);
     w.start_service_worker(url, false, start);
     none_builds("service worker", &receive(&mut w, &sh, &script));

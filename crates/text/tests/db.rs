@@ -1,10 +1,10 @@
 //! Base de fuentes del sistema, seleccion CSS, fallback, shaper y cache de glifos.
 #![forbid(unsafe_code)]
 
-use rsm_text::db::{FamilyName, FontDb, FontQuery, FontStyle, decode_index, encode_index};
-use rsm_text::glyph::{GlyphCache, GlyphRenderOptions, Synthesis};
-use rsm_text::raster::Rasterizer;
-use rsm_text::{Tag, TextShaper, TextStyle};
+use sillar_text::db::{FamilyName, FontDb, FontQuery, FontStyle, decode_index, encode_index};
+use sillar_text::glyph::{GlyphCache, GlyphRenderOptions, Synthesis};
+use sillar_text::raster::Rasterizer;
+use sillar_text::{Tag, TextShaper, TextStyle};
 use std::sync::{Arc, OnceLock};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
@@ -175,7 +175,7 @@ fn faces_can_carry_their_own_font_key() {
     let db = need!(db());
     let faces = db.faces().to_vec();
     let arial = db.match_family("Arial", &FontQuery::default()).unwrap();
-    let source = Arc::new(rsm_text::db::DirSource::system());
+    let source = Arc::new(sillar_text::db::DirSource::system());
     let mut page = FontDb::new(faces, source, 16 << 20);
     let plain = page.load(arial).unwrap().key();
     let mine = 0x1234_0000;
@@ -190,19 +190,19 @@ fn faces_can_carry_their_own_font_key() {
 
 /// Origen que cuenta las cargas de archivos completos.
 struct Counting {
-    inner: rsm_text::db::DirSource,
+    inner: sillar_text::db::DirSource,
     mapped: bool,
     loads: std::sync::atomic::AtomicUsize,
 }
 
-impl rsm_text::FontSource for Counting {
+impl sillar_text::FontSource for Counting {
     fn file_count(&self) -> u32 {
         self.inner.file_count()
     }
     fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec<u8>> {
         self.inner.read(file, offset, len)
     }
-    fn load(&self, file: u32) -> Option<rsm_text::FontBytes> {
+    fn load(&self, file: u32) -> Option<sillar_text::FontBytes> {
         self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.load(file)
     }
@@ -222,7 +222,7 @@ fn mapped_fonts_are_not_evicted_by_the_budget() {
     let a = need!(db.match_family("Arial", &q));
     let b = need!(db.match_family("Times New Roman", &q).or_else(|| db.match_family("Courier New", &q)));
     for (mapped, want) in [(true, 2), (false, 3)] {
-        let source = Arc::new(Counting { inner: rsm_text::db::DirSource::system(), mapped, loads: Default::default() });
+        let source = Arc::new(Counting { inner: sillar_text::db::DirSource::system(), mapped, loads: Default::default() });
         // Presupuesto menor que cualquiera de los dos archivos.
         let page = FontDb::new(db.faces().to_vec(), source.clone(), 1 << 10);
         for face in [a, b, a] {
@@ -307,7 +307,7 @@ fn the_hyphen_does_not_load_a_reserve_font() {
     let q = FontQuery::default();
     need!(db.match_family("Arial", &q));
     need!(db.match_family("Times New Roman", &q));
-    let source = Arc::new(Counting { inner: rsm_text::db::DirSource::system(), mapped: true, loads: Default::default() });
+    let source = Arc::new(Counting { inner: sillar_text::db::DirSource::system(), mapped: true, loads: Default::default() });
     let shaper = TextShaper::new(Arc::new(FontDb::new(db.faces().to_vec(), source.clone(), 16 << 20)), 1 << 20);
     let style = |family: &str| TextStyle { families: vec![FamilyName::Named(family.into())], ..Default::default() };
     let arial = style("Arial");
@@ -340,6 +340,6 @@ fn windows_names_without_a_loadable_font_use_another_family() {
     own.family = "Helvetica".into();
     own.families = vec!["Helvetica".into()];
     faces.push(own);
-    let with = FontDb::new(faces, Arc::new(rsm_text::db::DirSource::system()), 1 << 20);
+    let with = FontDb::new(faces, Arc::new(sillar_text::db::DirSource::system()), 1 << 20);
     assert_eq!(named(&with, "helvetica"), named(db, "Verdana"));
 }

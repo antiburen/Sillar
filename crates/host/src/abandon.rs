@@ -7,7 +7,7 @@
 //! De lo que navega la propia pagina no se dice nada: puede estar guardando despues de pedirlo.
 
 use crate::host::Processes;
-use rsm_protocol::{PageId, ToRenderer, limits};
+use sillar_protocol::{PageId, ToRenderer, limits};
 
 /// Quien usa el navegador cierra la pestana o la ventana, o el documento quita el marco.
 pub const CLOSED_MS: u32 = 1000;

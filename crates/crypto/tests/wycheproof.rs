@@ -1,14 +1,14 @@
-//! Suite externa: vectores de Wycheproof (C2SP) por la interfaz de WebCrypto de `rsm-crypto`, como los
+//! Suite externa: vectores de Wycheproof (C2SP) por la interfaz de WebCrypto de `sillar-crypto`, como los
 //! usaria una pagina (importar, verificar, derivar, descifrar).
 //!
-//! No incluye ningun vector: lee la carpeta `testvectors_v1` de una copia local en `RSM_WYCHEPROOF_DIR`
+//! No incluye ningun vector: lee la carpeta `testvectors_v1` de una copia local en `SILLAR_WYCHEPROOF_DIR`
 //! (version fija en `pruebas/suites.txt`). Sin la variable no hace nada. Cada caso `valid` debe
 //! funcionar y dar lo esperado, cada `invalid` debe fallar o dar otra cosa; `acceptable` vale de las
 //! dos formas. Imprime `SUITE crypto-vectores <familia> <casos conformes>` para `cargo x suites`.
-//! Las familias `tls-*` pasan por `rsm_crypto::prim`, la interfaz de TLS.
+//! Las familias `tls-*` pasan por `sillar_crypto::prim`, la interfaz de TLS.
 #![forbid(unsafe_code)]
 
-use rsm_crypto::{Format, Hash, Jwk, KeyData, Normalized, Op, Usage, Usages, Value, prim};
+use sillar_crypto::{Format, Hash, Jwk, KeyData, Normalized, Op, Usage, Usages, Value, prim};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -177,7 +177,7 @@ fn load(dir: &Path, file: &str) -> Option<J> {
 // ---- ayuda para WebCrypto ----
 
 fn norm(op: Op, name: &str, members: Vec<(&'static str, Value)>) -> Normalized {
-    let (alg, _) = rsm_crypto::dictionary(op, name).unwrap();
+    let (alg, _) = sillar_crypto::dictionary(op, name).unwrap();
     let mut n = Normalized::new(alg);
     n.members = members;
     n
@@ -195,7 +195,7 @@ fn hash_of(s: &str) -> Option<Hash> {
 
 fn jwk_of(j: &J) -> Jwk {
     let mut k = Jwk::default();
-    for name in rsm_crypto::jwk::STRING_MEMBERS {
+    for name in sillar_crypto::jwk::STRING_MEMBERS {
         if let Some(J::Str(s)) = j.get(name)
             && let Some(f) = k.field_mut(name)
         {
@@ -205,8 +205,8 @@ fn jwk_of(j: &J) -> Jwk {
     k
 }
 
-fn import(format: Format, data: KeyData, n: &Normalized, usages: &[Usage]) -> Option<rsm_crypto::Key> {
-    rsm_crypto::import_key(format, &data, n, false, Usages::from_list(usages)).ok()
+fn import(format: Format, data: KeyData, n: &Normalized, usages: &[Usage]) -> Option<sillar_crypto::Key> {
+    sillar_crypto::import_key(format, &data, n, false, Usages::from_list(usages)).ok()
 }
 
 /// Resultado de un caso: `Some(true)` si se comporto como pide el vector.
@@ -245,8 +245,8 @@ fn run_family(dir: &Path, files: &[&str], tally: &mut Tally, case: &mut dyn FnMu
 
 #[test]
 fn wycheproof() {
-    let Ok(root) = std::env::var("RSM_WYCHEPROOF_DIR") else {
-        omitida("sin RSM_WYCHEPROOF_DIR");
+    let Ok(root) = std::env::var("SILLAR_WYCHEPROOF_DIR") else {
+        omitida("sin SILLAR_WYCHEPROOF_DIR");
         return;
     };
     let dir = Path::new(&root).join("testvectors_v1");
@@ -269,7 +269,7 @@ fn wycheproof() {
             let imp = norm(Op::ImportKey, "ECDSA", vec![("namedCurve", Value::Str(curve))]);
             let key = import(Format::Jwk, KeyData::Jwk(Box::new(jwk)), &imp, &[Usage::Verify])?;
             let n = norm(Op::Verify, "ECDSA", vec![("hash", Value::Hash(hash_of(g.s("sha"))?))]);
-            Some(rsm_crypto::verify(&n, &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
+            Some(sillar_crypto::verify(&n, &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
         },
     );
 
@@ -285,7 +285,7 @@ fn wycheproof() {
                 let public = import(Format::Jwk, KeyData::Jwk(Box::new(jwk_of(t.get("public")?))), &imp, &[])?;
                 let private = import(Format::Jwk, KeyData::Jwk(Box::new(jwk_of(t.get("private")?))), &imp, &[Usage::DeriveBits])?;
                 let n = norm(Op::DeriveBits, "ECDH", vec![("public", Value::Key(std::sync::Arc::new(public)))]);
-                let s = rsm_crypto::derive_bits(&n, &private, None).ok()?;
+                let s = sillar_crypto::derive_bits(&n, &private, None).ok()?;
                 Some(s == t.hex("shared"))
             })();
             Some(ok == Some(true))
@@ -298,7 +298,7 @@ fn wycheproof() {
         let n = norm(Op::ImportKey, "Ed25519", vec![]);
         let ok = (|| {
             let key = import(Format::Raw, KeyData::Bytes(pk), &n, &[Usage::Verify])?;
-            rsm_crypto::verify(&norm(Op::Verify, "Ed25519", vec![]), &key, &t.hex("sig"), &t.hex("msg")).ok()
+            sillar_crypto::verify(&norm(Op::Verify, "Ed25519", vec![]), &key, &t.hex("sig"), &t.hex("msg")).ok()
         })();
         Some(ok == Some(true))
     });
@@ -312,7 +312,7 @@ fn wycheproof() {
             let private = import(Format::Pkcs8, KeyData::Bytes(p8), &n, &[Usage::DeriveBits])?;
             let public = import(Format::Raw, KeyData::Bytes(t.hex("public")), &n, &[])?;
             let d = norm(Op::DeriveBits, "X25519", vec![("public", Value::Key(std::sync::Arc::new(public)))]);
-            Some(rsm_crypto::derive_bits(&d, &private, None).ok()? == t.hex("shared"))
+            Some(sillar_crypto::derive_bits(&d, &private, None).ok()? == t.hex("shared"))
         })();
         Some(ok == Some(true))
     });
@@ -330,7 +330,7 @@ fn wycheproof() {
                     "HKDF",
                     vec![("hash", Value::Hash(hash_of(h)?)), ("info", Value::Bytes(t.hex("info"))), ("salt", Value::Bytes(t.hex("salt")))],
                 );
-                Some(rsm_crypto::derive_bits(&n, &key, Some(t.n("size").checked_mul(8)?)).ok()? == t.hex("okm"))
+                Some(sillar_crypto::derive_bits(&n, &key, Some(t.n("size").checked_mul(8)?)).ok()? == t.hex("okm"))
             })();
             Some(ok == Some(true))
         });
@@ -350,7 +350,7 @@ fn wycheproof() {
             let imp = norm(Op::ImportKey, "HMAC", vec![("hash", Value::Hash(hash_of(h)?))]);
             let ok = (|| {
                 let key = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::Verify])?;
-                rsm_crypto::verify(&norm(Op::Verify, "HMAC", vec![]), &key, &t.hex("tag"), &t.hex("msg")).ok()
+                sillar_crypto::verify(&norm(Op::Verify, "HMAC", vec![]), &key, &t.hex("tag"), &t.hex("msg")).ok()
             })();
             Some(ok == Some(true))
         });
@@ -372,7 +372,7 @@ fn wycheproof() {
                     "PBKDF2",
                     vec![("hash", Value::Hash(hash_of(h)?)), ("iterations", Value::Num(t.n("iterationCount"))), ("salt", Value::Bytes(t.hex("salt")))],
                 );
-                Some(rsm_crypto::derive_bits(&n, &key, Some(t.n("dkLen").checked_mul(8)?)).ok()? == t.hex("dk"))
+                Some(sillar_crypto::derive_bits(&n, &key, Some(t.n("dkLen").checked_mul(8)?)).ok()? == t.hex("dk"))
             })();
             Some(ok == Some(true))
         });
@@ -392,7 +392,7 @@ fn wycheproof() {
             let imp = norm(Op::ImportKey, "RSA-OAEP", vec![("hash", Value::Hash(hash_of(g.s("sha"))?))]);
             let key = import(Format::Pkcs8, KeyData::Bytes(g.hex("privateKeyPkcs8")), &imp, &[Usage::Decrypt])?;
             let n = norm(Op::Decrypt, "RSA-OAEP", vec![("label", Value::Bytes(t.hex("label")))]);
-            Some(rsm_crypto::decrypt(&n, &key, &t.hex("ct")).ok() == Some(t.hex("msg")))
+            Some(sillar_crypto::decrypt(&n, &key, &t.hex("ct")).ok() == Some(t.hex("msg")))
         },
     );
 
@@ -410,7 +410,7 @@ fn wycheproof() {
             let imp = norm(Op::ImportKey, "RSA-PSS", vec![("hash", Value::Hash(hash_of(g.s("sha"))?))]);
             let key = import(Format::Spki, KeyData::Bytes(g.hex("publicKeyDer")), &imp, &[Usage::Verify])?;
             let n = norm(Op::Verify, "RSA-PSS", vec![("saltLength", Value::Num(g.n("sLen")))]);
-            Some(rsm_crypto::verify(&n, &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
+            Some(sillar_crypto::verify(&n, &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
         },
     );
 
@@ -422,7 +422,7 @@ fn wycheproof() {
         &mut |g, t| {
             let imp = norm(Op::ImportKey, "RSASSA-PKCS1-v1_5", vec![("hash", Value::Hash(hash_of(g.s("sha"))?))]);
             let key = import(Format::Spki, KeyData::Bytes(g.hex("publicKeyDer")), &imp, &[Usage::Verify])?;
-            Some(rsm_crypto::verify(&norm(Op::Verify, "RSASSA-PKCS1-v1_5", vec![]), &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
+            Some(sillar_crypto::verify(&norm(Op::Verify, "RSASSA-PKCS1-v1_5", vec![]), &key, &t.hex("sig"), &t.hex("msg")).unwrap_or(false))
         },
     );
 
@@ -438,7 +438,7 @@ fn wycheproof() {
             );
             let mut data = t.hex("ct");
             data.extend_from_slice(&t.hex("tag"));
-            Some(rsm_crypto::decrypt(&n, &key, &data).ok()? == t.hex("msg"))
+            Some(sillar_crypto::decrypt(&n, &key, &data).ok()? == t.hex("msg"))
         })();
         Some(ok == Some(true))
     });
@@ -449,7 +449,7 @@ fn wycheproof() {
         let ok = (|| {
             let key = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::Decrypt])?;
             let n = norm(Op::Decrypt, "AES-CBC", vec![("iv", Value::Bytes(t.hex("iv")))]);
-            Some(rsm_crypto::decrypt(&n, &key, &t.hex("ct")).ok()? == t.hex("msg"))
+            Some(sillar_crypto::decrypt(&n, &key, &t.hex("ct")).ok()? == t.hex("msg"))
         })();
         Some(ok == Some(true))
     });
@@ -460,9 +460,10 @@ fn wycheproof() {
         let ok = (|| {
             let kek = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::UnwrapKey])?;
             let target = norm(Op::ImportKey, "HMAC", vec![("hash", Value::Hash(Hash::Sha256))]);
-            let k = rsm_crypto::unwrap_key(Format::Raw, &t.hex("ct"), &kek, &norm(Op::UnwrapKey, "AES-KW", vec![]), &target, true, Usages::of(&[Usage::Sign]))
-                .ok()?;
-            let KeyData::Bytes(b) = &rsm_crypto::export_key(Format::Raw, &k).ok()? else { return None };
+            let k =
+                sillar_crypto::unwrap_key(Format::Raw, &t.hex("ct"), &kek, &norm(Op::UnwrapKey, "AES-KW", vec![]), &target, true, Usages::of(&[Usage::Sign]))
+                    .ok()?;
+            let KeyData::Bytes(b) = &sillar_crypto::export_key(Format::Raw, &k).ok()? else { return None };
             Some(*b == t.hex("msg"))
         })();
         Some(ok == Some(true))
@@ -491,7 +492,7 @@ fn prim_kind(s: &str) -> Option<prim::HashKind> {
     }
 }
 
-/// Familias por `rsm_crypto::prim` (lo que usa TLS): solo los parametros de TLS 1.3 (nonce de 96 bits,
+/// Familias por `sillar_crypto::prim` (lo que usa TLS): solo los parametros de TLS 1.3 (nonce de 96 bits,
 /// etiqueta de 128, sal de PSS del tamano del resumen); los demas grupos no aplican.
 fn prim_families<'a>(dir: &Path, out: &mut BTreeMap<&'a str, Tally>) {
     let aead = |alg: prim::AeadAlg| {

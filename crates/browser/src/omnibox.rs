@@ -5,7 +5,7 @@ use crate::app::nav::{Input, classify};
 use crate::profile::Profile;
 use crate::strings as s;
 use crate::ui::edit::TextEdit;
-use rsm_url::Url;
+use sillar_url::Url;
 
 /// Sugerencias maximas.
 const MAX_SUGGESTIONS: usize = 6;

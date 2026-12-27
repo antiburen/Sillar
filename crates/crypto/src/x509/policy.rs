@@ -60,7 +60,7 @@ fn dns_matches(pattern: &[u8], host: &str) -> bool {
         if rest.contains('*') || labels < 2 || rest.split('.').any(|l| l.is_empty()) {
             return false;
         }
-        if rsm_url::psl::is_icann_suffix(&rest.to_ascii_lowercase()) {
+        if sillar_url::psl::is_icann_suffix(&rest.to_ascii_lowercase()) {
             return false;
         }
         let Some((first, tail)) = host.split_once('.') else { return false };

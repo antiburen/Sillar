@@ -1,9 +1,9 @@
 //! Pintura de paginas (ISO 32000-1, 8 a 11): interpreta el contenido y graba una display list de
-//! `rsm-gfx` en pixeles de dispositivo, con la pagina arriba a la izquierda.
+//! `sillar-gfx` en pixeles de dispositivo, con la pagina arriba a la izquierda.
 //!
 //! Lo que cubre la v1 esta en `docs/estado/pdf.md`. Todo esta acotado: operadores por pagina,
 //! pila `q`/`Q`, Form XObjects anidados, elementos de la display list, recortes abiertos (por debajo
-//! de la pila de `rsm-gfx`), teselas de patron, mascaras suaves y el trabajo de la pagina. Al pasarse
+//! de la pila de `sillar-gfx`), teselas de patron, mascaras suaves y el trabajo de la pagina. Al pasarse
 //! de un limite la pagina se queda con lo pintado hasta ahi y lo dice en [`Rendered::error`].
 
 use crate::Error;
@@ -14,9 +14,9 @@ use crate::font::{FontSource, PdfFont};
 use crate::image::{self, Raster};
 use crate::object::{Dict, Object, Ref};
 use crate::shading::{self, Shade, Shading, color};
-use rsm_gfx::path::Verb;
-use rsm_gfx::{BlendMode, Builder, Color, DisplayList, Gradient, Image, ImageQuality, Item, LineCap, LineJoin, Paint, Path, Point, Rect, Stroke, Transform};
-use rsm_text::raster::FillRule;
+use sillar_gfx::path::Verb;
+use sillar_gfx::{BlendMode, Builder, Color, DisplayList, Gradient, Image, ImageQuality, Item, LineCap, LineJoin, Paint, Path, Point, Rect, Stroke, Transform};
+use sillar_text::raster::FillRule;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ pub const MAX_PAGE_SIDE: u32 = 32768;
 /// Elementos de la display list de una pagina (por debajo de lo que acepta su codec, y de lo
 /// que cabe en `max_page_bytes` a [`LIST_ITEM_BYTES`] cada uno).
 pub const MAX_ITEMS: usize = 1 << 20;
-/// Recortes y capas abiertos a la vez (la pila de `rsm-gfx` es de 256).
+/// Recortes y capas abiertos a la vez (la pila de `sillar-gfx` es de 256).
 pub const MAX_OPEN: usize = 200;
 /// Segmentos de un trazado.
 pub const MAX_PATH_SEGMENTS: usize = 1 << 20;
@@ -65,7 +65,7 @@ pub const TF_STEPS: u64 = 100;
 /// pixel frente a unos 5 de un relleno) y girada (unos 24 ns).
 pub const IMAGE_WEIGHT: f64 = 4.0;
 pub const TURNED_IMAGE_WEIGHT: f64 = 9.0;
-/// Imagenes ya grabadas que el grabador de `rsm-gfx` compara por paso al grabar otra.
+/// Imagenes ya grabadas que el grabador de `sillar-gfx` compara por paso al grabar otra.
 pub const IMAGES_PER_STEP: u64 = 16;
 /// Pasos fijos de analizar un sombreado y de pintarlo (su tabla de colores y su preparacion al
 /// rasterizar): medido, unos 7 y de 11 a 15 us.
@@ -80,7 +80,7 @@ pub const GLYPH_STEPS: u64 = 130;
 pub const DO_STEPS: u64 = 256;
 /// Pasos que cuesta cargar una fuente, mas uno por cada 16 bytes de su programa.
 pub const FONT_STEPS: u64 = 4096;
-/// Tramos de discontinuo que `rsm-gfx` genera como mucho por trazo.
+/// Tramos de discontinuo que `sillar-gfx` genera como mucho por trazo.
 const DASH_SEGMENTS: usize = 1 << 18;
 /// Fuentes directas (diccionario en `/Font`, sin referencia) que se recuerdan por pagina.
 pub const MAX_DIRECT_FONTS: usize = 64;
@@ -279,7 +279,7 @@ struct Painter<'a> {
     ops: u64,
     forms: Vec<Ref>,
     images: HashMap<Ref, Option<Arc<Image>>>,
-    /// Imagenes distintas grabadas: `rsm-gfx` busca cada una entre todas las anteriores.
+    /// Imagenes distintas grabadas: `sillar-gfx` busca cada una entre todas las anteriores.
     drawn: HashSet<*const Image>,
     font_cache: HashMap<Ref, Option<Rc<PdfFont>>>,
     /// Fuentes directas ya cargadas, por sus recursos y su nombre.
@@ -627,7 +627,7 @@ impl<'a> Painter<'a> {
             b"M" => self.gs.miter = n(0).max(1.0),
             b"d" => {
                 let arr = a.first().and_then(Object::as_array).unwrap_or(&[]);
-                let v: Vec<f64> = arr.iter().take(rsm_gfx::path::MAX_DASHES).map(|x| num(x).abs()).collect();
+                let v: Vec<f64> = arr.iter().take(sillar_gfx::path::MAX_DASHES).map(|x| num(x).abs()).collect();
                 self.gs.dash = if v.iter().all(|&x| x == 0.0) { (Vec::new(), 0.0) } else { (v, n(1)) };
             }
             b"ri" | b"i" => {}
@@ -881,7 +881,7 @@ impl<'a> Painter<'a> {
     }
 }
 
-/// Trazado de `rsm-gfx` con los puntos llevados por `m`.
+/// Trazado de `sillar-gfx` con los puntos llevados por `m`.
 /// Largo aproximado de un trazado (sus puntos unidos por rectas).
 fn path_length(p: &Path) -> f64 {
     p.points.windows(2).map(|w| ((w[1].x - w[0].x) as f64).hypot((w[1].y - w[0].y) as f64)).filter(|l| l.is_finite()).sum()
@@ -1140,7 +1140,7 @@ impl Painter<'_> {
                             .first()
                             .map(|x| doc.resolve(x))
                             .transpose()?
-                            .and_then(|x| x.as_array().map(|y| y.iter().take(rsm_gfx::path::MAX_DASHES).map(|z| num(z).abs()).collect()))
+                            .and_then(|x| x.as_array().map(|y| y.iter().take(sillar_gfx::path::MAX_DASHES).map(|z| num(z).abs()).collect()))
                             .unwrap_or_default();
                         let phase = a.get(1).map(num).unwrap_or(0.0);
                         self.gs.dash = if arr.iter().all(|&x| x == 0.0) { (Vec::new(), 0.0) } else { (arr, phase) };
@@ -1209,7 +1209,7 @@ impl Painter<'_> {
                             {
                                 self.charge(o.points.len() as u64)?;
                                 append_path(&mut run, &o, &concat(&font.glyph_matrix, &trm));
-                                if run.points.len() > rsm_gfx::path::MAX_FLAT_POINTS / 8 {
+                                if run.points.len() > sillar_gfx::path::MAX_FLAT_POINTS / 8 {
                                     self.paint_text(std::mem::take(&mut run), fill, stroke, clip, res, frame)?;
                                 }
                             }

@@ -15,8 +15,8 @@ use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::page::CookieAccess;
 use crate::{data, eventloop, events, page};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_url::Url;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_url::Url;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -245,13 +245,13 @@ fn domain_of(domain: &str, host: &str) -> Option<String> {
     if domain.starts_with('.') || domain.len() > MAX_ATTRIBUTE {
         return None;
     }
-    let domain = rsm_url::idna::domain_to_ascii(domain, false).ok()?;
+    let domain = sillar_url::idna::domain_to_ascii(domain, false).ok()?;
     if domain == host {
         return Some(domain);
     }
     let parent = host.strip_suffix(domain.as_str()).is_some_and(|rest| rest.ends_with('.'));
     let ip = host.parse::<std::net::Ipv4Addr>().is_ok();
-    (parent && !ip && !rsm_url::psl::is_public_suffix(&domain)).then_some(domain)
+    (parent && !ip && !sillar_url::psl::is_public_suffix(&domain)).then_some(domain)
 }
 
 /// La linea de `w`, o por que la norma no la admite.

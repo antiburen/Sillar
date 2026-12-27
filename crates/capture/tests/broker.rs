@@ -2,15 +2,15 @@
 //! aparato se lee.
 #![forbid(unsafe_code)]
 
-use rsm_capture::DeviceKind;
-use rsm_capture::broker::{Broker, Deadlines, Reading, Source, StreamEvent, Waker};
-use rsm_capture::listing::{Listing, Update};
-use rsm_capture::sessions::{Act, Sessions};
-use rsm_capture::{CaptureError, Device};
-use rsm_media::shared::{LiveReader, SharedBytes};
-use rsm_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, ToCapture};
-use rsm_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::sandbox;
+use sillar_capture::DeviceKind;
+use sillar_capture::broker::{Broker, Deadlines, Reading, Source, StreamEvent, Waker};
+use sillar_capture::listing::{Listing, Update};
+use sillar_capture::sessions::{Act, Sessions};
+use sillar_capture::{CaptureError, Device};
+use sillar_media::shared::{LiveReader, SharedBytes};
+use sillar_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, ToCapture};
+use sillar_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::sandbox;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn capture_child_entry() {
-    rsm_captureproc::child_entry();
+    sillar_captureproc::child_entry();
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn slow_child_entry() {
         while start.elapsed() < Duration::from_secs(3) {
             std::hint::black_box(start.elapsed());
         }
-        rsm_captureproc::child_entry();
+        sillar_captureproc::child_entry();
     }
 }
 

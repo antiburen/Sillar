@@ -1,9 +1,9 @@
 //! `LinearBytes`: crecer en su sitio, fallar sin cambiar nada y devolver las direcciones.
-//! Las regiones son de `rsm-sys`.
+//! Las regiones son de `sillar-sys`.
 #![forbid(unsafe_code)]
 
-use rsm_shmem::LinearBytes;
-use rsm_sys::memory::MAX_REGION;
+use sillar_shmem::LinearBytes;
+use sillar_sys::memory::MAX_REGION;
 
 const MB: usize = 1 << 20;
 /// El tramo en que se compromete.

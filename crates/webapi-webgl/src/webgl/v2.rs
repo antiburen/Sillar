@@ -9,7 +9,7 @@
 //! tarea siguiente, como en Chrome.
 
 use super::*;
-use rsm_webgl::gl::{Cmd2, formats2};
+use sillar_webgl::gl::{Cmd2, formats2};
 
 /// Lo de WebGL 2 que solo vive en el renderer.
 #[derive(Default)]
@@ -97,7 +97,7 @@ pub(super) fn view_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, v
 }
 
 /// Constantes de 32 bits en el constructor y el prototipo.
-fn constants32(rt: &mut Runtime, class: rsm_js::ClassId, list: Vec<(&'static str, f64)>) {
+fn constants32(rt: &mut Runtime, class: sillar_js::ClassId, list: Vec<(&'static str, f64)>) {
     rt.when_built(class, move |rt, ctor, proto| {
         for (name, v) in list {
             for o in [ctor, proto] {
@@ -808,7 +808,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let Some(p) = program_arg(cx, rt, call, d)? else { return UNDEF };
             let list = call.arg(1);
             let lv = get(cx, rt, list, "length")?;
-            let n = to_u32(cx, rt, lv)?.min(rsm_webgl::gl::cmd2::MAX_TF_NAMES as u32);
+            let n = to_u32(cx, rt, lv)?.min(sillar_webgl::gl::cmd2::MAX_TF_NAMES as u32);
             let mut names = Vec::new();
             for i in 0..n {
                 let v = get(cx, rt, list, &i.to_string())?;
@@ -1100,7 +1100,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 let lp = l.borrow();
                 let fs = &lp.prog.fs;
                 let base = name.split('[').next().unwrap_or("");
-                fs.vars.iter().find(|v| v.storage == rsm_webgl::glsl::ir::Storage::FragOut && &*v.name == base).map_or(-1, |v| {
+                fs.vars.iter().find(|v| v.storage == sillar_webgl::glsl::ir::Storage::FragOut && &*v.name == base).map_or(-1, |v| {
                     v.location.unwrap_or(0) as i32 + name.split('[').nth(1).and_then(|x| x.trim_end_matches(']').parse::<i32>().ok()).unwrap_or(0)
                 })
             })
@@ -1211,7 +1211,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                     g.set_error(GlError::InvalidValue);
                     return None;
                 }
-                let member = |name: &str| -> Option<(u32, &rsm_webgl::glsl::link::BlockUniform)> {
+                let member = |name: &str| -> Option<(u32, &sillar_webgl::glsl::link::BlockUniform)> {
                     lp.prog.blocks.iter().enumerate().find_map(|(k, b)| b.members.iter().find(|m| m.var.name == name).map(|m| (k as u32, m)))
                 };
                 let mut vals = Vec::new();

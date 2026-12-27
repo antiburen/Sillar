@@ -1,11 +1,11 @@
-# rsm-pdf
+# sillar-pdf
 
 PDF interpreter (ISO 32000-1/2) for the document viewer: lexer and, by phases, objects, xref, filters,
 standard encryption, painting and text. Plan and status: `docs/estado/pdf.md`.
 
 ## Allowed dependencies
-`rsm-codec` and `rsm-sys` (only CNG for encryption); from F2 on, `rsm-image`, `rsm-text` and `rsm-gfx`. Never the
-network, the DOM, JavaScript, the protocol or the broker (`prohibido rsm-pdf` in `pruebas/capas.txt`).
+`sillar-codec` and `sillar-sys` (only CNG for encryption); from F2 on, `sillar-image`, `sillar-text` and `sillar-gfx`. Never the
+network, the DOM, JavaScript, the protocol or the broker (`prohibido sillar-pdf` in `pruebas/capas.txt`).
 
 ## Public interface
 `Document` (`open`, `open_with_password`, `get`, `resolve`, `stream_data`, `pages`), `Page`, `Object`, `Dict`, `Ref`,
@@ -18,9 +18,9 @@ network, the DOM, JavaScript, the protocol or the broker (`prohibido rsm-pdf` in
   (`Limits::max_page_steps` and `max_page_bytes`), with the estimated cost of rasterizing what was recorded.
 
 ## How to test
-`cargo test -p rsm-pdf`. One test per limit in `tests/limites.rs` (document) and `tests/limites_pintura.rs`
+`cargo test -p sillar-pdf`. One test per limit in `tests/limites.rs` (document) and `tests/limites_pintura.rs`
 (painting and the fixes from the third review). Mutation fuzzing with a fixed seed in `tests/hostile.rs`
-(`RSM_FUZZ_ITERS` raises the iterations). External pdf.js corpus with `RSM_PDFJS_DIR` (`pdfjs` suite,
+(`SILLAR_FUZZ_ITERS` raises the iterations). External pdf.js corpus with `SILLAR_PDFJS_DIR` (`pdfjs` suite,
 `tests/corpus.rs`). The test PDFs are generated in `tests/common/mod.rs`. Not part of the smoke tests.
 
 ## Key files

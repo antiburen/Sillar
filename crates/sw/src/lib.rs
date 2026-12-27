@@ -6,7 +6,7 @@
 //!   y mensajes). Recibe los mensajes de los clientes y lo que el navegador descargo, y devuelve
 //!   lo que hay que hacer ([`registry::Action`]).
 //! - [`op`]: codigos y forma de los mensajes, que viajan por la corriente de almacenamiento de
-//!   cada documento o worker ([`rsm_idb::tlv`], la de IndexedDB y la Cache API).
+//!   cada documento o worker ([`sillar_idb::tlv`], la de IndexedDB y la Cache API).
 //! - [`rules`]: las reglas del estandar que no dependen del estado (URL de script y de ambito,
 //!   tipo MIME, `Service-Worker-Allowed`, busqueda del registro de una URL).
 //!

@@ -1,34 +1,34 @@
 //! Persistencia del perfil cifrada con DPAPI (usuario actual).
 //!
-//! Formato: `RSMN` + version (1 byte) + blob DPAPI. La entropia adicional distingue cada tipo
+//! Formato: `SILN` + version (1 byte) + blob DPAPI. La entropia adicional distingue cada tipo
 //! de archivo, de modo que un blob no se puede descifrar haciendose pasar por otro.
 
 use crate::error::NetError;
-use rsm_sys::replace::{Bad, Stored};
+use sillar_sys::replace::{Bad, Stored};
 use std::path::Path;
 
-const MAGIC: &[u8; 4] = b"RSMN";
+const MAGIC: &[u8; 4] = b"SILN";
 const VERSION: u8 = 1;
 /// Tamano maximo de un archivo de estado (cookies, HSTS).
 pub(crate) const MAX_STATE_FILE: u64 = 64 * 1024 * 1024;
 
 pub(crate) fn save(path: &Path, entropy: &[u8], plain: &[u8]) -> Result<(), NetError> {
-    let blob = rsm_sys::crypto::protect(plain, entropy).map_err(|e| NetError::Config(format!("DPAPI: {e}")))?;
+    let blob = sillar_sys::crypto::protect(plain, entropy).map_err(|e| NetError::Config(format!("DPAPI: {e}")))?;
     let mut data = Vec::with_capacity(blob.len() + 5);
     data.extend_from_slice(MAGIC);
     data.push(VERSION);
     data.extend_from_slice(&blob);
     // Entero en disco, en su sitio o, si otro programa no deja sustituirlo, al lado.
-    rsm_sys::replace::write(path, &data).map_err(|e| NetError::Io(e.kind()))
+    sillar_sys::replace::write(path, &data).map_err(|e| NetError::Io(e.kind()))
 }
 
 /// Lo que hay en `path`; `patient`: esperando a quien lo tenga tomado.
 pub(crate) fn load(path: &Path, entropy: &[u8], patient: bool) -> Stored<Vec<u8>> {
     let parse = |data: &[u8]| {
         let body = (data.len() >= 5 && &data[..4] == MAGIC && data[4] == VERSION).then(|| &data[5..]).ok_or(Bad::Damaged)?;
-        rsm_sys::crypto::unprotect(body, entropy).map_err(|_| Bad::Unread)
+        sillar_sys::crypto::unprotect(body, entropy).map_err(|_| Bad::Unread)
     };
-    let read = if patient { rsm_sys::replace::load } else { rsm_sys::replace::load_now };
+    let read = if patient { sillar_sys::replace::load } else { sillar_sys::replace::load_now };
     read(path, MAX_STATE_FILE, parse)
 }
 
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn roundtrip_and_tamper() {
-        let dir = std::env::temp_dir().join(format!("rsm-net-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-net-store-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("x.bin");
         save(&p, b"kind-a", b"hola\tmundo").unwrap();

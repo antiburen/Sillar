@@ -13,10 +13,10 @@ mod offload;
 pub use offload::Offload;
 
 use handoff::Handoff;
-use rsm_gfx::DisplayList;
-use rsm_svg::pixels::{LIMITS, decode, looks_like_svg, rasterize, to_bitmap};
-use rsm_svg::{self as svg, SvgSize};
-use rsm_text::{FontDb, TextShaper};
+use sillar_gfx::DisplayList;
+use sillar_svg::pixels::{LIMITS, decode, looks_like_svg, rasterize, to_bitmap};
+use sillar_svg::{self as svg, SvgSize};
+use sillar_text::{FontDb, TextShaper};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -58,7 +58,7 @@ fn process_idle() -> Arc<AtomicUsize> {
     IDLE.get_or_init(Arc::default).clone()
 }
 
-type Bitmap = Arc<rsm_gfx::Image>;
+type Bitmap = Arc<sillar_gfx::Image>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -412,7 +412,7 @@ impl Images {
         self.data_bytes += data.len();
         e.buf.extend_from_slice(data);
         if e.size.is_none()
-            && let Ok(i) = rsm_image::read_info(&e.buf)
+            && let Ok(i) = sillar_image::read_info(&e.buf)
         {
             e.size = Some(natural(i.width, i.height));
             return true;
@@ -436,7 +436,7 @@ impl Images {
             return self.fail(url);
         }
         e.data = std::mem::take(&mut e.buf).into();
-        match rsm_image::read_info(&e.data) {
+        match sillar_image::read_info(&e.data) {
             Ok(i) => {
                 e.size = Some(natural(i.width, i.height));
                 e.animated = i.animated;
@@ -616,7 +616,7 @@ impl Images {
         let shared = Arc::new(AtomicU64::new(packed));
         let (tx, frames) = sync_channel(1);
         let (data, target) = (e.data.clone(), shared.clone());
-        let spawned = std::thread::Builder::new().name("rsm-anim".into()).stack_size(1 << 20).spawn(move || animate(&data, &target, &tx, &waker));
+        let spawned = std::thread::Builder::new().name("sillar-anim".into()).stack_size(1 << 20).spawn(move || animate(&data, &target, &tx, &waker));
         if spawned.is_ok() {
             e.player = Some(Player { frames, due: Instant::now(), size: shared, over: false });
         }
@@ -729,7 +729,7 @@ fn natural(w: u32, h: u32) -> SvgSize {
 
 /// Hilo de una imagen animada. Termina cuando la pagina deja de escuchar.
 fn animate(data: &[u8], size: &AtomicU64, tx: &SyncSender<(Bitmap, Duration)>, waker: &Waker) {
-    let Ok(mut a) = rsm_image::Animation::new(data, &LIMITS) else { return };
+    let Ok(mut a) = sillar_image::Animation::new(data, &LIMITS) else { return };
     let mut pass = 0;
     loop {
         let mut frames = 0u32;
@@ -757,7 +757,7 @@ fn animate(data: &[u8], size: &AtomicU64, tx: &SyncSender<(Bitmap, Duration)>, w
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_image::PixelFormat;
+    use sillar_image::PixelFormat;
 
     fn spawn(job: Box<dyn FnOnce() + Send>) {
         std::thread::spawn(job);
@@ -774,7 +774,7 @@ mod tests {
     fn ready(images: &mut Images, name: &str, side: u32, bytes: usize) -> Rc<str> {
         let key: Rc<str> = name.into();
         images.add(&key, false);
-        let mut data = rsm_image::encode_png(side, side, &vec![0; (side * side * 4) as usize], PixelFormat::Straight).unwrap();
+        let mut data = sillar_image::encode_png(side, side, &vec![0; (side * side * 4) as usize], PixelFormat::Straight).unwrap();
         // Lo que sigue al final no se mira.
         data.resize(data.len().max(bytes), 0);
         images.receive(&key, &data);
@@ -836,9 +836,9 @@ mod tests {
         !data.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ u32::from(b), |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())))
     }
 
-    /// Una imagen de las pruebas de rsm-image.
+    /// Una imagen de las pruebas de sillar-image.
     fn sample(name: &str) -> Vec<u8> {
-        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../image/tests/data").join(name)).expect("esta en rsm-image")
+        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../image/tests/data").join(name)).expect("esta en sillar-image")
     }
 
     #[test]
@@ -923,7 +923,7 @@ mod tests {
         let key: Rc<str> = "a".into();
         images.add(&key, false);
         images.set_single_use(&key);
-        let data = rsm_image::encode_png(4, 4, &[0; 64], PixelFormat::Straight).unwrap();
+        let data = sillar_image::encode_png(4, 4, &[0; 64], PixelFormat::Straight).unwrap();
         images.receive(&key, &data);
         images.finish(&key, true, false);
         keep(&mut images, &[], now);

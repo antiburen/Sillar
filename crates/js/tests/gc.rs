@@ -3,7 +3,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ClassBuilder, Limits, Runtime, Value};
+use sillar_js::{ClassBuilder, Limits, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -105,7 +105,7 @@ fn escrituras_en_colecciones_debiles_viejas_bajo_estres() {
 fn escrituras_en_un_mapa_viejo() {
     // En estres se recoge en cada punto seguro: ni hace falta crear tanto para que haya recoleccion
     // ni se puede escribir mas de lo que se anota entre dos.
-    let (churn, writes) = if std::env::var_os("RSM_JS_ESTRES").is_some() { (500, 700) } else { (200_000, 70_000) };
+    let (churn, writes) = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { (500, 700) } else { (200_000, 70_000) };
     let mut rt = runtime();
     let setup = format!(
         "var m = new WeakMap(), s = new WeakSet(), k = {{}}, sym = Symbol('s'), keys = []; for (let i = 0; i < 100; i++) keys.push({{}});
@@ -258,7 +258,7 @@ fn cortar_una_cadena_larga_no_dispara_recogidas() {
     let count = rt.gc_count();
     assert_eq!(ev_in(&mut rt, "let n = 0; for (; n < 1000; n++) s = s.slice(10); s.length"), "4184304");
     // En estres se recoge en cada punto seguro, pida memoria o no: la cuenta no dice nada.
-    let stress = std::env::var_os("RSM_JS_ESTRES").is_some();
+    let stress = std::env::var_os("SILLAR_JS_ESTRES").is_some();
     assert!(stress || rt.gc_count() - count < 4, "{}", rt.gc_count() - count);
 }
 
@@ -538,8 +538,8 @@ fn menores_liberan_lo_nuevo() {
     rt.collect_garbage();
     let base = rt.memory_usage();
     let gcs = rt.gc_count();
-    // En estres global (`RSM_JS_ESTRES`), menos vueltas: siguen siendo varias recolecciones.
-    let n = if std::env::var_os("RSM_JS_ESTRES").is_some() { 20_000 } else { 300_000 };
+    // En estres global (`SILLAR_JS_ESTRES`), menos vueltas: siguen siendo varias recolecciones.
+    let n = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { 20_000 } else { 300_000 };
     let r = ev_in(
         &mut rt,
         &format!("var t = 0; for (var i = 0; i < {n}; i++) {{ var o = {{ i, a: [i, i + 1], s: 'x' + i }}; t += o.a[1] - o.i }} t + vivo.length + vivo[1999].i"),
@@ -682,7 +682,7 @@ fn with_pinned_sujeta_lo_suyo_y_vuelve_a_su_altura() {
 fn cadenas_debiles_largas() {
     // En estres cada vuelta de las que montan las cadenas recorre todo lo ya montado: con cadenas
     // cortas, que alli lo que se mira es que ninguna recoleccion corte una.
-    let (objects, maps) = if std::env::var_os("RSM_JS_ESTRES").is_some() { (5000, 500) } else { (50000, 5000) };
+    let (objects, maps) = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { (5000, 500) } else { (50000, 5000) };
     let mut rt = runtime();
     rt.collect_garbage();
     let empty = rt.memory_usage();

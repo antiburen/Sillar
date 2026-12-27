@@ -1,5 +1,5 @@
 [package]
-name = "rsm-drag"
+name = "sillar-drag"
 description = "Arrastrar y soltar: el modelo de pasos, los efectos y la sesion que lleva el navegador, sin motor ni procesos"
 version.workspace = true
 edition.workspace = true
@@ -11,10 +11,10 @@ license.workspace = true
 pruebas = []
 
 [dependencies]
-rsm-dom.workspace = true
+sillar-dom.workspace = true
 
 [dev-dependencies]
-rsm-html.workspace = true
+sillar-html.workspace = true
 
 [lints]
 workspace = true

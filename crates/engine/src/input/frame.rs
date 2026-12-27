@@ -11,8 +11,8 @@ use super::InputState;
 use crate::page::Doc;
 use crate::paint::blankframe::frame_point;
 use crate::view::{FRAME_SHAPE_CACHE, View};
-use rsm_layout::Hit;
-use rsm_webapi::{FrameStep, Tree};
+use sillar_layout::Hit;
+use sillar_webapi::{FrameStep, Tree};
 use std::time::Instant;
 
 /// Lo que se guarda de quien contiene al documento que se esta atendiendo.
@@ -192,7 +192,7 @@ impl Doc {
     }
 
     /// `(x, y)` cae sobre el contenido del marco `n`, que es de otro documento.
-    pub(crate) fn over_frame_content(&self, n: rsm_dom::NodeId, x: f32, y: f32) -> bool {
+    pub(crate) fn over_frame_content(&self, n: sillar_dom::NodeId, x: f32, y: f32) -> bool {
         let frame = self.dom.doc().element(n).is_some_and(|e| e.is_html("iframe") || e.is_html("frame"));
         frame && frame_point(&self.view, n, x, y, true).is_some()
     }

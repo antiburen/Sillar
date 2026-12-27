@@ -1,7 +1,7 @@
 //! Genera un MP4 HEVC con el codificador de hardware y muestra como lo entrega el
-//! demultiplexador del sistema (diagnostico). Uso: `cargo run -p rsm-sys --example hevc_prueba -- <archivo.mp4>`.
+//! demultiplexador del sistema (diagnostico). Uso: `cargo run -p sillar-sys --example hevc_prueba -- <archivo.mp4>`.
 
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use std::sync::Arc;
 use std::time::Duration;
 

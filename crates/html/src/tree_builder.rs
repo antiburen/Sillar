@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use rsm_dom::{
+use sillar_dom::{
     Atom, Attribute, Document, Element, Namespace, NodeData, NodeId, QuirksMode, ShadowMode, ShadowRoot, XLINK_NAMESPACE, XML_NAMESPACE, XMLNS_NAMESPACE,
 };
 
@@ -1420,7 +1420,7 @@ impl TreeBuilder {
             return false;
         }
         let Some(host) = self.current().map(|e| e.id) else { return false };
-        let ok = doc.element(host).is_some_and(|e| rsm_dom::can_host_shadow(e.namespace, &e.name.as_str())) && doc.shadow_root(host).is_none();
+        let ok = doc.element(host).is_some_and(|e| sillar_dom::can_host_shadow(e.namespace, &e.name.as_str())) && doc.shadow_root(host).is_none();
         if !ok {
             return false;
         }

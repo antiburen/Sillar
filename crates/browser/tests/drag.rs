@@ -5,14 +5,14 @@
 //! El mismo binario de prueba hace de renderer. Servidores solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::drag::{DragAsk, DragItem, DragTell};
-use rsm_protocol::{ConsoleLevel, InputEvent, Modifiers, MouseButton, PageId, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::drag::{DragAsk, DragItem, DragTell};
+use sillar_protocol::{ConsoleLevel, InputEvent, Modifiers, MouseButton, PageId, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -22,21 +22,21 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -130,10 +130,10 @@ fn open(port: u16, entry: &str, env: &str, provider: bool) -> Tab {
     let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
-    let drag = provider.then(|| Arc::new(rsm_drag::Fake) as Arc<dyn rsm_drag::Provider>);
+    let drag = provider.then(|| Arc::new(sillar_drag::Fake) as Arc<dyn sillar_drag::Provider>);
     let cfg = HostConfig {
         launch_args: args(entry),
-        launch_env: vec![(OsString::from("RSM_HOSTIL_ARRASTRE"), OsString::from(env))],
+        launch_env: vec![(OsString::from("SILLAR_HOSTIL_ARRASTRE"), OsString::from(env))],
         ping_interval: Duration::from_millis(300),
         hang_timeout: Duration::from_secs(60),
         input_hang_timeout: Duration::from_secs(60),
@@ -535,10 +535,10 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_ARRASTRE").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_ARRASTRE").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {

@@ -152,7 +152,7 @@ impl Pool {
     /// alguno que atienda la cola.
     fn grow(&'static self, q: &mut Queue, pending: usize) -> bool {
         if q.free < pending && q.threads < self.max_threads() {
-            let name = if self.waited { "rsm-js-compile" } else { "rsm-js-background" };
+            let name = if self.waited { "sillar-js-compile" } else { "sillar-js-background" };
             if std::thread::Builder::new().name(name.into()).stack_size(BIG_STACK).spawn(move || self.work()).is_ok() {
                 q.threads += 1;
                 q.free += 1;

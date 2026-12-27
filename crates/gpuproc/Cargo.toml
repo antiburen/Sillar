@@ -1,5 +1,5 @@
 [package]
-name = "rsm-gpuproc"
+name = "sillar-gpuproc"
 description = "Proceso de GPU aislado: composicion de ventanas, video con DXVA y WebGL"
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# Ganchos de prueba (los activa `rsm-host/pruebas`); nunca en el binario: leer lo que presenta cada
+# Ganchos de prueba (los activa `sillar-host/pruebas`); nunca en el binario: leer lo que presenta cada
 # ventana (`ReadSurface`).
 pruebas = []
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-sys-gpu.workspace = true
-rsm-media.workspace = true
-rsm-protocol.workspace = true
-rsm-webgl.workspace = true
-rsm-webgl-gpu.workspace = true
+sillar-sys.workspace = true
+sillar-sys-gpu.workspace = true
+sillar-media.workspace = true
+sillar-protocol.workspace = true
+sillar-webgl.workspace = true
+sillar-webgl-gpu.workspace = true
 
 [lints]
 workspace = true

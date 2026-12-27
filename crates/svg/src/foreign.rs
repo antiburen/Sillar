@@ -11,10 +11,10 @@
 use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
 use crate::{Hidden, MAX_DEPTH, Renderer, State, fit, length, magnification, view_box};
-use rsm_css::StyleEngine;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{Color, DisplayList, Item, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::StyleEngine;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::{Color, DisplayList, Item, Rect, Transform};
+use sillar_text::TextShaper;
 
 /// Los `<foreignObject>` que dibuja el `<svg>` `svg`, en orden de documento. No baja dentro de
 /// ellos: lo que tengan lo lleva quien los maquete.
@@ -144,7 +144,7 @@ impl Renderer<'_> {
 mod tests {
     use super::*;
     use crate::{Pictures, document, render};
-    use rsm_gfx::{Builder, Rect};
+    use sillar_gfx::{Builder, Rect};
     use std::sync::Arc;
 
     const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
@@ -165,7 +165,7 @@ mod tests {
     fn which_foreign_objects_there_are_and_where() {
         let (doc, root) = document(SVG).unwrap();
         assert_eq!(named(&doc, foreign_objects(&doc, root)), ["a", "off", "no", "b"]);
-        let shaper = TextShaper::new(Arc::new(rsm_text::FontDb::system(16 << 20)), 1 << 16);
+        let shaper = TextShaper::new(Arc::new(sillar_text::FontDb::system(16 << 20)), 1 << 16);
         let places = foreign_places(&doc, None, &shaper, root, (200.0, 100.0));
         assert_eq!(named(&doc, places.iter().map(|p| p.node)), ["a", "b"]);
         let a = places[0];
@@ -179,7 +179,7 @@ mod tests {
     fn what_was_painted_goes_in_its_place_and_not_in_a_use() {
         let (doc, root) = document(SVG).unwrap();
         let a = foreign_objects(&doc, root)[0];
-        let shaper = TextShaper::new(Arc::new(rsm_text::FontDb::system(16 << 20)), 1 << 16);
+        let shaper = TextShaper::new(Arc::new(sillar_text::FontDb::system(16 << 20)), 1 << 16);
         let mut own = Builder::new();
         own.rect(Rect::new(0.0, 0.0, 7.0, 7.0), Color::BLACK);
         let mut pics = Pictures::default();

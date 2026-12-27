@@ -1,18 +1,18 @@
-//! Negociacion TLS de las conexiones: Schannel (`rsm-sys`) o, con [`crate::Config::own_tls13`]
-//! (apagado por defecto, experimental), el cliente TLS 1.3 propio de `rsm-tls`.
+//! Negociacion TLS de las conexiones: Schannel (`sillar-sys`) o, con [`crate::Config::own_tls13`]
+//! (apagado por defecto, experimental), el cliente TLS 1.3 propio de `sillar-tls`.
 //!
 //! Con el propio, la cadena del servidor se valida con la de Windows ([`WindowsVerifier`]: las mismas
 //! reglas y la misma revocacion que con Schannel) y ademas con las comprobaciones de la hoja de Chrome
-//! ([`rsm_tls::check_leaf`]). Si el servidor solo habla TLS 1.2 ([`rsm_tls::Error::Tls12Only`]: un
-//! ServerHello de TLS 1.2 sin marca de rebaja, o [`rsm_tls::Error::VersionRefused`]: la alerta
+//! ([`sillar_tls::check_leaf`]). Si el servidor solo habla TLS 1.2 ([`sillar_tls::Error::Tls12Only`]: un
+//! ServerHello de TLS 1.2 sin marca de rebaja, o [`sillar_tls::Error::VersionRefused`]: la alerta
 //! `protocol_version` sin cifrar al primer ClientHello) se repite la conexion con Schannel; cualquier
 //! otro fallo, incluida una rebaja marcada por el servidor o esa alerta mas tarde, es definitivo.
 
 use crate::connect::Stream;
 use crate::error::NetError;
 use crate::error::TimeoutPhase;
-use rsm_sys::tls::{CertificateInfo, ConnectionInfo, TlsError, TlsStream as SchannelStream, TlsVersion};
-use rsm_tls::{CertError, CertVerifier, ClientConfig, VerifiedChain};
+use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsError, TlsStream as SchannelStream, TlsVersion};
+use sillar_tls::{CertError, CertVerifier, ClientConfig, VerifiedChain};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 /// da cuando la hoja pasa la cadena de Windows pero no las comprobaciones de Chrome.
 const CERT_E_WRONG_USAGE: u32 = 0x800B_0110;
 
-/// Resultado de la ultima validacion: lo que necesita `rsm-net` para la interfaz (datos de cada
+/// Resultado de la ultima validacion: lo que necesita `sillar-net` para la interfaz (datos de cada
 /// certificado) y para el error (el de Windows tal cual).
 type Outcome = Result<(Vec<CertificateInfo>, bool), TlsError>;
 
@@ -61,7 +61,7 @@ impl WindowsVerifier {
         let Some(leaf_der) = chain.first() else { return Err(CertError::Invalid("empty certificate chain")) };
         let r = system(server_name, chain).and_then(|(infos, checked)| {
             // Las comprobaciones de Chrome sobre la hoja, ademas de las de Windows.
-            match rsm_tls::check_leaf(server_name, leaf_der, now) {
+            match sillar_tls::check_leaf(server_name, leaf_der, now) {
                 Ok(()) => Ok((infos, checked)),
                 Err(e) => {
                     let leaf = infos.first().cloned().map(Box::new);
@@ -86,17 +86,17 @@ impl WindowsVerifier {
 
 impl CertVerifier for WindowsVerifier {
     fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError> {
-        self.verify_with(rsm_sys::tls::verify_chain, server_name, chain, now)
+        self.verify_with(sillar_sys::tls::verify_chain, server_name, chain, now)
     }
 }
 
 /// Flujo con el TLS propio y su informacion, en el formato de la de Schannel.
 pub(crate) struct OwnStream {
-    pub(crate) stream: rsm_tls::TlsStream<TcpStream>,
+    pub(crate) stream: sillar_tls::TlsStream<TcpStream>,
     pub(crate) info: ConnectionInfo,
 }
 
-/// Verificador de las pruebas de `rsm-net` (caracteristica `pruebas`), en lugar del de Windows.
+/// Verificador de las pruebas de `sillar-net` (caracteristica `pruebas`), en lugar del de Windows.
 #[cfg(any(test, feature = "pruebas"))]
 static TEST_VERIFIER: Mutex<Option<Arc<dyn CertVerifier>>> = Mutex::new(None);
 
@@ -127,7 +127,7 @@ fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
     let mut cfg = ClientConfig::new(verifier);
     cfg.alpn = alpn.iter().map(|a| a.to_vec()).collect();
     cfg.now = Some(now());
-    match rsm_tls::TlsStream::connect(tcp, Arc::new(cfg), host) {
+    match sillar_tls::TlsStream::connect(tcp, Arc::new(cfg), host) {
         Ok(s) => {
             let i = s.info().cloned().ok_or(NetError::Protocol("TLS: sin datos de la conexion".into()))?;
             let chain = match windows.take() {
@@ -144,8 +144,8 @@ fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
             };
             Ok(Own::Done(Box::new(OwnStream { stream: s, info })))
         }
-        Err(rsm_tls::Error::Tls12Only) | Err(rsm_tls::Error::VersionRefused) => Ok(Own::Fallback),
-        Err(rsm_tls::Error::Certificate(c)) => Err(match windows.take() {
+        Err(sillar_tls::Error::Tls12Only) | Err(sillar_tls::Error::VersionRefused) => Ok(Own::Fallback),
+        Err(sillar_tls::Error::Certificate(c)) => Err(match windows.take() {
             Some(Err(e)) => NetError::from_tls(e),
             _ => NetError::from_tls(match c {
                 CertError::Expired | CertError::NotYetValid => TlsError::Expired(None),
@@ -156,8 +156,8 @@ fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
                 CertError::Invalid(_) => TlsError::InvalidCertificate { code: CERT_E_WRONG_USAGE, cert: None },
             }),
         }),
-        Err(rsm_tls::Error::Io(e)) => Err(NetError::from_io(&e, TimeoutPhase::Tls)),
-        Err(rsm_tls::Error::UnexpectedEof) => Err(NetError::ConnectionClosed),
+        Err(sillar_tls::Error::Io(e)) => Err(NetError::from_io(&e, TimeoutPhase::Tls)),
+        Err(sillar_tls::Error::UnexpectedEof) => Err(NetError::ConnectionClosed),
         Err(e) => Err(NetError::Protocol(e.to_string())),
     }
 }
@@ -230,8 +230,8 @@ pub fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Dura
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::crypto::keys::{self as sys, Curve};
-    use rsm_tls::server::Ca;
+    use sillar_sys::crypto::keys::{self as sys, Curve};
+    use sillar_tls::server::Ca;
 
     /// Hora fija (2026-06-01).
     const NOW: i64 = 1_780_272_000;

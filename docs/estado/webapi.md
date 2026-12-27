@@ -46,7 +46,7 @@ Contra la huella digital: `navigator` y `screen` dan valores genéricos y redond
 0,1 ms de resolución, `visualViewport` repite `innerWidth`/`innerHeight` con escala 1, `document.fonts` no enumera
 fuentes y no existen `deviceMemory` ni `getBattery`. `userAgentData` solo existe si el integrador da la
 identidad (`set_ua_data`), con las mismas marcas que sus cabeceras `Sec-CH-UA`. El navegador no manda ninguna de las dos
-por defecto: con la marca RSmium, Reddit pide demostrar que se es humano (medido 7 de 7 cargas; sin ellas, 0 de 6).
+por defecto: con la marca Sillar, Reddit pide demostrar que se es humano (medido 7 de 7 cargas; sin ellas, 0 de 6).
 
 `navigator.connection` (`NetworkInformation`, también en workers) da lo mismo que Chrome de escritorio: `effectiveType`,
 `rtt`, `downlink`, `saveData` (siempre `false`) y `onchange`, sin `type` ni `downlinkMax`. Los valores salen de lo que
@@ -59,7 +59,7 @@ observaciones, los valores por defecto de Chrome para una conexión desconocida 
 hash del host no es el de Chrome (FNV-1a), así que el ruido de un mismo host no coincide con el suyo. Falta el evento
 `change`. YouTube arranca su estimador de ancho de banda con `downlink`: sin él no manda su estimación al servidor de vídeo.
 
-`navigator.permissions.query({name})` (en `rsm-webapi`, `permissions.rs`) contesta lo que da Chrome con un perfil sin
+`navigator.permissions.query({name})` (en `sillar-webapi`, `permissions.rs`) contesta lo que da Chrome con un perfil sin
 decisiones, comparado con Chrome sin cabeza: el estado depende del nombre, del contexto seguro, de si es un marco y de si
 el origen es opaco, salvo `notifications` (y `push`), que dice lo mismo que `Notification.permission`. Los nombres
 desconocidos rechazan con `TypeError`. Pendiente: el evento `change` de `PermissionStatus` (su `state` de notificaciones
@@ -121,7 +121,7 @@ moverla mientras no muestra un documento de su origen.
 misma pestaña y origen (los que comparten su guion): de la de otro origen o de otra pestaña no sabe nada, aunque vayan
 por el mismo proceso.
 
-Lo que una colección da por índice o por nombre no lo puede cambiar el script (`rsm-js`, para toda clase con interceptor
+Lo que una colección da por índice o por nombre no lo puede cambiar el script (`sillar-js`, para toda clase con interceptor
 de lectura y sin escritor, y para las que llevan sus índices puestos): escribir se ignora (en estricto, `TypeError`),
 tampoco vale `defineProperty` ni `delete`, no se crean índices fuera de rango y no se pueden congelar, como en Chrome.
 Diferencias: `Reflect.set` y `Reflect.defineProperty` dan `false` (Chrome `true` sin hacer nada); los nombres de
@@ -243,7 +243,7 @@ tienen nada que cerrar (eventos, URL, cabeceras, rectángulos, `Blob`...), al cr
 respuestas, puertos, sockets, observadores, rangos y lienzos esperan a que la tarea acabe.
 
 Precisión de los temporizadores: si a uno de una página a la vista le faltan menos de 100 ms, la espera del renderer (y
-la de los workers de ese documento) es de alta resolución (`rsm_sys::wait`), y `setTimeout(f, 4)` encadenado corre
+la de los workers de ese documento) es de alta resolución (`sillar_sys::wait`), y `setTimeout(f, 4)` encadenado corre
 cada 4-5 ms, como en Chrome. Sin temporizadores o en segundo plano se espera como siempre (saltos de unos 15,6 ms).
 Antes de dormir, esa espera no cede el turno
 (`yield_now`): con el equipo cargado se pasaba del plazo en decenas o cientos de ms. `performance.now()` y `Date`
@@ -256,7 +256,7 @@ Con temporizadores activos, `requestAnimationFrame` va a unos 16 ms en lugar de 
 WebSocket (`WebSocket`, `CloseEvent`; ventana y workers): estados, `open`/`message`/`error`/`close`, `binaryType`
 (`blob` y `arraybuffer`), `bufferedAmount` (baja cuando el navegador confirma que salieron los bytes), `protocol`,
 `extensions`, `close(code, reason)` con sus excepciones y CSP `connect-src` (con `default-src`; `ws:` se compara como `http:`
-y `wss:` como `https:`). La conexión la abre solo el navegador (`rsm-host`, `network/sockets.rs`): el renderer pide abrir, enviar, cerrar
+y `wss:` como `https:`). La conexión la abre solo el navegador (`sillar-host`, `network/sockets.rs`): el renderer pide abrir, enviar, cerrar
 y cortar por IPC, y el navegador valida origen, sitio de nivel superior, contenido mixto (`ws:` desde `https:` lanza
 `SecurityError`), red local, cookies y límites: 128 conexiones por página, 128 por sitio de nivel superior, 64 por origen y 255 por perfil (como Chrome, que las cuenta por contexto de red; incógnito aparte), ritmo de envío, colas acotadas en
 bytes y mensajes recibidos de hasta 128 MiB, en trozos por la IPC (uno mayor hace fallar la conexión; lo que se envía admite hasta 8 MiB pendientes, todo en un mensaje o repartido); al navegar o cerrar una pestaña se cortan
@@ -274,7 +274,7 @@ lineales, radiales y cónicos, patrones, texto (`fillText`, `strokeText`, `measu
 la misma selección que el layout), `drawImage` desde `img`, `video`, `canvas`, `OffscreenCanvas` e `ImageBitmap`,
 `getImageData`/`putImageData`, sombras, las 26 operaciones de composición y mezcla, `filter` (blur, color y
 `drop-shadow`), `clip`, `isPointInPath`/`isPointInStroke`, `toDataURL`, `toBlob`, `convertToBlob`, `ImageData`,
-`createImageBitmap` (también desde `Blob`). Rasteriza `rsm-gfx` sin `unsafe`: cada orden en una capa de su tamaño que se
+`createImageBitmap` (también desde `Blob`). Rasteriza `sillar-gfx` sin `unsafe`: cada orden en una capa de su tamaño que se
 compone sobre el lienzo; la página pinta la instantánea del lienzo sin copiarla, y redibujarlo solo daña su caja.
 - Contaminación: una imagen de otro origen sin CORS (o un lienzo o patrón contaminados) impide leer los píxeles
   (`SecurityError`).
@@ -294,7 +294,7 @@ compone sobre el lienzo; la página pinta la instantánea del lienzo sin copiarl
   stackoverflow.com la verificación de Cloudflare ya no falla con `undefined is not a constructor`: ahora pide
   `contentWindow.eval` de un iframe (`Cannot read properties of null (reading 'eval')`), que necesita iframes con documento.
 
-Flujos (`rsm-webapi-streams`, escritos en JavaScript): `ReadableStream` (también de bytes, con lectores BYOB),
+Flujos (`sillar-webapi-streams`, escritos en JavaScript): `ReadableStream` (también de bytes, con lectores BYOB),
 `WritableStream`, `TransformStream`, estrategias de colas, contrapresión, `pipeTo`/`pipeThrough` (con sus opciones y
 `signal`), `tee`, iteración asíncrona, `TextEncoderStream`, `TextDecoderStream`, `CompressionStream` y
 `DecompressionStream` (`deflate`, `deflate-raw`, `gzip`; sin `brotli`, como Chrome 159) y transferencia por
@@ -362,7 +362,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   (`formAssociated`) no se guarda ni se restaura el valor al volver a la página (`formStateRestoreCallback`).
 - Shadow DOM: `delegatesFocus` y la navegación con tabulador no entran en las sombras; las `<link rel=stylesheet>` de un árbol
   de sombra no se cargan; `cloneNode` no copia las raíces de sombra `clonable`. Con varios elementos del mismo nombre, la ventana da el primero.
-- Resource Timing (`rsm-webapi-perf`): entradas `resource` de `fetch()`, XHR, `<script src>`, imágenes, hojas
+- Resource Timing (`sillar-webapi-perf`): entradas `resource` de `fetch()`, XHR, `<script src>`, imágenes, hojas
   (`link`), fuentes y archivos de `<use>`, también en los workers (con sus propios tiempos), con los tiempos y tamaños que
   da la red (opacos sin `Timing-Allow-Origin`, decidido en el navegador), anclados al reloj del documento y acotados entre
   su inicio y ahora; una imagen repetida da una entrada; lo adelantado con `<link rel=preload>` tiene solo la del enlace, la use
@@ -372,7 +372,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   (`PerformanceServerTiming`), `contentType` y `contentEncoding` salen de las cabeceras que el navegador deja ver con
   las mismas condiciones que los tiempos; solo en las entradas que reciben tiempos de la red (`fetch()`, XHR, los
   recursos y la navegación).
-- Planificación y avisos (`rsm-webapi-tasks`, en la ventana y en los workers, cada guion al usarlo):
+- Planificación y avisos (`sillar-webapi-tasks`, en la ventana y en los workers, cada guion al usarlo):
   `scheduler.postTask` y `yield` con `TaskController`, `TaskSignal` y `TaskPriorityChangeEvent`; `user-blocking` va
   antes que las demás tareas, `user-visible` como ellas y `background` cuando no queda otra cosa. `yield()` hereda la
   prioridad y la señal de la tarea del planificador mientras no pase a otra tarea (tras un `await` de red o de un
@@ -390,7 +390,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   (también en `foreignObject`), lo que cae fuera de la pantalla (ventana mayor que ella, en parte fuera o bajo la
   barra de tareas), todo mientras está abierto un selector de fecha o de color, y en un marco el primer aviso, hasta
   que responde quien lo contiene. No se detecta lo que no es de la página: otras ventanas encima de la del navegador
-  o los avisos del propio navegador sobre ella. Se juzga lo que RSmium pinta: lo que aún no
+  o los avisos del propio navegador sobre ella. Se juzga lo que Sillar pinta: lo que aún no
   dibuja (los estilos de `::first-line`, las reglas entre filas, `border-shape`, la profundidad de `preserve-3d`, lo
   visible dentro de un `<svg>` oculto) no tapa nada. No se puede observar desde un
   documento un elemento del de su marco.
@@ -515,7 +515,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - `keepalive` y `sendBeacon`, como Chrome: 64 KiB de cuerpos en vuelo por documento entre los dos (`fetch` rechaza con
   `TypeError`, `sendBeacon` devuelve `false`); `sendBeacon` admite texto, `Blob`, búferes, `FormData` y
   `URLSearchParams` (no flujos) y con un tipo fuera de la lista segura de CORS pide permiso antes (preflight). Cómo
-  siguen tras irse el documento: `rsmium.md`.
+  siguen tras irse el documento: `sillar.md`.
 - `referrer` e `integrity` de `fetch` y `Request`, como Chrome: `''` no manda `Referer`; solo una URL del origen del
   documento o del worker sirve de fuente (la de otro la descarta tambien el navegador).
   Como Chrome, un worker manda la URL de su script y la `Referrer-Policy` de su respuesta (con `blob:` y `data:`, ninguno),
@@ -555,7 +555,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   el navegador, en orden, y con mas de 64 MiB de un remitente esperando se para su envio); 64 clientes por documento y 4 096 clientes, canales y locks por proceso (mas alla, el
   canal no oye y el lock falla con `UnknownError`). `query()` contesta hasta 256 KiB, con 2 respuestas sin leer por
   cliente y 16 por proceso; las demas esperan turno (256 por cliente). Los workers anidados no los tienen todavia.
-  web-platform-tests en el arnes de rsm-webapi (una sola ventana, con un reparto local de prueba): `web-locks` 74 de
+  web-platform-tests en el arnes de sillar-webapi (una sola ventana, con un reparto local de prueba): `web-locks` 74 de
   101 subpruebas y `webmessaging/broadcastchannel` 21 de 58; lo que falta necesita marcos, `SharedWorker`, service
   workers o varias ventanas, que ese arnes no tiene. El reparto entre pestanas se prueba con procesos reales en
   `crates/browser/tests/coord.rs`.
@@ -604,7 +604,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   vacía las pilas, nunca deshace a medias. `designMode` es de cada documento (el de uno sin ventana no hace editable
   nada). Con la selección del usuario dentro de una sombra, `deleteFromDocument` desde fuera no hace nada y `extend`
   hacia otro árbol la pliega allí; `getSelection().toString()` sí devuelve ese texto (sin dar ningún nodo).
-- Documento y globales de otras ventanas (ver Marcos, en rsmium).
+- Documento y globales de otras ventanas (ver Marcos, en sillar).
 - Interfaces de SVG: existen las de cada elemento (`SVGPathElement`, `SVGRectElement`, `SVGTextElement`...), con su
   herencia. Están `getBBox` (con el texto, `use` de la misma página e `<image>`; sin las opciones de relleno, trazo o
   recorte), `getCTM` y `getScreenCTM`, `getTotalLength` y `getPointAtLength` (las curvas se miden sobre una poligonal;
@@ -698,7 +698,7 @@ dedicados, `createSyncAccessHandle` (`read`, `write`, `truncate`, `getSize`, `fl
 `read-only` y `readwrite-unsafe`). Los manejadores se clonan con `postMessage`, `BroadcastChannel`, `structuredClone`,
 el historial e IndexedDB, dentro del mismo origen.
 
-El disco lo toca solo el navegador (`rsm-opfs`): por particion y origen, un indice sellado con DPAPI y los archivos con
+El disco lo toca solo el navegador (`sillar-opfs`): por particion y origen, un indice sellado con DPAPI y los archivos con
 nombres propios, cifrados por registros de 16 KiB (AES-256-GCM). Lo escrito con `createWritable` sustituye al archivo
 al cerrar; un corte deja el de antes. Un corte mientras escribe un manejador sincrono puede perder lo que se escribia,
 no el resto; uno a media `truncate` que acorta puede dejar el tamano de antes, con lo de mas alla del corte a ceros o en
@@ -726,10 +726,10 @@ indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen
 
 ## WebCodecs: datos, `ImageDecoder`, `AudioDecoder` y `VideoDecoder`
 
-`VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`rsm-webapi-codecs`), en
+`VideoFrame`, `AudioData`, `EncodedVideoChunk`, `EncodedAudioChunk` y `VideoColorSpace` (`sillar-webapi-codecs`), en
 ventanas y workers dedicados, e `ImageDecoder`, `ImageTrackList`, `ImageTrack` y `AudioDecoder` en contextos seguros;
 `VideoDecoder`, en contextos seguros, en ventanas, marcos y workers dedicados (los decodificadores, en
-`rsm-webapi-decoders`). No hay codificadores, y por eso esos
+`sillar-webapi-decoders`). No hay codificadores, y por eso esos
 nombres no existen.
 
 - `VideoFrame` sale de un búfer (todos los formatos de píxel, con `layout`, `visibleRect`, `rotation`, `flip`), de
@@ -835,10 +835,10 @@ de Windows en el proceso de medios aislado (ver [medios](medios.md)):
 
 ## Cámara y micrófono
 
-`navigator.mediaDevices` (`rsm-webapi-capture`) con `enumerateDevices()` y `devicechange`, `MediaDeviceInfo` e
+`navigator.mediaDevices` (`sillar-webapi-capture`) con `enumerateDevices()` y `devicechange`, `MediaDeviceInfo` e
 `InputDeviceInfo`; `Permissions-Policy` `camera` y `microphone`; `permissions.query` de cámara, micrófono,
 ubicación, notificaciones y portapapeles con el estado de ahora y `change`. La lista se filtra en el navegador
-(`rsm-capture`): sin permiso, una entrada en blanco por clase presente, como en Chrome. La de los aparatos del
+(`sillar-capture`): sin permiso, una entrada en blanco por clase presente, como en Chrome. La de los aparatos del
 equipo la lee el propio navegador en un hilo aparte (dentro de un AppContainer el sistema no enseña ninguno), de una
 en una y sin que la ventana la espere; si el sistema falla o no contesta en diez segundos, se registra y la respuesta
 es la última lista que se pudo leer, o una vacía si no hubo ninguna.

@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::{Document, NodeId};
+use sillar_css::*;
+use sillar_dom::{Document, NodeId};
 
 fn sel(text: &str) -> SelectorList {
     parse_selector_list(text).unwrap_or_else(|| panic!("selector invalido: {text}"))
@@ -385,7 +385,7 @@ fn long_lists_match_the_union_of_their_selectors() {
     ];
     let svg = "<svg:svg><svg:linearGradient id=g></svg:linearGradient><svg:foreignObject id=fo></svg:foreignObject></svg:svg>";
     let mut doc = dom(&TREE.replace("</body>", &format!("{svg}</body>")));
-    for quirks in [rsm_dom::QuirksMode::NoQuirks, rsm_dom::QuirksMode::Quirks] {
+    for quirks in [sillar_dom::QuirksMode::NoQuirks, sillar_dom::QuirksMode::Quirks] {
         doc.quirks_mode = quirks;
         let everything = all(&doc, "*");
         for from in 0..parts.len() {
@@ -405,7 +405,7 @@ fn long_lists_match_the_union_of_their_selectors() {
 fn quirks_mode_ignores_case_of_classes_and_ids() {
     let mut doc = dom("<html><p id=Uno class=Azul></p></html>");
     assert_eq!(all(&doc, ".azul, #uno"), Vec::<String>::new());
-    doc.quirks_mode = rsm_dom::QuirksMode::Quirks;
+    doc.quirks_mode = sillar_dom::QuirksMode::Quirks;
     assert_eq!(all(&doc, ".azul"), ["Uno"]);
     assert_eq!(all(&doc, "#UNO"), ["Uno"]);
 }

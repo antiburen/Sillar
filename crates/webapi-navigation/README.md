@@ -1,4 +1,4 @@
-# rsm-webapi-navigation
+# sillar-webapi-navigation
 
 El historial del documento para scripts (`history`, las navegaciones a fragmentos y los envios en la propia
 ventana, los estados serializados) y la Navigation API: `navigation`, `NavigationHistoryEntry`, el evento `navigate` con `intercept()`,
@@ -6,7 +6,7 @@ ventana, los estados serializados) y la Navigation API: `navigation`, `Navigatio
 `reload`, `updateCurrentEntry`, `transition` y `activation`. La copia de
 las entradas vive en la pagina del nucleo y la confirma el navegador. El nucleo llega aqui por los enganches de
 `areas.rs` (`navigation_install`, `navigation_register`, `navigation_to`, `navigation_form`, `navigation_reload`),
-que la fachada `rsm-webapi` registra.
+que la fachada `sillar-webapi` registra.
 
 `intercept()` admite `precommitHandler` (nada cambia hasta que cumple, con `redirect()` y `addHandler()`); un
 recorrido aplazado lo hace el motor cuando `navigation.js` se lo dice (`HistoryCommand::Traversed`). Los
@@ -21,10 +21,10 @@ entrada actual, `window.stop()` no abandona la navegacion interceptada y el desp
 aplica cuando el script cede (no dentro de `event.scroll()`).
 
 ## Dependencias permitidas
-`rsm-dom`, `rsm-js`, `rsm-url`, `rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-dom`, `sillar-js`, `sillar-url`, `sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Interfaz publica
-`install` y los modulos `document` e `history`, para rsm-webapi.
+`install` y los modulos `document` e `history`, para sillar-webapi.
 
 ## Invariantes de seguridad
 - Un documento solo recibe las entradas contiguas de su origen, que elige el navegador: ni URL de otro origen ni
@@ -33,7 +33,7 @@ aplica cuando el script cede (no dentro de `event.scroll()`).
   el ultimo que ella cancelo (lo decide el navegador): no puede retener al usuario.
 - Atras y adelante de la interfaz se saltan las entradas que una pagina anadio (o dejo atras) sin que el
   usuario hubiera hecho nada en su documento, como Chrome; `history.back()` no. Lo decide el navegador
-  (`rsmium::history`), que no se fia de lo que diga el renderer sobre los gestos.
+  (`sillar::history`), que no se fia de lo que diga el renderer sobre los gestos.
 - Los estados se guardan serializados, con tope por entrada (`MAX_STATE_BYTES`) y por pestaña, solo en memoria.
 - El modulo toma las primitivas al instalar, antes de que corra la pagina; sus promesas se escuchan con
   `Runtime::react`, sus listas no tienen prototipo y no usa iteradores de la pagina. Lo prueba

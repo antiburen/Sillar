@@ -2,10 +2,10 @@
 //! de los canales.
 
 use crate::layout::{Format, Kind, Rect};
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 pub const PRIMARIES: [&str; 5] = ["bt709", "bt470bg", "smpte170m", "bt2020", "smpte432"];

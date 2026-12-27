@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_webapi::devices::*;
-use rsm_webapi::*;
+use sillar_webapi::devices::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

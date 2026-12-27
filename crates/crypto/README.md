@@ -1,15 +1,15 @@
-# rsm-crypto
+# sillar-crypto
 
 WebCrypto (`crypto.subtle`) without JavaScript: registered algorithms and their normalization, `CryptoKey` (type, `extractable`,
 usages and material), key formats (raw, SPKI, PKCS #8 and JWK) and the operations of the W3C specification with their exact
-errors. `rsm-webapi` only converts the JavaScript values and creates the promises.
+errors. `sillar-webapi` only converts the JavaScript values and creates the promises.
 
 It is also the cryptographic base of TLS (`prim`, `x509`): primitives behind an interface that does not depend on the operating
 system, and X.509 certificates with Chrome's checks for a server leaf. RULES, rule 2: our own cryptography only lives here and in
-`rsm-tls`; CNG is a temporary backend until each primitive has its own version.
+`sillar-tls`; CNG is a temporary backend until each primitive has its own version.
 
 ## Allowed dependencies
-`rsm-sys` (the CNG primitives that do not have their own version yet, and randomness) and `rsm-url` (the Public Suffix
+`sillar-sys` (the CNG primitives that do not have their own version yet, and randomness) and `sillar-url` (the Public Suffix
 List, for certificate wildcards in `x509::policy`).
 
 ## Public interface
@@ -42,9 +42,9 @@ List, for certificate wildcards in `x509::policy`).
   reading it is validated like an import.
 
 ## How to test
-`cargo test -p rsm-crypto` (RFC 8032, 5869, 6234/FIPS 180-4, 4231, 8439, 7748, the GCM specification, the first RFC 8448
+`cargo test -p sillar-crypto` (RFC 8032, 5869, 6234/FIPS 180-4, 4231, 8439, 7748, the GCM specification, the first RFC 8448
 key schedule secrets, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
-`cargo test -p rsm-sys crypto::keys` (primitive vectors). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
+`cargo test -p sillar-sys crypto::keys` (primitive vectors). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
 through WebCrypto, and the `tls-*` families through `prim`) and the `WebCryptoAPI` WPT in `crates/engine/tests/wpt.rs`.
 
 ## Key files

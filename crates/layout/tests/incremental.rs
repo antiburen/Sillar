@@ -4,9 +4,9 @@
 
 mod common;
 use common::*;
-use rsm_css::{Device, NoState, StyleEngine};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::{Layout, StyleChange};
+use sillar_css::{Device, NoState, StyleEngine};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::{Layout, StyleChange};
 
 struct Rng(u64);
 
@@ -179,7 +179,7 @@ impl World {
                 }
                 let t = texts[rng.next(texts.len())];
                 let new = rng.pick(&["cambiado", "", "otro texto mas largo que antes", " "]);
-                if let Some(rsm_dom::NodeData::Text(s)) = self.doc.data_mut(t) {
+                if let Some(sillar_dom::NodeData::Text(s)) = self.doc.data_mut(t) {
                     *s = new.to_string();
                 }
                 let parent = self.doc.get(t).unwrap().parent().unwrap();
@@ -343,7 +343,7 @@ fn small_change_is_cheap() {
     let mut p = page(&body);
     let n = p.id("p250");
     let t = p.doc.get(n).unwrap().first_child().unwrap();
-    if let Some(rsm_dom::NodeData::Text(s)) = p.doc.data_mut(t) {
+    if let Some(sillar_dom::NodeData::Text(s)) = p.doc.data_mut(t) {
         *s = "cambiado".into();
     }
     p.layout.node_changed(&p.doc, t);
@@ -354,9 +354,9 @@ fn small_change_is_cheap() {
     let old = p.doc.attr(n, "style").map(str::to_string);
     p.doc.set_attr(n, "style", "color: red");
     p.styles.attribute_changed(&p.doc, n, "style", old.as_deref());
-    assert_eq!(p.update(), rsm_layout::LayoutStats { compared: 1, ..Default::default() });
+    assert_eq!(p.update(), sillar_layout::LayoutStats { compared: 1, ..Default::default() });
     // Sin cambios, nada.
-    assert_eq!(p.update(), rsm_layout::LayoutStats::default());
+    assert_eq!(p.update(), sillar_layout::LayoutStats::default());
 }
 
 /// Un `url()` de `offset-path` que no da ningun camino no parece cambiar en cada pasada.
@@ -368,10 +368,10 @@ fn offset_path_urls_without_a_shape_do_not_lay_out_again() {
     // El constructor de estas pruebas lo crea todo como HTML.
     let mut p = page_with(body, |doc| {
         for n in doc.descendants(doc.root()).collect::<Vec<_>>() {
-            if let Some(rsm_dom::NodeData::Element(e)) = doc.data_mut(n)
+            if let Some(sillar_dom::NodeData::Element(e)) = doc.data_mut(n)
                 && ["svg", "g", "rect", "path"].iter().any(|t| e.name == **t)
             {
-                e.namespace = rsm_dom::Namespace::Svg;
+                e.namespace = sillar_dom::Namespace::Svg;
             }
         }
     });
@@ -380,7 +380,7 @@ fn offset_path_urls_without_a_shape_do_not_lay_out_again() {
         let old = p.doc.attr(n, "style").map(str::to_string);
         p.doc.set_attr(n, "style", &format!("color: {color}"));
         p.styles.attribute_changed(&p.doc, n, "style", old.as_deref());
-        assert_eq!(p.update(), rsm_layout::LayoutStats { compared: 1, ..Default::default() });
+        assert_eq!(p.update(), sillar_layout::LayoutStats { compared: 1, ..Default::default() });
     }
 }
 

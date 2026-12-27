@@ -226,19 +226,19 @@ mod pruebas {
     }
 
     pub fn workspace_de_prueba(nombre: &str) -> std::path::PathBuf {
-        let raiz = std::env::temp_dir().join(format!("rsm-xtask-{nombre}-{}", std::process::id()));
+        let raiz = std::env::temp_dir().join(format!("sillar-xtask-{nombre}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&raiz);
         escribir(
             &raiz,
             "Cargo.toml",
-            "[workspace]\nmembers = [\"crates/*\", \"herramienta\"]\nexclude = [\"crates/fuera\"]\n[workspace.dependencies]\nrsm-a = { path = \"crates/a\" }\nrsm-b = { path = \"crates/b\" }\n",
+            "[workspace]\nmembers = [\"crates/*\", \"herramienta\"]\nexclude = [\"crates/fuera\"]\n[workspace.dependencies]\nsillar-a = { path = \"crates/a\" }\nsillar-b = { path = \"crates/b\" }\n",
         );
-        escribir(&raiz, "crates/a/Cargo.toml", "[package]\nname = \"rsm-a\"\n[dependencies]\n");
-        escribir(&raiz, "crates/b/Cargo.toml", "[package]\nname = \"rsm-b\"\n[dependencies]\nrsm-a.workspace = true\n");
-        escribir(&raiz, "crates/c/Cargo.toml", "[package]\nname = \"rsm-c\"\n[dev-dependencies]\nrsm-b = { workspace = true }\n");
-        escribir(&raiz, "crates/d/Cargo.toml", "[package]\nname = \"rsm-d\"\n[dependencies.rsm-a]\npath = \"../a\"\n");
+        escribir(&raiz, "crates/a/Cargo.toml", "[package]\nname = \"sillar-a\"\n[dependencies]\n");
+        escribir(&raiz, "crates/b/Cargo.toml", "[package]\nname = \"sillar-b\"\n[dependencies]\nsillar-a.workspace = true\n");
+        escribir(&raiz, "crates/c/Cargo.toml", "[package]\nname = \"sillar-c\"\n[dev-dependencies]\nsillar-b = { workspace = true }\n");
+        escribir(&raiz, "crates/d/Cargo.toml", "[package]\nname = \"sillar-d\"\n[dependencies.sillar-a]\npath = \"../a\"\n");
         escribir(&raiz, "crates/fuera/Cargo.toml", "[package]\nname = \"fuera\"\n");
-        escribir(&raiz, "herramienta/Cargo.toml", "[package]\nname = \"herr\"\n[target.'cfg(windows)'.dependencies]\nrsm-c = { path = \"../crates/c\" }\n");
+        escribir(&raiz, "herramienta/Cargo.toml", "[package]\nname = \"herr\"\n[target.'cfg(windows)'.dependencies]\nsillar-c = { path = \"../crates/c\" }\n");
         raiz
     }
 
@@ -246,20 +246,20 @@ mod pruebas {
     fn lee_miembros_y_dependencias() {
         let raiz = workspace_de_prueba("grafo");
         let g = Grafo::leer(&raiz).unwrap();
-        assert_eq!(g.crates.keys().cloned().collect::<Vec<_>>(), ["herr", "rsm-a", "rsm-b", "rsm-c", "rsm-d"]);
-        assert_eq!(g.crates["rsm-b"].deps.iter().cloned().collect::<Vec<_>>(), ["rsm-a"]);
-        assert_eq!(g.crates["rsm-c"].deps.iter().cloned().collect::<Vec<_>>(), ["rsm-b"]);
-        assert!(g.crates["rsm-c"].normales.is_empty(), "rsm-b solo es de pruebas");
-        assert_eq!(g.crates["rsm-b"].normales.iter().cloned().collect::<Vec<_>>(), ["rsm-a"]);
-        assert_eq!(g.crates["rsm-d"].deps.iter().cloned().collect::<Vec<_>>(), ["rsm-a"]);
-        assert_eq!(g.crates["herr"].deps.iter().cloned().collect::<Vec<_>>(), ["rsm-c"]);
-        assert_eq!(g.crate_de("crates/b/src/lib.rs").map(|c| c.nombre.as_str()), Some("rsm-b"));
-        assert!(!g.crates["rsm-b"].lib, "sin src/lib.rs ni [lib] no hay biblioteca");
+        assert_eq!(g.crates.keys().cloned().collect::<Vec<_>>(), ["herr", "sillar-a", "sillar-b", "sillar-c", "sillar-d"]);
+        assert_eq!(g.crates["sillar-b"].deps.iter().cloned().collect::<Vec<_>>(), ["sillar-a"]);
+        assert_eq!(g.crates["sillar-c"].deps.iter().cloned().collect::<Vec<_>>(), ["sillar-b"]);
+        assert!(g.crates["sillar-c"].normales.is_empty(), "sillar-b solo es de pruebas");
+        assert_eq!(g.crates["sillar-b"].normales.iter().cloned().collect::<Vec<_>>(), ["sillar-a"]);
+        assert_eq!(g.crates["sillar-d"].deps.iter().cloned().collect::<Vec<_>>(), ["sillar-a"]);
+        assert_eq!(g.crates["herr"].deps.iter().cloned().collect::<Vec<_>>(), ["sillar-c"]);
+        assert_eq!(g.crate_de("crates/b/src/lib.rs").map(|c| c.nombre.as_str()), Some("sillar-b"));
+        assert!(!g.crates["sillar-b"].lib, "sin src/lib.rs ni [lib] no hay biblioteca");
         assert_eq!(g.crate_de("crates/bb/src/lib.rs").map(|c| c.nombre.as_str()), None);
-        let todos = g.dependientes(&BTreeSet::from(["rsm-a".to_string()]));
-        assert_eq!(todos.into_iter().collect::<Vec<_>>(), ["herr", "rsm-a", "rsm-b", "rsm-c", "rsm-d"]);
-        let solo = g.dependientes(&BTreeSet::from(["rsm-c".to_string()]));
-        assert_eq!(solo.into_iter().collect::<Vec<_>>(), ["herr", "rsm-c"]);
+        let todos = g.dependientes(&BTreeSet::from(["sillar-a".to_string()]));
+        assert_eq!(todos.into_iter().collect::<Vec<_>>(), ["herr", "sillar-a", "sillar-b", "sillar-c", "sillar-d"]);
+        let solo = g.dependientes(&BTreeSet::from(["sillar-c".to_string()]));
+        assert_eq!(solo.into_iter().collect::<Vec<_>>(), ["herr", "sillar-c"]);
         let _ = std::fs::remove_dir_all(&raiz);
     }
 

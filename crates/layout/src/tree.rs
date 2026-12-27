@@ -12,9 +12,9 @@ use crate::inline::InlineContent;
 use crate::letter::Letter;
 use crate::limits::{CACHE_ENTRIES, MAX_BOX_DEPTH, MAX_GENERATED, MAX_ISLAND_DEPTH, MAX_ISLANDS};
 use crate::{DefaultText, NaturalSize, ReplacedContent, WrappedHeight};
-use rsm_css::values::*;
-use rsm_css::{ComputedStyle, PseudoElement, StyleEngine};
-use rsm_dom::{Document, NodeData, NodeId};
+use sillar_css::values::*;
+use sillar_css::{ComputedStyle, PseudoElement, StyleEngine};
+use sillar_dom::{Document, NodeData, NodeId};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -479,7 +479,7 @@ impl Tree {
 
     /// Compara los estilos con los de la ultima pasada. Los cambios que solo afectan a la
     /// pintura se aplican en el sitio; los demas marcan el elemento.
-    /// Con `only`, solo se miran esos elementos: los que `rsm-css` recalculo desde la
+    /// Con `only`, solo se miran esos elementos: los que `sillar-css` recalculo desde la
     /// pasada anterior.
     /// Devuelve cuantos se compararon.
     pub fn scan_styles(&mut self, doc: &Document, styles: &StyleEngine, only: Option<&[NodeId]>) -> usize {
@@ -1697,8 +1697,8 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_css::{Device, NoState, ParseOptions, StyleEngine, StyleSheet};
-    use rsm_dom::{Element, Namespace, NodeData};
+    use sillar_css::{Device, NoState, ParseOptions, StyleEngine, StyleSheet};
+    use sillar_dom::{Element, Namespace, NodeData};
 
     struct Plain;
     impl crate::ReplacedContent for Plain {
@@ -1727,9 +1727,9 @@ mod tests {
         }
         let mut styles = StyleEngine::new(Device { width: 600.0, height: 500.0, ..Device::default() });
         let sheet = "li { display: list-item } ul { display: block; list-style-type: disc } ::marker { text-indent: 0 }";
-        styles.add_sheet(Rc::new(StyleSheet::parse(sheet, ParseOptions::default())), rsm_css::Origin::Author);
+        styles.add_sheet(Rc::new(StyleSheet::parse(sheet, ParseOptions::default())), sillar_css::Origin::Author);
         styles.restyle(&doc, &NoState);
-        let shaper = Rc::new(rsm_text::TextShaper::new(std::sync::Arc::new(rsm_text::FontDb::system(1 << 20)), 1 << 20));
+        let shaper = Rc::new(sillar_text::TextShaper::new(std::sync::Arc::new(sillar_text::FontDb::system(1 << 20)), 1 << 20));
         let mut layout = crate::Layout::new(shaper, Rc::new(Plain));
         layout.set_viewport(600.0, 500.0);
         layout.update(&doc, &styles, crate::StyleChange::Unknown);

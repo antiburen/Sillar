@@ -2,7 +2,7 @@
 //! sabe de sus pestanas; quien se lo pide a Windows es la interfaz.
 
 use super::Processes;
-use rsm_protocol::PageId;
+use sillar_protocol::PageId;
 
 impl Processes {
     /// La pantalla, si una pagina a la vista la pide con `navigator.wakeLock` o ensena un video

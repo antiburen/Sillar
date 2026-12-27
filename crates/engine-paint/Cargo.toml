@@ -1,5 +1,5 @@
 [package]
-name = "rsm-engine-paint"
+name = "sillar-engine-paint"
 description = "Lo que se pinta de una caja alrededor de su contenido: sombras, fondos, bordes, mascaras y recortes, sin la vista del motor"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-compose.workspace = true
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-gfx.workspace = true
-rsm-layout.workspace = true
-rsm-svg.workspace = true
-rsm-text.workspace = true
+sillar-compose.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-gfx.workspace = true
+sillar-layout.workspace = true
+sillar-svg.workspace = true
+sillar-text.workspace = true
 
 [lints]
 workspace = true

@@ -22,7 +22,7 @@ pub struct Suite {
     pub descripcion: &'static str,
     /// `cargo` con los argumentos que la ejecutan.
     argumentos: &'static [&'static str],
-    /// Si las claves son carpetas de WPT que se pasan en `RSM_WPT_DIRS`.
+    /// Si las claves son carpetas de WPT que se pasan en `SILLAR_WPT_DIRS`.
     carpetas_wpt: bool,
     /// Lee las cifras de la salida para las claves pedidas.
     leer: Lector,
@@ -31,49 +31,49 @@ pub struct Suite {
 pub const SUITES: &[Suite] = &[
     Suite {
         nombre: "test262",
-        variable: "RSM_TEST262_DIR",
+        variable: "SILLAR_TEST262_DIR",
         descripcion: "test262 (tc39): `aplicables` (language, built-ins, annexB) e `intl402`",
-        argumentos: &["run", "--locked", "-q", "-p", "rsm-js", "--example", "test262", "--", "{dir}"],
+        argumentos: &["run", "--locked", "-q", "-p", "sillar-js", "--example", "test262", "--", "{dir}"],
         carpetas_wpt: false,
         leer: leer_test262,
     },
     Suite {
         nombre: "wpt-webapi",
-        variable: "RSM_WPT_DIR",
-        descripcion: "web-platform-tests en el arnes de rsm-webapi, por carpeta (subpruebas superadas)",
-        argumentos: &["test", "--locked", "-q", "-p", "rsm-webapi", "--test", "wpt", "--", "--nocapture"],
+        variable: "SILLAR_WPT_DIR",
+        descripcion: "web-platform-tests en el arnes de sillar-webapi, por carpeta (subpruebas superadas)",
+        argumentos: &["test", "--locked", "-q", "-p", "sillar-webapi", "--test", "wpt", "--", "--nocapture"],
         carpetas_wpt: true,
         leer: leer_wpt,
     },
     Suite {
         nombre: "wpt-engine",
-        variable: "RSM_WPT_DIR",
+        variable: "SILLAR_WPT_DIR",
         descripcion: "web-platform-tests a traves del motor (lienzos, imagenes, medios, workers), por carpeta: subpruebas superadas en los archivos que terminan",
-        argumentos: &["test", "--locked", "-q", "-p", "rsm-engine", "--test", "wpt", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "-p", "sillar-engine", "--test", "wpt", "--", "--nocapture"],
         carpetas_wpt: true,
         leer: leer_wpt,
     },
     Suite {
         nombre: "wpt-browser",
-        variable: "RSM_WPT_DIR",
+        variable: "SILLAR_WPT_DIR",
         descripcion: "web-platform-tests en los procesos del navegador, con los marcos cargados de verdad, por carpeta: subpruebas superadas en los archivos que terminan",
-        argumentos: &["test", "--locked", "-q", "-p", "rsmium", "--test", "wpt", "--", "web_platform_tests", "--exact", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "-p", "sillar", "--test", "wpt", "--", "web_platform_tests", "--exact", "--nocapture"],
         carpetas_wpt: true,
         leer: leer_wpt,
     },
     Suite {
         nombre: "html5lib",
-        variable: "RSM_HTML5LIB_DIR",
+        variable: "SILLAR_HTML5LIB_DIR",
         descripcion: "html5lib-tests: `tokenizador` y `arbol`",
-        argumentos: &["test", "--locked", "-q", "-p", "rsm-html", "--test", "html5lib", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "-p", "sillar-html", "--test", "html5lib", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_html5lib,
     },
     Suite {
         nombre: "codec-opus",
-        variable: "RSM_OPUS_VECTORES",
+        variable: "SILLAR_OPUS_VECTORES",
         descripcion: "vectores oficiales de Opus (RFC 8251): `vectores` conformes; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-opus", "official_vectors", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-opus", "official_vectors", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
@@ -81,7 +81,7 @@ pub const SUITES: &[Suite] = &[
         nombre: "webgl-khronos",
         variable: "WEBGL_CTS_DIR",
         descripcion: "suite de Khronos de WebGL 1 (`conformance/`) por el motor, en WARP: `comprobaciones` superadas y `archivos` sin fallos",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-engine", "--test", "webgl_cts", "khronos_webgl1_conformance", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-engine", "--test", "webgl_cts", "khronos_webgl1_conformance", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
@@ -89,55 +89,55 @@ pub const SUITES: &[Suite] = &[
         nombre: "webgl2-khronos",
         variable: "WEBGL_CTS_DIR",
         descripcion: "suite de Khronos de WebGL 2 (`conformance2/`) por el motor, en WARP: `comprobaciones` superadas y `archivos` sin fallos",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-engine", "--test", "webgl_cts", "khronos_webgl2_conformance", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-engine", "--test", "webgl_cts", "khronos_webgl2_conformance", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "wasm-spec",
-        variable: "RSM_WASM_SPEC_DIR",
+        variable: "SILLAR_WASM_SPEC_DIR",
         descripcion: "suite oficial de WebAssembly (`test/core` y `test/legacy` de WebAssembly/spec): asertos superados; la cifra la dan lineas `SUITE`",
-        argumentos: &["run", "--locked", "-q", "--release", "-p", "rsm-wasm", "--example", "wast", "--", "{dir}"],
+        argumentos: &["run", "--locked", "-q", "--release", "-p", "sillar-wasm", "--example", "wast", "--", "{dir}"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "wasm-threads",
-        variable: "RSM_WASM_THREADS_DIR",
+        variable: "SILLAR_WASM_THREADS_DIR",
         descripcion: "suite de hilos de WebAssembly (`test/core/threads` de WebAssembly/threads: atomicas, wait/notify y modelos de memoria con varios hilos): asertos superados; la cifra la dan lineas `SUITE`",
-        argumentos: &["run", "--locked", "-q", "--release", "-p", "rsm-wasm", "--example", "wast", "--", "{dir}"],
+        argumentos: &["run", "--locked", "-q", "--release", "-p", "sillar-wasm", "--example", "wast", "--", "{dir}"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "crypto-vectores",
-        variable: "RSM_WYCHEPROOF_DIR",
-        descripcion: "vectores de Wycheproof por la interfaz de WebCrypto de rsm-crypto: casos conformes por familia; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "-p", "rsm-crypto", "--test", "wycheproof", "--", "--nocapture"],
+        variable: "SILLAR_WYCHEPROOF_DIR",
+        descripcion: "vectores de Wycheproof por la interfaz de WebCrypto de sillar-crypto: casos conformes por familia; la cifra la dan lineas `SUITE`",
+        argumentos: &["test", "--locked", "-q", "-p", "sillar-crypto", "--test", "wycheproof", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "pdfjs",
-        variable: "RSM_PDFJS_DIR",
-        descripcion: "corpus de pruebas de pdf.js (`test/pdfs`, Apache 2.0) por rsm-pdf: archivos procesados sin panico y dentro de su presupuesto; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-pdf", "--test", "corpus", "--", "--nocapture"],
+        variable: "SILLAR_PDFJS_DIR",
+        descripcion: "corpus de pruebas de pdf.js (`test/pdfs`, Apache 2.0) por sillar-pdf: archivos procesados sin panico y dentro de su presupuesto; la cifra la dan lineas `SUITE`",
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-pdf", "--test", "corpus", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "codec-vp9",
-        variable: "RSM_VP9_VECTORES",
+        variable: "SILLAR_VP9_VECTORES",
         descripcion: "vectores oficiales de VP9 perfil 0: `vectores` conformes bit a bit; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-codecs", "official_vectors", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-codecs", "official_vectors", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
     Suite {
         nombre: "codec-vp8",
-        variable: "RSM_VP8_VECTORES",
+        variable: "SILLAR_VP8_VECTORES",
         descripcion: "vectores oficiales de VP8 (`vp80-00-comprehensive`): `vectores` conformes bit a bit; la cifra la dan lineas `SUITE`",
-        argumentos: &["test", "--locked", "-q", "--release", "-p", "rsm-vp8", "official_vectors", "--", "--nocapture"],
+        argumentos: &["test", "--locked", "-q", "--release", "-p", "sillar-vp8", "official_vectors", "--", "--nocapture"],
         carpetas_wpt: false,
         leer: leer_solo_genericas,
     },
@@ -245,12 +245,12 @@ pub fn orden(raiz: &Path, s: &Suite, dir: &Path, compilar: bool) -> Command {
 pub fn medir(raiz: &Path, s: &Suite, dir: &Path, claves: &[String], hilos: Option<usize>) -> (bool, Tabla, String) {
     let mut c = orden(raiz, s, dir, false);
     if s.carpetas_wpt {
-        c.env("RSM_WPT_DIRS", claves.join(","));
+        c.env("SILLAR_WPT_DIRS", claves.join(","));
     }
     if let Some(n) = hilos
-        && std::env::var_os("RSM_WPT_HILOS").is_none()
+        && std::env::var_os("SILLAR_WPT_HILOS").is_none()
     {
-        c.env("RSM_WPT_HILOS", n.to_string());
+        c.env("SILLAR_WPT_HILOS", n.to_string());
     }
     let (ok, salida) = proceso::capturar(&mut c);
     let mut r = Tabla::new();

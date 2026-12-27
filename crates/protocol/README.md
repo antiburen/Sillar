@@ -1,4 +1,4 @@
-# rsm-protocol
+# sillar-protocol
 
 Binary messages between the browser and the renderers (`ToRenderer`, `ToBrowser`) and with the media
 process (`ToMedia`, `FromMedia`), fully validated on decoding.
@@ -20,8 +20,8 @@ None.
   tags. Changing an existing tag requires bumping `PROTOCOL_VERSION`.
 
 ## How to test
-`cargo test -p rsm-protocol` (round trip of every message and malformed input). Smoke:
-`-p rsm-protocol --lib`.
+`cargo test -p sillar-protocol` (round trip of every message and malformed input). Smoke:
+`-p sillar-protocol --lib`.
 
 ## Key files
 `src/msg.rs` (messages and ranges), `src/types.rs`, `src/wire.rs`, `src/media.rs`, `src/tests.rs`.

@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{RequestId, WindowOptions};
+use sillar_webapi::{RequestId, WindowOptions};
 
 #[test]
 fn elementos_con_nombre_en_la_ventana() {
@@ -170,7 +170,7 @@ fn matrices_y_puntos() {
 }
 
 /// Sin integrador que reproduzca (como aqui), los medios estan vacios y no prometen nada. La
-/// reproduccion de verdad se prueba con procesos reales en `rsmium`.
+/// reproduccion de verdad se prueba con procesos reales en `sillar`.
 #[test]
 fn sin_integrador_los_medios_estan_vacios() {
     let (mut w, _) = window_with(
@@ -374,7 +374,7 @@ fn notificaciones_por_el_flujo_de_permisos() {
     assert_eq!(js(&mut w, "r.join()"), "", "nadie contesto aun");
     let asked = s.permissions.borrow().clone();
     assert_eq!(asked.len(), 1, "una sola pregunta al navegador: {asked:?}");
-    assert_eq!(asked[0].0, rsm_webapi::Permission::Notifications);
+    assert_eq!(asked[0].0, sillar_webapi::Permission::Notifications);
     w.permission_reply(asked[0].1, Some(true));
     w.run_tasks(100);
     // La funcion se llama al llegar la respuesta; las promesas, en sus microtareas.

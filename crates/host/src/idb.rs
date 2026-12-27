@@ -1,4 +1,4 @@
-//! IndexedDB del navegador: un motor `rsm_idb` por perfil (el normal, en disco y cifrado con
+//! IndexedDB del navegador: un motor `sillar_idb` por perfil (el normal, en disco y cifrado con
 //! DPAPI como el resto del perfil; el de incognito, solo en memoria) y la corriente de cada
 //! documento o worker de los renderers.
 //!
@@ -7,21 +7,21 @@
 //! el motor da por violacion del protocolo expulsa al renderer.
 
 use crate::cache::SharedUsage;
-use rsm_idb::disk::{Cipher, Disk};
-use rsm_idb::tlv::Stream;
-use rsm_idb::{Backend, Client, OriginKey};
+use sillar_idb::disk::{Cipher, Disk};
+use sillar_idb::tlv::Stream;
+use sillar_idb::{Backend, Client, OriginKey};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Entropia de DPAPI de los archivos de IndexedDB.
-const E_IDB: &[u8] = b"rsmium-indexeddb-v1";
+const E_IDB: &[u8] = b"sillar-indexeddb-v1";
 /// Cada cuanto se escribe en disco lo confirmado (durabilidad relajada, como Chrome).
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 /// Bytes a medias por renderer, sumando todos sus documentos y workers (un valor grande que llega
 /// troceado): el limite es del proceso, no de cada `ctx`, que elige el renderer.
-const MAX_PARTIAL: usize = rsm_idb::tlv::MAX_FRAME + 8;
+const MAX_PARTIAL: usize = sillar_idb::tlv::MAX_FRAME + 8;
 /// Corrientes abiertas por renderer como mucho (documentos y workers).
 const MAX_STREAMS: usize = 4096;
 /// Bytes de respuestas sin entregar de un renderer a partir de los cuales no se ejecutan mas
@@ -44,22 +44,22 @@ pub fn host_of(origin: &str) -> &str {
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::protect(plain, E_IDB).ok()
+        sillar_sys::crypto::protect(plain, E_IDB).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::unprotect(sealed, E_IDB).ok()
+        sillar_sys::crypto::unprotect(sealed, E_IDB).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
-        rsm_sys::replace::lost(path, data)
+        sillar_sys::replace::lost(path, data)
     }
     fn found(&self, path: &Path) {
-        rsm_sys::replace::found(path);
+        sillar_sys::replace::found(path);
     }
 }
 
 fn backend() -> Backend {
-    let mut b = Backend::new(rsm_webapi::idb_extractor());
-    b.set_injector(rsm_webapi::idb_injector());
+    let mut b = Backend::new(sillar_webapi::idb_extractor());
+    b.set_injector(sillar_webapi::idb_injector());
     b
 }
 
@@ -122,7 +122,7 @@ impl IdbHub {
         b.set_output_limit(MAX_HOST_OUT);
         let cache = u.clone();
         b.set_other_usage(Box::new(move |k: &OriginKey| {
-            let site = rsm_cache::site_of(&k.1);
+            let site = sillar_cache::site_of(&k.1);
             cache.cache_of_site(&k.1) + cache.sw_of_site(&site) + cache.files_of_site(&site)
         }));
         u.replace_idb(b.usages());
@@ -131,8 +131,8 @@ impl IdbHub {
     /// El perfil normal pasa a guardar en `dir` (cifrado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
         let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(Dpapi)) } else { None };
-        let mut b = Backend::with_disk(rsm_webapi::idb_extractor(), Disk::open(dir, cipher));
-        b.set_injector(rsm_webapi::idb_injector());
+        let mut b = Backend::with_disk(sillar_webapi::idb_extractor(), Disk::open(dir, cipher));
+        b.set_injector(sillar_webapi::idb_injector());
         self.normal = b;
         self.share(false);
     }
@@ -287,7 +287,7 @@ mod tests {
         let mut hub = IdbHub::new();
         // La cabecera de un elemento casi maximo y luego trozos en otros ctx.
         let partial = |len: usize| {
-            let mut d = ((rsm_idb::tlv::MAX_FRAME - 1) as u32).to_le_bytes().to_vec();
+            let mut d = ((sillar_idb::tlv::MAX_FRAME - 1) as u32).to_le_bytes().to_vec();
             d.resize(len, 0);
             d
         };
@@ -318,11 +318,11 @@ mod tests {
     /// queda a la vista de Cache Storage.
     #[test]
     fn cuota_compartida_con_cache_storage() {
-        use rsm_idb::engine::op::*;
-        use rsm_idb::tlv::{Item, frame};
+        use sillar_idb::engine::op::*;
+        use sillar_idb::tlv::{Item, frame};
         let cache = SharedUsage::default();
         let mut hub = IdbHub::with_usage(cache.clone(), SharedUsage::default());
-        hub.normal.set_quota(rsm_idb::Quota { per_origin: 10_000, total: 1 << 30 });
+        hub.normal.set_quota(sillar_idb::Quota { per_origin: 10_000, total: 1 << 30 });
         let n = |x: u32| Item::Num(x as f64);
         let send = |hub: &mut IdbHub, items: Vec<Item>| {
             let mut b = Vec::new();
@@ -357,8 +357,8 @@ mod tests {
     /// Al cerrar la ultima ventana de incognito se olvida todo su IndexedDB.
     #[test]
     fn olvidar_incognito() {
-        use rsm_idb::engine::op::*;
-        use rsm_idb::tlv::{Item, frame};
+        use sillar_idb::engine::op::*;
+        use sillar_idb::tlv::{Item, frame};
         let mut hub = IdbHub::new();
         let n = |x: u32| Item::Num(x as f64);
         let mut b = Vec::new();

@@ -4,8 +4,8 @@
 
 use super::{Doc, DocKind};
 use crate::util::trim;
-use rsm_css::MediaList;
-use rsm_dom::{Element, NodeId};
+use sillar_css::MediaList;
+use sillar_dom::{Element, NodeId};
 
 /// Enlaces `rel=expect` que se atienden a la vez.
 const MAX_EXPECTS: usize = 64;

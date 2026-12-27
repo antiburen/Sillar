@@ -4,7 +4,7 @@
 use super::{DocContext, NetContext, PageEvent, Processes};
 use crate::coord::{Client, Held, Key, Out};
 use crate::delivery;
-use rsm_protocol::{BroadcastOp, Bytes, DocumentId, LockOp, PageId, ToRenderer, limits};
+use sillar_protocol::{BroadcastOp, Bytes, DocumentId, LockOp, PageId, ToRenderer, limits};
 use std::sync::Arc;
 
 /// Ambito de un documento: su origen y la particion de `localStorage`, aparte en incognito.
@@ -60,7 +60,7 @@ impl Processes {
         self.deliver_coord();
         // Un worker que se va deja de ser cliente; del hilo de un service worker ya se sabe.
         if !self.sw.is_hidden(page) {
-            self.sw_worker_gone(rsm_idb::Client { host, page, doc, ctx });
+            self.sw_worker_gone(sillar_idb::Client { host, page, doc, ctx });
         }
     }
 
@@ -165,14 +165,14 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_url::{Site, Url};
+    use sillar_url::{Site, Url};
     use std::sync::Arc;
 
     /// El ambito es el de `localStorage`: un marco de otro sitio queda en la particion de su
     /// pagina, e incognito va aparte.
     #[test]
     fn scope_follows_local_storage() {
-        let client = rsm_net::Client::new(rsm_net::Config { incognito: true, ..rsm_net::Config::default() }).unwrap();
+        let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..sillar_net::Config::default() }).unwrap();
         let net = NetContext { client, storage: Arc::new(crate::storage::LocalStorage::new()), incognito: true };
         let url = Url::parse("https://widget.example/marco").unwrap();
         let c = DocContext {
@@ -180,7 +180,7 @@ mod tests {
             top_site: Site::from_url(&Url::parse("https://blog.example/").unwrap()),
             top_origin: Url::parse("https://blog.example/").unwrap().origin(),
             url,
-            address_space: rsm_net::AddressSpace::Public,
+            address_space: sillar_net::AddressSpace::Public,
             isolation: Default::default(),
             policy: Default::default(),
             sandbox: 0,

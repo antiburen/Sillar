@@ -56,7 +56,7 @@ pub(crate) fn info(d: &[u8]) -> Result<Info, Error> {
     for c in &cs {
         match &c.tag {
             b"VP8 " => {
-                let (w, h) = rsm_vp8::dims(c.body)?;
+                let (w, h) = sillar_vp8::dims(c.body)?;
                 return Ok(Info { format: Format::WebP, width: w, height: h, has_alpha: false, animated: false, orientation: 1 });
             }
             b"VP8L" => {
@@ -140,9 +140,9 @@ fn decode_frame(data: &[u8], limits: &Limits) -> Result<Frame, Error> {
         match &c.tag {
             b"ALPH" => alph = Some(c.body),
             b"VP8 " => {
-                let (w, h) = rsm_vp8::dims(c.body)?;
+                let (w, h) = sillar_vp8::dims(c.body)?;
                 limits.check(w, h)?;
-                let d = rsm_vp8::decode(c.body, limits.max_pixels)?;
+                let d = sillar_vp8::decode(c.body, limits.max_pixels)?;
                 let mut rgba = webp_yuv::to_rgba(d.y(), d.u(), d.v(), d.y_stride(), d.uv_stride(), d.width, d.height);
                 let rows = d.rows;
                 drop(d);

@@ -5,7 +5,7 @@
 mod common;
 mod frames_nodes;
 use common::*;
-use rsm_webapi::{Agent, FetchRequest, RequestId, ResponseHead, Window, WindowOptions, WindowRef, WindowState};
+use sillar_webapi::{Agent, FetchRequest, RequestId, ResponseHead, Window, WindowOptions, WindowRef, WindowState};
 
 #[test]
 fn blank_frames_are_reachable_synchronously() {
@@ -573,7 +573,7 @@ fn un_traslado_que_se_queda_sin_memoria_deja_los_oyentes_en_su_ventana() {
     w.runtime().register_function("apretar", 0, |rt, _| {
         // La siguiente reserva del monton ya no cabe: la primera del traslado.
         rt.set_heap_limit(1);
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     check(
         &mut w,
@@ -588,7 +588,7 @@ fn un_traslado_que_se_queda_sin_memoria_deja_los_oyentes_en_su_ventana() {
         "#,
     );
     let r = w.eval("apretar(); destino.appendChild(b)", "prueba.js");
-    w.runtime().set_heap_limit(rsm_js::Limits::default().heap_bytes);
+    w.runtime().set_heap_limit(sillar_js::Limits::default().heap_bytes);
     assert!(r.is_err(), "el traslado debia fallar: {r:?}");
     check(
         &mut w,
@@ -919,7 +919,7 @@ fn un_script_externo_escrito_en_un_marco_se_pide_por_la_pagina() {
 }
 
 /// Contesta a la peticion de `path` con el script `code`.
-fn answer(w: &mut rsm_webapi::Window, sh: &Shared, path: &str, code: &str) {
+fn answer(w: &mut sillar_webapi::Window, sh: &Shared, path: &str, code: &str) {
     let reqs: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
     let (id, r) = reqs.iter().find(|r| r.1.url.ends_with(path)).cloned().expect("la peticion llega al Host de la pagina");
     let head = ResponseHead {
@@ -936,7 +936,7 @@ fn answer(w: &mut rsm_webapi::Window, sh: &Shared, path: &str, code: &str) {
 }
 
 /// El `n`-esimo `iframe` de la pagina.
-fn iframe(w: &rsm_webapi::Window, n: usize) -> rsm_dom::NodeId {
+fn iframe(w: &sillar_webapi::Window, n: usize) -> sillar_dom::NodeId {
     let d = w.document();
     d.descendants(d.root()).filter(|x| d.element(*x).is_some_and(|e| e.is_html("iframe"))).nth(n).expect("iframe")
 }
@@ -1178,7 +1178,7 @@ fn una_ventana_de_un_agente_sin_su_runtime_no_hace_nada() {
     // puede cerrar el proceso.
     let (mut w, sh) = window();
     let mut agent = w.share(1).expect("sin compartir");
-    let pedir = |w: &mut rsm_webapi::Window| {
+    let pedir = |w: &mut sillar_webapi::Window| {
         assert!(w.lent_runtime().is_none());
         assert!(w.eval("1", "prueba").is_err());
         w.fire_load();
@@ -1604,7 +1604,7 @@ fn la_red_de_un_marco_en_blanco_sale_por_la_pagina() {
     for ruta in ["/cinco", "/seis", "/siete"] {
         answer(&mut w, &sh, ruta, "tarde");
     }
-    w.ws_notice(socket, rsm_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
+    w.ws_notice(socket, sillar_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
     w.run_tasks(100);
     assert_eq!(js(&mut w, "log.sort().join() + '|' + z.readyState + ' ' + z.status"), "cortada la del nieto,cortada true|1 0");
     // Una ventana retirada no pide nada mas.
@@ -1632,11 +1632,11 @@ fn los_web_socket_de_un_marco_en_blanco_le_llegan_a_el() {
          s.onclose = e => log.push('close ' + e.code); 1",
     );
     let id: u64 = sh.ws.borrow()[0].split(':').nth(1).and_then(|n| n.parse().ok()).expect("abierto");
-    w.ws_notice(id, rsm_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
-    w.ws_notice(id, rsm_webapi::WsNotice::Text("hola".into()));
+    w.ws_notice(id, sillar_webapi::WsNotice::Opened { protocol: String::new(), extensions: String::new() });
+    w.ws_notice(id, sillar_webapi::WsNotice::Text("hola".into()));
     js(&mut w, "s.send('adios'); s.close(1000); 1");
     assert!(sh.ws.borrow().contains(&format!("send:{id}:text:adios")), "{:?}", sh.ws.borrow());
-    w.ws_notice(id, rsm_webapi::WsNotice::Closed { code: 1000, reason: String::new(), clean: true });
+    w.ws_notice(id, sillar_webapi::WsNotice::Closed { code: 1000, reason: String::new(), clean: true });
     w.run_tasks(100);
     assert_eq!(js(&mut w, "log.join()"), "open true,message hola,close 1000");
     assert!(errors(&sh).is_empty(), "{:?}", errors(&sh));
@@ -1998,12 +1998,12 @@ fn no_more_popups_than_the_browser_keeps_open() {
 fn a_popup_of_the_agent_is_one_window_and_is_released_when_closed() {
     fn popup(agent: &mut Agent, page: u32, k: u32) -> Window {
         let o = WindowOptions { url: "https://example.test/h".into(), ..Default::default() };
-        let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+        let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
         parser.feed_str("<!DOCTYPE html><title>hija</title><body>");
         parser.finish();
         let host = Box::new(TestHost(std::rc::Rc::new(Shared::default())));
         let mut w = Window::new_in(agent, page, host, o, parser).expect("ventana").ok().expect("en el agente");
-        while !matches!(w.parser().expect("parser").run(), rsm_html::ParseEvent::Done) {}
+        while !matches!(w.parser().expect("parser").run(), sillar_html::ParseEvent::Done) {}
         w.finish_parsing();
         let state = WindowState::Context { opener: true, script_opened: true, name: k.to_string(), popups_blocked: false, unblocked: false };
         w.window_state(state);

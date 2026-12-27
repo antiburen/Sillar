@@ -1,15 +1,15 @@
 //! Las clases `HTML*Element`, `SVGElement` y `MathMLElement`: la tabla de atributos reflejados de cada una, los enlaces
 //! (`HyperlinkElementUtils`), las tablas y el resto de miembros de `HTMLElement`. El reflejo en si, y el foco, la
-//! edicion y el texto de un elemento, se quedan en `rsm_webapi_core::elements`.
+//! edicion y el texto de un elemento, se quedan en `sillar_webapi_core::elements`.
 
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, ClassId, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::{self, get_attr};
-use rsm_webapi_core::element::{find_attr, this_element};
-use rsm_webapi_core::elements::*;
-use rsm_webapi_core::exc::dom_err;
+use sillar_dom::{Document, Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, ClassId, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::{self, get_attr};
+use sillar_webapi_core::element::{find_attr, this_element};
+use sillar_webapi_core::elements::*;
+use sillar_webapi_core::exc::dom_err;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -474,9 +474,9 @@ const HTML_CLASSES: &[ClassDef] = &[
     ("HTMLUnknownElement", "HTMLElement", &[], &[]),
 ];
 
-fn link_url(cx: &Cx, n: NodeId) -> Option<rsm_url::Url> {
+fn link_url(cx: &Cx, n: NodeId) -> Option<sillar_url::Url> {
     let href = get_attr(&cx.doc(), n, "href")?;
-    rsm_webapi_core::page::resolve(cx, &href)
+    sillar_webapi_core::page::resolve(cx, &href)
 }
 
 fn link_part(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
@@ -565,7 +565,7 @@ fn inner_text_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
-    let mut c = (rsm_webapi_core::areas::areas().forms.popover_members)(Cls::new(cx, "HTMLElement").parent(reg.get("Element")));
+    let mut c = (sillar_webapi_core::areas::areas().forms.popover_members)(Cls::new(cx, "HTMLElement").parent(reg.get("Element")));
     for (p, r) in [
         ("title", R::S("title")),
         ("lang", R::S("lang")),
@@ -689,7 +689,7 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
             "innerText",
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                let t = rsm_webapi_core::inner_text::inner_text(cx, n);
+                let t = sillar_webapi_core::inner_text::inner_text(cx, n);
                 sv(rt, &t)
             },
             inner_text_set,
@@ -698,7 +698,7 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
             "outerText",
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                let t = rsm_webapi_core::inner_text::inner_text(cx, n);
+                let t = sillar_webapi_core::inner_text::inner_text(cx, n);
                 sv(rt, &t)
             },
             |cx, rt, call| {
@@ -713,13 +713,13 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
                 UNDEF
             },
         )
-        .getter("dataset", rsm_webapi_core::attrs::dataset_get)
-        .method("click", 0, rsm_webapi_core::areas::areas().forms.click)
-        .method("focus", 0, rsm_webapi_core::focus::focus_method)
-        .method("blur", 0, rsm_webapi_core::focus::blur_method);
-    c = (rsm_webapi_core::areas::areas().style_mixin)(c);
-    c = rsm_webapi_core::geometry::offset_mixin(c);
-    rsm_webapi_core::events::handler_props(c, rsm_webapi_core::events::GLOBAL_HANDLERS)
+        .getter("dataset", sillar_webapi_core::attrs::dataset_get)
+        .method("click", 0, sillar_webapi_core::areas::areas().forms.click)
+        .method("focus", 0, sillar_webapi_core::focus::focus_method)
+        .method("blur", 0, sillar_webapi_core::focus::blur_method);
+    c = (sillar_webapi_core::areas::areas().style_mixin)(c);
+    c = sillar_webapi_core::geometry::offset_mixin(c);
+    sillar_webapi_core::events::handler_props(c, sillar_webapi_core::events::GLOBAL_HANDLERS)
 }
 
 fn table_child(d: &Document, t: NodeId, name: &str) -> Option<NodeId> {
@@ -742,7 +742,7 @@ fn table_set(name: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Hos
             false => Err(dom_err(cx, rt, "HierarchyRequestError", "Not the right element type.")),
         };
         // El de otra ventana solo se trae si es del tipo que toca.
-        let new = if call.arg(0).is_null() { None } else { Some(rsm_webapi_core::node::arg_node_moving(cx, rt, call, 0, name, right)?) };
+        let new = if call.arg(0).is_null() { None } else { Some(sillar_webapi_core::node::arg_node_moving(cx, rt, call, 0, name, right)?) };
         if let Some(x) = new {
             right(cx, rt, x)?;
         }
@@ -802,7 +802,7 @@ fn insert_row(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let idx = if call.arg(0).is_undefined() { -1 } else { to_i32(cx, rt, call.arg(0))? };
     let is_table = cx.doc().element(n).is_some_and(|e| e.is_html("table"));
     let rows: Vec<NodeId> = if is_table {
-        rsm_webapi_core::forms::table_rows(&cx.doc(), n)
+        sillar_webapi_core::forms::table_rows(&cx.doc(), n)
     } else {
         cx.doc().children(n).filter(|&c| cx.doc().element(c).is_some_and(|e| e.is_html("tr"))).collect()
     };
@@ -843,7 +843,7 @@ fn delete_row(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let idx = to_i32(cx, rt, call.arg(0))?;
     let is_table = cx.doc().element(n).is_some_and(|e| e.is_html("table"));
     let rows: Vec<NodeId> = if is_table {
-        rsm_webapi_core::forms::table_rows(&cx.doc(), n)
+        sillar_webapi_core::forms::table_rows(&cx.doc(), n)
     } else {
         cx.doc().children(n).filter(|&c| cx.doc().element(c).is_some_and(|e| e.is_html("tr"))).collect()
     };
@@ -881,16 +881,16 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
             },
         ),
         "HTMLAreaElement" => hyperlink(c),
-        "HTMLMediaElement" => (rsm_webapi_core::areas::areas().media_element)(c),
-        "HTMLVideoElement" => (rsm_webapi_core::areas::areas().fullscreen_video)((rsm_webapi_core::areas::areas().media_video)(c)),
-        "HTMLTrackElement" => (rsm_webapi_core::areas::areas().media_track_element)(c),
+        "HTMLMediaElement" => (sillar_webapi_core::areas::areas().media_element)(c),
+        "HTMLVideoElement" => (sillar_webapi_core::areas::areas().fullscreen_video)((sillar_webapi_core::areas::areas().media_video)(c)),
+        "HTMLTrackElement" => (sillar_webapi_core::areas::areas().media_track_element)(c),
         "HTMLBaseElement" => c.accessor(
             "href",
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
                 let v = get_attr(&cx.doc(), n, "href").unwrap_or_default();
-                let u = rsm_webapi_core::page::doc_url(cx);
-                let out = rsm_url::Url::parse_with_base(&v, Some(&u)).map(|x| x.as_str().to_string()).unwrap_or(v);
+                let u = sillar_webapi_core::page::doc_url(cx);
+                let out = sillar_url::Url::parse_with_base(&v, Some(&u)).map(|x| x.as_str().to_string()).unwrap_or(v);
                 sv(rt, &out)
             },
             |cx, rt, call| {
@@ -901,8 +901,8 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
             },
         ),
         "HTMLBodyElement" | "HTMLFrameSetElement" => {
-            let c = rsm_webapi_core::events::handler_props(c, rsm_webapi_core::events::BODY_FORWARDED);
-            rsm_webapi_core::events::handler_props(c, rsm_webapi_core::events::WINDOW_HANDLERS)
+            let c = sillar_webapi_core::events::handler_props(c, sillar_webapi_core::events::BODY_FORWARDED);
+            sillar_webapi_core::events::handler_props(c, sillar_webapi_core::events::WINDOW_HANDLERS)
         }
         "HTMLCanvasElement" => c.method("getContext", 1, |cx, rt, call| {
             this_element(cx, rt, call)?;
@@ -944,11 +944,11 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
         ),
         "HTMLMapElement" => c.getter("areas", |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
-            rsm_webapi_core::collections::cached_collection(cx, rt, n, "areas", rsm_webapi_core::collections::CollKind::Areas)
+            sillar_webapi_core::collections::cached_collection(cx, rt, n, "areas", sillar_webapi_core::collections::CollKind::Areas)
         }),
         "HTMLDataListElement" => c.getter("options", |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
-            rsm_webapi_core::collections::cached_collection(cx, rt, n, "options", rsm_webapi_core::collections::CollKind::DatalistOptions)
+            sillar_webapi_core::collections::cached_collection(cx, rt, n, "options", sillar_webapi_core::collections::CollKind::DatalistOptions)
         }),
         "HTMLTableElement" => c
             .accessor("caption", table_get("caption"), table_set("caption"))
@@ -973,31 +973,31 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
             })
             .getter("tBodies", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "tBodies", rsm_webapi_core::collections::CollKind::Bodies)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "tBodies", sillar_webapi_core::collections::CollKind::Bodies)
             })
             .getter("rows", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "rows", rsm_webapi_core::collections::CollKind::Rows)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "rows", sillar_webapi_core::collections::CollKind::Rows)
             })
             .method("insertRow", 0, insert_row)
             .method("deleteRow", 1, delete_row),
         "HTMLTableSectionElement" => c
             .getter("rows", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "rows", rsm_webapi_core::collections::CollKind::Rows)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "rows", sillar_webapi_core::collections::CollKind::Rows)
             })
             .method("insertRow", 0, insert_row)
             .method("deleteRow", 1, delete_row),
         "HTMLTableRowElement" => c
             .getter("cells", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                rsm_webapi_core::collections::cached_collection(cx, rt, n, "cells", rsm_webapi_core::collections::CollKind::Cells)
+                sillar_webapi_core::collections::cached_collection(cx, rt, n, "cells", sillar_webapi_core::collections::CollKind::Cells)
             })
             .getter("rowIndex", |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
                 let d = cx.doc();
                 let table = d.ancestors(n).find(|&a| d.element(a).is_some_and(|e| e.is_html("table")));
-                let i = table.and_then(|t| rsm_webapi_core::forms::table_rows(&d, t).iter().position(|&r| r == n));
+                let i = table.and_then(|t| sillar_webapi_core::forms::table_rows(&d, t).iter().position(|&r| r == n));
                 num(i.map_or(-1.0, |i| i as f64))
             })
             .getter("sectionRowIndex", |cx, rt, call| {
@@ -1088,19 +1088,21 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
                 UNDEF
             },
         ),
-        "HTMLImageElement" => (rsm_webapi_core::areas::areas().forms.image_members)(c),
-        "HTMLLinkElement" | "HTMLStyleElement" => (rsm_webapi_core::areas::areas().sheet_owner_mixin)(c),
-        "HTMLScriptElement" => rsm_webapi_core::scripts::script_mixin(c),
-        "HTMLDialogElement" | "HTMLDetailsElement" => (rsm_webapi_core::areas::areas().forms.dialog_members)(name, c),
-        "HTMLButtonElement" => (rsm_webapi_core::areas::areas().forms.invoker_members)((rsm_webapi_core::areas::areas().forms.control_members)(name, c)),
+        "HTMLImageElement" => (sillar_webapi_core::areas::areas().forms.image_members)(c),
+        "HTMLLinkElement" | "HTMLStyleElement" => (sillar_webapi_core::areas::areas().sheet_owner_mixin)(c),
+        "HTMLScriptElement" => sillar_webapi_core::scripts::script_mixin(c),
+        "HTMLDialogElement" | "HTMLDetailsElement" => (sillar_webapi_core::areas::areas().forms.dialog_members)(name, c),
+        "HTMLButtonElement" => (sillar_webapi_core::areas::areas().forms.invoker_members)((sillar_webapi_core::areas::areas().forms.control_members)(name, c)),
         "HTMLInputElement" => {
-            (rsm_webapi_core::areas::areas().files_input)((rsm_webapi_core::areas::areas().forms.invoker_members)((rsm_webapi_core::areas::areas()
+            (sillar_webapi_core::areas::areas().files_input)((sillar_webapi_core::areas::areas().forms.invoker_members)((sillar_webapi_core::areas::areas()
                 .forms
-                .control_members)(name, c)))
+                .control_members)(
+                name, c
+            )))
         }
         _ => {
             let _ = cx;
-            (rsm_webapi_core::areas::areas().forms.control_members)(name, c)
+            (sillar_webapi_core::areas::areas().forms.control_members)(name, c)
         }
     }
 }
@@ -1153,9 +1155,9 @@ const SVG_INTERFACES: &[(&str, &str)] = &[
 ];
 
 /// Registra `HTMLElement` y todas sus subclases. Devuelve etiqueta -> clase.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'static str, ClassId>> {
-    html_element_class(cx, reg).ctor(rsm_webapi_core::custom::html_ctor).node(rt, reg);
+    html_element_class(cx, reg).ctor(sillar_webapi_core::custom::html_ctor).node(rt, reg);
     let mut tags = HashMap::new();
     for &(name, parent, tag_list, attrs) in HTML_CLASSES {
         let mut c = Cls::new(cx, name).parent(reg.get(parent));
@@ -1164,7 +1166,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
         }
         c = class_extras(cx, name, c);
         if name != "HTMLUnknownElement" && !tag_list.is_empty() {
-            c = c.ctor(rsm_webapi_core::custom::html_ctor);
+            c = c.ctor(sillar_webapi_core::custom::html_ctor);
         }
         let id = c.node(rt, reg);
         for &t in tag_list {
@@ -1174,10 +1176,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
     // SVG y MathML basicos.
     let svg = Cls::new(cx, "SVGElement")
         .parent(reg.get("Element"))
-        .getter("dataset", rsm_webapi_core::attrs::dataset_get)
-        .method("focus", 0, rsm_webapi_core::focus::focus_method)
-        .method("blur", 0, rsm_webapi_core::focus::blur_method);
-    let svg = (rsm_webapi_core::areas::areas().style_mixin)(svg);
+        .getter("dataset", sillar_webapi_core::attrs::dataset_get)
+        .method("focus", 0, sillar_webapi_core::focus::focus_method)
+        .method("blur", 0, sillar_webapi_core::focus::blur_method);
+    let svg = (sillar_webapi_core::areas::areas().style_mixin)(svg);
     let svg = svg
         .accessor(
             "tabIndex",
@@ -1207,14 +1209,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
                 return Ok(v);
             }
             let c = cx.c().get("SVGAnimatedString");
-            let o = cx.new_obj(rt, c, rsm_webapi_core::obj::ObjData::Plain)?;
+            let o = cx.new_obj(rt, c, sillar_webapi_core::obj::ObjData::Plain)?;
             cx.slot_set(rt, o, "el", call.this)?;
             cx.slot_set(rt, call.this, "classNameObj", o)?;
             Ok(o)
         });
-    let svg = rsm_webapi_core::events::handler_props(svg, rsm_webapi_core::events::GLOBAL_HANDLERS);
+    let svg = sillar_webapi_core::events::handler_props(svg, sillar_webapi_core::events::GLOBAL_HANDLERS);
     let svg_id = svg.node(rt, reg);
-    let gfx = (rsm_webapi_core::areas::areas().svg_graphics)(Cls::new(cx, "SVGGraphicsElement").parent(svg_id)).node(rt, reg);
+    let gfx = (sillar_webapi_core::areas::areas().svg_graphics)(Cls::new(cx, "SVGGraphicsElement").parent(svg_id)).node(rt, reg);
     Cls::new(cx, "SVGSVGElement").parent(gfx).node(rt, reg);
     // Interfaces de cada elemento de SVG (las bibliotecas preguntan `instanceof SVGPathElement`).
     // De sus miembros propios hay pocos: ver docs/estado/webapi.md.
@@ -1224,22 +1226,22 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
         let c = match *name {
             "SVGStyleElement" => {
                 let c = reflect(reflect(reflect(c, "type", R::S("type")), "media", R::S("media")), "title", R::S("title"));
-                (rsm_webapi_core::areas::areas().sheet_owner_mixin)(c)
+                (sillar_webapi_core::areas::areas().sheet_owner_mixin)(c)
             }
-            "SVGGeometryElement" => (rsm_webapi_core::areas::areas().svg_geometry)(c),
-            "SVGTextContentElement" => (rsm_webapi_core::areas::areas().svg_text_content)(c),
-            "SVGImageElement" => c.method("decode", 0, rsm_webapi_core::eventloop::image_decode),
+            "SVGGeometryElement" => (sillar_webapi_core::areas::areas().svg_geometry)(c),
+            "SVGTextContentElement" => (sillar_webapi_core::areas::areas().svg_text_content)(c),
+            "SVGImageElement" => c.method("decode", 0, sillar_webapi_core::eventloop::image_decode),
             _ => c,
         };
         c.node(rt, reg);
     }
-    (rsm_webapi_core::areas::areas().svg_elements)(cx, rt, reg)?;
+    (sillar_webapi_core::areas::areas().svg_elements)(cx, rt, reg)?;
     // `SVGAnimatedString` refleja `class` o el atributo que diga su hueco `attr` (`href`).
     let anim = |cx: &Cx, rt: &mut Runtime, call: &CallInfo| -> Res<(NodeId, String)> {
         let el = cx.slot_get(rt, call.this, "el")?;
         let Some(n) = cx.node_of(rt, el) else { return Err(cx.type_error(rt, "Illegal invocation")) };
         let attr = cx.slot_get(rt, call.this, "attr")?;
-        let attr = if attr == Value::UNDEFINED { "class".to_string() } else { rsm_webapi_core::bind::to_str(cx, rt, attr)?.into() };
+        let attr = if attr == Value::UNDEFINED { "class".to_string() } else { sillar_webapi_core::bind::to_str(cx, rt, attr)?.into() };
         Ok((n, attr))
     };
     // `href` sin prefijo manda sobre `xlink:href`, y se escribe donde estuviera.
@@ -1256,9 +1258,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
         .accessor("baseVal", read, move |cx, rt, call| {
             let (n, attr) = anim(cx, rt, call)?;
             let at = found(cx, n, &attr);
-            let (ns, prefix, local) = at.map_or((None, None, rsm_dom::Atom::new(&attr)), |a| (a.0, a.1, a.2));
+            let (ns, prefix, local) = at.map_or((None, None, sillar_dom::Atom::new(&attr)), |a| (a.0, a.1, a.2));
             // El `href` de un `<script>` de SVG es un sumidero.
-            let v = match rsm_webapi_core::csp::trusted_attr(cx, rt, n, ns.map(rsm_dom::Atom::as_str).as_deref(), &local.as_str(), call.arg(0))? {
+            let v = match sillar_webapi_core::csp::trusted_attr(cx, rt, n, ns.map(sillar_dom::Atom::as_str).as_deref(), &local.as_str(), call.arg(0))? {
                 Some(v) => v,
                 None => arg_str(cx, rt, call, 0)?.into(),
             };
@@ -1269,10 +1271,10 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'s
         .obj(rt, reg);
     let math = Cls::new(cx, "MathMLElement")
         .parent(reg.get("Element"))
-        .getter("dataset", rsm_webapi_core::attrs::dataset_get)
-        .method("focus", 0, rsm_webapi_core::focus::focus_method)
-        .method("blur", 0, rsm_webapi_core::focus::blur_method);
-    let math = (rsm_webapi_core::areas::areas().style_mixin)(math);
-    rsm_webapi_core::events::handler_props(math, rsm_webapi_core::events::GLOBAL_HANDLERS).node(rt, reg);
+        .getter("dataset", sillar_webapi_core::attrs::dataset_get)
+        .method("focus", 0, sillar_webapi_core::focus::focus_method)
+        .method("blur", 0, sillar_webapi_core::focus::blur_method);
+    let math = (sillar_webapi_core::areas::areas().style_mixin)(math);
+    sillar_webapi_core::events::handler_props(math, sillar_webapi_core::events::GLOBAL_HANDLERS).node(rt, reg);
     Ok(tags)
 }

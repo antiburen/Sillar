@@ -1,6 +1,6 @@
 //! Controlador incremental: bytes -> codificacion -> texto -> tokenizador -> arbol.
 
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 
 use crate::encoding::{Decoder, Detection, Encoding, detect, prescan, sniff_bom};
 use crate::input::Input;

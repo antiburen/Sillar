@@ -2,8 +2,8 @@
 //! ven los scripts.
 
 use crate::limits::MAX_GROUP_RANGES;
-use rsm_css::FontFaceRule;
-use rsm_text::FontStyle;
+use sillar_css::FontFaceRule;
+use sillar_text::FontStyle;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 
@@ -55,11 +55,11 @@ impl Group {
     }
 }
 
-pub(crate) fn style_of(s: rsm_css::values::FontStyle) -> FontStyle {
+pub(crate) fn style_of(s: sillar_css::values::FontStyle) -> FontStyle {
     match s {
-        rsm_css::values::FontStyle::Normal => FontStyle::Normal,
-        rsm_css::values::FontStyle::Italic => FontStyle::Italic,
-        rsm_css::values::FontStyle::Oblique(_) => FontStyle::Oblique,
+        sillar_css::values::FontStyle::Normal => FontStyle::Normal,
+        sillar_css::values::FontStyle::Italic => FontStyle::Italic,
+        sillar_css::values::FontStyle::Oblique(_) => FontStyle::Oblique,
     }
 }
 
@@ -146,8 +146,8 @@ mod tests {
     #[test]
     fn overlapping_ranges_give_every_face_that_covers() {
         let css: String = ["U+0-64", "U+A-14", "U+32-3C,U+70"].iter().map(|r| format!("@font-face{{font-family:f;src:url(a);unicode-range:{r}}}")).collect();
-        let sheet = rsm_css::StyleSheet::parse(&css, Default::default());
-        let rules = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
+        let sheet = sillar_css::StyleSheet::parse(&css, Default::default());
+        let rules = sheet.rules.iter().filter_map(|r| if let sillar_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
         let groups = groups(rules.enumerate());
         let covering = |chars: &[u32]| {
             let mut found = Vec::new();
@@ -171,8 +171,8 @@ mod tests {
     fn a_search_takes_steps_for_the_ranges_plus_the_characters() {
         let ranges: Vec<String> = (0..50).map(|k| format!("U+{:X}-{:X}", k * 2, 0x2_0000 + k)).collect();
         let css: String = (0..1000).map(|_| format!("@font-face{{font-family:f;src:url(a);unicode-range:{}}}", ranges.join(","))).collect();
-        let sheet = rsm_css::StyleSheet::parse(&css, Default::default());
-        let rules = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
+        let sheet = sillar_css::StyleSheet::parse(&css, Default::default());
+        let rules = sheet.rules.iter().filter_map(|r| if let sillar_css::CssRule::FontFace(f) = r { Some(&**f) } else { None });
         let groups = groups(rules.enumerate());
         let chars: Vec<u32> = (0x100..0x100 + 100_000).collect();
         let mut hits = vec![false; 1000];

@@ -4,29 +4,29 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -61,7 +61,7 @@ fn serve() -> u16 {
 /// El guion en una ventana con la pagina de prueba; si no acaba bien, se ensena lo que dijo.
 fn run(name: &str, script: &str) {
     let port = serve();
-    let dir = std::env::temp_dir().join(format!("rsmium-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script.replace("PAGINA", &format!("http://127.0.0.1:{port}/"))).unwrap();
@@ -75,7 +75,7 @@ fn run(name: &str, script: &str) {
         urls: vec![format!("http://127.0.0.1:{port}/")],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(code, 0, "{log}");

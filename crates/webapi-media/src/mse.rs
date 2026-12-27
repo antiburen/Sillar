@@ -16,9 +16,9 @@ use crate::exc::dom_err;
 use crate::host::{MseRequest, MseSample, MseTrackInfo};
 use crate::mse_parse::{InitDesc, Kind, Parsed, StreamParser, TrackDesc};
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, Rooted, Runtime, Value};
-use rsm_media::fmp4::Frame;
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, Rooted, Runtime, Value};
+use sillar_media::fmp4::Frame;
 use std::rc::Rc;
 
 /// `SourceBuffer` por `MediaSource`.
@@ -53,7 +53,7 @@ impl State {
 }
 
 /// Enganche de `URL.createObjectURL`: el estado es el de un `MediaSource`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_media_source(o: &ObjData) -> bool {
     o.area::<MsData>().is_some()
 }
@@ -211,11 +211,11 @@ pub(crate) fn supported(cx: &Cx, mime: &str) -> bool {
         "audio/aac" => return !cx.with_host(|h, _| h.can_play_type("audio/aac")).is_empty(),
         _ => {}
     }
-    let essence = rsm_media::mime::essence(mime);
+    let essence = sillar_media::mime::essence(mime);
     if essence != "video/mp4" && essence != "audio/mp4" {
         return false;
     }
-    let codecs = rsm_media::mime::codecs_param(mime).unwrap_or_default();
+    let codecs = sillar_media::mime::codecs_param(mime).unwrap_or_default();
     // Los que decodifican los decodificadores propios: Opus y FLAC siempre; VP9, como en WebM.
     let own = |c: &str| match c {
         "opus" | "Opus" | "flac" | "fLaC" => true,
@@ -227,7 +227,7 @@ pub(crate) fn supported(cx: &Cx, mime: &str) -> bool {
         let video =
             ["avc1", "avc3", "hev1", "hvc1"].iter().any(|v| c.strip_prefix(v).is_some_and(|r| r.starts_with('.') || (r.is_empty() && v.starts_with('h'))));
         // `mp4a` y `mp4a.40` sueltos no dicen que perfil de AAC es: no son un codec valido.
-        let audio = rsm_media::mime::mp4a_codec(c) == Some(rsm_media::mime::codec::AAC) && !rsm_media::mime::ambiguous(c);
+        let audio = sillar_media::mime::mp4a_codec(c) == Some(sillar_media::mime::codec::AAC) && !sillar_media::mime::ambiguous(c);
         (video && essence == "video/mp4") || audio
     };
     // Sin `codecs` no se sabe que hay dentro: Chrome dice que no.
@@ -478,7 +478,7 @@ fn info_of(id: u32, t: &TrackDesc) -> MseTrackInfo {
 /// Al tic mas cercano: las marcas se suman en coma flotante, y el fin de una muestra no puede
 /// pisar por un error de redondeo el principio de la siguiente (se llevaria su fotograma clave).
 fn ticks(s: f64) -> i64 {
-    rsm_media::to_ticks(s.max(0.0) + 0.5 / rsm_media::TICKS as f64)
+    sillar_media::to_ticks(s.max(0.0) + 0.5 / sillar_media::TICKS as f64)
 }
 
 /// Muestras de una pista aun sin mandar al reproductor.
@@ -606,11 +606,11 @@ fn take_media(cx: &Cx, d: u64, b: u64, frames: Vec<Frame>, data: &[u8], batches:
             // Al reproductor, en orden de decodificacion (el del segmento).
             batch.samples.push(MseSample {
                 pts: ticks(pts),
-                dts: rsm_media::to_ticks(dts),
+                dts: sillar_media::to_ticks(dts),
                 duration: ticks(end) - ticks(pts),
                 size: f.size as u32,
                 key: f.key,
-                discard: rsm_media::to_ticks(f.discard as f64 / scale),
+                discard: sillar_media::to_ticks(f.discard as f64 / scale),
             });
             x.bytes += f.size;
             (t.last_dts, t.max_duration) = (Some(dts), t.max_duration.max(duration));
@@ -904,7 +904,7 @@ pub(crate) fn set_time(cx: &Cx, d: u64, time: f64) {
 }
 
 /// Un `MediaSource` de esta URL se adjunta a `node`. `false` si la URL no es de uno cerrado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn attach(cx: &Cx, rt: &mut Runtime, url: &str, node: NodeId) -> bool {
     let Some(ms) = cx.page.borrow().media_sources.get(url).map(|r| r.get(rt)) else { return false };
     let Some(d) = cx.obj_data(rt, ms) else { return false };
@@ -955,7 +955,7 @@ pub(crate) fn attach_handle(cx: &Cx, rt: &mut Runtime, ms: Value, attached: bool
 }
 
 /// El elemento deja de usar su `MediaSource` (otra fuente, o se vacio).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn detach(cx: &Cx, rt: &mut Runtime, node: NodeId) {
     let Ok(w) = cx.wrap(rt, node) else { return };
     let Ok(ms) = cx.slot_get(rt, w, "mediaSource") else { return };
@@ -1026,7 +1026,7 @@ pub(crate) fn seekable(duration: f64, live: Option<(f64, f64)>, buffered: &[(f64
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let ms = Cls::new(cx, "MediaSource")
         .parent(reg.get("EventTarget"))
@@ -1412,7 +1412,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                         for t in &mut x.tracks {
                             let freed = remove_meta(t, start, end);
                             x.bytes -= freed.min(x.bytes);
-                            out.push(MseRequest::Remove { track: t.id, start: ticks(start), end: if end.is_finite() { ticks(end) } else { rsm_media::to_ticks(1e9) } });
+                            out.push(MseRequest::Remove { track: t.id, start: ticks(start), end: if end.is_finite() { ticks(end) } else { sillar_media::to_ticks(1e9) } });
                         }
                         (x.updating, x.removing) = (false, false);
                     });

@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
+use sillar_css::*;
 
 fn rules(css: &str) -> Vec<CssRule> {
     StyleSheet::parse(css, ParseOptions::default()).rules
@@ -127,7 +127,7 @@ fn at_rules_structure() {
     assert!(enabled);
     let CssRule::Keyframes(k) = &r[8] else { panic!() };
     assert_eq!(&*k.name, "spin");
-    let offsets = |f: &rsm_css::Keyframe| f.offsets.iter().map(|o| o.at).collect::<Vec<_>>();
+    let offsets = |f: &sillar_css::Keyframe| f.offsets.iter().map(|o| o.at).collect::<Vec<_>>();
     assert_eq!(k.frames.iter().map(offsets).collect::<Vec<_>>(), [vec![0.0], vec![0.5, 0.75], vec![1.0]]);
 }
 

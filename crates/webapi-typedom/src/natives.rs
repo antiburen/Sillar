@@ -1,13 +1,13 @@
 //! Lo que `typedom.js` pide al motor: saber si una propiedad existe, analizar un valor como el CSSOM,
 //! partir un texto en sus piezas y leer el estilo computado.
 
-use rsm_css::{DeclarationBlock, LonghandId, ParseOptions, PropertyId};
-use rsm_css_syntax::token::{self, Tok, Token};
-use rsm_css_syntax::util::write_ident;
-use rsm_dom::Namespace;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::{array, define_native, to_num, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_css::{DeclarationBlock, LonghandId, ParseOptions, PropertyId};
+use sillar_css_syntax::token::{self, Tok, Token};
+use sillar_css_syntax::util::write_ident;
+use sillar_dom::Namespace;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::{array, define_native, to_num, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Largo maximo de un texto que se analiza, profundidad y piezas.
@@ -297,7 +297,7 @@ fn unparsed(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     with_pieces(cx, rt, call.arg(0), |p, rt, len| p.segments(rt, 0, len, 0))
 }
 
-fn element_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<rsm_dom::NodeId> {
+fn element_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<sillar_dom::NodeId> {
     cx.node_of(rt, v).filter(|&n| cx.doc().element(n).is_some())
 }
 

@@ -7,8 +7,8 @@ use crate::geom::{Rect, Sides, snap};
 use crate::limits::{MAX_COLSPAN, MAX_ROWSPAN, MAX_TABLE_COLUMNS};
 use crate::positioned::relative_offset;
 use crate::tree::{Cache, Kind, flag::*};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
 use std::rc::Rc;
 
 pub(crate) struct Cell {
@@ -228,7 +228,7 @@ impl Engine<'_> {
         let (mut min, mut max) = self.min_max(c);
         let extra = self.edges(c, 0.0).hor();
         let px = |e: &Self, s: &Size| match s {
-            Size::Length(rsm_css::LengthPercentage::Px(v)) => Some(e.to_border_box(&st, *v, extra)),
+            Size::Length(sillar_css::LengthPercentage::Px(v)) => Some(e.to_border_box(&st, *v, extra)),
             _ => None,
         };
         if let Some(v) = px(self, &l.min_width) {
@@ -257,7 +257,7 @@ impl Engine<'_> {
                 w => w,
             };
             match w {
-                Size::Length(rsm_css::LengthPercentage::Px(v)) if *v > 0.0 => {
+                Size::Length(sillar_css::LengthPercentage::Px(v)) if *v > 0.0 => {
                     t[i].max = snap(*v);
                     t[i].fixed = true;
                 }
@@ -377,7 +377,7 @@ impl Engine<'_> {
             }
         };
         let value = |e: &Self, st: &ComputedStyle, extra: f32| match &st.layout.width {
-            Size::Length(rsm_css::LengthPercentage::Px(v)) => (Some(e.to_border_box(st, *v, extra)), None),
+            Size::Length(sillar_css::LengthPercentage::Px(v)) => (Some(e.to_border_box(st, *v, extra)), None),
             Size::Length(p) => (None, Some(p.resolve(100.0).max(0.0))),
             _ => (None, None),
         };
@@ -655,7 +655,7 @@ impl Engine<'_> {
         let mut spanning = Vec::new();
         for (r, row) in m.rows.iter().enumerate() {
             match &self.t.b(row.bx).style().layout.height {
-                Size::Length(rsm_css::LengthPercentage::Px(v)) if *v > 0.0 => {
+                Size::Length(sillar_css::LengthPercentage::Px(v)) if *v > 0.0 => {
                     heights[r] = snap(*v);
                     fixed[r] = true;
                 }

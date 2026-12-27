@@ -1,10 +1,10 @@
 //! Un elemento con un `MediaStream` en `srcObject`. No hay reproductor en el navegador: su sonido
-//! lo pone la web API ([`rsm_webapi::Window::media_stream`]) y el reloj se lleva aqui.
+//! lo pone la web API ([`sillar_webapi::Window::media_stream`]) y el reloj se lleva aqui.
 
 use crate::page::Doc;
-use rsm_dom::NodeId;
-use rsm_media::element::{Command, Update};
-use rsm_webapi as w;
+use sillar_dom::NodeId;
+use sillar_media::element::{Command, Update};
+use sillar_webapi as w;
 
 use super::MediaUpdate;
 

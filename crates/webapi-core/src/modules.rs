@@ -13,15 +13,15 @@ use crate::cx::{Cx, Res};
 use crate::events::{self, Tgt};
 use crate::host::{ConsoleLevel, Destination, FetchRequest, Priority, RequestId, ResponseHead};
 use crate::limits::*;
-use rsm_dom::NodeId;
-use rsm_js::{DynamicImport, ErrorType, ModuleId, Rooted, Runtime, Value};
-use rsm_url::Url;
+use sillar_dom::NodeId;
+use sillar_js::{DynamicImport, ErrorType, ModuleId, Rooted, Runtime, Value};
+use sillar_url::Url;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Opciones de descarga que los modulos importados heredan de quien los importa.
 #[derive(Clone, Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Options {
     pub nonce: String,
     /// `crossorigin=use-credentials`.
@@ -39,7 +39,7 @@ pub struct Options {
 
 /// Por que no se puede ejecutar un modulo.
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Fail {
     /// No se pudo obtener.
     Fetch(String),
@@ -97,7 +97,7 @@ struct Transfer {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct State {
     /// (URL, es JSON) -> posicion en `entries`.
     map: HashMap<(String, bool), usize>,
@@ -338,10 +338,10 @@ fn push_entry(cx: &Cx, load: Load, depth: u32, json: bool, options: Rc<Options>)
 
 /// El referente de un modulo que importa otro: su URL, como en Chrome. El de otro origen que el
 /// documento no lo puede nombrar quien pide, y queda el de siempre.
-fn import_referrer(cx: &Cx, importer: Option<&Url>, policy: &str) -> rsm_webapi_host::host::Referrer {
+fn import_referrer(cx: &Cx, importer: Option<&Url>, policy: &str) -> sillar_webapi_host::host::Referrer {
     let page = crate::page::policy_url(cx).origin();
     let own = importer.filter(|u| matches!(u.scheme(), "http" | "https") && u.origin().same_origin(&page));
-    rsm_webapi_host::host::Referrer { source: own.map(|u| u.without_fragment().as_str().to_string()), policy: policy.to_string() }
+    sillar_webapi_host::host::Referrer { source: own.map(|u| u.without_fragment().as_str().to_string()), policy: policy.to_string() }
 }
 
 /// Entrada del modulo `url`, que se pide si aun no se conoce.
@@ -393,7 +393,7 @@ fn fetch_entry(
     // Un JSON se pide como dato (`connect-src`, tambien en cada redireccion y en el navegador).
     let (dest, csp_src) = match (json, options.worker) {
         (true, _) => (Destination::Empty, crate::csp::source_lists(cx, crate::csp::CONNECT)),
-        (false, true) => (Destination::Worker, rsm_webapi_host::csp::enforced_lists(&cx.page.borrow().scripts.policies, |p| p.worker_list())),
+        (false, true) => (Destination::Worker, sillar_webapi_host::csp::enforced_lists(&cx.page.borrow().scripts.policies, |p| p.worker_list())),
         (false, false) => {
             let dest = if options.audio_worklet { Destination::AudioWorklet } else { Destination::Module };
             (dest, crate::csp::script_lists(cx, &options.nonce))
@@ -442,7 +442,7 @@ fn fetch_entry(
 }
 
 /// Termina un modulo compilado en otro hilo: sigue como al acabar su descarga.
-pub(crate) fn compiled(cx: &Cx, rt: &mut Runtime, entry: usize, url: &str, prepared: rsm_js::Prepared) -> Res<()> {
+pub(crate) fn compiled(cx: &Cx, rt: &mut Runtime, entry: usize, url: &str, prepared: sillar_js::Prepared) -> Res<()> {
     let base = Url::parse(url).unwrap_or_else(|_| crate::page::base_url(cx));
     let load = compile_with(cx, rt, entry, Err(prepared), base);
     settle(cx, rt, entry, load)?;
@@ -456,7 +456,7 @@ fn compile(cx: &Cx, rt: &mut Runtime, entry: usize, source: &str, base: Url) -> 
 }
 
 /// Como [`compile`]; en `Err`, lo que ya se compilo en otro hilo.
-fn compile_with(cx: &Cx, rt: &mut Runtime, entry: usize, source: Result<&str, rsm_js::Prepared>, base: Url) -> Load {
+fn compile_with(cx: &Cx, rt: &mut Runtime, entry: usize, source: Result<&str, sillar_js::Prepared>, base: Url) -> Load {
     let (json, options, depth) = {
         let p = cx.page.borrow();
         let e = &p.scripts.modules.entries[entry];
@@ -585,14 +585,14 @@ pub(crate) fn start_external(cx: &Cx, rt: &mut Runtime, g: u32, url: &Url, optio
     start(cx, rt, g, e, Waiting::Script);
 }
 /// Script principal de un worker de modulo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn start_worker(cx: &Cx, rt: &mut Runtime, url: &Url, include: bool) {
     let g = new_graph(cx);
     let e = fetch_entry(cx, rt, url, false, Rc::new(Options { include, worker: true, ..Options::default() }), None, 0, None, None);
     start(cx, rt, g, e, Waiting::Worker);
 }
 /// Script principal de un worker de modulo con el fuente ya obtenido (`blob:` y `data:`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn start_worker_inline(cx: &Cx, rt: &mut Runtime, source: &str, base: Url) {
     let g = new_graph(cx);
     let e = push_entry(cx, Load::Loading, 0, false, Rc::new(Options { worker: true, ..Options::default() }));
@@ -601,7 +601,7 @@ pub fn start_worker_inline(cx: &Cx, rt: &mut Runtime, source: &str, base: Url) {
     start(cx, rt, g, e, Waiting::Worker);
 }
 /// Ejecuta el script principal de un worker de modulo si ya esta listo. Devuelve si lo estaba.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     let Some(outcome) = cx.page.borrow_mut().scripts.modules.worker_main.take() else { return Ok(false) };
     match outcome {
@@ -624,7 +624,7 @@ pub fn run_worker_main(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
 /// `addModule` numero `n` de un worklet (este hilo): carga el grafo de `url`, que rige
 /// `script-src`, con CORS y las credenciales pedidas. `local` es lo que la pagina leyo de una URL
 /// `blob:` o `data:` (`Some(None)` si no lo tiene), que solo ella puede leer.
-#[doc(hidden)] // para rsm-webapi-audio
+#[doc(hidden)] // para sillar-webapi-audio
 pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &str, local: Option<Option<&[u8]>>, n: u32) {
     let fail = |msg: String| cx.page.borrow_mut().scripts.modules.worklet.push((n, Err(Fail::Fetch(msg))));
     let Ok(url) = Url::parse(url) else { return fail("Invalid URL".into()) };
@@ -657,14 +657,14 @@ pub fn start_worklet_module(cx: &Cx, rt: &mut Runtime, url: &str, credentials: &
 }
 
 /// La URL de un `addModule`, resuelta contra la base del documento.
-#[doc(hidden)] // para rsm-webapi-audio
+#[doc(hidden)] // para sillar-webapi-audio
 pub fn worklet_url(cx: &Cx, input: &str) -> Option<String> {
     crate::page::base_url(cx).join(input).ok().map(Url::into_string)
 }
 
 /// Lo que hay en una URL `blob:` o `data:` de un `addModule`, que solo la pagina puede leer:
 /// `Some(None)` si no lo tiene, `None` si la URL va por la red.
-#[doc(hidden)] // para rsm-webapi-audio
+#[doc(hidden)] // para sillar-webapi-audio
 pub fn worklet_local(cx: &Cx, rt: &mut Runtime, url: &str) -> Res<Option<Option<Vec<u8>>>> {
     Ok(match Url::parse(url) {
         Ok(u) if matches!(u.scheme(), "blob" | "data") => Some(crate::net::local_response(cx, rt, &u)?.map(|(bytes, _)| bytes)),
@@ -673,18 +673,18 @@ pub fn worklet_local(cx: &Cx, rt: &mut Runtime, url: &str) -> Res<Option<Option<
 }
 
 /// Como acabo un `addModule`: bien, o con el nombre y el mensaje del error con que se rechaza.
-#[doc(hidden)] // para rsm-webapi-audio
+#[doc(hidden)] // para sillar-webapi-audio
 pub type WorkletLoad = (u32, Option<(String, String)>);
 
 /// Hay `addModule` cuyo grafo esta completo.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn has_worklet_modules(cx: &Cx) -> bool {
     !cx.page.borrow().scripts.modules.worklet.is_empty()
 }
 
 /// Ejecuta los modulos de worklet cuyo grafo esta completo. Como en la norma, una excepcion al
 /// evaluarlos va a la consola y la carga acaba bien.
-#[doc(hidden)] // para rsm-webapi-audio
+#[doc(hidden)] // para sillar-webapi-audio
 pub fn run_worklet_modules(cx: &Cx, rt: &mut Runtime) -> Res<Vec<WorkletLoad>> {
     let list = std::mem::take(&mut cx.page.borrow_mut().scripts.modules.worklet);
     let mut done = Vec::with_capacity(list.len());
@@ -728,7 +728,7 @@ pub(crate) fn start_inline(cx: &Cx, rt: &mut Runtime, g: u32, source: &str, opti
 }
 
 /// `<link rel=modulepreload>`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn preload(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let attr = |name: &str| crate::domcore::get_attr(&cx.doc(), n, name);
     let Some(url) = attr("href").filter(|h| !h.trim().is_empty()).and_then(|h| crate::page::resolve(cx, &h)) else { return Ok(()) };
@@ -898,7 +898,7 @@ fn dynamic_import(cx: &Cx, rt: &mut Runtime, d: DynamicImport) {
 }
 
 /// Atiende en el realm activo `import()` e `import.meta` con la ventana `cx`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn install(cx: &Cx, rt: &mut Runtime) {
     let c = cx.self_rc();
     rt.set_dynamic_import_hook(move |rt, d| dynamic_import(&c, rt, d));
@@ -927,7 +927,7 @@ fn essence(content_type: &str) -> String {
 }
 
 /// Si `id` es la descarga de un modulo: si es JSON.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn transfer_is_json(cx: &Cx, id: RequestId) -> Option<bool> {
     let p = cx.page.borrow();
     let t = p.scripts.modules.transfers.get(&id)?;
@@ -935,7 +935,7 @@ pub fn transfer_is_json(cx: &Cx, id: RequestId) -> Option<bool> {
 }
 
 /// Cabecera de una respuesta: devuelve si era de un modulo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     // Tras una redireccion, la URL final tiene que estar permitida (`script-src`, o
     // `connect-src` si es JSON) antes de evaluar nada.
@@ -963,7 +963,7 @@ pub fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     }
     true
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
     let mut p = cx.page.borrow_mut();
     let st = &mut p.scripts.modules;
@@ -977,7 +977,7 @@ pub fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
     }
     true
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool> {
     let Some(t) = cx.page.borrow_mut().scripts.modules.transfers.remove(&id) else { return Ok(false) };
     let json = cx.page.borrow().scripts.modules.entries[t.entry].json;
@@ -1009,7 +1009,7 @@ pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<boo
             let compile = move || {
                 let text: Vec<u16> = String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)).encode_utf16().collect();
                 drop(bytes);
-                let p = rsm_js::Prepared::module(text, &url, &limits);
+                let p = sillar_js::Prepared::module(text, &url, &limits);
                 crate::scripts::Done::Module(entry, url, p)
             };
             if crate::scripts::spawn_compile(cx, ctx, compile) {
@@ -1029,7 +1029,7 @@ pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<boo
     Ok(true)
 }
 /// Peticiones de modulos en curso.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn requests(cx: &Cx) -> Vec<RequestId> {
     cx.page.borrow().scripts.modules.transfers.keys().copied().collect()
 }

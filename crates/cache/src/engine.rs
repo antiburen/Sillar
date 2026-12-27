@@ -8,9 +8,9 @@
 use crate::bodies::{self, Bodies};
 use crate::query::{Query, base_url, stored_vary};
 use crate::store::Store;
-use rsm_cache_wire::{BatchOp, Call, Failure, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target};
-use rsm_idb::engine::{Client, OriginKey};
-use rsm_idb::tlv::Item;
+use sillar_cache_wire::{BatchOp, Call, Failure, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target};
+use sillar_idb::engine::{Client, OriginKey};
+use sillar_idb::tlv::Item;
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::BuildHasher;
@@ -35,7 +35,7 @@ pub const MAX_RAM_BODIES: u64 = 256 << 20;
 /// Lo mismo, por sitio: un sitio no se queda con todo el de su perfil.
 pub const MAX_RAM_BODIES_SITE: u64 = 64 << 20;
 /// Manejadores abiertos por cliente como mucho (pasarse expulsa: la pagina no lo intenta).
-pub const MAX_HANDLES: usize = rsm_cache_wire::MAX_HANDLES;
+pub const MAX_HANDLES: usize = sillar_cache_wire::MAX_HANDLES;
 /// Bytes de entradas por respuesta de consulta como mucho (el resto, en otra peticion con `skip`).
 pub const MAX_REPLY_BYTES: usize = 64 << 20;
 /// Bytes que se anaden a cada entrada por su estructura.
@@ -88,7 +88,7 @@ pub struct Entry {
 
 impl Entry {
     pub(crate) fn meta_size(&self) -> u64 {
-        let h = |h: &rsm_cache_wire::Headers| h.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>() as u64;
+        let h = |h: &sillar_cache_wire::Headers| h.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>() as u64;
         self.req.url.len() as u64
             + self.req.method.len() as u64
             + h(&self.req.headers)
@@ -287,7 +287,7 @@ pub(crate) fn now() -> i64 {
 
 fn fresh_key() -> [u8; 32] {
     let mut k = [0u8; 32];
-    if rsm_sys::crypto::random_bytes(&mut k).is_err() {
+    if sillar_sys::crypto::random_bytes(&mut k).is_err() {
         // Sin aleatoriedad del sistema: una clave fija sigue ocultando el tamano real.
         k = [0xA5; 32];
     }
@@ -387,7 +387,7 @@ pub type PartUsage = Box<dyn Fn(&OriginKey) -> u64 + Send>;
 
 /// Sitio de un origen serializado: esquema y dominio registrable (o el host si no tiene).
 pub fn site_of(origin: &str) -> String {
-    rsm_url::Url::parse(origin).map_or_else(|_| origin.to_string(), |u| u.origin().site().serialize())
+    sillar_url::Url::parse(origin).map_or_else(|_| origin.to_string(), |u| u.origin().site().serialize())
 }
 
 /// Lo que se sabe de cada particion, cargada o no: su uso y cuando se uso.
@@ -486,7 +486,7 @@ impl Default for Engine {
 /// la peticion con la clave de la particion, reducido al rango. Las demas traen el suyo
 /// ([`bodies::Opaque::padding`]).
 fn padding(key: &[u8; 32], url: &str) -> u64 {
-    match rsm_sys::crypto::keys::hmac(rsm_sys::crypto::HashAlg::Sha256, key, url.as_bytes()) {
+    match sillar_sys::crypto::keys::hmac(sillar_sys::crypto::HashAlg::Sha256, key, url.as_bytes()) {
         Ok(h) => {
             let mut b = [0u8; 8];
             b.copy_from_slice(&h[..8]);
@@ -1123,7 +1123,7 @@ impl Engine {
                     return Some(Outcome::Failed(Failure::Type));
                 }
                 let size = (e.meta_size() + e.body_len) as usize;
-                if q.found.len() >= rsm_cache_wire::MAX_RESULTS || (!q.found.is_empty() && q.bytes + size > MAX_REPLY_BYTES) {
+                if q.found.len() >= sillar_cache_wire::MAX_RESULTS || (!q.found.is_empty() && q.bytes + size > MAX_REPLY_BYTES) {
                     q.more = true;
                     break;
                 }

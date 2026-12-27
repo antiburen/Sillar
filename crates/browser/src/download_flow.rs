@@ -7,8 +7,8 @@ use crate::app::{App, Download, permissions, tab};
 use crate::download_queue::{self, Held, Waiting};
 use crate::profile::{self, DownloadRecord};
 use crate::strings as s;
-use rsm_net::{Canceller, Request};
-use rsm_url::Url;
+use sillar_net::{Canceller, Request};
+use sillar_url::Url;
 use std::path::PathBuf;
 
 /// Origenes que recuerda cada pestana como ya descargados sin gesto del usuario.
@@ -17,7 +17,7 @@ const MAX_AUTO_DOWNLOAD_SITES: usize = 64;
 impl App {
     /// Si la respuesta se descarga en vez de mostrarse. Los PDF se muestran en el visor salvo
     /// que el usuario prefiera descargarlos (`pdf_viewer`).
-    pub(crate) fn should_download(head: &rsm_net::ResponseHead, pdf_viewer: bool) -> bool {
+    pub(crate) fn should_download(head: &sillar_net::ResponseHead, pdf_viewer: bool) -> bool {
         if head.headers.get("content-disposition").is_some_and(crate::downloads::is_attachment) {
             return true;
         }
@@ -48,7 +48,7 @@ impl App {
         let dir = self.s.profile.download_dir(self.s.custom_profile);
         // Sin los ajustes no se sabe si queria que se le preguntara: se le pregunta.
         if (self.s.profile.settings.ask_download_location || self.s.profile.settings_unread()) && !self.s.test {
-            match rsm_sys::window::dialog::save_file_in(Some(&self.windows[w].win), s::SAVE_AS, &[], name, Some(&dir)) {
+            match sillar_sys::window::dialog::save_file_in(Some(&self.windows[w].win), s::SAVE_AS, &[], name, Some(&dir)) {
                 Ok(Some(p)) => Some(p),
                 _ => None,
             }
@@ -112,7 +112,7 @@ impl App {
     /// pestana; las siguientes esperan su permiso («descargar varios archivos», recordado en el
     /// perfil salvo en incognito), como en Chrome. Una pagina que navega sin parar a archivos
     /// adjuntos no abre descargas sin limite.
-    pub(crate) fn automatic_download(&mut self, w: usize, t: usize, head: rsm_net::ResponseHead, decide: std::sync::mpsc::Sender<Decision>) {
+    pub(crate) fn automatic_download(&mut self, w: usize, t: usize, head: sillar_net::ResponseHead, decide: std::sync::mpsc::Sender<Decision>) {
         let tb = &self.windows[w].tabs[t];
         let Some(n) = tb.nav.as_ref() else { return };
         let (id, gesture, idempotent) = (n.id, n.gesture, n.idempotent);

@@ -5,8 +5,8 @@ use crate::app::App;
 use crate::app::window::Focus;
 use crate::dialogs::PageDialog;
 use crate::strings as s;
-use rsm_host::{FsConfig, FsRefusal};
-use rsm_protocol::{DialogKind, PageId};
+use sillar_host::{FsConfig, FsRefusal};
+use sillar_protocol::{DialogKind, PageId};
 use std::path::Path;
 
 /// Lo que necesitan los selectores de archivos para scripts: lo del navegador que ninguna pagina
@@ -19,7 +19,7 @@ pub(crate) fn config(profile: Option<&Path>, test_script: Option<&Path>) -> FsCo
         // En las pruebas, la del usuario es una carpeta junto al guion, sin nada suyo.
         user_dir: test_script.and_then(Path::parent).map(|d| d.join("usuario")),
         journal: profile.map(|p| p.join("escrituras")),
-        user_folders: rsm_sys::system::user_folders(),
+        user_folders: sillar_sys::system::user_folders(),
     }
 }
 

@@ -9,8 +9,8 @@ use crate::events::{self, Tgt};
 use crate::exc::dom_err;
 use crate::host::{ConsoleLevel, Destination, FetchRequest, Priority, RequestId};
 use crate::modules::{self, Fail};
-use rsm_dom::{Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, ModuleId, Prepared, Rooted, Runtime, Value};
+use sillar_dom::{Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, ModuleId, Prepared, Rooted, Runtime, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +22,7 @@ pub(crate) const OFF_THREAD_BYTES: usize = 4 << 10;
 
 /// Lo que termino de compilarse en otro hilo: un script clasico (por su peticion) o un modulo
 /// (su entrada y su URL).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Done {
     Script(RequestId, Prepared),
     Module(usize, String, Prepared),
@@ -31,7 +31,7 @@ pub enum Done {
 /// Compilaciones terminadas en otros hilos que aun no recogio la pagina.
 pub(crate) type Compiled = Arc<Mutex<Vec<Done>>>;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Pending {
     pub node: Rooted,
     pub url: String,
@@ -49,7 +49,7 @@ pub struct Pending {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ScriptState {
     pub policies: Vec<Policy>,
     pub current: Option<NodeId>,
@@ -100,7 +100,7 @@ impl ScriptState {
 }
 
 /// `blocking` del elemento `n` contiene `render`.
-fn asks_render_blocking(d: &rsm_dom::Document, n: NodeId) -> bool {
+fn asks_render_blocking(d: &sillar_dom::Document, n: NodeId) -> bool {
     d.element(n).and_then(|e| e.attr("blocking")).is_some_and(|v| v.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case("render")))
 }
 
@@ -115,8 +115,8 @@ fn render_blocker(cx: &Cx, n: NodeId) -> Option<NodeId> {
 
 /// Algun script con `blocking=render`, aun en el documento `d`, no se ha ejecutado. El documento
 /// lo da quien pregunta: fuera de los scripts no lo tiene la ventana.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn render_blocked(cx: &Cx, d: &rsm_dom::Document) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn render_blocked(cx: &Cx, d: &sillar_dom::Document) -> bool {
     let p = cx.page.borrow();
     let st = &p.scripts;
     let mut all = st.blocking.iter().chain(&st.defer).chain(&st.in_order).chain(&st.async_set).filter_map(|s| s.render);
@@ -125,7 +125,7 @@ pub fn render_blocked(cx: &Cx, d: &rsm_dom::Document) -> bool {
 
 /// Compilar WebAssembly (`'wasm-unsafe-eval'` o `'unsafe-eval'` en `script-src`). Si no se permite, lo
 /// avisa en la consola.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn wasm_allowed(cx: &Cx) -> bool {
     // Como `eval`: avisa de cada politica que lo niega y solo bloquean las que no son de solo aviso.
     crate::csp::check(cx, "script-src", "wasm-eval", |p| p.allows_wasm())
@@ -209,7 +209,7 @@ pub enum ScriptOutcome {
 }
 
 /// "prepare the script element". `parser` indica si lo inserto el parser.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<ScriptOutcome> {
     {
         let d = cx.doc();
@@ -381,7 +381,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
     };
     if let Some(id) = id {
         (crate::areas::areas().perf_request)(cx, rt, id, url.as_str(), "script")?;
-        let in_head = |d: &rsm_dom::Document| d.ancestors(n).any(|a| d.element(a).is_some_and(|e| e.is_html("head")));
+        let in_head = |d: &sillar_dom::Document| d.ancestors(n).any(|a| d.element(a).is_some_and(|e| e.is_html("head")));
         if parser && !defer && !is_async && in_head(&cx.doc()) || render.is_some() {
             (crate::areas::areas().perf_render_blocking)(cx, rt, id)?;
         }
@@ -412,7 +412,7 @@ pub fn prepare(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool) -> Res<Script
 
 /// Script de modulo, con su URL o (en `Err`) su texto: se pone en la lista que le toca y
 /// empieza a cargar su grafo. Nunca detiene al parser.
-fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Result<&rsm_url::Url, &str>) -> Res<()> {
+fn prepare_module(cx: &Cx, rt: &mut Runtime, n: NodeId, parser: bool, source: Result<&sillar_url::Url, &str>) -> Res<()> {
     let w = cx.wrap(rt, n)?;
     let (options, integrity, is_async) = {
         let d = cx.doc();
@@ -502,14 +502,14 @@ fn execute_with(cx: &Cx, rt: &mut Runtime, n: NodeId, source: &str, url: Option<
 }
 
 /// Evalua codigo de script; las excepciones se informan.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_source(cx: &Cx, rt: &mut Runtime, source: &str, name: &str) -> Res<()> {
     let r = rt.eval(source, name);
     report(cx, rt, r)
 }
 
 /// Informa de la excepcion de un script, si la hubo.
-fn report(cx: &Cx, rt: &mut Runtime, r: Result<Value, rsm_js::JsError>) -> Res<()> {
+fn report(cx: &Cx, rt: &mut Runtime, r: Result<Value, sillar_js::JsError>) -> Res<()> {
     match r {
         Ok(_) => Ok(()),
         Err(e) => {
@@ -522,9 +522,9 @@ fn report(cx: &Cx, rt: &mut Runtime, r: Result<Value, rsm_js::JsError>) -> Res<(
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn decode(bytes: &[u8], charset: Option<&str>, attr: Option<&str>) -> String {
-    use rsm_html::encoding::{Decoder, Encoding, sniff_bom};
+    use sillar_html::encoding::{Decoder, Encoding, sniff_bom};
     let (enc, skip) = match sniff_bom(bytes) {
         Some((e, n)) => (e, n),
         None => {
@@ -539,7 +539,7 @@ pub fn decode(bytes: &[u8], charset: Option<&str>, attr: Option<&str>) -> String
 }
 
 /// Respuesta de red para un script: devuelve si la peticion era de un script.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str>, final_url: Option<&str>, opaque: bool) -> bool {
     // Tras una redireccion (tambien la de una precarga que el elemento adopto), la URL final
     // tiene que estar permitida antes de ejecutar nada.
@@ -566,7 +566,7 @@ pub fn fetch_head(cx: &Cx, id: RequestId, status: u16, content_type: Option<&str
         None => false,
     }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
     let mut p = cx.page.borrow_mut();
     match p.scripts.fetches.get_mut(&id) {
@@ -581,7 +581,7 @@ pub fn fetch_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
         None => false,
     }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool> {
     let Some((bytes, charset, status, _)) = cx.page.borrow_mut().scripts.fetches.remove(&id) else { return Ok(false) };
     let good = ok && (status == 0 || (200..300).contains(&status));
@@ -604,7 +604,7 @@ pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<boo
                 if good {
                     let v = s.node.get(rt);
                     let own = cx.node_of(rt, v).and_then(|n| cx.doc().attr(n, "charset").map(str::to_string));
-                    let attr = own.filter(|c| rsm_html::encoding::Encoding::for_label(c.trim().as_bytes()).is_some()).unwrap_or_else(|| doc_charset.clone());
+                    let attr = own.filter(|c| sillar_html::encoding::Encoding::for_label(c.trim().as_bytes()).is_some()).unwrap_or_else(|| doc_charset.clone());
                     s.source = Some(decode(&bytes, charset.as_deref(), Some(&attr)));
                 } else {
                     s.failed = true;
@@ -619,7 +619,7 @@ pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<boo
 /// Lo necesario para compilar en otro hilo, si este contexto puede: una ventana (no un worker,
 /// que no recoge lo compilado) con servicios para otros hilos y hilos de compilacion.
 pub(crate) fn off_thread(cx: &Cx) -> Option<(Arc<dyn crate::host::ThreadServices>, Compiled)> {
-    if crate::worker::thread_services(cx).is_some() || !rsm_js::compile_threads() {
+    if crate::worker::thread_services(cx).is_some() || !sillar_js::compile_threads() {
         return None;
     }
     let services = cx.host().thread_services()?;
@@ -644,9 +644,9 @@ pub(crate) fn spawn_compile(
     };
     // Lo de un documento que no se ve (pestana de fondo, marco oculto) no compite con lo demas.
     let ok = if cx.wk.on_screen.load(std::sync::atomic::Ordering::Relaxed) {
-        rsm_js::spawn_compile(Box::new(job))
+        sillar_js::spawn_compile(Box::new(job))
     } else {
-        rsm_js::spawn_background_compile(Box::new(job))
+        sillar_js::spawn_background_compile(Box::new(job))
     };
     if ok {
         cx.page.borrow_mut().scripts.compiling += 1;
@@ -669,7 +669,7 @@ fn compile_off_thread(cx: &Cx, rt: &mut Runtime, id: RequestId, bytes: Vec<u8>, 
     };
     // Sin `charset` en la respuesta, el del elemento o la codificacion del documento (como en el hilo principal).
     let own = cx.node_of(rt, node).and_then(|n| cx.doc().attr(n, "charset").map(str::to_string));
-    let attr = own.filter(|c| rsm_html::encoding::Encoding::for_label(c.trim().as_bytes()).is_some()).unwrap_or(doc_charset);
+    let attr = own.filter(|c| sillar_html::encoding::Encoding::for_label(c.trim().as_bytes()).is_some()).unwrap_or(doc_charset);
     let Some(ctx) = off_thread(cx) else { return Err((bytes, charset)) };
     let limits = rt.limits().clone();
     let compile = move || {
@@ -690,7 +690,7 @@ fn compile_off_thread(cx: &Cx, rt: &mut Runtime, id: RequestId, bytes: Vec<u8>, 
 /// Recoge lo que termino de compilarse en otros hilos: los scripts clasicos quedan listos y se
 /// ejecutan en una tarea los que puedan (el bloqueante lo ejecuta el integrador); cada modulo
 /// sigue con su grafo en una tarea. Devuelve si habia algo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn pump_compiled(cx: &Cx) -> bool {
     let done = {
         let p = cx.page.borrow();
@@ -729,7 +729,7 @@ pub fn pump_compiled(cx: &Cx) -> bool {
 }
 
 /// Hay algo compilado en otros hilos esperando a la pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_compiled(cx: &Cx) -> bool {
     let p = cx.page.borrow();
     p.scripts.compiling > 0 && p.scripts.compiled.lock().is_ok_and(|d| !d.is_empty())
@@ -777,7 +777,7 @@ fn run_pending(cx: &Cx, rt: &mut Runtime, p: Pending) -> Res<()> {
 }
 
 /// Punto de control de microtareas entre dos scripts de una misma tarea.
-#[doc(hidden)] // para rsm-webapi-fullscreen
+#[doc(hidden)] // para sillar-webapi-fullscreen
 pub fn checkpoint(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     match rt.run_microtasks() {
         Ok(()) => Ok(()),
@@ -811,15 +811,15 @@ pub(crate) fn run_ready(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 }
 
 /// Script bloqueante listo para ejecutarse.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn blocking_ready(cx: &Cx) -> bool {
     cx.page.borrow().scripts.blocking.as_ref().is_some_and(|s| s.source.is_some() || s.failed)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_blocking(cx: &Cx) -> bool {
     cx.page.borrow().scripts.blocking.is_some()
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_blocking(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if !blocking_ready(cx) {
         return Ok(());
@@ -832,7 +832,7 @@ pub fn run_blocking(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 }
 
 /// Tras terminar el analisis: scripts diferidos y `DOMContentLoaded`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn try_finish_defer(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let ready = {
         let p = cx.page.borrow();
@@ -855,7 +855,7 @@ pub fn try_finish_defer(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// `window.stop()` durante el analisis (HTML, "abort a parser"): lo que esperaba al analizador ya
 /// no corre y no habra `DOMContentLoaded`. Falso si no habia nada que cortar.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn abort_parser(cx: &Cx) -> bool {
     let mut p = cx.page.borrow_mut();
     let s = &mut p.scripts;
@@ -901,7 +901,7 @@ fn write(cx: &Cx, rt: &mut Runtime, call: &CallInfo, newline: bool) -> HostResul
     r?;
     UNDEF
 }
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn pump_written(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     run_written(cx, rt)?;
     (crate::areas::areas().inner_frame)(cx, rt, None)
@@ -931,8 +931,8 @@ fn run_written(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         }
         crate::mutation::parser_inserted(cx, rt, list)?;
         let n = match ev {
-            rsm_html::ParseEvent::Script(n) => n,
-            rsm_html::ParseEvent::Insertions => continue,
+            sillar_html::ParseEvent::Script(n) => n,
+            sillar_html::ParseEvent::Insertions => continue,
             _ => return Ok(()),
         };
         mark_parser_inserted(cx, n);
@@ -990,7 +990,7 @@ fn write_secondary(cx: &Cx, rt: &mut Runtime, call: &CallInfo, doc: NodeId, newl
         return Err(dom_err(cx, rt, "QuotaExceededError", "Too much written to the document."));
     };
     crate::domcore::check_capacity(cx, rt, source.bytes().filter(|&b| b == b'<').count() + 8)?;
-    let parsed = rsm_html::parse_document(&source, rsm_html::ParserOptions { scripting: true, ..Default::default() });
+    let parsed = sillar_html::parse_document(&source, sillar_html::ParserOptions { scripting: true, ..Default::default() });
     crate::domcore::replace_all(cx, rt, None, doc)?;
     crate::domcore::copy_children(cx, &parsed, doc);
     crate::element::mark_scripts_started(cx, doc);
@@ -1032,7 +1032,7 @@ pub(crate) fn document_close(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
 }
 
 /// Si la CSP deja navegar a una URL `javascript:` (ver `Policy::allows_javascript_url`).
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn javascript_url_allowed(cx: &Cx, url: &str) -> bool {
     let policies = cx.page.borrow().scripts.policies.clone();
     let oks: Vec<bool> = {
@@ -1051,7 +1051,7 @@ pub(crate) fn current_script(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
     cx.wrap_opt(rt, c)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn script_mixin(c: Cls) -> Cls {
     c.accessor(
         "async",
@@ -1152,7 +1152,7 @@ fn written_text(cx: &Cx, rt: &mut Runtime, call: &CallInfo, newline: bool) -> Re
 }
 
 /// Marca un script como insertado por el parser (antes de que el parser lo cierre).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn mark_parser_inserted(cx: &Cx, n: NodeId) {
     cx.s.borrow_mut().node_extra.entry(n).or_default().script.parser_inserted = true;
 }

@@ -1,9 +1,9 @@
 //! Del guion a la configuracion y de vuelta, como un diccionario de WebIDL.
 
 use crate::config::{Config, HTML_NS, Lists, MAX_ENTRIES, Name};
-use rsm_js::{Rooted, Runtime, Value};
-use rsm_webapi_core::bind::{dict_get, list_from, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{Rooted, Runtime, Value};
+use sillar_webapi_core::bind::{dict_get, list_from, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 

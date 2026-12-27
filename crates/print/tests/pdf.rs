@@ -1,19 +1,19 @@
-//! El PDF que sale se abre con el lector propio (`rsm-pdf`) y se compara con la hoja pintada; el
+//! El PDF que sale se abre con el lector propio (`sillar-pdf`) y se compara con la hoja pintada; el
 //! texto se saca de sus codigos y sus `ToUnicode`.
 #![forbid(unsafe_code)]
 
-use rsm_compose::paper::PrintedPage;
-use rsm_css::PageBox;
-use rsm_gfx::render::{RenderOptions, Renderer};
-use rsm_gfx::{
+use sillar_compose::paper::PrintedPage;
+use sillar_css::PageBox;
+use sillar_gfx::render::{RenderOptions, Renderer};
+use sillar_gfx::{
     BlendMode, BorderSide, BorderStyle, Builder, Color, DisplayList, FillRule, Filter, GlyphInstance, Gradient, Image, ImageQuality, Item, Path, Point, Radii,
     Rect, Stroke, Transform,
 };
-use rsm_pdf::{Document, Limits as PdfLimits, NoFonts, Object};
-use rsm_print::{Date, Error, Limits, Link, Report, Settings, Writer};
-use rsm_text::Font;
-use rsm_text::shape::{ShapeParams, shape};
-use rsm_text::unicode::Script;
+use sillar_pdf::{Document, Limits as PdfLimits, NoFonts, Object};
+use sillar_print::{Date, Error, Limits, Link, Report, Settings, Writer};
+use sillar_text::Font;
+use sillar_text::shape::{ShapeParams, shape};
+use sillar_text::unicode::Script;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -91,7 +91,7 @@ fn raster(list: &DisplayList) -> Vec<u8> {
     pixels
 }
 
-/// La primera hoja del PDF, pintada por `rsm-pdf` al tamano de la lista.
+/// La primera hoja del PDF, pintada por `sillar-pdf` al tamano de la lista.
 fn printed(bytes: &[u8]) -> Vec<u8> {
     let document = open(bytes);
     let pages = document.pages().expect("hay hojas");
@@ -182,7 +182,7 @@ fn a_pattern_comes_out_as_an_image() {
 fn what_pdf_cannot_say_comes_out_as_an_image() {
     let mut b = white();
     let stops = vec![(0.0, RED), (1.0, BLUE)];
-    b.rect(Rect::new(10.0, 10.0, 80.0, 40.0), rsm_gfx::Paint::Gradient(Arc::new(Gradient::linear(Point::new(10.0, 10.0), Point::new(90.0, 10.0), stops))));
+    b.rect(Rect::new(10.0, 10.0, 80.0, 40.0), sillar_gfx::Paint::Gradient(Arc::new(Gradient::linear(Point::new(10.0, 10.0), Point::new(90.0, 10.0), stops))));
     b.box_shadow(Rect::new(110.0, 15.0, 60.0, 30.0), Radii::uniform(6.0), Point::new(4.0, 6.0), 10.0, 0.0, BLACK, false);
     b.rect(Rect::new(110.0, 15.0, 60.0, 30.0), Color::WHITE);
     b.push_layer(1.0, BlendMode::Normal, vec![Filter::Blur(3.0)]);
@@ -200,17 +200,17 @@ fn what_pdf_cannot_say_comes_out_as_an_image() {
     // Con transparencia, repetido o conico: tampoco.
     let fading = vec![(0.0, RED), (1.0, Color { a: 0, ..RED })];
     let ends = (Point::new(120.0, 140.0), Point::new(190.0, 140.0));
-    b.rect(Rect::new(150.0, 130.0, 40.0, 20.0), rsm_gfx::Paint::Gradient(Arc::new(Gradient::linear(ends.0, ends.1, fading))));
+    b.rect(Rect::new(150.0, 130.0, 40.0, 20.0), sillar_gfx::Paint::Gradient(Arc::new(Gradient::linear(ends.0, ends.1, fading))));
     let pair = vec![(0.0, RED), (1.0, BLUE)];
     let conic = Gradient::conic(Point::new(170.0, 175.0), 0.0, pair);
-    b.rect(Rect::new(150.0, 160.0, 40.0, 30.0), rsm_gfx::Paint::Gradient(Arc::new(conic)));
+    b.rect(Rect::new(150.0, 160.0, 40.0, 30.0), sillar_gfx::Paint::Gradient(Arc::new(conic)));
     let (_, report) = looks_like(b.finish(), "imagenes de reserva");
     assert_eq!(report.rasterized, 6);
 }
 
 #[test]
 fn opaque_gradients_stay_vectors() {
-    let paint = |g: Gradient| rsm_gfx::Paint::Gradient(Arc::new(g));
+    let paint = |g: Gradient| sillar_gfx::Paint::Gradient(Arc::new(g));
     let green = Color { r: 20, g: 150, b: 60, a: 255 };
     let mut b = white();
     // Con un corte en medio y sin llegar a los extremos.
@@ -308,7 +308,7 @@ fn text_looks_the_same_and_can_be_searched() {
 #[test]
 fn synthetic_styles_and_variations_still_read() {
     let (Some(arial), Some(variable)) = (font("arial.ttf"), font("bahnschrift.ttf")) else { return };
-    let condensed = variable.with_variations(&[(rsm_text::font::Tag(*b"wdth"), 75.0), (rsm_text::font::Tag(*b"wght"), 700.0)]);
+    let condensed = variable.with_variations(&[(sillar_text::font::Tag(*b"wdth"), 75.0), (sillar_text::font::Tag(*b"wght"), 700.0)]);
     let mut b = white();
     for (i, (bold, italic)) in [(true, false), (false, true)].into_iter().enumerate() {
         let y = 40.0 + 40.0 * i as f32;
@@ -391,10 +391,10 @@ fn an_image_is_written_once_and_a_photo_loses_what_is_not_picture() {
 
     // Un JPEG con lugar, comentario y algo detras del final.
     let rgba: Vec<u8> = (0..64u32 * 48).flat_map(|i| [(i % 64 * 4) as u8, 128, (i / 64 * 5) as u8, 255]).collect();
-    let jpeg = rsm_image::encode_jpeg(64, 48, &rgba, rsm_image::PixelFormat::Straight, 0.9).unwrap();
+    let jpeg = sillar_image::encode_jpeg(64, 48, &rgba, sillar_image::PixelFormat::Straight, 0.9).unwrap();
     let extra = |marker: u8, body: &[u8]| [&[0xFF, marker][..], &(body.len() as u16 + 2).to_be_bytes(), body].concat();
     let dirty = [&jpeg[..2], &extra(0xE1, b"Exif\0\0MM\0*\0\0\0\x08\0\0SECRET-PLACE"), &extra(0xFE, b"SECRET-NOTE"), &jpeg[2..], b"SECRET-TAIL"].concat();
-    let decoded = rsm_image::decode(&dirty, &rsm_image::Limits::default()).unwrap();
+    let decoded = sillar_image::decode(&dirty, &sillar_image::Limits::default()).unwrap();
     let photo = Image::from_rgba(64, 48, &decoded.rgba).unwrap();
     let mut b = white();
     b.draw_image(&photo, Rect::new(10.0, 10.0, 64.0, 48.0), ImageQuality::Pixelated);

@@ -5,10 +5,10 @@
 use super::App;
 use super::tab::{Entry, Transition, View};
 use crate::host::{PageEvent, PageNavigation};
-use rsm_net::Request;
-use rsm_protocol::{Disposition, PopupFeatures};
-use rsm_sys::window::{EventLoop, Rect};
-use rsm_url::Url;
+use sillar_net::Request;
+use sillar_protocol::{Disposition, PopupFeatures};
+use sillar_sys::window::{EventLoop, Rect};
+use sillar_url::Url;
 
 /// Alto aproximado de la interfaz sobre la pagina: el tamano que pide una ventana emergente es el
 /// de la pagina.

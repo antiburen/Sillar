@@ -1,10 +1,10 @@
-# rsm-wasm
+# sillar-wasm
 
 In-house WebAssembly: a complete binary-format decoder and validator and an interpreter without JIT
-(translation to register-based code). The JavaScript binding lives in `rsm-wasm-js` (`docs/estado/wasm.md`).
+(translation to register-based code). The JavaScript binding lives in `sillar-wasm-js` (`docs/estado/wasm.md`).
 
 ## Allowed dependencies
-`rsm-shmem` (shared memory of threads). `#![forbid(unsafe_code)]`.
+`sillar-shmem` (shared memory of threads). `#![forbid(unsafe_code)]`.
 
 ## Public interface
 - `decode(bytes) -> Result<Module, Error>` (decodes and validates) and `validate(bytes)`.
@@ -42,13 +42,13 @@ In-house WebAssembly: a complete binary-format decoder and validator and an inte
   frame (the translator guarantees they fit), without `unsafe`.
 
 ## How to test
-`cargo test -p rsm-wasm` (`tests/hostile.rs` with mutations that are also executed, `RSM_FUZZ_ITERS` raises
+`cargo test -p sillar-wasm` (`tests/hostile.rs` with mutations that are also executed, `SILLAR_FUZZ_ITERS` raises
 the iteration count; `tests/exec.rs`: traps, interruption, re-entry, host exceptions; `tests/fusions.rs`: each
 fusion of the translator against the instructions it replaces). Benchmarking:
-`cargo run --release -p rsm-wasm --example bench -- <module.wasm> <export> [args]`; with `--features perfil`
+`cargo run --release -p sillar-wasm --example bench -- <module.wasm> <export> [args]`; with `--features perfil`
 it counts the internal instructions executed and the most frequent pairs (`Store::profile`, for measurement only). Official
-suite: `cargo run --release -p rsm-wasm --example wast -- <WebAssembly/spec root>` (or
-`cargo x suites --solo wasm-spec` with `RSM_WASM_SPEC_DIR`); minimums in `pruebas/minimos.txt`. The
+suite: `cargo run --release -p sillar-wasm --example wast -- <WebAssembly/spec root>` (or
+`cargo x suites --solo wasm-spec` with `SILLAR_WASM_SPEC_DIR`); minimums in `pruebas/minimos.txt`. The
 `.wast` and WAT reader is in-house (`examples/wast/`). Not part of the smoke level.
 
 ## Key files

@@ -4,11 +4,11 @@
 mod common;
 use common::*;
 
-fn gl_window() -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn gl_window() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, s) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     js(&mut w, "var c = document.createElement('canvas'); c.width = 16; c.height = 16; document.body.appendChild(c); var gl = c.getContext('webgl');");
@@ -48,8 +48,11 @@ fn no_backend_no_context() {
 #[test]
 fn creating_a_window_does_not_ask_the_gpu() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), webgl2: std::cell::Cell::new(true), ..Default::default() });
-    let (mut w, s) =
-        window_with_shared("<!DOCTYPE html><canvas></canvas>", rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);
+    let (mut w, s) = window_with_shared(
+        "<!DOCTYPE html><canvas></canvas>",
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        shared,
+    );
     check(
         &mut w,
         "eq(typeof WebGLRenderingContext, 'function'); eq(typeof WebGL2RenderingContext, 'function'); document.querySelector('canvas').getContext('2d');",
@@ -316,7 +319,7 @@ fn los_numeros_de_webgl_no_usan_nada_de_la_pagina() {
 #[test]
 fn type_errors_name_the_context_and_the_parameter() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), webgl2: std::cell::Cell::new(true), ..Default::default() });
-    let (mut w, _) = window_with_shared("<!DOCTYPE html>", rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);
+    let (mut w, _) = window_with_shared("<!DOCTYPE html>", sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);
     check(
         &mut w,
         r#"

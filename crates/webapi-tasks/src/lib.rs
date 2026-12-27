@@ -8,16 +8,16 @@
 //! recorrer lo que hay, son del navegador y llaman al guion al usarse. Aqui van las pocas primitivas que necesitan: las colas por
 //! prioridad del bucle de eventos, las senales de aborto y los eventos de confianza.
 //!
-//! Interno de rsm-webapi: la fachada lo engancha.
+//! Interno de sillar-webapi: la fachada lo engancha.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, array, call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop::{self, Algo, Lane};
-use rsm_webapi_core::events;
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, array, call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::eventloop::{self, Algo, Lane};
+use sillar_webapi_core::events;
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 mod frames;
@@ -75,7 +75,7 @@ fn is_input_pending(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         let v = get(cx, rt, options, "includeContinuous")?;
         rt.to_boolean(v)
     };
-    Ok(Value::boolean(rsm_webapi_host::pending_input::pending(continuous)))
+    Ok(Value::boolean(sillar_webapi_host::pending_input::pending(continuous)))
 }
 
 /// `navigator.scheduling`: siempre el mismo objeto.
@@ -155,10 +155,10 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 /// Evalua el guion (una vez por ventana o worker) y devuelve su objeto con lo que define.
 fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, script: Script) -> Res<Value> {
     let (key, source, name) = match script {
-        Script::Frames => ("framesApi", include_str!("frames.js"), "rsm:worker-frames"),
-        Script::Scheduler => ("schedulerApi", include_str!("scheduler.js"), "rsm:scheduler"),
-        Script::Observable => ("observableApi", include_str!("observable.js"), "rsm:observable"),
-        Script::Reporting => ("reportingApi", include_str!("reporting.js"), "rsm:reporting"),
+        Script::Frames => ("framesApi", include_str!("frames.js"), "sillar:worker-frames"),
+        Script::Scheduler => ("schedulerApi", include_str!("scheduler.js"), "sillar:scheduler"),
+        Script::Observable => ("observableApi", include_str!("observable.js"), "sillar:observable"),
+        Script::Reporting => ("reportingApi", include_str!("reporting.js"), "sillar:reporting"),
     };
     let api = cx.misc(rt, key);
     if api.is_object() {
@@ -169,8 +169,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, script: Script) -> Res<Value> {
     let keep = rt.root(n);
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
-    let helpers = rsm_webapi_core::deferred::helpers(cx, rt);
-    let completers = rsm_webapi_core::deferred::completers(cx, rt);
+    let helpers = sillar_webapi_core::deferred::helpers(cx, rt);
+    let completers = sillar_webapi_core::deferred::completers(cx, rt);
     let args = [n, originals, helpers[1], completers[0]];
     let api = call(cx, rt, init, Value::UNDEFINED, &args)?;
     cx.set_misc(rt, key, api);
@@ -256,11 +256,11 @@ fn natives(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
         ("scheduler", 0, |cx, rt, _| scheduler(cx, rt)),
         ("isPromise", 1, |_, rt, c| Ok(Value::boolean(rt.is_promise_value(c.arg(0))))),
         // El reloj de `performance.now()`.
-        ("now", 0, |cx, _, _| Ok(Value::number(rsm_webapi_core::window_api::coarse_now(cx)))),
+        ("now", 0, |cx, _, _| Ok(Value::number(sillar_webapi_core::window_api::coarse_now(cx)))),
         ("task", 0, |_, _, _| Ok(Value::number(eventloop::task_serial() as f64))),
         ("reports", 0, |cx, rt, _| {
             let held = held_reports(cx, rt)?;
-            let list = rsm_webapi_core::bind::own_list(cx, rt, held)?;
+            let list = sillar_webapi_core::bind::own_list(cx, rt, held)?;
             array(rt, &list)
         }),
     ];
@@ -269,7 +269,7 @@ fn natives(cx: &Rc<Cx>, rt: &mut Runtime) -> HostResult {
     for &(name, arity, f) in LIST {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     drop(keep);
     Ok(n)
@@ -290,7 +290,7 @@ fn held_reports(cx: &Cx, rt: &mut Runtime) -> HostResult {
 /// los que la pagina haya puesto y recibirian la lista.
 fn keep_report(cx: &Cx, rt: &mut Runtime, record: Value) -> Res<()> {
     let held = held_reports(cx, rt)?;
-    let mut list = rsm_webapi_core::bind::own_list(cx, rt, held)?;
+    let mut list = sillar_webapi_core::bind::own_list(cx, rt, held)?;
     if list.len() < MAX_REPORTS as usize {
         return rt.define_property(held, &list.len().to_string(), record, true).map_err(|e| cx.jerr(e));
     }
@@ -304,7 +304,7 @@ fn keep_report(cx: &Cx, rt: &mut Runtime, record: Value) -> Res<()> {
 
 /// Un informe para `ReportingObserver`: su tipo, la URL del documento y los campos de su cuerpo,
 /// en el orden en que los da `toJSON`. Se guarda para los observadores que aun no existen.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn report(cx: &Cx, rt: &mut Runtime, ty: &str, url: &str, body: &[(&str, Value)]) -> Res<()> {
     let data = rt.object();
     let keep = rt.root(data);

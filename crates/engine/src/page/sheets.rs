@@ -5,10 +5,10 @@ use crate::host::*;
 use crate::limits::*;
 use crate::util::trim;
 use crate::view::{SheetSlot, View, allowed};
-use rsm_css::{MediaList, Origin, StyleSheet};
-use rsm_dom::NodeId;
-use rsm_svg::pixels::looks_like_svg;
-use rsm_url::Url;
+use sillar_css::{MediaList, Origin, StyleSheet};
+use sillar_dom::NodeId;
+use sillar_svg::pixels::looks_like_svg;
+use sillar_url::Url;
 use std::rc::Rc;
 
 /// El destino de un `rel=preload` segun su `as`; sin uno valido no se pide nada.
@@ -179,7 +179,7 @@ impl Doc {
     /// piden antes de leerlo, con las condiciones y los topes de las de sus `<link>`.
     pub(crate) fn header_preloads(&mut self, host: &mut dyn Host, head: &ResponseHead) {
         for value in head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("link")) {
-            for link in rsm_html::link_header::links(&value.1) {
+            for link in sillar_html::link_header::links(&value.1) {
                 let rel = link.param("rel").unwrap_or("").to_ascii_lowercase();
                 let has = |w: &str| rel.split_ascii_whitespace().any(|r| r == w);
                 let module = has("modulepreload");
@@ -394,8 +394,8 @@ impl Doc {
         if looks_like_svg(bytes) {
             return;
         }
-        let limits = rsm_image::Limits { max_pixels: 1 << 22, max_bytes: 16 << 20, max_dimension: 2048 };
-        let Ok(img) = rsm_image::decode(bytes, &limits) else { return };
+        let limits = sillar_image::Limits { max_pixels: 1 << 22, max_bytes: 16 << 20, max_dimension: 2048 };
+        let Ok(img) = sillar_image::decode(bytes, &limits) else { return };
         // Reduccion por puntos a 32 px de lado como mucho y sin premultiplicar.
         let k = (img.width.max(img.height) as f32 / 32.0).max(1.0);
         let (w, h) = (((img.width as f32 / k) as u32).max(1), ((img.height as f32 / k) as u32).max(1));

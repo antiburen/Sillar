@@ -7,8 +7,8 @@
 mod common;
 
 use common::{Test, has_fill, pixel, raster};
-use rsm_gfx::{Color, DisplayList};
-use rsm_view_transition::Captured;
+use sillar_gfx::{Color, DisplayList};
+use sillar_view_transition::Captured;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 

@@ -7,7 +7,7 @@ use std::os::windows::fs::OpenOptionsExt;
 const SITE: &str = "https://a.example";
 
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rsm-ajustes-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-ajustes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

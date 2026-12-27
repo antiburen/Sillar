@@ -4,8 +4,8 @@
 //! (`StorageChanged`). Lo escrito aqui y aun sin contestar manda sobre lo que llegue, que el
 //! navegador aplico antes: por eso cada escritura lleva un numero.
 
-use rsm_engine::host as e;
-use rsm_protocol::{RequestId, StorageChange, StorageOp};
+use sillar_engine::host as e;
+use sillar_protocol::{RequestId, StorageChange, StorageOp};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};

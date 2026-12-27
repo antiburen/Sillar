@@ -3,7 +3,7 @@
 //! iguales despues de cada orden.
 
 use super::*;
-use rsm_text::db::{DirSource, FontDb};
+use sillar_text::db::{DirSource, FontDb};
 
 struct Rng(u64);
 

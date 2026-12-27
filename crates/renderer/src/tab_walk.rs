@@ -2,7 +2,7 @@
 //! decide a cual va el foco.
 
 use crate::renderer::engine::{EngineHost, PageEngine};
-use rsm_protocol::{DocumentId, InputEvent, TabEntry, ToBrowser};
+use sillar_protocol::{DocumentId, InputEvent, TabEntry, ToBrowser};
 
 /// Entrega `event` al documento y, si era un Tab del usuario, da lo que hay que contestar.
 pub(crate) fn input(e: &mut dyn PageEngine, host: &mut dyn EngineHost, doc: DocumentId, event: &InputEvent) -> Option<ToBrowser> {

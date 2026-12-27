@@ -9,10 +9,10 @@
 //! proceso de GPU dice que las ordenes no eran validas, el renderer miente y se le expulsa.
 
 use crate::host::{HostMsg, PageEvent, Processes};
-use rsm_gpuhost::gpu::GpuStatus;
-use rsm_protocol::{PageId, ToRenderer};
-use rsm_sys::ipc::{AsyncChannel, IpcError};
-use rsm_webgl::gl::remote::{MAX_CONTEXTS_PER_PAGE, Reply, Request, VIDEO_PIXELS_CTX};
+use sillar_gpuhost::gpu::GpuStatus;
+use sillar_protocol::{PageId, ToRenderer};
+use sillar_sys::ipc::{AsyncChannel, IpcError};
+use sillar_webgl::gl::remote::{MAX_CONTEXTS_PER_PAGE, Reply, Request, VIDEO_PIXELS_CTX};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -107,7 +107,7 @@ pub(crate) struct GlRoutes {
 impl GlRoutes {
     /// Contexto del proceso de GPU de cada lienzo `rects` que nombra la pagina `page` de `host`:
     /// solo los suyos, del perfil y del proceso de GPU actuales y no perdidos. Lo demas se ignora.
-    fn layers(&self, host: u32, page: PageId, incognito: bool, epoch: u32, rects: &[rsm_protocol::GlRect]) -> Vec<(u32, rsm_protocol::GlRect)> {
+    fn layers(&self, host: u32, page: PageId, incognito: bool, epoch: u32, rects: &[sillar_protocol::GlRect]) -> Vec<(u32, sillar_protocol::GlRect)> {
         rects
             .iter()
             .filter(|l| l.ctx != VIDEO_PIXELS_CTX && !self.lost.contains(&(host, page, l.ctx)))
@@ -159,7 +159,7 @@ impl Processes {
     /// Toda respuesta de WebGL sale por aqui: la que se espera no se pierde con la cola llena.
     fn gl_reply(&mut self, host: u32, page: PageId, ctx: u32, data: Vec<u8>) {
         let Some(h) = self.hosts.get(&host) else { return };
-        self.gl.waits.send(host, page, ctx, ToRenderer::Gl { ctx, data: rsm_protocol::Bytes(data) }, &h.chan);
+        self.gl.waits.send(host, page, ctx, ToRenderer::Gl { ctx, data: sillar_protocol::Bytes(data) }, &h.chan);
     }
 
     /// Contesta que no hay a un mensaje de WebGL que no llegara a ningun sitio (la pagina o su
@@ -306,7 +306,7 @@ impl Processes {
     /// Lienzos WebGL de la pagina que compone el proceso de GPU de su perfil: el numero de cada
     /// uno en ese proceso y donde va. Solo contextos de la pagina (de su renderer) abiertos en el
     /// proceso actual: la pagina nunca nombra los de otra.
-    pub fn gl_layers(&self, page: PageId) -> Vec<(u32, rsm_protocol::GlRect)> {
+    pub fn gl_layers(&self, page: PageId) -> Vec<(u32, sillar_protocol::GlRect)> {
         let Some(p) = self.pages.get(&page) else { return Vec::new() };
         let gpu = if p.net.incognito { &self.gpu_incognito } else { &self.gpu };
         self.gl.layers(p.host, page, p.net.incognito, gpu.epoch(), &p.gl)
@@ -438,7 +438,7 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::ipc::{Channel, Limits};
+    use sillar_sys::ipc::{Channel, Limits};
 
     /// Los contextos de una pagina son solo los suyos, de cualquier renderer.
     #[test]
@@ -475,8 +475,8 @@ mod tests {
     #[test]
     fn layers_only_name_own_live_contexts() {
         let mut r = GlRoutes::default();
-        let rect = rsm_protocol::Rect::new(0, 0, 4, 4);
-        let l = |ctx| rsm_protocol::GlRect { ctx, dest: rect, area: rect, backdrop: 0, after: 0 };
+        let rect = sillar_protocol::Rect::new(0, 0, 4, 4);
+        let l = |ctx| sillar_protocol::GlRect { ctx, dest: rect, area: rect, backdrop: 0, after: 0 };
         let mut add = |gid, host, page, ctx, incognito, epoch| {
             r.by_client.insert((host, page, ctx), gid);
             r.by_gid.insert(gid, Client { host, page, ctx, incognito, epoch, video_pending: false });
@@ -527,7 +527,7 @@ mod tests {
         let (ours, theirs) = Channel::pair_with(limits).unwrap();
         let chan = ours.spawn(|_| {}).unwrap();
         chan.send(vec![0; BLOCKER]).unwrap();
-        let reply = |ctx| ToRenderer::Gl { ctx, data: rsm_protocol::Bytes(Reply::Lost.encode()) };
+        let reply = |ctx| ToRenderer::Gl { ctx, data: sillar_protocol::Bytes(Reply::Lost.encode()) };
         let mut w = GlWaits::default();
         let wait = |ctx, kept| GlWait { page: 1, ctx, kept };
         w.asked(1, 1, 7);
@@ -559,7 +559,7 @@ mod tests {
         const VIDEO: u32 = VIDEO_PIXELS_CTX;
         let (ours, theirs) = Channel::pair_with(Limits::default()).unwrap();
         let chan = ours.spawn(|_| {}).unwrap();
-        let reply = |data: u8| ToRenderer::Gl { ctx: VIDEO, data: rsm_protocol::Bytes(vec![data]) };
+        let reply = |data: u8| ToRenderer::Gl { ctx: VIDEO, data: sillar_protocol::Bytes(vec![data]) };
         let (a, b, c) = (1, 2, 3);
         let mut w = GlWaits::default();
 

@@ -5,8 +5,8 @@
 use crate::cx::{Cx, Res, Slab};
 use crate::obj::{NodeListData, ObjData};
 use crate::range::RangeData;
-use rsm_dom::{FastMap, NodeId};
-use rsm_js::{Runtime, Value};
+use sillar_dom::{FastMap, NodeId};
+use sillar_js::{Runtime, Value};
 
 #[derive(Default)]
 pub(crate) struct Holds {

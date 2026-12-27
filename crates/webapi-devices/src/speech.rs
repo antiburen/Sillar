@@ -2,17 +2,17 @@
 //! puede hablar, lleva la cola y es quien habla.
 
 use crate::{Lazy, Native, load, num, receive, send, trusted, with};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceEvent, DeviceOp, SpeechError, SpeechMark, VoiceInfo};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceEvent, DeviceOp, SpeechError, SpeechMark, VoiceInfo};
 use std::rc::Rc;
 
 const SPEECH: Lazy = Lazy {
     names: &["SpeechSynthesis", "SpeechSynthesisUtterance", "SpeechSynthesisVoice", "SpeechSynthesisEvent", "SpeechSynthesisErrorEvent"],
     misc: "speechApi",
     script: include_str!("speech.js"),
-    url: "rsm:speech",
+    url: "sillar:speech",
     natives: &[
         ("speak", 7, speak as Native),
         ("list", 0, list),
@@ -47,7 +47,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 
 /// El documento en blanco de un marco no tiene canal con el navegador.
 fn silent(cx: &Cx) -> bool {
-    rsm_webapi_core::blank::is_blank_frame(cx) || cx.dead.get()
+    sillar_webapi_core::blank::is_blank_frame(cx) || cx.dead.get()
 }
 
 /// Pide la lista, si no esta ya pedida.
@@ -64,10 +64,10 @@ fn list(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
 
 /// Llama a `flush` del guion en una tarea; `false`, no caben mas tareas.
 fn defer(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
-    if cx.page.borrow().ev.tasks.len() >= rsm_webapi_core::limits::MAX_TASKS {
+    if cx.page.borrow().ev.tasks.len() >= sillar_webapi_core::limits::MAX_TASKS {
         return Ok(Value::boolean(false));
     }
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(|cx, rt| {
             let api = cx.misc(rt, SPEECH.misc);
@@ -117,7 +117,7 @@ fn set_busy(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {
 }
 
 fn now(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
-    Ok(Value::number(rsm_webapi_core::window_api::coarse_now(cx)))
+    Ok(Value::number(sillar_webapi_core::window_api::coarse_now(cx)))
 }
 
 fn fire(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {

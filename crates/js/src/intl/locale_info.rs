@@ -1,13 +1,13 @@
 //! Lo que `Intl.Locale` cuenta de su region e idioma: `getCalendars`, `getCollations`,
 //! `getHourCycles`, `getNumberingSystems`, `getTimeZones`, `getTextInfo` y `getWeekInfo`.
 //!
-//! Son datos de CLDR sobre lo que es habitual en cada sitio (`rsm_intl::locale_info`); no dicen lo que
+//! Son datos de CLDR sobre lo que es habitual en cada sitio (`sillar_intl::locale_info`); no dicen lo que
 //! `Intl.Collator` o `Intl.NumberFormat` saben hacer (su `resolvedOptions()` lo dice).
 
 use super::locale::Tag;
 use super::*;
-pub(super) use rsm_intl::locale_info::weekday_name;
-use rsm_intl::locale_info::{collations, numbering, region_list, region_of, script_list, week};
+pub(super) use sillar_intl::locale_info::weekday_name;
+use sillar_intl::locale_info::{collations, numbering, region_list, region_of, script_list, week};
 
 /// Array con las palabras de `items`; una cadena vacia es un elemento (la clave sin valor).
 fn list(rt: &mut Runtime, items: &str) -> Value {

@@ -1,12 +1,12 @@
 //! `URLPattern` (URL Pattern Standard). El analisis de los patrones y la forma canonica son de
-//! [`rsm_url::pattern`]; aqui estan los argumentos, las expresiones (las compila y ejecuta el motor,
+//! [`sillar_url::pattern`]; aqui estan los argumentos, las expresiones (las compila y ejecuta el motor,
 //! con los topes de `RegExp` y sin nada que la pagina pueda cambiar) y los resultados.
 
 use crate::bind::{Cls, Reg, array, boolean, define, dict_bool, dict_str, opt_str, sv, to_str};
 use crate::cx::{Cx, Res};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, ErrorKind, HostResult, JsError, Matcher, Runtime, Value};
-use rsm_url::pattern::{self, Component, Error, Init, NAMES, Source};
+use sillar_js::{CallInfo, ErrorKind, HostResult, JsError, Matcher, Runtime, Value};
+use sillar_url::pattern::{self, Component, Error, Init, NAMES, Source};
 use std::rc::Rc;
 
 /// Los patrones de los ocho componentes y sus expresiones.
@@ -117,7 +117,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         Ok(false)
     };
-    let components = match pattern::compile(source, ignore_case, rsm_js::identifier_char, &mut matches_special) {
+    let components = match pattern::compile(source, ignore_case, sillar_js::identifier_char, &mut matches_special) {
         Ok(c) => c,
         Err(Error::Type(why)) => return Err(failed(cx, rt, &why)),
         Err(Error::Engine(e)) => return Err(e),

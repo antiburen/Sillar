@@ -12,9 +12,9 @@
 //! que el usuario le manda algo ([`Unacked`]) y lo mas que pasa es que se pregunte.
 
 use crate::startup::PROGRESS;
-use rsm_protocol::PageId;
-use rsm_sys::ipc::Patience;
-use rsm_sys::sandbox::SandboxedProcess;
+use sillar_protocol::PageId;
+use sillar_sys::ipc::Patience;
+use sillar_sys::sandbox::SandboxedProcess;
 use std::time::{Duration, Instant};
 
 /// Lo que cuenta como mucho cada mirada. Si entre dos pasa bastante mas, el navegador estuvo

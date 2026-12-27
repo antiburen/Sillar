@@ -23,12 +23,12 @@ use crate::script;
 use crate::selection::{self, Selection};
 use crate::util::{collapse, trim, truncate};
 use crate::view::View;
-use rsm_css::values::{AutoLength, CursorKind, Overflow, UserSelect};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_editing::point::Point;
-use rsm_gfx::IRect;
-use rsm_layout::{Rect, TextPosition};
-use rsm_url::Url;
+use sillar_css::values::{AutoLength, CursorKind, Overflow, UserSelect};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_editing::point::Point;
+use sillar_gfx::IRect;
+use sillar_layout::{Rect, TextPosition};
+use sillar_url::Url;
 use std::time::{Duration, Instant};
 
 mod dnd;
@@ -139,9 +139,9 @@ pub(crate) struct InputState {
     /// Adonde llevo el ultimo Tab, hasta que el anfitrion lo recoge (ver `tab`).
     pub tab_step: Option<crate::host::TabStep>,
     /// El marco con documento en blanco sobre el que esta el raton.
-    inside: Option<rsm_webapi::FrameStep>,
+    inside: Option<sillar_webapi::FrameStep>,
     /// Aquel en el que se pulso el boton izquierdo: recibe el raton hasta que se suelte.
-    held: Option<rsm_webapi::FrameStep>,
+    held: Option<sillar_webapi::FrameStep>,
     /// El punto del evento en curso en px del dispositivo, para el menu contextual.
     at: (i32, i32),
 }
@@ -866,10 +866,10 @@ impl Doc {
     }
 
     /// Lleva el foco a lo pulsado (`chain`: ello y lo que lo contiene) y devuelve quien lo toma.
-    fn focus_pressed(&mut self, chain: &[NodeId], element: NodeId, part: rsm_layout::Part) -> Option<NodeId> {
+    fn focus_pressed(&mut self, chain: &[NodeId], element: NodeId, part: sillar_layout::Part) -> Option<NodeId> {
         // El foco va al primer ancestro que lo admite; una etiqueta lo cede a su control.
         // El `<summary>` que pone el navegador enfoca su `<details>`; el resto de este, no.
-        let summary = (part == rsm_layout::Part::Summary).then_some(element);
+        let summary = (part == sillar_layout::Part::Summary).then_some(element);
         let doc = self.dom.doc();
         let mut kept = chain.iter().copied().filter(|&n| doc.is_connected(n));
         // Un `<dialog>` tambien se enfoca al pulsar en el, aunque el tabulador no se pare en el.
@@ -1053,7 +1053,7 @@ impl Doc {
             }
             Drag::Range(n, _) => {
                 let Some(r) = self.view.layout.bounding_client_rect(n) else { return };
-                if rsm_editing::suggest::drag_range(&mut self.view.shared.forms.borrow_mut(), doc, n, x - r.x, r.w) {
+                if sillar_editing::suggest::drag_range(&mut self.view.shared.forms.borrow_mut(), doc, n, x - r.x, r.w) {
                     self.view.canvas.stale = true;
                     self.dispatch(n, DomEvent::Simple("input"));
                 }
@@ -1183,7 +1183,7 @@ impl Doc {
             return key == details;
         }
         let Some((x, y)) = self.input.mouse else { return false };
-        self.view.hit_test(self.dom.doc(), x, y).is_some_and(|h| h.element == details && h.part == rsm_layout::Part::Summary)
+        self.view.hit_test(self.dom.doc(), x, y).is_some_and(|h| h.element == details && h.part == sillar_layout::Part::Summary)
     }
 
     /// Abre o cierra un `<details>` sin scripts (con ellos, la ventana ya cambio el atributo).
@@ -1324,7 +1324,7 @@ impl Doc {
                 return;
             }
             if url != self.url {
-                let update = rsm_webapi::HistoryUpdate { url: url.as_str().into(), ..Default::default() };
+                let update = sillar_webapi::HistoryUpdate { url: url.as_str().into(), ..Default::default() };
                 self.note_same_document(host, &update);
                 self.url = url.clone();
             }
@@ -1401,7 +1401,7 @@ impl Doc {
             h.write_usize(doc.len());
             h.finish()
         };
-        let boundary = format!("----RSmiumFormBoundary{seed:016x}");
+        let boundary = format!("----SillarFormBoundary{seed:016x}");
         let Some(s) = self.view.shared.forms.borrow().submission_encoded(doc, &self.base, form, submitter, &boundary, encoding) else { return };
         if !Url::parse(&s.url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
             return;
@@ -2057,7 +2057,7 @@ impl Doc {
 
     /// Por donde pasan las flechas de un campo de fecha u hora.
     fn arrows(&self, n: NodeId, ty: crate::moment::MomentType) -> crate::moment::Arrows {
-        let limits = forms::limits(self.dom.doc(), n, rsm_editing::moment::Kind::Moment(ty));
+        let limits = forms::limits(self.dom.doc(), n, sillar_editing::moment::Kind::Moment(ty));
         // El año de hoy, para una flecha sobre un año sin escribir.
         let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let year = 1970 + (seconds as f64 / 31_556_952.0) as u32;
@@ -2399,5 +2399,5 @@ pub(crate) fn indicated(doc: &Document, raw: &str) -> Option<NodeId> {
     let by = |id: &str| {
         doc.element_by_id(id).or_else(|| doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("a") && e.attr("name") == Some(id))))
     };
-    by(raw).or_else(|| by(&rsm_url::percent::percent_decode_str(raw)))
+    by(raw).or_else(|| by(&sillar_url::percent::percent_decode_str(raw)))
 }

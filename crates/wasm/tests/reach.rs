@@ -15,7 +15,7 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
-use rsm_wasm::{CompiledModule, Extern, Host, MemoryBudget, Node, Store, Trap, Val};
+use sillar_wasm::{CompiledModule, Extern, Host, MemoryBudget, Node, Store, Trap, Val};
 use std::sync::Arc;
 
 const PAGE: u64 = 65536;
@@ -38,7 +38,7 @@ impl Host for TestHost {
 fn compile(text: &str) -> Arc<CompiledModule> {
     let v = sexp::parse(text.as_bytes()).expect("texto");
     let b = wat::Module::build(&v[0].list().expect("modulo")[1..]).expect("wat");
-    rsm_wasm::compile(&b).expect("compila")
+    sillar_wasm::compile(&b).expect("compila")
 }
 
 fn store() -> (Store, Arc<MemoryBudget>) {
@@ -53,7 +53,7 @@ fn instantiate(s: &mut Store, cm: &Arc<CompiledModule>, imports: &[Extern]) -> u
 }
 
 /// Marca lo del anfitrion, sigue y barre.
-fn collect(s: &mut Store, roots: &[Node]) -> rsm_wasm::Marks {
+fn collect(s: &mut Store, roots: &[Node]) -> sillar_wasm::Marks {
     let mut m = s.mark_start();
     for &n in roots {
         s.mark(&mut m, n);
@@ -146,7 +146,7 @@ fn what_the_host_lent_is_reported_only_while_something_holds_it() {
     let (mut s, _) = store();
     let cm = compile(KEEPS_EXTERN);
     let tmap = s.module_types(&cm.module);
-    let rsm_wasm::module::ImportDesc::Func(t) = cm.module.imports[0].desc else { panic!("tipo") };
+    let sillar_wasm::module::ImportDesc::Func(t) = cm.module.imports[0].desc else { panic!("tipo") };
     let host = s.alloc_host_func_canonical(tmap[t as usize], 5);
     let i = instantiate(&mut s, &cm, &[Extern::Func(host)]);
     let set = func(&s, i, "set");
@@ -170,7 +170,7 @@ fn sweeping_from_inside_a_host_call_keeps_what_is_running() {
         let (mut s, budget) = store();
         let cm = compile(text);
         let tmap = s.module_types(&cm.module);
-        let rsm_wasm::module::ImportDesc::Func(t) = cm.module.imports[0].desc else { panic!("tipo") };
+        let sillar_wasm::module::ImportDesc::Func(t) = cm.module.imports[0].desc else { panic!("tipo") };
         let host = s.alloc_host_func_canonical(tmap[t as usize], 0);
         let mut h = TestHost { sweep: true };
         let i = s.instantiate(&cm, &[Extern::Func(host)], &mut h).expect("instancia");
@@ -218,11 +218,11 @@ fn gc_objects_and_exceptions_go_with_the_last_reference() {
     s.gc_collect_now();
     assert_eq!(s.gc_stats().0, 2);
     // Sin envoltorio alcanzado, el barrido se lo lleva aunque siguiera en `held`.
-    let tag = s.alloc_tag(&rsm_wasm::types::FuncType { params: vec![], results: vec![] });
+    let tag = s.alloc_tag(&sillar_wasm::types::FuncType { params: vec![], results: vec![] });
     let exn = s.alloc_exception(tag, &[]);
     collect(&mut s, &[]);
     assert_eq!((s.gc_stats().0, budget.used()), (0, 0));
-    let tag = s.alloc_tag(&rsm_wasm::types::FuncType { params: vec![], results: vec![] });
+    let tag = s.alloc_tag(&sillar_wasm::types::FuncType { params: vec![], results: vec![] });
     assert_eq!(s.alloc_exception(tag, &[]), exn);
 }
 

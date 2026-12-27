@@ -1,10 +1,10 @@
-# rsm-intl
+# sillar-intl
 
-The data and algorithms behind `Intl` (ECMA-402) that know nothing about the JavaScript engine, so that `rsm-js`
+The data and algorithms behind `Intl` (ECMA-402) that know nothing about the JavaScript engine, so that `sillar-js`
 only keeps the `Intl.*` objects.
 
 ## Allowed dependencies
-`rsm-js-base` (its strings) and `rsm-unicode`. Never the runtime.
+`sillar-js-base` (its strings) and `sillar-unicode`. Never the runtime.
 
 ## Public interface
 - `data`: the CLDR and UCD tables in `data/intl.bin`, read in place.
@@ -23,7 +23,7 @@ only keeps the `Intl.*` objects.
 - Its inputs are strings of pages: none of the algorithms may panic on them.
 
 ## How to test
-`cargo test -p rsm-intl` (with `RSM_UCD_DIR` set, the UCD break tests too).
+`cargo test -p sillar-intl` (with `SILLAR_UCD_DIR` set, the UCD break tests too).
 
 ## Key files
 `src/data.rs`, `src/locale.rs`, `src/number.rs`, `src/datetime.rs`, `src/collator.rs`, `src/segmenter.rs`; `tools/gen_intl.py` and

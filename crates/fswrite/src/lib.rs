@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_fsaccess::{Places, Refusal, WalkError};
-use rsm_protocol::{DocumentId, FsAnswer, FsError, PageId};
+use sillar_fsaccess::{Places, Refusal, WalkError};
+use sillar_protocol::{DocumentId, FsAnswer, FsError, PageId};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -83,13 +83,13 @@ fn room(caps: Caps, dir: &Path, growth: u64) -> Result<(), FsError> {
     if growth == 0 {
         return Ok(());
     }
-    let (free, _) = rsm_sys::system::disk_space(dir).map_err(disk)?;
+    let (free, _) = sillar_sys::system::disk_space(dir).map_err(disk)?;
     if free.saturating_sub(caps.free) >= growth { Ok(()) } else { Err(FsError::Quota) }
 }
 
 /// El nombre de los temporales propios. Empieza por `~`: ninguna pagina lo ve ni lo nombra.
 fn own_temp(name: &str) -> bool {
-    let hex = name.strip_prefix("~rsm-").and_then(|n| n.strip_suffix(".tmp"));
+    let hex = name.strip_prefix("~sillar-").and_then(|n| n.strip_suffix(".tmp"));
     hex.is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
@@ -115,8 +115,8 @@ impl Temp {
     /// Uno vacio junto a `target`, marcado como venido de internet.
     pub fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
         let dir = target.parent().ok_or(FsError::NotFound)?;
-        let random = rsm_sys::crypto::random_u64().map_err(|_| FsError::NoModification)?;
-        let name = format!("~rsm-{random:016x}.tmp");
+        let random = sillar_sys::crypto::random_u64().map_err(|_| FsError::NoModification)?;
+        let name = format!("~sillar-{random:016x}.tmp");
         let path = dir.join(&name);
         let note = journal.and_then(|j| {
             let _ = std::fs::create_dir_all(j);
@@ -126,7 +126,7 @@ impl Temp {
         let file = OpenOptions::new().write(true).create_new(true).open(&path);
         let temp = Temp { note, file: Some(file.map_err(disk)?), path };
         // Un disco sin flujos con nombre no la admite.
-        let _ = rsm_profile::downloads::mark_of_the_web(&temp.path);
+        let _ = sillar_profile::downloads::mark_of_the_web(&temp.path);
         Ok(temp)
     }
 
@@ -136,7 +136,7 @@ impl Temp {
 
     /// Pone el temporal en el sitio de `target`, que conserva sus permisos si ya existe.
     pub fn put(self, target: &Path) -> Result<(), FsError> {
-        self.put_with(target, rsm_sys::system::replace_file)
+        self.put_with(target, sillar_sys::system::replace_file)
     }
 
     /// `put` sustituyendo con `replace`, que puede fallar a medias: `ReplaceFileW` sin copia de
@@ -365,7 +365,7 @@ impl Desk {
 
     pub fn remove(&mut self, places: &Places, at: &Where, name: &str, recursive: bool) -> Answer {
         let dir = at.resolve(places, true).map_err(walk_error)?;
-        if !rsm_fsaccess::valid_name(name) {
+        if !sillar_fsaccess::valid_name(name) {
             return Err(FsError::Name);
         }
         let meta = std::fs::symlink_metadata(dir.join(name)).map_err(|_| FsError::NotFound)?;
@@ -399,7 +399,7 @@ impl Writer {
         if self.0.is_none() {
             let (send, jobs) = channel::<Job>();
             let mut desk = Desk::new(journal.map(Path::to_path_buf));
-            let thread = std::thread::Builder::new().name("rsm-fs-write".into());
+            let thread = std::thread::Builder::new().name("sillar-fs-write".into());
             let spawned = thread.spawn(move || {
                 loop {
                     if desk.copying.is_empty() {
@@ -426,16 +426,16 @@ mod tests {
 
     #[test]
     fn what_a_previous_run_left_is_removed_and_nothing_else() {
-        let dir = std::env::temp_dir().join(format!("rsm-fs-write-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-fs-write-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("journal")).unwrap();
-        let (left, other) = (dir.join("~rsm-0123456789abcdef.tmp"), dir.join("keep.txt"));
+        let (left, other) = (dir.join("~sillar-0123456789abcdef.tmp"), dir.join("keep.txt"));
         std::fs::write(&left, "x").unwrap();
         std::fs::write(&other, "x").unwrap();
         let note = |name: &str, path: &Path| std::fs::write(dir.join("journal").join(name), path.to_str().unwrap()).unwrap();
-        note("~rsm-0123456789abcdef.tmp", &left);
+        note("~sillar-0123456789abcdef.tmp", &left);
         // Una nota que no nombra un temporal propio no borra nada.
-        note("~rsm-fedcba9876543210.tmp", &other);
+        note("~sillar-fedcba9876543210.tmp", &other);
         let mut desk = Desk::new(Some(dir.join("journal")));
         desk.clean();
         assert!(!left.exists() && other.exists());
@@ -455,7 +455,7 @@ mod tests {
 
     impl Scene {
         fn new(name: &str) -> Scene {
-            let dir = std::env::temp_dir().join(format!("rsm-fs-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("sillar-fs-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("carpeta")).unwrap();
             let user = dir.join("usuario");

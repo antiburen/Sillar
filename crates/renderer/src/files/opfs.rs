@@ -3,8 +3,8 @@
 //! llegar.
 
 use super::{LINK, WAITED, fs_answer, number, send, to_wire};
-use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, limits};
-use rsm_webapi::fsaccess as w;
+use sillar_protocol::{self as p, DocumentId, PageId, ToBrowser, limits};
+use sillar_webapi::fsaccess as w;
 use std::time::Duration;
 
 // Lo que la pagina guarda va alineado a lo que el navegador cifra junto.

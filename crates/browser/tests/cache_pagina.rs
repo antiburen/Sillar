@@ -5,12 +5,12 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`).
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, OnceLock};
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -322,7 +322,7 @@ fn title_within(p: &mut Processes, page: u32, timeout: Duration) -> String {
 #[test]
 fn guarda_lee_y_aisla_desde_la_pagina() {
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsm-cache-pagina-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-cache-pagina-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     {
         let mut p = processes();
@@ -406,7 +406,7 @@ fn el_uso_de_una_opaca_no_dice_si_dos_respuestas_son_iguales() {
 #[test]
 fn cuarenta_opacas_a_la_vez_se_guardan_con_contenido() {
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsm-cache-cuarenta-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-cache-cuarenta-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut p = processes();
     p.cache.open_profile(&dir, true);
@@ -436,7 +436,7 @@ fn muchas_respuestas_a_la_vez() {
 #[test]
 fn coep_no_recupera_opacas_sin_permiso() {
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsm-cache-coep-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-cache-coep-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let net = net(false);
     let url = |path: &str| format!("http://127.0.0.1:{port}{path}");

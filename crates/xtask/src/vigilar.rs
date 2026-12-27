@@ -714,9 +714,9 @@ mod pruebas {
 
     #[test]
     fn presupuestos_al_alza() {
-        let x = d("pruebas/presupuestos.txt", "-binario rsmium.exe 1000\n+binario rsmium.exe 1200\n-ram navegador-texto 50000\n");
+        let x = d("pruebas/presupuestos.txt", "-binario sillar.exe 1000\n+binario sillar.exe 1200\n-ram navegador-texto 50000\n");
         assert_eq!(codigos(&x), ["presupuesto-subido", "presupuesto-quitado"]);
-        let bajar = d("pruebas/presupuestos.txt", "-binario rsmium.exe 1000\n+binario rsmium.exe 900");
+        let bajar = d("pruebas/presupuestos.txt", "-binario sillar.exe 1000\n+binario sillar.exe 900");
         assert!(analizar(&bajar).is_empty());
     }
 
@@ -724,7 +724,7 @@ mod pruebas {
     fn listas_de_un_solo_sentido() {
         let x = d("pruebas/formato-pendiente.txt", "+crates/a/src/nuevo.rs\n-crates/a/src/viejo.rs");
         assert_eq!(codigos(&x), ["formato-pendiente"]);
-        let y = d("pruebas/humo.txt", "-rsm-js --test lang");
+        let y = d("pruebas/humo.txt", "-sillar-js --test lang");
         assert_eq!(codigos(&y), ["humo-reducido"]);
         let z = d("pruebas/omitidas.txt", "+a | sin GPU | CI\n+# comentario\n-b | x | y");
         assert_eq!(codigos(&z), ["omision-esperada"]);

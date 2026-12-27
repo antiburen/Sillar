@@ -43,7 +43,7 @@ impl Compiler<'_> {
         }
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn stmt(&mut self, n: N) -> CResult<()> {
         self.enter()?;
         let r = self.stmt_outer(n);

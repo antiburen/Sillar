@@ -1,4 +1,4 @@
-# WebAssembly (`rsm-wasm`)
+# WebAssembly (`sillar-wasm`)
 
 ## Hecho
 - Decodificador binario y validador completos: WebAssembly 2.0 (MVP, multi-value, bulk memory, reference
@@ -51,7 +51,7 @@
 - Suite oficial (`WebAssembly/spec`, commit de `pruebas/suites.txt`) con lector propio de `.wast`/WAT:
   `test/core` 64 161 de 64 161 asertos (GC incluido) y `test/legacy` 164 de 164.
 - Rendimiento (minimo de 5 ejecuciones; `--features perfil` cuenta las instrucciones internas ejecutadas):
-  - `codegen-units = 1` solo en `rsm-wasm` y `rsm-js`: medido y descartado, no repetir. El mismo cambio de codigo
+  - `codegen-units = 1` solo en `sillar-wasm` y `sillar-js`: medido y descartado, no repetir. El mismo cambio de codigo
     movia un bucle sin memoria entre -10 % (1 unidad) y +3 % (4): el ruido de colocacion no desaparece. Con 1, los
     bucles van de 0,94 a 1,11 veces lo de 4 segun la version y JS de 0,98 a 1,02 (media geometrica); el ejecutable
     crece unos 35 KB.
@@ -81,7 +81,7 @@
     cargada, al 90-100 % por otros procesos: las cifras absolutas estan infladas, las proporciones valen;
     tiempo de reloj medido por la pagina):
 
-    | Carga | RSmium | Chrome | Veces |
+    | Carga | Sillar | Chrome | Veces |
     |---|---|---|---|
     | Squoosh MozJPEG, captura de 1,6 MB (706x1442) | 2,2 s | 0,39 s | ~6 |
     | Squoosh OxiPNG nivel 2, la misma | 31,7 s | 2,26 s | ~14 |
@@ -130,7 +130,7 @@
     medida; maquina al 60-100 % por otras compilaciones, cada carga en los dos navegadores una detras de otra:
     valen las proporciones):
 
-    | Carga | RSmium | Chrome | Veces | Antes |
+    | Carga | Sillar | Chrome | Veces | Antes |
     |---|---|---|---|---|
     | Squoosh MozJPEG, captura de 1,6 MB | 3,8 s | 0,41 s | ~9 | ~6 |
     | Squoosh WebP (SIMD), la misma, dos calidades | 8,8 y 7,4 s | 0,47 y 0,26 s | 19-28 | 45-100 (10 con la maquina al 100 %) |
@@ -164,10 +164,10 @@
     `SharedArrayBuffer`). Estas medidas son de antes de los hilos: AVIF (> 40 veces) y OxiPNG (~14)
     comparan un hilo contra varios. Ya hay memoria compartida y atomicos (abajo); falta medir esas versiones.
     El bucle de despacho se instancia una vez por clase de memoria 0 (propia o compartida), con las mismas
-    instrucciones rapidas y fusionadas en las dos: en rsm-codec compilado a WebAssembly (inflate y CRC32) la
+    instrucciones rapidas y fusionadas en las dos: en sillar-codec compilado a WebAssembly (inflate y CRC32) la
     memoria compartida cuesta 1,13 veces la propia (2,5 cuando iba por `MemOp`); la propia no cambia (0,99).
 
-- Hilos (propuesta *threads*): memorias `shared` (en `rsm-shmem`: trozos de 64 KiB que se reservan al crecer;
+- Hilos (propuesta *threads*): memorias `shared` (en `sillar-shmem`: trozos de 64 KiB que se reservan al crecer;
   la memoria, su tabla de trozos y los trozos se cobran al presupuesto del proceso, tambien las memorias
   vacias, mientras viva algun almacen o buffer que la vea; `memory.grow` de varios hilos se suma sin
   perderse), todos los
@@ -193,7 +193,7 @@
   `SourceBuffer.appendBuffer` y las vistas de WebAudio (`copyToChannel`, `copyFromChannel`, el analizador,
   `getFrequencyResponse`, `WaveShaperNode.curve`). En WebCodecs
   (datos y `copyTo`) sí se admiten.
-- API JS (`rsm-webapi-wasm`, area de la API web, en ventanas y workers): `Module`, `Instance`, `Memory`,
+- API JS (`sillar-webapi-wasm`, area de la API web, en ventanas y workers): `Module`, `Instance`, `Memory`,
   `Table`, `Global`, `Tag`, `Exception`, `JSTag`, `compile`, `instantiate`, `validate`, `compileStreaming` e
   `instantiateStreaming` (exigen `Content-Type: application/wasm`, respuesta CORS legible y estado correcto),
   `CompileError`, `LinkError` y `RuntimeError`. Conversiones de valores con BigInt para i64, `externref` y
@@ -203,7 +203,7 @@
   importaciones de JS ven la memoria entera (tambien si crecio antes o crece dentro, y las memorias de
   instancias creadas dentro). Una memoria propia reserva al crearse las direcciones hasta su maximo (hasta
   4 GiB; 1 TiB entre todas las del proceso) y al crecer solo compromete lo nuevo: no se copia ni se mueve
-  (`LinearBytes` sobre una region de `rsm-sys`; sin direcciones que reservar, es un `Vec` y crece copiando). Si el
+  (`LinearBytes` sobre una region de `sillar-sys`; sin direcciones que reservar, es un `Vec` y crece copiando). Si el
   sistema no da la memoria, `grow` falla y ni la memoria ni su buffer cambian. Tope por proceso renderer:
   min(4 GiB, 1/4 de la RAM) para memorias, tablas,
   monton de GC y modulos compilados, cobrado antes de reservar; 10 000 modulos y 10 000 instancias por realm.
@@ -237,7 +237,7 @@
   el realm: falta el marcado cooperativo con el recolector de JS (paso 4).
 - GC: ciclos entre objetos de JS y de WebAssembly (integracion con el recolector de JS, fase 3). Las
   operaciones de GC pasan por el camino lento del interprete (fuera del bucle caliente).
-- `Sec-Fetch-Dest` de `<link rel=preload as=audio|track>`: el destino `Media` del protocolo, rsm-net y rsm-host
+- `Sec-Fetch-Dest` de `<link rel=preload as=audio|track>`: el destino `Media` del protocolo, sillar-net y sillar-host
   sale siempre como `video` (la CSP ya los juzga bien por `media-src`); solo el medio de un `<audio>` pide como
   `audio`, y falta `track`.
 - Los `exnref` y las excepciones creadas viven hasta que se libera el almacen (sin recoleccion propia).

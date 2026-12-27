@@ -11,7 +11,7 @@
 use crate::api::Rooted;
 use crate::bigint::Big;
 use crate::builtins::*;
-use rsm_shmem::{AsyncWaiter, Rmw, SharedMemory, WaitResult};
+use sillar_shmem::{AsyncWaiter, Rmw, SharedMemory, WaitResult};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -339,7 +339,7 @@ mod tests {
     }
 
     fn folder(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-sys-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-sys-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

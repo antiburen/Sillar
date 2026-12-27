@@ -1,6 +1,6 @@
 //! Proceso de GPU: el unico con el controlador del fabricante cargado.
 //!
-//! Lo lanza el navegador con [`rsm_sys::sandbox::gpu_config`] (el sandbox del proceso de medios
+//! Lo lanza el navegador con [`sillar_sys::sandbox::gpu_config`] (el sandbox del proceso de medios
 //! mas win32k, que Direct3D necesita; ver `docs/GPU.md`) y solo habla con el. Compone cada
 //! ventana a partir de sus pixeles en memoria compartida y de los videos que decodifica aqui
 //! mismo con DXVA, y presenta en una superficie de composicion que el navegador muestra sin
@@ -11,11 +11,11 @@
 
 mod video;
 
-use rsm_protocol::Rect;
-use rsm_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_GPU_DAMAGE, MAX_GPU_MESSAGE, ToGpu, VideoLayer};
-use rsm_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::sandbox;
-use rsm_sys_gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture, VideoDecoderGpu};
+use sillar_protocol::Rect;
+use sillar_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_GPU_DAMAGE, MAX_GPU_MESSAGE, ToGpu, VideoLayer};
+use sillar_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::sandbox;
+use sillar_sys_gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture, VideoDecoderGpu};
 use std::collections::HashMap;
 use std::os::windows::io::AsRawHandle;
 use std::time::Duration;
@@ -24,7 +24,7 @@ use video::Videos;
 /// Argumento con el que el navegador lanza este proceso.
 pub const ARG: &str = "--gpu";
 /// Variable de entorno equivalente, para lanzarlo desde un binario de pruebas.
-pub const ENV: &str = "RSM_GPU";
+pub const ENV: &str = "SILLAR_GPU";
 /// Comportamiento de prueba, que solo puede fijar el navegador (el entorno del hijo es una lista
 /// cerrada): `colgado`, `hostil` (basura tras el saludo), `caida`, `sin-gpu`, `perdida` (pierde
 /// el dispositivo en la primera presentacion), `escritor` (intenta escribir en los pixeles de las
@@ -39,13 +39,13 @@ pub const ENV: &str = "RSM_GPU";
 /// `presenta-tarde` (tarda 900 ms en cada presentacion que no sea de la superficie entera),
 /// `lento` (trabaja 20 s antes de
 /// saludar), `dormido` (duerme 60 s antes de saludar) y `vueltas` (trabaja sin parar y nunca saluda).
-pub const ENV_TEST: &str = "RSM_GPU_PRUEBA";
+pub const ENV_TEST: &str = "SILLAR_GPU_PRUEBA";
 /// Solo en pruebas (con [`ENV_TEST`]): numero de intento de lanzamiento (0 el primero), para
 /// el modo `nace-muerto`.
-pub const ENV_ATTEMPT: &str = "RSM_GPU_INTENTO";
+pub const ENV_ATTEMPT: &str = "SILLAR_GPU_INTENTO";
 /// Superficies (ventanas) por proceso.
 const MAX_SURFACES: usize = 64;
-/// Codigos de `rsm_webgl::gl::remote::Request` que atiende el proceso de GPU fuera de los contextos.
+/// Codigos de `sillar_webgl::gl::remote::Request` que atiende el proceso de GPU fuera de los contextos.
 const GL_VIDEO_TEXTURE_AT: u8 = 7;
 const GL_VIDEO_PIXELS_AT: u8 = 8;
 const GL_READ_PIXELS: u8 = 1;
@@ -134,7 +134,7 @@ fn child_main(test: Option<String>) -> ! {
             // El controlador de NVIDIA pide, dos veces por dispositivo, su gancho de captura, que
             // no es de Microsoft: el sistema lo rechaza pero puede tardar minutos en hacerlo
             // (docs/GPU.md). Se contesta antes que no esta. Si no se puede, sigue como antes.
-            let _ = rsm_sys_gpu::refuse_library_load("nvwgf2umx.dll", "nvspcap64.dll");
+            let _ = sillar_sys_gpu::refuse_library_load("nvwgf2umx.dll", "nvspcap64.dll");
             Device::create(Driver::Hardware, true).map_err(|e| e.to_string())
         }
     };
@@ -149,16 +149,16 @@ fn child_main(test: Option<String>) -> ! {
     let compositor = Compositor::new(&device);
     // Pruebas: `sin-dxva` hace como si la GPU no decodificara video (se decodifica en el proceso de medios).
     let sin_dxva = test == Some("sin-dxva");
-    let dxva_h264 = !sin_dxva && rsm_sys::media::VideoDecoder::h264_gpu(1280, 720, &[], &device, true).is_ok();
-    let dxva_hevc = !sin_dxva && device.supports_hw_codec(rsm_sys_gpu::HwCodec::HevcMain);
+    let dxva_h264 = !sin_dxva && sillar_sys::media::VideoDecoder::h264_gpu(1280, 720, &[], &device, true).is_ok();
+    let dxva_hevc = !sin_dxva && device.supports_hw_codec(sillar_sys_gpu::HwCodec::HevcMain);
     let vp9_max = |c| if sin_dxva { (0, 0) } else { device.hw_codec_max(c).unwrap_or((0, 0)) };
-    let (dxva_vp9, dxva_vp9_10) = (vp9_max(rsm_sys_gpu::HwCodec::Vp9Profile0), vp9_max(rsm_sys_gpu::HwCodec::Vp9Profile2));
+    let (dxva_vp9, dxva_vp9_10) = (vp9_max(sillar_sys_gpu::HwCodec::Vp9Profile0), vp9_max(sillar_sys_gpu::HwCodec::Vp9Profile2));
     let error = match (&adapter, &compositor) {
         (None, _) => "adaptador desconocido".to_string(),
         (_, Err(e)) => format!("compositor: {e}"),
         _ => String::new(),
     };
-    let a = adapter.unwrap_or(rsm_sys_gpu::AdapterInfo {
+    let a = adapter.unwrap_or(sillar_sys_gpu::AdapterInfo {
         description: String::new(),
         vendor_id: 0,
         device_id: 0,
@@ -205,7 +205,7 @@ fn child_main(test: Option<String>) -> ! {
         surfaces: HashMap::new(),
         videos: Videos::default(),
         gl: HashMap::new(),
-        gl_budget: rsm_webgl_gpu::Budget::new(rsm_webgl_gpu::DEFAULT_BUDGET),
+        gl_budget: sillar_webgl_gpu::Budget::new(sillar_webgl_gpu::DEFAULT_BUDGET),
         mode,
         pixel_target: None,
     };
@@ -282,9 +282,9 @@ struct Gpu {
     videos: Videos,
     /// Contextos WebGL, por el numero que les da el navegador. Usan el mismo dispositivo y el
     /// mismo hilo que la composicion.
-    gl: HashMap<u32, rsm_webgl_gpu::Server>,
+    gl: HashMap<u32, sillar_webgl_gpu::Server>,
     /// Memoria de video de los lienzos de todos los contextos de este proceso.
-    gl_budget: std::sync::Arc<rsm_webgl_gpu::Budget>,
+    gl_budget: std::sync::Arc<sillar_webgl_gpu::Budget>,
     mode: Mode,
     /// Destino de la ultima lectura de un fotograma de video (se reutiliza si el tamano no
     /// cambia: cada lectura no crea una textura nueva).
@@ -376,14 +376,14 @@ impl Gpu {
                 }
                 if tag == Some(GL_VIDEO_PIXELS_AT) {
                     let reply = self.video_pixels(&data.0);
-                    return vec![FromGpu::GlReply { context, data: rsm_protocol::Bytes(reply) }];
+                    return vec![FromGpu::GlReply { context, data: sillar_protocol::Bytes(reply) }];
                 }
                 if !self.gl.contains_key(&context) {
                     if self.gl.len() >= MAX_GL_CONTEXTS {
-                        let lost = rsm_webgl::gl::remote::Reply::Lost.encode();
-                        return vec![FromGpu::GlReply { context, data: rsm_protocol::Bytes(lost) }];
+                        let lost = sillar_webgl::gl::remote::Reply::Lost.encode();
+                        return vec![FromGpu::GlReply { context, data: sillar_protocol::Bytes(lost) }];
                     }
-                    self.gl.insert(context, rsm_webgl_gpu::Server::shared(&self.device, self.gl_budget.clone()));
+                    self.gl.insert(context, sillar_webgl_gpu::Server::shared(&self.device, self.gl_budget.clone()));
                 }
                 let server = self.gl.get_mut(&context).expect("creado");
                 let reply = if tag == Some(GL_VIDEO_TEXTURE_AT) {
@@ -396,16 +396,16 @@ impl Gpu {
                 } else {
                     server.handle(&data.0)
                 };
-                vec![FromGpu::GlReply { context, data: rsm_protocol::Bytes(reply) }]
+                vec![FromGpu::GlReply { context, data: sillar_protocol::Bytes(reply) }]
             }
             m => self.videos.handle(&self.device, m),
         }
     }
 
-    /// Fotograma `frame` del flujo `stream` en BGRA (reducido a [`rsm_webgl::gl::remote::MAX_VIDEO_PIXELS`]):
+    /// Fotograma `frame` del flujo `stream` en BGRA (reducido a [`sillar_webgl::gl::remote::MAX_VIDEO_PIXELS`]):
     /// respuesta `Bytes` con ancho y alto delante, o `NoPixels`.
     fn video_pixels(&mut self, data: &[u8]) -> Vec<u8> {
-        use rsm_webgl::gl::remote::{MAX_VIDEO_PIXELS, Reply, Request};
+        use sillar_webgl::gl::remote::{MAX_VIDEO_PIXELS, Reply, Request};
         let Ok(Request::VideoPixelsAt { stream, frame }) = Request::decode(data) else { return Reply::NoPixels.encode() };
         let Some((tex, uv, m)) = self.videos.frame_for_read(stream, frame) else { return Reply::NoPixels.encode() };
         // El compositor salta los cuadros con coordenadas no finitas: la textura reutilizada
@@ -451,11 +451,11 @@ impl Gpu {
             Some((s.width, s.height, pixels))
         });
         let Some((width, height, pixels)) = read else {
-            return vec![FromGpu::SurfacePixels { surface, y: 0, width: 1, height: 1, data: rsm_protocol::Bytes(vec![]) }];
+            return vec![FromGpu::SurfacePixels { surface, y: 0, width: 1, height: 1, data: sillar_protocol::Bytes(vec![]) }];
         };
         let row = width as usize * 4;
-        let rows = (rsm_protocol::gpu::MAX_GPU_PACKET / row).max(1);
-        let chunk = |(i, c): (usize, &[u8])| FromGpu::SurfacePixels { surface, y: (i * rows) as u32, width, height, data: rsm_protocol::Bytes(c.to_vec()) };
+        let rows = (sillar_protocol::gpu::MAX_GPU_PACKET / row).max(1);
+        let chunk = |(i, c): (usize, &[u8])| FromGpu::SurfacePixels { surface, y: (i * rows) as u32, width, height, data: sillar_protocol::Bytes(c.to_vec()) };
         pixels.chunks(rows * row).enumerate().map(chunk).collect()
     }
 
@@ -489,7 +489,7 @@ impl Gpu {
         // dibujo.
         let device = &self.device;
         let canvas = |l: &GlLayer| -> Vec<Quad<'_>> {
-            let Some((tex, alpha)) = self.gl.get(&l.context).and_then(|s| s.layer()).filter(|(t, _)| rsm_sys_gpu::gl_layer_usable(device, t)) else {
+            let Some((tex, alpha)) = self.gl.get(&l.context).and_then(|s| s.layer()).filter(|(t, _)| sillar_sys_gpu::gl_layer_usable(device, t)) else {
                 return Vec::new();
             };
             let clip = Some([l.area.x, l.area.y, l.area.width, l.area.height]);

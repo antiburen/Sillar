@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
-use rsm_gfx::Item;
+use sillar_engine::host::*;
+use sillar_gfx::Item;
 
 const BASE: &str = "https://example.test/dir/";
 

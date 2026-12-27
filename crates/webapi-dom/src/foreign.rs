@@ -1,11 +1,11 @@
 //! Metodos a los que llega un nodo de otra ventana del mismo origen: lo que se pida corre en la
 //! duena del nodo, que es la que lo entiende, con la comprobacion de siempre.
 
-use rsm_js::{HostResult, Runtime, Value};
-use rsm_webapi_core::attrs::attr_of;
-use rsm_webapi_core::bind::call;
-use rsm_webapi_core::blank::{Holder, holder};
-use rsm_webapi_core::cx::Cx;
+use sillar_js::{HostResult, Runtime, Value};
+use sillar_webapi_core::attrs::attr_of;
+use sillar_webapi_core::bind::call;
+use sillar_webapi_core::blank::{Holder, holder};
+use sillar_webapi_core::cx::Cx;
 
 /// La ventana cuyas tablas entienden el nodo (o atributo) `v`: `cx` si es suyo, y tambien si no es
 /// de ninguna del mismo origen (quien lo pida da entonces su error de siempre).

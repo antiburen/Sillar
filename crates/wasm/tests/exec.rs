@@ -15,8 +15,8 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
-use rsm_wasm::types::{FuncType, ValType};
-use rsm_wasm::{Extern, Host, Store, Trap, TrapKind, Val};
+use sillar_wasm::types::{FuncType, ValType};
+use sillar_wasm::{Extern, Host, Store, Trap, TrapKind, Val};
 
 fn wasm(text: &str) -> Vec<u8> {
     let v = sexp::parse(text.as_bytes()).expect("texto");
@@ -74,7 +74,7 @@ impl Host for TestHost {
 }
 
 fn instance(store: &mut Store, host: &mut TestHost, text: &str, imports: &[Extern]) -> u32 {
-    let cm = rsm_wasm::compile(&wasm(text)).expect("compila");
+    let cm = sillar_wasm::compile(&wasm(text)).expect("compila");
     store.instantiate(&cm, imports, host).expect("instancia")
 }
 
@@ -160,7 +160,7 @@ fn host_reentry_is_bounded() {
     h.reenter = Some(f);
     assert_eq!(s.call(f, &[Val::I32(10)], &mut h), Ok(vec![Val::I32(7)]));
     // Mas reentradas que el limite: trampa, no desbordamiento.
-    let deep = rsm_wasm::MAX_ACTIVATIONS as i32 + 10;
+    let deep = sillar_wasm::MAX_ACTIVATIONS as i32 + 10;
     assert_eq!(s.call(f, &[Val::I32(deep)], &mut h).unwrap_err().kind, TrapKind::StackExhausted);
     assert_eq!(s.call(f, &[Val::I32(3)], &mut h), Ok(vec![Val::I32(7)]));
 }
@@ -248,20 +248,20 @@ fn validate_agrees_with_compile_for_gc() {
         r#"(module (global anyref (ref.i31 (i32.const 1))) (func (export "f") (result i32) (i32.const 1)))"#,
     ] {
         let b = wasm(text);
-        assert!(rsm_wasm::decode(&b).is_ok());
-        assert!(rsm_wasm::compile(&b).is_ok());
-        assert!(rsm_wasm::validate(&b).is_ok());
+        assert!(sillar_wasm::decode(&b).is_ok());
+        assert!(sillar_wasm::compile(&b).is_ok());
+        assert!(sillar_wasm::validate(&b).is_ok());
         let mut s = Store::new();
         let mut h = TestHost::default();
-        let cm = rsm_wasm::compile(&b).expect("compila");
+        let cm = sillar_wasm::compile(&b).expect("compila");
         let i = s.instantiate(&cm, &[], &mut h).expect("instancia");
         let f = func(&s, i, "f");
         assert_eq!(s.call(f, &[], &mut h), Ok(vec![Val::I32(1)]));
     }
     // Un modulo invalido: ni valida ni compila.
     let b = wasm(r#"(module (type $s (struct (field i32))) (func (result i64) (struct.get $s 0 (struct.new $s (i32.const 1)))))"#);
-    assert!(rsm_wasm::validate(&b).is_err());
-    assert!(rsm_wasm::compile(&b).is_err());
+    assert!(sillar_wasm::validate(&b).is_err());
+    assert!(sillar_wasm::compile(&b).is_err());
 }
 
 #[test]
@@ -480,7 +480,7 @@ fn long_loop_ending_in_add_and_br_is_charged_in_full() {
     m.extend([0x01, 0x05, 0x01, 0x60, 0x01, 0x7f, 0x00, 0x03, 0x02, 0x01, 0x00, 0x07, 0x07, 0x01, 0x03, b'r', b'u', b'n', 0x00, 0x00, 0x0a]);
     leb(sec.len() as u32, &mut m);
     m.extend(sec);
-    let cm = rsm_wasm::compile(&m).expect("compila");
+    let cm = sillar_wasm::compile(&m).expect("compila");
     let mut s = Store::new();
     let mut h = TestHost::default();
     let i = s.instantiate(&cm, &[], &mut h).expect("instancia");
@@ -530,7 +530,7 @@ fn back_edges_charge_the_loop_budget() {
 
 #[test]
 fn memory_budget_is_shared_charged_on_grow_and_released() {
-    use rsm_wasm::{InstantiateError, MemoryBudget};
+    use sillar_wasm::{InstantiateError, MemoryBudget};
     use std::sync::Arc;
     let page = 65536u64;
     let budget = Arc::new(MemoryBudget::new(4 * page));
@@ -539,7 +539,7 @@ fn memory_budget_is_shared_charged_on_grow_and_released() {
     s.set_memory_budget(budget.clone());
     let i = {
         let cm =
-            rsm_wasm::compile(&wasm(r#"(module (memory 2) (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0))))"#)).expect("compila");
+            sillar_wasm::compile(&wasm(r#"(module (memory 2) (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0))))"#)).expect("compila");
         s.instantiate(&cm, &[], &mut h).expect("instancia")
     };
     assert_eq!(budget.used(), 2 * page);
@@ -563,7 +563,7 @@ fn memory_budget_is_shared_charged_on_grow_and_released() {
 
 #[test]
 fn asking_for_more_than_allowed_fails_cleanly() {
-    use rsm_wasm::{InstantiateError, MemoryBudget};
+    use sillar_wasm::{InstantiateError, MemoryBudget};
     use std::sync::Arc;
     let mut s = Store::new();
     s.set_memory_budget(Arc::new(MemoryBudget::new(64 << 20)));
@@ -577,15 +577,15 @@ fn asking_for_more_than_allowed_fails_cleanly() {
 
 #[test]
 fn tables_and_gc_heap_are_charged_to_the_budget() {
-    use rsm_wasm::types::RefType;
-    use rsm_wasm::{InstantiateError, MemoryBudget};
+    use sillar_wasm::types::RefType;
+    use sillar_wasm::{InstantiateError, MemoryBudget};
     use std::sync::Arc;
     let budget = Arc::new(MemoryBudget::new(1 << 20));
     let mut h = TestHost::default();
     let mut s = Store::new();
     s.set_memory_budget(budget.clone());
     let i = {
-        let cm = rsm_wasm::compile(&wasm(
+        let cm = sillar_wasm::compile(&wasm(
             r#"(module (type $a (array (mut i8))) (table 1000 funcref)
                 (func (export "tgrow") (param i32) (result i32) (table.grow (ref.null func) (local.get 0)))
                 (func (export "arr") (param i32) (result i32) (array.len (array.new_default $a (local.get 0)))))"#,
@@ -614,25 +614,25 @@ fn tables_and_gc_heap_are_charged_to_the_budget() {
 
 #[test]
 fn failed_instantiation_returns_its_budget() {
-    use rsm_wasm::MemoryBudget;
+    use sillar_wasm::MemoryBudget;
     use std::sync::Arc;
     let budget = Arc::new(MemoryBudget::new(64 << 20));
     let mut h = TestHost::default();
     let mut s = Store::new();
     s.set_memory_budget(budget.clone());
     // 160 paginas (10 MiB) y una tabla; el segmento de datos se sale: trampa al instanciar.
-    let bad = rsm_wasm::compile(&wasm(r#"(module (memory 160) (table 1000 funcref) (data (i32.const 10485760) "x"))"#)).expect("compila");
+    let bad = sillar_wasm::compile(&wasm(r#"(module (memory 160) (table 1000 funcref) (data (i32.const 10485760) "x"))"#)).expect("compila");
     // Mas memoria de la que cabe a la vez: sin deshacer, la septima ya no cabria.
     for _ in 0..20 {
         assert!(s.instantiate(&bad, &[], &mut h).is_err());
         assert_eq!(budget.used(), 0);
     }
     // Una que falla al reservar la segunda memoria devuelve tambien la primera.
-    let big = rsm_wasm::compile(&wasm(r#"(module (memory 160) (memory 2000))"#)).expect("compila");
+    let big = sillar_wasm::compile(&wasm(r#"(module (memory 160) (memory 2000))"#)).expect("compila");
     assert!(s.instantiate(&big, &[], &mut h).is_err());
     assert_eq!(budget.used(), 0);
     // El almacen sigue sano: una buena funciona y cobra lo suyo.
-    let good = rsm_wasm::compile(&wasm(r#"(module (memory 1) (func (export "size") (result i32) (memory.size)))"#)).expect("compila");
+    let good = sillar_wasm::compile(&wasm(r#"(module (memory 1) (func (export "size") (result i32) (memory.size)))"#)).expect("compila");
     let i = s.instantiate(&good, &[], &mut h).expect("instancia");
     assert_eq!(s.call(func(&s, i, "size"), &[], &mut h), Ok(vec![Val::I32(1)]));
     assert_eq!(budget.used(), 65536);
@@ -649,7 +649,7 @@ fn escaped_function_survives(failing: &str) {
     let mut s = Store::new();
     let holder = instance(&mut s, &mut h, TABLE_HOLDER, &[]);
     let Some(t @ Extern::Table(_)) = s.export(holder, "t") else { panic!("sin tabla") };
-    let cm = rsm_wasm::compile(&wasm(failing)).expect("compila");
+    let cm = sillar_wasm::compile(&wasm(failing)).expect("compila");
     assert!(s.instantiate(&cm, &[t], &mut h).is_err(), "la instanciacion tiene que fallar");
     instance(&mut s, &mut h, r#"(module (memory 1) (data (i32.const 0) "\07") (func (export "seven") (result i32) (i32.const 7)))"#, &[]);
     let call0 = func(&s, holder, "call0");

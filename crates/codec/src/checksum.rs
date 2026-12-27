@@ -28,7 +28,7 @@ const fn make_tables() -> [[u32; 256]; 16] {
 
 /// Slicing-by-16: 16 bytes por vuelta con 16 tablas (16 KiB). Con PCLMULQDQ (plegado sin
 /// tablas, como zlib de Chromium) iria varias veces mas rapido, pero necesita `core::arch`, que es
-/// `unsafe`: queda anotado para `rsm-sys`.
+/// `unsafe`: queda anotado para `sillar-sys`.
 static TABLES: [[u32; 256]; 16] = make_tables();
 
 /// CRC-32 incremental.

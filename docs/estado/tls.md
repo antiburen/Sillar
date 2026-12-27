@@ -1,7 +1,7 @@
 # tls
 
-Cliente TLS 1.3 propio (`rsm-tls`), en Rust seguro sobre `rsm_crypto::prim` y `rsm_crypto::x509`. No se usa para navegar:
-`rsm-net` lo tiene detras de `Config::own_tls13`, apagado, y nada del navegador lo enciende (fase 3, pendiente de la
+Cliente TLS 1.3 propio (`sillar-tls`), en Rust seguro sobre `sillar_crypto::prim` y `sillar_crypto::x509`. No se usa para navegar:
+`sillar-net` lo tiene detras de `Config::own_tls13`, apagado, y nada del navegador lo enciende (fase 3, pendiente de la
 revision de seguridad).
 
 ## Hecho (fase 2)
@@ -21,7 +21,7 @@ revision de seguridad).
   CertificateVerify (prohibidas en TLS 1.3), OCSP grapado y SCT (no se ofrecen), CT y CRLSets.
 
 ## AES propio (fase 3, paso B1)
-- `rsm_crypto::prim::Aes`: AES-128/192/256 bitsliced (cuatro bloques en ocho palabras de 64 bits, S-box por el circuito de
+- `sillar_crypto::prim::Aes`: AES-128/192/256 bitsliced (cuatro bloques en ocho palabras de 64 bits, S-box por el circuito de
   Boyar y Peralta), en Rust seguro y en tiempo constante. AES-GCM de `prim` ya no usa CNG, asi que `Client` y `TlsStream`
   son `Send` (lo comprueba `cliente_y_flujo_son_send`).
 - Pruebas: S-box completa contra su definicion en GF(2^8), FIPS 197 apendice C, SP 800-38A (ECB con las tres claves y CTR),
@@ -31,15 +31,15 @@ revision de seguridad).
   contador de GCM (little-endian, empezar en 2, no avanzar).
 - Rendimiento (release, un hilo, en esta maquina de desarrollo con otras pruebas en marcha, asi que con ruido): bloque AES-128
   170-245 MB/s y AES-256 95-190 MB/s; AES-128-GCM en registros de 16 KiB 100-130 MB/s y AES-256-GCM 60-77 MB/s. Basta para
-  navegar; el siguiente paso de rendimiento es AES-NI y PCLMULQDQ por `rsm-arch` (B2, despues del lote 5).
+  navegar; el siguiente paso de rendimiento es AES-NI y PCLMULQDQ por `sillar-arch` (B2, despues del lote 5).
 - Hecho despues: los modos AES de WebCrypto van tambien sobre el AES propio (ver [crypto](crypto.md)).
 
-## Fase 3: en `rsm-net` detras de un interruptor apagado
-- `Config::own_tls13` (por defecto `false`): HTTPS y WebSocket negocian con `rsm-tls`. Solo se vuelve a Schannel, en una
+## Fase 3: en `sillar-net` detras de un interruptor apagado
+- `Config::own_tls13` (por defecto `false`): HTTPS y WebSocket negocian con `sillar-tls`. Solo se vuelve a Schannel, en una
   conexion TCP nueva, si el servidor solo habla TLS 1.2 (`Tls12Only` o alerta `protocol_version`); un error de
   certificado, una marca de rebaja o cualquier otro fallo es definitivo. Schannel tambien negocia TLS 1.3, asi que forzar
   la vuelta no rebaja el protocolo por debajo de lo de hoy.
-- Certificados: la cadena de Windows (`rsm_sys::tls::verify_chain`, las mismas reglas y la misma revocacion con fallo suave
+- Certificados: la cadena de Windows (`sillar_sys::tls::verify_chain`, las mismas reglas y la misma revocacion con fallo suave
   que con Schannel) y ademas `check_leaf` de Chrome. Los errores salen con el mismo tipo y los datos de la hoja que con
   Schannel; la informacion de la conexion (version, suite, ALPN, cadena, revocacion) tiene el mismo formato.
 - HTTP/2 funciona sobre el `TlsStream` propio (es `Send`). ClientHello generico, sin imitar a Chrome.
@@ -73,7 +73,7 @@ Sin hallazgos altos: autenticacion, transcript, AEAD y AES aguantan. Arreglado, 
   larga ya no da un registro mayor ni una longitud que da la vuelta).
 - B3: la expansion de la clave AES en un arreglo fijo (sin realojar) y la copia en la pila del secreto X25519 borrada.
 - B4, politica de Chrome: RSA de menos de 2048 bits rechazada en `check_leaf` (`WeakKey`); el comodin no vale sobre un
-  sufijo publico de la seccion ICANN ni un TLD desconocido (`*.co.uk` no, `*.github.io` si: `rsm_url::psl::is_icann_suffix`,
+  sufijo publico de la seccion ICANN ni un TLD desconocido (`*.co.uk` no, `*.github.io` si: `sillar_url::psl::is_icann_suffix`,
   la PSL marca ahora las reglas PRIVATE; cookies y sitio siguen con la lista entera); TLSInnerPlaintext de como mucho
   2^14 + 1; un cierre TCP sin `close_notify` tras el handshake y entre registros es el fin de los datos, como en Chrome
   (`SSLClientSocketImpl` convierte `ERR_CONNECTION_CLOSED` en 0) y Schannel; a mitad de un registro sigue siendo un corte.

@@ -1,10 +1,10 @@
 //! Verificacion del certificado del servidor: una interfaz que puede cumplir el sistema operativo
-//! (hoy, la cadena de Windows desde `rsm-net`) o un verificador propio, y las comprobaciones de la
+//! (hoy, la cadena de Windows desde `sillar-net`) o un verificador propio, y las comprobaciones de la
 //! hoja que hace Chrome, iguales para todos.
 
 use crate::error::CertError;
-use rsm_crypto::x509::Certificate;
-use rsm_crypto::x509::policy::{self, LeafError};
+use sillar_crypto::x509::Certificate;
+use sillar_crypto::x509::policy::{self, LeafError};
 
 /// Cadena aceptada.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -23,7 +23,7 @@ pub trait CertVerifier: Send + Sync {
     fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError>;
 }
 
-/// Comprobaciones de Chrome sobre la hoja (`rsm_crypto::x509::policy::check_leaf`): nombre, fechas,
+/// Comprobaciones de Chrome sobre la hoja (`sillar_crypto::x509::policy::check_leaf`): nombre, fechas,
 /// usos y extensiones criticas. Un verificador las aplica ademas de validar la cadena.
 pub fn check_leaf(server_name: &str, leaf: &[u8], now: i64) -> Result<(), CertError> {
     let cert = Certificate::parse(leaf).map_err(|m| CertError::Invalid(m.0))?;

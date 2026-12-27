@@ -1,9 +1,9 @@
-# rsm-print
+# sillar-print
 
 PDF 1.7 from the painted sheets of printing (`PrintedPage`), written in pieces as the sheets arrive.
 
 ## Allowed dependencies
-`rsm-codec`, `rsm-compose`, `rsm-gfx`, `rsm-text`. Tests also use `rsm-css`, `rsm-image` and `rsm-pdf` (the reader that
+`sillar-codec`, `sillar-compose`, `sillar-gfx`, `sillar-text`. Tests also use `sillar-css`, `sillar-image` and `sillar-pdf` (the reader that
 opens what comes out). Never the network, the DOM, JavaScript, the protocol or the broker.
 
 ## Public interface
@@ -36,7 +36,7 @@ whose `OS/2.fsType` forbids embedding a subset is drawn as outlines with invisib
   4096 links per sheet.
 
 ## How to test
-`cargo test -p rsm-print`. The tests use fonts of the system and say so when one is missing.
+`cargo test -p sillar-print`. The tests use fonts of the system and say so when one is missing.
 
 ## Key files
 `src/content.rs` (display list to operators), `src/shading.rs`, `src/raster.rs` (images of what PDF cannot say),

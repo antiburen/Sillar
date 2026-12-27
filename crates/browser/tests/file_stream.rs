@@ -6,16 +6,16 @@
 //! redireccion lo vuelve a leer y que abandonar la peticion o cerrar la pagina lo suelta.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{
     CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, InputEvent, Modifiers, MouseButton, RedirectMode, ReferrerPolicy, RequestMode,
     ToBrowser, ToRenderer,
 };
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -39,7 +39,7 @@ fn stream_child_entry() {
 }
 
 /// A que ruta envia el renderer el archivo.
-const PATH: &str = "RSM_ENVIO_RUTA";
+const PATH: &str = "SILLAR_ENVIO_RUTA";
 
 /// Lo que el servidor vio de un envio.
 #[derive(Debug, Clone)]
@@ -168,7 +168,7 @@ fn mark_sparse(file: &Path) {
 /// Un archivo disperso de `len` bytes en una carpeta propia, con marcas al principio, en medio y al
 /// final; una pagina que lo eligio y esta enviandolo a `path`.
 fn start(name: &str, len: u64, path: &str) -> Run {
-    let dir = std::env::temp_dir().join(format!("rsmium-envio-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-envio-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("grande.bin");
     let mut f = std::fs::File::create(&file).unwrap();
@@ -263,10 +263,10 @@ fn held(file: &Path) -> bool {
 #[test]
 fn a_file_over_a_gigabyte_is_sent_from_disk_without_holding_it() {
     let len = (1u64 << 30) + 12_345;
-    let before = rsm_sys::process::current_memory_usage().unwrap().working_set;
+    let before = sillar_sys::process::current_memory_usage().unwrap().working_set;
     let mut run = start("enorme", len, "/cuenta");
     run.pump(|r, _| r.said("estado") || r.said("fallo"));
-    let peak = rsm_sys::process::current_memory_usage().unwrap().peak_working_set;
+    let peak = sillar_sys::process::current_memory_usage().unwrap().peak_working_set;
     println!("memoria del navegador: {} MiB antes, {} MiB como mucho, enviando {} MiB", before >> 20, peak >> 20, len >> 20);
     assert!(run.said("estado 200"), "{}", run.console());
     // El progreso es de lo enviado y llega al total (con los dos bytes que lo rodean).
@@ -343,7 +343,7 @@ fn renderer_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
     let path = std::env::var(PATH).unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
     let recv = || match chan.recv() {
@@ -353,7 +353,7 @@ fn renderer_main() -> ! {
         },
         Err(_) => std::process::exit(0),
     };
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let mut page = 0;
     let (doc, url) = loop {
         match recv() {
@@ -385,7 +385,7 @@ fn renderer_main() -> ! {
                             url: format!("{url}{}", path.trim_start_matches('/')),
                             method: "POST".into(),
                             headers: Vec::new(),
-                            body: Some(rsm_protocol::Bytes(b"<>".to_vec())),
+                            body: Some(sillar_protocol::Bytes(b"<>".to_vec())),
                             destination: Destination::Empty,
                             mode: RequestMode::Cors,
                             credentials: Credentials::SameOrigin,

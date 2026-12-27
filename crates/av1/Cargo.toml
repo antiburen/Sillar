@@ -1,5 +1,5 @@
 [package]
-name = "rsm-av1"
+name = "sillar-av1"
 description = "Decodificador de AV1 para imagenes fijas (AVIF), desde la especificacion"
 version.workspace = true
 edition.workspace = true

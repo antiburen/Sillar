@@ -8,7 +8,7 @@ use crate::alg::{Alg, Normalized, Value};
 use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usages, curve_name};
 use crate::ops::{Format, KeyData, export_op, import_any};
 use crate::{Hash, Secret};
-use rsm_sys::crypto::keys::Curve;
+use sillar_sys::crypto::keys::Curve;
 
 const VERSION: u8 = 1;
 /// Mayor material que se acepta al leer (una clave RSA de 16384 bits en PKCS #8 ronda los 10 KiB).

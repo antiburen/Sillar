@@ -1,4 +1,4 @@
-//! Partes del DOM que el nucleo llama por enganches (ver `rsm_webapi_core::areas`): el recorrido del
+//! Partes del DOM que el nucleo llama por enganches (ver `sillar_webapi_core::areas`): el recorrido del
 //! arbol (`TreeWalker`, `NodeIterator`), el marcado (serializacion, XML, `DOMParser`), el reflejo de
 //! ARIA, `document.all`, la captura del puntero, lo antiguo y tactil de los eventos, XPath, `ResizeObserver`,
 //! `IntersectionObserver`, `DataTransfer`, la API de `Range` y `Selection` y las clases `HTML*Element`.
@@ -23,13 +23,13 @@ pub mod uievents;
 mod window;
 mod xpath;
 
-use rsm_js::Runtime;
-use rsm_webapi_core::bind::{Cls, Reg};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::Runtime;
+use sillar_webapi_core::bind::{Cls, Reg};
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Lo que este crate anade a las clases de los eventos y a `Document`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dom_members(class: &str, c: Cls) -> Cls {
     match class {
         "Document" => loose::document_members(xpath::document_members(c)),
@@ -42,7 +42,7 @@ pub fn dom_members(class: &str, c: Cls) -> Cls {
 }
 
 /// Las interfaces propias de este crate.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     all::register(cx, rt, reg)?;
     loose::register(cx, rt, reg)?;
@@ -51,7 +51,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 }
 
 /// Todo lo que este crate anade a `Element`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn element_members(c: Cls) -> Cls {
     loose::element_members(pointer::element_members(aria::element_members(c)))
 }

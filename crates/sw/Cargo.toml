@@ -1,5 +1,5 @@
 [package]
-name = "rsm-sw"
+name = "sillar-sw"
 description = "Service workers del lado del navegador: registros, cola de trabajos, ciclo de vida y reglas del estandar, sin E/S"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-idb.workspace = true
-rsm-url.workspace = true
+sillar-idb.workspace = true
+sillar-url.workspace = true
 
 [lints]
 workspace = true

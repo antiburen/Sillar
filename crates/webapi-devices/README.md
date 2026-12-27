@@ -1,4 +1,4 @@
-# rsm-webapi-devices
+# sillar-webapi-devices
 
 Devices of the machine for scripts, only in windows: `navigator.geolocation` (`Geolocation`,
 `GeolocationPosition`, `GeolocationCoordinates`, `GeolocationPositionError`), game pads
@@ -10,10 +10,10 @@ browser checks secure context, the document, `Permissions-Policy`, visibility an
 only one that talks to Windows, and it answers with `DeviceEvent`.
 
 ## Allowed dependencies
-`rsm-js`, `rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-js`, `sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Public interface
-None for embedders: whatever is marked `#[doc(hidden)]` is internal to rsm-webapi.
+None for embedders: whatever is marked `#[doc(hidden)]` is internal to sillar-webapi.
 
 ## Security invariants
 - Nothing here grants anything: a request is a few numbers, and the answer only comes from the browser.
@@ -23,6 +23,6 @@ None for embedders: whatever is marked `#[doc(hidden)]` is internal to rsm-webap
 - A document with requests in flight does not enter the back/forward cache.
 
 ## How to test
-`cargo test -p rsm-webapi --test devices --test sensors --test speech`, `cargo test -p rsm-devices` and, with real
-processes and fake providers, `cargo test -p rsmium --features pruebas --test geolocation --test gamepad
+`cargo test -p sillar-webapi --test devices --test sensors --test speech`, `cargo test -p sillar-devices` and, with real
+processes and fake providers, `cargo test -p sillar --features pruebas --test geolocation --test gamepad
 --test sensors --test speech`. No test ever asks the system for the real location, pads, sensors or voices.

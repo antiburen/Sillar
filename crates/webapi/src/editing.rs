@@ -5,14 +5,14 @@
 //! `InputEvent.getTargetRanges`.
 
 use crate::clipboard::{self, native};
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::blank::in_realm;
-use rsm_webapi_core::csp::{Trusted, trusted_text};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_host::host::ClipboardData;
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::blank::in_realm;
+use sillar_webapi_core::csp::{Trusted, trusted_text};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_host::host::ClipboardData;
 use std::rc::Rc;
 
 /// (metodo de `Document`, funcion de `editing.js`).
@@ -52,7 +52,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 
 /// El documento de `this`: `None`, el de la ventana; `Some`, uno sin ella.
 fn other_document(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Option<Value>> {
-    let Some(node) = cx.node_of(rt, this).filter(|&n| cx.doc().get(n).is_some_and(|x| matches!(x.data, rsm_dom::NodeData::Document))) else {
+    let Some(node) = cx.node_of(rt, this).filter(|&n| cx.doc().get(n).is_some_and(|x| matches!(x.data, sillar_dom::NodeData::Document))) else {
         return Err(cx.type_error(rt, "Illegal invocation"));
     };
     Ok((node != cx.doc().root()).then_some(this))
@@ -88,7 +88,7 @@ fn install_design_mode(cx: &Rc<Cx>, rt: &mut Runtime, proto: Value) -> Res<()> {
     });
     let keep_set = rt.root(set);
     let define = rt
-        .eval_internal("((p, get, set) => Object.defineProperty(p, 'designMode', { get, set, enumerable: true, configurable: true }))", "rsm:editing")
+        .eval_internal("((p, get, set) => Object.defineProperty(p, 'designMode', { get, set, enumerable: true, configurable: true }))", "sillar:editing")
         .map_err(|e| cx.jerr(e))?;
     call(cx, rt, define, Value::UNDEFINED, &[proto, get, set])?;
     drop((keep, keep_set));
@@ -97,11 +97,11 @@ fn install_design_mode(cx: &Rc<Cx>, rt: &mut Runtime, proto: Value) -> Res<()> {
 
 /// Los rangos que el `beforeinput` de una edicion del usuario dijo que iba a tocar. Como Chrome,
 /// ninguno para quien escucha desde donde no se ven sus nodos.
-fn target_ranges(cx: &Rc<Cx>, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn target_ranges(cx: &Rc<Cx>, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     let list = cx.slot_get(rt, call_.this, "targetRanges")?;
     let mut ranges = Vec::new();
     if list.is_object() {
-        let current = rsm_webapi_core::events::current_target_of_event(cx, rt, call_.this);
+        let current = sillar_webapi_core::events::current_target_of_event(cx, rt, call_.this);
         let from = cx.node_of(rt, current).unwrap_or_else(|| cx.doc().root());
         let length = get(cx, rt, list, "length")?;
         for i in 0..to_u32(cx, rt, length)? {
@@ -134,12 +134,12 @@ fn api(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     let Some(realm) = rt.create_realm() else {
         return Err(cx.type_error(rt, "Too many windows to edit this document."));
     };
-    let init = in_realm(rt, realm, |rt| rt.eval_internal(include_str!("editing.js"), "rsm:editing")).map_err(|e| cx.jerr(e))?;
+    let init = in_realm(rt, realm, |rt| rt.eval_internal(include_str!("editing.js"), "sillar:editing")).map_err(|e| cx.jerr(e))?;
     let keep_init = rt.root(init);
     let natives = rt.object();
     let keep = rt.root(natives);
     let range_at = crate::shadow_selection::raw_get_range_at(cx, rt);
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "getRangeAt", range_at, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "getRangeAt", range_at, false)?;
     native(cx, rt, natives, "input", 3, input)?;
     native(cx, rt, natives, "before", 7, before)?;
     native(cx, rt, natives, "composition", 3, composition)?;
@@ -148,7 +148,7 @@ fn api(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
         let f = cx.page.borrow().focused.filter(|&f| cx.doc().is_connected(f));
         cx.wrap_opt(rt, f)
     })?;
-    native(cx, rt, natives, "canCopy", 0, |cx, _, _| boolean(rsm_webapi_core::page::transient_activation(cx)))?;
+    native(cx, rt, natives, "canCopy", 0, |cx, _, _| boolean(sillar_webapi_core::page::transient_activation(cx)))?;
     native(cx, rt, natives, "clipboard", 3, copy)?;
     let originals = crate::originals::table(cx, rt)?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[natives, originals])?;
@@ -171,8 +171,8 @@ fn own_error(cx: &Cx, rt: &mut Runtime, e: Value) -> Value {
     cx.type_error(rt, &message)
 }
 
-fn run(cx: &Rc<Cx>, rt: &mut Runtime, call_: &CallInfo, name: &str, function: &str) -> rsm_js::HostResult {
-    let Some(node) = cx.node_of(rt, call_.this).filter(|&n| cx.doc().get(n).is_some_and(|x| matches!(x.data, rsm_dom::NodeData::Document))) else {
+fn run(cx: &Rc<Cx>, rt: &mut Runtime, call_: &CallInfo, name: &str, function: &str) -> sillar_js::HostResult {
+    let Some(node) = cx.node_of(rt, call_.this).filter(|&n| cx.doc().get(n).is_some_and(|x| matches!(x.data, sillar_dom::NodeData::Document))) else {
         return Err(cx.type_error(rt, &format!("Failed to execute '{name}' on 'Document': Illegal invocation")));
     };
     need(cx, rt, call_, 1, name)?;
@@ -280,21 +280,21 @@ pub(crate) fn compose(cx: &Rc<Cx>, rt: &mut Runtime, value: Option<&str>, done: 
 }
 
 /// `input`: (nodo, `inputType`, `data`, `isComposing`, `dataTransfer`).
-fn input(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn input(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     let composing = rt.to_boolean(call_.arg(3));
     input_event(cx, rt, call_, "input", false, composing, call_.arg(4))
 }
 
 /// `beforeinput`: (nodo, `inputType`, `data`, cancelable, rangos, `dataTransfer`, definitivo). `false` si lo
 /// cancelaron.
-fn before(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn before(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     let cancelable = rt.to_boolean(call_.arg(3));
     // Solo la composicion no se puede cancelar.
     input_event(cx, rt, call_, "beforeinput", cancelable, !cancelable, call_.arg(5))
 }
 
 /// Un `InputEvent` de confianza. Devuelve `false` si lo cancelaron.
-fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelable: bool, composing: bool, transfer: Value) -> rsm_js::HostResult {
+fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelable: bool, composing: bool, transfer: Value) -> sillar_js::HostResult {
     // Fuera de una orden, como cancelado: no se toca nada.
     if !editing(cx) {
         return boolean(false);
@@ -335,7 +335,7 @@ fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelab
 }
 
 /// Un evento de composicion: (nodo, nombre, `data`).
-fn composition(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn composition(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     if !editing(cx) {
         return Ok(Value::UNDEFINED);
     }
@@ -354,14 +354,14 @@ fn composition(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResul
 }
 
 /// El `DataTransfer` de solo lectura de un pegado: (texto, html).
-fn transfer(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn transfer(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     let make = cx.misc(rt, "clipMake");
     call(cx, rt, make, Value::UNDEFINED, &[call_.arg(0), call_.arg(1), Value::UNDEFINED, Value::boolean(true)])
 }
 
 /// `execCommand('copy'|'cut')`: el evento en `target` y, segun lo que hagan sus oyentes, lo que se
 /// escribe. Devuelve si lo cancelaron (no se borra nada al cortar).
-fn copy(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> rsm_js::HostResult {
+fn copy(cx: &Cx, rt: &mut Runtime, call_: &CallInfo) -> sillar_js::HostResult {
     if !editing(cx) {
         return boolean(true);
     }

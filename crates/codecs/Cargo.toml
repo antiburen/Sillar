@@ -1,5 +1,5 @@
 [package]
-name = "rsm-codecs"
+name = "sillar-codecs"
 description = "Decodificadores propios de audio y video (AAC, MP3, FLAC, VP9, Vorbis) para el proceso de medios"
 version.workspace = true
 edition.workspace = true
@@ -7,15 +7,15 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# Solo por la capa SIMD segura (`rsm_arch::simd`).
-rsm-arch.workspace = true
+# Solo por la capa SIMD segura (`sillar_arch::simd`).
+sillar-arch.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 # MD5 por CNG, Media Foundation y tiempo de CPU en pruebas y ejemplos.
-rsm-sys.workspace = true
-rsm-media.workspace = true
+sillar-sys.workspace = true
+sillar-media.workspace = true
 # El ejemplo que mide decodifica tambien el audio de un WebM.
-rsm-opus.workspace = true
+sillar-opus.workspace = true

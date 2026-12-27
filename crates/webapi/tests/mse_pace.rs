@@ -6,7 +6,7 @@
 mod common;
 
 use common::*;
-use rsm_webapi::{MseRequest, Window, WindowOptions};
+use sillar_webapi::{MseRequest, Window, WindowOptions};
 
 /// Tramas de MP3 (capa III, 128 kbit/s, 44,1 kHz, mono) de 417 bytes, con su numero dentro.
 fn frame(n: usize) -> Vec<u8> {

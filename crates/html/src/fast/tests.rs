@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId, QuirksMode};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId, QuirksMode};
 
 use super::fragment as fast;
 

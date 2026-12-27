@@ -94,9 +94,9 @@ use crate::app::App;
 use crate::app::cmd::{Cmd, MenuItem, PageAction, SettingChange};
 use crate::app::window::{BrowserWindow, Hit, Overlay};
 use crate::host::gpu::GpuWindow;
-use rsm_net::cookies::SiteRule;
-use rsm_protocol::PermissionKind;
-use rsm_sys::window::{EventLoop, HitArea, Image, KeyEvent, Modifiers, MouseButton, WindowEvent, vk};
+use sillar_net::cookies::SiteRule;
+use sillar_protocol::PermissionKind;
+use sillar_sys::window::{EventLoop, HitArea, Image, KeyEvent, Modifiers, MouseButton, WindowEvent, vk};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -110,10 +110,10 @@ pub const EXIT_WAIT_EXHAUSTED: i32 = 4;
 
 /// Registro de red de diagnostico: solo existe en modo de prueba y con `--registro-red=`.
 /// Sin las dos cosas no se crea ningun archivo ni se guarda nada en memoria.
-pub fn net_log(opts: &crate::app::Options) -> Option<std::sync::Arc<rsm_host::netlog::NetLog>> {
+pub fn net_log(opts: &crate::app::Options) -> Option<std::sync::Arc<sillar_host::netlog::NetLog>> {
     let path = opts.net_log.as_ref()?;
     opts.test_script.as_ref()?;
-    match rsm_host::netlog::NetLog::create(path) {
+    match sillar_host::netlog::NetLog::create(path) {
         Ok(l) => Some(l),
         Err(e) => {
             eprintln!("registro de red {}: {e}", path.display());
@@ -339,7 +339,7 @@ impl Runner {
         let message = format!("el programa se cerro con el guion sin acabar: {} ordenes, desde `{}`", left.len(), left[0]);
         log(&self.base, &message);
         let guion = self.base.file_name().unwrap_or_default().to_string_lossy();
-        eprintln!("rsmium: guion de prueba ({guion}): {message}");
+        eprintln!("sillar: guion de prueba ({guion}): {message}");
         true
     }
 
@@ -355,7 +355,7 @@ impl Runner {
         log(&self.base, &message);
         // La carpeta del guion dice de que prueba es.
         let guion = self.base.file_name().unwrap_or_default().to_string_lossy();
-        eprintln!("rsmium: guion de prueba ({guion}): {message}");
+        eprintln!("sillar: guion de prueba ({guion}): {message}");
         self.exhausted = true;
         true
     }
@@ -1250,7 +1250,7 @@ impl Runner {
                     // Pide una superficie mas ancha de lo que admite el proceso de GPU (el sistema no
                     // dejaria crear una ventana asi): no debe llegar a pedirse.
                     let host = app.windows[w].gpu_host(&app.s);
-                    let side = rsm_protocol::gpu::MAX_SURFACE_SIDE + 1;
+                    let side = sillar_protocol::gpu::MAX_SURFACE_SIDE + 1;
                     self.huge_asked = Some(crate::host::gpu::GpuPending::request_size(host, side, 1).is_some());
                 }
                 "esperar_titulo" => {
@@ -1459,15 +1459,15 @@ impl Runner {
                 #[cfg(feature = "pruebas")]
                 "mando" => {
                     let (slot, what) = rest.split_once(' ').unwrap_or((rest, ""));
-                    let pad = u16::from_str_radix(what, 16).ok().map(|buttons| rsm_sys::gamepad::Pad { buttons, ..Default::default() });
+                    let pad = u16::from_str_radix(what, 16).ok().map(|buttons| sillar_sys::gamepad::Pad { buttons, ..Default::default() });
                     crate::devices::fake_pads().set(slot.parse().unwrap_or(0), pad);
                 }
                 // `sensor <0..3> <x> <y> <z> <w>`: lo que dice un sensor de mentira (ver `sensors::KINDS`).
                 #[cfg(feature = "pruebas")]
                 "sensor" => {
                     let v = |i: usize| args.get(i).and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0);
-                    if let Some(&kind) = args.first().and_then(|a| a.parse::<usize>().ok()).and_then(|i| rsm_devices::sensors::KINDS.get(i)) {
-                        crate::devices::fake_sensors().set(kind, rsm_sys::sensors::Reading { x: v(1), y: v(2), z: v(3), w: v(4) });
+                    if let Some(&kind) = args.first().and_then(|a| a.parse::<usize>().ok()).and_then(|i| sillar_devices::sensors::KINDS.get(i)) {
+                        crate::devices::fake_sensors().set(kind, sillar_sys::sensors::Reading { x: v(1), y: v(2), z: v(3), w: v(4) });
                     }
                 }
                 // Solo el historial de la ultima hora (la pagina de borrar datos borra de todo).
@@ -1604,7 +1604,7 @@ impl Runner {
                     return false;
                 }
                 "boton_medios" => {
-                    use rsm_sys::window::PanelButton;
+                    use sillar_sys::window::PanelButton;
                     let b = match rest {
                         "play" => Some(PanelButton::Play),
                         "pause" => Some(PanelButton::Pause),
@@ -1876,7 +1876,7 @@ impl Runner {
                     return false;
                 }
                 "portapapeles" => {
-                    let c = rsm_sys::window::clipboard::Contents { text: Some(rest.to_string()), ..Default::default() };
+                    let c = sillar_sys::window::clipboard::Contents { text: Some(rest.to_string()), ..Default::default() };
                     app.s.page_clipboard.write(c);
                 }
                 "portapapeles_ver" => {
@@ -1932,10 +1932,10 @@ fn left_undone(lines: &[String], pc: usize, blocked: Option<usize>) -> &[String]
 /// Estados de la interfaz que el motor provisional no puede provocar (dialogos, permisos,
 /// pagina que no responde), para revisarlos visualmente.
 fn simulate(app: &mut App, w: usize, what: &str) {
-    use rsm_protocol::DialogKind;
+    use sillar_protocol::DialogKind;
     let win = &mut app.windows[w];
     let page = win.tab().page.unwrap_or(0);
-    let origin = win.tab().url().map(|u| u.origin()).unwrap_or_else(rsm_url::Origin::new_opaque);
+    let origin = win.tab().url().map(|u| u.origin()).unwrap_or_else(sillar_url::Origin::new_opaque);
     let kind = match what {
         "alerta" => Some(DialogKind::Alert),
         "confirmar" => Some(DialogKind::Confirm),
@@ -1966,7 +1966,7 @@ fn tab_state(app: &App, w: usize) -> String {
         "cargando {}, pagina {:?}, direccion {:?}, procesos {}, marcos {frames:?}, consola {:?}",
         tab.loading,
         tab.page,
-        tab.url().map(rsm_url::Url::as_str),
+        tab.url().map(sillar_url::Url::as_str),
         app.s.procs.process_count(),
         &console[console.len().saturating_sub(5)..]
     )
@@ -1985,7 +1985,7 @@ fn open_tabs(app: &App) -> String {
 /// delante la fijada y `*` detras la activa.
 fn describe_tabs(tabs: impl Iterator<Item = (String, bool)>, active: usize) -> String {
     let names = tabs.enumerate().map(|(i, (url, pinned))| {
-        let name = rsm_url::Url::parse(&url).ok().and_then(|u| u.query().or(u.host_str()).map(str::to_string)).unwrap_or(url);
+        let name = sillar_url::Url::parse(&url).ok().and_then(|u| u.query().or(u.host_str()).map(str::to_string)).unwrap_or(url);
         format!("{}{name}{}", if pinned { "^" } else { "" }, if i == active { "*" } else { "" })
     });
     names.collect::<Vec<_>>().join(" ")
@@ -2098,7 +2098,7 @@ fn log(base: &Path, msg: &str) {
 
 /// Memoria del navegador y de cada renderer.
 pub fn memory_report(app: &App, label: &str) -> String {
-    let own = rsm_sys::process::current_memory_usage().ok();
+    let own = sillar_sys::process::current_memory_usage().ok();
     let tabs: usize = app.windows.iter().map(|w| w.tabs.len()).sum();
     let mut s = format!(
         "[{}] pestanas={tabs} navegador: privada={:.1} MB, conjunto de trabajo={:.1} MB\n",
@@ -2154,7 +2154,7 @@ fn media_report(app: &App, w: usize) -> String {
 /// Lo que muestra una ventana: por GPU, lo ultimo que presento su proceso (leido de su cadena de
 /// intercambio: no depende de que Windows componga la ventana); por GDI (`gpu` es `None`), la
 /// ventana.
-fn shown(win: &rsm_sys::window::Window, gpu: Option<&GpuWindow>) -> std::io::Result<Image> {
+fn shown(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>) -> std::io::Result<Image> {
     match gpu {
         // El binario publicado no puede leer de su proceso de GPU: captura la ventana.
         #[cfg(feature = "pruebas")]
@@ -2173,7 +2173,7 @@ fn presented_image(gpu: &GpuWindow) -> std::io::Result<Image> {
 }
 
 /// Windows compone en la ventana lo que presento la GPU (con un margen: 1 % de pixeles distintos).
-fn composed(win: &rsm_sys::window::Window, gpu: &GpuWindow) -> bool {
+fn composed(win: &sillar_sys::window::Window, gpu: &GpuWindow) -> bool {
     let (Ok(window), Ok(presented)) = (win.capture(), shown(win, Some(gpu))) else { return false };
     let differ = |(a, b): &(&u32, &u32)| a.to_le_bytes().iter().zip(b.to_le_bytes()).take(3).any(|(a, b)| a.abs_diff(b) > 16);
     (window.width, window.height) == (presented.width, presented.height)
@@ -2182,7 +2182,7 @@ fn composed(win: &rsm_sys::window::Window, gpu: &GpuWindow) -> bool {
 
 /// Pixeles de la captura de `win` de color `rgb`, con 50 de margen en cada canal (la captura de una
 /// ventana por GPU no siempre da el valor exacto).
-fn pixels_of(win: &rsm_sys::window::Window, gpu: Option<&GpuWindow>, rgb: [u8; 3]) -> usize {
+fn pixels_of(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>, rgb: [u8; 3]) -> usize {
     let near = |p: &u32| {
         let [b, g, r, _] = p.to_le_bytes();
         [r, g, b].iter().zip(rgb).all(|(a, want)| a.abs_diff(want) <= 50)
@@ -2190,14 +2190,14 @@ fn pixels_of(win: &rsm_sys::window::Window, gpu: Option<&GpuWindow>, rgb: [u8; 3
     shown(win, gpu).map_or(0, |img| img.pixels.iter().filter(|p| near(p)).count())
 }
 
-fn capture(win: &rsm_sys::window::Window, gpu: Option<&GpuWindow>, path: &Path) -> Result<(), String> {
+fn capture(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>, path: &Path) -> Result<(), String> {
     let img = shown(win, gpu).map_err(|e| e.to_string())?;
     let mut rgba = Vec::with_capacity(img.pixels.len() * 4);
     for p in &img.pixels {
         let [b, g, r, _] = p.to_le_bytes();
         rgba.extend_from_slice(&[r, g, b, 255]);
     }
-    let png = rsm_image::encode_png(img.width, img.height, &rgba, rsm_image::PixelFormat::Straight).map_err(|e| format!("{e:?}"))?;
+    let png = sillar_image::encode_png(img.width, img.height, &rgba, sillar_image::PixelFormat::Straight).map_err(|e| format!("{e:?}"))?;
     std::fs::write(path, png).map_err(|e| e.to_string())
 }
 
@@ -2257,12 +2257,12 @@ fn panel_line(app: &App) -> String {
 #[cfg(test)]
 mod tests {
     use super::parse_key;
-    use rsm_sys::window::vk;
+    use sillar_sys::window::vk;
 
     /// Sin `--registro-red=` o fuera del modo de prueba no hay registro ni archivo.
     #[test]
     fn net_log_only_with_option_in_test_mode() {
-        let dir = std::env::temp_dir().join(format!("rsm-registro-red-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-registro-red-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("red.jsonl");

@@ -35,12 +35,12 @@ pub use engine::{Answer, Done, Engine, HANDLE_BIT, Job, Limits, Reply, SiteUsage
 pub use hub::{Goes, Hub, Wake};
 /// De quien es un arbol: la particion (el sitio de la pagina de arriba) y el origen.
 pub type OriginKey = (String, String);
-pub use rsm_store::Cipher;
+pub use sillar_store::Cipher;
 
 /// Quien pide: un documento de una pagina en un renderer. Lo que abren sus workers cuenta como suyo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Client {
     pub host: u32,
-    pub page: rsm_protocol::PageId,
-    pub doc: rsm_protocol::DocumentId,
+    pub page: sillar_protocol::PageId,
+    pub doc: sillar_protocol::DocumentId,
 }

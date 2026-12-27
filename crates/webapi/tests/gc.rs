@@ -3,16 +3,16 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{Window, WindowOptions};
+use sillar_webapi::{Window, WindowOptions};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// La ventana de estas pruebas. Con `RSM_JS_ESTRES` (`cargo x probar estres`), el recolector en cada
+/// La ventana de estas pruebas. Con `SILLAR_JS_ESTRES` (`cargo x probar estres`), el recolector en cada
 /// punto seguro; el presupuesto de cada tarea crece en proporcion, como en las pruebas del motor,
 /// para que un fallo en estres sea un fallo de verdad. Las pruebas que fijan ellas el modo
 /// (`set_gc_stress`) lo siguen fijando.
 fn window() -> (Window, Rc<Shared>) {
-    let stress = std::env::var_os("RSM_JS_ESTRES").is_some();
+    let stress = std::env::var_os("SILLAR_JS_ESTRES").is_some();
     let mut options = WindowOptions { url: "https://example.test/dir/page.html".into(), ..Default::default() };
     if stress {
         options.task_time_limit *= 90;
@@ -628,7 +628,7 @@ fn los_objetos_vivos_conservan_su_dato_durante_la_tarea() {
 fn se_instala_con_el_recolector_forzado() {
     let o = WindowOptions {
         url: "https://example.test/a".into(),
-        limits: rsm_js::Limits { gc_stress: true, ..Default::default() },
+        limits: sillar_js::Limits { gc_stress: true, ..Default::default() },
         task_time_limit: std::time::Duration::from_secs(36000),
         ..Default::default()
     };
@@ -636,7 +636,7 @@ fn se_instala_con_el_recolector_forzado() {
     let (mut a, _) = window_with("<!DOCTYPE html><body></body>", o.clone());
     assert_eq!(js(&mut a, api), "function,function");
     let mut agent = a.share(1).expect("comparte");
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str("<!DOCTYPE html><body></body>");
     parser.finish();
     let host = Box::new(TestHost(Rc::new(Shared { seed: Cell::new(1), ..Default::default() })));
@@ -733,7 +733,7 @@ fn el_realm_de_edicion_se_va_con_su_documento() {
     let mut agent = a.share(1).expect("comparte");
     let mut after = |a: &mut Window, from: u32, to: u32| {
         for page in from..to {
-            let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+            let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
             parser.feed_str("<!DOCTYPE html><body></body>");
             parser.finish();
             let host = Box::new(TestHost(Rc::new(Shared { seed: Cell::new(1), ..Default::default() })));

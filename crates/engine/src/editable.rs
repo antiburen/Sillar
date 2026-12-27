@@ -1,18 +1,18 @@
 //! Escribir en `contenteditable` y `designMode`: que editable tiene el teclado, donde cae un
 //! clic, como se mueve el cursor y que borra cada tecla. Los cambios del documento los hace la
 //! ventana (`w::Window::user_edit`), con sus `beforeinput` e `input`; aqui solo se decide que
-//! pedirle y sobre que rango, con las paradas visibles de [`rsm_editing::caret`].
+//! pedirle y sobre que rango, con las paradas visibles de [`sillar_editing::caret`].
 //!
 //! Con JavaScript desactivado no hay ventana y no se puede escribir.
 
 use crate::host::{Key, Modifiers};
 use crate::input::Align;
 use crate::page::Doc;
-use rsm_dom::{Document, NodeId};
-use rsm_editing::caret::{Stops, caret_rect};
-use rsm_editing::point::Point;
-use rsm_editing::selection::Selection;
-use rsm_webapi as w;
+use sillar_dom::{Document, NodeId};
+use sillar_editing::caret::{Stops, caret_rect};
+use sillar_editing::point::Point;
+use sillar_editing::selection::Selection;
+use sillar_webapi as w;
 
 /// Profundidad que se sube buscando el editable.
 const MAX_DEPTH: usize = 4096;

@@ -11,9 +11,9 @@
 //! en curso al irse el suyo siguen (volver a pedirlas las repetiria) con topes mas holgados. Todas
 //! se cortan si a su renderer se le expulsa o al cerrarse su perfil.
 
-use rsm_net::Canceller;
-use rsm_protocol::RequestId;
-use rsm_url::Site;
+use sillar_net::Canceller;
+use sillar_protocol::RequestId;
+use sillar_url::Site;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -73,10 +73,10 @@ pub(crate) struct Queued {
     pub incognito: bool,
     /// Bytes de su cuerpo.
     pub size: usize,
-    pub request: rsm_net::Request,
-    pub client: rsm_net::Client,
+    pub request: sillar_net::Request,
+    pub client: sillar_net::Client,
     /// El service worker que controlaba a su documento, con el identificador de este.
-    pub sw: Option<(rsm_sw::VerId, String)>,
+    pub sw: Option<(sillar_sw::VerId, String)>,
 }
 
 impl Queued {
@@ -236,13 +236,13 @@ mod tests {
     use super::*;
 
     fn site(host: &str) -> Site {
-        Site::from_origin(&rsm_url::Url::parse(&format!("https://{host}/")).unwrap().origin())
+        Site::from_origin(&sillar_url::Url::parse(&format!("https://{host}/")).unwrap().origin())
     }
 
     #[test]
     fn limits_are_per_site_and_per_profile() {
-        let client = rsm_net::Client::new(rsm_net::Config { incognito: true, ..rsm_net::Config::default() }).unwrap();
-        let cancel = || client.fetch(rsm_net::Request::get(rsm_url::Url::parse("data:,x").unwrap())).canceller();
+        let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..sillar_net::Config::default() }).unwrap();
+        let cancel = || client.fetch(sillar_net::Request::get(sillar_url::Url::parse("data:,x").unwrap())).canceller();
         let (a, b, c) = (site("a.test"), site("b.test"), site("c.test"));
         let mut k = Keepalive::default();
         for _ in 0..PER_SITE {
@@ -269,17 +269,17 @@ mod tests {
 
     #[test]
     fn what_does_not_fit_waits_its_turn_in_a_bounded_queue() {
-        let client = rsm_net::Client::new(rsm_net::Config { incognito: true, ..rsm_net::Config::default() }).unwrap();
+        let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..sillar_net::Config::default() }).unwrap();
         let queued = |host: &str, size: usize| Queued {
             sw: None,
             host: 1,
             site: site(host),
             incognito: false,
             size,
-            request: rsm_net::Request::get(rsm_url::Url::parse("data:,x").unwrap()),
+            request: sillar_net::Request::get(sillar_url::Url::parse("data:,x").unwrap()),
             client: client.clone(),
         };
-        let cancel = || client.fetch(rsm_net::Request::get(rsm_url::Url::parse("data:,x").unwrap())).canceller();
+        let cancel = || client.fetch(sillar_net::Request::get(sillar_url::Url::parse("data:,x").unwrap())).canceller();
         let mut k = Keepalive::default();
         let mut ids = Vec::new();
         for _ in 0..PER_SITE {
@@ -309,8 +309,8 @@ mod tests {
 
     #[test]
     fn a_leaving_document_keeps_only_its_keepalive_requests_and_only_for_a_while() {
-        let client = rsm_net::Client::new(rsm_net::Config { incognito: true, ..rsm_net::Config::default() }).unwrap();
-        let cancel = || client.fetch(rsm_net::Request::get(rsm_url::Url::parse("data:,x").unwrap())).canceller();
+        let client = sillar_net::Client::new(sillar_net::Config { incognito: true, ..sillar_net::Config::default() }).unwrap();
+        let cancel = || client.fetch(sillar_net::Request::get(sillar_url::Url::parse("data:,x").unwrap())).canceller();
         let a = site("a.test");
         let mut k = Keepalive::default();
         // Una normal (1) y mas de `keepalive` en curso de las que siguen por sitio.

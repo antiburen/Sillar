@@ -3,11 +3,11 @@
 //! `blitFramebuffer` con multimuestreo.
 #![forbid(unsafe_code)]
 
-use rsm_sys_gpu::gl::Driver;
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::consts2::*;
-use rsm_webgl::gl::{Attrs, Cmd, Cmd2};
-use rsm_webgl_gpu::Executor;
+use sillar_sys_gpu::gl::Driver;
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::consts2::*;
+use sillar_webgl::gl::{Attrs, Cmd, Cmd2};
+use sillar_webgl_gpu::Executor;
 
 const W: u32 = 16;
 const H: u32 = 16;
@@ -161,8 +161,8 @@ fn texture_3d_and_array_with_storage() {
     run(
         &mut e,
         vec![
-            Cmd::Uniform { leaf: t3, elem: 0, kind: rsm_webgl::gl::UKind::Int(1), data: vec![0] },
-            Cmd::Uniform { leaf: ta, elem: 0, kind: rsm_webgl::gl::UKind::Int(1), data: vec![1] },
+            Cmd::Uniform { leaf: t3, elem: 0, kind: sillar_webgl::gl::UKind::Int(1), data: vec![0] },
+            Cmd::Uniform { leaf: ta, elem: 0, kind: sillar_webgl::gl::UKind::Int(1), data: vec![1] },
             Cmd::DrawArrays { mode: TRIANGLES, first: 0, count: 6, instances: 1 },
         ],
     );

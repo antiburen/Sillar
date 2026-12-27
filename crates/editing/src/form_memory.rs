@@ -9,8 +9,8 @@
 //! escribir (desactivado o de solo lectura). `contenteditable` tampoco: Chrome no lo guarda.
 
 use crate::forms::{self, Forms, Kind};
-use rsm_dom::{Document, NodeId};
-use rsm_url::Url;
+use sillar_dom::{Document, NodeId};
+use sillar_url::Url;
 use std::collections::HashMap;
 
 /// Longitud en bytes de un valor; uno mayor no se guarda (recortarlo lo cambiaria).

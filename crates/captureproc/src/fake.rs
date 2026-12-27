@@ -2,9 +2,9 @@
 //! ningun aparato: el microfono da un tono de 440 Hz.
 
 use crate::writer::{Ring, Writer};
-use rsm_media::shared::LiveWriter;
-use rsm_protocol::capture::DeviceKind;
-use rsm_protocol::captureproc::Device;
+use sillar_media::shared::LiveWriter;
+use sillar_protocol::capture::DeviceKind;
+use sillar_protocol::captureproc::Device;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 

@@ -22,13 +22,13 @@ use crate::mediaui;
 use crate::svg;
 use crate::util;
 use crate::view::View;
-use rsm_css::values::*;
-use rsm_css::{ComputedStyle, VisitedColors};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
-pub(crate) use rsm_engine_paint::{content_box, padding_box, whole};
-use rsm_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
-use rsm_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
+use sillar_css::values::*;
+use sillar_css::{ComputedStyle, VisitedColors};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
+pub(crate) use sillar_engine_paint::{content_box, padding_box, whole};
+use sillar_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
+use sillar_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -120,7 +120,7 @@ impl Canvas {
 }
 
 /// Resaltados por nodo de texto: rectangulos en px CSS del viewport y sus colores.
-type Highlights = HashMap<NodeId, Vec<(rsm_layout::Rect, Color)>>;
+type Highlights = HashMap<NodeId, Vec<(sillar_layout::Rect, Color)>>;
 
 pub(crate) struct Painter<'a> {
     pub v: &'a View,
@@ -134,11 +134,11 @@ pub(crate) struct Painter<'a> {
     canvas: Canvas,
     highlights: Highlights,
     /// Lo que los `::highlight()` cambian en las letras.
-    inks: rsm_engine_highlight::Inks,
+    inks: sillar_engine_highlight::Inks,
     /// Imagenes de los estilos que aun no se han pedido.
     missing: Vec<Rc<str>>,
     /// Cajas con `background-clip: text` por su nodo: sus letras, en pixeles.
-    hidden_fonts: HashMap<*const rsm_css::Font, bool>,
+    hidden_fonts: HashMap<*const sillar_css::Font, bool>,
     decorations: HashMap<NodeId, Rc<[text::Decoration]>>,
     /// Capas abiertas cuyos pixeles pasan por un filtro.
     filtered: usize,
@@ -270,7 +270,7 @@ impl View {
             range: [(m.min_left * s, (m.max_left * s).floor()), (0.0, (m.max_top * s).floor())],
             area: IRect::new(0, 0, ((client.w * s).round() as i32).min(w as i32), ((client.h * s).round() as i32).min(h as i32)),
             cover: view.round_out(),
-            rigid: rigid || !self.ui.fullscreen.is_empty() || self.transition.stage() != rsm_view_transition::Stage::Idle,
+            rigid: rigid || !self.ui.fullscreen.is_empty() || self.transition.stage() != sillar_view_transition::Stage::Idle,
             own_wheel: if self.env.composited { self.own_wheel() } else { Vec::new() },
             scale: s,
             reduced_motion: self.env.reduced_motion,
@@ -331,12 +331,12 @@ impl View {
 
     /// Zonas de texto resaltadas: las de `CSS.highlights`, debajo de las coincidencias de busqueda
     /// y de la seleccion, con lo que cambien en sus letras.
-    fn highlights(&self, doc: &Document) -> (Highlights, rsm_engine_highlight::Inks) {
+    fn highlights(&self, doc: &Document) -> (Highlights, sillar_engine_highlight::Inks) {
         let mut out: Highlights = HashMap::new();
-        let mut inks = rsm_engine_highlight::Inks::new();
+        let mut inks = sillar_engine_highlight::Inks::new();
         if !self.custom_highlights.is_empty() {
             let state = crate::view::state(&self.ui, &self.shared, doc);
-            rsm_engine_highlight::gather(&self.custom_highlights, &self.styles, &self.layout, &state, doc, &mut out, &mut inks);
+            sillar_engine_highlight::gather(&self.custom_highlights, &self.styles, &self.layout, &state, doc, &mut out, &mut inks);
         }
         for (m, active) in self.find.marks() {
             let c = if active { Color::rgb(255, 150, 50) } else { Color::rgb(255, 255, 0) };
@@ -349,7 +349,7 @@ impl View {
             let c = controls::selection_color(self.ui.window_focus);
             for (n, r) in s.ranges(doc) {
                 let parent = doc.get(n).and_then(|x| x.parent());
-                let own = parent.and_then(|p| self.styles.pseudo_style(p, rsm_css::PseudoElement::Selection));
+                let own = parent.and_then(|p| self.styles.pseudo_style(p, sillar_css::PseudoElement::Selection));
                 let c = own.map(|s| util::color(s.resolve_color(&s.background.background_color))).filter(|c| c.a > 0).unwrap_or(c);
                 let v = self.layout.range_rects(n, r);
                 out.entry(n).or_default().extend(v.into_iter().map(|r| (r, c)));
@@ -361,18 +361,18 @@ impl View {
 
 impl<'a> Painter<'a> {
     /// Rectangulo en pixeles fisicos ajustado a la rejilla.
-    pub fn snap(&self, r: rsm_layout::Rect) -> Rect {
-        rsm_engine_paint::snap(self.s, r)
+    pub fn snap(&self, r: sillar_layout::Rect) -> Rect {
+        sillar_engine_paint::snap(self.s, r)
     }
 
     /// Como [`Self::snap`], sin ajustar.
-    pub fn scaled(&self, r: rsm_layout::Rect) -> Rect {
-        rsm_engine_paint::scaled(self.s, r)
+    pub fn scaled(&self, r: sillar_layout::Rect) -> Rect {
+        sillar_engine_paint::scaled(self.s, r)
     }
 
     /// Grosor de un borde en pixeles enteros, de al menos uno.
     pub fn line(&self, w: f32) -> f32 {
-        rsm_engine_paint::line(self.s, w)
+        sillar_engine_paint::line(self.s, w)
     }
 
     fn matrix(&self, m: &Affine) -> Transform {
@@ -438,7 +438,7 @@ impl<'a> Painter<'a> {
             if opens {
                 if self.open(i) {
                     let layer = v.layout.paint_style(i).filter(|_| i.kind == PaintKind::PushLayer);
-                    let own = layer.is_some_and(|st| rsm_layout::masked(st) && !mask_is_clip(st));
+                    let own = layer.is_some_and(|st| sillar_layout::masked(st) && !mask_is_clip(st));
                     let filtered = layer.is_some_and(|st| !st.effects.filter.is_empty() || !st.effects.backdrop_filter.is_empty());
                     self.filtered += usize::from(filtered);
                     masks.push((own.then_some(i), filtered, self.cover.take()));
@@ -494,7 +494,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn layer(&mut self, st: &ComputedStyle, r: rsm_layout::Rect, node: Option<NodeId>) -> bool {
+    fn layer(&mut self, st: &ComputedStyle, r: sillar_layout::Rect, node: Option<NodeId>) -> bool {
         let e = &st.effects;
         if e.opacity.0 <= 0.0 {
             return false;
@@ -554,7 +554,7 @@ impl<'a> Painter<'a> {
             self.rec.backdrop(q, outer_radii(st, r, self.s), behind);
         }
         let mut blend = blend_mode(e.mix_blend_mode);
-        let shown = rsm_layout::clip_rect(st, r);
+        let shown = sillar_layout::clip_rect(st, r);
         if shown.is_some_and(|c| c.w <= 0.0 || c.h <= 0.0) {
             return false;
         }
@@ -575,7 +575,7 @@ impl<'a> Painter<'a> {
             || !filters.is_empty()
             || referenced
             || e.isolation == Isolation::Isolate
-            || rsm_layout::masked(st);
+            || sillar_layout::masked(st);
         self.cover = cover;
         let mut paths = paths.into_iter();
         match paths.next() {
@@ -771,7 +771,7 @@ impl<'a> Painter<'a> {
             // alfa, sobre el color liso que haya debajo: ver `Recorder::gl_hole`).
             let layer = shared.gl_layers.borrow().get(&n).copied().filter(|_| self.v.env.gl_overlay && self.island.is_none());
             if let Some(l) = layer {
-                let natural = rsm_layout::NaturalSize::fixed(l.width as f32, l.height as f32);
+                let natural = sillar_layout::NaturalSize::fixed(l.width as f32, l.height as f32);
                 let (dest, frame, radii) = self.fit(natural, i, st);
                 if self.rec.gl_hole(l.ctx, l.opaque, dest, frame, radii) {
                     return;
@@ -785,7 +785,7 @@ impl<'a> Painter<'a> {
             let shared = &self.v.shared;
             let img = shared.canvases.borrow().get(&n).cloned();
             if let Some(img) = img {
-                let natural = rsm_layout::NaturalSize::fixed(img.width as f32, img.height as f32);
+                let natural = sillar_layout::NaturalSize::fixed(img.width as f32, img.height as f32);
                 self.fitted(|_, _, _| Some(img.clone()), natural, i, st, quality(st));
             }
             return;
@@ -825,7 +825,7 @@ impl<'a> Painter<'a> {
         let has_poster = matches!(shared.node_image(n), Some((_, Status::Ready, _)));
         let mut done = false;
         if let Some((w, h)) = size.filter(|_| !(poster && has_poster)) {
-            let natural = rsm_layout::NaturalSize::fixed(w as f32, h as f32);
+            let natural = sillar_layout::NaturalSize::fixed(w as f32, h as f32);
             let (dest, frame, radii) = self.fit(natural, i, st);
             // Mejor un hueco que el anfitrion rellena sin pasar por la pagina; si no, la imagen.
             let player = shared.media.borrow().overlay_player(n).filter(|_| self.v.env.video_overlay);
@@ -870,11 +870,11 @@ impl<'a> Painter<'a> {
             (cues, g.size(n))
         };
         let Some((w, h)) = size.filter(|_| !cues.is_empty()) else { return };
-        let natural = rsm_layout::NaturalSize::fixed(w as f32, h as f32);
+        let natural = sillar_layout::NaturalSize::fixed(w as f32, h as f32);
         let (dest, frame, _) = self.fit(natural, i, st);
         let seen = dest.intersect(&frame);
         let s = self.s;
-        let mut area = rsm_layout::Rect::new(seen.x / s, seen.y / s, seen.w / s, seen.h / s);
+        let mut area = sillar_layout::Rect::new(seen.x / s, seen.y / s, seen.w / s, seen.h / s);
         if self.media_controls(n, full) && mediaui::controls_shown(self, n) {
             area.h = (area.h - mediaui::BAR).max(0.0);
         }
@@ -882,7 +882,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Imagen con `object-fit` y `object-position`, recortada al hueco.
-    fn object(&mut self, key: &str, size: Option<rsm_layout::NaturalSize>, i: &PaintItem, st: &ComputedStyle) {
+    fn object(&mut self, key: &str, size: Option<sillar_layout::NaturalSize>, i: &PaintItem, st: &ComputedStyle) {
         let Some(size) = size else { return };
         self.fitted(|p, w, h| p.bitmap(key, w, h), size, i, st, quality(st));
     }
@@ -891,7 +891,7 @@ impl<'a> Painter<'a> {
     fn fitted(
         &mut self,
         get: impl FnOnce(&Self, f32, f32) -> Option<Arc<Bitmap>>,
-        size: rsm_layout::NaturalSize,
+        size: sillar_layout::NaturalSize,
         i: &PaintItem,
         st: &ComputedStyle,
         quality: ImageQuality,
@@ -911,7 +911,7 @@ impl<'a> Painter<'a> {
 
     /// Donde va un contenido de ese tamano natural segun `object-fit` y `object-position`, la
     /// caja que lo recorta y sus radios, en pixeles.
-    fn fit(&self, size: rsm_layout::NaturalSize, i: &PaintItem, st: &ComputedStyle) -> (Rect, Rect, Radii) {
+    fn fit(&self, size: sillar_layout::NaturalSize, i: &PaintItem, st: &ComputedStyle) -> (Rect, Rect, Radii) {
         let (bw, bh) = (i.rect.w, i.rect.h);
         let ratio = size.ratio();
         let natural = (size.width.unwrap_or(bw), size.height.unwrap_or(bh));
@@ -933,17 +933,17 @@ impl<'a> Painter<'a> {
         let p = &st.layout.object_position;
         let (x, y) = (i.rect.x + p.x.resolve(bw - w), i.rect.y + p.y.resolve(bh - h));
         // Los radios del elemento recortan tambien su contenido.
-        (self.snap(rsm_layout::Rect::new(x, y, w, h)), self.snap(i.rect), content_radii(st, i.rect, self.s))
+        (self.snap(sillar_layout::Rect::new(x, y, w, h)), self.snap(i.rect), content_radii(st, i.rect, self.s))
     }
 
     /// El HTML de cada `<foreignObject>` del `<svg>` `n`, pintado en sus coordenadas (px CSS):
-    /// `rsm-svg` lo pone en su sitio.
+    /// `sillar-svg` lo pone en su sitio.
     fn foreign(&mut self, n: NodeId) -> HashMap<NodeId, Arc<DisplayList>> {
         let mut out = HashMap::new();
         if !self.v.layout.has_islands() {
             return out;
         }
-        for fo in rsm_svg::foreign_objects(self.doc, n) {
+        for fo in sillar_svg::foreign_objects(self.doc, n) {
             let items = self.v.layout.paint_island(fo);
             if items.is_empty() {
                 continue;
@@ -961,7 +961,7 @@ impl<'a> Painter<'a> {
         out
     }
 
-    fn inline_svg(&mut self, n: NodeId, r: rsm_layout::Rect) {
+    fn inline_svg(&mut self, n: NodeId, r: sillar_layout::Rect) {
         self.v.smil.painted(n);
         let key = (self.v.style_gen, self.doc.version(), self.v.smil.generation(n));
         let size = (r.w.to_bits(), r.h.to_bits());
@@ -1007,7 +1007,7 @@ impl<'a> Painter<'a> {
         };
         // Como en Chrome: un punto de `ancho - 2` a media altura del ascenso.
         let d = (i.rect.w - 2.0).max(1.0);
-        let b = rsm_layout::Rect::new(i.rect.x + 1.0, i.rect.y + (i.rect.h / 2.0).floor(), d, d);
+        let b = sillar_layout::Rect::new(i.rect.x + 1.0, i.rect.y + (i.rect.h / 2.0).floor(), d, d);
         let r = self.scaled(b);
         let mid = Point::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
         match &*name {
@@ -1015,7 +1015,7 @@ impl<'a> Painter<'a> {
             "circle" => {
                 let w = self.s.max(1.0);
                 let p = Path::ellipse(mid, (r.w - w) / 2.0, (r.h - w) / 2.0);
-                self.rec.stroke_path(p, rsm_gfx::Stroke { width: w, ..Default::default() }, c);
+                self.rec.stroke_path(p, sillar_gfx::Stroke { width: w, ..Default::default() }, c);
             }
             _ => self.rec.fill_path(Path::ellipse(mid, r.w / 2.0, r.h / 2.0), FillRule::NonZero, c),
         }
@@ -1029,7 +1029,7 @@ fn scene(v: &View) -> Scene<'_> {
 
 /// Si el punto `p` de la pintura cae donde deja ver el `clip-path` de la caja de `i`.
 pub(crate) fn within(v: &View, doc: &Document, i: &PaintItem, p: (f32, f32)) -> bool {
-    rsm_engine_paint::within(&scene(v), &v.shared.shaper(), doc, i, p)
+    sillar_engine_paint::within(&scene(v), &v.shared.shaper(), doc, i, p)
 }
 
 /// Lo que las cajas piden a la pagina mientras se pintan.
@@ -1039,7 +1039,7 @@ struct Source<'a> {
     filtered: usize,
 }
 
-impl rsm_engine_paint::Host for Source<'_> {
+impl sillar_engine_paint::Host for Source<'_> {
     fn style_image(&mut self, u: &UrlRef) -> Option<(Rc<str>, svg::SvgSize)> {
         style_image(self.v, self.missing, u)
     }
@@ -1052,11 +1052,11 @@ impl rsm_engine_paint::Host for Source<'_> {
         visited(self.v, self.filtered, n)
     }
 
-    fn shaper(&self) -> Rc<rsm_text::TextShaper> {
+    fn shaper(&self) -> Rc<sillar_text::TextShaper> {
         self.v.shared.shaper()
     }
 
-    fn resources(&self) -> &dyn rsm_svg::Resources {
+    fn resources(&self) -> &dyn sillar_svg::Resources {
         &*self.v.shared
     }
 }

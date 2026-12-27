@@ -160,7 +160,7 @@ impl SharedMemory {
         self.access
     }
 
-    /// Inicio de la vista para quien copia directamente de ella: `rsm-sys-gpu` sube texturas desde aqui, y por eso es
+    /// Inicio de la vista para quien copia directamente de ella: `sillar-sys-gpu` sube texturas desde aqui, y por eso es
     /// `pub` y `#[doc(hidden)]`. El rango se comprueba antes con [`Self::check_range`]; leer por el puntero exige `unsafe`.
     #[doc(hidden)]
     pub fn base_ptr(&self) -> *const u8 {
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn files_are_mapped_read_only() {
-        let path = std::env::temp_dir().join(format!("rsm-mapa-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("sillar-mapa-{}", std::process::id()));
         std::fs::write(&path, b"contenido").unwrap();
         let file = std::fs::File::open(&path).unwrap();
         let m = SharedMemory::from_file(&file).unwrap();
@@ -418,7 +418,7 @@ mod tests {
     /// cambiaba debajo. `FrozenMemory` solo existe si nadie puede escribir el archivo.
     #[test]
     fn frozen_only_while_nobody_can_write() {
-        let path = std::env::temp_dir().join(format!("rsm-congelado-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("sillar-congelado-{}", std::process::id()));
         std::fs::write(&path, b"fijo").unwrap();
         // Abierto para escribir por otro: no se congela.
         let w = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
@@ -448,7 +448,7 @@ mod tests {
     /// Lo que recibe quien no tiene el archivo: se presta mientras el otro lo mantiene congelado.
     #[test]
     fn a_broker_section_is_borrowed() {
-        let path = std::env::temp_dir().join(format!("rsm-recibido-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("sillar-recibido-{}", std::process::id()));
         std::fs::write(&path, b"fuente").unwrap();
         let mine = FrozenMemory::open_file(&path).unwrap();
         let h = mine.share_with(crate::process::current_process().as_handle()).unwrap();

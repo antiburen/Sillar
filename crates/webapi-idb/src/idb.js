@@ -1,6 +1,6 @@
 // IndexedDB: interfaces IDB* sobre las primitivas de `idb.rs` (N). Los datos viven en el
 // proceso navegador; aqui estan los objetos, las comprobaciones sincronas del estandar, el ciclo
-// de vida de las transacciones y los eventos. Ver `idb.rs` y `rsm-idb` (codigos de operacion).
+// de vida de las transacciones y los eventos. Ver `idb.rs` y `sillar-idb` (codigos de operacion).
 // `W` son las funciones de fabrica (`originals.rs`): se carga cuando la pagina ya ha corrido.
 (function (N, W) {
   'use strict';
@@ -39,7 +39,7 @@
   function pTake(q) { const out = nil(); for (let i = q.h; i < q.a.length; i++) out[out.length] = q.a[i]; q.a.length = 0; q.h = 0; return out; }
   const ex = (name, msg) => (name === 'QuotaExceededError' ? new QuotaEx(msg) : new DOMEx(msg, name));
 
-  // Codigos de `rsm_idb::engine::op`.
+  // Codigos de `sillar_idb::engine::op`.
   const OPEN = 1, DELETE_DB = 2, DATABASES = 3, CLOSE = 4, BEGIN = 5, COMMIT = 6, ABORT = 7, VC_ACK = 8;
   const PUT = 20, GET = 21, GET_ALL = 22, COUNT = 23, DELETE = 24, CLEAR = 25, CURSOR = 26;
   const CREATE_STORE = 30, DELETE_STORE = 31, RENAME_STORE = 32, CREATE_INDEX = 33, DELETE_INDEX = 34, RENAME_INDEX = 35;
@@ -82,7 +82,7 @@
     if (isAB(v) || isView(v)) return INVALID;
     if (isArray(v)) {
       if (seen === undefined) seen = nil();
-      // Mas anidada no cabe en un mensaje (`rsm_idb::tlv::MAX_DEPTH`).
+      // Mas anidada no cabe en un mensaje (`sillar_idb::tlv::MAX_DEPTH`).
       if (seen.length >= 64 || apply(indexOfF, seen, [v]) >= 0) return INVALID;
       seen[seen.length] = v;
       const len = v.length, out = nil();

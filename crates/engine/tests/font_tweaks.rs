@@ -209,7 +209,7 @@ fn font_synthesis_says_which_faces_may_be_faked() {
     let painted: Vec<String> = (1..=9)
         .map(|n| {
             let found = list.items.iter().find_map(|i| match i {
-                rsm_gfx::Item::Glyphs { font, color, bold, italic, .. } if *color == rsm_gfx::Color::rgb(0, 0, n) => {
+                sillar_gfx::Item::Glyphs { font, color, bold, italic, .. } if *color == sillar_gfx::Color::rgb(0, 0, n) => {
                     let family = list.fonts.get(font.0 as usize)?.names().family;
                     Some(format!("{}{}{}", &family[..1], if *bold { " b" } else { "" }, if *italic { " i" } else { "" }))
                 }
@@ -338,7 +338,7 @@ fn small_caps_are_made_from_capitals_where_the_font_has_none() {
         .items
         .iter()
         .filter_map(|i| match i {
-            rsm_gfx::Item::Glyphs { font, size, .. } if list.fonts.get(font.0 as usize)?.names().family.starts_with("Calibri") => Some(*size),
+            sillar_gfx::Item::Glyphs { font, size, .. } if list.fonts.get(font.0 as usize)?.names().family.starts_with("Calibri") => Some(*size),
             _ => None,
         })
         .collect();
@@ -375,7 +375,7 @@ fn a_decomposed_letter_takes_the_face_that_has_the_composed_one() {
         .items
         .iter()
         .filter_map(|i| match i {
-            rsm_gfx::Item::Glyphs { font, color, glyphs, .. } if *color == rsm_gfx::Color::rgb(0, 0, 1) => {
+            sillar_gfx::Item::Glyphs { font, color, glyphs, .. } if *color == sillar_gfx::Color::rgb(0, 0, 1) => {
                 Some((list.fonts.get(font.0 as usize)?.names().family, glyphs.len()))
             }
             _ => None,

@@ -5,13 +5,13 @@
 //! `paginas` (al menos una), `contenidos` (todas las paginas decodificadas), `con_contrasena` y
 //! `contrasena_correcta` (los cifrados de contrasena conocida, que la norma obliga a abrir con ella) y
 //! `pintados` (documentos cuyas primeras paginas se pintan sin error, a escala 1 y rasterizadas;
-//! `RSM_PDF_ESCALA` cambia la escala).
+//! `SILLAR_PDF_ESCALA` cambia la escala).
 #![forbid(unsafe_code)]
 
 mod common;
 
-use rsm_pdf::lexer::Lexer;
-use rsm_pdf::{Budget, Limits};
+use sillar_pdf::lexer::Lexer;
+use sillar_pdf::{Budget, Limits};
 use std::collections::BTreeMap;
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
@@ -28,11 +28,11 @@ const PAINTED_PAGES: usize = 3;
 fn pdfjs_corpus() {
     let files = common::corpus_files();
     if files.is_empty() {
-        omitida("sin RSM_PDFJS_DIR (corpus de pdf.js)");
+        omitida("sin SILLAR_PDFJS_DIR (corpus de pdf.js)");
         return;
     }
     let limits = Limits::default();
-    let scale: f64 = std::env::var("RSM_PDF_ESCALA").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let scale: f64 = std::env::var("SILLAR_PDF_ESCALA").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let (mut lexed, mut opened, mut paged, mut contents, mut password, mut painted) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
     let (mut inked, mut skipped) = (0u64, 0u64);
     let fonts = common::raster::system_fonts();
@@ -61,7 +61,7 @@ fn pdfjs_corpus() {
         painted += u64::from(pw.pages > 0 && pw.painted == pw.pages.min(PAINTED_PAGES));
         inked += u64::from(pw.inked > 0);
         skipped += pw.skipped;
-        if pw.skipped > 0 && std::env::var_os("RSM_PDF_TODOS").is_some() {
+        if pw.skipped > 0 && std::env::var_os("SILLAR_PDF_TODOS").is_some() {
             eprintln!("{} cosas sin pintar: {}", pw.skipped, p.display());
         }
         if pw.pages > 0
@@ -75,7 +75,7 @@ fn pdfjs_corpus() {
         paged += u64::from(w.pages > 0);
         contents += u64::from(w.contents_ok);
         password += u64::from(w.password);
-        if w.opened && w.pages == 0 && std::env::var_os("RSM_PDF_TODOS").is_some() {
+        if w.opened && w.pages == 0 && std::env::var_os("SILLAR_PDF_TODOS").is_some() {
             eprintln!("sin paginas: {}", p.display());
         }
         if let Some(e) = w.error {
@@ -87,7 +87,7 @@ fn pdfjs_corpus() {
         eprintln!(
             "{:5} {e}: {}",
             names.len(),
-            names.iter().take(if std::env::var_os("RSM_PDF_TODOS").is_some() { usize::MAX } else { 6 }).cloned().collect::<Vec<_>>().join(" ")
+            names.iter().take(if std::env::var_os("SILLAR_PDF_TODOS").is_some() { usize::MAX } else { 6 }).cloned().collect::<Vec<_>>().join(" ")
         );
     }
     println!("SUITE pdfjs lexico {lexed}");
@@ -110,7 +110,7 @@ fn pdfjs_corpus() {
     let mut right = 0;
     for (name, pw) in known {
         let Some(p) = files.iter().find(|p| p.file_name().is_some_and(|n| n == name)) else { continue };
-        match rsm_pdf::Document::open_with_password(std::fs::read(p).unwrap(), limits.clone(), pw).and_then(|d| d.pages()) {
+        match sillar_pdf::Document::open_with_password(std::fs::read(p).unwrap(), limits.clone(), pw).and_then(|d| d.pages()) {
             Ok(pages) if !pages.is_empty() => right += 1,
             r => eprintln!("{name}: con su contrasena: {:?}", r.err()),
         }

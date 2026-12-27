@@ -9,7 +9,7 @@ use crate::h2::conn::tests::{ServerReader, resp_headers};
 use crate::h2::frame::{self, ErrorCode};
 use crate::pool::PoolKey;
 use crate::{Body, Client, Config, Method, NetError, Request};
-use rsm_url::Url;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;

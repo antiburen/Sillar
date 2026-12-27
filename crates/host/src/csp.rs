@@ -2,19 +2,21 @@
 //! `Content-Security-Policy` que conoce de cada documento aplica a cada peticion la directiva de
 //! su destino, y comprueba cada redireccion antes de conectar con su destino. Las listas que
 //! manda el renderer (las de `<meta>`) se suman y solo restringen. Las cabeceras y las listas
-//! estan en `rsm-headerpolicy`; aqui, lo que toca la red.
+//! estan en `sillar-headerpolicy`; aqui, lo que toca la red.
 
-pub(crate) use rsm_headerpolicy::csp::{add_meta_policy, allowed, document_headers, inheritable, inherited_headers, lists, renderer_headers, socket_allowed};
-use rsm_net::isolation::Coep;
-use rsm_protocol::Destination;
-use rsm_url::Url;
-use rsm_webapi::CspPolicy;
+pub(crate) use sillar_headerpolicy::csp::{
+    add_meta_policy, allowed, document_headers, inheritable, inherited_headers, lists, renderer_headers, socket_allowed,
+};
+use sillar_net::isolation::Coep;
+use sillar_protocol::Destination;
+use sillar_url::Url;
+use sillar_webapi::CspPolicy;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Comprobacion de las redirecciones de una peticion. Al negar deja en `blocked` solo el origen
 /// del destino.
-pub(crate) fn redirect_check(lists: Vec<Vec<String>>, own: Url, blocked: Arc<Mutex<Option<String>>>) -> rsm_net::RedirectCheck {
-    rsm_net::RedirectCheck(Arc::new(move |u: &Url| {
+pub(crate) fn redirect_check(lists: Vec<Vec<String>>, own: Url, blocked: Arc<Mutex<Option<String>>>) -> sillar_net::RedirectCheck {
+    sillar_net::RedirectCheck(Arc::new(move |u: &Url| {
         let ok = allowed(&lists, u, &own);
         if !ok && let Ok(mut b) = blocked.lock() {
             *b = Some(u.origin().serialize());
@@ -26,10 +28,10 @@ pub(crate) fn redirect_check(lists: Vec<Vec<String>>, own: Url, blocked: Arc<Mut
 /// La peticion de un reproductor (`media-src`): negada con sus listas (ver [`lists`]), o con sus
 /// redirecciones comprobadas. `own`: la URL del documento.
 pub(crate) fn media(
-    req: Result<rsm_net::Request, crate::host::broker::Reject>,
+    req: Result<sillar_net::Request, crate::host::broker::Reject>,
     lists: Vec<Vec<String>>,
     own: Url,
-) -> Result<rsm_net::Request, crate::host::broker::Reject> {
+) -> Result<sillar_net::Request, crate::host::broker::Reject> {
     let mut r = req?;
     if lists.is_empty() {
         return Ok(r);
@@ -45,7 +47,7 @@ pub(crate) fn media(
 /// formulario a `url`: `Err` si lo niega; si no, la comprobacion de sus redirecciones (`None` sin
 /// la directiva). Todo POST cuenta como envio; un renderer comprometido aun puede hacer pasar un
 /// envio con GET por un enlace: es una segunda barrera.
-pub(crate) fn form_action(form: bool, headers: &[String], url: &Url, ctx: &crate::host::broker::DocContext) -> Result<Option<rsm_net::RedirectCheck>, ()> {
+pub(crate) fn form_action(form: bool, headers: &[String], url: &Url, ctx: &crate::host::broker::DocContext) -> Result<Option<sillar_net::RedirectCheck>, ()> {
     if !form {
         return Ok(None);
     }
@@ -66,19 +68,19 @@ pub(crate) fn form_action(form: bool, headers: &[String], url: &Url, ctx: &crate
 /// origen que el documento `origin`).
 #[derive(Clone)]
 pub struct WorkerSlot {
-    origin: rsm_url::Origin,
+    origin: sillar_url::Origin,
     csp: Arc<Mutex<Option<Vec<String>>>>,
     coep: Arc<OnceLock<Coep>>,
 }
 
 impl WorkerSlot {
     /// Para un script que tiene que ser de `origin`.
-    pub(crate) fn new(origin: rsm_url::Origin) -> WorkerSlot {
+    pub(crate) fn new(origin: sillar_url::Origin) -> WorkerSlot {
         WorkerSlot { origin, csp: Arc::default(), coep: Arc::default() }
     }
 
     /// Para un script sin respuesta de red (`blob:` o `data:`): rige la politica heredada.
-    pub(crate) fn inherited(origin: rsm_url::Origin, csp: Vec<String>) -> WorkerSlot {
+    pub(crate) fn inherited(origin: sillar_url::Origin, csp: Vec<String>) -> WorkerSlot {
         WorkerSlot { origin, csp: Arc::new(Mutex::new(Some(csp))), coep: Arc::default() }
     }
 
@@ -92,7 +94,7 @@ impl WorkerSlot {
 /// script principal, que el navegador recibio (el renderer no puede elegirla). Los que no conoce
 /// (`blob:`, `data:`, o pasado el tope) se juzgan con la del documento, que heredan.
 #[derive(Default)]
-pub(crate) struct Workers(Mutex<(rsm_protocol::DocumentId, std::collections::HashMap<u32, WorkerSlot>)>);
+pub(crate) struct Workers(Mutex<(sillar_protocol::DocumentId, std::collections::HashMap<u32, WorkerSlot>)>);
 
 /// Workers que se recuerdan por documento.
 const MAX_WORKERS: usize = 64;
@@ -110,8 +112,8 @@ impl Workers {
     /// documento por las de un worker de otra procedencia, ni con una redireccion.
     pub(crate) fn lists(
         &self,
-        (doc, headers, own): (rsm_protocol::DocumentId, &[String], &Url),
-        (worker, url, dest, mode): (u32, &str, Destination, rsm_protocol::RequestMode),
+        (doc, headers, own): (sillar_protocol::DocumentId, &[String], &Url),
+        (worker, url, dest, mode): (u32, &str, Destination, sillar_protocol::RequestMode),
         from_renderer: Vec<Vec<String>>,
     ) -> (Vec<Vec<String>>, Option<WorkerSlot>) {
         let Ok(mut g) = self.0.lock() else { return (lists(headers, dest, from_renderer), None) };
@@ -123,7 +125,7 @@ impl Workers {
         }
         if dest == Destination::Worker {
             let origin = own.origin();
-            let same = mode == rsm_protocol::RequestMode::SameOrigin && Url::parse(url).is_ok_and(|u| u.origin().same_origin(&origin));
+            let same = mode == sillar_protocol::RequestMode::SameOrigin && Url::parse(url).is_ok_and(|u| u.origin().same_origin(&origin));
             let fresh = same && g.1.len() < MAX_WORKERS && !g.1.contains_key(&worker);
             let slot = fresh.then(|| WorkerSlot::new(origin));
             if let Some(s) = &slot {
@@ -137,7 +139,7 @@ impl Workers {
 
     /// La COEP de la respuesta del script del worker `worker` del documento `doc`; `None` si no
     /// es un worker de red conocido (hereda la del documento).
-    pub(crate) fn coep(&self, doc: rsm_protocol::DocumentId, worker: u32) -> Option<Coep> {
+    pub(crate) fn coep(&self, doc: sillar_protocol::DocumentId, worker: u32) -> Option<Coep> {
         let g = self.0.lock().ok()?;
         g.1.get(&worker).filter(|_| g.0 == doc)?.coep.get().copied()
     }
@@ -146,7 +148,7 @@ impl Workers {
 /// Deja en `slot` las cabeceras CSP (y la COEP) de la respuesta del script principal de un
 /// worker, si es un script (2xx y tipo JavaScript) cuya URL final `url` es del mismo origen que el
 /// documento; si no, el worker se sigue juzgando con las del documento.
-pub(crate) fn note_worker(slot: &WorkerSlot, url: &Url, status: u16, headers: &rsm_net::Headers) {
+pub(crate) fn note_worker(slot: &WorkerSlot, url: &Url, status: u16, headers: &sillar_net::Headers) {
     let essence = headers.get("content-type").unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     let script = (200..300).contains(&status) && (essence.ends_with("/javascript") || essence.ends_with("/ecmascript"));
     if script
@@ -154,7 +156,7 @@ pub(crate) fn note_worker(slot: &WorkerSlot, url: &Url, status: u16, headers: &r
         && let Ok(mut s) = slot.csp.lock()
     {
         *s = Some(document_headers(headers.get_all("content-security-policy")));
-        let _ = slot.coep.set(rsm_net::isolation::coep(headers, url.is_potentially_trustworthy()));
+        let _ = slot.coep.set(sillar_net::isolation::coep(headers, url.is_potentially_trustworthy()));
     }
 }
 
@@ -171,7 +173,7 @@ mod tests {
     #[test]
     fn media_adds_the_renderers_lists() {
         let own = u("https://a.test/");
-        let req = |s: &str| Ok(rsm_net::Request::get(u(s)));
+        let req = |s: &str| Ok(sillar_net::Request::get(u(s)));
         let h = vec!["media-src https://a.test https://b.test".to_string()];
         let meta = vec![vec!["https://a.test".to_string()]];
         assert!(media(req("https://b.test/v.mp4"), lists(&h, Destination::Media, Vec::new()), own.clone()).is_ok());
@@ -186,14 +188,14 @@ mod tests {
     /// renderer no registra la CSP de otro origen pasando por una redireccion del propio.
     #[test]
     fn workers_need_a_same_origin_main_script() {
-        use rsm_protocol::RequestMode::{NoCors, SameOrigin};
+        use sillar_protocol::RequestMode::{NoCors, SameOrigin};
         let own = u("http://a.test/p");
         let doc = ["connect-src 'self'".to_string()];
         let w = Workers::default();
         let main = "http://a.test/redir?a=http://b.test/w.js";
         assert!(w.lists((1, &doc, &own), (11, main, Destination::Worker, NoCors), Vec::new()).1.is_none(), "no-cors no registra");
         let slot = w.lists((1, &doc, &own), (12, main, Destination::Worker, SameOrigin), Vec::new()).1.expect("same-origin registra");
-        let mut js = rsm_net::Headers::new();
+        let mut js = sillar_net::Headers::new();
         js.append("content-type", "text/javascript");
         note_worker(&slot, &u("http://b.test/w.js"), 200, &js);
         assert!(slot.csp.lock().unwrap().is_none(), "respuesta final de otro origen");

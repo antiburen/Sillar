@@ -743,18 +743,18 @@ pub(crate) fn public_info(file: &[u8]) -> Result<Info, Error> {
             Coded::Grid { tiles, .. } => &tiles[..],
         };
         for t in tiles {
-            rsm_av1::probe(&t.config.obus, &t.data).map_err(av1_error)?;
+            sillar_av1::probe(&t.config.obus, &t.data).map_err(av1_error)?;
         }
     }
     info_of(&a)
 }
 
-fn av1_error(e: rsm_av1::Error) -> Error {
+fn av1_error(e: sillar_av1::Error) -> Error {
     match e {
-        rsm_av1::Error::Truncated => Error::Truncated,
-        rsm_av1::Error::Corrupt(m) => Error::Corrupt(m),
-        rsm_av1::Error::Unsupported(m) => Error::Unsupported(m),
-        rsm_av1::Error::TooLarge => Error::TooLarge,
+        sillar_av1::Error::Truncated => Error::Truncated,
+        sillar_av1::Error::Corrupt(m) => Error::Corrupt(m),
+        sillar_av1::Error::Unsupported(m) => Error::Unsupported(m),
+        sillar_av1::Error::TooLarge => Error::TooLarge,
     }
 }
 
@@ -779,18 +779,18 @@ fn info_of(a: &Avif) -> Result<Info, Error> {
 /// Decodificador de AV1: de una imagen del archivo a sus planos.
 pub(crate) type Av1Decoder<'f> = &'f mut dyn FnMut(&Tile, &Limits) -> Result<Planes, Error>;
 
-/// El decodificador de AV1 de `rsm-av1`.
+/// El decodificador de AV1 de `sillar-av1`.
 pub(crate) fn av1(t: &Tile, limits: &Limits) -> Result<Planes, Error> {
     // El tamano de `ispe` se exige al leer la cabecera de trama, antes de reservar: un flujo
     // mayor que lo declarado no llega a decodificarse.
-    let lim = rsm_av1::Limits {
+    let lim = sillar_av1::Limits {
         max_pixels: limits.max_pixels,
         max_dimension: limits.max_dimension,
         max_bytes: limits.max_bytes,
         exact_size: Some((t.width, t.height)),
         threads: crate::decode_threads(),
     };
-    let f = rsm_av1::decode_still(&t.config.obus, &t.data, &lim).map_err(av1_error)?;
+    let f = sillar_av1::decode_still(&t.config.obus, &t.data, &lim).map_err(av1_error)?;
     let cicp = f.color.map(|c| Cicp { primaries: c.primaries.into(), transfer: c.transfer.into(), matrix: c.matrix.into(), full_range: f.full_range });
     Ok(Planes {
         width: f.width,
@@ -862,10 +862,10 @@ fn paint(c: &Coded, limits: &Limits, reserved: u64, av1: Av1Decoder, put: &mut d
         // Antes de decodificar: la imagen y la memoria de trabajo del decodificador (que incluye
         // los planos de salida) caben en lo que queda.
         lim.check(t.width, t.height)?;
-        // Con el formato que dice `av1C`; si el flujo trae otro, `rsm-av1` lo vuelve a mirar con la
+        // Con el formato que dice `av1C`; si el flujo trae otro, `sillar-av1` lo vuelve a mirar con la
         // cabecera de secuencia, tambien antes de reservar.
         let c = &t.config;
-        if rsm_av1::work_bytes(t.width, t.height, c.monochrome, c.sub_x, c.sub_y) > lim.max_bytes {
+        if sillar_av1::work_bytes(t.width, t.height, c.monochrome, c.sub_x, c.sub_y) > lim.max_bytes {
             return Err(Error::TooLarge);
         }
         let p = av1(t, &lim)?;

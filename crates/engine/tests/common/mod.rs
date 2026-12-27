@@ -3,11 +3,11 @@
 
 pub mod player;
 
-use rsm_dom::NodeId;
-use rsm_engine::Page;
-use rsm_engine::host::*;
-use rsm_gfx::{Color, DisplayList, IRect, Item, Paint};
-use rsm_text::FontDb;
+use sillar_dom::NodeId;
+use sillar_engine::Page;
+use sillar_engine::host::*;
+use sillar_gfx::{Color, DisplayList, IRect, Item, Paint};
+use sillar_text::FontDb;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
@@ -101,8 +101,8 @@ pub struct Fake {
     /// navegador.
     pub doc_url: String,
     /// Campos rellenables anunciados y formularios con contrasena enviados.
-    pub autofill: Vec<Option<rsm_engine::autofill::FocusedField>>,
-    pub submitted: Vec<rsm_engine::autofill::Submitted>,
+    pub autofill: Vec<Option<sillar_engine::autofill::FocusedField>>,
+    pub submitted: Vec<sillar_engine::autofill::Submitted>,
     /// Reproductores de los medios de la pagina ([`player`]) y lo que les pidio.
     pub media_calls: Vec<player::Call>,
     /// Listas de `media-src` con las que se abrio cada reproductor (por la URL).
@@ -121,13 +121,13 @@ pub struct Fake {
     /// Pasos de zoom pedidos por Ctrl+rueda.
     pub zooms: Vec<bool>,
     /// Lo pedido de la ventana flotante: (reproductor, que, ancho, alto del video).
-    pub pip: Vec<(u32, rsm_engine::host::PictureInPictureAsk, u32, u32)>,
+    pub pip: Vec<(u32, sillar_engine::host::PictureInPictureAsk, u32, u32)>,
     /// Lo pedido a `BroadcastChannel` y Web Locks.
-    pub coord: Vec<rsm_webapi::CoordOp>,
+    pub coord: Vec<sillar_webapi::CoordOp>,
     /// Peticiones de claves de acceso de la pagina.
-    pub credentials: Vec<rsm_webapi::credentials::CredentialsOp>,
+    pub credentials: Vec<sillar_webapi::credentials::CredentialsOp>,
     /// Lo que hacen los `VideoDecoder` de la pagina, con su numero.
-    pub codecs: Vec<(u32, rsm_webapi::codecs::CodecOp)>,
+    pub codecs: Vec<(u32, sillar_webapi::codecs::CodecOp)>,
 }
 
 impl Fake {
@@ -158,10 +158,10 @@ impl Fake {
 }
 
 impl Host for Fake {
-    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+    fn codec_send(&mut self, decoder: u32, op: sillar_webapi::codecs::CodecOp) {
         self.codecs.push((decoder, op));
     }
-    fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    fn credentials_send(&mut self, op: sillar_webapi::credentials::CredentialsOp) {
         self.credentials.push(op);
     }
     fn fullscreen(&mut self, id: u32, on: bool) {
@@ -173,7 +173,7 @@ impl Host for Fake {
     fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool) {
         self.pointer_lock.push((id, on, unadjusted));
     }
-    fn picture_in_picture(&mut self, player: u32, ask: rsm_engine::host::PictureInPictureAsk, width: u32, height: u32) {
+    fn picture_in_picture(&mut self, player: u32, ask: sillar_engine::host::PictureInPictureAsk, width: u32, height: u32) {
         self.pip.push((player, ask, width, height));
     }
     fn media_open(&mut self, player: u32, url: &str, cors: MediaCors, _mime: &str) {
@@ -186,7 +186,7 @@ impl Host for Fake {
         cors: MediaCors,
         mime: &str,
         csp: Vec<Vec<String>>,
-        _blob: Option<(String, rsm_webapi::BlobBytes)>,
+        _blob: Option<(String, sillar_webapi::BlobBytes)>,
         _audio: bool,
     ) {
         self.media_csp.push((url.into(), csp));
@@ -201,7 +201,7 @@ impl Host for Fake {
     fn media_source(&mut self, player: u32, request: MseRequest) {
         self.media_calls.push(player::Call::Source { player, request });
     }
-    fn media_command(&mut self, player: u32, command: rsm_media::element::Command) {
+    fn media_command(&mut self, player: u32, command: sillar_media::element::Command) {
         self.media_calls.push(player::Call::Command { player, command });
     }
     fn media_close(&mut self, player: u32) {
@@ -239,7 +239,7 @@ impl Host for Fake {
     fn ws_abort(&mut self, socket: u32) {
         self.sockets.push(WsCall::Abort { socket });
     }
-    fn coord_send(&mut self, _ctx: u32, op: rsm_webapi::CoordOp) {
+    fn coord_send(&mut self, _ctx: u32, op: sillar_webapi::CoordOp) {
         self.coord.push(op);
     }
     fn set_title(&mut self, title: &str) {
@@ -282,7 +282,7 @@ impl Host for Fake {
     fn clipboard_read(&mut self, request: u32, image: bool) {
         self.clipboard_reads.push((request, image));
     }
-    fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate) {
+    fn same_document_navigation(&mut self, update: &sillar_webapi::HistoryUpdate) {
         self.same_document.push(update.url.clone());
         let hash = update.url.find('#').map_or("", |i| &update.url[i..]);
         self.entry_log.push(if update.replace { format!("={hash}") } else { format!("+{hash}") });
@@ -297,7 +297,7 @@ impl Host for Fake {
         self.frames += 1;
     }
     fn digest(&mut self, alg: HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use rsm_sys::crypto::HashAlg as H;
+        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
             HashAlg::Sha256 => H::Sha256,
             HashAlg::Sha384 => H::Sha384,
@@ -339,10 +339,10 @@ impl Host for Fake {
     fn navigate_frame(&mut self, window: Option<WindowRef>, name: &str, req: NavigationRequest) {
         self.frame_navigations.push((window, name.into(), req));
     }
-    fn autofill_focus(&mut self, field: Option<rsm_engine::autofill::FocusedField>) {
+    fn autofill_focus(&mut self, field: Option<sillar_engine::autofill::FocusedField>) {
         self.autofill.push(field);
     }
-    fn form_submitted(&mut self, form: rsm_engine::autofill::Submitted) {
+    fn form_submitted(&mut self, form: sillar_engine::autofill::Submitted) {
         self.submitted.push(form);
     }
 }
@@ -356,9 +356,9 @@ pub struct Services {
     pub answers: VecDeque<Option<String>>,
     /// Lo que se contesta a cada `window.print()` (sin respuesta, no se atiende) y lo que entrego,
     /// con su titulo.
-    pub print_answers: VecDeque<Option<rsm_engine::PrintSetup>>,
-    print_setup: Option<rsm_engine::PrintSetup>,
-    pub printed: Vec<(Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>, String)>,
+    pub print_answers: VecDeque<Option<sillar_engine::PrintSetup>>,
+    print_setup: Option<sillar_engine::PrintSetup>,
+    pub printed: Vec<(Result<Vec<sillar_engine::PrintedPage>, sillar_engine::PrintError>, String)>,
     pub local: BTreeMap<String, String>,
     pub session: BTreeMap<String, String>,
     pub cookies: Vec<String>,
@@ -374,18 +374,18 @@ pub struct Services {
     pub sync: Option<SyncFetch>,
 }
 
-pub type SyncFetch = Box<dyn FnMut(FetchRequest, Vec<Vec<String>>) -> rsm_webapi::BlockingResponse>;
+pub type SyncFetch = Box<dyn FnMut(FetchRequest, Vec<Vec<String>>) -> sillar_webapi::BlockingResponse>;
 
 /// El arnes de WPT pide resumenes de verdad (hashes de CSP y `integrity`); a las demas pruebas les
 /// basta uno de mentira, con el que comprueban que se compara.
 pub static REAL_DIGEST: AtomicBool = AtomicBool::new(false);
 
-fn test_digest(alg: rsm_sys::crypto::HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-    if REAL_DIGEST.load(Ordering::Relaxed) { rsm_sys::crypto::hash(alg, data).ok() } else { Some(vec![data.len() as u8; 4]) }
+fn test_digest(alg: sillar_sys::crypto::HashAlg, data: &[u8]) -> Option<Vec<u8>> {
+    if REAL_DIGEST.load(Ordering::Relaxed) { sillar_sys::crypto::hash(alg, data).ok() } else { Some(vec![data.len() as u8; 4]) }
 }
 
 fn script_digest(alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-    use rsm_sys::crypto::HashAlg as H;
+    use sillar_sys::crypto::HashAlg as H;
     let alg = match alg {
         DigestAlg::Sha1 => H::Sha1,
         DigestAlg::Sha256 => H::Sha256,
@@ -400,16 +400,16 @@ pub struct TestCrypto;
 
 /// WebGL de los workers en las pruebas: cada contexto con su propio ejecutor WARP.
 pub struct TestGl;
-impl rsm_engine::host::ThreadWebGl for TestGl {
-    fn backend(&self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
-        let mut server = rsm_webgl_gpu::Server::warp();
-        Some(Box::new(rsm_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
+impl sillar_engine::host::ThreadWebGl for TestGl {
+    fn backend(&self) -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
+        let mut server = sillar_webgl_gpu::Server::warp();
+        Some(Box::new(sillar_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
     }
     fn webgl2_enabled(&self) -> bool {
         true
     }
 }
-impl rsm_engine::host::ThreadCrypto for TestCrypto {
+impl sillar_engine::host::ThreadCrypto for TestCrypto {
     fn random_bytes(&self, out: &mut [u8]) {
         test_random(out, 17, 3);
     }
@@ -419,7 +419,13 @@ impl rsm_engine::host::ThreadCrypto for TestCrypto {
 }
 
 impl ScriptServices for Services {
-    fn fetch_blocking(&mut self, request: FetchRequest, csp_src: Vec<Vec<String>>, _: std::time::Duration, _: usize) -> Option<rsm_webapi::BlockingResponse> {
+    fn fetch_blocking(
+        &mut self,
+        request: FetchRequest,
+        csp_src: Vec<Vec<String>>,
+        _: std::time::Duration,
+        _: usize,
+    ) -> Option<sillar_webapi::BlockingResponse> {
         self.sync.as_mut().map(|answer| answer(request, csp_src))
     }
     fn passkeys(&mut self) -> bool {
@@ -447,27 +453,27 @@ impl ScriptServices for Services {
         self.print_setup = answer;
         Some(answer.is_some())
     }
-    fn print_setup(&mut self) -> Option<rsm_engine::PrintSetup> {
+    fn print_setup(&mut self) -> Option<sillar_engine::PrintSetup> {
         self.print_setup.take()
     }
-    fn printed(&mut self, pages: Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>>, title: &str) {
-        self.printed.push((pages.unwrap_or(Err(rsm_engine::PrintError::Unavailable)), title.into()));
+    fn printed(&mut self, pages: Option<Result<Vec<sillar_engine::PrintedPage>, sillar_engine::PrintError>>, title: &str) {
+        self.printed.push((pages.unwrap_or(Err(sillar_engine::PrintError::Unavailable)), title.into()));
     }
-    fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
+    fn webgl_backend(&mut self) -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
         if !self.webgl {
             return None;
         }
-        let mut server = rsm_webgl_gpu::Server::warp();
-        Some(Box::new(rsm_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
+        let mut server = sillar_webgl_gpu::Server::warp();
+        Some(Box::new(sillar_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
     }
     fn webgl2_enabled(&mut self) -> bool {
         self.webgl
     }
-    fn thread_crypto(&mut self) -> Option<std::sync::Arc<dyn rsm_engine::host::ThreadCrypto>> {
+    fn thread_crypto(&mut self) -> Option<std::sync::Arc<dyn sillar_engine::host::ThreadCrypto>> {
         Some(std::sync::Arc::new(TestCrypto))
     }
-    fn thread_webgl(&mut self) -> Option<std::sync::Arc<dyn rsm_engine::host::ThreadWebGl>> {
-        self.webgl.then(|| std::sync::Arc::new(TestGl) as std::sync::Arc<dyn rsm_engine::host::ThreadWebGl>)
+    fn thread_webgl(&mut self) -> Option<std::sync::Arc<dyn sillar_engine::host::ThreadWebGl>> {
+        self.webgl.then(|| std::sync::Arc::new(TestGl) as std::sync::Arc<dyn sillar_engine::host::ThreadWebGl>)
     }
     fn random_bytes(&mut self, out: &mut [u8]) {
         test_random(out, 31, 7);
@@ -612,7 +618,7 @@ impl Test {
             // ponen el suyo. El plazo cuenta CPU del hilo, no reloj de pared (RULES, regla 9).
             task_time: Duration::from_secs(120),
             // Como en el renderer: el presupuesto cuenta CPU del hilo (regla 9).
-            budget_clock: Some(|| rsm_sys::process::current_thread_cpu_time().ok()),
+            budget_clock: Some(|| sillar_sys::process::current_thread_cpu_time().ok()),
             time_origin_ms: 1_700_000_000_000.0,
             navigation: Default::default(),
             cross_origin_isolated: false,
@@ -719,8 +725,8 @@ impl Test {
             // Como el navegador: una redireccion se comprueba con las listas de la CSP de la
             // peticion antes de seguirla; negada, `fetch_blocked` con el origen y fallo.
             if let (Some(t), Some(lists)) = (&to, self.host.csp_src.get(&id).filter(|_| !self.host.no_browser_csp))
-                && let (Ok(t), Ok(doc)) = (rsm_url::Url::parse(t), rsm_url::Url::parse(&self.host.doc_url))
-                && !rsm_webapi::csp_redirect_allowed(lists, &t, &doc)
+                && let (Ok(t), Ok(doc)) = (sillar_url::Url::parse(t), sillar_url::Url::parse(&self.host.doc_url))
+                && !sillar_webapi::csp_redirect_allowed(lists, &t, &doc)
             {
                 self.page.fetch_blocked(&mut self.host, id, &t.origin().serialize());
                 self.page.fetch_end(&mut self.host, id, false);
@@ -740,7 +746,7 @@ impl Test {
                     let next_hop_protocol = if tao { "http/1.1".into() } else { String::new() };
                     self.page.resource_timing(
                         id,
-                        rsm_webapi::ResourceTiming { marks, next_hop_protocol, from_cache: false, timing_allow_passed: tao, ..Default::default() },
+                        sillar_webapi::ResourceTiming { marks, next_hop_protocol, from_cache: false, timing_allow_passed: tao, ..Default::default() },
                     );
                     // Como el navegador: una respuesta opaca no deja ver su URL ni si se redirigio.
                     if h.opaque {
@@ -752,7 +758,7 @@ impl Test {
                         self.page.fetch_data(&mut self.host, id, c);
                     }
                     let size = if tao { body.len() as u64 } else { 0 };
-                    let b = rsm_webapi::BodyTiming {
+                    let b = sillar_webapi::BodyTiming {
                         response_end: 0.6,
                         transfer_size: if tao { size + 300 } else { 0 },
                         encoded_body_size: size,
@@ -907,7 +913,7 @@ pub fn has_fill(list: &DisplayList, c: Color) -> bool {
 }
 
 /// Rectangulos rellenos con un color.
-pub fn fills(list: &DisplayList, c: Color) -> Vec<rsm_gfx::Rect> {
+pub fn fills(list: &DisplayList, c: Color) -> Vec<sillar_gfx::Rect> {
     list.items
         .iter()
         .filter_map(|i| match i {
@@ -927,7 +933,7 @@ pub fn images(list: &DisplayList) -> usize {
 
 /// Rasteriza una lista para comprobar pixeles (BGRA).
 pub fn raster(list: &DisplayList, w: u32, h: u32) -> Vec<u8> {
-    let r = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads: 1, ..Default::default() }, 4 << 20, 1 << 20);
+    let r = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads: 1, ..Default::default() }, 4 << 20, 1 << 20);
     let mut px = vec![0u8; (w * h * 4) as usize];
     r.render(list, &mut px, w, h, w as usize * 4, &[]);
     px
@@ -941,7 +947,7 @@ pub fn pixel(px: &[u8], w: u32, x: u32, y: u32) -> (u8, u8, u8) {
 /// PNG de un solo color, para las pruebas de imagenes.
 pub fn png(w: u32, h: u32, rgba: [u8; 4]) -> Vec<u8> {
     let px: Vec<u8> = std::iter::repeat_n(rgba, (w * h) as usize).flatten().collect();
-    rsm_image::encode_png(w, h, &px, rsm_image::PixelFormat::Straight).unwrap()
+    sillar_image::encode_png(w, h, &px, sillar_image::PixelFormat::Straight).unwrap()
 }
 
 /// Bytes "aleatorios" de las pruebas: los de siempre (`i * mul + add`) mezclados con un contador

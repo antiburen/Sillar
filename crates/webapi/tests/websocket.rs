@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 fn ids(sh: &Shared) -> Vec<String> {
     sh.ws.borrow().clone()
@@ -185,11 +185,11 @@ fn host_without_network_fails_the_connection() {
             out.fill(1);
         }
     }
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str("<!DOCTYPE html><html><body></body></html>");
     parser.finish();
     let mut w = Window::with_parser(Box::new(NoNet), WindowOptions { url: "https://example.test/".into(), ..Default::default() }, parser).expect("ventana");
-    while !matches!(w.parser().expect("parser").run(), rsm_html::ParseEvent::Done) {}
+    while !matches!(w.parser().expect("parser").run(), sillar_html::ParseEvent::Done) {}
     w.finish_parsing();
     js(
         &mut w,

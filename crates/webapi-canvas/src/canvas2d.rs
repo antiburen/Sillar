@@ -29,7 +29,7 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::style::*;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -136,7 +136,7 @@ impl Default for St {
 }
 
 /// Contexto 2D de un lienzo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Ctx2D {
     surface: Rc<RefCell<Surface>>,
     st: St,
@@ -149,7 +149,7 @@ pub struct Ctx2D {
     offscreen: bool,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct PatternData {
     spec: Arc<PatternSpec>,
     clean: bool,
@@ -1041,7 +1041,7 @@ fn put_image_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     // argumentos, como pide el estandar.
     const NOT_AN_IMAGE: &str = "Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.";
     let image = call.arg(0);
-    let owner = &*rsm_webapi_core::blank::holder(cx, rt, image);
+    let owner = &*sillar_webapi_core::blank::holder(cx, rt, image);
     let size = owner.obj_data(rt, image).and_then(|d| match owner.s.borrow().objs.get(d) {
         Some(&ObjData::ImageData(w, h)) => Some((w, h)),
         _ => None,
@@ -1219,7 +1219,7 @@ fn hand_off(cx: &Cx, rt: &mut Runtime, work: CanvasWork, wait: Wait) -> Res<Opti
 }
 
 /// Llega lo que otro hilo hizo para `id` (`Host::offload`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, done: CanvasDone) -> Res<()> {
     let wait = with_waits(cx, rt, |w| w.list.iter().position(|x| x.0 == id).map(|i| w.list.remove(i).1))?;
     match wait.flatten() {
@@ -1725,7 +1725,7 @@ fn create_image_bitmap_inner(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<
         }
     } else if let Some(b) = crate::data::blob_of(cx, rt, src) {
         // Un archivo elegido se lee aqui.
-        let Some(bytes) = rsm_webapi_core::files::read_now(cx, &b.bytes) else { return Err(undecodable(cx, rt)) };
+        let Some(bytes) = sillar_webapi_core::files::read_now(cx, &b.bytes) else { return Err(undecodable(cx, rt)) };
         let decoded = match crate::worker::thread_services(cx) {
             Some(s) => s.decode_image(&bytes),
             // En la pagina se decodifica despues. Con opciones que no valen, se mira antes
@@ -2494,7 +2494,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 
 /// Metodos del elemento, `createImageBitmap` y ayudantes JS.
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let h = rt.eval_internal(IMAGE_DATA_JS, "rsm:canvas").map_err(|e| cx.jerr(e))?;
+    let h = rt.eval_internal(IMAGE_DATA_JS, "sillar:canvas").map_err(|e| cx.jerr(e))?;
     for name in ["u8c", "u8cLen", "isU8c"] {
         let v = get(cx, rt, h, name)?;
         cx.set_misc(rt, name, v);

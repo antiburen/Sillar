@@ -20,7 +20,7 @@ pub enum Condition<F> {
 impl<F> Condition<F> {
     /// Lee una condicion completa. `leaf` interpreta el contenido de un parentesis que no
     /// sea otra condicion; `function` las funciones (`selector()`, `style()`...).
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn parse(p: &mut Parser, leaf: &mut dyn FnMut(&mut Parser) -> Option<F>, function: &mut dyn FnMut(&str, &mut Parser) -> Option<F>) -> Option<Self> {
         if p.keyword("not") {
             return Some(Self::Not(Self::in_parens(p, leaf, function)?.into()));
@@ -67,7 +67,7 @@ impl<F> Condition<F> {
         })
     }
 
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn eval(&self, feature: &dyn Fn(&F) -> Option<bool>) -> Option<bool> {
         match self {
             Self::Feature(f) => feature(f),
@@ -516,7 +516,7 @@ pub struct ContainerCondition {
 }
 
 impl ContainerCondition {
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn parse(p: &mut Parser) -> Option<Self> {
         let cx = Ctx::parse_time(false, None);
         let condition = Self::parse_with(p, &cx)?;
@@ -538,13 +538,13 @@ impl ContainerCondition {
     }
 
     /// Si hay que evaluarla con [`Self::matches_in`].
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn is_relative(&self) -> bool {
         self.relative
     }
 
     /// Como [`Self::matches`], con las unidades resueltas contra el contenedor, `element`.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn matches_in(&self, element: &ElementCx, width: Option<f32>, height: Option<f32>, vertical: bool) -> bool {
         let src = crate::token::preprocess(&self.text);
         let toks = crate::token::tokenize(&src);
@@ -562,7 +562,7 @@ impl ContainerCondition {
     }
 
     /// Evalua contra un contenedor de tamano conocido en los ejes indicados.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn matches(&self, width: Option<f32>, height: Option<f32>, vertical: bool) -> bool {
         let (inline, block) = if vertical { (height, width) } else { (width, height) };
         let num = |v: Option<f32>| v.map(FeatureValue::Number);

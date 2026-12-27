@@ -1,8 +1,8 @@
-# rsm-temporal
+# sillar-temporal
 
 The logic of `Temporal` (TC39): ISO 8601 / RFC 9557 parsing and formatting, exact 128-bit nanosecond
 arithmetic, rounding, durations, time zones given as transition tables, the arithmetic calendars and
-the classes and members the script sees. It knows nothing about the engine: `rsm-js` implements the
+the classes and members the script sees. It knows nothing about the engine: `sillar-js` implements the
 `Host` trait and installs the members.
 
 ## Allowed dependencies
@@ -25,8 +25,8 @@ need astronomical data or tables that are not included: `RangeError`.
 - No floating point where the specification asks for exact mathematics; no panics on any input.
 
 ## How to test
-`cargo test -p rsm-temporal`; the conformance suite is test262 (`test/built-ins/Temporal`,
-`test/intl402/Temporal`) through the `test262` example of `rsm-js`.
+`cargo test -p sillar-temporal`; the conformance suite is test262 (`test/built-ins/Temporal`,
+`test/intl402/Temporal`) through the `test262` example of `sillar-js`.
 
 ## Key files
 `src/api/` (what the script calls), `src/calendar.rs`, `src/diff.rs`, `src/zone.rs`, `src/parse.rs`.

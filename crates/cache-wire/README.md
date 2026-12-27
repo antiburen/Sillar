@@ -1,11 +1,11 @@
-# rsm-cache-wire
+# sillar-cache-wire
 
-Shared format of the Cache Storage messages between the renderer (`rsm-webapi-cache`) and the browser (`rsm-cache`):
-`rsm_idb::tlv` lists with an operation code (`Call`) and its response (`Reply`). It has no engine and no disk: it exists
-so that the renderer does not link the browser's engine (`prohibido rsm-renderer rsm-cache` in `pruebas/capas.txt`).
+Shared format of the Cache Storage messages between the renderer (`sillar-webapi-cache`) and the browser (`sillar-cache`):
+`sillar_idb::tlv` lists with an operation code (`Call`) and its response (`Reply`). It has no engine and no disk: it exists
+so that the renderer does not link the browser's engine (`prohibido sillar-renderer sillar-cache` in `pruebas/capas.txt`).
 
 ## Allowed dependencies
-`rsm-idb` (only for `tlv`; see `docs/CRATE-SPLIT.md`).
+`sillar-idb` (only for `tlv`; see `docs/CRATE-SPLIT.md`).
 
 ## Public interface
 - `Call` (renderer requests) and `Reply`/`Outcome` (browser responses), with `encode` and `decode`.
@@ -20,7 +20,7 @@ so that the renderer does not link the browser's engine (`prohibido rsm-renderer
 - Nothing allocates memory based on a declared size: sizes are those of the data actually present.
 
 ## How to test
-`cargo test -p rsm-cache-wire` (round trips, malformed messages and random bytes).
+`cargo test -p sillar-cache-wire` (round trips, malformed messages and random bytes).
 
 ## Key files
 `src/lib.rs`.

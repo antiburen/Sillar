@@ -2,8 +2,8 @@
 //! (mostrar, descargar o cancelar), clasificacion de lo escrito en el omnibox y errores.
 
 use crate::inbox::Inbox;
-use rsm_net::{CertErrorKind, CertificateInfo, Event, Fetch, NetError, ResponseHead};
-use rsm_url::Url;
+use sillar_net::{CertErrorKind, CertificateInfo, Event, Fetch, NetError, ResponseHead};
+use sillar_url::Url;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,7 +29,7 @@ pub enum AppMsg {
     NavDone {
         tab: u64,
         nav: u64,
-        timing: rsm_net::BodyTiming,
+        timing: sillar_net::BodyTiming,
     },
     NavError {
         tab: u64,
@@ -62,7 +62,7 @@ pub type InFlight = Arc<AtomicUsize>;
 /// Lanza el hilo que bombea una navegacion.
 pub fn spawn(fetch: Fetch, inbox: Arc<Inbox<AppMsg>>, in_flight: InFlight, tab: u64, nav: u64) -> mpsc::Sender<Decision> {
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("rsm-nav".into()).stack_size(256 << 10).spawn(move || run(fetch, inbox, in_flight, rx, tab, nav));
+    let _ = std::thread::Builder::new().name("sillar-nav".into()).stack_size(256 << 10).spawn(move || run(fetch, inbox, in_flight, rx, tab, nav));
     tx
 }
 
@@ -139,7 +139,7 @@ pub fn spawn_resume(fetch: Fetch, inbox: Arc<Inbox<AppMsg>>, id: u64, path: Path
             }
         }
     };
-    let _ = std::thread::Builder::new().name("rsm-descarga".into()).stack_size(256 << 10).spawn(run);
+    let _ = std::thread::Builder::new().name("sillar-descarga".into()).stack_size(256 << 10).spawn(run);
 }
 
 /// Elige el nombre de una descarga en `dir` y lo reserva ya, creando su archivo temporal de forma
@@ -259,7 +259,7 @@ pub enum Input {
     Search(String),
 }
 
-const KNOWN_SCHEMES: &[&str] = &["http", "https", "file", "data", "rsm"];
+const KNOWN_SCHEMES: &[&str] = &["http", "https", "file", "data", "sillar"];
 
 /// Clasifica lo escrito como URL o busqueda (sin salir de la maquina).
 pub fn classify(text: &str) -> Option<Input> {
@@ -271,7 +271,7 @@ pub fn classify(text: &str) -> Option<Input> {
         return Some(Input::Search(q.trim().to_string()));
     }
     if let Ok(u) = Url::parse(t)
-        && (KNOWN_SCHEMES.contains(&u.scheme()) || rsm_host::Inherited::is_blank(&u))
+        && (KNOWN_SCHEMES.contains(&u.scheme()) || sillar_host::Inherited::is_blank(&u))
         && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))
     {
         return Some(Input::Url(u));
@@ -369,7 +369,7 @@ mod tests {
     /// apareciera entre medias quedaba sustituido. Ahora nunca se sustituye: se toma otro nombre.
     #[test]
     fn finished_download_never_replaces_a_file() {
-        let dir = std::env::temp_dir().join(format!("rsmium-final-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-final-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.txt");
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn download_names_are_reserved_atomically() {
-        let dir = std::env::temp_dir().join(format!("rsmium-reserva-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-reserva-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = reserve_download_path(&dir, "archivo.bin").unwrap();
@@ -477,17 +477,17 @@ mod tests {
     fn interrupted_download_resumes_with_a_range() {
         let body: Vec<u8> = (0..100u8).collect();
         let port = flaky_server(body.clone());
-        let dir = std::env::temp_dir().join(format!("rsm-reanudar-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-reanudar-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("datos.bin");
         let part = crate::downloads::partial(&path);
-        let client = rsm_net::Client::new(rsm_net::Config::default()).unwrap();
+        let client = sillar_net::Client::new(sillar_net::Config::default()).unwrap();
         let inbox: Arc<Inbox<AppMsg>> = Inbox::new(Arc::new(|| {}));
         let url = Url::parse(&format!("http://127.0.0.1:{port}/datos.bin")).unwrap();
 
         // Primer intento: la conexion se corta y el temporal se conserva.
-        let mut fetch = client.fetch(rsm_net::Request::get(url.clone()));
+        let mut fetch = client.fetch(sillar_net::Request::get(url.clone()));
         assert!(matches!(fetch.recv(), Some(Event::Head(_))));
         write_download(fetch, &inbox, 1, &path, 0);
         let (result, partial) = done(&inbox);
@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(std::fs::read(&part).unwrap(), &body[..40]);
 
         // Reanudacion desde el byte 40.
-        let fetch = client.fetch(rsm_net::Request::get(url).with_range(40, None, Some("\"v1\"")));
+        let fetch = client.fetch(sillar_net::Request::get(url).with_range(40, None, Some("\"v1\"")));
         spawn_resume(fetch, inbox.clone(), 1, path.clone(), 40);
         let (result, partial) = done(&inbox);
         assert_eq!(result.unwrap(), path);
@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(url("https://example.org/a b"), Some("https://example.org/a%20b".into()));
         assert_eq!(url("localhost:8080/x"), Some("http://localhost:8080/x".into()));
         assert_eq!(url("127.0.0.1"), Some("http://127.0.0.1/".into()));
-        assert_eq!(url("rsm://ajustes"), Some("rsm://ajustes".into()));
+        assert_eq!(url("sillar://ajustes"), Some("sillar://ajustes".into()));
         assert!(url("rust lang").is_none());
         assert!(url("rust").is_none());
         assert!(url("hola.").is_none());

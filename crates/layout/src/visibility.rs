@@ -13,9 +13,9 @@ use crate::fragment::frag_flag;
 use crate::geom::{Affine, Rect};
 use crate::paint::{PaintItem, PaintKind, clip_rect, effects, local_matrix};
 use crate::tree::NONE;
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_dom::NodeId;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_dom::NodeId;
 use std::collections::HashMap;
 
 /// Lado de cada casilla del indice de lo pintado.

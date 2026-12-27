@@ -2,7 +2,7 @@
 //! en hilos de 2 MiB) y sin gastar memoria dictada por la entrada.
 #![forbid(unsafe_code)]
 
-use rsm_webgl::glsl::{Options, Stage, compile, hlsl, link};
+use sillar_webgl::glsl::{Options, Stage, compile, hlsl, link};
 use std::rc::Rc;
 
 fn try_all(src: &str) {
@@ -101,7 +101,7 @@ fn mutations() {
 /// flujo y fotograma del proceso de GPU) solo las crea el navegador.
 #[test]
 fn video_requests_round_trip_and_only_the_browser_resolves() {
-    use rsm_webgl::gl::remote::Request;
+    use sillar_webgl::gl::remote::Request;
     let all = [
         Request::VideoTexture { player: 3, target: 0x0DE1, level: 0, flip: true },
         Request::VideoPixels { player: 3 },
@@ -123,7 +123,7 @@ fn video_requests_round_trip_and_only_the_browser_resolves() {
 /// estan mal formadas.
 #[test]
 fn snapshot_requests_round_trip() {
-    use rsm_webgl::gl::remote::Request;
+    use sillar_webgl::gl::remote::Request;
     for r in [Request::Snapshot, Request::Shown { y: 7, h: 300 }, Request::Release] {
         assert_eq!(Request::decode(&r.encode()).unwrap(), r);
         assert!(r.from_renderer());

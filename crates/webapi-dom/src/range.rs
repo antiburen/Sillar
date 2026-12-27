@@ -1,17 +1,17 @@
 //! La API de `Range` y `Selection` para los scripts (`StaticRange` incluido). El estado, su ajuste en cada mutacion y
-//! la seleccion que mueve el integrador se quedan en `rsm_webapi_core::range`.
+//! la seleccion que mueve el integrador se quedan en `sillar_webapi_core::range`.
 
 use crate::foreign::{is_elsewhere, node_home};
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::blank::{Holder, holder};
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::{self, child_count, index_of, is_inclusive_ancestor, node_length, root_of};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::node::{arg_node, arg_node_moving};
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::range::*;
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::blank::{Holder, holder};
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::{self, child_count, index_of, is_inclusive_ancestor, node_length, root_of};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::node::{arg_node, arg_node_moving};
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::range::*;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -287,7 +287,7 @@ fn insert_node(cx: &Cx, rt: &mut Runtime, range: Value, node: NodeId) -> Res<()>
     let (sn, so) = r.start;
     let (is_text, parent, mut reference) = insert_site(cx, rt, &r, node)?;
     if is_text {
-        reference = Some(rsm_webapi_core::node::split_text(cx, rt, sn, so)?);
+        reference = Some(sillar_webapi_core::node::split_text(cx, rt, sn, so)?);
     }
     if reference == Some(node) {
         reference = cx.doc().get(node).and_then(|x| x.next_sibling());
@@ -364,7 +364,7 @@ fn arg_range(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(u64, RangeData)> {
 }
 
 /// `AbstractRange`, `NodeRange`, `Range`, `StaticRange` y `Selection`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let abs = Cls::new(cx, "AbstractRange")
         .getter("startOffset", range_getter(1))
@@ -412,7 +412,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 let p = rt.get_property(nt, "prototype").map_err(|e| cx.jerr(e))?;
                 if p.is_object() {
                     let f = cx.misc(rt, "setProto");
-                    rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &[v, p])?;
+                    sillar_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &[v, p])?;
                 }
             }
             Ok(v)
@@ -624,7 +624,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("createContextualFragment", 1, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
-            let markup = rsm_webapi_core::csp::trusted_text(cx, rt, call.arg(0), rsm_webapi_core::csp::Trusted::Html, "Range createContextualFragment")?;
+            let markup = sillar_webapi_core::csp::trusted_text(cx, rt, call.arg(0), sillar_webapi_core::csp::Trusted::Html, "Range createContextualFragment")?;
             let ctx = {
                 let d = cx.doc();
                 let n = r.start.0;
@@ -633,14 +633,14 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let ctx = match ctx {
                 Some(c) => c,
                 None => {
-                    let b = domcore::create_element(cx, rt, rsm_dom::Namespace::Html, "body")?;
+                    let b = domcore::create_element(cx, rt, sillar_dom::Namespace::Html, "body")?;
                     cx.s.borrow_mut().pending_free.push(b);
                     b
                 }
             };
-            let frag = rsm_webapi_core::element::parse_fragment(cx, rt, ctx, &markup)?;
+            let frag = sillar_webapi_core::element::parse_fragment(cx, rt, ctx, &markup)?;
             let parsed = cx.doc().children(frag).collect();
-            rsm_webapi_core::custom::upgrade_parsed(cx, rt, r.start.0, parsed);
+            sillar_webapi_core::custom::upgrade_parsed(cx, rt, r.start.0, parsed);
             // Aqui los scripts si se pueden ejecutar al insertarse.
             {
                 let d = cx.doc();
@@ -656,15 +656,15 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("getClientRects", 0, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
             let rects = cx.with_host(|h, d| h.range_rects(d, r.start, r.end));
-            rsm_webapi_core::geometry::rect_list(cx, rt, &rects)
+            sillar_webapi_core::geometry::rect_list(cx, rt, &rects)
         })
         .method("getBoundingClientRect", 0, |cx, rt, call| {
             let (_, r) = this_range(cx, rt, call)?;
             let rects = cx.with_host(|h, d| h.range_rects(d, r.start, r.end));
-            rsm_webapi_core::geometry::dom_rect(cx, rt, rsm_webapi_core::geometry::union(&rects))
+            sillar_webapi_core::geometry::dom_rect(cx, rt, sillar_webapi_core::geometry::union(&rects))
         })
         .obj(rt, reg);
-    rsm_webapi_core::classes::constants(rt, range, &[("START_TO_START", 0), ("START_TO_END", 1), ("END_TO_END", 2), ("END_TO_START", 3)])?;
+    sillar_webapi_core::classes::constants(rt, range, &[("START_TO_START", 0), ("START_TO_END", 1), ("END_TO_END", 2), ("END_TO_START", 3)])?;
     register_selection(cx, rt, reg)
 }
 
@@ -681,9 +681,9 @@ fn set_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res<()> {
     store_selection_range(cx, rt, r)?;
     // Como Chrome, una seleccion puesta por un script dentro de un editable le da el foco.
     let Some((_, _, r)) = selection_range(cx, rt)? else { return Ok(()) };
-    let host = rsm_webapi_core::elements::editing_host_of(&cx.doc(), r.start.0);
+    let host = sillar_webapi_core::elements::editing_host_of(&cx.doc(), r.start.0);
     match host {
-        Some(h) if cx.page.borrow().focused != Some(h) => rsm_webapi_core::focus::set_focus(cx, rt, Some(h), false),
+        Some(h) if cx.page.borrow().focused != Some(h) => sillar_webapi_core::focus::set_focus(cx, rt, Some(h), false),
         _ => Ok(()),
     }
 }
@@ -727,7 +727,7 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         set_selection_range(cx, rt, Some(r))?;
         UNDEF
     };
-    (rsm_webapi_core::areas::areas().dom_members)("Selection", Cls::new(cx, "Selection"))
+    (sillar_webapi_core::areas::areas().dom_members)("Selection", Cls::new(cx, "Selection"))
         .getter("anchorNode", point(0))
         .getter("anchorOffset", point(1))
         .getter("focusNode", point(2))
@@ -870,8 +870,8 @@ fn register_selection(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("deleteFromDocument", 0, |cx, rt, _| {
             if let Some((v, _, _)) = selection_range(cx, rt)? {
-                let f = rsm_webapi_core::bind::get(cx, rt, v, "deleteContents")?;
-                rsm_webapi_core::bind::call(cx, rt, f, v, &[])?;
+                let f = sillar_webapi_core::bind::get(cx, rt, v, "deleteContents")?;
+                sillar_webapi_core::bind::call(cx, rt, f, v, &[])?;
             }
             UNDEF
         })

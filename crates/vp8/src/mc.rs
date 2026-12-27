@@ -1,6 +1,6 @@
 //! Prediccion desde un fotograma anterior (RFC 6386, secciones 18.1 a 18.3).
 
-use rsm_arch::simd::Ssse3;
+use sillar_arch::simd::Ssse3;
 
 use crate::frame::{BORDER, Plane};
 use crate::mc_simd;

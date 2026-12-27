@@ -1,18 +1,18 @@
 //! Claves de proceso de los documentos de nivel superior y de los de un grupo aislado. Que
-//! documento esta en un grupo y por que, en [`rsm_net::isolation`] y en `docs/ARCHITECTURE.md`
+//! documento esta en un grupo y por que, en [`sillar_net::isolation`] y en `docs/ARCHITECTURE.md`
 //! (Aislamiento de origen cruzado).
 
 use super::{Processes, SiteKey};
-use rsm_protocol::{PageId, sandbox};
-use rsm_url::{Origin, Url};
+use sillar_protocol::{PageId, sandbox};
+use sillar_url::{Origin, Url};
 
-pub use rsm_net::isolation::Isolation;
+pub use sillar_net::isolation::Isolation;
 
 impl SiteKey {
     /// Clave de un documento de nivel superior: la de su sitio o, si abre un grupo aislado, otra;
     /// aparte si su CSP lo deja sin su origen. Lo que le imponga ademas su pestana lo pone
     /// [`crate::Processes::tab_document_key`].
-    pub fn for_document(url: &Url, headers: &rsm_net::Headers, incognito: bool) -> SiteKey {
+    pub fn for_document(url: &Url, headers: &sillar_net::Headers, incognito: bool) -> SiteKey {
         let k = SiteKey::for_url(url, incognito);
         let mut k = if Isolation::opens_cluster(url, headers) { k.isolate(&url.origin(), None) } else { k };
         let csp = crate::csp::document_headers(headers.get_all("content-security-policy"));

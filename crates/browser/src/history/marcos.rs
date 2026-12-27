@@ -10,10 +10,10 @@ use super::{Entries, EntryState, MAX_VIEW};
 use crate::app::App;
 use crate::app::tab::{Entry, Tab};
 use crate::host::{Processes, Traversal};
-use rsm_host::frame_entries::Place;
-use rsm_host::{FrameChange, FrameShown, FrameSource};
-use rsm_protocol::{Bytes, DocumentId, FrameId, HistoryItem, HistoryView, PageId};
-use rsm_url::Url;
+use sillar_host::frame_entries::Place;
+use sillar_host::{FrameChange, FrameShown, FrameSource};
+use sillar_protocol::{Bytes, DocumentId, FrameId, HistoryItem, HistoryView, PageId};
+use sillar_url::Url;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
@@ -27,7 +27,7 @@ pub(crate) use disco::{Wanted, frames_for_disk, run_from_disk};
 const MAX_SUBFRAMES: usize = 32;
 /// Entradas que los marcos de un documento pueden anadir a la vez (lo que Chrome guarda en total).
 const MAX_FRAME_ENTRIES: usize = 50;
-/// `HistoryList::kind` de una lista mandada sin recorrido (ver `rsm-webapi-host`, `history::SYNC`).
+/// `HistoryList::kind` de una lista mandada sin recorrido (ver `sillar-webapi-host`, `history::SYNC`).
 const SYNC: u32 = 5;
 /// Entradas sin nada que cambiar que un atras o adelante salta de una vez.
 const MAX_SKIPPED: usize = MAX_FRAME_ENTRIES;
@@ -623,7 +623,7 @@ impl App {
     }
 
     /// Los demas documentos de la pestana se enteran de cuantas entradas hay y en cual esta.
-    pub(crate) fn tell_joint_history(&mut self, w: usize, t: usize, except: Option<rsm_protocol::PageId>) {
+    pub(crate) fn tell_joint_history(&mut self, w: usize, t: usize, except: Option<sillar_protocol::PageId>) {
         let tab = &self.windows[w].tabs[t];
         let Some((page, (at, length))) = tab.page.zip(tab.joint_place()) else { return };
         self.s.procs.joint_history(page, at, length, except);

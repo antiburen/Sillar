@@ -8,7 +8,7 @@
 //! `u[2p] = Re T[p]` y `u[M-1-2p] = -Im T[p]`.
 
 use crate::dsp::audio::small_stages;
-use rsm_arch::simd::Avx2;
+use sillar_arch::simd::Avx2;
 use std::f64::consts::PI;
 
 /// Lo que se hace a un canal despues del suelo y antes del solape.
@@ -21,7 +21,7 @@ pub(super) struct Block<'a> {
     pub(super) fall: (usize, &'a [f32]),
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// [`Mdct::synthesize_body`] compilado con AVX2: las mismas operaciones en el mismo orden, de
     /// ocho en ocho, con las mismas muestras. Las etapas cortas de la FFT, que el compilador no
     /// junta, con [`small_stages`].

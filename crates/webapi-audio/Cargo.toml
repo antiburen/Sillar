@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-audio"
+name = "sillar-webapi-audio"
 description = "Web Audio para scripts: AudioContext, OfflineAudioContext, nodos, AudioParam y AudioBuffer"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js.workspace = true
-rsm-webaudio.workspace = true
-rsm-media.workspace = true
-rsm-codecs.workspace = true
-rsm-opus.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-js.workspace = true
+sillar-webaudio.workspace = true
+sillar-media.workspace = true
+sillar-codecs.workspace = true
+sillar-opus.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

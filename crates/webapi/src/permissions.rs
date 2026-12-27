@@ -12,11 +12,11 @@
 //! En un marco cuya politica no conoce el integrador se contesta como Chrome en uno de otro origen
 //! sin atributo `allow`. En los workers no existe todavia.
 
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::host::Permission;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::host::Permission;
 use std::rc::Rc;
 
 /// Estado de un `PermissionStatus`: `state` es el que tenia al crearse, y vale para los fijos.
@@ -43,7 +43,7 @@ fn tracked<R>(cx: &Cx, f: impl FnOnce(&mut Tracked) -> R) -> R {
 
 /// El estado de ahora del permiso `name` (el que devuelve Chrome) si puede cambiar.
 fn live_state(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<Option<&'static str>> {
-    let secure = rsm_webapi_core::page::secure_context(cx);
+    let secure = sillar_webapi_core::page::secure_context(cx);
     let (frame, opaque) = {
         let p = cx.page.borrow();
         (p.frame.depth > 0, p.origin().is_opaque())
@@ -226,7 +226,7 @@ fn query(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             _ => Value::UNDEFINED,
         };
         let flag = rt.to_boolean(flag);
-        let secure = rsm_webapi_core::page::secure_context(cx);
+        let secure = sillar_webapi_core::page::secure_context(cx);
         let (frame, opaque) = {
             let p = cx.page.borrow();
             (p.frame.depth > 0, p.origin().is_opaque())
@@ -244,7 +244,7 @@ fn query(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 Ok(status)
             }
             Answer::TypeError(m) => Err(cx.type_error(rt, &m)),
-            Answer::NotSupported(m) => Err(rsm_webapi_core::exc::dom_err(cx, rt, "NotSupportedError", &format!("{PREFIX}{m}"))),
+            Answer::NotSupported(m) => Err(sillar_webapi_core::exc::dom_err(cx, rt, "NotSupportedError", &format!("{PREFIX}{m}"))),
         }
     })();
     settle(cx, rt, r)
@@ -253,7 +253,7 @@ fn query(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn track(cx: &Cx, rt: &mut Runtime, status: Value, name: &'static str, now: &'static str) {
     if tracked(cx, |t| t.0.len()) >= MAX_TRACKED {
         let held: Vec<Value> = tracked(cx, |t| t.0.iter().map(|(r, _, _)| r.get(rt)).collect());
-        let idle = held.into_iter().position(|v| !rsm_webapi_core::events::has_listeners(cx, rt, v));
+        let idle = held.into_iter().position(|v| !sillar_webapi_core::events::has_listeners(cx, rt, v));
         tracked(cx, |t| drop(t.0.remove(idle.unwrap_or(0))));
     }
     let rooted = rt.root(status);
@@ -262,7 +262,7 @@ fn track(cx: &Cx, rt: &mut Runtime, status: Value, name: &'static str, now: &'st
 
 /// Cambio lo decidido: `change` en los que pasen a decir otra cosa.
 pub(crate) fn changed(cx: &Cx) {
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(notify));
+    sillar_webapi_core::eventloop::queue_task(cx, Box::new(notify));
 }
 
 fn notify(cx: &Cx, rt: &mut Runtime) -> Res<()> {
@@ -282,7 +282,7 @@ fn notify(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     }
     for status in due {
         let status = status.get(rt);
-        rsm_webapi_core::events::fire_at(cx, rt, status, "change", false, false)?;
+        sillar_webapi_core::events::fire_at(cx, rt, status, "change", false, false)?;
     }
     Ok(())
 }
@@ -308,7 +308,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .parent(reg.get("EventTarget"))
         .getter("name", |cx, rt, call| field(cx, rt, call, false))
         .getter("state", |cx, rt, call| field(cx, rt, call, true));
-    rsm_webapi_core::events::handler_props(st, &["change"]).obj(rt, reg);
+    sillar_webapi_core::events::handler_props(st, &["change"]).obj(rt, reg);
     Ok(())
 }
 

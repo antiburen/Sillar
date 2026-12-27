@@ -8,7 +8,7 @@ use crate::client::{Client, ClientConfig};
 use crate::error::{Alert, CertError, Error};
 use crate::server::{Ca, CaVerifier, Faults, Setup, connect, spawn};
 use crate::{CipherSuite, NamedGroup, TlsStream};
-use rsm_sys::crypto::keys::{self as sys, Curve};
+use sillar_sys::crypto::keys::{self as sys, Curve};
 
 /// Hora fija de las pruebas (2026-06-01) y validez del certificado alrededor.
 const NOW: i64 = 1_780_272_000;

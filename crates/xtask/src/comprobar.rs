@@ -171,7 +171,7 @@ fn compara_por_encima(s: &str, n: usize) -> bool {
 /// Una prueba que sale porque falta una variable o una instruccion de la CPU sin decir `OMITIDA`
 /// cuenta como superada: el `else { return };` de una linea no deja sitio para decirlo.
 pub fn omision_callada(linea: &str) -> bool {
-    const PIDE: [&str; 5] = ["env::var(\"RSM_", "env::var_os(\"RSM_", "env::var(\"WEBGL_", "env::var_os(\"WEBGL_", "::detect()"];
+    const PIDE: [&str; 5] = ["env::var(\"SILLAR_", "env::var_os(\"SILLAR_", "env::var(\"WEBGL_", "env::var_os(\"WEBGL_", "::detect()"];
     let l = linea.trim();
     !l.starts_with("//") && l.ends_with("else { return };") && PIDE.iter().any(|p| l.contains(p))
 }
@@ -215,7 +215,7 @@ pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: 
         }
     }
     // Solo en las pruebas: el codigo de la aplicacion puede salir asi sin decir nada. Las de
-    // `rsm-arch` no pueden decirlo: el crate no admite `extern crate std` (regla `unsafe`).
+    // `sillar-arch` no pueden decirlo: el crate no admite `extern crate std` (regla `unsafe`).
     if ext == "rs" && !rel.starts_with("crates/arch/") {
         let entero = rel.contains("/tests/") || rel.ends_with("tests.rs");
         let desde = if entero { Some(0) } else { texto.lines().position(|l| l.trim() == "#[cfg(test)]") };
@@ -680,15 +680,18 @@ mod pruebas {
     #[test]
     fn omisiones_calladas() {
         let codigos = |rel: &str, t: &str| comprobar_archivo(rel, t.as_bytes(), &v(), &paq()).iter().map(|p| p.regla).collect::<Vec<_>>();
-        let callada = "    let Ok(dir) = std::env::var(\"RSM_X\") else { return };\n";
+        let callada = "    let Ok(dir) = std::env::var(\"SILLAR_X\") else { return };\n";
         assert_eq!(codigos("crates/a/tests/t.rs", callada), ["omision"]);
         assert_eq!(codigos("crates/a/src/x/tests.rs", "    let Some(t) = Avx2::detect() else { return };\n"), ["omision"]);
         assert_eq!(codigos("crates/a/src/x.rs", &format!("#[cfg(test)]\nmod tests {{\n{callada}}}\n")), ["omision"]);
         // En el codigo de la aplicacion, o diciendolo, vale.
         assert!(codigos("crates/a/src/x.rs", callada).is_empty());
         assert!(
-            codigos("crates/a/tests/t.rs", "    let Ok(dir) = std::env::var(\"RSM_X\") else {\n        omitida(\"sin RSM_X\");\n        return;\n    };\n")
-                .is_empty()
+            codigos(
+                "crates/a/tests/t.rs",
+                "    let Ok(dir) = std::env::var(\"SILLAR_X\") else {\n        omitida(\"sin SILLAR_X\");\n        return;\n    };\n"
+            )
+            .is_empty()
         );
     }
 
@@ -729,7 +732,7 @@ mod pruebas {
 
     #[test]
     fn manifiestos() {
-        let bueno = "[package]\nname = \"a\"\nedition.workspace = true\n[dependencies]\nrsm-b.workspace = true\nrsm-c = { path = \"../c\" }\n[lints]\nworkspace = true\n";
+        let bueno = "[package]\nname = \"a\"\nedition.workspace = true\n[dependencies]\nsillar-b.workspace = true\nsillar-c = { path = \"../c\" }\n[lints]\nworkspace = true\n";
         assert!(comprobar_manifiesto("crates/a/Cargo.toml", bueno).is_empty());
         let malo = "[package]\nname = \"a\"\n[dependencies]\nserde = \"1\"\nx = { git = \"https://example.test/x\" }\n[dependencies.y]\nversion = \"2\"\n[patch.crates-io]\nz = { path = \"z\" }\n";
         let p = comprobar_manifiesto("crates/a/Cargo.toml", malo);
@@ -737,17 +740,19 @@ mod pruebas {
         assert_eq!(reglas, [("dependencias", 4), ("dependencias", 5), ("dependencias", 7), ("dependencias", 9), ("edicion", 1), ("lints", 1)]);
         // Los ganchos de prueba solo se activan desde las pruebas.
         let pruebas = |resto: &str| comprobar_manifiesto("crates/a/Cargo.toml", &format!("{bueno}{resto}")).iter().map(|p| p.regla).collect::<Vec<_>>();
-        assert!(pruebas("[features]\npruebas = [\"rsm-b/pruebas\"]\n[dev-dependencies]\nrsm-d = { path = \"../d\", features = [\"pruebas\"] }\n").is_empty());
+        assert!(
+            pruebas("[features]\npruebas = [\"sillar-b/pruebas\"]\n[dev-dependencies]\nsillar-d = { path = \"../d\", features = [\"pruebas\"] }\n").is_empty()
+        );
         assert_eq!(pruebas("[features]\ndefault = [\"pruebas\"]\n"), ["pruebas"]);
-        assert_eq!(pruebas("[features]\nx = [\"rsm-b/pruebas\"]\n"), ["pruebas"]);
-        assert_eq!(pruebas("[dependencies.rsm-d]\npath = \"../d\"\nfeatures = [\"pruebas\"]\n"), ["pruebas"]);
-        assert_eq!(pruebas("[target.'cfg(windows)'.dependencies]\nrsm-d = { path = \"../d\", features = [\"pruebas\"] }\n"), ["pruebas"]);
+        assert_eq!(pruebas("[features]\nx = [\"sillar-b/pruebas\"]\n"), ["pruebas"]);
+        assert_eq!(pruebas("[dependencies.sillar-d]\npath = \"../d\"\nfeatures = [\"pruebas\"]\n"), ["pruebas"]);
+        assert_eq!(pruebas("[target.'cfg(windows)'.dependencies]\nsillar-d = { path = \"../d\", features = [\"pruebas\"] }\n"), ["pruebas"]);
         // El crate de unsafe tiene sus propios lints.
         let e = "\nedition.workspace = true\n";
         let suyos = format!("{e}[lints.rust]\nunsafe_op_in_unsafe_fn = \"deny\"\n[lints.clippy]\nundocumented_unsafe_blocks = \"deny\"\n");
-        assert!(comprobar_manifiesto("crates/sys/Cargo.toml", &format!("[package]\nname = \"rsm-sys\"{suyos}")).is_empty());
-        assert!(comprobar_manifiesto("crates/arch/Cargo.toml", &format!("[package]\nname = \"rsm-arch\"{suyos}")).is_empty());
-        assert_eq!(comprobar_manifiesto("crates/jit-mem/Cargo.toml", &format!("[package]\nname = \"rsm-jit-mem\"{e}"))[0].regla, "lints");
+        assert!(comprobar_manifiesto("crates/sys/Cargo.toml", &format!("[package]\nname = \"sillar-sys\"{suyos}")).is_empty());
+        assert!(comprobar_manifiesto("crates/arch/Cargo.toml", &format!("[package]\nname = \"sillar-arch\"{suyos}")).is_empty());
+        assert_eq!(comprobar_manifiesto("crates/jit-mem/Cargo.toml", &format!("[package]\nname = \"sillar-jit-mem\"{e}"))[0].regla, "lints");
         // El workspace prohibe `unsafe` con `forbid` (un `deny` se podria levantar con `allow`).
         let ws = |v: &str| {
             format!("[workspace]\nmembers = [\"crates/*\"]\n[workspace.package]\nedition = \"2024\"\n[workspace.lints.rust]\nunsafe_code = \"{v}\"\n")

@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{RealmId, Runtime};
+use sillar_js::{RealmId, Runtime};
 
 fn in_realm(rt: &mut Runtime, r: RealmId, src: &str) -> String {
     let prev = rt.enter_realm(r).unwrap();
@@ -28,8 +28,8 @@ fn realm_retirado_joven_en_menor() {
         rt.set_property(mg, "otro", g).unwrap();
         in_realm(&mut rt, other, "var datos = { n: 7 }; function f() { return datos.n + [].length + typeof Array }");
         ev_in(&mut rt, "var f = otro.f; otro = undefined");
-        // Con todo el conjunto en estres (`RSM_JS_ESTRES`) ya hay recolecciones antes.
-        if std::env::var_os("RSM_JS_ESTRES").is_none() {
+        // Con todo el conjunto en estres (`SILLAR_JS_ESTRES`) ya hay recolecciones antes.
+        if std::env::var_os("SILLAR_JS_ESTRES").is_none() {
             assert_eq!(rt.gc_count(), before, "hubo recolecciones antes de tiempo");
         }
         rt.remove_realm(other);
@@ -246,7 +246,7 @@ fn locales_de_nativas() {
         // Las formas y las claves que ya nadie usa solo se sueltan en una completa.
         rt.register_function("completa", 0, |rt, _| {
             rt.collect_garbage();
-            Ok(rsm_js::Value::UNDEFINED)
+            Ok(sillar_js::Value::UNDEFINED)
         });
         let r = ev_in(&mut rt, src);
         rt.run_microtasks().unwrap();
@@ -388,7 +388,7 @@ fn leidos_y_soltados_a_mitad() {
             rt.set_gc_stress(true);
             rt.register_function("completa", 0, |rt, _| {
                 rt.collect_garbage();
-                Ok(rsm_js::Value::UNDEFINED)
+                Ok(sillar_js::Value::UNDEFINED)
             });
             let first = ev_in(&mut rt, src);
             rt.run_microtasks().unwrap();
@@ -410,7 +410,7 @@ fn api_sin_codigo_no_retiene() {
     let mut rt = runtime();
     let base = rt.memory_usage();
     for i in 0..400_000 {
-        let items: Vec<rsm_js::Value> = (0..64).map(|j| rsm_js::Value::from((i + j) as f64)).collect();
+        let items: Vec<sillar_js::Value> = (0..64).map(|j| sillar_js::Value::from((i + j) as f64)).collect();
         let a = rt.array(&items).unwrap();
         let o = rt.object();
         rt.set_property(o, "a", a).unwrap();
@@ -418,7 +418,7 @@ fn api_sin_codigo_no_retiene() {
     assert!(rt.memory_usage() < base + (64 << 20), "retiene {} bytes", rt.memory_usage() - base);
     // Lo devuelto por la ultima llamada sigue valido.
     let o = rt.object();
-    let a = rt.array(&[rsm_js::Value::from(5.0)]).unwrap();
+    let a = rt.array(&[sillar_js::Value::from(5.0)]).unwrap();
     rt.set_property(o, "a", a).unwrap();
     let back = rt.get_property(o, "a").unwrap();
     assert_eq!(rt.get_index(back, 0).unwrap().as_number(), Some(5.0));
@@ -430,7 +430,7 @@ fn deref_repetido() {
     let mut rt = runtime();
     let before = rt.memory_usage();
     // En estres global, menos vueltas: lo que se comprueba es que no crezca.
-    let n = if std::env::var_os("RSM_JS_ESTRES").is_some() { "2e4" } else { "1e6" };
+    let n = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { "2e4" } else { "1e6" };
     let r = ev_in(&mut rt, &format!("var r = new WeakRef({{}}); for (var i = 0; i < {n}; i++) r.deref(); 'ok'"));
     assert_eq!(r, "ok");
     assert!(rt.memory_usage() < before + (1 << 20), "crece: {} -> {}", before, rt.memory_usage());
@@ -446,7 +446,7 @@ fn kept_en_bucle_de_microtareas() {
     ev_in(&mut rt, "var n = 0; function f() { new WeakRef({ big: new Array(1000).fill(n) }); n++; Promise.resolve().then(f) } f()");
     let _ = rt.run_microtasks();
     assert!(!rt.has_pending_microtasks());
-    assert!(rt.memory_usage() <= rsm_js::Limits::default().heap_bytes * 2);
+    assert!(rt.memory_usage() <= sillar_js::Limits::default().heap_bytes * 2);
 }
 
 /// Cadenas grandes creadas por la API sin ejecutar codigo (escenario de la revision): lo
@@ -454,7 +454,7 @@ fn kept_en_bucle_de_microtareas() {
 /// hacer crecer el heap sin tope.
 #[test]
 fn api_cadenas_grandes_sin_codigo() {
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits { heap_bytes: 32 << 20, ..rsm_js::Limits::default() });
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits { heap_bytes: 32 << 20, ..sillar_js::Limits::default() });
     let o = rt.object();
     let o = rt.root(o);
     let big = "x".repeat(1 << 20);
@@ -488,7 +488,7 @@ fn api_tmp_sin_reservar() {
     let o = rt.root(o);
     let v = rt.object();
     let v = rt.root(v);
-    let n = if std::env::var_os("RSM_JS_ESTRES").is_some() { 50_000 } else { 3_000_000 };
+    let n = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { 50_000 } else { 3_000_000 };
     for _ in 0..n {
         let (ov, vv) = (o.get(&rt), v.get(&rt));
         rt.set_property(ov, "a", vv).unwrap();
@@ -498,8 +498,8 @@ fn api_tmp_sin_reservar() {
     assert_eq!(a, v.get(&rt));
 }
 
-fn small_rt() -> rsm_js::Runtime {
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits { heap_bytes: 32 << 20, ..rsm_js::Limits::default() });
+fn small_rt() -> sillar_js::Runtime {
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits { heap_bytes: 32 << 20, ..sillar_js::Limits::default() });
     rt.set_time_budget(Some(std::time::Duration::from_secs(60)));
     rt
 }
@@ -532,7 +532,7 @@ fn api_alloc_suelta_valor_reciente() {
     let mut rt = small_rt();
     ev_in(&mut rt, "var keep = []; try { for (;;) keep.push({ a: [1, 2, 3, 4] }) } catch (e) {} keep.length = keep.length - 2000; 0");
     let a = rt.object();
-    rt.set_property(a, "marca", rsm_js::Value::from(42.0)).unwrap();
+    rt.set_property(a, "marca", sillar_js::Value::from(42.0)).unwrap();
     let big = "y".repeat(4 << 20);
     for _ in 0..3 {
         let _ = rt.string(&big);
@@ -549,18 +549,18 @@ fn host_slot_conserva_lo_devuelto() {
     let k = rt.new_host_slot_key();
     let k = rt.root(k);
     let o = rt.eval("var holder = { o: {} }; holder.o", "a.js").unwrap();
-    let a = rt.array(&[rsm_js::Value::from(7.0)]).unwrap();
+    let a = rt.array(&[sillar_js::Value::from(7.0)]).unwrap();
     assert!(rt.set_host_slot(o, k.get(&rt), a));
     // Ejecutar codigo suelta los temporales anteriores: `o` y `a` viven solo por `holder`.
     let holder = rt.eval("let g = []; for (let i = 0; i < 1e5; i++) g.push({ a: [1, 2, 3, 4] }); g = null; holder", "a.js").unwrap();
     let v = rt.host_slot(o, k.get(&rt));
-    rt.set_property(holder, "o", rsm_js::Value::NULL).unwrap();
+    rt.set_property(holder, "o", sillar_js::Value::NULL).unwrap();
     // Una reserva sin sitio recolecta (y falla: no cabe ni tras recolectar).
     let g0 = rt.gc_count();
     let _ = rt.string(&"z".repeat(48 << 20));
     assert!(rt.gc_count() > g0);
     for i in 0..2000 {
-        let _ = rt.array(&[rsm_js::Value::from(i as f64)]);
+        let _ = rt.array(&[sillar_js::Value::from(i as f64)]);
     }
     assert_eq!(rt.get_index(v, 0).unwrap().as_number(), Some(7.0));
 }
@@ -580,7 +580,7 @@ fn realm_retirado_activo_conserva_sus_raices() {
     // Lo nuevo ocuparia el hueco de la funcion si se hubiera soltado.
     ev_in(&mut rt, "var junk = []; for (var i = 0; i < 3000; i++) junk.push(function () { return 'otro' }); 1");
     let f = kept.get(&rt);
-    let r = rt.call_function(f, rsm_js::Value::UNDEFINED, &[]).map(|v| common::show(&mut rt, v));
+    let r = rt.call_function(f, sillar_js::Value::UNDEFINED, &[]).map(|v| common::show(&mut rt, v));
     assert_eq!(r.ok().as_deref(), Some("sigue"));
     rt.enter_realm(prev).unwrap();
 }

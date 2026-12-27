@@ -1,9 +1,9 @@
 # Claves de acceso (WebAuthn)
 
-Con la `webauthn.dll` de Windows, como Chrome. Reparto: la API web (`rsm-webapi-credentials`) solo manda el
-reto y las opciones; el broker (`rsm_host::host::passkeys`) pone el `clientDataJSON`, comprueba origen, `rp.id`
+Con la `webauthn.dll` de Windows, como Chrome. Reparto: la API web (`sillar-webapi-credentials`) solo manda el
+reto y las opciones; el broker (`sillar_host::host::passkeys`) pone el `clientDataJSON`, comprueba origen, `rp.id`
 (con la lista de sufijos publicos), contexto seguro, politica de permisos (`publickey-credentials-get` y
-`-create`), foco y gestos, y lleva una sola peticion a la vez; `rsm-sys` (`webauthn`) habla con la DLL en un
+`-create`), foco y gestos, y lleva una sola peticion a la vez; `sillar-sys` (`webauthn`) habla con la DLL en un
 hilo propio. Sin DLL (o en modo de prueba sin la caracteristica `pruebas`), `navigator.credentials` no existe.
 
 ## Soportado
@@ -28,8 +28,8 @@ hilo propio. Sin DLL (o en modo de prueba sin la caracteristica `pruebas`), `nav
 
 ## Pruebas
 Todas con autenticadores de mentira: ninguna abre un dialogo del sistema ni crea credenciales. El del
-navegador (`rsm_host::host::passkeys::fake`, detras de `pruebas`) lo usan el modo de prueba y
+navegador (`sillar_host::host::passkeys::fake`, detras de `pruebas`) lo usan el modo de prueba y
 `crates/browser/tests/passkeys.rs`. El arnes de WPT del motor (`crates/engine/tests/wpt_credentials`) tiene
 un autenticador virtual con claves y firmas de verdad, el de `test_driver`, y hace de broker con lo justo de
-sus reglas (las de verdad se prueban en `rsm-host`); no carga documentos en marcos, asi que las pruebas con
+sus reglas (las de verdad se prueban en `sillar-host`); no carga documentos en marcos, asi que las pruebas con
 `iframe` salvo el blanco no acaban. El dialogo de Windows solo se puede probar a mano.

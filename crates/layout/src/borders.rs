@@ -4,8 +4,8 @@ use crate::engine::{Engine, style_border};
 use crate::geom::Sides;
 use crate::table::{CollapsedLine, Model};
 use crate::tree::NONE;
-use rsm_css::ComputedStyle;
-use rsm_css::values::BorderStyle;
+use sillar_css::ComputedStyle;
+use sillar_css::values::BorderStyle;
 
 /// Casillas maximas para las que se resuelve el colapso; las tablas mayores quedan sin bordes.
 const MAX_CELLS: usize = 1 << 22;

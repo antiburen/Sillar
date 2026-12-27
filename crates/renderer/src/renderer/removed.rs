@@ -3,7 +3,7 @@
 //! esperando una respuesta (un dialogo, las cookies, un XHR sincrono, un archivo) sigue ya sin
 //! contexto de navegacion, antes de que el motor atienda su `ClosePage`.
 
-use rsm_protocol::PageId;
+use sillar_protocol::PageId;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

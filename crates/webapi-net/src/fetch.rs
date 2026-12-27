@@ -14,9 +14,9 @@ use crate::host::{Destination, FetchRequest, Priority, Referrer, RequestId, Resp
 use crate::limits::MAX_BLOB_BYTES;
 use crate::net::*;
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_url::Url;
-use rsm_webapi_host::files::{BlobBytes, FileSpan};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_url::Url;
+use sillar_webapi_host::files::{BlobBytes, FileSpan};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -91,7 +91,7 @@ fn extract_body(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(BlobBytes, Option<S
     if let Some(entries) = data::form_data_entries(cx, rt, v) {
         let mut r = [0u8; 12];
         cx.host().random_bytes(&mut r);
-        let boundary = format!("----RsmFormBoundary{}", r.iter().map(|x| format!("{x:02x}")).collect::<String>());
+        let boundary = format!("----SillarFormBoundary{}", r.iter().map(|x| format!("{x:02x}")).collect::<String>());
         let list: Vec<(String, crate::forms::Entry)> = entries
             .into_iter()
             .map(|(k, v)| {
@@ -104,7 +104,7 @@ fn extract_body(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<(BlobBytes, Option<S
                 )
             })
             .collect();
-        let Some(body) = crate::forms::multipart(&list, &boundary, rsm_html::encoding::Encoding::Utf8) else {
+        let Some(body) = crate::forms::multipart(&list, &boundary, sillar_html::encoding::Encoding::Utf8) else {
             return Err(dom_err(cx, rt, "QuotaExceededError", "Request body too large."));
         };
         return Ok((body, Some(format!("multipart/form-data; boundary={boundary}"))));
@@ -193,7 +193,7 @@ fn body_value(cx: &Cx, rt: &mut Runtime, this: Value, bytes: &[u8], how: u8) -> 
             let c = rt.class_constructor(cx.c().get("FormData"));
             let fd = rt.construct_object(c, &[]).map_err(|e| cx.jerr(e))?;
             let app = get(cx, rt, fd, "append")?;
-            for (k, v) in rsm_url::form_urlencoded::parse(bytes) {
+            for (k, v) in sillar_url::form_urlencoded::parse(bytes) {
                 let kv = rt.string(&k)?;
                 let vv = rt.string(&v)?;
                 call(cx, rt, app, fd, &[kv, vv])?;
@@ -244,7 +244,7 @@ fn boxed(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
 
 /// Para Cache Storage: el cuerpo entero de `resp` (que queda usada), como `arrayBuffer()` pero la
 /// promesa se cumple con `{ v: ArrayBuffer }` sin prototipo. La pagina no debe ver la promesa.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn read_boxed(cx: &Cx, rt: &mut Runtime, resp: Value) -> HostResult {
     // Con su ventana, como `arrayBuffer()`: si aun llega de la red, es ella quien lo recibe.
     holder(cx, rt, resp).enter(rt, |cx, rt| consume(cx, rt, resp, BOXED))
@@ -760,7 +760,7 @@ fn fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// Para Cache Storage (`add`, `addAll`): `fetch()` cuya promesa se cumple con `{ v: Response }`
 /// sin prototipo, para que un `then` de la pagina no cambie la respuesta que se guarda. La pagina
 /// no debe ver la promesa.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_boxed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     start_fetch(cx, rt, call, true)
 }
@@ -821,7 +821,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     };
     // CSP `connect-src` (tambien para `data:` y `blob:`): negada, error de red. La recogida de una
     // precarga de navegacion no es una peticion del service worker: no la mira (el navegador, que
-    // sabe si la precarga existe, lo vuelve a decidir). Es `rsm_sw::op::PRELOAD_HEADER`.
+    // sabe si la precarga existe, lo vuelve a decidir). Es `sillar_sw::op::PRELOAD_HEADER`.
     let pickup = mode == "navigate" && headers.iter().any(|h| h.0.eq_ignore_ascii_case("service-worker-navigation-preload"));
     let mark = crate::csp::mark(cx);
     let allowed = pickup || crate::csp::check_connect(cx, &u);
@@ -834,7 +834,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     if matches!(u.scheme(), "data" | "blob") {
         let r = local_response(cx, rt, &u)?;
         match r {
-            Some((bytes, mime)) if method == "GET" && rsm_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) => {
+            Some((bytes, mime)) if method == "GET" && sillar_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) => {
                 let h = HeadersData { list: vec![("content-type".into(), mime)], guard: Guard::Immutable };
                 let resp = new_response(
                     cx,
@@ -1005,7 +1005,7 @@ fn fail_body(cx: &Cx, rt: &mut Runtime, resp: Value, reason: Value) -> Res<()> {
 
 /// `window.stop()` abandona la peticion `id`: un XHR la da por abortada (`abort` y `loadend`,
 /// como Chrome) y devuelve `true`; lo demas es un fallo de red, que reparte quien llama.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_stopped(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<bool> {
     cx.page.borrow_mut().net.stops += 1;
     let xhr = cx.page.borrow().net.inflight.get(&id).and_then(|i| i.xhr.as_ref().map(|x| x.get(rt)));
@@ -1026,7 +1026,7 @@ pub fn on_stopped(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<bool> {
     Ok(true)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead) -> Res<()> {
     // Redirigida a un destino que `connect-src` niega: error de red, sin cabecera ni cuerpo.
     let requested = cx.page.borrow().net.inflight.get(&id).map(|i| i.url.clone());
@@ -1080,8 +1080,8 @@ pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead
     if opaque {
         let mut p = cx.page.borrow_mut();
         p.net.inflight.remove(&id);
-        // Su cuerpo se queda en el navegador (`rsm-parked-N`); el fin dice cuando esta entero.
-        if let Some((mark, _)) = head.headers.iter().find(|(k, _)| k.starts_with("rsm-parked-")) {
+        // Su cuerpo se queda en el navegador (`sillar-parked-N`); el fin dice cuando esta entero.
+        if let Some((mark, _)) = head.headers.iter().find(|(k, _)| k.starts_with("sillar-parked-")) {
             p.net.parking.push(Parking { id, mark: mark.clone(), waiters: Vec::new() });
         }
     } else {
@@ -1111,7 +1111,7 @@ fn fail_by_csp(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
 
 /// El integrador no siguio una redireccion de la peticion `id` porque `connect-src` niega su
 /// destino (`blocked`, solo su origen): se avisa y la peticion falla.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_blocked(cx: &Cx, rt: &mut Runtime, id: RequestId, blocked: &str) -> Res<()> {
     let beacon = {
         let mut p = cx.page.borrow_mut();
@@ -1144,7 +1144,7 @@ fn redirect_allowed(cx: &Cx, url: &str, requested: &str) -> bool {
     Url::parse(url).map_or(true, |u| crate::csp::check_redirect(cx, &u, requested))
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_data(cx: &Cx, rt: &mut Runtime, id: RequestId, bytes: &[u8]) -> Res<()> {
     let (resp, xhr, clones) = {
         let mut p = cx.page.borrow_mut();
@@ -1224,7 +1224,7 @@ fn data_for(cx: &Cx, rt: &mut Runtime, id: RequestId, resp: Value, bytes: &[u8])
 
 /// El documento en blanco `cx` salio de su marco: lo que pedia se corta (salvo lo pedido con
 /// `keepalive`) y lo que esperaba se rechaza. Sus `XMLHttpRequest` no avisan (como en Chrome).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn retired(cx: &Cx, rt: &mut Runtime) {
     let scripts: Vec<RequestId> = cx.page.borrow().scripts.fetches.keys().copied().collect();
     let sockets: Vec<_> = cx.page.borrow().ws.socks.keys().copied().collect();
@@ -1260,7 +1260,7 @@ pub fn retired(cx: &Cx, rt: &mut Runtime) {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_finished(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<()> {
     settle_parked(cx, rt, id, ok)?;
     // Una baliza que termina libera sus bytes.
@@ -1398,7 +1398,7 @@ fn xhr_upload_failed(cx: &Cx, rt: &mut Runtime, x: Value, d: u64, ty: &str) -> R
 }
 
 /// Van enviados `sent` bytes del cuerpo de la peticion `id`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_upload(cx: &Cx, rt: &mut Runtime, id: RequestId, sent: u64) -> Res<()> {
     let xhr = cx.page.borrow().net.inflight.get(&id).and_then(|i| i.xhr.as_ref().map(|x| x.get(rt)));
     let Some(x) = xhr else { return Ok(()) };
@@ -1663,7 +1663,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Err(dom_err(cx, rt, "InvalidStateError", "The object's state must be OPENED."));
     }
     // Un documento en blanco que ya salio de su marco no puede pedir nada (Chrome lanza al enviar).
-    if rsm_webapi_core::blank::is_retired(cx) {
+    if sillar_webapi_core::blank::is_retired(cx) {
         let url = with_xhr(cx, d, |r| r.url.clone()).unwrap_or_default();
         return Err(dom_err(cx, rt, "NetworkError", &format!("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '{url}'.")));
     }
@@ -1826,7 +1826,7 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 /// "Text response": el `charset` de `overrideMimeType` o de la respuesta, y si no UTF-8; la BOM manda.
 fn xhr_body_text(cx: &Cx, d: u64) -> String {
-    use rsm_html::encoding::{Encoding, decode_bytes};
+    use sillar_html::encoding::{Encoding, decode_bytes};
     with_xhr(cx, d, |r| {
         let ct = r.mime_override.clone().or_else(|| r.response_headers.iter().find(|h| h.0 == "content-type").map(|h| h.1.clone()));
         let charset = ct.as_deref().and_then(|t| {
@@ -2486,7 +2486,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
              d(p, Symbol.iterator, p.entries); d(p, 'forEach', function forEach(cb, thisArg) { const a = apply(pairs, this, []); for (let i = 0; i < a.length; i++) apply(cb, thisArg, [a[i][1], a[i][0], this]); });\
              const parse = JSON.parse, str = JSON.stringify, toStr = Object.prototype.toString;\
              return { jsonParse: s => apply(parse, JSON, [s]), jsonStringify: v => apply(str, JSON, [v]), tagOf: v => apply(toStr, v, []) }; })()",
-            "rsm:net",
+            "sillar:net",
         )
         .map_err(|e| cx.jerr(e))?;
     for name in ["jsonParse", "jsonStringify", "tagOf"] {

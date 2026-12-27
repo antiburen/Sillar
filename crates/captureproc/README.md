@@ -1,4 +1,4 @@
-# rsm-captureproc
+# sillar-captureproc
 
 The capture process: the only one that talks to camera and microphone drivers, so that a driver that crashes or
 takes seconds to answer cannot take the browser with it. It runs sandboxed, apart from the media process (which
@@ -10,7 +10,7 @@ listing them from inside this sandbox has not been checked, so the browser does 
 where the process uses a made-up list and a 440 Hz tone (the `pruebas` feature).
 
 ## Allowed dependencies
-`rsm-media`, `rsm-protocol`, `rsm-sys`, `rsm-sys-capture`.
+`sillar-media`, `sillar-protocol`, `sillar-sys`, `sillar-sys-capture`.
 
 ## Public interface
 `child_entry`.
@@ -22,4 +22,4 @@ where the process uses a made-up list and a 440 Hz tone (the `pruebas` feature).
 - A message that does not decode ends the process.
 
 ## How to test
-`cargo test -p rsm-capture` (launches the process with the test source).
+`cargo test -p sillar-capture` (launches the process with the test source).

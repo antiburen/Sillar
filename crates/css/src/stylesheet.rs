@@ -11,7 +11,7 @@ use crate::supports::{condition, supports_declaration};
 use crate::token::{Token, close_open_constructs, preprocess, tokenize};
 use crate::util::{lower, write_ident, write_string};
 use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, TimelineRangeName, UrlRef};
-use rsm_dom::Namespace;
+use sillar_dom::Namespace;
 use std::rc::Rc;
 
 /// Nombre de capa con sus segmentos (`a.b.c`).
@@ -815,7 +815,7 @@ fn font_face(p: &mut Parser, opts: &ParseOptions) -> FontFaceRule {
                 };
                 d.map(|d| face.display = d).is_some()
             }
-            // Las interpreta `rsm-webfonts`.
+            // Las interpreta `sillar-webfonts`.
             "font-feature-settings" | "font-variation-settings" | "ascent-override" | "descent-override" | "line-gap-override" | "size-adjust" => {
                 descriptor_grammar(&name, &text)
             }

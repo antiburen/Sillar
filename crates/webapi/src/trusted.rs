@@ -8,13 +8,13 @@
 //! piden un valor de su tipo: una cadena pasa por la politica `default` y, sin ella, avisa y (salvo
 //! en las de solo aviso) lanza `TypeError`. El nucleo lo llama por sus enganches (`areas`).
 
-use rsm_dom::Namespace;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, boolean, is_callable, sv, to_str};
-use rsm_webapi_core::csp::{Trusted, TrustedUse, report_sink, requires_trusted};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events::known_handler;
-use rsm_webapi_core::obj::ObjData;
+use sillar_dom::Namespace;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, boolean, is_callable, sv, to_str};
+use sillar_webapi_core::csp::{Trusted, TrustedUse, report_sink, requires_trusted};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events::known_handler;
+use sillar_webapi_core::obj::ObjData;
 use std::rc::{Rc, Weak};
 
 /// Tipo de un valor de confianza.
@@ -102,7 +102,7 @@ fn policy_create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: TrustedKind) 
     let Some(name) = policy_name(cx, rt, call.this) else {
         return Err(cx.type_error(rt, "Illegal invocation"));
     };
-    let input = rsm_webapi_core::bind::arg_str(cx, rt, call, 0)?;
+    let input = sillar_webapi_core::bind::arg_str(cx, rt, call, 0)?;
     let f = cx.slot_get(rt, call.this, kind.method())?;
     if !is_callable(rt, f) {
         return Err(cx.type_error(
@@ -116,8 +116,8 @@ fn policy_create(cx: &Cx, rt: &mut Runtime, call: &CallInfo, kind: TrustedKind) 
     }
     let mut args = vec![rt.string(&input)?];
     args.extend(call.args.iter().skip(1).copied());
-    let r = rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
-    let text = if r.is_nullish() { String::new() } else { rsm_webapi_core::bind::to_str(cx, rt, r)?.into() };
+    let r = sillar_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
+    let text = if r.is_nullish() { String::new() } else { sillar_webapi_core::bind::to_str(cx, rt, r)?.into() };
     new_trusted(cx, rt, kind, &text)
 }
 
@@ -155,14 +155,14 @@ fn policy_name_allowed(list: Option<&[String]>, name: &str, created: &[String]) 
 }
 
 fn create_policy(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    rsm_webapi_core::bind::need(cx, rt, call, 1, "createPolicy")?;
-    let name = rsm_webapi_core::bind::arg_str(cx, rt, call, 0)?;
+    sillar_webapi_core::bind::need(cx, rt, call, 1, "createPolicy")?;
+    let name = sillar_webapi_core::bind::arg_str(cx, rt, call, 0)?;
     let created = factory_names(cx, rt, call.this).ok_or_else(|| cx.type_error(rt, "Illegal invocation"))?;
-    let mark = rsm_webapi_core::csp::mark(cx);
-    let allowed = rsm_webapi_core::csp::check_sample(cx, "trusted-types", "trusted-types-policy", &name, |p| {
+    let mark = sillar_webapi_core::csp::mark(cx);
+    let allowed = sillar_webapi_core::csp::check_sample(cx, "trusted-types", "trusted-types-policy", &name, |p| {
         policy_name_allowed(p.effective(&["trusted-types"]), &name, &created)
     });
-    rsm_webapi_core::csp::locate(cx, rt, mark);
+    sillar_webapi_core::csp::locate(cx, rt, mark);
     if !allowed {
         return Err(cx.type_error(rt, &format!("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy \"{name}\" disallowed.")));
     }
@@ -174,7 +174,7 @@ fn create_policy(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let opts = call.arg(1);
     let mut fns = Vec::new();
     for kind in [TrustedKind::Html, TrustedKind::Script, TrustedKind::ScriptUrl] {
-        let f = if opts.is_nullish() { Value::UNDEFINED } else { rsm_webapi_core::bind::dict_get(cx, rt, opts, kind.method())? };
+        let f = if opts.is_nullish() { Value::UNDEFINED } else { sillar_webapi_core::bind::dict_get(cx, rt, opts, kind.method())? };
         if !f.is_undefined() && !is_callable(rt, f) {
             return Err(cx.type_error(
                 rt,
@@ -253,7 +253,7 @@ fn type_or_null(rt: &mut Runtime, t: Option<&str>) -> HostResult {
 }
 
 fn opt_ns(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_nullish() { Ok(None) } else { rsm_webapi_core::bind::to_str(cx, rt, v).map(|s| Some(s.into())) }
+    if v.is_nullish() { Ok(None) } else { sillar_webapi_core::bind::to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
@@ -285,17 +285,17 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             Ok(if p.is_object() { p } else { Value::NULL })
         })
         .method("getAttributeType", 2, |cx, rt, call| {
-            rsm_webapi_core::bind::need(cx, rt, call, 2, "getAttributeType")?;
-            let tag = rsm_webapi_core::bind::arg_str(cx, rt, call, 0)?;
-            let attr = rsm_webapi_core::bind::arg_str(cx, rt, call, 1)?;
+            sillar_webapi_core::bind::need(cx, rt, call, 2, "getAttributeType")?;
+            let tag = sillar_webapi_core::bind::arg_str(cx, rt, call, 0)?;
+            let attr = sillar_webapi_core::bind::arg_str(cx, rt, call, 1)?;
             let el_ns = opt_ns(cx, rt, call.arg(2))?;
             let attr_ns = opt_ns(cx, rt, call.arg(3))?;
             type_or_null(rt, attribute_type(&tag, &attr, el_ns.as_deref(), attr_ns.as_deref()))
         })
         .method("getPropertyType", 2, |cx, rt, call| {
-            rsm_webapi_core::bind::need(cx, rt, call, 2, "getPropertyType")?;
-            let tag = rsm_webapi_core::bind::arg_str(cx, rt, call, 0)?;
-            let prop = rsm_webapi_core::bind::arg_str(cx, rt, call, 1)?;
+            sillar_webapi_core::bind::need(cx, rt, call, 2, "getPropertyType")?;
+            let tag = sillar_webapi_core::bind::arg_str(cx, rt, call, 0)?;
+            let prop = sillar_webapi_core::bind::arg_str(cx, rt, call, 1)?;
             let el_ns = opt_ns(cx, rt, call.arg(2))?;
             type_or_null(rt, property_type(&tag, &prop, el_ns.as_deref()))
         })
@@ -312,7 +312,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 /// Texto y tipo de un valor de confianza de cualquier ventana del runtime (documentos en blanco de
 /// sus marcos, el resto del agente): se busca en la duena de su realm.
 fn any_trusted(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<(TrustedKind, Rc<str>)> {
-    trusted_of(cx, rt, v).or_else(|| rsm_webapi_core::blank::owner_of(cx, rt, v).and_then(|(owner, _)| trusted_of(&owner, rt, v)))
+    trusted_of(cx, rt, v).or_else(|| sillar_webapi_core::blank::owner_of(cx, rt, v).and_then(|(owner, _)| trusted_of(&owner, rt, v)))
 }
 
 /// "get trusted type compliant string": el texto con que `v` entra en el sumidero `sink`.
@@ -333,16 +333,16 @@ fn compliant(cx: &Cx, rt: &mut Runtime, v: Value, kind: TrustedKind, sink: &str)
         let f = cx.slot_get(rt, policy, kind.method())?;
         if is_callable(rt, f) {
             let args = [rt.string(&input)?, rt.string(kind.class())?, rt.string(sink)?];
-            let out = rsm_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
+            let out = sillar_webapi_core::bind::call(cx, rt, f, Value::UNDEFINED, &args)?;
             if !out.is_nullish() {
                 return to_str(cx, rt, out).map(Into::into);
             }
             failed = " and the 'default' policy failed to execute";
         }
     }
-    let mark = rsm_webapi_core::csp::mark(cx);
+    let mark = sillar_webapi_core::csp::mark(cx);
     let refuse = report_sink(cx, sink, &input);
-    rsm_webapi_core::csp::locate(cx, rt, mark);
+    sillar_webapi_core::csp::locate(cx, rt, mark);
     if !refuse {
         return Ok(input);
     }
@@ -420,7 +420,7 @@ pub(crate) fn value(cx: &Cx, rt: &mut Runtime, v: Value, what: TrustedUse) -> Re
 /// `eval(trustedScript)` ejecuta su texto, visto desde `cx`: los valores de otras ventanas del
 /// runtime (documentos en blanco de sus marcos, el resto del agente) se buscan en la duena de su
 /// realm. En un runtime compartido se pone el de la ventana que lo tiene prestado.
-pub(crate) fn code_for_eval(cx: &Rc<Cx>) -> rsm_js::CodeForEval {
+pub(crate) fn code_for_eval(cx: &Rc<Cx>) -> sillar_js::CodeForEval {
     let weak: Weak<Cx> = Rc::downgrade(cx);
     Rc::new(move |rt, v| {
         let cx = weak.upgrade()?;

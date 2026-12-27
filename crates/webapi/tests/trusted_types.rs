@@ -6,9 +6,9 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
-fn page(csp: Option<&str>) -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn page(csp: Option<&str>) -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let opts = WindowOptions { url: "https://example.test/p".into(), csp: csp.map(|c| vec![c.into()]).unwrap_or_default(), ..Default::default() };
     let (mut w, sh) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     js(

@@ -209,9 +209,9 @@ fn class_name(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-const CLASS_MAIN: &str = "RsmWindow";
-const CLASS_POPUP: &str = "RsmPopup";
-const CLASS_LOOP: &str = "RsmLoop";
+const CLASS_MAIN: &str = "SillarWindow";
+const CLASS_POPUP: &str = "SillarPopup";
+const CLASS_LOOP: &str = "SillarLoop";
 
 fn module() -> w32::HMODULE {
     // SAFETY: NULL devuelve el modulo del ejecutable, siempre valido.
@@ -1721,7 +1721,7 @@ impl Window {
         self.st.hwnd()
     }
 
-    /// HWND para la composicion por GPU (`rsm-sys-gpu`).
+    /// HWND para la composicion por GPU (`sillar-sys-gpu`).
     #[doc(hidden)]
     pub fn raw_hwnd(&self) -> HWND {
         self.st.hwnd()
@@ -2229,9 +2229,9 @@ mod tests {
 
     #[test]
     fn an_executable_is_known_by_its_name_or_by_its_whole_path() {
-        let image = Path::new(r"C:\Programas\RSmium.exe");
-        assert!(is_exe(image, "rsmium.exe") && is_exe(image, r"c:\programas\rsmium.exe"));
-        assert!(!is_exe(image, "mium.exe") && !is_exe(image, r"C:\otra\rsmium.exe"));
+        let image = Path::new(r"C:\Programas\Sillar.exe");
+        assert!(is_exe(image, "sillar.exe") && is_exe(image, r"c:\programas\sillar.exe"));
+        assert!(!is_exe(image, "mium.exe") && !is_exe(image, r"C:\otra\sillar.exe"));
     }
 
     #[test]
@@ -2379,7 +2379,7 @@ mod tests {
     #[test]
     fn data_sent_to_a_listening_loop_arrives_and_nothing_else_does() {
         let el = EventLoop::new().unwrap();
-        let name = format!("rsm-sys.prueba.{}", std::process::id());
+        let name = format!("sillar-sys.prueba.{}", std::process::id());
         let wait = Duration::from_secs(60);
         assert_eq!(send_to_loop(&name, b"nadie", wait).unwrap_err().kind(), io::ErrorKind::NotFound);
         el.listen(&name);

@@ -1,0 +1,3 @@
+# Interfaz publica de sillar-webapi-dialogs (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+const fn hooks(forms: Forms) -> Forms
+fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>

@@ -1,12 +1,12 @@
-# rsm-webapi-internals
+# sillar-webapi-internals
 
 `ElementInternals` for scripts: `shadowRoot`, `CustomStateSet` (whose states the `:state()` selector matches) and,
 for form-associated custom elements, `form`, `labels`, `setFormValue` and `setValidity`.
-`attachInternals` stays in `rsm-webapi-core`, which knows the element of each object; the `rsm-webapi` facade adds
+`attachInternals` stays in `sillar-webapi-core`, which knows the element of each object; the `sillar-webapi` facade adds
 the members here to the class.
 
 ## Allowed dependencies
-`rsm-dom`, `rsm-js`, `rsm-webapi-core`.
+`sillar-dom`, `sillar-js`, `sillar-webapi-core`.
 
 ## Public interface
 None for embedders: the facade is the only user (`shadow_root_member`, `states_member`, `form_member`,
@@ -18,7 +18,7 @@ None for embedders: the facade is the only user (`shadow_root_member`, `states_m
 - What `setFormValue` and `setValidity` store belongs to the element and goes with it.
 
 ## How to test it
-`cargo test -p rsm-webapi --test internals`; `cargo test -p rsm-engine --test custom_states --test form_associated`.
+`cargo test -p sillar-webapi --test internals`; `cargo test -p sillar-engine --test custom_states --test form_associated`.
 
 ## Key files
 `src/lib.rs`, `src/face.rs`, `src/states.js`.

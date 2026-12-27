@@ -1,10 +1,10 @@
 //! Nucleos AVX2 de los decodificadores de audio: las mariposas de la FFT de Vorbis. Las mismas
 //! operaciones que la version escalar, en el mismo orden: dan las mismas muestras.
 
-use rsm_arch::simd;
+use sillar_arch::simd;
 use std::arch::x86_64::*;
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Las etapas de mariposas de 1, 2 y 4 de la FFT de Vorbis (base 2, partes reales e
     /// imaginarias aparte), de dieciseis en dieciseis valores:
     /// se separan las mitades de arriba y de abajo en dos registros, se hace la misma mariposa que

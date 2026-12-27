@@ -10,10 +10,10 @@
 //! Escritura atomica: temporal, a disco y renombrado encima. Un cuerpo se escribe antes que el
 //! indice que lo cita; los cuerpos que ningun indice cita se borran al cargar la particion.
 
-use rsm_idb::disk::Cipher;
-use rsm_idb::engine::OriginKey;
-use rsm_idb::erase::Erase;
-use rsm_idb::tlv::Item;
+use sillar_idb::disk::Cipher;
+use sillar_idb::engine::OriginKey;
+use sillar_idb::erase::Erase;
+use sillar_idb::tlv::Item;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ const MAX_INDEX: u64 = 512 << 20;
 /// Memoria de estructura al leer un indice: lo que el motor deja escribir.
 const INDEX_BUDGET: usize = (crate::engine::INDEX_DECODE_BUDGET + crate::engine::INDEX_DECODE_OVERHEAD) as usize;
 /// Mayor cuerpo que se lee (el limite de una entrada y lo que anade el sellado).
-const MAX_BODY_FILE: u64 = rsm_cache_wire::MAX_BODY as u64 + (1 << 20);
+const MAX_BODY_FILE: u64 = sillar_cache_wire::MAX_BODY as u64 + (1 << 20);
 const INDEX: &str = "index";
 /// Archivo vacio cuya fecha es el ultimo uso de la particion.
 const USED: &str = "uso";
@@ -117,7 +117,7 @@ impl DiskStore {
     /// Nombre de la carpeta de la particion.
     fn folder(part: &OriginKey) -> String {
         let key = format!("{}\n{}", part.0, part.1);
-        let h = rsm_sys::crypto::sha256(key.as_bytes()).unwrap_or([0; 32]);
+        let h = sillar_sys::crypto::sha256(key.as_bytes()).unwrap_or([0; 32]);
         h[..16].iter().map(|b| format!("{b:02x}")).collect()
     }
 
@@ -179,8 +179,8 @@ impl DiskStore {
         if let Some(c) = &self.cipher {
             if plain.is_some() {
                 c.found(path);
-            } else if c.lost(path, &raw[..raw.len().min(rsm_idb::disk::MARKED)]) {
-                let _ = rsm_sys::replace::set_aside(path);
+            } else if c.lost(path, &raw[..raw.len().min(sillar_idb::disk::MARKED)]) {
+                let _ = sillar_sys::replace::set_aside(path);
             }
         }
         plain
@@ -248,7 +248,7 @@ impl Store for DiskStore {
         if self.erased(&DiskStore::folder(part), &format!("b{id}")) {
             return None;
         }
-        let it = self.read_sealed(&self.dir(part).join(format!("b{id}")), MAX_BODY_FILE, rsm_idb::tlv::MAX_DECODED)?;
+        let it = self.read_sealed(&self.dir(part).join(format!("b{id}")), MAX_BODY_FILE, sillar_idb::tlv::MAX_DECODED)?;
         let l = it.into_list()?;
         let [t, o, n, b] = l.as_slice() else { return None };
         let same = bytes(t)? == part.0.as_bytes() && bytes(o)? == part.1.as_bytes() && n.uint()? == id;
@@ -307,7 +307,7 @@ impl Store for DiskStore {
     }
 
     fn free_space(&self) -> Option<u64> {
-        rsm_sys::system::disk_space(&self.root).ok().map(|(free, _)| free)
+        sillar_sys::system::disk_space(&self.root).ok().map(|(free, _)| free)
     }
 
     fn list(&mut self) -> Vec<(OriginKey, i64)> {

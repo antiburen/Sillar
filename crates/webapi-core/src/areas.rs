@@ -7,25 +7,25 @@
 use crate::bind::{Cls, Reg};
 use crate::cx::{Cx, Res, State};
 use crate::obj::ObjData;
-use rsm_dom::{Document, NodeId};
-use rsm_idb::tlv::{Item, Stream};
-use rsm_js::Rooted;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_host::host::RequestId;
+use sillar_dom::{Document, NodeId};
+use sillar_idb::tlv::{Item, Stream};
+use sillar_js::Rooted;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_host::host::RequestId;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 /// Como [`Register`], y devuelve la clase de cada etiqueta.
-pub(crate) type ElementsRegister = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<std::collections::HashMap<&'static str, rsm_js::ClassId>>;
+pub(crate) type ElementsRegister = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<std::collections::HashMap<&'static str, sillar_js::ClassId>>;
 
 /// Registro de clases de un area, en el punto del registro general donde estaba.
 pub(crate) type Register = fn(&Rc<Cx>, &mut Runtime, &mut Reg) -> Res<()>;
 
-/// Enganches de formularios (`rsm-webapi-forms`), dialogos y popover (`rsm-webapi-dialogs`).
+/// Enganches de formularios (`sillar-webapi-forms`), dialogos y popover (`sillar-webapi-dialogs`).
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Forms {
     /// Sus clases y los constructores con nombre (`Option`, `Image`, `Audio`).
     pub register: Register,
@@ -67,7 +67,7 @@ pub struct Forms {
     pub hide_for_fullscreen: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
     /// El `change` de un campo de texto que el usuario deja cambiado.
     pub commit_value: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
-    /// Lo que los formularios piden a `rsm-webapi-dialogs`: el tipo y los miembros de un boton, lo
+    /// Lo que los formularios piden a `sillar-webapi-dialogs`: el tipo y los miembros de un boton, lo
     /// que hace al pulsarlo y el cierre de un dialogo al enviar su formulario.
     pub button_type: fn(&Document, NodeId) -> &'static str,
     pub button_members: fn(Cls) -> Cls,
@@ -114,10 +114,10 @@ impl Forms {
     };
 }
 
-/// Enganches de Pointer Lock (`rsm-webapi-fullscreen`): los metodos de `Element` y `Document`, lo
+/// Enganches de Pointer Lock (`sillar-webapi-fullscreen`): los metodos de `Element` y `Document`, lo
 /// que sale del documento y `ShadowRoot.pointerLockElement`.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct PointerLock {
     pub element: fn(Cls) -> Cls,
     pub document: fn(Cls) -> Cls,
@@ -135,7 +135,7 @@ impl PointerLock {
 /// llaman con `cx.s` prestado, asi que no pueden tocar `cx.s` (ni nada que lo pida prestado) ni
 /// volver a entrar en JavaScript; solo miran el estado que reciben.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Areas {
     pub forms: Forms,
     pub pointer_lock: PointerLock,
@@ -153,7 +153,7 @@ pub struct Areas {
     pub crypto_register: Register,
     /// Quita del global lo que esta ventana no puede ofrecer (tambien en un marco en blanco).
     pub hide_unsupported: fn(&Cx, &mut Runtime) -> Res<()>,
-    /// El foco entre documentos en blanco (`rsm-webapi-frames`, `focus`).
+    /// El foco entre documentos en blanco (`sillar-webapi-frames`, `focus`).
     pub focus_moves: fn(&Cx, &mut Runtime, Option<NodeId>) -> Res<bool>,
     /// `PluginArray`, `MimeTypeArray`, `Plugin` y `MimeType` (los del visor de PDF).
     pub plugins_register: Register,
@@ -161,7 +161,7 @@ pub struct Areas {
     pub files_register: Register,
     pub files_input: fn(Cls) -> Cls,
     /// Activar un `input type=file`: pide el selector.
-    pub files_choose: fn(&Cx, &mut Runtime, rsm_dom::NodeId) -> Res<()>,
+    pub files_choose: fn(&Cx, &mut Runtime, sillar_dom::NodeId) -> Res<()>,
     /// `WebAssembly` (area de WebAssembly).
     pub wasm_register: Register,
     /// `NavigatorUAData`, si el proceso anuncia Client Hints.
@@ -190,9 +190,9 @@ pub struct Areas {
     /// Lo que hace sonar un `MediaStream` en un elemento multimedia (ver `webapi-audio`).
     pub stream_play: fn(&Cx, &mut Runtime, Value) -> Res<Option<Value>>,
     /// La pista de audio de un valor que puede ser un `MediaStream`.
-    pub stream_audio: fn(&Cx, &mut Runtime, Value) -> Res<rsm_webapi_host::capture::StreamAudio>,
+    pub stream_audio: fn(&Cx, &mut Runtime, Value) -> Res<sillar_webapi_host::capture::StreamAudio>,
     /// Un `MediaStream` cuyo audio sale de `feed`, con la etiqueta dada; `None` si no hay flujos.
-    pub stream_from_audio: fn(&Cx, &mut Runtime, Arc<dyn rsm_webapi_host::capture::AudioFeed>, &str) -> Res<Option<Value>>,
+    pub stream_from_audio: fn(&Cx, &mut Runtime, Arc<dyn sillar_webapi_host::capture::AudioFeed>, &str) -> Res<Option<Value>>,
     /// Trusted Types: sus clases y el getter `trustedTypes` de la ventana.
     pub trusted_register: Register,
     /// Lo que un sumidero hace con un valor (ver [`crate::csp::trusted_text`]).
@@ -215,14 +215,14 @@ pub struct Areas {
     pub media_handle_export: fn(&Cx, &mut Runtime, Value) -> Res<u64>,
     pub media_handle_import: fn(&Cx, &mut Runtime, u64) -> Res<Value>,
     /// Un elemento multimedia recibio otro `src`: su `MediaSource` se suelta.
-    pub media_unload: fn(&Cx, &mut Runtime, rsm_dom::NodeId),
+    pub media_unload: fn(&Cx, &mut Runtime, sillar_dom::NodeId),
     /// Un `MediaSourceHandle` recogido sin usar: su numero.
     pub media_handle_dropped: fn(&crate::obj::ObjData) -> Option<u64>,
     /// Lo que el `MediaSource` de un worker manda, y aviso de que ese worker ya no esta.
     pub media_up: fn(&Cx, u32, crate::worker::MediaUp),
     pub media_gone: fn(&Cx, u32),
     /// Un marco dentro de un documento en blanco (`None`: los que se acaban de escribir) da su `load`.
-    pub inner_frame: fn(&Cx, &mut Runtime, Option<rsm_dom::NodeId>) -> Res<()>,
+    pub inner_frame: fn(&Cx, &mut Runtime, Option<sillar_dom::NodeId>) -> Res<()>,
     /// APIs que se instalan la primera vez que se tocan (IndexedDB, `BroadcastChannel`, Web
     /// Locks): sus nombres globales (que tambien existen en los workers) y la instalacion.
     pub lazy_is_global: fn(&str) -> bool,
@@ -271,9 +271,9 @@ pub struct Areas {
     /// Cuerpo del hilo de un worker dedicado (crea su ventana; lo pone la fachada).
     pub worker_main: fn(crate::worker::Init),
     /// Clave de un `CryptoKey` de este realm.
-    pub crypto_key_of: fn(&Cx, &Runtime, Value) -> Option<Arc<rsm_crypto::Key>>,
+    pub crypto_key_of: fn(&Cx, &Runtime, Value) -> Option<Arc<sillar_crypto::Key>>,
     /// `CryptoKey` de este realm para una clave.
-    pub crypto_wrap_key: fn(&Cx, &mut Runtime, Arc<rsm_crypto::Key>) -> Res<Value>,
+    pub crypto_wrap_key: fn(&Cx, &mut Runtime, Arc<sillar_crypto::Key>) -> Res<Value>,
     /// Linea de tiempo de rendimiento: `performance` y sus entradas; `PerformanceObserver` y las
     /// entradas de navegacion (cada uno en su punto del registro); sus ayudantes en la ventana.
     pub perf_register: Register,
@@ -287,12 +287,12 @@ pub struct Areas {
     pub navigation_register: Register,
     /// Navegacion de la pagina en su propia ventana (URL, reemplaza, el enlace): falso si ya esta
     /// hecha (fragmento, interceptada) o cancelada y no hay nada que pedir al navegador.
-    pub navigation_to: fn(&Cx, &mut Runtime, &rsm_url::Url, bool, Option<rsm_dom::NodeId>) -> Res<bool>,
+    pub navigation_to: fn(&Cx, &mut Runtime, &sillar_url::Url, bool, Option<sillar_dom::NodeId>) -> Res<bool>,
     /// Navegar a una URL `javascript:` (la URL, el destino, quien lo pide si es otra ventana): la
     /// ejecuta esa ventana, si es del agente.
     pub javascript_navigation: fn(&Cx, &mut Runtime, &str, &str, Option<&Cx>) -> Res<()>,
     /// `navigation_to` para el envio de un formulario (con sus pares si es `POST`).
-    pub navigation_form: fn(&Cx, &mut Runtime, rsm_url::Url, rsm_dom::NodeId, Option<&[(String, String)]>) -> Res<bool>,
+    pub navigation_form: fn(&Cx, &mut Runtime, sillar_url::Url, sillar_dom::NodeId, Option<&[(String, String)]>) -> Res<bool>,
     /// `location.reload()` e `history.go(0)`.
     pub navigation_reload: fn(&Cx, &mut Runtime) -> Res<()>,
     /// `location.ancestorOrigins` del `Location` dado.
@@ -310,7 +310,7 @@ pub struct Areas {
     pub csp_violation: fn(&Cx, &mut Runtime, &crate::csp::Violation) -> Res<()>,
     /// CSSOM: sus clases (`CSS`, estilos, hojas, reglas) y lo que se ajusta tras registrarlas.
     pub cssom_register: Register,
-    pub cssom_install: fn(&mut Runtime) -> Result<(), rsm_js::JsError>,
+    pub cssom_install: fn(&mut Runtime) -> Result<(), sillar_js::JsError>,
     /// `element.style`, y `sheet` de `<style>` y `<link>`.
     pub style_mixin: fn(Cls) -> Cls,
     pub sheet_owner_mixin: fn(Cls) -> Cls,
@@ -342,7 +342,7 @@ pub struct Areas {
     pub document_open: fn(&Cx, &mut Runtime) -> Res<bool>,
     pub document_close: fn(&Cx, &mut Runtime) -> Res<()>,
     /// Lo que inserto el parser de un documento abierto por script.
-    pub written_nodes: fn(&Cx, Vec<rsm_html::Notification>),
+    pub written_nodes: fn(&Cx, Vec<sillar_html::Notification>),
     /// `contentWindow` y `contentDocument` de un marco.
     pub content_window: fn(&Cx, &mut Runtime, NodeId) -> HostResult,
     pub content_document: fn(&Cx, &mut Runtime, NodeId) -> Res<Value>,
@@ -392,7 +392,7 @@ pub struct Areas {
     /// `DataTransfer` (solo en ventanas).
     pub datatransfer_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
     pub websocket_register: Register,
-    /// Red (`rsm-webapi-net`): `fetch`, `Request`, `Response`, `Headers` y `XMLHttpRequest`, sus
+    /// Red (`sillar-webapi-net`): `fetch`, `Request`, `Response`, `Headers` y `XMLHttpRequest`, sus
     /// clases y lo que se instala en el global, y `navigator.sendBeacon`.
     pub net_register: Register,
     pub net_install: fn(&Rc<Cx>, &mut Runtime) -> Res<()>,
@@ -412,7 +412,7 @@ pub struct Areas {
 static AREAS: OnceLock<Areas> = OnceLock::new();
 
 /// Pone la tabla si aun no esta puesta; si ya lo esta, no cambia nada.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(a: Areas) {
     poner_una_vez(&AREAS, a);
 }
@@ -423,7 +423,7 @@ fn poner_una_vez(celda: &OnceLock<Areas>, a: Areas) {
 }
 
 /// La tabla. Antes de crear la primera ventana no hay areas: se comportan como si faltaran.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn areas() -> &'static Areas {
     AREAS.get().unwrap_or(&SIN_AREAS)
 }
@@ -459,7 +459,7 @@ static SIN_AREAS: Areas = Areas {
     codec_image: |_, _, _, _| Ok(None),
     bitmap_released: |_| {},
     stream_play: |_, _, _| Ok(None),
-    stream_audio: |_, _, _| Ok(rsm_webapi_host::capture::StreamAudio::NotAStream),
+    stream_audio: |_, _, _| Ok(sillar_webapi_host::capture::StreamAudio::NotAStream),
     stream_from_audio: |_, _, _, _| Ok(None),
     trusted_register: |_, _, _| Ok(()),
     trusted_value: |_, _, _, _| Ok(None),
@@ -597,7 +597,7 @@ static SIN_AREAS: Areas = Areas {
 
 /// Sujeta el envoltorio de un elemento de medios, y con el su nodo, su arbol si esta suelto y sus
 /// oyentes. Se suelta cuando el motor dice que ya no tiene nada en marcha.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hold_media(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     // El documento en blanco de un marco no lo repasa el motor: sujetarlo seria para siempre.
     if !crate::blank::is_blank_frame(cx) && !cx.page.borrow().media.held.contains_key(&n) {

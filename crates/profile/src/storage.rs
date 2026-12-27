@@ -1,7 +1,7 @@
 //! `localStorage` particionado por sitio de nivel superior y origen, con cuota por area.
 
 use crate::pending::{self, Note};
-use rsm_protocol::{StorageOp, StorageResult};
+use sillar_protocol::{StorageOp, StorageResult};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -137,7 +137,7 @@ impl LocalStorage {
         let area = g.areas.entry(key).or_default();
         let r = match op {
             StorageOp::Get { key } => return StorageResult::Value { value: area.items.get(key).cloned() },
-            StorageOp::Keys {} => return StorageResult::Keys { keys: area.items.keys().take(rsm_protocol::wire::MAX_LIST).cloned().collect() },
+            StorageOp::Keys {} => return StorageResult::Keys { keys: area.items.keys().take(sillar_protocol::wire::MAX_LIST).cloned().collect() },
             StorageOp::Set { key, value } => {
                 let old = area.items.get(key).map_or(0, |v| key.len() + v.len());
                 let new = area.bytes - old + key.len() + value.len();
@@ -232,7 +232,7 @@ impl LocalStorage {
     pub fn area(&self, partition: &str, origin: &str) -> Vec<(String, String)> {
         let g = self.lock();
         let area = g.areas.get(&(partition.to_string(), origin.to_string()));
-        area.map_or_else(Vec::new, |a| a.items.iter().take(rsm_protocol::wire::MAX_LIST).map(|(k, v)| (k.clone(), v.clone())).collect())
+        area.map_or_else(Vec::new, |a| a.items.iter().take(sillar_protocol::wire::MAX_LIST).map(|(k, v)| (k.clone(), v.clone())).collect())
     }
 
     pub fn clear(&self) {

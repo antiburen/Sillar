@@ -10,25 +10,25 @@
 //! En un worker (`self.fonts` y `FontFace`) solo hay las caras de sus scripts; se piden con su
 //! origen, su referente y su CSP `font-src` ([`pump`]).
 //!
-//! Interno de rsm-webapi: el nucleo lo llama por su enganche (`areas`) y la fachada lo registra.
+//! Interno de sillar-webapi: el nucleo lo llama por su enganche (`areas`) y la fachada lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_url::Url;
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::fonts::{FontDownload, FontResponse};
-use rsm_webapi_host::host::{Destination, FetchRequest, RequestId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_url::Url;
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::fonts::{FontDownload, FontResponse};
+use sillar_webapi_host::host::{Destination, FetchRequest, RequestId};
 use std::rc::Rc;
 
 /// Pone `document.fonts` y `FontFace`; en los workers, `self.fonts`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     let def = rt
-        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:fonts-def")
+        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "sillar:fonts-def")
         .map_err(|e| cx.jerr(e))?;
     // Solo en el global que hay: pedir el prototipo del otro lo construiria.
     let owner = if worker { "WorkerGlobalScope" } else { "Document" };
@@ -41,8 +41,8 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     let data = rt.new_function("faces", 0, move |rt, _| face_data(&c6, rt));
     let c7 = cx.clone();
     let op = rt.new_function("op", 3, move |rt, call| face_op(&c7, rt, call));
-    let glue = rt.eval_internal(FONT_FACES, "rsm:fonts").map_err(|e| cx.jerr(e))?;
-    let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
+    let glue = rt.eval_internal(FONT_FACES, "sillar:fonts").map_err(|e| cx.jerr(e))?;
+    let [later, ran] = sillar_webapi_core::deferred::helpers(cx, rt);
     call(cx, rt, glue, Value::UNDEFINED, &[data, op, later, ran])?;
     Ok(())
 }
@@ -66,18 +66,18 @@ fn fonts_obj(cx: &Cx, rt: &mut Runtime) -> HostResult {
 
 /// El documento ya cargo; un worker no tiene que esperar a nada.
 fn loaded(cx: &Cx) -> bool {
-    cx.page.borrow().ready_state == "complete" || rsm_webapi_core::worker::thread_services(cx).is_some()
+    cx.page.borrow().ready_state == "complete" || sillar_webapi_core::worker::thread_services(cx).is_some()
 }
 
 /// Lo que llega de una peticion de un worker; `true` si era de una de sus fuentes.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn response(cx: &Cx, id: RequestId, part: FontResponse<'_>) -> bool {
     cx.with_host(|h, _| h.script_fonts(false).is_some_and(|f| f.response(id, part)))
 }
 
 /// Tras cada turno de un worker: pide las fuentes que hagan falta. `true` si alguna cambio y hay
 /// que avisar a los scripts ([`changed`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn pump(cx: &Cx, _rt: &mut Runtime) -> bool {
     loop {
         let Some(downloads) = cx.with_host(|h, _| h.script_fonts(false).map(|f| f.downloads())) else { return false };
@@ -100,10 +100,10 @@ pub fn pump(cx: &Cx, _rt: &mut Runtime) -> bool {
 /// Pide una fuente, como la pide una pagina: CORS, con su CSP `font-src` en cada salto.
 fn fetch(cx: &Cx, d: &FontDownload) -> Option<RequestId> {
     // Contra la misma base que un `fetch` del worker.
-    let url = Url::parse_with_base(&d.url, Some(&rsm_webapi_core::page::base_url(cx))).ok()?;
-    let doc = rsm_webapi_core::page::policy_url(cx);
-    let names = rsm_webapi_host::csp::FONT;
-    if !rsm_webapi_core::csp::check_sample(cx, "font-src", url.as_str(), "", |p| p.allows_nonced(names, &url, &doc, "")) {
+    let url = Url::parse_with_base(&d.url, Some(&sillar_webapi_core::page::base_url(cx))).ok()?;
+    let doc = sillar_webapi_core::page::policy_url(cx);
+    let names = sillar_webapi_host::csp::FONT;
+    if !sillar_webapi_core::csp::check_sample(cx, "font-src", url.as_str(), "", |p| p.allows_nonced(names, &url, &doc, "")) {
         return None;
     }
     let request = FetchRequest {
@@ -119,7 +119,7 @@ fn fetch(cx: &Cx, d: &FontDownload) -> Option<RequestId> {
         integrity: String::new(),
         keepalive: false,
         destination: Destination::Font,
-        csp_src: rsm_webapi_core::csp::source_lists(cx, names),
+        csp_src: sillar_webapi_core::csp::source_lists(cx, names),
         paced: false,
         priority: Default::default(),
         progress: false,
@@ -130,7 +130,7 @@ fn fetch(cx: &Cx, d: &FontDownload) -> Option<RequestId> {
 
 /// Empezo o termino una carga de fuentes, o cargo el documento: resuelve las promesas de las
 /// caras, dispara `loading`, `loadingdone` y `loadingerror` y cumple `ready`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn changed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     let notify = cx.ex.fonts_notify.borrow().as_ref().map(|f| f.get(rt));
@@ -229,8 +229,8 @@ fn face_op(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 /// -1) y no haya nada que cambiar.
 fn describe(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let (name, value) = (arg_str(cx, rt, c, 2)?, arg_str(cx, rt, c, 3)?);
-    let options = rsm_css::ParseOptions::default();
-    let blank = rsm_css::FontFaceRule::parse_descriptors("", &options);
+    let options = sillar_css::ParseOptions::default();
+    let blank = sillar_css::FontFaceRule::parse_descriptors("", &options);
     let Some((_, read)) = blank.with_descriptor(&name, &value, &options) else { return boolean(false) };
     if let Some(key) = c.arg(1).as_number().filter(|k| *k >= 0.0) {
         cx.with_host(|h, d| h.font_face_set(d, key as usize, &name, &value));

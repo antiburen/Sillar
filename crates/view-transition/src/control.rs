@@ -2,11 +2,11 @@
 //! contesta al guion.
 
 use crate::{Captured, INBOUND_TIMEOUT, MARGIN, MAX_CAPTURE_PIXELS, Named, Shot, Surface, Transition, named, place};
-use rsm_css::values::PointerEvents;
-use rsm_css::{PseudoElement, StyleEngine};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::Layout;
-use rsm_webapi_host::view_transition::{ViewTransitionEvent as Event, ViewTransitionRequest as Request};
+use sillar_css::values::PointerEvents;
+use sillar_css::{PseudoElement, StyleEngine};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::Layout;
+use sillar_webapi_host::view_transition::{ViewTransitionEvent as Event, ViewTransitionRequest as Request};
 use std::time::{Duration, Instant};
 
 /// Lo que puede tardar el cambio del documento con la pantalla quieta, como en Chrome.

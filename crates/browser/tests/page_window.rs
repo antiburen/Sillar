@@ -10,31 +10,31 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
-use rsmium::host::scripts::ScriptPolicy;
-use rsmium::profile::Profile;
+use sillar::app::{ChildLaunch, Options};
+use sillar::host::scripts::ScriptPolicy;
+use sillar::profile::Profile;
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -89,7 +89,7 @@ window.al_cargar = [screenX, screenY, outerWidth, outerHeight, screen.width, scr
 document.title = 'listo ' + (outerHeight - innerHeight > 40) + ' ' + Notification.permission;
 </script>"#;
     let port = server(page.to_string());
-    let dir = std::env::temp_dir().join(format!("rsmium-ventana-pagina-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-ventana-pagina-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Los plazos solo son topes contra cuelgues de la prueba.
@@ -110,10 +110,10 @@ document.title = 'listo ' + (outerHeight - innerHeight > 40) + ' ' + Notificatio
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let titles: Vec<String> = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
@@ -125,7 +125,7 @@ document.title = 'listo ' + (outerHeight - innerHeight > 40) + ' ' + Notificatio
 /// Ejecuta el navegador con `script` y un perfil propio; devuelve los titulos anotados en
 /// `titulos.txt` y el registro del guion.
 fn run(tag: &str, script: &str) -> (Vec<String>, String) {
-    let dir = std::env::temp_dir().join(format!("rsmium-permisos-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-permisos-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let out = run_in(&dir, script);
@@ -143,10 +143,10 @@ fn run_in(dir: &std::path::Path, script: &str) -> (Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let titles: Vec<String> = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     assert_eq!(code, 0, "titulos: {titles:?}\nregistro: {log}");
@@ -309,13 +309,13 @@ fn incognito_leaves_no_site_settings_on_disk() {
         return;
     }
     let port = server("<!doctype html><title>sin js</title><script>document.title = 'js ' + innerWidth</script>".to_string());
-    let dir = std::env::temp_dir().join(format!("rsmium-permisos-disco-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-permisos-disco-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // El perfil trae una excepcion de cookies y los scripts de `localhost` bloqueados.
     let mut profile = Profile::open(&dir.join("perfil"));
-    let example = rsm_url::Site::from_url(&rsm_url::Url::parse("http://example.com/").unwrap());
-    rsmium::host::storage_access::remember_exception(&mut profile.settings.permissions, &example, true);
+    let example = sillar_url::Site::from_url(&sillar_url::Url::parse("http://example.com/").unwrap());
+    sillar::host::storage_access::remember_exception(&mut profile.settings.permissions, &example, true);
     let exception = profile.settings.permissions[0].0.clone();
     ScriptPolicy::default().set_site(&mut profile.settings.permissions, "localhost", false);
     let before = profile.settings.permissions.clone();
@@ -328,7 +328,7 @@ fn incognito_leaves_no_site_settings_on_disk() {
     let own = format!("http://127.0.0.1:{port}/privado");
     let go = |url: &str| format!("navegar {url}\nesperar_carga\nesperar 300\ntitulo titulos.txt\n");
     let toggle = "orden scripts_sitio\nesperar 300\nesperar_carga\nesperar 300\ntitulo titulos.txt\n";
-    let listed = "navegar rsm://ajustes/\nesperar_carga\najustes_cookies lista.txt\n";
+    let listed = "navegar sillar://ajustes/\nesperar_carga\najustes_cookies lista.txt\n";
     let script = [
         go(&normal),
         listed.to_string(),
@@ -393,7 +393,7 @@ fn a_page_dialog_just_shown_ignores_keys_and_clicks() {
         return;
     }
     let port = server("<!doctype html><title>listo</title>".to_string());
-    let dir = std::env::temp_dir().join(format!("rsmium-dialogo-pagina-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-dialogo-pagina-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // `informe` anota si el dialogo sigue abierto.
@@ -439,7 +439,7 @@ fn an_error_page_shows_no_link_from_the_page_before() {
     }
     // El puerto 1 no tiene quien escuche.
     let port = server("<!doctype html><title>listo</title><a href='http://127.0.0.1:1/' style='position:fixed;inset:0'>x</a>".to_string());
-    let dir = std::env::temp_dir().join(format!("rsmium-globo-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-globo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let script = format!(

@@ -23,9 +23,9 @@ use crate::app::tab::{self, Internal, Transition, View};
 use crate::app::window::Focus;
 use crate::host::{PageEvent, PageNavigation};
 use crate::strings as s;
-use rsm_protocol::{DialogKind, DocumentId};
-use rsm_sys::window::EventLoop;
-use rsm_url::Url;
+use sillar_protocol::{DialogKind, DocumentId};
+use sillar_sys::window::EventLoop;
+use sillar_url::Url;
 
 /// Lo que espera a `beforeunload`.
 #[derive(Debug, Clone)]

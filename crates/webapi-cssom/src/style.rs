@@ -6,15 +6,15 @@ use crate::cx::{Cx, Kept, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::rules::{ItemMut, ItemRef, RuleNode};
-use rsm_css::{CssRule, DeclarationBlock, FontFaceRule, LonghandId, ParseOptions, PropertyId, ShorthandId};
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_css::{CssRule, DeclarationBlock, FontFaceRule, LonghandId, ParseOptions, PropertyId, ShorthandId};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::borrow::Cow;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum StyleData {
     Inline(NodeId),
     Computed {
@@ -288,7 +288,7 @@ fn this_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<StyleData> {
 }
 
 fn opts(cx: &Cx) -> ParseOptions {
-    ParseOptions { quirks: cx.doc().quirks_mode == rsm_dom::QuirksMode::Quirks, base: Some(crate::page::base_url(cx).as_str().into()) }
+    ParseOptions { quirks: cx.doc().quirks_mode == sillar_dom::QuirksMode::Quirks, base: Some(crate::page::base_url(cx).as_str().into()) }
 }
 
 /// Bloques `style` guardados como maximo, y el tamaño maximo de cada uno: el texto y las
@@ -304,7 +304,7 @@ fn base_free(text: &str) -> bool {
 }
 
 fn quirks(cx: &Cx) -> bool {
-    cx.doc().quirks_mode == rsm_dom::QuirksMode::Quirks
+    cx.doc().quirks_mode == sillar_dom::QuirksMode::Quirks
 }
 
 /// Como [`opts`] para analizar `text`.
@@ -516,9 +516,9 @@ fn path_attribute(cx: &Cx, node: NodeId) -> Option<String> {
         return None;
     }
     let doc = cx.doc();
-    let e = doc.element(node).filter(|e| e.namespace == rsm_dom::Namespace::Svg && e.name == *"path")?;
-    let path = rsm_css::values::PathData::from_data(e.attr("d")?)?;
-    Some(rsm_css::PropertyValue::svg_d(path.absolute()).to_css())
+    let e = doc.element(node).filter(|e| e.namespace == sillar_dom::Namespace::Svg && e.name == *"path")?;
+    let path = sillar_css::values::PathData::from_data(e.attr("d")?)?;
+    Some(sillar_css::PropertyValue::svg_d(path.absolute()).to_css())
 }
 
 /// Las propiedades se nombran sin distinguir mayusculas; las variables, si.
@@ -610,7 +610,7 @@ pub fn get_computed_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRes
     // y el objeto es de la que llama.
     let found = match cx.node_of(rt, arg) {
         Some(n) => cx.doc().element(n).map(|_| (None, n)),
-        None => rsm_webapi_core::blank::owner_of(cx, rt, arg).and_then(|(other, _)| {
+        None => sillar_webapi_core::blank::owner_of(cx, rt, arg).and_then(|(other, _)| {
             let n = other.node_of(rt, arg)?;
             other.doc().element(n)?;
             Some((Some(Rc::downgrade(&other)), n))
@@ -724,14 +724,14 @@ fn register_property(cx: &Cx, rt: &mut Runtime, definition: Value) -> Res<Value>
     };
     let syntax = dict_str(cx, rt, definition, "syntax")?.unwrap_or_else(|| "*".into());
     let base: Rc<str> = crate::page::base_url(cx).as_str().into();
-    let registration = rsm_css::Registration::new(&name, &syntax, inherits, initial.as_deref(), Some(&base));
+    let registration = sillar_css::Registration::new(&name, &syntax, inherits, initial.as_deref(), Some(&base));
     let registration = match registration {
         Ok(r) => r,
         Err(e) => {
             let what = match e {
-                rsm_css::RegisterError::Name => "Custom property names must start with '--'.",
-                rsm_css::RegisterError::Syntax => "The syntax provided is invalid.",
-                rsm_css::RegisterError::Initial => "The initial value provided does not parse for the syntax, or is not computationally independent.",
+                sillar_css::RegisterError::Name => "Custom property names must start with '--'.",
+                sillar_css::RegisterError::Syntax => "The syntax provided is invalid.",
+                sillar_css::RegisterError::Initial => "The initial value provided does not parse for the syntax, or is not computationally independent.",
             };
             return Err(dom_err(cx, rt, "SyntaxError", &format!("{WHERE}: {what}")));
         }
@@ -750,9 +750,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let a = arg_str(cx, rt, call, 0)?;
             if call.args.len() >= 2 {
                 let v = arg_str(cx, rt, call, 1)?;
-                return boolean(rsm_css::supports_declaration(&a, &v));
+                return boolean(sillar_css::supports_declaration(&a, &v));
             }
-            boolean(rsm_css::supports_condition(&a))
+            boolean(sillar_css::supports_condition(&a))
         })
         .static_method("registerProperty", 1, |cx, rt, call| {
             need(cx, rt, call, 1, "CSS.registerProperty")?;
@@ -899,7 +899,7 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
 }
 
 /// `CSS` como espacio de nombres e iteradores de las listas del CSSOM.
-pub fn install(rt: &mut Runtime) -> Result<(), rsm_js::JsError> {
+pub fn install(rt: &mut Runtime) -> Result<(), sillar_js::JsError> {
     rt.eval_internal(
         "(() => { const d = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true });\
          for (const C of [StyleSheetList, CSSRuleList, MediaList]) d(C.prototype, Symbol.iterator, Array.prototype.values);\
@@ -908,7 +908,7 @@ pub fn install(rt: &mut Runtime) -> Result<(), rsm_js::JsError> {
          for (const k of ['escape', 'registerProperty', 'supports']) Object.defineProperty(ns, k, { value: natives[k], writable: true, enumerable: true, configurable: true });\
          Object.defineProperty(ns, Symbol.toStringTag, { value: 'CSS', configurable: true });\
          d(globalThis, 'CSS', ns); })()",
-        "rsm:cssom",
+        "sillar:cssom",
     )?;
     Ok(())
 }

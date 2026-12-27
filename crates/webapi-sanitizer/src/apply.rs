@@ -3,7 +3,7 @@
 
 use crate::config::{Config, HTML_NS, MATHML_NS, Name, SVG_NS, XLINK_NS};
 use crate::defaults::{UNSAFE_HTML, UNSAFE_SVG};
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
 
 enum Fate {
     Remove,
@@ -139,7 +139,7 @@ fn attributes(d: &mut Document, n: NodeId, config: &Config, safe: bool) {
                 Some(global) => global.contains(&name) || listed(own) || config.data_attributes && name.is_data(),
                 None => own.is_none_or(|s| s.contains(&name)) && !listed(config.remove_attributes.as_ref()),
             };
-            let handler = safe && a.namespace.is_none() && a.name.as_str().strip_prefix("on").is_some_and(rsm_webapi_core::events::known_handler);
+            let handler = safe && a.namespace.is_none() && a.name.as_str().strip_prefix("on").is_some_and(sillar_webapi_core::events::known_handler);
             allowed && !handler && (config.javascript_urls && !safe || !runs_script(&element, a))
         })
         .collect();
@@ -170,5 +170,5 @@ fn runs_script(element: &Name, a: &Attribute) -> bool {
         Some(MATHML_NS) => href,
         _ => false,
     };
-    navigates && rsm_url::Url::parse(&a.value).is_ok_and(|u| u.scheme() == "javascript")
+    navigates && sillar_url::Url::parse(&a.value).is_ok_and(|u| u.scheme() == "javascript")
 }

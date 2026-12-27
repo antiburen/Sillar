@@ -12,11 +12,11 @@ mod response;
 pub mod fake;
 
 use crate::host::{HostMsg, PageEvent, Processes};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
-use rsm_protocol::{DocumentId, PageId, ToRenderer};
-use rsm_sys::webauthn::{Asserted, Attachment, Attested, Cancel, Conveyance, Credential, Failure, GetRequest, MakeRequest, Owner, Requirement};
-use rsm_url::{Host, Origin, psl};
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
+use sillar_protocol::{DocumentId, PageId, ToRenderer};
+use sillar_sys::webauthn::{Asserted, Attachment, Attested, Cancel, Conveyance, Credential, Failure, GetRequest, MakeRequest, Owner, Requirement};
+use sillar_url::{Host, Origin, psl};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
@@ -140,7 +140,7 @@ fn client_data_json(kind: &str, challenge: &[u8], origin: &str, top: Option<&str
     let mut out = String::from("{\"type\":");
     json_string(&mut out, kind);
     out.push_str(",\"challenge\":");
-    json_string(&mut out, &rsm_codec::base64::encode_url(challenge, false));
+    json_string(&mut out, &sillar_codec::base64::encode_url(challenge, false));
     out.push_str(",\"origin\":");
     json_string(&mut out, origin);
     match top {
@@ -155,7 +155,7 @@ fn client_data_json(kind: &str, challenge: &[u8], origin: &str, top: Option<&str
 }
 
 /// Ejecuta la llamada bloqueante y la aborta si pasa su plazo.
-fn ask(provider: &dyn rsm_sys::webauthn::Authenticator, owner: Owner, request: &Request, cancel: &Cancel) -> Result<Outcome, Failure> {
+fn ask(provider: &dyn sillar_sys::webauthn::Authenticator, owner: Owner, request: &Request, cancel: &Cancel) -> Result<Outcome, Failure> {
     let limit = Duration::from_millis(u64::from(match request {
         Request::Make(m) => m.timeout_ms,
         Request::Get(g) => g.timeout_ms,
@@ -163,7 +163,7 @@ fn ask(provider: &dyn rsm_sys::webauthn::Authenticator, owner: Owner, request: &
     let (done, finished) = channel::<()>();
     let watched = cancel.clone();
     // Si no se puede crear el hilo vigilante, queda el plazo que se le pasa al sistema.
-    let _ = std::thread::Builder::new().name("rsm-passkey-plazo".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("sillar-passkey-plazo".into()).spawn(move || {
         if finished.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
             watched.cancel();
         }
@@ -233,7 +233,7 @@ impl Processes {
         self.passkeys.querying = self.cfg.passkeys.clone().is_some_and(|provider| {
             let inbox = self.inbox.clone();
             std::thread::Builder::new()
-                .name("rsm-passkey-consulta".into())
+                .name("sillar-passkey-consulta".into())
                 .spawn(move || {
                     let available = provider.platform_available(private);
                     inbox.push(HostMsg::PasskeyAvailable { private, available });
@@ -354,7 +354,7 @@ impl Processes {
         let started = owner.zip(self.cfg.passkeys.clone()).is_some_and(|(owner, provider)| {
             let inbox = self.inbox.clone();
             std::thread::Builder::new()
-                .name("rsm-passkey".into())
+                .name("sillar-passkey".into())
                 .spawn(move || {
                     let result = ask(provider.as_ref(), owner, &request, &cancel);
                     inbox.push(HostMsg::Passkey { token, result });

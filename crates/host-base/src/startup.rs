@@ -30,9 +30,9 @@ pub trait Child {
     fn exited(&self) -> bool;
 }
 
-impl Child for rsm_sys::sandbox::SandboxedProcess {
+impl Child for sillar_sys::sandbox::SandboxedProcess {
     fn cpu(&self) -> Option<Duration> {
-        rsm_sys::process::cpu_time(std::os::windows::io::AsHandle::as_handle(self)).ok()
+        sillar_sys::process::cpu_time(std::os::windows::io::AsHandle::as_handle(self)).ok()
     }
     fn exited(&self) -> bool {
         self.wait(Some(Duration::ZERO)).ok().flatten().is_some()

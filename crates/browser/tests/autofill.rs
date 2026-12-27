@@ -7,14 +7,14 @@
 //! documento y el origen exactos.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::autofill::{AutofillField, FieldRole, FormKind, SubmittedForm};
-use rsm_protocol::{ConsoleLevel, InputEvent, Modifiers, MouseButton, Rect, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::autofill::{AutofillField, FieldRole, FormKind, SubmittedForm};
+use sillar_protocol::{ConsoleLevel, InputEvent, Modifiers, MouseButton, Rect, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -24,13 +24,13 @@ use std::time::{Duration, Instant};
 /// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
 #[test]
 fn gpu_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::gpu::child_entry();
     }
 }
 
-fn gpu_on() -> rsmium::host::gpu::GpuConfig {
-    rsmium::host::gpu::GpuConfig {
+fn gpu_on() -> sillar::host::gpu::GpuConfig {
+    sillar::host::gpu::GpuConfig {
         enabled: true,
         launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
         ..Default::default()
@@ -81,7 +81,7 @@ fn start(scenario: &str, loopback: bool) -> (Processes, u32, u64, Url) {
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
     let cfg = HostConfig {
         launch_args: ["hostile_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
-        launch_env: vec![(OsString::from("RSM_HOSTIL_AUTORRELLENO"), OsString::from(scenario))],
+        launch_env: vec![(OsString::from("SILLAR_HOSTIL_AUTORRELLENO"), OsString::from(scenario))],
         ping_interval: Duration::from_millis(300),
         hang_timeout: Duration::from_secs(5),
         autofill_loopback_http: loopback,
@@ -202,10 +202,10 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_AUTORRELLENO").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_AUTORRELLENO").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {

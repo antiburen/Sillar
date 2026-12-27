@@ -17,20 +17,20 @@ mod convert;
 pub mod cose;
 mod json;
 
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop::{Algo, add_algo, is_signal, queue_task, signal_aborted, signal_reason};
-use rsm_webapi_core::exc::dom_value;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::credentials::{
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::eventloop::{Algo, add_algo, is_signal, queue_task, signal_aborted, signal_reason};
+use sillar_webapi_core::exc::dom_value;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::credentials::{
     Assertion, Attachment, Attestation, CreateRequest, CredentialsError, CredentialsEvent, CredentialsOp, Descriptor, GetRequest,
 };
 use std::rc::Rc;
 
 /// Peticiones sin contestar a la vez.
 const MAX_PENDING: usize = 64;
-/// Lo que admite el navegador (ver `rsm-protocol`, que no se enlaza desde aqui).
+/// Lo que admite el navegador (ver `sillar-protocol`, que no se enlaza desde aqui).
 const MAX_BUFFER: usize = 64 << 10;
 const MAX_USER_ID: usize = 64;
 const MAX_DESCRIPTORS: usize = 64;
@@ -200,7 +200,7 @@ fn ask(cx: &Cx, rt: &mut Runtime, what: What, op: impl FnOnce(u32) -> Credential
 }
 
 fn blank(cx: &Cx) -> bool {
-    rsm_webapi_core::blank::is_blank_frame(cx)
+    sillar_webapi_core::blank::is_blank_frame(cx)
 }
 
 fn is_class(cx: &Cx, rt: &Runtime, v: Value, class: &str) -> bool {
@@ -310,7 +310,7 @@ fn options(cx: &Cx, rt: &mut Runtime, v: Value, at: &str, dict: &str) -> Res<Opt
 
 /// Un documento retirado no puede pedir nada.
 fn active(cx: &Cx, rt: &mut Runtime, at: &str) -> Res<()> {
-    if rsm_webapi_core::blank::is_retired(cx) {
+    if sillar_webapi_core::blank::is_retired(cx) {
         return Err(dom_value(cx, rt, "InvalidStateError", &format!("{at}Context is detached")));
     }
     Ok(())
@@ -346,7 +346,7 @@ fn get_extensions(cx: &Cx, rt: &mut Runtime, e: &convert::Extensions, allow: &[D
             return Err(not_supported(cx, rt, "'prf' extension has 'evalByCredential' with an empty allow list"));
         }
         for key in keys {
-            let id = (!key.contains('=')).then(|| rsm_codec::base64::decode_url(key.as_bytes())).flatten();
+            let id = (!key.contains('=')).then(|| sillar_codec::base64::decode_url(key.as_bytes())).flatten();
             let message = match id {
                 None => "'prf' extension contains invalid base64url data in 'evalByCredential'",
                 Some(id) if id.is_empty() => "'prf' extension contains an empty credential ID in 'evalByCredential'",
@@ -622,7 +622,7 @@ fn new_credential(cx: &Cx, rt: &mut Runtime, data: Credential, raw_id: &[u8], re
 }
 
 fn credential_id(raw: &[u8]) -> String {
-    rsm_codec::base64::encode_url(raw, false)
+    sillar_codec::base64::encode_url(raw, false)
 }
 
 fn created(cx: &Cx, rt: &mut Runtime, a: &Attestation, asked: Asked) -> Res<Value> {
@@ -728,7 +728,7 @@ fn query(cx: &Cx, rt: &mut Runtime, what: What) -> HostResult {
 
 /// Registra las interfaces, si el documento es un contexto seguro y el integrador las ofrece.
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    if !rsm_webapi_core::page::secure_context(cx) || !cx.host().passkeys() {
+    if !sillar_webapi_core::page::secure_context(cx) || !cx.host().passkeys() {
         return Ok(());
     }
     Cls::new(cx, "CredentialsContainer")

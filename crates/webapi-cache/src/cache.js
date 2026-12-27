@@ -1,6 +1,6 @@
 // Cache Storage: `CacheStorage` y `Cache` sobre las primitivas de `cache.rs` (N). Los datos viven
 // en el proceso navegador; aqui estan las comprobaciones del estandar, la lectura de los cuerpos y
-// las promesas. Ver `cache.rs` y `rsm-cache-wire` (limites y codigos de respuesta).
+// las promesas. Ver `cache.rs` y `sillar-cache-wire` (limites y codigos de respuesta).
 // `W` son las funciones de fabrica (`originals.rs`): se carga cuando la pagina ya ha corrido.
 (function (N, W) {
   'use strict';
@@ -40,7 +40,7 @@
   const QUOTA_EXTRA = 10 * 1024 * 1024 * 1024;
   // Modos de consulta.
   const FIRST = 0, ALL = 1, KEYS = 2;
-  // `rsm_cache_wire::MAX_BATCH`.
+  // `sillar_cache_wire::MAX_BATCH`.
   const MAX_BATCH = 1000;
 
   const KEY = {};

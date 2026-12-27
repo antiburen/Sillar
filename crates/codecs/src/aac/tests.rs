@@ -2,8 +2,8 @@
 use super::synthetic::{ALL, Gen, NONE, Pce, Rng, Tools, W};
 use super::*;
 use crate::omitida;
-use rsm_media::adts;
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_media::adts;
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,12 +43,12 @@ fn every_tool_and_configuration_decodes() {
     }
 }
 
-/// Con `RSM_AAC_VOLCADO=<carpeta>`: escribe flujos sinteticos y lo que se decodifica de ellos,
+/// Con `SILLAR_AAC_VOLCADO=<carpeta>`: escribe flujos sinteticos y lo que se decodifica de ellos,
 /// para compararlos fuera con otro decodificador.
 #[test]
 fn dump_streams_on_request() {
-    let Some(dir) = std::env::var_os("RSM_AAC_VOLCADO") else {
-        omitida("sin RSM_AAC_VOLCADO");
+    let Some(dir) = std::env::var_os("SILLAR_AAC_VOLCADO") else {
+        omitida("sin SILLAR_AAC_VOLCADO");
         return;
     };
     let dir = std::path::PathBuf::from(dir);
@@ -789,7 +789,7 @@ fn encode(rate: u32, channels: u32, tenths: u32, extension: &str) -> std::io::Re
     // Una carpeta por llamada: las pruebas corren a la vez y cada una borra la suya.
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsm-codecs-aac-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-codecs-aac-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{rate}-{channels}.{extension}"));
     let per = rate / 10;
@@ -831,7 +831,7 @@ fn mf_decode(data: &[u8], container: Container) -> std::io::Result<(usize, Vec<f
     let mut dec = demux.audio_decoder(audio)?;
     let mut all = Vec::new();
     let mut pcm = Vec::new();
-    let mut pull = |d: &mut rsm_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
+    let mut pull = |d: &mut sillar_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
         while d.pull(&mut pcm)?.is_some() {
             all.append(&mut pcm);
         }
@@ -856,8 +856,8 @@ fn mf_decode(data: &[u8], container: Container) -> std::io::Result<(usize, Vec<f
 
 /// Todas las tramas de un MP4, sin recortar, y por canal y bloque si la trama lleva PNS.
 fn decode_mp4(data: &[u8]) -> (Vec<Vec<f32>>, Vec<Vec<bool>>) {
-    let mut demux = rsm_media::mp4::Demuxer::open(data).expect("MP4");
-    let rsm_media::mp4::Codec::Aac(asc) = &demux.track.codec else { panic!("no es AAC") };
+    let mut demux = sillar_media::mp4::Demuxer::open(data).expect("MP4");
+    let sillar_media::mp4::Codec::Aac(asc) = &demux.track.codec else { panic!("no es AAC") };
     let mut dec = Decoder::new(Config::parse(asc).expect("configuracion"));
     let mut out = vec![Vec::new(); dec.channels()];
     let mut noisy = vec![Vec::new(); dec.channels()];
@@ -921,13 +921,13 @@ fn matches_media_foundation_on_its_own_encoder() {
 
 // ---- vectores publicos de conformidad, si se dan ----
 
-/// Con `RSM_AAC_VECTORES=<carpeta>` de `.mp4` (vectores de conformidad AAC-LC de ISO/IEC
+/// Con `SILLAR_AAC_VECTORES=<carpeta>` de `.mp4` (vectores de conformidad AAC-LC de ISO/IEC
 /// 14496-26) con su salida de referencia `.s16` (16 bits entrelazados): la diferencia maxima en
 /// pasos de 16 bits de cada uno. Los de ruido (PNS) solo se listan. No van en el repositorio.
 #[test]
 fn conformance_vectors_if_given() {
-    let Some(dir) = std::env::var_os("RSM_AAC_VECTORES") else {
-        omitida("sin RSM_AAC_VECTORES");
+    let Some(dir) = std::env::var_os("SILLAR_AAC_VECTORES") else {
+        omitida("sin SILLAR_AAC_VECTORES");
         return;
     };
     let mut files: Vec<_> = std::fs::read_dir(dir).expect("carpeta").map(|e| e.expect("entrada").path()).collect();
@@ -936,11 +936,11 @@ fn conformance_vectors_if_given() {
     for path in files.iter().filter(|p| p.extension().is_some_and(|e| e == "mp4")) {
         let name = path.file_stem().expect("nombre").to_string_lossy().into_owned();
         let data = std::fs::read(path).expect("vector");
-        let Some(mut demux) = rsm_media::mp4::Demuxer::open(&data) else {
+        let Some(mut demux) = sillar_media::mp4::Demuxer::open(&data) else {
             println!("{name}: sin pista AAC");
             continue;
         };
-        let rsm_media::mp4::Codec::Aac(asc) = &demux.track.codec else { continue };
+        let sillar_media::mp4::Codec::Aac(asc) = &demux.track.codec else { continue };
         let config = match Config::parse(asc) {
             Ok(c) => c,
             Err(e) => {

@@ -5,10 +5,10 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::{MAX_SHADER_SOURCE, MAX_TEXTURE_SIDE};
-use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
-use rsm_sys_ffi::com_call;
-use rsm_sys_ffi::w32::{self, HANDLE, HRESULT};
-use rsm_sys_ffi::{dll_api, k32};
+use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::w32::{self, HANDLE, HRESULT};
+use sillar_sys_ffi::{dll_api, k32};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;
@@ -28,7 +28,7 @@ const IID_IDXGIADAPTER1: GUID = guid(0x29038f61, 0x3839, 0x4626, [0x91, 0xfd, 0x
 pub(crate) const IID_IDXGIFACTORY2: GUID = guid(0x50c83a1c, 0xe072, 0x4c48, [0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0]);
 const IID_IDXGIRESOURCE1: GUID = guid(0x30961379, 0x4609, 0x4a41, [0x99, 0x8e, 0x54, 0xfe, 0x56, 0x7e, 0xe0, 0xc1]);
 const IID_ID3D11DEVICE1: GUID = guid(0xa04bfb29, 0x08ef, 0x43d6, [0xa4, 0x9c, 0xa9, 0xbd, 0xbd, 0xcb, 0xe6, 0x86]);
-pub(crate) use rsm_sys_ffi::com::IID_ID3D11TEXTURE2D;
+pub(crate) use sillar_sys_ffi::com::IID_ID3D11TEXTURE2D;
 const IID_ID3D10MULTITHREAD: GUID = guid(0x9b7e4e00, 0x342c, 0x4106, [0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0]);
 
 const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
@@ -216,7 +216,7 @@ pub fn compile(source: &str, entry: &str, stage: ShaderStage) -> Result<Vec<u8>,
         (api.D3DCompile)(
             source.as_ptr().cast(),
             source.len(),
-            c"rsmium".as_ptr().cast(),
+            c"sillar".as_ptr().cast(),
             std::ptr::null(),
             std::ptr::null_mut(),
             entry_z.as_ptr(),
@@ -467,7 +467,7 @@ impl Device {
     pub fn upload_rect_shared(
         &self,
         tex: &Texture,
-        shm: &rsm_sys::ipc::SharedMemory,
+        shm: &sillar_sys::ipc::SharedMemory,
         offset: usize,
         stride: usize,
         x: u32,

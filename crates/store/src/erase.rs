@@ -22,7 +22,7 @@ const LIST: &str = "pendientes";
 const TEMP: &str = "pendientes.temporal";
 /// Lo que se pide borrar mientras la lista no se puede leer, para no pisarla.
 const MORE: &str = "pendientes.mas";
-const MAGIC: &[u8; 8] = b"RSMDEL\x01\x00";
+const MAGIC: &[u8; 8] = b"SILDEL\x01\x00";
 /// Primera y mas larga espera entre reintentos.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -321,7 +321,7 @@ mod tests {
                 None
             }
         }
-        let d = std::env::temp_dir().join(format!("rsm-erase-cifrada-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-erase-cifrada-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("carpeta")).unwrap();
         let at = |name: &str, secs: u64| {
@@ -358,7 +358,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         // Comparte solo `share`: 1 leer, 2 escribir, 4 borrar.
         let hold = |path: &Path, share: u32| std::fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap();
-        let d = std::env::temp_dir().join(format!("rsm-erase-lista-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-erase-lista-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("uno.sw"), b"1").unwrap();

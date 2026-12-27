@@ -4,7 +4,7 @@
 use super::StyleEngine;
 use crate::stylist::{Deps, NameSet, Stylist};
 use crate::util::FastMap;
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 use std::rc::{Rc, Weak};
 
 /// Las dependencias de todas las hojas juntas, y las de las que miran a cualquier nodo.

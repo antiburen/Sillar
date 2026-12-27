@@ -9,15 +9,15 @@
 
 use crate::closewatch::{self, Watch};
 use crate::command;
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::get_attr;
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::popover::is_open;
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::get_attr;
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::popover::is_open;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -26,7 +26,7 @@ enum Kind {
 }
 
 fn kind(d: &Document, n: NodeId) -> Option<Kind> {
-    let e = d.element(n).filter(|e| e.namespace == rsm_dom::Namespace::Html)?;
+    let e = d.element(n).filter(|e| e.namespace == sillar_dom::Namespace::Html)?;
     let v = e.attr("popover")?;
     Some(if v.is_empty() || v.eq_ignore_ascii_case("auto") || v.eq_ignore_ascii_case("hint") { Kind::Auto } else { Kind::Manual })
 }
@@ -57,7 +57,7 @@ fn set_open(cx: &Cx, rt: &mut Runtime, n: NodeId, open: bool, invoker: Option<No
         }
     }
     // El estilo depende de `:popover-open`.
-    rsm_webapi_core::forms::state_changed(cx, rt, n);
+    sillar_webapi_core::forms::state_changed(cx, rt, n);
     // Los `auto` los cierra tambien Escape.
     if open && auto { closewatch::add(cx, rt, Watch::Popover(n)) } else { closewatch::remove(cx, rt, Watch::Popover(n)) }
 }
@@ -172,7 +172,7 @@ pub(crate) fn queue_toggle(cx: &Cx, rt: &mut Runtime, n: NodeId, old: &'static s
     let r = rt.root(w);
     let source = cx.wrap_opt(rt, source)?;
     let source = rt.root(source);
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let w = r.get(rt);
@@ -283,7 +283,7 @@ pub(crate) fn invoke(cx: &Cx, rt: &mut Runtime, button: NodeId) -> Res<bool> {
 }
 
 fn target_of(cx: &Cx, rt: &mut Runtime, button: NodeId) -> Res<Option<NodeId>> {
-    if rsm_webapi_core::forms::is_disabled(&cx.doc(), button) {
+    if sillar_webapi_core::forms::is_disabled(&cx.doc(), button) {
         return Ok(None);
     }
     let t = command::reference(cx, rt, button, "popovertarget")?;
@@ -311,10 +311,10 @@ pub(crate) fn element_members(c: Cls) -> Cls {
         |cx, rt, call| {
             let n = this_element(cx, rt, call)?;
             if call.arg(0).is_null() {
-                rsm_webapi_core::domcore::remove_attribute(cx, rt, n, None, "popover")?;
+                sillar_webapi_core::domcore::remove_attribute(cx, rt, n, None, "popover")?;
             } else {
                 let v = arg_str(cx, rt, call, 0)?;
-                rsm_webapi_core::domcore::set_attribute(cx, rt, n, None, None, "popover", &v)?;
+                sillar_webapi_core::domcore::set_attribute(cx, rt, n, None, None, "popover", &v)?;
             }
             UNDEF
         },

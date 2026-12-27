@@ -2,8 +2,8 @@
 //! despues y no debe ver lo que ella cambie (`Promise` es lo que mas se parchea). Se toman desde aqui
 //! y no con un script, que costaria mas de compilar que todo lo demas de instalar el area.
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::{bind, cx};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::{bind, cx};
 
 /// Nombre que recibe `streams.js` y ruta desde el global.
 const VALUES: &[(&str, &str)] = &[

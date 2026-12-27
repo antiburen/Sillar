@@ -218,7 +218,7 @@ mod pruebas {
 
     #[test]
     fn lee_mensajes_de_cargo() {
-        let l = r#"{"reason":"compiler-artifact","package_id":"path+file:///C:/x#rsm-js@0.1.0","manifest_path":"C:\\x\\Cargo.toml","target":{"kind":["lib"],"name":"rsm_js","test":true},"profile":{"test":true},"executable":"C:\\t\\a.exe","fresh":true,"n":-1.5e2,"nada":null}"#;
+        let l = r#"{"reason":"compiler-artifact","package_id":"path+file:///C:/x#sillar-js@0.1.0","manifest_path":"C:\\x\\Cargo.toml","target":{"kind":["lib"],"name":"sillar_js","test":true},"profile":{"test":true},"executable":"C:\\t\\a.exe","fresh":true,"n":-1.5e2,"nada":null}"#;
         let j = leer(l).unwrap();
         assert_eq!(j.get("reason").and_then(Json::cad), Some("compiler-artifact"));
         assert_eq!(j.get("manifest_path").and_then(Json::cad), Some("C:\\x\\Cargo.toml"));

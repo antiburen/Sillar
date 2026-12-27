@@ -1,5 +1,5 @@
 //! Arrastrar y soltar en la pagina: los sucesos de cada paso (el orden lo pone
-//! [`rsm_drag::target`]) y soltar texto en campos y editables. La sesion, con el raton y los
+//! [`sillar_drag::target`]) y soltar texto en campos y editables. La sesion, con el raton y los
 //! demas documentos, es del navegador.
 
 use super::{Drag, Point, Selection, trim, truncate};
@@ -9,12 +9,12 @@ use crate::hooks::DomEvent;
 use crate::host::{Host, Modifiers};
 use crate::page::Doc;
 use crate::paint::blankframe::frame_point;
-use rsm_css::values::UserDrag;
-use rsm_dom::NodeId;
-use rsm_drag::source::{self, Kind as Dragged};
-use rsm_drag::target::{Context, Event, Target, Tree};
-use rsm_drag::{Effect, Mods, Offer, Tell, page};
-use rsm_webapi::{self as w, FrameStep};
+use sillar_css::values::UserDrag;
+use sillar_dom::NodeId;
+use sillar_drag::source::{self, Kind as Dragged};
+use sillar_drag::target::{Context, Event, Target, Tree};
+use sillar_drag::{Effect, Mods, Offer, Tell, page};
+use sillar_webapi::{self as w, FrameStep};
 use std::ops::Range;
 
 /// Bytes de texto que se sueltan en un campo o editable.
@@ -135,7 +135,7 @@ impl Doc {
         if out.cancelled {
             return true;
         }
-        let allowed = rsm_drag::Allowed::from_name(&out.allowed);
+        let allowed = sillar_drag::Allowed::from_name(&out.allowed);
         let offer = Offer { items: out.items, allowed, movable: !matches!(movable, Movable::No) }.bounded();
         // Como Chrome: la pagina deja de ver el puntero, y no habra `mouseup` ni clic.
         self.at_path(&spot.path, |d, _, _| {
@@ -360,7 +360,7 @@ impl Doc {
         let chain: Vec<NodeId> = std::iter::once(hit).chain(doc.ancestors(hit)).chain(doc.document_element()).collect();
         for n in chain {
             let Some(port) = self.view.scroll_box(self.dom.doc(), n) else { continue };
-            let (dx, dy) = rsm_drag::edge::velocity((port.x, port.y, port.w, port.h), (x, y));
+            let (dx, dy) = sillar_drag::edge::velocity((port.x, port.y, port.w, port.h), (x, y));
             if (dx, dy) != (0.0, 0.0) && self.scroller(Some(n), dx, dy) == Some(n) {
                 self.scroll_by(Some(n), dx, dy, false);
                 return;

@@ -2,9 +2,9 @@
 //! lista de pintado de un documento colocado al ancho de la hoja.
 
 use crate::display::Recorder;
-use rsm_css::PageBox;
-use rsm_gfx::{Color, DisplayList, Radii, Rect, Transform};
-use rsm_layout::{Anchor, PageSlice, PaintItem, PaintKind};
+use sillar_css::PageBox;
+use sillar_gfx::{Color, DisplayList, Radii, Rect, Transform};
+use sillar_layout::{Anchor, PageSlice, PaintItem, PaintKind};
 use std::sync::Arc;
 
 /// El papel.
@@ -14,7 +14,7 @@ pub struct PrintSetup {
     pub paper: PageBox,
     /// Pixeles de las listas por px CSS.
     pub scale: f32,
-    /// Con los «graficos de fondo»: sin ellos, ver `rsm_css::Device::economy`.
+    /// Con los «graficos de fondo»: sin ellos, ver `sillar_css::Device::economy`.
     pub backgrounds: bool,
 }
 

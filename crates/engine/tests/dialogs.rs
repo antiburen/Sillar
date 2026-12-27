@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::{InputEvent, Key, Modifiers, MouseButton};
+use sillar_engine::host::{InputEvent, Key, Modifiers, MouseButton};
 
 const PAGE: &str = "<!DOCTYPE html><body style='margin:0'>
 <button id=behind style='position:absolute;left:0;top:0;width:100px;height:50px'>behind</button>

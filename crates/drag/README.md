@@ -1,10 +1,10 @@
-# rsm-drag
+# sillar-drag
 
 HTML drag and drop without an engine or processes: what can be dragged, the drag processing model of a document,
 the effects, the scrolling near an edge and the session that the browser keeps while the button is down.
 
 ## Allowed dependencies
-`rsm-dom` (`pruebas/capas.txt`). Used by the engine (the document side) and by the broker (the session).
+`sillar-dom` (`pruebas/capas.txt`). Used by the engine (the document side) and by the broker (the session).
 
 ## Public interface
 - `Offer`: what a drag carries (types and strings), what it allows and whether it can be moved.

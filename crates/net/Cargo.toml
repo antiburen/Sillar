@@ -1,5 +1,5 @@
 [package]
-name = "rsm-net"
+name = "sillar-net"
 description = "Red: HTTP, cookies, cache, HSTS y politica de privacidad"
 version.workspace = true
 edition.workspace = true
@@ -7,19 +7,19 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-codec.workspace = true
-rsm-url.workspace = true
-rsm-tls.workspace = true
-rsm-idb.workspace = true
+sillar-sys.workspace = true
+sillar-codec.workspace = true
+sillar-url.workspace = true
+sillar-tls.workspace = true
+sillar-idb.workspace = true
 
 [features]
 # Solo para pruebas (nunca en el binario): ganchos como `test_public_port`. La activan las
-# pruebas de integracion de este crate (dependencia de desarrollo de abajo) y `rsm-host/pruebas`.
-pruebas = ["rsm-tls/pruebas", "rsm-sys/pruebas"]
+# pruebas de integracion de este crate (dependencia de desarrollo de abajo) y `sillar-host/pruebas`.
+pruebas = ["sillar-tls/pruebas", "sillar-sys/pruebas"]
 
 [dev-dependencies]
-rsm-net = { path = ".", features = ["pruebas"] }
+sillar-net = { path = ".", features = ["pruebas"] }
 
 [lints]
 workspace = true

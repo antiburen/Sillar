@@ -6,13 +6,13 @@
 //! por una pagina, un documento o una ventana que no son suyos no navega nada.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{ConsoleLevel, Disposition, InputEvent, Modifiers, MouseButton, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{ConsoleLevel, Disposition, InputEvent, Modifiers, MouseButton, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 /// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
 #[test]
 fn gpu_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::gpu::child_entry();
     }
 }
 
@@ -75,7 +75,7 @@ struct Run {
     page: u32,
     /// La de otro sitio, en otro renderer.
     victim: u32,
-    own: rsm_url::Origin,
+    own: sillar_url::Origin,
     net: NetContext,
 }
 
@@ -108,11 +108,11 @@ fn start_at(scenario: &str, path: &str) -> Run {
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
     let cfg = HostConfig {
         launch_args: ["hostile_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
-        launch_env: vec![(OsString::from("RSM_HOSTIL_EN_BLANCO"), OsString::from(scenario))],
+        launch_env: vec![(OsString::from("SILLAR_HOSTIL_EN_BLANCO"), OsString::from(scenario))],
         ping_interval: Duration::from_millis(300),
         hang_timeout: Duration::from_secs(20),
         popups_without_gesture: true,
-        gpu: rsmium::host::gpu::GpuConfig {
+        gpu: sillar::host::gpu::GpuConfig {
             enabled: true,
             launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
             ..Default::default()
@@ -196,12 +196,12 @@ fn what_a_blank_page_inherits_comes_from_the_browser_records() {
 }
 
 /// Lo que hereda cada navegacion a `about:blank` que salio.
-fn inherited(events: &[PageEvent]) -> Vec<Arc<rsm_host::Inherited>> {
+fn inherited(events: &[PageEvent]) -> Vec<Arc<sillar_host::Inherited>> {
     navigations(events).iter().filter_map(|n| n.inherited.clone()).collect()
 }
 
 /// La cabecera del documento vacio.
-fn blank_head() -> rsm_net::ResponseHead {
+fn blank_head() -> sillar_net::ResponseHead {
     let client = Client::new(Config { incognito: true, ..Config::default() }).unwrap();
     client.fetch(Request::navigate(Url::parse("about:blank").unwrap())).collect().unwrap().0
 }
@@ -238,7 +238,7 @@ fn what_is_inherited_stays_in_its_site_and_obeys_the_sandbox_of_the_moment() {
     assert_eq!(r.p.load_document(r.victim, &head, String::new(), 1), None);
     r.p.set_inherited(r.page, Some(mine.clone()));
     assert!(!r.p.opaque_document(r.page, &head));
-    r.p.sandbox_tab(1, rsm_protocol::sandbox::ON);
+    r.p.sandbox_tab(1, sillar_protocol::sandbox::ON);
     assert!(r.p.opaque_document(r.page, &head));
     // Ya no entra en el proceso de los documentos con origen: va a otro, y sin el suyo.
     r.p.set_inherited(r.page, Some(mine.clone()));
@@ -319,10 +319,10 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_EN_BLANCO").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_EN_BLANCO").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {
@@ -407,7 +407,7 @@ fn hostile_main() -> ! {
             send(&ToBrowser::DocumentBase { page: page + 1, doc: doc + 1, url: "http://a.invalid/".into() });
         }
         "base_enorme" => {
-            send(&ToBrowser::DocumentBase { page, doc, url: format!("http://a.invalid/{}", "a".repeat(rsm_protocol::limits::MAX_URL)) });
+            send(&ToBrowser::DocumentBase { page, doc, url: format!("http://a.invalid/{}", "a".repeat(sillar_protocol::limits::MAX_URL)) });
         }
         "pagina_ajena" => {
             send(&navigate(page + 1, doc + 1, "about:blank", "GET", Disposition::CurrentTab));

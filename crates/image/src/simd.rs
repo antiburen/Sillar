@@ -1,7 +1,7 @@
 //! Filtros PNG y paso a RGBA con SIMD. Cada funcion da exactamente lo mismo que su version escalar
 //! de `png.rs`, que es la referencia y el camino en una CPU sin SSSE3.
 
-use rsm_arch::simd::{self, Ssse3, chunk, chunk_mut};
+use sillar_arch::simd::{self, Ssse3, chunk, chunk_mut};
 use std::arch::x86_64::*;
 
 // Macros y no funciones: las intrinsecas solo son seguras dentro de las funciones de `simd_fn!`.
@@ -24,7 +24,7 @@ macro_rules! put {
     };
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     fn sub<const N: usize>(Ssse3; row: &mut [u8]) {
         let mut a = _mm_setzero_si128();
         let mut i = 0;
@@ -36,7 +36,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     fn average<const N: usize>(Ssse3; row: &mut [u8], prev: &[u8]) {
         let one = _mm_set1_epi8(1);
         let mut a = _mm_setzero_si128();
@@ -52,7 +52,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     fn paeth<const N: usize>(Ssse3; row: &mut [u8], prev: &[u8]) {
         let zero = _mm_setzero_si128();
         // Izquierda y arriba a la izquierda, en 16 bits.
@@ -93,7 +93,7 @@ pub(crate) fn unfilter(t: Ssse3, f: u8, row: &mut [u8], prev: &[u8], bpp: usize)
     true
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// RGB opaco a RGBA. Devuelve los pixeles hechos (de cuatro en cuatro).
     fn expand(Ssse3; src: &[u8], dst: &mut [u8]) -> usize {
         let spread = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
@@ -107,7 +107,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// RGBA a RGBA premultiplicado, como `premul`. Devuelve los pixeles hechos (de cuatro en cuatro).
     fn multiply(Ssse3; src: &[u8], dst: &mut [u8]) -> usize {
         let zero = _mm_setzero_si128();

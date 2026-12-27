@@ -4,10 +4,10 @@
 //! se reenvia a la pagina que lo pidio, con el documento al que pertenecia.
 
 use super::broker::{self, DocContext};
-use rsm_net::{Client, WebSocket, WsController, WsEvent, WsRequest, WsSendError};
-use rsm_protocol::{self as p, DocumentId, PageId, ToRenderer, limits};
-use rsm_sys::ipc::AsyncChannel;
-use rsm_url::Url;
+use sillar_net::{Client, WebSocket, WsController, WsEvent, WsRequest, WsSendError};
+use sillar_protocol::{self as p, DocumentId, PageId, ToRenderer, limits};
+use sillar_sys::ipc::AsyncChannel;
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -186,7 +186,7 @@ impl Sockets {
         drop(st);
         let reg = self.state.clone();
         let c2 = chan.clone();
-        let spawned = std::thread::Builder::new().name("rsm-ws-pump".into()).stack_size(256 << 10).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-ws-pump".into()).stack_size(256 << 10).spawn(move || {
             pump(ws, &c2, page, doc, socket);
             lock(&reg).remove(key);
         });

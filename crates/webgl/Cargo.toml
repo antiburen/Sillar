@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webgl"
+name = "sillar-webgl"
 description = "WebGL: compilador de GLSL ES a HLSL, estado de GL validado y formato de ordenes"
 version.workspace = true
 edition.workspace = true
@@ -9,8 +9,8 @@ license.workspace = true
 [dependencies]
 
 [dev-dependencies]
-rsm-sys.workspace = true
-rsm-sys-gpu.workspace = true
+sillar-sys.workspace = true
+sillar-sys-gpu.workspace = true
 
 [lints]
 workspace = true

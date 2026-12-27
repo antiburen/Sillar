@@ -109,7 +109,7 @@ pub(crate) struct H2Conn {
     shared: Arc<Shared>,
     next_key: AtomicU64,
     pub remote: Option<std::net::SocketAddr>,
-    pub tls: Option<rsm_sys::tls::ConnectionInfo>,
+    pub tls: Option<sillar_sys::tls::ConnectionInfo>,
 }
 
 impl H2Conn {
@@ -121,7 +121,7 @@ impl H2Conn {
         let shared = Arc::new(Shared { usable: AtomicBool::new(true), active: AtomicUsize::new(0) });
         let mut worker = Worker::new(stream, rx, shared.clone(), idle_timeout);
         worker.send_preface()?;
-        std::thread::Builder::new().name("rsm-h2".into()).spawn(move || worker.run()).map_err(|_| NetError::Io(std::io::ErrorKind::OutOfMemory))?;
+        std::thread::Builder::new().name("sillar-h2".into()).spawn(move || worker.run()).map_err(|_| NetError::Io(std::io::ErrorKind::OutOfMemory))?;
         Ok(Arc::new(H2Conn { tx: Mutex::new(tx), shared, next_key: AtomicU64::new(1), remote, tls }))
     }
 

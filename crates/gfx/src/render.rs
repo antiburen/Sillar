@@ -8,9 +8,9 @@ use crate::geom::{Color, IRect, Point, Rect, Transform};
 use crate::list::{BlendMode, BorderSide, BorderStyle, DisplayList, Filter, Item, Paint};
 use crate::paint::{PGradient, PImage, PPaint, scale_px};
 use crate::path::{LineCap, Path, Radii, Stroke, stroke_each};
-use rsm_text::font::{Font, OutlineSink};
-use rsm_text::glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
-use rsm_text::raster::{FillRule, Rasterizer};
+use sillar_text::font::{Font, OutlineSink};
+use sillar_text::glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
+use sillar_text::raster::{FillRule, Rasterizer};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -615,7 +615,7 @@ impl Renderer {
     ) {
         let simple = t.b == 0.0 && t.c == 0.0 && t.a > 0.0 && (t.a - t.d).abs() < 1e-4;
         let dsize = size * t.a;
-        if simple && dsize <= rsm_text::glyph::MAX_GLYPH_PX {
+        if simple && dsize <= sillar_text::glyph::MAX_GLYPH_PX {
             let mut masks = Vec::with_capacity(glyphs.len());
             let mut bitmaps = Vec::new();
             let mut bbox = IRect::default();
@@ -634,9 +634,9 @@ impl Renderer {
                     }
                     continue;
                 }
-                let q = (dx * rsm_text::glyph::SUBPIXEL_STEPS as f32).round();
-                let ix = (q / rsm_text::glyph::SUBPIXEL_STEPS as f32).floor();
-                let phase_x = ix + (q - ix * rsm_text::glyph::SUBPIXEL_STEPS as f32) / rsm_text::glyph::SUBPIXEL_STEPS as f32;
+                let q = (dx * sillar_text::glyph::SUBPIXEL_STEPS as f32).round();
+                let ix = (q / sillar_text::glyph::SUBPIXEL_STEPS as f32).floor();
+                let phase_x = ix + (q - ix * sillar_text::glyph::SUBPIXEL_STEPS as f32) / sillar_text::glyph::SUBPIXEL_STEPS as f32;
                 let (m, _) = self.glyphs.get(f, g.id, dsize, phase_x, synth, r);
                 if let Some(m) = m {
                     if m.width == 0 {
@@ -658,10 +658,10 @@ impl Renderer {
         }
         // Transformacion general o tamano grande: contornos como path.
         let s = size / f.units_per_em() as f32;
-        let skew = if synth.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+        let skew = if synth.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
         let mut lines = Vec::new();
         for g in glyphs {
-            for dx in rsm_text::synthetic_bold_offsets(synth.bold, size) {
+            for dx in sillar_text::synthetic_bold_offsets(synth.bold, size) {
                 let gm = t.pre(&Transform::new(s, 0.0, skew * -s, -s, g.x + dx, g.y));
                 let m = [gm.a, gm.b, gm.c, gm.d, gm.e, gm.f];
                 let mut sink = GlyphLines { m, out: &mut lines, path: Path::new() };

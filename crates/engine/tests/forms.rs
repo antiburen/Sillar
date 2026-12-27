@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
-use rsm_gfx::Color;
+use sillar_engine::host::*;
+use sillar_gfx::Color;
 
 const CTRL: Modifiers = Modifiers { ctrl: true, shift: false, alt: false, meta: false };
 const SHIFT: Modifiers = Modifiers { ctrl: false, shift: true, alt: false, meta: false };
@@ -122,7 +122,7 @@ fn select_popup_and_keyboard() {
 
 #[test]
 fn the_list_of_a_select_follows_its_color_scheme() {
-    let (light, dark, chosen) = (rsm_gfx::Color::rgb(25, 103, 210), rsm_gfx::Color::rgb(153, 200, 255), rsm_gfx::Color::rgb(59, 59, 59));
+    let (light, dark, chosen) = (sillar_gfx::Color::rgb(25, 103, 210), sillar_gfx::Color::rgb(153, 200, 255), sillar_gfx::Color::rgb(59, 59, 59));
     for (scheme, fill, other) in [("light", light, chosen), ("dark", chosen, light)] {
         let mut t = Test::new();
         // El documento en claro: manda el `color-scheme` del campo.

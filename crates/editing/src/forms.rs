@@ -1,6 +1,6 @@
 //! Estado de los controles de formulario, validacion y envio.
 //!
-//! Con scripts, el estado pasara a ser el de `rsm-webapi`; por eso nada fuera de este modulo
+//! Con scripts, el estado pasara a ser el de `sillar-webapi`; por eso nada fuera de este modulo
 //! guarda valores de controles.
 //!
 //! `pattern` lo comprueba quien integra ([`Forms::with_pattern_test`]). Las fechas y horas se
@@ -11,16 +11,16 @@ use crate::edit::TextEdit;
 use crate::limits::*;
 use crate::moment::{self, Limits, Moment, MomentType, Part, Style};
 use crate::util::{collapse, trim};
-use rsm_css::StateFlags;
-use rsm_dom::{Document, NodeId};
-use rsm_encoding::Encoding;
-use rsm_url::{Url, form_urlencoded};
+use sillar_css::StateFlags;
+use sillar_dom::{Document, NodeId};
+use sillar_encoding::Encoding;
+use sillar_url::{Url, form_urlencoded};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub enum Kind {
     /// Campo de una linea.
     Text,
@@ -90,7 +90,7 @@ impl Kind {
     }
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Control {
     pub kind: Kind,
     /// Un `<input type=number>`, que por lo demas es un campo de texto.
@@ -124,7 +124,7 @@ struct Tested {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Choice {
     pub node: NodeId,
     pub label: String,
@@ -136,7 +136,7 @@ pub struct Choice {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Forms {
     controls: HashMap<NodeId, Control>,
     /// Campos que alguna vez han sido de contrasena: su valor no se guarda nunca, aunque la
@@ -156,22 +156,22 @@ pub struct Forms {
 
 /// Las opciones elegidas de los `<select>` por los que ya se pregunto: cada lista se recorre una
 /// vez, y no una por opcion.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub type Chosen = RefCell<HashMap<NodeId, HashSet<NodeId>>>;
 
 /// Si `value` entero cumple el `pattern`; `None` si costaba demasiado saberlo.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub type PatternTest = fn(&str, &str) -> Option<bool>;
 
 /// Valor de una entrada del envio.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub enum Entry {
     Text(String),
     /// Control de archivo sin ninguno elegido.
     NoFile,
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Submission {
     pub url: String,
     pub method: &'static str,
@@ -185,17 +185,17 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
         Kind::Area => normalize(&doc.text_content(n)),
         Kind::Text | Kind::Password => {
             let v = doc.attr(n, "value").unwrap_or("");
-            let v = if is_number(doc, n) && !rsm_formvalue::valid_float(v) { "" } else { v };
+            let v = if is_number(doc, n) && !sillar_formvalue::valid_float(v) { "" } else { v };
             v.chars().filter(|c| !matches!(c, '\n' | '\r')).take(MAX_FIELD / 4).collect()
         }
-        Kind::Color => rsm_css::Color::well(doc.attr(n, "value").unwrap_or(""), doc.attr(n, "alpha").is_some(), doc.attr(n, "colorspace")),
+        Kind::Color => sillar_css::Color::well(doc.attr(n, "value").unwrap_or(""), doc.attr(n, "alpha").is_some(), doc.attr(n, "colorspace")),
         Kind::Range => {
             let (min, max) = range_limits(doc, n);
             let v = doc.attr(n, "value").and_then(number).unwrap_or(min + (max - min) / 2.0);
             format_number(snap(doc, n, v))
         }
         Kind::File => String::new(),
-        Kind::Moment(ty) => rsm_formvalue::sanitize(ty, doc.attr(n, "value").unwrap_or("")).unwrap_or_default(),
+        Kind::Moment(ty) => sillar_formvalue::sanitize(ty, doc.attr(n, "value").unwrap_or("")).unwrap_or_default(),
         _ => doc.attr(n, "value").unwrap_or("").to_string(),
     }
 }
@@ -213,7 +213,7 @@ fn number(s: &str) -> Option<f64> {
     trim(s).parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn range_limits(doc: &Document, n: NodeId) -> (f64, f64) {
     let min = doc.attr(n, "min").and_then(number).unwrap_or(0.0);
     let max = doc.attr(n, "max").and_then(number).unwrap_or(100.0);
@@ -238,7 +238,7 @@ fn format_number(v: f64) -> String {
 }
 
 /// El control (o un `fieldset` que lo contiene) esta desactivado.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn disabled(doc: &Document, n: NodeId) -> bool {
     if doc.attr(n, "disabled").is_some() {
         return true;
@@ -259,31 +259,31 @@ pub fn disabled(doc: &Document, n: NodeId) -> bool {
 }
 
 /// `min`, `max` y `step` de un campo numerico o de fecha u hora.
-pub fn limits(doc: &Document, n: NodeId, kind: rsm_formvalue::Kind) -> Limits {
+pub fn limits(doc: &Document, n: NodeId, kind: sillar_formvalue::Kind) -> Limits {
     Limits::new(kind, doc.attr(n, "min"), doc.attr(n, "max"), doc.attr(n, "step"), doc.attr(n, "value"))
 }
 
 /// El tipo de valor de un campo numerico o de fecha u hora.
-fn ranged_kind(doc: &Document, n: NodeId) -> Option<rsm_formvalue::Kind> {
-    rsm_formvalue::Kind::of(&doc.attr(n, "type")?.to_ascii_lowercase())
+fn ranged_kind(doc: &Document, n: NodeId) -> Option<sillar_formvalue::Kind> {
+    sillar_formvalue::Kind::of(&doc.attr(n, "type")?.to_ascii_lowercase())
 }
 
 /// Si un campo con `min` o `max` tiene un valor fuera de ellos; `None` si no los tiene o no se
 /// entienden. Un deslizador los tiene siempre, y su valor nunca se sale.
 fn outside_range(doc: &Document, n: NodeId, value: &str) -> Option<bool> {
     let kind = ranged_kind(doc, n)?;
-    if kind == rsm_formvalue::Kind::Range {
+    if kind == sillar_formvalue::Kind::Range {
         return Some(false);
     }
     let limits = limits(doc, n, kind);
     if limits.min.is_none() && limits.max.is_none() {
         return None;
     }
-    Some(rsm_formvalue::number(kind, value).is_some_and(|x| limits.underflow(x) || limits.overflow(x)))
+    Some(sillar_formvalue::number(kind, value).is_some_and(|x| limits.underflow(x) || limits.overflow(x)))
 }
 
 /// Formulario al que pertenece un control.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn owner(doc: &Document, n: NodeId) -> Option<NodeId> {
     let is_form = |f: &NodeId| doc.element(*f).is_some_and(|e| e.is_html("form"));
     if let Some(id) = doc.attr(n, "form") {
@@ -351,7 +351,7 @@ impl Forms {
         if self.style.spanish && !read.contains('.') {
             read = read.replacen(',', ".", 1);
         }
-        if rsm_formvalue::valid_float(&read) { read } else { v }
+        if sillar_formvalue::valid_float(&read) { read } else { v }
     }
 
     /// Si lo escrito en un `number` sigue a la vista aunque los scripts lean `value`, que es otra
@@ -369,7 +369,7 @@ impl Forms {
         self.controls.get(&n).filter(|c| c.number)?;
         let current = self.typed_value(doc, n);
         let step = doc.attr(n, "step").filter(|s| !trim(s).eq_ignore_ascii_case("any"));
-        let limits = Limits::new(rsm_formvalue::Kind::Number, doc.attr(n, "min"), doc.attr(n, "max"), step, doc.attr(n, "value"));
+        let limits = Limits::new(sillar_formvalue::Kind::Number, doc.attr(n, "min"), doc.attr(n, "max"), step, doc.attr(n, "value"));
         // `+ 0.0`: sin `-0`.
         let next = limits.stepped(number(&current), 1.0, up).map(|v| (v + 0.0).to_string());
         Some(next.filter(|v| *v != current))
@@ -562,7 +562,7 @@ impl Forms {
     pub fn bad_input(&self, doc: &Document, n: NodeId) -> bool {
         if self.controls.get(&n).is_some_and(|c| c.number) {
             let v = self.typed_value(doc, n);
-            return !v.is_empty() && !rsm_formvalue::valid_float(&v);
+            return !v.is_empty() && !sillar_formvalue::valid_float(&v);
         }
         self.moment(doc, n).is_some_and(|(m, ty, seconds)| m.bad(ty, &self.style, seconds))
     }
@@ -803,41 +803,41 @@ impl Forms {
             return None;
         }
         match c.kind {
-            Kind::Check => return (required && !self.checked(doc, n)).then(|| rsm_strings::FORM_CHECKBOX.into()),
+            Kind::Check => return (required && !self.checked(doc, n)).then(|| sillar_strings::FORM_CHECKBOX.into()),
             Kind::Radio => {
                 let g = self.group(doc, n);
                 let need = g.iter().any(|o| doc.attr(*o, "required").is_some());
-                return (need && !g.iter().any(|o| self.checked(doc, *o))).then(|| rsm_strings::FORM_RADIO.into());
+                return (need && !g.iter().any(|o| self.checked(doc, *o))).then(|| sillar_strings::FORM_RADIO.into());
             }
             Kind::Select => {
                 let list = choices(doc, n);
                 let empty = self.selected(doc, n, &list).iter().all(|i| option_value(doc, list[*i].node).is_empty());
-                return (required && empty).then(|| rsm_strings::FORM_SELECT.into());
+                return (required && empty).then(|| sillar_strings::FORM_SELECT.into());
             }
-            Kind::File => return (required && c.edit.text().is_empty()).then(|| rsm_strings::FORM_FILE.into()),
+            Kind::File => return (required && c.edit.text().is_empty()).then(|| sillar_strings::FORM_FILE.into()),
             _ => {}
         }
         if self.bad_input(doc, n) {
-            return Some(if c.number { rsm_strings::FORM_NUMBER } else { rsm_strings::FORM_BAD_DATE }.into());
+            return Some(if c.number { sillar_strings::FORM_NUMBER } else { sillar_strings::FORM_BAD_DATE }.into());
         }
         let typed = c.number.then(|| self.typed_value(doc, n));
         let v = typed.as_deref().unwrap_or(c.edit.text());
         if v.is_empty() {
-            return required.then(|| rsm_strings::FORM_REQUIRED.into());
+            return required.then(|| sillar_strings::FORM_REQUIRED.into());
         }
         if let Kind::Moment(ty) = c.kind {
-            let kind = rsm_formvalue::Kind::Moment(ty);
-            let x = rsm_formvalue::number(kind, v)?;
-            return rsm_formvalue::range_message(&limits(doc, n, kind), x, &Style::of(rsm_strings::lang().code()));
+            let kind = sillar_formvalue::Kind::Moment(ty);
+            let x = sillar_formvalue::number(kind, v)?;
+            return sillar_formvalue::range_message(&limits(doc, n, kind), x, &Style::of(sillar_strings::lang().code()));
         }
         let len = v.encode_utf16().count();
         // Los limites de longitud solo cuentan para lo que escribio el usuario.
         if c.dirty {
             if let Some(min) = e.attr("minlength").and_then(|m| trim(m).parse::<usize>().ok()).filter(|m| len < *m) {
-                return Some(rsm_strings::form_too_short(min, len));
+                return Some(sillar_strings::form_too_short(min, len));
             }
             if let Some(max) = max_length(doc, n).filter(|m| len > *m) {
-                return Some(rsm_strings::form_too_long(max, len));
+                return Some(sillar_strings::form_too_long(max, len));
             }
         }
         let kind = e.attr("type").map(str::to_ascii_lowercase);
@@ -861,7 +861,7 @@ impl Forms {
                     ok
                 }
             };
-            (!ok).then(|| rsm_strings::FORM_PATTERN.into())
+            (!ok).then(|| sillar_strings::FORM_PATTERN.into())
         };
         if c.kind != Kind::Text {
             return pattern();
@@ -870,13 +870,13 @@ impl Forms {
             Some("email") => {
                 let many = e.attr("multiple").is_some();
                 let ok = if many { v.split(',').all(|p| email(trim(p))) } else { email(trim(v)) };
-                (!ok).then(|| rsm_strings::FORM_EMAIL.into())
+                (!ok).then(|| sillar_strings::FORM_EMAIL.into())
             }
-            Some("url") => Url::parse(trim(v)).is_err().then(|| rsm_strings::FORM_URL.into()),
+            Some("url") => Url::parse(trim(v)).is_err().then(|| sillar_strings::FORM_URL.into()),
             Some("number") => {
-                let Some(x) = number(v) else { return Some(rsm_strings::FORM_NUMBER.into()) };
-                let limits = limits(doc, n, rsm_formvalue::Kind::Number);
-                rsm_formvalue::range_message(&limits, x, &Style::of(rsm_strings::lang().code()))
+                let Some(x) = number(v) else { return Some(sillar_strings::FORM_NUMBER.into()) };
+                let limits = limits(doc, n, sillar_formvalue::Kind::Number);
+                sillar_formvalue::range_message(&limits, x, &Style::of(sillar_strings::lang().code()))
             }
             _ => None,
         };
@@ -973,7 +973,7 @@ impl Forms {
         let doc_out = doc_encoding.output_encoding();
         let mut url = match action {
             Some(a) if doc_out == Encoding::Utf8 => base.join(a).ok()?,
-            Some(a) => Url::parse_with_base_encoded(a, Some(base), &|q, sink| rsm_encoding::encode_or_fail_for_url(doc_out, q, sink)).ok()?,
+            Some(a) => Url::parse_with_base_encoded(a, Some(base), &|q, sink| sillar_encoding::encode_or_fail_for_url(doc_out, q, sink)).ok()?,
             None => base.clone(),
         };
         // "Pick an encoding for the form".
@@ -998,8 +998,9 @@ impl Forms {
                 (crlf(n).into_owned(), crlf(v).into_owned())
             })
             .collect();
-        let encoded =
-            || form_urlencoded::serialize_encoded(pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())), &|s, sink| rsm_encoding::encode_or_fail(enc, s, sink));
+        let encoded = || {
+            form_urlencoded::serialize_encoded(pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())), &|s, sink| sillar_encoding::encode_or_fail(enc, s, sink))
+        };
         if method != "post" {
             if matches!(url.scheme(), "http" | "https") {
                 // Con el `?` aunque no haya campos: la consulta queda vacia, no ausente.
@@ -1014,13 +1015,13 @@ impl Forms {
                 let quote = |s: &str| s.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A");
                 for ((n, e), (_, v)) in entries.iter().zip(&pairs) {
                     b.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"").as_bytes());
-                    b.extend_from_slice(&rsm_encoding::encode(enc, &quote(n)));
+                    b.extend_from_slice(&sillar_encoding::encode(enc, &quote(n)));
                     b.push(b'"');
                     if matches!(e, Entry::NoFile) {
                         b.extend_from_slice(b"; filename=\"\"\r\nContent-Type: application/octet-stream");
                     }
                     b.extend_from_slice(b"\r\n\r\n");
-                    b.extend_from_slice(&rsm_encoding::encode(enc, v));
+                    b.extend_from_slice(&sillar_encoding::encode(enc, v));
                     b.extend_from_slice(b"\r\n");
                 }
                 b.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
@@ -1028,7 +1029,7 @@ impl Forms {
             }
             "text/plain" => {
                 let t: String = pairs.iter().map(|(n, v)| format!("{n}={v}\r\n")).collect();
-                (rsm_encoding::encode(enc, &t).into_owned(), "text/plain".to_string())
+                (sillar_encoding::encode(enc, &t).into_owned(), "text/plain".to_string())
             }
             _ => (encoded().into_bytes(), "application/x-www-form-urlencoded".to_string()),
         };
@@ -1061,13 +1062,13 @@ fn email(s: &str) -> bool {
     !user.is_empty() && user.chars().all(|c| c.is_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c)) && host.split('.').all(label)
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn max_length(doc: &Document, n: NodeId) -> Option<usize> {
     trim(doc.attr(n, "maxlength")?).parse().ok()
 }
 
 /// Filas visibles de una lista.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn rows(doc: &Document, n: NodeId) -> usize {
     let multiple = doc.attr(n, "multiple").is_some();
     let size = doc.attr(n, "size").and_then(|s| trim(s).parse::<usize>().ok()).filter(|s| *s > 0);
@@ -1075,7 +1076,7 @@ pub fn rows(doc: &Document, n: NodeId) -> usize {
 }
 
 /// Opciones de un `<select>`, con los titulos de sus grupos.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn choices(doc: &Document, n: NodeId) -> Vec<Choice> {
     let mut out = Vec::new();
     let option = |c: NodeId, nested: bool, off: bool| {
@@ -1111,7 +1112,7 @@ mod tests {
     use super::*;
 
     fn setup(html: &str) -> (Document, Forms) {
-        let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
         let mut f = Forms::default();
         for n in doc.descendants(doc.root()) {
             f.register(&doc, n);
@@ -1125,7 +1126,7 @@ mod tests {
 
     #[test]
     fn resetting_a_form_inside_a_shadow_tree_keeps_its_controls() {
-        let doc = rsm_html::parse_document("<x-a><template shadowrootmode=open><form><input name=q value=a></form></template></x-a>", Default::default());
+        let doc = sillar_html::parse_document("<x-a><template shadowrootmode=open><form><input name=q value=a></form></template></x-a>", Default::default());
         let mut f = Forms::default();
         let all: Vec<NodeId> = doc.shadow_including_inclusive_descendants(doc.root()).collect();
         for &n in &all {
@@ -1208,7 +1209,7 @@ mod tests {
             SEARCHES.set(SEARCHES.get() + 1);
             (p != "z+").then(|| v == p)
         }
-        let doc = rsm_html::parse_document("<input id=a pattern=ab value=ab><input id=b pattern=z+ value=q>", rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document("<input id=a pattern=ab value=ab><input id=b pattern=z+ value=q>", sillar_html::ParserOptions::default());
         let mut f = Forms::with_pattern_test(test);
         let (a, b) = (doc.element_by_id("a").unwrap(), doc.element_by_id("b").unwrap());
         f.register(&doc, a);

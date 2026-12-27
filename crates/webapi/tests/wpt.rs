@@ -1,15 +1,15 @@
 //! Conformidad con web-platform-tests.
 //!
 //! No incluye nada de WPT: lee una copia local de la ruta de la variable de
-//! entorno `RSM_WPT_DIR` (la raiz con `resources/`, `dom/`, `domparsing/`...).
-//! Sin la variable, la prueba no hace nada. `RSM_WPT_INFORME=<archivo>` anade una linea por
-//! subprueba (archivo, estado y nombre), para comparar dos medidas. Directorios a medir: `RSM_WPT_DIRS`
+//! entorno `SILLAR_WPT_DIR` (la raiz con `resources/`, `dom/`, `domparsing/`...).
+//! Sin la variable, la prueba no hace nada. `SILLAR_WPT_INFORME=<archivo>` anade una linea por
+//! subprueba (archivo, estado y nombre), para comparar dos medidas. Directorios a medir: `SILLAR_WPT_DIRS`
 //! (separados por comas; por defecto `dom,domparsing,html/dom`).
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -148,14 +148,14 @@ fn wait_blocking(w: &mut Window, sh: &Shared, root: &Path, served: &mut usize) {
 }
 
 /// IndexedDB: el motor del navegador, en el mismo hilo. Devuelve si hubo trafico.
-fn serve_idb(w: &mut Window, sh: &Shared, b: &mut rsm_idb::Backend, streams: &mut std::collections::HashMap<u32, rsm_idb::tlv::Stream>) -> bool {
+fn serve_idb(w: &mut Window, sh: &Shared, b: &mut sillar_idb::Backend, streams: &mut std::collections::HashMap<u32, sillar_idb::tlv::Stream>) -> bool {
     let msgs: Vec<(u32, Vec<u8>)> = std::mem::take(&mut *sh.idb.borrow_mut());
     let mut any = !msgs.is_empty();
     let origin = (ORIGIN.to_string(), ORIGIN.to_string());
     for (ctx, data) in msgs {
         let Ok(frames) = streams.entry(ctx).or_default().push(&data) else { continue };
         for f in frames {
-            let _ = b.handle(rsm_idb::Client { host: 1, page: 1, doc: 1, ctx }, &origin, f);
+            let _ = b.handle(sillar_idb::Client { host: 1, page: 1, doc: 1, ctx }, &origin, f);
         }
     }
     for (c, bytes) in b.take_out() {
@@ -184,7 +184,7 @@ const FILE_CPU: Duration = Duration::from_secs(20);
 const CLOCK_STEP_MS: f64 = 0.02;
 
 fn thread_cpu() -> Option<Duration> {
-    rsm_sys::process::current_thread_cpu_time().ok()
+    sillar_sys::process::current_thread_cpu_time().ok()
 }
 
 /// Ejecuta un archivo de prueba: (subpruebas superadas, totales, estado del arnes).
@@ -197,7 +197,7 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
     // Las ordenes de edicion miran `white-space` y `display` computados.
     shared.styles.set(path.components().any(|c| c.as_os_str() == "editing" || c.as_os_str() == "input-events"));
     shared.step.set(CLOCK_STEP_MS);
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str(&html);
     parser.finish();
     let origin = if rel.contains(".https.") { SECURE_ORIGIN } else { ORIGIN };
@@ -215,7 +215,7 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
             None => break,
         };
         match ev {
-            rsm_html::ParseEvent::Script(n) => {
+            sillar_html::ParseEvent::Script(n) => {
                 if w.parser_script(n) == ScriptOutcome::Blocking {
                     wait_blocking(&mut w, &shared, root, &mut served);
                     w.run_blocking_script();
@@ -224,14 +224,14 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
                     p.script_finished();
                 }
             }
-            rsm_html::ParseEvent::Done => break,
-            rsm_html::ParseEvent::NeedInput => break,
+            sillar_html::ParseEvent::Done => break,
+            sillar_html::ParseEvent::NeedInput => break,
             _ => {}
         }
     }
     w.finish_parsing();
     let mut loaded = false;
-    let mut idb = rsm_idb::Backend::new(idb_extractor());
+    let mut idb = sillar_idb::Backend::new(idb_extractor());
     idb.set_injector(idb_injector());
     let mut streams = std::collections::HashMap::new();
     let mut coord = coord_hub::CoordHub::default();
@@ -292,7 +292,7 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
         }
     }
     let r = w.eval("typeof __wpt === 'undefined' ? '' : __wpt.filter(t => t[1] === 0).length + '|' + __wpt.length + '|' + __wptStatus + '|' + (__wptMessage || '').slice(0, 200) + '|' + __wpt.filter(t => t[1] !== 0).slice(0, 3).map(t => t[0].slice(0, 60) + ' => ' + String(t[2]).slice(0, 160)).join(' ;; ')", "wpt").unwrap_or_default();
-    if std::env::var("RSM_WPT_CONSOLE").is_ok() {
+    if std::env::var("SILLAR_WPT_CONSOLE").is_ok() {
         for c in shared.console.borrow().iter() {
             eprintln!("  consola: {:?} {}", c.0, c.1);
         }
@@ -306,7 +306,7 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
     if r.is_empty() {
         return (0, 0, "sin resultados".into());
     }
-    if let Ok(path) = std::env::var("RSM_WPT_INFORME") {
+    if let Ok(path) = std::env::var("SILLAR_WPT_INFORME") {
         let all = w.eval(r"__wpt.map(t => t[1] + '\t' + String(t[0]).replace(/[\t\r\n]/g, ' ')).join('\n')", "wpt").unwrap_or_default();
         let lines: String = all.lines().map(|l| format!("{rel}\t{l}\n")).collect();
         let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(lines.as_bytes()));
@@ -320,18 +320,18 @@ fn run_file(root: &Path, path: &Path) -> (usize, usize, String) {
 }
 #[test]
 fn web_platform_tests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
-        omitida("sin RSM_WPT_DIR");
+    let Ok(root) = std::env::var("SILLAR_WPT_DIR") else {
+        omitida("sin SILLAR_WPT_DIR");
         return;
     };
     let root = PathBuf::from(root);
-    let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "dom,domparsing,html/dom".into());
-    let verbose = std::env::var("RSM_WPT_VERBOSE").is_ok();
+    let dirs = std::env::var("SILLAR_WPT_DIRS").unwrap_or_else(|_| "dom,domparsing,html/dom".into());
+    let verbose = std::env::var("SILLAR_WPT_VERBOSE").is_ok();
     let mut by_dir: BTreeMap<String, (usize, usize, usize, usize)> = BTreeMap::new();
     for d in dirs.split(',') {
         let mut files = Vec::new();
         collect(&root.join(d.trim()), &mut files);
-        let filter = std::env::var("RSM_WPT_FILTER").unwrap_or_default();
+        let filter = std::env::var("SILLAR_WPT_FILTER").unwrap_or_default();
         for f in files {
             if !filter.is_empty() && !f.to_string_lossy().contains(&filter) {
                 continue;
@@ -370,7 +370,7 @@ fn web_platform_tests() {
 /// de ejecutarse como script bloqueante, o `setup` y `test` no existen y no hay resultados.
 #[test]
 fn testharness_grande_registra_sus_pruebas() {
-    let root = std::env::temp_dir().join(format!("rsm-wpt-grande-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sillar-wpt-grande-{}", std::process::id()));
     std::fs::create_dir_all(root.join("resources")).unwrap();
     std::fs::create_dir_all(root.join("dom")).unwrap();
     let mut harness = String::from("/* relleno para que pase de 200 KB */\n");

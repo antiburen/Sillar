@@ -1,11 +1,11 @@
-# rsm-sys
+# sillar-sys
 
 Operating system calls, one of the few crates allowed to use `unsafe` (RULES, rule 3; CPU instructions live in
-`rsm-arch`): in-house FFI to Win32 behind safe APIs. Windows, IPC and shared memory,
+`sillar-arch`): in-house FFI to Win32 behind safe APIs. Windows, IPC and shared memory,
 processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media Foundation and WASAPI.
 
 ## Allowed dependencies
-`rsm-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries), and nothing else.
+`sillar-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries), and nothing else.
 
 ## Public interface
 - `window`: windows with a custom frame, events and system dialogs.
@@ -20,7 +20,7 @@ processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media
   (`passkey_owner`).
 - `system`, `time`: system information and clocks.
 - `memory`: `Region`, bytes that can grow without moving (a reserved region of addresses committed as it
-  grows). Unshared WebAssembly memories live in one, through `rsm-shmem`'s `LinearBytes`.
+  grows). Unshared WebAssembly memories live in one, through `sillar-shmem`'s `LinearBytes`.
 - `alloc`: an allocator that counts live memory and its peak, to measure in test binaries what something really
 
   takes.
@@ -33,9 +33,9 @@ processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media
 - Handles that cross into another process are duplicated with minimal access rights.
 
 ## How to test
-`cargo test -p rsm-sys` (sandbox, media and audio on the real system; nothing is audible: audio goes to a
-null sink). Not directly in the smoke level: it is covered by `rsmium --test processes`.
+`cargo test -p sillar-sys` (sandbox, media and audio on the real system; nothing is audible: audio goes to a
+null sink). Not directly in the smoke level: it is covered by `sillar --test processes`.
 
 ## Key files
 `src/sandbox.rs`, `src/process.rs`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
-(window declarations; the rest are in `rsm-sys-ffi`).
+(window declarations; the rest are in `sillar-sys-ffi`).

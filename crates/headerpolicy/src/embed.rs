@@ -14,7 +14,7 @@
 //! No soportado: la directiva `sandbox`, `report-uri`/`report-to`, `Content-Security-Policy-Report-Only` y
 //! `ALLOW-FROM` de `X-Frame-Options` (obsoleto: se ignora, como en Chrome).
 
-use rsm_url::{Origin, Url};
+use sillar_url::{Origin, Url};
 
 /// Directivas y fuentes que se leen de una cabecera; el resto se ignora.
 const MAX_DIRECTIVES: usize = 64;

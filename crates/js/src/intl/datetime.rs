@@ -1,4 +1,4 @@
-//! `Intl.DateTimeFormat`, sobre las fechas de `rsm_intl::datetime`: las opciones y las zonas horarias.
+//! `Intl.DateTimeFormat`, sobre las fechas de `sillar_intl::datetime`: las opciones y las zonas horarias.
 //!
 //! Zonas horarias: la local es la tabla de cambios que el anfitrion dio a `Date`, con el nombre
 //! IANA que da con ella; sin nombre, se deduce uno de la tabla. Ademas se admiten UTC, los
@@ -10,9 +10,9 @@ use super::data;
 use super::zones;
 use super::*;
 use crate::builtins::date::{days_from_civil, fields, offset_in, table_end, time_clip};
-pub(crate) use rsm_intl::datetime::default_hour_cycle;
-pub(crate) use rsm_intl::datetime::{DateFormat, Skeleton, Want, Zone, ZoneClock, offset_name, skeleton};
-use rsm_intl::datetime::{MS_DAY, Tok, rule_span, tokenize, zone_groups};
+pub(crate) use sillar_intl::datetime::default_hour_cycle;
+pub(crate) use sillar_intl::datetime::{DateFormat, Skeleton, Want, Zone, ZoneClock, offset_name, skeleton};
+use sillar_intl::datetime::{MS_DAY, Tok, rule_span, tokenize, zone_groups};
 
 impl Runtime {
     /// El nombre de la zona local.

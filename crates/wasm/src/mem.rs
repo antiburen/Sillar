@@ -7,7 +7,7 @@
 
 use crate::ops::AtomicKind;
 use crate::store::{Host, Trap, TrapKind};
-use rsm_shmem::{Rmw, SharedMemory, WaitResult};
+use sillar_shmem::{Rmw, SharedMemory, WaitResult};
 use std::time::Duration;
 
 /// Accesos del bucle de despacho a la memoria 0: `N` bytes en `ea` (little-endian), `None`/`false` fuera.

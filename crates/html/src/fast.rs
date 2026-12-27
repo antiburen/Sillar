@@ -11,7 +11,7 @@
 //! cierre, mueva o reconstruya por su cuenta (tablas, `<form>`, `<select>`, `<pre>`, SVG,
 //! MathML, scripts...).
 
-use rsm_dom::{Atom, Attribute, Document, Element, Namespace, NodeData, NodeId};
+use sillar_dom::{Atom, Attribute, Document, Element, Namespace, NodeData, NodeId};
 
 /// Elementos abiertos y atributos por etiqueta a partir de los que decide el parser de siempre.
 const MAX_OPEN: usize = 64;

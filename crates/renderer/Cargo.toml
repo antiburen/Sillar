@@ -1,5 +1,5 @@
 [package]
-name = "rsm-renderer"
+name = "sillar-renderer"
 description = "Proceso renderer en sandbox: motores de las paginas, compositor y fuentes"
 version.workspace = true
 edition.workspace = true
@@ -7,23 +7,23 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-url.workspace = true
-rsm-image.workspace = true
-rsm-text.workspace = true
-rsm-gfx.workspace = true
-rsm-protocol.workspace = true
-rsm-engine.workspace = true
-rsm-drag.workspace = true
-rsm-media.workspace = true
-rsm-webapi.workspace = true
-rsm-webgl.workspace = true
-rsm-strings.workspace = true
-rsm-pdf.workspace = true
-rsm-print.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
+sillar-image.workspace = true
+sillar-text.workspace = true
+sillar-gfx.workspace = true
+sillar-protocol.workspace = true
+sillar-engine.workspace = true
+sillar-drag.workspace = true
+sillar-media.workspace = true
+sillar-webapi.workspace = true
+sillar-webgl.workspace = true
+sillar-strings.workspace = true
+sillar-pdf.workspace = true
+sillar-print.workspace = true
 
 [features]
-# Ganchos de prueba (los activa `rsmium/pruebas` para sus pruebas de integracion); nunca en el binario.
+# Ganchos de prueba (los activa `sillar/pruebas` para sus pruebas de integracion); nunca en el binario.
 pruebas = []
 
 [lints]

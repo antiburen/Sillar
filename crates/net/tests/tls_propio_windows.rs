@@ -1,14 +1,14 @@
 //! El TLS 1.3 propio con la cadena de certificados de Windows (sin el verificador de pruebas), contra
-//! el servidor de prueba de `rsm-tls` en 127.0.0.1: su CA no es de confianza, asi que el error tiene
+//! el servidor de prueba de `sillar-tls` en 127.0.0.1: su CA no es de confianza, asi que el error tiene
 //! que ser `UntrustedRoot`, con los datos de la hoja. Va en su propio binario porque el verificador
 //! de pruebas es global.
 #![forbid(unsafe_code)]
 
-use rsm_net::*;
-use rsm_sys::crypto::keys::{self as sys, Curve};
-use rsm_sys::tls::{TlsError, verify_chain};
-use rsm_tls::server::{self, Ca, Faults, Setup};
-use rsm_url::Url;
+use sillar_net::*;
+use sillar_sys::crypto::keys::{self as sys, Curve};
+use sillar_sys::tls::{TlsError, verify_chain};
+use sillar_tls::server::{self, Ca, Faults, Setup};
+use sillar_url::Url;
 use std::time::Duration;
 
 fn now() -> i64 {
@@ -25,11 +25,11 @@ fn ca_desconocida_con_la_cadena_de_windows() {
     assert!(matches!(verify_chain("127.0.0.1", &[vec![0x30, 0x03, 1, 2, 3]]), Err(TlsError::InvalidCertificate { .. })));
     assert!(verify_chain("127.0.0.1", &[]).is_err());
     assert!(verify_chain("", std::slice::from_ref(&cert)).is_err());
-    // A traves de rsm-net.
+    // A traves de sillar-net.
     let (addr, h) = server::spawn(Setup {
         chain: vec![cert],
         key,
-        suite: rsm_tls::CipherSuite::AES_128_GCM_SHA256,
+        suite: sillar_tls::CipherSuite::AES_128_GCM_SHA256,
         alpn: vec![b"http/1.1".to_vec()],
         faults: Faults::default(),
         http_reply: Some(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec()),

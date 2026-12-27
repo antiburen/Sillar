@@ -1,7 +1,7 @@
 //! Peticiones: metodo, cabeceras, cuerpo y el contexto que necesita la politica de Fetch.
 
 use crate::headers::Headers;
-use rsm_url::{Origin, Site, Url};
+use sillar_url::{Origin, Site, Url};
 use std::sync::Arc;
 use std::time::Duration;
 

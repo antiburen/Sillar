@@ -2,22 +2,22 @@
 //! `animations.js`; aqui solo se pasa al integrador lo que hay que pintar.
 
 use crate::timeline;
-use rsm_css::PseudoElement;
-use rsm_css::values::{AnimationDirection, AnimationFillMode, CssValue, TimelineRangeName};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
-use rsm_webapi_host::timeline::LinkClock;
+use sillar_css::PseudoElement;
+use sillar_css::values::{AnimationDirection, AnimationFillMode, CssValue, TimelineRangeName};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_host::host::{CssAnimation, CssControl, ScriptAnimation};
+use sillar_webapi_host::timeline::LinkClock;
 use std::rc::Rc;
 
 /// Fotogramas clave por animacion y bytes de declaraciones por fotograma como maximo.
 const MAX_KEYFRAMES: u32 = 256;
 const MAX_KEYFRAME_TEXT: usize = 64 << 10;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    Cls::new(cx, "RsmAnimHost")
+    Cls::new(cx, "SillarAnimHost")
         .static_method("set", 3, set)
         .static_method("frameTime", 0, frame_time)
         .static_method("onFrame", 1, on_frame)
@@ -35,8 +35,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .static_method("parseInset", 1, timeline::parse_inset)
         .static_method("pseudo", 1, pseudo_selector)
         .plain(rt, reg);
-    let setup = rt.eval_internal(include_str!("animations.js"), "rsm:animations").map_err(|e| cx.jerr(e))?;
-    let natives = rsm_webapi_core::deferred::helpers(cx, rt);
+    let setup = rt.eval_internal(include_str!("animations.js"), "sillar:animations").map_err(|e| cx.jerr(e))?;
+    let natives = sillar_webapi_core::deferred::helpers(cx, rt);
     let bind = rt.call_raw(setup, Value::UNDEFINED, &natives)?;
     cx.set_misc(rt, "animBind", bind);
     Ok(())
@@ -55,19 +55,19 @@ fn prop_str(cx: &Cx, rt: &mut Runtime, o: Value, k: &str) -> Res<String> {
 }
 
 /// Entrega a `animations.js` los globales de la ventana, ya todos puestos y antes de la pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn bind_globals(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let f = cx.misc(rt, "animBind");
     rt.call_raw(f, Value::UNDEFINED, &[])?;
     Ok(())
 }
 
-/// `RsmAnimHost.frameTime()`: instante del fotograma de animacion en curso, o `null` fuera de el.
+/// `SillarAnimHost.frameTime()`: instante del fotograma de animacion en curso, o `null` fuera de el.
 fn frame_time(cx: &Cx, _: &mut Runtime, _: &CallInfo) -> HostResult {
     Ok(cx.page.borrow().ev.frame_time.map_or(Value::NULL, Value::number))
 }
 
-/// `RsmAnimHost.computed(elemento, propiedad)`: el valor computado, sin resolver contra la caja
+/// `SillarAnimHost.computed(elemento, propiedad)`: el valor computado, sin resolver contra la caja
 /// como hace `getComputedStyle`; es lo que escribe `commitStyles`.
 fn computed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let Some(node) = cx.node_of(rt, call.arg(0)) else { return UNDEF };
@@ -76,15 +76,15 @@ fn computed(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     sv(rt, &value)
 }
 
-/// `RsmAnimHost.task()`: numero de la tarea en curso.
+/// `SillarAnimHost.task()`: numero de la tarea en curso.
 fn task(_: &Cx, _: &mut Runtime, _: &CallInfo) -> HostResult {
-    Ok(Value::number(rsm_webapi_core::eventloop::task_serial() as f64))
+    Ok(Value::number(sillar_webapi_core::eventloop::task_serial() as f64))
 }
 
-/// `RsmAnimHost.onFrame(f)`: `f` corre al empezar cada fotograma (ver `Ev::anim_hook`).
+/// `SillarAnimHost.onFrame(f)`: `f` corre al empezar cada fotograma (ver `Ev::anim_hook`).
 fn on_frame(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let f = call.arg(0);
-    if rt.type_of(f) == rsm_js::ValueType::Function {
+    if rt.type_of(f) == sillar_js::ValueType::Function {
         let r = rt.root(f);
         cx.page.borrow_mut().ev.anim_hook = Some(r);
     }
@@ -113,7 +113,7 @@ fn named_transition(text: &str) -> bool {
     })
 }
 
-/// `RsmAnimHost.pseudo(texto)`: el `pseudoElement` normalizado, o `null` si no lo es.
+/// `SillarAnimHost.pseudo(texto)`: el `pseudoElement` normalizado, o `null` si no lo es.
 fn pseudo_selector(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text = to_str(cx, rt, call.arg(0))?;
     match pseudo_of(&text) {
@@ -166,7 +166,7 @@ fn record(cx: &Cx, rt: &mut Runtime, a: &CssAnimation) -> Res<Value> {
     array(rt, &items)
 }
 
-/// `RsmAnimHost.list(elemento | null, subtree)`.
+/// `SillarAnimHost.list(elemento | null, subtree)`.
 fn css_list(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let target = cx.node_of(rt, call.arg(0));
     if target.is_none() && !call.arg(0).is_nullish() {
@@ -181,7 +181,7 @@ fn css_list(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     array(rt, &out)
 }
 
-/// `RsmAnimHost.get(id)`: como esta ahora, o `null` si ya no existe.
+/// `SillarAnimHost.get(id)`: como esta ahora, o `null` si ya no existe.
 fn css_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = to_num(cx, rt, call.arg(0))? as u64;
     match cx.with_host(|h, d| h.css_animation(d, id)) {
@@ -190,13 +190,13 @@ fn css_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
 }
 
-/// `RsmAnimHost.eventId(evento)`: la animacion de la que avisa un evento del motor, o 0.
+/// `SillarAnimHost.eventId(evento)`: la animacion de la que avisa un evento del motor, o 0.
 fn event_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let v = cx.slot_get(rt, call.arg(0), "animationId")?;
     Ok(if v.is_undefined() { Value::number(0.0) } else { v })
 }
 
-/// `RsmAnimHost.frames(id)`: `[posicion, curva, [[propiedad, valor]...], composicion, tramo]`
+/// `SillarAnimHost.frames(id)`: `[posicion, curva, [[propiedad, valor]...], composicion, tramo]`
 /// por fotograma; el tramo es `[nombre, porcentaje]` o `null`.
 fn css_frames(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = to_num(cx, rt, call.arg(0))? as u64;
@@ -222,7 +222,7 @@ fn css_frames(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     array(rt, &out)
 }
 
-/// `RsmAnimHost.control(id, orden, ...)`. Devuelve la revision, o `null` si ya no existe.
+/// `SillarAnimHost.control(id, orden, ...)`. Devuelve la revision, o `null` si ya no existe.
 fn css_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = to_num(cx, rt, call.arg(0))? as u64;
     let what = to_str(cx, rt, call.arg(1))?;
@@ -271,17 +271,17 @@ fn css_control(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     Ok(cx.with_host(|h, d| h.css_control(d, id, control)).map_or(Value::NULL, |rev| Value::number(f64::from(rev))))
 }
 
-/// `RsmAnimHost.onCss(f)`: ver `Ev::css_anim_hook`.
+/// `SillarAnimHost.onCss(f)`: ver `Ev::css_anim_hook`.
 fn on_css(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let f = call.arg(0);
-    if rt.type_of(f) == rsm_js::ValueType::Function {
+    if rt.type_of(f) == sillar_js::ValueType::Function {
         let r = rt.root(f);
         cx.page.borrow_mut().ev.css_anim_hook = Some(r);
     }
     UNDEF
 }
 
-/// `RsmAnimHost.set(elemento, id, descripcion | null)`, solo para `animations.js`.
+/// `SillarAnimHost.set(elemento, id, descripcion | null)`, solo para `animations.js`.
 fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let Some(node) = cx.node_of(rt, call.arg(0)) else { return UNDEF };
     let id = to_num(cx, rt, call.arg(1))?;
@@ -311,7 +311,7 @@ fn set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         if !at.is_finite() || css.len() > MAX_KEYFRAME_TEXT || easing.as_ref().is_some_and(|e| e.len() > 1024) {
             continue;
         }
-        keyframes.push((rsm_css::KeyframeOffset { range, at }, easing, css));
+        keyframes.push((sillar_css::KeyframeOffset { range, at }, easing, css));
     }
     let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
     let pseudo = prop_str(cx, rt, spec, "pe")?;

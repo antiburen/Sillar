@@ -3,9 +3,9 @@
 
 use crate::bind::*;
 use crate::cx::{Cx, Res};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::window_api::coarse;
-use rsm_webapi_host::host::BodyTiming;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::window_api::coarse;
+use sillar_webapi_host::host::BodyTiming;
 use std::rc::Rc;
 
 /// Miembros de `PerformanceResourceTiming` que valen 0 si no se han medido.

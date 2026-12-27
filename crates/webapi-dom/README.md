@@ -1,6 +1,6 @@
-# rsm-webapi-dom
+# sillar-webapi-dom
 
-DOM suelto para scripts, separado de `rsm-webapi-core` (que lo llama por la tabla `Areas`).
+DOM suelto para scripts, separado de `sillar-webapi-core` (que lo llama por la tabla `Areas`).
 
 | Modulo | Que |
 |---|---|

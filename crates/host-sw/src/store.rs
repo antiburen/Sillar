@@ -5,26 +5,26 @@
 //! nuevo va a otro, y se va al borrar el sitio.
 //!
 //! Formato: firma, un byte de cifrado y dos registros (`u32` de longitud, `u32` de CRC-32 y
-//! contenido): de que particion y origen es y cuando se escribio, y sus registros (`rsm_sw`). La
+//! contenido): de que particion y origen es y cuando se escribio, y sus registros (`sillar_sw`). La
 //! fecha del archivo es la de su ultimo uso: con ella se elige cual se quita al pasar de los topes.
 //!
 //! Abrirlo solo lista los nombres. De cada clave se lee lo suyo cuando se pide, por el principio del
 //! nombre (`base_name`); el resto, despues y sin prisa ([`Store::step`]), o de golpe en cuanto algo
 //! necesita saberlo todo.
 
-use rsm_idb::disk::{Cipher, MARKED};
-use rsm_idb::erase::Erase;
-use rsm_idb::tlv::Item;
-use rsm_sw::Key;
+use sillar_idb::disk::{Cipher, MARKED};
+use sillar_idb::erase::Erase;
+use sillar_idb::tlv::Item;
+use sillar_sw::Key;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const MAGIC: &[u8; 8] = b"RSMSW\x01\x00\x00";
+const MAGIC: &[u8; 8] = b"SILSW\x01\x00\x00";
 /// Entropia de DPAPI de estos archivos.
-const E_SW: &[u8] = b"rsmium-serviceworkers-v1";
+const E_SW: &[u8] = b"sillar-serviceworkers-v1";
 /// Extension de los archivos, y de los que se estan escribiendo.
 const EXT: &str = "sw";
 const TEMP: &str = "tmp";
@@ -43,16 +43,16 @@ pub struct Dpapi;
 
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::protect(plain, E_SW).ok()
+        sillar_sys::crypto::protect(plain, E_SW).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::unprotect(sealed, E_SW).ok()
+        sillar_sys::crypto::unprotect(sealed, E_SW).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
-        rsm_sys::replace::lost(path, data)
+        sillar_sys::replace::lost(path, data)
     }
     fn found(&self, path: &Path) {
-        rsm_sys::replace::found(path);
+        sillar_sys::replace::found(path);
     }
 }
 
@@ -149,7 +149,7 @@ fn record(data: &[u8]) -> Option<(&[u8], &[u8])> {
     let len = u32::from_le_bytes(data.get(..4)?.try_into().ok()?) as usize;
     let crc = u32::from_le_bytes(data.get(4..8)?.try_into().ok()?);
     let body = data.get(8..)?.get(..len)?;
-    (rsm_codec::crc32(body) == crc).then(|| (body, &data[8 + len..]))
+    (sillar_codec::crc32(body) == crc).then(|| (body, &data[8 + len..]))
 }
 
 impl Store {
@@ -164,7 +164,7 @@ impl Store {
             names: HashMap::new(),
             unseen: BTreeSet::new(),
             found_entry: None,
-            caps: (MAX_SITES, rsm_idb::Quota::default().total),
+            caps: (MAX_SITES, sillar_idb::Quota::default().total),
             open: HashSet::new(),
             trim_due: true,
             erase,
@@ -454,7 +454,7 @@ impl Store {
             // Sin poder sellar no se escribe nada en claro.
             let Some(body) = body else { return };
             data.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            data.extend_from_slice(&rsm_codec::crc32(&body).to_le_bytes());
+            data.extend_from_slice(&sillar_codec::crc32(&body).to_le_bytes());
             data.extend_from_slice(&body);
         }
         let path = self.files.get(key).map_or_else(|| self.new_path(key), |e| e.path.clone());
@@ -554,7 +554,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-sw-store-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-sw-store-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

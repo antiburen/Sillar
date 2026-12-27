@@ -1,5 +1,5 @@
-//! Paginas internas del gestor de contrasenas (`rsm://contrasenas/`) y de direcciones
-//! (`rsm://ajustes/direcciones`).
+//! Paginas internas del gestor de contrasenas (`sillar://contrasenas/`) y de direcciones
+//! (`sillar://ajustes/direcciones`).
 
 use super::{Pg, column, page_title};
 use crate::app::Shared;
@@ -9,7 +9,7 @@ use crate::autofill_ui::{EditTarget, PwAction};
 use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE, display_origin};
 use crate::strings as s;
 use crate::ui::{Align, Icon, origin};
-use rsm_gfx::Rect;
+use sillar_gfx::Rect;
 
 /// Campo de texto de un formulario en edicion; `n` es su posicion.
 fn form_field(g: &mut Pg, w: &BrowserWindow, r: Rect, label: &str, n: usize, secret: bool) {

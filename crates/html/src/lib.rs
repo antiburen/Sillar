@@ -27,13 +27,13 @@ mod xml;
 #[doc(hidden)]
 pub use work::take as work_taken;
 
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 
 pub use parser::{INSERTION_BATCH, ParseEvent, Parser, ParserOptions};
-/// Codificaciones (Encoding Standard): el crate `rsm-encoding`, aqui por compatibilidad.
-pub use rsm_encoding as encoding;
-pub use rsm_encoding::Encoding;
 pub use serialize::{serialize, serialize_outer, serialize_shadows, serialize_with};
+/// Codificaciones (Encoding Standard): el crate `sillar-encoding`, aqui por compatibilidad.
+pub use sillar_encoding as encoding;
+pub use sillar_encoding::Encoding;
 pub use tree_builder::{Insertion, MAX_ACTIVE_FORMATTING, MAX_DEPTH, Notification};
 pub use xml::{MAX_XML_DEPTH, XmlError, XmlExtra, XmlParser, XmlStep, parse_xml_into};
 

@@ -1,5 +1,5 @@
 //! Servidor TLS 1.3 minimo, solo para las pruebas (de este crate y, con la caracteristica `pruebas`,
-//! de `rsm-net`) y solo en 127.0.0.1: un hilo por conexion, una
+//! de `sillar-net`) y solo en 127.0.0.1: un hilo por conexion, una
 //! conexion por servidor. Usa las mismas piezas que el cliente (registros, programa de claves,
 //! lectura del ClientHello) y puede portarse mal a proposito ([`Faults`]) para probar que el
 //! cliente se defiende. Certificados ECDSA P-256 emitidos aqui mismo por una CA de prueba.
@@ -16,10 +16,10 @@ use crate::record::{self, Deframer, Protection, RawRecord};
 pub use crate::schedule::CipherSuite;
 use crate::schedule::{self, HandshakeSecrets, Transcript};
 use crate::verify::{CertVerifier, VerifiedChain, check_leaf};
-use rsm_crypto::der::{self, tlv, wrap};
-use rsm_crypto::prim::{EcCurve, EcdhKey, PublicKey, Sha256, X25519Key};
-use rsm_crypto::x509::Certificate;
-use rsm_sys::crypto::keys::{self as sys, Curve, EcPrivate};
+use sillar_crypto::der::{self, tlv, wrap};
+use sillar_crypto::prim::{EcCurve, EcdhKey, PublicKey, Sha256, X25519Key};
+use sillar_crypto::x509::Certificate;
+use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
 
 /// Plazo de seguridad de los sockets de prueba: solo evita que una prueba rota se cuelgue; ninguna
 /// prueba depende de el.
@@ -100,7 +100,7 @@ fn extension(oid: &[u8], critical: bool, value: &[u8]) -> Vec<u8> {
 }
 
 fn sha1(data: &[u8]) -> Vec<u8> {
-    rsm_sys::crypto::hash(rsm_sys::crypto::HashAlg::Sha1, data).unwrap()
+    sillar_sys::crypto::hash(sillar_sys::crypto::HashAlg::Sha1, data).unwrap()
 }
 
 /// Estado de un certificado en una respuesta OCSP de prueba.
@@ -403,7 +403,7 @@ impl Write for Stream {
 }
 
 /// Secretos de aplicacion (cliente y servidor), con su hash y su cifrado.
-type Keys = (schedule::Secret, schedule::Secret, rsm_crypto::prim::HashKind, rsm_crypto::prim::AeadAlg);
+type Keys = (schedule::Secret, schedule::Secret, sillar_crypto::prim::HashKind, sillar_crypto::prim::AeadAlg);
 
 /// Grupos con los que sabe acordar claves: X25519 y P-256.
 const GROUPS: [u16; 2] = [0x1d, 0x17];

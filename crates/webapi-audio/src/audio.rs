@@ -1,4 +1,4 @@
-//! Primitivas de Web Audio para `audio.js`: un grafo de `rsm-webaudio` por contexto, su reloj y su
+//! Primitivas de Web Audio para `audio.js`: un grafo de `sillar-webaudio` por contexto, su reloj y su
 //! salida por el integrador (`Host::audio_*`), la decodificacion de `decodeAudioData` y los
 //! eventos de confianza.
 //!
@@ -13,8 +13,8 @@ use crate::bind::{call, get, list_from, to_num, to_str};
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::live::{self, Device, Live, Op, Sound};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webaudio::{
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webaudio::{
     Automation, ChannelConfig, CountMode, DistanceModel, FilterType, Graph, Interpretation, NodeId, NodeKind, OscType, Oversample, PannerSettings,
     PanningModel, QUANTUM,
 };
@@ -85,7 +85,7 @@ pub const MAX_DECODE_BYTES: usize = 256 << 20;
 /// Muestras de una `AudioBuffer` que se copian al grafo de una vez.
 pub const MAX_BUFFER_SAMPLES: usize = 1 << 28;
 /// Lo que cuenta un DelayNode contra `MAX_NATIVE_BYTES`.
-pub use rsm_webaudio::delay_bytes;
+pub use sillar_webaudio::delay_bytes;
 
 /// Memoria propia de Web Audio por pagina: nodos (buses, parametros y sus eventos, analizadores,
 /// lineas de retardo con lo que crezcan, convolvers, curvas), muestras de los buffers que usan los
@@ -262,7 +262,7 @@ pub(crate) struct State {
     pub(crate) ctxs: HashMap<u32, Ctx>,
     /// Con `ScriptProcessor` en tiempo real: la funcion de `audio.js` que entrega sus bloques, y
     /// los contextos que ya la tienen en marcha.
-    pub(crate) hooks: HashMap<u32, rsm_js::Rooted>,
+    pub(crate) hooks: HashMap<u32, sillar_js::Rooted>,
     pub(crate) queued: HashSet<u32>,
     /// Los `AudioWorklet` de los contextos que llamaron a `addModule`.
     pub(crate) worklets: HashMap<u32, crate::worklet::Page>,
@@ -271,7 +271,7 @@ pub(crate) struct State {
     /// huella de su contenido: asignar el mismo buffer a muchos nodos comparte una copia. Sin
     /// retenerla: la memoria la mantienen solo los nodos que la usan (y la cuentan sus grafos);
     /// una copia que ya nadie usa (un `ConvolverNode` solo la lee al asignarla) se suelta sola.
-    bufs: HashMap<u32, (u64, std::sync::Weak<rsm_webaudio::AudioData>)>,
+    bufs: HashMap<u32, (u64, std::sync::Weak<sillar_webaudio::AudioData>)>,
     next_buf: u32,
     /// Los ultimos contextos sin conexion que terminaron: como en Chrome, sus nodos conservan lo
     /// del final del calculo (`reduction`, analizadores). No cuentan en `MAX_CONTEXTS`.
@@ -286,9 +286,9 @@ pub(crate) struct State {
     ready: HashMap<u32, crate::decode::Decoded>,
     next_job: u32,
     /// Carga `audio.js` si aun no lo esta.
-    load: Option<rsm_js::Rooted>,
+    load: Option<sillar_js::Rooted>,
     /// La funcion de `audio.js` que hace sonar un `MediaStream` (ver `stream::play`).
-    play: Option<rsm_js::Rooted>,
+    play: Option<sillar_js::Rooted>,
 }
 
 /// La funcion que hace sonar un flujo, cargando antes `audio.js`; `None` fuera de una ventana.
@@ -305,8 +305,8 @@ pub(crate) fn player(cx: &Cx, rt: &mut Runtime) -> Res<Option<Value>> {
 
 /// `decodeAudioData` a medias: lo decodificado y cuanto se ha remuestreado ya.
 struct Job {
-    data: rsm_webaudio::AudioData,
-    resampler: Option<rsm_webaudio::Resampler>,
+    data: sillar_webaudio::AudioData,
+    resampler: Option<sillar_webaudio::Resampler>,
     frames: usize,
     pos: usize,
 }
@@ -342,7 +342,7 @@ impl State {
     }
 }
 
-pub(crate) fn no_memory(cx: &Cx, rt: &mut Runtime) -> rsm_js::Value {
+pub(crate) fn no_memory(cx: &Cx, rt: &mut Runtime) -> sillar_js::Value {
     dom_err(cx, rt, "NotSupportedError", "Not enough memory for the audio data.")
 }
 
@@ -352,7 +352,7 @@ pub(crate) type Prim = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &CallInfo, &RefCell<Sta
 
 /// Las interfaces, perezosas: `audio.js` se evalua al primer uso, con los primordiales que
 /// `audio_boot.js` captura ahora (antes de cualquier script de la pagina).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let c = cx.clone();
     let done = Rc::new(Cell::new(false));
@@ -362,14 +362,14 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         }
         Ok(Value::UNDEFINED)
     });
-    let boot = rt.eval_internal(include_str!("audio_boot.js"), "rsm:audio-boot").map_err(|e| cx.jerr(e))?;
+    let boot = rt.eval_internal(include_str!("audio_boot.js"), "sillar:audio-boot").map_err(|e| cx.jerr(e))?;
     let load = call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
     let st = State { load: Some(rt.root(load)), ..State::default() };
     let _ = cx.audio.set(Box::new(Rc::new(RefCell::new(st))));
     // `[SecureContext]` (como `audio.js` al evaluarse).
-    let secure = rsm_webapi_core::page::secure_context(cx);
+    let secure = sillar_webapi_core::page::secure_context(cx);
     let names: Vec<&str> = NAMES.iter().copied().filter(|&n| secure || !matches!(n, "Worklet" | "AudioWorklet" | "AudioWorkletNode")).collect();
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, &names, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, &names, |cx, rt| {
         let load = state_of(cx).and_then(|st| st.borrow().load.as_ref().map(|r| r.get(rt)));
         if let Some(load) = load {
             call(cx, rt, load, Value::UNDEFINED, &[])?;
@@ -380,9 +380,9 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 
 /// Evalua `audio.js` y le da las primitivas y los primordiales.
 fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, primordials: Value) -> Res<()> {
-    rsm_webapi_core::deferred::loaded(cx, "webaudio");
+    sillar_webapi_core::deferred::loaded(cx, "webaudio");
     let keep_p = rt.root(primordials);
-    let init = rt.eval_internal(include_str!("audio.js"), "rsm:audio").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("audio.js"), "sillar:audio").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
     let Some(st) = state_of(cx).cloned() else { return Ok(()) };
@@ -393,12 +393,12 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, primordials: Value) -> Res<()> {
             deliver(&c, &s);
             r
         });
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
-    let streams = rt.eval_internal(include_str!("stream.js"), "rsm:audio-stream").map_err(|e| cx.jerr(e))?;
+    let streams = rt.eval_internal(include_str!("stream.js"), "sillar:audio-stream").map_err(|e| cx.jerr(e))?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, primordials, streams])?;
     let interfaces = get(cx, rt, api, "interfaces")?;
-    rsm_webapi_core::deferred::order_named(cx, rt, interfaces, NAMES)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, interfaces, NAMES)?;
     cx.set_misc(rt, "audioClasses", interfaces);
     let play = get(cx, rt, api, "play")?;
     st.borrow_mut().play = Some(rt.root(play));
@@ -459,14 +459,15 @@ fn decodable(len: usize) -> bool {
 
 /// Lo que decodifica `decodeAudioData` de una vez (WAV), si el archivo no pasa de
 /// `MAX_DECODE_BYTES`.
-fn decode_input(bytes: &[u8]) -> Option<rsm_webaudio::AudioData> {
-    Some(bytes).filter(|b| decodable(b.len())).and_then(rsm_webaudio::wav::decode)
+fn decode_input(bytes: &[u8]) -> Option<sillar_webaudio::AudioData> {
+    Some(bytes).filter(|b| decodable(b.len())).and_then(sillar_webaudio::wav::decode)
 }
 
 /// Prepara el remuestreo de lo decodificado como la decodificacion `id`: [numero, frecuencia,
 /// tramas, canales], o None si el resultado no cabe.
-fn prepare(st: &RefCell<State>, id: u32, d: rsm_webaudio::AudioData, rate: f32) -> Option<[f64; 4]> {
-    let resampler = (rate.is_finite() && rate > 0.0 && rate != d.sample_rate).then(|| rsm_webaudio::Resampler::new(d.sample_rate, rate, d.frames())).flatten();
+fn prepare(st: &RefCell<State>, id: u32, d: sillar_webaudio::AudioData, rate: f32) -> Option<[f64; 4]> {
+    let resampler =
+        (rate.is_finite() && rate > 0.0 && rate != d.sample_rate).then(|| sillar_webaudio::Resampler::new(d.sample_rate, rate, d.frames())).flatten();
     let frames = resampler.as_ref().map_or(d.frames(), |r| r.out_len());
     let nch = d.channels.len();
     // La salida no pasa de lo que admite una `AudioBuffer`; la copia decodificada y los nucleos
@@ -482,8 +483,8 @@ fn prepare(st: &RefCell<State>, id: u32, d: rsm_webaudio::AudioData, rate: f32) 
 
 /// Lo que cuenta una decodificacion de WAV a medias: la copia decodificada y los nucleos del
 /// remuestreo.
-fn job_bytes(data: &rsm_webaudio::AudioData, resampler: Option<&rsm_webaudio::Resampler>) -> usize {
-    data.bytes().saturating_add(resampler.map_or(0, rsm_webaudio::Resampler::bytes))
+fn job_bytes(data: &sillar_webaudio::AudioData, resampler: Option<&sillar_webaudio::Resampler>) -> usize {
+    data.bytes().saturating_add(resampler.map_or(0, sillar_webaudio::Resampler::bytes))
 }
 
 /// Si cabe una decodificacion de `frames` tramas y `nch` canales cuya copia decodificada ocupa
@@ -512,11 +513,11 @@ fn fingerprint(rate: f64, chans: &[&[u8]]) -> u64 {
 
 /// Muestras de la `AudioBuffer` `key` de `audio.js` (canales `Float32Array` de la misma longitud),
 /// compartidas mientras su contenido no cambie. La copia nueva cuenta contra `MAX_NATIVE_BYTES`.
-fn audio_data(cx: &Cx, rt: &mut Runtime, st: &RefCell<State>, key: Value, rate: Value, chans: Value) -> Res<Option<Arc<rsm_webaudio::AudioData>>> {
+fn audio_data(cx: &Cx, rt: &mut Runtime, st: &RefCell<State>, key: Value, rate: Value, chans: Value) -> Res<Option<Arc<sillar_webaudio::AudioData>>> {
     if !chans.is_object() {
         return Ok(None);
     }
-    let list = list_from(cx, rt, chans, rsm_webaudio::MAX_CHANNELS as usize)?;
+    let list = list_from(cx, rt, chans, sillar_webaudio::MAX_CHANNELS as usize)?;
     let sample_rate = num(rate) as f32;
     if list.is_empty() || !(sample_rate.is_finite() && sample_rate > 0.0) || list.iter().any(|c| rt.typed_array_type(*c) != Some("Float32Array")) {
         return Ok(None);
@@ -535,7 +536,7 @@ fn audio_data(cx: &Cx, rt: &mut Runtime, st: &RefCell<State>, key: Value, rate: 
     }
     st.borrow_mut().reserve(cx, rt, total * 4)?;
     let channels = list.iter().map(|c| f32s(rt, *c).unwrap_or_default()).collect();
-    let d = Arc::new(rsm_webaudio::AudioData { sample_rate, channels });
+    let d = Arc::new(sillar_webaudio::AudioData { sample_rate, channels });
     if key != 0 {
         st.borrow_mut().bufs.insert(key, (print, Arc::downgrade(&d)));
     }
@@ -607,7 +608,7 @@ fn deliver(cx: &Cx, st: &RefCell<State>) {
 }
 
 /// Algun `AudioContext` esta en marcha.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn running(cx: &Cx) -> bool {
     state_of(cx).is_some_and(|st| st.borrow().ctxs.values().any(|c| c.live.as_ref().is_some_and(|r| r.running)))
 }
@@ -678,7 +679,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                     return Ok(Value::number(-1.0));
                 }
                 let rate = num(c.arg(0)) as f32;
-                let channels = u(c.arg(1)).clamp(1, rsm_webaudio::MAX_CHANNELS);
+                let channels = u(c.arg(1)).clamp(1, sillar_webaudio::MAX_CHANNELS);
                 let live = rt.to_boolean(c.arg(2)).then(|| {
                     // El grafo que suena, con la frecuencia ya ajustada por el de los scripts.
                     let rate = Graph::new(rate, channels).sample_rate();
@@ -1034,13 +1035,13 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                     // Lo que ocupara la respuesta, a la frecuencia del contexto.
                     let rate = with(st, c.arg(0), |x| x.graph.sample_rate()).unwrap_or(d.sample_rate);
                     let frames = (d.frames() as f64 * f64::from(rate) / f64::from(d.sample_rate)).ceil() as usize;
-                    st.borrow_mut().reserve(cx, rt, rsm_webaudio::convolver_bytes(frames, d.channels.len()))?;
+                    st.borrow_mut().reserve(cx, rt, sillar_webaudio::convolver_bytes(frames, d.channels.len()))?;
                 }
                 let (norm, n) = (rt.to_boolean(c.arg(4)), u(c.arg(1)));
                 with(st, c.arg(0), |x| match &mut x.live {
                     // En tiempo real solo lo calcula el que suena: se prepara aqui y alli se pone.
                     Some(r) => {
-                        r.held = r.held.saturating_add(d.as_ref().map_or(0, |d| rsm_webaudio::convolver_bytes(d.frames(), d.channels.len())));
+                        r.held = r.held.saturating_add(d.as_ref().map_or(0, |d| sillar_webaudio::convolver_bytes(d.frames(), d.channels.len())));
                         let setup = x.graph.prepare_convolver(d, norm);
                         r.ops.push(Box::new(move |s: &mut Sound, _| s.graph.install_convolver(n, setup)));
                     }
@@ -1111,9 +1112,9 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                 .unwrap_or((0.0, 0.0));
                 // La posicion del dispositivo llega al fotograma y su antiguedad sin redondear:
                 // las dos, a la resolucion de `performance.now()`.
-                let res = rsm_webapi_core::window_api::timer_resolution(cx);
+                let res = sillar_webapi_core::window_api::timer_resolution(cx);
                 let time = (time * 1000.0 / res).floor() * res / 1000.0;
-                let age = rsm_webapi_core::window_api::clamp_time(age, res);
+                let age = sillar_webapi_core::window_api::clamp_time(age, res);
                 Ok(rt.array(&[Value::number(time), Value::number(age)])?)
             }),
         ),
@@ -1131,7 +1132,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
             0,
             Box::new(|cx, rt, _, _| {
                 // Con una pista de captura viva no hace falta gesto.
-                let capturing = cx.misc(rt, rsm_webapi_host::capture::CAPTURING) == Value::TRUE;
+                let capturing = cx.misc(rt, sillar_webapi_host::capture::CAPTURING) == Value::TRUE;
                 let p = cx.page.borrow();
                 Ok(Value::boolean(capturing || p.user_activation || p.has_been_active))
             }),
@@ -1218,7 +1219,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                 // Contexto sin conexion: `frames` tramas en los canales (`Float32Array`) desde `at`.
                 let frames = (u(c.arg(1)) as usize).min(MAX_RENDER_CHUNK);
                 let at = u(c.arg(3)) as usize;
-                let outs = list_from(cx, rt, c.arg(2), rsm_webaudio::MAX_CHANNELS as usize)?;
+                let outs = list_from(cx, rt, c.arg(2), sillar_webaudio::MAX_CHANNELS as usize)?;
                 let mut data: Vec<Vec<f32>> = vec![Vec::with_capacity(frames); outs.len()];
                 let mut ask = None;
                 let (done, blocked, waiting, ended) = with_room(st, c.arg(0), |x| {
@@ -1388,7 +1389,7 @@ fn prims() -> Vec<(&'static str, u32, Prim)> {
                 // Un paso de la decodificacion `id` en los canales (`Float32Array` de `tramas`):
                 // true al acabar, false si queda, null si no existe o los canales no valen.
                 let id = u(c.arg(0));
-                let outs = list_from(cx, rt, c.arg(1), rsm_webaudio::MAX_CHANNELS as usize)?;
+                let outs = list_from(cx, rt, c.arg(1), sillar_webaudio::MAX_CHANNELS as usize)?;
                 let mut s = st.borrow_mut();
                 let Some(job) = s.jobs.get_mut(&id) else { return Ok(Value::NULL) };
                 if outs.len() != job.data.channels.len()
@@ -1549,7 +1550,7 @@ mod tests {
     #[test]
     fn released_buffer_entries_are_forgotten() {
         let mut s = State::default();
-        let live = Arc::new(rsm_webaudio::AudioData { sample_rate: 48_000.0, channels: vec![vec![0.0; 4]] });
+        let live = Arc::new(sillar_webaudio::AudioData { sample_rate: 48_000.0, channels: vec![vec![0.0; 4]] });
         s.bufs.insert(0, (1, Arc::downgrade(&live)));
         for k in 1..1000 {
             s.bufs.insert(k, (1, std::sync::Weak::new()));
@@ -1611,7 +1612,7 @@ mod tests {
     /// el tope) y despues, en `native`, lo mismo.
     #[test]
     fn wav_jobs_count_their_resampler() {
-        let d = rsm_webaudio::AudioData { sample_rate: 44_100.0, channels: vec![vec![0.25; 1000]; 2] };
+        let d = sillar_webaudio::AudioData { sample_rate: 44_100.0, channels: vec![vec![0.25; 1000]; 2] };
         let st = RefCell::new(State::default());
         let [_, rate, frames, nch] = prepare(&st, 7, d.clone(), 48_000.0).unwrap();
         assert_eq!((rate, frames, nch), (48_000.0, 1088.0, 2.0));
@@ -1624,7 +1625,7 @@ mod tests {
         assert!(kernels > 0);
         assert_eq!(st.borrow_mut().native(), d.bytes() + kernels);
         // Justo hasta el tope cabe; un byte menos de margen, no.
-        let r = rsm_webaudio::Resampler::new(44_100.0, 48_000.0, 1000);
+        let r = sillar_webaudio::Resampler::new(44_100.0, 48_000.0, 1000);
         let used = job_bytes(&d, r.as_ref());
         assert!(decode_fits(1088, 2, used, MAX_NATIVE_BYTES - used) && !decode_fits(1088, 2, used, MAX_NATIVE_BYTES - used + 1));
     }

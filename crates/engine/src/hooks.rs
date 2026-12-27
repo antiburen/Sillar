@@ -1,7 +1,7 @@
 //! Eventos que el motor ofrece a los scripts antes de ejecutar la accion por defecto.
-//! [`crate::script::trusted`] los traduce a los eventos de confianza de `rsm-webapi`.
+//! [`crate::script::trusted`] los traduce a los eventos de confianza de `sillar-webapi`.
 
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DomEvent {
@@ -28,7 +28,7 @@ pub(crate) enum DomEvent {
     Inserted(String, &'static str),
     /// `animation*` o `transition*`: nombre de la animacion o propiedad y tiempo transcurrido en
     /// segundos.
-    Anim { kind: &'static str, name: std::rc::Rc<str>, elapsed: f32, pseudo: Option<rsm_css::PseudoElement>, id: u64 },
+    Anim { kind: &'static str, name: std::rc::Rc<str>, elapsed: f32, pseudo: Option<sillar_css::PseudoElement>, id: u64 },
     /// `scroll` y `scrollend` de una caja o un campo: a diferencia de los del documento, no
     /// burbujean.
     BoxScroll(&'static str),

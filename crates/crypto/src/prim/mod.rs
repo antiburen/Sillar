@@ -27,11 +27,11 @@ pub use sha2::{HashKind, Hasher, Sha256, Sha512};
 pub use sig::{EcCurve, PublicKey, SigAlg, verify};
 
 use crate::{Error, op_err, wipe};
-use rsm_sys::crypto::keys::{self as sys, EcPrivate};
+use sillar_sys::crypto::keys::{self as sys, EcPrivate};
 
 /// Llena `buf` con bytes aleatorios del sistema.
 pub fn random(buf: &mut [u8]) -> Result<(), Error> {
-    rsm_sys::crypto::random_bytes(buf).map_err(op_err)
+    sillar_sys::crypto::random_bytes(buf).map_err(op_err)
 }
 
 /// Algoritmos AEAD de TLS 1.3.

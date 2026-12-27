@@ -4,29 +4,29 @@
 //! las paginas se piden como `localhost`.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -69,7 +69,7 @@ fn server(page: String) -> u16 {
 
 /// Ejecuta el navegador con `script`; devuelve los titulos anotados y el registro del guion.
 fn run(tag: &str, script: &str) -> (Vec<String>, String) {
-    let dir = std::env::temp_dir().join(format!("rsmium-claves-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-claves-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -80,10 +80,10 @@ fn run(tag: &str, script: &str) -> (Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
@@ -91,7 +91,7 @@ fn run(tag: &str, script: &str) -> (Vec<String>, String) {
 }
 
 /// Comun a las paginas: el primer byte del reto dice que hace el autenticador de mentira
-/// (`rsm_host::host::passkeys::fake`): 0xca cancela, 0xcb no contesta hasta que se cancela.
+/// (`sillar_host::host::passkeys::fake`): 0xca cancela, 0xcb no contesta hasta que se cancela.
 const COMMON: &str = r#"<!doctype html><title>cargando</title><script>
 const c = n => new Uint8Array([n, 1, 2, 3]);
 const make = (n, extra) => ({ publicKey: Object.assign({ challenge: c(n), rp: { name: 'Sitio' },

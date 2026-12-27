@@ -3,8 +3,8 @@
 //! que al acabar pasa a ser el destino.
 
 use crate::host::{HostMsg, PageEvent, Processes};
-use rsm_fswrite::Temp;
-use rsm_protocol::{DocumentId, PageId, ToBrowser, ToRenderer, limits, print_reply};
+use sillar_fswrite::Temp;
+use sillar_protocol::{DocumentId, PageId, ToBrowser, ToRenderer, limits, print_reply};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -179,7 +179,7 @@ mod tests {
     use super::*;
     use crate::host::HostConfig;
     use crate::host::fonts::FontShare;
-    use rsm_protocol::Bytes;
+    use sillar_protocol::Bytes;
     use std::path::Path;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_pdf_that_fails_halfway_leaves_nothing_in_the_next_one() {
-        let dir = std::env::temp_dir().join(format!("rsm-host-pdf-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-host-pdf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut p = Processes::new(HostConfig::default(), Arc::new(FontShare::system()), Arc::new(|| {}));
         let (first, second) = (dir.join("primero.pdf"), dir.join("segundo.pdf"));

@@ -7,7 +7,7 @@ use crate::intern::Interns;
 use crate::regexp::Regex;
 use crate::strings::{Str, StrBuf, View};
 use crate::value::*;
-use rsm_shmem::LinearBytes;
+use sillar_shmem::LinearBytes;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -745,10 +745,10 @@ pub(crate) struct EvalOrigin {
     pub file: Box<str>,
 }
 impl Source {
-    /// Un guion del navegador (`rsm:nombre`, menos `rsm:eval`, que es lo que pide quien lo
+    /// Un guion del navegador (`sillar:nombre`, menos `sillar:eval`, que es lo que pide quien lo
     /// maneja): para la pagina sus funciones son nativas.
     pub fn is_builtin(&self) -> bool {
-        self.name.starts_with("rsm:") && self.name != "rsm:eval"
+        self.name.starts_with("sillar:") && self.name != "sillar:eval"
     }
     pub fn new(name: &str, text: &[u16]) -> Source {
         let mut lines = vec![0];
@@ -763,7 +763,7 @@ impl Source {
             }
             i += 1;
         }
-        let url = if name.starts_with("rsm:") { None } else { source_url(text) };
+        let url = if name.starts_with("sillar:") { None } else { source_url(text) };
         let text = SrcText::new(text);
         Source {
             name: name.into(),
@@ -1223,7 +1223,7 @@ pub(crate) struct BufData {
     /// `SharedArrayBuffer`: los bytes viven aqui, compartidos con otros hilos, y `data` esta vacio
     /// (los caminos rapidos fallan solos y pasan al lento, que mira esto). Su longitud es la de
     /// `lent_len`, fija al crearlo: si la memoria de WebAssembly crece, el buffer viejo no cambia.
-    pub shared: Option<std::sync::Arc<rsm_shmem::SharedMemory>>,
+    pub shared: Option<std::sync::Arc<sillar_shmem::SharedMemory>>,
     /// `maxByteLength` de un ArrayBuffer redimensionable o de un SharedArrayBuffer que puede
     /// crecer; `None` en los de tamano fijo.
     pub max: Option<usize>,
@@ -1385,7 +1385,7 @@ pub(crate) enum Kind {
     Prim(Value),
     Date(f64),
     /// Un objeto de `Temporal`.
-    Temporal(Box<rsm_temporal::Slot>),
+    Temporal(Box<sillar_temporal::Slot>),
     RegExp(Box<RegExpData>),
     Map(Box<MapData>),
     Set(Box<MapData>),
@@ -1441,11 +1441,11 @@ const LEASE_RESERVE: usize = 1 << 20;
 
 /// La parte de un fondo comun que tiene este heap; se devuelve al soltarlo.
 pub(crate) struct Lease {
-    pool: Arc<dyn rsm_shmem::Budget>,
+    pool: Arc<dyn sillar_shmem::Budget>,
     taken: usize,
 }
 impl Lease {
-    pub fn new(pool: Arc<dyn rsm_shmem::Budget>) -> Lease {
+    pub fn new(pool: Arc<dyn sillar_shmem::Budget>) -> Lease {
         Lease { pool, taken: 0 }
     }
 }
@@ -3878,7 +3878,7 @@ fn obj_bytes(o: &Object) -> usize {
             Kind::Map(m) | Kind::Set(m) => m.bytes(),
             Kind::Array(v) => v.capacity() * 8,
             Kind::Arguments(a) => (a.elems.capacity() + a.map.capacity()) * 8 + 48,
-            Kind::Temporal(_) => size_of::<rsm_temporal::Slot>(),
+            Kind::Temporal(_) => size_of::<sillar_temporal::Slot>(),
             Kind::Buffer(b) if b.wasm => 0,
             Kind::Buffer(b) => b.data.capacity(),
             Kind::Gen(g) => gen_bytes(g),

@@ -1,6 +1,6 @@
 //! API pequenas que los sitios esperan: elementos con nombre como propiedades de la
 //! ventana, `PerformanceObserver` y la entrada de navegacion, `navigator.sendBeacon` y
-//! `visualViewport`. `document.fonts` y `FontFace` viven en `rsm-webapi-fonts`; aqui queda la
+//! `visualViewport`. `document.fonts` y `FontFace` viven en `sillar-webapi-fonts`; aqui queda la
 //! clase `FontFaceSet` y avisarle de que el documento cargo.
 //!
 //! Contra la huella digital: `visualViewport` da lo mismo que `innerWidth`/`innerHeight`
@@ -11,21 +11,21 @@ use crate::cx::{Cx, Res};
 use crate::events::{self, Tgt};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Extras {
     /// Selectores ya analizados por `matches`, `closest` y `querySelector*` (las bibliotecas
     /// repiten los mismos miles de veces). Se vacia entera al llenarse.
-    pub selectors: RefCell<HashMap<Box<str>, Option<Rc<rsm_css::SelectorList>>>>,
+    pub selectors: RefCell<HashMap<Box<str>, Option<Rc<sillar_css::SelectorList>>>>,
     /// Bloques `style` ya analizados, por elemento, con el texto del que salen y el modo
     /// (`quirks`): leer y escribir `element.style` en una animacion no reanaliza el atributo.
-    pub inline_styles: RefCell<HashMap<NodeId, (String, bool, Rc<rsm_css::DeclarationBlock>)>>,
+    pub inline_styles: RefCell<HashMap<NodeId, (String, bool, Rc<sillar_css::DeclarationBlock>)>>,
     /// Cuando empezo este documento, en ms del reloj del bucle: 0 salvo en el documento en blanco
     /// de un marco, cuyo `performance.timeOrigin` es el de su creacion.
     pub started: Cell<f64>,
@@ -39,10 +39,10 @@ pub struct Extras {
     pub complete: Cell<f64>,
     pub load_start: Cell<f64>,
     pub load_end: Cell<f64>,
-    /// Hay una entrega a los `PerformanceObserver` encolada (la lleva `rsm-webapi-perf`).
+    /// Hay una entrega a los `PerformanceObserver` encolada (la lleva `sillar-webapi-perf`).
     pub observer_task: Cell<bool>,
-    /// A quien avisa `rsm-webapi-fonts` de que cambiaron las fuentes: su funcion interna.
-    pub fonts_notify: RefCell<Option<rsm_js::Rooted>>,
+    /// A quien avisa `sillar-webapi-fonts` de que cambiaron las fuentes: su funcion interna.
+    pub fonts_notify: RefCell<Option<sillar_js::Rooted>>,
 }
 
 // ---- elementos con nombre en la ventana ----
@@ -63,7 +63,7 @@ pub fn mark(cx: &Cx, at: &Cell<f64>) {
 
 /// El documento en blanco de un marco empieza ahora y nace ya cargado: todos sus instantes son
 /// el primero que no es 0 (que querria decir "aun no").
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn born_loaded(cx: &Cx) {
     let e = &cx.ex;
     e.started.set(cx.now());
@@ -74,7 +74,7 @@ pub fn born_loaded(cx: &Cx) {
 
 /// El documento termino de cargar: `document.fonts.ready` se cumple si no queda ninguna fuente
 /// cargando.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     if cx.slot_get(rt, g, "fontSet")?.is_object() {
@@ -98,7 +98,7 @@ fn viewport_obj(cx: &Cx, rt: &mut Runtime) -> HostResult {
 }
 
 /// Cambio el tamano de la ventana: `resize` tambien en `visualViewport`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn on_resize(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     let v = cx.slot_get(rt, g, "visualViewport")?;
@@ -175,12 +175,12 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
     call(cx, rt, sp, Value::UNDEFINED, &[winp, wp])?;
     // Su nombre de clase (WebIDL, "named properties object").
     let tag = rt
-        .eval_internal("(d=>o=>d(o,Symbol.toStringTag,{__proto__:null,value:'WindowProperties',configurable:true}))(Object.defineProperty)", "rsm:extras")
+        .eval_internal("(d=>o=>d(o,Symbol.toStringTag,{__proto__:null,value:'WindowProperties',configurable:true}))(Object.defineProperty)", "sillar:extras")
         .map_err(|e| cx.jerr(e))?;
     call(cx, rt, tag, Value::UNDEFINED, &[wp])?;
     (crate::areas::areas().perf_install)(cx, rt)?;
     let def = rt
-        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:extras")
+        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "sillar:extras")
         .map_err(|e| cx.jerr(e))?;
     let c4 = cx.clone();
     let g = rt.new_function("get visualViewport", 0, move |rt, _| viewport_obj(&c4, rt));

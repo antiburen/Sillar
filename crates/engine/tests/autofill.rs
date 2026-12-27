@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::autofill::{FormKind, Role};
+use sillar_engine::autofill::{FormKind, Role};
 
 const LOGIN: &str = "<!DOCTYPE html><form id=f action=/entrar method=post><input id=u name=u autocomplete=username><input id=p type=password name=p><input id=x name=x readonly><button id=b>Entrar</button></form><input id=fuera>";
 

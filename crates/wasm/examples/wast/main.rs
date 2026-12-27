@@ -1,6 +1,6 @@
 //! Ejecutor de la suite oficial de WebAssembly (`WebAssembly/spec`, `test/core`, formato `.wast`).
 //!
-//! Uso: `cargo run --release -p rsm-wasm --example wast -- <carpeta o archivo> [--detalle]`.
+//! Uso: `cargo run --release -p sillar-wasm --example wast -- <carpeta o archivo> [--detalle]`.
 //! Lee los `.wast` con un lector propio (expresiones S y WAT a binario), decodifica y valida cada
 //! modulo y comprueba los `assert_*`. Imprime por archivo `superadas/total` y, al final, lineas
 //! `SUITE wasm-spec <clave> <valor>` (o `SUITE wasm-threads threads <valor>` con WebAssembly/threads) que
@@ -14,8 +14,8 @@ mod script;
 mod sexp;
 mod wat;
 
-use rsm_wasm::{InstantiateError, TrapKind};
 use sexp::Sexp;
+use sillar_wasm::{InstantiateError, TrapKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -134,14 +134,14 @@ impl Runner {
         while let Some(x) = l.get(i).filter(|x| x.is_list("shared")) {
             let id = x.list()?.get(1)?.list()?.get(1)?.atom()?.to_string();
             // De un modulo de este hilo o, en un hilo anidado, de uno que llego compartido.
-            let exports: Vec<(String, rsm_wasm::Extern)> = match st.named.get(&id) {
+            let exports: Vec<(String, sillar_wasm::Extern)> = match st.named.get(&id) {
                 Some(&inst) => st.store.exports(inst).to_vec(),
                 None => st.foreign.get(&id)?.clone(),
             };
-            let mems: Vec<(String, Arc<rsm_wasm::SharedMemory>)> = exports
+            let mems: Vec<(String, Arc<sillar_wasm::SharedMemory>)> = exports
                 .iter()
                 .filter_map(|(n, e)| match e {
-                    rsm_wasm::Extern::Memory(m) => st.store.shared_memory(*m).map(|sm| (n.clone(), sm.clone())),
+                    sillar_wasm::Extern::Memory(m) => st.store.shared_memory(*m).map(|sm| (n.clone(), sm.clone())),
                     _ => None,
                 })
                 .collect();
@@ -153,7 +153,7 @@ impl Runner {
         let h = std::thread::spawn(move || {
             let mut st = script::State::new();
             for (id, mems) in shared {
-                let ex = mems.into_iter().map(|(n, m)| (n, rsm_wasm::Extern::Memory(st.store.adopt_shared_memory(m, false)))).collect();
+                let ex = mems.into_iter().map(|(n, m)| (n, sillar_wasm::Extern::Memory(st.store.adopt_shared_memory(m, false)))).collect();
                 st.foreign.insert(id, ex);
             }
             let mut c = Counts::default();
@@ -198,7 +198,7 @@ impl Runner {
                         x => x,
                     };
                     match src {
-                        ModSrc::Bytes(b) => match rsm_wasm::compile(&b) {
+                        ModSrc::Bytes(b) => match sillar_wasm::compile(&b) {
                             Ok(cm) => {
                                 if definition {
                                     if let Some(id) = id {
@@ -219,7 +219,7 @@ impl Runner {
                                 }
                             }
                             Err(e) => {
-                                if let Some(d) = std::env::var_os("RSM_WAST_VOLCAR") {
+                                if let Some(d) = std::env::var_os("SILLAR_WAST_VOLCAR") {
                                     let _ = std::fs::write(PathBuf::from(d).join(format!("{}-{line}.wasm", self.file.replace('/', "_"))), &b);
                                 }
                                 self.report(false, line, &format!("modulo valido rechazado: {e}"), c)
@@ -279,7 +279,7 @@ impl Runner {
                     if act.is_list("module") {
                         // Trampa al instanciar.
                         match module_bytes(act) {
-                            ModSrc::Bytes(b) => match rsm_wasm::compile(&b).map_err(|e| e.to_string()).map(|cm| st.instantiate(&cm)) {
+                            ModSrc::Bytes(b) => match sillar_wasm::compile(&b).map_err(|e| e.to_string()).map(|cm| st.instantiate(&cm)) {
                                 Ok(Err(InstantiateError::Trap(t))) => {
                                     self.report(script::trap_matches(&t, &msg), line, &format!("trampa {t} frente a {msg}"), c)
                                 }
@@ -303,7 +303,7 @@ impl Runner {
                     }
                 }
                 "assert_unlinkable" | "assert_uninstantiable" => match l.get(1).map(module_bytes) {
-                    Some(ModSrc::Bytes(b)) => match rsm_wasm::compile(&b) {
+                    Some(ModSrc::Bytes(b)) => match sillar_wasm::compile(&b) {
                         Ok(cm) => match st.instantiate(&cm) {
                             Err(InstantiateError::Link(_)) if head == "assert_unlinkable" => c.pass += 1,
                             Err(InstantiateError::Trap(_)) if head == "assert_uninstantiable" => c.pass += 1,
@@ -316,7 +316,7 @@ impl Runner {
                 "assert_invalid" | "assert_malformed" => {
                     let kind = head;
                     match l.get(1).map(module_bytes) {
-                        Some(ModSrc::Bytes(b)) => match rsm_wasm::decode(&b) {
+                        Some(ModSrc::Bytes(b)) => match sillar_wasm::decode(&b) {
                             Ok(_) => self.report(
                                 false,
                                 line,

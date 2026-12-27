@@ -1,7 +1,7 @@
 //! Conversiones de pixeles y tablas de WebGL que no dependen del DOM ni del motor de JS:
 //! desempaquetado de subidas (`UNPACK_*`), imagenes RGBA8 a cada formato y tipo, lecturas al
 //! formato de `readPixels`, matrices traspuestas y tipos de GL de los de GLSL. Las usa la API de
-//! WebGL de `rsm-webapi`.
+//! WebGL de `sillar-webapi`.
 
 use crate::gl::UKind;
 use crate::gl::consts::*;

@@ -33,7 +33,7 @@ fn escribir(raiz: &Path, ruta: &str, texto: &str) {
 struct Temporal(std::path::PathBuf);
 impl Temporal {
     fn nuevo(nombre: &str) -> Temporal {
-        let raiz = std::env::temp_dir().join(format!("rsm-xtask-{nombre}-{}", std::process::id()));
+        let raiz = std::env::temp_dir().join(format!("sillar-xtask-{nombre}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&raiz);
         std::fs::create_dir_all(&raiz).unwrap();
         Temporal(raiz)
@@ -90,7 +90,7 @@ fn proc_macro_fuera_de_la_lista() {
     let e = man("crates/x/Cargo.toml", "package = { name = \"x\", edition.workspace = true }\nlib = { proc-macro = true }\n[lints]\nworkspace = true\n");
     assert_eq!(e.len(), 1, "{e:#?}");
     // Tambien en los crates de la lista.
-    let e = man("crates/arch/Cargo.toml", &format!("[package]\nname = \"rsm-arch\"\nedition.workspace = true\n[lib]\nproc-macro = true\n{LINTS_SAFETY}"));
+    let e = man("crates/arch/Cargo.toml", &format!("[package]\nname = \"sillar-arch\"\nedition.workspace = true\n[lib]\nproc-macro = true\n{LINTS_SAFETY}"));
     assert_eq!(e.len(), 1);
 }
 
@@ -118,14 +118,14 @@ fn vetado_en_arch() {
     // Lo que si necesita arch, y nombres que solo se parecen.
     let bien = "use core::arch::x86_64::*;\nlet fsx = 1; let processor = 2; let network = 3; let included = 4;\nunsafe { asm!(\"nop\") }\n// extern \"C\" en un comentario\nlet s = \"std::fs\";\nfn f(x: extern_t) {}";
     assert!(rs("crates/arch/src/a.rs", bien, &p).is_empty(), "{:?}", rs("crates/arch/src/a.rs", bien, &p));
-    // rsm-sys si declara FFI, y `#[path]` a su misma carpeta.
+    // sillar-sys si declara FFI, y `#[path]` a su misma carpeta.
     assert!(rs("crates/sys/src/a.rs", "#[link(name = \"k\")]\nunsafe extern \"system\" { fn f(); }", &p).is_empty());
     assert!(rs("crates/sys/src/a.rs", "#[path = \"b_tests.rs\"]\nmod b;", &p).is_empty());
     assert_eq!(rs("crates/sys/src/a.rs", "#[path = \"../../x/b.rs\"]\nmod b;", &p), [1]);
     // Un crate de la lista no fija rutas de codigo ni script de compilacion.
     let e = man(
         "crates/arch/Cargo.toml",
-        "[package]\nname = \"rsm-arch\"\nedition.workspace = true\nbuild = \"b.rs\"\n[lib]\npath = \"../codecs/target-x/lib.rs\"\n",
+        "[package]\nname = \"sillar-arch\"\nedition.workspace = true\nbuild = \"b.rs\"\n[lib]\npath = \"../codecs/target-x/lib.rs\"\n",
     );
     assert_eq!(e.iter().filter(|p| p.regla == "unsafe").count(), 1);
     assert_eq!(e.iter().filter(|p| p.regla == "build").count(), 1);
@@ -155,7 +155,7 @@ fn codigo_nativo_sin_unsafe() {
     assert!(man("crates/x/Cargo.toml", &paquete("")).is_empty());
     let sin = "[package]\nname = \"x\"\nedition = \"2021\"\n[lints]\nworkspace = true\n";
     assert_eq!(man("crates/x/Cargo.toml", sin).iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
-    let sys = format!("[package]\nname = \"rsm-sys\"\n{LINTS_SAFETY}");
+    let sys = format!("[package]\nname = \"sillar-sys\"\n{LINTS_SAFETY}");
     assert_eq!(man("crates/sys/Cargo.toml", &sys).iter().map(|p| p.regla).collect::<Vec<_>>(), ["edicion"]);
     assert!(man("Cargo.toml", WS).is_empty(), "{:#?}", man("Cargo.toml", WS));
     let ws21 = WS.replace("2024", "2021");
@@ -184,7 +184,7 @@ fn scripts_de_compilacion() {
     escribir(&t.0, "Cargo.toml", WS);
     escribir(&t.0, ".gitignore", "crates/y/build.rs\n");
     for c in ["browser", "x", "y", "z"] {
-        escribir(&t.0, &format!("crates/{c}/Cargo.toml"), &paquete("").replace("\"x\"", &format!("\"rsm-{c}\"")));
+        escribir(&t.0, &format!("crates/{c}/Cargo.toml"), &paquete("").replace("\"x\"", &format!("\"sillar-{c}\"")));
         escribir(&t.0, &format!("crates/{c}/src/lib.rs"), RAIZ_BIEN);
     }
     // El de browser, tal cual la copia (con finales CRLF tambien vale).
@@ -200,7 +200,7 @@ fn scripts_de_compilacion() {
     let original = SCRIPTS_DE_COMPILACION[0].texto;
     for cambio in [
         original.replace("/MANIFEST:EMBED\");", "/MANIFEST:EMBED\");\n        let (k, r) = (\"rustc-cfg\", \"x\"); println!(\"cargo:{k}={r}\");"),
-        original.replace("rsmium.manifest\", var", "rsmium.manifest\\ncargo:rustc-env=RUSTC_BOOTSTRAP=1\", var"),
+        original.replace("sillar.manifest\", var", "sillar.manifest\\ncargo:rustc-env=RUSTC_BOOTSTRAP=1\", var"),
         original.replace("var(\"CARGO_MANIFEST_DIR\")", "format!(\"x\\ncargo:rustc-link-arg=/ENTRY:y\")"),
         original.replace("cargo:rustc-link-arg-bins=/MANIFEST:EMBED", "cargo:rustc-link-arg-bins=/MANIFEST:EMBED /FORCE"),
         original.replace("#![forbid(unsafe_code)]\n", ""),
@@ -306,7 +306,7 @@ fn unsafe_en_ejemplos_de_documentacion() {
     assert!(comprobar_md("docs/A.md", md, &p).is_empty());
 }
 
-/// MEDIUM 5 y LOW de la tercera revision: rsm-arch sin `std` en ningun archivo, sin `#[path]` ni `include`.
+/// MEDIUM 5 y LOW de la tercera revision: sillar-arch sin `std` en ningun archivo, sin `#[path]` ni `include`.
 #[test]
 fn arch_sin_std_ni_codigo_de_fuera() {
     let p = paq(&["crates/arch"]);
@@ -337,11 +337,11 @@ fn configuracion_de_cargo_y_ci() {
     for t in [
         "[build]\nrustflags = [\"--cap-lints\", \"allow\"]\n",
         "[target.x86_64-pc-windows-msvc]\nrustflags = [\"-A\", \"unsafe_code\"]\n",
-        "[alias]\nx = \"run --quiet --package rsm-xtask --\"\n[env]\nRUSTFLAGS = \"--cap-lints=warn\"\n",
+        "[alias]\nx = \"run --quiet --package sillar-xtask --\"\n[env]\nRUSTFLAGS = \"--cap-lints=warn\"\n",
         "[alias]\nb = \"build\"\n",
-        "[alias]\nx = \"run --quiet --package rsm-xtask -- --config build.rustflags=['-Aunsafe_code']\"\n",
-        "[alias]\nx = [\"run\", \"--package\", \"rsm-xtask\"]\n",
-        "alias.x = \"\"\"run --quiet --package rsm-xtask --\"\"\"\n",
+        "[alias]\nx = \"run --quiet --package sillar-xtask -- --config build.rustflags=['-Aunsafe_code']\"\n",
+        "[alias]\nx = [\"run\", \"--package\", \"sillar-xtask\"]\n",
+        "alias.x = \"\"\"run --quiet --package sillar-xtask --\"\"\"\n",
     ] {
         assert!(!comprobar_config_cargo(".cargo/config.toml", t).is_empty(), "{t}");
     }
@@ -363,8 +363,8 @@ fn configuracion_de_cargo_y_ci() {
 
 #[test]
 fn lock_y_rutas() {
-    let lock = "version = 4\n\n[[package]]\nname = \"rsm-a\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"ext\"\nsource = \"registry+x\"\n\n[[package]]\nname = \"rsm-malo\"\nversion = \"0.1.0\"\n";
-    assert_eq!(locales_del_lock(lock), [("rsm-a".to_string(), 3), ("rsm-malo".to_string(), 11)]);
+    let lock = "version = 4\n\n[[package]]\nname = \"sillar-a\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"ext\"\nsource = \"registry+x\"\n\n[[package]]\nname = \"sillar-malo\"\nversion = \"0.1.0\"\n";
+    assert_eq!(locales_del_lock(lock), [("sillar-a".to_string(), 3), ("sillar-malo".to_string(), 11)]);
     assert_eq!(resolver("crates/a", "../b").as_deref(), Some("crates/b"));
     assert_eq!(resolver("crates/a", "target-x/y").as_deref(), Some("crates/a/target-x/y"));
     assert_eq!(resolver("", "../fuera"), None);
@@ -380,18 +380,18 @@ fn crate_escondido_en_target_o_ignorado() {
     escribir(raiz, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n");
     escribir(raiz, ".gitignore", "oculto/\n");
     let ws = "[lints]\nworkspace = true\n";
-    escribir(raiz, "crates/codecs/Cargo.toml", &format!("[package]\nname = \"rsm-codecs\"\n[dependencies]\nmalo = {{ path = \"target-malo\" }}\n{ws}"));
+    escribir(raiz, "crates/codecs/Cargo.toml", &format!("[package]\nname = \"sillar-codecs\"\n[dependencies]\nmalo = {{ path = \"target-malo\" }}\n{ws}"));
     escribir(raiz, "crates/codecs/target-malo/Cargo.toml", "[package]\nname = \"malo\"\n");
     escribir(raiz, "crates/codecs/target-malo/src/lib.rs", "pub fn f() { unsafe { g() } }");
-    escribir(raiz, "crates/b/Cargo.toml", &format!("[package]\nname = \"rsm-b\"\n[dependencies]\nm = {{ path = \"../../oculto/m\" }}\n{ws}"));
+    escribir(raiz, "crates/b/Cargo.toml", &format!("[package]\nname = \"sillar-b\"\n[dependencies]\nm = {{ path = \"../../oculto/m\" }}\n{ws}"));
     escribir(raiz, "oculto/m/Cargo.toml", "[package]\nname = \"m\"\n");
     // Paquete anidado no miembro dentro de un crate de la lista, aunque nadie lo use.
-    escribir(raiz, "crates/arch/Cargo.toml", "[package]\nname = \"rsm-arch\"\n");
+    escribir(raiz, "crates/arch/Cargo.toml", "[package]\nname = \"sillar-arch\"\n");
     escribir(raiz, "crates/arch/x/Cargo.toml", &format!("[package]\nname = \"x\"\n{ws}"));
     escribir(
         raiz,
         "Cargo.lock",
-        "version = 4\n[[package]]\nname = \"malo\"\nversion = \"0.1.0\"\n[[package]]\nname = \"rsm-arch\"\n[[package]]\nname = \"rsm-b\"\n[[package]]\nname = \"rsm-codecs\"\n[[package]]\nname = \"m\"\n",
+        "version = 4\n[[package]]\nname = \"malo\"\nversion = \"0.1.0\"\n[[package]]\nname = \"sillar-arch\"\n[[package]]\nname = \"sillar-b\"\n[[package]]\nname = \"sillar-codecs\"\n[[package]]\nname = \"m\"\n",
     );
     let lista = crate::archivos::recorrer(raiz);
     assert!(!lista.iter().any(|e| e.rel.contains("target-malo") || e.rel.starts_with("oculto")));
@@ -422,7 +422,7 @@ fn codigo_nativo_desde_archivos_escondidos() {
     escribir(&t.0, "perfil/evil.lib", "!<arch>\n");
     escribir(&t.0, "perfil/a.rs", "#[link(name = \"evil\")]\nextern \"C\" {}\n");
     escribir(&t.0, "perfil/sin_extension", "!<arch>\nx");
-    let m = paquete("[lib]\nedition = \"2021\"").replace("\"x\"", "\"rsm-strings\"");
+    let m = paquete("[lib]\nedition = \"2021\"").replace("\"x\"", "\"sillar-strings\"");
     escribir(&t.0, "crates/strings/Cargo.toml", &m);
     let lib = format!("{RAIZ_BIEN}#[path = \"../../../perfil/a.rs\"]\nmod a;\n");
     escribir(&t.0, "crates/strings/src/lib.rs", &lib);
@@ -590,31 +590,31 @@ fn los_de_la_lista_exigen_safety() {
 #[test]
 fn de_la_ffi_cruda_solo_depende_la_lista() {
     for extra in [
-        "[dependencies]\nrsm-sys-ffi.workspace = true",
-        "[dependencies]\nrsm-sys-ffi = { path = \"../sys-ffi\" }",
-        "[dev-dependencies]\nrsm-sys-ffi.workspace = true",
+        "[dependencies]\nsillar-sys-ffi.workspace = true",
+        "[dependencies]\nsillar-sys-ffi = { path = \"../sys-ffi\" }",
+        "[dev-dependencies]\nsillar-sys-ffi.workspace = true",
         "[dependencies]\nffi = { path = \"../sys-ffi\" }",
-        "[dependencies]\nffi = { package = \"rsm-sys-ffi\", path = \"../x\" }",
-        "[target.'cfg(windows)'.dependencies]\nrsm-sys-ffi.workspace = true",
+        "[dependencies]\nffi = { package = \"sillar-sys-ffi\", path = \"../x\" }",
+        "[target.'cfg(windows)'.dependencies]\nsillar-sys-ffi.workspace = true",
     ] {
         let e = man("crates/x/Cargo.toml", &paquete(extra));
-        assert!(e.iter().any(|p| p.mensaje.contains("rsm-sys-ffi")), "{extra}: {e:#?}");
+        assert!(e.iter().any(|p| p.mensaje.contains("sillar-sys-ffi")), "{extra}: {e:#?}");
     }
-    let de_la_lista = format!("[package]\nname = \"rsm-sys\"\nedition.workspace = true\n[dependencies]\nrsm-sys-ffi.workspace = true\n{LINTS_SAFETY}");
+    let de_la_lista = format!("[package]\nname = \"sillar-sys\"\nedition.workspace = true\n[dependencies]\nsillar-sys-ffi.workspace = true\n{LINTS_SAFETY}");
     assert!(man("crates/sys/Cargo.toml", &de_la_lista).is_empty());
     let raiz = |dep: &str| man("Cargo.toml", &format!("{WS}[workspace.dependencies]\n{dep}\n"));
-    assert!(raiz("rsm-sys-ffi = { path = \"crates/sys-ffi\" }").is_empty());
+    assert!(raiz("sillar-sys-ffi = { path = \"crates/sys-ffi\" }").is_empty());
     assert_eq!(raiz("ffi = { path = \"crates/sys-ffi\" }").len(), 1);
-    assert_eq!(raiz("ffi = { package = \"rsm-sys-ffi\", path = \"crates/x\" }").len(), 1);
+    assert_eq!(raiz("ffi = { package = \"sillar-sys-ffi\", path = \"crates/x\" }").len(), 1);
 }
 
 /// Los de la lista no reexportan la FFI cruda ni ensenan sus tipos sin `#[doc(hidden)]`.
 #[test]
 fn lo_crudo_no_sale_en_las_apis() {
     let p = paq(&["crates/sys", "crates/sys-ffi"]);
-    let src = "pub use rsm_sys_ffi::com::ComPtr;\npub use {std::io, rsm_sys_ffi::w32};\npub(crate) use rsm_sys_ffi::k32;\nuse rsm_sys_ffi::SystemLibrary;\n";
+    let src = "pub use sillar_sys_ffi::com::ComPtr;\npub use {std::io, sillar_sys_ffi::w32};\npub(crate) use sillar_sys_ffi::k32;\nuse sillar_sys_ffi::SystemLibrary;\n";
     assert_eq!(rs("crates/sys/src/a.rs", src, &p), [1, 2]);
-    assert!(rs("crates/sys-ffi/src/a.rs", "pub use rsm_sys_ffi::x;", &p).is_empty());
+    assert!(rs("crates/sys-ffi/src/a.rs", "pub use sillar_sys_ffi::x;", &p).is_empty());
 
     let t = Temporal::nuevo("api-cruda");
     escribir(
@@ -639,7 +639,7 @@ fn el_crate_de_la_gpu_no_toca_red_archivos_procesos_ni_registro() {
         "use std::fs::File;",
         "use std::{net::TcpStream};",
         "use std::process::Command;",
-        "fn f() { rsm_sys::process::current_process(); }",
+        "fn f() { sillar_sys::process::current_process(); }",
         "fn f() { RegOpenKeyExW(); }",
     ] {
         assert_eq!(rs("crates/sys-gpu/src/a.rs", src, &p), [1], "{src}");

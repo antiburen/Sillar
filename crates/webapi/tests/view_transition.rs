@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_webapi::view_transition::ViewTransitionEvent as E;
-use rsm_webapi::*;
+use sillar_webapi::view_transition::ViewTransitionEvent as E;
+use sillar_webapi::*;
 
 const HTML: &str = "<!DOCTYPE html><html><head></head><body></body></html>";
 

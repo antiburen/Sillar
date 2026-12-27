@@ -11,8 +11,8 @@
 //! otra.
 
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{FormState, PageId, ToRenderer};
-use rsm_url::{Site, Url};
+use sillar_protocol::{FormState, PageId, ToRenderer};
+use sillar_url::{Site, Url};
 use std::sync::Arc;
 
 /// Niveles de un camino.
@@ -87,7 +87,7 @@ impl State {
     }
 }
 
-pub(crate) fn no_store(headers: &rsm_net::Headers) -> bool {
+pub(crate) fn no_store(headers: &sillar_net::Headers) -> bool {
     headers.get_all("cache-control").any(|v| v.split(',').any(|d| d.trim().eq_ignore_ascii_case("no-store")))
 }
 
@@ -202,7 +202,7 @@ impl Processes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::SavedControl;
+    use sillar_protocol::SavedControl;
 
     fn form(path: &[u32], value: &str) -> FrameForm {
         let control = SavedControl { form: "f".into(), name: "n".into(), kind: "text".into(), nth: 0, values: vec![value.into()], card_code: false };
@@ -235,7 +235,7 @@ mod tests {
             keep(&mut list, form(&[i], "x"), false);
         }
         assert_eq!(list.len(), MAX_FRAMES);
-        let big = "x".repeat(rsm_protocol::limits::MAX_FORM_VALUE);
+        let big = "x".repeat(sillar_protocol::limits::MAX_FORM_VALUE);
         let mut list = Arc::default();
         for i in 0..5 {
             keep(&mut list, form(&[i], &big), false);

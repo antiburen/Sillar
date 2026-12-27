@@ -6,15 +6,15 @@
 //! "LinkClicked" de un enlace).
 
 use super::method;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Instantes absolutos (ms) de la navegacion, de su `DOMContentLoaded` y de su `load` (0 si
 /// aun no han llegado).
 fn times(cx: &Cx) -> (f64, f64, f64) {
-    let origin = rsm_webapi_core::window_api::coarse(cx.page.borrow().time_origin);
+    let origin = sillar_webapi_core::window_api::coarse(cx.page.borrow().time_origin);
     let at = |t: f64| if t > 0.0 { origin + t } else { 0.0 };
     (origin, at(cx.ex.content_loaded_end.get()), at(cx.ex.load_end.get()))
 }
@@ -23,16 +23,16 @@ fn put(cx: &Cx, rt: &mut Runtime, o: Value, k: &str, v: Value) -> Res<()> {
     rt.define_property(o, k, v, true).map_err(|e| cx.jerr(e))
 }
 
-fn load_times(cx: &Cx, rt: &mut Runtime) -> rsm_js::HostResult {
+fn load_times(cx: &Cx, rt: &mut Runtime) -> sillar_js::HostResult {
     let (start, dcl, load) = times(cx);
-    let paint = rsm_webapi_perf::kinds::first_paint(cx, rt)?;
+    let paint = sillar_webapi_perf::kinds::first_paint(cx, rt)?;
     let paint = if paint > 0.0 { start + paint } else { 0.0 };
     let (commit, protocol, kind) = {
         let page = cx.page.borrow();
         let n = &page.navigation;
         // La ultima marca es `responseStart`; 0 sin red.
         let commit = n.response.marks.last().map_or(0.0, |m| *m);
-        (start + rsm_webapi_core::window_api::coarse(commit), n.response.next_hop_protocol.clone(), n.kind)
+        (start + sillar_webapi_core::window_api::coarse(commit), n.response.next_hop_protocol.clone(), n.kind)
     };
     let o = rt.object();
     let s = |ms: f64| Value::number(ms / 1000.0);
@@ -67,17 +67,17 @@ fn load_times(cx: &Cx, rt: &mut Runtime) -> rsm_js::HostResult {
 /// `tran` de Chrome para una navegacion "Other".
 const TRANSITION_OTHER: f64 = 15.0;
 
-fn csi(cx: &Cx, rt: &mut Runtime) -> rsm_js::HostResult {
+fn csi(cx: &Cx, rt: &mut Runtime) -> sillar_js::HostResult {
     let (start, dcl, _) = times(cx);
     let o = rt.object();
     put(cx, rt, o, "startE", Value::number(start.floor()))?;
     put(cx, rt, o, "onloadT", Value::number(dcl.floor()))?;
-    put(cx, rt, o, "pageT", Value::number(rsm_webapi_core::window_api::coarse_now(cx)))?;
+    put(cx, rt, o, "pageT", Value::number(sillar_webapi_core::window_api::coarse_now(cx)))?;
     put(cx, rt, o, "tran", Value::number(TRANSITION_OTHER))?;
     Ok(o)
 }
 
-fn constants(cx: &Cx, rt: &mut Runtime, pairs: &[(&str, &str)]) -> rsm_js::HostResult {
+fn constants(cx: &Cx, rt: &mut Runtime, pairs: &[(&str, &str)]) -> sillar_js::HostResult {
     let o = rt.object();
     for (k, v) in pairs {
         let v = rt.string(v)?;
@@ -87,7 +87,7 @@ fn constants(cx: &Cx, rt: &mut Runtime, pairs: &[(&str, &str)]) -> rsm_js::HostR
 }
 
 /// `chrome.app` de una pagina que no es una aplicacion instalada.
-fn app(cx: &Rc<Cx>, rt: &mut Runtime) -> rsm_js::HostResult {
+fn app(cx: &Rc<Cx>, rt: &mut Runtime) -> sillar_js::HostResult {
     let o = rt.object();
     put(cx, rt, o, "isInstalled", Value::FALSE)?;
     method(cx, rt, o, "getDetails", 0, |_, _, _| Ok(Value::NULL))?;
@@ -99,7 +99,7 @@ fn app(cx: &Rc<Cx>, rt: &mut Runtime) -> rsm_js::HostResult {
             return Err(cx.type_error(rt, "Error in invocation of app.installState(function callback)"));
         }
         let cb = rt.root(cb);
-        rsm_webapi_core::eventloop::queue_task(
+        sillar_webapi_core::eventloop::queue_task(
             cx,
             Box::new(move |cx, rt| {
                 let f = cb.get(rt);

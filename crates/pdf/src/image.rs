@@ -1,6 +1,6 @@
 //! Imagenes (ISO 32000-1, 8.9 y 11.6.5): XObjects de imagen e imagenes en linea a RGBA, con
 //! `/Decode`, mascaras de bits (`/ImageMask`), mascaras por color y por imagen (`/Mask`) y mascaras
-//! suaves (`/SMask`). DCT va por `rsm-image`; JPX, JBIG2 y CCITT no estan en v1 y se pintan como
+//! suaves (`/SMask`). DCT va por `sillar-image`; JPX, JBIG2 y CCITT no estan en v1 y se pintan como
 //! un hueco gris.
 //!
 //! Las dimensiones se comprueban contra `Limits::max_image_pixels` antes de reservar nada, y una
@@ -16,7 +16,7 @@ use crate::object::{Dict, Object};
 
 /// Pixeles de la imagen que se entrega al pintor; por encima se reduce por un factor entero.
 pub const MAX_OUTPUT_PIXELS: u64 = 1 << 24;
-/// Lado maximo de una imagen (lo que acepta `rsm-gfx`).
+/// Lado maximo de una imagen (lo que acepta `sillar-gfx`).
 pub const MAX_SIDE: u32 = 32768;
 /// Colores distintos que se recuerdan al convertir una imagen de un espacio caro.
 pub const MAX_COLOR_CACHE: usize = 65536;
@@ -233,7 +233,7 @@ fn stencil(data: &[u8], w: u32, h: u32, f: u32) -> Vec<u8> {
     out
 }
 
-/// JPEG por `rsm-image`, reducido si hace falta.
+/// JPEG por `sillar-image`, reducido si hace falta.
 fn jpeg(doc: &Document, data: &[u8], f: u32) -> Result<Raster, Error> {
     let (blocks, scans) = jpeg_work(data);
     // Recorrer los marcadores; cada bloque se decodifica y transforma una vez y se visita en cada
@@ -243,14 +243,14 @@ fn jpeg(doc: &Document, data: &[u8], f: u32) -> Result<Raster, Error> {
     b.steps(blocks.saturating_mul(JPEG_BLOCK_STEPS).saturating_add(blocks.saturating_mul(scans)))?;
     b.decoded(usize::try_from(blocks.saturating_mul(128)).unwrap_or(usize::MAX))?;
     drop(b);
-    let limits = rsm_image::Limits { max_pixels: MAX_OUTPUT_PIXELS * 64, max_bytes: 1 << 30, max_dimension: MAX_SIDE * 16 };
+    let limits = sillar_image::Limits { max_pixels: MAX_OUTPUT_PIXELS * 64, max_bytes: 1 << 30, max_dimension: MAX_SIDE * 16 };
     let denom = match f {
         1 => 1,
         2 => 2,
         3 | 4 => 4,
         _ => 8,
     };
-    let img = rsm_image::decode_scaled(data, &limits, denom).map_err(|_| Error::Syntax("JPEG", 0))?;
+    let img = sillar_image::decode_scaled(data, &limits, denom).map_err(|_| Error::Syntax("JPEG", 0))?;
     let (w, h) = (img.width, img.height);
     if w == 0 || h == 0 {
         return Err(Error::Syntax("JPEG", 0));

@@ -15,9 +15,9 @@
 
 use super::broker::DocContext;
 use crate::host::NetContext;
-use rsm_net::cookies::{CookieContext, SameSiteContext};
-use rsm_protocol::{DocumentId, PageId, StorageOp, StorageResult, ToRenderer, limits};
-use rsm_url::Url;
+use sillar_net::cookies::{CookieContext, SameSiteContext};
+use sillar_protocol::{DocumentId, PageId, StorageOp, StorageResult, ToRenderer, limits};
+use sillar_url::Url;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, OnceLock};
 
@@ -52,7 +52,7 @@ pub struct ScriptPolicy {
     pub(crate) service_workers: bool,
     /// Preferencia del sistema; las paginas la ven y el desplazamiento la respeta.
     pub reduced_motion: bool,
-    /// «Abrir los PDF en RSmium»: si no, se descargan y las paginas no ven el visor.
+    /// «Abrir los PDF en Sillar»: si no, se descargan y las paginas no ven el visor.
     pub pdf_viewer: bool,
     /// La zona del usuario. Calcularla tarda unos 15 ms y lo hace un hilo al arrancar.
     zone: Arc<OnceLock<UserZone>>,
@@ -75,7 +75,7 @@ impl Default for ScriptPolicy {
             enabled: true,
             sites: HashMap::new(),
             languages: Vec::new(),
-            reduced_motion: rsm_sys::window::prefers_reduced_motion(),
+            reduced_motion: sillar_sys::window::prefers_reduced_motion(),
             pdf_viewer: true,
             passkeys: false,
             capture: false,
@@ -100,25 +100,25 @@ struct UserZone {
     name: String,
     /// Sus cambios de hora, en segundos al este de UTC, y la marca del final.
     changes: Vec<(i64, i32)>,
-    /// [`rsm_sys::time::zone_key`] de cuando se calculo.
+    /// [`sillar_sys::time::zone_key`] de cuando se calculo.
     key: String,
 }
 
 fn user_zone(now: i64) -> UserZone {
     // Antes de calcular: si cambia a la vez, el aviso siguiente la rehace.
-    let key = rsm_sys::time::zone_key();
-    let database = rsm_sys::time::ZoneDatabase::open();
+    let key = sillar_sys::time::zone_key();
+    let database = sillar_sys::time::ZoneDatabase::open();
     let name = database.as_ref().and_then(|d| d.local_name()).unwrap_or_default();
     let history = database.and_then(|d| zone_history(&d, &name));
     let changes = match history {
         Some(table) => table,
         None => {
             let span = ZONE_YEARS * 366 * DAY_MS;
-            let seconds = |t| rsm_sys::time::offsets_at(t).map_or(0, |o| o.total_minutes * 60);
+            let seconds = |t| sillar_sys::time::offsets_at(t).map_or(0, |o| o.total_minutes * 60);
             let mut table = zone_table(now - span, now + span, &seconds);
             table.truncate(limits::MAX_TIME_CHANGES - 1);
             // Antes de la tabla rige el horario estandar, sea cual sea el mes en que empieza.
-            if let (Some(first), Ok(o)) = (table.first_mut(), rsm_sys::time::offsets_at(now - span)) {
+            if let (Some(first), Ok(o)) = (table.first_mut(), sillar_sys::time::offsets_at(now - span)) {
                 first.1 = o.standard_minutes() * 60;
             }
             end_mark(&mut table, now + span);
@@ -137,7 +137,7 @@ fn end_mark(table: &mut Vec<(i64, i32)>, end: i64) {
 
 /// Los cambios de hora de `zone` con su historia (1800 a 2101), en segundos al este de UTC, y la
 /// marca del final. `None` si el sistema no tiene esa zona.
-pub(crate) fn zone_history(database: &rsm_sys::time::ZoneDatabase, zone: &str) -> Option<Vec<(i64, i32)>> {
+pub(crate) fn zone_history(database: &sillar_sys::time::ZoneDatabase, zone: &str) -> Option<Vec<(i64, i32)>> {
     // Un hueco para la marca del final.
     let mut table = database.changes(zone, ZONE_FROM_MS, ZONE_TO_MS, limits::MAX_TIME_CHANGES - 1)?;
     end_mark(&mut table, ZONE_TO_MS);
@@ -238,7 +238,7 @@ impl ScriptPolicy {
         key.starts_with(PREFIX)
             || key == WEBM_KEY
             || key == GPU_OFF_KEY
-            || key == rsm_profile::locale::UI_LANGUAGE_KEY
+            || key == sillar_profile::locale::UI_LANGUAGE_KEY
             || key == PDF_DOWNLOAD_KEY
             || key == crate::frames::storage_access::THIRD_PARTY_KEY
             || key == crate::frames::storage_access::CLEAR_ON_EXIT_KEY
@@ -269,14 +269,14 @@ impl ScriptPolicy {
     pub fn refresh_zone(&mut self) -> bool {
         let key = match &self.pretend_zone {
             Some(name) => format!("prueba:{name}"),
-            None => rsm_sys::time::zone_key(),
+            None => sillar_sys::time::zone_key(),
         };
         if self.user().key == key {
             return false;
         }
         let zone = match &self.pretend_zone {
             Some(name) => {
-                let changes = rsm_sys::time::ZoneDatabase::open().and_then(|d| zone_history(&d, name));
+                let changes = sillar_sys::time::ZoneDatabase::open().and_then(|d| zone_history(&d, name));
                 UserZone { name: name.clone(), changes: changes.unwrap_or_default(), key }
             }
             None => user_zone(unix_ms()),
@@ -333,12 +333,12 @@ impl ScriptPolicy {
         // ventana igualmente (sin ejecutar, lo ve el renderer en el `sandbox`), porque los de su
         // origen llegan a su documento.
         let enabled = enabled
-            && (rsm_protocol::sandbox::allows(ctx.sandbox, rsm_protocol::sandbox::SCRIPTS)
-                || !opaque && rsm_protocol::sandbox::allows(ctx.sandbox, rsm_protocol::sandbox::SAME_ORIGIN));
+            && (sillar_protocol::sandbox::allows(ctx.sandbox, sillar_protocol::sandbox::SCRIPTS)
+                || !opaque && sillar_protocol::sandbox::allows(ctx.sandbox, sillar_protocol::sandbox::SAME_ORIGIN));
         let (mut cookies, mut local, mut visited) = (String::new(), Vec::new(), Vec::new());
         // El usuario bloqueo las cookies y datos de este origen: el documento no ve ninguno.
         let data_blocked =
-            ctx.network_url().and_then(|u| u.host_str().and_then(|h| net.client.cookies().site_rule(h))) == Some(rsm_net::cookies::SiteRule::Block);
+            ctx.network_url().and_then(|u| u.host_str().and_then(|h| net.client.cookies().site_rule(h))) == Some(sillar_net::cookies::SiteRule::Block);
         if let Some(url) = ctx.network_url().filter(|_| enabled && !data_blocked) {
             let c = CookieContext { url: &url, top_level_site: &ctx.top_site, same_site: SameSiteContext::SameSite, http_api: false, storage_access: false };
             cookies = net.client.cookies().cookie_header(&c).unwrap_or_default();
@@ -386,12 +386,12 @@ impl ScriptPolicy {
             permissions: 0,
             cross_origin_isolated: ctx.isolation.capability(&ctx.policy),
             features: ctx.features()
-                | if self.passkeys { rsm_protocol::frame_features::CREDENTIALS } else { 0 }
-                | if self.capture { rsm_protocol::frame_features::CAPTURE } else { 0 }
-                | if self.devices { rsm_protocol::frame_features::DEVICES } else { 0 }
-                | if self.drag { rsm_protocol::frame_features::DRAG } else { 0 }
-                | if self.capture_streams { rsm_protocol::frame_features::CAPTURE_STREAMS } else { 0 }
-                | if self.service_workers { rsm_protocol::frame_features::SERVICE_WORKERS } else { 0 },
+                | if self.passkeys { sillar_protocol::frame_features::CREDENTIALS } else { 0 }
+                | if self.capture { sillar_protocol::frame_features::CAPTURE } else { 0 }
+                | if self.devices { sillar_protocol::frame_features::DEVICES } else { 0 }
+                | if self.drag { sillar_protocol::frame_features::DRAG } else { 0 }
+                | if self.capture_streams { sillar_protocol::frame_features::CAPTURE_STREAMS } else { 0 }
+                | if self.service_workers { sillar_protocol::frame_features::SERVICE_WORKERS } else { 0 },
             // Lo pone quien conoce el arbol de la pestana (`Processes::set_agent`).
             agent: 0,
             sandbox: ctx.sandbox,
@@ -425,7 +425,7 @@ pub fn set_gpu_enabled(permissions: &mut Vec<(String, u32)>, on: bool) {
     }
 }
 
-/// Clave del ajuste «Abrir los PDF en RSmium». Activado por defecto: la clave solo aparece (con
+/// Clave del ajuste «Abrir los PDF en Sillar». Activado por defecto: la clave solo aparece (con
 /// valor 1) cuando el usuario prefiere descargarlos.
 pub const PDF_DOWNLOAD_KEY: &str = "pdf:descargar";
 
@@ -519,7 +519,7 @@ mod tests {
     /// Restablecer los permisos de los sitios no cambia el idioma de la interfaz.
     #[test]
     fn reset_keeps_the_interface_language() {
-        use rsm_profile::locale::{UI_LANGUAGE_EN, set_ui_language, ui_language};
+        use sillar_profile::locale::{UI_LANGUAGE_EN, set_ui_language, ui_language};
         let mut saved = vec![("camara:https://a.example".to_string(), 1)];
         set_ui_language(&mut saved, UI_LANGUAGE_EN);
         ScriptPolicy::default().set_site(&mut saved, "b.example", false);
@@ -535,10 +535,10 @@ mod tests {
         let ctx = |s: &str| {
             let url = Url::parse(s).unwrap();
             DocContext {
-                top_site: rsm_url::Site::from_url(&url),
+                top_site: sillar_url::Site::from_url(&url),
                 top_origin: url.origin(),
                 origin: url.origin(),
-                address_space: rsm_net::AddressSpace::Public,
+                address_space: sillar_net::AddressSpace::Public,
                 url,
                 isolation: Default::default(),
                 policy: Default::default(),

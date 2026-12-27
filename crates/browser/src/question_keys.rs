@@ -4,7 +4,7 @@
 use crate::app::Shared;
 use crate::app::window::{BrowserWindow, Focus, Hit};
 use crate::commands::Cmd;
-use rsm_sys::window::{KeyEvent, vk};
+use sillar_sys::window::{KeyEvent, vk};
 
 impl BrowserWindow {
     /// Los botones de la pregunta de la barra en el orden del tabulador: 0 bloquear, 1 permitir,

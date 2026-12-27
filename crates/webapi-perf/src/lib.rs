@@ -3,14 +3,14 @@
 //! (Resource Timing), y las de tareas largas, pintura, elementos, mayor contenido pintado,
 //! saltos de maquetacion, eventos del usuario y visibilidad.
 //!
-//! Interno de rsm-webapi: el nucleo lo llama por sus enganches (`areas`), la fachada lo registra
+//! Interno de sillar-webapi: el nucleo lo llama por sus enganches (`areas`), la fachada lo registra
 //! y es quien mide (tareas, eventos, pintura) y pasa lo medido.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 #![allow(clippy::too_many_arguments)]
 
 // Modulos del nucleo con sus rutas de siempre (`crate::cx`...).
-use rsm_webapi_core::{bind, classes, cx, eventloop, events, exc, obj};
+use sillar_webapi_core::{bind, classes, cx, eventloop, events, exc, obj};
 
 mod entry;
 #[doc(hidden)]
@@ -27,7 +27,7 @@ mod server;
 #[doc(hidden)]
 pub mod timeline;
 
-use rsm_js::Runtime;
+use sillar_js::Runtime;
 use std::rc::Rc;
 
 /// `PerformanceObserver` y las entradas (en el punto del registro donde estaban en el nucleo).
@@ -43,7 +43,7 @@ pub fn register_observers(cx: &Rc<cx::Cx>, rt: &mut Runtime, reg: &mut bind::Reg
 pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     rt.eval_internal(
         "if (typeof EventCounts === 'function') Object.defineProperty(EventCounts.prototype, Symbol.iterator, { value: EventCounts.prototype.entries, writable: true, configurable: true })",
-        "rsm:rendimiento",
+        "sillar:rendimiento",
     )
     .map_err(|e| cx.jerr(e))?;
     Ok(())

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::simd::{comb_run, fft_butterflies};
-use rsm_arch::simd::Avx2;
+use sillar_arch::simd::Avx2;
 
 // ---------------------------------------------------------------------------------------
 // FFT y MDCT inversas
@@ -273,7 +273,7 @@ pub(super) fn mdct_backward(input: &[f32], out: &mut [f32], base: usize, shift: 
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// [`mdct_body`] compilado con AVX2: las rotaciones y la ventana, las mismas operaciones de
     /// ocho en ocho.
     fn mdct_avx2(Avx2; input: &[f32], out: &mut [f32], base: usize, shift: usize, stride: usize, ms: &mut MdctScratch) {

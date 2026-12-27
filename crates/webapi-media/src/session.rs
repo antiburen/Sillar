@@ -6,7 +6,7 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Acciones que se aceptan (las de Chrome).
@@ -54,7 +54,7 @@ pub struct SessionInfo {
 const POSITION: [&str; 3] = ["positionDuration", "positionAt", "positionRate"];
 
 /// Lo que dice la sesion, o `None` si la pagina nunca la pidio.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn info(cx: &Cx, rt: &mut Runtime) -> Res<Option<SessionInfo>> {
     let g = rt.global_object();
     let session = cx.slot_get(rt, g, "mediaSessionObject")?;
@@ -236,7 +236,7 @@ fn set_position(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// El usuario pide `action`: la atiende el guion que puso la pagina, como una tarea. Como en
 /// Chrome, todo menos parar y pausar cuenta como un gesto suyo. `seek_time`, los segundos de
 /// `seekto`. `false` si no puso ninguno.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_action(cx: &Cx, rt: &mut Runtime, action: &str, seek_time: Option<f64>) -> bool {
     let handler = cx.page.borrow().media.session.handlers.iter().find(|h| h.0 == action).map(|h| (h.0, h.1.get(rt)));
     let Some((name, f)) = handler else { return false };
@@ -406,7 +406,7 @@ fn active(cx: &Cx, rt: &mut Runtime, call: &CallInfo, what: &str) -> HostResult 
 }
 
 /// `navigator.mediaSession`: siempre el mismo objeto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn navigator_session(cx: &Cx, rt: &mut Runtime, navigator: Value) -> HostResult {
     let v = cx.slot_get(rt, navigator, "mediaSession")?;
     if v.is_object() {

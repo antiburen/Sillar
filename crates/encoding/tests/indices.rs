@@ -2,17 +2,17 @@
 //! indice se decodifica con su codificacion, y cada punto de codigo se codifica con las reglas del
 //! estandar (primer puntero, exclusiones de Shift_JIS y Big5, ultimo puntero en Big5).
 //!
-//! Necesita `RSM_ENCODING_INDICES_DIR` con los archivos descargados (los mismos que lee
+//! Necesita `SILLAR_ENCODING_INDICES_DIR` con los archivos descargados (los mismos que lee
 //! `cargo x codificaciones`); sin la variable no hace nada.
 #![forbid(unsafe_code)]
 
-use rsm_encoding::{Decoder, Encoder, Encoding};
+use sillar_encoding::{Decoder, Encoder, Encoding};
 use std::collections::BTreeMap;
 
 fn dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("RSM_ENCODING_INDICES_DIR");
+    let dir = std::env::var_os("SILLAR_ENCODING_INDICES_DIR");
     if dir.is_none() {
-        omitida("sin RSM_ENCODING_INDICES_DIR");
+        omitida("sin SILLAR_ENCODING_INDICES_DIR");
     }
     dir.map(Into::into)
 }

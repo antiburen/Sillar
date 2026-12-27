@@ -9,8 +9,8 @@
     clippy::int_plus_one,
     clippy::too_many_arguments
 )]
-use rsm_codec::crc32;
-use rsm_image::*;
+use sillar_codec::crc32;
+use sillar_image::*;
 use std::fs;
 use std::path::PathBuf;
 
@@ -241,12 +241,12 @@ impl Rng {
 fn mutation_fuzz_fixed_seed() {
     let small = Limits { max_pixels: 1 << 20, max_bytes: 16 << 20, max_dimension: 4096 };
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let iters: u32 = std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let iters: u32 = std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
     let mut runs = 0u32;
     for e in manifest() {
         let data = fs::read(dir().join(&e.name)).unwrap();
         for _ in 0..iters {
-            let cpu = || rsm_sys::process::current_cpu_time().unwrap();
+            let cpu = || sillar_sys::process::current_cpu_time().unwrap();
             let (t0, c0) = (std::time::Instant::now(), cpu());
             let mut m = data.clone();
             match rng.next() % 5 {
@@ -275,7 +275,7 @@ fn mutation_fuzz_fixed_seed() {
                 assert_eq!(img.rgba.len(), img.width as usize * img.height as usize * 4);
             }
             let _ = decode_scaled(&m, &small, 4);
-            let _ = rsm_image::timeline(&m);
+            let _ = sillar_image::timeline(&m);
             if let Ok(mut a) = Animation::new(&m, &small) {
                 let mut n = 0;
                 while let Ok(Some(_)) = a.next_frame() {
@@ -307,7 +307,7 @@ fn pure_random_input() {
         v.extend((0..n).map(|_| rng.next() as u8));
         let _ = read_info(&v);
         let _ = decode(&v, &small);
-        let _ = rsm_image::timeline(&v);
+        let _ = sillar_image::timeline(&v);
     }
 }
 
@@ -536,14 +536,14 @@ const BROKEN_SAMPLES: [(&str, &str); 2] = [
     ("star-8bpc-with-alpha.avifs", "su `auxl` apunta al elemento 0, que no existe: el alfa no es de nadie"),
 ];
 
-/// Imagenes AVIF externas (como las de muestra de link-u o libavif) en `RSM_AVIF_IMAGENES`, cada
+/// Imagenes AVIF externas (como las de muestra de link-u o libavif) en `SILLAR_AVIF_IMAGENES`, cada
 /// una junto a su PNG de referencia: `nombre.avif` con `nombre.png`, `base.profile...avif` con
 /// `base.png` y, con giro o espejo, `base.rotate90.avif` con `base.png`. Las de 8 bits en 4:2:0 o monocromas se decodifican y se parecen a la referencia
 /// (son con perdidas: PSNR minimo; las monocromas, contra la luma); las demas, no soportadas.
 #[test]
 fn external_avif_images() {
-    let Some(dir) = std::env::var_os("RSM_AVIF_IMAGENES") else {
-        omitida("sin RSM_AVIF_IMAGENES");
+    let Some(dir) = std::env::var_os("SILLAR_AVIF_IMAGENES") else {
+        omitida("sin SILLAR_AVIF_IMAGENES");
         return;
     };
     let dir = PathBuf::from(dir);
@@ -876,7 +876,7 @@ fn omitida(motivo: impl std::fmt::Display) {
 fn a_timeline_lists_the_whole_frames() {
     for name in ["gif_disp0.gif", "gif_disp1.gif", "gif_disp2.gif", "apng.png", "webp_anim.webp"] {
         let data = fs::read(dir().join(name)).unwrap();
-        let t = rsm_image::timeline(&data).unwrap();
+        let t = sillar_image::timeline(&data).unwrap();
         let mut a = Animation::new(&data, &lim()).unwrap();
         assert_eq!((t.width, t.height), (a.width(), a.height()), "{name}");
         let mut delays = Vec::new();
@@ -889,7 +889,7 @@ fn a_timeline_lists_the_whole_frames() {
         // Cada principio del archivo da un principio de la lista, y nunca un fotograma a medias.
         let mut seen = 0;
         for n in 0..data.len() {
-            let Some(part) = rsm_image::timeline(&data[..n]) else { continue };
+            let Some(part) = sillar_image::timeline(&data[..n]) else { continue };
             let k = part.delays_ms.len();
             assert!(k >= seen && k <= delays.len() && part.delays_ms == delays[..k], "{name} {n}");
             if k > seen {
@@ -903,7 +903,7 @@ fn a_timeline_lists_the_whole_frames() {
         }
         assert!(seen >= delays.len() - 1, "{name}");
     }
-    let still = rsm_image::timeline(&fs::read(dir().join("png_RGB.png")).unwrap()).unwrap();
+    let still = sillar_image::timeline(&fs::read(dir().join("png_RGB.png")).unwrap()).unwrap();
     assert_eq!((still.animated, still.delays_ms), (false, vec![0]));
 }
 
@@ -921,7 +921,7 @@ fn a_suspended_animation_goes_on_where_it_was() {
         let mut from = Animation::new(&data, &lim()).unwrap().suspend();
         for (i, want) in frames.iter().enumerate() {
             // Lo justo para que el fotograma `i` este entero, si se sabe.
-            let short = (0..data.len()).find(|&n| rsm_image::timeline(&data[..n]).is_some_and(|t| t.delays_ms.len() > i)).unwrap_or(data.len());
+            let short = (0..data.len()).find(|&n| sillar_image::timeline(&data[..n]).is_some_and(|t| t.delays_ms.len() > i)).unwrap_or(data.len());
             let short = if frames.len() == 1 { data.len() } else { short };
             let mut a = Animation::resume(&data[..short], &lim(), from).unwrap();
             assert_eq!(a.position(), i, "{name}");

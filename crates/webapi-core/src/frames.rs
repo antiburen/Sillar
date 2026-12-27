@@ -1,26 +1,26 @@
 //! Lo del nucleo sobre los marcos: lo que el integrador dice de la ventana cuando es un marco, y
 //! que elementos del documento alojan uno. Los objetos de otras ventanas (`parent`, `top`,
-//! `contentWindow`, `postMessage`, `window.open`) estan en `rsm-webapi-frames`, a la que el
+//! `contentWindow`, `postMessage`, `window.open`) estan en `sillar-webapi-frames`, a la que el
 //! nucleo llama por sus enganches (ver `areas`).
 
 use crate::cx::{Cx, Res};
 use crate::host::FrameTree;
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
 
 /// Lo que el integrador dice de la ventana cuando es un marco.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct FrameState {
     /// 0 en la ventana de nivel superior.
     pub depth: u8,
     /// Origenes serializados de quienes contienen al documento (`location.ancestorOrigins`).
     pub ancestor_origins: Vec<String>,
     /// Origen que fijo el navegador, si no es el de la URL (`about:srcdoc`, aislados).
-    pub origin: Option<rsm_url::Origin>,
+    pub origin: Option<sillar_url::Origin>,
     /// URL base de un documento `about:`: la de quien lo contiene.
-    pub base: Option<rsm_url::Url>,
-    pub link: Option<rsm_webapi_host::host::FrameLink>,
+    pub base: Option<sillar_url::Url>,
+    pub link: Option<sillar_webapi_host::host::FrameLink>,
     /// Los marcos de las ventanas ajenas, cuando el navegador ya los ha dicho.
     pub tree: Option<FrameTree>,
     /// Elementos de marco cuyo documento ya termino de cargar alguna vez: antes, uno con un
@@ -43,8 +43,8 @@ pub fn frame_key(n: NodeId) -> u32 {
 }
 
 /// El elemento aloja un marco: `<iframe>` o `<frame>` (los dos por el mismo camino).
-#[doc(hidden)] // interno de rsm-webapi
-pub fn hosts_frame(e: &rsm_dom::Element) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn hosts_frame(e: &sillar_dom::Element) -> bool {
     e.is_html("iframe") || e.is_html("frame")
 }
 

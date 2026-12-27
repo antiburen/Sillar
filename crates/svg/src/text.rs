@@ -8,11 +8,11 @@ use super::follow::{Follow, MAX_SEGMENTS};
 use super::hit::within;
 use super::{Ink, MAX_DEPTH, Renderer, State, baseline_offset};
 use crate::limits::MAX_SVG_OUTLINE_POINTS;
-use rsm_css::values::{Direction, WhiteSpaceCollapse};
-use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::{Color, FillRule, Paint, Path, Point, Rect, Transform};
-use rsm_text::font::OutlineSink;
-use rsm_text::{ShapedRun, TextStyle, VMetrics};
+use sillar_css::values::{Direction, WhiteSpaceCollapse};
+use sillar_dom::{Namespace, NodeId};
+use sillar_gfx::{Color, FillRule, Paint, Path, Point, Rect, Transform};
+use sillar_text::font::OutlineSink;
+use sillar_text::{ShapedRun, TextStyle, VMetrics};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -153,7 +153,7 @@ impl TextLayout {
         for c in self.clusters[range].iter().filter(|c| !c.hidden) {
             let font = &c.run.font;
             let k = c.run.size / f32::from(font.units_per_em().max(1));
-            let skew = if c.run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+            let skew = if c.run.synthesis.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
             let turned = c.turned();
             let (mut x, mut y) = (c.x, c.y + self.shift(c));
             for g in &c.run.glyphs[c.glyphs.clone()] {
@@ -701,7 +701,7 @@ impl State {
         style.families = self.families.to_vec();
         style.size = self.font_size;
         style.query.weight = self.weight;
-        style.query.style = if self.italic { rsm_text::FontStyle::Italic } else { rsm_text::FontStyle::Normal };
+        style.query.style = if self.italic { sillar_text::FontStyle::Italic } else { sillar_text::FontStyle::Normal };
         style.letter_spacing = self.letter_spacing;
         style.word_spacing = self.word_spacing;
         style

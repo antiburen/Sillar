@@ -1,11 +1,11 @@
 //! Base del motor JavaScript: el valor de 8 bytes y sus identificadores, cadenas, conversion
 //! entre numeros y texto y enteros grandes. No depende de nada.
 //!
-//! Interno de rsm-js: los integradores usan `rsm-js`, que reexporta [`value::Value`].
+//! Interno de sillar-js: los integradores usan `sillar-js`, que reexporta [`value::Value`].
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
-// Estos avisos solo saltan porque lo interno de rsm-js ya no es `pub(crate)`: `cmp`, `len` y
-// `new` siguen las operaciones del motor, no los rasgos de `std`. `to_*` como en rsm-js.
+// Estos avisos solo saltan porque lo interno de sillar-js ya no es `pub(crate)`: `cmp`, `len` y
+// `new` siguen las operaciones del motor, no los rasgos de `std`. `to_*` como en sillar-js.
 #![allow(clippy::should_implement_trait, clippy::len_without_is_empty, clippy::new_without_default, clippy::wrong_self_convention)]
 
 #[doc(hidden)]

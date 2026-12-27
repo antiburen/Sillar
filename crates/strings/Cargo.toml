@@ -1,5 +1,5 @@
 [package]
-name = "rsm-strings"
+name = "sillar-strings"
 description = "Textos de la interfaz del navegador, sin dependencias (renderer, broker y aplicacion)"
 version.workspace = true
 edition.workspace = true

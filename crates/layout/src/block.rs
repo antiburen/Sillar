@@ -10,8 +10,8 @@ use crate::geom::{Rect, Sides, snap};
 use crate::lines::{LineArea, LineOut};
 use crate::positioned::relative_offset;
 use crate::tree::{Kind, NONE, Part, flag::*};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

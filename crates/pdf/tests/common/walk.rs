@@ -1,6 +1,6 @@
 //! Recorrido comun de un documento para el fuzz y el corpus: abrir, paginas y contenidos.
 
-use rsm_pdf::{Document, Error, FontSource, Limits, Object};
+use sillar_pdf::{Document, Error, FontSource, Limits, Object};
 
 #[derive(Debug, Default)]
 pub struct Walk {
@@ -79,7 +79,7 @@ pub fn walk_with(data: Vec<u8>, limits: Limits, max_pages: usize, paint: Option<
         let before = doc.work();
         for p in pages.iter().take(max_pages) {
             let r = doc.render(p, paint.scale, paint.fonts);
-            assert!(r.width >= 1 && r.height >= 1 && r.width <= rsm_pdf::render::MAX_PAGE_SIDE && r.height <= rsm_pdf::render::MAX_PAGE_SIDE);
+            assert!(r.width >= 1 && r.height >= 1 && r.width <= sillar_pdf::render::MAX_PAGE_SIDE && r.height <= sillar_pdf::render::MAX_PAGE_SIDE);
             match r.error {
                 None => w.painted += 1,
                 Some(ref e) => w.error = Some(e.clone()),

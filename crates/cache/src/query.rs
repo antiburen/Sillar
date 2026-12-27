@@ -1,7 +1,7 @@
 //! Algoritmo de consulta de Cache Storage (Service Workers, "Request Matches Cached Item"):
 //! URL sin fragmento (y sin consulta si `ignoreSearch`), metodo y `Vary`.
 
-use rsm_cache_wire::{HIDDEN_PREFIX, Headers, Options, Request, Response};
+use sillar_cache_wire::{HIDDEN_PREFIX, Headers, Options, Request, Response};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 
@@ -138,7 +138,7 @@ pub fn matches(query: &Request, req: &Request, resp: Option<&Response>, o: &Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_cache_wire::ResponseType;
+    use sillar_cache_wire::ResponseType;
 
     fn rq(url: &str, h: &[(&str, &str)]) -> Request {
         Request { url: url.into(), method: "GET".into(), headers: h.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() }

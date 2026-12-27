@@ -5,7 +5,7 @@ use crate::parser::Parser;
 use crate::token::Token;
 use crate::transition::TransitionArg;
 use crate::util::{lower, name_hash, write_ident, write_string};
-use rsm_dom::{Atom, Namespace};
+use sillar_dom::{Atom, Namespace};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -586,7 +586,7 @@ impl Selector {
     /// Claves bajo las que indexar la regla. Varias cuando el sujeto es `:is()` o `&`.
     /// Entre claves del mismo rango gana la que `key_rules` diga que esta en menos reglas:
     /// `.comun.rara` va con `rara`, no con todas las de `comun`.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn buckets(&self, out: &mut Vec<Bucket>, key_rules: &dyn Fn(&Bucket) -> u32) {
         let start = out.len();
         if !compound_buckets(&self.compounds[0], out, 0, key_rules) {
@@ -596,13 +596,13 @@ impl Selector {
     }
 
     /// Claves posibles del compuesto sujeto (para contar cuanto se repite cada una).
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn subject_keys(&self, out: &mut Vec<Bucket>) {
         out.extend(self.compounds[0].parts.iter().filter_map(simple_bucket));
     }
 
     /// Hasta cuatro hashes de nombres que algun ancestro del sujeto debe tener.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn ancestor_hashes(&self) -> [u32; 4] {
         let mut hashes = [0; 4];
         let mut n = 0;

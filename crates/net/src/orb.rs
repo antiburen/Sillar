@@ -1,5 +1,5 @@
 //! Opaque Response Blocking (ORB) para la ruta de los renderers (lo aplica el intermediario de
-//! `rsm-host`): que una respuesta opaca (sin CORS,
+//! `sillar-host`): que una respuesta opaca (sin CORS,
 //! de otro origen) solo llegue a un renderer si puede ser un subrecurso legitimo sin CORS (script,
 //! hoja de estilo o imagen). Sigue el algoritmo de ORB (github.com/annevk/orb, en camino al Fetch
 //! Standard) con el ultimo paso ("parsea como JavaScript y no como JSON") cambiado por un olfateo

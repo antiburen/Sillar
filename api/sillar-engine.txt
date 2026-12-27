@@ -1,0 +1,210 @@
+# Interfaz publica de sillar-engine (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+AgentOrder:: fn take(&self, current: u32) -> VecDeque<Emitted>
+Emitted:: fn needs_agent(&self) -> bool
+Emitted:: fn page(&self) -> u32
+Page:: fn allow_autoplay(&mut self)
+Page:: fn autofill(&mut self, host: &mut dyn Host, field: u32, values: &[(crate::autofill::Role, String)]) -> usize
+Page:: fn before_unload(&mut self, host: &mut dyn Host) -> bool
+Page:: fn body_timing(&mut self, id: RequestId, b: sillar_webapi::BodyTiming)
+Page:: fn boxes_laid_out(&self) -> u64
+Page:: fn cache_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
+Page:: fn capture_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::capture::CaptureEvent)
+Page:: fn clipboard_reply(&mut self, host: &mut dyn Host, request: u32, outcome: &ClipboardOutcome)
+Page:: fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: sillar_webapi::codecs::CodecEvent)
+Page:: fn collect_garbage(&mut self)
+Page:: fn commit(&mut self, host: &mut dyn Host) -> Option<Commit>
+Page:: fn computed(&mut self, node: NodeId, property: &str) -> Option<String>
+Page:: fn control_value(&self, node: NodeId) -> Option<String>
+Page:: fn cookies_changed(&mut self, host: &mut dyn Host) -> bool
+Page:: fn coord_event(&mut self, host: &mut dyn Host, ctx: u32, ev: sillar_webapi::CoordEvent)
+Page:: fn credentials_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::credentials::CredentialsEvent)
+Page:: fn csp_allows(&mut self, host: &mut dyn Host, directive: &'static str, names: &[&str], url: &str) -> bool
+Page:: fn device_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::devices::DeviceEvent)
+Page:: fn document(&self) -> Option<&Document>
+Page:: fn document_data(&mut self, host: &mut dyn Host, data: &[u8])
+Page:: fn document_end(&mut self, host: &mut dyn Host, failed: bool)
+Page:: fn document_timing(&mut self, b: sillar_webapi::BodyTiming)
+Page:: fn drag(&mut self, host: &mut dyn Host, tell: sillar_drag::Tell) -> sillar_drag::Effect
+Page:: fn edit(&mut self, host: &mut dyn Host, command: EditCommand, command_id: u32, data: Option<&Clipboard>)
+Page:: fn eval(&mut self, host: &mut dyn Host, source: &str) -> Option<Result<String, String>>
+Page:: fn fetch_blocked(&mut self, host: &mut dyn Host, id: RequestId, blocked: &str)
+Page:: fn fetch_data(&mut self, host: &mut dyn Host, id: RequestId, data: &[u8])
+Page:: fn fetch_end(&mut self, host: &mut dyn Host, id: RequestId, ok: bool)
+Page:: fn fetch_response(&mut self, host: &mut dyn Host, id: RequestId, head: &ResponseHead)
+Page:: fn file_data(&mut self, host: &mut dyn Host, request: u32, data: Option<Vec<u8>>)
+Page:: fn files_chosen(&mut self, host: &mut dyn Host, request: u32, files: Option<Vec<crate::host::ChosenFile>>, more: bool)
+Page:: fn find(&mut self, host: &mut dyn Host, find_id: u32, text: &str, forward: bool, match_case: bool, next: bool)
+Page:: fn forms_revision(&self) -> u64
+Page:: fn frame_boxes(&self) -> Vec<(u32, IRect)>
+Page:: fn frame_fullscreen(&mut self, host: &mut dyn Host, key: u32, on: bool)
+Page:: fn frame_kept(&mut self, host: &mut dyn Host, key: u32)
+Page:: fn frame_loaded(&mut self, host: &mut dyn Host, key: u32)
+Page:: fn frame_message(&mut self, host: &mut dyn Host, source: WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)])
+Page:: fn frame_tree(&mut self, tree: FrameTree)
+Page:: fn freeze(&mut self, host: &mut dyn Host) -> bool
+Page:: fn fs_answer(&mut self, host: &mut dyn Host, request: u32, answer: sillar_webapi::fsaccess::FsAnswer)
+Page:: fn fullscreen_reply(&mut self, host: &mut dyn Host, id: u32, on: bool)
+Page:: fn gpu_ready(&mut self, host: &mut dyn Host)
+Page:: fn has_before_unload_listeners(&self) -> bool
+Page:: fn history_listed(&mut self, host: &mut dyn Host, list: sillar_webapi::HistoryList)
+Page:: fn idb_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
+Page:: fn idle(&self) -> bool
+Page:: fn image_count(&self) -> usize
+Page:: fn input(&mut self, host: &mut dyn Host, event: &InputEvent)
+Page:: fn keydown_cancelled(&self) -> bool
+Page:: fn layout_passes(&self) -> u64
+Page:: fn leaving(&mut self, host: &mut dyn Host, key: &str)
+Page:: fn lend_agent(&mut self, mut agent: sillar_webapi::Agent, page: u32, order: &AgentOrder)
+Page:: fn lend_peer(&mut self, page: u32, order: &AgentOrder)
+Page:: fn load_document(&mut self, host: &mut dyn Host, head: &ResponseHead, script: Option<ScriptOptions>)
+Page:: fn load_popup(&mut self, host: &mut dyn Host, head: &ResponseHead, script: ScriptOptions, popup: Popup)
+Page:: fn media_button(&mut self, host: &mut dyn Host, button: crate::host::MediaButton)
+Page:: fn media_event(&mut self, host: &mut dyn Host, player: u32, update: crate::media::MediaUpdate)
+Page:: fn media_menu(&mut self, host: &mut dyn Host, action: crate::host::MediaMenuAction)
+Page:: fn memory_bytes(&self) -> usize
+Page:: fn new(o: PageOptions) -> Page
+Page:: fn node_rect(&mut self, node: NodeId) -> Option<[f32; 4]>
+Page:: fn observer_passes(&self) -> u64
+Page:: fn paint(&mut self, host: &mut dyn Host) -> Painted
+Page:: fn permission_reply(&mut self, host: &mut dyn Host, id: u32, granted: Option<bool>)
+Page:: fn permissions_changed(&mut self, host: &mut dyn Host)
+Page:: fn picture_in_picture(&mut self, host: &mut dyn Host, player: u32, event: crate::host::PictureInPictureEvent, width: u32, height: u32)
+Page:: fn pointer_lock_reply(&mut self, host: &mut dyn Host, id: u32, result: u8)
+Page:: fn port_message(&mut self, host: &mut dyn Host, port: u64, data: &[u8], ports: &[(u64, u64)])
+Page:: fn print(&mut self, host: &mut dyn Host, setup: &PrintSetup, stop: &mut dyn FnMut() -> bool) -> Result<Vec<PrintedPage>, PrintError>
+Page:: fn reactivation(&mut self, entry: sillar_webapi::HistoryEntry, from: Option<sillar_webapi::HistoryEntry>)
+Page:: fn remember_scroll(&mut self, index: u32, at: (f32, f32))
+Page:: fn resize(&mut self, host: &mut dyn Host, width: u32, height: u32, scale: f32)
+Page:: fn resource_timing(&mut self, id: RequestId, t: sillar_webapi::ResourceTiming)
+Page:: fn restore_forms(&mut self, url: String, controls: Vec<SavedControl>)
+Page:: fn restore_same_document(&mut self, host: &mut dyn Host, url: &str, index: u32)
+Page:: fn restore_scroll(&mut self, to: Option<(f32, f32)>)
+Page:: fn restyled_elements(&self) -> u64
+Page:: fn return_agent(&mut self) -> Option<sillar_webapi::Agent>
+Page:: fn return_peer(&mut self, now: Instant) -> Option<Instant>
+Page:: fn save_forms(&self) -> Option<(String, Vec<SavedControl>)>
+Page:: fn saved_scroll(&mut self) -> Option<(f32, f32)>
+Page:: fn script_heap_bytes(&mut self) -> usize
+Page:: fn scripted(&self) -> bool
+Page:: fn scroll_position(&self) -> (f32, f32)
+Page:: fn scrolled(&mut self, host: &mut dyn Host, to: (f32, f32), serial: u32)
+Page:: fn selected_text(&self) -> String
+Page:: fn serve_emitted(&mut self, host: &mut dyn Host, emitted: Emitted)
+Page:: fn set_background(&mut self, background: bool)
+Page:: fn set_dark(&mut self, host: &mut dyn Host, dark: bool)
+Page:: fn set_frame(&mut self, frame: FrameOptions)
+Page:: fn set_frame_focus(&mut self, host: &mut dyn Host, at: FrameFocus)
+Page:: fn set_gl_overlay(&mut self, host: &mut dyn Host, on: bool)
+Page:: fn set_inbound_transition(&mut self, captured: sillar_view_transition::Captured)
+Page:: fn set_manual_clock(&mut self, now: Instant)
+Page:: fn set_manual_clock_step(&mut self, step: std::time::Duration)
+Page:: fn set_media_formats(&mut self, formats: sillar_media::mime::Formats)
+Page:: fn set_reduced_motion(&mut self, host: &mut dyn Host, reduced: bool)
+Page:: fn set_rendered(&mut self, host: &mut dyn Host, rendered: bool)
+Page:: fn set_sandbox(&mut self, opaque_origin: bool, forms_blocked: bool)
+Page:: fn set_sandbox_navigation(&mut self, limit: Option<(bool, bool)>)
+Page:: fn set_screen(&mut self, host: &mut dyn Host, screen: sillar_webapi::ScreenInfo)
+Page:: fn set_scripts_blocked(&mut self, blocked: bool)
+Page:: fn set_sight(&mut self, host: &mut dyn Host, given: Option<IRect>, place: Option<crate::host::FramePlace>)
+Page:: fn set_time_zone(&mut self, changes: &[TimeChange], zone: &str)
+Page:: fn set_video_overlay(&mut self, on: bool)
+Page:: fn set_visibility(&mut self, host: &mut dyn Host, visible: bool, background: bool)
+Page:: fn set_visible(&mut self, host: &mut dyn Host, visible: bool)
+Page:: fn set_visited_links(&mut self, urls: Vec<String>)
+Page:: fn set_window_context(&mut self, context: Option<WindowState>)
+Page:: fn set_zoom(&mut self, host: &mut dyn Host, zoom: f32)
+Page:: fn share(&mut self, page: u32) -> Option<sillar_webapi::Agent>
+Page:: fn shared(&self) -> bool
+Page:: fn shared_worker_connect(&mut self, host: &mut dyn Host, port: u64, peer: u64)
+Page:: fn shared_worker_error(&mut self, host: &mut dyn Host, id: u32, message: &str)
+Page:: fn smil_samples(&self) -> u64
+Page:: fn start_service_worker(&mut self, host: &mut dyn Host, url: &str, module: bool, start: &[u8])
+Page:: fn start_shared_worker(&mut self, host: &mut dyn Host, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>)
+Page:: fn starts_at_entry(&mut self, index: u32)
+Page:: fn stop(&mut self, host: &mut dyn Host)
+Page:: fn stop_find(&mut self, host: &mut dyn Host, action: StopFind)
+Page:: fn storage_access_reply(&mut self, host: &mut dyn Host, id: u32, granted: bool)
+Page:: fn storage_changed(&mut self, host: &mut dyn Host, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String)
+Page:: fn style_installs(&self) -> u64
+Page:: fn style_scans(&self) -> (usize, usize)
+Page:: fn svg_conversions(&self) -> u64
+Page:: fn svg_style_passes(&self) -> u32
+Page:: fn sw_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
+Page:: fn sw_ports_arrive(&mut self, host: &mut dyn Host, ctx: u32, ports: &[(u64, u64)])
+Page:: fn swap(&mut self, kind: u8, to: Option<sillar_webapi::HistoryEntry>)
+Page:: fn swap_with_transition(&mut self, host: &mut dyn Host, kind: u8, to: Option<sillar_webapi::HistoryEntry>) -> Option<sillar_view_transition::Captured>
+Page:: fn tab_enter(&mut self, host: &mut dyn Host, after: Option<u32>, forward: bool, commit: bool) -> TabStep
+Page:: fn tab_leaves(&mut self)
+Page:: fn take_popup(&mut self, agent: &mut sillar_webapi::Agent, key: u32, page: u32, services: Services) -> Option<Popup>
+Page:: fn take_tab_step(&mut self) -> Option<TabStep>
+Page:: fn thaw(&mut self, host: &mut dyn Host)
+Page:: fn tick(&mut self, host: &mut dyn Host, now: Instant) -> Option<Instant>
+Page:: fn timeline_name_visits(&self) -> u64
+Page:: fn timeline_passes(&self) -> u64
+Page:: fn timer_due(&self) -> Option<Instant>
+Page:: fn traverse(&mut self, host: &mut dyn Host, url: &str, index: u32, list: Option<sillar_webapi::HistoryList>, user: bool, cancelable: bool)
+Page:: fn unload_document(&mut self, host: &mut dyn Host)
+Page:: fn upload_sent(&mut self, host: &mut dyn Host, id: RequestId, sent: u64)
+Page:: fn watch_frame(&mut self, host: &mut dyn Host, key: u32, watch: u8)
+Page:: fn wheel_seen(&mut self, host: &mut dyn Host, event: &InputEvent)
+Page:: fn window_state(&mut self, host: &mut dyn Host, state: WindowState)
+Page:: fn workers_busy(&self) -> bool
+Page:: fn ws_notice(&mut self, host: &mut dyn Host, socket: u32, notice: sillar_webapi::WsNotice)
+autofill: use sillar_engine_host::FocusedField
+autofill: use sillar_formvalue::autofill::{FieldInfo, FormKind, MAX_VALUE, Role, Submitted, classify, submitted}
+host: use sillar_engine_host::*
+impl AgentOrder
+impl Emitted
+impl Page
+limits: const LIST_BUDGET: usize
+limits: const MAX_CLIPBOARD_OPS: usize
+limits: const MAX_CLIPBOARD_PIXELS: usize
+limits: const MAX_CLIPBOARD_SIDE: u32
+limits: const MAX_CLIPBOARD_TEXT: usize
+limits: const MAX_DOCUMENT: usize
+limits: const MAX_FETCHES: usize
+limits: const MAX_IMPORT_DEPTH: usize
+limits: const MAX_INSERTED: usize
+limits: const MAX_MESSAGE: usize
+limits: const MAX_PLAIN_TEXT: usize
+limits: const MAX_PRELOADS: usize
+limits: const MAX_PRELOAD_BYTES: usize
+limits: const MAX_RANGE_RECT_NODES: usize
+limits: const MAX_RESTART_BYTES: usize
+limits: const MAX_SCOPED_SHEETS: usize
+limits: const MAX_SCRIPT: usize
+limits: const MAX_SHEET: usize
+limits: const MAX_SHEETS: usize
+limits: const MAX_SRCDOC: usize
+limits: const MAX_URL: usize
+limits: const MAX_VISITED: usize
+limits: const MAX_WINDOW_NAME: usize
+limits: const UNLOAD_BUDGET: std::time::Duration
+limits: use sillar_anim::limits::MAX_ANIMATIONS
+limits: use sillar_compose::MAX_FRAMES
+limits: use sillar_editing::limits::{MAX_CARET_UNITS, MAX_COPY, MAX_FIELD, MAX_FORM_BODY, MAX_MATCHES, MAX_UNDO}
+limits: use sillar_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS}
+limits: use sillar_webfonts::limits::{FONT_BUDGET, MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES, MAX_WEB_FONTS}
+mod autofill
+mod host
+mod limits
+order: struct AgentOrder(Rc<RefCell<State>>)
+order: struct Emitted
+page: Commit.frame: Option<Arc<Frame>>
+page: Commit.order: Option<ScrollOrder>
+page: struct Commit
+page: struct Page
+page: struct Popup(Script)
+script: fn response_head(h: &host::ResponseHead) -> w::ResponseHead
+use compose::paper::{PrintError, PrintSetup, PrintedPage}
+use compose::{GlPlace, VideoLayer}
+use media::MediaUpdate
+use order::{AgentOrder, Emitted}
+use page::{Commit, Page, Popup}
+use sillar_compose as compose
+use sillar_css::PageBox
+use sillar_drag as drag
+use sillar_editing::form_memory::SavedControl
+use sillar_js::{Cutoff, set_compile_thread_init, set_thread_stack_budget}
+use sillar_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES}
+use script::response_head

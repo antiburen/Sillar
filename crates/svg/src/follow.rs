@@ -3,9 +3,9 @@
 
 use super::path::{parse_path, transformed};
 use super::{Renderer, length};
-use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::path::Verb;
-use rsm_gfx::{Path, Point};
+use sillar_dom::{Namespace, NodeId};
+use sillar_gfx::path::Verb;
+use sillar_gfx::{Path, Point};
 
 /// Segmentos de un trazado seguido como maximo.
 pub(super) const MAX_SEGMENTS: usize = 1 << 14;

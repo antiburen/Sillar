@@ -1,4 +1,4 @@
-//! Limites frente a contenido hostil. `rsm_engine::limits` los reexporta.
+//! Limites frente a contenido hostil. `sillar_engine::limits` los reexporta.
 
 /// Bytes de un documento SVG.
 pub const MAX_SVG_BYTES: usize = 4 << 20;

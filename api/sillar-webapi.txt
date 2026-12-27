@@ -1,0 +1,322 @@
+# Interfaz publica de sillar-webapi (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Agent:: fn documents(&self) -> usize
+Agent:: fn retired(&self) -> usize
+Window:: fn add_csp(&mut self, header: &str)
+Window:: fn add_csp_report_only(&mut self, header: &str)
+Window:: fn adopt_popup(&mut self, agent: &mut Agent, key: u32, page: u32) -> Option<Window>
+Window:: fn age_user_activation(&mut self, ago: std::time::Duration)
+Window:: fn aim_frame(&mut self, path: &[(NodeId, u32)]) -> bool
+Window:: fn base_url(&self) -> sillar_url::Url
+Window:: fn before_unload(&mut self) -> bool
+Window:: fn before_unload_within(&mut self, budget: Duration) -> bool
+Window:: fn blank_done(&mut self, id: u32, ok: bool, natural: Option<(u32, u32)>)
+Window:: fn blank_loads(&mut self) -> Vec<BlankLoad>
+Window:: fn blocking_script_ready(&self) -> bool
+Window:: fn blocks_back_forward_cache(&self) -> bool
+Window:: fn body_timing(&mut self, id: crate::RequestId, body: &crate::BodyTiming)
+Window:: fn cache_message(&mut self, ctx: u32, data: &[u8])
+Window:: fn capture_event(&mut self, ev: crate::capture::CaptureEvent)
+Window:: fn capture_pointer(&mut self, node: NodeId)
+Window:: fn choose_text_track(&mut self, node: NodeId, index: Option<usize>)
+Window:: fn clear_selection(&mut self)
+Window:: fn clipboard_event(&mut self, target: Option<NodeId>, kind: &str, data: &ClipboardData) -> (bool, ClipboardData)
+Window:: fn clipboard_reply(&mut self, id: u32, outcome: ClipboardOutcome)
+Window:: fn clone_to_for_tests(&mut self, to: &mut Window, expr: &str, claim_isolated: Option<bool>) -> Result<(), String>
+Window:: fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent)
+Window:: fn collect_garbage(&mut self)
+Window:: fn commit_value(&mut self, node: NodeId)
+Window:: fn compose(&mut self, text: &str, done: bool)
+Window:: fn control_state(&self, node: NodeId) -> Option<ControlState>
+Window:: fn cookies_changed(&mut self) -> bool
+Window:: fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent)
+Window:: fn credentials_event(&mut self, ev: crate::credentials::CredentialsEvent)
+Window:: fn csp_policies(&self) -> Vec<crate::CspPolicy>
+Window:: fn deferred_ran(&self) -> Vec<String>
+Window:: fn deliver_for_tests(&mut self, message: HeldMessage, claim_isolated: Option<bool>) -> Result<(), String>
+Window:: fn device_event(&mut self, ev: crate::devices::DeviceEvent)
+Window:: fn dispatch_event(&mut self, target: Option<NodeId>, event: crate::TrustedEvent) -> bool
+Window:: fn dispatch_queued(&mut self, target: Option<NodeId>, event: crate::TrustedEvent, queued: f64) -> bool
+Window:: fn document(&self) -> Ref<'_, Document>
+Window:: fn document_mut(&self) -> RefMut<'_, Document>
+Window:: fn dom_content_loaded(&self) -> bool
+Window:: fn drag_event(&mut self, target: NodeId, event: DragEvent) -> DragOutcome
+Window:: fn element_loaded(&mut self, node: NodeId, ok: bool)
+Window:: fn element_state(&self, node: NodeId) -> sillar_css::StateFlags
+Window:: fn eval(&mut self, source: &str, name: &str) -> Result<String, String>
+Window:: fn fail_pending_fetches(&mut self)
+Window:: fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str)
+Window:: fn fetch_data(&mut self, id: crate::RequestId, data: &[u8])
+Window:: fn fetch_finished(&mut self, id: crate::RequestId, ok: bool)
+Window:: fn fetch_response(&mut self, id: crate::RequestId, head: &crate::ResponseHead)
+Window:: fn fetch_stopped(&mut self, id: crate::RequestId)
+Window:: fn file_data(&mut self, request: u32, data: Option<Vec<u8>>)
+Window:: fn files_chosen(&mut self, request: u32, files: Option<Vec<sillar_webapi_host::files::ChosenFile>>, more: bool)
+Window:: fn finish_parsing(&mut self)
+Window:: fn finish_parsing_with(&mut self, last: Vec<sillar_html::Insertion>)
+Window:: fn fire_load(&mut self)
+Window:: fn focused(&self) -> Option<NodeId>
+Window:: fn fonts_changed(&mut self)
+Window:: fn fragment_navigated(&mut self, url: &str, link: NodeId)
+Window:: fn frame_blank_loaded(&mut self, node: NodeId) -> bool
+Window:: fn frame_for_input(&mut self, element: NodeId) -> Option<u32>
+Window:: fn frame_fullscreen(&mut self, node: NodeId, on: bool)
+Window:: fn frame_highlights(&mut self) -> Vec<(Vec<NodeId>, Vec<sillar_webapi_cssom::HighlightRanges>)>
+Window:: fn frame_inserted(&mut self, node: NodeId)
+Window:: fn frame_state(&self, path: &[(NodeId, u32)]) -> Option<FrameState>
+Window:: fn frame_wheel_blockers(&self) -> Vec<NodeId>
+Window:: fn frames_moved(&mut self, keys: &[u32])
+Window:: fn fs_answer(&mut self, request: u32, answer: crate::fsaccess::FsAnswer)
+Window:: fn fullscreen_from_controls(&mut self, node: NodeId)
+Window:: fn fullscreen_reply(&mut self, id: u32, on: bool)
+Window:: fn gc_count(&self) -> u64
+Window:: fn gl_layers_changed(&mut self, refused: &[NodeId])
+Window:: fn gl_stills(&self, nodes: &[NodeId]) -> Vec<(NodeId, crate::Bitmap)>
+Window:: fn has_before_unload_listeners(&self) -> bool
+Window:: fn has_blocking_script(&self) -> bool
+Window:: fn has_mutation_observers(&self) -> bool
+Window:: fn has_new_observations(&self) -> bool
+Window:: fn highlight_work(&mut self) -> f64
+Window:: fn highlights(&mut self) -> Vec<sillar_webapi_cssom::HighlightRanges>
+Window:: fn history_leaving(&mut self, key: &str)
+Window:: fn history_listed(&mut self, list: HistoryList)
+Window:: fn history_traverse_announce(&mut self, url: &str, index: u32, list: Option<&HistoryList>, user: bool, cancelable: bool) -> Outcome
+Window:: fn history_traversed(&mut self, url: &str, index: u32, list: Option<HistoryList>)
+Window:: fn hold_labels(&mut self, on: bool)
+Window:: fn hold_media(&mut self, busy: &[NodeId])
+Window:: fn host_object_count(&self) -> usize
+Window:: fn host_object_slots(&self) -> usize
+Window:: fn idb_message(&mut self, ctx: u32, data: &[u8])
+Window:: fn image_decoded(&mut self, node: NodeId)
+Window:: fn image_idle(&mut self, node: NodeId)
+Window:: fn implicit_root(&self) -> (bool, bool)
+Window:: fn is_detached(&self) -> bool
+Window:: fn is_shared(&self) -> bool
+Window:: fn javascript_frame(&mut self, node: NodeId, again: bool)
+Window:: fn js_heap_bytes(&self) -> usize
+Window:: fn layer_entry(&self, node: NodeId) -> u32
+Window:: fn leave_spent(&self) -> bool
+Window:: fn left_for_transition(&mut self)
+Window:: fn lend(&mut self, agent: &mut Agent)
+Window:: fn lend_foreign_body_for_tests(&mut self, name: &'static str) -> bool
+Window:: fn lent_runtime(&mut self) -> Option<&mut Runtime>
+Window:: fn listens_to(&self, types: &[&str]) -> bool
+Window:: fn media_blob(&self, url: &str) -> Option<(String, sillar_webapi_host::files::BlobBytes)>
+Window:: fn media_changed(&mut self)
+Window:: fn media_handle_count(&self) -> usize
+Window:: fn media_notice(&mut self, node: NodeId, notice: crate::MediaNotice)
+Window:: fn media_object_attach(&mut self, object: u64, node: NodeId) -> bool
+Window:: fn media_session_action(&mut self, action: &'static str, seek_time: Option<f64>) -> bool
+Window:: fn media_session_info(&mut self) -> Option<crate::SessionInfo>
+Window:: fn media_source_attach(&mut self, url: &str, node: NodeId) -> bool
+Window:: fn media_source_detach(&mut self, node: NodeId)
+Window:: fn media_stream(&mut self, node: NodeId, op: crate::host::StreamPlayback) -> bool
+Window:: fn media_toggle_loop(&mut self, node: NodeId)
+Window:: fn media_undelivered(&self) -> usize
+Window:: fn message_from(&mut self, source: crate::WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)])
+Window:: fn module_scripts(&self) -> Vec<NodeId>
+Window:: fn navigating(&mut self, url: &str, source: NodeId, post: Option<Option<NodeId>>) -> bool
+Window:: fn navigation_body(&mut self, body: &crate::BodyTiming)
+Window:: fn new(host: Box<dyn Host>, options: WindowOptions) -> Result<Window, String>
+Window:: fn new_in(agent: &mut Agent, page: u32, host: Box<dyn Host>, o: WindowOptions, parser: Parser) -> Result<NewIn, String>
+Window:: fn new_input(&mut self, keys: bool)
+Window:: fn next_wakeup(&self) -> Option<f64>
+Window:: fn node_count(&self) -> usize
+Window:: fn note_frame_kept(&self, node: NodeId)
+Window:: fn note_frame_request(&self, node: NodeId)
+Window:: fn observer_retry(&self) -> Option<f64>
+Window:: fn offloaded(&mut self, id: u32, done: sillar_webapi_host::canvas_api::CanvasDone)
+Window:: fn open_link(&mut self, url: &str, link: NodeId)
+Window:: fn page_swap_now(&mut self, types: &[Box<str>], budget: Duration)
+Window:: fn page_transition(&mut self, show: bool, persisted: bool)
+Window:: fn parser(&self) -> Option<RefMut<'_, Parser>>
+Window:: fn parser_inserted(&mut self, list: Vec<sillar_html::Insertion>)
+Window:: fn parser_script(&mut self, node: NodeId) -> crate::ScriptOutcome
+Window:: fn pending_scripts(&self) -> usize
+Window:: fn perf_layout_shift(&mut self, value: f64, moved: Vec<crate::ShiftedBox>)
+Window:: fn perf_painted(&mut self, any: bool, contentful: bool, content: Vec<crate::PaintedContent>)
+Window:: fn perf_presented(&mut self)
+Window:: fn permission_reply(&mut self, id: u32, granted: Option<bool>)
+Window:: fn permissions_changed(&mut self)
+Window:: fn picture_in_picture_menu(&mut self, node: NodeId)
+Window:: fn picture_in_picture_notice(&mut self, node: NodeId, notice: crate::PipNotice)
+Window:: fn pointer_capture(&mut self, event: crate::TrustedEvent, release: bool) -> Option<NodeId>
+Window:: fn pointer_lock_reply(&mut self, id: u32, result: u8)
+Window:: fn port_message(&mut self, port: u64, data: &[u8], ports: &[(u64, u64)])
+Window:: fn preload_module(&mut self, link: NodeId)
+Window:: fn preload_module_url(&mut self, url: &str, include: bool, referrer_policy: &str)
+Window:: fn prepare_blank_frames(&mut self)
+Window:: fn present_webgl(&mut self)
+Window:: fn print_event(&mut self, before: bool)
+Window:: fn reactivation(&mut self, entry: history::HistoryEntry, from: Option<history::HistoryEntry>)
+Window:: fn render_blocked(&self, doc: &sillar_dom::Document) -> bool
+Window:: fn rendered(&self)
+Window:: fn report_csp(&mut self, directive: &str, blocked: &str, original: &str, report_only: bool)
+Window:: fn requested_sandbox(&self, node: NodeId) -> Option<String>
+Window:: fn resized(&mut self)
+Window:: fn resolve_blob_url(&self, url: &str) -> Option<(String, std::sync::Arc<[u8]>)>
+Window:: fn resource_blocking(&mut self, key: u64)
+Window:: fn resource_claimed(&mut self, id: crate::RequestId)
+Window:: fn resource_finished(&mut self, key: u64, ok: bool)
+Window:: fn resource_started(&mut self, key: u64, url: &str, initiator: &'static str)
+Window:: fn resource_status(&mut self, key: u64, status: u16, opaque: bool)
+Window:: fn resource_timing(&mut self, id: crate::RequestId, timing: &crate::ResourceTiming)
+Window:: fn restore_control(&mut self, node: NodeId, value: Option<String>, checked: Option<bool>, selected: Option<Vec<NodeId>>)
+Window:: fn retire(&mut self)
+Window:: fn reveal(&mut self, types: Option<&[Box<str>]>) -> bool
+Window:: fn revisit_observers(&self)
+Window:: fn revive(&mut self)
+Window:: fn run_animation_frame(&mut self, now: f64)
+Window:: fn run_blocking_script(&mut self)
+Window:: fn run_idle_callbacks(&mut self, deadline: f64)
+Window:: fn run_intersection_observers(&mut self)
+Window:: fn run_resize_observers(&mut self)
+Window:: fn run_tasks(&mut self, max: usize) -> usize
+Window:: fn run_video_frame_callbacks(&mut self, node: NodeId, now: f64, frame: crate::VideoFrame)
+Window:: fn runtime(&mut self) -> &mut Runtime
+Window:: fn scroll_restoration_manual(&self) -> bool
+Window:: fn search(&mut self, node: NodeId)
+Window:: fn selection(&mut self) -> Option<((NodeId, u32), (NodeId, u32))>
+Window:: fn serialize_for_tests(&mut self, expr: &str) -> Result<HeldMessage, String>
+Window:: fn set_bad_input(&mut self, node: NodeId, bad: bool)
+Window:: fn set_control_value(&mut self, node: NodeId, value: &str)
+Window:: fn set_field_selection(&mut self, node: NodeId, start: u32, end: u32, backward: bool)
+Window:: fn set_focus(&mut self, node: Option<NodeId>)
+Window:: fn set_focus_silently(&mut self, node: Option<NodeId>)
+Window:: fn set_frame_tree(&mut self, tree: crate::FrameTree) -> Vec<u32>
+Window:: fn set_hidden(&mut self, hidden: bool)
+Window:: fn set_last_modified(&mut self, header: &str)
+Window:: fn set_on_screen(&self, on_screen: bool)
+Window:: fn set_page_swap(&mut self, kind: u8, to: Option<history::HistoryEntry>)
+Window:: fn set_selected(&mut self, select: NodeId, picked: &[NodeId])
+Window:: fn set_selection(&mut self, anchor: (NodeId, u32), focus: (NodeId, u32))
+Window:: fn set_throttled(&self, throttled: bool)
+Window:: fn set_timezone(&mut self, changes: &[(i64, i32)], name: &str)
+Window:: fn set_xml_extras(&mut self, list: Vec<sillar_html::XmlExtra>)
+Window:: fn share(&mut self, page: u32) -> Option<Agent>
+Window:: fn shared_worker_connect(&mut self, port: u64, peer: u64)
+Window:: fn shared_worker_error(&mut self, id: u32, message: &str)
+Window:: fn start_hidden(&self, hidden: bool, throttled: bool)
+Window:: fn start_service_worker(&mut self, url: &str, module: bool, start: Vec<u8>)
+Window:: fn start_shared_worker(&mut self, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>)
+Window:: fn stop_document(&mut self)
+Window:: fn stop_loads(&mut self)
+Window:: fn storage_access_reply(&mut self, id: u32, granted: bool)
+Window:: fn storage_changed(&mut self, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String)
+Window:: fn submit_implicitly(&mut self, form: NodeId, submitter: Option<NodeId>)
+Window:: fn sw_message(&mut self, ctx: u32, data: &[u8])
+Window:: fn sw_ports_arrive(&mut self, ctx: u32, ports: &[(u64, u64)])
+Window:: fn swap_frame_tree(&mut self, path: &[(NodeId, u32)], tree: &mut crate::Tree) -> bool
+Window:: fn swap_tree(&mut self, tree: &mut crate::Tree)
+Window:: fn take_focus(&mut self)
+Window:: fn toggle_details(&mut self, details: NodeId)
+Window:: fn tracks_visibility(&self) -> bool
+Window:: fn unaim_frame(&mut self)
+Window:: fn unlend(&mut self, agent: &mut Agent)
+Window:: fn unload(&mut self, budget: Duration, pagehide: bool)
+Window:: fn update_css_animations(&mut self)
+Window:: fn update_text_tracks(&mut self, node: NodeId, time: Option<f64>, playing: bool) -> crate::CueState
+Window:: fn upload_sent(&mut self, id: crate::RequestId, sent: u64)
+Window:: fn user_committed(&mut self, node: NodeId)
+Window:: fn user_edit(&mut self, edit: UserEdit)
+Window:: fn view_transition_event(&mut self, id: u32, event: crate::view_transition::ViewTransitionEvent)
+Window:: fn wants_animation_frame(&self) -> bool
+Window:: fn wants_idle(&self) -> bool
+Window:: fn wants_render_step(&self) -> bool
+Window:: fn wants_reveal(&self) -> bool
+Window:: fn wheel_blockers(&self) -> Vec<Option<NodeId>>
+Window:: fn window_focus_event(&mut self, on: bool)
+Window:: fn window_state(&mut self, state: crate::WindowState)
+Window:: fn window_switched(&mut self, on: bool)
+Window:: fn with_parser(host: Box<dyn Host>, options: WindowOptions, parser: Parser) -> Result<Window, String>
+Window:: fn worker_threads(&self) -> usize
+Window:: fn workers_busy(&self) -> bool
+Window:: fn worklet_turns(&self) -> usize
+Window:: fn wrapper_count(&self) -> usize
+Window:: fn ws_notice(&mut self, id: crate::WsId, notice: crate::WsNotice)
+drag: DragEvent.allowed: &'static str
+drag: DragEvent.drop: &'static str
+drag: DragEvent.items: Vec<(String, String)>
+drag: DragEvent.kind: &'static str
+drag: DragEvent.modifiers: Modifiers
+drag: DragEvent.related: Option<NodeId>
+drag: DragEvent.x: f32
+drag: DragEvent.y: f32
+drag: DragOutcome.allowed: String
+drag: DragOutcome.cancelled: bool
+drag: DragOutcome.drop: String
+drag: DragOutcome.items: Vec<(String, String)>
+drag: struct DragEvent
+drag: struct DragOutcome
+editing: UserEdit.data: Option<String>
+editing: UserEdit.html: Option<String>
+editing: UserEdit.kind: &'static str
+editing: UserEdit.target: Option<((NodeId, u32), (NodeId, u32))>
+editing: struct UserEdit
+impl Agent
+impl Drop for Window
+impl Window
+uadata: UaData.brands: Vec<(String, String, String)>
+uadata: UaData.full_version: String
+uadata: UaData.platform_version: String
+uadata: fn set_ua_data(d: UaData) -> bool
+uadata: struct UaData
+use canvas::{MAX_CANVAS_BYTES, MAX_CANVAS_SIDE}
+use canvas_api::*
+use canvas_path::MAX_PATH_POINTS
+use csp::Policy as CspPolicy
+use custom::candidate_scans
+use cx::DocSlot as Tree
+use drag::{DragEvent, DragOutcome}
+use editing::UserEdit
+use eventloop::abort_algorithms_peak
+use frames::frame_key
+use gl_backend::{CanvasLayer, GlPixelFormat, GlPixels, RemoteGl, WebGlBackend}
+use global::WindowOptions
+use host::*
+use host::ControlState
+use idb::{extract as idb_extract, extractor as idb_extractor, injector as idb_injector}
+use input::{Modifiers, MouseData, TrustedEvent}
+use message::{MAX_MESSAGE_PORTS, validate as validate_message}
+use sillar_js::set_zone_rules
+use sillar_webapi_cache::set_in_flight_limit_for_tests as cache_in_flight_limit_for_tests
+use sillar_webapi_codecs::holding as media_buffers_held
+use sillar_webapi_core::limits
+use sillar_webapi_core::window_api::clamp_time
+use sillar_webapi_cssom::HighlightRanges
+use sillar_webapi_host::capture
+use sillar_webapi_host::codecs
+use sillar_webapi_host::credentials
+use sillar_webapi_host::csp::DENY_ALL as CSP_DENY_ALL
+use sillar_webapi_host::csp::integrity_matches
+use sillar_webapi_host::csp::redirect_allowed as csp_redirect_allowed
+use sillar_webapi_host::csp::{ CONNECT as CSP_CONNECT, FONT as CSP_FONT, IMG as CSP_IMG, MEDIA as CSP_MEDIA, SCRIPT as CSP_SCRIPT, STYLE as CSP_STYLE, STYLE_ATTR as CSP_STYLE_ATTR, WORKER as CSP_WORKER, violation_message as csp_violation_message }
+use sillar_webapi_host::csp::{Disposition as CspDisposition, enforced_lists as csp_enforced_lists, evaluate as csp_evaluate}
+use sillar_webapi_host::devices
+use sillar_webapi_host::files::{BlobBytes, ChosenFile, FileSpan}
+use sillar_webapi_host::fonts
+use sillar_webapi_host::fsaccess
+use sillar_webapi_host::history::{HistoryEntry, HistoryList, LENGTH_ONLY, MAX_STATE_BYTES as MAX_HISTORY_STATE_BYTES, SYNC}
+use sillar_webapi_host::host::MAX_POPUPS
+use sillar_webapi_host::netinfo
+use sillar_webapi_host::pending_input
+use sillar_webapi_host::timeline::{TimelineRange, TimelineRef, TimelineSample}
+use sillar_webapi_host::view_transition
+use sillar_webapi_media::media::VideoFrame
+use sillar_webapi_media::session::SessionInfo
+use sillar_webapi_media::texttracks::{CueState, ShownCue, TrackChoice}
+use sillar_webapi_navigation::history::Outcome as NavigateOutcome
+use scripts::ScriptOutcome
+use uadata::{UaData, set_ua_data}
+use wasm::{ MemoryBudget, MemoryGrantor, memory_in_use as wasm_memory_in_use, set_memory_cap as set_wasm_memory_cap, set_memory_grantor as set_wasm_memory_grantor, settle_memory as settle_wasm_memory }
+use wasm::{keep_natives_for_tests as wasm_keep_natives_for_tests, natives_for_tests as wasm_natives_for_tests}
+use window::Agent
+use window::HeldMessage
+use window::NewIn
+use window::Window
+use window_api::{HARDWARE_CONCURRENCY, USER_AGENT, WINDOW_CHROME_DEFAULT, approximated_device_memory, set_identity, set_physical_memory_mb, user_agent}
+use worker::PageBudget
+use worker::{MAX_WORKERS, WORKER_HEAP_BYTES, WORKERS_TOTAL_HEAP_BYTES}
+window: struct Agent
+window: struct HeldMessage(Vec<crate::worker::Item>)
+window: struct Window
+window: type NewIn = Result<Window, (Box<dyn Host>, Parser)>

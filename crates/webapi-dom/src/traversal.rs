@@ -1,13 +1,13 @@
 //! `TreeWalker`, `NodeIterator` y `NodeFilter`.
 
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, ErrorType, HostResult, Runtime, Value, ValueType};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::is_inclusive_ancestor;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::node::{arg_node, this_node};
-use rsm_webapi_core::obj::ObjData;
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, ErrorType, HostResult, Runtime, Value, ValueType};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::is_inclusive_ancestor;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::node::{arg_node, this_node};
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 struct WalkerData {
@@ -43,7 +43,7 @@ fn set_current(cx: &Cx, rt: &mut Runtime, v: Value, d: u64, n: NodeId, before: O
 }
 
 fn node_type_bit(d: &Document, n: NodeId) -> u32 {
-    let t = rsm_webapi_core::cx::node_type(d, n);
+    let t = sillar_webapi_core::cx::node_type(d, n);
     if t == 0 { 0 } else { 1 << (t - 1) }
 }
 

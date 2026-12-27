@@ -1,8 +1,8 @@
 //! Proceso de captura del navegador: el que abre camaras y microfonos. No sabe de origenes ni de
 //! paginas. La lista de los aparatos del equipo no la da el (dentro de un AppContainer el sistema
-//! no los ensena): la lee el navegador (`rsm-capture`).
+//! no los ensena): la lee el navegador (`sillar-capture`).
 //!
-//! Interno del navegador: `rsmium` arranca el proceso.
+//! Interno del navegador: `sillar` arranca el proceso.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -10,16 +10,16 @@
 mod fake;
 mod writer;
 
-use rsm_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, Device, FromCapture, MAX_CAPTUREPROC_MESSAGE, MAX_OPEN_STREAMS, MAX_RING, ToCapture};
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::sandbox::{self, MediaProfile};
+use sillar_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, Device, FromCapture, MAX_CAPTUREPROC_MESSAGE, MAX_OPEN_STREAMS, MAX_RING, ToCapture};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::sandbox::{self, MediaProfile};
 use std::collections::HashMap;
 use std::time::Duration;
 use writer::{Ring, Writer};
 
 /// Variable de entorno que hace de este hijo el de captura y dice de donde lee: `sistema` o
-/// `prueba`. La pone quien lo arranca (`rsm-capture`).
-const ENV: &str = "RSM_CAPTURA";
+/// `prueba`. La pone quien lo arranca (`sillar-capture`).
+const ENV: &str = "SILLAR_CAPTURA";
 
 /// De donde salen los dispositivos.
 enum Source {

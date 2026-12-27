@@ -6,10 +6,10 @@
 //! ventana, y lo menos usado se descarta al pasar del presupuesto.
 
 use super::Shm;
-use rsm_media::shared::Control;
-use rsm_protocol::media::FromMedia;
-use rsm_sys::ipc::Channel;
-use rsm_sys::media::ByteSource;
+use sillar_media::shared::Control;
+use sillar_protocol::media::FromMedia;
+use sillar_sys::ipc::Channel;
+use sillar_sys::media::ByteSource;
 use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};

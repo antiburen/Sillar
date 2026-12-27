@@ -1,4 +1,4 @@
-//! `SharedArrayBuffer`: bytes compartidos con otros hilos (workers) en una `rsm_shmem::SharedMemory`.
+//! `SharedArrayBuffer`: bytes compartidos con otros hilos (workers) en una `sillar_shmem::SharedMemory`.
 //!
 //! El constructor y su prototipo existen siempre (la memoria compartida de WebAssembly da uno), pero
 //! el global `SharedArrayBuffer` solo se publica en contextos aislados de origen cruzado, como Chrome
@@ -7,7 +7,7 @@
 //! Con `maxByteLength` puede crecer (nunca encoger); los trozos se reservan al llegar a ellos.
 
 use crate::builtins::*;
-use rsm_shmem::SharedMemory;
+use sillar_shmem::SharedMemory;
 use std::sync::Arc;
 
 /// Tamano maximo de un SharedArrayBuffer (el de un ArrayBuffer).
@@ -42,7 +42,7 @@ impl Runtime {
             if max.is_some() {
                 m.set_growable();
             }
-            Ok::<_, rsm_shmem::Error>(m)
+            Ok::<_, sillar_shmem::Error>(m)
         };
         let m = match new() {
             Ok(m) => m,

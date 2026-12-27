@@ -1,9 +1,9 @@
 //! Cerrar por la fuerza el proceso dueno de un bucle que escucha y no contesta.
 
-use rsm_sys::window::{EventLoop, end_loop_owner, send_to_loop};
+use sillar_sys::window::{EventLoop, end_loop_owner, send_to_loop};
 use std::time::{Duration, Instant};
 
-const NAME: &str = "RSM_SYS_BUCLE_COLGADO";
+const NAME: &str = "SILLAR_SYS_BUCLE_COLGADO";
 
 /// Un bucle que escucha y no atiende a nadie. Sin la variable no hace nada.
 #[test]
@@ -17,7 +17,7 @@ fn hung_loop_child() {
 
 #[test]
 fn only_a_hung_loop_of_the_same_program_is_closed() {
-    let name = format!("rsm-sys.colgado.{}", std::process::id());
+    let name = format!("sillar-sys.colgado.{}", std::process::id());
     #[allow(clippy::disallowed_methods)] // hace falta otro proceso, sin aislar
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["hung_loop_child", "--exact", "-q"])

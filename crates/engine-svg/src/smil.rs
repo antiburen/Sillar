@@ -4,10 +4,10 @@
 //!
 //! Sin animaciones no se hace nada. Solo piden fotogramas los `<svg>` de la ultima lista pintada.
 
-use rsm_css::{ComputedStyle, PropertyId, StyleEngine};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_smil::{Change, Timeline, Wake};
-use rsm_svg::Hidden;
+use sillar_css::{ComputedStyle, PropertyId, StyleEngine};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_smil::{Change, Timeline, Wake};
+use sillar_svg::Hidden;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ const MAX_USERS: usize = 1024;
 
 /// Si es un elemento que anima.
 pub fn is_animator(doc: &Document, n: NodeId) -> bool {
-    doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg && rsm_smil::is_animator(&e.name.as_str()))
+    doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg && sillar_smil::is_animator(&e.name.as_str()))
 }
 
 #[derive(Default)]

@@ -5,8 +5,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::{PageBox, PrintSetup};
-use rsm_gfx::Color;
+use sillar_engine::{PageBox, PrintSetup};
+use sillar_gfx::Color;
 
 const BOXES: &str = "@keyframes f { from { opacity: 0 } to { opacity: 1 } }
     body { margin: 0 } #s { width: 100px; height: 100px; overflow: auto } #c { height: 500px }

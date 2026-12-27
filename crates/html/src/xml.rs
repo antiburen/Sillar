@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
 
 use crate::encoding::{Decoder, Encoding, sniff_bom};
 use crate::parser::{INSERTION_BATCH, ParseEvent};
@@ -302,15 +302,15 @@ impl XmlParser {
                 None => (None, *k),
             };
             let ans: Option<Rc<str>> = match ap {
-                Some("xmlns") => Some(Rc::from(rsm_dom::XMLNS_NAMESPACE)),
-                None if al == "xmlns" => Some(Rc::from(rsm_dom::XMLNS_NAMESPACE)),
+                Some("xmlns") => Some(Rc::from(sillar_dom::XMLNS_NAMESPACE)),
+                None if al == "xmlns" => Some(Rc::from(sillar_dom::XMLNS_NAMESPACE)),
                 Some(p) => Some(self.lookup(p).ok_or("undefined namespace prefix")?),
                 None => None,
             };
             element.attributes.push(Attribute {
-                namespace: ans.as_deref().map(rsm_dom::Atom::new),
-                prefix: ap.map(rsm_dom::Atom::new),
-                name: rsm_dom::Atom::new(al),
+                namespace: ans.as_deref().map(sillar_dom::Atom::new),
+                prefix: ap.map(sillar_dom::Atom::new),
+                name: sillar_dom::Atom::new(al),
                 value: v.as_str().into(),
             });
         }
@@ -334,7 +334,7 @@ impl XmlParser {
     /// El URI que vale para `prefix`; `None`, ninguno.
     fn lookup(&self, prefix: &str) -> Option<Rc<str>> {
         if prefix == "xml" {
-            return Some(Rc::from(rsm_dom::XML_NAMESPACE));
+            return Some(Rc::from(sillar_dom::XML_NAMESPACE));
         }
         self.namespaces.iter().rev().find(|x| x.0 == prefix).map(|x| x.1.clone()).filter(|u| !u.is_empty())
     }
@@ -589,7 +589,7 @@ fn insert_error(doc: &mut Document, tb: &mut TreeBuilder, error: &XmlError) {
         if name == "parsererror"
             && let Some(e) = doc.element_mut(n)
         {
-            e.attributes.push(Attribute { namespace: None, prefix: None, name: rsm_dom::Atom::new("style"), value: ERROR_STYLE.into() });
+            e.attributes.push(Attribute { namespace: None, prefix: None, name: sillar_dom::Atom::new("style"), value: ERROR_STYLE.into() });
         }
         let _ = doc.insert_before(parent, n, before);
         note(tb, Notification::ElementInserted(n));

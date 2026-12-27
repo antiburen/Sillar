@@ -1404,11 +1404,11 @@ mod tests {
         }
     }
 
-    /// Archivos reales si se indica una carpeta en `RSM_WEBM_MUESTRAS` (nunca en el repositorio).
+    /// Archivos reales si se indica una carpeta en `SILLAR_WEBM_MUESTRAS` (nunca en el repositorio).
     #[test]
     fn real_files() {
-        let Ok(dir) = std::env::var("RSM_WEBM_MUESTRAS") else {
-            omitida("sin RSM_WEBM_MUESTRAS");
+        let Ok(dir) = std::env::var("SILLAR_WEBM_MUESTRAS") else {
+            omitida("sin SILLAR_WEBM_MUESTRAS");
             return;
         };
         let Ok(entries) = std::fs::read_dir(dir) else { return };

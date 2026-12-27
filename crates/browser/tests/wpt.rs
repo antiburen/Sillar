@@ -1,14 +1,14 @@
 //! web-platform-tests en el navegador, con sus procesos: los marcos se cargan de verdad.
 //!
-//! No incluye nada de WPT: lee una copia local de la ruta de `RSM_WPT_DIR` (la raiz, con
-//! `resources/`) y ejecuta las carpetas o archivos de `RSM_WPT_DIRS` (separados por comas). Sin
+//! No incluye nada de WPT: lee una copia local de la ruta de `SILLAR_WPT_DIR` (la raiz, con
+//! `resources/`) y ejecuta las carpetas o archivos de `SILLAR_WPT_DIRS` (separados por comas). Sin
 //! las dos variables no hace nada. Todo se sirve desde 127.0.0.1 (ver `wpt_runner`), sin
 //! ventanas ni sonido.
 //!
-//! - `RSM_WPT_HILOS`: archivos a la vez (4 por omision).
-//! - `RSM_WPT_VERBOSE`: una linea por archivo.
-//! - `RSM_WPT_INFORME`: escribe ahi cada subprueba.
-//! - `RSM_WPT_CHROME`: ejecuta las mismas pruebas en ese Chrome, sin ventana y con un perfil
+//! - `SILLAR_WPT_HILOS`: archivos a la vez (4 por omision).
+//! - `SILLAR_WPT_VERBOSE`: una linea por archivo.
+//! - `SILLAR_WPT_INFORME`: escribe ahi cada subprueba.
+//! - `SILLAR_WPT_CHROME`: ejecuta las mismas pruebas en ese Chrome, sin ventana y con un perfil
 //!   temporal, para comparar.
 //!
 //! El mismo binario de prueba hace de renderer (ver `processes.rs`).
@@ -24,16 +24,16 @@ use wpt_runner::{End, Options, details, run, summary};
 
 #[test]
 fn engine_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
+    if sillar_sys::sandbox::is_sandboxed_child() {
         // Como wptrunner, que deja reproducir sin gesto del usuario.
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE_AUTOPLAY);
+        sillar::renderer::child_main(sillar::renderer::ENGINE_AUTOPLAY);
     }
 }
 
 #[test]
 fn media_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::media::child_entry();
     }
 }
 
@@ -44,17 +44,17 @@ fn options(threads: usize) -> Options {
 
 #[test]
 fn web_platform_tests() {
-    let (Ok(root), Ok(dirs)) = (std::env::var("RSM_WPT_DIR"), std::env::var("RSM_WPT_DIRS")) else {
-        omitida("sin RSM_WPT_DIR y RSM_WPT_DIRS");
+    let (Ok(root), Ok(dirs)) = (std::env::var("SILLAR_WPT_DIR"), std::env::var("SILLAR_WPT_DIRS")) else {
+        omitida("sin SILLAR_WPT_DIR y SILLAR_WPT_DIRS");
         return;
     };
-    let threads = std::env::var("RSM_WPT_HILOS").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    let threads = std::env::var("SILLAR_WPT_HILOS").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
     let mut options = options(threads);
-    options.verbose = std::env::var_os("RSM_WPT_VERBOSE").is_some();
-    options.other = std::env::var_os("RSM_WPT_CHROME").map(|exe| (PathBuf::from(exe), Path::new(env!("CARGO_TARGET_TMPDIR")).join("wpt-perfiles")));
+    options.verbose = std::env::var_os("SILLAR_WPT_VERBOSE").is_some();
+    options.other = std::env::var_os("SILLAR_WPT_CHROME").map(|exe| (PathBuf::from(exe), Path::new(env!("CARGO_TARGET_TMPDIR")).join("wpt-perfiles")));
     let dirs: Vec<String> = dirs.split(',').map(str::to_string).collect();
     let (results, skipped) = run(Path::new(&root), &dirs, &options);
-    if let Ok(path) = std::env::var("RSM_WPT_INFORME") {
+    if let Ok(path) = std::env::var("SILLAR_WPT_INFORME") {
         std::fs::write(&path, details(&results, &skipped, &options.browser())).expect("se escribe el informe");
     }
     eprintln!("Navegador: {}", options.browser());
@@ -210,7 +210,7 @@ fn runner_loads_frames_and_names_hangs() {
     write("a/support/vuelve.html", "<!DOCTYPE html><script>onload = function () { history.back(); };</script>");
     let (results, skipped) = run(&root, &["a".to_string()], &options(2));
     let text = details(&results, &skipped, &options(2).browser());
-    assert!(text.starts_with("N\trsmium\n"), "{text}");
+    assert!(text.starts_with("N\tsillar\n"), "{text}");
     let by = |url: &str| results.iter().find(|r| r.url == url).unwrap_or_else(|| panic!("falta {url}:\n{text}"));
     let frames = by("/a/frames.sub.html");
     assert_eq!((&frames.end, frames.passed(), frames.tests.len()), (&End::Complete, 3, 4), "{text}");

@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::autofill::Role;
-use rsm_engine::host::*;
+use sillar_engine::autofill::Role;
+use sillar_engine::host::*;
 
 const CTRL: Modifiers = Modifiers { ctrl: true, shift: false, alt: false, meta: false };
 

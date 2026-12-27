@@ -5,9 +5,9 @@
 //! Como en Chrome, la `Content-Security-Policy` no los limita: no piden nada.
 
 use super::{DocContext, broker};
-use rsm_net::{Client, Preconnect, ResponseHead};
-use rsm_protocol as p;
-use rsm_url::Url;
+use sillar_net::{Client, Preconnect, ResponseHead};
+use sillar_protocol as p;
+use sillar_url::Url;
 use std::collections::HashSet;
 
 /// Origenes distintos a los que un documento puede abrir conexion, y resolver.
@@ -63,7 +63,7 @@ impl Hints {
     /// renderer lo lea.
     pub(crate) fn prepare_from_headers(&mut self, client: &Client, ctx: &DocContext, head: &ResponseHead) {
         for value in head.headers.get_all("link") {
-            for link in rsm_html::link_header::links(value) {
+            for link in sillar_html::link_header::links(value) {
                 let Some(rel) = link.param("rel") else { continue };
                 let (target, crossorigin) = (link.target, link.param("crossorigin"));
                 let has = |w: &str| rel.split_ascii_whitespace().any(|r| r.eq_ignore_ascii_case(w));

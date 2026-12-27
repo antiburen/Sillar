@@ -1,4 +1,4 @@
-# rsm-store
+# sillar-store
 
 What the profile stores share: the sealing interface, deletions the system refuses to do, and the
 validated list format.
@@ -18,7 +18,7 @@ None.
 - Decoding validates tags, lengths, numbers, depth and trailing bytes, with a memory budget.
 
 ## How to test
-`cargo test -p rsm-store`.
+`cargo test -p sillar-store`.
 
 ## Key files
 `src/lib.rs`, `src/erase.rs`, `src/tlv.rs`.

@@ -3,10 +3,10 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::QuirksMode;
+use sillar_css::*;
+use sillar_dom::QuirksMode;
 
-fn ua(markup: &str) -> (rsm_dom::Document, StyleEngine) {
+fn ua(markup: &str) -> (sillar_dom::Document, StyleEngine) {
     styled(markup, "")
 }
 

@@ -6,8 +6,8 @@ use super::files::{Ask, native_chooser};
 use super::tab::View;
 use crate::dialogs::PageDialog;
 use crate::strings as s;
-use rsm_protocol::PageId;
-use rsm_sys::window::dialog::{DialogOwner, FileFilter};
+use sillar_protocol::PageId;
+use sillar_sys::window::dialog::{DialogOwner, FileFilter};
 
 impl App {
     /// Pregunta sobre la pestana activa de la ventana `w`.

@@ -1,8 +1,8 @@
 //! Archivos SVG de los que un `<use href="archivo.svg#id">` toma un simbolo.
 
 use super::{Hidden, MAX_SVG_BYTES, document, stylesheet};
-use rsm_css::StyleEngine;
-use rsm_dom::Document;
+use sillar_css::StyleEngine;
+use sillar_dom::Document;
 use std::collections::HashMap;
 use std::rc::Rc;
 

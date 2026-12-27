@@ -2,12 +2,12 @@
 //! con semilla fija sobre fuentes reales (sin panics ni bucles).
 #![forbid(unsafe_code)]
 
-use rsm_text::font::colr::color_glyph_bounds;
-use rsm_text::font::{BBoxSink, Font, Tag, face_count};
-use rsm_text::glyph::{GlyphRenderOptions, Synthesis, rasterize_glyph};
-use rsm_text::raster::Rasterizer;
-use rsm_text::shape::{ShapeParams, shape};
-use rsm_text::unicode::Script;
+use sillar_text::font::colr::color_glyph_bounds;
+use sillar_text::font::{BBoxSink, Font, Tag, face_count};
+use sillar_text::glyph::{GlyphRenderOptions, Synthesis, rasterize_glyph};
+use sillar_text::raster::Rasterizer;
+use sillar_text::shape::{ShapeParams, shape};
+use sillar_text::unicode::Script;
 use std::path::PathBuf;
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y

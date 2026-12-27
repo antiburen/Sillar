@@ -4,8 +4,8 @@
 
 use crate::omnibox::display_url;
 use crate::ui::{Painter, origin};
-use rsm_gfx::{Color, Rect};
-use rsm_url::Url;
+use sillar_gfx::{Color, Rect};
+use sillar_url::Url;
 
 /// Caracteres que se miran como mucho de cada trozo: mas no caben en ninguna pantalla.
 const MAX_PART: usize = 2048;

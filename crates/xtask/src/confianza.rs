@@ -1,6 +1,6 @@
 //! Lista cerrada de quien puede crear eventos `isTrusted`.
 //!
-//! La marca solo la pone `rsm-webapi-core` (`events.rs`: el campo es privado), al crear el evento: ninguna
+//! La marca solo la pone `sillar-webapi-core` (`events.rs`: el campo es privado), al crear el evento: ninguna
 //! funcion marca un objeto que le pasen. Lo que queda es quien llama a las que lo crean: un nativo que diera
 //! a un guion una de ellas le dejaria fabricar eventos del navegador, asi que un sitio nuevo se anota aqui.
 
@@ -92,7 +92,7 @@ mod pruebas {
         let nuevo = "crates/x/src/a.rs";
         let malo = |texto: &str| comprobar(nuevo, &rust::solo_codigo(texto));
         assert_eq!(malo("fn f() {\n    events::fire_at(cx, rt, v);\n}").first().map(|p| p.0), Some(2));
-        assert_eq!(malo("use rsm_webapi_core::events::{dispatch, new_trusted_event};").len(), 1);
+        assert_eq!(malo("use sillar_webapi_core::events::{dispatch, new_trusted_event};").len(), 1);
         assert!(malo("// fire_at\nlet s = \"new_event_by\"; fire_attr();").is_empty());
         assert!(comprobar(PERMITIDOS[0], "fire_at();").is_empty());
         assert!(comprobar("crates/x/tests/a.rs", "fire_at();").is_empty());

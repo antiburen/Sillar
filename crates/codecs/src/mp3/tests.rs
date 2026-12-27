@@ -1,5 +1,5 @@
 use super::*;
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -426,18 +426,18 @@ fn matches_media_foundation_on_encoded_files() {
     for (rate, channels) in [(44_100, 2), (48_000, 1), (32_000, 2), (44_100, 1)] {
         let mp3 = encode(rate, channels, 20).unwrap();
         let (_, ch, theirs) = mf_decode(&mp3).unwrap();
-        let mut demux = rsm_media::mp3::Demuxer::open(&mp3).unwrap();
+        let mut demux = sillar_media::mp3::Demuxer::open(&mp3).unwrap();
         let mut d = Decoder::new();
         let mut pcm = vec![0f32; MAX_FRAME_SAMPLES * 2];
         let mut mine = Vec::new();
         loop {
             match demux.next(&mp3) {
-                rsm_media::mp3::Event::Frame { range, .. } => {
+                sillar_media::mp3::Event::Frame { range, .. } => {
                     let n = d.decode(&mp3[range], &mut pcm).unwrap();
                     mine.extend_from_slice(&pcm[..n * ch]);
                 }
-                rsm_media::mp3::Event::Progress => {}
-                rsm_media::mp3::Event::End => break,
+                sillar_media::mp3::Event::Progress => {}
+                sillar_media::mp3::Event::End => break,
             }
         }
         let off = 528 * ch;
@@ -486,13 +486,13 @@ fn hostile_frames_decode_to_finite_samples() {
 #[test]
 fn a_frame_without_its_reservoir_is_silent() {
     let mp3 = encode(44_100, 1, 10).unwrap();
-    let mut demux = rsm_media::mp3::Demuxer::open(&mp3).unwrap();
+    let mut demux = sillar_media::mp3::Demuxer::open(&mp3).unwrap();
     let mut frames = Vec::new();
     loop {
         match demux.next(&mp3) {
-            rsm_media::mp3::Event::Frame { range, .. } => frames.push(range),
-            rsm_media::mp3::Event::Progress => {}
-            rsm_media::mp3::Event::End => break,
+            sillar_media::mp3::Event::Frame { range, .. } => frames.push(range),
+            sillar_media::mp3::Event::Progress => {}
+            sillar_media::mp3::Event::End => break,
         }
     }
     // La primera trama que pide algo del deposito.
@@ -539,7 +539,7 @@ fn encode(rate: u32, channels: u32, tenths: u32) -> std::io::Result<Vec<u8>> {
     // Una carpeta por llamada: las pruebas corren a la vez y cada una borra la suya.
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsm-codecs-mp3-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-codecs-mp3-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{rate}-{channels}.mp3"));
     let per = rate / 10;
@@ -581,7 +581,7 @@ fn mf_decode(data: &[u8]) -> std::io::Result<(u32, usize, Vec<f32>)> {
     let mut dec = demux.audio_decoder(audio)?;
     let mut all = Vec::new();
     let mut pcm = Vec::new();
-    let mut pull = |d: &mut rsm_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
+    let mut pull = |d: &mut sillar_sys::media::AudioDecoder, all: &mut Vec<f32>| -> std::io::Result<()> {
         while d.pull(&mut pcm)?.is_some() {
             all.append(&mut pcm);
         }

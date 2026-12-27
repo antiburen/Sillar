@@ -7,7 +7,7 @@ use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages};
 use crate::ops::{Format, Generated, KeyData};
 use crate::pkix::{self, BAD_DER, bad_usages, jwk_bytes, jwk_checks, key_ops};
 use crate::{Error, Hash, Secret, op_err};
-use rsm_sys::crypto::keys::{self as sys, RsaPrivate, RsaPublic, RsaSignPad};
+use sillar_sys::crypto::keys::{self as sys, RsaPrivate, RsaPublic, RsaSignPad};
 
 /// Mayor modulo que se genera, en bits.
 pub const MAX_GENERATE_BITS: u32 = 8192;
@@ -172,7 +172,7 @@ fn check_private(k: RsaPrivate) -> Result<RsaPrivate, Error> {
         return Err(Error::Data("Invalid RSA key"));
     }
     let digest = [0x5Au8; 32];
-    let hash = rsm_sys::crypto::HashAlg::Sha256;
+    let hash = sillar_sys::crypto::HashAlg::Sha256;
     let ok = sys::rsa_sign(&k, hash, &digest, RsaSignPad::Pkcs1)
         .ok()
         .is_some_and(|s| sys::rsa_verify(&public, hash, &digest, &s, RsaSignPad::Pkcs1).unwrap_or(false));

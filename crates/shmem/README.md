@@ -1,10 +1,10 @@
-# rsm-shmem
+# sillar-shmem
 
 Memory shared between threads in safe Rust: the store of a JS `SharedArrayBuffer` and of a WebAssembly
 `shared` memory, which the page and its workers read and write at the same time.
 
 ## Allowed dependencies
-`rsm-sys`, only for the region behind `LinearBytes`. Used by `rsm-js` (`SharedArrayBuffer`, `Atomics`) and `rsm-wasm` (shared memories, 0xFE prefix).
+`sillar-sys`, only for the region behind `LinearBytes`. Used by `sillar-js` (`SharedArrayBuffer`, `Atomics`) and `sillar-wasm` (shared memories, 0xFE prefix).
 
 ## Public interface
 - `SharedMemory`: `new(len, max)`, `with_budget` (charges a `Budget`), `grow_to` (up to a size),
@@ -16,7 +16,7 @@ Memory shared between threads in safe Rust: the store of a JS `SharedArrayBuffer
 - Waits: `wait` (with a timeout and a function that says whether to stop), `notify`, `poke`, `waiting`.
 - `chunk_bytes(len)`: bytes that `len` visible bytes really take up, to charge them before creating or growing.
 - `LinearBytes`: the bytes of an unshared memory, a plain `Vec` or a region of addresses that grows without
-  moving (`rsm_sys::memory::Region`). `rsm-js` and `rsm-wasm` name it without depending on the operating
+  moving (`sillar_sys::memory::Region`). `sillar-js` and `sillar-wasm` name it without depending on the operating
   system crate.
 
 ## Security invariants
@@ -32,7 +32,7 @@ Memory shared between threads in safe Rust: the store of a JS `SharedArrayBuffer
   20 ms and after each `poke` whether it has been interrupted, so that a terminating worker does not hang.
 
 ## How to test
-`cargo test -p rsm-shmem`: random accesses against a `Vec<u8>`, overlapping copies, growth while another
+`cargo test -p sillar-shmem`: random accesses against a `Vec<u8>`, overlapping copies, growth while another
 thread reads, additions and neighboring bytes from 8 threads, `wait`/`notify` and the interruption of a wait.
 
 ## Key files

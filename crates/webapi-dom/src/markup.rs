@@ -1,25 +1,25 @@
 //! Serializacion HTML y XML, `DOMParser` y `XMLSerializer`.
 
-use rsm_dom::{Document, Element, Namespace, NodeData, NodeId};
-use rsm_html::{XmlExtra, XmlParser, parse_xml_into};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::csp::{Trusted, trusted_text};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::domcore;
-use rsm_webapi_core::element::HTML_NS;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::{DocInfo, ObjData};
+use sillar_dom::{Document, Element, Namespace, NodeData, NodeId};
+use sillar_html::{XmlExtra, XmlParser, parse_xml_into};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::csp::{Trusted, trusted_text};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::domcore;
+use sillar_webapi_core::element::HTML_NS;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::{DocInfo, ObjData};
 use std::rc::Rc;
 
 fn is_html_doc(cx: &Cx, n: NodeId) -> bool {
-    rsm_webapi_core::document::is_html_document(cx, &cx.doc(), n)
+    sillar_webapi_core::document::is_html_document(cx, &cx.doc(), n)
 }
 
 /// `innerHTML` (getter).
 pub fn serialize_children(cx: &Cx, n: NodeId) -> String {
     if is_html_doc(cx, n) {
-        return rsm_html::serialize(&cx.doc(), n);
+        return sillar_html::serialize(&cx.doc(), n);
     }
     let d = cx.doc();
     let holder = d.element(n).and_then(|e| e.template_contents).unwrap_or(n);
@@ -32,7 +32,7 @@ pub fn serialize_children(cx: &Cx, n: NodeId) -> String {
 /// `outerHTML` (getter).
 pub fn serialize_outer(cx: &Cx, n: NodeId) -> String {
     if is_html_doc(cx, n) {
-        return rsm_html::serialize_outer(&cx.doc(), n);
+        return sillar_html::serialize_outer(&cx.doc(), n);
     }
     let d = cx.doc();
     let mut out = String::new();
@@ -73,7 +73,7 @@ fn xml_attributes(e: &Element, ns: Option<&str>, scope: &mut Prefixes, generated
         let name = a.name.as_str();
         let space = a.namespace.map(|x| x.as_str());
         let space = space.as_deref();
-        let declaration = space == Some(rsm_dom::XMLNS_NAMESPACE) || a.namespace.is_none() && a.prefix.is_none() && &*name == "xmlns";
+        let declaration = space == Some(sillar_dom::XMLNS_NAMESPACE) || a.namespace.is_none() && a.prefix.is_none() && &*name == "xmlns";
         // Un `xmlns` que contradice al espacio del elemento no se escribe: ya va el suyo.
         if declaration && a.prefix.is_none() && &*name == "xmlns" && ns != Some(&*a.value).filter(|v| !v.is_empty()) {
             continue;
@@ -81,7 +81,7 @@ fn xml_attributes(e: &Element, ns: Option<&str>, scope: &mut Prefixes, generated
         let prefix = match space {
             _ if declaration => (&*name != "xmlns").then(|| "xmlns".to_string()),
             None => a.prefix.map(|p| p.as_str().to_string()),
-            Some(rsm_dom::XML_NAMESPACE) => Some("xml".to_string()),
+            Some(sillar_dom::XML_NAMESPACE) => Some("xml".to_string()),
             Some(space) => {
                 let own = a.prefix.map(|p| p.as_str().to_string());
                 let known = own
@@ -129,8 +129,8 @@ fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
             }
             Step::Open(n, inherited) => match d.get(n).map(|x| &x.data) {
                 Some(NodeData::Element(e)) => {
-                    let ns = rsm_webapi_core::element::namespace_uri(cx, d, n);
-                    let prefix = rsm_webapi_core::element::prefix_of(cx, d, n);
+                    let ns = sillar_webapi_core::element::namespace_uri(cx, d, n);
+                    let prefix = sillar_webapi_core::element::prefix_of(cx, d, n);
                     let q = match &prefix {
                         Some(p) => format!("{p}:{}", e.name),
                         None => e.name.as_str().to_string(),
@@ -140,7 +140,7 @@ fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
                     let mark = scope.len();
                     // Las declaraciones que el elemento ya trae.
                     for a in &e.attributes {
-                        if a.namespace.is_some_and(|x| *x.as_str() == *rsm_dom::XMLNS_NAMESPACE) && a.prefix.is_some() {
+                        if a.namespace.is_some_and(|x| *x.as_str() == *sillar_dom::XMLNS_NAMESPACE) && a.prefix.is_some() {
                             scope.push((a.name.as_str().to_string(), a.value.to_string()));
                         }
                     }
@@ -220,7 +220,7 @@ fn xml_serialize(cx: &Cx, d: &Document, top: NodeId, out: &mut String) {
     }
 }
 
-// ---- analizador XML (`rsm_html::XmlParser`) ----
+// ---- analizador XML (`sillar_html::XmlParser`) ----
 
 /// Lo que de los elementos analizados no cabe en el arbol.
 fn apply_extras(cx: &Cx, extras: Vec<XmlExtra>) {
@@ -234,7 +234,7 @@ fn apply_extras(cx: &Cx, extras: Vec<XmlExtra>) {
 
 /// Fragmento XML para `innerHTML` en documentos XML.
 pub fn parse_xml_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
-    let ns = rsm_webapi_core::element::namespace_uri(cx, &cx.doc(), context);
+    let ns = sillar_webapi_core::element::namespace_uri(cx, &cx.doc(), context);
     let scope: Vec<(&str, &str)> = ns.iter().map(|ns| ("", ns.as_str())).collect();
     let frag = cx.doc_mut().create(NodeData::DocumentFragment);
     let r = parse_xml_into(&mut cx.doc_mut(), XmlParser::fragment(markup, frag, &scope));
@@ -262,26 +262,26 @@ fn import_document(cx: &Cx, src: &Document, info: DocInfo) -> NodeId {
 
 /// Un documento HTML nuevo a partir de `text`; con `shadows`, admite raices de sombra declarativas.
 pub(crate) fn parse_html(cx: &Cx, text: &str, url: String, shadows: bool) -> NodeId {
-    let options = rsm_html::ParserOptions { scripting: false, declarative_shadow: shadows, ..Default::default() };
-    let src = rsm_html::parse_document(text, options);
-    let quirks = src.quirks_mode == rsm_dom::QuirksMode::Quirks;
+    let options = sillar_html::ParserOptions { scripting: false, declarative_shadow: shadows, ..Default::default() };
+    let src = sillar_html::parse_document(text, options);
+    let quirks = src.quirks_mode == sillar_dom::QuirksMode::Quirks;
     let doc = import_document(cx, &src, DocInfo { html: true, content_type: "text/html".into(), url: url.into(), quirks });
     // Los scripts de estos documentos nunca se ejecutan.
-    rsm_webapi_core::element::mark_scripts_started(cx, doc);
+    sillar_webapi_core::element::mark_scripts_started(cx, doc);
     doc
 }
 
 /// El documento de `XMLHttpRequest.responseXML`: sin ventana y con la URL de la respuesta; `None`
 /// si no se puede analizar.
 fn response_document(cx: &Cx, rt: &mut Runtime, text: &str, html: bool, ty: &str, url: String) -> Res<Option<NodeId>> {
-    if text.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
+    if text.len() > sillar_webapi_core::limits::MAX_MARKUP_BYTES {
         return Ok(None);
     }
     domcore::check_capacity(cx, rt, text.len() / 2 + 8)?;
     if html {
         return Ok(Some(parse_html(cx, text, url, false)));
     }
-    let doc = rsm_webapi_core::document::new_document(cx, rt, DocInfo { html: false, content_type: ty.into(), url: url.into(), quirks: false })?;
+    let doc = sillar_webapi_core::document::new_document(cx, rt, DocInfo { html: false, content_type: ty.into(), url: url.into(), quirks: false })?;
     let parsed = parse_xml_into(&mut cx.doc_mut(), XmlParser::document(text, doc));
     Ok(parsed.ok().map(|extras| {
         apply_extras(cx, extras);
@@ -290,7 +290,7 @@ fn response_document(cx: &Cx, rt: &mut Runtime, text: &str, html: bool, ty: &str
 }
 
 pub fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res<NodeId> {
-    if text.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
+    if text.len() > sillar_webapi_core::limits::MAX_MARKUP_BYTES {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
     }
     domcore::check_capacity(cx, rt, text.len() / 2 + 8)?;
@@ -298,7 +298,7 @@ pub fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res
     match ty {
         "text/html" => Ok(parse_html(cx, text, url, false)),
         "text/xml" | "application/xml" | "application/xhtml+xml" | "image/svg+xml" => {
-            let doc = rsm_webapi_core::document::new_document(cx, rt, DocInfo { html: false, content_type: ty.into(), url: url.into(), quirks: false })?;
+            let doc = sillar_webapi_core::document::new_document(cx, rt, DocInfo { html: false, content_type: ty.into(), url: url.into(), quirks: false })?;
             let r = parse_xml_into(&mut cx.doc_mut(), XmlParser::document(text, doc));
             match r {
                 Ok(extras) => apply_extras(cx, extras),
@@ -325,7 +325,7 @@ pub fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res
 }
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    // Para `rsm-webapi-net`, que no conoce el analizador: `(texto, es_html, tipo, url)`.
+    // Para `sillar-webapi-net`, que no conoce el analizador: `(texto, es_html, tipo, url)`.
     let c = cx.clone();
     let parse = rt.new_function("", 4, move |rt, call| {
         let text = to_str(&c, rt, call.arg(0))?;
@@ -363,13 +363,13 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 }
 
 fn serialize(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    if let Some(a) = rsm_webapi_core::attrs::attr_of(cx, rt, call.arg(0)) {
-        let v = rsm_webapi_core::attrs::attr_value(cx, a);
+    if let Some(a) = sillar_webapi_core::attrs::attr_of(cx, rt, call.arg(0)) {
+        let v = sillar_webapi_core::attrs::attr_value(cx, a);
         let mut out = String::new();
         esc(&v, false, &mut out);
         return sv(rt, &out);
     }
-    let n = rsm_webapi_core::node::arg_node(cx, rt, call, 0, "serializeToString")?;
+    let n = sillar_webapi_core::node::arg_node(cx, rt, call, 0, "serializeToString")?;
     let d = cx.doc();
     let mut out = String::new();
     // En documentos HTML los elementos HTML heredan el espacio XHTML.

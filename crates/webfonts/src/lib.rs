@@ -6,7 +6,7 @@
 //!
 //! Las caras de una familia con la misma anchura, estilo y pesos forman una fuente repartida por
 //! `unicode-range`: cada caracter va a la ultima declarada que lo tenga en su rango y en su
-//! archivo (lo hace `rsm-text`).
+//! archivo (lo hace `sillar-text`).
 //!
 //! No soportado: los dos valores (horizontal y vertical) de `ascent-override` y compania,
 //! `font-named-instance` y `font-language-override`.
@@ -23,14 +23,14 @@ use index::Group;
 pub use scripts::ScriptFontSet;
 
 use limits::*;
-use rsm_css::values::{ContentItem, Display, FontFamily};
-use rsm_css::{
+use sillar_css::values::{ContentItem, Display, FontFamily};
+use sillar_css::{
     DeclarationBlock, Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, ParseOptions, PropertyValue, PseudoElement, StyleEngine,
     values::Content,
 };
-use rsm_dom::Document;
-use rsm_pool::{self as pool, Waker};
-use rsm_text::{FaceInfo, FaceTweaks, Font, FontBytes, FontDb, FontSource, FontStyle};
+use sillar_dom::Document;
+use sillar_pool::{self as pool, Waker};
+use sillar_text::{FaceInfo, FaceTweaks, Font, FontBytes, FontDb, FontSource, FontStyle};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -122,7 +122,7 @@ impl FontSource for PageSource {
 #[doc(hidden)]
 pub struct FontRequest {
     pub face: usize,
-    pub url: rsm_css::values::UrlRef,
+    pub url: sillar_css::values::UrlRef,
 }
 
 type Opened = (usize, Option<Font>);
@@ -144,7 +144,7 @@ impl FontQuery {
         }
         let (mut families, mut weight, mut style) = (None, 400.0, FontStyle::Normal);
         for d in block.declarations() {
-            let rsm_css::Value::Parsed(v) = &d.value else { continue };
+            let sillar_css::Value::Parsed(v) = &d.value else { continue };
             match v {
                 PropertyValue::font_family(list) => {
                     let named = list.iter().filter_map(|f| match f {
@@ -162,9 +162,9 @@ impl FontQuery {
     }
 
     /// La de la fuente de un lienzo, ya interpretada.
-    pub fn of(font: &rsm_webapi_host::canvas_api::FontSpec) -> Self {
-        let named = font.families.iter().filter_map(|f| match rsm_text::FamilyName::parse(f) {
-            rsm_text::FamilyName::Named(n) => Some(n.to_lowercase()),
+    pub fn of(font: &sillar_webapi_host::canvas_api::FontSpec) -> Self {
+        let named = font.families.iter().filter_map(|f| match sillar_text::FamilyName::parse(f) {
+            sillar_text::FamilyName::Named(n) => Some(n.to_lowercase()),
             _ => None,
         });
         let style = match (font.italic, font.oblique) {
@@ -264,7 +264,7 @@ impl WebFonts {
         let Some(f) = self.faces.iter_mut().find(|f| Rc::ptr_eq(&f.rule, rule)).filter(|_| fits) else { return false };
         self.bytes += font.data_bytes();
         let info = describe(file_info(&font), &f.rule, Some(&font));
-        f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: rsm_text::font::fresh_key() };
+        f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: sillar_text::font::fresh_key() };
         (f.asked, f.reported) = (true, true);
         true
     }
@@ -513,7 +513,7 @@ impl WebFonts {
                 FontFamily::Named(n) => self.by_family.get(&n.trim().to_lowercase()),
                 FontFamily::Generic(_) => None,
             });
-            let query = rsm_layout::font_query(font);
+            let query = sillar_layout::font_query(font);
             let order = query.style.preference(query.slant_synthesis);
             let idle = |g: &&Group| g.faces.iter().any(|&i| matches!(self.faces[i].state, State::Idle));
             named.flat_map(|l| self.best(l, order, query.weight)).filter(idle).collect()
@@ -526,7 +526,7 @@ impl WebFonts {
             // Un espacio entre palabras tambien se pinta con su cara, como en Chrome.
             chars.extend(text.chars().map(|c| if c.is_ascii_whitespace() { 0x20 } else { u32::from(c) }));
             // Lo escrito descompuesto puede pintarse con la cara que tiene el compuesto.
-            chars.extend(rsm_text::unicode::compose(text).iter().flat_map(|s| s.chars().map(u32::from)));
+            chars.extend(sillar_text::unicode::compose(text).iter().flat_map(|s| s.chars().map(u32::from)));
         }
     }
 
@@ -570,7 +570,7 @@ impl WebFonts {
                 CssSource::Local(name) => {
                     if let Some(info) = base.local_face(name).and_then(|id| base.face(id)) {
                         let info = describe(info.clone(), &f.rule, None);
-                        f.state = State::Ready { info: Box::new(info), data: None, key: rsm_text::font::fresh_key() };
+                        f.state = State::Ready { info: Box::new(info), data: None, key: sillar_text::font::fresh_key() };
                         return None;
                     }
                 }
@@ -656,7 +656,7 @@ impl WebFonts {
             }
             self.bytes += font.data_bytes();
             let info = describe(file_info(&font), &f.rule, Some(&font));
-            f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: rsm_text::font::fresh_key() };
+            f.state = State::Ready { info: Box::new(info), data: Some(font.data().clone()), key: sillar_text::font::fresh_key() };
             changed = true;
         }
         if changed {
@@ -728,7 +728,7 @@ impl WebFonts {
                 }
                 return false;
             };
-            let query = rsm_layout::font_query(font);
+            let query = sillar_layout::font_query(font);
             let order = query.style.preference(query.slant_synthesis);
             for &i in self.best(list, order, query.weight).into_iter().flat_map(|g| &g.faces) {
                 match &self.faces[i].state {
@@ -799,7 +799,7 @@ fn describe(info: FaceInfo, r: &FontFaceRule, font: Option<&Font>) -> FaceInfo {
     // Sin el descriptor (`auto`), una fuente variable ofrece todo su eje, como en Chrome.
     let range = |name: &str, tag: &[u8; 4], ruled: (f32, f32)| {
         let declared = r.descriptors.iter().any(|(n, v)| n.eq_ignore_ascii_case(name) && !v.trim().eq_ignore_ascii_case("auto"));
-        let axis = font.and_then(|f| f.axes().iter().find(|a| a.tag == rsm_text::Tag(*tag)));
+        let axis = font.and_then(|f| f.axes().iter().find(|a| a.tag == sillar_text::Tag(*tag)));
         axis.filter(|_| !declared).map_or(ruled, |a| (a.min, a.max))
     };
     FaceInfo {
@@ -828,10 +828,10 @@ fn tweaks(r: &FontFaceRule) -> Option<Arc<FaceTweaks>> {
         let text = declared(name).map_or_else(String::new, |value| format!("{name}: {value}"));
         let block = DeclarationBlock::parse(&text, &ParseOptions::default());
         let list = block.declarations().iter().find_map(|d| match &d.value {
-            rsm_css::Value::Parsed(PropertyValue::font_feature_settings(l) | PropertyValue::font_variation_settings(l)) => Some(l.clone()),
+            sillar_css::Value::Parsed(PropertyValue::font_feature_settings(l) | PropertyValue::font_variation_settings(l)) => Some(l.clone()),
             _ => None,
         });
-        list.iter().flat_map(|l| l.iter()).take(MAX_FACE_SETTINGS).map(|s| (rsm_text::Tag(s.tag), s.value)).collect::<Vec<_>>()
+        list.iter().flat_map(|l| l.iter()).take(MAX_FACE_SETTINGS).map(|s| (sillar_text::Tag(s.tag), s.value)).collect::<Vec<_>>()
     };
     // Ordenado y sin solapes, para buscar por mitades.
     let mut unicode_range = r.unicode_range.clone();
@@ -860,11 +860,11 @@ fn tweaks(r: &FontFaceRule) -> Option<Arc<FaceTweaks>> {
 /// Lo que `FontFace` muestra de una regla: los descriptores como se escribieron (como Chrome) y el
 /// rango de caracteres ya normalizado.
 #[doc(hidden)]
-pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> rsm_webapi_host::host::FontFaceEntry {
+pub fn entry(rule: &Rc<FontFaceRule>, key: u32, status: &'static str) -> sillar_webapi_host::host::FontFaceEntry {
     let desc = |name: &str, default: &str| {
         rule.descriptors.iter().rev().find(|d| d.0.eq_ignore_ascii_case(name)).map_or(default.to_string(), |d| d.1.trim().to_string())
     };
-    rsm_webapi_host::host::FontFaceEntry {
+    sillar_webapi_host::host::FontFaceEntry {
         key: key as usize,
         family: rule.family.trim().to_string(),
         style: desc("font-style", "normal"),
@@ -891,10 +891,10 @@ mod tests {
     #[test]
     fn the_same_rules_past_the_limit_change_nothing() {
         let css: String = (0..MAX_WEB_FONTS + 10).map(|i| format!("@font-face{{font-family:f{i};src:url(a.woff2)}}")).collect();
-        let sheet = rsm_css::StyleSheet::parse(&css, ParseOptions::default());
-        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some((f.clone(), true)) } else { None }).collect();
+        let sheet = sillar_css::StyleSheet::parse(&css, ParseOptions::default());
+        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let sillar_css::CssRule::FontFace(f) = r { Some((f.clone(), true)) } else { None }).collect();
         assert_eq!(rules.len(), MAX_WEB_FONTS + 10);
-        let none = rsm_text::db::DirSource::new(std::path::Path::new("no-fonts"));
+        let none = sillar_text::db::DirSource::new(std::path::Path::new("no-fonts"));
         let mut fonts = WebFonts::new(Arc::new(FontDb::new(Vec::new(), Arc::new(none), 1 << 16)), Arc::new(|| {}));
         fonts.set_rules(rules.clone());
         assert!(fonts.take_stale());
@@ -906,9 +906,9 @@ mod tests {
     #[test]
     fn faces_past_the_loaded_limit_are_not_fetched() {
         let css: String = (0..MAX_LOADED_FONTS + 10).map(|i| format!("@font-face{{font-family:f{i};src:url(a.woff2)}}")).collect();
-        let sheet = rsm_css::StyleSheet::parse(&css, ParseOptions::default());
-        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let rsm_css::CssRule::FontFace(f) = r { Some(f.clone()) } else { None }).collect();
-        let none = rsm_text::db::DirSource::new(std::path::Path::new("no-fonts"));
+        let sheet = sillar_css::StyleSheet::parse(&css, ParseOptions::default());
+        let rules: Vec<_> = sheet.rules.iter().filter_map(|r| if let sillar_css::CssRule::FontFace(f) = r { Some(f.clone()) } else { None }).collect();
+        let none = sillar_text::db::DirSource::new(std::path::Path::new("no-fonts"));
         let mut fonts = WebFonts::new(Arc::new(FontDb::new(Vec::new(), Arc::new(none), 1 << 16)), Arc::new(|| {}));
         fonts.set_rules(rules.iter().map(|r| (r.clone(), true)).collect());
         let asked = rules.iter().filter(|r| fonts.force(r, Instant::now()).0.is_some()).count();

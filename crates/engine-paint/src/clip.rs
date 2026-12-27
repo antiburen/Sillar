@@ -3,12 +3,12 @@
 
 use crate::boxes::reference_box;
 use crate::{Boxes, FAR, Host, Scene, svg};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{Builder, DisplayList, FillRule, Path, Point, Radii, Rect};
-use rsm_layout::PaintItem;
-use rsm_text::TextShaper;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{Builder, DisplayList, FillRule, Path, Point, Radii, Rect};
+use sillar_layout::PaintItem;
+use sillar_text::TextShaper;
 use std::hash::{Hash, Hasher};
 
 /// Con que se recorta una caja: trazados que cortan uno tras otro y, si no bastan, un alfa.
@@ -29,7 +29,7 @@ pub struct Cover {
 impl<H: Host> Boxes<'_, H> {
     /// El `clip-path` de la caja de borde `r` de `node`. `None` si no recorta (tampoco un `url()`
     /// que no nombra un `<clipPath>`).
-    pub fn clip_path(&mut self, st: &ComputedStyle, r: rsm_layout::Rect, node: Option<NodeId>) -> Option<Cut> {
+    pub fn clip_path(&mut self, st: &ComputedStyle, r: sillar_layout::Rect, node: Option<NodeId>) -> Option<Cut> {
         match &st.effects.clip_path {
             ClipPath::None => None,
             ClipPath::Shape(s, reference) => {
@@ -59,7 +59,7 @@ impl<H: Host> Boxes<'_, H> {
 
     /// Deja de lo pintado en la capa en curso solo lo que cubre `c`, y cierra la capa.
     pub fn uncover(&mut self, c: Cover) {
-        self.rec.push_layer(1.0, rsm_gfx::BlendMode::DestinationIn, Vec::new());
+        self.rec.push_layer(1.0, sillar_gfx::BlendMode::DestinationIn, Vec::new());
         self.rec.embed(&c.list, c.at, (self.s, self.s), c.key);
         self.rec.pop();
         self.rec.pop();
@@ -95,8 +95,8 @@ pub fn within(v: &Scene, shaper: &TextShaper, doc: &Document, i: &PaintItem, (x,
 /// de CSS.
 fn shape_path(s: &BasicShape, r: Rect, k: f32) -> (Path, FillRule) {
     // Los porcentajes ya salen en pixeles; las longitudes hay que escalarlas.
-    let len = |l: &rsm_css::LengthPercentage, base: f32| l.resolve(base / k) * k;
-    let at = |p: &rsm_css::values::Point| Point::new(r.x + len(&p.x, r.w), r.y + len(&p.y, r.h));
+    let len = |l: &sillar_css::LengthPercentage, base: f32| l.resolve(base / k) * k;
+    let at = |p: &sillar_css::values::Point| Point::new(r.x + len(&p.x, r.w), r.y + len(&p.y, r.h));
     match s {
         BasicShape::Inset { sides, radii } => {
             let (t, rt, b, l) = (len(&sides[0], r.h), len(&sides[1], r.w), len(&sides[2], r.h), len(&sides[3], r.w));
@@ -145,7 +145,7 @@ fn shape_path(s: &BasicShape, r: Rect, k: f32) -> (Path, FillRule) {
 
 /// Unos datos de `path()`, en px de CSS desde la esquina de `r` y a la escala `k`.
 fn path_in(data: &PathData, r: Rect, k: f32, evenodd: bool) -> (Path, FillRule) {
-    let mut p = rsm_svg::path_from_data(data);
+    let mut p = sillar_svg::path_from_data(data);
     for q in &mut p.points {
         *q = Point::new(r.x + q.x * k, r.y + q.y * k);
     }

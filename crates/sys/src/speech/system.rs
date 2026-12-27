@@ -455,7 +455,7 @@ impl Speech for Windows {
     fn speak(&self, u: &Utterance, muted: bool, report: Report) -> Box<dyn Playing> {
         let (send, orders) = channel();
         let u = u.clone();
-        super::on_thread(std::thread::Builder::new().name("rsm-voz".into()), report, move |report| run(&u, muted, &orders, report));
+        super::on_thread(std::thread::Builder::new().name("sillar-voz".into()), report, move |report| run(&u, muted, &orders, report));
         Box::new(Handle(send))
     }
 }

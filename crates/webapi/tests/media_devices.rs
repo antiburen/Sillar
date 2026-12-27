@@ -1,12 +1,12 @@
 //! `navigator.mediaDevices` y el estado de camara y microfono desde los scripts, con el navegador
 //! de mentira: lo que sale de la ventana y lo que se le contesta a mano. Lo que ve cada documento
-//! se prueba en `rsm-capture` y el recorrido entero en `crates/browser/tests/capture.rs`.
+//! se prueba en `sillar-capture` y el recorrido entero en `crates/browser/tests/capture.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::capture::*;
-use rsm_webapi::*;
+use sillar_webapi::capture::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

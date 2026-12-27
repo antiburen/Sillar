@@ -1,10 +1,10 @@
-//! Contexto 2D de `canvas` sobre `rsm-gfx`: dibujo, lectura, pintado en la pagina,
+//! Contexto 2D de `canvas` sobre `sillar-gfx`: dibujo, lectura, pintado en la pagina,
 //! contaminacion, workers y casos hostiles.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_gfx::Color;
+use sillar_gfx::Color;
 use std::time::{Duration, Instant};
 
 fn page(body: &str) -> Test {
@@ -355,13 +355,13 @@ fn hostil_lienzos_en_bucle() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// Comparacion con otro navegador: con `RSM_CANVAS_CMP=<carpeta>` (con `pagina.html` y
-/// `escenas.js`) escribe en `<carpeta>/rsmium.txt` el `toDataURL` de cada escena.
+/// Comparacion con otro navegador: con `SILLAR_CANVAS_CMP=<carpeta>` (con `pagina.html` y
+/// `escenas.js`) escribe en `<carpeta>/sillar.txt` el `toDataURL` de cada escena.
 #[test]
 #[ignore]
 fn volcado_para_comparar() {
-    let Ok(dir) = std::env::var("RSM_CANVAS_CMP") else {
-        omitida("sin RSM_CANVAS_CMP");
+    let Ok(dir) = std::env::var("SILLAR_CANVAS_CMP") else {
+        omitida("sin SILLAR_CANVAS_CMP");
         return;
     };
     let dir = std::path::PathBuf::from(dir);
@@ -371,7 +371,7 @@ fn volcado_para_comparar() {
     t.resource("https://example.test/dir/escenas.js", "text/javascript", js);
     t.load(&html);
     let out = t.js("Array.from(document.querySelectorAll('pre')).map(p => p.id + ' ' + p.textContent).join('\\n')");
-    std::fs::write(dir.join("rsmium.txt"), out).unwrap();
+    std::fs::write(dir.join("sillar.txt"), out).unwrap();
     for e in t.errors() {
         eprintln!("{e}");
     }

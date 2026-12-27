@@ -14,15 +14,15 @@
 //! y solo se usan si el sistema los acepta como superficie de composicion.
 
 use crate::mirror::Mirror;
-use rsm_gpuproc::gpu as child;
-use rsm_host_base::hang::{self, Silence};
-use rsm_host_base::inbox::Waker;
-use rsm_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_SURFACE_SIDE, ToGpu, VideoLayer};
-use rsm_protocol::{Bytes, Rect};
-use rsm_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::{self, SandboxedProcess};
-use rsm_sys::window::{Rect as SRect, Window};
-use rsm_sys_gpu::SurfaceView;
+use sillar_gpuproc::gpu as child;
+use sillar_host_base::hang::{self, Silence};
+use sillar_host_base::inbox::Waker;
+use sillar_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_SURFACE_SIDE, ToGpu, VideoLayer};
+use sillar_protocol::{Bytes, Rect};
+use sillar_sys::ipc::{AsyncChannel, IpcError, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::{self, SandboxedProcess};
+use sillar_sys::window::{Rect as SRect, Window};
+use sillar_sys_gpu::SurfaceView;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::windows::io::AsHandle;
@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 /// uno que gasta poca CPU sin estar parado tiene varios.
 pub const HANG_TIMEOUT: Duration = Duration::from_secs(10);
 const PING_INTERVAL: Duration = Duration::from_secs(1);
-/// Arranque (ver [`rsm_host_base::startup`]): sin avanzar en [`START_STALL`], o gastados
+/// Arranque (ver [`sillar_host_base::startup`]): sin avanzar en [`START_STALL`], o gastados
 /// [`START_CPU_LIMIT`] de CPU propia sin terminar, es una caida. Normalmente el arranque gasta
 /// menos de 1 s.
 const START_STALL: Duration = Duration::from_secs(15);
@@ -874,7 +874,7 @@ impl Inner {
         // Solo queda este hilo: se cerro el navegador (o incognito) mientras arrancaba. Sin
         // dejarlo aqui, los arranques abandonados se acumulan y con el equipo cargado se ahogan.
         let wanted = || Arc::strong_count(self) > 1;
-        let (got, waited) = rsm_host_base::startup::wait(&rx, &process, 2, rsm_host_base::startup::Limits { stall, cpu_limit }, &wanted);
+        let (got, waited) = sillar_host_base::startup::wait(&rx, &process, 2, sillar_host_base::startup::Limits { stall, cpu_limit }, &wanted);
         if !wanted() {
             let _ = process.kill();
             return Err(fail("ya no hace falta".into(), false));
@@ -1087,7 +1087,7 @@ impl Inner {
             s(FromGpu::VideoError { stream: 0, message: "proceso de GPU terminado".into() });
         }
         let gl: Vec<(u32, GlSink)> = std::mem::take(&mut *lock(&p.gl)).ctxs.into_iter().filter_map(|(c, x)| x.sink.map(|s| (c, s))).collect();
-        let lost = rsm_webgl::gl::remote::Reply::Lost.encode();
+        let lost = sillar_webgl::gl::remote::Reply::Lost.encode();
         for (c, s) in gl {
             s(c, lost.clone());
         }
@@ -1221,7 +1221,7 @@ impl GpuPending {
         let Some(handle) = answer else { return PendingState::Failed };
         // El handle lo nombra un proceso hostil: se duplica desde el y solo vale si el sistema
         // lo acepta como superficie de composicion.
-        let view = rsm_sys_gpu::receive_shared_handle(self.proc.process.as_handle(), handle).and_then(|h| SurfaceView::new(win, h.as_handle()));
+        let view = sillar_sys_gpu::receive_shared_handle(self.proc.process.as_handle(), handle).and_then(|h| SurfaceView::new(win, h.as_handle()));
         match view {
             Ok(v) => PendingState::Ready(GpuWindow {
                 host: self.host.clone(),
@@ -1440,7 +1440,7 @@ impl GpuWindow {
         paint(&mut self.copy.buf);
         let full = !self.complete;
         let rects = self.copy.upload(shm, changed, full)?;
-        let full = full || rects.len() > rsm_protocol::gpu::MAX_GPU_DAMAGE;
+        let full = full || rects.len() > sillar_protocol::gpu::MAX_GPU_DAMAGE;
         let damage: Vec<Rect> = if full { Vec::new() } else { rects.iter().map(|r| Rect::new(r.x, r.y, r.width, r.height)).collect() };
         self.seq = self.seq.wrapping_add(1);
         let seq = self.seq;

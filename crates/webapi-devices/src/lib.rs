@@ -3,11 +3,11 @@
 //!
 //! Cada API esta en JavaScript (`geolocation.js`, `gamepad.js`), con las primitivas capturadas
 //! antes que la pagina, y se instala la primera vez que se toca uno de sus nombres. La pagina solo
-//! dice lo que quiere ([`rsm_webapi_host::host::Host::device_send`]): quien puede tenerlo, el
+//! dice lo que quiere ([`sillar_webapi_host::host::Host::device_send`]): quien puede tenerlo, el
 //! permiso y lo que dicen los aparatos son del navegador, cuyas novedades se atienden aqui
 //! ([`receive`]) en tareas.
 //!
-//! Interno de rsm-webapi: la fachada lo engancha y lo registra.
+//! Interno de sillar-webapi: la fachada lo engancha y lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -17,10 +17,10 @@ mod pads;
 mod speech;
 mod wake_lock;
 
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceEvent, DeviceOp, PadState};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceEvent, DeviceOp, PadState};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -69,7 +69,7 @@ pub fn busy(cx: &Cx) -> bool {
 /// acceso a los dispositivos. No evalua ni crea nada hasta que se usan.
 #[doc(hidden)]
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    if rsm_webapi_core::worker::is_worker(cx) || !cx.host().devices() {
+    if sillar_webapi_core::worker::is_worker(cx) || !cx.host().devices() {
         return Ok(());
     }
     location::install(cx, rt)?;
@@ -95,10 +95,10 @@ pub fn listen(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<()> {
 /// los sensores que ya nadie escucha.
 #[doc(hidden)]
 pub fn unlisten(cx: &Cx) {
-    if cx.page.borrow().ev.tasks.len() >= rsm_webapi_core::limits::MAX_TASKS || with(cx, |s| std::mem::replace(&mut s.relisten, true)) {
+    if cx.page.borrow().ev.tasks.len() >= sillar_webapi_core::limits::MAX_TASKS || with(cx, |s| std::mem::replace(&mut s.relisten, true)) {
         return;
     }
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(|cx, rt| {
             with(cx, |s| s.relisten = false);
@@ -157,7 +157,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime, lazy: &'static Lazy) -> Res<Value> {
     for &(name, arity, f) in lazy.natives {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
@@ -201,14 +201,14 @@ fn send(cx: &Cx, op: DeviceOp) {
 
 /// Evento de confianza creado aqui (el guion le pone su prototipo y sus datos).
 fn trusted(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
-    let ty = rsm_webapi_core::bind::to_str(cx, rt, call.arg(0))?;
-    let (ev, _) = rsm_webapi_core::events::new_trusted_event(cx, rt, "Event", &ty, false, false)?;
+    let ty = sillar_webapi_core::bind::to_str(cx, rt, call.arg(0))?;
+    let (ev, _) = sillar_webapi_core::events::new_trusted_event(cx, rt, "Event", &ty, false, false)?;
     Ok(ev)
 }
 
 /// Lanza en `target` un evento de `trusted`: nunca marca de confianza otro.
 fn dispatch_on(cx: &Rc<Cx>, rt: &mut Runtime, target: Value, ev: Value) -> Res<Value> {
-    rsm_webapi_core::events::dispatch_trusted(cx, rt, target, ev)?;
+    sillar_webapi_core::events::dispatch_trusted(cx, rt, target, ev)?;
     Ok(Value::UNDEFINED)
 }
 
@@ -232,11 +232,11 @@ pub fn receive(cx: &Cx, ev: DeviceEvent) {
 /// Encola la tarea que atiende las novedades, si hace falta.
 fn schedule(cx: &Cx) {
     let go = with(cx, |s| !s.queued && !s.inbox.is_empty());
-    if !go || cx.page.borrow().ev.tasks.len() >= rsm_webapi_core::limits::MAX_TASKS {
+    if !go || cx.page.borrow().ev.tasks.len() >= sillar_webapi_core::limits::MAX_TASKS {
         return;
     }
     with(cx, |s| s.queued = true);
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(drain));
+    sillar_webapi_core::eventloop::queue_task(cx, Box::new(drain));
 }
 
 fn drain(cx: &Cx, rt: &mut Runtime) -> Res<()> {
@@ -272,13 +272,13 @@ fn settle(cx: &Cx, rt: &mut Runtime, r: Res<()>) -> Res<()> {
         if cx.is_term(e) {
             return Err(e);
         }
-        rsm_webapi_core::events::report_exception(cx, rt, e)?;
+        sillar_webapi_core::events::report_exception(cx, rt, e)?;
     }
     if rt.has_pending_microtasks()
         && let Err(e) = rt.run_microtasks()
     {
         let v = cx.jerr(e);
-        rsm_webapi_core::events::report_exception(cx, rt, v)?;
+        sillar_webapi_core::events::report_exception(cx, rt, v)?;
     }
     Ok(())
 }

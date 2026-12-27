@@ -1,11 +1,11 @@
 //! Proteccion de red local de extremo a extremo: el navegador entero, con el renderer real en su
-//! sandbox. Una pagina "publica" (un servidor de 127.0.0.1 que `rsm_net::test_public_port` hace
+//! sandbox. Una pagina "publica" (un servidor de 127.0.0.1 que `sillar_net::test_public_port` hace
 //! pasar por publico) no alcanza un "router" de la red local (otro servidor de 127.0.0.1), ni al
 //! cargarse de la cache ni desde un marco `data:` que crea ella.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -14,21 +14,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -142,8 +142,8 @@ if (!localStorage.getItem('visto')) {{
 </script>"#
     );
     let (port, page_hits) = server(page, "Cache-Control: max-age=600\r\n");
-    rsm_net::test_public_port(port);
-    let dir = std::env::temp_dir().join(format!("rsmium-red-local-{}", std::process::id()));
+    sillar_net::test_public_port(port);
+    let dir = std::env::temp_dir().join(format!("sillar-red-local-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Los plazos solo son topes contra cuelgues de la prueba.
@@ -161,10 +161,10 @@ if (!localStorage.getItem('visto')) {{
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let titles: Vec<String> = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     assert_eq!(page_hits.load(Ordering::SeqCst), 1, "la segunda carga vino de la cache");
     assert_eq!(titles.get(1).map(String::as_str), Some("ataque fetch-bloqueado marco-bloqueado"), "{titles:?}");

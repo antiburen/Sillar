@@ -3,8 +3,8 @@
 use crate::app::tab::Internal;
 use crate::strings as s;
 use crate::ui::Icon;
-use rsm_protocol::{EditCommand, InputEvent, MediaKind, MediaMenuAction, PageId, media_flags};
-use rsm_sys::window::{KeyEvent, vk};
+use sillar_protocol::{EditCommand, InputEvent, MediaKind, MediaMenuAction, PageId, media_flags};
+use sillar_sys::window::{KeyEvent, vk};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingChange {
@@ -16,16 +16,16 @@ pub enum SettingChange {
     /// Guardar tambien lo escrito a medias en formularios (con «continuar donde lo dejaste»).
     FormText(bool),
     AskDownload(bool),
-    /// «Abrir los PDF en RSmium»; si no, se descargan.
+    /// «Abrir los PDF en Sillar»; si no, se descargan.
     OpenPdf(bool),
     Javascript(bool),
     /// Permite el video WebM/VP9, que se decodifica con un aislamiento menor.
     Webm(bool),
     /// «Usar aceleracion por hardware cuando este disponible» (se aplica al reiniciar).
     Gpu(bool),
-    /// Idioma de la interfaz (`rsm_profile::locale::UI_LANGUAGE_*`; se aplica al reiniciar).
+    /// Idioma de la interfaz (`sillar_profile::locale::UI_LANGUAGE_*`; se aplica al reiniciar).
     Language(u32),
-    /// Cookies de terceros (`rsm_host::storage_access::THIRD_PARTY_*`).
+    /// Cookies de terceros (`sillar_host::storage_access::THIRD_PARTY_*`).
     ThirdPartyCookies(u32),
     /// «Borrar los datos de los sitios al cerrar todas las ventanas».
     ClearOnExit(bool),
@@ -60,7 +60,7 @@ pub enum PageAction {
     /// (su clave entre los permisos del perfil).
     RemoveCookieSetting(String),
     /// Anade la regla para el sitio escrito en su campo de los ajustes.
-    AddSiteRule(rsm_net::cookies::SiteRule),
+    AddSiteRule(sillar_net::cookies::SiteRule),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,7 +162,7 @@ pub enum Cmd {
     ToggleThirdPartyCookies,
     /// Pone al sitio de la pestana activa la regla de permitir (`true`) o bloquear sus cookies y
     /// datos, o se la quita si ya la tiene.
-    SiteCookieRule(rsm_net::cookies::SiteRule),
+    SiteCookieRule(sillar_net::cookies::SiteRule),
     OpenPopup,
     Paste,
     /// Fila de la lista de autorrelleno.
@@ -247,7 +247,7 @@ pub fn tab_menu(i: usize, pinned: bool, muted: bool, count: usize, can_reopen: b
 }
 
 /// Lo de un `<video>` o un `<audio>`, en el orden de Chrome.
-fn media_menu(v: &mut Vec<MenuItem>, info: &rsm_protocol::ContextMenuInfo, frame: PageId) {
+fn media_menu(v: &mut Vec<MenuItem>, info: &sillar_protocol::ContextMenuInfo, frame: PageId) {
     let video = info.media == MediaKind::Video;
     let has = |bit: u8| info.media_flags & bit != 0;
     let item = |label, action, on| MenuItem::new(label, "", Cmd::MediaMenu(frame, action)).checked(on);
@@ -266,8 +266,8 @@ fn media_menu(v: &mut Vec<MenuItem>, info: &rsm_protocol::ContextMenuInfo, frame
 }
 
 /// Menu contextual de la pagina segun su contexto.
-pub fn page_menu(info: &rsm_protocol::ContextMenuInfo, frame: PageId, can_back: bool, can_fwd: bool, engine: &str, incognito: bool) -> Vec<MenuItem> {
-    use rsm_protocol::edit_flags as f;
+pub fn page_menu(info: &sillar_protocol::ContextMenuInfo, frame: PageId, can_back: bool, can_fwd: bool, engine: &str, incognito: bool) -> Vec<MenuItem> {
+    use sillar_protocol::edit_flags as f;
     let mut v = Vec::new();
     if let Some(link) = &info.link_url {
         v.push(MenuItem::new(s::OPEN_LINK_TAB, "", Cmd::OpenInNewTab(link.clone(), false)));
@@ -394,21 +394,21 @@ pub fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd> {
 
 /// Con que cache recarga: la forzada (`Reload`) sigue sin preguntar a la cache ni al service
 /// worker; las demas revalidan.
-pub(crate) fn reload_cache(asked: rsm_net::CacheMode) -> rsm_net::CacheMode {
+pub(crate) fn reload_cache(asked: sillar_net::CacheMode) -> sillar_net::CacheMode {
     match asked {
-        rsm_net::CacheMode::Reload => asked,
-        _ => rsm_net::CacheMode::NoCache,
+        sillar_net::CacheMode::Reload => asked,
+        _ => sillar_net::CacheMode::NoCache,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::window::Modifiers;
+    use sillar_sys::window::Modifiers;
 
     #[test]
     fn a_hard_reload_stays_hard() {
-        use rsm_net::CacheMode;
+        use sillar_net::CacheMode;
         assert_eq!(reload_cache(CacheMode::Reload), CacheMode::Reload);
         assert_eq!(reload_cache(CacheMode::Default), CacheMode::NoCache);
     }

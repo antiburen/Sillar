@@ -1,18 +1,18 @@
 //! Miembros sueltos del DOM: `moveBefore`, `getHTML`, `caretPositionFromPoint` /
 //! `caretRangeFromPoint`, `Selection.modify` y los miembros antiguos.
 
-use rsm_dom::{Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore;
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::geometry::dom_rect;
-use rsm_webapi_core::node::{arg_node, is_foreign_node, this_node};
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::range::new_range;
-use rsm_webapi_core::{Granularity, Rect, ScrollBehavior};
+use sillar_dom::{Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore;
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::geometry::dom_rect;
+use sillar_webapi_core::node::{arg_node, is_foreign_node, this_node};
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::range::new_range;
+use sillar_webapi_core::{Granularity, Rect, ScrollBehavior};
 use std::rc::Rc;
 
 /// Raices de sombra que se admiten en `getHTML({shadowRoots})`.
@@ -69,7 +69,7 @@ fn get_html(cx: &Cx, rt: &mut Runtime, node: NodeId, options: Value, interface: 
     chosen.sort_unstable();
     let html = {
         let d = cx.doc();
-        rsm_html::serialize_shadows(&d, node, &|root| {
+        sillar_html::serialize_shadows(&d, node, &|root| {
             chosen.binary_search(&root).is_ok() || serializable && d.shadow_info(root).is_some_and(|i| i.serializable)
         })
     };
@@ -83,7 +83,7 @@ pub(crate) fn element_members(c: Cls) -> Cls {
             "part",
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                rsm_webapi_core::attrs::token_list(cx, rt, n, "part", "partList")
+                sillar_webapi_core::attrs::token_list(cx, rt, n, "part", "partList")
             },
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
@@ -328,7 +328,7 @@ fn body_color(c: Cls, name: &'static str, attribute: &'static str) -> Cls {
 fn xml_declaration(c: Cls) -> Cls {
     let version = |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {
         let n = this_document(cx, rt, call)?;
-        let html = rsm_webapi_core::document::is_html_document(cx, &cx.doc(), n);
+        let html = sillar_webapi_core::document::is_html_document(cx, &cx.doc(), n);
         if html { Ok(Value::NULL) } else { sv(rt, "1.0") }
     };
     let set_version = |cx: &Cx, rt: &mut Runtime, call: &CallInfo| {

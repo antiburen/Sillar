@@ -2,15 +2,15 @@
 //! pedido se aplica antes del siguiente evento de puntero del navegador, con `lostpointercapture` y
 //! `gotpointercapture`, y el motor manda a quien la tiene los eventos del raton.
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, to_i32};
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::input::{TrustedEvent, dispatch_trusted};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, to_i32};
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::input::{TrustedEvent, dispatch_trusted};
 
-use rsm_webapi_core::pointerlock::{CAPTURE_PENDING as PENDING, locked};
+use sillar_webapi_core::pointerlock::{CAPTURE_PENDING as PENDING, locked};
 
 /// El id del raton.
 const MOUSE: i32 = 1;
@@ -69,7 +69,7 @@ fn has_capture(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 }
 
 /// Captura implicita: como en Chrome, un deslizador se queda con el puntero mientras se arrastra.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn capture(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let wrapper = cx.wrap(rt, n)?;
     cx.set_misc(rt, PENDING, wrapper);
@@ -96,7 +96,7 @@ fn fire(cx: &Cx, rt: &mut Runtime, template: &TrustedEvent, kind: &str, target: 
 
 /// Antes de despachar `event` (de puntero): aplica lo pedido, con sus avisos, y devuelve el
 /// elemento que tiene la captura. Con `release` la suelta, que es lo que toca tras `pointerup`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn process(cx: &Cx, rt: &mut Runtime, event: &TrustedEvent, release: bool) -> Res<Option<NodeId>> {
     if let TrustedEvent::Pointer { data, .. } = event {
         cx.set_misc(rt, PRESSED, Value::boolean(data.buttons != 0 && !release));

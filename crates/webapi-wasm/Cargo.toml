@@ -1,15 +1,15 @@
 [package]
-name = "rsm-webapi-wasm"
-description = "API JS de WebAssembly (`WebAssembly.*`) sobre rsm-wasm, como area de la API web"
+name = "sillar-webapi-wasm"
+description = "API JS de WebAssembly (`WebAssembly.*`) sobre sillar-wasm, como area de la API web"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-wasm.workspace = true
-rsm-js.workspace = true
-rsm-webapi-core.workspace = true
+sillar-wasm.workspace = true
+sillar-js.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

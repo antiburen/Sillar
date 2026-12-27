@@ -2,8 +2,8 @@
 //! le pidio y termina. Dos procesos con el mismo perfil se pisarian lo que guardan.
 
 use crate::strings as s;
-use rsm_sys::system::SingleInstance;
-use rsm_sys::window::dialog::{Buttons, message};
+use sillar_sys::system::SingleInstance;
+use sillar_sys::window::dialog::{Buttons, message};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -44,7 +44,7 @@ impl Launch {
     fn encode(&self) -> Vec<u8> {
         let mut out = vec![u8::from(self.incognito)];
         for u in &self.urls {
-            if out.len() + u.len() < rsm_sys::window::MAX_LOOP_MESSAGE {
+            if out.len() + u.len() < sillar_sys::window::MAX_LOOP_MESSAGE {
                 out.extend_from_slice(u.as_bytes());
                 out.push(0);
             }
@@ -80,7 +80,7 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
     loop {
         let held = match SingleInstance::acquire(&name) {
             Ok(Some(guard)) => {
-                while !older.is_empty() && rsm_sys::window::silent_browser_running(older) {
+                while !older.is_empty() && sillar_sys::window::silent_browser_running(older) {
                     if !ask(Ask::CloseOlder) {
                         return Claim::NotOpened;
                     }
@@ -90,7 +90,7 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
             // `PermissionDenied`: lo tiene un proceso con mas privilegios.
             Err(e) if e.kind() != ErrorKind::PermissionDenied => return Claim::Run(None),
             _ if !forward => return Claim::Run(None),
-            _ => rsm_sys::window::send_to_loop(&name, &data, HUNG_AFTER),
+            _ => sillar_sys::window::send_to_loop(&name, &data, HUNG_AFTER),
         };
         let Err(error) = held else { return Claim::Forwarded };
         if Instant::now() >= give_up {
@@ -102,7 +102,7 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
             if !ask(Ask::CloseHung) {
                 return Claim::NotOpened;
             }
-            let closed = std::env::current_exe().and_then(|exe| rsm_sys::window::end_loop_owner(&name, &exe));
+            let closed = std::env::current_exe().and_then(|exe| sillar_sys::window::end_loop_owner(&name, &exe));
             if closed.is_err() {
                 ask(Ask::Busy);
                 return Claim::NotOpened;
@@ -119,7 +119,7 @@ fn name_of(dir: &Path) -> String {
     let full = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     // FNV-1a: ha de dar lo mismo en dos versiones distintas del programa.
     let hash = full.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    format!("rsmium.perfil.{hash:016x}")
+    format!("sillar.perfil.{hash:016x}")
 }
 
 #[cfg(test)]
@@ -136,13 +136,13 @@ mod tests {
         }
         assert_eq!(Launch::decode(&[]), None);
         assert_eq!(Launch::decode(&[0, 0xFF]), None);
-        let long = Launch { incognito: false, urls: vec!["x".repeat(rsm_sys::window::MAX_LOOP_MESSAGE), "y".into()] };
+        let long = Launch { incognito: false, urls: vec!["x".repeat(sillar_sys::window::MAX_LOOP_MESSAGE), "y".into()] };
         assert_eq!(Launch::decode(&long.encode()).unwrap().urls, ["y"]);
     }
 
     #[test]
     fn one_profile_has_one_name_however_it_is_written() {
-        let dir = std::env::temp_dir().join(format!("rsmium-instancia-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-instancia-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("x")).unwrap();
         let name = name_of(&dir);
         assert_eq!(name_of(&dir.join("x").join("..")), name);

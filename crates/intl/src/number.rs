@@ -3,8 +3,8 @@
 use crate::data::Node;
 use crate::pattern::{Part, Piece, join, pieces};
 use crate::plural;
-use rsm_js_base::numconv;
-use rsm_js_base::strings::Str;
+use sillar_js_base::numconv;
+use sillar_js_base::strings::Str;
 use std::cmp::Ordering;
 
 pub const UNITS: [&str; 45] = [

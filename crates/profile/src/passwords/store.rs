@@ -5,11 +5,11 @@
 
 use crate::pending::{self, Backoff, Note, Notes};
 use crate::profile;
-use rsm_protocol::autofill::{FormKind, MAX_VALUE, SubmittedForm};
-use rsm_protocol::wire::{Reader, Wire, Writer};
-use rsm_protocol::wire_struct;
-use rsm_sys::replace::Stored;
-use rsm_url::Origin;
+use sillar_protocol::autofill::{FormKind, MAX_VALUE, SubmittedForm};
+use sillar_protocol::wire::{Reader, Wire, Writer};
+use sillar_protocol::wire_struct;
+use sillar_sys::replace::Stored;
+use sillar_url::Origin;
 use std::path::{Path, PathBuf};
 
 /// Credenciales guardadas como maximo.
@@ -24,7 +24,7 @@ pub const PREF_ADDRESSES: u32 = 2;
 /// Ofrecer lo guardado en incognito (apagado por defecto).
 pub const PREF_INCOGNITO: u32 = 4;
 pub const DEFAULT_PREFS: u32 = PREF_OFFER_SAVE;
-const ENTROPY: &[u8] = b"rsmium-contrasenas-v1";
+const ENTROPY: &[u8] = b"sillar-contrasenas-v1";
 /// Clases de borrado apuntado: una credencial (origen y usuario) y un sitio de «nunca».
 const CREDENTIAL: u8 = 1;
 const NEVER: u8 = 2;
@@ -248,13 +248,13 @@ impl PasswordStore {
         let mut w = Writer::new();
         write_saved(&mut w, &self.entries, &self.never, self.prefs);
         let file = d.join(FILE);
-        let side = rsm_sys::replace::beside(&file);
+        let side = sillar_sys::replace::beside(&file);
         let target = if self.unread.is_some() { &side } else { &file };
         if std::fs::create_dir_all(&d).is_ok() && profile::save_file(target, Some(ENTROPY), &w.buf).is_ok() {
             self.dirty = false;
             if self.unread.is_some() {
                 self.beside = true;
-            } else if !self.blocked && rsm_sys::replace::remove(&side).is_ok() {
+            } else if !self.blocked && sillar_sys::replace::remove(&side).is_ok() {
                 self.beside = false;
             }
         }
@@ -428,7 +428,7 @@ impl PasswordStore {
     /// Lo apartado puede tener lo que se esta borrando.
     fn purge(&self) {
         if let Some(d) = &self.dir {
-            rsm_sys::replace::purge(&d.join(FILE));
+            sillar_sys::replace::purge(&d.join(FILE));
         }
     }
 
@@ -457,12 +457,12 @@ pub fn display_origin(origin: &str) -> String {
 
 fn write_saved(w: &mut Writer, entries: &[Credential], never: &[String], prefs: u32) {
     // Por trozos: las listas del cable tienen un maximo por lista.
-    let chunks: Vec<&[Credential]> = entries.chunks(rsm_protocol::wire::MAX_LIST).collect();
+    let chunks: Vec<&[Credential]> = entries.chunks(sillar_protocol::wire::MAX_LIST).collect();
     w.u32(chunks.len() as u32);
     for c in chunks {
         c.to_vec().put(w);
     }
-    let chunks: Vec<&[String]> = never.chunks(rsm_protocol::wire::MAX_LIST).collect();
+    let chunks: Vec<&[String]> = never.chunks(sillar_protocol::wire::MAX_LIST).collect();
     w.u32(chunks.len() as u32);
     for c in chunks {
         c.to_vec().put(w);
@@ -470,15 +470,15 @@ fn write_saved(w: &mut Writer, entries: &[Credential], never: &[String], prefs: 
     w.u32(prefs);
 }
 
-fn read_saved(r: &mut Reader<'_>) -> Result<Saved, rsm_protocol::DecodeError> {
+fn read_saved(r: &mut Reader<'_>) -> Result<Saved, sillar_protocol::DecodeError> {
     let mut credentials = Vec::new();
     let n = r.u32()? as usize;
-    for _ in 0..n.min(MAX_CREDENTIALS / rsm_protocol::wire::MAX_LIST + 1) {
+    for _ in 0..n.min(MAX_CREDENTIALS / sillar_protocol::wire::MAX_LIST + 1) {
         credentials.append(&mut Vec::<Credential>::get(r)?);
     }
     let mut never = Vec::new();
     let n = r.u32()? as usize;
-    for _ in 0..n.min(MAX_NEVER / rsm_protocol::wire::MAX_LIST + 1) {
+    for _ in 0..n.min(MAX_NEVER / sillar_protocol::wire::MAX_LIST + 1) {
         never.append(&mut Vec::<String>::get(r)?);
     }
     let prefs = r.u32()?;
@@ -489,7 +489,7 @@ fn read_saved(r: &mut Reader<'_>) -> Result<Saved, rsm_protocol::DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_url::Url;
+    use sillar_url::Url;
 
     fn origin(u: &str) -> Origin {
         Url::parse(u).unwrap().origin()
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn sin_poder_leer_no_se_pisa_y_se_reintenta() {
         use std::os::windows::fs::OpenOptionsExt;
-        let d = std::env::temp_dir().join(format!("rsm-contrasenas-tomado-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-contrasenas-tomado-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
         s.upsert(&origin("https://example.org/"), "ana", "uno");
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn lo_quitado_sin_leer_no_vuelve() {
         use std::os::windows::fs::OpenOptionsExt;
-        let d = std::env::temp_dir().join(format!("rsm-contrasenas-quitada-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-contrasenas-quitada-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
         s.upsert(&origin("https://example.org/"), "ana", "uno");
@@ -611,7 +611,7 @@ mod tests {
     fn borrar_todo_que_no_se_deja_se_cumple_despues() {
         use std::os::windows::fs::OpenOptionsExt;
         for reinicia in [false, true] {
-            let d = std::env::temp_dir().join(format!("rsm-contrasenas-borrar-{reinicia}-{}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("sillar-contrasenas-borrar-{reinicia}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             let mut s = PasswordStore::open(Some(&d));
             s.upsert(&origin("https://example.org/"), "ana", "uno");
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn encrypted_on_disk() {
-        let d = std::env::temp_dir().join(format!("rsm-contrasenas-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-contrasenas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
         s.upsert(&origin("https://example.org/"), "ana", "SECRETO-123");

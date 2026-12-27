@@ -1,7 +1,7 @@
 use super::*;
 
 fn setup(html: &str) -> (Document, Forms) {
-    let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+    let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
     let mut f = Forms::default();
     for n in doc.descendants(doc.root()) {
         f.register(&doc, n);
@@ -138,7 +138,7 @@ fn oversized_values_are_dropped_and_the_rest_kept() {
 
 /// Como `setup`, con los controles de los arboles en sombra.
 fn setup_shadow(html: &str) -> (Document, Forms) {
-    let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+    let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
     let mut f = Forms::default();
     for n in doc.shadow_including_inclusive_descendants(doc.root()) {
         f.register(&doc, n);

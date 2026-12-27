@@ -6,9 +6,9 @@ mod common;
 
 use common::enc::{Enc, ID0, Kind, hex};
 use common::{PdfWriter, simple_pdf};
-use rsm_pdf::{Document, Error, Limits, Object, Ref};
+use sillar_pdf::{Document, Error, Limits, Object, Ref};
 
-fn contents(doc: &Document, page: &rsm_pdf::Page) -> Vec<u8> {
+fn contents(doc: &Document, page: &sillar_pdf::Page) -> Vec<u8> {
     let c = doc.resolve(page.dict.get("Contents").unwrap()).unwrap();
     doc.stream_bytes(c.as_stream().unwrap()).unwrap()
 }
@@ -36,7 +36,7 @@ fn xref_streams_object_streams_and_inheritance() {
             (4, "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /MediaBox [10 10 0 0] /Rotate -90 >>"),
         ],
     );
-    w.stream(5, "/Filter /FlateDecode", &rsm_codec::deflate::zlib_compress(b"0 0 m 10 10 l S"));
+    w.stream(5, "/Filter /FlateDecode", &sillar_codec::deflate::zlib_compress(b"0 0 m 10 10 l S"));
     let pdf = w.finish_xref_stream(11, &[(2, 10, 0), (3, 10, 1), (4, 10, 2)], "/Root 1 0 R");
     let doc = Document::open(pdf, Limits::default()).unwrap();
     assert!(!doc.was_repaired());
@@ -52,7 +52,7 @@ fn xref_streams_object_streams_and_inheritance() {
 #[test]
 fn incremental_update_wins_over_the_original() {
     let base = simple_pdf(1);
-    let prev = rsm_pdf::xref::startxref(&base).unwrap();
+    let prev = sillar_pdf::xref::startxref(&base).unwrap();
     let mut pdf = base.clone();
     // Actualizacion: el objeto 4 (contenido de la pagina) cambia.
     let off = pdf.len();
@@ -128,7 +128,7 @@ fn limits_stop_hostile_documents() {
     w.obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
     w.obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
     w.obj(3, "<< /Type /Page /Contents 4 0 R >>");
-    w.stream(4, "/Filter /FlateDecode", &rsm_codec::deflate::zlib_compress(&vec![b' '; 4 << 20]));
+    w.stream(4, "/Filter /FlateDecode", &sillar_codec::deflate::zlib_compress(&vec![b' '; 4 << 20]));
     let pdf = w.finish("/Root 1 0 R");
     let l = Limits { max_stream_bytes: 1 << 20, ..Limits::default() };
     let doc = Document::open(pdf, l).unwrap();

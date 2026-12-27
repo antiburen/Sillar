@@ -3,7 +3,7 @@
 
 use std::arch::x86_64::*;
 
-use rsm_arch::simd::{chunk, chunk_mut, load64};
+use sillar_arch::simd::{chunk, chunk_mut, load64};
 
 /// `(x * k) >> 16` en cuatro carriles de 32 bits que llevan valores de 16.
 macro_rules! scaled {
@@ -35,7 +35,7 @@ macro_rules! transpose {
     }};
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Suma en `dst[base..]` la transformada de `c`.
     pub(crate) fn idct_add(Ssse3; c: &[i16; 16], dst: &mut [u8], stride: usize, base: usize) {
         let zero = _mm_setzero_si128();
@@ -67,7 +67,7 @@ rsm_arch::simd_fn! {
     }
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Suma `dc` a los 4x4 pixeles de `dst[base..]`, recortando.
     pub(crate) fn dc_add(Ssse3; dc: i32, dst: &mut [u8], stride: usize, base: usize) {
         // Con 255 de mas o de menos ya se recorta todo.

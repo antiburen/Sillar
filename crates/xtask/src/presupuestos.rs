@@ -1,6 +1,6 @@
 //! Presupuestos de binario y de RAM (`pruebas/presupuestos.txt`): maximos que no se pueden pasar.
 //!
-//! - `binario rsmium.exe <bytes>`: tamano del ejecutable de release.
+//! - `binario sillar.exe <bytes>`: tamano del ejecutable de release.
 //! - `binario-crate <crate> <bytes>`: lo que aporta cada crate, segun el mapa del enlazador (`/MAP` de
 //!   link.exe). Es aproximado: lo que LTO integra en otro crate cuenta para ese otro.
 //! - `ram navegador-<pagina> <KiB>` y `ram renderers-<pagina> <KiB>`: memoria privada medida con el modo
@@ -85,7 +85,7 @@ pub fn crate_de_simbolo(s: &str, conocidos: &[String]) -> Option<String> {
     primero.map(|(_, c)| c.replace('_', "-"))
 }
 
-/// `rsm_js-1a2b.rsm_js.3c4d-cgu.0.rcgu.o` o `librsm_js-1a2b.rlib:...` -> `rsm-js`.
+/// `sillar_js-1a2b.sillar_js.3c4d-cgu.0.rcgu.o` o `libsillar_js-1a2b.rlib:...` -> `sillar-js`.
 pub fn crate_de_objeto(o: &str) -> String {
     let o = o.split(':').next().unwrap_or(o);
     let o = o.strip_prefix("lib").filter(|_| o.contains(".rlib")).unwrap_or(o);
@@ -205,16 +205,16 @@ fn dir_release(raiz: &Path) -> PathBuf {
 pub fn medir_binario(raiz: &Path, medidas: &mut Tabla) -> Result<(), String> {
     let datos = proceso::datos_locales(raiz);
     let _ = std::fs::create_dir_all(&datos);
-    let mapa = datos.join("rsmium.map");
+    let mapa = datos.join("sillar.map");
     let mut c = proceso::cargo(raiz);
     // Solo el ejecutable final recibe la opcion: las dependencias no se recompilan.
-    c.args(["rustc", "--release", "--locked", "-p", "rsmium", "--bin", "rsmium", "--"]).arg(format!("-Clink-arg=/MAP:{}", mapa.display()));
-    if !proceso::ejecutar("compilar rsmium en release con mapa", &mut c).0 {
+    c.args(["rustc", "--release", "--locked", "-p", "sillar", "--bin", "sillar", "--"]).arg(format!("-Clink-arg=/MAP:{}", mapa.display()));
+    if !proceso::ejecutar("compilar sillar en release con mapa", &mut c).0 {
         return Err("no compila en release".into());
     }
-    let exe = dir_release(raiz).join("rsmium.exe");
+    let exe = dir_release(raiz).join("sillar.exe");
     let tam = std::fs::metadata(&exe).map_err(|e| format!("{}: {e}", exe.display()))?.len();
-    medidas.insert(("binario".into(), "rsmium.exe".into()), tam);
+    medidas.insert(("binario".into(), "sillar.exe".into()), tam);
     let texto = std::fs::read(&mapa).map(|b| String::from_utf8_lossy(&b).into_owned()).map_err(|e| format!("mapa: {e}"))?;
     let g = crate::grafo::Grafo::leer(raiz)?;
     let mut conocidos: Vec<String> = g.crates.keys().map(|c| c.replace('-', "_")).collect();
@@ -229,7 +229,7 @@ pub fn medir_binario(raiz: &Path, medidas: &mut Tabla) -> Result<(), String> {
 
 /// Abre el navegador de release en cada pagina de referencia y lee su memoria.
 pub fn medir_ram(raiz: &Path, medidas: &mut Tabla) -> Result<(), String> {
-    let exe = dir_release(raiz).join("rsmium.exe");
+    let exe = dir_release(raiz).join("sillar.exe");
     if !exe.is_file() {
         return Err("falta el ejecutable de release (se compila en la medida del binario)".into());
     }
@@ -288,7 +288,7 @@ pub fn ejecutar(raiz: &Path, solo: Option<&str>, salida: Option<&str>) -> bool {
     };
     let mut medidas = Tabla::new();
     let mut ok = true;
-    let falta_exe = !dir_release(raiz).join("rsmium.exe").is_file();
+    let falta_exe = !dir_release(raiz).join("sillar.exe").is_file();
     if (solo.is_none_or(|s| s == "binario") || (solo == Some("ram") && falta_exe))
         && let Err(e) = medir_binario(raiz, &mut medidas)
     {
@@ -316,7 +316,7 @@ pub fn ejecutar(raiz: &Path, solo: Option<&str>, salida: Option<&str>) -> bool {
 mod pruebas {
     use super::*;
 
-    const MAPA: &str = " rsmium
+    const MAPA: &str = " sillar
 
  Timestamp is 00000000
 
@@ -328,34 +328,34 @@ mod pruebas {
   Address         Publics by Value              Rva+Base               Lib:Object
 
  0000:00000000       ___safe_se_handler_table   0000000000000000     <absolute>
- 0001:00000000       _ZN6rsm_js3run              0000000140001000 f   rsm_js-1a2b.rsm_js.3c4d-cgu.0.rcgu.o
- 0001:00000100       _ZN6rsm_js4otra             0000000140001100 f   rsm_js-1a2b.rsm_js.3c4d-cgu.1.rcgu.o
+ 0001:00000000       _ZN9sillar_js3run              0000000140001000 f   sillar_js-1a2b.sillar_js.3c4d-cgu.0.rcgu.o
+ 0001:00000100       _ZN9sillar_js4otra             0000000140001100 f   sillar_js-1a2b.sillar_js.3c4d-cgu.1.rcgu.o
  0001:00000300       _ZN3std2io                  0000000140001300 f   std-9f.std.aa-cgu.0.rcgu.o
  0001:00000400       memcpy                      0000000140001400 f   LIBVCRUNTIME:memcpy.obj
- 0002:00000000       _ZN7rsm_css5DATOS           0000000140101000     librsm_css-77.rlib:rsm_css-77.rsm_css.x-cgu.0.rcgu.o
- 0002:00000040       fin                         0000000140101040     rsmium-1.rsmium.y-cgu.0.rcgu.o
+ 0002:00000000       _ZN10sillar_css5DATOS           0000000140101000     libsillar_css-77.rlib:sillar_css-77.sillar_css.x-cgu.0.rcgu.o
+ 0002:00000040       fin                         0000000140101040     sillar-1.sillar.y-cgu.0.rcgu.o
 ";
 
     #[test]
     fn mapa_del_enlazador() {
         let m = leer_mapa(MAPA, &[]);
-        assert_eq!(m.get("rsm-js"), Some(&0x300));
+        assert_eq!(m.get("sillar-js"), Some(&0x300));
         assert_eq!(m.get("std"), Some(&0x100));
-        assert_eq!(m.get("rsm-css"), Some(&0x40));
-        assert!(!m.contains_key("rsmium"), "el ultimo de cada seccion no tiene tamano conocido");
+        assert_eq!(m.get("sillar-css"), Some(&0x40));
+        assert!(!m.contains_key("sillar"), "el ultimo de cada seccion no tiene tamano conocido");
         assert_eq!(crate_de_objeto("LIBVCRUNTIME:memcpy.obj"), "LIBVCRUNTIME");
         assert_eq!(crate_de_objeto("<absolute>"), "otros");
     }
 
     #[test]
     fn crate_por_simbolo() {
-        let k: Vec<String> = ["rsm_engine", "rsm_webapi", "core", "alloc", "rsmium"].map(String::from).to_vec();
-        let s1 = "_RINvMsk_NtCsgnJKlIo1UCU_5alloc2rcINtB6_2RcSfE19allocate_for_layoutECs6Q2jeMFCLHv_10rsm_engine";
-        assert_eq!(crate_de_simbolo(s1, &k).as_deref(), Some("rsm-engine"));
+        let k: Vec<String> = ["sillar_engine", "sillar_webapi", "core", "alloc", "sillar"].map(String::from).to_vec();
+        let s1 = "_RINvMsk_NtCsgnJKlIo1UCU_5alloc2rcINtB6_2RcSfE19allocate_for_layoutECs6Q2jeMFCLHv_13sillar_engine";
+        assert_eq!(crate_de_simbolo(s1, &k).as_deref(), Some("sillar-engine"));
         let s2 = "_RNvXs6_NtNtCs5tl1yFn7Ubu_4core3net7ip_addrNtB5_8Ipv4AddrNtNtB9_3fmt7Display3fmt";
         assert_eq!(crate_de_simbolo(s2, &k).as_deref(), Some("core"));
         assert_eq!(crate_de_simbolo("anon.781ef.771", &k), None);
-        assert_eq!(crate_de_simbolo("_ZN6rsm_js3run", &k), None);
+        assert_eq!(crate_de_simbolo("_ZN9sillar_js3run", &k), None);
     }
 
     #[test]
@@ -367,20 +367,20 @@ mod pruebas {
 
     #[test]
     fn maximos() {
-        let m = minimos::leer("binario rsmium.exe 1000\nram navegador-texto 100\nram renderers-texto 100\n").unwrap();
-        let v = minimos::leer("binario rsmium.exe 1001\nram navegador-texto 50\nram renderers-texto 95\nbinario-crate rsm-js 10\n").unwrap();
+        let m = minimos::leer("binario sillar.exe 1000\nram navegador-texto 100\nram renderers-texto 100\n").unwrap();
+        let v = minimos::leer("binario sillar.exe 1001\nram navegador-texto 50\nram renderers-texto 95\nbinario-crate sillar-js 10\n").unwrap();
         let c = comparar(&m, &v);
         assert_eq!(c.pasan.len(), 1);
         assert_eq!(c.sobran.len(), 1);
         assert_eq!(c.sin_presupuesto.len(), 1);
         let s = c.informe();
-        assert!(s.contains("SE PASA   binario rsmium.exe: 1001 > presupuesto 1000"), "{s}");
+        assert!(s.contains("SE PASA   binario sillar.exe: 1001 > presupuesto 1000"), "{s}");
         assert!(s.contains("conviene bajar el presupuesto: `ram navegador-texto 55`"), "{s}");
     }
 
     #[test]
     fn servidor_local_solo_sirve_su_carpeta() {
-        let d = std::env::temp_dir().join(format!("rsm-paginas-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-paginas-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("a.html"), "<p>hola</p>").unwrap();
         let puerto = servir(d.clone()).unwrap();

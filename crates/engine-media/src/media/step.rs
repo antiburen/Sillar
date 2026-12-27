@@ -1,10 +1,10 @@
 //! Lo que llega del reproductor y el paso periodico de cada elemento.
 
 use super::{CONTROLS_IDLE, MediaUpdate, Medias, Mem, Order};
-use rsm_dom::{Document, NodeId};
-use rsm_media::element::{Command, Update};
-use rsm_media::shared::{Control, FrameLayout, FrameReader};
-use rsm_url::Url;
+use sillar_dom::{Document, NodeId};
+use sillar_media::element::{Command, Update};
+use sillar_media::shared::{Control, FrameLayout, FrameReader};
+use sillar_url::Url;
 use std::time::{Duration, Instant};
 
 /// Lo que el motor sabe de un elemento en un paso de [`Medias::tick_node`].
@@ -13,7 +13,7 @@ pub struct Look {
     /// Esta a pantalla completa.
     pub full: bool,
     /// Su caja, en px CSS desde la esquina de la ventana.
-    pub rect: Option<rsm_layout::Rect>,
+    pub rect: Option<sillar_layout::Rect>,
     /// Ventana de su documento y la de la pestana (la misma salvo en un marco).
     pub view: (f32, f32),
     pub top: (f32, f32),
@@ -33,14 +33,14 @@ impl Look {
     /// Dentro de la ventana o cerca.
     fn near(&self) -> bool {
         let (vw, vh) = self.view;
-        let close = |r: rsm_layout::Rect| r.w > 0.0 && r.h > 0.0 && r.x < vw + MARGIN && r.right() > -MARGIN && r.y < vh + MARGIN && r.bottom() > -MARGIN;
+        let close = |r: sillar_layout::Rect| r.w > 0.0 && r.h > 0.0 && r.x < vw + MARGIN && r.right() > -MARGIN && r.y < vh + MARGIN && r.bottom() > -MARGIN;
         self.full || self.rect.is_some_and(close)
     }
 
     /// Lo bastante grande y a la vista para ser lo que se esta mirando.
     fn prominent(&self) -> bool {
         let ((vw, vh), (tw, th)) = (self.view, self.top);
-        let big = |r: rsm_layout::Rect| {
+        let big = |r: sillar_layout::Rect| {
             let seen = (r.right().min(vw) - r.x.max(0.0)).max(0.0) * (r.bottom().min(vh) - r.y.max(0.0)).max(0.0);
             seen >= SEEN_PART * r.w * r.h && r.w * r.h > SCREEN_PART * tw * th
         };

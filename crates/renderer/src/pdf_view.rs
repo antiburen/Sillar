@@ -1,8 +1,8 @@
 //! Visor de PDF: el motor de una pagina cuyo documento es un PDF.
 //!
 //! Solo corre en un proceso del visor (el navegador lo asigna con su propia clave, origen
-//! opaco y sin scripts: ver `SiteKey::for_pdf` en `rsm-host`). Junta los bytes del documento,
-//! lo abre con `rsm-pdf` al terminar y pinta las paginas visibles a mapas de bits que guarda
+//! opaco y sin scripts: ver `SiteKey::for_pdf` en `sillar-host`). Junta los bytes del documento,
+//! lo abre con `sillar-pdf` al terminar y pinta las paginas visibles a mapas de bits que guarda
 //! en una cache con tope de memoria; cada fotograma es una lista fija con la barra de
 //! herramientas, el fondo gris y esas imagenes. Las paginas se pintan de una en una en `tick`,
 //! para que la entrada siga respondiendo mientras tanto.
@@ -13,12 +13,12 @@
 
 use crate::renderer::engine::{EngineHost, EngineInit, PageEngine};
 use crate::strings as s;
-use rsm_engine::{Commit, compose::Frame};
-use rsm_gfx::{Builder, Color, IRect, Image, ImageQuality, Point, Rect as GRect};
-use rsm_pdf::{Document, FontSource, Limits};
-use rsm_protocol::{ConsoleLevel, Cursor, DocumentId, InputEvent, LoadState, MouseButton, NetErrorCode, ResponseHead};
-use rsm_sys::window::vk;
-use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
+use sillar_engine::{Commit, compose::Frame};
+use sillar_gfx::{Builder, Color, IRect, Image, ImageQuality, Point, Rect as GRect};
+use sillar_pdf::{Document, FontSource, Limits};
+use sillar_protocol::{ConsoleLevel, Cursor, DocumentId, InputEvent, LoadState, MouseButton, NetErrorCode, ResponseHead};
+use sillar_sys::window::vk;
+use sillar_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -57,7 +57,7 @@ pub fn create(init: EngineInit) -> Box<dyn PageEngine> {
 struct SystemFonts(Arc<FontDb>);
 
 impl FontSource for SystemFonts {
-    fn font(&self, family: &str, bold: bool, italic: bool) -> Option<rsm_text::Font> {
+    fn font(&self, family: &str, bold: bool, italic: bool) -> Option<sillar_text::Font> {
         let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
         let q = FontQuery { weight: if bold { 700.0 } else { 400.0 }, style, ..Default::default() };
         let face = self.0.match_family(family, &q)?;
@@ -89,7 +89,7 @@ struct Cached {
 pub struct PdfView {
     fonts: Arc<FontDb>,
     shaper: TextShaper,
-    raster: rsm_gfx::Renderer,
+    raster: sillar_gfx::Renderer,
     waker: Arc<dyn Fn() + Send + Sync>,
     width: u32,
     height: u32,
@@ -103,7 +103,7 @@ pub struct PdfView {
     too_big: bool,
     state: State,
     doc: Option<Document>,
-    pages: Vec<rsm_pdf::Page>,
+    pages: Vec<sillar_pdf::Page>,
     /// Tamano de cada pagina en puntos, ya girada.
     sizes: Vec<(f64, f64)>,
     cache: HashMap<usize, Cached>,
@@ -121,7 +121,7 @@ impl PdfView {
         PdfView {
             shaper: TextShaper::new(init.fonts.clone(), 1 << 20),
             fonts: init.fonts,
-            raster: rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20),
+            raster: sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20),
             waker: init.waker,
             width: init.width,
             height: init.height,
@@ -352,7 +352,7 @@ impl PdfView {
                 self.view_zoom = Some(z);
             }
             Ok(_) => self.state = State::Failed(format!("{}: sin paginas", s::PDF_FAILED)),
-            Err(rsm_pdf::Error::Password) => self.state = State::Failed(s::PDF_PASSWORD.into()),
+            Err(sillar_pdf::Error::Password) => self.state = State::Failed(s::PDF_PASSWORD.into()),
             Err(e) => {
                 host.console(ConsoleLevel::Error, &format!("PDF: {e}"), &self.url, 0);
                 self.state = State::Failed(format!("{}: {e}", s::PDF_FAILED));
@@ -474,7 +474,7 @@ fn ui_style(size: f32) -> TextStyle {
 
 /// Nombre legible de un segmento de URL: decodificado y sin caracteres de control.
 fn percent_decode(s: &str) -> String {
-    rsm_url::percent::percent_decode_str(s).chars().filter(|c| !c.is_control()).collect()
+    sillar_url::percent::percent_decode_str(s).chars().filter(|c| !c.is_control()).collect()
 }
 
 impl PageEngine for PdfView {
@@ -660,7 +660,7 @@ mod tests {
     }
 
     use crate::renderer::PageCtx;
-    use rsm_protocol::{Modifiers, ResponseKind, ToBrowser};
+    use sillar_protocol::{Modifiers, ResponseKind, ToBrowser};
 
     /// PDF de `n` paginas de 200 x 200 puntos, cada una con un cuadrado rojo.
     fn pdf(n: usize) -> Vec<u8> {
@@ -688,7 +688,7 @@ mod tests {
     }
 
     fn view(width: u32, height: u32) -> (PdfView, PageCtx) {
-        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(rsm_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
+        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(sillar_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
         let v = PdfView::new(EngineInit {
             page: 1,
             fonts: fonts.clone(),
@@ -698,7 +698,7 @@ mod tests {
             zoom: 1.0,
             visible: true,
             background: false,
-            scheme: rsm_protocol::ColorScheme::Light,
+            scheme: sillar_protocol::ColorScheme::Light,
             waker: Arc::new(|| {}),
             environment: Arc::default(),
             wire: None,

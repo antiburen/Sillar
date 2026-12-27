@@ -1,5 +1,5 @@
 [package]
-name = "rsm-svg"
+name = "sillar-svg"
 description = "SVG a ordenes de dibujo: formas, texto, geometria y lo que hay bajo un punto"
 version.workspace = true
 edition.workspace = true
@@ -7,14 +7,14 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-gfx.workspace = true
-rsm-html.workspace = true
-rsm-image.workspace = true
-rsm-layout.workspace = true
-rsm-text.workspace = true
-rsm-url.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-gfx.workspace = true
+sillar-html.workspace = true
+sillar-image.workspace = true
+sillar-layout.workspace = true
+sillar-text.workspace = true
+sillar-url.workspace = true
 
 [lints]
 workspace = true

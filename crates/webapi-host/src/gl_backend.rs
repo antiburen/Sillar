@@ -1,7 +1,7 @@
 //! Lo que el contexto WebGL pide al integrador: formato de los pixeles leidos y el ejecutor de
 //! ordenes en el proceso de GPU ([`WebGlBackend`], y [`RemoteGl`] por mensajes).
 
-use rsm_webgl::gl::{self as gl, remote};
+use sillar_webgl::gl::{self as gl, remote};
 
 /// Formato de los pixeles leidos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ pub trait WebGlBackend {
 }
 
 /// [`WebGlBackend`] que habla con un contexto del proceso de GPU por mensajes
-/// (`ToGpu::GlCommands` / `FromGpu::GlReply`, formato de `rsm_webgl::gl::remote`). `send` entrega
+/// (`ToGpu::GlCommands` / `FromGpu::GlReply`, formato de `sillar_webgl::gl::remote`). `send` entrega
 /// un mensaje y espera la respuesta; `None` si el canal se cerro.
 pub struct RemoteGl {
     send: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>,

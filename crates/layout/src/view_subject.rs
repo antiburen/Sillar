@@ -6,7 +6,7 @@ use crate::fragment::frag_flag;
 use crate::geom::Rect;
 use crate::query::Sticky;
 use crate::tree::NONE;
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
 /// Una caja vista desde su contenedor de desplazamiento, en coordenadas del borde de este y sin
 /// desplazamiento, transformaciones ni `sticky` (lo `relative` si cuenta).

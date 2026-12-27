@@ -1,5 +1,5 @@
 //! Servidor local con formularios para probar el gestor de contrasenas extremo a extremo.
-//! Uso: `cargo run -p rsmium --example formulario_prueba -- <puerto> <segundos>`: escucha solo en
+//! Uso: `cargo run -p sillar --example formulario_prueba -- <puerto> <segundos>`: escucha solo en
 //! 127.0.0.1 y termina a los `segundos`.
 //! Rutas: `/login` (usuario y contrasena), `/entrar` (respuesta del envio: el titulo dice que
 //! llego, sin mostrar la contrasena), `/registro` (contrasena nueva con confirmacion), `/cambio`,

@@ -1,8 +1,8 @@
 //! «Guardar como PDF»: el papel, y el archivo en trozos hacia el navegador segun se escribe.
 
 use super::dialogs;
-use rsm_engine::{PageBox, PrintError, PrintSetup, PrintedPage};
-use rsm_protocol::{Bytes, PageId, ToBrowser};
+use sillar_engine::{PageBox, PrintError, PrintSetup, PrintedPage};
+use sillar_protocol::{Bytes, PageId, ToBrowser};
 use std::io::{BufWriter, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,13 +25,13 @@ pub(crate) fn send(page: PageId, pages: Option<Result<Vec<PrintedPage>, PrintErr
     dialogs::send(&ToBrowser::PrintEnd { page, ok });
 }
 
-fn write(page: PageId, pages: &[PrintedPage], title: &str) -> Result<(), rsm_print::Error> {
+fn write(page: PageId, pages: &[PrintedPage], title: &str) -> Result<(), sillar_print::Error> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-    let t = rsm_sys::time::CivilTime::from_ms(now);
+    let t = sillar_sys::time::CivilTime::from_ms(now);
     // En UTC: la zona del usuario no sale en el archivo.
-    let created = rsm_print::Date { year: t.year as u16, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second };
-    let settings = rsm_print::Settings { title: title.into(), created: Some(created), ..Default::default() };
-    let mut writer = rsm_print::Writer::new(BufWriter::with_capacity(CHUNK, Chunks(page)), &settings)?;
+    let created = sillar_print::Date { year: t.year as u16, month: t.month, day: t.day, hour: t.hour, minute: t.minute, second: t.second };
+    let settings = sillar_print::Settings { title: title.into(), created: Some(created), ..Default::default() };
+    let mut writer = sillar_print::Writer::new(BufWriter::with_capacity(CHUNK, Chunks(page)), &settings)?;
     for p in pages {
         writer.page(p, &[], &mut || false)?;
     }

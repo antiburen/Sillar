@@ -1,11 +1,11 @@
-# rsm-parked
+# sillar-parked
 
 The opaque responses the browser keeps. A renderer gets their head and a number; the body stays here, to be given as
-the answer of a service worker or stored in Cache Storage (`rsm_cache::Bodies`), never read by the page.
+the answer of a service worker or stored in Cache Storage (`sillar_cache::Bodies`), never read by the page.
 
 ## Allowed dependencies
-`rsm-net` (responses and body feeds), `rsm-cache` (`Bodies`, `site_of`, `PADDING_RANGE`), `rsm-idb` (`Client`,
-`OriginKey`), `rsm-sys` (randomness, HMAC, AES-GCM and scratch files), `rsm-url`, `rsm-protocol`
+`sillar-net` (responses and body feeds), `sillar-cache` (`Bodies`, `site_of`, `PADDING_RANGE`), `sillar-idb` (`Client`,
+`OriginKey`), `sillar-sys` (randomness, HMAC, AES-GCM and scratch files), `sillar-url`, `sillar-protocol`
 (`pruebas/capas.txt`). Used by the broker only.
 
 ## Public interface
@@ -22,7 +22,7 @@ the answer of a service worker or stored in Cache Storage (`rsm_cache::Bodies`),
   held while reading or writing, and a thread of the store sends to readers and closes files.
 
 ## How to test
-`cargo test -p rsm-parked` (no processes: budgets, eviction, readers, scratch files and a stalled disk).
+`cargo test -p sillar-parked` (no processes: budgets, eviction, readers, scratch files and a stalled disk).
 
 ## Key files
 `src/lib.rs` (the list and its budget), `src/body.rs` (one response, its readers and the thread).

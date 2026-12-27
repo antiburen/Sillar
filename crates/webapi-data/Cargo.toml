@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-data"
+name = "sillar-webapi-data"
 description = "Blob, File, FileReader, URL, FormData, TextDecoder y Storage para los scripts"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js.workspace = true
-rsm-html.workspace = true
-rsm-url.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-js.workspace = true
+sillar-html.workspace = true
+sillar-url.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

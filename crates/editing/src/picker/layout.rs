@@ -2,8 +2,8 @@
 //! igual para pintarlo y para saber que hay bajo el raton.
 
 use super::{Cell, Model, State, Stop};
-use rsm_formvalue::MomentType;
-use rsm_layout::Rect;
+use sillar_formvalue::MomentType;
+use sillar_layout::Rect;
 
 const PAD: f32 = 8.0;
 const HEAD: f32 = 28.0;

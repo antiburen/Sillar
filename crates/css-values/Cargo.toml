@@ -1,5 +1,5 @@
 [package]
-name = "rsm-css-values"
+name = "sillar-css-values"
 description = "Valores, propiedades, abreviaturas, declaraciones y consultas de medios de CSS"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css-syntax.workspace = true
+sillar-css-syntax.workspace = true
 
 [lints]
 workspace = true

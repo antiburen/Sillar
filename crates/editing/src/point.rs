@@ -1,12 +1,12 @@
 //! Puntos frontera del DOM, que son los de la seleccion que ven los scripts: un nodo y un
 //! desplazamiento (unidades UTF-16 en un texto, numero de hijo en lo demas). Y su orden.
 
-use rsm_dom::{Document, NodeId};
-use rsm_layout::TextPosition;
+use sillar_dom::{Document, NodeId};
+use sillar_layout::TextPosition;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Point {
     pub node: NodeId,
     pub offset: u32,
@@ -51,7 +51,7 @@ impl Point {
 }
 
 /// Byte del texto que corresponde a `units` unidades UTF-16 (en limite de caracter).
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn byte_of(t: &str, units: u32) -> usize {
     let mut seen = 0;
     for (i, c) in t.char_indices() {
@@ -64,7 +64,7 @@ pub fn byte_of(t: &str, units: u32) -> usize {
 }
 
 /// Longitud de un nodo para sus puntos.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn length(doc: &Document, n: NodeId) -> u32 {
     match doc.get(n).and_then(|x| x.as_text()) {
         Some(t) => t.chars().map(|c| c.len_utf16() as u32).sum(),
@@ -73,7 +73,7 @@ pub fn length(doc: &Document, n: NodeId) -> u32 {
 }
 
 /// Numero de hijo de `n` en su padre.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn index_of(doc: &Document, n: NodeId) -> u32 {
     let mut i = 0;
     let mut cur = doc.get(n).and_then(|x| x.prev_sibling());
@@ -97,7 +97,7 @@ fn path(doc: &Document, p: Point) -> Vec<u32> {
 }
 
 /// Orden de dos puntos del mismo arbol.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn compare(doc: &Document, a: Point, b: Point) -> Ordering {
     if a.node == b.node {
         return a.offset.cmp(&b.offset);
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn orders_points_and_converts_utf16() {
-        let doc = rsm_html::parse_document("<div>a\u{1F600}b<i>cd</i>e</div>", rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document("<div>a\u{1F600}b<i>cd</i>e</div>", sillar_html::ParserOptions::default());
         let text = |s: &str| doc.descendants(doc.root()).find(|n| doc.get(*n).and_then(|x| x.as_text()) == Some(s)).unwrap();
         let (a, cd, e) = (text("a\u{1F600}b"), text("cd"), text("e"));
         assert_eq!(Point::text(&doc, a, 5).offset, 3);

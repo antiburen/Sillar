@@ -5,21 +5,21 @@
 //! se instala la primera vez que se toca uno de sus nombres. Lo compartido entre documentos (los
 //! canales abiertos, los locks y sus colas) vive en el proceso navegador, que fija el ambito de
 //! cada documento (su origen y la particion de `localStorage`): aqui solo se le mandan ordenes
-//! ([`rsm_webapi_host::host::Host::coord_send`]) y se atienden sus novedades ([`receive`]), de una
+//! ([`sillar_webapi_host::host::Host::coord_send`]) y se atienden sus novedades ([`receive`]), de una
 //! en una en tareas, con un punto de control de microtareas entre cada una.
 //!
 //! En un worker, las ordenes suben a la ventana que lo creo, que las reenvia con el numero del
 //! worker; las novedades bajan por el mismo camino.
 //!
-//! Interno de rsm-webapi: la fachada lo engancha y lo registra.
+//! Interno de sillar-webapi: la fachada lo engancha y lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::{array, call, get, sv};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_host::host::{CoordEvent, CoordOp, LockEntry};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::{array, call, get, sv};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_host::host::{CoordEvent, CoordOp, LockEntry};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -29,7 +29,7 @@ pub const MAX_NAME: usize = 1024;
 /// oyen nada.
 pub const MAX_CHANNELS: u32 = 1000;
 /// Bytes de un mensaje ya serializado: el mismo tope que `postMessage` entre ventanas.
-pub const MAX_MESSAGE: usize = rsm_webapi_core::limits::MAX_WINDOW_MESSAGE;
+pub const MAX_MESSAGE: usize = sillar_webapi_core::limits::MAX_WINDOW_MESSAGE;
 /// Novedades que se atienden por tarea.
 const STEPS_PER_TASK: usize = 256;
 /// Novedades sin atender como mucho: el navegador ya limita lo que envia; esto es un tope de
@@ -83,13 +83,13 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             "(function (install, secure) { 'use strict'; const g = globalThis, dp = Object.defineProperty; if (!secure) return;\
              for (const c of ['Navigator', 'WorkerNavigator']) { const C = g[c]; if (typeof C !== 'function') continue;\
                dp(C.prototype, 'locks', Object.getOwnPropertyDescriptor({ get locks() { const a = install(); return a === undefined ? undefined : a.locks; } }, 'locks')); } })",
-            "rsm:coord-boot",
+            "sillar:coord-boot",
         )
         .map_err(|e| cx.jerr(e))?;
-    let secure = rsm_webapi_core::page::secure_context(cx);
+    let secure = sillar_webapi_core::page::secure_context(cx);
     call(cx, rt, boot, Value::UNDEFINED, &[inst, Value::boolean(secure)])?;
     let names = if secure { NAMES } else { &NAMES[..1] };
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, names, ensure)
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, names, ensure)
 }
 
 /// Evalua `coord.js` (una vez) y devuelve su objeto con la API.
@@ -97,11 +97,11 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     if with(cx, |s| std::mem::replace(&mut s.installed, true)) {
         return Ok(cx.misc(rt, "coordApi"));
     }
-    rsm_webapi_core::deferred::loaded(cx, "coord");
-    let init = rt.eval_internal(include_str!("coord.js"), "rsm:coord").map_err(|e| cx.jerr(e))?;
+    sillar_webapi_core::deferred::loaded(cx, "coord");
+    let init = rt.eval_internal(include_str!("coord.js"), "sillar:coord").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
-    type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>;
+    type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &sillar_js::CallInfo) -> Res<Value>>;
     let fns: Vec<(&str, u32, Native)> = vec![
         // Bit 0: hay canal con el navegador (no es un documento en blanco que ya salio de su
         // marco); bit 1: origen opaco.
@@ -110,7 +110,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
             0,
             Box::new(|cx, _, _| {
                 let opaque = cx.page.borrow().origin().is_opaque();
-                let linked = !rsm_webapi_core::blank::is_retired(cx);
+                let linked = !sillar_webapi_core::blank::is_retired(cx);
                 Ok(Value::number(f64::from(u8::from(linked) | (u8::from(opaque) << 1))))
             }),
         ),
@@ -140,9 +140,9 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
             "ser",
             1,
             Box::new(|cx, rt, call| {
-                let mut items = rsm_webapi_core::worker::serialize(cx, rt, call.arg(0), Value::UNDEFINED)?;
-                rsm_webapi_core::message::materialize(cx, &mut items).map_err(|m| dom_err(cx, rt, "DataCloneError", m))?;
-                let (bytes, ports) = rsm_webapi_core::message::encode(&items, MAX_MESSAGE).map_err(|m| dom_err(cx, rt, "DataCloneError", m))?;
+                let mut items = sillar_webapi_core::worker::serialize(cx, rt, call.arg(0), Value::UNDEFINED)?;
+                sillar_webapi_core::message::materialize(cx, &mut items).map_err(|m| dom_err(cx, rt, "DataCloneError", m))?;
+                let (bytes, ports) = sillar_webapi_core::message::encode(&items, MAX_MESSAGE).map_err(|m| dom_err(cx, rt, "DataCloneError", m))?;
                 if !ports.is_empty() || bytes.len() > MAX_MESSAGE {
                     return Err(dom_err(cx, rt, "DataCloneError", "The object could not be cloned."));
                 }
@@ -201,12 +201,12 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     for (name, arity, f) in fns {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[n, originals])?;
-    rsm_webapi_core::deferred::order_named(cx, rt, api, NAMES)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, api, NAMES)?;
     cx.set_misc(rt, "coordApi", api);
     drop(keep);
     Ok(api)
@@ -235,7 +235,7 @@ pub fn receive(cx: &Cx, ev: CoordEvent) {
     });
     if let Some(ev) = dropped {
         ack(cx, &ev);
-        cx.console(rsm_webapi_host::host::ConsoleLevel::Warn, "BroadcastChannel/Web Locks: too many pending notifications; some were dropped.");
+        cx.console(sillar_webapi_host::host::ConsoleLevel::Warn, "BroadcastChannel/Web Locks: too many pending notifications; some were dropped.");
     }
     schedule(cx);
 }
@@ -253,11 +253,11 @@ fn ack(cx: &Cx, ev: &CoordEvent) {
 /// Encola la tarea que atiende las novedades, si hace falta.
 fn schedule(cx: &Cx) {
     let go = with(cx, |s| !s.queued && !s.inbox.is_empty());
-    if !go || cx.page.borrow().ev.tasks.len() >= rsm_webapi_core::limits::MAX_TASKS {
+    if !go || cx.page.borrow().ev.tasks.len() >= sillar_webapi_core::limits::MAX_TASKS {
         return;
     }
     with(cx, |s| s.queued = true);
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(drain));
+    sillar_webapi_core::eventloop::queue_task(cx, Box::new(drain));
 }
 
 fn drain(cx: &Cx, rt: &mut Runtime) -> Res<()> {
@@ -305,13 +305,13 @@ fn settle(cx: &Cx, rt: &mut Runtime, r: Res<()>) -> Res<()> {
         if cx.is_term(e) {
             return Err(e);
         }
-        rsm_webapi_core::events::report_exception(cx, rt, e)?;
+        sillar_webapi_core::events::report_exception(cx, rt, e)?;
     }
     if rt.has_pending_microtasks()
         && let Err(e) = rt.run_microtasks()
     {
         let v = cx.jerr(e);
-        rsm_webapi_core::events::report_exception(cx, rt, v)?;
+        sillar_webapi_core::events::report_exception(cx, rt, v)?;
     }
     Ok(())
 }
@@ -326,8 +326,8 @@ fn deliver(cx: &Cx, rt: &mut Runtime, api: Value, ch: u32, data: &[u8]) -> Res<(
     }
     let keep = rt.root(target);
     let origin = cx.page.borrow().origin().serialize();
-    let value = match rsm_webapi_core::message::decode(data, &[]) {
-        Some(items) => match rsm_webapi_core::worker::deserialize_ports(cx, rt, items) {
+    let value = match sillar_webapi_core::message::decode(data, &[]) {
+        Some(items) => match sillar_webapi_core::worker::deserialize_ports(cx, rt, items) {
             Ok((v, _)) => Some(v),
             Err(e) if cx.is_term(e) => return Err(e),
             Err(_) => None,
@@ -335,7 +335,7 @@ fn deliver(cx: &Cx, rt: &mut Runtime, api: Value, ch: u32, data: &[u8]) -> Res<(
         None => None,
     };
     let r = match value {
-        Some(v) => rsm_webapi_core::eventloop::deliver_message_ports(cx, rt, target, v, &origin, Value::NULL, &[]),
+        Some(v) => sillar_webapi_core::eventloop::deliver_message_ports(cx, rt, target, v, &origin, Value::NULL, &[]),
         None => message_error(cx, rt, target, &origin),
     };
     drop(keep);
@@ -343,7 +343,7 @@ fn deliver(cx: &Cx, rt: &mut Runtime, api: Value, ch: u32, data: &[u8]) -> Res<(
 }
 
 fn message_error(cx: &Cx, rt: &mut Runtime, target: Value, origin: &str) -> Res<()> {
-    use rsm_webapi_core::events;
+    use sillar_webapi_core::events;
     let (ev, d) = events::new_trusted_event(cx, rt, "MessageEvent", "messageerror", false, false)?;
     let keep = rt.root(ev);
     events::with_event(cx, d, |e| {
@@ -373,7 +373,7 @@ fn lock(cx: &Cx, rt: &mut Runtime, api: Value, kind: u8, id: u32) -> Res<()> {
 /// llevar sustitutos sueltos, que en UTF-8 no caben: esos, y los que empiezan por `-` (para que no
 /// choquen), van como `-` y sus unidades UTF-16 en hexadecimal. Un lock nunca empieza por `-`
 /// (lo rechaza `coord.js`), asi que en los locks `-` solo marca nombres codificados.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn wire_name(units: &[u16]) -> String {
     match String::from_utf16(units) {
         Ok(s) if !s.starts_with('-') => s,
@@ -389,7 +389,7 @@ pub fn wire_name(units: &[u16]) -> String {
 }
 
 /// Lo contrario de [`wire_name`]: las unidades de un nombre codificado, o `None` si va tal cual.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn unwire_name(s: &str) -> Option<Vec<u16>> {
     let hex = s.strip_prefix('-')?;
     if hex.len() % 4 != 0 {

@@ -6,7 +6,7 @@ use crate::engine::StyleEngine;
 use crate::matching::ElementState;
 use crate::stylesheet::{PageRule, split_important};
 use crate::values::{AutoLength, Direction, Size};
-use rsm_dom::Document;
+use sillar_dom::Document;
 use std::rc::Rc;
 
 /// Lado maximo de un papel, en px CSS (unos cinco metros).

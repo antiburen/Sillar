@@ -5,13 +5,13 @@
 //! recoja se finge con los ganchos `pruebas` del host, con topes pequenos.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config};
-use rsm_protocol::{InputEvent, Modifiers, ToBrowser};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, TestDelivery, media};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, TestDelivery, media};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config};
+use sillar_protocol::{InputEvent, Modifiers, ToBrowser};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -26,8 +26,8 @@ fn deaf_entry() {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let _ = chan.send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION }.encode());
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let _ = chan.send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION }.encode());
     std::thread::sleep(Duration::from_secs(600));
     std::process::exit(0);
 }
@@ -41,7 +41,7 @@ fn un_renderer_que_no_recoge_se_expulsa() {
     let key = SiteKey::for_url(&Url::parse("http://127.0.0.1/").unwrap(), false);
     let page = p.create_page(PageOptions { key, net, width: 64, height: 64, scale: 1.0, zoom: 1.0, visible: true }).unwrap();
     // Se llena el canal con mensajes corrientes y despues la reserva de los que no se pueden perder.
-    let code = "x".repeat(rsm_protocol::limits::MAX_TEST_CODE);
+    let code = "x".repeat(sillar_protocol::limits::MAX_TEST_CODE);
     for _ in 0..(64 << 20) / code.len() + 64 {
         p.test_eval(page, &code);
     }
@@ -65,7 +65,7 @@ fn un_renderer_que_no_recoge_se_expulsa() {
 #[test]
 fn engine_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -142,7 +142,7 @@ impl Browser {
     /// Carga `url` en una pestana nueva. Con `apart`, en un renderer propio aunque sea del mismo
     /// sitio que otra.
     fn open(&mut self, url: &str, apart: &str) -> u32 {
-        let (head, body, _) = self.net.client.fetch(rsm_net::Request::navigate(Url::parse(url).unwrap())).collect().unwrap();
+        let (head, body, _) = self.net.client.fetch(sillar_net::Request::navigate(Url::parse(url).unwrap())).collect().unwrap();
         let mut key = SiteKey::for_url(&head.url, true);
         key.site.push_str(apart);
         let options = PageOptions { key, net: self.net.clone(), width: 320, height: 200, scale: 1.0, zoom: 1.0, visible: true };
@@ -624,7 +624,7 @@ impl Browser {
     }
 
     fn load(&mut self, page: u32, url: &str) {
-        let (head, body, _) = self.net.client.fetch(rsm_net::Request::navigate(Url::parse(url).unwrap())).collect().unwrap();
+        let (head, body, _) = self.net.client.fetch(sillar_net::Request::navigate(Url::parse(url).unwrap())).collect().unwrap();
         let doc = self.p.load_document(page, &head, String::new(), 1).unwrap();
         assert!(self.p.document_data(page, doc, &body));
         self.p.document_end(page, doc, None);

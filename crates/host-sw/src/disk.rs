@@ -7,9 +7,9 @@
 //! siempre por delante: quien navega no espera al barrido.
 
 use super::store::{Store, base_name, bases};
-use rsm_idb::disk::Cipher;
-use rsm_idb::tlv::Item;
-use rsm_sw::Key;
+use sillar_idb::disk::Cipher;
+use sillar_idb::tlv::Item;
+use sillar_sw::Key;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -139,12 +139,12 @@ impl Drop for Disk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_idb::tlv::Item;
+    use sillar_idb::tlv::Item;
 
     /// Guardar no espera al disco, y lo que se pide despues ve lo guardado.
     #[test]
     fn guardar_no_espera_y_va_en_orden() {
-        let dir = std::env::temp_dir().join(format!("rsm-sw-disk-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-sw-disk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let key = ("https://a.example".to_string(), "https://a.example".to_string());
         let disk = Disk::open(&dir, None, |_, _| {}).expect("un hilo");
@@ -172,7 +172,7 @@ mod tests {
     /// De lo que no tiene nada guardado no se pregunta al hilo del disco, aunque este parado.
     #[test]
     fn sin_nada_guardado_no_se_espera() {
-        let dir = std::env::temp_dir().join(format!("rsm-sw-disk-nada-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-sw-disk-nada-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let key = |o: &str| (o.to_string(), o.to_string());
         Store::open(&dir, None).save(&key("https://a.example"), &[Item::str("uno")]);

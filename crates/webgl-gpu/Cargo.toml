@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webgl-gpu"
+name = "sillar-webgl-gpu"
 description = "Ejecutor de ordenes de WebGL sobre Direct3D 11 (proceso de GPU)"
 version.workspace = true
 edition.workspace = true
@@ -7,9 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-sys-gpu.workspace = true
-rsm-webgl.workspace = true
+sillar-sys.workspace = true
+sillar-sys-gpu.workspace = true
+sillar-webgl.workspace = true
 
 [lints]
 workspace = true

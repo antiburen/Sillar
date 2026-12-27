@@ -11,7 +11,7 @@ fn is_input_pending_reads_the_queue_of_the_renderer() {
     assert_eq!(t.js("[s === navigator.scheduling, s instanceof Scheduling, s.isInputPending.length].join()"), "true,true,0");
     let all = "[p(), p({}), p(null), p({ includeContinuous: true }), p(() => 1)].join()";
     assert_eq!(t.js(all), "false,false,false,false,false");
-    use rsm_webapi::pending_input::{arrived, enter, handled, leave};
+    use sillar_webapi::pending_input::{arrived, enter, handled, leave};
     enter([(1, 1)]);
     // De un documento al que el guion no llega (otra pagina, u otro anterior de la suya), nada.
     arrived(2, 1, false);

@@ -568,7 +568,7 @@ impl Demuxer {
         Ok(d)
     }
 
-    /// `rsm_sys_gpu::DemuxerGpu::video_decoder_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
+    /// `sillar_sys_gpu::DemuxerGpu::video_decoder_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
     #[doc(hidden)]
     pub fn video_decoder_dxva(&self, index: u32, device: &ComPtr) -> io::Result<VideoDecoder> {
         let info = self.streams.iter().find(|s| s.index == index && s.kind == StreamKind::Video).ok_or_else(|| invalid("flujo de video inexistente"))?;
@@ -843,7 +843,7 @@ impl VideoFrame {
         self.dxgi_buffer().is_some()
     }
 
-    /// La textura de un fotograma que esta en la GPU y el indice dentro de su matriz (para `rsm-sys-gpu`).
+    /// La textura de un fotograma que esta en la GPU y el indice dentro de su matriz (para `sillar-sys-gpu`).
     #[doc(hidden)]
     pub fn gpu_texture(&self) -> io::Result<(ComPtr, u32)> {
         let buffer = self.dxgi_buffer().ok_or_else(|| invalid("el fotograma no esta en la GPU"))?;
@@ -859,7 +859,7 @@ impl VideoFrame {
     }
 
     /// Entrega los planos (segun `format`) sin copiarlos. No sirve para fotogramas en la GPU
-    /// (ver `rsm_sys_gpu::VideoFrameGpu::read_back_gpu`): bloquear su buffer se queda esperando al decodificador.
+    /// (ver `sillar_sys_gpu::VideoFrameGpu::read_back_gpu`): bloquear su buffer se queda esperando al decodificador.
     pub fn with_data<R>(&self, f: impl FnOnce(&[u8]) -> R) -> io::Result<R> {
         if self.on_gpu() {
             return Err(invalid("fotograma en la GPU"));
@@ -898,7 +898,7 @@ fn video_threads(width: u32, height: u32) -> u32 {
 }
 
 /// Decodificador de video: por software, o en la GPU si se creo con
-/// `rsm_sys_gpu::DemuxerGpu::video_decoder_gpu`.
+/// `sillar_sys_gpu::DemuxerGpu::video_decoder_gpu`.
 pub struct VideoDecoder {
     mft: Transform,
     /// Gestor de dispositivos DXGI cuando decodifica en la GPU (se suelta despues del MFT).
@@ -975,7 +975,7 @@ impl VideoDecoder {
         Self::h264_on(width, height, sequence_header, None, low_latency)
     }
 
-    /// `rsm_sys_gpu::VideoDecoderGpu::h264_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
+    /// `sillar_sys_gpu::VideoDecoderGpu::h264_gpu`, con el dispositivo de Direct3D 11 como objeto COM.
     #[doc(hidden)]
     pub fn h264_dxva(width: u32, height: u32, sequence_header: &[u8], device: &ComPtr, low_latency: bool) -> io::Result<VideoDecoder> {
         Self::h264_on(width, height, sequence_header, Some(device), low_latency)

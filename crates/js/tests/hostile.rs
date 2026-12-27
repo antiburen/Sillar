@@ -4,13 +4,13 @@
 
 mod common;
 use common::{ev, ev_in, runtime};
-use rsm_js::{ErrorKind, Limits, Runtime};
+use sillar_js::{ErrorKind, Limits, Runtime};
 use std::time::Duration;
 
 /// CPU gastada por este hilo: los topes de estas pruebas miden lo que cuesta, no cuanto se espera
 /// turno en un equipo cargado (RULES, regla 9).
 fn cpu() -> Duration {
-    rsm_sys::process::current_thread_cpu_time().unwrap()
+    sillar_sys::process::current_thread_cpu_time().unwrap()
 }
 
 /// Para `src`: en estres, con cientos de miles de objetos vivos cada caso tardaria horas y no
@@ -124,10 +124,10 @@ fn fuentes_anidadas() {
 /// El `pattern` de un campo se busca fuera de los guiones, con su mismo tope de pasos.
 #[test]
 fn un_pattern_catastrofico_se_corta() {
-    assert_eq!(rsm_js::pattern_matches("(a+)+$", &("a".repeat(40) + "b")), None);
-    assert_eq!(rsm_js::pattern_matches("(a+)+$", &"a".repeat(40)), Some(true));
-    assert_eq!(rsm_js::pattern_matches("[0-9]+", "12x"), Some(false));
-    assert_eq!(rsm_js::pattern_matches("(", "x"), Some(true));
+    assert_eq!(sillar_js::pattern_matches("(a+)+$", &("a".repeat(40) + "b")), None);
+    assert_eq!(sillar_js::pattern_matches("(a+)+$", &"a".repeat(40)), Some(true));
+    assert_eq!(sillar_js::pattern_matches("[0-9]+", "12x"), Some(false));
+    assert_eq!(sillar_js::pattern_matches("(", "x"), Some(true));
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn fuzz_de_integrados() {
         for _ in 0..6 {
             seed += 7919;
             let t = cpu();
-            let _ = rt.call_function(f.get(&rt), rsm_js::Value::UNDEFINED, &[seed.into()]);
+            let _ = rt.call_function(f.get(&rt), sillar_js::Value::UNDEFINED, &[seed.into()]);
             let _ = rt.run_microtasks();
             // El presupuesto se respeta tambien dentro del codigo nativo.
             assert!(cpu() - t < Duration::from_secs(3), "semilla {seed}: {:?}", cpu() - t);
@@ -432,14 +432,14 @@ fn presupuesto_con_reloj_cuenta_trabajo_y_no_espera() {
     // Espera 300 ms de pared sin gastar del reloj del presupuesto.
     rt.register_function("espera", 0, |_, _| {
         std::thread::sleep(Duration::from_millis(300));
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     let r = rt.eval("espera(); let n = 0; for (let i = 0; i < 200000; i++) n++; n", "t.js");
     assert!(r.is_ok(), "la espera conto como trabajo: {:?}", r.err().map(|e| e.to_string()));
     // El reloj avanza (trabajo): el mismo bucle sin fin se corta.
     rt.register_function("gasta", 0, |_, _| {
         CPU_MS.fetch_add(1000, Ordering::Relaxed);
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     let e = rt.eval("gasta(); for (;;) {}", "t.js").unwrap_err();
     assert_eq!(e.kind, ErrorKind::Timeout);
@@ -465,13 +465,13 @@ fn presupuesto_agotado_no_se_salva_tragandose_el_error() {
     rt.register_function("traga", 0, |rt, _| {
         CPU_MS.fetch_add(1000, Ordering::Relaxed);
         let _ = rt.eval("for (;;) {}", "dentro.js");
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     // Lo mismo llamando a una funcion del script sin convertir el error.
     rt.register_function("tragaFuncion", 1, |rt, call| {
         CPU_MS.fetch_add(1000, Ordering::Relaxed);
-        let _ = rt.call_raw(call.arg(0), rsm_js::Value::UNDEFINED, &[]);
-        Ok(rsm_js::Value::UNDEFINED)
+        let _ = rt.call_raw(call.arg(0), sillar_js::Value::UNDEFINED, &[]);
+        Ok(sillar_js::Value::UNDEFINED)
     });
     for call in ["traga()", "tragaFuncion(() => { for (;;) {} })"] {
         let src = format!("var fin = false; for (let i = 0; i < 500; i++) {call}; fin = true");
@@ -484,7 +484,7 @@ fn presupuesto_agotado_no_se_salva_tragandose_el_error() {
     rt.register_function("corta", 0, move |rt, _| {
         stop.interrupt();
         let _ = rt.eval("for (;;) {}", "dentro.js");
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     let e = rt.eval("for (let i = 0; i < 500; i++) corta()", "t.js").unwrap_err();
     assert_eq!(e.kind, ErrorKind::Interrupted);

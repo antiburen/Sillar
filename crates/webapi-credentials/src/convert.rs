@@ -2,12 +2,12 @@
 //! alfabetico (primero los heredados), mismos textos de error y mismos valores por defecto.
 //! Leer puede ejecutar codigo de la pagina; cada miembro se lee una vez.
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::{call, dict_get, list_from, to_i32, to_str, to_u32};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::data::reject_shared;
-use rsm_webapi_host::credentials::{Attachment, Conveyance, Requirement, TRANSPORTS};
-use rsm_webapi_host::host::ConsoleLevel;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::{call, dict_get, list_from, to_i32, to_str, to_u32};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::data::reject_shared;
+use sillar_webapi_host::credentials::{Attachment, Conveyance, Requirement, TRANSPORTS};
+use sillar_webapi_host::host::ConsoleLevel;
 
 /// Elementos que se admiten al recorrer una secuencia (los topes propios se miran despues).
 const MAX_SEQUENCE: usize = 4096;

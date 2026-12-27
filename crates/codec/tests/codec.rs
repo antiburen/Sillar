@@ -9,7 +9,7 @@
     clippy::int_plus_one,
     clippy::too_many_arguments
 )]
-use rsm_codec::*;
+use sillar_codec::*;
 use std::fs;
 use std::path::PathBuf;
 
@@ -191,7 +191,7 @@ fn fast_level_reads_back_at_every_edge() {
 fn mutation_fuzz_fixed_seed() {
     let mut rng = Rng(0xdead_beef_cafe_f00d);
     let limit = 4 << 20;
-    let iters: u32 = std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+    let iters: u32 = std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
     let mut total = 0u32;
     for (_name, fmt, comp, _raw) in fixtures() {
         if comp.len() > 30000 {
@@ -502,14 +502,14 @@ fn zstd_block_and_header_limits() {
     assert_eq!(dec(&f).unwrap(), b"a");
 }
 
-/// Tramas zstd externas en `RSM_ZSTD_VECTORES` (p. ej. `tests/golden-decompression` y
+/// Tramas zstd externas en `SILLAR_ZSTD_VECTORES` (p. ej. `tests/golden-decompression` y
 /// `tests/golden-decompression-errors` del repositorio de zstd, o un corpus hecho con libzstd):
 /// con `.raw` al lado deben dar ese contenido; en una carpeta cuyo nombre lleve `errors`, fallar;
 /// el resto, decodificarse sin error.
 #[test]
 fn external_zstd_vectors() {
-    let Some(root) = std::env::var_os("RSM_ZSTD_VECTORES") else {
-        omitida("sin RSM_ZSTD_VECTORES");
+    let Some(root) = std::env::var_os("SILLAR_ZSTD_VECTORES") else {
+        omitida("sin SILLAR_ZSTD_VECTORES");
         return;
     };
     let mut dirs = vec![PathBuf::from(root)];

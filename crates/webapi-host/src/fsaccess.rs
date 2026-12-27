@@ -126,7 +126,7 @@ pub enum FsCall {
 }
 
 /// Bytes de un bloque de los archivos del origen: los de un registro cifrado del navegador
-/// (`rsm_protocol::limits::FS_BLOCK`). Lo que el renderer guarda va alineado a ellos.
+/// (`sillar_protocol::limits::FS_BLOCK`). Lo que el renderer guarda va alineado a ellos.
 pub const BLOCK: usize = (16 << 10) - 40;
 
 /// Lo que se llama al llegar la respuesta de lo mandado sin esperarla, con su error si lo hubo. Si

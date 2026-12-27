@@ -5,7 +5,7 @@
 //! (`frame_place`), recortado por todo lo que haya en medio.
 //!
 //! `trackVisibility` de `IntersectionObserver`: que se ve de verdad. Un documento comprueba sus
-//! elementos con [`rsm_layout::Layout::unoccluded`]; si es el de un marco, ademas solo vale lo
+//! elementos con [`sillar_layout::Layout::unoccluded`]; si es el de un marco, ademas solo vale lo
 //! que quien lo contiene le deja ver. Ese comprueba el elemento del marco (igual que cualquier
 //! otro) y le manda por el anfitrion la parte visible, o nada: al marco no le llega que lo tapa.
 //!
@@ -15,10 +15,10 @@
 use crate::host::{FramePlace, Host, sight};
 use crate::page::Doc;
 use crate::view::View;
-use rsm_css::values::{FontStyle, SvgPaint, Visibility};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::IRect;
-use rsm_layout::Rect;
+use sillar_css::values::{FontStyle, SvgPaint, Visibility};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::IRect;
+use sillar_layout::Rect;
 use std::cell::Cell;
 
 /// Mas lejos que esto ya no distingue nada, y el protocolo no lo admite.

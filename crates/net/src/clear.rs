@@ -69,7 +69,7 @@ impl ClearFilter {
         }
         let (partition, url) = key.split_once(' ').unwrap_or(("", key));
         let partition = partition.strip_prefix('-').unwrap_or(partition);
-        [partition, url].iter().any(|s| rsm_url::Url::parse(s).ok().and_then(|u| u.host_str().map(str::to_string)).is_some_and(|h| self.site_matches(&h)))
+        [partition, url].iter().any(|s| sillar_url::Url::parse(s).ok().and_then(|u| u.host_str().map(str::to_string)).is_some_and(|h| self.site_matches(&h)))
     }
 }
 
@@ -108,9 +108,9 @@ pub(crate) fn asked<'a>(values: impl Iterator<Item = &'a str>) -> Asked {
 /// Lo que una respuesta pidio borrar y no guarda la red: lo borra quien lo guarda.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataClear {
-    pub origin: rsm_url::Origin,
+    pub origin: sillar_url::Origin,
     /// El sitio de nivel superior bajo el que se pidio: su particion.
-    pub top: rsm_url::Site,
+    pub top: sillar_url::Site,
     /// Lo que guardan las paginas del origen (`"storage"`).
     pub storage: bool,
     /// Sus paginas guardadas para volver atras (`"cache"`; la cache HTTP ya la borro la red).

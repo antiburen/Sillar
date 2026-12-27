@@ -11,11 +11,11 @@ use crate::form_privacy;
 use crate::history::marcos::{Wanted, frames_for_disk, run_from_disk};
 use crate::profile::{self, Profile, SessionArea, SessionAsked, SessionBack, SessionEntry, SessionForm, SessionFrames, SessionScroll, SessionTab};
 use crate::storage::LocalStorage;
-use rsm_host::Asked;
-use rsm_host::frame_forms::{self, FrameForm};
-use rsm_net::{AddressSpace, ReferrerPolicy};
-use rsm_protocol::{Bytes, limits};
-use rsm_url::{Origin, Url};
+use sillar_host::Asked;
+use sillar_host::frame_forms::{self, FrameForm};
+use sillar_net::{AddressSpace, ReferrerPolicy};
+use sillar_protocol::{Bytes, limits};
+use sillar_url::{Origin, Url};
 use std::sync::Arc;
 
 /// Entradas del historial que se guardan a cada lado de la actual (como Chrome).
@@ -466,7 +466,7 @@ impl App {
                 (e.state.state, e.state.history_state, e.state.form) = (Vec::new(), Vec::new(), None);
             }
             // Lo de los marcos se va con el sitio entero, este en la entrada que este.
-            let site = rsm_net::ClearFilter::site(host);
+            let site = sillar_net::ClearFilter::site(host);
             let of_site = |u: &Url| u.host_str().is_some_and(|h| site.site_matches(h));
             for e in &mut tab.entries {
                 e.state.subframes.forget_sites(&of_site);
@@ -528,7 +528,7 @@ impl App {
             for origin in &stamp.origins {
                 let area = store.area("", origin);
                 let size: usize = area.iter().map(|(k, v)| origin.len() + k.len() + v.len()).sum();
-                if size <= left && items.len() + area.len() <= rsm_protocol::wire::MAX_LIST {
+                if size <= left && items.len() + area.len() <= sillar_protocol::wire::MAX_LIST {
                     left -= size;
                     room -= size;
                     items.extend(area.into_iter().map(|item| (origin.clone(), item)));
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn a_write_that_fails_is_tried_again() {
-        let dir = std::env::temp_dir().join(format!("rsm-sesion-reintento-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-sesion-reintento-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut profile = Profile::open(&dir);
         // Una carpeta donde va un archivo impide escribirlo.
@@ -629,7 +629,7 @@ mod tests {
         let entries = || SessionBack { window: 0, tab: 0, url: "https://a.test/".into(), entries: vec![saved("https://a.test/", 100)], current: 0 };
         let area = [SessionArea { window: 0, tab: 0, url: "https://a.test/".into(), items: vec![("https://a.test".into(), ("k".into(), "v".into()))] }];
         let typed = || {
-            let form = rsm_protocol::FormState { url: "https://a.test/".into(), controls: Vec::new() };
+            let form = sillar_protocol::FormState { url: "https://a.test/".into(), controls: Vec::new() };
             SessionForm { window: 0, tab: 0, tab_url: "https://a.test/".into(), key: "k".into(), frame: Vec::new(), form }
         };
         let whole = || Pending {

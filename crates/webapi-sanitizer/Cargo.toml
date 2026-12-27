@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-sanitizer"
+name = "sillar-webapi-sanitizer"
 description = "Sanitizer, setHTML y parseHTML para los scripts"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-html.workspace = true
-rsm-js.workspace = true
-rsm-url.workspace = true
-rsm-webapi-core.workspace = true
+sillar-dom.workspace = true
+sillar-html.workspace = true
+sillar-js.workspace = true
+sillar-url.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

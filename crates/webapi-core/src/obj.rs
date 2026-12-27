@@ -1,12 +1,12 @@
 //! Estado Rust de los objetos del anfitrion y datos laterales de los nodos.
 
-use rsm_dom::{Atom, NodeId};
+use sillar_dom::{Atom, NodeId};
 use std::any::Any;
 use std::rc::Rc;
 
 /// Estado de un objeto del anfitrion (los valores JS que necesite van en sus
 /// ranuras privadas, no aqui).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum ObjData {
     DomException {
         name: Rc<str>,
@@ -42,7 +42,7 @@ pub enum ObjData {
     /// Los datos de un `FileList`; sus objetos `File` van en las ranuras `0`, `1`...
     FileList(Rc<[crate::data::BlobData]>),
     Url(Box<crate::data::UrlData>),
-    Origin(Box<rsm_url::Origin>),
+    Origin(Box<sillar_url::Origin>),
     Params(Box<crate::data::ParamsData>),
     FormData(Box<crate::data::FormDataData>),
     Headers(Box<crate::net::HeadersData>),
@@ -71,13 +71,13 @@ pub enum ObjData {
 
 impl ObjData {
     /// Estado de un area (ver [`ObjData::Area`]).
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn area_new<T: Any>(v: T) -> ObjData {
         ObjData::Area(Box::new(v))
     }
 
     /// El estado de area si este objeto lo tiene y es exactamente de tipo `T`.
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn area<T: Any>(&self) -> Option<&T> {
         match self {
             ObjData::Area(b) => b.downcast_ref::<T>(),
@@ -86,7 +86,7 @@ impl ObjData {
     }
 
     /// Como [`ObjData::area`], para modificarlo.
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn area_mut<T: Any>(&mut self) -> Option<&mut T> {
         match self {
             ObjData::Area(b) => b.downcast_mut::<T>(),
@@ -96,13 +96,13 @@ impl ObjData {
 }
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum NodeListData {
     Static(Rc<[NodeId]>),
     Empty,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct AttrData {
     /// Elemento propietario mientras el atributo este puesto.
     pub owner: Option<NodeId>,
@@ -114,11 +114,11 @@ pub struct AttrData {
 }
 
 /// Los archivos que tiene puestos un `input type=file`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Picked {
     pub files: Rc<[crate::data::BlobData]>,
     /// El `FileList` que da `input.files`.
-    pub list: rsm_js::Rooted,
+    pub list: sillar_js::Rooted,
 }
 
 /// Lo que un elemento personalizado de formulario puso con su `ElementInternals`, y lo ultimo
@@ -137,7 +137,7 @@ pub struct Face {
 
 /// Estado de los elementos que no cabe en el arbol.
 #[derive(Default, Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct NodeExtra {
     pub picked: Option<Rc<Picked>>,
     /// Valor actual de `input`/`textarea` (`None`: el valor por defecto).
@@ -189,7 +189,7 @@ pub struct NodeExtra {
 }
 
 #[derive(Default, Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ScriptFlags {
     pub already_started: bool,
     pub parser_inserted: bool,
@@ -199,7 +199,7 @@ pub struct ScriptFlags {
 
 /// Documentos que no son el principal.
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct DocInfo {
     pub html: bool,
     pub content_type: Rc<str>,

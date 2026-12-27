@@ -250,7 +250,7 @@ impl Cipher for Xor {
 
 #[test]
 fn persists_across_restart_and_compacts() {
-    let dir = std::env::temp_dir().join(format!("rsm-idb-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idb-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     {
         let mut t = T::with(Backend::with_disk(extractor(), Disk::open(&dir, Some(Arc::new(Xor)))));
@@ -455,7 +455,7 @@ fn hold(path: &std::path::Path) -> std::fs::File {
 
 #[cfg(windows)]
 fn saved_dir(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("rsm-idb-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idb-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut t = T::with(Backend::with_disk(extractor(), Disk::open(&dir, Some(Arc::new(Xor)))));
     open_with_store(&mut t, A, 1, 1);
@@ -776,7 +776,7 @@ fn lo_que_ya_no_se_va_a_descifrar_no_deja_al_sitio_sin_bases() {
 /// Dos archivos de un origen: vale el ultimo y el otro no se toca.
 #[test]
 fn de_dos_archivos_de_un_origen_vale_el_ultimo() {
-    let dir = std::env::temp_dir().join(format!("rsm-idb-dos-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idb-dos-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let save = |name: &str| {
         let mut t = T::with(Backend::with_disk(extractor(), Disk::open(&dir, None)));

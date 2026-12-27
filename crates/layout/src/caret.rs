@@ -7,8 +7,8 @@ use crate::inline::{InlineContent, Run};
 use crate::query::Geometry;
 use crate::tree::{NONE, Part, flag::*};
 use crate::{Layout, PaintItem};
-use rsm_dom::{Document, NodeId};
-use rsm_text::unicode::segment::grapheme_boundaries;
+use sillar_dom::{Document, NodeId};
+use sillar_text::unicode::segment::grapheme_boundaries;
 use std::ops::Range;
 
 /// Posicion dentro de un nodo de texto.

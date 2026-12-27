@@ -1,11 +1,11 @@
-# rsm-media
+# sillar-media
 
 The parts of media playback that do not need the system: the `HTMLMediaElement` state machine,
 `TimeRanges`, format types and detection, fragmented MP4 (MSE), YUV to BGRA, scaling, audio
 mixing, the shared-memory format and in-house WebM (`webm`), Ogg (`ogg`) and MP3 (`mp3`: frames and gapless trimming) demuxers.
 
 ## Allowed dependencies
-None. The Windows codecs live in `rsm-sys`; the in-house ones in `rsm-codecs` and `rsm-opus` (`rsm-codecs` depends on this
+None. The Windows codecs live in `sillar-sys`; the in-house ones in `sillar-codecs` and `sillar-opus` (`sillar-codecs` depends on this
 crate only in tests, never the other way round).
 
 ## Public interface
@@ -18,7 +18,7 @@ crate only in tests, never the other way round).
 - Video frames are read from read-only sections.
 
 ## How to test
-`cargo test -p rsm-media`; end to end in `rsmium --test media`. Not part of the smoke level.
+`cargo test -p sillar-media`; end to end in `sillar --test media`. Not part of the smoke level.
 
 ## Key files
 `src/element.rs`, `src/fmp4.rs`, `src/shared.rs`, `src/mime.rs`, `src/yuv.rs`.

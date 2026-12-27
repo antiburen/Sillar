@@ -1,16 +1,16 @@
-# rsm-webapi-perf
+# sillar-webapi-perf
 
 Linea de tiempo de rendimiento para scripts: `performance` (marcas, medidas, `timing`), `PerformanceObserver`
 y las entradas de navegacion, recursos, tareas largas, pintura, elementos, mayor contenido pintado, saltos de
-maquetacion, eventos del usuario y visibilidad. Salio de `rsm-webapi-core` para dejarle sitio: el nucleo lo
-llama por sus enganches (`areas.rs`, `perf_*`) y la fachada `rsm-webapi` lo registra y le pasa lo medido
+maquetacion, eventos del usuario y visibilidad. Salio de `sillar-webapi-core` para dejarle sitio: el nucleo lo
+llama por sus enganches (`areas.rs`, `perf_*`) y la fachada `sillar-webapi` lo registra y le pasa lo medido
 (tareas, eventos y lo que el motor vio pintado).
 
 ## Dependencias permitidas
-`rsm-js`, `rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-js`, `sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Interfaz publica
-Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de rsm-webapi.
+Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de sillar-webapi.
 
 ## Invariantes de seguridad
 - Los tiempos salen redondeados a la resolucion del documento (mas fina solo si esta aislado por origen), nunca
@@ -22,7 +22,7 @@ Ninguna para integradores: lo marcado `#[doc(hidden)]` es interno de rsm-webapi.
   (`resource.rs`), eventos en espera y fuentes de cada salto.
 
 ## Como probarlo
-Por la fachada y el motor: `cargo test -p rsm-webapi --test perf`, `cargo test -p rsm-engine --test perf` y la
+Por la fachada y el motor: `cargo test -p sillar-webapi --test perf`, `cargo test -p sillar-engine --test perf` y la
 suite `wpt-engine` (`performance-timeline`, `user-timing`, `resource-timing`, `paint-timing`, ...).
 
 ## Archivos clave

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-navigation"
+name = "sillar-webapi-navigation"
 description = "El historial del documento para scripts: history, fragmentos y la Navigation API (navigation, navigate, intercept())"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-js.workspace = true
-rsm-url.workspace = true
-rsm-webapi-core.workspace = true
-rsm-webapi-host.workspace = true
+sillar-dom.workspace = true
+sillar-js.workspace = true
+sillar-url.workspace = true
+sillar-webapi-core.workspace = true
+sillar-webapi-host.workspace = true
 
 [lints]
 workspace = true

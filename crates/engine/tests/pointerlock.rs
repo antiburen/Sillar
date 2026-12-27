@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::{InputEvent, Modifiers, MouseButton};
+use sillar_engine::host::{InputEvent, Modifiers, MouseButton};
 
 /// `PointerLockResult` del protocolo.
 const RELEASED: u8 = 0;

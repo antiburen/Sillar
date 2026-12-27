@@ -1,5 +1,5 @@
 [package]
-name = "rsm-scroll-timeline"
+name = "sillar-scroll-timeline"
 description = "Lineas de tiempo de desplazamiento: cuanto se ha recorrido para cada animacion ligada"
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-anim.workspace = true
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-layout.workspace = true
+sillar-anim.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-layout.workspace = true
 
 [lints]
 workspace = true

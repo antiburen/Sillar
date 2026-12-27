@@ -1,7 +1,7 @@
 //! De que texto salio cada glifo, visto desde la fuente: por `cmap` y, para las ligaduras y las
 //! formas que solo da GSUB, volviendo por las sustituciones.
 
-use rsm_text::Font;
+use sillar_text::Font;
 use std::collections::BTreeMap;
 
 /// Sustituciones que se guardan, como mucho.

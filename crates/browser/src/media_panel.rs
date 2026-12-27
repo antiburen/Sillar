@@ -3,8 +3,8 @@
 
 use crate::app::App;
 use crate::strings as s;
-use rsm_protocol::{MediaButton, PageId};
-use rsm_sys::window::{PanelButton, PanelState};
+use sillar_protocol::{MediaButton, PageId};
+use sillar_sys::window::{PanelButton, PanelState};
 
 impl App {
     /// Lo que el panel debe ensenar ahora, la ventana que lo lleva y el marco al que van sus

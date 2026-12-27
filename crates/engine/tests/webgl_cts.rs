@@ -50,7 +50,7 @@ fn run_file(root: &Path, rel: &str) -> (u32, u32, bool, String) {
     let pass = p.next().and_then(|x| x.parse().ok()).unwrap_or(0);
     let fail = p.next().and_then(|x| x.parse().ok()).unwrap_or(0);
     let errs: Vec<String> =
-        t.host.console.iter().filter(|c| c.0 == rsm_engine::host::ConsoleLevel::Error).take(2).map(|c| c.1.chars().take(200).collect()).collect();
+        t.host.console.iter().filter(|c| c.0 == sillar_engine::host::ConsoleLevel::Error).take(2).map(|c| c.1.chars().take(200).collect()).collect();
     (pass, fail, done, format!("{} {}", p.next().unwrap_or(""), errs.join(" | ")))
 }
 

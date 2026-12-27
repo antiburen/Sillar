@@ -110,7 +110,7 @@ fn a_modal_in_a_shadow_tree_and_a_frame_behind_it() {
 /// A un marco de otro proceso le reparte el raton el anfitrion: el hueco le dice si le llega.
 #[test]
 fn an_inert_frame_slot_takes_no_input() {
-    use rsm_engine::compose::Composer;
+    use sillar_engine::compose::Composer;
     let mut t = Test::scripted_composited();
     t.load_pending(
         "<!DOCTYPE html><style>#dl::backdrop { background: transparent }</style>

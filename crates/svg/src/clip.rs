@@ -6,10 +6,10 @@ use super::path::transformed;
 use super::props::reference_id;
 use super::{Hidden, Ids, MAX_DEPTH, Renderer, State};
 use crate::limits::MAX_SVG_OUTLINE_POINTS;
-use rsm_css::{StyleEngine, values::Display};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{BlendMode, Builder, Color, FillRule, Paint, Path, Point, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::{StyleEngine, values::Display};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::{BlendMode, Builder, Color, FillRule, Paint, Path, Point, Rect, Transform};
+use sillar_text::TextShaper;
 
 /// Hijos que se miran como mucho para un recorte, den o no pieza, contando los de los recortes
 /// que lleve dentro.

@@ -8,7 +8,7 @@ use crate::module::{ConstOp, DataMode, ElemItems, ElemMode, ExternKind, ImportDe
 use crate::reach::{Node, Slots, place};
 use crate::types::{self, CompositeType, FieldType, FuncType, GlobalType, HeapType, Limits, RefType, StorageType, SubType, ValType};
 use crate::{Error, decode};
-use rsm_shmem::LinearBytes;
+use sillar_shmem::LinearBytes;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -243,7 +243,7 @@ pub(crate) struct MemInst {
     /// Bytes de una memoria propia (vacio si es compartida).
     pub data: LinearBytes,
     /// Memoria compartida entre hilos: sus bytes viven aqui y se cobran solos (`charged` es 0).
-    pub shm: Option<Arc<rsm_shmem::SharedMemory>>,
+    pub shm: Option<Arc<sillar_shmem::SharedMemory>>,
     /// Bytes cobrados al presupuesto (la memoria puede estar prestada fuera y `data` vacio).
     pub charged: u64,
     pub max_pages: u64,
@@ -638,11 +638,11 @@ impl Store {
             // Las compartidas declaran maximo (lo exige el validador); sus trozos se cobran al crecer.
             let max_pages = max.unwrap_or(cap).min(cap);
             let too = || InstantiateError::Resource("memory too large".into());
-            let max_bytes = usize::try_from(max_pages * limits::PAGE_SIZE).map_err(|_| too())?.min(rsm_shmem::MAX_BYTES);
-            let budget = self.budget.clone().map(|b| b as Arc<dyn rsm_shmem::Budget>);
-            let m = rsm_shmem::SharedMemory::with_budget((min * limits::PAGE_SIZE) as usize, max_bytes, budget).map_err(|e| match e {
-                rsm_shmem::Error::TooLarge => too(),
-                rsm_shmem::Error::Budget => InstantiateError::Resource("out of memory".into()),
+            let max_bytes = usize::try_from(max_pages * limits::PAGE_SIZE).map_err(|_| too())?.min(sillar_shmem::MAX_BYTES);
+            let budget = self.budget.clone().map(|b| b as Arc<dyn sillar_shmem::Budget>);
+            let m = sillar_shmem::SharedMemory::with_budget((min * limits::PAGE_SIZE) as usize, max_bytes, budget).map_err(|e| match e {
+                sillar_shmem::Error::TooLarge => too(),
+                sillar_shmem::Error::Budget => InstantiateError::Resource("out of memory".into()),
             })?;
             return Ok(self.adopt_shared_memory(Arc::new(m), memory64));
         }
@@ -668,13 +668,13 @@ impl Store {
     }
 
     /// Memoria compartida que viene de otro almacen (de otro hilo): la misma memoria, no una copia.
-    pub fn adopt_shared_memory(&mut self, m: Arc<rsm_shmem::SharedMemory>, memory64: bool) -> u32 {
+    pub fn adopt_shared_memory(&mut self, m: Arc<sillar_shmem::SharedMemory>, memory64: bool) -> u32 {
         let max_pages = m.max_len() as u64 / limits::PAGE_SIZE;
         self.put_memory(MemInst { data: LinearBytes::new(), shm: Some(m), charged: 0, max_pages, declared: true, memory64, shared: true })
     }
 
     /// La memoria compartida `m` (para darla a otro hilo o verla desde JS); `None` si no lo es.
-    pub fn shared_memory(&self, m: u32) -> Option<&Arc<rsm_shmem::SharedMemory>> {
+    pub fn shared_memory(&self, m: u32) -> Option<&Arc<sillar_shmem::SharedMemory>> {
         self.memories.get(m as usize)?.shm.as_ref()
     }
 

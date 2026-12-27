@@ -1,17 +1,17 @@
 //! El ejecutor: estado de GL propio, recursos de Direct3D por objeto y traduccion de cada
 //! orden.
 
-use rsm_sys_gpu::gl as d3d;
-use rsm_sys_gpu::gl::{
+use sillar_sys_gpu::gl as d3d;
+use sillar_sys_gpu::gl::{
     Address, BlendDesc, BlendFactor, BlendOp, BufferKind, Call, Compare, Cull, DepthDesc, Device, Driver, Format, RasterDesc, SamplerDesc, StencilFace,
     StencilOp, TextureDesc, Topology, VertexFormat,
 };
-use rsm_webgl::caps::DEFAULT_SAMPLES;
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::formats::{self, Storage};
-use rsm_webgl::gl::s3tc;
-use rsm_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, TextureObj, TfDraw, canvas_samples};
-use rsm_webgl::glsl::{hlsl, ir::Kind};
+use sillar_webgl::caps::DEFAULT_SAMPLES;
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::formats::{self, Storage};
+use sillar_webgl::gl::s3tc;
+use sillar_webgl::gl::{Attachment, Cmd, DrawInfo, LinkedProgram, Reader, State, TextureObj, TfDraw, canvas_samples};
+use sillar_webgl::glsl::{hlsl, ir::Kind};
 use std::collections::HashMap;
 
 mod v2;
@@ -175,7 +175,7 @@ fn io<T>(r: std::io::Result<T>) -> Result<T, Lost> {
 /// (enteros, profundidad).
 fn texels_to_rgba(f: Format, px: &[u8]) -> Option<Vec<[f32; 4]>> {
     let n8 = |b: u8| b as f32 / 255.0;
-    let h = |i: usize| rsm_webgl::gl::formats2::f16_to_f32(u16::from_le_bytes([px[i], px[i + 1]]));
+    let h = |i: usize| sillar_webgl::gl::formats2::f16_to_f32(u16::from_le_bytes([px[i], px[i + 1]]));
     let f4 = |i: usize| f32::from_le_bytes([px[i], px[i + 1], px[i + 2], px[i + 3]]);
     Some(match f {
         Format::Rgba8 | Format::Srgb8A8 => px.as_chunks::<4>().0.iter().map(|c| [n8(c[0]), n8(c[1]), n8(c[2]), n8(c[3])]).collect(),
@@ -192,15 +192,15 @@ fn base_swizzle(base: u32, c: [f32; 4]) -> [f32; 4] {
         ALPHA => [0.0, 0.0, 0.0, c[3]],
         LUMINANCE_ALPHA => [c[0], c[0], c[0], c[3]],
         RGB => [c[0], c[1], c[2], 1.0],
-        rsm_webgl::gl::consts2::RED => [c[0], 0.0, 0.0, 1.0],
-        rsm_webgl::gl::consts2::RG => [c[0], c[1], 0.0, 1.0],
+        sillar_webgl::gl::consts2::RED => [c[0], 0.0, 0.0, 1.0],
+        sillar_webgl::gl::consts2::RG => [c[0], c[1], 0.0, 1.0],
         _ => c,
     }
 }
 
 /// RGBA en `f32` al almacenamiento de una textura (8 bits normalizados o reales).
 fn rgba_to_storage(st: Storage, c: &[[f32; 4]]) -> Option<Vec<u8>> {
-    use rsm_webgl::gl::formats2::convert;
+    use sillar_webgl::gl::formats2::convert;
     let u8s: Vec<u8> = c.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
     if st == Storage::Rgba8 {
         return Some(u8s);
@@ -317,7 +317,7 @@ fn blend_op(e: u32) -> BlendOp {
 fn vertex_format(ty: u32, size: u8, normalized: bool) -> Option<VertexFormat> {
     let f = match (ty, normalized) {
         (FLOAT, _) => VertexFormat::F32(size),
-        (rsm_webgl::gl::consts2::HALF_FLOAT, _) => VertexFormat::F16(size),
+        (sillar_webgl::gl::consts2::HALF_FLOAT, _) => VertexFormat::F16(size),
         (UNSIGNED_BYTE, true) => VertexFormat::U8N(size),
         (BYTE, true) => VertexFormat::I8N(size),
         (UNSIGNED_SHORT, true) => VertexFormat::U16N(size),
@@ -332,7 +332,7 @@ fn component(data: &[u8], at: usize, ty: u32, normalized: bool) -> f32 {
     let g = |n: usize| data.get(at..at + n);
     match ty {
         FLOAT => g(4).map_or(0.0, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-        rsm_webgl::gl::consts2::HALF_FLOAT => g(2).map_or(0.0, |b| rsm_webgl::gl::formats2::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
+        sillar_webgl::gl::consts2::HALF_FLOAT => g(2).map_or(0.0, |b| sillar_webgl::gl::formats2::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
         UNSIGNED_BYTE => g(1).map_or(0.0, |b| if normalized { b[0] as f32 / 255.0 } else { b[0] as f32 }),
         BYTE => g(1).map_or(0.0, |b| {
             let v = b[0] as i8 as f32;
@@ -689,19 +689,19 @@ impl Executor {
         Some((bb.track.serial, bb.size))
     }
 
-    fn image_tex(&self, target: u32) -> rsm_webgl::gl::Shared<TextureObj> {
+    fn image_tex(&self, target: u32) -> sillar_webgl::gl::Shared<TextureObj> {
         let slot = match target {
             TEXTURE_2D => 0,
-            rsm_webgl::gl::consts2::TEXTURE_3D => 2,
-            rsm_webgl::gl::consts2::TEXTURE_2D_ARRAY => 3,
+            sillar_webgl::gl::consts2::TEXTURE_3D => 2,
+            sillar_webgl::gl::consts2::TEXTURE_2D_ARRAY => 3,
             _ => 1,
         };
         self.st.units[self.st.active_unit as usize][slot].clone().expect("validado: hay textura enlazada")
     }
 
     /// Crea (o recrea) la textura de Direct3D segun su nivel base.
-    fn ensure_texture(&mut self, t: &rsm_webgl::gl::Shared<TextureObj>) -> Result<(), Lost> {
-        use rsm_webgl::gl::consts2::{TEXTURE_2D_ARRAY, TEXTURE_3D};
+    fn ensure_texture(&mut self, t: &sillar_webgl::gl::Shared<TextureObj>) -> Result<(), Lost> {
+        use sillar_webgl::gl::consts2::{TEXTURE_2D_ARRAY, TEXTURE_3D};
         let tt = t.borrow();
         let serial = tt.track.serial;
         let Some(b) = tt.base() else { return Ok(()) };
@@ -771,14 +771,14 @@ impl Executor {
         let layer = s3tc::image_bytes(format, size[0], size[1]).max(1);
         for (z, blocks) in data.chunks_exact(layer).take(size[2] as usize).enumerate() {
             let rgba = s3tc::decode(format, size[0], size[1], blocks);
-            let slice = if target == rsm_webgl::gl::consts2::TEXTURE_2D_ARRAY { at[2] + z as u32 } else { face(target) };
+            let slice = if target == sillar_webgl::gl::consts2::TEXTURE_2D_ARRAY { at[2] + z as u32 } else { face(target) };
             self.write_level(serial, level, slice, [at[0], at[1], size[0], size[1]], &rgba)?;
         }
         Ok(())
     }
 
     /// Lo que `texStorage*` deja sin escribir en DXT1 son bloques a cero: negro opaco.
-    fn clear_compressed(&mut self, t: &rsm_webgl::gl::Shared<TextureObj>) -> Result<(), Lost> {
+    fn clear_compressed(&mut self, t: &sillar_webgl::gl::Shared<TextureObj>) -> Result<(), Lost> {
         let (serial, levels, faces) = {
             let tt = t.borrow();
             let levels: Vec<_> = tt.levels.iter().map(|l| l[0]).take_while(Option::is_some).flatten().collect();
@@ -1002,10 +1002,10 @@ impl Executor {
                 while rtvs.len() > 1 && rtvs.last().is_some_and(|r| r.is_none()) {
                     rtvs.pop();
                 }
-                let ds = f.att[rsm_webgl::gl::ATT_DEPTH_STENCIL]
+                let ds = f.att[sillar_webgl::gl::ATT_DEPTH_STENCIL]
                     .as_ref()
-                    .or(f.att[rsm_webgl::gl::ATT_DEPTH].as_ref())
-                    .or(f.att[rsm_webgl::gl::ATT_STENCIL].as_ref());
+                    .or(f.att[sillar_webgl::gl::ATT_DEPTH].as_ref())
+                    .or(f.att[sillar_webgl::gl::ATT_STENCIL].as_ref());
                 let mut dsv = None;
                 let (mut has_depth, mut has_stencil) = (false, false);
                 if let Some(a) = ds {
@@ -1019,9 +1019,9 @@ impl Executor {
                         && level < g.levels
                     {
                         dsv = Some(io(self.dev.dsv(&g.tex, level, if g.cube || g.layered { layer } else { 0 }))?);
-                        let both = f.att[rsm_webgl::gl::ATT_DEPTH_STENCIL].is_some();
-                        has_depth = both || f.att[rsm_webgl::gl::ATT_DEPTH].is_some();
-                        has_stencil = (both || f.att[rsm_webgl::gl::ATT_STENCIL].is_some()) && g.storage.has_stencil();
+                        let both = f.att[sillar_webgl::gl::ATT_DEPTH_STENCIL].is_some();
+                        has_depth = both || f.att[sillar_webgl::gl::ATT_DEPTH].is_some();
+                        has_stencil = (both || f.att[sillar_webgl::gl::ATT_STENCIL].is_some()) && g.storage.has_stencil();
                     }
                 }
                 let multisampled = f.att.iter().flatten().any(|a| self.texs.get(&a.serial()).is_some_and(|g| g.tex.desc().samples > 1));
@@ -1331,8 +1331,8 @@ impl Executor {
                 let at = &v.attribs[loc as usize];
                 if !at.enabled {
                     let f = match a.var.ty.scalar() {
-                        Some(rsm_webgl::glsl::ir::Scalar::Int) => VertexFormat::I32(4),
-                        Some(rsm_webgl::glsl::ir::Scalar::Uint) => VertexFormat::U32(4),
+                        Some(sillar_webgl::glsl::ir::Scalar::Int) => VertexFormat::I32(4),
+                        Some(sillar_webgl::glsl::ir::Scalar::Uint) => VertexFormat::U32(4),
                         _ => VertexFormat::F32(4),
                     };
                     elems.push((loc, f, 0));
@@ -1364,7 +1364,7 @@ impl Executor {
                         // Conversion a reales del rango que se lee.
                         let n = (info.instances.max(1) - 1).checked_div(at.divisor).map_or(hi + 1, |k| k + 1);
                         let data = self.bufs.get(&serial).map(|g| g.data.as_slice()).unwrap_or(&[]);
-                        let tb = rsm_webgl::gl::type_bytes(at.ty) as usize;
+                        let tb = sillar_webgl::gl::type_bytes(at.ty) as usize;
                         let mut out = Vec::with_capacity(n as usize * at.size as usize * 4);
                         for i in 0..n as usize {
                             let base = at.offset as usize + i * at.eff_stride() as usize;
@@ -1399,7 +1399,7 @@ impl Executor {
                     let Some(eb) = eb else { return Vec::new() };
                     let serial = eb.borrow().track.serial;
                     let data = me.bufs.get(&serial).map(|g| g.data.as_slice()).unwrap_or(&[]);
-                    let tb = rsm_webgl::gl::type_bytes(ty) as usize;
+                    let tb = sillar_webgl::gl::type_bytes(ty) as usize;
                     (0..count as usize)
                         .map(|i| {
                             let p = off as usize + i * tb;
@@ -1499,7 +1499,7 @@ impl Executor {
         let const_alpha = st.blend_func.iter().any(|f| matches!(*f, CONSTANT_ALPHA | ONE_MINUS_CONSTANT_ALPHA));
         let bc = st.blend_color;
         let blend_factor_v = if const_alpha { [bc[3]; 4] } else { bc };
-        let face_desc = |f: &rsm_webgl::gl::StencilFace| StencilFace {
+        let face_desc = |f: &sillar_webgl::gl::StencilFace| StencilFace {
             fail: stencil_op(f.fail),
             depth_fail: stencil_op(f.zfail),
             pass: stencil_op(f.zpass),
@@ -1535,7 +1535,7 @@ impl Executor {
         let mut tex_keys: [Vec<TexKey>; 2] = [Vec::new(), Vec::new()];
         for (leaf, u) in prog.uniforms.iter().enumerate() {
             let Kind::Sampler(s) = u.var.ty.kind else { continue };
-            let kind = rsm_webgl::gl::dim_slot(s.dim);
+            let kind = sillar_webgl::gl::dim_slot(s.dim);
             for (stage, slot) in [(0, u.slot_vs), (1, u.slot_fs)] {
                 let Some(slot) = slot else { continue };
                 for e in 0..u.var.size {
@@ -1572,7 +1572,7 @@ impl Executor {
                 wrap_s: CLAMP_TO_EDGE,
                 wrap_t: CLAMP_TO_EDGE,
                 wrap_r: CLAMP_TO_EDGE,
-                ..TextureObj::new(rsm_webgl_dummy_track())
+                ..TextureObj::new(sillar_webgl_dummy_track())
             };
             self.sampler_for(&dummy, None, 1, false)?
         };
@@ -1711,7 +1711,7 @@ impl Executor {
 
     /// Buffers de salida de flujo de un dibujo con captura: (buffer, serie del buffer de GL,
     /// desplazamiento en el). Vacio si no hay nada que escribir.
-    fn stream_out_buffers(&mut self, prog: &rsm_webgl::glsl::link::Program, tf: &TfDraw) -> Result<Vec<(d3d::Buffer, u64, u64)>, Lost> {
+    fn stream_out_buffers(&mut self, prog: &sillar_webgl::glsl::link::Program, tf: &TfDraw) -> Result<Vec<(d3d::Buffer, u64, u64)>, Lost> {
         let (_, strides) = so_layout(prog);
         let bindings = self.st.v2.tf.borrow().bindings.clone();
         let mut out = Vec::new();
@@ -1896,8 +1896,8 @@ impl Executor {
     }
 }
 
-fn rsm_webgl_dummy_track() -> rsm_webgl::gl::Track {
-    rsm_webgl::gl::Track::detached()
+fn sillar_webgl_dummy_track() -> sillar_webgl::gl::Track {
+    sillar_webgl::gl::Track::detached()
 }
 
 fn st_is_depth(s: Storage) -> bool {
@@ -1909,7 +1909,7 @@ fn is_cube_face(target: u32) -> bool {
 }
 
 fn face(target: u32) -> u32 {
-    rsm_webgl::gl::face_index(target) as u32
+    sillar_webgl::gl::face_index(target) as u32
 }
 
 fn short(c: &Cmd) -> String {
@@ -1918,7 +1918,7 @@ fn short(c: &Cmd) -> String {
 }
 
 /// Declaracion de la salida de flujo de un programa: trozos capturados y paso de cada buffer.
-fn so_layout(prog: &rsm_webgl::glsl::link::Program) -> (Vec<d3d::SoEntry>, Vec<u32>) {
+fn so_layout(prog: &sillar_webgl::glsl::link::Program) -> (Vec<d3d::SoEntry>, Vec<u32>) {
     let mut entries = Vec::new();
     let mut strides = Vec::new();
     for (k, v) in prog.tf.iter().enumerate() {

@@ -2,7 +2,7 @@
 //! crecimiento, varios hilos a la vez y esperas.
 #![forbid(unsafe_code)]
 
-use rsm_shmem::{Budget, CHUNK, Error, MAX_BYTES, Rmw, SharedMemory, WaitResult, aligned, chunk_bytes};
+use sillar_shmem::{Budget, CHUNK, Error, MAX_BYTES, Rmw, SharedMemory, WaitResult, aligned, chunk_bytes};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};

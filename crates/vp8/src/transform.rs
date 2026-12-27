@@ -1,6 +1,6 @@
 //! Transformadas inversas (RFC 6386, seccion 14) y suma del residuo a la prediccion.
 
-use rsm_arch::simd::Ssse3;
+use sillar_arch::simd::Ssse3;
 
 use crate::transform_simd;
 

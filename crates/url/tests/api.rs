@@ -1,7 +1,7 @@
 //! Pruebas de la API publica y de entradas hostiles.
 #![forbid(unsafe_code)]
 
-use rsm_url::{Host, MAX_INPUT_LEN, Origin, ParseError, Site, Url, idna, percent, psl};
+use sillar_url::{Host, MAX_INPUT_LEN, Origin, ParseError, Site, Url, idna, percent, psl};
 
 fn u(s: &str) -> Url {
     Url::parse(s).unwrap()
@@ -100,7 +100,7 @@ fn mutators() {
     p.delete("a", None);
     s.set_search_params(&p);
     assert_eq!(s.as_str(), "https://example.com/?b=2&c=x+y");
-    s.set_search_params(&rsm_url::UrlSearchParams::new());
+    s.set_search_params(&sillar_url::UrlSearchParams::new());
     assert_eq!(s.as_str(), "https://example.com/");
 }
 
@@ -134,7 +134,7 @@ fn hostile_inputs() {
     assert_eq!(Url::parse(&format!("http://h/{huge}")), Err(ParseError::TooLong));
 
     // CPU de este hilo, no reloj: un equipo cargado no es una entrada cuadratica.
-    let cpu = || rsm_sys::process::current_thread_cpu_time().unwrap();
+    let cpu = || sillar_sys::process::current_thread_cpu_time().unwrap();
     let t = cpu();
     let cases = [
         format!("http://h/{}", "../".repeat(200_000)),
@@ -218,8 +218,8 @@ fn query_in_document_encoding() {
     assert_eq!(Url::parse_with_base_encoded("ws://h/?é", None, &enc).unwrap().as_str(), "ws://h/?%C3%A9");
     assert_eq!(Url::parse_with_base_encoded("wss://h/?é", None, &enc).unwrap().as_str(), "wss://h/?%C3%A9");
     // Formularios.
-    let s = rsm_url::form_urlencoded::serialize_encoded([("a b", "é€"), ("x", "")], &enc);
+    let s = sillar_url::form_urlencoded::serialize_encoded([("a b", "é€"), ("x", "")], &enc);
     assert_eq!(s, "a+b=%E9%26%238364%3B&x=");
-    let s = rsm_url::form_urlencoded::serialize_encoded([("&#1; +", "")], &enc);
+    let s = sillar_url::form_urlencoded::serialize_encoded([("&#1; +", "")], &enc);
     assert_eq!(s, "%26%231%3B+%2B=");
 }

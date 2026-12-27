@@ -9,11 +9,11 @@ use crate::limits::*;
 use crate::script::{DocTime, Script};
 use crate::util::{collapse, trim};
 use crate::view::{Env, View};
-use rsm_dom::{Namespace, NodeData, NodeId};
-use rsm_html::encoding::{Bom, Decoder, Detection};
-use rsm_html::{Encoding, Notification, ParseEvent, Parser, ParserOptions};
-use rsm_url::Url;
-use rsm_webapi as w;
+use sillar_dom::{Namespace, NodeData, NodeId};
+use sillar_html::encoding::{Bom, Decoder, Detection};
+use sillar_html::{Encoding, Notification, ParseEvent, Parser, ParserOptions};
+use sillar_url::Url;
+use sillar_webapi as w;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -26,7 +26,7 @@ impl Doc {
         forced: Option<Encoding>,
         clock: DocTime,
         frame: Option<FrameOptions>,
-        agent: Option<(&mut rsm_webapi::Agent, u32)>,
+        agent: Option<(&mut sillar_webapi::Agent, u32)>,
     ) -> Doc {
         let url = Url::parse(&head.url).or_else(|_| Url::parse("about:blank")).expect("about:blank es valida");
         let mime = head.mime();
@@ -76,8 +76,8 @@ impl Doc {
             head.headers.iter().filter(|h| h.0.eq_ignore_ascii_case("content-security-policy-report-only")).map(|h| h.1.clone()).collect();
         let csp_policies = csp
             .iter()
-            .flat_map(|h| rsm_webapi::CspPolicy::parse_list(h))
-            .chain(csp_report_only.iter().flat_map(|h| rsm_webapi::CspPolicy::parse_report_only_list(h)))
+            .flat_map(|h| sillar_webapi::CspPolicy::parse_list(h))
+            .chain(csp_report_only.iter().flat_map(|h| sillar_webapi::CspPolicy::parse_report_only_list(h)))
             .collect();
         // El documento inicial de una emergente ya tiene su ventana.
         let made = env.adopt.take().map(|s| *s);
@@ -206,7 +206,7 @@ impl Doc {
             restored_at: None,
             moved: false,
             caret_at: now + CARET_BLINK,
-            scanner: (kind == DocKind::Html).then(rsm_html::preload::Scanner::default),
+            scanner: (kind == DocKind::Html).then(sillar_html::preload::Scanner::default),
             scan_base: None,
             scan_policy: None,
             preloads: Vec::new(),
@@ -301,7 +301,7 @@ impl Doc {
             self.element_added(host, n, true);
         }
         // Sin pagina suponia un tamano: si el de la pestana es otro, el viewport cambio.
-        let assumed = rsm_webapi::Viewport::default();
+        let assumed = sillar_webapi::Viewport::default();
         let (width, height) = self.view.env.css_size();
         if (f64::from(width), f64::from(height)) != (assumed.width, assumed.height) {
             self.js(|w| w.resized());
@@ -315,7 +315,7 @@ impl Doc {
         let enc = self.encoding.or_else(|| self.charset.as_deref().and_then(|c| Encoding::for_label(c.as_bytes()))).unwrap_or(Encoding::Utf8);
         match enc.output_encoding() {
             Encoding::Utf8 => base.join(href).ok(),
-            e => Url::parse_with_base_encoded(href, Some(base), &|q, sink| rsm_html::encoding::encode_or_fail_for_url(e, q, sink)).ok(),
+            e => Url::parse_with_base_encoded(href, Some(base), &|q, sink| sillar_html::encoding::encode_or_fail_for_url(e, q, sink)).ok(),
         }
     }
 
@@ -407,9 +407,9 @@ impl Doc {
     }
 
     /// La posicion guardada de la entrada actual o, si no se conoce o no se pide, su fragmento.
-    pub(crate) fn history_scroll(&mut self, how: rsm_webapi::HistoryScroll) {
+    pub(crate) fn history_scroll(&mut self, how: sillar_webapi::HistoryScroll) {
         let doc = self.dom.doc();
-        let saved = self.entry_scroll.get(&self.entry).copied().filter(|_| how == rsm_webapi::HistoryScroll::Restore);
+        let saved = self.entry_scroll.get(&self.entry).copied().filter(|_| how == sillar_webapi::HistoryScroll::Restore);
         match (saved, doc.document_element()) {
             (Some((x, y)), Some(root)) => {
                 self.view.stop_glide(root);
@@ -423,7 +423,7 @@ impl Doc {
     }
 
     /// Anota en el historial una navegacion dentro del documento.
-    pub(crate) fn note_same_document(&mut self, host: &mut dyn Host, update: &rsm_webapi::HistoryUpdate) {
+    pub(crate) fn note_same_document(&mut self, host: &mut dyn Host, update: &sillar_webapi::HistoryUpdate) {
         if !update.replace && self.restore_scroll.is_none() {
             // Antes de que la entrada deje de ser la actual.
             let (x, y) = self.view.root_scroll(self.dom.doc());
@@ -434,7 +434,7 @@ impl Doc {
     }
 
     /// Lo que el motor guarda de una entrada ya avisada al navegador.
-    pub(crate) fn record_same_document(&mut self, update: &rsm_webapi::HistoryUpdate) {
+    pub(crate) fn record_same_document(&mut self, update: &sillar_webapi::HistoryUpdate) {
         if !update.replace {
             if self.entry_scroll.len() < MAX_ENTRY_SCROLLS {
                 let doc = self.dom.doc();
@@ -692,7 +692,7 @@ impl Doc {
                     let head = doc.ancestors(n).any(|a| doc.element(a).is_some_and(|e| e.is_html("head")));
                     if head && !scripted {
                         // Tambien sin scripts: la CSP rige lo que pide el motor.
-                        self.csp_policies.extend(rsm_webapi::CspPolicy::parse_list(&content));
+                        self.csp_policies.extend(sillar_webapi::CspPolicy::parse_list(&content));
                         self.sync_style_csp();
                         host.meta_policy(&content);
                         self.js(move |w| w.add_csp(&content));
@@ -819,7 +819,7 @@ impl Doc {
                     let slot = self.slot(Some(n), None, media.clone());
                     // Solo frena a los scripts si importa otra que falta.
                     let device = self.view.styles.device();
-                    let applies = media.as_deref().is_none_or(|m| rsm_css::MediaList::parse_str(m).matches(device));
+                    let applies = media.as_deref().is_none_or(|m| sillar_css::MediaList::parse_str(m).matches(device));
                     self.view.slots[slot].holds_scripts = !scripted && applies;
                     // Lo que importe retiene el pintado si el analizador lo encontro en `<head>`.
                     let render_blocking = !scripted && applies && in_head;

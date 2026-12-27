@@ -5,9 +5,9 @@
 //! Servidor solo en 127.0.0.1 (`localhost` es el otro sitio).
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
-use rsmium::profile::Profile;
+use sillar::app::{ChildLaunch, Options};
+use sillar::profile::Profile;
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -16,21 +16,21 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -108,16 +108,16 @@ fn run_in(dir: &Path, script: &str) -> (Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, Instant::now()), 0);
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     (titles, std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default())
 }
 
 fn fresh_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rsmium-salir-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-salir-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -135,9 +135,9 @@ fn nothing(n: &str) -> String {
 /// Hosts con `localStorage` y con cookies en el perfil guardado en disco.
 fn on_disk(dir: &Path) -> (Vec<String>, Vec<String>) {
     let profile = Profile::open(&dir.join("perfil"));
-    let mut storage: Vec<String> = profile.load_storage().iter().filter_map(|i| rsm_url::Url::parse(&i.1).ok()?.host_str().map(str::to_string)).collect();
-    let cfg = rsm_net::Config { profile_dir: profile.net_dir(), ..rsm_net::Config::default() };
-    let mut cookies: Vec<String> = rsm_net::Client::new(cfg).unwrap().cookies().all().into_iter().map(|c| c.domain).collect();
+    let mut storage: Vec<String> = profile.load_storage().iter().filter_map(|i| sillar_url::Url::parse(&i.1).ok()?.host_str().map(str::to_string)).collect();
+    let cfg = sillar_net::Config { profile_dir: profile.net_dir(), ..sillar_net::Config::default() };
+    let mut cookies: Vec<String> = sillar_net::Client::new(cfg).unwrap().cookies().all().into_iter().map(|c| c.domain).collect();
     for v in [&mut storage, &mut cookies] {
         v.sort();
         v.dedup();
@@ -216,7 +216,7 @@ fn what_a_closing_page_writes_does_not_bring_the_data_back() {
 }
 
 /// Variable con la carpeta de la sesion que otro proceso va a cortar.
-const CUT: &str = "RSM_PRUEBA_CORTE";
+const CUT: &str = "SILLAR_PRUEBA_CORTE";
 
 /// La sesion que se corta: la ejecuta [`what_a_cut_session_left_is_cleared_at_the_next_start`] en
 /// su propio proceso. Sin la variable no hace nada.

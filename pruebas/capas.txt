@@ -7,241 +7,241 @@
 
 # Capa 0: sin dependencias del workspace.
 # La FFI cruda (con unsafe): solo dependen de ella los crates de la lista de `comprobar`, que ademas lo exige.
-crate rsm-sys-ffi    0
-crate rsm-sys        1  rsm-sys-ffi
-crate rsm-arch       0
-crate rsm-strings    0
-crate rsm-files      0
-crate rsm-fsaccess   0
-crate rsm-codec      0
+crate sillar-sys-ffi    0
+crate sillar-sys        1  sillar-sys-ffi
+crate sillar-arch       0
+crate sillar-strings    0
+crate sillar-files      0
+crate sillar-fsaccess   0
+crate sillar-codec      0
 # Lo comun de los almacenes del perfil: sellado, borrados pendientes y formato de listas.
-crate rsm-store      0
-crate rsm-av1        0
-crate rsm-vp8        1  rsm-arch dev:rsm-sys
-crate rsm-url        0  dev:rsm-sys
-crate rsm-encoding   0  dev:rsm-sys
-crate rsm-dom        0
-crate rsm-js-base    0
+crate sillar-store      0
+crate sillar-av1        0
+crate sillar-vp8        1  sillar-arch dev:sillar-sys
+crate sillar-url        0  dev:sillar-sys
+crate sillar-encoding   0  dev:sillar-sys
+crate sillar-dom        0
+crate sillar-js-base    0
 # Propiedades Unicode y normalizacion, sin nada del motor.
-crate rsm-unicode    0
-# Datos y algoritmos de Intl: nada del motor (una capa por debajo de rsm-js, que es quien los usa).
-crate rsm-intl       1  rsm-js-base rsm-unicode
-crate rsm-temporal   0
-crate rsm-media      0
-crate rsm-webaudio   0
-crate rsm-protocol   0
-crate rsm-webgl      0  dev:rsm-sys dev:rsm-sys-gpu
-crate rsm-shmem      2  rsm-sys
-crate rsm-codecs     1  rsm-arch dev:rsm-sys dev:rsm-media dev:rsm-opus
-crate rsm-opus       1  rsm-arch dev:rsm-sys
-crate rsm-xtask      0
-crate rsm-css-syntax 0
+crate sillar-unicode    0
+# Datos y algoritmos de Intl: nada del motor (una capa por debajo de sillar-js, que es quien los usa).
+crate sillar-intl       1  sillar-js-base sillar-unicode
+crate sillar-temporal   0
+crate sillar-media      0
+crate sillar-webaudio   0
+crate sillar-protocol   0
+crate sillar-webgl      0  dev:sillar-sys dev:sillar-sys-gpu
+crate sillar-shmem      2  sillar-sys
+crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-media dev:sillar-opus
+crate sillar-opus       1  sillar-arch dev:sillar-sys
+crate sillar-xtask      0
+crate sillar-css-syntax 0
 # Hilos comunes de decodificacion de un proceso.
-crate rsm-pool       0
+crate sillar-pool       0
 
 # Capa 1: red, analizadores y decodificadores.
 # Las reglas de los valores de formulario, en un solo sitio para el motor y los scripts.
-crate rsm-formvalue  1  rsm-strings
+crate sillar-formvalue  1  sillar-strings
 # Lo que comparten el broker y los lados del navegador de la GPU y de los medios.
-crate rsm-host-base  2  rsm-sys rsm-protocol
+crate sillar-host-base  2  sillar-sys sillar-protocol
 # Los service workers en disco: sin red, sin protocolo y sin el broker.
-crate rsm-host-sw    3  rsm-sys rsm-codec rsm-idb rsm-sw
-crate rsm-html       1  rsm-dom rsm-encoding dev:rsm-html
-crate rsm-selectors  1  rsm-css-syntax rsm-dom
-crate rsm-css-values 1  rsm-css-syntax
-crate rsm-image      2  rsm-arch rsm-codec rsm-av1 rsm-vp8 dev:rsm-sys
-crate rsm-idb        1  rsm-codec rsm-store dev:rsm-sys
+crate sillar-host-sw    3  sillar-sys sillar-codec sillar-idb sillar-sw
+crate sillar-html       1  sillar-dom sillar-encoding dev:sillar-html
+crate sillar-selectors  1  sillar-css-syntax sillar-dom
+crate sillar-css-values 1  sillar-css-syntax
+crate sillar-image      2  sillar-arch sillar-codec sillar-av1 sillar-vp8 dev:sillar-sys
+crate sillar-idb        1  sillar-codec sillar-store dev:sillar-sys
 # El sistema de archivos privado de cada origen, del lado del navegador.
-crate rsm-opfs       2  rsm-sys rsm-codec rsm-store rsm-files rsm-protocol
-crate rsm-text       1  rsm-codec rsm-unicode
+crate sillar-opfs       2  sillar-sys sillar-codec sillar-store sillar-files sillar-protocol
+crate sillar-text       1  sillar-codec sillar-unicode
 # Direct3D 11 y DirectComposition (con unsafe).
-crate rsm-sys-gpu     2  rsm-sys rsm-sys-ffi
-crate rsm-webgl-gpu  3  rsm-sys rsm-webgl rsm-sys-gpu
-crate rsm-crypto     2  rsm-sys rsm-url
-# FFI de la captura (con unsafe): lo que rsm-sys no tiene por que llevar.
-crate rsm-sys-capture 2 rsm-sys rsm-sys-ffi
-crate rsm-coord      2  rsm-sys rsm-url rsm-protocol
-crate rsm-devices    2  rsm-sys rsm-url rsm-protocol
-crate rsm-cache-wire 2  rsm-idb
-crate rsm-capture    3  rsm-sys rsm-sys-capture rsm-media rsm-protocol dev:rsm-captureproc dev:rsm-capture
-crate rsm-sw         2  rsm-idb rsm-url
-crate rsm-cache      3  rsm-sys rsm-url rsm-idb rsm-cache-wire rsm-protocol
-crate rsm-profile    2  rsm-sys rsm-url rsm-protocol
-crate rsm-js-syntax  1  rsm-js-base rsm-unicode
-crate rsm-wasm       3  rsm-shmem
+crate sillar-sys-gpu     2  sillar-sys sillar-sys-ffi
+crate sillar-webgl-gpu  3  sillar-sys sillar-webgl sillar-sys-gpu
+crate sillar-crypto     2  sillar-sys sillar-url
+# FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
+crate sillar-sys-capture 2 sillar-sys sillar-sys-ffi
+crate sillar-coord      2  sillar-sys sillar-url sillar-protocol
+crate sillar-devices    2  sillar-sys sillar-url sillar-protocol
+crate sillar-cache-wire 2  sillar-idb
+crate sillar-capture    3  sillar-sys sillar-sys-capture sillar-media sillar-protocol dev:sillar-captureproc dev:sillar-capture
+crate sillar-sw         2  sillar-idb sillar-url
+crate sillar-cache      3  sillar-sys sillar-url sillar-idb sillar-cache-wire sillar-protocol
+crate sillar-profile    2  sillar-sys sillar-url sillar-protocol
+crate sillar-js-syntax  1  sillar-js-base sillar-unicode
+crate sillar-wasm       3  sillar-shmem
 
 # Capa 2: cascada, pintura, compilador de JS y TLS.
-crate rsm-tls        3  rsm-crypto rsm-sys
-crate rsm-captureproc 3 rsm-sys rsm-media rsm-protocol
-crate rsm-mediaproc  2  rsm-sys rsm-media rsm-protocol rsm-codecs rsm-opus rsm-vp8 dev:rsm-sys-gpu
-crate rsm-gpuproc    4  rsm-sys rsm-media rsm-protocol rsm-webgl rsm-webgl-gpu rsm-sys-gpu
-crate rsm-css        2  rsm-css-syntax rsm-selectors rsm-css-values rsm-dom dev:rsm-sys
-crate rsm-gfx        2  rsm-arch rsm-text
-crate rsm-js-compiler 2 rsm-js-base rsm-js-syntax
+crate sillar-tls        3  sillar-crypto sillar-sys
+crate sillar-captureproc 3 sillar-sys sillar-media sillar-protocol
+crate sillar-mediaproc  2  sillar-sys sillar-media sillar-protocol sillar-codecs sillar-opus sillar-vp8 dev:sillar-sys-gpu
+crate sillar-gpuproc    4  sillar-sys sillar-media sillar-protocol sillar-webgl sillar-webgl-gpu sillar-sys-gpu
+crate sillar-css        2  sillar-css-syntax sillar-selectors sillar-css-values sillar-dom dev:sillar-sys
+crate sillar-gfx        2  sillar-arch sillar-text
+crate sillar-js-compiler 2 sillar-js-base sillar-js-syntax
 
 # Capa 3: layout, maquina virtual de JS y contratos de la API web con el integrador.
 # El lado del navegador del proceso de GPU.
-crate rsm-gpuhost    5  rsm-sys rsm-protocol rsm-gpuproc rsm-webgl rsm-host-base rsm-sys-gpu
-crate rsm-net        4  rsm-sys rsm-codec rsm-url rsm-tls rsm-idb dev:rsm-net
-crate rsm-layout     3  rsm-dom rsm-css rsm-text dev:rsm-sys
-crate rsm-js         3  rsm-js-base rsm-unicode rsm-js-syntax rsm-js-compiler rsm-shmem rsm-temporal rsm-intl dev:rsm-sys
-crate rsm-webapi-host 3 rsm-url rsm-dom rsm-css rsm-webgl rsm-arch
-# Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: rsm-codec y rsm-sys (CNG,
-# cifrado) en F1; rsm-image, rsm-text y rsm-gfx en F2 (docs/estado/pdf.md).
-crate rsm-pdf        3  rsm-sys rsm-codec rsm-image rsm-text rsm-gfx
+crate sillar-gpuhost    5  sillar-sys sillar-protocol sillar-gpuproc sillar-webgl sillar-host-base sillar-sys-gpu
+crate sillar-net        4  sillar-sys sillar-codec sillar-url sillar-tls sillar-idb dev:sillar-net
+crate sillar-layout     3  sillar-dom sillar-css sillar-text dev:sillar-sys
+crate sillar-js         3  sillar-js-base sillar-unicode sillar-js-syntax sillar-js-compiler sillar-shmem sillar-temporal sillar-intl dev:sillar-sys
+crate sillar-webapi-host 3 sillar-url sillar-dom sillar-css sillar-webgl sillar-arch
+# Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: sillar-codec y sillar-sys (CNG,
+# cifrado) en F1; sillar-image, sillar-text y sillar-gfx en F2 (docs/estado/pdf.md).
+crate sillar-pdf        3  sillar-sys sillar-codec sillar-image sillar-text sillar-gfx
 
 # Capa 4: nucleo de la API web y piezas del motor sin JavaScript.
 # Las fuentes web de una pagina (@font-face), sin el motor.
-crate rsm-webfonts   4  rsm-css rsm-dom rsm-text rsm-layout rsm-webapi-host rsm-pool
+crate sillar-webfonts   4  sillar-css sillar-dom sillar-text sillar-layout sillar-webapi-host sillar-pool
 # Lo que el navegador decide con las cabeceras, sin E/S ni red.
-crate rsm-headerpolicy 4 rsm-url rsm-protocol rsm-webapi-host
+crate sillar-headerpolicy 4 sillar-url sillar-protocol sillar-webapi-host
 # El lado del navegador de la reproduccion (sobre el de la GPU).
 # Lo que se escribe en lo que el usuario abrio: sin red y sin el broker.
-crate rsm-fswrite    3  rsm-sys rsm-protocol rsm-fsaccess rsm-profile
-crate rsm-mediahost  6  rsm-sys rsm-url rsm-net rsm-protocol rsm-media rsm-profile rsm-mediaproc rsm-gpuhost rsm-host-base
+crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess sillar-profile
+crate sillar-mediahost  6  sillar-sys sillar-url sillar-net sillar-protocol sillar-media sillar-profile sillar-mediaproc sillar-gpuhost sillar-host-base
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
-crate rsm-parked     5  rsm-sys rsm-url rsm-net rsm-idb rsm-cache rsm-protocol dev:rsm-sw dev:rsm-cache-wire
-crate rsm-canvas     4  rsm-gfx rsm-image rsm-text rsm-webapi-host
-crate rsm-compose    4  rsm-css rsm-gfx rsm-layout rsm-text
-crate rsm-anim       4  rsm-css rsm-dom rsm-webapi-host dev:rsm-html
-crate rsm-smil       4  rsm-css rsm-dom dev:rsm-html
-crate rsm-view-transition 4 rsm-css rsm-css-syntax rsm-dom rsm-gfx rsm-layout rsm-webapi-host
-crate rsm-svg        4  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout
-crate rsm-editing    4  rsm-css rsm-dom rsm-encoding rsm-url rsm-text rsm-layout rsm-strings rsm-formvalue dev:rsm-html
-crate rsm-drag       4  rsm-dom dev:rsm-html
-crate rsm-webapi-core 4 rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-idb rsm-crypto rsm-shmem rsm-webapi-host rsm-sys
+crate sillar-parked     5  sillar-sys sillar-url sillar-net sillar-idb sillar-cache sillar-protocol dev:sillar-sw dev:sillar-cache-wire
+crate sillar-canvas     4  sillar-gfx sillar-image sillar-text sillar-webapi-host
+crate sillar-compose    4  sillar-css sillar-gfx sillar-layout sillar-text
+crate sillar-anim       4  sillar-css sillar-dom sillar-webapi-host dev:sillar-html
+crate sillar-smil       4  sillar-css sillar-dom dev:sillar-html
+crate sillar-view-transition 4 sillar-css sillar-css-syntax sillar-dom sillar-gfx sillar-layout sillar-webapi-host
+crate sillar-svg        4  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout
+crate sillar-editing    4  sillar-css sillar-dom sillar-encoding sillar-url sillar-text sillar-layout sillar-strings sillar-formvalue dev:sillar-html
+crate sillar-drag       4  sillar-dom dev:sillar-html
+crate sillar-webapi-core 4 sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-idb sillar-crypto sillar-shmem sillar-webapi-host sillar-sys
 
 # Capa 5: areas de la API web que el nucleo llama por enganches.
-crate rsm-webapi-webgl 5 rsm-dom rsm-js rsm-webgl rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-canvas 5 rsm-css rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-idb 5  rsm-idb rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-cache 5 rsm-idb rsm-cache-wire rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-sw  5 rsm-idb rsm-sw rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-media 5 rsm-dom rsm-js rsm-media rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-crypto 5 rsm-crypto rsm-js rsm-webapi-core
-crate rsm-webapi-cssom 5 rsm-css rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-typedom 5 rsm-css rsm-css-syntax rsm-dom rsm-js rsm-webapi-core
-crate rsm-webapi-wasm 5  rsm-wasm rsm-js rsm-webapi-core
-crate rsm-webapi-perf 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-navigation 5 rsm-dom rsm-js rsm-url rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-streams 5 rsm-codec rsm-js rsm-webapi-core
-crate rsm-webapi-coord 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-tasks 5 rsm-js rsm-webapi-core rsm-webapi-host
-crate rsm-webapi-view-transition 5 rsm-js rsm-webapi-core rsm-webapi-host
-crate rsm-webapi-credentials 5 rsm-codec rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-devices 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-fonts 5 rsm-url rsm-css rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-capture 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-codecs 5 rsm-js rsm-webapi-core
-crate rsm-webapi-audio 5 rsm-js rsm-webaudio rsm-media rsm-codecs rsm-opus rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-svg 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-dom 5 rsm-url rsm-dom rsm-html rsm-js rsm-js-base rsm-webapi-core rsm-webapi-host
-crate rsm-webapi-frames 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-fsaccess 5 rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-fullscreen 5 rsm-dom rsm-js rsm-webapi-core
-crate rsm-webapi-forms 5 rsm-dom rsm-css rsm-html rsm-js rsm-url rsm-strings rsm-formvalue rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-dialogs 5 rsm-dom rsm-js rsm-webapi-core
-crate rsm-webapi-internals 5 rsm-dom rsm-js rsm-webapi-core
-crate rsm-webapi-sanitizer 5 rsm-dom rsm-html rsm-js rsm-url rsm-webapi-core
-crate rsm-webapi-files 5 rsm-dom rsm-js rsm-webapi-host rsm-webapi-core
-crate rsm-webapi-data 5 rsm-js rsm-html rsm-url rsm-webapi-host rsm-webapi-core
+crate sillar-webapi-webgl 5 sillar-dom sillar-js sillar-webgl sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-canvas 5 sillar-css sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-idb 5  sillar-idb sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-cache 5 sillar-idb sillar-cache-wire sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-sw  5 sillar-idb sillar-sw sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-media 5 sillar-dom sillar-js sillar-media sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-crypto 5 sillar-crypto sillar-js sillar-webapi-core
+crate sillar-webapi-cssom 5 sillar-css sillar-dom sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-typedom 5 sillar-css sillar-css-syntax sillar-dom sillar-js sillar-webapi-core
+crate sillar-webapi-wasm 5  sillar-wasm sillar-js sillar-webapi-core
+crate sillar-webapi-perf 5 sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-navigation 5 sillar-dom sillar-js sillar-url sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-streams 5 sillar-codec sillar-js sillar-webapi-core
+crate sillar-webapi-coord 5 sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-tasks 5 sillar-js sillar-webapi-core sillar-webapi-host
+crate sillar-webapi-view-transition 5 sillar-js sillar-webapi-core sillar-webapi-host
+crate sillar-webapi-credentials 5 sillar-codec sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-devices 5 sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-fonts 5 sillar-url sillar-css sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-capture 5 sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-codecs 5 sillar-js sillar-webapi-core
+crate sillar-webapi-audio 5 sillar-js sillar-webaudio sillar-media sillar-codecs sillar-opus sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-svg 5 sillar-dom sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-dom 5 sillar-url sillar-dom sillar-html sillar-js sillar-js-base sillar-webapi-core sillar-webapi-host
+crate sillar-webapi-frames 5 sillar-dom sillar-html sillar-js sillar-url sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-fsaccess 5 sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-fullscreen 5 sillar-dom sillar-js sillar-webapi-core
+crate sillar-webapi-forms 5 sillar-dom sillar-css sillar-html sillar-js sillar-url sillar-strings sillar-formvalue sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-dialogs 5 sillar-dom sillar-js sillar-webapi-core
+crate sillar-webapi-internals 5 sillar-dom sillar-js sillar-webapi-core
+crate sillar-webapi-sanitizer 5 sillar-dom sillar-html sillar-js sillar-url sillar-webapi-core
+crate sillar-webapi-files 5 sillar-dom sillar-js sillar-webapi-host sillar-webapi-core
+crate sillar-webapi-data 5 sillar-js sillar-html sillar-url sillar-webapi-host sillar-webapi-core
 
-crate rsm-webapi-ws 5 rsm-js rsm-webapi-core rsm-webapi-host
-crate rsm-webapi-net 5 rsm-url rsm-html rsm-js rsm-webapi-host rsm-webapi-core
-# El almacen de las imagenes de una pagina: encima de rsm-svg y debajo del motor.
-crate rsm-pictures   5  rsm-gfx rsm-image rsm-svg rsm-text
+crate sillar-webapi-ws 5 sillar-js sillar-webapi-core sillar-webapi-host
+crate sillar-webapi-net 5 sillar-url sillar-html sillar-js sillar-webapi-host sillar-webapi-core
+# El almacen de las imagenes de una pagina: encima de sillar-svg y debajo del motor.
+crate sillar-pictures   5  sillar-gfx sillar-image sillar-svg sillar-text
 # Que caja sigue cada animacion ligada a un desplazamiento y cuanto lleva recorrido.
-crate rsm-scroll-timeline 5 rsm-anim rsm-css rsm-dom rsm-layout
-# Generador de PDF de lo que se imprime (rsm-pdf solo en pruebas, para abrir lo que sale).
-crate rsm-print      5  rsm-codec rsm-gfx rsm-text rsm-compose dev:rsm-css dev:rsm-image dev:rsm-pdf
+crate sillar-scroll-timeline 5 sillar-anim sillar-css sillar-dom sillar-layout
+# Generador de PDF de lo que se imprime (sillar-pdf solo en pruebas, para abrir lo que sale).
+crate sillar-print      5  sillar-codec sillar-gfx sillar-text sillar-compose dev:sillar-css dev:sillar-image dev:sillar-pdf
 # Capa 6: lo que usa un area de la capa 5. Los decodificadores de WebCodecs, sobre sus datos.
-crate rsm-webapi-decoders 6 rsm-codecs rsm-opus rsm-image rsm-js rsm-media rsm-webapi-codecs rsm-webapi-host rsm-webapi-core
+crate sillar-webapi-decoders 6 sillar-codecs sillar-opus sillar-image sillar-js sillar-media sillar-webapi-codecs sillar-webapi-host sillar-webapi-core
 
 # Capa 7: fachada de la API web.
-crate rsm-webapi     7  rsm-url rsm-dom rsm-html rsm-css rsm-js rsm-webapi-host rsm-webapi-core rsm-webapi-webgl rsm-webapi-canvas rsm-webapi-idb rsm-webapi-cache rsm-webapi-media rsm-webapi-crypto rsm-webapi-cssom rsm-webapi-wasm rsm-webapi-perf rsm-webapi-coord rsm-webapi-fonts rsm-webapi-audio rsm-sys rsm-webapi-credentials rsm-webapi-svg rsm-webapi-dom rsm-webapi-navigation rsm-webapi-devices rsm-webapi-typedom dev:rsm-idb dev:rsm-cache dev:rsm-cache-wire dev:rsm-webgl dev:rsm-webgl-gpu dev:rsm-sys dev:rsm-strings rsm-webapi-streams rsm-webapi-frames rsm-webapi-fullscreen rsm-webapi-ws rsm-webapi-sw rsm-webapi-net rsm-webapi-capture rsm-webapi-codecs rsm-webapi-decoders rsm-webapi-tasks rsm-webapi-files rsm-webapi-fsaccess rsm-webapi-forms rsm-webapi-dialogs rsm-webapi-data rsm-webapi-internals rsm-webapi-sanitizer rsm-webapi-view-transition dev:rsm-sys-gpu
+crate sillar-webapi     7  sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-webapi-host sillar-webapi-core sillar-webapi-webgl sillar-webapi-canvas sillar-webapi-idb sillar-webapi-cache sillar-webapi-media sillar-webapi-crypto sillar-webapi-cssom sillar-webapi-wasm sillar-webapi-perf sillar-webapi-coord sillar-webapi-fonts sillar-webapi-audio sillar-sys sillar-webapi-credentials sillar-webapi-svg sillar-webapi-dom sillar-webapi-navigation sillar-webapi-devices sillar-webapi-typedom dev:sillar-idb dev:sillar-cache dev:sillar-cache-wire dev:sillar-webgl dev:sillar-webgl-gpu dev:sillar-sys dev:sillar-strings sillar-webapi-streams sillar-webapi-frames sillar-webapi-fullscreen sillar-webapi-ws sillar-webapi-sw sillar-webapi-net sillar-webapi-capture sillar-webapi-codecs sillar-webapi-decoders sillar-webapi-tasks sillar-webapi-files sillar-webapi-fsaccess sillar-webapi-forms sillar-webapi-dialogs sillar-webapi-data sillar-webapi-internals sillar-webapi-sanitizer sillar-webapi-view-transition dev:sillar-sys-gpu
 
 # Lo que pintan los resaltados de `CSS.highlights`, sin el documento del motor.
-crate rsm-engine-highlight 6 rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-webapi-cssom
+crate sillar-engine-highlight 6 sillar-css sillar-dom sillar-editing sillar-gfx sillar-layout sillar-webapi-cssom
 
 # El audio y el video de un documento sin el documento: encima de la API web de medios, debajo del motor.
-crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-media rsm-strings rsm-text rsm-url rsm-webapi-host rsm-webapi-media
+crate sillar-engine-media 6 sillar-compose sillar-css sillar-dom sillar-editing sillar-gfx sillar-layout sillar-media sillar-strings sillar-text sillar-url sillar-webapi-host sillar-webapi-media
 
 # El contrato con quien incrusta el motor (`Host` y sus tipos): sin el motor, sin red y sin protocolo.
-crate rsm-engine-host 7 rsm-compose rsm-drag rsm-engine-media rsm-formvalue rsm-gfx rsm-js rsm-media rsm-pool rsm-text rsm-webapi-core rsm-webapi-host
+crate sillar-engine-host 7 sillar-compose sillar-drag sillar-engine-media sillar-formvalue sillar-gfx sillar-js sillar-media sillar-pool sillar-text sillar-webapi-core sillar-webapi-host
 
 # Capa 8: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
-# de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir
-# rsm-sys (docs/CRATE-SPLIT.md).
-crate rsm-engine-svg 6 rsm-css rsm-dom rsm-gfx rsm-layout rsm-smil rsm-svg rsm-text rsm-webapi-host
-crate rsm-engine-paint 7 rsm-compose rsm-css rsm-dom rsm-gfx rsm-layout rsm-svg rsm-text
-crate rsm-engine     8  rsm-url rsm-dom rsm-html rsm-css rsm-image rsm-text rsm-gfx rsm-layout rsm-js rsm-webapi rsm-media rsm-canvas rsm-anim rsm-scroll-timeline rsm-editing rsm-strings rsm-webfonts rsm-pool rsm-formvalue rsm-svg rsm-compose rsm-pictures rsm-engine-highlight rsm-engine-media rsm-engine-host rsm-engine-svg rsm-engine-paint rsm-drag rsm-view-transition dev:rsm-webgl-gpu dev:rsm-cache dev:rsm-idb dev:rsm-sys dev:rsm-shmem dev:rsm-codec
+# de sys directamente, pero lo alcanza por sillar-webapi-core -> sillar-crypto -> sillar-sys: pendiente de partir
+# sillar-sys (docs/CRATE-SPLIT.md).
+crate sillar-engine-svg 6 sillar-css sillar-dom sillar-gfx sillar-layout sillar-smil sillar-svg sillar-text sillar-webapi-host
+crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sillar-layout sillar-svg sillar-text
+crate sillar-engine     8  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-shmem dev:sillar-codec
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
-crate rsm-host       8  rsm-sys rsm-url rsm-codec rsm-encoding rsm-net rsm-protocol rsm-media rsm-idb rsm-sw rsm-coord rsm-cache rsm-cache-wire rsm-parked rsm-gfx rsm-text rsm-webgl rsm-webapi rsm-strings rsm-profile rsm-capture rsm-host-base rsm-gpuhost rsm-mediahost rsm-devices rsm-files rsm-fsaccess rsm-fswrite rsm-drag rsm-headerpolicy rsm-html rsm-opfs rsm-host-sw
+crate sillar-host       8  sillar-sys sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
 
 # Capa 9: proceso renderer (en sandbox; ver `prohibido`).
-crate rsm-renderer   9  rsm-sys rsm-url rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-webapi rsm-webgl rsm-strings rsm-pdf rsm-drag rsm-print
+crate sillar-renderer   9  sillar-sys sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate rsmium         10  rsm-sys rsm-url rsm-net rsm-image rsm-text rsm-gfx rsm-protocol rsm-engine rsm-media rsm-strings rsm-mediaproc rsm-gpuproc rsm-renderer rsm-profile rsm-host rsm-capture rsm-captureproc rsm-devices rsm-drag dev:rsm-codec dev:rsm-cache-wire dev:rsm-idb dev:rsm-webapi dev:rsm-webgl dev:rsmium dev:rsm-sys-gpu
+crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un
 # proceso aislado no enlaza el broker, ni al reves. Un crate que aun no existe solo da aviso.
-prohibido rsm-engine     rsm-net rsm-protocol rsm-sys-capture rsm-sys-gpu
-prohibido rsm-canvas     rsm-js rsm-webapi rsm-net
-prohibido rsm-anim       rsm-js rsm-webapi rsm-net
-prohibido rsm-view-transition rsm-js rsm-webapi rsm-net
-prohibido rsm-svg        rsm-js rsm-webapi rsm-net
-prohibido rsm-pictures   rsm-js rsm-webapi rsm-net
-prohibido rsm-editing    rsm-js rsm-webapi rsm-net
-prohibido rsm-renderer   rsm-net rsm-host rsm-profile rsm-mediaproc rsm-gpuproc rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture rsm-sys-gpu
-prohibido rsm-mediaproc  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture
-prohibido rsm-captureproc rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost
-prohibido rsm-gpuproc    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js rsm-host-base rsm-gpuhost rsm-mediahost rsm-sys-capture
-prohibido rsm-host-base  rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-host-sw    rsm-net rsm-protocol rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-gpuhost    rsm-net rsm-host rsm-profile rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-mediahost  rsm-host rsm-renderer rsm-engine rsm-layout rsm-webapi rsm-js
-prohibido rsm-fswrite    rsm-host rsm-renderer rsm-engine rsm-webapi rsm-js
-prohibido rsm-host       rsm-renderer rsm-engine rsm-layout
-prohibido rsm-headerpolicy rsm-net rsm-js rsm-webapi rsm-engine rsm-renderer rsm-host rsm-profile
-prohibido rsm-profile    rsm-renderer rsm-engine rsm-webapi
-prohibido rsm-pdf        rsm-net rsm-js rsm-dom rsm-webapi rsm-engine rsm-protocol rsm-host rsm-renderer rsm-profile
-prohibido rsm-cache      rsm-js rsm-webapi rsm-webapi-core
-prohibido rsm-renderer   rsm-cache
-prohibido rsm-engine     rsm-cache
-prohibido rsm-engine-host rsm-net rsm-protocol rsm-sys-capture rsm-sys-gpu rsm-cache
-prohibido rsm-webapi     rsm-cache
-prohibido rsm-webapi-cache rsm-cache
+prohibido sillar-engine     sillar-net sillar-protocol sillar-sys-capture sillar-sys-gpu
+prohibido sillar-canvas     sillar-js sillar-webapi sillar-net
+prohibido sillar-anim       sillar-js sillar-webapi sillar-net
+prohibido sillar-view-transition sillar-js sillar-webapi sillar-net
+prohibido sillar-svg        sillar-js sillar-webapi sillar-net
+prohibido sillar-pictures   sillar-js sillar-webapi sillar-net
+prohibido sillar-editing    sillar-js sillar-webapi sillar-net
+prohibido sillar-renderer   sillar-net sillar-host sillar-profile sillar-mediaproc sillar-gpuproc sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture sillar-sys-gpu
+prohibido sillar-mediaproc  sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture
+prohibido sillar-captureproc sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost
+prohibido sillar-gpuproc    sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture
+prohibido sillar-host-base  sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
+prohibido sillar-host-sw    sillar-net sillar-protocol sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
+prohibido sillar-gpuhost    sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
+prohibido sillar-mediahost  sillar-host sillar-renderer sillar-engine sillar-layout sillar-webapi sillar-js
+prohibido sillar-fswrite    sillar-host sillar-renderer sillar-engine sillar-webapi sillar-js
+prohibido sillar-host       sillar-renderer sillar-engine sillar-layout
+prohibido sillar-headerpolicy sillar-net sillar-js sillar-webapi sillar-engine sillar-renderer sillar-host sillar-profile
+prohibido sillar-profile    sillar-renderer sillar-engine sillar-webapi
+prohibido sillar-pdf        sillar-net sillar-js sillar-dom sillar-webapi sillar-engine sillar-protocol sillar-host sillar-renderer sillar-profile
+prohibido sillar-cache      sillar-js sillar-webapi sillar-webapi-core
+prohibido sillar-renderer   sillar-cache
+prohibido sillar-engine     sillar-cache
+prohibido sillar-engine-host sillar-net sillar-protocol sillar-sys-capture sillar-sys-gpu sillar-cache
+prohibido sillar-webapi     sillar-cache
+prohibido sillar-webapi-cache sillar-cache
 
 # Presupuestos de lineas de src/ (sin tablas generadas): aviso desde el 90 %, error al pasarse.
-# Un modulo es el de primer nivel con sus submodulos (`rsm-js/builtins`).
+# Un modulo es el de primer nivel con sus submodulos (`sillar-js/builtins`).
 lineas-crate   25000
 lineas-modulo   6000
-# rsm-pdf: el general (25 000 el crate, 6 000 por modulo); v1 estimada en unas 19 000 lineas en modulos
+# sillar-pdf: el general (25 000 el crate, 6 000 por modulo); v1 estimada en unas 19 000 lineas en modulos
 # de menos de 6 000 (docs/estado/pdf.md). Si hiciera falta mas, se pide como excepcion.
 
 # Excepciones: `excepcion <crate[/modulo]> <limite> <caduca AAAA-MM-DD> <motivo>`. Al caducar, error.
-excepcion rsm-sys             21930  2027-06-30  sin rsm-sys-ffi ni rsm-sys-gpu mide 19 934: eso mas un 10 %, por debajo del general para que no vuelva a crecer
-excepcion rsm-webapi-core      31950  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
-excepcion rsm-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
-excepcion rsm-js/builtins       9500  2027-06-30  partir por familias de builtins al dividir rsm-js
-excepcion rsm-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candidato a crate aparte
-excepcion rsm-parked            1400  2027-06-30  crate nuevo y pequeno: su tamano al separarlo mas un 10 %
-excepcion rsm-files              755  2027-06-30  crate pequeno: con la lectura para enviar desde disco, su tamano mas un 10 %
-excepcion rsm-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
-excepcion rsm-webapi-forms    2655  2027-06-30  sin los dialogos (rsm-webapi-dialogs): su tamano al separarlos mas un 5 %
-excepcion rsm-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
-excepcion rsm-engine         24464  2027-06-30  tras sacar los medios a rsm-engine-media: su tamano con arrastrar y soltar mas 800
-excepcion rsm-engine-paint     1654  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300
-excepcion rsm-webapi-codecs   2831  2027-06-30  sin los decodificadores: su tamano mas un 10 %
-excepcion rsm-webapi-decoders 4031  2027-06-30  crate nuevo: su tamano al separarlo de rsm-webapi-codecs mas un 10 %
-excepcion rsm-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de rsm-host mas un 10 %
-excepcion rsm-webapi-typedom  2380  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
-excepcion rsm-temporal        6724  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
-excepcion rsm-view-transition       1075  2027-06-30  con la captura entre documentos: su tamano mas un 10 %
-excepcion rsm-webapi-view-transition 559  2027-06-30  con sus tipos y la transicion entre documentos: su tamano mas un 10 %
+excepcion sillar-sys             21930  2027-06-30  sin sillar-sys-ffi ni sillar-sys-gpu mide 19 934: eso mas un 10 %, por debajo del general para que no vuelva a crecer
+excepcion sillar-webapi-core      31950  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
+excepcion sillar-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
+excepcion sillar-js/builtins       9500  2027-06-30  partir por familias de builtins al dividir sillar-js
+excepcion sillar-webgl/glsl        8000  2027-06-30  compilador GLSL propio; candidato a crate aparte
+excepcion sillar-parked            1400  2027-06-30  crate nuevo y pequeno: su tamano al separarlo mas un 10 %
+excepcion sillar-files              755  2027-06-30  crate pequeno: con la lectura para enviar desde disco, su tamano mas un 10 %
+excepcion sillar-webapi-files       235  2027-06-30  crate nuevo y pequeno: su tamano al crearlo mas un 10 %
+excepcion sillar-webapi-forms    2655  2027-06-30  sin los dialogos (sillar-webapi-dialogs): su tamano al separarlos mas un 5 %
+excepcion sillar-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
+excepcion sillar-engine         24464  2027-06-30  tras sacar los medios a sillar-engine-media: su tamano con arrastrar y soltar mas 800
+excepcion sillar-engine-paint     1654  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-webapi-codecs   2831  2027-06-30  sin los decodificadores: su tamano mas un 10 %
+excepcion sillar-webapi-decoders 4031  2027-06-30  crate nuevo: su tamano al separarlo de sillar-webapi-codecs mas un 10 %
+excepcion sillar-headerpolicy     646  2027-06-30  crate nuevo: su tamano al separarlo de sillar-host mas un 10 %
+excepcion sillar-webapi-typedom  2380  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
+excepcion sillar-temporal        6724  2027-06-30  crate nuevo: su tamano al crearlo mas un 10 %
+excepcion sillar-view-transition       1075  2027-06-30  con la captura entre documentos: su tamano mas un 10 %
+excepcion sillar-webapi-view-transition 559  2027-06-30  con sus tipos y la transicion entre documentos: su tamano mas un 10 %

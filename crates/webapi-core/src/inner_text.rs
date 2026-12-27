@@ -3,9 +3,9 @@
 
 use crate::cx::Cx;
 use crate::elements::approximate_text;
-use rsm_css::ComputedStyle;
-use rsm_css::values::{ContentVisibility, Display, Float, Position, TextTransform, Visibility, WhiteSpaceCollapse};
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
+use sillar_css::ComputedStyle;
+use sillar_css::values::{ContentVisibility, Display, Float, Position, TextTransform, Visibility, WhiteSpaceCollapse};
+use sillar_dom::{Document, Namespace, NodeData, NodeId};
 use std::rc::Rc;
 
 enum Work {
@@ -110,7 +110,7 @@ fn style_of(cx: &Cx, n: NodeId) -> Option<Rc<ComputedStyle>> {
 
 /// `innerText` de `n`. Sin motor de estilos (un anfitrion que no los da) queda la aproximacion
 /// por etiquetas.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn inner_text(cx: &Cx, n: NodeId) -> String {
     let root = cx.doc().document_element();
     if root.is_none_or(|r| style_of(cx, r).is_none()) {

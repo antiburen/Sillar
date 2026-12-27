@@ -1,5 +1,5 @@
 [package]
-name = "rsm-sys-capture"
+name = "sillar-sys-capture"
 description = "FFI propia de la captura de camara y microfono (uno de los crates con unsafe)"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-sys-ffi.workspace = true
+sillar-sys.workspace = true
+sillar-sys-ffi.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

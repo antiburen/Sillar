@@ -1,5 +1,5 @@
 [package]
-name = "rsmium"
+name = "sillar"
 description = "Aplicacion: interfaz, perfil y orquestacion de procesos"
 version.workspace = true
 edition.workspace = true
@@ -7,40 +7,40 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-devices.workspace = true
-rsm-drag.workspace = true
-rsm-sys.workspace = true
-rsm-url.workspace = true
-rsm-net.workspace = true
-rsm-image.workspace = true
-rsm-text.workspace = true
-rsm-gfx.workspace = true
-rsm-protocol.workspace = true
-rsm-engine.workspace = true
-rsm-media.workspace = true
-rsm-strings.workspace = true
-rsm-mediaproc.workspace = true
-rsm-gpuproc.workspace = true
-rsm-renderer.workspace = true
-rsm-profile.workspace = true
-rsm-host.workspace = true
-rsm-capture.workspace = true
-rsm-captureproc.workspace = true
+sillar-devices.workspace = true
+sillar-drag.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
+sillar-net.workspace = true
+sillar-image.workspace = true
+sillar-text.workspace = true
+sillar-gfx.workspace = true
+sillar-protocol.workspace = true
+sillar-engine.workspace = true
+sillar-media.workspace = true
+sillar-strings.workspace = true
+sillar-mediaproc.workspace = true
+sillar-gpuproc.workspace = true
+sillar-renderer.workspace = true
+sillar-profile.workspace = true
+sillar-host.workspace = true
+sillar-capture.workspace = true
+sillar-captureproc.workspace = true
 
 [features]
 # Solo para las pruebas de integracion (las activan con la dependencia de desarrollo de abajo):
 # compila ganchos de prueba, como la sonda de aislamiento de los videos, que el binario normal
 # no lleva.
-pruebas = ["rsm-renderer/pruebas", "rsm-host/pruebas", "rsm-captureproc/pruebas", "rsm-devices/pruebas", "rsm-drag/pruebas"]
+pruebas = ["sillar-renderer/pruebas", "sillar-host/pruebas", "sillar-captureproc/pruebas", "sillar-devices/pruebas", "sillar-drag/pruebas"]
 
 [dev-dependencies]
-rsm-codec.workspace = true
-rsm-cache-wire.workspace = true
-rsm-idb.workspace = true
-rsm-webapi.workspace = true
-rsm-webgl.workspace = true
-rsmium = { path = ".", features = ["pruebas"] }
-rsm-sys-gpu.workspace = true
+sillar-codec.workspace = true
+sillar-cache-wire.workspace = true
+sillar-idb.workspace = true
+sillar-webapi.workspace = true
+sillar-webgl.workspace = true
+sillar = { path = ".", features = ["pruebas"] }
+sillar-sys-gpu.workspace = true
 
 [lints]
 workspace = true

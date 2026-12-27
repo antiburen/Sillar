@@ -56,7 +56,7 @@ struct Config {
 }
 
 /// Lo mas grande que se decodifica por software en Media Source Extensions (el decodificador
-/// propio de `rsm-codecs`): 1080p en cualquier orientacion. Lo que el hardware no hace y pasa de
+/// propio de `sillar-codecs`): 1080p en cualquier orientacion. Lo que el hardware no hace y pasa de
 /// aqui no se reproduce, para no prometer lo que no se puede mantener.
 pub const SOFTWARE_MAX: (u32, u32) = (1920, 1088);
 

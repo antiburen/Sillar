@@ -19,16 +19,16 @@ use crate::paint::Canvas;
 use crate::selection::{Find, Selection};
 use crate::svg;
 use crate::util::{self, trim};
-use rsm_css::values::{Content, ContentItem, FieldSizing, Size, Transform, UrlRef};
-use rsm_css::{
+use sillar_css::values::{Content, ContentItem, FieldSizing, Size, Transform, UrlRef};
+use sillar_css::{
     ComputedStyle, DeclarationBlock, Device, ElementState, LengthPercentage, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, StyleEngine,
     StyleSheet,
 };
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_layout::{Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
-use rsm_text::{FontDb, TextShaper};
-use rsm_url::Url;
-use rsm_webapi::{CssAnimation, CssControl, CssKeyframe, TimelineRange, TimelineRef, TimelineSample};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_layout::{Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
+use sillar_text::{FontDb, TextShaper};
+use sillar_url::Url;
+use sillar_webapi::{CssAnimation, CssControl, CssKeyframe, TimelineRange, TimelineRef, TimelineSample};
 use std::cell::{Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -138,13 +138,13 @@ pub(crate) struct Env {
     pub scripts_blocked: bool,
     pub sandbox_navigation: Option<(bool, bool)>,
     /// Formatos de medios que el sistema decodifica, si ya se sabe.
-    pub formats: Option<rsm_media::mime::Formats>,
+    pub formats: Option<sillar_media::mime::Formats>,
     /// El anfitrion compone los videos por debajo de la pagina ([`crate::compose::VideoLayer`]).
     pub video_overlay: bool,
     /// El anfitrion compone la imagen de los lienzos WebGL ([`crate::Page::set_gl_overlay`]).
     pub gl_overlay: bool,
     /// Pantalla y ventana reales del navegador, si las dio ([`crate::Page::set_screen`]).
-    pub screen: Option<rsm_webapi::ScreenInfo>,
+    pub screen: Option<sillar_webapi::ScreenInfo>,
 }
 
 impl Env {
@@ -188,9 +188,9 @@ pub(crate) struct Shared {
     /// Archivos SVG de los que se toman iconos.
     pub sprites: RefCell<crate::svg::sprites::Sprites>,
     /// Contenido actual de cada `<canvas>` con contexto.
-    pub canvases: RefCell<HashMap<NodeId, Arc<rsm_gfx::Image>>>,
+    pub canvases: RefCell<HashMap<NodeId, Arc<sillar_gfx::Image>>>,
     /// `<canvas>` cuya imagen compone el anfitrion como una capa, si se puede abrir su hueco.
-    pub gl_layers: RefCell<HashMap<NodeId, rsm_webapi::CanvasLayer>>,
+    pub gl_layers: RefCell<HashMap<NodeId, sillar_webapi::CanvasLayer>>,
     /// De esos, los que no pudieron abrir su hueco en el ultimo pintado (y aun no se dijo).
     pub gl_refused: RefCell<Vec<NodeId>>,
     pub shaper: RefCell<Rc<TextShaper>>,
@@ -267,14 +267,14 @@ pub(crate) fn allowed(u: &Url) -> bool {
 impl ReplacedContent for Shared {
     /// El HTML que un `<svg>` lleva dentro.
     fn islands(&self, doc: &Document, node: NodeId) -> Vec<NodeId> {
-        if doc.element(node).is_some_and(|e| e.namespace == Namespace::Svg) { rsm_svg::foreign_objects(doc, node) } else { Vec::new() }
+        if doc.element(node).is_some_and(|e| e.namespace == Namespace::Svg) { sillar_svg::foreign_objects(doc, node) } else { Vec::new() }
     }
 
     fn default_text(&self, what: DefaultText) -> &'static str {
         match what {
-            DefaultText::Submit => rsm_strings::SUBMIT_BUTTON.get(),
-            DefaultText::Reset => rsm_strings::RESET_BUTTON.get(),
-            DefaultText::Summary => rsm_strings::DETAILS_SUMMARY.get(),
+            DefaultText::Submit => sillar_strings::SUBMIT_BUTTON.get(),
+            DefaultText::Reset => sillar_strings::RESET_BUTTON.get(),
+            DefaultText::Summary => sillar_strings::DETAILS_SUMMARY.get(),
         }
     }
 
@@ -434,7 +434,7 @@ struct Glide {
 
 /// Hoja de estilo del documento, en orden.
 pub(crate) struct SheetSlot {
-    pub id: Option<rsm_css::SheetId>,
+    pub id: Option<sillar_css::SheetId>,
     pub loading: bool,
     /// Retiene el primer pintado mientras carga: su `media` vale para esta pantalla.
     pub blocking: bool,
@@ -471,10 +471,10 @@ pub(crate) struct View {
     /// Animaciones de `element.animate()` que aun no han entrado en [`Self::anims`]: entran con la
     /// siguiente pasada de estilos, con el instante en que se pidieron. Resolver sus fotogramas
     /// en el acto obligaba a estilos y layout en cada llamada.
-    pending_anims: Vec<(NodeId, u64, rsm_webapi::ScriptAnimation, Instant)>,
+    pending_anims: Vec<(NodeId, u64, sillar_webapi::ScriptAnimation, Instant)>,
     pub selection: Option<Selection>,
     /// Lo registrado en `CSS.highlights` la ultima vez que corrieron los scripts.
-    pub custom_highlights: Vec<rsm_webapi::HighlightRanges>,
+    pub custom_highlights: Vec<sillar_webapi::HighlightRanges>,
     /// Se quito porque sus nodos salieron del arbol: la de la ventana, si la hay, sigue valiendo.
     pub selection_dropped: bool,
     /// Columna que persigue `Selection.modify` al moverse por lineas: (foco, x).
@@ -482,9 +482,9 @@ pub(crate) struct View {
     pub find: Find,
     pub canvas: Canvas,
     /// La transicion de vista en marcha, si la hay.
-    pub(crate) transition: rsm_view_transition::Controller,
+    pub(crate) transition: sillar_view_transition::Controller,
     /// Lista o selector desplegado.
-    pub popup: Option<rsm_editing::listbox::Popup>,
+    pub popup: Option<sillar_editing::listbox::Popup>,
     /// Lo que se ve de este documento y de sus marcos (`trackVisibility`).
     pub sight: crate::sight::Sight,
     /// Lo que la hora local se adelanta a UTC, para el hoy de los calendarios.
@@ -518,7 +518,7 @@ pub(crate) struct View {
     /// Pasadas de layout en la ultima medida.
     timelines_layout: u64,
     /// Quien declara nombres de linea, mientras alguna animacion siga uno.
-    pub(crate) timeline_names: Option<Box<rsm_scroll_timeline::Names>>,
+    pub(crate) timeline_names: Option<Box<sillar_scroll_timeline::Names>>,
     /// Las mide el fotograma de los scripts: un desplazamiento aislado espera al siguiente.
     timelines_by_frame: bool,
     /// Quedo un desplazamiento sin medir y hace falta otro fotograma.
@@ -539,9 +539,9 @@ pub(crate) struct View {
     /// El de los lienzos de la pagina, desde que miden o pintan texto.
     canvas_kit: Option<Arc<CanvasKit>>,
     /// La ultima base de fuentes con las web.
-    web_database: Option<Arc<rsm_text::FontDb>>,
+    web_database: Option<Arc<sillar_text::FontDb>>,
     /// Caras creadas con `new FontFace(...)`; `true` si estan en `document.fonts`.
-    script_faces: Vec<(Rc<rsm_css::FontFaceRule>, bool)>,
+    script_faces: Vec<(Rc<sillar_css::FontFaceRule>, bool)>,
     /// `<style>` cuyo texto cambio un script y aun no se ha vuelto a leer: se leen al hacer falta
     /// (estilos, layout, `document.styleSheets`), no en cada nodo de texto que se anade.
     pending_styles: Vec<NodeId>,
@@ -574,7 +574,7 @@ pub(crate) struct View {
     /// `<use>` de SVG del documento, al dia con las inserciones; `None` hasta buscarlos una vez.
     svg_uses: Option<Vec<NodeId>>,
     /// Las animaciones SMIL.
-    pub smil: rsm_engine_svg::Smil,
+    pub smil: sillar_engine_svg::Smil,
     /// Salieron nodos desde la ultima pasada: alguno podia estar animado.
     nodes_removed: bool,
     /// Se quitaron nodos y falta mirar si con ellos se fue alguna hoja.
@@ -599,7 +599,7 @@ pub(crate) struct View {
     shadow: crate::shadow::ShadowSheets,
     /// Politicas de la CSP que rigen los `<style>` (ver [`View::style_allowed`]); vacio si
     /// ninguna los restringe.
-    pub(crate) style_csp: Vec<rsm_webapi::CspPolicy>,
+    pub(crate) style_csp: Vec<sillar_webapi::CspPolicy>,
     /// `<style>` de los arboles de sombra que juzgo el documento (por su nonce y su texto), y los
     /// que esperan a que los juzgue (ver `Doc::judge_shadow_styles`).
     pub(crate) style_verdicts: HashMap<u64, bool>,
@@ -640,7 +640,7 @@ fn device(env: &Env, shaper: &Rc<TextShaper>) -> Device {
 fn styles(device: Device, shared: &Rc<Shared>) -> StyleEngine {
     let mut styles = StyleEngine::new(device);
     let shared = Rc::downgrade(shared);
-    styles.set_url_resolver(rsm_css::UrlResolver(Rc::new(move |url, sheet| {
+    styles.set_url_resolver(sillar_css::UrlResolver(Rc::new(move |url, sheet| {
         let document = shared.upgrade()?.base();
         let sheet = sheet.and_then(|b| Url::parse(b).ok());
         Some(sheet.as_ref().unwrap_or(&document).join(trim(url)).ok()?.as_str().to_string())
@@ -660,9 +660,9 @@ impl View {
             nodes: RefCell::default(),
             dirty_images: RefCell::default(),
             forms: RefCell::new({
-                let mut forms = Forms::with_pattern_test(rsm_js::pattern_matches);
+                let mut forms = Forms::with_pattern_test(sillar_js::pattern_matches);
                 // Sin scripts no hay idiomas del usuario: el de la interfaz.
-                forms.set_language(rsm_strings::lang().code());
+                forms.set_language(sillar_strings::lang().code());
                 forms
             }),
             cue_styles: Default::default(),
@@ -676,7 +676,7 @@ impl View {
             gl_layers: RefCell::default(),
             gl_refused: RefCell::default(),
             field_texts: RefCell::default(),
-            language: RefCell::new(rsm_strings::lang().code().to_string()),
+            language: RefCell::new(sillar_strings::lang().code().to_string()),
             shaper: RefCell::new(shaper.clone()),
             base: RefCell::new(base.clone()),
             urls: RefCell::default(),
@@ -781,8 +781,8 @@ impl View {
             .filter_map(|(side, m)| m.map(|m| format!("margin-{side}:{}px;", m.min(10_000))))
             .collect();
         if !css.is_empty() {
-            let sheet = rsm_css::StyleSheet::parse(&format!("body{{{css}}}"), ParseOptions::default());
-            self.styles.add_sheet(Rc::new(sheet), rsm_css::Origin::UserAgent);
+            let sheet = sillar_css::StyleSheet::parse(&format!("body{{{css}}}"), ParseOptions::default());
+            self.styles.add_sheet(Rc::new(sheet), sillar_css::Origin::UserAgent);
         }
     }
 
@@ -802,7 +802,7 @@ impl View {
 
     /// Opciones para analizar los atributos y hojas del documento.
     pub fn parse_options(doc: &Document, base: &str) -> ParseOptions {
-        ParseOptions { quirks: doc.quirks_mode == rsm_dom::QuirksMode::Quirks, base: Some(base.into()) }
+        ParseOptions { quirks: doc.quirks_mode == sillar_dom::QuirksMode::Quirks, base: Some(base.into()) }
     }
 
     // --- Entorno ---
@@ -865,7 +865,7 @@ impl View {
 
     /// Caras de `@font-face` de las hojas y, detras, las de los scripts que estan en
     /// `document.fonts`, como las ordena Chrome.
-    pub fn font_faces(&self) -> Vec<Rc<rsm_css::FontFaceRule>> {
+    pub fn font_faces(&self) -> Vec<Rc<sillar_css::FontFaceRule>> {
         let added = self.script_faces.iter().filter(|f| f.1).map(|f| f.0.clone());
         self.styles.font_faces().into_iter().chain(added).collect()
     }
@@ -877,8 +877,8 @@ impl View {
             return None;
         }
         let base = self.shared.base.borrow().as_str().to_string();
-        let sheet = rsm_css::StyleSheet::parse(css, Self::parse_options(doc, &base));
-        let [rsm_css::CssRule::FontFace(rule)] = &sheet.rules[..] else { return None };
+        let sheet = sillar_css::StyleSheet::parse(css, Self::parse_options(doc, &base));
+        let [sillar_css::CssRule::FontFace(rule)] = &sheet.rules[..] else { return None };
         if rule.sources.is_empty() {
             return None;
         }
@@ -888,11 +888,11 @@ impl View {
     }
 
     /// Clave que ven los scripts para una cara: la misma mientras la cara exista.
-    pub(crate) fn face_key(&mut self, rule: &Rc<rsm_css::FontFaceRule>) -> u32 {
+    pub(crate) fn face_key(&mut self, rule: &Rc<sillar_css::FontFaceRule>) -> u32 {
         self.face_keys.key(rule)
     }
 
-    fn face_rule(&self, key: usize) -> Option<Rc<rsm_css::FontFaceRule>> {
+    fn face_rule(&self, key: usize) -> Option<Rc<sillar_css::FontFaceRule>> {
         self.face_keys.rule(key)
     }
 
@@ -936,22 +936,22 @@ impl View {
     }
 
     /// Cambia la regla `@font-face` en la hoja del documento que la tiene.
-    fn replace_sheet_face(&mut self, doc: &Document, old: &Rc<rsm_css::FontFaceRule>, new: &Rc<rsm_css::FontFaceRule>) {
+    fn replace_sheet_face(&mut self, doc: &Document, old: &Rc<sillar_css::FontFaceRule>, new: &Rc<sillar_css::FontFaceRule>) {
         self.install_pending_styles(doc);
         for i in 0..self.slots.len() {
             let slot = &mut self.slots[i];
             if let Some(s) = &mut slot.scoped {
-                if rsm_css::has_font_face(&s.rules, old) {
-                    rsm_css::replace_font_face(&mut Rc::make_mut(s).rules, old, new);
+                if sillar_css::has_font_face(&s.rules, old) {
+                    sillar_css::replace_font_face(&mut Rc::make_mut(s).rules, old, new);
                     self.shadow_changed();
                 }
                 continue;
             }
             let Some(id) = slot.id else { continue };
-            if self.styles.sheet(id).is_some_and(|s| rsm_css::has_font_face(&s.rules, old))
+            if self.styles.sheet(id).is_some_and(|s| sillar_css::has_font_face(&s.rules, old))
                 && let Some(s) = self.styles.sheet_mut(id)
             {
-                rsm_css::replace_font_face(&mut s.rules, old, new);
+                sillar_css::replace_font_face(&mut s.rules, old, new);
                 self.sheets_changed();
             }
         }
@@ -978,7 +978,7 @@ impl View {
     /// Un lienzo de la pagina va a medir o pintar `text` con `font`: `kit`, el suyo, queda con
     /// las fuentes que rigen ahora, y las caras web que el texto pida y aun no se hayan pedido
     /// empiezan a descargarse. Entretanto se usa la de reserva: `font-display` no le aplica.
-    pub fn canvas_text(&mut self, kit: &Arc<CanvasKit>, doc: &Document, font: &rsm_webapi::FontSpec, text: &str, now: Instant) {
+    pub fn canvas_text(&mut self, kit: &Arc<CanvasKit>, doc: &Document, font: &sillar_webapi::FontSpec, text: &str, now: Instant) {
         if !self.canvas_kit.as_ref().is_some_and(|k| Arc::ptr_eq(k, kit)) {
             if let Some(database) = &self.web_database {
                 kit.set_fonts(database.clone());
@@ -1039,9 +1039,9 @@ impl View {
         if bytes.len() >= MAX_FONT_BYTES {
             return None;
         }
-        let font = rsm_text::Font::from_bytes(bytes.to_vec(), 0).ok()?;
+        let font = sillar_text::Font::from_bytes(bytes.to_vec(), 0).ok()?;
         // Un origen propio de cada una: dos reglas iguales serian la misma cara.
-        let css = format!("{css}src:url(rsm-binary:{})}}", self.script_faces.len());
+        let css = format!("{css}src:url(sillar-binary:{})}}", self.script_faces.len());
         let key = self.create_font_face(doc, &css)?;
         if self.sync_font_rules(doc) {
             self.rebuild_fonts(doc);
@@ -1052,9 +1052,9 @@ impl View {
 
     /// Las caras de `document.fonts` que terminaron de cargar desde la ultima llamada y si queda
     /// alguna cargando. Busca antes las que hagan falta.
-    pub fn font_progress(&mut self, doc: &Document, now: Instant) -> rsm_webapi::FontProgress {
+    pub fn font_progress(&mut self, doc: &Document, now: Instant) -> sillar_webapi::FontProgress {
         self.flush(doc, now);
-        let mut progress = rsm_webapi::FontProgress::default();
+        let mut progress = sillar_webapi::FontProgress::default();
         for (rule, ok) in self.fonts.finished() {
             let key = self.face_key(&rule) as usize;
             if ok { &mut progress.loaded } else { &mut progress.failed }.push(key);
@@ -1141,7 +1141,7 @@ impl View {
         }
         // Lo que dicen las primitivas de un filtro, o dibuja una mascara, no tiene caja ni estilo
         // que comparar: sin esto, quien lo cita no se volveria a pintar.
-        if doc.element(n).is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg) && self.styles.style(n).is_none() {
+        if doc.element(n).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg) && self.styles.style(n).is_none() {
             self.canvas.stale = true;
         }
         let tag = doc.element(n).map(|e| e.name.as_str());
@@ -1164,7 +1164,7 @@ impl View {
     /// El atributo se ve como texto generado (`content: attr(...)`) del elemento o de sus
     /// pseudoelementos.
     fn shown_by_content(&self, n: NodeId, name: &str) -> bool {
-        use rsm_css::PseudoElement as P;
+        use sillar_css::PseudoElement as P;
         let shows =
             |st: &Rc<ComputedStyle>| matches!(&st.misc.content, Content::Items(i) if i.iter().any(|i| matches!(i, ContentItem::Attr(a, _) if **a == *name)));
         let pseudos = [P::Before, P::After, P::Marker].into_iter().filter_map(|p| self.styles.pseudo_style(n, p));
@@ -1281,7 +1281,7 @@ impl View {
         }
         self.style_installs += 1;
         let base = self.shared.base.borrow().as_str().to_string();
-        let mut sheet = rsm_css::StyleSheet::parse(&text, Self::parse_options(doc, &base));
+        let mut sheet = sillar_css::StyleSheet::parse(&text, Self::parse_options(doc, &base));
         if !sheet.pending_imports().is_empty() || self.slots.iter().any(|s| s.owner == Some(n) && s.loading) {
             return;
         }
@@ -1299,7 +1299,7 @@ impl View {
                 self.styles.remove_sheet(id);
             }
         }
-        let id = self.styles.add_sheet(Rc::new(sheet), rsm_css::Origin::Author);
+        let id = self.styles.add_sheet(Rc::new(sheet), sillar_css::Origin::Author);
         self.styles.set_sheet_owner(id, n);
         self.slots.push(SheetSlot {
             id: Some(id),
@@ -1317,14 +1317,20 @@ impl View {
     /// Un `<style>` con `nonce` y `text` pasa todas las politicas (tambien las de solo aviso, que
     /// avisa el documento) sin calcular hashes. Lo que no, lo juzga el documento con hashes y
     /// avisos.
-    pub(crate) fn style_allowed(csp: &[rsm_webapi::CspPolicy], nonce: &str, text: &str) -> bool {
+    pub(crate) fn style_allowed(csp: &[sillar_webapi::CspPolicy], nonce: &str, text: &str) -> bool {
         csp.iter().all(|p| p.allows_inline_style(false, nonce, text, &mut |_, _| None))
     }
 
     /// Si se aplica un `<style>` de un arbol de sombra. Lo que no se decide sin hashes ni avisos
     /// queda para el documento; mientras, se aplica si ninguna politica que bloquea lo impide sin
     /// hashes (las de solo aviso nunca bloquean).
-    fn shadow_style(csp: &[rsm_webapi::CspPolicy], verdicts: &HashMap<u64, bool>, pending: &mut Vec<(u64, String, String)>, nonce: &str, text: &str) -> bool {
+    fn shadow_style(
+        csp: &[sillar_webapi::CspPolicy],
+        verdicts: &HashMap<u64, bool>,
+        pending: &mut Vec<(u64, String, String)>,
+        nonce: &str,
+        text: &str,
+    ) -> bool {
         use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
         if Self::style_allowed(csp, nonce, text) {
             return true;
@@ -1336,7 +1342,7 @@ impl View {
         if pending.len() < 256 && !pending.iter().any(|p| p.0 == key) {
             pending.push((key, nonce.to_string(), text.to_string()));
         }
-        let enforcing = csp.iter().filter(|p| p.disposition() == rsm_webapi::CspDisposition::Enforce);
+        let enforcing = csp.iter().filter(|p| p.disposition() == sillar_webapi::CspDisposition::Enforce);
         enforcing.into_iter().all(|p| p.allows_inline_style(false, nonce, text, &mut |_, _| None))
     }
 
@@ -1463,7 +1469,7 @@ impl View {
     }
 
     /// Adopta lo que un script puso en un control. Devuelve los que cambiaron.
-    pub(crate) fn mirror_control(&mut self, doc: &Document, n: NodeId, st: &rsm_webapi::ControlState) -> Vec<NodeId> {
+    pub(crate) fn mirror_control(&mut self, doc: &Document, n: NodeId, st: &sillar_webapi::ControlState) -> Vec<NodeId> {
         if let Some(entry) = st.layer {
             self.layer_changed(doc, n, StateFlags(st.flags), entry);
             return Vec::new();
@@ -1476,12 +1482,12 @@ impl View {
             if st.reset && forms.empty_parts(doc, n) && !changed.contains(&n) {
                 changed.push(n);
             }
-            let flags = rsm_css::StateFlags(st.flags);
+            let flags = sillar_css::StateFlags(st.flags);
             let used = forms.set_interacted(n, flags.contains(StateFlags::USER_INTERACTED));
             if (forms.set_script_state(n, flags) | used) && !changed.contains(&n) {
                 changed.push(n);
             }
-            if doc.is_form_associated(n) && forms.set_face_invalid(n, rsm_css::StateFlags(st.flags).contains(StateFlags::INVALID)) {
+            if doc.is_form_associated(n) && forms.set_face_invalid(n, sillar_css::StateFlags(st.flags).contains(StateFlags::INVALID)) {
                 changed.push(n);
             }
             changed
@@ -1495,7 +1501,7 @@ impl View {
 
     /// El `<form>` y los `<fieldset>` de un control son `:invalid` segun el: se avisa de ellos.
     fn owners_changed(&mut self, doc: &Document, n: NodeId) {
-        let form = rsm_editing::forms::owner(doc, n);
+        let form = sillar_editing::forms::owner(doc, n);
         let groups = doc.ancestors(n).filter(|a| doc.element(*a).is_some_and(|e| e.is_html("fieldset") || e.is_html("form")));
         for a in groups.chain(form) {
             self.styles.state_changed(doc, a, StateFlags::INVALID);
@@ -1717,7 +1723,7 @@ impl View {
         let changed = changed || self.smil.stale();
         if changed {
             let tracked = self.svg_uses.as_deref().unwrap_or_default();
-            if !self.smil.any() && !tracked.iter().any(|&n| rsm_engine_svg::is_animator(doc, n)) {
+            if !self.smil.any() && !tracked.iter().any(|&n| sillar_engine_svg::is_animator(doc, n)) {
                 return;
             }
             self.smil.sync(doc, &self.styles, &mut self.svg_hidden.1, tracked, now);
@@ -1818,7 +1824,7 @@ impl View {
     /// Los `<foreignObject>` van donde diga su `<svg>`, que se sabe despues de colocar este.
     pub(crate) fn place_foreign(&mut self, doc: &Document) {
         if self.layout.has_islands() {
-            self.boxes_laid_out += rsm_engine_svg::place_foreign(doc, &self.styles, &self.svg_hidden.1, &self.shared.shaper(), &mut self.layout);
+            self.boxes_laid_out += sillar_engine_svg::place_foreign(doc, &self.styles, &self.svg_hidden.1, &self.shared.shaper(), &mut self.layout);
         }
     }
 
@@ -1902,7 +1908,7 @@ impl View {
     /// desde la ultima vez, si se sabe cuales: en YouTube el estilo cambia en casi cada vuelta y
     /// recorrer el documento entero cada vez se notaba.
     pub fn request_style_images(&mut self, doc: &Document) {
-        use rsm_css::PseudoElement as P;
+        use sillar_css::PseudoElement as P;
         let mut seen: HashSet<*const ComputedStyle> = HashSet::new();
         let mut urls: Vec<UrlRef> = Vec::new();
         let nodes: Box<dyn Iterator<Item = NodeId>> = match self.images_due.replace(Vec::new()) {
@@ -1917,7 +1923,7 @@ impl View {
         for n in nodes {
             self.images_checked += 1;
             let Some(st) = self.styles.style(n) else { continue };
-            if st.layout.display == rsm_css::values::Display::None {
+            if st.layout.display == sillar_css::values::Display::None {
                 continue;
             }
             let pseudos = [P::Before, P::After, P::Marker].into_iter().filter_map(|p| self.styles.pseudo_style(n, p));
@@ -1982,7 +1988,7 @@ impl View {
     }
 
     /// Lo que hay bajo un punto del viewport, entrando en los `<svg>` en linea hasta sus formas.
-    pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<rsm_layout::Hit> {
+    pub(crate) fn hit_test(&self, doc: &Document, x: f32, y: f32) -> Option<sillar_layout::Hit> {
         let modal = self.modal_dialog(doc);
         let within = |i: &_, p| crate::paint::within(self, doc, i, p);
         let accept = |n| !doc.is_inert(n, modal);
@@ -2020,7 +2026,7 @@ impl View {
 
     /// El punto del texto bajo una posicion del viewport (`caretPositionFromPoint`) y la caja del
     /// cursor en el. En un campo de texto, el campo y la posicion en su valor.
-    pub(crate) fn caret_from_point(&self, doc: &Document, x: f32, y: f32) -> Option<(NodeId, u32, Option<rsm_layout::Rect>)> {
+    pub(crate) fn caret_from_point(&self, doc: &Document, x: f32, y: f32) -> Option<(NodeId, u32, Option<sillar_layout::Rect>)> {
         let (width, height) = self.env.css_size();
         if x < 0.0 || y < 0.0 || x >= width || y >= height {
             return None;
@@ -2052,8 +2058,8 @@ impl View {
         Some(self.caret_point(doc, node, offset))
     }
 
-    fn caret_point(&self, doc: &Document, node: NodeId, offset: u32) -> (NodeId, u32, Option<rsm_layout::Rect>) {
-        let rect = rsm_editing::caret::caret_rect(doc, &self.layout, rsm_editing::point::Point::new(node, offset));
+    fn caret_point(&self, doc: &Document, node: NodeId, offset: u32) -> (NodeId, u32, Option<sillar_layout::Rect>) {
+        let rect = sillar_editing::caret::caret_rect(doc, &self.layout, sillar_editing::point::Point::new(node, offset));
         (node, offset, rect)
     }
 
@@ -2185,7 +2191,7 @@ impl View {
         let mut out = Vec::new();
         let mut add = |n: NodeId, axes: (bool, bool), listener: bool| {
             let Some(r) = self.layout.bounding_client_rect(n).filter(|r| r.w > 0.0 && r.h > 0.0) else { return };
-            let rect = rsm_gfx::Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom())).round_out();
+            let rect = sillar_gfx::Rect::from_ltrb(f(r.x), f(r.y), f(r.right()), f(r.bottom())).round_out();
             let (space, axes) = match self.layout.anchor_of(n) {
                 None => (Space::Document, axes),
                 Some(Anchor::Sticky(r)) => (Space::Sticky(r, s), axes),
@@ -2208,7 +2214,7 @@ impl View {
                 add(*n, (true, true), false);
             }
         }
-        let viewport = rsm_gfx::IRect::new(0, 0, self.env.width as i32, self.env.height as i32);
+        let viewport = sillar_gfx::IRect::new(0, 0, self.env.width as i32, self.env.height as i32);
         // Un oyente de ventana, documento o `<body>` manda en todo el viewport.
         if self.wheel_blockers.contains(&None) {
             out.push(OwnWheel { rect: viewport, space: Space::Fixed, axes: (true, true), listener: true });
@@ -2217,7 +2223,7 @@ impl View {
         let root_snaps = self.layout.root_snaps();
         // El documento con `overflow: hidden` no lo desplaza la rueda: decide la pagina.
         let (ox, oy) = self.layout.viewport_overflow();
-        let fixed = |o: rsm_css::values::Overflow| matches!(o, rsm_css::values::Overflow::Hidden | rsm_css::values::Overflow::Clip);
+        let fixed = |o: sillar_css::values::Overflow| matches!(o, sillar_css::values::Overflow::Hidden | sillar_css::values::Overflow::Clip);
         if fixed(ox) || fixed(oy) || root_snaps {
             out.push(OwnWheel { rect: viewport, space: Space::Fixed, axes: (fixed(ox) || root_snaps, fixed(oy) || root_snaps), listener: false });
         }
@@ -2317,7 +2323,7 @@ impl View {
     }
 
     /// Animacion de `Element.animate()`: se muestrea desde el siguiente fotograma.
-    pub fn script_animation(&mut self, doc: &Document, n: NodeId, id: u64, spec: Option<&rsm_webapi::ScriptAnimation>, now: Instant) {
+    pub fn script_animation(&mut self, doc: &Document, n: NodeId, id: u64, spec: Option<&sillar_webapi::ScriptAnimation>, now: Instant) {
         self.pending_anims.retain(|p| (p.0, p.1) != (n, id));
         match spec {
             Some(s) => {
@@ -2392,16 +2398,16 @@ impl View {
     pub fn timeline_sample(&mut self, doc: &Document, timeline: &TimelineRef, range: &TimelineRange, now: Instant) -> TimelineSample {
         self.flush_for_script(doc, now);
         let Some(root) = self.root.filter(|_| self.laid_out) else { return Default::default() };
-        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        rsm_scroll_timeline::sample(&page, timeline, range)
+        let page = sillar_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        sillar_scroll_timeline::sample(&page, timeline, range)
     }
 
     /// La linea que sigue la animacion de CSS `id`.
     pub fn css_timeline(&mut self, doc: &Document, id: u64, now: Instant) -> Option<TimelineRef> {
         self.flush_for_script(doc, now);
         let root = self.root.filter(|_| self.laid_out)?;
-        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        rsm_scroll_timeline::css_timeline(&mut self.anims, &page, &mut self.timeline_names, id)
+        let page = sillar_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        sillar_scroll_timeline::css_timeline(&mut self.anims, &page, &mut self.timeline_names, id)
     }
 
     /// Los fotogramas clave de `id`, con sus valores como los daria `getComputedStyle`.
@@ -2502,8 +2508,8 @@ impl View {
         let again = self.timelines_echo == Some(key);
         self.timeline_passes += 1;
         self.timelines_layout = self.layout_passes;
-        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        let moved = rsm_scroll_timeline::update(&mut self.anims, &page, &mut self.timeline_names);
+        let page = sillar_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        let moved = sillar_scroll_timeline::update(&mut self.anims, &page, &mut self.timeline_names);
         if moved {
             self.animate = true;
             self.flush(doc, now);
@@ -2518,8 +2524,8 @@ impl View {
     /// Devuelve si habia alguna, y entonces toca [`View::show_timelines`] despues.
     pub(crate) fn hide_document_timelines(&mut self, doc: &Document, now: Instant) -> bool {
         let Some(root) = self.root.filter(|_| self.anims.has_timelines()) else { return false };
-        let page = rsm_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
-        let hidden = rsm_scroll_timeline::hide_document(&mut self.anims, &page, &mut self.timeline_names);
+        let page = sillar_scroll_timeline::Page { doc, styles: &self.styles, layout: &self.layout, root };
+        let hidden = sillar_scroll_timeline::hide_document(&mut self.anims, &page, &mut self.timeline_names);
         if hidden {
             self.animate = true;
             self.flush(doc, now);
@@ -2598,7 +2604,7 @@ pub(crate) fn pick_source(doc: &Document, n: NodeId, styles: &mut StyleEngine) -
         for s in doc.children(parent).take_while(|c| *c != n) {
             let Some(src) = doc.element(s).filter(|x| x.is_html("source")) else { continue };
             let Some(set) = src.attr("srcset") else { continue };
-            if rsm_css::source_admitted(src, styles.device())
+            if sillar_css::source_admitted(src, styles.device())
                 && let Some(p) = pick_candidate(set, src.attr("sizes"), n, doc, styles)
             {
                 return Some(p);
@@ -2702,9 +2708,9 @@ fn slot_width(sizes: &str, n: NodeId, doc: &Document, styles: &mut StyleEngine) 
         if let Some(v) = num("vw") {
             return v * view / 100.0;
         }
-        let block = rsm_css::DeclarationBlock::parse(&format!("width:{size}"), &ParseOptions::default());
-        if let Some(st) = styles.computed_style(doc, &rsm_css::NoState, n, Some(&Rc::new(block)))
-            && let rsm_css::values::Size::Length(l) = &st.layout.width
+        let block = sillar_css::DeclarationBlock::parse(&format!("width:{size}"), &ParseOptions::default());
+        if let Some(st) = styles.computed_style(doc, &sillar_css::NoState, n, Some(&Rc::new(block)))
+            && let sillar_css::values::Size::Length(l) = &st.layout.width
         {
             return l.resolve(view);
         }
@@ -2754,10 +2760,10 @@ mod tests {
     use super::*;
 
     fn pick(html: &str, dppx: f32, width: f32) -> Option<(String, f32)> {
-        let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
         let img = doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.is_html("img"))).unwrap();
         let mut s = StyleEngine::new(Device { dppx, width, ..Device::default() });
-        s.restyle(&doc, &rsm_css::NoState);
+        s.restyle(&doc, &sillar_css::NoState);
         pick_source(&doc, img, &mut s)
     }
 

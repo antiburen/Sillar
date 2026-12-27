@@ -1,4 +1,4 @@
-//! Cache Storage del navegador: un motor `rsm_cache` por perfil (el normal, en disco y sellado con
+//! Cache Storage del navegador: un motor `sillar_cache` por perfil (el normal, en disco y sellado con
 //! DPAPI con su propia entropia; el de incognito, solo en memoria y con un tope) y la corriente de
 //! cada documento o worker de los renderers.
 //!
@@ -26,10 +26,10 @@
 //! partir de lo que sabe del documento.
 
 use crate::{Bodies, DiskStore, Embedder, Engine, Progress, Quota, Store, site_of};
-use rsm_cache_wire::{Call, Failure, Outcome, Reply, peek_call_id};
-use rsm_idb::disk::Cipher;
-use rsm_idb::tlv::{Item, frame};
-use rsm_idb::{Client, OriginKey};
+use sillar_cache_wire::{Call, Failure, Outcome, Reply, peek_call_id};
+use sillar_idb::disk::Cipher;
+use sillar_idb::tlv::{Item, frame};
+use sillar_idb::{Client, OriginKey};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -39,16 +39,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Entropia de DPAPI de Cache Storage (distinta de la de IndexedDB).
-const E_CACHE: &[u8] = b"rsmium-cache-storage-v1";
+const E_CACHE: &[u8] = b"sillar-cache-storage-v1";
 /// Cada cuanto guarda el hilo de E/S los indices cambiados (los cuerpos van a disco al momento).
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 /// Bytes a medias por renderer (una llamada grande que llega troceada), sumando sus corrientes.
-const MAX_PARTIAL: usize = rsm_cache_wire::MAX_CALL + 8;
+const MAX_PARTIAL: usize = sillar_cache_wire::MAX_CALL + 8;
 /// Corrientes abiertas por renderer como mucho (documentos y workers).
 const MAX_STREAMS: usize = 4096;
 /// Bytes de llamadas encoladas y sin atender por renderer: lo que promete el renderer y un margen
 /// para los `Release`, que no tienen respuesta.
-const MAX_QUEUED: usize = rsm_cache_wire::MAX_IN_FLIGHT + (1 << 20);
+const MAX_QUEUED: usize = sillar_cache_wire::MAX_IN_FLIGHT + (1 << 20);
 /// Llamadas sin atender por renderer como mucho: cada una ocupa algo ademas de sus bytes.
 const MAX_CALLS: usize = 1 << 20;
 /// Bytes de llamadas (en cola, atendiendose o a medias) de todos los renderers de un perfil: por
@@ -73,16 +73,16 @@ pub const INCOGNITO_QUOTA: Quota = Quota { per_site: 256 << 20, total: 512 << 20
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::protect(plain, E_CACHE).ok()
+        sillar_sys::crypto::protect(plain, E_CACHE).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::unprotect(sealed, E_CACHE).ok()
+        sillar_sys::crypto::unprotect(sealed, E_CACHE).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
-        rsm_sys::replace::lost(path, data)
+        sillar_sys::replace::lost(path, data)
     }
     fn found(&self, path: &Path) {
-        rsm_sys::replace::found(path);
+        sillar_sys::replace::found(path);
     }
 }
 
@@ -673,7 +673,7 @@ impl Worker {
             f.flush_every = FLUSH_EVERY;
         }
         let (m, f) = (memory.clone(), flow.clone());
-        let thread = std::thread::Builder::new().name("rsm-cache-io".into()).spawn(move || run(engine, jobs, out, m, f, wake)).ok();
+        let thread = std::thread::Builder::new().name("sillar-cache-io".into()).spawn(move || run(engine, jobs, out, m, f, wake)).ok();
         Worker { tx: Some(tx), rx, memory, flow, alive, thread }
     }
 
@@ -780,7 +780,7 @@ impl ClientStream {
         if len == 4 {
             return Err("corriente mal formada");
         }
-        if len - 4 > rsm_cache_wire::MAX_CALL {
+        if len - 4 > sillar_cache_wire::MAX_CALL {
             return Err("llamada demasiado grande");
         }
         if !self.admitted {
@@ -992,13 +992,16 @@ impl CacheHub {
 
     /// Como [`CacheHub::replies`], ya troceadas en mensajes y dadas por entregadas.
     #[cfg(test)]
-    fn messages(&mut self) -> Vec<(Client, Result<rsm_protocol::ToRenderer, String>)> {
+    fn messages(&mut self) -> Vec<(Client, Result<sillar_protocol::ToRenderer, String>)> {
         let mut v = Vec::new();
         for (c, r) in self.replies() {
             match r {
                 Ok((bytes, _credit)) => {
-                    for chunk in bytes.chunks(rsm_protocol::limits::MAX_CACHE_CHUNK) {
-                        v.push((c, Ok(rsm_protocol::ToRenderer::Cache { page: c.page, doc: c.doc, ctx: c.ctx, data: rsm_protocol::Bytes(chunk.to_vec()) })));
+                    for chunk in bytes.chunks(sillar_protocol::limits::MAX_CACHE_CHUNK) {
+                        v.push((
+                            c,
+                            Ok(sillar_protocol::ToRenderer::Cache { page: c.page, doc: c.doc, ctx: c.ctx, data: sillar_protocol::Bytes(chunk.to_vec()) }),
+                        ));
                     }
                 }
                 Err(e) => v.push((c, Err(e))),
@@ -1075,8 +1078,8 @@ impl CacheHub {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_cache_wire::{BatchOp, Outcome, Reply, Request, Response, ResponseType};
-    use rsm_idb::tlv::Stream;
+    use sillar_cache_wire::{BatchOp, Outcome, Reply, Request, Response, ResponseType};
+    use sillar_idb::tlv::Stream;
     use std::sync::Condvar;
     use std::time::Instant;
 
@@ -1132,7 +1135,7 @@ mod tests {
     fn replies(hub: &mut CacheHub, got: &mut Vec<(u32, Outcome)>) {
         let mut st: HashMap<Client, Stream> = HashMap::new();
         for (c, m) in hub.messages() {
-            let Ok(rsm_protocol::ToRenderer::Cache { data, .. }) = m else { panic!("violacion inesperada") };
+            let Ok(sillar_protocol::ToRenderer::Cache { data, .. }) = m else { panic!("violacion inesperada") };
             for it in st.entry(c).or_default().push(&data.0).unwrap() {
                 got.push((c.page, Reply::decode(&it).unwrap().outcome));
             }
@@ -1180,7 +1183,7 @@ mod tests {
             &mut hub,
             false,
             a,
-            Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 },
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 },
             3,
         );
         wait(&mut hub, &mut got, 8);
@@ -1247,7 +1250,8 @@ mod tests {
             !got.is_empty()
         });
         // 64 consultas de 4 MiB cada una: 256 MiB de respuestas, el doble de MAX_OUT.
-        let q = Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 };
+        let q =
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 };
         let mut b = Vec::new();
         for i in 0..64 {
             frame(&q.encode(100 + i), &mut b);
@@ -1262,7 +1266,7 @@ mod tests {
             let bytes: usize = m
                 .iter()
                 .map(|(_, r)| match r {
-                    Ok(rsm_protocol::ToRenderer::Cache { data, .. }) => data.0.len(),
+                    Ok(sillar_protocol::ToRenderer::Cache { data, .. }) => data.0.len(),
                     _ => panic!("violacion"),
                 })
                 .sum();
@@ -1286,7 +1290,8 @@ mod tests {
             replies(&mut hub, &mut got);
             !got.is_empty()
         });
-        let q = Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 };
+        let q =
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 };
         for i in 0..24 {
             send(&mut hub, false, c, q.clone(), 100 + i);
         }
@@ -1536,7 +1541,7 @@ mod tests {
             got.len() == 2
         });
         assert_eq!(got[0].1, Outcome::Batch(vec![true]));
-        assert_eq!(got[1].1, Outcome::Failed(rsm_cache_wire::Failure::Quota));
+        assert_eq!(got[1].1, Outcome::Failed(sillar_cache_wire::Failure::Quota));
     }
 
     /// Al cerrar la ultima ventana de incognito se olvida todo su Cache Storage.
@@ -1569,7 +1574,7 @@ mod tests {
             replies(&mut hub, &mut got);
             got.len() == 2
         });
-        assert_eq!(got[0].1, Outcome::Failed(rsm_cache_wire::Failure::Quota));
+        assert_eq!(got[0].1, Outcome::Failed(sillar_cache_wire::Failure::Quota));
         assert_eq!(got[1].1, Outcome::Batch(vec![true]));
         // Y lo que usa Cache Storage queda a la vista de IndexedDB.
         assert!(hub.usage(true).cache_of_site("https://a.example") >= 50 << 10);
@@ -1588,7 +1593,8 @@ mod tests {
             replies(&mut hub, &mut got);
             !got.is_empty()
         });
-        let q = Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 };
+        let q =
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 };
         let mut b = Vec::new();
         for i in 0..40 {
             frame(&q.encode(100 + i), &mut b);
@@ -1609,7 +1615,7 @@ mod tests {
         let mut st = Stream::default();
         wait_until("todas", || {
             for (_, m) in hub.messages() {
-                let Ok(rsm_protocol::ToRenderer::Cache { data, .. }) = m else { panic!("violacion") };
+                let Ok(sillar_protocol::ToRenderer::Cache { data, .. }) = m else { panic!("violacion") };
                 n += st.push(&data.0).unwrap().len();
             }
             n == 40
@@ -1627,7 +1633,8 @@ mod tests {
         let h = open_handle(&mut hub, false, a);
         // El hilo se queda escribiendo; mientras, a encola 8 lecturas y b una.
         send(&mut hub, false, a, put_call(h, "https://a.example/x", vec![1; 1 << 20]), 2);
-        let q = Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 };
+        let q =
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 };
         for i in 0..8 {
             send(&mut hub, false, a, q.clone(), 10 + i);
         }
@@ -1662,7 +1669,7 @@ mod tests {
     /// Un borrado pedido con llamadas en cola se aplica aunque se cierre antes de atenderlas.
     #[test]
     fn borrado_pendiente_al_cerrar() {
-        let d = std::env::temp_dir().join(format!("rsm-cache-cierre-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-cache-cierre-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let part: OriginKey = ("https://a.example".into(), "https://a.example".into());
         {
@@ -1676,8 +1683,13 @@ mod tests {
                 replies(&mut hub, &mut got);
                 !got.is_empty()
             });
-            let q =
-                Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 };
+            let q = Call::Match {
+                target: sillar_cache_wire::Target::Handle(h),
+                query: None,
+                options: Default::default(),
+                mode: sillar_cache_wire::Mode::All,
+                skip: 0,
+            };
             let mut b = Vec::new();
             for i in 0..40 {
                 frame(&q.encode(100 + i), &mut b);
@@ -1745,7 +1757,7 @@ mod tests {
             &mut hub,
             false,
             c,
-            Call::Match { target: rsm_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: rsm_cache_wire::Mode::All, skip: 0 },
+            Call::Match { target: sillar_cache_wire::Target::Handle(h), query: None, options: Default::default(), mode: sillar_cache_wire::Mode::All, skip: 0 },
             4,
         );
         let mut got = Vec::new();

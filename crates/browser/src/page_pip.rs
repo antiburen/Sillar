@@ -9,8 +9,8 @@ use crate::host::PipVideo;
 use crate::host::gpu::{Damage, GpuPending, GpuWindow, PendingState};
 use crate::strings as s;
 use crate::ui::{Fonts, Painter, icons::Icon};
-use rsm_gfx::{Color, Rect};
-use rsm_sys::window::{EventLoop, HitArea, HitTestConfig, MouseButton, Rect as SRect, SizeState, Window, WindowEvent, WindowId};
+use sillar_gfx::{Color, Rect};
+use sillar_sys::window::{EventLoop, HitArea, HitTestConfig, MouseButton, Rect as SRect, SizeState, Window, WindowEvent, WindowId};
 use std::time::{Duration, Instant};
 
 /// Ancho minimo, en DIP.
@@ -108,11 +108,11 @@ impl Floating {
     }
 
     /// Donde va el video entero: encajado, con franjas negras si la ventana no tiene su forma.
-    fn video_box(&self) -> rsm_protocol::Rect {
+    fn video_box(&self) -> sillar_protocol::Rect {
         let (w, h) = (i64::from(self.w), i64::from(self.h));
         let (vw, vh) = (i64::from(self.video.width.max(1)), i64::from(self.video.height.max(1)));
         let (bw, bh) = if w * vh <= h * vw { (w, (w * vh + vw / 2) / vw) } else { ((h * vw + vh / 2) / vh, h) };
-        rsm_protocol::Rect::new(((w - bw) / 2) as i32, ((h - bh) / 2) as i32, bw as i32, bh as i32)
+        sillar_protocol::Rect::new(((w - bw) / 2) as i32, ((h - bh) / 2) as i32, bw as i32, bh as i32)
     }
 
     fn sync_gpu(&mut self, sh: &Shared) {
@@ -148,7 +148,7 @@ impl Floating {
             .gpu
             .as_ref()
             .and_then(|_| sh.procs.media.gpu_layer(self.video.page, self.video.player))
-            .map(|(stream, frame)| rsm_protocol::gpu::VideoLayer { stream, frame, dest, area: dest });
+            .map(|(stream, frame)| sillar_protocol::gpu::VideoLayer { stream, frame, dest, area: dest });
         let list = self.hover.then(|| self.record_buttons(&sh.ui));
         let on_gpu = layer.is_some();
         let paint = |px: &mut [u8]| {
@@ -166,7 +166,7 @@ impl Floating {
                 // El rasterizador borra lo que pinta: los botones se hacen aparte y se ponen
                 // encima de lo que ya hay.
                 let mut over = vec![0; px.len()];
-                sh.raster.render(list, &mut over, w, h, w as usize * 4, &[rsm_gfx::IRect::new(0, 0, w as i32, h as i32)]);
+                sh.raster.render(list, &mut over, w, h, w as usize * 4, &[sillar_gfx::IRect::new(0, 0, w as i32, h as i32)]);
                 blend_over(px, &over);
             }
         };
@@ -188,7 +188,7 @@ impl Floating {
         }
     }
 
-    fn record_buttons(&self, fonts: &Fonts) -> rsm_gfx::DisplayList {
+    fn record_buttons(&self, fonts: &Fonts) -> sillar_gfx::DisplayList {
         let mut p: Painter<Button> = Painter::new(fonts, Color::rgba(0, 0, 0, 0));
         let s = self.scale;
         for (r, b) in self.buttons {
@@ -319,7 +319,7 @@ impl App {
     }
 
     /// Hay un fotograma nuevo de la pagina `page`.
-    pub(crate) fn pip_frame(&mut self, page: rsm_protocol::PageId) {
+    pub(crate) fn pip_frame(&mut self, page: sillar_protocol::PageId) {
         if let Some(f) = self.floating.as_mut().filter(|f| f.video.page == page) {
             f.frames += 1;
             f.win.request_redraw();

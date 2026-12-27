@@ -1,5 +1,5 @@
 [package]
-name = "rsm-protocol"
+name = "sillar-protocol"
 description = "Mensajes entre el navegador y los renderers"
 version.workspace = true
 edition.workspace = true

@@ -1,6 +1,6 @@
 //! Lo que un control despliega sobre la pagina: la lista de un `<select>`, las sugerencias de
 //! un `<input list>`, el calendario, las listas de hora y el selector de color. Que hay, donde va y que hacen las
-//! teclas lo dice rsm-editing ([`rsm_editing::listbox`], [`rsm_editing::picker`]); aqui se pinta
+//! teclas lo dice sillar-editing ([`sillar_editing::listbox`], [`sillar_editing::picker`]); aqui se pinta
 //! y se atiende. La pagina no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
 
 use crate::controls::{label, line, measure, paint_bar, paint_bar_in};
@@ -9,15 +9,15 @@ use crate::host::{Key, Modifiers};
 use crate::page::Doc;
 use crate::paint::Painter;
 use crate::view::View;
-use rsm_css::values::Visibility;
-use rsm_dom::{Document, NodeId};
-use rsm_editing::forms::{self, Kind};
-use rsm_editing::listbox::{Content, List, Popup};
-use rsm_editing::picker::color::Palette;
-use rsm_editing::picker::{Act, Body, End, Look, Model, Move, Op, Open, Outcome, Press, Shown, draw, font};
-use rsm_editing::suggest;
-use rsm_gfx::{BorderSide, BorderStyle, Color, Gradient, Paint, Point, Radii};
-use rsm_layout::Rect;
+use sillar_css::values::Visibility;
+use sillar_dom::{Document, NodeId};
+use sillar_editing::forms::{self, Kind};
+use sillar_editing::listbox::{Content, List, Popup};
+use sillar_editing::picker::color::Palette;
+use sillar_editing::picker::{Act, Body, End, Look, Model, Move, Op, Open, Outcome, Press, Shown, draw, font};
+use sillar_editing::suggest;
+use sillar_gfx::{BorderSide, BorderStyle, Color, Gradient, Paint, Point, Radii};
+use sillar_layout::Rect;
 use std::rc::Rc;
 
 /// El campo sigue en la pagina, activo y a la vista, y el puntero libre.

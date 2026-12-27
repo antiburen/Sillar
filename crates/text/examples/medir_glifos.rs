@@ -3,12 +3,12 @@
 //! cargada varia mucho: repetir y quedarse con el minimo). Es la cifra con
 //! la que comparar cambios en `raster.rs`.
 //!
-//! Uso: `cargo run --release -p rsm-text --example medir_glifos -- [veces]`.
+//! Uso: `cargo run --release -p sillar-text --example medir_glifos -- [veces]`.
 #![forbid(unsafe_code)]
 
-use rsm_text::db::{FontDb, FontQuery};
-use rsm_text::glyph::{Synthesis, rasterize_glyph};
-use rsm_text::raster::Rasterizer;
+use sillar_text::db::{FontDb, FontQuery};
+use sillar_text::glyph::{Synthesis, rasterize_glyph};
+use sillar_text::raster::Rasterizer;
 use std::time::Instant;
 
 fn main() {

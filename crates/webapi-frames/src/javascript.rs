@@ -7,14 +7,14 @@
 //! No soportado: en una ventana nueva (`_blank`, un nombre que no es de ningun marco) no corre.
 
 use crate::{blank, written};
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::blank::{frame_sandbox, in_realm, kid, note_javascript, up};
-use rsm_webapi_core::csp::{Trusted, requires_trusted, trusted_text};
-use rsm_webapi_core::cx::{Cx, DocSlot, Res};
-use rsm_webapi_core::eventloop;
-use rsm_webapi_core::scripts::javascript_url_allowed;
-use rsm_webapi_host::host::{ConsoleLevel, WindowRef};
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::blank::{frame_sandbox, in_realm, kid, note_javascript, up};
+use sillar_webapi_core::csp::{Trusted, requires_trusted, trusted_text};
+use sillar_webapi_core::cx::{Cx, DocSlot, Res};
+use sillar_webapi_core::eventloop;
+use sillar_webapi_core::scripts::javascript_url_allowed;
+use sillar_webapi_host::host::{ConsoleLevel, WindowRef};
 use std::rc::Rc;
 
 /// Una URL `javascript:` por ejecutar: como se pidio, como la ve la politica y el documento en
@@ -39,7 +39,7 @@ pub(crate) fn url_of(src: &str) -> Option<&str> {
 /// La URL que el elemento `n` pide ejecutar ahora.
 fn wanted(cx: &Cx, n: NodeId) -> Option<String> {
     let d = cx.doc();
-    let e = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e) && d.is_connected(n))?;
+    let e = d.element(n).filter(|e| sillar_webapi_core::frames::hosts_frame(e) && d.is_connected(n))?;
     if e.attr("srcdoc").is_some() {
         return None;
     }
@@ -54,14 +54,14 @@ fn wanted(cx: &Cx, n: NodeId) -> Option<String> {
 
 /// El elemento `n` se ha insertado o ha recibido `src`: si es `javascript:`, lo ejecuta en una
 /// tarea. Con `again` (se volvio a poner `src`) repite aunque sea la misma.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn frame(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) -> Res<()> {
     let Some(url) = wanted(cx, n) else { return Ok(()) };
     if !note_javascript(cx, n, &url) && !again {
         return Ok(());
     }
     let Some(child) = blank::child(cx, rt, n)? else { return Ok(()) };
-    let parsed = rsm_url::Url::parse(&url).map(|u| u.as_str().to_string()).unwrap_or(url.clone());
+    let parsed = sillar_url::Url::parse(&url).map(|u| u.as_str().to_string()).unwrap_or(url.clone());
     let Some(parsed) = trusted_url(cx, rt, parsed)? else { return Ok(()) };
     let expected = Rc::as_ptr(&child.cx) as usize;
     crate::with(cx, |s| s.javascript_due.insert(n, Due { url, parsed, expected }));
@@ -80,7 +80,7 @@ pub fn frame(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) -> Res<()> {
 /// su tarea. Devuelve si el aviso aun debe darse: no, si el corte por tiempo llego a la mitad (la
 /// tarea acaba ahi, como cuando llega en el propio `load`) o si el codigo quito el marco o se llevo
 /// el documento que lo contiene.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn flush(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
     match run_due(cx, rt, n) {
         Ok(false) => true,
@@ -92,7 +92,7 @@ pub fn flush(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
         }
         Err(e) => {
             // Como lo que falla en su tarea.
-            let _ = rsm_webapi_core::events::report_exception(cx, rt, e);
+            let _ = sillar_webapi_core::events::report_exception(cx, rt, e);
             !cx.dead.get() && cx.doc().is_connected(n)
         }
     }
@@ -136,7 +136,7 @@ fn trusted_url(cx: &Cx, rt: &mut Runtime, url: String) -> Res<Option<String>> {
 /// Una navegacion a la URL `javascript:` `url` hacia `target`, visto desde `cx`; `initiator` es
 /// quien la pide si es otra ventana (`otra.location`). Como en Chrome: decide la politica de quien
 /// navega (y la del destino) y el codigo corre despues, en una tarea de la ventana de destino.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn navigation(cx: &Cx, rt: &mut Runtime, url: &str, target: &str, initiator: Option<&Cx>) -> Res<()> {
     let Some(to) = window_of(cx, rt, target)? else {
         cx.console(ConsoleLevel::Warn, "javascript: URLs only run in a window that already exists");
@@ -155,9 +155,9 @@ pub fn navigation(cx: &Cx, rt: &mut Runtime, url: &str, target: &str, initiator:
         &to,
         Box::new(move |to, rt| {
             let Some(from) = from.upgrade().filter(|f| !f.dead.get()) else { return Ok(()) };
-            let mark = rsm_webapi_core::csp::mark(&from);
+            let mark = sillar_webapi_core::csp::mark(&from);
             let allowed = javascript_url_allowed(&from, &url);
-            rsm_webapi_core::csp::place(&from, mark, site);
+            sillar_webapi_core::csp::place(&from, mark, site);
             // En otra ventana cuenta tambien la suya: un marco aislado sin `allow-scripts`.
             if !allowed || !std::ptr::eq(Rc::as_ptr(&from), to) && !javascript_url_allowed(to, &url) {
                 return Ok(());
@@ -198,7 +198,7 @@ fn sandbox_allows(from: &Rc<Cx>, to: &Rc<Cx>) -> bool {
         }
         d = parent_of(&c);
     }
-    to.page.borrow().frame.depth == 0 && (always || gesture && rsm_webapi_core::page::transient_activation(from))
+    to.page.borrow().frame.depth == 0 && (always || gesture && sillar_webapi_core::page::transient_activation(from))
 }
 
 /// El documento que contiene a este, si es del agente.
@@ -207,7 +207,7 @@ fn parent_of(cx: &Cx) -> Option<Rc<Cx>> {
         return Some(p);
     }
     let page = cx.page.borrow().frame.tree.as_ref()?.same_parent?.0;
-    rsm_webapi_core::agent::member(cx, page).map(|m| m.cx)
+    sillar_webapi_core::agent::member(cx, page).map(|m| m.cx)
 }
 
 /// La ventana del agente que `target` nombra desde `cx`; `None` si es una nueva o de otro origen.
@@ -230,11 +230,11 @@ fn window_of(cx: &Cx, rt: &mut Runtime, target: &str) -> Res<Option<Rc<Cx>>> {
         _ => {
             let frame = {
                 let d = cx.doc();
-                d.descendants(d.root()).find(|n| d.element(*n).is_some_and(|e| rsm_webapi_core::frames::hosts_frame(e) && e.attr("name") == Some(target)))
+                d.descendants(d.root()).find(|n| d.element(*n).is_some_and(|e| sillar_webapi_core::frames::hosts_frame(e) && e.attr("name") == Some(target)))
             };
             let Some(n) = frame else { return Ok(None) };
-            let member = crate::frames::member_page(cx, &WindowRef::Child(rsm_webapi_core::frames::frame_key(n)));
-            match member.and_then(|page| rsm_webapi_core::agent::member(cx, page)) {
+            let member = crate::frames::member_page(cx, &WindowRef::Child(sillar_webapi_core::frames::frame_key(n)));
+            match member.and_then(|page| sillar_webapi_core::agent::member(cx, page)) {
                 Some(m) => Some(m.cx),
                 None => blank::child(cx, rt, n)?.map(|c| c.cx),
             }
@@ -246,15 +246,15 @@ fn window_of(cx: &Cx, rt: &mut Runtime, target: &str) -> Res<Option<Rc<Cx>>> {
 /// `navigated`: se navego a ella, y el elemento del marco da `load` con el documento nuevo; el del
 /// `src` lo avisa quien carga el marco.
 fn evaluate(cx: &Cx, rt: &mut Runtime, parsed: &str, navigated: bool) -> Res<()> {
-    let code = rsm_url::percent::percent_decode_str(parsed.get(11..).unwrap_or(""));
+    let code = sillar_url::percent::percent_decode_str(parsed.get(11..).unwrap_or(""));
     let value: Value = match rt.eval(&code, "javascript:") {
         Ok(v) => v,
         Err(e) => {
             let v = cx.jerr(e);
-            return if cx.is_term(v) { Err(v) } else { rsm_webapi_core::events::report_exception(cx, rt, v) };
+            return if cx.is_term(v) { Err(v) } else { sillar_webapi_core::events::report_exception(cx, rt, v) };
         }
     };
-    rsm_webapi_core::scripts::checkpoint(cx, rt)?;
+    sillar_webapi_core::scripts::checkpoint(cx, rt)?;
     // Con el analisis de la red a medias no se sustituye: lo escrito se mezclaria con ella.
     if !value.is_string() || matches!(&*cx.doc.borrow(), DocSlot::Parsing(p) if !p.is_done()) {
         return Ok(());

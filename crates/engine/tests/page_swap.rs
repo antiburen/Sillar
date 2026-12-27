@@ -7,7 +7,7 @@
 mod common;
 
 use common::Test;
-use rsm_webapi::{CoordOp, HistoryEntry, WindowRef, WindowState};
+use sillar_webapi::{CoordOp, HistoryEntry, WindowRef, WindowState};
 
 const PAGE: &str = "<!DOCTYPE html><script>
 var frames = 0;

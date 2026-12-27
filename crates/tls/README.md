@@ -1,13 +1,13 @@
-# rsm-tls
+# sillar-tls
 
-Our own TLS 1.3 client (RFC 8446) in safe Rust, on top of the primitives of `rsm_crypto::prim` and the certificates of
-`rsm_crypto::x509`. It will replace Schannel in `rsm-net` (phase 3, behind a switch, with Schannel as the fallback for servers
+Our own TLS 1.3 client (RFC 8446) in safe Rust, on top of the primitives of `sillar_crypto::prim` and the certificates of
+`sillar_crypto::x509`. It will replace Schannel in `sillar-net` (phase 3, behind a switch, with Schannel as the fallback for servers
 that only speak TLS 1.2). It does not do I/O by itself: `Client` takes bytes and leaves bytes to send; `TlsStream` joins it
 to a blocking transport.
 
 ## Allowed dependencies
-`rsm-crypto`. `rsm-sys` only in tests and with the `pruebas` feature (ECDSA signing and P-256 keys for the test server,
-which `rsm-net` uses in its tests; never in the binary).
+`sillar-crypto`. `sillar-sys` only in tests and with the `pruebas` feature (ECDSA signing and P-256 keys for the test server,
+which `sillar-net` uses in its tests; never in the binary).
 
 ## Public interface
 - `Client`: the connection without I/O (`new`, `receive`, `take_output`, `read`, `write`, `close`, `info`).
@@ -39,7 +39,7 @@ which `rsm-net` uses in its tests; never in the binary).
 - A read timeout (`TimedOut`/`WouldBlock`) does not break the connection: what was read stays buffered.
 
 ## How to test
-`cargo test -p rsm-tls`: the full RFC 8448 traces (sections 3, 5 and 7) byte for byte (each record the client writes is
+`cargo test -p sillar-tls`: the full RFC 8448 traces (sections 3, 5 and 7) byte for byte (each record the client writes is
 identical to the trace), parsers, deterministic mutations, and a test server on 127.0.0.1 only (`src/server.rs`, test
 build only) that misbehaves on purpose.
 

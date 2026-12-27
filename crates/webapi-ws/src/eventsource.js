@@ -22,14 +22,14 @@
   const setT = g.setTimeout, clearT = g.clearTimeout;
   const gopn = Object.getOwnPropertyDescriptor, setProto = Object.setPrototypeOf, toStringTag = Symbol.toStringTag;
   // El cuerpo se lee con un enganche de los flujos: tomar aqui sus metodos cargaria su modulo.
-  const nativeFire = g.__rsm_fire, nativeResolve = g.__rsm_resolve, nativeReader = g.__rsm_reader, nativeStops = g.__rsm_stops;
-  const nativeSource = g.__rsm_source, nativeOpen = g.__rsm_open;
-  delete g.__rsm_source;
-  delete g.__rsm_open;
-  delete g.__rsm_stops;
-  delete g.__rsm_reader;
-  delete g.__rsm_fire;
-  delete g.__rsm_resolve;
+  const nativeFire = g.__sillar_fire, nativeResolve = g.__sillar_resolve, nativeReader = g.__sillar_reader, nativeStops = g.__sillar_stops;
+  const nativeSource = g.__sillar_source, nativeOpen = g.__sillar_open;
+  delete g.__sillar_source;
+  delete g.__sillar_open;
+  delete g.__sillar_stops;
+  delete g.__sillar_reader;
+  delete g.__sillar_fire;
+  delete g.__sillar_resolve;
   // Cabecera con los bytes UTF-8 del texto, como la lleva Last-Event-ID.
   const utf8Header = s => decodeEscapes(encode(s));
   const CONNECTING = 0, OPEN = 1, CLOSED = 2;

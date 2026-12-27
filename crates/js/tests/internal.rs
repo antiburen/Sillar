@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Prepared, Runtime, Value, internal_compiles};
+use sillar_js::{Limits, Prepared, Runtime, Value, internal_compiles};
 
 fn rt() -> Runtime {
     Runtime::new(Limits::default())
@@ -56,7 +56,7 @@ fn a_function_of_the_page_never_passes_for_one_of_the_browser() {
         }
         let _ = tx.send(p);
     };
-    assert!(rsm_js::spawn_compile(Box::new(job)));
+    assert!(sillar_js::spawn_compile(Box::new(job)));
     page.push(("otro hilo", r.run_prepared(rx.recv().unwrap()).unwrap()));
     let module = r.compile_module("globalThis.delModulo = () => autor();", "m.js").unwrap();
     r.link_module(module).unwrap();
@@ -69,7 +69,7 @@ fn a_function_of_the_page_never_passes_for_one_of_the_browser() {
 
 /// Instala en el global lo que devuelve el guion interno `src`.
 fn install(rt: &mut Runtime, src: &'static str, name: &str) {
-    let v = rt.eval_internal(src, "rsm:prueba").unwrap();
+    let v = rt.eval_internal(src, "sillar:prueba").unwrap();
     let g = rt.global_object();
     rt.set_property(g, name, v).unwrap();
 }
@@ -162,8 +162,8 @@ fn las_funciones_aplazadas_tambien_se_comparten_y_conservan_fuente_y_posicion() 
     assert_eq!(first.0, "v1v2");
     // La pagina no ve el guion, ni como fuente ni en las trazas; la consola de diagnostico, si.
     assert_eq!(first.1, "function fuera() { [native code] }");
-    assert!(first.2.contains("tope 9") && !first.2.contains("rsm:"), "{}", first.2);
-    assert!(first.3.contains("rsm:prueba:4:"), "{}", first.3);
+    assert!(first.2.contains("tope 9") && !first.2.contains("sillar:"), "{}", first.2);
+    assert!(first.3.contains("sillar:prueba:4:"), "{}", first.3);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn el_codigo_de_la_pagina_nunca_entra_en_la_cache() {
     const SRC: &str = "(function () { return 41 + 1 })()";
     let mut a = rt();
     assert_eq!(text(&mut a, SRC), "42");
-    a.eval(SRC, "rsm:prueba").unwrap();
+    a.eval(SRC, "sillar:prueba").unwrap();
     text(&mut a, "eval('1'); new Function('return 2')()");
     assert_eq!(internal_compiles(SRC), None);
 }
@@ -180,7 +180,7 @@ fn el_codigo_de_la_pagina_nunca_entra_en_la_cache() {
 fn un_error_de_sintaxis_no_queda_en_la_cache() {
     const SRC: &str = "(function () { return ( })()";
     for _ in 0..2 {
-        let e = rt().eval_internal(SRC, "rsm:prueba").unwrap_err();
+        let e = rt().eval_internal(SRC, "sillar:prueba").unwrap_err();
         assert_eq!(e.name, "SyntaxError", "{e:?}");
         assert_eq!(internal_compiles(SRC), None);
     }
@@ -199,7 +199,7 @@ fn un_guion_muy_hondo_compila_en_hilos_de_pila_pequena() {
             .stack_size(stack)
             .spawn(move || {
                 let mut r = rt();
-                let v = r.eval_internal(src, "rsm:hondo").unwrap();
+                let v = r.eval_internal(src, "sillar:hondo").unwrap();
                 assert_eq!(r.value_to_string(v).unwrap(), "200");
             })
             .unwrap()

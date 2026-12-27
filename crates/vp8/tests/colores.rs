@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_vp8::by_hand::{key_frame, repeat_frame};
-use rsm_vp8::{Decoder, Picture};
+use sillar_vp8::by_hand::{key_frame, repeat_frame};
+use sillar_vp8::{Decoder, Picture};
 
 /// Todos los pixeles de la imagen (sin el borde) son `yuv`.
 fn assert_color(p: &Picture, width: usize, height: usize, yuv: [u8; 3]) {

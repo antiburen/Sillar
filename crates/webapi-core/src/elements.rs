@@ -1,5 +1,5 @@
 //! El reflejo de atributos de contenido y lo que el nucleo necesita saber de cada elemento: foco, edicion, texto y
-//! la interfaz de los de SVG. Las clases `HTML*Element`, `SVGElement` y `MathMLElement` estan en `rsm-webapi-dom` (`elements`).
+//! la interfaz de los de SVG. Las clases `HTML*Element`, `SVGElement` y `MathMLElement` estan en `sillar-webapi-dom` (`elements`).
 
 use crate::bind::*;
 use crate::csp::{Trusted, trusted_text};
@@ -7,12 +7,12 @@ use crate::cx::{Cx, UNDEF};
 use crate::domcore::{self, get_attr, has_attr};
 use crate::element::this_element;
 use crate::exc::dom_err;
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Document, Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 
 /// Forma de reflejar un atributo de contenido.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum R {
     /// Cadena.
     S(&'static str),
@@ -103,7 +103,7 @@ fn trusted_setter(a: &'static str, kind: Trusted, sink: &'static str) -> impl Fn
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
     match r {
         R::S(a) => {
@@ -386,7 +386,7 @@ pub(crate) fn approximate_text(d: &Document, n: NodeId) -> String {
     t.to_string()
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_inner_text(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> HostResult {
     domcore::check_capacity(cx, rt, v.len() / 2 + 2)?;
     let frag = cx.doc_mut().create(NodeData::DocumentFragment);
@@ -433,7 +433,7 @@ pub(crate) fn is_editing_host(d: &Document, n: NodeId) -> bool {
 }
 
 /// La raiz editable que contiene a `n`, sin contar `designMode`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn editing_host_of(d: &Document, n: NodeId) -> Option<NodeId> {
     let start = if d.element(n).is_some() { n } else { d.get(n)?.parent()? };
     std::iter::once(start).chain(d.ancestors(start)).find(|&e| is_editing_host(d, e))

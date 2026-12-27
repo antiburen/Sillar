@@ -1,17 +1,17 @@
 [package]
-name = "rsm-webapi-webgl"
-description = "WebGL 1 y 2 para scripts: contextos, objetos y extensiones sobre rsm-webgl"
+name = "sillar-webapi-webgl"
+description = "WebGL 1 y 2 para scripts: contextos, objetos y extensiones sobre sillar-webgl"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-js.workspace = true
-rsm-webgl.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-dom.workspace = true
+sillar-js.workspace = true
+sillar-webgl.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

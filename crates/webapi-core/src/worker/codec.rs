@@ -4,7 +4,7 @@
 //! al worker.
 
 use super::*;
-use rsm_webapi_host::codecs::{CodecEvent, CodecOp};
+use sillar_webapi_host::codecs::{CodecEvent, CodecOp};
 
 /// Desde aqui van los numeros de los decodificadores de workers; los de la ventana cuentan desde 1.
 const FIRST: u32 = 1 << 31;
@@ -37,7 +37,7 @@ impl Relayed {
 
 /// Desde un worker, manda `op` de su decodificador `id` a la ventana. Fuera de un worker devuelve
 /// `op`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn codec_up(cx: &Cx, id: u32, op: CodecOp) -> Option<CodecOp> {
     let Some(c) = child(cx) else { return Some(op) };
     let size = match &op {
@@ -76,7 +76,7 @@ pub(super) fn from_worker(cx: &Cx, worker: u32, local: u32, op: CodecOp, size: u
 
 /// En la ventana: lo que llega del integrador para el decodificador `number`. Devuelve `event` si
 /// no es de un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn codec_to_worker(cx: &Cx, number: u32, event: CodecEvent) -> Option<CodecEvent> {
     if number < FIRST {
         return Some(event);

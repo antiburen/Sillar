@@ -1,13 +1,13 @@
 //! El teclado en los documentos en blanco de los marcos. Con el foco en el elemento de uno, lo que
 //! se teclea, la composicion y las ordenes de editar las atiende su documento, con el mismo codigo
 //! que las de la pagina (ver `input/frame.rs`). Quien tiene el foco lo deciden las ventanas
-//! (`rsm-webapi-frames`); al bajar se copia de ellas.
+//! (`sillar-webapi-frames`); al bajar se copia de ellas.
 
 use crate::host::{InputEvent, Key};
 use crate::page::Doc;
 use crate::view::View;
-use rsm_dom::NodeId;
-use rsm_webapi::FrameStep;
+use sillar_dom::NodeId;
+use sillar_webapi::FrameStep;
 
 /// El elemento con foco de un documento y su seleccion, segun su ventana.
 pub(crate) type FrameState = (Option<NodeId>, Option<((NodeId, u32), (NodeId, u32))>);
@@ -59,7 +59,7 @@ impl Doc {
 
 impl View {
     /// Un script del documento de un marco movio su foco.
-    pub(crate) fn blank_focus_changed(&mut self, doc: &rsm_dom::Document, node: Option<NodeId>) {
+    pub(crate) fn blank_focus_changed(&mut self, doc: &sillar_dom::Document, node: Option<NodeId>) {
         let visible = node.is_some_and(|n| self.shared.forms.borrow().kind(n).is_some_and(crate::forms::Kind::is_text));
         self.set_focus(doc, node, visible);
     }

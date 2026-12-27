@@ -1,8 +1,8 @@
 //! Pruebas con servidores locales propios sobre `std::net`, incluidas respuestas hostiles.
 #![forbid(unsafe_code)]
 
-use rsm_net::*;
-use rsm_url::{Site, Url};
+use sillar_net::*;
+use sillar_url::{Site, Url};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -629,7 +629,7 @@ fn content_range_parsing() {
 fn chunked_trailers_and_gzip() {
     let srv = serve(|s, req, _| {
         if req.line().contains("/gz") {
-            let gz = rsm_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000));
+            let gz = sillar_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000));
             return respond(s, "200 OK", &[("Content-Encoding", "gzip")], &gz);
         }
         let body = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: x-t\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nx-t: fin\r\n\r\n";
@@ -645,7 +645,7 @@ fn chunked_trailers_and_gzip() {
     assert_eq!(srv.conns.load(Ordering::SeqCst), 1);
 }
 
-/// Datos de prueba de rsm-codec, leidos al ejecutar.
+/// Datos de prueba de sillar-codec, leidos al ejecutar.
 fn codec_data(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../codec/tests/data").join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -708,7 +708,7 @@ fn hostile_many_small_headers() {
 /// tope: `max_body_bytes` solo contaba sin codificacion.
 #[test]
 fn hostile_trailing_data_after_gzip_is_bounded() {
-    let mut body = rsm_codec::deflate::gzip_compress(b"hola");
+    let mut body = sillar_codec::deflate::gzip_compress(b"hola");
     body.resize(body.len() + (8 << 20), b'x');
     let body = Arc::new(body);
     let b2 = body.clone();
@@ -722,7 +722,7 @@ fn hostile_trailing_data_after_gzip_is_bounded() {
 #[test]
 fn hostile_compression_bomb() {
     let zeros = vec![0u8; 64 << 20];
-    let gz = Arc::new(rsm_codec::deflate::gzip_compress(&zeros));
+    let gz = Arc::new(sillar_codec::deflate::gzip_compress(&zeros));
     let g2 = gz.clone();
     let srv = serve(move |s, _, _| respond(s, "200 OK", &[("Content-Encoding", "gzip")], &g2));
     let c = Client::new(Config { max_body_bytes: 4 << 20, ..Config::default() }).unwrap();
@@ -982,7 +982,7 @@ fn local_network_protection() {
 #[test]
 fn cached_and_inherited_documents_keep_their_address_space() {
     let public = serve(|s, _, _| respond(s, "200 OK", &[("Content-Type", "text/html"), ("Cache-Control", "max-age=600")], b"<p>publica"));
-    rsm_net::test_public_port(public.addr.port());
+    sillar_net::test_public_port(public.addr.port());
     let router = serve(|s, _, _| respond(s, "200 OK", &[], b"router"));
     let c = http_client();
     let page = public.url("/");
@@ -1080,7 +1080,7 @@ fn nosniff_and_corp() {
 /// `credentialless` lo deja pasar sin cookies; el guion de un worker tiene que traer COEP.
 #[test]
 fn embedder_policy_corp_credentials_and_workers() {
-    use rsm_net::isolation::Coep;
+    use sillar_net::isolation::Coep;
     let srv = serve(|s, req, _| {
         let line = req.line().to_string();
         let cookie = req.header("cookie").unwrap_or_default();
@@ -1146,7 +1146,7 @@ fn embedder_policy_corp_credentials_and_workers() {
 /// personalizada con cookies no llega despues a un documento `credentialless`.
 #[test]
 fn cache_is_split_by_credentials() {
-    use rsm_net::isolation::Coep;
+    use sillar_net::isolation::Coep;
     let hits = Arc::new(AtomicUsize::new(0));
     let h2 = hits.clone();
     let srv = serve(move |s, req, _| {
@@ -1192,7 +1192,7 @@ fn cache_is_split_by_credentials() {
 /// marcada (`tainted`), asi que el ultimo salto, aunque sea del mismo origen, va sin cookies.
 #[test]
 fn credentialless_redirect_chain_through_other_origin_is_tainted() {
-    use rsm_net::isolation::Coep;
+    use sillar_net::isolation::Coep;
     let b = serve(|s, req, _| {
         let back = req.line().split_once("?a=").map(|x| x.1.split(' ').next().unwrap_or("").to_string()).unwrap_or_default();
         respond(s, "302 Found", &[("Location", &format!("http://127.0.0.1:{back}/final"))], b"")
@@ -1244,7 +1244,7 @@ fn data_and_file_schemes() {
     let (h, b, _) = c.fetch(Request::get(Url::parse("data:text/plain;base64,aG9sYQ==").unwrap())).collect().unwrap();
     assert_eq!(b, b"hola");
     assert_eq!(h.headers.get("content-type"), Some("text/plain"));
-    let dir = std::env::temp_dir().join(format!("rsm-net-file-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-net-file-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let f = dir.join("t.txt");
     std::fs::write(&f, b"local").unwrap();
@@ -1303,7 +1303,7 @@ fn progress_events() {
 
 #[test]
 fn persistence_and_incognito() {
-    let base = std::env::temp_dir().join(format!("rsm-net-prof-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("sillar-net-prof-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let srv = serve(|s, req, _| {
         if req.line().contains("/set") {
@@ -1521,7 +1521,7 @@ fn resource_timing_and_timing_allow_origin() {
         if line.contains("/redir-tao") {
             return respond(s, "302 Found", &[("Location", "/tao"), ("Timing-Allow-Origin", "*")], b"");
         }
-        let gz = rsm_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000));
+        let gz = sillar_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000));
         let mut h = vec![("Content-Encoding", "gzip"), ("Cache-Control", "max-age=600")];
         if line.contains("/tao") {
             h.push(("Timing-Allow-Origin", "https://otro.example, https://pagina.example"));
@@ -1536,7 +1536,7 @@ fn resource_timing_and_timing_allow_origin() {
         r.cache = CacheMode::NoStore;
         r
     };
-    let gz_len = rsm_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000)).len() as u64;
+    let gz_len = sillar_codec::deflate::gzip_compress(&b"comprimido ".repeat(1000)).len() as u64;
     // Mismo origen.
     let (h, b) = timed(&c, req("/a", &same));
     assert!(h.timing.timing_allow_passed);
@@ -1550,7 +1550,7 @@ fn resource_timing_and_timing_allow_origin() {
     let other = Url::parse("https://pagina.example/").unwrap();
     let (h, b) = timed(&c, req("/a", &other));
     assert!(!h.timing.timing_allow_passed);
-    assert_eq!(h.timing.marks(), [0; rsm_net::timing::MARKS]);
+    assert_eq!(h.timing.marks(), [0; sillar_net::timing::MARKS]);
     assert_eq!(h.timing.next_hop_protocol, "");
     assert_eq!((b.encoded_body_size, b.decoded_body_size, b.transfer_size), (0, 0, 0));
     let (h, _) = timed(&c, req("/tao", &other));
@@ -2122,7 +2122,7 @@ fn a_login_is_sent_to_its_own_site_only() {
 
 #[test]
 fn what_a_password_got_stays_in_memory_and_goes_with_it() {
-    let base = std::env::temp_dir().join(format!("rsm-net-auth-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("sillar-net-auth-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let srv = protected();
     let c = Client::new(Config { profile_dir: Some(base.clone()), ..Config::default() }).unwrap();
@@ -2238,7 +2238,7 @@ fn the_login_a_page_gives_and_forgetting_it() {
     let get = |path: &str, password: &str| {
         let mut r = from_page(srv.url(path), &page, &page);
         if !password.is_empty() {
-            r.login = Some(rsm_net::Login { user: "u".into(), password: password.into() });
+            r.login = Some(sillar_net::Login { user: "u".into(), password: password.into() });
         }
         r
     };

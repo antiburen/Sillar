@@ -2,9 +2,9 @@
 //! `script-src` (o `default-src`) de cada politica, como Chrome: sin 'unsafe-eval' avisan y, si la
 //! politica bloquea, lanzan `EvalError`.
 
-use rsm_js::{Compile, Runtime, Value};
-use rsm_webapi_core::csp::{Trusted, check_eval, requires_trusted, trusted_text};
-use rsm_webapi_core::cx::Cx;
+use sillar_js::{Compile, Runtime, Value};
+use sillar_webapi_core::csp::{Trusted, check_eval, requires_trusted, trusted_text};
+use sillar_webapi_core::cx::Cx;
 use std::rc::{Rc, Weak};
 
 /// El de Chrome, con su comilla suelta al final; detras va la directiva.
@@ -37,9 +37,9 @@ fn refusal(cx: &Cx, rt: &mut Runtime, code: Value, how: Compile) -> Option<Strin
             return Some(UNTRUSTED.to_string());
         }
     }
-    let mark = rsm_webapi_core::csp::mark(cx);
+    let mark = sillar_webapi_core::csp::mark(cx);
     let directive = check_eval(cx, || rt.value_to_string(code).unwrap_or_default());
-    rsm_webapi_core::csp::locate(cx, rt, mark);
+    sillar_webapi_core::csp::locate(cx, rt, mark);
     let directive = directive?;
     Some(format!("{REFUSED}{directive}\".\n"))
 }

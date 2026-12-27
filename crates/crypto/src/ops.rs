@@ -6,7 +6,7 @@ use crate::alg::{Alg, Normalized, Op};
 use crate::jwk::Jwk;
 use crate::key::{Key, KeyAlgorithm, KeyType, Usage, Usages};
 use crate::{Error, aes, ec, hmac, okp, rsa};
-use rsm_sys::crypto::keys::Curve;
+use sillar_sys::crypto::keys::Curve;
 
 /// Mayor dato de clave que se importa (bytes, o texto de un JWK): 1 MiB. La mayor clave real (RSA de
 /// 16384 bits en JWK) ronda los 15 KiB; lo que pase de esto solo retendria memoria.

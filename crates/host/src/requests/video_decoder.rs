@@ -1,10 +1,10 @@
 //! `VideoDecoder`: lo que un documento hace con los suyos va al proceso de medios de su renderer
-//! (ver `rsm_mediahost::media`), con las cuentas de su pestana.
+//! (ver `sillar_mediahost::media`), con las cuentas de su pestana.
 
 use crate::host::{PageEvent, Processes};
-use rsm_mediahost::media::Caller;
-use rsm_protocol::codecs::CodecOp;
-use rsm_protocol::{DocumentId, PageId};
+use sillar_mediahost::media::Caller;
+use sillar_protocol::codecs::CodecOp;
+use sillar_protocol::{DocumentId, PageId};
 
 impl Processes {
     pub(crate) fn on_codec(&mut self, page: PageId, doc: DocumentId, decoder: u32, op: CodecOp, out: &mut Vec<PageEvent>) {

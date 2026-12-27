@@ -36,15 +36,15 @@ const BIG: &str = r#"(module
   (func (export "read") (result i32) (i32.load8_u (i32.const 0))))"#;
 
 /// Una ventana con `gc()` (recoleccion completa) a mano del script.
-fn win() -> (MutexGuard<'static, ()>, rsm_webapi::Window) {
+fn win() -> (MutexGuard<'static, ()>, sillar_webapi::Window) {
     static ONE: Mutex<()> = Mutex::new(());
     let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    rsm_webapi::set_wasm_memory_cap(256 * MB);
+    sillar_webapi::set_wasm_memory_cap(256 * MB);
     let mut w = window().0;
     let rt = w.runtime();
     let gc = rt.new_function("gc", 0, |rt, _| {
         rt.collect_garbage();
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     let g = rt.global_object();
     rt.set_property(g, "gc", gc).expect("gc");
@@ -52,10 +52,10 @@ fn win() -> (MutexGuard<'static, ()>, rsm_webapi::Window) {
 }
 
 /// Recoge sin nada del script en la pila y devuelve lo que WebAssembly sigue teniendo.
-fn in_use(w: &mut rsm_webapi::Window) -> u64 {
+fn in_use(w: &mut sillar_webapi::Window) -> u64 {
     w.runtime().collect_garbage();
     w.runtime().collect_garbage();
-    rsm_webapi::wasm_memory_in_use()
+    sillar_webapi::wasm_memory_in_use()
 }
 
 #[test]
@@ -266,9 +266,9 @@ fn collecting_in_the_middle_of_things_breaks_nothing() {
 
 #[test]
 fn a_freed_handle_never_names_what_takes_its_place() {
-    rsm_webapi::wasm_keep_natives_for_tests();
+    sillar_webapi::wasm_keep_natives_for_tests();
     let (_one, mut w) = win();
-    let n = rsm_webapi::wasm_natives_for_tests(w.runtime()).expect("nativas");
+    let n = sillar_webapi::wasm_natives_for_tests(w.runtime()).expect("nativas");
     let g = w.runtime().global_object();
     w.runtime().set_property(g, "N", n).expect("N");
     check(

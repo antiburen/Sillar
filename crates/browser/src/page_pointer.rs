@@ -6,8 +6,8 @@
 use crate::app::window::{BrowserWindow, Focus, mods};
 use crate::app::{App, tab::View};
 use crate::commands::Cmd;
-use rsm_protocol::{InputEvent, MouseButton, PageId, PointerLockResult};
-use rsm_sys::window::WindowEvent;
+use sillar_protocol::{InputEvent, MouseButton, PageId, PointerLockResult};
+use sillar_sys::window::WindowEvent;
 use std::time::{Duration, Instant};
 
 /// Lo que dura el aviso.
@@ -68,10 +68,10 @@ impl BrowserWindow {
         if !self.holds_pointer() {
             return false;
         }
-        let button = |b: rsm_sys::window::MouseButton| match b {
-            rsm_sys::window::MouseButton::Left => Some((MouseButton::Left, 1)),
-            rsm_sys::window::MouseButton::Right => Some((MouseButton::Right, 2)),
-            rsm_sys::window::MouseButton::Middle => Some((MouseButton::Middle, 4)),
+        let button = |b: sillar_sys::window::MouseButton| match b {
+            sillar_sys::window::MouseButton::Left => Some((MouseButton::Left, 1)),
+            sillar_sys::window::MouseButton::Right => Some((MouseButton::Right, 2)),
+            sillar_sys::window::MouseButton::Middle => Some((MouseButton::Middle, 4)),
             _ => None,
         };
         match ev {

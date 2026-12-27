@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
-use rsm_gfx::Color;
+use sillar_engine::host::*;
+use sillar_gfx::Color;
 use std::time::Duration;
 
 const GREEN: Color = Color::rgb(0, 128, 0);
@@ -1938,7 +1938,7 @@ fn svg_filter_image_of_a_filtered_element() {
         ));
         t.settle();
         let list = t.paint();
-        let sent = rsm_gfx::codec::decode(&rsm_gfx::codec::encode(&list), &|_| None);
+        let sent = sillar_gfx::codec::decode(&sillar_gfx::codec::encode(&list), &|_| None);
         assert!(sent.is_ok(), "{:?}", sent.err());
         // Fuera del mapa se lee 20 mas arriba a la izquierda: en (15, 15) ya no hay nada.
         assert_eq!(pixel(&raster(&list, W, H), W, 15, 15) == (0, 128, 0), !moved, "{from}");
@@ -2081,7 +2081,7 @@ fn a_hidden_page_with_pending_frames_does_not_spin() {
 /// URL y texto de las hojas en la codificacion del documento.
 #[test]
 fn legacy_encoded_documents() {
-    use rsm_html::encoding::{Encoding, encode};
+    use sillar_html::encoding::{Encoding, encode};
     // Con la pista del dominio `.jp` bastan `MIN_CHARS_WITH_HINT` caracteres.
     let text = "日本語のページです。文字コードの判定をためします。ひらがなとカタカナと漢字。".repeat(5);
     let text = text.as_str();
@@ -2128,7 +2128,7 @@ fn late_meta_never_reruns_scripts() {
 /// `charset` del elemento o la codificacion del documento, igual que los pequenos.
 #[test]
 fn large_legacy_scripts_use_element_or_document_charset() {
-    use rsm_html::encoding::{Encoding, encode};
+    use sillar_html::encoding::{Encoding, encode};
     let pad = format!("/*{}*/", "x".repeat(6000));
     let mut t = Test::scripted();
     t.resource("https://example.test/a.js", "text/javascript", encode(Encoding::ShiftJis, &format!("{pad}window.a = '日本';")));
@@ -2180,7 +2180,7 @@ fn late_meta_restart_detaches_frames() {
 /// documento (la precarga no se desperdicia).
 #[test]
 fn preload_uses_document_encoding() {
-    use rsm_html::encoding::{Encoding, encode};
+    use sillar_html::encoding::{Encoding, encode};
     let mut t = Test::scripted();
     t.resource("https://example.test/i.png?%93%FA", "image/png", png(2, 2, [0, 0, 0, 255]));
     let mut page = b"<!doctype html><meta charset=shift_jis><!--".to_vec();
@@ -3174,7 +3174,7 @@ fn the_implicit_intersection_root_is_the_viewport_without_its_scrollbars() {
     // Sin saber donde queda no se avisa de nada.
     run_on_demand(&mut t, 20);
     assert_eq!(t.js("seen.length"), "0");
-    let tab = rsm_gfx::IRect::new(0, 0, 640, 400);
+    let tab = sillar_gfx::IRect::new(0, 0, 640, 400);
     t.page.set_sight(&mut t.host, None, Some(FramePlace { shown: Some(tab), clip: Some(tab), root: Some(tab), near: true }));
     run_on_demand(&mut t, 20);
     assert_eq!(t.js("seen.map(r => `${r.width}x${r.height}`).join(' ')"), "640x400 714x420");

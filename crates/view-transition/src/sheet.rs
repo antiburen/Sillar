@@ -2,7 +2,7 @@
 //! `::view-transition` y, de cada nombre, donde esta su grupo y de donde a donde se mueve.
 
 use crate::Place;
-use rsm_css_syntax::util::write_ident;
+use sillar_css_syntax::util::write_ident;
 use std::fmt::Write;
 
 /// Lo que no depende de los nombres.

@@ -9,9 +9,9 @@
 //!   `unsafe`). Nada puede bajar los lints: `.cargo/config.toml` solo tiene el alias `x` y los flujos de CI no
 //!   usan `--cap-lints` ni `-A`;
 //! - el texto: `unsafe`, `allow(unsafe_code)`, `proc_macro` y `unsafe` en los ejemplos de la documentacion fuera de
-//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`rsm-sys`,
-//!   `rsm-sys-ffi`, `rsm-sys-gpu` y `rsm-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
-//!   `rsm-sys-ffi`, y ninguno la reexporta ni enseña sus tipos sin `#[doc(hidden)]`;
+//!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`sillar-sys`,
+//!   `sillar-sys-ffi`, `sillar-sys-gpu` y `sillar-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
+//!   `sillar-sys-ffi`, y ninguno la reexporta ni enseña sus tipos sin `#[doc(hidden)]`;
 //! - el disco: lo que Cargo compila o enlaza esta todo a la vista. Ningun binario enlazable versionado, ningun `.rs`
 //!   escondido por `.gitignore` ni enlace simbolico en `crates/`, scripts de compilacion solo los de
 //!   [`SCRIPTS_DE_COMPILACION`] (buscados en disco como hace Cargo, y comparados enteros con su copia de aqui);
@@ -47,10 +47,10 @@ pub struct CrateUnsafe {
 
 /// La FFI cruda que comparten los de la lista: nadie mas depende de ella y sus tipos no salen en sus APIs.
 const CRUDO: &str = "crates/sys-ffi";
-const CRUDO_PAQUETE: &str = "rsm-sys-ffi";
+const CRUDO_PAQUETE: &str = "sillar-sys-ffi";
 
 /// Nombres que solo vienen de [`CRUDO`].
-const TIPOS_CRUDOS: &[&str] = &["rsm_sys_ffi", "ComPtr", "Combase", "SystemLibrary", "PROPVARIANT", "GUID", "HANDLE", "HMODULE", "HWND", "PSID"];
+const TIPOS_CRUDOS: &[&str] = &["sillar_sys_ffi", "ComPtr", "Combase", "SystemLibrary", "PROPVARIANT", "GUID", "HANDLE", "HMODULE", "HWND", "PSID"];
 
 /// Crates que pueden usar `unsafe` (RULES, regla 3), uno por motivo y cada uno con una API segura pequena,
 /// `// SAFETY:` en cada bloque, sus pruebas y revision de seguridad en cada cambio. Todos los demas heredan
@@ -105,7 +105,7 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
             "::process",
             "{process",
             ",process",
-            "rsm_sys::sandbox",
+            "sillar_sys::sandbox",
             "ws2_32",
             "winhttp",
             "wininet",
@@ -155,17 +155,17 @@ pub const SCRIPTS_DE_COMPILACION: &[ScriptPermitido] = &[ScriptPermitido {
 #![forbid(unsafe_code)]
 
 fn main() {
-    println!("cargo:rerun-if-changed=rsmium.manifest");
+    println!("cargo:rerun-if-changed=sillar.manifest");
     println!("cargo:rerun-if-changed=build.rs");
     let var = |n: &str| std::env::var(n).unwrap_or_default();
     if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_ENV") != "msvc" {
         return;
     }
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}\\rsmium.manifest", var("CARGO_MANIFEST_DIR"));
+    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}\\sillar.manifest", var("CARGO_MANIFEST_DIR"));
     let part = |n: &str| var(n).parse::<u16>().unwrap_or(0);
     let version = [part("CARGO_PKG_VERSION_MAJOR"), part("CARGO_PKG_VERSION_MINOR"), part("CARGO_PKG_VERSION_PATCH"), 0];
-    let path = std::path::Path::new(&var("OUT_DIR")).join("rsmium.res");
+    let path = std::path::Path::new(&var("OUT_DIR")).join("sillar.res");
     match std::fs::write(&path, resources(version, &var("CARGO_PKG_VERSION"))) {
         Ok(()) => println!("cargo:rustc-link-arg-bins={}", path.display()),
         Err(e) => println!("cargo:warning=sin ficha del ejecutable: {e}"),
@@ -209,13 +209,13 @@ fn version_info(v: [u16; 4], text: &str) -> Vec<u8> {
     let fixed = [0xfeef_04bd, 0x0001_0000, high, low, high, low, 0x3f, 0, 0x0004_0004, 1, 0, 0, 0];
     let fixed: Vec<u8> = fixed.iter().flat_map(|n: &u32| n.to_le_bytes()).collect();
     let strings: Vec<Vec<u8>> = [
-        ("CompanyName", "RSmium"),
-        ("FileDescription", "RSmium"),
+        ("CompanyName", "Sillar"),
+        ("FileDescription", "Sillar"),
         ("FileVersion", text),
-        ("InternalName", "rsmium"),
+        ("InternalName", "sillar"),
         ("LegalCopyright", "GPL-3.0-only"),
-        ("OriginalFilename", "rsmium.exe"),
-        ("ProductName", "RSmium"),
+        ("OriginalFilename", "sillar.exe"),
+        ("ProductName", "Sillar"),
         ("ProductVersion", text),
     ]
     .iter()
@@ -268,9 +268,9 @@ const BINARIOS_PERMITIDOS: &[(&str, &str)] = &[];
 /// incluye, prefijo del destino, motivo). Fuera de estos, `#[path]` e `include!`/`include_str!`/`include_bytes!` solo
 /// pueden apuntar dentro del propio paquete (un archivo de `perfil/` o de una carpeta ignorada no se revisa).
 const RUTAS_ENTRE_PAQUETES: &[(&str, &str, &str)] = &[
-    ("crates/engine/tests/", "crates/webapi/tests/cts_comun/", "pruebas de conformidad de WebGL comunes con rsm-webapi"),
-    ("crates/webapi/tests/", "crates/wasm/examples/wast/", "lector de `.wast` comun con rsm-wasm"),
-    ("crates/browser/tests/", "crates/engine/tests/wptserve/", "servidor y lista de pruebas de WPT comunes con rsm-engine"),
+    ("crates/engine/tests/", "crates/webapi/tests/cts_comun/", "pruebas de conformidad de WebGL comunes con sillar-webapi"),
+    ("crates/webapi/tests/", "crates/wasm/examples/wast/", "lector de `.wast` comun con sillar-wasm"),
+    ("crates/browser/tests/", "crates/engine/tests/wptserve/", "servidor y lista de pruebas de WPT comunes con sillar-engine"),
 ];
 
 /// Archivos de herramientas que fijan el compilador (`rust-toolchain`): hoy ninguno es legitimo, y uno con `path`
@@ -290,7 +290,7 @@ const VARIABLES_DE_COMPILADOR: &[&str] = &[
 ];
 
 /// Alias admitido en `.cargo/config.toml`: el unico contenido de ese archivo.
-pub const ALIAS_X: &str = "run --quiet --package rsm-xtask --";
+pub const ALIAS_X: &str = "run --quiet --package sillar-xtask --";
 
 /// La extension de `rel` en minusculas (NTFS no distingue mayusculas: `a.RS` es `a.rs` para `mod a;`).
 pub fn extension(rel: &str) -> String {
@@ -870,7 +870,7 @@ pub fn comprobar_rs(rel: &str, texto: &str, codigo: &str, paquetes: &BTreeSet<St
         }
     }
     // Su codigo vive en su carpeta: nada de `include!`, ni el identificador (por si se renombra con `use` o se pasa a
-    // otra macro). En `rsm-sys` y `rsm-sys-gpu` se admite como nombre de un parametro (`include: *mut c_void`, de `D3DCompile`).
+    // otra macro). En `sillar-sys` y `sillar-sys-gpu` se admite como nombre de un parametro (`include: *mut c_void`, de `D3DCompile`).
     let cb = codigo.as_bytes();
     for p in rust::palabras(codigo, "include") {
         let mut i = p + "include".len();
@@ -971,7 +971,7 @@ fn reexporta_lo_crudo(codigo: &str) -> Vec<usize> {
         .filter(|&p| {
             let resto = codigo[p + 3..].trim_start();
             let es_use = resto.strip_prefix("use").is_some_and(|r| r.starts_with(|c: char| c.is_whitespace() || c == ':' || c == '{'));
-            es_use && rust::palabras(resto.split(';').next().unwrap_or(""), "rsm_sys_ffi").next().is_some()
+            es_use && rust::palabras(resto.split(';').next().unwrap_or(""), "sillar_sys_ffi").next().is_some()
         })
         .collect()
 }

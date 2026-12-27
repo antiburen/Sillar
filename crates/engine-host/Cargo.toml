@@ -1,5 +1,5 @@
 [package]
-name = "rsm-engine-host"
+name = "sillar-engine-host"
 description = "El contrato entre el motor de paginas y quien lo incrusta: el rasgo Host y sus tipos"
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-compose.workspace = true
-rsm-engine-media.workspace = true
-rsm-formvalue.workspace = true
-rsm-gfx.workspace = true
-rsm-text.workspace = true
-rsm-pool.workspace = true
-rsm-media.workspace = true
-rsm-drag.workspace = true
-rsm-js.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-compose.workspace = true
+sillar-engine-media.workspace = true
+sillar-formvalue.workspace = true
+sillar-gfx.workspace = true
+sillar-text.workspace = true
+sillar-pool.workspace = true
+sillar-media.workspace = true
+sillar-drag.workspace = true
+sillar-js.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

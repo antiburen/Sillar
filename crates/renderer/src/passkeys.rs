@@ -1,9 +1,9 @@
 //! Claves de acceso entre la API web y el protocolo. El navegador decide quien puede pedirlas;
 //! aqui solo se traducen y no sale nada que el no vaya a admitir.
 
-use rsm_protocol::credentials as p;
-use rsm_protocol::wire::Bytes;
-use rsm_webapi::credentials as w;
+use sillar_protocol::credentials as p;
+use sillar_protocol::wire::Bytes;
+use sillar_webapi::credentials as w;
 
 fn requirement(r: w::Requirement) -> p::Requirement {
     match r {

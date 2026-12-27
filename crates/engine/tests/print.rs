@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::{PageBox, PrintError, PrintSetup, PrintedPage};
+use sillar_engine::{PageBox, PrintError, PrintSetup, PrintedPage};
 use std::path::{Path, PathBuf};
 
 const WHITE: (u8, u8, u8) = (255, 255, 255);
@@ -309,15 +309,15 @@ fn omitida(motivo: impl std::fmt::Display) {
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {prueba}: {motivo}\n").as_bytes());
 }
 
-/// Los reftests de impresion de una copia local de WPT (`RSM_WPT_DIR`; sin ella se omite).
-/// Carpetas en `RSM_WPT_DIRS`, separadas por comas. Con `RSM_WPT_VERBOSE` dice los que fallan.
+/// Los reftests de impresion de una copia local de WPT (`SILLAR_WPT_DIR`; sin ella se omite).
+/// Carpetas en `SILLAR_WPT_DIRS`, separadas por comas. Con `SILLAR_WPT_VERBOSE` dice los que fallan.
 #[test]
 fn wpt_print_reftests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
-        return omitida("sin RSM_WPT_DIR");
+    let Ok(root) = std::env::var("SILLAR_WPT_DIR") else {
+        return omitida("sin SILLAR_WPT_DIR");
     };
     let root = Path::new(&root);
-    let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "css/css-break,css/css-page,css/printing".into());
+    let dirs = std::env::var("SILLAR_WPT_DIRS").unwrap_or_else(|_| "css/css-break,css/css-page,css/printing".into());
     for dir in dirs.split(',') {
         let mut files = Vec::new();
         printed_tests(&root.join(dir), &mut files);
@@ -349,7 +349,7 @@ fn wpt_print_reftests() {
             let pages = ran.ok().flatten();
             if pages.as_ref().is_some_and(|(a, b)| (a == b) == same) {
                 passed += 1;
-            } else if std::env::var_os("RSM_WPT_VERBOSE").is_some() {
+            } else if std::env::var_os("SILLAR_WPT_VERBOSE").is_some() {
                 println!("FALLA {url} {:?}", pages.map(|(a, b)| (a.len(), b.len())));
             }
         }

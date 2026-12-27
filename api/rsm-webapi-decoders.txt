@@ -1,9 +1,0 @@
-# Interfaz publica de rsm-webapi-decoders (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-audio_decoder: fn wake(cx: &Cx, rt: &mut Runtime) -> Res<()>
-fn busy(cx: &Cx, rt: &Runtime) -> bool
-fn codec_event(cx: &Cx, rt: &mut Runtime, decoder: u32, event: rsm_webapi_host::codecs::CodecEvent) -> Res<()>
-fn frames_made() -> u64
-fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()>
-fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, out: Box<dyn Any + Send>) -> Res<()>
-fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
-use audio_decoder::wake

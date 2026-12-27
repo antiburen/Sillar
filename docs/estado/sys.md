@@ -18,6 +18,6 @@ No soportado o pendiente:
 - El renderer no recibe las rutas del perfil en su entorno, pero sí la del ejecutable, que puede contener el nombre de usuario si se instala en su carpeta.
 - Mica, color de título y bordes solo en Windows 11.
 - Escritura de archivos (`showSaveFilePicker`, `createWritable`): si el proceso muere con una escritura abierta queda
-  su temporal `~rsm-*.tmp` junto al archivo, tambien en una ventana de incógnito. Arreglo pendiente para cuando se
-  divida `rsm-sys`: abrirlo para que Windows lo borre al cerrarse (`FILE_FLAG_DELETE_ON_CLOSE` o la disposición
+  su temporal `~sillar-*.tmp` junto al archivo, tambien en una ventana de incógnito. Arreglo pendiente para cuando se
+  divida `sillar-sys`: abrirlo para que Windows lo borre al cerrarse (`FILE_FLAG_DELETE_ON_CLOSE` o la disposición
   equivalente) y quitar esa marca justo antes de ponerlo en su sitio.

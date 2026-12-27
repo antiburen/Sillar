@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_vp8::Decoder;
+use sillar_vp8::Decoder;
 
 fn main() {
     let mut args = std::env::args().skip(1);

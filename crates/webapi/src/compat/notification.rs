@@ -7,9 +7,9 @@
 //! como Chrome y despues lanza `error`, como Chrome cuando no puede mostrarla.
 
 use crate::host::Permission;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Peticiones de `requestPermission` que esperan a la vez; las demas se quedan en "default".
@@ -24,7 +24,7 @@ const MAX_VIBRATE_MS: f64 = 10_000.0;
 /// a este documento, o lo que el usuario ya habia decidido para su origen. Es tambien lo que dice
 /// `navigator.permissions.query`.
 pub(crate) fn state(cx: &Cx, rt: &mut Runtime) -> Res<String> {
-    let blocked = !rsm_webapi_core::page::secure_context(cx) || {
+    let blocked = !sillar_webapi_core::page::secure_context(cx) || {
         let p = cx.page.borrow();
         p.frame.depth > 0 || p.origin().is_opaque()
     };
@@ -149,7 +149,7 @@ fn remember(cx: &Cx, rt: &mut Runtime, granted: bool) -> Res<&'static str> {
 /// sin ninguna esperando se ignora.
 pub(crate) fn permission_reply(cx: &Cx, id: u32, granted: Option<bool>) {
     let _ = id;
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let g = rt.global_object();
@@ -251,7 +251,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let silent = dict_bool(cx, rt, opts, "silent", false)?;
     let require = dict_bool(cx, rt, opts, "requireInteraction", false)?;
     let data = dict_get(cx, rt, opts, "data")?;
-    let data = if data.is_undefined() || data.is_null() { Value::NULL } else { rsm_webapi_core::eventloop::structured_clone_for_storage(cx, rt, data)? };
+    let data = if data.is_undefined() || data.is_null() { Value::NULL } else { sillar_webapi_core::eventloop::structured_clone_for_storage(cx, rt, data)? };
     if silent && !vibrate.is_empty() {
         return Err(cx.type_error(rt, "Failed to construct 'Notification': Silent notifications must not specify vibration patterns."));
     }
@@ -265,7 +265,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         ));
     }
     let c = cx.c().get("Notification");
-    let n = cx.new_obj_for(rt, call, c, rsm_webapi_core::obj::ObjData::Plain)?;
+    let n = cx.new_obj_for(rt, call, c, sillar_webapi_core::obj::ObjData::Plain)?;
     for (k, s) in [("title", title), ("body", body), ("dir", dir), ("lang", lang), ("tag", tag), ("icon", icon), ("badge", badge), ("image", image)] {
         let v = rt.string(&s)?;
         cx.slot_set(rt, n, k, v)?;
@@ -283,13 +283,13 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     cx.slot_set(rt, n, "timestamp", Value::number(stamp))?;
     // Sin notificaciones del sistema todavia: no se puede mostrar.
     let keep = rt.root(n);
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let n = keep.get(rt);
             let Some(d) = cx.obj_data(rt, n) else { return Ok(()) };
-            let (ev, ed) = rsm_webapi_core::events::new_event(cx, rt, "Event", "error", false, false)?;
-            rsm_webapi_core::events::dispatch(cx, rt, rsm_webapi_core::events::Tgt::Obj(d), n, ev, ed)?;
+            let (ev, ed) = sillar_webapi_core::events::new_event(cx, rt, "Event", "error", false, false)?;
+            sillar_webapi_core::events::dispatch(cx, rt, sillar_webapi_core::events::Tgt::Obj(d), n, ev, ed)?;
             Ok(())
         }),
     );
@@ -313,12 +313,12 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         n = n.getter(k, field(k));
     }
     let n = n.method("close", 0, |_, _, _| Ok(Value::UNDEFINED)).static_method("requestPermission", 0, request_permission);
-    let n = rsm_webapi_core::events::handler_props(n, &["click", "close", "error", "show"]);
+    let n = sillar_webapi_core::events::handler_props(n, &["click", "close", "error", "show"]);
     let class = n.obj(rt, reg);
     // `permission` y `maxActions` son accesores estaticos.
     let ctor = rt.class_constructor(class);
     let def = rt
-        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:compat")
+        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "sillar:compat")
         .map_err(|e| cx.jerr(e))?;
     let keep = rt.root(def);
     super::getter(cx, rt, def, ctor, "permission", |cx, rt, _| {

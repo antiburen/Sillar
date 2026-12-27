@@ -82,10 +82,10 @@ impl Sse41 {
 ///
 /// ```
 /// #![forbid(unsafe_code)]
-/// use rsm_arch::simd::{self, Avx2};
+/// use sillar_arch::simd::{self, Avx2};
 /// use std::arch::x86_64::*;
 ///
-/// rsm_arch::simd_fn! {
+/// sillar_arch::simd_fn! {
 ///     /// Suma dos bloques de 16 valores.
 ///     pub fn sumar(Avx2; a: &[i16; 16], b: &[i16; 16], out: &mut [i16; 16]) {
 ///         let v = _mm256_add_epi16(simd::load256(a), simd::load256(b));
@@ -108,10 +108,10 @@ impl Sse41 {
 ///
 /// ```compile_fail
 /// #![forbid(unsafe_code)]
-/// use rsm_arch::simd::Ssse3;
+/// use sillar_arch::simd::Ssse3;
 /// use std::arch::x86_64::*;
 ///
-/// rsm_arch::simd_fn! {
+/// sillar_arch::simd_fn! {
 ///     fn leer(Ssse3; a: &[u8; 16]) -> __m128i {
 ///         unsafe { _mm_loadu_si128(a.as_ptr().cast()) }
 ///     }
@@ -122,26 +122,26 @@ impl Sse41 {
 /// Y un justificante no se fabrica sin comprobar la CPU:
 ///
 /// ```compile_fail
-/// let t = rsm_arch::simd::Avx2(());
+/// let t = sillar_arch::simd::Avx2(());
 /// ```
 /// Y no hay macros auxiliares exportadas que acepten una caracteristica cualquiera (con ellas se podria compilar
 /// para AVX-512 con un justificante de SSSE3: comportamiento indefinido desde codigo seguro):
 ///
 /// ```compile_fail
 /// #![forbid(unsafe_code)]
-/// rsm_arch::__simd_fn_body! { "avx512f" Ssse3 fn f() {} }
+/// sillar_arch::__simd_fn_body! { "avx512f" Ssse3 fn f() {} }
 /// # fn main() {}
 /// ```
 ///
 /// ```compile_fail
 /// #![forbid(unsafe_code)]
-/// rsm_arch::__simd_feature! { Ssse3 => fn f() {} }
+/// sillar_arch::__simd_feature! { Ssse3 => fn f() {} }
 /// # fn main() {}
 /// ```
 ///
 /// ```compile_fail
 /// #![forbid(unsafe_code)]
-/// rsm_arch::simd_fn! { fn f(Avx512; a: &[u8; 16]) {} }
+/// sillar_arch::simd_fn! { fn f(Avx512; a: &[u8; 16]) {} }
 /// # fn main() {}
 /// ```
 //
@@ -151,7 +151,7 @@ impl Sse41 {
 // SAFETY (de la llamada que genera cada rama): la unica condicion para llamar a `inner`, que es una funcion segura
 // con `#[target_feature]`, es que la CPU tenga la caracteristica. El justificante del primer argumento, del tipo que
 // corresponde a esa caracteristica en esta misma rama, solo lo construye `detect()` tras comprobarla (su campo es
-// privado de `rsm_arch::simd`). Los argumentos son variables ya evaluadas: dentro del bloque no hay codigo del
+// privado de `sillar_arch::simd`). Los argumentos son variables ya evaluadas: dentro del bloque no hay codigo del
 // usuario. Sin `#[allow(unsafe_code)]`: el lint no se aplica a lo que expande una macro de otro crate, y un `allow`
 // chocaria con `#![forbid(unsafe_code)]` en quien la usa.
 #[macro_export]

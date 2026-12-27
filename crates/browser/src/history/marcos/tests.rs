@@ -2,7 +2,7 @@ use super::*;
 use crate::app::tab::Transition;
 use crate::history::MAX_ENTRIES;
 use crate::profile::SessionFrames;
-use rsm_host::Asked;
+use sillar_host::Asked;
 
 const FRAME: FrameId = 7;
 

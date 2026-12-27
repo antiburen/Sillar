@@ -4,8 +4,8 @@
 //! interfaz lo advierte antes. Lo importado se trata como hostil: tamano, filas y campos acotados.
 
 use super::store::{Credential, PasswordStore, display_origin};
-use rsm_protocol::autofill::MAX_VALUE;
-use rsm_url::Url;
+use sillar_protocol::autofill::MAX_VALUE;
+use sillar_url::Url;
 
 /// Tamano maximo de un archivo que se importa.
 pub const MAX_IMPORT_BYTES: usize = 16 << 20;

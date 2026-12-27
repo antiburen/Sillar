@@ -5,13 +5,13 @@
 use crate::Canvas;
 use crate::util;
 use crate::w::ShownCue;
-use rsm_css::values::{Length, Visibility};
-use rsm_css::{ComputedStyle, CueTarget};
-use rsm_dom::NodeId;
-use rsm_gfx::{BlendMode, Color, Filter};
-use rsm_layout::Rect as LRect;
-use rsm_media::vtt::{self, Align};
-use rsm_text::{TextShaper, TextStyle};
+use sillar_css::values::{Length, Visibility};
+use sillar_css::{ComputedStyle, CueTarget};
+use sillar_dom::NodeId;
+use sillar_gfx::{BlendMode, Color, Filter};
+use sillar_layout::Rect as LRect;
+use sillar_media::vtt::{self, Align};
+use sillar_text::{TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -195,7 +195,7 @@ fn vertical(s: &vtt::Settings, rows: usize, step: f32, height: f32, taken: &[(f3
 }
 
 fn text_style(span: &Span) -> TextStyle {
-    let mut text = rsm_layout::text_style(&span.style.font, None);
+    let mut text = sillar_layout::text_style(&span.style.font, None);
     text.size = span.size();
     text
 }
@@ -243,7 +243,7 @@ impl Styles {
         style: &mut dyn FnMut(&CueTarget, &Rc<ComputedStyle>) -> Rc<ComputedStyle>,
     ) -> Styled {
         let mut base = st.clone();
-        base.set(rsm_css::PropertyValue::font_size(Length(size)));
+        base.set(sillar_css::PropertyValue::font_size(Length(size)));
         let base = Rc::new(base);
         if self.generation != generation || self.map.len() > MAX_STYLES {
             self.generation = generation;
@@ -269,12 +269,12 @@ impl Styles {
 }
 
 /// Color de `c` en `style`, o nada si no se ve.
-fn seen(style: &ComputedStyle, c: &rsm_css::Color) -> Option<Color> {
+fn seen(style: &ComputedStyle, c: &sillar_css::Color) -> Option<Color> {
     Some(util::color(style.resolve_color(c))).filter(|c| c.a > 0)
 }
 
 /// Una linea ya compuesta: cada trozo con su ancho y sus glifos.
-fn draw_line<C: Canvas>(p: &mut C, row: &[(&Span, f32, Vec<rsm_text::ShapedRun>)], start: f32, top: f32, step: f32) {
+fn draw_line<C: Canvas>(p: &mut C, row: &[(&Span, f32, Vec<sillar_text::ShapedRun>)], start: f32, top: f32, step: f32) {
     let s = p.scale();
     let mut at = start;
     for (span, width, runs) in row {

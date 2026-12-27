@@ -6,9 +6,9 @@
 //! es impar, asi que nunca cae justo en medio), y es lo que se hace: es el caso corriente y
 //! cuesta una fraccion. Las pruebas comparan las dos cuentas con todas las entradas.
 
-use rsm_gfx::BlendMode;
-use rsm_gfx::blend::blend_px;
-use rsm_webapi_host::canvas_api::CompositeOp;
+use sillar_gfx::BlendMode;
+use sillar_gfx::blend::blend_px;
+use sillar_webapi_host::canvas_api::CompositeOp;
 
 /// Filas de BGRA (o de cobertura) dentro de un buffer mas ancho: cada una empieza `stride`
 /// bytes despues de la anterior, la primera en `data[0]`.

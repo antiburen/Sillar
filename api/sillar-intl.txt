@@ -1,0 +1,240 @@
+# Interfaz publica de sillar-intl (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Collator:: fn compare(&self, a: &Str, b: &Str) -> Ordering
+DateFormat:: fn best(&self, want: &[(char, usize)]) -> String
+DateFormat:: fn build_from_fields(&mut self)
+DateFormat:: fn build_from_styles(&mut self)
+DateFormat:: fn parts(&self, rt: &impl ZoneClock, t: f64) -> Vec<Part>
+DateFormat:: fn range_parts(&self, rt: &impl ZoneClock, a: f64, b: f64) -> (Vec<Part>, Vec<&'static str>)
+Dec:: fn from_f64(x: f64) -> Dec
+Dec:: fn from_js_string(s: &str) -> Dec
+Dec:: fn int_frac(&self, min_int: usize, min_frac: usize) -> (String, String)
+Dec:: fn is_nan(&self) -> bool
+Dec:: fn is_zero(&self) -> bool
+Dec:: fn nan() -> Dec
+Dec:: fn parse(s: &str, neg: bool) -> Option<Dec>
+Dec:: fn round_at(&mut self, pos: i32, mode: Mode, inc: u32)
+Digits:: fn default_for(max_frac: u32) -> Digits
+Digits:: fn format(&self, x: &Dec) -> (Dec, String, String)
+Digits:: fn round(&self, x: &Dec) -> (Dec, usize)
+DisplayNames:: fn of(&self, code: &str) -> Result<(String, Option<String>), ()>
+ListFormat:: fn parts(&self, items: &[String]) -> Vec<Part>
+Node:: fn at(self, i: usize) -> Node
+Node:: fn bytes(self) -> &'static [u8]
+Node:: fn entry(self, i: usize) -> (&'static str, Node)
+Node:: fn get(self, key: &str) -> Option<Node>
+Node:: fn get_str(self, key: &str) -> Option<&'static str>
+Node:: fn len(self) -> usize
+Node:: fn root() -> Node
+Node:: fn s(self, i: usize) -> &'static str
+Node:: fn str(self) -> &'static str
+Node:: fn sub(self, key: &str) -> Node
+NumberFormat:: fn format(&self, x: &Dec) -> String
+NumberFormat:: fn operands(&self, x: &Dec) -> plural::Operands
+NumberFormat:: fn parts(&self, x: &Dec) -> Vec<Part>
+NumberFormat:: fn range_parts(&self, x: &Dec, y: &Dec) -> (Vec<Part>, Vec<&'static str>)
+Operands:: fn new(int: &str, frac: &str, exp: i32) -> Operands
+Relative:: fn parts(&self, value: f64, unit: &'static str) -> (Vec<Part>, Vec<&'static str>)
+Tag:: fn base_name(&self) -> String
+Tag:: fn canonicalize(&mut self)
+Tag:: fn keyword(&self, key: &str) -> Option<&str>
+Tag:: fn maximize(&mut self) -> bool
+Tag:: fn minimize(&mut self)
+Tag:: fn parse(s: &str) -> Option<Tag>
+Tag:: fn set_keyword(&mut self, key: &str, value: &str)
+collator: Collator.case_first: &'static str
+collator: Collator.enye: bool
+collator: Collator.ignore_punctuation: bool
+collator: Collator.locale: String
+collator: Collator.numeric: bool
+collator: Collator.sensitivity: &'static str
+collator: Collator.usage: &'static str
+collator: struct Collator
+data: const LOCALES: [&str; 13]
+data: fn locale(tag: &str) -> Node
+data: fn run_value(table: &[u8], cp: u32) -> u8
+data: fn table(name: &str) -> Node
+data: fn word(b: &[u8], i: usize) -> u32
+data: struct Node(u32)
+datetime: DateFormat.asked: Want
+datetime: DateFormat.calendar: &'static str
+datetime: DateFormat.data: &'static str
+datetime: DateFormat.date_pat: String
+datetime: DateFormat.date_style: Option<&'static str>
+datetime: DateFormat.glue: String
+datetime: DateFormat.hour_cycle: Option<&'static str>
+datetime: DateFormat.hour_default: &'static str
+datetime: DateFormat.locale: String
+datetime: DateFormat.node: Node
+datetime: DateFormat.range_glue: String
+datetime: DateFormat.time_pat: String
+datetime: DateFormat.time_style: Option<&'static str>
+datetime: DateFormat.want: Want
+datetime: DateFormat.zone: Zone
+datetime: DateFormat.zone_name: String
+datetime: Tok::Field(char, usize)
+datetime: Tok::Lit(String)
+datetime: Want.day: Option<&'static str>
+datetime: Want.day_period: Option<&'static str>
+datetime: Want.era: Option<&'static str>
+datetime: Want.fraction: Option<u32>
+datetime: Want.hour: Option<&'static str>
+datetime: Want.minute: Option<&'static str>
+datetime: Want.month: Option<&'static str>
+datetime: Want.second: Option<&'static str>
+datetime: Want.weekday: Option<&'static str>
+datetime: Want.year: Option<&'static str>
+datetime: Want.zone_name: Option<&'static str>
+datetime: Zone::Local
+datetime: Zone::Offset(i32)
+datetime: Zone::Rule(i32, i32, u8)
+datetime: Zone::Table(u16)
+datetime: Zone::Utc
+datetime: ZoneClock: fn zone_offset(&self, zone: Zone, t: f64) -> i32
+datetime: ZoneClock: fn zone_standard(&self, zone: Zone, t: f64) -> i32
+datetime: const MS_DAY: f64
+datetime: enum Tok
+datetime: enum Zone
+datetime: fn default_hour_cycle(lang: &str, region: &str) -> &'static str
+datetime: fn offset_name(min: i32) -> String
+datetime: fn rule_span(rule: u8, std: i32, dst: i32, year: f64) -> (f64, f64)
+datetime: fn skeleton(p: &str) -> Vec<(char, usize)>
+datetime: fn tokenize(p: &str) -> Vec<Tok>
+datetime: fn zone_groups() -> impl Iterator<Item = (i32, i32, u8, &'static str)>
+datetime: struct DateFormat
+datetime: struct Want
+datetime: trait ZoneClock
+datetime: type Skeleton = Vec<(char, usize)>
+impl Collator
+impl DateFormat
+impl Dec
+impl Digits
+impl DisplayNames
+impl ListFormat
+impl Node
+impl NumberFormat
+impl Operands
+impl Relative
+impl Tag
+impl std::fmt::Display for Tag
+list: ListFormat.kind: &'static str
+list: ListFormat.locale: String
+list: ListFormat.node: Node
+list: ListFormat.spanish: bool
+list: ListFormat.style: &'static str
+list: struct ListFormat
+locale: Tag.attrs: Vec<String>
+locale: Tag.kw: Vec<(String, String)>
+locale: Tag.lang: String
+locale: Tag.other: Vec<String>
+locale: Tag.private: String
+locale: Tag.region: String
+locale: Tag.script: String
+locale: Tag.t: Option<Transform>
+locale: Tag.variants: Vec<String>
+locale: fn canonical(s: &str) -> Option<String>
+locale: fn is_lang(s: &str) -> bool
+locale: fn is_region(s: &str) -> bool
+locale: fn is_script(s: &str) -> bool
+locale: fn is_type(s: &str) -> bool
+locale: fn is_variant(s: &str) -> bool
+locale: fn title(s: &str) -> String
+locale: struct Tag
+locale_info: fn collations(lang: &str) -> &'static str
+locale_info: fn day_number(name: &str) -> Option<i32>
+locale_info: fn numbering(t: &Tag) -> &'static str
+locale_info: fn region_list(kind: &str, region: &str) -> Option<&'static str>
+locale_info: fn region_of(t: &Tag) -> String
+locale_info: fn script_list(kind: &str) -> &'static str
+locale_info: fn week(t: &Tag) -> (i32, Vec<i32>)
+locale_info: fn weekday_name(value: &str) -> &str
+mod collator
+mod data
+mod datetime
+mod list
+mod locale
+mod locale_info
+mod names
+mod number
+mod pattern
+mod plural
+mod relative
+mod segmenter
+names: DisplayNames.fallback: &'static str
+names: DisplayNames.kind: &'static str
+names: DisplayNames.language_display: &'static str
+names: DisplayNames.locale: String
+names: DisplayNames.node: Node
+names: DisplayNames.style: &'static str
+names: struct DisplayNames
+number: Dec.digits: Vec<u8>
+number: Dec.neg: bool
+number: Dec.point: i32
+number: Dec.special: u8
+number: Digits.inc: u32
+number: Digits.kind: RoundingType
+number: Digits.max_frac: u32
+number: Digits.max_sig: u32
+number: Digits.min_frac: u32
+number: Digits.min_int: u32
+number: Digits.min_sig: u32
+number: Digits.mode: Mode
+number: Digits.priority: &'static str
+number: Digits.strip_if_integer: bool
+number: Mode::Ceil
+number: Mode::Expand
+number: Mode::Floor
+number: Mode::HalfCeil
+number: Mode::HalfEven
+number: Mode::HalfExpand
+number: Mode::HalfFloor
+number: Mode::HalfTrunc
+number: Mode::Trunc
+number: NumberFormat.compact_display: &'static str
+number: NumberFormat.currency: String
+number: NumberFormat.currency_display: &'static str
+number: NumberFormat.currency_sign: &'static str
+number: NumberFormat.d: Digits
+number: NumberFormat.data: &'static str
+number: NumberFormat.locale: String
+number: NumberFormat.node: Node
+number: NumberFormat.notation: &'static str
+number: NumberFormat.sign_display: &'static str
+number: NumberFormat.style: &'static str
+number: NumberFormat.unit: String
+number: NumberFormat.unit_display: &'static str
+number: NumberFormat.use_grouping: &'static str
+number: RoundingType::Fraction
+number: RoundingType::Less
+number: RoundingType::More
+number: RoundingType::Significant
+number: const UNITS: [&str; 45]
+number: enum Mode
+number: enum RoundingType
+number: fn is_unit(u: &str) -> bool
+number: struct Dec
+number: struct Digits
+number: struct NumberFormat
+pattern: Piece::Arg(usize)
+pattern: Piece::Lit(&'a str)
+pattern: enum Piece<'a>
+pattern: fn fill_str(pattern: &str, args: &[&str]) -> String
+pattern: fn join(parts: &[Part]) -> String
+pattern: fn pieces(pattern: &str) -> Vec<Piece<'_>>
+pattern: type Part = (&'static str, String)
+plural: Operands.e: i32
+plural: Operands.f: u64
+plural: Operands.i: u64
+plural: Operands.t: u64
+plural: Operands.v: u32
+plural: Operands.w: u32
+plural: const ORDER: [&str; 6]
+plural: fn categories(tag: &str, ordinal: bool) -> Vec<&'static str>
+plural: fn category(tag: &str, ordinal: bool, o: &Operands) -> &'static str
+plural: struct Operands
+relative: Relative.nf: NumberFormat
+relative: Relative.numeric: &'static str
+relative: Relative.style: &'static str
+relative: const REL_UNITS: [&str; 8]
+relative: struct Relative
+segmenter: fn segment_end(v: View<'_>, start: usize, granularity: u8) -> usize
+segmenter: fn word_like(v: View<'_>, a: usize, b: usize) -> bool

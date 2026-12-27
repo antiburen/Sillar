@@ -1,13 +1,13 @@
 //! El hilo de un `AudioWorklet`: un worker de otro tipo. No tiene objeto `Worker` (lo crea y lo
 //! cierra el contexto de audio), su global es `AudioWorkletGlobalScope` sobre una lista cerrada, y
 //! lo que manda a la pagina por sus puertos no espera sitio: lo que no cabe se descarta. Sus
-//! mensajes propios (modulos, procesadores, muestras) los entiende `rsm-webapi-audio`.
+//! mensajes propios (modulos, procesadores, muestras) los entiende `sillar-webapi-audio`.
 
 use super::*;
-use rsm_shmem::pool::Charge;
+use sillar_shmem::pool::Charge;
 use std::any::Any;
 
-/// Un mensaje de `rsm-webapi-audio`; aqui no se mira.
+/// Un mensaje de `sillar-webapi-audio`; aqui no se mira.
 pub type Payload = Box<dyn Any + Send>;
 
 /// Bytes de mensajes del procesador sin atender por la pagina, por contexto. Salen ademas del
@@ -91,7 +91,7 @@ pub fn start_worklet(cx: &Cx, rt: &mut Runtime, audio: Payload) -> Option<u32> {
     drop(page);
     p.budget.live.fetch_add(1, Ordering::SeqCst);
     let spawned =
-        std::thread::Builder::new().name("rsm-worklet".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
+        std::thread::Builder::new().name("sillar-worklet".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
     if spawned.is_err() {
         p.budget.live.fetch_sub(1, Ordering::SeqCst);
         return None;
@@ -170,7 +170,7 @@ fn discard(cx: &Cx, rt: &mut Runtime, items: &[Item]) {
 }
 
 /// El global de un `AudioWorklet`: el lenguaje y [`GLOBALS`]. Lo demas lo pone
-/// `rsm-webapi-audio`.
+/// `sillar-webapi-audio`.
 pub(super) fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()> {
     let g = rt.global_object();
     for name in global_names(rt).map_err(|e| cx.jerr(e))? {

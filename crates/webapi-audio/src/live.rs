@@ -13,8 +13,8 @@
 
 use crate::audio::{LEAD, MAX_BATCH_BYTES, MAX_BATCH_CALLS, MAX_CATCH_UP, MAX_PUMP, RENDER_WORK};
 use crate::worklet::Processed;
-use rsm_webapi_host::host::AudioStream;
-use rsm_webaudio::{Graph, NodeId, QUANTUM, ScriptBlock, WorkletJob};
+use sillar_webapi_host::host::AudioStream;
+use sillar_webaudio::{Graph, NodeId, QUANTUM, ScriptBlock, WorkletJob};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -546,7 +546,7 @@ fn mixer(setup: fn()) -> Option<&'static Mixer> {
         .get_or_init(|| {
             let lives = Arc::new(Mutex::new(Vec::new()));
             let theirs = lives.clone();
-            let thread = std::thread::Builder::new().name("rsm-audio".into());
+            let thread = std::thread::Builder::new().name("sillar-audio".into());
             let t = thread.spawn(move || {
                 setup();
                 run(&theirs)
@@ -596,7 +596,7 @@ fn run(lives: &Mutex<Vec<Weak<Live>>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_webaudio::NodeKind;
+    use sillar_webaudio::NodeKind;
 
     /// Con un `ScriptProcessor` sin responder el calculo no pasa del bloque que necesita la
     /// respuesta mientras quede audio por sonar; sin audio, sigue.

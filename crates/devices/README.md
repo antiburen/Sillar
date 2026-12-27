@@ -1,11 +1,11 @@
-# rsm-devices
+# sillar-devices
 
 The browser side of the devices of the machine: which document may ask, what is running for whom and what
-is sent to each renderer. No I/O and no processes: `rsm-host` says which pages are seen, asks the
+is sent to each renderer. No I/O and no processes: `sillar-host` says which pages are seen, asks the
 interface for the permission and sends what this crate leaves in its outbox.
 
 ## Allowed dependencies
-`rsm-protocol`, `rsm-sys` (the traits of the providers), `rsm-url`.
+`sillar-protocol`, `sillar-sys` (the traits of the providers), `sillar-url`.
 
 ## Public interface
 `location`: `allowed` (secure context, opaque origins, `Permissions-Policy`) and `Location` (the requests
@@ -22,10 +22,10 @@ from. With the `pruebas` feature, `location::fake`, `gamepad::fake`, `sensors::f
 - A renderer only reaches its own requests, by the page and document the browser knows it has.
 - Only a document the user touched speaks, and it only commands its own utterances (`cancel` also removes another
   document's paused one, which would hold everybody); queues are bounded.
-- Sensor readings only reach a document whose origin matches that of the document with the keyboard (`rsm-host`
+- Sensor readings only reach a document whose origin matches that of the document with the keyboard (`sillar-host`
   says so through the `visible` closure).
 - Sensors are read only while a page on screen wants them, rounded and at most 60 times a second.
 - Requests are limited per page and in total.
 
 ## How to test
-`cargo test -p rsm-devices`. No test ever asks the system for the real location, pads, sensors or voices, and none makes a sound.
+`cargo test -p sillar-devices`. No test ever asks the system for the real location, pads, sensors or voices, and none makes a sound.

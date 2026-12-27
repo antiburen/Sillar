@@ -4,11 +4,11 @@
 use super::geometry::{collect, flatten};
 use super::props::{length, reference_id};
 use super::{Hidden, Ids, MAX_DEPTH, Pictures, Renderer, Resources, State};
-use rsm_css::StyleEngine;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::list::Filter;
-use rsm_gfx::{BlendMode, DisplayList, Point, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::StyleEngine;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::list::Filter;
+use sillar_gfx::{BlendMode, DisplayList, Point, Rect, Transform};
+use sillar_text::TextShaper;
 
 /// El `<mask>` `id` sobre la caja HTML de `node`, que mide `size`: lo que dibuja, en px desde su
 /// esquina, y si vale su luminancia o su opacidad. `None` si `id` no nombra un `<mask>`.

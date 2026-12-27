@@ -10,7 +10,7 @@ use crate::classify::is_scroller;
 use crate::engine::{contained, margins};
 use crate::fragment::frag_flag;
 use crate::tree::{Kind, flag};
-use rsm_css::values::{BreakBetween, BreakInside, Size};
+use sillar_css::values::{BreakBetween, BreakInside, Size};
 
 /// Hasta donde se baja buscando sitios donde cortar; mas abajo, la caja va entera.
 const MAX_DEPTH: usize = 400;

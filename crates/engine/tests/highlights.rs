@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_gfx::Color;
+use sillar_gfx::Color;
 
 const BACK: Color = Color::rgb(1, 2, 3);
 const OTHER: Color = Color::rgb(4, 5, 6);

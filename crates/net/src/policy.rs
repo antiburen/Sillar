@@ -4,15 +4,15 @@
 use crate::error::BlockReason;
 use crate::headers::Headers;
 use crate::request::{CredentialsMode, Destination, Method, Mode, ReferrerPolicy};
-use rsm_url::{Origin, Url};
+use sillar_url::{Origin, Url};
 
-/// Version mayor de Chrome que se anuncia (la misma que ve `navigator`: [`rsm_url::ua`]).
-pub use rsm_url::ua::CHROME_MAJOR;
+/// Version mayor de Chrome que se anuncia (la misma que ve `navigator`: [`sillar_url::ua`]).
+pub use sillar_url::ua::CHROME_MAJOR;
 
 /// User-Agent reducido de Chrome: sin version real del sistema ni datos de la maquina. Es el
-/// mismo que da `navigator.userAgent` ([`rsm_url::ua::USER_AGENT`]).
+/// mismo que da `navigator.userAgent` ([`sillar_url::ua::USER_AGENT`]).
 pub fn default_user_agent() -> String {
-    rsm_url::ua::USER_AGENT.to_string()
+    sillar_url::ua::USER_AGENT.to_string()
 }
 
 /// Longitud maxima del Referer completo; por encima se envia solo el origen (como Chromium).

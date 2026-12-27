@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::{InputEvent, Key, Modifiers, MouseButton};
+use sillar_engine::host::{InputEvent, Key, Modifiers, MouseButton};
 
 const PAGE: &str = r##"<!DOCTYPE html><body style="margin:0;font:20px/20px monospace"><div id=a style="height:40px">hello <b id=b>world</b></div><div id=c style="height:40px"></div><input id=i value="abcdef" style="display:block;font:20px/20px monospace;width:300px;border:0;padding:0;margin:0;height:20px"><textarea id=t style="display:block;font:20px/20px monospace;width:300px;height:40px;border:0;padding:0;margin:0">ab
 cd</textarea><button id=u style="display:block;font:20px/20px monospace;border:0;padding:0">press</button><img id=m style="display:block;width:40px;height:40px"><div id=h style="height:20px"></div><div id=n style="user-select:none">none</div><div id=p style="height:40px">x<br>y</div>"##;

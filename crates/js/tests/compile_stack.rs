@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Runtime};
+use sillar_js::{Limits, Runtime};
 
 /// Recorre hasta el fondo de una recursion por una funcion de la biblioteca (que si gasta pila
 /// del hilo, al contrario que las llamadas entre funciones) y alli compila lo mas hondo que hay.

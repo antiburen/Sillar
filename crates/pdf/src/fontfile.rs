@@ -1,6 +1,6 @@
-//! Lo que el visor necesita de los programas de fuente incrustados y que `rsm-text` no expone:
+//! Lo que el visor necesita de los programas de fuente incrustados y que `sillar-text` no expone:
 //! subtablas `cmap` concretas de TrueType, el juego de caracteres y la codificacion de CFF, y una
-//! envoltura sfnt minima para que `rsm-text` lea un CFF desnudo (`/FontFile3 /Type1C`).
+//! envoltura sfnt minima para que `sillar-text` lea un CFF desnudo (`/FontFile3 /Type1C`).
 //!
 //! Todo lee con comprobacion de limites; un programa danado da `None`, nunca un panico.
 
@@ -390,7 +390,7 @@ pub fn cff_info(d: &[u8]) -> Option<CffInfo> {
     Some(info)
 }
 
-/// Envuelve un CFF desnudo en un sfnt minimo (`CFF `, `head`, `maxp`) que `rsm-text` sabe leer.
+/// Envuelve un CFF desnudo en un sfnt minimo (`CFF `, `head`, `maxp`) que `sillar-text` sabe leer.
 pub fn wrap_cff(cff: &[u8], glyphs: u16) -> Vec<u8> {
     let mut head = vec![0u8; 54];
     head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());

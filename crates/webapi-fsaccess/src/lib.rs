@@ -5,10 +5,10 @@
 //!
 //! Las interfaces estan en `fsaccess.js` y se crean la primera vez que se toca uno de sus nombres.
 //! De lo elegido el script solo tiene un numero de permiso y los nombres por debajo
-//! ([`rsm_webapi_host::fsaccess`]); el navegador comprueba cada peticion y contesta por
+//! ([`sillar_webapi_host::fsaccess`]); el navegador comprueba cada peticion y contesta por
 //! [`answer`]. Un worker espera la respuesta en su hilo y la atiende en una tarea.
 //!
-//! Interno de rsm-webapi: la fachada lo engancha y lo registra.
+//! Interno de sillar-webapi: la fachada lo engancha y lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -19,15 +19,15 @@ mod held;
 use held::Open;
 /// Si en este contexto hay manejadores sincronos (lo apunta `install`).
 const SYNC: &str = "fsAccessSync";
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::data::{BlobData, blob_of, new_blob, reject_shared, stream_hook};
-use rsm_webapi_core::eventloop::queue_task;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::worker;
-use rsm_webapi_host::files::BlobBytes;
-use rsm_webapi_host::fsaccess::{FsAnswer, FsCall, FsEntry, FsError};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::data::{BlobData, blob_of, new_blob, reject_shared, stream_hook};
+use sillar_webapi_core::eventloop::queue_task;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::worker;
+use sillar_webapi_host::files::BlobBytes;
+use sillar_webapi_host::fsaccess::{FsAnswer, FsCall, FsEntry, FsError};
 use std::rc::Rc;
 
 /// Donde se guarda lo que devuelve el guion.
@@ -75,7 +75,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         let mut host = cx.host();
         (host.file_system(), host.private_files())
     };
-    if !(pickers || private) || !rsm_webapi_core::page::secure_context(cx) {
+    if !(pickers || private) || !sillar_webapi_core::page::secure_context(cx) {
         return Ok(());
     }
     let global = rt.global_object();
@@ -138,7 +138,7 @@ pub fn import(cx: &Rc<Cx>, rt: &mut Runtime, bytes: &[u8]) -> Res<Value> {
     let names: Vec<String> = parts.map(str::to_string).collect();
     // A otro origen no llega: nombraria lo suyo.
     if origin != Some(cx.page.borrow().origin().serialize().as_str()) || names.len() > MAX_DEPTH || !cx.host().private_files() {
-        return Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "The object could not be cloned."));
+        return Err(sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "The object could not be cloned."));
     }
     let api = load(cx, rt)?;
     let array = self::names(cx, rt, &names)?;
@@ -153,7 +153,7 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     if !done.is_undefined() {
         return Ok(done);
     }
-    let init = rt.eval_internal(include_str!("fsaccess.js"), "rsm:fsaccess").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("fsaccess.js"), "sillar:fsaccess").map_err(|e| cx.jerr(e))?;
     let n = rt.object();
     let keep = rt.root(n);
     for (name, arity, f) in NATIVES {
@@ -180,9 +180,9 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
 
 /// Gasta la pulsacion del usuario, si la hay.
 fn gesture(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
-    let active = rsm_webapi_core::page::transient_activation(cx);
+    let active = sillar_webapi_core::page::transient_activation(cx);
     if active {
-        rsm_webapi_core::page::consume_activation(cx);
+        sillar_webapi_core::page::consume_activation(cx);
     }
     Ok(Value::boolean(active))
 }
@@ -301,7 +301,7 @@ fn write(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let Some(blob) = blob_of(cx, rt, call.arg(2)) else { return Ok(Value::UNDEFINED) };
     let then = rt.root(call.arg(4));
     let part = blob.bytes.slice(from, from.saturating_add(CHUNK));
-    rsm_webapi_core::files::read(
+    sillar_webapi_core::files::read(
         cx,
         rt,
         part,
@@ -311,7 +311,7 @@ fn write(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
                 None => Value::number(-1.0),
             };
             let then = then.get(rt);
-            rsm_webapi_core::bind::call(cx, rt, then, Value::UNDEFINED, &[id])?;
+            sillar_webapi_core::bind::call(cx, rt, then, Value::UNDEFINED, &[id])?;
             Ok(())
         }),
     )?;
@@ -368,17 +368,17 @@ fn blank(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
 pub fn answer(cx: &Cx, request: u32, answer: FsAnswer) {
     let more = matches!(answer, FsAnswer::Entries { more: true, .. });
     // Lo que pidio por esta ventana el documento en blanco de un marco es suyo.
-    let Some(child) = rsm_webapi_core::blank::forwarded_files(cx, request, !more) else {
+    let Some(child) = sillar_webapi_core::blank::forwarded_files(cx, request, !more) else {
         return queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, request, answer)));
     };
-    if rsm_webapi_core::blank::is_retired(&child.cx) {
+    if sillar_webapi_core::blank::is_retired(&child.cx) {
         // Sin documento que lo cierre, un escritor dejaria el archivo tomado.
         if let FsAnswer::Writer { writer, .. } = answer {
             let _ = cx.host().fs_call(FsCall::Discard { writer });
         }
         return;
     }
-    queue_task(cx, Box::new(move |_, rt| rsm_webapi_core::blank::in_realm(rt, child.realm, |rt| deliver(&child.cx, rt, request, answer))));
+    queue_task(cx, Box::new(move |_, rt| sillar_webapi_core::blank::in_realm(rt, child.realm, |rt| deliver(&child.cx, rt, request, answer))));
 }
 
 fn entries(cx: &Cx, rt: &mut Runtime, list: Vec<FsEntry>) -> Res<Value> {

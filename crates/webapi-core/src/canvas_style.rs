@@ -13,10 +13,10 @@ fn session() -> &'static std::collections::hash_map::RandomState {
 /// Clave de la perturbacion para un sitio en esta sesion.
 pub fn site_key(site: &str) -> u64 {
     let mut h = session().build_hasher();
-    "rsm-canvas".hash(&mut h);
+    "sillar-canvas".hash(&mut h);
     site.hash(&mut h);
     h.finish()
 }
 
-#[doc(hidden)] // interno de rsm-webapi
-pub use rsm_webapi_host::noise::perturb;
+#[doc(hidden)] // interno de sillar-webapi
+pub use sillar_webapi_host::noise::perturb;

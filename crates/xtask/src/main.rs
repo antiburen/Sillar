@@ -48,24 +48,24 @@ cargo x <orden>
          [--diff] [--mostrar] de la entrada estandar una lista de rutas o un diff unificado.
                               Con --mostrar solo dice que crates probaria.
   probar completo             cargo test --workspace.
-  probar estres               rsm-js, la recoleccion y WebAssembly de rsm-webapi, recogiendo en cada punto seguro.
+  probar estres               sillar-js, la recoleccion y WebAssembly de sillar-webapi, recogiendo en cada punto seguro.
   probar nocturno [--exigir]  Completo, suites externas comparadas con pruebas/minimos.txt y estres
          [--sin-estres]       (en CI el estres va en un trabajo aparte).
 
   Opciones de probar:
-    --paralelo N   Binarios de pruebas a la vez en el corredor propio (RSM_PRUEBAS_PARALELO).
+    --paralelo N   Binarios de pruebas a la vez en el corredor propio (SILLAR_PRUEBAS_PARALELO).
     --cargo        Usa `cargo test` en vez del corredor propio.
-    --repetir N    Ejecuta cada orden N veces (RSM_PRUEBAS_REPETIR).
+    --repetir N    Ejecuta cada orden N veces (SILLAR_PRUEBAS_REPETIR).
     --procesos N   Las pruebas de los paquetes que lanzan procesos (detectados en sus tests/) van
-                   aparte, con N hilos y tras tomar una ranura de la maquina (RSM_PRUEBAS_PROCESOS).
+                   aparte, con N hilos y tras tomar una ranura de la maquina (SILLAR_PRUEBAS_PROCESOS).
     --ranuras N    Copias del proyecto que pueden ejecutar esas pruebas a la vez (por omision 1;
-                   RSM_PRUEBAS_RANURAS).
+                   SILLAR_PRUEBAS_RANURAS).
   Lo que falla se repite a solas: 'FALLA SIEMPRE' o 'INESTABLE'. Una inestable sigue siendo
   un fallo. Salida: 0 bien, 1 fallo que se reproduce, 3 solo inestables.
 
   suites [--solo <suite>] [--salida <archivo>] [--exigir]
-      Ejecuta las suites externas disponibles (variables RSM_TEST262_DIR, RSM_WPT_DIR,
-      RSM_HTML5LIB_DIR) y compara con los minimos. Con --exigir falla si falta alguna.
+      Ejecuta las suites externas disponibles (variables SILLAR_TEST262_DIR, SILLAR_WPT_DIR,
+      SILLAR_HTML5LIB_DIR) y compara con los minimos. Con --exigir falla si falta alguna.
   tabla [--rapida] [--paralelo N] [--salida <archivo>]
       Toda la tabla de pruebas/minimos.txt en partes a la vez (4 por omision); la parte que baja se
       repite a solas y solo se dice lo que esta por debajo, inestable u omitido. Con --rapida, el
@@ -97,7 +97,7 @@ cargo x <orden>
       Quita de pruebas/formato-pendiente.txt los archivos que ya tienen formato.
 
   codificaciones <carpeta> [--comprobar]
-      Genera los datos de rsm-encoding (crates/encoding/src/tables.rs y data/indices.bin) a partir de
+      Genera los datos de sillar-encoding (crates/encoding/src/tables.rs y data/indices.bin) a partir de
       encodings.json e index-*.txt del Encoding Standard descargados en <carpeta>. Con --comprobar
       no escribe: falla si los del repositorio no coinciden.
 ";

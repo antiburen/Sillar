@@ -6,16 +6,16 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, num};
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::data::{self, BlobData};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::files::{self, Choosing};
-use rsm_webapi_core::obj::{ObjData, Picked};
-use rsm_webapi_host::files::{BlobBytes, ChosenFile};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, num};
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::data::{self, BlobData};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::files::{self, Choosing};
+use sillar_webapi_core::obj::{ObjData, Picked};
+use sillar_webapi_host::files::{BlobBytes, ChosenFile};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -31,7 +31,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .method("item", 1, |cx, rt, call| {
             let Some(list) = files::list_of(cx, rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
-            let i = rsm_webapi_core::bind::to_u32(cx, rt, call.arg(0))?;
+            let i = sillar_webapi_core::bind::to_u32(cx, rt, call.arg(0))?;
             if i as usize >= list.len() {
                 return Ok(Value::NULL);
             }
@@ -62,7 +62,7 @@ fn read_sync(cx: &Cx, rt: &mut Runtime, call: &CallInfo, how: u8) -> HostResult 
     };
     let enc = match call.arg(1) {
         v if v.is_undefined() => None,
-        v => Some(rsm_webapi_core::bind::to_str(cx, rt, v)?),
+        v => Some(sillar_webapi_core::bind::to_str(cx, rt, v)?),
     };
     let Some(bytes) = files::read_now(cx, &b.bytes) else { return Err(data::not_readable(cx, rt)) };
     data::read_result(cx, rt, &b.ty, &bytes, how, enc.as_deref())
@@ -74,7 +74,7 @@ pub fn input_members(c: Cls) -> Cls {
 }
 
 fn input(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
-    let n = rsm_webapi_core::element::this_element(cx, rt, call)?;
+    let n = sillar_webapi_core::element::this_element(cx, rt, call)?;
     if cx.doc().element(n).is_none_or(|e| &*e.name.as_str() != "input") {
         return Err(cx.type_error(rt, "Illegal invocation"));
     }
@@ -82,7 +82,7 @@ fn input(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
 }
 
 fn is_file(cx: &Cx, n: NodeId) -> bool {
-    rsm_webapi_core::domcore::get_attr(&cx.doc(), n, "type").is_some_and(|t| t.eq_ignore_ascii_case("file"))
+    sillar_webapi_core::domcore::get_attr(&cx.doc(), n, "type").is_some_and(|t| t.eq_ignore_ascii_case("file"))
 }
 
 fn files_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
@@ -120,7 +120,7 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = input(cx, rt, call)?;
     let immutable = {
         let d = cx.doc();
-        rsm_webapi_core::domcore::get_attr(&d, n, "readonly").is_some() || rsm_webapi_core::forms::is_disabled(&d, n)
+        sillar_webapi_core::domcore::get_attr(&d, n, "readonly").is_some() || sillar_webapi_core::forms::is_disabled(&d, n)
     };
     if immutable {
         return Err(dom_err(
@@ -132,11 +132,11 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     // Como la norma: en un marco de otro origen que la pestaña solo abren el de archivos y el de
     // color.
-    let kind = rsm_webapi_core::domcore::get_attr(&cx.doc(), n, "type").map(|t| t.to_ascii_lowercase());
+    let kind = sillar_webapi_core::domcore::get_attr(&cx.doc(), n, "type").map(|t| t.to_ascii_lowercase());
     if !matches!(kind.as_deref(), Some("file" | "color")) && in_foreign_frame(cx) {
         return Err(dom_err(cx, rt, "SecurityError", "Failed to execute 'showPicker' on 'HTMLInputElement': showPicker() called from cross-origin iframe."));
     }
-    if !rsm_webapi_core::page::transient_activation(cx) {
+    if !sillar_webapi_core::page::transient_activation(cx) {
         return Err(dom_err(
             cx,
             rt,
@@ -146,8 +146,8 @@ fn show_picker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     if is_file(cx, n) {
         choose(cx, rt, n)?;
-    } else if rsm_webapi_core::blank::up(cx).is_none() {
-        rsm_webapi_core::page::consume_activation(cx);
+    } else if sillar_webapi_core::blank::up(cx).is_none() {
+        sillar_webapi_core::page::consume_activation(cx);
         cx.with_host(|h, d| h.show_picker(d, n));
     }
     UNDEF
@@ -163,21 +163,21 @@ fn in_foreign_frame(cx: &Cx) -> bool {
 /// Pide el selector para el campo `n`: activarlo (un clic, Intro, su etiqueta) o `showPicker()`.
 /// Sin una pulsacion reciente del usuario no hay selector, y cada una sirve para uno.
 pub fn choose(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
-    if !rsm_webapi_core::page::transient_activation(cx) {
-        cx.console(rsm_webapi_host::host::ConsoleLevel::Warn, "File chooser dialog can only be shown with a user activation.");
+    if !sillar_webapi_core::page::transient_activation(cx) {
+        cx.console(sillar_webapi_host::host::ConsoleLevel::Warn, "File chooser dialog can only be shown with a user activation.");
         return Ok(());
     }
     let (multiple, directory, accept) = {
         let d = cx.doc();
-        if rsm_webapi_core::forms::is_disabled(&d, n) {
+        if sillar_webapi_core::forms::is_disabled(&d, n) {
             return Ok(());
         }
-        let has = |a| rsm_webapi_core::domcore::get_attr(&d, n, a).is_some();
-        (has("multiple"), has("webkitdirectory"), rsm_webapi_core::domcore::get_attr(&d, n, "accept").unwrap_or_default())
+        let has = |a| sillar_webapi_core::domcore::get_attr(&d, n, a).is_some();
+        (has("multiple"), has("webkitdirectory"), sillar_webapi_core::domcore::get_attr(&d, n, "accept").unwrap_or_default())
     };
     let accept: String = accept.chars().take(4096).collect();
     let request = cx.host().file_choose(multiple, directory, &accept);
-    rsm_webapi_core::page::consume_activation(cx);
+    sillar_webapi_core::page::consume_activation(cx);
     let Some(request) = request else { return Ok(()) };
     let w = cx.wrap(rt, n)?;
     let keep = rt.root(w);
@@ -199,7 +199,7 @@ pub fn chosen(cx: &Cx, request: u32, got: Option<Vec<ChosenFile>>, more: bool) {
         (cancelled || !more).then(|| p.choosing.remove(&request)).flatten().map(|c| (c, cancelled))
     };
     let Some((c, cancelled)) = done else { return };
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, c, cancelled)));
+    sillar_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| deliver(cx, rt, c, cancelled)));
 }
 
 fn deliver(cx: &Cx, rt: &mut Runtime, c: Choosing, cancelled: bool) -> Res<()> {

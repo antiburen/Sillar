@@ -7,9 +7,9 @@
 
 use super::{Doc, Fetch};
 use crate::host::{ConsoleLevel, Destination, FetchRequest, HashAlg, Host};
-use rsm_dom::NodeId;
-use rsm_url::Url;
-use rsm_webapi::{CspDisposition, CspPolicy};
+use sillar_dom::NodeId;
+use sillar_url::Url;
+use sillar_webapi::{CspDisposition, CspPolicy};
 
 /// La directiva de un recurso que pide el motor (`None`: no es suyo juzgarlo aqui). Los scripts
 /// los juzga la ventana; los `<use>` externos son siempre del propio origen.
@@ -18,27 +18,27 @@ use rsm_webapi::{CspDisposition, CspPolicy};
 /// sigue cortando con las listas con las que salio.
 fn directive(what: &Fetch, dest: Option<Destination>) -> Option<(&'static str, &'static [&'static str])> {
     match what {
-        Fetch::Image(_) | Fetch::Icon => Some(("img-src", rsm_webapi::CSP_IMG)),
-        Fetch::Sheet(_) => Some(("style-src-elem", rsm_webapi::CSP_STYLE)),
-        Fetch::Font(_) => Some(("font-src", rsm_webapi::CSP_FONT)),
+        Fetch::Image(_) | Fetch::Icon => Some(("img-src", sillar_webapi::CSP_IMG)),
+        Fetch::Sheet(_) => Some(("style-src-elem", sillar_webapi::CSP_STYLE)),
+        Fetch::Font(_) => Some(("font-src", sillar_webapi::CSP_FONT)),
         Fetch::Preload(..) => match dest? {
-            Destination::Script | Destination::AudioWorklet => Some(("script-src-elem", rsm_webapi::CSP_SCRIPT)),
-            Destination::Style => Some(("style-src-elem", rsm_webapi::CSP_STYLE)),
-            Destination::Image => Some(("img-src", rsm_webapi::CSP_IMG)),
-            Destination::Font => Some(("font-src", rsm_webapi::CSP_FONT)),
-            Destination::Media => Some(("media-src", rsm_webapi::CSP_MEDIA)),
-            Destination::Worker => Some(("worker-src", rsm_webapi::CSP_WORKER)),
-            Destination::Empty => Some(("connect-src", rsm_webapi::CSP_CONNECT)),
+            Destination::Script | Destination::AudioWorklet => Some(("script-src-elem", sillar_webapi::CSP_SCRIPT)),
+            Destination::Style => Some(("style-src-elem", sillar_webapi::CSP_STYLE)),
+            Destination::Image => Some(("img-src", sillar_webapi::CSP_IMG)),
+            Destination::Font => Some(("font-src", sillar_webapi::CSP_FONT)),
+            Destination::Media => Some(("media-src", sillar_webapi::CSP_MEDIA)),
+            Destination::Worker => Some(("worker-src", sillar_webapi::CSP_WORKER)),
+            Destination::Empty => Some(("connect-src", sillar_webapi::CSP_CONNECT)),
         },
         // La del documento en blanco ya la juzgo la ventana con las suyas.
         Fetch::Script(..) | Fetch::Sprite(_) | Fetch::Blank(..) => None,
     }
 }
 
-/// Listas que caben en una peticion (ver `rsm_webapi::csp_enforced_lists`) de las politicas que
+/// Listas que caben en una peticion (ver `sillar_webapi::csp_enforced_lists`) de las politicas que
 /// bloquean de `policies`, para `names` con `nonce`.
 fn lists(policies: &[CspPolicy], names: &[&str], nonce: &str) -> Vec<Vec<String>> {
-    rsm_webapi::csp_enforced_lists(policies, |p| p.url_list(names, nonce))
+    sillar_webapi::csp_enforced_lists(policies, |p| p.url_list(names, nonce))
 }
 
 impl Doc {
@@ -66,7 +66,7 @@ impl Doc {
     /// URL o `inline`). `false` si alguna que bloquea lo niega.
     fn judge(&mut self, host: &mut dyn Host, directive: &'static str, blocked: &str, mut ok: impl FnMut(&CspPolicy, &mut dyn Host) -> bool) -> bool {
         let (allowed, notices) = {
-            let verdict = rsm_webapi::csp_evaluate(&self.csp_policies, |p| ok(p, &mut *host));
+            let verdict = sillar_webapi::csp_evaluate(&self.csp_policies, |p| ok(p, &mut *host));
             let notices: Vec<(String, bool)> = verdict.violated.iter().map(|p| (p.text().to_string(), p.disposition() == CspDisposition::Report)).collect();
             (verdict.allowed, notices)
         };
@@ -74,7 +74,7 @@ impl Doc {
             if self.dom.scripted() {
                 self.js(|w| w.report_csp(directive, blocked, &original, report_only));
             } else {
-                host.console(ConsoleLevel::Error, &rsm_webapi::csp_violation_message(directive, blocked, report_only), "", 0);
+                host.console(ConsoleLevel::Error, &sillar_webapi::csp_violation_message(directive, blocked, report_only), "", 0);
             }
         }
         allowed
@@ -88,11 +88,11 @@ impl Doc {
         }
         let directive = if attr { "style-src-attr" } else { "style-src-elem" };
         self.judge(host, directive, "inline", |p, h| {
-            let mut digest = |a: rsm_webapi::DigestAlgorithm, data: &[u8]| {
+            let mut digest = |a: sillar_webapi::DigestAlgorithm, data: &[u8]| {
                 let alg = match a {
-                    rsm_webapi::DigestAlgorithm::Sha256 => HashAlg::Sha256,
-                    rsm_webapi::DigestAlgorithm::Sha384 => HashAlg::Sha384,
-                    rsm_webapi::DigestAlgorithm::Sha512 => HashAlg::Sha512,
+                    sillar_webapi::DigestAlgorithm::Sha256 => HashAlg::Sha256,
+                    sillar_webapi::DigestAlgorithm::Sha384 => HashAlg::Sha384,
+                    sillar_webapi::DigestAlgorithm::Sha512 => HashAlg::Sha512,
                     _ => return None,
                 };
                 h.digest(alg, data)
@@ -105,7 +105,7 @@ impl Doc {
     /// restringiendolos, el estilo solo aplica lo admitido: lo que no llega a juzgarse (colas
     /// llenas) no se aplica. Lo que puso el CSSOM ya esta admitido y no se vuelve a juzgar.
     pub(super) fn check_style_attr(&mut self, host: &mut dyn Host, n: NodeId) {
-        if !self.csp_policies.iter().any(|p| p.effective(rsm_webapi::CSP_STYLE_ATTR).is_some()) {
+        if !self.csp_policies.iter().any(|p| p.effective(sillar_webapi::CSP_STYLE_ATTR).is_some()) {
             return;
         }
         let text = self.dom.doc().element(n).and_then(|e| e.attr("style")).unwrap_or("").to_string();
@@ -144,10 +144,10 @@ impl Doc {
     /// ninguna), o `None` si lo niega (ya avisado).
     pub(crate) fn media_csp(&mut self, host: &mut dyn Host, url: &str) -> Option<Vec<Vec<String>>> {
         let Ok(u) = Url::parse(url) else { return Some(Vec::new()) };
-        if !self.csp_allows(host, "media-src", rsm_webapi::CSP_MEDIA, &u, "") {
+        if !self.csp_allows(host, "media-src", sillar_webapi::CSP_MEDIA, &u, "") {
             return None;
         }
-        Some(lists(&self.csp_policies, rsm_webapi::CSP_MEDIA, ""))
+        Some(lists(&self.csp_policies, sillar_webapi::CSP_MEDIA, ""))
     }
 
     /// Politicas de `<meta>` puestos por scripts: rigen lo que se pida desde ahora.
@@ -167,11 +167,11 @@ impl Doc {
     /// activa el filtro de los atributos `style` si alguna que bloquea los restringe (los que ya
     /// habia quedan admitidos: la politica rige lo que viene despues).
     pub(super) fn sync_style_csp(&mut self) {
-        let restricts = |p: &&CspPolicy| p.effective(rsm_webapi::CSP_STYLE).is_some();
+        let restricts = |p: &&CspPolicy| p.effective(sillar_webapi::CSP_STYLE).is_some();
         self.view.style_csp = self.csp_policies.iter().filter(restricts).cloned().collect();
         // Los veredictos de los `<style>` en sombra eran de las politicas de antes.
         self.view.style_verdicts.clear();
-        let gate = self.csp_policies.iter().any(|p| p.disposition() == CspDisposition::Enforce && p.effective(rsm_webapi::CSP_STYLE_ATTR).is_some());
+        let gate = self.csp_policies.iter().any(|p| p.disposition() == CspDisposition::Enforce && p.effective(sillar_webapi::CSP_STYLE_ATTR).is_some());
         let doc = self.dom.doc();
         let existing = doc.descendants(doc.root()).filter_map(|n| Some((n, doc.element(n)?.attr("style")?)));
         self.view.styles.set_style_gate(gate, existing);
@@ -216,8 +216,8 @@ impl Doc {
         let seen = |p: &CspPolicy| !self.csp_policies.iter().any(|q| q.text() == p.text() && q.disposition() == p.disposition());
         let enforcing = || self.csp_policies.iter().chain(self.scan_csp.iter().filter(|p| seen(p))).filter(|p| p.disposition() == CspDisposition::Enforce);
         let names = match dest {
-            Destination::Image => rsm_webapi::CSP_IMG,
-            Destination::Style => rsm_webapi::CSP_STYLE,
+            Destination::Image => sillar_webapi::CSP_IMG,
+            Destination::Style => sillar_webapi::CSP_STYLE,
             Destination::Script => {
                 // Sin su nonce, o por `'strict-dynamic'` (no admite los del parser sin nonce).
                 if !enforcing().all(|p| p.allows_url(url, &self.url, nonce, true)) {
@@ -239,9 +239,9 @@ impl Doc {
 impl crate::view::View {
     /// Anade politicas a las que ya rigen los `<style>` y atributos `style`: los atributos que
     /// habia quedan admitidos y los que vengan hay que juzgarlos.
-    pub(crate) fn add_style_csp(&mut self, doc: &rsm_dom::Document, new: &[CspPolicy]) {
-        self.style_csp.extend(new.iter().filter(|p| p.effective(rsm_webapi::CSP_STYLE).is_some()).cloned());
-        if new.iter().any(|p| p.disposition() == CspDisposition::Enforce && p.effective(rsm_webapi::CSP_STYLE_ATTR).is_some()) {
+    pub(crate) fn add_style_csp(&mut self, doc: &sillar_dom::Document, new: &[CspPolicy]) {
+        self.style_csp.extend(new.iter().filter(|p| p.effective(sillar_webapi::CSP_STYLE).is_some()).cloned());
+        if new.iter().any(|p| p.disposition() == CspDisposition::Enforce && p.effective(sillar_webapi::CSP_STYLE_ATTR).is_some()) {
             let existing = doc.descendants(doc.root()).filter_map(|n| Some((n, doc.element(n)?.attr("style")?)));
             self.styles.set_style_gate(true, existing);
         }

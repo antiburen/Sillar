@@ -1,14 +1,14 @@
 //! Mide el layout de 10.000 parrafos y de un documento variado de unos 50.000 nodos.
 //!
 //! ```text
-//! cargo run --release -p rsm-layout --example layout_bench
+//! cargo run --release -p sillar-layout --example layout_bench
 //! ```
 #![forbid(unsafe_code)]
 
-use rsm_css::{ComputedStyle, Device, NoState, Origin, ParseOptions, StyleEngine, StyleSheet};
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_layout::{Layout, MemoryUsage, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange};
-use rsm_text::{FontDb, TextShaper};
+use sillar_css::{ComputedStyle, Device, NoState, Origin, ParseOptions, StyleEngine, StyleSheet};
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_layout::{Layout, MemoryUsage, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange};
+use sillar_text::{FontDb, TextShaper};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;

@@ -1,7 +1,7 @@
-//! Adaptador entre el proceso renderer y `rsm-engine`: traduce los tipos del protocolo a los
+//! Adaptador entre el proceso renderer y `sillar-engine`: traduce los tipos del protocolo a los
 //! del motor y los servicios del motor a mensajes para el navegador.
 //!
-//! El motor no conoce `rsm-protocol`. Aqui viven tambien los servicios que los scripts
+//! El motor no conoce `sillar-protocol`. Aqui viven tambien los servicios que los scripts
 //! necesitan con respuesta inmediata ([`Services`]):
 //!
 //! - **Cookies**: `document.cookie` lee una copia que vale hasta que el navegador avisa de que pudo
@@ -26,10 +26,10 @@ use super::engine::{EngineHost, EngineInit, Environment, FetchRequest, Navigatio
 use crate::area;
 use crate::jar::{self, Jar, is_partitioned};
 use crate::translate::{incoming_ref, input, media_update, mse_codec, window_ref};
-use rsm_engine::Page;
-use rsm_engine::host as e;
-use rsm_gfx::IRect;
-use rsm_protocol as p;
+use sillar_engine::Page;
+use sillar_engine::host as e;
+use sillar_gfx::IRect;
+use sillar_protocol as p;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
@@ -130,7 +130,7 @@ struct Engine {
     /// Lo concedido al documento que esta por llegar.
     context: Option<ScriptContext>,
     /// El documento que se quedara la siguiente carga (ver `PageEngine::adopt_popup`).
-    popup: Option<rsm_engine::Popup>,
+    popup: Option<sillar_engine::Popup>,
     /// Si la pagina es un marco, lo que el navegador decidio del documento que esta por llegar.
     frame: Option<super::engine::FrameContext>,
     /// Ventana del documento que se esta mostrando, y lo dicho del que se va a cargar.
@@ -190,16 +190,16 @@ struct Services {
     /// El del documento actual cuando lo guarda el navegador (ver [`area`]).
     session_kept: Option<area::Shared>,
     origin: String,
-    history: rsm_webapi::HistoryList,
+    history: sillar_webapi::HistoryList,
     /// Lo que el usuario ya decidio sobre los permisos que ve el documento (ver
-    /// `rsm_protocol::decisions`); el del portapapeles tambien lo dice cada lectura.
+    /// `sillar_protocol::decisions`); el del portapapeles tambien lo dice cada lectura.
     permissions: u32,
-    /// Bits de [`rsm_protocol::frame_features`] que su politica de permisos concede al documento.
+    /// Bits de [`sillar_protocol::frame_features`] que su politica de permisos concede al documento.
     features: u32,
     /// Lo que aun no salio: lo que excede el cupo y lo que no es una escritura.
     out: VecDeque<Out>,
     /// Ver [`EngineInit::wire`].
-    wire: Option<Arc<rsm_sys::ipc::Channel>>,
+    wire: Option<Arc<sillar_sys::ipc::Channel>>,
     /// Cupo de mensajes de los scripts: cuantos quedan y cuando se repuso.
     quota: f64,
     quota_at: Option<Instant>,
@@ -208,12 +208,12 @@ struct Services {
     /// Los idiomas del usuario: deciden el papel de `window.print()`.
     languages: Vec<String>,
     /// El papel del `window.print()` que se esta atendiendo.
-    print: Option<rsm_engine::PrintSetup>,
+    print: Option<sillar_engine::PrintSetup>,
 }
 
 /// Tiempos del protocolo (decimas de milisegundo) a los de la linea de tiempo (milisegundos).
-pub(super) fn web_timing(t: &p::ResourceTiming) -> rsm_webapi::ResourceTiming {
-    rsm_webapi::ResourceTiming {
+pub(super) fn web_timing(t: &p::ResourceTiming) -> sillar_webapi::ResourceTiming {
+    sillar_webapi::ResourceTiming {
         marks: t.marks.iter().map(|m| f64::from(*m) / 10.0).collect(),
         next_hop_protocol: t.next_hop_protocol.clone(),
         from_cache: t.from_cache,
@@ -224,8 +224,8 @@ pub(super) fn web_timing(t: &p::ResourceTiming) -> rsm_webapi::ResourceTiming {
     }
 }
 
-pub(super) fn web_body_timing(b: &p::BodyTiming) -> rsm_webapi::BodyTiming {
-    rsm_webapi::BodyTiming {
+pub(super) fn web_body_timing(b: &p::BodyTiming) -> sillar_webapi::BodyTiming {
+    sillar_webapi::BodyTiming {
         response_end: f64::from(b.response_end) / 10.0,
         transfer_size: b.transfer_size,
         encoded_body_size: b.encoded_body_size,
@@ -352,19 +352,19 @@ struct SysCrypto;
 
 impl e::ThreadCrypto for SysCrypto {
     fn random_bytes(&self, out: &mut [u8]) {
-        if rsm_sys::crypto::random_bytes(out).is_err() {
+        if sillar_sys::crypto::random_bytes(out).is_err() {
             std::process::exit(7);
         }
     }
     fn digest(&self, alg: e::DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use rsm_sys::crypto::HashAlg as H;
+        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
             e::DigestAlg::Sha1 => H::Sha1,
             e::DigestAlg::Sha256 => H::Sha256,
             e::DigestAlg::Sha384 => H::Sha384,
             e::DigestAlg::Sha512 => H::Sha512,
         };
-        rsm_sys::crypto::hash(alg, data).ok()
+        sillar_sys::crypto::hash(alg, data).ok()
     }
 }
 
@@ -408,7 +408,7 @@ impl e::ThreadCookies for ThreadCookie {
 }
 
 impl e::ThreadWebGl for ThreadGl {
-    fn backend(&self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
+    fn backend(&self) -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
         // Sin WebGL, `getContext` da null. La pregunta al navegador se hace aqui, al pedir el primer
         // contexto: crear la ventana no espera a nadie.
         let l = super::webgl::link().filter(|l| l.supported(self.gl.0, self.gl.1))?;
@@ -431,10 +431,10 @@ impl e::ThreadFiles for ThreadFiles {
     fn private_files(&self) -> bool {
         true
     }
-    fn fs(&self, call: rsm_webapi::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+    fn fs(&self, call: sillar_webapi::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<sillar_webapi::fsaccess::FsAnswer> {
         super::files::fs_call_now(self.at.0, self.at.1, call, cancelled)
     }
-    fn post(&self, call: rsm_webapi::fsaccess::FsCall, done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+    fn post(&self, call: sillar_webapi::fsaccess::FsCall, done: sillar_webapi::fsaccess::Posted) -> Result<(), sillar_webapi::fsaccess::FsCall> {
         super::files::fs_post(self.at.0, self.at.1, call, done)
     }
 }
@@ -449,7 +449,7 @@ impl e::ScriptServices for Services {
     fn thread_files(&mut self) -> Option<std::sync::Arc<dyn e::ThreadFiles>> {
         Some(std::sync::Arc::new(ThreadFiles { at: self.gl }))
     }
-    fn fetch_blocking(&mut self, r: e::FetchRequest, csp_src: Vec<Vec<String>>, limit: Duration, max_bytes: usize) -> Option<rsm_webapi::BlockingResponse> {
+    fn fetch_blocking(&mut self, r: e::FetchRequest, csp_src: Vec<Vec<String>>, limit: Duration, max_bytes: usize) -> Option<sillar_webapi::BlockingResponse> {
         // La cookie o lo de `localStorage` recien puesto tiene que ir delante.
         self.write_ahead(None);
         let response = super::sync_xhr::fetch(self.gl, FetchRequest { csp_src, ..fetch_request(r) }, limit, max_bytes);
@@ -484,16 +484,16 @@ impl e::ScriptServices for Services {
     fn file_system(&mut self) -> bool {
         self.features & p::frame_features::DEVICES != 0
     }
-    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+    fn fs_call(&mut self, call: sillar_webapi::fsaccess::FsCall) -> Option<u32> {
         super::files::fs_call(self.gl.0, self.gl.1, call)
     }
-    fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
+    fn device_allowed(&mut self, what: sillar_webapi::devices::Policy) -> bool {
         match what {
-            rsm_webapi::devices::Policy::Gamepad => self.features & p::frame_features::GAMEPAD != 0,
-            rsm_webapi::devices::Policy::Accelerometer => self.features & p::frame_features::ACCELEROMETER != 0,
-            rsm_webapi::devices::Policy::Gyroscope => self.features & p::frame_features::GYROSCOPE != 0,
-            rsm_webapi::devices::Policy::Magnetometer => self.features & p::frame_features::MAGNETOMETER != 0,
-            rsm_webapi::devices::Policy::ScreenWakeLock => self.features & p::frame_features::WAKE_LOCK != 0,
+            sillar_webapi::devices::Policy::Gamepad => self.features & p::frame_features::GAMEPAD != 0,
+            sillar_webapi::devices::Policy::Accelerometer => self.features & p::frame_features::ACCELEROMETER != 0,
+            sillar_webapi::devices::Policy::Gyroscope => self.features & p::frame_features::GYROSCOPE != 0,
+            sillar_webapi::devices::Policy::Magnetometer => self.features & p::frame_features::MAGNETOMETER != 0,
+            sillar_webapi::devices::Policy::ScreenWakeLock => self.features & p::frame_features::WAKE_LOCK != 0,
         }
     }
     fn service_workers(&mut self) -> bool {
@@ -514,16 +514,16 @@ impl e::ScriptServices for Services {
         self.print = save.then(|| super::print::setup(&self.languages, backgrounds));
         Some(save)
     }
-    fn print_setup(&mut self) -> Option<rsm_engine::PrintSetup> {
+    fn print_setup(&mut self) -> Option<sillar_engine::PrintSetup> {
         self.print.take()
     }
-    fn printed(&mut self, pages: Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>>, title: &str) {
+    fn printed(&mut self, pages: Option<Result<Vec<sillar_engine::PrintedPage>, sillar_engine::PrintError>>, title: &str) {
         super::print::send(self.gl.0, pages, title);
     }
-    fn decided_media_formats(&mut self) -> Option<rsm_media::mime::Formats> {
+    fn decided_media_formats(&mut self) -> Option<sillar_media::mime::Formats> {
         super::formats::wait_decided()
     }
-    fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
+    fn webgl_backend(&mut self) -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
         // Como `ThreadGl::backend`.
         let l = super::webgl::link().filter(|l| l.supported(self.gl.0, self.gl.1))?;
         Some(l.page_backend(self.gl.0, self.gl.1))
@@ -544,21 +544,21 @@ impl e::ScriptServices for Services {
         Some(std::sync::Arc::new(ThreadCookie { doc: self.gl, last: Default::default() }))
     }
     fn random_bytes(&mut self, out: &mut [u8]) {
-        if rsm_sys::crypto::random_bytes(out).is_err() {
+        if sillar_sys::crypto::random_bytes(out).is_err() {
             // Sin aleatoriedad del sistema no se entrega nada predecible: el proceso no
             // puede seguir dando claves a las paginas.
             std::process::exit(7);
         }
     }
     fn digest(&mut self, alg: e::DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use rsm_sys::crypto::HashAlg as H;
+        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
             e::DigestAlg::Sha1 => H::Sha1,
             e::DigestAlg::Sha256 => H::Sha256,
             e::DigestAlg::Sha384 => H::Sha384,
             e::DigestAlg::Sha512 => H::Sha512,
         };
-        rsm_sys::crypto::hash(alg, data).ok()
+        sillar_sys::crypto::hash(alg, data).ok()
     }
     fn cookies(&mut self) -> String {
         if !self.cookies_allowed {
@@ -652,7 +652,7 @@ impl e::ScriptServices for Services {
     fn history_length(&mut self) -> u32 {
         self.history.length.max(1)
     }
-    fn history_list(&mut self) -> rsm_webapi::HistoryList {
+    fn history_list(&mut self) -> sillar_webapi::HistoryList {
         self.history.clone()
     }
 }
@@ -660,7 +660,7 @@ impl e::ScriptServices for Services {
 /// Anota en la consola de la pagina un tiempo medido desde que llego su cabecera.
 fn note(host: &mut dyn EngineHost, what: &str, since: Instant) {
     let ms = since.elapsed().as_secs_f64() * 1000.0;
-    host.console(p::ConsoleLevel::Debug, &format!("{what}: {ms:.0} ms"), "rsm:tiempos", 0);
+    host.console(p::ConsoleLevel::Debug, &format!("{what}: {ms:.0} ms"), "sillar:tiempos", 0);
 }
 
 /// Servicios del proceso vistos por el motor, y lo que los scripts de la pagina dejaron por enviar.
@@ -780,7 +780,7 @@ impl e::Host for Bridge<'_> {
     fn drag_enabled(&self) -> bool {
         self.1.borrow().features & p::frame_features::DRAG != 0
     }
-    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+    fn start_drag(&mut self, offer: sillar_drag::Offer) {
         self.0.start_drag(offer);
     }
     fn set_cursor(&mut self, c: e::Cursor) {
@@ -881,22 +881,22 @@ impl e::Host for Bridge<'_> {
     fn clipboard_read(&mut self, request: u32, image: bool) {
         self.0.clipboard_read(request, image);
     }
-    fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate) {
+    fn same_document_navigation(&mut self, update: &sillar_webapi::HistoryUpdate) {
         self.0.same_document_navigation(update);
     }
     fn scroll_position(&mut self, x: f32, y: f32) {
         self.0.scroll_position(x, y);
     }
-    fn history_command(&mut self, command: rsm_webapi::HistoryCommand) {
+    fn history_command(&mut self, command: sillar_webapi::HistoryCommand) {
         self.after_writes().history_command(command);
     }
     fn text_input_state(&mut self, editable: bool, caret: IRect) {
         self.0.text_input_state(editable, rect(caret));
     }
-    fn autofill_focus(&mut self, field: Option<rsm_engine::autofill::FocusedField>) {
+    fn autofill_focus(&mut self, field: Option<sillar_engine::autofill::FocusedField>) {
         self.0.autofill_focus(field.and_then(super::autofill::field_out));
     }
-    fn form_submitted(&mut self, form: rsm_engine::autofill::Submitted) {
+    fn form_submitted(&mut self, form: sillar_engine::autofill::Submitted) {
         if let Some(f) = super::autofill::submitted_out(form) {
             self.0.form_submitted(f);
         }
@@ -908,13 +908,13 @@ impl e::Host for Bridge<'_> {
         self.0.request_animation_frame();
     }
     fn digest(&mut self, alg: e::HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use rsm_sys::crypto::HashAlg as H;
+        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
             e::HashAlg::Sha256 => H::Sha256,
             e::HashAlg::Sha384 => H::Sha384,
             e::HashAlg::Sha512 => H::Sha512,
         };
-        rsm_sys::crypto::hash(alg, data).ok()
+        sillar_sys::crypto::hash(alg, data).ok()
     }
     fn console(&mut self, level: e::ConsoleLevel, message: &str, source: &str, line: u32) {
         let level = match level {
@@ -949,7 +949,7 @@ impl e::Host for Bridge<'_> {
         cors: e::MediaCors,
         mime: &str,
         csp_src: Vec<Vec<String>>,
-        blob: Option<(String, rsm_webapi::BlobBytes)>,
+        blob: Option<(String, sillar_webapi::BlobBytes)>,
         audio: bool,
     ) {
         let cors = match cors {
@@ -959,8 +959,8 @@ impl e::Host for Bridge<'_> {
         };
         self.after_writes().media_open(player, url, cors, mime, csp_src, blob, audio);
     }
-    fn media_command(&mut self, player: u32, c: rsm_media::element::Command) {
-        use rsm_media::element::Command as C;
+    fn media_command(&mut self, player: u32, c: sillar_media::element::Command) {
+        use sillar_media::element::Command as C;
         self.0.media_command(
             player,
             match c {
@@ -1131,25 +1131,25 @@ impl e::Host for Bridge<'_> {
     fn sw_send(&mut self, ctx: u32, data: Vec<u8>) {
         self.after_writes().service_worker(ctx, data);
     }
-    fn shared_worker(&mut self, request: rsm_webapi::SharedWorkerRequest) {
+    fn shared_worker(&mut self, request: sillar_webapi::SharedWorkerRequest) {
         self.after_writes().shared_worker(request);
     }
     fn shared_worker_closed(&mut self, failed: bool) {
         self.0.shared_worker_closed(failed);
     }
-    fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    fn credentials_send(&mut self, op: sillar_webapi::credentials::CredentialsOp) {
         self.0.credentials(op);
     }
-    fn capture_send(&mut self, op: rsm_webapi::capture::CaptureOp) {
+    fn capture_send(&mut self, op: sillar_webapi::capture::CaptureOp) {
         self.0.capture(op);
     }
-    fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
+    fn device_send(&mut self, op: sillar_webapi::devices::DeviceOp) {
         self.0.device(op);
     }
-    fn codec_send(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+    fn codec_send(&mut self, decoder: u32, op: sillar_webapi::codecs::CodecOp) {
         self.0.codec(decoder, op);
     }
-    fn coord_send(&mut self, ctx: u32, op: rsm_webapi::CoordOp) {
+    fn coord_send(&mut self, ctx: u32, op: sillar_webapi::CoordOp) {
         if let Some(m) = coord_msg(op) {
             self.after_writes().coord(ctx, m);
         }
@@ -1288,7 +1288,7 @@ impl PageEngine for Engine {
         }
     }
     fn set_media_formats(&mut self, formats: &[String]) {
-        self.page.set_media_formats(rsm_media::mime::Formats::new(formats.to_vec()));
+        self.page.set_media_formats(sillar_media::mime::Formats::new(formats.to_vec()));
     }
     fn gpu_ready(&mut self, host: &mut dyn EngineHost) {
         self.page.gpu_ready(&mut Bridge(host, &self.services));
@@ -1393,13 +1393,13 @@ impl PageEngine for Engine {
     fn start_service_worker(&mut self, host: &mut dyn EngineHost, url: &str, module: bool, start: &[u8]) {
         self.page.start_service_worker(&mut Bridge(host, &self.services), url, module, start);
     }
-    fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {
+    fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: sillar_webapi::CoordEvent) {
         self.page.coord_event(&mut Bridge(host, &self.services), ctx, ev);
     }
-    fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {
+    fn device_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::devices::DeviceEvent) {
         self.page.device_event(&mut Bridge(host, &self.services), ev);
     }
-    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {
+    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: sillar_webapi::codecs::CodecEvent) {
         self.page.codec_event(&mut Bridge(host, &self.services), decoder, ev);
     }
     fn drag(&mut self, host: &mut dyn EngineHost, tell: p::drag::DragTell) -> Option<p::drag::DragAsk> {
@@ -1407,10 +1407,10 @@ impl PageEngine for Engine {
         let effect = self.page.drag(&mut Bridge(host, &self.services), tell);
         seq.map(|seq| p::drag::DragAsk::Answer { seq, effect: effect as u8 })
     }
-    fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {
+    fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::credentials::CredentialsEvent) {
         self.page.credentials_event(&mut Bridge(host, &self.services), ev);
     }
-    fn capture_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::capture::CaptureEvent) {
+    fn capture_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::capture::CaptureEvent) {
         self.page.capture_event(&mut Bridge(host, &self.services), ev);
     }
     fn permission_states(&mut self, host: &mut dyn EngineHost, permissions: u32) {
@@ -1460,38 +1460,38 @@ impl PageEngine for Engine {
         self.services.borrow_mut().languages = env.languages.clone();
         self.environment = env;
     }
-    fn share(&mut self, page: p::PageId) -> Option<rsm_webapi::Agent> {
+    fn share(&mut self, page: p::PageId) -> Option<sillar_webapi::Agent> {
         self.page.share(page)
     }
     fn take_popup(
         &mut self,
-        agent: &mut rsm_webapi::Agent,
+        agent: &mut sillar_webapi::Agent,
         key: u32,
         page: p::PageId,
-        services: std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>,
-    ) -> Option<rsm_engine::Popup> {
+        services: std::rc::Rc<std::cell::RefCell<dyn sillar_engine::host::ScriptServices>>,
+    ) -> Option<sillar_engine::Popup> {
         self.page.take_popup(agent, key, page, services)
     }
-    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>> {
+    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn sillar_engine::host::ScriptServices>>> {
         Some(self.services.clone())
     }
-    fn adopt_popup(&mut self, popup: rsm_engine::Popup) {
+    fn adopt_popup(&mut self, popup: sillar_engine::Popup) {
         self.popup = Some(popup);
     }
-    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: p::PageId, order: &rsm_engine::AgentOrder) {
+    fn lend_agent(&mut self, agent: &mut Option<sillar_webapi::Agent>, page: p::PageId, order: &sillar_engine::AgentOrder) {
         if let Some(a) = agent.take() {
             self.page.lend_agent(a, page, order);
         }
     }
-    fn return_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>) {
+    fn return_agent(&mut self, agent: &mut Option<sillar_webapi::Agent>) {
         if let Some(a) = self.page.return_agent() {
             *agent = Some(a);
         }
     }
-    fn lend_peer(&mut self, page: p::PageId, order: &rsm_engine::AgentOrder) {
+    fn lend_peer(&mut self, page: p::PageId, order: &sillar_engine::AgentOrder) {
         self.page.lend_peer(page, order);
     }
-    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: rsm_engine::Emitted) {
+    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: sillar_engine::Emitted) {
         self.page.serve_emitted(&mut Bridge(host, &self.services), emitted);
     }
     fn return_peer(&mut self, host: &mut dyn EngineHost, now: Instant) -> Option<Instant> {
@@ -1527,14 +1527,14 @@ impl PageEngine for Engine {
         self.access_requests.clear();
         self.permission_requests.clear();
         let ctx = self.context.take().filter(|c| c.doc == doc);
-        let mut origin = rsm_url::Url::parse(&response.url).map(|u| u.origin()).ok();
+        let mut origin = sillar_url::Url::parse(&response.url).map(|u| u.origin()).ok();
         let mut cookies_blocked = false;
         let mut tab = host.page();
         if let Some(f) = self.frame.take().filter(|f| f.doc == doc) {
             cookies_blocked = f.cookies_blocked;
             tab = f.tab;
             // El origen de un marco lo fija el navegador: puede ser opaco o el de quien lo contiene.
-            origin = Some(rsm_url::Url::parse(&f.origin).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin()));
+            origin = Some(sillar_url::Url::parse(&f.origin).map_or_else(|_| sillar_url::Origin::new_opaque(), |u| u.origin()));
             self.page.set_frame(e::FrameOptions {
                 depth: f.depth,
                 ancestor_origins: f.ancestors,
@@ -1548,13 +1548,13 @@ impl PageEngine for Engine {
         }
         // Tambien el de un `about:blank` que pidio otro documento.
         if let Some((inherited, _)) = ctx.as_ref().and_then(|c| c.inherited.as_ref()) {
-            origin = Some(rsm_url::Url::parse(inherited).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin()));
+            origin = Some(sillar_url::Url::parse(inherited).map_or_else(|_| sillar_url::Origin::new_opaque(), |u| u.origin()));
         }
         // El `sandbox` del documento lo dice el navegador; tambien el de nivel superior.
         let flags = ctx.as_ref().map_or(0, |c| c.sandbox);
         let opaque = !p::sandbox::allows(flags, p::sandbox::SAME_ORIGIN);
         if opaque {
-            origin = Some(rsm_url::Origin::new_opaque());
+            origin = Some(sillar_url::Origin::new_opaque());
         }
         self.page.set_sandbox(opaque, !p::sandbox::allows(flags, p::sandbox::FORMS));
         self.page.set_scripts_blocked(!p::sandbox::allows(flags, p::sandbox::SCRIPTS));
@@ -1613,7 +1613,7 @@ impl PageEngine for Engine {
                         canvas_noise: true,
                         // Por delante de los scripts en el reparto, como el hilo del mezclador.
                         audio_thread: Some(|| {
-                            let _ = rsm_sys::process::set_audio_thread();
+                            let _ = sillar_sys::process::set_audio_thread();
                         }),
                         pdf_viewer: self.environment.pdf_viewer,
                         services: self.services.clone(),
@@ -1625,9 +1625,9 @@ impl PageEngine for Engine {
                         heap_bytes: JS_HEAP,
                         task_time: task_time(),
                         // Regla 9: el presupuesto de una tarea cuenta CPU del hilo, no reloj de pared.
-                        budget_clock: Some(|| rsm_sys::process::current_thread_cpu_time().ok()),
+                        budget_clock: Some(|| sillar_sys::process::current_thread_cpu_time().ok()),
                         time_origin_ms: c.time_origin_ms as f64,
-                        navigation: rsm_webapi::NavigationTiming {
+                        navigation: sillar_webapi::NavigationTiming {
                             response: web_timing(&c.navigation),
                             body: Default::default(),
                             kind: c.navigation_kind.min(2) as u8,
@@ -1691,11 +1691,11 @@ impl PageEngine for Engine {
         if let Some(t) = timing {
             let t = web_timing(t);
             let mark = |i: usize| t.marks.get(i).copied().unwrap_or(0.0);
-            rsm_webapi::netinfo::observe_head(key, mark(8), mark(10), t.from_cache);
+            sillar_webapi::netinfo::observe_head(key, mark(8), mark(10), t.from_cache);
             self.page.resource_timing(id, t);
         }
         if let Some(b) = body {
-            rsm_webapi::netinfo::observe_body(key, f64::from(b.response_end) / 10.0, b.transfer_size);
+            sillar_webapi::netinfo::observe_body(key, f64::from(b.response_end) / 10.0, b.transfer_size);
             self.page.body_timing(id, web_body_timing(b));
         }
     }
@@ -1773,7 +1773,7 @@ impl PageEngine for Engine {
     fn set_zoom(&mut self, host: &mut dyn EngineHost, zoom: f32) {
         self.page.set_zoom(&mut Bridge(host, &self.services), zoom);
     }
-    fn set_screen(&mut self, host: &mut dyn EngineHost, screen: rsm_webapi::ScreenInfo) {
+    fn set_screen(&mut self, host: &mut dyn EngineHost, screen: sillar_webapi::ScreenInfo) {
         self.page.set_screen(&mut Bridge(host, &self.services), screen);
     }
     fn timer_due(&self) -> Option<Instant> {
@@ -1805,7 +1805,7 @@ impl PageEngine for Engine {
     fn find(&mut self, host: &mut dyn EngineHost, find_id: u32, text: &str, forward: bool, match_case: bool, find_next: bool) {
         self.page.find(&mut Bridge(host, &self.services), find_id, text, forward, match_case, find_next);
     }
-    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>> {
+    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<sillar_engine::PrintedPage>, sillar_engine::PrintError>> {
         let setup = super::print::setup(&self.environment.languages, backgrounds);
         Some(self.page.print(&mut Bridge(host, &self.services), &setup, &mut || false))
     }
@@ -1848,7 +1848,7 @@ impl PageEngine for Engine {
         self.page.stop(&mut Bridge(host, &self.services));
     }
     fn test_eval(&mut self, host: &mut dyn EngineHost, code: &str) {
-        use rsm_engine::host::Host as _;
+        use sillar_engine::host::Host as _;
         let (level, text) = match self.page.eval(&mut Bridge(host, &self.services), code) {
             Some(Ok(v)) => (e::ConsoleLevel::Log, format!("[js] {v}")),
             Some(Err(x)) => (e::ConsoleLevel::Error, format!("[js] {x}")),
@@ -1856,18 +1856,18 @@ impl PageEngine for Engine {
         };
         Bridge(host, &self.services).console(level, &text, "", 0);
     }
-    fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {
+    fn swap(&mut self, kind: u32, to: Option<sillar_webapi::HistoryEntry>) {
         self.page.swap(kind.min(3) as u8, to);
     }
-    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_engine::Captured> {
+    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<sillar_webapi::HistoryEntry>) -> Option<sillar_engine::Captured> {
         let captured = self.page.swap_with_transition(&mut Bridge(host, &self.services), kind.min(3) as u8, to);
         self.flush(host);
         captured
     }
-    fn set_inbound_transition(&mut self, captured: rsm_engine::Captured) {
+    fn set_inbound_transition(&mut self, captured: sillar_engine::Captured) {
         self.page.set_inbound_transition(captured);
     }
-    fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
+    fn reveal(&mut self, entry: sillar_webapi::HistoryEntry, from: Option<sillar_webapi::HistoryEntry>) {
         self.page.reactivation(entry, from);
     }
     fn freeze(&mut self, host: &mut dyn EngineHost) -> bool {
@@ -1901,7 +1901,7 @@ impl PageEngine for Engine {
         drop(s);
         wants
     }
-    fn restore_same_document(&mut self, host: &mut dyn EngineHost, url: &str, index: u32, history: rsm_protocol::HistoryView, user: bool, cancelable: bool) {
+    fn restore_same_document(&mut self, host: &mut dyn EngineHost, url: &str, index: u32, history: sillar_protocol::HistoryView, user: bool, cancelable: bool) {
         if let Some(at) = history.scroll {
             self.page.remember_scroll(index, at);
         }
@@ -1914,7 +1914,7 @@ impl PageEngine for Engine {
         self.forms.report(&self.page, host, true);
         self.page.leaving(&mut Bridge(host, &self.services), key);
     }
-    fn history_listed(&mut self, host: &mut dyn EngineHost, history: rsm_protocol::HistoryView) {
+    fn history_listed(&mut self, host: &mut dyn EngineHost, history: sillar_protocol::HistoryView) {
         self.page.history_listed(&mut Bridge(host, &self.services), crate::history::list(history));
     }
     /// Envia, a ritmo acotado, lo que los scripts dejaron pendiente; con scripts, ademas, un `tick` en la siguiente vuelta. Sin ellos
@@ -1931,7 +1931,7 @@ impl PageEngine for Engine {
         self.flush(host);
         [next, self.pending(), self.forms.due()].into_iter().flatten().min()
     }
-    fn commit(&mut self, host: &mut dyn EngineHost) -> Option<rsm_engine::Commit> {
+    fn commit(&mut self, host: &mut dyn EngineHost) -> Option<sillar_engine::Commit> {
         let out = self.page.commit(&mut Bridge(host, &self.services));
         if let Some((since, first)) = &mut self.timing
             && !*first
@@ -1964,14 +1964,14 @@ impl PageEngine for Engine {
 
 /// Orden de `BroadcastChannel` o Web Locks para el navegador. `None` si no pasaria su
 /// validacion (el navegador expulsaria al renderer): la pagina ya no deberia haberla dado.
-fn coord_msg(op: rsm_webapi::CoordOp) -> Option<super::engine::CoordMsg> {
+fn coord_msg(op: sillar_webapi::CoordOp) -> Option<super::engine::CoordMsg> {
     use super::engine::CoordMsg as M;
-    use rsm_protocol::{BroadcastOp as B, LockOp as L};
-    use rsm_webapi::CoordOp as O;
+    use sillar_protocol::{BroadcastOp as B, LockOp as L};
+    use sillar_webapi::CoordOp as O;
     let m = match op {
         O::Open { channel, name } => M::Broadcast(B::Open { channel, name }),
         O::Close { channel } => M::Broadcast(B::Close { channel }),
-        O::Post { channel, data } => M::Broadcast(B::Post { channel, data: rsm_protocol::Bytes(data) }),
+        O::Post { channel, data } => M::Broadcast(B::Post { channel, data: sillar_protocol::Bytes(data) }),
         O::Delivered { bytes } => M::Broadcast(B::Delivered { bytes }),
         O::Request { id, name, exclusive, if_available, steal } => M::Locks(L::Request { id, name, exclusive, if_available, steal }),
         O::Release { id } => M::Locks(L::Release { id }),

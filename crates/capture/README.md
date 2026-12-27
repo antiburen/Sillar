@@ -1,6 +1,6 @@
-# rsm-capture
+# sillar-capture
 
-The browser side of camera and microphone: the broker of the capture process (`rsm-captureproc`), which is asked
+The browser side of camera and microphone: the broker of the capture process (`sillar-captureproc`), which is asked
 for the device list and to open and close microphone streams without waiting on the caller's thread, the per-site
 identifiers and what each document may see of the list.
 
@@ -11,7 +11,7 @@ class. `deviceId` and `groupId` are a keyed hash of the system identifier and th
 two profiles, never see the same value, and system identifiers never leave the browser.
 
 ## Allowed dependencies
-`rsm-media`, `rsm-protocol`, `rsm-sys`.
+`sillar-media`, `sillar-protocol`, `sillar-sys`.
 
 ## Public interface
 `broker` (`Broker`, `Source`, `Reading`, `StreamEvent`, `Deadlines`; a brake, other deadlines and a second view of
@@ -30,7 +30,7 @@ question to the closed stream), `Device`, `IdKey`, `view`, `choose`, `CaptureErr
 - Requests of a document share one question; a revoked, forgotten or stopped one leaves no stream open.
 - One read at a time and one launch at a time; after a failure no other process is launched for a while, twice as long
   after each one in a row, unless the devices changed.
-- Lists are bounded (`rsm_protocol::capture::MAX_DEVICES`) and names are cut to `MAX_LABEL` bytes.
+- Lists are bounded (`sillar_protocol::capture::MAX_DEVICES`) and names are cut to `MAX_LABEL` bytes.
 
 ## How to test
-`cargo test -p rsm-capture` (launches the sandboxed process with its made-up list; no test reads real devices).
+`cargo test -p sillar-capture` (launches the sandboxed process with its made-up list; no test reads real devices).

@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ErrorKind, RealmId, Runtime, Value};
+use sillar_js::{ErrorKind, RealmId, Runtime, Value};
 
 /// Lo mismo con el recolector normal y en estres.
 fn check(src: &str, want: &str) {

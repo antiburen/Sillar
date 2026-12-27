@@ -1,6 +1,6 @@
-//! `SubtleCrypto` y `CryptoKey` (WebCrypto) sobre `rsm-crypto`: solo las conversiones de WebIDL, la
-//! lectura de los diccionarios de algoritmo en el orden que dicta `rsm_crypto::dictionary` y las
-//! promesas. El material de las claves vive en `rsm-crypto` y se borra cuando el recolector suelta
+//! `SubtleCrypto` y `CryptoKey` (WebCrypto) sobre `sillar-crypto`: solo las conversiones de WebIDL, la
+//! lectura de los diccionarios de algoritmo en el orden que dicta `sillar_crypto::dictionary` y las
+//! promesas. El material de las claves vive en `sillar-crypto` y se borra cuando el recolector suelta
 //! su `CryptoKey`.
 
 use crate::bind::*;
@@ -8,8 +8,8 @@ use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::jobs::{Job, Out, Outcome, Wiped};
 use crate::obj::ObjData;
-use rsm_crypto::{self as c, AlgValue, Format, KeyData, Normalized, Op, Ty, Usages};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_crypto::{self as c, AlgValue, Format, KeyData, Normalized, Op, Ty, Usages};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -47,7 +47,7 @@ fn fail_value(cx: &Cx, rt: &mut Runtime, f: Fail) -> Value {
         Fail::C(e) => match e.dom_name() {
             // Un algoritmo desconocido lo dice la llamada; los fallos de la operacion van solos.
             Some(n) if n == "NotSupportedError" => dom_err(cx, rt, n, e.message()),
-            Some(n) => rsm_webapi_core::exc::dom_value(cx, rt, n, e.message()),
+            Some(n) => sillar_webapi_core::exc::dom_value(cx, rt, n, e.message()),
             None => cx.type_error(rt, e.message()),
         },
     }
@@ -190,10 +190,10 @@ fn enforce(cx: &Cx, rt: &mut Runtime, v: Value, max: f64) -> R<u32> {
 /// `CryptoKey`: su material se borra al soltarse la ultima referencia.
 pub(crate) struct CryptoKeyData(pub Arc<c::Key>);
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn key_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<Arc<c::Key>> {
     // La de otro documento del mismo origen vale: su material se lee donde esta.
-    let cx = &*rsm_webapi_core::blank::holder(cx, rt, v);
+    let cx = &*sillar_webapi_core::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
     cx.s.borrow().objs.get(d).and_then(ObjData::area::<CryptoKeyData>).map(|k| k.0.clone())
 }
@@ -317,7 +317,7 @@ fn new_key(cx: &Cx, rt: &mut Runtime, k: c::Key) -> R<Value> {
 }
 
 /// `CryptoKey` de este realm para una clave (tambien al recibirla por clonado estructurado).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn wrap_key_object(cx: &Cx, rt: &mut Runtime, k: Arc<c::Key>) -> Res<Value> {
     let class = cx.c().get("CryptoKey");
     cx.new_obj(rt, class, ObjData::area_new(CryptoKeyData(k)))
@@ -660,7 +660,7 @@ fn key_usages(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 /// `[SecureContext]`: fuera de un contexto seguro no existen `SubtleCrypto`, `CryptoKey` ni
 /// `crypto.subtle`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if crate::page::secure_context(cx) {
         return Ok(());
@@ -674,7 +674,7 @@ pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     Ok(())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "CryptoKey")
         .getter("type", |cx, rt, call| {

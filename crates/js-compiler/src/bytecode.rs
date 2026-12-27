@@ -5,14 +5,14 @@ use crate::ast::DeclKind;
 use crate::parser::EvalCtx;
 use std::sync::Arc;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type R = u16;
 
 /// Los destinos de salto son indices absolutos. Un salto condicional hacia atras cierra
 /// un bucle y, como `Loop`, comprueba la interrupcion y el recolector. Las instrucciones marcadas con
 /// `+T` llevan a continuacion un `Target`.
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Op {
     Target(u32),
     /// Solo durante la compilacion: `FnOut::compact` la elimina.
@@ -272,27 +272,27 @@ pub enum Op {
 }
 
 /// Marca de CallEval cuando los argumentos van en un array.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const EVAL_SPREAD: u16 = u16::MAX;
 
 // Banderas de DefProp y PrivMethod.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_ENUM: u32 = 1;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_GET: u32 = 2;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_SET: u32 = 4;
 /// Nombra la funcion con la clave.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_NAME: u32 = 8;
 /// No escribible (metodos privados).
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_RO: u32 = 16;
 /// Campo privado: error si ya existe.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const DP_PRIV: u32 = 32;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const ERRORS: &[(bool, &str)] = &[
     (true, "Super constructor may only be called once"),
     (true, "Unsupported reference to 'super'"),
@@ -300,7 +300,7 @@ pub const ERRORS: &[(bool, &str)] = &[
     (true, "Invalid left-hand side in assignment"),
 ];
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub mod flags {
     pub const STRICT: u16 = 1;
     pub const ARROW: u16 = 2;
@@ -321,7 +321,7 @@ pub mod flags {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Handler {
     pub start: u32,
     pub end: u32,
@@ -330,7 +330,7 @@ pub struct Handler {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct UpDesc {
     /// Desde un registro del padre (que contiene una celda) o desde sus capturas.
     pub from_reg: bool,
@@ -338,7 +338,7 @@ pub struct UpDesc {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum EnvKind {
     Var(DeclKind),
     With,
@@ -347,7 +347,7 @@ pub enum EnvKind {
 
 /// Variable visible desde un `eval` directo.
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct EnvVar {
     pub name: Arc<[u16]>,
     pub kind: EnvKind,
@@ -360,7 +360,7 @@ pub struct EnvVar {
 }
 
 #[derive(Clone, Debug, Default)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct EvalEnv {
     pub vars: Vec<EnvVar>,
     pub ctx: EvalCtx,
@@ -368,14 +368,14 @@ pub struct EvalEnv {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct EvalSite {
     pub env: Arc<EvalEnv>,
     pub cells: Vec<UpDesc>,
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Const {
     Str(Arc<[u16]>),
     Num(f64),
@@ -384,7 +384,7 @@ pub enum Const {
 }
 
 #[derive(Clone, Debug, Default)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct FnOut {
     pub ops: Vec<Op>,
     pub keys: Vec<u32>,
@@ -414,7 +414,7 @@ pub struct FnOut {
 
 /// Lo que hace falta para compilar mas tarde una funcion aplazada.
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct LazyOut {
     /// Variables externas en el orden de `upvals`: constante con el nombre, tipo y si hay
     /// que comprobar que esten inicializadas. Las demas son globales.
@@ -463,7 +463,7 @@ impl FnOut {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum GlobalKind {
     Var,
     Func,
@@ -472,7 +472,7 @@ pub enum GlobalKind {
 }
 
 #[derive(Clone, Debug, Default)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Unit {
     pub consts: Vec<Const>,
     pub funcs: Vec<FnOut>,
@@ -482,7 +482,7 @@ pub struct Unit {
 
 /// Nombre tomado de otro modulo; `name` ausente es el espacio de nombres.
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct EntryOut {
     pub request: u32,
     pub name: Option<u32>,
@@ -494,7 +494,7 @@ pub struct EntryOut {
 /// Tablas de enlazado de un modulo. Los textos son indices de constantes. La funcion
 /// raiz recibe como capturas las celdas, en el orden de `cells`.
 #[derive(Clone, Debug, Default)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct ModuleOut {
     /// Si la variable nace en zona muerta.
     pub cells: Vec<bool>,
@@ -509,7 +509,7 @@ pub struct ModuleOut {
     pub has_init: bool,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn push_varint(out: &mut Vec<u8>, mut n: u32) {
     while n >= 128 {
         out.push(n as u8 | 128);
@@ -517,7 +517,7 @@ pub fn push_varint(out: &mut Vec<u8>, mut n: u32) {
     }
     out.push(n as u8);
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn read_varint(b: &[u8], i: &mut usize) -> u32 {
     let (mut n, mut s) = (0u32, 0);
     while let Some(&c) = b.get(*i) {
@@ -531,7 +531,7 @@ pub fn read_varint(b: &[u8], i: &mut usize) -> u32 {
     n
 }
 /// Posicion en el fuente de la instruccion `pc`.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn find_pos(table: &[u8], pc: u32) -> u32 {
     let (mut i, mut p, mut src, mut best) = (0, 0u32, 0i64, 0);
     while i < table.len() {

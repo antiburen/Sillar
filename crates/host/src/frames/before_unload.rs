@@ -25,7 +25,7 @@
 use crate::frames::Source;
 use crate::hang::{self, Silence};
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{DocumentId, FrameId, PageId, ToRenderer, limits, sandbox};
+use sillar_protocol::{DocumentId, FrameId, PageId, ToRenderer, limits, sandbox};
 use std::time::{Duration, Instant};
 
 /// Lo que se espera a un renderer que tiene turno (ver [`Silence::hung`]).

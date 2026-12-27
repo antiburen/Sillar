@@ -5,15 +5,15 @@
 //! siempre a un sumidero nulo que mide las muestras ([`MediaConfig::null_audio`]).
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{InputEvent, Modifiers, MouseButton};
-use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::media::MediaConfig;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::media::MediaConfig;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{InputEvent, Modifiers, MouseButton};
+use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
@@ -44,13 +44,13 @@ const SECONDS: u32 = 3;
 /// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
 #[test]
 fn gpu_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::gpu::child_entry();
     }
 }
 
-fn gpu_on() -> rsmium::host::gpu::GpuConfig {
-    rsmium::host::gpu::GpuConfig {
+fn gpu_on() -> sillar::host::gpu::GpuConfig {
+    sillar::host::gpu::GpuConfig {
         enabled: true,
         launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
         ..Default::default()
@@ -60,21 +60,21 @@ fn gpu_on() -> rsmium::host::gpu::GpuConfig {
 /// Sin proceso de GPU. Cada uno crea un dispositivo D3D y, con decenas a la vez y el equipo
 /// cargado, tardan minutos y las pruebas caducan: solo arranca en las que miran por donde se
 /// decodifica un video ([`open_gpu`] y las de HEVC).
-fn gpu_off() -> rsmium::host::gpu::GpuConfig {
-    rsmium::host::gpu::GpuConfig { enabled: false, ..gpu_on() }
+fn gpu_off() -> sillar::host::gpu::GpuConfig {
+    sillar::host::gpu::GpuConfig { enabled: false, ..gpu_on() }
 }
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
@@ -84,7 +84,7 @@ fn media_child_entry() {
 fn media_child_slow() {
     if sandbox::is_sandboxed_child() {
         burn(Some(Duration::from_secs(6)));
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
@@ -93,7 +93,7 @@ fn media_child_slow() {
 fn media_child_asleep() {
     if sandbox::is_sandboxed_child() {
         std::thread::sleep(Duration::from_secs(120));
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
@@ -130,7 +130,7 @@ fn media_start_is_limited_by_progress_and_cpu_not_wall_clock() {
             start_cpu_limit: Some(Duration::from_secs(cpu)),
             ..MediaConfig::default()
         };
-        rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {}))
+        sillar::host::media::MediaHub::new(cfg, Arc::new(|_| {}))
     };
     let t = Instant::now();
     let slow = hub("media_child_slow", 3, 3600).check_start();
@@ -159,7 +159,7 @@ fn a_media_process_that_dies_at_birth_is_retried_once_and_says_how_it_ended() {
     }
     let args = ["media_child_dies", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect();
     let cfg = MediaConfig { null_audio: true, launch_args: Some(args), ..MediaConfig::default() };
-    let e = rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {})).check_start().unwrap_err();
+    let e = sillar::host::media::MediaHub::new(cfg, Arc::new(|_| {})).check_start().unwrap_err();
     assert!(e.contains("no arranco") && e.contains("salida 0xC0000142") && e.ends_with("; 2 intentos"), "{e}");
 }
 
@@ -179,7 +179,7 @@ fn closing_a_renderer_does_not_wait_for_its_media_start() {
         start_cpu_limit: Some(Duration::from_secs(3600)),
         ..MediaConfig::default()
     };
-    let hub = rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {}));
+    let hub = sillar::host::media::MediaHub::new(cfg, Arc::new(|_| {}));
     std::thread::scope(|s| {
         let start = s.spawn(|| hub.check_host_start(7));
         let t = Instant::now();
@@ -204,7 +204,7 @@ fn closing_a_renderer_does_not_wait_for_its_media_start() {
 /// manijas.
 #[test]
 fn a_repeated_capture_order_makes_one_ring() {
-    use rsm_protocol::{Bytes, MediaCommand, MediaEvent, MseOp, ToRenderer};
+    use sillar_protocol::{Bytes, MediaCommand, MediaEvent, MseOp, ToRenderer};
     if sandbox::is_sandboxed_child() {
         return;
     }
@@ -213,8 +213,8 @@ fn a_repeated_capture_order_makes_one_ring() {
     let renderer = Arc::new(renderer);
     for (before, after) in [(2, 0), (0, 2), (1, 1)] {
         let cfg = MediaConfig { null_audio: true, launch_args: Some(args("media_child_entry")), ..MediaConfig::default() };
-        let hub = rsmium::host::media::MediaHub::new(cfg, Arc::new(|_| {}));
-        let (ours, theirs) = rsm_sys::ipc::Channel::pair().unwrap();
+        let hub = sillar::host::media::MediaHub::new(cfg, Arc::new(|_| {}));
+        let (ours, theirs) = sillar_sys::ipc::Channel::pair().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let _reader = theirs
             .spawn(move |m| {
@@ -285,7 +285,7 @@ fn fragmented_audio() -> &'static [u8] {
 }
 
 fn make_audio(name: &str) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-medios-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     let mut w = MediaWriter::create_fragmented(&path).unwrap();
@@ -317,7 +317,7 @@ fn make(name: &str, sound: bool) -> Vec<u8> {
 }
 
 fn make_with(name: &str, sound: bool, fragmented: bool) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-medios-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     let mut w = if fragmented { MediaWriter::create_fragmented(&path).unwrap() } else { MediaWriter::create(&path).unwrap() };
@@ -1479,7 +1479,7 @@ fn open_gpu(path: &str, composed: bool) -> Run {
 }
 
 /// `incognito`: el perfil de la pagina (sus formatos, su proceso de GPU y su red).
-fn open_site(path: &str, extensions: bool, incognito: bool, gpu: rsmium::host::gpu::GpuConfig, ready: impl FnOnce(&mut Processes)) -> Run {
+fn open_site(path: &str, extensions: bool, incognito: bool, gpu: sillar::host::gpu::GpuConfig, ready: impl FnOnce(&mut Processes)) -> Run {
     open_host(path, extensions, incognito, gpu, |_| {}, ready)
 }
 
@@ -1487,7 +1487,7 @@ fn open_host(
     path: &str,
     extensions: bool,
     incognito: bool,
-    gpu: rsmium::host::gpu::GpuConfig,
+    gpu: sillar::host::gpu::GpuConfig,
     tune: impl FnOnce(&mut HostConfig),
     ready: impl FnOnce(&mut Processes),
 ) -> Run {
@@ -1681,7 +1681,7 @@ fn near(a: u8, b: i32) -> bool {
 /// dos tomas se ve quien tuvo los procesadores cuando una prueba depende de los turnos que da el
 /// sistema.
 fn cpu_times(r: &Run) -> Vec<(String, Duration)> {
-    use rsm_sys::process::{self as sp, ProcessAccess};
+    use sillar_sys::process::{self as sp, ProcessAccess};
     let child = |pid: u32| sp::Process::open(pid, ProcessAccess::QueryLimited).and_then(|p| sp::cpu_time(std::os::windows::io::AsHandle::as_handle(&p)));
     let mut v =
         vec![("equipo".to_string(), sp::system_busy_time()), ("prueba".into(), sp::current_cpu_time()), ("este hilo".into(), sp::current_thread_cpu_time())];
@@ -2372,7 +2372,7 @@ fn a_media_element_feeds_its_audio_context() {
 
 #[test]
 fn web_audio_plays_through_the_browser_mixer() {
-    use rsmium::host::media::MAX_AUDIO_OUTPUTS_PER_PAGE as CAP;
+    use sillar::host::media::MAX_AUDIO_OUTPUTS_PER_PAGE as CAP;
     let mut r = open("/webaudio");
     r.until("LISTO");
     r.click(500, 300);
@@ -2486,7 +2486,7 @@ fn media_src_applies_to_blob_and_data() {
 
 #[test]
 fn a_chosen_file_is_played_from_disk() {
-    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-blob", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-medios-{}-blob", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("voz.wav");
     // 12 s de silencio a 48 kHz: mas de lo que se entrega de una vez.
@@ -2760,7 +2760,7 @@ fn a_busy_page_does_not_freeze_the_video() {
     // decodificador da pocos fotogramas (en la CI, 46 en 8 s, y 11 miradas), asi que se mira hasta
     // haber visto cambiar la imagen.
     let cpu = cpu_times(&r);
-    let stats = |r: &Run| r.p.media.meters(page).first().map_or([0; rsm_media::shared::STATS], |m| m.stats);
+    let stats = |r: &Run| r.p.media.meters(page).first().map_or([0; sillar_media::shared::STATS], |m| m.stats);
     let stats_before = stats(&r);
     let clicked = Instant::now();
     r.click(160, 90);
@@ -2787,7 +2787,7 @@ fn a_busy_page_does_not_freeze_the_video() {
     }
     let wall = clicked.elapsed();
     let after = cpu_times(&r);
-    // Contadores del bucle del reproductor (ver `rsm_media::shared::STATS`).
+    // Contadores del bucle del reproductor (ver `sillar_media::shared::STATS`).
     let loops: Vec<u32> = stats(&r).iter().zip(stats_before).map(|(a, b)| a.wrapping_sub(b)).collect();
     let report = format!(
         "{looks} miradas en {} ms; CPU en nucleos: {}; reproductor (vueltas, sin esperar, lecturas, fotogramas, y us en leer, entregar, recoger y publicar): {loops:?}",
@@ -2948,7 +2948,7 @@ fn segment(w: u32, h: u32, first: u32) -> (Vec<u8>, Vec<u8>) {
 fn record(w: u32, h: u32, first: u32, par: (u32, u32), fragmented: bool) -> Vec<u8> {
     // Cada grabacion en su carpeta: varias pruebas graban a la vez.
     static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!("rsmium-medios-{}-seg-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!("sillar-medios-{}-seg-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("s.mp4");
     let mut writer = if fragmented { MediaWriter::create_fragmented(&path).unwrap() } else { MediaWriter::create(&path).unwrap() };

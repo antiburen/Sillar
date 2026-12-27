@@ -5,9 +5,9 @@ use super::path::path_joints;
 use super::props::length;
 use super::{MAX_DEPTH, Renderer, State, empty_view_box, fit, view_box};
 use crate::limits::MAX_SVG_ITEMS;
-use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::path::Verb;
-use rsm_gfx::{Path, Point, Rect, Transform};
+use sillar_dom::{Namespace, NodeId};
+use sillar_gfx::path::Verb;
+use sillar_gfx::{Path, Point, Rect, Transform};
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 

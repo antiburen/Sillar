@@ -5,10 +5,10 @@
 use crate::audio::Audio;
 use crate::chunk::Chunk;
 use crate::frame::Frame;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ type Carried = Arc<dyn Any + Send + Sync>;
 
 /// La clase de `v` para el serializador (ver `worker::kind_of`): 4 si se clona y se transfiere
 /// (`VideoFrame`, `AudioData`), 1 si solo se clona (los trozos) y 0 si no es de aqui.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn kind(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
     if crate::peek::<Frame>(cx, rt, v).is_some() || crate::peek::<Audio>(cx, rt, v).is_some() {
         4
@@ -28,7 +28,7 @@ pub fn kind(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
 }
 
 /// Lo que viaja de `v`; `None` si no es de aqui. Con `transferred`, el original queda cerrado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn export(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<Option<Carried>> {
     if let Some(mut f) = crate::peek::<Frame>(cx, rt, v) {
         if f.pixels.is_none() {
@@ -54,7 +54,7 @@ pub fn export(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<Opt
 }
 
 /// El objeto de lo que llega.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn import(cx: &Cx, rt: &mut Runtime, carried: Carried) -> Res<Value> {
     let (name, data) = if let Some(f) = carried.downcast_ref::<Frame>() {
         ("VideoFrame", ObjData::area_new(f.clone()))

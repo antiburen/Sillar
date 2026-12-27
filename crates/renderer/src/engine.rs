@@ -8,15 +8,15 @@
 //! Coordenadas: pixeles fisicos de la pagina (ya incluyen la escala del dispositivo; el zoom
 //! de la pagina lo aplica el motor).
 
-use rsm_engine::Commit;
-use rsm_engine::host::{Clipboard, ClipboardOutcome};
-use rsm_protocol::{
+use sillar_engine::Commit;
+use sillar_engine::host::{Clipboard, ClipboardOutcome};
+use sillar_protocol::{
     CacheMode, ColorScheme, ConsoleLevel, ContextMenuInfo, Credentials, Cursor, Destination, Disposition, DocumentId, EditCommand, FetchPriority, FocusAt,
     InputEvent, LoadState, MediaCommand, MediaCors, MediaEvent, MediaMenuAction, NetErrorCode, PageId, PermissionKind, PlayerId, Rect, RedirectMode,
     ReferrerPolicy, RequestId, RequestMode, ResponseHead, StopFindAction, StorageOp, StorageResult, TabEntry, TabStep,
 };
-use rsm_sys::ipc::Channel;
-use rsm_text::FontDb;
+use sillar_sys::ipc::Channel;
+use sillar_text::FontDb;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -65,26 +65,26 @@ pub struct ScriptContext {
     pub cookies: String,
     pub local: Vec<(String, String)>,
     /// El `sessionStorage` de su pestana y origen, que guarda el navegador; `None`: solo vive aqui.
-    pub session: Option<rsm_protocol::SessionStorageView>,
+    pub session: Option<sillar_protocol::SessionStorageView>,
     pub visited: Vec<String>,
     pub referrer: String,
     pub history_length: u32,
     /// Las entradas del historial que ve el documento.
-    pub history: rsm_protocol::HistoryView,
+    pub history: sillar_protocol::HistoryView,
     pub time_origin_ms: i64,
     /// Tiempos de la peticion del documento.
-    pub navigation: rsm_protocol::ResourceTiming,
+    pub navigation: sillar_protocol::ResourceTiming,
     /// 0 una navegacion, 1 una recarga, 2 por el historial.
     pub navigation_kind: u32,
     /// Redirecciones de su peticion.
     pub redirects: u32,
-    /// Lo que el usuario ya decidio sobre los permisos que ve (ver `rsm_protocol::decisions`).
+    /// Lo que el usuario ya decidio sobre los permisos que ve (ver `sillar_protocol::decisions`).
     pub permissions: u32,
     /// `crossOriginIsolated`, como lo decidio el navegador.
     pub cross_origin_isolated: bool,
-    /// Bits de [`rsm_protocol::frame_features`] que su politica de permisos le concede.
+    /// Bits de [`sillar_protocol::frame_features`] que su politica de permisos le concede.
     pub features: u32,
-    /// Banderas [`rsm_protocol::sandbox`] del documento (atributo, herencia y CSP).
+    /// Banderas [`sillar_protocol::sandbox`] del documento (atributo, herencia y CSP).
     pub sandbox: u32,
     /// Origen y URL base de un `about:blank` que pidio un documento; `None` en los demas.
     pub inherited: Option<(String, String)>,
@@ -124,7 +124,7 @@ pub struct FetchRequest {
     /// Se avisara de lo enviado del cuerpo (ver `ToBrowser::Fetch`).
     pub progress: bool,
     /// Archivos elegidos que van dentro de `body` (ver `ToBrowser::Fetch`).
-    pub files: Vec<rsm_protocol::FileSpan>,
+    pub files: Vec<sillar_protocol::FileSpan>,
 }
 
 impl FetchRequest {
@@ -170,7 +170,7 @@ pub struct NavigationRequest {
     pub opener: bool,
     pub referrer_policy: ReferrerPolicy,
     /// Como [`FetchRequest::files`].
-    pub files: Vec<rsm_protocol::FileSpan>,
+    pub files: Vec<sillar_protocol::FileSpan>,
 }
 
 /// Servicios del proceso renderer para el motor. Todo es asincrono: las respuestas llegan
@@ -178,8 +178,8 @@ pub struct NavigationRequest {
 /// Orden de `BroadcastChannel` o Web Locks para el navegador.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CoordMsg {
-    Broadcast(rsm_protocol::BroadcastOp),
-    Locks(rsm_protocol::LockOp),
+    Broadcast(sillar_protocol::BroadcastOp),
+    Locks(sillar_protocol::LockOp),
     /// Termino el worker.
     Gone,
 }
@@ -225,7 +225,7 @@ pub trait EngineHost {
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>);
     fn set_cursor(&mut self, cursor: Cursor);
     /// El usuario empieza a arrastrar algo del documento.
-    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+    fn start_drag(&mut self, offer: sillar_drag::Offer) {
         let _ = offer;
     }
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
@@ -237,7 +237,7 @@ pub trait EngineHost {
         false
     }
     /// Lo que hay escrito sin enviar en los formularios, si ha cambiado.
-    fn form_state(&mut self, state: &rsm_protocol::FormState) {
+    fn form_state(&mut self, state: &sillar_protocol::FormState) {
         let _ = state;
     }
     fn context_menu(&mut self, info: ContextMenuInfo);
@@ -255,13 +255,13 @@ pub trait EngineHost {
     fn clipboard_write(&mut self, command_id: u32, request: u32, data: Clipboard);
     /// `navigator.clipboard.read` (`image`) y `readText`.
     fn clipboard_read(&mut self, request: u32, image: bool);
-    fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate);
+    fn same_document_navigation(&mut self, update: &sillar_webapi::HistoryUpdate);
     /// Desplazamiento del documento que conviene recordar.
     fn scroll_position(&mut self, x: f32, y: f32) {
         let _ = (x, y);
     }
     /// Lo que la Navigation API pide al historial.
-    fn history_command(&mut self, command: rsm_webapi::HistoryCommand);
+    fn history_command(&mut self, command: sillar_webapi::HistoryCommand);
     fn text_input_state(&mut self, editable: bool, caret: Rect);
     /// Marca una zona para repintar (`None` = toda la pagina).
     fn invalidate(&mut self, rect: Option<Rect>);
@@ -283,10 +283,10 @@ pub trait EngineHost {
     /// Ver `ToBrowser::DocumentBase`.
     fn document_base(&mut self, url: &str);
     /// `postMessage` a otra ventana del arbol de marcos.
-    fn post_message(&mut self, target: rsm_protocol::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>);
+    fn post_message(&mut self, target: sillar_protocol::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>);
     /// Mensaje para un puerto que esta en otra ventana.
     fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>);
-    fn window_op(&mut self, op: rsm_protocol::WindowOp);
+    fn window_op(&mut self, op: sillar_protocol::WindowOp);
     fn port_close(&mut self, port: u64);
     /// Corriente de IndexedDB del documento (`ctx` 0) o de uno de sus workers.
     fn idb(&mut self, ctx: u32, data: Vec<u8>) {
@@ -297,7 +297,7 @@ pub trait EngineHost {
         let _ = (ctx, data);
     }
     /// `new SharedWorker` del documento, ya dentro de los topes del protocolo.
-    fn shared_worker(&mut self, request: rsm_webapi::SharedWorkerRequest) {
+    fn shared_worker(&mut self, request: sillar_webapi::SharedWorkerRequest) {
         let _ = request;
     }
     /// En la pagina oculta de un `SharedWorker`: su hilo termino, o su script no cargo.
@@ -314,19 +314,19 @@ pub trait EngineHost {
         let _ = (ctx, m);
     }
     /// Lo que el documento pide a un dispositivo del equipo.
-    fn device(&mut self, op: rsm_webapi::devices::DeviceOp) {
+    fn device(&mut self, op: sillar_webapi::devices::DeviceOp) {
         let _ = op;
     }
     /// Lo que el documento hace con su decodificador de video `decoder`.
-    fn codec(&mut self, decoder: u32, op: rsm_webapi::codecs::CodecOp) {
+    fn codec(&mut self, decoder: u32, op: sillar_webapi::codecs::CodecOp) {
         let _ = (decoder, op);
     }
     /// Peticion de claves de acceso del documento.
-    fn credentials(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    fn credentials(&mut self, op: sillar_webapi::credentials::CredentialsOp) {
         let _ = op;
     }
     /// Lo que pide `navigator.mediaDevices`.
-    fn capture(&mut self, op: rsm_webapi::capture::CaptureOp) {
+    fn capture(&mut self, op: sillar_webapi::capture::CaptureOp) {
         let _ = op;
     }
     /// El elemento del marco tiene caja, o dejo de tenerla.
@@ -334,9 +334,9 @@ pub trait EngineHost {
     /// Lo que el documento necesita saber de como se muestra, o nada.
     fn visibility_wanted(&mut self, wanted: u8);
     /// Lo que se sabe del marco `frame`, por el que se pregunto.
-    fn frame_sight(&mut self, frame: u32, given: Option<rsm_protocol::Rect>, place: Option<rsm_protocol::Place>);
+    fn frame_sight(&mut self, frame: u32, given: Option<sillar_protocol::Rect>, place: Option<sillar_protocol::Place>);
     /// Navegacion de otra ventana, por referencia o por nombre.
-    fn navigate_frame(&mut self, window: Option<rsm_protocol::WindowRef>, name: &str, req: NavigationRequest);
+    fn navigate_frame(&mut self, window: Option<sillar_protocol::WindowRef>, name: &str, req: NavigationRequest);
     /// `csp_src`: listas de `media-src` para las redirecciones. `blob`: el tipo y los bytes, si
     /// `url` es de un `Blob`.
     #[allow(clippy::too_many_arguments)]
@@ -347,32 +347,32 @@ pub trait EngineHost {
         cors: MediaCors,
         mime: &str,
         csp_src: Vec<Vec<String>>,
-        blob: Option<(String, rsm_webapi::BlobBytes)>,
+        blob: Option<(String, sillar_webapi::BlobBytes)>,
         audio: bool,
     );
     fn media_command(&mut self, player: PlayerId, command: MediaCommand);
     fn media_close(&mut self, player: PlayerId);
     /// Cambio lo que los controles de multimedia del sistema ensenan de este documento.
-    fn media_panel(&mut self, panel: Option<rsm_protocol::MediaPanelInfo>);
+    fn media_panel(&mut self, panel: Option<sillar_protocol::MediaPanelInfo>);
     /// Reproductor de un `MediaSource` de la pagina, y lo que este le pasa.
     fn media_open_mse(&mut self, player: PlayerId);
     /// Salida de un `AudioContext`, como reproductor `player`.
     fn audio_open(&mut self, player: PlayerId, sample_rate: u32);
-    fn media_mse(&mut self, player: PlayerId, op: rsm_protocol::MseOp);
+    fn media_mse(&mut self, player: PlayerId, op: sillar_protocol::MseOp);
     /// El documento pide la pantalla completa (`on`; `id` espera respuesta) o la deja.
     fn fullscreen(&mut self, id: u32, on: bool);
     /// El documento pide bloquear el puntero o soltarlo.
     fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool);
     /// El documento pide algo de la ventana flotante para su reproductor `player`.
-    fn picture_in_picture(&mut self, player: PlayerId, ask: rsm_protocol::PipAsk, width: u32, height: u32);
+    fn picture_in_picture(&mut self, player: PlayerId, ask: sillar_protocol::PipAsk, width: u32, height: u32);
     /// El documento saco de la pantalla completa el elemento de su marco `frame`.
     fn frame_fullscreen_exit(&mut self, frame: u32);
     /// El foco paso a un campo rellenable (o salio, con `None`).
-    fn autofill_focus(&mut self, field: Option<rsm_protocol::autofill::AutofillField>) {
+    fn autofill_focus(&mut self, field: Option<sillar_protocol::autofill::AutofillField>) {
         let _ = field;
     }
     /// Se va a enviar un formulario con contrasena.
-    fn form_submitted(&mut self, form: rsm_protocol::autofill::SubmittedForm) {
+    fn form_submitted(&mut self, form: sillar_protocol::autofill::SubmittedForm) {
         let _ = form;
     }
 }
@@ -383,11 +383,11 @@ pub struct FrameNavigation {
     pub url: String,
     pub srcdoc: Option<String>,
     pub name: String,
-    /// Bits de [`rsm_protocol::sandbox`].
+    /// Bits de [`sillar_protocol::sandbox`].
     pub sandbox: u32,
     pub referrer_policy: ReferrerPolicy,
     pub replace: bool,
-    pub look: rsm_protocol::FrameLook,
+    pub look: sillar_protocol::FrameLook,
     /// Atributos `allow` y `allowfullscreen` del elemento.
     pub allow: String,
     pub allowfullscreen: bool,
@@ -407,9 +407,9 @@ pub struct FrameContext {
     pub base: String,
     pub name: String,
     pub cookies_blocked: bool,
-    pub look: rsm_protocol::FrameLook,
-    /// Que marco es (ver [`rsm_engine::host::FrameLink`]).
-    pub link: Option<rsm_engine::host::FrameLink>,
+    pub look: sillar_protocol::FrameLook,
+    /// Que marco es (ver [`sillar_engine::host::FrameLink`]).
+    pub link: Option<sillar_engine::host::FrameLink>,
 }
 
 /// Motor de una pagina. Los metodos por defecto no hacen nada.
@@ -420,42 +420,42 @@ pub trait PageEngine {
     /// documento que se va.
     fn unload_document(&mut self, host: &mut dyn EngineHost) {}
     /// Pone el documento actual en un agente, como el de `page`, y entrega su runtime (ver
-    /// `rsm_engine::Page::share`).
-    fn share(&mut self, page: PageId) -> Option<rsm_webapi::Agent> {
+    /// `sillar_engine::Page::share`).
+    fn share(&mut self, page: PageId) -> Option<sillar_webapi::Agent> {
         None
     }
     /// Se queda con el runtime del agente mientras se atiende algo de esta pagina.
-    fn lend_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>, page: PageId, order: &rsm_engine::AgentOrder) {}
-    fn return_agent(&mut self, agent: &mut Option<rsm_webapi::Agent>) {}
+    fn lend_agent(&mut self, agent: &mut Option<sillar_webapi::Agent>, page: PageId, order: &sillar_engine::AgentOrder) {}
+    fn return_agent(&mut self, agent: &mut Option<sillar_webapi::Agent>) {}
     /// Deja el documento a su ventana mientras corre otro de su agente.
-    fn lend_peer(&mut self, page: PageId, order: &rsm_engine::AgentOrder) {}
+    fn lend_peer(&mut self, page: PageId, order: &sillar_engine::AgentOrder) {}
     /// Atiende algo que un documento de esta pagina pidio antes de que otro de su agente pidiera lo
-    /// suyo (ver `rsm_engine::AgentOrder`).
-    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: rsm_engine::Emitted) {}
+    /// suyo (ver `sillar_engine::AgentOrder`).
+    fn serve_emitted(&mut self, host: &mut dyn EngineHost, emitted: sillar_engine::Emitted) {}
     /// Lo recupera y dice cuando hay que atender lo que ese codigo le dejo pedido.
     fn return_peer(&mut self, host: &mut dyn EngineHost, now: Instant) -> Option<Instant> {
         None
     }
     fn load_document(&mut self, host: &mut dyn EngineHost, doc: DocumentId, response: &ResponseHead, secure_context: bool);
-    /// Ver `rsm_engine::Page::take_popup`.
+    /// Ver `sillar_engine::Page::take_popup`.
     fn take_popup(
         &mut self,
-        agent: &mut rsm_webapi::Agent,
+        agent: &mut sillar_webapi::Agent,
         key: u32,
         page: PageId,
-        services: std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>,
-    ) -> Option<rsm_engine::Popup> {
+        services: std::rc::Rc<std::cell::RefCell<dyn sillar_engine::host::ScriptServices>>,
+    ) -> Option<sillar_engine::Popup> {
         None
     }
     /// Los servicios del documento que carga, para uno que ya existia.
-    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn rsm_engine::host::ScriptServices>>> {
+    fn script_services(&mut self) -> Option<std::rc::Rc<std::cell::RefCell<dyn sillar_engine::host::ScriptServices>>> {
         None
     }
     /// El siguiente `load_document` se queda con este documento en vez de crear uno.
-    fn adopt_popup(&mut self, popup: rsm_engine::Popup) {}
+    fn adopt_popup(&mut self, popup: sillar_engine::Popup) {}
     /// Recoge la basura del heap de sus scripts.
     fn collect_garbage(&mut self) {}
-    /// Bytes en uso de ese heap (ver [`rsm_engine::Page::script_heap_bytes`]).
+    /// Bytes en uso de ese heap (ver [`sillar_engine::Page::script_heap_bytes`]).
     fn script_heap_bytes(&mut self) -> usize {
         0
     }
@@ -472,18 +472,18 @@ pub trait PageEngine {
         &mut self,
         host: &mut dyn EngineHost,
         id: RequestId,
-        timing: Option<&rsm_protocol::ResourceTiming>,
-        body: Option<&rsm_protocol::BodyTiming>,
+        timing: Option<&sillar_protocol::ResourceTiming>,
+        body: Option<&sillar_protocol::BodyTiming>,
     ) {
     }
     /// El navegador no siguio una redireccion de `id` por la CSP; `blocked`: el origen negado.
     fn fetch_blocked(&mut self, host: &mut dyn EngineHost, id: RequestId, blocked: &str) {}
     /// Novedad de un WebSocket del documento actual.
-    fn ws_notice(&mut self, host: &mut dyn EngineHost, socket: u32, notice: rsm_engine::host::WsNotice) {}
+    fn ws_notice(&mut self, host: &mut dyn EngineHost, socket: u32, notice: sillar_engine::host::WsNotice) {}
     fn resize(&mut self, host: &mut dyn EngineHost, width: u32, height: u32, scale: f32);
     fn set_zoom(&mut self, host: &mut dyn EngineHost, zoom: f32) {}
     /// Pantalla y ventana del navegador (ver `ToRenderer::Screen`).
-    fn set_screen(&mut self, host: &mut dyn EngineHost, screen: rsm_webapi::ScreenInfo) {}
+    fn set_screen(&mut self, host: &mut dyn EngineHost, screen: sillar_webapi::ScreenInfo) {}
     fn set_visibility(&mut self, host: &mut dyn EngineHost, visible: bool, background: bool) {}
     /// Cuando vence el temporizador mas cercano de los scripts.
     fn timer_due(&self) -> Option<Instant> {
@@ -503,7 +503,7 @@ pub trait PageEngine {
     }
     fn stop_find(&mut self, host: &mut dyn EngineHost, action: StopFindAction) {}
     /// El documento en hojas de papel, con los graficos de fondo o sin ellos. `None`: no se imprime.
-    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>> {
+    fn print(&mut self, host: &mut dyn EngineHost, backgrounds: bool) -> Option<Result<Vec<sillar_engine::PrintedPage>, sillar_engine::PrintError>> {
         None
     }
     /// `data` es lo que hay en el portapapeles al pegar.
@@ -517,39 +517,40 @@ pub trait PageEngine {
     fn fullscreen_reply(&mut self, host: &mut dyn EngineHost, id: u32, on: bool) {}
     fn pointer_lock_reply(&mut self, host: &mut dyn EngineHost, id: u32, result: u8) {}
     /// Lo elegido en el selector `request`, por lotes (`None`: se cerro sin elegir).
-    fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<rsm_protocol::FileInfo>>, more: bool) {}
-    fn fs_answer(&mut self, host: &mut dyn EngineHost, request: u32, answer: rsm_protocol::FsAnswer) {}
+    fn files_chosen(&mut self, host: &mut dyn EngineHost, request: u32, files: Option<Vec<sillar_protocol::FileInfo>>, more: bool) {}
+    fn fs_answer(&mut self, host: &mut dyn EngineHost, request: u32, answer: sillar_protocol::FsAnswer) {}
     /// El trozo de archivo de la lectura `request`.
     fn file_data(&mut self, host: &mut dyn EngineHost, request: u32, data: Option<Vec<u8>>) {}
     fn media_menu(&mut self, host: &mut dyn EngineHost, action: MediaMenuAction) {}
     /// Lo pulsado en los controles de multimedia del sistema.
-    fn media_button(&mut self, host: &mut dyn EngineHost, button: rsm_protocol::MediaButton, position_ms: u64) {}
+    fn media_button(&mut self, host: &mut dyn EngineHost, button: sillar_protocol::MediaButton, position_ms: u64) {}
     /// Lo que pasa con la ventana flotante del reproductor `player`.
-    fn picture_in_picture(&mut self, host: &mut dyn EngineHost, player: PlayerId, event: rsm_protocol::PipEvent, width: u32, height: u32) {}
+    fn picture_in_picture(&mut self, host: &mut dyn EngineHost, player: PlayerId, event: sillar_protocol::PipEvent, width: u32, height: u32) {}
     /// El elemento del marco `frame` entra o sale de pantalla completa porque su documento lo
     /// pide.
     fn frame_fullscreen(&mut self, host: &mut dyn EngineHost, frame: u32, on: bool) {}
     fn permission_reply(&mut self, host: &mut dyn EngineHost, id: RequestId, granted: Option<bool>) {}
     fn storage_reply(&mut self, host: &mut dyn EngineHost, id: RequestId, result: &StorageResult) {}
-    fn restore_same_document(&mut self, host: &mut dyn EngineHost, url: &str, index: u32, history: rsm_protocol::HistoryView, user: bool, cancelable: bool) {}
+    fn restore_same_document(&mut self, host: &mut dyn EngineHost, url: &str, index: u32, history: sillar_protocol::HistoryView, user: bool, cancelable: bool) {
+    }
     /// El usuario deja el documento desde la interfaz hacia la entrada `key` de su historial.
     fn traversal_leaving(&mut self, host: &mut dyn EngineHost, key: &str) {}
     /// Cuenta ya lo escrito en sus formularios, si algo cambio.
     fn report_forms(&mut self, host: &mut dyn EngineHost) {}
     /// Las entradas del historial cambiaron sin recorrerlas.
-    fn history_listed(&mut self, host: &mut dyn EngineHost, history: rsm_protocol::HistoryView) {}
+    fn history_listed(&mut self, host: &mut dyn EngineHost, history: sillar_protocol::HistoryView) {}
     /// El documento se va a dejar por otro (`pageswap`); `to`, a cual si puede saberlo.
-    fn swap(&mut self, kind: u32, to: Option<rsm_webapi::HistoryEntry>) {}
+    fn swap(&mut self, kind: u32, to: Option<sillar_webapi::HistoryEntry>) {}
     /// [`Self::swap`] en una navegacion que admite transicion entre documentos; lo capturado, si
     /// el documento la pide.
-    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_engine::Captured> {
+    fn swap_with_transition(&mut self, host: &mut dyn EngineHost, kind: u32, to: Option<sillar_webapi::HistoryEntry>) -> Option<sillar_engine::Captured> {
         self.swap(kind, to);
         None
     }
     /// Lo que capturo el documento que este sustituye, o del que se vuelve.
-    fn set_inbound_transition(&mut self, captured: rsm_engine::Captured) {}
+    fn set_inbound_transition(&mut self, captured: sillar_engine::Captured) {}
     /// El documento congelado va a volver: `navigation.activation` pasa a ser esta.
-    fn reveal(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {}
+    fn reveal(&mut self, entry: sillar_webapi::HistoryEntry, from: Option<sillar_webapi::HistoryEntry>) {}
     /// Cache de ida y vuelta: `true` si el documento admite quedarse congelado.
     fn freeze(&mut self, host: &mut dyn EngineHost) -> bool {
         false
@@ -563,7 +564,7 @@ pub trait PageEngine {
     }
     /// Un area de almacenamiento del documento `doc` cambio en el navegador (ver `area`); con `tell`, lo hizo
     /// otro documento y este recibe el evento `storage`.
-    fn storage_changed(&mut self, host: &mut dyn EngineHost, doc: rsm_protocol::DocumentId, change: &rsm_protocol::StorageChange, tell: bool) {}
+    fn storage_changed(&mut self, host: &mut dyn EngineHost, doc: sillar_protocol::DocumentId, change: &sillar_protocol::StorageChange, tell: bool) {}
     /// El navegador va a dejar el documento: `beforeunload`, con plazo. Verdadero si sus oyentes
     /// piden confirmar la salida.
     fn before_unload(&mut self, host: &mut dyn EngineHost) -> bool {
@@ -577,13 +578,13 @@ pub trait PageEngine {
     fn frame_kept(&mut self, host: &mut dyn EngineHost, frame: u32) {}
     /// Los marcos de las ventanas ajenas que el documento puede tocar; llega tras su
     /// `load_document` y cada vez que cambian.
-    fn frame_tree(&mut self, host: &mut dyn EngineHost, tree: rsm_engine::host::FrameTree) {}
+    fn frame_tree(&mut self, host: &mut dyn EngineHost, tree: sillar_engine::host::FrameTree) {}
     /// `postMessage` de otra ventana; el origen lo puso el navegador.
-    fn frame_message(&mut self, host: &mut dyn EngineHost, source: rsm_protocol::WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)]) {}
+    fn frame_message(&mut self, host: &mut dyn EngineHost, source: sillar_protocol::WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)]) {}
     /// Mensaje de otra ventana para un puerto de esta.
     fn port_message(&mut self, host: &mut dyn EngineHost, port: u64, data: &[u8], ports: &[(u64, u64)]) {}
     /// Lo que el navegador dice de la ventana del documento `doc` (puede no haber llegado aun).
-    fn window_state(&mut self, host: &mut dyn EngineHost, doc: DocumentId, state: rsm_protocol::WindowState) {}
+    fn window_state(&mut self, host: &mut dyn EngineHost, doc: DocumentId, state: sillar_protocol::WindowState) {}
     /// Respuestas de IndexedDB para el documento (`ctx` 0) o uno de sus workers.
     fn idb_message(&mut self, host: &mut dyn EngineHost, ctx: u32, data: &[u8]) {}
     /// Respuestas de Cache Storage para el documento (`ctx` 0).
@@ -601,19 +602,19 @@ pub trait PageEngine {
     /// Arranca el hilo de un service worker en el documento (su pagina oculta).
     fn start_service_worker(&mut self, host: &mut dyn EngineHost, url: &str, module: bool, start: &[u8]) {}
     /// Novedad de `BroadcastChannel` o Web Locks para el documento (`ctx` 0) o uno de sus workers.
-    fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: rsm_webapi::CoordEvent) {}
+    fn coord_event(&mut self, host: &mut dyn EngineHost, ctx: u32, ev: sillar_webapi::CoordEvent) {}
     /// Respuesta o novedad de un dispositivo que pidio el documento.
-    fn device_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::devices::DeviceEvent) {}
+    fn device_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::devices::DeviceEvent) {}
     /// Fotograma o novedad de un decodificador de video del documento.
-    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {}
+    fn codec_event(&mut self, host: &mut dyn EngineHost, decoder: u32, ev: sillar_webapi::codecs::CodecEvent) {}
     /// Un paso de un arrastre. Devuelve lo que se contesta, si espera respuesta.
-    fn drag(&mut self, host: &mut dyn EngineHost, tell: rsm_protocol::drag::DragTell) -> Option<rsm_protocol::drag::DragAsk> {
+    fn drag(&mut self, host: &mut dyn EngineHost, tell: sillar_protocol::drag::DragTell) -> Option<sillar_protocol::drag::DragAsk> {
         None
     }
     /// Respuesta a una peticion de claves de acceso del documento.
-    fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::credentials::CredentialsEvent) {}
+    fn credentials_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::credentials::CredentialsEvent) {}
     /// Lista de dispositivos pedida, o `devicechange`.
-    fn capture_event(&mut self, host: &mut dyn EngineHost, ev: rsm_webapi::capture::CaptureEvent) {}
+    fn capture_event(&mut self, host: &mut dyn EngineHost, ev: sillar_webapi::capture::CaptureEvent) {}
     /// Cambio lo decidido sobre los permisos que ve el documento.
     fn permission_states(&mut self, host: &mut dyn EngineHost, permissions: u32) {}
     /// Quien contiene a este marco dejo de mostrarlo, o volvio a hacerlo.
@@ -621,7 +622,7 @@ pub trait PageEngine {
     /// Preguntan (o dejan de preguntar) que se ve del marco `frame`.
     fn watch_frame(&mut self, host: &mut dyn EngineHost, frame: u32, watch: u8) {}
     /// Lo que quien contiene a este marco deja ver de el.
-    fn set_sight(&mut self, host: &mut dyn EngineHost, given: Option<rsm_protocol::Rect>, place: Option<rsm_protocol::Place>) {}
+    fn set_sight(&mut self, host: &mut dyn EngineHost, given: Option<sillar_protocol::Rect>, place: Option<sillar_protocol::Place>) {}
     /// Donde esta el foco de la pestana respecto al documento `doc`. Puede llegar antes que su
     /// `load_document`.
     fn set_frame_focus(&mut self, host: &mut dyn EngineHost, doc: DocumentId, at: &FocusAt) {}
@@ -632,7 +633,7 @@ pub trait PageEngine {
     /// Llega antes del `load_document` del documento `ctx.doc`.
     fn script_context(&mut self, host: &mut dyn EngineHost, ctx: ScriptContext) {}
     /// Fin y tamanos del cuerpo del documento (antes de `document_end`).
-    fn document_timing(&mut self, host: &mut dyn EngineHost, body: &rsm_protocol::BodyTiming) {}
+    fn document_timing(&mut self, host: &mut dyn EngineHost, body: &sillar_protocol::BodyTiming) {}
     fn set_environment(&mut self, host: &mut dyn EngineHost, env: Arc<Environment>) {}
     fn media_event(&mut self, host: &mut dyn EngineHost, player: PlayerId, event: MediaEvent) {}
     /// Formatos de medios que el sistema decodifica de verdad.
@@ -659,7 +660,7 @@ pub trait PageEngine {
         let _ = (host, event);
     }
     /// Rellena el formulario del campo `field` con lo que eligio el usuario en el navegador.
-    fn autofill(&mut self, host: &mut dyn EngineHost, field: u32, values: &[(rsm_protocol::autofill::FieldRole, String)]) {
+    fn autofill(&mut self, host: &mut dyn EngineHost, field: u32, values: &[(sillar_protocol::autofill::FieldRole, String)]) {
         let _ = (host, field, values);
     }
     /// Memoria propia aproximada en bytes (diagnostico).

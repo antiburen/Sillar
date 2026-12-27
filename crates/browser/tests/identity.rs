@@ -7,13 +7,13 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`).
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::identity::{ClientHints, UaVariant, net_client_hints, platform_version, renderer_env};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::identity::{ClientHints, UaVariant, net_client_hints, platform_version, renderer_env};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -96,7 +96,7 @@ fn server() -> (String, Log) {
 /// Carga la pagina con esta identidad y devuelve el titulo final y lo que vio el servidor.
 fn run(ua: Option<UaVariant>, window_chrome: Option<bool>, hints: Option<ClientHints>) -> (String, Vec<(String, String, String)>) {
     let (base, log) = server();
-    let user_agent = ua.map_or_else(rsm_net::default_user_agent, UaVariant::user_agent);
+    let user_agent = ua.map_or_else(sillar_net::default_user_agent, UaVariant::user_agent);
     let client = Client::new(Config { incognito: true, user_agent, client_hints: hints.map(net_client_hints), ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
@@ -162,14 +162,14 @@ fn expected_uad(hints: Option<ClientHints>) -> String {
         "{{{low},\"fullVersionList\":{},\"platformVersion\":\"{}\",\"architecture\":\"x86\",\"bitness\":\"64\",\"uaFullVersion\":\"{}.0.0.0\",\"model\":\"\",\"wow64\":false,\"formFactors\":[\"Desktop\"]}}",
         list(true),
         platform_version(),
-        rsm_net::CHROME_MAJOR
+        sillar_net::CHROME_MAJOR
     );
     format!("{{{low}}}|{high}|[object NavigatorUAData]")
 }
 
 fn check(ua: Option<UaVariant>, window_chrome: Option<bool>, hints: Option<ClientHints>, page_ua: &str, chrome: &str) {
     let (title, seen) = run(ua, window_chrome, hints);
-    let net_ua = ua.map_or_else(rsm_net::default_user_agent, UaVariant::user_agent);
+    let net_ua = ua.map_or_else(sillar_net::default_user_agent, UaVariant::user_agent);
     // Las de baja entropia en todas; la version de la plataforma (alta entropia) solo despues de
     // que la pagina la pidiera con `Accept-CH`: no en su propia navegacion.
     let want_ch = |path: &str| {
@@ -218,9 +218,9 @@ fn window_chrome_is_chromes() {
 /// la red decia 143 y `navigator` 140), y la ventana tiene el `window.chrome` de Chrome.
 #[test]
 fn defaults_are_coherent() {
-    assert_eq!(rsm_net::default_user_agent(), rsm_webapi::USER_AGENT);
-    assert!(rsm_webapi::USER_AGENT.contains(&format!(" Chrome/{}.0.0.0 ", rsm_net::CHROME_MAJOR)));
-    check(None, None, None, rsm_webapi::USER_AGENT, CHROME_JSON);
+    assert_eq!(sillar_net::default_user_agent(), sillar_webapi::USER_AGENT);
+    assert!(sillar_webapi::USER_AGENT.contains(&format!(" Chrome/{}.0.0.0 ", sillar_net::CHROME_MAJOR)));
+    check(None, None, None, sillar_webapi::USER_AGENT, CHROME_JSON);
 }
 
 /// `--client-hints`: las cabeceras de baja entropia en cada peticion y `navigator.userAgentData`

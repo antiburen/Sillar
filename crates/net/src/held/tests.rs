@@ -4,14 +4,14 @@ use super::*;
 use crate::cookies::{CookieContext, CookieJar, SameSiteContext, SiteRule};
 use crate::hsts::HstsStore;
 use crate::{Client, Config};
-use rsm_url::{Site, Url};
+use sillar_url::{Site, Url};
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 
 const E: &[u8] = b"prueba-retenidas";
 
 fn folder(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rsm-net-retenidas-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-net-retenidas-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

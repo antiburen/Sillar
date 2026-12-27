@@ -1,5 +1,5 @@
 [package]
-name = "rsm-css-syntax"
+name = "sillar-css-syntax"
 description = "Tokenizador y analizador basico de CSS, con sus limites"
 version.workspace = true
 edition.workspace = true

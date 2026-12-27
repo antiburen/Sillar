@@ -1,5 +1,5 @@
 [package]
-name = "rsm-mediaproc"
+name = "sillar-mediaproc"
 description = "Proceso de medios aislado: decodificadores del sistema sobre datos hostiles"
 version.workspace = true
 edition.workspace = true
@@ -7,16 +7,16 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-media.workspace = true
+sillar-sys.workspace = true
+sillar-media.workspace = true
 # VP9 por software para lo que el hardware no decodifica (Media Source Extensions).
-rsm-codecs.workspace = true
-rsm-opus.workspace = true
-rsm-vp8.workspace = true
-rsm-protocol.workspace = true
+sillar-codecs.workspace = true
+sillar-opus.workspace = true
+sillar-vp8.workspace = true
+sillar-protocol.workspace = true
 
 [dev-dependencies]
-rsm-sys-gpu.workspace = true
+sillar-sys-gpu.workspace = true
 
 [lints]
 workspace = true

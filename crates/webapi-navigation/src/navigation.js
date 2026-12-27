@@ -1,4 +1,4 @@
-// Navigation API sobre el historial que lleva el nucleo (`rsm_webapi_core::history`). Se evalua
+// Navigation API sobre el historial que lleva el nucleo (`sillar_webapi_core::history`). Se evalua
 // al primer uso de `navigation` o de sus interfaces; `N` son las funciones del anfitrion y `W`
 // las primitivas tomadas antes de que corriera la pagina.
 (function (N, W) {

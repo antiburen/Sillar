@@ -1,5 +1,5 @@
 [package]
-name = "rsm-image"
+name = "sillar-image"
 description = "Decodificadores de imagen"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-arch.workspace = true
-rsm-av1.workspace = true
-rsm-codec.workspace = true
-rsm-vp8.workspace = true
+sillar-arch.workspace = true
+sillar-av1.workspace = true
+sillar-codec.workspace = true
+sillar-vp8.workspace = true
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

@@ -4,8 +4,8 @@ use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::events::{self, Tgt};
 use crate::forms;
-use rsm_dom::{Namespace, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime};
+use sillar_dom::{Namespace, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime};
 
 /// `document.activeElement`: el elemento con foco o el cuerpo.
 pub(crate) fn active_element(cx: &Cx, doc: NodeId) -> Option<NodeId> {
@@ -40,7 +40,7 @@ fn focusable(cx: &Cx, n: NodeId) -> bool {
 }
 
 /// Mueve el foco con sus eventos (`blur`, `focusout`, `focus`, `focusin`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) -> Res<()> {
     // Con marcos en blanco el teclado pasa antes de un documento a otro.
     if (crate::areas::areas().focus_moves)(cx, rt, new)? {
@@ -110,7 +110,7 @@ fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, rel
 }
 
 /// `focus` o `blur` de la propia ventana: su documento gana o pierde el foco.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn window_focus_event(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     let (ev, d) = events::new_trusted_event(cx, rt, "FocusEvent", if on { "focus" } else { "blur" }, false, false)?;
     events::with_event(cx, d, |e| e.composed = true);
@@ -123,7 +123,7 @@ pub fn window_focus_event(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
 /// La ventana del sistema se va o vuelve con este documento teniendo el foco: como en Chrome,
 /// pierden el foco el elemento activo y despues la ventana, y lo recuperan al reves.
 /// `activeElement` no cambia.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     if on {
         window_focus_event(cx, rt, true)?;
@@ -167,7 +167,7 @@ fn focus_target(cx: &Cx, n: NodeId, depth: u8) -> Option<NodeId> {
 pub fn focusable_now(cx: &Cx, n: NodeId) -> bool {
     focusable(cx, n)
         && cx.with_host(|h, d| {
-            !h.client_rects(d, n).is_empty() && h.computed_style(d, n, None).is_none_or(|s| s.inherited.visibility == rsm_css::values::Visibility::Visible)
+            !h.client_rects(d, n).is_empty() && h.computed_style(d, n, None).is_none_or(|s| s.inherited.visibility == sillar_css::values::Visibility::Visible)
         })
 }
 
@@ -194,7 +194,7 @@ pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
     Ok(Some(target))
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let prevent = dict_bool(cx, rt, call.arg(0), "preventScroll", false)?;
@@ -212,7 +212,7 @@ pub fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let _ = forms::is_listed;
     UNDEF
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn blur_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = crate::element::this_element(cx, rt, call)?;
     let focused = cx.page.borrow().focused;

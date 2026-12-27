@@ -1,15 +1,15 @@
 //! Consultas puras de formularios (propietario de un control, `select` y `option`, etiquetas,
 //! deshabilitado, filas de una tabla) y el cuerpo `multipart`. El comportamiento (valores,
-//! validez, envio, activacion) esta en `rsm-webapi-forms`, al que el nucleo llama por `areas`.
+//! validez, envio, activacion) esta en `sillar-webapi-forms`, al que el nucleo llama por `areas`.
 
 use crate::cx::{Cx, State};
 use crate::data::BlobData;
 use crate::domcore::{self, get_attr, has_attr};
 use crate::elements::parse_int;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_html::encoding::Encoding;
-use rsm_js::Runtime;
-use rsm_webapi_host::files::{BlobBytes, Piece};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_html::encoding::Encoding;
+use sillar_js::Runtime;
+use sillar_webapi_host::files::{BlobBytes, Piece};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -31,7 +31,7 @@ pub fn is_listed(d: &Document, n: NodeId) -> bool {
 /// [`is_listed`] para `form.elements` y `fieldset.elements`: uno personalizado de formulario no
 /// esta hasta que su mejora acaba.
 pub(crate) fn is_collected(d: &Document, n: NodeId) -> bool {
-    is_listed(d, n) && (!d.is_form_associated(n) || d.custom_state(n) == rsm_dom::CustomState::Custom)
+    is_listed(d, n) && (!d.is_form_associated(n) || d.custom_state(n) == sillar_dom::CustomState::Custom)
 }
 pub fn is_labelable(d: &Document, n: NodeId) -> bool {
     match local(d, n).as_str() {
@@ -89,7 +89,7 @@ pub(crate) fn color_rewritten(cx: &Cx, n: NodeId) {
         (has_attr(&d, n, "alpha"), get_attr(&d, n, "colorspace"))
     };
     if let Some(x) = cx.s.borrow_mut().node_extra.get_mut(&n) {
-        x.value = x.value.take().filter(|_| x.dirty_value).map(|v| rsm_css::Color::well(&v, alpha, colorspace.as_deref()));
+        x.value = x.value.take().filter(|_| x.dirty_value).map(|v| sillar_css::Color::well(&v, alpha, colorspace.as_deref()));
     }
     cx.with_host(|h, d| h.attribute_changed(d, n, "", None));
 }
@@ -144,7 +144,7 @@ pub fn state_changed(cx: &Cx, _rt: &mut Runtime, n: NodeId) {
 
 /// El usuario confirmo un cambio en `n` o intento enviar su formulario: desde ahora cuentan
 /// `:user-valid` y `:user-invalid`, hasta que se restablezca.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_user_validity(cx: &Cx, rt: &mut Runtime, n: NodeId) {
     if !matches!(local(&cx.doc(), n).as_str(), "input" | "textarea" | "select") {
         return;
@@ -157,7 +157,7 @@ pub fn set_user_validity(cx: &Cx, rt: &mut Runtime, n: NodeId) {
 
 /// Por que un control no es valido (`ValidityState`).
 #[derive(Default, Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Validity {
     pub value_missing: bool,
     pub type_mismatch: bool,
@@ -203,7 +203,7 @@ impl Validity {
 
 /// Lo ya averiguado de la validez durante una consulta de selectores, para no repetirlo.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ValiditySeen {
     /// Si cada control mirado no es valido.
     pub controls: HashMap<NodeId, bool>,
@@ -335,7 +335,7 @@ pub fn labels_of(_cx: &Cx, d: &Document, ctrl: NodeId) -> Vec<NodeId> {
 
 // ---- deshabilitado y validez ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_disabled(d: &Document, n: NodeId) -> bool {
     let tag = tag(d, n);
     let name = tag.as_deref().unwrap_or_default();
@@ -372,7 +372,7 @@ pub(crate) fn stops_mouse(d: &Document, n: NodeId) -> bool {
 
 /// Valor de una entrada del conjunto de datos de un formulario.
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Entry {
     Str(String),
     /// Un `Blob` o `File`, con el nombre con el que se envia.
@@ -391,7 +391,7 @@ pub fn entry_str(e: &Entry) -> &str {
 /// Cuerpo `multipart/form-data`, con nombres, nombres de archivo y valores en `enc` (`&#NNNN;` lo
 /// que no cabe) y los bytes de cada archivo tal cual. `None` si pasaria de lo que puede ocupar un
 /// `Blob`: la lista puede repetir uno grande tantas veces como se quiera.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn multipart(entries: &[(String, Entry)], boundary: &str, enc: Encoding) -> Option<BlobBytes> {
     let crlf = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
     let esc = |s: &str| s.replace('\n', "%0A").replace('\r', "%0D").replace('"', "%22");
@@ -400,16 +400,16 @@ pub fn multipart(entries: &[(String, Entry)], boundary: &str, enc: Encoding) -> 
     for (k, v) in entries {
         out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         out.extend_from_slice(b"Content-Disposition: form-data; name=\"");
-        out.extend_from_slice(&rsm_html::encoding::encode(enc, &esc(&crlf(k))));
+        out.extend_from_slice(&sillar_html::encoding::encode(enc, &esc(&crlf(k))));
         match v {
             Entry::Str(s) => {
                 out.extend_from_slice(b"\"\r\n\r\n");
-                out.extend_from_slice(&rsm_html::encoding::encode(enc, &crlf(s)));
+                out.extend_from_slice(&sillar_html::encoding::encode(enc, &crlf(s)));
             }
             Entry::File(b) => {
                 out.extend_from_slice(b"\"; filename=\"");
                 // De una carpeta elegida, con su ruta dentro de ella, como Chrome.
-                out.extend_from_slice(&rsm_html::encoding::encode(enc, &esc(b.path.as_deref().unwrap_or(entry_str(v)))));
+                out.extend_from_slice(&sillar_html::encoding::encode(enc, &esc(b.path.as_deref().unwrap_or(entry_str(v)))));
                 let ty = if b.ty.is_empty() || b.ty.contains(['\r', '\n']) { "application/octet-stream" } else { &b.ty };
                 out.extend_from_slice(format!("\"\r\nContent-Type: {ty}\r\n\r\n").as_bytes());
                 for piece in b.bytes.pieces() {
@@ -441,8 +441,8 @@ pub fn multipart(entries: &[(String, Entry)], boundary: &str, enc: Encoding) -> 
 // ---- img ----
 
 /// Un `<img>`, o un `<image>` de SVG, declara alguna imagen.
-pub fn image_source(d: &rsm_dom::Document, n: NodeId) -> bool {
-    if let Some(e) = d.element(n).filter(|e| e.namespace == rsm_dom::Namespace::Svg) {
+pub fn image_source(d: &sillar_dom::Document, n: NodeId) -> bool {
+    if let Some(e) = d.element(n).filter(|e| e.namespace == sillar_dom::Namespace::Svg) {
         return e.attributes.iter().any(|a| a.name == *"href" && !a.value.is_empty());
     }
     get_attr(d, n, "src").is_some_and(|s| !s.is_empty()) || has_attr(d, n, "srcset")

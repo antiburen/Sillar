@@ -1,10 +1,10 @@
 //! Con que se pinta un desplegable: cajas y textos en px CSS y sus colores, los de una lista, o
-//! los del selector en claro u oscuro. rsm-engine los pasa a la pantalla.
+//! los del selector en claro u oscuro. sillar-engine los pasa a la pantalla.
 
 use super::Shown;
-use rsm_css::values::{FontFamily, GenericFamily, Length, List};
-use rsm_css::{ComputedStyle, PropertyValue};
-use rsm_layout::Rect;
+use sillar_css::values::{FontFamily, GenericFamily, Length, List};
+use sillar_css::{ComputedStyle, PropertyValue};
+use sillar_layout::Rect;
 
 pub type Rgb = (u8, u8, u8);
 

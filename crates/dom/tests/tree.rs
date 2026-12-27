@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use rsm_dom::{Atom, DEP_CLASS, DEP_HREF, DEP_NAME, DEP_OWNER, Document, DomError, Element, MAX_ATOMS, Namespace, NodeData, NodeId, ShadowMode, ShadowRoot};
+use sillar_dom::{Atom, DEP_CLASS, DEP_HREF, DEP_NAME, DEP_OWNER, Document, DomError, Element, MAX_ATOMS, Namespace, NodeData, NodeId, ShadowMode, ShadowRoot};
 
 fn tree() -> (Document, NodeId, [NodeId; 3]) {
     let mut d = Document::new();
@@ -191,17 +191,17 @@ fn element_by_id_follows_every_change() {
     d.set_attr(b, "id", "");
     assert_eq!(d.element_by_id(""), None);
     // Cambios por `element_mut` directo tambien cuentan.
-    d.element_mut(b).unwrap().attributes.push(rsm_dom::Attribute::new("id", "z"));
+    d.element_mut(b).unwrap().attributes.push(sillar_dom::Attribute::new("id", "z"));
     assert_eq!(d.element_by_id("z"), None, "el id vacio va primero y es el que vale");
     d.element_mut(b).unwrap().attributes.retain(|a| a.name != *"id");
-    d.element_mut(b).unwrap().attributes.push(rsm_dom::Attribute::new("id", "z"));
+    d.element_mut(b).unwrap().attributes.push(sillar_dom::Attribute::new("id", "z"));
     assert_eq!(d.element_by_id("z"), Some(b));
     // Liberado, deja de estar aunque su hueco se reutilice con otro id.
     d.free_subtree(wrap);
     assert_eq!(d.element_by_id("z"), None);
     let e = d.create(NodeData::Element({
         let mut e = Element::new(Namespace::Html, "p");
-        e.attributes.push(rsm_dom::Attribute::new("id", "z"));
+        e.attributes.push(sillar_dom::Attribute::new("id", "z"));
         e
     }));
     assert_eq!(d.element_by_id("z"), None, "separado");

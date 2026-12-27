@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -12,7 +12,7 @@ use std::rc::Rc;
 fn load(html: &str, files: &[(&str, &str)], order: &[&str], csp: &[&str]) -> (Window, Rc<Shared>) {
     let shared = Rc::new(Shared::default());
     let files: HashMap<String, String> = files.iter().map(|(k, v)| (format!("https://example.test/{k}"), v.to_string())).collect();
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str(html);
     parser.finish();
     let opts = WindowOptions { url: "https://example.test/".into(), csp: csp.iter().map(|s| s.to_string()).collect(), ..Default::default() };
@@ -44,7 +44,7 @@ fn load(html: &str, files: &[(&str, &str)], order: &[&str], csp: &[&str]) -> (Wi
     loop {
         let ev = w.parser().unwrap().run();
         match ev {
-            rsm_html::ParseEvent::Script(n) => {
+            sillar_html::ParseEvent::Script(n) => {
                 if w.parser_script(n) == ScriptOutcome::Blocking {
                     // Responde solo a la ultima peticion (la bloqueante).
                     let last = shared.fetches.borrow().len();
@@ -57,7 +57,7 @@ fn load(html: &str, files: &[(&str, &str)], order: &[&str], csp: &[&str]) -> (Wi
                 }
                 w.parser().unwrap().script_finished();
             }
-            rsm_html::ParseEvent::Done => break,
+            sillar_html::ParseEvent::Done => break,
             _ => {}
         }
     }
@@ -430,7 +430,7 @@ fn un_meta_de_csp_puesto_por_un_script_rige_desde_ese_momento() {
 }
 
 /// Donde esta, segun su pila, la primera linea de la pila guardada en `name`.
-fn at(w: &mut rsm_webapi::Window, name: &str) -> String {
+fn at(w: &mut sillar_webapi::Window, name: &str) -> String {
     js(w, &format!("{name}.split('\\n')[1].trim()"))
 }
 

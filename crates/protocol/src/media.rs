@@ -51,7 +51,7 @@ wire_enum! {
     pub enum ToMedia {
         /// Pide la lista de formatos que este proceso decodifica de verdad.
         Probe = 1 {},
-        /// Abre un reproductor. `container`: ver `rsm_media::mime::Container`. `length` < 0:
+        /// Abre un reproductor. `container`: ver `sillar_media::mime::Container`. `length` < 0:
         /// desconocida. `control` y `audio`: memoria compartida valida en este proceso. `gpu`: el
         /// video H.264 se decodifica en el proceso de GPU (mensajes `Gpu*`).
         Open = 2 { player: PlayerId, container: u8, length: i64, seekable: bool, control: u64, audio: u64, audio_len: u64, gpu: bool },

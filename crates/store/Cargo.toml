@@ -1,5 +1,5 @@
 [package]
-name = "rsm-store"
+name = "sillar-store"
 description = "Lo comun de los almacenes del perfil: sellado, borrados pendientes y formato de listas"
 version.workspace = true
 edition.workspace = true

@@ -10,13 +10,13 @@ use crate::forms::{self, Forms, Kind};
 use crate::paint::{Painter, draw_run};
 use crate::util;
 use crate::view::View;
-use rsm_css::values::{Appearance, AutoColor, BorderStyle as CssBorder, LineHeight, Overflow, TextWrapMode};
-use rsm_css::{ComputedStyle, PseudoElement};
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{BorderSide, BorderStyle, Color, FillRule, Path, Point, Radii, Rect, Stroke};
-use rsm_layout::{NaturalSize, Rect as LRect, WrappedHeight};
-use rsm_text::unicode::segment::grapheme_boundaries;
-use rsm_text::{TextShaper, TextStyle};
+use sillar_css::values::{Appearance, AutoColor, BorderStyle as CssBorder, LineHeight, Overflow, TextWrapMode};
+use sillar_css::{ComputedStyle, PseudoElement};
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{BorderSide, BorderStyle, Color, FillRule, Path, Point, Radii, Rect, Stroke};
+use sillar_layout::{NaturalSize, Rect as LRect, WrappedHeight};
+use sillar_text::unicode::segment::grapheme_boundaries;
+use sillar_text::{TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -27,14 +27,14 @@ const TRACK: Color = Color::rgb(241, 241, 241);
 const THUMB: Color = Color::rgb(193, 193, 193);
 /// Ancho de la barra de un area de texto cuyo contenido desborda.
 const BAR: f32 = 15.0;
-use rsm_strings::{FILE_BUTTON, FILE_NONE, FILES_BUTTON};
+use sillar_strings::{FILE_BUTTON, FILE_NONE, FILES_BUTTON};
 
 pub(crate) fn selection_color(focused: bool) -> Color {
     if focused { Color::rgba(0, 120, 215, 90) } else { Color::rgba(128, 128, 128, 80) }
 }
 
 fn style_of(st: &ComputedStyle) -> TextStyle {
-    rsm_layout::text_style(&st.font, None)
+    sillar_layout::text_style(&st.font, None)
 }
 
 /// Ancho medio de caracter como lo calcula Chrome en Windows: lo que avanza la `x`, redondeado a
@@ -42,7 +42,7 @@ fn style_of(st: &ComputedStyle) -> TextStyle {
 fn average_width(shaper: &TextShaper, st: &ComputedStyle) -> f32 {
     let style = style_of(st);
     let x = shaper.measure("x", &style);
-    let hinted = shaper.primary_face(&style).and_then(|f| shaper.db.load(f)).is_some_and(|f| f.table(rsm_text::Tag(*b"hdmx")).is_some());
+    let hinted = shaper.primary_face(&style).and_then(|f| shaper.db.load(f)).is_some_and(|f| f.table(sillar_text::Tag(*b"hdmx")).is_some());
     if hinted { x.round() } else { x }.max(1.0)
 }
 
@@ -119,7 +119,7 @@ pub(crate) fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper
             let style = style_of(st);
             let avg = average_width(shaper, st);
             let widest = shaper.primary_face(&style).and_then(|f| shaper.db.load(f)).and_then(|f| {
-                let head = f.table(rsm_text::Tag(*b"head"))?;
+                let head = f.table(sillar_text::Tag(*b"head"))?;
                 let at = |o: usize| Some(f32::from(i16::from_be_bytes([*head.get(o)?, *head.get(o + 1)?])));
                 Some((at(40)? - at(36)?) * style.size / f32::from(f.units_per_em().max(1)))
             });
@@ -502,7 +502,7 @@ pub(crate) fn paint_box(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedSty
             && q.border_top_width.0 == 2.0
             && q.border_top_left_radius.x.is_zero()
             && st.effects.box_shadow.is_empty()
-            && st.background.background_image.iter().all(|i| *i == rsm_css::values::Image::None);
+            && st.background.background_image.iter().all(|i| *i == sillar_css::values::Image::None);
         if !native {
             return false;
         }
@@ -559,7 +559,7 @@ pub(crate) fn paint_box(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedSty
             p.rec.rounded_rect(bar, Radii::uniform(bar.h / 2.0), dim(Color::rgb(239, 239, 239)));
             p.rec.border(bar, Radii::uniform(bar.h / 2.0), [BorderSide { width: px, color: dim(Color::rgb(178, 178, 178)), style: BorderStyle::Solid }; 4]);
             // Las marcas de su `<datalist>`, donde queda el centro del tirador en ese valor.
-            for k in rsm_editing::suggest::marks(p.doc, n) {
+            for k in sillar_editing::suggest::marks(p.doc, n) {
                 let x = r.x + th / 2.0 + (r.w - th) * k;
                 p.rec.rect(Rect::new(x.round(), bar.bottom() + px, px, 3.0 * p.s), dim(EDGE));
             }
@@ -609,14 +609,14 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
         Kind::Text | Kind::Password | Kind::Area => {
             paint_field(p, n, st, rect, color);
             // La flecha de las sugerencias, con el raton encima o el foco.
-            if kind == Kind::Text && (p.v.ui.focus == Some(n) || p.v.ui.hover.contains(&n)) && rsm_editing::suggest::offers(doc, n) {
+            if kind == Kind::Text && (p.v.ui.focus == Some(n) || p.v.ui.hover.contains(&n)) && sillar_editing::suggest::offers(doc, n) {
                 arrow(p, rect, color);
             }
         }
         Kind::Moment(_) => crate::moments::paint(p, n, st, rect, color),
         Kind::Color => {
             let value = p.v.shared.forms.borrow().value(doc, n);
-            let c = rsm_css::Color::parse_detached(&value).map_or(Color::BLACK, |c| util::color(c.resolve(rsm_css::AbsColor::BLACK)));
+            let c = sillar_css::Color::parse_detached(&value).map_or(Color::BLACK, |c| util::color(c.resolve(sillar_css::AbsColor::BLACK)));
             let r = p.snap(rect);
             p.rec.rect(r, c);
             p.rec.border(r, Radii::default(), [BorderSide { width: 1.0, color: EDGE, style: BorderStyle::Solid }; 4]);
@@ -886,15 +886,15 @@ fn paint_edit_caret(p: &mut Painter) {
     if !s.focus.valid(doc) {
         return;
     }
-    let Some(c) = rsm_editing::caret::caret_rect(doc, &v.layout, s.focus) else { return };
+    let Some(c) = sillar_editing::caret::caret_rect(doc, &v.layout, s.focus) else { return };
     let element = if doc.element(s.focus.node).is_some() { Some(s.focus.node) } else { doc.get(s.focus.node).and_then(|n| n.parent()) };
     let Some(element) = element else { return };
     let Some(st) = v.styles.style(element) else { return };
     let mut fixed = false;
     for a in std::iter::successors(Some(element), |a| doc.flat_parent(*a)).take(256) {
         let Some(s) = v.styles.style(a) else { continue };
-        fixed |= s.layout.position == rsm_css::values::Position::Fixed;
-        let clips = s.layout.overflow_x != rsm_css::values::Overflow::Visible && doc.document_element() != Some(a);
+        fixed |= s.layout.position == sillar_css::values::Position::Fixed;
+        let clips = s.layout.overflow_x != sillar_css::values::Overflow::Visible && doc.document_element() != Some(a);
         if clips
             && doc.element(a).is_some_and(|e| !e.is_html("body"))
             && v.layout.bounding_client_rect(a).is_some_and(|b| c.y + c.h <= b.y || c.y >= b.bottom() || c.x < b.x || c.x > b.right())
@@ -904,7 +904,7 @@ fn paint_edit_caret(p: &mut Painter) {
     }
     let ink = match &st.inherited.caret_color {
         AutoColor::Color(k) => util::color(st.resolve_color(k)),
-        AutoColor::Auto => util::color(st.resolve_color(&rsm_css::Color::Current)),
+        AutoColor::Auto => util::color(st.resolve_color(&sillar_css::Color::Current)),
     };
     if fixed {
         p.rec.push_space(Space::Fixed);
@@ -929,7 +929,7 @@ pub(crate) fn paint_overlays(p: &mut Painter) {
         && let Some(st) = doc.document_element().and_then(|e| v.styles.style(e))
     {
         let mut st = (*st).clone();
-        st.set(rsm_css::PropertyValue::font_size(rsm_css::values::Length(13.0)));
+        st.set(sillar_css::PropertyValue::font_size(sillar_css::values::Length(13.0)));
         let shaper = v.shared.shaper();
         let (lh, base) = line(&shaper, &st);
         let w = measure(&shaper, &st, text) + 20.0;

@@ -1,23 +1,23 @@
 //! Shadow DOM para los scripts: `attachShadow`, `ShadowRoot`, slots y `slotchange`.
 //!
-//! El arbol, la asignacion de slots y el arbol aplanado viven en `rsm-dom`; aqui
+//! El arbol, la asignacion de slots y el arbol aplanado viven en `sillar-dom`; aqui
 //! solo estan las API y los eventos.
 
 use crate::cx::{Cx, Res};
-use rsm_dom::NodeId;
-use rsm_js::Runtime;
+use sillar_dom::NodeId;
+use sillar_js::Runtime;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Slots pendientes de `slotchange` y hojas construidas por los scripts.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ShadowState {
     pending: Cell<bool>,
     queue: RefCell<Vec<NodeId>>,
     /// Hojas de `new CSSStyleSheet()`, por id (con [`CONSTRUCTED`]).
-    sheets: RefCell<HashMap<u64, Rc<rsm_css::StyleSheet>>>,
+    sheets: RefCell<HashMap<u64, Rc<sillar_css::StyleSheet>>>,
     next_sheet: Cell<u64>,
     /// Raiz (documento o raiz de sombra) -> ids de sus hojas adoptadas.
     adopted: RefCell<HashMap<NodeId, Vec<u64>>>,
@@ -80,7 +80,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) {
     let c2 = cx.clone();
     let f = rt.new_function("", 0, move |rt, _| {
         flush(&c2, rt)?;
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     cx.set_misc(rt, "slotFlush", f);
 }
@@ -221,7 +221,7 @@ fn shadow_including_inclusive_ancestor(d: &Document, a: NodeId, b: NodeId) -> bo
 }
 
 /// "retarget": `a` visto desde `b`.
-#[doc(hidden)] // para rsm-webapi-fullscreen
+#[doc(hidden)] // para sillar-webapi-fullscreen
 pub fn retarget(d: &Document, mut a: NodeId, b: NodeId) -> NodeId {
     for _ in 0..1024 {
         let r = d.root_of(a);
@@ -281,8 +281,8 @@ pub(crate) fn visible_path<T: Copy>(seen: &[Seen], at: usize, items: &[T]) -> Ve
 use crate::bind::*;
 use crate::cx::UNDEF;
 use crate::exc::dom_err;
-use rsm_dom::{Document, NodeData, ShadowMode, ShadowRoot};
-use rsm_js::{CallInfo, HostResult, Value};
+use sillar_dom::{Document, NodeData, ShadowMode, ShadowRoot};
+use sillar_js::{CallInfo, HostResult, Value};
 
 fn attach_shadow(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let el = crate::element::this_element(cx, rt, c)?;
@@ -310,7 +310,7 @@ fn attach_shadow(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let serializable = dict_bool(cx, rt, init, "serializable", false)?;
     let ok = {
         let d = cx.doc();
-        d.element(el).is_some_and(|e| rsm_dom::can_host_shadow(e.namespace, &e.name.as_str()))
+        d.element(el).is_some_and(|e| sillar_dom::can_host_shadow(e.namespace, &e.name.as_str()))
     };
     if !ok {
         return Err(dom_err(cx, rt, "NotSupportedError", "This element does not support attachShadow"));
@@ -516,7 +516,7 @@ return (proto, name, get, set) => defProp(proto, name, { __proto__: null, get, s
 
 /// Miembros de `Element` y `Text` del Shadow DOM.
 pub(crate) fn install_members(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let def = rt.eval_internal(HELPERS, "rsm:shadow").map_err(|e| cx.jerr(e))?;
+    let def = rt.eval_internal(HELPERS, "sillar:shadow").map_err(|e| cx.jerr(e))?;
     let ep = rt.class_prototype(cx.c().get("Element"));
     let c1 = cx.clone();
     let f = rt.new_function("attachShadow", 1, move |rt, call| attach_shadow(&c1, rt, call));
@@ -582,16 +582,16 @@ impl ShadowState {
 }
 
 /// Hoja por id: las construidas las guarda este modulo; el resto, el integrador.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn style_sheet(cx: &Cx, id: u64) -> Option<Rc<rsm_css::StyleSheet>> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn style_sheet(cx: &Cx, id: u64) -> Option<Rc<sillar_css::StyleSheet>> {
     if id & CONSTRUCTED != 0 {
         return cx.sh.sheets.borrow().get(&id).cloned();
     }
     cx.host().style_sheet(id)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
-pub fn modify_style_sheet(cx: &Cx, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn modify_style_sheet(cx: &Cx, id: u64, f: &mut dyn FnMut(&mut sillar_css::StyleSheet)) -> bool {
     if id & CONSTRUCTED == 0 {
         return cx.host().modify_style_sheet(id, f);
     }
@@ -626,8 +626,8 @@ fn publish(cx: &Cx, root: NodeId) {
 }
 
 /// Guarda una hoja nueva de `new CSSStyleSheet()` y devuelve su id (con [`CONSTRUCTED`]).
-#[doc(hidden)] // interno de rsm-webapi
-pub fn add_constructed_sheet(cx: &Cx, rt: &mut Runtime, sheet: rsm_css::StyleSheet) -> Res<u64> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn add_constructed_sheet(cx: &Cx, rt: &mut Runtime, sheet: sillar_css::StyleSheet) -> Res<u64> {
     if cx.sh.sheets.borrow().len() >= MAX_CONSTRUCTED_SHEETS {
         crate::cx::Cx::collect(cx, rt);
         if cx.sh.sheets.borrow().len() >= MAX_CONSTRUCTED_SHEETS {
@@ -750,7 +750,7 @@ return {
 
 /// `adoptedStyleSheets` en `Document` y `ShadowRoot`.
 pub(crate) fn install_adopted(cx: &Rc<Cx>, rt: &mut Runtime, def: Value) -> Res<()> {
-    let h = rt.eval_internal(ARRAY_HELPERS, "rsm:adopted").map_err(|e| cx.jerr(e))?;
+    let h = rt.eval_internal(ARRAY_HELPERS, "sillar:adopted").map_err(|e| cx.jerr(e))?;
     let make = get(cx, rt, h, "make")?;
     let reset = get(cx, rt, h, "reset")?;
     cx.set_misc(rt, "observableArray", make);

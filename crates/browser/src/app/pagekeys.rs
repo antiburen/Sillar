@@ -5,8 +5,8 @@
 use crate::app::App;
 use crate::app::cmd::{self, Cmd};
 use crate::chrome::window::{BrowserWindow, Focus};
-use rsm_protocol::{InputEvent, PageId};
-use rsm_sys::window::{EventLoop, KeyEvent, WindowEvent, vk};
+use sillar_protocol::{InputEvent, PageId};
+use sillar_sys::window::{EventLoop, KeyEvent, WindowEvent, vk};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 

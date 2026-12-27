@@ -1,7 +1,7 @@
 //! Datos de trazado (`d`), listas de puntos y transformaciones de SVG.
 
-use rsm_css::values::PathData;
-use rsm_gfx::{Path, Transform};
+use sillar_css::values::PathData;
+use sillar_gfx::{Path, Transform};
 
 /// Puntos maximos de un trazado.
 const MAX_POINTS: usize = 1 << 20;

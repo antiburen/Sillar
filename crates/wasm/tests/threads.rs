@@ -15,7 +15,7 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
-use rsm_wasm::{Extern, Host, MemoryBudget, SharedMemory, Store, Trap, TrapKind, Val};
+use sillar_wasm::{Extern, Host, MemoryBudget, SharedMemory, Store, Trap, TrapKind, Val};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -82,7 +82,7 @@ const WORKER: &str = r#"(module
 fn worker(mem: Arc<SharedMemory>) -> (Store, u32) {
     let mut s = Store::new();
     let m = s.adopt_shared_memory(mem, false);
-    let cm = rsm_wasm::compile(&wasm(WORKER)).expect("compila");
+    let cm = sillar_wasm::compile(&wasm(WORKER)).expect("compila");
     let i = s.instantiate(&cm, &[Extern::Memory(m)], &mut TestHost::new()).expect("instancia");
     (s, i)
 }
@@ -423,7 +423,7 @@ fn atomics_agree_on_unshared_and_shared_memory() {
     let run = |mem: &str| {
         let mut s = Store::new();
         let h = &mut TestHost::new();
-        let cm = rsm_wasm::compile(&wasm(&format!("(module {mem} {body}"))).expect("compila");
+        let cm = sillar_wasm::compile(&wasm(&format!("(module {mem} {body}"))).expect("compila");
         let i = s.instantiate(&cm, &[], h).expect("instancia");
         let mut out = Vec::new();
         for seed in [1i64, -7, 0x1234_5678_9abc, i64::MIN] {
@@ -443,10 +443,10 @@ fn atomics_agree_on_unshared_and_shared_memory() {
 fn shared_and_unshared_memories_do_not_link_to_each_other() {
     let mut s = Store::new();
     let plain = s.alloc_memory(1, Some(4), false, false).unwrap();
-    let cm = rsm_wasm::compile(&wasm(WORKER)).unwrap();
+    let cm = sillar_wasm::compile(&wasm(WORKER)).unwrap();
     assert!(s.instantiate(&cm, &[Extern::Memory(plain)], &mut TestHost::new()).is_err());
     let shared = s.alloc_memory(1, Some(4), false, true).unwrap();
-    let cm2 = rsm_wasm::compile(&wasm(r#"(module (import "env" "mem" (memory 1 4)))"#)).unwrap();
+    let cm2 = sillar_wasm::compile(&wasm(r#"(module (import "env" "mem" (memory 1 4)))"#)).unwrap();
     assert!(s.instantiate(&cm2, &[Extern::Memory(shared)], &mut TestHost::new()).is_err());
     assert!(s.instantiate(&cm, &[Extern::Memory(shared)], &mut TestHost::new()).is_ok());
 }

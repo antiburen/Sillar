@@ -8,8 +8,8 @@ use crate::events::{self, Tgt};
 use crate::exc::dom_err;
 use crate::limits::*;
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value, ValueType};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value, ValueType};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::rc::Rc;
@@ -69,7 +69,7 @@ fn turn(after_task: bool) -> Turn {
 
 /// Acabo una tarea: lo que dejo para su final ya esta listo, por delante de lo que se encole a
 /// partir de ahora.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn task_ended() {
     BATCH.with(|c| c.set(c.get() + 1));
 }
@@ -81,7 +81,7 @@ pub fn task_serial() -> u64 {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct LoopState {
     pub live_ranges: Vec<u64>,
     pub iterators: Vec<u64>,
@@ -145,7 +145,7 @@ impl LoopState {
     }
 
     /// Temporizador que llama a `cb` en `due` (con `due` igual a `now`, a su turno ya).
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn add_timer(&mut self, now: f64, due: f64, interval: Option<f64>, nesting: u32, cb: Rooted, args: Rooted) -> u32 {
         self.next_timer = self.next_timer.wrapping_add(1).max(1);
         let id = self.next_timer;
@@ -233,7 +233,7 @@ impl LoopState {
 }
 
 /// Encola una tarea (se descarta si la cola esta llena).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn queue_task(cx: &Cx, f: TaskFn) {
     let mut p = cx.page.borrow_mut();
     if p.ev.room() {
@@ -295,7 +295,7 @@ fn delivery(port: Rooted, data: Rooted, ports: Vec<Rooted>) -> TaskFn {
 }
 
 /// Encola el disparo de un evento simple.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn queue_fire(cx: &Cx, rt: &mut Runtime, t: Tgt, ty: &str, bubbles: bool, cancelable: bool) -> Res<()> {
     let ty = ty.to_string();
     match t {
@@ -410,7 +410,7 @@ fn call_fn(cx: &Cx, rt: &mut Runtime, f: Value, args: &[Value]) -> HostResult {
 }
 
 /// Proximo instante (reloj del `Host`) en el que hay trabajo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn next_wakeup(cx: &Cx) -> Option<f64> {
     let p = cx.page.borrow();
     if p.ev.first_turn().is_some() {
@@ -421,7 +421,7 @@ pub fn next_wakeup(cx: &Cx) -> Option<f64> {
 
 /// El turno de la siguiente tarea lista de esta ventana en `now`, para elegir entre las ventanas
 /// que comparten bucle.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn next_turn(cx: &Cx, now: f64) -> Option<(u64, bool, u64)> {
     let mut p = cx.page.borrow_mut();
     p.ev.ripen(now);
@@ -429,7 +429,7 @@ pub fn next_turn(cx: &Cx, now: f64) -> Option<(u64, bool, u64)> {
 }
 
 /// Saca la siguiente tarea lista (ver el orden entre tareas, arriba).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn take_task(cx: &Cx, now: f64) -> Option<TaskFn> {
     let next = next_turn(cx, now)?;
     let mut p = cx.page.borrow_mut();
@@ -516,7 +516,7 @@ fn cancel_frame(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 /// Ejecuta los callbacks de `requestAnimationFrame` pendientes.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_frames(cx: &Cx, rt: &mut Runtime, now: f64) -> Res<()> {
     // Los eventos de pantalla completa van antes que los callbacks, que incluyen los que pidan.
     let _ = (crate::areas::areas().fullscreen_run_events)(cx, rt);
@@ -577,7 +577,7 @@ fn cancel_idle(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 /// Ejecuta callbacks de reposo hasta `deadline` (o los vencidos si `timed_out`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_idle(cx: &Cx, rt: &mut Runtime, deadline: f64) -> Res<()> {
     let list = std::mem::take(&mut cx.page.borrow_mut().ev.idle);
     let mut rest = Vec::new();
@@ -629,7 +629,7 @@ fn wrap_reporting(cx: &Cx, rt: &mut Runtime, f: Value) -> Value {
 
 // ---- mensajes ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct PortData {
     pub started: bool,
     pub closed: bool,
@@ -656,7 +656,7 @@ pub fn structured_clone(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) ->
 
 /// Igual, para guardar (`history.pushState`, `Notification.data`): sin `SharedArrayBuffer` ni objetos
 /// de WebAssembly.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn structured_clone_for_storage(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
     let f = cx.misc(rt, "clone");
     let prefix = crate::cx::member_prefix(rt);
@@ -665,7 +665,7 @@ pub fn structured_clone_for_storage(cx: &Cx, rt: &mut Runtime, v: Value) -> Host
 }
 
 /// Despacha un evento `message` en `target`, con los puertos transferidos (`event.ports`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn deliver_message_ports(cx: &Cx, rt: &mut Runtime, target: Value, data: Value, origin: &str, source: Value, ports: &[Value]) -> Res<()> {
     deliver_event_ports(cx, rt, target, ("message", data), origin, source, ports)
 }
@@ -782,7 +782,7 @@ fn window_post_message(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
     };
     let origin = cx.page.borrow().origin();
     let exact = if target_origin != "*" && target_origin != "/" {
-        match rsm_url::Url::parse(&target_origin) {
+        match sillar_url::Url::parse(&target_origin) {
             Ok(u) => Some(u.origin()),
             Err(_) => return Err(dom_err(cx, rt, "SyntaxError", &format!("Invalid target origin '{target_origin}' in a call to 'postMessage'."))),
         }
@@ -853,7 +853,7 @@ fn relay(from: &Cx, rt: &mut Runtime, target: crate::host::WindowRef, origin: &s
 
 // ---- AbortSignal ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Algo {
     Listener(u64, u64),
     Dependent(Rooted),
@@ -861,18 +861,18 @@ pub enum Algo {
     /// Como `Callback`, que quien lo puso quita por su numero si se acaba antes.
     Removable(u64, Box<dyn FnOnce(&Cx, &mut Runtime) -> Res<()>>),
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct AbortData {
     pub aborted: bool,
     pub algos: Vec<Algo>,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_signal(cx: &Cx, rt: &Runtime, v: Value) -> bool {
     let cx = &*crate::blank::holder(cx, rt, v);
     cx.obj_data(rt, v).is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(ObjData::Abort(_))))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn signal_aborted(cx: &Cx, rt: &Runtime, v: Value) -> bool {
     let cx = &*crate::blank::holder(cx, rt, v);
     cx.obj_data(rt, v).is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(ObjData::Abort(a)) if a.aborted))
@@ -881,7 +881,7 @@ pub(crate) fn signal_add_listener_removal(cx: &Cx, rt: &mut Runtime, signal: Val
     add_algo(cx, rt, signal, Algo::Listener(key, id));
     Ok(())
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn add_algo(cx: &Cx, rt: &Runtime, signal: Value, a: Algo) {
     let holder = crate::blank::holder(cx, rt, signal);
     // La senal es de otra ventana: al abortar, lo apuntado sigue siendo cosa de esta.
@@ -952,7 +952,7 @@ fn from_here(cx: &Cx, a: Algo) -> Algo {
 }
 
 /// El motivo con el que aborto `signal`, sea de la ventana que sea.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn signal_reason(cx: &Cx, rt: &mut Runtime, signal: Value) -> Res<Value> {
     crate::blank::holder(cx, rt, signal).slot_get(rt, signal, "reason")
 }
@@ -964,7 +964,7 @@ pub fn new_signal(cx: &Cx, rt: &mut Runtime) -> HostResult {
     cx.new_obj(rt, c, ObjData::Abort(Box::new(AbortData { aborted: false, algos: Vec::new() })))
 }
 /// "signal abort".
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn signal_abort(cx: &Cx, rt: &mut Runtime, signal: Value, reason: Value) -> Res<()> {
     // Con su ventana: su evento es de ella.
     crate::blank::holder(cx, rt, signal).enter(rt, |cx, rt| abort_owned(cx, rt, signal, reason))
@@ -1026,7 +1026,7 @@ pub fn image_decode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// Resuelve o rechaza los `decode()` pendientes de una imagen.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn settle_decodes(cx: &Cx, rt: &mut Runtime, node: NodeId, ok: bool) {
     let waiters: Vec<Rooted> = {
         let mut p = cx.page.borrow_mut();

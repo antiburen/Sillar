@@ -4,9 +4,9 @@
 //! podido cambiar. Al crearla solo se guardan las funciones; la tabla por nombres (sin prototipo y
 //! congelada) se hace la primera vez que se pide, llamando a la ranura `originals` del `Cx`.
 
-use rsm_js::{HostResult, Runtime, Value};
-use rsm_webapi_core::bind::call;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{HostResult, Runtime, Value};
+use sillar_webapi_core::bind::call;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Globales y, de cada uno, los miembros que se usan: `Clase` es el propio global;
@@ -89,7 +89,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
                 // El de `editing.js`, que analiza texto ya admitido: sin pasar por Trusted Types.
                 ("Element", "innerHTML", true) => {
                     let c = cx.clone();
-                    rt.new_function(name, 1, move |rt, call| rsm_webapi_core::element::inner_html_set_unchecked(&c, rt, call))
+                    rt.new_function(name, 1, move |rt, call| sillar_webapi_core::element::inner_html_set_unchecked(&c, rt, call))
                 }
                 _ if setter => found.1,
                 _ => found.0,

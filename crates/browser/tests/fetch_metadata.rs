@@ -2,8 +2,8 @@
 //! un `<audio>` no pide como un `<video>`. Con el navegador entero; servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -12,21 +12,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -99,7 +99,7 @@ wait();
 </script>"#;
 
 fn folder() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rsmium-fetch-metadata-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-fetch-metadata-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -122,10 +122,10 @@ fn a_page_reload_is_not_a_gesture_and_audio_asks_as_audio() {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (titles, log) = (read("titulos.txt"), read("prueba.log"));
     assert_eq!(code, 0, "{log}");

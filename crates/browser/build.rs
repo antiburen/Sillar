@@ -3,17 +3,17 @@
 #![forbid(unsafe_code)]
 
 fn main() {
-    println!("cargo:rerun-if-changed=rsmium.manifest");
+    println!("cargo:rerun-if-changed=sillar.manifest");
     println!("cargo:rerun-if-changed=build.rs");
     let var = |n: &str| std::env::var(n).unwrap_or_default();
     if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_ENV") != "msvc" {
         return;
     }
     println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}\\rsmium.manifest", var("CARGO_MANIFEST_DIR"));
+    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}\\sillar.manifest", var("CARGO_MANIFEST_DIR"));
     let part = |n: &str| var(n).parse::<u16>().unwrap_or(0);
     let version = [part("CARGO_PKG_VERSION_MAJOR"), part("CARGO_PKG_VERSION_MINOR"), part("CARGO_PKG_VERSION_PATCH"), 0];
-    let path = std::path::Path::new(&var("OUT_DIR")).join("rsmium.res");
+    let path = std::path::Path::new(&var("OUT_DIR")).join("sillar.res");
     match std::fs::write(&path, resources(version, &var("CARGO_PKG_VERSION"))) {
         Ok(()) => println!("cargo:rustc-link-arg-bins={}", path.display()),
         Err(e) => println!("cargo:warning=sin ficha del ejecutable: {e}"),
@@ -57,13 +57,13 @@ fn version_info(v: [u16; 4], text: &str) -> Vec<u8> {
     let fixed = [0xfeef_04bd, 0x0001_0000, high, low, high, low, 0x3f, 0, 0x0004_0004, 1, 0, 0, 0];
     let fixed: Vec<u8> = fixed.iter().flat_map(|n: &u32| n.to_le_bytes()).collect();
     let strings: Vec<Vec<u8>> = [
-        ("CompanyName", "RSmium"),
-        ("FileDescription", "RSmium"),
+        ("CompanyName", "Sillar"),
+        ("FileDescription", "Sillar"),
         ("FileVersion", text),
-        ("InternalName", "rsmium"),
+        ("InternalName", "sillar"),
         ("LegalCopyright", "GPL-3.0-only"),
-        ("OriginalFilename", "rsmium.exe"),
-        ("ProductName", "RSmium"),
+        ("OriginalFilename", "sillar.exe"),
+        ("ProductName", "Sillar"),
         ("ProductVersion", text),
     ]
     .iter()

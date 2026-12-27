@@ -4,10 +4,10 @@
 //! con paradas intermedias.
 
 use crate::util;
-use rsm_css::values::{Extent, Gradient, GradientKind, GradientStop, LinearDirection, RadialSize};
-use rsm_css::{AbsColor, ColorSpace};
-use rsm_gfx::list::{Gradient as Out, GradientKind as Kind, Spread};
-use rsm_gfx::{Paint, Point, Rect, Transform};
+use sillar_css::values::{Extent, Gradient, GradientKind, GradientStop, LinearDirection, RadialSize};
+use sillar_css::{AbsColor, ColorSpace};
+use sillar_gfx::list::{Gradient as Out, GradientKind as Kind, Spread};
+use sillar_gfx::{Paint, Point, Rect, Transform};
 use std::sync::Arc;
 
 /// Paradas maximas tras subdividir.
@@ -70,7 +70,7 @@ pub(crate) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<
             (Geo::Radial(p, rx.max(0.01), ry.max(0.01)), rx.max(0.01))
         }
         GradientKind::Points { from, to, radii } => {
-            let at = |p: &rsm_css::values::Point| Point::new(r.x + p.x.resolve(w / s) * s, r.y + p.y.resolve(h / s) * s);
+            let at = |p: &sillar_css::values::Point| Point::new(r.x + p.x.resolve(w / s) * s, r.y + p.y.resolve(h / s) * s);
             let (a, b) = (at(from), at(to));
             // Las posiciones son porcentajes del recorrido, mida lo que mida.
             match radii {
@@ -97,7 +97,7 @@ pub(crate) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<
     }
     let (first, last) = (stops.first()?.0, stops.last()?.0);
     let span = last - first;
-    let stops: Vec<(f32, rsm_gfx::Color)> = stops.iter().map(|(p, c)| ((p - first) / span, util::color(*c))).collect();
+    let stops: Vec<(f32, sillar_gfx::Color)> = stops.iter().map(|(p, c)| ((p - first) / span, util::color(*c))).collect();
     let spread = if g.repeating { Spread::Repeat } else { Spread::Pad };
     let at = |a: Point, b: Point, t: f32| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
     let (kind, transform) = match geo {

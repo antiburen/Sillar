@@ -1,12 +1,12 @@
-# rsm-webapi-ws
+# sillar-webapi-ws
 
-`WebSocket` y `EventSource` para los scripts. Salio de `rsm-webapi-core` para dejarle sitio (docs/CRATE-SPLIT.md):
-el nucleo lo llama por sus enganches (`areas.rs`), la fachada `rsm-webapi` los registra y le entrega los avisos de
+`WebSocket` y `EventSource` para los scripts. Salio de `sillar-webapi-core` para dejarle sitio (docs/CRATE-SPLIT.md):
+el nucleo lo llama por sus enganches (`areas.rs`), la fachada `sillar-webapi` los registra y le entrega los avisos de
 cada conexion. Las conexiones las abre el integrador, nunca este crate; el nucleo guarda los datos de cada una.
 `EventSource` esta escrito en `eventsource.js` sobre `fetch` y se crea al primer uso.
 
 ## Dependencias permitidas
-`rsm-js`, `rsm-webapi-core`, `rsm-webapi-host`.
+`sillar-js`, `sillar-webapi-core`, `sillar-webapi-host`.
 
 ## Interfaz publica
 Ninguna para integradores: la fachada es el unico usuario.
@@ -18,7 +18,7 @@ Ninguna para integradores: la fachada es el unico usuario.
 - Las funciones nativas que usa `eventsource.js` se quitan del global antes de que corra la pagina.
 
 ## Como se prueba
-`cargo test -p rsm-webapi` y la suite `websockets` de `wpt-engine`.
+`cargo test -p sillar-webapi` y la suite `websockets` de `wpt-engine`.
 
 ## Archivos clave
 `src/websocket.rs`, `src/eventsource.js`.

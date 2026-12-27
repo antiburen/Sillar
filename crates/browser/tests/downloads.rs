@@ -2,8 +2,8 @@
 //! sandbox, y un servidor propio en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,21 +12,21 @@ use std::sync::{Arc, OnceLock};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -251,11 +251,11 @@ fn serve(l: TcpListener, page: String, c2: Arc<Counters>) {
 }
 
 /// Ejecuta el navegador con `script` y un perfil propio; devuelve su carpeta y los titulos.
-fn run(tag: &str, script: &str, setup: impl FnOnce(&mut rsmium::profile::Profile)) -> (std::path::PathBuf, Vec<String>) {
-    let dir = std::env::temp_dir().join(format!("rsmium-descargas-{tag}-{}", std::process::id()));
+fn run(tag: &str, script: &str, setup: impl FnOnce(&mut sillar::profile::Profile)) -> (std::path::PathBuf, Vec<String>) {
+    let dir = std::env::temp_dir().join(format!("sillar-descargas-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let mut profile = rsmium::profile::Profile::open(&dir.join("perfil"));
+    let mut profile = sillar::profile::Profile::open(&dir.join("perfil"));
     setup(&mut profile);
     profile.dirty_settings = true;
     profile.save();
@@ -268,10 +268,10 @@ fn run(tag: &str, script: &str, setup: impl FnOnce(&mut rsmium::profile::Profile
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     (dir, titles)
 }
@@ -429,7 +429,7 @@ fn a_click_is_one_gesture_in_either_order() {
     }
     let (port, c) = server(PAGE_CLICK);
     // `/dl0` (la ventana nueva) no contesta hasta que la respuesta de `/dl1` esta retenida.
-    let held = std::env::temp_dir().join(format!("rsmium-descargas-contrario-{}", std::process::id())).join("retenida.txt");
+    let held = std::env::temp_dir().join(format!("sillar-descargas-contrario-{}", std::process::id())).join("retenida.txt");
     c.hold_dl0.set(held).unwrap();
     // Sin cambiar de pestana a mano: «hecho» solo se ve si la de la descarga se cerro y la de la
     // pagina volvio a estar activa.
@@ -470,7 +470,7 @@ fn the_question_of_a_closed_popup_moves_to_its_opener() {
         return;
     }
     let (port, c) = server(PAGE_CLICK_REVERSED);
-    let first = std::env::temp_dir().join(format!("rsmium-descargas-permitir-{}", std::process::id())).join("perfil").join("Descargas").join("archivo.bin");
+    let first = std::env::temp_dir().join(format!("sillar-descargas-permitir-{}", std::process::id())).join("perfil").join("Descargas").join("archivo.bin");
     c.hold_dl0.set(first).unwrap();
     let script = format!(
         "navegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo cargada 120\nclic 450 400\nesperar_descargas 1 120\n\
@@ -527,7 +527,7 @@ fn a_click_in_a_cross_site_frame_is_one_download() {
     }
     for (tag, window, own) in [("marco-antes", "/dl1", "/dl0"), ("marco-despues", "/dl0", "/dl1")] {
         let (port, c) = frame_server(window, own);
-        let dir = std::env::temp_dir().join(format!("rsmium-descargas-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-descargas-{tag}-{}", std::process::id()));
         // Con `/dl0` para la pagina, llega antes la del marco; si es la del marco, la de la pagina.
         let (release, wait) = match own {
             "/dl0" => (dir.join("perfil").join("Descargas").join("archivo.bin"), "esperar_descargas 1 120"),
@@ -606,7 +606,7 @@ fn automatic_downloads_need_permission_after_the_first() {
         return;
     }
     let (port, counters) = server(PAGE);
-    let dir = std::env::temp_dir().join(format!("rsmium-descargas-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-descargas-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Los plazos solo son topes contra cuelgues de la prueba: se espera a lo que pone la pagina.
@@ -621,10 +621,10 @@ fn automatic_downloads_need_permission_after_the_first() {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     assert_eq!(code, 0);
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default();
     assert_eq!(titles.lines().collect::<Vec<_>>(), ["hecho", "otra"], "la pestana sigue viva");
@@ -673,7 +673,7 @@ fn downloads_beyond_the_cap_wait_their_turn() {
         pedir_cola(0..20)
     );
     let (dir, _) = run("cola", &script, |p| {
-        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), rsmium::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
+        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), sillar::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
     });
     let state = std::fs::read_to_string(dir.join("estado.txt")).unwrap_or_default();
     assert_eq!(
@@ -702,7 +702,7 @@ fn free_automatic_download_waits_its_turn() {
         pedir_cola(0..8)
     );
     let (dir, _) = run("cola-gratis", &script, |p| {
-        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), rsmium::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
+        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), sillar::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
     });
     let state = std::fs::read_to_string(dir.join("estado.txt")).unwrap_or_default();
     assert_eq!(
@@ -739,7 +739,7 @@ fn posted_downloads_wait_paused() {
         pedir_cola(0..8)
     );
     let (dir, _) = run("cola-post", &script, |p| {
-        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), rsmium::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
+        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), sillar::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
     });
     let state = std::fs::read_to_string(dir.join("estado.txt")).unwrap_or_default();
     let lines: Vec<&str> = state.lines().collect();
@@ -769,7 +769,7 @@ fn a_click_is_one_download_while_it_waits_its_turn() {
     serve(top, PAGE_WITH_FRAME.replace("MARCO", &format!("http://localhost:{other}/?/dl0")).replace("PROPIA", "/dl1"), counters.clone());
     serve(frame, PAGE_FRAME.to_string(), counters.clone());
     // `/dl0` (la del marco) no contesta hasta que la respuesta de `/dl1` esta retenida.
-    let held = std::env::temp_dir().join(format!("rsmium-descargas-turno-{}", std::process::id())).join("retenida.txt");
+    let held = std::env::temp_dir().join(format!("sillar-descargas-turno-{}", std::process::id())).join("retenida.txt");
     counters.hold_dl0.set(held).unwrap();
     let script = format!(
         "navegar http://127.0.0.1:{port}/\nesperar_titulo preparada 300\n{}\
@@ -779,7 +779,7 @@ fn a_click_is_one_download_while_it_waits_its_turn() {
         pedir_cola(0..8)
     );
     let (dir, _) = run("turno", &script, |p| {
-        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), rsmium::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
+        p.settings.set_permission(&format!("http://127.0.0.1:{port}"), sillar::profile::PERMISSION_AUTO_DOWNLOADS, Some(true));
     });
     let state = std::fs::read_to_string(dir.join("estado.txt")).unwrap_or_default();
     assert_eq!(

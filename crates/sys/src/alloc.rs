@@ -1,6 +1,6 @@
 //! Asignador que cuenta la memoria viva y su maximo, para medir en pruebas lo que ocupa algo de
 //! verdad. Se instala en un binario de pruebas con
-//! `#[global_allocator] static A: rsm_sys::alloc::Counting = rsm_sys::alloc::Counting;`.
+//! `#[global_allocator] static A: sillar_sys::alloc::Counting = sillar_sys::alloc::Counting;`.
 //! Cuenta todos los hilos: ese binario debe medir con una sola prueba a la vez.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

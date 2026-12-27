@@ -3,7 +3,7 @@ use crate::forms::Forms;
 use crate::suggest;
 
 fn page(html: &str) -> (Document, NodeId) {
-    let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+    let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
     let n = doc.element_by_id("d").unwrap();
     (doc, n)
 }

@@ -1,9 +1,9 @@
 //! Mide el DynamicsCompressorNode con las mismas pruebas que se pasaron a Chrome 159 (curva estatica
 //! con continua, escalones de ataque y liberacion, y la huella del triangulo de 10 kHz) y lo compara
-//! con lo que dio Chrome. `cargo run --release -p rsm-webaudio --example medir_compresor`.
+//! con lo que dio Chrome. `cargo run --release -p sillar-webaudio --example medir_compresor`.
 #![forbid(unsafe_code)]
 
-use rsm_webaudio::{Automation, Graph, NodeKind, OscType};
+use sillar_webaudio::{Automation, Graph, NodeKind, OscType};
 
 const RATE: f32 = 44100.0;
 

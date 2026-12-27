@@ -3,10 +3,10 @@
 //! `'unsafe-hashes'`, `'unsafe-eval'` (`eval`, `Function` y temporizadores con cadena), `'strict-dynamic'`,
 //! nonces y hashes, `worker-src` (con `child-src` de respaldo) y `connect-src` (con
 //! `default-src`). Solo sirve para negar: el navegador aplica el resto. Los avisos y lo que toca
-//! la ventana estan en `rsm-webapi-core` (`csp.rs`).
+//! la ventana estan en `sillar-webapi-core` (`csp.rs`).
 
 use crate::host::{DigestAlgorithm, Host};
-use rsm_url::Url;
+use sillar_url::Url;
 
 /// Subresource Integrity (atributo u opcion `integrity`): si lo que `digest` resume cumple
 /// `list`. Cuenta solo el algoritmo mas fuerte de los declarados; sin ninguno conocido no hay
@@ -14,7 +14,7 @@ use rsm_url::Url;
 pub fn integrity_matches(list: &str, mut digest: impl FnMut(DigestAlgorithm) -> Option<Vec<u8>>) -> bool {
     for (prefix, alg) in [("sha512-", DigestAlgorithm::Sha512), ("sha384-", DigestAlgorithm::Sha384), ("sha256-", DigestAlgorithm::Sha256)] {
         let declared = list.split_ascii_whitespace().filter_map(|t| t.strip_prefix(prefix));
-        let want: Vec<Vec<u8>> = declared.filter_map(|t| rsm_url::data::base64(t.split('?').next()?.as_bytes())).collect();
+        let want: Vec<Vec<u8>> = declared.filter_map(|t| sillar_url::data::base64(t.split('?').next()?.as_bytes())).collect();
         if !want.is_empty() {
             return digest(alg).is_some_and(|d| want.contains(&d));
         }

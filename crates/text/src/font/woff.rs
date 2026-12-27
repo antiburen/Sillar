@@ -86,7 +86,7 @@ fn woff1(data: &[u8]) -> Result<Vec<u8>, FontError> {
         budget -= olen;
         let src = slice(data, off, clen).ok_or(m)?;
         let d = if clen < olen {
-            let v = rsm_codec::zlib_decompress(src, olen).map_err(|_| FontError::Decompression)?;
+            let v = sillar_codec::zlib_decompress(src, olen).map_err(|_| FontError::Decompression)?;
             if v.len() != olen {
                 return Err(FontError::Decompression);
             }
@@ -166,7 +166,7 @@ fn woff2(data: &[u8]) -> Result<Vec<u8>, FontError> {
         entries.push(Entry { tag, orig, len, transformed });
     }
     let comp = slice(data, r.p, comp_size).ok_or(m)?;
-    let raw = rsm_codec::brotli_decompress(comp, total).map_err(|_| FontError::Decompression)?;
+    let raw = sillar_codec::brotli_decompress(comp, total).map_err(|_| FontError::Decompression)?;
     if raw.len() < total {
         return Err(FontError::Decompression);
     }

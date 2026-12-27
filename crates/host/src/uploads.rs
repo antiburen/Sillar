@@ -1,15 +1,15 @@
 //! Cuerpos de peticion que no caben en su mensaje: llegan detras en trozos (`UploadChunk`), a
-//! medida que el navegador los admite (`UploadCredit`; ver [`rsm_net::uploads`]), y la peticion no
+//! medida que el navegador los admite (`UploadCredit`; ver [`sillar_net::uploads`]), y la peticion no
 //! se atiende hasta tenerlos enteros. Los que llevan archivos del equipo esperan aqui el mismo
 //! sitio, por su tamano entero, antes de juntarse.
 
 use crate::files::Join;
 use crate::host::{PageEvent, Processes, push_console};
 use crate::network::broker;
-use rsm_net::Body;
-use rsm_net::uploads::{Chunk, Dropped};
-use rsm_protocol::{Disposition, DocumentId, NetErrorCode, PageId, RequestId, ToBrowser, ToRenderer};
-use rsm_url::Site;
+use sillar_net::Body;
+use sillar_net::uploads::{Chunk, Dropped};
+use sillar_protocol::{Disposition, DocumentId, NetErrorCode, PageId, RequestId, ToBrowser, ToRenderer};
+use sillar_url::Site;
 
 /// Bytes de cuerpos guardados entre todos los renderers.
 pub(crate) const BUDGET: u64 = 512 << 20;
@@ -37,7 +37,7 @@ pub(crate) enum Id {
     Joined(u64),
 }
 
-pub(crate) type Uploads = rsm_net::uploads::Uploads<(PageId, Id), Waiting>;
+pub(crate) type Uploads = sillar_net::uploads::Uploads<(PageId, Id), Waiting>;
 
 /// Si es una navegacion del propio documento en su pestana.
 fn in_place(m: &ToBrowser) -> bool {

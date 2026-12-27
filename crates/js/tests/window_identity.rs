@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ClassBuilder, RealmId, Rooted, Runtime, Value};
+use sillar_js::{ClassBuilder, RealmId, Rooted, Runtime, Value};
 
 fn in_realm(rt: &mut Runtime, r: RealmId, src: &str) -> String {
     let prev = rt.enter_realm(r).unwrap();
@@ -164,7 +164,7 @@ fn what_is_built_late_stays_with_its_own_document() {
         let content = rt.global_object();
         // Un guion del navegador sigue teniendo por `globalThis` el global de su realm, tambien
         // con la cache de la lectura ya caliente.
-        let own = rt.eval_internal("(function () { return globalThis; })", "rsm:prueba").unwrap();
+        let own = rt.eval_internal("(function () { return globalThis; })", "sillar:prueba").unwrap();
         rt.set_property(content, "propio", own).unwrap();
         ev_in(&mut rt, "for (let i = 0; i < 200; i++) propio()");
         let init = init.get(&rt);

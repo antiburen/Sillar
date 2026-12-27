@@ -1,8 +1,8 @@
 //! Video de Media Foundation en la GPU: decodificar (DXVA) sobre un [`Device`] y usar los fotogramas que quedan en sus
-//! texturas. Los decodificadores son de `rsm-sys`; a ellos solo les llega el dispositivo como objeto COM.
+//! texturas. Los decodificadores son de `sillar-sys`; a ellos solo les llega el dispositivo como objeto COM.
 
 use crate::{Device, VideoTexture};
-use rsm_sys::media::{Demuxer, VideoDecoder, VideoFrame};
+use sillar_sys::media::{Demuxer, VideoDecoder, VideoFrame};
 use std::io;
 
 pub trait DemuxerGpu {

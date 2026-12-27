@@ -1,15 +1,15 @@
 //! Genera escenas de prueba en PNG y mide un fotograma de texto denso.
-//! Uso: cargo run --release -p rsm-gfx --example demo -- <directorio_salida>
+//! Uso: cargo run --release -p sillar-gfx --example demo -- <directorio_salida>
 #![forbid(unsafe_code)]
 
 #[path = "common/png_util.rs"]
 mod png_util;
 
-use rsm_gfx::list::{Gradient, Spread};
-use rsm_gfx::*;
-use rsm_text::db::{FamilyName, FontDb, FontQuery, FontStyle};
-use rsm_text::unicode::bidi::reorder_runs;
-use rsm_text::{TextShaper, TextStyle};
+use sillar_gfx::list::{Gradient, Spread};
+use sillar_gfx::*;
+use sillar_text::db::{FamilyName, FontDb, FontQuery, FontStyle};
+use sillar_text::unicode::bidi::reorder_runs;
+use sillar_text::{TextShaper, TextStyle};
 use std::sync::Arc;
 use std::time::Instant;
 

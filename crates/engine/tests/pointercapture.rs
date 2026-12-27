@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 const PAGE: &str = r#"<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;user-select:none}div{position:absolute;left:0;width:100px;height:100px}</style>
 <div id="a" style="top:0"></div><div id="b" style="top:200px"></div>

@@ -29,7 +29,7 @@ pub use geom::{Color, IRect, Point, Rect, Transform};
 pub use list::{BlendMode, BorderSide, BorderStyle, Builder, DisplayList, Filter, GlyphInstance, Gradient, Image, ImageQuality, Item, Paint};
 pub use path::{LineCap, LineJoin, Path, Radii, Stroke};
 pub use render::{Part, Piece, RenderOptions, RenderStats, Renderer, scroll};
-pub use rsm_text::raster::FillRule;
+pub use sillar_text::raster::FillRule;
 
 /// Lado maximo de una imagen.
 pub const MAX_IMAGE_DIM: u32 = 32768;

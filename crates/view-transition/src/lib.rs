@@ -16,11 +16,11 @@ pub use control::{Controller, Stage, UPDATE_TIMEOUT};
 pub use cross::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES, MAX_CAPTURE_PIXELS};
 pub use sheet::absent;
 
-use rsm_css::values::{Display, Ident};
-use rsm_css::{StyleEngine, TransitionName, name_tree};
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::DisplayList;
-use rsm_layout::{Layout, PaintKind};
+use sillar_css::values::{Display, Ident};
+use sillar_css::{StyleEngine, TransitionName, name_tree};
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::DisplayList;
+use sillar_layout::{Layout, PaintKind};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, BuildHasherDefault, Hash};

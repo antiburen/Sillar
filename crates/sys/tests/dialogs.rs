@@ -7,8 +7,8 @@
 //! cargar una DLL de otro fabricante: si el modo faltara, la prueba falla sin intentarlo, para no
 //! abrir el dialogo.
 
-use rsm_sys::ipc::Limits;
-use rsm_sys::sandbox::{self, SandboxConfig};
+use sillar_sys::ipc::Limits;
+use sillar_sys::sandbox::{self, SandboxConfig};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -59,13 +59,13 @@ const DIALOG_TITLES: &[&str] = &["Imagen incorrecta", "Bad Image", "dialogs-"];
 /// arranque en frio con el equipo cargado. Mientras se espera, un vigilante mira el escritorio:
 /// si aparece un dialogo de error, lo apunta y termina al hijo (el canal se rompe y la prueba
 /// falla diciendo cual era).
-fn recv_watched(chan: &rsm_sys::ipc::Channel, child: &sandbox::SandboxedProcess, label: &str, step: &str) -> Vec<u8> {
+fn recv_watched(chan: &sillar_sys::ipc::Channel, child: &sandbox::SandboxedProcess, label: &str, step: &str) -> Vec<u8> {
     let done = AtomicBool::new(false);
     let seen: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let r = std::thread::scope(|s| {
         s.spawn(|| {
             while !done.load(Ordering::Acquire) {
-                let dialogs = rsm_sys::window::visible_window_titles(DIALOG_TITLES).unwrap_or_default();
+                let dialogs = sillar_sys::window::visible_window_titles(DIALOG_TITLES).unwrap_or_default();
                 if !dialogs.is_empty() {
                     *seen.lock().unwrap_or_else(|p| p.into_inner()) = dialogs;
                     let _ = child.kill();
@@ -90,7 +90,7 @@ fn sandboxed_child_never_shows_error_dialogs() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    let sysdir = rsm_sys::system::system_directory().unwrap();
+    let sysdir = sillar_sys::system::system_directory().unwrap();
     let Some(name) = CANDIDATES.iter().find(|n| sysdir.join(n).exists()) else {
         omitida("no hay ninguna DLL de controlador conocida en System32");
         return;

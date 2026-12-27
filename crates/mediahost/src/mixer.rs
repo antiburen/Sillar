@@ -7,11 +7,11 @@
 //! esta en cola. Sin sonido (video mudo, elemento o pestana en silencio) el dispositivo ni se
 //! abre: un sumidero nulo consume las muestras al mismo ritmo.
 
-use rsm_media::audio::{Resampler, Stretcher, apply_gain, energy};
-use rsm_media::shared::{Control, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingReader, RingWriter};
-use rsm_media::{TICKS, to_ticks};
-use rsm_mediaproc::media::Shm;
-use rsm_sys::media::audio::{AudioOutput, device_lost};
+use sillar_media::audio::{Resampler, Stretcher, apply_gain, energy};
+use sillar_media::shared::{Control, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingReader, RingWriter};
+use sillar_media::{TICKS, to_ticks};
+use sillar_mediaproc::media::Shm;
+use sillar_sys::media::audio::{AudioOutput, device_lost};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -281,7 +281,7 @@ impl Voice {
             }
         }
         // Lo que se calculo con `now` y lo que haya pasado desde entonces, en el mismo instante.
-        let stamp = rsm_sys::time::monotonic() - to_ticks(now.elapsed().as_secs_f64());
+        let stamp = sillar_sys::time::monotonic() - to_ticks(now.elapsed().as_secs_f64());
         self.control.set_moving_clock(to_ticks(self.clock), !self.starved, stamp, self.rate);
         // Sin el primer tramo de sonido no hay nada que contar: el elemento sigue en lo que diga
         // el reproductor (con datos que empiezan lejos, solo los metadatos).
@@ -482,8 +482,8 @@ pub struct Meter {
     pub device_energy: f64,
     pub samples: u64,
     pub device_open: bool,
-    /// Contadores del bucle del reproductor ([`rsm_media::shared::Control::stats`]).
-    pub stats: [u32; rsm_media::shared::STATS],
+    /// Contadores del bucle del reproductor ([`sillar_media::shared::Control::stats`]).
+    pub stats: [u32; sillar_media::shared::STATS],
 }
 
 pub struct Mixer {
@@ -525,7 +525,7 @@ impl Mixer {
             return true;
         }
         let weak = Arc::downgrade(&self.inner);
-        let ok = std::thread::Builder::new().name("rsm-reloj-medios".into()).spawn(move || run(&weak)).is_ok();
+        let ok = std::thread::Builder::new().name("sillar-reloj-medios".into()).spawn(move || run(&weak)).is_ok();
         if ok {
             self.inner.running.store(true, Ordering::Release);
             self.inner.alive.fetch_add(1, Ordering::AcqRel);
@@ -695,7 +695,7 @@ impl Drop for Mixer {
 }
 
 fn run(weak: &std::sync::Weak<Inner>) {
-    let _ = rsm_sys::process::set_audio_thread();
+    let _ = sillar_sys::process::set_audio_thread();
     loop {
         // Sin mezclador, el contador ya no lo lee nadie.
         let Some(inner) = weak.upgrade() else { return };
@@ -742,8 +742,8 @@ fn run(weak: &std::sync::Weak<Inner>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_media::shared::{CONTROL_LEN, RingWriter, SharedBytes, ring_len};
-    use rsm_sys::ipc::SharedMemory;
+    use sillar_media::shared::{CONTROL_LEN, RingWriter, SharedBytes, ring_len};
+    use sillar_sys::ipc::SharedMemory;
 
     /// Un video sin audio sigue al reloj de pared aunque el hilo del reloj se retrase: con pasos
     /// de 700 ms (equipo cargado) avanza lo mismo que con pasos de 10 ms.
@@ -829,8 +829,8 @@ mod tests {
 
     /// Otra vista de la misma memoria compartida (lo que escribe el proceso de medios).
     fn twin(m: &SharedMemory) -> Shm {
-        let h = m.share_with(rsm_sys::process::current_process(), rsm_sys::ipc::SharedAccess::ReadWrite).unwrap();
-        Shm(SharedMemory::open_received(h, m.len(), rsm_sys::ipc::SharedAccess::ReadWrite).unwrap())
+        let h = m.share_with(sillar_sys::process::current_process(), sillar_sys::ipc::SharedAccess::ReadWrite).unwrap();
+        Shm(SharedMemory::open_received(h, m.len(), sillar_sys::ipc::SharedAccess::ReadWrite).unwrap())
     }
 
     /// Antes del primer tramo de sonido la voz espera sin avisar; cuando llega, avisa de que hay.

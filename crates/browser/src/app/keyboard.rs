@@ -3,8 +3,8 @@
 
 use super::App;
 use super::window::{Focus, TOOLBAR_ORDER};
-use rsm_protocol::InputEvent;
-use rsm_sys::window::{EventLoop, KeyEvent, Modifiers, WindowEvent};
+use sillar_protocol::InputEvent;
+use sillar_sys::window::{EventLoop, KeyEvent, Modifiers, WindowEvent};
 
 impl App {
     /// Cada pagina de cada ventana sabe si lo que se teclea es para ella. Se llama tras cada

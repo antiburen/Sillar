@@ -1,9 +1,9 @@
 //! Los decodificadores de WebCodecs para scripts: `ImageDecoder` (en `image`), `AudioDecoder` (en
 //! `audio_decoder`, con sus codecs en `audio_codec`) y `VideoDecoder` (en `video_decoder`, que pide
-//! al integrador que decodifique). Los datos que reciben y dan son de `rsm-webapi-codecs`. Todavia
+//! al integrador que decodifique). Los datos que reciben y dan son de `sillar-webapi-codecs`. Todavia
 //! no hay codificadores.
 //!
-//! Interno de rsm-webapi, que registra sus clases y lo engancha.
+//! Interno de sillar-webapi, que registra sus clases y lo engancha.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -14,19 +14,19 @@ mod video_decoder;
 
 pub use audio_decoder::wake;
 
-use rsm_js::{Rooted, Runtime, Value};
-use rsm_webapi_codecs::{audio, chunk, color, frame, layout, memory};
-use rsm_webapi_codecs::{choice, detach, dictionary, enforce, is_buffer, missing, needs_argument, peek, this, transfer_list};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::{CanvasWork, Job};
+use sillar_js::{Rooted, Runtime, Value};
+use sillar_webapi_codecs::{audio, chunk, color, frame, layout, memory};
+use sillar_webapi_codecs::{choice, detach, dictionary, enforce, is_buffer, missing, needs_argument, peek, this, transfer_list};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::{CanvasWork, Job};
 use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Registra los decodificadores de una ventana o un worker (tras los datos de `rsm-webapi-codecs`).
-#[doc(hidden)] // interno de rsm-webapi
+/// Registra los decodificadores de una ventana o un worker (tras los datos de `sillar-webapi-codecs`).
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     image::register(cx, rt, reg);
     audio_decoder::register(cx, rt, reg);
@@ -36,15 +36,15 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 
 /// Fuera de un contexto seguro los decodificadores no existen, ni `VideoDecoder` sin un
 /// integrador que decodifique.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hide_if_insecure(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    if !rsm_webapi_core::page::secure_context(cx) {
+    if !sillar_webapi_core::page::secure_context(cx) {
         let global = rt.global_object();
         for name in ["AudioDecoder", "ImageDecoder", "ImageTrack", "ImageTrackList"] {
             rt.delete_property(global, name).map_err(|e| cx.jerr(e))?;
         }
     }
-    if !rsm_webapi_core::page::secure_context(cx) || !cx.host().video_codecs() {
+    if !sillar_webapi_core::page::secure_context(cx) || !cx.host().video_codecs() {
         let global = rt.global_object();
         rt.delete_property(global, "VideoDecoder").map_err(|e| cx.jerr(e))?;
     }
@@ -84,7 +84,7 @@ fn send(cx: &Cx, rt: &mut Runtime, object: Value, bytes: usize, job: Job) -> Res
     .unwrap_or_default();
     let run = CanvasWork::Run { bytes, job };
     // Un marco en blanco no tiene a quien volver.
-    let sent = if rsm_webapi_core::blank::is_blank_frame(cx) { Err(run) } else { cx.host().offload(id, run) };
+    let sent = if sillar_webapi_core::blank::is_blank_frame(cx) { Err(run) } else { cx.host().offload(id, run) };
     match sent {
         Ok(()) => {
             with_jobs(cx, rt, |j| j.list.push((id, held)))?;
@@ -97,13 +97,13 @@ fn send(cx: &Cx, rt: &mut Runtime, object: Value, bytes: usize, job: Job) -> Res
 }
 
 /// Llega una novedad del decodificador de video `decoder` del integrador.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn codec_event(cx: &Cx, rt: &mut Runtime, decoder: u32, event: rsm_webapi_host::codecs::CodecEvent) -> Res<()> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn codec_event(cx: &Cx, rt: &mut Runtime, decoder: u32, event: sillar_webapi_host::codecs::CodecEvent) -> Res<()> {
     video_decoder::event(cx, rt, decoder, event)
 }
 
 /// Si el documento tiene algun `VideoDecoder` abierto en el integrador.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn busy(cx: &Cx, rt: &Runtime) -> bool {
     let holder = cx.misc(rt, "codecJobs");
     let Some(d) = cx.obj_data(rt, holder) else { return false };
@@ -111,7 +111,7 @@ pub fn busy(cx: &Cx, rt: &Runtime) -> bool {
 }
 
 /// Llega lo que hizo otro hilo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn offloaded(cx: &Cx, rt: &mut Runtime, id: u32, out: Box<dyn Any + Send>) -> Res<()> {
     let found = with_jobs(cx, rt, |j| j.list.iter().position(|x| x.0 == id).map(|i| j.list.remove(i).1))?;
     let Some(object) = found.flatten() else { return Ok(()) };

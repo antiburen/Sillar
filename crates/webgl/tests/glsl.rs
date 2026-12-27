@@ -1,7 +1,7 @@
 //! Compilador de GLSL ES: casos que deben compilar y casos que deben fallar.
 #![forbid(unsafe_code)]
 
-use rsm_webgl::glsl::{Options, Stage, compile};
+use sillar_webgl::glsl::{Options, Stage, compile};
 
 fn opts() -> Options {
     Options { max_draw_buffers: 1, ..Options::default() }

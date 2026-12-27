@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_css::values::*;
-use rsm_css::*;
+use sillar_css::values::*;
+use sillar_css::*;
 use std::rc::Rc;
 
 const PAGE: &str = "<html id=html><body id=body><div id=d class=c><p id=p class=c><b id=b></b></p></div></body></html>";

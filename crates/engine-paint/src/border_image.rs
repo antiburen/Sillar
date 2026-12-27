@@ -4,10 +4,10 @@
 use crate::boxes::{border_widths, tile_size};
 use crate::svg::SvgSize;
 use crate::{Boxes, Host, MAX_TILES, gradient, quality, whole};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_gfx::{Image as Bitmap, Radii, Rect, Transform};
-use rsm_layout::Rect as LRect;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_gfx::{Image as Bitmap, Radii, Rect, Transform};
+use sillar_layout::Rect as LRect;
 use std::sync::Arc;
 
 /// Un eje de un trozo: de donde sale en la imagen y donde va, en pixeles fisicos.
@@ -212,7 +212,7 @@ impl<H: Host> Boxes<'_, H> {
     /// entero, de modo que ese trozo caiga en su sitio, y se recorta a `tile`.
     fn border_gradient(&mut self, st: &ComputedStyle, g: &Gradient, size: (f32, f32), cut: Rect, exact: Rect, tile: Rect) {
         let full = Rect::new(0.0, 0.0, size.0 * self.s, size.1 * self.s);
-        let Some(paint) = gradient::build(g, full, self.s, st.resolve_color(&rsm_css::Color::Current)) else { return };
+        let Some(paint) = gradient::build(g, full, self.s, st.resolve_color(&sillar_css::Color::Current)) else { return };
         let (kx, ky) = (exact.w / (cut.w * self.s), exact.h / (cut.h * self.s));
         let depth = self.rec.depth();
         self.rec.push_clip(tile, Radii::default());

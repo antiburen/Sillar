@@ -1,4 +1,4 @@
-//! Service workers: el registro de `rsm-sw` de cada perfil unido a los renderers. Cada version en
+//! Service workers: el registro de `sillar-sw` de cada perfil unido a los renderers. Cada version en
 //! marcha tiene una pagina oculta del sitio de su script, que no es una pestana: no se pinta, no
 //! abre nada, no sale en ningun aviso a la interfaz y solo puede mandar lo que un service worker
 //! necesita. Todo lo que decide quien es quien (origen, particion, contexto seguro, URL del
@@ -21,19 +21,19 @@ use crate::cache::{INCOGNITO_QUOTA, SharedUsage};
 use crate::frames::storage_access::storage_partition;
 use crate::host::{DocContext, HostMsg, NetContext, PageEvent, PageNavigation, PageOptions, PageState, Processes, SiteKey};
 use crate::network::broker;
-use rsm_host_sw::{Disk, Dpapi};
-use rsm_idb::Client;
-use rsm_idb::disk::Cipher;
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_net::cookies::SiteRule;
-use rsm_protocol::{
+use sillar_host_sw::{Disk, Dpapi};
+use sillar_idb::Client;
+use sillar_idb::disk::Cipher;
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_net::cookies::SiteRule;
+use sillar_protocol::{
     Bytes, CacheMode, Credentials, Destination, DocumentId, FrameId, NetErrorCode, PageId, RedirectMode, ReferrerPolicy, RequestId, RequestMode, ResponseKind,
     ToBrowser, ToRenderer, limits,
 };
-use rsm_sw::credits::Credits;
-use rsm_sw::registry::{ClientInfo, ClientKind, FrameKind, Timeouts};
-use rsm_sw::{Action, Browsing, Caller, Fetched, Key, Registry, Script, ScriptAnswer, VerId, op, rules};
-use rsm_url::{Origin, Site, Url};
+use sillar_sw::credits::Credits;
+use sillar_sw::registry::{ClientInfo, ClientKind, FrameKind, Timeouts};
+use sillar_sw::{Action, Browsing, Caller, Fetched, Key, Registry, Script, ScriptAnswer, VerId, op, rules};
+use sillar_url::{Origin, Site, Url};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -58,7 +58,7 @@ const DENIED: &str = "The user denied permission to use Service Worker.";
 struct SiteInfo {
     top_site: Site,
     top_origin: Origin,
-    address_space: rsm_net::AddressSpace,
+    address_space: sillar_net::AddressSpace,
 }
 
 struct Profile {
@@ -88,7 +88,7 @@ enum Pending {
 /// El resultado de una descarga.
 pub(crate) enum SwResponse {
     /// Cabecera y cuerpo entero.
-    Whole(Box<(rsm_net::ResponseHead, Vec<u8>)>),
+    Whole(Box<(sillar_net::ResponseHead, Vec<u8>)>),
     /// Redirigida cuando no se puede (el script principal).
     Redirected,
     Failed,
@@ -100,16 +100,16 @@ pub(crate) struct ServiceWorkers {
     reserved: HashMap<navigate::Slot, navigate::Reserved>,
     /// Las peticiones del navegador (navegaciones y medios) con su evento vivo, por perfil
     /// (`true`, incognito) y numero de evento, con la version que las atiende.
-    saved: BTreeMap<(bool, u64), (VerId, rsm_net::Request)>,
+    saved: BTreeMap<(bool, u64), (VerId, sillar_net::Request)>,
     /// Las precargas de navegacion en camino, hasta que el hilo pide la suya.
-    preloads: BTreeMap<(bool, u64), (VerId, Url, rsm_net::Fetch)>,
+    preloads: BTreeMap<(bool, u64), (VerId, Url, sillar_net::Fetch)>,
     /// La navegacion de cada uno cuyo registro se comprueba al acabar de cargar: perfil, clave y URL.
     after_load: HashMap<navigate::Slot, Vec<(bool, Key, Url)>>,
     /// `[normal, incognito]`.
     profiles: [Option<Box<Profile>>; 2],
     hidden: HashMap<PageId, Hidden>,
     fetches: HashMap<u64, Pending>,
-    queued: VecDeque<(u64, rsm_net::Client, rsm_net::Request)>,
+    queued: VecDeque<(u64, sillar_net::Client, sillar_net::Request)>,
     fetching: usize,
     next_fetch: u64,
     /// El disco del perfil normal; el de incognito no tiene.
@@ -122,7 +122,7 @@ pub(crate) struct ServiceWorkers {
     intercepts: HashMap<u64, fetch::Intercept>,
     credits: Credits,
     /// Las opacas que pidieron los hilos, por si las dan de respuesta.
-    pub(crate) parked: rsm_parked::Parked,
+    pub(crate) parked: sillar_parked::Parked,
     /// Puertos de mensajes que esperan.
     pub(crate) parked_ports: ports::ParkedPorts,
 }
@@ -176,7 +176,7 @@ impl ServiceWorkers {
         let p = self.profiles[usize::from(net.incognito)].get_or_insert_with(|| {
             let mut reg = Registry::new();
             reg.set_timeouts(timeouts);
-            let quota = if net.incognito { INCOGNITO_QUOTA.per_site } else { rsm_idb::Quota::default().per_origin };
+            let quota = if net.incognito { INCOGNITO_QUOTA.per_site } else { sillar_idb::Quota::default().per_origin };
             reg.set_room(Box::new(move |k, total| usage.sw_fits(k, total as u64, quota)));
             Box::new(Profile { reg, net: net.clone(), sites: HashMap::new(), streams: HashMap::new(), loaded: HashSet::new() })
         });
@@ -356,7 +356,7 @@ impl Processes {
                     method: "GET".into(),
                     body: None,
                     content_type: None,
-                    disposition: rsm_protocol::Disposition::CurrentTab,
+                    disposition: sillar_protocol::Disposition::CurrentTab,
                     user_gesture: false,
                     replace,
                     form_check: None,
@@ -495,7 +495,7 @@ impl Processes {
         // registrara.
         let own = Site::from_origin(&origin);
         let (top_site, top_origin) = if own.serialize() == key.0 { (own, origin.clone()) } else { (info.top_site.clone(), info.top_origin.clone()) };
-        let policy = rsm_net::permissions_policy::Policy::top(&rsm_net::Headers::new(), &origin);
+        let policy = sillar_net::permissions_policy::Policy::top(&sillar_net::Headers::new(), &origin);
         Some(DocContext {
             url: url.clone(),
             origin,
@@ -559,7 +559,7 @@ impl Processes {
         let host = p.host;
         self.update_priority(host);
         self.send_page(page, context);
-        let response = rsm_protocol::ResponseHead {
+        let response = sillar_protocol::ResponseHead {
             url,
             status: 200,
             status_text: "OK".into(),
@@ -600,7 +600,7 @@ impl Processes {
         }
     }
 
-    fn sw_fetch(&mut self, incognito: bool, pending: Pending, mut request: rsm_net::Request) {
+    fn sw_fetch(&mut self, incognito: bool, pending: Pending, mut request: sillar_net::Request) {
         let Some(client) = self.sw.profiles[usize::from(incognito)].as_ref().map(|p| p.net.client.clone()) else { return };
         request.timeout = Some(Duration::from_secs(300));
         self.sw.next_fetch += 1;
@@ -616,18 +616,18 @@ impl Processes {
             let fetch = client.fetch_for(NET_GROUP, request);
             let inbox = self.inbox.clone();
             self.sw.fetching += 1;
-            let spawned = std::thread::Builder::new().name("rsm-sw-fetch".into()).stack_size(256 << 10).spawn(move || {
+            let spawned = std::thread::Builder::new().name("sillar-sw-fetch".into()).stack_size(256 << 10).spawn(move || {
                 let (mut head, mut body, mut done, mut redirected) = (None, Vec::new(), false, false);
                 for ev in fetch {
                     match ev {
-                        rsm_net::Event::Head(h) => head = Some(*h),
-                        rsm_net::Event::Data(d) if body.len() + d.len() <= rsm_sw::registry::MAX_SCRIPT_BYTES => body.extend_from_slice(&d),
-                        rsm_net::Event::Progress { .. } => {}
-                        rsm_net::Event::Done { .. } => {
+                        sillar_net::Event::Head(h) => head = Some(*h),
+                        sillar_net::Event::Data(d) if body.len() + d.len() <= sillar_sw::registry::MAX_SCRIPT_BYTES => body.extend_from_slice(&d),
+                        sillar_net::Event::Progress { .. } => {}
+                        sillar_net::Event::Done { .. } => {
                             done = true;
                             break;
                         }
-                        rsm_net::Event::Error(rsm_net::NetError::RedirectNotAllowed) => {
+                        sillar_net::Event::Error(sillar_net::NetError::RedirectNotAllowed) => {
                             redirected = true;
                             break;
                         }
@@ -700,7 +700,7 @@ impl Processes {
             self.send_page(page, ToRenderer::NetEnd { page, request, error: Some(NetErrorCode::Failed), body: None });
             return;
         };
-        let head = rsm_protocol::ResponseHead {
+        let head = sillar_protocol::ResponseHead {
             url: s.url,
             status: 200,
             status_text: "OK".into(),
@@ -714,7 +714,7 @@ impl Processes {
             self.send_page(page, ToRenderer::NetData { page, request, data: Bytes(c.to_vec()) });
         }
         let len = s.body.len() as u64;
-        let body = rsm_protocol::BodyTiming { response_end: 0, transfer_size: 0, encoded_body_size: len, decoded_body_size: len };
+        let body = sillar_protocol::BodyTiming { response_end: 0, transfer_size: 0, encoded_body_size: len, decoded_body_size: len };
         self.send_page(page, ToRenderer::NetEnd { page, request, error: None, body: Some(body) });
     }
 
@@ -738,7 +738,7 @@ impl Processes {
                         let (mode, credentials, destination, csp_src) = (*mode, *credentials, *destination, csp_src.clone());
                         // Lo que se descarga aun no cuenta en el registro: se acota aqui.
                         let waiting = self.sw.fetches.values().filter(|p| matches!(p, Pending::Import { page: q, .. } if *q == page)).count();
-                        let outgoing = (waiting < rsm_sw::registry::MAX_SCRIPTS)
+                        let outgoing = (waiting < sillar_sw::registry::MAX_SCRIPTS)
                             .then(|| self.sw_import_request(page, &url, (mode, credentials, destination), no_cache, csp_src));
                         match outgoing.flatten() {
                             Some(r) => {
@@ -784,7 +784,7 @@ impl Processes {
         (mode, credentials, destination): (RequestMode, Credentials, Destination),
         no_cache: bool,
         csp_src: Vec<Vec<String>>,
-    ) -> Option<rsm_net::Request> {
+    ) -> Option<sillar_net::Request> {
         let p = self.pages.get(&page)?;
         let ctx = p.ctx.as_ref()?;
         let lists = crate::csp::lists(&p.tree.csp, destination, csp_src);

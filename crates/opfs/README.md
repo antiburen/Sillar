@@ -1,11 +1,11 @@
-# rsm-opfs
+# sillar-opfs
 
 The origin private file system (`navigator.storage.getDirectory`, WHATWG File System), on the browser side: the tree of
 each partition and origin, its data, quota, locks, the writers of `createWritable` and the synchronous access handles.
 A renderer only names what is below its own origin; it never sees a path of the disk.
 
 ## Allowed dependencies
-`rsm-codec`, `rsm-files`, `rsm-protocol`, `rsm-store`, `rsm-sys` (`pruebas/capas.txt`). Used by the broker only.
+`sillar-codec`, `sillar-files`, `sillar-protocol`, `sillar-store`, `sillar-sys` (`pruebas/capas.txt`). Used by the broker only.
 
 ## Public interface
 - `Hub`: the thread that serves the renderers. `call` takes a `FsCall` of a client with the key the browser decided,
@@ -35,8 +35,8 @@ A renderer only names what is below its own origin; it never sees a path of the 
 - Everything is bounded (`Limits`): entries, depth, names, open handles, bytes per origin and free disk space.
 
 ## How to test
-`cargo test -p rsm-opfs` (on a temporary folder of its own).
+`cargo test -p sillar-opfs` (on a temporary folder of its own).
 
 ## Key files
 `src/engine.rs` (operations), `src/sealed.rs` (encrypted records), `src/tree.rs`, `src/disk.rs` (index log),
-`src/hub.rs` (thread). `cargo test -p rsm-opfs --release -- --ignored` measures the cost of the encryption.
+`src/hub.rs` (thread). `cargo test -p sillar-opfs --release -- --ignored` measures the cost of the encryption.

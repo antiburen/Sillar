@@ -1,4 +1,4 @@
-# rsm-sw
+# sillar-sw
 
 Service workers del lado del navegador, sin E/S: los registros de cada perfil, las colas de trabajos del estandar
 (registrar, actualizar, quitar), la instalacion y la activacion con sus eventos, la comprobacion byte a byte de las
@@ -7,7 +7,7 @@ la CSP del script, la vida de cada version con los plazos de Chrome, los cliente
 `get`, mensajes en los dos sentidos) y lo que se guarda en disco. Todavia no lo usa nadie (docs/estado/service-workers.md).
 
 ## Dependencias permitidas
-`rsm-idb` (la corriente `tlv` por la que viajan los mensajes y el tipo `Client`) y `rsm-url`.
+`sillar-idb` (la corriente `tlv` por la que viajan los mensajes y el tipo `Client`) y `sillar-url`.
 
 ## Interfaz publica
 - `registry`: `Registry` (`handle`, `fetched`, `attached`, `client_added`, `client_focus`, `client_cached`,
@@ -29,7 +29,7 @@ la CSP del script, la vida de cada version con los plazos de Chrome, los cliente
 - `#![forbid(unsafe_code)]`.
 
 ## Como probarlo
-`cargo test -p rsm-sw`.
+`cargo test -p sillar-sw`.
 
 ## Archivos clave
 `src/registry.rs`, `src/registry/clients.rs`, `src/op.rs`, `src/rules.rs`.

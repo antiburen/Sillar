@@ -56,7 +56,7 @@ impl Provider for Windows {
         let (stop, stopped) = channel();
         let report: Arc<Report> = Arc::new(report);
         let failed = report.clone();
-        if std::thread::Builder::new().name("rsm-ubicacion".into()).spawn(move || run(high_accuracy, &report, &stopped)).is_err() {
+        if std::thread::Builder::new().name("sillar-ubicacion".into()).spawn(move || run(high_accuracy, &report, &stopped)).is_err() {
             failed(Err(Failure::Unavailable));
         }
         Box::new(Watching(stop))

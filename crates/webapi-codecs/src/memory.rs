@@ -6,9 +6,9 @@
 //! de otros (los pixeles de un `ImageBitmap` hecho de un fotograma) se sigue con una referencia
 //! debil, en una lista de todo el proceso: la de un documento ya cerrado tambien se vacia.
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};

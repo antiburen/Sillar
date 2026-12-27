@@ -2,8 +2,8 @@
 //! la memoria compartida, que tiene lo ultimo subido. Soltada en reposo vuelve a cero, sin tocar, y
 //! antes de cada pintado se leen de la memoria compartida justo los rectangulos de ese pintado.
 
-use rsm_sys::ipc::SharedMemory;
-use rsm_sys::window::Rect;
+use sillar_sys::ipc::SharedMemory;
+use sillar_sys::window::Rect;
 use std::io;
 use std::ops::Range;
 

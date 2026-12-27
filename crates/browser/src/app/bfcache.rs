@@ -1,7 +1,7 @@
 //! Cache de ida y vuelta: al salir de un documento, su pagina queda viva y congelada en su
 //! renderer (sin tareas, temporizadores ni red) y volver atras o adelante la muestra al momento.
 //!
-//! Que documento lo admite lo decide el renderer (ver `rsm_engine::Page::freeze`); aqui se
+//! Que documento lo admite lo decide el renderer (ver `sillar_engine::Page::freeze`); aqui se
 //! descartan antes los que no son HTTP(S) o llegaron con `Cache-Control: no-store`. Cada pagina
 //! sigue en el proceso de su sitio, y la cache es de la pestana y solo vive en memoria: cerrar
 //! la pestana o la ventana (tambien la de incognito) o borrar los datos la vacia.
@@ -13,7 +13,7 @@
 
 use super::App;
 use super::tab::{Cached, View};
-use rsm_protocol::PageId;
+use sillar_protocol::PageId;
 use std::time::{Duration, Instant};
 
 /// Paginas congeladas por pestana.
@@ -29,7 +29,7 @@ const MAX_LOAD: u32 = 80;
 
 /// Hay memoria para guardar paginas (en modo prueba, siempre).
 pub fn memory_allows(test: bool) -> bool {
-    test || rsm_sys::system::memory_status().map_or(true, |m| m.available_physical >= MIN_FREE && m.load_percent < MAX_LOAD)
+    test || sillar_sys::system::memory_status().map_or(true, |m| m.available_physical >= MIN_FREE && m.load_percent < MAX_LOAD)
 }
 
 impl App {

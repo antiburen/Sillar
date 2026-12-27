@@ -283,12 +283,12 @@ pub fn encode(encoding: Encoding, input: &str) -> Cow<'_, [u8]> {
 }
 
 /// [`Encoder::encode_parts`] de una vez con un codificador nuevo de la codificacion de salida de
-/// `encoding`: la forma que piden `rsm_url::QueryEncoder` y los formularios.
+/// `encoding`: la forma que piden `sillar_url::QueryEncoder` y los formularios.
 pub fn encode_or_fail(encoding: Encoding, input: &str, sink: &mut dyn FnMut(&[u8], Option<u32>)) {
     Encoder::new(encoding).encode_parts(input, true, sink);
 }
 
-/// Como [`encode_or_fail`], para la consulta de una URL (`rsm_url::QueryEncoder`). Mas estricto
+/// Como [`encode_or_fail`], para la consulta de una URL (`sillar_url::QueryEncoder`). Mas estricto
 /// que el estandar en ISO-2022-JP: sus pares JIS y sus escapes usan bytes 0x21..=0x7E (`&`, `=`,
 /// `#`...) que el conjunto de la consulta no escapa y cambiarian la estructura de la URL; aqui
 /// salen ya como `%XX` (el `%` no se vuelve a escapar en la consulta). Solo los caracteres ASCII

@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{Window, WindowOptions};
+use sillar_webapi::{Window, WindowOptions};
 use std::rc::Rc;
 
 /// Ejecuta `body` como funcion asincrona, avisando de cada escritura como el navegador, y falla si

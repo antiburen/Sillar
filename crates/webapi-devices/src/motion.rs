@@ -3,10 +3,10 @@
 //! lee solo mientras este a la vista y redondea antes de contestar.
 
 use crate::{Lazy, Native, load, num, receive, send, trusted};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceEvent, DeviceOp, Policy};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceEvent, DeviceOp, Policy};
 use std::rc::Rc;
 
 const SENSORS: Lazy = Lazy {
@@ -27,7 +27,7 @@ const SENSORS: Lazy = Lazy {
     ],
     misc: "sensorsApi",
     script: include_str!("sensors.js"),
-    url: "rsm:sensors",
+    url: "sillar:sensors",
     natives: &[
         ("sense", 2, sense as Native),
         ("allowed", 1, allowed),
@@ -48,7 +48,7 @@ const POLICIES: [&[Policy]; 4] = [
 ];
 
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    if rsm_webapi_core::page::secure_context(cx) {
+    if sillar_webapi_core::page::secure_context(cx) {
         SENSORS.install(cx, rt)?;
     }
     Ok(())
@@ -61,7 +61,7 @@ fn permitted(cx: &Cx, kind: usize) -> bool {
 fn sense(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let (kind, interval_ms) = (num(call.arg(0)) as u8, num(call.arg(1)));
     // El documento en blanco de un marco no tiene canal con el navegador: para el no hay sensores.
-    if rsm_webapi_core::blank::is_blank_frame(cx) {
+    if sillar_webapi_core::blank::is_blank_frame(cx) {
         if interval_ms > 0 {
             receive(cx, DeviceEvent::Sensed { kind, available: false, x: 0.0, y: 0.0, z: 0.0, w: 0.0 });
         }
@@ -118,14 +118,14 @@ fn fire(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo) -> Res<Value> {
 /// `document.createEvent` de `devicemotionevent` y `deviceorientationevent`: sin iniciar, como los
 /// demas. `None`, aqui no existen.
 pub(crate) fn create(cx: &Rc<Cx>, rt: &mut Runtime, name: &str) -> Res<Option<Value>> {
-    if !rsm_webapi_core::page::secure_context(cx) || !cx.host().devices() {
+    if !sillar_webapi_core::page::secure_context(cx) || !cx.host().devices() {
         return Ok(None);
     }
     let api = load(cx, rt, &SENSORS)?;
     let f = get(cx, rt, api, "create")?;
     let ev = call(cx, rt, f, Value::UNDEFINED, &[Value::boolean(name == "deviceorientationevent")])?;
-    if let Some(d) = rsm_webapi_core::events::event_data(cx, rt, ev) {
-        rsm_webapi_core::events::with_event(cx, d, |e| e.initialized = false);
+    if let Some(d) = sillar_webapi_core::events::event_data(cx, rt, ev) {
+        sillar_webapi_core::events::with_event(cx, d, |e| e.initialized = false);
     }
     Ok(Some(ev))
 }
@@ -138,7 +138,7 @@ pub(crate) fn relisten(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     }
     let f = get(cx, rt, api, "unlisten")?;
     for (what, ty) in ["devicemotion", "deviceorientation", "deviceorientationabsolute"].into_iter().enumerate() {
-        if !rsm_webapi_core::events::window_listens(cx, ty) {
+        if !sillar_webapi_core::events::window_listens(cx, ty) {
             call(cx, rt, f, Value::UNDEFINED, &[Value::number(what as f64)])?;
         }
     }
@@ -153,7 +153,7 @@ pub(crate) fn listen(cx: &Rc<Cx>, rt: &mut Runtime, ty: &str) -> Res<()> {
         "deviceorientationabsolute" => (2, 2),
         _ => return Ok(()),
     };
-    if !rsm_webapi_core::page::secure_context(cx) || rsm_webapi_core::blank::is_blank_frame(cx) || !permitted(cx, kind) {
+    if !sillar_webapi_core::page::secure_context(cx) || sillar_webapi_core::blank::is_blank_frame(cx) || !permitted(cx, kind) {
         return Ok(());
     }
     let api = load(cx, rt, &SENSORS)?;
@@ -165,7 +165,7 @@ pub(crate) fn listen(cx: &Rc<Cx>, rt: &mut Runtime, ty: &str) -> Res<()> {
 /// Una lectura del sensor `kind`; sin valores, el equipo no lo tiene.
 pub(crate) fn deliver(cx: &Rc<Cx>, rt: &mut Runtime, kind: u8, values: Option<[f64; 4]>) -> Res<()> {
     let api = load(cx, rt, &SENSORS)?;
-    let time = Value::number(rsm_webapi_core::window_api::coarse_now(cx));
+    let time = Value::number(sillar_webapi_core::window_api::coarse_now(cx));
     let list = match values {
         Some(v) => rt.array(&v.map(Value::number)).map_err(|e| cx.jerr(e))?,
         None => Value::UNDEFINED,

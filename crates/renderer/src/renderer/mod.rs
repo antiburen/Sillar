@@ -30,21 +30,21 @@ use crate::outbox::Outbox;
 pub(crate) use crate::page_ctx::PageCtx;
 use crate::passkeys;
 use engine::{EngineFactory, EngineHost, EngineInit, Environment, PageEngine, ScriptContext};
-use rsm_engine::host::WsNotice;
-use rsm_protocol::{
+use sillar_engine::host::WsNotice;
+use sillar_protocol::{
     Bytes, ColorScheme, Credentials, DocumentId, InputEvent, PROTOCOL_VERSION, PageId, PlayerId, Rect, StorageChange, ToBrowser, ToRenderer, limits,
 };
-use rsm_sys::ipc::{Channel, IpcError, Limits};
-use rsm_sys::sandbox;
-use rsm_sys::wait;
-use rsm_text::FontDb;
+use sillar_sys::ipc::{Channel, IpcError, Limits};
+use sillar_sys::sandbox;
+use sillar_sys::wait;
+use sillar_text::FontDb;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-/// Motor que usa el ejecutable: `rsm-engine`, a traves de su adaptador.
+/// Motor que usa el ejecutable: `sillar-engine`, a traves de su adaptador.
 pub const ENGINE: EngineFactory = page::create;
 
 /// El de las pruebas automaticas que reproducen medios sin gesto del usuario, como Chrome con
@@ -90,8 +90,8 @@ const SALIDA_SIN_COMPOSITOR: i32 = 31;
 
 /// El codigo de salida por un error del canal: 20 + el tipo (cerrado por el otro extremo, cortado,
 /// roto por un envio que fallo antes, plazo agotado...).
-fn salida_por(e: &rsm_sys::ipc::IpcError) -> i32 {
-    use rsm_sys::ipc::IpcError as E;
+fn salida_por(e: &sillar_sys::ipc::IpcError) -> i32 {
+    use sillar_sys::ipc::IpcError as E;
     SALIDA_CANAL
         + match e {
             E::Disconnected => 0,
@@ -111,7 +111,7 @@ fn salida_por(e: &rsm_sys::ipc::IpcError) -> i32 {
 /// Codigos de salida: 0, cerrado por el navegador; 2, sin aislamiento; 3, sin canal; 4, no se
 /// pudo saludar; 5, sin hilos; 6, sin `Init`; 7, sin numeros aleatorios del sistema; 20 a 28, el
 /// canal se corto (ver `salida_por`); 31, sin compositor;
-/// [`rsm_protocol::EXIT_UNREADABLE`] mas la etiqueta, llego un mensaje que no se puede leer.
+/// [`sillar_protocol::EXIT_UNREADABLE`] mas la etiqueta, llego un mensaje que no se puede leer.
 pub fn child_main(factory: EngineFactory) -> ! {
     // Como `main_entry`, para quien entre por aqui sin pasar por el (los binarios de prueba): el
     // modo de error heredado es global en el padre, y otro hilo suyo puede cambiarlo mientras crea
@@ -133,8 +133,8 @@ pub fn child_main(factory: EngineFactory) -> ! {
     }));
     // La pagina corre en un hilo con pila amplia, para la recursion de los scripts: Windows solo
     // gasta memoria en la que se llega a usar.
-    let page = std::thread::Builder::new().name("rsm-page".into()).stack_size(PAGE_STACK_BYTES).spawn(move || {
-        rsm_engine::set_thread_stack_budget(PAGE_SCRIPT_STACK_BYTES);
+    let page = std::thread::Builder::new().name("sillar-page".into()).stack_size(PAGE_STACK_BYTES).spawn(move || {
+        sillar_engine::set_thread_stack_budget(PAGE_SCRIPT_STACK_BYTES);
         run(chan, factory)
     });
     let code = page.ok().and_then(|p| p.join().ok()).unwrap_or(5);
@@ -232,20 +232,20 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
 fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     crate::identity::apply_in_renderer();
     // Tope de memoria lineal de WebAssembly de todo el proceso: min(4 GiB, 1/4 de la RAM fisica).
-    if let Ok(m) = rsm_sys::system::memory_status() {
-        rsm_webapi::set_wasm_memory_cap(m.total_physical / 4);
+    if let Ok(m) = sillar_sys::system::memory_status() {
+        sillar_webapi::set_wasm_memory_cap(m.total_physical / 4);
     }
     // `navigator.deviceMemory`: la memoria real, que las paginas solo ven redondeada.
-    rsm_webapi::set_physical_memory_mb(rsm_sys::system::memory_status().map_or(0, |m| m.total_physical >> 20));
+    sillar_webapi::set_physical_memory_mb(sillar_sys::system::memory_status().map_or(0, |m| m.total_physical >> 20));
     // Sal del ruido de `navigator.connection`, una por proceso (como Chrome).
-    rsm_webapi::netinfo::set_salt(rsm_sys::crypto::random_u64().map_or(0, |r| r as u8));
+    sillar_webapi::netinfo::set_salt(sillar_sys::crypto::random_u64().map_or(0, |r| r as u8));
     if chan.send(&ToBrowser::Hello { version: PROTOCOL_VERSION }.encode()).is_err() {
         return 4;
     }
     // La compilacion por adelantado, que nadie espera, no le quita tiempo al principal. Los scripts
     // que alguien espera se compilan a prioridad normal (ver `set_compile_thread_init`).
-    rsm_engine::set_compile_thread_init(Box::new(|| {
-        let _ = rsm_sys::process::lower_current_thread();
+    sillar_engine::set_compile_thread_init(Box::new(|| {
+        let _ = sillar_sys::process::lower_current_thread();
     }));
     let replies = Arc::new(fonts::FontReplies::default());
     let memory = Arc::default();
@@ -265,7 +265,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     webgl::install(chan.clone());
     formats::install(chan.clone());
     dialogs::install(chan.clone());
-    rsm_webapi::set_zone_rules(zones::rules);
+    sillar_webapi::set_zone_rules(zones::rules);
     files::install(chan.clone());
     let rcomp = comp.clone();
     let rchan = chan.clone();
@@ -275,7 +275,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
     // Por que se acaba el proceso si no lo pidio el navegador: el codigo de salida lo dice (ver `salida_por`).
     let salida = Arc::new(AtomicI32::new(0));
     let rsal = salida.clone();
-    let reader = std::thread::Builder::new().name("rsm-renderer-ipc".into()).spawn(move || {
+    let reader = std::thread::Builder::new().name("sillar-renderer-ipc".into()).spawn(move || {
         // Desde aqui mismo: el hilo principal puede estar ocupado, y con su salida normal
         // pareceria un cierre pedido.
         if let Some(code) = read_browser(&rchan, &waiting, &rcomp, &tx, &rsal) {
@@ -289,7 +289,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         Ok(Wake::Message(ToRenderer::Init { version, font_index, font_files, scheme, .. })) if version == PROTOCOL_VERSION => (font_index, font_files, scheme),
         _ => return 6,
     };
-    let faces = rsm_text::db::decode_index(&index.0).unwrap_or_default();
+    let faces = sillar_text::db::decode_index(&index.0).unwrap_or_default();
     let source = Arc::new(fonts::IpcFontSource::new(files, chan.clone(), replies));
     let fonts = Arc::new(FontDb::new(faces, source, FONT_BUDGET));
     let mut p = Process {
@@ -319,7 +319,7 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
             }
         }
         if backlog.is_empty() {
-            rsm_webapi::pending_input::clear();
+            sillar_webapi::pending_input::clear();
             let timeout = p.next_deadline().map_or(Duration::from_secs(5), |d| d.saturating_duration_since(Instant::now()));
             // Con un temporizador a punto de vencer, la espera se afina.
             match rx.recv_timeout(timeout, p.timer_soon()) {
@@ -419,7 +419,7 @@ fn input_arrived(m: &ToRenderer) {
     if let ToRenderer::Input { page, doc, event } = m
         && let Some(c) = continuous(event)
     {
-        rsm_webapi::pending_input::arrived(*page, *doc, c);
+        sillar_webapi::pending_input::arrived(*page, *doc, c);
     }
 }
 
@@ -429,7 +429,7 @@ fn input_handled(w: &Wake) {
         _ => return,
     };
     if let Some(c) = continuous(event) {
-        rsm_webapi::pending_input::handled(page, c);
+        sillar_webapi::pending_input::handled(page, c);
     }
 }
 
@@ -666,7 +666,7 @@ impl Process {
                 return true;
             }
             T::MediaFormats { formats } => {
-                let ready = |f: &[String]| f.iter().any(|s| s == rsm_media::mime::GPU_READY);
+                let ready = |f: &[String]| f.iter().any(|s| s == sillar_media::mime::GPU_READY);
                 // El proceso de GPU acaba de arrancar: lo que quedo sin presentar sale ahora.
                 let arrived = ready(formats) && !ready(&self.formats);
                 self.formats = formats.clone();
@@ -754,7 +754,7 @@ impl Process {
                 // retirado. Uno congelado ya recibio `pagehide`.
                 removed::forget(*page);
                 self.retire_from_agent(*page);
-                rsm_webapi::pending_input::forget(*page);
+                sillar_webapi::pending_input::forget(*page);
                 if let Some(mut p) = self.pages.remove(page) {
                     if !p.frozen {
                         p.engine.unload_document(&mut p.ctx);
@@ -882,7 +882,7 @@ impl Process {
         self.lend(page_id);
         // Al cargar otro documento el que sale puede ser de otro origen: no ve ninguna.
         if matches!(m, T::LoadDocument { .. }) {
-            rsm_webapi::pending_input::leave();
+            sillar_webapi::pending_input::leave();
         }
         self.handle_page(page_id, m);
         self.give_back(page_id);
@@ -990,8 +990,8 @@ impl Process {
                 h.dirty = true;
             }
             T::Screen { screen, avail, window, view, .. } => {
-                let r = |r: Rect| rsm_webapi::Rect { x: f64::from(r.x), y: f64::from(r.y), width: f64::from(r.width), height: f64::from(r.height) };
-                e.set_screen(h, rsm_webapi::ScreenInfo { screen: r(screen), avail: r(avail), window: r(window), view: r(view), zoom: 0.0 });
+                let r = |r: Rect| sillar_webapi::Rect { x: f64::from(r.x), y: f64::from(r.y), width: f64::from(r.width), height: f64::from(r.height) };
+                e.set_screen(h, sillar_webapi::ScreenInfo { screen: r(screen), avail: r(avail), window: r(window), view: r(view), zoom: 0.0 });
                 h.dirty = true;
             }
             T::Visibility { visible, background, .. } => {
@@ -1106,7 +1106,7 @@ impl Process {
                 p.next_tick = Some(Instant::now());
             }
             T::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, parent, key, frame, .. } => {
-                let link = Some(rsm_engine::host::FrameLink { parent, key, frame });
+                let link = Some(sillar_engine::host::FrameLink { parent, key, frame });
                 p.claim.origin = Some((doc, origin.clone()));
                 p.child = true;
                 e.frame_context(h, engine::FrameContext { doc, tab, depth, ancestors, origin, base, name, cookies_blocked, look, link })
@@ -1157,7 +1157,7 @@ impl Process {
             T::SharedWorkerError { doc, id, message, .. } if doc == h.doc => e.shared_worker_error(h, id, &message),
             T::Broadcast { doc, ctx, channels, data, .. } if doc == h.doc => {
                 let data = joined(&mut p.parts, data);
-                e.coord_event(h, ctx, rsm_webapi::CoordEvent::Message { channels, data: data.0 });
+                e.coord_event(h, ctx, sillar_webapi::CoordEvent::Message { channels, data: data.0 });
             }
             T::Locks { doc, ctx, event, .. } if doc == h.doc => e.coord_event(h, ctx, crate::translate::lock_event(event)),
             T::Credentials { doc, event, .. } if doc == h.doc => e.credentials_event(h, passkeys::to_page(event)),
@@ -1275,7 +1275,7 @@ impl Process {
 
     /// Con el hilo libre (nada en cola ni a punto de vencer), recoge lo que toque (ver `idle_gc`).
     fn collect_when_idle(&mut self) {
-        rsm_webapi::settle_wasm_memory();
+        sillar_webapi::settle_wasm_memory();
         let soon = Instant::now() + idle_gc::IDLE_SLACK;
         if self.next_deadline().is_none_or(|d| d > soon) && !self.collect_loaded() {
             self.collect_hidden();
@@ -1411,7 +1411,7 @@ fn start_document(
     e: &mut dyn PageEngine,
     h: &mut PageCtx,
     doc: DocumentId,
-    response: &rsm_protocol::ResponseHead,
+    response: &sillar_protocol::ResponseHead,
     secure_context: bool,
     send: impl FnOnce(&mut PageCtx),
 ) {
@@ -1446,7 +1446,7 @@ fn incoming(gate: &formats::Gate, m: ToRenderer) -> Incoming {
 
 /// Evento de un reproductor. Solo los del documento actual: los numeros de reproductor se
 /// repiten en cada documento, y uno tardio del anterior no debe llegar al del nuevo.
-fn media_event(e: &mut dyn PageEngine, h: &mut PageCtx, doc: DocumentId, player: PlayerId, event: rsm_protocol::MediaEvent) {
+fn media_event(e: &mut dyn PageEngine, h: &mut PageCtx, doc: DocumentId, player: PlayerId, event: sillar_protocol::MediaEvent) {
     if doc == h.doc {
         e.media_event(h, player, event);
     }
@@ -1455,7 +1455,7 @@ fn media_event(e: &mut dyn PageEngine, h: &mut PageCtx, doc: DocumentId, player:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::{BroadcastOp, StorageOp};
+    use sillar_protocol::{BroadcastOp, StorageOp};
 
     /// La entrada que espera retrasa el fotograma y las tareas, pero no para siempre.
     #[test]
@@ -1470,7 +1470,7 @@ mod tests {
 
     #[test]
     fn edit_commands_keep_their_place_among_input() {
-        use rsm_protocol::{Bytes, ClipboardData, EditCommand, InputEvent, Modifiers};
+        use sillar_protocol::{Bytes, ClipboardData, EditCommand, InputEvent, Modifiers};
         let msg = |m| Wake::Message(m);
         let key = |key| {
             msg(ToRenderer::Input {
@@ -1545,7 +1545,8 @@ mod tests {
         };
         // Tiempos desordenados: la conexion empieza antes de acabar la resolucion.
         let marks = vec![0, 0, 1, 2, 9, 3, 10, 0, 11, 0, 12];
-        let timing = rsm_protocol::ResourceTiming { marks, next_hop_protocol: "h2".into(), from_cache: false, timing_allow_passed: true, ..Default::default() };
+        let timing =
+            sillar_protocol::ResourceTiming { marks, next_hop_protocol: "h2".into(), from_cache: false, timing_allow_passed: true, ..Default::default() };
         let head = ResponseHead {
             url: "https://example.test/secreto".into(),
             status: 200,
@@ -1568,7 +1569,7 @@ mod tests {
         assert_eq!(ToRenderer::unreadable_kind(0xC000_0005), None);
     }
 
-    use rsm_protocol::{ResponseHead, ResponseKind};
+    use sillar_protocol::{ResponseHead, ResponseKind};
 
     const PAGE: PageId = 7;
 
@@ -1580,7 +1581,7 @@ mod tests {
         let ping = || ToRenderer::Ping { seq: 3 };
         assert_eq!(incoming(&g, ping()), Incoming::Engine(ping()));
         let other = formats::Gate::new();
-        assert!(matches!(incoming(&other, ToRenderer::MediaFormats { formats: vec![rsm_media::mime::GPU_DECIDED.to_string()] }), Incoming::Engine(_)));
+        assert!(matches!(incoming(&other, ToRenderer::MediaFormats { formats: vec![sillar_media::mime::GPU_DECIDED.to_string()] }), Incoming::Engine(_)));
         assert!(other.wait_decided(std::time::Duration::ZERO, std::time::Duration::ZERO, || {}).is_some_and(|f| f.gpu_decided()));
         assert_eq!(incoming(&g, ToRenderer::FrameTick { page: 1 }), Incoming::Compositor(ToRenderer::FrameTick { page: 1 }));
         let shown = || ToRenderer::Visibility { page: 1, visible: true, background: false };
@@ -1588,7 +1589,7 @@ mod tests {
     }
 
     fn engine() -> (Box<dyn PageEngine>, PageCtx) {
-        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(rsm_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
+        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(sillar_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
         let e = page::create(EngineInit {
             page: PAGE,
             fonts: fonts.clone(),
@@ -1610,7 +1611,7 @@ mod tests {
     /// `data`: cookies y localStorage que el navegador concede al documento.
     fn load(e: &mut dyn PageEngine, h: &mut PageCtx, doc: DocumentId, url: &str, framed: bool, data: (&str, &[(&str, &str)]), html: &str) {
         let (cookies, local) = data;
-        let origin = rsm_url::Url::parse(url).unwrap().origin().serialize();
+        let origin = sillar_url::Url::parse(url).unwrap().origin().serialize();
         e.script_context(
             h,
             ScriptContext {
@@ -1626,7 +1627,7 @@ mod tests {
                 history_length: 1,
                 history: Default::default(),
                 time_origin_ms: 0,
-                navigation: rsm_protocol::ResourceTiming {
+                navigation: sillar_protocol::ResourceTiming {
                     marks: Vec::new(),
                     next_hop_protocol: String::new(),
                     from_cache: false,
@@ -1637,7 +1638,7 @@ mod tests {
                 redirects: 0,
                 permissions: 0,
                 cross_origin_isolated: false,
-                features: rsm_protocol::frame_features::ALL,
+                features: sillar_protocol::frame_features::ALL,
                 sandbox: 0,
                 inherited: None,
             },
@@ -1783,7 +1784,7 @@ mod tests {
         });
         let player = opened.unwrap_or_else(|| panic!("sin reproductor: {:?}", h.out.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>()));
         let errors = |h: &PageCtx| console(&h.out, 2).iter().filter(|m| m.starts_with("error")).count();
-        let fail = || rsm_protocol::MediaEvent::Error { code: 4, message: "x".into() };
+        let fail = || sillar_protocol::MediaEvent::Error { code: 4, message: "x".into() };
         media_event(e.as_mut(), &mut h, 1, player, fail());
         for _ in 0..5 {
             e.tick(&mut h, Instant::now());
@@ -1945,7 +1946,7 @@ mod tests {
         let (mut e, mut h) = engine();
         let old = format!(
             "<!DOCTYPE html><script>for (let i = 0; i < {}; i++) fetch('/lenta-' + i); navigator.sendBeacon('/en-cola', 'x');</script>",
-            rsm_engine::limits::MAX_FETCHES
+            sillar_engine::limits::MAX_FETCHES
         );
         load(e.as_mut(), &mut h, 1, "https://a.ejemplo.test/", false, ("", &[]), &old);
         let sent = |out: &[ToBrowser]| {
@@ -2002,7 +2003,7 @@ mod tests {
                 }
             }
         });
-        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(rsm_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
+        let fonts = Arc::new(FontDb::new(Vec::new(), Arc::new(sillar_text::db::DirSource::new(std::path::Path::new("."))), 1 << 20));
         let p = Process {
             chan: Arc::new(mine),
             comp,
@@ -2052,7 +2053,7 @@ mod tests {
             history: Default::default(),
             history_length: 1,
             time_origin_ms: 0,
-            navigation: Box::new(rsm_protocol::ResourceTiming {
+            navigation: Box::new(sillar_protocol::ResourceTiming {
                 marks: Vec::new(),
                 next_hop_protocol: String::new(),
                 from_cache: false,
@@ -2063,7 +2064,7 @@ mod tests {
             redirects: 0,
             permissions: 0,
             cross_origin_isolated: isolated,
-            features: rsm_protocol::frame_features::ALL,
+            features: sillar_protocol::frame_features::ALL,
             agent,
             sandbox: 0,
             inherited_origin: String::new(),
@@ -2096,7 +2097,7 @@ mod tests {
             redirected: false,
         };
         p.handle(ToRenderer::LoadDocument { page, doc, response, secure_context: true });
-        p.handle(ToRenderer::DocumentData { page, doc, data: rsm_protocol::Bytes(html.into()) });
+        p.handle(ToRenderer::DocumentData { page, doc, data: sillar_protocol::Bytes(html.into()) });
         p.handle(ToRenderer::DocumentEnd { page, doc, error: None });
     }
 

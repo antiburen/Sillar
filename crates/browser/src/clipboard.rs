@@ -2,7 +2,7 @@
 //! las pruebas no toquen el del usuario. Las pulsaciones en la barra de direcciones y demas campos
 //! de la interfaz no pasan por aqui.
 
-use rsm_sys::window::clipboard::{self, Contents};
+use sillar_sys::window::clipboard::{self, Contents};
 
 pub(crate) enum PageClipboard {
     System,

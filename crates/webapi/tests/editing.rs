@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 /// Ventana con un editable `e` y los ayudantes `sel(nodo, a, b)`, `run(orden, valor)` y
 /// `limpio()`; los `input` quedan en `inputs`.

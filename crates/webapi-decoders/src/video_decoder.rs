@@ -14,13 +14,13 @@ use crate::chunk::{Bytes, Chunk};
 use crate::color::ColorSpace;
 use crate::memory::Account;
 use crate::{dictionary, is_buffer, missing, needs_argument};
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_media::fmp4;
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::codecs::{CodecEvent, CodecFail, CodecOp, Picture};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_media::fmp4;
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::codecs::{CodecEvent, CodecFail, CodecOp, Picture};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -259,7 +259,7 @@ type Shared = Rc<RefCell<State>>;
 pub(crate) struct Decoder(Shared);
 
 fn send(cx: &Cx, id: u32, op: CodecOp) {
-    if let Some(op) = rsm_webapi_core::worker::codec_up(cx, id, op) {
+    if let Some(op) = sillar_webapi_core::worker::codec_up(cx, id, op) {
         cx.host().codec_send(id, op);
     }
 }
@@ -277,7 +277,7 @@ fn schedule(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) {
         s.scheduled = true;
     }
     let (held, d) = (rt.root(object), d.clone());
-    rsm_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| step(cx, rt, &held, &d)));
+    sillar_webapi_core::eventloop::queue_task(cx, Box::new(move |cx, rt| step(cx, rt, &held, &d)));
 }
 
 /// Entrega una cosa llegada y, sin nada mas que entregar, manda lo que quepa.
@@ -287,7 +287,7 @@ fn step(cx: &Cx, rt: &mut Runtime, held: &Rooted, d: &Shared) -> Res<()> {
     match next {
         Some(Done::Dequeue) => {
             let object = held.get(rt);
-            rsm_webapi_core::events::fire_at(cx, rt, object, "dequeue", false, false)?;
+            sillar_webapi_core::events::fire_at(cx, rt, object, "dequeue", false, false)?;
         }
         Some(Done::Picture(picture)) => deliver(cx, rt, held, d, picture)?,
         Some(Done::Flushed) => {
@@ -416,7 +416,7 @@ fn pump(cx: &Cx, rt: &mut Runtime, held: &Rooted, d: &Shared) -> Res<()> {
 fn open(cx: &Cx, rt: &mut Runtime, held: &Rooted, d: &Shared, config: Rc<Config>) -> Res<()> {
     forget(cx, rt, d)?;
     // Un marco en blanco no tiene a quien volver.
-    if rsm_webapi_core::blank::is_blank_frame(cx) {
+    if sillar_webapi_core::blank::is_blank_frame(cx) {
         let mut s = d.borrow_mut();
         s.done.push_back(Done::Failed("NotSupportedError", "Video decoding is not available in this document."));
         s.blocked = true;
@@ -657,11 +657,11 @@ fn shut(cx: &Cx, rt: &mut Runtime, d: &Shared, status: Status) -> Res<(Vec<Roote
 /// `dequeue` en una tarea: la cola se ha vaciado de golpe.
 fn dequeued(cx: &Cx, rt: &mut Runtime, object: Value) {
     let held = rt.root(object);
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let object = held.get(rt);
-            rsm_webapi_core::events::fire_at(cx, rt, object, "dequeue", false, false).map(drop)
+            sillar_webapi_core::events::fire_at(cx, rt, object, "dequeue", false, false).map(drop)
         }),
     );
 }
@@ -679,7 +679,7 @@ fn reject_all(cx: &Cx, rt: &mut Runtime, promises: Vec<Rooted>, error: Value) ->
 fn abort(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, status: Status, why: &str) -> Res<()> {
     let held = rt.root(object);
     let (flushes, had) = shut(cx, rt, d, status)?;
-    let e = rsm_webapi_core::exc::dom_value(cx, rt, "AbortError", why);
+    let e = sillar_webapi_core::exc::dom_value(cx, rt, "AbortError", why);
     reject_all(cx, rt, flushes, e)?;
     if had {
         let object = held.get(rt);
@@ -696,7 +696,7 @@ fn error(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, fail: (&str, &str
     }
     let held = rt.root(object);
     let (flushes, had) = shut(cx, rt, d, Status::Closed)?;
-    let e = rsm_webapi_core::exc::dom_value(cx, rt, fail.0, fail.1);
+    let e = sillar_webapi_core::exc::dom_value(cx, rt, fail.0, fail.1);
     let e = rt.root(e);
     let object = held.get(rt);
     let callback = cx.slot_get(rt, object, "error")?;
@@ -718,7 +718,7 @@ fn overflow(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) {
     }
     let (held, d) = (rt.root(object), d.clone());
     let epoch = d.borrow().epoch;
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             if d.borrow().epoch != epoch {
@@ -1067,7 +1067,7 @@ fn is_config_supported(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
     let class = needs_argument(Cls::new(cx, NAME).parent(reg.get("EventTarget")));
-    rsm_webapi_core::events::handler_props(class, &["dequeue"])
+    sillar_webapi_core::events::handler_props(class, &["dequeue"])
         .ctor(construct)
         .static_method("isConfigSupported", 1, is_config_supported)
         .getter("state", |cx, rt, call| {

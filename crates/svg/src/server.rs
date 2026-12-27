@@ -8,10 +8,10 @@ use super::path::parse_transform;
 use super::props::{length, opacity, parse_color_in};
 use super::{Ink, MAX_DEPTH, Renderer, State, fit, transformed, view_box};
 use crate::limits::{MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
-use rsm_dom::{Namespace, NodeId};
-use rsm_gfx::list::{GradientKind, Spread};
-use rsm_gfx::path::stroke_polygons;
-use rsm_gfx::{Color, FillRule, Gradient, LineCap, LineJoin, Paint, Path, Point, Rect, Stroke, Transform};
+use sillar_dom::{Namespace, NodeId};
+use sillar_gfx::list::{GradientKind, Spread};
+use sillar_gfx::path::stroke_polygons;
+use sillar_gfx::{Color, FillRule, Gradient, LineCap, LineJoin, Paint, Path, Point, Rect, Stroke, Transform};
 use std::sync::Arc;
 
 /// Teselas de un patron y ordenes de dibujo que pueden sumar como mucho.
@@ -262,7 +262,7 @@ impl Renderer<'_> {
         let state = self.inherited_state(content);
         self.out.push_clip_path(area, rule);
         if alpha < 1.0 {
-            self.out.push_layer(alpha.min(1.0), rsm_gfx::BlendMode::Normal, Vec::new());
+            self.out.push_layer(alpha.min(1.0), sillar_gfx::BlendMode::Normal, Vec::new());
         }
         let host = self.host;
         if !transform.is_identity() {

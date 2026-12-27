@@ -1,5 +1,5 @@
-//! Lo que entra por un `SourceBuffer`, sea MP4 fragmentado ([`rsm_media::fmp4`]), WebM
-//! ([`rsm_media::webm::stream`]) o MP3 y AAC sueltos ([`rsm_media::mpeg`]), en una sola forma:
+//! Lo que entra por un `SourceBuffer`, sea MP4 fragmentado ([`sillar_media::fmp4`]), WebM
+//! ([`sillar_media::webm::stream`]) o MP3 y AAC sueltos ([`sillar_media::mpeg`]), en una sola forma:
 //! segmentos de inicializacion con sus pistas y muestras con tiempos en la escala de su pista.
 //! En MP3 y AAC sueltos no hay marcas de tiempo: las muestras salen con 0 y las pone quien las
 //! recibe, una detras de otra.
@@ -8,11 +8,11 @@
 //! distancia a la siguiente de su pista, y la ultima de un cluster espera a que este acabe y se
 //! estima con la mayor vista en la pista (o, sin ninguna, 63 ms en video y 23 ms en audio).
 
-use rsm_media::fmp4;
-use rsm_media::mpeg;
-use rsm_media::webm::stream as webm;
-use rsm_media::webm::{Codec as WebmCodec, TrackKind};
-use rsm_webapi_host::host::MseCodec;
+use sillar_media::fmp4;
+use sillar_media::mpeg;
+use sillar_media::webm::stream as webm;
+use sillar_media::webm::{Codec as WebmCodec, TrackKind};
+use sillar_webapi_host::host::MseCodec;
 
 /// Escala de tiempo de MP3 y AAC sueltos: la menor en la que una muestra de cualquiera de sus
 /// frecuencias dura un numero entero.
@@ -70,7 +70,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     pub fn of(mime: &str) -> Kind {
-        match rsm_media::mime::essence(mime).as_str() {
+        match sillar_media::mime::essence(mime).as_str() {
             "audio/mpeg" => Kind::Mp3,
             "audio/aac" => Kind::Adts,
             e if e.ends_with("/webm") => Kind::WebM,
@@ -87,7 +87,7 @@ impl Kind {
 
 struct Held {
     track: u64,
-    frame: rsm_media::webm::Frame,
+    frame: sillar_media::webm::Frame,
 }
 
 /// El estado de WebM entre anadidos: la ultima muestra de cada pista (sin duracion aun) y la
@@ -265,7 +265,7 @@ fn from_webm(i: &webm::Init) -> Result<InitDesc, &'static str> {
             }
             (TrackKind::Audio, WebmCodec::Vorbis) => {
                 // Las cabeceras dicen la frecuencia y los canales de verdad, como en Chrome.
-                let head = rsm_media::webm::xiph_headers(&t.codec_private).and_then(|h| {
+                let head = sillar_media::webm::xiph_headers(&t.codec_private).and_then(|h| {
                     let h = h[0].strip_prefix(b"\x01vorbis")?.get(4..9)?;
                     Some((u32::from_le_bytes(h[1..5].try_into().ok()?), u32::from(h[0])))
                 });
@@ -279,7 +279,7 @@ fn from_webm(i: &webm::Init) -> Result<InitDesc, &'static str> {
         };
         // `DisplayWidth`/`DisplayHeight` dan la forma con la que se ve (como en Chrome).
         let or = |shown: u32, coded: u32| if shown == 0 { coded } else { shown };
-        let par = if video { rsm_media::pixel_aspect_for_display(a, b, or(t.display_width, a), or(t.display_height, b)) } else { (1, 1) };
+        let par = if video { sillar_media::pixel_aspect_for_display(a, b, or(t.display_width, a), or(t.display_height, b)) } else { (1, 1) };
         tracks.push(TrackDesc { id, video, codec, a, b, config: t.codec_private.clone(), par, timescale: WEBM_TIMESCALE, language: "und".into() });
     }
     if tracks.is_empty() {
@@ -293,7 +293,7 @@ impl WebmState {
         if let Some(i) = self.init.take() {
             return Ok(Some(Parsed::Init(i)));
         }
-        let mut out: Vec<rsm_media::webm::Frame> = Vec::new();
+        let mut out: Vec<sillar_media::webm::Frame> = Vec::new();
         loop {
             if out.len() >= BATCH {
                 break;
@@ -357,13 +357,13 @@ impl WebmState {
 
     /// Una muestra: si no trae duracion, espera a la siguiente de su pista. Opus la dice en el
     /// propio paquete, y como Chrome se usa esa.
-    fn frame(&mut self, mut f: rsm_media::webm::Frame, out: &mut Vec<rsm_media::webm::Frame>) {
+    fn frame(&mut self, mut f: sillar_media::webm::Frame, out: &mut Vec<sillar_media::webm::Frame>) {
         let track = f.track;
         if self.is_video(track).is_none() || u32::try_from(track).is_err() {
             return;
         }
         if f.duration_ns.is_none_or(|d| d == 0) && self.tracks.iter().any(|t| t.0 == track && t.2) {
-            f.duration_ns = rsm_media::webm::opus_packet_duration_ns(&f.data);
+            f.duration_ns = sillar_media::webm::opus_packet_duration_ns(&f.data);
         }
         if let Some(i) = self.held.iter().position(|h| h.track == track) {
             let mut prev = self.held.swap_remove(i).frame;
@@ -384,7 +384,7 @@ impl WebmState {
     }
 
     /// Fin de cluster: lo retenido sale con la duracion estimada.
-    fn flush_held(&mut self, out: &mut Vec<rsm_media::webm::Frame>) {
+    fn flush_held(&mut self, out: &mut Vec<sillar_media::webm::Frame>) {
         for h in std::mem::take(&mut self.held) {
             let mut f = h.frame;
             if f.duration_ns.is_none_or(|d| d == 0) {
@@ -398,11 +398,11 @@ impl WebmState {
     }
 }
 
-fn webm_message(e: &rsm_media::webm::Error) -> &'static str {
+fn webm_message(e: &sillar_media::webm::Error) -> &'static str {
     match e {
-        rsm_media::webm::Error::Invalid(m) | rsm_media::webm::Error::Unsupported(m) => m,
-        rsm_media::webm::Error::Truncated => "WebM truncado",
-        rsm_media::webm::Error::Io(_) => "lectura",
+        sillar_media::webm::Error::Invalid(m) | sillar_media::webm::Error::Unsupported(m) => m,
+        sillar_media::webm::Error::Truncated => "WebM truncado",
+        sillar_media::webm::Error::Io(_) => "lectura",
     }
 }
 

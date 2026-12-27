@@ -4,9 +4,9 @@
 
 use crate::Device;
 use crate::broker::Waker;
-use rsm_protocol::capture::{DeviceKind, MAX_DEVICES};
-use rsm_protocol::captureproc::MAX_SYSTEM_TEXT;
-use rsm_sys_capture::Kind;
+use sillar_protocol::capture::{DeviceKind, MAX_DEVICES};
+use sillar_protocol::captureproc::MAX_SYSTEM_TEXT;
+use sillar_sys_capture::Kind;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -51,7 +51,7 @@ pub(crate) struct System {
 impl System {
     /// Los aparatos del equipo.
     pub(crate) fn new() -> System {
-        System::from(Arc::new(devices), Arc::new(rsm_sys_capture::changes))
+        System::from(Arc::new(devices), Arc::new(sillar_sys_capture::changes))
     }
 
     pub(crate) fn from(list: Enumerator, changes: Changes) -> System {
@@ -71,7 +71,7 @@ impl System {
         let answer = Mailbox::default();
         let (list, mailbox, waker) = (self.list.clone(), answer.clone(), waker.clone());
         // Si el sistema no contesta, el hilo acaba con el proceso.
-        let thread = std::thread::Builder::new().name("rsm-captura-lista".into()).stack_size(1 << 20).spawn(move || {
+        let thread = std::thread::Builder::new().name("sillar-captura-lista".into()).stack_size(1 << 20).spawn(move || {
             let devices = list();
             *mailbox.lock().unwrap_or_else(PoisonError::into_inner) = Some(devices);
             waker();
@@ -124,7 +124,7 @@ impl System {
     /// Registra `error` si no es el mismo de la vez anterior; vacio: ya va bien.
     fn log(&mut self, error: String) {
         if !error.is_empty() && error != self.logged {
-            eprintln!("rsmium: {error}");
+            eprintln!("sillar: {error}");
         }
         self.logged = error;
     }
@@ -133,20 +133,20 @@ impl System {
 /// Los del equipo. Ninguna prueba llega aqui.
 fn devices() -> io::Result<Vec<Device>> {
     // Antes de leer, para no perderse lo que cambie mientras tanto.
-    rsm_sys_capture::watch();
-    compose(rsm_sys_capture::audio_devices()?, rsm_sys_capture::cameras())
+    sillar_sys_capture::watch();
+    compose(sillar_sys_capture::audio_devices()?, sillar_sys_capture::cameras())
 }
 
 /// La lista con lo leido de cada clase. Sin camaras que leer (ediciones sin Media Foundation) la
 /// del audio vale; vacia y con un error no es una lista.
-fn compose(audio: Vec<rsm_sys_capture::Device>, cameras: io::Result<Vec<rsm_sys_capture::Device>>) -> io::Result<Vec<Device>> {
+fn compose(audio: Vec<sillar_sys_capture::Device>, cameras: io::Result<Vec<sillar_sys_capture::Device>>) -> io::Result<Vec<Device>> {
     let cameras = match cameras {
         Ok(cameras) => cameras,
         Err(e) if audio.is_empty() => return Err(e),
         Err(e) => {
             static LOGGED: AtomicBool = AtomicBool::new(false);
             if !LOGGED.swap(true, Ordering::Relaxed) {
-                eprintln!("rsmium: no se pudo leer la lista de camaras: {e}");
+                eprintln!("sillar: no se pudo leer la lista de camaras: {e}");
             }
             Vec::new()
         }
@@ -183,8 +183,8 @@ fn cut(mut text: String) -> String {
 mod tests {
     use super::*;
 
-    fn found(kind: Kind, id: &str) -> rsm_sys_capture::Device {
-        rsm_sys_capture::Device { kind, id: id.into(), name: format!("{id} {}", "ñ".repeat(MAX_SYSTEM_TEXT)), container: id.into(), default: true }
+    fn found(kind: Kind, id: &str) -> sillar_sys_capture::Device {
+        sillar_sys_capture::Device { kind, id: id.into(), name: format!("{id} {}", "ñ".repeat(MAX_SYSTEM_TEXT)), container: id.into(), default: true }
     }
 
     #[test]

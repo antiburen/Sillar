@@ -1,17 +1,17 @@
 //! Coste estimado de rasterizar lo que se graba, en pasos de unos 10 ns (medidos en release con
-//! `rsm-gfx`): cada relleno se aplana con la tolerancia del rasterizador, cada segmento aplanado se
+//! `sillar-gfx`): cada relleno se aplana con la tolerancia del rasterizador, cada segmento aplanado se
 //! mira en todas las baldosas que toca la caja y recorre las filas y columnas que cruza, y la
 //! mascara cubre la caja entera. Solo cuenta lo que cae dentro del recorte y de la pagina.
 
 use super::*;
 
-/// Baldosas de `rsm-gfx` (las de `RenderOptions` por defecto): cada relleno recorre todos sus
+/// Baldosas de `sillar-gfx` (las de `RenderOptions` por defecto): cada relleno recorre todos sus
 /// segmentos en cada baldosa que toca su caja.
 const TILE_W: f64 = 256.0;
 const TILE_H: f64 = 32.0;
-/// Tolerancia de aplanado de los rellenos en `rsm-gfx`, en pixeles.
+/// Tolerancia de aplanado de los rellenos en `sillar-gfx`, en pixeles.
 const FLAT_TOLERANCE: f64 = 0.05;
-/// Segmentos por curva como mucho al aplanar (`rsm-gfx`).
+/// Segmentos por curva como mucho al aplanar (`sillar-gfx`).
 const MAX_CURVE_SEGMENTS: f64 = 256.0;
 /// Pasos fijos de cada relleno o recorte grabado: grabarlo, prepararlo y abrir su mascara y su
 /// mezcla en la baldosa. Medido: unos 2 us por relleno diminuto entre grabar y rasterizar.
@@ -60,7 +60,7 @@ impl PathWork {
     }
 }
 
-/// Segmentos en que `rsm-gfx` aplana una curva de puntos `p` (los mismos calculos).
+/// Segmentos en que `sillar-gfx` aplana una curva de puntos `p` (los mismos calculos).
 fn curve_segments(p: &[Point]) -> f64 {
     let d = |a: Point, b: Point, c: Point| ((a.x - 2.0 * b.x + c.x) as f64).hypot((a.y - 2.0 * b.y + c.y) as f64);
     let k = match p {

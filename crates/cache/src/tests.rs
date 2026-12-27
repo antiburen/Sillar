@@ -1,9 +1,9 @@
 use super::*;
-use rsm_cache_wire::{
+use sillar_cache_wire::{
     BatchOp, Call, Failure, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target,
 };
-use rsm_idb::engine::{Client, OriginKey};
-use rsm_idb::tlv::Item;
+use sillar_idb::engine::{Client, OriginKey};
+use sillar_idb::tlv::Item;
 
 fn cl(doc: u64) -> Client {
     Client { host: 1, page: 1, doc, ctx: 0 }
@@ -286,18 +286,18 @@ fn consultas_paginadas() {
     let mut t = t();
     let (c, p) = (cl(1), part("https://a.example"));
     let h = t.open(c, &p, "c");
-    let n = rsm_cache_wire::MAX_RESULTS + 5;
+    let n = sillar_cache_wire::MAX_RESULTS + 5;
     let ops: Vec<_> = (0..n).map(|i| BatchOp::Put(rq(&format!("https://a.example/{i}")), rs(b"x"))).collect();
-    for chunk in ops.chunks(rsm_cache_wire::MAX_BATCH) {
+    for chunk in ops.chunks(sillar_cache_wire::MAX_BATCH) {
         t.call(c, &p, Call::Batch { handle: h, ops: chunk.to_vec() });
     }
     let r = t.call(c, &p, Call::Match { target: Target::Handle(h), query: None, options: Options::default(), mode: Mode::Keys, skip: 0 });
     let Outcome::Entries { entries, more } = r else { panic!() };
-    assert_eq!((entries.len(), more), (rsm_cache_wire::MAX_RESULTS, true));
+    assert_eq!((entries.len(), more), (sillar_cache_wire::MAX_RESULTS, true));
     let r = t.call(
         c,
         &p,
-        Call::Match { target: Target::Handle(h), query: None, options: Options::default(), mode: Mode::Keys, skip: rsm_cache_wire::MAX_RESULTS as u32 },
+        Call::Match { target: Target::Handle(h), query: None, options: Options::default(), mode: Mode::Keys, skip: sillar_cache_wire::MAX_RESULTS as u32 },
     );
     let Outcome::Entries { entries, more } = r else { panic!() };
     assert_eq!((entries.len(), more), (5, false));
@@ -336,7 +336,7 @@ fn mensajes_al_azar_sin_panico() {
 // ---- disco ----
 
 struct Xor;
-impl rsm_idb::disk::Cipher for Xor {
+impl sillar_idb::disk::Cipher for Xor {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
         let mut v: Vec<u8> = plain.iter().map(|b| b ^ 0x5A).collect();
         v.insert(0, 0xC5);
@@ -349,7 +349,7 @@ impl rsm_idb::disk::Cipher for Xor {
 }
 
 fn dir(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("rsm-cache-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-cache-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -445,7 +445,7 @@ fn disco_hostil_y_cuerpos_huerfanos() {
 
 #[allow(non_snake_case)]
 fn Xor_open(raw: &[u8]) -> Vec<u8> {
-    use rsm_idb::disk::Cipher;
+    use sillar_idb::disk::Cipher;
     Xor.open(raw).unwrap_or_default()
 }
 
@@ -557,7 +557,7 @@ fn indice_tomado_da_error_y_se_reintenta() {
 
 /// Un cifrado que no abre nada y ya lo da por perdido.
 struct Lost;
-impl rsm_idb::disk::Cipher for Lost {
+impl sillar_idb::disk::Cipher for Lost {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
         Xor.seal(plain)
     }
@@ -1418,7 +1418,7 @@ fn una_opaca_se_guarda_entera_y_no_vuelve_al_renderer() {
     let browser = std::sync::Arc::new(Browser::default());
     let (c, p) = (cl(1), part("https://a.example"));
     let body = vec![7u8; 100_000];
-    let real = opaque(200, &[("Content-Type", "image/png"), ("Set-Cookie", "s=1"), ("rsm-no-credentials", "1")], &body);
+    let real = opaque(200, &[("Content-Type", "image/png"), ("Set-Cookie", "s=1"), ("sillar-no-credentials", "1")], &body);
     let used = {
         let mut t = disk(&d);
         t.e.set_bodies(browser.clone());

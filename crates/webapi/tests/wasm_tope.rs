@@ -10,8 +10,8 @@ const MB: u64 = 1 << 20;
 
 #[test]
 fn el_presupuesto_cubre_tablas_y_modulos() {
-    rsm_webapi::set_wasm_memory_cap(64 * MB);
-    assert_eq!(rsm_webapi::wasm_memory_in_use(), 0);
+    sillar_webapi::set_wasm_memory_cap(64 * MB);
+    assert_eq!(sillar_webapi::wasm_memory_in_use(), 0);
 
     // Tope de modulos por realm, de los que la pagina alcanza (los que suelta se recogen).
     let mut w = window().0;
@@ -27,7 +27,7 @@ fn el_presupuesto_cubre_tablas_y_modulos() {
         "#,
     );
     drop(w);
-    assert_eq!(rsm_webapi::wasm_memory_in_use(), 0, "los modulos se devuelven al soltar el realm");
+    assert_eq!(sillar_webapi::wasm_memory_in_use(), 0, "los modulos se devuelven al soltar el realm");
 
     // Tablas: crear y crecer se cobran; al final RangeError, no aborto.
     let mut w = window().0;
@@ -48,9 +48,9 @@ fn el_presupuesto_cubre_tablas_y_modulos() {
         eq(grown > 0 && grown < 10, true);
         "#,
     );
-    assert!(rsm_webapi::wasm_memory_in_use() > 8 * MB);
+    assert!(sillar_webapi::wasm_memory_in_use() > 8 * MB);
     drop(w);
-    assert_eq!(rsm_webapi::wasm_memory_in_use(), 0, "las tablas se devuelven al soltar el realm");
+    assert_eq!(sillar_webapi::wasm_memory_in_use(), 0, "las tablas se devuelven al soltar el realm");
 
     // Modulos grandes: se cobran (antes de compilar por el tamano de la entrada y despues lo que ocupan).
     let mut w = window().0;
@@ -78,12 +78,12 @@ fn el_presupuesto_cubre_tablas_y_modulos() {
         "#,
     );
     let n: u64 = js(&mut w, "String(keep.length)").parse().expect("numero");
-    assert!(rsm_webapi::wasm_memory_in_use() >= n * 10 * MB);
+    assert!(sillar_webapi::wasm_memory_in_use() >= n * 10 * MB);
     drop(w);
-    assert_eq!(rsm_webapi::wasm_memory_in_use(), 0);
+    assert_eq!(sillar_webapi::wasm_memory_in_use(), 0);
 
     // Los `SharedArrayBuffer` de JS se cobran al mismo presupuesto: uno que no cabe da RangeError.
-    let opts = rsm_webapi::WindowOptions { url: "https://example.test/".into(), cross_origin_isolated: true, ..Default::default() };
+    let opts = sillar_webapi::WindowOptions { url: "https://example.test/".into(), cross_origin_isolated: true, ..Default::default() };
     let mut w = window_with("<!DOCTYPE html>", opts).0;
     check(
         &mut w,
@@ -96,9 +96,9 @@ fn el_presupuesto_cubre_tablas_y_modulos() {
         eq(keep.length, 3);
         "#,
     );
-    assert!(rsm_webapi::wasm_memory_in_use() >= 48 * MB);
+    assert!(sillar_webapi::wasm_memory_in_use() >= 48 * MB);
     drop(w);
-    assert_eq!(rsm_webapi::wasm_memory_in_use(), 0, "se devuelven al soltar el realm");
+    assert_eq!(sillar_webapi::wasm_memory_in_use(), 0, "se devuelven al soltar el realm");
 
     un_modulo_en_vuelo_sigue_cobrado();
 }
@@ -106,7 +106,7 @@ fn el_presupuesto_cubre_tablas_y_modulos() {
 /// Un `Module` en un mensaje se cobra por su cuenta: muerto quien lo envio (un worker), sigue cobrado
 /// hasta que llega o el mensaje se descarta; si no cabe, `DataCloneError`.
 fn un_modulo_en_vuelo_sigue_cobrado() {
-    let used = rsm_webapi::wasm_memory_in_use;
+    let used = sillar_webapi::wasm_memory_in_use;
     let sender = || {
         let mut w = window().0;
         check(
@@ -144,7 +144,7 @@ fn un_modulo_en_vuelo_sigue_cobrado() {
 
     // Sin sitio para la copia en vuelo.
     let mut a = sender();
-    rsm_webapi::set_wasm_memory_cap(one + one / 2);
+    sillar_webapi::set_wasm_memory_cap(one + one / 2);
     let e = a.serialize_for_tests("m").err().expect("no cabe");
     assert!(e.starts_with("DataCloneError"), "{e}");
     assert_eq!(used(), one);

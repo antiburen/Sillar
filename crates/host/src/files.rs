@@ -1,5 +1,5 @@
 //! Archivos elegidos (`<input type=file>`): el selector, los permisos de lectura y los cuerpos que
-//! llevan archivos. El renderer solo conoce numeros ([`rsm_files`]); lo que toca el disco va en
+//! llevan archivos. El renderer solo conoce numeros ([`sillar_files`]); lo que toca el disco va en
 //! sus hilos y el resultado vuelve por el buzon ([`FilesDone`]).
 
 use crate::delivery::Payer;
@@ -7,10 +7,10 @@ use crate::fs_access::{FsDone, Pick};
 use crate::host::broker;
 use crate::host::{Frozen, HostMsg, PageEvent, Processes, push_console};
 use crate::uploads::{Arrived, Id, Waiting};
-use rsm_files::{Chosen, Part, ReadError, Readers};
-use rsm_net::uploads::Reserved;
-use rsm_protocol::{Bytes, Disposition, DocumentId, FileInfo, FileSpan, NetErrorCode, PageId, RequestId, ToBrowser, ToRenderer, limits};
-use rsm_url::Site;
+use sillar_files::{Chosen, Part, ReadError, Readers};
+use sillar_net::uploads::Reserved;
+use sillar_protocol::{Bytes, Disposition, DocumentId, FileInfo, FileSpan, NetErrorCode, PageId, RequestId, ToBrowser, ToRenderer, limits};
+use sillar_url::Site;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,13 +25,13 @@ const MAX_UNSENT_READ: usize = 16 << 20;
 const MAX_HELD_INLINE: usize = 32 << 20;
 /// Cuerpo con archivos que se junta en memoria: hasta lo que puede ver un service worker. Los
 /// mayores se leen del disco mientras salen.
-const MAX_JOINED: u64 = (rsm_sw::op::MAX_MESSAGE - (1 << 20)) as u64;
+const MAX_JOINED: u64 = (sillar_sw::op::MAX_MESSAGE - (1 << 20)) as u64;
 
 /// Un cuerpo que se lee del disco, para la red.
 #[derive(Debug)]
-struct FromDisk(Arc<rsm_files::Pieces>);
+struct FromDisk(Arc<sillar_files::Pieces>);
 
-impl rsm_net::BodySource for FromDisk {
+impl sillar_net::BodySource for FromDisk {
     fn len(&self) -> u64 {
         self.0.len()
     }
@@ -42,17 +42,17 @@ impl rsm_net::BodySource for FromDisk {
 }
 
 /// El rango `span` de un archivo elegido, para quien lo lee desde cualquier punto.
-fn from_file(source: Arc<rsm_files::Source>, span: FileSpan) -> rsm_mediahost::OpenAt {
+fn from_file(source: Arc<sillar_files::Source>, span: FileSpan) -> sillar_mediahost::OpenAt {
     Box::new(move |skip| {
         let part = Part::File { source: source.clone(), offset: span.offset, len: span.len };
-        let pieces = rsm_files::Pieces::new(vec![part]).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        let pieces = sillar_files::Pieces::new(vec![part]).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))?;
         Ok(Box::new(Arc::new(pieces).reader_at(skip)) as Box<dyn std::io::Read + Send>)
     })
 }
 
 /// Lo que le falta a una peticion con archivos para tener su cuerpo.
 pub(crate) struct Join {
-    sources: Vec<(FileSpan, Arc<rsm_files::Source>)>,
+    sources: Vec<(FileSpan, Arc<sillar_files::Source>)>,
     /// El cuerpo que llego dentro del mensaje (vacio si llega en trozos).
     inline: Vec<u8>,
     pub ticket: u64,
@@ -63,7 +63,7 @@ struct Read {
     page: PageId,
     doc: DocumentId,
     request: RequestId,
-    source: Arc<rsm_files::Source>,
+    source: Arc<sillar_files::Source>,
     offset: u64,
     len: u32,
 }
@@ -124,7 +124,7 @@ pub(crate) enum FilesDone {
         message: ToBrowser,
         gesture: bool,
         ticket: u64,
-        body: Result<rsm_net::Body, ReadError>,
+        body: Result<sillar_net::Body, ReadError>,
     },
 }
 
@@ -167,7 +167,7 @@ impl Chooser {
 #[derive(Default)]
 pub(crate) struct Files {
     /// Cada permiso, del documento que pidio elegir.
-    pub(crate) grants: rsm_files::Grants<(PageId, DocumentId)>,
+    pub(crate) grants: sillar_files::Grants<(PageId, DocumentId)>,
     /// Los documentos que tienen algun permiso, algo abierto o un escritor.
     pub(crate) holders: HashSet<(PageId, DocumentId)>,
     pub(crate) readers: Readers,
@@ -214,7 +214,7 @@ fn take_body(m: &mut ToBrowser) -> (Vec<FileSpan>, Option<Vec<u8>>) {
 }
 
 /// `raw` con cada rango de `files` puesto en su sitio.
-fn parts(raw: &[u8], files: Vec<(FileSpan, Arc<rsm_files::Source>)>) -> Vec<Part> {
+fn parts(raw: &[u8], files: Vec<(FileSpan, Arc<sillar_files::Source>)>) -> Vec<Part> {
     let (mut out, mut at) = (Vec::new(), 0);
     for (span, source) in files {
         let next = usize::try_from(span.at).map_or(raw.len(), |n| n.min(raw.len()));
@@ -231,7 +231,7 @@ fn parts(raw: &[u8], files: Vec<(FileSpan, Arc<rsm_files::Source>)>) -> Vec<Part
 }
 
 /// El cuerpo de `pieces` en su sitio: junto en memoria o, si es grande, para leerlo al enviarlo.
-fn join(pieces: Vec<Part>, room: Reserved) -> Result<rsm_net::Body, ReadError> {
+fn join(pieces: Vec<Part>, room: Reserved) -> Result<sillar_net::Body, ReadError> {
     let total = pieces.iter().fold(0u64, |n, p| {
         n.saturating_add(match p {
             Part::Bytes(b) => b.len() as u64,
@@ -239,9 +239,9 @@ fn join(pieces: Vec<Part>, room: Reserved) -> Result<rsm_net::Body, ReadError> {
         })
     });
     if total <= MAX_JOINED {
-        return rsm_files::assemble(&pieces).map(|data| room.body(data));
+        return sillar_files::assemble(&pieces).map(|data| room.body(data));
     }
-    rsm_files::Pieces::new(pieces).map(|p| room.stream(Arc::new(FromDisk(Arc::new(p)))))
+    sillar_files::Pieces::new(pieces).map(|p| room.stream(Arc::new(FromDisk(Arc::new(p)))))
 }
 
 fn page_of(m: &ToBrowser) -> Option<PageId> {
@@ -333,7 +333,7 @@ impl Processes {
         let Some((top, c)) = self.chooser(chooser) else { return };
         let Some(mut paths) = paths.filter(|p| !p.is_empty()) else { return self.close_chooser(top, None) };
         let (directory, cancel, host, script) = (c.directory, c.cancel.clone(), self.pages.get(&c.page).map_or(0, |p| p.host), c.script);
-        paths.truncate(if c.multiple { rsm_files::MAX_FILES } else { 1 });
+        paths.truncate(if c.multiple { sillar_files::MAX_FILES } else { 1 });
         if !self.files.readers.available() {
             return self.close_chooser(top, None);
         }
@@ -342,7 +342,8 @@ impl Processes {
         }
         let inbox = self.inbox.clone();
         self.files.readers.run(host, move || {
-            let files = if directory { rsm_files::folder(&paths[0], &cancel) } else { Some(paths.iter().filter_map(|p| rsm_files::describe(p)).collect()) };
+            let files =
+                if directory { sillar_files::folder(&paths[0], &cancel) } else { Some(paths.iter().filter_map(|p| sillar_files::describe(p)).collect()) };
             inbox.push(HostMsg::Files(FilesDone::Chosen { chooser, files }));
         });
     }
@@ -392,7 +393,7 @@ impl Processes {
     }
 
     /// El permiso `file` si lo puede usar el renderer `host`: es de un documento actual suyo.
-    fn granted(&self, host: u32, file: u64) -> Option<Arc<rsm_files::Source>> {
+    fn granted(&self, host: u32, file: u64) -> Option<Arc<sillar_files::Source>> {
         self.files.grants.get(file, |(page, doc)| self.pages.get(&page).is_some_and(|p| p.host == host && p.doc == doc))
     }
 
@@ -445,7 +446,7 @@ impl Processes {
             let inbox = self.inbox.clone();
             self.files.readers.run(host, move || {
                 let part = Part::File { source, offset, len: u64::from(len) };
-                let data = rsm_files::assemble(&[part]).ok().map(Bytes);
+                let data = sillar_files::assemble(&[part]).ok().map(Bytes);
                 let message = ToRenderer::FileData { page, doc, request, data };
                 inbox.push(HostMsg::Files(FilesDone::Read { host, message, room }));
             });
@@ -461,7 +462,7 @@ impl Processes {
         let total = spans.iter().fold(length + inline.len() as u64, |n, s| n.saturating_add(s.len));
         // Lo apartado es la memoria que ocupara: entero si se junta; si no, lo que manda la pagina
         // y los pocos trozos que se leen por delante de la red.
-        let room = if total > MAX_JOINED { length + inline.len() as u64 + rsm_net::STREAM_MEMORY } else { total };
+        let room = if total > MAX_JOINED { length + inline.len() as u64 + sillar_net::STREAM_MEMORY } else { total };
         let sources: Option<Vec<_>> = spans.iter().map(|s| self.granted(host, s.file).map(|source| (*s, source))).collect();
         let held: usize = self.uploads.tags(host).filter_map(|w| w.join.as_ref()).map(|j| j.inline.len()).sum();
         let busy = self.uploads.count(|k| k.0 == page) >= broker::MAX_FETCHES_PER_PAGE || held + inline.len() > MAX_HELD_INLINE;
@@ -499,10 +500,17 @@ impl Processes {
 
     /// Llegaron los bytes del `Blob` que es la fuente de un reproductor: `sent`, su tipo y lo que
     /// mando la pagina; `files`, sus rangos de archivos elegidos, que se leen segun se piden.
-    pub(crate) fn media_blob(&mut self, host: u32, page: PageId, player: rsm_protocol::PlayerId, sent: Option<(String, rsm_net::Body)>, files: Vec<FileSpan>) {
+    pub(crate) fn media_blob(
+        &mut self,
+        host: u32,
+        page: PageId,
+        player: sillar_protocol::PlayerId,
+        sent: Option<(String, sillar_net::Body)>,
+        files: Vec<FileSpan>,
+    ) {
         let blob = sent.and_then(|(ty, sent)| {
             let files = files.iter().map(|s| self.granted(host, s.file).map(|source| (s.at, s.len, from_file(source, *s))));
-            rsm_mediahost::Blob::new(ty, sent, files.collect::<Option<_>>()?)
+            sillar_mediahost::Blob::new(ty, sent, files.collect::<Option<_>>()?)
         });
         self.media.blob(page, player, blob);
     }

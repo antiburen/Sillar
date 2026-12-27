@@ -1,8 +1,8 @@
 //! Lo que la pagina ve de otras ventanas: `parent`, `top`, `contentWindow`, `postMessage`,
 //! `window.open`, `opener` y el documento inicial en blanco de los marcos. El nucleo lo llama por
-//! sus enganches (`rsm_webapi_core::areas`) y el estado de cada ventana cuelga de `Cx::frames`.
+//! sus enganches (`sillar_webapi_core::areas`) y el estado de cada ventana cuelga de `Cx::frames`.
 //! El registro de las ventanas de un mismo runtime (a cual pertenece cada objeto) sigue en el
-//! nucleo (`rsm_webapi_core::blank`), porque lo consulta cada metodo de la plataforma.
+//! nucleo (`sillar_webapi_core::blank`), porque lo consulta cada metodo de la plataforma.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -17,9 +17,9 @@ pub mod popup;
 pub mod windows;
 pub mod written;
 
-use rsm_js::Rooted;
-use rsm_webapi_core::cx::Cx;
-use rsm_webapi_host::host::WindowRef;
+use sillar_js::Rooted;
+use sillar_webapi_core::cx::Cx;
+use sillar_webapi_host::host::WindowRef;
 
 /// Lo que esta area guarda de cada ventana.
 #[derive(Default)]
@@ -33,10 +33,10 @@ struct State {
     /// Las dos funciones de los intermediarios: crear un objeto y reconocerlo.
     maker: Option<(Rooted, Rooted)>,
     /// Las URL `javascript:` que esperan su tarea, por marco (ver `javascript`).
-    javascript_due: std::collections::HashMap<rsm_dom::NodeId, javascript::Due>,
+    javascript_due: std::collections::HashMap<sillar_dom::NodeId, javascript::Due>,
     /// Los marcos que dieron el `load` de su documento en blanco al insertarse y cuyo integrador
     /// aun no ha terminado de cargarlo (ver `written::blank_loaded`).
-    early: std::collections::HashSet<rsm_dom::NodeId>,
+    early: std::collections::HashSet<sillar_dom::NodeId>,
 }
 
 fn with<R>(cx: &Cx, f: impl FnOnce(&mut State) -> R) -> R {

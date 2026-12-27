@@ -5,12 +5,12 @@ mod common;
 use common::*;
 use std::time::{Duration, Instant};
 
-fn secure() -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
-    window_with("<!DOCTYPE html><body>", rsm_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() })
+fn secure() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
+    window_with("<!DOCTYPE html><body>", sillar_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() })
 }
 
 /// Ejecuta tareas hasta que `log` tenga `n` entradas.
-fn pump(w: &mut rsm_webapi::Window, n: usize) -> String {
+fn pump(w: &mut sillar_webapi::Window, n: usize) -> String {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         w.run_tasks(1000);
@@ -294,7 +294,7 @@ fn exportar_cuenta_el_tamano_de_la_clave() {
 }
 
 /// La primera operacion pendiente pasa aunque supere el tope de bytes (como sin hilos): una PBKDF2
-/// cuya salida pedida pasa de 256 MiB llega a `rsm-crypto`, que la rechaza por su propio tope, en vez
+/// cuya salida pedida pasa de 256 MiB llega a `sillar-crypto`, que la rechaza por su propio tope, en vez
 /// de rechazarse por el de bytes pendientes.
 #[test]
 fn la_primera_pendiente_siempre_pasa() {

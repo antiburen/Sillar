@@ -1,8 +1,8 @@
 //! Las excepciones de Chrome a "un `this` ajeno lanza `Illegal invocation`" (la comprobacion esta en
-//! `rsm-js`, en la llamada). Las listas salen de recorrer en Chrome 159 todos los miembros de sus
+//! `sillar-js`, en la llamada). Las listas salen de recorrer en Chrome 159 todos los miembros de sus
 //! interfaces con `{}` como `this`, tambien las que aun no estan: una nueva ya queda cubierta.
 
-use rsm_js::{LENIENT_THIS, RETURNS_PROMISE};
+use sillar_js::{LENIENT_THIS, RETURNS_PROMISE};
 
 /// Operaciones y atributos que devuelven promesa: la rechazan. Por interfaz, en orden.
 const PROMISES: &[(&str, &str)] = &[

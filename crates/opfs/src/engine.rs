@@ -6,10 +6,10 @@ use crate::OriginKey;
 use crate::disk::{self, Bad, Log, Record};
 use crate::sealed::{self, Copies, Key, MemorySnapshot, RECORD, Sealed, Snapshot, data_name, parse_name, shadow_name, temp_name};
 use crate::tree::{Content, Kind, ROOT, Tree, valid_name};
-use rsm_files::{Chosen, Source};
-use rsm_protocol::{Bytes, FsAnswer, FsCall, FsEntry, FsError, RequestId, limits};
-use rsm_store::Cipher;
-use rsm_store::erase::Erase;
+use sillar_files::{Chosen, Source};
+use sillar_protocol::{Bytes, FsAnswer, FsCall, FsEntry, FsError, RequestId, limits};
+use sillar_store::Cipher;
+use sillar_store::erase::Erase;
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -243,7 +243,7 @@ pub struct Engine {
 
 /// Como el de Cache Storage: un resumen que nadie puede hacer coincidir con el de otro.
 fn base_name(key: &OriginKey) -> String {
-    let h = rsm_sys::crypto::sha256(format!("{}\n{}", key.0, key.1).as_bytes()).unwrap_or([0; 32]);
+    let h = sillar_sys::crypto::sha256(format!("{}\n{}", key.0, key.1).as_bytes()).unwrap_or([0; 32]);
     h[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -735,7 +735,7 @@ impl Engine {
             let id = o.tree.file(&asked)?;
             let node = o.tree.node(id).ok_or(FsError::NotFound)?;
             let Kind::File(content) = &node.kind else { return Err(FsError::TypeMismatch) };
-            let (path, size, modified, content): (_, _, _, Arc<dyn rsm_files::Content>) = match content {
+            let (path, size, modified, content): (_, _, _, Arc<dyn sillar_files::Content>) = match content {
                 Content::Memory { data, modified } => (PathBuf::new(), data.len() as u64, *modified, Arc::new(MemorySnapshot(Arc::downgrade(data)))),
                 Content::Disk { number, key, .. } => {
                     let dir = o.dir.as_ref().ok_or(FsError::NotReadable)?;
@@ -813,7 +813,7 @@ impl Engine {
             (Some(d), false) => {
                 let _ = std::fs::remove_file(d.join(shadow_name(number)));
                 let file = File::create(d.join(data_name(number))).map_err(|e| disk_error(&e))?;
-                let _ = rsm_sys::system::set_sparse(&file);
+                let _ = sillar_sys::system::set_sparse(&file);
                 let modified = file.metadata().and_then(|m| m.modified()).map_err(|e| disk_error(&e))?;
                 Kind::File(Content::Disk { number, size: 0, modified, key: data_key })
             }
@@ -1527,7 +1527,7 @@ impl Engine {
 fn free_space(dir: &Path) -> Option<u64> {
     // La carpeta puede no existir aun: vale la de encima.
     let dir = dir.ancestors().find(|d| d.is_dir())?;
-    rsm_sys::system::disk_space(dir).ok().map(|d| d.0)
+    sillar_sys::system::disk_space(dir).ok().map(|d| d.0)
 }
 
 /// Escribe `data` en `offset`, con ceros en el hueco que quede.

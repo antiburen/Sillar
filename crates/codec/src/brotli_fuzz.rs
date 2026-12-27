@@ -670,7 +670,7 @@ fn stream(rng: &mut Rng, hostile: bool) -> (Vec<u8>, Vec<u8>) {
 }
 
 fn iterations(n: u32) -> u32 {
-    std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse::<u32>().ok()).map_or(n, |k| n * k.div_ceil(400))
+    std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse::<u32>().ok()).map_or(n, |k| n * k.div_ceil(400))
 }
 
 /// Flujos validos: ambos caminos dan lo que el generador dice, partidos en cualquier byte, con la

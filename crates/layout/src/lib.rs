@@ -58,10 +58,10 @@ pub use view_subject::ViewSubject;
 use engine::Engine;
 use fragment::Store;
 use query::Geometry;
-use rsm_css::values::UrlRef;
-use rsm_css::{ComputedStyle, StyleEngine};
-use rsm_dom::{Document, NodeId, QuirksMode};
-use rsm_text::TextShaper;
+use sillar_css::values::UrlRef;
+use sillar_css::{ComputedStyle, StyleEngine};
+use sillar_dom::{Document, NodeId, QuirksMode};
+use sillar_text::TextShaper;
 use std::cell::{Cell, OnceCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -171,8 +171,8 @@ pub enum StyleChange {
     Unknown,
 }
 
-impl From<rsm_css::RestyleStats> for StyleChange {
-    fn from(s: rsm_css::RestyleStats) -> Self {
+impl From<sillar_css::RestyleStats> for StyleChange {
+    fn from(s: sillar_css::RestyleStats) -> Self {
         if s.elements == 0 { Self::None } else { Self::Unknown }
     }
 }
@@ -267,7 +267,7 @@ impl Layout {
     }
 
     /// `overflow` del viewport (x, y), el de la raiz o el `<body>` tras el ultimo layout.
-    pub fn viewport_overflow(&self) -> (rsm_css::values::Overflow, rsm_css::values::Overflow) {
+    pub fn viewport_overflow(&self) -> (sillar_css::values::Overflow, sillar_css::values::Overflow) {
         self.tree.viewport_overflow
     }
 
@@ -309,7 +309,7 @@ impl Layout {
     pub fn update(&mut self, doc: &Document, styles: &StyleEngine, change: StyleChange) -> LayoutStats {
         let mut compared = 0;
         if change == StyleChange::Unknown {
-            // Si `rsm-css` sabe que elementos recalculo desde la ultima revision, basta con
+            // Si `sillar-css` sabe que elementos recalculo desde la ultima revision, basta con
             // mirar esos, aunque haya hecho varias pasadas (la de las animaciones va detras de la
             // otra); si no, se comparan todos.
             let only = styles.restyled_after(self.style_generation);

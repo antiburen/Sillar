@@ -10,7 +10,7 @@ const INLINE: usize = 22;
 const SHARE_MIN: usize = 256;
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Str {
     Inline(u8, [u8; INLINE]),
     L1(Rc<[u8]>),
@@ -24,7 +24,7 @@ pub enum Str {
 
 /// Al menos [`SHARE_MIN`] unidades y la mitad de la cadena entera, de la que asi nunca se retiene
 /// mas del doble de lo que se usa. Siempre apunta a la entera, nunca a otro trozo.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Slice {
     whole: Whole,
     start: u32,
@@ -59,7 +59,7 @@ fn find_wide(u: &[u16]) -> Option<usize> {
 }
 
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum View<'a> {
     L1(&'a [u8]),
     U16(&'a [u16]),
@@ -395,7 +395,7 @@ fn find_in<T: Copy + PartialEq + Into<u32>>(h: &[T], p: &[T], from: usize) -> Op
 }
 
 /// Constructor incremental de cadenas.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum StrBuf {
     L1(Vec<u8>),
     U16(Vec<u16>),
@@ -473,15 +473,15 @@ impl StrBuf {
 }
 
 /// Espacio en blanco o fin de linea segun ECMAScript.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn is_space(c: u16) -> bool {
     matches!(c, 9..=13 | 32 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 | 0xFEFF)
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn is_newline(c: u16) -> bool {
     matches!(c, 10 | 13 | 0x2028 | 0x2029)
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn trim(s: &Str, start: bool, end: bool) -> Str {
     let v = s.view();
     let (mut a, mut b) = (0, v.len());

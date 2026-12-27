@@ -1,6 +1,6 @@
 //! El hilo de una pagina oculta, visto desde ella: el de un service worker o el de un
 //! `SharedWorker`. Lo arranca y le pasa lo que manda el navegador. El global y la API de un service
-//! worker son del area (`rsm-webapi-sw`, por `areas`).
+//! worker son del area (`sillar-webapi-sw`, por `areas`).
 
 use super::*;
 
@@ -9,18 +9,18 @@ pub const SERVICE_WORKER_ID: u32 = 1;
 
 /// Arranca el hilo del service worker con el script `url` en este documento, con su mensaje
 /// `START`. Falso si no se pudo (sin servicios de hilos, o ya hay uno).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn start_service_worker(cx: &Cx, rt: &mut Runtime, url: &str, module: bool, start: Vec<u8>) -> bool {
     start_hidden(cx, rt, Start { url, name: "", module, credentials: "same-origin", service: Some(start), source: None })
 }
 
 /// Arranca el hilo del `SharedWorker` de esta pagina oculta. Falso si no se pudo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn start_shared_worker(cx: &Cx, rt: &mut Runtime, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>) -> bool {
     // Uno `data:` se decodifica aqui; de un `blob:` llegan sus bytes, que viven en quien lo creo.
     let source = match source {
         None if url.starts_with("data:") => {
-            let decoded = rsm_url::Url::parse(url).ok().and_then(|u| crate::net::local_response(cx, rt, &u).ok().flatten());
+            let decoded = sillar_url::Url::parse(url).ok().and_then(|u| crate::net::local_response(cx, rt, &u).ok().flatten());
             let Some((bytes, _)) = decoded else { return false };
             Some(bytes)
         }
@@ -32,7 +32,7 @@ pub fn start_shared_worker(cx: &Cx, rt: &mut Runtime, url: &str, name: &str, mod
 
 /// Otro documento se conecta al `SharedWorker` de esta pagina oculta, por el puerto `port` (su
 /// par, `peer`, esta en el).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn shared_connect(cx: &Cx, port: u64, peer: u64) {
     let mut slot = cx.wk.parent.borrow_mut();
     let Some(p) = slot.as_mut() else { return };
@@ -110,7 +110,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
     p.budget.live.fetch_add(1, Ordering::SeqCst);
     let budget = p.budget.clone();
     let spawned =
-        std::thread::Builder::new().name("rsm-hidden-worker".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
+        std::thread::Builder::new().name("sillar-hidden-worker".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
     if spawned.is_err() {
         budget.live.fetch_sub(1, Ordering::SeqCst);
         return false;
@@ -121,7 +121,7 @@ fn start_hidden(cx: &Cx, rt: &mut Runtime, start: Start) -> bool {
 }
 
 /// Corriente del navegador para el hilo `id`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn sw_to_worker(cx: &Cx, id: u32, data: &[u8]) {
     if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
         let _ = h.down.send(Down::Sw(data.to_vec()));
@@ -129,7 +129,7 @@ pub fn sw_to_worker(cx: &Cx, id: u32, data: &[u8]) {
 }
 
 /// Los bytes de un mensaje de service worker y los puertos que lleva, que dejan de estar aqui.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn sw_export(cx: &Cx, mut items: Vec<Item>, max: usize) -> Result<(Vec<u8>, Vec<(u64, u64)>), &'static str> {
     let Some(c) = child(cx) else { return export(cx, 0, items, max) };
     crate::message::materialize(cx, &mut items)?;
@@ -143,7 +143,7 @@ pub fn sw_export(cx: &Cx, mut items: Vec<Item>, max: usize) -> Result<(Vec<u8>, 
 
 /// Antes de un mensaje de service worker que trae los puertos `ports` al contexto `ctx` (0, esta
 /// ventana).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn sw_ports_arrive(cx: &Cx, ctx: u32, ports: &[(u64, u64)]) {
     let mut slot = cx.wk.parent.borrow_mut();
     for &(id, peer) in ports {
@@ -163,7 +163,7 @@ pub fn sw_ports_arrive(cx: &Cx, ctx: u32, ports: &[(u64, u64)]) {
 }
 
 /// En un hilo: los puertos `ids` vienen dentro de un mensaje que aun no se leyo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn expect_ports(cx: &Cx, ids: &[u64]) {
     for &id in ids {
         cx.wk.transit.borrow_mut().entry(id).or_default();

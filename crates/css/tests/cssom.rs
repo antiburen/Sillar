@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
-use rsm_css::*;
+use sillar_css::*;
 
 fn block(text: &str) -> DeclarationBlock {
     DeclarationBlock::parse(text, &ParseOptions::default())

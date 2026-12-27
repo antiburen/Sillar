@@ -1,6 +1,6 @@
 //! Lo que la pintura le dice a `performance`: el primer pintado, lo que se pinta por primera vez
 //! (para `largest-contentful-paint` y `element`) y las cajas que se mueven de sitio
-//! (`layout-shift`). Sale de la lista de pintura de cada fotograma grabado; `rsm-webapi` hace las
+//! (`layout-shift`). Sale de la lista de pintura de cada fotograma grabado; `sillar-webapi` hace las
 //! entradas.
 //!
 //! Aproximaciones: solo se siguen las cajas que pintan algo (texto, imagenes, fondos y bordes),
@@ -9,10 +9,10 @@
 
 use crate::images::Status;
 use crate::view::View;
-use rsm_css::values::Display;
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_layout::{Affine, PaintItem, PaintKind, Part, Rect};
-use rsm_webapi::{PaintedContent, ShiftedBox};
+use sillar_css::values::Display;
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_layout::{Affine, PaintItem, PaintKind, Part, Rect};
+use sillar_webapi::{PaintedContent, ShiftedBox};
 use std::collections::{HashMap, HashSet};
 
 /// Lo que se sigue como mucho en un fotograma; una pagina mayor queda medida a medias.

@@ -9,16 +9,16 @@
 use crate::edit::{word_left, word_right};
 use crate::limits::MAX_CARET_UNITS;
 use crate::point::{Point, compare, length};
-use rsm_css::StyleEngine;
-use rsm_css::values::{Display, Visibility, WhiteSpaceCollapse};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::{Layout, Rect};
-use rsm_text::unicode::segment::grapheme_boundaries;
+use sillar_css::StyleEngine;
+use sillar_css::values::{Display, Visibility, WhiteSpaceCollapse};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::{Layout, Rect};
+use sillar_text::unicode::segment::grapheme_boundaries;
 use std::cmp::Ordering;
 
 /// Lo que hay entre una parada y la siguiente.
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub enum Next {
     /// Un caracter o un elemento suelto (`U+FFFC`), de `start` a `end`.
     Unit {
@@ -37,7 +37,7 @@ pub enum Next {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Stop {
     pub at: Point,
     pub next: Next,
@@ -106,7 +106,7 @@ impl Collect<'_> {
         }
     }
 
-    fn text(&mut self, n: NodeId, parent: &rsm_css::ComputedStyle) {
+    fn text(&mut self, n: NodeId, parent: &sillar_css::ComputedStyle) {
         let Some(t) = self.doc.get(n).and_then(|x| x.as_text()) else { return };
         if parent.inherited.visibility != Visibility::Visible || !self.layout.has_box(n) {
             return;
@@ -170,7 +170,7 @@ fn collapse(units: Vec<Unit>) -> Vec<Unit> {
 }
 
 /// Las paradas de un subarbol.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Stops {
     pub root: NodeId,
     list: Vec<Stop>,
@@ -405,14 +405,14 @@ fn push_line(doc: &Document, list: &mut Vec<Stop>, line: &[&Unit], end: Option<(
 }
 
 /// Dos cajas del cursor estan en la misma linea.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn same_line(a: Rect, b: Rect) -> bool {
     let mid = |r: Rect| r.y + r.h / 2.0;
     (mid(a) >= b.y && mid(a) <= b.bottom()) || (mid(b) >= a.y && mid(b) <= a.bottom())
 }
 
 /// Caja del cursor en un punto del DOM, en el viewport.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn caret_rect(doc: &Document, layout: &Layout, p: Point) -> Option<Rect> {
     if let Some(t) = p.position(doc) {
         return layout.caret_rect(t);

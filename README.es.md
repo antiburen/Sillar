@@ -1,4 +1,4 @@
-# RSmium
+# Sillar
 
 Navegador web escrito desde cero en Rust: motor, JavaScript, red e interfaz propios, sin crates de terceros.
 Toma Chromium como referencia de arquitectura y de experiencia de uso, no como base de código.
@@ -19,7 +19,7 @@ Windows 11, Rust estable (edición 2024) y Visual Studio Build Tools:
 
 ```
 cargo test --workspace
-cargo run --release -p rsmium
+cargo run --release -p sillar
 ```
 
 Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/RULES.md](docs/RULES.md).
@@ -28,7 +28,7 @@ Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/RULES.md](docs/RUL
 
 Copyright (C) 2026 antiburen
 
-RSmium es software libre bajo la [GNU General Public License, versión 3](LICENSE) (`GPL-3.0-only`).
+Sillar es software libre bajo la [GNU General Public License, versión 3](LICENSE) (`GPL-3.0-only`).
 Se distribuye sin ninguna garantía. Los datos de terceros que se incluyan conservan su propia licencia,
 indicada junto a ellos. La lista está en [docs/RULES.md](docs/RULES.md).
 

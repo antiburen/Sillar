@@ -4,9 +4,9 @@
 
 mod common;
 use common::*;
-use rsm_css::NoState;
-use rsm_dom::{Document, NodeId};
-use rsm_layout::*;
+use sillar_css::NoState;
+use sillar_dom::{Document, NodeId};
+use sillar_layout::*;
 use std::time::Duration;
 
 fn nested(open: &str, close: &str, n: usize, inner: &str) -> String {
@@ -16,7 +16,7 @@ fn nested(open: &str, close: &str, n: usize, inner: &str) -> String {
 /// Coloca y ejercita todas las consultas; devuelve la CPU que gasto este hilo, que a diferencia del
 /// reloj de pared no depende de la carga del equipo.
 fn exercise(body: &str) -> (Page, Duration) {
-    let cpu = || rsm_sys::process::current_thread_cpu_time().unwrap();
+    let cpu = || sillar_sys::process::current_thread_cpu_time().unwrap();
     let t = cpu();
     let p = page(body);
     let _ = p.dump();

@@ -8,11 +8,11 @@ use crate::parser::{EvalCtx, Goal, LazyGoal, Parsed};
 use crate::value::{IdMap, IdSet};
 use std::sync::Arc;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type CResult<T> = PResult<T>;
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Loc {
     Reg(R),
     Cell(R),
@@ -22,7 +22,7 @@ pub enum Loc {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Var {
     pub loc: Loc,
     pub kind: DeclKind,
@@ -30,7 +30,7 @@ pub struct Var {
     pub init: bool,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct CScope {
     pub id: ScopeId,
     pub f: usize,
@@ -43,7 +43,7 @@ pub struct CScope {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Ref {
     Reg(R),
     Cell(R),
@@ -55,7 +55,7 @@ pub enum Ref {
     Found(R, R, Box<Res>),
 }
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Res {
     pub r: Ref,
     pub kind: DeclKind,
@@ -63,14 +63,14 @@ pub struct Res {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Exit {
     Break(usize),
     Continue(usize),
     Return(R),
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Ctx {
     /// `kind`: 0 bloque etiquetado, 1 bucle, 2 switch.
     Loop {
@@ -89,7 +89,7 @@ pub enum Ctx {
 }
 
 /// Ambito con `using` a medio compilar.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Disposal {
     cap: R,
     /// Tipo de salida y, en el siguiente, su valor.
@@ -98,7 +98,7 @@ pub struct Disposal {
     is_async: bool,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct FnState {
     pub out: FnOut,
     pub top: R,
@@ -129,11 +129,11 @@ pub struct FnState {
     nops: bool,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Compiler<'a> {
     pub ast: &'a Ast,
     pub names: &'a Names,
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub annexb: &'a IdSet<N>,
     pub unit: Unit,
     pub fns: Vec<FnState>,
@@ -174,10 +174,10 @@ pub(crate) enum Infer {
 const TOO_BIG: &str = "Function is too large to compile";
 
 /// Mensaje del error de profundidad del compilador (distinto del de anidamiento sintactico).
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const TOO_DEEP: &str = "Expression is too deeply nested to compile";
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn compile(p: &Parsed, goal: &Goal, env: Option<Arc<EvalEnv>>, base: u32, max_depth: u32) -> CResult<Unit> {
     let mut c = Compiler {
         ast: &p.ast,
@@ -215,7 +215,7 @@ pub fn compile(p: &Parsed, goal: &Goal, env: Option<Arc<EvalEnv>>, base: u32, ma
 impl<'a> Compiler<'a> {
     // ---- infraestructura ----
     /// Cuenta un nivel de recursion del compilador.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn enter(&mut self) -> CResult<()> {
         self.depth += 1;
         if self.depth > self.max_depth {
@@ -223,17 +223,17 @@ impl<'a> Compiler<'a> {
         }
         Ok(())
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn leave(&mut self) {
         self.depth -= 1;
     }
     #[inline]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn f(&mut self) -> &mut FnState {
         let i = self.fns.len() - 1;
         &mut self.fns[i]
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn emit(&mut self, op: Op) -> usize {
         let f = self.f();
         if f.cur_pos as i64 != f.last_pos.1 {
@@ -246,7 +246,7 @@ impl<'a> Compiler<'a> {
         f.out.ops.push(op);
         f.out.ops.len() - 1
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn at(&mut self, n: N) {
         let p = self.ast.pos(n);
         self.f().cur_pos = p;
@@ -261,15 +261,15 @@ impl<'a> Compiler<'a> {
             };
         }
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn here(&mut self) -> u32 {
         self.f().out.ops.len() as u32
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn tmp(&mut self) -> CResult<R> {
         self.tmps(1)
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn tmps(&mut self, n: usize) -> CResult<R> {
         let f = self.f();
         let base = f.top;
@@ -280,26 +280,26 @@ impl<'a> Compiler<'a> {
         f.out.nregs = f.out.nregs.max(f.top);
         Ok(base)
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn mark(&mut self) -> R {
         self.f().top
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn release(&mut self, m: R) {
         self.f().top = m;
     }
     /// Emite un salto pendiente de destino.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn jump(&mut self) -> usize {
         self.emit(Op::Jump(0))
     }
     /// Operacion seguida de `Target` pendiente.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn emit_t(&mut self, op: Op) -> usize {
         self.emit(op);
         self.emit(Op::Target(0))
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn patch_to(&mut self, at: usize, target: u32) {
         let op = &mut self.f().out.ops[at];
         match op {
@@ -308,19 +308,19 @@ impl<'a> Compiler<'a> {
             _ => {}
         }
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn patch(&mut self, at: usize) {
         let h = self.here();
         self.patch_to(at, h);
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn patch_all(&mut self, v: Vec<usize>) {
         for j in v {
             self.patch(j);
         }
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn cstr(&mut self, name: Name) -> u32 {
         if let Some(&i) = self.strs.get(&name) {
             return i;
@@ -335,7 +335,7 @@ impl<'a> Compiler<'a> {
         self.unit.consts.len() as u32 - 1
     }
     /// Indice de clave de propiedad dentro de la funcion actual.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn key(&mut self, name: Name) -> CResult<R> {
         let c = self.cstr(name);
         self.key_const(c)
@@ -354,7 +354,7 @@ impl<'a> Compiler<'a> {
         Ok(k)
     }
     /// Lectura de la propiedad `name`.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn get_field(&mut self, dst: R, o: R, name: Name) -> CResult<()> {
         let k = self.key(name)?;
         let length = self.names.list[name as usize].iter().copied().eq("length".encode_utf16());
@@ -362,19 +362,19 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
     /// Clave para un numero literal usado como nombre de propiedad.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn key_num(&mut self, v: f64) -> CResult<R> {
         let s: Arc<[u16]> = crate::numconv::num_to_string(v).encode_utf16().collect::<Vec<u16>>().into();
         self.unit.consts.push(Const::Str(s));
         let c = self.unit.consts.len() as u32 - 1;
         self.key_const(c)
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn load_str(&mut self, dst: R, name: Name) {
         let c = self.cstr(name);
         self.emit(Op::LoadConst(dst, c));
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn load_num(&mut self, dst: R, v: f64) {
         if v.trunc() == v && v.abs() < 1e9 && !(v == 0.0 && v.is_sign_negative()) {
             self.emit(Op::LoadInt(dst, v as i32));
@@ -393,7 +393,7 @@ impl<'a> Compiler<'a> {
         self.fns.len() - 1
     }
     /// Abre un ambito: asigna registros a sus declaraciones y emite su inicializacion.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn enter_scope(&mut self, id: ScopeId) -> CResult<()> {
         let sc = &self.ast.scopes[id as usize];
         let top = self.mark();
@@ -418,7 +418,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
     /// Emite la inicializacion de las variables del ambito actual (se repite en cada iteracion).
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn init_scope_vars(&mut self) -> CResult<()> {
         let si = self.scopes.len() - 1;
         let id = self.scopes[si].id;
@@ -503,7 +503,7 @@ impl<'a> Compiler<'a> {
         }
         Ok(())
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn exit_scope(&mut self) {
         if let Some(s) = self.scopes.pop() {
             self.drop_empties(&s);
@@ -575,12 +575,12 @@ impl<'a> Compiler<'a> {
         })
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn resolve(&mut self, name: Name) -> CResult<Res> {
         self.resolve_from(name, self.scopes.len())
     }
     /// Resuelve `name` a partir de los `upto` ambitos mas externos.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn resolve_from(&mut self, name: Name, upto: usize) -> CResult<Res> {
         let cur = self.cur_fn();
         let mut withs: Vec<Ref> = Vec::new();
@@ -663,7 +663,7 @@ impl<'a> Compiler<'a> {
         };
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn get_ref(&mut self, res: &Res, name: Name, dst: R, type_of: bool) -> CResult<()> {
         match &res.r {
             &Ref::Reg(r) => {
@@ -733,7 +733,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn set_ref(&mut self, res: &Res, name: Name, src: R) -> CResult<()> {
         let strict = self.f().strict;
         if matches!(res.kind, DeclKind::Const | DeclKind::Import | DeclKind::FuncName) && !matches!(res.r, Ref::Global | Ref::With(..) | Ref::Found(..)) {
@@ -807,7 +807,7 @@ impl<'a> Compiler<'a> {
 
     /// Fija ahora en que objeto dinamico esta la variable: una asignacion resuelve
     /// su referencia antes de evaluar el valor. Los registros usados quedan reservados.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn pin(&mut self, res: Res, name: Name) -> CResult<Res> {
         let Ref::With(o, inner) = res.r else { return Ok(res) };
         let t = self.tmps(2)?;
@@ -821,7 +821,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Inicializa una declaracion lexica (sin comprobaciones).
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn init_var(&mut self, name: Name, src: R) -> CResult<()> {
         let res = self.resolve(name)?;
         match res.r {
@@ -1074,7 +1074,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Compila la funcion `id` y emite la creacion del closure en `dst`.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn closure(&mut self, id: FuncId, dst: R, name: Option<Name>) -> CResult<()> {
         let idx = self.function(id, name)?;
         let f = self.f();
@@ -1084,7 +1084,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn function(&mut self, id: FuncId, name: Option<Name>) -> CResult<u32> {
         let own = self.ast.funcs[id as usize].name.or(name).unwrap_or(K_EMPTY);
         let inferred = if own == K_EMPTY { self.inferred_name() } else { Vec::new() };
@@ -1591,7 +1591,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Constructor por defecto de una clase.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn default_ctor(&mut self, derived: bool, name: Name, range: (u32, u32)) -> u32 {
         let mut out = FnOut { src: (range.0 + self.base, range.1 + self.base), name: self.cstr(name), ..FnOut::default() };
         out.flags = flags::STRICT | flags::CLASS;
@@ -1609,7 +1609,7 @@ impl<'a> Compiler<'a> {
     }
 
     // ---- saltos no locales ----
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn iter_close(&mut self, it: R, is_async: bool) -> CResult<()> {
         if is_async {
             let t = self.tmp()?;
@@ -1626,7 +1626,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Emite la salida `exit` atravesando iteradores abiertos y bloques `finally`.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn unwind(&mut self, exit: Exit) -> CResult<()> {
         let target = match exit {
             Exit::Break(i) | Exit::Continue(i) => Some(i),
@@ -1690,7 +1690,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Entorno visible desde un `eval` directo en este punto.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn eval_site(&mut self) -> CResult<u32> {
         let cur = self.cur_fn();
         let mut vars = Vec::new();
@@ -1758,7 +1758,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Valor con nombre inferido para funciones y clases anonimas.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn named(&mut self, n: N, dst: R, name: Option<Name>) -> CResult<()> {
         if let Some(name) = name {
             match self.ast.get(n) {
@@ -1771,7 +1771,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Indica si `n` puede compilarse directamente sobre el registro de una variable.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn safe_direct(&self, n: N) -> bool {
         matches!(
             self.ast.get(n),
@@ -1794,7 +1794,7 @@ impl<'a> Compiler<'a> {
     /// Indica si `n` no contiene asignaciones a variables locales (las capturadas viven en
     /// celdas, asi que una llamada no las altera). Sin `funcs`, tampoco funciones, para que
     /// la expresion se pueda compilar dos veces. `budget` acota los nodos visitados.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn plain(&self, n: N, budget: &mut u32, funcs: bool) -> bool {
         if *budget == 0 {
             return false;
@@ -1815,11 +1815,11 @@ impl<'a> Compiler<'a> {
     }
     /// Registro de trabajo para un valor que acabara en `dst`: el propio `dst`, salvo que
     /// sea el del valor de terminacion, que solo debe cambiar cuando la expresion acaba.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn work_reg(&mut self, dst: R) -> CResult<R> {
         if self.f().completion == Some(dst) { self.tmp() } else { Ok(dst) }
     }
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn move_to(&mut self, dst: R, r: R) {
         if dst != r {
             self.emit(Op::Move(dst, r));
@@ -1827,7 +1827,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Operando: devuelve un registro con el valor; si es el de una variable, `true`.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn operand(&mut self, n: N) -> CResult<(R, bool)> {
         if let &Node::Ident(name) = self.ast.get(n)
             && name >= RESERVED
@@ -1844,7 +1844,7 @@ impl<'a> Compiler<'a> {
         Ok((t, false))
     }
     /// Operando izquierdo que debe sobrevivir a la evaluacion de `rhs`.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn operand_before(&mut self, n: N, rhs: N) -> CResult<R> {
         let (r, is_var) = self.operand(n)?;
         if is_var && !self.plain(rhs, &mut 32, true) {

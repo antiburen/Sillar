@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-decoders"
+name = "sillar-webapi-decoders"
 description = "Los decodificadores de WebCodecs para scripts: ImageDecoder, AudioDecoder y VideoDecoder"
 version.workspace = true
 edition.workspace = true
@@ -7,14 +7,14 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-codecs.workspace = true
-rsm-opus.workspace = true
-rsm-image.workspace = true
-rsm-js.workspace = true
-rsm-media.workspace = true
-rsm-webapi-codecs.workspace = true
-rsm-webapi-core.workspace = true
-rsm-webapi-host.workspace = true
+sillar-codecs.workspace = true
+sillar-opus.workspace = true
+sillar-image.workspace = true
+sillar-js.workspace = true
+sillar-media.workspace = true
+sillar-webapi-codecs.workspace = true
+sillar-webapi-core.workspace = true
+sillar-webapi-host.workspace = true
 
 [lints]
 workspace = true

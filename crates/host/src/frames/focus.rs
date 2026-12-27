@@ -7,7 +7,7 @@
 
 use crate::frames::walk::Walk;
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{FocusAt, InputEvent, MouseButton, PageId, Rect, ToRenderer};
+use sillar_protocol::{FocusAt, InputEvent, MouseButton, PageId, Rect, ToRenderer};
 use std::time::Instant;
 
 /// El foco de una pestana; solo vale en su pagina de nivel superior.

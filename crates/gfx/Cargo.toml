@@ -1,5 +1,5 @@
 [package]
-name = "rsm-gfx"
+name = "sillar-gfx"
 description = "Display list y rasterizador 2D por software"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-arch.workspace = true
-rsm-text.workspace = true
+sillar-arch.workspace = true
+sillar-text.workspace = true
 
 [lints]
 workspace = true

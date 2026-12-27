@@ -1,6 +1,6 @@
 //! Entradas hostiles: fuzz por mutacion con semilla fija sobre documentos generados (tabla
-//! clasica, stream de xref con object streams y cifrados) y, si se da `RSM_PDFJS_DIR`, sobre una
-//! muestra del corpus de pdf.js, que tambien se pinta. `RSM_FUZZ_ITERS` sube las iteraciones. Cada
+//! clasica, stream de xref con object streams y cifrados) y, si se da `SILLAR_PDFJS_DIR`, sobre una
+//! muestra del corpus de pdf.js, que tambien se pinta. `SILLAR_FUZZ_ITERS` sube las iteraciones. Cada
 //! caso debe terminar sin panico y dentro de su presupuesto (lo comprueba `walk`).
 #![forbid(unsafe_code)]
 
@@ -8,8 +8,8 @@ mod common;
 
 use common::enc::{Enc, ID0, Kind, hex};
 use common::{PdfWriter, Rng, mutate, simple_pdf};
-use rsm_pdf::lexer::Lexer;
-use rsm_pdf::{Budget, Limits, NoFonts};
+use sillar_pdf::lexer::Lexer;
+use sillar_pdf::{Budget, Limits, NoFonts};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
@@ -19,7 +19,7 @@ fn omitida(motivo: impl std::fmt::Display) {
 }
 
 fn iters() -> u32 {
-    std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300)
+    std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300)
 }
 
 /// Limites estrechos: el fuzz busca errores de logica, no agotar la memoria de la maquina.
@@ -31,7 +31,7 @@ fn seeds() -> Vec<Vec<u8>> {
     let mut w = PdfWriter::new("1.5");
     w.obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
     w.objstm(10, &[(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"), (3, "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Resources << /X [1 2 (s)] >> >>")]);
-    let z = rsm_codec::deflate::zlib_compress(&[0, 1, 2, 3, 4, 2, 1, 1, 1, 1]);
+    let z = sillar_codec::deflate::zlib_compress(&[0, 1, 2, 3, 4, 2, 1, 1, 1, 1]);
     let hexed: String = z.iter().map(|b| format!("{b:02x}")).collect();
     w.stream(5, "/Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 12 /Columns 4 >>]", hexed.as_bytes());
     let xs = w.finish_xref_stream(11, &[(2, 10, 0), (3, 10, 1)], "/Root 1 0 R");
@@ -91,7 +91,7 @@ fn lexer_survives_mutated_documents() {
 fn corpus_sample_survives_mutation() {
     let files = common::corpus_files();
     if files.is_empty() {
-        omitida("sin RSM_PDFJS_DIR (muestra del corpus)");
+        omitida("sin SILLAR_PDFJS_DIR (muestra del corpus)");
         return;
     }
     let mut rng = Rng(0x1234_5678_9abc_def1);
@@ -133,7 +133,7 @@ fn painting_seed() -> Vec<u8> {
     w.obj(13, "<< /Type /Font /Subtype /TrueType /BaseFont /Prueba /FirstChar 65 /LastChar 66 /Widths [600 600] /FontDescriptor 14 0 R >>");
     w.obj(14, "<< /Type /FontDescriptor /FontName /Prueba /Flags 32 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 /FontFile2 15 0 R >>");
     w.stream(15, "", &common::fonts::truetype());
-    let rows = rsm_codec::deflate::zlib_compress(&[2, 255, 0, 0, 0, 255, 0, 1, 0, 0, 255, 255, 255, 255]);
+    let rows = sillar_codec::deflate::zlib_compress(&[2, 255, 0, 0, 0, 255, 0, 1, 0, 0, 255, 255, 255, 255]);
     w.stream(20, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 21 0 R /Filter /FlateDecode /DecodeParms << /Predictor 12 /Colors 3 /Columns 2 >>", &rows);
     w.stream(21, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Decode [1 0]", &[0x40, 0x80]);
     w.stream(22, "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /CS /DeviceGray >>", b"1 g 0 0 50 100 re f");

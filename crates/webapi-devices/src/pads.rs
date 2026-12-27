@@ -2,10 +2,10 @@
 //! lo que hay en cada puesto lo manda el navegador cuando decide que la pagina puede saberlo.
 
 use crate::{Lazy, Native, dispatch, load, num, send, trusted, with};
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceOp, PadState, Policy};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceOp, PadState, Policy};
 use std::rc::Rc;
 
 /// Cada cuanto, como mucho, repite `getGamepads` que los quiere.
@@ -15,7 +15,7 @@ const PADS: Lazy = Lazy {
     names: &["Gamepad", "GamepadButton", "GamepadEvent", "GamepadHapticActuator"],
     misc: "padsApi",
     script: include_str!("gamepad.js"),
-    url: "rsm:gamepad",
+    url: "sillar:gamepad",
     natives: &[("rumble", 5, rumble as Native), ("later", 2, later), ("trusted", 1, trusted), ("dispatch", 1, dispatch)],
 };
 
@@ -51,17 +51,17 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     Ok(())
 }
 
-fn get_gamepads(cx: &Rc<Cx>, rt: &mut Runtime, c: &rsm_js::CallInfo) -> Res<Value> {
+fn get_gamepads(cx: &Rc<Cx>, rt: &mut Runtime, c: &sillar_js::CallInfo) -> Res<Value> {
     crate::brand_navigator(cx, rt, c.this)?;
     // Un documento que ya no esta activo no pide nada ni lanza: como Chrome, los ocho puestos.
-    let gone = cx.dead.get() || rsm_webapi_core::blank::is_retired(cx);
+    let gone = cx.dead.get() || sillar_webapi_core::blank::is_retired(cx);
     if !gone && !cx.with_host(|h, _| h.device_allowed(Policy::Gamepad)) {
         let msg = "Failed to execute 'getGamepads' on 'Navigator': Access to the feature \"gamepad\" is disallowed by permissions policy.";
-        return Err(rsm_webapi_core::exc::dom_err(cx, rt, "SecurityError", msg));
+        return Err(sillar_webapi_core::exc::dom_err(cx, rt, "SecurityError", msg));
     }
     // Los juegos llaman en cada cuadro: basta con decirlo de vez en cuando (un documento que vuelve de
     // la cache de ida y vuelta tiene que repetirlo).
-    let now = rsm_webapi_core::window_api::coarse_now(cx);
+    let now = sillar_webapi_core::window_api::coarse_now(cx);
     if !gone && with(cx, |s| s.asked.is_none_or(|t| now - t >= ASK_AGAIN_MS)) {
         with(cx, |s| s.asked = Some(now));
         send(cx, DeviceOp::WatchPads {});
@@ -71,7 +71,7 @@ fn get_gamepads(cx: &Rc<Cx>, rt: &mut Runtime, c: &rsm_js::CallInfo) -> Res<Valu
     call(cx, rt, f, Value::UNDEFINED, &[])
 }
 
-fn rumble(cx: &Rc<Cx>, _: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn rumble(cx: &Rc<Cx>, _: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let magnitude = |v: Value| -> u16 { (v.as_number().unwrap_or(0.0).clamp(0.0, 1.0) * 65535.0) as u16 };
     let (slot, delay_ms, duration_ms) = (num(call.arg(0)) as u8, num(call.arg(1)), num(call.arg(2)));
     let (strong, weak) = (magnitude(call.arg(3)), magnitude(call.arg(4)));
@@ -80,7 +80,7 @@ fn rumble(cx: &Rc<Cx>, _: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
 }
 
 /// Llama a la funcion dada a los `ms` milisegundos.
-fn later(cx: &Rc<Cx>, rt: &mut Runtime, call: &rsm_js::CallInfo) -> Res<Value> {
+fn later(cx: &Rc<Cx>, rt: &mut Runtime, call: &sillar_js::CallInfo) -> Res<Value> {
     let (ms, f) = (f64::from(num(call.arg(0))), call.arg(1));
     crate::timer(cx, rt, ms, f)?;
     Ok(Value::UNDEFINED)
@@ -108,7 +108,7 @@ fn values(p: &PadState) -> [f64; 20] {
 /// Cambian los puestos: cada uno que cambie se le dice a `gamepad.js`, que lanza los eventos.
 pub(crate) fn deliver(cx: &Rc<Cx>, rt: &mut Runtime, pads: &[PadState]) -> Res<()> {
     let api = load(cx, rt, &PADS)?;
-    let time = Value::number(rsm_webapi_core::window_api::coarse_now(cx));
+    let time = Value::number(sillar_webapi_core::window_api::coarse_now(cx));
     for slot in 0..4u8 {
         let new = pads.iter().find(|p| p.slot == slot).cloned();
         let index = usize::from(slot);

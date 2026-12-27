@@ -15,9 +15,9 @@ use crate::dialogs::PageDialog;
 use crate::history::EntryState;
 use crate::host::PageEvent;
 use crate::strings;
-use rsm_net::{Fetch, Method, Request, ResponseHead};
-use rsm_protocol::{DialogKind, DocumentId, PageId};
-use rsm_url::Url;
+use sillar_net::{Fetch, Method, Request, ResponseHead};
+use sillar_protocol::{DialogKind, DocumentId, PageId};
+use sillar_url::Url;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -182,7 +182,7 @@ impl Tab {
     /// La entrada actual, que acaba de fallar: reintentar la pide como se pidio.
     pub(crate) fn mark_asked(&mut self, request: Option<&Request>) {
         if let Some((i, r)) = self.index.zip(request) {
-            self.entries[i].state.asked = Some(Arc::new(rsm_host::Asked::of(r)));
+            self.entries[i].state.asked = Some(Arc::new(sillar_host::Asked::of(r)));
         }
     }
 
@@ -319,7 +319,7 @@ impl App {
 
     /// «Borrar los datos de este sitio»: se suelta lo que llego de el y lo que se le envio (tambien
     /// lo que acabo en otro sitio por una redireccion), en la pestana que este.
-    pub(crate) fn drop_saved_of(&mut self, incognito: bool, site: &rsm_net::ClearFilter) {
+    pub(crate) fn drop_saved_of(&mut self, incognito: bool, site: &sillar_net::ClearFilter) {
         let of = |url: &Url| url.host_str().is_some_and(|h| site.site_matches(h));
         let held = |e: &Entry| {
             let sent = e.state.sent.as_ref();

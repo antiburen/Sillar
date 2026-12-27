@@ -1,11 +1,11 @@
-//! Puente con `rsm-text`: estilos de fuente resueltos y metricas como las usa Chrome.
+//! Puente con `sillar-text`: estilos de fuente resueltos y metricas como las usa Chrome.
 
-use rsm_css::values::{
+use sillar_css::values::{
     FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontSynthesisSmallCaps, FontSynthesisStyle,
     FontSynthesisWeight, FontVariantCaps, GenericFamily, Locale, Spacing,
 };
-use rsm_css::{Font as CssFont, FontMetrics, FontMetricsProvider};
-use rsm_text::{Caps, FamilyName, Font, FontMetric, FontQuery, FontStyle, SlantSynthesis, Synthesis, Tag, TextShaper, TextStyle};
+use sillar_css::{Font as CssFont, FontMetrics, FontMetricsProvider};
+use sillar_text::{Caps, FamilyName, Font, FontMetric, FontQuery, FontStyle, SlantSynthesis, Synthesis, Tag, TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -39,7 +39,7 @@ pub(crate) struct FontStyleInfo {
     pub space: f32,
     pub hyphen: f32,
     pub ellipsis: f32,
-    line_height: rsm_css::values::LineHeight,
+    line_height: sillar_css::values::LineHeight,
 }
 
 impl FontStyleInfo {
@@ -48,7 +48,7 @@ impl FontStyleInfo {
         crate::geom::snap(h).max(0.0)
     }
     pub fn normal_line_height(&self) -> bool {
-        matches!(self.line_height, rsm_css::values::LineHeight::Normal)
+        matches!(self.line_height, sillar_css::values::LineHeight::Normal)
     }
     /// Ascenso y descenso con el interlineado repartido.
     pub fn strut(&self) -> (f32, f32) {
@@ -80,7 +80,7 @@ impl TextCtx {
         self.styles.clear();
     }
 
-    pub fn font_id(&mut self, r: &rsm_text::ShapedRun) -> u32 {
+    pub fn font_id(&mut self, r: &sillar_text::ShapedRun) -> u32 {
         let key = (r.font.key(), r.size.to_bits(), r.synthesis.bold, r.synthesis.italic);
         *self.ids.entry(key).or_insert_with(|| {
             self.fonts.push(FontRef {
@@ -157,7 +157,7 @@ pub fn font_query(f: &CssFont) -> FontQuery {
     }
 }
 
-/// Estilo de `rsm-text` equivalente a un grupo de fuente de CSS.
+/// Estilo de `sillar-text` equivalente a un grupo de fuente de CSS.
 pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
     let size = f.font_size.0.clamp(0.0, 10_000.0);
     let mut features: Vec<(Tag, u32)> = Vec::new();
@@ -221,7 +221,7 @@ fn adjust_metric(m: FontAdjustMetric) -> FontMetric {
     }
 }
 
-/// Metricas de fuente para resolver `ex`, `ch`, `cap`, `ic` y `lh` en `rsm-css`.
+/// Metricas de fuente para resolver `ex`, `ch`, `cap`, `ic` y `lh` en `sillar-css`.
 pub struct ShaperMetrics(pub Rc<TextShaper>);
 
 impl FontMetricsProvider for ShaperMetrics {

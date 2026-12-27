@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::view::{Env, FRAME_SHAPE_CACHE};
-use rsm_css::values::Visibility;
+use sillar_css::values::Visibility;
 use w::{FrameStep, FrameView, Host};
 
 impl Bridge {

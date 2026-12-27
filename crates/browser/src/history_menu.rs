@@ -6,7 +6,7 @@ use crate::app::tab::{Entry, Internal};
 use crate::commands::{Cmd, MenuItem};
 use crate::strings as s;
 use crate::ui::Icon;
-use rsm_url::Url;
+use sillar_url::Url;
 
 const MAX_ITEMS: usize = 12;
 const MAX_CHAPTER_STOPS: usize = 5;
@@ -49,7 +49,7 @@ fn next_stop(entries: &[Entry], from: usize, forward: bool) -> Option<usize> {
 
 /// Mismo anfitrion o mismo dominio registrable.
 fn same_site(a: &Url, b: &Url) -> bool {
-    let site = rsm_url::psl::registrable_domain;
+    let site = sillar_url::psl::registrable_domain;
     match (a.host_str(), b.host_str()) {
         (Some(x), Some(y)) => x == y || site(x).is_some_and(|d| site(y) == Some(d)),
         _ => false,

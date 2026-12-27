@@ -14,9 +14,9 @@ mod shape;
 pub(crate) use legacy::ancestor_origins;
 pub(crate) use notification::{answered as notification_answered, permission_reply, state as notification_state};
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Clases (en el punto del registro general donde se llama al enganche).
@@ -42,7 +42,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
 fn install_window(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     // Se captura antes de que corra ningun script de la pagina.
     let def = rt
-        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "rsm:compat")
+        .eval_internal("(d=>(o,n,g)=>d(o,n,{__proto__:null,get:g,enumerable:true,configurable:true}))(Object.defineProperty)", "sillar:compat")
         .map_err(|e| cx.jerr(e))?;
     let keep = rt.root(def);
     memory::install(cx, rt, def)?;
@@ -51,7 +51,7 @@ fn install_window(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     crate::plugins::install(cx, rt)?;
     crate::clipboard::install(cx, rt)?;
     crate::editing::install(cx, rt)?;
-    rsm_webapi_media::texttracks::install(cx, rt)?;
+    sillar_webapi_media::texttracks::install(cx, rt)?;
     // Despues de todo lo que sustituye funciones del DOM.
     crate::originals::install(cx, rt)?;
     drop(keep);
@@ -65,7 +65,7 @@ pub(crate) fn getter(
     def: Value,
     obj: Value,
     name: &str,
-    f: impl Fn(&Cx, &mut Runtime, Value) -> rsm_js::HostResult + 'static,
+    f: impl Fn(&Cx, &mut Runtime, Value) -> sillar_js::HostResult + 'static,
 ) -> Res<()> {
     let c = cx.clone();
     let g = rt.new_function(&format!("get {name}"), 0, move |rt, call| f(&c, rt, call.this));
@@ -81,7 +81,7 @@ pub(crate) fn method(
     obj: Value,
     name: &str,
     arity: u32,
-    f: impl Fn(&Cx, &mut Runtime, &rsm_js::CallInfo) -> rsm_js::HostResult + 'static,
+    f: impl Fn(&Cx, &mut Runtime, &sillar_js::CallInfo) -> sillar_js::HostResult + 'static,
 ) -> Res<()> {
     let c = cx.clone();
     let m = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
@@ -94,7 +94,7 @@ pub(crate) fn is_class(cx: &Cx, rt: &Runtime, v: Value, class: &str) -> bool {
 }
 
 /// Array congelado.
-pub(crate) fn frozen_array(cx: &Cx, rt: &mut Runtime, items: &[Value]) -> rsm_js::HostResult {
+pub(crate) fn frozen_array(cx: &Cx, rt: &mut Runtime, items: &[Value]) -> sillar_js::HostResult {
     let a = array(rt, items)?;
     let f = cx.misc(rt, "freeze");
     call(cx, rt, f, Value::UNDEFINED, &[a])

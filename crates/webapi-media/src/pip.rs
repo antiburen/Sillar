@@ -12,8 +12,8 @@ use crate::events::{self, Tgt};
 use crate::exc::dom_err;
 use crate::host::PipNotice;
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use std::rc::Rc;
 
 /// Peticiones sin contestar de una pagina, como mucho.
@@ -91,7 +91,7 @@ fn request(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn exit(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let p = rt.create_promise();
     let node = cx.page.borrow().media.pip.as_ref().map(|s| s.node);
     let Some(n) = node.filter(|_| doc == cx.doc().root()) else {
@@ -143,7 +143,7 @@ fn element_in(cx: &Cx, root: NodeId) -> Option<NodeId> {
 }
 
 fn element_getter(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let n = if doc == cx.doc().root() { element_in(cx, doc) } else { None };
     cx.wrap_opt(rt, n)
 }
@@ -223,7 +223,7 @@ fn entered(cx: &Cx, rt: &mut Runtime, n: NodeId, size: (u32, u32)) -> Res<()> {
 
 /// «Imagen en imagen» del menu contextual de `n`: entra o sale. El gesto es del usuario sobre
 /// el navegador, asi que no hace falta la activacion de la pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn from_menu(cx: &Cx, n: NodeId) {
     let held = cx.page.borrow().media.pip.as_ref().map(|s| s.node);
     if held == Some(n) {
@@ -235,7 +235,7 @@ pub fn from_menu(cx: &Cx, n: NodeId) {
 }
 
 /// Lo que cuenta el integrador sobre la ventana del video `n`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn notice(cx: &Cx, rt: &mut Runtime, n: NodeId, what: PipNotice) -> Res<()> {
     match what {
         PipNotice::Entered { width, height } => entered(cx, rt, n, (width, height)),
@@ -271,7 +271,7 @@ pub fn notice(cx: &Cx, rt: &mut Runtime, n: NodeId, what: PipNotice) -> Res<()> 
 }
 
 /// Miembros de `HTMLVideoElement`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn video(c: Cls) -> Cls {
     let c = c.method("requestPictureInPicture", 0, request).accessor(
         "disablePictureInPicture",
@@ -282,9 +282,9 @@ pub fn video(c: Cls) -> Cls {
         |cx, rt, call| {
             let n = this_video(cx, rt, call)?;
             if rt.to_boolean(call.arg(0)) {
-                rsm_webapi_core::domcore::set_attribute(cx, rt, n, None, None, "disablepictureinpicture", "")?;
+                sillar_webapi_core::domcore::set_attribute(cx, rt, n, None, None, "disablepictureinpicture", "")?;
             } else {
-                rsm_webapi_core::domcore::remove_attribute(cx, rt, n, None, "disablepictureinpicture")?;
+                sillar_webapi_core::domcore::remove_attribute(cx, rt, n, None, "disablepictureinpicture")?;
             }
             UNDEF
         },
@@ -293,7 +293,7 @@ pub fn video(c: Cls) -> Cls {
 }
 
 /// Miembros de `ShadowRoot`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn shadow_root(c: Cls) -> Cls {
     c.getter("pictureInPictureElement", |cx, rt, call| {
         let root = cx.node_of(rt, call.this).filter(|&r| cx.doc().is_shadow_root(r));
@@ -304,10 +304,10 @@ pub fn shadow_root(c: Cls) -> Cls {
 }
 
 /// Miembros de `Document`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn document(c: Cls) -> Cls {
     c.method("exitPictureInPicture", 0, exit).getter("pictureInPictureElement", element_getter).getter("pictureInPictureEnabled", |cx, rt, call| {
-        let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+        let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
         Ok(Value::boolean(doc == cx.doc().root() && cx.host().picture_in_picture_allowed()))
     })
 }

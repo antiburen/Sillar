@@ -1,17 +1,17 @@
 //! Las primitivas de `geolocation.js` y `navigator.geolocation`.
 
 use crate::{Lazy, Native, brand_navigator, load, num, receive, send, timer, with};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceEvent, DeviceOp, LocationError};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceEvent, DeviceOp, LocationError};
 use std::rc::Rc;
 
 const LOCATION: Lazy = Lazy {
     names: &["Geolocation", "GeolocationCoordinates", "GeolocationPosition", "GeolocationPositionError"],
     misc: "devicesApi",
     script: include_str!("geolocation.js"),
-    url: "rsm:geolocation",
+    url: "sillar:geolocation",
     natives: &[("locate", 4, locate as Native), ("stop", 1, stop), ("deadline", 2, deadline), ("fail", 1, fail), ("busy", 1, set_busy), ("gone", 0, gone)],
 };
 
@@ -33,7 +33,7 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 fn locate(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let id = num(call.arg(0));
     // El documento en blanco de un marco no tiene canal con el navegador.
-    if rsm_webapi_core::blank::is_blank_frame(cx) {
+    if sillar_webapi_core::blank::is_blank_frame(cx) {
         receive(cx, DeviceEvent::LocationFailed { id, error: LocationError::Unavailable });
     } else {
         let (high_accuracy, watch) = (rt.to_boolean(call.arg(1)), rt.to_boolean(call.arg(2)));
@@ -44,7 +44,7 @@ fn locate(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
 
 /// El marco del documento se quito.
 fn gone(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
-    Ok(Value::boolean(cx.dead.get() || rsm_webapi_core::blank::is_retired(cx)))
+    Ok(Value::boolean(cx.dead.get() || sillar_webapi_core::blank::is_retired(cx)))
 }
 
 fn stop(cx: &Rc<Cx>, _: &mut Runtime, call: &CallInfo) -> Res<Value> {
@@ -65,7 +65,7 @@ fn deadline(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let f = rt.new_function("", 0, move |rt, _| {
         let api = c.misc(rt, "devicesApi");
         let f = get(&c, rt, api, "expire")?;
-        rsm_webapi_core::bind::call(&c, rt, f, Value::UNDEFINED, &[Value::number(f64::from(id))])
+        sillar_webapi_core::bind::call(&c, rt, f, Value::UNDEFINED, &[Value::number(f64::from(id))])
     });
     timer(cx, rt, ms, f)?;
     Ok(Value::UNDEFINED)

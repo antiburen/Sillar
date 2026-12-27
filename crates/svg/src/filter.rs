@@ -1,18 +1,18 @@
-//! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de rsm-gfx en
+//! `filter`: las funciones de CSS y los `<filter>` que cita, que pasan a ser grafos de sillar-gfx en
 //! las coordenadas del elemento. Con una primitiva que no se conoce el `<filter>` no se aplica: el
 //! elemento se pinta sin el.
 
 use crate::props::{length, parse_color_in, reference_id};
 use crate::{Hidden, Renderer, Resources, State, fit, util};
-use rsm_css::values::FilterOp;
-use rsm_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, StyleEngine, Value};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::convolve::{Convolution, Edge, MAX_KERNEL};
-use rsm_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
-use rsm_gfx::lighting::{Light, Lighting};
-use rsm_gfx::noise::{MAX_OCTAVES, Turbulence};
-use rsm_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Item, Point, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::values::FilterOp;
+use sillar_css::{ComputedStyle, DeclarationBlock, ParseOptions, PropertyValue, StyleEngine, Value};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::convolve::{Convolution, Edge, MAX_KERNEL};
+use sillar_gfx::filter::{Drawing, Graph, Input, MAX_STEPS, Porter, Primitive, Step};
+use sillar_gfx::lighting::{Light, Lighting};
+use sillar_gfx::noise::{MAX_OCTAVES, Turbulence};
+use sillar_gfx::{BlendMode, Builder, Color, Filter, ImageQuality, Item, Point, Rect, Transform};
+use sillar_text::TextShaper;
 use std::sync::Arc;
 
 /// Cuantos `href` de un `<filter>` a otro se siguen.
@@ -113,8 +113,8 @@ fn function(op: &FilterOp, computed: Option<&ComputedStyle>, current: Color) -> 
             blur: d.blur,
             color: match computed {
                 Some(c) => util::color(c.resolve_color(&d.color)),
-                None if matches!(d.color, rsm_css::Color::Current) => current,
-                None => util::color(d.color.resolve(rsm_css::AbsColor::BLACK)),
+                None if matches!(d.color, sillar_css::Color::Current) => current,
+                None => util::color(d.color.resolve(sillar_css::AbsColor::BLACK)),
             },
         },
         FilterOp::Url(_) => return None,

@@ -1,6 +1,6 @@
 //! `<audio>` y `<video>` de un documento.
 //!
-//! Cada elemento tiene su maquina de estados ([`rsm_media::element`]), que comparten los
+//! Cada elemento tiene su maquina de estados ([`sillar_media::element`]), que comparten los
 //! scripts, los controles nativos y el reproductor. El reproductor es del anfitrion: aqui se
 //! le dan ordenes y se lee su memoria compartida (reloj y fotogramas).
 //!
@@ -13,13 +13,13 @@
 use crate::host::MediaCors;
 use crate::util::trim;
 use crate::w;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::Image;
-use rsm_media::element::{Command, Element, Markup, Network, Out, Source, Update};
-use rsm_media::mime::Formats;
-use rsm_media::shared::{Control, FrameReader, SharedBytes};
-use rsm_media::yuv::{Converter, Matrix};
-use rsm_url::Url;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::Image;
+use sillar_media::element::{Command, Element, Markup, Network, Out, Source, Update};
+use sillar_media::mime::Formats;
+use sillar_media::shared::{Control, FrameReader, SharedBytes};
+use sillar_media::yuv::{Converter, Matrix};
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,7 +40,7 @@ type Mem = Box<dyn SharedBytes>;
 
 /// Novedad del reproductor `player` que abrio `Host::media_open` (del motor).
 pub enum MediaUpdate {
-    /// Bloque de control (ver [`rsm_media::shared::Control`]), de solo lectura.
+    /// Bloque de control (ver [`sillar_media::shared::Control`]), de solo lectura.
     Control(Box<dyn SharedBytes + Send>),
     /// Memoria de fotogramas para video de ese tamano, de solo lectura.
     Frames {
@@ -313,7 +313,7 @@ impl Medias {
             },
             sources: match object {
                 Some(_) => Vec::new(),
-                None => doc.children(n).filter_map(source).take(rsm_media::element::MAX_SOURCES).collect(),
+                None => doc.children(n).filter_map(source).take(sillar_media::element::MAX_SOURCES).collect(),
             },
             autoplay: e.attr("autoplay").is_some(),
             looping: e.attr("loop").is_some(),
@@ -503,12 +503,12 @@ impl Medias {
         let Some(player) = m.player else { return };
         match r {
             w::MseRequest::Duration(d) => {
-                let t = if d.is_finite() { rsm_media::to_ticks(d) } else { -1 };
+                let t = if d.is_finite() { sillar_media::to_ticks(d) } else { -1 };
                 (m.mse_duration, m.mse_seconds) = (t, d);
                 self.with(doc, n, base, |e, mk, activated, clock| e.update(Update::Duration(d), mk, activated, clock));
             }
             w::MseRequest::Buffered(ranges) => {
-                let ranges = ranges.iter().map(|r| (rsm_media::to_ticks(r.0), rsm_media::to_ticks(r.1))).collect();
+                let ranges = ranges.iter().map(|r| (sillar_media::to_ticks(r.0), sillar_media::to_ticks(r.1))).collect();
                 self.with(doc, n, base, |e, mk, activated, clock| e.update(Update::Buffered { ranges, done: false, suspended: false }, mk, activated, clock));
             }
             w::MseRequest::Gone => {
@@ -532,7 +532,7 @@ impl Medias {
                 // HAVE_METADATA en cuanto todos los `SourceBuffer` tienen pistas, sin esperar al
                 // reproductor: como en Chrome, la pagina ve la duracion al acabar de anadir.
                 let first = !std::mem::replace(&mut m.mse_meta, true);
-                let video = tracks.iter().find(|t| t.video).map(|t| rsm_media::natural_size(t.a, t.b, t.par));
+                let video = tracks.iter().find(|t| t.video).map(|t| sillar_media::natural_size(t.a, t.b, t.par));
                 let has_audio = tracks.iter().any(|t| !t.video);
                 for t in &tracks {
                     if !m.mse_tracks.iter().any(|x| x.0 == t.id) {

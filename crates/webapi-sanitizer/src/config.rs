@@ -59,7 +59,7 @@ pub(crate) struct Config {
 
 /// Los `on<nombre>` de los manejadores, en minusculas y sin repetir.
 pub(crate) fn handler_names() -> BTreeSet<Name> {
-    rsm_webapi_core::events::handler_suffixes().map(|s| Name::new(None, &format!("on{}", s.to_ascii_lowercase()))).collect()
+    sillar_webapi_core::events::handler_suffixes().map(|s| Name::new(None, &format!("on{}", s.to_ascii_lowercase()))).collect()
 }
 
 fn insert<T: Ord>(set: &mut BTreeSet<T>, v: T) -> bool {

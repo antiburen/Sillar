@@ -181,7 +181,7 @@ fn ejecutar_binario(t: &Tarea, extra: &[String], hilos: Option<usize>) -> Result
         let motivo = if lista_ok { faltan_pruebas(leer_lista(&lista), &leer_cuentas(&salida)) } else { Some("no se pudo listar".into()) };
         if let Some(m) = motivo {
             ok = false;
-            salida.push_str(&format!("\nrsm-xtask: {m}\n"));
+            salida.push_str(&format!("\nsillar-xtask: {m}\n"));
         }
     }
     Resultado { ok, segundos: inicio.elapsed().as_secs_f64(), pruebas, fallos, salida }
@@ -325,7 +325,7 @@ pub fn probar(raiz: &Path, nombre: &str, seleccion: &[String], tocados: &BTreeSe
     }
     historial::anadir(raiz, &registros);
     // Pruebas de documentacion: solo cargo sabe ejecutarlas, y solo en paquetes con biblioteca (segun el grafo;
-    // `cargo test --doc` falla con "no library targets" si se le pide solo un binario, como rsm-xtask).
+    // `cargo test --doc` falla con "no library targets" si se le pide solo un binario, como sillar-xtask).
     let sel_doc = seleccion_doc(seleccion, |n| g.crates.get(n).is_none_or(|c| c.lib));
 
     if !sel_doc.is_empty() {
@@ -366,9 +366,12 @@ mod pruebas {
     #[test]
     fn documentacion_solo_de_bibliotecas() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        let lib = |n: &str| n != "rsm-xtask";
-        assert!(seleccion_doc(&s(&["-p", "rsm-xtask"]), lib).is_empty());
-        assert_eq!(seleccion_doc(&s(&["-p", "rsm-arch", "-p", "rsm-xtask", "-p", "rsm-codecs"]), lib), s(&["-p", "rsm-arch", "-p", "rsm-codecs"]));
+        let lib = |n: &str| n != "sillar-xtask";
+        assert!(seleccion_doc(&s(&["-p", "sillar-xtask"]), lib).is_empty());
+        assert_eq!(
+            seleccion_doc(&s(&["-p", "sillar-arch", "-p", "sillar-xtask", "-p", "sillar-codecs"]), lib),
+            s(&["-p", "sillar-arch", "-p", "sillar-codecs"])
+        );
         assert_eq!(seleccion_doc(&s(&["--workspace"]), lib), s(&["--workspace"]));
     }
     use crate::grafo::Crate;
@@ -382,19 +385,19 @@ mod pruebas {
         let raiz = PathBuf::from("C:/r");
         let mut g = Grafo::default();
         g.crates.insert(
-            "rsm-js".into(),
-            Crate { nombre: "rsm-js".into(), dir: "crates/js".into(), deps: Default::default(), normales: Default::default(), lib: true },
+            "sillar-js".into(),
+            Crate { nombre: "sillar-js".into(), dir: "crates/js".into(), deps: Default::default(), normales: Default::default(), lib: true },
         );
         let salida = [
-            r#"{"reason":"compiler-artifact","manifest_path":"C:\\r\\crates\\js\\Cargo.toml","target":{"kind":["lib"],"name":"rsm_js"},"profile":{"test":true},"executable":"C:\\t\\rsm_js-1.exe"}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"C:\\r\\crates\\js\\Cargo.toml","target":{"kind":["lib"],"name":"sillar_js"},"profile":{"test":true},"executable":"C:\\t\\sillar_js-1.exe"}"#,
             r#"{"reason":"compiler-artifact","manifest_path":"C:\\r\\crates\\js\\Cargo.toml","target":{"kind":["test"],"name":"lang"},"profile":{"test":true},"executable":"C:\\t\\lang-2.exe"}"#,
-            r#"{"reason":"compiler-artifact","manifest_path":"C:\\r\\crates\\js\\Cargo.toml","target":{"kind":["lib"],"name":"rsm_js"},"profile":{"test":false},"executable":null}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"C:\\r\\crates\\js\\Cargo.toml","target":{"kind":["lib"],"name":"sillar_js"},"profile":{"test":false},"executable":null}"#,
             r#"{"reason":"build-finished","success":true}"#,
             "texto que no es json",
         ]
         .join("\n");
         let t = artefactos(&salida, &raiz, &g);
-        assert_eq!(t.iter().map(Tarea::clave).collect::<Vec<_>>(), ["rsm-js --lib", "rsm-js --test lang"]);
+        assert_eq!(t.iter().map(Tarea::clave).collect::<Vec<_>>(), ["sillar-js --lib", "sillar-js --test lang"]);
         assert_eq!(t[1].dir, raiz.join("crates/js"));
     }
 

@@ -78,13 +78,13 @@ pub enum Error {
     TooLarge,
 }
 
-impl From<rsm_vp8::Error> for Error {
-    fn from(e: rsm_vp8::Error) -> Error {
+impl From<sillar_vp8::Error> for Error {
+    fn from(e: sillar_vp8::Error) -> Error {
         match e {
-            rsm_vp8::Error::Truncated => Error::Truncated,
-            rsm_vp8::Error::Unsupported(s) => Error::Unsupported(s),
-            rsm_vp8::Error::Corrupt(s) => Error::Corrupt(s),
-            rsm_vp8::Error::TooLarge => Error::TooLarge,
+            sillar_vp8::Error::Truncated => Error::Truncated,
+            sillar_vp8::Error::Unsupported(s) => Error::Unsupported(s),
+            sillar_vp8::Error::Corrupt(s) => Error::Corrupt(s),
+            sillar_vp8::Error::TooLarge => Error::TooLarge,
         }
     }
 }
@@ -103,12 +103,12 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<rsm_codec::Error> for Error {
-    fn from(e: rsm_codec::Error) -> Error {
+impl From<sillar_codec::Error> for Error {
+    fn from(e: sillar_codec::Error) -> Error {
         match e {
-            rsm_codec::Error::Truncated => Error::Truncated,
-            rsm_codec::Error::OutputLimit => Error::TooLarge,
-            rsm_codec::Error::Unsupported(m) => Error::Unsupported(m),
+            sillar_codec::Error::Truncated => Error::Truncated,
+            sillar_codec::Error::OutputLimit => Error::TooLarge,
+            sillar_codec::Error::Unsupported(m) => Error::Unsupported(m),
             _ => Error::Corrupt("flujo comprimido"),
         }
     }

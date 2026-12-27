@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera las tablas de datos de rsm-url.
+"""Genera las tablas de datos de sillar-url.
 
 Uso: python gen_tables.py <dir_descargas> <dir_crate>
 

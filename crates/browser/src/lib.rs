@@ -19,10 +19,10 @@ pub mod commands;
 pub(crate) mod dates;
 mod devices;
 pub(crate) mod dialogs;
-pub use rsm_gpuproc::gpu;
-pub use rsm_host::abandon;
-pub use rsm_host::host;
-pub use rsm_profile::downloads;
+pub use sillar_gpuproc::gpu;
+pub use sillar_host::abandon;
+pub use sillar_host::host;
+pub use sillar_profile::downloads;
 pub mod autofill_ui;
 mod download_flow;
 pub(crate) mod download_queue;
@@ -46,24 +46,24 @@ pub(crate) mod question_guard;
 mod question_keys;
 mod recording;
 mod repost;
-pub use rsm_host::idb;
-pub use rsm_host::inbox;
+pub use sillar_host::idb;
+pub use sillar_host::inbox;
 /// El proceso de medios, y por su misma puerta el de captura: los dos son hijos sin ventana.
 pub mod media {
-    pub use rsm_mediaproc::media::*;
+    pub use sillar_mediaproc::media::*;
 
     /// Si este proceso aislado se lanzo para capturar o para medios, lo ejecuta y no vuelve.
     pub fn child_entry() {
-        rsm_captureproc::child_entry();
-        rsm_mediaproc::media::child_entry();
+        sillar_captureproc::child_entry();
+        sillar_mediaproc::media::child_entry();
     }
 }
-pub use rsm_profile::locale;
-pub use rsm_profile::passwords;
-pub use rsm_profile::profile;
-pub use rsm_profile::storage;
+pub use sillar_profile::locale;
+pub use sillar_profile::passwords;
+pub use sillar_profile::profile;
+pub use sillar_profile::storage;
 mod session_store;
-pub use rsm_renderer::renderer;
+pub use sillar_renderer::renderer;
 mod site_data;
 mod site_ui;
 pub mod strings;
@@ -75,9 +75,9 @@ mod unread;
 /// renderer (que verifica su aislamiento antes de nada); si no, la aplicacion.
 pub fn main_entry() {
     let started = std::time::Instant::now();
-    if rsm_sys::sandbox::is_sandboxed_child() {
+    if sillar_sys::sandbox::is_sandboxed_child() {
         // Nunca un dialogo de error de Windows desde un proceso aislado (ya lo hereda al crearse).
-        rsm_sys::sandbox::quiet_errors();
+        sillar_sys::sandbox::quiet_errors();
         media::child_entry();
         gpu::child_entry();
         renderer::child_main(renderer::ENGINE);
@@ -93,7 +93,7 @@ pub fn main_entry() {
 
 #[cfg(test)]
 mod pruebas {
-    use rsm_media::shared::SharedBytes;
+    use sillar_media::shared::SharedBytes;
 
     /// Aplica las mismas operaciones a un `SharedBytes` y anota lo que devuelve cada una, tambien
     /// fuera de rango y en posiciones sin alinear.
@@ -111,12 +111,12 @@ mod pruebas {
         out
     }
 
-    /// La copia de `Shm` del renderer (`rsm_renderer::media::Shm`) y la del proceso de medios
-    /// (`rsm_mediaproc::media::Shm`) se comportan igual.
+    /// La copia de `Shm` del renderer (`sillar_renderer::media::Shm`) y la del proceso de medios
+    /// (`sillar_mediaproc::media::Shm`) se comportan igual.
     #[test]
     fn shm_del_renderer_igual_que_el_de_medios() {
-        let a = rsm_mediaproc::media::Shm(rsm_sys::ipc::SharedMemory::create(64).unwrap());
-        let b = rsm_renderer::media::Shm(rsm_sys::ipc::SharedMemory::create(64).unwrap());
+        let a = sillar_mediaproc::media::Shm(sillar_sys::ipc::SharedMemory::create(64).unwrap());
+        let b = sillar_renderer::media::Shm(sillar_sys::ipc::SharedMemory::create(64).unwrap());
         let (ra, rb) = (recorrido(&a), recorrido(&b));
         assert_eq!(ra, rb);
         assert!(ra.iter().any(|l| l.contains("escribe false")), "tambien cubre lo que falla: {ra:?}");

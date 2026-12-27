@@ -1,4 +1,4 @@
-//! [`Window`]: el contexto de una pagina. Une un `Runtime` de `rsm-js` con el
+//! [`Window`]: el contexto de una pagina. Une un `Runtime` de `sillar-js` con el
 //! `Document` (propio o prestado al parser) y el [`Host`] del integrador.
 
 use crate::cx::{Cx, DocSlot};
@@ -6,12 +6,12 @@ use crate::editing::UserEdit;
 use crate::global::WindowOptions;
 use crate::host::ControlState;
 use crate::host::{BlankLoad, ClipboardData, ClipboardOutcome, Host};
-use rsm_dom::{Document, NodeId};
-use rsm_html::Parser;
-use rsm_js::{Runtime, Value};
-use rsm_url::Url;
-use rsm_webapi_core::global::Install;
-use rsm_webapi_navigation::history::{self, HistoryList, Outcome};
+use sillar_dom::{Document, NodeId};
+use sillar_html::Parser;
+use sillar_js::{Runtime, Value};
+use sillar_url::Url;
+use sillar_webapi_core::global::Install;
+use sillar_webapi_navigation::history::{self, HistoryList, Outcome};
 use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 use std::time::Duration;
@@ -21,10 +21,10 @@ use std::time::Duration;
 pub struct HeldMessage(Vec<crate::worker::Item>);
 
 /// Como se anuncia en su ventana lo que ha pasado con una promesa rechazada.
-type Announce = fn(&Cx, &mut Runtime, Value) -> rsm_webapi_core::cx::Res<()>;
+type Announce = fn(&Cx, &mut Runtime, Value) -> sillar_webapi_core::cx::Res<()>;
 
 /// Ejecuta `f` con el realm de un documento activo, si no es ya el de la ventana.
-fn in_document<R>(rt: &mut Runtime, realm: Option<rsm_js::RealmId>, f: impl FnOnce(&mut Runtime) -> R) -> R {
+fn in_document<R>(rt: &mut Runtime, realm: Option<sillar_js::RealmId>, f: impl FnOnce(&mut Runtime) -> R) -> R {
     match realm {
         Some(r) => crate::blank::in_realm(rt, r, f),
         None => f(rt),
@@ -48,9 +48,9 @@ fn in_blank_documents(cx: &Cx, rt: &mut Runtime, mut f: impl FnMut(&Cx, &mut Run
 
 /// Lo que un documento hace al cambiar su estado de visibilidad.
 fn visibility_changed(cx: &Cx, rt: &mut Runtime) {
-    let _ = rsm_webapi_perf::timeline::visibility_changed(cx, rt);
+    let _ = sillar_webapi_perf::timeline::visibility_changed(cx, rt);
     if cx.page.borrow().hidden {
-        let _ = rsm_webapi_devices::release_wake_locks(cx, rt);
+        let _ = sillar_webapi_devices::release_wake_locks(cx, rt);
     }
     let root = cx.doc().root();
     let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(root), "visibilitychange", true, false, true);
@@ -92,7 +92,7 @@ const RETIRED_NODE_BYTES: usize = 256;
 /// tienen que estar prestados a las suyas mientras tanto.
 pub struct Agent {
     rt: Option<Box<Runtime>>,
-    registry: Rc<rsm_webapi_core::agent::Registry>,
+    registry: Rc<sillar_webapi_core::agent::Registry>,
     /// El valor de terminacion del runtime, para instalar las demas ventanas.
     terminate: Value,
     heap: usize,
@@ -152,7 +152,7 @@ pub struct Window {
     seen: (u64, usize),
     waits: Option<f64>,
     /// El documento en blanco al que va la entrada (ver `aim`).
-    aim: Option<(Rc<Cx>, rsm_js::RealmId)>,
+    aim: Option<(Rc<Cx>, sillar_js::RealmId)>,
 }
 
 mod aim;
@@ -160,8 +160,8 @@ mod aim;
 impl Drop for Window {
     fn drop(&mut self) {
         // En un agente, una ventana que se suelta queda fuera e inerte.
-        if rsm_webapi_core::agent::of(&self.cx).is_some() {
-            rsm_webapi_core::agent::orphan(&self.cx);
+        if sillar_webapi_core::agent::of(&self.cx).is_some() {
+            sillar_webapi_core::agent::orphan(&self.cx);
         }
     }
 }
@@ -226,9 +226,9 @@ impl Window {
                     return Ok(());
                 }
                 if dedicated {
-                    rsm_webapi_tasks::dedicated_worker(cx, rt)?;
+                    sillar_webapi_tasks::dedicated_worker(cx, rt)?;
                 }
-                rsm_webapi_perf::observer::for_worker(cx, rt)?;
+                sillar_webapi_perf::observer::for_worker(cx, rt)?;
                 // Con todo instalado: el orden de WebIDL en la instancia del ambito.
                 rt.order_global(interface);
                 Ok(())
@@ -264,11 +264,11 @@ impl Window {
     /// Pone en un agente la ventana, que tiene su propio runtime, como el documento de la pagina
     /// `page`: entrega el runtime, que desde ahora hay que prestarle. `None` si ya esta en uno.
     pub fn share(&mut self, page: u32) -> Option<Agent> {
-        if rsm_webapi_core::agent::of(&self.cx).is_some() {
+        if sillar_webapi_core::agent::of(&self.cx).is_some() {
             return None;
         }
         let rt = self.rt.0.take()?;
-        let registry = Rc::new(rsm_webapi_core::agent::Registry::default());
+        let registry = Rc::new(sillar_webapi_core::agent::Registry::default());
         registry.join(page, &self.cx);
         self.seen = (rt.gc_count(), rt.memory_usage());
         Some(Agent { rt: Some(rt), registry, terminate: self.cx.hp().terminate, heap: self.heap, after_initial: None })
@@ -281,8 +281,8 @@ impl Window {
     pub fn new_in(agent: &mut Agent, page: u32, host: Box<dyn Host>, o: WindowOptions, parser: Parser) -> Result<NewIn, String> {
         let Some(mut rt) = agent.rt.take() else { return Ok(Err((host, parser))) };
         // El origen del documento, como se fija al instalarlo.
-        let origin = rsm_url::Url::parse(o.origin.as_deref().unwrap_or(&o.url)).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin());
-        let Some(realm) = rsm_webapi_frames::identity::create_realm(&agent.registry, &mut rt, page, o.frame_link, &origin) else {
+        let origin = sillar_url::Url::parse(o.origin.as_deref().unwrap_or(&o.url)).map_or_else(|_| sillar_url::Origin::new_opaque(), |u| u.origin());
+        let Some(realm) = sillar_webapi_frames::identity::create_realm(&agent.registry, &mut rt, page, o.frame_link, &origin) else {
             agent.rt = Some(rt);
             return Ok(Err((host, parser)));
         };
@@ -299,7 +299,7 @@ impl Window {
         cx.page.borrow_mut().scripts.parsing = true;
         crate::extras::mark(&cx, &cx.ex.loading);
         agent.registry.join(page, &cx);
-        rsm_webapi_frames::identity::installed(&mut rt, &cx);
+        sillar_webapi_frames::identity::installed(&mut rt, &cx);
         let mut w = Window::around(Slot(Some(rt)), cx, &o);
         w.heap = agent.heap;
         w.prepare(agent);
@@ -310,7 +310,7 @@ impl Window {
         if agent.after_initial.take_if(|p| *p == page).is_some()
             && let Some(rt) = w.rt.0.as_deref_mut()
         {
-            rsm_webapi_frames::carry::give_to(&agent.registry, rt, page, &w.cx);
+            sillar_webapi_frames::carry::give_to(&agent.registry, rt, page, &w.cx);
         }
         Ok(Ok(w))
     }
@@ -330,7 +330,7 @@ impl Window {
         // Prestado a esta o guardado en el agente.
         let from_me = agent.rt.is_none();
         let rt = if from_me { self.rt.0.take()? } else { agent.rt.take()? };
-        let Some(cx) = rsm_webapi_frames::popup::take(&self.cx, key) else {
+        let Some(cx) = sillar_webapi_frames::popup::take(&self.cx, key) else {
             if from_me {
                 self.rt.0 = Some(rt);
             } else {
@@ -390,12 +390,12 @@ impl Window {
     }
 
     fn is_of(&self, agent: &Agent) -> bool {
-        rsm_webapi_core::agent::of(&self.cx).is_some_and(|x| Rc::ptr_eq(&x.0, &agent.registry))
+        sillar_webapi_core::agent::of(&self.cx).is_some_and(|x| Rc::ptr_eq(&x.0, &agent.registry))
     }
 
     /// Comparte su runtime con otros documentos (o los ha compartido).
     pub fn is_shared(&self) -> bool {
-        rsm_webapi_core::agent::of(&self.cx).is_some()
+        sillar_webapi_core::agent::of(&self.cx).is_some()
     }
 
     /// Su marco se quito del documento del agente que la contenia: no hace nada hasta que se
@@ -406,23 +406,23 @@ impl Window {
 
     /// Devuelve la vida a una ventana apartada, para sus oyentes de salida.
     pub fn revive(&mut self) {
-        rsm_webapi_core::agent::revive(&self.cx);
+        sillar_webapi_core::agent::revive(&self.cx);
     }
 
     /// Saca del agente a la ventana, que tiene que tener el runtime prestado y su arbol: desde
     /// ahora es inerte, y ambos duran mientras algo del agente alcance sus objetos.
     pub fn retire(&mut self) {
         if let Some(rt) = self.rt.0.as_deref_mut()
-            && rsm_webapi_core::agent::of(&self.cx).is_some()
+            && sillar_webapi_core::agent::of(&self.cx).is_some()
         {
-            rsm_webapi_frames::identity::leave(&self.cx, rt);
-            rsm_webapi_core::agent::retire(&self.cx, rt);
+            sillar_webapi_frames::identity::leave(&self.cx, rt);
+            sillar_webapi_core::agent::retire(&self.cx, rt);
         }
     }
 
     /// Las ventanas cuyo mantenimiento toca tras una tarea de esta: ella y el resto de su agente.
-    fn documents(&self) -> Vec<(Rc<Cx>, Option<rsm_js::RealmId>)> {
-        match rsm_webapi_core::agent::of(&self.cx) {
+    fn documents(&self) -> Vec<(Rc<Cx>, Option<sillar_js::RealmId>)> {
+        match sillar_webapi_core::agent::of(&self.cx) {
             Some((registry, _)) => registry.live().into_iter().filter(|m| !m.cx.dead.get()).map(|m| (m.cx, Some(m.realm))).collect(),
             None => vec![(self.cx.clone(), None)],
         }
@@ -444,12 +444,12 @@ impl Window {
 
     #[track_caller]
     pub(super) fn run_top<R: 'static>(&mut self, f: impl FnOnce(&Cx, &mut Runtime) -> R + 'static) -> Option<R> {
-        let start = rsm_webapi_core::window_api::coarse_now(&self.cx);
+        let start = sillar_webapi_core::window_api::coarse_now(&self.cx);
         let out = self.run_untimed(f);
-        let spent = rsm_webapi_core::window_api::coarse_now(&self.cx) - start;
-        if spent > rsm_webapi_perf::kinds::LONG_TASK_MS && !crate::worker::is_worker(&self.cx) && !self.cx.terminated.get() {
+        let spent = sillar_webapi_core::window_api::coarse_now(&self.cx) - start;
+        if spent > sillar_webapi_perf::kinds::LONG_TASK_MS && !crate::worker::is_worker(&self.cx) && !self.cx.terminated.get() {
             self.run_untimed(move |cx, rt| {
-                let _ = rsm_webapi_perf::kinds::long_task(cx, rt, start, spent);
+                let _ = sillar_webapi_perf::kinds::long_task(cx, rt, start, spent);
             });
         }
         out
@@ -494,17 +494,17 @@ impl Window {
             }
             for (c, realm) in &documents {
                 in_document(rt, *realm, |rt| crate::idb::after_task(c, rt));
-                rsm_webapi_cache::after_task(c);
+                sillar_webapi_cache::after_task(c);
                 for blank in crate::blank::descendants(c) {
                     crate::blank::in_realm(rt, blank.realm, |rt| crate::idb::after_task(&blank.cx, rt));
-                    rsm_webapi_cache::after_task(&blank.cx);
+                    sillar_webapi_cache::after_task(&blank.cx);
                 }
             }
             crate::eventloop::task_ended();
         }));
         let t = self.cx.hp().trampoline.get(&self.rt);
         let r = self.rt.call_function(t, Value::UNDEFINED, &[]);
-        if r.as_ref().is_err_and(|e| e.kind != rsm_js::ErrorKind::Thrown) {
+        if r.as_ref().is_err_and(|e| e.kind != sillar_js::ErrorKind::Thrown) {
             self.cx.terminated.set(true);
         }
         if self.cx.terminated.replace(false) && !crate::worker::closing(&self.cx) {
@@ -527,13 +527,13 @@ impl Window {
             // Primero las que ya se anunciaron y ahora tienen manejador (`rejectionhandled`).
             let handled = handled.into_iter().map(|v| (crate::events::rejection_handled as Announce, v));
             let rejected = rejected.into_iter().map(|v| (crate::events::unhandled_rejection as Announce, v));
-            let roots: Vec<(Announce, rsm_js::Rooted)> = handled.chain(rejected).map(|(f, v)| (f, self.rt.root(v))).collect();
+            let roots: Vec<(Announce, sillar_js::Rooted)> = handled.chain(rejected).map(|(f, v)| (f, self.rt.root(v))).collect();
             let cx = self.cx.clone();
             *self.cx.job.borrow_mut() = Some(Box::new(move |rt: &mut Runtime| {
                 for (announce, r) in roots {
                     let p = r.get(rt);
                     // Cada una, a la ventana del realm de su promesa.
-                    let owner = rsm_webapi_core::agent::of(&cx).and_then(|(a, _)| a.window(rt.realm_of(p)?));
+                    let owner = sillar_webapi_core::agent::of(&cx).and_then(|(a, _)| a.window(rt.realm_of(p)?));
                     match owner {
                         Some((_, other)) if !Rc::ptr_eq(&other, &cx) => {
                             let realm = other.realm.get();
@@ -555,7 +555,7 @@ impl Window {
             // Cada una con su realm activo: las raices que cree al recolectar son suyas.
             in_document(&mut self.rt, realm, |rt| {
                 crate::worker::retain(&c, rt);
-                rsm_webapi_frames::blank::prune(&c, rt);
+                sillar_webapi_frames::blank::prune(&c, rt);
                 c.collect(rt);
             });
             for k in crate::blank::descendants(&c) {
@@ -564,7 +564,7 @@ impl Window {
             crate::canvas::flush(&c);
             in_document(&mut self.rt, realm, |rt| crate::webgl::flush(&c, rt));
         }
-        if let Some((registry, _)) = rsm_webapi_core::agent::of(&self.cx) {
+        if let Some((registry, _)) = sillar_webapi_core::agent::of(&self.cx) {
             for realm in registry.take_orphans() {
                 self.rt.remove_realm(realm);
             }
@@ -600,8 +600,8 @@ impl Window {
         std::mem::swap(&mut *self.cx.doc.borrow_mut(), tree);
     }
     /// La URL base del documento (con el arbol prestado, ver [`Window::swap_tree`]).
-    pub fn base_url(&self) -> rsm_url::Url {
-        rsm_webapi_core::page::base_url(&self.cx)
+    pub fn base_url(&self) -> sillar_url::Url {
+        sillar_webapi_core::page::base_url(&self.cx)
     }
     /// Pruebas: clona el valor de `expr` de esta ventana como un mensaje y lo reconstruye en el global
     /// `got` de `to` ([`Window::serialize_for_tests`] y [`Window::deliver_for_tests`] seguidas), como si
@@ -646,7 +646,7 @@ impl Window {
     pub fn lend_foreign_body_for_tests(&mut self, name: &'static str) -> bool {
         self.run(move |cx, rt| {
             let child = crate::blank::descendants(cx).into_iter().next()?;
-            child.cx.page.borrow_mut().frame.origin = Some(rsm_url::Origin::new_opaque());
+            child.cx.page.borrow_mut().frame.origin = Some(sillar_url::Origin::new_opaque());
             let node = {
                 let d = child.cx.doc();
                 d.children(d.document_element()?).last()?
@@ -661,7 +661,7 @@ impl Window {
     /// Los guiones internos cuyo cuerpo ha corrido (para las pruebas).
     #[doc(hidden)]
     pub fn deferred_ran(&self) -> Vec<String> {
-        rsm_webapi_core::deferred::ran(&self.cx)
+        sillar_webapi_core::deferred::ran(&self.cx)
     }
     /// El `Runtime` de la pagina. Solo para quien sabe que lo tiene (no esta en un agente).
     pub fn runtime(&mut self) -> &mut Runtime {
@@ -674,7 +674,7 @@ impl Window {
     }
     /// Estado de interaccion de un elemento para el estilo (foco, formularios,
     /// dialogos modales), ya combinado con [`Host::interaction_state`].
-    pub fn element_state(&self, node: NodeId) -> rsm_css::StateFlags {
+    pub fn element_state(&self, node: NodeId) -> sillar_css::StateFlags {
         crate::state::element_state(&self.cx, node)
     }
     /// Numero de la ultima entrada de `node` en la capa superior como dialogo modal o popover:
@@ -696,10 +696,10 @@ impl Window {
                 Err(e) => Err(e.to_string()),
             },
             Err(e) => {
-                if e.kind != rsm_js::ErrorKind::Thrown {
+                if e.kind != sillar_js::ErrorKind::Thrown {
                     cx.terminated.set(true);
                 }
-                Err(if e.kind == rsm_js::ErrorKind::Thrown { crate::events::describe(cx, rt, e.value).0 } else { e.message })
+                Err(if e.kind == sillar_js::ErrorKind::Thrown { crate::events::describe(cx, rt, e.value).0 } else { e.message })
             }
         });
         r.unwrap_or_else(|| Err("script interrupted".into()))
@@ -707,7 +707,7 @@ impl Window {
 
     // ---- ciclo de vida del analisis ----
 
-    /// El parser cerro un `<script>` ([`rsm_html::ParseEvent::Script`]). Si
+    /// El parser cerro un `<script>` ([`sillar_html::ParseEvent::Script`]). Si
     /// devuelve [`ScriptOutcome::Blocking`], el integrador sigue atendiendo la
     /// red y llama a [`Window::run_blocking_script`] cuando
     /// [`Window::blocking_script_ready`]; despues, `script_finished` del parser.
@@ -716,7 +716,7 @@ impl Window {
         self.run(move |cx, rt| crate::scripts::prepare(cx, rt, node, true).unwrap_or(crate::ScriptOutcome::Continue)).unwrap_or(crate::ScriptOutcome::Continue)
     }
     /// Espacios de nombres y prefijos de los elementos que creo el analizador XML.
-    pub fn set_xml_extras(&mut self, list: Vec<rsm_html::XmlExtra>) {
+    pub fn set_xml_extras(&mut self, list: Vec<sillar_html::XmlExtra>) {
         let mut s = self.cx.s.borrow_mut();
         for e in list {
             let x = s.node_extra.entry(e.node).or_default();
@@ -726,13 +726,13 @@ impl Window {
     }
     /// Hay algun `MutationObserver` registrado: solo entonces anota el parser sus inserciones.
     pub fn has_mutation_observers(&self) -> bool {
-        rsm_webapi_core::mutation::any_observer(&self.cx)
+        sillar_webapi_core::mutation::any_observer(&self.cx)
     }
     /// Cambios que hizo el parser, en orden: sus registros `childList` se entregan al acabar, en
     /// el punto de control de microtareas. Los nodos quitados quedan a cargo de la ventana.
-    pub fn parser_inserted(&mut self, list: Vec<rsm_html::Insertion>) {
+    pub fn parser_inserted(&mut self, list: Vec<sillar_html::Insertion>) {
         self.run(move |cx, rt| {
-            if let Err(e) = rsm_webapi_core::mutation::parser_inserted(cx, rt, list)
+            if let Err(e) = sillar_webapi_core::mutation::parser_inserted(cx, rt, list)
                 && !cx.is_term(e)
             {
                 let _ = crate::events::report_exception(cx, rt, e);
@@ -749,21 +749,21 @@ impl Window {
     }
     /// El `sandbox` del documento que se esta pidiendo para el marco `node`.
     pub fn requested_sandbox(&self, node: NodeId) -> Option<String> {
-        rsm_webapi_core::blank::requested_sandbox(&self.cx, node)
+        sillar_webapi_core::blank::requested_sandbox(&self.cx, node)
     }
     /// Lo pedido para el marco `node` no llego a cargar.
     pub fn note_frame_kept(&self, node: NodeId) {
-        rsm_webapi_core::blank::note_frame_kept(&self.cx, node);
+        sillar_webapi_core::blank::note_frame_kept(&self.cx, node);
     }
     /// El marco `node`, que esperaba (`loading=lazy`), pide ahora su documento.
     pub fn note_frame_request(&self, node: NodeId) {
-        rsm_webapi_core::blank::note_frame_request(&self.cx, node);
+        sillar_webapi_core::blank::note_frame_request(&self.cx, node);
     }
     /// El marco del elemento `node` tiene una URL `javascript:`: la ejecuta en su documento en
     /// blanco, en una tarea. Con `again`, porque se volvio a poner `src`.
     pub fn javascript_frame(&mut self, node: NodeId, again: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_frames::javascript::frame(cx, rt, node, again);
+            let _ = sillar_webapi_frames::javascript::frame(cx, rt, node, again);
         });
     }
     /// Ejecuta el script bloqueante si esta listo.
@@ -780,7 +780,7 @@ impl Window {
     }
     /// Como [`Window::finish_parsing`], con lo ultimo que inserto el parser: sus registros se
     /// encolan en la tarea de `readystatechange` y llegan tras ella, como en Chrome.
-    pub fn finish_parsing_with(&mut self, last: Vec<rsm_html::Insertion>) {
+    pub fn finish_parsing_with(&mut self, last: Vec<sillar_html::Insertion>) {
         close_parser(&self.cx);
         self.cx.page.borrow_mut().scripts.parsing = false;
         self.set_ready_state("interactive", last);
@@ -788,12 +788,12 @@ impl Window {
             let _ = crate::scripts::try_finish_defer(cx, rt);
         });
     }
-    fn set_ready_state(&mut self, s: &'static str, records: Vec<rsm_html::Insertion>) {
+    fn set_ready_state(&mut self, s: &'static str, records: Vec<sillar_html::Insertion>) {
         self.cx.page.borrow_mut().ready_state = s;
         let at = if s == "interactive" { &self.cx.ex.interactive } else { &self.cx.ex.complete };
         crate::extras::mark(&self.cx, at);
         self.run(|cx, rt| {
-            if let Err(e) = rsm_webapi_core::mutation::parser_inserted(cx, rt, records)
+            if let Err(e) = sillar_webapi_core::mutation::parser_inserted(cx, rt, records)
                 && !cx.is_term(e)
             {
                 let _ = crate::events::report_exception(cx, rt, e);
@@ -841,7 +841,7 @@ impl Window {
             crate::extras::on_load(cx, rt)?;
             let (ev, d) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
             crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d)?;
-            rsm_webapi_core::window_api::print_after_load(cx, rt)?;
+            sillar_webapi_core::window_api::print_after_load(cx, rt)?;
             Ok::<(), Value>(())
         });
         self.cx.page.borrow_mut().completely_loaded = true;
@@ -872,7 +872,7 @@ impl Window {
     }
     /// La cabecera `Last-Modified` de la respuesta del documento (`document.lastModified`).
     pub fn set_last_modified(&mut self, header: &str) {
-        self.cx.page.borrow_mut().last_modified = rsm_webapi_core::modified::parse_http_date(header);
+        self.cx.page.borrow_mut().last_modified = sillar_webapi_core::modified::parse_http_date(header);
     }
     /// Anade una politica CSP (por ejemplo, de un `<meta http-equiv>`).
     pub fn add_csp(&mut self, header: &str) {
@@ -895,7 +895,7 @@ impl Window {
     pub fn fetch_blocked(&mut self, id: crate::RequestId, blocked: &str) {
         let blocked = blocked.to_string();
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = rsm_webapi_net::on_blocked(cx, rt, id, &blocked);
+            let _ = sillar_webapi_net::on_blocked(cx, rt, id, &blocked);
         };
         match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => drop(self.in_blank(c, run)),
@@ -929,22 +929,22 @@ impl Window {
             if !crate::scripts::fetch_head(&c.cx, id, head.status, ct.as_deref(), final_url, head.response_type == "opaque") {
                 let head = head.clone();
                 self.in_blank(c, move |cx, rt| {
-                    let _ = rsm_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
-                    let _ = rsm_webapi_net::on_response(cx, rt, id, &head);
+                    let _ = sillar_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
+                    let _ = sillar_webapi_net::on_response(cx, rt, id, &head);
                 });
             }
             return;
         }
         if crate::scripts::fetch_head(&self.cx, id, head.status, ct.as_deref(), final_url, head.response_type == "opaque")
             || crate::modules::fetch_head(&self.cx, id, head)
-            || rsm_webapi_media::texttracks::fetch_head(&self.cx, id, head)
+            || sillar_webapi_media::texttracks::fetch_head(&self.cx, id, head)
         {
             return;
         }
         let head = head.clone();
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
-            let _ = rsm_webapi_net::on_response(cx, rt, id, &head);
+            let _ = sillar_webapi_perf::resource::status(cx, rt, id, head.status, head.response_type == "opaque");
+            let _ = sillar_webapi_net::on_response(cx, rt, id, &head);
         });
     }
     /// Tiempos de Resource Timing de una respuesta (antes de su [`Window::fetch_response`]).
@@ -954,7 +954,7 @@ impl Window {
         }
         let t = timing.clone();
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = rsm_webapi_perf::resource::timing(cx, rt, id, &t);
+            let _ = sillar_webapi_perf::resource::timing(cx, rt, id, &t);
         };
         match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => drop(self.in_blank(c, run)),
@@ -965,7 +965,7 @@ impl Window {
     pub fn navigation_body(&mut self, body: &crate::BodyTiming) {
         let b = body.clone();
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::navigation::navigation_body(cx, rt, &b);
+            let _ = sillar_webapi_perf::navigation::navigation_body(cx, rt, &b);
         });
     }
     /// Fin y tamanos del cuerpo (antes de su [`Window::fetch_finished`]).
@@ -975,7 +975,7 @@ impl Window {
         }
         let b = body.clone();
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = rsm_webapi_perf::resource::body(cx, rt, id, &b);
+            let _ = sillar_webapi_perf::resource::body(cx, rt, id, &b);
         };
         match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => drop(self.in_blank(c, run)),
@@ -988,32 +988,32 @@ impl Window {
     pub fn resource_started(&mut self, key: u64, url: &str, initiator: &'static str) {
         let url = url.to_string();
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::request(cx, rt, key, &url, initiator);
+            let _ = sillar_webapi_perf::resource::request(cx, rt, key, &url, initiator);
         });
     }
     /// La peticion `id` de [`Host::fetch`] se sirve con lo que ya se pidio y ya tiene entrada
     /// (la de un `<link rel=preload>`): no hace otra, como en Chrome.
     pub fn resource_claimed(&mut self, id: crate::RequestId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::forget(cx, rt, id);
+            let _ = sillar_webapi_perf::resource::forget(cx, rt, id);
         });
     }
     /// El recurso de [`Window::resource_started`] retiene el pintado.
     pub fn resource_blocking(&mut self, key: u64) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::render_blocking(cx, rt, key);
+            let _ = sillar_webapi_perf::resource::render_blocking(cx, rt, key);
         });
     }
     /// Estado de la respuesta de un recurso de [`Window::resource_started`].
     pub fn resource_status(&mut self, key: u64, status: u16, opaque: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::status(cx, rt, key, status, opaque);
+            let _ = sillar_webapi_perf::resource::status(cx, rt, key, status, opaque);
         });
     }
     /// Fin de un recurso de [`Window::resource_started`]: crea su entrada.
     pub fn resource_finished(&mut self, key: u64, ok: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_perf::resource::finished(cx, rt, key, ok);
+            let _ = sillar_webapi_perf::resource::finished(cx, rt, key, ok);
         });
     }
     /// Bytes enviados del cuerpo de una peticion pedida con `progress`.
@@ -1022,7 +1022,7 @@ impl Window {
             return;
         }
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = rsm_webapi_net::on_upload(cx, rt, id, sent);
+            let _ = sillar_webapi_net::on_upload(cx, rt, id, sent);
         };
         match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => drop(self.in_blank(c, run)),
@@ -1038,20 +1038,20 @@ impl Window {
             if !crate::scripts::fetch_data(&c.cx, id, data) {
                 let data = data.to_vec();
                 self.in_blank(c, move |cx, rt| {
-                    let _ = rsm_webapi_net::on_data(cx, rt, id, &data);
+                    let _ = sillar_webapi_net::on_data(cx, rt, id, &data);
                 });
             }
             return;
         }
         if crate::scripts::fetch_data(&self.cx, id, data)
             || crate::modules::fetch_data(&self.cx, id, data)
-            || rsm_webapi_media::texttracks::fetch_data(&self.cx, id, data)
+            || sillar_webapi_media::texttracks::fetch_data(&self.cx, id, data)
         {
             return;
         }
         let data = data.to_vec();
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_net::on_data(cx, rt, id, &data);
+            let _ = sillar_webapi_net::on_data(cx, rt, id, &data);
         });
     }
     /// Fin de una respuesta (`ok` falso: error de red, abortada o bloqueada).
@@ -1065,10 +1065,10 @@ impl Window {
             }
             // Si el marco ya no esta, lo que pidio no corre.
             self.in_blank(c, move |cx, rt| {
-                let _ = rsm_webapi_perf::resource::finished(cx, rt, id, ok);
+                let _ = sillar_webapi_perf::resource::finished(cx, rt, id, ok);
                 match crate::scripts::fetch_done(cx, rt, id, ok) {
-                    Ok(true) => drop(rsm_webapi_frames::written::resume(cx, rt)),
-                    Ok(false) => drop(rsm_webapi_net::on_finished(cx, rt, id, ok)),
+                    Ok(true) => drop(sillar_webapi_frames::written::resume(cx, rt)),
+                    Ok(false) => drop(sillar_webapi_net::on_finished(cx, rt, id, ok)),
                     Err(_) => {}
                 }
             });
@@ -1076,16 +1076,16 @@ impl Window {
         }
         self.run(move |cx, rt| {
             // La entrada de Resource Timing existe antes de que los scripts sepan del fin.
-            let _ = rsm_webapi_perf::resource::finished(cx, rt, id, ok);
+            let _ = sillar_webapi_perf::resource::finished(cx, rt, id, ok);
             let script = crate::scripts::fetch_done(cx, rt, id, ok);
             if matches!(script, Ok(true)) {
-                let _ = rsm_webapi_frames::written::resume(cx, rt);
+                let _ = sillar_webapi_frames::written::resume(cx, rt);
             }
             if !script.unwrap_or(true)
                 && !crate::modules::fetch_done(cx, rt, id, ok).unwrap_or(true)
-                && !rsm_webapi_media::texttracks::fetch_done(cx, rt, id, ok).unwrap_or(true)
+                && !sillar_webapi_media::texttracks::fetch_done(cx, rt, id, ok).unwrap_or(true)
             {
-                let _ = rsm_webapi_net::on_finished(cx, rt, id, ok);
+                let _ = sillar_webapi_net::on_finished(cx, rt, id, ok);
             }
         });
     }
@@ -1100,7 +1100,7 @@ impl Window {
             return;
         }
         let run = move |cx: &Cx, rt: &mut Runtime| {
-            let _ = rsm_webapi_ws::on_notice(cx, rt, id, notice);
+            let _ = sillar_webapi_ws::on_notice(cx, rt, id, notice);
         };
         match asker {
             Some(c) => drop(self.in_blank(c, run)),
@@ -1139,8 +1139,8 @@ impl Window {
             || crate::canvas::has_fresh_frames(&self.cx)
             || crate::scripts::has_compiled(&self.cx)
             || crate::subtle::ready(&self.cx)
-            || rsm_webapi_audio::ready(&self.cx)
-            || crate::blank::descendants(&self.cx).iter().any(|c| rsm_webapi_audio::ready(&c.cx))
+            || sillar_webapi_audio::ready(&self.cx)
+            || crate::blank::descendants(&self.cx).iter().any(|c| sillar_webapi_audio::ready(&c.cx))
             || waits.is_some_and(|d| d.is_zero())
         {
             return Some(0.0);
@@ -1176,15 +1176,15 @@ impl Window {
         crate::canvas::poll_placeholders(&self.cx);
         // Los bloques que el hilo de audio dejo para un `ScriptProcessor`.
         if let Some(rt) = self.rt.0.as_deref_mut() {
-            rsm_webapi_audio::pump(&self.cx, rt);
+            sillar_webapi_audio::pump(&self.cx, rt);
             for c in crate::blank::descendants(&self.cx) {
-                rsm_webapi_audio::pump(&c.cx, rt);
+                sillar_webapi_audio::pump(&c.cx, rt);
             }
         }
         // Un script escrito grande llega compilado desde otro hilo.
         if pumped && crate::scripts::blocking_ready(&self.cx) {
             self.run(|cx, rt| {
-                let _ = rsm_webapi_frames::written::resume(cx, rt);
+                let _ = sillar_webapi_frames::written::resume(cx, rt);
             });
         }
         let mut n = 0;
@@ -1241,7 +1241,7 @@ impl Window {
             rt.set_timezone_seconds(changes);
             rt.set_timezone_name(name);
         }
-        rsm_webapi_core::worker::set_time_zone(&self.cx, changes, name);
+        sillar_webapi_core::worker::set_time_zone(&self.cx, changes, name);
     }
     /// Hay callbacks de `requestAnimationFrame` pendientes, suyos o de sus documentos en blanco.
     pub fn wants_animation_frame(&self) -> bool {
@@ -1451,7 +1451,7 @@ impl Window {
         self.cx.page.borrow_mut().leaving = Some("pageswap");
         let (types, api) = (types.to_vec(), self.cx.clone());
         self.run(move |cx, rt| {
-            let transition = rsm_webapi_view_transition::leave(&api, rt, &types).map_err(|e| history::failed(cx, rt, e)).unwrap_or(Value::NULL);
+            let transition = sillar_webapi_view_transition::leave(&api, rt, &types).map_err(|e| history::failed(cx, rt, e)).unwrap_or(Value::NULL);
             let keep = rt.root(transition);
             if let Err(e) = history::page_swap(cx, rt, transition) {
                 history::failed(cx, rt, e);
@@ -1473,8 +1473,8 @@ impl Window {
         self.cx.page.borrow_mut().history.swap = Some((kind, to));
     }
     /// Algun script de `doc` con `blocking=render` aun no se ejecuto: no hay que pintar.
-    pub fn render_blocked(&self, doc: &rsm_dom::Document) -> bool {
-        rsm_webapi_core::scripts::render_blocked(&self.cx, doc)
+    pub fn render_blocked(&self, doc: &sillar_dom::Document) -> bool {
+        sillar_webapi_core::scripts::render_blocked(&self.cx, doc)
     }
     /// Falta el primer paso de renderizado (ver [`Self::reveal`]).
     pub fn wants_reveal(&self) -> bool {
@@ -1487,7 +1487,7 @@ impl Window {
         self.cx.page.borrow_mut().revealed = true;
         let (types, api) = (types.map(<[_]>::to_vec), self.cx.clone());
         self.run(move |cx, rt| {
-            let transition = match types.map(|t| rsm_webapi_view_transition::arrive(&api, rt, &t)) {
+            let transition = match types.map(|t| sillar_webapi_view_transition::arrive(&api, rt, &t)) {
                 Some(made) => made.map_err(|e| history::failed(cx, rt, e)).unwrap_or(Value::NULL),
                 None => Value::NULL,
             };
@@ -1513,7 +1513,7 @@ impl Window {
     pub fn print_event(&mut self, before: bool) {
         let name = if before { "beforeprint" } else { "afterprint" };
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_core::window_api::print_event(cx, rt, name);
+            let _ = sillar_webapi_core::window_api::print_event(cx, rt, name);
         });
     }
     /// La pagina no puede entrar en la cache de ida y vuelta: escucha `unload` (como Chrome) o
@@ -1523,17 +1523,17 @@ impl Window {
         // Lo que tengan abierto sus documentos en blanco es de esta pagina.
         let blank = crate::blank::descendants(&self.cx)
             .iter()
-            .any(|c| rsm_webapi_cache::busy(&c.cx) || rsm_webapi_coord::busy(&c.cx) || c.cx.idb.busy.get() || crate::worker::live_threads(&c.cx) > 0);
+            .any(|c| sillar_webapi_cache::busy(&c.cx) || sillar_webapi_coord::busy(&c.cx) || c.cx.idb.busy.get() || crate::worker::live_threads(&c.cx) > 0);
         let areas = blank
-            || rsm_webapi_cache::busy(&self.cx)
-            || rsm_webapi_coord::busy(&self.cx)
-            || rsm_webapi_audio::running(&self.cx)
-            || rsm_webapi_credentials::busy(&self.cx)
-            || rsm_webapi_devices::busy(&self.cx)
+            || sillar_webapi_cache::busy(&self.cx)
+            || sillar_webapi_coord::busy(&self.cx)
+            || sillar_webapi_audio::running(&self.cx)
+            || sillar_webapi_credentials::busy(&self.cx)
+            || sillar_webapi_devices::busy(&self.cx)
             // Se mira con el runtime puesto: el de un agente esta prestado al congelar.
-            || self.rt.0.as_deref().is_some_and(|rt| rsm_webapi_decoders::busy(&self.cx, rt));
+            || self.rt.0.as_deref().is_some_and(|rt| sillar_webapi_decoders::busy(&self.cx, rt));
         // Con otro documento vivo en su runtime, el documento no se puede congelar aparte.
-        let company = rsm_webapi_core::agent::of(&self.cx).is_some_and(|(r, _)| r.live().iter().filter(|m| !m.cx.dead.get()).count() > 1);
+        let company = sillar_webapi_core::agent::of(&self.cx).is_some_and(|(r, _)| r.live().iter().filter(|m| !m.cx.dead.get()).count() > 1);
         let shared_worker = crate::worker::shared_connected(&self.cx);
         unload || company || self.worker_threads() > 0 || self.cx.idb.busy.get() || shared_worker || areas
     }
@@ -1605,7 +1605,7 @@ impl Window {
     }
     /// La peticion `id` se abandona por `window.stop()` o el boton de parar.
     pub fn fetch_stopped(&mut self, id: crate::RequestId) {
-        let run = move |cx: &Cx, rt: &mut Runtime| matches!(rsm_webapi_net::on_stopped(cx, rt, id), Ok(true));
+        let run = move |cx: &Cx, rt: &mut Runtime| matches!(sillar_webapi_net::on_stopped(cx, rt, id), Ok(true));
         let stopped = match crate::blank::forwarded(&self.cx, id, false) {
             Some(c) => self.in_blank(c, run),
             None => self.run(run),
@@ -1625,7 +1625,7 @@ impl Window {
     pub fn history_listed(&mut self, list: HistoryList) {
         self.run(move |cx, rt| {
             history::ensure(cx);
-            let synced = list.kind == rsm_webapi_host::history::SYNC;
+            let synced = list.kind == sillar_webapi_host::history::SYNC;
             let refused = list.from.as_ref().filter(|_| synced).map(|e| e.key.clone());
             cx.page.borrow_mut().history.load(list);
             if synced && let Err(e) = history::synced(cx, rt, refused) {
@@ -1637,26 +1637,26 @@ impl Window {
     pub fn fragment_navigated(&mut self, url: &str, link: NodeId) {
         let Ok(u) = Url::parse(url) else { return };
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_navigation::document::fragment(cx, rt, u, false, true, Some(link));
+            let _ = sillar_webapi_navigation::document::fragment(cx, rt, u, false, true, Some(link));
         });
     }
     /// El usuario envia un formulario desde un campo (Intro): como al pulsar su boton, con
     /// `submit`, `formdata` y lo que los scripts hayan puesto.
     pub fn submit_implicitly(&mut self, form: NodeId, submitter: Option<NodeId>) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::implicit_submission(cx, rt, form, submitter);
+            let _ = sillar_webapi_forms::implicit_submission(cx, rt, form, submitter);
         });
     }
     /// El usuario sigue un enlace o envia un formulario a otro documento en esta ventana.
     /// Falso: la pagina lo cancelo o lo intercepto y no hay nada que cargar.
     pub fn navigating(&mut self, url: &str, source: NodeId, post: Option<Option<NodeId>>) -> bool {
         let Ok(u) = Url::parse(url) else { return true };
-        self.run(move |cx, rt| rsm_webapi_navigation::document::user_navigation(cx, rt, u, source, post)).and_then(Result::ok).unwrap_or(true)
+        self.run(move |cx, rt| sillar_webapi_navigation::document::user_navigation(cx, rt, u, source, post)).and_then(Result::ok).unwrap_or(true)
     }
     /// Empezo o termino la carga de alguna fuente de la pagina.
     pub fn fonts_changed(&mut self) {
         self.run(|cx, rt| {
-            let _ = (rsm_webapi_core::areas::areas().fonts_changed)(cx, rt);
+            let _ = (sillar_webapi_core::areas::areas().fonts_changed)(cx, rt);
         });
     }
     /// Cambio el viewport o las preferencias: reevalua `matchMedia`.
@@ -1678,26 +1678,26 @@ impl Window {
     }
     /// Lo que piden los documentos en blanco de los marcos (ver [`Host::blank_changed`]).
     pub fn blank_loads(&mut self) -> Vec<BlankLoad> {
-        self.run(rsm_webapi_frames::loads::take).unwrap_or_default()
+        self.run(sillar_webapi_frames::loads::take).unwrap_or_default()
     }
     /// Se va a pintar la pagina: los documentos en blanco de sus marcos ponen al dia sus vistas.
     pub fn prepare_blank_frames(&mut self) {
-        self.run(|cx, _| rsm_webapi_frames::blank::prepare_paint(cx));
+        self.run(|cx, _| sillar_webapi_frames::blank::prepare_paint(cx));
     }
     /// Termino la peticion `id` de un documento en blanco; `natural`: el tamano de la imagen.
     pub fn blank_done(&mut self, id: u32, ok: bool, natural: Option<(u32, u32)>) {
-        self.run(move |cx, rt| rsm_webapi_frames::loads::done(cx, rt, id, ok, natural));
+        self.run(move |cx, rt| sillar_webapi_frames::loads::done(cx, rt, id, ok, natural));
     }
     /// Un elemento termino de cargar su recurso (`img`, `link`, `style`, `iframe`...):
     /// dispara `load` o `error` y resuelve `img.decode()`.
     pub fn element_loaded(&mut self, node: NodeId, ok: bool) {
         // Un marco que ya cargo una vez no vuelve a mostrar su documento inicial.
-        let again = self.cx.doc().element(node).is_some_and(rsm_webapi_core::frames::hosts_frame) && !self.cx.page.borrow_mut().frame.loaded.insert(node);
+        let again = self.cx.doc().element(node).is_some_and(sillar_webapi_core::frames::hosts_frame) && !self.cx.page.borrow_mut().frame.loaded.insert(node);
         self.run(move |cx, rt| {
-            if !rsm_webapi_frames::javascript::flush(cx, rt, node) {
+            if !sillar_webapi_frames::javascript::flush(cx, rt, node) {
                 return;
             }
-            rsm_webapi_frames::blank::loaded(cx, rt, node, again);
+            sillar_webapi_frames::blank::loaded(cx, rt, node, again);
             // Con alguien esperando en `decode()`, se cumple cuando esten los pixeles.
             let later = ok && cx.page.borrow().ev.decode_waiters.iter().any(|w| w.0 == node) && cx.with_host(|h, d| h.decode_element(d, node));
             if !later {
@@ -1707,7 +1707,7 @@ impl Window {
                 && let Ok(element) = cx.wrap(rt, node)
                 && element.is_object()
             {
-                rsm_webapi_perf::kinds::loaded(cx, rt, element);
+                sillar_webapi_perf::kinds::loaded(cx, rt, element);
             }
             let _ = crate::events::fire(cx, rt, crate::events::Tgt::Node(node), if ok { "load" } else { "error" }, false, false, true);
             // Un oyente pudo poner otra imagen, que aun esta en camino.
@@ -1727,12 +1727,12 @@ impl Window {
         });
     }
     /// Lo que otro hilo hizo para un trabajo de `Host::offload`.
-    pub fn offloaded(&mut self, id: u32, done: rsm_webapi_host::canvas_api::CanvasDone) {
+    pub fn offloaded(&mut self, id: u32, done: sillar_webapi_host::canvas_api::CanvasDone) {
         self.run(move |cx, rt| {
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
             let _ = match done {
-                rsm_webapi_host::canvas_api::CanvasDone::Ran(out) => rsm_webapi_decoders::offloaded(cx, rt, id, out),
-                done => rsm_webapi_canvas::canvas2d::offloaded(cx, rt, id, done),
+                sillar_webapi_host::canvas_api::CanvasDone::Ran(out) => sillar_webapi_decoders::offloaded(cx, rt, id, out),
+                done => sillar_webapi_canvas::canvas2d::offloaded(cx, rt, id, done),
             };
         });
     }
@@ -1740,19 +1740,19 @@ impl Window {
     /// `load` es ya.
     pub fn frame_inserted(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_frames::written::inner_frame(cx, rt, Some(node));
+            let _ = sillar_webapi_frames::written::inner_frame(cx, rt, Some(node));
         });
     }
     /// Termino de cargar el documento en blanco que entro con el marco `node`. `true` si su `load`
     /// ya se dio al insertarlo: no se repite.
     pub fn frame_blank_loaded(&mut self, node: NodeId) -> bool {
-        self.run(move |cx, rt| rsm_webapi_frames::written::blank_loaded(cx, rt, node)) == Some(true)
+        self.run(move |cx, rt| sillar_webapi_frames::written::blank_loaded(cx, rt, node)) == Some(true)
     }
     /// Los marcos de las ventanas ajenas que la pagina puede tocar, segun el navegador. Devuelve
     /// las claves de los marcos propios que pasan a mostrar algo de fuera del agente, o dejan de
     /// hacerlo: con el documento delante, hay que darselas a [`Window::frames_moved`].
     pub fn set_frame_tree(&mut self, tree: crate::FrameTree) -> Vec<u32> {
-        rsm_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive, tree.next_frame);
+        sillar_webapi_frames::identity::forget_gone(&self.cx, &mut self.rt, &tree.alive, tree.next_frame);
         let mut page = self.cx.page.borrow_mut();
         let before = page.frame.tree.as_ref().map(|t| t.elsewhere.clone()).unwrap_or_default();
         let now = &tree.elsewhere;
@@ -1762,7 +1762,7 @@ impl Window {
     }
     /// Las ventanas de esos marcos propios, como se ven ahora (ver [`Window::set_frame_tree`]).
     pub fn frames_moved(&mut self, keys: &[u32]) {
-        rsm_webapi_frames::blank::moved(&self.cx, &mut self.rt, keys);
+        sillar_webapi_frames::blank::moved(&self.cx, &mut self.rt, keys);
     }
     /// El navegador avisa de que las cookies de este documento pudieron cambiar (una vez por
     /// lectura, ver `document.cookie`): aqui lo atiende quien las escucha. `true` si dejo algo por
@@ -1770,28 +1770,28 @@ impl Window {
     pub fn cookies_changed(&mut self) -> bool {
         let kids = crate::blank::descendants(&self.cx);
         self.run(move |cx, rt| {
-            let mut left = rsm_webapi_net::cookies_changed(cx, rt);
+            let mut left = sillar_webapi_net::cookies_changed(cx, rt);
             for c in kids {
-                left |= crate::blank::in_realm(rt, c.realm, |rt| rsm_webapi_net::cookies_changed(&c.cx, rt));
+                left |= crate::blank::in_realm(rt, c.realm, |rt| sillar_webapi_net::cookies_changed(&c.cx, rt));
             }
             left
         }) == Some(true)
     }
     /// Otro documento cambio un area que este comparte (`session`: `sessionStorage`).
     pub fn storage_changed(&mut self, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String) {
-        rsm_webapi_core::data::storage_changed(&self.cx, session, key, old, new, url);
+        sillar_webapi_core::data::storage_changed(&self.cx, session, key, old, new, url);
     }
     /// Lo que el navegador dice de esta ventana y de las que conoce.
     pub fn window_state(&mut self, state: crate::WindowState) {
         if let Some(rt) = self.rt.0.as_deref_mut() {
             match &state {
-                crate::WindowState::Closed(crate::WindowRef::Popup(key)) => rsm_webapi_frames::popup::discard(&self.cx, rt, *key),
+                crate::WindowState::Closed(crate::WindowRef::Popup(key)) => sillar_webapi_frames::popup::discard(&self.cx, rt, *key),
                 // Sin direccion: ya no la muestra un documento que se conozca, tampoco el inicial.
-                crate::WindowState::Location(crate::WindowRef::Popup(key), url) if url.is_empty() => rsm_webapi_frames::popup::abandon(&self.cx, rt, *key),
+                crate::WindowState::Location(crate::WindowRef::Popup(key), url) if url.is_empty() => sillar_webapi_frames::popup::abandon(&self.cx, rt, *key),
                 _ => {}
             }
         }
-        rsm_webapi_frames::windows::state(&self.cx, state);
+        sillar_webapi_frames::windows::state(&self.cx, state);
     }
     /// Mensaje de otra ventana (`postMessage`). `origin` es el del remitente segun el
     /// navegador y `data`, lo que serializo [`Host::post_message`] en su ventana.
@@ -1799,7 +1799,7 @@ impl Window {
     pub fn message_from(&mut self, source: crate::WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)]) {
         let (origin, items) = (origin.to_string(), crate::worker::import(&self.cx, data, ports));
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_frames::frames::receive(cx, rt, source, &origin, items);
+            let _ = sillar_webapi_frames::frames::receive(cx, rt, source, &origin, items);
         });
     }
     /// Respuestas de IndexedDB del navegador (ver [`Host::idb_send`]): `ctx` 0 es esta ventana;
@@ -1821,16 +1821,16 @@ impl Window {
     /// ventana; otro, el worker con ese numero (la ventana descuenta lo que le reenvio).
     pub fn cache_message(&mut self, ctx: u32, data: &[u8]) {
         if ctx == 0 {
-            rsm_webapi_cache::receive(&self.cx, data);
+            sillar_webapi_cache::receive(&self.cx, data);
         } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
             if ctx & crate::blank::BLANK_CONTEXT != 0 {
-                rsm_webapi_cache::receive(&c, data);
+                sillar_webapi_cache::receive(&c, data);
             } else {
-                rsm_webapi_cache::relay_down(&c, ctx, data);
+                sillar_webapi_cache::relay_down(&c, ctx, data);
                 crate::worker::cache_to_worker(&c, ctx, data);
             }
         } else {
-            rsm_webapi_cache::relay_down(&self.cx, ctx, data);
+            sillar_webapi_cache::relay_down(&self.cx, ctx, data);
             crate::worker::cache_to_worker(&self.cx, ctx, data);
         }
     }
@@ -1840,7 +1840,7 @@ impl Window {
         if ctx == 0 {
             let data = data.to_vec();
             self.run(move |cx, rt| {
-                let _ = rsm_webapi_sw::receive(cx, rt, &data);
+                let _ = sillar_webapi_sw::receive(cx, rt, &data);
             });
         } else {
             crate::worker::sw_to_worker(&self.cx, ctx, data);
@@ -1879,10 +1879,10 @@ impl Window {
     /// 0 es esta ventana; otro, el worker con ese numero.
     pub fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent) {
         if ctx == 0 {
-            rsm_webapi_coord::receive(&self.cx, ev);
+            sillar_webapi_coord::receive(&self.cx, ev);
         } else if let Some(c) = crate::blank::channel(&self.cx, ctx) {
             if ctx & crate::blank::BLANK_CONTEXT != 0 {
-                rsm_webapi_coord::receive(&c, ev);
+                sillar_webapi_coord::receive(&c, ev);
             } else {
                 crate::worker::coord_to_worker(&c, ctx, ev);
             }
@@ -1893,28 +1893,28 @@ impl Window {
     /// Respuesta a la peticion `request` de [`crate::Host::fs_call`].
     pub fn fs_answer(&mut self, request: u32, answer: crate::fsaccess::FsAnswer) {
         self.run(move |cx, _| {
-            rsm_webapi_fsaccess::answer(cx, request, answer);
+            sillar_webapi_fsaccess::answer(cx, request, answer);
         });
     }
     /// Respuesta o novedad de un dispositivo del equipo (ver [`Host::device_send`]).
     pub fn device_event(&mut self, ev: crate::devices::DeviceEvent) {
-        rsm_webapi_devices::receive(&self.cx, ev);
+        sillar_webapi_devices::receive(&self.cx, ev);
     }
     /// Fotograma o novedad del decodificador de video `decoder` (ver [`Host::codec_send`]).
     pub fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent) {
         self.run(move |cx, rt| {
-            let Some(event) = rsm_webapi_core::worker::codec_to_worker(cx, decoder, event) else { return };
+            let Some(event) = sillar_webapi_core::worker::codec_to_worker(cx, decoder, event) else { return };
             // Solo falla si la ventana se corta, y entonces no hay a quien entregar.
-            let _ = rsm_webapi_decoders::codec_event(cx, rt, decoder, event);
+            let _ = sillar_webapi_decoders::codec_event(cx, rt, decoder, event);
         });
     }
     /// Respuesta a una peticion de claves de acceso (ver [`Host::credentials_send`]).
     pub fn credentials_event(&mut self, ev: crate::credentials::CredentialsEvent) {
-        rsm_webapi_credentials::receive(&self.cx, ev);
+        sillar_webapi_credentials::receive(&self.cx, ev);
     }
     /// Lista de dispositivos pedida, o `devicechange` (ver [`Host::capture_send`]).
     pub fn capture_event(&mut self, ev: crate::capture::CaptureEvent) {
-        rsm_webapi_capture::receive(&self.cx, ev);
+        sillar_webapi_capture::receive(&self.cx, ev);
     }
     /// Cambio lo decidido sobre los permisos ([`Host::permission_state`]): `change` en los
     /// `PermissionStatus` cuyo estado cambie.
@@ -1945,26 +1945,26 @@ impl Window {
     /// El motor lleva el elemento `node`, con un `MediaStream` en `srcObject`: le da voz. `false`
     /// si no se pudo (al abrir) o el flujo ya no tiene pistas vivas (`Active`).
     pub fn media_stream(&mut self, node: NodeId, op: crate::host::StreamPlayback) -> bool {
-        self.run(move |cx, rt| rsm_webapi_media::stream::control(cx, rt, node, op)).unwrap_or(false)
+        self.run(move |cx, rt| sillar_webapi_media::stream::control(cx, rt, node, op)).unwrap_or(false)
     }
 
     /// Adjunta a `node` el `MediaSource` de worker de su `srcObject` (el `MediaSourceHandle` con
     /// ese numero). `false` si ya se uso o su worker no esta.
     pub fn media_object_attach(&mut self, object: u64, node: NodeId) -> bool {
-        self.run(move |cx, rt| rsm_webapi_media::remote::attach(cx, rt, object, node)).unwrap_or(false)
+        self.run(move |cx, rt| sillar_webapi_media::remote::attach(cx, rt, object, node)).unwrap_or(false)
     }
 
     /// `node` deja de usar su `MediaSource`, si tenia.
     pub fn media_source_detach(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
             crate::mse::detach(cx, rt, node);
-            rsm_webapi_media::remote::detach(cx, rt, node);
+            sillar_webapi_media::remote::detach(cx, rt, node);
         });
     }
 
     /// En un worker: lo que dice la ventana sobre el `MediaSource` de un handle.
     pub(crate) fn media_down(&mut self, m: crate::worker::MediaDown) {
-        self.queue_task(Box::new(move |cx, rt| rsm_webapi_media::remote::down(cx, rt, m)));
+        self.queue_task(Box::new(move |cx, rt| sillar_webapi_media::remote::down(cx, rt, m)));
     }
 
     /// El navegador respondio a `document.requestStorageAccess()` (la peticion `id` que paso
@@ -1984,42 +1984,42 @@ impl Window {
     /// [`crate::Host::fullscreen`]) o, con `id` cero, saco de ella al documento.
     pub fn fullscreen_reply(&mut self, id: u32, on: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_fullscreen::reply(cx, rt, id, on);
+            let _ = sillar_webapi_fullscreen::reply(cx, rt, id, on);
         });
     }
 
     /// Lo elegido en el selector que pidio [`crate::Host::file_choose`] con `request`, por lotes
     /// (`more`: vienen mas); `None` si se cerro sin elegir.
-    pub fn files_chosen(&mut self, request: u32, files: Option<Vec<rsm_webapi_host::files::ChosenFile>>, more: bool) {
-        self.run(move |cx, _| rsm_webapi_files::chosen(cx, request, files, more));
+    pub fn files_chosen(&mut self, request: u32, files: Option<Vec<sillar_webapi_host::files::ChosenFile>>, more: bool) {
+        self.run(move |cx, _| sillar_webapi_files::chosen(cx, request, files, more));
     }
 
     /// El trozo de archivo que pidio [`crate::Host::file_read`] con `request`; `None`: no se
     /// pudo leer.
     pub fn file_data(&mut self, request: u32, data: Option<Vec<u8>>) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_core::files::data(cx, rt, request, data);
+            let _ = sillar_webapi_core::files::data(cx, rt, request, data);
         });
     }
 
     /// Respuesta del navegador a la peticion `id` de bloquear el puntero (`result` es el
     /// `PointerLockResult` del protocolo) o, con `id` cero, lo solto.
     pub fn pointer_lock_reply(&mut self, id: u32, result: u8) {
-        self.run(move |cx, _| rsm_webapi_fullscreen::pointerlock::reply(cx, id, result));
+        self.run(move |cx, _| sillar_webapi_fullscreen::pointerlock::reply(cx, id, result));
     }
 
     /// El elemento del marco `node` entra o sale de pantalla completa porque su documento lo
     /// pide, con el permiso del navegador.
     pub fn frame_fullscreen(&mut self, node: NodeId, on: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_fullscreen::frame_element(cx, rt, node, on);
+            let _ = sillar_webapi_fullscreen::frame_element(cx, rt, node, on);
         });
     }
 
     /// El usuario pulso el boton de pantalla completa de los controles del video `node`.
     pub fn fullscreen_from_controls(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_fullscreen::from_controls(cx, rt, node);
+            let _ = sillar_webapi_fullscreen::from_controls(cx, rt, node);
         });
     }
 
@@ -2029,28 +2029,28 @@ impl Window {
         self.run(move |cx, rt| {
             let looping = cx.doc().element(node).is_some_and(|e| e.attr("loop").is_some());
             if looping {
-                let _ = rsm_webapi_core::domcore::remove_attribute(cx, rt, node, None, "loop");
+                let _ = sillar_webapi_core::domcore::remove_attribute(cx, rt, node, None, "loop");
             } else {
-                let _ = rsm_webapi_core::domcore::set_attribute(cx, rt, node, None, None, "loop", "");
+                let _ = sillar_webapi_core::domcore::set_attribute(cx, rt, node, None, None, "loop", "");
             }
         });
     }
 
     /// «Imagen en imagen» del menu contextual del video `node`.
     pub fn picture_in_picture_menu(&mut self, node: NodeId) {
-        self.run(move |cx, _| rsm_webapi_media::pip::from_menu(cx, node));
+        self.run(move |cx, _| sillar_webapi_media::pip::from_menu(cx, node));
     }
 
     /// Repasa las pistas de texto de `node` (posicion `time`, `None` sin datos; `playing`: se
     /// llego reproduciendo): sus eventos, sus archivos y lo que se ve.
     pub fn update_text_tracks(&mut self, node: NodeId, time: Option<f64>, playing: bool) -> crate::CueState {
-        self.run(move |cx, rt| rsm_webapi_media::texttracks::update(cx, rt, node, time, playing).unwrap_or_default()).unwrap_or_default()
+        self.run(move |cx, rt| sillar_webapi_media::texttracks::update(cx, rt, node, time, playing).unwrap_or_default()).unwrap_or_default()
     }
 
     /// El usuario eligio en los controles de `node` una pista de subtitulos, o ninguna.
     pub fn choose_text_track(&mut self, node: NodeId, index: Option<usize>) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_media::texttracks::choose(cx, rt, node, index);
+            let _ = sillar_webapi_media::texttracks::choose(cx, rt, node, index);
         });
     }
 
@@ -2064,25 +2064,25 @@ impl Window {
     /// El usuario pide `action` con una tecla multimedia o desde los controles del sistema
     /// (`seek_time`, los segundos de `seekto`). `false` si la pagina no la atiende.
     pub fn media_session_action(&mut self, action: &'static str, seek_time: Option<f64>) -> bool {
-        self.run(move |cx, rt| rsm_webapi_media::session::run_action(cx, rt, action, seek_time)).unwrap_or(false)
+        self.run(move |cx, rt| sillar_webapi_media::session::run_action(cx, rt, action, seek_time)).unwrap_or(false)
     }
 
     /// Lo que `navigator.mediaSession` dice de lo que suena.
     pub fn media_session_info(&mut self) -> Option<crate::SessionInfo> {
-        self.run(|cx, rt| rsm_webapi_media::session::info(cx, rt).ok().flatten()).flatten()
+        self.run(|cx, rt| sillar_webapi_media::session::info(cx, rt).ok().flatten()).flatten()
     }
 
     /// Lo que pasa con la ventana flotante del video `node`.
     pub fn picture_in_picture_notice(&mut self, node: NodeId, notice: crate::PipNotice) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_media::pip::notice(cx, rt, node, notice);
+            let _ = sillar_webapi_media::pip::notice(cx, rt, node, notice);
         });
     }
 
     pub fn media_notice(&mut self, node: NodeId, notice: crate::MediaNotice) {
         self.run(move |cx, rt| {
             if matches!(notice, crate::MediaNotice::Fire("timeupdate" | "seeking")) {
-                rsm_webapi_media::remote::tick(cx, rt, node);
+                sillar_webapi_media::remote::tick(cx, rt, node);
             }
             let _ = crate::media::notice(cx, rt, node, notice);
         });
@@ -2101,7 +2101,7 @@ impl Window {
             }
         }
         for &n in busy {
-            let _ = rsm_webapi_core::areas::hold_media(&cx, rt, n);
+            let _ = sillar_webapi_core::areas::hold_media(&cx, rt, n);
         }
     }
 
@@ -2123,14 +2123,14 @@ impl Window {
     /// El deslizador `node`, recien pulsado, se queda con el puntero (captura implicita).
     pub fn capture_pointer(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_dom::pointer::capture(cx, rt, node);
+            let _ = sillar_webapi_dom::pointer::capture(cx, rt, node);
         });
     }
     /// Antes de un evento de puntero del usuario (`event`): aplica la captura pedida con
     /// `setPointerCapture`, con sus avisos, y dice que elemento la tiene. Con `release` la suelta,
     /// como toca tras `pointerup`.
     pub fn pointer_capture(&mut self, event: crate::TrustedEvent, release: bool) -> Option<NodeId> {
-        self.run(move |cx, rt| rsm_webapi_dom::pointer::process(cx, rt, &event, release).ok().flatten()).flatten()
+        self.run(move |cx, rt| sillar_webapi_dom::pointer::process(cx, rt, &event, release).ok().flatten()).flatten()
     }
     /// Como [`Window::dispatch_event`], con los ms que el evento espero antes de llegar aqui
     /// (Event Timing los cuenta como retraso de entrada).
@@ -2140,13 +2140,13 @@ impl Window {
         let timed = self.aim.is_none();
         self.run(move |cx, rt| {
             let timing = input_timing(&event).filter(|_| timed).and_then(|(ty, cancelable)| {
-                let entry = rsm_webapi_perf::input::dispatching(cx, rt, ty, queued).ok()??;
+                let entry = sillar_webapi_perf::input::dispatching(cx, rt, ty, queued).ok()??;
                 Some((entry, cancelable))
             });
             let handled = crate::input::dispatch_trusted(cx, rt, target, &event).unwrap_or(true);
             if let Some((entry, cancelable)) = timing {
                 let t = target.and_then(|n| cx.wrap(rt, n).ok()).unwrap_or(Value::NULL);
-                let _ = rsm_webapi_perf::input::dispatched(cx, rt, entry, t, cancelable);
+                let _ = sillar_webapi_perf::input::dispatched(cx, rt, entry, t, cancelable);
             }
             handled
         })
@@ -2155,7 +2155,7 @@ impl Window {
     /// Se pinto un refresco (o no hacia falta): los eventos que esperaban tienen ya su duracion.
     pub fn perf_presented(&mut self) {
         self.run(|cx, rt| {
-            let _ = rsm_webapi_perf::input::presented(cx, rt);
+            let _ = sillar_webapi_perf::input::presented(cx, rt);
         });
     }
     /// Un refresco pinto algo por primera vez (`any`), `contentful` si hay texto o imagen, y
@@ -2166,10 +2166,10 @@ impl Window {
                 .into_iter()
                 .filter_map(|c| {
                     let element = cx.wrap(rt, c.node).ok().filter(|v| v.is_object())?;
-                    Some(rsm_webapi_perf::kinds::Content { element, rect: c.rect, size: c.size, identifier: c.identifier, image: c.image })
+                    Some(sillar_webapi_perf::kinds::Content { element, rect: c.rect, size: c.size, identifier: c.identifier, image: c.image })
                 })
                 .collect();
-            let _ = rsm_webapi_perf::kinds::painted(cx, rt, any, &content, contentful);
+            let _ = sillar_webapi_perf::kinds::painted(cx, rt, any, &content, contentful);
         });
     }
     /// Un refresco movio cajas que ya estaban, con puntuacion `value`.
@@ -2177,20 +2177,20 @@ impl Window {
         self.run(move |cx, rt| {
             let moved: Vec<_> = moved
                 .iter()
-                .take(rsm_webapi_perf::kinds::MAX_SHIFT_SOURCES)
+                .take(sillar_webapi_perf::kinds::MAX_SHIFT_SOURCES)
                 .map(|m| {
                     let node = m.node.and_then(|n| cx.wrap(rt, n).ok()).unwrap_or(Value::NULL);
-                    rsm_webapi_perf::kinds::Moved { node, previous: m.previous, current: m.current }
+                    sillar_webapi_perf::kinds::Moved { node, previous: m.previous, current: m.current }
                 })
                 .collect();
-            let _ = rsm_webapi_perf::kinds::layout_shift(cx, rt, value, &moved);
+            let _ = sillar_webapi_perf::kinds::layout_shift(cx, rt, value, &moved);
         });
     }
     /// Empieza una entrada del usuario: sus sucesos compartiran la hora. `keys`: es del teclado
     /// (su `keypress` llega despues, con el texto, y comparte la de la tecla).
     pub fn new_input(&mut self, keys: bool) {
         self.run(move |cx, _| {
-            for c in rsm_webapi_core::blank::family(cx) {
+            for c in sillar_webapi_core::blank::family(cx) {
                 c.page.borrow_mut().input_time[usize::from(keys)] = None;
             }
         });
@@ -2198,7 +2198,7 @@ impl Window {
     /// El teclado pasa al documento de destino (una pulsacion sobre su marco).
     pub fn take_focus(&mut self) {
         self.run(|cx, rt| {
-            let _ = rsm_webapi_frames::focus::take(cx, rt);
+            let _ = sillar_webapi_frames::focus::take(cx, rt);
         });
     }
     /// Mueve el foco por una accion del usuario (con sus eventos).
@@ -2217,7 +2217,7 @@ impl Window {
     /// Lo que el motor contesta a la transicion de vista `id`.
     pub fn view_transition_event(&mut self, id: u32, event: crate::view_transition::ViewTransitionEvent) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_view_transition::event(cx, rt, id, event);
+            let _ = sillar_webapi_view_transition::event(cx, rt, id, event);
         });
     }
     /// `focus` o `blur` de la ventana: el documento gana o pierde el foco.
@@ -2229,54 +2229,54 @@ impl Window {
     /// La ventana del sistema se va o vuelve estando el foco en este documento.
     pub fn window_switched(&mut self, on: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_frames::focus::switched(cx, rt, on);
+            let _ = sillar_webapi_frames::focus::switched(cx, rt, on);
         });
     }
     /// El usuario eligio `picked` en un `<select>`.
     pub fn set_selected(&mut self, select: NodeId, picked: &[NodeId]) {
         let picked = picked.to_vec();
-        self.run(move |cx, rt| rsm_webapi_forms::set_selected_from_user(cx, rt, select, &picked));
+        self.run(move |cx, rt| sillar_webapi_forms::set_selected_from_user(cx, rt, select, &picked));
     }
     /// Valor escrito por el usuario en un control. El integrador despacha
     /// despues `input` (y `change` al confirmar) con [`Window::dispatch_event`].
     pub fn set_control_value(&mut self, node: NodeId, value: &str) {
         let v = value.to_string();
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::set_value_from_user(cx, rt, node, &v);
+            let _ = sillar_webapi_forms::set_value_from_user(cx, rt, node, &v);
         });
     }
     /// El usuario confirma lo escrito en un campo de texto con Intro, o se rellena solo: da su
     /// `change` si cambio. Al perder el foco ya lo da el propio foco.
     pub fn commit_value(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::commit_value(cx, rt, node);
+            let _ = sillar_webapi_forms::commit_value(cx, rt, node);
         });
     }
     /// El `search` de un campo de busqueda (Intro, o Escape que lo vacia); nada en los demas.
     pub fn search(&mut self, node: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::search(cx, rt, node);
+            let _ = sillar_webapi_forms::search(cx, rt, node);
         });
     }
     /// El usuario confirmo el valor de un control que no es de texto, o eligio en el.
     pub fn user_committed(&mut self, node: NodeId) {
-        self.run(move |cx, rt| rsm_webapi_core::forms::set_user_validity(cx, rt, node));
+        self.run(move |cx, rt| sillar_webapi_core::forms::set_user_validity(cx, rt, node));
     }
     /// El usuario dejo (o no) a medias un campo de fecha u hora.
     pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
-        self.run(move |cx, rt| rsm_webapi_forms::set_bad_input(cx, rt, node, bad));
+        self.run(move |cx, rt| sillar_webapi_forms::set_bad_input(cx, rt, node, bad));
     }
     /// Devuelve a un control lo que el usuario dejo en el (vuelta atras o sesion restaurada),
     /// sin eventos.
     pub fn restore_control(&mut self, node: NodeId, value: Option<String>, checked: Option<bool>, selected: Option<Vec<NodeId>>) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::restore_state(cx, rt, node, value.as_deref(), checked, selected.as_deref());
+            let _ = sillar_webapi_forms::restore_state(cx, rt, node, value.as_deref(), checked, selected.as_deref());
         });
     }
     /// Valor, marca y opciones elegidas de un control (`input`, `textarea`, `select`) segun los
     /// scripts. Los cambios se avisan con [`Host::attribute_changed`] de nombre vacio.
     pub fn control_state(&self, node: NodeId) -> Option<ControlState> {
-        rsm_webapi_forms::control_state(&self.cx, node)
+        sillar_webapi_forms::control_state(&self.cx, node)
     }
     /// Contesta una peticion de `navigator.clipboard` (ver [`Host::clipboard_read`]).
     pub fn clipboard_reply(&mut self, id: u32, outcome: ClipboardOutcome) {
@@ -2299,18 +2299,18 @@ impl Window {
         crate::range::selection_points(&self.cx)
     }
     /// Lo registrado en `CSS.highlights`, para pintarlo.
-    pub fn highlights(&mut self) -> Vec<rsm_webapi_cssom::HighlightRanges> {
+    pub fn highlights(&mut self) -> Vec<sillar_webapi_cssom::HighlightRanges> {
         let cx = self.cx.clone();
-        self.rt.0.as_deref_mut().map_or_else(Vec::new, |rt| rsm_webapi_cssom::highlights(&cx, rt))
+        self.rt.0.as_deref_mut().map_or_else(Vec::new, |rt| sillar_webapi_cssom::highlights(&cx, rt))
     }
     /// Lo mismo de los documentos en blanco de los marcos, cada uno con los elementos que llevan
     /// hasta el.
-    pub fn frame_highlights(&mut self) -> Vec<(Vec<NodeId>, Vec<rsm_webapi_cssom::HighlightRanges>)> {
-        fn walk(cx: &Cx, rt: &mut Runtime, path: &mut Vec<NodeId>, out: &mut Vec<(Vec<NodeId>, Vec<rsm_webapi_cssom::HighlightRanges>)>) {
-            for n in rsm_webapi_core::blank::kid_nodes(cx) {
-                let Some(c) = rsm_webapi_core::blank::kid(cx, n) else { continue };
+    pub fn frame_highlights(&mut self) -> Vec<(Vec<NodeId>, Vec<sillar_webapi_cssom::HighlightRanges>)> {
+        fn walk(cx: &Cx, rt: &mut Runtime, path: &mut Vec<NodeId>, out: &mut Vec<(Vec<NodeId>, Vec<sillar_webapi_cssom::HighlightRanges>)>) {
+            for n in sillar_webapi_core::blank::kid_nodes(cx) {
+                let Some(c) = sillar_webapi_core::blank::kid(cx, n) else { continue };
                 path.push(n);
-                let list = rsm_webapi_cssom::highlights(&c.cx, rt);
+                let list = sillar_webapi_cssom::highlights(&c.cx, rt);
                 if !list.is_empty() {
                     out.push((path.clone(), list));
                 }
@@ -2330,7 +2330,7 @@ impl Window {
     #[doc(hidden)]
     pub fn highlight_work(&mut self) -> f64 {
         let cx = self.cx.clone();
-        self.rt.0.as_deref_mut().map_or(0.0, |rt| rsm_webapi_cssom::highlight_work(&cx, rt))
+        self.rt.0.as_deref_mut().map_or(0.0, |rt| sillar_webapi_cssom::highlight_work(&cx, rt))
     }
     /// Fija la seleccion por una accion del usuario.
     pub fn set_selection(&mut self, anchor: (NodeId, u32), focus: (NodeId, u32)) {
@@ -2341,7 +2341,7 @@ impl Window {
     /// Cursor o seleccion que el usuario dejo en un campo de texto, en unidades UTF-16.
     pub fn set_field_selection(&mut self, node: NodeId, start: u32, end: u32, backward: bool) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::set_selection_from_user(cx, rt, node, start, end, backward);
+            let _ = sillar_webapi_forms::set_selection_from_user(cx, rt, node, start, end, backward);
         });
     }
     /// Mientras dure, el clic de una etiqueta no pulsa su control: acaba de seleccionar su texto.
@@ -2351,7 +2351,7 @@ impl Window {
     /// El usuario pulso el `<summary>` que el navegador pone a un `<details>` sin el suyo.
     pub fn toggle_details(&mut self, details: NodeId) {
         self.run(move |cx, rt| {
-            let _ = rsm_webapi_forms::toggle_details(cx, rt, details);
+            let _ = sillar_webapi_forms::toggle_details(cx, rt, details);
         });
     }
     /// El usuario quito la seleccion.
@@ -2379,9 +2379,9 @@ impl Window {
     /// Paso de `ResizeObserver` en "update the rendering" (tras el layout).
     pub fn run_resize_observers(&mut self) {
         self.run(|cx, rt| {
-            let _ = rsm_webapi_dom::observers::run_resize(cx, rt);
+            let _ = sillar_webapi_dom::observers::run_resize(cx, rt);
             in_blank_documents(cx, rt, |c, rt| {
-                let _ = rsm_webapi_dom::observers::run_resize(c, rt);
+                let _ = sillar_webapi_dom::observers::run_resize(c, rt);
             });
         });
     }
@@ -2414,9 +2414,9 @@ impl Window {
             c.cx.page.borrow_mut().ev.observing = false;
         }
         self.run(|cx, rt| {
-            let _ = rsm_webapi_dom::observers::run_intersection(cx, rt);
+            let _ = sillar_webapi_dom::observers::run_intersection(cx, rt);
             in_blank_documents(cx, rt, |c, rt| {
-                let _ = rsm_webapi_dom::observers::run_intersection(c, rt);
+                let _ = sillar_webapi_dom::observers::run_intersection(c, rt);
             });
         });
     }
@@ -2429,9 +2429,9 @@ impl Window {
         crate::data::resolve_blob_url(&self.cx, url)
     }
     /// El `Blob` de `url`, sin leerlo: lo que un reproductor de medios tiene como fuente.
-    pub fn media_blob(&self, url: &str) -> Option<(String, rsm_webapi_host::files::BlobBytes)> {
+    pub fn media_blob(&self, url: &str) -> Option<(String, sillar_webapi_host::files::BlobBytes)> {
         let own = self.cx.page.borrow().blob_urls.get(url).cloned();
-        own.or_else(|| rsm_webapi_core::blank::family(&self.cx).iter().find_map(|w| w.page.borrow().blob_urls.get(url).cloned()))
+        own.or_else(|| sillar_webapi_core::blank::family(&self.cx).iter().find_map(|w| w.page.borrow().blob_urls.get(url).cloned()))
     }
     // ---- memoria ----
 
@@ -2487,64 +2487,64 @@ impl Window {
 /// Quita del global del realm activo lo que su documento no puede ofrecer.
 fn hide_unsupported(cx: &Cx, rt: &mut Runtime) -> crate::cx::Res<()> {
     if !crate::worker::is_worker(cx) {
-        rsm_webapi_media::remote::hide_in_window(cx, rt);
+        sillar_webapi_media::remote::hide_in_window(cx, rt);
     }
     crate::canvas::hide_if_unsupported(cx, rt)?;
     crate::webgl::hide_disabled(cx, rt)?;
-    rsm_webapi_decoders::hide_if_insecure(cx, rt)?;
+    sillar_webapi_decoders::hide_if_insecure(cx, rt)?;
     crate::subtle::hide_if_insecure(cx, rt)
 }
 
 /// Las areas que el nucleo llama por enganche (ver `areas`).
 const AREAS: crate::areas::Areas = crate::areas::Areas {
-    forms: rsm_webapi_dialogs::hooks(rsm_webapi_forms::HOOKS),
-    pointer_lock: rsm_webapi_core::areas::PointerLock {
-        element: rsm_webapi_fullscreen::pointerlock::element_extras,
-        document: rsm_webapi_fullscreen::pointerlock::document_extras,
-        after_remove: rsm_webapi_fullscreen::pointerlock::after_remove,
-        shadow_element: rsm_webapi_fullscreen::pointerlock::shadow_element,
+    forms: sillar_webapi_dialogs::hooks(sillar_webapi_forms::HOOKS),
+    pointer_lock: sillar_webapi_core::areas::PointerLock {
+        element: sillar_webapi_fullscreen::pointerlock::element_extras,
+        document: sillar_webapi_fullscreen::pointerlock::document_extras,
+        after_remove: sillar_webapi_fullscreen::pointerlock::after_remove,
+        shadow_element: sillar_webapi_fullscreen::pointerlock::shadow_element,
     },
     media_register: crate::media::register,
     mse_register: crate::mse::register,
-    data_register: rsm_webapi_data::register,
-    media_handle_is: rsm_webapi_media::remote::is_handle,
-    media_handle_export: rsm_webapi_media::remote::export,
-    media_handle_import: rsm_webapi_media::remote::import,
-    media_handle_dropped: rsm_webapi_media::remote::dropped,
-    media_unload: rsm_webapi_media::mse::unload,
-    media_up: rsm_webapi_media::remote::up,
-    media_gone: rsm_webapi_media::remote::gone,
+    data_register: sillar_webapi_data::register,
+    media_handle_is: sillar_webapi_media::remote::is_handle,
+    media_handle_export: sillar_webapi_media::remote::export,
+    media_handle_import: sillar_webapi_media::remote::import,
+    media_handle_dropped: sillar_webapi_media::remote::dropped,
+    media_unload: sillar_webapi_media::mse::unload,
+    media_up: sillar_webapi_media::remote::up,
+    media_gone: sillar_webapi_media::remote::gone,
     webgl_register: crate::webgl::register,
-    inner_frame: rsm_webapi_frames::written::inner_frame,
-    canvas_register: rsm_webapi_canvas::canvas2d::register,
-    canvas_install: rsm_webapi_canvas::canvas2d::install,
+    inner_frame: sillar_webapi_frames::written::inner_frame,
+    canvas_register: sillar_webapi_canvas::canvas2d::register,
+    canvas_install: sillar_webapi_canvas::canvas2d::install,
     hide_unsupported,
     crypto_register: crate::subtle::register,
     plugins_register: crate::plugins::register,
-    files_register: rsm_webapi_files::register,
-    files_input: rsm_webapi_files::input_members,
-    files_choose: rsm_webapi_files::choose,
+    files_register: sillar_webapi_files::register,
+    files_input: sillar_webapi_files::input_members,
+    files_choose: sillar_webapi_files::choose,
     wasm_register: crate::wasm::register,
     uadata_register: crate::uadata::register,
     permissions_register: crate::permissions::register,
-    device_listen: rsm_webapi_devices::listen,
-    device_unlisten: rsm_webapi_devices::unlisten,
-    device_event: rsm_webapi_devices::create_event,
-    credentials_register: rsm_webapi_credentials::register,
+    device_listen: sillar_webapi_devices::listen,
+    device_unlisten: sillar_webapi_devices::unlisten,
+    device_event: sillar_webapi_devices::create_event,
+    credentials_register: sillar_webapi_credentials::register,
     capture_register: |cx, rt, reg| {
-        rsm_webapi_codecs::register(cx, rt, reg)?;
-        rsm_webapi_decoders::register(cx, rt, reg)?;
-        rsm_webapi_capture::register(cx, rt, reg)
+        sillar_webapi_codecs::register(cx, rt, reg)?;
+        sillar_webapi_decoders::register(cx, rt, reg)?;
+        sillar_webapi_capture::register(cx, rt, reg)
     },
-    codec_kind: rsm_webapi_codecs::kind,
-    codec_export: rsm_webapi_codecs::export,
-    codec_import: rsm_webapi_codecs::import,
-    codec_image: rsm_webapi_codecs::image_of,
-    bitmap_released: rsm_webapi_codecs::released,
-    media_freed: rsm_webapi_decoders::wake,
-    stream_play: rsm_webapi_audio::play,
-    stream_audio: rsm_webapi_capture::audio_of,
-    stream_from_audio: rsm_webapi_capture::from_audio,
+    codec_kind: sillar_webapi_codecs::kind,
+    codec_export: sillar_webapi_codecs::export,
+    codec_import: sillar_webapi_codecs::import,
+    codec_image: sillar_webapi_codecs::image_of,
+    bitmap_released: sillar_webapi_codecs::released,
+    media_freed: sillar_webapi_decoders::wake,
+    stream_play: sillar_webapi_audio::play,
+    stream_audio: sillar_webapi_capture::audio_of,
+    stream_from_audio: sillar_webapi_capture::from_audio,
     trusted_register: crate::trusted::register,
     trusted_value: crate::trusted::value,
     trusted_types: crate::trusted::trusted_types,
@@ -2554,145 +2554,147 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
     webgl_context: crate::webgl::get_context,
     webgl_snapshot: crate::webgl::canvas_snapshot,
     webgl_is_global: crate::webgl::is_global,
-    lazy_is_global: |n| crate::idb::is_global(n) || rsm_webapi_coord::is_global(n) || rsm_webapi_tasks::is_global(n),
+    lazy_is_global: |n| crate::idb::is_global(n) || sillar_webapi_coord::is_global(n) || sillar_webapi_tasks::is_global(n),
     lazy_install: |cx, rt| {
-        rsm_webapi_streams::install_late(cx, rt)?;
+        sillar_webapi_streams::install_late(cx, rt)?;
         crate::idb::install(cx, rt)?;
-        rsm_webapi_coord::install(cx, rt)?;
-        rsm_webapi_tasks::install(cx, rt)?;
-        rsm_webapi_view_transition::install(cx, rt)?;
+        sillar_webapi_coord::install(cx, rt)?;
+        sillar_webapi_tasks::install(cx, rt)?;
+        sillar_webapi_view_transition::install(cx, rt)?;
         // Antes que Typed OM, que deja en orden lo que haya en `CSS`.
-        rsm_webapi_cssom::install_highlights(cx, rt)?;
-        rsm_webapi_typedom::install(cx, rt)?;
-        rsm_webapi_devices::install(cx, rt)?;
-        rsm_webapi_fsaccess::install(cx, rt)
+        sillar_webapi_cssom::install_highlights(cx, rt)?;
+        sillar_webapi_typedom::install(cx, rt)?;
+        sillar_webapi_devices::install(cx, rt)?;
+        sillar_webapi_fsaccess::install(cx, rt)
     },
-    cache_install: rsm_webapi_cache::install,
-    fs_directory: rsm_webapi_fsaccess::directory,
-    fs_export: rsm_webapi_fsaccess::export,
-    fs_import: rsm_webapi_fsaccess::import,
-    cache_relay: rsm_webapi_cache::relay_up,
-    cache_relay_gone: rsm_webapi_cache::relay_gone,
-    cache_retired: rsm_webapi_cache::retired,
-    service_install: rsm_webapi_sw::install,
+    cache_install: sillar_webapi_cache::install,
+    fs_directory: sillar_webapi_fsaccess::directory,
+    fs_export: sillar_webapi_fsaccess::export,
+    fs_import: sillar_webapi_fsaccess::import,
+    cache_relay: sillar_webapi_cache::relay_up,
+    cache_relay_gone: sillar_webapi_cache::relay_gone,
+    cache_retired: sillar_webapi_cache::retired,
+    service_install: sillar_webapi_sw::install,
     service_scope: |cx, rt, start| {
-        rsm_webapi_sw::scope(cx, rt, start)?;
-        rsm_webapi_net::cookie_store_scope(cx, rt)
+        sillar_webapi_sw::scope(cx, rt, start)?;
+        sillar_webapi_net::cookie_store_scope(cx, rt)
     },
-    service_receive: rsm_webapi_sw::receive,
-    service_evaluated: rsm_webapi_sw::evaluated,
-    service_exited: rsm_webapi_sw::exited,
+    service_receive: sillar_webapi_sw::receive,
+    service_evaluated: sillar_webapi_sw::evaluated,
+    service_exited: sillar_webapi_sw::exited,
     media_element: crate::media::element,
-    media_video: |c| rsm_webapi_media::pip::video(crate::media::video(c)),
-    media_document: rsm_webapi_media::pip::document,
-    media_shadow_root: rsm_webapi_media::pip::shadow_root,
-    media_track_element: rsm_webapi_media::texttracks::track_element,
-    media_track_moved: rsm_webapi_media::texttracks::track_moved,
-    media_session: rsm_webapi_media::session::navigator_session,
+    media_video: |c| sillar_webapi_media::pip::video(crate::media::video(c)),
+    media_document: sillar_webapi_media::pip::document,
+    media_shadow_root: sillar_webapi_media::pip::shadow_root,
+    media_track_element: sillar_webapi_media::texttracks::track_element,
+    media_track_moved: sillar_webapi_media::texttracks::track_moved,
+    media_session: sillar_webapi_media::session::navigator_session,
     media_audio_ctor: crate::media::audio_ctor,
     is_media_source: crate::mse::is_media_source,
-    cites_node: |o, cites| crate::media::cites_node(o, cites) || rsm_webapi_cssom::cites_node(o, cites) || rsm_webapi_dom::traversal::cites_node(o, cites),
-    cssom_register: rsm_webapi_cssom::register,
-    cssom_install: rsm_webapi_cssom::install,
-    style_mixin: rsm_webapi_cssom::style_mixin,
-    sheet_owner_mixin: rsm_webapi_cssom::sheet_owner_mixin,
-    style_sheets: rsm_webapi_cssom::style_sheets,
-    computed_style: rsm_webapi_cssom::get_computed_style,
-    sheet_id: rsm_webapi_cssom::sheet_id,
-    constructed_sheet: rsm_webapi_cssom::constructed_sheet,
+    cites_node: |o, cites| {
+        crate::media::cites_node(o, cites) || sillar_webapi_cssom::cites_node(o, cites) || sillar_webapi_dom::traversal::cites_node(o, cites)
+    },
+    cssom_register: sillar_webapi_cssom::register,
+    cssom_install: sillar_webapi_cssom::install,
+    style_mixin: sillar_webapi_cssom::style_mixin,
+    sheet_owner_mixin: sillar_webapi_cssom::sheet_owner_mixin,
+    style_sheets: sillar_webapi_cssom::style_sheets,
+    computed_style: sillar_webapi_cssom::get_computed_style,
+    sheet_id: sillar_webapi_cssom::sheet_id,
+    constructed_sheet: sillar_webapi_cssom::constructed_sheet,
     worker_main: crate::worker_thread::thread_main,
     crypto_key_of: crate::subtle::key_of,
     crypto_wrap_key: crate::subtle::wrap_key_object,
-    perf_register: rsm_webapi_perf::timeline::register,
-    perf_register_observers: rsm_webapi_perf::register_observers,
-    perf_install: rsm_webapi_perf::install,
-    streams_install: rsm_webapi_streams::install,
-    navigation_install: rsm_webapi_navigation::install,
-    navigation_register: rsm_webapi_navigation::document::register,
-    navigation_to: rsm_webapi_navigation::document::navigate_own,
-    javascript_navigation: rsm_webapi_frames::javascript::navigation,
-    navigation_form: rsm_webapi_navigation::document::form_navigation,
-    navigation_reload: rsm_webapi_navigation::document::reload,
+    perf_register: sillar_webapi_perf::timeline::register,
+    perf_register_observers: sillar_webapi_perf::register_observers,
+    perf_install: sillar_webapi_perf::install,
+    streams_install: sillar_webapi_streams::install,
+    navigation_install: sillar_webapi_navigation::install,
+    navigation_register: sillar_webapi_navigation::document::register,
+    navigation_to: sillar_webapi_navigation::document::navigate_own,
+    javascript_navigation: sillar_webapi_frames::javascript::navigation,
+    navigation_form: sillar_webapi_navigation::document::form_navigation,
+    navigation_reload: sillar_webapi_navigation::document::reload,
     ancestor_origins: crate::compat::ancestor_origins,
-    navigation_detached: rsm_webapi_navigation::history::detached,
+    navigation_detached: sillar_webapi_navigation::history::detached,
     window_stop,
-    perf_request: rsm_webapi_perf::resource::request,
-    perf_render_blocking: rsm_webapi_perf::resource::render_blocking,
-    perf_waited: rsm_webapi_perf::resource::waited,
+    perf_request: sillar_webapi_perf::resource::request,
+    perf_render_blocking: sillar_webapi_perf::resource::render_blocking,
+    perf_waited: sillar_webapi_perf::resource::waited,
     csp_violation: crate::violation::fire,
-    fonts_install: rsm_webapi_fonts::install,
-    fonts_changed: rsm_webapi_fonts::changed,
-    audio_install: rsm_webapi_audio::install,
-    audio_up: rsm_webapi_audio::up,
-    svg_graphics: rsm_webapi_svg::graphics,
-    svg_geometry: rsm_webapi_svg::geometry,
-    svg_text_content: rsm_webapi_svg::text_content,
-    svg_elements: rsm_webapi_svg::elements,
-    svg_tag: rsm_webapi_svg::tag_interface,
-    svg_install: rsm_webapi_svg::install,
-    frames_register: rsm_webapi_frames::frames::register,
-    document_open: rsm_webapi_frames::written::open,
-    document_close: rsm_webapi_frames::written::close,
-    written_nodes: rsm_webapi_frames::written::nodes,
-    content_window: rsm_webapi_frames::frames::content_window,
-    content_document: rsm_webapi_frames::blank::content_document,
-    is_window_proxy: rsm_webapi_frames::frames::is_proxy,
-    window_top: rsm_webapi_frames::frames::top,
-    window_parent: rsm_webapi_frames::frames::parent,
-    window_opener: rsm_webapi_frames::windows::opener,
-    set_window_opener: rsm_webapi_frames::windows::set_opener,
-    window_closing: rsm_webapi_frames::windows::closing,
-    window_close: rsm_webapi_frames::windows::close,
-    focus_moves: rsm_webapi_frames::focus::moves,
-    window_focus: rsm_webapi_frames::windows::focus,
-    may_navigate: rsm_webapi_frames::windows::may_navigate,
-    window_open: rsm_webapi_frames::windows::open,
-    fullscreen_element: rsm_webapi_fullscreen::element_extras,
-    fullscreen_video: rsm_webapi_fullscreen::video_extras,
-    fullscreen_document: rsm_webapi_fullscreen::document_extras,
-    fullscreen_after_remove: rsm_webapi_fullscreen::after_remove,
-    fullscreen_run_events: rsm_webapi_fullscreen::run_events,
-    fullscreen_shadow_element: rsm_webapi_fullscreen::shadow_element,
-    traversal_register: rsm_webapi_dom::traversal::register,
-    elements_register: rsm_webapi_dom::elements::register,
-    range_register: rsm_webapi_dom::range::register,
+    fonts_install: sillar_webapi_fonts::install,
+    fonts_changed: sillar_webapi_fonts::changed,
+    audio_install: sillar_webapi_audio::install,
+    audio_up: sillar_webapi_audio::up,
+    svg_graphics: sillar_webapi_svg::graphics,
+    svg_geometry: sillar_webapi_svg::geometry,
+    svg_text_content: sillar_webapi_svg::text_content,
+    svg_elements: sillar_webapi_svg::elements,
+    svg_tag: sillar_webapi_svg::tag_interface,
+    svg_install: sillar_webapi_svg::install,
+    frames_register: sillar_webapi_frames::frames::register,
+    document_open: sillar_webapi_frames::written::open,
+    document_close: sillar_webapi_frames::written::close,
+    written_nodes: sillar_webapi_frames::written::nodes,
+    content_window: sillar_webapi_frames::frames::content_window,
+    content_document: sillar_webapi_frames::blank::content_document,
+    is_window_proxy: sillar_webapi_frames::frames::is_proxy,
+    window_top: sillar_webapi_frames::frames::top,
+    window_parent: sillar_webapi_frames::frames::parent,
+    window_opener: sillar_webapi_frames::windows::opener,
+    set_window_opener: sillar_webapi_frames::windows::set_opener,
+    window_closing: sillar_webapi_frames::windows::closing,
+    window_close: sillar_webapi_frames::windows::close,
+    focus_moves: sillar_webapi_frames::focus::moves,
+    window_focus: sillar_webapi_frames::windows::focus,
+    may_navigate: sillar_webapi_frames::windows::may_navigate,
+    window_open: sillar_webapi_frames::windows::open,
+    fullscreen_element: sillar_webapi_fullscreen::element_extras,
+    fullscreen_video: sillar_webapi_fullscreen::video_extras,
+    fullscreen_document: sillar_webapi_fullscreen::document_extras,
+    fullscreen_after_remove: sillar_webapi_fullscreen::after_remove,
+    fullscreen_run_events: sillar_webapi_fullscreen::run_events,
+    fullscreen_shadow_element: sillar_webapi_fullscreen::shadow_element,
+    traversal_register: sillar_webapi_dom::traversal::register,
+    elements_register: sillar_webapi_dom::elements::register,
+    range_register: sillar_webapi_dom::range::register,
     observers_register: |cx, rt, reg| {
-        rsm_webapi_dom::observers::register(cx, rt, reg)?;
-        rsm_webapi_tasks::register(cx, rt, reg)
+        sillar_webapi_dom::observers::register(cx, rt, reg)?;
+        sillar_webapi_tasks::register(cx, rt, reg)
     },
-    datatransfer_install: rsm_webapi_dom::datatransfer::install,
-    websocket_register: rsm_webapi_ws::register,
-    eventsource_install: rsm_webapi_ws::eventsource_install,
-    net_register: rsm_webapi_net::register,
-    net_install: rsm_webapi_net::install,
-    send_beacon: rsm_webapi_net::send_beacon,
-    net_retired: rsm_webapi_net::retired,
-    net_read_boxed: rsm_webapi_net::read_boxed,
-    net_fetch_boxed: rsm_webapi_net::fetch_boxed,
-    animation_register: rsm_webapi_cssom::animation::register,
-    animation_bind_globals: rsm_webapi_cssom::animation::bind_globals,
-    create_tree_walker: rsm_webapi_dom::traversal::create_tree_walker,
-    create_node_iterator: rsm_webapi_dom::traversal::create_node_iterator,
-    traversal_on_remove: rsm_webapi_dom::traversal::on_remove,
-    markup_register: rsm_webapi_dom::markup::register,
-    serialize_children: rsm_webapi_dom::markup::serialize_children,
-    serialize_outer: rsm_webapi_dom::markup::serialize_outer,
-    parse_xml_fragment: rsm_webapi_dom::markup::parse_xml_fragment,
-    dom_element: |c| rsm_webapi_sanitizer::element_members(rsm_webapi_dom::element_members(c)),
+    datatransfer_install: sillar_webapi_dom::datatransfer::install,
+    websocket_register: sillar_webapi_ws::register,
+    eventsource_install: sillar_webapi_ws::eventsource_install,
+    net_register: sillar_webapi_net::register,
+    net_install: sillar_webapi_net::install,
+    send_beacon: sillar_webapi_net::send_beacon,
+    net_retired: sillar_webapi_net::retired,
+    net_read_boxed: sillar_webapi_net::read_boxed,
+    net_fetch_boxed: sillar_webapi_net::fetch_boxed,
+    animation_register: sillar_webapi_cssom::animation::register,
+    animation_bind_globals: sillar_webapi_cssom::animation::bind_globals,
+    create_tree_walker: sillar_webapi_dom::traversal::create_tree_walker,
+    create_node_iterator: sillar_webapi_dom::traversal::create_node_iterator,
+    traversal_on_remove: sillar_webapi_dom::traversal::on_remove,
+    markup_register: sillar_webapi_dom::markup::register,
+    serialize_children: sillar_webapi_dom::markup::serialize_children,
+    serialize_outer: sillar_webapi_dom::markup::serialize_outer,
+    parse_xml_fragment: sillar_webapi_dom::markup::parse_xml_fragment,
+    dom_element: |c| sillar_webapi_sanitizer::element_members(sillar_webapi_dom::element_members(c)),
     // En el orden del IDL, que es el que se ve dentro de atributos y de operaciones.
     aria_internals: |c| {
-        let c = rsm_webapi_internals::form_member(rsm_webapi_internals::shadow_root_member(c));
-        let c = rsm_webapi_internals::labels_member(rsm_webapi_forms::validity_getters::<true>(c));
-        let c = rsm_webapi_dom::aria::internals_members(rsm_webapi_internals::states_member(c));
-        rsm_webapi_forms::validity_methods::<true>(rsm_webapi_internals::value_members(c))
+        let c = sillar_webapi_internals::form_member(sillar_webapi_internals::shadow_root_member(c));
+        let c = sillar_webapi_internals::labels_member(sillar_webapi_forms::validity_getters::<true>(c));
+        let c = sillar_webapi_dom::aria::internals_members(sillar_webapi_internals::states_member(c));
+        sillar_webapi_forms::validity_methods::<true>(sillar_webapi_internals::value_members(c))
     },
     dom_register: |cx, rt, reg| {
-        rsm_webapi_dom::register(cx, rt, reg)?;
-        rsm_webapi_dialogs::register(cx, rt, reg)?;
-        rsm_webapi_sanitizer::register(cx, rt, reg)?;
-        rsm_webapi_internals::register(cx, rt)
+        sillar_webapi_dom::register(cx, rt, reg)?;
+        sillar_webapi_dialogs::register(cx, rt, reg)?;
+        sillar_webapi_sanitizer::register(cx, rt, reg)?;
+        sillar_webapi_internals::register(cx, rt)
     },
-    dom_members: |class, c| rsm_webapi_sanitizer::members(class, rsm_webapi_dom::dom_members(class, c)),
+    dom_members: |class, c| sillar_webapi_sanitizer::members(class, sillar_webapi_dom::dom_members(class, c)),
 };
 
 /// El documento pasa del analizador a ser de la ventana.
@@ -2712,9 +2714,9 @@ fn close_parser(cx: &Cx) {
 
 /// Lo que `stop()` hace con el documento en el acto: cuenta como cargado y, si aun se estaba
 /// analizando, se queda como esta, completo y sin `load`.
-fn stop_parsing(cx: &Cx, rt: &mut Runtime) -> rsm_webapi_core::cx::Res<()> {
+fn stop_parsing(cx: &Cx, rt: &mut Runtime) -> sillar_webapi_core::cx::Res<()> {
     cx.page.borrow_mut().completely_loaded = true;
-    if !rsm_webapi_core::scripts::abort_parser(cx) {
+    if !sillar_webapi_core::scripts::abort_parser(cx) {
         return Ok(());
     }
     close_parser(cx);
@@ -2727,8 +2729,8 @@ fn stop_parsing(cx: &Cx, rt: &mut Runtime) -> rsm_webapi_core::cx::Res<()> {
 }
 
 /// `window.stop()`: primero la navegacion en curso y despues la carga del documento, como pide HTML.
-fn window_stop(cx: &Cx, rt: &mut Runtime) -> rsm_webapi_core::cx::Res<()> {
-    rsm_webapi_navigation::document::window_stop(cx, rt)?;
+fn window_stop(cx: &Cx, rt: &mut Runtime) -> sillar_webapi_core::cx::Res<()> {
+    sillar_webapi_navigation::document::window_stop(cx, rt)?;
     stop_parsing(cx, rt)
 }
 

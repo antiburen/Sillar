@@ -9,14 +9,14 @@
 //! esa misma cuenta lo que guarda. Una que se guarda sin contenido cuenta [`MAX_OPAQUE`] mas su
 //! relleno.
 
-use rsm_cache_wire::{Failure, Headers, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, MAX_BODY, MAX_URL_LIST, Response, ResponseType};
-use rsm_idb::engine::{Client, OriginKey};
+use sillar_cache_wire::{Failure, Headers, MARK_EMBEDDABLE, MARK_NO_CREDENTIALS, MARK_PARKED, MAX_BODY, MAX_URL_LIST, Response, ResponseType};
+use sillar_idb::engine::{Client, OriginKey};
 
 /// Lo mas que ocupa el contenido de una opaca; una mayor se guarda sin el.
 pub const MAX_OPAQUE: usize = 16 << 20;
 
 /// La cabecera de una guardada con el numero de su respuesta. No sale de aqui.
-const ID: &str = "rsm-response-id";
+const ID: &str = "sillar-response-id";
 
 /// Una respuesta opaca entera, como la trajo la red.
 #[derive(Clone, Debug, PartialEq)]

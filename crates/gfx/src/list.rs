@@ -2,8 +2,8 @@
 
 use crate::geom::{Color, Point, Rect, Transform};
 use crate::path::{Path, Radii, Stroke};
-use rsm_text::Font;
-use rsm_text::raster::FillRule;
+use sillar_text::Font;
+use sillar_text::raster::FillRule;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -520,8 +520,8 @@ impl Builder {
         let f = self.font(font);
         self.push(Item::Glyphs { font: f, size, color, bold: false, italic: false, glyphs: glyphs.into() })
     }
-    /// Dibuja un tramo con forma de rsm-text con origen en la linea base.
-    pub fn shaped_run(&mut self, run: &rsm_text::ShapedRun, origin: Point, color: Color) -> &mut Self {
+    /// Dibuja un tramo con forma de sillar-text con origen en la linea base.
+    pub fn shaped_run(&mut self, run: &sillar_text::ShapedRun, origin: Point, color: Color) -> &mut Self {
         let mut x = origin.x;
         let mut y = origin.y;
         let mut v = Vec::with_capacity(run.glyphs.len());

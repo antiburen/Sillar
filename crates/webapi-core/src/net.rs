@@ -1,17 +1,17 @@
 //! Red: lo que el nucleo guarda de `fetch`, `Request`, `Response`, `Headers` y `XMLHttpRequest`
 //! (los datos de sus objetos y las peticiones en curso) y la lectura de `data:` y `blob:`. El
-//! comportamiento es de `rsm-webapi-net`, al que el nucleo llama por sus enganches (`areas`).
+//! comportamiento es de `sillar-webapi-net`, al que el nucleo llama por sus enganches (`areas`).
 
 use crate::cx::{Cx, Res};
 use crate::host::{Priority, RequestId};
-use rsm_js::{Rooted, Runtime};
-use rsm_url::Url;
+use sillar_js::{Rooted, Runtime};
+use sillar_url::Url;
 use std::collections::HashMap;
 
 // ---- cabeceras ----
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Guard {
     None,
     Request,
@@ -21,7 +21,7 @@ pub enum Guard {
 }
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct HeadersData {
     pub list: Vec<(String, String)>,
     pub guard: Guard,
@@ -50,12 +50,12 @@ const FORBIDDEN_REQUEST: &[&str] = &[
     "upgrade",
     "via",
 ];
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn forbidden_request_header(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     FORBIDDEN_REQUEST.contains(&n.as_str()) || n.starts_with("proxy-") || n.starts_with("sec-")
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn valid_name(n: &str) -> bool {
     !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
@@ -149,16 +149,16 @@ impl HeadersData {
 // ---- cuerpos ----
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Body {
     None,
-    Bytes(rsm_webapi_host::files::BlobBytes),
+    Bytes(sillar_webapi_host::files::BlobBytes),
     /// Llega por la red con este id.
     Pending,
     Failed,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct RequestData {
     pub url: String,
     pub method: String,
@@ -176,7 +176,7 @@ pub struct RequestData {
     pub body: Body,
     pub used: bool,
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ResponseData {
     pub status: u16,
     pub status_text: String,
@@ -190,22 +190,22 @@ pub struct ResponseData {
 }
 
 /// Ranura oculta de una `Response` opaca: los nombres, separados por comas, de las marcas que le
-/// puso el navegador (`rsm_cache_wire::MARK_EMBEDDABLE`). Cache Storage las guarda con ella.
-#[doc(hidden)] // interno de rsm-webapi
+/// puso el navegador (`sillar_cache_wire::MARK_EMBEDDABLE`). Cache Storage las guarda con ella.
+#[doc(hidden)] // interno de sillar-webapi
 pub const SLOT_MARKS: &str = "marks";
 /// Ranura oculta de una `Response` CORS: las cabeceras que sus scripts no pueden leer y que aun
 /// hacen falta, una por linea (`nombre:valor`, con el nombre aun con [`HIDDEN_PREFIX`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub const SLOT_HIDDEN: &str = "hiddenHeaders";
 
-/// El de `rsm_cache_wire::HIDDEN_PREFIX`: con ese nombre aparta el navegador las cabeceras de una
+/// El de `sillar_cache_wire::HIDDEN_PREFIX`: con ese nombre aparta el navegador las cabeceras de una
 /// respuesta CORS que no pueden verse.
-#[doc(hidden)] // interno de rsm-webapi
-pub const HIDDEN_PREFIX: &str = "rsm-hidden-";
+#[doc(hidden)] // interno de sillar-webapi
+pub const HIDDEN_PREFIX: &str = "sillar-hidden-";
 
 /// Las cabeceras de una respuesta de tipo `ty`, con los nombres en minusculas: las que ven sus
 /// scripts y, si es CORS, las apartadas.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 #[allow(clippy::type_complexity)]
 pub fn split_hidden<'a>(ty: &str, headers: impl IntoIterator<Item = &'a (String, String)>) -> (Vec<(String, String)>, Vec<(String, String)>) {
     let lower = headers.into_iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone()));
@@ -213,13 +213,13 @@ pub fn split_hidden<'a>(ty: &str, headers: impl IntoIterator<Item = &'a (String,
 }
 
 /// Las apartadas, como van en [`SLOT_HIDDEN`].
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn join_hidden(hidden: &[(String, String)]) -> String {
     hidden.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join("\n")
 }
 
 /// Peticion de red en curso.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Inflight {
     pub promise: Option<Rooted>,
     pub response: Option<Rooted>,
@@ -242,7 +242,7 @@ pub struct Inflight {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct NetState {
     pub inflight: HashMap<RequestId, Inflight>,
     /// Lectores de cuerpos pendientes: (respuesta, promesa, forma).
@@ -257,7 +257,7 @@ pub struct NetState {
 }
 
 /// Una opaca que el navegador aun no tiene entera (ver [`NetState::parking`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Parking {
     pub id: RequestId,
     /// La marca de la respuesta que la numera.
@@ -267,7 +267,7 @@ pub struct Parking {
 }
 
 /// Balizas que se recuerdan para avisar de sus redirecciones negadas.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub const MAX_BEACONS: usize = 64;
 /// Bytes de cuerpo que un documento tiene en vuelo con `keepalive` (Fetch y Chrome).
 pub(crate) const MAX_KEEPALIVE_BYTES: usize = 64 << 10;
@@ -283,9 +283,9 @@ impl NetState {
 
 /// Error de red por CSP. El mensaje lo distingue `EventSource`, que entonces cierra en vez de
 /// reintentar (como los navegadores).
-#[doc(hidden)] // para rsm-webapi-ws
+#[doc(hidden)] // para sillar-webapi-ws
 pub const CSP_FETCH_ERROR: &str = "Failed to fetch: refused by the Content Security Policy (connect-src).";
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u8>, String)>> {
     match url.scheme() {
         "data" => {
@@ -294,7 +294,7 @@ pub fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u
             let b64 = meta.trim_end().to_ascii_lowercase().ends_with(";base64");
             let mime = meta.trim_end_matches(";base64").trim_end_matches(";BASE64").trim();
             let mime = if mime.is_empty() { "text/plain;charset=US-ASCII".to_string() } else { mime.to_string() };
-            let raw = rsm_url::percent::percent_decode(data.as_bytes());
+            let raw = sillar_url::percent::percent_decode(data.as_bytes());
             let bytes = if b64 {
                 match crate::window_api::base64_decode(&String::from_utf8_lossy(&raw)) {
                     Some(b) => b,
@@ -315,7 +315,7 @@ pub fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u
 
 // ---- XMLHttpRequest ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct XhrData {
     pub state: u8,
     pub method: String,

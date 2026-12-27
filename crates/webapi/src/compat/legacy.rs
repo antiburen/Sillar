@@ -3,11 +3,11 @@
 //! que es tambien la de IndexedDB. Formas y valores de Chrome 159.
 
 use super::is_class;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::blank::is_retired;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::blank::is_retired;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 /// Las cadenas de una `DOMStringList`, en UTF-16: los nombres de IndexedDB pueden llevar pares
@@ -73,7 +73,7 @@ pub(super) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     let iterable = rt
         .eval_internal(
             "(p=>{Object.defineProperty(p,Symbol.iterator,{__proto__:null,value:[][Symbol.iterator],writable:true,configurable:true})})",
-            "rsm:compat",
+            "sillar:compat",
         )
         .map_err(|e| cx.jerr(e))?;
     let proto = rt.class_prototype(list);
@@ -130,7 +130,7 @@ pub(super) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     }
 
     let accessor = rt
-        .eval_internal("(d=>(o,n,g,s,e)=>d(o,n,{__proto__:null,get:g,set:s,enumerable:e,configurable:true}))(Object.defineProperty)", "rsm:compat")
+        .eval_internal("(d=>(o,n,g,s,e)=>d(o,n,{__proto__:null,get:g,set:s,enumerable:e,configurable:true}))(Object.defineProperty)", "sillar:compat")
         .map_err(|e| cx.jerr(e))?;
     let keep = rt.root(accessor);
     for (name, class) in [("styleMedia", "StyleMedia"), ("external", "External")] {

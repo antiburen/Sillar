@@ -4,14 +4,14 @@
 //! su respuesta ([`reply`]). El navegador lo suelta cuando quiere (Esc, otra pestana, un
 //! dialogo), y entonces la respuesta llega sin peticion.
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::pointerlock::{CAPTURE_PENDING, Request, locked};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::pointerlock::{CAPTURE_PENDING, Request, locked};
 
 /// Promesas que esperan a la vez a la misma respuesta.
 const MAX_WAITING: usize = 16;
@@ -51,7 +51,7 @@ fn set_target(cx: &Cx, n: Option<NodeId>) {
 
 /// Rechaza `promises` con la excepcion `name`, despues de `pointerlockerror`.
 fn fail(cx: &Cx, promises: Vec<Rooted>, name: &'static str, message: &'static str) {
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             fire(cx, rt, "pointerlockerror")?;
@@ -67,7 +67,7 @@ fn fail(cx: &Cx, promises: Vec<Rooted>, name: &'static str, message: &'static st
 
 /// Dispara `pointerlockchange` y cumple `promises`, en una tarea.
 fn changed(cx: &Cx, promises: Vec<Rooted>) {
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             // Bloqueado se suelta la captura; `lostpointercapture` sale con el siguiente evento.
@@ -148,7 +148,7 @@ fn request(cx: &Cx, n: NodeId, unadjusted: bool, promise: Rooted) {
 }
 
 /// Respuesta del navegador a la peticion `id` (`result`), o `id` cero: suelta el puntero.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn reply(cx: &Cx, id: u32, result: u8) {
     let request = {
         let state = &mut cx.page.borrow_mut().pointer_lock;
@@ -235,7 +235,7 @@ fn request_pointer_lock(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResul
 }
 
 fn exit_pointer_lock(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let held = {
         let p = cx.page.borrow();
         p.pointer_lock.target.is_some() || p.pointer_lock.pending.is_some()
@@ -253,12 +253,12 @@ fn element_in(cx: &Cx, root: NodeId) -> Option<NodeId> {
     if !d.is_connected(target) {
         return None;
     }
-    let seen = rsm_webapi_core::shadow::retarget(&d, target, root);
+    let seen = sillar_webapi_core::shadow::retarget(&d, target, root);
     (d.root_of(seen) == root).then_some(seen)
 }
 
 fn element_getter(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let n = if doc == cx.doc().root() { element_in(cx, doc) } else { None };
     cx.wrap_opt(rt, n)
 }

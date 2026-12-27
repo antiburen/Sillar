@@ -1,15 +1,15 @@
-//! Nucleo de la API web de RSmium: DOM, eventos, bucle de eventos, CSSOM, formularios, red,
+//! Nucleo de la API web de Sillar: DOM, eventos, bucle de eventos, CSSOM, formularios, red,
 //! almacenamiento, superficies del lienzo, workers y la instalacion del global. Las areas separables
 //! (WebGL, lienzo 2D, IndexedDB, medios y MSE, WebCrypto) viven en sus crates y se enganchan por `areas`.
 //!
-//! Interno de rsm-webapi: los integradores usan la fachada `rsm-webapi`, que reexporta lo publico.
-// Los de rsm-webapi, mas `len_without_is_empty`: salta porque lo interno ya no es `pub(crate)`.
+//! Interno de sillar-webapi: los integradores usan la fachada `sillar-webapi`, que reexporta lo publico.
+// Los de sillar-webapi, mas `len_without_is_empty`: salta porque lo interno ya no es `pub(crate)`.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 #![allow(clippy::type_complexity, clippy::too_many_arguments, clippy::len_without_is_empty)]
 
-// Modulos de rsm-webapi-host con sus rutas de siempre (`crate::host`...).
-use rsm_webapi_host::{canvas_api, canvas_path, gl_backend, host};
+// Modulos de sillar-webapi-host con sus rutas de siempre (`crate::host`...).
+use sillar_webapi_host::{canvas_api, canvas_path, gl_backend, host};
 
 #[doc(hidden)]
 pub mod agent;
@@ -67,7 +67,7 @@ pub mod focus;
 pub mod forms;
 #[doc(hidden)]
 pub mod frames;
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub mod fullscreen;
 #[doc(hidden)]
 pub mod geometry;
@@ -75,7 +75,7 @@ pub mod geometry;
 pub mod global;
 mod holds;
 /// El orden de los miembros segun los IDL.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub mod idl_order;
 mod idl_order_table;
 #[doc(hidden)]
@@ -88,7 +88,7 @@ pub mod limits;
 #[doc(hidden)]
 #[doc(hidden)]
 pub mod message;
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub mod modified;
 #[doc(hidden)]
 pub mod modules;
@@ -106,7 +106,7 @@ pub mod observers;
 mod origin_api;
 #[doc(hidden)]
 pub mod page;
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub mod pointerlock;
 #[doc(hidden)]
 pub mod popover;

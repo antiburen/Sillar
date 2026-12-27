@@ -1,9 +1,9 @@
 //! El atras y adelante del formato 4, anterior a guardar quien pidio cada entrada. Se lee para no
 //! perderlo; como no se sabe quien las pidio, ninguna se vuelve a pedir como si fuera del usuario
-//! ni de su propio sitio (ver `rsm_host::Asked::unknown`).
+//! ni de su propio sitio (ver `sillar_host::Asked::unknown`).
 
 use super::{SessionAsked, SessionBack, SessionEntry, decode};
-use rsm_protocol::{Bytes, wire_struct};
+use sillar_protocol::{Bytes, wire_struct};
 
 wire_struct! {
     pub struct Entry {
@@ -64,7 +64,7 @@ pub(super) fn read(data: &[u8]) -> Option<Vec<SessionBack>> {
 mod tests {
     use super::{Back, Entry, read};
     use crate::profile::encode;
-    use rsm_protocol::Bytes;
+    use sillar_protocol::Bytes;
 
     #[test]
     fn a_session_saved_before_opens_without_saying_who_asked() {

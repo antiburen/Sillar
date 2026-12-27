@@ -1,18 +1,18 @@
 //! Utilidades compartidas por las pruebas de integracion.
 #![allow(dead_code)]
 
-use rsm_js::{Limits, Runtime, Value};
+use sillar_js::{Limits, Runtime, Value};
 
 pub fn runtime() -> Runtime {
     let mut rt = Runtime::new(Limits::default());
     rt.set_time_budget(Some(std::time::Duration::from_secs(20)));
     // El presupuesto cuenta CPU del hilo, como en el renderer: lo que la prueba pasa sin turno con
     // el equipo cargado no cuenta (regla 9).
-    rt.set_budget_clock(|| rsm_sys::process::current_thread_cpu_time().ok());
-    // `RSM_JS_ESTRES=1`: todas las pruebas con el recolector en estres (y su verificacion).
+    rt.set_budget_clock(|| sillar_sys::process::current_thread_cpu_time().ok());
+    // `SILLAR_JS_ESTRES=1`: todas las pruebas con el recolector en estres (y su verificacion).
     // Recolectar en cada punto seguro multiplica el coste por el tamano del monton: el
     // presupuesto crece en proporcion para que un fallo en estres sea un fallo de verdad.
-    if std::env::var_os("RSM_JS_ESTRES").is_some() {
+    if std::env::var_os("SILLAR_JS_ESTRES").is_some() {
         rt.set_time_budget(Some(std::time::Duration::from_secs(20 * 90)));
         rt.set_gc_stress(true);
     }

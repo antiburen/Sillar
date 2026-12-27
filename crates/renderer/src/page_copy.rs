@@ -3,9 +3,9 @@
 //! entera, y antes de cada pintado se leen de el los rectangulos que ese pintado vaya a entregar.
 //! Al desplazar se leen ya desplazados: asi no hay que mover despues lo leido.
 
-use rsm_gfx::IRect;
-use rsm_protocol::{Rect, SurfaceLayout};
-use rsm_sys::ipc::SharedMemory;
+use sillar_gfx::IRect;
+use sillar_protocol::{Rect, SurfaceLayout};
+use sillar_sys::ipc::SharedMemory;
 use std::ops::Range;
 
 pub(crate) struct Surface {
@@ -58,7 +58,7 @@ impl Surface {
             }
         }
         if let Some((dx, dy, area)) = scroll {
-            rsm_gfx::scroll(pixels, self.layout.width, self.layout.height, self.layout.stride(), area, dx, dy);
+            sillar_gfx::scroll(pixels, self.layout.width, self.layout.height, self.layout.stride(), area, dx, dy);
         }
         true
     }
@@ -183,7 +183,7 @@ mod tests {
                 (dx, dy, IRect::new(a.x, a.y, a.width, a.height))
             });
             if let Some((dx, dy, area)) = scroll {
-                let exposed = rsm_gfx::scroll(&mut whole, W, H, stride, area, dx, dy);
+                let exposed = sillar_gfx::scroll(&mut whole, W, H, stride, area, dx, dy);
                 damage.extend(exposed.iter().map(|r| Rect::new(r.x, r.y, r.w, r.h)));
                 copy.push(Rect::new(area.x, area.y, area.w, area.h));
                 scrolled += 1;

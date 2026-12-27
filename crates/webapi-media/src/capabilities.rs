@@ -4,7 +4,7 @@
 
 use crate::bind::*;
 use crate::cx::{Cx, Res};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Lo que se pregunta de una pista: su tipo MIME y, si es video, su tamano en pixeles.
@@ -124,10 +124,10 @@ fn valid_mime(mime: &str) -> bool {
 /// que sostiene su decodificador, que es por software.
 fn decodes(cx: &Cx, t: &Track, video: bool, mse: bool) -> bool {
     let Some(codecs) = parse_mime(&t.mime, video) else { return false };
-    if codecs.iter().any(|c| rsm_media::mime::ambiguous(c)) {
+    if codecs.iter().any(|c| sillar_media::mime::ambiguous(c)) {
         return false;
     }
-    if video && codecs.iter().any(|c| c.starts_with("vp8")) && !rsm_media::vp9::software_ok(t.width as u32, t.height as u32) {
+    if video && codecs.iter().any(|c| c.starts_with("vp8")) && !sillar_media::vp9::software_ok(t.width as u32, t.height as u32) {
         return false;
     }
     if mse { crate::mse::supported(cx, &t.mime) } else { cx.with_host(|h, _| h.can_play_type(&t.mime)) == "probably" }
@@ -226,7 +226,7 @@ fn encoding(cx: &Cx, rt: &mut Runtime, m: &str, config: Value) -> HostResult {
     info(cx, rt, false, false, false)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "MediaCapabilities")
         .method("decodingInfo", 1, |cx, rt, call| answer(cx, rt, call, "decodingInfo", decoding))

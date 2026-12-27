@@ -1,17 +1,17 @@
 //! Decodificacion de video por hardware dentro del proceso de GPU.
 //!
 //! H.264 va por el decodificador de Media Foundation con DXVA. HEVC y VP9 van directamente al
-//! decodificador de Direct3D 11: el flujo lo analizan `rsm-media::hevc` (POC, referencias, DPB y
-//! las estructuras de DXVA) y `rsm-media::vp9` (cabecera sin comprimir y ranuras de referencia;
+//! decodificador de Direct3D 11: el flujo lo analizan `sillar-media::hevc` (POC, referencias, DPB y
+//! las estructuras de DXVA) y `sillar-media::vp9` (cabecera sin comprimir y ranuras de referencia;
 //! la cabecera comprimida la lee el hardware), y aqui solo se ejecuta lo que deciden. Nunca hay
 //! HEVC por software; VP9 cae al decodificador propio del proceso de medios.
 //! Cada fotograma se copia (en la GPU) a una textura propia, que se queda aqui con un numero; el
 //! proceso de medios decide cuando toca mostrarlo y el navegador lo pide al presentar.
 
-use rsm_media::{hevc, vp9};
-use rsm_protocol::gpu::{FromGpu, MAX_VIDEO_IN_FLIGHT, ToGpu, VIDEO_AHEAD, VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
-use rsm_sys::media::{ColorMatrix, Packet, VideoDecoder, VideoFrame};
-use rsm_sys_gpu::{Device, HwCodec, HwDecoder, VideoDecoderGpu, VideoFrameGpu, VideoTexture, hw_buffer, yuv_matrix};
+use sillar_media::{hevc, vp9};
+use sillar_protocol::gpu::{FromGpu, MAX_VIDEO_IN_FLIGHT, ToGpu, VIDEO_AHEAD, VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
+use sillar_sys::media::{ColorMatrix, Packet, VideoDecoder, VideoFrame};
+use sillar_sys_gpu::{Device, HwCodec, HwDecoder, VideoDecoderGpu, VideoFrameGpu, VideoTexture, hw_buffer, yuv_matrix};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 
@@ -77,7 +77,7 @@ fn decoder_bytes(width: u32, height: u32, ten_bit: bool, surfaces: u8) -> u64 {
 
 /// Si un decodificador nuevo de ese tamano cabe: lado, pixeles y memoria que queda (`budget`).
 fn configure_ok(width: u32, height: u32, ten_bit: bool, surfaces: u8, budget: u64) -> Result<u64, &'static str> {
-    if width.max(height) > rsm_media::MAX_VIDEO_SIDE || u64::from(width) * u64::from(height) > rsm_media::MAX_VIDEO_PIXELS {
+    if width.max(height) > sillar_media::MAX_VIDEO_SIDE || u64::from(width) * u64::from(height) > sillar_media::MAX_VIDEO_PIXELS {
         return Err("fotograma demasiado grande");
     }
     let need = decoder_bytes(width, height, ten_bit, surfaces);
@@ -339,7 +339,7 @@ impl Videos {
                 let budget = self.budget(stream, owner);
                 // Media Foundation reserva sus superficies sin decirlo: se estiman con el tamano
                 // que declara la pista.
-                let mf_bytes = if codec == rsm_protocol::gpu::VIDEO_CODEC_H264 {
+                let mf_bytes = if codec == sillar_protocol::gpu::VIDEO_CODEC_H264 {
                     match configure_ok(width, height, false, MF_SURFACES, budget) {
                         Ok(b) => b,
                         Err(why) => return vec![FromGpu::VideoOpened { stream, ok: false, message: why.into() }],
@@ -750,7 +750,7 @@ mod tests {
     #[test]
     fn packets_and_drains_rebudget_their_stream() {
         const G: u64 = 1 << 30;
-        let Ok(dev) = Device::create(rsm_sys_gpu::Driver::Warp, false) else {
+        let Ok(dev) = Device::create(sillar_sys_gpu::Driver::Warp, false) else {
             omitida("sin WARP");
             return;
         };
@@ -774,7 +774,7 @@ mod tests {
         v.streams.insert(2, stream(10, 0));
         v.streams.get_mut(&2).unwrap().budget = MAX_VIDEO_BYTES;
         let stale = 7;
-        let packet = ToGpu::VideoPacket { stream: 2, generation: stale, time: 0, duration: 1, key: true, data: rsm_protocol::Bytes(vec![0]) };
+        let packet = ToGpu::VideoPacket { stream: 2, generation: stale, time: 0, duration: 1, key: true, data: sillar_protocol::Bytes(vec![0]) };
         assert!(v.handle(&dev, packet).is_empty());
         assert_eq!(v.streams[&2].budget, MAX_OWNER_BYTES - G, "tras un paquete");
         // El otro crece: el vaciado lo vuelve a contar.
@@ -791,7 +791,7 @@ mod tests {
     /// tiraba y, sin ninguno mostrado, el video quedaba en negro.
     #[test]
     fn frames_the_player_may_still_show_are_kept() {
-        let Ok(dev) = Device::create(rsm_sys_gpu::Driver::Warp, false) else {
+        let Ok(dev) = Device::create(sillar_sys_gpu::Driver::Warp, false) else {
             omitida("sin WARP");
             return;
         };

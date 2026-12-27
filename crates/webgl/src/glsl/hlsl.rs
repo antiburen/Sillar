@@ -1649,7 +1649,7 @@ fn res_types(st: SamplerTy) -> (String, &'static str) {
     let t = match st.dim {
         Dim::D2 => "Texture2D",
         Dim::D3 => "Texture3D",
-        // Los cubos enteros se leen como matriz de caras (ver `srv` en rsm-sys).
+        // Los cubos enteros se leen como matriz de caras (ver `srv` en sillar-sys).
         Dim::Cube if st.scalar != Scalar::Float => "Texture2DArray",
         Dim::Cube => "TextureCube",
         Dim::D2Array => "Texture2DArray",

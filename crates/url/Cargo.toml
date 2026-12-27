@@ -1,5 +1,5 @@
 [package]
-name = "rsm-url"
+name = "sillar-url"
 description = "URL Standard (WHATWG), origenes, IDNA y percent-encoding"
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

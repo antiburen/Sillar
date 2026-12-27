@@ -2,12 +2,12 @@
 //! hoja de 5.000 reglas.
 //!
 //! ```text
-//! cargo run --release -p rsm-css --example style_bench
+//! cargo run --release -p sillar-css --example style_bench
 //! ```
 #![forbid(unsafe_code)]
 
-use rsm_css::{Device, ElementState, NoState, Origin, ParseOptions, StateFlags, StyleEngine, StyleSheet};
-use rsm_dom::{Document, NodeId};
+use sillar_css::{Device, ElementState, NoState, Origin, ParseOptions, StateFlags, StyleEngine, StyleSheet};
+use sillar_dom::{Document, NodeId};
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::rc::Rc;

@@ -7,8 +7,8 @@
 //! cuando hace falta ([`Deframer::wants_more`]).
 
 use crate::error::{Alert, Error};
-use rsm_crypto::prim::{Aead, AeadAlg};
-use rsm_crypto::wipe;
+use sillar_crypto::prim::{Aead, AeadAlg};
+use sillar_crypto::wipe;
 
 pub const HEADER_LEN: usize = 5;
 /// Mayor texto claro de un registro.

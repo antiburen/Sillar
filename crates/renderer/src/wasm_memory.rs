@@ -3,9 +3,9 @@
 //! worker con el principal parado.
 
 use crate::fonts::FontReplies;
-use rsm_protocol::{ToBrowser, WASM_FREE_BYTES, WASM_MEMORY_BURST, WASM_MEMORY_PER_SECOND, WASM_STEP_BYTES};
-use rsm_sys::ipc::Channel;
-use rsm_webapi::MemoryGrantor;
+use sillar_protocol::{ToBrowser, WASM_FREE_BYTES, WASM_MEMORY_BURST, WASM_MEMORY_PER_SECOND, WASM_STEP_BYTES};
+use sillar_sys::ipc::Channel;
+use sillar_webapi::MemoryGrantor;
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -37,7 +37,7 @@ pub struct Waiting {
 /// Desde ahora, la memoria de WebAssembly del proceso por encima de la libre se pide por `chan`.
 pub fn install(chan: Arc<Channel>, replies: Arc<Replies>) {
     let grantor = BrowserGrantor::new(chan, replies, PATIENCE);
-    rsm_webapi::set_wasm_memory_grantor(Box::new(grantor), WASM_FREE_BYTES, WASM_STEP_BYTES);
+    sillar_webapi::set_wasm_memory_grantor(Box::new(grantor), WASM_FREE_BYTES, WASM_STEP_BYTES);
 }
 
 /// Las peticiones que esperan respuesta.
@@ -214,7 +214,7 @@ impl MemoryGrantor for BrowserGrantor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_webapi::MemoryBudget;
+    use sillar_webapi::MemoryBudget;
 
     fn read(c: &Channel) -> (u32, u64) {
         match ToBrowser::decode(&c.recv().unwrap()).unwrap() {

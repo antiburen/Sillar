@@ -53,12 +53,12 @@ fn only_the_belt_near_an_edge_scrolls() {
 
 #[test]
 fn a_press_drags_links_images_and_draggable_elements_but_not_what_is_written_in() {
-    let doc = rsm_html::parse_document(
+    let doc = sillar_html::parse_document(
         "<div draggable=true id=d><span id=s>uno</span><button id=b>dos</button><input id=i></div>\
          <a href=x id=a><img src=y id=g><b id=n>n</b></a><a href=x draggable=false id=no>no</a><p id=p>tres</p>\
          <div draggable=true><div contenteditable id=e>cuatro</div></div><img id=vacia><select draggable=true id=sel></select>\
          <div contenteditable draggable=true id=ed>cinco</div>",
-        rsm_html::ParserOptions::default(),
+        sillar_html::ParserOptions::default(),
     );
     let at =
         |id: &str| find(&doc, doc.element_by_id(id).unwrap(), false, &|_| None).map(|(n, k)| (doc.element(n).unwrap().attr("id").unwrap_or("").to_string(), k));

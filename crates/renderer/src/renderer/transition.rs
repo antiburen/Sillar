@@ -2,7 +2,7 @@
 //! lo deja a que el que llega, en este mismo proceso, lo recoge. La ficha que los une la da el
 //! navegador; que sean del mismo origen lo mira el motor del que llega.
 
-use rsm_engine::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES};
+use sillar_engine::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES};
 use std::time::Instant;
 
 /// Capturas esperando a su documento, como mucho. El navegador manda el que llega justo detras, asi

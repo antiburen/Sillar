@@ -7,9 +7,9 @@ pub mod fake;
 #[cfg(test)]
 mod tests;
 
-use rsm_protocol::devices::{DeviceEvent, PadState};
-use rsm_protocol::{DocumentId, PageId};
-pub use rsm_sys::gamepad::{Pad, Pads, SLOTS};
+use sillar_protocol::devices::{DeviceEvent, PadState};
+use sillar_protocol::{DocumentId, PageId};
+pub use sillar_sys::gamepad::{Pad, Pads, SLOTS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -198,7 +198,7 @@ impl Poller {
         let (stop, motors) = (Arc::new(AtomicBool::new(false)), Motors::default());
         let (stopped, wanted) = (stop.clone(), motors.clone());
         // Sin hilo no hay mandos, que es lo que ve quien no tiene ninguno.
-        let thread = std::thread::Builder::new().name("rsm-mandos".into()).spawn(move || {
+        let thread = std::thread::Builder::new().name("sillar-mandos".into()).spawn(move || {
             if let Some(previous) = previous {
                 let _ = previous.join();
             }

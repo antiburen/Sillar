@@ -17,8 +17,8 @@ use crate::pool::{Acquired, Lease, PoolKey, Rank};
 use crate::request::{AddressSpace, Body, CacheMode, CredentialsMode, Destination, Method, Mode, RedirectMode, ReferrerPolicy, Request};
 use crate::response::{Event, Exposed, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
 use crate::time;
-use rsm_sys::tls::ConnectionInfo;
-use rsm_url::{Origin, Site, Url};
+use sillar_sys::tls::ConnectionInfo;
+use sillar_url::{Origin, Site, Url};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -1502,7 +1502,7 @@ impl Fetcher {
 /// Un numero nuevo para una respuesta de la red.
 fn new_identity() -> Result<u64, NetError> {
     let mut b = [0u8; 8];
-    rsm_sys::crypto::random_bytes(&mut b).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
+    sillar_sys::crypto::random_bytes(&mut b).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
     Ok(u64::from_le_bytes(b))
 }
 

@@ -6,10 +6,10 @@
 use super::props::length;
 use super::{Renderer, State, SvgSize, fit, load_nested};
 use crate::pixels::{decode, looks_like_svg, rasterize};
-use rsm_css::values::ImageRendering;
-use rsm_dom::NodeId;
-use rsm_gfx::{DisplayList, Image, ImageQuality, Rect, Transform};
-use rsm_url::Url;
+use sillar_css::values::ImageRendering;
+use sillar_dom::NodeId;
+use sillar_gfx::{DisplayList, Image, ImageQuality, Rect, Transform};
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -68,8 +68,8 @@ impl Renderer<'_> {
             };
         }
         let Some(href) = self.href_text(n) else { return (None, Source::Missing) };
-        let Some((_, bytes)) = rsm_url::data::data_url(href) else { return self.cited(href) };
-        if let Ok(i) = rsm_image::read_info(&bytes) {
+        let Some((_, bytes)) = sillar_url::data::data_url(href) else { return self.cited(href) };
+        if let Ok(i) = sillar_image::read_info(&bytes) {
             let natural = SvgSize { width: Some(i.width as f32), height: Some(i.height as f32), ratio: None };
             let size = (i.width, i.height);
             return (Some(natural), decode(&bytes, size, size).map_or(Source::Missing, Source::Data));

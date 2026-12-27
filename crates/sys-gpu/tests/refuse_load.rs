@@ -2,9 +2,9 @@
 //! `LoadLibrary*`), y donde hay un controlador de NVIDIA se comprueba en un proceso aislado como
 //! el de GPU que el sistema ya no rechaza ninguna carga al crear el dispositivo.
 
-use rsm_sys::ipc::{Channel, Limits};
-use rsm_sys::sandbox::{self, SandboxConfig};
-use rsm_sys_gpu::{self as gpu, Device, Driver};
+use sillar_sys::ipc::{Channel, Limits};
+use sillar_sys::sandbox::{self, SandboxConfig};
+use sillar_sys_gpu::{self as gpu, Device, Driver};
 use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -65,8 +65,8 @@ fn loads(path: Option<&Path>) -> [(bool, u32); 4] {
 #[test]
 fn only_the_exact_path_is_refused_and_the_rest_passes_through() {
     SetErrorMode(sandbox::QUIET_ERROR_MODE);
-    let system = rsm_sys::system::system_directory().unwrap();
-    let dir = std::env::temp_dir().join(format!("rsm-sys-carga-{}", std::process::id()));
+    let system = sillar_sys::system::system_directory().unwrap();
+    let dir = std::env::temp_dir().join(format!("sillar-sys-carga-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let not_an_image = dir.join("no-es-imagen.dll");
     std::fs::write(&not_an_image, b"texto").unwrap();
@@ -109,7 +109,7 @@ fn child_main() -> ! {
     let chan = sandbox::child_channel(Limits { read_timeout: Some(Duration::from_secs(600)), ..Limits::default() }).expect("canal");
     let order = String::from_utf8_lossy(&chan.recv().unwrap_or_default()).into_owned();
     let reply = if order == "control" {
-        let path = rsm_sys::system::system_directory().unwrap().join(HOOK);
+        let path = sillar_sys::system::system_directory().unwrap().join(HOOK);
         // SAFETY: cadena terminada en cero.
         let m = unsafe { LoadLibraryExW(wide(&path).as_ptr(), std::ptr::null_mut(), 0) };
         format!("{}", u8::from(!m.is_null()))
@@ -154,7 +154,7 @@ fn child(order: &str) -> (String, u32) {
 /// Cargas que Code Integrity le ha rechazado a `pid` en el ultimo cuarto de hora.
 #[allow(clippy::disallowed_methods)] // herramienta del sistema para leer el registro; aqui no hay renderers
 fn rejections(pid: u32) -> Result<usize, String> {
-    let tool = rsm_sys::system::system_directory().unwrap().join("wevtutil.exe");
+    let tool = sillar_sys::system::system_directory().unwrap().join("wevtutil.exe");
     let query = format!("/q:*[System[(EventID=3033) and Execution[@ProcessID={pid}] and TimeCreated[timediff(@SystemTime) <= 900000]]]");
     let out = Command::new(tool).args(["qe", "Microsoft-Windows-CodeIntegrity/Operational", &query, "/c:50", "/f:xml"]).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -183,7 +183,7 @@ fn logged(pid: u32) -> Result<bool, String> {
 /// rechazo ya esta anotado, los anteriores tambien lo estarian.
 #[test]
 fn creating_the_device_leaves_no_rejected_load() {
-    let system = rsm_sys::system::system_directory().unwrap();
+    let system = sillar_sys::system::system_directory().unwrap();
     if !system.join(HOOK).is_file() {
         omitida(format_args!("no hay {HOOK} (sin controlador de NVIDIA)"));
         return;

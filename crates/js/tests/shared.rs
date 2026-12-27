@@ -2,7 +2,7 @@
 //! aviso, interrupcion de quien espera, y el cobro al presupuesto.
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Runtime, Value};
+use sillar_js::{Limits, Runtime, Value};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -112,7 +112,7 @@ struct Tope {
     cap: u64,
 }
 
-impl rsm_shmem::Budget for Tope {
+impl sillar_shmem::Budget for Tope {
     fn try_charge(&self, n: u64) -> bool {
         self.used.fetch_add(n, Ordering::SeqCst);
         if self.used.load(Ordering::SeqCst) > self.cap {
@@ -136,7 +136,7 @@ fn se_cobran_al_presupuesto_y_se_devuelven() {
     // Trozos de 64 KiB a medida que hacen falta (100000 bytes son dos), mas la memoria y su tabla: lo
     // mismo que cobra una memoria de ese tamano.
     let una = Arc::new(Tope { used: AtomicU64::new(0), cap: 1 << 20 });
-    let _m = rsm_shmem::SharedMemory::with_budget(100_000, 100_000, Some(una.clone())).unwrap();
+    let _m = sillar_shmem::SharedMemory::with_budget(100_000, 100_000, Some(una.clone())).unwrap();
     let cuesta = una.used.load(Ordering::SeqCst);
     assert!(cuesta > 2 << 16 && cuesta <= (2 << 16) + (16 << 10), "{cuesta}");
     assert_eq!(tope.used.load(Ordering::SeqCst), cuesta);
@@ -159,7 +159,7 @@ fn los_muertos_adelantan_la_recoleccion() {
     // Recibidos: cada uno es la unica referencia a su memoria.
     rt.collect_garbage();
     for _ in 0..1500 {
-        let m = rsm_shmem::SharedMemory::with_budget(1 << 20, 1 << 20, Some(tope.clone())).unwrap();
+        let m = sillar_shmem::SharedMemory::with_budget(1 << 20, 1 << 20, Some(tope.clone())).unwrap();
         rt.shared_array_buffer(Arc::new(m), false);
         run(&mut rt, "1");
     }

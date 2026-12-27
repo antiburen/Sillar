@@ -6,7 +6,7 @@ use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages};
 use crate::ops::{Format, KeyData};
 use crate::pkix::{bad_usages, jwk_bytes, jwk_checks, key_ops};
 use crate::{Error, Hash, Secret, ct_eq, op_err};
-use rsm_sys::crypto::keys as sys;
+use sillar_sys::crypto::keys as sys;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +64,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Key
         Some(l) => l,
     };
     let mut b = vec![0u8; length.div_ceil(8) as usize];
-    rsm_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
+    sillar_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
     if !length.is_multiple_of(8)
         && let Some(last) = b.last_mut()
     {

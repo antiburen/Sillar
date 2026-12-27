@@ -2,8 +2,8 @@
 //! corriente no enumera sus miembros) o con miembros puestos a mano, y el `length` que dice la
 //! IDL, que no sale solo de como esta escrita cada funcion.
 
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::cx::{Cx, Res};
 
 /// Interfaces cuyos miembros hay que dejar enumerables, configurables y con sus nombres.
 const SHAPED: &[&str] = &[
@@ -195,7 +195,7 @@ pub(crate) fn apply_to(cx: &Cx, rt: &mut Runtime, global: Value) -> Res<()> {
 }
 
 /// La forma de la interfaz `name`, con constructor `ctor`.
-fn shape(rt: &mut Runtime, ctor: Value, name: &str) -> Result<(), rsm_js::JsError> {
+fn shape(rt: &mut Runtime, ctor: Value, name: &str) -> Result<(), sillar_js::JsError> {
     if SHAPED.contains(&name) {
         rt.shape_interface(ctor)?;
     }

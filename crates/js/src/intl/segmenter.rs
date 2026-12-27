@@ -1,7 +1,7 @@
-//! `Intl.Segmenter`, sobre los limites de `rsm_intl::segmenter`.
+//! `Intl.Segmenter`, sobre los limites de `sillar_intl::segmenter`.
 
 use super::*;
-use rsm_intl::segmenter::{segment_end, word_like};
+use sillar_intl::segmenter::{segment_end, word_like};
 
 pub(crate) struct Segmenter {
     pub locale: String,

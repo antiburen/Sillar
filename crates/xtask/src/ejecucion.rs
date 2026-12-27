@@ -35,7 +35,7 @@ pub struct Opciones {
     pub procesos: Option<usize>,
     /// Ranuras de la maquina para esos paquetes, compartidas entre todas las copias del proyecto.
     pub ranuras: usize,
-    /// Binarios de pruebas a la vez en el corredor propio (`--paralelo N`, `RSM_PRUEBAS_PARALELO`).
+    /// Binarios de pruebas a la vez en el corredor propio (`--paralelo N`, `SILLAR_PRUEBAS_PARALELO`).
     pub paralelo: usize,
     /// Usar `cargo test` en vez del corredor propio (`--cargo`).
     pub cargo: bool,
@@ -44,8 +44,8 @@ pub struct Opciones {
 }
 
 impl Opciones {
-    /// Lee `--repetir N` y `--procesos N` de los argumentos; si faltan, `RSM_PRUEBAS_REPETIR`,
-    /// `RSM_PRUEBAS_PROCESOS` y `RSM_PRUEBAS_RANURAS` del entorno.
+    /// Lee `--repetir N` y `--procesos N` de los argumentos; si faltan, `SILLAR_PRUEBAS_REPETIR`,
+    /// `SILLAR_PRUEBAS_PROCESOS` y `SILLAR_PRUEBAS_RANURAS` del entorno.
     pub fn de_argumentos(args: &[String]) -> Result<Opciones, String> {
         let valor = |f: &str, var: &str| -> Result<Option<usize>, String> {
             let v = match args.iter().position(|a| a == f) {
@@ -57,10 +57,10 @@ impl Opciones {
                 None => Ok(None),
             }
         };
-        let repetir = valor("--repetir", "RSM_PRUEBAS_REPETIR")?.unwrap_or(1).max(1) as u32;
-        let procesos = valor("--procesos", "RSM_PRUEBAS_PROCESOS")?.map(|n| n.max(1));
-        let ranuras = valor("--ranuras", "RSM_PRUEBAS_RANURAS")?.unwrap_or(1).max(1);
-        let paralelo = valor("--paralelo", "RSM_PRUEBAS_PARALELO")?.unwrap_or_else(crate::corredor::trabajadores_por_omision).max(1);
+        let repetir = valor("--repetir", "SILLAR_PRUEBAS_REPETIR")?.unwrap_or(1).max(1) as u32;
+        let procesos = valor("--procesos", "SILLAR_PRUEBAS_PROCESOS")?.map(|n| n.max(1));
+        let ranuras = valor("--ranuras", "SILLAR_PRUEBAS_RANURAS")?.unwrap_or(1).max(1);
+        let paralelo = valor("--paralelo", "SILLAR_PRUEBAS_PARALELO")?.unwrap_or_else(crate::corredor::trabajadores_por_omision).max(1);
         let cargo = args.iter().any(|a| a == "--cargo");
         Ok(Opciones { repetir, procesos, ranuras, paralelo, cargo, entorno: Vec::new() })
     }
@@ -250,7 +250,7 @@ pub struct Ranura {
 }
 
 pub fn tomar_ranura(ranuras: usize) -> Option<Ranura> {
-    tomar_ranura_en(&std::env::temp_dir().join("rsm-pruebas-procesos"), ranuras)
+    tomar_ranura_en(&std::env::temp_dir().join("sillar-pruebas-procesos"), ranuras)
 }
 
 fn tomar_ranura_en(dir: &Path, ranuras: usize) -> Option<Ranura> {
@@ -380,13 +380,13 @@ pub fn cargo_test(raiz: &Path) -> Command {
 mod pruebas {
     use super::*;
 
-    const SALIDA: &str = r"   Compiling rsm-x v0.1.0
-     Running unittests src\lib.rs (C:/t\debug\build\rsm-x/0aa\out\rsm_x-0aa.exe)
+    const SALIDA: &str = r"   Compiling sillar-x v0.1.0
+     Running unittests src\lib.rs (C:/t\debug\build\sillar-x/0aa\out\sillar_x-0aa.exe)
 
 running 3 tests
 ...
 test result: ok. 3 passed; 0 failed
-     Running tests\media.rs (C:/t\debug\build\rsmium/2bb\out\media-2bb.exe)
+     Running tests\media.rs (C:/t\debug\build\sillar/2bb\out\media-2bb.exe)
 
 running 2 tests
 .F
@@ -400,16 +400,16 @@ failures:
     killing_the_decoder_only_breaks_the_element
 
 test result: FAILED. 1 passed; 1 failed
-     Running unittests src\main.rs (C:/t\debug\build\rsm-xtask/3cc\out\xtask-3cc.exe)
+     Running unittests src\main.rs (C:/t\debug\build\sillar-xtask/3cc\out\xtask-3cc.exe)
 test vigilar::pruebas::x ... FAILED
-     Running tests\gpu.rs (C:/t\debug\build\rsmium/4dd\out\gpu-4dd.exe)
-error: test failed, to rerun pass `-p rsmium --test gpu`
-   Doc-tests rsm_js
+     Running tests\gpu.rs (C:/t\debug\build\sillar/4dd\out\gpu-4dd.exe)
+error: test failed, to rerun pass `-p sillar --test gpu`
+   Doc-tests sillar_js
 ---- crates\js\src\lib.rs - (line 11) stdout ----
 error: 4 targets failed:
-    `-p rsmium --test media`
-    `-p rsm-xtask --bin xtask`
-    `-p rsmium --test gpu`
+    `-p sillar --test media`
+    `-p sillar-xtask --bin xtask`
+    `-p sillar --test gpu`
 ";
 
     #[test]
@@ -419,26 +419,26 @@ error: 4 targets failed:
         assert_eq!(
             d,
             [
-                "-p rsm-js --doc crates\\js\\src\\lib.rs - (line 11)",
-                "-p rsm-xtask --bins vigilar::pruebas::x",
-                "-p rsmium --test gpu (el objetivo entero)",
-                "-p rsmium --test media killing_the_decoder_only_breaks_the_element",
+                "-p sillar-js --doc crates\\js\\src\\lib.rs - (line 11)",
+                "-p sillar-xtask --bins vigilar::pruebas::x",
+                "-p sillar --test gpu (el objetivo entero)",
+                "-p sillar --test media killing_the_decoder_only_breaks_the_element",
             ]
         );
         let m = f.iter().find(|f| f.prueba.as_deref() == Some("killing_the_decoder_only_breaks_the_element")).unwrap();
-        assert_eq!(m.argumentos(), ["-p", "rsmium", "--test", "media", "--", "--exact", "killing_the_decoder_only_breaks_the_element"]);
+        assert_eq!(m.argumentos(), ["-p", "sillar", "--test", "media", "--", "--exact", "killing_the_decoder_only_breaks_the_element"]);
         let g = f.iter().find(|f| f.prueba.is_none()).unwrap();
-        assert_eq!(g.argumentos(), ["-p", "rsmium", "--test", "gpu"]);
+        assert_eq!(g.argumentos(), ["-p", "sillar", "--test", "gpu"]);
     }
 
     #[test]
     fn salida_breve_de_cargo() {
         // Con `-q` no hay lineas `Running`: el objetivo sale de la sugerencia de cargo.
-        let s = "running 3 tests\n.F.\nminimos::a --- FAILED\nfailures:\n\n---- minimos::a stdout ----\npanico\n\nfailures:\n    minimos::a\n\ntest result: FAILED. 2 passed; 1 failed\nerror: test failed, to rerun pass `-p rsm-xtask --bin xtask`\nerror: test failed, to rerun pass `-p rsmium --test media`\nerror: 2 targets failed:\n    `-p rsm-xtask --bin xtask`\n    `-p rsmium --test media`\n";
+        let s = "running 3 tests\n.F.\nminimos::a --- FAILED\nfailures:\n\n---- minimos::a stdout ----\npanico\n\nfailures:\n    minimos::a\n\ntest result: FAILED. 2 passed; 1 failed\nerror: test failed, to rerun pass `-p sillar-xtask --bin xtask`\nerror: test failed, to rerun pass `-p sillar --test media`\nerror: 2 targets failed:\n    `-p sillar-xtask --bin xtask`\n    `-p sillar --test media`\n";
         let f = analizar_salida(s);
         let d: Vec<String> = f.iter().map(Fallo::describir).collect();
-        assert_eq!(d, ["-p rsm-xtask --bin xtask minimos::a", "-p rsmium --test media (el objetivo entero)"]);
-        assert_eq!(f[0].argumentos(), ["-p", "rsm-xtask", "--bin", "xtask", "--", "--exact", "minimos::a"]);
+        assert_eq!(d, ["-p sillar-xtask --bin xtask minimos::a", "-p sillar --test media (el objetivo entero)"]);
+        assert_eq!(f[0].argumentos(), ["-p", "sillar-xtask", "--bin", "xtask", "--", "--exact", "minimos::a"]);
     }
 
     #[test]
@@ -457,9 +457,9 @@ error: 4 targets failed:
 
     #[test]
     fn el_entorno_llega_a_la_orden() {
-        let op = Opciones { entorno: vec![("RSM_JS_ESTRES", "1")], ..Opciones::default() };
+        let op = Opciones { entorno: vec![("SILLAR_JS_ESTRES", "1")], ..Opciones::default() };
         let c = orden(&proceso::raiz(), &op);
-        assert!(c.get_envs().any(|(k, v)| k == "RSM_JS_ESTRES" && v.is_some_and(|v| v == "1")));
+        assert!(c.get_envs().any(|(k, v)| k == "SILLAR_JS_ESTRES" && v.is_some_and(|v| v == "1")));
     }
 
     #[test]
@@ -475,14 +475,14 @@ error: 4 targets failed:
         let raiz = proceso::raiz();
         let g = Grafo::leer(&raiz).unwrap();
         let p = paquetes_con_procesos(&raiz, &g);
-        assert!(p.contains("rsmium") && p.contains("rsm-sys"), "{p:?}");
-        assert!(!p.contains("rsm-js") && !p.contains("rsm-css"), "{p:?}");
+        assert!(p.contains("sillar") && p.contains("sillar-sys"), "{p:?}");
+        assert!(!p.contains("sillar-js") && !p.contains("sillar-css"), "{p:?}");
     }
 
     #[test]
     fn ranuras_excluyentes() {
         // Una ranura tomada no la puede tomar nadie mas hasta que se suelta.
-        let dir = std::env::temp_dir().join(format!("rsm-ranuras-prueba-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-ranuras-prueba-{}", std::process::id()));
         let a = tomar_ranura_en(&dir, 1).unwrap();
         let f = File::options().write(true).open(dir.join("ranura-0.lock")).unwrap();
         assert!(f.try_lock().is_err());

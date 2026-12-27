@@ -27,8 +27,8 @@ coma flotante por píxel en matriz, tablas, conversión de color, aritmética y 
 el color. La mezcla normal de fuera de los filtros conserva sus atajos. Medido con contenidos vacío, negro, opaco,
 medio, ruido y damero.
 
-Lienzo (`rsm-canvas`): rellenos, trazos, texto e imágenes se pintan por baldosas sobre el propio lienzo y se reparten en
-hilos solo a partir de 1 Mpx por hilo de más. Las imágenes sin giro se muestrean con SSSE3 (`rsm-arch`), con las
+Lienzo (`sillar-canvas`): rellenos, trazos, texto e imágenes se pintan por baldosas sobre el propio lienzo y se reparten en
+hilos solo a partir de 1 Mpx por hilo de más. Las imágenes sin giro se muestrean con SSSE3 (`sillar-arch`), con las
 mismas cuentas enteras que la vía escalar, así que dan los mismos píxeles.
 
 No soportado o pendiente:

@@ -1,0 +1,179 @@
+# Interfaz publica de sillar-codecs (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Config:: fn channels(&self) -> Option<usize>
+Config:: fn from_adts(object: u8, rate_index: u8, configuration: u8) -> Result<Config, Error>
+Config:: fn parse(asc: &[u8]) -> Result<Config, Error>
+Config:: fn sample_rate(&self) -> u32
+Decoder:: fn bytes(&self) -> usize
+Decoder:: fn bytes_for(channels: usize) -> usize
+Decoder:: fn bytes_for(ident: &Ident) -> usize
+Decoder:: fn bytes_for(info: &StreamInfo) -> usize
+Decoder:: fn channel(&self, c: usize) -> &[f32]
+Decoder:: fn channel(&self, c: usize) -> &[i64]
+Decoder:: fn channels(&self) -> usize
+Decoder:: fn decode(&mut self, block: &[u8]) -> Result<usize, Error>
+Decoder:: fn decode(&mut self, data: &[u8]) -> Result<Option<Arc<Frame>>, Error>
+Decoder:: fn decode(&mut self, data: &[u8], check_crc: bool) -> Result<(usize, usize), Error>
+Decoder:: fn decode(&mut self, frame: &[u8], pcm: &mut [f32]) -> Result<usize, Error>
+Decoder:: fn decode(&mut self, packet: &[u8]) -> Result<usize, Error>
+Decoder:: fn forget_reservoir(&mut self)
+Decoder:: fn ident(&self) -> &Ident
+Decoder:: fn info(&self) -> &StreamInfo
+Decoder:: fn learn_layout(&mut self, block: &[u8]) -> Result<(), Error>
+Decoder:: fn new() -> Decoder
+Decoder:: fn new(config: Config) -> Decoder
+Decoder:: fn new(ident: Ident, setup: Setup) -> Decoder
+Decoder:: fn new(info: StreamInfo) -> Decoder
+Decoder:: fn reset(&mut self)
+Decoder:: fn sample_rate(&self) -> u32
+Decoder:: fn samples(&self) -> usize
+Decoder:: fn set_max_size(&mut self, big: usize, small: usize)
+Decoder:: fn set_threads(&mut self, n: usize)
+Decoder:: fn work(&self) -> usize
+Frame:: fn new(width: usize, height: usize, ss_x: usize, ss_y: usize) -> Frame
+Frame:: fn rows(&self, plane: usize) -> impl Iterator<Item = &[u8]>
+FrameHeader:: fn channels(&self) -> usize
+FrameHeader:: fn parse(b: &[u8]) -> Option<FrameHeader>
+Header:: fn channels(&self) -> usize
+Header:: fn granules(&self) -> usize
+Header:: fn parse(b: &[u8]) -> Option<Header>
+Header:: fn samples(&self) -> usize
+Header:: fn side_len(&self) -> usize
+Ident:: fn parse(p: &[u8]) -> Option<Ident>
+Setup:: fn bytes(&self) -> usize
+Setup:: fn parse(ident: &Ident, p: &[u8]) -> Result<Setup, Error>
+Setup:: fn parse_within(ident: &Ident, p: &[u8], max_bytes: usize) -> Result<Setup, Error>
+Setup:: fn precompute_vectors(&mut self, max_bytes: usize) -> usize
+SideInfo:: fn parse(h: &Header, b: &[u8]) -> Result<SideInfo, Error>
+StreamInfo:: fn parse(b: &[u8]) -> Option<StreamInfo>
+aac: Error::HighEfficiency
+aac: Error::Invalid
+aac: Error::Unsupported
+aac: const FRAME: usize
+aac: const MAX_CHANNELS: usize
+aac: enum Error
+aac: struct Decoder
+aac: use config::{Config, RATES}
+aac::config: const RATES: [u32; 13]
+aac::config: struct Config
+flac: Error::BadCrc
+flac: Error::InvalidData
+flac: Error::InvalidHeader
+flac: Error::Mismatch
+flac: Error::Truncated
+flac: FrameHeader.assignment: u8
+flac: FrameHeader.bits_per_sample: u32
+flac: FrameHeader.block_size: usize
+flac: FrameHeader.len: usize
+flac: FrameHeader.sample_rate: u32
+flac: StreamInfo.bits_per_sample: u32
+flac: StreamInfo.channels: usize
+flac: StreamInfo.max_block: u32
+flac: StreamInfo.min_block: u32
+flac: StreamInfo.sample_rate: u32
+flac: StreamInfo.total_samples: u64
+flac: const MAX_BLOCK: usize
+flac: const MAX_CHANNELS: usize
+flac: const MAX_RATE: u32
+flac: enum Error
+flac: fn crc16(data: &[u8]) -> u16
+flac: fn crc8(data: &[u8]) -> u8
+flac: fn parse_metadata(b: &[u8], max_blocks: usize) -> Option<(StreamInfo, usize)>
+flac: struct Decoder
+flac: struct FrameHeader
+flac: struct StreamInfo
+impl Config
+impl Decoder
+impl Default for Decoder
+impl Frame
+impl FrameHeader
+impl Header
+impl Ident
+impl Setup
+impl SideInfo
+impl StreamInfo
+mod aac
+mod flac
+mod mp3
+mod vorbis
+mod vp9
+mp3: Error::BufferTooSmall
+mp3: Error::InvalidFrame
+mp3: Error::MissingReservoir
+mp3: Granule.big_values: u32
+mp3: Granule.block_type: u8
+mp3: Granule.count1table_select: bool
+mp3: Granule.global_gain: u32
+mp3: Granule.mixed_block: bool
+mp3: Granule.part2_3_length: u32
+mp3: Granule.preflag: bool
+mp3: Granule.region0_count: u32
+mp3: Granule.region1_count: u32
+mp3: Granule.scalefac_compress: u32
+mp3: Granule.scalefac_scale: bool
+mp3: Granule.subblock_gain: [u8; 3]
+mp3: Granule.table_select: [u8; 3]
+mp3: Header.bitrate_kbps: u32
+mp3: Header.crc: bool
+mp3: Header.len: usize
+mp3: Header.mode: Mode
+mp3: Header.mode_ext: u8
+mp3: Header.rate_index: usize
+mp3: Header.sample_rate: u32
+mp3: Header.version: Version
+mp3: Mode::DualChannel
+mp3: Mode::JointStereo
+mp3: Mode::Mono
+mp3: Mode::Stereo
+mp3: SideInfo.granules: [[Granule; 2]; 2]
+mp3: SideInfo.main_data_begin: usize
+mp3: SideInfo.scfsi: [[bool; 4]; 2]
+mp3: Version::Mpeg1
+mp3: Version::Mpeg2
+mp3: Version::Mpeg25
+mp3: const GRANULE: usize
+mp3: const MAX_FRAME_SAMPLES: usize
+mp3: enum Error
+mp3: enum Mode
+mp3: enum Version
+mp3: struct Decoder
+mp3: struct Granule
+mp3: struct Header
+mp3: struct SideInfo
+vorbis: Error::InvalidHeader
+vorbis: Error::InvalidPacket
+vorbis: Error::InvalidSetup
+vorbis: Error::NotAudio
+vorbis: Error::TooLarge
+vorbis: Ident.blocksize: [usize; 2]
+vorbis: Ident.channels: usize
+vorbis: Ident.sample_rate: u32
+vorbis: const MAX_BLOCK: usize
+vorbis: const MAX_CHANNELS: usize
+vorbis: const MAX_PACKET_SAMPLES: usize
+vorbis: const MAX_RATE: u32
+vorbis: const MAX_SETUP_BYTES: usize
+vorbis: enum Error
+vorbis: fn is_comment(p: &[u8]) -> bool
+vorbis: struct Decoder
+vorbis: struct Ident
+vorbis: struct Setup
+vp9: Error::Invalid(&'static str)
+vp9: Error::Unsupported(&'static str)
+vp9: const MAX_DIMENSION: usize
+vp9: const MAX_PIXELS: usize
+vp9: enum Error
+vp9: struct Decoder
+vp9: use frame::{Frame, Plane}
+vp9::frame: Frame.color_range: u8
+vp9::frame: Frame.color_space: u8
+vp9::frame: Frame.height: usize
+vp9::frame: Frame.planes: [Plane; 3]
+vp9::frame: Frame.ss_x: usize
+vp9::frame: Frame.ss_y: usize
+vp9::frame: Frame.width: usize
+vp9::frame: Plane.data: Vec<u8>
+vp9::frame: Plane.height: usize
+vp9::frame: Plane.stride: usize
+vp9::frame: Plane.width: usize
+vp9::frame: struct Frame
+vp9::frame: struct Plane

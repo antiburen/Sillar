@@ -38,7 +38,7 @@ wire_enum! {
     // rango 1500..=1599: decodificadores de video
     /// Del navegador al renderer.
     pub enum ToRenderer {
-        /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `rsm_text::db::encode_index`.
+        /// Primer mensaje tras `Hello`. `font_index` es el indice de caras de `sillar_text::db::encode_index`.
         Init = 1 { version: u16, font_index: Bytes, font_files: u32, scheme: ColorScheme, locale: String },
         /// `visible`: tiene fotogramas. `background`: su pestana no se ve.
         CreatePage = 2 { page: PageId, width: u32, height: u32, scale: f32, zoom: f32, visible: bool, background: bool },
@@ -183,7 +183,7 @@ wire_enum! {
         /// Evento de un reproductor del documento `doc` (los numeros de reproductor se repiten en
         /// cada documento: el de uno anterior no debe llegar al del nuevo).
         MediaEvent = 32 { page: PageId, doc: DocumentId, player: PlayerId, event: MediaEvent },
-        /// Formatos de medios que el sistema decodifica de verdad (ver `rsm_media::mime`).
+        /// Formatos de medios que el sistema decodifica de verdad (ver `sillar_media::mime`).
         MediaFormats = 33 { formats: Vec<String> },
         /// Pantalla de la ventana de la pestana (`screen`), su area de trabajo y la ventana entera
         /// con la interfaz, en pixeles fisicos y coordenadas de pantalla. Va a todas las paginas de
@@ -295,7 +295,7 @@ wire_enum! {
         },
         /// Trozo de la corriente de respuestas de IndexedDB para el documento (`ctx` 0) o uno
         /// de sus workers.
-        /// Respuesta del contexto WebGL `ctx` (formato de `rsm_webgl::gl::remote`); `ctx` 0 dice si
+        /// Respuesta del contexto WebGL `ctx` (formato de `sillar_webgl::gl::remote`); `ctx` 0 dice si
         /// hay WebGL (un byte, 1 o 0).
         Gl = 300 { ctx: u32, data: Bytes },
         /// La ventana de la pagina presenta por el proceso de GPU (`on`): sus lienzos WebGL opacos
@@ -303,14 +303,14 @@ wire_enum! {
         /// leerse en cada fotograma. Sin ella, se leen y se pintan con la pagina.
         GlLayers = 301 { page: PageId, on: bool },
         Idb = 110 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
-        /// Trozo de la corriente de respuestas de Cache Storage (formato de `rsm_cache_wire`) para
+        /// Trozo de la corriente de respuestas de Cache Storage (formato de `sillar_cache_wire`) para
         /// el documento (`ctx` 0) o uno de sus workers.
         Cache = 400 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
-        /// Trozo de la corriente de mensajes de los service workers (`rsm_sw::op`) para el documento
+        /// Trozo de la corriente de mensajes de los service workers (`sillar_sw::op`) para el documento
         /// (`ctx` 0) o el hilo de su service worker.
         ServiceWorker = 600 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
         /// El documento (la pagina oculta de un service worker) arranca su hilo con el script `url`;
-        /// `start` es el primer mensaje que recibe (`rsm_sw::op::START`).
+        /// `start` es el primer mensaje que recibe (`sillar_sw::op::START`).
         StartServiceWorker = 601 { page: PageId, doc: DocumentId, url: String, module: bool, start: Bytes },
         /// El documento (la pagina oculta de un `SharedWorker`) arranca su hilo con el script
         /// `url`, que descarga como el de cualquier worker. `source`: los bytes del de un `blob:`,
@@ -636,7 +636,7 @@ wire_enum! {
         /// sin datos pregunta si hay WebGL. Espera siempre un `Gl` de vuelta.
         Gl = 300 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
         Idb = 110 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
-        /// Trozo de la corriente de peticiones de Cache Storage (formato de `rsm_cache_wire`) del
+        /// Trozo de la corriente de peticiones de Cache Storage (formato de `sillar_cache_wire`) del
         /// documento (`ctx` 0) o de uno de sus workers. El navegador la reensambla y valida cada
         /// elemento; la particion la pone el.
         Cache = 400 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
@@ -657,7 +657,7 @@ wire_enum! {
         Drag = 1300 { page: PageId, doc: DocumentId, ask: DragAsk },
         /// Termino el worker `ctx` (nunca 0) del documento: se van sus canales, locks y peticiones.
         CoordGone = 412 { page: PageId, doc: DocumentId, ctx: u32 },
-        /// Trozo de la corriente de mensajes de los service workers (`rsm_sw::op`) del documento
+        /// Trozo de la corriente de mensajes de los service workers (`sillar_sw::op`) del documento
         /// (`ctx` 0) o del hilo de su service worker.
         ServiceWorker = 600 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes },
         /// `new SharedWorker(url, { name, type, credentials })` del documento. `id`, el numero

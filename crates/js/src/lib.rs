@@ -1,4 +1,4 @@
-//! Motor JavaScript de RSmium: parser, compilador a bytecode, maquina virtual y
+//! Motor JavaScript de Sillar: parser, compilador a bytecode, maquina virtual y
 //! recolector de basura. No conoce el DOM: el integrador expone sus objetos
 //! mediante funciones y clases del anfitrion.
 //!
@@ -9,7 +9,7 @@
 //! # Ejemplo
 //!
 //! ```
-//! use rsm_js::{ClassBuilder, Limits, Runtime, Value};
+//! use sillar_js::{ClassBuilder, Limits, Runtime, Value};
 //! use std::cell::RefCell;
 //! use std::rc::Rc;
 //! use std::time::Duration;
@@ -66,7 +66,7 @@
 //! // Un bucle infinito se corta por presupuesto de tiempo.
 //! rt.set_time_budget(Some(Duration::from_millis(20)));
 //! let e = rt.eval("for (;;) {}", "bucle.js").unwrap_err();
-//! assert_eq!(e.kind, rsm_js::ErrorKind::Timeout);
+//! assert_eq!(e.kind, sillar_js::ErrorKind::Timeout);
 //! assert!(rt.memory_usage() > 0);
 //! ```
 //!
@@ -80,7 +80,7 @@
 //! [`Runtime::finish_dynamic_import`].
 //!
 //! ```
-//! let mut rt = rsm_js::Runtime::new(Default::default());
+//! let mut rt = sillar_js::Runtime::new(Default::default());
 //! let main = rt.compile_module("import { n } from './dep.js'; globalThis.r = n + 1", "main.js").unwrap();
 //! assert_eq!(rt.module_requests(main)[0].specifier, "./dep.js");
 //! let dep = rt.compile_module("export const n = 41", "dep.js").unwrap();
@@ -116,7 +116,7 @@
 //! pasan de uno a otro sin copia ni envoltorio.
 //!
 //! ```
-//! let mut rt = rsm_js::Runtime::new(Default::default());
+//! let mut rt = sillar_js::Runtime::new(Default::default());
 //! let otro = rt.create_realm().unwrap();
 //! let g = rt.realm_global(otro).unwrap();
 //! rt.set_property(rt.global_object(), "otro", g).unwrap();
@@ -129,13 +129,13 @@
 //!
 //! # `Intl`
 //!
-//! Los datos salen de CLDR y van en el ejecutable (`data/intl.bin` de `rsm-intl`, con su licencia al lado;
+//! Los datos salen de CLDR y van en el ejecutable (`data/intl.bin` de `sillar-intl`, con su licencia al lado;
 //! los genera `tools/gen_intl.py`). Se leen donde estan: no se copian ni se descodifican.
 //! El idioma por defecto es el que fije el anfitrion con [`Runtime::set_default_locale`] y la
 //! zona horaria local es la tabla de `Date`, cuyo nombre se deduce de ella.
 //!
 //! ```
-//! let mut rt = rsm_js::Runtime::new(Default::default());
+//! let mut rt = sillar_js::Runtime::new(Default::default());
 //! rt.set_default_locale("es-ES");
 //! let v = rt.eval("(12345.6).toLocaleString(undefined, { style: 'currency', currency: 'EUR' })", "n.js").unwrap();
 //! assert_eq!(rt.value_to_string(v).unwrap(), "12.345,60\u{a0}€");
@@ -157,7 +157,7 @@
 //! - Lo posterior a ES2023, salvo `groupBy`, `Promise.withResolvers` y
 //!   `isWellFormed`: faltan el global `Iterator` y sus ayudantes, las operaciones
 //!   de conjuntos de `Set` y los ArrayBuffer redimensionables. `Temporal` esta (ver
-//!   `rsm-temporal`), sin los calendarios `chinese`, `dangi` e `islamic-umalqura`.
+//!   `sillar-temporal`), sin los calendarios `chinese`, `dangi` e `islamic-umalqura`.
 //! - RegExp: cadenas de varios caracteres en clases `v` y propiedades de
 //!   secuencias (`RGI_Emoji`...). Dan SyntaxError. Un patron que agota el
 //!   presupuesto de pasos lanza Error.
@@ -170,7 +170,7 @@
 //! bucle propio con caches de propiedades por funcion (vease el modulo `fast`); el resto
 //! usa la version general. En los fuentes grandes, las funciones que no se llaman al
 //! cargar solo se analizan (los errores de sintaxis se siguen detectando al principio)
-//! y se compilan la primera vez que se ejecutan. `cargo run --release -p rsm-js
+//! y se compilan la primera vez que se ejecutan. `cargo run --release -p sillar-js
 //! --example bench` mide tiempos y heap.
 //!
 //! # Pila nativa
@@ -187,13 +187,13 @@
 // mutan el runtime; `Box<Vec>` y `Box<HashMap>` mantienen pequeno el tipo de objeto.
 #![allow(clippy::wrong_self_convention, clippy::box_collection)]
 
-// Modulos de rsm-js-base con sus rutas de siempre (`crate::value`...).
-use rsm_js_base::{bigint, date as civil, numconv, strings, value};
-use rsm_unicode as unicode;
-// Modulos de rsm-js-syntax, igual.
-use rsm_js_syntax::{lexer, parser, regexp};
-// Modulos de rsm-js-compiler, igual.
-use rsm_js_compiler::{bytecode, compiler};
+// Modulos de sillar-js-base con sus rutas de siempre (`crate::value`...).
+use sillar_js_base::{bigint, date as civil, numconv, strings, value};
+use sillar_unicode as unicode;
+// Modulos de sillar-js-syntax, igual.
+use sillar_js_syntax::{lexer, parser, regexp};
+// Modulos de sillar-js-compiler, igual.
+use sillar_js_compiler::{bytecode, compiler};
 
 mod api;
 mod brand;
@@ -236,7 +236,7 @@ pub use internal::internal_compiles;
 pub use intl::zones::set_zone_rules;
 pub use modules::{DynamicImport, ModuleId, ModuleRequest};
 pub use order::MemberOrder;
-pub use rsm_shmem::LinearBytes;
 pub use runtime::{CodeForEval, Compile, CompileGuard, Limits, MAX_REALMS, Runtime};
+pub use sillar_shmem::LinearBytes;
 pub use structured::{CloneBuilder, CloneSink, CloneToken};
 pub use value::Value;

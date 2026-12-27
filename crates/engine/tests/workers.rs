@@ -74,7 +74,7 @@ fn worker_script_goes_out_as_a_worker() {
     t.load("<!DOCTYPE html><script>const w = new Worker('w.js'); w.onmessage = e => { document.title = e.data; };</script>");
     wait_title(&mut t, "hola");
     let (id, req) = t.host.requests.iter().find(|r| r.1.url == "https://example.test/dir/w.js").cloned().expect("pedido");
-    assert_eq!(req.destination, rsm_engine::host::Destination::Worker);
+    assert_eq!(req.destination, sillar_engine::host::Destination::Worker);
     assert_eq!(t.host.csp_src.get(&id), Some(&vec![vec!["https://w.test".to_string(), "'self'".to_string()]]));
 }
 
@@ -96,12 +96,12 @@ fn module_worker_graph_uses_worker_src() {
     let find = |t: &Test, u: &str| t.host.requests.iter().find(|r| r.1.url == u).cloned();
     for u in ["https://example.test/dir/m.js", "https://example.test/dir/dep.js"] {
         let (id, req) = find(&t, u).expect(u);
-        assert_eq!(req.destination, rsm_engine::host::Destination::Worker, "{u}");
+        assert_eq!(req.destination, sillar_engine::host::Destination::Worker, "{u}");
         assert_eq!(t.host.csp_src.get(&id), Some(&vec![vec!["'self'".to_string()]]), "{u}");
     }
     assert!(find(&t, "https://example.test/dir/dyn.js").is_none());
     let (_, d) = find(&t, "https://s.test/d.js").expect("d.js");
-    assert_eq!(d.destination, rsm_engine::host::Destination::Script);
+    assert_eq!(d.destination, sillar_engine::host::Destination::Script);
 }
 
 /// Las redirecciones del grafo de un worker de modulo se juzgan con `worker-src` (que niega
@@ -330,9 +330,9 @@ fn a_worker_loads_its_own_fonts() {
     wait_title(&mut t, "false,loaded,0,unloaded,1,false,loaded,true,110.0,false,110.0,loaded,110.0,1,loaded,false,loaded,NetworkError,true,loaded");
     assert_eq!(t.js("[document.fonts.size, document.fonts.check('20px W')].join()"), "0,true");
     let req = &t.host.requests.iter().find(|r| r.1.url.ends_with("/dir/m.ttf")).expect("pedida").1;
-    assert_eq!(req.destination, rsm_engine::host::Destination::Font);
-    assert_eq!(req.mode, rsm_engine::host::RequestMode::Cors);
-    assert_eq!(req.credentials, rsm_engine::host::Credentials::SameOrigin);
+    assert_eq!(req.destination, sillar_engine::host::Destination::Font);
+    assert_eq!(req.mode, sillar_engine::host::RequestMode::Cors);
+    assert_eq!(req.credentials, sillar_engine::host::Credentials::SameOrigin);
     assert_eq!(req.referrer.as_deref(), Some("https://example.test/dir/w.js"));
 }
 

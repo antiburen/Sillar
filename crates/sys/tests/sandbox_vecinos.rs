@@ -6,15 +6,15 @@
 //!
 //! El mismo binario de prueba hace de hijo: `vecino_entry` solo hace algo si lo lanzo el sandbox.
 
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedMemory};
-use rsm_sys::process::{self as sp, Process, ProcessAccess};
-use rsm_sys::sandbox::{self, MediaProfile, SandboxConfig};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedMemory};
+use sillar_sys::process::{self as sp, Process, ProcessAccess};
+use sillar_sys::sandbox::{self, MediaProfile, SandboxConfig};
 use std::os::windows::io::AsHandle;
 use std::time::Duration;
 
 /// Dato que solo tienen los procesos de este binario, en la misma direccion en todos (ASLR
 /// reubica cada imagen una vez por arranque del sistema).
-static SECRETO: [u8; 32] = *b"rsm-vecino-secreto-0123456789abc";
+static SECRETO: [u8; 32] = *b"sillar-vecino-secreto-0123456789";
 
 /// Hilos que barren PID a la vez en el atacante.
 const SCANNERS: u32 = 4;

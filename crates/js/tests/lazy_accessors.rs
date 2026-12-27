@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ClassBuilder, ClassId, Runtime, Value};
+use sillar_js::{ClassBuilder, ClassId, Runtime, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 

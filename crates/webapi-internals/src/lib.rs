@@ -9,10 +9,10 @@
 mod face;
 pub use face::{form_member, labels_member, value_members};
 
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::custom::internals_el;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::custom::internals_el;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
 use std::rc::Rc;
 
 /// `shadowRoot`, el primero del IDL.
@@ -42,12 +42,12 @@ pub fn states_member(c: Cls) -> Cls {
 
 /// Deja `CustomStateSet` en la ventana: la clase la hace su guion la primera vez que se usa.
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let factory = rt.eval_internal(include_str!("states.js"), "rsm:states").map_err(|e| cx.jerr(e))?;
+    let factory = rt.eval_internal(include_str!("states.js"), "sillar:states").map_err(|e| cx.jerr(e))?;
     let factory = rt.root(factory);
     let c2 = cx.clone();
     let sync = rt.new_function("", 3, move |rt, call| sync(&c2, rt, call));
     let sync = rt.root(sync);
-    let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
+    let [later, ran] = sillar_webapi_core::deferred::helpers(cx, rt);
     let g = rt.global_object();
     let (factory, sync) = (factory.get(rt), sync.get(rt));
     let make = call(cx, rt, factory, Value::UNDEFINED, &[g, sync, later, ran])?;

@@ -13,16 +13,16 @@ mod convert;
 mod defaults;
 
 use config::Config;
-use rsm_dom::{Namespace, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, call, dict_get, need, to_str};
-use rsm_webapi_core::csp::{Trusted, trusted_text};
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore;
-use rsm_webapi_core::element::{mark_scripts_started, this_element};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::node::this_node;
-use rsm_webapi_core::obj::{DocInfo, ObjData};
+use sillar_dom::{Namespace, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, call, dict_get, need, to_str};
+use sillar_webapi_core::csp::{Trusted, trusted_text};
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore;
+use sillar_webapi_core::element::{mark_scripts_started, this_element};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::node::this_node;
+use sillar_webapi_core::obj::{DocInfo, ObjData};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -171,12 +171,12 @@ fn set_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo, entry: Entry, context: N
     if entry.safe && script {
         return UNDEF;
     }
-    if markup.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
+    if markup.len() > sillar_webapi_core::limits::MAX_MARKUP_BYTES {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
     }
     // Cota previa: cada nodo nuevo necesita un '<' (o es texto entre etiquetas).
     domcore::check_capacity(cx, rt, markup.bytes().filter(|&b| b == b'<').count() + 2)?;
-    let parse = if shadows(config.as_ref()) { rsm_html::parse_fragment_with_shadows } else { rsm_html::parse_fragment };
+    let parse = if shadows(config.as_ref()) { sillar_html::parse_fragment_with_shadows } else { sillar_html::parse_fragment };
     let fragment = parse(&mut cx.doc_mut(), context, &markup, true);
     if let Some(config) = &config {
         apply::sanitize(&mut cx.doc_mut(), fragment, config, entry.safe);
@@ -188,29 +188,29 @@ fn set_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo, entry: Entry, context: N
     }
     cx.s.borrow_mut().pending_free.push(fragment);
     domcore::replace_all(cx, rt, Some(fragment), target)?;
-    rsm_webapi_core::insertion::detached_images(cx, rt, target)?;
+    sillar_webapi_core::insertion::detached_images(cx, rt, target)?;
     let parsed = cx.doc().children(target).collect();
-    rsm_webapi_core::custom::upgrade_parsed(cx, rt, target, parsed);
+    sillar_webapi_core::custom::upgrade_parsed(cx, rt, target, parsed);
     UNDEF
 }
 
 /// Un documento nuevo, sin ventana, con el marcado limpio.
 fn parse_html(cx: &Cx, rt: &mut Runtime, call: &CallInfo, entry: Entry) -> HostResult {
     let (markup, config) = entry.arguments(cx, rt, call)?;
-    if markup.len() > rsm_webapi_core::limits::MAX_MARKUP_BYTES {
+    if markup.len() > sillar_webapi_core::limits::MAX_MARKUP_BYTES {
         return Err(dom_err(cx, rt, "QuotaExceededError", "Markup too large."));
     }
     domcore::check_capacity(cx, rt, markup.len() / 2 + 8)?;
-    let options = rsm_html::ParserOptions { scripting: false, declarative_shadow: shadows(config.as_ref()), ..Default::default() };
+    let options = sillar_html::ParserOptions { scripting: false, declarative_shadow: shadows(config.as_ref()), ..Default::default() };
     // Se limpia antes de copiarlo al arbol de la ventana.
-    let mut parsed = rsm_html::parse_document(&markup, options);
+    let mut parsed = sillar_html::parse_document(&markup, options);
     if let Some(config) = &config {
         let root = parsed.root();
         apply::sanitize(&mut parsed, root, config, entry.safe);
     }
-    let quirks = parsed.quirks_mode == rsm_dom::QuirksMode::Quirks;
+    let quirks = parsed.quirks_mode == sillar_dom::QuirksMode::Quirks;
     let info = DocInfo { html: true, content_type: "text/html".into(), url: "about:blank".into(), quirks };
-    let doc = rsm_webapi_core::document::new_document(cx, rt, info)?;
+    let doc = sillar_webapi_core::document::new_document(cx, rt, info)?;
     domcore::copy_children(cx, &parsed, doc);
     // Los scripts de estos documentos nunca se ejecutan.
     mark_scripts_started(cx, doc);

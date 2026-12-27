@@ -35,9 +35,9 @@ fn el_almacen_oculto_no_se_ve_desde_la_pagina() {
         const cw = f.contentWindow;
         eq(cw.Object.getOwnPropertySymbols(document.body).length, 0);
         eq(cw.Reflect.ownKeys(new Event('z')).filter(k => typeof k === 'symbol').length, 0);
-        // El perfilador de diagnostico no existe sin RSM_JS_PERFIL.
-        eq(typeof __rsmPerfilJs, 'undefined');
-        eq('__rsmPerfilJs' in window, false);
+        // El perfilador de diagnostico no existe sin SILLAR_JS_PERFIL.
+        eq(typeof __sillarPerfilJs, 'undefined');
+        eq('__sillarPerfilJs' in window, false);
         "#,
     );
 }

@@ -3,13 +3,13 @@
 //! su documento; como worker, contesta por cada puerto quien es.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -47,9 +47,9 @@ fn fake_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let mut workers: HashMap<u32, Fake> = HashMap::new();
     // El ultimo documento de cada pagina.
     let mut documents: HashMap<u32, u64> = HashMap::new();
@@ -175,7 +175,7 @@ impl Fake {
         }
     }
 
-    fn fetch(&self, page: u32, request: rsm_protocol::RequestId, url: &str, destination: Destination, worker: u32) -> ToBrowser {
+    fn fetch(&self, page: u32, request: sillar_protocol::RequestId, url: &str, destination: Destination, worker: u32) -> ToBrowser {
         ToBrowser::Fetch {
             page,
             doc: self.doc,
@@ -200,7 +200,7 @@ impl Fake {
             csp_src: Vec::new(),
             worker,
             paced: false,
-            priority: rsm_protocol::FetchPriority::Auto,
+            priority: sillar_protocol::FetchPriority::Auto,
         }
     }
 }
@@ -279,8 +279,8 @@ fn client(send: &impl Fn(&ToBrowser) -> bool, page: u32, doc: u64, url: &Url) {
                 "empty" => (*to, *source) = (blob(here), Some(Bytes(Vec::new()))),
                 // Grande: antes, en trozos.
                 "big" | "huge" => {
-                    let size = if what == "big" { 5 << 20 } else { rsm_protocol::limits::MAX_WORKER_SOURCE + 1 };
-                    for (i, part) in vec![b'x'; size].chunks(rsm_protocol::limits::MAX_MESSAGE).enumerate() {
+                    let size = if what == "big" { 5 << 20 } else { sillar_protocol::limits::MAX_WORKER_SOURCE + 1 };
+                    for (i, part) in vec![b'x'; size].chunks(sillar_protocol::limits::MAX_MESSAGE).enumerate() {
                         send(&ToBrowser::MessagePart { page, doc, first: i == 0, data: Bytes(part.to_vec()) });
                     }
                     (*to, *source) = (blob(here), Some(Bytes(Vec::new())));

@@ -15,7 +15,7 @@ use crate::geom::Affine;
 use crate::paint::PaintItem;
 use crate::query::Hit;
 use crate::tree::flag::ISLAND;
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
 /// Donde va una raiz aparte.
 #[derive(Clone, Copy, PartialEq, Debug)]

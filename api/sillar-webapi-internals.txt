@@ -1,0 +1,8 @@
+# Interfaz publica de sillar-webapi-internals (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+face: fn form_member(c: Cls) -> Cls
+face: fn labels_member(c: Cls) -> Cls
+face: fn value_members(c: Cls) -> Cls
+fn register(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
+fn shadow_root_member(c: Cls) -> Cls
+fn states_member(c: Cls) -> Cls
+use face::{form_member, labels_member, value_members}

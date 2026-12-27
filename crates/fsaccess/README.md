@@ -1,4 +1,4 @@
-# rsm-fsaccess
+# sillar-fsaccess
 
 What a page may open and change with the file system access API, on the browser side: which places are never given,
 which are never written, and how what was opened is walked without leaving it. A renderer never names a path: it holds a number for what
@@ -25,7 +25,7 @@ None (`pruebas/capas.txt`). Used by the broker only, which runs it on its file t
   shell acts on are never written.
 
 ## How to test
-`cargo test -p rsm-fsaccess` (files in a temporary folder of its own, with invented places).
+`cargo test -p sillar-fsaccess` (files in a temporary folder of its own, with invented places).
 
 ## Key files
 `src/places.rs` (what is refused), `src/walk.rs` (walking, listing and removing), `src/names.rs` (names and file

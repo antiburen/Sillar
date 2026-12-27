@@ -1,10 +1,10 @@
 //! Conformidad con los datos de web-platform-tests (url/resources) e IdnaTestV2.
 //!
-//! Los datos no van en el repositorio: se indican con `RSM_WPT_URL_DIR=<carpeta con los .json>`.
+//! Los datos no van en el repositorio: se indican con `SILLAR_WPT_URL_DIR=<carpeta con los .json>`.
 //! Sin esa variable las pruebas no hacen nada.
 #![forbid(unsafe_code)]
 
-use rsm_url::Url;
+use sillar_url::Url;
 
 // ---------------------------------------------------------------- JSON minimo
 
@@ -157,8 +157,8 @@ impl P<'_> {
 }
 
 fn load(name: &str) -> Option<Json> {
-    let Some(dir) = std::env::var_os("RSM_WPT_URL_DIR") else {
-        omitida("sin RSM_WPT_URL_DIR");
+    let Some(dir) = std::env::var_os("SILLAR_WPT_URL_DIR") else {
+        omitida("sin SILLAR_WPT_URL_DIR");
         return None;
     };
     let data = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
@@ -206,7 +206,7 @@ fn urltestdata() {
             _ => None,
         };
         let base_failed = matches!(case.get("base"), Some(Json::Str(_))) && base.is_none();
-        let result = if base_failed { Err(rsm_url::ParseError::RelativeUrlWithoutBase) } else { Url::parse_with_base(input, base.as_ref()) };
+        let result = if base_failed { Err(sillar_url::ParseError::RelativeUrlWithoutBase) } else { Url::parse_with_base(input, base.as_ref()) };
         let expect_fail = matches!(case.get("failure"), Some(Json::Bool(true)));
         match (result, expect_fail) {
             (Err(_), true) => {}

@@ -81,7 +81,7 @@ sections! {
 }
 
 /// Elementos de todo el documento, en el orden de `querySelectorAll('*')`.
-fn elements(p: &Page) -> Vec<rsm_dom::NodeId> {
+fn elements(p: &Page) -> Vec<sillar_dom::NodeId> {
     // Chrome anade un `<meta>` propio al principio de la cabecera.
     p.doc.descendants(p.doc.root()).filter(|n| p.doc.element(*n).is_some()).collect()
 }

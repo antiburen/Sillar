@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-dom"
+name = "sillar-webapi-dom"
 description = "DOM suelto para scripts: recorrido del arbol, serializacion y analisis de marcado"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-html.workspace = true
-rsm-js.workspace = true
-rsm-js-base.workspace = true
-rsm-url.workspace = true
-rsm-webapi-core.workspace = true
-rsm-webapi-host.workspace = true
+sillar-dom.workspace = true
+sillar-html.workspace = true
+sillar-js.workspace = true
+sillar-js-base.workspace = true
+sillar-url.workspace = true
+sillar-webapi-core.workspace = true
+sillar-webapi-host.workspace = true
 
 [lints]
 workspace = true

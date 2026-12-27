@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 const SHIFT: Modifiers = Modifiers { ctrl: false, shift: true, alt: false, meta: false };
 

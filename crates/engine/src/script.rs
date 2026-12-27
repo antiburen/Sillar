@@ -1,4 +1,4 @@
-//! Puente con `rsm-webapi`: la ventana de scripts de un documento y el `Host` que le da el
+//! Puente con `sillar-webapi`: la ventana de scripts de un documento y el `Host` que le da el
 //! motor.
 //!
 //! Mientras corre un script la vista esta prestada a [`Bridge`] (ver [`crate::dom::Lent`]):
@@ -24,12 +24,12 @@ use crate::hooks::DomEvent;
 use crate::host::{self, ConsoleLevel, Key, ScriptOptions, ScriptServices, StorageOp, StorageReply};
 use crate::order::{Seat, Used};
 use crate::view::View;
-use rsm_css::values::{Content, Display, TransformBox};
-use rsm_css::{DeclarationBlock, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, Value};
-use rsm_dom::{Document, NodeId};
-use rsm_html::Parser;
-use rsm_url::Url;
-use rsm_webapi as w;
+use sillar_css::values::{Content, Display, TransformBox};
+use sillar_css::{DeclarationBlock, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, Value};
+use sillar_dom::{Document, NodeId};
+use sillar_html::Parser;
+use sillar_url::Url;
+use sillar_webapi as w;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -230,7 +230,7 @@ impl Grid {
     /// `at` como lo daria `performance.now()`: el mismo redondeo, con el mismo salto.
     fn snap(self, at: Instant) -> Instant {
         let ms = at.saturating_duration_since(self.origin).as_secs_f64() * 1000.0;
-        let steps = (rsm_webapi::clamp_time(ms, self.res_ms) / self.res_ms).round();
+        let steps = (sillar_webapi::clamp_time(ms, self.res_ms) / self.res_ms).round();
         self.origin + Duration::from_nanos(steps as u64 * (self.res_ms * 1e6).round() as u64)
     }
 }
@@ -254,7 +254,7 @@ impl DocTime {
     }
     /// El mismo, con los instantes en la rejilla de un documento creado en `origin`.
     fn with_grid(self, origin: Instant, isolated: bool) -> DocTime {
-        let res_ms = if isolated { rsm_webapi::limits::ISOLATED_TIMER_RESOLUTION_MS } else { rsm_webapi::limits::TIMER_RESOLUTION_MS };
+        let res_ms = if isolated { sillar_webapi::limits::ISOLATED_TIMER_RESOLUTION_MS } else { sillar_webapi::limits::TIMER_RESOLUTION_MS };
         DocTime { grid: Some(Grid { origin, res_ms }), ..self }
     }
     /// El mismo, con la rejilla de `other`: la del documento no cambia con cada `tick`.
@@ -354,7 +354,7 @@ impl Script {
         csp: Vec<String>,
         clock: (Instant, DocTime),
         frame: Option<&host::FrameOptions>,
-        env: (host::Waker, std::sync::Arc<rsm_text::FontDb>, Option<(&mut w::Agent, u32)>, Sandbox),
+        env: (host::Waker, std::sync::Arc<sillar_text::FontDb>, Option<(&mut w::Agent, u32)>, Sandbox),
     ) -> Result<Script, String> {
         let ((url, content_type, charset), (start, time), (waker, fonts, agent, (opaque, sandbox_navigation, sandboxed_forms))) = (doc, clock, env);
         let loan: Loan<View> = Rc::default();
@@ -392,7 +392,7 @@ impl Script {
             content_type: content_type.to_string(),
             charset: charset.to_string(),
             languages: o.languages.clone(),
-            limits: rsm_js::Limits { heap_bytes: o.heap_bytes, ..rsm_js::Limits::default() },
+            limits: sillar_js::Limits { heap_bytes: o.heap_bytes, ..sillar_js::Limits::default() },
             task_time_limit: o.task_time,
             budget_clock: o.budget_clock,
             csp,
@@ -489,12 +489,12 @@ fn level(l: w::ConsoleLevel) -> ConsoleLevel {
     }
 }
 
-fn rect(r: rsm_layout::Rect) -> w::Rect {
+fn rect(r: sillar_layout::Rect) -> w::Rect {
     w::Rect { x: f64::from(r.x), y: f64::from(r.y), width: f64::from(r.w), height: f64::from(r.h) }
 }
 
 /// Longitud en px de un valor resuelto como `12px`.
-pub(crate) fn px(st: &rsm_css::ComputedStyle, property: &str) -> f32 {
+pub(crate) fn px(st: &sillar_css::ComputedStyle, property: &str) -> f32 {
     st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).unwrap_or(0.0)
 }
 
@@ -505,9 +505,9 @@ fn pseudo_name(p: &str) -> &str {
 
 /// El de un pseudoelemento de transicion que no existe (sin transicion, o con un nombre que no
 /// tiene): le alcanzan igual las reglas de la hoja del navegador. `None` si `name` no es de uno.
-fn absent_transition_style(element: &rsm_css::ComputedStyle, name: &str) -> Option<Rc<rsm_css::ComputedStyle>> {
-    let sheet = rsm_view_transition::absent(name)?;
-    let mut st = rsm_css::ComputedStyle::inheriting(element, &rsm_css::ComputedStyle::initial());
+fn absent_transition_style(element: &sillar_css::ComputedStyle, name: &str) -> Option<Rc<sillar_css::ComputedStyle>> {
+    let sheet = sillar_view_transition::absent(name)?;
+    let mut st = sillar_css::ComputedStyle::inheriting(element, &sillar_css::ComputedStyle::initial());
     for d in DeclarationBlock::parse(sheet, &ParseOptions::default()).declarations() {
         if let Value::Parsed(v) = &d.value {
             st.set(v.clone());
@@ -518,7 +518,7 @@ fn absent_transition_style(element: &rsm_css::ComputedStyle, name: &str) -> Opti
 
 /// Estilo de un pseudoelemento al que no alcanza ninguna regla: hereda del elemento, y `::before`
 /// y `::after` no generan contenido. `None` si el nombre no es de un pseudoelemento.
-fn empty_pseudo_style(element: &rsm_css::ComputedStyle, pseudo: &str) -> Option<Rc<rsm_css::ComputedStyle>> {
+fn empty_pseudo_style(element: &sillar_css::ComputedStyle, pseudo: &str) -> Option<Rc<sillar_css::ComputedStyle>> {
     let (display, generated) = match pseudo_name(pseudo) {
         "before" | "after" => (Display::Inline, true),
         "first-line" | "first-letter" | "selection" => (Display::Inline, false),
@@ -526,7 +526,7 @@ fn empty_pseudo_style(element: &rsm_css::ComputedStyle, pseudo: &str) -> Option<
         "backdrop" | "placeholder" => (Display::Block, false),
         _ => return None,
     };
-    let mut st = rsm_css::ComputedStyle::inheriting(element, &rsm_css::ComputedStyle::initial());
+    let mut st = sillar_css::ComputedStyle::inheriting(element, &sillar_css::ComputedStyle::initial());
     st.set(PropertyValue::display(display));
     if generated {
         st.set(PropertyValue::content(Content::None));
@@ -559,7 +559,7 @@ struct Bridge {
     threads: Option<std::sync::Arc<dyn w::ThreadServices>>,
     /// Rasterizador y texto de los lienzos, creados con el primero.
     kit: Option<std::sync::Arc<crate::canvas2d::CanvasKit>>,
-    fonts: std::sync::Arc<rsm_text::FontDb>,
+    fonts: std::sync::Arc<sillar_text::FontDb>,
     /// Ver `ScriptOptions::audio_thread`.
     audio_thread: Option<fn()>,
     popups: Popups,
@@ -573,11 +573,11 @@ struct Threads {
     crypto: std::sync::Arc<dyn host::ThreadCrypto>,
     waker: host::Waker,
     /// Las fuentes del sistema, base de las que carga cada worker.
-    fonts: std::sync::Arc<rsm_text::FontDb>,
+    fonts: std::sync::Arc<sillar_text::FontDb>,
     kit: std::sync::Arc<crate::canvas2d::CanvasKit>,
     gl: Option<std::sync::Arc<dyn host::ThreadWebGl>>,
     /// Lo que decodifica el sistema, como lo tenia la pagina al crear el primer worker.
-    formats: rsm_media::mime::Formats,
+    formats: sillar_media::mime::Formats,
     files: Option<std::sync::Arc<dyn host::ThreadFiles>>,
     cookies: Option<std::sync::Arc<dyn host::ThreadCookies>>,
 }
@@ -624,7 +624,7 @@ impl w::ThreadServices for Threads {
         self.gl.as_ref().is_some_and(|g| g.webgl2_enabled())
     }
     fn video_decodes(&self) -> bool {
-        self.formats.has(rsm_media::mime::codec::H264)
+        self.formats.has(sillar_media::mime::codec::H264)
     }
     fn can_play_type(&self, mime: &str) -> &'static str {
         self.formats.can_play_type(mime)
@@ -661,8 +661,8 @@ impl Bridge {
     /// Usa la vista prestada. Fuera de un prestamo (no deberia ocurrir) responde `d`.
     /// Formatos para una respuesta que depende del proceso de GPU: si el navegador aun no sabe
     /// que decodifica, se espera a que lo diga ([`host::ScriptServices::decided_media_formats`]).
-    fn gpu_formats(&mut self) -> rsm_media::mime::Formats {
-        let Some(f) = self.view(None, |v, _| Some(v.shared.media.borrow().formats())) else { return rsm_media::mime::Formats::new(Vec::new()) };
+    fn gpu_formats(&mut self) -> sillar_media::mime::Formats {
+        let Some(f) = self.view(None, |v, _| Some(v.shared.media.borrow().formats())) else { return sillar_media::mime::Formats::new(Vec::new()) };
         if f.gpu_decided() {
             return f;
         }
@@ -741,7 +741,7 @@ impl Bridge {
 
 /// `transform` de un elemento con transformacion: la matriz de su caja, o `none` sin ella, como
 /// en Chrome. `None` deja el valor computado.
-fn resolved_transform(v: &View, doc: &Document, node: NodeId, st: &rsm_css::ComputedStyle) -> Option<String> {
+fn resolved_transform(v: &View, doc: &Document, node: NodeId, st: &sillar_css::ComputedStyle) -> Option<String> {
     match v.layout.border_size(node) {
         // Los porcentajes se refieren a la caja que dice `transform-box`.
         Some((w, h)) => {
@@ -750,14 +750,14 @@ fn resolved_transform(v: &View, doc: &Document, node: NodeId, st: &rsm_css::Comp
             Some(st.effects.transform.resolved(w, h))
         }
         // Las formas de un `<svg>` no tienen caja CSS: queda lo computado.
-        None if doc.element(node).is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg) => None,
+        None if doc.element(node).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg) => None,
         None => Some("none".into()),
     }
 }
 
 /// `transform-origin` y `perspective-origin` de un elemento con caja: en pixeles de su caja de
 /// borde, y `0px 0px` en una caja en linea, que no se transforma. `None` deja el valor computado.
-fn resolved_origin(v: &View, node: NodeId, st: &rsm_css::ComputedStyle, property: &str) -> Option<String> {
+fn resolved_origin(v: &View, node: NodeId, st: &sillar_css::ComputedStyle, property: &str) -> Option<String> {
     let (w, h) = v.layout.border_size(node)?;
     let inline = st.resolved_value("display") == "inline" && !v.layout.is_replaced(node);
     let (w, h) = if inline { (0.0, 0.0) } else { (w, h) };
@@ -768,7 +768,7 @@ fn resolved_origin(v: &View, node: NodeId, st: &rsm_css::ComputedStyle, property
 
 /// Las imagenes por `url()` de un estilo, absolutas: cada una respecto a su hoja. `None` sin
 /// ninguna.
-fn absolute_urls(v: &View, st: &rsm_css::ComputedStyle, property: &str) -> Option<String> {
+fn absolute_urls(v: &View, st: &sillar_css::ComputedStyle, property: &str) -> Option<String> {
     if !st.resolved_value(property).contains("url(") {
         return None;
     }
@@ -780,7 +780,7 @@ fn absolute_urls(v: &View, st: &rsm_css::ComputedStyle, property: &str) -> Optio
         }
         let own = u.base.as_ref().and_then(|b| Url::parse(b).ok());
         match own.as_ref().unwrap_or(&base).join(u.url.trim()) {
-            Ok(url) => rsm_css::values::UrlRef { url: url.as_str().into(), base: None },
+            Ok(url) => sillar_css::values::UrlRef { url: url.as_str().into(), base: None },
             Err(_) => u.clone(),
         }
     }))
@@ -788,8 +788,8 @@ fn absolute_urls(v: &View, st: &rsm_css::ComputedStyle, property: &str) -> Optio
 
 /// `min-width` y `min-height: auto` solo siguen siendo `auto` en un elemento flexible o de
 /// rejilla; en los demas son `0px`, como en Chrome.
-fn resolved_min_size(v: &View, doc: &Document, node: NodeId, st: &rsm_css::ComputedStyle) -> Option<String> {
-    use rsm_css::values::{Display, Position};
+fn resolved_min_size(v: &View, doc: &Document, node: NodeId, st: &sillar_css::ComputedStyle) -> Option<String> {
+    use sillar_css::values::{Display, Position};
     let boxed = !matches!(st.layout.display, Display::None | Display::Contents);
     let in_flow = !matches!(st.layout.position, Position::Absolute | Position::Fixed);
     let container = std::iter::successors(doc.flat_parent(node), |&n| doc.flat_parent(n))
@@ -912,7 +912,7 @@ impl w::Host for Bridge {
         })
     }
     fn client_rects(&mut self, doc: &Document, node: NodeId) -> Vec<w::Rect> {
-        if doc.element(node).is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg)
+        if doc.element(node).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg)
             && let Some(r) = self.fresh(doc, None, |v| crate::svg::page(v, doc).client_rect(node))
         {
             return vec![rect(r)];
@@ -928,7 +928,7 @@ impl w::Host for Bridge {
                 // Un rango vacio dentro de un texto es el cursor: una caja sin ancho, como en
                 // Chrome y Firefox. Los editores la miden para colocar sus menus.
                 if start.1 == end.1 {
-                    let at = rsm_layout::TextPosition { node: start.0, offset: utf16_to_byte(&t, start.1) };
+                    let at = sillar_layout::TextPosition { node: start.0, offset: utf16_to_byte(&t, start.1) };
                     return v.layout.caret_rect(at).map(rect).into_iter().collect();
                 }
                 return v.layout.range_rects(start.0, utf16_to_byte(&t, start.1)..utf16_to_byte(&t, end.1)).into_iter().map(rect).collect();
@@ -1162,16 +1162,16 @@ impl w::Host for Bridge {
             let b = v.layout.bounding_client_rect(target).or_else(|| crate::svg::page(v, doc).client_rect(target))?;
             let base = match root {
                 Some(r) => v.layout.intersection_root_rect(r)?,
-                None => rsm_layout::Rect::new(0.0, 0.0, page?.client_width as f32, page?.client_height as f32),
+                None => sillar_layout::Rect::new(0.0, 0.0, page?.client_width as f32, page?.client_height as f32),
             };
             // Sin la raiz entre sus bloques contenedores no hay nada que comparar: todo a cero,
             // como Chrome.
             let grow = |w: f32, h: f32| scroll.resolve(f64::from(w), f64::from(h)).map(|x| if x.is_finite() { x as f32 } else { 0.0 });
             let Some(seen) = v.layout.clip_to_root(host, !boxed, root, b, &grow) else { return Some(w::Intersection::default()) };
             let touching = crate::sight::touching;
-            let grown = |r: rsm_layout::Rect| {
+            let grown = |r: sillar_layout::Rect| {
                 let m = margin.resolve(f64::from(r.w), f64::from(r.h)).map(|x| if x.is_finite() { x as f32 } else { 0.0 });
-                rsm_layout::Rect::new(r.x - m[3], r.y - m[0], (r.w + m[1] + m[3]).max(0.0), (r.h + m[0] + m[2]).max(0.0))
+                sillar_layout::Rect::new(r.x - m[3], r.y - m[0], (r.w + m[1] + m[3]).max(0.0), (r.h + m[0] + m[2]).max(0.0))
             };
             let (bounds, i) = match place {
                 None => {
@@ -1180,7 +1180,7 @@ impl w::Host for Bridge {
                 }
                 Some(p) => {
                     let px = v.env.px().max(f32::EPSILON);
-                    let css = |r: rsm_gfx::IRect| rsm_layout::Rect::new(r.x as f32 / px, r.y as f32 / px, r.w as f32 / px, r.h as f32 / px);
+                    let css = |r: sillar_gfx::IRect| sillar_layout::Rect::new(r.x as f32 / px, r.y as f32 / px, r.w as f32 / px, r.h as f32 / px);
                     let top = p.root.filter(|_| !foreign).map(css);
                     // Lo recortado por el viewport de este documento, y despues por lo de fuera.
                     let own = seen.and_then(|b| touching(b, base));
@@ -1190,7 +1190,7 @@ impl w::Host for Bridge {
                         (None, Some(_)) if margin != none => return Some(w::Intersection { pending: true, ..w::Intersection::default() }),
                         _ => own.and_then(|b| p.shown.and_then(|s| touching(b, css(s)))),
                     };
-                    (top.map(|t| grown(rsm_layout::Rect::new(0.0, 0.0, t.w, t.h))), i)
+                    (top.map(|t| grown(sillar_layout::Rect::new(0.0, 0.0, t.w, t.h))), i)
                 }
             };
             let shown = rect(i.unwrap_or_default());
@@ -1207,12 +1207,12 @@ impl w::Host for Bridge {
     }
     fn unoccluded(&mut self, doc: &Document, targets: &[NodeId]) -> Vec<bool> {
         // Lo que se ve de cada uno en el viewport, sin margenes ni raiz propia.
-        let areas: Vec<(NodeId, rsm_layout::Rect)> = targets
+        let areas: Vec<(NodeId, sillar_layout::Rect)> = targets
             .iter()
             .map(|&n| {
                 let i = self.intersection(doc, n, None, w::RootMargin::default(), w::RootMargin::default());
                 let r = i.filter(|i| i.is_intersecting).map_or_else(Default::default, |i| i.intersection);
-                (n, rsm_layout::Rect::new(r.x as f32, r.y as f32, r.width as f32, r.height as f32))
+                (n, sillar_layout::Rect::new(r.x as f32, r.y as f32, r.width as f32, r.height as f32))
             })
             .collect();
         self.fresh(doc, vec![false; targets.len()], |v| v.unoccluded(doc, &areas))
@@ -1238,7 +1238,7 @@ impl w::Host for Bridge {
         }
     }
 
-    fn register_property(&mut self, registration: rsm_css::Registration) -> bool {
+    fn register_property(&mut self, registration: sillar_css::Registration) -> bool {
         self.view(false, |v, _| {
             let new = v.styles.register_property(registration);
             if new {
@@ -1248,7 +1248,7 @@ impl w::Host for Bridge {
         })
     }
 
-    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>> {
+    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>> {
         // Los valores computados no dependen del layout: no hace falta esperarlo.
         self.view(None, |v, now| {
             v.flush_style(doc, now, node);
@@ -1268,7 +1268,7 @@ impl w::Host for Bridge {
             }
         })
     }
-    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>> {
+    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>> {
         if let Some(st) = self.computed_style(doc, node, pseudo) {
             return Some(st);
         }
@@ -1315,7 +1315,7 @@ impl w::Host for Bridge {
             p if p.contains("block") || p.contains("inline") => {
                 let st = self.computed_style(doc, node, None)?;
                 let (mode, dir) = (st.text.writing_mode, st.text.direction);
-                match rsm_css::LonghandId::from_name(p) {
+                match sillar_css::LonghandId::from_name(p) {
                     Some(id) => id.physical(mode, dir).name(),
                     None => p,
                 }
@@ -1421,13 +1421,13 @@ impl w::Host for Bridge {
             .collect()
         })
     }
-    fn style_sheet(&mut self, id: u64) -> Option<Rc<rsm_css::StyleSheet>> {
+    fn style_sheet(&mut self, id: u64) -> Option<Rc<sillar_css::StyleSheet>> {
         self.view(None, |v, _| {
             let s = v.slots.get(usize::try_from(id).ok()?)?;
             s.scoped.as_ref().or_else(|| v.styles.sheet(s.id?)).cloned()
         })
     }
-    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool {
+    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut sillar_css::StyleSheet)) -> bool {
         self.view(false, |v, _| {
             let Some(slot) = usize::try_from(id).ok().and_then(|i| v.slots.get_mut(i)) else { return false };
             if let Some(s) = &mut slot.scoped {
@@ -1724,7 +1724,7 @@ impl w::Host for Bridge {
         self.services(false, |s| s.video_codecs())
     }
     fn video_decodes(&mut self) -> bool {
-        self.gpu_formats().has(rsm_media::mime::codec::H264)
+        self.gpu_formats().has(sillar_media::mime::codec::H264)
     }
     fn codec_send(&mut self, decoder: u32, op: w::codecs::CodecOp) {
         // Lo acota la API: pocos trozos sin admitir y un aviso por fotograma.
@@ -1792,13 +1792,13 @@ impl w::Host for Bridge {
     fn clipboard_read(&mut self, request: u32, image: bool) -> bool {
         self.out().clipboard(ClipboardOp::Read(request, image))
     }
-    fn permission_state(&mut self, what: rsm_webapi::Permission) -> Option<bool> {
+    fn permission_state(&mut self, what: sillar_webapi::Permission) -> Option<bool> {
         self.services(None, |s| s.permission_state(what))
     }
-    fn permission_allowed(&mut self, what: rsm_webapi::Permission) -> Option<bool> {
+    fn permission_allowed(&mut self, what: sillar_webapi::Permission) -> Option<bool> {
         self.services(None, |s| s.permission_allowed(what))
     }
-    fn request_permission(&mut self, what: rsm_webapi::Permission, id: u32) -> Option<bool> {
+    fn request_permission(&mut self, what: sillar_webapi::Permission, id: u32) -> Option<bool> {
         if self.asleep() {
             return Some(false);
         }
@@ -2056,14 +2056,14 @@ impl w::Host for Bridge {
         })
     }
     fn can_play_type(&mut self, mime: &str) -> &'static str {
-        if rsm_media::mime::depends_on_gpu(mime) {
+        if sillar_media::mime::depends_on_gpu(mime) {
             return self.gpu_formats().can_play_type(mime);
         }
         self.view("", |v, _| v.shared.media.borrow().formats().can_play_type(mime))
     }
     fn mse_webm(&mut self, mime: &str) -> bool {
         // Solo VP9 depende del proceso de GPU: Opus responde sin esperarlo.
-        if rsm_media::mime::webm_depends_on_gpu(mime) {
+        if sillar_media::mime::webm_depends_on_gpu(mime) {
             return self.gpu_formats().mse_webm(mime);
         }
         self.view(false, |v, _| v.shared.media.borrow().formats().mse_webm(mime))
@@ -2136,7 +2136,7 @@ impl w::Host for Bridge {
     fn csp_added(&mut self, doc: &Document, header: &str) {
         // Los estilos se calculan tambien a mitad del script: la vista la sabe ya; el resto, al
         // atender la cola.
-        let policies = rsm_webapi::CspPolicy::parse_list(header);
+        let policies = sillar_webapi::CspPolicy::parse_list(header);
         self.view((), |v, _| v.add_style_csp(doc, &policies));
         self.q.borrow_mut().csp.push(header.to_string());
     }

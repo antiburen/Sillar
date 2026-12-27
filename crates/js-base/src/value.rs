@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-// Interno de rsm-js: lo usa tambien el heap (`CodeId`).
+// Interno de sillar-js: lo usa tambien el heap (`CodeId`).
 #[doc(hidden)]
 #[macro_export]
 macro_rules! ids {
@@ -29,7 +29,7 @@ pub struct Value(u64);
 
 /// Vista desempaquetada para `match`.
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum V {
     Undef,
     Null,
@@ -49,10 +49,10 @@ impl Value {
     pub const NULL: Value = Value(SPECIAL | 1);
     pub const FALSE: Value = Value(SPECIAL | 2);
     pub const TRUE: Value = Value(SPECIAL | 3);
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub const EMPTY: Value = Value(SPECIAL | 4);
     /// Excepcion no capturable: interrupcion del anfitrion.
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub const TERMINATE: Value = Value(SPECIAL | 5);
 
     #[inline(always)]
@@ -62,7 +62,7 @@ impl Value {
     /// Resultado de una operacion aritmetica sobre valores del motor. Los NaN que generan
     /// las operaciones basicas no llevan datos, asi que no se confunden con las etiquetas.
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn num(n: f64) -> Value {
         let b = n.to_bits();
         debug_assert!(b < SPECIAL);
@@ -73,42 +73,42 @@ impl Value {
         if b { Value::TRUE } else { Value::FALSE }
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn int(n: i32) -> Value {
         Value((n as f64).to_bits())
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn str(s: StrId) -> Value {
         Value(T_STR << 48 | s.0 as u64)
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn sym(s: SymId) -> Value {
         Value(T_SYM << 48 | s.0 as u64)
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn big(s: BigId) -> Value {
         Value(T_BIG << 48 | s.0 as u64)
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn obj(s: ObjId) -> Value {
         Value(T_OBJ << 48 | s.0 as u64)
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn cell(s: CellId) -> Value {
         Value(T_CELL << 48 | s.0 as u64)
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn bits(self) -> u64 {
         self.0
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn v(self) -> V {
         if self.0 < SPECIAL {
             return V::Num(f64::from_bits(self.0));
@@ -138,23 +138,23 @@ impl Value {
         if self.0 < SPECIAL { Some(f64::from_bits(self.0)) } else { None }
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn as_obj(self) -> Option<ObjId> {
         if self.0 >> 48 == T_OBJ { Some(ObjId(self.0 as u32)) } else { None }
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn as_str(self) -> Option<StrId> {
         if self.0 >> 48 == T_STR { Some(StrId(self.0 as u32)) } else { None }
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn as_cell(self) -> Option<CellId> {
         if self.0 >> 48 == T_CELL { Some(CellId(self.0 as u32)) } else { None }
     }
     /// Indice de array si el valor es un entero en `0..2^32-1`.
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn as_index(self) -> Option<u32> {
         let n = self.as_number()?;
         let i = n as u32;
@@ -173,13 +173,13 @@ impl Value {
         self.0 & !1 == SPECIAL
     }
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn is_empty(self) -> bool {
         self == Value::EMPTY
     }
     /// Marca que no es un valor JS: celda (accesores en las ranuras) o EMPTY.
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn is_internal(self) -> bool {
         self.0 >> 48 == T_CELL || self.0 == SPECIAL | 4
     }
@@ -206,7 +206,7 @@ impl Value {
     }
     /// Verdadero si apunta a algo gestionado por el GC.
     #[inline(always)]
-    #[doc(hidden)] // interno de rsm-js
+    #[doc(hidden)] // interno de sillar-js
     pub fn is_heap(self) -> bool {
         self.0 >= T_STR << 48
     }
@@ -242,7 +242,7 @@ impl From<bool> for Value {
 /// Clave de propiedad. `Str` siempre es una cadena internada que no es un
 /// indice canonico; esos van en `Index` (0..=2^32-2).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum PropKey {
     Str(StrId),
     Sym(SymId),
@@ -251,7 +251,7 @@ pub enum PropKey {
 
 /// Hasher para identificadores internos (no controlados por el contenido).
 #[derive(Default, Clone, Copy)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct IdHasher(u64);
 impl std::hash::Hasher for IdHasher {
     fn finish(&self) -> u64 {
@@ -278,7 +278,7 @@ impl std::hash::Hasher for IdHasher {
 /// Hasher rapido para claves elegidas por el script: parte de una semilla aleatoria
 /// del proceso para que no se puedan preparar colisiones.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct SeedHasher(u64, u64);
 impl SeedHasher {
     #[inline]
@@ -327,7 +327,7 @@ impl std::hash::Hasher for SeedHasher {
     }
 }
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct SeedBuild(u64, u64);
 impl Default for SeedBuild {
     fn default() -> SeedBuild {
@@ -347,14 +347,14 @@ impl std::hash::BuildHasher for SeedBuild {
         SeedHasher(self.0, self.1)
     }
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type SeedMap<K, T> = std::collections::HashMap<K, T, SeedBuild>;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type IdBuild = std::hash::BuildHasherDefault<IdHasher>;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type IdMap<K, T> = std::collections::HashMap<K, T, IdBuild>;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type IdSet<K> = std::collections::HashSet<K, IdBuild>;
 
 impl Default for Value {

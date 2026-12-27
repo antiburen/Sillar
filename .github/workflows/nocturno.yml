@@ -43,12 +43,12 @@ jobs:
             git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$commit"
             git -C "$dir" checkout -q FETCH_HEAD
           done < pruebas/suites.txt
-          echo "RSM_TEST262_DIR=$RUNNER_TEMP/suites/test262" >> "$GITHUB_ENV"
-          echo "RSM_WPT_DIR=$RUNNER_TEMP/suites/wpt" >> "$GITHUB_ENV"
-          echo "RSM_WASM_SPEC_DIR=$RUNNER_TEMP/suites/wasm-spec" >> "$GITHUB_ENV"
-          echo "RSM_WASM_THREADS_DIR=$RUNNER_TEMP/suites/wasm-threads" >> "$GITHUB_ENV"
-          echo "RSM_WYCHEPROOF_DIR=$RUNNER_TEMP/suites/wycheproof" >> "$GITHUB_ENV"
-          echo "RSM_PDFJS_DIR=$RUNNER_TEMP/suites/pdfjs" >> "$GITHUB_ENV"
+          echo "SILLAR_TEST262_DIR=$RUNNER_TEMP/suites/test262" >> "$GITHUB_ENV"
+          echo "SILLAR_WPT_DIR=$RUNNER_TEMP/suites/wpt" >> "$GITHUB_ENV"
+          echo "SILLAR_WASM_SPEC_DIR=$RUNNER_TEMP/suites/wasm-spec" >> "$GITHUB_ENV"
+          echo "SILLAR_WASM_THREADS_DIR=$RUNNER_TEMP/suites/wasm-threads" >> "$GITHUB_ENV"
+          echo "SILLAR_WYCHEPROOF_DIR=$RUNNER_TEMP/suites/wycheproof" >> "$GITHUB_ENV"
+          echo "SILLAR_PDFJS_DIR=$RUNNER_TEMP/suites/pdfjs" >> "$GITHUB_ENV"
       - name: Comprobaciones
         run: cargo x comprobar
       # Completo, suites y presupuestos (pruebas/presupuestos.txt: compila el ejecutable de release con el
@@ -59,7 +59,7 @@ jobs:
         env:
           # web-platform-tests da por colgado un archivo tras un rato sin avanzar. Con los 16 hilos por
           # omision en 4 procesadores, parte de las pruebas lentas no llegaban a contar.
-          RSM_WPT_HILOS: "8"
+          SILLAR_WPT_HILOS: "8"
         run: cargo x probar nocturno --exigir --sin-estres
 
   # El recolector en cada punto seguro multiplica el tiempo de las pruebas del motor: trabajo aparte

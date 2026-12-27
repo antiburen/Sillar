@@ -11,9 +11,9 @@ pub mod clear_site_data;
 pub mod files;
 pub mod service_workers;
 
-use rsm_engine::host::{Credentials, Destination, FetchRequest, RedirectMode, ReferrerPolicy, RequestMode, ResponseHead};
-use rsm_url::Url;
-use rsm_webapi::WsNotice;
+use sillar_engine::host::{Credentials, Destination, FetchRequest, RedirectMode, ReferrerPolicy, RequestMode, ResponseHead};
+use sillar_url::Url;
+use sillar_webapi::WsNotice;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1463,7 +1463,7 @@ impl Server {
                 if req.mode == RequestMode::Cors && url_credentials(&next).is_some() && (cors || next.origin().serialize() != document) {
                     return Outcome::NetworkError;
                 }
-                if !rsm_webapi::csp_redirect_allowed(csp_src, &next, &doc) {
+                if !sillar_webapi::csp_redirect_allowed(csp_src, &next, &doc) {
                     return Outcome::CspBlocked(next.origin().serialize());
                 }
                 // Fetch: la politica que diga la redireccion vale para lo que sigue.
@@ -1754,12 +1754,12 @@ mod pruebas {
             method: "GET".into(),
             headers: Vec::new(),
             body: None,
-            cache: rsm_engine::host::CacheMode::Default,
+            cache: sillar_engine::host::CacheMode::Default,
             redirect: RedirectMode::Follow,
             keepalive: false,
             worker: 0,
             paced: false,
-            priority: rsm_engine::host::Priority::Auto,
+            priority: sillar_engine::host::Priority::Auto,
             progress: false,
         };
         assert!(matches!(server().fetch("http://web-platform.test/a.html", &req, &[]), Outcome::Response(..)));

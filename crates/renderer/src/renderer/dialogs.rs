@@ -11,8 +11,8 @@
 //! ([`crate::jar`]), que igualmente contesta siempre. Los hilos de service workers preguntan por
 //! una compuerta aparte, de uno en uno.
 
-use rsm_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer};
-use rsm_sys::ipc::Channel;
+use sillar_protocol::{DialogKind, DocumentId, PageId, ToBrowser, ToRenderer};
+use sillar_sys::ipc::Channel;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 

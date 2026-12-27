@@ -1,18 +1,18 @@
 //! Cookies y HSTS guardados que estan y no se han podido leer: no se escriben encima, lo que se
 //! borre mientras tanto se apunta en `<archivo>.borrar` y se aplica al leerlos, y entonces se
 //! juntan con lo de ahora. Mientras tanto lo de ahora se guarda al lado
-//! ([`rsm_sys::replace::beside`]) y se carga al arrancar, asi que no se olvida aunque lo de antes no
+//! ([`sillar_sys::replace::beside`]) y se carga al arrancar, asi que no se olvida aunque lo de antes no
 //! se lea nunca. Las cookies se retienen igual mientras no se sepan las reglas del usuario.
 
 use crate::ClearFilter;
 use crate::error::NetError;
 use crate::store::{self, escape};
-use rsm_sys::replace::Stored;
+use sillar_sys::replace::Stored;
 use std::path::{Path, PathBuf};
 
 /// Borrados apuntados por almacen como mucho.
 const MAX_GONE: usize = 10_000;
-const NOTES_ENTROPY: &[u8] = b"rsmium-net-borrados-v1";
+const NOTES_ENTROPY: &[u8] = b"sillar-net-borrados-v1";
 
 /// Un borrado pedido con el almacen retenido.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,21 +107,21 @@ fn notes(path: &Path, patient: bool) -> Option<Vec<Gone>> {
 
 /// El archivo ya esta escrito entero: lo apuntado sobra.
 pub(crate) fn written(path: &Path) {
-    let _ = rsm_sys::replace::remove(&notes_path(path));
+    let _ = sillar_sys::replace::remove(&notes_path(path));
 }
 
 fn set_aside(path: &Path) -> bool {
-    let done = rsm_sys::replace::set_aside(path).is_ok();
+    let done = sillar_sys::replace::set_aside(path).is_ok();
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     let what = if done { "se ha apartado" } else { "no se ha podido apartar" };
-    eprintln!("rsmium: {name} estaba danado y {what}");
+    eprintln!("sillar: {name} estaba danado y {what}");
     done
 }
 
 /// Carga `path` al arrancar, y lo que quedo al lado; si no se puede, `keeper` queda retenido.
 /// `true` si lo de al lado esta y no se puede leer: entonces no se escribe encima.
 pub(crate) fn open(keeper: &impl Keep, path: &Path, entropy: &[u8]) -> bool {
-    let side = rsm_sys::replace::beside(path);
+    let side = sillar_sys::replace::beside(path);
     let (mut newer, mut blocked) = (false, false);
     match store::load(&side, entropy, true) {
         Stored::Value(data) => {
@@ -154,14 +154,14 @@ pub(crate) fn persist(keeper: &impl Keep, path: &Path, entropy: &[u8], blocked: 
         return Ok(());
     }
     let Some(snap) = keeper.snapshot() else { return Ok(()) };
-    let side = rsm_sys::replace::beside(path);
+    let side = sillar_sys::replace::beside(path);
     let done = store::save(if held { &side } else { path }, entropy, &snap);
     if done.is_err() {
         keeper.unsaved();
     } else if !held {
         written(path);
         if !blocked {
-            let _ = rsm_sys::replace::remove(&side);
+            let _ = sillar_sys::replace::remove(&side);
         }
     }
     done
@@ -183,8 +183,8 @@ pub(crate) fn settle<K: Keep>(keeper: &K, path: &Path, entropy: &[u8], patient: 
     };
     if gone.first() == Some(&Gone::All) {
         // Borrarlo todo no necesita leerlo.
-        if rsm_sys::replace::remove(path).is_ok() {
-            rsm_sys::replace::purge(path);
+        if sillar_sys::replace::remove(path).is_ok() {
+            sillar_sys::replace::purge(path);
             fulfilled();
             if !rules_unknown {
                 keeper.release(None);
@@ -219,7 +219,7 @@ pub(crate) fn settle<K: Keep>(keeper: &K, path: &Path, entropy: &[u8], patient: 
     {
         let text: String = left.iter().map(|g| g.line() + "\n").collect();
         if store::save(&notes_path(path), NOTES_ENTROPY, text.as_bytes()).is_err() {
-            eprintln!("rsmium: borrado sin apuntar");
+            eprintln!("sillar: borrado sin apuntar");
         }
     }
 }

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-tls"
+name = "sillar-tls"
 description = "Cliente TLS 1.3 propio: registros, apreton de manos y verificacion del servidor"
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-crypto.workspace = true
+sillar-crypto.workspace = true
 # Solo con `pruebas` (firma ECDSA del servidor de prueba).
-rsm-sys = { workspace = true, optional = true }
+sillar-sys = { workspace = true, optional = true }
 
 [features]
 # Solo para pruebas (nunca en el binario): el servidor de prueba de `server.rs`, para las pruebas
-# de `rsm-net`.
-pruebas = ["dep:rsm-sys"]
+# de `sillar-net`.
+pruebas = ["dep:sillar-sys"]
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

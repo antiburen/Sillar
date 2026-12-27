@@ -1,12 +1,12 @@
 //! `navigator.geolocation` desde los scripts, con el navegador de mentira: lo que sale de la ventana
-//! y lo que se le contesta a mano. Quien puede pedirla se prueba en `rsm-host` y el recorrido
+//! y lo que se le contesta a mano. Quien puede pedirla se prueba en `sillar-host` y el recorrido
 //! entero en `crates/browser/tests/geolocation.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::devices::*;
-use rsm_webapi::*;
+use sillar_webapi::devices::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -319,7 +319,7 @@ fn the_scripts_use_nothing_of_the_page() {
 }
 
 // Mandos de juego (`gamepad.js`): lo que sale de la ventana y lo que se le dice a mano. Cuando puede
-// saber algo la pagina lo decide el navegador (`rsm-devices`); el recorrido entero esta en
+// saber algo la pagina lo decide el navegador (`sillar-devices`); el recorrido entero esta en
 // `crates/browser/tests/gamepad.rs`.
 
 fn pad(slot: u8, buttons: u16) -> PadState {

@@ -1,4 +1,4 @@
-//! Medida, no prueba: `cargo test --release -p rsm-opfs -- --ignored --nocapture`.
+//! Medida, no prueba: `cargo test --release -p sillar-opfs -- --ignored --nocapture`.
 
 use crate::sealed::{Key, Sealed, data_name};
 use std::fs::OpenOptions;
@@ -26,7 +26,7 @@ fn report(what: &str, record: usize, start: Instant, bytes: u64, ops: u64) {
 #[test]
 #[ignore]
 fn sealed_against_plain() {
-    let dir = std::env::temp_dir().join(format!("rsm-opfs-bench-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-opfs-bench-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let chunk: Vec<u8> = (0..CHUNK).map(|i| i as u8).collect();
     let mut out = vec![0; CHUNK];

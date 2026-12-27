@@ -13,7 +13,7 @@ impl App {
     /// view-transition?») la que no es una recarga y recorre el historial o la pidio la pagina y no
     /// la interfaz; los origenes y las redirecciones los mira la historia. Ademas los dos tienen
     /// que ir en el mismo proceso: las imagenes no salen de el.
-    pub(super) fn swap_to(&mut self, w: usize, t: usize, head: &rsm_net::ResponseHead, key: &SiteKey) -> (String, String, u64) {
+    pub(super) fn swap_to(&mut self, w: usize, t: usize, head: &sillar_net::ResponseHead, key: &SiteKey) -> (String, String, u64) {
         let tab = &self.windows[w].tabs[t];
         let (Some(page), Some(nav)) = (tab.page, tab.nav.as_ref()) else { return Default::default() };
         let inherited = nav.inherited.as_ref().map(|i| i.origin().clone());
@@ -32,7 +32,7 @@ impl App {
 
     /// Antes de volver a la entrada `j`, cuyo documento `page` esta en la cache: `pageswap` en el
     /// que se deja y la nueva `navigation.activation` en el que vuelve.
-    pub(super) fn swap_back(&mut self, w: usize, t: usize, j: usize, page: rsm_protocol::PageId) {
+    pub(super) fn swap_back(&mut self, w: usize, t: usize, j: usize, page: sillar_protocol::PageId) {
         let tab = &self.windows[w].tabs[t];
         let Some((entry, from)) = tab.activation_items(j) else { return };
         let mut token = 0;

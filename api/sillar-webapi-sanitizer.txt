@@ -1,0 +1,4 @@
+# Interfaz publica de sillar-webapi-sanitizer (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn element_members(c: Cls) -> Cls
+fn members(class: &str, c: Cls) -> Cls
+fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>

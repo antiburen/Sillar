@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 fn respond(w: &mut Window, id: RequestId, status: u16, ct: &str, body: &[u8]) {
     let head = ResponseHead {

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-profile"
+name = "sillar-profile"
 description = "Perfil del navegador: archivos cifrados, localStorage, contrasenas, descargas e idioma"
 version.workspace = true
 edition.workspace = true
@@ -7,9 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-url.workspace = true
-rsm-protocol.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
+sillar-protocol.workspace = true
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-# RSmium
+# Sillar
 
 **A web browser written from scratch in Rust — with zero third-party crates.**
 
@@ -6,7 +6,7 @@ An experiment: can AI agents build a Chromium-like browser in Rust? A human dire
 write the code; every change has to pass the tests and an independent security review.
 
 <p align="center">
-  <img src="docs/escaparate/demo.webp" width="960" alt="RSmium opening Wikipedia, then TodoMVC (React), adding and completing tasks">
+  <img src="docs/escaparate/demo.webp" width="960" alt="Sillar opening Wikipedia, then TodoMVC (React), adding and completing tasks">
 </p>
 
 HTML parser, CSS engine, layout, JavaScript engine, WebAssembly, HTTP/2, image and font decoding, WebGL and
@@ -15,14 +15,14 @@ this workspace — nothing from crates.io.
 
 *[Leer en español](README.es.md)*
 
-> **Status: early development.** RSmium renders real websites and runs their scripts, but it is not ready
+> **Status: early development.** Sillar renders real websites and runs their scripts, but it is not ready
 > for daily use and has not had a security audit. Windows 11 only.
 
 | | |
 |---|---|
-| ![Wikipedia in RSmium](docs/escaparate/wikipedia.png) | ![YouTube playing in RSmium](docs/escaparate/youtube.webp) |
+| ![Wikipedia in Sillar](docs/escaparate/wikipedia.png) | ![YouTube playing in Sillar](docs/escaparate/youtube.webp) |
 | Wikipedia | YouTube (video through our media process) |
-| ![three.js WebGL demo in RSmium](docs/escaparate/webgl-threejs.webp) | ![Hacker News on the day of Rust 1.0](docs/escaparate/hacker-news.png) |
+| ![three.js WebGL demo in Sillar](docs/escaparate/webgl-threejs.webp) | ![Hacker News on the day of Rust 1.0](docs/escaparate/hacker-news.png) |
 | three.js on WebGL (GLSL → HLSL, Direct3D 11) | Hacker News, the day Rust 1.0 shipped |
 
 ## Written from scratch
@@ -53,7 +53,7 @@ About 410,000 lines of Rust in 54 crates. Among them:
 
 ### What still comes from the operating system — for now
 
-The goal is for everything to be native, so that RSmium can also run on Linux. Today a few pieces still come
+The goal is for everything to be native, so that Sillar can also run on Linux. Today a few pieces still come
 from Windows, reached through hand-written FFI declarations, and each one is being replaced:
 
 - **TLS and cryptography:** TLS and certificate validation go through Schannel, and part of the cryptography
@@ -66,12 +66,12 @@ from Windows, reached through hand-written FFI declarations, and each one is bei
 
 Like Chromium, but without its code: one sandboxed renderer process per site, a GPU process, a media process
 and a privileged broker that validates every IPC message as hostile. `unsafe` is only allowed in a short,
-tool-enforced list of crates, each one for a single reason and behind safe APIs: `rsm-sys` for the operating
-system and `rsm-arch` for CPU instructions. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+tool-enforced list of crates, each one for a single reason and behind safe APIs: `sillar-sys` for the operating
+system and `sillar-arch` for CPU instructions. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How it's built
 
-RSmium is written by AI coding agents, directed by one person. That is the experiment, not a footnote:
+Sillar is written by AI coding agents, directed by one person. That is the experiment, not a footnote:
 how far a browser built this way can get, and whether it can stay correct and safe as it grows.
 
 - **The human** sets the goals and the architecture, writes the rules ([docs/RULES.md](docs/RULES.md)),
@@ -88,9 +88,9 @@ Nothing here is copied from Chromium or any other browser: the agents work from 
 
 Same machine (Intel Core i5-12600KF, 16 threads; NVIDIA RTX 2060; Windows 11), same pages, fresh profiles,
 7 runs each; median with min–max. Chrome 159.0.8154.108 runs **headless** (`--headless=new`) with a temporary
-profile, so it has no window or toolbar to draw, while RSmium runs with its full window.
+profile, so it has no window or toolbar to draw, while Sillar runs with its full window.
 
-| | RSmium | Chrome 159 |
+| | Sillar | Chrome 159 |
 |---|---|---|
 | Memory after loading a Wikipedia article (all processes, private bytes) | **144 MB** (144–145) | 451 MB (396–455); 379 MB (371–437) with background networking and component updates off |
 | Memory after loading Hacker News | **89 MB** (88–92) | 358 MB (294–411); 330 MB (311–379) with background networking and component updates off |
@@ -102,12 +102,12 @@ profile, so it has no window or toolbar to draw, while RSmium runs with its full
 
 Honest notes:
 
-- RSmium has no JIT yet: JavaScript and WebAssembly are interpreted. Optimizing the interpreter comes first.
+- Sillar has no JIT yet: JavaScript and WebAssembly are interpreted. Optimizing the interpreter comes first.
 - A fresh Chrome profile does background work on first start (component updates and similar). With that
   turned off, Chrome still used 379 MB for the same Wikipedia article.
-- Start-up time is very sensitive to machine load: with the CPU busy, RSmium's median rose to 1.2 s while
+- Start-up time is very sensitive to machine load: with the CPU busy, Sillar's median rose to 1.2 s while
   Chrome stayed around 0.36 s. This is being investigated.
-- Chrome ships its own codecs, ICU and ANGLE inside `chrome.dll`. RSmium has its own text, Unicode and image
+- Chrome ships its own codecs, ICU and ANGLE inside `chrome.dll`. Sillar has its own text, Unicode and image
   code, but for now still relies on Windows for H.264/HEVC/AAC, TLS and shader compilation, and is replacing
   them. The size comparison is about what you download, not about doing the same work with less code.
 
@@ -143,12 +143,12 @@ Tested with a fresh profile, signed out, on 2026-12-21.
 | Google Search | ❌ | Bot check (reCAPTCHA) |
 | The New York Times | ❌ | Bot check (DataDome slider captcha) |
 
-Found a site that breaks? Please [open an issue](https://github.com/antiburen/RSmium/issues) with the URL and a
+Found a site that breaks? Please [open an issue](https://github.com/antiburen/Sillar/issues) with the URL and a
 screenshot.
 
 ## Download
 
-Prebuilt Windows builds will be published on the [Releases](https://github.com/antiburen/RSmium/releases) page.
+Prebuilt Windows builds will be published on the [Releases](https://github.com/antiburen/Sillar/releases) page.
 Until then, build from source.
 
 ## Building
@@ -156,7 +156,7 @@ Until then, build from source.
 You need Windows 11, stable Rust (edition 2024) and the Visual Studio Build Tools.
 
 ```
-cargo run --release -p rsmium
+cargo run --release -p sillar
 ```
 
 `cargo test --workspace` runs the tests; `cargo x` lists the project tools (checks, test levels and the
@@ -178,9 +178,9 @@ and Spanish, chosen from the Windows display language (or with `--lang=en|es`).
 
 Copyright (C) 2026 antiburen
 
-RSmium is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
+Sillar is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
 It comes with no warranty. Any third-party data it includes keeps its own license, stated next to it and
 listed in [docs/RULES.md](docs/RULES.md).
 
-RSmium has a single human maintainer. Issues, bug reports about websites that do not render correctly, and
+Sillar has a single human maintainer. Issues, bug reports about websites that do not render correctly, and
 architectural feedback are very welcome. Pull requests are not being accepted yet.

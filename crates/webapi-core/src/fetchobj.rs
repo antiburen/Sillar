@@ -7,7 +7,7 @@ use crate::blank::holder;
 use crate::cx::{Cx, Res};
 use crate::net::{Body, Guard, HeadersData, RequestData, ResponseData, SLOT_HIDDEN, SLOT_MARKS, join_hidden, split_hidden};
 use crate::obj::ObjData;
-use rsm_js::{Runtime, Value};
+use sillar_js::{Runtime, Value};
 
 fn request_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
     let d = cx.obj_data(rt, v)?;
@@ -36,11 +36,11 @@ fn set_headers(cx: &Cx, rt: &mut Runtime, v: Value, h: HeadersData) -> Res<()> {
 }
 
 /// URL, metodo y cabeceras de un `Request`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub type RequestParts = (String, String, Vec<(String, String)>);
 
 /// Lo que Cache Storage guarda de un `Request`: URL, metodo y cabeceras. `None` si no lo es.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn request_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<RequestParts>> {
     let cx = &*holder(cx, rt, v);
     let Some(d) = request_of(cx, rt, v) else { return Ok(None) };
@@ -52,7 +52,7 @@ pub fn request_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<RequestP
 }
 
 /// Lo que Cache Storage guarda de una `Response` (sin el cuerpo).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ResponseParts {
     pub status: u16,
     pub status_text: String,
@@ -71,7 +71,7 @@ pub struct ResponseParts {
 }
 
 /// Partes de una `Response`. `None` si no lo es.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn response_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<ResponseParts>> {
     let cx = &*holder(cx, rt, v);
     let Some(d) = response_of(cx, rt, v) else { return Ok(None) };
@@ -97,7 +97,7 @@ pub fn response_parts(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Respons
 
 /// Un `Request` con estos datos y cabeceras, sin volver a validar lo que el constructor de la pagina
 /// no deja poner (un modo `navigate`, una cabecera prohibida).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn request_object(cx: &Cx, rt: &mut Runtime, data: RequestData, headers: HeadersData) -> Res<Value> {
     let u = rt.string(&data.url)?;
     let keep = rt.root(u);
@@ -116,7 +116,7 @@ pub fn request_object(cx: &Cx, rt: &mut Runtime, data: RequestData, headers: Hea
 }
 
 /// `Request` de una entrada guardada, con cabeceras inmutables.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cached_request(cx: &Cx, rt: &mut Runtime, url: &str, method: &str, headers: Vec<(String, String)>) -> Res<Value> {
     // Lo demas, como `new Request(url)`.
     let text = str::to_string;
@@ -141,7 +141,7 @@ pub fn cached_request(cx: &Cx, rt: &mut Runtime, url: &str, method: &str, header
 
 /// `Response` de una entrada guardada, con cabeceras inmutables. Sin cuerpo (`None`), `body` es
 /// `null`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cached_response(cx: &Cx, rt: &mut Runtime, parts: ResponseParts, body: Option<Vec<u8>>) -> Res<Value> {
     // Las apartadas se guardan con sus demas cabeceras.
     let (headers, hidden) = split_hidden(&parts.ty, &parts.headers);

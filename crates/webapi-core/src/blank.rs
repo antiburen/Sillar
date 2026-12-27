@@ -1,25 +1,25 @@
 //! Ventanas de un mismo runtime: el registro de los documentos iniciales `about:blank` de los
 //! marcos (realms del runtime de quien los contiene) y a cual pertenece cada objeto. Lo consulta
 //! cada metodo de la plataforma, por eso esta en el nucleo; crear esos documentos, ponerlos al
-//! dia y darles `parent` y `top` es de `rsm-webapi-frames`.
+//! dia y darles `parent` y `top` es de `sillar-webapi-frames`.
 
 use crate::cx::{Cx, Res};
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
-use rsm_webapi_host::host::{BlankSandbox, ImageState, RequestId, WsId};
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, HostResult, RealmId, Rooted, Runtime, Value};
+use sillar_webapi_host::host::{BlankSandbox, ImageState, RequestId, WsId};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::{Rc, Weak};
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Child {
     pub cx: Rc<Cx>,
     pub realm: RealmId,
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Blank {
     /// Ordenadas: sus fotogramas corren siempre en el mismo orden.
     kids: RefCell<BTreeMap<NodeId, Child>>,
@@ -73,7 +73,7 @@ fn attribute(cx: &Cx, n: NodeId) -> Option<String> {
 
 /// El `sandbox` que rige el documento del marco `n`: como en Chrome, el que tenia su elemento al
 /// insertarse (o al pedirse el documento), aunque el atributo cambie despues.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn frame_sandbox(cx: &Cx, n: NodeId) -> Option<String> {
     match cx.blank.frozen.borrow().get(&n) {
         Some(f) => f.governs.clone(),
@@ -83,7 +83,7 @@ pub fn frame_sandbox(cx: &Cx, n: NodeId) -> Option<String> {
 
 /// El `sandbox` del documento que se esta pidiendo para el marco `n`: como en Chrome, el que habia
 /// al pedirlo (al insertarlo o al ponerle `src` o `srcdoc`), no el que quede cuando se atiende.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn requested_sandbox(cx: &Cx, n: NodeId) -> Option<String> {
     match cx.blank.frozen.borrow().get(&n) {
         Some(f) => f.asked.as_ref().unwrap_or(&f.governs).clone(),
@@ -92,7 +92,7 @@ pub fn requested_sandbox(cx: &Cx, n: NodeId) -> Option<String> {
 }
 
 /// Ahora se pide un documento para el marco `n`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn note_frame_request(cx: &Cx, n: NodeId) {
     let now = attribute(cx, n);
     // Lo que se pide ahora puede volver a ser un documento en blanco.
@@ -108,7 +108,7 @@ pub fn note_frame_request(cx: &Cx, n: NodeId) {
 
 /// Lo pedido para el marco `n` no llego a cargar (204, una descarga, `stop()`): sigue con lo que
 /// tenia.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn note_frame_kept(cx: &Cx, n: NodeId) {
     cx.page.borrow_mut().frame.away.remove(&n);
 }
@@ -130,13 +130,13 @@ pub(crate) fn frame_attribute_changed(cx: &Cx, n: NodeId, name: &str, old: Optio
 }
 
 /// El `src` del elemento es una URL `javascript:`: corre en el documento que hay, no pide otro.
-fn runs_in_place(e: &rsm_dom::Element) -> bool {
+fn runs_in_place(e: &sillar_dom::Element) -> bool {
     e.attr("src").is_some_and(|s| s.trim_start().get(..11).is_some_and(|p| p.eq_ignore_ascii_case("javascript:")))
 }
 
 /// El marco `n` termino de cargar; `again`, no es su primera carga. Con un documento nuevo rige el
 /// `sandbox` de ahora: `true` si no es el que regia.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn renew_sandbox(cx: &Cx, n: NodeId, again: bool) -> bool {
     let d = cx.doc();
     let Some(e) = d.element(n) else { return false };
@@ -152,7 +152,7 @@ pub fn renew_sandbox(cx: &Cx, n: NodeId, again: bool) -> bool {
 const MAX_PENDING: usize = 1 << 16;
 
 /// El recurso del elemento `n` de `cx` puede haber cambiado.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn want_resource(cx: &Cx, n: NodeId, forced: bool) {
     let (order, forced_of) = &mut *cx.blank.pending.borrow_mut();
     if let Some(f) = forced_of.get_mut(&n) {
@@ -163,25 +163,25 @@ pub fn want_resource(cx: &Cx, n: NodeId, forced: bool) {
     }
 }
 
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn take_resources(cx: &Cx) -> Vec<(NodeId, bool)> {
     let (order, forced_of) = std::mem::take(&mut *cx.blank.pending.borrow_mut());
     order.into_iter().map(|n| (n, forced_of.get(&n) == Some(&true))).collect()
 }
 
 /// Lo que se sabe del recurso del elemento `n` del documento en blanco `cx`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn resource(cx: &Cx, n: NodeId) -> Option<ImageState> {
     cx.blank.images.borrow().get(&n).cloned()
 }
 
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn set_resource(cx: &Cx, n: NodeId, state: ImageState) {
     cx.blank.images.borrow_mut().insert(n, state);
 }
 
 /// Apunta en la ventana de verdad, `cx`, una peticion del documento de `realm`; su clave.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn track_load(cx: &Cx, realm: RealmId, n: NodeId, url: &str) -> u32 {
     let mut l = cx.blank.loads.borrow_mut();
     l.0 = l.0.wrapping_add(1);
@@ -190,51 +190,51 @@ pub fn track_load(cx: &Cx, realm: RealmId, n: NodeId, url: &str) -> u32 {
     id
 }
 
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn take_load(cx: &Cx, id: u32) -> Option<(RealmId, NodeId, String)> {
     cx.blank.loads.borrow_mut().1.remove(&id)
 }
 
 /// Apunta que la respuesta a `id`, pedida por `cx`, es de `child`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn forward(cx: &Cx, id: RequestId, child: Child) {
     cx.blank.forwarded.borrow_mut().insert(id, child);
 }
 
 /// La ventana en blanco que pidio `id` por `cx`; con `end`, la peticion ha terminado.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn forwarded(cx: &Cx, id: RequestId, end: bool) -> Option<Child> {
     let mut m = cx.blank.forwarded.borrow_mut();
     if end { m.remove(&id) } else { m.get(&id).cloned() }
 }
 
 /// Lo que llegue de `id` ya no es de ninguna ventana en blanco de `cx`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn unforward(cx: &Cx, id: RequestId) {
     cx.blank.forwarded.borrow_mut().remove(&id);
 }
 
 /// Como [`forward`], de una peticion de archivos.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn forward_files(cx: &Cx, request: u32, child: Child) {
     cx.blank.files.borrow_mut().insert(request, child);
 }
 
 /// Como [`forwarded`], de una peticion de archivos.
-#[doc(hidden)] // para rsm-webapi-fsaccess
+#[doc(hidden)] // para sillar-webapi-fsaccess
 pub fn forwarded_files(cx: &Cx, request: u32, end: bool) -> Option<Child> {
     let mut m = cx.blank.files.borrow_mut();
     if end { m.remove(&request) } else { m.get(&request).cloned() }
 }
 
 /// Como [`forward`], de un `WebSocket`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn forward_socket(cx: &Cx, id: WsId, child: Child) {
     cx.blank.sockets.borrow_mut().insert(id, child);
 }
 
 /// Como [`forwarded`], de un `WebSocket`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child> {
     let mut m = cx.blank.sockets.borrow_mut();
     if end { m.remove(&id) } else { m.get(&id).cloned() }
@@ -242,36 +242,36 @@ pub fn forwarded_socket(cx: &Cx, id: WsId, end: bool) -> Option<Child> {
 
 /// Marca de los numeros de contexto de los documentos en blanco: aparte de los de los workers,
 /// que se cuentan desde uno.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub const BLANK_CONTEXT: u32 = 1 << 30;
 
 /// Lo que el navegador conteste al contexto `ctx` es de `child`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn open_channel(cx: &Cx, ctx: u32, child: Child) {
     cx.blank.channels.borrow_mut().insert(ctx, child);
 }
 
 /// La ventana en blanco que habla por `cx` con el contexto `ctx`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn channel(cx: &Cx, ctx: u32) -> Option<Rc<Cx>> {
     cx.blank.channels.borrow().get(&ctx).map(|c| c.cx.clone())
 }
 
 /// Apunta la URL `javascript:` que va a ejecutar el marco `n`; `false` si ya la ejecuto.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn note_javascript(cx: &Cx, n: NodeId, url: &str) -> bool {
     cx.blank.javascript.borrow_mut().insert(n, url.to_string()).as_deref() != Some(url)
 }
 
 /// Esta ventana es el documento inicial en blanco de un marco.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_blank_frame(cx: &Cx) -> bool {
     cx.blank.up.borrow().is_some()
 }
 
 /// Esta ventana era el documento en blanco de un marco que ya se retiro (ella o uno de los que
 /// la contienen): no esta activa, aunque alguien conserve sus objetos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_retired(cx: &Cx) -> bool {
     let Some((up, n)) = cx.blank.up.borrow().clone() else { return false };
     let Some(parent) = up.upgrade() else { return true };
@@ -282,14 +282,14 @@ pub fn is_retired(cx: &Cx) -> bool {
 /// La ventana ya no tiene contexto de navegacion (su marco salio del documento, o se retiro su
 /// documento): `closed` es `true`, y `parent`, `top`, `frameElement` y `defaultView`, `null`,
 /// aunque su codigo siga corriendo para quien conserve sus objetos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_discarded(cx: &Cx) -> bool {
     // El de un marco de otro proceso lo sabe el anfitrion: su codigo seguia parado mientras se quitaba.
     cx.dead.get() || cx.blank.discarded.get() || cx.host.try_borrow_mut().is_ok_and(|mut h| h.navigable_gone())
 }
 
 /// El nombre del contexto del marco `n`, si no es el de su atributo.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn context_name(cx: &Cx, n: NodeId) -> Option<String> {
     cx.blank.renamed.borrow().get(&n).cloned()
 }
@@ -315,7 +315,7 @@ pub(crate) fn renamed(cx: &Cx, name: &str) {
 }
 
 /// Ejecuta `f` con `realm` activo. Si el realm ya no existe, en el activo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime) -> R) -> R {
     let prev = rt.enter_realm(realm);
     let r = f(rt);
@@ -326,7 +326,7 @@ pub fn in_realm<R>(rt: &mut Runtime, realm: RealmId, f: impl FnOnce(&mut Runtime
 }
 
 /// Retira la ventana en blanco del marco `n`, si la hay.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn close(cx: &Cx, rt: &mut Runtime, n: NodeId) {
     let gone = cx.blank.kids.borrow_mut().remove(&n);
     if let Some(c) = gone {
@@ -362,7 +362,7 @@ fn drop_child(rt: &mut Runtime, c: Child, discarded: bool) {
     // El navegador cierra lo que tuviera abierto (como al terminar un worker).
     if c.cx.idb.installed.get() {
         let mut gone = Vec::new();
-        rsm_idb::tlv::frame(&rsm_idb::Item::List(vec![rsm_idb::Item::Num(f64::from(rsm_idb::engine::op::GONE))]), &mut gone);
+        sillar_idb::tlv::frame(&sillar_idb::Item::List(vec![sillar_idb::Item::Num(f64::from(sillar_idb::engine::op::GONE))]), &mut gone);
         c.cx.host().idb_send(0, gone);
     }
     (crate::areas::areas().cache_retired)(&c.cx);
@@ -438,44 +438,44 @@ fn detach_members(cx: &Cx, rt: &mut Runtime) {
 }
 
 /// La ventana del contexto de navegacion del marco `n`, si ya se entrego.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn context(cx: &Cx, rt: &Runtime, n: NodeId) -> Option<Value> {
     cx.blank.contexts.borrow().get(&n).map(|w| w.get(rt))
 }
 
 /// Apunta `window` como la del marco `n`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn set_context(cx: &Cx, n: NodeId, window: Rooted) {
     cx.blank.contexts.borrow_mut().insert(n, window);
 }
 
 /// Ventana en blanco ya creada para el marco `n`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn kid(cx: &Cx, n: NodeId) -> Option<Child> {
     cx.blank.kids.borrow().get(&n).cloned()
 }
 
 /// Los elementos de `cx` que tienen ventana en blanco.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn kid_nodes(cx: &Cx) -> Vec<NodeId> {
     cx.blank.kids.borrow().keys().copied().collect()
 }
 
 /// Apunta `ch`, recien creada, como la ventana en blanco del marco `n` de `cx`.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn adopt(cx: &Cx, n: NodeId, ch: Child) {
     *ch.cx.blank.up.borrow_mut() = Some((cx.me.borrow().clone(), n));
     cx.blank.kids.borrow_mut().insert(n, ch);
 }
 
 /// Ventanas en blanco de esta, sin las de sus marcos.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn children(cx: &Cx) -> Vec<Child> {
     cx.blank.kids.borrow().values().cloned().collect()
 }
 
 /// Todas las ventanas en blanco que cuelgan de esta, a cualquier profundidad.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn descendants(cx: &Cx) -> Vec<Child> {
     let mut out = children(cx);
     let mut i = 0;
@@ -490,7 +490,7 @@ pub fn descendants(cx: &Cx) -> Vec<Child> {
 /// Las ventanas en blanco que cuelgan de esta en un orden en el que HTML deja recorrer los
 /// documentos al actualizar el renderizado: quien contiene antes que lo contenido, y los hermanos
 /// por el orden de sus marcos en el documento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn render_order(cx: &Cx) -> Vec<Child> {
     let sorted = |cx: &Cx| {
         let mut kids: Vec<(NodeId, Child)> = cx.blank.kids.borrow().iter().map(|(n, c)| (*n, c.clone())).collect();
@@ -524,7 +524,7 @@ fn tree_position(d: &Document, mut n: NodeId) -> Vec<usize> {
 }
 
 /// La ventana de verdad en la que esta `cx`: ella misma si no es un documento en blanco.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn root(cx: &Cx) -> Rc<Cx> {
     let mut top = cx.self_rc();
     while let Some((p, _)) = up(&top) {
@@ -545,7 +545,7 @@ pub fn family(cx: &Cx) -> Vec<Rc<Cx>> {
 /// blanco o quien lo contiene). Un metodo de la plataforma acepta como `this` cualquier objeto de
 /// su interfaz aunque venga de otro realm, asi que se atiende con la ventana duena del objeto; la
 /// comprobacion de interfaz la sigue haciendo el propio metodo. Solo realms de este runtime.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn owner_of(cx: &Cx, rt: &Runtime, this: Value) -> Option<(Rc<Cx>, RealmId)> {
     owner_from(cx, rt, this, false)
 }
@@ -575,7 +575,7 @@ fn owner_from(cx: &Cx, rt: &Runtime, this: Value, closed: bool) -> Option<(Rc<Cx
 }
 
 /// La ventana cuyas tablas y ranuras entienden un objeto de la plataforma (ver [`holder`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Holder<'a> {
     Here(&'a Cx),
     There(Rc<Cx>, RealmId),
@@ -605,7 +605,7 @@ impl Holder<'_> {
 /// otra del mismo runtime (quien lo pasa ya podia tocar a la suya: un documento de otro origen no
 /// llega a tenerlo) sigue siendo lo que es, y hay que mirarlo en la suya. `cx` si `v` es suyo o no
 /// es de ninguna que se alcance.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn holder<'a>(cx: &'a Cx, rt: &Runtime, v: Value) -> Holder<'a> {
     let other = rt.host_data(v).is_some().then(|| owner_of(cx, rt, v)).flatten();
     // Quien comparte runtime sin compartir origen (un marco aislado en blanco) no cuenta.
@@ -673,7 +673,7 @@ pub(crate) fn window_of(cx: &Rc<Cx>, rt: &Runtime, v: Value) -> Option<Rc<Cx>> {
 }
 
 /// Quien contiene a esta ventana, si es un documento en blanco.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn up(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
     let u = cx.blank.up.borrow();
     let (w, n) = u.as_ref()?;
@@ -681,7 +681,7 @@ pub fn up(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
 }
 
 /// Apunta el `sandbox` del elemento de `cx`, un documento en blanco recien creado.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn set_sandbox(cx: &Cx, sandbox: BlankSandbox) {
     cx.blank.sandbox.set(sandbox);
 }
@@ -689,7 +689,7 @@ pub fn set_sandbox(cx: &Cx, sandbox: BlankSandbox) {
 /// Lo que dejan hacer a `cx` los `sandbox` de los marcos en blanco en los que esta, el suyo y los
 /// de fuera, como quedaron al crearse cada documento. En una ventana de verdad, todo: lo suyo lo
 /// mira quien la atiende.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn sandbox(cx: &Cx) -> BlankSandbox {
     let mut all = cx.blank.sandbox.get();
     let mut at = up(cx);
@@ -713,7 +713,7 @@ fn member_parent(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
 }
 
 /// Quien contiene a este documento, si es del agente, y su elemento de marco.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn container(cx: &Cx) -> Option<(Rc<Cx>, NodeId)> {
     up(cx).or_else(|| member_parent(cx))
 }

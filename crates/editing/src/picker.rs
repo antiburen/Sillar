@@ -1,8 +1,8 @@
 //! Lo que hay en el calendario desplegable y en las listas de hora de los campos de fecha y
 //! hora: que casillas hay, cuales se admiten, como se recorren con el teclado y que valor dan.
-//! Lo pinta y lo maneja rsm-engine.
+//! Lo pinta y lo maneja sillar-engine.
 //!
-//! Los valores van en las unidades de [`rsm_formvalue::number`]. Ningun recorrido es abierto:
+//! Los valores van en las unidades de [`sillar_formvalue::number`]. Ningun recorrido es abierto:
 //! buscar el siguiente valor admitido es una cuenta, con `step` enorme o sin ninguno que valga.
 
 pub mod color;
@@ -14,8 +14,8 @@ use crate::forms::{self, Forms};
 pub use draw::{Look, Op, Rgb, draw, font};
 pub use layout::{Act, Item, Shown, place};
 pub use nav::{End, Outcome, Press, State, Stop};
-use rsm_dom::{Document, NodeId};
-use rsm_formvalue::{Kind, Limits, MAX_YEAR, MomentType, Part, Style, days_from_civil, days_in_month};
+use sillar_dom::{Document, NodeId};
+use sillar_formvalue::{Kind, Limits, MAX_YEAR, MomentType, Part, Style, days_from_civil, days_in_month};
 
 const DAY: f64 = 86_400_000.0;
 /// Vueltas que da como mucho la busqueda de un valor admitido: la del rango de horas que pasa
@@ -105,7 +105,7 @@ pub struct Model {
 impl Model {
     pub fn new(ty: MomentType, limits: Limits, style: Style, seconds: bool, now: f64, value: &str) -> Model {
         let now = if now.is_finite() { now } else { 0.0 };
-        Model { ty, limits, style, seconds, now, value: rsm_formvalue::number(Kind::Moment(ty), value) }
+        Model { ty, limits, style, seconds, now, value: sillar_formvalue::number(Kind::Moment(ty), value) }
     }
 
     /// El selector del campo `n` tal como esta, si sigue siendo de tipo `ty`, a la hora local:
@@ -146,7 +146,7 @@ impl Model {
 
     /// El texto con el que se escribe un valor.
     pub fn string(&self, x: f64) -> Option<String> {
-        rsm_formvalue::format(self.ty, x)
+        sillar_formvalue::format(self.ty, x)
     }
 
     /// Lo que puede guardar un campo de este tipo, sin contar `min` ni `max`.
@@ -223,7 +223,7 @@ impl Model {
             MomentType::Date => day * DAY,
             MomentType::Week => monday(day * DAY),
             MomentType::Month => {
-                let (y, m, _) = rsm_formvalue::civil_from_days(day as i64);
+                let (y, m, _) = sillar_formvalue::civil_from_days(day as i64);
                 ((y - 1970) * 12 + i64::from(m) - 1) as f64
             }
             MomentType::Time => (self.now.rem_euclid(DAY) / 60_000.0).floor() * 60_000.0,
@@ -317,7 +317,7 @@ impl Model {
     /// El dia del mes y la hora de `x` en el mes `month`, o su ultimo dia si no llega.
     fn same_day(&self, x: f64, month: i64) -> f64 {
         let day = (x / DAY).floor() as i64;
-        let (_, _, d) = rsm_formvalue::civil_from_days(day);
+        let (_, _, d) = sillar_formvalue::civil_from_days(day);
         let (y, mo) = (1970 + month.div_euclid(12), month.rem_euclid(12) as u32 + 1);
         days_from_civil(y, mo, d.min(days_in_month(y.max(0) as u32, mo))) as f64 * DAY + (x - day as f64 * DAY)
     }
@@ -431,11 +431,11 @@ impl Model {
                 let monday = start + row * 7;
                 // El jueves de la fila dice de que año y semana es.
                 let thursday = monday - (monday + 3).rem_euclid(7) + 3;
-                let (wy, _, _) = rsm_formvalue::civil_from_days(thursday);
+                let (wy, _, _) = sillar_formvalue::civil_from_days(thursday);
                 let week = ((thursday - days_from_civil(wy, 1, 1)) / 7 + 1).max(1) as u32;
                 let cells = std::array::from_fn(|i| {
                     let day = monday + i as i64;
-                    let (cy, cm, cd) = rsm_formvalue::civil_from_days(day);
+                    let (cy, cm, cd) = sillar_formvalue::civil_from_days(day);
                     let x = day as f64 * DAY;
                     let value = match self.ty {
                         MomentType::Week => Some(monday as f64 * DAY).filter(|w| self.valid(*w)),
@@ -476,7 +476,7 @@ impl Model {
 }
 
 fn month_of(day: i64) -> i64 {
-    let (y, m, _) = rsm_formvalue::civil_from_days(day);
+    let (y, m, _) = sillar_formvalue::civil_from_days(day);
     (y - 1970) * 12 + i64::from(m) - 1
 }
 

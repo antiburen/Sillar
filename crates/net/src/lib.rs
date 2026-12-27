@@ -1,6 +1,6 @@
 //! Red: HTTP, cookies, cache, HSTS y politica de privacidad
 //!
-//! Cliente HTTP/1.1 y HTTP/2 sobre `std::net` y TLS de Schannel (`rsm-sys`). El integrador crea un
+//! Cliente HTTP/1.1 y HTTP/2 sobre `std::net` y TLS de Schannel (`sillar-sys`). El integrador crea un
 //! [`Client`], lanza [`Request`]s con [`Client::fetch`] y recibe [`Event`]s por el [`Fetch`] devuelto.
 //!
 //! Politica por defecto: HTTPS primero (HTTP solo con autorizacion del integrador), HSTS,
@@ -67,11 +67,11 @@ pub use request::{
     ReferrerPolicy, Request, UploadProgress,
 };
 pub use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
-pub use rsm_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
+pub use schemes::{DataUrl, parse_data_url};
+pub use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 /// El servidor TLS de pruebas (con su CA y su verificador), para las de quien usa este crate.
 #[cfg(feature = "pruebas")]
-pub use rsm_tls::server as test_tls_server;
-pub use schemes::{DataUrl, parse_data_url};
+pub use sillar_tls::server as test_tls_server;
 pub use timing::{BodyTiming, Timing};
 #[cfg(feature = "pruebas")]
 pub use tls::{TlsProbe, test_tls_probe, test_tls_verifier};

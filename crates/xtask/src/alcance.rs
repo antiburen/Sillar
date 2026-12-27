@@ -246,7 +246,7 @@ mod pruebas {
 
     #[test]
     fn contratos_y_arquitectura() {
-        let x = format!("{}{}", d("api/rsm-js.txt", "-fn a()\n+fn b()"), d("pruebas/capas.txt", "-crate a 0\n+crate a 0 b"));
+        let x = format!("{}{}", d("api/sillar-js.txt", "-fn a()\n+fn b()"), d("pruebas/capas.txt", "-crate a 0\n+crate a 0 b"));
         assert_eq!(codigos(&x, &op(&[])), ["api", "arquitectura"]);
     }
 

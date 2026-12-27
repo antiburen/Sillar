@@ -9,7 +9,7 @@ struct Machine {
 
 impl Machine {
     fn new(name: &str) -> Machine {
-        let root = std::env::temp_dir().join(format!("rsm-fsaccess-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("sillar-fsaccess-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for dir in [
             "home/.ssh",

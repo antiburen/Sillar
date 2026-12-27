@@ -8,8 +8,8 @@ use crate::app::{App, Shared};
 use crate::commands::{Cmd, MenuItem};
 use crate::permission_policy::{forget, remember, saved};
 use crate::strings as s;
-use rsm_gfx::{Color, Rect};
-use rsm_protocol::{PageId, PermissionKind};
+use sillar_gfx::{Color, Rect};
+use sillar_protocol::{PageId, PermissionKind};
 use std::time::{Duration, Instant};
 
 /// El indicador sigue a la vista al menos esto, aunque la captura dure menos.

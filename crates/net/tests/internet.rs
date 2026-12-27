@@ -1,9 +1,9 @@
-//! Pruebas contra Internet. Van con `#[ignore]`: `cargo test -p rsm-net --test internet -- --ignored --nocapture`.
+//! Pruebas contra Internet. Van con `#[ignore]`: `cargo test -p sillar-net --test internet -- --ignored --nocapture`.
 //! Solo se envian las cabeceras genericas del cliente; ningun dato personal.
 #![forbid(unsafe_code)]
 
-use rsm_net::*;
-use rsm_url::Url;
+use sillar_net::*;
+use sillar_url::Url;
 
 fn get(url: &str) -> Result<(ResponseHead, Vec<u8>, Headers), NetError> {
     let c = Client::new(Config::default()).unwrap();
@@ -161,14 +161,14 @@ fn tls_propio_badssl_vuelve_a_schannel() {
     }
 }
 
-/// Medida de compatibilidad: para cada dominio de la lista local `RSM_TLS_DOMINIOS` (uno por linea; la
+/// Medida de compatibilidad: para cada dominio de la lista local `SILLAR_TLS_DOMINIOS` (uno por linea; la
 /// lista no esta en el repositorio), un handshake con el TLS propio y otro con Schannel, sin HTTP.
 /// Escribe una linea por dominio: resultado, tiempo, ALPN y suite de cada uno.
 #[test]
 #[ignore]
 fn tls_propio_medida() {
-    let Ok(path) = std::env::var("RSM_TLS_DOMINIOS") else {
-        omitida("sin RSM_TLS_DOMINIOS");
+    let Ok(path) = std::env::var("SILLAR_TLS_DOMINIOS") else {
+        omitida("sin SILLAR_TLS_DOMINIOS");
         return;
     };
     let list = std::fs::read_to_string(path).unwrap();

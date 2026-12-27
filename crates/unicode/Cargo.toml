@@ -1,5 +1,5 @@
 [package]
-name = "rsm-unicode"
+name = "sillar-unicode"
 description = "Propiedades Unicode y normalizacion"
 version.workspace = true
 edition.workspace = true

@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn single_instance() {
-        let id = format!("rsm-sys-test-{}", w32::random_u64().unwrap());
+        let id = format!("sillar-sys-test-{}", w32::random_u64().unwrap());
         let a = SingleInstance::acquire(&id).unwrap();
         assert!(a.is_some());
         assert!(SingleInstance::acquire(&id).unwrap().is_none());
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn atomic_write() {
-        let dir = std::env::temp_dir().join(format!("rsm-sys-aw-{}", w32::random_u64().unwrap()));
+        let dir = std::env::temp_dir().join(format!("sillar-sys-aw-{}", w32::random_u64().unwrap()));
         std::fs::create_dir(&dir).unwrap();
         let f = dir.join("datos.json");
         write_atomic(&f, b"uno").unwrap();

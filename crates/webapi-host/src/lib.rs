@@ -1,14 +1,14 @@
-//! Lo que rsm-webapi pide al integrador y no necesita JavaScript: el rasgo `Host` y sus tipos,
+//! Lo que sillar-webapi pide al integrador y no necesita JavaScript: el rasgo `Host` y sus tipos,
 //! el contrato del lienzo 2D con su rasterizador (`CanvasBackend`, comandos y trazados) y el del
 //! contexto WebGL con el proceso de GPU (`WebGlBackend`).
 //!
-//! Interno de rsm-webapi: los integradores usan `rsm-webapi`, que lo reexporta todo.
+//! Interno de sillar-webapi: los integradores usan `sillar-webapi`, que lo reexporta todo.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
-// Los mismos permisos de clippy que rsm-webapi, de donde salen estos archivos.
+// Los mismos permisos de clippy que sillar-webapi, de donde salen estos archivos.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
-// Nombres que `host` usa desde la raiz (`crate::CanvasBackend`...), como en rsm-webapi.
+// Nombres que `host` usa desde la raiz (`crate::CanvasBackend`...), como en sillar-webapi.
 use canvas_api::{Bitmap, CanvasBackend, ImageSource};
 use gl_backend::WebGlBackend;
 

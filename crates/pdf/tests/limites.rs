@@ -5,11 +5,11 @@ mod common;
 
 use common::PdfWriter;
 use common::enc::{Enc, ID0, Kind, hex};
-use rsm_pdf::filters::{decode, filter_chain};
-use rsm_pdf::lexer::{Lexer, Token};
-use rsm_pdf::object::Dict;
-use rsm_pdf::parser::{Parser, find};
-use rsm_pdf::{Budget, Document, Error, Limits, Object, Ref, xref};
+use sillar_pdf::filters::{decode, filter_chain};
+use sillar_pdf::lexer::{Lexer, Token};
+use sillar_pdf::object::Dict;
+use sillar_pdf::parser::{Parser, find};
+use sillar_pdf::{Budget, Document, Error, Limits, Object, Ref, xref};
 use std::rc::Rc;
 
 fn chain(dict: &str, l: &Limits) -> Vec<(Vec<u8>, Dict)> {
@@ -54,11 +54,11 @@ fn ascii85_output_is_capped() {
 fn png_predictor_output_and_row_are_capped() {
     let l = Limits { max_stream_bytes: 8, ..Limits::default() };
     // Tres filas de 4 bytes (mas el byte de tipo) dan 12 > 8.
-    let rows = rsm_codec::deflate::zlib_compress(&[0u8; 15]);
+    let rows = sillar_codec::deflate::zlib_compress(&[0u8; 15]);
     let png = "<< /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> >>";
     assert_eq!(run(&rows, png, &l), Err(TOO_BIG));
     // Una fila declarada mayor que el maximo se rechaza aunque haya pocos datos.
-    let one = rsm_codec::deflate::zlib_compress(&[0u8, 1]);
+    let one = sillar_codec::deflate::zlib_compress(&[0u8, 1]);
     let wide = "<< /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 9 >> >>";
     assert_eq!(run(&one, wide, &l), Err(TOO_BIG));
     assert_eq!(run(&rows, png, &Limits::default()).unwrap().len(), 12);
@@ -67,7 +67,7 @@ fn png_predictor_output_and_row_are_capped() {
 #[test]
 fn png_predictor_walks_the_data_not_the_declared_row() {
     // Fila declarada de 256 MB con 2 bytes de datos: no se reserva ni se recorre la fila entera.
-    let z = rsm_codec::deflate::zlib_compress(&[2u8, 7]);
+    let z = sillar_codec::deflate::zlib_compress(&[2u8, 7]);
     let dict = "<< /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4194304 /Colors 32 /BitsPerComponent 16 >> >>";
     let l = Limits::default();
     let mut b = Budget::new(&l, 1_000);
@@ -522,7 +522,7 @@ fn repaired_encrypted_files_decrypt_their_object_streams() {
 #[test]
 fn copied_dictionaries_are_capped() {
     // /Encrypt con mas claves que el tope.
-    let keys: String = (0..rsm_pdf::document::MAX_COPIED_KEYS + 1).map(|i| format!("/K{i} 1 ")).collect();
+    let keys: String = (0..sillar_pdf::document::MAX_COPIED_KEYS + 1).map(|i| format!("/K{i} 1 ")).collect();
     let pdf = encrypt_doc(&format!("<< /Filter /Standard /V 2 /R 3 {keys}>>"), &[]);
     assert_eq!(Document::open(pdf, Limits::default()).err(), Some(Error::Limit("claves de un diccionario copiado")));
     // Parametros de filtro con mas claves que el tope.
@@ -546,7 +546,7 @@ fn png_predictor_charges_its_rows_and_its_buffers() {
         let l = Limits::default();
         let dict = format!("<< /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns {columns} >> >>");
         let mut b = Budget::for_document(&l);
-        decode(&rsm_codec::deflate::zlib_compress(&data), &chain(&dict, &l), &l, &mut b).unwrap();
+        decode(&sillar_codec::deflate::zlib_compress(&data), &chain(&dict, &l), &l, &mut b).unwrap();
         b.steps_total()
     };
     // Cada fila cuesta un paso aunque sea corta.

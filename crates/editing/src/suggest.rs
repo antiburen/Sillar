@@ -7,8 +7,8 @@
 
 use crate::forms::{self, Forms};
 use crate::util::{collapse, trim};
-use rsm_css::{AbsColor, Color};
-use rsm_dom::{Document, NodeId};
+use sillar_css::{AbsColor, Color};
+use sillar_dom::{Document, NodeId};
 
 /// De lo escrito, lo que se compara.
 const MAX_TYPED: usize = 1024;
@@ -128,7 +128,7 @@ pub fn accept(forms: &mut Forms, doc: &Document, n: NodeId, option: NodeId) -> b
 /// Los valores que su `<datalist>` marca en un deslizador que va de `min` a `max`.
 fn ticks(doc: &Document, n: NodeId, (min, max): (f64, f64)) -> Vec<f64> {
     let Some(list) = datalist(doc, n) else { return Vec::new() };
-    let number = |o| rsm_formvalue::number(rsm_formvalue::Kind::Number, &value(doc, o));
+    let number = |o| sillar_formvalue::number(sillar_formvalue::Kind::Number, &value(doc, o));
     options(doc, list).take(MAX_TICKS).filter_map(number).filter(|v| *v >= min && *v <= max).collect()
 }
 

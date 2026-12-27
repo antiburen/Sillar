@@ -4,7 +4,7 @@
 //! fecha y tipo. El numero es un permiso de lectura de ese archivo tal como estaba al elegirlo (si
 //! cambia o desaparece, la lectura falla), apartado para quien lo pidio ([`Grants`]).
 //!
-//! Aqui no hay dialogo ni protocolo: el navegador pregunta con su ventana y `rsm-host` encamina.
+//! Aqui no hay dialogo ni protocolo: el navegador pregunta con su ventana y `sillar-host` encamina.
 //! Las lecturas van en hilos propios ([`Readers`]), para que un disco lento no pare a nadie.
 
 #![forbid(unsafe_code)]

@@ -160,7 +160,7 @@ fn timeout_ms(t: Option<Duration>) -> u32 {
 /// Crea los dos extremos conectados de una tuberia duplex anonima de hecho (nombre aleatorio,
 /// una sola instancia, sin clientes remotos). Ambos son overlapped y no heredables.
 pub(crate) fn pipe_pair() -> io::Result<(OwnedHandle, OwnedHandle)> {
-    let name = format!(r"\\.\pipe\rsm-{}-{:016x}{:016x}", k32::GetCurrentProcessId(), w32::random_u64()?, w32::random_u64()?);
+    let name = format!(r"\\.\pipe\sillar-{}-{:016x}{:016x}", k32::GetCurrentProcessId(), w32::random_u64()?, w32::random_u64()?);
     let wname = w32::wide(&name)?;
     // SAFETY: nombre valido terminado en NUL; sin atributos de seguridad (DACL por defecto del
     // token, solo este usuario); FIRST_PIPE_INSTANCE impide que otro proceso lo haya creado antes.
@@ -434,7 +434,7 @@ impl Channel {
         let chan = Arc::new(self);
         let rchan = Arc::clone(&chan);
         let rq = Arc::clone(&queue);
-        let reader = thread::Builder::new().name("rsm-ipc-read".into()).spawn(move || {
+        let reader = thread::Builder::new().name("sillar-ipc-read".into()).spawn(move || {
             loop {
                 match rchan.recv() {
                     Ok(m) => {
@@ -453,7 +453,7 @@ impl Channel {
         })?;
         let wchan = Arc::clone(&chan);
         let wq = Arc::clone(&queue);
-        let writer = thread::Builder::new().name("rsm-ipc-write".into()).spawn(move || {
+        let writer = thread::Builder::new().name("sillar-ipc-write".into()).spawn(move || {
             loop {
                 let msg = {
                     let mut st = lock(&wq.state);

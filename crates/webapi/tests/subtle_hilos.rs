@@ -18,9 +18,9 @@ fn solo() -> MutexGuard<'static, ()> {
 /// no lo que tardan en un equipo cargado (RULES, regla 9); el tope de reloj solo protege de un hilo
 /// parado, que no gasta nada.
 fn sin_hilos(que: &str) {
-    let cpu = || rsm_sys::process::current_cpu_time().unwrap();
+    let cpu = || sillar_sys::process::current_cpu_time().unwrap();
     let (desde, end) = (cpu(), Instant::now() + Duration::from_secs(900));
-    while rsm_webapi_crypto::jobs::live_threads() > 0 {
+    while sillar_webapi_crypto::jobs::live_threads() > 0 {
         let gastada = cpu() - desde;
         assert!(gastada < Duration::from_secs(120) && Instant::now() < end, "{que} (CPU {gastada:?})");
         std::thread::sleep(Duration::from_millis(20));
@@ -33,7 +33,7 @@ fn sin_hilos(que: &str) {
 #[test]
 fn al_soltar_la_ventana_los_hilos_terminan() {
     let _solo = solo();
-    let (mut w, _) = window_with("<!DOCTYPE html><body>", rsm_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() });
+    let (mut w, _) = window_with("<!DOCTYPE html><body>", sillar_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() });
     js(
         &mut w,
         r#"
@@ -53,15 +53,15 @@ fn al_soltar_la_ventana_los_hilos_terminan() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(js(&mut w, "log.join()"), "enorme OperationError");
-    assert!(rsm_webapi_crypto::jobs::live_threads() > 0, "las operaciones grandes deberian estar en curso");
-    while rsm_webapi_crypto::jobs::executing() == 0 {
+    assert!(sillar_webapi_crypto::jobs::live_threads() > 0, "las operaciones grandes deberian estar en curso");
+    while sillar_webapi_crypto::jobs::executing() == 0 {
         assert!(Instant::now() < end, "ninguna operacion empieza");
         std::thread::sleep(Duration::from_millis(1));
     }
-    let cut = rsm_webapi_crypto::jobs::cut_short();
+    let cut = sillar_webapi_crypto::jobs::cut_short();
     drop(w);
     sin_hilos("los hilos de WebCrypto siguen vivos tras soltar la ventana");
-    assert!(rsm_webapi_crypto::jobs::cut_short() > cut, "las operaciones en curso se acabaron enteras");
+    assert!(sillar_webapi_crypto::jobs::cut_short() > cut, "las operaciones en curso se acabaron enteras");
 }
 
 /// Suelta la retencion de los hilos de WebCrypto aunque la prueba falle a medias.
@@ -69,7 +69,7 @@ struct Release;
 
 impl Drop for Release {
     fn drop(&mut self) {
-        rsm_webapi_crypto::jobs::release();
+        sillar_webapi_crypto::jobs::release();
     }
 }
 
@@ -79,12 +79,12 @@ impl Drop for Release {
 /// que operaciones se eligieron, no cuanto tardan.
 #[test]
 fn tope_por_ventana_y_turnos_entre_ventanas() {
-    use rsm_webapi_crypto::jobs;
+    use sillar_webapi_crypto::jobs;
     let _solo = solo();
     // El grupo es de todo el proceso: lo que la otra prueba dejara en curso (si ha fallado) ocuparia
     // hilos y contaria en `executing`.
     sin_hilos("quedan operaciones de otra prueba");
-    let opts = || rsm_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() };
+    let opts = || sillar_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() };
     // PBKDF2 de mas de 10 000 iteraciones: va al grupo de hilos.
     const PEDIR: &str = r#"
         var log = [], hechas = 0;

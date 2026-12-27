@@ -1,15 +1,15 @@
 //! Audio de un reproductor: AAC (y lo de los archivos) con el decodificador del sistema, Opus de
-//! Media Source Extensions con el propio (`rsm-opus`).
+//! Media Source Extensions con el propio (`sillar-opus`).
 //!
 //! Opus sale siempre a 48 kHz. Como Chrome, al empezar y tras cada salto se descartan las muestras de
 //! `pre_skip` de la cabecera (`OpusHead`), el retardo del codificador, y al final de cada paquete
 //! las de su `DiscardPadding` (el relleno del ultimo).
 
-use rsm_codecs::flac;
-use rsm_codecs::mp3;
-use rsm_codecs::vorbis;
-use rsm_opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
-use rsm_sys::media::{AudioChunk, AudioDecoder, Packet, TICKS_PER_SECOND};
+use sillar_codecs::flac;
+use sillar_codecs::mp3;
+use sillar_codecs::vorbis;
+use sillar_opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
+use sillar_sys::media::{AudioChunk, AudioDecoder, Packet, TICKS_PER_SECOND};
 use std::io;
 
 /// Frecuencia de salida de Opus.
@@ -130,7 +130,7 @@ pub struct SoftVorbis {
 impl SoftVorbis {
     /// `config`: las tres cabeceras como el `CodecPrivate` de Matroska (encaje de Xiph).
     pub fn new(config: &[u8]) -> io::Result<SoftVorbis> {
-        let [ident, comment, setup] = rsm_media::webm::xiph_headers(config).ok_or_else(|| invalid("cabeceras de Vorbis invalidas"))?;
+        let [ident, comment, setup] = sillar_media::webm::xiph_headers(config).ok_or_else(|| invalid("cabeceras de Vorbis invalidas"))?;
         let ident = vorbis::Ident::parse(&ident)
             .filter(|i| i.channels <= MAX_CHANNELS && vorbis::is_comment(&comment))
             .ok_or_else(|| invalid("cabecera de Vorbis invalida"))?;

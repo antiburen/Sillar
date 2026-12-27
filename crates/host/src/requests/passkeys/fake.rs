@@ -1,7 +1,7 @@
 //! Un autenticador de mentira para las pruebas: nunca muestra nada ni guarda nada. Su
 //! conducta la decide el primer byte del reto ([`CANCEL`], [`HANG`], [`WAIT`]).
 
-use rsm_sys::webauthn::{Asserted, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL};
+use sillar_sys::webauthn::{Asserted, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, PoisonError};
 
@@ -54,7 +54,7 @@ impl Fake {
     fn obey(&self, client_data_json: &[u8], cancel: &Cancel) -> Result<(), Failure> {
         let text = String::from_utf8_lossy(client_data_json);
         let challenge = text.split("\"challenge\":\"").nth(1).and_then(|t| t.split('"').next()).unwrap_or("");
-        let first = rsm_codec::base64::decode_url(challenge.as_bytes()).and_then(|c| c.first().copied());
+        let first = sillar_codec::base64::decode_url(challenge.as_bytes()).and_then(|c| c.first().copied());
         match first {
             Some(CANCEL) => Err(Failure::NotAllowed),
             Some(HANG) => {

@@ -9,9 +9,9 @@ use crate::commands::Cmd;
 use crate::host::PageEvent;
 use crate::strings as s;
 use crate::ui::{Align, Painter, origin};
-use rsm_gfx::{Color, Rect};
-use rsm_protocol::{Disposition, PageId};
-use rsm_sys::window::{KeyEvent, vk};
+use sillar_gfx::{Color, Rect};
+use sillar_protocol::{Disposition, PageId};
+use sillar_sys::window::{KeyEvent, vk};
 use std::time::{Duration, Instant};
 
 /// Lo que dura el aviso de pantalla completa.

@@ -1,0 +1,36 @@
+# Interfaz publica de sillar-vp8 (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Decoder:: fn decode(&mut self, d: &[u8]) -> Result<Option<Picture>, Error>
+Decoder:: fn new(max_pixels: u64) -> Decoder
+Decoder:: fn reset(&mut self)
+Error::Corrupt(&'static str)
+Error::TooLarge
+Error::Truncated
+Error::Unsupported(&'static str)
+Picture.height: usize
+Picture.rows: usize
+Picture.width: usize
+Picture:: fn u(&self) -> &[u8]
+Picture:: fn uv_stride(&self) -> usize
+Picture:: fn v(&self) -> &[u8]
+Picture:: fn y(&self) -> &[u8]
+Picture:: fn y_stride(&self) -> usize
+Writer:: fn finish(mut self) -> Vec<u8>
+Writer:: fn flag(&mut self, bit: bool)
+Writer:: fn literal(&mut self, n: u32, v: u64)
+Writer:: fn new() -> Writer
+Writer:: fn put(&mut self, bit: bool, prob: u32)
+by_hand: fn key_frame(width: u16, height: u16, yuv: [u8; 3]) -> Vec<u8>
+by_hand: fn repeat_frame(width: u16, height: u16) -> Vec<u8>
+by_hand: struct Writer
+enum Error
+fn decode(d: &[u8], max_pixels: u64) -> Result<Picture, Error>
+fn dims(d: &[u8]) -> Result<(u32, u32), Error>
+impl Decoder
+impl Default for Writer
+impl Picture
+impl Writer
+impl std::error::Error for Error
+impl std::fmt::Display for Error
+mod by_hand
+struct Decoder
+struct Picture

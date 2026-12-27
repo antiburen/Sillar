@@ -554,6 +554,6 @@ mod tests {
         assert_ne!(d.options().unwrap() & FOS_PICKFOLDERS, 0);
         assert!(same(&d.folder().unwrap(), &dir));
         // Una carpeta inexistente no impide preparar el dialogo.
-        assert!(FileDialog::new(Kind::Folder, "", &[], "", Some(Path::new("Z:\\no\\existe\\rsm"))).is_ok());
+        assert!(FileDialog::new(Kind::Folder, "", &[], "", Some(Path::new("Z:\\no\\existe\\sillar"))).is_ok());
     }
 }

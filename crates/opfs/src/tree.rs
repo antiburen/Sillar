@@ -1,7 +1,7 @@
 //! El arbol de un origen en memoria: carpetas con sus nombres y, en los archivos, donde esta su
 //! contenido.
 
-use rsm_protocol::{FsError, limits};
+use sillar_protocol::{FsError, limits};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::SystemTime;

@@ -2,8 +2,8 @@
 //! algo si es otra.
 #![forbid(unsafe_code)]
 
-use rsm_host::host::scripts::ScriptPolicy;
-use rsm_protocol::ToRenderer;
+use sillar_host::host::scripts::ScriptPolicy;
+use sillar_protocol::ToRenderer;
 
 #[test]
 fn a_zone_change_is_announced_once() {

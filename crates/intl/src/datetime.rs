@@ -3,7 +3,7 @@
 
 use crate::data::{self, Node};
 use crate::pattern::{Part, Piece, fill_str, join, pieces};
-use rsm_js_base::date::{days_from_civil, fields};
+use sillar_js_base::date::{days_from_civil, fields};
 
 /// El reloj de quien formatea: segundos al este de UTC de una zona en `t`.
 pub trait ZoneClock {

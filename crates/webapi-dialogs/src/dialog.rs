@@ -3,16 +3,16 @@
 
 use crate::closewatch::{self, Watch};
 use crate::popover;
-use rsm_dom::NodeId;
-use rsm_js::Runtime;
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::{self, has_attr};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::events::Tgt;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::focus;
-use rsm_webapi_core::forms::state_changed;
+use sillar_dom::NodeId;
+use sillar_js::Runtime;
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::{self, has_attr};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::events::Tgt;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::focus;
+use sillar_webapi_core::forms::state_changed;
 
 /// Cierra un dialogo abierto, con `rv` en `returnValue`; `source` es el boton que lo pide.
 pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<String>, source: Option<NodeId>) -> Res<()> {
@@ -38,7 +38,7 @@ pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<Str
     closewatch::remove(cx, rt, Watch::Dialog(dl))?;
     state_changed(cx, rt, dl);
     give_focus_back(cx, rt, dl, modal)?;
-    rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
+    sillar_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
     Ok(())
 }
 
@@ -143,7 +143,7 @@ pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, sou
         return Ok(());
     }
     // Un oyente de `beforetoggle` pudo cambiarlo todo.
-    if has_attr(&cx.doc(), n, "open") || modal && (!cx.doc().is_connected(n) || rsm_webapi_core::popover::is_open(cx, n)) {
+    if has_attr(&cx.doc(), n, "open") || modal && (!cx.doc().is_connected(n) || sillar_webapi_core::popover::is_open(cx, n)) {
         return Ok(());
     }
     popover::queue_toggle(cx, rt, n, "closed", "open", source)?;

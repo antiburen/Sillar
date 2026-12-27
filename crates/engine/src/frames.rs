@@ -1,14 +1,14 @@
 //! Marcos (`<iframe>` y `<frame>`): lo que un documento sabe de los suyos. Un `<frame>` va por el
 //! mismo camino que un `<iframe>` (la misma peticion al anfitrion, que aplica las mismas politicas),
 //! sin `srcdoc`, `sandbox` ni carga diferida, que no tiene; su sitio en la pagina lo da el
-//! `<frameset>` (una rejilla, ver `rsm-css`).
+//! `<frameset>` (una rejilla, ver `sillar-css`).
 //!
 //! El contenido de un marco es otra [`crate::Page`], que el anfitrion crea donde le parezca
 //! (otro proceso si es de otro sitio). Este documento solo pide que se cargue algo en el marco
 //! de un elemento ([`Host::frame_navigate`]), avisa cuando el elemento se va
 //! ([`Host::frame_detach`]) y deja en la lista grabada el hueco donde va su contenido (ver
 //! [`crate::compose::Composer::frames`]). El marco de un elemento se identifica por una clave
-//! que sale de su nodo ([`key`]): la misma que usa `contentWindow` en `rsm-webapi`.
+//! que sale de su nodo ([`key`]): la misma que usa `contentWindow` en `sillar-webapi`.
 //!
 //! El evento `load` del elemento llega cuando el anfitrion avisa con
 //! [`crate::Page::frame_loaded`], haya ido bien o mal la carga (un documento no puede saber
@@ -26,7 +26,7 @@ use crate::host::*;
 use crate::limits::*;
 use crate::page::Doc;
 use crate::util::trim;
-use rsm_dom::{Element, NodeId};
+use sillar_dom::{Element, NodeId};
 use std::collections::HashMap;
 
 /// Bytes del atributo `allow` que se pasan al anfitrion (el tope del protocolo con el navegador).
@@ -79,7 +79,7 @@ pub(crate) fn is_pdf_embed(e: &Element) -> bool {
 
 /// Clave del marco de un elemento ante el anfitrion.
 pub(crate) fn key(n: NodeId) -> u32 {
-    rsm_webapi::frame_key(n)
+    sillar_webapi::frame_key(n)
 }
 
 struct Live {

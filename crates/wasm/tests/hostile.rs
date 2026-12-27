@@ -1,8 +1,8 @@
 //! Entradas hostiles para el decodificador y el validador: ni panicos, ni recursion, ni reservas
-//! dictadas por cuentas declaradas. `RSM_FUZZ_ITERS` sube las iteraciones.
+//! dictadas por cuentas declaradas. `SILLAR_FUZZ_ITERS` sube las iteraciones.
 #![forbid(unsafe_code)]
 
-use rsm_wasm::{ErrorKind, decode};
+use sillar_wasm::{ErrorKind, decode};
 
 fn leb(out: &mut Vec<u8>, mut v: u64) {
     loop {
@@ -51,7 +51,7 @@ impl Rng {
 }
 
 fn iters(default: usize) -> usize {
-    std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
 /// Modulo de muestra con casi todas las secciones.
@@ -162,7 +162,7 @@ fn deep_nesting_is_bounded() {
     code.push(0x0b);
     assert!(decode(&module_with_body(&code)).is_ok());
     // Por encima del limite: error, no desbordamiento de pila.
-    let n = rsm_wasm::limits::MAX_BLOCK_DEPTH + 1;
+    let n = sillar_wasm::limits::MAX_BLOCK_DEPTH + 1;
     let mut code = [0x02u8, 0x40].repeat(n);
     code.extend(std::iter::repeat_n(0x0b, n));
     code.push(0x0b);
@@ -190,11 +190,11 @@ fn header_checks() {
 }
 
 /// Anfitrion que devuelve ceros del tipo de cada funcion y corta la ejecucion tras unas pocas consultas.
-struct Cutoff(u32, Vec<Vec<rsm_wasm::types::ValType>>);
+struct Cutoff(u32, Vec<Vec<sillar_wasm::types::ValType>>);
 
-fn zero(t: &rsm_wasm::types::ValType) -> rsm_wasm::Val {
-    use rsm_wasm::Val;
-    use rsm_wasm::types::ValType;
+fn zero(t: &sillar_wasm::types::ValType) -> sillar_wasm::Val {
+    use sillar_wasm::Val;
+    use sillar_wasm::types::ValType;
     match t {
         ValType::I32 => Val::I32(0),
         ValType::I64 => Val::I64(0),
@@ -205,20 +205,20 @@ fn zero(t: &rsm_wasm::types::ValType) -> rsm_wasm::Val {
     }
 }
 
-impl rsm_wasm::Host for Cutoff {
-    fn call(&mut self, _store: &mut rsm_wasm::Store, id: u32, _args: &[rsm_wasm::Val]) -> Result<Vec<rsm_wasm::Val>, rsm_wasm::Trap> {
+impl sillar_wasm::Host for Cutoff {
+    fn call(&mut self, _store: &mut sillar_wasm::Store, id: u32, _args: &[sillar_wasm::Val]) -> Result<Vec<sillar_wasm::Val>, sillar_wasm::Trap> {
         Ok(self.1.get(id as usize).map(|r| r.iter().map(zero).collect()).unwrap_or_default())
     }
-    fn check_interrupt(&mut self) -> Result<(), rsm_wasm::Trap> {
+    fn check_interrupt(&mut self) -> Result<(), sillar_wasm::Trap> {
         self.0 += 1;
-        if self.0 > 4 { Err(rsm_wasm::Trap::new(rsm_wasm::TrapKind::Interrupted)) } else { Ok(()) }
+        if self.0 > 4 { Err(sillar_wasm::Trap::new(sillar_wasm::TrapKind::Interrupted)) } else { Ok(()) }
     }
 }
 
 #[test]
 fn mutated_modules_execute_without_panic() {
-    use rsm_wasm::types::{FuncType, ValType};
-    use rsm_wasm::{Extern, Store, Val};
+    use sillar_wasm::types::{FuncType, ValType};
+    use sillar_wasm::{Extern, Store, Val};
     let base = sample();
     let mut rng = Rng(0x51ed_270b_1d2c_4e39);
     let mut ran = 0;
@@ -228,13 +228,13 @@ fn mutated_modules_execute_without_panic() {
             let i = 8 + rng.below(m.len() - 8);
             m[i] = rng.next() as u8;
         }
-        let Ok(cm) = rsm_wasm::compile(&m) else { continue };
+        let Ok(cm) = sillar_wasm::compile(&m) else { continue };
         let mut store = Store::new();
         let mut host = Cutoff(0, Vec::new());
         let mut imports = Vec::new();
         for imp in &cm.module.imports {
             match &imp.desc {
-                rsm_wasm::module::ImportDesc::Func(t) => {
+                sillar_wasm::module::ImportDesc::Func(t) => {
                     let ft: FuncType = cm.module.types[*t as usize].func().cloned().unwrap_or_default();
                     // Referencias a tipos del modulo no se pueden expresar en una funcion suelta: se omite.
                     if ft.params.iter().chain(&ft.results).any(|v| matches!(v, ValType::Ref(_))) {

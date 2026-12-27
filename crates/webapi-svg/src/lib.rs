@@ -7,15 +7,15 @@
 
 mod matrix;
 
-use rsm_dom::{Namespace, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::range::set_selection_points;
-use rsm_webapi_host::host::{Rect, SvgChar};
+use sillar_dom::{Namespace, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::range::set_selection_points;
+use sillar_webapi_host::host::{Rect, SvgChar};
 use std::rc::Rc;
 
 /// Un `SVGRect` nuevo con los numeros de `r`.
@@ -197,7 +197,7 @@ pub fn text_content(c: Cls) -> Cls {
         })
 }
 
-/// Las primitivas de filtro que se pintan (ver `rsm-svg`), con su interfaz. Las demas quedan en
+/// Las primitivas de filtro que se pintan (ver `sillar-svg`), con su interfaz. Las demas quedan en
 /// `SVGElement`: un nombre que no hiciera nada seria peor que no tenerlo.
 const FILTERS: &[(&str, &str)] = &[
     ("feBlend", "SVGFEBlendElement"),
@@ -297,16 +297,16 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
         c2.slot_set(rt, o, "attr", call.arg(1))?;
         Ok(o)
     });
-    let [later, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
-    let [class_of, member, constants, capture] = rsm_webapi_core::deferred::completers(cx, rt);
+    let [later, ran] = sillar_webapi_core::deferred::helpers(cx, rt);
+    let [class_of, member, constants, capture] = sillar_webapi_core::deferred::completers(cx, rt);
     // `SVGPoint`, `SVGRect` y `SVGMatrix`, que usan los dos: el anfitrion y `svgdom.js`.
-    let f = rt.eval_internal(include_str!("tipos.js"), "rsm:svgtipos").map_err(|e| cx.jerr(e))?;
+    let f = rt.eval_internal(include_str!("tipos.js"), "sillar:svgtipos").map_err(|e| cx.jerr(e))?;
     let types = rt.call_raw(f, Value::UNDEFINED, &[class_of, member, later, ran])?;
     for (k, name) in [("point", "svgPoint"), ("rect", "svgRect"), ("matrix", "svgMatrix")] {
-        let v = rsm_webapi_core::bind::get(cx, rt, types, k)?;
+        let v = sillar_webapi_core::bind::get(cx, rt, types, k)?;
         cx.set_misc(rt, name, v);
     }
-    let f = rt.eval_internal(include_str!("svgdom.js"), "rsm:svgdom").map_err(|e| cx.jerr(e))?;
+    let f = rt.eval_internal(include_str!("svgdom.js"), "sillar:svgdom").map_err(|e| cx.jerr(e))?;
     rt.call_raw(f, Value::UNDEFINED, &[viewport, anim_string, later, ran, class_of, member, constants, capture, types, zoom])?;
     Ok(())
 }

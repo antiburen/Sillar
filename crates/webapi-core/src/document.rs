@@ -7,8 +7,8 @@ use crate::element::arg_text;
 use crate::exc::dom_err;
 use crate::node::{arg_node, this_node};
 use crate::obj::DocInfo;
-use rsm_dom::{Document, Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Document, Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Documento al que pertenece un nodo (el propio si es un documento).
@@ -68,17 +68,17 @@ fn set_domain(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 /// `value` es el host de `origin` o un sufijo suyo que aun tiene su dominio registrable
 /// (HTML, "is a registrable domain suffix of or is equal to").
-fn domain_allows(origin: &rsm_url::Origin, value: &str) -> bool {
-    let (Some(own), Ok(given)) = (origin.host(), rsm_url::Host::parse(value, false)) else { return false };
+fn domain_allows(origin: &sillar_url::Origin, value: &str) -> bool {
+    let (Some(own), Ok(given)) = (origin.host(), sillar_url::Host::parse(value, false)) else { return false };
     if *own == given {
         return true;
     }
-    let rsm_url::Host::Domain(domain) = &given else { return false };
-    let registrable = rsm_url::Url::parse(&format!("http://{domain}/")).ok().and_then(|u| u.origin().registrable_domain().map(str::to_string));
+    let sillar_url::Host::Domain(domain) = &given else { return false };
+    let registrable = sillar_url::Url::parse(&format!("http://{domain}/")).ok().and_then(|u| u.origin().registrable_domain().map(str::to_string));
     registrable.is_some() && registrable.as_deref() == origin.registrable_domain() && own.to_string().ends_with(&format!(".{domain}"))
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn this_doc(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
     let n = this_node(cx, rt, call)?;
     if !is_document(&cx.doc(), n) {
@@ -100,7 +100,7 @@ fn document_element(d: &Document, doc: NodeId) -> Option<NodeId> {
     d.children(doc).find(|&c| d.element(c).is_some())
 }
 /// `<body>` o `<frameset>` hijo del `<html>`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn body_of(d: &Document, doc: NodeId) -> Option<NodeId> {
     let html = document_element(d, doc).filter(|&h| d.element(h).is_some_and(|e| e.is_html("html")))?;
     d.children(html).find(|&c| d.element(c).is_some_and(|e| e.is_html("body") || e.is_html("frameset")))
@@ -423,7 +423,7 @@ fn request_storage_access(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRes
 }
 
 /// Respuesta del navegador a la peticion `id` de `requestStorageAccess`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn storage_access_reply(cx: &Cx, id: u32, granted: bool) {
     let Some(p) = cx.page.borrow_mut().storage_access.1.remove(&id) else { return };
     crate::eventloop::queue_task(
@@ -476,7 +476,7 @@ fn doc_url_str(cx: &Cx, doc: NodeId) -> String {
 fn compat_mode(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let doc = this_doc(cx, rt, call)?;
     let quirks =
-        if doc == cx.doc().root() { cx.doc().quirks_mode == rsm_dom::QuirksMode::Quirks } else { cx.s.borrow().docs.get(&doc).is_some_and(|i| i.quirks) };
+        if doc == cx.doc().root() { cx.doc().quirks_mode == sillar_dom::QuirksMode::Quirks } else { cx.s.borrow().docs.get(&doc).is_some_and(|i| i.quirks) };
     sv(rt, if quirks { "BackCompat" } else { "CSS1Compat" })
 }
 
@@ -598,7 +598,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             crate::attrs::new_attr(
                 cx,
                 rt,
-                crate::obj::AttrData { owner: None, namespace: None, prefix: None, local: rsm_dom::Atom::new(&name), value: String::new() },
+                crate::obj::AttrData { owner: None, namespace: None, prefix: None, local: sillar_dom::Atom::new(&name), value: String::new() },
             )
         })
         .method("createAttributeNS", 2, |cx, rt, call| {
@@ -612,9 +612,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 rt,
                 crate::obj::AttrData {
                     owner: None,
-                    namespace: ns.as_deref().map(rsm_dom::Atom::new),
-                    prefix: prefix.as_deref().map(rsm_dom::Atom::new),
-                    local: rsm_dom::Atom::new(&local),
+                    namespace: ns.as_deref().map(sillar_dom::Atom::new),
+                    prefix: prefix.as_deref().map(sillar_dom::Atom::new),
+                    local: sillar_dom::Atom::new(&local),
                     value: String::new(),
                 },
             )
@@ -724,7 +724,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             let doc = this_doc(cx, rt, call)?;
             let r = {
                 let d = cx.doc();
-                if d.quirks_mode == rsm_dom::QuirksMode::Quirks { body_of(&d, doc) } else { document_element(&d, doc) }
+                if d.quirks_mode == sillar_dom::QuirksMode::Quirks { body_of(&d, doc) } else { document_element(&d, doc) }
             };
             cx.wrap_opt(rt, r)
         })

@@ -1,8 +1,8 @@
 //! Lo que los scripts avisan de un elemento: sus pistas de texto y el fotograma que esperan.
 
 use super::Medias;
-use rsm_dom::{Document, NodeId};
-use rsm_media::shared::Control;
+use sillar_dom::{Document, NodeId};
+use sillar_media::shared::Control;
 
 impl Medias {
     /// Las pistas de texto de `n` cambiaron (desde un script).

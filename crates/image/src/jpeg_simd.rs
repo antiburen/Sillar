@@ -3,7 +3,7 @@
 //! AVX2.
 
 use crate::jpeg::f2f;
-use rsm_arch::simd::{self, chunk, chunk_mut};
+use sillar_arch::simd::{self, chunk, chunk_mut};
 use std::arch::x86_64::*;
 
 // Macros y no funciones: las intrinsecas solo son seguras dentro de las funciones de `simd_fn!`.
@@ -89,7 +89,7 @@ macro_rules! transpose {
     }};
 }
 
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// `idct8_scalar` de ocho en ocho.
     pub(crate) fn idct8(Avx2; b: &[i16], q: &[u16; 64], out: &mut [u8; 64]) {
         let zero = _mm256_setzero_si256();

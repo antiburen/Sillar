@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{Embedder, Runtime, Slot, Value};
+use sillar_js::{Embedder, Runtime, Slot, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -47,7 +47,7 @@ fn take(rt: &mut Runtime, name: &str) -> Value {
 }
 
 /// Un runtime con un anfitrion registrado y los objetos de `objects`.
-fn setup(objects: &str) -> (Runtime, rsm_js::EmbedderId, Rc<RefCell<State>>) {
+fn setup(objects: &str) -> (Runtime, sillar_js::EmbedderId, Rc<RefCell<State>>) {
     let mut rt = runtime();
     let state = Rc::new(RefCell::new(State::default()));
     let id = rt.add_embedder(Box::new(Host(state.clone())));

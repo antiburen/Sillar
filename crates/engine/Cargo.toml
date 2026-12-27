@@ -1,5 +1,5 @@
 [package]
-name = "rsm-engine"
+name = "sillar-engine"
 description = "Motor: une DOM, estilo, layout, pintura y scripts"
 version.workspace = true
 edition.workspace = true
@@ -7,48 +7,48 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-url.workspace = true
-rsm-dom.workspace = true
-rsm-html.workspace = true
-rsm-css.workspace = true
-rsm-image.workspace = true
-rsm-text.workspace = true
-rsm-gfx.workspace = true
-rsm-layout.workspace = true
-rsm-js.workspace = true
-rsm-webapi.workspace = true
-rsm-media.workspace = true
-rsm-canvas.workspace = true
-rsm-anim.workspace = true
-rsm-scroll-timeline.workspace = true
-rsm-editing.workspace = true
-rsm-strings.workspace = true
-rsm-formvalue.workspace = true
-rsm-svg.workspace = true
-rsm-compose.workspace = true
-rsm-view-transition.workspace = true
-rsm-drag.workspace = true
-rsm-engine-highlight.workspace = true
-rsm-engine-media.workspace = true
-rsm-engine-paint.workspace = true
-rsm-engine-host.workspace = true
-rsm-engine-svg.workspace = true
-rsm-pictures.workspace = true
-rsm-webfonts.workspace = true
-rsm-pool.workspace = true
+sillar-url.workspace = true
+sillar-dom.workspace = true
+sillar-html.workspace = true
+sillar-css.workspace = true
+sillar-image.workspace = true
+sillar-text.workspace = true
+sillar-gfx.workspace = true
+sillar-layout.workspace = true
+sillar-js.workspace = true
+sillar-webapi.workspace = true
+sillar-media.workspace = true
+sillar-canvas.workspace = true
+sillar-anim.workspace = true
+sillar-scroll-timeline.workspace = true
+sillar-editing.workspace = true
+sillar-strings.workspace = true
+sillar-formvalue.workspace = true
+sillar-svg.workspace = true
+sillar-compose.workspace = true
+sillar-view-transition.workspace = true
+sillar-drag.workspace = true
+sillar-engine-highlight.workspace = true
+sillar-engine-media.workspace = true
+sillar-engine-paint.workspace = true
+sillar-engine-host.workspace = true
+sillar-engine-svg.workspace = true
+sillar-pictures.workspace = true
+sillar-webfonts.workspace = true
+sillar-pool.workspace = true
 
 [dev-dependencies]
 # Cuenta lo que se copia de memoria compartida (tests/webgl.rs).
-rsm-shmem.workspace = true
+sillar-shmem.workspace = true
 # Solo la suite de Khronos de WebGL (tests/webgl_cts.rs): un ejecutor WARP en el proceso.
-rsm-webgl-gpu.workspace = true
+sillar-webgl-gpu.workspace = true
 # Cache Storage del navegador en el proceso para web-platform-tests (tests/wpt.rs).
-rsm-cache.workspace = true
-rsm-idb.workspace = true
+sillar-cache.workspace = true
+sillar-idb.workspace = true
 # El presupuesto de los scripts de las pruebas cuenta el tiempo de CPU del hilo; el arnes de
 # WPT, sus claves de acceso de mentira (firmas y `clientDataJSON`).
-rsm-sys.workspace = true
-rsm-codec.workspace = true
+sillar-sys.workspace = true
+sillar-codec.workspace = true
 
 [lints]
 workspace = true

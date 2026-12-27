@@ -4,10 +4,10 @@
 //! pagina, tiene tope y se tira al cambiar las fuentes.
 
 use super::{Laid, lay_out};
-use rsm_gfx::Rect;
-use rsm_text::TextShaper;
-use rsm_text::font::{BBoxSink, Font, OutlineSink};
-use rsm_webapi_host::canvas_api as w;
+use sillar_gfx::Rect;
+use sillar_text::TextShaper;
+use sillar_text::font::{BBoxSink, Font, OutlineSink};
+use sillar_webapi_host::canvas_api as w;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,7 +49,7 @@ impl Boxes {
         if let Some(found) = self.0.get(&key) {
             return *found;
         }
-        let measured = measure(font, gid, if slanted { rsm_text::SYNTHETIC_SLANT } else { 0.0 });
+        let measured = measure(font, gid, if slanted { sillar_text::SYNTHETIC_SLANT } else { 0.0 });
         if self.0.len() >= MAX_BOXES {
             self.0.clear();
         }
@@ -149,7 +149,7 @@ fn union(boxes: &mut Boxes, laid: &Laid, embolden: bool) -> Rect {
     for (run, x0) in &laid.runs {
         let scale = run.size / run.font.units_per_em().max(1) as f32;
         let skew = run.synthesis.italic;
-        let thick = rsm_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size).last().unwrap_or(0.0);
+        let thick = sillar_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size).last().unwrap_or(0.0);
         let mut x = *x0;
         for g in &run.glyphs {
             if let Some([x_min, y_min, x_max, y_max]) = boxes.get(&run.font, g.id, skew) {

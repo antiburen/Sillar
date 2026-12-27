@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 /// Longitud maxima del nombre (sin carpeta).
 const MAX_NAME: usize = 150;
 /// Extension del archivo mientras se descarga.
-pub const PARTIAL_EXT: &str = "rsmdescarga";
+pub const PARTIAL_EXT: &str = "sillardescarga";
 
 const RESERVED: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7",
@@ -56,10 +56,10 @@ const DANGEROUS: &[&str] = &[
 ];
 
 /// Nombre de archivo propuesto por la respuesta: `Content-Disposition` o el ultimo segmento.
-pub fn suggested_name(content_disposition: Option<&str>, url: &rsm_url::Url, mime: &str) -> String {
+pub fn suggested_name(content_disposition: Option<&str>, url: &sillar_url::Url, mime: &str) -> String {
     let mut name = content_disposition.and_then(disposition_filename).unwrap_or_default();
     if name.trim().is_empty() {
-        name = url.path_segments().and_then(|mut s| s.next_back().map(rsm_url::percent::percent_decode_str)).unwrap_or_default();
+        name = url.path_segments().and_then(|mut s| s.next_back().map(sillar_url::percent::percent_decode_str)).unwrap_or_default();
     }
     if name.trim().is_empty() {
         name = url.host_str().unwrap_or("descarga").to_string();
@@ -93,7 +93,7 @@ pub fn disposition_filename(v: &str) -> Option<String> {
         let val = val.trim();
         if k == "filename*" {
             let rest = val.strip_prefix("UTF-8''").or_else(|| val.strip_prefix("utf-8''"))?;
-            return Some(rsm_url::percent::percent_decode_str(rest));
+            return Some(sillar_url::percent::percent_decode_str(rest));
         }
         if k == "filename" {
             plain = Some(val.trim_matches('"').to_string());
@@ -183,13 +183,13 @@ mod tests {
         assert_eq!(sanitize(&"x".repeat(400)).chars().count(), 150);
         assert_eq!(disposition_filename("attachment; filename=\"a b.zip\""), Some("a b.zip".into()));
         assert_eq!(disposition_filename("attachment; filename*=UTF-8''%C3%B1.txt; filename=\"n.txt\""), Some("ñ.txt".into()));
-        let u = rsm_url::Url::parse("https://e.example/dir/informe%20final.pdf?x=1").unwrap();
+        let u = sillar_url::Url::parse("https://e.example/dir/informe%20final.pdf?x=1").unwrap();
         assert_eq!(suggested_name(None, &u, "application/pdf"), "informe final.pdf");
     }
 
     #[test]
     fn unique_and_motw() {
-        let d = std::env::temp_dir().join(format!("rsm-descargas-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-descargas-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let p = unique_path(&d, "a.txt");
         std::fs::write(&p, b"1").unwrap();

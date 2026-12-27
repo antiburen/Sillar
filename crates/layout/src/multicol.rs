@@ -6,8 +6,8 @@ use crate::fragment::*;
 use crate::geom::{Rect, snap};
 use crate::limits::MAX_COLUMNS;
 use crate::tree::{Kind, flag::*};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
 
 fn gap_of(st: &ComputedStyle, w: f32) -> f32 {
     st.flex.column_gap.resolve(st.font.font_size.0, w)

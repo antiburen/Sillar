@@ -1,6 +1,6 @@
 //! Pintar paginas a pixeles en las pruebas, y fuentes del sistema para sustituir.
 
-use rsm_pdf::{Document, FontSource, Limits, Rendered};
+use sillar_pdf::{Document, FontSource, Limits, Rendered};
 use std::sync::OnceLock;
 
 /// Pixeles BGRA premultiplicados de una pagina.
@@ -37,19 +37,19 @@ impl Pixels {
 /// Rasteriza una display list.
 pub fn raster(rendered: Rendered) -> Pixels {
     let (w, h) = (rendered.width, rendered.height);
-    let r = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20);
+    let r = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20);
     let mut data = vec![0u8; w as usize * h as usize * 4];
-    r.render(&rendered.list, &mut data, w, h, w as usize * 4, &[rsm_gfx::IRect::new(0, 0, w as i32, h as i32)]);
+    r.render(&rendered.list, &mut data, w, h, w as usize * 4, &[sillar_gfx::IRect::new(0, 0, w as i32, h as i32)]);
     Pixels { w, h, data, rendered }
 }
 
 /// Fuentes del sistema (las de Windows en esta plataforma).
-pub struct SystemFonts(rsm_text::FontDb);
+pub struct SystemFonts(sillar_text::FontDb);
 
 impl FontSource for SystemFonts {
-    fn font(&self, family: &str, bold: bool, italic: bool) -> Option<rsm_text::Font> {
-        let style = if italic { rsm_text::FontStyle::Italic } else { rsm_text::FontStyle::Normal };
-        let q = rsm_text::FontQuery { weight: if bold { 700.0 } else { 400.0 }, style, ..Default::default() };
+    fn font(&self, family: &str, bold: bool, italic: bool) -> Option<sillar_text::Font> {
+        let style = if italic { sillar_text::FontStyle::Italic } else { sillar_text::FontStyle::Normal };
+        let q = sillar_text::FontQuery { weight: if bold { 700.0 } else { 400.0 }, style, ..Default::default() };
         let face = self.0.match_family(family, &q)?;
         self.0.load(face)
     }
@@ -57,7 +57,7 @@ impl FontSource for SystemFonts {
 
 pub fn system_fonts() -> &'static SystemFonts {
     static DB: OnceLock<SystemFonts> = OnceLock::new();
-    DB.get_or_init(|| SystemFonts(rsm_text::FontDb::system(64 << 20)))
+    DB.get_or_init(|| SystemFonts(sillar_text::FontDb::system(64 << 20)))
 }
 
 /// Abre `data` y pinta la pagina `index` a `scale` pixeles por punto.

@@ -9,17 +9,17 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_compose::paper::{PrintError, PrintSetup, PrintedPage};
-pub use rsm_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
-use rsm_gfx::{DisplayList, IRect};
-use rsm_text::FontDb;
-pub use rsm_webapi_host::host::{MseCodec, MseRequest};
+use sillar_compose::paper::{PrintError, PrintSetup, PrintedPage};
+pub use sillar_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
+use sillar_gfx::{DisplayList, IRect};
+use sillar_text::FontDb;
+pub use sillar_webapi_host::host::{MseCodec, MseRequest};
 use std::sync::Arc;
 
 pub type RequestId = u32;
 
 /// Despierta al hilo del motor desde otro hilo; provoca una llamada a `Page::tick`.
-pub use rsm_pool::Waker;
+pub use sillar_pool::Waker;
 
 /// Parametros de creacion de una pagina.
 pub struct PageOptions {
@@ -124,7 +124,7 @@ impl ReferrerPolicy {
     }
 }
 
-pub use rsm_webapi_host::host::Priority;
+pub use sillar_webapi_host::host::Priority;
 
 /// Peticion de un subrecurso. Las del propio motor son siempre `GET` sin cabeceras ni cuerpo;
 /// las de los scripts (`fetch`, XHR) traen lo que pidio la pagina, que el anfitrion valida.
@@ -229,10 +229,10 @@ pub struct NavigationRequest {
     pub files: Vec<FileSpan>,
 }
 
-pub use rsm_webapi_host::files::{ChosenFile, FileSpan};
+pub use sillar_webapi_host::files::{ChosenFile, FileSpan};
 
-pub use rsm_webapi_core::{PageBudget, validate_message};
-pub use rsm_webapi_host::host::{FrameLink, FrameSel, FrameTree, NamedBase, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice};
+pub use sillar_webapi_core::{PageBudget, validate_message};
+pub use sillar_webapi_host::host::{FrameLink, FrameSel, FrameTree, NamedBase, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice};
 
 /// Lo que un documento pide cargar en uno de sus marcos.
 #[derive(Debug, Clone)]
@@ -603,7 +603,7 @@ pub trait Host {
         false
     }
     /// El usuario empieza a arrastrar `offer`.
-    fn start_drag(&mut self, offer: rsm_drag::Offer) {
+    fn start_drag(&mut self, offer: sillar_drag::Offer) {
         let _ = offer;
     }
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
@@ -621,9 +621,9 @@ pub trait Host {
     /// Un script quiere leer el portapapeles (con la imagen si `image`).
     fn clipboard_read(&mut self, request: u32, image: bool);
     /// Cambio de entrada del historial sin cambiar de documento.
-    fn same_document_navigation(&mut self, update: &rsm_webapi_host::host::HistoryUpdate);
+    fn same_document_navigation(&mut self, update: &sillar_webapi_host::host::HistoryUpdate);
     /// Lo que la Navigation API pide al historial.
-    fn history_command(&mut self, command: rsm_webapi_host::host::HistoryCommand) {
+    fn history_command(&mut self, command: sillar_webapi_host::host::HistoryCommand) {
         let _ = command;
     }
     /// El foco esta en un campo editable, con el cursor en `caret`.
@@ -691,7 +691,7 @@ pub trait Host {
     }
     /// `new SharedWorker`: el navegador lo conecta. Si no puede, la respuesta llega con
     /// `Page::shared_worker_error`.
-    fn shared_worker(&mut self, request: rsm_webapi_host::host::SharedWorkerRequest) {
+    fn shared_worker(&mut self, request: sillar_webapi_host::host::SharedWorkerRequest) {
         let _ = request;
     }
     /// En la pagina oculta de un `SharedWorker`: su hilo termino, o su script no cargo.
@@ -715,26 +715,26 @@ pub trait Host {
     }
     /// `BroadcastChannel` y Web Locks del documento (`ctx` 0) o de un worker suyo; las
     /// novedades llegan con `Page::coord_event`.
-    fn coord_send(&mut self, ctx: u32, op: rsm_webapi_host::host::CoordOp) {
+    fn coord_send(&mut self, ctx: u32, op: sillar_webapi_host::host::CoordOp) {
         let _ = (ctx, op);
     }
     /// Peticion de claves de acceso del documento; la respuesta llega con
     /// `Page::credentials_event`.
-    fn credentials_send(&mut self, op: rsm_webapi_host::credentials::CredentialsOp) {
+    fn credentials_send(&mut self, op: sillar_webapi_host::credentials::CredentialsOp) {
         let _ = op;
     }
     /// Lo que pide `navigator.mediaDevices`; se contesta con `Page::capture_event`.
-    fn capture_send(&mut self, op: rsm_webapi_host::capture::CaptureOp) {
+    fn capture_send(&mut self, op: sillar_webapi_host::capture::CaptureOp) {
         let _ = op;
     }
     /// Lo que el documento pide a un dispositivo; la respuesta llega con
     /// `Page::device_event`.
-    fn device_send(&mut self, op: rsm_webapi_host::devices::DeviceOp) {
+    fn device_send(&mut self, op: sillar_webapi_host::devices::DeviceOp) {
         let _ = op;
     }
     /// Lo que el documento hace con su decodificador de video `decoder`; la respuesta llega con
     /// `Page::codec_event`.
-    fn codec_send(&mut self, decoder: u32, op: rsm_webapi_host::codecs::CodecOp) {
+    fn codec_send(&mut self, decoder: u32, op: sillar_webapi_host::codecs::CodecOp) {
         let _ = (decoder, op);
     }
     /// Lo que el documento necesita saber de como se muestra (bits de [`sight`], o nada): en un
@@ -775,7 +775,7 @@ pub trait Host {
         cors: MediaCors,
         mime: &str,
         csp: Vec<Vec<String>>,
-        blob: Option<(String, rsm_webapi_host::files::BlobBytes)>,
+        blob: Option<(String, sillar_webapi_host::files::BlobBytes)>,
         audio: bool,
     ) {
         let _ = (csp, blob, audio);
@@ -795,7 +795,7 @@ pub trait Host {
     fn media_source(&mut self, player: u32, request: MseRequest) {
         let _ = (player, request);
     }
-    fn media_command(&mut self, player: u32, command: rsm_media::element::Command) {
+    fn media_command(&mut self, player: u32, command: sillar_media::element::Command) {
         let _ = (player, command);
     }
     fn media_close(&mut self, player: u32) {
@@ -830,7 +830,7 @@ pub trait Host {
         let _ = field;
     }
     /// Se va a enviar un formulario con contrasena.
-    fn form_submitted(&mut self, form: rsm_formvalue::autofill::Submitted) {
+    fn form_submitted(&mut self, form: sillar_formvalue::autofill::Submitted) {
         let _ = form;
     }
 }
@@ -892,7 +892,7 @@ pub trait ThreadCookies: Send + Sync {
 /// WebGL para los workers (`OffscreenCanvas`): se usa desde sus hilos.
 pub trait ThreadWebGl: Send + Sync {
     /// Contexto nuevo en el proceso de GPU.
-    fn backend(&self) -> Option<Box<dyn rsm_webapi_host::gl_backend::WebGlBackend>>;
+    fn backend(&self) -> Option<Box<dyn sillar_webapi_host::gl_backend::WebGlBackend>>;
     fn webgl2_enabled(&self) -> bool;
 }
 
@@ -926,11 +926,15 @@ pub trait ThreadFiles: Send + Sync {
     fn private_files(&self) -> bool {
         false
     }
-    fn fs(&self, _: rsm_webapi_host::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<rsm_webapi_host::fsaccess::FsAnswer> {
+    fn fs(&self, _: sillar_webapi_host::fsaccess::FsCall, _cancelled: &dyn Fn() -> bool) -> Option<sillar_webapi_host::fsaccess::FsAnswer> {
         None
     }
     /// Como `fs`, sin esperar la respuesta, que recibe `_done`. `Err`: no puede.
-    fn post(&self, call: rsm_webapi_host::fsaccess::FsCall, _done: rsm_webapi_host::fsaccess::Posted) -> Result<(), rsm_webapi_host::fsaccess::FsCall> {
+    fn post(
+        &self,
+        call: sillar_webapi_host::fsaccess::FsCall,
+        _done: sillar_webapi_host::fsaccess::Posted,
+    ) -> Result<(), sillar_webapi_host::fsaccess::FsCall> {
         Err(call)
     }
 }
@@ -941,18 +945,18 @@ pub trait ThreadFiles: Send + Sync {
 /// [`ScriptServices::dialog`], que espera al usuario como manda HTML.
 pub trait ScriptServices {
     /// El `XMLHttpRequest` sincrono: pide y no vuelve hasta el final (ver
-    /// `rsm_webapi::Host::fetch_blocking`). `None`: no hay quien lo pida.
+    /// `sillar_webapi::Host::fetch_blocking`). `None`: no hay quien lo pida.
     fn fetch_blocking(
         &mut self,
         request: FetchRequest,
         csp_src: Vec<Vec<String>>,
         limit: std::time::Duration,
         max_bytes: usize,
-    ) -> Option<rsm_webapi_host::host::BlockingResponse> {
+    ) -> Option<sillar_webapi_host::host::BlockingResponse> {
         let _ = (request, csp_src, limit, max_bytes);
         None
     }
-    /// Ver [`rsm_webapi_host::host::Host::navigable_gone`].
+    /// Ver [`sillar_webapi_host::host::Host::navigable_gone`].
     fn navigable_gone(&mut self) -> bool {
         false
     }
@@ -1026,7 +1030,7 @@ pub trait ScriptServices {
         false
     }
     /// Si la politica de permisos del documento le deja usar `what`.
-    fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
+    fn device_allowed(&mut self, what: sillar_webapi_host::devices::Policy) -> bool {
         let _ = what;
         false
     }
@@ -1063,8 +1067,8 @@ pub trait ScriptServices {
         1
     }
     /// El historial al cargar el documento (sin entradas si el integrador no las lleva).
-    fn history_list(&mut self) -> rsm_webapi_host::history::HistoryList {
-        rsm_webapi_host::history::HistoryList { length: self.history_length(), ..Default::default() }
+    fn history_list(&mut self) -> sillar_webapi_host::history::HistoryList {
+        sillar_webapi_host::history::HistoryList { length: self.history_length(), ..Default::default() }
     }
     /// Criptografia para los workers. Sin ella la pagina no puede crear workers.
     fn thread_crypto(&mut self) -> Option<Arc<dyn ThreadCrypto>> {
@@ -1086,7 +1090,7 @@ pub trait ScriptServices {
     }
     /// Abre uno o recorre lo abierto; la respuesta llega con `Page::fs_answer` y el numero
     /// devuelto. `None`: no se puede.
-    fn fs_call(&mut self, call: rsm_webapi_host::fsaccess::FsCall) -> Option<u32> {
+    fn fs_call(&mut self, call: sillar_webapi_host::fsaccess::FsCall) -> Option<u32> {
         let _ = call;
         None
     }
@@ -1104,14 +1108,14 @@ pub trait ScriptServices {
         None
     }
     /// Formatos de medios en cuanto el navegador sepa que decodifica el proceso de GPU
-    /// ([`rsm_media::mime::Formats::gpu_decided`]). La unica espera de esta interfaz, acotada:
+    /// ([`sillar_media::mime::Formats::gpu_decided`]). La unica espera de esta interfaz, acotada:
     /// como Chrome, `canPlayType` de HEVC e `isTypeSupported` de VP9 no responden antes de
     /// saberlo. `None` si no llegan a tiempo (y entonces no se vuelve a esperar).
-    fn decided_media_formats(&mut self) -> Option<rsm_media::mime::Formats> {
+    fn decided_media_formats(&mut self) -> Option<sillar_media::mime::Formats> {
         None
     }
     /// Contexto WebGL nuevo en el proceso de GPU.
-    fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi_host::gl_backend::WebGlBackend>> {
+    fn webgl_backend(&mut self) -> Option<Box<dyn sillar_webapi_host::gl_backend::WebGlBackend>> {
         None
     }
     /// Fotograma actual del video `player` de la pagina en BGRA si se decodifica en la GPU (el
@@ -1153,12 +1157,12 @@ pub struct ScriptOptions {
     pub heap_bytes: usize,
     /// Tiempo maximo de una tarea; al superarlo el script se corta.
     pub task_time: std::time::Duration,
-    /// Reloj con el que se mide `task_time` (ver `rsm_webapi::WindowOptions::budget_clock`).
-    pub budget_clock: Option<rsm_js::BudgetClock>,
+    /// Reloj con el que se mide `task_time` (ver `sillar_webapi::WindowOptions::budget_clock`).
+    pub budget_clock: Option<sillar_js::BudgetClock>,
     /// Milisegundos desde 1970 (UTC) al empezar la navegacion.
     pub time_origin_ms: f64,
     /// Tiempos de la peticion del documento, contados desde `time_origin_ms`.
-    pub navigation: rsm_webapi_host::host::NavigationTiming,
+    pub navigation: sillar_webapi_host::host::NavigationTiming,
     /// `crossOriginIsolated` (lo decide el anfitrion): tambien da a los relojes su resolucion.
     pub cross_origin_isolated: bool,
     /// Cambios de hora de la zona del usuario, por orden. Vacia: UTC.
@@ -1174,7 +1178,7 @@ pub struct ScriptOptions {
     pub pdf_viewer: bool,
     /// Con `Some`, Web Audio se calcula en el hilo de audio del proceso, que sigue mientras los
     /// scripts estan ocupados; la funcion la ejecuta ese hilo al nacer (ver
-    /// `rsm_webapi::Host::audio_thread`). Con `None` (pruebas con reloj propio), a golpe de
+    /// `sillar_webapi::Host::audio_thread`). Con `None` (pruebas con reloj propio), a golpe de
     /// temporizador en el de los scripts.
     pub audio_thread: Option<fn()>,
     /// Origen serializado y URL base de un `about:blank` que pidio un documento, como los dice
@@ -1187,10 +1191,10 @@ pub struct ScriptOptions {
 pub struct FocusedField {
     /// Identificador que el anfitrion devuelve al pedir el relleno.
     pub id: u32,
-    pub role: rsm_formvalue::autofill::Role,
+    pub role: sillar_formvalue::autofill::Role,
     /// Caja del campo en pixeles fisicos de la pagina.
     pub rect: IRect,
-    pub form: rsm_formvalue::autofill::FormKind,
+    pub form: sillar_formvalue::autofill::FormKind,
 }
 
 /// Contenido del portapapeles.

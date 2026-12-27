@@ -5,13 +5,13 @@
 //! Los elementos puestos por el script se guardan en el envoltorio del que los cita (`aria!` y el
 //! atributo); el nucleo los olvida cuando el atributo cambia.
 
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, call, list_from, to_str};
-use rsm_webapi_core::custom::internals_el;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::{get_attr, remove_attribute, set_attribute};
-use rsm_webapi_core::element::this_element;
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, call, list_from, to_str};
+use sillar_webapi_core::custom::internals_el;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::{get_attr, remove_attribute, set_attribute};
+use sillar_webapi_core::element::this_element;
 use std::collections::{HashMap, HashSet};
 
 /// Propiedad y atributo de contenido, en el orden del prototipo de Chrome.
@@ -123,7 +123,7 @@ pub(crate) fn element_members(mut c: Cls) -> Cls {
 /// El elemento de `v`, sea de esta ventana o de otra del mismo runtime.
 fn is_element(cx: &Cx, rt: &Runtime, v: Value) -> bool {
     let here = |cx: &Cx| cx.node_of(rt, v).is_some_and(|n| cx.doc().element(n).is_some());
-    here(cx) || rsm_webapi_core::blank::owner_of(cx, rt, v).is_some_and(|(other, _)| here(&other))
+    here(cx) || sillar_webapi_core::blank::owner_of(cx, rt, v).is_some_and(|(other, _)| here(&other))
 }
 
 fn failed(cx: &Cx, rt: &mut Runtime, prop: &str, interface: &str, why: &str) -> Value {
@@ -226,7 +226,7 @@ fn element_get(cx: &Cx, rt: &mut Runtime, c: &CallInfo, r: Reference) -> HostRes
 }
 
 /// Los miembros de `ARIAMixin` en `ElementInternals`: valores guardados en el propio objeto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn internals_members(mut c: Cls) -> Cls {
     for (prop, _) in STRINGS {
         c = c.accessor(

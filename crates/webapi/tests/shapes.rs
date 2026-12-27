@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 #[test]
 fn console_keeps_its_methods_on_the_object_itself() {

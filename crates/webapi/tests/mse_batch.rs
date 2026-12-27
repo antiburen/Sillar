@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use rsm_webapi::{MseRequest, Window, WindowOptions};
+use sillar_webapi::{MseRequest, Window, WindowOptions};
 use std::rc::Rc;
 
 fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -96,7 +96,7 @@ struct Sample {
 }
 
 /// Lo que se mando: las muestras de cada pista en orden de envio, y lo que un reproductor tendria
-/// guardado tras aplicarlo todo (como `rsm-mediaproc`).
+/// guardado tras aplicarlo todo (como `sillar-mediaproc`).
 #[derive(Default, PartialEq, Eq, Debug)]
 struct Player {
     sent: [Vec<Sample>; 2],

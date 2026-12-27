@@ -11,11 +11,11 @@
 use crate::forms::{self, Kind};
 use crate::host::Host;
 use crate::page::Doc;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::IRect;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::IRect;
 
-pub use rsm_engine_host::FocusedField;
-pub use rsm_formvalue::autofill::{FieldInfo, FormKind, MAX_VALUE, Role, Submitted, classify, submitted};
+pub use sillar_engine_host::FocusedField;
+pub use sillar_formvalue::autofill::{FieldInfo, FormKind, MAX_VALUE, Role, Submitted, classify, submitted};
 
 /// Campos de un formulario que se examinan.
 const MAX_FIELDS: usize = 256;
@@ -80,7 +80,7 @@ impl Doc {
         // Un campo con sugerencias de la pagina se queda con ellas: nunca salen las dos listas.
         let doc = self.dom.doc();
         let focus = self.view.ui.focus.filter(|n| match self.view.shared.forms.borrow().kind(*n) {
-            Some(Kind::Text) => !rsm_editing::suggest::offers(doc, *n),
+            Some(Kind::Text) => !sillar_editing::suggest::offers(doc, *n),
             kind => kind == Some(Kind::Password),
         });
         if self.input.autofill.reported == Some(focus) {

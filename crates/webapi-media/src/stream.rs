@@ -5,9 +5,9 @@ use crate::areas::areas;
 use crate::bind::{call, get};
 use crate::cx::{Cx, Res};
 use crate::host::StreamPlayback;
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_host::capture::StreamAudio;
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_host::capture::StreamAudio;
 
 pub fn control(cx: &Cx, rt: &mut Runtime, node: NodeId, op: StreamPlayback) -> bool {
     run(cx, rt, node, op).unwrap_or(false)

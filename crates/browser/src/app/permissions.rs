@@ -6,8 +6,8 @@ use super::tab::{PermissionPrompt, Tab};
 use super::window::Focus;
 use crate::permission_policy::{Ask, VisibleDelay, decide, dismissed, quiet_delay, today};
 use crate::question_guard::Question;
-use rsm_protocol::{ClipboardStatus, PageId, PermissionKind};
-use rsm_sys::window::clipboard::Contents;
+use sillar_protocol::{ClipboardStatus, PageId, PermissionKind};
+use sillar_sys::window::clipboard::Contents;
 
 pub(crate) use crate::permission_policy::{listed, remember, saved};
 
@@ -42,7 +42,7 @@ impl Tab {
     /// La pregunta que se contestaria ahora: el dialogo de la pagina o, sin el, la de la barra.
     pub(crate) fn question(&self) -> Option<Question> {
         if let Some(d) = &self.dialog {
-            return Some(Question::Dialog(self.id, d.page, d.id, d.kind == rsm_protocol::DialogKind::BeforeUnload));
+            return Some(Question::Dialog(self.id, d.page, d.id, d.kind == sillar_protocol::DialogKind::BeforeUnload));
         }
         if self.hung {
             return None;
@@ -81,7 +81,7 @@ impl App {
                 if tb.quiet_denials.len() >= MAX_QUEUED {
                     return self.reply_permission(&p, false);
                 }
-                let delay = quiet_delay(rsm_sys::crypto::random_u64().unwrap_or(500));
+                let delay = quiet_delay(sillar_sys::crypto::random_u64().unwrap_or(500));
                 tb.quiet_denials.push((VisibleDelay::new(delay), p));
             }
         }
@@ -275,7 +275,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_url::Url;
+    use sillar_url::Url;
 
     fn prompt(request: u32, kind: PermissionKind, url: &str) -> PermissionPrompt {
         PermissionPrompt { page: 1, request, kind, origin: Url::parse(url).unwrap().origin(), capture: None }

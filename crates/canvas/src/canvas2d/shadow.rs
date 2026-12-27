@@ -3,8 +3,8 @@
 //! (sombra negra, blanca o gris) basta desenfocar uno o dos planos en vez de cuatro. El desenfoque
 //! trata cada canal por separado: da lo mismo que desenfocar los cuatro juntos.
 
-use rsm_gfx::Color;
-use rsm_gfx::blend::blur;
+use sillar_gfx::Color;
+use sillar_gfx::blend::blur;
 
 /// Convierte `layer` (BGRA premultiplicado, de `w`x`h`) en su sombra de color `colour`,
 /// desenfocada con `sigma`.

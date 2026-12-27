@@ -1,13 +1,13 @@
 //! `requestAnimationFrame` de los workers dedicados (la ventana tiene el suyo en el nucleo).
 
 use crate::{Script, ensure};
-use rsm_js::Runtime;
-use rsm_webapi_core::bind::get;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::Runtime;
+use sillar_webapi_core::bind::get;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Para un worker dedicado, ya con su global: define las dos funciones, sin cargar el guion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dedicated_worker(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let global = rt.global_object();
     for name in ["requestAnimationFrame", "cancelAnimationFrame"] {

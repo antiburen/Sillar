@@ -1,16 +1,16 @@
 //! `Range` (vivos, con su ajuste en cada mutacion) y la seleccion: el estado. Su API para los scripts, con
-//! `StaticRange`, esta en `rsm-webapi-dom` (`range`).
+//! `StaticRange`, esta en `sillar-webapi-dom` (`range`).
 
 use crate::cx::{Cx, Res};
 use crate::domcore::{child_count, index_of, is_inclusive_ancestor};
 use crate::node::{compare_position, this_node};
 use crate::obj::ObjData;
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, RealmId, Runtime, Value};
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, HostResult, RealmId, Runtime, Value};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct RangeData {
     pub start: (NodeId, u32),
     pub end: (NodeId, u32),
@@ -121,7 +121,7 @@ pub(crate) fn on_merge(cx: &Cx, into: NodeId, from: NodeId, offset: u32) {
 }
 
 /// Compara dos puntos frontera del mismo arbol.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cmp_points(d: &Document, a: (NodeId, u32), b: (NodeId, u32)) -> Ordering {
     if a.0 == b.0 {
         return a.1.cmp(&b.1);
@@ -147,7 +147,7 @@ pub fn cmp_points(d: &Document, a: (NodeId, u32), b: (NodeId, u32)) -> Ordering 
     Ordering::Less
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn range_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<(u64, RangeData)> {
     let d = cx.obj_data(rt, v)?;
     match cx.s.borrow().objs.get(d) {
@@ -156,11 +156,11 @@ pub fn range_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<(u64, RangeData)> {
     }
 }
 /// Los extremos que tiene ahora un `Range` o un `StaticRange`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn range_points(cx: &Cx, rt: &Runtime, v: Value) -> Option<((NodeId, u32), (NodeId, u32))> {
     range_of(cx, rt, v).map(|(_, r)| (r.start, r.end))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn store(cx: &Cx, rt: &mut Runtime, v: Value, d: u64, r: RangeData) -> Res<()> {
     if let Some(ObjData::Range(x)) = cx.s.borrow_mut().objs.get_mut(d) {
         **x = r;
@@ -190,7 +190,7 @@ pub(crate) fn pin_ends(cx: &Cx, rt: &mut Runtime, v: Value, r: RangeData) -> Res
 /// El rango vivo `v` pasa de la ventana `from` a la de `to`, que tiene `node`, recogido al principio
 /// de su documento: el objeto es el mismo, lo que cambie en el documento que deja ya no lo mueve y, si
 /// era su seleccion, deja de serlo. Los extremos los pone despues quien lo pidio.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn move_range(from: &Cx, rt: &mut Runtime, to: &Cx, realm: RealmId, v: Value, node: NodeId) -> Res<()> {
     let (Some((old, _)), Some(home)) = (range_of(from, rt, v), from.realm.get()) else { return Ok(()) };
     if from.page.borrow().ev.selection_range == Some(old) {
@@ -232,7 +232,7 @@ fn attach(cx: &Cx, v: Value, data: u64, old: u64) {
 }
 
 /// Crea un rango (vivo) con los extremos dados.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn new_range(cx: &Cx, rt: &mut Runtime, start: (NodeId, u32), end: (NodeId, u32)) -> Res<Value> {
     let c = cx.c().get("Range");
     let r = RangeData { start, end };
@@ -251,7 +251,7 @@ pub(crate) fn create_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
 
 // ---- Selection ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn selection_range(cx: &Cx, rt: &mut Runtime) -> Res<Option<(Value, u64, RangeData)>> {
     let g = rt.global_object();
     let r = cx.slot_get(rt, g, "selRange")?;
@@ -264,7 +264,7 @@ pub fn selection_range(cx: &Cx, rt: &mut Runtime) -> Res<Option<(Value, u64, Ran
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn store_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res<()> {
     let g = rt.global_object();
     let v = r.unwrap_or(Value::UNDEFINED);
@@ -294,7 +294,7 @@ pub(crate) fn get_selection(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> Host
 }
 
 /// Seleccion actual (anclaje, foco).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn selection_points(cx: &Cx) -> Option<((NodeId, u32), (NodeId, u32))> {
     let d = cx.page.borrow().ev.selection_range?;
     let back = cx.page.borrow().ev.selection_backward;
@@ -305,7 +305,7 @@ pub fn selection_points(cx: &Cx) -> Option<((NodeId, u32), (NodeId, u32))> {
     Some(if back { (r.end, r.start) } else { (r.start, r.end) })
 }
 /// Seleccion fijada por el integrador.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_selection_points(cx: &Cx, rt: &mut Runtime, anchor: (NodeId, u32), focus: (NodeId, u32)) -> Res<()> {
     let back = cmp_points(&cx.doc(), focus, anchor) == Ordering::Less;
     let r = if back { new_range(cx, rt, focus, anchor)? } else { new_range(cx, rt, anchor, focus)? };
@@ -315,7 +315,7 @@ pub fn set_selection_points(cx: &Cx, rt: &mut Runtime, anchor: (NodeId, u32), fo
 }
 
 /// El usuario quito la seleccion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn clear_selection_points(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if cx.page.borrow().ev.selection_range.is_none() {
         return Ok(());

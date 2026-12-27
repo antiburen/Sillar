@@ -1,12 +1,12 @@
-//! IndexedDB de extremo a extremo sin procesos: la ventana habla con un `rsm_idb::Backend` en
+//! IndexedDB de extremo a extremo sin procesos: la ventana habla con un `sillar_idb::Backend` en
 //! el mismo hilo, como lo haria con el navegador.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_idb::tlv::Stream;
-use rsm_idb::{Backend, Client};
-use rsm_webapi::*;
+use sillar_idb::tlv::Stream;
+use sillar_idb::{Backend, Client};
+use sillar_webapi::*;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -385,7 +385,7 @@ fn name_lists_are_the_native_dom_string_list() {
     assert_eq!(log, "true,true,a+b,true,b,2\ntrue,true,a+b,true,b,2", "errores: {errs:?}");
 }
 
-/// Rendimiento: `cargo test --release -p rsm-webapi --test idb -- --ignored --nocapture`.
+/// Rendimiento: `cargo test --release -p sillar-webapi --test idb -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn bench_100k() {
@@ -468,7 +468,8 @@ fn unrelated_tasks_do_not_ask_indexeddb_if_busy() {
 /// `UnknownError` en vez de quedarse pendiente.
 #[test]
 fn lectura_sin_memoria_rechaza_la_peticion() {
-    let opts = WindowOptions { url: format!("{ORIGIN}/a.html"), limits: rsm_js::Limits { heap_bytes: 28 << 20, ..Default::default() }, ..Default::default() };
+    let opts =
+        WindowOptions { url: format!("{ORIGIN}/a.html"), limits: sillar_js::Limits { heap_bytes: 28 << 20, ..Default::default() }, ..Default::default() };
     let (log, _) = run_with(
         &format!(
             "{P}

@@ -1,0 +1,777 @@
+# Interfaz publica de sillar-net (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Allowlist:: fn matches(&self, origin: &Origin) -> bool
+Body:: fn in_memory(&self) -> Option<&[u8]>
+Body:: fn is_empty(&self) -> bool
+Body:: fn len(&self) -> usize
+BodyTiming:: fn response_end_tenths(&self) -> u32
+CacheControl:: fn parse(h: &Headers) -> CacheControl
+CachedResponse:: fn conditional_headers(&self) -> Vec<(&'static str, String)>
+CachedResponse:: fn current_age(&self, now: i64) -> i64
+CachedResponse:: fn freshness_lifetime(&self) -> i64
+CachedResponse:: fn has_validator(&self) -> bool
+CachedResponse:: fn is_fresh(&self, now: i64, req_cc: &CacheControl) -> bool
+CachedResponse:: fn updated_with(&self, fresh: &Headers, request_time: i64, response_time: i64) -> Option<CachedResponse>
+Canceller:: fn cancel(&self)
+Canceller:: fn is_cancelled(&self) -> bool
+ClearFilter:: fn all() -> ClearFilter
+ClearFilter:: fn is_everything(&self) -> bool
+ClearFilter:: fn since(since: i64) -> ClearFilter
+ClearFilter:: fn site(host: &str) -> ClearFilter
+ClearFilter:: fn site_matches(&self, host: &str) -> bool
+ClearFilter:: fn time_matches(&self, t: i64) -> bool
+ClearFilter:: fn with_site(mut self, host: &str) -> ClearFilter
+Client:: fn allow_http(&self, host: &str)
+Client:: fn allow_local_network(&self, initiator: &sillar_url::Origin)
+Client:: fn cache(&self) -> &HttpCache
+Client:: fn clear_client_hints(&self, filter: &crate::ClearFilter) -> usize
+Client:: fn clear_on_exit(&self)
+Client:: fn close(&self) -> Result<(), NetError>
+Client:: fn close_idle_connections(&self)
+Client:: fn config(&self) -> &Config
+Client:: fn cookies(&self) -> &CookieJar
+Client:: fn fetch(&self, request: Request) -> Fetch
+Client:: fn fetch_for(&self, group: u64, request: Request) -> Fetch
+Client:: fn flush(&self) -> Result<(), NetError>
+Client:: fn follow_supplied(&self, request: Request, status: u16, location: &str) -> Result<Box<Request>, NetError>
+Client:: fn forget_logins(&self)
+Client:: fn has_login(&self, url: &sillar_url::Url, realm: &str) -> bool
+Client:: fn hold_cookies(&self)
+Client:: fn hsts(&self) -> &HstsStore
+Client:: fn is_same(&self, other: &Client) -> bool
+Client:: fn loads_as_is(&self, url: &sillar_url::Url) -> bool
+Client:: fn new(config: Config) -> Result<Client, NetError>
+Client:: fn on_data_clear(&self, wake: impl Fn() -> bool + Send + Sync + 'static)
+Client:: fn preconnect(&self, request: Request, dns_only: bool) -> Preconnect
+Client:: fn release_cookies(&self)
+Client:: fn remember_login(&self, url: &sillar_url::Url, realm: &str, user: &str, password: &str) -> bool
+Client:: fn retry_pending(&self)
+Client:: fn revoke_http(&self, host: &str)
+Client:: fn take_data_clears(&self) -> DataClears
+Client:: fn visible_headers(&self, request: &Request) -> Vec<(String, String)>
+Client:: fn websocket(&self, req: WsRequest) -> WebSocket
+Coep:: fn isolates(self) -> bool
+Container:: fn new(allow: &str, allowfullscreen: bool, parent: &Origin, src: &Origin) -> Container
+ContentRange:: fn parse(v: &str) -> Option<ContentRange>
+CookieJar:: fn all(&self) -> Vec<Cookie>
+CookieJar:: fn allow_third_party(&self, top_level_site: &Site, allow: bool)
+CookieJar:: fn blocked_third_parties(&self, top_level_site: &Site) -> Vec<String>
+CookieJar:: fn blocks(&self, ctx: &CookieContext<'_>) -> bool
+CookieJar:: fn blocks_third_party(&self) -> bool
+CookieJar:: fn clear(&self)
+CookieJar:: fn clear_blocked_log(&self)
+CookieJar:: fn clear_matching(&self, filter: &crate::ClearFilter) -> usize
+CookieJar:: fn clear_on_exit(&self) -> usize
+CookieJar:: fn clear_site(&self, host: &str)
+CookieJar:: fn clear_site_rules(&self)
+CookieJar:: fn clear_storage_access(&self)
+CookieJar:: fn clear_third_party_exceptions(&self)
+CookieJar:: fn clears_anything(&self) -> bool
+CookieJar:: fn clears_by_default(&self) -> bool
+CookieJar:: fn clears_on_exit(&self, host: &str) -> bool
+CookieJar:: fn cookie_header(&self, ctx: &CookieContext<'_>) -> Option<String>
+CookieJar:: fn cookie_header_until(&self, ctx: &CookieContext<'_>) -> (Option<String>, Option<i64>)
+CookieJar:: fn inherit_site_rules(&self, parent: &CookieJar)
+CookieJar:: fn is_empty(&self) -> bool
+CookieJar:: fn len(&self) -> usize
+CookieJar:: fn matching(&self, ctx: &CookieContext<'_>) -> Vec<Cookie>
+CookieJar:: fn new(block_third_party: bool) -> CookieJar
+CookieJar:: fn set_block_third_party(&self, block: bool)
+CookieJar:: fn set_clear_by_default(&self, on: bool)
+CookieJar:: fn set_from_script(&self, ctx: &CookieContext<'_>, line: &str) -> bool
+CookieJar:: fn set_keep_session(&self, on: bool)
+CookieJar:: fn set_site_rule(&self, host: &str, rule: Option<SiteRule>)
+CookieJar:: fn set_storage_access(&self, embedded: &Site, top: &Site, decision: Option<bool>)
+CookieJar:: fn site_rule(&self, host: &str) -> Option<SiteRule>
+CookieJar:: fn site_rules(&self) -> Vec<(String, SiteRule)>
+CookieJar:: fn storage_access(&self, embedded: &Site, top: &Site) -> Option<bool>
+CookieJar:: fn storage_access_decisions(&self) -> Vec<(String, String, bool)>
+CookieJar:: fn store_response<'h>(&self, ctx: &CookieContext<'_>, set_cookies: impl Iterator<Item = &'h str>) -> usize
+CookieJar:: fn third_party_allowed(&self, top_level_site: &Site) -> bool
+CookieJar:: fn third_party_exceptions(&self) -> Vec<String>
+CookieJar:: fn unwatch(&self, who: u64)
+CookieJar:: fn watch(&self, url: &Url, who: u64, tell: Box<dyn Fn() + Send>)
+Destination:: fn as_str(self) -> &'static str
+Destination:: fn is_navigation(self) -> bool
+Destination:: fn priority(self) -> &'static str
+Entry:: fn blocked(&mut self, why: impl Into<String>)
+Entry:: fn data(&mut self, len: usize)
+Entry:: fn error(&mut self, e: impl std::fmt::Display)
+Entry:: fn finish(self)
+Entry:: fn request(&mut self, headers: &Headers, body_len: usize)
+Entry:: fn response(&mut self, head: &ResponseHead)
+Feature:: const ALL: [Feature; COUNT] = [Feature::CrossOriginIsolated, Feature::Fullscreen, Feature::PictureInPicture, Feature::ClipboardRead, Feature::ClipboardWrite, Feature::PublicKeyCredentialsCreate, Feature::PublicKeyCredentialsGet, Feature::Camera, Feature::Microphone, Feature::Geolocation, Feature::Gamepad, Feature::Accelerometer, Feature::Gyroscope, Feature::Magnetometer, Feature::SyncXhr, Feature::ScreenWakeLock]
+Feature:: fn name(self) -> &'static str
+Feeder:: fn hand_over(self, next: Fetch)
+Feeder:: fn send(&self, ev: Event) -> bool
+Fetch:: fn cancel(&self)
+Fetch:: fn canceller(&self) -> Canceller
+Fetch:: fn collect(mut self) -> Result<(ResponseHead, Vec<u8>, Headers), NetError>
+Fetch:: fn fed(listener: impl Fn(Feed) + Send + Sync + 'static) -> (Feeder, Fetch)
+Fetch:: fn recv(&mut self) -> Option<Event>
+Fetch:: fn recv_timeout(&mut self, d: Duration) -> Result<Option<Event>, ()>
+Fetch:: fn stored(head: ResponseHead, body: &[u8]) -> Fetch
+Fetch:: fn try_recv(&mut self) -> Option<Event>
+Headers:: fn append(&mut self, name: &str, value: &str) -> bool
+Headers:: fn byte_size(&self) -> usize
+Headers:: fn contains(&self, name: &str) -> bool
+Headers:: fn get(&self, name: &str) -> Option<&str>
+Headers:: fn get_all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a
+Headers:: fn get_combined(&self, name: &str) -> Option<String>
+Headers:: fn get_list(&self, name: &str) -> Vec<String>
+Headers:: fn is_empty(&self) -> bool
+Headers:: fn iter(&self) -> impl Iterator<Item = (&str, &str)>
+Headers:: fn len(&self) -> usize
+Headers:: fn new() -> Headers
+Headers:: fn remove(&mut self, name: &str)
+Headers:: fn set(&mut self, name: &str, value: &str) -> bool
+HstsStore:: fn clear(&self)
+HstsStore:: fn clear_matching(&self, filter: &crate::ClearFilter) -> usize
+HstsStore:: fn is_known(&self, host: &str) -> bool
+HstsStore:: fn new() -> HstsStore
+HstsStore:: fn observe(&self, host: &str, header: &str)
+HstsStore:: fn remove(&self, host: &str)
+HttpCache:: fn clear(&self)
+HttpCache:: fn clear_matching(&self, filter: &crate::ClearFilter) -> usize
+HttpCache:: fn lookup(&self, key: &str) -> Option<Arc<CachedResponse>>
+HttpCache:: fn new(mem_budget: usize, disk_budget: u64, dir: Option<PathBuf>) -> HttpCache
+HttpCache:: fn remove(&self, key: &str)
+HttpCache:: fn store(&self, key: &str, resp: CachedResponse)
+HttpCache:: fn usage(&self) -> (usize, u64)
+Isolation:: fn capability(&self, policy: &Policy) -> bool
+Isolation:: fn frame(parent: &Isolation, url: &Url, headers: &Headers) -> Isolation
+Isolation:: fn opens_cluster(url: &Url, headers: &Headers) -> bool
+Isolation:: fn top(url: &Url, headers: &Headers) -> Isolation
+Method:: fn as_str(&self) -> &str
+Method:: fn is_safe(&self) -> bool
+Method:: fn parse(s: &str) -> Option<Method>
+NetError:: fn is_certificate_error(&self) -> bool
+NetError:: fn is_zstd_window_too_big(&self) -> bool
+NetError:: fn zstd_window_too_big() -> NetError
+NetLog:: fn begin(self: &Arc<Self>, method: &str, url: &str, initiator: String, destination: String) -> Entry
+NetLog:: fn create(path: &Path) -> std::io::Result<Arc<NetLog>>
+Orb:: fn feed(&mut self, data: &[u8]) -> Option<bool>
+Orb:: fn finish(&mut self) -> bool
+Policy:: fn enabled(&self, feature: Feature) -> bool
+Policy:: fn frame(&self, own: &Origin, container: &Container, origin: &Origin, headers: &Headers) -> Policy
+Policy:: fn top(headers: &Headers, origin: &Origin) -> Policy
+Preconnect:: fn cancel(&self)
+Preconnect:: fn is_done(&self) -> bool
+Preconnect:: fn wait(&self, limit: Duration) -> bool
+ReferrerPolicy:: fn from_header(v: &str) -> Option<ReferrerPolicy>
+ReferrerPolicy:: fn parse(s: &str) -> Option<ReferrerPolicy>
+Request:: fn cors(method: Method, url: Url, document: &Url, top_level_site: Site) -> Request
+Request:: fn get(url: Url) -> Request
+Request:: fn navigate(url: Url) -> Request
+Request:: fn restart_url_list(&mut self)
+Request:: fn subresource(url: Url, document: &Url, destination: Destination, top_level_site: Site) -> Request
+Request:: fn url_list(&self) -> Vec<Url>
+Request:: fn with_range(mut self, start: u64, end: Option<u64>, validator: Option<&str>) -> Request
+Reserved:: fn body(self, data: Vec<u8>) -> Body
+Reserved:: fn stream(self, source: Arc<dyn BodySource>) -> Body
+ResponseHead:: fn content_range(&self) -> Option<ContentRange>
+ResponseHead:: fn script_sees(&self, name: &str) -> bool
+ResponseHead:: fn supplied(url: Url, from: Option<Url>, status: u16, status_text: String, headers: Headers, response_type: ResponseType) -> ResponseHead
+Timing:: fn marks(&self) -> [u32; MARKS]
+Uploads:: fn admit(&mut self) -> Vec<Grant<K>>
+Uploads:: fn cancel(&mut self, key: K) -> bool
+Uploads:: fn chunk(&mut self, key: K, peer: u32, offset: u64, data: &[u8]) -> Chunk<T>
+Uploads:: fn contains(&self, key: K) -> bool
+Uploads:: fn count(&self, which: impl Fn(&K) -> bool) -> usize
+Uploads:: fn fits(&self, length: u64) -> bool
+Uploads:: fn forget_peers(&mut self, alive: impl Fn(u32) -> bool)
+Uploads:: fn is_empty(&self) -> bool
+Uploads:: fn new(budget: u64, window: u64, wake: Arc<dyn Fn() + Send + Sync>) -> Self
+Uploads:: fn push(&mut self, key: K, peer: u32, site: Site, length: u64, tag: T)
+Uploads:: fn push_join(&mut self, key: K, peer: u32, site: Site, length: u64, total: u64, tag: T)
+Uploads:: fn remove(&mut self, which: impl Fn(&K, &T) -> bool) -> Vec<Dropped<K, T>>
+Uploads:: fn stalled(&mut self, stall: Duration) -> Vec<Dropped<K, T>>
+Uploads:: fn tags(&self, peer: u32) -> impl Iterator<Item = &T>
+Uploads:: fn take_ready(&mut self) -> Vec<(u32, T, Reserved)>
+WebSocket:: fn abort(&self)
+WebSocket:: fn close(&self, code: Option<u16>, reason: &str)
+WebSocket:: fn controller(&self) -> WsController
+WebSocket:: fn is_finished(&self) -> bool
+WebSocket:: fn recv_timeout(&mut self, d: Duration) -> Result<Option<WsEvent>, ()>
+WebSocket:: fn send_binary(&self, data: Vec<u8>) -> Result<(), SendError>
+WebSocket:: fn send_text(&self, text: String) -> Result<(), SendError>
+WebSocket:: fn try_recv(&mut self) -> Option<WsEvent>
+WsController:: fn abort(&self)
+WsController:: fn close(&self, code: Option<u16>, reason: &str)
+WsController:: fn fail(&self)
+WsController:: fn send_binary(&self, data: Vec<u8>) -> Result<(), SendError>
+WsController:: fn send_text(&self, text: String) -> Result<(), SendError>
+WsRequest:: fn new(url: Url) -> WsRequest
+auth: fn basic_realm(headers: &Headers) -> Option<String>
+cache: CacheControl.immutable: bool
+cache: CacheControl.max_age: Option<i64>
+cache: CacheControl.max_stale: Option<i64>
+cache: CacheControl.min_fresh: Option<i64>
+cache: CacheControl.must_revalidate: bool
+cache: CacheControl.no_cache: bool
+cache: CacheControl.no_store: bool
+cache: CacheControl.only_if_cached: bool
+cache: CacheControl.private: bool
+cache: CacheControl.public: bool
+cache: CachedResponse.address_space: crate::request::AddressSpace
+cache: CachedResponse.body: Arc<Vec<u8>>
+cache: CachedResponse.headers: Headers
+cache: CachedResponse.identity: u64
+cache: CachedResponse.reason: String
+cache: CachedResponse.request_time: i64
+cache: CachedResponse.response_time: i64
+cache: CachedResponse.status: u16
+cache: CachedResponse.url: String
+cache: CachedResponse.vary: Vec<(String, Option<String>)>
+cache: fn cache_key(partition: &str, url: &str, credentials: bool) -> String
+cache: fn invalidation_targets(resp: &Headers) -> Vec<String>
+cache: fn is_storable(status: u16, req_headers: &Headers, resp_headers: &Headers, had_authorization: bool) -> bool
+cache: fn vary_matches(stored: &CachedResponse, req_headers: &Headers) -> bool
+cache: fn vary_values(resp_headers: &Headers, req_headers: &Headers) -> Option<Vec<(String, Option<String>)>>
+cache: struct CacheControl
+cache: struct CachedResponse
+cache: struct HttpCache
+clear: ClearFilter.since: i64
+clear: ClearFilter.site: Option<String>
+clear: ClearFilter.until: i64
+clear: DataClear.cache: bool
+clear: DataClear.origin: sillar_url::Origin
+clear: DataClear.storage: bool
+clear: DataClear.top: sillar_url::Site
+clear: struct ClearFilter
+clear: struct DataClear
+clear: struct DataClears
+client: Config.accept_language: String
+client: Config.block_third_party_cookies: bool
+client: Config.client_hints: Option<crate::ClientHints>
+client: Config.connect_timeout: Duration
+client: Config.disk_cache_bytes: u64
+client: Config.dns_timeout: Duration
+client: Config.https_upgrade_timeout: Duration
+client: Config.idle_timeout: Duration
+client: Config.incognito: bool
+client: Config.keep_session_cookies: bool
+client: Config.max_body_bytes: u64
+client: Config.max_connections_per_host: usize
+client: Config.max_idle_connections: usize
+client: Config.max_queued: usize
+client: Config.max_workers: usize
+client: Config.max_ws_held: usize
+client: Config.memory_cache_bytes: usize
+client: Config.own_tls13: bool
+client: Config.preconnect_timeout: Duration
+client: Config.profile_dir: Option<PathBuf>
+client: Config.proxy: Option<Proxy>
+client: Config.read_timeout: Duration
+client: Config.response_timeout: Duration
+client: Config.total_timeout: Option<Duration>
+client: Config.user_agent: String
+client: Proxy.host: String
+client: Proxy.port: u16
+client: struct Client
+client: struct Config
+client: struct Preconnect
+client: struct Proxy
+client_hints: ClientHints.brands: String
+client_hints: ClientHints.full_version: String
+client_hints: ClientHints.full_version_list: String
+client_hints: ClientHints.platform_version: String
+client_hints: struct ClientHints
+connect: fn address_space(ip: IpAddr) -> AddressSpace
+connect: fn test_h2c_port(port: u16)
+connect: fn test_local_port(port: u16)
+connect: fn test_public_port(port: u16)
+cookies: Cookie.creation: i64
+cookies: Cookie.domain: String
+cookies: Cookie.expires: Option<i64>
+cookies: Cookie.host_only: bool
+cookies: Cookie.http_only: bool
+cookies: Cookie.last_access: i64
+cookies: Cookie.name: String
+cookies: Cookie.partition: Option<String>
+cookies: Cookie.path: String
+cookies: Cookie.same_site: SameSite
+cookies: Cookie.secure: bool
+cookies: Cookie.value: String
+cookies: CookieContext.http_api: bool
+cookies: CookieContext.same_site: SameSiteContext
+cookies: CookieContext.storage_access: bool
+cookies: CookieContext.top_level_site: &'a Site
+cookies: CookieContext.url: &'a Url
+cookies: SameSite::Default
+cookies: SameSite::Lax
+cookies: SameSite::None
+cookies: SameSite::Strict
+cookies: SameSiteContext::CrossSite
+cookies: SameSiteContext::LaxNavigation
+cookies: SameSiteContext::SameSite
+cookies: SiteRule::Allow
+cookies: SiteRule::Block
+cookies: SiteRule::ClearOnExit
+cookies: const MAX_AGE_SECS: i64
+cookies: const MAX_ATTRIBUTE_VALUE: usize
+cookies: const MAX_EXCEPTIONS: usize
+cookies: const MAX_NAME_VALUE: usize
+cookies: const MAX_PARTITION_BYTES: usize
+cookies: const MAX_PER_SITE: usize
+cookies: const MAX_SET_COOKIE_PER_RESPONSE: usize
+cookies: const MAX_TOTAL: usize
+cookies: enum SameSite
+cookies: enum SameSiteContext
+cookies: enum SiteRule
+cookies: fn domain_match(host: &str, domain: &str) -> bool
+cookies: fn path_match(req_path: &str, cookie_path: &str) -> bool
+cookies: fn rule_host(input: &str) -> Option<String>
+cookies: struct Cookie
+cookies: struct CookieContext<'a>
+cookies: struct CookieJar
+error: BlockReason::BadPort
+error: BlockReason::Coep
+error: BlockReason::Corp
+error: BlockReason::Cors(String)
+error: BlockReason::Csp
+error: BlockReason::FileNotAllowed
+error: BlockReason::LocalNetwork
+error: BlockReason::MixedContent
+error: BlockReason::Nosniff
+error: BlockReason::Scheme
+error: BlockReason::UrlCredentials
+error: CertErrorKind::Expired
+error: CertErrorKind::Invalid(u32)
+error: CertErrorKind::NameMismatch
+error: CertErrorKind::Revoked
+error: CertErrorKind::UntrustedRoot
+error: NetError::Blocked(BlockReason)
+error: NetError::Cancelled
+error: NetError::Certificate { kind: CertErrorKind, cert: Option<Box<CertificateInfo>> }
+error: NetError::Config(String)
+error: NetError::Connect(std::io::ErrorKind)
+error: NetError::ConnectionClosed
+error: NetError::Decode(String)
+error: NetError::Dns(String)
+error: NetError::HttpsUpgradeFailed(Box<NetError>)
+error: NetError::InvalidUrl
+error: NetError::Io(std::io::ErrorKind)
+error: NetError::NotInCache
+error: NetError::Protocol(String)
+error: NetError::RedirectNotAllowed
+error: NetError::Timeout(TimeoutPhase)
+error: NetError::Tls(u32)
+error: NetError::TooLarge(&'static str)
+error: NetError::TooManyRedirects
+error: NetError::UnsupportedScheme(String)
+error: TimeoutPhase::Body
+error: TimeoutPhase::Connect
+error: TimeoutPhase::Dns
+error: TimeoutPhase::Response
+error: TimeoutPhase::Tls
+error: TimeoutPhase::Total
+error: enum BlockReason
+error: enum CertErrorKind
+error: enum NetError
+error: enum TimeoutPhase
+fed: Feed::Closed
+fed: Feed::Read(usize)
+fed: enum Feed
+fed: struct Feeder(Arc<Source>)
+follow: struct Chain
+headers: fn is_forbidden_request_header(name: &str) -> bool
+headers: fn is_token(name: &str) -> bool
+headers: fn is_valid_value(value: &str) -> bool
+headers: fn isomorphic_decode(bytes: &[u8]) -> String
+headers: fn isomorphic_encode(s: &str) -> Vec<u8>
+headers: fn split_list(v: &str) -> Vec<&str>
+headers: struct Headers
+hsts: const MAX_ENTRIES: usize
+hsts: fn parse_header(v: &str) -> Option<(i64, bool)>
+hsts: struct HstsStore
+impl Allowlist
+impl Body
+impl BodyTiming
+impl CacheControl
+impl CachedResponse
+impl Canceller
+impl ClearFilter
+impl Client
+impl Coep
+impl Container
+impl ContentRange
+impl CookieJar
+impl Default for ClearFilter
+impl Default for Config
+impl Destination
+impl Drop for Feeder
+impl Drop for Fetch
+impl Drop for Preconnect
+impl Drop for WebSocket
+impl Entry
+impl Exposed
+impl Feature
+impl Feed
+impl Feeder
+impl Fetch
+impl From<&str> for Body
+impl From<Vec<u8>> for Body
+impl Headers
+impl HstsStore
+impl HttpCache
+impl Isolation
+impl Iterator for Fetch
+impl Keep for CookieJar
+impl Keep for HstsStore
+impl Method
+impl NetError
+impl NetLog
+impl Orb
+impl PartialEq for Body
+impl PartialEq for Reserved
+impl Policy
+impl Preconnect
+impl ReferrerPolicy
+impl Request
+impl Reserved
+impl ResponseHead
+impl Timing
+impl WebSocket
+impl WsController
+impl WsRequest
+impl fmt::Display for NetError
+impl std::error::Error for NetError
+impl std::fmt::Debug for Headers
+impl std::fmt::Debug for Login
+impl std::fmt::Debug for NetLog
+impl std::fmt::Debug for RedirectCheck
+impl std::fmt::Debug for Reserved
+impl std::fmt::Debug for UploadProgress
+impl std::ops::Deref for DataClears
+impl<K: Copy + Eq + Hash, T> Uploads<K, T>
+isolation: Coep::Credentialless
+isolation: Coep::RequireCorp
+isolation: Coep::UnsafeNone
+isolation: Coop::NoopenerAllowPopups
+isolation: Coop::SameOrigin
+isolation: Coop::SameOriginAllowPopups
+isolation: Coop::UnsafeNone
+isolation: Isolation.cluster: bool
+isolation: Isolation.coep: Coep
+isolation: enum Coep
+isolation: enum Coop
+isolation: fn coep(headers: &Headers, secure: bool) -> Coep
+isolation: fn coop(headers: &Headers, secure: bool) -> Coop
+isolation: fn frame_response_allowed(parent: Coep, parent_origin: &Origin, url: &Url, headers: &Headers) -> Result<(), BlockReason>
+isolation: fn isolated(coop: Coop, coep: Coep) -> bool
+isolation: struct Isolation
+mod cache
+mod cookies
+mod headers
+mod hsts
+mod isolation
+mod netlog
+mod orb
+mod permissions_policy
+mod time
+mod timing
+mod uploads
+mod ws
+netlog: struct Entry
+netlog: struct NetLog
+orb: Start::Allow
+orb: Start::Block
+orb: Start::Sniff(Orb)
+orb: const SNIFF_BYTES: usize
+orb: enum Start
+orb: fn is_media(b: &[u8]) -> bool
+orb: fn opaque_body_blocked(content_type: &str) -> bool
+orb: fn start(status: u16, headers: &crate::Headers) -> Start
+orb: fn withheld(h: &crate::ResponseHead) -> bool
+orb: struct Orb
+permissions_policy: Allowlist.all: bool
+permissions_policy: Allowlist.opaque_src: bool
+permissions_policy: Allowlist.origins: Vec<Origin>
+permissions_policy: Feature::Accelerometer
+permissions_policy: Feature::Camera
+permissions_policy: Feature::ClipboardRead
+permissions_policy: Feature::ClipboardWrite
+permissions_policy: Feature::CrossOriginIsolated
+permissions_policy: Feature::Fullscreen
+permissions_policy: Feature::Gamepad
+permissions_policy: Feature::Geolocation
+permissions_policy: Feature::Gyroscope
+permissions_policy: Feature::Magnetometer
+permissions_policy: Feature::Microphone
+permissions_policy: Feature::PictureInPicture
+permissions_policy: Feature::PublicKeyCredentialsCreate
+permissions_policy: Feature::PublicKeyCredentialsGet
+permissions_policy: Feature::ScreenWakeLock
+permissions_policy: Feature::SyncXhr
+permissions_policy: enum Feature
+permissions_policy: fn container_allowlist(allow: &str, feature: Feature, parent: &Origin, src: &Origin) -> Option<Allowlist>
+permissions_policy: fn declared_allowlist(headers: &Headers, feature: Feature, own: &Origin) -> Option<Allowlist>
+permissions_policy: struct Allowlist
+permissions_policy: struct Container([Option<Allowlist>; COUNT])
+permissions_policy: struct Policy
+pipe: const STREAM_MEMORY: u64
+policy: fn compute_referrer(referrer: Option<&Url>, target: &Url, policy: Option<ReferrerPolicy>) -> Option<String>
+policy: fn default_user_agent() -> String
+request: AddressSpace::Local
+request: AddressSpace::Private
+request: AddressSpace::Public
+request: Body::Bytes(Arc<[u8]>)
+request: Body::Empty
+request: Body::Stored(Arc<dyn BodyStore>)
+request: Body::Stream(Arc<dyn BodySource>)
+request: BodySource: fn is_empty(&self) -> bool
+request: BodySource: fn len(&self) -> u64
+request: BodySource: fn open(&self) -> std::io::Result<Box<dyn std::io::Read + Send>>
+request: BodyStore: fn bytes(&self) -> &[u8]
+request: CacheMode::Default
+request: CacheMode::ForceCache
+request: CacheMode::NoCache
+request: CacheMode::NoStore
+request: CacheMode::OnlyIfCached
+request: CacheMode::Reload
+request: CredentialsMode::Include
+request: CredentialsMode::Omit
+request: CredentialsMode::SameOrigin
+request: Destination::Audio
+request: Destination::AudioWorklet
+request: Destination::Document
+request: Destination::Empty
+request: Destination::Font
+request: Destination::Iframe
+request: Destination::Image
+request: Destination::Manifest
+request: Destination::Media
+request: Destination::Script
+request: Destination::SharedWorker
+request: Destination::Style
+request: Destination::Worker
+request: Login.password: String
+request: Login.user: String
+request: Method::Delete
+request: Method::Get
+request: Method::Head
+request: Method::Options
+request: Method::Other(String)
+request: Method::Patch
+request: Method::Post
+request: Method::Put
+request: Mode::Cors
+request: Mode::Navigate
+request: Mode::NoCors
+request: Mode::SameOrigin
+request: Priority::Auto
+request: Priority::High
+request: Priority::Low
+request: RedirectMode::Error
+request: RedirectMode::Follow
+request: RedirectMode::Manual
+request: ReferrerPolicy::NoReferrer
+request: ReferrerPolicy::NoReferrerWhenDowngrade
+request: ReferrerPolicy::Origin
+request: ReferrerPolicy::OriginWhenCrossOrigin
+request: ReferrerPolicy::SameOrigin
+request: ReferrerPolicy::StrictOrigin
+request: ReferrerPolicy::StrictOriginWhenCrossOrigin
+request: ReferrerPolicy::UnsafeUrl
+request: Request.allow_http_fallback: bool
+request: Request.allow_local_network: bool
+request: Request.answered: Option<(u16, Headers)>
+request: Request.body: Body
+request: Request.cache: CacheMode
+request: Request.chain: Option<Box<crate::follow::Chain>>
+request: Request.credentials: CredentialsMode
+request: Request.destination: Destination
+request: Request.embedder_policy: crate::isolation::Coep
+request: Request.headers: Headers
+request: Request.initiator: Option<Origin>
+request: Request.initiator_address_space: AddressSpace
+request: Request.integrity: String
+request: Request.login: Option<Login>
+request: Request.method: Method
+request: Request.mode: Mode
+request: Request.priority: Priority
+request: Request.redirect: RedirectMode
+request: Request.redirect_check: Option<RedirectCheck>
+request: Request.referrer: Option<Url>
+request: Request.referrer_policy: Option<ReferrerPolicy>
+request: Request.stepwise: bool
+request: Request.storage_access: Option<Site>
+request: Request.timeout: Option<Duration>
+request: Request.top_level_origin: Option<Origin>
+request: Request.top_level_site: Option<Site>
+request: Request.upload_progress: Option<UploadProgress>
+request: Request.url: Url
+request: Request.user_activated: bool
+request: enum AddressSpace
+request: enum Body
+request: enum CacheMode
+request: enum CredentialsMode
+request: enum Destination
+request: enum Method
+request: enum Mode
+request: enum Priority
+request: enum RedirectMode
+request: enum ReferrerPolicy
+request: struct Login
+request: struct RedirectCheck(pub std::sync::Arc<dyn Fn(&Url) -> bool + Send + Sync>)
+request: struct Request
+request: struct UploadProgress(pub Arc<dyn Fn(u64) + Send + Sync>)
+request: trait BodySource: std::fmt::Debug + Send + Sync
+request: trait BodyStore: std::fmt::Debug + Send + Sync
+response: ContentRange.end: u64
+response: ContentRange.start: u64
+response: ContentRange.total: Option<u64>
+response: Event::Data(Vec<u8>)
+response: Event::Done { trailers: Headers, timing: crate::timing::BodyTiming }
+response: Event::Error(NetError)
+response: Event::Head(Box<ResponseHead>)
+response: Event::Progress { received: u64, total: Option<u64> }
+response: Exposed.all: bool
+response: Exposed.names: Vec<String>
+response: HttpVersion::Http11
+response: HttpVersion::Http2
+response: HttpVersion::None
+response: ResponseHead.address_space: AddressSpace
+response: ResponseHead.content_length: Option<u64>
+response: ResponseHead.credentials: bool
+response: ResponseHead.embeddable: bool
+response: ResponseHead.exposed: Exposed
+response: ResponseHead.from_cache: bool
+response: ResponseHead.headers: Headers
+response: ResponseHead.identity: u64
+response: ResponseHead.next: Option<Box<crate::request::Request>>
+response: ResponseHead.posted: bool
+response: ResponseHead.referrer: Option<String>
+response: ResponseHead.referrer_policy: Option<crate::request::ReferrerPolicy>
+response: ResponseHead.remote_addr: Option<SocketAddr>
+response: ResponseHead.response_type: ResponseType
+response: ResponseHead.security: SecurityInfo
+response: ResponseHead.status: u16
+response: ResponseHead.status_text: String
+response: ResponseHead.timing: crate::timing::Timing
+response: ResponseHead.url: Url
+response: ResponseHead.url_list: Vec<Url>
+response: ResponseHead.version: HttpVersion
+response: ResponseType::Basic
+response: ResponseType::Cors
+response: ResponseType::Default
+response: ResponseType::Opaque
+response: ResponseType::OpaqueRedirect
+response: SecurityInfo.hsts_upgraded: bool
+response: SecurityInfo.http_fallback: bool
+response: SecurityInfo.https_first_upgraded: bool
+response: SecurityInfo.tls: Option<ConnectionInfo>
+response: enum Event
+response: enum HttpVersion
+response: enum ResponseType
+response: struct Canceller(Arc<AtomicBool>, Option<Arc<Source>>, Option<Arc<Abort>>)
+response: struct ContentRange
+response: struct Exposed
+response: struct Fetch
+response: struct ResponseHead
+response: struct SecurityInfo
+schemes: DataUrl.body: Vec<u8>
+schemes: DataUrl.mime: String
+schemes: fn parse_data_url(url: &Url) -> Option<DataUrl>
+schemes: struct DataUrl
+time: fn format_http_date(t: i64) -> String
+time: fn now() -> i64
+time: fn parse_cookie_date(s: &str) -> Option<i64>
+time: fn parse_http_date(s: &str) -> Option<i64>
+timing: BodyTiming.decoded_body_size: u64
+timing: BodyTiming.encoded_body_size: u64
+timing: BodyTiming.response_end: u64
+timing: BodyTiming.transfer_size: u64
+timing: Timing.connect_end: u64
+timing: Timing.connect_start: u64
+timing: Timing.domain_lookup_end: u64
+timing: Timing.domain_lookup_start: u64
+timing: Timing.fetch_start: u64
+timing: Timing.first_interim_response_start: u64
+timing: Timing.from_cache: bool
+timing: Timing.next_hop_protocol: String
+timing: Timing.redirect_end: u64
+timing: Timing.redirect_start: u64
+timing: Timing.request_start: u64
+timing: Timing.response_start: u64
+timing: Timing.secure_connection_start: u64
+timing: Timing.timing_allow_passed: bool
+timing: const HEADER_ESTIMATE: u64
+timing: const MARKS: usize
+timing: struct BodyTiming
+timing: struct Timing
+tls: TlsProbe.alpn: Option<Vec<u8>>
+tls: TlsProbe.cipher_suite: String
+tls: TlsProbe.own: bool
+tls: TlsProbe.revocation_checked: bool
+tls: TlsProbe.version: TlsVersion
+tls: fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Duration) -> Result<TlsProbe, NetError>
+tls: fn test_tls_verifier(v: Option<Arc<dyn CertVerifier>>)
+tls: struct TlsProbe
+uploads: Chunk::Done(T, Body)
+uploads: Chunk::Join(T, Vec<u8>, Reserved)
+uploads: Chunk::Late
+uploads: Chunk::More { grant: u64 }
+uploads: Chunk::NoMemory(T)
+uploads: Chunk::Refused
+uploads: Dropped.key: K
+uploads: Dropped.peer: u32
+uploads: Dropped.tag: T
+uploads: Grant.bytes: u64
+uploads: Grant.key: K
+uploads: Grant.peer: u32
+uploads: enum Chunk<T>
+uploads: struct Dropped<K, T>
+uploads: struct Grant<K>
+uploads: struct Reserved(Room)
+uploads: struct Uploads<K, T>
+use auth::basic_realm
+use clear::{ClearFilter, DataClear, DataClears}
+use client::{Client, Config, Preconnect, Proxy}
+use client_hints::ClientHints
+use connect::address_space
+use connect::test_h2c_port
+use connect::{test_local_port, test_public_port}
+use error::{BlockReason, CertErrorKind, NetError, TimeoutPhase}
+use fed::{Feed, Feeder}
+use follow::Chain
+use headers::Headers
+use pipe::STREAM_MEMORY
+use policy::{CHROME_MAJOR, compute_referrer, default_user_agent}
+use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
+use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo}
+use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
+use sillar_tls::server as test_tls_server
+use schemes::{DataUrl, parse_data_url}
+use timing::{BodyTiming, Timing}
+use tls::{TlsProbe, test_tls_probe, test_tls_verifier}
+use ws::{ MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest, valid_close_code as ws_valid_close_code }
+ws: SendError::Closed
+ws: SendError::Full
+ws: SendError::TooBig
+ws: WsEvent::Binary(Vec<u8>)
+ws: WsEvent::Closed { code: u16, reason: String, clean: bool }
+ws: WsEvent::Error(NetError)
+ws: WsEvent::Open { protocol: String, extensions: String }
+ws: WsEvent::Sent(usize)
+ws: WsEvent::Text(String)
+ws: WsRequest.allow_local_network: bool
+ws: WsRequest.credentials: bool
+ws: WsRequest.deflate: bool
+ws: WsRequest.initiator: Option<Origin>
+ws: WsRequest.initiator_address_space: AddressSpace
+ws: WsRequest.max_message: usize
+ws: WsRequest.protocols: Vec<String>
+ws: WsRequest.top_level_site: Option<Site>
+ws: WsRequest.url: Url
+ws: const MAX_QUEUED_IN: usize
+ws: const MAX_QUEUED_OUT: usize
+ws: const MAX_SOCKETS: usize
+ws: enum SendError
+ws: enum WsEvent
+ws: struct WebSocket
+ws: struct WsController
+ws: struct WsRequest
+ws: use crate::wsframe::{MAX_MESSAGE, valid_close_code}
+wsframe: const MAX_MESSAGE: usize
+wsframe: fn valid_close_code(code: u16) -> bool

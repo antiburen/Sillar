@@ -1,7 +1,7 @@
 //! Proceso de medios del navegador: decodificadores del sistema (Media Foundation) sobre datos
 //! hostiles, en su propio proceso aislado. Ver [`media`].
 //!
-//! Interno del navegador: `rsmium` lo reexporta como `rsmium::media` y arranca el proceso.
+//! Interno del navegador: `sillar` lo reexporta como `sillar::media` y arranca el proceso.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
@@ -10,6 +10,6 @@ mod codec;
 #[doc(hidden)]
 pub mod h264_by_hand;
 #[doc(hidden)]
-pub use rsm_vp8::by_hand as vp8_by_hand;
+pub use sillar_vp8::by_hand as vp8_by_hand;
 pub mod media;
 mod soft;

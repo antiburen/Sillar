@@ -1,0 +1,33 @@
+# Interfaz publica de sillar-webapi-dom (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+aria: fn internals_members(mut c: Cls) -> Cls
+datatransfer: fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
+elements: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<HashMap<&'static str, ClassId>>
+fn dom_members(class: &str, c: Cls) -> Cls
+fn element_members(c: Cls) -> Cls
+fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+markup: fn parse_from_string(cx: &Cx, rt: &mut Runtime, text: &str, ty: &str) -> Res<NodeId>
+markup: fn parse_xml_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId>
+markup: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+markup: fn serialize_children(cx: &Cx, n: NodeId) -> String
+markup: fn serialize_outer(cx: &Cx, n: NodeId) -> String
+mod aria
+mod datatransfer
+mod elements
+mod markup
+mod observers
+mod pointer
+mod range
+mod traversal
+mod uievents
+observers: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+observers: fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()>
+observers: fn run_resize(cx: &Cx, rt: &mut Runtime) -> Res<()>
+pointer: fn capture(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
+pointer: fn process(cx: &Cx, rt: &mut Runtime, event: &TrustedEvent, release: bool) -> Res<Option<NodeId>>
+range: const MAX_RANGE_DEPTH: usize
+range: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+traversal: fn cites_node(o: &ObjData, cites: &dyn Fn(&NodeId) -> bool) -> bool
+traversal: fn create_node_iterator(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
+traversal: fn create_tree_walker(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
+traversal: fn on_remove(cx: &Cx, rt: &mut Runtime, removed: NodeId) -> Res<()>
+traversal: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>

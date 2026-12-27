@@ -1,10 +1,10 @@
-# rsm-layout
+# sillar-layout
 
 Incremental layout: block, inline, floats, positioning, flexbox, grid, tables and multi-column,
 with geometry queries, paint order and hit testing.
 
 ## Allowed dependencies
-`rsm-dom`, `rsm-css`, `rsm-text`.
+`sillar-dom`, `sillar-css`, `sillar-text`.
 
 ## Public interface
 `Layout` (`new`, notifications such as `node_changed`, `update`, `set_scroll`), `Frag`, `Line`, `PaintItem`,
@@ -16,8 +16,8 @@ with geometry queries, paint order and hit testing.
 - Scrolling does not re-lay anything out; it is applied in queries and painting.
 
 ## How to test
-`cargo test -p rsm-layout` (`tests/chrome.rs` compares against Chrome results in `tests/cases`).
-Covered by the smoke level through `rsm-engine --test lifecycle`.
+`cargo test -p sillar-layout` (`tests/chrome.rs` compares against Chrome results in `tests/cases`).
+Covered by the smoke level through `sillar-engine --test lifecycle`.
 
 ## Key files
 `src/tree.rs`, `src/engine.rs`, `src/block.rs`, `src/inline.rs`, `src/lines.rs`, `src/flex.rs`,

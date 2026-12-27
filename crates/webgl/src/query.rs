@@ -1,5 +1,5 @@
 //! Respuestas de `getParameter` de WebGL 1 y 2 a partir del estado, sin el motor de JS: los
-//! objetos van por su serie (`ObjKind`) y la API de `rsm-webapi` los convierte en envoltorios.
+//! objetos van por su serie (`ObjKind`) y la API de `sillar-webapi` los convierte en envoltorios.
 
 use crate::caps;
 use crate::gl::consts::*;

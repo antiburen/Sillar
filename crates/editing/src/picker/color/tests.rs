@@ -1,7 +1,7 @@
 use super::*;
 
 fn open(html: &str, value: &str) -> Palette {
-    let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+    let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
     let n = doc.element_by_id("c").unwrap();
     Palette::new(&doc, n, value)
 }

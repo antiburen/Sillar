@@ -9,8 +9,8 @@
 //! pagina sin teclado. Lo tecleado para el se descarta: no pasa a otro documento.
 
 use crate::host::{PageEvent, Processes};
-use rsm_protocol::{DocumentId, EditCommand, InputEvent, PageId, TabEntry, TabStep, ToRenderer};
-use rsm_sys::window::clipboard::Contents;
+use sillar_protocol::{DocumentId, EditCommand, InputEvent, PageId, TabEntry, TabStep, ToRenderer};
+use sillar_sys::window::clipboard::Contents;
 use std::time::Instant;
 
 /// Entradas retenidas como mucho. Al pasar se descarta todo lo que siga hasta que acabe el

@@ -2,14 +2,14 @@
 //! (`navigation`, `intercept()`) sobre el. La logica de la API esta en `navigation.js`, que se
 //! evalua al primer uso; aqui, lo que solo puede hacer el anfitrion.
 //!
-//! Interno de rsm-webapi.
+//! Interno de sillar-webapi.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::arg_str;
-use rsm_webapi_core::events;
-use rsm_webapi_core::{HistoryCommand, HistoryScroll, NavigationRequest, bind, cx, page};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::arg_str;
+use sillar_webapi_core::events;
+use sillar_webapi_core::{HistoryCommand, HistoryScroll, NavigationRequest, bind, cx, page};
 use std::rc::Rc;
 
 #[doc(hidden)]
@@ -100,9 +100,9 @@ pub fn install(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<()> {
     let loader = rt.new_function("", 0, move |rt, _| load(&c, rt));
     // `pageswap` carga el modulo aunque la pagina haya sustituido `window.navigation`.
     cx.set_misc(rt, "navigationLoader", loader);
-    let boot = rt.eval_internal(BOOT, "rsm:navigation-boot").map_err(|e| cx.jerr(e))?;
+    let boot = rt.eval_internal(BOOT, "sillar:navigation-boot").map_err(|e| cx.jerr(e))?;
     bind::call(cx, rt, boot, Value::UNDEFINED, &[loader])?;
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, CLASSES, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, CLASSES, |cx, rt| {
         let module = load(cx, rt)?;
         bind::get(cx, rt, module, "classes")
     })
@@ -114,15 +114,15 @@ fn load(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     if !loaded.is_undefined() {
         return Ok(loaded);
     }
-    rsm_webapi_core::deferred::loaded(cx, "navigation");
+    sillar_webapi_core::deferred::loaded(cx, "navigation");
     history::ensure(cx);
     let native = natives(cx, rt)?;
-    let factory = rt.eval_internal(include_str!("navigation.js"), "rsm:navigation").map_err(|e| cx.jerr(e))?;
+    let factory = rt.eval_internal(include_str!("navigation.js"), "sillar:navigation").map_err(|e| cx.jerr(e))?;
     let intrinsics = cx.misc(rt, "navigationIntrinsics");
     let module = bind::call(cx, rt, factory, Value::UNDEFINED, &[native, intrinsics])?;
     let classes = bind::get(cx, rt, module, "classes")?;
     let names = rt.own_string_keys(classes).map_err(|e| cx.jerr(e))?;
-    rsm_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, classes, &names)?;
     cx.set_misc(rt, "navigationModule", module);
     // Para el constructor de `PageSwapEvent`.
     let is = bind::get(cx, rt, module, "isActivation")?;
@@ -309,9 +309,9 @@ fn text(cx: &cx::Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> cx::Res<Str
     bind::to_str(cx, rt, call.arg(i)).map(Into::into)
 }
 
-fn url_arg(cx: &cx::Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> cx::Res<rsm_url::Url> {
+fn url_arg(cx: &cx::Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> cx::Res<sillar_url::Url> {
     let s = text(cx, rt, call, i)?;
-    rsm_url::Url::parse(&s).map_err(|_| cx.type_error(rt, "Invalid URL"))
+    sillar_url::Url::parse(&s).map_err(|_| cx.type_error(rt, "Invalid URL"))
 }
 
 fn kind_arg(call: &CallInfo, i: usize) -> NavKind {
@@ -501,7 +501,7 @@ const NATIVES: &[(&str, Native)] = &[
         let now = cx.page.borrow().focused.map_or(Value::NULL, |n| number(n.index() as u64));
         // Solo si la pagina no movio el foco entretanto.
         if !now.is_null() && now == call.arg(0) {
-            rsm_webapi_core::focus::set_focus(cx, rt, None, true)?;
+            sillar_webapi_core::focus::set_focus(cx, rt, None, true)?;
         }
         Ok(Value::UNDEFINED)
     }),
@@ -548,7 +548,7 @@ fn natives(cx: &Rc<cx::Cx>, rt: &mut Runtime) -> cx::Res<Value> {
     for &(name, f) in NATIVES {
         let c = cx.clone();
         let v = rt.new_function(name, 1, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, native, name, v, true)?;
+        sillar_webapi_core::bind::define_native(cx, rt, native, name, v, true)?;
     }
     drop(keep);
     Ok(native)

@@ -6,8 +6,8 @@
 //! Servidores solo en 127.0.0.1 y 127.0.0.2.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -15,21 +15,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -240,7 +240,7 @@ fn run(tag: &str, script: &str) -> (Vec<bool>, String) {
 
 /// Como [`run`], con `tweak` para cambiar alguna opcion.
 fn run_with(tag: &str, script: &str, tweak: impl FnOnce(&mut Options)) -> (Vec<bool>, String) {
-    let dir = std::env::temp_dir().join(format!("rsmium-dialogos-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-dialogos-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -251,11 +251,11 @@ fn run_with(tag: &str, script: &str, tweak: impl FnOnce(&mut Options)) -> (Vec<b
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
     tweak(&mut opts);
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let report = std::fs::read_to_string(dir.join("informe.txt")).unwrap_or_default();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
@@ -391,9 +391,9 @@ fn frames_ask_in_their_own_name() {
     .concat();
     let (_, log) = run("marcos", &script);
     assert_eq!(s.answers(), ["marcos/otro_sitio-true/sin_modales-false/con_modales-true/mismo_origen-false/aislado-true/datos-true"], "{log}");
-    let tab = rsm_strings::page_says(&format!("http://127.0.0.1:{port}"));
-    let embedded = |host: &str| rsm_strings::embedded_page_says(&format!("http://{host}:{port}"));
-    assert_eq!(said_by(&log), [embedded("127.0.0.2"), tab.clone(), tab, embedded("127.0.0.1"), rsm_strings::EMBEDDED_PAGE_SAYS.to_string()], "{log}");
+    let tab = sillar_strings::page_says(&format!("http://127.0.0.1:{port}"));
+    let embedded = |host: &str| sillar_strings::embedded_page_says(&format!("http://{host}:{port}"));
+    assert_eq!(said_by(&log), [embedded("127.0.0.2"), tab.clone(), tab, embedded("127.0.0.1"), sillar_strings::EMBEDDED_PAGE_SAYS.to_string()], "{log}");
 }
 
 /// El dialogo de un marco de otro proceso cuenta para toda la pestana: mientras esta abierto la
@@ -423,7 +423,7 @@ fn one_dialog_at_a_time_and_one_mute_for_the_whole_tab() {
     .concat();
     let (open_after, log) = run("pestana", &script);
     assert_eq!(open_after, [true, true, false, false], "{log}");
-    let frame = rsm_strings::embedded_page_says(&format!("http://127.0.0.2:{port}"));
+    let frame = sillar_strings::embedded_page_says(&format!("http://127.0.0.2:{port}"));
     assert_eq!(said_by(&log), [frame.as_str(), frame.as_str(), "", ""], "{log}");
     assert_eq!(s.answers(), ["ajeno-true", "ajeno-true", "arriba-false", "ajeno-false"], "{log}");
 }

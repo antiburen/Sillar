@@ -1,5 +1,5 @@
 [package]
-name = "rsm-js-base"
+name = "sillar-js-base"
 description = "Base del motor JavaScript: valores, cadenas, numeros, BigInt y Unicode"
 version.workspace = true
 edition.workspace = true

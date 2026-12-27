@@ -1,13 +1,13 @@
-//! Cache Storage de extremo a extremo sin procesos: la ventana habla con un `rsm_cache::Engine`
+//! Cache Storage de extremo a extremo sin procesos: la ventana habla con un `sillar_cache::Engine`
 //! en el mismo hilo, como lo haria con el navegador, y la red la contesta la prueba.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_cache::Engine;
-use rsm_idb::Client;
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_webapi::*;
+use sillar_cache::Engine;
+use sillar_idb::Client;
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_webapi::*;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -35,7 +35,7 @@ struct Browser {
     corrupt: Option<Vec<u8>>,
     /// Cambia cada respuesta antes de enviarla (bien formada, pero con datos que la pagina no
     /// puede convertir en objetos).
-    tweak: Option<fn(&mut rsm_cache_wire::Reply)>,
+    tweak: Option<fn(&mut sillar_cache_wire::Reply)>,
 }
 
 impl Browser {
@@ -60,7 +60,7 @@ impl Browser {
         for (ctx, data) in msgs {
             assert!(!self.gone.contains(&ctx), "nada detras de Gone");
             for f in self.streams.entry(ctx).or_default().push(&data).expect("corriente valida") {
-                if matches!(rsm_cache_wire::Call::decode(&f), Some((_, rsm_cache_wire::Call::Gone))) {
+                if matches!(sillar_cache_wire::Call::decode(&f), Some((_, sillar_cache_wire::Call::Gone))) {
                     // Como el navegador: se cierra la corriente y su cuenta se suelta ya.
                     self.gone.push(ctx);
                     self.streams.remove(&ctx);
@@ -83,7 +83,7 @@ impl Browser {
         let part = (ORIGIN.to_string(), ORIGIN.to_string());
         let mut kept = VecDeque::new();
         while let Some((ctx, f, size)) = self.held.pop_front() {
-            if self.hold_worker_batches && ctx != 0 && matches!(rsm_cache_wire::Call::decode(&f), Some((_, rsm_cache_wire::Call::Batch { .. }))) {
+            if self.hold_worker_batches && ctx != 0 && matches!(sillar_cache_wire::Call::decode(&f), Some((_, sillar_cache_wire::Call::Batch { .. }))) {
                 kept.push_back((ctx, f, size));
                 continue;
             }
@@ -91,7 +91,7 @@ impl Browser {
             let r = self.e.handle(Client { host: 1, page: 1, doc: 1, ctx }, &part, &f).expect("mensaje valido: el renderer no se salta los limites");
             if let Some(mut r) = r {
                 if let Some(t) = self.tweak {
-                    let mut rep = rsm_cache_wire::Reply::decode(&r).expect("respuesta del motor");
+                    let mut rep = sillar_cache_wire::Reply::decode(&r).expect("respuesta del motor");
                     t(&mut rep);
                     r = rep.encode();
                 }
@@ -388,7 +388,7 @@ fn bytes_sin_respuesta_acotados() {
 #[test]
 fn lote_demasiado_grande() {
     // Con heap para crear cuerpos del tamano del limite.
-    let opts = WindowOptions { url: format!("{ORIGIN}/a.html"), limits: rsm_js::Limits { heap_bytes: 2 << 30, ..Default::default() }, ..Default::default() };
+    let opts = WindowOptions { url: format!("{ORIGIN}/a.html"), limits: sillar_js::Limits { heap_bytes: 2 << 30, ..Default::default() }, ..Default::default() };
     let (log, errs) = run_with(opts, &format!(
         "{R}
         const c = await caches.open('v');
@@ -454,7 +454,7 @@ fn respuesta_a_peticion_desconocida() {
     let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: format!("{ORIGIN}/a.html"), ..Default::default() });
     let mut br = Browser::new();
     let mut bad = Vec::new();
-    frame(&rsm_cache_wire::Reply { id: 77777, outcome: rsm_cache_wire::Outcome::Bool(true) }.encode(), &mut bad);
+    frame(&sillar_cache_wire::Reply { id: 77777, outcome: sillar_cache_wire::Outcome::Bool(true) }.encode(), &mut bad);
     br.corrupt = Some(bad);
     start(&mut w, &format!("{R} log.push(await rej(caches.has('a')));"));
     pump(&mut w, &sh, &mut br, |_, _| {});
@@ -529,7 +529,7 @@ fn respuesta_que_no_se_puede_construir() {
     let (mut w, sh) = window_with("<!DOCTYPE html><body>", WindowOptions { url: format!("{ORIGIN}/a.html"), ..Default::default() });
     let mut br = Browser::new();
     br.tweak = Some(|r| {
-        if let rsm_cache_wire::Outcome::Entries { entries, .. } = &mut r.outcome {
+        if let sillar_cache_wire::Outcome::Entries { entries, .. } = &mut r.outcome {
             for (q, _) in entries {
                 q.url = "https://u:p@example.test/x".into();
             }

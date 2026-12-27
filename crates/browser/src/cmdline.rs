@@ -16,7 +16,7 @@ pub struct Options {
     pub urls: Vec<String>,
     pub log_console: bool,
     /// `--lang=en|es`: idioma de la interfaz en esta sesion, por encima del ajuste y de Windows.
-    pub lang: Option<rsm_strings::Lang>,
+    pub lang: Option<sillar_strings::Lang>,
     pub window_size: Option<(u32, u32)>,
     /// Sin proceso de GPU en esta sesion, se diga lo que se diga en la configuracion.
     pub no_gpu: bool,
@@ -52,7 +52,7 @@ pub struct Options {
     pub user_agent: Option<crate::identity::UaVariant>,
     /// `--window-chrome=si|no` (oculta, para medir): `window.chrome` vacio o ausente.
     pub window_chrome: Option<bool>,
-    /// `--client-hints=rsmium|rsmium-chromium` (oculta, para medir): `Sec-CH-UA*` y
+    /// `--client-hints=sillar|sillar-chromium` (oculta, para medir): `Sec-CH-UA*` y
     /// `navigator.userAgentData` con esas marcas. Sin ella, las que van con el agente de usuario
     /// ([`crate::identity::default_client_hints`]).
     pub client_hints: Option<crate::identity::ClientHints>,
@@ -94,7 +94,7 @@ pub fn parse_args(args: &[String]) -> Options {
         } else if let Some(v) = a.strip_prefix("--tamano=") {
             o.window_size = v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
         } else if let Some(v) = a.strip_prefix("--lang=") {
-            o.lang = rsm_strings::Lang::parse(v);
+            o.lang = sillar_strings::Lang::parse(v);
         } else if a == "--incognito" {
             o.incognito = true;
         } else if a == "--sin-gpu" {
@@ -119,8 +119,8 @@ pub fn parse_args(args: &[String]) -> Options {
         } else if a == "--consola" {
             o.log_console = true;
         } else if a == "--perfil-js" {
-            // Diagnostico: perfil por funcion de JS en los renderers (`__rsmPerfilJs()`).
-            o.renderer_env.push(("RSM_JS_PERFIL".into(), "1".into()));
+            // Diagnostico: perfil por funcion de JS en los renderers (`__sillarPerfilJs()`).
+            o.renderer_env.push(("SILLAR_JS_PERFIL".into(), "1".into()));
         } else if !a.starts_with("--") {
             o.urls.push(a.clone());
         }
@@ -131,7 +131,7 @@ pub fn parse_args(args: &[String]) -> Options {
 /// Codigo de salida del arranque que se rechaza.
 pub(crate) const REFUSED: i32 = 2;
 
-pub(crate) const NO_PROFILE: &str = "rsmium: en modo de prueba hace falta --perfil=<carpeta>; el perfil por defecto no se usa";
+pub(crate) const NO_PROFILE: &str = "sillar: en modo de prueba hace falta --perfil=<carpeta>; el perfil por defecto no se usa";
 
 /// Opciones solo de pruebas, de medida o de diagnostico.
 const FOR_TESTS: [&str; 7] = ["--prueba", "--registro-red", "--ua", "--client-hints", "--window-chrome", "--perfil-js", "--con-service-workers"];
@@ -152,7 +152,7 @@ pub(crate) fn refusal(args: &[String]) -> Option<String> {
         None => ALONE.contains(&a.as_str()),
     };
     if let Some(a) = args.iter().find(|a| a.starts_with('-') && !known(a)) {
-        return Some(format!("rsmium: argumento desconocido en modo de prueba: {a}"));
+        return Some(format!("sillar: argumento desconocido en modo de prueba: {a}"));
     }
     let profile = args.iter().any(|a| a.strip_prefix("--perfil=").is_some_and(|v| !v.is_empty()));
     (!profile).then(|| NO_PROFILE.into())

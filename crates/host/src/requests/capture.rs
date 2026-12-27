@@ -7,13 +7,13 @@
 //! renderer no le llega el nombre ni el identificador de nada que su documento no pueda ensenar.
 
 use crate::host::Processes;
-use rsm_capture::broker::{Broker, Source};
-use rsm_capture::listing::{Exposure, Listing};
-use rsm_capture::sessions::Sessions;
-use rsm_capture::{Device, IdKey};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::capture::{CaptureEvent, CaptureOp, MediaDevice};
-use rsm_protocol::{DocumentId, PageId, PermissionKind, ToRenderer, decisions};
+use sillar_capture::broker::{Broker, Source};
+use sillar_capture::listing::{Exposure, Listing};
+use sillar_capture::sessions::Sessions;
+use sillar_capture::{Device, IdKey};
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::capture::{CaptureEvent, CaptureOp, MediaDevice};
+use sillar_protocol::{DocumentId, PageId, PermissionKind, ToRenderer, decisions};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ pub(crate) struct Captures {
     /// Las veces que cada documento ha visto cerrar la pregunta sin contestarla.
     pub(crate) dismissals: HashMap<(PageId, DocumentId), u8>,
     #[cfg(feature = "pruebas")]
-    pub(crate) watched: Vec<rsm_sys::ipc::SharedMemory>,
+    pub(crate) watched: Vec<sillar_sys::ipc::SharedMemory>,
     /// Los `getUserMedia` en marcha.
     pub(crate) sessions: Sessions<(PageId, DocumentId)>,
     /// La pestana de cada documento con indicador.
@@ -57,7 +57,7 @@ pub(crate) struct Captures {
 }
 
 impl Processes {
-    /// Lo decidido sobre los permisos de `origin` (ver `rsm_protocol::decisions`), en la ventana
+    /// Lo decidido sobre los permisos de `origin` (ver `sillar_protocol::decisions`), en la ventana
     /// normal o en incognito. Se manda con los documentos que se carguen y, si cambia, a los que
     /// ya estan.
     pub fn set_site_permissions(&mut self, incognito: bool, origin: &str, permissions: u32) {
@@ -214,7 +214,7 @@ impl Processes {
             self.captures.private_key = IdKey::random();
         }
         match self.identity(page) {
-            Some((key, origin)) => rsm_capture::view(devices, audio, video, &key, &origin),
+            Some((key, origin)) => sillar_capture::view(devices, audio, video, &key, &origin),
             None => Vec::new(),
         }
     }

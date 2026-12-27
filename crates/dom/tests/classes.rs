@@ -2,7 +2,7 @@
 //! La mascara de clases y el recorrido de solo elementos frente a mirar atributos y enlaces, tras
 //! miles de cambios al azar.
 
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId, class_bit};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId, class_bit};
 
 /// Generador determinista.
 struct Rng(u64);

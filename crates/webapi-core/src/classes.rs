@@ -2,13 +2,13 @@
 
 use crate::bind::{Cls, Reg};
 use crate::cx::{Cx, Res};
-use rsm_dom::FastMap;
-use rsm_dom::{Atom, Document, Namespace, NodeData, NodeId};
-use rsm_js::{ClassId, Runtime, Value};
+use sillar_dom::FastMap;
+use sillar_dom::{Atom, Document, Namespace, NodeData, NodeId};
+use sillar_js::{ClassId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Classes {
     pub keeper: ClassId,
     pub(crate) by_name: FastMap<String, ClassId>,
@@ -34,7 +34,7 @@ impl Classes {
 }
 
 /// Constantes numericas en el constructor y el prototipo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn constants(rt: &mut Runtime, class: ClassId, list: &[(&str, u16)]) -> Res<()> {
     let list: Vec<(Box<str>, u16)> = list.iter().map(|&(n, v)| (n.into(), v)).collect();
     rt.when_built(class, move |rt, ctor, proto| {
@@ -174,9 +174,9 @@ pub(crate) fn class_for_node(cx: &Cx, d: &Document, n: NodeId) -> ClassId {
 /// Registra todas las clases. Devuelve el registro final.
 pub(crate) fn register_all(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Classes> {
     let mut reg = Reg::default();
-    let keeper = Cls::new(cx, "RsmKeeper").plain(rt, &mut reg);
+    let keeper = Cls::new(cx, "SillarKeeper").plain(rt, &mut reg);
     let g = rt.global_object();
-    let _ = rt.delete_property(g, "RsmKeeper");
+    let _ = rt.delete_property(g, "SillarKeeper");
     crate::exc::register(cx, rt, &mut reg)?;
     crate::events::register(cx, rt, &mut reg)?;
     crate::node::register(cx, rt, &mut reg)?;

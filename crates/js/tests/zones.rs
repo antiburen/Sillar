@@ -2,7 +2,7 @@
 //! proceso, por eso va aparte de `intl.rs`.
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Runtime};
+use sillar_js::{Limits, Runtime};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static ASKED: AtomicUsize = AtomicUsize::new(0);
@@ -32,7 +32,7 @@ const HELPERS: &str = "globalThis.zone = z => new Intl.DateTimeFormat('en', { ti
 
 #[test]
 fn any_cldr_zone_takes_its_rules_from_the_embedder() {
-    rsm_js::set_zone_rules(source);
+    sillar_js::set_zone_rules(source);
     let mut rt = Runtime::new(Limits::default());
     ev(&mut rt, HELPERS);
     for (src, want) in [

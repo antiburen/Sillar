@@ -1,9 +1,9 @@
 //! Lo que el nucleo guarda de `ResizeObserver` e `IntersectionObserver` en sus objetos. La API
-//! esta en `rsm-webapi-dom`, a la que el nucleo llama por sus enganches (ver `areas`).
+//! esta en `sillar-webapi-dom`, a la que el nucleo llama por sus enganches (ver `areas`).
 
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Target {
     pub node: NodeId,
     /// Ultimo tamano informado (Resize) o (indice de umbral, intersecta) (Intersection).
@@ -15,7 +15,7 @@ pub struct Target {
     pub visible: bool,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ObsData {
     pub intersection: bool,
     pub targets: Vec<Target>,

@@ -2,7 +2,7 @@
 //!
 //! Solo textos y funciones sobre tipos primitivos, sin dependencias: los usan el renderer, el broker y
 //! la aplicacion. Los que necesitan tipos del broker (red, procesos, pestanas) estan en
-//! `rsmium::strings`, que reexporta todo esto.
+//! `sillar::strings`, que reexporta todo esto.
 //!
 //! El idioma es global al proceso ([`set_lang`]): el navegador lo elige al arrancar (opcion `--lang`,
 //! ajuste del perfil o idioma de la interfaz de Windows) y se lo pasa a sus procesos hijos en
@@ -49,7 +49,7 @@ impl Lang {
 }
 
 /// Variable de entorno con la que el navegador pasa el idioma a sus procesos hijos.
-pub const ENV_LANG: &str = "RSM_LANG";
+pub const ENV_LANG: &str = "SILLAR_LANG";
 
 static LANG: AtomicU8 = AtomicU8::new(0);
 
@@ -132,7 +132,7 @@ pub fn tr(es: String, en: String) -> String {
     if self::en() { en } else { es }
 }
 
-pub const APP_NAME: &str = "RSmium";
+pub const APP_NAME: &str = "Sillar";
 
 // Motor provisional
 pub const PROV_BANNER: &Text = &Text::new(
@@ -253,11 +253,11 @@ pub const CONN_INSECURE_TEXT: &Text = &Text::new(
 );
 pub const CONN_DANGEROUS: &Text = &Text::new("La conexión no es privada", "Your connection is not private");
 pub const CONN_DANGEROUS_TEXT: &Text = &Text::new(
-    "El certificado de este sitio no es válido. RSmium no ha cargado la página.",
-    "This site's certificate is not valid. RSmium has not loaded the page.",
+    "El certificado de este sitio no es válido. Sillar no ha cargado la página.",
+    "This site's certificate is not valid. Sillar has not loaded the page.",
 );
 pub const CONN_FILE: &Text = &Text::new("Archivo local o compartido", "Local or shared file");
-pub const CONN_INTERNAL: &Text = &Text::new("Estás viendo una página interna de RSmium", "You are viewing an internal RSmium page");
+pub const CONN_INTERNAL: &Text = &Text::new("Estás viendo una página interna de Sillar", "You are viewing an internal Sillar page");
 pub const CERTIFICATE: &Text = &Text::new("Certificado", "Certificate");
 pub const PROTOCOL: &Text = &Text::new("Protocolo:", "Protocol:");
 pub const CLEAR_SITE_DATA: &Text = &Text::new("Borrar datos de este sitio", "Delete data for this site");
@@ -391,8 +391,8 @@ pub const YESTERDAY: &Text = &Text::new("Ayer", "Yesterday");
 // Nueva pestana e incognito
 pub const INCOGNITO_TITLE: &Text = &Text::new("Estás en modo de incógnito", "You've gone Incognito");
 pub const INCOGNITO_TEXT: &Text = &Text::new(
-    "Las demás personas que usen este dispositivo no verán tu actividad. RSmium no guardará tu historial de navegación, las cookies ni los datos de sitios, ni la información que introduzcas en formularios: todo se borra al cerrar las ventanas de incógnito. Las descargas y los marcadores que crees sí se conservan.\n\nTu actividad puede seguir siendo visible para los sitios web que visites, tu organización o centro educativo y tu proveedor de Internet.",
-    "Others who use this device won't see your activity. RSmium won't save your browsing history, cookies and site data, or information entered in forms: all of it is deleted when you close your Incognito windows. Downloads and bookmarks you create are kept.\n\nYour activity might still be visible to websites you visit, your employer or school, and your internet service provider.",
+    "Las demás personas que usen este dispositivo no verán tu actividad. Sillar no guardará tu historial de navegación, las cookies ni los datos de sitios, ni la información que introduzcas en formularios: todo se borra al cerrar las ventanas de incógnito. Las descargas y los marcadores que crees sí se conservan.\n\nTu actividad puede seguir siendo visible para los sitios web que visites, tu organización o centro educativo y tu proveedor de Internet.",
+    "Others who use this device won't see your activity. Sillar won't save your browsing history, cookies and site data, or information entered in forms: all of it is deleted when you close your Incognito windows. Downloads and bookmarks you create are kept.\n\nYour activity might still be visible to websites you visit, your employer or school, and your internet service provider.",
 );
 
 // Ajustes
@@ -429,7 +429,7 @@ pub const PROFILE_BUSY: &Text = &Text::new(
 pub const SET_DOWNLOAD_DIR: &Text = &Text::new("Ubicación", "Location");
 pub const SET_ASK_DOWNLOAD: &Text =
     &Text::new("Preguntar dónde se guardará cada archivo antes de descargarlo", "Ask where to save each file before downloading");
-pub const SET_OPEN_PDF: &Text = &Text::new("Abrir los PDF en RSmium (si no, se descargan)", "Open PDFs in RSmium (otherwise they are downloaded)");
+pub const SET_OPEN_PDF: &Text = &Text::new("Abrir los PDF en Sillar (si no, se descargan)", "Open PDFs in Sillar (otherwise they are downloaded)");
 pub const SET_WEBM: &Text = &Text::new("Permitir vídeo WebM/VP9 con un aislamiento menor", "Allow WebM/VP9 video with weaker isolation");
 pub const SET_WEBM_TEXT: &Text = &Text::new(
     "Windows solo carga estos códecs en un proceso que puede leer el registro de tu usuario. Sigue sin red ni acceso a tus archivos. Desactivado, los vídeos WebM no se reproducen.",
@@ -440,17 +440,17 @@ pub const SET_PRIVACY_TEXT: &Text = &Text::new(
     "Siempre activos: HTTPS primero, almacenamiento separado por sitio, sin sugerencias remotas ni telemetría.",
     "Always on: HTTPS first, storage partitioned by site, no remote suggestions and no telemetry.",
 );
-pub const SET_ABOUT: &Text = &Text::new("Acerca de RSmium", "About RSmium");
+pub const SET_ABOUT: &Text = &Text::new("Acerca de Sillar", "About Sillar");
 pub const SET_SYSTEM: &Text = &Text::new("Sistema", "System");
 pub const SET_GPU: &Text = &Text::new("Usar aceleración por hardware cuando esté disponible", "Use hardware acceleration when available");
 pub const SET_GPU_TEXT: &Text = &Text::new(
-    "La composición de las ventanas y el vídeo usan la tarjeta gráfica en un proceso aislado, sin red ni acceso a tus archivos. El cambio se aplica al reiniciar RSmium.",
-    "Window composition and video use the graphics card in an isolated process with no network or access to your files. The change takes effect when RSmium restarts.",
+    "La composición de las ventanas y el vídeo usan la tarjeta gráfica en un proceso aislado, sin red ni acceso a tus archivos. El cambio se aplica al reiniciar Sillar.",
+    "Window composition and video use the graphics card in an isolated process with no network or access to your files. The change takes effect when Sillar restarts.",
 );
 pub const SET_LANGUAGE: &Text = &Text::new("Idioma", "Language");
 pub const SET_LANGUAGE_TEXT: &Text = &Text::new(
-    "Idioma de la interfaz de RSmium y el que se pide a los sitios web. El cambio se aplica al reiniciar RSmium.",
-    "Language of RSmium's interface and the one requested from websites. The change takes effect when RSmium restarts.",
+    "Idioma de la interfaz de Sillar y el que se pide a los sitios web. El cambio se aplica al reiniciar Sillar.",
+    "Language of Sillar's interface and the one requested from websites. The change takes effect when Sillar restarts.",
 );
 pub const LANGUAGE_SYSTEM: &Text = &Text::new("Según el sistema", "Same as the system");
 pub const LANGUAGE_ENGLISH: &Text = &Text::new("English", "English");
@@ -536,7 +536,7 @@ pub const PW_EXPORT_WARNING: &Text = &Text::new(
     "Your passwords will be saved in an UNENCRYPTED text file. Anyone or any program that can read that file will see all your passwords. Delete it as soon as you're done with it.",
 );
 pub const PW_EXPORT_CONFIRM: &Text = &Text::new("Exportar sin cifrar", "Export unencrypted");
-pub const PW_EXPORT_FILE: &Text = &Text::new("Contraseñas de RSmium.csv", "RSmium Passwords.csv");
+pub const PW_EXPORT_FILE: &Text = &Text::new("Contraseñas de Sillar.csv", "Sillar Passwords.csv");
 pub const PW_IMPORT_WARNING: &Text = &Text::new(
     "Importa solo archivos CSV en los que confíes. Después borra el archivo: no va cifrado.",
     "Only import CSV files you trust. Delete the file afterwards: it isn't encrypted.",
@@ -548,10 +548,10 @@ pub const PW_INCOGNITO_TEXT: &Text = &Text::new(
     "En incógnito nunca se guarda nada; con esta opción se pueden rellenar las contraseñas y direcciones que ya tienes.",
     "Nothing is ever saved in Incognito; with this option, passwords and addresses you already have can be filled in.",
 );
-pub const PW_REAUTH_CAPTION: &Text = &Text::new("RSmium", "RSmium");
+pub const PW_REAUTH_CAPTION: &Text = &Text::new("Sillar", "Sillar");
 pub const PW_REAUTH_MESSAGE: &Text = &Text::new(
-    "RSmium quiere mostrar o exportar tus contraseñas. Escribe la contraseña de Windows para permitirlo.",
-    "RSmium is trying to show or export your passwords. Type your Windows password to allow this.",
+    "Sillar quiere mostrar o exportar tus contraseñas. Escribe la contraseña de Windows para permitirlo.",
+    "Sillar is trying to show or export your passwords. Type your Windows password to allow this.",
 );
 pub const PW_REAUTH_UNAVAILABLE: &Text = &Text::new(
     "Windows no ofrece la comprobación de identidad: las contraseñas no se pueden mostrar, copiar ni exportar.",
@@ -1216,8 +1216,8 @@ pub fn dl_progress(received: u64, total: u64) -> String {
 
 pub fn about(version: &str) -> String {
     tr(
-        format!("RSmium {version}, navegador escrito desde cero en Rust. Motor de páginas provisional."),
-        format!("RSmium {version}, a web browser written from scratch in Rust. Provisional page engine."),
+        format!("Sillar {version}, navegador escrito desde cero en Rust. Motor de páginas provisional."),
+        format!("Sillar {version}, a web browser written from scratch in Rust. Provisional page engine."),
     )
 }
 
@@ -1246,7 +1246,7 @@ pub fn err_redirects(host: &str) -> String {
     tr(format!("{host} te ha redirigido demasiadas veces."), format!("{host} redirected you too many times."))
 }
 pub fn err_blocked(why: &str) -> String {
-    tr(format!("RSmium ha bloqueado esta petición ({why})."), format!("RSmium blocked this request ({why})."))
+    tr(format!("Sillar ha bloqueado esta petición ({why})."), format!("Sillar blocked this request ({why})."))
 }
 pub fn err_invalid(host: &str) -> String {
     tr(format!("La respuesta de {host} no es válida."), format!("{host} sent an invalid response."))
@@ -1273,10 +1273,10 @@ pub fn cert_hsts(host: &str) -> String {
 pub fn cert_no_bypass(host: &str) -> String {
     tr(
         format!(
-            "Este servidor no ha podido demostrar que es {host}: su certificado de seguridad no es de confianza. RSmium no permite continuar a sitios con certificados no válidos."
+            "Este servidor no ha podido demostrar que es {host}: su certificado de seguridad no es de confianza. Sillar no permite continuar a sitios con certificados no válidos."
         ),
         format!(
-            "This server couldn't prove that it's {host}: its security certificate is not trusted. RSmium doesn't let you continue to sites with invalid certificates."
+            "This server couldn't prove that it's {host}: its security certificate is not trusted. Sillar doesn't let you continue to sites with invalid certificates."
         ),
     )
 }
@@ -1292,16 +1292,16 @@ pub fn tls_version(v: &str) -> String {
 pub fn http_text(host: &str) -> String {
     tr(
         format!(
-            "{host} no admite conexiones seguras (HTTPS). Los atacantes podrían ver o cambiar la información que envíes o recibas en este sitio. Si continúas, RSmium te avisará con «No es seguro» en la barra de direcciones."
+            "{host} no admite conexiones seguras (HTTPS). Los atacantes podrían ver o cambiar la información que envíes o recibas en este sitio. Si continúas, Sillar te avisará con «No es seguro» en la barra de direcciones."
         ),
         format!(
-            "{host} doesn't support secure connections (HTTPS). Attackers could see or change the information you send or receive on this site. If you continue, RSmium will warn you with \u{201C}Not secure\u{201D} in the address bar."
+            "{host} doesn't support secure connections (HTTPS). Attackers could see or change the information you send or receive on this site. If you continue, Sillar will warn you with \u{201C}Not secure\u{201D} in the address bar."
         ),
     )
 }
 
 pub fn unsupported_text(scheme: &str) -> String {
-    tr(format!("RSmium no admite direcciones de tipo «{scheme}:»."), format!("RSmium doesn't support \u{201C}{scheme}:\u{201D} addresses."))
+    tr(format!("Sillar no admite direcciones de tipo «{scheme}:»."), format!("Sillar doesn't support \u{201C}{scheme}:\u{201D} addresses."))
 }
 
 /// Tamano legible en bytes (coma decimal en espanol, punto en ingles).

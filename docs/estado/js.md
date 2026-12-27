@@ -101,7 +101,7 @@ JIT: un vivero que copie (la menor movería lo vivo y soltaria el resto de golpe
 integración con `Intl`; las zonas con nombre son las de `Intl` (ver abajo). test262: `built-ins/Temporal` 4 628 de 4 628;
 `intl402/Temporal` 1 521 de 2 066 (de lo que falla, casi todo son los calendarios sin soporte y las zonas con nombre,
 cuyas reglas pone el navegador y el corredor de test262 no). La lógica está en el crate
-`rsm-temporal`, con aritmética entera de 128 bits en nanosegundos; `Temporal.Now` tiene la resolución de `Date.now`.
+`sillar-temporal`, con aritmética entera de 128 bits en nanosegundos; `Temporal.Now` tiene la resolución de `Date.now`.
 Un runtime que no lo usa solo paga una función y una propiedad del global; la primera lectura de `Temporal` en un realm
 crea sus clases (57 KiB de heap).
 

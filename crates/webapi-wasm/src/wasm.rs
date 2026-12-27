@@ -11,10 +11,10 @@
 
 use crate::bind::*;
 use crate::cx::{Cx, Res};
-use rsm_js::{CallInfo, Embedder, EmbedderId, HostResult, Rooted, Runtime, Slot, Value, ValueType, WasmLoans};
-use rsm_wasm::module::{ExternKind, ImportDesc};
-use rsm_wasm::types::{FuncType, HeapType, Hierarchy, RefType, ValType};
-use rsm_wasm::{Budget, CompiledModule, Extern, Host, InstantiateError, Marks, Node, RefKind, Store, Trap, TrapKind, Val};
+use sillar_js::{CallInfo, Embedder, EmbedderId, HostResult, Rooted, Runtime, Slot, Value, ValueType, WasmLoans};
+use sillar_wasm::module::{ExternKind, ImportDesc};
+use sillar_wasm::types::{FuncType, HeapType, Hierarchy, RefType, ValType};
+use sillar_wasm::{Budget, CompiledModule, Extern, Host, InstantiateError, Marks, Node, RefKind, Store, Trap, TrapKind, Val};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 /// modulos compilados) hasta que el integrador fije el suyo.
 const DEFAULT_CAP: u64 = 1 << 30;
 /// Tope de bytes de un modulo (API JS de WebAssembly).
-const MAX_MODULE_BYTES: usize = rsm_wasm::limits::MAX_MODULE_BYTES;
+const MAX_MODULE_BYTES: usize = sillar_wasm::limits::MAX_MODULE_BYTES;
 /// Modulos por realm.
 const MAX_MODULES: usize = 10_000;
 /// Instancias por realm.
@@ -46,7 +46,7 @@ pub fn set_memory_cap(bytes: u64) {
     budget().set_cap(bytes.min(4 << 30));
 }
 
-pub use rsm_wasm::{MemoryBudget, MemoryGrantor};
+pub use sillar_wasm::{MemoryBudget, MemoryGrantor};
 
 /// Desde ahora, la memoria que pase de `free` bytes pide permiso a `who` (ver
 /// [`MemoryBudget::set_grantor`]). Antes de la primera pagina.
@@ -78,7 +78,7 @@ pub fn memory_in_use() -> u64 {
 }
 
 /// Estado de WebAssembly de un realm. No retiene ningun valor de JS: todos estan en casillas
-/// ([`rsm_js::Slot`]) y en cada recoleccion completa [`Tracer`] dice cuales siguen alcanzados, desde el
+/// ([`sillar_js::Slot`]) y en cada recoleccion completa [`Tracer`] dice cuales siguen alcanzados, desde el
 /// script o desde el almacen. Lo que no alcanza nadie se suelta y devuelve su presupuesto.
 struct St {
     /// El almacen; fuera mientras corre WebAssembly (vuelve en cada importacion de JS).
@@ -282,7 +282,7 @@ impl St {
 /// Las generaciones de las asas caben, con el indice, en un numero de JS exacto.
 const GENERATION_MASK: u32 = 0x1f_ffff;
 
-/// El lado de WebAssembly de la recoleccion de un realm (ver [`rsm_js::Embedder`]).
+/// El lado de WebAssembly de la recoleccion de un realm (ver [`sillar_js::Embedder`]).
 struct Tracer(std::rc::Weak<RefCell<St>>);
 
 impl Embedder for Tracer {
@@ -554,7 +554,7 @@ fn to_val(st: &S, store: &mut Store, rt: &mut Runtime, t: ValType, flat: &[Value
                         match gc {
                             Some(Node::Object(raw)) => Val::AnyRef(raw),
                             _ => match v.as_number() {
-                                Some(n) if n.fract() == 0.0 && (-1_073_741_824.0..1_073_741_824.0).contains(&n) => rsm_wasm::i31_ref(n as i32),
+                                Some(n) if n.fract() == 0.0 && (-1_073_741_824.0..1_073_741_824.0).contains(&n) => sillar_wasm::i31_ref(n as i32),
                                 _ => Val::ExternRef(Some(extern_handle(st, rt, v)?)),
                             },
                         }
@@ -1037,7 +1037,7 @@ fn compile(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if !charge(st, rt, guess) {
         return err(rt, "G:WebAssembly.Module(): Out of memory");
     }
-    match rsm_wasm::compile(&bytes) {
+    match sillar_wasm::compile(&bytes) {
         Ok(m) => {
             let cost = m.memory_estimate() as u64;
             if cost > guess && !charge(st, rt, cost - guess) {
@@ -1381,7 +1381,7 @@ fn mem_grow(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if !can(st) {
         // Si no es el maximo de la memoria, puede ser el presupuesto: se recoge y se mira otra vez.
         let within = with_store(st, |s| s.memory_info(m)).flatten().is_some_and(|(pages, max, m64)| {
-            let cap = if m64 { rsm_wasm::limits::MAX_MEMORY64_PAGES } else { rsm_wasm::limits::MAX_MEMORY32_PAGES };
+            let cap = if m64 { sillar_wasm::limits::MAX_MEMORY64_PAGES } else { sillar_wasm::limits::MAX_MEMORY32_PAGES };
             pages.checked_add(delta).is_some_and(|n| n <= max.unwrap_or(cap).min(cap))
         });
         if !(within && collected(st, rt) && can(st)) {
@@ -1396,7 +1396,7 @@ fn mem_grow(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     };
     // El permiso puede faltar justo al copiar: lo que la pagina ya no usa se lo devuelve.
     let attempt = |rt: &mut Runtime| grow(rt).or_else(|| if collected(st, rt) { grow(rt) } else { None });
-    let swap = |bytes: &mut rsm_js::LinearBytes| with_store(st, |s| s.memory_data_mut(m).map(|d| std::mem::swap(d, bytes))).flatten();
+    let swap = |bytes: &mut sillar_js::LinearBytes| with_store(st, |s| s.memory_data_mut(m).map(|d| std::mem::swap(d, bytes))).flatten();
     let r = match buffer_of(st, rt, m) {
         None => attempt(rt),
         // El buffer solo se separa si la memoria crece: se le toman los bytes mientras tanto y, si no
@@ -1721,7 +1721,7 @@ fn exn_info(cx: &Cx, st: &S, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// Lo que viaja en un mensaje (dentro del grupo de agentes).
 enum Shared {
     Module(InFlight),
-    Memory(Arc<rsm_wasm::SharedMemory>, bool),
+    Memory(Arc<sillar_wasm::SharedMemory>, bool),
 }
 
 /// Un `Module` en un mensaje: su codigo se cobra mientras el mensaje exista, tambien si el realm que lo
@@ -1771,7 +1771,7 @@ fn share_info(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<(String, u64)>>
 }
 
 /// Saca un `WebAssembly.Module` (siempre) o una `Memory` compartida; otra memoria, `DataCloneError`.
-fn share_export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<rsm_webapi_core::worker::WasmShared>> {
+fn share_export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<sillar_webapi_core::worker::WasmShared>> {
     let Some(st) = realm_state(cx) else { return Ok(None) };
     let Some((k, h)) = share_info(cx, rt, v)? else { return Ok(None) };
     let module = st.borrow().module(h).map(|m| m.module.clone());
@@ -1779,7 +1779,7 @@ fn share_export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<rsm_webapi_co
         "M" => match module {
             Some(m) => match InFlight::new(m) {
                 Some(m) => Some(Shared::Module(m)),
-                None => return Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "WebAssembly.Module could not be cloned: out of memory.")),
+                None => return Err(sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "WebAssembly.Module could not be cloned: out of memory.")),
             },
             None => None,
         },
@@ -1788,7 +1788,7 @@ fn share_export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<rsm_webapi_co
         {
             // Como Chrome: sin aislamiento la memoria compartida no se envia ni se clona.
             Some(_) if !st.borrow().threads => {
-                return Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "SharedArrayBuffer transfer requires self.crossOriginIsolated."));
+                return Err(sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "SharedArrayBuffer transfer requires self.crossOriginIsolated."));
             }
             x => x.map(|(m, m64)| Shared::Memory(m, m64)),
         },
@@ -1797,16 +1797,16 @@ fn share_export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<rsm_webapi_co
         Some(x) => {
             // Un modulo no lleva memoria, aunque use una compartida: como Chrome, viaja sin aislamiento.
             let isolated_only = matches!(x, Shared::Memory(..));
-            Ok(Some(rsm_webapi_core::worker::WasmShared { isolated_only, object: Arc::new(x) }))
+            Ok(Some(sillar_webapi_core::worker::WasmShared { isolated_only, object: Arc::new(x) }))
         }
-        None => Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "#<Memory> could not be cloned.")),
+        None => Err(sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "#<Memory> could not be cloned.")),
     }
 }
 
 /// Reconstruye en este realm lo que saco [`share_export`]: el modulo (cobrado al presupuesto) o la
 /// memoria compartida, siempre con la misma asa.
-fn share_import(cx: &Cx, rt: &mut Runtime, w: rsm_webapi_core::worker::WasmShared) -> Res<Value> {
-    let bad = |cx: &Cx, rt: &mut Runtime| rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "The WebAssembly object could not be deserialized.");
+fn share_import(cx: &Cx, rt: &mut Runtime, w: sillar_webapi_core::worker::WasmShared) -> Res<Value> {
+    let bad = |cx: &Cx, rt: &mut Runtime| sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", "The WebAssembly object could not be deserialized.");
     let Some(st) = realm_state(cx) else { return Err(bad(cx, rt)) };
     // Recibido antes de que la pagina nombre `WebAssembly`: el guion corre ahora.
     if helper(cx, rt, WRAP_OBJECT).is_undefined() {
@@ -1890,7 +1890,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> R
     st.borrow_mut().threads = threads;
     // Los `SharedArrayBuffer` de JS se cobran al mismo presupuesto que las memorias y, en un worker,
     // tambien a su fondo (son memoria de script, como sus `ArrayBuffer`; las memorias de WebAssembly no).
-    rt.set_shared_budget(rsm_webapi_core::worker::also_in_pool(Arc::new(JsShared(budget()))));
+    rt.set_shared_budget(sillar_webapi_core::worker::also_in_pool(Arc::new(JsShared(budget()))));
     let natives = rt.object();
     TEST_NATIVES.with(|n| {
         if let Some(v) = n.borrow_mut().as_mut() {
@@ -1925,39 +1925,39 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> R
     for (name, f) in list {
         let (c, s) = (cx.clone(), st.clone());
         let nf = rt.new_function(name, 0, move |rt, call| rt.releasing(|rt| f(&c, &s, rt, call)));
-        rsm_webapi_core::bind::define_native(cx, rt, natives, name, nf, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, natives, name, nf, false)?;
     }
     let (c, s) = (cx.clone(), st.clone());
     let nf = rt.new_function("exnInfo", 0, move |rt, call| rt.releasing(|rt| exn_info(&c, &s, rt, call)));
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "exnInfo", nf, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "exnInfo", nf, false)?;
     let (c, s) = (cx.clone(), st.clone());
     let nf = rt.new_function("jsTag", 1, move |rt, call| js_tag_object(&c, &s, rt, call));
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "jsTag", nf, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "jsTag", nf, false)?;
     // `validate` no sigue la CSP ni guarda nada.
     let validate =
-        rt.new_function("validate", 1, move |rt, call| Ok(Value::boolean(module_bytes(rt, call.arg(0)).is_some_and(|b| rsm_wasm::compile(&b).is_ok()))));
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "validate", validate, false)?;
+        rt.new_function("validate", 1, move |rt, call| Ok(Value::boolean(module_bytes(rt, call.arg(0)).is_some_and(|b| sillar_wasm::compile(&b).is_ok()))));
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "validate", validate, false)?;
     let copy = rt.new_function("copyBytes", 1, |rt, call| {
         let b = module_bytes(rt, call.arg(0)).map(|b| b.into_owned()).unwrap_or_default();
-        rt.array_buffer(&b).map_err(|e| rt.new_error(rsm_js::ErrorType::RangeError, &e.message))
+        rt.array_buffer(&b).map_err(|e| rt.new_error(sillar_js::ErrorType::RangeError, &e.message))
     });
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "copyBytes", copy, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "copyBytes", copy, false)?;
     let is_buffer = rt.new_function("isBuffer", 1, |rt, call| Ok(Value::boolean(module_bytes(rt, call.arg(0)).is_some())));
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "isBuffer", is_buffer, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "isBuffer", is_buffer, false)?;
     let c = cx.clone();
     let set_helpers = rt.new_function("setHelpers", 1, move |rt, call| {
         c.set_misc(rt, "wasmHelpers", call.arg(0));
         Ok(Value::UNDEFINED)
     });
-    rsm_webapi_core::bind::define_native(cx, rt, natives, "setHelpers", set_helpers, false)?;
+    sillar_webapi_core::bind::define_native(cx, rt, natives, "setHelpers", set_helpers, false)?;
     REALMS.with(|m| {
         let mut m = m.borrow_mut();
         m.retain(|_, w| w.strong_count() > 0);
         m.insert(realm_key(cx), Rc::downgrade(&st));
     });
-    rsm_webapi_core::worker::set_wasm_clone(rsm_webapi_core::worker::WasmClone { export: share_export, import: share_import });
-    let setup = rt.eval_internal(include_str!("wasm.js"), "rsm:wasm").map_err(|e| cx.jerr(e))?;
-    let [_, ran] = rsm_webapi_core::deferred::helpers(cx, rt);
+    sillar_webapi_core::worker::set_wasm_clone(sillar_webapi_core::worker::WasmClone { export: share_export, import: share_import });
+    let setup = rt.eval_internal(include_str!("wasm.js"), "sillar:wasm").map_err(|e| cx.jerr(e))?;
+    let [_, ran] = sillar_webapi_core::deferred::helpers(cx, rt);
     let build = rt.call_raw(setup, Value::UNDEFINED, &[natives, ran])?;
     cx.set_misc(rt, "wasmBuild", build);
     let g = rt.global_object();
@@ -1968,9 +1968,9 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> R
 /// El espacio de nombres `WebAssembly`, construido la primera vez y en el orden de WebIDL.
 fn namespace(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
     let build = cx.misc(rt, "wasmBuild");
-    let ns = rsm_webapi_core::bind::call(cx, rt, build, Value::UNDEFINED, &[])?;
+    let ns = sillar_webapi_core::bind::call(cx, rt, build, Value::UNDEFINED, &[])?;
     let names = ["Module", "Instance", "Memory", "Table", "Global", "Tag", "Exception", "CompileError", "LinkError", "RuntimeError"];
-    rsm_webapi_core::deferred::order_named(cx, rt, ns, &names)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, ns, &names)?;
     rt.order_namespace(ns, "WebAssembly").map_err(|e| cx.jerr(e))?;
     Ok(ns)
 }

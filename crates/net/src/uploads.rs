@@ -12,7 +12,7 @@
 //! [`Uploads::push_join`]: de quien la pide llega, como mucho, una parte.
 
 use crate::request::{Body, BodySource, BodyStore};
-use rsm_url::Site;
+use sillar_url::Site;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -404,7 +404,7 @@ impl<K: Copy + Eq + Hash, T> Uploads<K, T> {
 #[cfg(test)]
 mod tests {
     use super::{Chunk, Grant, Uploads};
-    use rsm_url::{Origin, Site, Url};
+    use sillar_url::{Origin, Site, Url};
     use std::sync::Arc;
     use std::time::Duration;
 

@@ -20,7 +20,7 @@ use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewT
 use crate::stylist::*;
 use crate::util::{FastHasher, FastMap};
 use crate::values::*;
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeId, QuirksMode};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};

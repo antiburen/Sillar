@@ -1,6 +1,6 @@
 use super::*;
-use rsm_protocol::Bytes;
-use rsm_protocol::media::MAX_MEDIA_CHUNK;
+use sillar_protocol::Bytes;
+use sillar_protocol::media::MAX_MEDIA_CHUNK;
 use std::collections::HashSet;
 use std::sync::mpsc;
 

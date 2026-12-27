@@ -1,13 +1,13 @@
 //! Conformidad con los vectores oficiales de VP8 (`vp80-00-comprehensive-*.ivf` de libvpx, con el MD5
-//! de cada fotograma mostrado en el `.md5` de al lado) si `RSM_VP8_VECTORES` dice donde estan. No
+//! de cada fotograma mostrado en el `.md5` de al lado) si `SILLAR_VP8_VECTORES` dice donde estan. No
 //! estan en el repositorio.
 
 #![forbid(unsafe_code)]
 
-use rsm_vp8::{Decoder, Picture};
+use sillar_vp8::{Decoder, Picture};
 
 fn md5(p: &Picture) -> String {
-    let mut h = rsm_sys::crypto::Hasher::new(rsm_sys::crypto::HashAlg::Md5).expect("md5");
+    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
     for y in 0..p.height {
         h.update(&p.y()[y * p.y_stride()..][..p.width]);
     }
@@ -34,8 +34,8 @@ fn ivf_frames(data: &[u8]) -> Vec<&[u8]> {
 
 #[test]
 fn official_vectors() {
-    let Ok(dir) = std::env::var("RSM_VP8_VECTORES") else {
-        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"OMITIDA official_vectors: sin RSM_VP8_VECTORES\n");
+    let Ok(dir) = std::env::var("SILLAR_VP8_VECTORES") else {
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), b"OMITIDA official_vectors: sin SILLAR_VP8_VECTORES\n");
         return;
     };
     let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ivf")).collect();

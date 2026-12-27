@@ -1,0 +1,109 @@
+# Interfaz publica de sillar-formvalue (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Kind:: fn of(ty: &str) -> Option<Kind>
+Kind::Moment(MomentType)
+Kind::Number
+Kind::Range
+Limits.base: f64
+Limits.kind: Kind
+Limits.max: Option<f64>
+Limits.min: Option<f64>
+Limits.step: Option<f64>
+Limits:: fn nearest(&self, x: f64) -> (Option<f64>, Option<f64>)
+Limits:: fn new(kind: Kind, min: Option<&str>, max: Option<&str>, step: Option<&str>, value: Option<&str>) -> Limits
+Limits:: fn overflow(&self, x: f64) -> bool
+Limits:: fn reversed(&self) -> bool
+Limits:: fn step_mismatch(&self, x: f64) -> bool
+Limits:: fn stepped(&self, current: Option<f64>, n: f64, up: bool) -> Option<f64>
+Limits:: fn underflow(&self, x: f64) -> bool
+MomentType:: fn of(ty: &str) -> Option<MomentType>
+MomentType::Date
+MomentType::DateTime
+MomentType::Month
+MomentType::Time
+MomentType::Week
+Role:: fn is_credential(self) -> bool
+Role:: fn is_password(self) -> bool
+Style:: fn describe(&self, ty: MomentType, value: &str) -> String
+Style:: fn month_name(&self, month: u32) -> &'static str
+Style:: fn of(language: &str) -> Style
+Style:: fn pieces(&self, ty: MomentType, seconds: bool) -> Vec<Piece>
+Time.fraction: &'a str
+Time.hour: u32
+Time.minute: u32
+Time.second: Option<u32>
+autofill: FieldInfo.autocomplete: String
+autofill: FieldInfo.hints: String
+autofill: FieldInfo.ty: String
+autofill: FieldInfo.value: String
+autofill: FormKind::Change
+autofill: FormKind::Login
+autofill: FormKind::Signup
+autofill: Role::City
+autofill: Role::Country
+autofill: Role::CurrentPassword
+autofill: Role::Email
+autofill: Role::FamilyName
+autofill: Role::FullName
+autofill: Role::GivenName
+autofill: Role::NewPassword
+autofill: Role::Organization
+autofill: Role::PostalCode
+autofill: Role::Region
+autofill: Role::Street
+autofill: Role::Tel
+autofill: Role::Username
+autofill: Submitted.kind: FormKind
+autofill: Submitted.old_password: String
+autofill: Submitted.password: String
+autofill: Submitted.username: String
+autofill: const MAX_VALUE: usize
+autofill: enum FormKind
+autofill: enum Role
+autofill: fn classify(fields: &[FieldInfo], use_values: bool) -> (Vec<Option<Role>>, Option<FormKind>)
+autofill: fn submitted(fields: &[FieldInfo]) -> Option<Submitted>
+autofill: struct FieldInfo
+autofill: struct Submitted
+const MAX_YEAR: u32
+enum Kind
+enum MomentType
+fn civil_from_days(days: i64) -> (i64, u32, u32)
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64
+fn days_in_month(year: u32, month: u32) -> u32
+fn format(ty: MomentType, x: f64) -> Option<String>
+fn number(kind: Kind, value: &str) -> Option<f64>
+fn range_message(limits: &Limits, x: f64, style: &Style) -> Option<String>
+fn read_date(s: &str) -> Option<(u32, u32, u32)>
+fn read_month(s: &str) -> Option<(u32, u32)>
+fn read_time(s: &str) -> Option<Time<'_>>
+fn read_week(s: &str) -> Option<(u32, u32)>
+fn sanitize(ty: MomentType, value: &str) -> Option<String>
+fn valid_float(s: &str) -> bool
+fn weeks_in(year: u32) -> u32
+impl Default for Style
+impl FieldInfo
+impl Kind
+impl Limits
+impl MomentType
+impl Role
+impl Style
+impl Time<'_>
+mod autofill
+struct Limits
+struct Time<'a>
+style: Part::Day
+style: Part::Hour
+style: Part::Minute
+style: Part::Month
+style: Part::Period
+style: Part::Second
+style: Part::Week
+style: Part::Year
+style: Piece::Field(Part)
+style: Piece::Fixed(&'static str)
+style: Style.spanish: bool
+style: Style.sunday_first: bool
+style: Style.twelve: bool
+style: enum Part
+style: enum Piece
+style: struct Style
+use style::{Part, Piece, Style}

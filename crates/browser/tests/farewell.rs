@@ -4,13 +4,13 @@
 //! El mismo binario de prueba hace de renderer (`hostile_entry`), que manda lo que quiere.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config};
-use rsm_protocol::{BroadcastOp, Bytes, ToBrowser, ToRenderer, WindowRef};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, media};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, media};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config};
+use sillar_protocol::{BroadcastOp, Bytes, ToBrowser, ToRenderer, WindowRef};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -28,12 +28,12 @@ fn hostile_entry() {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_AL_IRSE").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_AL_IRSE").unwrap_or_default();
     let send = |m: ToBrowser| {
         let _ = chan.send(&m.encode());
     };
-    send(ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut leaving, mut listener) = (None, None);
     let mut heard: BTreeMap<String, usize> = BTreeMap::new();
     while let Ok(b) = chan.recv() {
@@ -139,7 +139,7 @@ fn heard(scenario: &str) -> String {
     let url = serve();
     let cfg = HostConfig {
         launch_args: ["hostile_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
-        launch_env: vec![(OsString::from("RSM_HOSTIL_AL_IRSE"), OsString::from(scenario))],
+        launch_env: vec![(OsString::from("SILLAR_HOSTIL_AL_IRSE"), OsString::from(scenario))],
         media: media::MediaConfig { null_audio: true, ..Default::default() },
         hang_cap: if scenario == "plazo" { Duration::from_secs(2) } else { HostConfig::default().hang_cap },
         ..HostConfig::default()
@@ -149,7 +149,7 @@ fn heard(scenario: &str) -> String {
     let net = NetContext { client, storage: Arc::new(LocalStorage::new()), incognito: true };
     let mut p = Processes::new(cfg, Arc::new(FontShare::system()), Arc::new(|| {}));
     let load = |p: &mut Processes, page: u32| {
-        let (head, body, _) = net.client.fetch(rsm_net::Request::navigate(Url::parse(&url).unwrap())).collect().unwrap();
+        let (head, body, _) = net.client.fetch(sillar_net::Request::navigate(Url::parse(&url).unwrap())).collect().unwrap();
         let doc = p.load_document(page, &head, String::new(), 1).unwrap();
         assert!(p.document_data(page, doc, &body));
         p.document_end(page, doc, None);

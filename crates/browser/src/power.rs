@@ -3,7 +3,7 @@
 //! En el modo de prueba no se pide nada a Windows: solo se anota (orden `energia`).
 
 use crate::app::App;
-use rsm_sys::power::{Keep, PowerRequest};
+use sillar_sys::power::{Keep, PowerRequest};
 
 #[derive(Default)]
 pub(crate) struct Power {
@@ -19,7 +19,7 @@ impl App {
             return;
         }
         // El motivo lo ensena `powercfg /requests`.
-        let asked = [(wanted.0, Keep::Display, "RSmium: video or screen wake lock"), (wanted.1, Keep::System, "RSmium: playing audio")];
+        let asked = [(wanted.0, Keep::Display, "Sillar: video or screen wake lock"), (wanted.1, Keep::System, "Sillar: playing audio")];
         for (slot, (on, keep, reason)) in self.s.power.held.iter_mut().zip(asked) {
             if !on {
                 *slot = None;

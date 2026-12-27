@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::{InputEvent, Key};
+use sillar_engine::host::{InputEvent, Key};
 
 fn page(html: &str) -> Test {
     let mut t = Test::scripted();

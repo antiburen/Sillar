@@ -1,14 +1,14 @@
 //! Las interfaces de datos para scripts: `Blob`, `File`, `FileReader`, `FormData`, `URL`, `URLSearchParams`,
 //! `TextEncoder`, `TextDecoder`, `localStorage` y `sessionStorage`.
 //!
-//! Interno de rsm-webapi: el nucleo lo registra por sus enganches (`areas`) y se queda con los tipos y con lo que
+//! Interno de sillar-webapi: el nucleo lo registra por sus enganches (`areas`) y se queda con los tipos y con lo que
 //! otras areas hacen con ellos (`data`).
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
 
 // Modulos del nucleo con sus rutas de siempre (`crate::cx`...).
-use rsm_webapi_core::{areas, bind, blank, classes, cx, data, eventloop, events, exc, files, limits, obj};
+use sillar_webapi_core::{areas, bind, blank, classes, cx, data, eventloop, events, exc, files, limits, obj};
 
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
@@ -16,10 +16,10 @@ use crate::data::*;
 use crate::exc::dom_err;
 use crate::limits::MAX_BLOB_BYTES;
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_url::{Url, UrlSearchParams};
-use rsm_webapi_host::files::{BlobBytes, Piece};
-use rsm_webapi_host::host::{StorageError, StorageKind};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_url::{Url, UrlSearchParams};
+use sillar_webapi_host::files::{BlobBytes, Piece};
+use sillar_webapi_host::host::{StorageError, StorageKind};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -272,7 +272,7 @@ fn with_fd<R>(cx: &Cx, d: u64, f: impl FnOnce(&mut Vec<(String, FdValue)>) -> R)
 
 /// `TextDecoder.decode`: `None` si hay un error en modo `fatal` (el decodificador vuelve a empezar).
 fn decode_text(c: &mut CodecData, input: &[u8], stream: bool) -> Option<String> {
-    use rsm_html::encoding::{Bom, Decoder};
+    use sillar_html::encoding::{Bom, Decoder};
     let bom = if c.ignore_bom { Bom::Keep } else { Bom::Strip };
     let d = c.decoder.get_or_insert_with(|| Decoder::with_options(c.encoding, c.fatal, bom));
     let mut out = String::with_capacity(input.len());
@@ -424,7 +424,7 @@ fn reader_event(cx: &Cx, rt: &mut Runtime, v: Value, ty: &str, b: &BlobData, loa
     Ok(())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let blob = Cls::new(cx, "Blob")
         .ctor(|cx, rt, call| {
@@ -599,7 +599,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let args: Vec<Value> = call.args.iter().take(2).copied().collect();
             match rt.construct_object(ctor, &args) {
                 Ok(v) => Ok(v),
-                Err(e) if e.kind == rsm_js::ErrorKind::Thrown => Ok(Value::NULL),
+                Err(e) if e.kind == sillar_js::ErrorKind::Thrown => Ok(Value::NULL),
                 Err(e) => Err(cx.jerr(e)),
             }
         })
@@ -852,7 +852,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let label = opt_str(cx, rt, call.arg(0))?.unwrap_or_else(|| "utf-8".into());
             // `for_label` ya quita los blancos ASCII del principio y del final, como manda Encoding;
             // `str::trim` quitaria tambien otros (U+000B, U+00A0...) y aceptaria etiquetas invalidas.
-            let Some(enc) = rsm_html::encoding::Encoding::for_label(label.as_bytes()) else {
+            let Some(enc) = sillar_html::encoding::Encoding::for_label(label.as_bytes()) else {
                 return Err(cx.range_error(rt, &format!("Failed to construct 'TextDecoder': The encoding label provided ('{label}') is invalid.")));
             };
             if enc.name().eq_ignore_ascii_case("replacement") {

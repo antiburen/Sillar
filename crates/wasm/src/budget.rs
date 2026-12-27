@@ -227,7 +227,7 @@ impl MemoryBudget {
     }
 }
 
-impl rsm_shmem::Budget for MemoryBudget {
+impl sillar_shmem::Budget for MemoryBudget {
     fn try_charge(&self, n: u64) -> bool {
         MemoryBudget::try_charge(self, n)
     }

@@ -1,8 +1,8 @@
 //! Dispositivos del equipo entre la API web y el protocolo: aqui solo se traduce. Quien decide es
 //! el navegador, que no se fia de este proceso.
 
-use rsm_protocol::devices as p;
-use rsm_webapi::devices as w;
+use sillar_protocol::devices as p;
+use sillar_webapi::devices as w;
 
 pub(crate) fn to_browser(op: w::DeviceOp) -> p::DeviceOp {
     match op {

@@ -12,7 +12,7 @@ const CONSERVAR: usize = 20_000;
 pub struct Registro {
     /// Segundos desde 1970.
     pub t: u64,
-    /// `paquete objetivo` (p. ej. `rsm-js --test hostile`).
+    /// `paquete objetivo` (p. ej. `sillar-js --test hostile`).
     pub clave: String,
     pub segundos: f64,
     pub pruebas: u32,
@@ -208,18 +208,18 @@ mod pruebas {
 
     #[test]
     fn fallos_guardados_recortados_y_rotados() {
-        let dir = std::env::temp_dir().join(format!("rsm-fallos-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-fallos-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let larga: String = (0..300).map(|i| format!("linea {i}\n")).collect();
         let intentos = vec![("en paralelo".to_string(), larga), ("a solas 1".to_string(), "panicked at x.rs:1:1\n".to_string())];
-        let p = guardar_fallo_en(&dir, 7, "rsmium --test media a::b", &intentos, 3).unwrap();
+        let p = guardar_fallo_en(&dir, 7, "sillar --test media a::b", &intentos, 3).unwrap();
         let t = std::fs::read_to_string(&p).unwrap();
-        assert!(p.file_name().unwrap().to_string_lossy().contains("rsmium_--test_media_a__b"), "{p:?}");
-        assert!(t.starts_with("rsmium --test media a::b\n") && t.contains("===== en paralelo (ultimas 200 de 300 lineas)"), "{t}");
+        assert!(p.file_name().unwrap().to_string_lossy().contains("sillar_--test_media_a__b"), "{p:?}");
+        assert!(t.starts_with("sillar --test media a::b\n") && t.contains("===== en paralelo (ultimas 200 de 300 lineas)"), "{t}");
         assert!(!t.contains("linea 99\n") && t.contains("linea 100\n") && t.contains("linea 299\n"), "{t}");
         assert!(t.contains("===== a solas 1 (ultimas 1 de 1 lineas)\npanicked at x.rs:1:1"), "{t}");
         // Dos en el mismo segundo no se pisan, y solo quedan los `maximo` mas nuevos.
-        let q = guardar_fallo_en(&dir, 7, "rsmium --test media a::b", &intentos, 3).unwrap();
+        let q = guardar_fallo_en(&dir, 7, "sillar --test media a::b", &intentos, 3).unwrap();
         assert_ne!(p, q);
         for t in 8..11 {
             guardar_fallo_en(&dir, t, "otro", &intentos, 3).unwrap();
@@ -233,7 +233,7 @@ mod pruebas {
 
     #[test]
     fn ida_y_vuelta() {
-        let x = r(5, "rsm-js --test hostile", 32.5, "inestable", &["a::b", "c \"d\""]);
+        let x = r(5, "sillar-js --test hostile", 32.5, "inestable", &["a::b", "c \"d\""]);
         assert_eq!(Registro::de_json(&x.a_json()), Some(x));
         assert!(Registro::de_json("{roto").is_none());
     }

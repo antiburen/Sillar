@@ -6,9 +6,9 @@
 
 use super::d3d::{DXGI_FORMAT_NV12, Device, SAMPLER_DESC, TEXTURE2D_DESC, Texture, VIEWPORT, compile, desc, invalid};
 use super::{MAX_TEXTURE_SIDE, ShaderStage};
-use rsm_sys_ffi::com::ComPtr;
-use rsm_sys_ffi::com_call;
-use rsm_sys_ffi::w32::HRESULT;
+use sillar_sys_ffi::com::ComPtr;
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 

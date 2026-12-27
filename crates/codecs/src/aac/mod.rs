@@ -1,6 +1,6 @@
 //! Decodificador AAC-LC (ISO/IEC 14496-3, subparte 4), escrito desde la norma.
 //!
-//! Recibe `raw_data_block` enteros (los separan `rsm_media::mp4` o `rsm_media::adts`) y la
+//! Recibe `raw_data_block` enteros (los separan `sillar_media::mp4` o `sillar_media::adts`) y la
 //! configuracion de [`Config`]. Guarda entre tramas el solapamiento y la forma de ventana de cada
 //! canal. Tramas de 1024 muestras; mono a 7.1 (`channelConfiguration` 1 a 7 o
 //! `program_config_element`); todas las secuencias y formas de ventana, pulsos, TNS, M/S,

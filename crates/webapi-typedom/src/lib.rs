@@ -3,15 +3,15 @@
 //! guion no puede hacer por si mismo (analizar un valor como lo hace el motor y leer el estilo
 //! computado). En un worker van solo las que Chrome le da, sin `CSS` ni los miembros de elementos.
 //!
-//! Interno de rsm-webapi: la fachada lo engancha.
+//! Interno de sillar-webapi: la fachada lo engancha.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod natives;
 
-use rsm_js::{HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// Las interfaces que se publican en la ventana.
@@ -81,12 +81,12 @@ const UNITS: &[&str] = &[
 
 /// Deja en la ventana los nombres, las fabricas de `CSS` y los miembros de los elementos y de las
 /// reglas, sin evaluar el guion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let global = rt.global_object();
     // La instalacion que sigue al cambio de ambito de un worker llega antes de que conste que lo
     // es: se le conoce por su clase base.
-    let worker = rsm_webapi_core::worker::is_worker(cx) || rt.own_data_property(global, "WorkerGlobalScope").is_some();
+    let worker = sillar_webapi_core::worker::is_worker(cx) || rt.own_data_property(global, "WorkerGlobalScope").is_some();
     for &name in if worker { WORKER_NAMES } else { NAMES } {
         let c = cx.clone();
         rt.define_lazy_property(global, name, false, move |rt, _| {
@@ -211,20 +211,20 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
         let id = cx.c().get(class);
         rt.class_prototype(id);
     }
-    let init = rt.eval_internal(include_str!("typedom.js"), "rsm:typedom").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("typedom.js"), "sillar:typedom").map_err(|e| cx.jerr(e))?;
     // Lo de abajo ejecuta codigo: el guion y las primitivas se sujetan mientras.
     let keep_init = rt.root(init);
     let n = natives::object(cx, rt)?;
     let keep = rt.root(n);
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
-    let helpers = rsm_webapi_core::deferred::helpers(cx, rt);
+    let helpers = sillar_webapi_core::deferred::helpers(cx, rt);
     let taken = cx.misc(rt, "typedomTaken");
     let args = [n, originals, helpers[1], taken];
     let api = call(cx, rt, init, Value::UNDEFINED, &args)?;
     cx.set_misc(rt, "typedomApi", api);
     let names = rt.own_string_keys(api).map_err(|e| cx.jerr(e))?;
-    rsm_webapi_core::deferred::order_named(cx, rt, api, &names)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, api, &names)?;
     drop((keep, keep_init));
     Ok(api)
 }

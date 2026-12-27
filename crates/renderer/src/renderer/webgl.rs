@@ -19,14 +19,14 @@
 //! hilo lector ([`page_message`]) y la espera termina (si no, el hilo principal, con todas las
 //! paginas del proceso, quedaria parado).
 
-use rsm_protocol::{Bytes, DocumentId, PageId, ToBrowser};
-use rsm_sys::ipc::Channel;
+use sillar_protocol::{Bytes, DocumentId, PageId, ToBrowser};
+use sillar_sys::ipc::Channel;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 /// Variable de entorno del renderer que desactiva WebGL 2 (la pone el navegador con `--sin-webgl2`).
-pub const ENV_NO_WEBGL2: &str = "RSM_SIN_WEBGL2";
+pub const ENV_NO_WEBGL2: &str = "SILLAR_SIN_WEBGL2";
 use std::time::{Duration, Instant};
 
 /// Cuanto vale la respuesta a "hay WebGL".
@@ -85,7 +85,7 @@ pub fn install(chan: Arc<Channel>) {
 /// Lo llama el hilo lector con cada mensaje que no es de WebGL, antes de pasarlo al hilo
 /// principal (que puede estar parado esperando a WebGL): una pagina cerrada o con otro documento
 /// deja de esperar.
-pub fn page_message(m: &rsm_protocol::ToRenderer) {
+pub fn page_message(m: &sillar_protocol::ToRenderer) {
     if let Some(l) = LINK.get() {
         l.page_message(m);
     }
@@ -115,10 +115,10 @@ pub fn disconnected() {
 /// un renderer comprometido, y deja el resultado en su titulo. Solo con la caracteristica
 /// `pruebas`, que activan las pruebas de integracion.
 #[cfg(feature = "pruebas")]
-pub const ENV_PROBE: &str = "RSM_PRUEBA_SONDA_VIDEO";
+pub const ENV_PROBE: &str = "SILLAR_PRUEBA_SONDA_VIDEO";
 
 /// Contexto reservado para las lecturas de fotogramas de video (no es de WebGL).
-const VIDEO_CTX: u32 = rsm_webgl::gl::remote::VIDEO_PIXELS_CTX;
+const VIDEO_CTX: u32 = sillar_webgl::gl::remote::VIDEO_PIXELS_CTX;
 
 pub fn link() -> Option<Arc<GlLink>> {
     LINK.get().cloned()
@@ -173,11 +173,11 @@ impl GlLink {
     }
 
     /// Ver [`page_message`].
-    fn page_message(&self, m: &rsm_protocol::ToRenderer) {
-        use rsm_protocol::ToRenderer as T;
+    fn page_message(&self, m: &sillar_protocol::ToRenderer) {
+        use sillar_protocol::ToRenderer as T;
         // Arrancado: el siguiente arranque estrena tope aunque entre medias nadie haya esperado.
         if let T::MediaFormats { formats } = m
-            && formats.iter().any(|s| s == rsm_media::mime::GPU_READY)
+            && formats.iter().any(|s| s == sillar_media::mime::GPU_READY)
         {
             lock(&self.engine).covered_since = None;
         }
@@ -297,7 +297,7 @@ impl GlLink {
     /// Fotograma actual del video `player` de la pagina si se decodifica en la GPU: lo
     /// resuelve el navegador (solo videos de esta pagina) y lo lee el proceso de GPU.
     pub fn video_pixels(&self, page: PageId, doc: DocumentId, player: u32) -> Option<(u32, u32, Vec<u8>)> {
-        use rsm_webgl::gl::remote::{Reply, Request};
+        use sillar_webgl::gl::remote::{Reply, Request};
         let r = self.on_engine(|| self.ask(page, doc, VIDEO_CTX, Request::VideoPixels { player }.encode()))?;
         let Ok(Reply::Bytes(b)) = Reply::decode(&r) else { return None };
         let w = u32::from_le_bytes(b.get(0..4)?.try_into().ok()?);
@@ -332,9 +332,9 @@ impl GlLink {
         }
         let mut title = format!("sonda:{got} {silent} {}", players.len() * 2);
         if after > 0 && got > 0 {
-            use rsm_webgl::gl::consts::{RGBA, TEXTURE_2D, UNSIGNED_BYTE};
-            use rsm_webgl::gl::remote::{Reply, Request, command_messages};
-            use rsm_webgl::gl::{Attrs, Cmd};
+            use sillar_webgl::gl::consts::{RGBA, TEXTURE_2D, UNSIGNED_BYTE};
+            use sillar_webgl::gl::remote::{Reply, Request, command_messages};
+            use sillar_webgl::gl::{Attrs, Cmd};
             let mut stream = Vec::new();
             for c in [
                 Cmd::Init { attrs: Attrs::default(), width: 4, height: 4 },
@@ -369,7 +369,7 @@ impl GlLink {
 
     #[cfg(feature = "pruebas")]
     fn probe_round(&self, page: PageId, doc: DocumentId, players: &[u32], got: &mut u32, silent: &mut u32) {
-        use rsm_webgl::gl::remote::{Reply, Request};
+        use sillar_webgl::gl::remote::{Reply, Request};
         for &player in players {
             let tex = Request::VideoTexture { player, target: 0x0DE1, level: 0, flip: false }.encode();
             for (ctx, data) in [(1, tex), (VIDEO_CTX, Request::VideoPixels { player }.encode())] {
@@ -384,20 +384,20 @@ impl GlLink {
 
     /// Contexto nuevo para un documento, para el worker que lo pide: sus esperas no paran la
     /// pagina, asi que entrega todo como siempre.
-    pub fn backend(self: &Arc<Self>, page: PageId, doc: DocumentId) -> Box<dyn rsm_webapi::WebGlBackend> {
+    pub fn backend(self: &Arc<Self>, page: PageId, doc: DocumentId) -> Box<dyn sillar_webapi::WebGlBackend> {
         let ctx = self.context_id();
         let (me, poster) = (self.clone(), self.clone());
-        let gl = rsm_webapi::RemoteGl::new(Box::new(move |m| me.ask(page, doc, ctx, m.to_vec())))
+        let gl = sillar_webapi::RemoteGl::new(Box::new(move |m| me.ask(page, doc, ctx, m.to_vec())))
             .with_post(Box::new(move |m| poster.post(page, doc, ctx, m.to_vec())));
         Box::new(gl.with_layer(ctx))
     }
 
     /// Como [`Self::backend`], para el hilo del motor: no presenta mientras el proceso de GPU
     /// arranca y sus esperas se marcan como las de la pagina.
-    pub fn page_backend(self: &Arc<Self>, page: PageId, doc: DocumentId) -> Box<dyn rsm_webapi::WebGlBackend> {
+    pub fn page_backend(self: &Arc<Self>, page: PageId, doc: DocumentId) -> Box<dyn sillar_webapi::WebGlBackend> {
         let ctx = self.context_id();
         let (me, poster) = (self.clone(), self.clone());
-        let gl = rsm_webapi::RemoteGl::new(Box::new(move |m| me.on_engine(|| me.ask(page, doc, ctx, m.to_vec()))))
+        let gl = sillar_webapi::RemoteGl::new(Box::new(move |m| me.on_engine(|| me.ask(page, doc, ctx, m.to_vec()))))
             .with_post(Box::new(move |m| poster.on_engine(|| poster.post(page, doc, ctx, m.to_vec()))))
             .with_ready(Box::new(|| super::formats::gate().ready()));
         Box::new(gl.with_layer(ctx))
@@ -411,7 +411,7 @@ impl GlLink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::ToRenderer;
+    use sillar_protocol::ToRenderer;
     use std::sync::mpsc;
 
     /// Una espera de WebGL acaba cuando se corta el canal con el navegador (sin plazo de reloj, es
@@ -445,14 +445,14 @@ mod tests {
         rx
     }
 
-    fn head() -> rsm_protocol::ResponseHead {
-        rsm_protocol::ResponseHead {
+    fn head() -> sillar_protocol::ResponseHead {
+        sillar_protocol::ResponseHead {
             url: "https://example.test/".into(),
             status: 200,
             status_text: "OK".into(),
             content_type: "text/html".into(),
             headers: Vec::new(),
-            kind: rsm_protocol::ResponseKind::Basic,
+            kind: sillar_protocol::ResponseKind::Basic,
             redirected: false,
         }
     }
@@ -520,7 +520,7 @@ mod tests {
         let formats = |names: &[&str]| ToRenderer::MediaFormats { formats: names.iter().map(|s| s.to_string()).collect() };
         link.page_message(&formats(&["mp4"]));
         link.on_engine(|| assert!(!asks(false, 62), "el mismo arranque"));
-        link.page_message(&formats(&["mp4", rsm_media::mime::GPU_READY]));
+        link.page_message(&formats(&["mp4", sillar_media::mime::GPU_READY]));
         link.on_engine(|| assert!(asks(false, 500)));
         // Arrancado: ninguna espera se descuenta, y vista una con el proceso arrancado, la
         // siguiente estrena tope.
@@ -548,7 +548,7 @@ mod tests {
     /// se para quien necesita un dato. Lo siguiente no sale hasta que esa respuesta llega.
     #[test]
     fn command_batches_do_not_wait_for_an_answer() {
-        use rsm_webgl::gl::remote::{Reply, Request};
+        use sillar_webgl::gl::remote::{Reply, Request};
         let (ours, browser) = Channel::pair().unwrap();
         let link = Arc::new(GlLink::new(Arc::new(ours)));
         let commands = Request::Commands(vec![1, 2]).encode();

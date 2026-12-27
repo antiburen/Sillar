@@ -9,12 +9,12 @@ use super::{FrameItem, Subframes, run_of};
 use crate::app::tab::Tab;
 use crate::profile::{SessionFrame, SessionFrames};
 use crate::session_store::{asked_for_disk, asked_from};
-use rsm_host::frame_entries::{MAX_RESTORES, Place};
-use rsm_host::frame_forms::MAX_DEPTH;
-use rsm_host::{FrameShown, FrameSource};
-use rsm_protocol::wire::MAX_LIST;
-use rsm_protocol::{Bytes, FrameId, limits};
-use rsm_url::Url;
+use sillar_host::frame_entries::{MAX_RESTORES, Place};
+use sillar_host::frame_forms::MAX_DEPTH;
+use sillar_host::{FrameShown, FrameSource};
+use sillar_protocol::wire::MAX_LIST;
+use sillar_protocol::{Bytes, FrameId, limits};
+use sillar_url::Url;
 use std::sync::Arc;
 
 /// Estados de los marcos que se guardan a cada lado de la entrada (como Chrome).

@@ -1,7 +1,7 @@
 # WebCrypto
 
 **Resumen:** `crypto.subtle` completo (W3C WebCrypto) en ventanas y workers, solo en contextos seguros, sobre las primitivas
-de CNG (`rsm-sys`) y la logica de `rsm-crypto`.
+de CNG (`sillar-sys`) y la logica de `sillar-crypto`.
 
 Algoritmos: SHA-1/256/384/512; HMAC; AES-CBC, AES-CTR, AES-GCM (etiquetas de 32 a 128 bits, IV de cualquier longitud) y
 AES-KW; PBKDF2 y HKDF; ECDSA y ECDH en P-256, P-384 y P-521; RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP; Ed25519 y X25519.
@@ -35,7 +35,7 @@ falla depende sobre todo del arnes y del motor de JavaScript: `ArrayBuffer.proto
 aplica las variantes `?1-1000` (`pbkdf2`, `hkdf`) y los workers del arnes agotan su plazo en los archivos largos.
 
 ## Base criptografica de TLS (`prim` y `x509`)
-Fase 1 del TLS 1.3 propio (sustituto de Schannel). `rsm_crypto::prim` ofrece lo que necesita TLS con una interfaz que no
+Fase 1 del TLS 1.3 propio (sustituto de Schannel). `sillar_crypto::prim` ofrece lo que necesita TLS con una interfaz que no
 depende del sistema. Propio, en Rust seguro y en tiempo constante: SHA-256/384/512 (estado clonable, para el resumen del
 transcript), HMAC, HKDF con `HKDF-Expand-Label` y `Derive-Secret`, ChaCha20-Poly1305, el contador y GHASH de AES-GCM, y
 X25519 (rechaza el secreto todo ceros). Aun de CNG detras de la misma interfaz: el cifrado de bloque AES, ECDH en P-256 y
@@ -51,16 +51,16 @@ GCM con IV de 1 a 60 bytes y etiquetas de 4 a 16), y Wycheproof por WebCrypto: a
 conformes, 0 no. Mutaciones detectadas: plano de la constante de la S-box inversa, InvMixColumns, InvShiftRows, `J0` sin la
 longitud del IV, relleno sin comprobar sus bytes o admitiendo mas de 16, etiqueta corta comparada a medias. El cifrado CBC va
 bloque a bloque (cada bloque depende del anterior), asi que aprovecha uno de los cuatro carriles del bitslicing. Ya no queda
-AES de CNG en `rsm-crypto`; el resto de WebCrypto (curvas, RSA, HMAC, PBKDF2, resumenes) sigue sobre CNG.
+AES de CNG en `sillar-crypto`; el resto de WebCrypto (curvas, RSA, HMAC, PBKDF2, resumenes) sigue sobre CNG.
 
-`rsm_crypto::x509` lee certificados con DER estricto (version 1 o 3, mismo algoritmo de firma dentro y fuera, extensiones
+`sillar_crypto::x509` lee certificados con DER estricto (version 1 o 3, mismo algoritmo de firma dentro y fuera, extensiones
 sin duplicados, fechas `UTCTime`/`GeneralizedTime` validas) y comprueba su firma (ECDSA con SHA-2, RSA PKCS #1 v1.5 con SHA-2
 y RSA-PSS con los parametros de TLS; nunca SHA-1). `x509::policy::check_leaf` aplica a la hoja lo que hace Chrome: nombre solo
 contra `subjectAltName` (el `CN` no cuenta), comodin solo como etiqueta izquierda completa con al menos dos etiquetas
 detras que no sean un sufijo publico de la seccion ICANN ni un TLD desconocido (`*.co.uk` no, `*.github.io` si), IP literales contra `iPAddress`; `serverAuth` si hay uso extendido (`anyExtendedKeyUsage` sola no basta);
 `digitalSignature` si hay `KeyUsage`; RSA de al menos 2048 bits; ninguna extension critica desconocida; y fechas. `validity_too_long` da los cortes de
 `ERR_CERT_VALIDITY_TOO_LONG` (398 dias desde 2020-09-01, 825 desde 2018-03-01, 39 meses desde 2015-04-01, 120 antes), solo
-para cadenas con raiz publica. La usa el TLS propio de `rsm-net` (fase 3, apagado por defecto). La expansion de la clave
+para cadenas con raiz publica. La usa el TLS propio de `sillar-net` (fase 3, apagado por defecto). La expansion de la clave
 AES va en un arreglo fijo, sin realojar (no deja copias de la clave en memoria liberada).
 
 Pruebas: vectores de RFC 6234/FIPS 180-4, 4231, 5869, 7748, 8439, la especificacion de GCM y los primeros secretos de RFC 8448;

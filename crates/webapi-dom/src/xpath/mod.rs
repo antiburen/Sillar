@@ -6,16 +6,16 @@ mod parser;
 
 use crate::foreign::{at_node, node_home};
 use eval::{Tree, XNode, XValue};
-use rsm_dom::{NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::attrs::{attr_object, attr_of, attr_place};
-use rsm_webapi_core::bind::{Cls, Reg, is_callable, num, to_i32, to_str};
-use rsm_webapi_core::classes::constants;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::element::foreign_names;
-use rsm_webapi_core::events::report_exception;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
+use sillar_dom::{NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::attrs::{attr_object, attr_of, attr_place};
+use sillar_webapi_core::bind::{Cls, Reg, is_callable, num, to_i32, to_str};
+use sillar_webapi_core::classes::constants;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::element::foreign_names;
+use sillar_webapi_core::events::report_exception;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 const ANY: u16 = 0;
@@ -128,7 +128,7 @@ fn run(cx: &Cx, rt: &mut Runtime, e: &parser::Expr, context: XNode, kind: Value,
     let mut interrupted = None;
     let (result, version) = {
         let d = cx.doc();
-        let html = rsm_webapi_core::document::is_html_document(cx, &d, start);
+        let html = sillar_webapi_core::document::is_html_document(cx, &d, start);
         let foreign = |n: NodeId| foreign_names(cx, &d, n);
         let mut stopped = || {
             if let Err(v) = rt.poll_interrupt() {
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn random_expressions_neither_panic_nor_run_away() {
         let html = "<!DOCTYPE html><title>t</title><div id=a class=b><p>1<b>2</b><!--c--></p><p id=b>3</p></div><svg><a/></svg>";
-        let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
         let nodes: Vec<NodeId> = doc.descendants(doc.root()).collect();
         let foreign = |_: NodeId| None;
         let (mut state, mut parsed, mut ran) = (0x2545_F491_4F6C_DD1D_u64, 0, 0);
@@ -485,7 +485,7 @@ mod tests {
     #[test]
     fn expensive_expressions_are_stopped() {
         let html = format!("<!DOCTYPE html>{}", "<i>x</i>".repeat(3000));
-        let doc = rsm_html::parse_document(&html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(&html, sillar_html::ParserOptions::default());
         let foreign = |_: NodeId| None;
         for source in ["//i/preceding::i/following::i", "//i[count(//i[count(//i) > 1]) > 1]", "//i[. = //i and position() = 0]"] {
             let e = parser::parse(source, &mut |_| None).unwrap();

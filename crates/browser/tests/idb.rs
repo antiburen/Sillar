@@ -4,14 +4,14 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`, `hostile_idb_entry`).
 #![forbid(unsafe_code)]
 
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -263,7 +263,7 @@ fn title_within(p: &mut Processes, page: u32, timeout: Duration) -> String {
 #[test]
 fn persists_across_restart_and_is_partitioned() {
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsm-idb-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idb-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     {
         let mut p = processes("engine_child_entry", vec![]);
@@ -306,7 +306,7 @@ fn persists_across_restart_and_is_partitioned() {
 #[test]
 fn crypto_key_is_sealed_on_disk_and_stays_non_extractable() {
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsm-idb-clave-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idb-clave-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     {
         let mut p = processes("engine_child_entry", vec![]);
@@ -369,10 +369,10 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_IDB").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_IDB").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {
@@ -443,7 +443,7 @@ fn hostile_main() -> ! {
 
 fn hostile(scenario: &str) -> (Processes, u32) {
     let port = server();
-    let mut p = processes("hostile_idb_entry", vec![("RSM_HOSTIL_IDB".into(), scenario.into())]);
+    let mut p = processes("hostile_idb_entry", vec![("SILLAR_HOSTIL_IDB".into(), scenario.into())]);
     let (page, _) = load(&mut p, &net(false), &format!("http://127.0.0.1:{port}/"));
     (p, page)
 }

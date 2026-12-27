@@ -3,7 +3,7 @@
 //! Las posiciones son bytes UTF-8 en limites de grafema.
 
 use crate::limits::{MAX_FIELD, MAX_UNDO};
-use rsm_text::unicode::segment::{grapheme_boundaries, next_grapheme_boundary, prev_grapheme_boundary, word_boundaries};
+use sillar_text::unicode::segment::{grapheme_boundaries, next_grapheme_boundary, prev_grapheme_boundary, word_boundaries};
 use std::ops::Range;
 
 #[derive(Clone)]
@@ -21,7 +21,7 @@ enum Kind {
     Other,
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct TextEdit {
     text: String,
     pub anchor: usize,
@@ -301,7 +301,7 @@ impl TextEdit {
 }
 
 /// Principio de la palabra que hay antes de `at` (Ctrl+izquierda, como en Windows).
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn word_left(text: &str, at: usize) -> usize {
     let mut p = at;
     for w in word_boundaries(&text[..at]).windows(2).rev() {
@@ -314,7 +314,7 @@ pub fn word_left(text: &str, at: usize) -> usize {
 }
 
 /// Principio de la palabra siguiente a `at` (Ctrl+derecha, como en Windows).
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn word_right(text: &str, at: usize) -> usize {
     let rest = &text[at..];
     let mut seen = false;
@@ -329,7 +329,7 @@ pub fn word_right(text: &str, at: usize) -> usize {
 }
 
 /// Palabra (o tramo entre palabras) que contiene la posicion.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn word_range(text: &str, at: usize) -> Range<usize> {
     let b = word_boundaries(text);
     let i = b.partition_point(|x| *x <= at).clamp(1, b.len().max(2) - 1);

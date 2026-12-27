@@ -1,16 +1,16 @@
 //! El evento `securitypolicyviolation` de la CSP (el nucleo lo llama por `areas`: el aviso en la
-//! consola y la decision de bloquear siguen en `rsm-webapi-core`).
+//! consola y la decision de bloquear siguen en `sillar-webapi-core`).
 
 use crate::cx::{Cx, Res};
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::sv;
-use rsm_webapi_core::csp::Violation;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::sv;
+use sillar_webapi_core::csp::Violation;
 
 /// La fuente como se avisa (CSP, "strip URL for use in reports"): de una direccion de red, sin
 /// usuario, consulta ni fragmento (como Chrome); de otro esquema, solo el esquema; lo que no es una
 /// URL, nada.
 fn source_file(name: &str) -> String {
-    let Ok(mut u) = rsm_url::Url::parse(name) else { return String::new() };
+    let Ok(mut u) = sillar_url::Url::parse(name) else { return String::new() };
     if !matches!(u.scheme(), "http" | "https" | "ws" | "wss") {
         return u.scheme().to_string();
     }
@@ -54,7 +54,7 @@ pub(crate) fn fire(cx: &Cx, rt: &mut Runtime, v: &Violation) -> Res<()> {
     dispatch(cx, rt, target, tv, ev, d)?;
     // Y, para `ReportingObserver`, el informe.
     let body = body(cx, rt, v, &doc_url)?;
-    rsm_webapi_tasks::report(cx, rt, "csp-violation", &doc_url, &body)
+    sillar_webapi_tasks::report(cx, rt, "csp-violation", &doc_url, &body)
 }
 
 /// Los campos de `CSPViolationReportBody`: lo mismo que lleva el evento, con `null` donde no se

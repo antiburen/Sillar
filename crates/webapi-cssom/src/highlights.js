@@ -255,6 +255,6 @@
   exposed.registry = () => registry;
   exposed.build = build;
   exposed.work = () => work;
-  ran('rsm:highlights', null);
+  ran('sillar:highlights', null);
   return exposed;
 }

@@ -8,12 +8,12 @@ use crate::element::this_element;
 use crate::exc::dom_err;
 use crate::host::{Rect, ScrollBehavior};
 use crate::obj::ObjData;
-use rsm_css::values::{ContentVisibility, Display, Visibility};
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_css::values::{ContentVisibility, Display, Visibility};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn union(rects: &[Rect]) -> Rect {
     let mut it = rects.iter().filter(|r| r.width != 0.0 || r.height != 0.0);
     let Some(first) = it.next().or(rects.first()) else { return Rect::default() };
@@ -40,7 +40,7 @@ fn make_rect(cx: &Cx, rt: &mut Runtime, class: &str, r: Rect, call: Option<&Call
 }
 /// Interfaz de Geometry Interfaces de un objeto que se clona.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Kind {
     Rect,
     RectReadOnly,
@@ -159,15 +159,15 @@ pub(crate) fn build(cx: &Cx, rt: &mut Runtime, kind: Kind, values: &[f64]) -> Ho
     make_rect(cx, rt, class, Rect { x, y, width, height }, None)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dom_rect(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
     make_rect(cx, rt, "DOMRect", r, None)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dom_rect_read_only(cx: &Cx, rt: &mut Runtime, r: Rect) -> HostResult {
     make_rect(cx, rt, "DOMRectReadOnly", r, None)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn rect_list(cx: &Cx, rt: &mut Runtime, rects: &[Rect]) -> HostResult {
     let c = cx.c().get("DOMRectList");
     cx.new_obj(rt, c, ObjData::Rects(rects.to_vec()))
@@ -228,7 +228,7 @@ fn client_rects(cx: &Cx, n: NodeId) -> Vec<Rect> {
 
 fn metrics(cx: &Cx, n: NodeId) -> crate::host::ScrollMetrics {
     let d = cx.doc();
-    let is_root = d.document_element() == Some(n) || (d.quirks_mode == rsm_dom::QuirksMode::Quirks && crate::document::body_of(&d, d.root()) == Some(n));
+    let is_root = d.document_element() == Some(n) || (d.quirks_mode == sillar_dom::QuirksMode::Quirks && crate::document::body_of(&d, d.root()) == Some(n));
     drop(d);
     cx.with_host(|h, d| h.scroll_metrics(d, if is_root { None } else { Some(n) }))
 }
@@ -370,7 +370,7 @@ fn shown(cx: &Cx, n: NodeId, opacity: bool, visibility: bool) -> bool {
     if matches!(own.layout.display, Display::None | Display::Contents) || (visibility && own.inherited.visibility != Visibility::Visible) {
         return false;
     }
-    let transparent = |st: &rsm_css::ComputedStyle| opacity && st.effects.opacity.0 == 0.0;
+    let transparent = |st: &sillar_css::ComputedStyle| opacity && st.effects.opacity.0 == 0.0;
     if transparent(&own) {
         return false;
     }
@@ -400,7 +400,7 @@ fn offset(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
         }
     }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn offset_mixin(c: Cls) -> Cls {
     c.getter("offsetParent", offset(0))
         .getter("offsetTop", offset(1))

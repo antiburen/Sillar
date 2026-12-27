@@ -1,5 +1,5 @@
 [package]
-name = "rsm-html"
+name = "sillar-html"
 description = "Parser y serializador HTML (WHATWG)"
 version.workspace = true
 edition.workspace = true
@@ -7,15 +7,15 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-encoding.workspace = true
+sillar-dom.workspace = true
+sillar-encoding.workspace = true
 
 [features]
 # Contador de trabajo para las pruebas de coste (`work_taken`); solo lo activan las pruebas.
 contador = []
 
 [dev-dependencies]
-rsm-html = { path = ".", features = ["contador"] }
+sillar-html = { path = ".", features = ["contador"] }
 
 [lints]
 workspace = true

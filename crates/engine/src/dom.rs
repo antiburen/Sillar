@@ -1,7 +1,7 @@
 //! Quien posee el documento.
 //!
 //! El arbol es siempre del motor: del parser mientras se analiza y, con scripts, del propio
-//! [`Dom`] cuando el analisis termina. La ventana de `rsm-webapi`, que es quien lo modifica
+//! [`Dom`] cuando el analisis termina. La ventana de `sillar-webapi`, que es quien lo modifica
 //! con scripts, lo recibe prestado solo mientras corre su codigo ([`Dom::lend`]) y lo
 //! devuelve al volver. Nunca hay dos arboles ni se copia ninguno: se mueve una caja.
 //!
@@ -10,9 +10,9 @@
 //! estilos y le aplica las mutaciones. Ver [`Lent`].
 
 use crate::script::Script;
-use rsm_dom::Document;
-use rsm_html::{Notification, ParseEvent, Parser};
-use rsm_webapi::Tree;
+use sillar_dom::Document;
+use sillar_html::{Notification, ParseEvent, Parser};
+use sillar_webapi::Tree;
 use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -55,7 +55,7 @@ impl Dom {
     }
 
     /// El analizador aun no ha terminado el elemento `n`.
-    pub fn is_open(&self, n: rsm_dom::NodeId) -> bool {
+    pub fn is_open(&self, n: sillar_dom::NodeId) -> bool {
         self.tree.is_open(n)
     }
 
@@ -112,11 +112,11 @@ impl Dom {
         }
     }
     /// Lo que no cabe en el arbol de los elementos de un documento XML.
-    pub fn take_xml_extras(&mut self) -> Vec<rsm_html::XmlExtra> {
+    pub fn take_xml_extras(&mut self) -> Vec<sillar_html::XmlExtra> {
         self.tree.parser().map(|p| p.take_xml_extras()).unwrap_or_default()
     }
     /// Codificacion que decidio el parser, mientras exista.
-    pub fn encoding(&mut self) -> Option<rsm_html::Encoding> {
+    pub fn encoding(&mut self) -> Option<sillar_html::Encoding> {
         self.tree.parser().and_then(|p| p.encoding())
     }
     pub fn finish(&mut self) {
@@ -136,7 +136,7 @@ impl Dom {
             p.set_record_insertions(on);
         }
     }
-    pub fn take_insertions(&mut self) -> Vec<rsm_html::Insertion> {
+    pub fn take_insertions(&mut self) -> Vec<sillar_html::Insertion> {
         self.tree.parser().map(|p| p.take_insertions()).unwrap_or_default()
     }
     pub fn script_finished(&mut self) {

@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 fn page(body: &str) -> Test {
     let mut t = Test::scripted();

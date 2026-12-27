@@ -427,8 +427,8 @@ fn numeros_ida_y_vuelta() {
         }
     }
     for x in vals {
-        let r = rt.call_function(f.get(&rt), rsm_js::Value::UNDEFINED, &[x.into()]).unwrap();
-        assert_eq!(r, rsm_js::Value::TRUE, "{x:e}");
+        let r = rt.call_function(f.get(&rt), sillar_js::Value::UNDEFINED, &[x.into()]).unwrap();
+        assert_eq!(r, sillar_js::Value::TRUE, "{x:e}");
     }
 }
 

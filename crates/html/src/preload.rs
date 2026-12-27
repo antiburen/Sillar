@@ -9,7 +9,7 @@
 //! se equivoca a favor de pedir de menos (`srcset`, `<picture>`, `loading=lazy`, `referrerpolicy` y
 //! modulos no se adelantan).
 
-use rsm_dom::Priority;
+use sillar_dom::Priority;
 use std::borrow::Cow;
 
 /// Bytes de una etiqueta a medias que se guardan entre trozos; mas, y se descarta.

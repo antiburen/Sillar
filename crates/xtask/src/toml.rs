@@ -343,12 +343,12 @@ mod pruebas {
     fn manifiesto_tipico() {
         let t = r#"
 [package]
-name = "rsm-x" # comentario
+name = "sillar-x" # comentario
 version.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-url = { path = "../url", package = "rsm-url" }
+sillar-sys.workspace = true
+sillar-url = { path = "../url", package = "sillar-url" }
 externo = "1.0"
 
 [dependencies.otro]
@@ -362,12 +362,12 @@ members = [
 "#;
         let e = leer(t);
         let nombre = e.iter().find(|e| e.tabla == ["package"] && e.clave == ["name"]).unwrap();
-        assert_eq!(nombre.valor, Valor::Cadena("rsm-x".into()));
+        assert_eq!(nombre.valor, Valor::Cadena("sillar-x".into()));
         assert_eq!(nombre.linea, 3);
-        let sys = e.iter().find(|e| e.clave == ["rsm-sys", "workspace"]).unwrap();
+        let sys = e.iter().find(|e| e.clave == ["sillar-sys", "workspace"]).unwrap();
         assert_eq!(sys.tabla, ["dependencies"]);
         assert_eq!(sys.valor, Valor::Bool(true));
-        let url = e.iter().find(|e| e.clave == ["rsm-url"]).unwrap();
+        let url = e.iter().find(|e| e.clave == ["sillar-url"]).unwrap();
         assert_eq!(url.valor.campo("path").and_then(Valor::cadena), Some("../url"));
         let ext = e.iter().find(|e| e.clave == ["externo"]).unwrap();
         assert_eq!(ext.valor, Valor::Cadena("1.0".into()));

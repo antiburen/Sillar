@@ -1,8 +1,8 @@
 //! Lo que todo mensaje a un renderer pasa antes de salir (que sea valido) y por que camino va.
 
-use rsm_protocol::ToRenderer;
-use rsm_protocol::drag::DragTell;
-use rsm_sys::ipc::{AsyncChannel, IpcError};
+use sillar_protocol::ToRenderer;
+use sillar_protocol::drag::DragTell;
+use sillar_sys::ipc::{AsyncChannel, IpcError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Mensajes pequenos cuyo efecto alguien espera o que nadie volvera a mandar. Sin comodin: un
@@ -156,7 +156,7 @@ fn sendable(m: &ToRenderer, strict: bool) -> bool {
     let Err(e) = m.validate() else { return true };
     assert!(!strict, "mensaje al renderer no valido: {e}");
     let n = REFUSED.fetch_add(1, Ordering::Relaxed) + 1;
-    eprintln!("rsmium: mensaje al renderer descartado por no valido ({n} desde el arranque): {e}");
+    eprintln!("sillar: mensaje al renderer descartado por no valido ({n} desde el arranque): {e}");
     false
 }
 
@@ -184,7 +184,7 @@ pub fn post(chan: &AsyncChannel, m: &ToRenderer) -> Result<(), IpcError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::{Bytes, limits};
+    use sillar_protocol::{Bytes, limits};
 
     /// Un mensaje que el renderer rechazaria no sale, y se cuenta.
     #[test]

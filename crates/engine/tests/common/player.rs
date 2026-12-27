@@ -2,18 +2,18 @@
 //! medios para los `<audio>` y `<video>` de la pagina.
 //!
 //! No inventa nada del medio: duracion, dimensiones y pistas salen de los demultiplexores de
-//! `rsm-media` (`fmp4` para MP4, `webm` para WebM, `mp3` para MPEG audio) sobre los bytes reales del recurso, y con
+//! `sillar-media` (`fmp4` para MP4, `webm` para WebM, `mp3` para MPEG audio) sobre los bytes reales del recurso, y con
 //! Media Source Extensions, de lo que la pagina anadio a su `MediaSource` (las muestras y lo que
 //! quita, tal como llegan al reproductor de verdad). Lo simulado es solo decodificar (todo lo
 //! que hay se da por decodificado al instante) y el reloj, que avanza con el reloj simulado de la
 //! prueba (`Test::now`), asi que el resultado no depende de la maquina. El reproductor real se
 //! prueba en `crates/browser/tests/media.rs` y `gpu.rs`, con sus procesos.
 
-use rsm_engine::MediaUpdate;
-use rsm_engine::host::{MediaCors, MseRequest};
-use rsm_media::element::{Command, Update};
-use rsm_media::shared::{CONTROL_LEN, Control, LocalBytes, SharedBytes};
-use rsm_media::{TICKS, fmp4, webm};
+use sillar_engine::MediaUpdate;
+use sillar_engine::host::{MediaCors, MseRequest};
+use sillar_media::element::{Command, Update};
+use sillar_media::shared::{CONTROL_LEN, Control, LocalBytes, SharedBytes};
+use sillar_media::{TICKS, fmp4, webm};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -66,7 +66,7 @@ struct Meta {
     video: bool,
 }
 
-/// MP4 (su `moov`) o WebM, con los demultiplexores de `rsm-media`. `None`: no se entiende.
+/// MP4 (su `moov`) o WebM, con los demultiplexores de `sillar-media`. `None`: no se entiende.
 #[allow(clippy::ptr_arg)]
 fn probe(bytes: &Vec<u8>) -> Option<Meta> {
     if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
@@ -83,8 +83,8 @@ fn probe(bytes: &Vec<u8>) -> Option<Meta> {
         Ok(Some(fmp4::Item::Init(i))) => i,
         // Ni WebM ni MP4: MPEG audio (MP3), si lo es.
         _ => {
-            let m = rsm_media::mp3::probe(bytes)?;
-            return Some(Meta { duration: rsm_media::to_ticks(m.duration), width: 0, height: 0, audio: true, video: false });
+            let m = sillar_media::mp3::probe(bytes)?;
+            return Some(Meta { duration: sillar_media::to_ticks(m.duration), width: 0, height: 0, audio: true, video: false });
         }
     };
     let video = init.tracks.iter().find_map(|t| match t.codec {
@@ -92,7 +92,7 @@ fn probe(bytes: &Vec<u8>) -> Option<Meta> {
         _ => None,
     });
     let audio = init.tracks.iter().any(|t| !t.codec.is_video());
-    let duration = init.duration.map_or(-1, rsm_media::to_ticks);
+    let duration = init.duration.map_or(-1, sillar_media::to_ticks);
     Some(Meta { duration, width: video.map_or(0, |v| v.0), height: video.map_or(0, |v| v.1), audio, video: video.is_some() })
 }
 
@@ -259,7 +259,7 @@ impl Players {
                             }
                         }
                         MseRequest::Ended(e) => p.ended_stream = e,
-                        MseRequest::Duration(d) => p.duration = if d.is_finite() { rsm_media::to_ticks(d) } else { -1 },
+                        MseRequest::Duration(d) => p.duration = if d.is_finite() { sillar_media::to_ticks(d) } else { -1 },
                         MseRequest::Buffered(_) | MseRequest::Error(..) | MseRequest::Gone => {}
                     }
                 }

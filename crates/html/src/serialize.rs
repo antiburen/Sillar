@@ -1,7 +1,7 @@
 //! Serializacion de fragmentos HTML (13.3): `innerHTML` y `outerHTML`. Iterativa: la
 //! profundidad del arbol no esta limitada si lo modifican scripts.
 
-use rsm_dom::{Document, Namespace, NodeData, NodeId, ShadowMode};
+use sillar_dom::{Document, Namespace, NodeData, NodeId, ShadowMode};
 
 use crate::tags::N;
 

@@ -1,32 +1,32 @@
-# rsm-mediaproc
+# sillar-mediaproc
 
 The browser's media process: it runs the system decoders (Media Foundation) on hostile data
 in an isolated process; it receives the bytes over IPC and returns metadata, NV12 video frames and audio in
-shared memory. Split out of `rsmium` (`src/media/`, docs/CRATE-SPLIT.md); `rsmium` re-exports it
-as `rsmium::media` and starts it from `main_entry`.
+shared memory. Split out of `sillar` (`src/media/`, docs/CRATE-SPLIT.md); `sillar` re-exports it
+as `sillar::media` and starts it from `main_entry`.
 
 It also runs the standalone decoders behind WebCodecs' `VideoDecoder` (H.264 only, `src/codec.rs`): the browser sends
 compressed chunks already split, and each picture comes back in an NV12 slot of shared memory that the browser creates.
 Each decoder has its own thread and stops only itself while it has no free slot.
 
 ## Allowed dependencies
-`rsm-sys`, `rsm-media`, `rsm-protocol`. It must not reach, even indirectly, the network, the broker, the profile,
-the renderer, the engine, the web API or JavaScript (`prohibido rsm-mediaproc` in `pruebas/capas.txt`).
+`sillar-sys`, `sillar-media`, `sillar-protocol`. It must not reach, even indirectly, the network, the broker, the profile,
+the renderer, the engine, the web API or JavaScript (`prohibido sillar-mediaproc` in `pruebas/capas.txt`).
 
 ## Public interface
-`media` (used by `rsmium`): `child_entry`, the startup contract (`ARG_*`, `ENV_*`, `channel_limits`) and `Shm`.
+`media` (used by `sillar`): `child_entry`, the startup contract (`ARG_*`, `ENV_*`, `channel_limits`) and `Shm`.
 
 ## Security invariants
-- It runs with the renderer sandbox plus the bare minimum Media Foundation needs (`rsm_sys::sandbox::media_config`);
+- It runs with the renderer sandbox plus the bare minimum Media Foundation needs (`sillar_sys::sandbox::media_config`);
   it knows no URLs, cookies or page. If a malicious file brings it down, the page just gets an error.
 - Bytes go through a bounded cache; messages from the browser are validated.
 - Standalone decoders are bounded: 32 per process, 16 MiB per chunk, 64 MiB of chunks waiting, 2 to 4 slots of at
   most 7680x4320 pixels, and the same 10 s watchdog as the players.
 
 ## How to test
-Through `rsmium`: `cargo test -p rsmium --test media` (and `hevc`, `processes`); the `wpt-engine` suite
+Through `sillar`: `cargo test -p sillar --test media` (and `hevc`, `processes`); the `wpt-engine` suite
 (`media-elements`, `media-source`). The standalone decoders, with the real system decoder and hand-written H.264
-streams: `cargo test -p rsm-mediaproc codec`.
+streams: `cargo test -p sillar-mediaproc codec`.
 
 ## Key files
 `src/codec.rs`, `src/media/mod.rs`, `src/media/player.rs`, `src/media/mse.rs`, `src/media/remote.rs`, `src/media/cache.rs`.

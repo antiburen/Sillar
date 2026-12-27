@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 const PAGE_1: &str = r##"<!DOCTYPE html><body style="margin:0;font:20px/20px monospace"><div id=d>hello <b>world</b></div><div id=h></div><table id=t></table><template id=tp></template><p id=p>abc def, ghi. Jkl
 mno</p><style id=st>.z{}</style>"##;

@@ -8,12 +8,12 @@ use crate::color::{ColorSpace, to_rgba};
 use crate::frame::{Data, Frame, Init, Pixels};
 use crate::layout::Rect;
 use crate::memory::{Account, MAX_BUFFER};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::Bitmap;
-use rsm_webapi_core::canvas::{Source, image_source};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::Bitmap;
+use sillar_webapi_core::canvas::{Source, image_source};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
 use std::sync::Arc;
 
 /// `new VideoFrame(image, init)`.
@@ -79,11 +79,11 @@ fn tainted(cx: &Cx, rt: &mut Runtime) -> Value {
 
 /// La imagen de `v` si es un `VideoFrame`, para quien dibuja una fuente de imagen: la de su
 /// rectangulo visible, girada y del tamano de presentacion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn image_of(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Option<Source>> {
     let Some(f) = crate::peek::<Frame>(cx, rt, v) else { return Ok(None) };
     let Some(px) = f.pixels.clone() else {
-        return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The image source is detached or closed.", rsm_webapi_core::canvas::failed(what))));
+        return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The image source is detached or closed.", sillar_webapi_core::canvas::failed(what))));
     };
     if let Some(map) = &f.drawn {
         return Ok(Some(Source::Image(map.clone(), true)));
@@ -97,7 +97,7 @@ pub fn image_of(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Option<S
             let area = u64::from(f.visible.w) * u64::from(f.visible.h) * 4;
             let built = (size.max(area) <= MAX_BUFFER as u64).then(|| render(&f, &px)).flatten();
             let Some(map) = built else {
-                return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The VideoFrame is too large to draw.", rsm_webapi_core::canvas::failed(what))));
+                return Err(dom_err(cx, rt, "InvalidStateError", &format!("{}The VideoFrame is too large to draw.", sillar_webapi_core::canvas::failed(what))));
             };
             Account::of(cx).hold(cx, rt, &map.data)?;
             map

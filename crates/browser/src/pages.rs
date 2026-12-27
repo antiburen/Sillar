@@ -11,7 +11,7 @@ use crate::dates::{date_label, local_civil, local_day};
 use crate::profile::{self, SEARCH_ENGINES};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
-use rsm_gfx::{Color, Rect};
+use sillar_gfx::{Color, Rect};
 
 mod passwords;
 
@@ -136,7 +136,7 @@ impl Pg<'_, '_, '_> {
 }
 
 fn host_of(u: &str) -> String {
-    rsm_url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| u.to_string())
+    sillar_url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| u.to_string())
 }
 
 /// Dibuja la pagina interna o de error de la pestana activa en `c`.
@@ -643,7 +643,7 @@ pub fn paint_site_info(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: 
     let scripts = tab.url().filter(|u| matches!(u.scheme(), "http" | "https") && !host.is_empty()).map(|u| sh.procs.scripts.allows_in(u, w.incognito));
     let third_party = tab.url().filter(|u| matches!(u.scheme(), "http" | "https") && !host.is_empty()).map(|u| {
         let jar = sh.ctx(w.incognito).client.cookies();
-        (!jar.blocks_third_party() || jar.third_party_allowed(&rsm_url::Site::from_url(u)), jar.blocks_third_party())
+        (!jar.blocks_third_party() || jar.third_party_allowed(&sillar_url::Site::from_url(u)), jar.blocks_third_party())
     });
     // La regla que rige para las cookies y datos del sitio, y si sin ella se borran al cerrar.
     let rule = third_party.map(|_| {
@@ -652,7 +652,7 @@ pub fn paint_site_info(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: 
     });
     let h = if third_party.is_some() { 64.0 } else { 0.0 }
         + match rule {
-            Some((Some(rsm_net::cookies::SiteRule::Block), _)) => 82.0,
+            Some((Some(sillar_net::cookies::SiteRule::Block), _)) => 82.0,
             Some(_) => 62.0,
             None => 0.0,
         }
@@ -759,7 +759,7 @@ pub fn paint_site_info(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: 
 pub fn third_party_state(w: &BrowserWindow, sh: &Shared) -> Option<bool> {
     let tab = w.tab();
     let u = tab.url().filter(|u| matches!(u.scheme(), "http" | "https") && matches!(tab.view, View::Web))?;
-    let site = rsm_url::Site::from_url(u);
+    let site = sillar_url::Site::from_url(u);
     let jar = sh.ctx(w.incognito).client.cookies();
     if jar.third_party_allowed(&site) { Some(true) } else { (!jar.blocked_third_parties(&site).is_empty()).then_some(false) }
 }

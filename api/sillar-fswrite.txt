@@ -1,0 +1,34 @@
+# Interfaz publica de sillar-fswrite (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Desk:: fn clean(&mut self)
+Desk:: fn commit(&mut self, places: &Places, owner: Owner, writer: u64) -> Answer
+Desk:: fn create(&mut self, places: &Places, at: &Where, name: &str, directory: bool, private: bool) -> Answer
+Desk:: fn discard(&mut self, owner: Owner, writer: u64) -> Answer
+Desk:: fn drop_owner(&mut self, gone: Owner)
+Desk:: fn remove(&mut self, places: &Places, at: &Where, name: &str, recursive: bool) -> Answer
+Desk:: fn save(&mut self, places: &Places, chosen: &Path, private: bool) -> Result<PathBuf, Refusal>
+Desk:: fn truncate(&mut self, owner: Owner, writer: u64, size: u64) -> Answer
+Desk:: fn write(&mut self, owner: Owner, writer: u64, offset: u64, data: &[u8]) -> Answer
+Desk:: fn writer(&mut self, places: &Places, owner: Owner, at: &Where, keep: bool, private: bool, done: Reply)
+Temp:: fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError>
+Temp:: fn file(&mut self) -> Result<&mut File, FsError>
+Temp:: fn put(self, target: &Path) -> Result<(), FsError>
+Where.path: Vec<String>
+Where.root: Arc<PathBuf>
+Where:: fn resolve(&self, places: &Places, directory: bool) -> Result<PathBuf, WalkError>
+Writer:: fn run(&mut self, journal: Option<&Path>, job: impl FnOnce(&mut Desk) + Send + 'static) -> bool
+fn name_of(path: &Path) -> String
+fn walk_error(e: WalkError) -> FsError
+impl Default for Caps
+impl Desk
+impl Drop for Temp
+impl Temp
+impl Where
+impl Writer
+struct Caps
+struct Desk
+struct Temp
+struct Where
+struct Writer(Option<Sender<Job>>)
+type Answer = Result<FsAnswer, FsError>
+type Owner = (PageId, DocumentId)
+type Reply = Box<dyn FnOnce(Answer) + Send>

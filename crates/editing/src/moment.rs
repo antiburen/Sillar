@@ -1,8 +1,8 @@
 //! Campos de fecha y hora (`date`, `month`, `week`, `time` y `datetime-local`): las partes que
 //! el usuario edita una a una y el valor que dan. Los valores, sus limites y como los escribe
-//! cada idioma son de [`rsm_formvalue`]. Se maqueta y se comporta como en Chrome.
+//! cada idioma son de [`sillar_formvalue`]. Se maqueta y se comporta como en Chrome.
 
-pub use rsm_formvalue::{Kind, Limits, MomentType, Part, Piece, Style};
+pub use sillar_formvalue::{Kind, Limits, MomentType, Part, Piece, Style};
 
 /// Si un campo de este tipo lleva segundos: los pide `step`, o los trae el valor.
 pub fn wants_seconds(step: Option<&str>, value: &str) -> bool {
@@ -50,7 +50,7 @@ impl Moment {
         }
         self.empty();
         self.synced = Some(value.to_string());
-        if rsm_formvalue::sanitize(ty, value).is_some() {
+        if sillar_formvalue::sanitize(ty, value).is_some() {
             self.read(ty, style.twelve, value);
         }
     }
@@ -67,24 +67,24 @@ impl Moment {
             MomentType::Time => (None, Some(value)),
             MomentType::DateTime => value.split_once(['T', ' ']).map_or((None, None), |(d, t)| (Some(d), Some(t))),
             MomentType::Month => {
-                if let Some((y, m)) = rsm_formvalue::read_month(value) {
+                if let Some((y, m)) = sillar_formvalue::read_month(value) {
                     (self.values[Part::Year as usize], self.values[Part::Month as usize]) = (Some(y), Some(m));
                 }
                 (None, None)
             }
             MomentType::Week => {
-                if let Some((y, w)) = rsm_formvalue::read_week(value) {
+                if let Some((y, w)) = sillar_formvalue::read_week(value) {
                     (self.values[Part::Year as usize], self.values[Part::Week as usize]) = (Some(y), Some(w));
                 }
                 (None, None)
             }
         };
-        if let Some((y, m, d)) = date.and_then(rsm_formvalue::read_date) {
+        if let Some((y, m, d)) = date.and_then(sillar_formvalue::read_date) {
             self.set(Part::Year, Some(y));
             self.set(Part::Month, Some(m));
             self.set(Part::Day, Some(d));
         }
-        if let Some(t) = time.and_then(rsm_formvalue::read_time) {
+        if let Some(t) = time.and_then(sillar_formvalue::read_time) {
             self.set(Part::Minute, Some(t.minute));
             self.set(Part::Second, t.second);
             self.fraction = t.fraction.to_string();
@@ -131,7 +131,7 @@ impl Moment {
             MomentType::Week => format!("{:04}-W{:02}", year()?, self.get(Part::Week)?),
         };
         // Un 31 de febrero o una semana 53 que el año no tiene no dan valor.
-        rsm_formvalue::sanitize(ty, &value).map(|_| value)
+        sillar_formvalue::sanitize(ty, &value).map(|_| value)
     }
 
     /// Hay partes escritas pero no dan un valor (`validity.badInput`).
@@ -169,7 +169,7 @@ impl Moment {
     /// Los limites de una parte.
     fn range(style: &Style, part: Part) -> (u32, u32) {
         match part {
-            Part::Year => (1, rsm_formvalue::MAX_YEAR),
+            Part::Year => (1, sillar_formvalue::MAX_YEAR),
             Part::Month => (1, 12),
             Part::Week => (1, 53),
             Part::Day => (1, 31),
@@ -298,9 +298,9 @@ impl Arrows {
     /// coinciden en todo lo que va delante de ella.
     fn range(&self, style: &Style, part: Part) -> (u32, u32) {
         let whole = Moment::range(style, part);
-        let rsm_formvalue::Kind::Moment(ty) = self.limits.kind else { return whole };
+        let sillar_formvalue::Kind::Moment(ty) = self.limits.kind else { return whole };
         let read = |x: Option<f64>| {
-            let value = rsm_formvalue::format(ty, x?)?;
+            let value = sillar_formvalue::format(ty, x?)?;
             let mut m = Moment::default();
             m.read(ty, style.twelve, &value);
             Some(m)

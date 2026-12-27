@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-codecs"
+name = "sillar-webapi-codecs"
 description = "WebCodecs para scripts: VideoFrame, AudioData, los trozos codificados, VideoColorSpace"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js.workspace = true
-rsm-webapi-core.workspace = true
+sillar-js.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

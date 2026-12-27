@@ -11,8 +11,8 @@
 use super::sha2::HashKind;
 use crate::der::{self, Reader};
 use crate::pkix::{self, OID_EC, OID_P256, OID_P384, OID_RSA};
-use rsm_sys::crypto::HashAlg;
-use rsm_sys::crypto::keys::{self as sys, Curve, RsaPublic, RsaSignPad};
+use sillar_sys::crypto::HashAlg;
+use sillar_sys::crypto::keys::{self as sys, Curve, RsaPublic, RsaSignPad};
 
 /// Menor y mayor modulo RSA que se acepta, en bits.
 pub const MIN_RSA_BITS: usize = 1024;

@@ -3,7 +3,7 @@
 
 use crate::headers::Headers;
 use crate::time;
-use rsm_idb::erase::Erase;
+use sillar_idb::erase::Erase;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -334,7 +334,7 @@ impl HttpCache {
     }
 
     fn file_name(key: &str) -> Option<String> {
-        rsm_sys::crypto::sha256(key.as_bytes()).ok().map(|h| hex(&h))
+        sillar_sys::crypto::sha256(key.as_bytes()).ok().map(|h| hex(&h))
     }
 
     pub fn lookup(&self, key: &str) -> Option<Arc<CachedResponse>> {
@@ -569,10 +569,10 @@ impl HttpCache {
 
     /// `Clear-Site-Data: "cache"`: las entradas de `origin` en la particion `partition`, con y sin
     /// credenciales.
-    pub(crate) fn clear_origin(&self, partition: &str, origin: &rsm_url::Origin) {
+    pub(crate) fn clear_origin(&self, partition: &str, origin: &sillar_url::Origin) {
         self.clear_where(false, |key, _| {
             let Some((part, url)) = key.split_once(' ') else { return false };
-            part.strip_prefix('-').unwrap_or(part) == partition && rsm_url::Url::parse(url).is_ok_and(|u| u.origin() == *origin)
+            part.strip_prefix('-').unwrap_or(part) == partition && sillar_url::Url::parse(url).is_ok_and(|u| u.origin() == *origin)
         });
     }
 
@@ -622,7 +622,7 @@ impl HttpCache {
 
 /// Version 3: el espacio de direcciones y el numero de la respuesta van en lineas fijas, antes de
 /// `Vary` y las cabeceras. Las entradas de versiones anteriores no se leen (se descartan).
-const DISK_MAGIC: &[u8] = b"RSMC3\n";
+const DISK_MAGIC: &[u8] = b"SILC3\n";
 /// Cabeceras y valores de `Vary` que puede tener una entrada; si dice mas, se descarta.
 const MAX_ENTRY_HEADERS: usize = 1024;
 const MAX_ENTRY_VARY: usize = 64;
@@ -793,7 +793,7 @@ mod tests {
     /// `Clear-Site-Data: "cache"`: las entradas del origen en esa particion, en memoria y en disco.
     #[test]
     fn clearing_an_origin_stays_in_its_partition() {
-        let dir = std::env::temp_dir().join(format!("rsm-cache-csd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-cache-csd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let keys = [
@@ -802,7 +802,7 @@ mod tests {
             cache_key("https://a.com", "https://b.a.com/x", true),
             cache_key("https://c.com", "https://a.com/x", true),
         ];
-        let origin = rsm_url::Url::parse("https://a.com/").unwrap().origin();
+        let origin = sillar_url::Url::parse("https://a.com/").unwrap().origin();
         for from_disk in [false, true] {
             let c = HttpCache::new(1 << 20, 1 << 20, Some(dir.clone()));
             for k in &keys {
@@ -827,7 +827,7 @@ mod tests {
             assert_eq!(back.address_space, s);
         }
         let mut old = encode_entry("k", &resp(h(&[]), b"x"));
-        old[..DISK_MAGIC.len()].copy_from_slice(b"RSMC1\n");
+        old[..DISK_MAGIC.len()].copy_from_slice(b"SILC1\n");
         assert!(decode_entry(&old).is_none());
     }
 
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn memory_budget_and_disk_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("rsm-net-cache-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-net-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let c = HttpCache::new(20_000, 40_000, Some(dir.clone()));
@@ -941,7 +941,7 @@ mod tests {
 
     #[test]
     fn clear_by_time_and_site() {
-        let dir = std::env::temp_dir().join(format!("rsm-net-cache-clear-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-net-cache-clear-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let c = HttpCache::new(1 << 20, 1 << 20, Some(dir.clone()));
@@ -984,7 +984,7 @@ mod tests {
     /// Una cache con una entrada en disco, y su archivo.
     #[cfg(windows)]
     fn saved(name: &str) -> (std::path::PathBuf, std::path::PathBuf, &'static str) {
-        let dir = std::env::temp_dir().join(format!("rsm-net-cache-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-net-cache-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let key = "https://a.com https://a.com/x";
@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn corrupt_disk_entries_are_dropped() {
-        assert!(decode_entry(b"RSMC1\n\xff\xff\xff\xff\xff\xff\xff\xff").is_none());
+        assert!(decode_entry(b"SILC1\n\xff\xff\xff\xff\xff\xff\xff\xff").is_none());
         assert!(decode_entry(b"garbage").is_none());
         let r = resp(h(&[("a", "b")]), b"body");
         let enc = encode_entry("p https://a.com/", &r);

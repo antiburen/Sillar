@@ -4,9 +4,9 @@
 pub mod coord_hub;
 pub mod threads;
 
-use rsm_dom::{Document, NodeId};
-use rsm_webapi::*;
-use rsm_webapi_host::canvas_api::CanvasWork;
+use sillar_dom::{Document, NodeId};
+use sillar_webapi::*;
+use sillar_webapi_host::canvas_api::CanvasWork;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -29,7 +29,7 @@ pub struct Shared {
     /// `getComputedStyle` da los estilos de la cascada (hoja del agente, `<style>` y atributos),
     /// sin layout: el motor y las hojas con las que se hizo.
     pub styles: Cell<bool>,
-    pub style_engine: RefCell<Option<(String, rsm_css::StyleEngine)>>,
+    pub style_engine: RefCell<Option<(String, sillar_css::StyleEngine)>>,
     /// El cupo de envios de `MediaSource` de esta ventana (con el reloj de la prueba) y lo que
     /// mando a su reproductor.
     pub media_budget: Arc<Mutex<Option<SendBudget>>>,
@@ -101,9 +101,9 @@ pub struct Shared {
     /// de permisos de camara y microfono (`None`: no la sabe).
     pub capture: std::cell::Cell<bool>,
     pub capture_streams: std::cell::Cell<bool>,
-    pub capture_ops: RefCell<Vec<rsm_webapi::capture::CaptureOp>>,
+    pub capture_ops: RefCell<Vec<sillar_webapi::capture::CaptureOp>>,
     pub capture_allowed: std::cell::Cell<Option<bool>>,
-    pub credentials: RefCell<Vec<rsm_webapi::credentials::CredentialsOp>>,
+    pub credentials: RefCell<Vec<sillar_webapi::credentials::CredentialsOp>>,
     /// El integrador da acceso a los dispositivos; lo pedido queda aqui.
     pub devices: std::cell::Cell<bool>,
     /// La politica de permisos quita los mandos.
@@ -112,7 +112,7 @@ pub struct Shared {
     pub sensors_blocked: std::cell::Cell<bool>,
     /// La politica de permisos no incluye `screen-wake-lock`.
     pub wake_lock_blocked: std::cell::Cell<bool>,
-    pub device_ops: RefCell<Vec<rsm_webapi::devices::DeviceOp>>,
+    pub device_ops: RefCell<Vec<sillar_webapi::devices::DeviceOp>>,
     /// Error de todos los elementos multimedia (`MediaError`): codigo y mensaje.
     pub media_error: RefCell<Option<(u8, String)>>,
     /// Los `srcObject` que se han puesto: elemento y numero del handle.
@@ -146,7 +146,7 @@ pub struct Shared {
     pub file_system: Cell<bool>,
     /// El integrador guarda archivos del origen.
     pub private_files: Cell<bool>,
-    pub fs_calls: RefCell<Vec<rsm_webapi::fsaccess::FsCall>>,
+    pub fs_calls: RefCell<Vec<sillar_webapi::fsaccess::FsCall>>,
 }
 
 /// Contesta las peticiones del portapapeles hasta que no quede ninguna.
@@ -206,7 +206,7 @@ pub fn fake_digest(data: &[u8]) -> Vec<u8> {
 }
 
 /// WebGL sobre WARP en el propio proceso de pruebas.
-pub struct WarpGl(Option<rsm_webgl_gpu::Executor>);
+pub struct WarpGl(Option<sillar_webgl_gpu::Executor>);
 
 impl WebGlBackend for WarpGl {
     fn submit(&mut self, cmds: &[u8]) -> bool {
@@ -221,15 +221,15 @@ impl WebGlBackend for WarpGl {
         Some(GlPixels { width: r.width, height: r.height, format: gl_format(r.storage), data: r.data })
     }
     fn reset(&mut self) -> bool {
-        self.0 = rsm_webgl_gpu::Executor::new(rsm_sys_gpu::gl::Driver::Warp).ok();
+        self.0 = sillar_webgl_gpu::Executor::new(sillar_sys_gpu::gl::Driver::Warp).ok();
         self.0.is_some()
     }
 }
 
-fn gl_format(s: rsm_webgl::gl::formats::Storage) -> GlPixelFormat {
+fn gl_format(s: sillar_webgl::gl::formats::Storage) -> GlPixelFormat {
     match s {
-        rsm_webgl::gl::formats::Storage::Rgba32F => GlPixelFormat::Rgba32F,
-        rsm_webgl::gl::formats::Storage::Rgba16F => GlPixelFormat::Rgba16F,
+        sillar_webgl::gl::formats::Storage::Rgba32F => GlPixelFormat::Rgba32F,
+        sillar_webgl::gl::formats::Storage::Rgba16F => GlPixelFormat::Rgba16F,
         _ => GlPixelFormat::Rgba8,
     }
 }
@@ -274,7 +274,7 @@ impl Host for TestHost {
             return None;
         }
         // Por mensajes, como con el proceso de GPU, con su servidor en el propio proceso.
-        let mut server = rsm_webgl_gpu::Server::new(rsm_sys_gpu::gl::Driver::Warp);
+        let mut server = sillar_webgl_gpu::Server::new(sillar_sys_gpu::gl::Driver::Warp);
         let s = self.0.clone();
         Some(Box::new(RemoteGl::new(Box::new(move |m| (!s.gl_dead.get()).then(|| server.handle(m))))))
     }
@@ -340,8 +340,8 @@ impl Host for TestHost {
         doc: &Document,
         target: NodeId,
         _root: Option<NodeId>,
-        margin: rsm_webapi::RootMargin,
-        _scroll: rsm_webapi::RootMargin,
+        margin: sillar_webapi::RootMargin,
+        _scroll: sillar_webapi::RootMargin,
     ) -> Option<Intersection> {
         let b = self.client_rects(doc, target).first().copied()?;
         let margin = margin.resolve(1280.0, 720.0);
@@ -357,7 +357,7 @@ impl Host for TestHost {
     fn media_matches(&mut self, query: &str) -> bool {
         self.0.media.borrow().iter().any(|m| m == query)
     }
-    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>> {
+    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>> {
         if !self.0.styles.get() || pseudo.is_some() {
             return None;
         }
@@ -365,11 +365,11 @@ impl Host for TestHost {
         let sheets: String = elements.map(|n| doc.text_content(n) + "\n").collect();
         let mut kept = self.0.style_engine.borrow_mut();
         if kept.as_ref().is_none_or(|k| k.0 != sheets) {
-            let mut engine = rsm_css::StyleEngine::new(rsm_css::Device::default());
-            engine.add_sheet(Rc::new(rsm_css::StyleSheet::parse(&sheets, Default::default())), rsm_css::Origin::Author);
+            let mut engine = sillar_css::StyleEngine::new(sillar_css::Device::default());
+            engine.add_sheet(Rc::new(sillar_css::StyleSheet::parse(&sheets, Default::default())), sillar_css::Origin::Author);
             *kept = Some((sheets, engine));
         }
-        kept.as_mut()?.1.computed_style(doc, &rsm_css::NoState, node, None)
+        kept.as_mut()?.1.computed_style(doc, &sillar_css::NoState, node, None)
     }
     fn fetch(&mut self, request: FetchRequest) -> Option<RequestId> {
         let id = self.0.next_id.get() + 1;
@@ -402,10 +402,10 @@ impl Host for TestHost {
     fn navigate(&mut self, request: NavigationRequest) {
         self.0.navigations.borrow_mut().push(request);
     }
-    fn navigate_window(&mut self, _target: rsm_webapi::WindowRef, url: &str, _replace: bool, _user_gesture: bool) {
+    fn navigate_window(&mut self, _target: sillar_webapi::WindowRef, url: &str, _replace: bool, _user_gesture: bool) {
         self.0.window_navigations.borrow_mut().push(url.to_string());
     }
-    fn post_message(&mut self, _: rsm_webapi::WindowRef, _: &str, data: Vec<u8>, _: Vec<(u64, u64)>) {
+    fn post_message(&mut self, _: sillar_webapi::WindowRef, _: &str, data: Vec<u8>, _: Vec<(u64, u64)>) {
         self.0.posted.borrow_mut().push(data);
     }
 
@@ -569,7 +569,7 @@ impl Host for TestHost {
     fn private_files(&mut self) -> bool {
         self.0.private_files.get()
     }
-    fn fs_call(&mut self, call: rsm_webapi::fsaccess::FsCall) -> Option<u32> {
+    fn fs_call(&mut self, call: sillar_webapi::fsaccess::FsCall) -> Option<u32> {
         let mut calls = self.0.fs_calls.borrow_mut();
         calls.push(call);
         Some(calls.len() as u32)
@@ -583,26 +583,26 @@ impl Host for TestHost {
     fn capture_streams(&mut self) -> bool {
         self.0.capture_streams.get()
     }
-    fn capture_send(&mut self, op: rsm_webapi::capture::CaptureOp) {
+    fn capture_send(&mut self, op: sillar_webapi::capture::CaptureOp) {
         self.0.capture_ops.borrow_mut().push(op);
     }
     fn permission_allowed(&mut self, what: Permission) -> Option<bool> {
         matches!(what, Permission::Camera | Permission::Microphone).then(|| self.0.capture_allowed.get()).flatten()
     }
-    fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp) {
+    fn credentials_send(&mut self, op: sillar_webapi::credentials::CredentialsOp) {
         self.0.credentials.borrow_mut().push(op);
     }
-    fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool {
+    fn device_allowed(&mut self, what: sillar_webapi::devices::Policy) -> bool {
         match what {
-            rsm_webapi::devices::Policy::Gamepad => !self.0.gamepads_blocked.get(),
-            rsm_webapi::devices::Policy::ScreenWakeLock => !self.0.wake_lock_blocked.get(),
+            sillar_webapi::devices::Policy::Gamepad => !self.0.gamepads_blocked.get(),
+            sillar_webapi::devices::Policy::ScreenWakeLock => !self.0.wake_lock_blocked.get(),
             _ => !self.0.sensors_blocked.get(),
         }
     }
     fn devices(&mut self) -> bool {
         self.0.devices.get()
     }
-    fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp) {
+    fn device_send(&mut self, op: sillar_webapi::devices::DeviceOp) {
         self.0.device_ops.borrow_mut().push(op);
     }
     fn coord_send(&mut self, ctx: u32, op: CoordOp) {
@@ -625,7 +625,7 @@ pub struct TestThreads {
 #[derive(Default)]
 pub struct OriginFile {
     pub data: Vec<u8>,
-    posted: Vec<(rsm_webapi::fsaccess::FsCall, rsm_webapi::fsaccess::Posted)>,
+    posted: Vec<(sillar_webapi::fsaccess::FsCall, sillar_webapi::fsaccess::Posted)>,
     /// Lo mandado sin esperar.
     pub posts: usize,
 }
@@ -634,8 +634,8 @@ pub const FULL: u8 = 0xFE;
 pub const BROKEN: u8 = 0xFD;
 
 impl OriginFile {
-    fn apply(&mut self, call: &rsm_webapi::fsaccess::FsCall) -> rsm_webapi::fsaccess::FsAnswer {
-        use rsm_webapi::fsaccess::{FsAnswer, FsCall, FsError};
+    fn apply(&mut self, call: &sillar_webapi::fsaccess::FsCall) -> sillar_webapi::fsaccess::FsAnswer {
+        use sillar_webapi::fsaccess::{FsAnswer, FsCall, FsError};
         match call {
             FsCall::AccessOpen { .. } => FsAnswer::Access { handle: 1, size: self.data.len() as u64 },
             FsCall::AccessRead { offset, len, .. } => {
@@ -671,18 +671,18 @@ impl ThreadServices for TestThreads {
     fn private_files(&self) -> bool {
         self.origin_file.lock().unwrap().is_some()
     }
-    fn fs_call_now(&self, call: rsm_webapi::fsaccess::FsCall, _: &dyn Fn() -> bool) -> Option<rsm_webapi::fsaccess::FsAnswer> {
+    fn fs_call_now(&self, call: sillar_webapi::fsaccess::FsCall, _: &dyn Fn() -> bool) -> Option<sillar_webapi::fsaccess::FsAnswer> {
         let posted = std::mem::take(&mut self.origin_file.lock().unwrap().as_mut()?.posted);
         for (earlier, done) in posted {
             let answer = self.origin_file.lock().unwrap().as_mut()?.apply(&earlier);
             done(match answer {
-                rsm_webapi::fsaccess::FsAnswer::Failed(why) => Some(why),
+                sillar_webapi::fsaccess::FsAnswer::Failed(why) => Some(why),
                 _ => None,
             });
         }
         Some(self.origin_file.lock().unwrap().as_mut()?.apply(&call))
     }
-    fn fs_post(&self, call: rsm_webapi::fsaccess::FsCall, done: rsm_webapi::fsaccess::Posted) -> Result<(), rsm_webapi::fsaccess::FsCall> {
+    fn fs_post(&self, call: sillar_webapi::fsaccess::FsCall, done: sillar_webapi::fsaccess::Posted) -> Result<(), sillar_webapi::fsaccess::FsCall> {
         match self.origin_file.lock().unwrap().as_mut() {
             Some(f) => {
                 f.posts += 1;
@@ -754,15 +754,15 @@ pub fn window_with_shared(html: &str, mut opts: WindowOptions, shared: Rc<Shared
     }
     // Como en el renderer: el presupuesto de cada tarea cuenta CPU del hilo (regla 9), no lo que
     // la prueba pasa sin turno con el equipo cargado.
-    opts.budget_clock.get_or_insert(|| rsm_sys::process::current_thread_cpu_time().ok());
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    opts.budget_clock.get_or_insert(|| sillar_sys::process::current_thread_cpu_time().ok());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str(html);
     parser.finish();
     let mut w = Window::with_parser(Box::new(TestHost(shared.clone())), opts, parser).expect("ventana");
     loop {
         let ev = w.parser().expect("parser").run();
         match ev {
-            rsm_html::ParseEvent::Script(n) => {
+            sillar_html::ParseEvent::Script(n) => {
                 let out = w.parser_script(n);
                 if out == ScriptOutcome::Blocking {
                     // Sin red en estas pruebas: se da por fallido.
@@ -771,7 +771,7 @@ pub fn window_with_shared(html: &str, mut opts: WindowOptions, shared: Rc<Shared
                 }
                 w.parser().expect("parser").script_finished();
             }
-            rsm_html::ParseEvent::Done => break,
+            sillar_html::ParseEvent::Done => break,
             _ => {}
         }
     }

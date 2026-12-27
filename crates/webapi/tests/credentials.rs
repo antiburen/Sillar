@@ -1,12 +1,12 @@
 //! Claves de acceso desde los scripts, con el navegador de mentira: lo que sale de la ventana y
-//! lo que se le contesta a mano. Las comprobaciones del navegador se prueban en `rsm-host` y el
+//! lo que se le contesta a mano. Las comprobaciones del navegador se prueban en `sillar-host` y el
 //! recorrido entero en `crates/browser/tests/passkeys.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::credentials::*;
-use rsm_webapi::*;
+use sillar_webapi::credentials::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 

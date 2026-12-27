@@ -1,8 +1,8 @@
 //! Cifrado de documentos de prueba con el manejador estandar (lado del escritor, ISO 32000-2
 //! 7.6.4), sobre las mismas primitivas de CNG. Solo para generar PDF cifrados en las pruebas.
 
-use rsm_sys::crypto::keys::{aes_cbc_encrypt, aes_cbc_raw, rc4_legacy_pdf};
-use rsm_sys::crypto::{HashAlg, Hasher, hash};
+use sillar_sys::crypto::keys::{aes_cbc_encrypt, aes_cbc_raw, rc4_legacy_pdf};
+use sillar_sys::crypto::{HashAlg, Hasher, hash};
 
 pub const PAD: [u8; 32] = [
     0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C,

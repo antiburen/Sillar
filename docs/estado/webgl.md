@@ -3,9 +3,9 @@ WebGL 1 completo en API (`WebGLRenderingContext`, objetos, `getParameter`, error
 contexto) con `ANGLE_instanced_arrays`, `OES_vertex_array_object`, `OES_standard_derivatives`, `OES_element_index_uint`,
 `OES_texture_float`/`_half_float` (+`_linear`), `WEBGL_depth_texture`, `EXT_texture_filter_anisotropic`, `EXT_blend_minmax`,
 `EXT_shader_texture_lod`, `EXT_frag_depth`, `WEBGL_draw_buffers`, `WEBGL_color_buffer_float`, `EXT_color_buffer_half_float` y
-`WEBGL_lose_context`. El renderer valida cada llamada con el estado de GL de `rsm-webgl` y solo envía las válidas; el
+`WEBGL_lose_context`. El renderer valida cada llamada con el estado de GL de `sillar-webgl` y solo envía las válidas; el
 proceso de GPU las decodifica y vuelve a aplicar con el mismo estado (cualquier discrepancia pierde el contexto) y las
-ejecuta en Direct3D 11 (`rsm-webgl-gpu`). Los sombreadores se analizan y validan con un compilador propio (reglas del
+ejecuta en Direct3D 11 (`sillar-webgl-gpu`). Los sombreadores se analizan y validan con un compilador propio (reglas del
 Apéndice A, identificadores reservados, longitud de tokens, anidamiento, recursión) y se traducen a HLSL de modelo 5.
 
 - `drawingBufferColorSpace` y `unpackColorSpace` (`srgb` o `display-p3`): lo dibujado en Display P3 se convierte a sRGB al
@@ -29,8 +29,8 @@ Apéndice A, identificadores reservados, longitud de tokens, anidamiento, recurs
   las 64 medias de color a 1 nivel como mucho.
 
 WebGL 2 (`WebGL2RenderingContext`, `crates/webapi/src/webgl/v2.rs`): toda la API de `WebGL2RenderingContextBase`
-sobre el mismo estado compartido (`rsm-webgl`: `gl/state2.rs`, `gl/cmd2.rs`, `gl/formats2.rs`) y el ejecutor de
-Direct3D (`rsm-webgl-gpu`, `exec/v2.rs`): GLSL ES 3.00 a HLSL, formatos internos con tamaño (enteros incluidos),
+sobre el mismo estado compartido (`sillar-webgl`: `gl/state2.rs`, `gl/cmd2.rs`, `gl/formats2.rs`) y el ejecutor de
+Direct3D (`sillar-webgl-gpu`, `exec/v2.rs`): GLSL ES 3.00 a HLSL, formatos internos con tamaño (enteros incluidos),
 texturas 3D y matrices, `texStorage*`, desempaquetado con `UNPACK_ROW_LENGTH`/`IMAGE_HEIGHT`/`SKIP_*`, muestreadores
 y de comparación, bloques de uniformes, `copyBufferSubData` y `getBufferSubData`, atributos enteros, instancias,
 `drawBuffers`, `clearBuffer*`, `blitFramebuffer`, multimuestreo en renderbuffers, framebuffers de lectura y dibujo,
@@ -39,7 +39,7 @@ y de comparación, bloques de uniformes, `copyBufferSubData` y `getBufferSubData
 contra Chrome queda con las 64 medias a 1 nivel. Suites de Khronos por el motor (`crates/engine/tests/webgl_cts.rs`: lienzo 2D, imágenes, vídeo e `ImageBitmap` de
 verdad, ejecutor WARP): WebGL 1, 98,5 % de 73 961 comprobaciones y 635 de 734 archivos sin fallos; WebGL 2, 97,9 % de
 275 040 comprobaciones y 896 de 1 175 archivos sin fallos (`transform_feedback` al 100 %). three.js contra Chrome, en
-WebGL 1 y 2: ninguna de las 64 celdas difiere en más de 6 (máxima 1). Por el arnés de `rsm-webapi` (sin lienzo 2D ni imágenes,
+WebGL 1 y 2: ninguna de las 64 celdas difiere en más de 6 (máxima 1). Por el arnés de `sillar-webapi` (sin lienzo 2D ni imágenes,
 así que no ejecuta esas pruebas) daban 98,9 % y 74,8 %. Lo que más resta ahora en WebGL 2: subidas desde `ImageBitmap`
 y vídeo (unas 500 pruebas de `textures`), WebGL en `OffscreenCanvas` (las 68 de `webgl_canvas` se cortaban al crearlo; ya existe). Mínimos de las dos en
 `pruebas/minimos.txt` (`cargo x suites`, carpeta en `WEBGL_CTS_DIR`).

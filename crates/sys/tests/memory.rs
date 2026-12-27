@@ -1,7 +1,7 @@
 //! `Region`: lo que no cabe en lo reservado no cambia nada, y lo que deja de verse vuelve a cero.
 #![forbid(unsafe_code)]
 
-use rsm_sys::memory::Region;
+use sillar_sys::memory::Region;
 
 #[test]
 fn a_region_keeps_its_bytes_and_zeroes_what_it_drops() {

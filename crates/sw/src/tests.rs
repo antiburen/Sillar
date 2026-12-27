@@ -2,9 +2,9 @@ use crate::answer::{Answer, Kind, Verdict, judge};
 use crate::credits::{Credits, MINIMUM, PER_READER, PER_RESPONSE};
 use crate::op;
 use crate::registry::*;
-use rsm_idb::Client;
-use rsm_idb::tlv::Item;
-use rsm_url::Url;
+use sillar_idb::Client;
+use sillar_idb::tlv::Item;
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

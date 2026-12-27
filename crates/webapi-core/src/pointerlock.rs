@@ -1,9 +1,9 @@
 //! Estado del bloqueo del puntero (Pointer Lock). El comportamiento esta en
-//! `rsm-webapi-fullscreen`, al que el nucleo llama por `areas`.
+//! `sillar-webapi-fullscreen`, al que el nucleo llama por `areas`.
 
 use crate::cx::Cx;
-use rsm_dom::NodeId;
-use rsm_js::Rooted;
+use sillar_dom::NodeId;
+use sillar_js::Rooted;
 
 /// Ranura con el elemento que ha pedido la captura del puntero (`setPointerCapture`).
 pub const CAPTURE_PENDING: &str = "pointerPending";

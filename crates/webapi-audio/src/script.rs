@@ -9,8 +9,8 @@ use crate::audio::{Prim, State, state_of, with};
 use crate::bind::list_from;
 use crate::cx::Cx;
 use crate::live::Waker;
-use rsm_js::{Runtime, Value};
-use rsm_webaudio::{QUANTUM, ScriptBlock};
+use sillar_js::{Runtime, Value};
+use sillar_webaudio::{QUANTUM, ScriptBlock};
 use std::cell::RefCell;
 
 /// El contexto `id` tiene bloques que nadie esta entregando.
@@ -19,13 +19,13 @@ fn due(st: &State) -> impl Iterator<Item = u32> + '_ {
 }
 
 /// Hay bloques de `ScriptProcessor` por entregar.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn ready(cx: &Cx) -> bool {
     state_of(cx).is_some_and(|st| due(&st.borrow()).next().is_some())
 }
 
 /// Encola la tarea que los entrega.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn pump(cx: &Cx, rt: &mut Runtime) -> bool {
     let Some(st) = state_of(cx) else { return false };
     let ids: Vec<u32> = due(&st.borrow()).collect();
@@ -114,7 +114,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
             Box::new(|cx, rt, c, st| {
                 // Los canales (`Float32Array`) escritos para el bloque mas antiguo de `nodo`.
                 let node = c.arg(1).as_number().unwrap_or(-1.0) as u32;
-                let chans = list_from(cx, rt, c.arg(2), rsm_webaudio::MAX_CHANNELS as usize)?;
+                let chans = list_from(cx, rt, c.arg(2), sillar_webaudio::MAX_CHANNELS as usize)?;
                 let data: Vec<Vec<f32>> = chans
                     .iter()
                     .filter_map(|&v| (rt.typed_array_type(v) == Some("Float32Array")).then(|| rt.buffer_bytes(v)).flatten())

@@ -48,7 +48,7 @@ jobs:
         run: |
           git fetch -q --depth 1 origin "$BASE"
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
-          (cd "$RUNNER_TEMP/base" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-base" cargo build --quiet --package rsm-xtask)
+          (cd "$RUNNER_TEMP/base" && CARGO_TARGET_DIR="$RUNNER_TEMP/target-base" cargo build --quiet --package sillar-xtask)
           "$RUNNER_TEMP/target-base/debug/xtask.exe" comprobar
       # En un PR: humo y los crates afectados por el diff con la base (exacto respecto al grafo de crates; un
       # cambio fuera de los crates prueba todo). En cada envio a main: todo. Cada noche: el nocturno.

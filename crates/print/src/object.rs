@@ -47,7 +47,7 @@ impl<W: Write> Pdf<W> {
 
     /// Un stream comprimido, con `entries` de mas en su diccionario.
     pub fn stream(&mut self, id: u32, entries: &str, data: &[u8]) -> Result<(), Error> {
-        let packed = rsm_codec::deflate::zlib_compress(data);
+        let packed = sillar_codec::deflate::zlib_compress(data);
         self.packed(id, &format!("{entries} /Filter /FlateDecode"), &packed)
     }
 

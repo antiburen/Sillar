@@ -1,9 +1,9 @@
 //! Estado de WebGL 2: validacion de las ordenes nuevas y su codificacion.
 #![forbid(unsafe_code)]
 
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::consts2::*;
-use rsm_webgl::gl::{Attrs, Cmd, Cmd2, GlError, State, decode_all};
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::consts2::*;
+use sillar_webgl::gl::{Attrs, Cmd, Cmd2, GlError, State, decode_all};
 
 fn v2() -> State {
     let mut s = State::new();
@@ -425,7 +425,7 @@ fn copy_tex_image_formats_and_blit_rules() {
 
 #[test]
 fn attachment_parameters_v2() {
-    use rsm_webgl::gl::AttParam;
+    use sillar_webgl::gl::AttParam;
     let mut s = v2();
     // Lienzo: `BACK` si, `COLOR_ATTACHMENT0` no.
     assert_eq!(s.attachment_parameter(FRAMEBUFFER, BACK, FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE), Ok(AttParam::Num(FRAMEBUFFER_DEFAULT as f64)));

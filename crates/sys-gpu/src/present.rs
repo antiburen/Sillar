@@ -5,11 +5,11 @@
 #![allow(non_snake_case, clippy::upper_case_acronyms)]
 
 use super::d3d::{DXGI_FORMAT_B8G8R8A8_UNORM, Device, IID_ID3D11TEXTURE2D, IID_IDXGIDEVICE, IID_IDXGIFACTORY2, Texture};
-use rsm_sys::window::Window;
-use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check};
-use rsm_sys_ffi::com_call;
-use rsm_sys_ffi::dll_api;
-use rsm_sys_ffi::w32::{HANDLE, HRESULT, HWND};
+use sillar_sys::window::Window;
+use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::dll_api;
+use sillar_sys_ffi::w32::{HANDLE, HRESULT, HWND};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;

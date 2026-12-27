@@ -1,7 +1,7 @@
 //! El hilo que escribe un flujo en su anillo de memoria compartida.
 
-use rsm_media::shared::SharedBytes;
-use rsm_sys::ipc::SharedMemory;
+use sillar_media::shared::SharedBytes;
+use sillar_sys::ipc::SharedMemory;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -49,7 +49,7 @@ impl Writer {
     pub fn spawn(body: impl FnOnce(&AtomicBool) + Send + 'static) -> std::io::Result<Writer> {
         let stop = Arc::new(AtomicBool::new(false));
         let seen = stop.clone();
-        let thread = std::thread::Builder::new().name("rsm-captura-flujo".into()).stack_size(256 << 10).spawn(move || body(&seen))?;
+        let thread = std::thread::Builder::new().name("sillar-captura-flujo".into()).stack_size(256 << 10).spawn(move || body(&seen))?;
         Ok(Writer { stop, thread: Some(thread) })
     }
 }

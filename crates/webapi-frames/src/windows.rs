@@ -6,11 +6,11 @@
 //! documento del agente de este: entonces es su ventana de verdad.
 
 use crate::with;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_host::host::{ConsoleLevel, PopupFeatures, WindowOp, WindowRef, WindowState};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_host::host::{ConsoleLevel, PopupFeatures, WindowOp, WindowRef, WindowState};
 use std::rc::Rc;
 
 /// Ventanas abiertas por un documento que se recuerdan por nombre, y cerradas que se anotan.
@@ -61,7 +61,7 @@ pub(crate) fn block_popups(cx: &Cx) {
 /// todos los de su familia. Sus claves de ventanas emergentes son las que conoce el navegador.
 fn owner(cx: &Cx) -> Rc<Cx> {
     let mut top = cx.self_rc();
-    while let Some((p, _)) = rsm_webapi_core::blank::up(&top) {
+    while let Some((p, _)) = sillar_webapi_core::blank::up(&top) {
         top = p;
     }
     top
@@ -74,7 +74,7 @@ fn popups_allowed(cx: &Cx) -> bool {
         if with(&c, |s| s.windows.popups_blocked) {
             return false;
         }
-        at = rsm_webapi_core::blank::up(&c).map(|p| p.0);
+        at = sillar_webapi_core::blank::up(&c).map(|p| p.0);
     }
     true
 }
@@ -104,7 +104,7 @@ fn mark_closed(cx: &Cx, r: WindowRef) {
 }
 
 /// Lo que dice el navegador de esta ventana o de una que conoce.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn state(cx: &Cx, s: WindowState) {
     match s {
         WindowState::Context { opener, script_opened, name, popups_blocked, unblocked } => {
@@ -172,15 +172,15 @@ fn set_address(cx: &Cx, r: WindowRef, url: &str) {
 
 /// La direccion de la ventana `r` para este documento: la que dio el navegador, si ademas es
 /// de su origen.
-pub(crate) fn address(cx: &Cx, r: &WindowRef) -> Option<rsm_url::Url> {
+pub(crate) fn address(cx: &Cx, r: &WindowRef) -> Option<sillar_url::Url> {
     let url = with(cx, |s| s.windows.addresses.iter().find(|x| x.0 == *r).map(|x| x.1.clone()))?;
-    let url = rsm_url::Url::parse(&url).ok()?;
+    let url = sillar_url::Url::parse(&url).ok()?;
     let mine = cx.page.borrow().origin();
     // La de un `about:blank` no dice su origen: el navegador solo la da a quien es del mismo.
     (!mine.is_opaque() && (url.scheme() == "about" || url.origin().same_origin(&mine))).then_some(url)
 }
 
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn opener(cx: &Cx, rt: &mut Runtime) -> HostResult {
     if !with(cx, |s| s.windows.opener) {
         return Ok(Value::NULL);
@@ -189,12 +189,12 @@ pub fn opener(cx: &Cx, rt: &mut Runtime) -> HostResult {
 }
 
 /// `window.opener = v`: `null` la desliga de quien la abrio; otro valor solo tapa la propiedad.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn set_opener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let v = call.arg(0);
     if v == Value::NULL {
         if with(cx, |s| std::mem::take(&mut s.windows.opener)) {
-            match rsm_webapi_core::page::stand_in(cx) {
+            match sillar_webapi_core::page::stand_in(cx) {
                 Some((key, opener)) => opener.host().window_op(WindowOp::DisownPopup(key)),
                 None => cx.host().window_op(WindowOp::Disown),
             }
@@ -216,18 +216,18 @@ pub(crate) fn opener_of(cx: &Cx, rt: &mut Runtime, r: &WindowRef) -> HostResult 
     Ok(if mine { rt.window_object() } else { Value::NULL })
 }
 
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn closing(cx: &Cx) -> bool {
     // La de un documento retirado, o de un marco quitado, tambien esta cerrada.
-    rsm_webapi_core::blank::is_discarded(cx) || with(cx, |s| s.windows.closing)
+    sillar_webapi_core::blank::is_discarded(cx) || with(cx, |s| s.windows.closing)
 }
 
 /// `window.close()`: solo la ventana superior que abrio un script. Si lo pide otro documento
 /// del agente (`foreign`: la pagina de esta ventana y quien llama), el navegador mira ademas si
 /// este puede cerrarla (su `sandbox`), y `closed` no cambia hasta que la cierre.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn close(cx: &Cx, foreign: Option<(u32, Rc<Cx>)>) {
-    if let Some((key, opener)) = rsm_webapi_core::page::stand_in(cx) {
+    if let Some((key, opener)) = sillar_webapi_core::page::stand_in(cx) {
         with(cx, |s| s.windows.closing = true);
         close_remote(&opener, &WindowRef::Popup(key));
         return;
@@ -256,7 +256,7 @@ pub fn close(cx: &Cx, foreign: Option<(u32, Rc<Cx>)>) {
 /// Un documento aislado no navega otra ventana que no sea la suya de arriba (las que abre no
 /// comparten su agente), y lo sabe en el acto, como en Chrome: `cx` es la ventana, la de la pagina
 /// `mine`, y `from`, quien lo pide desde otro documento del agente.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn may_navigate(cx: &Cx, rt: &mut Runtime, from: &Cx, mine: u32) -> Res<()> {
     let refused = {
         let page = from.page.borrow();
@@ -271,10 +271,10 @@ pub fn may_navigate(cx: &Cx, rt: &mut Runtime, from: &Cx, mine: u32) -> Res<()> 
 
 /// `window.focus()`: el teclado deja sus marcos, y la ventana pide el foco. Si lo pide quien la
 /// abrio desde su agente, lo pide el, como siempre.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn focus(cx: &Cx, rt: &mut Runtime, foreign: Option<(u32, Rc<Cx>)>) -> Res<()> {
     crate::focus::take(cx, rt)?;
-    if let Some((key, opener)) = rsm_webapi_core::page::stand_in(cx) {
+    if let Some((key, opener)) = sillar_webapi_core::page::stand_in(cx) {
         opener.host().window_op(WindowOp::Focus(WindowRef::Popup(key)));
         return Ok(());
     }
@@ -362,7 +362,7 @@ fn parse_features(features: &str) -> (bool, bool, Option<PopupFeatures>) {
 }
 
 /// `window.open`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     // Como Chrome: un documento que se esta yendo (`beforeunload`, `pagehide`, `unload`) no
     // abre nada.
@@ -374,7 +374,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let features = opt_str(cx, rt, call.arg(2))?.unwrap_or_default();
     let resolved = match url.as_str() {
         "" => None,
-        u => match rsm_webapi_core::page::resolve(cx, u) {
+        u => match sillar_webapi_core::page::resolve(cx, u) {
             Some(r) => Some(r),
             None => {
                 return Err(dom_err(cx, rt, "SyntaxError", &format!("Unable to open a window with invalid URL '{u}'.")));
@@ -393,7 +393,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     };
     if let Some(w) = existing {
         if let Some(u) = resolved {
-            rsm_webapi_core::window_api::navigate_to(cx, rt, u, false, &target)?;
+            sillar_webapi_core::window_api::navigate_to(cx, rt, u, false, &target)?;
         }
         return Ok(w);
     }
@@ -421,11 +421,11 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     });
     // El navegador no deja mas a la vez: se sabe en el acto, en vez de dar una ventana que nunca
     // cargaria nada.
-    if known.is_none() && !noopener && with(&owner, |s| s.windows.live.len()) >= rsm_webapi_host::host::MAX_POPUPS {
+    if known.is_none() && !noopener && with(&owner, |s| s.windows.live.len()) >= sillar_webapi_host::host::MAX_POPUPS {
         cx.console(ConsoleLevel::Warn, "window.open: too many windows opened by this one are still open");
         return Ok(Value::NULL);
     }
-    let gesture = with(&owner, |s| s.windows.unblocked) || rsm_webapi_core::page::transient_activation(cx);
+    let gesture = with(&owner, |s| s.windows.unblocked) || sillar_webapi_core::page::transient_activation(cx);
     let key = known.unwrap_or_else(|| {
         with(&owner, |s| {
             s.windows.next_key = s.windows.next_key.wrapping_add(1);
@@ -443,7 +443,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         if !gesture {
             return Ok(Value::NULL);
         }
-        rsm_webapi_core::page::consume_activation(cx);
+        sillar_webapi_core::page::consume_activation(cx);
     }
     if noopener {
         return Ok(Value::NULL);

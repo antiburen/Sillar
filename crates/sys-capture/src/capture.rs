@@ -4,9 +4,9 @@
 //! Las camaras salen de `MFEnumDeviceSources` sin activar sus fuentes; el audio, de los extremos
 //! activos de WASAPI.
 
-use rsm_sys::media::start_media_foundation;
-use rsm_sys_ffi::com::{self, ComPtr, GUID, PROPVARIANT, guid, hr_check};
-use rsm_sys_ffi::{com_call, dll_api};
+use sillar_sys::media::start_media_foundation;
+use sillar_sys_ffi::com::{self, ComPtr, GUID, PROPVARIANT, guid, hr_check};
+use sillar_sys_ffi::{com_call, dll_api};
 use std::ffi::c_void;
 use std::io;
 use std::sync::OnceLock;

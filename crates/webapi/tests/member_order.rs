@@ -7,7 +7,7 @@ mod common;
 
 use common::threads::*;
 use common::*;
-use rsm_webapi_core::idl_order::find;
+use sillar_webapi_core::idl_order::find;
 use std::collections::HashMap;
 
 /// Una linea por objeto: que interfaz, donde, y cada clave con su grupo.
@@ -91,7 +91,7 @@ fn check(dump: &str) -> Vec<String> {
 
 #[test]
 fn cada_interfaz_tiene_sus_miembros_en_orden() {
-    let mut language = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut language = sillar_js::Runtime::new(sillar_js::Limits::default());
     let names = language.eval("Object.getOwnPropertyNames(globalThis).join()", "names.js").expect("nombres del lenguaje");
     let names = language.value_to_string(names).expect("texto");
     let code = format!("({})(new Set('{names}'.split(',')))", DUMP.trim());

@@ -1,11 +1,11 @@
 //! Tiempos, sincronia y valores de las animaciones, sobre documentos pequenos.
 #![forbid(unsafe_code)]
 
-use rsm_dom::{Document, NodeId};
-use rsm_smil::{Timeline, Wake, is_animator, limits};
+use sillar_dom::{Document, NodeId};
+use sillar_smil::{Timeline, Wake, is_animator, limits};
 
 fn load(body: &str) -> (Document, Vec<NodeId>) {
-    let doc = rsm_html::parse_document(&format!("<!DOCTYPE html><svg>{body}</svg>"), rsm_html::ParserOptions::default());
+    let doc = sillar_html::parse_document(&format!("<!DOCTYPE html><svg>{body}</svg>"), sillar_html::ParserOptions::default());
     let found = doc.descendants(doc.root()).filter(|&n| doc.element(n).is_some_and(|e| is_animator(&e.name.as_str()))).collect();
     (doc, found)
 }

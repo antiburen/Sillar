@@ -13,9 +13,9 @@ use crate::events::Tgt;
 use crate::exc::dom_err;
 use crate::host::{Destination, FetchRequest, MediaAction, Priority, RequestId, ResponseHead};
 use crate::obj::ObjData;
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_media::vtt;
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_media::vtt;
 use std::rc::Rc;
 
 /// Pistas anadidas por script a un elemento, como mucho.
@@ -260,7 +260,7 @@ fn announce(cx: &Cx, rt: &mut Runtime, media: NodeId, v: Value, t: u64) -> Res<(
 }
 
 /// Un script metio el `<track>` `el` en `parent` o lo saco de el.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn track_moved(cx: &Cx, rt: &mut Runtime, el: NodeId, parent: NodeId) -> Res<()> {
     if !media_element(&cx.doc(), parent) {
         return Ok(());
@@ -488,7 +488,7 @@ fn time(cx: &Cx, rt: &mut Runtime, v: Value, end: bool, what: &str) -> Res<f64> 
 
 /// `position` y `line` aceptan un numero o `auto`.
 fn auto_or(cx: &Cx, rt: &mut Runtime, v: Value, name: &str) -> Res<Option<f64>> {
-    if rt.type_of(v) == rsm_js::ValueType::Number {
+    if rt.type_of(v) == sillar_js::ValueType::Number {
         let x = to_num(cx, rt, v)?;
         if x.is_finite() {
             return Ok(Some(x));
@@ -554,7 +554,7 @@ fn append_nodes(cx: &Cx, rt: &mut Runtime, parent: NodeId, nodes: &[vtt::Node]) 
                     vtt::Tag::Voice => ("span", Some("title")),
                     vtt::Tag::Lang => ("span", Some("lang")),
                 };
-                let n = domcore::create_element(cx, rt, rsm_dom::Namespace::Html, name)?;
+                let n = domcore::create_element(cx, rt, sillar_dom::Namespace::Html, name)?;
                 if let Some(a) = attr {
                     domcore::set_attribute(cx, rt, n, None, None, a, annotation)?;
                 }
@@ -650,7 +650,7 @@ fn finish(cx: &Cx, rt: &mut Runtime, tv: Value, t: u64, bytes: Option<&[u8]>) ->
 }
 
 /// Cabecera de una respuesta: devuelve si la peticion era de una pista.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     match cx.page.borrow_mut().media.track_fetches.get_mut(&id) {
         Some(f) => {
@@ -661,7 +661,7 @@ pub fn fetch_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_data(cx: &Cx, id: RequestId, bytes: &[u8]) -> bool {
     match cx.page.borrow_mut().media.track_fetches.get_mut(&id) {
         Some(f) => {
@@ -676,7 +676,7 @@ pub fn fetch_data(cx: &Cx, id: RequestId, bytes: &[u8]) -> bool {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_done(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<bool> {
     let Some(f) = cx.page.borrow_mut().media.track_fetches.remove(&id) else { return Ok(false) };
     let tv = f.track.get(rt);
@@ -712,7 +712,7 @@ fn name_of(cx: &Cx, t: u64, el: Option<NodeId>) -> String {
 
 /// El usuario eligio en los controles de `media` la pista de subtitulos `index` (la cuenta de
 /// [`CueState::choices`]), o ninguna: la elegida se ensena y las que se ensenaban se apagan.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn choose(cx: &Cx, rt: &mut Runtime, media: NodeId, index: Option<usize>) -> Res<()> {
     let list = text_tracks(cx, rt, media)?;
     let ld = this::<ListData>(cx, rt, list)?;
@@ -957,7 +957,7 @@ fn listed_value(cx: &Cx, rt: &mut Runtime, list: u64, cue: u64) -> HostResult {
 }
 
 /// `HTMLTrackElement`: su pista y su estado de carga.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn track_element(c: Cls) -> Cls {
     c.getter("track", |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
@@ -975,7 +975,7 @@ pub fn track_element(c: Cls) -> Cls {
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     rt.eval_internal(
         "(() => { const v = Array.prototype.values; for (const C of [TextTrackList, TextTrackCueList]) Object.defineProperty(C.prototype, Symbol.iterator, { value: v, writable: true, configurable: true }); })()",
-        "rsm:pistas",
+        "sillar:pistas",
     )
     .map_err(|e| cx.jerr(e))?;
     Ok(())

@@ -1,6 +1,6 @@
 //! Los bytes de una memoria propia: un `Vec<u8>` corriente o una [`Region`], que crece sin moverse.
 
-use rsm_sys::memory::Region;
+use sillar_sys::memory::Region;
 use std::ops::{Deref, DerefMut};
 
 /// Un bloque de bytes que puede crecer. Se lee y escribe como `[u8]`.
@@ -17,7 +17,7 @@ impl LinearBytes {
     }
 
     /// `len` bytes a cero en una region que puede llegar hasta `max` sin moverse (hasta
-    /// [`rsm_sys::memory::MAX_REGION`]). Si no se puede reservar, van al monton. `None` si no hay memoria.
+    /// [`sillar_sys::memory::MAX_REGION`]). Si no se puede reservar, van al monton. `None` si no hay memoria.
     pub fn reserve(len: usize, max: usize) -> Option<LinearBytes> {
         if let Some(r) = Region::new(len, max) {
             return Some(LinearBytes(Back::Region(r)));

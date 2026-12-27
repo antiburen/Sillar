@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{FetchRequest, RequestId, ResponseHead, Window, WindowOptions};
+use sillar_webapi::{FetchRequest, RequestId, ResponseHead, Window, WindowOptions};
 
 fn respond(w: &mut Window, id: RequestId, body: &[u8]) {
     let head = ResponseHead {

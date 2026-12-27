@@ -1,8 +1,8 @@
-//! Utilidades: conversion de colores, y las URL `data:` de `rsm-url`.
+//! Utilidades: conversion de colores, y las URL `data:` de `sillar-url`.
 
-pub(crate) use rsm_url::data::data_url;
+pub(crate) use sillar_url::data::data_url;
 
-// Recortes y espacios de texto, en `rsm-editing` (los usa la edicion de formularios).
-pub(crate) use rsm_editing::util::{collapse, trim, truncate};
+// Recortes y espacios de texto, en `sillar-editing` (los usa la edicion de formularios).
+pub(crate) use sillar_editing::util::{collapse, trim, truncate};
 
-pub(crate) use rsm_engine_paint::color;
+pub(crate) use sillar_engine_paint::color;

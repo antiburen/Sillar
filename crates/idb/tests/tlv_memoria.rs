@@ -3,7 +3,7 @@
 //! propio binario de pruebas, porque mide la memoria del proceso.
 #![forbid(unsafe_code)]
 
-use rsm_idb::tlv::{Item, Stream};
+use sillar_idb::tlv::{Item, Stream};
 
 fn lista_de_nulls(n: usize) -> Vec<u8> {
     let mut b = vec![8u8];
@@ -20,10 +20,10 @@ fn lista_enorme_con_pico_de_memoria_acotado() {
     let mut framed = Vec::with_capacity(data.len() + 4);
     framed.extend_from_slice(&(data.len() as u32).to_le_bytes());
     framed.extend_from_slice(&data);
-    let before = rsm_sys::process::current_memory_usage().unwrap().peak_working_set;
+    let before = sillar_sys::process::current_memory_usage().unwrap().peak_working_set;
     assert!(Item::decode(&data).is_none());
     assert!(Stream::default().push(&framed).is_err());
-    let after = rsm_sys::process::current_memory_usage().unwrap().peak_working_set;
+    let after = sillar_sys::process::current_memory_usage().unwrap().peak_working_set;
     // Lo que crea la lectura esta acotado por `MAX_DECODED` (64 MiB) y algo de holgura; sin el
     // arreglo pasaba de 1 GiB.
     let grown = after.saturating_sub(before);

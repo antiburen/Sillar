@@ -4,7 +4,7 @@ use super::playable;
 use crate::host::{ContextMedia, Host, MediaMenuAction};
 use crate::mediaui::has_controls;
 use crate::page::Doc;
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
 impl Doc {
     /// Lo que el menu ofrece de `n`, si es un medio; lo recuerda para [`Doc::media_menu`].

@@ -7,10 +7,10 @@ pub mod fake;
 #[cfg(test)]
 mod tests;
 
-use rsm_protocol::devices::DeviceEvent;
-use rsm_protocol::{DocumentId, PageId};
-use rsm_sys::sensors::Subscription;
-pub use rsm_sys::sensors::{Kind, Reading, Sensors};
+use sillar_protocol::devices::DeviceEvent;
+use sillar_protocol::{DocumentId, PageId};
+use sillar_sys::sensors::Subscription;
+pub use sillar_sys::sensors::{Kind, Reading, Sensors};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
@@ -176,7 +176,7 @@ impl Sensing {
 fn start(sensors: Arc<dyn Sensors>, report: Arc<dyn Fn(u8, u64, Said) + Send + Sync>) -> Sender<Command> {
     let (send, commands) = channel::<Command>();
     // Sin hilo no hay lecturas.
-    let _ = std::thread::Builder::new().name("rsm-sensores".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("sillar-sensores".into()).spawn(move || {
         let mut open: [Option<Box<dyn Subscription>>; 4] = Default::default();
         for (index, generation, interval) in commands {
             open[index] = None;

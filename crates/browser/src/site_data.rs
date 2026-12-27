@@ -3,18 +3,18 @@
 
 use crate::app::App;
 use crate::host::storage_access as sa;
-use rsm_net::cookies::SiteRule;
-use rsm_url::Site;
+use sillar_net::cookies::SiteRule;
+use sillar_url::Site;
 
 impl App {
     /// `Clear-Site-Data`: lo que no tiene el anfitrion, que es lo de las pestanas. El
     /// `sessionStorage` de las que no tienen pagina y, con `"cache"`, las paginas guardadas para
     /// volver atras o las respuestas guardadas para repetirlas del origen, si es del sitio de
     /// arriba: las paginas con marcos no se guardan, asi que las demas son de su propia particion.
-    pub(crate) fn site_data_cleared(&mut self, incognito: bool, clear: &rsm_net::DataClear) {
+    pub(crate) fn site_data_cleared(&mut self, incognito: bool, clear: &sillar_net::DataClear) {
         let origin = clear.origin.serialize();
         let own = Site::from_origin(&clear.origin) == clear.top;
-        let session = rsm_host::site_data::session_area(clear);
+        let session = sillar_host::site_data::session_area(clear);
         let mut gone = Vec::new();
         for tab in self.tabs_of(incognito) {
             if clear.storage && tab.page.is_none() {
@@ -36,9 +36,9 @@ impl App {
         }
         if clear.cache
             && own
-            && let Some(host) = rsm_url::Url::parse(&origin).ok().as_ref().and_then(|u| u.host_str())
+            && let Some(host) = sillar_url::Url::parse(&origin).ok().as_ref().and_then(|u| u.host_str())
         {
-            self.drop_saved_of(incognito, &rsm_net::ClearFilter::site(host));
+            self.drop_saved_of(incognito, &sillar_net::ClearFilter::site(host));
         }
     }
 
@@ -67,7 +67,7 @@ impl App {
     pub(crate) fn toggle_site_rule(&mut self, w: usize, rule: SiteRule) {
         let incognito = self.windows[w].incognito;
         let url = self.windows[w].tab().url().filter(|u| matches!(u.scheme(), "http" | "https"));
-        if let Some(host) = url.and_then(|u| u.host_str().and_then(rsm_net::cookies::rule_host)) {
+        if let Some(host) = url.and_then(|u| u.host_str().and_then(sillar_net::cookies::rule_host)) {
             let own = self.s.ctx(incognito).client.cookies().site_rules().into_iter().find(|r| r.0 == host).map(|r| r.1);
             self.set_site_rule(incognito, &host, (own != Some(rule)).then_some(rule));
         }

@@ -7,15 +7,15 @@ use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::host::{StorageError, StorageKind};
 use crate::obj::ObjData;
-use rsm_js::{HostResult, Runtime, Value};
-use rsm_url::{Url, UrlSearchParams};
-use rsm_webapi_host::files::BlobBytes;
+use sillar_js::{HostResult, Runtime, Value};
+use sillar_url::{Url, UrlSearchParams};
+use sillar_webapi_host::files::BlobBytes;
 use std::sync::Arc;
 
 // ---- Blob y File ----
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct BlobData {
     pub bytes: BlobBytes,
     pub ty: String,
@@ -32,7 +32,7 @@ impl BlobData {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn blob_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<BlobData> {
     let cx = &*crate::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
@@ -41,7 +41,7 @@ pub fn blob_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<BlobData> {
         _ => None,
     }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn new_blob(cx: &Cx, rt: &mut Runtime, b: BlobData) -> HostResult {
     hold_blob(cx, rt, &b.bytes)?;
     let class = if b.file.is_some() { "File" } else { "Blob" };
@@ -50,7 +50,7 @@ pub fn new_blob(cx: &Cx, rt: &mut Runtime, b: BlobData) -> HostResult {
 }
 
 /// En un worker cuentan en su fondo, los tenga quien los tenga (un `blob:` los sujeta sin el objeto).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hold_blob(cx: &Cx, rt: &mut Runtime, bytes: &BlobBytes) -> Res<()> {
     // Lo que esta en disco no ocupa memoria.
     let size = bytes.resident();
@@ -76,7 +76,7 @@ pub fn reject_shared(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<()>
 }
 
 /// Promesa ya resuelta (o rechazada).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn resolved(cx: &Cx, rt: &mut Runtime, r: Res<Value>) -> HostResult {
     let p = rt.create_promise();
     match r {
@@ -97,7 +97,7 @@ pub fn not_readable(cx: &Cx, rt: &mut Runtime) -> Value {
 }
 
 /// Una promesa con lo que `make` saca de `bytes` cuando se hayan leido.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn read_promise(cx: &Cx, rt: &mut Runtime, bytes: BlobBytes, make: impl FnOnce(&Cx, &mut Runtime, &[u8]) -> Res<Value> + 'static) -> HostResult {
     let p = rt.create_promise();
     let promise = rt.root(p);
@@ -122,7 +122,7 @@ pub fn read_promise(cx: &Cx, rt: &mut Runtime, bytes: BlobBytes, make: impl FnOn
 }
 
 /// Pone `bytes` en el flujo `s` y lo cierra, cuando se hayan leido.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fill_stream(cx: &Cx, rt: &mut Runtime, s: Value, bytes: BlobBytes) -> Res<()> {
     let stream = rt.root(s);
     crate::files::read(
@@ -148,21 +148,21 @@ pub fn fill_stream(cx: &Cx, rt: &mut Runtime, s: Value, bytes: BlobBytes) -> Res
 }
 
 /// `Uint8Array` con una copia de los bytes.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn uint8(cx: &Cx, rt: &mut Runtime, bytes: &[u8]) -> HostResult {
     let b = rt.array_buffer(bytes).map_err(|e| cx.jerr(e))?;
     let f = cx.misc(rt, "u8");
     call(cx, rt, f, Value::UNDEFINED, &[b])
 }
 /// Texto UTF-8 (con sustitucion y sin BOM inicial).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn utf8_decode(b: &[u8]) -> String {
     let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
     String::from_utf8_lossy(b).into_owned()
 }
 
 // ---- Flujos ----
-// Los pone rsm-webapi-streams; aqui, los que alimenta el anfitrion (cuerpos).
+// Los pone sillar-webapi-streams; aqui, los que alimenta el anfitrion (cuerpos).
 
 /// Llama a un enganche del area, que se carga si aun no lo estaba. El cuerpo leido sin mirar
 /// `body` (`fetch().text()`) no pasa por aqui.
@@ -177,32 +177,32 @@ pub fn stream_hook(cx: &Cx, rt: &mut Runtime, name: &str, args: &[Value]) -> Hos
     call(cx, rt, f, Value::UNDEFINED, args)
 }
 /// Crea un `ReadableStream` de bytes alimentado desde Rust: devuelve el flujo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn host_stream(cx: &Cx, rt: &mut Runtime) -> HostResult {
     stream_hook(cx, rt, "hostStream", &[])
 }
 /// El cuerpo de ese flujo aun llega de la peticion `id`: lo que salga hacia quien lee y el que se
 /// cancele se cuentan a la red (`net.rs` pone `netTaken` y `netCancelled`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn host_paced(cx: &Cx, rt: &mut Runtime, s: Value, id: Value) -> Res<()> {
     let (taken, cancelled) = (cx.misc(rt, "netTaken"), cx.misc(rt, "netCancelled"));
     stream_hook(cx, rt, "hostPaced", &[s, id, taken, cancelled]).map(|_| ())
 }
 /// Encola un trozo en el flujo; si la pagina ya lo cancelo, se pierde.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn stream_enqueue(cx: &Cx, rt: &mut Runtime, s: Value, chunk: Value) -> Res<()> {
     stream_hook(cx, rt, "hostEnqueue", &[s, chunk]).map(|_| ())
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn stream_close(cx: &Cx, rt: &mut Runtime, s: Value) -> Res<()> {
     stream_hook(cx, rt, "hostClose", &[s]).map(|_| ())
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn stream_error(cx: &Cx, rt: &mut Runtime, s: Value, e: Value) -> Res<()> {
     stream_hook(cx, rt, "hostError", &[s, e]).map(|_| ())
 }
 /// Si el flujo tiene lector y si ya se leyo o cancelo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn stream_usage(cx: &Cx, rt: &mut Runtime, s: Value) -> Res<(bool, bool)> {
     let v = stream_hook(cx, rt, "streamState", &[s])?.as_number().unwrap_or(0.0) as u8;
     Ok((v & 1 != 0, v & 2 != 0))
@@ -210,11 +210,11 @@ pub fn stream_usage(cx: &Cx, rt: &mut Runtime, s: Value) -> Res<(bool, bool)> {
 
 // ---- URL y URLSearchParams ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct UrlData {
     pub url: Url,
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ParamsData {
     pub list: UrlSearchParams,
     /// Dato del `URL` al que pertenece.
@@ -239,7 +239,7 @@ pub fn url_part_value(u: &Url, which: &str) -> String {
 }
 
 /// Registro de URL `blob:`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn resolve_blob_url(cx: &Cx, url: &str) -> Option<(String, Arc<[u8]>)> {
     let own = cx.page.borrow().blob_urls.get(url).cloned();
     // La pudo crear un documento en blanco de sus marcos, o quien los contiene.
@@ -251,21 +251,21 @@ pub fn resolve_blob_url(cx: &Cx, url: &str) -> Option<(String, Arc<[u8]>)> {
 // ---- FormData ----
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum FdValue {
     Str(String),
     File(BlobData),
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct FormDataData {
     pub entries: Vec<(String, FdValue)>,
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fd_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
     let d = cx.obj_data(rt, v)?;
     matches!(cx.s.borrow().objs.get(d), Some(ObjData::FormData(_))).then_some(d)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn form_data_entries(cx: &Cx, rt: &Runtime, v: Value) -> Option<Vec<(String, FdValue)>> {
     let cx = &*crate::blank::holder(cx, rt, v);
     let d = fd_of(cx, rt, v)?;
@@ -279,7 +279,7 @@ pub fn new_form_data(cx: &Cx, rt: &mut Runtime, list: Vec<(String, crate::forms:
     let c = cx.c().get("FormData");
     cx.new_obj(rt, c, ObjData::FormData(Box::new(FormDataData { entries: fd_entries(list) })))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fd_entries(list: Vec<(String, crate::forms::Entry)>) -> Vec<(String, FdValue)> {
     list.into_iter()
         .map(|(k, v)| match v {
@@ -291,20 +291,20 @@ pub fn fd_entries(list: Vec<(String, crate::forms::Entry)>) -> Vec<(String, FdVa
 
 // ---- TextDecoder ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct CodecData {
-    pub encoding: rsm_html::encoding::Encoding,
+    pub encoding: sillar_html::encoding::Encoding,
     pub fatal: bool,
     pub ignore_bom: bool,
     /// Decodificador entre llamadas con `stream`; sin el, la siguiente llamada empieza de cero.
-    pub decoder: Option<rsm_html::encoding::Decoder>,
+    pub decoder: Option<sillar_html::encoding::Decoder>,
 }
 
 // ---- Storage ----
 
 /// Otro documento cambio un area que este comparte (`session`: `sessionStorage`): el evento `storage`,
 /// como tarea.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn storage_changed(cx: &Cx, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String) {
     crate::eventloop::queue_task(
         cx,
@@ -349,7 +349,7 @@ pub(crate) fn storage(cx: &Cx, rt: &mut Runtime, kind: StorageKind) -> HostResul
 
 // ---- FileReader ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ReaderData {
     pub state: u8,
     pub generation: u32,
@@ -362,8 +362,8 @@ pub fn read_result(cx: &Cx, rt: &mut Runtime, ty: &str, bytes: &[u8], how: u8, e
         0 => {
             let label = enc.unwrap_or("utf-8");
             // "Decode": la BOM manda sobre la etiqueta.
-            let e = rsm_html::encoding::Encoding::for_label(label.as_bytes()).unwrap_or(rsm_html::encoding::Encoding::Utf8);
-            rt.string(&rsm_html::encoding::decode_bytes(bytes, e).0)?
+            let e = sillar_html::encoding::Encoding::for_label(label.as_bytes()).unwrap_or(sillar_html::encoding::Encoding::Utf8);
+            rt.string(&sillar_html::encoding::decode_bytes(bytes, e).0)?
         }
         1 => rt.array_buffer(bytes).map_err(|e| cx.jerr(e))?,
         2 => {
@@ -390,7 +390,7 @@ pub(crate) fn install(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                d(p, Symbol.iterator, p.entries); d(p, 'forEach', function forEach(cb, thisArg) { const a = apply(pairs, this, []); for (let i = 0; i < a.length; i++) apply(cb, thisArg, [a[i][1], a[i][0], this]); }); }\
              return { u8: b => new U8(b), copyBytesPrefix: (dst, src) => { const s = new U8(src); apply(set, new U8(apply(buf, dst, []), apply(off, dst, []), apply(len, dst, [])), [s]); },\
                hasIterator: o => typeof o[Symbol.iterator] === 'function', box: v => ({ __proto__: null, v }) }; })()",
-            "rsm:data",
+            "sillar:data",
         )
         .map_err(|e| cx.jerr(e))?;
     for name in ["u8", "copyBytesPrefix", "hasIterator", "box"] {

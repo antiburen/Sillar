@@ -10,16 +10,16 @@
 //! solo para leer no se escribe nada, y las carpetas listadas sin recoger esperan turno.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, TestDelivery};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{
     CacheMode, ConsoleLevel, Credentials, Destination, FetchPriority, FileSpan, FsAnswer, FsCall, FsError, InputEvent, Modifiers, MouseButton, RedirectMode,
     ReferrerPolicy, RequestMode, ToBrowser, ToRenderer,
 };
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey, TestDelivery};
-use rsmium::storage::LocalStorage;
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -41,7 +41,7 @@ fn hostile_child_entry() {
     }
 }
 
-const SCENARIO: &str = "RSM_HOSTIL_ARCHIVOS";
+const SCENARIO: &str = "SILLAR_HOSTIL_ARCHIVOS";
 
 /// Cuerpos de las peticiones con `POST` que llegaron.
 type Posts = Arc<Mutex<Vec<Vec<u8>>>>;
@@ -143,7 +143,7 @@ fn said(p: &Processes, page: u32, what: &str) -> bool {
 
 #[test]
 fn a_renderer_reads_only_what_the_user_chose() {
-    let dir = std::env::temp_dir().join(format!("rsmium-hostil-archivos-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-hostil-archivos-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("elegido.txt");
     std::fs::write(&file, b"0123456789").unwrap();
@@ -198,7 +198,7 @@ fn pick(p: &mut Processes, page: u32, file: std::path::PathBuf) {
 
 /// Una carpeta propia de la prueba `name` con un archivo de `len` bytes.
 fn file_of(name: &str, len: usize) -> (std::path::PathBuf, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("rsmium-hostil-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-hostil-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("grande.bin");
     std::fs::write(&file, vec![7u8; len]).unwrap();
@@ -250,7 +250,7 @@ fn bodies_with_files_take_turns_in_the_upload_budget() {
 
 #[test]
 fn a_folder_opened_to_read_is_not_written_and_its_listings_wait_their_turn() {
-    let dir = std::env::temp_dir().join(format!("rsmium-hostil-listas-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-hostil-listas-{}", std::process::id()));
     let folder = dir.join("carpeta");
     std::fs::create_dir_all(&folder).unwrap();
     // Nombres largos: cada lista pasa de lo que se deja sin entregar.
@@ -289,7 +289,7 @@ fn a_folder_opened_to_read_is_not_written_and_its_listings_wait_their_turn() {
 
 #[test]
 fn a_document_reads_no_more_files_than_the_cap() {
-    let dir = std::env::temp_dir().join(format!("rsmium-lecturas-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-lecturas-{}", std::process::id()));
     let folder = dir.join("carpeta");
     std::fs::create_dir_all(&folder).unwrap();
     for n in 0..=20_000 {
@@ -360,7 +360,7 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
     let scenario = std::env::var(SCENARIO).unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
     let recv = || match chan.recv() {
@@ -370,7 +370,7 @@ fn hostile_main() -> ! {
         },
         Err(_) => std::process::exit(0),
     };
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let mut page = 0;
     let (doc, url) = loop {
         match recv() {
@@ -411,7 +411,7 @@ fn hostile_main() -> ! {
             url: format!("{url}envio"),
             method: "POST".into(),
             headers: Vec::new(),
-            body: Some(rsm_protocol::Bytes(body.to_vec())),
+            body: Some(sillar_protocol::Bytes(body.to_vec())),
             destination: Destination::Empty,
             mode: RequestMode::Cors,
             credentials: Credentials::SameOrigin,
@@ -499,7 +499,7 @@ fn hostile_main() -> ! {
                 }
             }
             say(format!("abiertos {open} de 5000"));
-            ask(6000, FsCall::AccessWrite { handle, offset: 0, data: rsm_protocol::Bytes(vec![1; 1 << 20]) });
+            ask(6000, FsCall::AccessWrite { handle, offset: 0, data: sillar_protocol::Bytes(vec![1; 1 << 20]) });
             let done = !matches!(answered(), FsAnswer::Failed { .. });
             say(format!("escrito {done}"));
             for request in 0..400 {
@@ -579,7 +579,7 @@ fn hostile_main() -> ! {
         "pendientes" => {
             while !matches!(next(), ToRenderer::Input { .. }) {}
             for request in 1..=33 {
-                let data = rsm_protocol::Bytes(vec![0; rsm_protocol::limits::MAX_DATA_CHUNK]);
+                let data = sillar_protocol::Bytes(vec![0; sillar_protocol::limits::MAX_DATA_CHUNK]);
                 send(&ToBrowser::FsCall { page, doc, request, call: FsCall::Write { writer: 1, offset: 0, data } });
             }
             let failed = || loop {
@@ -593,8 +593,8 @@ fn hostile_main() -> ! {
             let served = (0..32).filter(|_| failed().1 == FsError::InvalidState).count();
             say(format!("atendidos {served}"));
         }
-        "accept_enorme" => choose(1, "x".repeat(rsm_protocol::limits::MAX_ACCEPT + 1)),
-        "lectura_enorme" => read(1, 1, 0, rsm_protocol::limits::MAX_DATA_CHUNK as u32 + 1),
+        "accept_enorme" => choose(1, "x".repeat(sillar_protocol::limits::MAX_ACCEPT + 1)),
+        "lectura_enorme" => read(1, 1, 0, sillar_protocol::limits::MAX_DATA_CHUNK as u32 + 1),
         "lectura_vacia" => read(1, 1, 0, 0),
         "rango_tras_el_cuerpo" => post(1, b"<>", vec![span(3, 1, 0, 1)]),
         "rango_vacio" => post(1, b"<>", vec![span(1, 1, 0, 0)]),

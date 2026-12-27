@@ -1,5 +1,5 @@
 //! Decodificador de video de Direct3D 11 (DXVA) sin Media Foundation: el anfitrion analiza el
-//! flujo y entrega, por imagen, las estructuras de DXVA ya escritas (ver `rsm-media::hevc`); aqui
+//! flujo y entrega, por imagen, las estructuras de DXVA ya escritas (ver `sillar-media::hevc`); aqui
 //! solo se crean el decodificador y sus superficies y se le pasan esos bytes.
 //!
 //! Los bytes llegan de un analizador propio que ya los valido, pero describen datos hostiles: el
@@ -10,9 +10,9 @@
 use super::MAX_TEXTURE_SIDE;
 use super::compose::{DXGI_FORMAT_P010, VideoTexture};
 use super::d3d::{DXGI_FORMAT_NV12, Device, TEXTURE2D_DESC, invalid};
-use rsm_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
-use rsm_sys_ffi::com_call;
-use rsm_sys_ffi::w32::HRESULT;
+use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check, hr_error};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::time::{Duration, Instant};

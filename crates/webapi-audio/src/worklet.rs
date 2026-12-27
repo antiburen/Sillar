@@ -1,5 +1,5 @@
 //! `AudioWorklet`. El JavaScript de los procesadores corre en un hilo y un motor propios por
-//! contexto (un worker de otro tipo, ver `rsm-webapi-core`), que ademas calcula el grafo que suena
+//! contexto (un worker de otro tipo, ver `sillar-webapi-core`), que ademas calcula el grafo que suena
 //! de un `AudioContext`: asi un `process` lento o en bucle solo calla a su contexto. El grafo no
 //! llama a nadie: se detiene en cada nodo con procesador (`Graph::step`), se suelta y se llama.
 //!
@@ -13,9 +13,9 @@ use crate::audio::{Prim, State, state_of, with, with_room};
 use crate::bind::{call, list_from, to_num, to_str};
 use crate::cx::{Cx, Res};
 use crate::live::{self, Device, Live};
-use rsm_js::{Rooted, Runtime, Value};
-use rsm_webapi_core::worker::{self, Payload};
-use rsm_webaudio::{NodeId, QUANTUM, WorkletJob, WorkletParam};
+use sillar_js::{Rooted, Runtime, Value};
+use sillar_webapi_core::worker::{self, Payload};
+use sillar_webaudio::{NodeId, QUANTUM, WorkletJob, WorkletParam};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -103,7 +103,7 @@ fn u(v: Value) -> u32 {
 
 /// El `NodeKind` de un `AudioWorkletNode`: `shape` es [canales por salida, parametros en plano
 /// (defecto, minimo, maximo, a-rate)].
-pub(crate) fn kind(cx: &Cx, rt: &mut Runtime, inputs: Value, outputs: Value, shape: Value) -> Res<rsm_webaudio::NodeKind> {
+pub(crate) fn kind(cx: &Cx, rt: &mut Runtime, inputs: Value, outputs: Value, shape: Value) -> Res<sillar_webaudio::NodeKind> {
     let parts = list_from(cx, rt, shape, 2)?;
     let mut lists = [Vec::new(), Vec::new()];
     for (to, v) in lists.iter_mut().zip(parts) {
@@ -112,7 +112,7 @@ pub(crate) fn kind(cx: &Cx, rt: &mut Runtime, inputs: Value, outputs: Value, sha
         }
     }
     let [channels, flat] = lists;
-    Ok(rsm_webaudio::NodeKind::Worklet {
+    Ok(sillar_webaudio::NodeKind::Worklet {
         inputs: u(inputs),
         outputs: u(outputs),
         channels: channels.into_iter().map(|c| c as u32).collect(),
@@ -187,7 +187,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
             4,
             Box::new(|cx, rt, c, st| {
                 let (url, credentials) = (to_str(cx, rt, c.arg(2))?, to_str(cx, rt, c.arg(3))?);
-                let local = rsm_webapi_core::modules::worklet_local(cx, rt, &url)?;
+                let local = sillar_webapi_core::modules::worklet_local(cx, rt, &url)?;
                 send(cx, st, c.arg(0), ToWorklet::Module { n: u(c.arg(1)), url: url.into(), credentials: credentials.into(), local }, Vec::new());
                 Ok(Value::UNDEFINED)
             }),
@@ -222,13 +222,13 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
             1,
             Box::new(|cx, rt, c, _| {
                 let input = to_str(cx, rt, c.arg(0))?;
-                match rsm_webapi_core::modules::worklet_url(cx, &input) {
+                match sillar_webapi_core::modules::worklet_url(cx, &input) {
                     Some(url) => Ok(rt.string(&url)?),
                     None => Ok(Value::UNDEFINED),
                 }
             }),
         ),
-        ("wsecure", 0, Box::new(|cx, _, _, _| Ok(Value::boolean(rsm_webapi_core::page::secure_context(cx))))),
+        ("wsecure", 0, Box::new(|cx, _, _, _| Ok(Value::boolean(sillar_webapi_core::page::secure_context(cx))))),
         (
             // El procesador del nodo no se llamara.
             "wfail",
@@ -259,8 +259,8 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
             Box::new(|cx, rt, c, _| {
                 // Un `ErrorEvent` `processorerror` de confianza, creado aqui.
                 let (message, file) = (to_str(cx, rt, c.arg(0))?, to_str(cx, rt, c.arg(1))?);
-                let (ev, d) = rsm_webapi_core::events::new_trusted_event(cx, rt, "ErrorEvent", "processorerror", false, false)?;
-                rsm_webapi_core::events::with_event(cx, d, |e| {
+                let (ev, d) = sillar_webapi_core::events::new_trusted_event(cx, rt, "ErrorEvent", "processorerror", false, false)?;
+                sillar_webapi_core::events::with_event(cx, d, |e| {
                     e.set_str("message", Some(message.as_str().into()));
                     e.set_str("filename", Some(file.as_str().into()));
                     e.set_num("lineno", num(c.arg(2)));
@@ -283,7 +283,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
 
 /// Lo que llega del worklet `id` (`None`: su hilo acabo). Se atiende en una tarea, en orden con los
 /// mensajes de sus puertos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn up(cx: &Cx, id: u32, msg: Option<Payload>) {
     let Some(st) = state_of(cx) else { return };
     if !st.borrow().worklets.values().any(|w| w.id == id) {
@@ -291,7 +291,7 @@ pub fn up(cx: &Cx, id: u32, msg: Option<Payload>) {
     }
     let st = st.clone();
     let cell = Cell::new(msg);
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             let msg = cell.take().and_then(|m| m.downcast::<ToPage>().ok());
@@ -417,7 +417,7 @@ pub struct Scope {
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime, scope: Scope) -> Res<()> {
     let st: SideCell = Rc::new(RefCell::new(Side { rate: scope.rate, live: scope.live, ..Side::default() }));
     let _ = cx.audio.set(Box::new(st.clone()));
-    let init = rt.eval_internal(include_str!("worklet.js"), "rsm:worklet").map_err(|e| cx.jerr(e))?;
+    let init = rt.eval_internal(include_str!("worklet.js"), "sillar:worklet").map_err(|e| cx.jerr(e))?;
     let init = rt.root(init);
     let n = rt.object();
     let n = rt.root(n);
@@ -425,7 +425,7 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime, scope: Scope) -> Res<()> {
         let (c, s) = (cx.clone(), st.clone());
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call, &s));
         let o = n.get(rt);
-        rsm_webapi_core::bind::define_native(cx, rt, o, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, o, name, v, false)?;
     }
     let (f, o) = (init.get(rt), n.get(rt));
     let api = call(cx, rt, f, Value::UNDEFINED, &[o])?;
@@ -474,14 +474,14 @@ impl Thread {
         let Ok(msg) = payload.downcast::<ToWorklet>() else { return };
         let drive = self.drive.clone();
         let cell = RefCell::new(Some((*msg, items)));
-        rsm_webapi_core::eventloop::queue_task(
+        sillar_webapi_core::eventloop::queue_task(
             cx,
             Box::new(move |cx, rt| {
                 let Some((msg, items)) = cell.borrow_mut().take() else { return Ok(()) };
                 match msg {
                     ToWorklet::Module { n, url, credentials, local } => {
                         let local = local.as_ref().map(|l| l.as_deref());
-                        rsm_webapi_core::modules::start_worklet_module(cx, rt, &url, &credentials, local, n)
+                        sillar_webapi_core::modules::start_worklet_module(cx, rt, &url, &credentials, local, n)
                     }
                     ToWorklet::Construct { node, name } => construct(cx, rt, node, &name, items)?,
                     ToWorklet::Drive { now } => drive.set(Some(now)),
@@ -535,7 +535,7 @@ fn report(cx: &Cx, node: NodeId, message: String, file: String, line: u32, col: 
 }
 
 fn thrown(cx: &Cx, rt: &mut Runtime, node: NodeId, v: Value) {
-    let (message, file, line, col) = rsm_webapi_core::events::describe(cx, rt, v);
+    let (message, file, line, col) = sillar_webapi_core::events::describe(cx, rt, v);
     let message = if message.starts_with("Uncaught") { message } else { format!("Uncaught {message}") };
     report(cx, node, message, file, line, col);
 }
@@ -626,13 +626,13 @@ pub fn process(cx: &Cx, rt: &mut Runtime, job: WorkletJob) -> Processed {
 
 /// Los `addModule` que ya tienen su grafo: se ejecutan y la pagina sabe como acabaron.
 pub fn modules(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    for (n, failed) in rsm_webapi_core::modules::run_worklet_modules(cx, rt)? {
+    for (n, failed) in sillar_webapi_core::modules::run_worklet_modules(cx, rt)? {
         worker::worklet_up(cx, Box::new(ToPage::Module { n, failed }));
     }
     Ok(())
 }
 
-type SidePrim = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo, &RefCell<Side>) -> Res<Value>>;
+type SidePrim = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &sillar_js::CallInfo, &RefCell<Side>) -> Res<Value>>;
 
 /// Copia `data` en el `Float32Array` `v`.
 fn fill(rt: &mut Runtime, v: Value, data: &[f32]) {
@@ -665,7 +665,7 @@ fn side_prims() -> Vec<(&'static str, u32, SidePrim)> {
             Box::new(|cx, rt, c, _| {
                 let (name, message) = (to_str(cx, rt, c.arg(0))?, to_str(cx, rt, c.arg(1))?);
                 // Se devuelve en vez de lanzarse: lo lanza quien lo pide.
-                Ok(rsm_webapi_core::exc::dom_err(cx, rt, &name, &message))
+                Ok(sillar_webapi_core::exc::dom_err(cx, rt, &name, &message))
             }),
         ),
         (

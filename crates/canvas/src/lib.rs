@@ -1,8 +1,8 @@
-//! Rasterizador del lienzo 2D (`CanvasRenderingContext2D`, `OffscreenCanvas`) sobre `rsm-gfx`: ejecuta
-//! las ordenes de dibujo que le da `rsm-webapi` por `CanvasBackend`. No conoce JavaScript, la pagina ni la
-//! red: la contaminacion de origen y el ruido contra huellas los decide `rsm-webapi`.
+//! Rasterizador del lienzo 2D (`CanvasRenderingContext2D`, `OffscreenCanvas`) sobre `sillar-gfx`: ejecuta
+//! las ordenes de dibujo que le da `sillar-webapi` por `CanvasBackend`. No conoce JavaScript, la pagina ni la
+//! red: la contaminacion de origen y el ruido contra huellas los decide `sillar-webapi`.
 //!
-//! Interno del motor: `rsm-engine` lo usa como `crate::canvas2d`.
+//! Interno del motor: `sillar-engine` lo usa como `crate::canvas2d`.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 

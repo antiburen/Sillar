@@ -34,7 +34,7 @@ const PORT: u8 = 9;
 const IMAGE_DATA: u8 = 10;
 const BITMAP: u8 = 11;
 const PORT_QUEUE: u8 = 12;
-/// `CryptoKey` (formato de `rsm_crypto::Key::serialize`, con su material).
+/// `CryptoKey` (formato de `sillar_crypto::Key::serialize`, con su material).
 const CRYPTO_KEY: u8 = 13;
 /// Cadena sin unidades por encima de U+00FF: un byte por unidad, como las guardan los navegadores.
 const STR8: u8 = 14;
@@ -62,9 +62,9 @@ fn put_bytes(out: &mut Vec<u8>, b: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn load(cx: &crate::cx::Cx, bytes: &mut rsm_webapi_host::files::BlobBytes) -> Result<(), &'static str> {
+fn load(cx: &crate::cx::Cx, bytes: &mut sillar_webapi_host::files::BlobBytes) -> Result<(), &'static str> {
     if bytes.mem().is_none() {
-        *bytes = rsm_webapi_host::files::BlobBytes::Mem(crate::files::read_now(cx, bytes).ok_or("The file could not be read.")?);
+        *bytes = sillar_webapi_host::files::BlobBytes::Mem(crate::files::read_now(cx, bytes).ok_or("The file could not be read.")?);
     }
     Ok(())
 }
@@ -91,7 +91,7 @@ pub fn materialize(cx: &crate::cx::Cx, items: &mut [Item]) -> Result<(), &'stati
     Ok(())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn encode(items: &[Item], max: usize) -> Result<Encoded, &'static str> {
     let (mut out, mut ports) = (Vec::new(), Vec::new());
     put_items(items, &mut out, &mut ports, max, 0)?;
@@ -194,7 +194,7 @@ fn put_items(items: &[Item], out: &mut Vec<u8>, ports: &mut Vec<(u64, u64)>, max
                 let mut b = k.serialize().ok_or("The CryptoKey could not be cloned.")?;
                 out.push(CRYPTO_KEY);
                 let r = put_bytes(out, &b);
-                rsm_crypto::wipe(&mut b);
+                sillar_crypto::wipe(&mut b);
                 r?;
             }
             Item::Host(HostItem::Bitmap { image: None, .. } | HostItem::Offscreen { .. }) => {
@@ -385,7 +385,7 @@ fn build(r: Raw<'_>, ports: &[(u64, u64)]) -> Option<Item> {
             Item::Host(HostItem::Geometry { kind, values: b.as_chunks::<8>().0.iter().map(|n| f64::from_bits(u64::from_le_bytes(*n))).collect() })
         }
         Raw::Blob { ty, file, bytes } => Item::Host(HostItem::Blob {
-            bytes: rsm_webapi_host::files::BlobBytes::Mem(bytes.into()),
+            bytes: sillar_webapi_host::files::BlobBytes::Mem(bytes.into()),
             ty: ty.to_string(),
             file: file.map(|f| (f.0.to_string(), f.1)),
         }),
@@ -396,11 +396,13 @@ fn build(r: Raw<'_>, ports: &[(u64, u64)]) -> Option<Item> {
         Raw::Files(files) => Item::Host(HostItem::FileList(
             files
                 .into_iter()
-                .map(|(ty, name, modified, bytes)| (rsm_webapi_host::files::BlobBytes::Mem(bytes.into()), ty.to_string(), Some((name.to_string(), modified))))
+                .map(|(ty, name, modified, bytes)| {
+                    (sillar_webapi_host::files::BlobBytes::Mem(bytes.into()), ty.to_string(), Some((name.to_string(), modified)))
+                })
                 .collect(),
         )),
         Raw::Handle(b) => Item::Host(HostItem::FileSystemHandle(b.to_vec())),
-        Raw::Key(b) => Item::Host(HostItem::CryptoKey(Arc::new(rsm_crypto::Key::deserialize(b)?))),
+        Raw::Key(b) => Item::Host(HostItem::CryptoKey(Arc::new(sillar_crypto::Key::deserialize(b)?))),
     })
 }
 
@@ -412,7 +414,7 @@ pub fn validate(data: &[u8], ports: usize) -> bool {
 }
 
 /// Lee un mensaje. `ports` son los identificadores que valen en este proceso.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn decode(data: &[u8], ports: &[(u64, u64)]) -> Option<Vec<Item>> {
     // Primero la forma: un mensaje malo no llega a copiar nada.
     if !validate(data, ports.len()) {
@@ -479,7 +481,7 @@ mod tests {
     /// disco), tampoco dentro de los mensajes pendientes de un puerto, a cualquier profundidad.
     #[test]
     fn shared_and_wasm_objects_never_leave_the_process() {
-        let sab = || Item::Host(HostItem::SharedBuffer(Arc::new(rsm_shmem::SharedMemory::new(8, 8).unwrap())));
+        let sab = || Item::Host(HostItem::SharedBuffer(Arc::new(sillar_shmem::SharedMemory::new(8, 8).unwrap())));
         let module = || Item::Host(HostItem::Wasm(WasmShared { isolated_only: false, object: Arc::new(()) }));
         let memory = || Item::Host(HostItem::Wasm(WasmShared { isolated_only: true, object: Arc::new(()) }));
         for item in [&sab as &dyn Fn() -> Item, &module, &memory] {

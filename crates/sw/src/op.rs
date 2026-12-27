@@ -1,5 +1,5 @@
 //! Codigos y forma de los mensajes de los service workers por la corriente de almacenamiento
-//! (la de IndexedDB y la Cache API, [`rsm_idb::tlv`]): cada mensaje es una lista cuyo primer
+//! (la de IndexedDB y la Cache API, [`sillar_idb::tlv`]): cada mensaje es una lista cuyo primer
 //! elemento es su codigo, del rango 300..=399.
 //!
 //! Del cliente (ventana o service worker) al navegador:
@@ -43,7 +43,7 @@
 //! tienen un elemento mas: los pares (puerto, su otro extremo) de [`ports_bytes`]. El navegador lo
 //! cambia por un resguardo mientras el mensaje espera, y por los pares del destino al entregarlo.
 
-use rsm_idb::tlv::Item;
+use sillar_idb::tlv::Item;
 
 pub const REGISTER: u32 = 300;
 pub const GET_REGISTRATION: u32 = 301;

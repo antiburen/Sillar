@@ -701,21 +701,21 @@ fn las_trazas_de_la_pagina_no_llevan_los_guiones_del_navegador() {
         "document.fonts.add(new FontFace('b', 'url(b.woff)')).forEach(() => { const o = {}; Error.captureStackTrace(o); throw o })",
     ] {
         let got = t.js(&format!("try {{ {expr}; 'no falla' }} catch (e) {{ String(e.stack) }}"));
-        // `rsm:eval` es el propio codigo de la prueba.
-        assert!(got.contains("    at rsm:eval:"), "{expr}: {got}");
-        assert!(!got.replace("rsm:eval", "").contains("rsm:"), "{expr}: {got}");
+        // `sillar:eval` es el propio codigo de la prueba.
+        assert!(got.contains("    at sillar:eval:"), "{expr}: {got}");
+        assert!(!got.replace("sillar:eval", "").contains("sillar:"), "{expr}: {got}");
     }
     // `window.onerror` recibe el sitio de la pagina; la consola conserva ademas el del guion.
     t.load(
         "<!DOCTYPE html><p>x</p><script>
-        window.onerror = (m, file, line, col, e) => console.log([file.includes('rsm:'), file.slice(file.lastIndexOf('/') + 1) !== '', line, e.stack.includes('rsm:')].join(' '));
+        window.onerror = (m, file, line, col, e) => console.log([file.includes('sillar:'), file.slice(file.lastIndexOf('/') + 1) !== '', line, e.stack.includes('sillar:')].join(' '));
         document.createElementNS('http://www.w3.org/2000/svg', 'svg').createSVGNumber().value = NaN;
         </script>",
     );
     assert_eq!(t.logs(), ["false true 3 false"]);
     t.load("<!DOCTYPE html><p>x</p><script>\ndocument.createElementNS('http://www.w3.org/2000/svg', 'svg').createSVGNumber().value = NaN;\n</script>");
     let log: Vec<&str> = t.host.console.iter().map(|c| c.1.as_str()).collect();
-    assert!(log.iter().any(|l| l.contains("rsm:svgdom") && l.contains("non-finite")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("sillar:svgdom") && l.contains("non-finite")), "{log:?}");
 }
 
 /// Una pagina con un marco de otro origen en `f`, puesto despues de cargar y ya cargado (hasta

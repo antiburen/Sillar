@@ -334,7 +334,7 @@ mod tests {
     }
 
     /// Lo mismo con muchos mas valores; para lanzar a mano en release:
-    /// `cargo test --release -p rsm-js-base shortest -- --ignored`.
+    /// `cargo test --release -p sillar-js-base shortest -- --ignored`.
     #[test]
     #[ignore]
     fn coincide_con_la_biblioteca_estandar_largo() {

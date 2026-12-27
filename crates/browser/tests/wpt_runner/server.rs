@@ -11,8 +11,8 @@
 //! minutos en TIME_WAIT y, con varios barridos a la vez, Windows se quedaba sin ninguno.
 
 use crate::wptserve;
-use rsm_net::test_tls_server::{self as tls, CipherSuite, Setup};
-use rsm_url::Url;
+use sillar_net::test_tls_server::{self as tls, CipherSuite, Setup};
+use sillar_url::Url;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -35,7 +35,7 @@ const HTTP_PORTS: [u16; 2] = [80, 81];
 /// Puertos HTTPS de WPT.
 const HTTPS_PORTS: [u16; 2] = [443, 444];
 /// Destino de los informes de un navegador que no es el nuestro.
-pub const REPORT_PATH: &str = "/__rsm/informe";
+pub const REPORT_PATH: &str = "/__sillar/informe";
 
 const DISPATCHER: &str = "/common/dispatcher/dispatcher.py";
 const NOT_READY: &[u8] = b"not ready";
@@ -104,12 +104,12 @@ pub struct Tls {
 impl Tls {
     pub fn new() -> Arc<Tls> {
         let ca = tls::Ca::new();
-        let key = rsm_sys::crypto::keys::ec_generate(rsm_sys::crypto::keys::Curve::P256).expect("clave de prueba");
+        let key = sillar_sys::crypto::keys::ec_generate(sillar_sys::crypto::keys::Curve::P256).expect("clave de prueba");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         let names = host_names();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let chain = vec![ca.issue(&key, &names, now - 86_400, now + 30 * 86_400)];
-        rsm_net::test_tls_verifier(Some(Arc::new(tls::CaVerifier(ca.public()))));
+        sillar_net::test_tls_verifier(Some(Arc::new(tls::CaVerifier(ca.public()))));
         let setup =
             Setup { chain, key, suite: CipherSuite::AES_128_GCM_SHA256, alpn: vec![b"http/1.1".to_vec()], faults: Default::default(), http_reply: None };
         Arc::new(Tls { setup })

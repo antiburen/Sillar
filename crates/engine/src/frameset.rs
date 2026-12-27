@@ -1,11 +1,11 @@
 //! Bordes de un `<frameset>`: se arrastran para repartir el espacio entre dos filas o columnas
 //! de marcos, salvo si un marco de los dos lados lleva `noresize`. El tamano nuevo no cambia los
-//! atributos: lo lleva el estilo del elemento, como los de un `<frameset>` (ver `rsm-css`).
+//! atributos: lo lleva el estilo del elemento, como los de un `<frameset>` (ver `sillar-css`).
 
 use crate::host::Cursor;
 use crate::page::Doc;
-use rsm_css::FrameTrack;
-use rsm_dom::{Document, NodeId};
+use sillar_css::FrameTrack;
+use sillar_dom::{Document, NodeId};
 
 /// Un borde agarrado: entre la pista `index` y la siguiente, de columnas o de filas.
 #[derive(Clone, Debug)]
@@ -35,9 +35,9 @@ impl Doc {
     pub(crate) fn frameset_gap(&self, n: NodeId, x: f32, y: f32) -> Option<Gap> {
         let doc = self.dom.doc();
         let e = doc.element(n).filter(|e| e.is_html("frameset"))?;
-        let count = |a: &str| e.attr(a).map_or(1, |l| rsm_css::frameset_tracks(l).len().max(1));
+        let count = |a: &str| e.attr(a).map_or(1, |l| sillar_css::frameset_tracks(l).len().max(1));
         let (rows, cols) = (count("rows"), count("cols"));
-        let cells: Vec<(NodeId, rsm_layout::Rect)> = doc
+        let cells: Vec<(NodeId, sillar_layout::Rect)> = doc
             .children(n)
             .filter(|c| doc.element(*c).is_some_and(|e| e.is_html("frame") || e.is_html("frameset")))
             .take(rows * cols)
@@ -72,7 +72,7 @@ impl Doc {
         let doc = self.dom.doc();
         let Some(e) = doc.element(g.node) else { return };
         let attr = if g.cols { "cols" } else { "rows" };
-        let tracks = e.attr(attr).map(rsm_css::frameset_tracks).unwrap_or_default();
+        let tracks = e.attr(attr).map(sillar_css::frameset_tracks).unwrap_or_default();
         let total: f32 = sizes.iter().sum::<f32>().max(1.0);
         // Cada pista conserva su clase: lo fijo sigue fijo y lo relativo se reparte igual al
         // cambiar el tamano de la ventana.
@@ -89,6 +89,6 @@ impl Doc {
             })
             .collect();
         let prop = if g.cols { "grid-template-columns" } else { "grid-template-rows" };
-        self.view.set_extra_hint(g.node, prop, rsm_css::frameset_template(&tracks, g.width));
+        self.view.set_extra_hint(g.node, prop, sillar_css::frameset_template(&tracks, g.width));
     }
 }

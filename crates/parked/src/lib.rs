@@ -1,7 +1,7 @@
 //! Respuestas opacas que guarda el navegador. El renderer no lee una opaca: de la que pide con
 //! `fetch()` solo recibe la cabecera (sin nada de ella) y un numero; el cuerpo se queda aqui. Con
 //! el numero puede darla de respuesta desde un service worker o guardarla en la Cache API
-//! ([`rsm_cache::Bodies`]), y ni una cosa ni la otra le dejan ver lo que tiene. Un numero solo
+//! ([`sillar_cache::Bodies`]), y ni una cosa ni la otra le dejan ver lo que tiene. Un numero solo
 //! vale para el documento que lo recibio.
 //!
 //! Lo que ocupan se cuenta como en la cuota, bytes mas su relleno, y por esa cuenta se reparten y
@@ -23,18 +23,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use body::{Body, Job, Readers, Room, Slot, State};
-use rsm_cache::{Bodies, Held, Opaque, PADDING_RANGE};
-use rsm_idb::{Client, OriginKey};
-use rsm_net::{BodyTiming, Event, Feeder, Fetch, Headers, NetError, Request, ResponseHead, ResponseType};
-use rsm_protocol::{DocumentId, PageId};
-use rsm_sys::crypto::keys::hmac;
-use rsm_url::Url;
+use sillar_cache::{Bodies, Held, Opaque, PADDING_RANGE};
+use sillar_idb::{Client, OriginKey};
+use sillar_net::{BodyTiming, Event, Feeder, Fetch, Headers, NetError, Request, ResponseHead, ResponseType};
+use sillar_protocol::{DocumentId, PageId};
+use sillar_sys::crypto::keys::hmac;
+use sillar_url::Url;
 
 /// Guardadas de un mismo documento.
 const PER_DOCUMENT: usize = 256;
 /// Bytes de cuerpo de una como mucho: de una mayor, lo que queda se deja en su conexion y ya solo
 /// se puede dar de respuesta, una vez.
-const MAX_BODY: usize = rsm_cache::MAX_OPAQUE;
+const MAX_BODY: usize = sillar_cache::MAX_OPAQUE;
 /// Cuerpos en memoria como mucho.
 const RAM_BYTES: usize = 64 << 20;
 /// Lo que pueden contar (bytes mas relleno) las de un perfil, y las de un sitio en el.
@@ -74,7 +74,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn random_key() -> Option<[u8; 32]> {
     let mut key = [0u8; 32];
-    rsm_sys::crypto::random_bytes(&mut key).ok().map(|()| key)
+    sillar_sys::crypto::random_bytes(&mut key).ok().map(|()| key)
 }
 
 struct Item {
@@ -194,7 +194,7 @@ pub struct Parked(Arc<Shared>);
 
 impl Default for Parked {
     fn default() -> Parked {
-        Parked::new(std::env::temp_dir().join("rsm-aparcadas"), LIMITS, RAM_BYTES)
+        Parked::new(std::env::temp_dir().join("sillar-aparcadas"), LIMITS, RAM_BYTES)
     }
 }
 
@@ -225,7 +225,7 @@ impl Parked {
     /// El relleno de una respuesta de red en una particion.
     fn padding(&self, key: &OriginKey, head: &ResponseHead) -> u64 {
         let data = [key.0.as_bytes(), &[0], key.1.as_bytes(), &[0], head.url.as_str().as_bytes(), &[0], &head.identity.to_le_bytes()].concat();
-        let digest = self.0.pad.and_then(|k| hmac(rsm_sys::crypto::HashAlg::Sha256, &k, &data).ok());
+        let digest = self.0.pad.and_then(|k| hmac(sillar_sys::crypto::HashAlg::Sha256, &k, &data).ok());
         let first = digest.and_then(|d| d.get(..8)?.try_into().ok()).map(u64::from_le_bytes);
         first.map_or(PADDING_RANGE - 1, |v| v % PADDING_RANGE)
     }
@@ -244,7 +244,7 @@ impl Parked {
     fn insert(&self, owner: Owner, place: &Place, head: Box<ResponseHead>, padding: u64) -> (u64, Slot) {
         let reading = Arc::new(Readers::default());
         let body = Arc::new(Mutex::new(Body::new(head, self.0.room.clone(), place.incognito, reading.clone())));
-        let site = rsm_cache::site_of(&place.key.1);
+        let site = sillar_cache::site_of(&place.key.1);
         let token = self.change(|items, out| {
             items.next += 1;
             let token = items.next;

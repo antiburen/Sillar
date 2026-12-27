@@ -2,12 +2,12 @@
 //! `wheelDelta`, `fromElement`...), y las interfaces tactiles, que Chrome tiene aunque no haya
 //! pantalla tactil (sin `ontouchstart` ni `createEvent('TouchEvent')`).
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, dict_bool, dict_get, list_from, need, num, sv, to_i32, to_num, to_str};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events::{EventData, event_ctor, event_data, init_event, with_event};
-use rsm_webapi_core::obj::ObjData;
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, dict_bool, dict_get, list_from, need, num, sv, to_i32, to_num, to_str};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events::{EventData, event_ctor, event_data, init_event, with_event};
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 /// Toques que admite una lista.
@@ -46,7 +46,7 @@ fn which(e: &mut EventData) -> f64 {
 /// El elemento que hace de capa para `layerX`: el objetivo o el primero de sus antepasados
 /// posicionado o transformado.
 fn layer_of(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Option<NodeId>> {
-    let target = rsm_webapi_core::events::target_of_event(cx, rt, this);
+    let target = sillar_webapi_core::events::target_of_event(cx, rt, this);
     let Some(target) = cx.node_of(rt, target) else { return Ok(None) };
     let chain: Vec<NodeId> = {
         let d = cx.doc();
@@ -81,7 +81,7 @@ fn element_of(to: bool) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
         if pointer {
             return Ok(Value::NULL);
         }
-        let v = if to == leaving { cx.slot_get(rt, call.this, "relatedTarget")? } else { rsm_webapi_core::events::target_of_event(cx, rt, call.this) };
+        let v = if to == leaving { cx.slot_get(rt, call.this, "relatedTarget")? } else { sillar_webapi_core::events::target_of_event(cx, rt, call.this) };
         Ok(if cx.node_of(rt, v).is_some() { v } else { Value::NULL })
     }
 }
@@ -194,7 +194,7 @@ fn init_text_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     need(cx, rt, call, 1, "initTextEvent")?;
     let view = call.arg(3);
-    if !view.is_nullish() && view != rt.global_object() && view != rt.window_object() && !(rsm_webapi_core::areas::areas().is_window_proxy)(cx, rt, view) {
+    if !view.is_nullish() && view != rt.global_object() && view != rt.window_object() && !(sillar_webapi_core::areas::areas().is_window_proxy)(cx, rt, view) {
         return Err(cx.type_error(rt, "Failed to execute 'initTextEvent' on 'TextEvent': parameter 4 is not of type 'Window'."));
     }
     // Sin `data`, su valor por defecto en la IDL es la cadena "undefined".
@@ -219,7 +219,7 @@ fn nullable(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize) -> Res<Option<
 }
 
 fn is_window(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
-    v == rt.global_object() || v == rt.window_object() || (rsm_webapi_core::areas::areas().is_window_proxy)(cx, rt, v)
+    v == rt.global_object() || v == rt.window_object() || (sillar_webapi_core::areas::areas().is_window_proxy)(cx, rt, v)
 }
 
 /// Comun a los `init*Event` de abajo: comprueba el receptor y que venga el tipo.
@@ -260,7 +260,7 @@ fn init_message_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult 
     let data = if call.arg(3).is_undefined() { Value::NULL } else { call.arg(3) };
     let ports = rt.array(&ports).map_err(|e| cx.jerr(e))?;
     let freeze = cx.misc(rt, "freeze");
-    let ports = rsm_webapi_core::bind::call(cx, rt, freeze, Value::UNDEFINED, &[ports])?;
+    let ports = sillar_webapi_core::bind::call(cx, rt, freeze, Value::UNDEFINED, &[ports])?;
     for (name, v) in [("data", data), ("source", if source.is_undefined() { Value::NULL } else { source }), ("ports", ports)] {
         cx.slot_set(rt, call.this, name, v)?;
     }

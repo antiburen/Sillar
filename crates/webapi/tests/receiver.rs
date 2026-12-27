@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -119,7 +119,7 @@ globalThis.interfaces = interfaces;
 
 /// [`WALK`] con los globales del lenguaje, que se preguntan a un motor sin nada.
 fn script() -> String {
-    let mut bare = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut bare = sillar_js::Runtime::new(sillar_js::Limits::default());
     let names = bare.eval("Object.getOwnPropertyNames(globalThis).join()", "nombres.js").expect("nombres");
     let names = bare.value_to_string(names).expect("texto");
     let list: Vec<String> = names.split(',').map(|n| format!("'{n}'")).collect();

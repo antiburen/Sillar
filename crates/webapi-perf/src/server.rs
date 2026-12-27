@@ -4,7 +4,7 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::obj::ObjData;
-use rsm_js::{HostResult, Runtime, Value};
+use sillar_js::{HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Metricas que se cuentan de una respuesta, como mucho.

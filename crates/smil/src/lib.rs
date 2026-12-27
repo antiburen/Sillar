@@ -17,7 +17,7 @@ mod value;
 
 use limits::{MAX_ANIMATORS, MAX_SAMPLE_BYTES, MAX_TRANSFORM, MAX_TRIGGERS, MAX_VALUE_BYTES};
 use parse::Trigger;
-use rsm_dom::{Document, Namespace, NodeId};
+use sillar_dom::{Document, Namespace, NodeId};
 use std::collections::HashMap;
 use std::rc::Rc;
 use timing::{Link, Schedule, Timing};

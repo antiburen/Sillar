@@ -6,7 +6,7 @@
 mod common;
 
 use common::{check, ev_in, runtime};
-use rsm_js::{Runtime, Value};
+use sillar_js::{Runtime, Value};
 
 /// Utilidades comunes: tipos, valores con casos limite, bytes de una vista y error lanzado.
 const PRELUDE: &str = r#"

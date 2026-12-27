@@ -1,5 +1,5 @@
-//! Formato de los mensajes de Cache Storage entre el renderer (`rsm-webapi-cache`) y el navegador
-//! (`rsm-cache`): listas de `rsm_idb::tlv` con un codigo de operacion.
+//! Formato de los mensajes de Cache Storage entre el renderer (`sillar-webapi-cache`) y el navegador
+//! (`sillar-cache`): listas de `sillar_idb::tlv` con un codigo de operacion.
 //!
 //! Este crate solo construye y lee mensajes. Leer valida la forma y los limites de todo (longitudes,
 //! cuentas, tipos y bytes sobrantes): el que recibe nunca se fia de lo que llega. El navegador
@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_idb::tlv::Item;
+use sillar_idb::tlv::Item;
 
 /// Mayor nombre de cache, en unidades UTF-16.
 pub const MAX_NAME: usize = 1024;
@@ -61,15 +61,15 @@ mod op {
 /// `Cross-Origin-Resource-Policy` deja incrustarla a quien la pidio: nombre y valor.
 pub const MARK_EMBEDDABLE: (&str, &str) = ("cross-origin-resource-policy", "cross-origin");
 /// La de que se pidio sin credenciales.
-pub const MARK_NO_CREDENTIALS: (&str, &str) = ("rsm-no-credentials", "1");
+pub const MARK_NO_CREDENTIALS: (&str, &str) = ("sillar-no-credentials", "1");
 /// Principio del nombre con el que viaja una cabecera de una respuesta CORS que sus scripts no
 /// pueden leer y que aun hace falta (`Vary` para Cache Storage; `Content-Range` y `ETag` de un
 /// rango para el medio que la reciba de un service worker). El que construye la `Response` la
 /// aparta: no esta entre sus `Headers`.
-pub const HIDDEN_PREFIX: &str = "rsm-hidden-";
+pub const HIDDEN_PREFIX: &str = "sillar-hidden-";
 /// Principio del nombre de la marca (con valor `1`) que lleva detras el numero con el que el
 /// navegador tiene el contenido de una opaca.
-pub const MARK_PARKED: &str = "rsm-parked-";
+pub const MARK_PARKED: &str = "sillar-parked-";
 
 /// Tipo de una respuesta guardada.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

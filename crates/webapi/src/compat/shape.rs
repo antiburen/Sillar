@@ -4,10 +4,10 @@
 //! crea por esto ninguna clase ni funcion: cada cosa se pone al construirse su interfaz, y
 //! `console` al leerse por primera vez.
 
-use rsm_js::{ErrorType, HostResult, Runtime, Value, ValueType};
-use rsm_webapi_core::bind::call;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::page::secure_context;
+use sillar_js::{ErrorType, HostResult, Runtime, Value, ValueType};
+use sillar_webapi_core::bind::call;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::page::secure_context;
 use std::rc::Rc;
 
 /// Las operaciones de `console`, en el orden de Chrome. Las que no estan en la clase `Console`

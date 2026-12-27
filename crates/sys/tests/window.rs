@@ -7,7 +7,7 @@
 #[test]
 fn an_event_loop_works_after_the_last_window_thread_ended() {
     for i in 0..3 {
-        let r = std::thread::spawn(|| rsm_sys::window::EventLoop::new().map(drop)).join().unwrap();
+        let r = std::thread::spawn(|| sillar_sys::window::EventLoop::new().map(drop)).join().unwrap();
         assert!(r.is_ok(), "bucle {i}: {r:?}");
     }
 }

@@ -52,7 +52,7 @@ fn handshake(s: &mut TcpStream, o: &Hs) -> String {
     let text = String::from_utf8(buf).unwrap();
     let key = text.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap().trim().to_string();
     let digest = hash(HashAlg::Sha1, format!("{key}{GUID}").as_bytes()).unwrap();
-    let accept = if o.bad_accept { "AAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string() } else { rsm_codec::base64::encode(&digest) };
+    let accept = if o.bad_accept { "AAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string() } else { sillar_codec::base64::encode(&digest) };
     let mut r = format!(
         "HTTP/1.1 {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n",
         o.status.unwrap_or("101 Switching Protocols")
@@ -382,7 +382,7 @@ fn permessage_deflate_and_decompression_bomb() {
         v.extend_from_slice(data);
         v
     }
-    let bomb = rsm_codec::deflate::compress(&vec![0u8; 8 << 20]);
+    let bomb = sillar_codec::deflate::compress(&vec![0u8; 8 << 20]);
     let srv = serve(move |mut s| {
         let h = handshake(&mut s, &Hs { extensions: Some("permessage-deflate; server_no_context_takeover"), ..Hs::default() });
         // La oferta de Chrome, tal cual.
@@ -524,7 +524,7 @@ fn network_policy_is_enforced() {
     assert!(matches!(ev[0], WsEvent::Error(NetError::Blocked(BlockReason::LocalNetwork))), "{ev:?}");
 }
 
-fn rsm_net_cookie_ctx<'a>(url: &'a Url, top: &'a Site) -> crate::cookies::CookieContext<'a> {
+fn sillar_net_cookie_ctx<'a>(url: &'a Url, top: &'a Site) -> crate::cookies::CookieContext<'a> {
     crate::cookies::CookieContext { url, top_level_site: top, same_site: crate::cookies::SameSiteContext::SameSite, http_api: false, storage_access: false }
 }
 
@@ -533,7 +533,7 @@ fn cookies_are_sent_and_stored() {
     let c = client();
     let page = Url::parse("http://127.0.0.1/").unwrap();
     let top = Site::from_url(&page);
-    let ctx = rsm_net_cookie_ctx(&page, &top);
+    let ctx = sillar_net_cookie_ctx(&page, &top);
     c.cookies().set_from_script(&ctx, "sid=abc; path=/");
     let srv = serve(|mut s| {
         let h = handshake(&mut s, &Hs { cookie: Some("nuevo=1; path=/"), ..Hs::default() });

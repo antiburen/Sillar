@@ -12,8 +12,8 @@ use crate::host::{MediaRanges, MseRequest};
 use crate::obj::ObjData;
 use crate::page::RemoteMedia;
 use crate::worker::{self, MediaDown, MediaUp};
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
 
 struct HandleData {
     id: u64,

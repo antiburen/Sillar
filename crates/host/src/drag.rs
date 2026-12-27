@@ -1,12 +1,12 @@
-//! Arrastrar y soltar: la sesion de `rsm_drag` llevada con el raton de la pestana. El renderer
+//! Arrastrar y soltar: la sesion de `sillar_drag` llevada con el raton de la pestana. El renderer
 //! solo dice que arrastra, y solo se le cree con la pulsacion que el navegador vio. Los datos
 //! viven lo que dura la sesion.
 
 use crate::host::Processes;
-use rsm_drag::session::{EVERY, Send, Session};
-use rsm_drag::{Allowed, Effect, Mods, Offer};
-use rsm_protocol::drag::{DragAsk, DragItem, DragTell};
-use rsm_protocol::{DocumentId, InputEvent, Modifiers, MouseButton, PageId, ToRenderer};
+use sillar_drag::session::{EVERY, Send, Session};
+use sillar_drag::{Allowed, Effect, Mods, Offer};
+use sillar_protocol::drag::{DragAsk, DragItem, DragTell};
+use sillar_protocol::{DocumentId, InputEvent, Modifiers, MouseButton, PageId, ToRenderer};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -136,7 +136,7 @@ impl Processes {
         let session = Session::new(from, offer, pos, mods(keys), Instant::now());
         let (clock, inbox) = (Arc::new(()), self.inbox.clone());
         let alive = Arc::downgrade(&clock);
-        let _ = std::thread::Builder::new().name("rsm-drag".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("sillar-drag".into()).spawn(move || {
             while alive.upgrade().is_some() {
                 std::thread::sleep(EVERY);
                 inbox.wake();

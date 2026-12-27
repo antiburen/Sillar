@@ -6,8 +6,8 @@
 //! pagina segmenta texto. Sin diccionarios: en chino, japones o tailandes cada caracter sin regla es un segmento.
 
 use crate::data;
-use rsm_js_base::strings::View;
-use rsm_unicode as unicode;
+use sillar_js_base::strings::View;
+use sillar_unicode as unicode;
 
 // Valores de las tablas (los mismos indices que en el generador).
 mod g {
@@ -265,7 +265,7 @@ pub fn word_like(v: View<'_>, a: usize, b: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_js_base::strings::Str;
+    use sillar_js_base::strings::Str;
 
     /// Lo que no puede hacer su trabajo lo dice para `cargo x probar`: `println!` lo retiene el arnes
     /// y contaria como superado.
@@ -296,8 +296,8 @@ mod tests {
     /// Conformidad con los archivos de prueba de la UCD, si se indica donde estan.
     #[test]
     fn ucd_break_tests() {
-        let Some(dir) = std::env::var_os("RSM_UCD_DIR") else {
-            omitida("sin RSM_UCD_DIR");
+        let Some(dir) = std::env::var_os("SILLAR_UCD_DIR") else {
+            omitida("sin SILLAR_UCD_DIR");
             return;
         };
         for (file, gran) in [("GraphemeBreakTest.txt", 0u8), ("WordBreakTest.txt", 1), ("SentenceBreakTest.txt", 2)] {
@@ -333,7 +333,7 @@ mod tests {
                 total += 1;
                 if got == want {
                     ok += 1;
-                } else if std::env::var_os("RSM_UCD_VERBOSE").is_some() {
+                } else if std::env::var_os("SILLAR_UCD_VERBOSE").is_some() {
                     eprintln!("{file}: {line}\n  {got:?} != {want:?}");
                 }
             }

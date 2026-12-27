@@ -1,14 +1,14 @@
-//! VP8 y VP9 por software con los decodificadores propios (`rsm-vp8` y `rsm-codecs`). VP8 siempre
+//! VP8 y VP9 por software con los decodificadores propios (`sillar-vp8` y `sillar-codecs`). VP8 siempre
 //! va por aqui; VP9, lo que el hardware no decodifica: tamanos por debajo de su minimo, un cambio
 //! de tamano que el controlador rechaza o un equipo sin VP9 por hardware. Solo hasta
-//! [`rsm_media::vp9::SOFTWARE_MAX`] (el mismo tope para los dos): mas grande no se mantiene en
+//! [`sillar_media::vp9::SOFTWARE_MAX`] (el mismo tope para los dos): mas grande no se mantiene en
 //! tiempo real y el reproductor da error en vez de ir a saltos.
 //!
 //! El paquete entra entero (ninguno de los dos reordena: cada uno da como mucho un fotograma, en
 //! VP9 el ultimo visible de su supertrama) y el fotograma sale con su tiempo.
 
-use rsm_codecs::vp9;
-use rsm_sys::media::Packet;
+use sillar_codecs::vp9;
+use sillar_sys::media::Packet;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
@@ -27,7 +27,7 @@ pub struct SoftFrame {
 
 /// La imagen 4:2:0 de 8 bits de un fotograma, del decodificador que sea.
 pub enum Picture {
-    Vp8(rsm_vp8::Picture),
+    Vp8(sillar_vp8::Picture),
     Vp9(Arc<vp9::Frame>),
 }
 
@@ -62,7 +62,7 @@ impl SoftFrame {
     }
 }
 
-fn vp8_rows(p: &rsm_vp8::Picture, chroma: bool, r: usize, line: &mut Vec<u8>, put: &mut dyn FnMut(&[u8])) {
+fn vp8_rows(p: &sillar_vp8::Picture, chroma: bool, r: usize, line: &mut Vec<u8>, put: &mut dyn FnMut(&[u8])) {
     if !chroma {
         if r < p.height {
             put(&p.y()[r * p.y_stride()..][..p.width]);
@@ -74,7 +74,7 @@ fn vp8_rows(p: &rsm_vp8::Picture, chroma: bool, r: usize, line: &mut Vec<u8>, pu
     }
     let (at, width) = (r * p.uv_stride(), p.width.div_ceil(2));
     line.resize(width * 2, 0);
-    rsm_media::yuv::interleave(&p.u()[at..][..width], &p.v()[at..][..width], line);
+    sillar_media::yuv::interleave(&p.u()[at..][..width], &p.v()[at..][..width], line);
     put(line);
 }
 
@@ -91,11 +91,11 @@ fn unsupported(why: &'static str) -> io::Error {
 }
 
 /// Decodificador que rechaza en la cabecera (antes de reservar) cualquier fotograma, visible o
-/// no, mayor que [`rsm_media::vp9::SOFTWARE_MAX`].
+/// no, mayor que [`sillar_media::vp9::SOFTWARE_MAX`].
 fn new_decoder(threads: usize) -> vp9::Decoder {
     let mut dec = vp9::Decoder::new();
     dec.set_threads(threads);
-    let (big, small) = rsm_media::vp9::SOFTWARE_MAX;
+    let (big, small) = sillar_media::vp9::SOFTWARE_MAX;
     dec.set_max_size(big as usize, small as usize);
     dec
 }
@@ -104,7 +104,7 @@ impl SoftVp9 {
     /// `width` x `height`: lo que declara la pista. Mas de lo que se decodifica por software es
     /// `Unsupported`.
     pub fn new(width: u32, height: u32) -> io::Result<SoftVp9> {
-        if !rsm_media::vp9::software_ok(width, height) {
+        if !sillar_media::vp9::software_ok(width, height) {
             return Err(unsupported("VP9 por software solo hasta 1080p"));
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_THREADS);
@@ -160,22 +160,22 @@ fn rows(f: &vp9::Frame, chroma: bool, r: usize, line: &mut Vec<u8>, put: &mut dy
     }
     let (Some(u), Some(v)) = (row(&f.planes[1], r), row(&f.planes[2], r)) else { return };
     line.resize(u.len() * 2, 0);
-    rsm_media::yuv::interleave(u, v, line);
+    sillar_media::yuv::interleave(u, v, line);
     put(line);
 }
 
 pub struct SoftVp8 {
-    dec: rsm_vp8::Decoder,
+    dec: sillar_vp8::Decoder,
     ready: VecDeque<SoftFrame>,
     /// Tamano que declara la pista hasta que sale el primer fotograma.
     size: (u32, u32),
 }
 
 /// Decodificador que rechaza antes de reservar un fotograma de mas pixeles que
-/// [`rsm_media::vp9::SOFTWARE_MAX`]; cada lado se mira en [`SoftVp8::push`].
-fn new_vp8_decoder() -> rsm_vp8::Decoder {
-    let (big, small) = rsm_media::vp9::SOFTWARE_MAX;
-    rsm_vp8::Decoder::new(u64::from(big) * u64::from(small))
+/// [`sillar_media::vp9::SOFTWARE_MAX`]; cada lado se mira en [`SoftVp8::push`].
+fn new_vp8_decoder() -> sillar_vp8::Decoder {
+    let (big, small) = sillar_media::vp9::SOFTWARE_MAX;
+    sillar_vp8::Decoder::new(u64::from(big) * u64::from(small))
 }
 
 const VP8_TOO_LARGE: &str = "VP8 por software solo hasta 1080p";
@@ -183,7 +183,7 @@ const VP8_TOO_LARGE: &str = "VP8 por software solo hasta 1080p";
 impl SoftVp8 {
     /// Como [`SoftVp9::new`].
     pub fn new(width: u32, height: u32) -> io::Result<SoftVp8> {
-        if !rsm_media::vp9::software_ok(width, height) {
+        if !sillar_media::vp9::software_ok(width, height) {
             return Err(unsupported(VP8_TOO_LARGE));
         }
         Ok(SoftVp8 { dec: new_vp8_decoder(), ready: VecDeque::new(), size: (width, height) })
@@ -196,12 +196,12 @@ impl SoftVp8 {
         }
         let data = p.to_vec()?;
         // `dims` solo lee la cabecera de un fotograma clave, el unico que cambia de tamano.
-        if rsm_vp8::dims(&data).is_ok_and(|(w, h)| !rsm_media::vp9::software_ok(w, h)) {
+        if sillar_vp8::dims(&data).is_ok_and(|(w, h)| !sillar_media::vp9::software_ok(w, h)) {
             return Err(unsupported(VP8_TOO_LARGE));
         }
         let shown = self.dec.decode(&data).map_err(|e| match e {
-            rsm_vp8::Error::Unsupported(why) => unsupported(why),
-            rsm_vp8::Error::TooLarge => unsupported(VP8_TOO_LARGE),
+            sillar_vp8::Error::Unsupported(why) => unsupported(why),
+            sillar_vp8::Error::TooLarge => unsupported(VP8_TOO_LARGE),
             e => io::Error::new(io::ErrorKind::InvalidData, e),
         })?;
         // Sin imagen: una referencia oculta, o el paquete vacio que repite la anterior.
@@ -262,7 +262,7 @@ impl SoftVideo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_vp8::by_hand;
+    use sillar_vp8::by_hand;
 
     #[test]
     fn only_what_software_sustains() {

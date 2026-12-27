@@ -1,5 +1,5 @@
 use super::*;
-use rsm_url::Url;
+use sillar_url::Url;
 
 fn origin(url: &str) -> Origin {
     Url::parse(url).unwrap().origin()

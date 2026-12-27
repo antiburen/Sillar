@@ -1,0 +1,14 @@
+# Interfaz publica de sillar-engine-highlight (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Ink.color: Option<Color>
+Ink.line: Option<Line>
+Ink.rect: Rect
+Line.color: Color
+Line.lines: TextDecorationLine
+Line.style: TextDecorationStyle
+fn gather(highlights: &[HighlightRanges], styles: &StyleEngine, layout: &Layout, state: &dyn ElementState, doc: &Document, backgrounds: &mut Backgrounds, inks: &mut Inks)
+fn under(frames: &Frames, n: NodeId) -> (Vec<HighlightRanges>, Frames)
+struct Ink
+struct Line
+type Backgrounds = HashMap<NodeId, Vec<(Rect, Color)>>
+type Frames = Vec<(Vec<NodeId>, Vec<HighlightRanges>)>
+type Inks = HashMap<NodeId, Vec<Ink>>

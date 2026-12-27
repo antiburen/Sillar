@@ -9,8 +9,8 @@
 //! Las muestras y el reloj de cada salida estan en un [`Slot`] compartido con el hilo de audio de la
 //! web API, que es quien escribe mientras los scripts estan ocupados (ver [`Stream`]).
 
-use rsm_media::TICKS;
-use rsm_media::shared::{Control, RingReader, RingWriter, SharedBytes};
+use sillar_media::TICKS;
+use sillar_media::shared::{Control, RingReader, RingWriter, SharedBytes};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -252,7 +252,7 @@ impl Outputs {
 mod tests {
     use super::*;
     use crate::w::AudioStream;
-    use rsm_media::shared::{CONTROL_LEN, LocalBytes, RingReader, ring_len};
+    use sillar_media::shared::{CONTROL_LEN, LocalBytes, RingReader, ring_len};
 
     fn mem(len: usize) -> (Mem, std::sync::Arc<LocalBytes>) {
         let m = std::sync::Arc::new(LocalBytes::new(len));

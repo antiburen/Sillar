@@ -7,8 +7,8 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::entry::{BASE_KEYS, new_entry, number, set_state, state};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::window_api::coarse_now;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::window_api::coarse_now;
 use std::rc::Rc;
 
 /// Los tipos que cuenta `eventCounts`, en el orden de Chrome.

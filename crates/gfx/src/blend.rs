@@ -34,7 +34,7 @@ pub fn blend_solid(dst: &mut [u8], c: u32) {
     #[allow(unused_mut)]
     let mut done = 0;
     #[cfg(target_arch = "x86_64")]
-    if let Some(t) = rsm_arch::simd::Avx2::detect()
+    if let Some(t) = sillar_arch::simd::Avx2::detect()
         && dst.len() >= 32
     {
         done = blend_solid_avx2(t, dst, c, inv);
@@ -53,11 +53,11 @@ fn blend_solid_scalar(dst: &mut [u8], c: u32, inv: u32) {
 }
 
 #[cfg(target_arch = "x86_64")]
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// [`blend_solid_scalar`] de ocho en ocho pixeles, con las mismas cuentas en 16 bits
     /// (`d * inv + 128` no pasa de 65535). Devuelve los bytes hechos.
     fn blend_solid_avx2(Avx2; dst: &mut [u8], c: u32, inv: u32) -> usize {
-        use rsm_arch::simd;
+        use sillar_arch::simd;
         use std::arch::x86_64::*;
         let source = _mm256_set1_epi32(c as i32);
         let (keep, half, zero) = (_mm256_set1_epi16(inv as i16), _mm256_set1_epi16(128), _mm256_setzero_si256());
@@ -99,7 +99,7 @@ fn blend_edge(dst: &mut [[u8; 4]], c: u32, cov: &[u8]) {
     #[allow(unused_mut)]
     let mut done = 0;
     #[cfg(target_arch = "x86_64")]
-    if let Some(t) = rsm_arch::simd::Ssse3::detect()
+    if let Some(t) = sillar_arch::simd::Ssse3::detect()
         && dst.len() >= 4
     {
         done = blend_edge_ssse3(t, dst.as_flattened_mut(), c, cov);
@@ -112,11 +112,11 @@ fn blend_edge(dst: &mut [[u8; 4]], c: u32, cov: &[u8]) {
 }
 
 #[cfg(target_arch = "x86_64")]
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// [`blend_pixel`] de cuatro en cuatro, con las mismas cuentas en 16 bits. Devuelve los
     /// pixeles hechos.
     fn blend_edge_ssse3(Ssse3; dst: &mut [u8], c: u32, cov: &[u8]) -> usize {
-        use rsm_arch::simd;
+        use sillar_arch::simd;
         use std::arch::x86_64::*;
         let (zero, half, full) = (_mm_setzero_si128(), _mm_set1_epi16(128), _mm_set1_epi16(255));
         // El color de dos pixeles en 16 bits.

@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 fn opts() -> WindowOptions {
     WindowOptions { url: "https://example.test/".into(), ..Default::default() }
@@ -306,14 +306,14 @@ fn muchas_definiciones_buscan_candidatos_una_vez() {
         document.createElement('x-b');
         "#,
     );
-    let before = rsm_webapi::candidate_scans();
+    let before = sillar_webapi::candidate_scans();
     check(
         &mut w,
         r#"
         for (let i = 0; i < 100; i++) customElements.define('x-n' + i, class extends HTMLElement {});
         "#,
     );
-    assert_eq!(rsm_webapi::candidate_scans() - before, 1, "una busqueda para cien definiciones seguidas");
+    assert_eq!(sillar_webapi::candidate_scans() - before, 1, "una busqueda para cien definiciones seguidas");
     check(
         &mut w,
         r#"

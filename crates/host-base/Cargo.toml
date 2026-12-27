@@ -1,5 +1,5 @@
 [package]
-name = "rsm-host-base"
+name = "sillar-host-base"
 description = "Lo comun del navegador para lanzar y atender otros procesos"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-protocol.workspace = true
+sillar-sys.workspace = true
+sillar-protocol.workspace = true
 
 [lints]
 workspace = true

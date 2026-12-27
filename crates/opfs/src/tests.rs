@@ -2,8 +2,8 @@ use crate::Client;
 use crate::OriginKey;
 use crate::engine::{Answer, Engine, Limits, MAX_DEFERRED, Reply};
 use crate::sealed::RECORD;
-use rsm_protocol::{Bytes, FsAnswer, FsCall, FsError};
-use rsm_store::Cipher;
+use sillar_protocol::{Bytes, FsAnswer, FsCall, FsError};
+use sillar_store::Cipher;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ impl Dir {
     fn new() -> Dir {
         static N: AtomicU64 = AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("rsm-opfs-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-opfs-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Dir(dir)
@@ -101,7 +101,7 @@ fn save(e: &mut Engine, path: &[&str], data: &[u8]) {
 }
 
 /// Lo que lee un `File` de la pagina.
-fn whole(chosen: &rsm_files::Chosen) -> std::io::Result<Vec<u8>> {
+fn whole(chosen: &sillar_files::Chosen) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let content = chosen.source.content.as_ref().unwrap();
     content.open(0).ok_or(std::io::ErrorKind::NotFound)?.read_to_end(&mut out)?;
@@ -422,7 +422,7 @@ fn everything_a_page_grows_has_a_limit() {
     // La profundidad.
     let mut e = Engine::memory(Limits::default());
     let mut path: Vec<String> = Vec::new();
-    for _ in 0..rsm_protocol::limits::MAX_FS_DEPTH {
+    for _ in 0..sillar_protocol::limits::MAX_FS_DEPTH {
         found(&mut e, FsCall::Create { root: 0, path: path.clone(), name: "d".into(), directory: true });
         path.push("d".into());
     }
@@ -480,7 +480,7 @@ fn many_entries_come_in_batches_and_the_index_is_rewritten() {
 /// Los bytes de texto de un bloque.
 const BLOCK: usize = RECORD - 40;
 
-fn chosen(e: &mut Engine, path: &[&str]) -> rsm_files::Chosen {
+fn chosen(e: &mut Engine, path: &[&str]) -> sillar_files::Chosen {
     match run(e, ME, FsCall::File { root: 0, path: names(path) }).remove(0).answer {
         Answer::File { chosen, .. } => chosen,
         other => panic!("{other:?}"),

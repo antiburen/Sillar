@@ -1,17 +1,17 @@
-# rsm-js-base
+# sillar-js-base
 
 Base of the JavaScript engine: the 8-byte value (NaN-boxing without `unsafe`) with its identifiers and
 property keys, Latin-1/UTF-16 strings, number-to-text conversion (`Number.prototype.toString`,
 `toFixed`, `toExponential`...), `Date` calendar arithmetic and `Date.parse` and big integers for
-`BigInt`. The Unicode tables live in `rsm-unicode`. Split out of `rsm-js`
-(docs/CRATE-SPLIT.md); embedders keep using `rsm-js`.
+`BigInt`. The Unicode tables live in `sillar-unicode`. Split out of `sillar-js`
+(docs/CRATE-SPLIT.md); embedders keep using `sillar-js`.
 
 ## Allowed dependencies
 None (only `std`).
 
 ## Public interface
-- `value::Value`, re-exported as `rsm_js::Value`.
-- The rest is internal to rsm-js (`#[doc(hidden)]`): heap identifiers, `PropKey`, `Str`,
+- `value::Value`, re-exported as `sillar_js::Value`.
+- The rest is internal to sillar-js (`#[doc(hidden)]`): heap identifiers, `PropKey`, `Str`,
   `Big`, `numconv`, `date` and the `ids!` macro.
 
 ## Security invariants
@@ -21,7 +21,7 @@ None (only `std`).
   page input.
 
 ## How to test
-`cargo test -p rsm-js-base`; the integration tests and test262 remain in `rsm-js`.
+`cargo test -p sillar-js-base`; the integration tests and test262 remain in `sillar-js`.
 
 ## Key files
 `src/value.rs`, `src/strings.rs`, `src/numconv.rs`, `src/date.rs`, `src/bigint.rs`.

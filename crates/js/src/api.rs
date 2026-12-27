@@ -5,7 +5,7 @@ use crate::heap::*;
 use crate::object::*;
 use crate::runtime::*;
 use crate::value::*;
-use rsm_shmem::LinearBytes;
+use sillar_shmem::LinearBytes;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -672,11 +672,11 @@ impl Runtime {
         let stress = limits.gc_stress;
         let mut rt = Runtime::new_bare(limits);
         rt.set_gc_stress(stress);
-        // Diagnostico: con `RSM_JS_PERFIL` en el entorno, perfil por funcion y `__rsmPerfilJs()` en
+        // Diagnostico: con `SILLAR_JS_PERFIL` en el entorno, perfil por funcion y `__sillarPerfilJs()` en
         // el global para leerlo (y vaciarlo).
-        if std::env::var_os("RSM_JS_PERFIL").is_some() {
+        if std::env::var_os("SILLAR_JS_PERFIL").is_some() {
             rt.set_js_profiling(true);
-            rt.register_function("__rsmPerfilJs", 0, |rt, _| {
+            rt.register_function("__sillarPerfilJs", 0, |rt, _| {
                 let r = rt.js_profile_report(200);
                 rt.string(&r).map_err(Value::from)
             });
@@ -1815,12 +1815,12 @@ impl Runtime {
         self.can_block
     }
     /// Presupuesto (de todo el proceso) al que se cobran los `SharedArrayBuffer` que crea JS.
-    pub fn set_shared_budget(&mut self, b: std::sync::Arc<dyn rsm_shmem::Budget>) {
+    pub fn set_shared_budget(&mut self, b: std::sync::Arc<dyn sillar_shmem::Budget>) {
         self.shared_budget = Some(b);
     }
     /// SharedArrayBuffer sobre `m` (la misma memoria, no una copia): de otro hilo o de una memoria
     /// compartida de WebAssembly (`wasm`).
-    pub fn shared_array_buffer(&mut self, m: std::sync::Arc<rsm_shmem::SharedMemory>, wasm: bool) -> Value {
+    pub fn shared_array_buffer(&mut self, m: std::sync::Arc<sillar_shmem::SharedMemory>, wasm: bool) -> Value {
         // El que llega en un mensaje mantiene viva su memoria hasta que se recoja: tambien cuenta.
         if !wasm {
             self.press_gc(m.len());
@@ -1829,7 +1829,7 @@ impl Runtime {
         Value::obj(self.new_shared_obj(m, wasm, proto))
     }
     /// La memoria de un SharedArrayBuffer.
-    pub fn shared_memory_of(&self, v: Value) -> Option<std::sync::Arc<rsm_shmem::SharedMemory>> {
+    pub fn shared_memory_of(&self, v: Value) -> Option<std::sync::Arc<sillar_shmem::SharedMemory>> {
         self.shared_of(v.as_obj()?).cloned()
     }
 
@@ -2052,7 +2052,7 @@ impl Runtime {
     /// Hace que este monton tome su memoria de un fondo comun con otros (los de los workers de una
     /// pagina), en trozos y segun la usa, sin pasar de su limite; la devuelve al soltarse. `false`
     /// si no cabe ni lo que ya usa.
-    pub fn set_heap_pool(&mut self, pool: std::sync::Arc<dyn rsm_shmem::Budget>) -> bool {
+    pub fn set_heap_pool(&mut self, pool: std::sync::Arc<dyn sillar_shmem::Budget>) -> bool {
         self.heap.lease = Some(Box::new(Lease::new(pool)));
         self.heap.limit = 0;
         self.heap.fits(0)

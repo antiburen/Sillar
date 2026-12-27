@@ -1,5 +1,5 @@
 [package]
-name = "rsm-host-sw"
+name = "sillar-host-sw"
 description = "Los registros de los service workers en disco, para el broker"
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-codec.workspace = true
-rsm-idb.workspace = true
-rsm-sw.workspace = true
+sillar-sys.workspace = true
+sillar-codec.workspace = true
+sillar-idb.workspace = true
+sillar-sw.workspace = true
 
 [lints]
 workspace = true

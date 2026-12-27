@@ -6,11 +6,11 @@
 //! zona horaria local que el anfitrion dio a `Date` (mas UTC y los desplazamientos fijos).
 
 pub(crate) use crate::builtins::*;
-pub(crate) use rsm_intl::pattern::{Part, join};
+pub(crate) use sillar_intl::pattern::{Part, join};
 pub(crate) use std::rc::Rc;
 
 pub(crate) mod collator;
-pub(crate) use rsm_intl::data;
+pub(crate) use sillar_intl::data;
 pub(crate) mod datetime;
 pub(crate) mod duration;
 pub(crate) mod locale;

@@ -1,7 +1,7 @@
 //! Crecer una memoria propia no la mueve: se reserva hasta su maximo y se compromete al crecer.
 #![forbid(unsafe_code)]
 
-use rsm_wasm::Store;
+use sillar_wasm::Store;
 
 const PAGE: usize = 65536;
 

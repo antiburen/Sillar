@@ -1,5 +1,0 @@
-# Interfaz publica de rsm-webapi-fonts (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-fn changed(cx: &Cx, rt: &mut Runtime) -> Res<()>
-fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()>
-fn pump(cx: &Cx, _rt: &mut Runtime) -> bool
-fn response(cx: &Cx, id: RequestId, part: FontResponse<'_>) -> bool

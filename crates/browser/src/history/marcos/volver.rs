@@ -1,15 +1,15 @@
 //! Volver a una entrada con un documento nuevo arriba: sus marcos recuperan lo que tenian (ver
-//! `rsm_host::frame_entries`) y las entradas que anadieron siguen, como en Chrome.
+//! `sillar_host::frame_entries`) y las entradas que anadieron siguen, como en Chrome.
 //!
 //! Los marcos del documento nuevo son otros: hasta que cada uno vuelve, su columna queda apartada
 //! con un nombre que no es de ningun marco.
 
 use super::Subframes;
 use crate::app::tab::{Entry, Tab, Transition};
-use rsm_host::FrameSource;
-use rsm_host::frame_entries::{Place, SavedFrame};
-use rsm_protocol::{DocumentId, FrameId};
-use rsm_url::Url;
+use sillar_host::FrameSource;
+use sillar_host::frame_entries::{Place, SavedFrame};
+use sillar_protocol::{DocumentId, FrameId};
+use sillar_url::Url;
 
 /// Marca de una columna apartada: el host numera los marcos desde 1 y no llega tan arriba.
 const ASIDE: FrameId = 1 << 31;

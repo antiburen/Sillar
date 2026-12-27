@@ -2,9 +2,9 @@
 //! DENTRO del sandbox del renderer (sin relajar nada) y comprueba que el proceso que
 //! decodifica sigue sin red, sin archivos del usuario y sin poder crear procesos.
 
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
-use rsm_sys::sandbox::{self, MediaProfile, SandboxConfig};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::sandbox::{self, MediaProfile, SandboxConfig};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +21,7 @@ const RATE: u32 = 48_000;
 fn temp(name: &str) -> PathBuf {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("rsm-sys-medios-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-sys-medios-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }
@@ -148,7 +148,7 @@ fn decode(source: Arc<dyn ByteSource>, container: Container) -> std::io::Result<
     let mut pcm = Vec::new();
     let mut ended = 0;
     let total = usize::from(video.is_some()) + usize::from(audio.is_some());
-    let pull_video = |d: &mut rsm_sys::media::VideoDecoder, out: &mut Decoded| -> std::io::Result<()> {
+    let pull_video = |d: &mut sillar_sys::media::VideoDecoder, out: &mut Decoded| -> std::io::Result<()> {
         while let Some(f) = d.pull()? {
             out.video_frames += 1;
             out.width = f.format.width;
@@ -158,7 +158,7 @@ fn decode(source: Arc<dyn ByteSource>, container: Container) -> std::io::Result<
         }
         Ok(())
     };
-    let pull_audio = |d: &mut rsm_sys::media::AudioDecoder, out: &mut Decoded, pcm: &mut Vec<f32>| -> std::io::Result<()> {
+    let pull_audio = |d: &mut sillar_sys::media::AudioDecoder, out: &mut Decoded, pcm: &mut Vec<f32>| -> std::io::Result<()> {
         while let Some(c) = d.pull(pcm)? {
             out.audio_frames += c.frames;
             out.audio_rate = d.sample_rate();
@@ -308,7 +308,7 @@ fn child_body(chan: &Channel) {
     let mut next = || it.next().unwrap_or("").to_string();
     let (h, len, tcp, secret, sysdir) = (next(), next(), next(), next(), next());
     let len: usize = len.parse().unwrap_or(0);
-    for (k, v) in rsm_sys::media::startup_steps() {
+    for (k, v) in sillar_sys::media::startup_steps() {
         let _ = chan.send(format!("paso|{k}|{v}").as_bytes());
     }
     for c in Container::ALL {
@@ -370,12 +370,12 @@ fn seek_cpu(source: Arc<dyn ByteSource>) -> std::io::Result<Duration> {
         demux.select(s.index, true)?;
     }
     demux.read()?;
-    let start = rsm_sys::process::current_cpu_time()?;
+    let start = sillar_sys::process::current_cpu_time()?;
     for i in 0..SEEKS {
         demux.seek(if i % 2 == 0 { TICKS_PER_SECOND } else { TICKS_PER_SECOND / 4 })?;
         demux.read()?;
     }
-    Ok(rsm_sys::process::current_cpu_time()?.saturating_sub(start))
+    Ok(sillar_sys::process::current_cpu_time()?.saturating_sub(start))
 }
 
 /// Saltos que mide [`seek_cpu`]. Sin `lpacAppExperience` cada uno gasta 270-345 ms; con ella,
@@ -405,7 +405,7 @@ fn run_child(data: &[u8], base: SandboxConfig) -> (Vec<String>, Option<u32>, boo
     shm.write(0, data).unwrap();
     let h = shm.share_with(std::os::windows::io::AsHandle::as_handle(&child), SharedAccess::ReadOnly).unwrap();
     let params =
-        format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), rsm_sys::system::system_directory().unwrap().display());
+        format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), sillar_sys::system::system_directory().unwrap().display());
     let mut lines = Vec::new();
     loop {
         let m = match chan.recv() {
@@ -527,9 +527,9 @@ fn extension_profile_is_still_contained() {
 /// AudioSpecificConfig y H.264 con SPS y PPS.
 #[test]
 fn decoders_from_codec_configuration() {
-    let aac = rsm_sys::media::AudioDecoder::aac(48_000, 2, &[0x11, 0x90]);
+    let aac = sillar_sys::media::AudioDecoder::aac(48_000, 2, &[0x11, 0x90]);
     assert!(aac.is_ok(), "{:?}", aac.err());
     let aac = aac.unwrap();
     assert_eq!((aac.sample_rate(), aac.channels()), (48_000, 2));
-    assert!(rsm_sys::media::AudioDecoder::aac(48_000, 2, &[]).is_err());
+    assert!(sillar_sys::media::AudioDecoder::aac(48_000, 2, &[]).is_err());
 }

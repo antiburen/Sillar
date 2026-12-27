@@ -1,11 +1,11 @@
 //! `Selection.modify`: mover el foco de la seleccion como lo haria el teclado, con las paradas
-//! visibles de [`rsm_editing::caret`].
+//! visibles de [`sillar_editing::caret`].
 
 use crate::view::View;
-use rsm_dom::{Document, NodeId};
-use rsm_editing::caret::Stops;
-use rsm_editing::point::Point;
-use rsm_webapi::Granularity;
+use sillar_dom::{Document, NodeId};
+use sillar_editing::caret::Stops;
+use sillar_editing::point::Point;
+use sillar_webapi::Granularity;
 
 /// Paradas que se miran como mucho buscando el final de una frase o de un parrafo.
 const MAX_SCAN: usize = 100_000;

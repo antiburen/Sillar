@@ -49,7 +49,7 @@ pub fn generate_with(len: usize, mut rng: impl FnMut(&mut [u8]) -> bool) -> Opti
 
 /// Contrasena nueva con CNG. `None` si el sistema no da aleatoriedad.
 pub fn generate() -> Option<String> {
-    generate_with(DEFAULT_LEN, |b| rsm_sys::crypto::random_bytes(b).is_ok())
+    generate_with(DEFAULT_LEN, |b| sillar_sys::crypto::random_bytes(b).is_ok())
 }
 
 #[cfg(test)]
@@ -73,6 +73,6 @@ mod tests {
     #[test]
     fn failing_randomness_gives_nothing() {
         assert_eq!(generate_with(15, |_| false), None);
-        assert_eq!(generate_with(3, |b| rsm_sys::crypto::random_bytes(b).is_ok()).unwrap().len(), 8);
+        assert_eq!(generate_with(3, |b| sillar_sys::crypto::random_bytes(b).is_ok()).unwrap().len(), 8);
     }
 }

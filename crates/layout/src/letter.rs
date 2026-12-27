@@ -4,10 +4,10 @@
 
 use crate::classify::classify_display;
 use crate::tree::{Kind, LBox, NONE, Part, Tree, flag::*};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_text::unicode::segment::grapheme_boundaries;
-use rsm_text::unicode::{gc, general_category};
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_text::unicode::segment::grapheme_boundaries;
+use sillar_text::unicode::{gc, general_category};
 use std::rc::Rc;
 
 /// La primera letra que se le ha dado a una caja de texto.

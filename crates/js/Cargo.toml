@@ -1,5 +1,5 @@
 [package]
-name = "rsm-js"
+name = "sillar-js"
 description = "Motor JavaScript: parser, bytecode, VM y GC"
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js-base.workspace = true
-rsm-unicode.workspace = true
-rsm-intl.workspace = true
-rsm-js-syntax.workspace = true
-rsm-js-compiler.workspace = true
-rsm-temporal.workspace = true
-rsm-shmem.workspace = true
+sillar-js-base.workspace = true
+sillar-unicode.workspace = true
+sillar-intl.workspace = true
+sillar-js-syntax.workspace = true
+sillar-js-compiler.workspace = true
+sillar-temporal.workspace = true
+sillar-shmem.workspace = true
 
 [dev-dependencies]
 # Solo para medir el presupuesto de las pruebas con el tiempo de CPU del hilo.
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

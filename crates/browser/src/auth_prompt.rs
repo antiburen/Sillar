@@ -1,6 +1,6 @@
 //! Una navegacion que contesta 401 `Basic`: como Chrome, el navegador pregunta usuario y
 //! contrasena con el origen a la vista, la pagina queda en blanco y la respuesta se aparta; al
-//! cancelar, se ve. Las contrasenas se quedan en la red del navegador (`rsm_net`), en memoria.
+//! cancelar, se ve. Las contrasenas se quedan en la red del navegador (`sillar_net`), en memoria.
 
 use crate::app::App;
 use crate::app::window::{BrowserWindow, Focus, Hit};
@@ -8,9 +8,9 @@ use crate::dialogs::{PageDialog, Stop};
 use crate::strings as s;
 use crate::ui::edit::TextEdit;
 use crate::ui::{Align, Painter, origin, theme::Theme};
-use rsm_gfx::{Color, Rect};
-use rsm_net::{BodyTiming, Login, Method, Request, ResponseHead};
-use rsm_url::{Origin, Site, Url};
+use sillar_gfx::{Color, Rect};
+use sillar_net::{BodyTiming, Login, Method, Request, ResponseHead};
+use sillar_url::{Origin, Site, Url};
 
 /// Respuestas seguidas que un origen no acepta, y ambitos distintos que se preguntan, hasta que
 /// el usuario vuelve a navegar: despues se ensena el 401. Lo que navega la pagina no lo repone.
@@ -105,7 +105,7 @@ impl App {
         if head.status != 401 || head.remote_addr.is_none() || Self::should_download(head, self.s.procs.scripts.pdf_viewer) {
             return false;
         }
-        let Some(realm) = rsm_net::basic_realm(&head.headers) else { return false };
+        let Some(realm) = sillar_net::basic_realm(&head.headers) else { return false };
         let at = head.url.origin().serialize();
         let incog = self.windows[w].incognito;
         let tab = &mut self.windows[w].tabs[t];
@@ -238,7 +238,7 @@ impl App {
         }
         match wait.done {
             Some(Some(timing)) => self.nav_done(w, t, &timing),
-            Some(None) => self.on_nav_error(tab_id, id, rsm_net::NetError::ConnectionClosed),
+            Some(None) => self.on_nav_error(tab_id, id, sillar_net::NetError::ConnectionClosed),
             None => {}
         }
     }
@@ -250,7 +250,7 @@ fn again(mut r: Request, head: &ResponseHead) -> Request {
     if r.url != head.url {
         r.url = head.url.clone();
         if !head.posted {
-            (r.method, r.body) = (Method::Get, rsm_net::Body::Empty);
+            (r.method, r.body) = (Method::Get, sillar_net::Body::Empty);
             r.headers.remove("content-type");
         }
     }
@@ -264,7 +264,7 @@ pub(crate) fn url_login(url: &mut Url, initiator: Option<&Origin>) -> Option<Log
         return None;
     }
     let own = initiator.is_none_or(|o| o.same_origin(&url.origin()));
-    let decode = rsm_url::percent::percent_decode_str;
+    let decode = sillar_url::percent::percent_decode_str;
     let login = own.then(|| Login { user: decode(url.username()), password: decode(url.password()) });
     url.strip_credentials();
     login

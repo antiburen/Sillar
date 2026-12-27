@@ -139,7 +139,7 @@ impl Readers {
 
     fn add_thread(&self, q: &mut Queue) {
         let readers = self.clone();
-        if !q.no_threads && std::thread::Builder::new().name("rsm-files".into()).spawn(move || readers.work()).is_ok() {
+        if !q.no_threads && std::thread::Builder::new().name("sillar-files".into()).spawn(move || readers.work()).is_ok() {
             q.threads += 1;
         }
     }

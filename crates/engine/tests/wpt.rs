@@ -1,7 +1,7 @@
 //! Conformidad con web-platform-tests a traves del motor (con lienzos y workers de verdad).
 //!
-//! No incluye nada de WPT: lee una copia local de la ruta de `RSM_WPT_DIR` (la raiz, con
-//! `resources/`). Sin la variable no hace nada. Directorios: `RSM_WPT_DIRS` (separados por
+//! No incluye nada de WPT: lee una copia local de la ruta de `SILLAR_WPT_DIR` (la raiz, con
+//! `resources/`). Sin la variable no hace nada. Directorios: `SILLAR_WPT_DIRS` (separados por
 //! comas; por defecto `html/canvas/element,workers`). Los `.any.js` se ejecutan en ventana y en
 //! worker dedicado, como el servidor de WPT.
 #![forbid(unsafe_code)]
@@ -43,7 +43,7 @@ const SYSTEM_CLOCK: &[&str] = &[
 ];
 
 #[global_allocator]
-static ALLOCATOR: rsm_sys::alloc::ThreadCounting = rsm_sys::alloc::ThreadCounting;
+static ALLOCATOR: sillar_sys::alloc::ThreadCounting = sillar_sys::alloc::ThreadCounting;
 
 thread_local! {
     static CAP: Cell<isize> = const { Cell::new(MEMORY_CAP) };
@@ -60,14 +60,14 @@ thread_local! {
 
 /// Si el archivo en marcha gasto mas CPU de la que puede.
 fn over_cpu() -> bool {
-    rsm_sys::process::current_thread_cpu_time().is_ok_and(|cpu| cpu.saturating_sub(STARTED.get()) > FILE_CPU.get())
+    sillar_sys::process::current_thread_cpu_time().is_ok_and(|cpu| cpu.saturating_sub(STARTED.get()) > FILE_CPU.get())
 }
 
 /// El reloj del presupuesto de los scripts: la CPU del hilo; pasado el tope de memoria o el de CPU
 /// del archivo salta una hora en cada lectura, y el script en marcha se corta.
 fn budget_clock() -> Option<Duration> {
-    let cpu = rsm_sys::process::current_thread_cpu_time().ok()?;
-    if rsm_sys::alloc::thread_bytes() - BASE.get() > CAP.get() {
+    let cpu = sillar_sys::process::current_thread_cpu_time().ok()?;
+    if sillar_sys::alloc::thread_bytes() - BASE.get() > CAP.get() {
         CAPPED.set(CAPPED.get() + 1);
     }
     if cpu.saturating_sub(STARTED.get()) > FILE_CPU.get() {
@@ -126,7 +126,7 @@ fn serve_pointer_lock(t: &mut Test) {
 
 /// Hace de navegador: abre la ventana flotante (del tamano del video) y la cierra cuando se pide.
 fn serve_picture_in_picture(t: &mut Test) {
-    use rsm_engine::host::{PictureInPictureAsk as Ask, PictureInPictureEvent as Event};
+    use sillar_engine::host::{PictureInPictureAsk as Ask, PictureInPictureEvent as Event};
     for (player, ask, width, height) in std::mem::take(&mut t.host.pip) {
         match ask {
             Ask::Request => t.page.picture_in_picture(&mut t.host, player, Event::Entered, width, height),
@@ -167,16 +167,16 @@ add_completion_callback(function (tests, status) {
 struct Served {
     requests: usize,
     sockets: usize,
-    endless: Vec<(rsm_engine::host::RequestId, wptserve::Endless)>,
+    endless: Vec<(sillar_engine::host::RequestId, wptserve::Endless)>,
     cache: CacheSide,
 }
 
 /// Cache Storage del "navegador": el motor de verdad, en memoria, con la particion del documento.
 #[derive(Default)]
 struct CacheSide {
-    engine: Option<rsm_cache::Engine>,
+    engine: Option<sillar_cache::Engine>,
     /// Corriente de cada contexto (0, la ventana; otro, un worker).
-    streams: std::collections::HashMap<u32, rsm_idb::tlv::Stream>,
+    streams: std::collections::HashMap<u32, sillar_idb::tlv::Stream>,
 }
 
 /// Atiende la corriente de Cache Storage del documento. Lo que un renderer correcto no manda
@@ -184,17 +184,17 @@ struct CacheSide {
 fn serve_cache(t: &mut Test, side: &mut CacheSide) -> usize {
     let msgs = std::mem::take(&mut t.host.cache);
     let mut n = 0;
-    let origin = rsm_url::Url::parse(&t.host.doc_url).map(|u| u.origin().serialize()).unwrap_or_default();
+    let origin = sillar_url::Url::parse(&t.host.doc_url).map(|u| u.origin().serialize()).unwrap_or_default();
     let part = (origin.clone(), origin);
     for (ctx, data) in msgs {
         let frames = side.streams.entry(ctx).or_default().push(&data).expect("corriente de Cache Storage valida");
         for f in frames {
             n += 1;
-            let e = side.engine.get_or_insert_with(rsm_cache::Engine::new);
-            let client = rsm_idb::Client { host: 1, page: 1, doc: 1, ctx };
+            let e = side.engine.get_or_insert_with(sillar_cache::Engine::new);
+            let client = sillar_idb::Client { host: 1, page: 1, doc: 1, ctx };
             if let Some(r) = e.handle(client, &part, &f).expect("llamada de Cache Storage valida") {
                 let mut out = Vec::new();
-                rsm_idb::tlv::frame(&r, &mut out);
+                sillar_idb::tlv::frame(&r, &mut out);
                 t.page.cache_message(&mut t.host, ctx, &out);
             }
         }
@@ -282,20 +282,20 @@ fn serve(t: &mut Test, server: &wptserve::Server, served: &mut Served) -> usize 
     }
     // Los medios de la pagina (`common::player`), con los bytes de este servidor.
     let doc = t.host.doc_url.clone();
-    n + t.pump_media_with(&mut |url: &str, cors: rsm_engine::host::MediaCors| {
-        let u = rsm_url::Url::parse(url).ok()?;
+    n + t.pump_media_with(&mut |url: &str, cors: sillar_engine::host::MediaCors| {
+        let u = sillar_url::Url::parse(url).ok()?;
         let r = server.respond(&wptserve::Request::get_url(&u));
-        let cross = u.origin().serialize() != rsm_url::Url::parse(&doc).ok()?.origin().serialize();
-        (r.status == 200).then_some((r.body, cors == rsm_engine::host::MediaCors::None && cross))
+        let cross = u.origin().serialize() != sillar_url::Url::parse(&doc).ok()?.origin().serialize();
+        (r.status == 200).then_some((r.body, cors == sillar_engine::host::MediaCors::None && cross))
     })
 }
 
 /// El `XMLHttpRequest` sincrono de la pagina `page`: la respuesta entera, de una vez.
 fn waited(server: Rc<wptserve::Server>, page: String) -> common::SyncFetch {
     Box::new(move |request, csp_src| {
-        let mut out = rsm_webapi::BlockingResponse::default();
+        let mut out = sillar_webapi::BlockingResponse::default();
         match server.fetch(&page, &request, &csp_src) {
-            wptserve::Outcome::Response(head, body) => (out.head, out.body, out.ok) = (Some(rsm_engine::response_head(&head)), body, true),
+            wptserve::Outcome::Response(head, body) => (out.head, out.body, out.ok) = (Some(sillar_engine::response_head(&head)), body, true),
             wptserve::Outcome::CspBlocked(origin) => out.blocked = Some(origin),
             wptserve::Outcome::NetworkError | wptserve::Outcome::Endless(..) => {}
         }
@@ -315,16 +315,16 @@ fn source_headers(server: &wptserve::Server, url: &str) -> Vec<(String, String)>
         (".worker.html", ".worker.js"),
     ];
     let source = made.iter().find_map(|(made, js)| path.strip_suffix(made).map(|stem| format!("{stem}{js}{query}")));
-    let Some(Ok(u)) = source.map(|s| rsm_url::Url::parse(&s)) else { return Vec::new() };
+    let Some(Ok(u)) = source.map(|s| sillar_url::Url::parse(&s)) else { return Vec::new() };
     let mut headers = server.respond(&wptserve::Request::get_url(&u)).headers;
     headers.retain(|h| !h.0.eq_ignore_ascii_case("content-type"));
     headers
 }
 
 fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, String)]) -> (usize, usize, String) {
-    BASE.set(rsm_sys::alloc::thread_bytes());
+    BASE.set(sillar_sys::alloc::thread_bytes());
     CAPPED.set(0);
-    STARTED.set(rsm_sys::process::current_thread_cpu_time().unwrap_or_default());
+    STARTED.set(sillar_sys::process::current_thread_cpu_time().unwrap_or_default());
     let mut t = Test::scripted();
     if SYSTEM_CLOCK.contains(&url_path) {
         t.system_clock();
@@ -344,7 +344,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
     let mut served = Served::default();
     // Se mide la conformidad sin la perturbacion de lecturas (que cambia algun bit menos
     // significativo, y las pruebas comparan pixeles exactos).
-    if std::env::var("RSM_WPT_NOISE").is_err()
+    if std::env::var("SILLAR_WPT_NOISE").is_err()
         && let Some(s) = t.script.as_mut()
     {
         s.canvas_noise = false;
@@ -368,7 +368,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
         }
         None => {
             // La pagina misma, con su tipo, su `.headers` y su `.sub.`, como la serviria wptserve.
-            let Ok(u) = rsm_url::Url::parse(&url) else { return (0, 0, "url invalida".into()) };
+            let Ok(u) = sillar_url::Url::parse(&url) else { return (0, 0, "url invalida".into()) };
             let r = server.respond(&wptserve::Request::get_url(&u));
             let mut h = head(&url, r.header("Content-Type").unwrap_or("text/html"));
             h.headers = r.headers.clone();
@@ -477,14 +477,14 @@ impl Tally {
 
 #[test]
 fn web_platform_tests() {
-    let Ok(root) = std::env::var("RSM_WPT_DIR") else {
-        omitida("sin RSM_WPT_DIR");
+    let Ok(root) = std::env::var("SILLAR_WPT_DIR") else {
+        omitida("sin SILLAR_WPT_DIR");
         return;
     };
     REAL_DIGEST.store(true, std::sync::atomic::Ordering::Relaxed);
     let root = PathBuf::from(root);
-    let dirs = std::env::var("RSM_WPT_DIRS").unwrap_or_else(|_| "html/canvas/element,workers".into());
-    let verbose = std::env::var("RSM_WPT_VERBOSE").is_ok();
+    let dirs = std::env::var("SILLAR_WPT_DIRS").unwrap_or_else(|_| "html/canvas/element,workers".into());
+    let verbose = std::env::var("SILLAR_WPT_VERBOSE").is_ok();
     let mut jobs = std::collections::VecDeque::new();
     for d in dirs.split(',') {
         let mut files = Vec::new();
@@ -493,11 +493,11 @@ fn web_platform_tests() {
             jobs.extend(variants(&root, &f));
         }
     }
-    // Cada archivo es una pagina independiente: se reparten entre hilos (`RSM_WPT_HILOS`) para que
+    // Cada archivo es una pagina independiente: se reparten entre hilos (`SILLAR_WPT_HILOS`) para que
     // las carpetas grandes quepan en el nocturno. Casi todo el tiempo se va esperando a las que se
     // cuelgan (media-source: 81 s de reloj y 27 s de CPU con 12 hilos), asi que por omision hay 4
     // hilos por procesador, hasta 32.
-    let threads = std::env::var("RSM_WPT_HILOS")
+    let threads = std::env::var("SILLAR_WPT_HILOS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(8, |n| n.get() * 4))
@@ -575,7 +575,7 @@ fn un_archivo_que_no_para_de_asignar_memoria_se_corta_y_cuenta_como_fallido() {
 fn un_archivo_que_no_suelta_la_cpu_se_corta_y_cuenta_como_fallido() {
     FILE_CPU.set(Duration::from_millis(200));
     let page = "<script>for (;;) {}</script>";
-    let cpu = || rsm_sys::process::current_thread_cpu_time().unwrap_or_default();
+    let cpu = || sillar_sys::process::current_thread_cpu_time().unwrap_or_default();
     let before = cpu();
     let (_, _, status) = run_one(Path::new("sin-wpt"), "/cpu.html", Some(page), &[]);
     assert!(status.starts_with("cpu"), "{status}");

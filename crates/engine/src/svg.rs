@@ -1,15 +1,15 @@
-//! El enganche del motor con `rsm-svg`: lo que un SVG toma de la pagina y el afinado de lo que
+//! El enganche del motor con `sillar-svg`: lo que un SVG toma de la pagina y el afinado de lo que
 //! encontro el layout.
 
-pub(crate) use rsm_svg::{
+pub(crate) use sillar_svg::{
     Hidden, MAX_TRACKED_USES, Pictures, Reference, Stage, SvgSize, html_filter, natural_size, page_hidden_styles, render, sprites, stages, tracked,
 };
 
 use crate::view::{Shared, View, allowed};
-use rsm_dom::{Document, NodeId};
-use rsm_engine_svg::Page;
-use rsm_layout::{Hit, PaintItem};
-use rsm_url::Url;
+use sillar_dom::{Document, NodeId};
+use sillar_engine_svg::Page;
+use sillar_layout::{Hit, PaintItem};
+use sillar_url::Url;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ pub(crate) fn page<'a>(v: &'a View, doc: &'a Document) -> Page<'a> {
 /// Afina lo que encontro el layout en el punto `at`: hasta las formas de un `<svg>` en linea y, si
 /// la de debajo es un `<foreignObject>`, hasta lo que tenga dentro.
 pub(crate) fn refine(v: &View, doc: &Document, mut h: Hit, at: (f32, f32), within: &Within, accept: &dyn Fn(NodeId) -> bool) -> Hit {
-    for _ in 0..=rsm_layout::limits::MAX_ISLAND_DEPTH {
+    for _ in 0..=sillar_layout::limits::MAX_ISLAND_DEPTH {
         h = page(v, doc).refine(h, crate::paint::padding_box, crate::paint::content_box);
         let Some(inner) = v.layout.hit_island(h.element, at.0, at.1, within, accept) else { break };
         h = inner;
@@ -33,7 +33,7 @@ pub(crate) fn refine(v: &View, doc: &Document, mut h: Hit, at: (f32, f32), withi
 /// Si un punto cae donde deja ver el `clip-path` de lo pintado.
 type Within<'a> = dyn Fn(&PaintItem, (f32, f32)) -> bool + 'a;
 
-impl rsm_svg::Resources for Shared {
+impl sillar_svg::Resources for Shared {
     fn language(&self) -> String {
         self.language.borrow().clone()
     }
@@ -56,7 +56,7 @@ impl rsm_svg::Resources for Shared {
         self.images.borrow().origin_clean(url)
     }
 
-    fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<rsm_gfx::Image>> {
+    fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<sillar_gfx::Image>> {
         self.images.borrow_mut().bitmap(url, w, h)
     }
 

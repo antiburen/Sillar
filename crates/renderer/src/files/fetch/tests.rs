@@ -1,5 +1,5 @@
 use super::*;
-use rsm_protocol::{NetErrorCode, ResponseHead, ResponseKind};
+use sillar_protocol::{NetErrorCode, ResponseHead, ResponseKind};
 use std::sync::mpsc;
 
 fn head() -> ResponseHead {

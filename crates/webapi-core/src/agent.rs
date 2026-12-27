@@ -9,12 +9,12 @@
 
 use crate::cx::Cx;
 use crate::host::Host;
-use rsm_js::{RealmId, Rooted, Runtime, Value};
+use sillar_js::{RealmId, Rooted, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Member {
     pub page: u32,
     pub realm: RealmId,
@@ -22,7 +22,7 @@ pub struct Member {
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Registry {
     live: RefCell<Vec<Member>>,
     /// Ya no estan en el agente: duran (con su arbol) mientras el runtime no suelte su realm.
@@ -107,14 +107,14 @@ impl Registry {
 }
 
 /// El agente de `cx` y su pagina, si comparte runtime con otras.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn of(cx: &Cx) -> Option<(Rc<Registry>, u32)> {
     cx.agent.borrow().as_ref().and_then(|(r, p)| Some((r.upgrade()?, *p)))
 }
 
 /// El documento vivo de la pagina `page` en el agente de `cx`. Una ventana retirada no alcanza
 /// a ninguno.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn member(cx: &Cx, page: u32) -> Option<Member> {
     if cx.dead.get() {
         return None;
@@ -140,7 +140,7 @@ impl Host for DeadHost {
 /// Deja inerte el documento `cx` (y sus documentos en blanco) sin soltar aun su realm: lo que
 /// un codigo del agente le pida ya no sale. Se puede deshacer con [`revive`] para sus oyentes de
 /// salida.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn detach(cx: &Cx) {
     if cx.dead.replace(true) {
         return;
@@ -156,7 +156,7 @@ pub fn detach(cx: &Cx) {
 }
 
 /// Devuelve el `Host` a un documento apartado con [`detach`], para sus oyentes de salida.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn revive(cx: &Cx) {
     let Some(old) = cx.parked.borrow_mut().take() else { return };
     if let Ok(mut host) = cx.host.try_borrow_mut() {
@@ -183,7 +183,7 @@ impl Host for Gone {
 
 /// Retira del agente el documento `cx`: queda inerte, sale del registro y se suelta su realm
 /// (su codigo sigue funcionando mientras algo alcance sus objetos).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn retire(cx: &Cx, rt: &mut Runtime) {
     detach(cx);
     cx.parked.borrow_mut().take();
@@ -211,7 +211,7 @@ fn forget(cx: &Cx) -> Option<RealmId> {
 
 /// La ventana se suelta sin el runtime a mano (no deberia pasar): queda inerte y su realm se
 /// retira en la siguiente tarea del agente.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn orphan(cx: &Cx) {
     let registry = of(cx).map(|x| x.0);
     detach(cx);

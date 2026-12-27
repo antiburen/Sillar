@@ -2,7 +2,7 @@
 //! abrirlo y aqui se sirven por rangos, como una respuesta mas. La pagina puede revocar la URL
 //! despues: lo que suena ya no depende de ella.
 
-use rsm_net::{Body, Event, Feed, Feeder, Fetch, Headers, Request, ResponseHead, ResponseType};
+use sillar_net::{Body, Event, Feed, Feeder, Fetch, Headers, Request, ResponseHead, ResponseType};
 use std::io::{self, Read};
 use std::ops::Range;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -140,7 +140,7 @@ impl Slot {
         head.content_length = Some(blob.len - from);
         let (feeder, fetch, flow) = fed();
         // Si no arranca, soltar `feeder` corta la respuesta.
-        let _ = std::thread::Builder::new().name("rsm-medios-blob".into()).stack_size(256 << 10).spawn(move || serve(&blob, from, head, feeder, &flow));
+        let _ = std::thread::Builder::new().name("sillar-medios-blob".into()).stack_size(256 << 10).spawn(move || serve(&blob, from, head, feeder, &flow));
         Some(fetch)
     }
 }
@@ -200,7 +200,7 @@ mod tests {
     }
 
     fn ask(slot: &Slot, from: u64) -> (u16, Option<String>, Vec<u8>) {
-        let url = rsm_url::Url::parse("blob:http://a.example/1").unwrap();
+        let url = sillar_url::Url::parse("blob:http://a.example/1").unwrap();
         let request = Request::get(url).with_range(from, None, None);
         let (head, body, _) = slot.fetch(|| false, &request).unwrap().collect().unwrap();
         (head.status, head.headers.get("content-range").map(str::to_string), body)
@@ -235,6 +235,6 @@ mod tests {
         assert!(blob(b"ab", vec![(3, 1, file(b"x"))]).is_none(), "un rango detras de lo que no llego");
         assert!(blob(b"ab", vec![(2, 1, file(b"x")), (1, 1, file(b"x"))]).is_none(), "en desorden");
         let empty = Slot::default();
-        assert!(empty.fetch(|| true, &Request::get(rsm_url::Url::parse("blob:x").unwrap())).is_none(), "cerrado mientras esperaba");
+        assert!(empty.fetch(|| true, &Request::get(sillar_url::Url::parse("blob:x").unwrap())).is_none(), "cerrado mientras esperaba");
     }
 }

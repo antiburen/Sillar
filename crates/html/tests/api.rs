@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-use rsm_dom::{Document, NodeData, NodeId, QuirksMode};
-use rsm_html::{Encoding, Notification, ParseEvent, Parser, ParserOptions, parse_bytes, parse_document, parse_fragment, serialize, serialize_outer};
+use sillar_dom::{Document, NodeData, NodeId, QuirksMode};
+use sillar_html::{Encoding, Notification, ParseEvent, Parser, ParserOptions, parse_bytes, parse_document, parse_fragment, serialize, serialize_outer};
 
 fn opts() -> ParserOptions {
     ParserOptions::default()
@@ -203,7 +203,7 @@ fn encoding_detection() {
 
 #[test]
 fn legacy_cjk_documents() {
-    use rsm_html::encoding::{Detection, encode};
+    use sillar_html::encoding::{Detection, encode};
     // Mucho texto: en `file:` se detecta sin pista del dominio (`MIN_CHARS`).
     let text = "日本語のページです。文字コードの判定をためします。ひらがなとカタカナと漢字。".repeat(16);
     let text = text.as_str();
@@ -368,8 +368,8 @@ fn foreign_attributes_have_namespace() {
         e.attributes.iter().find(|a| a.name == *name).unwrap().namespace.map(|n| n.as_str().to_string())
     };
     assert_eq!(ns("p", "xmlns"), None);
-    assert_eq!(ns("s", "xmlns").as_deref(), Some(rsm_dom::XMLNS_NAMESPACE));
-    assert_eq!(ns("s", "href").as_deref(), Some(rsm_dom::XLINK_NAMESPACE));
+    assert_eq!(ns("s", "xmlns").as_deref(), Some(sillar_dom::XMLNS_NAMESPACE));
+    assert_eq!(ns("s", "href").as_deref(), Some(sillar_dom::XLINK_NAMESPACE));
 }
 
 #[test]
@@ -431,13 +431,13 @@ fn recorded_insertions_come_in_bounded_batches() {
     // Un trozo enorme no deja crecer la lista: `run` se detiene cada INSERTION_BATCH cambios.
     let mut p = Parser::new(opts());
     p.set_record_insertions(true);
-    p.feed_str(&"<br>".repeat(3 * rsm_html::INSERTION_BATCH));
+    p.feed_str(&"<br>".repeat(3 * sillar_html::INSERTION_BATCH));
     let (mut batches, mut total) = (0, 0);
     loop {
         match p.run() {
             ParseEvent::Insertions => {
                 let n = p.take_insertions().len();
-                assert!(n <= rsm_html::INSERTION_BATCH + 1, "{n}");
+                assert!(n <= sillar_html::INSERTION_BATCH + 1, "{n}");
                 batches += 1;
                 total += n;
             }
@@ -447,10 +447,10 @@ fn recorded_insertions_come_in_bounded_batches() {
     }
     total += p.take_insertions().len();
     assert!(batches >= 2, "{batches}");
-    assert_eq!(total, 3 + 3 * rsm_html::INSERTION_BATCH, "html, head, body y cada br");
+    assert_eq!(total, 3 + 3 * sillar_html::INSERTION_BATCH, "html, head, body y cada br");
     // Apagado nunca se detiene.
     let mut p = Parser::new(opts());
-    p.feed_str(&"<br>".repeat(3 * rsm_html::INSERTION_BATCH));
+    p.feed_str(&"<br>".repeat(3 * sillar_html::INSERTION_BATCH));
     pump(&mut p);
 }
 
@@ -465,7 +465,7 @@ fn selectedcontent_update_records_removal_and_clones() {
     let doc = p.document();
     // Al entrar la opcion se vacia (un registro con lo quitado); al cerrarse, uno con las copias.
     let sc = doc.descendants(doc.root()).find(|&n| doc.element(n).is_some_and(|e| e.is_html("selectedcontent"))).unwrap();
-    let whole: Vec<&rsm_html::Insertion> = got.iter().filter(|i| i.node.is_none()).collect();
+    let whole: Vec<&sillar_html::Insertion> = got.iter().filter(|i| i.node.is_none()).collect();
     assert_eq!(whole.len(), 2, "{whole:?}");
     assert!(whole.iter().all(|i| i.parent == sc));
     let (old, added) = (&whole[0].removed, &whole[1].added);
@@ -476,7 +476,7 @@ fn selectedcontent_update_records_removal_and_clones() {
     let at = |n: NodeId| got.iter().position(|i| i.node == Some(n)).unwrap();
     let option = doc.descendants(doc.root()).find(|&n| doc.element(n).is_some_and(|e| e.is_html("option"))).unwrap();
     let b = doc.children(option).last().unwrap();
-    let pos = |w: &rsm_html::Insertion| got.iter().position(|i| i == w).unwrap();
+    let pos = |w: &sillar_html::Insertion| got.iter().position(|i| i == w).unwrap();
     assert_eq!(pos(whole[0]), at(option) + 1, "se vacia justo al insertar la opcion");
     assert!(pos(whole[1]) > at(b), "se rellena tras sus hijos");
     // Sin anotar, los hijos viejos se liberan como antes.

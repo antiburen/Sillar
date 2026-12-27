@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
-use rsm_gfx::Color;
+use sillar_engine::host::*;
+use sillar_gfx::Color;
 
 const CTRL: Modifiers = Modifiers { ctrl: true, shift: false, alt: false, meta: false };
 const SHIFT: Modifiers = Modifiers { ctrl: false, shift: true, alt: false, meta: false };
@@ -326,7 +326,7 @@ fn zoom_and_resize_relayout() {
     // Con zoom 2 el viewport mide la mitad en px CSS y las letras el doble en pixeles.
     assert_eq!(t.rect("d")[2], 200.0);
     let list = t.paint();
-    assert!(list.items.iter().any(|i| matches!(i, rsm_gfx::Item::Glyphs { size, .. } if *size == 32.0)));
+    assert!(list.items.iter().any(|i| matches!(i, sillar_gfx::Item::Glyphs { size, .. } if *size == 32.0)));
     t.page.resize(&mut t.host, 400, 300, 1.0);
     assert_eq!(t.rect("d")[2], 100.0);
     assert_eq!(t.host.damage.last(), Some(&None));

@@ -7,8 +7,8 @@
 use crate::bind::{Cls, Reg, array, dict_bool, dict_get, is_callable, list_from, need, to_str};
 use crate::cx::{Cx, Res, UNDEF};
 use crate::obj::ObjData;
-use rsm_dom::{Atom, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Atom, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -16,7 +16,7 @@ use std::rc::Rc;
 pub const MAX_PENDING_RECORDS: usize = 1 << 20;
 
 #[derive(Clone, Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Options {
     pub child_list: bool,
     pub attributes: bool,
@@ -28,7 +28,7 @@ pub struct Options {
 }
 
 #[derive(Clone)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Registration {
     pub observer: u64,
     pub options: Options,
@@ -36,18 +36,18 @@ pub struct Registration {
     pub source: Option<NodeId>,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ObserverData {
     pub nodes: Vec<NodeId>,
     pub pending: usize,
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct MoState {
     pub regs: HashMap<NodeId, Vec<Registration>>,
     /// Observadores con registros pendientes, en orden.
-    pub pending: Vec<(u64, rsm_js::Rooted)>,
+    pub pending: Vec<(u64, sillar_js::Rooted)>,
     pub microtask_queued: bool,
 }
 
@@ -112,7 +112,7 @@ fn queue(cx: &Cx, rt: &mut Runtime, target: NodeId, kind: Kind<'_>) -> Res<()> {
 
 /// Datos de un `MutationRecord`. Los envoltorios de los nodos se crean al leerlos;
 /// hasta que muere el registro, sus nodos quedan sujetos (`State::pins`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct RecData {
     ty: &'static str,
     target: NodeId,
@@ -275,15 +275,15 @@ pub(crate) fn queue_child_list(
     queue(cx, rt, target, Kind::ChildList { added, removed, prev, next })
 }
 /// Hay algun observador registrado (si no, el parser no necesita anotar sus inserciones).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn any_observer(cx: &Cx) -> bool {
     !cx.page.borrow().mo.regs.is_empty()
 }
 
 /// Nodos que inserto el parser: un registro `childList` por nodo, con los hermanos que tenia al
 /// insertarse. Se entregan en el siguiente punto de control de microtareas.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn parser_inserted(cx: &Cx, rt: &mut Runtime, list: Vec<rsm_html::Insertion>) -> Res<()> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn parser_inserted(cx: &Cx, rt: &mut Runtime, list: Vec<sillar_html::Insertion>) -> Res<()> {
     // Los nodos que quito el parser se liberan cuando ya nada los sujete (ni un registro).
     cx.s.borrow_mut().pending_free.extend(list.iter().flat_map(|i| i.removed.iter().copied()));
     for i in list {

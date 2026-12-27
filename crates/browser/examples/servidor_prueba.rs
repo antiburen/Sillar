@@ -1,5 +1,5 @@
 //! Servidor HTTP local para probar el navegador extremo a extremo.
-//! Uso: `cargo run -p rsmium --example servidor_prueba -- <puerto> [ip...]` (por defecto 127.0.0.1;
+//! Uso: `cargo run -p sillar --example servidor_prueba -- <puerto> [ip...]` (por defecto 127.0.0.1;
 //! varias IP de bucle local, como 127.0.0.2, sirven como sitios distintos).
 //! Rutas: `/`, `/texto.txt`, `/imagen.png`, `/descarga.zip`, `/largo.txt`, `/lento`.
 #![forbid(unsafe_code)]
@@ -16,7 +16,7 @@ fn png() -> Vec<u8> {
             rgba.extend_from_slice(&[(x * 255 / w) as u8, (y * 255 / h) as u8, 200, 255]);
         }
     }
-    rsm_image::encode_png(w, h, &rgba, rsm_image::PixelFormat::Straight).unwrap_or_default()
+    sillar_image::encode_png(w, h, &rgba, sillar_image::PixelFormat::Straight).unwrap_or_default()
 }
 
 fn main() {

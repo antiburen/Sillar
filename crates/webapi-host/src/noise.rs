@@ -1,5 +1,5 @@
 //! La perturbacion contra huellas de los pixeles que lee un script (2D o WebGL). La clave de
-//! sesion y de sitio la pone `rsm-webapi`; aqui solo esta la cuenta, que pasa por cada pixel
+//! sesion y de sitio la pone `sillar-webapi`; aqui solo esta la cuenta, que pasa por cada pixel
 //! leido y por eso hace de ocho en ocho cuando la CPU tiene AVX2.
 
 const C1: u64 = 0xbf58_476d_1ce4_e5b9;
@@ -42,7 +42,7 @@ fn pixels(row: &mut [[u8; 4]], key: u64, mut at: u64) {
 /// Las filas miden `width` pixeles y la primera empieza en (`x0`, `y0`).
 pub fn perturb(rgba: &mut [u8], key: u64, x0: i32, y0: i32, width: u32) {
     #[cfg(target_arch = "x86_64")]
-    if let Some(token) = rsm_arch::simd::Avx2::detect() {
+    if let Some(token) = sillar_arch::simd::Avx2::detect() {
         return by_eight(token, rgba, key, x0, y0, width);
     }
     by_one(rgba, key, x0, y0, width);
@@ -56,7 +56,7 @@ fn by_one(rgba: &mut [u8], key: u64, x0: i32, y0: i32, width: u32) {
 }
 
 #[cfg(target_arch = "x86_64")]
-rsm_arch::simd_fn! {
+sillar_arch::simd_fn! {
     /// Lo mismo que `by_one` con dos vectores de cuatro pixeles a la vez, que se solapan en la
     /// CPU. El vector solo decide que pixeles se tocan (uno de cada 32): esos los hace `one`.
     fn by_eight(Avx2; rgba: &mut [u8], key: u64, x0: i32, y0: i32, width: u32) {
@@ -96,8 +96,8 @@ rsm_arch::simd_fn! {
             let mut done = 0u64;
             for eight in eights {
                 let (halves, _) = eight.as_flattened().as_chunks::<16>();
-                let a = _mm256_cvtepu32_epi64(rsm_arch::simd::load128(&halves[0]));
-                let b = _mm256_cvtepu32_epi64(rsm_arch::simd::load128(&halves[1]));
+                let a = _mm256_cvtepu32_epi64(sillar_arch::simd::load128(&halves[0]));
+                let b = _mm256_cvtepu32_epi64(sillar_arch::simd::load128(&halves[1]));
                 let next = _mm256_add_epi64(at, step);
                 let ha = mix!(_mm256_xor_si256(at, _mm256_slli_epi64::<17>(a)));
                 let hb = mix!(_mm256_xor_si256(next, _mm256_slli_epi64::<17>(b)));

@@ -1,16 +1,16 @@
-//! El historial del documento: la copia de sus entradas (`rsm_webapi_host::history`), los
+//! El historial del documento: la copia de sus entradas (`sillar_webapi_host::history`), los
 //! estados serializados y el aviso al navegador. `history`, `location`, los enlaces, los
 //! formularios y la Navigation API cambian de entrada solo por aqui.
 
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
-use rsm_url::Url;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::{HistoryCommand, HistoryUpdate, agent, blank, eventloop, message, page, window_api, worker};
-use rsm_webapi_host::history::MAX_STATE_BYTES;
-pub use rsm_webapi_host::history::{HistoryEntry, HistoryList};
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
+use sillar_url::Url;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::{HistoryCommand, HistoryUpdate, agent, blank, eventloop, message, page, window_api, worker};
+use sillar_webapi_host::history::MAX_STATE_BYTES;
+pub use sillar_webapi_host::history::{HistoryEntry, HistoryList};
 
 /// `NavigationType`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -429,7 +429,7 @@ pub fn failed(cx: &Cx, rt: &mut Runtime, e: Value) {
     if cx.is_term(e) {
         cx.terminated.set(true);
     } else {
-        let _ = rsm_webapi_core::events::report_exception(cx, rt, e);
+        let _ = sillar_webapi_core::events::report_exception(cx, rt, e);
     }
 }
 
@@ -501,7 +501,7 @@ pub fn page_reveal(cx: &Cx, rt: &mut Runtime, transition: Value) -> Res<bool> {
 
 /// El documento vuelve de la cache de ida y vuelta (ver [`SessionHistory::reactivate`]).
 ///
-/// [`SessionHistory::reactivate`]: rsm_webapi_host::history::SessionHistory::reactivate
+/// [`SessionHistory::reactivate`]: sillar_webapi_host::history::SessionHistory::reactivate
 pub fn reactivated(cx: &Cx, rt: &mut Runtime, entry: HistoryEntry, from: Option<HistoryEntry>) -> Res<()> {
     ensure(cx);
     cx.page.borrow_mut().history.reactivate(entry, from);

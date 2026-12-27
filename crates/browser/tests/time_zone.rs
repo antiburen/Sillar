@@ -5,29 +5,29 @@
 //! toca: la orden `zona` del guion hace de Windows y da su aviso.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -136,7 +136,7 @@ fn a_time_zone_change_reaches_every_live_context() {
         return;
     }
     let port = server();
-    let dir = std::env::temp_dir().join(format!("rsmium-zona-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-zona-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // El 1 de enero de 1970 a las 00:00 UTC: las 9 en Tokio, las 19 del dia anterior en Nueva York.
@@ -159,7 +159,7 @@ fn a_time_zone_change_reaches_every_live_context() {
         urls: vec!["about:blank".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default().trim().to_string();
     let (before, tokyo, york) = (read("antes.txt"), read("tokio.txt"), read("york.txt"));
     let (still, back) = (read("quieta.txt"), read("vuelta.txt"));

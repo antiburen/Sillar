@@ -1,14 +1,14 @@
 # Minimos de las suites externas: cifras de casos o subpruebas superados que no pueden bajar.
 # Formato: `suite clave valor`. `cargo x suites` las mide y avisa cuando conviene subirlas;
 # bajarlas es debilitar las pruebas (RULES, regla 8) y `cargo x vigilar-pruebas` lo senala.
-# Versiones de las suites: pruebas/suites.txt. Carpetas: RSM_TEST262_DIR, RSM_WPT_DIR,
-# RSM_HTML5LIB_DIR, WEBGL_CTS_DIR, RSM_WASM_SPEC_DIR, RSM_PDFJS_DIR (ver crates/xtask/README.md).
+# Versiones de las suites: pruebas/suites.txt. Carpetas: SILLAR_TEST262_DIR, SILLAR_WPT_DIR,
+# SILLAR_HTML5LIB_DIR, WEBGL_CTS_DIR, SILLAR_WASM_SPEC_DIR, SILLAR_PDFJS_DIR (ver crates/xtask/README.md).
 
-# test262 (`cargo run -p rsm-js --example test262`): `language`, `built-ins` y `annexB` aplicables; `intl402` aparte.
+# test262 (`cargo run -p sillar-js --example test262`): `language`, `built-ins` y `annexB` aplicables; `intl402` aparte.
 test262 aplicables 47286
 test262 intl402 2601
 
-# web-platform-tests en el arnes de rsm-webapi (subpruebas superadas por carpeta).
+# web-platform-tests en el arnes de sillar-webapi (subpruebas superadas por carpeta).
 wpt-webapi IndexedDB 1339
 wpt-webapi dom 6138
 wpt-webapi domparsing 539
@@ -60,11 +60,11 @@ wpt-engine infrastructure 86
 wpt-engine content-security-policy/connect-src 24
 codec-opus vectores 24
 
-# Suite oficial de WebAssembly (`cargo run --release -p rsm-wasm --example wast -- <repo>`, RSM_WASM_SPEC_DIR):
+# Suite oficial de WebAssembly (`cargo run --release -p sillar-wasm --example wast -- <repo>`, SILLAR_WASM_SPEC_DIR):
 # asertos superados de `test/core` y `test/legacy` (decodificacion, validacion y ejecucion, GC incluido).
 wasm-spec core 64161
 wasm-spec legacy 164
-# Hilos (`WebAssembly/threads`, `test/core/threads`, RSM_WASM_THREADS_DIR): atomicas, wait/notify y los modelos de
+# Hilos (`WebAssembly/threads`, `test/core/threads`, SILLAR_WASM_THREADS_DIR): atomicas, wait/notify y los modelos de
 # memoria con varios hilos (`thread`/`wait` del guion, cada hilo con su almacen y la misma memoria compartida).
 wasm-threads threads 456
 # web-platform-tests a traves del motor (crates/engine/tests/wpt.rs): WebCryptoAPI. Medido 51272 con las operaciones en
@@ -73,7 +73,7 @@ wpt-engine WebCryptoAPI 52532
 wpt-engine resource-timing 215
 wpt-engine wasm/jsapi 2078
 
-# Wycheproof por la interfaz de WebCrypto de rsm-crypto (crates/crypto/tests/wycheproof.rs): casos conformes por familia.
+# Wycheproof por la interfaz de WebCrypto de sillar-crypto (crates/crypto/tests/wycheproof.rs): casos conformes por familia.
 crypto-vectores aes-cbc 216
 crypto-vectores aes-gcm 316
 crypto-vectores aes-kw 165
@@ -118,7 +118,7 @@ webgl-khronos archivos 648
 webgl2-khronos comprobaciones 270827
 webgl2-khronos archivos 965
 
-# Corpus de pdf.js (crates/pdf/tests/corpus.rs, RSM_PDFJS_DIR): archivos que pasan cada etapa sin panico y dentro de su presupuesto.
+# Corpus de pdf.js (crates/pdf/tests/corpus.rs, SILLAR_PDFJS_DIR): archivos que pasan cada etapa sin panico y dentro de su presupuesto.
 pdfjs lexico 1132
 pdfjs abiertos 1120
 pdfjs paginas 1115

@@ -112,9 +112,9 @@ impl Painter<'_> {
         if self.charge(list.items.len() as u64 + (mw as f64 * mh as f64 / AREA_PER_STEP) as u64).is_err() {
             return None;
         }
-        let renderer = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20);
+        let renderer = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20);
         let mut buf = vec![0u8; mw as usize * mh as usize * 4];
-        renderer.render(&list, &mut buf, mw, mh, mw as usize * 4, &[rsm_gfx::IRect::new(0, 0, mw as i32, mh as i32)]);
+        renderer.render(&list, &mut buf, mw, mh, mw as usize * 4, &[sillar_gfx::IRect::new(0, 0, mw as i32, mh as i32)]);
         let tr = m.transfer.as_ref().and_then(|t| crate::function::Function::parse(self.doc, t).ok());
         let mut out = Vec::new();
         let lut: Vec<u8> = (0..256)

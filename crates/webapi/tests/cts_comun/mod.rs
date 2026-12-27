@@ -1,4 +1,4 @@
-//! Lo comun de los arneses de la suite de Khronos de WebGL (el de `rsm-webapi` y el del motor):
+//! Lo comun de los arneses de la suite de Khronos de WebGL (el de `sillar-webapi` y el del motor):
 //! lista de pruebas, XHR sincrono simulado y recuento.
 
 #![allow(dead_code)]

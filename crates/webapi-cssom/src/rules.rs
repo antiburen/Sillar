@@ -11,13 +11,13 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::style::{StyleData, style_object};
-use rsm_css::{CssError, CssRule, Keyframe, MediaList, ParseOptions, RuleContext, StyleSheet};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_css::{CssError, CssRule, Keyframe, MediaList, ParseOptions, RuleContext, StyleSheet};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Hoja tal como la ven los scripts.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct SheetRec {
     source: Source,
     /// Lo ultimo visto: lo que sigue mostrando una hoja que ya no esta en el documento.
@@ -32,7 +32,7 @@ enum Source {
 }
 
 /// Una regla (o un fotograma) y donde esta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct RuleNode {
     sheet: Rc<SheetRec>,
     place: RefCell<Place>,
@@ -326,7 +326,7 @@ impl RuleNode {
 /// [`RuleContext`] con sus selectores.
 enum Inside {
     Group,
-    Style(rsm_css::SelectorList),
+    Style(sillar_css::SelectorList),
     Scope { direct: bool },
 }
 
@@ -616,7 +616,7 @@ fn insert_rule(cx: &Cx, rt: &mut Runtime, owner: Value, text: &str, index: usize
                 .unwrap_or(Err(CssError::State))
         }
         // Las reglas anidadas no pasan de lo que admite el analisis: recorrerlas es recursivo.
-        Some(n) if n.depth() >= rsm_css::limits::MAX_RULE_DEPTH => Err(CssError::Hierarchy),
+        Some(n) if n.depth() >= sillar_css::limits::MAX_RULE_DEPTH => Err(CssError::Hierarchy),
         Some(n) => {
             let inside = n.context_inside(cx);
             let depth = n.depth();
@@ -703,7 +703,7 @@ fn append_frame(cx: &Cx, rt: &mut Runtime, owner: Value, text: &str) -> HostResu
 
 /// El ultimo fotograma con exactamente esas posiciones.
 fn find_frame(cx: &Cx, node: &Rc<RuleNode>, key: &str) -> Option<usize> {
-    let key = rsm_css::parse_keyframe_selector(key)?;
+    let key = sillar_css::parse_keyframe_selector(key)?;
     node.read(cx, |i| match i {
         ItemRef::Rule(CssRule::Keyframes(k)) => k.frames.iter().rposition(|f| f.offsets == key),
         _ => None,
@@ -713,7 +713,7 @@ fn find_frame(cx: &Cx, node: &Rc<RuleNode>, key: &str) -> Option<usize> {
 
 // ---- hojas ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct SheetData {
     pub(crate) rec: Rc<SheetRec>,
     pub href: Option<String>,
@@ -742,7 +742,7 @@ fn sheet_field(cx: &Cx, rt: &Runtime, v: Value, f: impl FnOnce(&SheetData) -> Op
     cx.s.borrow().objs.get(d)?.area::<SheetData>().and_then(f)
 }
 
-fn sheet_object(cx: &Cx, rt: &mut Runtime, info: &rsm_webapi_host::host::SheetInfo) -> HostResult {
+fn sheet_object(cx: &Cx, rt: &mut Runtime, info: &sillar_webapi_host::host::SheetInfo) -> HostResult {
     let g = rt.global_object();
     let cache = cx.slot_obj(rt, g, "sheets")?;
     let key = info.id.to_string();
@@ -822,7 +822,7 @@ pub fn sheet_owner_mixin(c: Cls) -> Cls {
 // ---- MediaList ----
 
 /// De donde es una `MediaList`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum MediaOf {
     Sheet(Rc<SheetRec>),
     /// `@media` o `@import`.
@@ -1425,7 +1425,7 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 /// `start` y `end` de `CSSScopeRule`: su lista de selectores, o `null` si no la lleva.
 fn scope_limit(cx: &Cx, rt: &mut Runtime, call: &CallInfo, end: bool) -> HostResult {
     let text = of_rule(cx, rt, call, None, |r| match r {
-        CssRule::Scope(s) => Some(if end { &s.end } else { &s.start }.as_ref().map(rsm_css::SelectorList::to_css)),
+        CssRule::Scope(s) => Some(if end { &s.end } else { &s.start }.as_ref().map(sillar_css::SelectorList::to_css)),
         _ => None,
     })?;
     match text {
@@ -1435,7 +1435,7 @@ fn scope_limit(cx: &Cx, rt: &mut Runtime, call: &CallInfo, end: bool) -> HostRes
 }
 
 /// `@layer a, b;`, `@import` y `@namespace`.
-fn register_statements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_js::ClassId) {
+fn register_statements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: sillar_js::ClassId) {
     Cls::new(cx, "CSSLayerStatementRule")
         .parent(rule)
         .getter("nameList", |cx, rt, call| {
@@ -1520,7 +1520,7 @@ fn register_statements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_j
 }
 
 /// `@font-face`, `@property`, `@keyframes` y sus fotogramas.
-fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_js::ClassId) {
+fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: sillar_js::ClassId) {
     let face = Cls::new(cx, "CSSFontFaceRule").parent(rule);
     style_accessor(face, true).obj(rt, reg);
     Cls::new(cx, "CSSViewTransitionRule")
@@ -1637,7 +1637,7 @@ fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: rsm_
         |cx, rt, call| {
             let node = this_rule(cx, rt, call)?;
             let v = arg_str(cx, rt, call, 0)?;
-            let Some(offsets) = rsm_css::parse_keyframe_selector(&v) else {
+            let Some(offsets) = sillar_css::parse_keyframe_selector(&v) else {
                 return Err(dom_err(cx, rt, "SyntaxError", &format!("The key '{v}' is invalid and cannot be parsed")));
             };
             node.write(cx, |i| {

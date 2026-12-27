@@ -9,8 +9,8 @@
 //! guarda con el perfil y la borran «Restablecer permisos» y el borrado de datos.
 
 use crate::profile::Settings;
-use rsm_protocol::PermissionKind;
-use rsm_url::Origin;
+use sillar_protocol::PermissionKind;
+use sillar_url::Origin;
 use std::time::{Duration, Instant};
 
 /// Decisiones que recuerda la sesion de incognito; con mas, se olvida la mas antigua.
@@ -168,7 +168,7 @@ impl VisibleDelay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_url::Url;
+    use sillar_url::Url;
 
     const NOTIF: u32 = PermissionKind::Notifications as u32;
 

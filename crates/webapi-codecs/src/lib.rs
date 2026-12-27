@@ -1,6 +1,6 @@
 //! Los datos de WebCodecs para scripts: `VideoFrame`, `AudioData`, `EncodedVideoChunk`,
 //! `EncodedAudioChunk` y `VideoColorSpace`. Los decodificadores que los usan estan en
-//! `rsm-webapi-decoders`.
+//! `sillar-webapi-decoders`.
 //!
 //! Todo lo que llega es hostil: los tamanos se comprueban con aritmetica comprobada antes de
 //! reservar, las opciones se leen enteras antes de tocar ningun bufer (un `valueOf` puede
@@ -10,21 +10,21 @@
 //! demas datos, se clona y viaja entre una ventana y sus workers sin copiar sus bytes (ver
 //! `transfer`).
 //!
-//! Interno de rsm-webapi, que registra sus clases y lo engancha, y de rsm-webapi-decoders.
+//! Interno de sillar-webapi, que registra sus clases y lo engancha, y de sillar-webapi-decoders.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod audio;
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod chunk;
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod color;
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod frame;
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod layout;
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub mod memory;
 mod source;
 mod transfer;
@@ -33,14 +33,14 @@ pub use memory::{holding, released};
 pub use source::image_of;
 pub use transfer::{export, import, kind};
 
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::any::Any;
 use std::rc::Rc;
 
 /// Registra las clases de WebCodecs de una ventana o un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     color::register(cx, rt, reg);
     chunk::register(cx, rt, reg);
@@ -50,21 +50,21 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 }
 
 /// Como en Chrome, un constructor que pide un argumento lo dice en su `length`.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn needs_argument(mut class: Cls) -> Cls {
     class.b = class.b.constructor_length(1);
     class
 }
 
 /// El estado de `v` si es un objeto de la clase cuyo estado es `T` (se copia: son referencias).
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn peek<T: Any + Clone>(cx: &Cx, rt: &Runtime, v: Value) -> Option<T> {
     let d = cx.obj_data(rt, v)?;
     cx.s.borrow().objs.get(d)?.area::<T>().cloned()
 }
 
 /// Como [`peek`] para `this`: si no lo es, `Illegal invocation`.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn this<T: Any + Clone>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<T> {
     match peek(cx, rt, call.this) {
         Some(s) => Ok(s),
@@ -82,7 +82,7 @@ fn update<T: Any>(cx: &Cx, rt: &Runtime, v: Value, f: impl FnOnce(&mut T)) {
 }
 
 /// Un argumento que es un diccionario: `undefined` y `null` valen por uno vacio.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn dictionary(cx: &Cx, rt: &mut Runtime, v: Value, what: &str, name: &str) -> Res<Value> {
     if v.is_object() {
         return Ok(v);
@@ -93,13 +93,13 @@ pub fn dictionary(cx: &Cx, rt: &mut Runtime, v: Value, what: &str, name: &str) -
     Err(cx.type_error(rt, &format!("Failed to {what}: The provided value is not of type '{name}'.")))
 }
 
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn missing(cx: &Cx, rt: &mut Runtime, what: &str, dict: &str, member: &str) -> Value {
     cx.type_error(rt, &format!("Failed to {what}: Failed to read the '{member}' property from '{dict}': Required member is undefined."))
 }
 
 /// Un entero con `[EnforceRange]`: finito y dentro de `min..=max` tras truncar.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn enforce(cx: &Cx, rt: &mut Runtime, v: Value, min: f64, max: f64, what: &str, member: &str) -> Res<f64> {
     let n = to_num(cx, rt, v)?;
     let t = n.trunc();
@@ -113,7 +113,7 @@ pub fn enforce(cx: &Cx, rt: &mut Runtime, v: Value, min: f64, max: f64, what: &s
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
 /// Un valor de enumeracion IDL de `list`.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn choice(cx: &Cx, rt: &mut Runtime, v: Value, list: &[&'static str], what: &str, ty: &str) -> Res<&'static str> {
     let s = to_str(cx, rt, v)?;
     match list.iter().find(|x| **x == s) {
@@ -124,7 +124,7 @@ pub fn choice(cx: &Cx, rt: &mut Runtime, v: Value, list: &[&'static str], what: 
 
 /// `DOMRectReadOnly` nuevo con esas medidas.
 fn rect(cx: &Cx, rt: &mut Runtime, x: u32, y: u32, w: u32, h: u32) -> Res<Value> {
-    let o = cx.new_obj(rt, cx.c().get("DOMRectReadOnly"), rsm_webapi_core::obj::ObjData::Plain)?;
+    let o = cx.new_obj(rt, cx.c().get("DOMRectReadOnly"), sillar_webapi_core::obj::ObjData::Plain)?;
     for (k, n) in [("x", x), ("y", y), ("w", w), ("h", h)] {
         cx.slot_set(rt, o, k, Value::number(f64::from(n)))?;
     }
@@ -132,7 +132,7 @@ fn rect(cx: &Cx, rt: &mut Runtime, x: u32, y: u32, w: u32, h: u32) -> Res<Value>
 }
 
 /// Un `BufferSource`, compartido o no, aunque este separado.
-#[doc(hidden)] // interno de rsm-webapi-decoders
+#[doc(hidden)] // interno de sillar-webapi-decoders
 pub fn is_buffer(rt: &Runtime, v: Value) -> bool {
     rt.is_buffer_source(v) || rt.is_shared_source(v)
 }
@@ -153,8 +153,8 @@ fn write_into(rt: &mut Runtime, dest: Value, size: usize, fill: impl FnOnce(&mut
 }
 
 /// Los `ArrayBuffer` de `transfer`, comprobados: se separan con [`detach`] cuando todo ha ido bien.
-#[doc(hidden)] // interno de rsm-webapi-decoders
-pub fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<Option<rsm_js::Rooted>> {
+#[doc(hidden)] // interno de sillar-webapi-decoders
+pub fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<Option<sillar_js::Rooted>> {
     let v = dict_get(cx, rt, init, "transfer")?;
     if v.is_undefined() {
         return Ok(None);
@@ -165,7 +165,7 @@ pub fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<
             return Err(cx.type_error(rt, &format!("Failed to {what}: The provided value is not of type 'ArrayBuffer'.")));
         }
         if rt.allow_shared_len(*b).is_none() {
-            return Err(rsm_webapi_core::exc::dom_err(
+            return Err(sillar_webapi_core::exc::dom_err(
                 cx,
                 rt,
                 "DataCloneError",
@@ -173,7 +173,7 @@ pub fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<
             ));
         }
         if list[..i].contains(b) {
-            return Err(rsm_webapi_core::exc::dom_err(cx, rt, "DataCloneError", &format!("Failed to {what}: Duplicate ArrayBuffer in transfer.")));
+            return Err(sillar_webapi_core::exc::dom_err(cx, rt, "DataCloneError", &format!("Failed to {what}: Duplicate ArrayBuffer in transfer.")));
         }
     }
     let a = array(rt, &list)?;
@@ -182,8 +182,8 @@ pub fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<
 
 const MAX_TRANSFER: usize = 256;
 
-#[doc(hidden)] // interno de rsm-webapi-decoders
-pub fn detach(rt: &mut Runtime, list: Option<rsm_js::Rooted>) {
+#[doc(hidden)] // interno de sillar-webapi-decoders
+pub fn detach(rt: &mut Runtime, list: Option<sillar_js::Rooted>) {
     let Some(list) = list else { return };
     for i in 0..MAX_TRANSFER as u32 {
         let v = list.get(rt);

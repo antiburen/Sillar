@@ -1,12 +1,12 @@
 //! Lo que un guion ve del global de cada clase de contexto, entero (`volcado.js`): no cambia de una
-//! carga a otra ni con el orden en que la pagina lee los nombres. Con `RSM_VOLCADO=<carpeta>`
+//! carga a otra ni con el orden en que la pagina lee los nombres. Con `SILLAR_VOLCADO=<carpeta>`
 //! escribe los volcados, para comparar dos versiones.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::threads::*;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -52,7 +52,7 @@ fn thread(kind: Thread, before: &str) -> String {
 /// Comprueba que el volcado sale igual dos veces y leyendo antes los nombres al reves, y lo guarda.
 fn same(name: &str, dump: impl Fn(&str) -> String, has: &[&str], lacks: &[&str]) {
     let first = dump("");
-    if let Ok(dir) = std::env::var("RSM_VOLCADO") {
+    if let Ok(dir) = std::env::var("SILLAR_VOLCADO") {
         std::fs::write(std::path::Path::new(&dir).join(format!("{name}.txt")), &first).expect("volcado");
     }
     for n in has {
@@ -132,7 +132,7 @@ const NAMES: &str = "(function () {
 
 /// Cada clase de global tiene los nombres de su lista en `nombres/`, ni uno menos ni uno mas:
 /// quitar uno (o que un worker lo pierda) falla, y anadir uno obliga a apuntarlo. Las listas se
-/// reescriben con `RSM_NOMBRES=1`.
+/// reescriben con `SILLAR_NOMBRES=1`.
 #[test]
 fn cada_global_tiene_los_nombres_de_su_lista() {
     let url = "https://example.test/dir/page.html";
@@ -147,7 +147,7 @@ fn cada_global_tiene_los_nombres_de_su_lista() {
     let mut wrong = String::new();
     for (name, got) in contexts {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nombres").join(format!("{name}.txt"));
-        if std::env::var_os("RSM_NOMBRES").is_some() {
+        if std::env::var_os("SILLAR_NOMBRES").is_some() {
             std::fs::write(&path, format!("{got}\n")).expect("lista");
             continue;
         }
@@ -328,7 +328,7 @@ fn construir_con_el_recolector_en_estres() {
 fn sin_memoria_no_queda_nada_a_medias() {
     const HEAP: usize = 48 << 20;
     let small = || {
-        let opts = WindowOptions { url: HTTPS.into(), limits: rsm_js::Limits { heap_bytes: HEAP, ..Default::default() }, ..Default::default() };
+        let opts = WindowOptions { url: HTTPS.into(), limits: sillar_js::Limits { heap_bytes: HEAP, ..Default::default() }, ..Default::default() };
         let shared = Rc::new(Shared { seed: Cell::new(0x9e3779b97f4a7c15), service_workers: Cell::new(true), ..Default::default() });
         window_with_shared("<!DOCTYPE html><html><head></head><body></body></html>", opts, shared).0
     };
@@ -443,7 +443,7 @@ fn marco_en_blanco_como_su_ventana() {
         let frame_probe = js(&mut w, &format!("f.contentWindow.eval({code})"));
         let frame_dump = js(&mut w, &format!("f.contentWindow.eval({dump})"));
         for (what, window, frame) in [("accesores", window_probe, frame_probe), ("volcado", window_dump, frame_dump)] {
-            if let Ok(dir) = std::env::var("RSM_VOLCADO") {
+            if let Ok(dir) = std::env::var("SILLAR_VOLCADO") {
                 let scheme = &url[..url.find(':').unwrap_or(0)];
                 std::fs::write(std::path::Path::new(&dir).join(format!("{scheme}-{what}-ventana.txt")), &window).expect("volcado");
                 std::fs::write(std::path::Path::new(&dir).join(format!("{scheme}-{what}-marco.txt")), &frame).expect("volcado");

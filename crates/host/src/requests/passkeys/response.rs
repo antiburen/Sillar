@@ -1,9 +1,9 @@
 //! De lo que responde el autenticador a lo que ve la pagina, como Chrome.
 
 use super::{Outcome, Pending};
-use rsm_protocol::Bytes;
-use rsm_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, TRANSPORTS};
-use rsm_sys::webauthn::{Attested, Conveyance, Failure, TRANSPORT_HYBRID, TRANSPORT_INTERNAL};
+use sillar_protocol::Bytes;
+use sillar_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, TRANSPORTS};
+use sillar_sys::webauthn::{Attested, Conveyance, Failure, TRANSPORT_HYBRID, TRANSPORT_INTERNAL};
 
 /// Posicion del identificador del modelo (AAGUID) en los datos del autenticador.
 const AAGUID: std::ops::Range<usize> = 37..53;
@@ -108,7 +108,7 @@ pub(super) fn event(p: &Pending, result: Result<Outcome, Failure>) -> Credential
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::webauthn::{TRANSPORT_NFC, TRANSPORT_USB};
+    use sillar_sys::webauthn::{TRANSPORT_NFC, TRANSPORT_USB};
 
     fn attested(used: u32, transports: Option<u32>) -> Attested {
         let mut data = vec![9; 64];

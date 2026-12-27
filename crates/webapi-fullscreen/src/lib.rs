@@ -6,19 +6,19 @@
 //! llega su respuesta ([`reply`]), igual que la salida del ultimo elemento. El navegador puede
 //! sacar al documento en cualquier momento. Los eventos se disparan en "actualizar el
 //! renderizado", antes de los `requestAnimationFrame` ([`run_events`]). El estado esta en el nucleo
-//! (`rsm_webapi_core::fullscreen`), que llama aqui por sus enganches.
+//! (`sillar_webapi_core::fullscreen`), que llama aqui por sus enganches.
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 pub mod pointerlock;
 
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::element::{HTML_NS, MATHML_NS, SVG_NS, namespace_uri, this_element};
-use rsm_webapi_core::events::{self, Tgt};
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::element::{HTML_NS, MATHML_NS, SVG_NS, namespace_uri, this_element};
+use sillar_webapi_core::events::{self, Tgt};
 
 /// Peticiones y salidas que esperan a la vez, y eventos pendientes.
 const MAX_WAITING: usize = 16;
@@ -92,7 +92,7 @@ fn not_ready(cx: &Cx, n: NodeId) -> Option<&'static str> {
             return Some("Element is not connected.");
         }
     }
-    if rsm_webapi_core::popover::is_open(cx, n) {
+    if sillar_webapi_core::popover::is_open(cx, n) {
         return Some("Element is an open popover.");
     }
     (!enabled(cx, root)).then_some("Permissions check failed.")
@@ -102,7 +102,7 @@ fn not_ready(cx: &Cx, n: NodeId) -> Option<&'static str> {
 /// comprobaciones que fallan ahora disparan `fullscreenerror` y la rechazan ya.
 fn request(cx: &Cx, rt: &mut Runtime, n: NodeId, promise: Option<Rooted>) -> Res<()> {
     let why = not_ready(cx, n).or_else(|| {
-        if !rsm_webapi_core::page::transient_activation(cx) {
+        if !sillar_webapi_core::page::transient_activation(cx) {
             Some("API can only be initiated by a user gesture.")
         } else {
             (cx.page.borrow().fullscreen.requests.len() >= MAX_WAITING).then_some("Too many requests.")
@@ -113,7 +113,7 @@ fn request(cx: &Cx, rt: &mut Runtime, n: NodeId, promise: Option<Rooted>) -> Res
         return reject(cx, rt, promise, why);
     }
     // El gesto se gasta aqui: una segunda peticion necesita otro.
-    rsm_webapi_core::page::consume_activation(cx);
+    sillar_webapi_core::page::consume_activation(cx);
     let id = {
         let mut p = cx.page.borrow_mut();
         let id = p.fullscreen.number();
@@ -129,7 +129,7 @@ fn enter(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     if cx.page.borrow().fullscreen.stack.last() == Some(&n) {
         return Ok(());
     }
-    (rsm_webapi_core::areas::areas().forms.hide_for_fullscreen)(cx, rt, n)?;
+    (sillar_webapi_core::areas::areas().forms.hide_for_fullscreen)(cx, rt, n)?;
     // Un oyente de `beforetoggle` pudo sacarlo del documento: no entra, y la ventana vuelve.
     if !cx.doc().is_connected(n) {
         push_event(cx, false, n);
@@ -155,7 +155,7 @@ fn removed_from_stack(cx: &Cx, gone: &[NodeId]) {
         gone.iter().copied().filter(|&n| is_frame_element(&d, n)).collect()
     };
     for n in frames {
-        cx.host().frame_fullscreen_exit(rsm_webapi_core::frames::frame_key(n));
+        cx.host().frame_fullscreen_exit(sillar_webapi_core::frames::frame_key(n));
     }
 }
 
@@ -195,7 +195,7 @@ fn exit(cx: &Cx, rt: &mut Runtime, promise: Option<Rooted>) -> Res<bool> {
             cx.host().fullscreen(id, false);
         }
         _ => {
-            rsm_webapi_core::eventloop::queue_task(
+            sillar_webapi_core::eventloop::queue_task(
                 cx,
                 Box::new(move |cx, rt| {
                     if cx.page.borrow().fullscreen.stack.len() > 1 {
@@ -212,7 +212,7 @@ fn exit(cx: &Cx, rt: &mut Runtime, promise: Option<Rooted>) -> Res<bool> {
 
 /// Respuesta del navegador. `id` distinto de cero: a una peticion (`on`, concedida) o a una
 /// salida. Cero: el navegador saca el documento de la pantalla completa.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn reply(cx: &Cx, rt: &mut Runtime, id: u32, on: bool) -> Res<()> {
     // Cada prestamo de la pagina acaba antes de tocar nada.
     let (request, leaving) = {
@@ -256,14 +256,14 @@ pub fn reply(cx: &Cx, rt: &mut Runtime, id: u32, on: bool) -> Res<()> {
     }
     // Sin fotogramas (documento que no se ve), los eventos salen como una tarea.
     if cx.page.borrow().hidden {
-        rsm_webapi_core::eventloop::queue_task(cx, Box::new(run_events));
+        sillar_webapi_core::eventloop::queue_task(cx, Box::new(run_events));
     }
     Ok(())
 }
 
 /// El elemento del marco `n` entra o sale porque su documento lo pide: el navegador ya comprobo
 /// que puede.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn frame_element(cx: &Cx, rt: &mut Runtime, n: NodeId, on: bool) -> Res<()> {
     if on {
         if cx.doc().is_connected(n) {
@@ -285,7 +285,7 @@ pub fn frame_element(cx: &Cx, rt: &mut Runtime, n: NodeId, on: bool) -> Res<()> 
 }
 
 /// El boton de pantalla completa de los controles de un video (con el clic como gesto).
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn from_controls(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     if cx.page.borrow().fullscreen.stack.last() == Some(&n) {
         exit(cx, rt, None).map(|_| ())
@@ -325,14 +325,14 @@ pub fn after_remove(cx: &Cx) {
 }
 
 /// "Run the fullscreen steps": dispara los eventos pendientes.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn run_events(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let done = std::mem::take(&mut cx.page.borrow_mut().fullscreen.done);
     if !done.is_empty() {
         for promise in done {
             fulfill(cx, rt, Some(promise))?;
         }
-        rsm_webapi_core::scripts::checkpoint(cx, rt)?;
+        sillar_webapi_core::scripts::checkpoint(cx, rt)?;
     }
     if std::mem::take(&mut cx.page.borrow_mut().fullscreen.collapse) {
         let rest = std::mem::take(&mut cx.page.borrow_mut().fullscreen.stack);
@@ -367,7 +367,7 @@ fn element_in(cx: &Cx, root: NodeId) -> Option<NodeId> {
     if !d.is_connected(top) {
         return None;
     }
-    let seen = rsm_webapi_core::shadow::retarget(&d, top, root);
+    let seen = sillar_webapi_core::shadow::retarget(&d, top, root);
     (d.root_of(seen) == root).then_some(seen)
 }
 
@@ -377,7 +377,7 @@ fn lenient(_: &Cx, _: &mut Runtime, _: &CallInfo) -> HostResult {
 }
 
 fn element_getter(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let n = if is_main(cx, doc) { element_in(cx, doc) } else { None };
     cx.wrap_opt(rt, n)
 }
@@ -400,7 +400,7 @@ fn check_options(cx: &Cx, rt: &mut Runtime, options: Value) -> Res<()> {
     if v.is_undefined() {
         return Ok(());
     }
-    let s = rsm_webapi_core::bind::to_str(cx, rt, v)?;
+    let s = sillar_webapi_core::bind::to_str(cx, rt, v)?;
     if !["auto", "show", "hide"].contains(&s.as_str()) {
         return Err(cx.type_error(
             rt,
@@ -439,7 +439,7 @@ pub fn element_extras(c: Cls) -> Cls {
 }
 
 fn exit_fullscreen(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     let p = rt.create_promise();
     let root = rt.root(p);
     if !is_main(cx, doc) || !exit(cx, rt, Some(root))? {
@@ -450,7 +450,7 @@ fn exit_fullscreen(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn webkit_exit(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     if is_main(cx, doc) {
         exit(cx, rt, None)?;
     }
@@ -458,12 +458,12 @@ fn webkit_exit(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 fn is_full(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     Ok(Value::boolean(is_main(cx, doc) && !cx.page.borrow().fullscreen.stack.is_empty()))
 }
 
 fn enabled_getter(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
-    let doc = rsm_webapi_core::document::this_doc(cx, rt, call)?;
+    let doc = sillar_webapi_core::document::this_doc(cx, rt, call)?;
     Ok(Value::boolean(enabled(cx, doc)))
 }
 

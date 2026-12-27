@@ -6,11 +6,11 @@ use crate::app::omnibox::{self, Omnibox, SugKind};
 use crate::app::tab::{Internal, Tab, View};
 use crate::ui::edit::TextEdit;
 use crate::ui::{contains, theme, theme::Theme};
-use rsm_gfx::Rect;
-use rsm_gfx::idle::Paints;
-use rsm_net::cookies::SiteRule;
-use rsm_protocol::{InputEvent, Modifiers, MouseButton as PB};
-use rsm_sys::window::{Cursor, HitArea, HitTestConfig, KeyEvent, MouseButton, Rect as SRect, SizeState, Window, WindowEvent, vk};
+use sillar_gfx::Rect;
+use sillar_gfx::idle::Paints;
+use sillar_net::cookies::SiteRule;
+use sillar_protocol::{InputEvent, Modifiers, MouseButton as PB};
+use sillar_sys::window::{Cursor, HitArea, HitTestConfig, KeyEvent, MouseButton, Rect as SRect, SizeState, Window, WindowEvent, vk};
 use std::time::{Duration, Instant};
 
 use crate::page_fullscreen::PageFullscreen;
@@ -315,7 +315,7 @@ pub fn px_rect(r: Rect, s: f32) -> SRect {
     SRect::new(x0, y0, (x1 - x0).max(0), (y1 - y0).max(0))
 }
 
-pub(crate) fn mods(m: rsm_sys::window::Modifiers) -> Modifiers {
+pub(crate) fn mods(m: sillar_sys::window::Modifiers) -> Modifiers {
     Modifiers { shift: m.shift, ctrl: m.ctrl, alt: m.alt, meta: m.win }
 }
 
@@ -792,7 +792,7 @@ impl BrowserWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mouse_move(&mut self, s: &Shared, x: i32, y: i32, area: HitArea, m: rsm_sys::window::Modifiers, out: &mut Vec<Cmd>) {
+    fn mouse_move(&mut self, s: &Shared, x: i32, y: i32, area: HitArea, m: sillar_sys::window::Modifiers, out: &mut Vec<Cmd>) {
         let (dx, dy) = (x as f32 / self.scale, y as f32 / self.scale);
         self.mouse = (dx, dy);
         self.fullscreen_pointer(dy, s.clock.now());
@@ -896,7 +896,7 @@ impl BrowserWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mouse_down(&mut self, s: &Shared, b: MouseButton, x: i32, y: i32, area: HitArea, clicks: u32, m: rsm_sys::window::Modifiers, out: &mut Vec<Cmd>) {
+    fn mouse_down(&mut self, s: &Shared, b: MouseButton, x: i32, y: i32, area: HitArea, clicks: u32, m: sillar_sys::window::Modifiers, out: &mut Vec<Cmd>) {
         if area != HitArea::Client {
             return;
         }
@@ -1005,7 +1005,7 @@ impl BrowserWindow {
         let _ = clicks;
     }
 
-    fn mouse_up(&mut self, s: &Shared, b: MouseButton, x: i32, y: i32, m: rsm_sys::window::Modifiers, out: &mut Vec<Cmd>) {
+    fn mouse_up(&mut self, s: &Shared, b: MouseButton, x: i32, y: i32, m: sillar_sys::window::Modifiers, out: &mut Vec<Cmd>) {
         let (dx, dy) = (x as f32 / self.scale, y as f32 / self.scale);
         if let Some(d) = self.drag.take()
             && d.moved
@@ -1249,7 +1249,7 @@ impl BrowserWindow {
             }
             0x43 | 0x58 if ctrl => {
                 if clipboard && edit.has_selection() {
-                    let _ = rsm_sys::window::clipboard::set_text(edit.selected());
+                    let _ = sillar_sys::window::clipboard::set_text(edit.selected());
                 }
                 if k.key == 0x58 && edit.has_selection() {
                     edit.insert("");
@@ -1258,7 +1258,7 @@ impl BrowserWindow {
                 true
             }
             0x56 if ctrl => {
-                if clipboard && let Ok(Some(t)) = rsm_sys::window::clipboard::get_text() {
+                if clipboard && let Ok(Some(t)) = sillar_sys::window::clipboard::get_text() {
                     edit.insert(&t);
                     changed = true;
                 }
@@ -1565,8 +1565,8 @@ impl BrowserWindow {
     }
 }
 
-pub fn sys_cursor(c: rsm_protocol::Cursor) -> Cursor {
-    use rsm_protocol::Cursor as P;
+pub fn sys_cursor(c: sillar_protocol::Cursor) -> Cursor {
+    use sillar_protocol::Cursor as P;
     match c {
         P::Arrow => Cursor::Arrow,
         P::Text => Cursor::Text,

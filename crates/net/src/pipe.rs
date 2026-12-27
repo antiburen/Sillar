@@ -25,7 +25,7 @@ impl Feed {
     /// Empieza a leer `source` desde el principio: exactamente lo que dijo que mide.
     pub(crate) fn start(source: Arc<dyn BodySource>) -> io::Result<Feed> {
         let (tx, rx) = mpsc::sync_channel(AHEAD);
-        std::thread::Builder::new().name("rsm-upload".into()).spawn(move || {
+        std::thread::Builder::new().name("sillar-upload".into()).spawn(move || {
             let mut left = source.len();
             let mut reader = match source.open() {
                 Ok(r) => r,

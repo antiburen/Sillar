@@ -2,7 +2,7 @@
 //! superior y origen, que fija el navegador), consultas con `Vary`, lotes atomicos, cuotas y el
 //! relleno de las respuestas opacas.
 //!
-//! Todo lo que llega del renderer es hostil: los mensajes se leen con `rsm-cache-wire`, que valida
+//! Todo lo que llega del renderer es hostil: los mensajes se leen con `sillar-cache-wire`, que valida
 //! formas y limites, y aqui se comprueba que cada manejador es del cliente y de la particion que
 //! lo usan; lo que no cuadra es una [`Violation`] y el navegador expulsa al renderer.
 //!

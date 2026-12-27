@@ -1,10 +1,10 @@
 //! Lo que el navegador le cuenta a la interfaz sobre sus paginas y procesos. Se usa como
-//! `rsm_host::host::PageEvent`, etc.
+//! `sillar_host::host::PageEvent`, etc.
 
 #[cfg(doc)]
 use crate::host::Processes;
-use rsm_protocol::{ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, InputEvent, LoadState, PageId, PermissionKind, Rect, RequestId};
-use rsm_url::{Origin, Url};
+use sillar_protocol::{ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, InputEvent, LoadState, PageId, PermissionKind, Rect, RequestId};
+use sillar_url::{Origin, Url};
 use std::sync::Arc;
 /// Por que una pagina perdio su renderer.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,15 +32,15 @@ pub struct PageNavigation {
     pub url: Url,
     pub initiator: Origin,
     pub referrer: Url,
-    pub referrer_policy: Option<rsm_net::ReferrerPolicy>,
+    pub referrer_policy: Option<sillar_net::ReferrerPolicy>,
     pub method: String,
-    pub body: Option<rsm_net::Body>,
+    pub body: Option<sillar_net::Body>,
     pub content_type: Option<String>,
     pub disposition: Disposition,
     pub user_gesture: bool,
     pub replace: bool,
     /// Envio de un formulario: `form-action` de sus cabeceras en cada redireccion.
-    pub form_check: Option<rsm_net::RedirectCheck>,
+    pub form_check: Option<sillar_net::RedirectCheck>,
     /// Banderas `sandbox` del documento que la pide: la pestana nueva las hereda (ver
     /// `Processes::sandbox_tab`) y sin `allow-downloads` no puede acabar en una descarga.
     pub sandbox: u32,
@@ -72,7 +72,7 @@ pub enum PageEvent {
     /// BGRA premultiplicado.
     Favicon {
         page: PageId,
-        image: Arc<rsm_gfx::Image>,
+        image: Arc<sillar_gfx::Image>,
     },
     Cursor {
         page: PageId,
@@ -98,7 +98,7 @@ pub enum PageEvent {
         page: PageId,
         window: u32,
         nav: Option<Box<PageNavigation>>,
-        features: Option<rsm_protocol::PopupFeatures>,
+        features: Option<sillar_protocol::PopupFeatures>,
     },
     /// Un script cierra la ventana `window`.
     CloseWindow {
@@ -224,13 +224,13 @@ pub enum PageEvent {
     /// [`Processes::clipboard_write_reply`].
     Clipboard {
         page: PageId,
-        data: rsm_sys::window::clipboard::Contents,
+        data: sillar_sys::window::clipboard::Contents,
         reply: Option<(PageId, DocumentId, u32)>,
     },
     /// Lo escrito sin enviar en los formularios del documento (ver `ToBrowser::FormState`).
     Form {
         page: PageId,
-        state: Box<rsm_protocol::FormState>,
+        state: Box<sillar_protocol::FormState>,
     },
     /// Lo mismo de un marco del mismo sitio que la pestana `page` (ver `crate::frame_forms`), en
     /// su documento `doc`; con `fresh`, el marco estrena documento o ya no esta.
@@ -259,13 +259,13 @@ pub enum PageEvent {
     /// Un marco de la pestana `page` cambio de entrada dentro de su documento.
     FrameEntry {
         page: PageId,
-        frame: rsm_protocol::FrameId,
+        frame: sillar_protocol::FrameId,
         change: Box<crate::FrameChange>,
     },
     /// `navigation.traverseTo(key)`, `back()` y `forward()` en un marco de la pestana `page`.
     FrameTraverse {
         page: PageId,
-        frame: rsm_protocol::FrameId,
+        frame: sillar_protocol::FrameId,
         key: String,
     },
     /// `navigation.traverseTo(key)`, `back()` y `forward()` de la pagina.
@@ -410,7 +410,7 @@ pub enum PageEvent {
         page: PageId,
         frame: PageId,
         doc: DocumentId,
-        field: Option<rsm_protocol::autofill::AutofillField>,
+        field: Option<sillar_protocol::autofill::AutofillField>,
         origin: Origin,
     },
     /// Se envio un formulario con contrasena en un documento que admite el autorrelleno.
@@ -418,7 +418,7 @@ pub enum PageEvent {
         page: PageId,
         origin: Origin,
         url: Url,
-        form: rsm_protocol::autofill::SubmittedForm,
+        form: sillar_protocol::autofill::SubmittedForm,
         incognito: bool,
     },
 }

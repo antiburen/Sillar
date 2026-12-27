@@ -4,11 +4,11 @@
 mod common;
 use common::*;
 
-fn gl2_window() -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn gl2_window() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     gl2_window_isolated(false)
 }
 
-fn gl2_window_isolated(cross_origin_isolated: bool) -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn gl2_window_isolated(cross_origin_isolated: bool) -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let shared = std::rc::Rc::new(Shared {
         seed: std::cell::Cell::new(0x9e3779b97f4a7c15),
         webgl: std::cell::Cell::new(true),
@@ -17,7 +17,7 @@ fn gl2_window_isolated(cross_origin_isolated: bool) -> (rsm_webapi::Window, std:
     });
     let (mut w, s) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), cross_origin_isolated, ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), cross_origin_isolated, ..Default::default() },
         shared,
     );
     js(&mut w, "var c = document.createElement('canvas'); c.width = 16; c.height = 16; document.body.appendChild(c); var gl = c.getContext('webgl2');");
@@ -222,7 +222,7 @@ fn hidden_unless_enabled() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     check(

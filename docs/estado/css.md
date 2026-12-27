@@ -11,7 +11,7 @@ su componente: con 20 componentes de 40 reglas, de 368 429 selectores probados a
 Una hoja de autor que se añade al final (sin capas) amplía la tabla de reglas en vez de rehacerla.
 
 Recálculo en paralelo (estudiado y descartado por ahora): el estilo va en el hilo principal, como en Blink. Repartir el
-emparejado de selectores entre hilos exigiría una tabla de átomos compartida (hoy es `thread_local` en `rsm-dom`), un
+emparejado de selectores entre hilos exigiría una tabla de átomos compartida (hoy es `thread_local` en `sillar-dom`), un
 `Document` sin `RefCell`, `Arc` en la tabla de reglas, los selectores y los bloques de declaraciones, y una foto `Sync` de
 los estados; la cascada, además, `ComputedStyle` en `Arc` en css, layout y engine. En YouTube el estilo es un 28 % de la
 tarea larga tras abrir un vídeo (el emparejado, un 60 % de eso): el techo sería un 12-20 % de esa tarea, con el riesgo
@@ -34,7 +34,7 @@ absoluta se mide contra su rejilla y no contra su área, y contra el bloque aunq
 `text-decoration-thickness: from-font` se lee como `auto`; y `medium` se guarda como `3px`, así que al escribir `3px`
 en `column-rule` se calla (falla por eso una subprueba tentativa de `css-gaps`).
 
-CSS Typed OM (`rsm-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
+CSS Typed OM (`sillar-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
 `CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que ven lo
 declarado como él (`1in`, `250ms`, `bold`, `skewX()`), con los `calc()` de constantes simplificados. `computedStyleMap()`
 da los valores de `getComputedStyle` (un borde sin estilo mide 0, no 3px). Escribir, comparar o convertir
@@ -72,8 +72,8 @@ Transiciones de vista del mismo documento (`document.startViewTransition`, `View
 defecto). Los nombres son de árbol: la transición del documento solo toma los que da una regla suya (también con
 `::part()`), no los de las hojas o el `style` de una sombra, `match-element` incluido (Chrome sí toma este). Los de
 `scroll-timeline` y `view-timeline` se ven desde su árbol y los de dentro (Chrome los ve también desde fuera).
-Las fases, la hoja y la composición están en `rsm-view-transition`; el guion, en
-`rsm-webapi-view-transition`. La imagen de antes no es un mapa de bits sino las órdenes de pintado del elemento,
+Las fases, la hoja y la composición están en `sillar-view-transition`; el guion, en
+`sillar-webapi-view-transition`. La imagen de antes no es un mapa de bits sino las órdenes de pintado del elemento,
 grabadas quietas (el vídeo como imagen, los lienzos WebGL que van como capa, copiados) y sin los efectos ni recortes
 de sus antepasados; los elementos vivos de después se pintan en su grupo. Mientras se cambia el documento la pantalla
 se queda como está (como mucho 4 s) y el ratón va a la raíz; se descartan las transiciones con nombres repetidos o
@@ -82,7 +82,7 @@ guarda nada suyo. Durante la transición, `getComputedStyle`, `element.animate()
 animaciones), `getAnimations()` y los sucesos de animación ven los pseudoelementos con su nombre. Pendiente:
 - Las transiciones de un elemento (`Element.startViewTransition`); `view-transition-name: auto` (Chrome tampoco lo
   admite). De `types`, a los selectores llegan 1024 como mucho. Lo de las transiciones entre documentos está en
-  `rsmium.md`.
+  `sillar.md`.
 - De un pseudoelemento de transición que no existe (sin transición, o con un nombre que no tiene),
   `getComputedStyle` da los valores de la hoja del navegador, como la norma y Chrome; no le aplica las reglas de la
   página. Como con los demás pseudoelementos, sin los `::` delante (o con uno solo) se toma igual por el

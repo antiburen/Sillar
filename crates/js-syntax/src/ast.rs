@@ -4,20 +4,20 @@
 use crate::lexer::{BinOp, Name};
 use crate::value::IdMap;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type N = u32;
 /// Nodo ausente.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const NIL: N = 0;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type ScopeId = u32;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type FuncId = u32;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const NO_FUNC: FuncId = u32::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum UnOp {
     Neg,
     Plus,
@@ -29,7 +29,7 @@ pub enum UnOp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum VarKind {
     Var,
     Let,
@@ -47,7 +47,7 @@ impl VarKind {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Key {
     Name(Name),
     Num(f64),
@@ -56,7 +56,7 @@ pub enum Key {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum PropKind {
     Init,
     Shorthand,
@@ -67,7 +67,7 @@ pub enum PropKind {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Prop {
     pub kind: PropKind,
     pub key: Key,
@@ -75,7 +75,7 @@ pub struct Prop {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum MemberKind {
     Method,
     Get,
@@ -84,7 +84,7 @@ pub enum MemberKind {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Member {
     pub kind: MemberKind,
     pub is_static: bool,
@@ -96,7 +96,7 @@ pub struct Member {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Class {
     pub name: Option<Name>,
     pub heritage: N,
@@ -111,7 +111,7 @@ pub struct Class {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Case {
     /// NIL en `default`.
     pub test: N,
@@ -119,7 +119,7 @@ pub struct Case {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Node {
     Nil,
     Num(f64),
@@ -205,7 +205,7 @@ pub enum Node {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum FuncKind {
     Normal,
     Arrow,
@@ -218,7 +218,7 @@ pub enum FuncKind {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Func {
     pub name: Option<Name>,
     pub kind: FuncKind,
@@ -242,7 +242,7 @@ pub struct Func {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct LazyFunc {
     /// Nombres libres.
     pub free: Vec<Name>,
@@ -251,7 +251,7 @@ pub struct LazyFunc {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum ScopeKind {
     Function,
     Arrow,
@@ -268,7 +268,7 @@ pub enum ScopeKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum DeclKind {
     Var,
     Param,
@@ -300,7 +300,7 @@ impl DeclKind {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Decl {
     pub name: Name,
     pub kind: DeclKind,
@@ -309,7 +309,7 @@ pub struct Decl {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Scope {
     pub kind: ScopeKind,
     pub decls: Vec<Decl>,
@@ -350,7 +350,7 @@ impl Scope {
     }
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Ast {
     pub nodes: Vec<Node>,
     /// Posicion en el fuente; el bit alto indica que iba entre parentesis.
@@ -364,7 +364,7 @@ pub struct Ast {
 
 /// Nombre importado de otro modulo; sin `name`, su espacio de nombres.
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct ModuleEntry {
     pub request: u32,
     pub name: Option<Name>,
@@ -375,7 +375,7 @@ pub struct ModuleEntry {
 
 /// Declaraciones `import` y `export` de un modulo.
 #[derive(Default, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct ModuleAst {
     /// Especificador, atributo `type` y posicion; sin repeticiones.
     pub requests: Vec<(Name, Option<Name>, u32)>,

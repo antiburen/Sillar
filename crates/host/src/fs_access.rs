@@ -1,15 +1,15 @@
 //! `showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker` y lo que se hace con lo
 //! abierto, del lado del navegador. El renderer tiene un numero de cada cosa elegida y nombra lo
-//! de dentro; las rutas, lo vetado ([`rsm_fsaccess`]) y el disco se quedan aqui: leer en los
-//! hilos de lectura y cambiar en el de escritura ([`rsm_fswrite`]).
+//! de dentro; las rutas, lo vetado ([`sillar_fsaccess`]) y el disco se quedan aqui: leer en los
+//! hilos de lectura y cambiar en el de escritura ([`sillar_fswrite`]).
 
 use crate::delivery::Payer;
 use crate::files::{Chooser, FilesDone, Found, Unsent, info};
 use crate::host::{HostMsg, PageEvent, Processes};
-use rsm_files::{Chosen, Source};
-use rsm_fsaccess::{Entry, Places, Refusal};
-use rsm_fswrite::{Answer, Desk, Reply, Where, Writer, name_of, walk_error};
-use rsm_protocol::{DocumentId, FsAnswer, FsCall, FsEntry, FsError, PageId, RequestId, ToBrowser, ToRenderer, limits};
+use sillar_files::{Chosen, Source};
+use sillar_fsaccess::{Entry, Places, Refusal};
+use sillar_fswrite::{Answer, Desk, Reply, Where, Writer, name_of, walk_error};
+use sillar_protocol::{DocumentId, FsAnswer, FsCall, FsEntry, FsError, PageId, RequestId, ToBrowser, ToRenderer, limits};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -157,7 +157,7 @@ impl Processes {
     pub(crate) fn on_fs_call(&mut self, host: u32, m: ToBrowser, out: &mut Vec<PageEvent>) {
         let ToBrowser::FsCall { page, doc, request, call } = m else { return };
         let a = Asker { page, doc, request };
-        if rsm_opfs::is_origin_call(&call) {
+        if sillar_opfs::is_origin_call(&call) {
             return self.on_opfs(host, (page, doc, request), call);
         }
         match call {
@@ -173,7 +173,7 @@ impl Processes {
                 let key = (root, path.clone());
                 self.fs_run(host, a, root, path, move |places, at| {
                     let found = at.resolve(places, false).map_err(walk_error);
-                    let chosen = found.and_then(|f| rsm_files::describe(&f).ok_or(FsError::NotFound));
+                    let chosen = found.and_then(|f| sillar_files::describe(&f).ok_or(FsError::NotFound));
                     chosen.map_or_else(|e| answer(Err(e)), |chosen| Outcome::File { key, chosen })
                 });
             }
@@ -238,10 +238,10 @@ impl Processes {
     fn fs_relate(&mut self, a: Asker, base: (u64, Vec<String>), inner: (u64, Vec<String>)) {
         let joined = |(root, names): (u64, Vec<String>)| {
             let r = self.root(a, root)?;
-            names.iter().all(|n| rsm_fsaccess::valid_name(n)).then(|| names.iter().fold(r.path.to_path_buf(), |p, n| p.join(n)))
+            names.iter().all(|n| sillar_fsaccess::valid_name(n)).then(|| names.iter().fold(r.path.to_path_buf(), |p, n| p.join(n)))
         };
         let answer = match (joined(base), joined(inner)) {
-            (Some(base), Some(inner)) => FsAnswer::Relation { path: rsm_fsaccess::relative(&base, &inner) },
+            (Some(base), Some(inner)) => FsAnswer::Relation { path: sillar_fsaccess::relative(&base, &inner) },
             _ => FsAnswer::Failed { why: FsError::NotAllowed },
         };
         self.fs_reply(a, answer);
@@ -464,7 +464,7 @@ impl Processes {
                 match old {
                     // El archivo cambio: su permiso de antes ya no lee nada.
                     Some((id, _)) => self.files.grants.remove(id),
-                    None if *count >= rsm_files::MAX_FILES => return self.fs_fail(a, FsError::NotReadable),
+                    None if *count >= sillar_files::MAX_FILES => return self.fs_fail(a, FsError::NotReadable),
                     None => *count += 1,
                 }
                 self.files.holders.insert((a.page, a.doc));

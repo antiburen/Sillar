@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{CoordEvent, CoordOp, WsNotice};
+use sillar_webapi::{CoordEvent, CoordOp, WsNotice};
 
 fn page(body: &str) -> Test {
     let mut t = Test::scripted();

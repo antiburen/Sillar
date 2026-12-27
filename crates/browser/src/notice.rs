@@ -4,7 +4,7 @@
 use crate::app::window::{BrowserWindow, Hit};
 use crate::strings as s;
 use crate::ui::{Align, Painter, theme::Theme};
-use rsm_gfx::Rect;
+use sillar_gfx::Rect;
 
 pub(crate) const HEIGHT: f32 = 36.0;
 

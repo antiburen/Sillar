@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 fn head(kind: &str) -> ResponseHead {
     ResponseHead {

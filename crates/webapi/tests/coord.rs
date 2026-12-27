@@ -1,13 +1,13 @@
 //! `BroadcastChannel` y Web Locks desde los scripts, con el navegador de mentira: las ordenes
 //! que salen de la ventana y las novedades que se le entregan a mano. El reparto de verdad
-//! entre documentos (`rsm_coord`) se prueba en su crate y de extremo a extremo en
+//! entre documentos (`sillar_coord`) se prueba en su crate y de extremo a extremo en
 //! `crates/browser/tests/coord.rs`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::coord_hub;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::time::{Duration, Instant};
 
 fn take(sh: &Shared) -> Vec<(u32, CoordOp)> {

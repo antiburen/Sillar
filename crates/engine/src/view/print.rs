@@ -4,9 +4,9 @@
 
 use super::{Env, View, state};
 use crate::compose::paper::{PrintError, PrintSetup, PrintedPage, passes, sheet};
-use rsm_css::{MediaType, PageBox};
-use rsm_dom::Document;
-use rsm_layout::{Layout, StyleChange};
+use sillar_css::{MediaType, PageBox};
+use sillar_dom::Document;
+use sillar_layout::{Layout, StyleChange};
 use std::time::{Duration, Instant};
 
 /// Hojas de un documento, como mucho.
@@ -33,11 +33,11 @@ impl View {
         self.install_pending_styles(doc);
         self.sync_shadow(doc);
 
-        let base = rsm_css::Device { economy: !setup.backgrounds, ..self.styles.device().clone() };
+        let base = sillar_css::Device { economy: !setup.backgrounds, ..self.styles.device().clone() };
         let device = |paper: PageBox| {
             let (width, height) = paper.content();
             let dppx = setup.scale;
-            rsm_css::Device { media: MediaType::Print, width, height, dppx, prefers_dark: false, scrollbar_width: 0.0, ..base.clone() }
+            sillar_css::Device { media: MediaType::Print, width, height, dppx, prefers_dark: false, scrollbar_width: 0.0, ..base.clone() }
         };
         let tied = self.hide_document_timelines(doc, now);
         let mut styles = self.styles.fork(device(setup.paper));

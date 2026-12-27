@@ -2,33 +2,33 @@
 //! desplazamiento y lo escrito en los formularios que el navegador recuerda de ellas.
 
 use crate::renderer::engine::EngineHost;
-use rsm_engine::{Page, SavedControl};
+use sillar_engine::{Page, SavedControl};
 use std::time::{Duration, Instant};
 
 /// Cuanto se junta lo escrito antes de contarlo (el segundo de Chrome).
 const FORM_SYNC: Duration = Duration::from_secs(1);
 
 /// La posicion de la actual entre las entradas de su documento.
-pub(crate) fn document_index(v: &rsm_protocol::HistoryView) -> u32 {
+pub(crate) fn document_index(v: &sillar_protocol::HistoryView) -> u32 {
     let at = (v.current as usize).min(v.entries.len());
     v.entries[..at].iter().rev().take_while(|e| e.same_document).count() as u32
 }
 
 /// Una entrada del historial como la espera la API de la pagina.
-pub(crate) fn entry(e: rsm_protocol::HistoryItem) -> rsm_webapi::HistoryEntry {
-    rsm_webapi::HistoryEntry { key: e.key, id: e.id, url: e.url, same_document: e.same_document, state: e.state.0 }
+pub(crate) fn entry(e: sillar_protocol::HistoryItem) -> sillar_webapi::HistoryEntry {
+    sillar_webapi::HistoryEntry { key: e.key, id: e.id, url: e.url, same_document: e.same_document, state: e.state.0 }
 }
 
 /// Las entradas del historial como las espera la API de la pagina.
-pub(crate) fn list(v: rsm_protocol::HistoryView) -> rsm_webapi::HistoryList {
-    rsm_webapi::HistoryList {
+pub(crate) fn list(v: sillar_protocol::HistoryView) -> sillar_webapi::HistoryList {
+    sillar_webapi::HistoryList {
         entries: v.entries.into_iter().map(entry).collect(),
         current: v.current,
         position: v.position,
         length: v.length,
         history_state: v.history_state.0,
         from: v.from.map(entry),
-        kind: v.kind.min(u32::from(rsm_webapi::SYNC)) as u8,
+        kind: v.kind.min(u32::from(sillar_webapi::SYNC)) as u8,
     }
 }
 
@@ -60,15 +60,15 @@ impl Scroll {
 pub(crate) struct Forms {
     seen: u64,
     due: Option<Instant>,
-    sent: rsm_protocol::FormState,
+    sent: sillar_protocol::FormState,
 }
 
 impl Forms {
     /// Documento nuevo: si vuelve a una entrada del historial, con lo que se dejo escrito.
-    pub(crate) fn load(&mut self, page: &mut Page, form: rsm_protocol::FormState) {
+    pub(crate) fn load(&mut self, page: &mut Page, form: sillar_protocol::FormState) {
         *self = Forms { sent: form.clone(), ..Forms::default() };
         let control =
-            |c: rsm_protocol::SavedControl| SavedControl { form: c.form, name: c.name, kind: c.kind, nth: c.nth, values: c.values, card_code: c.card_code };
+            |c: sillar_protocol::SavedControl| SavedControl { form: c.form, name: c.name, kind: c.kind, nth: c.nth, values: c.values, card_code: c.card_code };
         page.restore_forms(form.url, form.controls.into_iter().map(control).collect());
     }
 
@@ -83,7 +83,7 @@ impl Forms {
         if self.due.is_some_and(|at| leaving || at <= Instant::now()) {
             self.due = None;
             if let Some((url, controls)) = page.save_forms() {
-                let control = |c: SavedControl| rsm_protocol::SavedControl {
+                let control = |c: SavedControl| sillar_protocol::SavedControl {
                     form: c.form,
                     name: c.name,
                     kind: c.kind,
@@ -91,7 +91,7 @@ impl Forms {
                     values: c.values,
                     card_code: c.card_code,
                 };
-                let state = rsm_protocol::FormState { url, controls: controls.into_iter().map(control).collect() };
+                let state = sillar_protocol::FormState { url, controls: controls.into_iter().map(control).collect() };
                 // Sin nada escrito antes ni ahora, no hay que contarlo.
                 if state != self.sent && !(state.controls.is_empty() && self.sent.controls.is_empty()) {
                     host.form_state(&state);

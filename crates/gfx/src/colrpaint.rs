@@ -5,9 +5,9 @@ use crate::blend::{blend_px, mul_mask};
 use crate::geom::{Color, Point, Transform};
 use crate::list::{BlendMode, Gradient, GradientKind, Spread};
 use crate::paint::{PGradient, scale_px};
-use rsm_text::font::colr::{self, Brush, ColorPainter, CompositeMode, Extend};
-use rsm_text::font::{BBox, Font};
-use rsm_text::raster::{FillRule, OutlineRaster, Rasterizer};
+use sillar_text::font::colr::{self, Brush, ColorPainter, CompositeMode, Extend};
+use sillar_text::font::{BBox, Font};
+use sillar_text::raster::{FillRule, OutlineRaster, Rasterizer};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

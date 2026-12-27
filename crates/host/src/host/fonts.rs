@@ -1,10 +1,10 @@
 //! Fuentes del sistema compartidas con la interfaz y servidas a los renderers.
 
-use rsm_protocol::{ToRenderer, limits};
-use rsm_sys::ipc::{AsyncChannel, FrozenMemory, IpcError, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::SandboxedProcess;
-use rsm_text::db::DirSource;
-use rsm_text::{FontBytes, FontDb, FontSource};
+use sillar_protocol::{ToRenderer, limits};
+use sillar_sys::ipc::{AsyncChannel, FrozenMemory, IpcError, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::SandboxedProcess;
+use sillar_text::db::DirSource;
+use sillar_text::{FontBytes, FontDb, FontSource};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::os::windows::io::{AsHandle, BorrowedHandle};
@@ -20,7 +20,7 @@ pub const UI_FONT_BUDGET: usize = 24 << 20;
 pub struct FontShare {
     pub source: Arc<DirSource>,
     pub db: Arc<FontDb>,
-    /// `rsm_text::db::encode_index` de las caras indexadas.
+    /// `sillar_text::db::encode_index` de las caras indexadas.
     pub index: Arc<Vec<u8>>,
     pub files: u32,
 }
@@ -57,7 +57,7 @@ fn map(path: &Path) -> Option<SharedMemory> {
 /// La carpeta de fuentes de Windows, la que dice el sistema (no el entorno) y con sus enlaces
 /// resueltos.
 fn system_fonts_dir() -> Option<PathBuf> {
-    rsm_sys::system::system_directory().ok()?.parent()?.join("Fonts").canonicalize().ok()
+    sillar_sys::system::system_directory().ok()?.parent()?.join("Fonts").canonicalize().ok()
 }
 
 /// El archivo de `path` abierto de forma que nadie pueda cambiarlo, si tras resolver sus enlaces
@@ -65,7 +65,7 @@ fn system_fonts_dir() -> Option<PathBuf> {
 /// usan sin copiar estos. En `fonts` solo escribe un administrador.
 fn freeze(path: &Path, fonts: &Path) -> Option<FrozenMemory> {
     let real = path.canonicalize().ok()?;
-    if real.parent() != Some(fonts) || !rsm_sys::system::on_fixed_drive(&real) {
+    if real.parent() != Some(fonts) || !sillar_sys::system::on_fixed_drive(&real) {
         return None;
     }
     let m = FrozenMemory::open_file(&real).ok()?;
@@ -102,7 +102,7 @@ impl FontShare {
     pub fn system() -> FontShare {
         let source = Arc::new(DirSource::system());
         let db = Arc::new(FontDb::index(Arc::new(MappedSource(source.clone())), UI_FONT_BUDGET));
-        let index = Arc::new(rsm_text::db::encode_index(db.faces()));
+        let index = Arc::new(sillar_text::db::encode_index(db.faces()));
         let files = source.file_count().min(limits::MAX_FONT_FILES);
         FontShare { source, db, index, files }
     }
@@ -138,7 +138,7 @@ pub struct FontServer {
 impl FontServer {
     pub fn new(source: Arc<DirSource>, files: u32) -> FontServer {
         let (tx, rx) = mpsc::channel::<Job>();
-        let _ = std::thread::Builder::new().name("rsm-fonts".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("sillar-fonts".into()).spawn(move || {
             let mut unsent = Unsent::default();
             let mut served = Served { fonts: system_fonts_dir(), frozen: HashMap::new() };
             loop {
@@ -167,7 +167,7 @@ impl FontServer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::ipc::{Channel, Limits};
+    use sillar_sys::ipc::{Channel, Limits};
 
     /// Una respuesta que no cabe espera y sale al vaciarse la cola; la de un canal cerrado se
     /// olvida.
@@ -197,19 +197,19 @@ mod tests {
     /// abierto, o fuera de la carpeta de fuentes, el renderer la copia.
     #[test]
     fn a_font_is_shared_without_copy_only_if_nobody_can_change_it() {
-        let dir = std::env::temp_dir().join(format!("rsm-fuentes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-fuentes-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("otra")).unwrap();
         let (font, busy, outside) = (dir.join("a.ttf"), dir.join("b.ttf"), dir.join("otra").join("c.ttf"));
         for f in [&font, &busy, &outside] {
             std::fs::write(f, b"fuente").unwrap();
         }
         let mut served = Served { fonts: Some(dir.canonicalize().unwrap()), frozen: HashMap::new() };
-        let me = rsm_sys::process::current_process();
+        let me = sillar_sys::process::current_process();
         let writer = std::fs::OpenOptions::new().write(true).open(&busy).unwrap();
         let mut share = |file, path: &Path| {
             let (h, len, frozen) = served.share(file, path, me.as_handle()).unwrap();
             assert_eq!(len, 6);
-            let m = SharedMemory::open_received(rsm_sys::ipc::SharedHandle(h), 6, SharedAccess::ReadOnly).unwrap();
+            let m = SharedMemory::open_received(sillar_sys::ipc::SharedHandle(h), 6, SharedAccess::ReadOnly).unwrap();
             let mut read = [0; 6];
             m.read(0, &mut read).unwrap();
             assert_eq!(&read, b"fuente");
@@ -232,9 +232,9 @@ mod tests {
     #[test]
     fn the_windows_font_folder_is_resolved() {
         let dir = system_fonts_dir().expect("carpeta de fuentes");
-        assert!(rsm_sys::system::on_fixed_drive(&dir));
-        assert!(!rsm_sys::system::on_fixed_drive(Path::new(r"\\?\UNC\servidor\recurso\Fonts")));
-        assert!(!rsm_sys::system::on_fixed_drive(Path::new("Fonts")));
+        assert!(sillar_sys::system::on_fixed_drive(&dir));
+        assert!(!sillar_sys::system::on_fixed_drive(Path::new(r"\\?\UNC\servidor\recurso\Fonts")));
+        assert!(!sillar_sys::system::on_fixed_drive(Path::new("Fonts")));
     }
 
     /// Los archivos van mapeados: si la base de fuentes los creyera leidos, los contaria en su

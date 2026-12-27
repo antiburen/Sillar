@@ -1,10 +1,10 @@
-# rsm-webapi-files
+# sillar-webapi-files
 
 What the web API adds for files of the computer: `FileList`, `input.files`, `showPicker()`, the file chooser of an
 `input type=file` with its events, and `FileReaderSync` in workers.
 
 ## Allowed dependencies
-`rsm-dom`, `rsm-js`, `rsm-webapi-host`, `rsm-webapi-core` (`pruebas/capas.txt`). `rsm-webapi-core` reaches it through
+`sillar-dom`, `sillar-js`, `sillar-webapi-host`, `sillar-webapi-core` (`pruebas/capas.txt`). `sillar-webapi-core` reaches it through
 its table of areas.
 
 ## Public interface
@@ -17,7 +17,7 @@ user chose).
 - `FileReaderSync` exists only in dedicated and shared workers: a window never waits for a disk.
 
 ## How to test
-`cargo test -p rsmium --test file_input --test file_hostile`.
+`cargo test -p sillar --test file_input --test file_hostile`.
 
 ## Key files
 `src/lib.rs`.

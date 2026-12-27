@@ -2,7 +2,7 @@
 //! escribe encima, se vuelve a intentar y, al leerlo, se junta con lo de esta sesion. Lo que se
 //! borro mientras tanto se aplica antes de juntar, y se recuerda entre arranques.
 //!
-//! Lo nuevo de mientras tanto se guarda al lado ([`rsm_sys::replace::beside`]) y se carga al
+//! Lo nuevo de mientras tanto se guarda al lado ([`sillar_sys::replace::beside`]) y se carga al
 //! arrancar, asi que no se olvida aunque lo de antes no se lea nunca. En cuanto este se lee (o se
 //! da por perdido y se aparta) y lo junto queda escrito en su sitio, el de al lado sobra.
 
@@ -141,7 +141,7 @@ fn set(bits: &Cell<u16>, bit: u16, on: bool) {
 impl Profile {
     /// Lo que se guardo al lado de `name` mientras no se podia leer (`bit` lo identifica).
     pub(super) fn read_beside<T>(&self, name: &str, entropy: &[u8], bit: u16, decode: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
-        let path = rsm_sys::replace::beside(&self.dir.as_ref()?.join(name));
+        let path = sillar_sys::replace::beside(&self.dir.as_ref()?.join(name));
         match read_state(&path, Some(entropy), true, decode) {
             Some(value) => {
                 set(&self.unread.beside, bit, value.is_some());
@@ -159,7 +159,7 @@ impl Profile {
     pub(super) fn put(&self, name: &str, entropy: &[u8], bit: u16, unread: bool, data: Option<Vec<u8>>) -> bool {
         let Some(dir) = &self.dir else { return true };
         let path = dir.join(name);
-        let side = rsm_sys::replace::beside(&path);
+        let side = sillar_sys::replace::beside(&path);
         let blocked = self.unread.blocked.get() & bit != 0;
         if unread {
             let written = !blocked && put_file(&side, entropy, data);
@@ -170,7 +170,7 @@ impl Profile {
         }
         let written = put_file(&path, entropy, data);
         // Lo de al lado ya esta junto con lo escrito.
-        if written && !blocked && rsm_sys::replace::remove(&side).is_ok() {
+        if written && !blocked && sillar_sys::replace::remove(&side).is_ok() {
             set(&self.unread.beside, bit, false);
         }
         written
@@ -398,7 +398,7 @@ impl Profile {
             Stored::Missing => None,
         };
         // Lo de al lado, si lo hay, es lo mas nuevo.
-        let side = rsm_sys::replace::beside(&path);
+        let side = sillar_sys::replace::beside(&path);
         match read_file(&side, Some(entropy)) {
             Stored::Value(data) => return Some(data),
             Stored::Unread => set(&self.unread.blocked, bit.into(), true),
@@ -419,7 +419,7 @@ impl Profile {
     fn purge(&self, names: &[&str]) {
         if let Some(dir) = &self.dir {
             for name in names {
-                rsm_sys::replace::purge(&dir.join(name));
+                sillar_sys::replace::purge(&dir.join(name));
             }
         }
     }
@@ -454,7 +454,7 @@ impl Profile {
         // La sesion anterior sin leer lleva direcciones: se va entera, con lo de sus pestanas.
         if let Some(mut notes) = self.unread.session.take() {
             for name in [F_SESSION_BACK, F_SESSION_FORMS, F_SESSION_STORAGE, F_SESSION_SCROLL] {
-                let _ = rsm_sys::replace::remove(&dir.join(name));
+                let _ = sillar_sys::replace::remove(&dir.join(name));
             }
             if notes.erase(&dir.join(F_SESSION)) {
                 notes.done();

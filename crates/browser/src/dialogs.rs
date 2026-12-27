@@ -15,9 +15,9 @@ use crate::commands::{self, Cmd};
 use crate::strings as s;
 use crate::ui::edit::TextEdit;
 use crate::ui::{Align, Painter, origin, theme::Theme};
-use rsm_gfx::{Color, Rect};
-use rsm_protocol::{DialogKind, DocumentId, PageId};
-use rsm_sys::window::{KeyEvent, vk};
+use sillar_gfx::{Color, Rect};
+use sillar_protocol::{DialogKind, DocumentId, PageId};
+use sillar_sys::window::{KeyEvent, vk};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Caracteres que se guardan del mensaje y del texto inicial de `prompt` (como Chrome).

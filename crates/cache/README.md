@@ -1,12 +1,12 @@
-# rsm-cache
+# sillar-cache
 
 Browser-side Cache Storage: caches per storage partition (top-level site and origin, set by the
 browser), per-client handles, the query algorithm (URL, method and `Vary`), atomic batches (`put`, `delete`,
 `addAll`), quotas shared with IndexedDB and the padding of opaque responses.
 
 ## Allowed dependencies
-`rsm-sys` (CNG randomness and HMAC for the padding), `rsm-idb` (`tlv`, `Client`, `OriginKey`), `rsm-cache-wire`.
-Never `rsm-js` or `rsm-webapi`; and the renderer never reaches this crate (`pruebas/capas.txt`).
+`sillar-sys` (CNG randomness and HMAC for the padding), `sillar-idb` (`tlv`, `Client`, `OriginKey`), `sillar-cache-wire`.
+Never `sillar-js` or `sillar-webapi`; and the renderer never reaches this crate (`pruebas/capas.txt`).
 
 ## Public interface
 - `Engine` (`new` in memory, `with_store` with disk): `handle` (one message from a client in its partition), or
@@ -22,7 +22,7 @@ Never `rsm-js` or `rsm-webapi`; and the renderer never reaches this crate (`prue
   otherwise, `Violation` and the browser kills the renderer.
 - The body, headers, status and URLs of an opaque response are neither stored nor returned to the renderer; it counts
   toward the quota with a padding of `[0, PADDING_RANGE)` bytes, assigned by the browser when it receives the response
-  (`rsm-parked`), kept with the entry (storing the same response several times does not allow averaging); an entry
+  (`sillar-parked`), kept with the entry (storing the same response several times does not allow averaging); an entry
   without content gets an HMAC-SHA-256 of its URL with a random key per partition.
 - Batches are atomic: a failure (type, invalid state, quota) leaves the cache as it was, and a batch that is halfway
   through its turns is never saved.
@@ -31,7 +31,7 @@ Never `rsm-js` or `rsm-webapi`; and the renderer never reaches this crate (`prue
   index or body that cannot be read or does not match is treated as absent; orphaned bodies are removed on load.
 
 ## How to test
-`cargo test -p rsm-cache` (no processes: queries, `Vary`, batches, quotas, partitions, foreign handles, opaque
+`cargo test -p sillar-cache` (no processes: queries, `Vary`, batches, quotas, partitions, foreign handles, opaque
 responses, deletion and random messages).
 
 ## Key files

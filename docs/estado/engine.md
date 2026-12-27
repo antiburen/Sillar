@@ -64,9 +64,9 @@ falta:
   texto y los bordes casi blancos se oscurecen, salvo en lo que diga `print-color-adjust: exact`. Una caja que sigue en
   la hoja siguiente no alarga su fondo hasta el final de la anterior, y una imagen de fondo de `html` o `body` se repite en cada hoja.
 - Las consultas de medios miran el hueco de la primera hoja con su `@page` (Chrome, el del papel elegido).
-- WPT (reftests de impresión, `tests/print.rs` con `RSM_WPT_DIR`): `css-break` 30/70, `css-page` 86/224 (la mayoría de
+- WPT (reftests de impresión, `tests/print.rs` con `SILLAR_WPT_DIR`): `css-break` 30/70, `css-page` 86/224 (la mayoría de
   lo que falla usa cuadros de margen o páginas con nombre) y `printing` 31/36.
-- El PDF de esas hojas lo escribe `rsm-print` en el renderer (qué sale como trazado y qué como imagen, en su README),
+- El PDF de esas hojas lo escribe `sillar-print` en el renderer (qué sale como trazado y qué como imagen, en su README),
   que lo manda en trozos al navegador; este lo escribe sin mirarlo, con la marca de internet. Le faltan los enlaces (las hojas no dicen dónde están) y los JPEG originales (nadie guarda sus bytes).
   El texto se saca de los glifos a través de la fuente: si dos caracteres comparten glifo se lee el primero, y las
   ligaduras de derecha a izquierda las invierte letra a letra el lector de Chrome.
@@ -104,7 +104,7 @@ No soportado o pendiente:
 - Memoria privada del renderer 9 s después de cargar (mediana de 3): elpais.com 114 MB, github.com/rust-lang/rust
   103 MB, duckduckgo.com 83 MB y es.wikipedia.org/wiki/España 88 MB (antes 139, 137, 112 y 103). Con la página
   quieta se recoge la basura de los scripts y se compactan sus tablas (unos 14 ms, como mucho cada 30 s), y el
-  ejecutable usa el montón por segmentos de Windows (`crates/browser/rsmium.manifest`).
+  ejecutable usa el montón por segmentos de Windows (`crates/browser/sillar.manifest`).
 - Mientras llega el documento, estilos y layout no se recalculan con cada trozo de red sino dejando entre pasadas el
   doble de lo que costó la última, y el renderer no atiende mensajes más de 12 ms seguidos sin pasar por la pantalla:
   en la portada de theguardian.com el primer pintado baja de 4,4-6,9 s a 0,5-0,7 s (mediana de 5 cargas: 0,56 s) y la carga
@@ -217,7 +217,7 @@ No soportado o pendiente:
 - Composición con IME (en campos y editables): `composition*`, `insertCompositionText` con `isComposing` y `textInput`
   en el orden de Chrome; solo `compositionstart` se puede impedir (UI Events). Si un script mueve el foco,
   `compositionend` llega después de `blur` (Chrome, antes). Al IME de Windows no se le dice que acabe (haría falta
-  `ImmNotifyIME` en `rsm-sys`): al cambiar de campo o pulsar dentro del texto, lo que se sigue componiendo vuelve a
+  `ImmNotifyIME` en `sillar-sys`): al cambiar de campo o pulsar dentro del texto, lo que se sigue componiendo vuelve a
   salir donde esté el cursor, y Chrome en cambio lo confirma. No probado con un IME real.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).

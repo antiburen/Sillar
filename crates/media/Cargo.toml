@@ -1,5 +1,5 @@
 [package]
-name = "rsm-media"
+name = "sillar-media"
 description = "Medios: maquina de estados del elemento, formatos, conversion de color y memoria compartida"
 version.workspace = true
 edition.workspace = true

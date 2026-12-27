@@ -14,8 +14,8 @@ use crate::input::Align;
 use crate::page::Doc;
 use crate::selection::Selection;
 use crate::util::trim;
-use rsm_dom::{Document, NodeId};
-use rsm_editing::point::Point;
+use sillar_dom::{Document, NodeId};
+use sillar_editing::point::Point;
 
 /// Sitio en el orden de tabulacion: el que ocupa en cada recorrido que lo contiene, de fuera
 /// adentro. Dentro de uno, primero los de `tabindex` positivo, de menor a mayor, y despues los
@@ -151,7 +151,7 @@ impl Doc {
                 return false;
             }
         }
-        self.view.styles.style(n).is_some_and(|s| s.inherited.visibility == rsm_css::values::Visibility::Visible)
+        self.view.styles.style(n).is_some_and(|s| s.inherited.visibility == sillar_css::values::Visibility::Visible)
             && self.view.layout.bounding_client_rect(n).is_some()
     }
 

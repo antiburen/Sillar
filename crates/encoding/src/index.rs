@@ -53,7 +53,7 @@ fn u32_at(b: &[u8], i: usize) -> u32 {
 /// Lee la cabecera del archivo. Un archivo mal formado (no deberia pasar: lo genera
 /// `cargo x codificaciones` y las pruebas lo leen entero) deja los indices vacios.
 fn parse(blob: &'static [u8]) -> Option<Parsed> {
-    let rest = blob.strip_prefix(b"RSMIDX01")?;
+    let rest = blob.strip_prefix(b"SILIDX01")?;
     if usize::from(u16_at(rest, 0)) != COUNT {
         return None;
     }
@@ -267,7 +267,7 @@ mod tests {
             }
         }
         assert_eq!(p.ranges.len() / 8, 207);
-        assert!(parse(b"RSMIDX01").is_none());
+        assert!(parse(b"SILIDX01").is_none());
         assert!(parse(&BLOB[..BLOB.len() / 2]).is_none());
     }
 

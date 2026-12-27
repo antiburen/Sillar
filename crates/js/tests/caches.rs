@@ -5,7 +5,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ClassBuilder, Value};
+use sillar_js::{ClassBuilder, Value};
 
 /// `calentar(f)` llama a `f` las veces suficientes para que tenga caches.
 const PRE: &str = "function calentar(f, ...a) { let r; for (let i = 0; i < 200; i++) r = f(...a); return r }\n";

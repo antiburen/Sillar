@@ -1,7 +1,7 @@
 # html
 
 **Resumen:** Parser HTML completo (tokenizador, construcción del árbol, fragmentos, serialización). Las codificaciones,
-incluidas las CJK heredadas y la detección por el contenido, son de `rsm-encoding` (ver [encoding](encoding.md)).
+incluidas las CJK heredadas y la detección por el contenido, son de `sillar-encoding` (ver [encoding](encoding.md)).
 
 Conformidad medida con html5lib-tests: tokenizador 7042/7042; construcción del árbol 1788/1792.
 Los 4 fallos son casos `<?...` que el estándar actual trata como instrucciones de procesamiento.

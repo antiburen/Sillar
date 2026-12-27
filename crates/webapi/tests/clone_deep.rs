@@ -6,8 +6,8 @@
 mod common;
 
 use common::*;
-use rsm_webapi::WindowRef;
-use rsm_webapi_core::worker::Item;
+use sillar_webapi::WindowRef;
+use sillar_webapi_core::worker::Item;
 
 /// Mas de 1.048.576 valores y mas de 2.048 niveles, por `structuredClone`, por un mensaje y por el
 /// historial.
@@ -64,8 +64,8 @@ fn hostile_messages_end_in_messageerror() {
         "self.got = []; onmessage = e => got.push(Array.isArray(e.data) ? 'array ' + e.data.length : typeof e.data);
          onmessageerror = () => got.push('error');",
     );
-    let send = |w: &mut rsm_webapi::Window, items: Vec<Item>| {
-        let (data, _) = rsm_webapi_core::message::encode(&items, 64 << 20).expect("se codifica");
+    let send = |w: &mut sillar_webapi::Window, items: Vec<Item>| {
+        let (data, _) = sillar_webapi_core::message::encode(&items, 64 << 20).expect("se codifica");
         w.message_from(WindowRef::Popup(1), "https://example.test", &data, &[]);
         while w.run_tasks(100) > 0 {}
         js(w, "got.length ? got.pop() : 'nada'")

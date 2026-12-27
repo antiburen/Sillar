@@ -1,5 +1,5 @@
 //! El orden de los miembros de las interfaces y los espacios de nombres segun sus IDL, para
-//! [`rsm_js::Runtime::set_member_order`]. Los datos estan en `idl_order_table`, que no se edita a
+//! [`sillar_js::Runtime::set_member_order`]. Los datos estan en `idl_order_table`, que no se edita a
 //! mano. Un nombre de la tabla no crea nada: solo dice donde va lo que se defina con el.
 
 use crate::idl_order_table::TABLE;

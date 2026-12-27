@@ -1,5 +1,5 @@
-//! Cliente TLS 1.3 propio (RFC 8446), en Rust seguro, sobre las primitivas de `rsm_crypto::prim` y
-//! los certificados de `rsm_crypto::x509`.
+//! Cliente TLS 1.3 propio (RFC 8446), en Rust seguro, sobre las primitivas de `sillar_crypto::prim` y
+//! los certificados de `sillar_crypto::x509`.
 //!
 //! - [`Client`]: la conexion sin E/S (registros, handshake, datos, KeyUpdate y alertas).
 //! - [`TlsStream`]: el cliente sobre un transporte bloqueante.
@@ -24,7 +24,7 @@ mod verify;
 #[cfg(test)]
 mod rfc8448;
 /// Servidor TLS 1.3 de pruebas (solo 127.0.0.1). Con la caracteristica `pruebas`, para las pruebas
-/// de `rsm-net`; nunca en el binario.
+/// de `sillar-net`; nunca en el binario.
 #[cfg(any(test, feature = "pruebas"))]
 #[doc(hidden)]
 pub mod server;

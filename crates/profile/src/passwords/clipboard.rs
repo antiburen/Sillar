@@ -19,13 +19,13 @@ pub struct System;
 
 impl Clipboard for System {
     fn set_secret(&mut self, text: &str) -> Option<u32> {
-        rsm_sys::window::clipboard::set_secret_text(text).ok()
+        sillar_sys::window::clipboard::set_secret_text(text).ok()
     }
     fn sequence(&mut self) -> Option<u32> {
-        rsm_sys::window::clipboard::sequence_number().ok()
+        sillar_sys::window::clipboard::sequence_number().ok()
     }
     fn clear(&mut self) {
-        let _ = rsm_sys::window::clipboard::clear();
+        let _ = sillar_sys::window::clipboard::clear();
     }
 }
 

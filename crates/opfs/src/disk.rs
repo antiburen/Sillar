@@ -8,14 +8,14 @@
 //! un temporal que se renombra encima.
 
 use crate::sealed::Key;
-use rsm_codec::checksum::crc32;
-use rsm_store::Cipher;
+use sillar_codec::checksum::crc32;
+use sillar_store::Cipher;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const MAGIC: &[u8; 8] = b"RSMOPFS\x01";
+const MAGIC: &[u8; 8] = b"SILOPFS\x01";
 pub(crate) const INDEX: &str = "index";
 pub(crate) const INDEX_TEMP: &str = "index.tmp";
 /// El indice tal como estaba antes de recortarle una cola a medias. Con el, lo que no tiene entrada

@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::WindowState;
+use sillar_engine::host::WindowState;
 
 /// La lista amplia de chivatos (la misma que usan los scripts internos en `l6-permisos-api`).
 const TRAPS: &str = include_str!("common/traps.js");

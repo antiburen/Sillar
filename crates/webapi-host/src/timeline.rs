@@ -1,7 +1,7 @@
 //! Lineas de tiempo de desplazamiento y de vista tal como cruzan entre los guiones y el motor.
 
-use rsm_css::values::{RangeBound, TimelineAxis, ViewInset};
-use rsm_dom::NodeId;
+use sillar_css::values::{RangeBound, TimelineAxis, ViewInset};
+use sillar_dom::NodeId;
 
 /// Una linea de desplazamiento o de vista: la de un `ScrollTimeline` o un `ViewTimeline`, o la que
 /// sigue una animacion de CSS.

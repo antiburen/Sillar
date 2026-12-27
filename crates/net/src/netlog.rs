@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn writes_one_redacted_line_per_request() {
-        let dir = std::env::temp_dir().join(format!("rsm-netlog-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-netlog-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("red.jsonl");
         let log = NetLog::create(&path).unwrap();
@@ -317,7 +317,7 @@ mod tests {
     fn line(f: impl FnOnce(&Arc<NetLog>)) -> String {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("rsm-netlog-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-netlog-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("red.jsonl");
         f(&NetLog::create(&path).unwrap());

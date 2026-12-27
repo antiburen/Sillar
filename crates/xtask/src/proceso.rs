@@ -68,5 +68,5 @@ pub fn relativa(raiz: &Path, p: &str) -> String {
 pub fn datos_locales(raiz: &Path) -> std::path::PathBuf {
     let t = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| raiz.join("target"));
     let t = if t.is_absolute() { t } else { raiz.join(t) };
-    t.join("rsm-xtask")
+    t.join("sillar-xtask")
 }

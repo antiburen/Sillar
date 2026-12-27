@@ -5,7 +5,7 @@
 /// Donde empieza en `host` lo que no puede faltar: el dominio registrable, o el host entero si no
 /// lo tiene.
 pub(crate) fn kept_start(host: &str) -> usize {
-    rsm_url::psl::registrable_domain(host).map_or(0, |d| host.len() - d.len())
+    sillar_url::psl::registrable_domain(host).map_or(0, |d| host.len() - d.len())
 }
 
 /// Lo menos que se ensena de `host[:puerto]`: lo de [`kept_start`] con su puerto.

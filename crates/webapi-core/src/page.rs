@@ -1,15 +1,15 @@
 //! Estado de la pagina que no es del DOM: URL, foco, observadores, colas.
 
 use crate::cx::Cx;
-use rsm_dom::NodeId;
-use rsm_html::encoding::Encoding;
-use rsm_url::Url;
+use sillar_dom::NodeId;
+use sillar_html::encoding::Encoding;
+use sillar_url::Url;
 
 /// Cuanto dura la activacion transitoria tras un gesto del usuario (la de Chrome).
 pub const ACTIVATION_EXPIRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Lo que la ventana sabe del `MediaSource` de un worker que alimenta a un elemento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct RemoteMedia {
     pub node: NodeId,
     pub duration: Option<f64>,
@@ -17,7 +17,7 @@ pub struct RemoteMedia {
     pub live: Option<(f64, f64)>,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct PageState {
     pub url: Url,
     pub focused: Option<NodeId>,
@@ -88,22 +88,22 @@ pub struct PageState {
     pub console_timers: std::collections::HashMap<String, f64>,
     pub scroll_restoration_manual: bool,
     /// Las entradas del historial que ve el documento, y si ya se pidieron al integrador.
-    pub history: rsm_webapi_host::history::SessionHistory,
+    pub history: sillar_webapi_host::history::SessionHistory,
     pub history_loaded: bool,
     /// El documento termino de cargar (tras `load` y `pageshow`) o se paro con `stop()`.
     pub completely_loaded: bool,
     pub net: crate::net::NetState,
     pub ws: crate::websocket::WsState,
     pub media: crate::areas::Pending,
-    pub blob_urls: std::collections::HashMap<String, (String, rsm_webapi_host::files::BlobBytes)>,
+    pub blob_urls: std::collections::HashMap<String, (String, sillar_webapi_host::files::BlobBytes)>,
     /// URL `blob:` de cada `MediaSource` (la URL lo mantiene vivo hasta revocarla).
-    pub media_sources: std::collections::HashMap<String, rsm_js::Rooted>,
+    pub media_sources: std::collections::HashMap<String, sillar_js::Rooted>,
     /// Lo que hace sonar cada elemento con un `MediaStream` en `srcObject` (ver `webapi-media`).
-    pub stream_playbacks: std::collections::HashMap<rsm_dom::NodeId, rsm_js::Rooted>,
+    pub stream_playbacks: std::collections::HashMap<sillar_dom::NodeId, sillar_js::Rooted>,
     /// En la ventana: los `MediaSourceHandle` recibidos de workers, por su numero.
     pub media_handles: std::collections::HashMap<u64, RemoteMedia>,
     /// En un worker: el `MediaSource` de cada `handle` que ha dado.
-    pub handle_sources: std::collections::HashMap<u64, rsm_js::Rooted>,
+    pub handle_sources: std::collections::HashMap<u64, sillar_js::Rooted>,
     /// El ultimo numero de handle dado (en un worker).
     pub handle_seq: u32,
     /// Algun elemento uso alguna vez el `MediaSource` de un worker.
@@ -111,7 +111,7 @@ pub struct PageState {
     /// Lugar de la ventana en el arbol de marcos y las otras ventanas que conoce.
     pub frame: crate::frames::FrameState,
     /// Promesas de `document.requestStorageAccess()` que esperan al navegador, y el ultimo numero.
-    pub storage_access: (u32, std::collections::HashMap<u32, rsm_js::Rooted>),
+    pub storage_access: (u32, std::collections::HashMap<u32, sillar_js::Rooted>),
     /// Pantalla completa: la capa superior y lo que espera al navegador.
     pub fullscreen: crate::fullscreen::FullscreenState,
     /// Bloqueo del puntero.
@@ -190,13 +190,13 @@ impl PageState {
     }
 
     /// Origen del documento: el que fijo el navegador o, si no dijo nada, el de su URL.
-    pub fn origin(&self) -> rsm_url::Origin {
+    pub fn origin(&self) -> sillar_url::Origin {
         self.frame.origin.clone().unwrap_or_else(|| self.url.origin())
     }
 }
 
 /// Ver [`PageState::stand_in`].
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn stand_in(cx: &Cx) -> Option<(u32, std::rc::Rc<Cx>)> {
     cx.page.borrow().stand_in.as_ref().and_then(|(key, opener)| Some((*key, opener.upgrade()?)))
 }
@@ -204,7 +204,7 @@ pub fn stand_in(cx: &Cx) -> Option<(u32, std::rc::Rc<Cx>)> {
 /// Activacion transitoria del HTML, como Chrome: durante un gesto del usuario y hasta
 /// [`ACTIVATION_EXPIRY`] despues, mientras nada la consuma. La miran `isActive` y lo que exige un
 /// gesto (abrir ventanas, navegar a otra ventana, enviar formularios a otra).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn transient_activation(cx: &Cx) -> bool {
     let pg = cx.page.borrow();
     pg.user_activation || pg.last_activation.is_some_and(|t| t.elapsed() < ACTIVATION_EXPIRY)
@@ -212,14 +212,14 @@ pub fn transient_activation(cx: &Cx) -> bool {
 
 /// Antes de que el documento termine de cargar, lo que navega sin que lo pida el usuario sustituye
 /// su entrada del historial (HTML, como Chrome): asi "atras" no vuelve a una pagina que redirige.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn replaces_entry(cx: &Cx) -> bool {
     !cx.page.borrow().completely_loaded && !transient_activation(cx)
 }
 
 /// Consume la activacion transitoria (`window.open`) de toda la familia (ver `blank::family`): un
 /// gesto no vale una vez por documento. La persistente sigue.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn consume_activation(cx: &Cx) {
     for c in crate::blank::family(cx) {
         let mut pg = c.page.borrow_mut();
@@ -228,7 +228,7 @@ pub fn consume_activation(cx: &Cx) {
 }
 
 /// URL del documento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn doc_url(cx: &Cx) -> Url {
     cx.page.borrow().url.clone()
 }
@@ -242,7 +242,7 @@ pub fn policy_url(cx: &Cx) -> Url {
 }
 
 /// URL base del documento: el primer `<base href>` o la URL del documento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn base_url(cx: &Cx) -> Url {
     let version = cx.doc().version();
     if let Some((v, u)) = &cx.page.borrow().base_cache
@@ -297,13 +297,13 @@ pub fn doc_encoding(cx: &Cx) -> Encoding {
 
 /// Resuelve una URL contra la base del documento, con la consulta en la codificacion del
 /// documento ("encoding-parse a URL").
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn resolve(cx: &Cx, s: &str) -> Option<Url> {
     let b = base_url(cx);
     let s = s.trim_matches(|c: char| c.is_ascii_whitespace());
     match doc_encoding(cx).output_encoding() {
         Encoding::Utf8 => Url::parse_with_base(s, Some(&b)).ok(),
-        e => Url::parse_with_base_encoded(s, Some(&b), &|q, sink| rsm_html::encoding::encode_or_fail_for_url(e, q, sink)).ok(),
+        e => Url::parse_with_base_encoded(s, Some(&b), &|q, sink| sillar_html::encoding::encode_or_fail_for_url(e, q, sink)).ok(),
     }
 }
 
@@ -316,7 +316,7 @@ pub fn resolve_utf8(cx: &Cx, s: &str) -> Option<Url> {
 
 /// Lo que este documento puede hacer con sus cookies: la regla de `document.cookie` y de
 /// `cookieStore`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum CookieAccess {
     Open,
     /// Las del sitio estan bloqueadas: se lee vacio y no se escribe, sin error.
@@ -325,7 +325,7 @@ pub enum CookieAccess {
     Denied,
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cookie_access(cx: &Cx) -> CookieAccess {
     if cx.page.borrow().data_blocked {
         CookieAccess::Blocked
@@ -342,7 +342,7 @@ pub(crate) fn cookie_allowed(cx: &Cx) -> bool {
     p.cookies_allowed && !p.origin().is_opaque() && (p.frame.origin.is_some() || matches!(p.url.scheme(), "http" | "https"))
 }
 /// Contexto seguro (HTTPS, localhost...).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn secure_context(cx: &Cx) -> bool {
     policy_url(cx).is_potentially_trustworthy()
 }

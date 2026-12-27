@@ -73,7 +73,7 @@ fn document_names_forms_images_objects_embeds_and_frames() {
 fn a_name_covers_what_document_inherits_also_where_it_was_already_read() {
     let (mut w, _) = window_with(
         "<!DOCTYPE html><html><head><title>t</title></head><body><img name=referrer id=ya><p>uno</p></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/p".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/p".into(), ..Default::default() },
     );
     check(
         &mut w,
@@ -133,7 +133,7 @@ fn a_name_covers_what_document_inherits_also_where_it_was_already_read() {
 fn names_of_elements_long_gone_do_not_pile_up() {
     let (mut w, _) = window();
     js(&mut w, "document.body.innerHTML = '<form name=queda id=q></form>'; var suelto = document.createElement('img'); suelto.name = 'suelto'; var n = 0;");
-    let names = |w: &mut rsm_webapi::Window| {
+    let names = |w: &mut sillar_webapi::Window| {
         js(w, "0");
         let rt = w.runtime();
         let global = rt.global_object();

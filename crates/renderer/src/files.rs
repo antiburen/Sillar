@@ -8,9 +8,9 @@ pub(crate) use fetch::{Answer, Ask};
 mod opfs;
 pub(crate) use opfs::{deliver_fs, fs_call_now, fs_post};
 
-use rsm_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
-use rsm_sys::ipc::Channel;
-use rsm_webapi::fsaccess as w;
+use sillar_protocol::{self as p, DocumentId, PageId, ToBrowser, ToRenderer, limits};
+use sillar_sys::ipc::Channel;
+use sillar_webapi::fsaccess as w;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -126,9 +126,14 @@ pub(crate) fn fs_answer(answer: p::FsAnswer) -> w::FsAnswer {
     let entries = |list: Vec<p::FsEntry>| list.into_iter().map(|e| w::FsEntry { id: e.id, name: e.name, directory: e.directory }).collect();
     match answer {
         p::FsAnswer::Picked { entries: list } => w::FsAnswer::Picked(entries(list)),
-        p::FsAnswer::File { info: f } => {
-            w::FsAnswer::File(rsm_webapi::ChosenFile { id: f.id, name: f.name, relative: f.relative, size: f.size, modified: f.modified as f64, mime: f.mime })
-        }
+        p::FsAnswer::File { info: f } => w::FsAnswer::File(sillar_webapi::ChosenFile {
+            id: f.id,
+            name: f.name,
+            relative: f.relative,
+            size: f.size,
+            modified: f.modified as f64,
+            mime: f.mime,
+        }),
         p::FsAnswer::Entries { entries: list, more } => w::FsAnswer::Entries { entries: entries(list), more },
         p::FsAnswer::Found {} => w::FsAnswer::Found,
         p::FsAnswer::Relation { path } => w::FsAnswer::Relation(path),

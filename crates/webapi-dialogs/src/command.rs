@@ -3,18 +3,18 @@
 //! comparten con `popovertarget`.
 
 use crate::popover;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::domcore::{self, get_attr, has_attr};
-use rsm_webapi_core::element::this_element;
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::forms::{form_owner, html_is};
-use rsm_webapi_core::popover::is_open;
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::domcore::{self, get_attr, has_attr};
+use sillar_webapi_core::element::this_element;
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::forms::{form_owner, html_is};
+use sillar_webapi_core::popover::is_open;
 
 /// El tipo de un `<button>`: sin un `type` conocido es de envio, salvo que lleve una orden.
-pub(crate) fn button_type(d: &rsm_dom::Document, n: NodeId) -> &'static str {
+pub(crate) fn button_type(d: &sillar_dom::Document, n: NodeId) -> &'static str {
     let t = d.attr(n, "type").unwrap_or_default();
     match ["submit", "reset", "button"].into_iter().find(|k| t.eq_ignore_ascii_case(k)) {
         Some(k) => k,
@@ -26,7 +26,7 @@ pub(crate) fn button_type(d: &rsm_dom::Document, n: NodeId) -> &'static str {
 const COMMANDS: [&str; 6] = ["toggle-popover", "show-popover", "hide-popover", "close", "request-close", "show-modal"];
 
 /// La orden del atributo `command`: una propia (`--x`) tal cual, una conocida en minusculas, o "".
-fn command_of(d: &rsm_dom::Document, n: NodeId) -> String {
+fn command_of(d: &sillar_dom::Document, n: NodeId) -> String {
     let v = d.attr(n, "command").unwrap_or_default();
     if v.starts_with("--") {
         return v.to_string();
@@ -35,7 +35,7 @@ fn command_of(d: &rsm_dom::Document, n: NodeId) -> String {
 }
 
 /// Se puede citar `target` desde `el`: esta en su arbol o en uno que lo contiene.
-fn in_scope(d: &rsm_dom::Document, el: NodeId, target: NodeId) -> bool {
+fn in_scope(d: &sillar_dom::Document, el: NodeId, target: NodeId) -> bool {
     let wanted = d.root_of(target);
     let mut root = d.root_of(el);
     while root != wanted {

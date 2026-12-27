@@ -1,7 +1,7 @@
 //! Reglas del estandar que no dependen del estado: URL de script y de ambito, tipo MIME del
 //! script, ambito maximo (`Service-Worker-Allowed`) y busqueda del registro de una URL.
 
-use rsm_url::Url;
+use sillar_url::Url;
 
 /// Error de un algoritmo: nombre de la excepcion y mensaje.
 pub type Fail = (&'static str, String);

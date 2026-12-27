@@ -1,7 +1,7 @@
-﻿# Empaqueta RSmium para Releases: zip con rsmium.exe, LICENSE, THIRD-PARTY-NOTICES.txt y un LEEME
+﻿# Empaqueta Sillar para Releases: zip con sillar.exe, LICENSE, THIRD-PARTY-NOTICES.txt y un LEEME
 # corto, mas su SHA-256.
 # Lo llama .github/workflows/release.yml y se puede ejecutar a mano sobre cualquier build release:
-#   pwsh .github/scripts/package-release.ps1 -Exe <ruta\rsmium.exe> -Tag v0.1.0 -OutDir <carpeta>
+#   pwsh .github/scripts/package-release.ps1 -Exe <ruta\sillar.exe> -Tag v0.1.0 -OutDir <carpeta>
 # No toca nada fuera de -OutDir (y de su carpeta temporal, que borra).
 [CmdletBinding()]
 param(
@@ -37,23 +37,23 @@ if ($fallos.Count -gt 0) {
     throw "El ejecutable contiene rutas o nombres de la maquina de compilacion: $($fallos -join ', '). Compila con --remap-path-prefix."
 }
 
-$name = "rsmium-$Tag-windows-x64"
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("rsmium-pack-" + [guid]::NewGuid().ToString('N'))
+$name = "sillar-$Tag-windows-x64"
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("sillar-pack-" + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $tmp $name
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 try {
-    Copy-Item -LiteralPath $Exe -Destination (Join-Path $stage 'rsmium.exe')
+    Copy-Item -LiteralPath $Exe -Destination (Join-Path $stage 'sillar.exe')
     Copy-Item -LiteralPath $license -Destination (Join-Path $stage 'LICENSE')
     Copy-Item -LiteralPath $notices -Destination (Join-Path $stage 'THIRD-PARTY-NOTICES.txt')
 
     $readme = @"
-RSmium $Tag (Windows x64)
+Sillar $Tag (Windows x64)
 =========================
 
-RSmium is a web browser written from scratch in Rust, with no third-party crates.
-Project: https://github.com/antiburen/RSmium
+Sillar is a web browser written from scratch in Rust, with no third-party crates.
+Project: https://github.com/antiburen/Sillar
 
 !! Early development software. Not ready for daily use, no security audit yet. !!
 !! This executable is NOT digitally signed, so Windows SmartScreen will warn you  !!
@@ -63,18 +63,18 @@ Project: https://github.com/antiburen/RSmium
 How to run
 ----------
 1. Extract this zip anywhere (a normal user folder is fine; no installation needed).
-2. Double-click rsmium.exe.
+2. Double-click sillar.exe.
 
-Requirements: Windows 11, 64-bit. Nothing else to install: rsmium.exe is self-contained
+Requirements: Windows 11, 64-bit. Nothing else to install: sillar.exe is self-contained
 (it starts its own helper processes from the same file).
 
 Your data
 ---------
-RSmium has no telemetry. To try it without touching your normal profile, run from a terminal:
+Sillar has no telemetry. To try it without touching your normal profile, run from a terminal:
 
-    rsmium.exe --perfil=C:\path\to\a\temporary\folder
+    sillar.exe --perfil=C:\path\to\a\temporary\folder
 
-To remove RSmium, delete the extracted folder (and the profile folder, if you used one).
+To remove Sillar, delete the extracted folder (and the profile folder, if you used one).
 
 License: GPL-3.0-only (see LICENSE). No warranty.
 Third-party data and runtime libraries keep their own licenses (see THIRD-PARTY-NOTICES.txt).

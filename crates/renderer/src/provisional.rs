@@ -1,6 +1,6 @@
 //! Motor minimo: no interpreta HTML, CSS ni JavaScript.
 //!
-//! El ejecutable usa `rsm-engine` (ver [`crate::renderer::page`]). Este se conserva para las pruebas de
+//! El ejecutable usa `sillar-engine` (ver [`crate::renderer::page`]). Este se conserva para las pruebas de
 //! orquestacion de procesos, que recorren el camino completo (red, IPC, superficies, entrada,
 //! busqueda, portapapeles, zoom) sin depender del motor de paginas. Muestra el tipo de la respuesta y su
 //! texto tal cual, en monoespaciada y con ajuste de linea; las imagenes se decodifican y se
@@ -8,15 +8,15 @@
 
 use crate::renderer::engine::{EngineHost, EngineInit, PageEngine};
 use crate::strings as s;
-use rsm_engine::host::Clipboard;
-use rsm_engine::{Commit, compose::Frame};
-use rsm_gfx::{Builder, Color, ImageQuality, Point, Rect as GRect};
-use rsm_protocol::{
+use sillar_engine::host::Clipboard;
+use sillar_engine::{Commit, compose::Frame};
+use sillar_gfx::{Builder, Color, ImageQuality, Point, Rect as GRect};
+use sillar_protocol::{
     ColorScheme, ContextMenuInfo, Cursor, DocumentId, EditCommand, InputEvent, LoadState, MediaKind, MouseButton, NetErrorCode, ResponseHead, StopFindAction,
     edit_flags,
 };
-use rsm_sys::window::vk;
-use rsm_text::{FamilyName, TextShaper, TextStyle};
+use sillar_sys::window::vk;
+use sillar_text::{FamilyName, TextShaper, TextStyle};
 use std::sync::Arc;
 
 /// Bytes maximos que se guardan de un documento.
@@ -58,7 +58,7 @@ struct Doc {
     text: String,
     /// Lineas visuales: rangos de bytes de `text`.
     lines: Vec<(u32, u32)>,
-    image: Option<Arc<rsm_gfx::Image>>,
+    image: Option<Arc<sillar_gfx::Image>>,
 }
 
 struct Provisional {
@@ -190,13 +190,13 @@ impl Provisional {
     }
 
     fn decode_image(d: &mut Doc) {
-        let limits = rsm_image::Limits::default();
-        if let Ok(img) = rsm_image::decode(&d.bytes, &limits) {
+        let limits = sillar_image::Limits::default();
+        if let Ok(img) = sillar_image::decode(&d.bytes, &limits) {
             let mut bgra = img.rgba;
             for px in bgra.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
-            d.image = rsm_gfx::Image::new(img.width, img.height, bgra);
+            d.image = sillar_gfx::Image::new(img.width, img.height, bgra);
         }
     }
 
@@ -447,7 +447,7 @@ impl PageEngine for Provisional {
         let px = self.px();
         let m = self.margin();
         let w = self.width as f32;
-        b.push_transform(rsm_gfx::Transform::translate(0.0, -self.scroll_y));
+        b.push_transform(sillar_gfx::Transform::translate(0.0, -self.scroll_y));
         // Aviso provisional y datos de la respuesta.
         b.rect(GRect::new(0.0, 0.0, w, (28.0 * px).round()), banner);
         let st = ui(12.0 * px);

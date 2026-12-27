@@ -1,13 +1,13 @@
 //! Mide la conformidad con test262 a partir de una copia externa de la suite.
 //!
-//! Uso: `cargo run -p rsm-js --example test262 -- <dir test262> [filtro] [--fallos fichero] [--estres] [--realms]`
+//! Uso: `cargo run -p sillar-js --example test262 -- <dir test262> [filtro] [--fallos fichero] [--estres] [--realms]`
 //!
 //! Con `--realms` solo se pasan las pruebas de varios realms (`cross-realm`), que por defecto se
 //! omiten para que la cifra principal sea comparable.
 //! Conviene el perfil de desarrollo: el de release aborta ante un panico.
 #![forbid(unsafe_code)]
 
-use rsm_js::{DynamicImport, ErrorKind, ErrorType, JsError, Limits, ModuleId, Rooted, Runtime, Value};
+use sillar_js::{DynamicImport, ErrorKind, ErrorType, JsError, Limits, ModuleId, Rooted, Runtime, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -141,7 +141,7 @@ fn install_host(rt: &mut Runtime) {
 /// `$262.agent`: agentes concurrentes (hilos con su propio runtime) que comparten un
 /// SharedArrayBuffer con el principal, para las pruebas de `Atomics.wait`/`notify`.
 /// Memoria y numero de una difusion (el de un BigInt, en texto).
-type Broadcast = (Arc<rsm_shmem::SharedMemory>, Result<f64, String>);
+type Broadcast = (Arc<sillar_shmem::SharedMemory>, Result<f64, String>);
 
 #[derive(Default)]
 struct Hub {
@@ -150,7 +150,7 @@ struct Hub {
     cv: std::sync::Condvar,
     reports: Mutex<std::collections::VecDeque<String>>,
     started: AtomicUsize,
-    stops: Mutex<Vec<rsm_js::InterruptHandle>>,
+    stops: Mutex<Vec<sillar_js::InterruptHandle>>,
     threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
@@ -241,7 +241,7 @@ fn install_timers(rt: &mut Runtime) -> Timers {
 
 /// El bucle de eventos: las promesas de `Atomics.waitAsync` y los temporizadores, hasta que no quede
 /// nada (o pasen 10 s).
-fn run_tasks(rt: &mut Runtime, timers: &Timers) -> Result<(), rsm_js::JsError> {
+fn run_tasks(rt: &mut Runtime, timers: &Timers) -> Result<(), sillar_js::JsError> {
     let end = std::time::Instant::now() + Duration::from_secs(10);
     while (rt.has_async_waits() || !timers.borrow().is_empty()) && std::time::Instant::now() < end {
         let mut ran = rt.settle_async_waits();
@@ -265,7 +265,7 @@ fn run_tasks(rt: &mut Runtime, timers: &Timers) -> Result<(), rsm_js::JsError> {
 }
 
 /// Un agente: su runtime, que si puede bloquearse; recibe la difusion y llama a su funcion.
-fn agent_main(src: &str, hub: &Arc<Hub>, ready: std::sync::mpsc::Sender<rsm_js::InterruptHandle>) {
+fn agent_main(src: &str, hub: &Arc<Hub>, ready: std::sync::mpsc::Sender<sillar_js::InterruptHandle>) {
     let mut rt = Runtime::new(Limits::default());
     rt.expose_shared_array_buffer();
     let h = rt.object();
@@ -461,7 +461,7 @@ fn run_case_in(path: &Path, src: &str, meta: &Meta, harness: &HashMap<String, St
     rt.set_time_budget(Some(Duration::from_secs(if stress { 60 } else { 10 })));
     // El presupuesto se mide en CPU de este hilo: en un equipo cargado o lento, lo que pasa esperando
     // turno no convierte en fallo una prueba larga (RULES, regla 9).
-    rt.set_budget_clock(|| rsm_sys::process::current_thread_cpu_time().ok());
+    rt.set_budget_clock(|| sillar_sys::process::current_thread_cpu_time().ok());
     // Con `SharedArrayBuffer`, como un contexto aislado. El hilo principal puede bloquearse (lo
     // supone el arnes de los agentes, como d8), salvo en las pruebas `CanBlockIsFalse`, que son el
     // caso del hilo principal de una pagina.

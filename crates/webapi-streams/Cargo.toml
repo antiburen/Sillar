@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-streams"
+name = "sillar-webapi-streams"
 description = "Streams Standard para scripts: ReadableStream, WritableStream, TransformStream y los flujos de texto y compresion"
 version.workspace = true
 edition.workspace = true
@@ -7,9 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-codec.workspace = true
-rsm-js.workspace = true
-rsm-webapi-core.workspace = true
+sillar-codec.workspace = true
+sillar-js.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

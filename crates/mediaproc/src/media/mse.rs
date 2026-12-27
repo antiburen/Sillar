@@ -6,9 +6,9 @@
 //! Lo que llega se valida igual: el navegador lo reenvia, pero viene de una pagina.
 
 use super::opus::{ADec, SoftFlac, SoftMp3, SoftOpus, SoftVorbis};
-use rsm_media::fmp4;
-use rsm_protocol::{MseFrame, MseOp, MseTrack};
-use rsm_sys::media::{AudioDecoder, Demuxed, Packet, StreamKind, VideoDecoder};
+use sillar_media::fmp4;
+use sillar_protocol::{MseFrame, MseOp, MseTrack};
+use sillar_sys::media::{AudioDecoder, Demuxed, Packet, StreamKind, VideoDecoder};
 use std::io;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -134,7 +134,7 @@ impl Track {
 
     /// Longitud de las NAL de una muestra H.264 (`None` con HEVC, cuyas NAL son otras).
     fn nal_length(&self, f: &Stored) -> Option<usize> {
-        self.config(f.config).filter(|c| c.cfg.codec != rsm_protocol::MSE_CODEC_HEVC)?.avc.as_ref().map(|a| a.0)
+        self.config(f.config).filter(|c| c.cfg.codec != sillar_protocol::MSE_CODEC_HEVC)?.avc.as_ref().map(|a| a.0)
     }
 }
 
@@ -187,17 +187,19 @@ impl Store {
         match op {
             MseOp::Tracks { tracks } => {
                 for t in tracks {
-                    if t.codec == rsm_protocol::MSE_CODEC_VP9 && (t.a == 0 || t.b == 0 || t.a > rsm_media::vp9::MAX_SIDE || t.b > rsm_media::vp9::MAX_SIDE) {
+                    if t.codec == sillar_protocol::MSE_CODEC_VP9
+                        && (t.a == 0 || t.b == 0 || t.a > sillar_media::vp9::MAX_SIDE || t.b > sillar_media::vp9::MAX_SIDE)
+                    {
                         return Err("tamano de VP9 invalido");
                     }
                     // El de la cabecera de VP8 son 14 bits.
-                    if t.codec == rsm_protocol::MSE_CODEC_VP8 && (t.a == 0 || t.b == 0 || t.a >= 1 << 14 || t.b >= 1 << 14) {
+                    if t.codec == sillar_protocol::MSE_CODEC_VP8 && (t.a == 0 || t.b == 0 || t.a >= 1 << 14 || t.b >= 1 << 14) {
                         return Err("tamano de VP8 invalido");
                     }
                     let avc = match (t.video, t.codec) {
-                        (true, rsm_protocol::MSE_CODEC_H264) => Some(fmp4::avc_parameter_sets(&t.config.0).ok_or("avcC invalido")?),
-                        (true, rsm_protocol::MSE_CODEC_HEVC) => Some(fmp4::hevc_parameter_sets(&t.config.0).ok_or("hvcC invalido")?),
-                        (false, rsm_protocol::MSE_CODEC_HEVC) => return Err("audio HEVC"),
+                        (true, sillar_protocol::MSE_CODEC_H264) => Some(fmp4::avc_parameter_sets(&t.config.0).ok_or("avcC invalido")?),
+                        (true, sillar_protocol::MSE_CODEC_HEVC) => Some(fmp4::hevc_parameter_sets(&t.config.0).ok_or("hvcC invalido")?),
+                        (false, sillar_protocol::MSE_CODEC_HEVC) => return Err("audio HEVC"),
                         _ => None,
                     };
                     match st.tracks.iter_mut().find(|x| x.id == t.id) {
@@ -216,7 +218,7 @@ impl Store {
                             }
                         }
                         None => {
-                            if st.tracks.len() >= rsm_protocol::MAX_MSE_TRACKS {
+                            if st.tracks.len() >= sillar_protocol::MAX_MSE_TRACKS {
                                 return Err("demasiadas pistas");
                             }
                             let (id, video) = (t.id, t.video);
@@ -318,7 +320,7 @@ impl Store {
     }
 
     /// Fin del tramo de imagen en el que esta `at` mientras la pagina aun pueda anadir mas: el
-    /// reloj no debe pasar de ahi ([`rsm_media::shared::Control::video_limit`]). `None` si ya no
+    /// reloj no debe pasar de ahi ([`sillar_media::shared::Control::video_limit`]). `None` si ya no
     /// llegara nada, si no hay video o si `at` no cae en ningun tramo.
     pub fn video_limit(&self, at: i64) -> Option<i64> {
         let mut g = lock(&self.st);
@@ -366,14 +368,14 @@ impl Store {
     pub fn video_config(&self, id: u32) -> Option<(bool, u32, u32, Vec<u8>)> {
         let g = lock(&self.st);
         let c = g.tracks.iter().find(|t| t.id == id && t.video)?.given()?;
-        if !matches!(c.cfg.codec, rsm_protocol::MSE_CODEC_H264 | rsm_protocol::MSE_CODEC_HEVC) {
+        if !matches!(c.cfg.codec, sillar_protocol::MSE_CODEC_H264 | sillar_protocol::MSE_CODEC_HEVC) {
             return None;
         }
         let mut header = Vec::new();
         if let Some((_, sets)) = &c.avc {
-            fmp4::avc_to_annexb(&[], 4, c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC, sets, &mut header)?;
+            fmp4::avc_to_annexb(&[], 4, c.cfg.codec == sillar_protocol::MSE_CODEC_HEVC, sets, &mut header)?;
         }
-        Some((c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC, c.cfg.a, c.cfg.b, header))
+        Some((c.cfg.codec == sillar_protocol::MSE_CODEC_HEVC, c.cfg.a, c.cfg.b, header))
     }
 
     /// Proporcion de los pixeles de una pista de video (la configuracion de las muestras que se
@@ -387,12 +389,12 @@ impl Store {
     /// Tamano de una pista VP8 (la configuracion de las muestras que se entregan ahora); `None`
     /// si no es VP8.
     pub fn vp8_config(&self, id: u32) -> Option<(u32, u32)> {
-        self.size_of(id, rsm_protocol::MSE_CODEC_VP8)
+        self.size_of(id, sillar_protocol::MSE_CODEC_VP8)
     }
 
     /// Como [`Self::vp8_config`], para VP9.
     pub fn vp9_config(&self, id: u32) -> Option<(u32, u32)> {
-        self.size_of(id, rsm_protocol::MSE_CODEC_VP9)
+        self.size_of(id, sillar_protocol::MSE_CODEC_VP9)
     }
 
     fn size_of(&self, id: u32, codec: u8) -> Option<(u32, u32)> {
@@ -409,16 +411,16 @@ impl Store {
             let (rate, channels) = aac_format(&c.cfg.config.0).unwrap_or((c.cfg.a, c.cfg.b));
             (c.cfg.codec, rate, channels, c.cfg.config.0.clone())
         };
-        if codec == rsm_protocol::MSE_CODEC_OPUS {
+        if codec == sillar_protocol::MSE_CODEC_OPUS {
             return SoftOpus::new(&config).map(|d| ADec::Opus(Box::new(d)));
         }
-        if codec == rsm_protocol::MSE_CODEC_VORBIS {
+        if codec == sillar_protocol::MSE_CODEC_VORBIS {
             return SoftVorbis::new(&config).map(|d| ADec::Vorbis(Box::new(d)));
         }
-        if codec == rsm_protocol::MSE_CODEC_MP3 {
+        if codec == sillar_protocol::MSE_CODEC_MP3 {
             return SoftMp3::new(rate, channels).map(|d| ADec::Mp3(Box::new(d)));
         }
-        if codec == rsm_protocol::MSE_CODEC_FLAC {
+        if codec == sillar_protocol::MSE_CODEC_FLAC {
             return SoftFlac::new(&config).map(|d| ADec::Flac(Box::new(d)));
         }
         AudioDecoder::aac(rate, channels, &config).map(ADec::System)
@@ -528,12 +530,12 @@ fn next(t: &mut Track, ended: bool) -> io::Result<Option<Demuxed>> {
         });
         let config = t.config(f.config);
         // VP8 y VP9 dicen cuales son clave; el audio, todo.
-        let vpx = config.is_some_and(|c| matches!(c.cfg.codec, rsm_protocol::MSE_CODEC_VP8 | rsm_protocol::MSE_CODEC_VP9));
+        let vpx = config.is_some_and(|c| matches!(c.cfg.codec, sillar_protocol::MSE_CODEC_VP8 | sillar_protocol::MSE_CODEC_VP9));
         let packet = match config.and_then(|c| c.avc.as_ref()) {
             Some((length, sets)) => {
                 let mut out = Vec::with_capacity(f.data.len() + 64);
                 let prefix: &[Vec<u8>] = if f.key { sets } else { &[] };
-                let hevc = config.is_some_and(|c| c.cfg.codec == rsm_protocol::MSE_CODEC_HEVC);
+                let hevc = config.is_some_and(|c| c.cfg.codec == sillar_protocol::MSE_CODEC_HEVC);
                 fmp4::avc_to_annexb(&f.data, *length, hevc, prefix, &mut out).ok_or_else(|| invalid("NAL de H.264 mal formada"))?;
                 Packet::new(id, &out, f.pts, f.duration, f.key)?
             }
@@ -611,7 +613,7 @@ fn disposable_h264(data: &[u8], length: usize) -> bool {
 /// punto 80 ms antes, sin pasar del principio de lo guardado ni de un cambio de configuracion.
 /// Sin cruzar un hueco.
 fn preroll(t: &Track, i: usize, at: i64) -> usize {
-    let needs = [rsm_protocol::MSE_CODEC_OPUS, rsm_protocol::MSE_CODEC_MP3, rsm_protocol::MSE_CODEC_VORBIS];
+    let needs = [sillar_protocol::MSE_CODEC_OPUS, sillar_protocol::MSE_CODEC_MP3, sillar_protocol::MSE_CODEC_VORBIS];
     if !t.frames.get(i).and_then(|f| t.config(f.config)).is_some_and(|c| needs.contains(&c.cfg.codec)) {
         return i;
     }
@@ -660,8 +662,16 @@ mod tests {
 
     /// Lo que entrega `Store::read` tras resolver un salto a `at` desde la primera muestra.
     fn deliver(frames: &[(i64, i64, u8, u8)], at: Option<i64>) -> Vec<i64> {
-        let cfg =
-            MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_H264, a: 16, b: 16, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let cfg = MseTrack {
+            id: 1,
+            video: true,
+            codec: sillar_protocol::MSE_CODEC_H264,
+            a: 16,
+            b: 16,
+            config: sillar_protocol::Bytes(Vec::new()),
+            par_h: 1,
+            par_v: 1,
+        };
         let frames = frames.iter().map(|&(pts, dts, r, k)| Stored { pts, dts, duration: 1, key: k == 5, discard: 0, config: 0, data: slice(r, k) }).collect();
         let configs = vec![Config { serial: 0, cfg, avc: Some((4, Vec::new())) }];
         let mut t = Track {
@@ -709,7 +719,16 @@ mod tests {
     /// avcC con un SPS y un PPS que llevan `tag` (para reconocerlos en lo que se entrega).
     fn quality(tag: u8, width: u32) -> MseTrack {
         let avcc = vec![1, 0x42, 0, 0x1e, 0xff, 0xe1, 0, 2, 0x67, tag, 1, 0, 2, 0x68, tag];
-        MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_H264, a: width, b: width / 2, config: rsm_protocol::Bytes(avcc), par_h: 1, par_v: 1 }
+        MseTrack {
+            id: 1,
+            video: true,
+            codec: sillar_protocol::MSE_CODEC_H264,
+            a: width,
+            b: width / 2,
+            config: sillar_protocol::Bytes(avcc),
+            par_h: 1,
+            par_v: 1,
+        }
     }
 
     /// Anade muestras de un corte (IDR en `key`) en orden.
@@ -721,7 +740,7 @@ mod tests {
             data.extend_from_slice(&nal);
             frames.push(MseFrame { pts: p, dts: p, duration: 1, size: 6, key: p == key, discard: 0 });
         }
-        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+        store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(data) }).unwrap();
         store.apply(MseOp::Frames { track: 1, frames }).unwrap();
     }
 
@@ -750,7 +769,7 @@ mod tests {
     fn frames_take_their_bytes_in_order() {
         let store = Store::default();
         store.apply(MseOp::Tracks { tracks: vec![quality(1, 320)] }).unwrap();
-        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes((0..10).collect()) }).unwrap();
+        store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes((0..10).collect()) }).unwrap();
         let frame = |p: i64, size: u32| MseFrame { pts: p, dts: p, duration: 1, size, key: p == 0, discard: 0 };
         store.apply(MseOp::Frames { track: 1, frames: vec![frame(0, 3), frame(1, 1)] }).unwrap();
         assert_eq!(lock(&store.st).tracks[0].pending, [4, 5, 6, 7, 8, 9]);
@@ -796,9 +815,10 @@ mod tests {
     /// configuracion del decodificador y uno imposible no se acepta.
     #[test]
     fn vp9_samples_pass_through() {
-        let vp9 = |a, b| MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_VP9, a, b, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let vp9 =
+            |a, b| MseTrack { id: 1, video: true, codec: sillar_protocol::MSE_CODEC_VP9, a, b, config: sillar_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
         let store = Store::default();
-        for (a, b) in [(0, 360), (640, 0), (rsm_media::vp9::MAX_SIDE + 1, 360)] {
+        for (a, b) in [(0, 360), (640, 0), (sillar_media::vp9::MAX_SIDE + 1, 360)] {
             assert!(store.apply(MseOp::Tracks { tracks: vec![vp9(a, b)] }).is_err(), "{a}x{b}");
         }
         store.apply(MseOp::Tracks { tracks: vec![vp9(640, 360)] }).unwrap();
@@ -813,7 +833,8 @@ mod tests {
     /// pasa de 14 bits.
     #[test]
     fn vp8_samples_pass_through() {
-        let vp8 = |a, b| MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_VP8, a, b, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let vp8 =
+            |a, b| MseTrack { id: 1, video: true, codec: sillar_protocol::MSE_CODEC_VP8, a, b, config: sillar_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
         let store = Store::default();
         for (a, b) in [(0, 360), (640, 0), (1 << 14, 360)] {
             assert!(store.apply(MseOp::Tracks { tracks: vec![vp8(a, b)] }).is_err(), "{a}x{b}");
@@ -834,7 +855,7 @@ mod tests {
             let list: Vec<MseFrame> =
                 frames.clone().map(|i| MseFrame { pts: i * FRAME, dts: i * FRAME, duration: FRAME, size: 6, key: i % 30 == 0, discard: 0 }).collect();
             let data: Vec<u8> = frames.flat_map(|i| if i % 30 == 0 { [0, 0, 0, 2, 0x65, 0x88] } else { [0, 0, 0, 2, 0x41, 0x9a] }).collect();
-            store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+            store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(data) }).unwrap();
             store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
         };
         let store = Store::default();
@@ -861,13 +882,13 @@ mod tests {
     #[test]
     fn opus_seeks_start_80_ms_early_and_keep_their_discard_padding() {
         const MS20: i64 = 200_000;
-        let audio = |codec| MseTrack { id: 1, video: false, codec, a: 48000, b: 2, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let audio = |codec| MseTrack { id: 1, video: false, codec, a: 48000, b: 2, config: sillar_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
         let add = |store: &Store, frames: std::ops::Range<i64>| {
             let list: Vec<MseFrame> = frames
                 .clone()
                 .map(|i| MseFrame { pts: i * MS20, dts: i * MS20, duration: MS20, size: 1, key: true, discard: if i == 9 { 50_000 } else { 0 } })
                 .collect();
-            store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(vec![0xFC; frames.count()]) }).unwrap();
+            store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(vec![0xFC; frames.count()]) }).unwrap();
             store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
         };
         let first = |store: &Store| {
@@ -882,7 +903,7 @@ mod tests {
             out
         };
         let store = Store::default();
-        store.apply(MseOp::Tracks { tracks: vec![audio(rsm_protocol::MSE_CODEC_OPUS)] }).unwrap();
+        store.apply(MseOp::Tracks { tracks: vec![audio(sillar_protocol::MSE_CODEC_OPUS)] }).unwrap();
         add(&store, 0..10);
         // 130 ms esta en la muestra 6 (120..140); 80 ms antes, 50 ms, en la 2.
         store.seek(1_300_000);
@@ -897,22 +918,22 @@ mod tests {
         assert_eq!(first(&store).first(), Some(&(40, 0)));
         // Un hueco pequeno dentro del margen se cruza: a 250 ms (en la 12), desde 170 ms (la 8).
         let store = Store::default();
-        store.apply(MseOp::Tracks { tracks: vec![audio(rsm_protocol::MSE_CODEC_OPUS)] }).unwrap();
+        store.apply(MseOp::Tracks { tracks: vec![audio(sillar_protocol::MSE_CODEC_OPUS)] }).unwrap();
         add(&store, 0..10);
         add(&store, 11..20);
         store.seek(2_500_000);
         assert_eq!(first(&store).first(), Some(&(8, 0)), "cruza el hueco de 20 ms");
         // Un cambio de configuracion corta: a 130 ms (la 6, de la segunda), desde la 5.
         let store = Store::default();
-        store.apply(MseOp::Tracks { tracks: vec![audio(rsm_protocol::MSE_CODEC_OPUS)] }).unwrap();
+        store.apply(MseOp::Tracks { tracks: vec![audio(sillar_protocol::MSE_CODEC_OPUS)] }).unwrap();
         add(&store, 0..5);
-        let mono = MseTrack { b: 1, ..audio(rsm_protocol::MSE_CODEC_OPUS) };
+        let mono = MseTrack { b: 1, ..audio(sillar_protocol::MSE_CODEC_OPUS) };
         store.apply(MseOp::Tracks { tracks: vec![mono] }).unwrap();
         add(&store, 5..10);
         store.seek(1_300_000);
         assert_eq!(first(&store).first(), Some(&(5, 0)), "no cruza el cambio de configuracion");
         let store = Store::default();
-        store.apply(MseOp::Tracks { tracks: vec![audio(rsm_protocol::MSE_CODEC_AAC)] }).unwrap();
+        store.apply(MseOp::Tracks { tracks: vec![audio(sillar_protocol::MSE_CODEC_AAC)] }).unwrap();
         add(&store, 0..10);
         store.seek(1_300_000);
         assert_eq!(first(&store).first(), Some(&(6, 0)), "AAC, sin margen");
@@ -924,7 +945,7 @@ mod tests {
         for kind in [32u8, 33, 34] {
             c.extend_from_slice(&[0x80 | kind, 0, 1, 0, 3, kind << 1, 1, tag]);
         }
-        MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_HEVC, a: 640, b: 360, config: rsm_protocol::Bytes(c), par_h: 1, par_v: 1 }
+        MseTrack { id: 1, video: true, codec: sillar_protocol::MSE_CODEC_HEVC, a: 640, b: 360, config: sillar_protocol::Bytes(c), par_h: 1, par_v: 1 }
     }
 
     /// HEVC: sus VPS/SPS/PPS con codigos de inicio van al proceso de GPU y delante de cada
@@ -943,7 +964,7 @@ mod tests {
         assert!(disposable_h264(&trail, 4));
         let data = [&[0, 0, 0, 4, 19 << 1, 1, 0xAF, 0x01][..], &trail, &trail].concat();
         let frames = (0..3).map(|p| MseFrame { pts: p, dts: p, duration: 1, size: 8, key: p == 0, discard: 0 }).collect();
-        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+        store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(data) }).unwrap();
         store.apply(MseOp::Frames { track: 1, frames }).unwrap();
         store.seek(2);
         let mut g = lock(&store.st);
@@ -991,14 +1012,22 @@ mod tests {
     #[test]
     fn holes_are_waited_for_like_chrome() {
         const MS20: i64 = 200_000;
-        let audio =
-            MseTrack { id: 1, video: false, codec: rsm_protocol::MSE_CODEC_AAC, a: 48000, b: 2, config: rsm_protocol::Bytes(Vec::new()), par_h: 1, par_v: 1 };
+        let audio = MseTrack {
+            id: 1,
+            video: false,
+            codec: sillar_protocol::MSE_CODEC_AAC,
+            a: 48000,
+            b: 2,
+            config: sillar_protocol::Bytes(Vec::new()),
+            par_h: 1,
+            par_v: 1,
+        };
         // Muestras de 20 ms; `every` marca las clave (la imagen, una de cada diez).
         let add = |store: &Store, frames: std::ops::Range<i64>, every: i64| {
             let list: Vec<MseFrame> =
                 frames.clone().map(|i| MseFrame { pts: i * MS20, dts: i * MS20, duration: MS20, size: 6, key: i % every == 0, discard: 0 }).collect();
             let data: Vec<u8> = frames.flat_map(|i| if i % every == 0 { [0, 0, 0, 2, 0x65, 0x88] } else { [0, 0, 0, 2, 0x41, 0x9a] }).collect();
-            store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+            store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(data) }).unwrap();
             store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
         };
         let read = |store: &Store| {
@@ -1071,7 +1100,7 @@ mod tests {
         let order = [0i64, 4, 2, 1, 3, 5, 6];
         let frames = order.iter().enumerate().map(|(d, &p)| MseFrame { pts: p, dts: d as i64, duration: 1, size: 6, key: p == 0 || p == 5, discard: 0 });
         let data = order.iter().flat_map(|&p| if p == 0 || p == 5 { [0, 0, 0, 2, 0x65, 0x88] } else { [0, 0, 0, 2, 0x41, 0x9a] }).collect();
-        store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(data) }).unwrap();
+        store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(data) }).unwrap();
         store.apply(MseOp::Frames { track: 1, frames: frames.collect() }).unwrap();
         store.apply(MseOp::Remove { track: 1, start: 3, end: 4 }).unwrap();
         let left: Vec<i64> = lock(&store.st).tracks[0].frames.iter().map(|f| f.pts).collect();

@@ -1,13 +1,13 @@
 //! La interfaz `Origin` (HTML, "The Origin interface"): el origen como valor, que se compara sin
 //! serializar. Solo dice el de lo que el documento ya podia saber: otra ventana (que aqui se ve
-//! siempre como de otro origen, ver `rsm-webapi-frames`) no lo da.
+//! siempre como de otro origen, ver `sillar-webapi-frames`) no lo da.
 
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::obj::ObjData;
-use rsm_dom::{Namespace, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_url::{Origin, Url};
+use sillar_dom::{Namespace, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_url::{Origin, Url};
 use std::rc::Rc;
 
 /// Ranura de un `message` que entrego el navegador: el origen de quien lo envio de verdad. Los que

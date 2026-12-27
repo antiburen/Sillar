@@ -4,9 +4,9 @@
 //! sandbox y un servidor propio en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_strings::Lang;
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_strings::Lang;
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -14,21 +14,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -76,7 +76,7 @@ fn server() -> (u16, Arc<Mutex<Vec<String>>>) {
 /// `Accept-Language` que llegaron.
 fn run(lang: Lang) -> (String, Vec<String>) {
     let (port, log) = server();
-    let dir = std::env::temp_dir().join(format!("rsmium-idioma-{}-{}", lang.code(), std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-idioma-{}-{}", lang.code(), std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let script = format!("navegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo hecho 120\ntitulo titulos.txt\nsalir\n");
@@ -92,7 +92,7 @@ fn run(lang: Lang) -> (String, Vec<String>) {
         urls: vec!["about:blank".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let title = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().trim().to_string();
     let _ = std::fs::remove_dir_all(&dir);
     let seen = log.lock().unwrap().clone();

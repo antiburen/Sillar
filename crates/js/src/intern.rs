@@ -1,8 +1,8 @@
 //! La tabla de cadenas internadas. Solo guarda identificadores (el texto esta en la arena de
 //! cadenas), con su resumen: 8 bytes por hueco, frente a los 32 de un mapa que repite la cadena.
 
-use rsm_js_base::strings::View;
-use rsm_js_base::value::SeedBuild;
+use sillar_js_base::strings::View;
+use sillar_js_base::value::SeedBuild;
 use std::hash::BuildHasher;
 
 /// Tamano minimo de la tabla.

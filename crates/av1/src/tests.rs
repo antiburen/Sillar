@@ -1,4 +1,4 @@
-//! Pruebas de rsm-av1: piezas sueltas contra la especificacion, entradas hostiles y, si se
+//! Pruebas de sillar-av1: piezas sueltas contra la especificacion, entradas hostiles y, si se
 //! pide, los vectores de prueba externos de AV1.
 
 use super::*;
@@ -78,12 +78,12 @@ fn raw(f: &Frame) -> Vec<u8> {
 }
 
 /// Vectores de AV1 (los de libaom, con su `.md5` por trama) en el directorio de
-/// `RSM_AV1_VECTORES`. Se decodifica la primera trama de cada uno, con un hilo y con cuatro, y se
+/// `SILLAR_AV1_VECTORES`. Se decodifica la primera trama de cada uno, con un hilo y con cuatro, y se
 /// compara su suma.
 #[test]
 fn external_vectors() {
-    let Some(dir) = std::env::var_os("RSM_AV1_VECTORES") else {
-        omitida("sin RSM_AV1_VECTORES");
+    let Some(dir) = std::env::var_os("SILLAR_AV1_VECTORES") else {
+        omitida("sin SILLAR_AV1_VECTORES");
         return;
     };
     let mut names: Vec<_> = std::fs::read_dir(&dir)

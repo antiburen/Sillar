@@ -16,13 +16,13 @@
 
 mod stream;
 
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop::queue_task;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_host::capture::{CaptureEvent, CaptureOp, DeviceKind, MediaDevice};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::eventloop::queue_task;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_host::capture::{CaptureEvent, CaptureOp, DeviceKind, MediaDevice};
 use std::rc::Rc;
 use stream::Source;
 pub use stream::{audio_of, from_audio};
@@ -149,19 +149,19 @@ fn deliver(cx: &Cx, rt: &mut Runtime, ev: CaptureEvent) -> Res<()> {
             if !target.is_object() {
                 return Ok(());
             }
-            rsm_webapi_core::events::fire_at(cx, rt, target, "devicechange", false, false).map(|_| ())
+            sillar_webapi_core::events::fire_at(cx, rt, target, "devicechange", false, false).map(|_| ())
         }
     }
 }
 
 /// Registra las interfaces, si el documento es un contexto seguro y el integrador captura.
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
-    if !rsm_webapi_core::page::secure_context(cx) || !cx.host().capture() {
+    if !sillar_webapi_core::page::secure_context(cx) || !cx.host().capture() {
         return Ok(());
     }
     // En el orden de Chrome: el manejador antes que el metodo.
     let devices = Cls::new(cx, "MediaDevices").parent(reg.get("EventTarget"));
-    let mut devices = rsm_webapi_core::events::handler_props(devices, &["devicechange"]).method("enumerateDevices", 0, enumerate);
+    let mut devices = sillar_webapi_core::events::handler_props(devices, &["devicechange"]).method("enumerateDevices", 0, enumerate);
     if cx.host().capture_streams() {
         stream::register(cx, rt, reg)?;
         devices = devices.method("getSupportedConstraints", 0, stream::supported_constraints).method("getUserMedia", 0, stream::get_user_media);

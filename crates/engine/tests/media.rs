@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::MediaUpdate;
-use rsm_media::element::{Command, Update};
+use sillar_engine::MediaUpdate;
+use sillar_media::element::{Command, Update};
 
 fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
@@ -175,7 +175,7 @@ fn hevc_in_media_source_only_when_it_plays() {
         if gpu {
             names.push("hevc".into());
         }
-        t.page.set_media_formats(rsm_media::mime::Formats::new(names));
+        t.page.set_media_formats(sillar_media::mime::Formats::new(names));
         t.load(
             r#"<!DOCTYPE html><body><script>
             const ts = ['video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="hev1.1.6.L93.B0, mp4a.40.2"', 'video/mp4; codecs="hvc1"', 'video/mp4; codecs="hvc1x"'];
@@ -253,9 +253,9 @@ fn cross_origin_video_without_a_frame_still_taints() {
 /// navegador y, desde que tiene bloque de control, su reloj es el del mezclador.
 #[test]
 fn audio_context_output_goes_to_the_mixer_ring() {
-    use rsm_engine::MediaUpdate;
-    use rsm_media::element::Command;
-    use rsm_media::shared::{CONTROL_LEN, Control, LocalBytes, RingReader, ring_len};
+    use sillar_engine::MediaUpdate;
+    use sillar_media::element::Command;
+    use sillar_media::shared::{CONTROL_LEN, Control, LocalBytes, RingReader, ring_len};
     use std::sync::Arc;
     let mut t = Test::scripted();
     t.load("<!DOCTYPE html><body style='margin:0'><div style='width:50px;height:50px'></div></body>");
@@ -286,7 +286,7 @@ fn audio_context_output_goes_to_the_mixer_ring() {
     // calculado, que es `currentTime`, va `LEAD` por delante de lo sonado (lo calculado antes de
     // llegar el anillo no sono, pero ya paso: queda como desfase fijo).
     let mut at = |t: &mut Test, s: f64| {
-        Control(control.clone()).set_clock(rsm_media::to_ticks(s), true);
+        Control(control.clone()).set_clock(sillar_media::to_ticks(s), true);
         for _ in 0..5 {
             t.tick(2000);
             r.read(&mut Vec::new(), 1 << 14);
@@ -756,7 +756,7 @@ fn source_buffer_takes_loose_mp3_and_adts_with_generated_timestamps() {
 /// entonces sigue el de antes, sin hueco.
 #[test]
 fn a_new_frame_size_is_shown_when_the_element_says_it() {
-    use rsm_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
+    use sillar_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
     use std::sync::Arc;
     let (mut t, player) = driven(
         "const c = document.createElement('canvas'); c.width = 4; c.height = 2; const x = c.getContext('2d');

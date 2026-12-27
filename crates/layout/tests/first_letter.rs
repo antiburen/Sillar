@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_dom::{NodeData, NodeId};
-use rsm_layout::*;
+use sillar_dom::{NodeData, NodeId};
+use sillar_layout::*;
 
 const CSS: &str = "body { font: 16px/20px Arial } div { width: 300px } \
     .big::first-letter { font-size: 32px } .drop::first-letter { float: left; font-size: 48px; line-height: 40px; margin-right: 4px }";

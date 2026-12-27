@@ -7,7 +7,7 @@
 //! vive el cliente; no hay `Critical-CH` (no se repite la peticion).
 
 use crate::headers::Headers;
-use rsm_url::Url;
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -96,7 +96,7 @@ impl AcceptCh {
         })
     }
 
-    pub fn forget(&self, origin: &rsm_url::Origin) {
+    pub fn forget(&self, origin: &sillar_url::Origin) {
         let mut st = self.origins.lock().unwrap_or_else(|p| p.into_inner());
         st.map.remove(&origin.serialize());
     }
@@ -153,8 +153,8 @@ mod tests {
 
     fn ch() -> ClientHints {
         ClientHints {
-            brands: "\"RSmium\";v=\"0\", \"Not A(Brand\";v=\"24\"".into(),
-            full_version_list: "\"RSmium\";v=\"0.1.0\", \"Not A(Brand\";v=\"24.0.0.0\"".into(),
+            brands: "\"Sillar\";v=\"0\", \"Not A(Brand\";v=\"24\"".into(),
+            full_version_list: "\"Sillar\";v=\"0.1.0\", \"Not A(Brand\";v=\"24.0.0.0\"".into(),
             full_version: "143.0.0.0".into(),
             platform_version: "19.0.0".into(),
         }

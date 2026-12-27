@@ -4,8 +4,8 @@
 use crate::cx::{Cx, DocSlot, Helpers, Res, TAG_KEEPER, pack};
 use crate::host::Host;
 use crate::page::PageState;
-use rsm_js::{Limits, Runtime, Value};
-use rsm_url::Url;
+use sillar_js::{Limits, Runtime, Value};
+use sillar_url::Url;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -28,7 +28,7 @@ pub struct WindowOptions {
     pub task_time_limit: Duration,
     /// Reloj con el que se mide `task_time_limit` (el anfitrion da el tiempo de CPU del hilo:
     /// lo que el hilo pasa sin turno o esperando una respuesta no cuenta). Sin el, reloj de pared.
-    pub budget_clock: Option<rsm_js::BudgetClock>,
+    pub budget_clock: Option<sillar_js::BudgetClock>,
     /// Cabeceras `Content-Security-Policy` del documento. (Las de solo aviso, con
     /// `Window::add_csp_report_only`.)
     pub csp: Vec<String>,
@@ -51,8 +51,8 @@ pub struct WindowOptions {
     pub ancestor_origins: Vec<String>,
     /// `window.name` inicial (el atributo `name` del marco).
     pub frame_name: String,
-    /// El contexto de navegacion del marco, si es uno (ver [`rsm_webapi_host::host::FrameLink`]).
-    pub frame_link: Option<rsm_webapi_host::host::FrameLink>,
+    /// El contexto de navegacion del marco, si es uno (ver [`sillar_webapi_host::host::FrameLink`]).
+    pub frame_link: Option<sillar_webapi_host::host::FrameLink>,
     /// Origen serializado que el navegador fijo para el documento, si no es el de su URL
     /// (`about:srcdoc`, `about:blank`, marcos aislados); `null` es un origen opaco.
     pub origin: Option<String>,
@@ -274,7 +274,7 @@ const HELPER_NAMES: &[&str] = &[
 /// Que sitio ocupa en su runtime la ventana que se instala. Las que no son la primera traen el
 /// valor de terminacion, que es del runtime y lo calcula aquella.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Install {
     First,
     /// Otro documento del agente, en su propio realm.
@@ -284,7 +284,7 @@ pub enum Install {
 }
 
 /// Instala una ventana (clases, global y estado) en el realm activo de `rt`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: DocSlot, worker: bool, join: Install) -> Result<Rc<Cx>, String> {
     // La instalacion guarda valores en Rust entre guiones internos (ayudas, `natives`...), y
     // fuera de una tarea cada guion soltaria los anteriores.
@@ -316,14 +316,14 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
     page.window_name = o.frame_name.clone();
     page.frame.link = o.frame_link;
     page.frame.base = o.base_url.as_deref().and_then(|b| Url::parse(b).ok());
-    page.frame.origin = o.origin.as_deref().map(|s| Url::parse(s).map_or_else(|_| rsm_url::Origin::new_opaque(), |u| u.origin()));
+    page.frame.origin = o.origin.as_deref().map(|s| Url::parse(s).map_or_else(|_| sillar_url::Origin::new_opaque(), |u| u.origin()));
     page.scripts.policies = o.csp.iter().flat_map(|h| crate::csp::Policy::parse_list(h)).collect();
     let cx = Rc::new(Cx::new(doc, host, page));
     cx.cv.no_noise.set(!o.canvas_noise);
     *cx.me.borrow_mut() = Rc::downgrade(&cx);
     cx.cv.set_budget(o.budget.canvas.clone());
     *cx.wk.budget.borrow_mut() = o.budget.clone();
-    let err = |e: rsm_js::JsError| e.to_string();
+    let err = |e: sillar_js::JsError| e.to_string();
 
     // Valor de terminacion (no capturable por el script). Es del runtime: una ventana en otro
     // realm del mismo runtime reutiliza el de la primera.
@@ -343,13 +343,13 @@ fn install_held(rt: &mut Runtime, host: Box<dyn Host>, o: &WindowOptions, doc: D
                 Ok(Value::UNDEFINED)
             });
             let probe = rt.root(probe);
-            let looper = rt.eval_internal("(function () { for (;;) {} })", "rsm:probe").map_err(err)?;
+            let looper = rt.eval_internal("(function () { for (;;) {} })", "sillar:probe").map_err(err)?;
             let p = probe.get(rt);
             rt.call_function(p, Value::UNDEFINED, &[looper]).map_err(err)?;
             term.get()
         }
     };
-    let helpers = rt.eval_internal(HELPERS, "rsm:helpers").map_err(err)?;
+    let helpers = rt.eval_internal(HELPERS, "sillar:helpers").map_err(err)?;
     // Sus `Function` y `eval` no miran la CSP de la pagina: compilan manejadores en linea y
     // temporizadores que ya pasaron su propia comprobacion.
     let (function, eval) = rt.unguarded_compilers().map_err(err)?;
@@ -501,7 +501,7 @@ const WINDOW_MEMBERS: &str = r#"(function (g, P) {
 fn own_window_members(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     let wp = rt.class_prototype(cx.c().get("Window"));
-    let f = rt.eval_internal(WINDOW_MEMBERS, "rsm:window-members").map_err(|e| cx.jerr(e))?;
+    let f = rt.eval_internal(WINDOW_MEMBERS, "sillar:window-members").map_err(|e| cx.jerr(e))?;
     rt.call_raw(f, Value::UNDEFINED, &[g, wp])?;
     Ok(())
 }
@@ -527,7 +527,7 @@ fn setup_global(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     cx.stamp(rt, g)?;
     // Los atributos de `Window` van en el propio global (WebIDL, [Global]); de momento solo estos,
     // que son [Replaceable]: asignarles los sustituye por una propiedad de datos.
-    let own = rt.eval_internal(OWN_ATTRIBUTES, "rsm:window-own").map_err(|e| cx.jerr(e))?;
+    let own = rt.eval_internal(OWN_ATTRIBUTES, "sillar:window-own").map_err(|e| cx.jerr(e))?;
     rt.call_raw(own, Value::UNDEFINED, &[g, wp])?;
     // Ganchos del clonado estructurado.
     let c1 = cx.clone();

@@ -159,7 +159,7 @@ fn recursion_por_callbacks_nativos() {
     let h = std::thread::Builder::new()
         .stack_size(1 << 30)
         .spawn(|| {
-            let mut rt = rsm_js::Runtime::new(rsm_js::Limits { native_depth: 40, call_depth: 3000, ..rsm_js::Limits::default() });
+            let mut rt = sillar_js::Runtime::new(sillar_js::Limits { native_depth: 40, call_depth: 3000, ..sillar_js::Limits::default() });
             common::ev_in(&mut rt, "var d = 0; function r(n) { d = n; return [n].map(x => r(x + 1)) } try { r(0) } catch (e) { e.name + ':' + d }")
         })
         .unwrap();
@@ -174,13 +174,13 @@ fn recursion_por_callbacks_nativos() {
 /// atiende una interrupcion.
 #[test]
 fn callbacks_nativos_atienden_la_interrupcion() {
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits::default());
     rt.register_function("corta", 0, |rt, _| {
         rt.interrupt_handle().interrupt();
-        Ok(rsm_js::Value::UNDEFINED)
+        Ok(sillar_js::Value::UNDEFINED)
     });
     let e = rt.eval("var n = 0; const a = new Array(200000).fill(1); a[10] = 0; a.forEach(x => { n++; if (x === 0) corta() })", "t.js").unwrap_err();
-    assert_eq!(e.kind, rsm_js::ErrorKind::Interrupted);
+    assert_eq!(e.kind, sillar_js::ErrorKind::Interrupted);
     rt.interrupt_handle().clear();
     let n: f64 = common::ev_in(&mut rt, "n").parse().unwrap();
     assert!(n < 20_000.0, "{n} callbacks despues de pedir la interrupcion");
@@ -190,7 +190,7 @@ fn callbacks_nativos_atienden_la_interrupcion() {
 /// hasta que se retira; los runtimes de otro hilo no lo notan.
 #[test]
 fn el_plazo_del_hilo_corta_lo_que_corre_hasta_retirarlo() {
-    use rsm_js::{Cutoff, ErrorKind, Limits, Runtime};
+    use sillar_js::{Cutoff, ErrorKind, Limits, Runtime};
     let cutoff = Cutoff::default();
     cutoff.govern_this_thread();
     let mut rt = Runtime::new(Limits::default());
@@ -224,7 +224,7 @@ fn el_plazo_del_hilo_corta_lo_que_corre_hasta_retirarlo() {
 /// la agotan.
 #[test]
 fn callbacks_nativos_no_dejan_restos_en_la_pila() {
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits { stack_values: 20_000, ..rsm_js::Limits::default() });
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits { stack_values: 20_000, ..sillar_js::Limits::default() });
     assert_eq!(
         common::ev_in(
             &mut rt,
@@ -637,7 +637,7 @@ fn sitio_de_un_error_de_codigo_dinamico() {
         ("eval('\\n var 1x')", 2, 7),
         ("eval(\"eval('\\\\n null.x')\")", 2, 7),
     ] {
-        let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+        let mut rt = sillar_js::Runtime::new(sillar_js::Limits::default());
         let e = rt.eval(src, "http://a/b.js").unwrap_err();
         assert_eq!((e.source.as_str(), e.line), ("http://a/b.js", linea), "{src}: {e:?}");
         assert!(e.column.abs_diff(columna) <= 1, "{src}: {e:?}");
@@ -690,7 +690,7 @@ fn nombres_de_marco_como_v8() {
 /// La pila de un error lanzado tras un `await` lleva a quienes esperan, como en V8.
 #[test]
 fn pilas_asincronas() {
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits::default());
     let src = "var r = [];
 var marcos = e => r.push(e.stack.split('\\n').slice(1).map(l => l.trim().slice(3).replace(/test\\.js:/g, '')).join('|'));
 async function A() { await B() }
@@ -771,7 +771,7 @@ fn hondo(pila: usize, gasto: Option<usize>, hasta: u32) -> Vec<(&'static str, St
         .stack_size(pila)
         .spawn(move || {
             if let Some(g) = gasto {
-                rsm_js::set_thread_stack_budget(g);
+                sillar_js::set_thread_stack_budget(g);
             }
             REENTRADAS
                 .iter()
@@ -795,7 +795,7 @@ fn recursion_por_reentradas_nativas_hasta_donde_da_la_pila() {
 }
 
 /// La pila de los hilos de verdad (lo que reserva el hilo y lo que pueden gastar los scripts):
-/// el de la pagina (`rsm-renderer`) y el de un worker (`WORKER_STACK_BYTES`).
+/// el de la pagina (`sillar-renderer`) y el de un worker (`WORKER_STACK_BYTES`).
 const PAGINA: (usize, usize) = (64 << 20, 24 << 20);
 const WORKER: (usize, usize) = (32 << 20, 16 << 20);
 
@@ -932,7 +932,7 @@ fn propiedad_stack_como_v8() {
     }
     // El par de accesores es comun: sigue valiendo tras recoger, y redefinirlo en un error (al
     // congelarlo) no cambia el de los demas.
-    let mut rt = rsm_js::Runtime::new(rsm_js::Limits::default());
+    let mut rt = sillar_js::Runtime::new(sillar_js::Limits::default());
     rt.set_gc_stress(true);
     let src = "const l = []; for (let i = 0; i < 50; i++) { const e = new Error('x' + i); if (i % 2) Object.freeze(e); l.push(e) } \
         l.every((e, i) => e.stack.startsWith('Error: x' + i) && Object.getOwnPropertyDescriptor(e, 'stack').configurable === !(i % 2))";

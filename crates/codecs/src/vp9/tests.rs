@@ -1,11 +1,11 @@
 //! Pruebas de VP9: entradas hostiles siempre; conformidad con los vectores oficiales (MD5 de cada
-//! fotograma, calculado con CNG) si se indica su carpeta en `RSM_VP9_VECTORES`.
+//! fotograma, calculado con CNG) si se indica su carpeta en `SILLAR_VP9_VECTORES`.
 
 use super::*;
 use crate::omitida;
 
 fn md5_frame(f: &Frame) -> String {
-    let mut h = rsm_sys::crypto::Hasher::new(rsm_sys::crypto::HashAlg::Md5).expect("md5");
+    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
     for p in 0..3 {
         for row in f.rows(p) {
             h.update(row);
@@ -17,8 +17,8 @@ fn md5_frame(f: &Frame) -> String {
 /// Fotogramas de video de un WebM, en orden.
 pub(super) fn webm_frames(data: &[u8]) -> Vec<Vec<u8>> {
     let data = data.to_vec();
-    let Ok(mut d) = rsm_media::webm::Demuxer::open(&data) else { return Vec::new() };
-    let Some(track) = d.tracks.iter().find(|t| t.kind == rsm_media::webm::TrackKind::Video).map(|t| t.number) else { return Vec::new() };
+    let Ok(mut d) = sillar_media::webm::Demuxer::open(&data) else { return Vec::new() };
+    let Some(track) = d.tracks.iter().find(|t| t.kind == sillar_media::webm::TrackKind::Video).map(|t| t.number) else { return Vec::new() };
     let mut out = Vec::new();
     while let Ok(Some(f)) = d.next(&data) {
         if f.track == track {
@@ -76,11 +76,11 @@ pub(super) fn check_vector(webm: &[u8], md5: &str) -> (usize, usize, Option<Stri
 
 #[test]
 fn official_vectors() {
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
-        omitida("sin RSM_VP9_VECTORES");
+    let Ok(dir) = std::env::var("SILLAR_VP9_VECTORES") else {
+        omitida("sin SILLAR_VP9_VECTORES");
         return;
     };
-    let filter = std::env::var("RSM_VP9_FILTRO").unwrap_or_default();
+    let filter = std::env::var("SILLAR_VP9_FILTRO").unwrap_or_default();
     let mut names: Vec<_> =
         std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "webm" || x == "ivf")).collect();
     names.sort();
@@ -144,8 +144,8 @@ fn hostile_packets() {
         }
         let _ = dec.decode(&p);
     }
-    let Ok(dir) = std::env::var("RSM_VP9_VECTORES") else {
-        omitida("sin RSM_VP9_VECTORES");
+    let Ok(dir) = std::env::var("SILLAR_VP9_VECTORES") else {
+        omitida("sin SILLAR_VP9_VECTORES");
         return;
     };
     for name in ["vp90-2-00-quantizer-08.webm", "vp90-2-03-size-226x226.webm", "vp90-2-08-tile-4x4.webm"] {
@@ -208,7 +208,7 @@ fn max_size_is_checked_in_the_header() {
 
 struct Mem(Vec<u8>);
 
-impl rsm_sys::media::ByteSource for Mem {
+impl sillar_sys::media::ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
     }
@@ -224,9 +224,9 @@ impl rsm_sys::media::ByteSource for Mem {
 #[test]
 #[ignore]
 fn compare_with_system_decoder() {
-    use rsm_sys::media::{Container, Demuxed, Demuxer, StreamKind};
-    let Ok(path) = std::env::var("RSM_VP9_ARCHIVO") else {
-        omitida("sin RSM_VP9_ARCHIVO");
+    use sillar_sys::media::{Container, Demuxed, Demuxer, StreamKind};
+    let Ok(path) = std::env::var("SILLAR_VP9_ARCHIVO") else {
+        omitida("sin SILLAR_VP9_ARCHIVO");
         return;
     };
     let data = std::fs::read(&path).unwrap();
@@ -235,7 +235,7 @@ fn compare_with_system_decoder() {
     demux.select(v, true).unwrap();
     let mut mf = demux.video_decoder(v).unwrap();
     let mut theirs: Vec<Vec<u8>> = Vec::new();
-    let grab = |f: rsm_sys::media::VideoFrame, out: &mut Vec<Vec<u8>>| {
+    let grab = |f: sillar_sys::media::VideoFrame, out: &mut Vec<Vec<u8>>| {
         let fmt = f.format;
         let y = f.with_data(|d| {
             let mut y = Vec::new();
@@ -333,7 +333,7 @@ fn bench_inter_kernel() {
 fn simd_transforms_match_scalar() {
     use super::txfm;
     use crate::dsp::txfm_x8;
-    let Some(a) = rsm_arch::simd::Avx2::detect() else {
+    let Some(a) = sillar_arch::simd::Avx2::detect() else {
         omitida("sin AVX2");
         return;
     };

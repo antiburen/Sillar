@@ -2,7 +2,7 @@
 //!
 //! Recorrido habitual del integrador:
 //! 1. [`StyleSheet::parse`] por cada hoja y [`StyleEngine::add_sheet`].
-//! 2. [`StyleEngine::restyle`] con el [`rsm_dom::Document`] y un [`ElementState`].
+//! 2. [`StyleEngine::restyle`] con el [`sillar_dom::Document`] y un [`ElementState`].
 //! 3. [`StyleEngine::style`] por cada elemento; los grupos del [`ComputedStyle`] se comparten
 //!    con `Rc` entre elementos.
 //! 4. Tras cada cambio del DOM, el aviso correspondiente (`attribute_changed`,
@@ -12,23 +12,23 @@
 
 // Modulos de los crates de debajo con sus rutas de siempre (`crate::calc`...): la fachada
 // reexporta su interfaz publica tal como era antes de la division.
-use rsm_css_syntax::{parser, token, util};
-use rsm_css_values::{calc, color, context, custom, declaration, device, media, properties, registered, shorthand};
-use rsm_selectors::{matching, selector};
+use sillar_css_syntax::{parser, token, util};
+use sillar_css_values::{calc, color, context, custom, declaration, device, media, properties, registered, shorthand};
+use sillar_selectors::{matching, selector};
 
 mod cascade;
 mod cue;
 mod engine;
 mod hints;
 mod page;
-pub use rsm_css_syntax::limits;
+pub use sillar_css_syntax::limits;
 mod scope;
 mod shadow;
 mod stylesheet;
 mod stylist;
 mod supports;
-pub use rsm_css_values::motion;
-pub use rsm_css_values::values;
+pub use sillar_css_values::motion;
+pub use sillar_css_values::values;
 
 pub use calc::{CalcNode, LengthPercentage, MathFn};
 pub use cascade::AnimatedCustom;

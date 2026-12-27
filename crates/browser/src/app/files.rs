@@ -2,12 +2,12 @@
 //! rutas no salen del proceso navegador.
 
 use super::*;
-use rsm_protocol::PageId;
-use rsm_sys::window::dialog::{DialogOwner, FileFilter};
+use sillar_protocol::PageId;
+use sillar_sys::window::dialog::{DialogOwner, FileFilter};
 
 /// Los filtros del dialogo para el atributo `accept`: lo admitido y, como en Chrome, todo.
 fn filters(accept: &str) -> Vec<FileFilter> {
-    let extensions = rsm_host::accepted_extensions(accept);
+    let extensions = sillar_host::accepted_extensions(accept);
     let mut out = Vec::new();
     if !extensions.is_empty() {
         let patterns: Vec<String> = extensions.iter().map(|e| format!("*.{e}")).collect();
@@ -32,9 +32,9 @@ pub(super) struct Ask {
 /// demas pestanas. En el modo de prueba no se llega aqui. `false`: no se pudo abrir.
 pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>) + Send + 'static) -> bool {
     std::thread::Builder::new()
-        .name("rsm-dialog".into())
+        .name("sillar-dialog".into())
         .spawn(move || {
-            use rsm_sys::window::dialog::{choose, choose_save};
+            use sillar_sys::window::dialog::{choose, choose_save};
             let chosen = match &ask.save {
                 Some(name) => choose_save(owner, &ask.title, &ask.filters, name, ask.remember),
                 None => choose(owner, &ask.title, &ask.filters, ask.multiple, ask.folder, ask.remember),

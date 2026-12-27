@@ -6,10 +6,10 @@
 
 ## Como esta hecho
 
-`rsm-sw` (registro, sin E/S) en el navegador, unido en `rsm-host` (`host/service_workers.rs`); la API para scripts
-en `rsm-webapi-sw`; el hilo, en `rsm-webapi-core` (`worker/service.rs`). Mensaje `ServiceWorker` (600) en los dos
-sentidos y `StartServiceWorker` (601). El controlador va por el mismo `ServiceWorker` y `rsm-webapi-sw` lo guarda para
-que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p rsmium --test service_worker`.
+`sillar-sw` (registro, sin E/S) en el navegador, unido en `sillar-host` (`host/service_workers.rs`); la API para scripts
+en `sillar-webapi-sw`; el hilo, en `sillar-webapi-core` (`worker/service.rs`). Mensaje `ServiceWorker` (600) en los dos
+sentidos y `StartServiceWorker` (601). El controlador va por el mismo `ServiceWorker` y `sillar-webapi-sw` lo guarda para
+que la pagina lo lea aunque aun no hubiera usado la API. Pruebas: `cargo test -p sillar --test service_worker`.
 
 ## Decisiones
 
@@ -86,7 +86,7 @@ El tope de 32 registros por origen y particion es una decision nuestra, no de Ch
 
 ## Etapas
 
-1. `rsm-sw` (hecho).
+1. `sillar-sw` (hecho).
 2. Protocolo, navegador, renderer y API (hecho): `register`/`update`/`unregister`, `install`/`activate`/`waitUntil`,
    `skipWaiting`, con todas las negativas (contexto no seguro, otro origen, ambito, sitio bloqueado, `sandbox`,
    `worker-src`; los marcos de terceros, en su particion). En memoria.
@@ -99,7 +99,7 @@ El tope de 32 registros por origen y particion es una decision nuestra, no de Ch
 
 ## Disco
 
-- `Service Workers` en el perfil: un archivo por particion y origen (`rsm-host-sw`, `store.rs`), con sus
+- `Service Workers` en el perfil: un archivo por particion y origen (`sillar-host-sw`, `store.rs`), con sus
   registros activos y en espera y sus scripts, sellados con DPAPI. La que se esta instalando no se guarda. La carpeta
   se crea con el primer registro; incognito nunca escribe.
 - Al arrancar solo se lee de que es cada archivo; el resto, con el primer documento de su particion y origen. Lo que
@@ -147,7 +147,7 @@ documentos: el evento, `respondWith`, vuelta a la red y cuerpo a trozos; (3, hec
 aparte y pide pasar antes `service-workers/` de WPT. Hasta entonces sigue apagada y `navigator.serviceWorker`, oculto.
 
 - Decide el navegador. Toda peticion de un documento controlado y toda navegacion de marco o de pestana pasa por
-  `Processes::fetch_as` (`rsm-host`, `service_workers/fetch.rs`), que devuelve un `rsm_net::Fetch` como el de la red.
+  `Processes::fetch_as` (`sillar-host`, `service_workers/fetch.rs`), que devuelve un `sillar_net::Fetch` como el de la red.
   Sin version activa que escuche `fetch`, es el de la red; con ella, uno que alimenta el hilo (`Fetch::fed`): lo que
   hay despues (descarga, comprobaciones, redirecciones) no cambia. Las navegaciones se asignan por ambito y los
   subrecursos por el controlador. No se interceptan las peticiones del propio service worker, sus scripts ni
@@ -213,7 +213,7 @@ aparte y pide pasar antes `service-workers/` de WPT. Hasta entonces sigue apagad
 
 ## Navegaciones
 
-`rsm-host`, `service_workers/navigate.rs`. La aplicacion pide los documentos de pestana con `Processes::fetch_tab`;
+`sillar-host`, `service_workers/navigate.rs`. La aplicacion pide los documentos de pestana con `Processes::fetch_tab`;
 los de marco pasan por el mismo sitio.
 
 - La URL del documento es la actual de la peticion, nunca la que diga la respuesta: el origen sale de ella.

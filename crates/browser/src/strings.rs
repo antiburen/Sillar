@@ -1,13 +1,13 @@
 //! Textos de la interfaz que necesitan tipos del broker (red, procesos, pestanas). El resto esta en
-//! `rsm-strings` y se reexporta aqui, asi que `crate::strings::X` sigue valiendo para todo. Los dos
+//! `sillar-strings` y se reexporta aqui, asi que `crate::strings::X` sigue valiendo para todo. Los dos
 //! idiomas van juntos, como alli.
 
-pub use rsm_strings::*;
+pub use sillar_strings::*;
 
 use crate::app::tab::Internal;
 use crate::host::GoneReason;
-use rsm_net::{CertErrorKind, CertificateInfo};
-use rsm_protocol::PermissionKind;
+use sillar_net::{CertErrorKind, CertificateInfo};
+use sillar_protocol::PermissionKind;
 
 /// Por que falla una descarga que no puede esperar turno (ver `download_queue`).
 pub(crate) fn dl_too_many_waiting() -> &'static str {
@@ -113,8 +113,8 @@ pub fn crash_text(r: &GoneReason) -> String {
                 .into()
         }
         GoneReason::Killed(why) => tr(
-            format!("RSmium ha cerrado el proceso de la página porque envió un mensaje no permitido ({why})."),
-            format!("RSmium closed the page's process because it sent a message that isn't allowed ({why})."),
+            format!("Sillar ha cerrado el proceso de la página porque envió un mensaje no permitido ({why})."),
+            format!("Sillar closed the page's process because it sent a message that isn't allowed ({why})."),
         ),
         GoneReason::OutOfMemory => pick(
             "Sin memoria: la página ha superado el límite de memoria y se ha cerrado.",

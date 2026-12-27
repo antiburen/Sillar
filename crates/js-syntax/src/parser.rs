@@ -9,7 +9,7 @@ use crate::value::IdSet;
 
 /// Contexto sintactico heredado por un `eval` directo.
 #[derive(Clone, Default, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct EvalCtx {
     pub super_prop: bool,
     pub super_call: bool,
@@ -20,7 +20,7 @@ pub struct EvalCtx {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum Goal {
     Script,
     Module,
@@ -33,7 +33,7 @@ pub enum Goal {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct LazyGoal {
     pub kind: FuncKind,
     pub is_async: bool,
@@ -79,7 +79,7 @@ struct Extra {
     annexb: Vec<(Name, N)>,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Parser<'a> {
     lx: Lexer<'a>,
     tok: Token,
@@ -122,7 +122,7 @@ pub struct Parser<'a> {
     abort: &'a std::cell::Cell<bool>,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Parsed {
     pub ast: Ast,
     pub names: Names,
@@ -151,7 +151,7 @@ fn prec(op: BinOp) -> u8 {
     }
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn parse(src: &[u16], goal: &Goal, strict: bool, max_depth: u32) -> PResult<Parsed> {
     let lazy = match goal {
         Goal::Script | Goal::Module => src.len() >= LAZY_SOURCE,

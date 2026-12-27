@@ -2,10 +2,10 @@
 //! sabe del documento (iniciador, sitio de nivel superior, espacio de direcciones, referrer),
 //! filtra la respuesta y la entrega solo a la pagina que la pidio.
 
-use rsm_net::{Body, CacheMode, CredentialsMode, Destination, Event, Fetch, Method, Mode, NetError, RedirectMode, ReferrerPolicy, Request};
-use rsm_protocol as p;
-use rsm_sys::ipc::{AsyncChannel, IpcError, Patience};
-use rsm_url::{Origin, Site, Url};
+use sillar_net::{Body, CacheMode, CredentialsMode, Destination, Event, Fetch, Method, Mode, NetError, RedirectMode, ReferrerPolicy, Request};
+use sillar_protocol as p;
+use sillar_sys::ipc::{AsyncChannel, IpcError, Patience};
+use sillar_url::{Origin, Site, Url};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -66,20 +66,20 @@ pub struct DocContext {
     pub top_site: Site,
     /// Origen del documento de nivel superior de la pestana.
     pub top_origin: Origin,
-    pub address_space: rsm_net::AddressSpace,
+    pub address_space: sillar_net::AddressSpace,
     /// Aislamiento de origen cruzado: politica COEP de sus peticiones y `crossOriginIsolated`.
     pub isolation: crate::host::isolation::Isolation,
     /// Lo que la politica de permisos le deja usar.
-    pub policy: rsm_net::permissions_policy::Policy,
+    pub policy: sillar_net::permissions_policy::Policy,
     /// Banderas `sandbox` efectivas del documento: las de su contexto de navegacion (marco o
     /// ventana emergente) unidas a las de la directiva de CSP de su respuesta.
     pub sandbox: u32,
 }
 
 impl DocContext {
-    /// Sus permisos, como van al renderer (`rsm_protocol::frame_features`).
+    /// Sus permisos, como van al renderer (`sillar_protocol::frame_features`).
     pub fn features(&self) -> u32 {
-        use rsm_net::permissions_policy::Feature;
+        use sillar_net::permissions_policy::Feature;
         let bit = |f: Feature, bit: u32| if self.policy.enabled(f) { bit } else { 0 };
         bit(Feature::Fullscreen, p::frame_features::FULLSCREEN)
             | bit(Feature::PictureInPicture, p::frame_features::PICTURE_IN_PICTURE)
@@ -308,9 +308,9 @@ pub(crate) fn upload_progress(
     (page, doc, request): (p::PageId, p::DocumentId, p::RequestId),
     total: usize,
     gone: Arc<Mutex<bool>>,
-) -> rsm_net::UploadProgress {
+) -> sillar_net::UploadProgress {
     let last = Mutex::new(None::<Instant>);
-    rsm_net::UploadProgress(Arc::new(move |sent| {
+    sillar_net::UploadProgress(Arc::new(move |sent| {
         let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
         if sent < total as u64 && last.is_some_and(|t| t.elapsed() < Duration::from_millis(50)) {
             return;
@@ -351,22 +351,22 @@ pub fn is_pdf_mime(content_type: &str) -> bool {
 }
 
 /// Cabecera filtrada para el renderer. Devuelve tambien si el cuerpo se retiene.
-pub fn filter_head(h: &rsm_net::ResponseHead) -> (p::ResponseHead, bool) {
+pub fn filter_head(h: &sillar_net::ResponseHead) -> (p::ResponseHead, bool) {
     let content_type = h.headers.get("content-type").unwrap_or("").chars().take(1024).collect::<String>();
     let kind = match h.response_type {
-        rsm_net::ResponseType::Basic => p::ResponseKind::Basic,
-        rsm_net::ResponseType::Cors => p::ResponseKind::Cors,
-        rsm_net::ResponseType::Default => p::ResponseKind::Default,
-        rsm_net::ResponseType::Opaque => p::ResponseKind::Opaque,
-        rsm_net::ResponseType::OpaqueRedirect => p::ResponseKind::OpaqueRedirect,
+        sillar_net::ResponseType::Basic => p::ResponseKind::Basic,
+        sillar_net::ResponseType::Cors => p::ResponseKind::Cors,
+        sillar_net::ResponseType::Default => p::ResponseKind::Default,
+        sillar_net::ResponseType::Opaque => p::ResponseKind::Opaque,
+        sillar_net::ResponseType::OpaqueRedirect => p::ResponseKind::OpaqueRedirect,
     };
     let opaque = matches!(kind, p::ResponseKind::Opaque | p::ResponseKind::OpaqueRedirect);
     if opaque {
-        let blocked = rsm_net::orb::withheld(h);
+        let blocked = sillar_net::orb::withheld(h);
         let content_type = if blocked { "application/octet-stream".to_string() } else { opaque_content_class(&content_type) };
         let mut headers = opaque_marks(h);
         // Lo unico que el renderer sabe de su `Cache-Control`: que la imagen no se guarda suelta.
-        let cc = rsm_net::cache::CacheControl::parse(&h.headers);
+        let cc = sillar_net::cache::CacheControl::parse(&h.headers);
         let single_use = cc.no_store || cc.no_cache || cc.max_age == Some(0);
         if !blocked && kind == p::ResponseKind::Opaque && single_use {
             headers.push(("cache-control".to_string(), "no-store".to_string()));
@@ -378,10 +378,10 @@ pub fn filter_head(h: &rsm_net::ResponseHead) -> (p::ResponseHead, bool) {
 }
 
 /// De las cabeceras de una respuesta opaca no pasa ninguna: solo las marcas que Cache Storage
-/// guarda con ella (ver [`rsm_cache_wire::MARK_EMBEDDABLE`]).
-fn opaque_marks(h: &rsm_net::ResponseHead) -> Vec<(String, String)> {
-    let marks = [(h.embeddable, rsm_cache_wire::MARK_EMBEDDABLE), (!h.credentials, rsm_cache_wire::MARK_NO_CREDENTIALS)];
-    let opaque = h.response_type == rsm_net::ResponseType::Opaque;
+/// guarda con ella (ver [`sillar_cache_wire::MARK_EMBEDDABLE`]).
+fn opaque_marks(h: &sillar_net::ResponseHead) -> Vec<(String, String)> {
+    let marks = [(h.embeddable, sillar_cache_wire::MARK_EMBEDDABLE), (!h.credentials, sillar_cache_wire::MARK_NO_CREDENTIALS)];
+    let opaque = h.response_type == sillar_net::ResponseType::Opaque;
     marks.iter().filter(|m| opaque && m.0).map(|(_, (n, v))| (n.to_string(), v.to_string())).collect()
 }
 
@@ -395,7 +395,7 @@ pub fn opaque_content_class(content_type: &str) -> String {
         .split(';')
         .skip(1)
         .find_map(|p| p.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("charset")).map(|(_, v)| v.trim().trim_matches('"')))
-        .and_then(|c| rsm_encoding::Encoding::for_label(c.as_bytes()))
+        .and_then(|c| sillar_encoding::Encoding::for_label(c.as_bytes()))
         .map(|e| e.name());
     let with_charset = |class: &str| match charset {
         Some(c) => format!("{class}; charset={c}"),
@@ -438,34 +438,34 @@ fn is_javascript_mime(m: &str) -> bool {
 }
 
 /// Las cabeceras que llegan al renderer: las que sus scripts pueden leer
-/// ([`rsm_net::ResponseHead::script_sees`]). De una respuesta CORS, ademas, y apartadas con
-/// [`rsm_cache_wire::HIDDEN_PREFIX`], las pocas sin las que algo dejaria de funcionar. El resto no
+/// ([`sillar_net::ResponseHead::script_sees`]). De una respuesta CORS, ademas, y apartadas con
+/// [`sillar_cache_wire::HIDDEN_PREFIX`], las pocas sin las que algo dejaria de funcionar. El resto no
 /// sale de este proceso: un renderer comprometido tampoco las ve.
-fn script_headers(h: &rsm_net::ResponseHead) -> Vec<(String, String)> {
-    let cors = h.response_type == rsm_net::ResponseType::Cors;
+fn script_headers(h: &sillar_net::ResponseHead) -> Vec<(String, String)> {
+    let cors = h.response_type == sillar_net::ResponseType::Cors;
     // Delante, para que el limite de cabeceras no las deje fuera.
     let kept = h.headers.iter().filter(|(n, _)| cors && *n == "vary" && !h.script_sees(n));
-    let kept = kept.map(|(n, v)| (format!("{}{n}", rsm_cache_wire::HIDDEN_PREFIX), v));
+    let kept = kept.map(|(n, v)| (format!("{}{n}", sillar_cache_wire::HIDDEN_PREFIX), v));
     // Un servidor no puede hacer pasar una suya por apartada.
-    let shown = h.headers.iter().filter(|(n, _)| h.script_sees(n) && !(cors && n.starts_with(rsm_cache_wire::HIDDEN_PREFIX)));
+    let shown = h.headers.iter().filter(|(n, _)| h.script_sees(n) && !(cors && n.starts_with(sillar_cache_wire::HIDDEN_PREFIX)));
     crate::csp::renderer_headers(kept.chain(shown.map(|(n, v)| (n.to_string(), v))))
 }
 
 /// Lo que ademas necesita un service worker para dar al medio que lo pide un rango que el pidio
 /// con CORS: `Content-Range` y `ETag`, apartadas. Solo van a su proceso, no al de una pagina.
-fn relay_headers(h: &rsm_net::ResponseHead, head: &mut p::ResponseHead) {
-    if h.response_type != rsm_net::ResponseType::Cors || h.status != 206 {
+fn relay_headers(h: &sillar_net::ResponseHead, head: &mut p::ResponseHead) {
+    if h.response_type != sillar_net::ResponseType::Cors || h.status != 206 {
         return;
     }
     for name in ["content-range", "etag"] {
         if let Some(value) = h.headers.get(name).filter(|_| !h.script_sees(name)) {
-            head.headers.push((format!("{}{name}", rsm_cache_wire::HIDDEN_PREFIX), value.to_string()));
+            head.headers.push((format!("{}{name}", sillar_cache_wire::HIDDEN_PREFIX), value.to_string()));
         }
     }
 }
 
 /// Cabecera de un documento o respuesta no opaca: sin `Set-Cookie` y con limites.
-pub fn to_document_head(h: &rsm_net::ResponseHead) -> p::ResponseHead {
+pub fn to_document_head(h: &sillar_net::ResponseHead) -> p::ResponseHead {
     let headers = script_headers(h);
     p::ResponseHead {
         url: h.url.as_str().chars().take(p::limits::MAX_URL).collect(),
@@ -590,7 +590,7 @@ enum Gate {
     /// No se entrega nada (bloqueada): el renderer ve un cuerpo vacio.
     Withhold,
     /// Respuesta opaca en olfateo (ORB): cabecera y datos retenidos hasta decidir.
-    Sniff { head: p::ResponseHead, raw_type: String, orb: rsm_net::orb::Orb, held: Vec<Vec<u8>>, timing: Box<(rsm_net::Timing, rsm_net::Headers)> },
+    Sniff { head: p::ResponseHead, raw_type: String, orb: sillar_net::orb::Orb, held: Vec<Vec<u8>>, timing: Box<(sillar_net::Timing, sillar_net::Headers)> },
 }
 
 /// Cabecera opaca con el tipo que corresponde a la decision: la clase (con `charset` normalizado)
@@ -672,7 +672,7 @@ impl Pace {
 
 /// Bombea los eventos de una peticion hacia el renderer. Se ejecuta en su propio hilo.
 ///
-/// Las respuestas opacas pasan por ORB ([`rsm_net::orb`]): hasta decidir no se envia ni la cabecera, y si
+/// Las respuestas opacas pasan por ORB ([`sillar_net::orb`]): hasta decidir no se envia ni la cabecera, y si
 /// se bloquean el renderer recibe la cabecera opaca y un cuerpo vacio, igual que una respuesta
 /// vacia (el cuerpo de una respuesta opaca no lo puede leer ningun script). La descarga bloqueada
 /// se cancela, como en Chrome; el renderer recibe lo mismo que con una respuesta vacia: la
@@ -708,7 +708,7 @@ pub(crate) fn pump_parking(
     mut log: Option<crate::netlog::Entry>,
     gone: &Mutex<bool>,
     pace: Option<Arc<Pace>>,
-    park: Option<(rsm_parked::Parked, rsm_parked::Owner, rsm_parked::Place)>,
+    park: Option<(sillar_parked::Parked, sillar_parked::Owner, sillar_parked::Place)>,
     ask: Option<crate::host::auth::Ask>,
     // El renderer es el de un service worker (ver [`relay_headers`]).
     relay: bool,
@@ -805,7 +805,7 @@ pub(crate) fn pump_parking(
             break;
         }
         let ok = match ev {
-            Event::Head(h) if park.is_some() && matches!(h.response_type, rsm_net::ResponseType::Opaque | rsm_net::ResponseType::OpaqueRedirect) => {
+            Event::Head(h) if park.is_some() && matches!(h.response_type, sillar_net::ResponseType::Opaque | sillar_net::ResponseType::OpaqueRedirect) => {
                 opaque = Some(h);
                 break;
             }
@@ -827,17 +827,17 @@ pub(crate) fn pump_parking(
                 }
                 let raw_type = h.headers.get("content-type").unwrap_or("").chars().take(1024).collect::<String>();
                 let decision = match head.kind {
-                    p::ResponseKind::OpaqueRedirect => rsm_net::orb::Start::Block,
-                    p::ResponseKind::Opaque => rsm_net::orb::start(h.status, &h.headers),
-                    _ => rsm_net::orb::Start::Allow,
+                    p::ResponseKind::OpaqueRedirect => sillar_net::orb::Start::Block,
+                    p::ResponseKind::Opaque => sillar_net::orb::start(h.status, &h.headers),
+                    _ => sillar_net::orb::Start::Allow,
                 };
                 match decision {
-                    rsm_net::orb::Start::Sniff(orb) => {
+                    sillar_net::orb::Start::Sniff(orb) => {
                         gate = Gate::Sniff { head, raw_type, orb, held: Vec::new(), timing: Box::new((h.timing.clone(), h.headers.clone())) };
                         true
                     }
                     d => {
-                        let allow = d == rsm_net::orb::Start::Allow;
+                        let allow = d == sillar_net::orb::Start::Allow;
                         if !allow && let Some(e) = log.as_mut() {
                             e.blocked(if head.kind == p::ResponseKind::OpaqueRedirect {
                                 "redireccion opaca (redirect: manual)"
@@ -900,7 +900,7 @@ pub(crate) fn pump_parking(
                 break;
             }
             Event::Error(e) => {
-                if matches!(e, rsm_net::NetError::Blocked(rsm_net::BlockReason::Csp))
+                if matches!(e, sillar_net::NetError::Blocked(sillar_net::BlockReason::Csp))
                     && let Some(blocked) = csp.as_ref().and_then(|c| c.lock().ok()?.take())
                 {
                     send(&chan, &p::ToRenderer::NetBlocked { page, request, blocked }, &mut patience);
@@ -924,12 +924,12 @@ pub(crate) fn pump_parking(
         let timing = crate::timing::resource_timing(&h.timing, false, &h.headers);
         let hide = !h.timing.timing_allow_passed;
         let (token, filling) = store.open(owner, &place, h);
-        head.headers.push((format!("{}{token}", rsm_cache_wire::MARK_PARKED), "1".into()));
+        head.headers.push((format!("{}{token}", sillar_cache_wire::MARK_PARKED), "1".into()));
         if send(&chan, &p::ToRenderer::NetResponse { page, request, head, timing: Box::new(timing) }, &mut patience) {
             let (error, body) = match filling.fill(fetch, || *gone.lock().unwrap_or_else(PoisonError::into_inner)) {
-                Some(rsm_parked::Filled::Whole(t)) => (None, Some(crate::timing::body_timing(&t, hide))),
-                Some(rsm_parked::Filled::Over) => (None, None),
-                Some(rsm_parked::Filled::Failed(e)) => (Some(error_code(&e)), None),
+                Some(sillar_parked::Filled::Whole(t)) => (None, Some(crate::timing::body_timing(&t, hide))),
+                Some(sillar_parked::Filled::Over) => (None, None),
+                Some(sillar_parked::Filled::Failed(e)) => (Some(error_code(&e)), None),
                 None => (Some(p::NetErrorCode::Aborted), None),
             };
             send(&chan, &p::ToRenderer::NetEnd { page, request, error, body }, &mut patience);
@@ -956,16 +956,16 @@ pub(crate) fn pump_parking(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_net::orb::opaque_body_blocked;
+    use sillar_net::orb::opaque_body_blocked;
 
     /// El renderer recibe el tipo de cada respuesta: la pagina lo ve en `response.type`.
     #[test]
     fn the_renderer_is_told_the_type_of_the_response() {
-        use rsm_net::ResponseType as T;
+        use sillar_net::ResponseType as T;
         let cases = [(T::Basic, p::ResponseKind::Basic), (T::Cors, p::ResponseKind::Cors), (T::Default, p::ResponseKind::Default)];
         for (ty, kind) in cases {
             let url = Url::parse("https://a.example/x").unwrap();
-            let head = rsm_net::ResponseHead::supplied(url, None, 200, String::new(), rsm_net::Headers::new(), ty);
+            let head = sillar_net::ResponseHead::supplied(url, None, 200, String::new(), sillar_net::Headers::new(), ty);
             assert_eq!(filter_head(&head).0.kind, kind);
         }
     }
@@ -998,7 +998,7 @@ mod tests {
             top_site: Site::from_url(&url),
             top_origin: url.origin(),
             url,
-            address_space: rsm_net::AddressSpace::Public,
+            address_space: sillar_net::AddressSpace::Public,
             isolation: Default::default(),
             policy: Default::default(),
             sandbox: 0,
@@ -1084,7 +1084,7 @@ mod tests {
             )
         };
         assert!(bad("file:///C:/Windows/win.ini").is_err());
-        assert!(bad("rsm://ajustes").is_err());
+        assert!(bad("sillar://ajustes").is_err());
         assert!(bad("relativa.png").is_err());
         assert!(bad("https://b.example/x.png").is_ok());
     }

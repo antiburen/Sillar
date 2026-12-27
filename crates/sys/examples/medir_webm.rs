@@ -3,11 +3,11 @@
 //! medir; luego se decodifica `veces` seguidas y se mide reloj y CPU del proceso. Es la cifra
 //! con la que comparar un decodificador propio (ver `docs/WEBM.md`).
 //!
-//! Uso: `cargo run --release -p rsm-sys --example medir_webm -- <archivo.webm> video|audio [veces] [hilos]`.
+//! Uso: `cargo run --release -p sillar-sys --example medir_webm -- <archivo.webm> video|audio [veces] [hilos]`.
 //! Con `hilos` = 0 (o sin darlo) el decodificador de video usa los mismos que el reproductor.
 
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, Packet, StreamKind};
-use rsm_sys::process::current_cpu_time;
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, Packet, StreamKind};
+use sillar_sys::process::current_cpu_time;
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -81,7 +81,7 @@ fn main() -> io::Result<()> {
             let mut pcm = Vec::new();
             let rate = f64::from(dec.sample_rate().max(1));
             let channels = dec.channels().max(1) as usize;
-            let mut take = |dec: &mut rsm_sys::media::AudioDecoder, pcm: &mut Vec<f32>| -> io::Result<()> {
+            let mut take = |dec: &mut sillar_sys::media::AudioDecoder, pcm: &mut Vec<f32>| -> io::Result<()> {
                 while dec.pull(pcm)?.is_some() {}
                 units += (pcm.len() / channels) as u64;
                 media_seconds += (pcm.len() / channels) as f64 / rate;

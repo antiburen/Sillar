@@ -12,7 +12,7 @@ use crate::scope::ScopeDef;
 use crate::selector::*;
 use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::util::{FastMap, name_hash};
-use rsm_dom::{Atom, Document, Element, NodeId};
+use sillar_dom::{Atom, Document, Element, NodeId};
 use std::collections::HashMap;
 use std::rc::Rc;
 

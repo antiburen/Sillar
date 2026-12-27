@@ -1,15 +1,15 @@
 //! HEVC por hardware de extremo a extremo, sin procesos: de un video guardado cuya imagen cambia
 //! de gris en cada fotograma, el demultiplexador del sistema lo lee; el
-//! analizador propio (`rsm-media::hevc`) decide; el decodificador de Direct3D 11 decodifica; y se
+//! analizador propio (`sillar-media::hevc`) decide; el decodificador de Direct3D 11 decodifica; y se
 //! comprueba cada fotograma, en orden de presentacion, leyendo la textura. Tambien con muestras
 //! mutadas: nada se rompe y el dispositivo sigue sano.
 //!
 //! Se omite (y lo dice) sin GPU o sin decodificador HEVC.
 #![forbid(unsafe_code)]
 
-use rsm_media::hevc;
-use rsm_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, StreamKind, TICKS_PER_SECOND};
-use rsm_sys_gpu::{Compositor, Device, Driver, HwCodec, HwDecoder, Quad, Source, hw_buffer, yuv_matrix};
+use sillar_media::hevc;
+use sillar_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, StreamKind, TICKS_PER_SECOND};
+use sillar_sys_gpu::{Compositor, Device, Driver, HwCodec, HwDecoder, Quad, Source, hw_buffer, yuv_matrix};
 use std::sync::Arc;
 use std::time::Duration;
 

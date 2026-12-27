@@ -1,21 +1,21 @@
-# rsm-webapi-core
+# sillar-webapi-core
 
 Core of the web API for scripts: DOM and Shadow DOM, custom elements, events and event loop,
 CSSOM, form queries, fetch, XHR, streams, storage, canvas surfaces, workers,
-messaging and the installation of a window's global object (`global.rs`). Split out of `rsm-webapi`
-(docs/CRATE-SPLIT.md); embedders keep using the `rsm-webapi` facade.
+messaging and the installation of a window's global object (`global.rs`). Split out of `sillar-webapi`
+(docs/CRATE-SPLIT.md); embedders keep using the `sillar-webapi` facade.
 
 ## Allowed dependencies
-`rsm-url`, `rsm-dom`, `rsm-html`, `rsm-css`, `rsm-js`, `rsm-idb`, `rsm-crypto`, `rsm-shmem`, `rsm-webapi-host`,
-`rsm-sys`.
+`sillar-url`, `sillar-dom`, `sillar-html`, `sillar-css`, `sillar-js`, `sillar-idb`, `sillar-crypto`, `sillar-shmem`, `sillar-webapi-host`,
+`sillar-sys`.
 
 ## Public interface
-Re-exported by `rsm-webapi`. Whatever is marked `#[doc(hidden)]` is internal to rsm-webapi (used by the areas and the
+Re-exported by `sillar-webapi`. Whatever is marked `#[doc(hidden)]` is internal to sillar-webapi (used by the areas and the
 facade).
 
 ## Security invariants
 - A window of another document is only reachable as the standard's cross-origin `WindowProxy` and `Location`
-  (`rsm-webapi-frames`); which window each object of one runtime belongs to is decided here (`src/blank.rs`).
+  (`sillar-webapi-frames`); which window each object of one runtime belongs to is decided here (`src/blank.rs`).
 - Scripts are hostile: limits in `src/limits.rs`; CSP in `src/csp.rs`; structured cloning that
   validates what it receives in `src/message.rs`. `SharedArrayBuffer` and WebAssembly objects only travel within
   the agent cluster (the window and its dedicated workers): `message.rs` (another process, disk) rejects them.
@@ -25,7 +25,7 @@ facade).
   JavaScript; hooks that receive `&ObjData` do not touch `cx.s` or call back into JavaScript.
 
 ## How to test
-`cargo test -p rsm-webapi-core` (unit tests). The rest, through the facade: `cargo test -p rsm-webapi`, the
+`cargo test -p sillar-webapi-core` (unit tests). The rest, through the facade: `cargo test -p sillar-webapi`, the
 `wpt-webapi` and `wpt-engine` suites.
 
 ## Key files

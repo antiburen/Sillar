@@ -4,19 +4,19 @@
 //!
 //! La respuesta de un service worker llega al renderer como la de la red, por un [`Fetch`]
 //! alimentado desde aqui. Del hilo no se fia nada: cada mensaje se juzga contra la peticion del
-//! cliente ([`rsm_sw::answer`]), no manda mas cuerpo del credito que se le da
-//! ([`rsm_sw::credits`]) y de una respuesta opaca no sale de el ni un byte: se entrega la que
-//! descargo la red, que guarda el navegador ([`rsm_parked`]).
+//! cliente ([`sillar_sw::answer`]), no manda mas cuerpo del credito que se le da
+//! ([`sillar_sw::credits`]) y de una respuesta opaca no sale de el ni un byte: se entrega la que
+//! descargo la red, que guarda el navegador ([`sillar_parked`]).
 
 use super::*;
 use crate::inbox::Inbox;
-use rsm_mediahost::mediastream::Source;
-use rsm_net::{
+use sillar_mediahost::mediastream::Source;
+use sillar_net::{
     BlockReason, Body, CacheMode as Cache, CredentialsMode, Destination as Dest, Event, Exposed, Feed, Feeder, Fetch, Headers, Method, Mode, NetError,
     RedirectMode as Redirect, ReferrerPolicy as Referrer, Request, ResponseHead, ResponseType,
 };
-use rsm_parked::{allowed, done};
-use rsm_sw::answer::{self, Answer, Kind, Verdict};
+use sillar_parked::{allowed, done};
+use sillar_sw::answer::{self, Answer, Kind, Verdict};
 
 /// Quien pide: de ello depende que service worker puede responder y el cupo de hilos de red.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +37,7 @@ pub(super) struct Intercept {
     reader: u32,
     /// Con lo que pide a la red si al final le toca a ella (`None`: sin cupo de pestana).
     group: Option<u64>,
-    net: rsm_net::Client,
+    net: sillar_net::Client,
     /// La peticion, mientras no se ha contestado.
     request: Option<Box<Request>>,
     feeder: Feeder,
@@ -82,7 +82,7 @@ fn message(code: u32, event: u64, value: Option<u64>) -> Item {
 impl Processes {
     /// La respuesta a `request`, que llega como la de la red venga de donde venga. `client`: la red
     /// del perfil de quien pide.
-    pub fn fetch_as(&mut self, asker: Asker, client: &rsm_net::Client, request: Request) -> Fetch {
+    pub fn fetch_as(&mut self, asker: Asker, client: &sillar_net::Client, request: Request) -> Fetch {
         match asker {
             Asker::Subresource { top, client: (page, worker) } => {
                 let group = u64::from(top);
@@ -112,7 +112,7 @@ impl Processes {
 
     /// El script de un worker nuevo lo responde el service worker de su URL, controle o no a
     /// quien lo crea; el worker es cliente desde ahora.
-    fn sw_fetch_worker(&mut self, group: u64, (page, worker): (PageId, u32), net: &rsm_net::Client, request: Request) -> Fetch {
+    fn sw_fetch_worker(&mut self, group: u64, (page, worker): (PageId, u32), net: &sillar_net::Client, request: Request) -> Fetch {
         let target = self.sw_add_worker(page, worker, &request.url).and_then(|who| {
             let incognito = self.pages.get(&page)?.net.incognito;
             // A un `SharedWorker` lo pidio el primer documento que conecto.
@@ -131,7 +131,7 @@ impl Processes {
         self.sw_await((incognito, event, version), (who.host, Some(group), net.clone()), request)
     }
 
-    fn sw_intercept(&mut self, (incognito, version, who): (bool, VerId, Client), group: u64, net: &rsm_net::Client, request: Request) -> Fetch {
+    fn sw_intercept(&mut self, (incognito, version, who): (bool, VerId, Client), group: u64, net: &sillar_net::Client, request: Request) -> Fetch {
         let Some(item) = request_item(&request, net) else { return net.fetch_for(group, request) };
         let Some(reg) = self.sw.registry(incognito) else { return net.fetch_for(group, request) };
         let event = reg.dispatch_fetch(version, &who, item);
@@ -184,7 +184,7 @@ impl Processes {
 
     /// Lo que un documento ya retirado pide con `keepalive`: pasa por el service worker que lo
     /// controlaba (`target`), si aun responde. Devuelve tambien si paso por el.
-    pub(crate) fn sw_fetch_departed(&mut self, target: Option<(VerId, String)>, incognito: bool, net: &rsm_net::Client, request: Request) -> (Fetch, bool) {
+    pub(crate) fn sw_fetch_departed(&mut self, target: Option<(VerId, String)>, incognito: bool, net: &sillar_net::Client, request: Request) -> (Fetch, bool) {
         let target = target.filter(|_| interceptable(&request)).zip(request_item(&request, net));
         let reg = target.as_ref().and_then(|((v, _), _)| self.sw.registry(incognito).filter(|r| r.answers_fetch(*v)));
         let (Some(((version, client), item)), Some(reg)) = (target, reg) else { return (net.fetch(request), false) };
@@ -196,7 +196,7 @@ impl Processes {
     pub(super) fn sw_await(
         &mut self,
         (incognito, event, version): (bool, u64, VerId),
-        (reader, group, net): (u32, Option<u64>, rsm_net::Client),
+        (reader, group, net): (u32, Option<u64>, sillar_net::Client),
         request: Request,
     ) -> Fetch {
         let key = key_of(incognito, event);
@@ -447,7 +447,7 @@ fn redirect(r: Redirect) -> &'static str {
 /// La peticion como la recibe el hilo (ver [`op`]); `None` si no hay memoria para su cuerpo. Las
 /// copias que vienen despues (al despachar, codificar y repartir en mensajes) no pueden fallar sin
 /// acabar con el proceso: solo se intentan si al pedirlo habia sitio para todas.
-pub(super) fn request_item(r: &Request, net: &rsm_net::Client) -> Option<Item> {
+pub(super) fn request_item(r: &Request, net: &sillar_net::Client) -> Option<Item> {
     // Las suyas y las que el navegador le pondra al salir, que el script tambien ve.
     let shown = net.visible_headers(r);
     let all = r.headers.iter().chain(shown.iter().map(|(n, v)| (n.as_str(), v.as_str())));
@@ -491,7 +491,7 @@ pub(super) fn request_item(r: &Request, net: &rsm_net::Client) -> Option<Item> {
         Referrer::StrictOriginWhenCrossOrigin => "strict-origin-when-cross-origin",
         Referrer::UnsafeUrl => "unsafe-url",
     });
-    let referrer = rsm_net::compute_referrer(r.referrer.as_ref(), &r.url, r.referrer_policy).unwrap_or_default();
+    let referrer = sillar_net::compute_referrer(r.referrer.as_ref(), &r.url, r.referrer_policy).unwrap_or_default();
     Some(Item::List(vec![
         Item::str(r.url.as_str()),
         Item::str(r.method.as_str()),
@@ -514,7 +514,7 @@ fn head_of(a: Answer, url: Url, request: &Request, origin: &str) -> ResponseHead
     // Lo que sus scripts podian leer de una CORS es lo que el hilo trae sin apartar.
     let mut exposed = Exposed::default();
     for (n, v) in &a.headers {
-        match n.strip_prefix(rsm_cache_wire::HIDDEN_PREFIX).filter(|_| a.kind == Kind::Cors) {
+        match n.strip_prefix(sillar_cache_wire::HIDDEN_PREFIX).filter(|_| a.kind == Kind::Cors) {
             Some(n) => headers.append(n, v),
             None => {
                 exposed.names.push(n.to_ascii_lowercase());
@@ -543,7 +543,7 @@ mod tests {
 
     #[test]
     fn what_a_thread_may_have_sent_is_not_sent_again() {
-        let url = rsm_url::Url::parse("https://a.example/comprar").unwrap();
+        let url = sillar_url::Url::parse("https://a.example/comprar").unwrap();
         let request = |method: Method, mode| {
             let mut r = Request::navigate(url.clone());
             (r.method, r.mode) = (method, mode);

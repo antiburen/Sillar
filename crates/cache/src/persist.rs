@@ -3,11 +3,11 @@
 
 use crate::engine::{CacheData, Entry, MAX_CACHES, MAX_ENTRIES, Part};
 use crate::query::stored_vary;
-use rsm_cache_wire::{MAX_NAME, Request, Response};
-use rsm_idb::engine::OriginKey;
-use rsm_idb::tlv::Item;
+use sillar_cache_wire::{MAX_NAME, Request, Response};
+use sillar_idb::engine::OriginKey;
+use sillar_idb::tlv::Item;
 
-const TAG: &[u8] = b"rsm-cache-1";
+const TAG: &[u8] = b"sillar-cache-1";
 
 fn b(s: &str) -> Item {
     Item::Bytes(s.as_bytes().to_vec())
@@ -84,7 +84,7 @@ pub fn decode(part: &OriginKey, it: &Item) -> Option<Part> {
                 resp,
                 padding: pad.uint()?.min(crate::PADDING_RANGE + crate::MAX_OPAQUE as u64),
                 body_id: body_id.uint()?,
-                body_len: body_len.uint()?.min(rsm_cache_wire::MAX_BODY as u64),
+                body_len: body_len.uint()?.min(sillar_cache_wire::MAX_BODY as u64),
             };
             if entry.body_id >= p.next_body {
                 return None;

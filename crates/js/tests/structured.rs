@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{CloneBuilder, CloneSink, CloneToken, Runtime, Value};
+use sillar_js::{CloneBuilder, CloneSink, CloneToken, Runtime, Value};
 
 struct Copy<'a>(&'a mut CloneBuilder);
 
@@ -203,7 +203,7 @@ fn lo_que_no_se_clona() {
 #[test]
 fn profundo_y_grande() {
     let mut rt = copying();
-    let (depth, many, made) = if std::env::var_os("RSM_JS_ESTRES").is_some() { (3000, 3000, 100) } else { (200_000, 1_200_000, 20_000) };
+    let (depth, many, made) = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { (3000, 3000, 100) } else { (200_000, 1_200_000, 20_000) };
     let src = format!("var d = null; for (let i = 0; i < {depth}; i++) d = [d]; let c = copy(d), n = 0; while (c) {{ c = c[0]; n++ }} n");
     assert_eq!(ev_in(&mut rt, &src), depth.to_string());
     let src = format!("var l = Array.from({{length: {many}}}, (_, i) => i); copy(l).length + ',' + copy(l)[{many} - 1]");
@@ -218,7 +218,7 @@ fn profundo_y_grande() {
 /// Un accesor que crea objetos sin fin acaba en el error de memoria del monton, no en la pila.
 #[test]
 fn sin_fin_acaba_por_memoria() {
-    let mut rt = Runtime::new(rsm_js::Limits { heap_bytes: 8 << 20, ..Default::default() });
+    let mut rt = Runtime::new(sillar_js::Limits { heap_bytes: 8 << 20, ..Default::default() });
     let f = rt.new_function("copy", 1, |rt, call| {
         let v = call.arg(0);
         rt.structured_build(|rt, b| rt.structured_walk(v, &mut Copy(b)))

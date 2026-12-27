@@ -4,29 +4,29 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -89,7 +89,7 @@ fn drawn(pdf: &[u8]) -> String {
     while let Some(at) = rest.windows(7).position(|w| w == b"stream\n") {
         rest = &rest[at + 7..];
         let Some(end) = rest.windows(10).position(|w| w == b"\nendstream") else { break };
-        if let Ok(data) = rsm_codec::zlib_decompress(&rest[..end], 1 << 24) {
+        if let Ok(data) = sillar_codec::zlib_decompress(&rest[..end], 1 << 24) {
             out.push_str(&String::from_utf8_lossy(&data));
         }
         rest = &rest[end + 10..];
@@ -100,7 +100,7 @@ fn drawn(pdf: &[u8]) -> String {
 #[test]
 fn ctrl_p_saves_the_page_as_a_pdf() {
     let port = serve();
-    let dir = std::env::temp_dir().join(format!("rsmium-imprimir-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-imprimir-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Cancelar; guardar sin los graficos de fondo, que es lo marcado; y con ellos.
@@ -125,7 +125,7 @@ fn ctrl_p_saves_the_page_as_a_pdf() {
         urls: vec![format!("http://127.0.0.1:{port}/")],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let report = std::fs::read_to_string(dir.join("informe.txt")).unwrap_or_default();
     // Escape no gasta lo elegido: lo usa el primer «Guardar».
@@ -151,7 +151,7 @@ fn ctrl_p_saves_the_page_as_a_pdf() {
 #[test]
 fn a_page_prints_itself_and_cannot_insist() {
     let port = serve();
-    let dir = std::env::temp_dir().join(format!("rsmium-imprimir-script-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-imprimir-script-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // El titulo solo cambia a `rechazado` si `print()` vuelve sin preguntar.
@@ -172,7 +172,7 @@ fn a_page_prints_itself_and_cannot_insist() {
         urls: vec![format!("http://127.0.0.1:{port}/solo")],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let whole = std::fs::read(dir.join("recibo.pdf")).unwrap_or_else(|e| panic!("{e}\n{log}"));
     let frame = std::fs::read(dir.join("marco.pdf")).unwrap_or_else(|e| panic!("{e}\n{log}"));
@@ -189,7 +189,7 @@ fn a_page_prints_itself_and_cannot_insist() {
 #[test]
 fn ctrl_p_taken_by_the_page_opens_at_most_its_own_dialog() {
     let port = serve();
-    let dir = std::env::temp_dir().join(format!("rsmium-imprimir-teclas-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-imprimir-teclas-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Cada orden tras la tecla espera a que la pagina diga que hizo con ella.
@@ -210,7 +210,7 @@ fn ctrl_p_taken_by_the_page_opens_at_most_its_own_dialog() {
         urls: vec![format!("http://127.0.0.1:{port}/teclas")],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (open, own, cancelled) = (read("abierto.txt"), read("propia.txt"), read("anula.txt"));

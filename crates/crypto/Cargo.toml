@@ -1,5 +1,5 @@
 [package]
-name = "rsm-crypto"
+name = "sillar-crypto"
 description = "WebCrypto y base criptografica de TLS: primitivas, formatos de claves (DER, JWK) y certificados X.509"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-url.workspace = true
+sillar-sys.workspace = true
+sillar-url.workspace = true
 
 [lints]
 workspace = true

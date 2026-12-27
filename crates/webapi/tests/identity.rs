@@ -7,21 +7,21 @@ use common::*;
 
 #[test]
 fn identidad_del_proceso() {
-    rsm_webapi::set_identity(Some("RSmium/9.9.9"), Some(true));
+    sillar_webapi::set_identity(Some("Sillar/9.9.9"), Some(true));
     // Lo que no es ASCII imprimible no se acepta, y el primero que se fijo se queda.
-    rsm_webapi::set_identity(Some("Otro/1\r\nX: y"), None);
-    assert_eq!(rsm_webapi::user_agent(), "RSmium/9.9.9");
+    sillar_webapi::set_identity(Some("Otro/1\r\nX: y"), None);
+    assert_eq!(sillar_webapi::user_agent(), "Sillar/9.9.9");
     // Un documento que llego por HTTP/1.1: `loadTimes` dice el protocolo de su peticion.
-    let mut navigation = rsm_webapi::NavigationTiming::default();
+    let mut navigation = sillar_webapi::NavigationTiming::default();
     navigation.response.next_hop_protocol = "http/1.1".into();
     let (mut w, _) = window_with(
         "<!DOCTYPE html><title>prueba</title>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), navigation, ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), navigation, ..Default::default() },
     );
     check(
         &mut w,
         r#"
-        eq(navigator.userAgent, 'RSmium/9.9.9'); eq(navigator.appVersion, 'RSmium/9.9.9'); eq(clientInformation.userAgent, 'RSmium/9.9.9');
+        eq(navigator.userAgent, 'Sillar/9.9.9'); eq(navigator.appVersion, 'Sillar/9.9.9'); eq(clientInformation.userAgent, 'Sillar/9.9.9');
         eq('userAgentData' in navigator, false); eq(navigator.vendor, '');
         // El de Chrome en una pagina normal: `loadTimes`, `csi` y `app`, sin `runtime` (solo lo
         // tienen las extensiones) y sin capacidades.
@@ -54,9 +54,9 @@ fn identidad_del_proceso() {
 
     // Por HTTP/2 y tras recargar, o desde el historial.
     for (kind, name) in [(1, "Reload"), (2, "BackForward")] {
-        let mut navigation = rsm_webapi::NavigationTiming { kind, ..Default::default() };
+        let mut navigation = sillar_webapi::NavigationTiming { kind, ..Default::default() };
         navigation.response.next_hop_protocol = "h2".into();
-        let (mut w, _) = window_with("<!DOCTYPE html>", rsm_webapi::WindowOptions { url: "https://example.test/".into(), navigation, ..Default::default() });
+        let (mut w, _) = window_with("<!DOCTYPE html>", sillar_webapi::WindowOptions { url: "https://example.test/".into(), navigation, ..Default::default() });
         let got = js(
             &mut w,
             "const t = chrome.loadTimes(); [t.navigationType, t.connectionInfo, t.npnNegotiatedProtocol, t.wasNpnNegotiated, t.wasFetchedViaSpdy, t.firstPaintTime].join()",
@@ -69,9 +69,9 @@ fn identidad_del_proceso() {
 /// seguros (en los demas no existe).
 #[test]
 fn memoria_del_equipo() {
-    rsm_webapi::set_physical_memory_mb(16_236);
+    sillar_webapi::set_physical_memory_mb(16_236);
     let (mut w, _) = window();
     check(&mut w, "eq(navigator.deviceMemory, 8); eq('deviceMemory' in navigator, true); eq(isSecureContext, true);");
-    let (mut w, _) = window_with("<!DOCTYPE html>", rsm_webapi::WindowOptions { url: "http://example.test/".into(), ..Default::default() });
+    let (mut w, _) = window_with("<!DOCTYPE html>", sillar_webapi::WindowOptions { url: "http://example.test/".into(), ..Default::default() });
     check(&mut w, "eq(isSecureContext, false); eq('deviceMemory' in navigator, false); eq(navigator.deviceMemory, undefined);");
 }

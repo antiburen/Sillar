@@ -12,7 +12,7 @@
 //!   pidio (u opaco si el marco esta aislado); el sitio de nivel superior, del de la pestana.
 //!   Cookies, almacenamiento y peticiones del marco usan esos datos, no los del renderer.
 //! - **Incrustacion**: `X-Frame-Options`, `frame-ancestors` y `frame-src` se comprueban aqui
-//!   (ver [`rsm_headerpolicy::embed`]) antes de entregar un solo byte al renderer.
+//!   (ver [`sillar_headerpolicy::embed`]) antes de entregar un solo byte al renderer.
 //! - **Mensajes**: un `postMessage` nombra a su destino con una referencia relativa
 //!   ([`WindowRef`]) que se resuelve contra este arbol; el origen del remitente lo pone el
 //!   navegador y el origen exigido al destino se compara con el que el navegador conoce.
@@ -54,20 +54,20 @@ use crate::host::{GoneReason, HostMsg, PageEvent, PageNavigation, PageOptions, P
 use crate::joint_history::{Asked, Entering};
 use crate::network::broker::{self, DocContext};
 use crate::service_workers::Asker;
-use rsm_headerpolicy::embed;
-use rsm_net::permissions_policy::Container;
-use rsm_net::{Canceller, Event, Fetch, Request};
-use rsm_protocol::{
+use sillar_headerpolicy::embed;
+use sillar_net::permissions_policy::Container;
+use sillar_net::{Canceller, Event, Fetch, Request};
+use sillar_protocol::{
     Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Place, Rect, ReferrerPolicy,
     ToBrowser, ToRenderer, WindowOp, WindowRef, limits, sandbox,
 };
-use rsm_url::{Origin, Site, Url};
+use sillar_url::{Origin, Site, Url};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 /// Marcos por pestana, contando todos los niveles.
-pub const MAX_FRAMES_PER_TAB: usize = rsm_protocol::limits::MAX_FRAMES_PER_TAB;
+pub const MAX_FRAMES_PER_TAB: usize = sillar_protocol::limits::MAX_FRAMES_PER_TAB;
 /// Bytes de un documento de marco.
 const MAX_FRAME_DOCUMENT: usize = 64 << 20;
 /// Tamano de un marco que aun no se sabe donde va.
@@ -109,7 +109,7 @@ pub(crate) struct Frame {
     /// El documento que habia cuando se pidio esa carga: sus avisos ya no son de ella.
     replaced: Option<DocumentId>,
     /// Lo que su elemento dice de como se ve (`scrolling`, margenes).
-    look: rsm_protocol::FrameLook,
+    look: sillar_protocol::FrameLook,
     /// Lo que su elemento concede (`allow`, `allowfullscreen`) a la politica de permisos.
     container: Container,
     /// Para el historial (ver `crate::joint_history`): lo que muestra (`None` antes de su primer
@@ -200,7 +200,7 @@ pub(crate) struct Node {
     cursor: Option<Cursor>,
     // --- Solo en la pagina de nivel superior ---
     /// Su contenido con los marcos encima; solo existe si tiene alguno.
-    pub composed: Option<Arc<rsm_gfx::Image>>,
+    pub composed: Option<Arc<sillar_gfx::Image>>,
     /// Pagina bajo el raton y la que recibio la pulsacion en curso.
     pointer: Option<PageId>,
     capture: Option<PageId>,
@@ -233,10 +233,10 @@ impl Node {
 }
 
 pub(crate) enum FrameEv {
-    Head(Box<rsm_net::ResponseHead>),
+    Head(Box<sillar_net::ResponseHead>),
     Data(Vec<u8>),
-    Done(rsm_net::BodyTiming),
-    Error(rsm_net::NetError),
+    Done(sillar_net::BodyTiming),
+    Error(sillar_net::NetError),
 }
 
 /// De donde sale el documento de un marco. `check`: comprobacion de cada salto (la
@@ -257,9 +257,9 @@ pub(crate) enum Source {
     Net {
         url: Url,
         method: String,
-        body: Option<rsm_net::Body>,
+        body: Option<sillar_net::Body>,
         content_type: Option<String>,
-        check: Option<rsm_net::RedirectCheck>,
+        check: Option<sillar_net::RedirectCheck>,
         /// La politica de referente de la navegacion que pide un documento (su `<meta>` o su
         /// cabecera, el `rel` o `referrerpolicy` del enlace). `None`: la carga la pide el
         /// elemento del marco (`src`) y vale la suya.
@@ -278,8 +278,8 @@ impl Source {
     }
 }
 
-fn irect(r: &Rect) -> rsm_gfx::IRect {
-    rsm_gfx::IRect::new(r.x, r.y, r.width, r.height)
+fn irect(r: &Rect) -> sillar_gfx::IRect {
+    sillar_gfx::IRect::new(r.x, r.y, r.width, r.height)
 }
 
 fn inside(r: &Rect, x: i32, y: i32) -> bool {
@@ -288,9 +288,9 @@ fn inside(r: &Rect, x: i32, y: i32) -> bool {
 
 /// Copia `src` (BGRA premultiplicado) sobre `dst` en `at`, dentro de `clip` y fuera de `holes`.
 #[allow(clippy::too_many_arguments)]
-fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &rsm_gfx::Image, at: (i32, i32), clip: rsm_gfx::IRect, holes: &[rsm_gfx::IRect]) {
+fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &sillar_gfx::Image, at: (i32, i32), clip: sillar_gfx::IRect, holes: &[sillar_gfx::IRect]) {
     let area =
-        rsm_gfx::IRect::new(at.0, at.1, src.width as i32, src.height as i32).intersect(&clip).intersect(&rsm_gfx::IRect::new(0, 0, dw as i32, dh as i32));
+        sillar_gfx::IRect::new(at.0, at.1, src.width as i32, src.height as i32).intersect(&clip).intersect(&sillar_gfx::IRect::new(0, 0, dw as i32, dh as i32));
     if area.is_empty() {
         return;
     }
@@ -350,7 +350,7 @@ fn pump_events(fetch: &mut Fetch, inbox: &crate::inbox::Inbox<HostMsg>, frame: F
             match &next {
                 Some(Event::Head(h)) => e.response(h),
                 Some(Event::Data(d)) => e.data(d.len()),
-                Some(Event::Error(rsm_net::NetError::Blocked(r))) => e.blocked(format!("{r:?}")),
+                Some(Event::Error(sillar_net::NetError::Blocked(r))) => e.blocked(format!("{r:?}")),
                 Some(Event::Error(err)) => e.error(err),
                 _ => {}
             }
@@ -621,7 +621,7 @@ impl Processes {
     fn remove_frame(&mut self, id: FrameId) {
         self.empty_frame(id);
         self.sw.forget_reserved(crate::service_workers::navigate::Slot::Frame(id));
-        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Err(()));
+        self.sw_navigation_over(sillar_sw::Browsing::Frame(id), Err(()));
         if let Some(f) = self.frames.remove(&id)
             && let Some(p) = self.pages.get_mut(&f.parent)
         {
@@ -735,7 +735,7 @@ impl Processes {
         key: u32,
         url: &str,
         srcdoc: Option<String>,
-        name: (String, rsm_protocol::FrameLook),
+        name: (String, sillar_protocol::FrameLook),
         allow: (String, bool),
         flags: u32,
         policy: ReferrerPolicy,
@@ -874,16 +874,16 @@ impl Processes {
         // La politica de quien lo escribio rige tambien para el: si no, un `srcdoc` inyectado
         // serviria para saltarsela.
         let csp = pp.tree.policies();
-        let head = rsm_protocol::ResponseHead {
+        let head = sillar_protocol::ResponseHead {
             url: url.as_str().into(),
             status: 200,
             status_text: "OK".into(),
             content_type: "text/html; charset=utf-8".into(),
             headers: crate::csp::inherited_headers(&csp),
-            kind: rsm_protocol::ResponseKind::Basic,
+            kind: sillar_protocol::ResponseKind::Basic,
             redirected: false,
         };
-        let isolation = Isolation::frame(&pctx.isolation, &url, &rsm_net::Headers::new());
+        let isolation = Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new());
         let ctx = DocContext {
             url,
             origin: pctx.origin.clone(),
@@ -894,9 +894,9 @@ impl Processes {
             policy: Default::default(),
             sandbox: 0,
         };
-        let headers = rsm_net::Headers::new();
+        let headers = sillar_net::Headers::new();
         // Ve de quien lo escribio lo que veria otra direccion: su origen, salvo otra politica.
-        let referrer = self.referrer_source(parent).and_then(|u| rsm_net::compute_referrer(Some(&u), &ctx.url, broker::referrer_policy(policy)));
+        let referrer = self.referrer_source(parent).and_then(|u| sillar_net::compute_referrer(Some(&u), &ctx.url, broker::referrer_policy(policy)));
         let Some((page, doc)) = self.commit_frame(id, ctx, &headers, (head, referrer), (crate::timing::no_timing(), 0), csp, true, None) else {
             self.sync_frame_trees(top);
             return self.notify_loaded(id);
@@ -912,17 +912,17 @@ impl Processes {
         let Some((parent, top, policy)) = self.frames.get(&id).map(|f| (f.parent, f.top, f.referrer_policy)) else { return };
         let Some(pctx) = self.pages.get(&parent).and_then(|p| p.ctx.as_ref()) else { return };
         let csp = inherited.csp().to_vec();
-        let head = rsm_protocol::ResponseHead {
+        let head = sillar_protocol::ResponseHead {
             url: url.as_str().into(),
             status: 200,
             status_text: "OK".into(),
             content_type: "text/html; charset=utf-8".into(),
             headers: crate::csp::inherited_headers(&csp),
-            kind: rsm_protocol::ResponseKind::Basic,
+            kind: sillar_protocol::ResponseKind::Basic,
             redirected: false,
         };
         let ctx = DocContext {
-            isolation: Isolation::frame(&pctx.isolation, &url, &rsm_net::Headers::new()),
+            isolation: Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new()),
             url,
             origin: inherited.origin().clone(),
             top_site: pctx.top_site.clone(),
@@ -931,8 +931,8 @@ impl Processes {
             policy: Default::default(),
             sandbox: 0,
         };
-        let referrer = rsm_net::compute_referrer(Some(inherited.source()), &ctx.url, broker::referrer_policy(policy));
-        let headers = rsm_net::Headers::new();
+        let referrer = sillar_net::compute_referrer(Some(inherited.source()), &ctx.url, broker::referrer_policy(policy));
+        let headers = sillar_net::Headers::new();
         let timing = (crate::timing::no_timing(), 0);
         let Some((page, doc)) = self.commit_frame(id, ctx, &headers, (head, referrer), timing, csp, false, Some(inherited.clone())) else {
             self.sync_frame_trees(top);
@@ -946,7 +946,7 @@ impl Processes {
     /// Bloquea la carga de un marco: queda vacio y la consola de la pestana dice por que.
     pub(crate) fn block_frame(&mut self, id: FrameId, url: &str, why: &str) {
         let Some(top) = self.frames.get(&id).map(|f| f.top) else { return };
-        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Ok(None));
+        self.sw_navigation_over(sillar_sw::Browsing::Frame(id), Ok(None));
         self.empty_frame(id);
         self.sync_frame_trees(top);
         if let Some(t) = self.pages.get_mut(&top) {
@@ -967,7 +967,7 @@ impl Processes {
     /// Lo pedido para el marco no cambia su documento: quien lo contiene deja de esperarlo, sin
     /// `load` en el elemento.
     pub(crate) fn keep_frame(&mut self, id: FrameId) {
-        self.sw_navigation_over(rsm_sw::Browsing::Frame(id), Err(()));
+        self.sw_navigation_over(sillar_sw::Browsing::Frame(id), Err(()));
         let Some(f) = self.frames.get_mut(&id) else { return };
         if let Some((_, c)) = f.nav.take() {
             c.cancel();
@@ -1084,7 +1084,7 @@ impl Processes {
                     return self.block_frame(id, url.as_str(), "frame-src");
                 }
                 let mut r = Request::navigate(url.clone());
-                r.destination = rsm_net::Destination::Iframe;
+                r.destination = sillar_net::Destination::Iframe;
                 r.initiator = Some(ictx.origin.clone());
                 r.initiator_address_space = ictx.address_space;
                 r.top_level_site = Some(pctx.top_site.clone());
@@ -1136,7 +1136,7 @@ impl Processes {
     }
 
     /// Pide lo que carga el marco y lo bombea desde su hilo.
-    pub(crate) fn fetch_frame(&mut self, id: FrameId, top: PageId, client: &rsm_net::Client, request: Request, log: Option<crate::netlog::Entry>) {
+    pub(crate) fn fetch_frame(&mut self, id: FrameId, top: PageId, client: &sillar_net::Client, request: Request, log: Option<crate::netlog::Entry>) {
         let url = request.url.clone();
         let fetch = self.fetch_as(Asker::Frame { top, frame: id }, client, request);
         let nav = self.next_doc;
@@ -1145,7 +1145,7 @@ impl Processes {
             f.nav = Some((nav, fetch.canceller()));
         }
         let inbox = self.inbox.clone();
-        let spawned = std::thread::Builder::new().name("rsm-marco".into()).stack_size(256 << 10).spawn(move || pump(fetch, inbox, id, nav, log));
+        let spawned = std::thread::Builder::new().name("sillar-marco".into()).stack_size(256 << 10).spawn(move || pump(fetch, inbox, id, nav, log));
         if spawned.is_err() {
             self.block_frame(id, url.as_str(), "sin hilos");
         }
@@ -1171,9 +1171,9 @@ impl Processes {
         &mut self,
         id: FrameId,
         mut ctx: DocContext,
-        headers: &rsm_net::Headers,
-        (response, referrer): (rsm_protocol::ResponseHead, Option<String>),
-        (navigation, redirects): (rsm_protocol::ResourceTiming, u32),
+        headers: &sillar_net::Headers,
+        (response, referrer): (sillar_protocol::ResponseHead, Option<String>),
+        (navigation, redirects): (sillar_protocol::ResourceTiming, u32),
         csp: Vec<String>,
         inherits_process: bool,
         inherited: Option<std::sync::Arc<crate::Inherited>>,
@@ -1549,7 +1549,7 @@ impl Processes {
     fn tree_view(&self, top: PageId, page: PageId) -> TreeView {
         let kids = |p: PageId| self.pages.get(&p).map_or(&[][..], |p| p.tree.children.as_slice());
         // Un nombre largo lleva datos, no sirve de destino: no viaja en el arbol.
-        let target = |f: &Frame| if f.name.len() <= rsm_protocol::limits::MAX_FRAME_NAME { f.name.clone() } else { String::new() };
+        let target = |f: &Frame| if f.name.len() <= sillar_protocol::limits::MAX_FRAME_NAME { f.name.clone() } else { String::new() };
         let names = |p: PageId| -> Vec<String> { kids(p).iter().map(|c| self.frames.get(c).map_or_else(String::new, target)).collect() };
         let own = self.agent_of(page);
         let same = |p: PageId| p != page && own.is_some() && self.agent_of(p) == own;
@@ -1640,8 +1640,8 @@ impl Processes {
                     return self.block_frame(id, url.as_str(), "no se puede mostrar en un marco");
                 }
                 let Some(pctx) = self.pages.get(&parent).and_then(|p| p.ctx.as_ref()) else { return };
-                if let Err(e) = rsm_net::isolation::frame_response_allowed(pctx.isolation.coep, &pctx.origin, &url, &head.headers) {
-                    return self.block_frame(id, url.as_str(), if e == rsm_net::BlockReason::Coep { "COEP" } else { "CORP" });
+                if let Err(e) = sillar_net::isolation::frame_response_allowed(pctx.isolation.coep, &pctx.origin, &url, &head.headers) {
+                    return self.block_frame(id, url.as_str(), if e == sillar_net::BlockReason::Coep { "COEP" } else { "CORP" });
                 }
                 let isolation = Isolation::frame(&pctx.isolation, &url, &head.headers);
                 let ctx = DocContext {
@@ -1762,7 +1762,7 @@ impl Processes {
     /// Marco de [`WindowRef::Named`]: el hijo de esa ventana con ese nombre o en esa posicion.
     fn named_frame(&self, page: PageId, w: &WindowRef) -> Option<FrameId> {
         let WindowRef::Named { base, id, index, name } = w else { return None };
-        use rsm_protocol::window_base as b;
+        use sillar_protocol::window_base as b;
         let base = match *base {
             b::TOP => WindowRef::Top {},
             b::PARENT => WindowRef::Parent {},
@@ -1850,10 +1850,10 @@ impl Processes {
             (Some((_, s)), Some((_, t)))
                 if s.parent == t.parent
                     && !s.name.is_empty()
-                    && s.name.len() <= rsm_protocol::limits::MAX_FRAME_NAME
+                    && s.name.len() <= sillar_protocol::limits::MAX_FRAME_NAME
                     && self.unique_child_name(s.parent, &s.name) =>
             {
-                WindowRef::Named { base: rsm_protocol::window_base::PARENT, id: 0, index: u32::MAX, name: s.name.clone() }
+                WindowRef::Named { base: sillar_protocol::window_base::PARENT, id: 0, index: u32::MAX, name: s.name.clone() }
             }
             (Some((id, _)), _) => WindowRef::Frame { id },
         }
@@ -2063,7 +2063,7 @@ impl Processes {
         name: &str,
         url: &str,
         method: String,
-        body: Option<rsm_net::Body>,
+        body: Option<sillar_net::Body>,
         content_type: Option<String>,
         (arrived_gesture, user_gesture, replace, form, opener, referrer_policy): (Option<bool>, bool, bool, bool, bool, ReferrerPolicy),
         out: &mut Vec<PageEvent>,
@@ -2163,7 +2163,7 @@ impl Processes {
                     if !(sandbox::allows(flags, sandbox::TOP_NAVIGATION) || by_user) {
                         return blocked(self, "sandbox sin allow-top-navigation");
                     }
-                    let stays = |t: &rsm_url::Origin| t.same_origin(&initiator) || t.same_site(&url.origin());
+                    let stays = |t: &sillar_url::Origin| t.same_origin(&initiator) || t.same_site(&url.origin());
                     let stays = self.pages.get(&top).and_then(|t| t.ctx.as_ref()).is_some_and(|t| stays(&t.origin));
                     if !stays && !gesture {
                         return blocked(self, "un marco de otro origen sin gesto del usuario no puede navegar la pestana");
@@ -2283,7 +2283,8 @@ impl Processes {
         let Some((tw, th, tvisible, scale)) = self.pages.get(&top).map(|t| (t.width, t.height, t.visible, t.scale)) else { return };
         let Some(p) = self.pages.get(&page) else { return };
         let (frames, children) = (p.tree.placements.clone(), p.tree.children.clone());
-        let (max_w, max_h) = (tw.saturating_mul(MAX_SIDE_RATIO).min(rsm_protocol::MAX_SIDE), th.saturating_mul(MAX_SIDE_RATIO).min(rsm_protocol::MAX_SIDE));
+        let (max_w, max_h) =
+            (tw.saturating_mul(MAX_SIDE_RATIO).min(sillar_protocol::MAX_SIDE), th.saturating_mul(MAX_SIDE_RATIO).min(sillar_protocol::MAX_SIDE));
         let budget = u64::from(tw) * u64::from(th) * MAX_AREA_RATIO;
         // Lo que ya ocupan los marcos de los demas documentos de la pestana.
         let mut used: u64 = self
@@ -2341,7 +2342,7 @@ impl Processes {
                     return;
                 }
                 // Imagen nueva: hay que rehacerla entera.
-                let Some(c) = rsm_gfx::Image::new(w, h, content.data.to_vec()) else { return };
+                let Some(c) = sillar_gfx::Image::new(w, h, content.data.to_vec()) else { return };
                 let full = [Rect::new(0, 0, w as i32, h as i32)];
                 let mut c = c;
                 self.paint_frames(top, image_bytes_mut(&mut c), w, h, &full);
@@ -2381,7 +2382,7 @@ impl Processes {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_children(&self, page: PageId, dst: &mut [u8], w: u32, h: u32, at: (i32, i32), clip: rsm_gfx::IRect, holes: &[rsm_gfx::IRect], depth: u32) {
+    fn paint_children(&self, page: PageId, dst: &mut [u8], w: u32, h: u32, at: (i32, i32), clip: sillar_gfx::IRect, holes: &[sillar_gfx::IRect], depth: u32) {
         let Some(p) = self.pages.get(&page) else { return };
         if depth > limits::MAX_FRAME_DEPTH {
             return;
@@ -2394,7 +2395,7 @@ impl Processes {
             if area.is_empty() {
                 continue;
             }
-            let mut all: Vec<rsm_gfx::IRect> = holes.to_vec();
+            let mut all: Vec<sillar_gfx::IRect> = holes.to_vec();
             all.extend(place.covers.iter().map(|c| irect(c).translate(at.0, at.1)));
             if let Some(img) = &cp.content {
                 blit(dst, w, h, img, origin, area, &all);
@@ -2627,8 +2628,8 @@ pub(crate) fn hung_reason() -> GoneReason {
 mod tests {
     use super::*;
 
-    fn image(w: u32, h: u32, px: [u8; 4]) -> Arc<rsm_gfx::Image> {
-        rsm_gfx::Image::new(w, h, px.repeat((w * h) as usize)).unwrap()
+    fn image(w: u32, h: u32, px: [u8; 4]) -> Arc<sillar_gfx::Image> {
+        sillar_gfx::Image::new(w, h, px.repeat((w * h) as usize)).unwrap()
     }
 
     #[test]
@@ -2636,13 +2637,13 @@ mod tests {
         let mut dst = [10u8, 10, 10, 255].repeat(8 * 4);
         let src = image(4, 4, [200, 0, 0, 255]);
         // Marco en (2,0), recortado a las columnas 2..5 y tapado en la fila 1.
-        blit(&mut dst, 8, 4, &src, (2, 0), rsm_gfx::IRect::new(2, 0, 3, 4), &[rsm_gfx::IRect::new(0, 1, 8, 1)]);
+        blit(&mut dst, 8, 4, &src, (2, 0), sillar_gfx::IRect::new(2, 0, 3, 4), &[sillar_gfx::IRect::new(0, 1, 8, 1)]);
         let px = |d: &[u8], x: usize, y: usize| d[(y * 8 + x) * 4];
         assert_eq!((px(&dst, 1, 0), px(&dst, 2, 0), px(&dst, 4, 0), px(&dst, 5, 0)), (10, 200, 200, 10));
         assert_eq!((px(&dst, 2, 1), px(&dst, 4, 1)), (10, 10), "lo que el documento pinta encima no se pisa");
         assert_eq!(px(&dst, 3, 3), 200);
         // Fuera de la imagen de destino no se escribe.
-        blit(&mut dst, 8, 4, &src, (6, 2), rsm_gfx::IRect::new(-50, -50, 500, 500), &[]);
+        blit(&mut dst, 8, 4, &src, (6, 2), sillar_gfx::IRect::new(-50, -50, 500, 500), &[]);
         assert_eq!((px(&dst, 7, 3), px(&dst, 5, 3)), (200, 10));
     }
 
@@ -2650,8 +2651,8 @@ mod tests {
     fn blit_blends_transparent_frames() {
         let mut dst = [100u8, 100, 100, 255].repeat(4);
         // Mitad transparente, premultiplicado; y un pixel del todo transparente.
-        let src = rsm_gfx::Image::new(2, 2, [[50, 0, 0, 128], [0, 0, 0, 0], [255, 255, 255, 255], [0, 0, 0, 0]].concat()).unwrap();
-        blit(&mut dst, 2, 2, &src, (0, 0), rsm_gfx::IRect::new(0, 0, 2, 2), &[]);
+        let src = sillar_gfx::Image::new(2, 2, [[50, 0, 0, 128], [0, 0, 0, 0], [255, 255, 255, 255], [0, 0, 0, 0]].concat()).unwrap();
+        blit(&mut dst, 2, 2, &src, (0, 0), sillar_gfx::IRect::new(0, 0, 2, 2), &[]);
         assert_eq!(&dst[0..4], &[100, 50, 50, 255]);
         assert_eq!(&dst[4..8], &[100, 100, 100, 255], "un marco sin fondo deja ver la pagina");
         assert_eq!(&dst[8..12], &[255, 255, 255, 255]);

@@ -1,0 +1,56 @@
+# Interfaz publica de sillar-engine-paint (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Boxes.doc: &'a Document
+Boxes.host: H
+Boxes.mosaics: &'a mut Mosaics
+Boxes.rec: &'a mut Recorder
+Boxes.s: f32
+Boxes.v: Scene<'a>
+Boxes.viewport: (f32, f32)
+Boxes:: fn canvas_background(&mut self, st: &ComputedStyle, i: &PaintItem)
+Boxes:: fn clip_path(&mut self, st: &ComputedStyle, r: sillar_layout::Rect, node: Option<NodeId>) -> Option<Cut>
+Boxes:: fn collapsed(&mut self, i: &PaintItem)
+Boxes:: fn decorate(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, ends: [bool; 4], on_canvas: bool, letters: Option<Path>)
+Boxes:: fn mask(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>)
+Boxes:: fn outline(&mut self, i: &PaintItem, st: &ComputedStyle)
+Boxes:: fn uncover(&mut self, c: Cover)
+Host: fn bitmap(&mut self, key: &str, w: f32, h: f32) -> Option<Arc<Bitmap>>
+Host: fn resources(&self) -> &dyn Resources
+Host: fn shaper(&self) -> Rc<TextShaper>
+Host: fn style_image(&mut self, u: &UrlRef) -> Option<(Rc<str>, SvgSize)>
+Host: fn visited(&self, n: NodeId) -> Option<VisitedColors>
+Scene.layout: &'a Layout
+Scene.style_gen: u64
+Scene.styles: &'a StyleEngine
+Scene.svg_hidden: &'a Hidden
+border_image: fn outsets(st: &ComputedStyle) -> [f32; 4]
+boxes: fn content_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
+boxes: fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii
+boxes: fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Radii
+boxes: fn mask_is_clip(st: &ComputedStyle) -> bool
+boxes: fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii
+boxes: fn padding_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
+clip: Cover.at: Rect
+clip: Cover.list: DisplayList
+clip: Cut.cover: Option<Cover>
+clip: Cut.paths: Vec<(Path, FillRule)>
+clip: fn within(v: &Scene, shaper: &TextShaper, doc: &Document, i: &PaintItem, (x, y): (f32, f32)) -> bool
+clip: struct Cover
+clip: struct Cut
+const FAR: f32
+const MAX_LAYERS: usize
+const MAX_TILES: usize
+fn blend_mode(m: CssBlend) -> BlendMode
+fn color(c: AbsColor) -> Color
+fn line(s: f32, w: f32) -> f32
+fn quality(st: &ComputedStyle) -> ImageQuality
+fn scaled(s: f32, r: sillar_layout::Rect) -> Rect
+fn snap(s: f32, r: sillar_layout::Rect) -> Rect
+fn whole(b: &Bitmap) -> Rect
+impl<H: Host> Boxes<'_, H>
+struct Boxes<'a, H: Host>
+struct Scene<'a>
+trait Host
+type Mosaics = HashMap<(usize, u32, u32), (Arc<Bitmap>, Arc<Bitmap>)>
+use border_image::outsets
+use boxes::{content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box}
+use clip::{Cover, Cut, within}

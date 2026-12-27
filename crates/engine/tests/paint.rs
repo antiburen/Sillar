@@ -279,7 +279,7 @@ fn an_opaque_mask_is_a_clip_without_a_layer() {
     };
     t.load(&page("radial-gradient(white,black)"));
     let list = t.paint();
-    assert!(!list.items.iter().any(|i| matches!(i, rsm_gfx::Item::PushLayer { .. })), "sin capa: {:?}", list.items);
+    assert!(!list.items.iter().any(|i| matches!(i, sillar_gfx::Item::PushLayer { .. })), "sin capa: {:?}", list.items);
     let p = raster(&list, 60, 40);
     let on = |x, y| pixel(&p, 60, x, y).0 > 200;
     assert!(on(20, 20) && on(26, 20), "dentro de la caja se ve");
@@ -287,7 +287,7 @@ fn an_opaque_mask_is_a_clip_without_a_layer() {
     // Con transparencia sigue siendo una mascara de verdad.
     t.load(&page("linear-gradient(to right,transparent 50%,#000 50%)"));
     let list = t.paint();
-    assert!(list.items.iter().any(|i| matches!(i, rsm_gfx::Item::PushLayer { .. })));
+    assert!(list.items.iter().any(|i| matches!(i, sillar_gfx::Item::PushLayer { .. })));
     let p = raster(&list, 60, 40);
     assert!(pixel(&p, 60, 14, 20).0 < 50 && pixel(&p, 60, 26, 20).0 > 200);
 }
@@ -303,7 +303,7 @@ fn isolation_only_groups_when_something_blends_inside() {
              b{{display:block;position:relative;width:20px;height:20px;background:white;mix-blend-mode:{blend}}}</style><div><b></b></div>"
         )
     };
-    let layers = |l: &rsm_gfx::DisplayList| l.items.iter().filter(|i| matches!(i, rsm_gfx::Item::PushLayer { .. })).count();
+    let layers = |l: &sillar_gfx::DisplayList| l.items.iter().filter(|i| matches!(i, sillar_gfx::Item::PushLayer { .. })).count();
     t.load(&page("normal"));
     assert_eq!(layers(&t.paint()), 0);
     t.load(&page("difference"));

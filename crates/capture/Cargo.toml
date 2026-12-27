@@ -1,5 +1,5 @@
 [package]
-name = "rsm-capture"
+name = "sillar-capture"
 description = "Camara y microfono del lado del navegador: proveedor de dispositivos, identificadores y que ve cada documento"
 version.workspace = true
 edition.workspace = true
@@ -7,18 +7,18 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-media.workspace = true
-rsm-protocol.workspace = true
-rsm-sys.workspace = true
-rsm-sys-capture.workspace = true
+sillar-media.workspace = true
+sillar-protocol.workspace = true
+sillar-sys.workspace = true
+sillar-sys-capture.workspace = true
 
 [features]
 # Frenos y plazos para las pruebas de este crate; nunca en el binario.
 pruebas = []
 
 [dev-dependencies]
-rsm-capture = { path = ".", features = ["pruebas"] }
-rsm-captureproc = { workspace = true, features = ["pruebas"] }
+sillar-capture = { path = ".", features = ["pruebas"] }
+sillar-captureproc = { workspace = true, features = ["pruebas"] }
 
 [lints]
 workspace = true

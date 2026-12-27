@@ -3,9 +3,9 @@
 
 mod common;
 use common::*;
-use rsm_engine::compose::{Composer, ScrollOrder};
-use rsm_engine::host::{InputEvent, Modifiers, MouseButton};
-use rsm_gfx::{Part, RenderOptions, Renderer};
+use sillar_engine::compose::{Composer, ScrollOrder};
+use sillar_engine::host::{InputEvent, Modifiers, MouseButton};
+use sillar_gfx::{Part, RenderOptions, Renderer};
 use std::time::{Duration, Instant};
 
 struct Screen {
@@ -39,7 +39,7 @@ impl Screen {
         let Some(n) = self.c.compose() else { return };
         let stride = W as usize * 4;
         if let Some((dx, dy, a)) = n.scroll {
-            rsm_gfx::scroll(&mut self.px, W, H, stride, a, dx, dy);
+            sillar_gfx::scroll(&mut self.px, W, H, stride, a, dx, dy);
         }
         self.area = n.damage.iter().map(|r| i64::from(r.w) * i64::from(r.h)).sum();
         self.r.render_part(&n.frame.list, Part { origin: n.origin, moves: &n.moves, skip: &n.skip }, &mut self.px, W, H, stride, &n.damage);
@@ -66,7 +66,7 @@ fn compare(html: &str, s: &Screen, what: &str) {
     if let Some(dir) = std::env::var("COMPOSE_DUMP").ok().filter(|_| !bad.is_empty()) {
         for (n, p) in [("compuesto", &s.px), ("esperado", &want)] {
             let rgba: Vec<u8> = p.chunks(4).flat_map(|c| [c[2], c[1], c[0], 255]).collect();
-            std::fs::write(format!("{dir}/{n}.png"), rsm_image::encode_png(W, H, &rgba, rsm_image::PixelFormat::Straight).unwrap()).unwrap();
+            std::fs::write(format!("{dir}/{n}.png"), sillar_image::encode_png(W, H, &rgba, sillar_image::PixelFormat::Straight).unwrap()).unwrap();
         }
     }
     assert!(bad.is_empty(), "{what} en y={y}: {} pixeles distintos, p. ej. {at:?}", bad.len());
@@ -205,7 +205,7 @@ fn a_notch_handled_by_the_page_adds_to_the_running_scroll() {
     assert!(s.c.wheel(400, 100, (0.0, 100.0), true, now));
     for _ in 0..2 {
         assert!(!s.c.wheel(400, 500, (0.0, 100.0), true, now));
-        t.input(rsm_engine::host::InputEvent::Wheel { x: 400, y: 500, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() });
+        t.input(sillar_engine::host::InputEvent::Wheel { x: 400, y: 500, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() });
     }
     s.commit(&mut t);
     s.c.animate(now + Duration::from_secs(3));
@@ -245,8 +245,8 @@ fn hidden_viewport_is_not_scrolled_by_the_user() {
     let mut s = Screen::new();
     s.commit(&mut t);
     assert!(!s.c.wheel(400, 300, (0.0, 50.0), false, Instant::now()), "le toca a la pagina");
-    t.input(rsm_engine::host::InputEvent::Wheel { x: 400, y: 300, dx: 0.0, dy: -3.0, precise: true, mods: Default::default() });
-    t.key(rsm_engine::host::Key::PageDown);
+    t.input(sillar_engine::host::InputEvent::Wheel { x: 400, y: 300, dx: 0.0, dy: -3.0, precise: true, mods: Default::default() });
+    t.key(sillar_engine::host::Key::PageDown);
     t.tick(400);
     assert_eq!(t.js("scrollY"), "0");
     assert_eq!(t.js("scrollTo(0, 300); scrollY"), "300");
@@ -261,7 +261,7 @@ fn wheel_on_a_snapping_document_goes_to_the_page() {
     let mut s = Screen::new();
     s.commit(&mut t);
     assert!(!s.c.wheel(400, 300, (0.0, 50.0), false, Instant::now()), "le toca a la pagina");
-    t.input(rsm_engine::host::InputEvent::Wheel { x: 400, y: 300, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() });
+    t.input(sillar_engine::host::InputEvent::Wheel { x: 400, y: 300, dx: 0.0, dy: -1.0, precise: false, mods: Default::default() });
     // El desplazamiento lo anima el compositor a la orden de la pagina.
     s.commit(&mut t);
     s.c.animate(Instant::now() + Duration::from_secs(3));

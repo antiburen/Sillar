@@ -20,8 +20,8 @@ use crate::hello::{self, EXT_ALPN, EXT_COOKIE, EXT_KEY_SHARE, EXT_SUPPORTED_VERS
 use crate::record::{self, Deframer, MAX_PLAINTEXT, Protection, RawRecord};
 use crate::schedule::{self, CipherSuite, HandshakeSecrets, Secret, Transcript};
 use crate::verify::{CertVerifier, VerifiedChain};
-use rsm_crypto::prim::{self, AeadAlg, EcCurve, EcdhKey, HashKind, PublicKey, SigAlg, X25519Key};
-use rsm_crypto::x509::Certificate;
+use sillar_crypto::prim::{self, AeadAlg, EcCurve, EcdhKey, HashKind, PublicKey, SigAlg, X25519Key};
+use sillar_crypto::x509::Certificate;
 
 /// Mayor mensaje de handshake (un Certificate con una cadena larga cabe de sobra).
 pub const MAX_MESSAGE: usize = 128 * 1024;
@@ -111,7 +111,7 @@ impl Share {
                 let mut s = k.agree(peer.try_into().ok()?)?;
                 let v = s.to_vec();
                 // La copia temporal en la pila tampoco se deja.
-                rsm_crypto::wipe(&mut s);
+                sillar_crypto::wipe(&mut s);
                 Some(Secret(v))
             }
             Share::Ec(k) => k.agree(peer).map(Secret),

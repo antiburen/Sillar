@@ -7,7 +7,7 @@
 
 use super::typed::MAX_BUFFER;
 use crate::builtins::*;
-use rsm_shmem::LinearBytes;
+use sillar_shmem::LinearBytes;
 
 impl Runtime {
     pub(crate) fn new_buffer(&mut self, len: usize, proto: Value) -> Res<ObjId> {

@@ -10,13 +10,13 @@
 //! marca del trozo del que salio, que aqui es su numero.
 
 use crate::media::Shm;
-use rsm_media::fmp4;
-use rsm_media::shared::SharedBytes;
-use rsm_protocol::gpu::VIDEO_CODEC_H264;
-use rsm_protocol::media::{FromMedia, MAX_CODEC_SLOTS, MAX_CODECS, MIN_CODEC_SLOTS, ToMedia, codec_slot_len};
-use rsm_sys::ipc::{Channel, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::media::{ColorMatrix, Packet, PixelLayout, VideoDecoder, VideoFrame};
-use rsm_sys::wait;
+use sillar_media::fmp4;
+use sillar_media::shared::SharedBytes;
+use sillar_protocol::gpu::VIDEO_CODEC_H264;
+use sillar_protocol::media::{FromMedia, MAX_CODEC_SLOTS, MAX_CODECS, MIN_CODEC_SLOTS, ToMedia, codec_slot_len};
+use sillar_sys::ipc::{Channel, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::media::{ColorMatrix, Packet, PixelLayout, VideoDecoder, VideoFrame};
+use sillar_sys::wait;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
@@ -194,7 +194,7 @@ impl Codecs {
         let watched = Watched { decoder, pulse: Arc::downgrade(&pulse), step: 0, seconds: 0 };
         self.watch.0.lock().unwrap_or_else(|p| p.into_inner()).push(watched);
         let (chan, idle, create) = (self.chan.clone(), self.idle, self.create);
-        let spawned = std::thread::Builder::new().name("rsm-codec".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-codec".into()).spawn(move || {
             let created = create(decoder, chan.clone(), size, &config);
             pulse.store(0, Ordering::Relaxed);
             match created {

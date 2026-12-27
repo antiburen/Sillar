@@ -11,14 +11,14 @@ use super::mse::Store;
 use super::opus::{ADec, SoftFlac};
 use super::remote::{self, GpuFrame, Pulled, Remote};
 use crate::soft::{SoftFrame, SoftVideo};
-use rsm_media::audio::to_stereo;
-use rsm_media::shared::{Control, FrameLayout, FrameWriter, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingWriter, SharedBytes};
-use rsm_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
-use rsm_protocol::media::FromMedia;
-use rsm_protocol::{MAX_MEDIA_TICKS, MAX_VIDEO_SIDE};
-use rsm_sys::ipc::Channel;
-use rsm_sys::media::{ColorMatrix, Container, Demuxed, Demuxer, Packet, PixelLayout, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFrame};
-use rsm_sys::wait;
+use sillar_media::audio::to_stereo;
+use sillar_media::shared::{Control, FrameLayout, FrameWriter, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingWriter, SharedBytes};
+use sillar_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
+use sillar_protocol::media::FromMedia;
+use sillar_protocol::{MAX_MEDIA_TICKS, MAX_VIDEO_SIDE};
+use sillar_sys::ipc::Channel;
+use sillar_sys::media::{ColorMatrix, Container, Demuxed, Demuxer, Packet, PixelLayout, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFrame};
+use sillar_sys::wait;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -26,7 +26,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 /// Fotogramas decodificados por delante del reloj.
-pub(super) const VIDEO_AHEAD: usize = rsm_protocol::gpu::VIDEO_AHEAD;
+pub(super) const VIDEO_AHEAD: usize = sillar_protocol::gpu::VIDEO_AHEAD;
 /// Espera cuando un decodificador no admite mas entrada y aun no tiene salida: sus hilos estan
 /// trabajando, y volver a preguntar sin parar les quita la CPU que necesitan.
 const DECODER_WAIT: Duration = Duration::from_millis(2);
@@ -135,10 +135,10 @@ impl Source {
     fn gpu_config(&self, i: u32) -> Option<(u8, u32, u32, Vec<u8>)> {
         match self {
             Source::File(d) => match d.video_config(i).ok()? {
-                (rsm_sys::media::Codec::H264, w, h, seq) => Some((VIDEO_CODEC_H264, w, h, seq)),
-                (rsm_sys::media::Codec::Hevc, w, h, seq) => Some((VIDEO_CODEC_HEVC, w, h, seq)),
+                (sillar_sys::media::Codec::H264, w, h, seq) => Some((VIDEO_CODEC_H264, w, h, seq)),
+                (sillar_sys::media::Codec::Hevc, w, h, seq) => Some((VIDEO_CODEC_HEVC, w, h, seq)),
                 // VP9 no necesita cabeceras aparte: van en cada fotograma clave.
-                (rsm_sys::media::Codec::Vp9, w, h, _) => Some((VIDEO_CODEC_VP9, w, h, Vec::new())),
+                (sillar_sys::media::Codec::Vp9, w, h, _) => Some((VIDEO_CODEC_VP9, w, h, Vec::new())),
                 _ => None,
             },
             Source::Mse(s) => s
@@ -162,13 +162,13 @@ impl Source {
     /// Decodificador en este proceso: VP8 y VP9 con los propios (hasta 1080p; el del sistema es
     /// una extension que este proceso no siempre puede cargar); lo demas con el del sistema.
     fn local_video(&self, i: u32) -> io::Result<VDec> {
-        use rsm_sys::media::Codec;
+        use sillar_sys::media::Codec;
         let own = match self {
             Source::Mse(s) => s.vp8_config(i).map(|d| (Codec::Vp8, d)).or_else(|| s.vp9_config(i).map(|d| (Codec::Vp9, d))),
             Source::File(d) => {
                 let stream = d.streams().iter().find(|s| s.index == i && matches!(s.codec, Codec::Vp8 | Codec::Vp9));
                 // Uno de un archivo mayor de lo que se decodifica por software, con el del sistema.
-                stream.filter(|s| rsm_media::vp9::software_ok(s.width, s.height)).map(|s| (s.codec, (s.width, s.height)))
+                stream.filter(|s| sillar_media::vp9::software_ok(s.width, s.height)).map(|s| (s.codec, (s.width, s.height)))
             }
         };
         match own {
@@ -180,7 +180,7 @@ impl Source {
         match self {
             Source::File(d) => d.audio_decoder(i).map(ADec::System).or_else(|e| {
                 // FLAC dentro de MP4: Windows lo demultiplexa pero no lo decodifica.
-                let flac = d.streams().iter().find(|s| s.index == i && s.codec == rsm_sys::media::Codec::Flac);
+                let flac = d.streams().iter().find(|s| s.index == i && s.codec == sillar_sys::media::Codec::Flac);
                 flac.map_or(Err(e), |s| SoftFlac::headerless(s.sample_rate, s.channels).map(|d| ADec::Flac(Box::new(d))))
             }),
             Source::Mse(s) => s.audio_decoder(i),
@@ -318,7 +318,7 @@ impl Ready {
     /// El tamano natural (con la proporcion de sus pixeles).
     fn natural(&self) -> (u32, u32) {
         let (w, h) = self.size();
-        rsm_media::natural_size(w, h, self.par)
+        sillar_media::natural_size(w, h, self.par)
     }
     fn gpu_id(&self) -> Option<u32> {
         match &self.frame {
@@ -523,7 +523,7 @@ impl Player {
         let (w, h) = match &video {
             Some(v) => {
                 let (w, h) = v.dec.size().ok_or_else(|| decode_error(io::Error::other("video sin formato")))?;
-                rsm_media::natural_size(w, h, v.par)
+                sillar_media::natural_size(w, h, v.par)
             }
             None => (0, 0),
         };
@@ -608,7 +608,7 @@ impl Player {
         if !self.o.control.running() {
             return most;
         }
-        let next = self.video.as_ref().and_then(|v| v.ready.front()).map(|f| f.time - self.o.control.clock_at(rsm_sys::time::monotonic()));
+        let next = self.video.as_ref().and_then(|v| v.ready.front()).map(|f| f.time - self.o.control.clock_at(sillar_sys::time::monotonic()));
         let ms = next.map_or(40, |t| (t / (TICKS_PER_SECOND / 1000)).clamp(1, 40));
         // Tambien entonces cada fotograma sale a su hora.
         Duration::from_millis(ms as u64).min(most)
@@ -739,7 +739,7 @@ impl Player {
 
     /// Publica el fotograma que toca y descarta los que ya pasaron.
     fn present(&mut self) {
-        let clock = self.o.control.clock_at(rsm_sys::time::monotonic());
+        let clock = self.o.control.clock_at(sillar_sys::time::monotonic());
         let Some(v) = &mut self.video else { return };
         if !self.visible && !self.preview {
             // Nadie mira: ni se copian (ni se muestran los que estan en la GPU, que se sueltan).
@@ -1342,7 +1342,7 @@ fn open_video(
             open_hardware_only(player, chan, shared, VIDEO_CODEC_HEVC, w, h, &config, control).map(VDec::Gpu)
         }
         // VP9 mayor de lo que se decodifica por software: como HEVC, solo en la GPU.
-        (Some(shared), Some((VIDEO_CODEC_VP9, w, h, config))) if !rsm_media::vp9::software_ok(w, h) => {
+        (Some(shared), Some((VIDEO_CODEC_VP9, w, h, config))) if !sillar_media::vp9::software_ok(w, h) => {
             open_hardware_only(player, chan, shared, VIDEO_CODEC_VP9, w, h, &config, control).map(VDec::Gpu)
         }
         (Some(shared), Some((codec, w, h, config))) if ready => {
@@ -1536,7 +1536,7 @@ fn publish(w: &mut FrameWriter<Shm>, control: &Control<Arc<Shm>>, f: &VideoFrame
                     let (a, b) = (base + row * half + cx / 2, base + plane + row * half + cx / 2);
                     if let (Some(a), Some(b)) = (d.get(a..a + pairs), d.get(b..b + pairs)) {
                         let (u, v) = if fmt.layout == PixelLayout::I420 { (a, b) } else { (b, a) };
-                        rsm_media::yuv::interleave(u, v, &mut line);
+                        sillar_media::yuv::interleave(u, v, &mut line);
                         put(&line);
                     }
                 }

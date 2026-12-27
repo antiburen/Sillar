@@ -1,7 +1,7 @@
 //! Codificador PNG (8 bits, RGB o RGBA segun haya transparencia) para capturas.
 
 use crate::Error;
-use rsm_codec::{adler32, crc32, deflate};
+use sillar_codec::{adler32, crc32, deflate};
 
 /// Disposicion del alfa en el buffer de entrada del codificador.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

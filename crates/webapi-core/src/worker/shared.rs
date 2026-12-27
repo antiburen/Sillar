@@ -104,7 +104,7 @@ pub(super) fn error(cx: &Cx, id: u32, why: &str) {
 }
 
 /// En el hilo: otro documento se conecta por el puerto `id` (su par, `peer`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fire_connect(cx: &Cx, rt: &mut Runtime, id: u64, peer: u64) -> Res<()> {
     let port = new_port(cx, rt, id, peer)?;
     let data = sv(rt, "")?;

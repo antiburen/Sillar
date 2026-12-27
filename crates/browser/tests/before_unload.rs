@@ -5,8 +5,8 @@
 //! hubo (`salidas`). Todo se espera por llegada (titulos, dialogos), no por plazos.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -15,21 +15,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -179,7 +179,7 @@ fn run(name: &str, script: &str) -> Vec<String> {
 
 /// Como [`run`], con las lineas de `file`.
 fn run_with(name: &str, script: &str, file: &str) -> Vec<String> {
-    let dir: PathBuf = std::env::temp_dir().join(format!("rsmium-salida-{name}-{}", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!("sillar-salida-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -190,10 +190,10 @@ fn run_with(name: &str, script: &str, file: &str) -> Vec<String> {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let out = std::fs::read_to_string(dir.join(file)).unwrap_or_default().lines().map(str::to_string).collect();
     let _ = std::fs::remove_dir_all(&dir);
     out

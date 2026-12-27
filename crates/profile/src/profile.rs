@@ -1,9 +1,9 @@
 //! Perfil en disco: ajustes, historial, marcadores, sesion, descargas y `localStorage`.
 //!
-//! Cada archivo: firma `RSMP`, version `u16`, indicador de cifrado y contenido codificado con
-//! `rsm_protocol::wire` (decodificacion validada: el disco tambien puede estar danado).
+//! Cada archivo: firma `SILP`, version `u16`, indicador de cifrado y contenido codificado con
+//! `sillar_protocol::wire` (decodificacion validada: el disco tambien puede estar danado).
 //! Todo salvo los ajustes va cifrado con DPAPI. La escritura es atomica, y si otro programa no deja
-//! sustituir un archivo lo nuevo queda al lado (`rsm_sys::replace`). En incognito no hay perfil en
+//! sustituir un archivo lo nuevo queda al lado (`sillar_sys::replace`). En incognito no hay perfil en
 //! disco: nada de esto se escribe.
 
 mod before_asked;
@@ -14,13 +14,13 @@ pub use reread::{Recovered, ResetSites};
 pub use settings_file::saved_settings;
 
 use crate::storage::LocalStorage;
-use rsm_protocol::wire::{DecodeError, Reader, Wire, Writer};
-use rsm_protocol::{Bytes, FormState, wire_struct};
-use rsm_sys::replace::{Bad, Stored};
+use sillar_protocol::wire::{DecodeError, Reader, Wire, Writer};
+use sillar_protocol::{Bytes, FormState, wire_struct};
+use sillar_sys::replace::{Bad, Stored};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 4] = b"RSMP";
+const MAGIC: &[u8; 4] = b"SILP";
 const VERSION: u16 = 1;
 /// Entradas maximas del historial.
 pub const MAX_HISTORY: usize = 50_000;
@@ -44,7 +44,7 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
     match entropy {
         Some(e) => {
             out.push(1);
-            let enc = rsm_sys::crypto::protect(payload, e).map_err(|e| std::io::Error::other(format!("DPAPI {:#x}", e.0)))?;
+            let enc = sillar_sys::crypto::protect(payload, e).map_err(|e| std::io::Error::other(format!("DPAPI {:#x}", e.0)))?;
             out.extend_from_slice(&enc);
         }
         None => {
@@ -52,14 +52,14 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
             out.extend_from_slice(payload);
         }
     }
-    rsm_sys::replace::write(path, &out)
+    sillar_sys::replace::write(path, &out)
 }
 
 /// Escribe un archivo cifrado o, sin nada que guardar, lo borra; si el disco queda asi.
 fn put_file(path: &Path, entropy: &[u8], data: Option<Vec<u8>>) -> bool {
     match data {
         Some(data) => save_file(path, Some(entropy), &data).is_ok(),
-        None => rsm_sys::replace::remove(path).is_ok(),
+        None => sillar_sys::replace::remove(path).is_ok(),
     }
 }
 
@@ -71,12 +71,12 @@ pub fn load_file(path: &Path, entropy: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// Lo que hay en un archivo del perfil. Danado: tambien el de otra version.
 pub fn read_file(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
-    rsm_sys::replace::load(path, MAX_FILE, |data| open_file(data, entropy))
+    sillar_sys::replace::load(path, MAX_FILE, |data| open_file(data, entropy))
 }
 
 /// Como [`read_file`] sin esperar a quien lo tenga tomado: para los reintentos.
 pub fn read_file_now(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
-    rsm_sys::replace::load_now(path, MAX_FILE, |data| open_file(data, entropy))
+    sillar_sys::replace::load_now(path, MAX_FILE, |data| open_file(data, entropy))
 }
 
 /// El contenido de un archivo del perfil ya leido.
@@ -85,7 +85,7 @@ fn open_file(data: &[u8], entropy: Option<&[u8]>) -> Result<Vec<u8>, Bad> {
         return Err(Bad::Damaged);
     }
     match (data[6], entropy) {
-        (1, Some(e)) => rsm_sys::crypto::unprotect(&data[7..], e).map_err(|_| Bad::Unread),
+        (1, Some(e)) => sillar_sys::crypto::unprotect(&data[7..], e).map_err(|_| Bad::Unread),
         (0, None) => Ok(data[7..].to_vec()),
         _ => Err(Bad::Damaged),
     }
@@ -115,7 +115,7 @@ fn read_back(data: &[u8]) -> Option<(Vec<SessionBack>, Vec<SessionFrames>)> {
 
 /// Listas de mas de `MAX_LIST` elementos se guardan por trozos.
 fn encode_chunks<T: Wire + Clone>(items: &[T]) -> Vec<u8> {
-    let chunks: Vec<Vec<T>> = items.chunks(rsm_protocol::wire::MAX_LIST).map(|c| c.to_vec()).collect();
+    let chunks: Vec<Vec<T>> = items.chunks(sillar_protocol::wire::MAX_LIST).map(|c| c.to_vec()).collect();
     let mut w = Writer::new();
     w.u32(chunks.len() as u32);
     for c in &chunks {
@@ -134,7 +134,7 @@ fn decode_chunks<T: Wire>(data: &[u8], max: usize) -> Option<Vec<T>> {
     let mut r = Reader::new(data);
     let n = r.u32().ok()? as usize;
     let mut out = Vec::new();
-    for _ in 0..n.min(max / rsm_protocol::wire::MAX_LIST + 1) {
+    for _ in 0..n.min(max / sillar_protocol::wire::MAX_LIST + 1) {
         let mut v = Vec::<T>::get(&mut r).ok()?;
         out.append(&mut v);
         if out.len() > max {
@@ -211,7 +211,7 @@ impl Settings {
     /// Nombre y plantilla del motor de busqueda activo.
     pub fn engine(&self) -> (String, String) {
         if self.search_engine == u8::MAX && self.custom_search.contains("%s") && self.custom_search.starts_with("https://") {
-            let host = rsm_url::Url::parse(&self.custom_search.replace("%s", "x")).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+            let host = sillar_url::Url::parse(&self.custom_search.replace("%s", "x")).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
             return (host, self.custom_search.clone());
         }
         let (n, t) = SEARCH_ENGINES.get(self.search_engine as usize).copied().unwrap_or(SEARCH_ENGINES[0]);
@@ -221,7 +221,7 @@ impl Settings {
     /// URL de busqueda para `query`.
     pub fn search_url(&self, query: &str) -> String {
         let mut q = String::new();
-        rsm_url::form_urlencoded::byte_serialize(query, &mut q);
+        sillar_url::form_urlencoded::byte_serialize(query, &mut q);
         self.engine().1.replace("%s", &q)
     }
 
@@ -364,7 +364,7 @@ impl History {
         let mut v: Vec<&HistoryEntry> = self.entries.iter().filter(|e| e.url.starts_with("http")).collect();
         v.sort_by(|a, b| (b.visits + b.typed * 2).cmp(&(a.visits + a.typed * 2)).then(b.last_visit.cmp(&a.last_visit)));
         let mut seen = std::collections::HashSet::new();
-        v.retain(|e| seen.insert(rsm_url::Url::parse(&e.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()));
+        v.retain(|e| seen.insert(sillar_url::Url::parse(&e.url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()));
         v.truncate(n);
         v
     }
@@ -591,19 +591,19 @@ const SESSION_FORMS_FORMAT: u16 = 3;
 /// Si existe, no se guarda (ver [`Profile::keep_form_text`]).
 const F_NO_FORM_TEXT: &str = "sin-formularios";
 pub const F_STORAGE: &str = "almacenamiento.bin";
-const E_HISTORY: &[u8] = b"rsmium-historial-v1";
-const E_BOOKMARKS: &[u8] = b"rsmium-marcadores-v1";
-const E_SESSION: &[u8] = b"rsmium-sesion-v1";
-const E_DOWNLOADS: &[u8] = b"rsmium-descargas-v1";
-const E_SESSION_STORAGE: &[u8] = b"rsmium-sesion-almacen-v1";
-const E_SESSION_BACK: &[u8] = b"rsmium-sesion-historial-v1";
-const E_SESSION_SCROLL: &[u8] = b"rsmium-sesion-desplazamiento-v1";
-const E_SESSION_FORMS: &[u8] = b"rsmium-sesion-formularios-v1";
-pub const E_STORAGE: &[u8] = b"rsmium-almacenamiento-v1";
+const E_HISTORY: &[u8] = b"sillar-historial-v1";
+const E_BOOKMARKS: &[u8] = b"sillar-marcadores-v1";
+const E_SESSION: &[u8] = b"sillar-sesion-v1";
+const E_DOWNLOADS: &[u8] = b"sillar-descargas-v1";
+const E_SESSION_STORAGE: &[u8] = b"sillar-sesion-almacen-v1";
+const E_SESSION_BACK: &[u8] = b"sillar-sesion-historial-v1";
+const E_SESSION_SCROLL: &[u8] = b"sillar-sesion-desplazamiento-v1";
+const E_SESSION_FORMS: &[u8] = b"sillar-sesion-formularios-v1";
+pub const E_STORAGE: &[u8] = b"sillar-almacenamiento-v1";
 
-/// Carpeta de perfil por defecto: `<datos locales>\RSmium\Perfil`.
+/// Carpeta de perfil por defecto: `<datos locales>\Sillar\Perfil`.
 pub fn default_dir() -> Option<PathBuf> {
-    rsm_sys::system::local_data_dir().ok().map(|d| d.join("RSmium").join("Perfil"))
+    sillar_sys::system::local_data_dir().ok().map(|d| d.join("Sillar").join("Perfil"))
 }
 
 impl Profile {
@@ -646,9 +646,9 @@ impl Profile {
         p.read_all_beside();
         let saved = p.read_pending();
         p.join_saved(saved);
-        p.session_back_file = rsm_sys::replace::exists(&dir.join(F_SESSION_BACK));
-        p.session_storage_file = rsm_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
-        p.session_forms_file = rsm_sys::replace::exists(&dir.join(F_SESSION_FORMS));
+        p.session_back_file = sillar_sys::replace::exists(&dir.join(F_SESSION_BACK));
+        p.session_storage_file = sillar_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
+        p.session_forms_file = sillar_sys::replace::exists(&dir.join(F_SESSION_FORMS));
         p.keep_form_text = !dir.join(F_NO_FORM_TEXT).exists();
         p
     }
@@ -682,7 +682,7 @@ impl Profile {
             self.dirty_bookmarks = !self.put(F_BOOKMARKS, E_BOOKMARKS, reread::BOOKMARKS, self.unread.bookmarks.is_some(), Some(data));
         }
         if self.dirty_downloads {
-            let start = self.downloads.len().saturating_sub(MAX_DOWNLOAD_RECORDS.min(rsm_protocol::wire::MAX_LIST));
+            let start = self.downloads.len().saturating_sub(MAX_DOWNLOAD_RECORDS.min(sillar_protocol::wire::MAX_LIST));
             let data = encode(&self.downloads[start..].to_vec());
             self.dirty_downloads = !self.put(F_DOWNLOADS, E_DOWNLOADS, reread::DOWNLOADS, self.unread.downloads.is_some(), Some(data));
         }
@@ -707,7 +707,7 @@ impl Profile {
         let mut windows = windows;
         windows.truncate(64);
         for w in &mut windows {
-            w.tabs.truncate(rsm_protocol::wire::MAX_LIST);
+            w.tabs.truncate(sillar_protocol::wire::MAX_LIST);
         }
         self.session_unsaved = !self.put(F_SESSION, E_SESSION, reread::SESSION, self.unread.session.is_some(), Some(encode(&windows)));
         self.session = windows;
@@ -746,10 +746,10 @@ impl Profile {
         let written = self.put(F_SESSION_BACK, E_SESSION_BACK, reread::BACK.into(), keeps, data);
         if written {
             let scroll = dir.join(F_SESSION_SCROLL);
-            let scroll = if self.keeps_tabs_file(reread::SCROLL) { rsm_sys::replace::beside(&scroll) } else { scroll };
-            let _ = rsm_sys::replace::remove(&scroll);
+            let scroll = if self.keeps_tabs_file(reread::SCROLL) { sillar_sys::replace::beside(&scroll) } else { scroll };
+            let _ = sillar_sys::replace::remove(&scroll);
             // Lo de antes sin leer sigue ahi aunque lo de ahora este vacio.
-            self.session_back_file = !back.is_empty() || keeps && rsm_sys::replace::exists(&dir.join(F_SESSION_BACK));
+            self.session_back_file = !back.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_BACK));
         }
         written
     }
@@ -778,7 +778,7 @@ impl Profile {
             if !keeps && let Some(notes) = self.unread.forms.take() {
                 notes.done();
             }
-            self.session_forms_file = !forms.is_empty() || keeps && rsm_sys::replace::exists(&dir.join(F_SESSION_FORMS));
+            self.session_forms_file = !forms.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_FORMS));
         }
         written
     }
@@ -825,7 +825,7 @@ impl Profile {
         let keeps = self.keeps_tabs_file(reread::AREAS);
         let written = self.put(F_SESSION_STORAGE, E_SESSION_STORAGE, reread::AREAS.into(), keeps, data);
         if written {
-            self.session_storage_file = !areas.is_empty() || keeps && rsm_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
+            self.session_storage_file = !areas.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
         }
         written
     }
@@ -889,7 +889,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-perfil-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-perfil-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -922,10 +922,10 @@ mod tests {
         assert_eq!(q.bookmarks.len(), 1);
         assert!(q.session[0].tabs[0].pinned);
         // Archivo danado: vale su copia; danadas las dos, se ignoran.
-        std::fs::write(d.join(F_SETTINGS), b"RSMP\x01\x00\x00\xFF\xFF").unwrap();
+        std::fs::write(d.join(F_SETTINGS), b"SILP\x01\x00\x00\xFF\xFF").unwrap();
         assert_eq!(Profile::open(&d).settings.search_engine, 2);
         for f in [F_SETTINGS, settings_file::F_SETTINGS_COPY] {
-            std::fs::write(d.join(f), b"RSMP\x01\x00\x00\xFF\xFF").unwrap();
+            std::fs::write(d.join(f), b"SILP\x01\x00\x00\xFF\xFF").unwrap();
         }
         assert_eq!(Profile::open(&d).settings.search_engine, 0);
         let _ = std::fs::remove_dir_all(&d);
@@ -1036,7 +1036,7 @@ mod held_tests {
     }
 
     fn folder(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-profile-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-profile-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -1065,7 +1065,7 @@ mod held_tests {
         let d = folder("pendiente");
         let p = Profile::open(&d);
         let storage = LocalStorage::new();
-        storage.apply("p", "o", &rsm_protocol::StorageOp::Set { key: "k".into(), value: "v".into() });
+        storage.apply("p", "o", &sillar_protocol::StorageOp::Set { key: "k".into(), value: "v".into() });
         let blocked = [d.join(F_STORAGE), d.join(format!("{F_STORAGE}.nuevo"))];
         for b in &blocked {
             std::fs::create_dir_all(b.join("ocupado")).unwrap();
@@ -1103,7 +1103,7 @@ mod held_tests {
     fn los_formularios_borrados_no_vuelven_con_el_archivo_tomado() {
         let d = folder("formularios");
         let mut p = Profile::open(&d);
-        let state = rsm_protocol::FormState { url: "https://a.example/".into(), controls: Vec::new() };
+        let state = sillar_protocol::FormState { url: "https://a.example/".into(), controls: Vec::new() };
         let form = SessionForm { window: 0, tab: 0, tab_url: "https://a.example/".into(), key: "k".into(), frame: Vec::new(), form: state };
         assert!(p.save_session_forms(&[form]));
         let held = hold(&d.join(F_SESSION_FORMS));

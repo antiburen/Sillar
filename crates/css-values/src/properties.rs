@@ -121,7 +121,7 @@ macro_rules! properties {
             }
 
             /// Para una propiedad logica, la fisica de referencia de su familia y su papel.
-            #[doc(hidden)] // interno de rsm-css
+            #[doc(hidden)] // interno de sillar-css
             pub fn logical(self) -> Option<(LonghandId, Logical)> {
                 match self {
                     $( Self::$lfield => Some((Self::$base, $kind)), )*
@@ -132,7 +132,7 @@ macro_rules! properties {
 
         /// Lee el valor de una propiedad. Las logicas producen el valor de su fisica de
         /// referencia.
-        #[doc(hidden)] // interno de rsm-css
+        #[doc(hidden)] // interno de sillar-css
         pub fn parse_value(id: LonghandId, p: &mut Parser, cx: &Ctx) -> Option<PropertyValue> {
             let id = id.logical().map_or(id, |l| l.0);
             match id {
@@ -189,7 +189,7 @@ macro_rules! properties {
             }
 
             /// Estilo que hereda de `parent`: grupos heredados compartidos, el resto inicial.
-            #[doc(hidden)] // interno de rsm-css
+            #[doc(hidden)] // interno de sillar-css
             pub fn inheriting(parent: &Self, initial: &Self) -> Self {
                 Self {
                     $( $gfield: if $inherited { parent.$gfield.clone() } else { initial.$gfield.clone() }, )*
@@ -220,7 +220,7 @@ macro_rules! properties {
                 }
             }
 
-            #[doc(hidden)] // interno de rsm-css
+            #[doc(hidden)] // interno de sillar-css
             pub fn copy_from(&mut self, id: LonghandId, src: &Self) {
                 match id {
                     $( $( LonghandId::$field => {
@@ -245,7 +245,7 @@ macro_rules! properties {
 
             /// Sustituye los grupos propios que sean iguales a los de `other` por los suyos,
             /// para que el contenido repetido se guarde una sola vez.
-            #[doc(hidden)] // interno de rsm-css
+            #[doc(hidden)] // interno de sillar-css
             pub fn share_groups(&mut self, other: &Self) {
                 $( if !Rc::ptr_eq(&self.$gfield, &other.$gfield)
                     && *self.$gfield == *other.$gfield
@@ -255,7 +255,7 @@ macro_rules! properties {
             }
 
             /// Llama a `f` con la direccion y el tamano de cada grupo, para medir memoria.
-            #[doc(hidden)] // interno de rsm-css
+            #[doc(hidden)] // interno de sillar-css
             pub fn for_each_group(&self, f: &mut dyn FnMut(usize, usize)) {
                 $( f(Rc::as_ptr(&self.$gfield) as usize, std::mem::size_of::<$Group>()); )*
                 f(Rc::as_ptr(&self.custom) as usize, std::mem::size_of::<CustomMap>());
@@ -266,7 +266,7 @@ macro_rules! properties {
 
 /// Papel de una propiedad logica dentro de su familia.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub enum Logical {
     /// 0 inicio de bloque, 1 fin de bloque, 2 inicio en linea, 3 fin en linea.
     Side(u8),
@@ -770,7 +770,7 @@ impl PropertyValue {
     }
 
     /// Mueve el valor a otra propiedad de su misma familia.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn retarget(self, target: LonghandId) -> PropertyValue {
         if self.id() == target { self } else { retarget(self, target) }
     }

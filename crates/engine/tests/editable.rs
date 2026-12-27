@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 const CTRL: Modifiers = Modifiers { ctrl: true, shift: false, alt: false, meta: false };
 const SHIFT: Modifiers = Modifiers { ctrl: false, shift: true, alt: false, meta: false };
@@ -462,7 +462,7 @@ fn el_cursor_se_pinta_y_parpadea() {
     t.tick(16);
     let bars = |t: &mut Test| {
         let list = t.paint();
-        fills(&list, rsm_gfx::Color::BLACK).into_iter().filter(|r| r.w <= 2.0 && r.h > 10.0).map(|r| (r.x as i32, r.y as i32)).collect::<Vec<_>>()
+        fills(&list, sillar_gfx::Color::BLACK).into_iter().filter(|r| r.w <= 2.0 && r.h > 10.0).map(|r| (r.x as i32, r.y as i32)).collect::<Vec<_>>()
     };
     assert_eq!(bars(&mut t), [(0, 20)], "en la linea vacia");
     t.tick(600);

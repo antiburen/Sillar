@@ -1,7 +1,7 @@
 //! `canvas`: lo que el lienzo comparte con el resto del nucleo y con WebGL: las superficies de
 //! pixeles de cada `<canvas>` y `OffscreenCanvas`, su publicacion al integrador, `ImageData`,
 //! `ImageBitmap`, las fuentes de imagen y el paso de todo ello entre hilos. El contexto 2D, sus
-//! interfaces y `createImageBitmap` viven en `rsm-webapi-canvas`, que se engancha por `areas`.
+//! interfaces y `createImageBitmap` viven en `sillar-webapi-canvas`, que se engancha por `areas`.
 //!
 //! - Contaminacion: una superficie o un `ImageBitmap` de otro origen sin CORS no deja leer sus
 //!   pixeles (`SecurityError`).
@@ -16,8 +16,8 @@ use crate::canvas_style::*;
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -33,7 +33,7 @@ pub const MAX_CANVAS_BYTES: usize = 384 << 20;
 pub const MAX_IMAGE_DATA: u64 = 1 << 30;
 
 /// Fotogramas de un `OffscreenCanvas` hacia su `<canvas>` (`transferControlToOffscreen`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Placeholder {
     pub frame: Mutex<Option<Bitmap>>,
     pub fresh: AtomicBool,
@@ -50,7 +50,7 @@ pub struct Surface {
     pub bytes: usize,
     pub budget: Arc<AtomicUsize>,
     /// Sus pixeles en el fondo de los workers, si es de uno.
-    pub charge: rsm_shmem::pool::Charge,
+    pub charge: sillar_shmem::pool::Charge,
     pub placeholder: Option<Arc<Placeholder>>,
     /// Ya no tiene pixeles: se transfirio.
     pub detached: bool,
@@ -111,7 +111,7 @@ impl Surface {
         self.charge = Default::default();
         let need = w as usize * h as usize * 4;
         let fits = w != 0 && h != 0 && w <= MAX_CANVAS_SIDE && h <= MAX_CANVAS_SIDE && self.budget.load(Ordering::SeqCst) + need <= MAX_CANVAS_BYTES;
-        if let Some(charge) = fits.then(|| rsm_shmem::pool::Charge::take(need)).flatten() {
+        if let Some(charge) = fits.then(|| sillar_shmem::pool::Charge::take(need)).flatten() {
             self.charge = charge;
         } else {
             if need > 0 && w <= MAX_CANVAS_SIDE && h <= MAX_CANVAS_SIDE {
@@ -143,11 +143,11 @@ pub fn new_backend(cx: &Cx) -> Option<Box<dyn CanvasBackend>> {
 
 /// Estado de los lienzos de un contexto.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct CanvasState {
     pub budget: RefCell<Option<Arc<AtomicUsize>>>,
     /// Lienzo de cada `<canvas>` con contexto.
-    pub elements: RefCell<rsm_dom::FastMap<NodeId, Rc<RefCell<Surface>>>>,
+    pub elements: RefCell<sillar_dom::FastMap<NodeId, Rc<RefCell<Surface>>>>,
     /// `<canvas>` cuyo contenido dibuja un `OffscreenCanvas`.
     pub placeholders: RefCell<Vec<(NodeId, Arc<Placeholder>)>>,
     /// Superficies con dibujo nuevo que publicar al acabar la tarea.
@@ -188,7 +188,7 @@ fn over_black(frame: Bitmap) -> Bitmap {
 
 /// Publica lo dibujado en esta tarea: los `<canvas>` al integrador y los `OffscreenCanvas`
 /// enlazados a su elemento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn flush(cx: &Cx) {
     let list = std::mem::take(&mut *cx.cv.touched.borrow_mut());
     for w in list {
@@ -217,7 +217,7 @@ pub fn flush(cx: &Cx) {
 }
 
 /// Fotogramas nuevos de `OffscreenCanvas` de otros hilos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn poll_placeholders(cx: &Cx) {
     let list: Vec<(NodeId, Arc<Placeholder>)> = cx.cv.placeholders.borrow().clone();
     for (n, p) in list {
@@ -229,26 +229,26 @@ pub fn poll_placeholders(cx: &Cx) {
 }
 
 /// Algun `OffscreenCanvas` de otro hilo dejo un fotograma.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_fresh_frames(cx: &Cx) -> bool {
     cx.cv.placeholders.borrow().iter().any(|p| p.1.fresh.load(Ordering::SeqCst))
 }
 
 /// El `OffscreenCanvas` `v` dibuja un `<canvas>` (`transferControlToOffscreen`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_placeholder(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     offscreen_of(cx, rt, v).is_ok_and(|s| s.borrow().placeholder.is_some())
 }
 
 /// `<canvas>` que muestra el `OffscreenCanvas` `v`, si esta enlazado a uno de este documento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn placeholder_node(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<NodeId> {
     let p = offscreen_of(cx, rt, v).ok()?.borrow().placeholder.clone()?;
     cx.cv.placeholders.borrow().iter().find(|(_, q)| Arc::ptr_eq(q, &p)).map(|(n, _)| *n)
 }
 
 /// Lleva un fotograma de WebGL del `OffscreenCanvas` `v` a su `<canvas>`. Verdadero si lo tiene.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn to_placeholder(cx: &Cx, rt: &mut Runtime, v: Value, frame: Option<Bitmap>) -> bool {
     let Ok(s) = offscreen_of(cx, rt, v) else { return false };
     let Some(p) = s.borrow().placeholder.clone() else { return false };
@@ -292,7 +292,7 @@ pub fn element_surface(cx: &Cx, n: NodeId) -> Rc<RefCell<Surface>> {
 }
 
 /// Datos de un `OffscreenCanvas`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Offscreen {
     pub surface: Rc<RefCell<Surface>>,
     /// Hay contexto 2D (en la ranura `ctx`).
@@ -300,7 +300,7 @@ pub struct Offscreen {
 }
 
 /// Datos de un `ImageBitmap`: `None` tras `close()` o transferirlo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct BitmapData {
     pub image: Option<Bitmap>,
     pub clean: bool,
@@ -329,7 +329,7 @@ impl Drop for BitmapData {
 
 /// `premultiplyAlpha` de un `ImageBitmap` y sus pixeles sin premultiplicar si los guarda (`None`
 /// si `v` no es un `ImageBitmap`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn bitmap_premul(cx: &Cx, rt: &Runtime, v: Value) -> Option<(Option<bool>, Option<Arc<Vec<u8>>>)> {
     let cx = &*crate::blank::holder(cx, rt, v);
     let d = cx.obj_data(rt, v)?;
@@ -349,7 +349,7 @@ pub enum Source {
 }
 
 /// El principio de los errores de una fuente de imagen: `what` es el metodo o `construct 'X'`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn failed(what: &str) -> String {
     if what.starts_with("construct ") { format!("Failed to {what}: ") } else { format!("Failed to execute '{what}': ") }
 }
@@ -377,7 +377,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
                 e.is_some_and(|e| e.is_html("img")),
                 e.is_some_and(|e| e.is_html("canvas")),
                 e.is_some_and(|e| e.is_html("video")),
-                e.is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg && &*e.name.as_str() == "image"),
+                e.is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg && &*e.name.as_str() == "image"),
             )
         };
         if is_img || is_svg_image || is_video {
@@ -451,7 +451,7 @@ pub fn image_source(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Sour
 
 /// Imagen de una fuente para `texImage2D` de WebGL: mapa y si es del mismo origen. `None` si
 /// aun no esta lista.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn source_bitmap(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Option<(Bitmap, bool)>> {
     Ok(match image_source(cx, rt, v, what)? {
         Source::Image(b, clean) => Some((b, clean)),
@@ -462,13 +462,13 @@ pub fn source_bitmap(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Opt
 }
 
 /// Clave de la perturbacion de lecturas del sitio, o `None` si esta desactivada.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn noise_key(cx: &Cx) -> Option<u64> {
     (!cx.cv.no_noise.get()).then(|| site_key(&site_of(cx)))
 }
 
 /// Tamano de un `<canvas>` (para WebGL).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn canvas_size(cx: &Cx, n: NodeId) -> (u32, u32) {
     element_size(cx, n)
 }
@@ -520,7 +520,7 @@ pub fn image_data_with(cx: &Cx, rt: &mut Runtime, w: u32, h: u32, arr: Value, pr
 }
 
 /// (ancho, alto, bytes RGBA) de un `ImageData`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn image_data_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<(u32, u32, Vec<u8>)>> {
     let cx = &*crate::blank::holder(cx, rt, v);
     let Some(d) = cx.obj_data(rt, v) else { return Ok(None) };
@@ -546,7 +546,7 @@ pub fn new_offscreen(cx: &Cx, rt: &mut Runtime, surface: Rc<RefCell<Surface>>, c
 }
 
 /// Tamano de un `OffscreenCanvas` (para WebGL).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn offscreen_dims(cx: &Cx, rt: &mut Runtime, v: Value) -> Option<(u32, u32)> {
     let s = offscreen_of(cx, rt, v).ok()?;
     let b = s.borrow();
@@ -580,7 +580,7 @@ pub fn new_bitmap(cx: &Cx, rt: &mut Runtime, img: Option<Bitmap>, clean: bool) -
 }
 
 /// Los pixeles de un `ImageBitmap` en un worker cuentan en el fondo de los de su pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hold_pixels<T: ?Sized + Send + Sync + 'static>(cx: &Cx, rt: &mut Runtime, data: &Arc<T>, len: usize) -> Res<()> {
     let weak = Arc::downgrade(data);
     crate::worker::hold(cx, rt, Arc::as_ptr(data).cast::<u8>() as usize, len, move || weak.strong_count() > 0)
@@ -627,14 +627,14 @@ pub fn adopt_offscreen(
         s.bytes = need;
         s.budget.fetch_add(need, Ordering::SeqCst);
         // Ya existe: si no cabe en el fondo se queda sin contar, que el de la pagina ya lo cuenta.
-        s.charge = rsm_shmem::pool::Charge::take(need).unwrap_or_default();
+        s.charge = sillar_shmem::pool::Charge::take(need).unwrap_or_default();
     }
     s.backend = backend;
     new_offscreen(cx, rt, Rc::new(RefCell::new(s)), None)
 }
 
 /// Sin rasterizador del integrador, las interfaces del lienzo no existen (no se fingen).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn hide_if_unsupported(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if new_backend(cx).is_some() {
         return Ok(());

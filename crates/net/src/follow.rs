@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use rsm_url::Url;
+use sillar_url::Url;
 
 use crate::response::SecurityInfo;
 

@@ -3,11 +3,11 @@
 //! deja de mapear, o que llega cuando ya no es de nadie, se le dice al navegador (`Release`): sin
 //! eso no la puede volver a dar.
 
-use rsm_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
-use rsm_protocol::media::codec_slot_len;
-use rsm_protocol::{Bytes, DocumentId, PageId, ToBrowser};
-use rsm_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
-use rsm_webapi::codecs as w;
+use sillar_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
+use sillar_protocol::media::codec_slot_len;
+use sillar_protocol::{Bytes, DocumentId, PageId, ToBrowser};
+use sillar_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
+use sillar_webapi::codecs as w;
 use std::collections::HashMap;
 
 /// A quien se dio una memoria: pagina, documento y decodificador.

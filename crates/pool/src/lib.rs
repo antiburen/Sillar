@@ -47,7 +47,7 @@ fn queue() -> &'static Arc<Queue> {
         for _ in 0..n {
             let q = q.clone();
             // Si no se puede crear el hilo, quedan los demas.
-            let _ = std::thread::Builder::new().name("rsm-decode".into()).stack_size(STACK).spawn(move || work(&q, most_behind));
+            let _ = std::thread::Builder::new().name("sillar-decode".into()).stack_size(STACK).spawn(move || work(&q, most_behind));
         }
         q
     })

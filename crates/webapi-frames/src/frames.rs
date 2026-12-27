@@ -1,7 +1,7 @@
 //! Ventanas de otros marcos: `parent`, `top`, `contentWindow` y `postMessage` entre ellas.
 //!
 //! Los documentos de una pestana con el mismo origen y aislamiento forman un agente: comparten
-//! `Runtime` (ver `rsm_webapi_core::agent`) y entre ellos se alcanzan de verdad, con su global,
+//! `Runtime` (ver `sillar_webapi_core::agent`) y entre ellos se alcanzan de verdad, con su global,
 //! su DOM y sus objetos. Quien es del agente lo dice el navegador ([`FrameTree`]).
 //!
 //! A los demas cada documento los ve como ve los de otro origen, con lo que la norma deja tocar
@@ -31,13 +31,13 @@
 //! que el documento era del agente).
 
 use crate::with;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::frames::{frame_key, hosts_frame};
-use rsm_webapi_host::host::{FrameSel, FrameTree, NamedBase, WindowRef};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::frames::{frame_key, hosts_frame};
+use sillar_webapi_host::host::{FrameSel, FrameTree, NamedBase, WindowRef};
 use std::rc::Rc;
 
 /// Nombre de marco mas largo que se busca.
@@ -272,7 +272,7 @@ pub(crate) fn named_child(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<Option<V
 /// El marco que `r` tiene en la posicion `i`, si lo tiene; `None` en la referencia si es esta
 /// misma ventana.
 fn child_at(cx: &Cx, r: &WindowRef, i: usize) -> Option<Option<WindowRef>> {
-    if i >= rsm_webapi_core::limits::MAX_FRAMES {
+    if i >= sillar_webapi_core::limits::MAX_FRAMES {
         return None;
     }
     let base = base_of(r)?;
@@ -348,7 +348,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
                 None => UNDEF,
             }
         }
-        2 => num(known(cx.page.borrow().frame.tree.as_ref(), r).map_or(0, |n| n.len().min(rsm_webapi_core::limits::MAX_FRAMES)) as f64),
+        2 => num(known(cx.page.borrow().frame.tree.as_ref(), r).map_or(0, |n| n.len().min(sillar_webapi_core::limits::MAX_FRAMES)) as f64),
         3 => match parent_of(r) {
             Some(p) => remote(cx, rt, p),
             None => Ok(rt.window_object()),
@@ -368,7 +368,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
             UNDEF
         }
         11 => {
-            cx.host().window_op(rsm_webapi_host::host::WindowOp::Focus(r.clone()));
+            cx.host().window_op(sillar_webapi_host::host::WindowOp::Focus(r.clone()));
             UNDEF
         }
         12 => crate::windows::opener_of(cx, rt, r),
@@ -380,7 +380,7 @@ fn window_op(cx: &Cx, rt: &mut Runtime, r: &WindowRef, call: &CallInfo) -> HostR
         13 => match crate::windows::address(cx, r) {
             Some(u) => {
                 let part = rt.value_to_string(a).map_err(|e| cx.jerr(e))?;
-                sv(rt, &rsm_webapi_core::data::url_part_value(&u, &part))
+                sv(rt, &sillar_webapi_core::data::url_part_value(&u, &part))
             }
             None => UNDEF,
         },
@@ -424,18 +424,18 @@ pub(crate) fn member_page(cx: &Cx, r: &WindowRef) -> Option<u32> {
 
 /// El marco del elemento `n` ya muestra un documento del agente.
 pub(crate) fn member_loaded(cx: &Cx, n: NodeId) -> bool {
-    member_page(cx, &WindowRef::Child(frame_key(n))).is_some_and(|p| rsm_webapi_core::agent::member(cx, p).is_some())
+    member_page(cx, &WindowRef::Child(frame_key(n))).is_some_and(|p| sillar_webapi_core::agent::member(cx, p).is_some())
 }
 
 /// El global del documento del agente al que apunta `r`, si lo es y sigue ahi.
 pub(crate) fn member_global(cx: &Cx, rt: &Runtime, r: &WindowRef) -> Option<Value> {
-    let m = rsm_webapi_core::agent::member(cx, member_page(cx, r)?)?;
+    let m = sillar_webapi_core::agent::member(cx, member_page(cx, r)?)?;
     rt.realm_global(m.realm)
 }
 
 /// La ventana `r` muestra un documento del agente de este.
 fn same_origin(cx: &Cx, r: &WindowRef) -> bool {
-    member_page(cx, r).is_some_and(|p| rsm_webapi_core::agent::member(cx, p).is_some())
+    member_page(cx, r).is_some_and(|p| sillar_webapi_core::agent::member(cx, p).is_some())
 }
 
 fn depth(cx: &Cx) -> u8 {
@@ -521,7 +521,7 @@ pub(crate) fn release_closed(cx: &Cx, rt: &mut Runtime) {
 fn context_of(cx: &Cx, rt: &Runtime, r: &WindowRef) -> Option<Value> {
     let WindowRef::Child(key) = r else { return None };
     let n = cx.doc().node_at(*key as usize)?;
-    rsm_webapi_core::blank::context(cx, rt, n)
+    sillar_webapi_core::blank::context(cx, rt, n)
 }
 
 /// Una vista de `r`, un documento que no se alcanza; `as_window`, el objeto `window` en el que se
@@ -555,7 +555,7 @@ pub(crate) fn remember(cx: &Cx, r: WindowRef, window: Rooted) {
     if let WindowRef::Child(key) = r {
         let n = cx.doc().node_at(key as usize);
         if let Some(n) = n {
-            rsm_webapi_core::blank::set_context(cx, n, window);
+            sillar_webapi_core::blank::set_context(cx, n, window);
         }
         return;
     }
@@ -570,7 +570,7 @@ pub(crate) fn remember(cx: &Cx, r: WindowRef, window: Rooted) {
 }
 
 /// `v` es el objeto de otra ventana o su `location`: no se puede clonar.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn is_proxy(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     if rt.is_foreign_window(v) {
         return true;
@@ -582,9 +582,9 @@ pub fn is_proxy(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
 }
 
 /// `window.parent` y `window.top`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn parent(cx: &Cx, rt: &mut Runtime) -> HostResult {
-    if rsm_webapi_core::blank::is_discarded(cx) {
+    if sillar_webapi_core::blank::is_discarded(cx) {
         return Ok(Value::NULL);
     }
     if let Some(p) = crate::blank::parent(cx, rt) {
@@ -592,9 +592,9 @@ pub fn parent(cx: &Cx, rt: &mut Runtime) -> HostResult {
     }
     seen_by_caller(cx, rt, WindowRef::Parent)
 }
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn top(cx: &Cx, rt: &mut Runtime) -> HostResult {
-    if rsm_webapi_core::blank::is_discarded(cx) {
+    if sillar_webapi_core::blank::is_discarded(cx) {
         return Ok(Value::NULL);
     }
     if let Some(t) = crate::blank::top(cx, rt) {
@@ -609,7 +609,7 @@ fn is_frame_element(cx: &Cx, n: NodeId) -> bool {
 }
 
 /// `iframe.contentWindow`: la ventana del marco mientras el elemento esta en el documento.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn content_window(cx: &Cx, rt: &mut Runtime, n: NodeId) -> HostResult {
     if !is_frame_element(cx, n) {
         return Ok(Value::NULL);
@@ -638,12 +638,12 @@ fn seen_by_caller(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
     if Some(caller) != cx.realm.get()
         && let Some(there) = canonical(cx, r.clone())
         && member_global(cx, rt, &there).is_none()
-        && let Some((registry, mine)) = rsm_webapi_core::agent::of(cx)
+        && let Some((registry, mine)) = sillar_webapi_core::agent::of(cx)
         && let Some((page, theirs)) = registry.window(caller)
         && page != mine
         && let Some(named) = renamed(cx, mine, &theirs, &there)
     {
-        return rsm_webapi_core::blank::in_realm(rt, caller, |rt| remote(&theirs, rt, named));
+        return sillar_webapi_core::blank::in_realm(rt, caller, |rt| remote(&theirs, rt, named));
     }
     remote(cx, rt, r)
 }
@@ -655,14 +655,14 @@ fn seen_by_caller(cx: &Cx, rt: &mut Runtime, r: WindowRef) -> HostResult {
 #[inline(never)]
 fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &CallInfo) -> Option<HostResult> {
     let caller = rt.author_realm().filter(|&c| Some(c) != cx.realm.get())?;
-    let (registry, mine) = rsm_webapi_core::agent::of(cx)?;
+    let (registry, mine) = sillar_webapi_core::agent::of(cx)?;
     if registry.is_retired(caller) {
         return Some(UNDEF);
     }
     let (page, author) = registry.window(caller)?;
     // De un documento en blanco el navegador solo ve la pagina: su `sandbox` se mira aqui.
-    let sandbox = rsm_webapi_core::blank::sandbox(&author);
-    let by_user = sandbox.top_by_user && rsm_webapi_core::page::transient_activation(cx);
+    let sandbox = sillar_webapi_core::blank::sandbox(&author);
+    let by_user = sandbox.top_by_user && sillar_webapi_core::page::transient_activation(cx);
     if navigates && sandbox.sandboxed && !(matches!(r, WindowRef::Top) && (sandbox.top || by_user)) {
         return Some(Err(dom_err(cx, rt, "SecurityError", "Blocked a frame from navigating a frame it may not navigate.")));
     }
@@ -677,7 +677,7 @@ fn as_author(cx: &Cx, rt: &mut Runtime, r: &WindowRef, navigates: bool, call: &C
         let sandboxed = member.cx.page.borrow().sandbox_navigation.is_some();
         return (navigates && sandboxed).then(|| Err(dom_err(cx, rt, "SecurityError", "Blocked a frame from navigating a frame it may not navigate.")));
     };
-    Some(rsm_webapi_core::blank::in_realm(rt, member.realm, |rt| window_op(&member.cx, rt, &named, call)))
+    Some(sillar_webapi_core::blank::in_realm(rt, member.realm, |rt| window_op(&member.cx, rt, &named, call)))
 }
 
 /// La referencia que en el documento `theirs` nombra la ventana `r` del documento `cx`, de la
@@ -735,13 +735,13 @@ fn post(cx: &Cx, rt: &mut Runtime, target: WindowRef, call: &CallInfo) -> HostRe
     let origin = match origin.as_str() {
         "*" => "*".to_string(),
         "/" => cx.page.borrow().origin().serialize(),
-        o => match rsm_url::Url::parse(o) {
+        o => match sillar_url::Url::parse(o) {
             Ok(u) => u.origin().serialize(),
             Err(_) => return Err(dom_err(cx, rt, "SyntaxError", "Invalid target origin in the call to 'postMessage'.")),
         },
     };
-    let items = rsm_webapi_core::worker::serialize(cx, rt, message, transfer)?;
-    let (data, ports) = match rsm_webapi_core::worker::export(cx, 0, items, rsm_webapi_core::limits::MAX_WINDOW_MESSAGE) {
+    let items = sillar_webapi_core::worker::serialize(cx, rt, message, transfer)?;
+    let (data, ports) = match sillar_webapi_core::worker::export(cx, 0, items, sillar_webapi_core::limits::MAX_WINDOW_MESSAGE) {
         Ok(x) => x,
         Err(why) => return Err(dom_err(cx, rt, "DataCloneError", why)),
     };
@@ -750,15 +750,15 @@ fn post(cx: &Cx, rt: &mut Runtime, target: WindowRef, call: &CallInfo) -> HostRe
 }
 
 fn navigate(cx: &Cx, target: WindowRef, url: &str, replace: bool) {
-    if let Some(u) = rsm_webapi_core::page::resolve(cx, url).filter(|u| matches!(u.scheme(), "http" | "https" | "about" | "data")) {
-        let gesture = rsm_webapi_core::page::transient_activation(cx);
+    if let Some(u) = sillar_webapi_core::page::resolve(cx, url).filter(|u| matches!(u.scheme(), "http" | "https" | "about" | "data")) {
+        let gesture = sillar_webapi_core::page::transient_activation(cx);
         cx.host().navigate_window(target, u.as_str(), replace, gesture);
     }
 }
 
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    let made = rt.eval_internal(PROXIES, "rsm:frames").map_err(|e| cx.jerr(e))?;
+    let made = rt.eval_internal(PROXIES, "sillar:frames").map_err(|e| cx.jerr(e))?;
     let keep = rt.root(made);
     let view = rt.get_property(made, "view").map_err(|e| cx.jerr(e))?;
     let view = rt.root(view);
@@ -770,19 +770,19 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
 }
 
 /// Entrega un mensaje de otra ventana: evento `message` con el origen que dio el navegador.
-#[doc(hidden)] // para rsm-webapi
-pub fn receive(cx: &Cx, rt: &mut Runtime, source: WindowRef, origin: &str, items: Option<Vec<rsm_webapi_core::worker::Item>>) -> Res<()> {
+#[doc(hidden)] // para sillar-webapi
+pub fn receive(cx: &Cx, rt: &mut Runtime, source: WindowRef, origin: &str, items: Option<Vec<sillar_webapi_core::worker::Item>>) -> Res<()> {
     let g = rt.global_object();
     // Un mensaje mal formado solo puede venir de un renderer hostil.
     let read = match items {
-        Some(items) => rsm_webapi_core::worker::deserialize_ports(cx, rt, items),
+        Some(items) => sillar_webapi_core::worker::deserialize_ports(cx, rt, items),
         None => Err(Value::NULL),
     };
     let (v, ports) = match read {
         Ok(x) => x,
         Err(e) if cx.is_term(e) => return Err(e),
         Err(_) => {
-            rsm_webapi_core::events::fire(cx, rt, rsm_webapi_core::events::Tgt::Window, "messageerror", false, false, true)?;
+            sillar_webapi_core::events::fire(cx, rt, sillar_webapi_core::events::Tgt::Window, "messageerror", false, false, true)?;
             return Ok(());
         }
     };
@@ -795,5 +795,5 @@ pub fn receive(cx: &Cx, rt: &mut Runtime, source: WindowRef, origin: &str, items
         }
     }
     let src = remote(cx, rt, source)?;
-    rsm_webapi_core::eventloop::deliver_message_ports(cx, rt, g, v, origin, src, &ports)
+    sillar_webapi_core::eventloop::deliver_message_ports(cx, rt, g, v, origin, src, &ports)
 }

@@ -10,18 +10,18 @@
 //! que sin soltar ninguna hay tope. Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_mediaproc::h264_by_hand as by_hand;
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
-use rsm_protocol::media::codec_slot_len;
-use rsm_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
-use rsm_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::media::MediaConfig;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::media::MediaConfig;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_mediaproc::h264_by_hand as by_hand;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_PART};
+use sillar_protocol::media::codec_slot_len;
+use sillar_protocol::{Bytes, ConsoleLevel, ToBrowser, ToRenderer};
+use sillar_sys::ipc::{SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -32,14 +32,14 @@ use std::time::{Duration, Instant};
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -50,7 +50,7 @@ fn hostile_child_entry() {
     }
 }
 
-const SCENARIO: &str = "RSM_HOSTIL_VIDEO";
+const SCENARIO: &str = "SILLAR_HOSTIL_VIDEO";
 
 fn server() -> u16 {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -334,7 +334,7 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
     let scenario = std::env::var(SCENARIO).unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
     let recv = || match chan.recv() {
@@ -344,7 +344,7 @@ fn hostile_main() -> ! {
         },
         Err(_) => std::process::exit(0),
     };
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let mut page = 0;
     let doc = loop {
         match recv() {

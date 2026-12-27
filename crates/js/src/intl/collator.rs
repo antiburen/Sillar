@@ -1,7 +1,7 @@
-//! `Intl.Collator` y `localeCompare`, sobre la colacion de `rsm_intl::collator`.
+//! `Intl.Collator` y `localeCompare`, sobre la colacion de `sillar_intl::collator`.
 
 use super::*;
-pub(crate) use rsm_intl::collator::Collator;
+pub(crate) use sillar_intl::collator::Collator;
 use std::cmp::Ordering;
 
 /// Crea el estado a partir de `locales` y `options`.

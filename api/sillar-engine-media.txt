@@ -1,0 +1,182 @@
+# Interfaz publica de sillar-engine-media (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Canvas: fn glyphs(&mut self, run: &ShapedRun, x: f32, baseline: f32, color: Color)
+Canvas: fn label(&mut self, st: &ComputedStyle, text: &str, x: f32, baseline: f32, color: Color)
+Canvas: fn recorder(&mut self) -> &mut Recorder
+Canvas: fn scale(&self) -> f32
+Canvas: fn snap(&self, r: LRect) -> Rect
+Capture:: fn clear(&self)
+Capture:: fn set(&self, ring: Mem, control: Mem)
+Media:: fn clock(&self) -> Option<i64>
+Media:: fn shows_poster(&self) -> bool
+Media:: fn time(&self) -> f64
+Medias:: fn action(&mut self, doc: &Document, n: NodeId, base: &Url, a: w::MediaAction) -> bool
+Medias:: fn added(&mut self, doc: &Document, n: NodeId, base: &Url)
+Medias:: fn audio_open(&mut self, rate: f32, channels: u32) -> Option<u32>
+Medias:: fn capture(&mut self, doc: &Document, n: NodeId) -> Option<std::sync::Arc<dyn w::capture::AudioFeed>>
+Medias:: fn choosing(&mut self, n: NodeId, open: Option<bool>) -> bool
+Medias:: fn close_menus(&mut self, except: Option<NodeId>) -> bool
+Medias:: fn delays_load(&self) -> bool
+Medias:: fn event(&mut self, doc: &Document, base: &Url, player: u32, u: MediaUpdate) -> bool
+Medias:: fn formats(&self) -> Formats
+Medias:: fn frame_requested(&mut self, doc: &Document, n: NodeId)
+Medias:: fn frame_size(&self, n: NodeId) -> Option<(u32, u32)>
+Medias:: fn get(&self, n: NodeId) -> Option<&Media>
+Medias:: fn gpu_player(&self, n: NodeId) -> Option<u32>
+Medias:: fn has_players(&self) -> bool
+Medias:: fn highlight(&mut self, n: NodeId, row: u8)
+Medias:: fn is_empty(&self) -> bool
+Medias:: fn media_source(&mut self, doc: &Document, n: NodeId, base: &Url, r: w::MseRequest)
+Medias:: fn memory(&self) -> usize
+Medias:: fn new(formats: Option<Formats>, allowed: fn(&Url) -> bool) -> Medias
+Medias:: fn origin_clean(&self, n: NodeId) -> bool
+Medias:: fn overlay_player(&self, n: NodeId) -> Option<u32>
+Medias:: fn pending_captures(&mut self) -> Vec<u32>
+Medias:: fn picture(&mut self, n: NodeId, width: f32) -> Option<Arc<Image>>
+Medias:: fn pip_asked(&mut self, n: NodeId, on: bool)
+Medias:: fn pip_follow(&mut self, n: NodeId, disabled: bool)
+Medias:: fn ranges(&self, n: NodeId, kind: w::MediaRanges) -> Vec<(f64, f64)>
+Medias:: fn reveal(&mut self, doc: &Document, n: NodeId, base: &Url)
+Medias:: fn set_formats(&mut self, f: Formats)
+Medias:: fn set_overlay(&mut self, n: NodeId, on: bool)
+Medias:: fn silenced_captures(&mut self) -> Vec<String>
+Medias:: fn size(&self, n: NodeId) -> Option<(u32, u32)>
+Medias:: fn state(&self, n: NodeId) -> Option<w::MediaState>
+Medias:: fn tainted(&self, n: NodeId) -> bool
+Medias:: fn tick_node(&mut self, doc: &Document, n: NodeId, base: &Url, look: Look, next: &mut Option<Instant>, redraw: &mut bool, request_frame: &mut dyn FnMut())
+Medias:: fn touch(&mut self, n: NodeId, at: Option<Instant>) -> bool
+Medias:: fn tracks_changed(&mut self, doc: &Document, n: NodeId)
+Medias:: fn user(&mut self, doc: &Document, n: NodeId, base: &Url, f: impl FnOnce(&mut Element, &Markup, Option<i64>))
+Medias:: fn with<R>(&mut self, doc: &Document, n: NodeId, base: &Url, f: impl FnOnce(&mut Element, &Markup, bool, Option<i64>) -> R) -> Option<R>
+Outputs:: fn close(&mut self, player: u32)
+Outputs:: fn close_all(&mut self) -> Vec<u32>
+Outputs:: fn is_empty(&self) -> bool
+Outputs:: fn open(&mut self, player: u32, rate: f32, channels: u32) -> bool
+Outputs:: fn owns(&self, player: u32) -> bool
+Outputs:: fn pause(&mut self, player: u32, paused: bool)
+Outputs:: fn position(&self, player: u32) -> Option<f64>
+Outputs:: fn set_control(&mut self, player: u32, mem: Mem)
+Outputs:: fn set_ring(&mut self, player: u32, mem: Mem)
+Outputs:: fn stream(&self, player: u32) -> Option<Stream>
+Outputs:: fn write(&mut self, player: u32, samples: &[f32]) -> usize
+Styles:: fn styled(&mut self, generation: u64, video: NodeId, st: &ComputedStyle, size: f32, cues: &[ShownCue], style: &mut dyn FnMut(&CueTarget, &Rc<ComputedStyle>) -> Rc<ComputedStyle>) -> Styled
+cues: fn paint(p: &mut impl Canvas, shaper: &TextShaper, area: LRect, cues: &[ShownCue], styled: Styled)
+cues: fn size(area: LRect) -> Option<f32>
+cues: struct Styled(Vec<(Rc<ComputedStyle>, Vec<Vec<Span>>)>)
+cues: struct Styles
+host: MediaCors::Anonymous
+host: MediaCors::None
+host: MediaCors::UseCredentials
+host: MediaPanel.album: String
+host: MediaPanel.artist: String
+host: MediaPanel.duration_ms: u64
+host: MediaPanel.next: bool
+host: MediaPanel.playing: bool
+host: MediaPanel.position_ms: u64
+host: MediaPanel.previous: bool
+host: MediaPanel.rate_milli: u32
+host: MediaPanel.seek: bool
+host: MediaPanel.title: String
+host: PictureInPictureAsk::Exit
+host: PictureInPictureAsk::Request
+host: PictureInPictureAsk::Update
+host: enum MediaCors
+host: enum PictureInPictureAsk
+host: struct MediaPanel
+impl Capture
+impl Look
+impl Media
+impl Medias
+impl Outputs
+impl Styles
+impl crate::w::AudioStream for Stream
+impl crate::w::capture::AudioFeed for Feed
+impl std::fmt::Debug for Feed
+media: Media.choices: Vec<w::TrackChoice>
+media: Media.choosing: bool
+media: Media.control: Option<Control<Mem>>
+media: Media.controls: Option<bool>
+media: Media.cues: Vec<w::ShownCue>
+media: Media.el: Element
+media: Media.frame_wait: Option<u32>
+media: Media.highlight: Option<u8>
+media: Media.live: Option<live::Live>
+media: Media.mse: bool
+media: Media.no_fullscreen: bool
+media: Media.pip: Option<(u32, (u32, u32))>
+media: Media.player: Option<u32>
+media: Media.started: bool
+media: Media.touched: Option<Instant>
+media: Media.tracks_dirty: bool
+media: Media.tracks_watch: bool
+media: MediaUpdate::AudioRing(Box<dyn SharedBytes + Send>)
+media: MediaUpdate::CaptureRing { ring: Box<dyn SharedBytes + Send>, control: Box<dyn SharedBytes + Send> }
+media: MediaUpdate::Control(Box<dyn SharedBytes + Send>)
+media: MediaUpdate::Decoder { gpu: bool }
+media: MediaUpdate::Frames { memory: Box<dyn SharedBytes>, width: u32, height: u32 }
+media: MediaUpdate::Origin { opaque: bool }
+media: MediaUpdate::State(Update)
+media: Medias.activated: bool
+media: Medias.audio: crate::webaudio::Outputs
+media: Medias.capturing: bool
+media: Medias.map: HashMap<NodeId, Media>
+media: Medias.notices: Vec<(NodeId, w::MediaNotice)>
+media: Medias.orders: Vec<Order>
+media: Medias.panel: Option<NodeId>
+media: Medias.panel_told: Option<(crate::host::MediaPanel, bool)>
+media: Medias.pip_notices: Vec<(NodeId, w::PipNotice)>
+media: Medias.resized: Vec<NodeId>
+media: Order::Close(u32, NodeId)
+media: Order::Command(u32, Command)
+media: Order::Mse(u32, w::MseRequest)
+media: Order::Open { player: u32, node: NodeId, url: String, cors: MediaCors, mime: String, object: Option<u64> }
+media: Order::Pip(u32, crate::host::PictureInPictureAsk, (u32, u32))
+media: Order::Release(u32)
+media: const CONTROLS_IDLE: Duration
+media: enum MediaUpdate
+media: enum Order
+media: fn is_media(doc: &Document, n: NodeId) -> bool
+media: fn lazy(doc: &Document, n: NodeId) -> bool
+media: fn playable(e: &Element) -> bool
+media: struct Media
+media: struct Medias
+media: use step::Look
+media::step: Look.full: bool
+media::step: Look.now: Instant
+media::step: Look.rect: Option<sillar_layout::Rect>
+media::step: Look.shown: bool
+media::step: Look.top: (f32, f32)
+media::step: Look.view: (f32, f32)
+media::step: struct Look
+mediaui: Part::Captions
+mediaui: Part::Choice(u8)
+mediaui: Part::Full
+mediaui: Part::Mute
+mediaui: Part::Picture
+mediaui: Part::Play
+mediaui: Part::Time
+mediaui: Part::Track
+mediaui: Part::Volume
+mediaui: const BAR: f32
+mediaui: enum Part
+mediaui: fn clock_text(seconds: f64) -> String
+mediaui: fn has_controls(doc: &Document, n: NodeId, full: bool, wanted: Option<bool>) -> bool
+mediaui: fn paint(p: &mut impl Canvas, m: &Media, video: bool, st: &ComputedStyle, r: LRect, full: bool)
+mediaui: fn parts(r: LRect, m: &Media, video: bool) -> Vec<(Part, LRect)>
+mediaui: fn shown(m: &Media, focused: bool) -> bool
+mod cues
+mod media
+mod mediaui
+mod webaudio
+trait Canvas
+use host::{MediaCors, MediaPanel, PictureInPictureAsk}
+use media::MediaUpdate
+webaudio: AudioOrder::Close(u32)
+webaudio: AudioOrder::Open { player: u32, rate: u32 }
+webaudio: AudioOrder::Play(u32, bool)
+webaudio: Outputs.orders: Vec<AudioOrder>
+webaudio: const MAX_OUTPUTS: usize
+webaudio: enum AudioOrder
+webaudio: struct Capture(Mutex<Captured>)
+webaudio: struct Feed(pub Arc<Capture>)
+webaudio: struct Outputs
+webaudio: struct Stream(Arc<Mutex<Slot>>)

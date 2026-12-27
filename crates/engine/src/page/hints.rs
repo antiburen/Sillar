@@ -2,7 +2,7 @@
 //! con un origen antes de necesitarla. El motor no se adelanta por su cuenta a ninguno.
 
 use crate::host::Host;
-use rsm_url::Url;
+use sillar_url::Url;
 use std::collections::HashSet;
 
 /// Distintos que un documento puede decir al anfitrion (que pone ademas su propio tope).

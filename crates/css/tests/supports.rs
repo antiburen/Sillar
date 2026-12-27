@@ -1,7 +1,7 @@
 //! `CSS.supports()` y `@supports`, y lo que se puede insertar en cada sitio.
 #![forbid(unsafe_code)]
 
-use rsm_css::*;
+use sillar_css::*;
 
 #[test]
 fn condition_and_bare_declaration() {

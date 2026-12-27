@@ -48,11 +48,11 @@ jobs:
       - name: Compilar
         run: |
           export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup"
-          cargo build --release --locked -p rsmium
+          cargo build --release --locked -p sillar
       - name: Empaquetar
         shell: pwsh
         run: |
-          .github/scripts/package-release.ps1 -Exe target/release/rsmium.exe -Tag $env:TAG -OutDir dist
+          .github/scripts/package-release.ps1 -Exe target/release/sillar.exe -Tag $env:TAG -OutDir dist
           Get-ChildItem dist
       - name: Comprobar el contenido del zip
         shell: pwsh
@@ -60,22 +60,22 @@ jobs:
           $zip = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'unzip'
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
-          $exe = Get-ChildItem $dir -Recurse -Filter rsmium.exe | Select-Object -First 1
-          if (-not $exe) { throw 'rsmium.exe no esta en el zip' }
+          $exe = Get-ChildItem $dir -Recurse -Filter sillar.exe | Select-Object -First 1
+          if (-not $exe) { throw 'sillar.exe no esta en el zip' }
           Get-ChildItem (Split-Path $exe.FullName) | Format-Table Name, Length
       - name: Publicar
         run: |
           cat > notes-fijas.md <<'NOTES'
           ## Try it
-          Download `rsmium-*-windows-x64.zip`, extract it and run `rsmium.exe`. No installation and no Rust needed.
+          Download `sillar-*-windows-x64.zip`, extract it and run `sillar.exe`. No installation and no Rust needed.
           Windows 11, 64-bit.
 
-          > **Early development software.** RSmium is not ready for daily use and has had no security audit.
+          > **Early development software.** Sillar is not ready for daily use and has had no security audit.
           > The executable is **not digitally signed**, so Windows SmartScreen will warn you ("Windows protected
           > your PC"): click *More info* → *Run anyway* if you trust it.
           >
           > Verify the download with the attached `.sha256` file:
-          > `(Get-FileHash rsmium-*-windows-x64.zip -Algorithm SHA256).Hash` must match its contents.
+          > `(Get-FileHash sillar-*-windows-x64.zip -Algorithm SHA256).Hash` must match its contents.
 
           ## What's changed
           NOTES
@@ -84,5 +84,5 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* $borrador --target "$GITHUB_SHA" \
-              --title "RSmium $TAG" --notes-file notes-fijas.md --generate-notes
+              --title "Sillar $TAG" --notes-file notes-fijas.md --generate-notes
           fi

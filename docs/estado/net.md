@@ -50,14 +50,14 @@ salida y de entrada (con la de entrada llena se deja de leer del socket), 512 co
 5 s de espera del cierre y plazos de DNS, conexión y respuesta de `Config`. Probado contra un servidor local propio con
 tramas hostiles (enmascaradas, reservadas, longitudes absurdas, UTF-8 inválido, cierre inválido, bomba de descompresión).
 
-El intermediario de `rsm-host` junta los trozos del cuerpo que llegan seguidos antes de mandarlos al renderer: hasta
+El intermediario de `sillar-host` junta los trozos del cuerpo que llegan seguidos antes de mandarlos al renderer: hasta
 256 KB o lo que llegue en 4 ms. El primer trozo, y el que llega tras una pausa, sale enseguida, así que una respuesta que
 llega poco a poco (eventos del servidor) no espera más que eso; lo juntado sale antes del fin o de un error, y la contrapresión del
 canal es la de siempre.
 
 Plazos: ninguna petición tiene plazo total (`total_timeout` queda para quien lo pida, como `keepalive`); Chrome tampoco
 corta una respuesta que no llega ni un cuerpo parado (comprobado hasta 35 minutos). Toda conexión (directa, por proxy y
-WebSocket) lleva el keepalive de TCP de Chrome (45 s de espera y 45 s entre sondeos, `rsm_sys::net`): con los 10 sondeos
+WebSocket) lleva el keepalive de TCP de Chrome (45 s de espera y 45 s entre sondeos, `sillar_sys::net`): con los 10 sondeos
 de Windows, una conexión muerta se descubre a los 8 minutos de su último byte, y si era reutilizada y no había llegado nada
 de la respuesta la petición se repite en otra, como en Chrome (en HTTP/2, además, un `PING` antes de reutilizar una conexión
 callada). Si el servidor sigue vivo y no contesta, esperar la cabecera o bytes del cuerpo se abandona a la hora. La
@@ -74,7 +74,7 @@ más que la de la conexión. La de la conexión se devuelve mientras ella más l
 17 MiB de cuerpos parados no quitan nada a los demás, y lo guardado por conexión no pasa de 32 MiB. El coste: con unos
 32 cuerpos de más de 1 MiB parados a la vez en una conexión, los demás esperan hasta que se lean o se cierren.
 
-ORB (Opaque Response Blocking, `rsm_net::orb`, aplicado por el intermediario de `rsm-host` en la ruta de los renderers):
+ORB (Opaque Response Blocking, `sillar_net::orb`, aplicado por el intermediario de `sillar-host` en la ruta de los renderers):
 una respuesta opaca solo llega a un renderer si puede ser un script, una hoja de estilo o una imagen. Se decide con la
 cabecera (JavaScript, CSS y SVG pasan; la lista que nunca se olfatea, audio, video, todo 206, codificaciones de contenido
 desconocidas y, con `nosniff`, HTML, JSON, XML y `text/plain` se bloquean) y, si no basta, olfateando como mucho 1024
@@ -93,13 +93,13 @@ Riesgo aceptado, igual que Chrome (ORB v0.1): un HTML que empieza por texto, JSO
 pasan. Pendiente: sustituir el olfateo final por el analisis de JavaScript que pide ORB, en un proceso aislado aparte
 (no en el navegador) y con limite de tamano.
 
-COOP, COEP y `crossOriginIsolated` (`rsm_net::isolation`; reparto en `docs/ARCHITECTURE.md`): cabeceras como elementos de
+COOP, COEP y `crossOriginIsolated` (`sillar_net::isolation`; reparto en `docs/ARCHITECTURE.md`): cabeceras como elementos de
 structured fields (distinguen mayusculas; repetidas, con basura o fuera de un contexto seguro valen `unsafe-none`). Con la COEP
 del documento, `require-corp` exige CORP a lo `no-cors` de otro origen (`BlockReason::Corp`), `credentialless` quita las
 cookies a esas peticiones (ni las envia ni guarda las que lleguen) y el guion de un worker dedicado tiene que traer COEP
 (`BlockReason::Coep`). CORP se comprueba en cada salto de una redireccion. La cache HTTP separa lo pedido sin credenciales
 (como `SplitCacheByIncludeCredentials` de Chrome): una respuesta personalizada con cookies no llega a un documento
-`credentialless`. Permissions Policy (`rsm_net::permissions_policy`: cabecera y atributos `allow` y
+`credentialless`. Permissions Policy (`sillar_net::permissions_policy`: cabecera y atributos `allow` y
 `allowfullscreen`) para `cross-origin-isolated`, `fullscreen` y `picture-in-picture`; la cabecera se analiza, por rasgo, en una pasada lineal y sin tope propio, como Chrome (lo acota el de las cabeceras, 256 KiB); el renderer
 pasa del atributo `allow` solo directivas enteras hasta 4 KiB. Comparado con
 Chrome con paginas propias en 127.0.0.1 (COOP+COEP, COOP+`credentialless`, con `Permissions-Policy` que lo quita, solo COOP,
@@ -146,7 +146,7 @@ red espera al principal como mucho 30 s. Límite: la partición de la caché HTT
 marco de A dentro de B dentro de A comparte la de A.
 
 Huella de red frente a Google /search (experimento del 2026-12-21; nada de esto está en el código): Chrome sin cabeza
-desde el mismo equipo obtiene resultados; RSmium va a `/sorry`, también con la cabecera, el orden y las Client Hints de
+desde el mismo equipo obtiene resultados; Sillar va a `/sorry`, también con la cabecera, el orden y las Client Hints de
 Chrome. Con los SETTINGS de HTTP/2 de Chrome (65536 / sin push / 6291456 / 262144, sin `MAX_CONCURRENT_STREAMS`),
 `WINDOW_UPDATE` de 15663105 y prioridad exclusiva de peso 256 en HEADERS, sigue en `/sorry` (una sola prueba, tras el
 control de Chrome): HTTP/2 por sí solo no lo decide. Un relé con JavaScript y cabeceras de Chrome pero TLS de OpenSSL y
@@ -154,7 +154,7 @@ HTTP/1.1 también acabó en `/sorry`. Lo que queda es el ClientHello, que con Sc
 GREASE, ni extensiones). Capturado en loopback:
 - Chrome 159: GREASE (cifrados, extensiones, grupos, versiones), X25519MLKEM768, ALPS (17613), compresión de
   certificados (27), ECH (65037), `status_request`, SCT, firmas ML-DSA; orden de extensiones aleatorio en cada conexión.
-- Schannel (RSmium): sin GREASE ni ninguna de esas extensiones, con `post_handshake_auth` (49), cifrados AES-256
+- Schannel (Sillar): sin GREASE ni ninguna de esas extensiones, con `post_handshake_auth` (49), cifrados AES-256
   primero y CBC con SHA-384/256, firmas con SHA-1 y orden fijo. Es la huella de los clientes de Windows (.NET, PowerShell).
 Probar el ClientHello exige un cliente TLS propio (también hará falta para Linux); con Schannel no hay forma.
 

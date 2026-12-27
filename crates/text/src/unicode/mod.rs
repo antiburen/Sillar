@@ -246,7 +246,7 @@ pub fn compose(s: &str) -> Option<String> {
     if s.is_ascii() || !s.chars().skip(1).any(joins_previous) {
         return None;
     }
-    let composed: String = rsm_unicode::normalize(s.chars().map(u32::from), true, false).into_iter().filter_map(char::from_u32).collect();
+    let composed: String = sillar_unicode::normalize(s.chars().map(u32::from), true, false).into_iter().filter_map(char::from_u32).collect();
     (composed != s).then_some(composed)
 }
 

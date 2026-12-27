@@ -1,11 +1,11 @@
-# rsm-coord
+# sillar-coord
 
 `BroadcastChannel` y Web Locks del lado del navegador, sin E/S: que canales tiene abiertos cada documento o worker,
 a quien llega cada mensaje, las colas de locks y lo que espera a que una pagina procese lo anterior. Lo usa
-`rsm-host`, que recibe las ordenes de los renderers y envia lo que este crate devuelve.
+`sillar-host`, que recibe las ordenes de los renderers y envia lo que este crate devuelve.
 
 ## Dependencias permitidas
-`rsm-protocol` (las ordenes, los eventos y los topes), `rsm-url` (el origen) y `rsm-sys` (bytes al azar para el
+`sillar-protocol` (las ordenes, los eventos y los topes), `sillar-url` (el origen) y `sillar-sys` (bytes al azar para el
 `clientId`).
 
 ## Interfaz publica
@@ -19,4 +19,4 @@ a quien llega cada mensaje, las colas de locks y lo que espera a que una pagina 
 - `#![forbid(unsafe_code)]`.
 
 ## Como probarlo
-`cargo test -p rsm-coord`.
+`cargo test -p sillar-coord`.

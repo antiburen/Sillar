@@ -1,18 +1,18 @@
 //! Un guion interno que corre despues de la pagina no puede usar nada que ella pueda cambiar. Cada
-//! uno se evalua con un nombre `rsm:`, y cada nombre tiene en [`LISTA`] la prueba de trampas que lo
+//! uno se evalua con un nombre `sillar:`, y cada nombre tiene en [`LISTA`] la prueba de trampas que lo
 //! hace correr, o por que no la necesita.
 
 use crate::comprobar::{Problema, error};
 use crate::rust;
 
 pub const LISTA: &str = "pruebas/guiones.txt";
-const PREFIJO: &str = "rsm:";
+const PREFIJO: &str = "sillar:";
 
-/// Los nombres `rsm:` que hay en cadenas de `texto` (no en comentarios), con su linea.
+/// Los nombres `sillar:` que hay en cadenas de `texto` (no en comentarios), con su linea.
 fn nombres(texto: &str) -> Vec<(usize, &str)> {
     let codigo = rust::solo_codigo(texto);
     let mut out = Vec::new();
-    for (i, _) in texto.match_indices("\"rsm:") {
+    for (i, _) in texto.match_indices("\"sillar:") {
         // La comilla que abre una cadena sigue en el codigo; dentro de un comentario, no.
         if codigo.as_bytes().get(i) != Some(&b'"') {
             continue;
@@ -28,7 +28,7 @@ fn nombres(texto: &str) -> Vec<(usize, &str)> {
 }
 
 /// Las lineas donde se evalua un guion fijo (una cadena, un `include_str!` o una constante) sin
-/// nombre `rsm:`. Lo que viene de una variable es de la pagina.
+/// nombre `sillar:`. Lo que viene de una variable es de la pagina.
 fn sin_nombre(texto: &str) -> Vec<usize> {
     let codigo = rust::solo_codigo(texto);
     let mut out = Vec::new();
@@ -45,7 +45,7 @@ fn sin_nombre(texto: &str) -> Vec<usize> {
             abiertos -= usize::from(c == b')');
             abiertos == 0
         });
-        if !fin.and_then(|n| texto.get(ini..ini + n)).is_some_and(|llamada| llamada.contains("\"rsm:")) {
+        if !fin.and_then(|n| texto.get(ini..ini + n)).is_some_and(|llamada| llamada.contains("\"sillar:")) {
             out.push(1 + codigo[..i].matches('\n').count());
         }
     }
@@ -61,7 +61,7 @@ pub fn comprobar(codigo: &[(String, String)], pruebas: &[(String, String)], list
     for (i, l) in lista.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#')) {
         let campos: Vec<&str> = l.split(" | ").map(str::trim).collect();
         let [nombre, archivo, prueba] = campos[..] else {
-            out.push(error(LISTA, i + 1, "guion", "se espera `rsm:nombre | archivo | prueba` o `rsm:nombre | - | motivo`".into()));
+            out.push(error(LISTA, i + 1, "guion", "se espera `sillar:nombre | archivo | prueba` o `sillar:nombre | - | motivo`".into()));
             continue;
         };
         entradas.push((i + 1, nombre, false));
@@ -74,7 +74,7 @@ pub fn comprobar(codigo: &[(String, String)], pruebas: &[(String, String)], list
         }
     }
     for (rel, texto) in codigo {
-        out.extend(sin_nombre(texto).into_iter().map(|n| error(rel, n, "guion", "un guion interno se evalua con un nombre `rsm:`".into())));
+        out.extend(sin_nombre(texto).into_iter().map(|n| error(rel, n, "guion", "un guion interno se evalua con un nombre `sillar:`".into())));
         for (n, nombre) in nombres(texto) {
             match entradas.iter_mut().find(|e| e.1 == nombre) {
                 Some(e) => e.2 = true,
@@ -102,18 +102,18 @@ mod pruebas {
     fn un_guion_nuevo_pide_nombre_y_linea_en_la_lista() {
         let a = en(
             "crates/webapi/src/x.rs",
-            "fn f() {\n    rt.eval(SOURCE, \"rsm:nuevo\")?;\n    rt.eval(\n        \"f(1)\",\n        \"suelto\",\n    )?;\n    rt.eval(&page, url)?;\n}\n",
+            "fn f() {\n    rt.eval(SOURCE, \"sillar:nuevo\")?;\n    rt.eval(\n        \"f(1)\",\n        \"suelto\",\n    )?;\n    rt.eval(&page, url)?;\n}\n",
         );
         assert_eq!(lineas(comprobar(&a, &[], "")), [3, 2]);
     }
 
     #[test]
     fn la_prueba_apuntada_tiene_que_existir_y_la_lista_solo_nombra_lo_que_hay() {
-        let a = en("crates/webapi/src/x.rs", "// \"rsm:comentado\"\nfn f() { rt.eval(include_str!(\"a.js\"), \"rsm:a\")?; }\n");
+        let a = en("crates/webapi/src/x.rs", "// \"sillar:comentado\"\nfn f() { rt.eval(include_str!(\"a.js\"), \"sillar:a\")?; }\n");
         let t = en("crates/engine/tests/internal.rs", "use TRAPS;\n#[test]\nfn atrapa() {}\n");
-        let lista = "# c\nrsm:a | crates/engine/tests/internal.rs | atrapa\n";
+        let lista = "# c\nsillar:a | crates/engine/tests/internal.rs | atrapa\n";
         assert!(comprobar(&a, &t, lista).is_empty());
         assert_eq!(lineas(comprobar(&a, &[], lista)), [2]);
-        assert_eq!(lineas(comprobar(&a, &t, "rsm:a | - | al instalar\nrsm:viejo | - | ya no esta\nrsm:b | mal\n")), [3, 2]);
+        assert_eq!(lineas(comprobar(&a, &t, "sillar:a | - | al instalar\nsillar:viejo | - | ya no esta\nsillar:b | mal\n")), [3, 2]);
     }
 }

@@ -1,6 +1,6 @@
 //! `Temporal` sin motor: aritmetica exacta, cadenas ISO 8601 / RFC 9557, calendarios, zonas
 //! horarias y la semantica de la API, escrita contra el rasgo [`Host`]. El motor solo aporta los
-//! valores del script, el reloj, las reglas de las zonas e `Intl` (`rsm-js`, `temporal.rs`).
+//! valores del script, el reloj, las reglas de las zonas e `Intl` (`sillar-js`, `temporal.rs`).
 //!
 //! Limites para entradas hostiles: las cadenas que se analizan miden como mucho
 //! [`parse::MAX_STRING`]; los anos, instantes y duraciones fuera de los de la norma dan

@@ -1,11 +1,11 @@
 //! Los codecs de `AudioDecoder`: de un trozo comprimido a muestras. No sabe nada de scripts y
-//! corre en otro hilo. Los decodificadores son los de `rsm-codecs` y `rsm-opus`; PCM y G.711 van aqui.
+//! corre en otro hilo. Los decodificadores son los de `sillar-codecs` y `sillar-opus`; PCM y G.711 van aqui.
 //!
 //! La entrada es hostil: la salida de un trozo tiene tope (una trama de FLAC constante de unos
 //! bytes da megabytes) y entre tramas se pregunta si aun hace falta.
 
-use rsm_codecs::{aac, flac, mp3, vorbis};
-use rsm_opus as opus;
+use sillar_codecs::{aac, flac, mp3, vorbis};
+use sillar_opus as opus;
 
 /// Bytes de muestras que puede dar un solo trozo.
 const MAX_CHUNK_OUT: usize = 64 << 20;

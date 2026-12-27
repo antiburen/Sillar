@@ -10,7 +10,7 @@ static BACKGROUND_THREADS: AtomicUsize = AtomicUsize::new(0);
 
 #[test]
 fn only_what_nobody_sees_is_compiled_in_the_background() {
-    rsm_engine::set_compile_thread_init(Box::new(|| {
+    sillar_engine::set_compile_thread_init(Box::new(|| {
         BACKGROUND_THREADS.fetch_add(1, Ordering::SeqCst);
     }));
     // Mas grande que lo que se compila en el acto.

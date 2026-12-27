@@ -1,13 +1,13 @@
 //! El sonido de un `MediaStream` entra en un grafo por un `MediaStreamAudioSourceNode` y sale por
 //! un `MediaStreamAudioDestinationNode`, que da otro `MediaStream` (su API, en `stream.js`). Las
-//! pistas son de `rsm-webapi-capture`: se llega a ellas por `areas`.
+//! pistas son de `sillar-webapi-capture`: se llega a ellas por `areas`.
 
 use crate::audio::{self, Prim, State};
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_host::capture::{AudioFeed, StreamAudio};
-use rsm_webaudio::{Graph, NodeId, StreamInput, StreamOutput};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_host::capture::{AudioFeed, StreamAudio};
+use sillar_webaudio::{Graph, NodeId, StreamInput, StreamOutput};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -167,7 +167,7 @@ fn add(
 /// La primitiva `node` para los tipos de aqui. `c`: contexto, tipo y, segun el tipo, el
 /// `MediaStream` que entra o la lista donde dejar el que sale.
 pub(crate) fn node(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo, st: &RefCell<State>) -> Res<Value> {
-    let areas = rsm_webapi_core::areas::areas();
+    let areas = sillar_webapi_core::areas::areas();
     let (context, what) = (c.arg(0), c.arg(2));
     match audio::u(c.arg(1)) {
         SOURCE => {
@@ -237,7 +237,7 @@ pub(crate) fn node(cx: &Rc<Cx>, rt: &mut Runtime, c: &CallInfo, st: &RefCell<Sta
 /// Hace sonar el audio de `stream`, para un elemento multimedia: un objeto con `run(si)`,
 /// `volume(v)` y `close()`. `None` si no es un flujo con audio o no caben mas contextos.
 pub fn play(cx: &Cx, rt: &mut Runtime, stream: Value) -> Res<Option<Value>> {
-    if !matches!((rsm_webapi_core::areas::areas().stream_audio)(cx, rt, stream)?, StreamAudio::Track { .. }) {
+    if !matches!((sillar_webapi_core::areas::areas().stream_audio)(cx, rt, stream)?, StreamAudio::Track { .. }) {
         return Ok(None);
     }
     let Some(f) = audio::player(cx, rt)? else { return Ok(None) };
@@ -251,7 +251,7 @@ pub(crate) fn prims() -> Vec<(&'static str, u32, Prim)> {
         "streamCheck",
         1,
         Box::new(|cx, rt, c, _| {
-            let found = (rsm_webapi_core::areas::areas().stream_audio)(cx, rt, c.arg(0))?;
+            let found = (sillar_webapi_core::areas::areas().stream_audio)(cx, rt, c.arg(0))?;
             Ok(Value::number(match found {
                 StreamAudio::NotAStream => 0.0,
                 StreamAudio::NoAudioTrack => 1.0,

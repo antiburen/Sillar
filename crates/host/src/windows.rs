@@ -6,11 +6,11 @@
 
 use crate::delivery::Payer;
 use crate::host::{PageEvent, PageNavigation, Processes, SiteKey, broker, push_console};
-use rsm_net::headers::Headers;
-use rsm_net::isolation::{Coop, coep, coop, isolated};
-use rsm_protocol::{Disposition, DocumentId, FrameId, PageId, PopupFeatures, ReferrerPolicy, ToRenderer, WindowOp, WindowRef, WindowState, sandbox};
-use rsm_url::{Origin, Url};
-use rsm_webapi::MAX_POPUPS;
+use sillar_net::headers::Headers;
+use sillar_net::isolation::{Coop, coep, coop, isolated};
+use sillar_protocol::{Disposition, DocumentId, FrameId, PageId, PopupFeatures, ReferrerPolicy, ToRenderer, WindowOp, WindowRef, WindowState, sandbox};
+use sillar_url::{Origin, Url};
+use sillar_webapi::MAX_POPUPS;
 use std::collections::HashMap;
 
 /// Ventanas que se siguen en total.
@@ -237,7 +237,7 @@ impl Processes {
     /// Clave de proceso del documento de `head` en la pestana `tab`: la de
     /// [`SiteKey::for_document`], aparte tambien si es lo que impone la pestana lo que lo deja sin
     /// su origen (la abrio un marco aislado).
-    pub fn tab_document_key(&self, tab: u64, head: &rsm_net::ResponseHead, incognito: bool) -> SiteKey {
+    pub fn tab_document_key(&self, tab: u64, head: &sillar_net::ResponseHead, incognito: bool) -> SiteKey {
         let mut key = SiteKey::for_document(&head.url, &head.headers, incognito);
         key.sandboxed |= !sandbox::allows(self.windows.sandboxed.get(&tab).copied().unwrap_or(0), sandbox::SAME_ORIGIN);
         key
@@ -245,7 +245,7 @@ impl Processes {
 
     /// Si el documento de `head` seguiria en el grupo de ventanas del de `page` por su politica de
     /// apertura (`Cross-Origin-Opener-Policy`).
-    pub fn keeps_opener_policy(&self, page: PageId, head: &rsm_net::ResponseHead) -> bool {
+    pub fn keeps_opener_policy(&self, page: PageId, head: &sillar_net::ResponseHead) -> bool {
         let secure = head.url.origin().is_potentially_trustworthy();
         let new = coop(&head.headers, secure);
         self.windows.coop.get(&page).copied().unwrap_or_default() == (new, isolated(new, coep(&head.headers, secure)))

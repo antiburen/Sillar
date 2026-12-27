@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -124,7 +124,7 @@ static SPY_THREADS: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mu
 
 fn spy_clock() -> Option<Duration> {
     SPY_THREADS.lock().unwrap_or_else(|p| p.into_inner()).push(std::thread::current().id());
-    rsm_sys::process::current_thread_cpu_time().ok()
+    sillar_sys::process::current_thread_cpu_time().ok()
 }
 
 /// El presupuesto de tiempo de la pagina se mide con el reloj que le da el anfitrion (en el

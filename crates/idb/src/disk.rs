@@ -1,6 +1,6 @@
 //! Registro en disco: un archivo por particion y origen.
 //!
-//! Formato: firma `RSMIDB` con version, un byte de cifrado y registros `u32` de longitud,
+//! Formato: firma `SILIDB` con version, un byte de cifrado y registros `u32` de longitud,
 //! `u32` de CRC-32 y contenido (cifrado si el perfil cifra). El primer registro dice de que
 //! particion y origen es el archivo; los demas son lotes de mutaciones confirmadas. Un lote
 //! se escribe entero o no cuenta: al leer, el primer registro roto o incompleto termina el
@@ -18,7 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const MAGIC: &[u8; 8] = b"RSMIDB\x01\x00";
+const MAGIC: &[u8; 8] = b"SILIDB\x01\x00";
 const HEADER: u32 = 0;
 const BATCH: u32 = 1;
 /// Archivo maximo que se lee.
@@ -28,7 +28,7 @@ const RECORD_TARGET: usize = 4 << 20;
 /// Registro maximo al leer.
 const MAX_RECORD: usize = 256 << 20;
 
-pub use rsm_store::Cipher;
+pub use sillar_store::Cipher;
 
 /// Cuanto del principio de un archivo se da a [`Cipher::lost`] para reconocerlo.
 pub const MARKED: usize = 64 << 10;
@@ -177,7 +177,7 @@ impl Disk {
         let mut body = vec![0; len];
         std::io::Read::read_exact(&mut f, &mut body).ok()?;
         let crc = u32::from_le_bytes(head[13..17].try_into().ok()?);
-        if rsm_codec::crc32(&body) != crc {
+        if sillar_codec::crc32(&body) != crc {
             return None;
         }
         let it = self.unseal(head[8], &body)?;
@@ -210,7 +210,7 @@ impl Disk {
             None => plain,
         };
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
-        out.extend_from_slice(&rsm_codec::crc32(&body).to_le_bytes());
+        out.extend_from_slice(&sillar_codec::crc32(&body).to_le_bytes());
         out.extend_from_slice(&body);
         Some(())
     }
@@ -291,7 +291,7 @@ impl Disk {
             let len = le(pos) as usize;
             let crc = le(pos + 4);
             let Some(body) = data.get(pos + 8..pos + 8 + len) else { break };
-            if len > MAX_RECORD || rsm_codec::crc32(body) != crc {
+            if len > MAX_RECORD || sillar_codec::crc32(body) != crc {
                 break;
             }
             let it = match (flag, &self.cipher) {

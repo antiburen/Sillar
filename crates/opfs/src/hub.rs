@@ -5,9 +5,9 @@
 use crate::Client;
 use crate::OriginKey;
 use crate::engine::{Done, Engine, Limits, Reply, SiteUsage, UsageSink};
-use rsm_files::Readers;
-use rsm_protocol::{FsCall, RequestId};
-use rsm_store::Cipher;
+use sillar_files::Readers;
+use sillar_protocol::{FsCall, RequestId};
+use sillar_store::Cipher;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,21 +26,21 @@ const SYNC_AFTER: Duration = Duration::from_secs(1);
 const SYNC_MOST: Duration = Duration::from_millis(25);
 
 /// Entropia propia de DPAPI: lo sellado aqui no lo abre otro almacen.
-const ENTROPY: &[u8] = b"rsmium-origin-files-v1";
+const ENTROPY: &[u8] = b"sillar-origin-files-v1";
 
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::protect(plain, ENTROPY).ok()
+        sillar_sys::crypto::protect(plain, ENTROPY).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        rsm_sys::crypto::unprotect(sealed, ENTROPY).ok()
+        sillar_sys::crypto::unprotect(sealed, ENTROPY).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
-        rsm_sys::replace::lost(path, data)
+        sillar_sys::replace::lost(path, data)
     }
     fn found(&self, path: &Path) {
-        rsm_sys::replace::found(path);
+        sillar_sys::replace::found(path);
     }
 }
 
@@ -256,7 +256,7 @@ impl Hub {
                     let _ = tx.send(Msg::Usage { incognito: incognito == 1, sink, site });
                 }
             }
-            let handle = std::thread::Builder::new().name("rsm-opfs".into()).spawn(move || worker.run(jobs)).ok()?;
+            let handle = std::thread::Builder::new().name("sillar-opfs".into()).spawn(move || worker.run(jobs)).ok()?;
             self.thread = Some(Thread { tx, replies, handle: Some(handle) });
         }
         self.thread.as_ref()

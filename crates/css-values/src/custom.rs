@@ -93,7 +93,7 @@ impl CustomMap {
     }
 
     /// Mapa de un elemento con las propiedades `own` que sus hijos no heredan.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn layer(parent: &Rc<CustomMap>, own: HashMap<Rc<str>, Option<Rc<str>>>) -> Self {
         let above = Self::heritable(parent);
         let depth = above.depth.saturating_add(1);
@@ -101,19 +101,19 @@ impl CustomMap {
     }
 
     /// Los valores que sus hijos no heredan, si tiene alguno.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn locals(&self) -> Option<&HashMap<Rc<str>, Option<Rc<str>>>> {
         self.local.then_some(&self.own)
     }
 
     /// La parte del mapa que heredan los hijos.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn heritable(map: &Rc<CustomMap>) -> Rc<CustomMap> {
         if map.local { map.parent.clone().unwrap_or_default() } else { map.clone() }
     }
 
     /// Mapa hijo con las entradas indicadas. Las cadenas largas de herencia se aplanan.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn child(parent: &Rc<CustomMap>, own: HashMap<Rc<str>, Option<Rc<str>>>) -> Self {
         let parent = &Self::heritable(parent);
         if parent.depth < MAX_CUSTOM_CHAIN {
@@ -143,7 +143,7 @@ impl CustomMap {
     /// Variables ([`var_hash`], ordenadas) con distinto valor en los dos mapas. `seen` recuerda
     /// lo que difieren los antepasados: sin el, cada elemento con variables propias volveria a
     /// comparar entero el mapa de la raiz, que puede tener miles.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn changed_vars(&self, o: &CustomMap, seen: &mut VarDiffs) -> Vec<u32> {
         let mut out: Vec<u32> = self.differing(o, seen).iter().map(|n| var_hash(n)).collect();
         out.sort_unstable();
@@ -205,7 +205,7 @@ fn count_comparison() {
 /// Diferencias ya calculadas entre mapas de antepasados (ver [`CustomMap::changed_vars`]). Guarda
 /// los mapas, asi que sus direcciones no pasan a otros mientras viva.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub struct VarDiffs(HashMap<(*const CustomMap, *const CustomMap), Diff>);
 
 struct Diff {
@@ -229,14 +229,14 @@ impl VarDiffs {
 }
 
 /// Resumen de 32 bits del nombre de una variable.
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub fn var_hash(name: &str) -> u32 {
     name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
 }
 
 /// Variables heredadas de las que depende un estilo.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub enum VarRefs {
     #[default]
     None,
@@ -247,7 +247,7 @@ pub enum VarRefs {
 }
 
 impl VarRefs {
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn from_hashes(mut v: Vec<u32>) -> Self {
         if v.is_empty() {
             return VarRefs::None;
@@ -257,7 +257,7 @@ impl VarRefs {
         VarRefs::Some(v.into())
     }
 
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn union(&self, o: &VarRefs) -> VarRefs {
         match (self, o) {
             (VarRefs::All, _) | (_, VarRefs::All) => VarRefs::All,
@@ -267,7 +267,7 @@ impl VarRefs {
     }
 
     /// Usa alguna de `changed` (ordenadas).
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn intersects(&self, changed: &[u32]) -> bool {
         match self {
             VarRefs::None => false,
@@ -323,7 +323,7 @@ pub(crate) fn references(toks: &[Tok]) -> (bool, Vec<Box<str>>) {
 }
 
 /// Estado de una pasada de sustituciones: de donde salen los valores y cuanto puede crecer.
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub struct Substitution<'a> {
     pub lookup: &'a dyn Fn(&str) -> Option<Rc<str>>,
     /// Bytes que aun pueden generar las expansiones grandes de esta pasada.

@@ -3,15 +3,15 @@
 
 use crate::pending::{self, Backoff, Note, Notes};
 use crate::profile;
-use rsm_protocol::autofill::{FieldRole, MAX_VALUE};
-use rsm_protocol::wire::{Reader, Wire, Writer};
-use rsm_protocol::wire_struct;
-use rsm_sys::replace::Stored;
+use sillar_protocol::autofill::{FieldRole, MAX_VALUE};
+use sillar_protocol::wire::{Reader, Wire, Writer};
+use sillar_protocol::wire_struct;
+use sillar_sys::replace::Stored;
 use std::path::{Path, PathBuf};
 
 pub const MAX_ADDRESSES: usize = 64;
 const FILE: &str = "direcciones.bin";
-const ENTROPY: &[u8] = b"rsmium-direcciones-v1";
+const ENTROPY: &[u8] = b"sillar-direcciones-v1";
 /// Clase de borrado apuntado: una direccion, con sus campos seguidos.
 const ADDRESS: u8 = 1;
 
@@ -185,13 +185,13 @@ impl AddressBook {
         let mut w = Writer::new();
         self.list.put(&mut w);
         let file = d.join(FILE);
-        let side = rsm_sys::replace::beside(&file);
+        let side = sillar_sys::replace::beside(&file);
         let target = if self.unread.is_some() { &side } else { &file };
         if std::fs::create_dir_all(&d).is_ok() && profile::save_file(target, Some(ENTROPY), &w.buf).is_ok() {
             self.dirty = false;
             if self.unread.is_some() {
                 self.beside = true;
-            } else if !self.blocked && rsm_sys::replace::remove(&side).is_ok() {
+            } else if !self.blocked && sillar_sys::replace::remove(&side).is_ok() {
                 self.beside = false;
             }
         }
@@ -215,7 +215,7 @@ impl AddressBook {
             self.dirty = true;
             // Lo apartado puede tener la que se esta borrando.
             if let Some(d) = &self.dir {
-                rsm_sys::replace::purge(&d.join(FILE));
+                sillar_sys::replace::purge(&d.join(FILE));
             }
         }
     }
@@ -237,7 +237,7 @@ mod tests {
         assert!(v.contains(&(FieldRole::GivenName, "Ana".into())));
         assert!(v.contains(&(FieldRole::FamilyName, "García López".into())));
         assert!(!v.iter().any(|(r, _)| *r == FieldRole::Street));
-        let d = std::env::temp_dir().join(format!("rsm-direcciones-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-direcciones-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut b = AddressBook::open(Some(&d));
         assert!(!b.add(Address::default()));

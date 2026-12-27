@@ -1,0 +1,119 @@
+# Interfaz publica de sillar-svg (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Clip:: fn bounds(&self) -> Rect
+Clip:: fn contains(&self, p: Point) -> bool
+Clip:: fn draw(&self, out: &mut Builder)
+Clip:: fn paths(&self) -> Option<Vec<(Path, FillRule)>>
+Hidden.animated: Animated
+Hidden:: fn animated(&self, n: NodeId, name: &str) -> Option<&str>
+Hidden:: fn new() -> Self
+Pictures:: fn enter(&mut self, t: &Transform) -> f32
+Sprites:: fn get(&mut self, url: &str) -> Option<Rc<Sprite>>
+Sprites:: fn receive(&mut self, url: &str, bytes: &[u8])
+Sprites:: fn take_images(&mut self) -> Vec<Rc<str>>
+Sprites:: fn take_wanted(&mut self) -> Vec<Rc<str>>
+Sprites:: fn want_image(&mut self, url: &Rc<str>)
+Standalone.list: DisplayList
+Standalone.size: SvgSize
+SvgSize.height: Option<f32>
+SvgSize.ratio: Option<f32>
+SvgSize.width: Option<f32>
+SvgSize:: fn concrete(&self) -> (f32, f32)
+clip: fn html_clip(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, (node, id): (NodeId, &str), (w, h): (f32, f32)) -> Option<Clip>
+clip: struct Clip
+const MAX_TRACKED_USES: usize
+filter: Reference::Graph(Graph)
+filter: Reference::Ignored
+filter: Reference::Nothing
+filter: Stage::Functions(Vec<Filter>)
+filter: Stage::Graph(Graph)
+filter: enum Reference
+filter: enum Stage
+filter: fn html_filter(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, resources: Option<&dyn Resources>, id: &str, (w, h): (f32, f32)) -> Reference
+filter: fn stages(list: &[FilterOp], function: impl Fn(&FilterOp) -> Option<Filter>, mut reference: impl FnMut(&str) -> Reference) -> Option<Vec<Stage>>
+fn load(bytes: &[u8], shaper: &TextShaper) -> Option<Standalone>
+fn natural_size(doc: &Document, n: NodeId) -> SvgSize
+fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, uses: &mut Option<Vec<NodeId>>, out: &mut Hidden)
+fn render(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, node: NodeId, (w, h): (f32, f32), shared: Option<&dyn Resources>, pics: &mut Pictures) -> DisplayList
+fn tracked(doc: &Document, n: NodeId) -> bool
+foreign: ForeignPlace.height: f32
+foreign: ForeignPlace.matrix: Transform
+foreign: ForeignPlace.node: NodeId
+foreign: ForeignPlace.width: f32
+foreign: fn foreign_objects(doc: &Document, svg: NodeId) -> Vec<NodeId>
+foreign: fn foreign_places(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, svg: NodeId, (w, h): (f32, f32)) -> Vec<ForeignPlace>
+foreign: struct ForeignPlace
+geometry: Geometry.bbox: Option<Rect>
+geometry: Geometry.length: f32
+geometry: Geometry.point: Option<Point>
+geometry: fn ctm(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32)) -> Option<(Transform, Transform)>
+geometry: fn geometry(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32), at: Option<f32>, shared: Option<&dyn Resources>) -> Option<Geometry>
+geometry: fn point_in(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32), at: Point, stroke: bool, shared: Option<&dyn Resources>) -> bool
+geometry: fn text_chars(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32)) -> Option<Vec<CharBox>>
+geometry: fn text_span(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32), from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))>
+geometry: fn viewport_of(doc: &Document, styles: Option<(&StyleEngine, &super::Hidden)>, shaper: &TextShaper, node: NodeId, viewport: (f32, f32)) -> Option<((f32, f32), f32)>
+geometry: struct Geometry
+hit: fn hit_test(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, node: NodeId, w: f32, h: f32, x: f32, y: f32, shared: Option<&dyn Resources>) -> Option<NodeId>
+hit: fn path_contains(p: &Path, rule: FillRule, at: Point) -> bool
+image: Pictures.foreign: HashMap<NodeId, Arc<DisplayList>>
+image: Pictures.nesting: u8
+image: Pictures.used: bool
+image: Pictures.zoom: f32
+image: struct Pictures
+impl Clip
+impl Default for Pictures
+impl Hidden
+impl Pictures
+impl Sprites
+impl SvgSize
+impl std::ops::Deref for Hidden
+impl std::ops::DerefMut for Hidden
+limits: const MAX_SVG_BYTES: usize
+limits: const MAX_SVG_ITEMS: usize
+limits: const MAX_SVG_OUTLINE_POINTS: usize
+mask: fn html_mask(doc: &Document, styles: Option<(&StyleEngine, &Hidden)>, shaper: &TextShaper, shared: Option<&dyn Resources>, (node, id): (NodeId, &str), (w, h): (f32, f32), pics: &mut Pictures) -> Option<(DisplayList, bool)>
+mod limits
+mod pixels
+mod sprites
+path: fn from_data(data: &PathData) -> Path
+pixels: const LIMITS: Limits
+pixels: fn decode(data: &[u8], natural: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>>
+pixels: fn looks_like_svg(data: &[u8]) -> bool
+pixels: fn rasterize(list: &DisplayList, natural: (f32, f32), size: (u32, u32)) -> Option<Arc<Image>>
+pixels: fn to_bitmap(rgba: &[u8], from: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>>
+props: fn parse_color(s: &str, current: Color) -> Option<Color>
+resources: Resources: fn allowed(&self, url: &Url) -> bool
+resources: Resources: fn base(&self) -> Url
+resources: Resources: fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<sillar_gfx::Image>>
+resources: Resources: fn image(&self, url: &str) -> Option<(bool, Option<SvgSize>)>
+resources: Resources: fn language(&self) -> String
+resources: Resources: fn node_image(&self, n: NodeId) -> Option<(Rc<str>, bool, Option<SvgSize>)>
+resources: Resources: fn readable(&self, url: &str) -> bool
+resources: Resources: fn sprites(&self) -> &RefCell<Sprites>
+resources: trait Resources
+sprites: Sprite.doc: Document
+sprites: Sprite.styles: Option<(StyleEngine, Hidden)>
+sprites: Sprite.url: Rc<str>
+sprites: struct Sprite
+sprites: struct Sprites
+struct Hidden
+struct Standalone
+struct SvgSize
+text: CharBox.advance: f32
+text: CharBox.end: Point
+text: CharBox.extent: Rect
+text: CharBox.rotate: f32
+text: CharBox.start: Point
+text: CharBox.trailing: bool
+text: struct CharBox
+type Animated = HashMap<NodeId, Vec<(Rc<str>, String)>>
+use clip::{Clip, html_clip}
+use filter::{Reference, Stage, html_filter, stages}
+use foreign::{ForeignPlace, foreign_objects, foreign_places}
+use geometry::{Geometry, ctm, geometry, point_in, text_chars, text_span, viewport_of}
+use hit::{hit_test, path_contains}
+use image::Pictures
+use mask::html_mask
+use path::from_data as path_from_data
+use props::parse_color
+use resources::Resources
+use text::CharBox

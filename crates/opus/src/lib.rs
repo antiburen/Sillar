@@ -5,7 +5,7 @@
 //! transiciones entre modos. Un paquete invalido es un error; nunca un panico.
 //!
 //! La aritmetica de punto fijo se hace con operaciones envolventes explicitas donde la
-//! especificacion admite desbordamiento. SIMD solo por `rsm_arch::simd`.
+//! especificacion admite desbordamiento. SIMD solo por `sillar_arch::simd`.
 #![doc(test(attr(forbid(unsafe_code))))]
 #![forbid(unsafe_code)]
 

@@ -4,8 +4,8 @@
 //! plazo) y comparan su contenido.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -14,21 +14,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -251,7 +251,7 @@ fn run(name: &str, script: &str) -> Vec<String> {
 
 /// Como [`run`], pero devuelve tambien con lo que sale la aplicacion y su `prueba.log`.
 fn run_to_the_end(name: &str, script: &str) -> (i32, Vec<String>, String) {
-    let dir: PathBuf = std::env::temp_dir().join(format!("rsmium-ciclo-{name}-{}", std::process::id()));
+    let dir: PathBuf = std::env::temp_dir().join(format!("sillar-ciclo-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -262,10 +262,10 @@ fn run_to_the_end(name: &str, script: &str) -> (i32, Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    let code = rsmium::app::run(opts, std::time::Instant::now());
+    let code = sillar::app::run(opts, std::time::Instant::now());
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
@@ -282,7 +282,7 @@ fn an_exhausted_wait_fails_the_script_unless_it_was_expected() {
     // Nadie abre un dialogo ni pone ese titulo: las esperas se agotan con cualquier carga.
     for wait in ["esperar_dialogo 1", "esperar_titulo nunca 1", "esperar_descargas 1 1"] {
         let (code, titles, log) = run_to_the_end("agotada", &format!("{wait}\ntitulo titulos.txt\nsalir\n"));
-        assert_eq!(code, rsmium::testmode::EXIT_WAIT_EXHAUSTED, "{wait}: {log}");
+        assert_eq!(code, sillar::testmode::EXIT_WAIT_EXHAUSTED, "{wait}: {log}");
         assert!(titles.is_empty(), "{wait}: el guion siguio: {titles:?}");
         assert!(log.starts_with(&format!("plazo agotado: {wait}: ")), "{log}");
         let (code, titles, log) = run_to_the_end("esperada", &format!("quiza {wait}\ntitulo titulos.txt\nsalir\n"));

@@ -7,9 +7,9 @@ use crate::host::*;
 use crate::limits::*;
 use crate::util::{self, trim};
 use crate::view::allowed;
-use rsm_css::MediaList;
-use rsm_dom::NodeId;
-use rsm_url::Url;
+use sillar_css::MediaList;
+use sillar_dom::NodeId;
+use sillar_url::Url;
 
 /// Lo que se guarda de una imagen de un documento en blanco para saber su tamano.
 const MAX_BLANK_HEAD: usize = 1 << 20;
@@ -62,8 +62,8 @@ impl Doc {
     }
 
     /// Adelanta las peticiones de lo que encontro el escaner.
-    fn preload(&mut self, host: &mut dyn Host, found: Vec<rsm_html::preload::Found>) {
-        use rsm_html::preload::Found;
+    fn preload(&mut self, host: &mut dyn Host, found: Vec<sillar_html::preload::Found>) {
+        use sillar_html::preload::Found;
         for f in found {
             let mut nonce_of = String::new();
             let mut priority = Priority::Auto;
@@ -79,7 +79,7 @@ impl Doc {
                 }
                 // Solo para decidir que se adelanta: la del documento la pone el parser al verla.
                 Found::Csp(c) => {
-                    for p in rsm_webapi::CspPolicy::parse_list(&c) {
+                    for p in sillar_webapi::CspPolicy::parse_list(&c) {
                         if !self.scan_csp.iter().any(|q| q.text() == p.text()) {
                             self.scan_csp.push(p);
                         }
@@ -291,7 +291,7 @@ impl Doc {
 
     /// Lo que pide el documento en blanco de un marco, ya juzgado por su CSP: sale por el mismo
     /// sitio y con los mismos topes que lo de la pagina.
-    pub(crate) fn blank_load(&mut self, host: &mut dyn Host, mut l: rsm_webapi::BlankLoad) {
+    pub(crate) fn blank_load(&mut self, host: &mut dyn Host, mut l: sillar_webapi::BlankLoad) {
         self.counts.0 += 1;
         // Los mismos esquemas que la pagina: `blob:`, solo para imagenes.
         let url = Url::parse(&l.url).ok().filter(|u| allowed(u) || (!l.style && u.scheme() == "blob"));
@@ -313,7 +313,7 @@ impl Doc {
         self.js(move |w| w.blank_done(id, false, None));
     }
 
-    fn blank_launch(&mut self, host: &mut dyn Host, l: rsm_webapi::BlankLoad) {
+    fn blank_launch(&mut self, host: &mut dyn Host, l: sillar_webapi::BlankLoad) {
         let destination = if l.style { Destination::Style } else { Destination::Image };
         let req = self.request(&l.url, destination, l.cors.as_deref(), l.referrer_policy.as_deref());
         if !req.url.starts_with("data:") && !req.url.starts_with("blob:") {
@@ -499,7 +499,7 @@ impl Doc {
 
     /// Tiempos de Resource Timing de una respuesta; si es de algo adelantado que nadie reclamo,
     /// esperan a que se reclame.
-    pub(crate) fn resource_timing(&mut self, id: RequestId, t: rsm_webapi::ResourceTiming) {
+    pub(crate) fn resource_timing(&mut self, id: RequestId, t: sillar_webapi::ResourceTiming) {
         if !self.fetches.contains_key(&id)
             && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id && !p.linked)
         {
@@ -511,7 +511,7 @@ impl Doc {
     }
 
     /// Fin y tamanos del cuerpo de una respuesta (como [`Doc::resource_timing`]).
-    pub(crate) fn body_timing(&mut self, id: RequestId, b: rsm_webapi::BodyTiming) {
+    pub(crate) fn body_timing(&mut self, id: RequestId, b: sillar_webapi::BodyTiming) {
         if !self.fetches.contains_key(&id)
             && let Some(p) = self.preloads.iter_mut().find(|p| p.id == id && !p.linked)
         {
@@ -660,7 +660,7 @@ impl Doc {
             Fetch::Script(..) => {}
             Fetch::Sheet(load) => {
                 let (head, bytes) = buffered.unwrap_or_default();
-                let quirks = self.dom.doc().quirks_mode == rsm_dom::QuirksMode::Quirks;
+                let quirks = self.dom.doc().quirks_mode == sillar_dom::QuirksMode::Quirks;
                 let css = head.mime() == "text/css" || (quirks && !head.opaque && !head.url.is_empty());
                 let trusted = self.loading.get(&load).is_none_or(|l| self.integrity(host, l.integrity.as_deref(), &bytes, &head));
                 if ok && css && trusted {
@@ -707,7 +707,7 @@ impl Doc {
             }
             Fetch::Blank(load, style) => {
                 let answer = buffered.as_ref().filter(|_| ok || !style && arrived);
-                let natural = answer.filter(|_| !style).and_then(|b| rsm_image::read_info(&b.1).ok()).map(|i| (i.width, i.height));
+                let natural = answer.filter(|_| !style).and_then(|b| sillar_image::read_info(&b.1).ok()).map(|i| (i.width, i.height));
                 let ok = answer.is_some_and(|b| match style {
                     true => b.0.mime() == "text/css",
                     false => natural.is_some() || b.0.mime() == "image/svg+xml",
@@ -746,11 +746,11 @@ impl Doc {
         if head.opaque || head.opaque_redirect {
             return false;
         }
-        rsm_webapi::integrity_matches(list, |alg| {
+        sillar_webapi::integrity_matches(list, |alg| {
             let alg = match alg {
-                rsm_webapi::DigestAlgorithm::Sha256 => HashAlg::Sha256,
-                rsm_webapi::DigestAlgorithm::Sha384 => HashAlg::Sha384,
-                rsm_webapi::DigestAlgorithm::Sha512 => HashAlg::Sha512,
+                sillar_webapi::DigestAlgorithm::Sha256 => HashAlg::Sha256,
+                sillar_webapi::DigestAlgorithm::Sha384 => HashAlg::Sha384,
+                sillar_webapi::DigestAlgorithm::Sha512 => HashAlg::Sha512,
                 _ => return None,
             };
             host.digest(alg, bytes)

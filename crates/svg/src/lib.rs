@@ -1,7 +1,7 @@
 //! SVG basico: formas, trazados, grupos, `use`, gradientes, recortes y texto simple, traducido
 //! a ordenes de dibujo. Sirve para `<svg>` en el documento y para SVG cargado como imagen.
 //!
-//! Las propiedades de SVG (`fill`, `stroke`, `cx`...) son propiedades CSS de `rsm-css`; los
+//! Las propiedades de SVG (`fill`, `stroke`, `cx`...) son propiedades CSS de `sillar-css`; los
 //! atributos de presentacion entran en la cascada con especificidad cero.
 //!
 //! De `<foreignObject>` se encarga el integrador (modulo `foreign`). No soportado: animaciones;
@@ -46,12 +46,12 @@ pub use text::CharBox;
 use crate::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS};
 use path::{Numbers, parse_path, parse_transform, transformed};
 use props::{inline_value, length, opacity, reference_id};
-use rsm_css::motion::{Placement, Track};
-use rsm_css::values::{Display, DominantBaseline, IDENTITY, PathData, PointerEvents, TransformBox, Visibility, multiply};
-use rsm_css::{ComputedStyle, Device, ElementState, LonghandId, NoState, Origin, ParseOptions, PropertyId, PropertyValue, StyleEngine, StyleSheet};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{BlendMode, Builder, Color, DisplayList, FillRule, LineCap, LineJoin, Path, Point, Radii, Rect, Transform};
-use rsm_text::{FamilyName, TextShaper, TextStyle};
+use sillar_css::motion::{Placement, Track};
+use sillar_css::values::{Display, DominantBaseline, IDENTITY, PathData, PointerEvents, TransformBox, Visibility, multiply};
+use sillar_css::{ComputedStyle, Device, ElementState, LonghandId, NoState, Origin, ParseOptions, PropertyId, PropertyValue, StyleEngine, StyleSheet};
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::{BlendMode, Builder, Color, DisplayList, FillRule, LineCap, LineJoin, Path, Point, Radii, Rect, Transform};
+use sillar_text::{FamilyName, TextShaper, TextStyle};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -378,8 +378,8 @@ pub struct Standalone {
 /// Analiza un archivo SVG y localiza su raiz.
 fn document(bytes: &[u8]) -> Option<(Document, NodeId)> {
     let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_SVG_BYTES)]);
-    let opts = rsm_html::ParserOptions { scripting: false, ..Default::default() };
-    let doc = rsm_html::parse_document(&text, opts);
+    let opts = sillar_html::ParserOptions { scripting: false, ..Default::default() };
+    let doc = sillar_html::parse_document(&text, opts);
     let root = doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"svg"))?;
     Some((doc, root))
 }
@@ -664,9 +664,9 @@ impl<'a> Renderer<'a> {
             }
             s.pointer = st.inherited.pointer_events;
             s.font_size = st.font.font_size.0;
-            let t = rsm_layout::text_style(&st.font, None);
+            let t = sillar_layout::text_style(&st.font, None);
             s.weight = t.query.weight;
-            s.italic = t.query.style != rsm_text::FontStyle::Normal;
+            s.italic = t.query.style != sillar_text::FontStyle::Normal;
             s.families = t.families.clone().into();
             (s.letter_spacing, s.word_spacing) = (t.letter_spacing, t.word_spacing);
             s.font = Some(Rc::new(t));
@@ -1027,7 +1027,7 @@ impl<'a> Renderer<'a> {
             Some(e) if !e.transform.is_none() && !animated => None,
             _ => self.prop(n, "transform").map(|v| parse_transform(&v)).filter(|m| !m.is_identity()),
         };
-        let moves = |e: &rsm_css::Effects| {
+        let moves = |e: &sillar_css::Effects| {
             !(e.transform.is_none() && e.translate.0.is_none() && e.rotate.0.is_none() && e.scale.0.is_none() && e.offset_path.is_none())
         };
         if attribute.is_none() && (animated || !css.is_some_and(|e| moves(e))) {
@@ -1068,7 +1068,7 @@ impl<'a> Renderer<'a> {
     }
 
     /// El sitio de un elemento en su `offset-path`, en las coordenadas de la vista.
-    fn motion(&self, e: &rsm_css::Effects, element: (f32, f32)) -> Option<((f32, f32), f32)> {
+    fn motion(&self, e: &sillar_css::Effects, element: (f32, f32)) -> Option<((f32, f32), f32)> {
         if e.offset_path.is_none() {
             return None;
         }
@@ -1237,7 +1237,7 @@ fn paint_order(v: &str) -> [u8; 3] {
 }
 
 /// Cuanto baja la linea base alfabetica para que la que pide `dominant-baseline` quede en `y`.
-fn baseline_offset(baseline: DominantBaseline, m: &rsm_text::VMetrics) -> f32 {
+fn baseline_offset(baseline: DominantBaseline, m: &sillar_text::VMetrics) -> f32 {
     use DominantBaseline as B;
     match baseline {
         B::Auto | B::Alphabetic | B::UseScript | B::NoChange | B::ResetSize => 0.0,

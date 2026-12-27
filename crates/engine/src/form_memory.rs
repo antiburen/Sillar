@@ -1,10 +1,10 @@
 //! Lo que se dejo en los formularios: el motor se lo da al integrador y lo devuelve al documento
 //! que se vuelve a cargar (vuelta atras o sesion restaurada). Que se guarda y que no lo decide
-//! [`rsm_editing::form_memory`].
+//! [`sillar_editing::form_memory`].
 
 use crate::page::{Doc, Page};
-use rsm_editing::form_memory::{self, Restore, SavedControl};
-use rsm_editing::forms;
+use sillar_editing::form_memory::{self, Restore, SavedControl};
+use sillar_editing::forms;
 
 /// Lo que falta por devolver al documento que se carga.
 pub(crate) struct FormRestore {

@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::{Document, NodeId, ShadowMode, ShadowRoot};
+use sillar_css::*;
+use sillar_dom::{Document, NodeId, ShadowMode, ShadowRoot};
 use std::rc::Rc;
 
 struct Random(u64);

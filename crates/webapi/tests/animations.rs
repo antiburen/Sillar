@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_css::values::{AnimationDirection, AnimationFillMode};
-use rsm_webapi::*;
+use sillar_css::values::{AnimationDirection, AnimationFillMode};
+use sillar_webapi::*;
 
 /// Pasa el tiempo como en una pagina que se ve: tareas y, si se pidio, un fotograma (los eventos
 /// de las animaciones salen en el paso "actualizar animaciones y enviar eventos" del fotograma).
@@ -51,8 +51,8 @@ fn animate_avanza_y_termina() {
         assert_eq!(
             s.keyframes,
             vec![
-                (rsm_css::KeyframeOffset::plain(0.0), None, "opacity:0".to_string()),
-                (rsm_css::KeyframeOffset::plain(1.0), None, "opacity:1;transform:scale(2)".to_string())
+                (sillar_css::KeyframeOffset::plain(0.0), None, "opacity:0".to_string()),
+                (sillar_css::KeyframeOffset::plain(1.0), None, "opacity:1;transform:scale(2)".to_string())
             ]
         );
         assert_eq!(

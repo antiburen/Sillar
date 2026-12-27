@@ -1,14 +1,14 @@
-# rsm-webapi-decoders
+# sillar-webapi-decoders
 
-The WebCodecs decoders for scripts, shaped as in Chrome, on the data of `rsm-webapi-codecs`: `ImageDecoder` (still and
+The WebCodecs decoders for scripts, shaped as in Chrome, on the data of `sillar-webapi-codecs`: `ImageDecoder` (still and
 animated pictures, from a buffer or a stream) and `AudioDecoder` (Opus, AAC LC, MP3, Vorbis, FLAC, PCM and G.711) in
 secure contexts and, when the embedder decodes video, `VideoDecoder` (H.264, in windows and dedicated workers).
 
 Not supported yet: other video codecs. Details and differences with Chrome in `docs/estado/webapi.md`.
 
 ## Allowed dependencies
-`rsm-codecs`, `rsm-opus`, `rsm-image`, `rsm-js`, `rsm-media` (only to read `avcC`), `rsm-webapi-codecs`,
-`rsm-webapi-host`, `rsm-webapi-core`.
+`sillar-codecs`, `sillar-opus`, `sillar-image`, `sillar-js`, `sillar-media` (only to read `avcC`), `sillar-webapi-codecs`,
+`sillar-webapi-host`, `sillar-webapi-core`.
 
 ## Public interface
 For the core: `register` and `hide_if_insecure`, `offloaded` (what another thread decoded), `codec_event` (what the
@@ -17,7 +17,7 @@ was decoded).
 
 ## Security invariants
 - Image bytes are hostile and may never end: `ImageDecoder` takes at most 64 MiB, decodes off the page thread with the
-  limits of `rsm-image`, and no borrow of its state is held while a script of the page can run.
+  limits of `sillar-image`, and no borrow of its state is held while a script of the page can run.
 - Audio chunks are hostile: the queue of an `AudioDecoder` is bounded in calls and bytes, one chunk cannot decode to
   more than 64 MiB, `reset()`, `close()` and closing the document stop the other thread, and what it did for an
   earlier configuration is thrown away.
@@ -25,9 +25,9 @@ was decoded).
   once the frame counts against the memory cap: a page that keeps its frames stops its own decoder and nothing else.
 
 ## How to test
-`cargo test -p rsm-webapi-decoders`, `cargo test -p rsm-webapi --test codecs` and
-`cargo test -p rsm-engine --test image_decoder`, `--test audio_decoder` and `--test video_decoder` (with a fake
-decoder; the real one, in `rsmium`'s `video_decoder` and `video_decoder_hostile`).
+`cargo test -p sillar-webapi-decoders`, `cargo test -p sillar-webapi --test codecs` and
+`cargo test -p sillar-engine --test image_decoder`, `--test audio_decoder` and `--test video_decoder` (with a fake
+decoder; the real one, in `sillar`'s `video_decoder` and `video_decoder_hostile`).
 
 ## Key files
 `src/image.rs` (`ImageDecoder`), `src/audio_decoder.rs` (`AudioDecoder`), `src/audio_codec.rs` (its codecs, on the

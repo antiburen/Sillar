@@ -1,16 +1,16 @@
 //! Enlace de `sw.js` con el navegador. La API esta en JavaScript y se instala la primera vez que
 //! se toca (en una ventana, solo en contexto seguro y si el integrador ofrece service workers) o
 //! al arrancar el hilo de un service worker. Este modulo le da lo que no puede hacer solo: mandar
-//! y recibir mensajes de [`rsm_sw::op`], resolver URL, aplicar la CSP y lanzar eventos de
+//! y recibir mensajes de [`sillar_sw::op`], resolver URL, aplicar la CSP y lanzar eventos de
 //! confianza.
 
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::fetchobj;
 use crate::net::{Body, Guard, HeadersData, RequestData};
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_js::{Runtime, Value, ValueType};
-use rsm_sw::op;
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_js::{Runtime, Value, ValueType};
+use sillar_sw::op;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -56,7 +56,7 @@ fn state(cx: &Cx) -> &State {
 
 /// `navigator.serviceWorker` y sus interfaces en una ventana de contexto seguro, si el integrador
 /// los ofrece.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     if !crate::page::secure_context(cx) || !cx.host().service_workers() {
         return Ok(());
@@ -72,18 +72,18 @@ pub fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
             "(function (install) { 'use strict'; const g = globalThis, dp = Object.defineProperty, read = Reflect.get, p = Object.getPrototypeOf(g); if (p === null || p === Object.prototype) return;\
              const nav = g.navigator, np = nav !== null && typeof nav === 'object' ? Object.getPrototypeOf(nav) : null;\
              if (np !== null) dp(np, 'serviceWorker', Object.getOwnPropertyDescriptor({ get serviceWorker() { install(); return read(np, 'serviceWorker', this); } }, 'serviceWorker')); })",
-            "rsm:sw-boot",
+            "sillar:sw-boot",
         )
         .map_err(|e| cx.jerr(e))?;
     call(cx, rt, boot, Value::UNDEFINED, &[inst])?;
-    rsm_webapi_core::deferred::lazy_interfaces(cx, rt, NAMES, |cx, rt| {
+    sillar_webapi_core::deferred::lazy_interfaces(cx, rt, NAMES, |cx, rt| {
         ensure(cx, rt, Value::UNDEFINED)?;
         Ok(cx.misc(rt, "swClasses"))
     })
 }
 
 /// El hilo de un service worker: su global y su primer mensaje (`START`), antes de su script.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn scope(cx: &Rc<Cx>, rt: &mut Runtime, start: &[u8]) -> Res<()> {
     let Some(first) = Stream::default().push(start).ok().and_then(|l| l.into_iter().next()) else { return Ok(()) };
     let v = to_js(cx, rt, &first)?;
@@ -94,7 +94,7 @@ pub fn scope(cx: &Rc<Cx>, rt: &mut Runtime, start: &[u8]) -> Res<()> {
 }
 
 /// El hilo de un service worker ya ejecuto su script principal.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn evaluated(cx: &Cx, rt: &mut Runtime, ok: bool) {
     let global = rt.global_object();
     let fetch = crate::events::anyone_listens(cx, rt, &[global], "fetch");
@@ -102,7 +102,7 @@ pub fn evaluated(cx: &Cx, rt: &mut Runtime, ok: bool) {
 }
 
 /// El hilo `ctx` de un service worker de esta ventana termino por su cuenta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn exited(cx: &Cx, ctx: u32) {
     send(cx, ctx, &Item::List(vec![Item::Num(f64::from(op::EXITED))]));
 }
@@ -131,7 +131,7 @@ fn acknowledge(cx: &Cx) {
 }
 
 /// Mensajes del navegador para este contexto: cada uno en su tarea, en orden.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn receive(cx: &Cx, _rt: &mut Runtime, data: &[u8]) -> Res<()> {
     let s = state(cx);
     if s.broken.get() {
@@ -188,7 +188,7 @@ fn blank_reply(it: &Item) -> Option<Item> {
     })
 }
 
-type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &rsm_js::CallInfo) -> Res<Value>>;
+type Native = Box<dyn Fn(&Rc<Cx>, &mut Runtime, &sillar_js::CallInfo) -> Res<Value>>;
 
 /// Evalua `sw.js` y le da las primitivas; `start`, el primer mensaje del hilo de un service
 /// worker (`undefined` en una ventana).
@@ -196,8 +196,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     if state(cx).installed.replace(true) {
         return Ok(());
     }
-    rsm_webapi_core::deferred::loaded(cx, "serviceworker");
-    let init = rt.eval_internal(include_str!("sw.js"), "rsm:sw").map_err(|e| cx.jerr(e))?;
+    sillar_webapi_core::deferred::loaded(cx, "serviceworker");
+    let init = rt.eval_internal(include_str!("sw.js"), "sillar:sw").map_err(|e| cx.jerr(e))?;
     let keep_init = rt.root(init);
     let n = rt.object();
     let keep = rt.root(n);
@@ -212,7 +212,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
                 }
                 // El documento en blanco de un marco no es un cliente para el navegador: lo que pide
                 // no sale, y lo que espera respuesta la tiene aqui.
-                if rsm_webapi_core::blank::is_blank_frame(cx) {
+                if sillar_webapi_core::blank::is_blank_frame(cx) {
                     if let Some(reply) = blank_reply(&it) {
                         let mut bytes = Vec::new();
                         frame(&reply, &mut bytes);
@@ -249,7 +249,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
                 let s = rt.value_to_string(call.arg(0)).map_err(|e| cx.jerr(e))?;
                 let Some(url) = crate::page::resolve(cx, &s) else { return Ok(Value::FALSE) };
                 let doc = crate::page::policy_url(cx);
-                Ok(Value::boolean(rsm_webapi_core::csp::check(cx, "worker-src", url.as_str(), |p| p.allows_worker(&url, &doc))))
+                Ok(Value::boolean(sillar_webapi_core::csp::check(cx, "worker-src", url.as_str(), |p| p.allows_worker(&url, &doc))))
             }),
         ),
         ("react", 3, Box::new(|cx, rt, call| rt.react(call.arg(0), call.arg(1), call.arg(2)).map_err(|e| cx.jerr(e)))),
@@ -259,8 +259,8 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
             "ser",
             2,
             Box::new(|cx, rt, call| {
-                let items = rsm_webapi_core::worker::serialize(cx, rt, call.arg(0), call.arg(1))?;
-                let Ok((bytes, ports)) = rsm_webapi_core::worker::sw_export(cx, items, op::MAX_MESSAGE) else { return Ok(Value::NULL) };
+                let items = sillar_webapi_core::worker::serialize(cx, rt, call.arg(0), call.arg(1))?;
+                let Ok((bytes, ports)) = sillar_webapi_core::worker::sw_export(cx, items, op::MAX_MESSAGE) else { return Ok(Value::NULL) };
                 if bytes.len() > op::MAX_MESSAGE {
                     return Ok(Value::NULL);
                 }
@@ -372,7 +372,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     for (name, arity, f) in fns.into_iter().chain(answering()) {
         let c = cx.clone();
         let v = rt.new_function(name, arity, move |rt, call| f(&c, rt, call));
-        rsm_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
+        sillar_webapi_core::bind::define_native(cx, rt, n, name, v, false)?;
     }
     let originals = cx.misc(rt, "originals");
     let originals = call(cx, rt, originals, Value::UNDEFINED, &[])?;
@@ -380,7 +380,7 @@ fn ensure(cx: &Rc<Cx>, rt: &mut Runtime, start: Value) -> Res<()> {
     // En la ventana las interfaces quedan aqui; en un service worker, ya en su global.
     let classes = get(cx, rt, api, "classes")?;
     let holder = if classes.is_null() { rt.global_object() } else { classes };
-    rsm_webapi_core::deferred::order_named(cx, rt, holder, &INTERFACES)?;
+    sillar_webapi_core::deferred::order_named(cx, rt, holder, &INTERFACES)?;
     cx.set_misc(rt, "swClasses", classes);
     let receive = get(cx, rt, api, "receive")?;
     cx.set_misc(rt, "swReceive", receive);
@@ -396,8 +396,8 @@ fn ports_arg(rt: &mut Runtime, v: Value) -> Vec<(u64, u64)> {
 /// El valor de un mensaje en este contexto y los puertos que trae. `None`: no se puede
 /// reconstruir.
 fn decode(cx: &Cx, rt: &mut Runtime, data: &[u8], ports: &[(u64, u64)]) -> Res<Option<(Value, Vec<Value>)>> {
-    let Some(items) = rsm_webapi_core::message::decode(data, ports) else { return Ok(None) };
-    match rsm_webapi_core::worker::deserialize_ports(cx, rt, items) {
+    let Some(items) = sillar_webapi_core::message::decode(data, ports) else { return Ok(None) };
+    match sillar_webapi_core::worker::deserialize_ports(cx, rt, items) {
         Ok(got) => Ok(Some(got)),
         Err(e) if cx.is_term(e) => Err(e),
         Err(_) => Ok(None),
@@ -509,7 +509,7 @@ fn fetch_event(cx: &Cx, rt: &mut Runtime, l: &[Item]) -> Res<Value> {
 }
 
 /// El primer argumento, un numero de evento.
-fn event_of(call: &rsm_js::CallInfo) -> u64 {
+fn event_of(call: &sillar_js::CallInfo) -> u64 {
     call.arg(0).as_number().unwrap_or(0.0).max(0.0) as u64
 }
 
@@ -589,8 +589,8 @@ fn answering() -> Vec<(&'static str, u32, Native)> {
         ("respond", 2, Box::new(|cx, rt, call| respond(cx, rt, event_of(call), call.arg(1)))),
         // Un lector del cuerpo que no pasa por nada de la pagina: cada llamada da el trozo
         // siguiente.
-        ("reader", 1, Box::new(|cx, rt, call| rsm_webapi_core::data::stream_hook(cx, rt, "hostReader", &[call.arg(0)]))),
-        ("cancel", 1, Box::new(|cx, rt, call| rsm_webapi_core::data::stream_hook(cx, rt, "hostCancel", &[call.arg(0)]))),
+        ("reader", 1, Box::new(|cx, rt, call| sillar_webapi_core::data::stream_hook(cx, rt, "hostReader", &[call.arg(0)]))),
+        ("cancel", 1, Box::new(|cx, rt, call| sillar_webapi_core::data::stream_hook(cx, rt, "hostCancel", &[call.arg(0)]))),
         // Bytes de un trozo, o -1 si no es un `Uint8Array`.
         (
             "length",

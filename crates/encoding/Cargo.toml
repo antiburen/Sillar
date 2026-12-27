@@ -1,5 +1,5 @@
 [package]
-name = "rsm-encoding"
+name = "sillar-encoding"
 description = "Encoding Standard (WHATWG): etiquetas, decodificadores, codificadores y deteccion"
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

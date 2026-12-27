@@ -1,6 +1,6 @@
 //! Pegamento de las transiciones de vista: lo que solo sabe hacer quien pinta (grabar la imagen
 //! quieta, pintar el arbol de `::view-transition`, decir a quien va el raton). Que toca en cada
-//! fotograma lo decide `rsm-view-transition`.
+//! fotograma lo decide `sillar-view-transition`.
 
 use super::Painter;
 use crate::controls;
@@ -9,12 +9,12 @@ use crate::host::Host;
 use crate::limits::UNLOAD_BUDGET;
 use crate::page::Doc;
 use crate::view::View;
-use rsm_css::{ComputedStyle, StateFlags};
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{Color, DisplayList, Rect, Transform};
-use rsm_layout::{Affine, Hit, Part};
-use rsm_view_transition::{Captured, MARGIN, Shot, Stage, Surface};
-use rsm_webapi::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
+use sillar_css::{ComputedStyle, StateFlags};
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{Color, DisplayList, Rect, Transform};
+use sillar_layout::{Affine, Hit, Part};
+use sillar_view_transition::{Captured, MARGIN, Shot, Stage, Surface};
+use sillar_webapi::view_transition::{ViewTransitionEvent, ViewTransitionRequest};
 use std::time::Instant;
 
 impl View {
@@ -73,7 +73,7 @@ impl View {
         self.record_frame(doc, now);
         match self.transition.to_capture(doc, &mut self.styles, &self.layout, viewport, self.env.px()) {
             Some(named) => {
-                let split = rsm_view_transition::split(doc, &self.layout, &named);
+                let split = sillar_view_transition::split(doc, &self.layout, &named);
                 let images = named.iter().zip(split.of).zip(0u64..);
                 let old = images.filter_map(|((n, items), i)| Some((n.clone(), self.shoot(doc, now, (n.node, i), &items, viewport)?))).collect();
                 self.transition.captured(viewport, old, now);
@@ -87,7 +87,7 @@ impl View {
     /// La imagen de `node`: sus ordenes (`items`), con el origen de su caja en (`margin`, `margin`).
     fn shoot(&mut self, doc: &Document, now: Instant, (node, index): (NodeId, u64), items: &[u32], viewport: (f32, f32)) -> Option<Shot> {
         let px = self.env.px();
-        let place = rsm_view_transition::place(doc, &self.layout, node, viewport)?;
+        let place = sillar_view_transition::place(doc, &self.layout, node, viewport)?;
         let margin = MARGIN * px;
         let [a, b, c, d, e, f] = place.matrix;
         let back = (Affine { a, b, c, d, e: e * px, f: f * px }).inverse()?;
@@ -152,7 +152,7 @@ impl Doc {
         }
         let Some(stills) = self.js(|w| w.gl_stills(&nodes)) else { return };
         let mut shown = self.view.shared.canvases.borrow_mut();
-        shown.extend(stills.iter().filter_map(|(n, b)| Some((*n, rsm_canvas::canvas2d::image_of(b)?))));
+        shown.extend(stills.iter().filter_map(|(n, b)| Some((*n, sillar_canvas::canvas2d::image_of(b)?))));
     }
 
     /// La transicion entre documentos del que se va (HTML, «deactivate a document for a
@@ -263,13 +263,13 @@ impl Surface for Painter<'_> {
         self.rec.push_transform(Transform::new(m.a, m.b, m.c, m.d, m.e, m.f));
     }
 
-    fn effects(&mut self, st: &ComputedStyle, r: rsm_layout::Rect) -> bool {
+    fn effects(&mut self, st: &ComputedStyle, r: sillar_layout::Rect) -> bool {
         let open = self.layer(st, r, None);
         self.cover = None;
         open
     }
 
-    fn snapshot(&mut self, list: &DisplayList, dest: rsm_layout::Rect, id: u64) {
+    fn snapshot(&mut self, list: &DisplayList, dest: sillar_layout::Rect, id: u64) {
         self.rec.embed(list, Rect::new(dest.x, dest.y, dest.w, dest.h), (1.0, 1.0), id);
     }
 

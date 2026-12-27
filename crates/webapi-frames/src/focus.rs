@@ -5,11 +5,11 @@
 //! moverse, como en Chrome, pierde el foco el elemento y despues su ventana, y lo ganan la ventana
 //! y despues el elemento.
 
-use rsm_dom::NodeId;
-use rsm_js::Runtime;
-use rsm_webapi_core::blank::{Child, in_realm, is_retired, kid, up};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::focus::{set_focus, window_focus_event, window_switched};
+use sillar_dom::NodeId;
+use sillar_js::Runtime;
+use sillar_webapi_core::blank::{Child, in_realm, is_retired, kid, up};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::focus::{set_focus, window_focus_event, window_switched};
 
 /// El documento en blanco del marco que es el elemento con foco de `cx`.
 fn held(cx: &Cx) -> Option<Child> {
@@ -77,7 +77,7 @@ fn regain(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 }
 
 /// El teclado pasa a la ventana de `cx`: por `focus()` en ella o una pulsacion sobre su marco.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn take(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if reach(cx, rt)? {
         regain(cx, rt)?;
@@ -87,7 +87,7 @@ pub fn take(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// Antes de que el elemento con foco de `cx` pase a ser `new`: mueve el teclado si hace falta.
 /// `true` si con eso ya esta todo (el elemento es un marco, o el cambio se abandona).
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn moves(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<bool> {
     if new.is_some() && !reach(cx, rt)? {
         return Ok(true);
@@ -107,7 +107,7 @@ pub fn moves(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<bool> {
 }
 
 /// La ventana del sistema se va o vuelve: avisa el documento que tiene el teclado.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     match held(cx) {
         Some(c) => switched(&c.cx, rt, on),

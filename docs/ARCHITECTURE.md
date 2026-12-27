@@ -40,19 +40,19 @@ another low integrity process of the user can open them, not even while they are
 LPAC (`WIN://NOALLAPPPKG` in the token).
 
 ## Frames
-The frame tree of each tab exists only in the browser (`rsm-host`, `frames.rs`). A frame's document is just another page of the
+The frame tree of each tab exists only in the browser (`sillar-host`, `frames.rs`). A frame's document is just another page of the
 renderer for its site; the process key is site, profile and, if the frame is cross-site, top-level site. Documents
 without network (`srcdoc`, `data:`) go with whoever wrote them. Every document is a JavaScript realm with its own window; the
-initial blank document of a frame is a realm of its container's (created by `rsm-webapi-frames`; the registry of those realms
-is `rsm-webapi-core/blank.rs`), and each window only recognizes as its own the objects of its realm: the brand of a
+initial blank document of a frame is a realm of its container's (created by `sillar-webapi-frames`; the registry of those realms
+is `sillar-webapi-core/blank.rs`), and each window only recognizes as its own the objects of its realm: the brand of a
 platform object is the state its window keeps for it, so an object passed as an argument to another window of the runtime
 with the same origin is read in its own window's tables (`blank::holder`), never copied into the caller's.
 
 The browser gives each document an agent (`ScriptContext::agent`): documents of one tab with the same exact origin, the same
 `crossOriginIsolated` and the same process share it, and opaque origins share with nobody. `FrameTree` names, with their pages,
 the windows of a document's own agent; a renderer has no message to ask for one. The documents of an agent share one
-`Runtime`, so they reach each other synchronously: `rsm-renderer/agents.rs` groups the pages (and keeps out a document whose
-origin or isolation does not match, whatever number it was given) and `rsm-webapi-core/agent.rs` keeps which realms are in it.
+`Runtime`, so they reach each other synchronously: `sillar-renderer/agents.rs` groups the pages (and keeps out a document whose
+origin or isolation does not match, whatever number it was given) and `sillar-webapi-core/agent.rs` keeps which realms are in it.
 A page alone in its agent keeps its own runtime; when a second one joins, the group holds it and lends it to whichever page is
 being served, while the others' trees and views are lent to their windows, because the code that runs may read and change
 them. A document that goes away (navigated or removed) keeps its objects but is inert: its `Host` is swapped for one that does
@@ -60,18 +60,18 @@ nothing, and its realm lives while something reaches it. A message between membe
 (`WindowRef::Member`, only between pages of one agent), which sets its origin.
 
 The browser sets each document's origin, its top-level site and its isolation, and applies the embedding policy
-(`rsm-headerpolicy`, `embed.rs`) before delivering anything. A renderer names another window with a relative reference that the browser
+(`sillar-headerpolicy`, `embed.rs`) before delivering anything. A renderer names another window with a relative reference that the browser
 resolves; the browser sets the origin of a message itself. Speaking on behalf of another page gets the renderer killed.
 
 Messages use the workers' format (`webapi-core/worker.rs`), serialized to bytes by `webapi-core/message.rs`; the browser checks their
-shape. Transferred ports are identified in each document by numbers handed out by the browser (`rsm-host`, `frames/ports.rs`): a port that
+shape. Transferred ports are identified in each document by numbers handed out by the browser (`sillar-host`, `frames/ports.rs`): a port that
 nobody gave to a page does not exist for it.
 
 Each frame paints into its own surface. The renderer that contains it says where it goes, how it is clipped and what covers it; the browser composites
 and dispatches the mouse with that same data, so whatever the user sees is what receives the click.
 
 ## Permissions policy
-`rsm_net::permissions_policy` holds the one policy of the platform: for each document the browser computes which features it
+`sillar_net::permissions_policy` holds the one policy of the platform: for each document the browser computes which features it
 may use from the parent's policy, the frame element's `allow` and `allowfullscreen` attributes and the `Permissions-Policy`
 header of every document on the way down. Features: `fullscreen`, `picture-in-picture`, `cross-origin-isolated`,
 `clipboard-read`, `clipboard-write`, `camera`, `microphone`. The result
@@ -82,17 +82,17 @@ bits (`ScriptContext::features`) to answer its scripts.
 The browser keeps what the user decided per top-level origin and sends each document only what it may see: the tab gets its
 own origin's decisions and a frame only the ones the permissions policy can delegate (geolocation, camera, microphone), in
 `ScriptContext::permissions` and, when they change, `PermissionStates` (`permissions.query` and its `change`). The device
-list is filtered in the browser (`rsm-host`, `requests/capture.rs`, with `rsm-capture`): a renderer never receives the name or
+list is filtered in the browser (`sillar-host`, `requests/capture.rs`, with `sillar-capture`): a renderer never receives the name or
 identifier of a device its document may not show. Without permission there is one blank entry per class that is present.
-The list of real devices is read by the browser process itself (`rsm-capture`, with `rsm-sys-capture`), because no
+The list of real devices is read by the browser process itself (`sillar-capture`, with `sillar-sys-capture`), because no
 AppContainer sees them: access is denied or the list comes back empty. One thread does it, one read at a time, and the
 browser thread never waits: a sound service that does not answer only costs that thread, and after ten seconds the page
 gets the last list that could be read (or an empty one) and the failure is logged. System identifiers never leave the
-browser. The capture process (`rsm-captureproc`) is the one that opens devices; reading from real ones is not written,
+browser. The capture process (`sillar-captureproc`) is the one that opens devices; reading from real ones is not written,
 so only the test mode offers capture, with a made-up list that the capture process gives.
 
 `getUserMedia` (audio, test mode only) goes permission, then indicator, then device. The browser keeps each request
-(`rsm_capture::sessions`): one question per document. As in Chrome the user may allow it while visiting the site (kept
+(`sillar_capture::sessions`): one question per document. As in Chrome the user may allow it while visiting the site (kept
 by the site of the tab, in memory only in incognito, removed from the site panel or the recording indicator), allow it this
 time (lasts as long as the document) or refuse (kept too); a frame of another origin also needs `Permissions-Policy`. A
 grant never skips the indicator: the interface is told to show the indicator and the device is opened only once it says it was painted. The renderer receives the ring,
@@ -101,7 +101,7 @@ page and losing its renderer close the stream. The renderer cannot ask for camer
 permission message.
 
 ## Clipboard
-The browser owns the clipboard. `navigator.clipboard` (`rsm-webapi/clipboard.js`) checks what the page can check for itself
+The browser owns the clipboard. `navigator.clipboard` (`sillar-webapi/clipboard.js`) checks what the page can check for itself
 and the browser checks it again (`requests/clipboard.rs`): secure context, permissions policy, keyboard focus and, to write, a
 recent user input (at most 16 writes per input). Reading always ends in a user decision: the browser turns the request into a
 `ClipboardRead` permission question and only then reads; a renderer cannot ask for that permission any other way. Keyboard
@@ -111,14 +111,14 @@ clipboard decodes page data. In test mode the pages' clipboard lives in memory.
 
 ## Cross-origin isolation
 COOP `same-origin` and COEP (`require-corp` or `credentialless`) on a top-level document of a secure context open an
-isolated group (`rsm_net::isolation`). The browser decides it with the headers it received itself; the renderer only gets
+isolated group (`sillar_net::isolation`). The browser decides it with the headers it received itself; the renderer only gets
 `crossOriginIsolated` in `ScriptContext` and picks the resolution of its clocks with it (5 us; 100 us outside), always with a
 random jump per interval like Chrome. An isolated document goes in a process per origin marked as isolated
 (`SiteKey::isolated`, `host/isolation.rs`), never shared with a non-isolated one; a frame of another origin goes in its own,
 with the origin at the top.
 
 - Requests: they carry the document's COEP (`Request::embedder_policy`). `require-corp` blocks `no-cors` responses from
-  another origin without `Cross-Origin-Resource-Policy`; `credentialless` lets them through without cookies. `rsm-net` does it
+  another origin without `Cross-Origin-Resource-Policy`; `credentialless` lets them through without cookies. `sillar-net` does it
   before handing over a single byte.
 - Frames: inside a document with COEP, a frame's document has to carry it (and CORP if it is from another origin); otherwise the
   frame stays empty. The capability reaches a frame according to the permissions policy (`cross-origin-isolated`, by default only
@@ -126,22 +126,22 @@ with the origin at the top.
 - Dedicated workers: their script is requested with destination `worker` in `same-origin` mode and, if whoever creates it has
   COEP, it has to carry it (the static imports of a module worker do not); they inherit `crossOriginIsolated` from their creator.
 - Windows: `window.open` and targeted links open tabs that form a browsing context group, which only the browser knows
-  (`rsm-host/windows.rs`). A renderer names another window with a relative reference (`Opener`, `Popup`, `Window`) and the
+  (`sillar-host/windows.rs`). A renderer names another window with a relative reference (`Opener`, `Popup`, `Window`) and the
   browser decides who reaches whom; `noopener` and a `Cross-Origin-Opener-Policy` switch keep or take a window out of the
   group. An opened window has its own agent. Whoever opened it is told its URL (`WindowState::Location`) only while it shows a
   document of its exact origin (not opaque, same private browsing and `crossOriginIsolated`): decided at each commit, and sent
   to the opener before the new document is sent to its renderer.
 
 ## IndexedDB
-The data lives in the browser (`rsm-idb`), with one engine per profile: the normal one writes a log per partition and origin,
-encrypted with DPAPI like the rest of the profile; the incognito one lives only in memory. The renderer has the API (`rsm-webapi-idb/idb.js`,
-on top of primitives in `idb.rs`) and talks to the engine through an asynchronous stream of lists (`rsm_idb::tlv`) in `Idb` messages;
+The data lives in the browser (`sillar-idb`), with one engine per profile: the normal one writes a log per partition and origin,
+encrypted with DPAPI like the rest of the profile; the incognito one lives only in memory. The renderer has the API (`sillar-webapi-idb/idb.js`,
+on top of primitives in `idb.rs`) and talks to the engine through an asynchronous stream of lists (`sillar_idb::tlv`) in `Idb` messages;
 workers send theirs up through the window that created them. The partition and the origin are set by the browser; the identifiers of
 connections, transactions and requests are chosen by the renderer and checked by the engine. Index keys and generated keys
-are evaluated on the stored clone with `rsm-webapi` functions that the browser passes to the engine.
+are evaluated on the stored clone with `sillar-webapi` functions that the browser passes to the engine.
 
 ## Origin private file system
-`navigator.storage.getDirectory()` lives in the browser (`rsm-opfs`), with one engine per profile (the incognito one only in
+`navigator.storage.getDirectory()` lives in the browser (`sillar-opfs`), with one engine per profile (the incognito one only in
 memory) on its own thread; copies and `fsync` go to the reading threads, so that one origin does not stop the others. The
 renderer only names things below its own origin with the `FsCall` messages; the browser sets the partition and the origin.
 The names a page gives live only in a sealed index: on disk each file has a number of ours. Contents are records of 16 KiB
@@ -157,41 +157,41 @@ still returns only when everything is on disk. `readwrite-unsafe` keeps
 nothing.
 
 ## Opaque responses
-A renderer never needs the body of an opaque response to a script's `fetch()`: the browser keeps it (`rsm-host`,
+A renderer never needs the body of an opaque response to a script's `fetch()`: the browser keeps it (`sillar-host`,
 `parked.rs`) and the renderer gets the opaque head with a number that only its document can use. With that number a
-service worker gives it as an answer and Cache Storage (`rsm_cache::Bodies`) stores it, status, headers and body, from
+service worker gives it as an answer and Cache Storage (`sillar_cache::Bodies`) stores it, status, headers and body, from
 what the browser holds; `match` hands back a new number. What a renderer says of an opaque response is never stored.
-Its quota padding is assigned by the browser from the partition, the response URL and the random number `rsm-net` gave
+Its quota padding is assigned by the browser from the partition, the response URL and the random number `sillar-net` gave
 the network response (kept by the HTTP cache), never from the content. What the browser holds is budgeted by the same
 size plus padding, so that an eviction tells nothing `estimate()` does not: per site first, never one that is being
 read. One copy of each body however many read it (a reader gets the next piece as it consumes the previous one); above
-64 MiB in memory, bodies go to temporary files sealed with an in-memory key (`rsm_sys::scratch`), never in incognito.
+64 MiB in memory, bodies go to temporary files sealed with an in-memory key (`sillar_sys::scratch`), never in incognito.
 
 ## Devices of the machine
 A renderer only says what its document wants (`ToBrowser::Device`): a request number and two flags. The browser
 checks that the document is a secure context inside its `Permissions-Policy`, asks the user for the permission of
 the tab's origin, is the only process that talks to Windows, and answers only documents that are still there and
-visible. Location (`rsm_devices::location`, `rsm_sys::location`) runs the system provider only while a granted
+visible. Location (`sillar_devices::location`, `sillar_sys::location`) runs the system provider only while a granted
 request is in a visible tab. Game pads need no permission: a document that may use them (`Permissions-Policy:
 gamepad`) hears of them only after a button is pressed while it is visible, and they are read only while one of
-those documents is on screen (`rsm_devices::gamepad`, XInput in `rsm_sys::gamepad`). Motion sensors need no
+those documents is on screen (`sillar_devices::gamepad`, XInput in `sillar_sys::gamepad`). Motion sensors need no
 permission either: only secure contexts, `accelerometer`, `gyroscope` and `magnetometer`, read while a page that
-wants them is on screen and the keyboard is in a document of its origin, rounded and at most 60 times a second (`rsm_devices::sensors`, `rsm_sys::sensors`). Speech synthesis needs a document the user touched; the browser
-keeps one queue for every document and speaks with the voices installed in Windows (`rsm_devices::speech`,
-SAPI in `rsm_sys::speech`). SAPI only synthesizes, into a stream of ours; the samples are played through the same
+wants them is on screen and the keyboard is in a document of its origin, rounded and at most 60 times a second (`sillar_devices::sensors`, `sillar_sys::sensors`). Speech synthesis needs a document the user touched; the browser
+keeps one queue for every document and speaks with the voices installed in Windows (`sillar_devices::speech`,
+SAPI in `sillar_sys::speech`). SAPI only synthesizes, into a stream of ours; the samples are played through the same
 WASAPI output as the rest of the sound, so pausing and muting take effect at once.
 
 ## BroadcastChannel and Web Locks
-The browser distributes them (`rsm_coord::CoordHub`). The scope is that of `localStorage`: profile (normal or
+The browser distributes them (`sillar_coord::CoordHub`). The scope is that of `localStorage`: profile (normal or
 incognito), partition and origin, which the browser takes from the document; an opaque origin only finds itself. The
-renderer (`rsm-webapi-coord`) only picks channel and request numbers, private to each document or worker, in
+renderer (`sillar-webapi-coord`) only picks channel and request numbers, private to each document or worker, in
 `Broadcast`, `Locks` and `CoordGone` messages. Each message goes out once per receiving client, with the list of its
 channels; what is unacknowledged is capped per client and per process, and above the cap it waits in the browser, in
 order; a sender with much waiting is held back by its send window. Whatever a document or a worker held is released when it goes away (navigation, close, terminated worker or
 crashed renderer), and a document with channels or locks does not enter the back/forward cache.
 
 ## SharedWorker
-The browser owns them (`rsm_host`, `shared_workers.rs`). In the page, `new SharedWorker` creates a channel, keeps one
+The browser owns them (`sillar_host`, `shared_workers.rs`). In the page, `new SharedWorker` creates a channel, keeps one
 end as `port` and hands the other to the browser; in the worker it arrives with `connect`. Each one runs in a hidden
 page, like a service worker, in the renderer of the script's site. The browser builds the key from what it knows of the
 document, never from the renderer: incognito, top-level site, whether an ancestor is cross-site, creator origin, URL
@@ -227,14 +227,14 @@ browser: master clock (control block read by the other two)
   media process asks; the media process keeps at most 16 MiB per player.
 - The audio device is opened by the browser, which only receives already decoded samples. If nothing
   is going to play, it is not opened: a null sink keeps the pace.
-- The `HTMLMediaElement` state machine (`rsm-media::element`) is pure: no DOM and no processes.
-- Media Source Extensions: the renderer demultiplexes the fragmented MP4 the page appends (`rsm-media::fmp4`), decides which
+- The `HTMLMediaElement` state machine (`sillar-media::element`) is pure: no DOM and no processes.
+- Media Source Extensions: the renderer demultiplexes the fragmented MP4 the page appends (`sillar-media::fmp4`), decides which
   samples remain and computes `buffered`; the samples go, through the browser, to the media process, which stores them and
   decodes them like those of a file. There is no network: the `blob:` URL only links the element to its `MediaSource`.
 
 ## WebSocket and EventSource
 ```
-page (JS) --Host::ws_*--> engine --ToBrowser::Ws*--> browser (rsm-host: network/sockets.rs) --rsm_net::WebSocket--> server
+page (JS) --Host::ws_*--> engine --ToBrowser::Ws*--> browser (sillar-host: network/sockets.rs) --sillar_net::WebSocket--> server
                  <--WsNotice-- <--ToRenderer::Ws*--  (one thread per connection)
 worker --Up::Ws*--> page (dispatches by identifier) --> same as above
 ```
@@ -247,7 +247,7 @@ worker --Up::Ws*--> page (dispatches by identifier) --> same as above
 - Each request to open says which worker asks (0, the document) and the browser applies the `connect-src` of its headers:
   the document's, a network worker's script response, the service worker's or `SharedWorker`'s script. The renderer
   already checks it; the browser does not rely on that. Policies from `<meta>` are only applied by the renderer.
-- `rsm_net::ws` is the client (RFC 6455 over HTTP/1.1); `wsframe` holds the frames and messages, pure and tested with
+- `sillar_net::ws` is the client (RFC 6455 over HTTP/1.1); `wsframe` holds the frames and messages, pure and tested with
   hostile inputs. A worker asks the page that created it for its connections, as it does with `fetch`.
 - `EventSource` has no path of its own: it is written in JavaScript (`webapi-ws/eventsource.js`) on top of `fetch` with a streaming body,
   in windows and workers.
@@ -255,19 +255,19 @@ worker --Up::Ws*--> page (dispatches by identifier) --> same as above
 ## WebGL
 ```
 page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--> RemoteGl (renderer)
-   --ToBrowser::Gl--> browser (rsm-host: graphics/webgl.rs) --ToGpu::GlCommands (4 MiB chunks)--> GPU process:
+   --ToBrowser::Gl--> browser (sillar-host: graphics/webgl.rs) --ToGpu::GlCommands (4 MiB chunks)--> GPU process:
    Server (webgl-gpu): Assembler + State::apply again --> Direct3D 11 (the compositing device)
    <--FromGpu::GlReply (Ok, Lost, Rejected, pixels in strips)-- browser <--ToRenderer::Gl--
 ```
-- The renderer never touches the GPU. Every call is validated against the GL state in `rsm-webgl`; those that produce an error are recorded
+- The renderer never touches the GPU. Every call is validated against the GL state in `sillar-webgl`; those that produce an error are recorded
   for `getError` and are not sent. The GPU process applies every command it receives to the same state and, if any does not pass, the
   renderer is lying: the context is lost. Shaders are compiled on both sides with the same compiler; the
   GPU process translates to HLSL and compiles with `d3dcompiler_47.dll`.
-- Format: `rsm_webgl::gl::cmd` (commands) and `rsm_webgl::gl::remote` (requests and replies). Pixel reads
+- Format: `sillar_webgl::gl::cmd` (commands) and `sillar_webgl::gl::remote` (requests and replies). Pixel reads
   go in strips that fit in one message. The embedder provides a `WebGlBackend` (`Host::webgl_backend`); `RemoteGl`
   implements it on top of a function that sends a message and waits for its reply, and the GPU process creates one
-  `rsm_webgl_gpu::Server` per context and hands it the contents of each `GlCommands` (details in `docs/GPU.md`, 5.4).
-- Direct3D is in a single place: `rsm-sys-gpu` (`rsm_sys_gpu::gl` is what WebGL adds on top of the same device).
+  `sillar_webgl_gpu::Server` per context and hands it the contents of each `GlCommands` (details in `docs/GPU.md`, 5.4).
+- Direct3D is in a single place: `sillar-sys-gpu` (`sillar_sys_gpu::gl` is what WebGL adds on top of the same device).
 
 ## Crates (each one only depends on the earlier ones listed)
 | Crate | Depends on | Role |
@@ -308,7 +308,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | sw | idb, url | service workers, browser side, without I/O: registrations, job queues, life cycle, clients and messages |
 | cache | sys, idb, cache-wire, protocol | the browser's Cache Storage: caches per partition, queries, batches, quotas and filling, and the thread that serves the renderers (`hub`) |
 | capture | sys, protocol | camera and microphone, browser side: the broker of the capture process, per-site identifiers and what each document may see |
-| devices | sys, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `rsm-sys`, with fake ones for tests |
+| devices | sys, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `sillar-sys`, with fake ones for tests |
 | text | codec | TrueType/CFF, shaping, glyph rasterization |
 | gfx | text | display list and rasterizer |
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
@@ -373,7 +373,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
 | host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
-| headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`rsm-host` adds the redirect checks and workers) |
+| headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`sillar-host` adds the redirect checks and workers) |
 | fswrite | sys, protocol, fsaccess, profile | what a page changes in the files and folders the user opened for writing: one thread, a temporary file next to the target that replaces it on close, size and free-space caps, and clean-up of what an unexpected exit left behind |
 | profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
@@ -385,7 +385,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
 | mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
-| rsmium | all | application, user interface and process orchestration |
+| sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |
 
 ## Where `unsafe` lives
@@ -396,8 +396,8 @@ own and the rest of the code is safe Rust by construction:
 |---|---|---|
 | sys | operating system calls (FFI) | with sys-capture, the only crates that know the OS; a Linux port replaces their insides, not their API |
 | sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
-| sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `rsm-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
-| sys-ffi | the raw FFI of the two above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `rsm-sys`; only the listed crates may depend on it |
+| sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `sillar-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
+| sys-ffi | the raw FFI of the two above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 
@@ -418,11 +418,11 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   examples (fenced or indented blocks in `///`, `//!`, `#[doc]` and Markdown; `doc = <macro>!` only as `include_str!` of
   a `.md`) only in files that belong exactly to a listed package (not to a package
   nested inside it). File extensions are compared case-insensitively (`a.RS` is `a.rs` on NTFS). FFI (`#[link]`,
-  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `rsm-sys`, `rsm-sys-ffi`,
-  `rsm-sys-gpu` and `rsm-sys-capture`. Only the listed crates depend on `rsm-sys-ffi`, none re-exports it, and its types appear in their
+  `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `sillar-sys`, `sillar-sys-ffi`,
+  `sillar-sys-gpu` and `sillar-sys-capture`. Only the listed crates depend on `sillar-sys-ffi`, none re-exports it, and its types appear in their
   public signatures only under `#[doc(hidden)]`.
   Each listed crate also
-  has its own banned constructs: `rsm-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),
+  has its own banned constructs: `sillar-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),
   without `no_mangle`, `export_name`, `link_section`, `global_asm`, `std::fs`, `std::process`, `std::net`...; none of
   them pulls code from outside its folder (`include` in any form, `path` in any attribute, `[lib] path`, `build`). In
   the other crates, `#[path]`, `include!`, `include_str!` and `include_bytes!` take a literal path that stays inside
@@ -441,21 +441,21 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   must equal, word for word, the approved copy kept there; no `build =` key.
 The allowed crates declare their own lints instead:
 each one adds `unsafe_op_in_unsafe_fn` and clippy's `undocumented_unsafe_blocks` as errors in its manifest, which
-`cargo x comprobar` requires, and none may turn them off from the code; `rsm-arch` also `missing_safety_doc`.
+`cargo x comprobar` requires, and none may turn them off from the code; `sillar-arch` also `missing_safety_doc`.
 Each one exposes a small safe API, documents every block with `// SAFETY:`, has its own tests and gets a security
 review on every change. Unsafe code is never moved into a general-purpose crate "because it is convenient": a new
 reason is a new entry in the list, approved by the coordinator.
 
-`rsm-sys-gpu` draws into windows and uploads from shared memory that `rsm-sys` owns, so `Window::raw_hwnd`,
+`sillar-sys-gpu` draws into windows and uploads from shared memory that `sillar-sys` owns, so `Window::raw_hwnd`,
 `SharedMemory::base_ptr` and `check_range` are public and `#[doc(hidden)]`: reading through the pointer still takes
-`unsafe`, which only the listed crates can write. In the other direction, the Media Foundation decoders of `rsm-sys`
+`unsafe`, which only the listed crates can write. In the other direction, the Media Foundation decoders of `sillar-sys`
 receive the Direct3D device as a COM object (`video_decoder_dxva`, `h264_dxva`) and check with `QueryInterface` that
 it is one before using it.
 
 System fonts reach the renderers without a copy (RAM): only files of the Windows font folder on a fixed local disk,
 which the broker keeps open without sharing writes or deletes for as long as it lives, are borrowed by the renderer
 (`FrozenMemory::from_broker`); any other font file is copied. The renderer cannot check that promise: it trusts the
-broker, which started it and can already write its memory. `rsm-text` caches little of a font and rereads its tables,
+broker, which started it and can already write its memory. `sillar-text` caches little of a font and rereads its tables,
 so the guarantee is that the bytes cannot change, never that the parser would survive it (see `renderer/src/fonts.rs`).
 While the browser runs, a font it has served cannot be replaced or uninstalled.
 
@@ -476,7 +476,7 @@ To keep that from collapsing:
 3. **While working:** `cargo x probar afectado <paths>` (test affected; or with the diff on standard input)
    tests the touched crates and all those that depend on them, using the graph of the `Cargo.toml` files.
    `cargo x probar humo` (smoke test; under a minute with a warm build) checks that the main path is still alive.
-   With several agents on the same machine, `RSM_PRUEBAS_PROCESOS=2` (or `--procesos 2`) is advisable: the tests
+   With several agents on the same machine, `SILLAR_PRUEBAS_PROCESOS=2` (or `--procesos 2`) is advisable: the tests
    that launch renderers and media processes run with few threads and one copy at a time.
    A test that `probar` marks `INESTABLE` (flaky) is a failure (RULES, rule 9); `--repetir N` helps reproduce it.
 4. **Before submitting:** `cargo x comprobar` (check: formatting, clippy, `unsafe`, dependencies, private data,
@@ -510,7 +510,7 @@ To keep that from collapsing:
 
 ## Testing at scale
 - **Levels:** `humo` (smoke: build everything and run `pruebas/humo.txt`), `afectado` (affected: touched crates and their dependents),
-  `completo` (full: the whole workspace), `estres` (stress: `rsm-js` and the collector and WebAssembly tests of `rsm-webapi`, with the collector at every safepoint) and
+  `completo` (full: the whole workspace), `estres` (stress: `sillar-js` and the collector and WebAssembly tests of `sillar-webapi`, with the collector at every safepoint) and
   `nocturno` (nightly: full, plus external suites with their minimums, budgets and, as a parallel job, `estres`).
 - **Our own runner:** `probar afectado|completo` builds with cargo and runs the test binaries in
   parallel (`--paralelo N`, by default a quarter of the cores, up to 4). Order: what failed recently,
@@ -520,9 +520,9 @@ To keep that from collapsing:
   `INESTABLE` (flaky); both are failures). Documentation tests are run by cargo.
   `--cargo` falls back to plain `cargo test`.
 - **History:** each binary leaves a JSON line (duration, tests, result, failures) in
-  `<CARGO_TARGET_DIR>/rsm-xtask/historial.jsonl`, outside the repository. `cargo x historial` shows the
+  `<CARGO_TARGET_DIR>/sillar-xtask/historial.jsonl`, outside the repository. `cargo x historial` shows the
   slowest ones with their trend and those that have failed or been flaky in their last ten runs.
-  The output of the failed attempts of each `FALLA SIEMPRE` or `INESTABLE` stays in `rsm-xtask/fallos/`
+  The output of the failed attempts of each `FALLA SIEMPRE` or `INESTABLE` stays in `sillar-xtask/fallos/`
   (the 100 most recent files) and the warning gives its path.
 - **CI:** on every PR, `comprobar`, `humo` and `afectado` on the diff against the base; on every push to `main`,
   `completo`; every night, `nocturno`. `afectado` is exact with respect to the crate graph (a change outside

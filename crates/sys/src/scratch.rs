@@ -66,10 +66,10 @@ mod tests {
     use super::*;
     use std::io::{BufRead, Write};
 
-    const CHILD: &str = "RSM_SCRATCH_CHILD";
+    const CHILD: &str = "SILLAR_SCRATCH_CHILD";
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-sys-scratch-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-sys-scratch-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

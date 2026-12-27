@@ -8,10 +8,10 @@ pub mod fake;
 #[cfg(test)]
 mod tests;
 
-use rsm_protocol::devices::{DeviceEvent, SpeechError, SpeechMark, VoiceInfo};
-use rsm_protocol::{DocumentId, PageId};
-use rsm_sys::speech::Playing;
-pub use rsm_sys::speech::{Event, Failure, Speech, Utterance, Voice};
+use sillar_protocol::devices::{DeviceEvent, SpeechError, SpeechMark, VoiceInfo};
+use sillar_protocol::{DocumentId, PageId};
+use sillar_sys::speech::Playing;
+pub use sillar_sys::speech::{Event, Failure, Speech, Utterance, Voice};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -245,7 +245,7 @@ impl Speaking {
     pub fn update(&mut self, speech: &Arc<dyn Speech>, muted: &dyn Fn(PageId) -> bool, report: impl Fn(Said) + Clone + Send + 'static) {
         if !self.asking.is_empty() && !self.reading {
             self.reading = true;
-            read_voices(std::thread::Builder::new().name("rsm-voces".into()), speech.clone(), report.clone());
+            read_voices(std::thread::Builder::new().name("sillar-voces".into()), speech.clone(), report.clone());
         }
         if let Some(c) = &mut self.current {
             let quiet = muted(c.item.page);

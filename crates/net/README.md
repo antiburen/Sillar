@@ -1,10 +1,10 @@
-# rsm-net
+# sillar-net
 
 The browser's networking: HTTP/1.1 and HTTP/2 over TLS, cookies, cache, HSTS, CORS, WebSocket and the
 privacy policy.
 
 ## Allowed dependencies
-`rsm-sys` (Schannel TLS and the Windows certificate chain), `rsm-codec` (decompression), `rsm-url`, `rsm-tls` (our
+`sillar-sys` (Schannel TLS and the Windows certificate chain), `sillar-codec` (decompression), `sillar-url`, `sillar-tls` (our
 own TLS 1.3 client, behind `Config::own_tls13`, off by default).
 
 ## Public interface
@@ -15,7 +15,7 @@ own TLS 1.3 client, behind `Config::own_tls13`, off by default).
 ## Security invariants
 - It only makes the requests the embedder asks for; HTTPS first, HSTS, mixed content blocked.
 - Third-party cookies blocked; local network protection based on the resolved IP, not on the name.
-- `Config::own_tls13` (experimental, off): TLS 1.3 with `rsm-tls`, certificates checked with the Windows chain plus
+- `Config::own_tls13` (experimental, off): TLS 1.3 with `sillar-tls`, certificates checked with the Windows chain plus
   Chrome's leaf checks; falls back to Schannel only when the server speaks TLS 1.2 (`Tls12Only`: a TLS 1.2 ServerHello
   without a HelloRetryRequest before; or `VersionRefused`: an unencrypted `protocol_version` alert to the first
   ClientHello), never after a certificate error, a downgrade sentinel or that alert later.
@@ -23,9 +23,9 @@ own TLS 1.3 client, behind `Config::own_tls13`, off by default).
   headers, bodies, HTTP/2 windows and WebSocket messages.
 
 ## How to test
-`cargo test -p rsm-net`. The tests use servers on 127.0.0.1 (`tests/local.rs`); `tests/internet.rs`
+`cargo test -p sillar-net`. The tests use servers on 127.0.0.1 (`tests/local.rs`); `tests/internet.rs`
 goes out to the network. `tests/tls_propio.rs` and `tests/tls_propio_windows.rs` run our own TLS against the hostile
-test server of `rsm-tls` on 127.0.0.1. Smoke: `-p rsm-net --test local`.
+test server of `sillar-tls` on 127.0.0.1. Smoke: `-p sillar-net --test local`.
 
 ## Key files
 `src/fetch.rs`, `src/tls.rs`, `src/h1.rs`, `src/h2/`, `src/cookies.rs`, `src/cache.rs`, `src/policy.rs`, `src/ws.rs`,

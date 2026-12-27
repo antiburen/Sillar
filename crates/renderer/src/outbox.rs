@@ -12,12 +12,12 @@
 //! Solo mientras todo lo que espera esta anunciado, para que el navegador decida en el orden en
 //! que se mando; lo que transfiere puertos no se anuncia (quien los recibe aun no los tendria).
 
-use rsm_protocol::{BroadcastOp, Bytes, DocumentId, PageId, ToBrowser, limits};
+use sillar_protocol::{BroadcastOp, Bytes, DocumentId, PageId, ToBrowser, limits};
 use std::collections::VecDeque;
 
 // Lo que la pagina puede mandar es lo que el protocolo admite.
-const _: () = assert!(rsm_webapi::limits::MAX_WINDOW_MESSAGE == limits::MAX_WINDOW_MESSAGE);
-const _: () = assert!(rsm_webapi::limits::MAX_WORKER_SOURCE == limits::MAX_WORKER_SOURCE);
+const _: () = assert!(sillar_webapi::limits::MAX_WINDOW_MESSAGE == limits::MAX_WINDOW_MESSAGE);
+const _: () = assert!(sillar_webapi::limits::MAX_WORKER_SOURCE == limits::MAX_WORKER_SOURCE);
 
 /// Envia al navegador, de una vez.
 pub(crate) type Out<'a> = dyn FnMut(ToBrowser) + 'a;
@@ -200,7 +200,7 @@ fn keeps_order(m: &ToBrowser) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::WindowRef;
+    use sillar_protocol::WindowRef;
 
     fn post(len: usize) -> ToBrowser {
         ToBrowser::PostMessage { page: 1, doc: 2, target: WindowRef::Parent {}, target_origin: "*".into(), data: Bytes(vec![7; len]), ports: vec![] }

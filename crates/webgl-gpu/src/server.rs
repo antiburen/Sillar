@@ -1,13 +1,13 @@
 //! Un contexto WebGL en el proceso de GPU: recibe los mensajes de `ToGpu::GlCommands`
-//! (formato de [`rsm_webgl::gl::remote`]) y devuelve el contenido de `FromGpu::GlReply`.
+//! (formato de [`sillar_webgl::gl::remote`]) y devuelve el contenido de `FromGpu::GlReply`.
 
 use crate::Executor;
-use rsm_sys_gpu::gl::Driver;
-use rsm_webgl::gl::formats::Storage;
-use rsm_webgl::gl::remote::{Assembler, PixelFormat, Reply, Request};
+use sillar_sys_gpu::gl::Driver;
+use sillar_webgl::gl::formats::Storage;
+use sillar_webgl::gl::remote::{Assembler, PixelFormat, Reply, Request};
 
 /// Dibuja un fotograma de video: (flujo, fotograma, destino, ancho, alto, voltear) -> hecho.
-pub type VideoDraw<'a> = dyn FnMut(u32, u32, &rsm_sys_gpu::gl::Rtv, u32, u32, bool) -> bool + 'a;
+pub type VideoDraw<'a> = dyn FnMut(u32, u32, &sillar_sys_gpu::gl::Rtv, u32, u32, bool) -> bool + 'a;
 
 pub struct Server {
     make: Box<dyn FnMut() -> Option<Executor>>,
@@ -38,14 +38,14 @@ impl Server {
     /// Contexto sobre el dispositivo de la composicion (mismo dispositivo y contexto inmediato,
     /// mismo hilo), con la memoria de video contada en `budget` (el del proceso). `Reset` crea el
     /// ejecutor de nuevo sobre el mismo dispositivo.
-    pub fn shared(dev: &rsm_sys_gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server {
-        let gl = rsm_sys_gpu::gl::Device::share(dev).ok();
+    pub fn shared(dev: &sillar_sys_gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server {
+        let gl = sillar_sys_gpu::gl::Device::share(dev).ok();
         Server::with_factory(Box::new(move || gl.as_ref().and_then(|g| Executor::with_budget(g.clone(), budget.clone()).ok())))
     }
 
     /// Contexto con dispositivo propio, con la memoria de video contada en `budget`.
     pub fn with_budget(driver: Driver, budget: std::sync::Arc<crate::Budget>) -> Server {
-        Server::with_factory(Box::new(move || rsm_sys_gpu::gl::Device::new(driver).and_then(|d| Executor::with_budget(d, budget.clone())).ok()))
+        Server::with_factory(Box::new(move || sillar_sys_gpu::gl::Device::new(driver).and_then(|d| Executor::with_budget(d, budget.clone())).ok()))
     }
 
     fn with_factory(mut make: Box<dyn FnMut() -> Option<Executor>>) -> Server {
@@ -56,16 +56,16 @@ impl Server {
     /// Imagen presentada que el proceso de GPU compone bajo la pagina (ver
     /// [`Request::Snapshot`]) y como lleva el alfa, segun los atributos del propio contexto (no
     /// los que diga nadie de fuera). Solo de un contexto vivo.
-    pub fn layer(&self) -> Option<(&rsm_sys_gpu::gl::Texture, rsm_sys_gpu::GlAlpha)> {
+    pub fn layer(&self) -> Option<(&sillar_sys_gpu::gl::Texture, sillar_sys_gpu::GlAlpha)> {
         let e = self.exec.as_ref()?;
         if e.is_lost() {
             return None;
         }
         let a = e.state().attrs;
         let alpha = match (a.alpha, a.premultiplied_alpha) {
-            (false, _) => rsm_sys_gpu::GlAlpha::Opaque,
-            (true, true) => rsm_sys_gpu::GlAlpha::Premultiplied,
-            (true, false) => rsm_sys_gpu::GlAlpha::Straight,
+            (false, _) => sillar_sys_gpu::GlAlpha::Opaque,
+            (true, true) => sillar_sys_gpu::GlAlpha::Premultiplied,
+            (true, false) => sillar_sys_gpu::GlAlpha::Straight,
         };
         Some((e.shown()?, alpha))
     }
@@ -120,7 +120,7 @@ impl Server {
             },
             Request::ReadPixels { x, y, w, h } => {
                 let st = e.state().read_format().map_or(Storage::Rgba8, |r| r.0);
-                if (w as u64) * (h as u64) * (format(st).bytes() as u64) > rsm_webgl::gl::remote::MAX_PIXELS as u64 {
+                if (w as u64) * (h as u64) * (format(st).bytes() as u64) > sillar_webgl::gl::remote::MAX_PIXELS as u64 {
                     e.mark_lost("lectura demasiado grande");
                     return Reply::Rejected;
                 }
@@ -131,7 +131,7 @@ impl Server {
             }
             Request::Frame { y, h, last } => {
                 let w = e.state().width as u64;
-                let r = if w * h as u64 * 4 > rsm_webgl::gl::remote::MAX_PIXELS as u64 { None } else { e.frame_rows(y, h) };
+                let r = if w * h as u64 * 4 > sillar_webgl::gl::remote::MAX_PIXELS as u64 { None } else { e.frame_rows(y, h) };
                 if last {
                     e.end_frame();
                 }
@@ -151,7 +151,7 @@ impl Server {
             }
             Request::Shown { y, h } => {
                 let w = e.shown().map_or(0, |s| s.desc().width) as u64;
-                let r = if w * h as u64 * 4 > rsm_webgl::gl::remote::MAX_PIXELS as u64 { None } else { e.shown_rows(y, h) };
+                let r = if w * h as u64 * 4 > sillar_webgl::gl::remote::MAX_PIXELS as u64 { None } else { e.shown_rows(y, h) };
                 match r {
                     Some(r) => Reply::Pixels { width: r.width, height: r.height, format: PixelFormat::Rgba8, data: r.data },
                     None => Reply::NoPixels,
@@ -177,7 +177,7 @@ impl Server {
                 Reply::Rejected
             }
             Request::ReadBuffer { serial, offset, len } => {
-                if len as usize > rsm_webgl::gl::remote::MAX_PIXELS {
+                if len as usize > sillar_webgl::gl::remote::MAX_PIXELS {
                     e.mark_lost("lectura de buffer demasiado grande");
                     return Reply::Rejected;
                 }

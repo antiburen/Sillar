@@ -6,7 +6,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 
 const SCRIPT: &str = include_str!("geometry_fuzz.js");
 const STYLE: &str = "<!DOCTYPE html><meta charset=utf-8><style>body{margin:4px;font:14px/18px monospace}

@@ -2,7 +2,7 @@
 //! sus usos y su `extractable`, formatos (raw, SPKI, PKCS #8 y JWK) y las operaciones de la
 //! especificacion de W3C con sus errores exactos.
 //!
-//! WebCrypto usa las primitivas de CNG (`rsm_sys::crypto`) con composicion de modos propia (CTR y
+//! WebCrypto usa las primitivas de CNG (`sillar_sys::crypto`) con composicion de modos propia (CTR y
 //! AES-KW sobre AES, HKDF sobre HMAC, etiquetas cortas de GCM), Ed25519 y X25519 propios. `prim` y
 //! `x509` son la base de TLS: primitivas propias o, mientras no lo sean, de CNG detras de una interfaz
 //! que no depende del sistema, y certificados X.509 con las comprobaciones de la hoja de Chrome. Los
@@ -38,7 +38,7 @@ pub use ops::{
 };
 pub use rsa::MAX_GENERATE_BITS;
 
-use rsm_sys::crypto::HashAlg;
+use sillar_sys::crypto::HashAlg;
 
 /// Errores de la especificacion (el nombre de la `DOMException`, o `TypeError`) con un mensaje.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,13 +112,13 @@ impl Hash {
     }
 
     pub(crate) fn digest(self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        rsm_sys::crypto::hash(self.sys(), data).map_err(|_| Error::Operation("The digest could not be computed"))
+        sillar_sys::crypto::hash(self.sys(), data).map_err(|_| Error::Operation("The digest could not be computed"))
     }
 }
 
 /// Sobrescribe un buffer con ceros sin que el compilador lo elimine.
 pub fn wipe(buf: &mut [u8]) {
-    rsm_sys::crypto::keys::wipe(buf);
+    sillar_sys::crypto::keys::wipe(buf);
 }
 
 /// Sobrescribe palabras secretas con ceros.

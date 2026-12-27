@@ -44,7 +44,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Key
     }
     let len = key_length(n)?;
     let mut b = vec![0u8; len as usize / 8];
-    rsm_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
+    sillar_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
     Ok(Key::new(KeyAlgorithm::Aes(n.alg, len), KeyType::Secret, extractable, usages, Material::Secret(b)))
 }
 
@@ -339,7 +339,7 @@ pub fn unwrap(key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::crypto::keys as sys;
+    use sillar_sys::crypto::keys as sys;
 
     /// Bytes deterministas para las pruebas.
     fn datos(seed: u64, len: usize) -> Vec<u8> {

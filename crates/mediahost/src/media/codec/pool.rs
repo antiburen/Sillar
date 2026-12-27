@@ -5,8 +5,8 @@
 //! libre cuando el renderer la solto y el proceso de medios ya no escribe en ella, se borra antes
 //! de darla otra vez (a otro origen o al mismo) y todas se sueltan cuando el renderer termina.
 
-use rsm_protocol::{DocumentId, PageId};
-use rsm_sys::ipc::SharedMemory;
+use sillar_protocol::{DocumentId, PageId};
+use sillar_sys::ipc::SharedMemory;
 
 /// La seccion mas pequena.
 const MIN_SECTION: u64 = 1 << 20;

@@ -186,9 +186,9 @@ pub mod limits {
     pub const MESSAGE_COST: usize = 128;
     /// Puertos que puede llevar.
     pub const MAX_MESSAGE_PORTS: usize = 64;
-    /// Mensaje de WebGL entre renderer, navegador y proceso de GPU (ver `rsm_webgl::gl::remote`).
+    /// Mensaje de WebGL entre renderer, navegador y proceso de GPU (ver `sillar_webgl::gl::remote`).
     pub const MAX_GL_MESSAGE: usize = 4 << 20;
-    /// Trozo de la corriente de IndexedDB (ver `rsm_idb::tlv`) en un mensaje.
+    /// Trozo de la corriente de IndexedDB (ver `sillar_idb::tlv`) en un mensaje.
     pub const MAX_IDB_CHUNK: usize = 4 << 20;
     /// Trozo maximo de la corriente de Cache Storage.
     pub const MAX_CACHE_CHUNK: usize = 4 << 20;

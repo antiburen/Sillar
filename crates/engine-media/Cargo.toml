@@ -1,5 +1,5 @@
 [package]
-name = "rsm-engine-media"
+name = "sillar-engine-media"
 description = "Audio y video de un documento: estado, reproductor, controles y subtitulos, sin el documento del motor"
 version.workspace = true
 edition.workspace = true
@@ -7,18 +7,18 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-compose.workspace = true
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-editing.workspace = true
-rsm-gfx.workspace = true
-rsm-layout.workspace = true
-rsm-media.workspace = true
-rsm-strings.workspace = true
-rsm-text.workspace = true
-rsm-url.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-media.workspace = true
+sillar-compose.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-editing.workspace = true
+sillar-gfx.workspace = true
+sillar-layout.workspace = true
+sillar-media.workspace = true
+sillar-strings.workspace = true
+sillar-text.workspace = true
+sillar-url.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-media.workspace = true
 
 [lints]
 workspace = true

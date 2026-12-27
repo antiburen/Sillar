@@ -1,0 +1,161 @@
+# Interfaz publica de sillar-webapi-codecs (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Account:: fn charge(self: &Arc<Self>, cx: &Cx, rt: &mut Runtime, bytes: usize) -> Res<Charge>
+Account:: fn hold(self: &Arc<Self>, cx: &Cx, rt: &mut Runtime, bytes: &Arc<[u8]>) -> Res<()>
+Account:: fn of(cx: &Cx) -> Arc<Account>
+Chunk:: fn interface(video: bool) -> &'static str
+ColorSpace:: fn default_for(f: &Format) -> ColorSpace
+ColorSpace:: fn object(&self, cx: &Cx, rt: &mut Runtime) -> Res<Value>
+ColorSpace:: fn read(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<ColorSpace>
+Format:: fn alignment(&self) -> (u32, u32)
+Format:: fn by_name(name: &str) -> Option<&'static Format>
+Format:: fn has_alpha(&self) -> bool
+Format:: fn is_rgb(&self) -> bool
+Format:: fn opaque(&'static self) -> &'static Format
+Format:: fn packed_size(&self, w: u32, h: u32) -> Option<usize>
+Frame:: fn close(&mut self)
+Init:: fn apply(&self, cx: &Cx, rt: &mut Runtime, source: Frame) -> Res<Frame>
+Init:: fn read(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Init>
+Init:: fn timestamp(&self) -> Option<i64>
+Pixels:: fn canvas(map: Bitmap, charge: Charge) -> Pixels
+Rect:: fn aligned(&self, f: &Format) -> Result<(), String>
+Samples:: fn new(data: Vec<u8>, charge: Charge) -> Samples
+audio: Audio.channels: u32
+audio: Audio.format: &'static str
+audio: Audio.frames: u32
+audio: Audio.rate: f32
+audio: Audio.samples: Option<Arc<Samples>>
+audio: Audio.timestamp: i64
+audio: Samples.data: Vec<u8>
+audio: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg)
+audio: struct Audio
+audio: struct Samples
+chunk: Bytes.data: Vec<u8>
+chunk: Chunk.bytes: Arc<Bytes>
+chunk: Chunk.duration: Option<u64>
+chunk: Chunk.key: bool
+chunk: Chunk.timestamp: i64
+chunk: Chunk.video: bool
+chunk: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg)
+chunk: struct Bytes
+chunk: struct Chunk
+color: ColorSpace.full_range: Option<bool>
+color: ColorSpace.matrix: Option<&'static str>
+color: ColorSpace.primaries: Option<&'static str>
+color: ColorSpace.transfer: Option<&'static str>
+color: const MATRICES: [&str; 5]
+color: const PRIMARIES: [&str; 5]
+color: const TRANSFERS: [&str; 6]
+color: fn order_channels(rgba: &mut [u8], dst: &Format)
+color: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg)
+color: fn srgb_to_p3(rgba: &mut [u8])
+color: fn to_rgba(format: &Format, w: u32, h: u32, data: &[u8], r: Rect, cs: &ColorSpace) -> Vec<u8>
+color: fn yuv_into(format: &Format, w: u32, h: u32, data: &[u8], r: Rect, cs: &ColorSpace, bgr: bool, out: &mut [u8], offset: usize, stride: usize) -> bool
+color: struct ColorSpace
+fn choice(cx: &Cx, rt: &mut Runtime, v: Value, list: &[&'static str], what: &str, ty: &str) -> Res<&'static str>
+fn detach(rt: &mut Runtime, list: Option<sillar_js::Rooted>)
+fn dictionary(cx: &Cx, rt: &mut Runtime, v: Value, what: &str, name: &str) -> Res<Value>
+fn enforce(cx: &Cx, rt: &mut Runtime, v: Value, min: f64, max: f64, what: &str, member: &str) -> Res<f64>
+fn is_buffer(rt: &Runtime, v: Value) -> bool
+fn missing(cx: &Cx, rt: &mut Runtime, what: &str, dict: &str, member: &str) -> Value
+fn needs_argument(mut class: Cls) -> Cls
+fn peek<T: Any + Clone>(cx: &Cx, rt: &Runtime, v: Value) -> Option<T>
+fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+fn this<T: Any + Clone>(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<T>
+fn transfer_list(cx: &Cx, rt: &mut Runtime, init: Value, what: &str) -> Res<Option<sillar_js::Rooted>>
+frame: Data::Canvas(Bitmap)
+frame: Data::Packed(Vec<u8>)
+frame: Decoded.charge: Charge
+frame: Decoded.color: ColorSpace
+frame: Decoded.data: Vec<u8>
+frame: Decoded.display: (u32, u32)
+frame: Decoded.duration: Option<u64>
+frame: Decoded.flip: bool
+frame: Decoded.rotation: u16
+frame: Decoded.size: (u32, u32)
+frame: Decoded.timestamp: i64
+frame: Decoded.visible: Rect
+frame: Frame.color: ColorSpace
+frame: Frame.display: (u32, u32)
+frame: Frame.drawn: Option<Bitmap>
+frame: Frame.duration: Option<u64>
+frame: Frame.flip: bool
+frame: Frame.format: &'static Format
+frame: Frame.pixels: Option<Arc<Pixels>>
+frame: Frame.rotation: u16
+frame: Frame.timestamp: i64
+frame: Frame.visible: Rect
+frame: Pixels.data: Data
+frame: Pixels.format: &'static Format
+frame: Pixels.height: u32
+frame: Pixels.width: u32
+frame: const MAX_SIDE: u32
+frame: enum Data
+frame: fn decoded(d: Decoded) -> Frame
+frame: fn quarter_of(deg: f64) -> u16
+frame: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg)
+frame: struct Decoded
+frame: struct Frame
+frame: struct Init
+frame: struct Pixels
+impl Account
+impl Chunk
+impl ColorSpace
+impl Drop for Charge
+impl Format
+impl Frame
+impl Init
+impl Pixels
+impl Rect
+impl Samples
+layout: Format.bits: u8
+layout: Format.kind: Kind
+layout: Format.name: &'static str
+layout: Format.planes: &'static [Plane]
+layout: Kind::Nv12
+layout: Kind::Planar
+layout: Kind::Rgb { bgr: bool, alpha: bool }
+layout: Layout.planes: Vec<PlaneCopy>
+layout: Layout.size: usize
+layout: Plane.bytes: u32
+layout: Plane.sub_x: u32
+layout: Plane.sub_y: u32
+layout: PlaneCopy.at: PlaneLayout
+layout: PlaneCopy.left: u32
+layout: PlaneCopy.row_bytes: u32
+layout: PlaneCopy.rows: u32
+layout: PlaneCopy.top: u32
+layout: PlaneLayout.offset: u32
+layout: PlaneLayout.stride: u32
+layout: Rect.h: u32
+layout: Rect.w: u32
+layout: Rect.x: u32
+layout: Rect.y: u32
+layout: enum Kind
+layout: fn compute(format: &Format, rect: Rect, given: Option<&[PlaneLayout]>) -> Result<Layout, String>
+layout: fn copy_planes(format: &Format, w: u32, h: u32, l: &Layout, src: &[u8], dst: &mut [u8], to_packed: bool)
+layout: static FORMATS: [Format; 23]
+layout: struct Format
+layout: struct Layout
+layout: struct Plane
+layout: struct PlaneCopy
+layout: struct PlaneLayout
+layout: struct Rect
+memory: const MAX_BUFFER: usize
+memory: const MAX_DOCUMENT: usize
+memory: fn holding(len: usize) -> usize
+memory: fn released(bytes: Arc<[u8]>)
+memory: struct Account
+memory: struct Charge
+mod audio
+mod chunk
+mod color
+mod frame
+mod layout
+mod memory
+source: fn image_of(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<Option<Source>>
+transfer: fn export(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) -> Res<Option<Carried>>
+transfer: fn import(cx: &Cx, rt: &mut Runtime, carried: Carried) -> Res<Value>
+transfer: fn kind(cx: &Cx, rt: &Runtime, v: Value) -> i32
+use memory::{holding, released}
+use source::image_of
+use transfer::{export, import, kind}

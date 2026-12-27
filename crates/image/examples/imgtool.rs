@@ -7,7 +7,7 @@
 //!   imgtool compare <a> <b>                                (PSNR en dB entre dos imagenes del mismo tamano)
 //!   imgtool png <ancho> <alto> <entrada.rgba> <salida.png>
 #![forbid(unsafe_code)]
-use rsm_image::*;
+use sillar_image::*;
 use std::time::Instant;
 
 fn main() {

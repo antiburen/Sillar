@@ -1,5 +1,5 @@
 [package]
-name = "rsm-arch"
+name = "sillar-arch"
 description = "Instrucciones de la CPU tras APIs seguras (precarga y SIMD); uno de los crates con unsafe, sin el sistema operativo"
 version.workspace = true
 edition.workspace = true

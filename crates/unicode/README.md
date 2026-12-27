@@ -1,4 +1,4 @@
-# rsm-unicode
+# sillar-unicode
 
 Unicode character properties (general category, identifier start and continue, scripts, binary
 properties as `\p{...}` needs them) and normalization (NFC, NFD, NFKC, NFKD). Shared by the JavaScript
@@ -16,7 +16,7 @@ The functions of `src/unicode.rs`: `normalize`, `property`, `is_letter`, `is_id_
 - Decomposition is bounded: the tables have no cycles and are at most three levels deep.
 
 ## How to test
-Through its users: `cargo test -p rsm-js -p rsm-intl`.
+Through its users: `cargo test -p sillar-js -p sillar-intl`.
 
 ## Key files
 `src/unicode.rs`. Generated: `src/unicode_data.rs`.

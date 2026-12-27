@@ -7,7 +7,7 @@ use crate::color::named_color;
 use crate::device::Device;
 use crate::media::MediaList;
 use crate::registered::UrlResolver;
-use rsm_dom::{Document, Element, Namespace, NodeId};
+use sillar_dom::{Document, Element, Namespace, NodeId};
 use std::fmt::Write;
 
 /// Dimension de HTML: entero o decimal no negativo, con `%` opcional. Empieza por una cifra: ni
@@ -206,7 +206,7 @@ fn svg_size_hints(e: &Element, css: &mut String) {
 
 /// Si un `<source>` de un `<picture>` cuenta para su `<img>`: trae `srcset` y su medio y su tipo
 /// se admiten.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn source_admitted(source: &Element, device: &Device) -> bool {
     // Como Chrome, el tipo cuenta sin parametros (`image/avif; foo=1`) y sin distinguir mayusculas.
     let known = |t: &str| {

@@ -1,0 +1,6 @@
+# Interfaz publica de sillar-webapi-fsaccess (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn answer(cx: &Cx, request: u32, answer: FsAnswer)
+fn directory(cx: &Rc<Cx>, rt: &mut Runtime, opaque: bool) -> Res<Value>
+fn export(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Vec<u8>>>
+fn import(cx: &Rc<Cx>, rt: &mut Runtime, bytes: &[u8]) -> Res<Value>
+fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>

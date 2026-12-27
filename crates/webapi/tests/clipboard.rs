@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 /// PNG de 1x1 (solo importa la firma: aqui nadie lo decodifica).
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nprueba";

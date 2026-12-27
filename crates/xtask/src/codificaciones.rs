@@ -1,4 +1,4 @@
-//! `cargo x codificaciones <carpeta> [--comprobar]`: datos de `rsm-encoding` a partir de los
+//! `cargo x codificaciones <carpeta> [--comprobar]`: datos de `sillar-encoding` a partir de los
 //! archivos del Encoding Standard de WHATWG.
 //!
 //! La carpeta contiene, descargados de <https://encoding.spec.whatwg.org/>, `encodings.json` y los
@@ -8,7 +8,7 @@
 //! no es exactamente lo que se generaria.
 //!
 //! Formato de `indices.bin` (enteros en little-endian):
-//! - `RSMIDX01`, y un `u16` con el numero de indices (orden: [`MULTIBYTE`]).
+//! - `SILIDX01`, y un `u16` con el numero de indices (orden: [`MULTIBYTE`]).
 //! - Por indice: `u32` con la longitud del bloque y el bloque: `u16` tramos, `u16` literales, `u8`
 //!   banderas (bit 0: hay un bit por literal que suma 0x10000 al valor), `u8` de relleno; los tramos
 //!   (`u16` primer puntero, `u16` longitud, `u32` valor), los literales (`u16`) y los bits.
@@ -24,7 +24,7 @@ use std::path::Path;
 const TABLAS: &str = "crates/encoding/src/tables.rs";
 const INDICES: &str = "crates/encoding/data/indices.bin";
 
-/// Nombre del estandar y variante de `rsm_encoding::Encoding`.
+/// Nombre del estandar y variante de `sillar_encoding::Encoding`.
 const VARIANTES: &[(&str, &str)] = &[
     ("UTF-8", "Utf8"),
     ("UTF-16LE", "Utf16Le"),
@@ -264,7 +264,7 @@ fn bloque(ind: &Indice) -> Result<Vec<u8>, String> {
 }
 
 fn generar_indices(carpeta: &Path) -> Result<(Vec<u8>, Vec<String>), String> {
-    let mut b = b"RSMIDX01".to_vec();
+    let mut b = b"SILIDX01".to_vec();
     b.extend_from_slice(&(MULTIBYTE.len() as u16).to_le_bytes());
     let mut cabeceras = Vec::new();
     for n in MULTIBYTE {
@@ -284,7 +284,7 @@ fn generar_indices(carpeta: &Path) -> Result<(Vec<u8>, Vec<String>), String> {
     Ok((b, cabeceras))
 }
 
-/// Genera (o con `comprobar`, compara) los datos de `rsm-encoding`.
+/// Genera (o con `comprobar`, compara) los datos de `sillar-encoding`.
 pub fn ejecutar(raiz: &Path, carpeta: Option<&String>, comprobar: bool) -> bool {
     let Some(carpeta) = carpeta.filter(|c| !c.starts_with("--")) else {
         eprintln!("uso: cargo x codificaciones <carpeta con encodings.json e index-*.txt> [--comprobar]");

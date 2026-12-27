@@ -8,14 +8,14 @@
 //! pagina anade a sus `SourceBuffer`, ya demultiplexado por el renderer.
 
 use super::media::{Inner, Player, Process, Want, lock};
-use rsm_media::mime::Container;
-use rsm_media::shared::{CONTROL_LEN, ring_len};
-use rsm_mediaproc::media::Shm;
-use rsm_net::{Client, Event, Fetch, Request};
-use rsm_protocol::media::{MAX_MEDIA_CHUNK, ToMedia};
-use rsm_protocol::{MediaEvent, MseOp};
-use rsm_sys::ipc::{IpcError, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::MediaProfile;
+use sillar_media::mime::Container;
+use sillar_media::shared::{CONTROL_LEN, ring_len};
+use sillar_mediaproc::media::Shm;
+use sillar_net::{Client, Event, Fetch, Request};
+use sillar_protocol::media::{MAX_MEDIA_CHUNK, ToMedia};
+use sillar_protocol::{MediaEvent, MseOp};
+use sillar_sys::ipc::{IpcError, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::MediaProfile;
 use std::os::windows::io::AsHandle;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -86,7 +86,7 @@ struct Download<'a> {
     ranges: bool,
     validator: Option<String>,
     /// URL final de la primera respuesta (tras sus redirecciones): los rangos van solo a ella.
-    final_url: Option<rsm_url::Url>,
+    final_url: Option<sillar_url::Url>,
 }
 
 struct Head {
@@ -105,7 +105,7 @@ impl Download<'_> {
         if let Some(u) = &self.final_url {
             // Los rangos siguientes, a la URL que se olfateo y sin redirecciones (ORB).
             req.url = u.clone();
-            req.redirect = rsm_net::RedirectMode::Error;
+            req.redirect = sillar_net::RedirectMode::Error;
         }
         let Some(mut fetch) = self.source.fetch(p, req.with_range(from, None, validator)) else { return Err((2, String::new())) };
         // Antes de tener nada, un fallo es que la fuente no sirve; despues, que fallo la red.
@@ -127,7 +127,7 @@ impl Download<'_> {
         // Opaca: algun salto fue a otro origen sin CORS (comparado con el origen real del
         // documento, opaco incluido). La primera respuesta lo fija y se dice a la pagina antes
         // que ningun fotograma; si un rango posterior cambia, se corta: mezclaria pixeles.
-        let opaque = matches!(head.response_type, rsm_net::ResponseType::Opaque | rsm_net::ResponseType::OpaqueRedirect);
+        let opaque = matches!(head.response_type, sillar_net::ResponseType::Opaque | sillar_net::ResponseType::OpaqueRedirect);
         {
             let mut known = lock(&p.opaque);
             match *known {
@@ -140,7 +140,7 @@ impl Download<'_> {
             }
         }
         // Los documentos opacos que nunca se entregan a una pagina tampoco se decodifican.
-        if rsm_net::orb::withheld(&head) {
+        if sillar_net::orb::withheld(&head) {
             return Err((4, "respuesta bloqueada".into()));
         }
         let later = self.final_url.is_some();
@@ -229,7 +229,7 @@ fn sniff_start(p: &Player, fetch: &mut Fetch) -> Result<Vec<u8>, Failure> {
             Ok(Some(Event::Error(_)) | None) => return Err((2, "descarga interrumpida".into())),
         }
     }
-    if !rsm_net::orb::is_media(&first) {
+    if !sillar_net::orb::is_media(&first) {
         return Err((4, "respuesta bloqueada".into()));
     }
     Ok(first)
@@ -274,7 +274,7 @@ pub(crate) fn run(inner: &Arc<Inner>, p: &Arc<Player>, source: &Source, request:
         }
     }
     // ORB: una respuesta opaca solo se decodifica si su comienzo es audio o video.
-    if lock(&p.opaque).unwrap_or(false) && !rsm_net::orb::is_media(&first) {
+    if lock(&p.opaque).unwrap_or(false) && !sillar_net::orb::is_media(&first) {
         return Err((4, "respuesta bloqueada".into()));
     }
     let kind = Container::detect(&first, &head.content_type, mime).ok_or((4, "formato desconocido".to_string()))?;
@@ -296,7 +296,7 @@ const MAX_EARLY_BYTES: usize = 160 << 20;
 fn op_bytes(op: &MseOp) -> usize {
     match op {
         MseOp::Data { data, .. } => data.0.len(),
-        MseOp::Frames { frames, .. } => frames.len().saturating_mul(std::mem::size_of::<rsm_protocol::MseFrame>()),
+        MseOp::Frames { frames, .. } => frames.len().saturating_mul(std::mem::size_of::<sillar_protocol::MseFrame>()),
         MseOp::Tracks { tracks } => tracks.iter().map(|t| t.config.0.len() + 32).sum(),
         MseOp::Remove { .. } | MseOp::End { .. } => 32,
     }
@@ -485,7 +485,7 @@ fn pump(p: &Player, proc: &Process, d: &mut Download<'_>, total: Option<u64>) ->
                 retries = 0;
                 let n = d.rest.len().min(MAX_MEDIA_CHUNK);
                 let data: Vec<u8> = d.rest.drain(..n).collect();
-                if !send(p, proc, &ToMedia::Data { player: p.key, stream, offset: d.pos, data: rsm_protocol::Bytes(data) }) {
+                if !send(p, proc, &ToMedia::Data { player: p.key, stream, offset: d.pos, data: sillar_protocol::Bytes(data) }) {
                     return Ok(());
                 }
                 d.pos += n as u64;
@@ -534,13 +534,13 @@ mod early_tests {
     /// 16 GiB.
     #[test]
     fn early_data_is_counted_in_bytes() {
-        let data = MseOp::Data { track: 1, data: rsm_protocol::Bytes(vec![0; 256 << 10]) };
+        let data = MseOp::Data { track: 1, data: sillar_protocol::Bytes(vec![0; 256 << 10]) };
         assert_eq!(op_bytes(&data), 256 << 10);
         assert!((MAX_EARLY_BYTES / op_bytes(&data)) < MAX_EARLY_OPS);
         assert!(op_bytes(&MseOp::End { ended: true }) > 0);
         assert_eq!(
-            op_bytes(&MseOp::Frames { track: 1, frames: vec![rsm_protocol::MseFrame { pts: 0, dts: 0, duration: 1, size: 1, key: true, discard: 0 }; 3] }),
-            3 * std::mem::size_of::<rsm_protocol::MseFrame>()
+            op_bytes(&MseOp::Frames { track: 1, frames: vec![sillar_protocol::MseFrame { pts: 0, dts: 0, duration: 1, size: 1, key: true, discard: 0 }; 3] }),
+            3 * std::mem::size_of::<sillar_protocol::MseFrame>()
         );
     }
 }

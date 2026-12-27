@@ -20,9 +20,9 @@ pub use clients::{Browsing, ClientInfo, ClientKind, FrameKind, MAX_QUEUED_BYTES,
 
 use crate::op::{self, n};
 use crate::rules::{self, Fail};
-use rsm_idb::Client;
-use rsm_idb::tlv::Item;
-use rsm_url::Url;
+use sillar_idb::Client;
+use sillar_idb::tlv::Item;
+use sillar_url::Url;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

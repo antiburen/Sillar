@@ -1,11 +1,11 @@
 //! Ventana con marco propio: barra de titulo pintada por la aplicacion, botones con Snap
 //! Layouts, reaccion a raton, teclado, rueda, foco, tema y DPI.
 //!
-//! `cargo run -p rsm-sys --example frame` abre la ventana.
-//! `cargo run -p rsm-sys --example frame -- --capture salida.png` la muestra sin activarla,
+//! `cargo run -p sillar-sys --example frame` abre la ventana.
+//! `cargo run -p sillar-sys --example frame -- --capture salida.png` la muestra sin activarla,
 //! captura solo su contenido con PrintWindow, guarda un PNG y se cierra.
 
-use rsm_sys::window::{
+use sillar_sys::window::{
     Backdrop, Cursor, Event, EventLoop, Frame, FrameOptions, HitArea, HitTestConfig, Rect, SizeState, Window, WindowAttributes, WindowEvent, vk,
 };
 use std::time::Duration;
@@ -124,7 +124,7 @@ fn main() {
 
     let el = EventLoop::new().expect("bucle de eventos");
     let attrs = WindowAttributes {
-        title: "RSmium - marco propio".into(),
+        title: "Sillar - marco propio".into(),
         size: (720, 420),
         position: if capture.is_some() { Some((40, 40)) } else { None },
         frame: FrameOptions { backdrop: Backdrop::None, ..Default::default() },

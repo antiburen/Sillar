@@ -2,7 +2,7 @@
 //! descomprime (con salida `-`, en streaming; con `rep`, mejor de 10 vueltas en streaming);
 //! `cli compress <nivel> <entrada> <salida>` produce DEFLATE crudo.
 #![forbid(unsafe_code)]
-use rsm_codec::{Format, decompress_partial, deflate};
+use sillar_codec::{Format, decompress_partial, deflate};
 use std::time::Instant;
 
 fn main() {
@@ -32,7 +32,7 @@ fn main() {
     if a[3] == "-" {
         // Streaming como la red: trozos de 64 KiB y la salida se descarta.
         let t = Instant::now();
-        let mut d = rsm_codec::Decoder::new(fmt, usize::MAX);
+        let mut d = sillar_codec::Decoder::new(fmt, usize::MAX);
         let mut out = Vec::new();
         let mut total = 0usize;
         for c in input.chunks(64 << 10) {
@@ -57,7 +57,7 @@ fn main() {
         for _ in 0..10 {
             // Streaming como la red: trozos de 64 KiB; la salida se vacia tras cada uno.
             let t = Instant::now();
-            let mut d = rsm_codec::Decoder::new(fmt, usize::MAX);
+            let mut d = sillar_codec::Decoder::new(fmt, usize::MAX);
             n = 0;
             for c in input.chunks(64 << 10) {
                 if d.feed(c, &mut out).is_err() {

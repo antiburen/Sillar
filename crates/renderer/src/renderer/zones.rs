@@ -2,7 +2,7 @@
 //! sabe el navegador. El hilo que pregunta espera aqui la respuesta, que le entrega el hilo que
 //! lee el canal, y cada zona se pregunta una vez por proceso. El navegador contesta siempre.
 
-use rsm_protocol::ToBrowser;
+use sillar_protocol::ToBrowser;
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 

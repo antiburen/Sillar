@@ -14,7 +14,7 @@ use crate::bind::{call, get};
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
 use crate::worker::{HostItem, Item, MAX_MESSAGE_BYTES};
-use rsm_js::{CloneBuilder, CloneSink, CloneToken, Rooted, Runtime, Value, ValueType};
+use sillar_js::{CloneBuilder, CloneSink, CloneToken, Rooted, Runtime, Value, ValueType};
 use std::collections::HashSet;
 
 const MALFORMED: &str = "Malformed message.";

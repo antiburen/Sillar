@@ -1,7 +1,7 @@
 //! Modulos ES a traves de la API publica: el anfitrion es un mapa de fuentes en memoria.
 #![forbid(unsafe_code)]
 
-use rsm_js::{DynamicImport, JsError, Limits, ModuleId, Rooted, Runtime, Value};
+use sillar_js::{DynamicImport, JsError, Limits, ModuleId, Rooted, Runtime, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -284,7 +284,7 @@ fn survives_gc_and_misuse() {
     let m = h.rt.compile_module("for (;;);", "bucle").unwrap();
     h.rt.link_module(m).unwrap();
     h.rt.set_time_budget(Some(std::time::Duration::from_millis(20)));
-    assert_eq!(h.rt.evaluate_module(m).unwrap_err().kind, rsm_js::ErrorKind::Timeout);
+    assert_eq!(h.rt.evaluate_module(m).unwrap_err().kind, sillar_js::ErrorKind::Timeout);
     let p = h.rt.evaluate_module(m).unwrap();
     assert!(matches!(h.rt.promise_state(p), Some(Err(_))));
 }

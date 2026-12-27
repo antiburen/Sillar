@@ -1,7 +1,7 @@
 //! Arboles de sombra, asignacion de slots, arbol aplanado y estado de elementos personalizados.
 #![forbid(unsafe_code)]
 
-use rsm_dom::*;
+use sillar_dom::*;
 
 fn el(doc: &mut Document, name: &str, attrs: &[(&str, &str)]) -> NodeId {
     let n = doc.create_element(name);

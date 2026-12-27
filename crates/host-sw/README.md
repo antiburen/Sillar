@@ -1,9 +1,9 @@
-# rsm-host-sw
+# sillar-host-sw
 
-The service worker registrations of a profile on disk, for the broker (`rsm-host`).
+The service worker registrations of a profile on disk, for the broker (`sillar-host`).
 
 ## Allowed dependencies
-`rsm-sys` (DPAPI and file replacement), `rsm-codec` (CRC-32), `rsm-idb` (sealing and message format), `rsm-sw`
+`sillar-sys` (DPAPI and file replacement), `sillar-codec` (CRC-32), `sillar-idb` (sealing and message format), `sillar-sw`
 (keys). Never the network, the IPC protocol or the broker.
 
 ## Public interface
@@ -17,7 +17,7 @@ The service worker registrations of a profile on disk, for the broker (`rsm-host
 - No `unsafe`.
 
 ## How to test
-`cargo test -p rsm-host-sw`.
+`cargo test -p sillar-host-sw`.
 
 ## Key files
 `src/store.rs`, `src/disk.rs`.

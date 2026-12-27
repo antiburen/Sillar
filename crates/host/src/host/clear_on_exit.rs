@@ -13,7 +13,7 @@ impl Processes {
             return;
         }
         let client = net.client.clone();
-        let goes = move |origin: &str| rsm_url::Url::parse(origin).ok().is_some_and(|u| u.host_str().is_some_and(|h| client.cookies().clears_on_exit(h)));
+        let goes = move |origin: &str| sillar_url::Url::parse(origin).ok().is_some_and(|u| u.host_str().is_some_and(|h| client.cookies().clears_on_exit(h)));
         net.client.clear_on_exit();
         net.storage.clear_origins(&goes);
         self.closed.forget_origins(net.incognito, &goes);

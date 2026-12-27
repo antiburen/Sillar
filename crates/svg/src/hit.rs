@@ -15,11 +15,11 @@ use super::{Hidden, Ids, Ink, MAX_DEPTH, Renderer, State, fit, magnification, vi
 use crate::Resources;
 use crate::limits::MAX_SVG_ITEMS;
 use crate::util;
-use rsm_css::StyleEngine;
-use rsm_css::values::PointerEvents;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::StyleEngine;
+use sillar_css::values::PointerEvents;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
+use sillar_text::TextShaper;
 
 /// Elemento de SVG bajo (`x`, `y`) en el `<svg>` `node` dibujado en una caja de `w` x `h` px con
 /// el origen en (0, 0). `None` si no hay ninguno.

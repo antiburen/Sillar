@@ -2,8 +2,8 @@
 
 use crate::SvgSize;
 use crate::sprites::Sprites;
-use rsm_dom::NodeId;
-use rsm_url::Url;
+use sillar_dom::NodeId;
+use sillar_url::Url;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ pub trait Resources {
     fn image(&self, url: &str) -> Option<(bool, Option<SvgSize>)>;
 
     /// Pixeles para dibujar la imagen `url` con `w` x `h` pixeles fisicos.
-    fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<rsm_gfx::Image>>;
+    fn bitmap(&self, url: &str, w: f32, h: f32) -> Option<Arc<sillar_gfx::Image>>;
 
     /// Si la pagina puede leer los pixeles de la imagen `url` (es suya o la dio con CORS).
     fn readable(&self, url: &str) -> bool;

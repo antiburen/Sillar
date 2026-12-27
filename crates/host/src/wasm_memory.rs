@@ -2,9 +2,9 @@
 //! permiso ([`WASM_FREE_BYTES`]): con tope por proceso y entre todos, y con el job del proceso a la par.
 //! El renderer es hostil: lo mas que consigue con lo que mande es un «no».
 
-use rsm_protocol::{ToBrowser, ToRenderer, WASM_FREE_BYTES};
-use rsm_sys::ipc::IpcError;
-use rsm_sys::sandbox::SandboxedProcess;
+use sillar_protocol::{ToBrowser, ToRenderer, WASM_FREE_BYTES};
+use sillar_sys::ipc::IpcError;
+use sillar_sys::sandbox::SandboxedProcess;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 

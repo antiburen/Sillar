@@ -3,8 +3,8 @@
 
 use crate::cx::{Cx, Res};
 use crate::events::{self, Tgt};
-use rsm_dom::NodeId;
-use rsm_js::{Runtime, Value};
+use sillar_dom::NodeId;
+use sillar_js::{Runtime, Value};
 
 /// Teclas modificadoras pulsadas.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,7 +120,7 @@ fn clears_search(cx: &Cx, target: Tgt) -> bool {
     search && !s.node_extra.get(&n).and_then(|x| x.value.as_deref()).map_or_else(|| d.attr(n, "value").unwrap_or_default().is_empty(), str::is_empty)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn mouse_fields(e: &mut events::EventData, m: &MouseData) {
     e.set_num("clientX", m.client_x);
     e.set_num("clientY", m.client_y);
@@ -151,7 +151,7 @@ fn mouse_flags(kind: &str) -> (bool, bool) {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &TrustedEvent) -> Res<bool> {
     let (tv, t) = match target {
         Some(n) if cx.doc().get(n).is_some() => (cx.wrap(rt, n)?, Tgt::Node(n)),

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-idb"
+name = "sillar-idb"
 description = "IndexedDB: claves, formato de mensajes y motor de almacenamiento del navegador"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-codec.workspace = true
-rsm-store.workspace = true
+sillar-codec.workspace = true
+sillar-store.workspace = true
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

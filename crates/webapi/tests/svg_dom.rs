@@ -1,10 +1,10 @@
 //! El DOM de SVG que no necesita geometria: `SVGPoint`, `SVGRect`, `SVGMatrix` y las listas, con
-//! lo que Chrome 159 responde. Lo que se pinta se prueba en `rsm-engine`.
+//! lo que Chrome 159 responde. Lo que se pinta se prueba en `sillar-engine`.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 /// Con un `<svg id=s>` dentro, `mk(nombre, atributos)` y `caught(f)`.
 const SETUP: &str = r#"

@@ -5,8 +5,8 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::entry::{BASE_KEYS, new_entry};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::window_api::{coarse, coarse_now};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::window_api::{coarse, coarse_now};
 use std::rc::Rc;
 
 // ---- performance ----
@@ -23,7 +23,7 @@ pub(crate) fn perf_entries(cx: &Cx, rt: &mut Runtime) -> Res<Value> {
         return Ok(v);
     }
     // Un worker no navega ni tiene visibilidad: empieza sin entradas.
-    if rsm_webapi_core::worker::is_worker(cx) {
+    if sillar_webapi_core::worker::is_worker(cx) {
         let a = array(rt, &[])?;
         cx.slot_set(rt, g, "perfEntries", a)?;
         return Ok(a);
@@ -165,7 +165,7 @@ fn legacy_object(cx: &Cx, rt: &mut Runtime, class: &str, key: &str) -> HostResul
 fn make_mark(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let name = arg_str(cx, rt, call, 0)?;
     // Los nombres de `performance.timing` ya son marcas de la navegacion (en un worker no las hay).
-    if !rsm_webapi_core::worker::is_worker(cx) && TIMING.contains(&name.as_str()) {
+    if !sillar_webapi_core::worker::is_worker(cx) && TIMING.contains(&name.as_str()) {
         let message = format!("'{name}' is part of the PerformanceTiming interface, and cannot be used as a mark name.");
         return Err(dom_err(cx, rt, "SyntaxError", &message));
     }
@@ -368,7 +368,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("setResourceTimingBufferSize", 1, crate::resource::set_buffer_size)
         .method("toJSON", 0, |cx, rt, c| {
             // `timing` y `navigation` solo existen en la ventana.
-            let keys: &[&str] = if rsm_webapi_core::worker::is_worker(cx) { &["timeOrigin"] } else { &["timeOrigin", "timing", "navigation"] };
+            let keys: &[&str] = if sillar_webapi_core::worker::is_worker(cx) { &["timeOrigin"] } else { &["timeOrigin", "timing", "navigation"] };
             crate::entry::json(cx, rt, c.this, keys)
         });
     crate::events::handler_props(perf, &["resourcetimingbufferfull"]).obj(rt, reg);

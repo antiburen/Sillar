@@ -8,11 +8,11 @@ mod common;
 use common::*;
 
 /// Ventana con WebGL, un marco en blanco (otro realm) y objetos de cada area en globales.
-fn objetos() -> rsm_webapi::Window {
+fn objetos() -> sillar_webapi::Window {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     js(
@@ -99,7 +99,7 @@ const PRUEBA: &str = r#"
 fn ningun_objeto_pasa_por_otra_area() {
     let mut w = objetos();
     let got = js(&mut w, PRUEBA);
-    if std::env::var("RSM_AREAS_VER").is_ok() {
+    if std::env::var("SILLAR_AREAS_VER").is_ok() {
         eprintln!("{got}");
     }
     let got: Vec<&str> = got.lines().collect();
@@ -327,8 +327,8 @@ structuredClone gl2 -> DataCloneError
 "#;
 
 /// Atiende tareas, IndexedDB y la red de mentira (todo falla) hasta que `done` o se agota el tiempo.
-fn bombear(w: &mut rsm_webapi::Window, sh: &Shared, idb: &mut Option<rsm_idb::Backend>, done: &str) {
-    let mut streams: std::collections::HashMap<u32, rsm_idb::tlv::Stream> = std::collections::HashMap::new();
+fn bombear(w: &mut sillar_webapi::Window, sh: &Shared, idb: &mut Option<sillar_idb::Backend>, done: &str) {
+    let mut streams: std::collections::HashMap<u32, sillar_idb::tlv::Stream> = std::collections::HashMap::new();
     let origin = ("https://example.test".to_string(), "https://example.test".to_string());
     let mut served = 0;
     let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -344,7 +344,7 @@ fn bombear(w: &mut rsm_webapi::Window, sh: &Shared, idb: &mut Option<rsm_idb::Ba
             for (ctx, data) in msgs {
                 let frames = streams.entry(ctx).or_default().push(&data).expect("corriente valida");
                 for f in frames {
-                    b.handle(rsm_idb::Client { host: 1, page: 1, doc: 1, ctx }, &origin, f).expect("mensaje valido");
+                    b.handle(sillar_idb::Client { host: 1, page: 1, doc: 1, ctx }, &origin, f).expect("mensaje valido");
                 }
             }
             for (c, bytes) in b.take_out() {
@@ -359,9 +359,9 @@ fn bombear(w: &mut rsm_webapi::Window, sh: &Shared, idb: &mut Option<rsm_idb::Ba
     }
 }
 
-/// Compara con lo medido antes de separar las areas; con `RSM_AREAS_VER` imprime lo obtenido.
+/// Compara con lo medido antes de separar las areas; con `SILLAR_AREAS_VER` imprime lo obtenido.
 fn igual(got: &str, esperado: &str) {
-    if std::env::var("RSM_AREAS_VER").is_ok() {
+    if std::env::var("SILLAR_AREAS_VER").is_ok() {
         eprintln!("----\n{got}\n----");
     }
     let got: Vec<&str> = got.lines().map(str::trim).collect();
@@ -374,7 +374,7 @@ fn confusion_dentro_de_webgl() {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     let got = js(
@@ -433,7 +433,7 @@ fn media_error_y_source_buffer() {
     shared.can_play.set(true);
     let (mut w, sh) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body><video id=v></video></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     let url = js(&mut w, "var ms = new MediaSource(); var abierto = false; ms.onsourceopen = () => { abierto = true; }; URL.createObjectURL(ms)");
@@ -478,9 +478,9 @@ fn media_error_y_source_buffer() {
 
 #[test]
 fn crypto_key_por_mensaje_e_indexeddb() {
-    let (mut w, sh) = window_with("<!DOCTYPE html><body>", rsm_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() });
-    let mut idb = rsm_idb::Backend::new(rsm_webapi::idb_extractor());
-    idb.set_injector(rsm_webapi::idb_injector());
+    let (mut w, sh) = window_with("<!DOCTYPE html><body>", sillar_webapi::WindowOptions { url: "https://example.test/a.html".into(), ..Default::default() });
+    let mut idb = sillar_idb::Backend::new(sillar_webapi::idb_extractor());
+    idb.set_injector(sillar_webapi::idb_injector());
     let mut idb = Some(idb);
     js(
         &mut w,
@@ -889,7 +889,7 @@ fn extension_con_this_de_otra_extension() {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
         "<!DOCTYPE html><html><head></head><body></body></html>",
-        rsm_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
+        sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() },
         shared,
     );
     let got = js(

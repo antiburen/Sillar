@@ -109,13 +109,13 @@ fn record(rt: &mut Runtime, input: Value) -> Res<[f64; 10]> {
             return Err(rt.type_err("Duration must be an object"));
         }
         let text = rt.to_rust_string(input)?;
-        let parsed = rsm_temporal::parse::duration(&text).and_then(|v| rsm_temporal::Duration::new(v).ok());
+        let parsed = sillar_temporal::parse::duration(&text).and_then(|v| sillar_temporal::Duration::new(v).ok());
         return match parsed {
             Some(d) => Ok(d.0),
             None => Err(rt.range_err("Invalid duration string")),
         };
     };
-    if let Some(rsm_temporal::Slot::Duration(d)) = crate::temporal::slot_of(rt, input) {
+    if let Some(sillar_temporal::Slot::Duration(d)) = crate::temporal::slot_of(rt, input) {
         return Ok(d.0);
     }
     let mut d = [0.0f64; 10];

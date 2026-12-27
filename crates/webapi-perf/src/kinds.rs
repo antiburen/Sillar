@@ -6,7 +6,7 @@ use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::entry::{BASE_KEYS, new_entry, number, text};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Una tarea se cuenta como larga a partir de estos milisegundos.
@@ -67,7 +67,7 @@ pub fn first_paint(cx: &Cx, rt: &mut Runtime) -> Res<f64> {
 
 /// El recurso de `element` esta listo para el (`load`): es el `loadTime` de sus entradas.
 pub fn loaded(cx: &Cx, rt: &mut Runtime, element: Value) {
-    let at = rsm_webapi_core::window_api::coarse_now(cx);
+    let at = sillar_webapi_core::window_api::coarse_now(cx);
     let _ = cx.slot_set(rt, element, "loadedAt", Value::number(at));
 }
 
@@ -119,7 +119,7 @@ fn image_fields(cx: &Cx, rt: &mut Runtime, e: Value, c: &Content, at: f64) -> Re
 /// Un refresco pinto por primera vez algo (`any`), quiza con contenido (texto o imagen), y
 /// `content` es lo que no se habia pintado antes.
 pub fn painted(cx: &Cx, rt: &mut Runtime, any: bool, content: &[Content], contentful: bool) -> Res<()> {
-    let at = rsm_webapi_core::window_api::coarse_now(cx);
+    let at = sillar_webapi_core::window_api::coarse_now(cx);
     for (flag, name, shown) in [("firstPaint", "first-paint", any || contentful), ("firstContentfulPaint", "first-contentful-paint", contentful)] {
         if shown && crate::entry::state(cx, rt, flag)? == 0.0 {
             crate::entry::set_state(cx, rt, flag, at.max(1.0))?;
@@ -159,7 +159,7 @@ pub fn painted(cx: &Cx, rt: &mut Runtime, any: bool, content: &[Content], conten
 
 /// Un refresco movio cajas que ya estaban; `value` es su puntuacion.
 pub fn layout_shift(cx: &Cx, rt: &mut Runtime, value: f64, moved: &[Moved]) -> Res<()> {
-    let at = rsm_webapi_core::window_api::coarse_now(cx);
+    let at = sillar_webapi_core::window_api::coarse_now(cx);
     let last = crate::entry::state(cx, rt, "lastInput")?;
     let mut sources = Vec::new();
     for m in moved.iter().take(MAX_SHIFT_SOURCES) {

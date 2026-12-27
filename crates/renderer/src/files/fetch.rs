@@ -5,7 +5,7 @@
 //! Lo de una peticion que ya nadie espera se tira: nada crece cuando quien esperaba se fue.
 
 use super::WAITED;
-use rsm_protocol::{Bytes, DocumentId, PageId, RequestId, ToBrowser, ToRenderer, limits};
+use sillar_protocol::{Bytes, DocumentId, PageId, RequestId, ToBrowser, ToRenderer, limits};
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 /// Lo que llego de la peticion.
 #[derive(Default, Debug)]
 pub(crate) struct Answer {
-    pub head: Option<rsm_protocol::ResponseHead>,
-    pub timing: Option<Box<rsm_protocol::ResourceTiming>>,
+    pub head: Option<sillar_protocol::ResponseHead>,
+    pub timing: Option<Box<sillar_protocol::ResourceTiming>>,
     pub body: Vec<u8>,
-    pub body_timing: Option<rsm_protocol::BodyTiming>,
+    pub body_timing: Option<sillar_protocol::BodyTiming>,
     /// Origen de la redireccion que la CSP no dejo seguir.
     pub blocked: Option<String>,
     /// Termino bien, con su cabecera y el cuerpo entero.

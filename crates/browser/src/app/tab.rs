@@ -1,9 +1,9 @@
 //! Pestana: historial de sesion, navegacion en curso, vista y estado.
 
 use super::nav::{Decision, ErrorKind};
-use rsm_net::{Canceller, ConnectionInfo};
-use rsm_protocol::{Cursor, DocumentId, PageId, PermissionKind, RequestId};
-use rsm_url::{Origin, Url};
+use sillar_net::{Canceller, ConnectionInfo};
+use sillar_protocol::{Cursor, DocumentId, PageId, PermissionKind, RequestId};
+use sillar_url::{Origin, Url};
 use std::collections::VecDeque;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
@@ -23,7 +23,7 @@ pub enum Internal {
 
 impl Internal {
     pub fn from_url(u: &Url) -> Option<Internal> {
-        if u.scheme() != "rsm" {
+        if u.scheme() != "sillar" {
             return None;
         }
         Some(match u.host_str().unwrap_or("") {
@@ -48,27 +48,27 @@ impl Internal {
 
     /// Direccion de la pagina en el idioma de la interfaz; [`Internal::from_url`] acepta las dos.
     pub fn url(self) -> &'static str {
-        self.url_in(rsm_strings::lang())
+        self.url_in(sillar_strings::lang())
     }
 
-    pub fn url_in(self, lang: rsm_strings::Lang) -> &'static str {
-        match (self, lang == rsm_strings::Lang::En) {
-            (Internal::NewTab, false) => "rsm://nueva-pestana/",
-            (Internal::History, false) => "rsm://historial/",
-            (Internal::Bookmarks, false) => "rsm://marcadores/",
-            (Internal::Downloads, false) => "rsm://descargas/",
-            (Internal::Settings, false) => "rsm://ajustes/",
-            (Internal::ClearData, false) => "rsm://ajustes/borrar",
-            (Internal::Passwords, false) => "rsm://contrasenas/",
-            (Internal::Addresses, false) => "rsm://ajustes/direcciones",
-            (Internal::NewTab, true) => "rsm://newtab/",
-            (Internal::History, true) => "rsm://history/",
-            (Internal::Bookmarks, true) => "rsm://bookmarks/",
-            (Internal::Downloads, true) => "rsm://downloads/",
-            (Internal::Settings, true) => "rsm://settings/",
-            (Internal::ClearData, true) => "rsm://settings/clearBrowserData",
-            (Internal::Passwords, true) => "rsm://passwords/",
-            (Internal::Addresses, true) => "rsm://settings/addresses",
+    pub fn url_in(self, lang: sillar_strings::Lang) -> &'static str {
+        match (self, lang == sillar_strings::Lang::En) {
+            (Internal::NewTab, false) => "sillar://nueva-pestana/",
+            (Internal::History, false) => "sillar://historial/",
+            (Internal::Bookmarks, false) => "sillar://marcadores/",
+            (Internal::Downloads, false) => "sillar://descargas/",
+            (Internal::Settings, false) => "sillar://ajustes/",
+            (Internal::ClearData, false) => "sillar://ajustes/borrar",
+            (Internal::Passwords, false) => "sillar://contrasenas/",
+            (Internal::Addresses, false) => "sillar://ajustes/direcciones",
+            (Internal::NewTab, true) => "sillar://newtab/",
+            (Internal::History, true) => "sillar://history/",
+            (Internal::Bookmarks, true) => "sillar://bookmarks/",
+            (Internal::Downloads, true) => "sillar://downloads/",
+            (Internal::Settings, true) => "sillar://settings/",
+            (Internal::ClearData, true) => "sillar://settings/clearBrowserData",
+            (Internal::Passwords, true) => "sillar://passwords/",
+            (Internal::Addresses, true) => "sillar://settings/addresses",
         }
     }
 }
@@ -97,7 +97,7 @@ pub enum Security {
 pub struct Entry {
     pub url: Url,
     pub title: String,
-    pub favicon: Option<Arc<rsm_gfx::Image>>,
+    pub favicon: Option<Arc<sillar_gfx::Image>>,
     /// Llego de enviar un formulario (POST): no se vuelve a pedir (ver `repost`).
     pub post: bool,
     /// Documento que la creo: volver a otra entrada del mismo documento no lo recarga.
@@ -133,7 +133,7 @@ pub struct NavInFlight {
     /// La pidio una pagina (no la interfaz) y no es recarga ni recorrido.
     pub(crate) from_page: bool,
     /// La pidio quien usa el navegador, tambien recargando o en el historial: cuando se deje el
-    /// documento actual, un script suyo que no acabe se corta (ver `rsm_host::abandon`).
+    /// documento actual, un script suyo que no acabe se corta (ver `sillar_host::abandon`).
     pub(crate) by_user: bool,
     /// Pulsacion (pestana, `input_seq`) durante la que la pidio una pagina, con gesto o sin el.
     pub click: Option<(u64, u64)>,
@@ -141,7 +141,7 @@ pub struct NavInFlight {
     pub initiator: Option<String>,
     /// Respuesta ya llegada que espera a que se decida una descarga pedida antes, con el sitio
     /// de su descarga (ver `download_queue::asked_before`).
-    pub(crate) held: Option<(Box<rsm_net::ResponseHead>, String)>,
+    pub(crate) held: Option<(Box<sillar_net::ResponseHead>, String)>,
     /// Banderas `sandbox` del documento que la pidio: sin `allow-downloads` no descarga nada.
     pub(crate) sandbox: u32,
     /// Envia un formulario con POST.
@@ -149,25 +149,25 @@ pub struct NavInFlight {
     /// La respuesta a un envio: la que se anota o la guardada que se repite (ver `repost`).
     pub(crate) keep: Option<crate::repost::Keep>,
     /// La peticion, si envia un formulario (ver `repost`).
-    pub(crate) sent: Option<Arc<rsm_net::Request>>,
+    pub(crate) sent: Option<Arc<sillar_net::Request>>,
     /// Lo pedido, por si hay que repetirlo con usuario y contrasena.
-    pub(crate) request: Option<Box<rsm_net::Request>>,
+    pub(crate) request: Option<Box<sillar_net::Request>>,
     /// La respuesta pide usuario y contrasena y se esta preguntando (ver `auth_prompt`).
     pub(crate) auth: Option<Box<crate::auth_prompt::AuthWait>>,
     /// El origen cuya pregunta se contesto, hasta ver si lo acepta.
     pub(crate) answered: Option<String>,
     /// El `usuario:clave@` que traia la direccion (ver `auth_prompt::url_login`), sin probar.
-    pub(crate) url_login: Option<rsm_net::Login>,
+    pub(crate) url_login: Option<sillar_net::Login>,
     pub(crate) tried_url_login: bool,
     /// De un `about:blank`: lo que hereda su documento.
-    pub(crate) inherited: Option<Arc<rsm_host::Inherited>>,
+    pub(crate) inherited: Option<Arc<sillar_host::Inherited>>,
 }
 
 /// Un sitio ya hizo su descarga automatica en esta pestana y pide otra sin gesto del usuario:
 /// la respuesta espera aqui (sin escribir nada) hasta que el usuario decida.
 pub struct DownloadPrompt {
     pub origin: String,
-    pub head: Box<rsm_net::ResponseHead>,
+    pub head: Box<sillar_net::ResponseHead>,
     pub decide: mpsc::Sender<Decision>,
     pub cancel: Option<Canceller>,
     pub(crate) idempotent: bool,
@@ -203,7 +203,7 @@ pub struct Cached {
     /// Entrada del historial en la que estaba.
     pub entry: usize,
     pub security: Security,
-    pub address_space: rsm_net::AddressSpace,
+    pub address_space: sillar_net::AddressSpace,
     pub zoom: f32,
     pub at: Instant,
     /// El renderer confirmo que se congelo.
@@ -256,7 +256,7 @@ pub struct Tab {
     pub(crate) quiet_denials: Vec<(crate::permission_policy::VisibleDelay, PermissionPrompt)>,
     /// Espacio de direcciones (IP) de donde vino el documento: sus navegaciones lo llevan como el
     /// de quien las pide, como las de sus marcos (proteccion de red local).
-    pub address_space: rsm_net::AddressSpace,
+    pub address_space: sillar_net::AddressSpace,
     /// Pregunta por las descargas automaticas de un sitio.
     pub download_prompt: Option<DownloadPrompt>,
     /// Pulsaciones del usuario en la pagina (raton, teclas, texto): cada una es un gesto nuevo.
@@ -286,7 +286,7 @@ pub struct Tab {
     pub leave_refused: Option<u64>,
     /// Ultima imagen del documento anterior, que se sigue viendo hasta el primer fotograma de una
     /// pagina nueva (la del documento anterior quedo congelada o cerrada).
-    pub held: Option<(Arc<rsm_gfx::Image>, Instant)>,
+    pub held: Option<(Arc<sillar_gfx::Image>, Instant)>,
     /// Estado de la Navigation API de la navegacion que pidio la pagina, con su origen.
     pub(crate) pending_state: Option<(Origin, Vec<u8>)>,
     /// Recorrido que el documento aun puede cancelar, y el `input_seq` del ultimo cancelado.
@@ -331,7 +331,7 @@ impl Tab {
             permission: None,
             permission_queue: VecDeque::new(),
             quiet_denials: Vec::new(),
-            address_space: rsm_net::AddressSpace::Public,
+            address_space: sillar_net::AddressSpace::Public,
             download_prompt: None,
             input_seq: 0,
             activated: false,
@@ -429,13 +429,13 @@ impl Tab {
         format!("{title} - {}", crate::strings::APP_NAME)
     }
 
-    pub fn favicon(&self) -> Option<&Arc<rsm_gfx::Image>> {
+    pub fn favicon(&self) -> Option<&Arc<sillar_gfx::Image>> {
         self.entry().and_then(|e| e.favicon.as_ref())
     }
 
     /// El icono de la entrada `j` para el menu de atras y adelante. Una restaurada no lo tiene hasta que
     /// se vuelve a ella (no se guarda): se toma el de otra entrada de su origen que ya lo tenga.
-    pub(crate) fn entry_icon(&self, j: usize) -> Option<&Arc<rsm_gfx::Image>> {
+    pub(crate) fn entry_icon(&self, j: usize) -> Option<&Arc<sillar_gfx::Image>> {
         let e = self.entries.get(j)?;
         e.favicon.as_ref().or_else(|| {
             let origin = e.url.origin();
@@ -528,7 +528,7 @@ mod tests {
     /// Las direcciones internas de los dos idiomas llevan a la misma pagina, sea cual sea la interfaz.
     #[test]
     fn internal_urls_round_trip_in_both_languages() {
-        use rsm_strings::Lang;
+        use sillar_strings::Lang;
         let all = [
             Internal::NewTab,
             Internal::History,
@@ -553,7 +553,7 @@ mod tests {
         for url in ["https://a.test/1", "https://a.test/2", "https://b.test/", "data:text/html,x", "data:text/html,y"] {
             t.commit_entry(entry(url, None), Transition::Link, false);
         }
-        let icon = rsm_gfx::Image::new(1, 1, vec![0; 4]).unwrap();
+        let icon = sillar_gfx::Image::new(1, 1, vec![0; 4]).unwrap();
         t.entries.set_favicon(1, icon.clone());
         t.entries.set_favicon(3, icon);
         // Ni otro sitio ni un origen opaco toman prestado.

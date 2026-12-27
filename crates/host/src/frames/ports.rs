@@ -6,7 +6,7 @@
 //! navegador, asi que un renderer no puede escribir a un puerto que nadie le dio: no hay
 //! entrada para el.
 
-use rsm_protocol::PageId;
+use sillar_protocol::PageId;
 use std::collections::HashMap;
 
 /// Puertos hacia otras ventanas que puede tener una pagina.

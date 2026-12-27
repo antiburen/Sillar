@@ -1,4 +1,4 @@
-//! Lo que el estado de los medios pide al anfitrion o le cuenta; `rsm-engine` lo reexporta en su
+//! Lo que el estado de los medios pide al anfitrion o le cuenta; `sillar-engine` lo reexporta en su
 //! `host`.
 
 /// Modo de la descarga de un medio (atributo `crossorigin`).

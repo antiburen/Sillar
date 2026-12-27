@@ -6,9 +6,9 @@
 //! usuario no le llega. Servidores solo en 127.0.0.1 y 127.0.0.2.
 #![forbid(unsafe_code)]
 
-use rsm_sys::media::{MediaWriter, TICKS_PER_SECOND};
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
+use sillar::app::{ChildLaunch, Options};
+use sillar_sys::media::{MediaWriter, TICKS_PER_SECOND};
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::OnceLock;
@@ -21,21 +21,21 @@ const SECONDS: u32 = 3;
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -47,7 +47,7 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 fn clip() -> &'static [u8] {
     static V: OnceLock<Vec<u8>> = OnceLock::new();
     V.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("rsmium-flotante-clip-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-flotante-clip-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("clip.mp4");
         let mut w = MediaWriter::create(&path).unwrap();
@@ -134,7 +134,7 @@ impl Out {
 }
 
 fn run(tag: &str, url: String, script: &str, no_gpu: bool) -> Out {
-    let dir = std::env::temp_dir().join(format!("rsmium-flotante-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-flotante-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("guion.txt"), script).unwrap();
@@ -149,7 +149,7 @@ fn run(tag: &str, url: String, script: &str, no_gpu: bool) -> Out {
         urls: vec![url],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let lines = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default().lines().map(str::to_string).collect();
     let mut shots = Vec::new();
     let mut menus = Vec::new();
@@ -159,7 +159,7 @@ fn run(tag: &str, url: String, script: &str, no_gpu: bool) -> Out {
             menus.push((name.clone(), lines(&name)));
         }
         if name.ends_with(".png") {
-            let img = rsm_image::decode(&std::fs::read(e.path()).unwrap(), &Default::default()).unwrap();
+            let img = sillar_image::decode(&std::fs::read(e.path()).unwrap(), &Default::default()).unwrap();
             shots.push((name, img.width, img.height, img.rgba));
         }
     }

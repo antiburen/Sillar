@@ -1,5 +1,5 @@
 [package]
-name = "rsm-sys-gpu"
+name = "sillar-sys-gpu"
 description = "Direct3D 11, DXGI y DirectComposition tras una API segura (uno de los crates con unsafe)"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-sys-ffi.workspace = true
+sillar-sys.workspace = true
+sillar-sys-ffi.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

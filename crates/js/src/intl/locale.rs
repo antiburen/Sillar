@@ -1,8 +1,8 @@
-//! `Intl.Locale`, sobre las etiquetas de `rsm_intl::locale`.
+//! `Intl.Locale`, sobre las etiquetas de `sillar_intl::locale`.
 
 use super::*;
-pub(crate) use rsm_intl::locale::{Tag, canonical, is_type};
-use rsm_intl::locale::{is_lang, is_region, is_script, is_variant, title};
+pub(crate) use sillar_intl::locale::{Tag, canonical, is_type};
+use sillar_intl::locale::{is_lang, is_region, is_script, is_variant, title};
 
 fn this_tag(rt: &mut Runtime, v: Value) -> Res<Rc<Tag>> {
     match rt.intl_state(v) {

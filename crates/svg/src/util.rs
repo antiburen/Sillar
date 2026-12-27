@@ -1,5 +1,5 @@
-use rsm_css::AbsColor;
-use rsm_gfx::Color;
+use sillar_css::AbsColor;
+use sillar_gfx::Color;
 
 /// Como `String::trim`, con los espacios de HTML.
 pub(crate) fn trim(s: &str) -> &str {

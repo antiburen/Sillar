@@ -7,8 +7,8 @@ use crate::app::pages::{P, Pg, section, site_button};
 use crate::app::window::*;
 use crate::strings as s;
 use crate::ui::{Align, Icon, origin, theme::Theme};
-use rsm_gfx::Rect;
-use rsm_net::cookies::SiteRule;
+use sillar_gfx::Rect;
+use sillar_net::cookies::SiteRule;
 
 /// Excepciones y accesos que se listan en la configuracion.
 const MAX_COOKIE_SETTINGS_SHOWN: usize = 50;
@@ -144,7 +144,7 @@ pub(crate) fn site_rule_rows(p: &mut P, w: &BrowserWindow, t: &Theme, at: Rect, 
 /// Burbuja del indicador de cookies de terceros: que se bloqueo y la excepcion a mano.
 pub fn paint_third_party(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &Theme, l: &Layout) {
     let (Some(anchor), Some(allowed)) = (l.third_party, w.third_party) else { return };
-    let Some(site) = w.tab().url().map(rsm_url::Site::from_url) else { return };
+    let Some(site) = w.tab().url().map(sillar_url::Site::from_url) else { return };
     let fits = |h: &str| p.fonts.measure(h, 12.0, false) <= 260.0;
     let hosts: Vec<String> = sh.ctx(w.incognito).client.cookies().blocked_third_parties(&site).iter().map(|h| origin::elide_line(site_host(h), fits)).collect();
     let wdt = 340.0;

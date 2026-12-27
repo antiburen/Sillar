@@ -3,7 +3,7 @@
 //! no cuentan, para que un doble clic, o un clic o una tecla que iban a otra cosa, no contesten lo
 //! que no se ha llegado a leer. Aqui esta tambien el reloj de esos plazos, que las pruebas paran y adelantan.
 
-use rsm_protocol::{PageId, RequestId};
+use sillar_protocol::{PageId, RequestId};
 use std::time::{Duration, Instant};
 
 /// Lo que tiene que llevar pintada una pregunta para poder contestarla.

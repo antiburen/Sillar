@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{FetchRequest, RequestId, ResponseHead};
+use sillar_webapi::{FetchRequest, RequestId, ResponseHead};
 use std::time::{Duration, Instant};
 
 fn fresh(body: &str) {

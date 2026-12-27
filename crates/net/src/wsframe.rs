@@ -4,7 +4,7 @@
 //! el limite antes de reservar nada, los mensajes fragmentados se acotan en conjunto y lo
 //! descomprimido tiene un tope contra bombas de descompresion.
 
-use rsm_codec::{Decoder, Error as CodecError, Format, Status};
+use sillar_codec::{Decoder, Error as CodecError, Format, Status};
 
 pub const OP_CONT: u8 = 0x0;
 pub const OP_TEXT: u8 = 0x1;
@@ -265,7 +265,7 @@ pub fn inflate_message(payload: &[u8], max: usize) -> Result<Vec<u8>, Violation>
     let mut input = Vec::with_capacity(payload.len() + 4);
     input.extend_from_slice(payload);
     input.extend_from_slice(&[0, 0, 0xFF, 0xFF]);
-    let (out, r) = rsm_codec::decompress_partial(Format::Deflate, &input, max);
+    let (out, r) = sillar_codec::decompress_partial(Format::Deflate, &input, max);
     match r {
         // Sin bloque final: el flujo acaba tras el vaciado, lo normal.
         Ok(()) | Err(CodecError::Truncated) => Ok(out),
@@ -552,7 +552,7 @@ mod tests {
         let mut a = Assembler::new(1 << 20, true);
         assert_eq!(a.push(f(stored(b"hola"))), Ok(Some(Message::Text("hola".into()))));
         // Con bloque final (algunos servidores lo dejan).
-        let z = rsm_codec::deflate::compress(b"comprimido comprimido comprimido");
+        let z = sillar_codec::deflate::compress(b"comprimido comprimido comprimido");
         assert_eq!(a.push(f(z)), Ok(Some(Message::Text("comprimido comprimido comprimido".into()))));
         // Sin la extension, RSV1 ya lo rechaza el lector; el ensamblador tambien.
         let mut a = Assembler::new(1 << 20, false);
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn decompression_bomb_is_capped() {
         // 32 MiB de ceros caben en unos 32 KiB comprimidos: no deben salir enteros.
-        let z = rsm_codec::deflate::compress(&vec![0u8; 32 << 20]);
+        let z = sillar_codec::deflate::compress(&vec![0u8; 32 << 20]);
         assert!(z.len() < (1 << 20));
         let mut a = Assembler::new(1 << 20, true);
         let r = a.push(Frame { fin: true, rsv1: true, opcode: OP_BINARY, payload: z });

@@ -5,14 +5,14 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::Options;
+use sillar::app::Options;
+use sillar_sys::sandbox;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-const HOME: &str = "RSM_PRUEBA_CARPETA_USUARIO";
-const SCRIPT: &str = "RSM_PRUEBA_GUION";
+const HOME: &str = "SILLAR_PRUEBA_CARPETA_USUARIO";
+const SCRIPT: &str = "SILLAR_PRUEBA_GUION";
 
 struct Sandboxed {
     dir: PathBuf,
@@ -21,7 +21,7 @@ struct Sandboxed {
 
 impl Sandboxed {
     fn new(name: &str) -> Sandboxed {
-        let dir = std::env::temp_dir().join(format!("rsm-ordenes-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-ordenes-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let home = dir.join("usuario");
         std::fs::create_dir_all(home.join("AppData").join("Local")).unwrap();
@@ -69,11 +69,11 @@ impl Sandboxed {
 #[test]
 fn default_profile_entry() {
     let Some(home) = std::env::var_os(HOME) else { return };
-    let default = rsmium::profile::default_dir().expect("perfil por defecto");
+    let default = sillar::profile::default_dir().expect("perfil por defecto");
     assert!(default.starts_with(&home), "el perfil por defecto no cae en la carpeta temporal");
     if let Some(script) = std::env::var_os(SCRIPT) {
         let opts = Options { test_script: Some(script.into()), no_gpu: true, window_size: Some((600, 400)), ..Options::default() };
-        std::process::exit(rsmium::app::run(opts, Instant::now()));
+        std::process::exit(sillar::app::run(opts, Instant::now()));
     }
 }
 
@@ -84,7 +84,7 @@ fn test_mode_never_falls_back_to_the_default_profile() {
     }
     let s = Sandboxed::new("sin-perfil");
     assert!(s.itself().status().unwrap().success(), "sin esto no se arranca nada");
-    let exe = Path::new(env!("CARGO_BIN_EXE_rsmium"));
+    let exe = Path::new(env!("CARGO_BIN_EXE_sillar"));
     let own = format!("--perfil={}", s.dir.join("perfil").display());
     let script = s.script();
     let refused: [(&[&str], &str); 3] =
@@ -104,6 +104,6 @@ fn test_mode_never_falls_back_to_the_default_profile() {
     // Con perfil propio arranca, y en el de siempre no deja nada.
     assert!(s.command(exe).args([&own, &script, "--sin-gpu"]).status().unwrap().success());
     assert!(s.dir.join("perfil").is_dir());
-    assert!(!s.home.join("AppData").join("Local").join("RSmium").exists());
+    assert!(!s.home.join("AppData").join("Local").join("Sillar").exists());
     let _ = std::fs::remove_dir_all(&s.dir);
 }

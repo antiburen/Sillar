@@ -2,7 +2,7 @@
 //! OfflineAudioContext (paginas file:// sin red); cada prueba indica su tolerancia.
 #![forbid(unsafe_code)]
 
-use rsm_webaudio::*;
+use sillar_webaudio::*;
 use std::sync::Arc;
 
 const SR: f32 = 44100.0;

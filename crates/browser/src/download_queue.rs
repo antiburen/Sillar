@@ -8,8 +8,8 @@
 
 use crate::app::nav::Decision;
 use crate::app::tab::NavInFlight;
-use rsm_net::{Canceller, ResponseHead};
-use rsm_url::Url;
+use sillar_net::{Canceller, ResponseHead};
+use sillar_url::Url;
 use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 

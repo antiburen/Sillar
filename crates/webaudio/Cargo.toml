@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webaudio"
+name = "sillar-webaudio"
 description = "Motor DSP de Web Audio: grafo de nodos, AudioParam, mezcla de canales y nodos de la especificacion"
 version.workspace = true
 edition.workspace = true

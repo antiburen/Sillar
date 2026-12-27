@@ -5,9 +5,9 @@
 //! origen cruzado, que aqui no hay (`crossOriginIsolated` es siempre falso).
 
 use super::getter;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -84,7 +84,7 @@ pub(super) fn install(cx: &Rc<Cx>, rt: &mut Runtime, def: Value) -> Res<()> {
             return Err(cx.type_error(rt, "Illegal invocation"));
         }
         let c = cx.c().get("MemoryInfo");
-        cx.new_obj(rt, c, rsm_webapi_core::obj::ObjData::Plain)
+        cx.new_obj(rt, c, sillar_webapi_core::obj::ObjData::Plain)
     })
 }
 

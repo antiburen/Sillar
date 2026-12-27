@@ -9,7 +9,7 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Nombres de los plugins, en el orden de HTML.
@@ -90,7 +90,7 @@ fn by_name(cx: &Cx, rt: &mut Runtime, name: &str, mimes: bool) -> Result<Option<
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
     rt.eval_internal(
         "(() => { const v = Array.prototype.values; for (const C of [PluginArray, MimeTypeArray, Plugin]) Object.defineProperty(C.prototype, Symbol.iterator, { value: v, writable: true, configurable: true }); })()",
-        "rsm:plugins",
+        "sillar:plugins",
     )
     .map_err(|e| cx.jerr(e))?;
     Ok(())

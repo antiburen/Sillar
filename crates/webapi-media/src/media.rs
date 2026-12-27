@@ -16,9 +16,9 @@ use crate::events::{self, Tgt};
 use crate::exc::dom_err;
 use crate::host::{MediaAction, MediaNotice, MediaRanges, MediaState};
 use crate::obj::ObjData;
-use rsm_dom::{Namespace, NodeId};
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_host::capture::StreamAudio;
+use sillar_dom::{Namespace, NodeId};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_host::capture::StreamAudio;
 use std::rc::Rc;
 
 /// Promesas de `play()` sin resolver.
@@ -38,7 +38,7 @@ fn this_media(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
 /// Pasa la orden al anfitrion y sujeta el elemento hasta que este diga que no tiene nada en
 /// marcha: el script que la dio puede soltarlo en la misma tarea.
 fn act(cx: &Cx, rt: &mut Runtime, n: NodeId, a: MediaAction) -> Res<bool> {
-    rsm_webapi_core::areas::hold_media(cx, rt, n)?;
+    sillar_webapi_core::areas::hold_media(cx, rt, n)?;
     Ok(cx.with_host(|h, d| h.media_action(d, n, a)))
 }
 
@@ -77,7 +77,7 @@ fn set_rate(default: bool) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResul
 }
 
 /// Miembros de `HTMLMediaElement` que no son atributos reflejados.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn element(c: Cls) -> Cls {
     let n = |f: fn(&MediaState) -> f64| move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| num(f(&state(cx, rt, call)?));
     let b = |f: fn(&MediaState) -> bool| move |cx: &Cx, rt: &mut Runtime, call: &CallInfo| boolean(f(&state(cx, rt, call)?));
@@ -231,7 +231,7 @@ fn set_sink_id(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     });
     let id = match asked {
         Ok(id) => id,
-        Err(e) => return rsm_webapi_core::data::resolved(cx, rt, Err(e)),
+        Err(e) => return sillar_webapi_core::data::resolved(cx, rt, Err(e)),
     };
     let p = rt.create_promise();
     let (promise, element) = (rt.root(p), rt.root(call.this));
@@ -270,7 +270,7 @@ pub(crate) struct QualityData {
 /// Enganche de `transplant`: los objetos de medios que citan nodos (una `TextTrackList` su
 /// elemento, una `TextTrack` su `<track>` o su elemento de medios, un `MediaSource` el elemento
 /// al que esta adjunto) impiden trasladarlos a otra ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cites_node(o: &ObjData, cites: &dyn Fn(&NodeId) -> bool) -> bool {
     crate::texttracks::cites_node(o, cites) || crate::mse::cites_node(o, cites)
 }
@@ -290,12 +290,12 @@ pub struct VideoFrame {
 }
 
 /// Llama a lo pedido con `requestVideoFrameCallback` para `node`: acaba de salir `frame`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_video_callbacks(cx: &Cx, rt: &mut Runtime, node: NodeId, now: f64, frame: VideoFrame) -> Res<()> {
     // Los de este fotograma: los que se pidan desde uno de ellos esperan al siguiente y los que
     // se cancelen desde uno de ellos ya no se llaman.
     let due: Vec<u32> = cx.page.borrow().media.video_callbacks.iter().filter(|c| c.0 == node).map(|c| c.1).collect();
-    let at = rsm_webapi_core::window_api::coarse(now);
+    let at = sillar_webapi_core::window_api::coarse(now);
     for id in due {
         let f = {
             let mut p = cx.page.borrow_mut();
@@ -345,7 +345,7 @@ fn request_video_frame(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 }
 
 /// Miembros propios de `HTMLVideoElement`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn video(c: Cls) -> Cls {
     c.method("requestVideoFrameCallback", 1, request_video_frame)
         .method("cancelVideoFrameCallback", 1, |cx, rt, call| {
@@ -369,14 +369,14 @@ pub fn video(c: Cls) -> Cls {
         .method("getVideoPlaybackQuality", 0, |cx, rt, call| {
             let s = state(cx, rt, call)?;
             let c = cx.c().get("VideoPlaybackQuality");
-            let q = QualityData { created: rsm_webapi_core::window_api::coarse_now(cx), total: s.decoded_frames, dropped: s.dropped_frames };
+            let q = QualityData { created: sillar_webapi_core::window_api::coarse_now(cx), total: s.decoded_frames, dropped: s.dropped_frames };
             cx.new_obj(rt, c, ObjData::area_new(q))
         })
         .getter("webkitDecodedFrameCount", |cx, rt, call| num(f64::from(state(cx, rt, call)?.decoded_frames)))
         .getter("webkitDroppedFrameCount", |cx, rt, call| num(f64::from(state(cx, rt, call)?.dropped_frames)))
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     crate::capabilities::register(cx, rt, reg)?;
     fn list(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Vec<(f64, f64)>> {
@@ -441,7 +441,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .obj(rt, reg);
     constants(rt, id, &[("MEDIA_ERR_ABORTED", 1), ("MEDIA_ERR_NETWORK", 2), ("MEDIA_ERR_DECODE", 3), ("MEDIA_ERR_SRC_NOT_SUPPORTED", 4)])?;
     let media = reg.get("HTMLMediaElement");
-    if !rsm_webapi_core::page::secure_context(cx) {
+    if !sillar_webapi_core::page::secure_context(cx) {
         rt.when_built(media, |rt, _, proto| {
             for name in ["sinkId", "setSinkId"] {
                 // En un prototipo recien hecho no puede fallar.
@@ -466,7 +466,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     )
 }
 
-fn constants(rt: &mut Runtime, class: rsm_js::ClassId, list: &[(&str, u32)]) -> Res<()> {
+fn constants(rt: &mut Runtime, class: sillar_js::ClassId, list: &[(&str, u32)]) -> Res<()> {
     let list: Vec<(Box<str>, u32)> = list.iter().map(|&(n, v)| (n.into(), v)).collect();
     rt.when_built(class, move |rt, ctor, proto| {
         for (name, v) in list {
@@ -480,7 +480,7 @@ fn constants(rt: &mut Runtime, class: rsm_js::ClassId, list: &[(&str, u32)]) -> 
 }
 
 /// `new Audio(src)`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn audio_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let src = opt_str(cx, rt, call.arg(0))?;
     let n = domcore::create_element(cx, rt, Namespace::Html, "audio")?;
@@ -493,7 +493,7 @@ pub fn audio_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 }
 
 /// Encola lo que el integrador cuenta de un elemento, una tarea por aviso.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn notice(cx: &Cx, rt: &mut Runtime, node: NodeId, what: MediaNotice) -> Res<()> {
     match what {
         MediaNotice::Fire(name) => {

@@ -1,10 +1,10 @@
 //! `Temporal`: lo que ve el script a traves del motor. La logica tiene sus pruebas en
-//! `rsm-temporal` y la conformidad se mide con test262.
+//! `sillar-temporal` y la conformidad se mide con test262.
 #![forbid(unsafe_code)]
 
 mod common;
 use common::{check, ev_in, runtime};
-use rsm_js::Runtime;
+use sillar_js::Runtime;
 
 /// Europa central de 2023 a 2026, calculada hasta el final de 2026, como la zona del usuario.
 fn madrid() -> Runtime {
@@ -162,7 +162,7 @@ fn source(name: &str) -> Option<Vec<(i64, i32)>> {
 
 #[test]
 fn las_demas_zonas_salen_de_quien_incrusta_el_motor() {
-    rsm_js::set_zone_rules(source);
+    sillar_js::set_zone_rules(source);
     let mut rt = madrid();
     for (src, want) in [
         ("String(Temporal.Instant.from('2026-07-01T00:00Z').toZonedDateTimeISO('europe/paris'))", "2026-07-01T02:00:00+02:00[Europe/Paris]"),

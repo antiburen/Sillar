@@ -14,10 +14,10 @@ pub mod listing;
 pub mod sessions;
 mod system;
 
-pub use rsm_protocol::capture::{CaptureError, DeviceKind, MediaDevice};
-use rsm_protocol::capture::{MAX_DEVICES, MAX_LABEL};
-pub use rsm_protocol::captureproc::Device;
-use rsm_sys::crypto::{HashAlg, keys::hmac};
+pub use sillar_protocol::capture::{CaptureError, DeviceKind, MediaDevice};
+use sillar_protocol::capture::{MAX_DEVICES, MAX_LABEL};
+pub use sillar_protocol::captureproc::Device;
+use sillar_sys::crypto::{HashAlg, keys::hmac};
 
 /// La clave de los identificadores que ven los sitios. Cambiarla (al borrar las cookies, en
 /// incognito) los cambia todos.
@@ -32,7 +32,7 @@ impl IdKey {
     /// Una nueva; `None` si el sistema no da numeros aleatorios.
     pub fn random() -> Option<IdKey> {
         let mut bytes = [0; 32];
-        rsm_sys::crypto::random_bytes(&mut bytes).ok()?;
+        sillar_sys::crypto::random_bytes(&mut bytes).ok()?;
         Some(IdKey(bytes))
     }
 

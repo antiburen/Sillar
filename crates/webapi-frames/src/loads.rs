@@ -5,17 +5,17 @@
 //! No soportado: `srcset`, `sizes` y `<picture>` (se pide `src` o, sin el, el primero de
 //! `srcset`), el contenido de las hojas (sin layout no se aplica) y las fuentes.
 
-use rsm_dom::NodeId;
-use rsm_js::Runtime;
-use rsm_webapi_core::blank::{self, Child, descendants, in_realm, is_retired};
-use rsm_webapi_core::cx::Cx;
-use rsm_webapi_core::events::Tgt;
-use rsm_webapi_core::{csp, eventloop, page};
-use rsm_webapi_host::csp::{IMG, STYLE, enforced_lists};
-use rsm_webapi_host::host::{BlankLoad, ImageState};
+use sillar_dom::NodeId;
+use sillar_js::Runtime;
+use sillar_webapi_core::blank::{self, Child, descendants, in_realm, is_retired};
+use sillar_webapi_core::cx::Cx;
+use sillar_webapi_core::events::Tgt;
+use sillar_webapi_core::{csp, eventloop, page};
+use sillar_webapi_host::csp::{IMG, STYLE, enforced_lists};
+use sillar_webapi_host::host::{BlankLoad, ImageState};
 
 /// Lo que piden ahora los documentos en blanco que cuelgan de `cx`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn take(cx: &Cx, rt: &mut Runtime) -> Vec<BlankLoad> {
     let mut out = Vec::new();
     for k in descendants(cx) {
@@ -88,7 +88,7 @@ fn finish(cx: &Cx, rt: &mut Runtime, n: NodeId, url: &str, ok: bool, natural: Op
 }
 
 /// Termino la peticion `id` de un documento en blanco de los que cuelgan de `cx`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn done(cx: &Cx, rt: &mut Runtime, id: u32, ok: bool, natural: Option<(u32, u32)>) {
     let Some((realm, n, url)) = blank::take_load(cx, id) else { return };
     let Some(k) = descendants(cx).into_iter().find(|k| k.realm == realm && !is_retired(&k.cx)) else { return };

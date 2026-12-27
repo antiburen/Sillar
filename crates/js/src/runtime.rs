@@ -595,7 +595,7 @@ pub struct Runtime {
     /// Nombre IANA de esa zona; vacio si no se sabe.
     pub(crate) tz_name: String,
     /// La zona local como la usa `Temporal`; se rehace si cambia la de `Date`.
-    pub(crate) temporal_zone: Option<rsm_temporal::NamedZone>,
+    pub(crate) temporal_zone: Option<sillar_temporal::NamedZone>,
     /// Nombres de la zona local ya calculados para `Date.prototype.toString`, por desplazamiento.
     pub(crate) tz_labels: Vec<(i32, String)>,
     /// Idioma por defecto de `Intl`, tal como lo dio el anfitrion.
@@ -617,9 +617,9 @@ pub struct Runtime {
     pub(crate) can_block: bool,
     /// Promesas de `Atomics.waitAsync` pendientes y el aviso para sus `notify`.
     pub(crate) async_waits: Vec<crate::buffers::AsyncWait>,
-    pub(crate) async_waker: Option<rsm_shmem::Waker>,
+    pub(crate) async_waker: Option<sillar_shmem::Waker>,
     /// Presupuesto (de todo el proceso) al que se cobran los `SharedArrayBuffer`.
-    pub(crate) shared_budget: Option<Arc<dyn rsm_shmem::Budget>>,
+    pub(crate) shared_budget: Option<Arc<dyn sillar_shmem::Budget>>,
 }
 
 pub(crate) const TICKS: u32 = 2048;

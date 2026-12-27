@@ -2,19 +2,19 @@
 //! renderer solo dice que quiere una posicion: aqui se comprueba que su documento puede
 //! ([`location::allowed`]), se pregunta a la interfaz por el permiso
 //! ([`PageEvent::LocationRequest`], que contesta con [`Processes::location_decision`]) y es lo
-//! unico que habla con el proveedor. La cuenta de peticiones es de `rsm-devices`; [`Processes`] le
+//! unico que habla con el proveedor. La cuenta de peticiones es de `sillar-devices`; [`Processes`] le
 //! dice que paginas se ven y manda lo que ella deja para enviar.
 
 use crate::host::{Frozen, HostMsg, PageEvent, Processes};
-use rsm_devices::Report;
-use rsm_devices::gamepad::{Gamepads, Order};
-use rsm_devices::location::{self, Location};
-use rsm_devices::sensors::Sensing;
-use rsm_devices::speech::{Speaking, Utterance};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::devices::{DeviceEvent, DeviceOp, LocationError};
-use rsm_protocol::{DocumentId, PageId, RequestId, ToRenderer};
-use rsm_url::Origin;
+use sillar_devices::Report;
+use sillar_devices::gamepad::{Gamepads, Order};
+use sillar_devices::location::{self, Location};
+use sillar_devices::sensors::Sensing;
+use sillar_devices::speech::{Speaking, Utterance};
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::devices::{DeviceEvent, DeviceOp, LocationError};
+use sillar_protocol::{DocumentId, PageId, RequestId, ToRenderer};
+use sillar_url::Origin;
 use std::time::Duration;
 
 impl Processes {

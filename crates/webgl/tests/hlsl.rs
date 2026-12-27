@@ -1,8 +1,8 @@
 //! Lo que emite el traductor compila con el compilador de HLSL del sistema.
 #![forbid(unsafe_code)]
 
-use rsm_sys_gpu::gl::{Stage as DStage, compile as d3d_compile};
-use rsm_webgl::glsl::{Options, Stage, compile, hlsl, link};
+use sillar_sys_gpu::gl::{Stage as DStage, compile as d3d_compile};
+use sillar_webgl::glsl::{Options, Stage, compile, hlsl, link};
 use std::rc::Rc;
 
 fn opts() -> Options {

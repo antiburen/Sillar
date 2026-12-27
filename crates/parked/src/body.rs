@@ -8,10 +8,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
-use rsm_net::isolation::Coep;
-use rsm_net::{BlockReason, Canceller, Event, Feed, Feeder, Fetch, NetError, RedirectMode, Request, ResponseHead};
-use rsm_sys::crypto::keys::{aes_gcm_decrypt, aes_gcm_encrypt};
-use rsm_sys::scratch::{Scratch, sweep};
+use sillar_net::isolation::Coep;
+use sillar_net::{BlockReason, Canceller, Event, Feed, Feeder, Fetch, NetError, RedirectMode, Request, ResponseHead};
+use sillar_sys::crypto::keys::{aes_gcm_decrypt, aes_gcm_encrypt};
+use sillar_sys::scratch::{Scratch, sweep};
 
 use crate::{allowed, done, lock};
 

@@ -1,4 +1,4 @@
-# rsm-codec
+# sillar-codec
 
 Compression and checksums: inflate, zlib, gzip, brotli and zstd (one-shot and streaming), deflate
 compressor, CRC32, Adler32 and base64.
@@ -21,8 +21,8 @@ None.
 - zstd: no dictionaries; a whole compressed block (<= 128 KiB) is the unit it waits for.
 
 ## How to test
-`cargo test -p rsm-codec`. Tests with vectors in `tests/data` and in-house fuzzing
-(`RSM_FUZZ_ITERS` raises the number of iterations). Not part of the smoke tests. `RSM_ZSTD_VECTORES`
+`cargo test -p sillar-codec`. Tests with vectors in `tests/data` and in-house fuzzing
+(`SILLAR_FUZZ_ITERS` raises the number of iterations). Not part of the smoke tests. `SILLAR_ZSTD_VECTORES`
 points to external zstd frames (the `golden-decompression*` from the zstd repository or a libzstd
 corpus with its `.raw`); `tests/gen_fixtures.py` regenerates `tests/data` (Python packages `brotli`
 and `zstandard`).

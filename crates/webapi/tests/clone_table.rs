@@ -6,9 +6,9 @@
 
 mod common;
 use common::*;
-use rsm_idb::tlv::Stream;
-use rsm_idb::{Backend, Client};
-use rsm_webapi::*;
+use sillar_idb::tlv::Stream;
+use sillar_idb::{Backend, Client};
+use sillar_webapi::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -143,7 +143,7 @@ fn tabla_tipo_por_camino() {
         }
     }
     let got: Vec<&str> = result.lines().collect();
-    if let Ok(path) = std::env::var("RSM_TABLA_CLONADO") {
+    if let Ok(path) = std::env::var("SILLAR_TABLA_CLONADO") {
         std::fs::write(path, &result).expect("se escribe la tabla");
     }
     let wrong: Vec<String> = expected

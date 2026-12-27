@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
+use sillar_engine::host::*;
 use std::time::Duration;
 
 #[test]
@@ -138,7 +138,7 @@ fn iframes_ask_the_host_for_their_documents() {
 /// Lo demas sigue sin complementos (y `<object>` muestra su contenido alternativo).
 #[test]
 fn pdf_embeds_and_objects_are_frames() {
-    use rsm_engine::compose::Composer;
+    use sillar_engine::compose::Composer;
     let mut t = Test::scripted_composited();
     open(
         &mut t,
@@ -195,8 +195,8 @@ fn lazy_frames_wait_until_near_the_viewport() {
 /// documento pinta encima, que se mueve con el desplazamiento si no es fijo.
 #[test]
 fn frame_slots_follow_scroll_and_report_covers() {
-    use rsm_engine::compose::Composer;
-    use rsm_gfx::IRect;
+    use sillar_engine::compose::Composer;
+    use sillar_gfx::IRect;
     let mut t = Test::composited();
     open(
         &mut t,
@@ -226,7 +226,7 @@ fn frame_slots_follow_scroll_and_report_covers() {
     assert!(covered(100, 117) && covered(70, 160) && !covered(200, 180), "{:?}", f.covers);
 
     // Al desplazar el documento el marco sube; la barra fija no, y lo tapa mas.
-    c.order(rsm_engine::compose::ScrollOrder { serial: 1, to: (0.0, 60.0), glide: None, by: None }, now);
+    c.order(sillar_engine::compose::ScrollOrder { serial: 1, to: (0.0, 60.0), glide: None, by: None }, now);
     let f = &c.frames()[0];
     assert_eq!(f.rect, IRect::new(65, 55, 300, 200));
     let covered = |x: i32, y: i32| f.covers.iter().any(|r| x >= r.x && y >= r.y && x < r.right() && y < r.bottom());
@@ -303,7 +303,7 @@ fn a_page_that_is_a_frame() {
     let m = &t.host.messages;
     assert_eq!((m[0].0.clone(), m[0].1.as_str(), m[1].0.clone(), m[1].1.as_str()), (WindowRef::Parent, "*", WindowRef::Top, "https://cima.test"));
     // Sin fondo propio: deja ver lo que hay debajo.
-    assert_eq!(t.paint().background, rsm_gfx::Color::TRANSPARENT);
+    assert_eq!(t.paint().background, sillar_gfx::Color::TRANSPARENT);
     // `allow-forms` ausente: el envio no sale.
     t.js("document.getElementById('fo').submit()");
     t.tick(10);
@@ -367,8 +367,8 @@ fn frames_without_scrollbars() {
 /// `*`, en proporcion), `rows="100,*"` anidado, y el borde entre marcos (`border`).
 #[test]
 fn frameset_divides_the_window_between_its_frames() {
-    use rsm_engine::compose::Composer;
-    use rsm_gfx::IRect;
+    use sillar_engine::compose::Composer;
+    use sillar_gfx::IRect;
     let place = |html: &str| {
         let mut t = Test::scripted_composited();
         open(&mut t, html);
@@ -962,7 +962,7 @@ fn a_blank_frame_asks_only_for_what_the_page_may() {
         r#"<!DOCTYPE html><body><iframe id=f></iframe><script>
         window.log = [];
         const d = document.getElementById('f').contentDocument;
-        const bad = ['file:///c:/x.png', 'ftp://example.test/x.png', 'rsm:ajustes', 'chrome://settings/x.png',
+        const bad = ['file:///c:/x.png', 'ftp://example.test/x.png', 'sillar:ajustes', 'chrome://settings/x.png',
           'about:blank', 'javascript:alert(1)', 'blob:https://otro.test/8a6e', 'ws://example.test/x'];
         for (const [i, u] of bad.entries()) {
           for (const [tag, attr] of [['img', 'src'], ['link', 'href']]) {
@@ -1473,7 +1473,7 @@ fn a_quiet_blank_frame_does_not_repaint_the_page() {
     t.tick(16);
     let zones: Vec<_> = t.host.damage.iter().map(|z| z.expect("repinta todo")).filter(|z| !z.is_empty()).collect();
     assert!(!zones.is_empty(), "no se repinta");
-    let hole = rsm_gfx::IRect::new(15, 15, 102, 52);
+    let hole = sillar_gfx::IRect::new(15, 15, 102, 52);
     assert!(zones.iter().all(|z| hole.contains(z)), "{zones:?}");
     // Y lo que cambia la pagina fuera no toca el hueco (pintar entrega lo que habia pendiente).
     t.paint();
@@ -2019,7 +2019,7 @@ fn a_drag_stays_with_the_document_where_it_started() {
 /// Lo que el anfitrion recibe desde la ultima vez: (destino, url, metodo, disposicion, gesto,
 /// `opener`). `page` es la pagina misma; `frame`, el marco `f`.
 fn asked(t: &mut Test) -> Vec<String> {
-    use rsm_engine::host::WindowRef;
+    use sillar_engine::host::WindowRef;
     let key = t.host.frame_loads.first().map_or(0, |f| f.0);
     let line = |to: &str, r: &NavigationRequest| {
         format!(
@@ -2723,7 +2723,7 @@ fn fields_in_a_blank_frame_get_no_password_and_are_not_remembered() {
     assert_eq!(t.host.autofill.iter().flatten().count(), before);
     assert!(t.host.submitted.is_empty());
     let Some(field) = offered else { panic!("el campo de la pagina no se ofrecio") };
-    t.page.autofill(&mut t.host, field, &[(rsm_engine::autofill::Role::CurrentPassword, "clave".into())]);
+    t.page.autofill(&mut t.host, field, &[(sillar_engine::autofill::Role::CurrentPassword, "clave".into())]);
     assert_eq!(t.js("d.getElementById('p').value + '/' + d.getElementById('u').value"), "secreto/ana");
     let saved = format!("{:?}", t.page.save_forms());
     assert!(!saved.contains("secreto"), "{saved}");
@@ -2742,9 +2742,9 @@ fn a_blank_frame_reports_where_it_is_on_screen() {
         for (const k of ['pointerdown', 'mousedown']) d.addEventListener(k, e => log.push([k, e.clientX, e.clientY, e.screenX, e.screenY]));
         </script>",
     );
-    let r = |x, y, width, height| rsm_webapi::Rect { x, y, width, height };
+    let r = |x, y, width, height| sillar_webapi::Rect { x, y, width, height };
     let screen = r(0.0, 0.0, 1920.0, 1080.0);
-    let info = rsm_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
+    let info = sillar_webapi::ScreenInfo { screen, avail: screen, window: r(200.0, 100.0, 1000.0, 800.0), view: r(210.0, 180.0, 800.0, 600.0), zoom: 0.0 };
     t.page.set_screen(&mut t.host, info);
     t.paint();
     t.click(130, 60);

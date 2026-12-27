@@ -64,6 +64,6 @@ impl Drop for PowerRequest {
 mod tests {
     #[test]
     fn windows_takes_and_drops_a_request() {
-        super::PowerRequest::new(super::Keep::System, "rsm-sys: prueba").unwrap();
+        super::PowerRequest::new(super::Keep::System, "sillar-sys: prueba").unwrap();
     }
 }

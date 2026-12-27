@@ -6,7 +6,7 @@ use crate::strings::{View, is_newline, is_space};
 use crate::value::SeedMap;
 use std::sync::{Arc, LazyLock};
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type Name = u32;
 
 macro_rules! names {
@@ -42,12 +42,12 @@ names! {
     K_STARDEFAULT = "*default*", K_EVALVARS = "%evalvars", K_WITHOBJ = "%with", K_IMPORTMETA = "%meta",
     K_USING = "using",
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const RESERVED: Name = K_YIELD;
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const STRICT_RESERVED: Name = K_AWAIT;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 #[derive(Clone)]
 pub struct Names {
     pub list: Vec<Arc<[u16]>>,
@@ -88,7 +88,7 @@ impl Names {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum BinOp {
     Add,
     Sub,
@@ -118,7 +118,7 @@ pub enum BinOp {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub enum T {
     Eof,
     Name,
@@ -151,7 +151,7 @@ pub enum T {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Token {
     pub t: T,
     pub start: u32,
@@ -168,20 +168,20 @@ pub struct Token {
     pub raw: Name,
     pub num: f64,
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const NO_COOKED: Name = u32::MAX;
 
 #[derive(Clone, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct SynErr {
     pub msg: String,
     pub pos: u32,
     pub too_deep: bool,
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub type PResult<T> = Result<T, SynErr>;
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn err<X>(pos: u32, msg: impl Into<String>) -> PResult<X> {
     Err(SynErr { msg: msg.into(), pos, too_deep: false })
 }
@@ -199,7 +199,7 @@ const ASCII_WORD: [bool; 128] = {
     t
 };
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Lexer<'a> {
     pub src: &'a [u16],
     pub pos: usize,
@@ -209,7 +209,7 @@ pub struct Lexer<'a> {
     line_start: bool,
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn is_id_start(c: u32) -> bool {
     match c {
         0x24 | 0x5F | 0x61..=0x7A | 0x41..=0x5A => true,
@@ -217,7 +217,7 @@ pub fn is_id_start(c: u32) -> bool {
         _ => crate::unicode::is_id_start(c),
     }
 }
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn is_id_continue(c: u32) -> bool {
     match c {
         0x24 | 0x5F | 0x61..=0x7A | 0x41..=0x5A | 0x30..=0x39 => true,

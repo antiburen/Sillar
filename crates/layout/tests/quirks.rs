@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_dom::QuirksMode;
-use rsm_layout::*;
+use sillar_dom::QuirksMode;
+use sillar_layout::*;
 
 const BOX: &str = "<div id=d style=\"height:30px\"></div>";
 

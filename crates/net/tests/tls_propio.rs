@@ -1,12 +1,12 @@
-//! El TLS 1.3 propio a traves de `rsm-net` (`Config::own_tls13`) contra el servidor de prueba de
-//! `rsm-tls`, solo en 127.0.0.1: peticiones, errores de certificado tipados, servidores hostiles y la
+//! El TLS 1.3 propio a traves de `sillar-net` (`Config::own_tls13`) contra el servidor de prueba de
+//! `sillar-tls`, solo en 127.0.0.1: peticiones, errores de certificado tipados, servidores hostiles y la
 //! vuelta a Schannel solo cuando el servidor no habla TLS 1.3.
 #![forbid(unsafe_code)]
 
-use rsm_net::*;
-use rsm_sys::crypto::keys::{self as sys, Curve};
-use rsm_tls::server::{self, Ca, CaVerifier, Faults, Setup};
-use rsm_url::Url;
+use sillar_net::*;
+use sillar_sys::crypto::keys::{self as sys, Curve};
+use sillar_tls::server::{self, Ca, CaVerifier, Faults, Setup};
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::{Arc, OnceLock};
@@ -32,7 +32,7 @@ fn now() -> i64 {
 fn setup_for(names: &[&str], from: i64, to: i64, faults: Faults) -> Setup {
     let key = sys::ec_generate(Curve::P256).unwrap();
     let chain = vec![ca().issue(&key, names, from, to)];
-    Setup { chain, key, suite: rsm_tls::CipherSuite::AES_128_GCM_SHA256, alpn: vec![b"http/1.1".to_vec()], faults, http_reply: Some(REPLY.to_vec()) }
+    Setup { chain, key, suite: sillar_tls::CipherSuite::AES_128_GCM_SHA256, alpn: vec![b"http/1.1".to_vec()], faults, http_reply: Some(REPLY.to_vec()) }
 }
 
 fn setup(faults: Faults) -> Setup {

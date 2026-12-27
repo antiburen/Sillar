@@ -17,15 +17,15 @@
 //! Lo decodificado va directamente a los bytes de los canales de la `AudioBuffer` (`f32` little
 //! endian), reservados de una vez con la longitud que diga el contenedor; con otra frecuencia, se
 //! remuestrea mientras llega y de la entrada solo se guarda lo que aun mira el nucleo.
-use rsm_codecs::aac;
-use rsm_codecs::flac::{self, StreamInfo};
-use rsm_codecs::mp3;
-use rsm_codecs::vorbis;
-use rsm_media::{adts, mp3 as mp3_file, mp4, ogg, webm};
-use rsm_opus::{self as opus, Head, MultiDecoder};
+use sillar_codecs::aac;
+use sillar_codecs::flac::{self, StreamInfo};
+use sillar_codecs::mp3;
+use sillar_codecs::vorbis;
+use sillar_media::{adts, mp3 as mp3_file, mp4, ogg, webm};
+use sillar_opus::{self as opus, Head, MultiDecoder};
 #[cfg(test)]
-use rsm_webaudio::AudioData;
-use rsm_webaudio::Resampler;
+use sillar_webaudio::AudioData;
+use sillar_webaudio::Resampler;
 
 /// Los bytes del archivo como fuente del demultiplexor WebM.
 struct Mem<'a>(&'a [u8]);

@@ -22,8 +22,8 @@ pub use crate::page_events::{GoneReason, PageEvent, PageNavigation, ProcessInfo,
 use crate::requests::clipboard;
 pub(crate) use crate::requests::dialogs;
 pub use crate::requests::{capture, passkeys};
-pub use rsm_gpuhost::gpu;
-use rsm_gpuhost::vsync;
+pub use sillar_gpuhost::gpu;
+use sillar_gpuhost::vsync;
 pub mod fonts;
 mod hints;
 mod idb;
@@ -34,7 +34,7 @@ pub use media_panel::{MediaPanelSource, clean_shown};
 pub use opfs::OriginFiles;
 pub mod isolation;
 /// Plazos de los service workers ([`HostConfig::service_workers`]).
-pub use rsm_sw::Timeouts as ServiceWorkerTimeouts;
+pub use sillar_sw::Timeouts as ServiceWorkerTimeouts;
 pub(crate) mod storage_out;
 use crate::keepalive;
 use crate::network::sockets;
@@ -43,21 +43,21 @@ pub use crate::service_workers::Asker;
 use crate::service_workers::{ServiceWorkers, SwResponse};
 use crate::shared_workers::{self, SharedWorkers};
 use crate::{reader, wasm_memory};
-pub use rsm_mediahost::{gpu_memory, media, mixer};
+pub use sillar_mediahost::{gpu_memory, media, mixer};
 
 use crate::inbox::{Inbox, Waker};
 use crate::storage::LocalStorage;
 use crate::storage_events::{self, STORAGE_BURST};
 pub(crate) use broker::DocContext;
-use rsm_net::Client;
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::{
+use sillar_net::Client;
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::{
     BroadcastOp, Bytes, Disposition, DocumentId, InputEvent, NetErrorCode, PROTOCOL_VERSION, PageId, PermissionKind, Rect, RequestId, StopFindAction,
     SurfaceLayout, ToBrowser, ToRenderer, limits,
 };
-use rsm_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::{self, SandboxConfig, SandboxedProcess};
-use rsm_url::{Origin, Site, Url};
+use sillar_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::{self, SandboxConfig, SandboxedProcess};
+use sillar_url::{Origin, Site, Url};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::os::windows::io::AsHandle;
@@ -147,16 +147,16 @@ pub struct HostConfig {
     pub tab_wait: Duration,
     /// Quien crea y usa las claves de acceso. Sin el, las paginas no ven
     /// `navigator.credentials`; la aplicacion pone el del sistema.
-    pub passkeys: Option<Arc<dyn rsm_sys::webauthn::Authenticator>>,
+    pub passkeys: Option<Arc<dyn sillar_sys::webauthn::Authenticator>>,
     /// Camara y microfono. Sin ello, las paginas no ven `navigator.mediaDevices`.
     pub capture: Option<capture::Config>,
     /// Ubicacion, mandos y demas aparatos del equipo.
-    pub devices: rsm_devices::Providers,
+    pub devices: sillar_devices::Providers,
     /// Quien arrastra ante el sistema. Sin el, las paginas no arrastran nada.
-    pub drag: Option<Arc<dyn rsm_drag::Provider>>,
+    pub drag: Option<Arc<dyn sillar_drag::Provider>>,
     /// Service workers, con sus plazos (las pruebas los acortan). Sin ellos (por defecto), las
     /// paginas no ven `navigator.serviceWorker`: aun no interceptan peticiones.
-    pub service_workers: Option<rsm_sw::Timeouts>,
+    pub service_workers: Option<sillar_sw::Timeouts>,
     /// Lo de los selectores de archivos para scripts.
     pub fs: crate::FsConfig,
 }
@@ -170,7 +170,7 @@ const MAX_SWAP_STATE: usize = 64 << 10;
 
 impl Default for HostConfig {
     fn default() -> Self {
-        let ram = rsm_sys::system::memory_status().map_or(8 << 30, |m| m.total_physical);
+        let ram = sillar_sys::system::memory_status().map_or(8 << 30, |m| m.total_physical);
         HostConfig {
             wasm_memory_each: (ram / 4).min(4 << 30),
             wasm_memory_all: ram / 2,
@@ -351,8 +351,8 @@ pub(crate) enum HostMsg {
     SwMedia {
         page: PageId,
         doc: DocumentId,
-        request: Box<rsm_net::Request>,
-        reply: std::sync::mpsc::Sender<rsm_net::Fetch>,
+        request: Box<sillar_net::Request>,
+        reply: std::sync::mpsc::Sender<sillar_net::Fetch>,
     },
     /// Termino la descarga de un script de service worker.
     SwFetched {
@@ -362,11 +362,11 @@ pub(crate) enum HostMsg {
     /// Quien lee la respuesta de un service worker saco bytes o la dejo.
     SwFeed {
         key: u64,
-        feed: rsm_net::Feed,
+        feed: sillar_net::Feed,
     },
     /// Novedad de la descarga del documento de un marco.
     Frame {
-        frame: rsm_protocol::FrameId,
+        frame: sillar_protocol::FrameId,
         nav: u64,
         ev: frames::FrameEv,
     },
@@ -379,10 +379,10 @@ pub(crate) enum HostMsg {
     /// El proveedor de claves de acceso termino (ver [`passkeys`]).
     Passkey {
         token: u64,
-        result: Result<passkeys::Outcome, rsm_sys::webauthn::Failure>,
+        result: Result<passkeys::Outcome, sillar_sys::webauthn::Failure>,
     },
     /// Los hilos de los aparatos del equipo dicen algo.
-    Device(rsm_devices::Report),
+    Device(sillar_devices::Report),
     /// La respuesta a las consultas de disponibilidad.
     PasskeyAvailable {
         private: bool,
@@ -472,7 +472,7 @@ pub(crate) struct PageState {
     /// aun no coloco, nada.
     background_told: Option<bool>,
     surface: Option<Surface>,
-    pub(crate) content: Option<Arc<rsm_gfx::Image>>,
+    pub(crate) content: Option<Arc<sillar_gfx::Image>>,
     /// La pagina ya pinto en la superficie actual (`content` no es solo lo que habia antes).
     drawn: bool,
     /// Documento del ultimo fotograma recibido: el que el usuario ve. 0 sin ninguno.
@@ -481,12 +481,12 @@ pub(crate) struct PageState {
     /// pintado. Los marcos no retienen nada.
     holding: Option<Instant>,
     /// Donde `content` tapa los videos; se olvida lo que la pagina repinta.
-    cover: Mutex<rsm_media::scale::Cover>,
+    cover: Mutex<sillar_media::scale::Cover>,
     /// Videos que se componen por debajo de `content`, y los de la superficie que viene.
-    videos: Vec<rsm_protocol::VideoRect>,
-    next_videos: Option<(u32, Vec<rsm_protocol::VideoRect>, Vec<rsm_protocol::GlRect>)>,
+    videos: Vec<sillar_protocol::VideoRect>,
+    next_videos: Option<(u32, Vec<sillar_protocol::VideoRect>, Vec<sillar_protocol::GlRect>)>,
     /// Lienzos WebGL que el proceso de GPU compone por debajo de `content` (ver [`Processes::gl_layers`]).
-    pub(crate) gl: Vec<rsm_protocol::GlRect>,
+    pub(crate) gl: Vec<sillar_protocol::GlRect>,
     /// Ultimo `ToRenderer::GlLayers` enviado a la pagina.
     pub(crate) gl_layers_on: std::sync::atomic::AtomicBool,
     pub(crate) fetches: HashMap<RequestId, keepalive::PageFetch>,
@@ -530,7 +530,7 @@ pub(crate) struct PageState {
     /// Como se llega al proximo documento (ver `ScriptContext::navigation_kind`).
     navigation_kind: u32,
     /// Lo que vera del historial.
-    history: rsm_protocol::HistoryView,
+    history: sillar_protocol::HistoryView,
     /// Lo que su documento, un `about:blank`, heredo de quien lo pidio, y lo del que viene.
     pub(crate) inherited: Option<std::sync::Arc<crate::Inherited>>,
     pub(crate) next_inherited: Option<std::sync::Arc<crate::Inherited>>,
@@ -538,7 +538,7 @@ pub(crate) struct PageState {
     /// Lugar de la pagina en el arbol de marcos de su pestana.
     pub(crate) tree: frames::Node,
     /// Lo que suena en el documento que lo dijo (ver [`Processes::media_panel`]).
-    media_panel: Option<(DocumentId, rsm_protocol::MediaPanelInfo)>,
+    media_panel: Option<(DocumentId, sillar_protocol::MediaPanelInfo)>,
     /// El documento que pidio la pantalla encendida y no la ha soltado.
     pub(crate) wake_lock: Option<DocumentId>,
     /// El documento anterior, para sus ultimas escrituras.
@@ -611,15 +611,15 @@ pub struct Processes {
     /// Ver [`Processes::set_system_media_keys`].
     system_media_keys: bool,
     last_memory_check: Instant,
-    scheme: rsm_protocol::ColorScheme,
+    scheme: sillar_protocol::ColorScheme,
     /// Lo que el navegador decide sobre los scripts de las paginas.
     pub scripts: scripts::ScriptPolicy,
     /// Expulsiones registradas (diagnostico y pruebas).
     pub violations: Vec<String>,
     vsync: vsync::Vsync,
     /// Marcos de todas las pestanas (ver [`frames`]).
-    pub(crate) frames: HashMap<rsm_protocol::FrameId, frames::Frame>,
-    pub(crate) next_frame: rsm_protocol::FrameId,
+    pub(crate) frames: HashMap<sillar_protocol::FrameId, frames::Frame>,
+    pub(crate) next_frame: sillar_protocol::FrameId,
     /// Canales de mensajes entre ventanas.
     pub(crate) ports: ports::Ports,
     /// Eventos nacidos fuera de `poll`, que salen en el siguiente.
@@ -656,7 +656,7 @@ pub struct Processes {
     /// Dispositivos de captura y lo decidido sobre los permisos (ver [`capture`]).
     pub(crate) captures: capture::Captures,
     /// Lo que las paginas tienen en marcha de los aparatos del equipo.
-    pub(crate) devices: rsm_devices::Devices,
+    pub(crate) devices: sillar_devices::Devices,
     pub(crate) drags: crate::drag::Drags,
     /// Cache Storage de los dos perfiles.
     pub cache: crate::cache::CacheHub,
@@ -686,9 +686,9 @@ fn channel_limits() -> Limits {
     }
 }
 
-pub(crate) fn image_bytes_mut(img: &mut Arc<rsm_gfx::Image>) -> &mut [u8] {
+pub(crate) fn image_bytes_mut(img: &mut Arc<sillar_gfx::Image>) -> &mut [u8] {
     if Arc::get_mut(img).is_none_or(|i| Arc::get_mut(&mut i.data).is_none())
-        && let Some(n) = rsm_gfx::Image::new(img.width, img.height, img.data.to_vec())
+        && let Some(n) = sillar_gfx::Image::new(img.width, img.height, img.data.to_vec())
     {
         *img = n;
     }
@@ -749,7 +749,7 @@ impl Processes {
             sounded: Vec::new(),
             system_media_keys: false,
             last_memory_check: Instant::now(),
-            scheme: rsm_protocol::ColorScheme::Light,
+            scheme: sillar_protocol::ColorScheme::Light,
             scripts: script_policy,
             violations: Vec::new(),
             vsync: vsync::Vsync::new(),
@@ -810,8 +810,8 @@ impl Processes {
     ) -> bool {
         let Some(host) = self.pages.get(&page).map(|p| p.host) else { return false };
         let payer = delivery::Payer::Sender(sender);
-        if data.0.len() > rsm_protocol::limits::MAX_MESSAGE {
-            for (i, part) in data.0.chunks(rsm_protocol::limits::MAX_MESSAGE).enumerate() {
+        if data.0.len() > sillar_protocol::limits::MAX_MESSAGE {
+            for (i, part) in data.0.chunks(sillar_protocol::limits::MAX_MESSAGE).enumerate() {
                 if !self.deliver(host, &ToRenderer::MessagePart { page, first: i == 0, data: Bytes(part.to_vec()) }, payer) {
                     return false;
                 }
@@ -861,7 +861,7 @@ impl Processes {
         let chan = Arc::new(chan);
         let init = ToRenderer::Init {
             version: PROTOCOL_VERSION,
-            font_index: rsm_protocol::Bytes(self.fonts.index.as_ref().clone()),
+            font_index: sillar_protocol::Bytes(self.fonts.index.as_ref().clone()),
             font_files: self.fonts.files,
             scheme: self.scheme,
             locale: "es".into(),
@@ -921,7 +921,7 @@ impl Processes {
 
     /// Como [`Self::create_page`], para la pagina del marco `frame`: se sabe que lo es antes de
     /// decidir la prioridad de su proceso, que asi la tiene desde que arranca.
-    pub(crate) fn create_page_for(&mut self, o: PageOptions, frame: Option<rsm_protocol::FrameId>) -> Result<PageId, String> {
+    pub(crate) fn create_page_for(&mut self, o: PageOptions, frame: Option<sillar_protocol::FrameId>) -> Result<PageId, String> {
         // Un solo perfil por pagina: el del proceso (`key`) y el de la red tienen que coincidir, o
         // una pagina de incognito podria acabar en un renderer normal (o con la red normal).
         if o.key.incognito != o.net.incognito {
@@ -941,8 +941,8 @@ impl Processes {
                 net: o.net,
                 doc: 0,
                 ctx: None,
-                width: o.width.clamp(1, rsm_protocol::MAX_SIDE),
-                height: o.height.clamp(1, rsm_protocol::MAX_SIDE),
+                width: o.width.clamp(1, sillar_protocol::MAX_SIDE),
+                height: o.height.clamp(1, sillar_protocol::MAX_SIDE),
                 scale: o.scale.clamp(limits::MIN_SCALE, limits::MAX_SCALE),
                 zoom: o.zoom.clamp(limits::MIN_ZOOM, limits::MAX_ZOOM),
                 visible: o.visible,
@@ -1117,7 +1117,7 @@ impl Processes {
     }
 
     pub(crate) fn violation(&mut self, host: u32, what: String, out: &mut Vec<PageEvent>) {
-        eprintln!("rsmium: renderer {host} expulsado: {what}");
+        eprintln!("sillar: renderer {host} expulsado: {what}");
         self.violations.push(what.clone());
         // De un renderer expulsado no sigue nada, tampoco sus `keepalive`.
         self.keepalive.close_host(host);
@@ -1161,7 +1161,7 @@ impl Processes {
                 data[y * w * 4..y * w * 4 + n].copy_from_slice(&old.data[y * ow * 4..y * ow * 4 + n]);
             }
         }
-        p.content = rsm_gfx::Image::new(p.width, p.height, data);
+        p.content = sillar_gfx::Image::new(p.width, p.height, data);
         p.drawn = false;
         p.cover.get_mut().unwrap_or_else(|e| e.into_inner()).reset();
         p.surface = Some(Surface { id, shm, layout });
@@ -1176,13 +1176,13 @@ impl Processes {
     }
 
     /// Contenido actual de una pagina visible (BGRA premultiplicado).
-    pub fn content(&self, page: PageId) -> Option<&Arc<rsm_gfx::Image>> {
+    pub fn content(&self, page: PageId) -> Option<&Arc<sillar_gfx::Image>> {
         // Con marcos, lo que se muestra es la pagina con ellos encima.
         self.pages.get(&page).and_then(|p| p.tree.composed.as_ref().or(p.content.as_ref()))
     }
 
     /// Videos que hay que componer por debajo de [`Self::content`].
-    pub fn videos(&self, page: PageId) -> &[rsm_protocol::VideoRect] {
+    pub fn videos(&self, page: PageId) -> &[sillar_protocol::VideoRect] {
         self.pages.get(&page).map_or(&[], |p| &p.videos)
     }
 
@@ -1199,12 +1199,12 @@ impl Processes {
         out: &mut [u8],
         stride: usize,
         origin: (i32, i32),
-        except: &[rsm_protocol::PlayerId],
+        except: &[sillar_protocol::PlayerId],
     ) {
         let Some(p) = self.pages.get(&page).filter(|p| !p.videos.is_empty()) else { return };
         if let Some(c) = &p.content {
             let mut cover = p.cover.lock().unwrap_or_else(|e| e.into_inner());
-            let layers: Vec<rsm_protocol::VideoRect> = p.videos.iter().filter(|v| !except.contains(&v.player)).copied().collect();
+            let layers: Vec<sillar_protocol::VideoRect> = p.videos.iter().filter(|v| !except.contains(&v.player)).copied().collect();
             if !layers.is_empty() {
                 self.media.composite(page, &layers, &c.data, c.width as usize, &mut cover, zone, out, stride, origin);
             }
@@ -1235,7 +1235,7 @@ impl Processes {
         self.pages.get(&page).map(|p| p.console.iter().cloned().collect()).unwrap_or_default()
     }
 
-    /// «Abrir los PDF en RSmium»: lo guarda en `permissions` y lo dice a los renderers, que
+    /// «Abrir los PDF en Sillar»: lo guarda en `permissions` y lo dice a los renderers, que
     /// lo reflejan en `navigator.pdfViewerEnabled` y `navigator.plugins`.
     pub fn set_pdf_viewer(&mut self, permissions: &mut Vec<(String, u32)>, on: bool) {
         scripts::set_pdf_viewer(permissions, on);
@@ -1260,7 +1260,7 @@ impl Processes {
     }
 
     pub fn set_color_scheme(&mut self, dark: bool) {
-        let s = if dark { rsm_protocol::ColorScheme::Dark } else { rsm_protocol::ColorScheme::Light };
+        let s = if dark { sillar_protocol::ColorScheme::Dark } else { sillar_protocol::ColorScheme::Light };
         if s == self.scheme {
             return;
         }
@@ -1272,7 +1272,7 @@ impl Processes {
     }
 
     /// Lo que el proximo documento de `page` vera del historial (`load_document`).
-    pub fn set_history(&mut self, page: PageId, history: rsm_protocol::HistoryView) {
+    pub fn set_history(&mut self, page: PageId, history: sillar_protocol::HistoryView) {
         if let Some(p) = self.pages.get_mut(&page) {
             p.history = history;
         }
@@ -1286,7 +1286,7 @@ impl Processes {
     }
 
     /// Las entradas cambiaron sin recorrerlas (el documento vuelve de la cache de ida y vuelta).
-    pub fn history_listed(&mut self, page: PageId, doc: DocumentId, history: rsm_protocol::HistoryView) {
+    pub fn history_listed(&mut self, page: PageId, doc: DocumentId, history: sillar_protocol::HistoryView) {
         if self.pages.get(&page).is_some_and(|p| p.doc == doc) {
             self.send_page(page, ToRenderer::HistoryList { page, doc, history: Box::new(history) });
         }
@@ -1298,7 +1298,7 @@ impl Processes {
     /// Con `transition` la navegacion admite una transicion entre documentos y los dos van en el
     /// mismo proceso: devuelve su ficha, para [`Self::expect_transition`] o [`Self::reveal`] (0
     /// sin ella).
-    pub fn swap(&mut self, page: PageId, kind: u32, mut to: Option<Box<rsm_protocol::HistoryItem>>, transition: bool) -> u64 {
+    pub fn swap(&mut self, page: PageId, kind: u32, mut to: Option<Box<sillar_protocol::HistoryItem>>, transition: bool) -> u64 {
         // Un estado enorme no retrasa el aviso: la pagina ya tiene el de las entradas que ve.
         if let Some(to) = to.as_mut().filter(|to| to.state.0.len() > MAX_SWAP_STATE) {
             to.state.0 = Vec::new();
@@ -1314,7 +1314,7 @@ impl Processes {
     }
 
     /// El documento congelado de `page` va a volver: ver `ToRenderer::Reveal`. Antes de `thaw`.
-    pub fn reveal(&mut self, page: PageId, entry: rsm_protocol::HistoryItem, from: Option<rsm_protocol::HistoryItem>, transition: u64) {
+    pub fn reveal(&mut self, page: PageId, entry: sillar_protocol::HistoryItem, from: Option<sillar_protocol::HistoryItem>, transition: u64) {
         self.send_page(page, ToRenderer::Reveal { page, entry: Box::new(entry), from: from.map(Box::new), transition });
     }
 
@@ -1349,24 +1349,24 @@ impl Processes {
     /// Las restricciones `sandbox` de un documento de `page` con esa CSP: las de su directiva y las
     /// que imponga su pestana.
     fn document_sandbox(&self, page: PageId, csp: &[String]) -> u32 {
-        let from_csp = rsm_protocol::sandbox::from_csp(csp.iter().map(String::as_str));
-        rsm_protocol::sandbox::inherit(self.tab_sandbox(page), from_csp)
+        let from_csp = sillar_protocol::sandbox::from_csp(csp.iter().map(String::as_str));
+        sillar_protocol::sandbox::inherit(self.tab_sandbox(page), from_csp)
     }
 
     /// Si el documento de esa respuesta tendra en `page` un origen opaco: el visor de PDF, o
     /// `sandbox` sin `allow-same-origin`. El historial lo necesita antes de cargarlo.
-    pub fn opaque_document(&self, page: PageId, head: &rsm_net::ResponseHead) -> bool {
+    pub fn opaque_document(&self, page: PageId, head: &sillar_net::ResponseHead) -> bool {
         // Un `about:blank` lleva ademas las politicas de quien lo pide, y su `sandbox` cuenta.
         let next = self.pages.get(&page).and_then(|p| p.next_inherited.as_ref()).filter(|_| crate::Inherited::is_blank(&head.url));
         let inherited = next.map(|i| i.response(head));
         let head = inherited.as_ref().unwrap_or(head);
         let csp = crate::csp::document_headers(head.headers.get_all("content-security-policy"));
         broker::is_pdf_mime(head.headers.get("content-type").unwrap_or(""))
-            || !rsm_protocol::sandbox::allows(self.document_sandbox(page, &csp), rsm_protocol::sandbox::SAME_ORIGIN)
+            || !sillar_protocol::sandbox::allows(self.document_sandbox(page, &csp), sillar_protocol::sandbox::SAME_ORIGIN)
     }
 
     /// Empieza un documento: fija lo que el navegador sabe de el y cancela lo anterior.
-    pub fn load_document(&mut self, page: PageId, head: &rsm_net::ResponseHead, referrer: String, history_length: u32) -> Option<DocumentId> {
+    pub fn load_document(&mut self, page: PageId, head: &sillar_net::ResponseHead, referrer: String, history_length: u32) -> Option<DocumentId> {
         let pdf = broker::is_pdf_mime(head.headers.get("content-type").unwrap_or(""));
         if !self.page_key(page)?.fits(&head.url, head.headers.get("content-type").unwrap_or("")) {
             return None;
@@ -1388,7 +1388,7 @@ impl Processes {
         let csp = crate::csp::document_headers(head.headers.get_all("content-security-policy"));
         let sandbox = self.document_sandbox(page, &csp);
         // Un documento sin su origen no entra en el proceso de los que lo tienen, ni al reves.
-        if !pdf && self.page_key(page)?.sandboxed == rsm_protocol::sandbox::allows(sandbox, rsm_protocol::sandbox::SAME_ORIGIN) {
+        if !pdf && self.page_key(page)?.sandboxed == sillar_protocol::sandbox::allows(sandbox, sillar_protocol::sandbox::SAME_ORIGIN) {
             self.refuse_adoption(page);
             return None;
         }
@@ -1438,7 +1438,7 @@ impl Processes {
             Some(i) => i.isolation(),
             None => isolation::Isolation::top(&head.url, &head.headers),
         };
-        let policy = rsm_net::permissions_policy::Policy::top(&head.headers, &origin);
+        let policy = sillar_net::permissions_policy::Policy::top(&head.headers, &origin);
         let top_origin = inherited.as_ref().map_or_else(|| url.origin(), |i| i.origin().clone());
         let top_site = inherited.as_ref().and_then(|_| Url::parse(&top_origin.serialize()).ok()).map_or_else(|| Site::from_url(&url), |u| Site::from_url(&u));
         let address_space = inherited.as_ref().map_or(head.address_space, |i| i.address_space());
@@ -1524,7 +1524,7 @@ impl Processes {
     }
 
     pub fn document_data(&mut self, page: PageId, doc: DocumentId, data: &[u8]) -> bool {
-        data.chunks(limits::MAX_DATA_CHUNK).all(|c| self.send_page(page, ToRenderer::DocumentData { page, doc, data: rsm_protocol::Bytes(c.to_vec()) }))
+        data.chunks(limits::MAX_DATA_CHUNK).all(|c| self.send_page(page, ToRenderer::DocumentData { page, doc, data: sillar_protocol::Bytes(c.to_vec()) }))
     }
 
     /// Documento actual de una pagina.
@@ -1560,7 +1560,15 @@ impl Processes {
     }
 
     /// Vuelve a la entrada `index` del historial del documento `doc`, que sigue en la pagina.
-    pub fn restore_same_document(&mut self, page: PageId, doc: DocumentId, url: &Url, index: u32, history: rsm_protocol::HistoryView, by: Traversal) -> bool {
+    pub fn restore_same_document(
+        &mut self,
+        page: PageId,
+        doc: DocumentId,
+        url: &Url,
+        index: u32,
+        history: sillar_protocol::HistoryView,
+        by: Traversal,
+    ) -> bool {
         let Some(p) = self.pages.get_mut(&page).filter(|p| p.doc == doc) else { return false };
         if let Some(c) = p.ctx.as_mut() {
             c.url = url.clone();
@@ -1591,7 +1599,7 @@ impl Processes {
     }
 
     /// Fin y tamanos del cuerpo del documento (Navigation Timing), antes de `document_end`.
-    pub fn document_timing(&mut self, page: PageId, doc: DocumentId, body: &rsm_net::BodyTiming) {
+    pub fn document_timing(&mut self, page: PageId, doc: DocumentId, body: &sillar_net::BodyTiming) {
         let body = crate::timing::body_timing(body, false);
         self.send_page(page, ToRenderer::DocumentTiming { page, doc, body });
     }
@@ -1645,7 +1653,7 @@ impl Processes {
                 continue;
             };
             let (width, height) = (c.width, c.height);
-            p.content = rsm_gfx::Image::new(width, height, vec![0xff; width as usize * height as usize * 4]);
+            p.content = sillar_gfx::Image::new(width, height, vec![0xff; width as usize * height as usize * 4]);
             self.frame_painted(page, vec![Rect::new(0, 0, width as i32, height as i32)], out);
         }
     }
@@ -1735,7 +1743,7 @@ impl Processes {
 
     pub fn resize(&mut self, page: PageId, width: u32, height: u32, scale: f32) {
         let Some(p) = self.pages.get_mut(&page) else { return };
-        let (width, height) = (width.clamp(1, rsm_protocol::MAX_SIDE), height.clamp(1, rsm_protocol::MAX_SIDE));
+        let (width, height) = (width.clamp(1, sillar_protocol::MAX_SIDE), height.clamp(1, sillar_protocol::MAX_SIDE));
         let scale = scale.clamp(limits::MIN_SCALE, limits::MAX_SCALE);
         if p.width == width && p.height == height && p.scale == scale {
             return;
@@ -1809,7 +1817,7 @@ impl Processes {
 
     /// Orden `js` del modo de prueba: el renderer evalua `code` en el documento activo.
     pub fn test_eval(&mut self, page: PageId, code: &str) {
-        if code.len() <= rsm_protocol::limits::MAX_TEST_CODE {
+        if code.len() <= sillar_protocol::limits::MAX_TEST_CODE {
             self.send_page(page, ToRenderer::TestEval { page, code: code.to_string() });
         }
     }
@@ -2056,9 +2064,9 @@ impl Processes {
         let code = h.process.wait(Some(Duration::from_millis(500))).ok().flatten();
         // Solo la clase del mensaje: nada de lo que llevaba.
         if let Some(kind) = code.and_then(ToRenderer::unreadable_kind) {
-            eprintln!("rsmium: renderer {host}: no pudo leer un mensaje del navegador ({kind})");
+            eprintln!("sillar: renderer {host}: no pudo leer un mensaje del navegador ({kind})");
         }
-        let reason = if code == Some(rsm_sys_job_memory_code()) { GoneReason::OutOfMemory } else { GoneReason::Crashed(code) };
+        let reason = if code == Some(sillar_sys_job_memory_code()) { GoneReason::OutOfMemory } else { GoneReason::Crashed(code) };
         self.kill_host(host, reason, out);
     }
 
@@ -2381,7 +2389,7 @@ impl Processes {
                 Err(e) => self.violation(host_id, e.into(), out),
             },
             // Los envios de WebSocket ocupan la ventana hasta que se atienden.
-            ToBrowser::WsSend { ref data, .. } => match self.accounts.receive(host_id, data.0.len() + rsm_protocol::limits::MESSAGE_COST, 1) {
+            ToBrowser::WsSend { ref data, .. } => match self.accounts.receive(host_id, data.0.len() + sillar_protocol::limits::MESSAGE_COST, 1) {
                 Some(credit) => self.on_page_message(host_id, msg, Some(credit), out),
                 None => self.violation(host_id, IGNORES_WINDOW.into(), out),
             },
@@ -2437,7 +2445,7 @@ impl Processes {
         if let Some(s) = h.retiring.as_mut() {
             *s = Silence::new(Instant::now());
         }
-        let mut credit = self.accounts.receive(host_id, data.len() + rsm_protocol::limits::MESSAGE_COST, 1).ok_or(IGNORES_WINDOW)?;
+        let mut credit = self.accounts.receive(host_id, data.len() + sillar_protocol::limits::MESSAGE_COST, 1).ok_or(IGNORES_WINDOW)?;
         if let Some((at, whole, held)) = parts {
             if at != of || !data.is_empty() {
                 return Err("trozo de mensaje fuera de sitio");
@@ -2445,7 +2453,7 @@ impl Processes {
             data = whole;
             credit.absorb(held);
         }
-        if route.is_window_message() && !rsm_webapi::validate_message(&data, 0) {
+        if route.is_window_message() && !sillar_webapi::validate_message(&data, 0) {
             return Err("mensaje entre ventanas mal formado");
         }
         self.send_route(host_id, route, Bytes(data), Some(credit));
@@ -2468,7 +2476,7 @@ impl Processes {
             return Ok(());
         }
         match &mut h.parts {
-            Some((at, buf, held)) if *at == of && buf.len() + data.len() <= rsm_protocol::limits::MAX_WINDOW_MESSAGE => {
+            Some((at, buf, held)) if *at == of && buf.len() + data.len() <= sillar_protocol::limits::MAX_WINDOW_MESSAGE => {
                 buf.extend_from_slice(&data);
                 held.absorb(credit);
                 Ok(())
@@ -2489,7 +2497,7 @@ impl Processes {
         else {
             return Err("no es un mensaje de ventana");
         };
-        let mut credit = self.accounts.receive(host_id, data.0.len() + rsm_protocol::limits::MESSAGE_COST, 1).ok_or(IGNORES_WINDOW)?;
+        let mut credit = self.accounts.receive(host_id, data.0.len() + sillar_protocol::limits::MESSAGE_COST, 1).ok_or(IGNORES_WINDOW)?;
         // Los trozos pendientes son de este mensaje o de ninguno.
         let parts = self.hosts.get_mut(&host_id).and_then(|h| h.parts.take());
         if data.0.is_empty() {
@@ -2503,7 +2511,7 @@ impl Processes {
                 None => return Err("mensaje sin datos"),
             }
         }
-        if script && data.0.len() > rsm_protocol::limits::MAX_WORKER_SOURCE {
+        if script && data.0.len() > sillar_protocol::limits::MAX_WORKER_SOURCE {
             return Err("script de un SharedWorker demasiado grande");
         }
         Ok((m, credit))
@@ -2517,7 +2525,7 @@ impl Processes {
             ToBrowser::Broadcast { op: BroadcastOp::Post { data, .. }, .. } => data,
             _ => return,
         };
-        if route.is_window_message() && !rsm_webapi::validate_message(&data.0, 0) {
+        if route.is_window_message() && !sillar_webapi::validate_message(&data.0, 0) {
             return self.violation(host_id, "mensaje entre ventanas mal formado".into(), out);
         }
         self.send_route(host_id, route, data, credit);
@@ -2574,7 +2582,7 @@ impl Processes {
             &url,
             &method,
             &headers,
-            body.map(|b| rsm_net::Body::from(b.0)),
+            body.map(|b| sillar_net::Body::from(b.0)),
             destination,
             mode,
             credentials,
@@ -2613,9 +2621,9 @@ impl Processes {
         let inbox = self.inbox.clone();
         // Nadie espera la respuesta: basta con que la peticion salga; la descarga se corta al
         // llegar la cabecera.
-        let spawned = std::thread::Builder::new().name("rsm-keepalive".into()).stack_size(256 << 10).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-keepalive".into()).stack_size(256 << 10).spawn(move || {
             for ev in fetch {
-                if !matches!(ev, rsm_net::Event::Progress { .. }) {
+                if !matches!(ev, sillar_net::Event::Progress { .. }) {
                     break;
                 }
             }
@@ -2649,7 +2657,7 @@ impl Processes {
             return self.on_print(host_id, m, out);
         }
         // Una seccion soltada es del renderer, no de la pagina: vale aunque esta ya no este.
-        if let B::Codec { page, doc, decoder, op: rsm_protocol::codecs::CodecOp::Release { section } } = m {
+        if let B::Codec { page, doc, decoder, op: sillar_protocol::codecs::CodecOp::Release { section } } = m {
             return self.media.codec_release(host_id, page, doc, decoder, section);
         }
         if let B::Gl { page, ctx, .. } = &m {
@@ -2877,8 +2885,8 @@ impl Processes {
             B::AudioOpen { .. }
                 | B::MediaOpen { .. }
                 | B::MediaOpenMse { .. }
-                | B::MediaCommand { command: rsm_protocol::MediaCommand::Play {}, .. }
-                | B::Codec { op: rsm_protocol::codecs::CodecOp::Open { .. }, .. }
+                | B::MediaCommand { command: sillar_protocol::MediaCommand::Play {}, .. }
+                | B::Codec { op: sillar_protocol::codecs::CodecOp::Open { .. }, .. }
         );
         let frames = matches!(m, B::FrameNavigate { .. } | B::FrameSandbox { .. } | B::NavigateFrame { .. } | B::Window { .. });
         match frozen {
@@ -2934,7 +2942,7 @@ impl Processes {
             }
             B::FrameDetach { frame, .. } => return self.on_frame_detach(page, frame, out),
             B::FramePlacements { frames, .. } => return self.on_placements(page, frames, out),
-            B::PostMessage { data, ports, .. } | B::PortMessage { data, ports, .. } if !rsm_webapi::validate_message(&data.0, ports.len()) => {
+            B::PostMessage { data, ports, .. } | B::PortMessage { data, ports, .. } if !sillar_webapi::validate_message(&data.0, ports.len()) => {
                 return self.violation(host_id, "mensaje entre ventanas mal formado".into(), out);
             }
             B::PostMessage { target, target_origin, data, ports, .. } => return self.on_post_message(page, &target, &target_origin, data, &ports, credit),
@@ -2974,7 +2982,7 @@ impl Processes {
             B::NavigateFrame { window, name, url, method, body, content_type, user_gesture, replace, form, opener, referrer_policy, .. } => {
                 let arrived = self.arrived.take();
                 let gesture = arrived.as_ref().map(|a| a.gesture);
-                let body = arrived.map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
+                let body = arrived.map(|a| a.body).or_else(|| body.map(|b| sillar_net::Body::from(b.0)));
                 return self.on_navigate_frame(
                     page,
                     window,
@@ -3057,7 +3065,7 @@ impl Processes {
                     px[1] = ((g * a + 127) / 255) as u8;
                     px[2] = ((r * a + 127) / 255) as u8;
                 }
-                if let Some(image) = rsm_gfx::Image::new(width, height, bgra) {
+                if let Some(image) = sillar_gfx::Image::new(width, height, bgra) {
                     out.push(PageEvent::Favicon { page, image });
                 }
             }
@@ -3099,8 +3107,8 @@ impl Processes {
                 let arrived = self.arrived.take();
                 let fresh = || p.last_input.is_some_and(|t| t.elapsed() < self.cfg.user_activation);
                 let gesture = user_gesture && arrived.as_ref().map_or_else(fresh, |a| a.gesture);
-                let body = arrived.map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
-                if form && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::FORMS) {
+                let body = arrived.map(|a| a.body).or_else(|| body.map(|b| sillar_net::Body::from(b.0)));
+                if form && !sillar_protocol::sandbox::allows(flags, sillar_protocol::sandbox::FORMS) {
                     return push_console(p, "sandbox sin allow-forms".into());
                 }
                 if framed && disposition == Disposition::CurrentTab {
@@ -3115,13 +3123,13 @@ impl Processes {
                     return self.navigate_own_frame(page, source, gesture, replace);
                 }
                 // Aunque su `sandbox` no deje ventanas, como en Chrome, donde ademas no lo hereda.
-                if disposition != Disposition::CurrentTab && !aside && !rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::POPUPS) {
+                if disposition != Disposition::CurrentTab && !aside && !sillar_protocol::sandbox::allows(flags, sillar_protocol::sandbox::POPUPS) {
                     return;
                 }
                 if disposition != Disposition::CurrentTab {
                     // Una pulsacion, una ventana: las demas de la misma se bloquean (y se avisa).
                     if !gesture || p.popup_input == p.last_input {
-                        out.push(PageEvent::PopupBlocked { page: top, url, sandbox: rsm_protocol::sandbox::inherited_by_popup(flags) });
+                        out.push(PageEvent::PopupBlocked { page: top, url, sandbox: sillar_protocol::sandbox::inherited_by_popup(flags) });
                         return;
                     }
                     p.popup_input = p.last_input;
@@ -3158,7 +3166,7 @@ impl Processes {
                 info.src_url = ok(&info.src_url);
                 // La politica de permisos del documento tambien vale para el menu.
                 if !self.pages.get(&page).is_some_and(|p| p.ctx.as_ref().is_some_and(|c| c.policy.enabled(Feature::PictureInPicture))) {
-                    info.media_flags &= !rsm_protocol::media_flags::PICTURE_IN_PICTURE;
+                    info.media_flags &= !sillar_protocol::media_flags::PICTURE_IN_PICTURE;
                 }
                 (info.x, info.y) = self.to_top(page, info.x, info.y);
                 out.push(PageEvent::ContextMenu { page: top, frame: page, info });
@@ -3177,7 +3185,7 @@ impl Processes {
                     Some(c) if !c.origin.is_opaque() && !p.data_blocked => {
                         p.net.storage.apply(&storage_access::storage_partition(c, &p.net), &c.origin.serialize(), &op)
                     }
-                    _ => rsm_protocol::StorageResult::Failed {},
+                    _ => sillar_protocol::StorageResult::Failed {},
                 };
                 let _ = self.send(host_id, ToRenderer::StorageReply { page, request, result });
             }
@@ -3241,7 +3249,7 @@ impl Processes {
                 window_sync,
                 ..
             } => {
-                let body = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
+                let body = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| sillar_net::Body::from(b.0)));
                 if p.fetches.contains_key(&request) {
                     return self.violation(host_id, format!("peticion {request} repetida"), out);
                 }
@@ -3265,7 +3273,8 @@ impl Processes {
                 // El `XMLHttpRequest` sincrono de la ventana no pasa por el service worker, como en
                 // Chrome (y su relevo usa el hilo principal de un renderer, que puede ser el que
                 // espera). Quien lo diga sin serlo solo se salta el suyo.
-                let skips_worker = window_sync && !keepalive && destination == rsm_protocol::Destination::Empty && mode == rsm_protocol::RequestMode::Cors;
+                let skips_worker =
+                    window_sync && !keepalive && destination == sillar_protocol::Destination::Empty && mode == sillar_protocol::RequestMode::Cors;
                 let early = if skips_worker { None } else { self.sw.early_preload(page, mode, &headers, &url) };
                 let checked = early.is_none() && !lists.is_empty();
                 if checked && Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && !crate::csp::allowed(&lists, &u, &own)) {
@@ -3303,15 +3312,15 @@ impl Processes {
                     }
                 };
                 req.priority = match priority {
-                    rsm_protocol::FetchPriority::Auto => rsm_net::Priority::Auto,
-                    rsm_protocol::FetchPriority::Low => rsm_net::Priority::Low,
-                    rsm_protocol::FetchPriority::High => rsm_net::Priority::High,
+                    sillar_protocol::FetchPriority::Auto => sillar_net::Priority::Auto,
+                    sillar_protocol::FetchPriority::Low => sillar_net::Priority::Low,
+                    sillar_protocol::FetchPriority::High => sillar_net::Priority::High,
                 };
                 // El `fetch(event.request)` de una peticion del navegador (una navegacion, un
                 // medio) desde un hilo: sale la suya, con lo que el hilo no puede poner.
                 // La de una precarga ya esta en camino.
                 // (De un hilo, `build_request` deja `navigate` en `same-origin`: se mira lo que pidio.)
-                let navigate = mode == rsm_protocol::RequestMode::Navigate;
+                let navigate = mode == sillar_protocol::RequestMode::Navigate;
                 if early.is_none()
                     && !skips_worker
                     && let Some(saved) = self.sw.saved_request(page, &req, navigate, range.as_deref())
@@ -3319,7 +3328,7 @@ impl Processes {
                     req = saved;
                 }
                 broker::script_request(&mut req, ctx, referrer.as_deref(), integrity);
-                if destination == rsm_protocol::Destination::Empty && !keepalive && mode != rsm_protocol::RequestMode::Navigate {
+                if destination == sillar_protocol::Destination::Empty && !keepalive && mode != sillar_protocol::RequestMode::Navigate {
                     crate::host::auth::take_login(&mut req, &ctx.origin);
                 }
                 if let Some(e) = log.as_mut() {
@@ -3327,8 +3336,8 @@ impl Processes {
                 }
                 // La pagina oculta de un `SharedWorker` no crea otros: lo que pide como worker es su
                 // script y sus `import`.
-                if self.shared.is_hidden(page) && destination == rsm_protocol::Destination::Worker {
-                    req.destination = rsm_net::Destination::SharedWorker;
+                if self.shared.is_hidden(page) && destination == sillar_protocol::Destination::Worker {
+                    req.destination = sillar_net::Destination::SharedWorker;
                 }
                 // Con acceso concedido, sus peticiones a su propio sitio llevan sus cookies.
                 if storage_access::has_access(p) {
@@ -3352,23 +3361,23 @@ impl Processes {
                     false => Asker::Subresource { top, client: (page, worker) },
                 };
                 // Solo `fetch()` sin CORS deja una opaca que la pagina puede guardar.
-                let script = destination == rsm_protocol::Destination::Empty && mode == rsm_protocol::RequestMode::NoCors && !keepalive;
+                let script = destination == sillar_protocol::Destination::Empty && mode == sillar_protocol::RequestMode::NoCors && !keepalive;
                 // O la redireccion de una navegacion que el hilo pide por el navegador, o su precarga.
-                let script = script || early.is_some() || req.mode == rsm_net::Mode::Navigate;
-                let place = rsm_parked::Place { incognito: p.net.incognito, key: idb::origin_key(ctx, &p.net) };
+                let script = script || early.is_some() || req.mode == sillar_net::Mode::Navigate;
+                let place = sillar_parked::Place { incognito: p.net.incognito, key: idb::origin_key(ctx, &p.net) };
                 let park = script.then(|| (self.sw.parked.clone(), (page, p.doc), place));
                 // Solo preguntan los subrecursos de un documento del mismo origen que el de arriba; ni
                 // los de workers, ni lo que sigue al documento, ni lo que se pide por adelantado.
                 // Tampoco el `XMLHttpRequest` sincrono: con el hilo de la pagina parado, el dialogo
                 // saldria a la vez que el aviso de que no responde. Lo ya contestado va igual.
-                use rsm_protocol::Destination as D;
+                use sillar_protocol::Destination as D;
                 let asks = early.is_none()
                     && !window_sync
                     && !keepalive
                     && worker == 0
                     && !self.shared.is_hidden(page)
                     && matches!(destination, D::Script | D::Style | D::Image | D::Font | D::Empty)
-                    && mode != rsm_protocol::RequestMode::Navigate
+                    && mode != sillar_protocol::RequestMode::Navigate
                     && ctx.origin.same_origin(&ctx.top_origin)
                     && req.url.origin().same_origin(&ctx.top_origin);
                 let held = asks.then(|| crate::host::auth::Held::new(&req, asker, csp.clone(), paced)).flatten();
@@ -3383,7 +3392,7 @@ impl Processes {
                 p.fetches.insert(request, keepalive::PageFetch { id, cancel: fetch.canceller(), beacon, gone: gone.clone(), pace: pace.clone(), held });
                 let inbox = self.inbox.clone();
                 let relay = self.sw.is_hidden(page);
-                let spawned = std::thread::Builder::new().name("rsm-fetch".into()).stack_size(256 << 10).spawn(move || {
+                let spawned = std::thread::Builder::new().name("sillar-fetch".into()).stack_size(256 << 10).spawn(move || {
                     // Ocupa su sitio en las cuentas hasta que acaba.
                     let _thread = thread;
                     let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask, relay);
@@ -3400,9 +3409,9 @@ impl Processes {
                 // La `connect-src` de quien lo abre: el renderer ya la mira, pero no es de fiar.
                 let own = ctx.network_url().unwrap_or_else(|| ctx.url.clone());
                 let lists = match self.shared.policies(page) {
-                    Some(csp) => crate::csp::lists(&csp, rsm_protocol::Destination::Empty, Vec::new()),
+                    Some(csp) => crate::csp::lists(&csp, sillar_protocol::Destination::Empty, Vec::new()),
                     None => {
-                        let request = (worker, url.as_str(), rsm_protocol::Destination::Empty, rsm_protocol::RequestMode::NoCors);
+                        let request = (worker, url.as_str(), sillar_protocol::Destination::Empty, sillar_protocol::RequestMode::NoCors);
                         p.tree.workers.lists((doc, &p.tree.csp, &own), request, Vec::new()).0
                     }
                 };
@@ -3420,7 +3429,7 @@ impl Processes {
             B::WsAbort { doc, socket, .. } => self.sockets.abort(page, doc, socket),
             B::MediaOpen { doc, player, url, cors, mime, csp_src, audio, .. } => {
                 let Some(ctx) = &p.ctx else { return };
-                use rsm_protocol::{CacheMode, Credentials, Destination, MediaCors, RedirectMode, ReferrerPolicy, RequestMode};
+                use sillar_protocol::{CacheMode, Credentials, Destination, MediaCors, RedirectMode, ReferrerPolicy, RequestMode};
                 let (mode, credentials) = match cors {
                     MediaCors::None => (RequestMode::NoCors, Credentials::Include),
                     MediaCors::Anonymous => (RequestMode::Cors, Credentials::SameOrigin),
@@ -3433,7 +3442,7 @@ impl Processes {
                 let data = url.starts_with("data:");
                 let req = crate::csp::media(
                     match blob {
-                        true => rsm_url::Url::parse(&url).map(rsm_net::Request::get).map_err(|_| broker::Reject::Policy("URL blob:")),
+                        true => sillar_url::Url::parse(&url).map(sillar_net::Request::get).map_err(|_| broker::Reject::Policy("URL blob:")),
                         false => broker::build_request(
                             ctx,
                             &url,
@@ -3455,29 +3464,29 @@ impl Processes {
                     Ok(mut r) => {
                         // El protocolo dice «medio»; la red distingue el sonido (`Sec-Fetch-Dest`).
                         if audio {
-                            r.destination = rsm_net::Destination::Audio;
+                            r.destination = sillar_net::Destination::Audio;
                         }
                         let Some(h) = self.hosts.get(&host_id) else { return };
                         let source = match self.cfg.service_workers.is_some() {
-                            _ if blob || data => rsm_mediahost::mediastream::Source::Blob,
+                            _ if blob || data => sillar_mediahost::mediastream::Source::Blob,
                             true => crate::service_workers::media_source(self.inbox.clone(), (page, doc)),
-                            false => rsm_mediahost::mediastream::Source::Net(p.net.client.clone()),
+                            false => sillar_mediahost::mediastream::Source::Net(p.net.client.clone()),
                         };
                         self.media.open(host_id, (page, doc), player, h.process.clone(), h.chan.clone(), source, r, mime, h.key.incognito);
                         if data {
-                            let found = rsm_url::Url::parse(&url).ok().and_then(|u| rsm_net::parse_data_url(&u));
-                            self.media.blob(page, player, found.and_then(|d| rsm_mediahost::Blob::new(d.mime, rsm_net::Body::from(d.body), Vec::new())));
+                            let found = sillar_url::Url::parse(&url).ok().and_then(|u| sillar_net::parse_data_url(&u));
+                            self.media.blob(page, player, found.and_then(|d| sillar_mediahost::Blob::new(d.mime, sillar_net::Body::from(d.body), Vec::new())));
                         }
                     }
                     Err(broker::Reject::Policy(why)) => {
                         push_console(p, format!("{}: {why}", crate::strings::FETCH_REJECTED));
-                        let event = rsm_protocol::MediaEvent::Error { code: 4, message: why.into() };
+                        let event = sillar_protocol::MediaEvent::Error { code: 4, message: why.into() };
                         let _ = self.send(host_id, ToRenderer::MediaEvent { page, doc, player, event });
                     }
                 }
             }
             B::MediaBlob { player, ty, body, files, .. } => {
-                let sent = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| rsm_net::Body::from(b.0)));
+                let sent = self.arrived.take().map(|a| a.body).or_else(|| body.map(|b| sillar_net::Body::from(b.0)));
                 self.media_blob(host_id, page, player, ty.zip(sent), files);
             }
             B::MediaOpenMse { doc, player, .. } => {
@@ -3576,7 +3585,7 @@ impl Processes {
             B::SaveDocument { .. } => {
                 // Solo el visor lo pide, y solo tras una pulsacion real del usuario.
                 let gesture = p.last_input.is_some_and(|t| t.elapsed() < self.cfg.user_activation)
-                    && rsm_protocol::sandbox::allows(flags, rsm_protocol::sandbox::DOWNLOADS);
+                    && sillar_protocol::sandbox::allows(flags, sillar_protocol::sandbox::DOWNLOADS);
                 let pdf = self.hosts.get(&host_id).is_some_and(|h| h.key.is_pdf());
                 if let Some(url) = p.ctx.as_ref().map(|c| c.url.clone()).filter(|u| gesture && pdf && matches!(u.scheme(), "http" | "https" | "file" | "data"))
                 {
@@ -3659,7 +3668,7 @@ pub(crate) fn push_console(p: &mut PageState, line: String) {
 }
 
 /// Codigo de salida de un proceso terminado por superar la memoria del job (ERROR_NOT_ENOUGH_QUOTA).
-fn rsm_sys_job_memory_code() -> u32 {
+fn sillar_sys_job_memory_code() -> u32 {
     0xC000_0017
 }
 

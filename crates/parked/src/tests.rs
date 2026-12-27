@@ -10,7 +10,7 @@ const MB: u64 = 1 << 20;
 fn dir() -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let n = N.fetch_add(1, Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("rsm-aparcadas-prueba-{}-{n}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("sillar-aparcadas-prueba-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
@@ -116,7 +116,7 @@ fn parked_answers_are_bounded_and_only_for_their_document() {
     p.drop_page(1);
     assert!(!there(&p, 1, 1, more[0]) && there(&p, 2, 1, other));
     // El numero va en una marca que entienden los dos que la leen.
-    assert_eq!(rsm_sw::answer::PARKED_MARK, rsm_cache_wire::MARK_PARKED);
+    assert_eq!(sillar_sw::answer::PARKED_MARK, sillar_cache_wire::MARK_PARKED);
 }
 
 /// El relleno sale de la particion y de la respuesta de la red, no de lo que trae.

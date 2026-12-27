@@ -3,11 +3,11 @@
 //! multimuestreo. Las ordenes ya estan validadas por el estado compartido.
 
 use super::{Executor, GpuTex, Lost, d3d_format, face, io, is_cube_face};
-use rsm_sys_gpu::gl::{Format, TextureDesc, VertexFormat};
-use rsm_webgl::gl::consts::*;
-use rsm_webgl::gl::consts2::*;
-use rsm_webgl::gl::formats2;
-use rsm_webgl::gl::{Attachment, Cmd2, LinkedProgram};
+use sillar_sys_gpu::gl::{Format, TextureDesc, VertexFormat};
+use sillar_webgl::gl::consts::*;
+use sillar_webgl::gl::consts2::*;
+use sillar_webgl::gl::formats2;
+use sillar_webgl::gl::{Attachment, Cmd2, LinkedProgram};
 
 /// Formato de Direct3D de un atributo entero y si hay que ensancharlo a 32 bits (Direct3D no
 /// tiene enteros de 8 y 16 bits de tres componentes).
@@ -29,7 +29,7 @@ pub(super) fn int_vertex_format(ty: u32, size: u8) -> (VertexFormat, bool) {
 
 /// Copia `n` elementos de un atributo entero a enteros de 32 bits seguidos.
 pub(super) fn widen_ints(data: &[u8], offset: usize, stride: usize, ty: u32, size: usize, n: usize) -> Vec<u8> {
-    let tb = rsm_webgl::gl::type_bytes(ty) as usize;
+    let tb = sillar_webgl::gl::type_bytes(ty) as usize;
     let mut out = Vec::with_capacity(n * size * 4);
     for i in 0..n {
         for c in 0..size {
@@ -142,7 +142,7 @@ impl Executor {
                 let Some(slot) = slot else { continue };
                 let key = (stage, slot);
                 if self.ubos.get(&key).is_none_or(|x| x.size() != size) {
-                    let buf = io(self.dev.buffer(size, rsm_sys_gpu::gl::BufferKind::Constant))?;
+                    let buf = io(self.dev.buffer(size, sillar_sys_gpu::gl::BufferKind::Constant))?;
                     self.ubos.insert(key, buf);
                 }
                 if let Some(buf) = self.ubos.get(&key) {

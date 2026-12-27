@@ -1,4 +1,4 @@
-# rsm-av1
+# sillar-av1
 
 AV1 decoder for still images (AVIF), written from the AOMedia specification (AV1 Bitstream & Decoding Process
 Specification). Scalar and without `unsafe` (`#![forbid(unsafe_code)]`).
@@ -41,8 +41,8 @@ parsed but not synthesized (the image comes out without grain).
 kernels), an exception approved in `docs/RULES.md`. They were generated with a script from the specification text.
 
 ## How to test
-`cargo test -p rsm-av1`: individual pieces (bit reader, symbol decoder, transforms), valid headers with random
-tiles and mutated streams (no panics). External vectors: with `RSM_AV1_VECTORES=<dir>` the first frame of every
+`cargo test -p sillar-av1`: individual pieces (bit reader, symbol decoder, transforms), valid headers with random
+tiles and mutated streams (no panics). External vectors: with `SILLAR_AV1_VECTORES=<dir>` the first frame of every
 `.ivf` in the directory is decoded and compared with its `.md5` (libaom's `av1-1-b8-*` vectors, downloaded
 separately and not part of the repository).
 

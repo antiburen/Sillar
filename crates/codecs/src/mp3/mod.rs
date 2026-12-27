@@ -1,7 +1,7 @@
 //! Decodificador MPEG audio capa III (MP3: MPEG-1, MPEG-2 y MPEG-2.5), escrito desde ISO/IEC
 //! 11172-3 y 13818-3.
 //!
-//! Recibe tramas enteras (las separa `rsm_media::mp3::Demuxer`) y guarda el deposito de bits
+//! Recibe tramas enteras (las separa `sillar_media::mp3::Demuxer`) y guarda el deposito de bits
 //! (`main_data_begin`) entre ellas. Toda entrada es hostil: las longitudes de la informacion
 //! lateral se comprueban contra lo que hay, la lectura de bits nunca pasa del final y el deposito
 //! tiene tope.

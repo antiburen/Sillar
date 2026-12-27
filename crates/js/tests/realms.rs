@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime};
-use rsm_js::{ClassBuilder, RealmId, Runtime, Value};
+use sillar_js::{ClassBuilder, RealmId, Runtime, Value};
 
 /// Runtime con un segundo realm publicado como `otro` en el global del primero.
 fn two() -> (Runtime, RealmId, RealmId) {
@@ -236,7 +236,7 @@ fn los_huecos_de_realms_soltados_se_reutilizan() {
     let first = rt.create_realm().unwrap();
     assert!(rt.remove_realm(first));
     rt.collect_garbage();
-    for i in 0..rsm_js::MAX_REALMS + 100 {
+    for i in 0..sillar_js::MAX_REALMS + 100 {
         let r = rt.create_realm().unwrap_or_else(|| panic!("sin realm en la vuelta {i}"));
         assert!(rt.remove_realm(r));
         if i % 16 == 0 {

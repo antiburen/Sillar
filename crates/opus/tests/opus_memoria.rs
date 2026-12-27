@@ -2,8 +2,8 @@
 //! dice `MultiDecoder::bytes_for` (lo que se cuenta en el tope de memoria de la pagina). Va en su
 //! propio binario, con una sola prueba: el asignador cuenta todos los hilos.
 #![forbid(unsafe_code)]
-use rsm_opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
-use rsm_sys::alloc::{Counting, live, peak, reset_peak};
+use sillar_opus::{Head, MAX_PACKET_SAMPLES, MultiDecoder};
+use sillar_sys::alloc::{Counting, live, peak, reset_peak};
 
 #[global_allocator]
 static A: Counting = Counting;

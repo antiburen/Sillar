@@ -6,8 +6,8 @@
 //! empiece lo retira: solo se corta lo que corria al pedirse, nunca los oyentes de salida, que van
 //! despues. Que paginas se van y en cuanto lo decide el navegador; aqui solo se obedece.
 
-use rsm_engine::Cutoff;
-use rsm_protocol::PageId;
+use sillar_engine::Cutoff;
+use sillar_protocol::PageId;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;

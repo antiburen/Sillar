@@ -4,7 +4,7 @@
 
 use crate::bind::to_str;
 use crate::cx::{Cx, Res};
-use rsm_js::{ClassId, Runtime, Value};
+use sillar_js::{ClassId, Runtime, Value};
 use std::rc::Rc;
 
 /// Lo que recibe un guion interno para completar clases del anfitrion sin construirlas:
@@ -17,7 +17,7 @@ use std::rc::Rc;
 /// - `constants(clase, objeto)`: sus propiedades son constantes del constructor y del prototipo.
 /// - `capture(clase, metodo, donde, nombre)`: al construirse, antes de que la pagina pueda verla,
 ///   deja en `donde.nombre` ese metodo de su prototipo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn completers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 4] {
     fn class(cx: &Cx, rt: &mut Runtime, name: Value) -> Result<Option<ClassId>, Value> {
         let name = to_str(cx, rt, name)?;
@@ -77,7 +77,7 @@ pub fn completers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 4] {
 /// datos corriente (escribible, configurable y sin enumerar) cuyo valor da `dar()` la primera vez
 /// que se lee; `ran(guion, clases)` anota que su cuerpo corrio y da la forma de WebIDL a
 /// `clases`, que aun no estaban cuando se repaso la ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn helpers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 2] {
     let later = rt.new_function("later", 3, |rt, call| {
         let name = rt.value_to_string(call.arg(1)).map_err(|e| e.value)?;
@@ -100,7 +100,7 @@ pub fn helpers(cx: &Rc<Cx>, rt: &mut Runtime) -> [Value; 2] {
 }
 
 /// Pone en el orden de WebIDL las interfaces `names` que un guion acaba de dejar en `holder`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn order_named<S: AsRef<str>>(cx: &Cx, rt: &mut Runtime, holder: Value, names: &[S]) -> Res<()> {
     for name in names {
         if let Some(class) = rt.own_data_property(holder, name.as_ref()) {
@@ -115,7 +115,7 @@ pub fn order_named<S: AsRef<str>>(cx: &Cx, rt: &mut Runtime, holder: Value, name
 /// `classes`, que carga el guion si hace falta y da el objeto donde las tiene. El guion no escribe
 /// en el global: lo que la pagina ponga o borre antes de usarlas se queda asi. `classes` corre en
 /// el realm de esta ventana, aunque lea quien la contiene.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn lazy_interfaces<S: AsRef<str>>(cx: &Rc<Cx>, rt: &mut Runtime, names: &[S], classes: impl Fn(&Rc<Cx>, &mut Runtime) -> Res<Value> + 'static) -> Res<()> {
     let classes = Rc::new(classes);
     let global = rt.global_object();
@@ -135,13 +135,13 @@ pub fn lazy_interfaces<S: AsRef<str>>(cx: &Rc<Cx>, rt: &mut Runtime, names: &[S]
 }
 
 /// Apunta que el guion `name` se ha cargado (ver [`ran`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn loaded(cx: &Cx, name: &str) {
     cx.s.borrow_mut().ran.push(name.into());
 }
 
 /// Los guiones cuyo cuerpo ha corrido en esta ventana (para las pruebas).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn ran(cx: &Cx) -> Vec<String> {
     cx.s.borrow().ran.clone()
 }

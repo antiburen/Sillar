@@ -128,7 +128,7 @@ pruebas, una página con 20 marcos sencillos del mismo origen ocupa unos 62 MB d
 Lo que crea uno vale en las API de otro: `Request`, `Response`, `Headers`, `Blob` y `File`, `FileList`, `FormData` (también
 `new FormData(formularioAjeno)`), `AbortSignal`, `ImageData`, `ImageBitmap` y los eventos (`dispatchEvent` con
 uno de otro documento; el evento pasa a ser de la ventana que lo despacha, con su mismo prototipo). La marca de un objeto es
-lo que guarda de él su ventana, y ahí se mira (`blank::holder` en `rsm-webapi-core`), solo si esa ventana tiene el mismo origen.
+lo que guarda de él su ventana, y ahí se mira (`blank::holder` en `sillar-webapi-core`), solo si esa ventana tiene el mismo origen.
 
 La ventana de un marco es **el mismo objeto** en todos sus documentos (`WindowProxy` en la norma): `contentWindow`, `frames[i]`,
 `window` y `self` siguen siendo iguales al navegarlo, también yendo a otro origen y volviendo. No hay un objeto que reenvíe: el

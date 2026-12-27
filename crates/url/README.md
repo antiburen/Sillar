@@ -1,4 +1,4 @@
-# rsm-url
+# sillar-url
 
 URL Standard (WHATWG), origins, sites (eTLD+1 with the Public Suffix List), IDNA (UTS #46) and
 percent-encoding.
@@ -19,7 +19,7 @@ None.
   any change to `origin.rs` or `psl.rs` needs a regression test.
 
 ## How to test
-`cargo test -p rsm-url`. With `RSM_WPT_URL_DIR` (WPT URL data) `urltestdata` and the setters
+`cargo test -p sillar-url`. With `SILLAR_WPT_URL_DIR` (WPT URL data) `urltestdata` and the setters
 are run as well. Not part of the smoke level.
 
 ## Key files

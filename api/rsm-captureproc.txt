@@ -1,2 +1,0 @@
-# Interfaz publica de rsm-captureproc (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-fn child_entry()

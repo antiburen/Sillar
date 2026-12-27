@@ -1,5 +1,5 @@
 [package]
-name = "rsm-captureproc"
+name = "sillar-captureproc"
 description = "Proceso de captura aislado: habla con los controladores de camaras y microfonos"
 version.workspace = true
 edition.workspace = true
@@ -7,13 +7,13 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# Fuente de prueba, sin aparatos (la activa `rsmium/pruebas`); nunca en el binario.
+# Fuente de prueba, sin aparatos (la activa `sillar/pruebas`); nunca en el binario.
 pruebas = []
 
 [dependencies]
-rsm-media.workspace = true
-rsm-protocol.workspace = true
-rsm-sys.workspace = true
+sillar-media.workspace = true
+sillar-protocol.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

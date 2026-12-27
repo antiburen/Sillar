@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-fonts"
+name = "sillar-webapi-fonts"
 description = "Fuentes para scripts: document.fonts (FontFaceSet) y FontFace"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-js.workspace = true
-rsm-url.workspace = true
-rsm-webapi-core.workspace = true
-rsm-webapi-host.workspace = true
+sillar-css.workspace = true
+sillar-js.workspace = true
+sillar-url.workspace = true
+sillar-webapi-core.workspace = true
+sillar-webapi-host.workspace = true
 
 [lints]
 workspace = true

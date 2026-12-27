@@ -1,15 +1,15 @@
 [package]
-name = "rsm-webapi-crypto"
-description = "WebCrypto (crypto.subtle y CryptoKey) para scripts sobre rsm-crypto"
+name = "sillar-webapi-crypto"
+description = "WebCrypto (crypto.subtle y CryptoKey) para scripts sobre sillar-crypto"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-crypto.workspace = true
-rsm-js.workspace = true
-rsm-webapi-core.workspace = true
+sillar-crypto.workspace = true
+sillar-js.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

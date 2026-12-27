@@ -4,12 +4,12 @@
 //! se guardan antes de que corra la pagina: ningun nodo de dentro pasa por codigo suyo.
 
 use crate::clipboard::native;
-use rsm_dom::{Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::range;
+use sillar_dom::{Document, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::range;
 use std::rc::Rc;
 
 /// Saltos de arbol que se suben como mucho.
@@ -130,7 +130,7 @@ fn ordered(cx: &Cx, rt: &mut Runtime, selection: Value, a: Point, f: Point) -> R
 fn boundaries(cx: &Cx, rt: &Runtime, v: Value) -> Option<(Point, Point)> {
     let data = cx.obj_data(rt, v)?;
     match cx.s.borrow().objs.get(data) {
-        Some(rsm_webapi_core::obj::ObjData::Range(r)) => Some((r.start, r.end)),
+        Some(sillar_webapi_core::obj::ObjData::Range(r)) => Some((r.start, r.end)),
         _ => None,
     }
 }
@@ -179,7 +179,7 @@ fn remove_range(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
 /// dice `false`, pero quien pregunta ya tiene el nodo en la mano).
 fn contains_node(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let data = cx.obj_data(rt, c.this);
-    if !data.is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(rsm_webapi_core::obj::ObjData::Selection))) {
+    if !data.is_some_and(|d| matches!(cx.s.borrow().objs.get(d), Some(sillar_webapi_core::obj::ObjData::Selection))) {
         return Err(cx.type_error(rt, "Illegal invocation"));
     }
     kept(cx, rt, "sel.containsNode", c.this, &[c.arg(0), c.arg(1)])
@@ -266,7 +266,7 @@ fn shadow_selection(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
         return Ok(made);
     }
     let class = cx.c().get("Selection");
-    let s = cx.new_obj(rt, class, rsm_webapi_core::obj::ObjData::Selection)?;
+    let s = cx.new_obj(rt, class, sillar_webapi_core::obj::ObjData::Selection)?;
     let keep = rt.root(s);
     cx.slot_set(rt, s, "scope", c.this)?;
     cx.slot_set(rt, c.this, "selection", s)?;
@@ -297,7 +297,7 @@ fn replace(
     let label = if accessor { format!("get {name}") } else { name.to_string() };
     let f = rt.new_function(&label, 0, move |rt, call_| f(&c, rt, call_));
     let keep = rt.root(f);
-    let swap = rt.eval_internal(SWAP, "rsm:editing").map_err(|e| cx.jerr(e))?;
+    let swap = rt.eval_internal(SWAP, "sillar:editing").map_err(|e| cx.jerr(e))?;
     let key = rt.string(name).map_err(|e| cx.jerr(e))?;
     let old = call(cx, rt, swap, Value::UNDEFINED, &[proto, key, f, Value::from(accessor)])?;
     cx.set_misc(rt, original, old);

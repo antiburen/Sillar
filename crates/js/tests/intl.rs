@@ -3,7 +3,7 @@
 //! `intl/diferencias.txt` y la prueba comprueba que la lista siga al dia.
 #![forbid(unsafe_code)]
 
-use rsm_js::{Limits, Runtime};
+use sillar_js::{Limits, Runtime};
 use std::collections::HashSet;
 
 fn runtime() -> Runtime {
@@ -46,7 +46,7 @@ fn serde(s: &str) -> String {
 fn matches_the_reference_browser() {
     let mut rt = runtime();
     let known: HashSet<&str> = include_str!("intl/diferencias.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
-    let report = std::env::var_os("RSM_INTL_INFORME").is_some();
+    let report = std::env::var_os("SILLAR_INTL_INFORME").is_some();
     let (mut bad, mut stale, mut total) = (Vec::new(), Vec::new(), 0);
     for line in include_str!("intl/chrome.txt").lines() {
         let Some((expr, want)) = line.split_once('\t') else { continue };

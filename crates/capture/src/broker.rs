@@ -7,10 +7,10 @@
 
 use crate::Device;
 use crate::system::System;
-use rsm_media::shared::ring_len;
-use rsm_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, MAX_CAPTUREPROC_MESSAGE, MAX_OPEN_STREAMS, ToCapture};
-use rsm_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
-use rsm_sys::sandbox::{self, SandboxedProcess};
+use sillar_media::shared::ring_len;
+use sillar_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, MAX_CAPTUREPROC_MESSAGE, MAX_OPEN_STREAMS, ToCapture};
+use sillar_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
+use sillar_sys::sandbox::{self, SandboxedProcess};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
@@ -18,10 +18,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-/// Con que arranca el proceso de captura el ejecutable del navegador (`rsm-captureproc`, que no
+/// Con que arranca el proceso de captura el ejecutable del navegador (`sillar-captureproc`, que no
 /// es dependencia).
 const ARG: &str = "--captura";
-const ENV: &str = "RSM_CAPTURA";
+const ENV: &str = "SILLAR_CAPTURA";
 /// Tramas que caben en el anillo de un flujo: un segundo a 48 kHz.
 const RING_FRAMES: usize = 48_000;
 /// Memoria que puede usar el proceso.
@@ -380,7 +380,7 @@ impl Broker {
     #[cfg(feature = "pruebas")]
     pub fn share_here(&self, stream: u32) -> Option<(u64, usize)> {
         let memory = &self.streams.get(&stream)?.memory;
-        let handle = memory.share_with(rsm_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
+        let handle = memory.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
         Some((handle.0, memory.len()))
     }
 
@@ -391,7 +391,7 @@ impl Broker {
         self.streams
             .values()
             .filter_map(|s| {
-                let handle = s.memory.share_with(rsm_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
+                let handle = s.memory.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).ok()?;
                 SharedMemory::open_received(handle, s.memory.len(), SharedAccess::ReadOnly).ok()
             })
             .collect()
@@ -415,7 +415,7 @@ impl Broker {
         let (source, args) = (self.source, self.args.clone());
         #[cfg(feature = "pruebas")]
         let hook = self.before_launch.clone();
-        std::thread::Builder::new().name("rsm-captura-arranque".into()).stack_size(256 << 10).spawn(move || {
+        std::thread::Builder::new().name("sillar-captura-arranque".into()).stack_size(256 << 10).spawn(move || {
             #[cfg(feature = "pruebas")]
             if let Some(hook) = hook {
                 hook();

@@ -1,10 +1,10 @@
-//! Medida del interprete: `cargo run --release -p rsm-wasm --example bench -- <modulo.wasm> <export> [args i32...]`.
+//! Medida del interprete: `cargo run --release -p sillar-wasm --example bench -- <modulo.wasm> <export> [args i32...]`.
 //! Las importaciones de funciones se cubren con funciones que devuelven ceros.
 #![forbid(unsafe_code)]
 
-use rsm_wasm::module::ImportDesc;
-use rsm_wasm::types::ValType;
-use rsm_wasm::{Extern, Host, Store, Trap, Val};
+use sillar_wasm::module::ImportDesc;
+use sillar_wasm::types::ValType;
+use sillar_wasm::{Extern, Host, Store, Trap, Val};
 use std::time::Instant;
 
 struct Nulo;
@@ -24,7 +24,7 @@ fn main() {
     };
     let bytes = std::fs::read(path).expect("no se pudo leer el modulo");
     let t0 = Instant::now();
-    let cm = rsm_wasm::compile(&bytes).expect("modulo no valido");
+    let cm = sillar_wasm::compile(&bytes).expect("modulo no valido");
     let compile_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if export == "--listar" {
         for imp in &cm.module.imports {

@@ -36,7 +36,7 @@ La ventana va en dos mitades que se intercambian en vez de moverse (sin copiar 8
 - Su decodificador de Huffman de cuatro flujos está en ensamblador con BMI2; el nuestro, en Rust seguro, comprueba límites en cada consulta.
 - Las copias con comodín de 16 bytes necesitan holgura al final del búfer: la tenemos, pero cada acceso sigue llevando su comprobación de límites.
 
-Pasar del ~80–85 % sin `unsafe` no parece posible; con `prefetch` (en `rsm-sys`) se ganaría en niveles altos y se perdería en bajos. Queda a decisión.
+Pasar del ~80–85 % sin `unsafe` no parece posible; con `prefetch` (en `sillar-sys`) se ganaría en niveles altos y se perdería en bajos. Queda a decisión.
 
 ## gzip y brotli frente a Chrome
 
@@ -118,6 +118,6 @@ Comprobado: las pruebas de `brotli_fuzz.rs` comparan el camino rápido con uno o
 
 Memoria pico (decodificador y salida, entrada a trozos de 512 bytes como la red; medida antes del anillo que crece, que la baja en los flujos pequeños): gzip 100–107 KiB (antes 513–587; Chrome 41 KiB, el decodificador solo ocupa unos 53), brotli como Chrome (JS grande 4,7 MiB, antes 8,2; Chrome 4,6).
 
-Pendiente, cuando `rsm-arch` esté en main (instrucciones de CPU con `unsafe` aislado): copias con SIMD de 32 bytes, `prefetch` del origen de las copias lejanas y CRC-32 con PCLMULQDQ (plegado sin tablas, varias veces más rápido).
+Pendiente, cuando `sillar-arch` esté en main (instrucciones de CPU con `unsafe` aislado): copias con SIMD de 32 bytes, `prefetch` del origen de las copias lejanas y CRC-32 con PCLMULQDQ (plegado sin tablas, varias veces más rápido).
 
 Corregido de paso en brotli: un cambio de bloque con códigos largos y 24 bits extra podía dejar el acumulador casi vacío y el símbolo siguiente daba `Truncated` con entrada de sobra (prueba `block_switch_leaves_bits_for_the_next_symbol`). Y con salida por piezas, un flujo cortado devuelve ahora los literales de la orden a medias antes del error, como la referencia.

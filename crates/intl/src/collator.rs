@@ -3,8 +3,8 @@
 //! contracciones ni mas adaptacion por idioma que la `ñ` como letra propia.
 
 use crate::data;
-use rsm_js_base::strings::{Str, View};
-use rsm_unicode as unicode;
+use sillar_js_base::strings::{Str, View};
+use sillar_unicode as unicode;
 use std::cmp::Ordering;
 
 pub struct Collator {

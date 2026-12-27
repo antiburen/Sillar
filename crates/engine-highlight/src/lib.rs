@@ -1,18 +1,18 @@
 //! `::highlight()`: lo que pintan los resaltados registrados en `CSS.highlights`. No toca el estilo
 //! ni el layout: sus estilos se calculan al pintar y solo si hay algo registrado.
 //!
-//! Interno de rsm-engine: su pintor lo llama.
+//! Interno de sillar-engine: su pintor lo llama.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_css::values::{TextDecorationLine, TextDecorationStyle};
-use rsm_css::{AbsColor, ElementState, StyleEngine};
-use rsm_dom::{Document, NodeId};
-use rsm_editing::point::Point;
-use rsm_editing::selection::Selection;
-use rsm_gfx::Color;
-use rsm_layout::{Layout, Rect};
-use rsm_webapi_cssom::HighlightRanges;
+use sillar_css::values::{TextDecorationLine, TextDecorationStyle};
+use sillar_css::{AbsColor, ElementState, StyleEngine};
+use sillar_dom::{Document, NodeId};
+use sillar_editing::point::Point;
+use sillar_editing::selection::Selection;
+use sillar_gfx::Color;
+use sillar_layout::{Layout, Rect};
+use sillar_webapi_cssom::HighlightRanges;
 use std::collections::HashMap;
 
 /// Elementos para los que se calcula estilo en un repintado, como mucho.

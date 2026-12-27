@@ -3,10 +3,10 @@
 
 use crate::convert::{dictionary, reading};
 use crate::{Response, Results, attachment_value, stored, transport_names, with_credential, with_response};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{array, dict_get, list_from, sv, to_i32, to_str, to_u32};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{array, dict_get, list_from, sv, to_i32, to_str, to_u32};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
 
 /// Elementos que se admiten al recorrer una secuencia.
 const MAX_SEQUENCE: usize = 4096;
@@ -113,7 +113,7 @@ pub(crate) fn transports(rt: &mut Runtime, bits: u32) -> HostResult {
 /// Un buffer guardado en `o`, como base64url.
 fn encoded(cx: &Cx, rt: &mut Runtime, o: Value, key: &str) -> Res<Value> {
     let buffer = stored(cx, rt, o, key)?;
-    let text = rt.buffer_bytes(buffer).map(|b| rsm_codec::base64::encode_url(b, false)).unwrap_or_default();
+    let text = rt.buffer_bytes(buffer).map(|b| sillar_codec::base64::encode_url(b, false)).unwrap_or_default();
     sv(rt, &text)
 }
 
@@ -256,7 +256,7 @@ impl Parse<'_> {
 
     /// Decodifica `text` (base64url sin relleno) como `ArrayBuffer`.
     fn decode(&self, rt: &mut Runtime, text: &str, where_: &str) -> Res<Value> {
-        let decoded = (!text.contains('=')).then(|| rsm_codec::base64::decode_url(text.as_bytes())).flatten();
+        let decoded = (!text.contains('=')).then(|| sillar_codec::base64::decode_url(text.as_bytes())).flatten();
         match decoded {
             Some(b) => Ok(rt.array_buffer_from_vec(b).map_err(|e| self.cx.jerr(e))?),
             None => Err(dom_err(self.cx, rt, "EncodingError", where_)),

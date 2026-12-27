@@ -1,4 +1,0 @@
-# Interfaz publica de rsm-pool (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
-fn spawn(job: impl FnOnce() + Send + 'static)
-fn spawn_behind(job: Box<dyn FnOnce() + Send>)
-type Waker = Arc<dyn Fn() + Send + Sync>

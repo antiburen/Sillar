@@ -4,19 +4,19 @@
 # debilitar las pruebas (RULES, regla 8): `cargo x vigilar-pruebas` lo senala.
 
 # Protocolo: codificar y decodificar cada mensaje, y rechazar los mal formados.
--p rsm-protocol --lib
+-p sillar-protocol --lib
 # Red: HTTP/1.1, HTTP/2 y cookies contra servidores locales en 127.0.0.1.
--p rsm-net --test local
+-p sillar-net --test local
 # HTML a DOM y vuelta.
--p rsm-html --test api
+-p sillar-html --test api
 # JavaScript: el lenguaje en el interprete.
--p rsm-js --test lang
+-p sillar-js --test lang
 # API web sobre el DOM real.
--p rsm-webapi --test dom
+-p sillar-webapi --test dom
 # Motor: cargar una pagina, estilo, layout, pintura y scripts.
--p rsm-engine --test lifecycle
--p rsm-engine --test scripts
+-p sillar-engine --test lifecycle
+-p sillar-engine --test scripts
 # Navegador: renderers en sandbox de verdad, IPC y caida de un renderer.
--p rsmium --test processes
+-p sillar --test processes
 # Las propias herramientas.
--p rsm-xtask
+-p sillar-xtask

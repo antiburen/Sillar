@@ -13,13 +13,13 @@ use crate::exc::dom_err;
 use crate::host::{ConsoleLevel, NavigationRequest};
 use crate::limits::{ISOLATED_TIMER_RESOLUTION_MS, TIMER_RESOLUTION_MS};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, Runtime, Value, ValueType};
-use rsm_url::Url;
+use sillar_js::{CallInfo, HostResult, Runtime, Value, ValueType};
+use sillar_url::Url;
 use std::rc::Rc;
 
 /// Agente de usuario generico: no identifica al usuario ni a la maquina. Es el mismo que manda la
-/// red en `User-Agent` (una sola fuente: [`rsm_url::ua`]).
-pub const USER_AGENT: &str = rsm_url::ua::USER_AGENT;
+/// red en `User-Agent` (una sola fuente: [`sillar_url::ua`]).
+pub const USER_AGENT: &str = sillar_url::ua::USER_AGENT;
 /// Nucleos que se declaran, sea cual sea la maquina.
 pub const HARDWARE_CONCURRENCY: u32 = 4;
 /// Si `window.chrome` existe (un objeto vacio) cuando el proceso no dice otra cosa.
@@ -163,7 +163,7 @@ fn threshold(k: f64, res: f64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64
 }
 /// Numero como lo escribe JS (`ToString`) para los casos habituales.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fmt_num(v: f64) -> String {
     if v.is_nan() {
         return "NaN".into();
@@ -200,7 +200,7 @@ fn media_devices(cx: &Cx, rt: &mut Runtime) -> HostResult {
     let fresh = !cx.slot_get(rt, g, "mediaDevices")?.is_object();
     let v = plain(cx, rt, "MediaDevices", "mediaDevices")?;
     if fresh {
-        cx.host().capture_send(rsm_webapi_host::capture::CaptureOp::Watch);
+        cx.host().capture_send(sillar_webapi_host::capture::CaptureOp::Watch);
     }
     Ok(v)
 }
@@ -208,14 +208,14 @@ fn media_devices(cx: &Cx, rt: &mut Runtime) -> HostResult {
 // ---- navegacion ----
 
 /// Navega (o cambia solo el fragmento en el mismo documento).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn navigate_to(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str) -> Res<()> {
     navigate_from(cx, rt, url, replace, target, None, false)
 }
 
 /// [`navigate_to`] pedida por `source`, un enlace; `aside`, con un clic que lo abre aparte.
-#[doc(hidden)] // para rsm-webapi
-pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str, source: Option<rsm_dom::NodeId>, aside: bool) -> Res<()> {
+#[doc(hidden)] // para sillar-webapi
+pub fn navigate_from(cx: &Cx, rt: &mut Runtime, url: Url, replace: bool, target: &str, source: Option<sillar_dom::NodeId>, aside: bool) -> Res<()> {
     // No navega: el codigo corre en la ventana de destino, sin evento `navigate` ni historial.
     if url.scheme() == "javascript" {
         // Un enlace navega desde su documento; lo demas lo pide quien llama.
@@ -498,7 +498,7 @@ impl crate::page::PageState {
 // ---- base64 ----
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for ch in bytes.chunks(3) {
@@ -579,7 +579,7 @@ fn random_uuid(cx: &Cx, rt: &mut Runtime, _call: &CallInfo) -> HostResult {
 }
 // ---- matchMedia ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct MqlData {
     pub media: String,
     /// Lo que valia la ultima vez que se aviso con `change`, o al crearla.
@@ -592,7 +592,7 @@ fn mql_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
 fn match_media(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     need(cx, rt, call, 1, "matchMedia")?;
     let q = arg_str(cx, rt, call, 0)?;
-    let media = rsm_css::MediaList::parse_str(&q).text.to_string();
+    let media = sillar_css::MediaList::parse_str(&q).text.to_string();
     let matches = cx.host().media_matches(&media);
     let c = cx.c().get("MediaQueryList");
     let v = cx.new_obj(rt, c, ObjData::Mql(Box::new(MqlData { media, matches })))?;
@@ -632,7 +632,7 @@ pub(crate) fn release_mqls(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 }
 
 /// Reevalua las `MediaQueryList` vivas y dispara `change` donde cambien.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn evaluate_media(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     let list = cx.slot_obj(rt, g, "mqls")?;
@@ -738,7 +738,7 @@ fn remember_screen(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
 }
 
 /// Pudo cambiar la pantalla: `change` en `screen` si cambio lo que ensena.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn screen_changed(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let g = rt.global_object();
     let screen = cx.slot_get(rt, g, "screen")?;
@@ -772,7 +772,7 @@ pub(crate) fn navigator_common(c: Cls) -> Cls {
         .getter("appCodeName", |_, rt, _| sv(rt, "Mozilla"))
         .getter("product", |_, rt, _| sv(rt, "Gecko"))
         .getter("productSub", |_, rt, _| sv(rt, "20030107"))
-        // Vacio a proposito, tambien con el agente de Chrome: RSmium no dice ser de Google.
+        // Vacio a proposito, tambien con el agente de Chrome: Sillar no dice ser de Google.
         .getter("vendor", |_, rt, _| sv(rt, ""))
         .getter("vendorSub", |_, rt, _| sv(rt, ""))
         .getter("platform", |_, rt, _| sv(rt, "Win32"))
@@ -852,7 +852,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .getter("hasBeenActive", |cx, _, _| boolean(cx.page.borrow().has_been_active))
         .getter("isActive", |cx, _, _| boolean(crate::page::transient_activation(cx)))
         .obj(rt, reg);
-    // `locationbar`, `menubar`... de la ventana: visibles, porque RSmium abre toda ventana nueva
+    // `locationbar`, `menubar`... de la ventana: visibles, porque Sillar abre toda ventana nueva
     // (tambien las que pide un `window.open` con medidas) como ventana normal, con sus barras.
     Cls::new(cx, "BarProp").getter("visible", |_, _, _| boolean(true)).obj(rt, reg);
     (crate::areas::areas().plugins_register)(cx, rt, reg)?;
@@ -1041,7 +1041,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 }
 
 /// Un UUID v4 a partir de 16 bytes al azar.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn uuid(mut b: [u8; 16]) -> String {
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
@@ -1123,7 +1123,7 @@ fn print(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// `beforeprint` o `afterprint` en la ventana y despues en las de sus documentos en blanco, quien
 /// contiene antes que lo contenido. Los marcos que cargan un documento propio no lo reciben.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn print_event(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<()> {
     events::fire(cx, rt, events::Tgt::Window, name, false, false, true)?;
     for c in crate::blank::render_order(cx) {
@@ -1135,7 +1135,7 @@ pub fn print_event(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<()> {
 }
 
 /// Ya se dieron `load` y `pageshow`: el `print()` que se pidio antes.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn print_after_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     cx.page.borrow_mut().load_events = false;
     if std::mem::take(&mut cx.page.borrow_mut().print_pending) {
@@ -1145,8 +1145,8 @@ pub fn print_after_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 }
 
 /// `navigator.connection` para el host de este documento o worker (el ruido depende de el).
-fn net_quality(cx: &Cx) -> rsm_webapi_host::netinfo::Quality {
-    rsm_webapi_host::netinfo::quality(crate::page::doc_url(cx).hostname())
+fn net_quality(cx: &Cx) -> sillar_webapi_host::netinfo::Quality {
+    sillar_webapi_host::netinfo::quality(crate::page::doc_url(cx).hostname())
 }
 
 pub(crate) fn win_obj(class: &'static str, key: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {

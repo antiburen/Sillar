@@ -6,7 +6,7 @@ use crate::properties::{NameScope, RuleTree};
 use crate::stylesheet::StyleSheet;
 use crate::stylist::{Origin, Stylist};
 use crate::util::FastMap;
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 use std::rc::Rc;
 
 /// Listas de hojas distintas que se guardan ya compiladas.

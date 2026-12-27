@@ -6,7 +6,7 @@ use std::path::Path;
 const MARKER: &str = "appcontainer-antiguos-borrados";
 
 /// Borra los perfiles de AppContainer de versiones anteriores
-/// (`rsm_sys::sandbox::LEGACY_PROFILES`) la primera vez que este perfil arranca con esta version, y
+/// (`sillar_sys::sandbox::LEGACY_PROFILES`) la primera vez que este perfil arranca con esta version, y
 /// deja la marca para no repetirlo. Si alguno no se pudo borrar no deja la marca: se reintenta en
 /// el siguiente arranque. Devuelve si llego a intentarlo.
 pub fn remove_old_sandbox_profiles_once(profile_dir: &Path, remove: impl FnOnce() -> bool) -> bool {
@@ -25,7 +25,7 @@ pub fn remove_old_sandbox_profiles_once(profile_dir: &Path, remove: impl FnOnce(
 pub fn spawn_cleanup(profile_dir: &Path) {
     let dir = profile_dir.to_path_buf();
     let _ = std::thread::Builder::new().name("limpieza-appcontainer".into()).spawn(move || {
-        remove_old_sandbox_profiles_once(&dir, || rsm_sys::sandbox::remove_legacy_profiles().is_ok_and(|failed| failed.is_empty()));
+        remove_old_sandbox_profiles_once(&dir, || sillar_sys::sandbox::remove_legacy_profiles().is_ok_and(|failed| failed.is_empty()));
     });
 }
 
@@ -35,7 +35,7 @@ mod pruebas {
 
     #[test]
     fn se_borran_una_vez_por_perfil_y_se_reintenta_si_falla() {
-        let dir = std::env::temp_dir().join(format!("rsm-limpieza-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("sillar-limpieza-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut calls = 0;

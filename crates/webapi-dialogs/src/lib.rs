@@ -1,6 +1,6 @@
 //! Dialogos, popover, `CloseWatcher` y botones con `commandfor` (HTML): lo que abren y cierran, y
 //! lo que cierra Escape o un clic fuera. El nucleo y los formularios los alcanzan por los enganches
-//! de `rsm_webapi_core::areas::Forms` que pone [`hooks`].
+//! de `sillar_webapi_core::areas::Forms` que pone [`hooks`].
 
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -11,10 +11,10 @@ mod dialog;
 mod popover;
 mod watcher;
 
-use rsm_js::Runtime;
-use rsm_webapi_core::areas::Forms;
-use rsm_webapi_core::bind::Reg;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::Runtime;
+use sillar_webapi_core::areas::Forms;
+use sillar_webapi_core::bind::Reg;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::rc::Rc;
 
 /// `CloseWatcher`, en las ventanas.

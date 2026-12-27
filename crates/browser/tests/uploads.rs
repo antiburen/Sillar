@@ -2,12 +2,12 @@
 //! renderers de verdad.
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -215,7 +215,7 @@ fn large_bodies_reach_the_server_whole() {
         launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
         // Un renderer que tarda con la maquina cargada no deja de contestar.
         freeze_timeout: Duration::from_secs(120),
-        media: rsmium::host::media::MediaConfig { null_audio: true, ..Default::default() },
+        media: sillar::host::media::MediaConfig { null_audio: true, ..Default::default() },
         ..HostConfig::default()
     };
     let mut p = Processes::new(cfg, Arc::new(FontShare::system()), Arc::new(|| {}));

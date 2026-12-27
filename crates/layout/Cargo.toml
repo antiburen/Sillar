@@ -1,5 +1,5 @@
 [package]
-name = "rsm-layout"
+name = "sillar-layout"
 description = "Layout: bloque, inline, flex, grid y tablas"
 version.workspace = true
 edition.workspace = true
@@ -7,12 +7,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-css.workspace = true
-rsm-text.workspace = true
+sillar-dom.workspace = true
+sillar-css.workspace = true
+sillar-text.workspace = true
 
 [dev-dependencies]
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

@@ -4,12 +4,12 @@
 //! reproductor. Dice CPU del proceso y reloj por fotograma, el maximo de muestras entregadas sin
 //! fotograma de vuelta (lo retenido) y los fotogramas que salieron fuera de orden.
 //!
-//! Uso: `cargo run --release -p rsm-sys --example medir_h264 -- <archivo.mp4> [hilos] [baja] [veces]`.
+//! Uso: `cargo run --release -p sillar-sys --example medir_h264 -- <archivo.mp4> [hilos] [baja] [veces]`.
 //! `hilos` = 0 (o sin darlo): los del reproductor; `gpu`: en la GPU (DXVA). `baja` = 1: baja latencia.
 
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, Packet, StreamKind, VideoDecoder};
-use rsm_sys::process::current_cpu_time;
-use rsm_sys_gpu::VideoDecoderGpu;
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, Packet, StreamKind, VideoDecoder};
+use sillar_sys::process::current_cpu_time;
+use sillar_sys_gpu::VideoDecoderGpu;
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,7 +54,7 @@ fn main() -> io::Result<()> {
     } else {
         threads.to_string()
     };
-    let device = if gpu { Some(rsm_sys_gpu::Device::create(rsm_sys_gpu::Driver::Hardware, true)?) } else { None };
+    let device = if gpu { Some(sillar_sys_gpu::Device::create(sillar_sys_gpu::Driver::Hardware, true)?) } else { None };
     let (_, width, height, header) = demux.video_config(info.index)?;
     println!("{}x{}, {} muestras, {:?}; hilos {used}, baja latencia {low}", info.width, info.height, packets.len(), info.codec);
 
@@ -67,7 +67,7 @@ fn main() -> io::Result<()> {
             None => demux.video_decoder_with(info.index, threads, low)?,
         };
         let (mut since, mut last) = (0usize, i64::MIN);
-        let mut out = |f: rsm_sys::media::VideoFrame, since: &mut usize| {
+        let mut out = |f: sillar_sys::media::VideoFrame, since: &mut usize| {
             frames += 1;
             *since = 0;
             disorder += u64::from(f.time < last);

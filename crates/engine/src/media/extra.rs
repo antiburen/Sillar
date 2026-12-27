@@ -3,10 +3,10 @@
 
 use crate::host::Host;
 use crate::page::Doc;
-use rsm_dom::NodeId;
-use rsm_media::element::{Element, Markup};
-use rsm_media::shared::Control;
-use rsm_webapi as w;
+use sillar_dom::NodeId;
+use sillar_media::element::{Element, Markup};
+use sillar_media::shared::Control;
+use sillar_webapi as w;
 use std::time::{Duration, Instant};
 
 /// Teclas multimedia de Windows y la accion de `mediaSession` que piden.
@@ -82,7 +82,7 @@ impl Doc {
                     // Los pixeles del fotograma, no el tamano natural (como en Chrome).
                     let (width, height) = m.frame_size().unwrap_or((m.el.width, m.el.height));
                     // `mediaTime` es la marca del propio fotograma, no por donde va el reloj.
-                    let media_time = m.control.as_ref().map_or_else(|| m.time(), |c| c.frame_time().max(0) as f64 / rsm_media::TICKS as f64);
+                    let media_time = m.control.as_ref().map_or_else(|| m.time(), |c| c.frame_time().max(0) as f64 / sillar_media::TICKS as f64);
                     Some((*n, w::VideoFrame { width, height, media_time, presented: seq }))
                 })
                 .collect()

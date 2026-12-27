@@ -33,11 +33,11 @@ use crate::strings as s;
 use crate::ui::Fonts;
 use cmd::{Cmd, PageAction, SettingChange};
 use nav::{AppMsg, Decision, ErrorKind, InFlight, Input};
-use rsm_host::{Asked, Inherited};
-use rsm_net::{Canceller, Client, Config, Request};
-use rsm_protocol::{EditCommand, StopFindAction};
-use rsm_sys::window::{Event, EventLoop, FrameOptions, TimerId, Window, WindowAttributes, WindowEvent};
-use rsm_url::Url;
+use sillar_host::{Asked, Inherited};
+use sillar_net::{Canceller, Client, Config, Request};
+use sillar_protocol::{EditCommand, StopFindAction};
+use sillar_sys::window::{Event, EventLoop, FrameOptions, TimerId, Window, WindowAttributes, WindowEvent};
+use sillar_url::Url;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -108,7 +108,7 @@ pub struct Shared {
     pub(crate) idle_copy: Option<Duration>,
     pub fonts: Arc<FontShare>,
     pub ui: Fonts,
-    pub raster: rsm_gfx::Renderer,
+    pub raster: sillar_gfx::Renderer,
     pub procs: Processes,
     pub profile: Profile,
     pub custom_profile: bool,
@@ -131,10 +131,10 @@ pub struct Shared {
     /// Lo que contestara cada selector de archivos en el modo de prueba (orden `elegir`).
     pub(crate) test_files: std::collections::VecDeque<Vec<PathBuf>>,
     pub window_size: Option<(u32, u32)>,
-    /// Agente de usuario de la red si se pidio uno con `--ua` (si no, el de `rsm_net`).
+    /// Agente de usuario de la red si se pidio uno con `--ua` (si no, el de `sillar_net`).
     pub user_agent: Option<String>,
     /// `Sec-CH-UA` si se pidieron Client Hints con `--client-hints`.
-    pub client_hints: Option<rsm_net::ClientHints>,
+    pub client_hints: Option<sillar_net::ClientHints>,
     pub started: Instant,
     pub first_paint: Option<Duration>,
     pub waker: Waker,
@@ -203,7 +203,7 @@ impl Shared {
         match self.profile.settings.theme {
             profile::THEME_LIGHT => false,
             profile::THEME_DARK => true,
-            _ => rsm_sys::system::prefers_dark_theme(),
+            _ => sillar_sys::system::prefers_dark_theme(),
         }
     }
 }
@@ -219,7 +219,7 @@ pub struct App {
     /// La marca `restaurando` mientras cargan las pestanas recien restauradas.
     restoring: Option<PathBuf>,
     last_mem: Instant,
-    low_mem: Option<rsm_sys::system::LowMemoryMonitor>,
+    low_mem: Option<sillar_sys::system::LowMemoryMonitor>,
     pub exiting: bool,
     /// Pruebas: el guion acabo porque un paso agoto su espera.
     script_failed: bool,
@@ -239,14 +239,14 @@ static LANGUAGES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 
 pub(crate) fn requested_languages() -> Vec<String> {
     let chosen = LANGUAGES.lock().map(|l| l.clone()).unwrap_or_default();
-    if chosen.is_empty() { rsm_sys::system::preferred_languages().unwrap_or_default() } else { chosen }
+    if chosen.is_empty() { sillar_sys::system::preferred_languages().unwrap_or_default() } else { chosen }
 }
 
 /// Idioma de la interfaz, como Chrome: `--lang`, si no el elegido en Configuracion y, si no, el de la
 /// interfaz de Windows (espanol si lo es; ingles en cualquier otro caso).
-pub fn choose_language(opt: Option<rsm_strings::Lang>, permissions: &[(String, u32)], windows: &[String]) -> rsm_strings::Lang {
+pub fn choose_language(opt: Option<sillar_strings::Lang>, permissions: &[(String, u32)], windows: &[String]) -> sillar_strings::Lang {
     use crate::locale::{UI_LANGUAGE_EN, UI_LANGUAGE_ES, ui_language};
-    use rsm_strings::Lang;
+    use sillar_strings::Lang;
     opt.unwrap_or_else(|| match ui_language(permissions) {
         UI_LANGUAGE_EN => Lang::En,
         UI_LANGUAGE_ES => Lang::Es,
@@ -267,20 +267,20 @@ fn renderer_launch_env(opts: &Options) -> Vec<(std::ffi::OsString, std::ffi::OsS
 
 /// Borra las cookies del filtro y, con ellas, las preferencias de Client Hints (`Accept-CH`):
 /// si no, un sitio guardaria unos bits de identidad que sobrevivirian al borrado.
-fn clear_cookies(client: &rsm_net::Client, filter: &rsm_net::ClearFilter) {
+fn clear_cookies(client: &sillar_net::Client, filter: &sillar_net::ClearFilter) {
     client.cookies().clear_matching(filter);
     client.clear_client_hints(filter);
     // Y las contrasenas de la autenticacion HTTP: todas, que van por origen.
     client.forget_logins();
 }
 
-fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, client_hints: Option<&rsm_net::ClientHints>) -> NetContext {
+fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, client_hints: Option<&sillar_net::ClientHints>) -> NetContext {
     let languages = requested_languages();
     let cfg = Config {
         incognito,
         profile_dir: if incognito { None } else { profile.net_dir() },
         accept_language: crate::locale::accept_language(&languages),
-        user_agent: user_agent.map_or_else(rsm_net::default_user_agent, str::to_string),
+        user_agent: user_agent.map_or_else(sillar_net::default_user_agent, str::to_string),
         client_hints: client_hints.cloned(),
         keep_session_cookies: !incognito && profile.settings.startup == crate::profile::STARTUP_CONTINUE,
         ..Config::default()
@@ -289,8 +289,8 @@ fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, cli
     NetContext { client, storage: Arc::new(LocalStorage::new()), incognito }
 }
 
-/// Proceso de GPU segun el ajuste. En modo de prueba, `RSM_GPU_PRUEBA` (comportamiento del
-/// proceso de GPU, ver [`crate::gpu::ENV_TEST`]) y `RSM_GPU_BLOQUEO` (fabricante en
+/// Proceso de GPU segun el ajuste. En modo de prueba, `SILLAR_GPU_PRUEBA` (comportamiento del
+/// proceso de GPU, ver [`crate::gpu::ENV_TEST`]) y `SILLAR_GPU_BLOQUEO` (fabricante en
 /// hexadecimal que se pone en la lista de bloqueo) permiten provocar fallos.
 fn gpu_config(opts: &Options, profile: &Profile) -> crate::host::gpu::GpuConfig {
     let mut c = crate::host::gpu::GpuConfig { enabled: !opts.no_gpu && crate::host::scripts::gpu_enabled(&profile.settings.permissions), ..Default::default() };
@@ -298,7 +298,7 @@ fn gpu_config(opts: &Options, profile: &Profile) -> crate::host::gpu::GpuConfig 
         if let Some(v) = opts.gpu_test.clone().or_else(|| std::env::var(crate::gpu::ENV_TEST).ok()) {
             c.launch_env.push((crate::gpu::ENV_TEST.into(), v.into()));
         }
-        let env_block = std::env::var("RSM_GPU_BLOQUEO").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok());
+        let env_block = std::env::var("SILLAR_GPU_BLOQUEO").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok());
         if let Some(v) = opts.gpu_block_vendor.or(env_block) {
             c.extra_blocklist.push((v, None, None));
         }
@@ -329,7 +329,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     if forward && !opts.custom_profile && (opts.test_script.is_none() || opts.profile_answer.is_some()) {
         older.extend(own.as_deref());
         if opts.test_script.is_none() {
-            older.push("rsmium.exe");
+            older.push("sillar.exe");
         }
     }
     let ask = |what| {
@@ -338,8 +338,8 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         }
         // En el idioma del navegador; el perfil solo se lee.
         let settings = profile_dir.as_deref().map(profile::saved_settings).unwrap_or_default();
-        let languages = rsm_sys::system::preferred_languages().unwrap_or_default();
-        rsm_strings::set_lang(choose_language(opts.lang, &settings.permissions, &languages));
+        let languages = sillar_sys::system::preferred_languages().unwrap_or_default();
+        sillar_strings::set_lang(choose_language(opts.lang, &settings.permissions, &languages));
         crate::instance::dialog(what)
     };
     let instance = match profile_dir.as_deref().map(|d| crate::instance::claim(d, &request, forward, &older, &ask)) {
@@ -351,7 +351,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     let el = match EventLoop::new() {
         Ok(el) => el,
         Err(e) => {
-            eprintln!("rsmium: bucle de eventos: {e}");
+            eprintln!("sillar: bucle de eventos: {e}");
             return 1;
         }
     };
@@ -364,14 +364,14 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     }
     let fonts = Arc::new(FontShare::system());
     // Con varios archivos del perfil tomados, el arranque no espera la suma de todos.
-    let patience = rsm_sys::replace::share_wait(Duration::from_millis(250));
+    let patience = sillar_sys::replace::share_wait(Duration::from_millis(250));
     let mut profile = match profile_dir.clone() {
         Some(d) => Profile::open_with(&d, Some(crate::host::scripts::ScriptPolicy::reset_site_settings)),
         None => Profile::memory(),
     };
-    let windows_languages = rsm_sys::system::preferred_languages().unwrap_or_default();
+    let windows_languages = sillar_sys::system::preferred_languages().unwrap_or_default();
     let ui_lang = choose_language(opts.lang, &profile.settings.permissions, &windows_languages);
-    rsm_strings::set_lang(ui_lang);
+    sillar_strings::set_lang(ui_lang);
     if let Ok(mut l) = LANGUAGES.lock() {
         let chosen = opts.lang.is_some() || crate::locale::ui_language(&profile.settings.permissions) != crate::locale::UI_LANGUAGE_SYSTEM;
         *l = crate::locale::site_languages(ui_lang.code(), chosen, &windows_languages);
@@ -413,7 +413,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         fs: crate::file_access_ui::config(profile.dir.as_deref(), opts.test_script.as_deref()),
         launch_env: {
             let mut env = renderer_launch_env(&opts);
-            env.push((rsm_strings::ENV_LANG.into(), ui_lang.code().into()));
+            env.push((sillar_strings::ENV_LANG.into(), ui_lang.code().into()));
             env
         },
         ..HostConfig::default()
@@ -439,7 +439,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     // Sin saber donde lo apago el usuario, ninguna pagina ejecuta JavaScript hasta leer los ajustes.
     procs.scripts.enabled &= !profile.settings_unread();
     let test = opts.test_script.is_some();
-    let raster = rsm_gfx::Renderer::new(rsm_gfx::RenderOptions::default(), 4 << 20, 1 << 20);
+    let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 4 << 20, 1 << 20);
     let s = Shared {
         counts: Counts::default(),
         ui: Fonts::new(fonts.db.clone()),
@@ -494,7 +494,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         written: Default::default(),
         restoring: None,
         last_mem: Instant::now(),
-        low_mem: rsm_sys::system::LowMemoryMonitor::new().ok(),
+        low_mem: sillar_sys::system::LowMemoryMonitor::new().ok(),
         exiting: false,
         script_failed: false,
     };
@@ -507,7 +507,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         match crate::testmode::Runner::load(script) {
             Ok(r) => app.test = Some(r),
             Err(e) => {
-                eprintln!("rsmium: guion de prueba: {e}");
+                eprintln!("sillar: guion de prueba: {e}");
                 return 2;
             }
         }
@@ -531,7 +531,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     }
     app.shutdown();
     if let Err(e) = &r {
-        eprintln!("rsmium: bucle de eventos: {e}");
+        eprintln!("sillar: bucle de eventos: {e}");
     }
     if app.script_failed {
         return crate::testmode::EXIT_WAIT_EXHAUSTED;
@@ -616,7 +616,7 @@ impl App {
             && let Some(p) = self.windows[w].tab().page
         {
             // Ventana minimizada: la pagina pasa a segundo plano.
-            self.s.procs.set_visible(p, *state != rsm_sys::window::SizeState::Minimized);
+            self.s.procs.set_visible(p, *state != sillar_sys::window::SizeState::Minimized);
         }
         let id = self.windows[w].win.id();
         let mut cmds = Vec::new();
@@ -651,17 +651,17 @@ impl App {
 
     /// Lo mismo para una pagina concreta de la ventana `w` (una recien creada, antes de que
     /// corra ningun script: si no, `screenX` y compania valdrian 0 hasta el primer repintado).
-    fn push_screen_to(&mut self, w: usize, page: rsm_protocol::PageId) {
+    fn push_screen_to(&mut self, w: usize, page: sillar_protocol::PageId) {
         let win = &self.windows[w];
         // Minimizada no esta en ningun sitio: sus paginas siguen viendo el ultimo.
         if win.win.is_minimized() {
             return;
         }
-        let r = |r: rsm_sys::window::Rect| rsm_protocol::Rect::new(r.x, r.y, r.width, r.height);
+        let r = |r: sillar_sys::window::Rect| sillar_protocol::Rect::new(r.x, r.y, r.width, r.height);
         let (screen, avail, window) = (r(win.win.monitor_rect()), r(win.win.monitor_work_area()), r(win.win.frame_rect()));
         let (cx, cy, cw, ch) = win.layout.content_px;
         let (x, y) = win.win.client_to_screen(cx, cy);
-        let view = rsm_protocol::Rect::new(x, y, cw as i32, ch as i32);
+        let view = sillar_protocol::Rect::new(x, y, cw as i32, ch as i32);
         self.s.procs.set_tab_screen(page, screen, avail, window, view);
     }
 
@@ -684,7 +684,7 @@ impl App {
             self.s.first_paint = Some(self.s.started.elapsed());
             // Lo que cuesta preparar la validacion de certificados, fuera de la primera conexion, y ya
             // con la ventana pintada. El hilo no se espera; si no arranca, la prepara esa conexion.
-            let _ = std::thread::Builder::new().name("rsm-cert-prepare".into()).spawn(rsm_sys::tls::prepare_verifier);
+            let _ = std::thread::Builder::new().name("sillar-cert-prepare".into()).spawn(sillar_sys::tls::prepare_verifier);
         }
     }
 
@@ -737,7 +737,7 @@ impl App {
         }
         // Cada video, en la GPU solo si el navegador lo compone debajo de una ventana por GPU (la
         // de incognito, en su propio proceso de GPU).
-        let mut shown: Vec<(rsm_protocol::PageId, rsm_protocol::PlayerId)> = self
+        let mut shown: Vec<(sillar_protocol::PageId, sillar_protocol::PlayerId)> = self
             .windows
             .iter()
             .filter(|w| w.gpu.is_some())
@@ -787,7 +787,7 @@ impl App {
         }
         for win in &mut self.windows {
             if win.tabs.iter().any(|t| t.loading) {
-                win.damage(rsm_gfx::Rect::new(0.0, 0.0, win.layout.w, window::STRIP_H));
+                win.damage(sillar_gfx::Rect::new(0.0, 0.0, win.layout.w, window::STRIP_H));
             }
         }
         if !loading && let Some(m) = self.restoring.take() {
@@ -800,7 +800,7 @@ impl App {
         if self.last_mem.elapsed() > Duration::from_secs(5) {
             self.last_mem = Instant::now();
             let low =
-                self.low_mem.as_ref().is_some_and(|m| m.is_low().unwrap_or(false)) || rsm_sys::system::memory_status().is_ok_and(|m| m.load_percent >= 92);
+                self.low_mem.as_ref().is_some_and(|m| m.is_low().unwrap_or(false)) || sillar_sys::system::memory_status().is_ok_and(|m| m.load_percent >= 92);
             if low {
                 // Antes que descartar pestanas, lo que solo sirve para volver atras.
                 if self.windows.iter().any(|w| w.tabs.iter().any(|t| !t.bfcache.is_empty())) {
@@ -865,11 +865,11 @@ impl App {
         self.clear_on_exit();
         self.s.procs.cache.flush_wait();
         if let Err(e) = self.s.normal.client.close() {
-            eprintln!("rsmium: cookies sin guardar: {e}");
+            eprintln!("sillar: cookies sin guardar: {e}");
         }
         // Lo del perfil que no se pudo escribir antes, una vez mas.
         if !(self.s.profile.save() && self.s.profile.flush_storage(&self.s.normal.storage)) {
-            eprintln!("rsmium: perfil sin guardar");
+            eprintln!("sillar: perfil sin guardar");
         }
         // Lo que quede a medias no sobrevive a la sesion: se cancela y se borra el temporal.
         for d in &mut self.s.downloads {
@@ -922,7 +922,7 @@ impl App {
                 let (iw, ih) = win.inner_size();
                 let (tw, th) = ((dw as f32 * sc) as i32, (dh as f32 * sc) as i32);
                 let o = win.outer_rect();
-                win.set_outer_rect(rsm_sys::window::Rect::new(o.x, o.y, o.width + tw - iw as i32, o.height + th - ih as i32));
+                win.set_outer_rect(sillar_sys::window::Rect::new(o.x, o.y, o.width + tw - iw as i32, o.height + th - ih as i32));
                 sc
             }
             None => win.scale_factor(),
@@ -1037,7 +1037,7 @@ impl App {
             let (bx, by) = sw.bounds;
             let x = bx.clamp(work.x - sx / 2, work.x + work.width - 100);
             let y = by.clamp(work.y, work.y + work.height - 100);
-            win.set_outer_rect(rsm_sys::window::Rect::new(x, y, sx.min(work.width + 32), sy.min(work.height + 32)));
+            win.set_outer_rect(sillar_sys::window::Rect::new(x, y, sx.min(work.width + 32), sy.min(work.height + 32)));
         }
         if sw.maximized {
             self.windows[w].win.maximize();
@@ -1242,7 +1242,7 @@ impl App {
                 let _ = d.send(Decision::Cancel);
             }
             if let Some((page, doc)) = n.doc {
-                self.s.procs.document_end(page, doc, Some(rsm_protocol::NetErrorCode::Aborted));
+                self.s.procs.document_end(page, doc, Some(sillar_protocol::NetErrorCode::Aborted));
             }
         }
     }
@@ -1262,7 +1262,7 @@ impl App {
     }
 
     /// Quien usa el navegador deja el documento de la pestana `t`: si tiene un script que no
-    /// acaba, su renderer lo corta (ver `rsm_host::abandon`). Se llama antes de retirarlo.
+    /// acaba, su renderer lo corta (ver `sillar_host::abandon`). Se llama antes de retirarlo.
     pub(crate) fn user_leaves(&mut self, w: usize, t: usize) {
         if !self.s.page_asks
             && let Some(page) = self.windows[w].tabs[t].page
@@ -1308,10 +1308,10 @@ impl App {
         if by_user && !matches!(url.scheme(), "http" | "https" | "file" | "data") && !Inherited::is_blank(&url) {
             self.user_leaves(w, t);
         }
-        if url.scheme() == "rsm" {
+        if url.scheme() == "sillar" {
             match Internal::from_url(&url) {
                 Some(i) => return self.navigate_internal(w, t, i, tr),
-                None => return self.show_error(w, t, url, ErrorKind::Unsupported("rsm".into()), tr),
+                None => return self.show_error(w, t, url, ErrorKind::Unsupported("sillar".into()), tr),
             }
         }
         if !matches!(url.scheme(), "http" | "https" | "file" | "data") && !Inherited::is_blank(&url) {
@@ -1341,8 +1341,8 @@ impl App {
         if let Some(asked) = given.or_else(|| self.windows[w].tabs[t].asked_again(tr, &url)).filter(|_| r.initiator.is_none()) {
             asked.repeat(&mut r);
         }
-        let idempotent = matches!(r.method, rsm_net::Method::Get | rsm_net::Method::Head) && r.body.is_empty();
-        let post = r.method == rsm_net::Method::Post;
+        let idempotent = matches!(r.method, sillar_net::Method::Get | sillar_net::Method::Head) && r.body.is_empty();
+        let post = r.method == sillar_net::Method::Post;
         let sent = crate::repost::resendable(&r);
         // Cada pulsacion del usuario vale para una navegacion con gesto, como en Chrome (el
         // proceso navegador da por buena cualquiera en los segundos siguientes): las demas de la
@@ -1449,7 +1449,7 @@ impl App {
         let mut r = Request::navigate(url.clone());
         r.user_activated = self.s.next_nav_gesture != Some(false);
         if hard {
-            r.cache = rsm_net::CacheMode::Reload;
+            r.cache = sillar_net::CacheMode::Reload;
         }
         self.navigate(w, t, url, Transition::Reload, Some(r));
     }
@@ -1532,7 +1532,7 @@ impl App {
         None
     }
 
-    pub(crate) fn find_page(&self, page: rsm_protocol::PageId) -> Option<(usize, usize)> {
+    pub(crate) fn find_page(&self, page: sillar_protocol::PageId) -> Option<(usize, usize)> {
         for (wi, w) in self.windows.iter().enumerate() {
             if let Some(ti) = w.tabs.iter().position(|t| t.page == Some(page)) {
                 return Some((wi, ti));
@@ -1618,7 +1618,7 @@ impl App {
     }
 
     /// La respuesta de la navegacion de la pestana acabo entera.
-    pub(crate) fn nav_done(&mut self, w: usize, t: usize, timing: &rsm_net::BodyTiming) {
+    pub(crate) fn nav_done(&mut self, w: usize, t: usize, timing: &sillar_net::BodyTiming) {
         let tb = &mut self.windows[w].tabs[t];
         if let Some(n) = tb.nav.take()
             && let Some((page, doc)) = n.doc
@@ -1632,7 +1632,7 @@ impl App {
         self.windows[w].redraw();
     }
 
-    pub(crate) fn on_nav_error(&mut self, tab: u64, nav: u64, error: rsm_net::NetError) {
+    pub(crate) fn on_nav_error(&mut self, tab: u64, nav: u64, error: sillar_net::NetError) {
         let Some((w, t)) = self.find_tab(tab) else { return };
         let tb = &mut self.windows[w].tabs[t];
         let Some(n) = tb.nav.as_mut().filter(|n| n.id == nav) else { return };
@@ -1643,12 +1643,12 @@ impl App {
         }
         let n = tb.nav.take().expect("navegacion");
         if let Some((page, doc)) = n.doc {
-            self.s.procs.document_end(page, doc, Some(rsm_protocol::NetErrorCode::Failed));
+            self.s.procs.document_end(page, doc, Some(sillar_protocol::NetErrorCode::Failed));
             tb.loading = false;
             self.windows[w].redraw();
             return;
         }
-        if matches!(error, rsm_net::NetError::Cancelled) {
+        if matches!(error, sillar_net::NetError::Cancelled) {
             tb.loading = false;
             self.windows[w].redraw();
             return;
@@ -1666,7 +1666,7 @@ impl App {
         self.trim_kept(incog);
     }
 
-    pub(crate) fn on_nav_head(&mut self, tab: u64, nav: u64, head: rsm_net::ResponseHead) {
+    pub(crate) fn on_nav_head(&mut self, tab: u64, nav: u64, head: sillar_net::ResponseHead) {
         let Some((w, t)) = self.find_tab(tab) else { return };
         let incog = self.windows[w].incognito;
         let tb = &mut self.windows[w].tabs[t];
@@ -1689,7 +1689,7 @@ impl App {
         if Self::should_download(&head, self.s.procs.scripts.pdf_viewer) {
             self.s.procs.tab_navigation_dropped(tab, true);
             // La pidio un documento aislado sin `allow-downloads`: como en Chrome, no pasa nada.
-            if !rsm_protocol::sandbox::allows(n.sandbox, rsm_protocol::sandbox::DOWNLOADS) {
+            if !sillar_protocol::sandbox::allows(n.sandbox, sillar_protocol::sandbox::DOWNLOADS) {
                 let _ = decide.send(Decision::Cancel);
                 tb.nav = None;
                 tb.loading = false;
@@ -1714,7 +1714,7 @@ impl App {
         let inherited = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.inherited.clone());
         // Renderer del sitio de la URL final; un PDF, en el del visor (sin scripts: nunca aislado).
         let key = if crate::host::broker::is_pdf_mime(head.headers.get("content-type").unwrap_or("")) {
-            SiteKey::for_pdf(&head.url, &rsm_url::Site::from_url(&head.url), incog)
+            SiteKey::for_pdf(&head.url, &sillar_url::Site::from_url(&head.url), incog)
         } else {
             let tab = self.windows[w].tabs[t].id;
             match &inherited {
@@ -1796,7 +1796,7 @@ impl App {
         let request = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.request.as_deref());
         entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));
         // Con un origen opaco (`sandbox`, el visor de PDF) no comparte nada con las demas entradas.
-        entry.state.origin = self.s.procs.opaque_document(page, &head).then(rsm_url::Origin::new_opaque);
+        entry.state.origin = self.s.procs.opaque_document(page, &head).then(sillar_url::Origin::new_opaque);
         if let Some(i) = &inherited {
             entry.state.origin.get_or_insert_with(|| i.origin().clone());
             entry.state.inherited = inherited.clone();
@@ -1984,7 +1984,7 @@ impl App {
                 self.s.procs.fullscreen_reply(page, false);
             }
             if let PageEvent::PointerLockRequest { .. } = e {
-                self.s.procs.pointer_lock_reply(page, rsm_protocol::PointerLockResult::NotFocused);
+                self.s.procs.pointer_lock_reply(page, sillar_protocol::PointerLockResult::NotFocused);
             }
             if let PageEvent::PictureInPictureRequest { .. } = e {
                 self.s.procs.picture_in_picture_reply(None);
@@ -2007,7 +2007,7 @@ impl App {
             return;
         }
         let leaves = match &e {
-            PageEvent::Navigate { nav, .. } => nav.disposition == rsm_protocol::Disposition::CurrentTab,
+            PageEvent::Navigate { nav, .. } => nav.disposition == sillar_protocol::Disposition::CurrentTab,
             // Dentro del documento (tambien lo que solo cambia un marco) no se deja nada.
             PageEvent::HistoryGo { delta, .. } => !self.windows[w].tabs[t].stays_in_document(*delta),
             PageEvent::HistoryTraverse { .. } | PageEvent::Reload { .. } => true,
@@ -2026,7 +2026,7 @@ impl App {
             PageEvent::LocationRequest { token, origin, .. } => self.permission_request(
                 w,
                 t,
-                tab::PermissionPrompt { page, request: token, kind: rsm_protocol::PermissionKind::Geolocation, origin, capture: None },
+                tab::PermissionPrompt { page, request: token, kind: sillar_protocol::PermissionKind::Geolocation, origin, capture: None },
             ),
             PageEvent::LocationInUse { on, .. } => {
                 self.windows[w].tabs[t].locating = on;
@@ -2039,7 +2039,7 @@ impl App {
                 if active {
                     let win = &mut self.windows[w];
                     let (cx, cy, _, _) = win.layout.content_px;
-                    win.damage_page(damage.iter().map(|r| rsm_sys::window::Rect::new(r.x + cx, r.y + cy, r.width, r.height)));
+                    win.damage_page(damage.iter().map(|r| sillar_sys::window::Rect::new(r.x + cx, r.y + cy, r.width, r.height)));
                 }
             }
             PageEvent::VideoFrame { page } => {
@@ -2055,7 +2055,7 @@ impl App {
                     }
                     // Solo el rectangulo del video: ni la pagina ni la interfaz se vuelven a pintar.
                     win.damage_page(
-                        self.s.procs.videos(page).iter().map(|v| rsm_sys::window::Rect::new(v.area.x + cx, v.area.y + cy, v.area.width, v.area.height)),
+                        self.s.procs.videos(page).iter().map(|v| sillar_sys::window::Rect::new(v.area.x + cx, v.area.y + cy, v.area.width, v.area.height)),
                     );
                 }
             }
@@ -2120,7 +2120,7 @@ impl App {
                 self.windows[w].tabs[t].hover_url = url;
                 let win = &mut self.windows[w];
                 let c = win.layout.content;
-                win.damage(rsm_gfx::Rect::new(c.x, c.bottom() - 30.0, c.w, 30.0));
+                win.damage(sillar_gfx::Rect::new(c.x, c.bottom() - 30.0, c.w, 30.0));
             }
             PageEvent::Navigate { nav, .. } => self.page_navigate(el, (w, t), *nav, None),
             PageEvent::Window { .. } | PageEvent::CloseWindow { .. } | PageEvent::FocusWindow { .. } | PageEvent::PlaceWindow { .. } => {
@@ -2155,13 +2155,13 @@ impl App {
             }
             PageEvent::LoadState { state, progress, .. } => {
                 // Documento nuevo: la lista de sugerencias del anterior ya no vale.
-                if state == rsm_protocol::LoadState::Started && self.s.autofill.suggest.as_ref().is_some_and(|x| x.tab == self.windows[w].tabs[t].id) {
+                if state == sillar_protocol::LoadState::Started && self.s.autofill.suggest.as_ref().is_some_and(|x| x.tab == self.windows[w].tabs[t].id) {
                     self.s.autofill.close_suggest();
                     self.windows[w].redraw();
                 }
                 let tb = &mut self.windows[w].tabs[t];
                 tb.progress = progress;
-                let done = matches!(state, rsm_protocol::LoadState::Complete | rsm_protocol::LoadState::Failed);
+                let done = matches!(state, sillar_protocol::LoadState::Complete | sillar_protocol::LoadState::Failed);
                 if done && tb.nav.as_ref().is_none_or(|n| n.doc.is_some()) {
                     tb.loading = false;
                 }
@@ -2179,7 +2179,7 @@ impl App {
             }
             PageEvent::CapturePermission { token, origin, .. } => {
                 // La pregunta se identifica por los 32 bits bajos de la peticion.
-                let (request, kind, capture) = (token as u32, rsm_protocol::PermissionKind::Microphone, Some(token));
+                let (request, kind, capture) = (token as u32, sillar_protocol::PermissionKind::Microphone, Some(token));
                 self.permission_request(w, t, tab::PermissionPrompt { page, request, kind, origin, capture });
             }
             PageEvent::CaptureIndicator { token: Some(token), .. } => self.capture_indicator(w, t, page, token),
@@ -2190,7 +2190,7 @@ impl App {
                 if self.windows[w].tabs[t].dialog.is_some() {
                     self.s.procs.storage_access_reply(frame, request, None);
                 } else {
-                    let kind = rsm_protocol::PermissionKind::StorageAccess;
+                    let kind = sillar_protocol::PermissionKind::StorageAccess;
                     self.permission_request(w, t, tab::PermissionPrompt { page: frame, request, kind, origin, capture: None });
                 }
             }
@@ -2238,7 +2238,7 @@ impl App {
                     win.win.set_ime_allowed(editable);
                     if editable {
                         let (cx, cy, _, _) = win.layout.content_px;
-                        win.win.set_ime_cursor_area(rsm_sys::window::Rect::new(caret.x + cx, caret.y + cy, caret.width, caret.height));
+                        win.win.set_ime_cursor_area(sillar_sys::window::Rect::new(caret.x + cx, caret.y + cy, caret.width, caret.height));
                     }
                 }
             }
@@ -2539,9 +2539,9 @@ impl App {
                     // Lo que cuenta como gesto del usuario (como en el proceso navegador).
                     if matches!(
                         ev,
-                        rsm_protocol::InputEvent::MouseDown { .. }
-                            | rsm_protocol::InputEvent::Key { pressed: true, .. }
-                            | rsm_protocol::InputEvent::Text { .. }
+                        sillar_protocol::InputEvent::MouseDown { .. }
+                            | sillar_protocol::InputEvent::Key { pressed: true, .. }
+                            | sillar_protocol::InputEvent::Text { .. }
                     ) {
                         let tb = self.windows[w].tab_mut();
                         tb.input_seq = tb.input_seq.wrapping_add(1);
@@ -2560,7 +2560,7 @@ impl App {
                 }
             }
             Cmd::CopyText(t) => {
-                self.s.page_clipboard.write(rsm_sys::window::clipboard::Contents { text: Some(t), ..Default::default() });
+                self.s.page_clipboard.write(sillar_sys::window::clipboard::Contents { text: Some(t), ..Default::default() });
             }
             Cmd::PinTab(i) => {
                 let win = &mut self.windows[w];
@@ -2607,7 +2607,7 @@ impl App {
                 self.navigate_internal(w, t, Internal::NewTab, Transition::Typed);
                 self.windows[w].focus_omnibox(Some(String::new()));
             }
-            Cmd::DialogReply { accepted, .. } if self.windows[w].tab().dialog.as_ref().is_some_and(|d| d.kind == rsm_protocol::DialogKind::BeforeUnload) => {
+            Cmd::DialogReply { accepted, .. } if self.windows[w].tab().dialog.as_ref().is_some_and(|d| d.kind == sillar_protocol::DialogKind::BeforeUnload) => {
                 self.windows[w].tab_mut().dialog = None;
                 self.leave_reply(el, w, active, accepted);
             }
@@ -2651,9 +2651,9 @@ impl App {
                 if let Some(u) = tb.url() {
                     let host = u.host_str().unwrap_or("").to_string();
                     let origin = u.origin().serialize();
-                    let own = (rsm_url::Site::from_url(u).serialize(), origin.clone());
+                    let own = (sillar_url::Site::from_url(u).serialize(), origin.clone());
                     let ctx = self.s.ctx(incog);
-                    let site = rsm_net::ClearFilter::site(&host);
+                    let site = sillar_net::ClearFilter::site(&host);
                     clear_cookies(&ctx.client, &site);
                     ctx.client.cache().clear_matching(&site);
                     ctx.storage.clear_host(&host);
@@ -2690,7 +2690,7 @@ impl App {
             Cmd::ToggleThirdPartyCookies => {
                 let active = self.windows[w].active;
                 if let Some(u) = self.windows[w].tab().url().filter(|u| matches!(u.scheme(), "http" | "https")) {
-                    let site = rsm_url::Site::from_url(u);
+                    let site = sillar_url::Site::from_url(u);
                     let jar = self.s.ctx(incog).client.cookies();
                     let allow = !jar.third_party_allowed(&site);
                     jar.allow_third_party(&site, allow);
@@ -2849,7 +2849,7 @@ impl App {
                 }
                 let current = self.s.profile.download_dir(self.s.custom_profile);
                 let start = current.is_dir().then_some(current.as_path());
-                if let Ok(Some(dir)) = rsm_sys::window::dialog::pick_folder(Some(&self.windows[w].win), s::CHOOSE_DOWNLOAD_DIR, start) {
+                if let Ok(Some(dir)) = sillar_sys::window::dialog::pick_folder(Some(&self.windows[w].win), s::CHOOSE_DOWNLOAD_DIR, start) {
                     self.s.profile.settings.download_dir = dir.display().to_string();
                     self.s.profile.dirty_settings = true;
                     self.windows[w].redraw();
@@ -2890,7 +2890,7 @@ impl App {
             }
             PageAction::Pw(a) => self.password_action(w, a),
             PageAction::AddSiteRule(rule) => {
-                if let Some(host) = rsm_net::cookies::rule_host(&self.windows[w].page_ui.site.text) {
+                if let Some(host) = sillar_net::cookies::rule_host(&self.windows[w].page_ui.site.text) {
                     self.windows[w].page_ui.site = Default::default();
                     self.set_site_rule(incog, &host, Some(rule));
                 }
@@ -2921,7 +2921,7 @@ impl App {
             self.forget_tab_history(since);
         }
         let ctx = self.s.ctx(incognito).clone();
-        let filter = rsm_net::ClearFilter::since(since);
+        let filter = sillar_net::ClearFilter::since(since);
         if flags & 2 != 0 {
             // Cookies y HSTS por la fecha en que se crearon o se vieron.
             clear_cookies(&ctx.client, &filter);
@@ -2981,14 +2981,14 @@ impl App {
 }
 
 pub fn frame_options(t: &crate::ui::theme::Theme) -> FrameOptions {
-    let rgb = |c: rsm_gfx::Color| (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b);
-    FrameOptions { backdrop: rsm_sys::window::Backdrop::None, dark: Some(t.dark), caption_color: Some(rgb(t.frame)), border_color: Some(rgb(t.frame)) }
+    let rgb = |c: sillar_gfx::Color| (u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b);
+    FrameOptions { backdrop: sillar_sys::window::Backdrop::None, dark: Some(t.dark), caption_color: Some(rgb(t.frame)), border_color: Some(rgb(t.frame)) }
 }
 
 #[cfg(test)]
 mod language_tests {
     use super::*;
-    use rsm_strings::Lang;
+    use sillar_strings::Lang;
 
     /// Como Chrome: `--lang`, despues el ajuste y por ultimo el idioma de la interfaz de Windows.
     #[test]
@@ -3010,8 +3010,8 @@ mod language_tests {
 /// Si una pulsacion vale como gesto para las entradas del historial. Como en Chrome, no las de
 /// sistema (Alt, o algo con Alt: con Alt pulsada se va atras, y eso no puede devolver a una
 /// pagina lo que se le quito) ni Escape.
-fn activates(ev: &rsm_protocol::InputEvent) -> bool {
-    !matches!(ev, rsm_protocol::InputEvent::Key { key, mods, .. } if mods.alt || matches!(*key, 0x12 | 0x1B | 0xA4 | 0xA5))
+fn activates(ev: &sillar_protocol::InputEvent) -> bool {
+    !matches!(ev, sillar_protocol::InputEvent::Key { key, mods, .. } if mods.alt || matches!(*key, 0x12 | 0x1B | 0xA4 | 0xA5))
 }
 
 #[cfg(test)]
@@ -3020,7 +3020,7 @@ mod tests {
 
     #[test]
     fn alt_and_escape_do_not_count_as_a_gesture_for_history() {
-        use rsm_protocol::{InputEvent, Modifiers};
+        use sillar_protocol::{InputEvent, Modifiers};
         let key = |key, alt| InputEvent::Key { key, scancode: 0, pressed: true, repeat: false, mods: Modifiers { alt, ..Default::default() }, ask: 0 };
         assert!(activates(&key(0x41, false)) && activates(&InputEvent::Text { text: "a".into() }));
         assert!(!activates(&key(0x1B, false)) && !activates(&key(0x12, true)) && !activates(&key(0xA4, false)) && !activates(&key(0x25, true)));
@@ -3035,8 +3035,8 @@ mod tests {
             renderer_launch_env(&o).into_iter().find(|(k, _)| k == crate::identity::ENV_CLIENT_HINTS).map(|(_, v)| v)
         };
         assert_eq!(hints(&[]), None);
-        assert_eq!(hints(&["--ua=hibrido"]), Some("rsmium-chromium".into()));
-        assert_eq!(hints(&["--client-hints=rsmium"]), Some("rsmium".into()));
+        assert_eq!(hints(&["--ua=hibrido"]), Some("sillar-chromium".into()));
+        assert_eq!(hints(&["--client-hints=sillar"]), Some("sillar".into()));
         assert_eq!(hints(&["--client-hints=no"]), None);
     }
 
@@ -3063,25 +3063,25 @@ mod tests {
                 let _ = s.write_all(b"HTTP/1.1 200 OK\r\nAccept-CH: Sec-CH-UA-Arch\r\nSet-Cookie: id=1\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx");
             }
         });
-        let ch = rsm_net::ClientHints {
+        let ch = sillar_net::ClientHints {
             brands: "\"B\";v=\"1\"".into(),
             full_version_list: String::new(),
             full_version: String::new(),
             platform_version: String::new(),
         };
-        let c = rsm_net::Client::new(rsm_net::Config { client_hints: Some(ch), ..rsm_net::Config::default() }).unwrap();
+        let c = sillar_net::Client::new(sillar_net::Config { client_hints: Some(ch), ..sillar_net::Config::default() }).unwrap();
         c.allow_http("127.0.0.1");
-        let url = rsm_url::Url::parse(&format!("http://127.0.0.1:{port}/id")).unwrap();
-        let go = || c.fetch(rsm_net::Request::navigate(url.clone())).collect().unwrap();
+        let url = sillar_url::Url::parse(&format!("http://127.0.0.1:{port}/id")).unwrap();
+        let go = || c.fetch(sillar_net::Request::navigate(url.clone())).collect().unwrap();
         let last = || seen.lock().unwrap().last().cloned().unwrap();
-        for filter in [rsm_net::ClearFilter::site("127.0.0.1"), rsm_net::ClearFilter::since(0)] {
+        for filter in [sillar_net::ClearFilter::site("127.0.0.1"), sillar_net::ClearFilter::since(0)] {
             go();
             go();
             assert!(last().contains("sec-ch-ua-arch") && last().contains("cookie: id=1"), "{}", last());
             clear_cookies(&c, &filter);
             go();
             assert!(!last().contains("sec-ch-ua-arch") && !last().contains("cookie:"), "{}", last());
-            clear_cookies(&c, &rsm_net::ClearFilter::all());
+            clear_cookies(&c, &sillar_net::ClearFilter::all());
         }
     }
 }

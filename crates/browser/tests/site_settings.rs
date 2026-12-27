@@ -9,9 +9,9 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
-use rsm_sys::sandbox;
-use rsmium::app::{ChildLaunch, Options};
-use rsmium::profile::Profile;
+use sillar::app::{ChildLaunch, Options};
+use sillar::profile::Profile;
+use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -20,21 +20,21 @@ use std::sync::{Arc, Mutex};
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
 #[test]
 fn media_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::media::child_entry();
+        sillar::media::child_entry();
     }
 }
 
 #[test]
 fn gpu_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+        sillar::gpu::child_entry();
     }
 }
 
@@ -91,17 +91,17 @@ fn run_in(dir: &Path, script: &str) -> (Vec<String>, String) {
         window_size: Some((900, 600)),
         child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
         no_gpu: true,
-        urls: vec!["rsm://ajustes/".into()],
+        urls: vec!["sillar://ajustes/".into()],
         ..Options::default()
     };
-    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    assert_eq!(sillar::app::run(opts, std::time::Instant::now()), 0);
     let titles = std::fs::read_to_string(dir.join("titulos.txt")).unwrap_or_default().lines().map(str::to_string).collect();
     let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
     (titles, log)
 }
 
 fn fresh_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("rsmium-sitio-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-sitio-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -141,7 +141,7 @@ fn a_blocked_site_neither_reads_nor_stores_from_the_next_load() {
     let dir = fresh_dir("bloqueado");
     // Los plazos solo son topes contra cuelgues de la prueba.
     let go = |n: u32| format!("navegar http://127.0.0.1:{port}/?n{n}\nesperar_carga\nesperar_titulo n{n} 180\ntitulo titulos.txt\n");
-    let listed = "navegar rsm://ajustes/\nesperar_carga\najustes_cookies lista.txt\n";
+    let listed = "navegar sillar://ajustes/\nesperar_carga\najustes_cookies lista.txt\n";
     let script = [
         go(1),
         // Los botones de la informacion del sitio; vale desde la carga siguiente.
@@ -234,7 +234,7 @@ fn zoom_is_kept_per_site_and_incognito_keeps_its_own_in_memory() {
         go.clone(),
         format!("tecla ctrl+plus\n{report}"),
         // Otra pagina y vuelta: sigue con el suyo.
-        "navegar rsm://ajustes/\nesperar_carga\n".to_string(),
+        "navegar sillar://ajustes/\nesperar_carga\n".to_string(),
         go.clone(),
         format!("cerrar_ventana\nventana 0\n{report}"),
         "tecla ctrl+shift+n\nventana 1\nesperar 300\n".to_string(),

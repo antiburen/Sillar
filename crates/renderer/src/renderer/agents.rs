@@ -11,9 +11,9 @@
 //! Un agente de una sola pagina no tiene nada que prestar: su runtime sigue dentro de ella.
 
 use super::Process;
-use rsm_engine::AgentOrder;
-use rsm_protocol::PageId;
-use rsm_url::{Origin, Url};
+use sillar_engine::AgentOrder;
+use sillar_protocol::PageId;
+use sillar_url::{Origin, Url};
 use std::time::Instant;
 
 /// Cuantas vueltas se dan a lo que aparece mientras se atiende lo apartado.
@@ -26,7 +26,7 @@ pub(super) struct Group {
     isolated: bool,
     members: Vec<PageId>,
     /// Desde que hay un segundo documento: el runtime comun.
-    agent: Option<rsm_webapi::Agent>,
+    agent: Option<sillar_webapi::Agent>,
     /// En que orden piden sus documentos.
     order: AgentOrder,
 }
@@ -161,7 +161,7 @@ impl Process {
     fn show_input(&self, page: PageId) {
         let group = self.group_of(page).map(|at| &self.agents[at].members[..]);
         let members = group.unwrap_or(std::slice::from_ref(&page));
-        rsm_webapi::pending_input::enter(members.iter().filter_map(|m| Some((*m, self.pages.get(m)?.ctx.doc))));
+        sillar_webapi::pending_input::enter(members.iter().filter_map(|m| Some((*m, self.pages.get(m)?.ctx.doc))));
     }
 
     /// Devuelve lo prestado y atiende, en su orden, lo que se apartara mientras tanto.
@@ -173,7 +173,7 @@ impl Process {
     }
 
     /// Lo que varios documentos del agente pidieron mientras se atendia algo de `current` sale en el
-    /// orden en que lo pidieron (ver `rsm_engine::AgentOrder`), no cuando le toque a cada pagina.
+    /// orden en que lo pidieron (ver `sillar_engine::AgentOrder`), no cuando le toque a cada pagina.
     fn send_in_order(&mut self, current: PageId, order: &AgentOrder) {
         // Atenderlo puede ejecutar codigo que pida mas: se vuelve a mirar, con un tope para que un
         // vaiven sin fin no deje sin atender lo demas. Agotadas las vueltas, lo que quede sigue
@@ -207,7 +207,7 @@ impl Process {
 
     /// Recoge lo prestado con [`Process::lend`]; devuelve la lista de su agente.
     fn return_lent(&mut self, page: PageId) -> Option<AgentOrder> {
-        rsm_webapi::pending_input::leave();
+        sillar_webapi::pending_input::leave();
         let id = self.pages.get(&page).and_then(|p| p.group)?;
         let at = self.agents.iter().position(|g| g.id == id)?;
         let p = self.pages.get_mut(&page)?;

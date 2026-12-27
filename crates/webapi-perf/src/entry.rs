@@ -3,7 +3,7 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res};
 use crate::obj::ObjData;
-use rsm_js::{HostResult, Runtime, Value};
+use sillar_js::{HostResult, Runtime, Value};
 
 /// Lo que se guarda como mucho de cada tipo que solo ven los observadores (los tamanos del
 /// registro de tipos de Performance Timeline). Lo que no cabe se cuenta como perdido.

@@ -684,7 +684,7 @@ fn form(req: &Request) -> (Vec<(String, String)>, Vec<String>) {
     let body = String::from_utf8_lossy(req.body);
     let (mut fields, mut files) = (Vec::new(), Vec::new());
     if ty.starts_with("application/x-www-form-urlencoded") {
-        for (n, v) in rsm_url::Url::parse(&format!("http://x/?{body}"))
+        for (n, v) in sillar_url::Url::parse(&format!("http://x/?{body}"))
             .ok()
             .iter()
             .flat_map(|u| u.search_params().iter().map(|(n, v)| (n.to_string(), v.to_string())).collect::<Vec<_>>())

@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-core"
+name = "sillar-webapi-core"
 description = "Nucleo de la API web: DOM, eventos, CSSOM, formularios, red, lienzo, workers"
 version.workspace = true
 edition.workspace = true
@@ -7,16 +7,16 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-url.workspace = true
-rsm-dom.workspace = true
-rsm-html.workspace = true
-rsm-css.workspace = true
-rsm-js.workspace = true
-rsm-idb.workspace = true
-rsm-crypto.workspace = true
-rsm-shmem.workspace = true
-rsm-webapi-host.workspace = true
-rsm-sys.workspace = true
+sillar-url.workspace = true
+sillar-dom.workspace = true
+sillar-html.workspace = true
+sillar-css.workspace = true
+sillar-js.workspace = true
+sillar-idb.workspace = true
+sillar-crypto.workspace = true
+sillar-shmem.workspace = true
+sillar-webapi-host.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

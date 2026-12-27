@@ -1,5 +1,5 @@
 [package]
-name = "rsm-vp8"
+name = "sillar-vp8"
 description = "Decodificador de video VP8"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-arch.workspace = true
+sillar-arch.workspace = true
 
 [dev-dependencies]
 # MD5 por CNG en la prueba de los vectores.
-rsm-sys.workspace = true
+sillar-sys.workspace = true
 
 [lints]
 workspace = true

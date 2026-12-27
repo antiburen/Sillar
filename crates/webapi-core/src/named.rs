@@ -1,14 +1,14 @@
 //! Acceso por nombre, `document[name]` y `window[name]` (HTML, «named access»).
 //!
-//! Los nombres de `document` se le dicen al motor segun aparecen ([`rsm_js::Runtime::add_named`]):
+//! Los nombres de `document` se le dicen al motor segun aparecen ([`sillar_js::Runtime::add_named`]):
 //! solo para ellos se consulta aqui, y todo lo demas (`createElement`, o lo que no exista) se lee
 //! del cache como en cualquier objeto. Tapan lo que `document` hereda (`<img name=body>`). El
 //! codigo nativo lee el arbol, no estas propiedades.
 
 use crate::collections::{CollKind, collection};
 use crate::cx::{Cx, Res};
-use rsm_dom::{NodeId, document_names, window_names};
-use rsm_js::{Runtime, Value};
+use sillar_dom::{NodeId, document_names, window_names};
+use sillar_js::{Runtime, Value};
 use std::collections::HashSet;
 use std::rc::Rc;
 

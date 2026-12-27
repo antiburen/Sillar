@@ -1,7 +1,7 @@
 // Service workers: `ServiceWorkerContainer`, `ServiceWorkerRegistration` y `ServiceWorker` en las
 // ventanas, y `ServiceWorkerGlobalScope` y `ExtendableEvent` en el hilo de un service worker, sobre
-// las primitivas de `sw.rs` (N). El registro vive en el proceso navegador (`rsm-sw`); aqui estan
-// los objetos, las promesas y los eventos. Ver `rsm_sw::op` (codigos y forma de los mensajes).
+// las primitivas de `sw.rs` (N). El registro vive en el proceso navegador (`sillar-sw`); aqui estan
+// los objetos, las promesas y los eventos. Ver `sillar_sw::op` (codigos y forma de los mensajes).
 // `W` son las funciones de fabrica (`originals.rs`): se carga cuando la pagina ya ha corrido.
 // `start` es el mensaje `START` en el hilo de un service worker y `undefined` en una ventana.
 (function (N, W, start) {
@@ -24,7 +24,7 @@
     return out;
   };
 
-  // Codigos de `rsm_sw::op`.
+  // Codigos de `sillar_sw::op`.
   const REGISTER = 300, GET_REGISTRATION = 301, GET_REGISTRATIONS = 302, UNREGISTER = 303, UPDATE = 304, READY = 305,
     POST = 306, PRELOAD = 307, SKIP_WAITING = 310, EVENT_DONE = 311, CLAIM = 314, MATCH_ALL = 315, CLIENT_GET = 316, CLIENT_POST = 317, CLIENT_NAVIGATE = 324,
     R_OK = 350, R_ERROR = 351, REG = 360, STATE = 361, UPDATE_FOUND = 362, CONTROLLER = 363, MESSAGE = 364, CONTROLLER_STATE = 365,

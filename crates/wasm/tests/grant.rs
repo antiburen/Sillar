@@ -1,8 +1,8 @@
 //! El permiso por encima de la memoria libre: cuando se pide, que pasa sin el y cuando se devuelve.
 #![forbid(unsafe_code)]
 
-use rsm_shmem::Budget;
-use rsm_wasm::{MemoryBudget, MemoryGrantor, Store};
+use sillar_shmem::Budget;
+use sillar_wasm::{MemoryBudget, MemoryGrantor, Store};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -55,7 +55,7 @@ fn setup(limit: u64) -> (Fake, Arc<MemoryBudget>, Store) {
 fn asks_only_above_the_free_part_and_in_whole_steps() {
     let (fake, budget, mut s) = setup(64);
     s.alloc_memory(2, None, false, false).unwrap();
-    s.alloc_table(rsm_wasm::types::RefType::FUNCREF, 100, None, false, rsm_wasm::Val::FuncRef(None)).unwrap();
+    s.alloc_table(sillar_wasm::types::RefType::FUNCREF, 100, None, false, sillar_wasm::Val::FuncRef(None)).unwrap();
     assert_eq!(fake.take(), Vec::<String>::new(), "lo libre no se pide");
     let m = s.alloc_memory(4, None, false, false).unwrap();
     assert_eq!(fake.take(), ["raise 8 si"]);
@@ -92,8 +92,8 @@ fn without_permission_nothing_grows_and_nothing_stays_charged() {
 #[test]
 fn a_table_that_grows_by_copying_asks_for_the_old_one_too() {
     const PER_PAGE: u64 = PAGE / 8;
-    let funcref = rsm_wasm::types::RefType::FUNCREF;
-    let null = || rsm_wasm::Val::FuncRef(None);
+    let funcref = sillar_wasm::types::RefType::FUNCREF;
+    let null = || sillar_wasm::Val::FuncRef(None);
     let (fake, _budget, mut s) = setup(64);
     let t = s.alloc_table(funcref, 6 * PER_PAGE, None, false, null()).unwrap();
     assert_eq!(fake.take(), ["raise 8 si"]);

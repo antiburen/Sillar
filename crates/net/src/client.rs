@@ -21,8 +21,8 @@ pub(crate) const EVENT_QUEUE: usize = 64;
 const COOKIE_FILE: &str = "cookies.bin";
 const HSTS_FILE: &str = "hsts.bin";
 const CACHE_DIR: &str = "cache";
-const COOKIE_ENTROPY: &[u8] = b"rsmium-net-cookies-v1";
-const HSTS_ENTROPY: &[u8] = b"rsmium-net-hsts-v1";
+const COOKIE_ENTROPY: &[u8] = b"sillar-net-cookies-v1";
+const HSTS_ENTROPY: &[u8] = b"sillar-net-hsts-v1";
 /// Intervalo minimo entre escrituras automaticas del estado.
 const SAVE_INTERVAL: Duration = Duration::from_secs(10);
 /// Tiempo que un hilo de trabajo ocioso espera antes de terminar.
@@ -85,7 +85,7 @@ pub struct Config {
     /// dejaste»). En incognito no se guarda nada.
     pub keep_session_cookies: bool,
     pub proxy: Option<Proxy>,
-    /// Experimental, apagado: TLS 1.3 con el cliente propio (`rsm-tls`) en lugar de Schannel, que
+    /// Experimental, apagado: TLS 1.3 con el cliente propio (`sillar-tls`) en lugar de Schannel, que
     /// queda solo para los servidores de TLS 1.2. No lo activa nada del navegador todavia.
     pub own_tls13: bool,
 }
@@ -197,7 +197,7 @@ impl Abort {
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
         if let Some(s) = self.socket().take() {
-            rsm_sys::net::abort(&s);
+            sillar_sys::net::abort(&s);
         }
     }
 
@@ -292,7 +292,7 @@ impl Executor {
         if spawn {
             self.threads.fetch_add(1, Ordering::AcqRel);
             let me = self.clone();
-            if std::thread::Builder::new().name("rsm-net".into()).spawn(move || me.work()).is_err() {
+            if std::thread::Builder::new().name("sillar-net".into()).spawn(move || me.work()).is_err() {
                 self.threads.fetch_sub(1, Ordering::AcqRel);
             }
         }
@@ -622,7 +622,7 @@ impl Client {
         let Some(slot) = Slot::take(&self.inner.preconnects) else { return preconnect };
         let inner = self.inner.clone();
         // Si el hilo no arranca, la conexion la abrira la peticion.
-        let _ = std::thread::Builder::new().name("rsm-preconnect".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("sillar-preconnect".into()).spawn(move || {
             crate::fetch::preconnect(inner, request, dns_only, abort);
             drop(slot);
             drop(tx);
@@ -638,7 +638,7 @@ impl Client {
     }
 
     /// Una navegacion a `url` se pediria hoy tal cual: ni HSTS ni HTTPS primero la cambian.
-    pub fn loads_as_is(&self, url: &rsm_url::Url) -> bool {
+    pub fn loads_as_is(&self, url: &sillar_url::Url) -> bool {
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
         url.scheme() != "http" || !self.inner.hsts.is_known(&host) && (self.inner.is_http_allowed(&host) || crate::fetch::is_https_first_exempt(&host))
     }
@@ -651,7 +651,7 @@ impl Client {
     }
 
     /// El integrador autoriza a `initiator` a pedir recursos de la red local.
-    pub fn allow_local_network(&self, initiator: &rsm_url::Origin) {
+    pub fn allow_local_network(&self, initiator: &sillar_url::Origin) {
         if let Ok(mut g) = self.inner.local_allowed.lock() {
             g.insert(initiator.serialize());
         }
@@ -678,12 +678,12 @@ impl Client {
     /// El usuario contesto `user` y `password` al desafio `realm` del origen de `url` (ver
     /// [`crate::basic_realm`]): van a partir de ahora, hasta [`Client::forget_logins`], solo en
     /// memoria. `false` si no caben.
-    pub fn remember_login(&self, url: &rsm_url::Url, realm: &str, user: &str, password: &str) -> bool {
+    pub fn remember_login(&self, url: &sillar_url::Url, realm: &str, user: &str, password: &str) -> bool {
         self.inner.auth.set(url, realm, user, password)
     }
 
     /// Hay algo que contestar al desafio `realm` del origen de `url`.
-    pub fn has_login(&self, url: &rsm_url::Url, realm: &str) -> bool {
+    pub fn has_login(&self, url: &sillar_url::Url, realm: &str) -> bool {
         self.inner.auth.for_realm(url, realm).is_some()
     }
 
@@ -820,7 +820,7 @@ mod tests {
         let client = Client::new(Config { max_connections_per_host: 1, ..Config::default() }).unwrap();
         client.allow_http("127.0.0.1");
         let get = |path: &str, destination, priority| {
-            let url = rsm_url::Url::parse(&format!("http://127.0.0.1:{port}{path}")).unwrap();
+            let url = sillar_url::Url::parse(&format!("http://127.0.0.1:{port}{path}")).unwrap();
             client.fetch(Request { destination, priority, ..Request::get(url) })
         };
         // Los plazos solo evitan que la prueba se cuelgue.
@@ -859,7 +859,7 @@ mod tests {
         });
         let client = Client::new(Config::default()).unwrap();
         client.allow_http("127.0.0.1");
-        let get = || client.fetch(Request::get(rsm_url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()));
+        let get = || client.fetch(Request::get(sillar_url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap()));
         // Sin nadie que recoja no se espera, y queda apuntado.
         get().collect().unwrap();
         assert_eq!(client.take_data_clears().len(), 1);
@@ -884,8 +884,8 @@ mod tests {
         client.inner.collector.lock().unwrap().take();
         for i in 0..1000 {
             let host = format!("https://s{i}.com/");
-            let origin = rsm_url::Url::parse(&host).unwrap();
-            let clear = DataClear { origin: origin.origin(), top: rsm_url::Site::from_url(&origin), storage: true, cache: false };
+            let origin = sillar_url::Url::parse(&host).unwrap();
+            let clear = DataClear { origin: origin.origin(), top: sillar_url::Site::from_url(&origin), storage: true, cache: false };
             client.inner.note_data_clear(clear, &AtomicBool::new(false));
         }
         assert_eq!(client.take_data_clears().len(), 1000);
@@ -932,7 +932,7 @@ mod tests {
 mod disk_tests {
     use super::*;
     use crate::cookies::{CookieContext, SameSiteContext};
-    use rsm_url::{Site, Url};
+    use sillar_url::{Site, Url};
     use std::os::windows::fs::OpenOptionsExt;
 
     /// Como lo tiene un programa que no deja sustituirlo: se comparte leer y escribir, no borrar.
@@ -941,7 +941,7 @@ mod disk_tests {
     }
 
     fn folder(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rsm-net-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("sillar-net-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

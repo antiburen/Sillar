@@ -4,7 +4,7 @@
 
 mod common;
 use common::{ev_in, runtime, show};
-use rsm_js::{ClassBuilder, ErrorKind, ErrorType, Limits, Runtime, Value, ValueType};
+use sillar_js::{ClassBuilder, ErrorKind, ErrorType, Limits, Runtime, Value, ValueType};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -208,7 +208,7 @@ fn indices_que_son_nombres() {
 
 /// Coleccion de prueba: tiene `dato` elementos (el numero de su dato opaco) y un nombre,
 /// `propio`, que solo aparece si el dato es impar.
-fn coleccion(rt: &mut Runtime, name: &str, first: bool, asked: Rc<RefCell<Vec<String>>>) -> rsm_js::ClassId {
+fn coleccion(rt: &mut Runtime, name: &str, first: bool, asked: Rc<RefCell<Vec<String>>>) -> sillar_js::ClassId {
     let b = ClassBuilder::new(name)
         .named_getter(move |rt, d, k| {
             asked.borrow_mut().push(k.to_string());
@@ -482,8 +482,8 @@ fn perfil_de_llamadas_nativas_desde_el_anfitrion() {
     let mut rt = runtime();
     rt.set_js_profiling(true);
     rt.register_function("tarea", 1, |rt, call| rt.call_function(call.arg(0), Value::UNDEFINED, &[]).map_err(Value::from));
-    // En estres (`RSM_JS_ESTRES`) ordenar tantos agota el tiempo.
-    let n = if std::env::var_os("RSM_JS_ESTRES").is_some() { "3e3" } else { "3e5" };
+    // En estres (`SILLAR_JS_ESTRES`) ordenar tantos agota el tiempo.
+    let n = if std::env::var_os("SILLAR_JS_ESTRES").is_some() { "3e3" } else { "3e5" };
     let sort =
         "function ordenar() { const a = []; for (let i = 0; i < N; i++) a.push((i * 7919) % 100003); a.sort((x, y) => x - y || 0); return a[0] }\nordenar";
     let job = rt.eval(&sort.replace('N', n), "nativas.js").unwrap();
@@ -658,7 +658,7 @@ fn array_buffer_sin_copia() {
 #[test]
 fn reparto_del_heap() {
     let mut rt = Runtime::new(Limits { heap_bytes: 64 << 20, ..Limits::default() });
-    let parts = |s: &rsm_js::HeapStats| {
+    let parts = |s: &sillar_js::HeapStats| {
         [s.small_plain, s.plain, s.arrays, s.functions, s.buffers, s.host, s.other, s.strings, s.shapes, s.code, s.cells, s.symbols, s.bigints]
             .iter()
             .map(|p| p.1)
@@ -758,9 +758,9 @@ fn allow_shared_range_reads_only_what_it_is_asked() {
     assert_eq!(range(&rt, gone_view, 0, 1), None);
 
     let shared = view(&mut rt, "globalThis.s = new Uint8Array(new SharedArrayBuffer(1 << 20), 8); s[100] = 9; s");
-    let before = rsm_shmem::copied_bytes();
+    let before = sillar_shmem::copied_bytes();
     assert_eq!(range(&rt, shared, 100, 32).map(|b| (b.len(), b[0])), Some((32, 9)));
-    assert_eq!(rsm_shmem::copied_bytes() - before, 32);
+    assert_eq!(sillar_shmem::copied_bytes() - before, 32);
     assert_eq!(range(&rt, shared, 1 << 30, 4), Some(vec![]));
 }
 
@@ -796,7 +796,7 @@ fn aplazar_no_se_nota() {
 #[test]
 fn monton_con_fondo_comun() {
     struct Pool(AtomicU64, u64);
-    impl rsm_shmem::Budget for Pool {
+    impl sillar_shmem::Budget for Pool {
         fn try_charge(&self, n: u64) -> bool {
             self.0.try_update(Ordering::SeqCst, Ordering::SeqCst, |u| Some(u + n).filter(|t| *t <= self.1)).is_ok()
         }
@@ -874,7 +874,7 @@ fn una_cadena_grande_desde_el_anfitrion_recoge_antes_de_fallar() {
 #[test]
 fn los_miembros_de_una_clase_en_el_orden_de_webidl() {
     let mut rt = runtime();
-    let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+    let none = |_: &mut Runtime, _: &sillar_js::CallInfo| Ok(Value::UNDEFINED);
     let class = rt.register_class(
         ClassBuilder::new("Cosa")
             .method("borrar", 0, none)
@@ -947,7 +947,7 @@ fn dentro_de_cada_grupo_manda_el_orden_dado() {
         "Mundo" => Some(("", "fija op2 op1 atr")),
         _ => None,
     });
-    let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+    let none = |_: &mut Runtime, _: &sillar_js::CallInfo| Ok(Value::UNDEFINED);
     let base = rt.register_class(ClassBuilder::new("Base"));
     let class = rt.register_class(
         ClassBuilder::new("Cosa")
@@ -988,11 +988,11 @@ fn cada_lista_tiene_sus_puestos() {
     fn cba(_: &str) -> Option<(&'static str, &'static str)> {
         Some(("", "c b a"))
     }
-    let orders: [(rsm_js::MemberOrder, &str); 3] = [(abc, "a,b,c,constructor"), (cba, "c,b,a,constructor"), (abc, "a,b,c,constructor")];
+    let orders: [(sillar_js::MemberOrder, &str); 3] = [(abc, "a,b,c,constructor"), (cba, "c,b,a,constructor"), (abc, "a,b,c,constructor")];
     for (order, want) in orders {
         let mut rt = runtime();
         rt.set_member_order(order);
-        let none = |_: &mut Runtime, _: &rsm_js::CallInfo| Ok(Value::UNDEFINED);
+        let none = |_: &mut Runtime, _: &sillar_js::CallInfo| Ok(Value::UNDEFINED);
         let class = rt.register_class(ClassBuilder::new("Letras").method("b", 0, none).method("c", 0, none).method("a", 0, none));
         rt.class_prototype(class);
         assert_eq!(ev_in(&mut rt, "String(Object.getOwnPropertyNames(Letras.prototype))"), want);

@@ -16,7 +16,7 @@ fn unused_buffer_copies_are_released() {
         "var c = new OfflineAudioContext(1, 128, 48000), v = c.createConvolver();
         function step() { const b = c.createBuffer(1, 1 << 22, 48000); b.getChannelData(0)[0] = 1; v.buffer = b; }",
     );
-    let private = || rsm_sys::process::current_memory_usage().unwrap().private_bytes;
+    let private = || sillar_sys::process::current_memory_usage().unwrap().private_bytes;
     js(&mut w, "step()");
     w.collect_garbage();
     let before = private();

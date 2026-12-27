@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::Window;
+use sillar_webapi::Window;
 use std::time::{Duration, Instant};
 
 /// Corre `body` como una funcion asincrona y da lo que devuelve. El reloj del `Host` avanza a

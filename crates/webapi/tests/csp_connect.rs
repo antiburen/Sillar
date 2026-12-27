@@ -5,11 +5,11 @@
 
 mod common;
 use common::*;
-use rsm_webapi::{ResponseHead, WindowOptions};
+use sillar_webapi::{ResponseHead, WindowOptions};
 
 const POLICY: &str = "connect-src 'self' https://ok.test";
 
-fn page(policy: &str) -> (rsm_webapi::Window, std::rc::Rc<Shared>) {
+fn page(policy: &str) -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let opts = WindowOptions { url: "https://example.test/p".into(), csp: vec![policy.into()], ..Default::default() };
     let (mut w, sh) = window_with("<!DOCTYPE html><html><body></body></html>", opts);
     js(

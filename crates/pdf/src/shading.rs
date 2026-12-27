@@ -1,7 +1,7 @@
 //! Sombreados (ISO 32000-1, 8.7.4.5): por funcion (tipo 1), axial (2), radial (3) y mallas de
 //! triangulos y parches (4 a 7).
 //!
-//! Los tipos 2 y 3 pasan a degradados de `rsm-gfx` con la funcion muestreada en [`STOPS`] paradas;
+//! Los tipos 2 y 3 pasan a degradados de `sillar-gfx` con la funcion muestreada en [`STOPS`] paradas;
 //! sin `/Extend` se recorta al tramo (en el radial, al circulo final y fuera del inicial cuando son
 //! concentricos o casi). El tipo 1 se rasteriza a una imagen pequena. Las mallas se dividen en
 //! poligonos de color plano, con [`MAX_POLYS`] como tope por sombreado.
@@ -12,7 +12,7 @@ use crate::document::Document;
 use crate::function::{BitReader, Function};
 use crate::image::Raster;
 use crate::object::{Dict, Object};
-use rsm_gfx::{Color, Gradient, Path, Point};
+use sillar_gfx::{Color, Gradient, Path, Point};
 
 /// Paradas con que se muestrea la funcion de un degradado.
 pub const STOPS: usize = 64;
@@ -152,7 +152,7 @@ impl Shading {
                     let (r0, r1) = (p(2).max(0.0), p(5).max(0.0));
                     let (c0, c1) = (Point::new(p(0), p(1)), Point::new(p(3), p(4)));
                     let mut g = Gradient::linear(c0, c1, stops);
-                    g.kind = rsm_gfx::list::GradientKind::Radial { c0, r0, c1, r1 };
+                    g.kind = sillar_gfx::list::GradientKind::Radial { c0, r0, c1, r1 };
                     let clip = radial_clip(c0, r0, c1, r1, ext);
                     Shade::Gradient { gradient: g, clip }
                 }
@@ -226,7 +226,7 @@ fn radial_clip(c0: Point, r0: f32, c1: Point, r1: f32, ext: [bool; 2]) -> Option
     if !ext[0] && r0 > 0.0 && r0 < r1 {
         if !any {
             // Un rectangulo enorme menos el circulo inicial.
-            p = Path::rect(rsm_gfx::Rect::new(c0.x - 1.0e6, c0.y - 1.0e6, 2.0e6, 2.0e6));
+            p = Path::rect(sillar_gfx::Rect::new(c0.x - 1.0e6, c0.y - 1.0e6, 2.0e6, 2.0e6));
         }
         let inner = Path::ellipse(c0, r0, r0);
         p.verbs.extend_from_slice(&inner.verbs);

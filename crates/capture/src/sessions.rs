@@ -7,7 +7,7 @@
 use crate::broker::StreamEvent;
 use crate::listing::Listing;
 use crate::{CaptureError, Device};
-use rsm_protocol::capture::MAX_STREAMS;
+use sillar_protocol::capture::MAX_STREAMS;
 use std::collections::HashMap;
 use std::hash::Hash;
 

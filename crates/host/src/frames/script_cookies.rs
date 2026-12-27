@@ -6,10 +6,10 @@
 use super::storage_access::script_cookies;
 use crate::delivery;
 use crate::host::Processes;
-use rsm_net::Client;
-use rsm_protocol::{PageId, RequestId, ToRenderer};
-use rsm_sys::ipc::AsyncChannel;
-use rsm_url::Url;
+use sillar_net::Client;
+use sillar_protocol::{PageId, RequestId, ToRenderer};
+use sillar_sys::ipc::AsyncChannel;
+use sillar_url::Url;
 use std::sync::Arc;
 
 /// Lo que un renderer tiene apuntado en las cookies de su perfil; se quita al irse.
@@ -57,7 +57,7 @@ impl Processes {
             (cookies, until) = p.net.client.cookies().cookie_header_until(&script_cookies(p, c, &url, cross));
         }
         // El reloj de las caducidades va en segundos enteros: se cuenta uno de menos.
-        let fresh_for = until.map_or(u32::MAX, |t| u32::try_from((t - rsm_net::time::now() - 1).max(0)).unwrap_or(u32::MAX));
+        let fresh_for = until.map_or(u32::MAX, |t| u32::try_from((t - sillar_net::time::now() - 1).max(0)).unwrap_or(u32::MAX));
         let _ = self.send(host, ToRenderer::CookieReply { page, request, cookies: cookies.unwrap_or_default(), fresh_for });
     }
 }

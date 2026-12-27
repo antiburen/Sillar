@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use rsm_net::AddressSpace;
-use rsm_net::isolation::{Coop, Isolation};
-use rsm_protocol::sandbox;
-use rsm_url::{Origin, Site, Url};
+use sillar_net::AddressSpace;
+use sillar_net::isolation::{Coop, Isolation};
+use sillar_protocol::sandbox;
+use sillar_url::{Origin, Site, Url};
 
 use crate::host::{Processes, SiteKey};
-use rsm_protocol::PageId;
+use sillar_protocol::PageId;
 
 /// Lo que un `about:blank` hereda de quien lo pidio.
 #[derive(Debug)]
@@ -92,7 +92,7 @@ impl Inherited {
     }
 
     /// La respuesta sin red, con las politicas heredadas como cabeceras suyas.
-    pub(crate) fn response(&self, head: &rsm_net::ResponseHead) -> rsm_net::ResponseHead {
+    pub(crate) fn response(&self, head: &sillar_net::ResponseHead) -> sillar_net::ResponseHead {
         let mut head = head.clone();
         for (name, value) in crate::csp::inherited_headers(&self.csp) {
             head.headers.append(&name, &value);

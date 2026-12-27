@@ -17,13 +17,13 @@ pub use pool::Usage;
 
 use super::{Inner, MediaHub, Process, lock};
 use pool::{Owner, Pool, Writer};
-use rsm_host_base::send::post;
-use rsm_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_FLUSHES, MAX_CODEC_IN_FLIGHT, MAX_CODEC_IN_FLIGHT_BYTES, MAX_DOCUMENT_CODECS, MAX_TAB_CODECS};
-use rsm_protocol::gpu::VIDEO_CODEC_H264;
-use rsm_protocol::media::{FromMedia, ToMedia, codec_slot_len};
-use rsm_protocol::{DocumentId, PageId, ToRenderer};
-use rsm_sys::ipc::{AsyncChannel, SharedAccess};
-use rsm_sys::sandbox::{MediaProfile, SandboxedProcess};
+use sillar_host_base::send::post;
+use sillar_protocol::codecs::{CodecEvent, CodecOp, MAX_CODEC_FLUSHES, MAX_CODEC_IN_FLIGHT, MAX_CODEC_IN_FLIGHT_BYTES, MAX_DOCUMENT_CODECS, MAX_TAB_CODECS};
+use sillar_protocol::gpu::VIDEO_CODEC_H264;
+use sillar_protocol::media::{FromMedia, ToMedia, codec_slot_len};
+use sillar_protocol::{DocumentId, PageId, ToRenderer};
+use sillar_sys::ipc::{AsyncChannel, SharedAccess};
+use sillar_sys::sandbox::{MediaProfile, SandboxedProcess};
 use std::collections::{HashMap, VecDeque};
 use std::os::windows::io::AsHandle;
 use std::sync::atomic::Ordering;
@@ -420,7 +420,7 @@ fn open(inner: &Arc<Inner>, who: Caller, id: u32, (width, height): (u32, u32), c
             d.tell(CodecEvent::Error { kind: RESOURCES });
             return;
         }
-        let open = ToMedia::CodecOpen { decoder: key, codec: VIDEO_CODEC_H264, width, height, config: rsm_protocol::Bytes(config) };
+        let open = ToMedia::CodecOpen { decoder: key, codec: VIDEO_CODEC_H264, width, height, config: sillar_protocol::Bytes(config) };
         if !d.forward(open) {
             d.tell(CodecEvent::Error { kind: RESOURCES });
             return;
@@ -432,7 +432,7 @@ fn open(inner: &Arc<Inner>, who: Caller, id: u32, (width, height): (u32, u32), c
         return;
     }
     let held = inner.clone();
-    let spawned = std::thread::Builder::new().name("rsm-medios-codec".into()).stack_size(256 << 10).spawn(move || {
+    let spawned = std::thread::Builder::new().name("sillar-medios-codec".into()).stack_size(256 << 10).spawn(move || {
         let process = held.process((host, MediaProfile::Strict));
         let mut map = lock(&held.codecs.0);
         let Some(d) = map.get_mut(&key) else { return };

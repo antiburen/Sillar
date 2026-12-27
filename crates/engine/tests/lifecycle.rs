@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::*;
-use rsm_gfx::Color;
+use sillar_engine::host::*;
+use sillar_gfx::Color;
 
 const RED: Color = Color::rgb(255, 0, 0);
 const GREEN: Color = Color::rgb(0, 128, 0);

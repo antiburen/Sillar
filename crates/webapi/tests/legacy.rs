@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 /// Forma de un descriptor, como se escribe en las pruebas de abajo.
 const DESCRIBE: &str = r#"

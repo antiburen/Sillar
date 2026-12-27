@@ -14,7 +14,7 @@ const REGEX_CACHE_ITEM: usize = 16 << 10;
 /// El `pattern` de un campo de formulario: si `value` entero casa, con la bandera `v`. Un
 /// patron que no compila lo admite todo (Chrome). La busqueda tiene el mismo tope de pasos que
 /// en un guion ([`crate::regexp::STEP_LIMIT`]): `None` si llega a el sin respuesta.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn pattern_matches(pattern: &str, value: &str) -> Option<bool> {
     let units = |s: &str| s.encode_utf16().collect::<Vec<_>>();
     let Ok(re) = crate::regexp::compile(&units(&format!("^(?:{pattern})$")), &units("v")) else { return Some(true) };
@@ -23,7 +23,7 @@ pub fn pattern_matches(pattern: &str, value: &str) -> Option<bool> {
 }
 
 /// Una expresion compilada para el navegador (`URLPattern`): no es un objeto de la pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Matcher(Rc<Regex>);
 
 impl Matcher {
@@ -34,14 +34,14 @@ impl Matcher {
 }
 
 /// `ID_Start` (con `first`) o `ID_Continue`, los de los identificadores de JavaScript.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn identifier_char(c: char, first: bool) -> bool {
     if first { crate::unicode::is_id_start(c as u32) } else { crate::unicode::is_id_continue(c as u32) }
 }
 
 impl Runtime {
     /// Compila como `new RegExp(pattern, flags)`, con la misma cache, memoria y error de sintaxis.
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn compile_matcher(&mut self, pattern: &str, flags: &str) -> Result<Matcher, JsError> {
         self.enter();
         let r = self.compile_regex(&Str::from_utf8(pattern), &Str::from_utf8(flags)).map(Matcher);
@@ -50,7 +50,7 @@ impl Runtime {
     /// Busca en `text` desde su principio, con el tope de pasos y el coste de `RegExp`. Si casa, lo
     /// que capturo cada grupo (sin el de la coincidencia entera). No toca `RegExp.$1` ni nada de
     /// la pagina.
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn run_matcher(&mut self, matcher: &Matcher, text: &str) -> Result<Option<Vec<Option<String>>>, JsError> {
         self.enter();
         let r = self.captures(&matcher.0, text);

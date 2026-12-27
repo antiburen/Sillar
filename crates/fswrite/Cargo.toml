@@ -1,5 +1,5 @@
 [package]
-name = "rsm-fswrite"
+name = "sillar-fswrite"
 description = "Lo que una pagina cambia en los archivos y carpetas que el usuario abrio para escribir"
 version.workspace = true
 edition.workspace = true
@@ -7,10 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-protocol.workspace = true
-rsm-fsaccess.workspace = true
-rsm-profile.workspace = true
+sillar-sys.workspace = true
+sillar-protocol.workspace = true
+sillar-fsaccess.workspace = true
+sillar-profile.workspace = true
 
 [lints]
 workspace = true

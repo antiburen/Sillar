@@ -12,11 +12,11 @@ use crate::Resources;
 use crate::limits::MAX_SVG_ITEMS;
 use crate::props::length;
 use crate::util;
-use rsm_css::StyleEngine;
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_gfx::path::{Stroke, Verb, stroke_polygons};
-use rsm_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
-use rsm_text::TextShaper;
+use sillar_css::StyleEngine;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_gfx::path::{Stroke, Verb, stroke_polygons};
+use sillar_gfx::{Builder, Color, FillRule, Path, Point, Rect, Transform};
+use sillar_text::TextShaper;
 
 /// Tramos en que se parte cada curva para medirla.
 const STEPS_QUAD: usize = 16;

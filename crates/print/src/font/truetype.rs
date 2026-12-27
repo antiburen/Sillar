@@ -1,8 +1,8 @@
 //! Un TrueType con solo los glifos usados, renumerados para que el codigo `c` del texto sea el
 //! glifo `c`. Los componentes de los compuestos van detras.
 
-use rsm_text::Font;
-use rsm_text::font::Tag;
+use sillar_text::Font;
+use sillar_text::font::Tag;
 use std::collections::BTreeMap;
 
 fn u16_at(d: &[u8], o: usize) -> Option<u16> {

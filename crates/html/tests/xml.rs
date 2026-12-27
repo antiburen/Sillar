@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use rsm_dom::{Document, Namespace};
-use rsm_html::{MAX_XML_DEPTH, XmlError, XmlParser, parse_xml_into};
+use sillar_dom::{Document, Namespace};
+use sillar_html::{MAX_XML_DEPTH, XmlError, XmlParser, parse_xml_into};
 
 fn parse(src: &str) -> Result<Document, XmlError> {
     let mut doc = Document::new();

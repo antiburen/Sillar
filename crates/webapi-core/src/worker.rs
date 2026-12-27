@@ -31,9 +31,9 @@ use crate::cx::{Cx, Res, UNDEF};
 use crate::exc::dom_err;
 use crate::host::{ConsoleLevel, Destination, FetchRequest, Host, Priority, RequestId, ResponseHead, ThreadServices};
 use crate::obj::ObjData;
-use rsm_js::{CallInfo, HostResult, InterruptHandle, Rooted, Runtime, Value};
-pub use rsm_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool};
-use rsm_sys::wait;
+use sillar_js::{CallInfo, HostResult, InterruptHandle, Rooted, Runtime, Value};
+pub use sillar_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool};
+use sillar_sys::wait;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -82,7 +82,7 @@ const PUMP_BATCH: usize = 64;
 // ---- clonado estructurado entre hilos ----
 
 /// Pieza de un mensaje serializado: primitivos, bytes y objetos del anfitrion.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Item {
     Undef,
     Null,
@@ -94,12 +94,12 @@ pub enum Item {
 }
 
 /// Objeto del anfitrion dentro de un mensaje.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum HostItem {
     FileSystemHandle(Vec<u8>),
     Blob {
         /// Los mismos bytes, sin copiarlos, mientras el mensaje no salga del proceso.
-        bytes: rsm_webapi_host::files::BlobBytes,
+        bytes: sillar_webapi_host::files::BlobBytes,
         ty: String,
         file: Option<(String, f64)>,
     },
@@ -111,7 +111,7 @@ pub enum HostItem {
         pending: Vec<Vec<Item>>,
     },
     /// Un `FileList`: de cada archivo, sus bytes, tipo, nombre y fecha.
-    FileList(Vec<(rsm_webapi_host::files::BlobBytes, String, Option<(String, f64)>)>),
+    FileList(Vec<(sillar_webapi_host::files::BlobBytes, String, Option<(String, f64)>)>),
     ImageData {
         width: u32,
         height: u32,
@@ -129,7 +129,7 @@ pub enum HostItem {
         clean: bool,
         placeholder: Option<Arc<crate::canvas::Placeholder>>,
     },
-    CryptoKey(Arc<rsm_crypto::Key>),
+    CryptoKey(Arc<sillar_crypto::Key>),
     /// `DOMRect`, `DOMPoint` o `DOMMatrix`, o sus versiones de solo lectura (ver
     /// [`crate::geometry::Kind`]), con sus numeros.
     Geometry {
@@ -138,7 +138,7 @@ pub enum HostItem {
     },
     /// `SharedArrayBuffer`: la misma memoria, que solo viaja dentro del grupo de agentes (la ventana
     /// y sus workers dedicados, en este proceso); fuera de el, `DataCloneError`.
-    SharedBuffer(Arc<rsm_shmem::SharedMemory>),
+    SharedBuffer(Arc<sillar_shmem::SharedMemory>),
     /// `WebAssembly.Module` o `WebAssembly.Memory` compartida (el area de WebAssembly lo entiende).
     Wasm(WasmShared),
     /// `MediaSourceHandle` transferido: su numero, con el worker de su `MediaSource` en la mitad
@@ -149,7 +149,7 @@ pub enum HostItem {
 }
 
 /// Objeto de WebAssembly que viaja en un mensaje dentro del grupo de agentes.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct WasmShared {
     /// Solo puede llegar a un realm con `crossOriginIsolated`: una `Memory` compartida. Un `Module`
     /// (no lleva memoria) va a cualquier realm del grupo.
@@ -161,7 +161,7 @@ pub struct WasmShared {
 /// si `v` no lo es; error si no se puede clonar) y reconstruirlo en este realm. Los pone el area al
 /// registrarse, una sola vez; despues no cambian.
 #[derive(Clone, Copy)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct WasmClone {
     pub export: fn(&Cx, &mut Runtime, Value) -> Res<Option<WasmShared>>,
     pub import: fn(&Cx, &mut Runtime, WasmShared) -> Res<Value>,
@@ -170,7 +170,7 @@ pub struct WasmClone {
 static WASM_CLONE: std::sync::OnceLock<WasmClone> = std::sync::OnceLock::new();
 
 /// Pone los enganches de WebAssembly (la primera vez; las siguientes no cambian nada).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_wasm_clone(h: WasmClone) {
     let _ = WASM_CLONE.set(h);
 }
@@ -199,7 +199,7 @@ pub(crate) fn not_isolated(cx: &Cx, rt: &mut Runtime) -> Value {
 
 /// `SharedArrayBuffer` sobre una memoria que llega en un mensaje: solo en un realm aislado (el grupo
 /// de agentes de quien la envio).
-pub(crate) fn shared_buffer_import(cx: &Cx, rt: &mut Runtime, m: Arc<rsm_shmem::SharedMemory>) -> Res<Value> {
+pub(crate) fn shared_buffer_import(cx: &Cx, rt: &mut Runtime, m: Arc<sillar_shmem::SharedMemory>) -> Res<Value> {
     if !cx.page.borrow().cross_origin_isolated {
         return Err(dom_err(cx, rt, "DataCloneError", "#<SharedArrayBuffer> could not be deserialized here."));
     }
@@ -329,7 +329,7 @@ pub(crate) fn kind_of(cx: &Cx, rt: &Runtime, v: Value) -> i32 {
 }
 
 /// Serializa `v` con su lista de transferencia. Los `ArrayBuffer` transferidos quedan separados.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn serialize(cx: &Cx, rt: &mut Runtime, v: Value, transfer: Value) -> Res<Vec<Item>> {
     crate::structured::write(cx, rt, v, transfer)
 }
@@ -467,7 +467,7 @@ fn transfer_port(cx: &Cx, rt: &mut Runtime, v: Value, d: u64) -> Res<HostItem> {
 }
 
 /// Reconstruye un mensaje en este runtime; devuelve tambien los puertos que llegaron.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn deserialize_ports(cx: &Cx, rt: &mut Runtime, mut items: Vec<Item>) -> Res<(Value, Vec<Value>)> {
     // Primero los objetos del navegador, con su posicion: los puertos transferidos se adoptan
     // aunque el resto del mensaje falle.
@@ -648,7 +648,7 @@ fn queue_port_incoming(cx: &Cx, target: u64, items: Vec<Item>) {
 
 /// Prepara un mensaje que sale hacia otra ventana (`from`: el worker que lo manda, o 0): los
 /// puertos que lleva dejan de estar aqui.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn export(cx: &Cx, from: u32, mut items: Vec<Item>, max: usize) -> Result<crate::message::Encoded, &'static str> {
     crate::message::materialize(cx, &mut items)?;
     let (data, ports) = crate::message::encode(&items, max)?;
@@ -674,7 +674,7 @@ fn moved_out(cx: &Cx, from: u32, ports: &[(u64, u64)]) {
 }
 
 /// Lee un mensaje de otra ventana y anota que sus puertos llegan aqui.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn import(cx: &Cx, data: &[u8], ports: &[(u64, u64)]) -> Option<Vec<Item>> {
     let items = crate::message::decode(data, ports)?;
     let mut outside = cx.wk.outside.borrow_mut();
@@ -689,7 +689,7 @@ pub fn import(cx: &Cx, data: &[u8], ports: &[(u64, u64)]) -> Option<Vec<Item>> {
 }
 
 /// Mensaje de otra ventana para el puerto `target`, que esta aqui o en un worker de esta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn port_from_window(cx: &Cx, target: u64, data: &[u8], ports: &[(u64, u64)]) {
     let Some(items) = import(cx, data, ports) else { return };
     route_port(cx, 0, target, items);
@@ -703,7 +703,7 @@ pub(crate) fn port_closed(cx: &Cx, peer: u64) {
 }
 
 /// Llega un mensaje para un puerto de este hilo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn port_incoming(cx: &Cx, rt: &mut Runtime, target: u64, items: Vec<Item>) -> Res<()> {
     let Some(port) = cx.wk.ports.borrow().get(&target).map(|r| r.get(rt)) else {
         // Aun puede venir dentro de un mensaje sin leer.
@@ -741,7 +741,7 @@ pub fn port_incoming(cx: &Cx, rt: &mut Runtime, target: u64, items: Vec<Item>) -
 // ---- mensajes entre hilos ----
 
 /// Peticion de red de un worker, sin nada atado a su runtime.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct NetRequest {
     url: String,
     method: String,
@@ -751,7 +751,7 @@ pub struct NetRequest {
     credentials: String,
     cache: String,
     redirect: String,
-    referrer: rsm_webapi_host::host::Referrer,
+    referrer: sillar_webapi_host::host::Referrer,
     integrity: String,
     keepalive: bool,
     destination: Destination,
@@ -759,7 +759,7 @@ pub struct NetRequest {
     paced: bool,
     priority: Priority,
     progress: bool,
-    files: Vec<rsm_webapi_host::host::FileSpan>,
+    files: Vec<sillar_webapi_host::host::FileSpan>,
 }
 impl From<FetchRequest> for NetRequest {
     fn from(r: FetchRequest) -> Self {
@@ -809,7 +809,7 @@ impl From<NetRequest> for FetchRequest {
 }
 
 /// Del worker a la ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Up {
     /// Puertos que salen de este hilo dentro de un mensaje de service worker.
     Exported(Vec<(u64, u64)>),
@@ -841,19 +841,19 @@ pub enum Up {
     /// `BroadcastChannel` y Web Locks.
     Coord(crate::host::CoordOp),
     /// De un `VideoDecoder` del worker (su numero), con los bytes que cuentan en la cola.
-    Codec(u32, Box<rsm_webapi_host::codecs::CodecOp>, usize),
+    Codec(u32, Box<sillar_webapi_host::codecs::CodecOp>, usize),
     /// Del `MediaSource` del worker a su elemento, con los bytes que cuentan en la cola.
     Media(Box<MediaUp>, usize),
     /// De un `AudioWorklet` a su contexto.
     Audio(Payload),
     /// Mensaje de puerto de un `AudioWorklet`, con lo que ocupa en el fondo hasta que se lee.
-    WorkletPort(u64, Vec<Item>, usize, rsm_shmem::pool::Charge),
+    WorkletPort(u64, Vec<Item>, usize, sillar_shmem::pool::Charge),
     Exited,
 }
 
 /// Lo que un `MediaSource` de un worker manda al elemento de la ventana (por su numero de
 /// `MediaSourceHandle`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum MediaUp {
     Request(u64, crate::host::MseRequest),
     /// `setLiveSeekableRange` y `clearLiveSeekableRange`.
@@ -861,7 +861,7 @@ pub enum MediaUp {
 }
 
 /// Lo que la ventana manda al `MediaSource` de un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum MediaDown {
     Attach(u64),
     Detach(u64),
@@ -872,7 +872,7 @@ pub enum MediaDown {
 }
 
 /// De la ventana al worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Down {
     Message(Vec<Item>),
     Port(u64, Vec<Item>),
@@ -896,7 +896,7 @@ pub enum Down {
     Connect(u64, u64),
     Coord(crate::host::CoordEvent),
     /// Para un `VideoDecoder` del worker.
-    Codec(u32, rsm_webapi_host::codecs::CodecEvent),
+    Codec(u32, sillar_webapi_host::codecs::CodecEvent),
     Ws(u64, crate::host::WsNotice),
     /// Una espera de `Atomics.waitAsync` del worker tiene respuesta.
     Wake,
@@ -910,7 +910,7 @@ pub enum Down {
 
 /// Manda `m` a la ventana. Los bytes que lleva cuentan en la misma cola que sus mensajes: si la
 /// ventana no lee, el worker espera. Un anadido mayor que toda la cola pasa cuando esta vacia.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn media_up(cx: &Cx, m: MediaUp, bytes: usize) {
     let Some(c) = child(cx) else { return };
     let size = bytes.min(MAX_QUEUED_BYTES);
@@ -923,7 +923,7 @@ pub fn media_up(cx: &Cx, m: MediaUp, bytes: usize) {
 }
 
 /// Manda `m` al worker dueno del `MediaSourceHandle` `handle`. `false` si ya no esta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn media_down(cx: &Cx, handle: u64, m: MediaDown) -> bool {
     let worker = (handle >> 32) as u32;
     let parent = cx.wk.parent.borrow();
@@ -939,13 +939,13 @@ pub fn media_down(cx: &Cx, handle: u64, m: MediaDown) -> bool {
 }
 
 /// Numero de este worker (0 en la ventana).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn own_worker_id(cx: &Cx) -> u32 {
     cx.wk.child.borrow().as_ref().map_or(0, |c| c.id)
 }
 
 /// Estado de un worker compartido entre su hilo y la ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Shared {
     pub(crate) closing: AtomicBool,
     pub interrupt: Mutex<Option<InterruptHandle>>,
@@ -1005,7 +1005,7 @@ impl PageBudget {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Budget {
     live: AtomicUsize,
     pub pool: Arc<Pool>,
@@ -1079,7 +1079,7 @@ impl Drop for Parent {
 }
 
 /// Lado del worker: su enlace con la ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Child {
     pub id: u32,
     /// Es el hilo de un service worker.
@@ -1120,7 +1120,7 @@ pub struct Child {
 
 /// De donde sale lo que pide un worker: la URL de su script y la `Referrer-Policy` de la
 /// respuesta con que llego, no las del documento que lo creo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ScriptReferrer {
     /// La URL con que se pidio el script principal.
     asked: String,
@@ -1155,7 +1155,7 @@ impl Child {
 
     /// Pone el referente del worker a una peticion que no dice otro. El navegador sigue sin
     /// admitir ninguno de otro origen que el del documento.
-    fn refer(&self, referrer: &mut rsm_webapi_host::host::Referrer) {
+    fn refer(&self, referrer: &mut sillar_webapi_host::host::Referrer) {
         let own = self.referrer.borrow();
         if referrer.source.is_none() {
             referrer.source = Some(own.source.clone());
@@ -1165,7 +1165,7 @@ impl Child {
         }
     }
 
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn send(&self, m: Up) {
         self.pending.fetch_add(1, Ordering::SeqCst);
         if self.up.send((self.id, m)).is_err() {
@@ -1179,7 +1179,7 @@ impl Child {
         self.next_req.set(id);
         id
     }
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn closing(&self) -> bool {
         self.closing.get() || self.shared.closing.load(Ordering::SeqCst)
     }
@@ -1187,7 +1187,7 @@ impl Child {
 
 /// Estado de los workers en un contexto (ventana o worker).
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Workers {
     parent: RefCell<Option<Parent>>,
     pub child: RefCell<Option<Rc<Child>>>,
@@ -1217,11 +1217,11 @@ pub struct Workers {
 
 impl Workers {
     /// El presupuesto de CPU por tarea de la pagina (10 s si no se fijo).
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn task_limit(&self) -> Duration {
         Some(self.task_limit.get()).filter(|d| !d.is_zero()).unwrap_or(Duration::from_secs(10))
     }
-    #[doc(hidden)] // interno de rsm-webapi
+    #[doc(hidden)] // interno de sillar-webapi
     pub fn set_task_limit(&self, limit: Duration) {
         self.task_limit.set(limit);
     }
@@ -1232,13 +1232,13 @@ fn child(cx: &Cx) -> Option<Rc<Child>> {
 }
 
 /// Este contexto es un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_worker(cx: &Cx) -> bool {
     cx.wk.child.borrow().is_some()
 }
 
 /// Servicios del integrador si este contexto es un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn thread_services(cx: &Cx) -> Option<Arc<dyn ThreadServices>> {
     child(cx).map(|c| c.services.clone())
 }
@@ -1263,7 +1263,7 @@ fn parse_options(cx: &Cx, rt: &mut Runtime, o: Value, iface: &str) -> Res<(bool,
 }
 
 /// Lo que el hilo necesita para arrancar.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct Init {
     pub id: u32,
     pub url: String,
@@ -1291,7 +1291,7 @@ pub struct Init {
     pub service: Option<Vec<u8>>,
     /// Es el de un `SharedWorker`.
     pub shared_worker: bool,
-    /// Es el de un `AudioWorklet`, con lo que le da `rsm-webapi-audio`.
+    /// Es el de un `AudioWorklet`, con lo que le da `sillar-webapi-audio`.
     pub worklet: Option<Payload>,
     pub up: Sender<(u32, Up)>,
     pub down: wait::Receiver<Down>,
@@ -1309,7 +1309,7 @@ pub struct Init {
     pub video: Option<bool>,
     /// El reloj del presupuesto de tiempo de quien lo crea (el de CPU del hilo, con el renderer).
     /// Un worker dedicado no tiene presupuesto por tarea; si algo se lo pone, mide con este reloj.
-    pub budget_clock: Option<rsm_js::BudgetClock>,
+    pub budget_clock: Option<sillar_js::BudgetClock>,
 }
 
 fn new_parent(cx: &Cx, services: Arc<dyn ThreadServices>) -> Parent {
@@ -1440,7 +1440,8 @@ fn worker_ctor(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let init = Init { time_origin: init.time_origin + now, started: Instant::now(), ..init };
     p.budget.live.fetch_add(1, Ordering::SeqCst);
     let budget = p.budget.clone();
-    let spawned = std::thread::Builder::new().name("rsm-worker".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
+    let spawned =
+        std::thread::Builder::new().name("sillar-worker".into()).stack_size(WORKER_STACK_BYTES).spawn(move || (crate::areas::areas().worker_main)(init));
     if spawned.is_err() {
         budget.live.fetch_sub(1, Ordering::SeqCst);
         drop(slot);
@@ -1569,7 +1570,7 @@ pub(crate) fn retire(cx: &Cx) {
     terminate_all(cx);
     for id in users {
         let mut gone = Vec::new();
-        rsm_idb::tlv::frame(&rsm_idb::Item::List(vec![rsm_idb::Item::Num(f64::from(rsm_idb::engine::op::GONE))]), &mut gone);
+        sillar_idb::tlv::frame(&sillar_idb::Item::List(vec![sillar_idb::Item::Num(f64::from(sillar_idb::engine::op::GONE))]), &mut gone);
         cx.host().idb_send(id, gone);
     }
 }
@@ -1583,38 +1584,38 @@ pub(crate) fn terminate_all(cx: &Cx) {
 }
 
 /// Este contexto es un worker que se esta cerrando (no hay que avisar de la interrupcion).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn closing(cx: &Cx) -> bool {
     child(cx).is_some_and(|c| c.closing())
 }
 
 /// Hilos de workers aun vivos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn live_threads(cx: &Cx) -> usize {
     cx.wk.parent.borrow().as_ref().map_or(0, |p| p.budget.live.load(Ordering::SeqCst))
 }
 
 /// Vueltas que han dado los bucles de los worklets de esta ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn worklet_turns(cx: &Cx) -> usize {
     cx.wk.parent.borrow().as_ref().map_or(0, |p| p.workers.values().map(|h| h.shared.turns.load(Ordering::SeqCst)).sum())
 }
 
 /// Hay mensajes de algun worker sin atender.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_pending(cx: &Cx) -> bool {
     cx.wk.parent.borrow().as_ref().is_some_and(|p| p.pending.load(Ordering::SeqCst) > 0)
 }
 
 /// Algun worker suyo aun tiene trabajo, o mandado algo sin atender.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn busy(cx: &Cx) -> bool {
     has_pending(cx) || cx.wk.parent.borrow().as_ref().is_some_and(|p| p.workers.values().any(|h| h.shared.busy.load(Ordering::SeqCst)))
 }
 
 /// Atiende lo que mandaron los workers: peticiones de red al momento; mensajes, errores y
 /// consola como tareas. Devuelve si habia algo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn pump(cx: &Cx) -> bool {
     let mut did = false;
     for _ in 0..PUMP_BATCH {
@@ -1714,7 +1715,7 @@ pub fn pump(cx: &Cx) -> bool {
             }
             Up::Console(level, msg, src, line) => cx.host().console(level, &msg, &src, line),
             Up::RefusedImport(url, redirected) => {
-                if let Ok(u) = rsm_url::Url::parse(&url) {
+                if let Ok(u) = sillar_url::Url::parse(&url) {
                     crate::csp::report_worker_import(cx, &u, redirected);
                 }
             }
@@ -1852,7 +1853,7 @@ pub fn pump(cx: &Cx) -> bool {
                     }
                     if p.idb_users.remove(&id) {
                         let mut b = Vec::new();
-                        rsm_idb::tlv::frame(&rsm_idb::Item::List(vec![rsm_idb::Item::Num(f64::from(rsm_idb::engine::op::GONE))]), &mut b);
+                        sillar_idb::tlv::frame(&sillar_idb::Item::List(vec![sillar_idb::Item::Num(f64::from(sillar_idb::engine::op::GONE))]), &mut b);
                         gone = Some(b);
                     }
                     (aborts, socks)
@@ -1903,7 +1904,7 @@ fn live_object(cx: &Cx, rt: &Runtime, id: u32) -> Option<Value> {
 
 /// Tras cada tarea: el objeto `Worker` con oyentes se mantiene vivo; sin ellos, solo mientras
 /// el script lo alcance (su worker sigue de todos modos).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn retain(cx: &Cx, rt: &mut Runtime) {
     let mut slot = cx.wk.parent.borrow_mut();
     let Some(p) = slot.as_mut() else { return };
@@ -1934,19 +1935,19 @@ pub(crate) fn finalized(cx: &Cx, data: &[u64]) {
 }
 
 /// El navegador no pudo conectar el `SharedWorker` `id`, o su script fallo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn shared_worker_error(cx: &Cx, id: u32, message: &str) {
     shared::error(cx, id, &format!("SharedWorker: {message}"));
 }
 
 /// El documento tiene algun `SharedWorker`: no puede ir a la cache de ida y vuelta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn shared_connected(cx: &Cx) -> bool {
     !cx.wk.clients.borrow().is_empty()
 }
 
 /// Respuestas de IndexedDB para el worker `id`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn idb_to_worker(cx: &Cx, id: u32, data: &[u8]) {
     if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
         let _ = h.down.send(Down::Idb(data.to_vec()));
@@ -1954,7 +1955,7 @@ pub fn idb_to_worker(cx: &Cx, id: u32, data: &[u8]) {
 }
 
 /// Respuestas de Cache Storage para el worker `id`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn cache_to_worker(cx: &Cx, id: u32, data: &[u8]) {
     if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
         let _ = h.down.send(Down::Cache(data.to_vec()));
@@ -1962,7 +1963,7 @@ pub fn cache_to_worker(cx: &Cx, id: u32, data: &[u8]) {
 }
 
 /// Novedad de `BroadcastChannel` o Web Locks para el worker `id`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn coord_to_worker(cx: &Cx, id: u32, ev: crate::host::CoordEvent) {
     if let Some(h) = cx.wk.parent.borrow().as_ref().and_then(|p| p.workers.get(&id)) {
         let _ = h.down.send(Down::Coord(ev));
@@ -1970,7 +1971,7 @@ pub fn coord_to_worker(cx: &Cx, id: u32, ev: crate::host::CoordEvent) {
 }
 
 /// Novedad de una conexion WebSocket abierta por un worker: devuelve si lo era.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_ws(cx: &Cx, id: crate::host::WsId, n: &crate::host::WsNotice) -> bool {
     let mut slot = cx.wk.parent.borrow_mut();
     let Some(p) = slot.as_mut() else { return false };
@@ -1985,35 +1986,35 @@ pub fn route_ws(cx: &Cx, id: crate::host::WsId, n: &crate::host::WsNotice) -> bo
 }
 
 /// Respuesta de red para una peticion de un worker: devuelve si lo era.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_head(cx: &Cx, id: RequestId, head: &ResponseHead) -> bool {
     route(cx, id, false, |wid| Down::Head(wid, head.clone()))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_timing(cx: &Cx, id: RequestId, t: &crate::host::ResourceTiming) -> bool {
     route(cx, id, false, |wid| Down::Timing(wid, t.clone()))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_body(cx: &Cx, id: RequestId, b: &crate::host::BodyTiming) -> bool {
     route(cx, id, false, |wid| Down::Body(wid, b.clone()))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_upload(cx: &Cx, id: RequestId, sent: u64) -> bool {
     route(cx, id, false, |wid| Down::Upload(wid, sent))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_data(cx: &Cx, id: RequestId, data: &[u8]) -> bool {
     route(cx, id, false, |wid| Down::Data(wid, data.to_vec()))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn route_done(cx: &Cx, id: RequestId, ok: bool) -> bool {
     route(cx, id, true, |wid| Down::Done(wid, ok))
 }
 /// Aviso, en el documento dueno, de una redireccion de un worker que corto el navegador.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn report_blocked(cx: &Cx, id: RequestId, blocked: &str) {
     let dest = cx.wk.parent.borrow().as_ref().and_then(|p| p.routes.get(&id)).map(|r| r.2);
-    if let Some((directive, names)) = dest.map(rsm_webapi_host::csp::destination_directive) {
+    if let Some((directive, names)) = dest.map(sillar_webapi_host::csp::destination_directive) {
         crate::csp::report_blocked_as(cx, blocked, directive, names);
     }
 }
@@ -2032,7 +2033,7 @@ fn route(cx: &Cx, id: RequestId, last: bool, f: impl FnOnce(u64) -> Down) -> boo
 
 /// La zona horaria de la ventana, de sus documentos en blanco y de los hilos de todos ellos (al
 /// crearla y cuando cambia en el equipo). Cada hilo la pone en su runtime y la pasa a los suyos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str) {
     for cx in crate::blank::family(cx) {
         *cx.wk.time_zone.borrow_mut() = changes.to_vec();
@@ -2049,12 +2050,12 @@ pub fn set_time_zone(cx: &Cx, changes: &[(i64, i32)], name: &str) {
 
 /// `Host` del worker: reloj propio, red y consola a traves de la ventana, criptografia del
 /// integrador. Lo demas (geometria, almacenamiento, navegacion) no existe en un worker.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct WorkerHost {
     pub child: Rc<Child>,
     pub start: Instant,
     /// `self.fonts` y los lienzos, desde que se usan.
-    pub fonts: Option<Box<dyn rsm_webapi_host::fonts::ScriptFonts>>,
+    pub fonts: Option<Box<dyn sillar_webapi_host::fonts::ScriptFonts>>,
 }
 
 impl Host for WorkerHost {
@@ -2144,7 +2145,7 @@ impl Host for WorkerHost {
     fn webgl_backend(&mut self) -> Option<Box<dyn crate::WebGlBackend>> {
         self.child.services.webgl_backend()
     }
-    fn script_fonts(&mut self, create: bool) -> Option<&mut dyn rsm_webapi_host::fonts::ScriptFonts> {
+    fn script_fonts(&mut self, create: bool) -> Option<&mut dyn sillar_webapi_host::fonts::ScriptFonts> {
         if self.fonts.is_none() && create {
             self.fonts = self.child.services.script_fonts();
         }
@@ -2180,7 +2181,7 @@ impl Host for WorkerHost {
 }
 
 /// Libera el presupuesto y avisa a la ventana al salir el hilo, pase lo que pase.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct ExitGuard {
     pub id: u32,
     pub budget: Arc<Budget>,
@@ -2202,7 +2203,7 @@ impl Drop for ExitGuard {
 
 /// Descarga sincrona a traves de la ventana (script principal e `importScripts`). `Err(None)`
 /// si el worker se cierra mientras espera.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 /// `csp_src`: las fuentes de la CSP que cada redireccion tiene que cumplir.
 pub fn fetch_sync(
     child: &Child,
@@ -2254,7 +2255,7 @@ pub fn fetch_sync(
                 if destination == Destination::Worker {
                     child.script_from(&h);
                 }
-                *child.csp.borrow_mut() = rsm_webapi_host::csp::response_policies(&h.headers);
+                *child.csp.borrow_mut() = sillar_webapi_host::csp::response_policies(&h.headers);
                 child.opaque.set(h.response_type == "opaque");
                 status = h.status;
                 ct = h.headers.iter().find(|x| x.0.eq_ignore_ascii_case("content-type")).map(|x| x.1.clone());
@@ -2288,14 +2289,14 @@ pub fn fetch_sync(
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub use crate::host::BlockingResponse;
 
 /// Peticion que bloquea el hilo del worker hasta que termina, como pide `XMLHttpRequest` sincrono.
 /// Solo espera en el canal propio del worker (la ventana sigue a lo suyo) y como mucho `limit`;
 /// lo demas que llegue mientras tanto queda para el bucle de eventos. En la ventana es el
 /// integrador quien para el hilo (ver `Host::fetch_blocking`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fetch_blocking(cx: &Cx, mut request: crate::host::FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse> {
     let Some(child) = child(cx) else { return cx.host().fetch_blocking(request, limit, max_bytes) };
     child.refer(&mut request.referrer);
@@ -2339,7 +2340,7 @@ pub fn fetch_blocking(cx: &Cx, mut request: crate::host::FetchRequest, limit: Du
 }
 
 /// No se pudo cargar el script principal de un worker de modulo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn load_failed(cx: &Cx, msg: &str) {
     if let Some(c) = child(cx) {
         c.send(Up::LoadError(msg.to_string()));
@@ -2706,7 +2707,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 
 /// Ayudantes del serializador; en la ventana, ademas, se ocultan las interfaces de los workers.
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
-    let h = rt.eval_internal(SER_JS, "rsm:clone").map_err(|e| cx.jerr(e))?;
+    let h = rt.eval_internal(SER_JS, "sillar:clone").map_err(|e| cx.jerr(e))?;
     for (k, name) in [("check", "wCheck"), ("make", "wMake")] {
         let v = get(cx, rt, h, k)?;
         cx.set_misc(rt, name, v);
@@ -2731,9 +2732,9 @@ pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime, worker: bool) -> Res<()> {
 }
 
 /// Todos los nombres propios (cadenas) del global, enumerables o no.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn global_names(rt: &mut Runtime) -> Result<Vec<String>, rsm_js::JsError> {
-    let a = rt.eval_internal("Object.getOwnPropertyNames(globalThis)", "rsm:names")?;
+#[doc(hidden)] // interno de sillar-webapi
+pub fn global_names(rt: &mut Runtime) -> Result<Vec<String>, sillar_js::JsError> {
+    let a = rt.eval_internal("Object.getOwnPropertyNames(globalThis)", "sillar:names")?;
     let keep = rt.root(a);
     let n = rt.get_property(a, "length")?.as_number().unwrap_or(0.0) as u32;
     let mut out = Vec::with_capacity(n as usize);
@@ -2773,7 +2774,7 @@ fn own_scope_members(cx: &Cx, rt: &mut Runtime, scope: &str, service: bool) -> R
 /// Convierte el global en `DedicatedWorkerGlobalScope`: prototipo nuevo y fuera todo lo que
 /// no existe en un worker. `before` son los nombres propios del global antes de registrar
 /// las clases (los del lenguaje).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn setup_scope(cx: &Cx, rt: &mut Runtime, before: &[String], link: Rc<Child>) -> Res<()> {
     if link.worklet {
         return worklet::setup_scope(cx, rt, before, link);

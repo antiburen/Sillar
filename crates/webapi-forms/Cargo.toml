@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-forms"
+name = "sillar-webapi-forms"
 description = "Formularios para los scripts"
 version.workspace = true
 edition.workspace = true
@@ -7,15 +7,15 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-dom.workspace = true
-rsm-css.workspace = true
-rsm-html.workspace = true
-rsm-js.workspace = true
-rsm-url.workspace = true
-rsm-strings.workspace = true
-rsm-formvalue.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-dom.workspace = true
+sillar-css.workspace = true
+sillar-html.workspace = true
+sillar-js.workspace = true
+sillar-url.workspace = true
+sillar-strings.workspace = true
+sillar-formvalue.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

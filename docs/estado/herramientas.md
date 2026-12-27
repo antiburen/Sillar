@@ -1,6 +1,6 @@
 # herramientas
 
-**Resumen:** `cargo x` (crate `rsm-xtask`): comprobaciones, niveles de prueba, minimos de suites externas y vigilancia de pruebas.
+**Resumen:** `cargo x` (crate `sillar-xtask`): comprobaciones, niveles de prueba, minimos de suites externas y vigilancia de pruebas.
 
 - `cargo x comprobar` recorre unos 700 archivos en 0,3 s; con formato y clippy en caliente, unos 5 s.
 - `cargo x probar humo` tarda unos 27 s en caliente (compilacion y `pruebas/humo.txt`).
@@ -36,7 +36,7 @@ No soportado o pendiente:
   permisos), reftests y pruebas de caida, WebSocket, los manejadores `.py` que no reescribio `wptserve` salvo
   `dispatcher`, `echo`, `slow` y los dos de `the-iframe-element`, ni `?pipe=` salvo `status`, `header`, `sub` y la espera
   de `trickle`. Tampoco se ejecuta el archivo que compara pixeles exactos de un lienzo, porque el navegador los perturba
-  al azar en cada sesion (`SESSION_RANDOM`). `RSM_WPT_CHROME` pasa los mismos archivos por Chrome sin ventana para
+  al azar en cada sesion (`SESSION_RANDOM`). `SILLAR_WPT_CHROME` pasa los mismos archivos por Chrome sin ventana para
   comparar.
 - WPT en el navegador, subpruebas que unas veces pasan y otras no con el mismo binario (no son una regresion; la causa
   esta sin mirar): `css/css-contain/content-visibility/content-visibility-web-animation-in-auto-subtree.html` («Web

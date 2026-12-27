@@ -2,7 +2,7 @@
 //! usuario, solo en memoria. Cada `Client` tiene lo suyo, asi que incognito va aparte.
 
 use crate::headers::Headers;
-use rsm_url::Url;
+use sillar_url::Url;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Lo que se lee de una cabecera y de una respuesta: lo escribe el servidor.
@@ -98,7 +98,7 @@ fn unquote(v: &str) -> Option<String> {
 }
 
 pub(crate) fn basic(user: &str, password: &str) -> String {
-    format!("Basic {}", rsm_codec::base64::encode(format!("{user}:{password}").as_bytes()))
+    format!("Basic {}", sillar_codec::base64::encode(format!("{user}:{password}").as_bytes()))
 }
 
 struct Entry {
@@ -190,8 +190,8 @@ impl AuthStore {
     }
 
     /// Lo de los origenes de `site`.
-    pub(crate) fn clear_site(&self, site: &rsm_url::Site) {
-        self.lock().retain(|e| Url::parse(&e.origin).is_ok_and(|u| rsm_url::Site::from_url(&u) != *site));
+    pub(crate) fn clear_site(&self, site: &sillar_url::Site) {
+        self.lock().retain(|e| Url::parse(&e.origin).is_ok_and(|u| sillar_url::Site::from_url(&u) != *site));
     }
 
     /// No hay nada que mandar ni que reintentar.

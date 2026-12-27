@@ -1,5 +1,5 @@
 [package]
-name = "rsm-cache"
+name = "sillar-cache"
 description = "Cache Storage del navegador: caches por particion, consultas, lotes, cuotas y relleno"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-sys.workspace = true
-rsm-idb.workspace = true
-rsm-url.workspace = true
-rsm-cache-wire.workspace = true
-rsm-protocol.workspace = true
+sillar-sys.workspace = true
+sillar-idb.workspace = true
+sillar-url.workspace = true
+sillar-cache-wire.workspace = true
+sillar-protocol.workspace = true
 
 [lints]
 workspace = true

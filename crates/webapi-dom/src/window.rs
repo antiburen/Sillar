@@ -1,10 +1,10 @@
 //! `moveTo`, `moveBy`, `resizeTo` y `resizeBy`. El documento solo pide: el navegador atiende
 //! unicamente a una ventana emergente abierta por un script, y acota el sitio y el tamano.
 
-use rsm_js::{CallInfo, HostResult, Runtime};
-use rsm_webapi_core::bind::{Cls, to_num};
-use rsm_webapi_core::cx::Cx;
-use rsm_webapi_host::host::WindowOp;
+use sillar_js::{CallInfo, HostResult, Runtime};
+use sillar_webapi_core::bind::{Cls, to_num};
+use sillar_webapi_core::cx::Cx;
+use sillar_webapi_host::host::WindowOp;
 
 fn place(cx: &Cx, rt: &mut Runtime, call: &CallInfo, name: &str, resize: bool, relative: bool) -> HostResult {
     if call.args.len() < 2 {
@@ -20,7 +20,7 @@ fn place(cx: &Cx, rt: &mut Runtime, call: &CallInfo, name: &str, resize: bool, r
     if cx.page.borrow().frame.depth == 0 {
         cx.host().window_op(WindowOp::Place { resize, relative, x: long(x), y: long(y) });
     }
-    Ok(rsm_js::Value::UNDEFINED)
+    Ok(sillar_js::Value::UNDEFINED)
 }
 
 pub(crate) fn window_members(c: Cls) -> Cls {

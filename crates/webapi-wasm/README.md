@@ -1,22 +1,22 @@
-# rsm-webapi-wasm
+# sillar-webapi-wasm
 
-The WebAssembly JS API for scripts, on top of `rsm-wasm`: `WebAssembly.Module/Instance/Memory/Table/Global/Tag/
+The WebAssembly JS API for scripts, on top of `sillar-wasm`: `WebAssembly.Module/Instance/Memory/Table/Global/Tag/
 Exception`, `compile`, `instantiate`, `validate`, `compileStreaming`, `instantiateStreaming` and the
-`CompileError`, `LinkError` and `RuntimeError` errors. A web API area: the core (`rsm-webapi-core`) calls it through
-its hooks (`areas.rs`) and the `rsm-webapi` facade registers it in windows and workers.
+`CompileError`, `LinkError` and `RuntimeError` errors. A web API area: the core (`sillar-webapi-core`) calls it through
+its hooks (`areas.rs`) and the `sillar-webapi` facade registers it in windows and workers.
 
 ## Allowed dependencies
-`rsm-wasm`, `rsm-js`, `rsm-webapi-core`.
+`sillar-wasm`, `sillar-js`, `sillar-webapi-core`.
 
 ## Public interface
 None for embedders except `wasm::set_memory_cap` (set by the renderer): whatever is marked `#[doc(hidden)]`
-is internal to rsm-webapi.
+is internal to sillar-webapi.
 
 ## Security invariants
 - The WebIDL surface is written in JS (`src/wasm.js`), on top of native functions that only that code receives and that the
   page cannot see.
 - The glue holds no JavaScript value by itself: wrappers, imported functions, `externref` values and
-  `ArrayBuffer`s are in `rsm_js` embedder slots, and in every full collection the realm's tracer and the
+  `ArrayBuffer`s are in `sillar_js` embedder slots, and in every full collection the realm's tracer and the
   script decide together, to a fixed point, what is still reached (cycles across both sides included;
   `WeakRef`, `WeakMap` and `FinalizationRegistry` are resolved afterwards). When the store is out (code
   running) or cannot be looked at, everything is kept. A realm that never creates a WebAssembly object
@@ -49,7 +49,7 @@ is internal to rsm-webapi.
   stop a script; JS exceptions cross WebAssembly and come back to JS intact.
 
 ## How to test
-Through the facade: `cargo test -p rsm-webapi --test wasm` and the WPT `wasm/jsapi` suite.
+Through the facade: `cargo test -p sillar-webapi --test wasm` and the WPT `wasm/jsapi` suite.
 
 ## Key files
 `src/wasm.rs` (state, natives, memory lending, conversions), `src/wasm.js` (WebIDL).

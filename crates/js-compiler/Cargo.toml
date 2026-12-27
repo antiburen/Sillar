@@ -1,5 +1,5 @@
 [package]
-name = "rsm-js-compiler"
+name = "sillar-js-compiler"
 description = "Compilador del motor JavaScript: AST a bytecode"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js-base.workspace = true
-rsm-js-syntax.workspace = true
+sillar-js-base.workspace = true
+sillar-js-syntax.workspace = true
 
 [lints]
 workspace = true

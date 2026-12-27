@@ -1,5 +1,5 @@
 [package]
-name = "rsm-formvalue"
+name = "sillar-formvalue"
 description = "Valores de los campos numericos y de fecha y hora: conversion, limites y formato por idioma; papeles para el autorrelleno"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-strings.workspace = true
+sillar-strings.workspace = true
 
 [lints]
 workspace = true

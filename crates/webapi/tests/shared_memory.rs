@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::time::{Duration, Instant};
 
 const PAGE: &str = "<!DOCTYPE html><html><head><title>prueba</title></head><body></body></html>";

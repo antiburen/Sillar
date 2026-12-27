@@ -1,8 +1,8 @@
 //! Hojas de los arboles de sombra: los `<style>` y `<link rel=stylesheet>` de cada arbol y las
 //! hojas adoptadas (`adoptedStyleSheets`) se entregan al motor de estilos por raiz.
 
-use rsm_css::{ParseOptions, StyleSheet};
-use rsm_dom::{Document, NodeId};
+use sillar_css::{ParseOptions, StyleSheet};
+use sillar_dom::{Document, NodeId};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -47,7 +47,7 @@ impl ShadowSheets {
             return None;
         }
         self.version = doc.shadow_sheets_version();
-        let quirks = doc.quirks_mode == rsm_dom::QuirksMode::Quirks;
+        let quirks = doc.quirks_mode == sillar_dom::QuirksMode::Quirks;
         let mut out = Vec::new();
         for root in doc.shadow_roots().collect::<Vec<_>>() {
             let (mut sheets, mut scope_roots) = (Vec::new(), Vec::new());
@@ -56,7 +56,7 @@ impl ShadowSheets {
                 // En orden de arbol, como los `<style>`: decide la cascada entre ellas.
                 if let Some(sheet) = linked.get(&n) {
                     sheets.push(sheet.clone());
-                    scope_roots.push(rsm_css::implicit_scope_root(doc, n));
+                    scope_roots.push(sillar_css::implicit_scope_root(doc, n));
                 }
                 if !e.is_style() {
                     continue;
@@ -70,7 +70,7 @@ impl ShadowSheets {
                     continue;
                 }
                 sheets.push(self.parse(&text, base, quirks, e.attr("media")));
-                scope_roots.push(rsm_css::implicit_scope_root(doc, n));
+                scope_roots.push(sillar_css::implicit_scope_root(doc, n));
             }
             sheets.extend(adopted(doc, root));
             // En las adoptadas, el anfitrion.
@@ -95,7 +95,7 @@ impl ShadowSheets {
         }
         let mut sheet = StyleSheet::parse(text, ParseOptions { quirks, base: Some(base.into()) });
         if let Some(m) = media {
-            sheet.media = rsm_css::MediaList::parse_str(m);
+            sheet.media = sillar_css::MediaList::parse_str(m);
         }
         let sheet = Rc::new(sheet);
         if self.cache.len() >= MAX_CACHED_SHEETS || self.cached_bytes + key.len() > MAX_CACHED_BYTES {

@@ -10,8 +10,8 @@
 //! quedarsela.
 
 use crate::host::{PageEvent, Processes};
-use rsm_net::permissions_policy::Feature;
-use rsm_protocol::{DocumentId, PageId, ToRenderer, limits};
+use sillar_net::permissions_policy::Feature;
+use sillar_protocol::{DocumentId, PageId, ToRenderer, limits};
 use std::collections::VecDeque;
 
 /// Pantalla completa de una pestana (solo cuenta en la pagina de nivel superior).

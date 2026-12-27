@@ -393,7 +393,7 @@ pub(crate) fn byte_stream(source: Arc<dyn ByteSource>) -> io::Result<ComPtr> {
     let shared = Arc::new(Shared { source, pos: Mutex::new(0), results: Mutex::new(HashMap::new()), queued: AtomicU32::new(0) });
     let (tx, rx) = mpsc::channel();
     let s2 = shared.clone();
-    std::thread::Builder::new().name("rsm-medios-lectura".into()).stack_size(256 << 10).spawn(move || reader_thread(s2, rx))?;
+    std::thread::Builder::new().name("sillar-medios-lectura".into()).stack_size(256 << 10).spawn(move || reader_thread(s2, rx))?;
     let obj = Box::new(StreamObj { vtbl: &STREAM_VTBL, refs: AtomicU32::new(1), shared, jobs: Mutex::new(Some(tx)) });
     // SAFETY: el objeto tiene el diseno de una interfaz COM (tabla virtual primero) y una
     // referencia, que pasa al ComPtr; se libera en `s_release`.

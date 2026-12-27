@@ -5,7 +5,7 @@ use super::{MAX_COMPOSITION, truncate};
 use crate::forms::{self, Kind};
 use crate::hooks::DomEvent;
 use crate::page::Doc;
-use rsm_dom::NodeId;
+use sillar_dom::NodeId;
 
 impl Doc {
     /// El texto provisional de la composicion o, con `done`, el definitivo.

@@ -3,12 +3,12 @@
 //! El texto se coloca en orden logico: la mezcla de direcciones en un mismo campo no se
 //! reordena.
 
-use rsm_text::unicode::linebreak::line_breaks;
-use rsm_text::unicode::segment::grapheme_boundaries;
-use rsm_text::{ShapedRun, TextShaper, TextStyle};
+use sillar_text::unicode::linebreak::line_breaks;
+use sillar_text::unicode::segment::grapheme_boundaries;
+use sillar_text::{ShapedRun, TextShaper, TextStyle};
 use std::ops::Range;
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Line {
     pub text: Range<usize>,
     pub width: f32,
@@ -18,7 +18,7 @@ pub struct Line {
     stops: Vec<(usize, f32)>,
 }
 
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct FieldText {
     pub lines: Vec<Line>,
     pub line_height: f32,
@@ -287,7 +287,7 @@ mod tests {
     /// Dar forma solo a lo que cambio da lo mismo que darsela a todo.
     #[test]
     fn an_update_lays_out_like_a_fresh_text() {
-        let shaper = TextShaper::new(std::sync::Arc::new(rsm_text::FontDb::system(16 << 20)), 1 << 20);
+        let shaper = TextShaper::new(std::sync::Arc::new(sillar_text::FontDb::system(16 << 20)), 1 << 20);
         let style = TextStyle::default();
         let texts =
             ["", "a", "a\nbb\nccc", "a\nbb bb bb bb bb bb\nccc", "a\n\nccc", "x\na\n\nccc", "x\na\n\nccc\n", "ccc", "ccc\nccc\nccc", "ccc\nccc", "d\nccc", ""];
@@ -310,7 +310,7 @@ mod tests {
     /// colocara de nuevo, y cada linea como al partir el parrafo entero.
     #[test]
     fn a_long_paragraph_relays_only_around_the_change() {
-        let shaper = TextShaper::new(std::sync::Arc::new(rsm_text::FontDb::system(16 << 20)), 1 << 20);
+        let shaper = TextShaper::new(std::sync::Arc::new(sillar_text::FontDb::system(16 << 20)), 1 << 20);
         let style = TextStyle::default();
         let words = ["a", "de", "pez", "casa", "puerta", "ventanas", "extraordinariamente", "y", "o,", "fin."];
         let mut text: String = (0..900).map(|i| words[(i * 7 + i / 11) % words.len()].to_string() + " ").collect();

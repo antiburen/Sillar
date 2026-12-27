@@ -3,18 +3,18 @@
 
 use crate::limits::{MAX_COPY, MAX_MATCHES};
 use crate::point::{Point, compare};
-use rsm_css::StyleEngine;
-use rsm_css::values::{Display, UserSelect, Visibility, WhiteSpaceCollapse};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::TextPosition;
+use sillar_css::StyleEngine;
+use sillar_css::values::{Display, UserSelect, Visibility, WhiteSpaceCollapse};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::TextPosition;
 use std::ops::Range;
 
 /// Trozos de nodos de texto, en orden de documento.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub type Ranges = Vec<(NodeId, Range<usize>)>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Selection {
     pub anchor: Point,
     pub focus: Point,
@@ -315,7 +315,7 @@ impl Selection {
 }
 
 /// Primera o ultima posicion de texto visible del documento.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn edge(doc: &Document, styles: &StyleEngine, last: bool) -> Option<TextPosition> {
     let mut found = None;
     for n in doc.descendants(doc.root()) {
@@ -333,7 +333,7 @@ pub fn edge(doc: &Document, styles: &StyleEngine, last: bool) -> Option<TextPosi
 
 /// Todas las coincidencias de `query` en el texto visible, en orden, como extremos `(nodo,
 /// desplazamiento en unidades UTF-16)`: lo que necesita `window.find`.
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub fn find_points(doc: &Document, styles: &StyleEngine, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]> {
     // Los extremos llegan en orden: se cuenta desde el anterior del mismo nodo, no desde su principio.
     let mut counted: Option<(NodeId, usize, u32)> = None;
@@ -373,7 +373,7 @@ pub fn find_points(doc: &Document, styles: &StyleEngine, query: &str, case: bool
 }
 
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-engine
+#[doc(hidden)] // interno de sillar-engine
 pub struct Find {
     query: String,
     case: bool,
@@ -486,10 +486,10 @@ impl Find {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_css::{Device, NoState};
+    use sillar_css::{Device, NoState};
 
     fn setup(html: &str) -> (Document, StyleEngine) {
-        let doc = rsm_html::parse_document(html, rsm_html::ParserOptions::default());
+        let doc = sillar_html::parse_document(html, sillar_html::ParserOptions::default());
         let mut s = StyleEngine::new(Device::default());
         s.restyle(&doc, &NoState);
         (doc, s)

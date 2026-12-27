@@ -11,9 +11,9 @@
 use crate::bind::*;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::events;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::window_api::{coarse, coarse_now};
-use rsm_webapi_host::host::{BlockingResponse, BodyTiming, RequestId, ResourceTiming};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::window_api::{coarse, coarse_now};
+use sillar_webapi_host::host::{BlockingResponse, BodyTiming, RequestId, ResourceTiming};
 
 /// Tamano del bufer por defecto (el del estandar) y el que se admite como mucho.
 pub const DEFAULT_BUFFER: u32 = 250;

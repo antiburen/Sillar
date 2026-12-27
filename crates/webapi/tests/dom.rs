@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 #[test]
 fn nodos_basicos() {
@@ -776,11 +776,11 @@ fn validation_messages_follow_the_interface_language() {
     "#;
     let cases = [
         (
-            rsm_strings::Lang::En,
+            sillar_strings::Lang::En,
             "Please enter an email address.|Please enter a URL.|Please match the requested format.|Please shorten this text to 3 characters or less (you are currently using 5 characters).|Value must be greater than or equal to 10.|Value must be less than or equal to 10.|Please fill out this field.",
         ),
         (
-            rsm_strings::Lang::Es,
+            sillar_strings::Lang::Es,
             "Introduce una dirección de correo electrónico.|Introduce una URL.|Utiliza un formato que coincida con el solicitado.|Reduce la longitud del texto a 3 caracteres como máximo (actualmente, el texto tiene 5).|El valor debe ser superior o igual a 10.|El valor debe ser inferior o igual a 10.|Rellena este campo.",
         ),
     ];
@@ -792,17 +792,17 @@ fn validation_messages_follow_the_interface_language() {
 /// El idioma de la interfaz es global del proceso y las pruebas de este binario corren en
 /// paralelo: toda prueba que lea textos de la interfaz (`validationMessage` y similares) lo fija
 /// con esto, que las serializa y deja el idioma como estaba aunque la prueba falle.
-fn with_lang<R>(lang: rsm_strings::Lang, f: impl FnOnce() -> R) -> R {
+fn with_lang<R>(lang: sillar_strings::Lang, f: impl FnOnce() -> R) -> R {
     static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    struct Restore(rsm_strings::Lang);
+    struct Restore(sillar_strings::Lang);
     impl Drop for Restore {
         fn drop(&mut self) {
-            rsm_strings::set_lang(self.0);
+            sillar_strings::set_lang(self.0);
         }
     }
     let _guard = LANG.lock().unwrap_or_else(|e| e.into_inner());
-    let _restore = Restore(rsm_strings::lang());
-    rsm_strings::set_lang(lang);
+    let _restore = Restore(sillar_strings::lang());
+    sillar_strings::set_lang(lang);
     f()
 }
 
@@ -1341,8 +1341,8 @@ fn consultas_por_clase_tras_cambios_al_azar() {
         "#,
     );
     // En tareas cortas: cada una tiene su presupuesto, tambien recogiendo en cada punto seguro.
-    // Con `RSM_JS_ESTRES` se recoge en cada uno, que es cientos de veces mas lento: menos tareas.
-    let stress = std::env::var_os("RSM_JS_ESTRES").is_some();
+    // Con `SILLAR_JS_ESTRES` se recoge en cada uno, que es cientos de veces mas lento: menos tareas.
+    let stress = std::env::var_os("SILLAR_JS_ESTRES").is_some();
     if stress {
         w.runtime().set_gc_stress(true);
     }

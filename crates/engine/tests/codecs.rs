@@ -325,7 +325,7 @@ fn a_bitmap_released_last_frees_what_it_shared() {
     let _one = heavy();
     // Un tamano que no usa ninguna otra prueba: se cuentan los buferes de esa longitud.
     let len = 331 * 77 * 4;
-    let held = || rsm_webapi::media_buffers_held(len);
+    let held = || sillar_webapi::media_buffers_held(len);
     let mut t = page();
     let make = "const c = new OffscreenCanvas(331, 77); c.getContext('2d').fillRect(0, 0, 9, 9);
         const f = new VideoFrame(c, { timestamp: 0 }); window.bmp = await createImageBitmap(f); f.close();

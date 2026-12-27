@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_css::values::*;
-use rsm_css::*;
+use sillar_css::values::*;
+use sillar_css::*;
 
 /// Comprueba `declaraciones => propiedad: valor computado` sobre un `<div>` suelto.
 fn check(cases: &[(&str, &str, &str)]) {
@@ -1086,7 +1086,7 @@ fn computed_shorthand_serialization() {
 #[test]
 fn quirks_mode_values() {
     let mut doc = dom("<html><body><div id=t></div></body></html>");
-    doc.quirks_mode = rsm_dom::QuirksMode::Quirks;
+    doc.quirks_mode = sillar_dom::QuirksMode::Quirks;
     let css = "#t { width: 100; margin: 5 10; color: ff0000; background-color: 0f0; border: 3 solid; border-color: 123456; font-size: 20; top: 7; line-height: 2; z-index: 3; box-shadow: 0 0 5 red; border-radius: 4 }";
     let run = |quirks: bool| {
         let mut e = StyleEngine::new(Device::default());

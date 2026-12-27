@@ -1,6 +1,6 @@
 //! Ejecutor de ordenes de WebGL sobre Direct3D 11. Es lo que corre en el proceso de GPU: recibe
 //! el flujo de ordenes del renderer, lo decodifica, lo vuelve a validar con el mismo estado de
-//! GL que el renderer ([`rsm_webgl::gl::State`]) y lo ejecuta. Cualquier orden mal formada o que
+//! GL que el renderer ([`sillar_webgl::gl::State`]) y lo ejecuta. Cualquier orden mal formada o que
 //! no pase la validacion significa que el renderer miente: el contexto se pierde y no se ejecuta
 //! nada mas.
 //!

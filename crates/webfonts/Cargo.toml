@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webfonts"
+name = "sillar-webfonts"
 description = "Fuentes web de una pagina: @font-face, descargas y plazos de font-display"
 version.workspace = true
 edition.workspace = true
@@ -7,12 +7,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-text.workspace = true
-rsm-layout.workspace = true
-rsm-webapi-host.workspace = true
-rsm-pool.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-text.workspace = true
+sillar-layout.workspace = true
+sillar-webapi-host.workspace = true
+sillar-pool.workspace = true
 
 [lints]
 workspace = true

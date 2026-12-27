@@ -12,8 +12,8 @@
 //! en la que no tiene la version guardada. Vale la de mayor generacion que se descifre; un corte a
 //! media escritura deja la anterior. Sin version anterior, el bloque roto se lee a ceros.
 
-use rsm_files::Content;
-use rsm_sys::crypto::keys::AesGcmKey;
+use sillar_files::Content;
+use sillar_sys::crypto::keys::AesGcmKey;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -28,7 +28,7 @@ const HEADER: usize = 8 + 4 + 12;
 const TAG: usize = 16;
 const OVERHEAD: usize = HEADER + TAG;
 // Lo que el renderer guarda va alineado a lo que aqui se cifra junto.
-const _: () = assert!(RECORD - OVERHEAD == rsm_protocol::limits::FS_BLOCK);
+const _: () = assert!(RECORD - OVERHEAD == sillar_protocol::limits::FS_BLOCK);
 
 /// La clave de un archivo.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl std::fmt::Debug for Key {
 impl Key {
     pub(crate) fn random() -> io::Result<Key> {
         let mut k = [0; 32];
-        rsm_sys::crypto::random_bytes(&mut k).map_err(|_| io::Error::other("sin azar"))?;
+        sillar_sys::crypto::random_bytes(&mut k).map_err(|_| io::Error::other("sin azar"))?;
         Ok(Key(k))
     }
 }
@@ -151,7 +151,7 @@ impl Identity {
     fn seal(&self, block: u64, generation: u64, plain: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
         let failed = || io::Error::other("no se ha podido cifrar");
         let mut nonce = [0; 12];
-        rsm_sys::crypto::random_bytes(&mut nonce).map_err(|_| failed())?;
+        sillar_sys::crypto::random_bytes(&mut nonce).map_err(|_| failed())?;
         let len = plain.len() as u32;
         let (body, tag) = self.cipher.encrypt(&nonce, &self.aad(block, generation, len), plain).map_err(|_| failed())?;
         out.extend_from_slice(&generation.to_le_bytes());
@@ -212,7 +212,7 @@ impl Sealed {
     /// Uno nuevo y vacio en `path`, sin segunda copia.
     pub(crate) fn create(path: &Path, number: u64, key: Key, record: usize) -> io::Result<Sealed> {
         let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
-        let _ = rsm_sys::system::set_sparse(&file);
+        let _ = sillar_sys::system::set_sparse(&file);
         Sealed::over(Identity::new(key, number, record)?, [Some(file), None], None)
     }
 
@@ -299,7 +299,7 @@ impl Sealed {
         if self.files[copy].is_none() {
             let path = self.shadow.as_ref().ok_or(ErrorKind::NotFound)?;
             let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-            let _ = rsm_sys::system::set_sparse(&file);
+            let _ = sillar_sys::system::set_sparse(&file);
             self.files[copy] = Some(file);
         }
         self.files[copy].as_mut().ok_or_else(|| ErrorKind::NotFound.into())

@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::{Document, NodeId};
+use sillar_css::*;
+use sillar_dom::{Document, NodeId};
 use std::rc::Rc;
 
 fn engine_with(doc: &Document, css: &str) -> StyleEngine {
@@ -1429,7 +1429,7 @@ fn random_mutations_with_scope_match_a_full_restyle() {
 #[test]
 fn the_hash_kept_with_each_name_is_the_one_the_rules_use() {
     for name in ["div", "linearGradient", "data-Año", "x-", ""] {
-        assert_eq!(rsm_dom::Atom::new(name).name_hash(), rsm_css_syntax::util::name_hash(name), "{name}");
+        assert_eq!(sillar_dom::Atom::new(name).name_hash(), sillar_css_syntax::util::name_hash(name), "{name}");
     }
 }
 
@@ -1465,7 +1465,7 @@ fn a_resize_keeps_the_rule_table_unless_a_media_query_changes() {
 fn a_resize_reaches_the_media_queries_of_shadow_sheets() {
     let mut doc = dom("<html><body id=body><div id=host></div></body></html>");
     let host = by_id(&doc, "host");
-    let root = doc.attach_shadow(host, rsm_dom::ShadowRoot::new(host, rsm_dom::ShadowMode::Open)).unwrap();
+    let root = doc.attach_shadow(host, sillar_dom::ShadowRoot::new(host, sillar_dom::ShadowMode::Open)).unwrap();
     let p = doc.create_element("p");
     doc.append(root, p).unwrap();
     let at = |width| Device { width, ..Device::default() };

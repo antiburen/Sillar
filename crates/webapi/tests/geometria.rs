@@ -3,9 +3,9 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
-fn page() -> rsm_webapi::Window {
+fn page() -> sillar_webapi::Window {
     window_with("<!DOCTYPE html><body></body>", WindowOptions { url: "https://example.test/".into(), ..Default::default() }).0
 }
 

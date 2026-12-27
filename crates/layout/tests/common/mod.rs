@@ -2,10 +2,10 @@
 //! simulado y volcado de rectangulos. No es un parser de HTML.
 #![allow(dead_code)]
 
-use rsm_css::*;
-use rsm_dom::*;
-use rsm_layout::*;
-use rsm_text::{FontDb, TextShaper};
+use sillar_css::*;
+use sillar_dom::*;
+use sillar_layout::*;
+use sillar_text::{FontDb, TextShaper};
 use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};

@@ -960,7 +960,7 @@
     }
     return m;
   };
-  // La `DOMMatrix` la hace la via interna de `rsm-webapi-svg`, sin pasar por su constructor.
+  // La `DOMMatrix` la hace la via interna de `sillar-webapi-svg`, sin pasar por su constructor.
   const domMatrix = (m, flat) => N.make(flat ? [m[0], m[1], m[4], m[5], m[12], m[13]] : m);
   // `[tipo, numeros...]` (6 si es plana, 16 si no) de una `DOMMatrix(ReadOnly)`, o `null`.
   const matrixRead = v => {
@@ -1662,6 +1662,6 @@
   exposed.inline = inline;
   exposed.rule = rule;
   exposed.computed = computed;
-  ran('rsm:typedom', null);
+  ran('sillar:typedom', null);
   return exposed;
 }

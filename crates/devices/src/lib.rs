@@ -1,5 +1,5 @@
 //! El lado del navegador de los dispositivos del equipo: quien puede pedir, que esta en marcha y
-//! para quien, y lo que se manda a cada renderer. Sin procesos ni E/S: el integrador (`rsm-host`)
+//! para quien, y lo que se manda a cada renderer. Sin procesos ni E/S: el integrador (`sillar-host`)
 //! dice que paginas se ven y manda lo que se deja para enviar.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -14,10 +14,10 @@ use std::sync::Arc;
 /// De donde salen los dispositivos; sin proveedor, las paginas no tienen ninguno de ese tipo.
 #[derive(Clone, Debug, Default)]
 pub struct Providers {
-    pub location: Option<Arc<dyn rsm_sys::location::Provider>>,
-    pub gamepads: Option<Arc<dyn rsm_sys::gamepad::Pads>>,
-    pub sensors: Option<Arc<dyn rsm_sys::sensors::Sensors>>,
-    pub speech: Option<Arc<dyn rsm_sys::speech::Speech>>,
+    pub location: Option<Arc<dyn sillar_sys::location::Provider>>,
+    pub gamepads: Option<Arc<dyn sillar_sys::gamepad::Pads>>,
+    pub sensors: Option<Arc<dyn sillar_sys::sensors::Sensors>>,
+    pub speech: Option<Arc<dyn sillar_sys::speech::Speech>>,
 }
 
 impl Providers {
@@ -30,7 +30,7 @@ impl Providers {
 /// Lo que dicen los hilos de los proveedores.
 #[derive(Debug)]
 pub enum Report {
-    Location { generation: u64, result: Result<rsm_sys::location::Fix, rsm_sys::location::Failure> },
+    Location { generation: u64, result: Result<sillar_sys::location::Fix, sillar_sys::location::Failure> },
     Pads { generation: u64, snapshot: gamepad::Snapshot },
     Sensed { kind: u8, generation: u64, said: sensors::Said },
     Speech(speech::Said),

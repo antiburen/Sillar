@@ -1,12 +1,12 @@
-//! Lo de `RsmAnimHost` para las lineas de desplazamiento y de vista: lee y escribe las lineas y
+//! Lo de `SillarAnimHost` para las lineas de desplazamiento y de vista: lee y escribe las lineas y
 //! los tramos que `animations.js` nombra, y pregunta al motor donde estan.
 
-use rsm_css::values::{CssValue, RangeBound, TimelineAxis, ViewInset};
-use rsm_css::{DeclarationBlock, ParseOptions, PropertyValue, Value as CssText};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::timeline::{CssLink, LinkClock, ScriptLink, TimelineRange, TimelineRef};
+use sillar_css::values::{CssValue, RangeBound, TimelineAxis, ViewInset};
+use sillar_css::{DeclarationBlock, ParseOptions, PropertyValue, Value as CssText};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::timeline::{CssLink, LinkClock, ScriptLink, TimelineRange, TimelineRef};
 
 /// Lo mas largo que se lee de un tramo o de un margen.
 const MAX_TEXT: usize = 1024;
@@ -41,13 +41,13 @@ fn view_inset(start: &str, end: &str) -> Option<ViewInset> {
     }
 }
 
-fn inset_text(side: &Option<rsm_css::LengthPercentage>) -> String {
+fn inset_text(side: &Option<sillar_css::LengthPercentage>) -> String {
     side.as_ref().map_or_else(|| "auto".into(), |v| v.to_css())
 }
 
 fn range_text(range: &TimelineRange) -> [String; 2] {
-    let start = rsm_css::values::AnimationRangeStart(range[0].clone()).to_css();
-    [start, rsm_css::values::AnimationRangeEnd(range[1].clone()).to_css()]
+    let start = sillar_css::values::AnimationRangeStart(range[0].clone()).to_css();
+    [start, sillar_css::values::AnimationRangeEnd(range[1].clone()).to_css()]
 }
 
 fn index(cx: &Cx, rt: &mut Runtime, list: Value, i: u32) -> Res<Value> {
@@ -135,7 +135,7 @@ pub(crate) fn css_link(rt: &mut Runtime, link: &CssLink) -> Res<Value> {
     array(rt, &items)
 }
 
-/// `RsmAnimHost.sample(clase, caja, eje, margen, margen, tramo, tramo)`: `[desplazada, ahora |
+/// `SillarAnimHost.sample(clase, caja, eje, margen, margen, tramo, tramo)`: `[desplazada, ahora |
 /// null, desde, hasta, px del 0 % | null, px del 100 % | null]`.
 pub(crate) fn sample(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let args: Vec<Value> = (0..7).map(|i| call.arg(i)).collect();
@@ -155,7 +155,7 @@ pub(crate) fn sample(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     array(rt, &items)
 }
 
-/// `RsmAnimHost.cssTimeline(id)`: la linea de una de CSS como `[clase, caja, eje, margen, margen]`,
+/// `SillarAnimHost.cssTimeline(id)`: la linea de una de CSS como `[clase, caja, eje, margen, margen]`,
 /// o `null`.
 pub(crate) fn css_timeline(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let id = to_num(cx, rt, call.arg(0))? as u64;
@@ -169,7 +169,7 @@ pub(crate) fn css_timeline(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
     array(rt, &items)
 }
 
-/// `RsmAnimHost.parseRange(texto, es_el_final)`: `null` si no lo es, `"normal"`, o `[nombre |
+/// `SillarAnimHost.parseRange(texto, es_el_final)`: `null` si no lo es, `"normal"`, o `[nombre |
 /// null, desplazamiento]`.
 pub(crate) fn parse_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text = to_str(cx, rt, call.arg(0))?;
@@ -187,7 +187,7 @@ pub(crate) fn parse_range(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRes
     }
 }
 
-/// `RsmAnimHost.parseInset(texto)`: los dos margenes, o `null` si no lo es.
+/// `SillarAnimHost.parseInset(texto)`: los dos margenes, o `null` si no lo es.
 pub(crate) fn parse_inset(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text = to_str(cx, rt, call.arg(0))?;
     let found = match longhand("view-timeline-inset", &text) {

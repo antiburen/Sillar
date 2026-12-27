@@ -1,72 +1,72 @@
-# Guiones internos del navegador. Cada nombre `rsm:` de `crates/*/src` tiene aqui una linea: la
+# Guiones internos del navegador. Cada nombre `sillar:` de `crates/*/src` tiene aqui una linea: la
 # prueba de trampas (`crates/engine/tests/common/traps.js`) que lo hace correr despues de que la
 # pagina haya cambiado todo lo de fabrica, o por que no lo necesita. Lo comprueba `cargo x
 # comprobar`; una linea sin prueba la senala `cargo x vigilar-pruebas`.
 #
-#   rsm:nombre | archivo | funcion de la prueba
-#   rsm:nombre | - | motivo
-rsm:adopted | crates/engine/tests/internal.rs | las_hojas_adoptadas_no_usan_nada_de_la_pagina
-rsm:animations | crates/engine/tests/internal.rs | las_animaciones_no_usan_nada_de_la_pagina
-rsm:audio | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:audio-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:audio-stream | crates/webapi/tests/media_devices.rs | los_nodos_de_flujo_no_usan_nada_de_la_pagina
-rsm:cache | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:cache-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:canvas | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
-rsm:clipboard | crates/engine/tests/internal.rs | la_pagina_no_se_salta_el_saneado_del_portapapeles
-rsm:clone | crates/webapi/tests/workers.rs | enviar_a_un_worker_no_usa_nada_de_la_pagina
-rsm:coord | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:coord-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:sw | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
-rsm:sw-boot | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
-rsm:ctors | crates/engine/tests/internal.rs | image_option_y_audio_no_usan_nada_de_la_pagina
-rsm:custom | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
-rsm:data | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
-rsm:datatransfer | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
-rsm:editing | crates/engine/tests/editable.rs | los_scripts_internos_no_llaman_a_nada_de_la_pagina
-rsm:eventsource | crates/engine/tests/internal.rs | event_source_no_usa_nada_de_la_pagina
-rsm:gamepad | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
-rsm:speech | crates/webapi/tests/speech.rs | the_speech_script_uses_nothing_of_the_page
-rsm:sensors | crates/webapi/tests/sensors.rs | the_sensor_script_uses_nothing_of_the_page
-rsm:states | crates/engine/tests/internal.rs | los_estados_propios_no_usan_nada_de_la_pagina
-rsm:geolocation | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
-rsm:fonts | crates/engine/tests/internal.rs | las_fuentes_no_usan_nada_de_la_pagina
-rsm:fsaccess | crates/webapi/tests/fsaccess.rs | the_script_of_the_pickers_uses_nothing_of_the_page
-rsm:helpers | crates/engine/tests/internal.rs | el_clonado_estructurado_no_usa_nada_de_la_pagina
-rsm:idb | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:idb-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
-rsm:matrix | crates/engine/tests/internal.rs | las_matrices_no_usan_nada_de_la_pagina
-rsm:net | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
-rsm:navigation | crates/engine/tests/navigation_internal.rs | nothing_in_navigation_goes_through_the_page
-rsm:navigation-boot | crates/engine/tests/navigation_internal.rs | nothing_in_navigation_goes_through_the_page
-rsm:shadow | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
-rsm:streams | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
-rsm:svgdom | crates/engine/tests/internal.rs | los_valores_de_svg_no_usan_nada_de_la_pagina
-rsm:svgtipos | crates/engine/tests/internal.rs | los_tipos_y_listas_de_svg_no_usan_nada_de_la_pagina
-rsm:wasm | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
-rsm:webgl | crates/webapi/tests/webgl.rs | los_numeros_de_webgl_no_usan_nada_de_la_pagina
-rsm:worklet | crates/webapi/tests/worklet.rs | the_worklet_script_uses_nothing_the_module_changed
-rsm:window-members | crates/engine/tests/internal.rs | asignar_un_atributo_de_la_ventana_no_usa_nada_de_la_pagina
-rsm:window-own | crates/engine/tests/internal.rs | asignar_un_atributo_de_la_ventana_no_usa_nada_de_la_pagina
-rsm:atributos | - | solo corre al instalar
-rsm:colecciones | - | solo corre al instalar
-rsm:compat | - | solo corre al instalar: captura `defineProperty` y el iterador de los arrays
-rsm:cssom | - | al instalar; el iterador recorre la lista con los metodos que ya usa la pagina
-rsm:eval | - | no es un guion interno: evalua lo que pide quien maneja la pagina
-rsm:extras | - | solo corre al instalar: captura `defineProperty`
-rsm:fonts-def | - | solo corre al instalar: captura `defineProperty`
-rsm:frames | crates/engine/tests/internal.rs | las_ventanas_de_otro_origen_no_usan_nada_de_la_pagina
-rsm:highlights | crates/engine/tests/internal.rs | los_resaltados_no_usan_nada_de_la_pagina
-rsm:names | - | lee los nombres del global antes de la pagina
-rsm:observable | crates/engine/tests/internal.rs | los_observables_no_usan_nada_de_la_pagina
-rsm:reporting | crates/engine/tests/internal.rs | los_informes_no_usan_nada_de_la_pagina
-rsm:scheduler | crates/engine/tests/internal.rs | el_planificador_no_usa_nada_de_la_pagina
-rsm:worker-frames | crates/webapi/tests/tasks.rs | los_fotogramas_del_worker_no_usan_nada_de_la_pagina
-rsm:pistas | - | solo corre al instalar
-rsm:plugins | - | solo corre al instalar
-rsm:probe | - | no es un guion interno: un bucle para probar la interrupcion
-rsm:rendimiento | - | solo corre al instalar
-rsm:tiempos | - | no es un guion: origen de un mensaje de consola
-rsm:view-transition | crates/webapi/tests/view_transition.rs | the_view_transition_script_uses_nothing_of_the_page
-rsm:wake-lock | crates/webapi/tests/wake_lock.rs | the_wake_lock_script_uses_nothing_of_the_page
-rsm:typedom | crates/engine/tests/internal.rs | typed_om_no_usa_nada_de_la_pagina
+#   sillar:nombre | archivo | funcion de la prueba
+#   sillar:nombre | - | motivo
+sillar:adopted | crates/engine/tests/internal.rs | las_hojas_adoptadas_no_usan_nada_de_la_pagina
+sillar:animations | crates/engine/tests/internal.rs | las_animaciones_no_usan_nada_de_la_pagina
+sillar:audio | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:audio-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:audio-stream | crates/webapi/tests/media_devices.rs | los_nodos_de_flujo_no_usan_nada_de_la_pagina
+sillar:cache | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:cache-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:canvas | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
+sillar:clipboard | crates/engine/tests/internal.rs | la_pagina_no_se_salta_el_saneado_del_portapapeles
+sillar:clone | crates/webapi/tests/workers.rs | enviar_a_un_worker_no_usa_nada_de_la_pagina
+sillar:coord | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:coord-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:sw | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
+sillar:sw-boot | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
+sillar:ctors | crates/engine/tests/internal.rs | image_option_y_audio_no_usan_nada_de_la_pagina
+sillar:custom | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
+sillar:data | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
+sillar:datatransfer | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
+sillar:editing | crates/engine/tests/editable.rs | los_scripts_internos_no_llaman_a_nada_de_la_pagina
+sillar:eventsource | crates/engine/tests/internal.rs | event_source_no_usa_nada_de_la_pagina
+sillar:gamepad | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
+sillar:speech | crates/webapi/tests/speech.rs | the_speech_script_uses_nothing_of_the_page
+sillar:sensors | crates/webapi/tests/sensors.rs | the_sensor_script_uses_nothing_of_the_page
+sillar:states | crates/engine/tests/internal.rs | los_estados_propios_no_usan_nada_de_la_pagina
+sillar:geolocation | crates/webapi/tests/devices.rs | the_scripts_use_nothing_of_the_page
+sillar:fonts | crates/engine/tests/internal.rs | las_fuentes_no_usan_nada_de_la_pagina
+sillar:fsaccess | crates/webapi/tests/fsaccess.rs | the_script_of_the_pickers_uses_nothing_of_the_page
+sillar:helpers | crates/engine/tests/internal.rs | el_clonado_estructurado_no_usa_nada_de_la_pagina
+sillar:idb | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:idb-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:matrix | crates/engine/tests/internal.rs | las_matrices_no_usan_nada_de_la_pagina
+sillar:net | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
+sillar:navigation | crates/engine/tests/navigation_internal.rs | nothing_in_navigation_goes_through_the_page
+sillar:navigation-boot | crates/engine/tests/navigation_internal.rs | nothing_in_navigation_goes_through_the_page
+sillar:shadow | crates/engine/tests/internal.rs | lienzo_elementos_propios_y_sombras_no_usan_nada_de_la_pagina
+sillar:streams | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
+sillar:svgdom | crates/engine/tests/internal.rs | los_valores_de_svg_no_usan_nada_de_la_pagina
+sillar:svgtipos | crates/engine/tests/internal.rs | los_tipos_y_listas_de_svg_no_usan_nada_de_la_pagina
+sillar:wasm | crates/engine/tests/internal.rs | la_red_los_datos_y_wasm_no_usan_nada_de_la_pagina
+sillar:webgl | crates/webapi/tests/webgl.rs | los_numeros_de_webgl_no_usan_nada_de_la_pagina
+sillar:worklet | crates/webapi/tests/worklet.rs | the_worklet_script_uses_nothing_the_module_changed
+sillar:window-members | crates/engine/tests/internal.rs | asignar_un_atributo_de_la_ventana_no_usa_nada_de_la_pagina
+sillar:window-own | crates/engine/tests/internal.rs | asignar_un_atributo_de_la_ventana_no_usa_nada_de_la_pagina
+sillar:atributos | - | solo corre al instalar
+sillar:colecciones | - | solo corre al instalar
+sillar:compat | - | solo corre al instalar: captura `defineProperty` y el iterador de los arrays
+sillar:cssom | - | al instalar; el iterador recorre la lista con los metodos que ya usa la pagina
+sillar:eval | - | no es un guion interno: evalua lo que pide quien maneja la pagina
+sillar:extras | - | solo corre al instalar: captura `defineProperty`
+sillar:fonts-def | - | solo corre al instalar: captura `defineProperty`
+sillar:frames | crates/engine/tests/internal.rs | las_ventanas_de_otro_origen_no_usan_nada_de_la_pagina
+sillar:highlights | crates/engine/tests/internal.rs | los_resaltados_no_usan_nada_de_la_pagina
+sillar:names | - | lee los nombres del global antes de la pagina
+sillar:observable | crates/engine/tests/internal.rs | los_observables_no_usan_nada_de_la_pagina
+sillar:reporting | crates/engine/tests/internal.rs | los_informes_no_usan_nada_de_la_pagina
+sillar:scheduler | crates/engine/tests/internal.rs | el_planificador_no_usa_nada_de_la_pagina
+sillar:worker-frames | crates/webapi/tests/tasks.rs | los_fotogramas_del_worker_no_usan_nada_de_la_pagina
+sillar:pistas | - | solo corre al instalar
+sillar:plugins | - | solo corre al instalar
+sillar:probe | - | no es un guion interno: un bucle para probar la interrupcion
+sillar:rendimiento | - | solo corre al instalar
+sillar:tiempos | - | no es un guion: origen de un mensaje de consola
+sillar:view-transition | crates/webapi/tests/view_transition.rs | the_view_transition_script_uses_nothing_of_the_page
+sillar:wake-lock | crates/webapi/tests/wake_lock.rs | the_wake_lock_script_uses_nothing_of_the_page
+sillar:typedom | crates/engine/tests/internal.rs | typed_om_no_usa_nada_de_la_pagina

@@ -7,7 +7,7 @@
 
 mod common;
 use common::*;
-use rsm_gfx::{DisplayList, RenderOptions, Renderer};
+use sillar_gfx::{DisplayList, RenderOptions, Renderer};
 use std::fmt::Write;
 
 const SEEDS: u64 = 12;

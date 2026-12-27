@@ -5,7 +5,7 @@
 Contrastado con un decodificador independiente: PNG, GIF, BMP, ICO y WebP coinciden; JPEG dentro de ±3 por canal.
 
 AVIF (fase 3 de 5, se anuncia `image/avif` en `Accept`, `<picture>` e `image-set()` como Chrome): contenedor HEIF (elemento principal sencillo o en mosaico `grid`, `ispe`, `pixi`, `av1C`,
-`colr` `nclx`, alfa auxiliar con o sin `prem`, `clap`, `irot` e `imir`) y AV1 con [`rsm-av1`](av1.md) (8 a 12
+`colr` `nclx`, alfa auxiliar con o sin `prem`, `clap`, `irot` e `imir`) y AV1 con [`sillar-av1`](av1.md) (8 a 12
 bits, cualquier submuestreo). La conversión de YUV a RGB sigue `colr` (o lo que diga el flujo; si no, BT.601 de rango
 completo): BT.601, BT.709, BT.2020, FCC, SMPTE 240M, YCgCo e identidad, rango completo o limitado, 8 a 12 bits,
 4:2:0, 4:2:2, 4:4:4 y monocromo, con croma interpolada. En coma fija y fila a fila (enteros con 20 bits de
@@ -14,7 +14,7 @@ flotante (en 4 conjuntos de AVIF reales, el 0,05–0,46 % de los píxeles a 1, e
 de Chrome de 11 AVIF reales el 85 % de las muestras igual, el 15 % a 1, el 0,6 % a 2 y 15 a 3. La diferencia con
 Chrome, de hasta 3, es de Chrome: libyuv aproxima con menos bits de fracción, y la versión anterior en coma
 flotante se separaba de él exactamente lo mismo. Se mantiene el resultado exacto. Probado con archivos generados, mutaciones al azar y las
-imágenes de muestra de link-u (`RSM_AVIF_IMAGENES`, externas): entre 36 y 42 dB de PSNR contra su PNG.
+imágenes de muestra de link-u (`SILLAR_AVIF_IMAGENES`, externas): entre 36 y 42 dB de PSNR contra su PNG.
 
 No soportado o pendiente:
 - AVIF: lo que AV1 no decodifica (superresolución, capas espaciales) da error ya en `read_info`, y la página

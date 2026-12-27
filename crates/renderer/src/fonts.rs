@@ -23,9 +23,9 @@
 //! (administrador o nucleo), y un error de lectura del disco al tocar una pagina termina el
 //! proceso.
 
-use rsm_protocol::{ToBrowser, limits};
-use rsm_sys::ipc::{Channel, FrozenMemory, SharedAccess, SharedHandle, SharedMemory};
-use rsm_text::{FontBytes, FontSource};
+use sillar_protocol::{ToBrowser, limits};
+use sillar_sys::ipc::{Channel, FrozenMemory, SharedAccess, SharedHandle, SharedMemory};
+use sillar_text::{FontBytes, FontSource};
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn only_frozen_sections_are_borrowed() {
         use std::os::windows::io::AsHandle;
-        let me = rsm_sys::process::current_process();
+        let me = sillar_sys::process::current_process();
         let m = SharedMemory::create(8).unwrap();
         m.write(0, b"antes...").unwrap();
         let replies = FontReplies::default();

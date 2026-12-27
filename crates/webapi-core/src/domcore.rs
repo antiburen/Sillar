@@ -5,8 +5,8 @@
 
 use crate::cx::{Cx, Res};
 use crate::exc::dom_err;
-use rsm_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
-use rsm_js::{Runtime, Value};
+use sillar_dom::{Attribute, Document, Element, Namespace, NodeData, NodeId};
+use sillar_js::{Runtime, Value};
 
 /// Nodos maximos por ventana (contando todos sus documentos y nodos separados).
 pub const MAX_NODES: usize = 1 << 21;
@@ -16,31 +16,31 @@ pub const MAX_DEPTH: usize = 1 << 12;
 pub(crate) fn is_document(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Document))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_fragment(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::DocumentFragment))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_doctype(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Doctype { .. }))
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_chardata(doc: &Document, n: NodeId) -> bool {
     matches!(doc.get(n).map(|x| &x.data), Some(NodeData::Text(_) | NodeData::Comment(_) | NodeData::ProcessingInstruction { .. }))
 }
 pub fn parent(doc: &Document, n: NodeId) -> Option<NodeId> {
     doc.get(n).and_then(|x| x.parent())
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn index_of(doc: &Document, n: NodeId) -> u32 {
     doc.index_of(n)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn child_count(doc: &Document, n: NodeId) -> u32 {
     doc.children(n).count() as u32
 }
 /// Longitud de un nodo (DOM `length`).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn node_length(doc: &Document, n: NodeId) -> u32 {
     match doc.get(n).map(|x| &x.data) {
         Some(NodeData::Text(t) | NodeData::Comment(t)) => utf16_len(t),
@@ -91,7 +91,7 @@ fn subtree_height(doc: &Document, n: NodeId, cap: usize) -> usize {
 }
 
 /// "ensure pre-insertion validity".
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn check_pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
     let err = {
         let d = cx.doc();
@@ -226,7 +226,7 @@ pub fn pre_insert(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child
 }
 
 /// Comprueba los limites de tamano antes de anadir nodos.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn check_capacity(cx: &Cx, rt: &mut Runtime, extra: usize) -> Res<()> {
     if cx.doc().len().saturating_add(extra) <= MAX_NODES {
         return Ok(());
@@ -328,7 +328,7 @@ pub fn copy_children(cx: &Cx, src: &Document, into: NodeId) {
             if let Some(from) = src.shadow_root(k)
                 && let Some(i) = src.shadow_info(from)
             {
-                let mut info = rsm_dom::ShadowRoot::new(c, i.mode);
+                let mut info = sillar_dom::ShadowRoot::new(c, i.mode);
                 (info.delegates_focus, info.manual, info.clonable, info.serializable, info.declarative) =
                     (i.delegates_focus, i.manual, i.clonable, i.serializable, i.declarative);
                 if let Some(to) = d.attach_shadow(c, info) {
@@ -398,7 +398,7 @@ pub fn remove(cx: &Cx, rt: &mut Runtime, node: NodeId, suppress: bool) -> Res<()
 
 /// "move" (`moveBefore`): cambia `node` de sitio en el mismo arbol sin quitarlo, asi que no
 /// pierde el foco ni su documento si es un marco, y sus scripts no vuelven a ejecutarse.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn move_before(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, child: Option<NodeId>) -> Res<()> {
     const INVALID: &str = "State-preserving atomic move cannot be performed on nodes participating in an invalid hierarchy.";
     let checked = {
@@ -498,7 +498,7 @@ pub fn replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: NodeId, parent: N
 }
 
 /// "replace all" (textContent, innerHTML, replaceChildren).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn replace_all(cx: &Cx, rt: &mut Runtime, node: Option<NodeId>, parent: NodeId) -> Res<()> {
     if let Some(n) = node {
         adopt(cx, rt, n, parent)?;
@@ -532,9 +532,17 @@ pub(crate) fn pre_remove(cx: &Cx, rt: &mut Runtime, child: NodeId, parent: NodeI
 // ---- atributos ----
 
 /// Cambia (o crea) un atributo con aviso al `Host`, a los observadores y a las reacciones.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn set_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<rsm_dom::Atom>, prefix: Option<rsm_dom::Atom>, local: &str, value: &str) -> Res<()> {
-    let local_atom = rsm_dom::Atom::new(local);
+#[doc(hidden)] // interno de sillar-webapi
+pub fn set_attribute(
+    cx: &Cx,
+    rt: &mut Runtime,
+    el: NodeId,
+    ns: Option<sillar_dom::Atom>,
+    prefix: Option<sillar_dom::Atom>,
+    local: &str,
+    value: &str,
+) -> Res<()> {
+    let local_atom = sillar_dom::Atom::new(local);
     // El valor anterior sale del atributo sin copiarlo; los avisos solo necesitan ese.
     let old = {
         let mut d = cx.doc_mut();
@@ -551,9 +559,9 @@ pub fn set_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<rsm_dom::
 }
 
 /// Quita un atributo. Devuelve su valor anterior.
-#[doc(hidden)] // interno de rsm-webapi
-pub fn remove_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<rsm_dom::Atom>, local: &str) -> Res<Option<String>> {
-    let local_atom = rsm_dom::Atom::new(local);
+#[doc(hidden)] // interno de sillar-webapi
+pub fn remove_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<sillar_dom::Atom>, local: &str) -> Res<Option<String>> {
+    let local_atom = sillar_dom::Atom::new(local);
     let old = {
         let d = cx.doc();
         let Some(e) = d.element(el) else { return Ok(None) };
@@ -574,7 +582,7 @@ pub fn remove_attribute(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<rsm_do
     Ok(Some(old))
 }
 
-fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<rsm_dom::Atom>, old: Option<&str>) -> Res<()> {
+fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Option<sillar_dom::Atom>, old: Option<&str>) -> Res<()> {
     if ns.is_none() {
         // Lo primero: lo que rige un marco no cambia con su atributo.
         crate::blank::frame_attribute_changed(cx, el, local, old);
@@ -599,7 +607,7 @@ fn attribute_changed(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str, ns: Opt
 }
 
 /// Valor de un atributo sin espacio de nombres (por nombre local).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn get_attr(doc: &Document, el: NodeId, name: &str) -> Option<String> {
     doc.attr(el, name).map(str::to_string)
 }
@@ -610,7 +618,7 @@ pub fn has_attr(doc: &Document, el: NodeId, name: &str) -> bool {
 // ---- texto ----
 
 /// Cambia el dato de un nodo de caracteres ("replace data").
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn replace_data(cx: &Cx, rt: &mut Runtime, node: NodeId, offset: u32, count: u32, data: &str) -> Res<()> {
     let old = {
         let d = cx.doc();
@@ -642,7 +650,7 @@ pub fn replace_data(cx: &Cx, rt: &mut Runtime, node: NodeId, offset: u32, count:
     Ok(())
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_char_data(cx: &Cx, node: NodeId, new: String) {
     let mut d = cx.doc_mut();
     match d.data_mut(node) {
@@ -652,7 +660,7 @@ pub fn set_char_data(cx: &Cx, node: NodeId, new: String) {
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn char_data(doc: &Document, n: NodeId) -> Option<String> {
     match doc.get(n).map(|x| &x.data) {
         Some(NodeData::Text(t) | NodeData::Comment(t)) => Some(t.clone()),
@@ -663,7 +671,7 @@ pub fn char_data(doc: &Document, n: NodeId) -> Option<String> {
 
 /// `textContent` (setter) y equivalentes: reemplaza los hijos por un texto.
 /// Quita todos los hijos del documento (los pasos de `document.open()`).
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn clear_document(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let root = cx.doc().root();
     replace_all(cx, rt, None, root)
@@ -694,7 +702,7 @@ pub fn child_text(doc: &Document, n: NodeId) -> String {
 
 /// "clone a node". `into_doc` es el documento propietario del clon (solo
 /// cambia algo para los nodos documento).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn clone_node(cx: &Cx, rt: &mut Runtime, node: NodeId, deep: bool) -> Res<NodeId> {
     // El clon de algo del contenido de un `<template>` es del documento inerte de la plantilla,
     // que no tiene definiciones de elementos personalizados: no se mejora hasta conectarlo.
@@ -818,7 +826,7 @@ pub(crate) fn strip_template(mut data: NodeData) -> NodeData {
 }
 
 /// Crea un elemento HTML (o del espacio de nombres dado) separado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn create_element(cx: &Cx, rt: &mut Runtime, ns: Namespace, name: &str) -> Res<NodeId> {
     check_capacity(cx, rt, 2)?;
     let mut d = cx.doc_mut();

@@ -6,8 +6,8 @@ use crate::domcore::{self};
 use crate::element::{arg_text, attr_lookup_name, find_attr, this_element};
 use crate::exc::dom_err;
 use crate::obj::{AttrData, ObjData};
-use rsm_dom::{Atom, Document, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Atom, Document, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 // ---- Attr ----
@@ -24,7 +24,7 @@ fn with_attr<R>(cx: &Cx, a: u64, f: impl FnOnce(&AttrData) -> R) -> Option<R> {
     }
 }
 /// Elemento, espacio de nombres y nombre local de un `Attr` que sigue puesto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn attr_place(cx: &Cx, a: u64) -> Option<(NodeId, Option<Atom>, Atom)> {
     let owner = attr_owner(cx, a)?;
     with_attr(cx, a, |x| (owner, x.namespace, x.local))
@@ -97,7 +97,7 @@ fn cache_key(ns: Option<Atom>, local: Atom) -> String {
     }
 }
 /// Objeto `Attr` (siempre el mismo) de un atributo del elemento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn attr_object(cx: &Cx, rt: &mut Runtime, el: NodeId, ns: Option<Atom>, prefix: Option<Atom>, local: Atom) -> HostResult {
     let w = cx.wrap(rt, el)?;
     let cache = cx.slot_obj(rt, w, "attrs")?;
@@ -283,7 +283,7 @@ fn map_named(cx: &Cx, rt: &mut Runtime, n: NodeId, name: &str) -> HostResult {
 // ---- DOMTokenList ----
 
 /// `DOMTokenList` de un atributo, cacheada en una ranura del elemento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn token_list(cx: &Cx, rt: &mut Runtime, n: NodeId, attr: &'static str, key: &str) -> HostResult {
     let w = cx.wrap(rt, n)?;
     let v = cx.slot_get(rt, w, key)?;
@@ -564,7 +564,7 @@ fn dataset_el(cx: &Cx, data: u64) -> Option<NodeId> {
         _ => None,
     }
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dataset_get(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     if let Some(v) = cx.kept(rt, call.this, Kept::Dataset)? {
@@ -797,12 +797,12 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 }
 
 /// Iteradores de `DOMTokenList` y `NamedNodeMap`.
-pub(crate) fn install(rt: &mut Runtime) -> Result<(), rsm_js::JsError> {
+pub(crate) fn install(rt: &mut Runtime) -> Result<(), sillar_js::JsError> {
     rt.eval_internal(
         "(() => { const A = Array.prototype, d = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: typeof k === 'string' });\
          const p = DOMTokenList.prototype; d(p, 'forEach', A.forEach); d(p, 'entries', A.entries); d(p, 'keys', A.keys); d(p, 'values', A.values); d(p, Symbol.iterator, A.values);\
          d(NamedNodeMap.prototype, Symbol.iterator, A.values); })()",
-        "rsm:atributos",
+        "sillar:atributos",
     )?;
     Ok(())
 }

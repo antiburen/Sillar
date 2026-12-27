@@ -15,8 +15,8 @@ use crate::csp::WorkerSlot;
 use crate::delivery::Credit;
 use crate::host::{DocContext, NetContext, PageOptions, Processes, SiteKey};
 use crate::service_workers::blocked;
-use rsm_protocol::{Bytes, Credentials, Destination, DocumentId, PageId, RequestMode, ToBrowser, ToRenderer};
-use rsm_url::{Origin, Site, Url};
+use sillar_protocol::{Bytes, Credentials, Destination, DocumentId, PageId, RequestMode, ToBrowser, ToRenderer};
+use sillar_url::{Origin, Site, Url};
 
 /// Vivos a la vez por particion y origen, y en total: cada uno es un hilo del motor.
 const MAX_PER_ORIGIN: usize = 16;
@@ -86,7 +86,7 @@ impl SharedWorkers {
     /// mientras no llegan, una que lo niega todo. `None`: no es de un `SharedWorker`.
     pub(crate) fn policies(&self, page: PageId) -> Option<Vec<String>> {
         let w = self.workers.iter().find(|w| w.page == page)?;
-        Some(w.csp.policies().unwrap_or_else(|| vec![rsm_webapi::CSP_DENY_ALL.to_string()]))
+        Some(w.csp.policies().unwrap_or_else(|| vec![sillar_webapi::CSP_DENY_ALL.to_string()]))
     }
 
     /// Las listas CSP de una peticion de la pagina oculta `page` y, si es la de su script, donde
@@ -216,7 +216,7 @@ impl Processes {
                 let origin = if url.scheme() == "data" { Origin::new_opaque() } else { ctx.origin.clone() };
                 let hidden = DocContext {
                     url: if local { own } else { url },
-                    policy: rsm_net::permissions_policy::Policy::top(&rsm_net::Headers::new(), &origin),
+                    policy: sillar_net::permissions_policy::Policy::top(&sillar_net::Headers::new(), &origin),
                     origin,
                     top_site: ctx.top_site.clone(),
                     top_origin: ctx.top_origin.clone(),

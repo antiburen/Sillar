@@ -1,17 +1,17 @@
 //! Claves de acceso (WebAuthn): que autenticador se usa y a que ventana se le deja abrir el
-//! dialogo de Windows. Las demas comprobaciones son del broker (`rsm_host::host::passkeys`).
+//! dialogo de Windows. Las demas comprobaciones son del broker (`sillar_host::host::passkeys`).
 
 use super::App;
 use super::tab::View;
-use rsm_protocol::PageId;
-use rsm_sys::webauthn::Authenticator;
+use sillar_protocol::PageId;
+use sillar_sys::webauthn::Authenticator;
 use std::sync::Arc;
 
 /// El autenticador de Windows. En modo de prueba nunca, que abriria dialogos del sistema: con
 /// `pruebas`, uno de mentira; sin ella, ninguno.
 pub(super) fn provider(test: bool) -> Option<Arc<dyn Authenticator>> {
     if !test {
-        return rsm_sys::webauthn::system();
+        return sillar_sys::webauthn::system();
     }
     #[cfg(feature = "pruebas")]
     return Some(Arc::new(crate::host::passkeys::fake::Fake::default()));

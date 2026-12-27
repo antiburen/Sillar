@@ -1,16 +1,16 @@
 //! Lineas de tiempo de desplazamiento y de vista (scroll-animations-1): que caja sigue cada
 //! animacion de `animation-timeline` y donde esta dentro del tramo que ocupa en ella. El muestreo
-//! es de `rsm-anim` y la geometria de `rsm-layout`; aqui solo se unen.
+//! es de `sillar-anim` y la geometria de `sillar-layout`; aqui solo se unen.
 //!
 //! Interno del motor: se llama una vez por fotograma, con estilos y diseno al dia.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_anim::anim::{Animations, LinkSource, Measured, NamedRanges, Query, TimelinePosition, TimelineRange, TimelineRef, TimelineSample, TimelineState};
-use rsm_css::values::{AnimationTimeline, AutoLength, RangeBound, Scroller, TimelineAxis, TimelineName, ViewInset};
-use rsm_css::{ComputedStyle, NameScope, PseudoElement, StyleEngine, name_tree, tree_sees};
-use rsm_dom::{Document, NodeId};
-use rsm_layout::{Layout, ScrollMetrics, ViewSubject};
+use sillar_anim::anim::{Animations, LinkSource, Measured, NamedRanges, Query, TimelinePosition, TimelineRange, TimelineRef, TimelineSample, TimelineState};
+use sillar_css::values::{AnimationTimeline, AutoLength, RangeBound, Scroller, TimelineAxis, TimelineName, ViewInset};
+use sillar_css::{ComputedStyle, NameScope, PseudoElement, StyleEngine, name_tree, tree_sees};
+use sillar_dom::{Document, NodeId};
+use sillar_layout::{Layout, ScrollMetrics, ViewSubject};
 use std::rc::Rc;
 
 mod names;
@@ -182,7 +182,7 @@ impl Page<'_> {
 
     /// En modo quirks, `scrollingElement` es `body` y representa al desplazamiento del documento.
     fn scroller_of(&self, node: NodeId) -> NodeId {
-        let quirks = self.doc.quirks_mode == rsm_dom::QuirksMode::Quirks;
+        let quirks = self.doc.quirks_mode == sillar_dom::QuirksMode::Quirks;
         let body = quirks && self.doc.flat_parent(node) == Some(self.root) && self.doc.element(node).is_some_and(|e| e.is_html("body"));
         if body && !self.layout.is_scroll_container(node) { self.root } else { node }
     }

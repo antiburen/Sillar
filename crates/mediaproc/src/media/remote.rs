@@ -5,10 +5,10 @@
 //! de GPU, y vuelven numeros de fotograma con su tiempo. Los pixeles no pasan nunca por la CPU.
 //! Si el proceso de GPU falla, el reproductor sigue por software ([`super::player`]).
 
-use rsm_protocol::Bytes;
-use rsm_protocol::media::FromMedia;
-use rsm_sys::ipc::Channel;
-use rsm_sys::media::Packet;
+use sillar_protocol::Bytes;
+use sillar_protocol::media::FromMedia;
+use sillar_sys::ipc::Channel;
+use sillar_sys::media::Packet;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// Muestras enviadas cuyo fotograma aun no ha vuelto. Con menos margen que un bufer de imagenes,
 /// el decodificador se quedaria esperando entrada para siempre (el flujo no siempre dice cuanto
 /// reordena). El proceso de GPU guarda los fotogramas contando con este tope.
-const MAX_IN_FLIGHT: usize = rsm_protocol::gpu::MAX_VIDEO_IN_FLIGHT;
+const MAX_IN_FLIGHT: usize = sillar_protocol::gpu::MAX_VIDEO_IN_FLIGHT;
 // Abrir y vaciar esperan su respuesta sin plazo de reloj (con el equipo cargado, cualquier plazo
 // perdia videos sanos): el navegador garantiza que llega, o que llega [`Shared::lost`]. Contesta que
 // no si no hay proceso de GPU, avisa si el proceso muere o se cuelga (latido) y lo mata si deja
@@ -155,8 +155,8 @@ fn gives_up(fallback: bool, idle: Duration) -> bool {
 /// lo que se decodifica por software.
 fn has_software(codec: u8, width: u32, height: u32) -> bool {
     match codec {
-        rsm_protocol::gpu::VIDEO_CODEC_HEVC => false,
-        rsm_protocol::gpu::VIDEO_CODEC_VP9 => rsm_media::vp9::software_ok(width, height),
+        sillar_protocol::gpu::VIDEO_CODEC_HEVC => false,
+        sillar_protocol::gpu::VIDEO_CODEC_VP9 => sillar_media::vp9::software_ok(width, height),
         _ => true,
     }
 }
@@ -164,7 +164,7 @@ fn has_software(codec: u8, width: u32, height: u32) -> bool {
 /// Los codecs cuyo decodificador entrega en orden de decodificacion: hoy solo VP9 (H.264 y HEVC
 /// reordenan).
 fn in_order(codec: u8) -> bool {
-    codec == rsm_protocol::gpu::VIDEO_CODEC_VP9
+    codec == sillar_protocol::gpu::VIDEO_CODEC_VP9
 }
 
 /// Si hay que esperar a que vuelvan fotogramas antes de mandar otra muestra. `in_flight`: muestras
@@ -342,12 +342,12 @@ impl Remote {
         if data.is_empty() {
             return Ok(true);
         }
-        if data.len() > rsm_protocol::gpu::MAX_GPU_PACKET {
+        if data.len() > sillar_protocol::gpu::MAX_GPU_PACKET {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "muestra de video demasiado grande"));
         }
         // Un fotograma oculto suelto, o lo anterior al primer fotograma clave, no devuelve nada:
         // contarlo llenaria el cupo para siempre.
-        let returns_frame = !self.vp9 || rsm_media::vp9::header::returns_picture(&data, &mut self.need_key);
+        let returns_frame = !self.vp9 || sillar_media::vp9::header::returns_picture(&data, &mut self.need_key);
         if returns_frame {
             self.hidden = 0;
         } else if !self.need_key {
@@ -488,7 +488,7 @@ mod tests {
     /// nunca se espera, que no volveria nada.
     #[test]
     fn videos_in_order_hold_only_what_the_player_uses() {
-        use rsm_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
+        use sillar_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
         assert!(in_order(VIDEO_CODEC_VP9) && !in_order(VIDEO_CODEC_H264) && !in_order(VIDEO_CODEC_HEVC));
         let ahead = super::super::player::VIDEO_AHEAD;
         assert_eq!(IN_ORDER_HELD, ahead + 2);
@@ -621,7 +621,7 @@ mod tests {
         assert!(!gives_up(true, Duration::from_secs(1)));
         assert!(gives_up(true, STALL_TIMEOUT + Duration::from_millis(1)));
         assert!(!gives_up(false, Duration::from_secs(600)));
-        use rsm_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
+        use sillar_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
         assert!(has_software(VIDEO_CODEC_H264, 3840, 2160));
         assert!(!has_software(VIDEO_CODEC_HEVC, 640, 360));
         assert!(has_software(VIDEO_CODEC_VP9, 1920, 1080));

@@ -9,8 +9,8 @@
 use crate::frame_forms::MAX_DEPTH;
 use crate::host::Processes;
 use crate::{FrameShown, FrameSource};
-use rsm_protocol::{FrameId, HistoryView, PageId};
-use rsm_url::Url;
+use sillar_protocol::{FrameId, HistoryView, PageId};
+use sillar_url::Url;
 use std::sync::Arc;
 
 /// Marcos de una entrada que se pueden volver a poner.

@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::WindowOptions;
+use sillar_webapi::WindowOptions;
 
 fn opts() -> WindowOptions {
     WindowOptions { url: "https://example.test/".into(), ..Default::default() }

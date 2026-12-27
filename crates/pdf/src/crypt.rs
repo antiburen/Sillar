@@ -1,12 +1,12 @@
 //! Manejador de seguridad estandar (ISO 32000-2, 7.6.4): revisiones 2 a 6, RC4 de 40 a 128 bits,
-//! AES-128 (AESV2) y AES-256 (AESV3). Las primitivas son las de CNG en `rsm-sys` (NORMAS, regla 2):
+//! AES-128 (AESV2) y AES-256 (AESV3). Las primitivas son las de CNG en `sillar-sys` (NORMAS, regla 2):
 //! MD5, SHA-2, AES-CBC y RC4, este ultimo solo como herencia para PDF. Aqui solo se componen los
 //! algoritmos que define la norma. Los manejadores de clave publica no se soportan.
 
 use crate::Error;
 use crate::object::{Dict, Object, Ref};
-use rsm_sys::crypto::keys::{aes_cbc_decrypt, aes_cbc_raw, rc4_legacy_pdf};
-use rsm_sys::crypto::{HashAlg, hash};
+use sillar_sys::crypto::keys::{aes_cbc_decrypt, aes_cbc_raw, rc4_legacy_pdf};
+use sillar_sys::crypto::{HashAlg, hash};
 
 /// Relleno de las contrasenas (algoritmo 2, paso a).
 const PAD: [u8; 32] = [
@@ -32,12 +32,12 @@ pub struct Handler {
     encrypt_metadata: bool,
 }
 
-fn crypto_err(_: rsm_sys::crypto::CryptoError) -> Error {
+fn crypto_err(_: sillar_sys::crypto::CryptoError) -> Error {
     Error::Unsupported("primitiva criptografica del sistema")
 }
 
 fn md5(parts: &[&[u8]]) -> Result<Vec<u8>, Error> {
-    let mut h = rsm_sys::crypto::Hasher::new(HashAlg::Md5).map_err(crypto_err)?;
+    let mut h = sillar_sys::crypto::Hasher::new(HashAlg::Md5).map_err(crypto_err)?;
     for p in parts {
         h.update(p);
     }

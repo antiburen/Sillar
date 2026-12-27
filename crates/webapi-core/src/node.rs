@@ -6,12 +6,12 @@ use crate::cx::{Cx, Kept, Res, UNDEF, node_type};
 use crate::domcore::{self, char_data, is_document, utf16_len};
 use crate::exc::dom_err;
 use crate::obj::NodeListData;
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::rc::Rc;
 
 /// Nodo de `this`, o TypeError.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn this_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
     match cx.node_of(rt, call.this) {
         Some(n) if cx.doc().get(n).is_some() => Ok(n),
@@ -37,7 +37,7 @@ fn exists(d: &Document, n: NodeId) -> Option<()> {
     d.get(n).map(|_| ())
 }
 /// `v` es un nodo de otra ventana.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn is_foreign_node(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     crate::blank::owner_of(cx, rt, v).is_some_and(|(owner, _)| owner.node_of(rt, v).is_some())
 }
@@ -50,7 +50,7 @@ pub fn arg_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, what: &str
 }
 /// Nodo que se va a insertar: uno de otra ventana del mismo runtime se trae a esta, pero solo
 /// si `check` (las comprobaciones de la insercion, hechas sobre la copia) lo deja.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn arg_node_moving(
     cx: &Cx,
     rt: &mut Runtime,
@@ -253,7 +253,7 @@ fn text_content_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 
-fn rel(f: fn(&rsm_dom::Node) -> Option<NodeId>) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
+fn rel(f: fn(&sillar_dom::Node) -> Option<NodeId>) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| match this_or_attr(cx, rt, call, |d, n| d.get(n).map(f))? {
         This::Node(_, r) => cx.wrap_opt(rt, r),
         This::Attr(_) => Ok(Value::NULL),
@@ -470,7 +470,7 @@ pub(crate) fn precedes(d: &Document, a: NodeId, b: NodeId) -> bool {
     false
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn compare_position(d: &Document, this: NodeId, other: NodeId) -> u16 {
     if this == other {
         return 0;
@@ -592,8 +592,8 @@ fn lookup_ns(cx: &Cx, d: &Document, n: NodeId, prefix: Option<&str>) -> Option<S
     // `xml` y `xmlns` solo existen si hay un elemento desde el que buscar.
     if cur.is_some() {
         match prefix {
-            Some("xml") => return Some(rsm_dom::XML_NAMESPACE.into()),
-            Some("xmlns") => return Some(rsm_dom::XMLNS_NAMESPACE.into()),
+            Some("xml") => return Some(sillar_dom::XML_NAMESPACE.into()),
+            Some("xmlns") => return Some(sillar_dom::XMLNS_NAMESPACE.into()),
             _ => {}
         }
     }
@@ -605,7 +605,7 @@ fn lookup_ns(cx: &Cx, d: &Document, n: NodeId, prefix: Option<&str>) -> Option<S
         }
         if let Some(el) = d.element(e) {
             for a in &el.attributes {
-                let is_xmlns = a.namespace.is_some_and(|x| x == *rsm_dom::XMLNS_NAMESPACE);
+                let is_xmlns = a.namespace.is_some_and(|x| x == *sillar_dom::XMLNS_NAMESPACE);
                 if !is_xmlns {
                     continue;
                 }
@@ -742,7 +742,7 @@ fn replace_children(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 /// El argumento `i`, ya compilado como lista de selectores, y si mira la validez (`:valid`,
 /// `:user-invalid`...; con un escape en el nombre no se sabe, y se da por que si). Las cadenas
 /// cortas, lo habitual, se buscan en el cache sin copiarlas a una `String`.
-pub(crate) fn selector_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<(Rc<rsm_css::SelectorList>, bool)> {
+pub(crate) fn selector_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<(Rc<sillar_css::SelectorList>, bool)> {
     let asks = |s: &str| s.contains('\\') || s.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"valid"));
     let mut buf = [0u8; 128];
     match rt.short_ascii(call.arg(i), &mut buf) {
@@ -754,7 +754,7 @@ pub(crate) fn selector_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize)
     }
 }
 
-pub(crate) fn parse_selectors(cx: &Cx, rt: &mut Runtime, text: &str) -> Res<Rc<rsm_css::SelectorList>> {
+pub(crate) fn parse_selectors(cx: &Cx, rt: &mut Runtime, text: &str) -> Res<Rc<sillar_css::SelectorList>> {
     if text.len() > crate::limits::MAX_SELECTOR_BYTES {
         return Err(dom_err(cx, rt, "SyntaxError", "Selector too long."));
     }
@@ -762,7 +762,7 @@ pub(crate) fn parse_selectors(cx: &Cx, rt: &mut Runtime, text: &str) -> Res<Rc<r
     let parsed = match cached {
         Some(p) => p,
         None => {
-            let p = rsm_css::parse_selector_list(text).map(Rc::new);
+            let p = sillar_css::parse_selector_list(text).map(Rc::new);
             if text.len() <= crate::limits::MAX_CACHED_SELECTOR_BYTES {
                 let mut c = cx.ex.selectors.borrow_mut();
                 if c.len() >= crate::limits::MAX_CACHED_SELECTORS {
@@ -786,7 +786,7 @@ fn query_selector(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let r = {
         let d = cx.doc();
         let st = crate::state::StateView::new(cx, validity);
-        rsm_css::query_selector(&d, &st, n, &list)
+        sillar_css::query_selector(&d, &st, n, &list)
     };
     cx.wrap_opt(rt, r)
 }
@@ -797,7 +797,7 @@ fn query_selector_all(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult 
     let r = {
         let d = cx.doc();
         let st = crate::state::StateView::new(cx, validity);
-        rsm_css::query_selector_all(&d, &st, n, &list)
+        sillar_css::query_selector_all(&d, &st, n, &list)
     };
     crate::collections::static_list_pinned(cx, rt, &r, Some(n))
 }
@@ -988,7 +988,7 @@ fn replace_data(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 // ---- Text ----
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn split_text(cx: &Cx, rt: &mut Runtime, n: NodeId, offset: u32) -> Res<NodeId> {
     let s = char_data(&cx.doc(), n).unwrap_or_default();
     let len = utf16_len(&s);

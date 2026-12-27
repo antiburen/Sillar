@@ -6,7 +6,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::codecs::{CodecEvent, CodecFail, CodecOp, Picture};
+use sillar_webapi::codecs::{CodecEvent, CodecFail, CodecOp, Picture};
 use std::collections::{HashMap, VecDeque};
 
 const HELPERS: &str = "
@@ -140,7 +140,7 @@ fn page() -> Test {
     let mut t = Test::scripted();
     t.services.borrow_mut().video = true;
     t.load("<!DOCTYPE html>");
-    t.page.set_media_formats(rsm_media::mime::Formats::new(vec![rsm_media::mime::codec::H264.to_string()]));
+    t.page.set_media_formats(sillar_media::mime::Formats::new(vec![sillar_media::mime::codec::H264.to_string()]));
     t.js(HELPERS);
     t
 }

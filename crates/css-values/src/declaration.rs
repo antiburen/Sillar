@@ -281,7 +281,7 @@ fn tokens_are_sane(p: &Parser) -> bool {
 }
 
 /// Interpreta una declaracion y anade sus longhands a `out`. `false` si no es valida.
-#[doc(hidden)] // interno de rsm-css
+#[doc(hidden)] // interno de sillar-css
 pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) -> bool {
     let Some(id) = PropertyId::parse(name) else { return false };
     let (keep, important) = split_important(value);
@@ -432,7 +432,7 @@ impl DeclarationBlock {
     }
 
     /// Elimina repeticiones: gana la ultima, salvo que una anterior sea `!important` y ella no.
-    #[doc(hidden)] // interno de rsm-css
+    #[doc(hidden)] // interno de sillar-css
     pub fn from_declarations(decls: Vec<Declaration>) -> Self {
         let mut index: HashMap<DeclId, usize> = HashMap::with_capacity(decls.len());
         let mut slots: Vec<Option<Declaration>> = Vec::with_capacity(decls.len());
@@ -748,7 +748,7 @@ fn rivals(a: &DeclId, b: &DeclId) -> bool {
 }
 
 /// Lee solo declaraciones, saltando cualquier otra cosa hasta el siguiente `;`.
-// Interno de rsm-css: lo usa el analizador de hojas.
+// Interno de sillar-css: lo usa el analizador de hojas.
 #[doc(hidden)]
 pub fn parse_declarations_only(p: &mut Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) {
     for (name, value) in descriptors(p) {
@@ -757,7 +757,7 @@ pub fn parse_declarations_only(p: &mut Parser, opts: &ParseOptions, out: &mut Ve
 }
 
 /// Pares `nombre: valor` de un bloque, sin interpretar el valor.
-// Interno de rsm-css: lo usa el analizador de hojas.
+// Interno de sillar-css: lo usa el analizador de hojas.
 #[doc(hidden)]
 pub fn descriptors<'t>(p: &mut Parser<'t>) -> Vec<(&'t str, Parser<'t>)> {
     let mut out = Vec::new();

@@ -21,29 +21,29 @@
 * | sin dispositivo de audio | GitHub Actions: sin salida de audio
 
 # Vectores y corpus externos: `cargo x probar` quita sus variables y se miden con `cargo x suites`.
-* | sin RSM_VP9_VECTORES | en todas partes bajo `cargo x probar`
-* | sin RSM_PDFJS_DIR | en todas partes bajo `cargo x probar`
-* | sin RSM_AV1_VECTORES | en todas partes bajo `cargo x probar`
-* | sin RSM_ZSTD_VECTORES | en todas partes bajo `cargo x probar`
-* | sin RSM_AAC_ | en todas partes bajo `cargo x probar`
-* | sin RSM_OPUS_VECTORES | en todas partes bajo `cargo x probar`
-* | sin RSM_WYCHEPROOF_DIR | en todas partes bajo `cargo x probar`
-* | sin RSM_HTML5LIB_DIR | en todas partes bajo `cargo x probar`
-* | sin RSM_AVIF_IMAGENES | en todas partes bajo `cargo x probar`
-* | sin RSM_ENCODING_INDICES_DIR | en todas partes bajo `cargo x probar`
-* | sin RSM_WPT_ | en todas partes bajo `cargo x probar`
-* | sin RSM_UCD_DIR | en todas partes bajo `cargo x probar`
-* | sin RSM_WEBM_MUESTRAS | en todas partes bajo `cargo x probar`
-* | sin RSM_VP8_VECTORES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_VP9_VECTORES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_PDFJS_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_AV1_VECTORES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_ZSTD_VECTORES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_AAC_ | en todas partes bajo `cargo x probar`
+* | sin SILLAR_OPUS_VECTORES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_WYCHEPROOF_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_HTML5LIB_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_AVIF_IMAGENES | en todas partes bajo `cargo x probar`
+* | sin SILLAR_ENCODING_INDICES_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_WPT_ | en todas partes bajo `cargo x probar`
+* | sin SILLAR_UCD_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_WEBM_MUESTRAS | en todas partes bajo `cargo x probar`
+* | sin SILLAR_VP8_VECTORES | en todas partes bajo `cargo x probar`
 * | sin WEBGL_CTS_ | sin la variable: datos de fuera del repositorio
 * | sin WEBGL_THREE_ | sin la variable: datos de fuera del repositorio
-* | falta GraphemeBreakTest.txt | sin RSM_UCD_DIR: la base de datos de Unicode no esta en el repositorio
-* | falta WordBreakTest.txt | sin RSM_UCD_DIR
-* | falta LineBreakTest.txt | sin RSM_UCD_DIR
-* | falta BidiCharacterTest | sin RSM_UCD_DIR
+* | falta GraphemeBreakTest.txt | sin SILLAR_UCD_DIR: la base de datos de Unicode no esta en el repositorio
+* | falta WordBreakTest.txt | sin SILLAR_UCD_DIR
+* | falta LineBreakTest.txt | sin SILLAR_UCD_DIR
+* | falta BidiCharacterTest | sin SILLAR_UCD_DIR
 
 # Pasada larga del diferencial entre el camino rapido de fragmentos y el parser completo (#[ignore],
-# minutos): a mano con `cargo test -p rsm-html --release --lib matches_the_full_parser_long -- --ignored`
+# minutos): a mano con `cargo test -p sillar-html --release --lib matches_the_full_parser_long -- --ignored`
 # al tocar crates/html/src/fast.rs.
 matches_the_full_parser_long | pasada larga | a mano, al tocar el camino rapido
 

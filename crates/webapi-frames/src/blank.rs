@@ -25,19 +25,19 @@
 //! carga sus imagenes, no descarga fuentes ni medios. Los nodos que pasan de una
 //! ventana a otra: ver `transplant.rs`.
 
-use rsm_dom::{Document, NodeData, NodeId};
-use rsm_js::{RealmId, Runtime, Value};
-use rsm_webapi_core::blank::{
+use sillar_dom::{Document, NodeData, NodeId};
+use sillar_js::{RealmId, Runtime, Value};
+use sillar_webapi_core::blank::{
     BLANK_CONTEXT, Child, adopt, children, close, forward, forward_files, forward_socket, forwarded_socket, frame_sandbox, in_realm, is_blank_frame,
     is_retired, kid, kid_nodes, open_channel, renew_sandbox, root, unforward, up,
 };
-use rsm_webapi_core::cx::{Cx, DocSlot, Res};
-use rsm_webapi_core::global::Install;
-use rsm_webapi_host::canvas_api::CanvasBackend;
-use rsm_webapi_host::csp::Policy;
-use rsm_webapi_host::fsaccess::FsCall;
-use rsm_webapi_host::gl_backend::WebGlBackend;
-use rsm_webapi_host::host::{
+use sillar_webapi_core::cx::{Cx, DocSlot, Res};
+use sillar_webapi_core::global::Install;
+use sillar_webapi_host::canvas_api::CanvasBackend;
+use sillar_webapi_host::csp::Policy;
+use sillar_webapi_host::fsaccess::FsCall;
+use sillar_webapi_host::gl_backend::WebGlBackend;
+use sillar_webapi_host::host::{
     BlankNavigation, BlankSandbox, BlockingResponse, BoxSizes, Computed, ConsoleLevel, ControlState, CoordOp, Destination, DigestAlgorithm, FetchRequest,
     FrameStep, FrameView, HistoryCommand, Host, ImageState, Intersection, NavigationRequest, OffsetBox, Rect, RequestId, RootMargin, ScreenInfo,
     ScrollBehavior, ScrollMetrics, SheetInfo, SheetRules, StorageError, StorageKind, Viewport, WindowOp, WindowRef, WsData, WsId, WsOpen,
@@ -56,13 +56,13 @@ const MAX_DEPTH: u8 = 12;
 /// El marco `n` muestra un documento de fuera: escribio desde el, o lo dice el arbol.
 fn gone(cx: &Cx, n: NodeId) -> bool {
     let page = cx.page.borrow();
-    page.frame.replaced.contains(&n) || page.frame.tree.as_ref().is_some_and(|t| t.elsewhere.contains(&rsm_webapi_core::frames::frame_key(n)))
+    page.frame.replaced.contains(&n) || page.frame.tree.as_ref().is_some_and(|t| t.elsewhere.contains(&sillar_webapi_core::frames::frame_key(n)))
 }
 
 /// El elemento es un marco conectado que muestra su documento inicial, del mismo origen.
 pub(crate) fn shows_blank(cx: &Cx, n: NodeId) -> bool {
     let d = cx.doc();
-    let Some(e) = d.element(n).filter(|e| rsm_webapi_core::frames::hosts_frame(e)) else { return false };
+    let Some(e) = d.element(n).filter(|e| sillar_webapi_core::frames::hosts_frame(e)) else { return false };
     if !d.is_connected(n) || gone(cx, n) {
         return false;
     }
@@ -85,7 +85,7 @@ pub(crate) fn shows_blank(cx: &Cx, n: NodeId) -> bool {
 /// sea): hasta entonces muestra el inicial, con el origen de quien lo creo, como en los
 /// navegadores. Al llegar el suyo, `loaded` y `moved` lo retiran, y la ventana pasa a verse como
 /// ese documento deje.
-fn pending(cx: &Cx, d: &rsm_dom::Document, n: NodeId) -> bool {
+fn pending(cx: &Cx, d: &sillar_dom::Document, n: NodeId) -> bool {
     let Some(e) = d.element(n) else { return false };
     if cx.dead.get() || is_blank_frame(cx) || cx.page.borrow().frame.loaded.contains(&n) {
         return false;
@@ -106,12 +106,12 @@ fn pending(cx: &Cx, d: &rsm_dom::Document, n: NodeId) -> bool {
 /// por el navegador al marco.
 fn mark_forward(cx: &Cx, n: NodeId, c: &Child) {
     let waiting = pending(cx, &cx.doc(), n);
-    c.cx.page.borrow_mut().frame.forward = waiting.then(|| rsm_webapi_core::frames::frame_key(n));
+    c.cx.page.borrow_mut().frame.forward = waiting.then(|| sillar_webapi_core::frames::frame_key(n));
 }
 
 /// Ventana en blanco del marco `n`, creada si hace falta. `None` si el marco no muestra su
 /// documento inicial o no se puede crear (limites).
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
     if !shows_blank(cx, n) {
         close(cx, rt, n);
@@ -121,17 +121,17 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         mark_forward(cx, n, &c);
         return Ok(Some(c));
     }
-    if rsm_webapi_core::blank::family(cx).len() > MAX_BLANK || cx.page.borrow().frame.depth >= MAX_DEPTH || cx.realm.get().is_none() {
+    if sillar_webapi_core::blank::family(cx).len() > MAX_BLANK || cx.page.borrow().frame.depth >= MAX_DEPTH || cx.realm.get().is_none() {
         return Ok(None);
     }
     let (made, taken) = crate::identity::blank_realm(cx, rt, n);
     let Some(realm) = made else { return Ok(None) };
-    let base = rsm_webapi_core::page::base_url(cx);
+    let base = sillar_webapi_core::page::base_url(cx);
     let (o, origin) = {
         let p = cx.page.borrow();
         let name =
-            rsm_webapi_core::blank::context_name(cx, n).unwrap_or_else(|| cx.doc().element(n).and_then(|e| e.attr("name")).unwrap_or_default().to_string());
-        let o = rsm_webapi_core::global::WindowOptions {
+            sillar_webapi_core::blank::context_name(cx, n).unwrap_or_else(|| cx.doc().element(n).and_then(|e| e.attr("name")).unwrap_or_default().to_string());
+        let o = sillar_webapi_core::global::WindowOptions {
             url: "about:blank".into(),
             referrer: p.url.as_str().to_string(),
             languages: p.languages.clone(),
@@ -151,7 +151,7 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         };
         (o, p.origin())
     };
-    let doc = DocSlot::Owned(Box::new(rsm_html::parse_document("", rsm_html::ParserOptions { scripting: true, ..Default::default() })));
+    let doc = DocSlot::Owned(Box::new(sillar_html::parse_document("", sillar_html::ParserOptions { scripting: true, ..Default::default() })));
     let me: Rc<RefCell<Weak<Cx>>> = Rc::default();
     let document = NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed);
     let attribute = frame_sandbox(cx, n);
@@ -164,8 +164,8 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         owner = p;
     }
     let made = in_realm(rt, realm, |rt| -> Result<Rc<Cx>, String> {
-        let c = rsm_webapi_core::global::install(rt, host, &o, doc, false, Install::Blank(terminate))?;
-        rsm_webapi_core::modules::install(&owner, rt);
+        let c = sillar_webapi_core::global::install(rt, host, &o, doc, false, Install::Blank(terminate))?;
+        sillar_webapi_core::modules::install(&owner, rt);
         Ok(c)
     });
     let c = match made {
@@ -191,11 +191,11 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
         // Aislado sin `allow-scripts`: en el no corre nada, tampoco lo que le escriban o inserten
         // desde fuera. Queda asi aunque despues cambie el atributo.
         if attribute.is_some_and(|s| !s.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case("allow-scripts"))) {
-            p.scripts.policies.extend(rsm_webapi_core::CspPolicy::parse_list("script-src 'none'"));
+            p.scripts.policies.extend(sillar_webapi_core::CspPolicy::parse_list("script-src 'none'"));
         }
     }
     // Lo mismo que en una ventana cargada, ya con su origen puesto.
-    if let Err(e) = in_realm(rt, realm, |rt| (rsm_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
+    if let Err(e) = in_realm(rt, realm, |rt| (sillar_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
         cx.console(ConsoleLevel::Warn, &format!("The initial document of a frame could not be set up: {e}"));
     }
     // Las ventanas de quien lo contiene se miran al abrir. Como las demas banderas, quedan las de
@@ -203,8 +203,8 @@ pub fn child(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Child>> {
     if !sandbox.popups {
         crate::windows::block_popups(&c);
     }
-    rsm_webapi_core::blank::set_sandbox(&c, sandbox);
-    rsm_webapi_core::extras::born_loaded(&c);
+    sillar_webapi_core::blank::set_sandbox(&c, sandbox);
+    sillar_webapi_core::extras::born_loaded(&c);
     *me.borrow_mut() = c.me.borrow().clone();
     if !taken {
         crate::identity::keep(cx, rt, n, realm);
@@ -244,7 +244,7 @@ fn renders_nothing(d: &Document) -> bool {
 
 /// Antes de pintar la pagina: cada documento en blanco pone al dia lo que se ve de el, los de
 /// dentro primero.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn prepare_paint(cx: &Cx) {
     for k in children(cx) {
         prepare_paint(&k.cx);
@@ -257,7 +257,7 @@ pub fn prepare_paint(cx: &Cx) {
 
 /// El marco `n` termino de cargar (`again`: no es la primera vez): si ya no muestra su documento
 /// inicial, o el que carga se rige por otro `sandbox`, la ventana en blanco se retira.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn loaded(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool) {
     // Uno en blanco que pidio otra direccion y carga otra vez es que se fue: si lo que hay no es
     // un documento del agente, es de fuera.
@@ -284,7 +284,7 @@ pub(crate) fn replaced(cx: &Cx, rt: &mut Runtime, n: NodeId) {
 /// Los marcos de esas claves dejaron de mostrar algo del agente, o dejaron de mostrar algo de fuera
 /// (lo dice el arbol del navegador, hayan escrito o terminado de cargar o no): sus ventanas pasan a
 /// ser lo que ahora se ve.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn moved(cx: &Cx, rt: &mut Runtime, keys: &[u32]) {
     for &k in keys {
         let Some(n) = cx.doc().node_at(k as usize) else { continue };
@@ -296,7 +296,7 @@ pub fn moved(cx: &Cx, rt: &mut Runtime, keys: &[u32]) {
 }
 
 /// Retira las ventanas de marcos que ya no muestran su documento inicial.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn prune(cx: &Cx, rt: &mut Runtime) {
     crate::javascript::forget_disconnected(cx);
     for n in kid_nodes(cx) {
@@ -323,13 +323,13 @@ pub(crate) fn top(cx: &Cx, rt: &mut Runtime) -> Option<Res<Value>> {
 }
 
 /// `iframe.contentDocument`.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn content_document(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Value> {
     // El documento del agente que ya cargo en el marco.
-    let key = rsm_webapi_core::frames::frame_key(n);
+    let key = sillar_webapi_core::frames::frame_key(n);
     if cx.doc().is_connected(n)
-        && let Some(page) = crate::frames::member_page(cx, &rsm_webapi_host::host::WindowRef::Child(key))
-        && let Some(m) = rsm_webapi_core::agent::member(cx, page)
+        && let Some(page) = crate::frames::member_page(cx, &sillar_webapi_host::host::WindowRef::Child(key))
+        && let Some(m) = sillar_webapi_core::agent::member(cx, page)
     {
         let root = m.cx.doc().root();
         return in_realm(rt, m.realm, |rt| m.cx.wrap(rt, root));
@@ -448,7 +448,7 @@ impl BlankHost {
 
     fn want(&mut self, node: NodeId, forced: bool) {
         let Some(cx) = self.me.borrow().upgrade().filter(|cx| !is_retired(cx)) else { return };
-        rsm_webapi_core::blank::want_resource(&cx, node, forced);
+        sillar_webapi_core::blank::want_resource(&cx, node, forced);
         self.with((), |h| h.blank_changed());
     }
 
@@ -557,7 +557,7 @@ impl Host for BlankHost {
         self.with(false, |h| h.webgl2_enabled())
     }
     /// La interfaz esta, como en la ventana; lo que se pida con ella se contesta aqui (ver
-    /// `rsm-webapi-sw`).
+    /// `sillar-webapi-sw`).
     fn service_workers(&mut self) -> bool {
         self.with(false, |h| h.service_workers())
     }
@@ -665,7 +665,7 @@ impl Host for BlankHost {
             let link = source.filter(|e| e.is_html("a") || e.is_html("area"));
             (source.and_then(|e| e.attr("rel")).unwrap_or_default().to_string(), link.and_then(|e| e.attr("referrerpolicy")).map(str::to_string))
         };
-        let sandbox = rsm_webapi_core::blank::sandbox(&me);
+        let sandbox = sillar_webapi_core::blank::sandbox(&me);
         let outside = ["http:", "https:", "data:"].iter().any(|s| request.url.starts_with(s));
         if outside
             && request.target == "_self"
@@ -743,7 +743,7 @@ impl Host for BlankHost {
         self.want(node, forced);
     }
     fn image_state(&mut self, _doc: &Document, node: NodeId) -> ImageState {
-        self.me.borrow().upgrade().and_then(|cx| rsm_webapi_core::blank::resource(&cx, node)).unwrap_or_default()
+        self.me.borrow().upgrade().and_then(|cx| sillar_webapi_core::blank::resource(&cx, node)).unwrap_or_default()
     }
     fn blank_changed(&mut self) {
         self.with((), |h| h.blank_changed());
@@ -854,7 +854,7 @@ impl Host for BlankHost {
     fn video_codecs(&mut self) -> bool {
         self.with(false, |h| h.video_codecs())
     }
-    fn device_allowed(&mut self, what: rsm_webapi_host::devices::Policy) -> bool {
+    fn device_allowed(&mut self, what: sillar_webapi_host::devices::Policy) -> bool {
         self.with(false, |h| h.device_allowed(what))
     }
     // Los selectores y los archivos del origen, como en la pagina.

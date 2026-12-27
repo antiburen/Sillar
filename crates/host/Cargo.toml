@@ -1,5 +1,5 @@
 [package]
-name = "rsm-host"
+name = "sillar-host"
 description = "Broker del navegador: orquestacion de procesos, intermediario de red, marcos e IndexedDB"
 version.workspace = true
 edition.workspace = true
@@ -7,42 +7,42 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-devices.workspace = true
-rsm-drag.workspace = true
-rsm-sys.workspace = true
-rsm-files.workspace = true
-rsm-fsaccess.workspace = true
-rsm-fswrite.workspace = true
-rsm-capture.workspace = true
-rsm-url.workspace = true
-rsm-encoding.workspace = true
-rsm-net.workspace = true
-rsm-protocol.workspace = true
-rsm-media.workspace = true
-rsm-idb.workspace = true
-rsm-opfs.workspace = true
-rsm-sw.workspace = true
-rsm-coord.workspace = true
-rsm-cache.workspace = true
-rsm-cache-wire.workspace = true
-rsm-parked.workspace = true
-rsm-gfx.workspace = true
-rsm-text.workspace = true
-rsm-webgl.workspace = true
-rsm-webapi.workspace = true
-rsm-strings.workspace = true
-rsm-codec.workspace = true
-rsm-profile.workspace = true
-rsm-host-base.workspace = true
-rsm-host-sw.workspace = true
-rsm-headerpolicy.workspace = true
-rsm-html.workspace = true
-rsm-gpuhost.workspace = true
-rsm-mediahost.workspace = true
+sillar-devices.workspace = true
+sillar-drag.workspace = true
+sillar-sys.workspace = true
+sillar-files.workspace = true
+sillar-fsaccess.workspace = true
+sillar-fswrite.workspace = true
+sillar-capture.workspace = true
+sillar-url.workspace = true
+sillar-encoding.workspace = true
+sillar-net.workspace = true
+sillar-protocol.workspace = true
+sillar-media.workspace = true
+sillar-idb.workspace = true
+sillar-opfs.workspace = true
+sillar-sw.workspace = true
+sillar-coord.workspace = true
+sillar-cache.workspace = true
+sillar-cache-wire.workspace = true
+sillar-parked.workspace = true
+sillar-gfx.workspace = true
+sillar-text.workspace = true
+sillar-webgl.workspace = true
+sillar-webapi.workspace = true
+sillar-strings.workspace = true
+sillar-codec.workspace = true
+sillar-profile.workspace = true
+sillar-host-base.workspace = true
+sillar-host-sw.workspace = true
+sillar-headerpolicy.workspace = true
+sillar-html.workspace = true
+sillar-gpuhost.workspace = true
+sillar-mediahost.workspace = true
 
 [features]
-# Ganchos de prueba (los activa `rsmium/pruebas` para sus pruebas de integracion); nunca en el binario.
-pruebas = ["rsm-net/pruebas", "rsm-gpuhost/pruebas", "rsm-devices/pruebas", "rsm-capture/pruebas"]
+# Ganchos de prueba (los activa `sillar/pruebas` para sus pruebas de integracion); nunca en el binario.
+pruebas = ["sillar-net/pruebas", "sillar-gpuhost/pruebas", "sillar-devices/pruebas", "sillar-capture/pruebas"]
 
 [lints]
 workspace = true

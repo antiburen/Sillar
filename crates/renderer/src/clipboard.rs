@@ -1,8 +1,8 @@
 //! El portapapeles entre el motor y los mensajes del navegador: los pixeles de una imagen viajan
 //! en trozos antes del mensaje que la describe.
 
-use rsm_engine::host::{Clipboard, ClipboardImage, ClipboardOutcome};
-use rsm_protocol::{Bytes, ClipboardData, ClipboardStatus, DocumentId, PageId, ToBrowser, limits};
+use sillar_engine::host::{Clipboard, ClipboardImage, ClipboardOutcome};
+use sillar_protocol::{Bytes, ClipboardData, ClipboardStatus, DocumentId, PageId, ToBrowser, limits};
 
 /// Encola la escritura de `c`, recortada a los limites del protocolo.
 pub(crate) fn send(out: &mut Vec<ToBrowser>, page: PageId, doc: DocumentId, command_id: u32, request: u32, c: Clipboard) {

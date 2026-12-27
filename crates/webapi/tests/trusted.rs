@@ -4,8 +4,8 @@
 
 mod common;
 use common::*;
-use rsm_idb::tlv::{Item, frame};
-use rsm_webapi::*;
+use sillar_idb::tlv::{Item, frame};
+use sillar_webapi::*;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -99,7 +99,7 @@ fn worker(script: &str, events: &[Vec<Item>], count: usize) -> Vec<String> {
     let version = || Item::List(vec![Item::Num(1.0), Item::str(url), Item::Num(0.0)]);
     let registration = Item::List(vec![Item::Num(1.0), Item::str("https://example.test/dir/"), Item::Num(0.0), Item::Null, Item::Null, version()]);
     let mut start = Vec::new();
-    // `rsm_sw::op::START` y, mas abajo, `op::DISPATCH`.
+    // `sillar_sw::op::START` y, mas abajo, `op::DISPATCH`.
     frame(&Item::List(vec![Item::Num(370.0), registration, version()]), &mut start);
     w.start_service_worker(url, false, start);
     let end = Instant::now() + Duration::from_secs(60);
@@ -189,7 +189,7 @@ fn a_message_from_the_service_worker_reaches_the_window() {
         navigator.serviceWorker.onmessageerror = hear;
         "#,
     );
-    // `rsm_sw::op::MESSAGE`: la version que lo manda y sus datos; unos que no se pueden leer dan
+    // `sillar_sw::op::MESSAGE`: la version que lo manda y sus datos; unos que no se pueden leer dan
     // `messageerror`, que se entrega por el mismo camino que `message`.
     let version = Item::List(vec![Item::Num(1.0), Item::str("https://example.test/dir/w.js"), Item::Num(4.0)]);
     let mut message = Vec::new();

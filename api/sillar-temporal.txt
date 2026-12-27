@@ -1,0 +1,301 @@
+# Interfaz publica de sillar-temporal (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Calendar:: fn date(self, iso: IsoDate) -> CalendarDate
+Calendar:: fn date_add(self, date: IsoDate, dur: DateDur, reject: bool) -> R<IsoDate>
+Calendar:: fn date_from_fields(self, f: &Fields, reject: bool) -> R<IsoDate>
+Calendar:: fn date_until(self, a: IsoDate, b: IsoDate, largest: Unit) -> R<DateDur>
+Calendar:: fn era(self, year: i64, iso: IsoDate) -> Option<(&'static str, i64)>
+Calendar:: fn era_within_year(self) -> bool
+Calendar:: fn fields(self, date: IsoDate, kind: FieldsFor) -> Fields
+Calendar:: fn from_iso(self, d: IsoDate) -> (i64, u8, u8)
+Calendar:: fn has_eras(self) -> bool
+Calendar:: fn id(self) -> &'static str
+Calendar:: fn month_code(self, year: i64, month: u8) -> MonthCode
+Calendar:: fn month_day_from_fields(self, f: &Fields, reject: bool) -> R<IsoDate>
+Calendar:: fn parse(s: &str) -> Option<Calendar>
+Calendar:: fn year_month_from_fields(self, f: &Fields, reject: bool) -> R<IsoDate>
+DateDur:: fn new(years: i64, months: i64, weeks: i64, days: i64) -> R<DateDur>
+DateDur:: fn sign(self) -> i32
+DateTime:: fn add_nanos(self, ns: i128) -> R<DateTime>
+DateTime:: fn check_limits(self) -> R<DateTime>
+DateTime:: fn from_utc_nanos(ns: i128) -> R<DateTime>
+DateTime:: fn new(date: IsoDate, time: Time) -> DateTime
+DateTime:: fn utc_nanos(self) -> i128
+DateTime:: fn within_limits(self) -> bool
+Duration:: fn abs(&self) -> Duration
+Duration:: fn check(&self) -> R<()>
+Duration:: fn date(&self) -> DateDur
+Duration:: fn date_without_time(&self) -> R<DateDur>
+Duration:: fn from_internal(internal: Internal, largest: Unit) -> R<Duration>
+Duration:: fn int(&self, i: usize) -> i128
+Duration:: fn internal(&self) -> Internal
+Duration:: fn internal_24h(&self) -> R<Internal>
+Duration:: fn largest_unit(&self) -> Unit
+Duration:: fn negated(&self) -> Duration
+Duration:: fn new(v: [f64; 10]) -> R<Duration>
+Duration:: fn sign(&self) -> i32
+Duration:: fn time_nanos(&self) -> i128
+Error:: fn range(msg: impl Into<Cow<'static, str>>) -> Error
+Error:: fn type_(msg: impl Into<Cow<'static, str>>) -> Error
+Error::Range(Cow<'static, str>)
+Error::Thrown(Val)
+Error::Type(Cow<'static, str>)
+Fields:: fn merge(mut self, add: &Fields) -> Fields
+Host: fn bigint(&mut self, n: i128) -> R<Val>
+Host: fn boolean(&mut self, b: bool) -> Val
+Host: fn create(&mut self, slot: Slot, new_target: Option<Val>) -> R<Val>
+Host: fn get(&mut self, obj: Val, name: &str) -> R<Val>
+Host: fn locale_string(&mut self, this: Val, locales: Val, options: Val) -> R<Val>
+Host: fn named_zone(&mut self, id: &str) -> Option<NamedZone>
+Host: fn now_ms(&mut self) -> i64
+Host: fn null(&mut self) -> Val
+Host: fn number(&mut self, n: f64) -> Val
+Host: fn slot(&mut self, v: Val) -> Option<Slot>
+Host: fn string(&mut self, s: &str) -> Val
+Host: fn system_zone(&mut self) -> NamedZone
+Host: fn to_bigint(&mut self, v: Val) -> R<Option<i128>>
+Host: fn to_number(&mut self, v: Val) -> R<f64>
+Host: fn to_primitive_string(&mut self, v: Val) -> R<Val>
+Host: fn to_string(&mut self, v: Val) -> R<String>
+Host: fn truthy(&mut self, v: Val) -> bool
+Host: fn type_of(&mut self, v: Val) -> Type
+Host: fn undefined(&mut self) -> Val
+Internal:: fn sign(self) -> i32
+IsoDate:: fn add_days(self, days: i64) -> R<IsoDate>
+IsoDate:: fn check_days_range(self) -> R<()>
+IsoDate:: fn check_limits(self) -> R<IsoDate>
+IsoDate:: fn day_of_week(self) -> u8
+IsoDate:: fn day_of_year(self) -> u16
+IsoDate:: fn epoch_days(self) -> i64
+IsoDate:: fn from_days(days: i64) -> R<IsoDate>
+IsoDate:: fn is_valid(year: i64, month: i64, day: i64) -> bool
+IsoDate:: fn new(year: i64, month: u8, day: u8) -> R<IsoDate>
+IsoDate:: fn regulate(year: i64, month: i64, day: i64, reject: bool) -> R<IsoDate>
+IsoDate:: fn week_of_year(self) -> (u8, i32)
+IsoDate:: fn within_limits(self) -> bool
+IsoDate:: fn year_month_within_limits(self) -> bool
+NamedZone:: fn offset_seconds(&self, ms: i64) -> i32
+RoundingMode:: const NAMES: [(&'static str, RoundingMode); 9] = [("", RoundingMode::Ceil), ("", RoundingMode::Floor), ("", RoundingMode::Expand), ("", RoundingMode::Trunc), ("", RoundingMode::HalfCeil), ("", RoundingMode::HalfFloor), ("", RoundingMode::HalfExpand), ("", RoundingMode::HalfTrunc), ("", RoundingMode::HalfEven)]
+RoundingMode:: fn negate(self) -> Self
+RoundingMode:: fn rounds_up(self, negative: bool, below: u128, above: u128, odd: bool) -> bool
+Slot:: fn calendar(&self) -> Option<Calendar>
+Slot:: fn class(&self) -> usize
+Slot::Date(IsoDate, Calendar)
+Slot::DateTime(DateTime, Calendar)
+Slot::Duration(Duration)
+Slot::Instant(i128)
+Slot::MonthDay(IsoDate, Calendar)
+Slot::Time(Time)
+Slot::YearMonth(IsoDate, Calendar)
+Slot::Zoned(i128, TimeZone, Calendar)
+Time:: fn from_nanos(ns: i128) -> (i64, Time)
+Time:: fn nanos(self) -> i128
+Time:: fn regulate(v: [f64; 6], reject: bool) -> R<Time>
+Time:: fn subsecond(self) -> u32
+TimeZone:: fn disambiguate(&self, possible: &[i128], dt: DateTime, how: Disambiguation) -> R<i128>
+TimeZone:: fn epoch_nanos(&self, dt: DateTime, how: Disambiguation) -> R<i128>
+TimeZone:: fn equals(&self, other: &TimeZone) -> bool
+TimeZone:: fn id(&self) -> String
+TimeZone:: fn local(&self, ns: i128) -> R<DateTime>
+TimeZone:: fn next_transition(&self, ns: i128) -> Option<i128>
+TimeZone:: fn offset_nanos(&self, ns: i128) -> i64
+TimeZone:: fn possible(&self, dt: DateTime) -> R<Vec<i128>>
+TimeZone:: fn previous_transition(&self, ns: i128) -> Option<i128>
+TimeZone:: fn start_of_day(&self, date: IsoDate) -> R<i128>
+Type::BigInt
+Type::Boolean
+Type::Null
+Type::Number
+Type::Object
+Type::String
+Type::Symbol
+Type::Undefined
+Unit:: const ALL: [Unit; 10] = [Unit::Year, Unit::Month, Unit::Week, Unit::Day, Unit::Hour, Unit::Minute, Unit::Second, Unit::Millisecond, Unit::Microsecond, Unit::Nanosecond]
+Unit:: fn is_calendar(self) -> bool
+Unit:: fn is_date(self) -> bool
+Unit:: fn larger(self, other: Unit) -> Unit
+Unit:: fn maximum_increment(self) -> Option<u64>
+Unit:: fn name(self) -> &'static str
+Unit:: fn nanos(self) -> i128
+Unit:: fn parse(s: &str) -> Option<Unit>
+api: ClassDef.constructor: Option<Member>
+api: ClassDef.getters: &'static [(&'static str, Func)]
+api: ClassDef.methods: &'static [Member]
+api: ClassDef.name: &'static str
+api: ClassDef.statics: &'static [Member]
+api: ClassDef.tag: &'static str
+api: MemberKind::Constructor
+api: MemberKind::Getter
+api: MemberKind::Method
+api: MemberKind::Static
+api: const CLASSES: [ClassDef; 9]
+api: enum MemberKind
+api: fn call(h: &mut dyn Host, class: usize, kind: MemberKind, index: usize, this: Val, args: &[Val], new_target: Option<Val>) -> R<Val>
+api: struct ClassDef
+api: type Member = (&'static str, u32, Func)
+calendar: Calendar::Buddhist
+calendar: Calendar::Coptic
+calendar: Calendar::Ethioaa
+calendar: Calendar::Ethiopic
+calendar: Calendar::Gregory
+calendar: Calendar::Hebrew
+calendar: Calendar::Indian
+calendar: Calendar::IslamicCivil
+calendar: Calendar::IslamicTbla
+calendar: Calendar::Iso
+calendar: Calendar::Japanese
+calendar: Calendar::Persian
+calendar: Calendar::Roc
+calendar: CalendarDate.day: u8
+calendar: CalendarDate.day_of_year: i64
+calendar: CalendarDate.days_in_month: u8
+calendar: CalendarDate.days_in_year: i64
+calendar: CalendarDate.era: Option<(&'static str, i64)>
+calendar: CalendarDate.in_leap_year: bool
+calendar: CalendarDate.month: u8
+calendar: CalendarDate.month_code: MonthCode
+calendar: CalendarDate.months_in_year: u8
+calendar: CalendarDate.year: i64
+calendar: Fields.day: Option<f64>
+calendar: Fields.era: Option<String>
+calendar: Fields.era_year: Option<f64>
+calendar: Fields.month: Option<f64>
+calendar: Fields.month_code: Option<MonthCode>
+calendar: Fields.year: Option<f64>
+calendar: FieldsFor::Date
+calendar: FieldsFor::MonthDay
+calendar: FieldsFor::YearMonth
+calendar: const IDS: [&str; 13]
+calendar: enum Calendar
+calendar: enum FieldsFor
+calendar: fn month_code_string(c: MonthCode) -> String
+calendar: struct CalendarDate
+calendar: struct Fields
+calendar: type MonthCode = (u8, bool)
+duration: DateDur.days: i64
+duration: DateDur.months: i64
+duration: DateDur.weeks: i64
+duration: DateDur.years: i64
+duration: Internal.date: DateDur
+duration: Internal.time: i128
+duration: const MAX_TIME_DURATION: i128
+duration: fn add_days_to_time(time: i128, days: i64) -> R<i128>
+duration: fn add_time(a: i128, b: i128) -> R<i128>
+duration: struct DateDur
+duration: struct Duration(pub [f64; 10])
+duration: struct Internal
+enum Error
+enum Slot
+enum Type
+impl Calendar
+impl DateDur
+impl DateTime
+impl Duration
+impl Error
+impl Fields
+impl Internal
+impl IsoDate
+impl NamedZone
+impl RoundingMode
+impl Slot
+impl Time
+impl TimeZone
+impl Unit
+iso: DateTime.date: IsoDate
+iso: DateTime.time: Time
+iso: IsoDate.day: u8
+iso: IsoDate.month: u8
+iso: IsoDate.year: i32
+iso: Time.hour: u8
+iso: Time.minute: u8
+iso: Time.ms: u16
+iso: Time.ns: u16
+iso: Time.second: u8
+iso: Time.us: u16
+iso: const NS_MAX_INSTANT: i128
+iso: fn balance_year_month(year: i64, month: i64) -> (i64, i64)
+iso: fn check_instant(ns: i128) -> R<i128>
+iso: fn days_in_month(year: i64, month: i64) -> u8
+iso: fn epoch_days(year: i64, month: i64, day: i64) -> i64
+iso: fn from_epoch_days(days: i64) -> (i64, u8, u8)
+iso: fn is_leap(year: i64) -> bool
+iso: struct DateTime
+iso: struct IsoDate
+iso: struct Time
+mod calendar
+mod duration
+mod iso
+mod num
+mod parse
+mod units
+mod zone
+num: RoundingMode::Ceil
+num: RoundingMode::Expand
+num: RoundingMode::Floor
+num: RoundingMode::HalfCeil
+num: RoundingMode::HalfEven
+num: RoundingMode::HalfExpand
+num: RoundingMode::HalfFloor
+num: RoundingMode::HalfTrunc
+num: RoundingMode::Trunc
+num: enum RoundingMode
+num: fn ratio_to_f64(num: i128, den: i128) -> f64
+num: fn round_as_if_positive(x: i128, increment: i128, mode: RoundingMode) -> i128
+num: fn round_to_increment(x: i128, increment: i128, mode: RoundingMode) -> i128
+parse: Offset.has_seconds: bool
+parse: Offset.nanos: i64
+parse: Parsed.calendar: Option<&'a str>
+parse: Parsed.day: Option<u8>
+parse: Parsed.month: u8
+parse: Parsed.offset: Option<Offset>
+parse: Parsed.time: Option<Time>
+parse: Parsed.year: Option<i32>
+parse: Parsed.z: bool
+parse: Parsed.zone: Option<&'a str>
+parse: ZoneId::Name(&'a str)
+parse: ZoneId::Offset(i32)
+parse: const MAX_STRING: usize
+parse: enum ZoneId<'a>
+parse: fn annotation_value(v: &str) -> bool
+parse: fn any(s: &str) -> Option<Parsed<'_>>
+parse: fn date_time(s: &str) -> Option<Parsed<'_>>
+parse: fn duration(s: &str) -> Option<[f64; 10]>
+parse: fn instant(s: &str) -> Option<Parsed<'_>>
+parse: fn month_day(s: &str) -> Option<Parsed<'_>>
+parse: fn offset(s: &str) -> Option<Offset>
+parse: fn time(s: &str) -> Option<Parsed<'_>>
+parse: fn year_month(s: &str) -> Option<Parsed<'_>>
+parse: fn zone_identifier(s: &str) -> Option<ZoneId<'_>>
+parse: struct Offset
+parse: struct Parsed<'a>
+struct Val(pub u32)
+trait Host
+type R<T> = Result<T, Error>
+units: Unit::Day
+units: Unit::Hour
+units: Unit::Microsecond
+units: Unit::Millisecond
+units: Unit::Minute
+units: Unit::Month
+units: Unit::Nanosecond
+units: Unit::Second
+units: Unit::Week
+units: Unit::Year
+units: const NS_PER_DAY: i128
+units: enum Unit
+use api::{CLASSES, ClassDef, Member, MemberKind, call}
+use calendar::Calendar
+use duration::Duration
+use iso::{DateTime, IsoDate, Time}
+use zone::{NamedZone, TimeZone}
+zone: Disambiguation::Compatible
+zone: Disambiguation::Earlier
+zone: Disambiguation::Later
+zone: Disambiguation::Reject
+zone: NamedZone.canonical: Rc<str>
+zone: NamedZone.changes: Rc<[(i64, i32)]>
+zone: NamedZone.id: Rc<str>
+zone: TimeZone::Named(NamedZone)
+zone: TimeZone::Offset(i32)
+zone: enum Disambiguation
+zone: enum TimeZone
+zone: struct NamedZone

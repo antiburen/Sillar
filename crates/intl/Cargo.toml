@@ -1,5 +1,5 @@
 [package]
-name = "rsm-intl"
+name = "sillar-intl"
 description = "Datos y algoritmos de internacionalizacion (CLDR y UCD) sin nada del motor de JavaScript"
 version.workspace = true
 edition.workspace = true
@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-js-base.workspace = true
-rsm-unicode.workspace = true
+sillar-js-base.workspace = true
+sillar-unicode.workspace = true
 
 [lints]
 workspace = true

@@ -2,7 +2,7 @@
 //! y silenciada ANTES de arrancar, y se comprueba con las cifras del propio dispositivo
 //! (reloj y tramas consumidas), no escuchando. No toca el volumen ni el dispositivo del sistema.
 
-use rsm_sys::media::audio::AudioOutput;
+use sillar_sys::media::audio::AudioOutput;
 use std::time::{Duration, Instant};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
@@ -13,7 +13,7 @@ fn omitida(motivo: impl std::fmt::Display) {
 }
 
 /// Sesion de audio exclusiva de esta prueba: su volumen no afecta a ninguna otra.
-const TEST_SESSION: [u8; 16] = *b"rsm-prueba-audio";
+const TEST_SESSION: [u8; 16] = *b"sillar-prueba-au";
 
 #[test]
 fn plays_silently_and_the_clock_advances() {

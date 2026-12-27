@@ -2,8 +2,8 @@
 
 use crate::common::{Canvas, Dispose, Image, Limits, Saved, alloc_rgba, be32, premul};
 use crate::{Error, Format, Info, simd};
-use rsm_arch::simd::Ssse3;
-use rsm_codec::{Crc32, Decoder, Format as Z};
+use sillar_arch::simd::Ssse3;
+use sillar_codec::{Crc32, Decoder, Format as Z};
 
 const SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const MAX_FRAMES: usize = 100_000;

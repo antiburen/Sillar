@@ -23,8 +23,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
-use rsm_protocol::{BroadcastOp, DocumentId, LockEvent, LockInfo, LockOp, PageId, limits};
-use rsm_url::Origin;
+use sillar_protocol::{BroadcastOp, DocumentId, LockEvent, LockInfo, LockOp, PageId, limits};
+use sillar_url::Origin;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -239,7 +239,7 @@ pub struct CoordHub {
 /// `None`: el sistema no los da.
 pub fn client_id() -> Option<String> {
     let mut b = [0u8; 16];
-    rsm_sys::crypto::random_bytes(&mut b).ok()?;
+    sillar_sys::crypto::random_bytes(&mut b).ok()?;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     Some(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
 }
@@ -750,10 +750,10 @@ fn uncount(clients: &mut HashMap<Client, ClientState>, hosts: &mut HashMap<u32, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_protocol::Bytes;
+    use sillar_protocol::Bytes;
 
     fn key(origin: &str, partition: &str, incognito: bool) -> Key {
-        Key { incognito, partition: partition.into(), origin: rsm_url::Url::parse(origin).unwrap().origin() }
+        Key { incognito, partition: partition.into(), origin: sillar_url::Url::parse(origin).unwrap().origin() }
     }
     fn a() -> Key {
         key("https://a.example", "https://a.example", false)
@@ -1046,7 +1046,7 @@ mod tests {
     fn violations_and_process_limits() {
         let mut h = CoordHub::new();
         let x = cl(1, 1, 0);
-        let opaque = Key { incognito: false, partition: String::new(), origin: rsm_url::Origin::new_opaque() };
+        let opaque = Key { incognito: false, partition: String::new(), origin: sillar_url::Origin::new_opaque() };
         assert!(h.locks(x, &opaque, LockOp::Query { id: 1 }).is_err());
         req(&mut h, x, 1, "r", true);
         assert!(h.locks(x, &a(), LockOp::Request { id: 1, name: "s".into(), exclusive: true, if_available: false, steal: false }).is_err());

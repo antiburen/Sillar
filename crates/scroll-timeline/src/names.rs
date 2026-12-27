@@ -2,8 +2,8 @@
 //! recorrerlo por cada animacion.
 
 use crate::Page;
-use rsm_anim::anim::Animations;
-use rsm_dom::NodeId;
+use sillar_anim::anim::Animations;
+use sillar_dom::NodeId;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
@@ -49,7 +49,7 @@ impl Names {
 
     fn note(&mut self, page: &Page, n: NodeId) {
         self.visited += 1;
-        let declares = |s: &std::rc::Rc<rsm_css::ComputedStyle>| {
+        let declares = |s: &std::rc::Rc<sillar_css::ComputedStyle>| {
             s.animation.scroll_timeline_name.iter().chain(s.animation.view_timeline_name.iter()).any(|x| x.0.is_some())
         };
         if page.styles.style(n).is_some_and(|s| declares(&s)) {

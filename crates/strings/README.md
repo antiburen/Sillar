@@ -1,9 +1,9 @@
-# rsm-strings
+# sillar-strings
 
 The browser's interface strings, in Spanish and English: constants and functions that only use primitive
-types. Split out of `rsmium` (`src/strings.rs`, docs/CRATE-SPLIT.md) so that the renderer, the broker and the
+types. Split out of `sillar` (`src/strings.rs`, docs/CRATE-SPLIT.md) so that the renderer, the broker and the
 application can share them without depending on one another. Strings that need broker types (network,
-processes, tabs) remain in `rsmium::strings`, which re-exports all of this.
+processes, tabs) remain in `sillar::strings`, which re-exports all of this.
 
 ## Allowed dependencies
 None.
@@ -23,8 +23,8 @@ When adding a string: both versions, the English one with Chrome's wording when 
   displays them decides how to escape them.
 
 ## How to test
-`cargo test -p rsm-strings` (they check that no string is missing or left untranslated in any language); the
-`rsmium` tests use it.
+`cargo test -p sillar-strings` (they check that no string is missing or left untranslated in any language); the
+`sillar` tests use it.
 
 ## Key files
 `src/lib.rs`, `src/tests.rs`.

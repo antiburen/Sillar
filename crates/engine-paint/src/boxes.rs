@@ -1,12 +1,12 @@
 //! Sombras, fondos y bordes de una caja.
 
 use crate::{Boxes, Host, MAX_LAYERS, MAX_TILES, blend_mode, gradient, quality, svg, util, whole};
-use rsm_css::ComputedStyle;
-use rsm_css::values::*;
-use rsm_dom::NodeId;
-use rsm_gfx::DisplayList;
-use rsm_gfx::{BorderSide, Color, Image as Bitmap, Path, Point, Radii, Rect};
-use rsm_layout::{PaintItem, Rect as LRect, Sides};
+use sillar_css::ComputedStyle;
+use sillar_css::values::*;
+use sillar_dom::NodeId;
+use sillar_gfx::DisplayList;
+use sillar_gfx::{BorderSide, Color, Image as Bitmap, Path, Point, Radii, Rect};
+use sillar_layout::{PaintItem, Rect as LRect, Sides};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -26,7 +26,7 @@ pub(crate) fn border_widths(st: &ComputedStyle) -> Sides {
 /// Relleno, con los porcentajes referidos al ancho de la propia caja como aproximacion.
 pub(crate) fn paddings(st: &ComputedStyle, base: f32) -> Sides {
     let s = &st.surround;
-    let p = |l: &rsm_css::LengthPercentage| l.resolve_non_negative(base);
+    let p = |l: &sillar_css::LengthPercentage| l.resolve_non_negative(base);
     Sides { t: p(&s.padding_top), r: p(&s.padding_right), b: p(&s.padding_bottom), l: p(&s.padding_left) }
 }
 
@@ -44,12 +44,12 @@ pub(crate) fn reference_box(st: &ComputedStyle, r: LRect, b: BgBox) -> LRect {
 }
 
 /// Caja de contenido dentro de la caja de borde `r`.
-pub fn content_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
+pub fn content_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect {
     reference_box(st, r, BgBox::ContentBox)
 }
 
 /// Caja de relleno dentro de la caja de borde `r`.
-pub fn padding_box(st: &ComputedStyle, r: rsm_layout::Rect) -> rsm_layout::Rect {
+pub fn padding_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect {
     reference_box(st, r, BgBox::PaddingBox)
 }
 
@@ -60,11 +60,11 @@ pub fn mask_is_clip(st: &ComputedStyle) -> bool {
     e.opacity.0 >= 1.0
         && e.filter.is_empty()
         && e.backdrop_filter.is_empty()
-        && e.mix_blend_mode == rsm_css::values::BlendMode::Normal
+        && e.mix_blend_mode == sillar_css::values::BlendMode::Normal
         && e.isolation != Isolation::Isolate
         && e.clip_path == ClipPath::None
         && e.clip == Clip::Auto
-        && rsm_layout::masked(st)
+        && sillar_layout::masked(st)
         && opaque_mask(st)
 }
 
@@ -78,7 +78,7 @@ fn opaque_mask(st: &ComputedStyle) -> bool {
     if n == 0 || n > MAX_LAYERS {
         return false;
     }
-    let opaque = |c: &rsm_css::Color| util::color(st.resolve_color(c)).a == 255;
+    let opaque = |c: &sillar_css::Color| util::color(st.resolve_color(c)).a == 255;
     let covers = |r: Repeat| matches!(r, Repeat::Repeat | Repeat::Round);
     (0..n).all(|k| {
         let solid = match m.mask_image.get(k) {
@@ -123,8 +123,8 @@ pub fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii {
     outer_radii(st, outer, s).adjusted([e.t * s, e.r * s, e.b * s, e.l * s])
 }
 
-fn border_style(s: BorderStyle) -> rsm_gfx::BorderStyle {
-    use rsm_gfx::BorderStyle as G;
+fn border_style(s: BorderStyle) -> sillar_gfx::BorderStyle {
+    use sillar_gfx::BorderStyle as G;
     match s {
         BorderStyle::None => G::None,
         BorderStyle::Hidden => G::Hidden,
@@ -227,7 +227,7 @@ impl<H: Host> Boxes<'_, H> {
             let mut bg = (*s.background).clone();
             let some = |k: usize| from + k;
             let range = 0..to - from;
-            bg.background_color = rsm_css::Color::TRANSPARENT;
+            bg.background_color = sillar_css::Color::TRANSPARENT;
             bg.background_image = range.clone().filter_map(|k| m.mask_image.get(some(k)).cloned()).collect::<Vec<_>>().into();
             bg.background_position_x = range.clone().filter_map(|k| m.mask_position_x.cycle(some(k)).cloned()).collect::<Vec<_>>().into();
             bg.background_position_y = range.clone().filter_map(|k| m.mask_position_y.cycle(some(k)).cloned()).collect::<Vec<_>>().into();
@@ -247,18 +247,18 @@ impl<H: Host> Boxes<'_, H> {
         let mode = |k: usize| m.mask_mode.cycle(k).copied().unwrap_or(MaskMode::MatchSource);
         // `url(#id)` no es una imagen, sino un `<mask>` del documento.
         let element = |k: usize| m.mask_image.get(k).and_then(Image::url).and_then(|u| u.url.trim().strip_prefix('#'));
-        self.rec.push_layer(1.0, rsm_gfx::BlendMode::DestinationIn, Vec::new());
+        self.rec.push_layer(1.0, sillar_gfx::BlendMode::DestinationIn, Vec::new());
         // Las capas que solo suman su alfa se pintan de una vez.
         if (0..n).all(|k| op(k) == MaskComposite::Add && mode(k) != MaskMode::Luminance && element(k).is_none()) {
             self.background(&layer(0, n), rect, None, None, None, Radii::default());
         } else {
             for k in (0..n).rev() {
                 let blend = match op(k) {
-                    _ if k == n - 1 => rsm_gfx::BlendMode::Normal,
-                    MaskComposite::Add => rsm_gfx::BlendMode::Normal,
-                    MaskComposite::Subtract => rsm_gfx::BlendMode::SourceOut,
-                    MaskComposite::Intersect => rsm_gfx::BlendMode::DestinationIn,
-                    MaskComposite::Exclude => rsm_gfx::BlendMode::Xor,
+                    _ if k == n - 1 => sillar_gfx::BlendMode::Normal,
+                    MaskComposite::Add => sillar_gfx::BlendMode::Normal,
+                    MaskComposite::Subtract => sillar_gfx::BlendMode::SourceOut,
+                    MaskComposite::Intersect => sillar_gfx::BlendMode::DestinationIn,
+                    MaskComposite::Exclude => sillar_gfx::BlendMode::Xor,
                 };
                 let shape = element(k).and_then(|id| self.mask_element(node?, rect, id));
                 // Con `match-source`, un `<mask>` dice el suyo (`mask-type`) y una imagen, su alfa.
@@ -267,7 +267,7 @@ impl<H: Host> Boxes<'_, H> {
                     MaskMode::Luminance => true,
                     MaskMode::MatchSource => shape.as_ref().is_some_and(|s| s.1),
                 };
-                let filters = if luminance { vec![rsm_gfx::list::Filter::LuminanceToAlpha] } else { Vec::new() };
+                let filters = if luminance { vec![sillar_gfx::list::Filter::LuminanceToAlpha] } else { Vec::new() };
                 self.rec.push_layer(1.0, blend, filters);
                 match (element(k), shape) {
                     (Some(_), Some((list, _, id))) => {
@@ -331,11 +331,11 @@ impl<H: Host> Boxes<'_, H> {
         let mode = |k: usize| bg.background_blend_mode.cycle(k).copied().unwrap_or(BlendMode::Normal);
         let blends = (0..n).any(|k| mode(k) != BlendMode::Normal && bg.background_image.get(k).is_some_and(|i| *i != Image::None));
         if blends {
-            self.rec.push_layer(1.0, rsm_gfx::BlendMode::Normal, Vec::new());
+            self.rec.push_layer(1.0, sillar_gfx::BlendMode::Normal, Vec::new());
         }
         let text = letters.filter(|_| clip_of(n - 1) == BgBox::Text);
         if let Some(p) = &text {
-            self.rec.push_clip_path(p.clone(), rsm_gfx::FillRule::NonZero);
+            self.rec.push_clip_path(p.clone(), sillar_gfx::FillRule::NonZero);
         }
         if color.a > 0 {
             let (q, rr) = zone(self, n - 1);
@@ -425,7 +425,7 @@ impl<H: Host> Boxes<'_, H> {
                                 break 'rows;
                             }
                             left -= 1;
-                            let color = st.resolve_color(&rsm_css::Color::Current);
+                            let color = st.resolve_color(&sillar_css::Color::Current);
                             if let Some(p) = gradient::build(g, t, s, color) {
                                 self.rec.rect(t, p);
                             }
@@ -504,7 +504,7 @@ impl<H: Host> Boxes<'_, H> {
             return;
         }
         let mut c = util::color(st.resolve_color(&s.outline_color));
-        if auto && s.outline_color == rsm_css::Color::Current {
+        if auto && s.outline_color == sillar_css::Color::Current {
             c = Color::rgb(16, 16, 16);
         } else if let Some(v) = node.and_then(|n| self.visited(n)) {
             c = util::color(v.outline_color);
@@ -522,23 +522,23 @@ impl<H: Host> Boxes<'_, H> {
             }
         }));
         let style = match s.outline_style {
-            OutlineStyle::Auto | OutlineStyle::Solid | OutlineStyle::None => rsm_gfx::BorderStyle::Solid,
-            OutlineStyle::Dotted => rsm_gfx::BorderStyle::Dotted,
-            OutlineStyle::Dashed => rsm_gfx::BorderStyle::Dashed,
-            OutlineStyle::Double => rsm_gfx::BorderStyle::Double,
-            OutlineStyle::Groove => rsm_gfx::BorderStyle::Groove,
-            OutlineStyle::Ridge => rsm_gfx::BorderStyle::Ridge,
-            OutlineStyle::Inset => rsm_gfx::BorderStyle::Inset,
-            OutlineStyle::Outset => rsm_gfx::BorderStyle::Outset,
+            OutlineStyle::Auto | OutlineStyle::Solid | OutlineStyle::None => sillar_gfx::BorderStyle::Solid,
+            OutlineStyle::Dotted => sillar_gfx::BorderStyle::Dotted,
+            OutlineStyle::Dashed => sillar_gfx::BorderStyle::Dashed,
+            OutlineStyle::Double => sillar_gfx::BorderStyle::Double,
+            OutlineStyle::Groove => sillar_gfx::BorderStyle::Groove,
+            OutlineStyle::Ridge => sillar_gfx::BorderStyle::Ridge,
+            OutlineStyle::Inset => sillar_gfx::BorderStyle::Inset,
+            OutlineStyle::Outset => sillar_gfx::BorderStyle::Outset,
         };
-        self.rec.border(o, radii, [rsm_gfx::BorderSide { width: w, color: c, style }; 4]);
+        self.rec.border(o, radii, [sillar_gfx::BorderSide { width: w, color: c, style }; 4]);
     }
 
     pub fn collapsed(&mut self, i: &PaintItem) {
         let edges = self.v.layout.collapsed_borders(i);
         // Los segmentos contiguos iguales se unen para que no se noten las juntas.
         let mut lines: BTreeMap<(i32, i32, bool), Rect> = BTreeMap::new();
-        let mut done: Vec<(Rect, Color, rsm_gfx::BorderStyle, bool)> = Vec::new();
+        let mut done: Vec<(Rect, Color, sillar_gfx::BorderStyle, bool)> = Vec::new();
         for (r, st, side) in edges {
             let s = &st.surround;
             let (c, style) = match side {
@@ -561,13 +561,13 @@ impl<H: Host> Boxes<'_, H> {
         }
         lines.clear();
         for (q, c, style, vertical) in done {
-            let solid = !matches!(style, rsm_gfx::BorderStyle::Dotted | rsm_gfx::BorderStyle::Dashed | rsm_gfx::BorderStyle::Double);
+            let solid = !matches!(style, sillar_gfx::BorderStyle::Dotted | sillar_gfx::BorderStyle::Dashed | sillar_gfx::BorderStyle::Double);
             if solid {
                 self.rec.rect(q, c);
             } else {
-                let mut sides = [rsm_gfx::BorderSide::default(); 4];
+                let mut sides = [sillar_gfx::BorderSide::default(); 4];
                 let k = if vertical { 3 } else { 0 };
-                sides[k] = rsm_gfx::BorderSide { width: if vertical { q.w } else { q.h }, color: c, style };
+                sides[k] = sillar_gfx::BorderSide { width: if vertical { q.w } else { q.h }, color: c, style };
                 self.rec.border(q, Radii::default(), sides);
             }
         }

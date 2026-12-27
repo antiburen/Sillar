@@ -95,9 +95,9 @@ pub fn decode(input: &[u8], chain: &[(Vec<u8>, Dict)], limits: &Limits, budget: 
         };
         budget.steps(1 + data.len() as u64 / per_in)?;
         let out = match name.as_slice() {
-            b"FlateDecode" | b"Fl" => predict(flate(&data, max, rsm_codec::Format::HttpDeflate, budget)?, parms, max, budget)?,
+            b"FlateDecode" | b"Fl" => predict(flate(&data, max, sillar_codec::Format::HttpDeflate, budget)?, parms, max, budget)?,
             // Brotli: anadido a PDF 2.0 por ISO/TS 32001; mismos parametros que Flate.
-            b"BrotliDecode" => predict(flate(&data, max, rsm_codec::Format::Brotli, budget)?, parms, max, budget)?,
+            b"BrotliDecode" => predict(flate(&data, max, sillar_codec::Format::Brotli, budget)?, parms, max, budget)?,
             b"LZWDecode" | b"LZW" => {
                 let early = parms.int("EarlyChange").unwrap_or(1) != 0;
                 predict(capped(budget, max, |cap| lzw(&data, early, cap))?, parms, max, budget)?
@@ -123,7 +123,7 @@ pub fn decode(input: &[u8], chain: &[(Vec<u8>, Dict)], limits: &Limits, budget: 
 }
 
 /// Unidades de trabajo de tablas de Huffman (longitudes leidas y entradas escritas, ver
-/// `rsm_codec::Decoder::table_work`) por paso (medido: de 2 a 5,3 ns cada una; un bloque dinamico
+/// `sillar_codec::Decoder::table_work`) por paso (medido: de 2 a 5,3 ns cada una; un bloque dinamico
 /// vacio de deflate, de 11 bytes, construye unas 1700).
 pub const TABLE_WORK_PER_STEP: u64 = 2;
 /// Entrada que se da de una vez al descompresor: entre trozo y trozo se cobra lo hecho, y el
@@ -149,8 +149,8 @@ fn capped(budget: &mut Budget, max: usize, f: impl FnOnce(usize) -> Result<Vec<u
     }
 }
 
-fn flate(data: &[u8], max: usize, format: rsm_codec::Format, budget: &mut Budget) -> Result<Vec<u8>, Error> {
-    use rsm_codec::{Decoder, Error as CE};
+fn flate(data: &[u8], max: usize, format: sillar_codec::Format, budget: &mut Budget) -> Result<Vec<u8>, Error> {
+    use sillar_codec::{Decoder, Error as CE};
     let mut out = Vec::new();
     // Un trozo de Brotli de pocos bytes puede pedir megas (copias de hasta 16 MB), que se cobran
     // al volver de `feed`.
@@ -174,7 +174,7 @@ fn flate(data: &[u8], max: usize, format: rsm_codec::Format, budget: &mut Budget
                 r = Err(e);
                 break;
             }
-            Ok(rsm_codec::Status::Done) => break,
+            Ok(sillar_codec::Status::Done) => break,
             Ok(_) => {}
         }
     }
@@ -543,16 +543,16 @@ mod tests {
     fn flate_with_png_predictor_and_chains() {
         // Dos filas de 3 bytes con filtros PNG Sub y Up.
         let raw = [1u8, 10, 5, 5, 2, 1, 1, 1];
-        let z = rsm_codec::deflate::zlib_compress(&raw);
+        let z = sillar_codec::deflate::zlib_compress(&raw);
         let out = run(&z, "<< /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 3 >> >>").unwrap();
         assert_eq!(out, vec![10, 15, 20, 11, 16, 21]);
         // Cadena: hexadecimal de un flate.
-        let hex: String = rsm_codec::deflate::zlib_compress(b"abc").iter().map(|b| format!("{b:02x}")).collect();
+        let hex: String = sillar_codec::deflate::zlib_compress(b"abc").iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(run(hex.as_bytes(), "<< /Filter [/AHx /Fl] >>").unwrap(), b"abc");
         // Brotli (ISO/TS 32001): cadena de un bloque sin comprimir ("abc").
         assert_eq!(run(b"\x0b\x01\x80\x61\x62\x63\x03", "<< /Filter /BrotliDecode >>").unwrap(), b"abc");
         // Flate cortado: lo que se pudo.
-        let z = rsm_codec::deflate::zlib_compress(&[7u8; 5000]);
+        let z = sillar_codec::deflate::zlib_compress(&[7u8; 5000]);
         assert!(run(&z[..z.len() / 2], "<< /Filter /FlateDecode >>").is_ok());
     }
 
@@ -595,7 +595,7 @@ mod tests {
         // RunLength tambien por su salida: 2 bytes que dan 128.
         assert!(charged(&[129, 0].repeat(n as usize / 2), &[b"RunLengthDecode"]) >= n / 2 * 128 / 4);
         // Lo que se infla, por su salida: 4 bytes por paso.
-        let z = rsm_codec::deflate::zlib_compress(&vec![0u8; n as usize]);
+        let z = sillar_codec::deflate::zlib_compress(&vec![0u8; n as usize]);
         assert!(charged(&z, &[b"FlateDecode"]) >= n / 4);
     }
 
@@ -731,7 +731,7 @@ mod tests {
         let mut steps = [0u64; 2];
         for imtf in [false, true] {
             let br = brotli_context_maps(100, imtf);
-            assert_eq!(rsm_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"A".repeat(100));
+            assert_eq!(sillar_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"A".repeat(100));
             assert!(br.len() < 100 * 470);
             steps[imtf as usize] = charged(&br, &[b"BrotliDecode"]);
         }
@@ -800,7 +800,7 @@ mod tests {
         // Cada codigo de prefijo cuesta su lectura (16 unidades) y, con un solo simbolo, las 256
         // entradas de su raiz.
         let br = brotli_single_trees(100);
-        assert_eq!(rsm_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"A".repeat(100));
+        assert_eq!(sillar_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"A".repeat(100));
         assert!(charged(&br, &[b"BrotliDecode"]) >= 100 * 256 * (16 + 256) / TABLE_WORK_PER_STEP);
     }
 
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn the_cap_is_what_is_left_of_the_budget() {
         // Con 9000 de 10000 pasos gastados, el tope es lo que pagan los 1000 restantes.
-        let bomb = rsm_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
+        let bomb = sillar_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
         let l = Limits::default();
         let mut budget = Budget::new(&l, 10_000);
         budget.steps(9000).unwrap();
@@ -835,7 +835,7 @@ mod tests {
     fn output_stops_at_what_the_budget_can_pay() {
         // Un trozo de entrada de 1 KB infla 1 MB; con 1000 pasos libres no se llega a inflar mas
         // de lo que se puede cobrar (antes se cobraban los 262.144 pasos del trozo entero).
-        let bomb = rsm_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
+        let bomb = sillar_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
         assert!(bomb.len() < FLATE_PIECE);
         let l = Limits::default();
         let mut budget = Budget::new(&l, 1000);
@@ -875,7 +875,7 @@ mod tests {
         }
         b.put(3, 2);
         let br = b.finish();
-        assert_eq!(rsm_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"");
+        assert_eq!(sillar_codec::brotli_decompress(&br, 1 << 20).unwrap(), b"");
         assert!(charged(&br, &[b"BrotliDecode"]) >= 100_000 * 16 / TABLE_WORK_PER_STEP);
         // Brotli: 256 arboles de 256 simbolos (512 entradas cada uno) en 650 bytes.
         let br = brotli_many_trees();
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn output_is_bounded_and_image_codecs_pass_through() {
-        let bomb = rsm_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
+        let bomb = sillar_codec::deflate::zlib_compress(&vec![0u8; 1 << 20]);
         let l = Limits { max_stream_bytes: 1000, ..Limits::default() };
         let mut b = Budget::for_document(&l);
         let chain = vec![(b"FlateDecode".to_vec(), Dict::default())];

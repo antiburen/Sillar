@@ -6,7 +6,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 
 /// Ejecuta tareas (adelantando el reloj del `Host` hasta el siguiente temporizador) hasta que
 /// `done` (JS) sea cierto. Sin plazos de reloj: un tope de vueltas.
@@ -63,7 +63,7 @@ fn matches_chrome() {
     let (mut bad, mut lines) = (Vec::new(), got.lines());
     for want in CHROME.lines() {
         let have = lines.next().unwrap_or("(falta)");
-        // Lo que depende del proceso de la senal (rsm-webaudio, con sus propias tolerancias frente
+        // Lo que depende del proceso de la senal (sillar-webaudio, con sus propias tolerancias frente
         // a Chrome): se comparan los numeros con margen; el resto, exacto.
         if have != want && !close_enough(have, want) {
             bad.push(format!("Chrome: {want}\nnuestro: {have}"));
@@ -280,7 +280,7 @@ fn realtime_work_per_task_is_bounded() {
     sh.now.set(sh.now.get() + 1000.0);
     w.run_tasks(100);
     let frames = sh.audio_samples.get() / 2 - before;
-    let cap = (rsm_webapi_audio::audio::MAX_PUMP * 48_000.0) as usize + 128;
+    let cap = (sillar_webapi_audio::audio::MAX_PUMP * 48_000.0) as usize + 128;
     assert!(frames > 0 && frames <= cap, "{frames} tramas en una tarea (tope {cap})");
     for _ in 0..20 {
         w.run_tasks(100);
@@ -292,14 +292,14 @@ fn realtime_work_per_task_is_bounded() {
     sh.now.set(sh.now.get() + 10_000.0);
     w.run_tasks(100);
     let t: f64 = js(&mut w, "c.currentTime").parse().unwrap();
-    assert!(t < rsm_webapi_audio::audio::MAX_CATCH_UP, "{t}");
+    assert!(t < sillar_webapi_audio::audio::MAX_CATCH_UP, "{t}");
 }
 
 /// El calculo sin conexion va por trozos de `MAX_RENDER_CHUNK` como mucho, cada uno en su tarea.
 #[test]
 fn offline_rendering_goes_in_chunks() {
     let (mut w, sh) = window();
-    let chunk = rsm_webapi_audio::audio::MAX_RENDER_CHUNK;
+    let chunk = sillar_webapi_audio::audio::MAX_RENDER_CHUNK;
     js(&mut w, &format!("var c = new OfflineAudioContext(1, {}, 44100), done = false; c.startRendering().then(() => {{ done = true; }}); 0", 4 * chunk));
     let mut tasks = 0;
     let mut seen = 0.0f64;
@@ -320,7 +320,7 @@ fn offline_rendering_goes_in_chunks() {
 #[test]
 fn contexts_are_limited() {
     let (mut w, _) = window();
-    let max = rsm_webapi_audio::audio::MAX_CONTEXTS;
+    let max = sillar_webapi_audio::audio::MAX_CONTEXTS;
     check(
         &mut w,
         &format!(
@@ -374,7 +374,7 @@ fn decode_is_bounded_and_always_settles() {
     }
     assert_eq!(js(&mut w, "out['grande']"), "512000:768000");
     // 512 000 tramas de 33 muestras de entrada cada una, en pasos de `DECODE_STEP_WORK`.
-    let steps = 512_000 * 33 / rsm_webapi_audio::audio::DECODE_STEP_WORK;
+    let steps = 512_000 * 33 / sillar_webapi_audio::audio::DECODE_STEP_WORK;
     assert!(steps >= 4 && tasks >= steps, "{tasks} tareas para {steps} pasos");
 }
 
@@ -384,7 +384,7 @@ fn decode_is_bounded_and_always_settles() {
 #[test]
 fn native_memory_is_shared_and_capped() {
     let (mut w, _) = window();
-    let max = rsm_webapi_audio::audio::MAX_NATIVE_BYTES;
+    let max = sillar_webapi_audio::audio::MAX_NATIVE_BYTES;
     // 70 nodos con un buffer de 8 MB: sin compartir pasarian del tope.
     assert!(70 * (8 << 20) > max);
     check(
@@ -400,7 +400,7 @@ fn native_memory_is_shared_and_capped() {
          throws(() => { c.createConvolver().buffer = ir; }, 'NotSupportedError');",
     );
     // Cada retardo de 179 s cuenta dos canales a 48 kHz.
-    let each = rsm_webapi_audio::audio::delay_bytes(179.0, 48_000.0);
+    let each = sillar_webapi_audio::audio::delay_bytes(179.0, 48_000.0);
     let delays: usize = js(&mut w, "delays").parse().unwrap();
     assert_eq!(delays, (max - (8 << 20)) / each, "{delays} retardos de {each} bytes");
 }
@@ -516,7 +516,7 @@ fn closed_offline_context_keeps_its_last_values() {
            r.push(f[6]);
            out = r.join(' ');
          })().catch(e => { out = 'excepcion ' + e; }); 0";
-    js(&mut w, &script.replace("N_CTX", &(rsm_webapi_audio::audio::MAX_CONTEXTS + 2).to_string()));
+    js(&mut w, &script.replace("N_CTX", &(sillar_webapi_audio::audio::MAX_CONTEXTS + 2).to_string()));
     run_until(&mut w, &sh, "out !== null");
     let out = js(&mut w, "out");
     let v: Vec<&str> = out.split(' ').collect();
@@ -558,7 +558,7 @@ fn completion_event_cannot_be_forged() {
 #[test]
 fn node_memory_is_capped() {
     let (mut w, sh) = window();
-    let max = rsm_webapi_audio::audio::MAX_NATIVE_BYTES;
+    let max = sillar_webapi_audio::audio::MAX_NATIVE_BYTES;
     // Analizadores: tantos como caben, y no mas.
     let r = js(
         &mut w,
@@ -637,7 +637,7 @@ fn delay_growth_is_capped() {
 fn render_work_per_task_is_bounded() {
     const N: u64 = 1000;
     // Cada GainNode conectado cuesta al menos un canal de entrada, uno de salida y su parametro.
-    let per_task = (rsm_webapi_audio::audio::RENDER_WORK / (N * 3 * 128) + 1) * 128;
+    let per_task = (sillar_webapi_audio::audio::RENDER_WORK / (N * 3 * 128) + 1) * 128;
     let graph = format!("for (let i = 0; i < {N}; i++) {{ const g = c.createGain(); s.connect(g); g.connect(c.destination); }} s.start();");
     // Sin conexion.
     let (mut w, sh) = window();
@@ -712,7 +712,7 @@ fn decodes_are_limited() {
     run_until(&mut w, &sh, "out.big !== undefined && out.small !== undefined");
     assert_eq!(js(&mut w, "out.big + ' ' + out.small"), "EncodingError 10");
     let (mut w, sh) = window();
-    let n = rsm_webapi_audio::audio::MAX_DECODE_JOBS + 2;
+    let n = sillar_webapi_audio::audio::MAX_DECODE_JOBS + 2;
     js(
         &mut w,
         &format!(
@@ -740,8 +740,8 @@ fn decodes_are_limited() {
     }
     assert_eq!(at.len(), n);
     // 320 000 tramas de 33 muestras de entrada: varios pasos cada una.
-    let steps = 320_000 * 33 / rsm_webapi_audio::audio::DECODE_STEP_WORK;
-    let max = rsm_webapi_audio::audio::MAX_DECODE_JOBS;
+    let steps = 320_000 * 33 / sillar_webapi_audio::audio::DECODE_STEP_WORK;
+    let max = sillar_webapi_audio::audio::MAX_DECODE_JOBS;
     assert!(at[max] - at[max - 1] >= steps, "{at:?} ({steps} pasos)");
 }
 
@@ -855,7 +855,7 @@ fn compressed_audio_decodes_by_steps() {
     assert!((len - frames).abs() <= 1.0, "{len} tramas, no {frames}");
     assert_eq!(js(&mut w, "out.bad"), "EncodingError");
     // 480 000 muestras en pasos de `DECODE_PACKET_WORK`, y luego el remuestreo.
-    let steps = packets * 960 / rsm_webapi_audio::audio::DECODE_PACKET_WORK;
+    let steps = packets * 960 / sillar_webapi_audio::audio::DECODE_PACKET_WORK;
     assert!(steps >= 3 && tasks > steps, "{tasks} tareas para {steps} pasos");
 }
 
@@ -864,7 +864,7 @@ fn compressed_audio_decodes_by_steps() {
 #[test]
 fn compressed_decodes_are_limited() {
     let (mut w, sh) = window();
-    let n = rsm_webapi_audio::audio::MAX_DECODE_JOBS + 3;
+    let n = sillar_webapi_audio::audio::MAX_DECODE_JOBS + 3;
     js(
         &mut w,
         &format!(
@@ -952,7 +952,7 @@ fn compressed_decoding_caps_an_overstated_length() {
     let packets = 2000;
     let hex = ogg_opus_hex_with(packets, 8, |i, last| if last { i64::MAX / 2 } else { (i as i64 + 1) * 960 });
     let file = hex.len() / 2;
-    let delay = rsm_webapi_audio::audio::delay_bytes(0.1, 48_000.0);
+    let delay = sillar_webapi_audio::audio::delay_bytes(0.1, 48_000.0);
     // Sin decodificar caben `free` lineas; con la decodificacion empezada, `busy`.
     let free = decode_and_fill(&ogg_opus_hex(1, 9)).1;
     let (r, busy) = decode_and_fill(&hex);
@@ -994,7 +994,7 @@ fn compressed_decoding_counts_while_it_runs() {
 
     // Una mas que `MAX_DECODE_JOBS`: la ultima espera a que acabe otra.
     let (mut w, sh) = window();
-    let n = rsm_webapi_audio::audio::MAX_DECODE_JOBS + 1;
+    let n = sillar_webapi_audio::audio::MAX_DECODE_JOBS + 1;
     js(
         &mut w,
         &format!(
@@ -1020,7 +1020,7 @@ fn compressed_decoding_counts_while_it_runs() {
         }
     }
     // 576 000 muestras: cuatro pasos de decodificacion cada una, mas los del remuestreo.
-    let steps = 600 * 960 / rsm_webapi_audio::audio::DECODE_PACKET_WORK;
+    let steps = 600 * 960 / sillar_webapi_audio::audio::DECODE_PACKET_WORK;
     assert!(at[n - 1] - at[n - 2] >= steps, "{at:?} ({steps} pasos)");
 }
 

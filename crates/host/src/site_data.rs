@@ -5,8 +5,8 @@
 use crate::frames::storage_access::partition_of;
 use crate::host::{NetContext, Processes};
 use crate::storage::LocalStorage;
-use rsm_net::DataClear;
-use rsm_url::Site;
+use sillar_net::DataClear;
+use sillar_url::Site;
 use std::sync::Arc;
 
 #[derive(Default)]

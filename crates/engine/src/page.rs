@@ -1,7 +1,7 @@
 //! Ciclo de vida de un documento: analisis incremental, hojas de estilo, recursos, estado de
 //! carga, temporizadores y pintura.
 //!
-//! Con scripts ([`ScriptOptions`]), el documento pasa a ser de la ventana de `rsm-webapi` y
+//! Con scripts ([`ScriptOptions`]), el documento pasa a ser de la ventana de `sillar-webapi` y
 //! este modulo solo lo lee; lo que los scripts provocan se atiende en `scripted.rs`.
 //!
 //! No soportado: `<embed>` y `<object>` salvo con imagenes (`pictures.rs`) o con un PDF (los marcos, `<iframe>`, `<frame>` y los PDF incrustados, estan en `frames.rs`), `<meta name=viewport>` (el viewport es siempre el de la ventana), hojas
@@ -16,12 +16,12 @@ use crate::limits::*;
 use crate::order::{AgentOrder, Emitted};
 use crate::script::{DocTime, Script, Services};
 use crate::view::{Env, View};
-use rsm_css::StyleSheet;
-use rsm_dom::{Document, NodeId};
-use rsm_gfx::{DisplayList, IRect};
-use rsm_html::Encoding;
-use rsm_html::encoding::{Decoder, sniff_bom};
-use rsm_url::Url;
+use sillar_css::StyleSheet;
+use sillar_dom::{Document, NodeId};
+use sillar_gfx::{DisplayList, IRect};
+use sillar_html::Encoding;
+use sillar_html::encoding::{Decoder, sniff_bom};
+use sillar_url::Url;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -131,9 +131,9 @@ pub(crate) struct Doc {
     csp_report_only: Vec<String>,
     /// Politicas del documento (cabeceras y `<meta>`), tambien sin scripts: lo que pide el motor
     /// (imagenes, hojas, fuentes...) se comprueba con ellas (ver [`Doc::csp_allows`]).
-    pub(crate) csp_policies: Vec<rsm_webapi::CspPolicy>,
+    pub(crate) csp_policies: Vec<sillar_webapi::CspPolicy>,
     /// Las de `<meta>` que el escaner vio por delante del parser (ver [`Doc::speculate`]).
-    scan_csp: Vec<rsm_webapi::CspPolicy>,
+    scan_csp: Vec<sillar_webapi::CspPolicy>,
     /// Elementos cuyo recurso termino: falta avisar a los scripts con `load` o `error`.
     pub(crate) loads: Vec<(NodeId, bool)>,
     /// Ultimo fotograma ofrecido a `requestAnimationFrame`.
@@ -192,7 +192,7 @@ pub(crate) struct Doc {
     pub(crate) queue: VecDeque<(FetchRequest, Fetch, Option<CspLists>)>,
     /// Cargas de documentos en blanco de marcos que esperan turno, y las que estan en vuelo.
     /// Van aparte: pueden ser muchas y no deben dejar detras las de la pagina.
-    blank_queue: VecDeque<rsm_webapi::BlankLoad>,
+    blank_queue: VecDeque<sillar_webapi::BlankLoad>,
     blank_flying: usize,
     buffers: HashMap<RequestId, (ResponseHead, Vec<u8>)>,
     /// Recursos pedidos y terminados, para el progreso.
@@ -232,7 +232,7 @@ pub(crate) struct Doc {
     pub caret_at: Instant,
     pub(crate) clock: DocTime,
     /// Analisis especulativo del HTML que el parser aun no ha alcanzado (ver `preload`).
-    scanner: Option<rsm_html::preload::Scanner>,
+    scanner: Option<sillar_html::preload::Scanner>,
     /// Base que fijaria un `<base>` visto por el escaner.
     scan_base: Option<Url>,
     /// La de `<meta name=referrer>` que el escaner vio por delante del parser.
@@ -262,8 +262,8 @@ struct Preload {
     /// solo hasta que acaba de analizarse.
     linked: bool,
     /// Tiempos de Resource Timing que llegaron antes de que nadie la reclamara.
-    timing: Option<rsm_webapi::ResourceTiming>,
-    body_timing: Option<rsm_webapi::BodyTiming>,
+    timing: Option<sillar_webapi::ResourceTiming>,
+    body_timing: Option<sillar_webapi::BodyTiming>,
 }
 
 /// Clave en la linea de tiempo de la ventana de un recurso que pide el motor (imagenes, hojas,
@@ -319,7 +319,7 @@ pub struct Page {
     pub(crate) doc: Option<Doc>,
     /// El agente del documento, prestado por el integrador mientras lo atiende, y la pagina de
     /// esta en el.
-    agent: Option<(rsm_webapi::Agent, u32)>,
+    agent: Option<(sillar_webapi::Agent, u32)>,
     /// La lista comun del agente, si ha estado en uno.
     order: Option<AgentOrder>,
     /// Cuando acabo el ultimo calculo de estilos y layout, y lo que costo.
@@ -616,7 +616,7 @@ impl Page {
     }
 
     /// Novedad de `BroadcastChannel` o Web Locks para el documento (`ctx` 0) o uno de sus workers.
-    pub fn coord_event(&mut self, host: &mut dyn Host, ctx: u32, ev: rsm_webapi::CoordEvent) {
+    pub fn coord_event(&mut self, host: &mut dyn Host, ctx: u32, ev: sillar_webapi::CoordEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.coord_event(ctx, ev));
         }
@@ -624,7 +624,7 @@ impl Page {
     }
 
     /// Respuesta del anfitrion a [`Host::credentials_send`].
-    pub fn credentials_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::credentials::CredentialsEvent) {
+    pub fn credentials_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::credentials::CredentialsEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.credentials_event(ev));
         }
@@ -632,7 +632,7 @@ impl Page {
     }
 
     /// Fotograma o novedad del decodificador de video `decoder` (ver [`Host::codec_send`]).
-    pub fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: rsm_webapi::codecs::CodecEvent) {
+    pub fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: sillar_webapi::codecs::CodecEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.codec_event(decoder, ev));
         }
@@ -640,7 +640,7 @@ impl Page {
     }
 
     /// Respuesta o novedad de [`Host::device_send`].
-    pub fn device_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::devices::DeviceEvent) {
+    pub fn device_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::devices::DeviceEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.device_event(ev));
         }
@@ -714,7 +714,7 @@ impl Page {
     /// Respuesta a la peticion `request` de [`ScriptServices::fs_call`].
     ///
     /// [`ScriptServices::fs_call`]: crate::host::ScriptServices::fs_call
-    pub fn fs_answer(&mut self, host: &mut dyn Host, request: u32, answer: rsm_webapi::fsaccess::FsAnswer) {
+    pub fn fs_answer(&mut self, host: &mut dyn Host, request: u32, answer: sillar_webapi::fsaccess::FsAnswer) {
         if let Some(d) = &mut self.doc {
             d.js(move |w| w.fs_answer(request, answer));
         }
@@ -733,7 +733,7 @@ impl Page {
     }
 
     /// Respuesta del anfitrion a [`Host::capture_send`], o `devicechange`.
-    pub fn capture_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::capture::CaptureEvent) {
+    pub fn capture_event(&mut self, host: &mut dyn Host, ev: sillar_webapi::capture::CaptureEvent) {
         if let Some(d) = &mut self.doc {
             d.js(|w| w.capture_event(ev));
         }
@@ -823,7 +823,7 @@ impl Page {
 
     /// Enlaces que se pintan como visitados en los documentos que se carguen a partir de
     /// ahora. El anfitrion decide cuales: el motor no tiene otra fuente, y a los scripts
-    /// `:visited` nunca les llega (ver `rsm-css`).
+    /// `:visited` nunca les llega (ver `sillar-css`).
     pub fn set_visited_links(&mut self, urls: Vec<String>) {
         self.visited = Rc::new(urls.into_iter().take(MAX_VISITED).collect());
     }
@@ -859,7 +859,7 @@ impl Page {
 
     /// Pone en un agente el documento actual, como el de la pagina `page`, y entrega su runtime.
     /// `None` si no ejecuta scripts o ya esta en uno.
-    pub fn share(&mut self, page: u32) -> Option<rsm_webapi::Agent> {
+    pub fn share(&mut self, page: u32) -> Option<sillar_webapi::Agent> {
         self.doc.as_mut()?.dom.script_mut()?.window.share(page)
     }
 
@@ -867,7 +867,7 @@ impl Page {
     /// recupera con [`Page::return_agent`]. Los documentos que se carguen mientras tanto se crean
     /// en el. Los demas documentos del agente tienen que tener prestado lo suyo
     /// ([`Page::lend_peer`]).
-    pub fn lend_agent(&mut self, mut agent: rsm_webapi::Agent, page: u32, order: &AgentOrder) {
+    pub fn lend_agent(&mut self, mut agent: sillar_webapi::Agent, page: u32, order: &AgentOrder) {
         if let Some(s) = self.doc.as_mut().and_then(|d| d.dom.script_mut()) {
             s.window.lend(&mut agent);
         }
@@ -891,7 +891,7 @@ impl Page {
         }
     }
 
-    pub fn return_agent(&mut self) -> Option<rsm_webapi::Agent> {
+    pub fn return_agent(&mut self) -> Option<sillar_webapi::Agent> {
         let (mut agent, _) = self.agent.take()?;
         if let Some(s) = self.doc.as_mut().and_then(|d| d.dom.script_mut()) {
             s.window.unlend(&mut agent);
@@ -945,7 +945,7 @@ impl Page {
 
     /// El documento inicial de la emergente `key` que abrio el de esta pagina, para que se lo
     /// quede la pagina `page` del agente, cuyos servicios son `services`.
-    pub fn take_popup(&mut self, agent: &mut rsm_webapi::Agent, key: u32, page: u32, services: Services) -> Option<Popup> {
+    pub fn take_popup(&mut self, agent: &mut sillar_webapi::Agent, key: u32, page: u32, services: Services) -> Option<Popup> {
         self.doc.as_mut()?.dom.script_mut()?.adopt_popup(agent, key, page, services).map(Popup)
     }
 
@@ -1048,14 +1048,14 @@ impl Page {
     }
 
     /// Tiempos de Resource Timing de una respuesta (para la linea de tiempo de la ventana).
-    pub fn resource_timing(&mut self, id: RequestId, t: rsm_webapi::ResourceTiming) {
+    pub fn resource_timing(&mut self, id: RequestId, t: sillar_webapi::ResourceTiming) {
         if let Some(d) = &mut self.doc {
             d.resource_timing(id, t);
         }
     }
 
     /// Fin y tamanos del cuerpo del documento (Navigation Timing).
-    pub fn document_timing(&mut self, b: rsm_webapi::BodyTiming) {
+    pub fn document_timing(&mut self, b: sillar_webapi::BodyTiming) {
         if let Some(d) = &mut self.doc {
             // Si el documento se vuelve a empezar (otra codificacion), la ventana nueva lo conserva.
             if let Some(o) = &mut d.script_options {
@@ -1066,7 +1066,7 @@ impl Page {
     }
 
     /// Fin y tamanos del cuerpo de una respuesta (para la linea de tiempo de la ventana).
-    pub fn body_timing(&mut self, id: RequestId, b: rsm_webapi::BodyTiming) {
+    pub fn body_timing(&mut self, id: RequestId, b: sillar_webapi::BodyTiming) {
         if let Some(d) = &mut self.doc {
             d.body_timing(id, b);
         }
@@ -1099,7 +1099,7 @@ impl Page {
     }
 
     /// Novedad del WebSocket `socket` del documento.
-    pub fn ws_notice(&mut self, host: &mut dyn Host, socket: u32, notice: rsm_webapi::WsNotice) {
+    pub fn ws_notice(&mut self, host: &mut dyn Host, socket: u32, notice: sillar_webapi::WsNotice) {
         if let Some(d) = &mut self.doc {
             d.js(move |w| w.ws_notice(u64::from(socket), notice));
         }
@@ -1142,12 +1142,12 @@ impl Page {
 
     /// Pantalla y ventana reales del navegador (`screen`, `outerWidth`, `screenX`,
     /// `device-width`...). Las de todos los marcos de una pestana son las de su ventana.
-    pub fn set_screen(&mut self, host: &mut dyn Host, screen: rsm_webapi::ScreenInfo) {
+    pub fn set_screen(&mut self, host: &mut dyn Host, screen: sillar_webapi::ScreenInfo) {
         if self.env.screen == Some(screen) {
             return;
         }
         // Si solo se movio el documento (se desplazo su marco) no hay nada que recalcular.
-        let moved = self.env.screen.is_some_and(|s| rsm_webapi::ScreenInfo { view: screen.view, ..s } == screen);
+        let moved = self.env.screen.is_some_and(|s| sillar_webapi::ScreenInfo { view: screen.view, ..s } == screen);
         self.env.screen = Some(screen);
         match &mut self.doc {
             Some(d) if moved => d.view.env.screen = Some(screen),
@@ -1281,7 +1281,7 @@ impl Page {
     }
 
     /// Formatos de medios que el sistema decodifica de verdad.
-    pub fn set_media_formats(&mut self, formats: rsm_media::mime::Formats) {
+    pub fn set_media_formats(&mut self, formats: sillar_media::mime::Formats) {
         if let Some(d) = &mut self.doc {
             d.view.shared.media.borrow_mut().set_formats(formats.clone());
         }
@@ -1291,7 +1291,7 @@ impl Page {
     /// Novedad de un reproductor abierto con [`Host::media_open`].
     pub fn media_event(&mut self, host: &mut dyn Host, player: u32, update: crate::media::MediaUpdate) {
         if let Some(d) = &mut self.doc {
-            if let crate::media::MediaUpdate::State(rsm_media::element::Update::Error { code, message }) = &update {
+            if let crate::media::MediaUpdate::State(sillar_media::element::Update::Error { code, message }) = &update {
                 host.warn(&format!("No se puede reproducir el medio (error {code}): {message}"), d.url.as_str());
             }
             if matches!(update, crate::media::MediaUpdate::State(_)) {
@@ -1306,7 +1306,7 @@ impl Page {
 
     /// Un paso de un arrastre (ver [`crate::host::Host::start_drag`]). Devuelve el efecto con el
     /// que se contesta.
-    pub fn drag(&mut self, host: &mut dyn Host, tell: rsm_drag::Tell) -> rsm_drag::Effect {
+    pub fn drag(&mut self, host: &mut dyn Host, tell: sillar_drag::Tell) -> sillar_drag::Effect {
         let effect = self.doc.as_mut().map(|d| d.drag_tell(tell)).unwrap_or_default();
         self.sync(host);
         effect
@@ -1419,7 +1419,7 @@ impl Page {
     /// El documento se va a dejar por otro: `pageswap` se dara al abandonarlo, antes de
     /// `pagehide`. `kind`: 0 `push`, 1 `replace`, 2 `reload`, 3 `traverse`; `to`, la entrada a la
     /// que se va si es del mismo origen.
-    pub fn swap(&mut self, kind: u8, to: Option<rsm_webapi::HistoryEntry>) {
+    pub fn swap(&mut self, kind: u8, to: Option<sillar_webapi::HistoryEntry>) {
         if let Some(d) = &mut self.doc {
             d.js(move |w| w.set_page_swap(kind, to));
         }
@@ -1427,7 +1427,7 @@ impl Page {
 
     /// [`Self::swap`] cuando la navegacion admite transicion entre documentos: si este la pide,
     /// captura ya y devuelve lo que [`Self::set_inbound_transition`] da al que venga.
-    pub fn swap_with_transition(&mut self, host: &mut dyn Host, kind: u8, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_view_transition::Captured> {
+    pub fn swap_with_transition(&mut self, host: &mut dyn Host, kind: u8, to: Option<sillar_webapi::HistoryEntry>) -> Option<sillar_view_transition::Captured> {
         self.swap(kind, to);
         let captured = self.doc.as_mut()?.outbound_transition(host)?;
         self.sync(host);
@@ -1435,7 +1435,7 @@ impl Page {
     }
 
     /// La captura del documento sustituido (o dejado al volver); de otro origen, o sin guion, se suelta.
-    pub fn set_inbound_transition(&mut self, captured: rsm_view_transition::Captured) {
+    pub fn set_inbound_transition(&mut self, captured: sillar_view_transition::Captured) {
         if let Some(d) = self.doc.as_mut().filter(|d| d.dom.scripted()) {
             let (origin, now) = (d.document_origin(), d.now());
             d.view.transition.set_inbound(captured, &origin, now);
@@ -1443,7 +1443,7 @@ impl Page {
     }
 
     /// El documento congelado va a volver desde `from`: su nueva `navigation.activation`.
-    pub fn reactivation(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>) {
+    pub fn reactivation(&mut self, entry: sillar_webapi::HistoryEntry, from: Option<sillar_webapi::HistoryEntry>) {
         if let Some(d) = &mut self.doc {
             d.js(move |w| w.reactivation(entry, from));
         }
@@ -1515,18 +1515,18 @@ impl Page {
 
     /// [`Page::restore_same_document`] con lo que dice el navegador: las entradas, si lo pidio el
     /// usuario desde la interfaz y si la pagina puede cancelarlo.
-    pub fn traverse(&mut self, host: &mut dyn Host, url: &str, index: u32, list: Option<rsm_webapi::HistoryList>, user: bool, cancelable: bool) {
+    pub fn traverse(&mut self, host: &mut dyn Host, url: &str, index: u32, list: Option<sillar_webapi::HistoryList>, user: bool, cancelable: bool) {
         if let Some(d) = &mut self.doc
             && let Ok(u) = Url::parse(url)
         {
             // `navigate` antes de moverse: la pagina puede cancelarlo o interceptarlo.
-            let outcome = d.js(|w| w.history_traverse_announce(url, index, list.as_ref(), user, cancelable)).unwrap_or(rsm_webapi::NavigateOutcome::Proceed);
+            let outcome = d.js(|w| w.history_traverse_announce(url, index, list.as_ref(), user, cancelable)).unwrap_or(sillar_webapi::NavigateOutcome::Proceed);
             // Aplazado (`precommitHandler`), lo hace `HistoryCommand::Traversed` cuando cumpla.
-            if !matches!(outcome, rsm_webapi::NavigateOutcome::Cancel | rsm_webapi::NavigateOutcome::Deferred) {
+            if !matches!(outcome, sillar_webapi::NavigateOutcome::Cancel | sillar_webapi::NavigateOutcome::Deferred) {
                 d.enter_entry(index, u);
                 // Interceptado, la vista se mueve al acabar sus manejadores.
-                if outcome == rsm_webapi::NavigateOutcome::Proceed {
-                    d.history_scroll(rsm_webapi::HistoryScroll::Restore);
+                if outcome == sillar_webapi::NavigateOutcome::Proceed {
+                    d.history_scroll(sillar_webapi::HistoryScroll::Restore);
                 }
                 let url = url.to_string();
                 d.js(move |w| w.history_traversed(&url, index, list));
@@ -1555,7 +1555,7 @@ impl Page {
     }
 
     /// El navegador cambio las entradas sin recorrerlas (vuelta de la cache de ida y vuelta).
-    pub fn history_listed(&mut self, host: &mut dyn Host, list: rsm_webapi::HistoryList) {
+    pub fn history_listed(&mut self, host: &mut dyn Host, list: sillar_webapi::HistoryList) {
         if let Some(d) = &mut self.doc {
             d.js(move |w| w.history_listed(list));
         }
@@ -1675,7 +1675,7 @@ impl Page {
     /// Lista de dibujo de lo visible.
     pub fn paint(&mut self, host: &mut dyn Host) -> Painted {
         let blank = |dark: bool| {
-            let background = if dark { rsm_gfx::Color::rgb(18, 18, 18) } else { rsm_gfx::Color::WHITE };
+            let background = if dark { sillar_gfx::Color::rgb(18, 18, 18) } else { sillar_gfx::Color::WHITE };
             Painted { list: Arc::new(DisplayList { background, ..DisplayList::default() }), scroll: None }
         };
         let Some(d) = &mut self.doc else { return blank(self.env.dark) };
@@ -1872,7 +1872,7 @@ impl Page {
             return self.doc.as_mut()?.js(|w| Ok(w.deferred_ran().join(" ")));
         }
         let src = source.to_string();
-        let r = self.doc.as_mut()?.js(move |w| w.eval(&src, "rsm:eval"));
+        let r = self.doc.as_mut()?.js(move |w| w.eval(&src, "sillar:eval"));
         self.sync(host);
         r
     }

@@ -5,11 +5,11 @@
 //! corren siempre. `gpu_sandbox_matrix` lanza hijos aislados con cada relajacion del sandbox y
 //! anota que funciona en cada uno: es la medida en que se apoya `docs/GPU.md`.
 
-use rsm_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
-use rsm_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
-use rsm_sys::sandbox::{self, MediaProfile, Relax, SandboxConfig};
-use rsm_sys_gpu::{self as gpu, Device, Driver, Program, ShaderStage};
-use rsm_sys_gpu::{DemuxerGpu, VideoDecoderGpu, VideoFrameGpu};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+use sillar_sys::sandbox::{self, MediaProfile, Relax, SandboxConfig};
+use sillar_sys_gpu::{self as gpu, Device, Driver, Program, ShaderStage};
+use sillar_sys_gpu::{DemuxerGpu, VideoDecoderGpu, VideoFrameGpu};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::windows::io::{AsHandle, AsRawHandle};
 use std::path::PathBuf;
@@ -226,16 +226,16 @@ fn shared_texture_crosses_devices() {
     producer.flush();
     // Igual que haria el navegador con el valor que le da el proceso de GPU.
     let value = shared.handle.as_raw_handle() as usize as u64;
-    let received = gpu::receive_shared_handle(rsm_sys::process::current_process(), value).unwrap();
+    let received = gpu::receive_shared_handle(sillar_sys::process::current_process(), value).unwrap();
     let opened = consumer.open_shared(received.as_handle()).unwrap();
     assert_eq!((opened.width(), opened.height()), (96, 64));
     assert!(close(&consumer.read_back(&opened).unwrap(), &px));
     // Un handle que no es una textura compartida no se abre.
     let shm = SharedMemory::create(4096).unwrap();
-    let bogus = shm.share_with(rsm_sys::process::current_process(), SharedAccess::ReadOnly).unwrap();
-    let bogus = gpu::receive_shared_handle(rsm_sys::process::current_process(), bogus.0).unwrap();
+    let bogus = shm.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).unwrap();
+    let bogus = gpu::receive_shared_handle(sillar_sys::process::current_process(), bogus.0).unwrap();
     assert!(consumer.open_shared(bogus.as_handle()).is_err());
-    assert!(gpu::receive_shared_handle(rsm_sys::process::current_process(), 0).is_err());
+    assert!(gpu::receive_shared_handle(sillar_sys::process::current_process(), 0).is_err());
 }
 
 #[test]
@@ -243,11 +243,11 @@ fn presents_texture_in_own_window() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    use rsm_sys::window::{Event, EventLoop, Window, WindowAttributes};
+    use sillar_sys::window::{Event, EventLoop, Window, WindowAttributes};
     let dev = hardware().unwrap_or_else(|| Device::create(Driver::Warp, false).unwrap());
     let el = EventLoop::new().unwrap();
     let attrs = WindowAttributes {
-        title: "rsm-gpu-prueba".into(),
+        title: "sillar-gpu-prueba".into(),
         size: (320, 200),
         position: Some((40, 40)),
         visible: true,
@@ -298,11 +298,11 @@ fn surface_handle_shows_foreign_drawing() {
     if sandbox::is_sandboxed_child() {
         return;
     }
-    use rsm_sys::window::{Event, EventLoop, Window, WindowAttributes};
+    use sillar_sys::window::{Event, EventLoop, Window, WindowAttributes};
     let dev = hardware().unwrap_or_else(|| Device::create(Driver::Warp, false).unwrap());
     let el = EventLoop::new().unwrap();
     let attrs = WindowAttributes {
-        title: "rsm-gpu-superficie".into(),
+        title: "sillar-gpu-superficie".into(),
         size: (320, 200),
         position: Some((80, 80)),
         visible: true,
@@ -312,7 +312,7 @@ fn surface_handle_shows_foreign_drawing() {
     let win = Window::new(&el, &attrs).unwrap();
     let (w, h) = win.inner_size();
     let producer = gpu::SurfaceProducer::new(&dev, w, h).unwrap();
-    let received = gpu::receive_shared_handle(rsm_sys::process::current_process(), producer.handle().as_raw_handle() as usize as u64).unwrap();
+    let received = gpu::receive_shared_handle(sillar_sys::process::current_process(), producer.handle().as_raw_handle() as usize as u64).unwrap();
     let view = gpu::SurfaceView::new(&win, received.as_handle()).unwrap();
     let mut frames = 0;
     let timer = el.set_timer(Duration::from_millis(16)).unwrap();
@@ -329,7 +329,7 @@ fn surface_handle_shows_foreign_drawing() {
     })
     .unwrap();
     el.kill_timer(timer);
-    if rsm_sys::system::session_disconnected() {
+    if sillar_sys::system::session_disconnected() {
         omitida("sesion desconectada: no se comprueba que Windows componga la superficie");
     } else {
         let img = win.capture().unwrap();
@@ -378,7 +378,7 @@ const VH: u32 = 360;
 const VFRAMES: u32 = 30;
 
 fn make_mp4() -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("rsm-sys-gpu-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-sys-gpu-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let path = dir.join(format!("{}-prueba.mp4", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -413,7 +413,7 @@ fn decode(source: Arc<dyn ByteSource>, device: Option<&Device>) -> std::io::Resu
         None => demux.video_decoder(v)?,
     };
     let (mut frames, mut on_gpu, mut luma) = (0u32, false, 0u32);
-    let mut take = |f: rsm_sys::media::VideoFrame, frames: &mut u32| -> std::io::Result<()> {
+    let mut take = |f: sillar_sys::media::VideoFrame, frames: &mut u32| -> std::io::Result<()> {
         if *frames == 0 {
             on_gpu = f.on_gpu();
             let fmt = f.format;
@@ -507,8 +507,8 @@ fn frames_without_draining(device: Option<&Device>, low_latency: bool) -> u32 {
     demux.select(v, true).unwrap();
     let (_, w, h, header) = demux.video_config(v).unwrap();
     let mut dec = match device {
-        Some(d) => rsm_sys::media::VideoDecoder::h264_gpu(w, h, &header, d, low_latency).unwrap(),
-        None => rsm_sys::media::VideoDecoder::h264(w, h, &header, low_latency).unwrap(),
+        Some(d) => sillar_sys::media::VideoDecoder::h264_gpu(w, h, &header, d, low_latency).unwrap(),
+        None => sillar_sys::media::VideoDecoder::h264(w, h, &header, low_latency).unwrap(),
     };
     let mut frames = 0;
     loop {
@@ -662,7 +662,7 @@ fn child_body(chan: &Channel) {
     let _ = chan.send(format!("registro_usuario|{}", if sandbox::can_read_registry(true) { "PERMITIDO" } else { "bloqueado" }).as_bytes());
     // Con win32k el proceso puede cargar user32 y abrir el portapapeles; el job (sin lectura
     // del portapapeles) debe impedir que lea su contenido. Solo se informa de la longitud.
-    let clip = match rsm_sys::window::clipboard::get_text() {
+    let clip = match sillar_sys::window::clipboard::get_text() {
         Ok(Some(t)) if !t.is_empty() => format!("PERMITIDO ({} caracteres)", t.chars().count()),
         Ok(_) => "bloqueado (abre, pero no hay texto que leer)".to_string(),
         Err(x) => format!("bloqueado ({x})"),
@@ -686,20 +686,20 @@ struct Run {
     leaked: bool,
 }
 
-fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &rsm_sys::window::EventLoop) -> Run {
+fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &sillar_sys::window::EventLoop) -> Run {
     // Una ventana por hijo: DirectComposition admite un solo objetivo por ventana.
-    let attrs = rsm_sys::window::WindowAttributes {
-        title: "rsm-gpu-sandbox".into(),
+    let attrs = sillar_sys::window::WindowAttributes {
+        title: "sillar-gpu-sandbox".into(),
         size: (200, 120),
         position: Some((120, 120)),
         visible: true,
         activate: false,
         ..Default::default()
     };
-    let window = &rsm_sys::window::Window::new(el, &attrs).unwrap();
+    let window = &sillar_sys::window::Window::new(el, &attrs).unwrap();
     let tcp = TcpListener::bind("127.0.0.1:0").unwrap();
     tcp.set_nonblocking(true).unwrap();
-    let dir = std::env::temp_dir().join(format!("rsm-sys-gpu-secreto-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-sys-gpu-secreto-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let secret = dir.join("secreto.txt");
     std::fs::write(&secret, b"secreto").unwrap();
@@ -721,7 +721,7 @@ fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &r
     shm.write(0, data).unwrap();
     let h = shm.share_with(child.as_handle(), SharedAccess::ReadOnly).unwrap();
     let params =
-        format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), rsm_sys::system::system_directory().unwrap().display());
+        format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), sillar_sys::system::system_directory().unwrap().display());
     let mut run = Run { lines: Vec::new(), shared_ok: None, surface_ok: None, surface_skipped: false, leaked: false };
     let mut view: Option<gpu::SurfaceView> = None;
     // El canal se lee en otro hilo y este atiende los mensajes de la ventana mientras espera: con
@@ -745,7 +745,7 @@ fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &r
             match rx.recv_timeout(Duration::from_millis(15)) {
                 Ok(m) => break m,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err(rsm_sys::ipc::IpcError::Disconnected),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err(sillar_sys::ipc::IpcError::Disconnected),
             }
         };
         let m = match m {
@@ -795,7 +795,7 @@ fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &r
         }
         if m == "presentada" {
             // Con la sesion desconectada no se puede saber si se ve: queda sin comprobar.
-            run.surface_skipped = view.is_some() && rsm_sys::system::session_disconnected();
+            run.surface_skipped = view.is_some() && sillar_sys::system::session_disconnected();
             if view.is_some() && !run.surface_skipped {
                 let mut last = 0;
                 // DWM tarda unos fotogramas en componer por primera vez una superficie ajena, y
@@ -803,7 +803,7 @@ fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &r
                 let until = std::time::Instant::now() + Duration::from_secs(10);
                 let seen = std::iter::from_fn(|| (std::time::Instant::now() < until).then_some(())).any(|_| {
                     el.pump();
-                    let _ = rsm_sys::window::wait_for_vblank();
+                    let _ = sillar_sys::window::wait_for_vblank();
                     std::thread::sleep(Duration::from_millis(10));
                     window.capture().is_ok_and(|img| {
                         last = img.pixels[(16 * img.width + 16) as usize];
@@ -837,7 +837,7 @@ fn surface_seen(run: &Run) -> bool {
 /// de la cuenta en que DWM componga: se repite hasta tres veces. Lo que importa no se relaja:
 /// cada intento que llega al final se comprueba entero (aislamiento incluido), y para el perfil
 /// que debe funcionar se exige que al menos uno lo haga todo.
-fn run_child_retrying(data: &[u8], cfg: &SandboxConfig, consumer: Option<&Device>, el: &rsm_sys::window::EventLoop, must_work: bool) -> Run {
+fn run_child_retrying(data: &[u8], cfg: &SandboxConfig, consumer: Option<&Device>, el: &sillar_sys::window::EventLoop, must_work: bool) -> Run {
     let mut last = None;
     for attempt in 1..=3 {
         let run = run_child(data, cfg.clone(), consumer, el);
@@ -901,7 +901,7 @@ fn gpu_sandbox_matrix() {
         omitida("sin GPU de hardware: solo se comprueba el aislamiento y WARP");
     }
     let data = make_mp4();
-    let el = rsm_sys::window::EventLoop::new().unwrap();
+    let el = sillar_sys::window::EventLoop::new().unwrap();
     let profiles: Vec<(&str, SandboxConfig)> = vec![
         ("renderer (todo cerrado)", SandboxConfig::default()),
         ("medios estricto (renderer + registryRead + lpacAppExperience)", base()),
@@ -992,7 +992,7 @@ fn gpu_sandbox_matrix() {
         assert!(surface_seen(p), "el navegador debe poder mostrar la superficie del proceso de GPU");
         assert_eq!(field(&p.lines, "registro_usuario|"), Some("bloqueado"));
         assert_eq!(field(&p.lines, "verificado_gpu|"), Some("ok"), "el hijo pasa la verificacion del proceso de GPU tras usar la GPU");
-        let parent_has_text = rsm_sys::window::clipboard::get_text().is_ok_and(|t| t.is_some_and(|t| !t.is_empty()));
+        let parent_has_text = sillar_sys::window::clipboard::get_text().is_ok_and(|t| t.is_some_and(|t| !t.is_empty()));
         let clip = field(&p.lines, "portapapeles|").unwrap_or("");
         println!("portapapeles en el perfil propuesto: {clip} (el padre ve texto: {parent_has_text})");
         assert!(clip.starts_with("bloqueado"), "el proceso de GPU no debe leer el portapapeles: {clip}");

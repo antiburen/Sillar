@@ -1,12 +1,12 @@
-# rsm-headerpolicy
+# sillar-headerpolicy
 
 Lo que el navegador decide con las cabeceras de una respuesta, sin E/S: quien puede mostrar a quien dentro de un marco
 (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) y las listas de la CSP que aplica a cada peticion. Lo
-usa `rsm-host`, que le da las cabeceras que el mismo recibio; lo que toca la red (redirecciones, medios y workers) se
+usa `sillar-host`, que le da las cabeceras que el mismo recibio; lo que toca la red (redirecciones, medios y workers) se
 queda alli.
 
 ## Dependencias permitidas
-`rsm-url` (URL y origen), `rsm-protocol` (destinos y topes) y `rsm-webapi-host` (la lectura y la comparacion de la CSP,
+`sillar-url` (URL y origen), `sillar-protocol` (destinos y topes) y `sillar-webapi-host` (la lectura y la comparacion de la CSP,
 las mismas que usa el renderer).
 
 ## Interfaz publica

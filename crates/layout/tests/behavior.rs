@@ -3,9 +3,9 @@
 
 mod common;
 use common::*;
-use rsm_css::NoState;
-use rsm_dom::NodeId;
-use rsm_layout::*;
+use sillar_css::NoState;
+use sillar_dom::NodeId;
+use sillar_layout::*;
 
 #[test]
 fn scrolling_moves_content_without_layout() {
@@ -242,7 +242,7 @@ fn optical_size_follows_font_size_unless_disabled() {
     let opsz = |id: &str| {
         let st = p.styles.style(p.id(id)).unwrap();
         let t = text_style(&st.font, None);
-        t.variations.iter().rev().find(|v| v.0 == rsm_text::Tag(*b"opsz")).map(|v| v.1)
+        t.variations.iter().rev().find(|v| v.0 == sillar_text::Tag(*b"opsz")).map(|v| v.1)
     };
     assert_eq!(opsz("a"), Some(40.0));
     assert_eq!(opsz("b"), None);

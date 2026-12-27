@@ -5,7 +5,7 @@ use crate::strings::View;
 use std::collections::{HashMap, HashSet};
 
 /// Pasos maximos por busqueda: corta los patrones catastroficos.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const STEP_LIMIT: u64 = 12_000_000;
 /// Los que se suman por cada unidad del texto cuando quien busca puede cortar la busqueda: lo que
 /// cuesta un patron lineal crece con el.
@@ -99,7 +99,7 @@ struct Det {
 }
 
 #[derive(Clone, Copy, Default, Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Flags {
     pub indices: bool,
     pub global: bool,
@@ -112,7 +112,7 @@ pub struct Flags {
 }
 
 #[derive(Debug)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Regex {
     prog: Vec<I>,
     dets: Vec<Det>,
@@ -315,7 +315,7 @@ fn in_set(s: &Set, c: u32, fl: Flags) -> bool {
 
 /// Memoria de trabajo que se conserva entre busquedas.
 #[derive(Default)]
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub struct Scratch {
     /// Capturas de la ultima coincidencia: pares inicio/fin (`NONE` si no participan).
     pub caps: Vec<usize>,
@@ -324,7 +324,7 @@ pub struct Scratch {
 }
 
 /// Por que una busqueda se queda sin respuesta.
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 #[derive(Debug, PartialEq, Eq)]
 pub enum Halt {
     /// Agoto los pasos o la pila de retroceso.
@@ -1304,7 +1304,7 @@ impl C<'_> {
     }
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn parse_flags(flags: &[u16]) -> Option<Flags> {
     let mut f = Flags::default();
     for &c in flags {
@@ -1331,7 +1331,7 @@ pub fn parse_flags(flags: &[u16]) -> Option<Flags> {
     Some(f)
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
     let Some(mut fl) = parse_flags(flags) else { return e("Invalid flags") };
     if pattern.len() > MAX_PATTERN {
@@ -1423,7 +1423,7 @@ fn unpack(v: u32) -> usize {
     if v == u32::MAX { NONE } else { v as usize }
 }
 
-#[doc(hidden)] // interno de rsm-js
+#[doc(hidden)] // interno de sillar-js
 pub const NONE: usize = usize::MAX;
 
 struct M<'a, 'p> {

@@ -3,7 +3,7 @@
 //!
 //! Se descomprime como las imagenes de la pagina, fuera de su hilo (`Host::offload`; en un worker,
 //! en el suyo), un fotograma cada vez por decodificador, y una animacion sigue donde se quedo
-//! (`rsm_image::Resume`). Los bytes que entran, el lienzo que se guarda y cada fotograma cuentan en
+//! (`sillar_image::Resume`). Los bytes que entran, el lienzo que se guarda y cada fotograma cuentan en
 //! `memory`, y la entrada tiene el tope de una imagen de la pagina: un flujo sin fin no crece sin el.
 //!
 //! Un fotograma se guarda como el de un `<img>` (BGRA premultiplicado) y leerlo lleva la
@@ -14,13 +14,13 @@ use crate::frame::{Data, Frame, MAX_SIDE, Pixels};
 use crate::layout::{Format as PixelFormat, Rect};
 use crate::memory::{Account, Charge, MAX_BUFFER};
 use crate::{detach, dictionary, enforce, is_buffer, made, missing, needs_argument, transfer_list};
-use rsm_image::{Animation, Format, Limits, Resume, Timeline};
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::{Bitmap, Job};
+use sillar_image::{Animation, Format, Limits, Resume, Timeline};
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::{Bitmap, Job};
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -140,7 +140,7 @@ impl Decoder {
         }
         if self.looked != self.data.len() {
             self.looked = self.data.len();
-            self.info = rsm_image::timeline(&self.data).filter(|i| Some(i.format) == self.format);
+            self.info = sillar_image::timeline(&self.data).filter(|i| Some(i.format) == self.format);
         }
     }
 
@@ -186,7 +186,7 @@ fn bitmap(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<(Bitmap, bool)> 
 
 /// El factor de un JPEG que se pide mas pequeno: el mayor que no baja de lo pedido.
 fn scale_of(data: &[u8], desired: Option<(u32, u32)>) -> u8 {
-    let (Some((w, h)), Ok(info)) = (desired, rsm_image::read_info(data)) else { return 1 };
+    let (Some((w, h)), Ok(info)) = (desired, sillar_image::read_info(data)) else { return 1 };
     if info.format != Format::Jpeg {
         return 1;
     }
@@ -207,7 +207,7 @@ fn decode_until(w: Work, mut stopped: impl FnMut() -> bool) -> Out {
         }
         let denom = scale_of(&w.data, w.desired);
         // Una imagen fija a medias no se da.
-        let image = rsm_image::decode_scaled(&w.data, &limits(), denom).ok().filter(|i| i.complete);
+        let image = sillar_image::decode_scaled(&w.data, &limits(), denom).ok().filter(|i| i.complete);
         made();
         return Out { frame: image.and_then(|i| bitmap(i.width, i.height, i.rgba)), resume: None };
     }
@@ -243,7 +243,7 @@ fn resolve(cx: &Cx, rt: &mut Runtime, promise: &Rooted, value: Value) -> Res<()>
 /// Rechaza todo lo pedido con el mismo nombre y mensaje.
 fn reject_all(cx: &Cx, rt: &mut Runtime, wants: Vec<Want>, name: &str, message: &str) -> Res<()> {
     for w in wants {
-        let e = rsm_webapi_core::exc::dom_value(cx, rt, name, message);
+        let e = sillar_webapi_core::exc::dom_value(cx, rt, name, message);
         reject(cx, rt, &w.promise, e)?;
     }
     Ok(())
@@ -271,16 +271,16 @@ fn shut(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, name: &str, messag
     let _ = rt.delete_property(list, "0");
     reject_all(cx, rt, wants, name, message)?;
     if let Some(p) = ready {
-        let e = rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "Failed to retrieve track metadata.");
+        let e = sillar_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "Failed to retrieve track metadata.");
         reject(cx, rt, &p, e)?;
     }
     if let Some(p) = completed {
-        let e = rsm_webapi_core::exc::dom_value(cx, rt, "AbortError", "Aborted by failure.");
+        let e = sillar_webapi_core::exc::dom_value(cx, rt, "AbortError", "Aborted by failure.");
         reject(cx, rt, &p, e)?;
     }
     if let Some((stream, _)) = stream {
         let stream = stream.get(rt);
-        rsm_webapi_core::data::stream_hook(cx, rt, "hostCancel", &[stream])?;
+        sillar_webapi_core::data::stream_hook(cx, rt, "hostCancel", &[stream])?;
     }
     Ok(())
 }
@@ -308,7 +308,7 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
             };
             let message = format!("The provided image type ({mime}) is not supported");
             if let Some(p) = pending {
-                let e = rsm_webapi_core::exc::dom_value(cx, rt, "NotSupportedError", &message);
+                let e = sillar_webapi_core::exc::dom_value(cx, rt, "NotSupportedError", &message);
                 reject(cx, rt, &p, e)?;
             }
             let wants = take_wants(d);
@@ -326,7 +326,7 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
         // Con todo dentro y sin un solo fotograma, o con los bytes de otro formato, no hay imagen.
         let broken = {
             let s = d.borrow();
-            let other = rsm_image::detect(&s.data).is_some_and(|f| Some(f) != s.format);
+            let other = sillar_image::detect(&s.data).is_some_and(|f| Some(f) != s.format);
             !s.busy && (other || complete && s.count() == 0)
         };
         if broken {
@@ -343,12 +343,12 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
             (want, s.count(), s.selected)
         };
         if !selected {
-            let e = rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "No selected track.");
+            let e = sillar_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "No selected track.");
             reject(cx, rt, &want.promise, e)?;
             continue;
         }
         if want.index >= count {
-            let e = rt.new_error(rsm_js::ErrorType::RangeError, &format!("The frame index provided ({}) is outside the range [0, {count}).", want.index));
+            let e = rt.new_error(sillar_js::ErrorType::RangeError, &format!("The frame index provided ({}) is outside the range [0, {count}).", want.index));
             reject(cx, rt, &want.promise, e)?;
             continue;
         }
@@ -374,7 +374,7 @@ fn advance(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) -> Res<()> {
         if let Err(job) = crate::send(cx, rt, object, bytes, job)? {
             let object = keep.get(rt);
             let (held, d) = (rt.root(object), d.clone());
-            rsm_webapi_core::eventloop::queue_task(
+            sillar_webapi_core::eventloop::queue_task(
                 cx,
                 Box::new(move |cx, rt| {
                     let out = (job.0)();
@@ -403,7 +403,7 @@ fn fail(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared, asked: Option<Want
     let wants: Vec<Want> = asked.into_iter().chain(take_wants(d)).collect();
     shut(cx, rt, object, d, "InvalidStateError", "The decoder has been closed.")?;
     for w in wants {
-        let e = rsm_webapi_core::exc::dom_value(cx, rt, "EncodingError", &format!("Failed to decode frame at index {}", w.index));
+        let e = sillar_webapi_core::exc::dom_value(cx, rt, "EncodingError", &format!("Failed to decode frame at index {}", w.index));
         reject(cx, rt, &w.promise, e)?;
     }
     Ok(())
@@ -496,7 +496,7 @@ fn schedule(cx: &Cx, rt: &mut Runtime, object: Value, d: &Shared) {
         return;
     }
     let (held, d) = (rt.root(object), d.clone());
-    rsm_webapi_core::eventloop::queue_task(
+    sillar_webapi_core::eventloop::queue_task(
         cx,
         Box::new(move |cx, rt| {
             d.borrow_mut().scheduled = false;
@@ -631,7 +631,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     } else if !v.is_object() {
         return Err(cx.type_error(rt, wrong));
     } else {
-        match rsm_webapi_core::data::stream_usage(cx, rt, v) {
+        match sillar_webapi_core::data::stream_usage(cx, rt, v) {
             Ok((false, _)) => {}
             Ok(_) => {
                 return Err(
@@ -696,7 +696,7 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     cx.slot_set(rt, l, "ready", p)?;
     if !buffer {
         let stream = data.get(rt);
-        let reader = rsm_webapi_core::data::stream_hook(cx, rt, "hostReader", &[stream])?;
+        let reader = sillar_webapi_core::data::stream_hook(cx, rt, "hostReader", &[stream])?;
         let reader = rt.root(reader);
         let stream = data.get(rt);
         d.borrow_mut().stream = Some((rt.root(stream), reader));
@@ -764,10 +764,10 @@ fn want(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<(Shared, u32)> {
         (s.closed, s.waiting.len() >= MAX_WAITING)
     };
     if closed {
-        return Err(rsm_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "The decoder has been closed."));
+        return Err(sillar_webapi_core::exc::dom_value(cx, rt, "InvalidStateError", "The decoder has been closed."));
     }
     if full {
-        return Err(rsm_webapi_core::exc::dom_value(cx, rt, "QuotaExceededError", "Too many pending decode() calls."));
+        return Err(sillar_webapi_core::exc::dom_value(cx, rt, "QuotaExceededError", "Too many pending decode() calls."));
     }
     Ok((d, index))
 }

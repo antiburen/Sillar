@@ -1,22 +1,22 @@
 //! Corredor de web-platform-tests sobre los procesos del navegador: el intermediario de red y sus
 //! renderers en sandbox, sin ventanas, con los marcos cargandose de verdad desde el proxy de
-//! `server`. Cada pestana lleva su historial con las reglas del navegador (`rsmium::app::tab`),
+//! `server`. Cada pestana lleva su historial con las reglas del navegador (`sillar::app::tab`),
 //! sin cache de ida y vuelta, y los clics de `test_driver` entran como los del raton. Un archivo
 //! acaba cuando el arnes de la pagina termina; si no, con un fallo con nombre ([`End`]).
 
 mod server;
 
 use crate::wptserve::files::{collect, variants_in};
-use rsm_host::Inherited;
-use rsm_net::{Client, Config, Proxy, Request};
-use rsm_protocol::{InputEvent, Modifiers, MouseButton};
-use rsm_url::Url;
-use rsmium::app::tab::{Entry, Tab as SessionTab, Transition};
-use rsmium::history::EntryState;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, Traversal};
-use rsmium::storage::LocalStorage;
 use server::{REPORT_PATH, Server, Tls, host_names};
+use sillar::app::tab::{Entry, Tab as SessionTab, Transition};
+use sillar::history::EntryState;
+use sillar::host::fonts::FontShare;
+use sillar::host::{HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, Traversal};
+use sillar::storage::LocalStorage;
+use sillar_host::Inherited;
+use sillar_net::{Client, Config, Proxy, Request};
+use sillar_protocol::{InputEvent, Modifiers, MouseButton};
+use sillar_url::Url;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -105,7 +105,7 @@ const TESTDRIVER: &str = r#"
   };
   // Lo pide al corredor y espera a que lo de.
   var ask = function (w, kind, what) {
-    var q = w.__rsmClicks || (w.__rsmClicks = {});
+    var q = w.__sillarClicks || (w.__sillarClicks = {});
     var id = Math.random().toString(36).slice(2);
     return new Promise(function (done) {
       q[id] = done;
@@ -114,7 +114,7 @@ const TESTDRIVER: &str = r#"
   };
   // Cada tecla, `1:codigo` al pulsarla y `0:codigo` al soltarla.
   var keys = function (w, list) {
-    var q = w.__rsmClicks || (w.__rsmClicks = {});
+    var q = w.__sillarClicks || (w.__sillarClicks = {});
     var id = Math.random().toString(36).slice(2);
     return new Promise(function (done) {
       q[id] = done;
@@ -259,8 +259,8 @@ impl Options {
     /// El navegador que corre las pruebas, para la cabecera de los informes.
     pub fn browser(&self) -> String {
         match &self.other {
-            Some((exe, _)) => format!("OTRO NAVEGADOR ({}), no rsmium", exe.file_name().unwrap_or_default().to_string_lossy()),
-            None => "rsmium".to_string(),
+            Some((exe, _)) => format!("OTRO NAVEGADOR ({}), no sillar", exe.file_name().unwrap_or_default().to_string_lossy()),
+            None => "sillar".to_string(),
         }
     }
 }
@@ -670,7 +670,7 @@ impl Tab {
     /// y mientras contesta no se atiende lo demas que pida. Verdadero si `event` queda esperando.
     fn waits(&mut self, event: &PageEvent) -> bool {
         let page = match event {
-            PageEvent::Navigate { page, nav } if nav.disposition == rsm_protocol::Disposition::CurrentTab => *page,
+            PageEvent::Navigate { page, nav } if nav.disposition == sillar_protocol::Disposition::CurrentTab => *page,
             PageEvent::HistoryGo { page, .. } | PageEvent::HistoryTraverse { page, .. } | PageEvent::Reload { page } => *page,
             _ => return false,
         };
@@ -789,7 +789,7 @@ impl Tab {
                     }
                 }
             }
-            self.procs.test_eval(page, &format!("var q=window.__rsmClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];f()}}"));
+            self.procs.test_eval(page, &format!("var q=window.__sillarClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];f()}}"));
         }
     }
 
@@ -810,7 +810,7 @@ impl Tab {
                 }
             }
             // Lo que un Tab retenga va despues a otro documento: un momento antes de darlo por hecho.
-            self.procs.test_eval(page, &format!("var q=window.__rsmClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];setTimeout(f,50)}}"));
+            self.procs.test_eval(page, &format!("var q=window.__sillarClicks,f=q&&q['{id}'];if(f){{delete q['{id}'];setTimeout(f,50)}}"));
         }
     }
 
@@ -824,7 +824,7 @@ impl Tab {
     }
 
     fn request(nav: &PageNavigation) -> Option<Request> {
-        let (method, content_type, body) = rsmium::host::broker::form_navigation(&nav.method, nav.content_type.as_deref(), nav.body.clone())?;
+        let (method, content_type, body) = sillar::host::broker::form_navigation(&nav.method, nav.content_type.as_deref(), nav.body.clone())?;
         let mut r = Request::navigate(nav.url.clone());
         r.initiator = Some(nav.initiator.clone());
         r.referrer = Some(nav.referrer.clone());
@@ -860,15 +860,15 @@ fn run_ours(server: &Server, job: &Job, options: &Options, fonts: &Arc<FontShare
         hang_timeout: Duration::from_secs(30),
         input_hang_timeout: Duration::from_secs(30),
         // Nunca el proveedor de Windows.
-        devices: rsm_devices::Providers {
-            location: Some(Arc::new(rsm_devices::location::fake::Fake::default())),
-            gamepads: Some(Arc::new(rsm_devices::gamepad::fake::Fake::default())),
-            sensors: Some(Arc::new(rsm_devices::sensors::fake::Fake::default())),
-            speech: Some(Arc::new(rsm_devices::speech::fake::Fake::default())),
+        devices: sillar_devices::Providers {
+            location: Some(Arc::new(sillar_devices::location::fake::Fake::default())),
+            gamepads: Some(Arc::new(sillar_devices::gamepad::fake::Fake::default())),
+            sensors: Some(Arc::new(sillar_devices::sensors::fake::Fake::default())),
+            speech: Some(Arc::new(sillar_devices::speech::fake::Fake::default())),
         },
-        drag: Some(Arc::new(rsm_drag::Fake)),
+        drag: Some(Arc::new(sillar_drag::Fake)),
         service_workers: job.service_workers.then(Default::default),
-        media: rsmium::host::media::MediaConfig { null_audio: true, launch_args: Some(options.media_args.clone()), ..Default::default() },
+        media: sillar::host::media::MediaConfig { null_audio: true, launch_args: Some(options.media_args.clone()), ..Default::default() },
         ..HostConfig::default()
     };
     let net = client(server);
@@ -905,7 +905,7 @@ fn run_ours(server: &Server, job: &Job, options: &Options, fonts: &Arc<FontShare
                 continue;
             }
             match event {
-                PageEvent::Navigate { page, nav } if nav.disposition == rsm_protocol::Disposition::CurrentTab => {
+                PageEvent::Navigate { page, nav } if nav.disposition == sillar_protocol::Disposition::CurrentTab => {
                     events += 1;
                     if let Some(id) = tab.tab_of(page) {
                         tab.navigate(id, &nav);

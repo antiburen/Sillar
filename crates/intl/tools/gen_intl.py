@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera data/intl.bin, los datos de `Intl` de rsm-js, a partir de CLDR y de la UCD.
+"""Genera data/intl.bin, los datos de `Intl` de sillar-js, a partir de CLDR y de la UCD.
 
 Uso: python gen_intl.py <dir_cldr> <dir_ucd> <dir_crate>
 
@@ -10,7 +10,7 @@ Uso: python gen_intl.py <dir_cldr> <dir_ucd> <dir_crate>
 <dir_ucd> contiene GraphemeBreakProperty.txt, WordBreakProperty.txt, SentenceBreakProperty.txt,
 emoji-data.txt y DerivedCoreProperties.txt.
 
-Formato (todo little-endian, sin alineacion): "RSMI", desplazamiento del mapa raiz y nodos.
+Formato (todo little-endian, sin alineacion): "SILI", desplazamiento del mapa raiz y nodos.
   cadena: u16 longitud + UTF-8          lista: u32 n + n valores u32
   mapa:   u32 n + n pares (clave, valor) ordenados por los bytes de la clave
   bytes:  u32 longitud + datos
@@ -70,7 +70,7 @@ INCB = ["None", "Linker", "Consonant", "Extend"]
 
 class Blob:
     def __init__(self):
-        self.out = bytearray(b"RSMI\0\0\0\0")
+        self.out = bytearray(b"SILI\0\0\0\0")
         self.seen = {}
 
     def _put(self, kind, body):

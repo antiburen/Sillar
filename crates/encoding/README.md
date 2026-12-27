@@ -1,4 +1,4 @@
-# rsm-encoding
+# sillar-encoding
 
 Encoding Standard (WHATWG): labels, decoders and encoders for all of its encodings
 (UTF-8, UTF-16, the single-byte ones, gbk, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR,
@@ -30,7 +30,7 @@ first time it is used, a reverse table of its literals (2 bytes per literal, 12 
 all of them are used, measured in `index::tests::reverse_tables_memory`).
 
 ## How to test
-`cargo test -p rsm-encoding`. With `RSM_ENCODING_INDICES_DIR` (the folder with the `index-*.txt` files)
+`cargo test -p sillar-encoding`. With `SILLAR_ENCODING_INDICES_DIR` (the folder with the `index-*.txt` files)
 `tests/indices.rs` compares every pointer and every code point with the standard's indexes.
 The `encoding` WPT run through the engine harness (`wpt-engine encoding`).
 

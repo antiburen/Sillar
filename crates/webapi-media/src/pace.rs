@@ -14,7 +14,7 @@
 
 use crate::cx::{Cx, Res, UNDEF};
 use crate::host::{MseRequest, SendBudget};
-use rsm_js::Runtime;
+use sillar_js::Runtime;
 use std::cell::RefCell;
 use std::sync::PoisonError;
 

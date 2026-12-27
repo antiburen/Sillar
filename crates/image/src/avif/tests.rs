@@ -462,7 +462,7 @@ fn hostile_containers() {
 /// respeta los limites.
 #[test]
 fn fuzz_containers() {
-    let iters: u32 = std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000);
+    let iters: u32 = std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(3000);
     let mut alpha = av01(5, 8, 8, [99, 0, 0]);
     alpha.props = vec![(ispe(8, 8), false), (av1c(8, true, (true, true)), true), (aux_alpha(), true)];
     let mut with_alpha = grid_file((8, 8), [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]);
@@ -742,7 +742,7 @@ fn tile_larger_than_the_limits() {
     // Por bytes: el lienzo RGBA (40 000) mas la memoria de trabajo de AV1 en el formato de `av1C`
     // (4:2:0), y el decodificador recibe lo que queda.
     let one = File::new(vec![av01(1, 100, 100, [0, 128, 128])]).build();
-    let need = 100 * 100 * 4 + rsm_av1::work_bytes(100, 100, false, true, true);
+    let need = 100 * 100 * 4 + sillar_av1::work_bytes(100, 100, false, true, true);
     let tight = Limits { max_pixels: 1 << 20, max_bytes: need - 1, max_dimension: 4096 };
     assert_eq!(decode_with(&one, &tight, &mut fake).unwrap_err(), Error::TooLarge);
     let roomy = Limits { max_bytes: need, ..tight };
@@ -827,7 +827,7 @@ const AV1_8X8: [u8; 29] = [
     0x44, 0x21, 0xe7,
 ];
 
-/// El decodificador de AV1 de verdad: lo que pinta `decode` es lo que entrega `rsm-av1`
+/// El decodificador de AV1 de verdad: lo que pinta `decode` es lo que entrega `sillar-av1`
 /// pasado por la matriz de AVIF por defecto.
 #[test]
 fn real_av1_stream() {
@@ -836,7 +836,7 @@ fn real_av1_stream() {
     let f = File::new(vec![item]).build();
     assert_eq!(read_info(&f).unwrap().width, 8);
     let img = decode(&f, &lim()).unwrap();
-    let fr = rsm_av1::decode_still(&[], &AV1_8X8, &rsm_av1::Limits::default()).unwrap();
+    let fr = sillar_av1::decode_still(&[], &AV1_8X8, &sillar_av1::Limits::default()).unwrap();
     let p = Planes {
         width: 8,
         height: 8,

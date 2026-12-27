@@ -1,5 +1,5 @@
 [package]
-name = "rsm-pool"
+name = "sillar-pool"
 description = "Hilos comunes para decodificar fuera del hilo de la pagina"
 version.workspace = true
 edition.workspace = true

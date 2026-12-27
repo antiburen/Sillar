@@ -2,14 +2,14 @@
 //! integrador; el disparo lo pide con `Window::run_resize_observers` y
 //! `Window::run_intersection_observers` en "update the rendering".
 
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value, ValueType};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
-use rsm_webapi_core::observers::{ObsData, Target};
-use rsm_webapi_host::host::{Intersection, Rect, RootMargin};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value, ValueType};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
+use sillar_webapi_core::observers::{ObsData, Target};
+use sillar_webapi_host::host::{Intersection, Rect, RootMargin};
 use std::rc::Rc;
 
 /// Vueltas maximas de `ResizeObserver` por fotograma.
@@ -47,7 +47,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
     let d = this_obs(cx, rt, call, intersection)?;
     // Un elemento del documento en blanco de un marco no tiene caja (esos documentos no tienen
     // layout): su tamano sigue en 0x0, que es el de partida, asi que nunca hay nada que avisar.
-    if !intersection && rsm_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
+    if !intersection && sillar_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
         return UNDEF;
     }
     let Some(n) = cx.node_of(rt, call.arg(0)).filter(|&n| cx.doc().element(n).is_some()) else {
@@ -93,7 +93,7 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
 }
 fn unobserve(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> HostResult {
     let d = this_obs(cx, rt, call, intersection)?;
-    if !intersection && rsm_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
+    if !intersection && sillar_webapi_core::transplant::is_foreign_element(cx, rt, call.arg(0)) {
         return UNDEF;
     }
     let Some(n) = cx.node_of(rt, call.arg(0)) else {
@@ -178,7 +178,7 @@ fn resize_round(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
             let e = cx.new_obj(rt, c, ObjData::Plain)?;
             let tw = cx.wrap(rt, n)?;
             cx.slot_set(rt, e, "target", tw)?;
-            let cr = rsm_webapi_core::geometry::dom_rect(cx, rt, sizes.content)?;
+            let cr = sillar_webapi_core::geometry::dom_rect(cx, rt, sizes.content)?;
             cx.slot_set(rt, e, "contentRect", cr)?;
             for (k, s) in
                 [("borderBoxSize", sizes.border_box), ("contentBoxSize", sizes.content_box), ("devicePixelContentBoxSize", sizes.device_pixel_content_box)]
@@ -201,18 +201,20 @@ fn resize_round(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     Ok(any)
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_resize(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let mut rounds = 0;
     while resize_round(cx, rt)? {
         rounds += 1;
         if rounds >= MAX_RESIZE_ROUNDS {
             // Observadores que se realimentan: se corta y se avisa como los navegadores.
-            let (ev, d) = rsm_webapi_core::events::new_trusted_event(cx, rt, "ErrorEvent", "error", false, true)?;
-            rsm_webapi_core::events::with_event(cx, d, |e| e.set_str("message", Some("ResizeObserver loop completed with undelivered notifications.".into())));
+            let (ev, d) = sillar_webapi_core::events::new_trusted_event(cx, rt, "ErrorEvent", "error", false, true)?;
+            sillar_webapi_core::events::with_event(cx, d, |e| {
+                e.set_str("message", Some("ResizeObserver loop completed with undelivered notifications.".into()))
+            });
             let g = rt.global_object();
-            if rsm_webapi_core::events::dispatch(cx, rt, rsm_webapi_core::events::Tgt::Window, g, ev, d)? {
-                cx.console(rsm_webapi_host::host::ConsoleLevel::Error, "ResizeObserver loop completed with undelivered notifications.");
+            if sillar_webapi_core::events::dispatch(cx, rt, sillar_webapi_core::events::Tgt::Window, g, ev, d)? {
+                cx.console(sillar_webapi_host::host::ConsoleLevel::Error, "ResizeObserver loop completed with undelivered notifications.");
             }
             break;
         }
@@ -288,10 +290,10 @@ struct Due {
 
 /// Los pasos de "update intersection observations": primero se mira todo y se encolan las
 /// entradas, y despues se avisa a cada observador que tenga alguna.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let list = active_observers(cx, rt, true)?;
-    let now = rsm_webapi_core::window_api::coarse_now(cx);
+    let now = sillar_webapi_core::window_api::coarse_now(cx);
     let mut retry: Option<f64> = None;
     let mut tracking = false;
     let mut due = Vec::new();
@@ -378,12 +380,12 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         cx.slot_set(rt, e, "time", Value::number(now))?;
         let rb = match info.hidden_root {
             true => Value::NULL,
-            false => rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?,
+            false => sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?,
         };
         cx.slot_set(rt, e, "rootBounds", rb)?;
-        let bb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
+        let bb = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
         cx.slot_set(rt, e, "boundingClientRect", bb)?;
-        let ir = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
+        let ir = sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, info.intersection)?;
         cx.slot_set(rt, e, "intersectionRect", ir)?;
         cx.slot_set(rt, e, "isIntersecting", Value::boolean(info.is_intersecting))?;
         cx.slot_set(rt, e, "isVisible", Value::boolean(visible))?;
@@ -464,7 +466,7 @@ fn rect_from_init(cx: &Cx, rt: &mut Runtime, v: Value) -> HostResult {
     for (i, k) in [(3, "height"), (2, "width"), (0, "x"), (1, "y")] {
         r[i] = dict_num(cx, rt, v, k)?.unwrap_or(0.0);
     }
-    rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, Rect { x: r[0], y: r[1], width: r[2], height: r[3] })
+    sillar_webapi_core::geometry::dom_rect_read_only(cx, rt, Rect { x: r[0], y: r[1], width: r[2], height: r[3] })
 }
 
 fn slot_getter(k: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
@@ -474,7 +476,7 @@ fn slot_getter(k: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Host
     }
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     Cls::new(cx, "ResizeObserver")
         .ctor(|cx, rt, call| {

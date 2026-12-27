@@ -33,7 +33,7 @@ pub fn local_offset(ts: i64) -> i64 {
         if c.0.is_none_or(|t| t.elapsed().as_secs() >= 60) || c.1.len() >= 4096 {
             *c = (Some(std::time::Instant::now()), HashMap::new());
         }
-        *c.1.entry(key).or_insert_with(|| rsm_sys::time::offsets_at(ts.saturating_mul(1000)).map_or(0, |o| i64::from(o.total_minutes) * 60))
+        *c.1.entry(key).or_insert_with(|| sillar_sys::time::offsets_at(ts.saturating_mul(1000)).map_or(0, |o| i64::from(o.total_minutes) * 60))
     })
 }
 
@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn local_dates_follow_windows() {
         for ts in [0, 951_782_400, 1_797_379_200, 1_782_900_000] {
-            let o = rsm_sys::time::offsets_at(ts * 1000).unwrap();
+            let o = sillar_sys::time::offsets_at(ts * 1000).unwrap();
             let off = i64::from(o.total_minutes) * 60;
             assert_eq!(super::local_offset(ts), off);
             assert_eq!(super::local_civil(ts), super::civil(ts + off));

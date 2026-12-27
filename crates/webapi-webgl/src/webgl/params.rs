@@ -1,4 +1,4 @@
-//! `getParameter`: las respuestas salen del estado (`rsm_webgl::query`); aqui se convierten.
+//! `getParameter`: las respuestas salen del estado (`sillar_webgl::query`); aqui se convierten.
 
 use super::*;
 
@@ -23,9 +23,9 @@ pub(super) fn parameter(g: &mut GlCtx, p: u32) -> Out {
     }
 }
 
-/// Valor de una consulta de `rsm-webgl` a lo que se entrega a la pagina.
-pub(super) fn param_out(g: &GlCtx, x: rsm_webgl::query::Param) -> Out {
-    use rsm_webgl::query::{ObjKind as K, Param as P};
+/// Valor de una consulta de `sillar-webgl` a lo que se entrega a la pagina.
+pub(super) fn param_out(g: &GlCtx, x: sillar_webgl::query::Param) -> Out {
+    use sillar_webgl::query::{ObjKind as K, Param as P};
     let kind = |k: K| match k {
         K::Buffer => GlKind::Buffer,
         K::Texture => GlKind::Texture,

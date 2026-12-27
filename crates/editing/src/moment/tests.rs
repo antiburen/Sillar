@@ -1,5 +1,5 @@
 use super::*;
-use rsm_formvalue::Kind;
+use sillar_formvalue::Kind;
 
 fn text(m: &Moment, ty: MomentType, style: &Style, seconds: bool) -> String {
     style

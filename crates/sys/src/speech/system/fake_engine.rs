@@ -329,7 +329,7 @@ static FACTORY: Object<FactoryVtbl> = Object { vtbl: &FACTORY_VTBL };
 /// La ficha de la voz de mentira.
 fn token() -> io::Result<ComPtr> {
     let token = create(&CLSID_OBJECT_TOKEN, &IID_TOKEN_INIT)?;
-    let id = wide("RSM_PRUEBA");
+    let id = wide("SILLAR_PRUEBA");
     // SAFETY: `InitFromDataKey` (posicion 25) recibe la categoria, el nombre y la clave.
     hr_check(unsafe {
         com_call!(token.as_ptr(), 25, fn(*const u16, *const u16, *const c_void) -> HRESULT, id.as_ptr(), id.as_ptr(), (&raw const KEY).cast())

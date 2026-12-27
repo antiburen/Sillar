@@ -1,17 +1,17 @@
 //! Las primitivas de `wake_lock.js` y `navigator.wakeLock`.
 
 use crate::{Lazy, Native, brand_navigator, dispatch_on, load, send, trusted};
-use rsm_js::{CallInfo, Runtime, Value};
-use rsm_webapi_core::bind::{call, get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_host::devices::{DeviceOp, Policy};
+use sillar_js::{CallInfo, Runtime, Value};
+use sillar_webapi_core::bind::{call, get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_host::devices::{DeviceOp, Policy};
 use std::rc::Rc;
 
 const WAKE_LOCK: Lazy = Lazy {
     names: &["WakeLock", "WakeLockSentinel"],
     misc: "wakeLockApi",
     script: include_str!("wake_lock.js"),
-    url: "rsm:wake-lock",
+    url: "sillar:wake-lock",
     natives: &[
         ("held", 1, held as Native),
         ("visible", 0, visible),
@@ -24,7 +24,7 @@ const WAKE_LOCK: Lazy = Lazy {
 
 /// Solo en contextos seguros, como en Chrome.
 pub(crate) fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()> {
-    if !rsm_webapi_core::page::secure_context(cx) {
+    if !sillar_webapi_core::page::secure_context(cx) {
         return Ok(());
     }
     WAKE_LOCK.install(cx, rt)?;
@@ -68,7 +68,7 @@ fn allowed(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
 
 /// El marco del documento se quito, o es un documento en blanco sin canal con el navegador.
 fn detached(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
-    Ok(Value::boolean(cx.dead.get() || rsm_webapi_core::blank::is_retired(cx) || rsm_webapi_core::blank::is_blank_frame(cx)))
+    Ok(Value::boolean(cx.dead.get() || sillar_webapi_core::blank::is_retired(cx) || sillar_webapi_core::blank::is_blank_frame(cx)))
 }
 
 fn fire(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {

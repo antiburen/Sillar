@@ -5,7 +5,7 @@
 mod common;
 
 use common::Test;
-use rsm_webapi::ScreenInfo;
+use sillar_webapi::ScreenInfo;
 
 /// Un objetivo de 100x100 y sitio para estropearle la vista.
 const PAGE: &str = "<!DOCTYPE html><body style='margin:0'>\
@@ -112,7 +112,7 @@ fn effects_and_transforms_on_the_target_or_its_ancestors() {
 #[test]
 fn an_element_out_of_the_screen_or_out_of_view_is_not_visible() {
     let mut t = load(PAGE);
-    let rect = |x, y, width, height| rsm_webapi::Rect { x, y, width, height };
+    let rect = |x, y, width, height| sillar_webapi::Rect { x, y, width, height };
     let screen = rect(0.0, 0.0, 1920.0, 1080.0);
     // La ventana asoma por abajo: del viewport (en y = 1040) solo caben 40 px sobre la pantalla.
     let at = |y: f64| ScreenInfo { screen, avail: screen, window: rect(100.0, y - 40.0, 900.0, 700.0), view: rect(100.0, y, 800.0, 600.0), zoom: 0.0 };

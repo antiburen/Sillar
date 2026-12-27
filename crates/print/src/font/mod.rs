@@ -14,10 +14,10 @@ mod unicode;
 use crate::Error;
 use crate::image::Images;
 use crate::object::{Pdf, Resources, num, op};
-use rsm_gfx::render::Renderer;
-use rsm_gfx::{Color, GlyphInstance};
-use rsm_text::Font;
-use rsm_text::font::Tag;
+use sillar_gfx::render::Renderer;
+use sillar_gfx::{Color, GlyphInstance};
+use sillar_text::Font;
+use sillar_text::font::Tag;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -128,7 +128,7 @@ impl Fonts {
         let restricted = self.faces[face].restricted;
         let rgb = [run.color.r, run.color.g, run.color.b].map(|c| f32::from(c) / 255.0);
         // Inclinacion de la cursiva fingida, con el texto de pie sobre un eje `y` hacia abajo.
-        let skew = if run.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
+        let skew = if run.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
         out.push_str("q\n");
         op(out, &rgb, "rg");
         if run.bold {

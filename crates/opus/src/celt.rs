@@ -179,7 +179,7 @@ struct MdctScratch {
     im: [f32; 480],
     g: [f32; 960],
     /// Con que se hace la FFT: AVX2 si la CPU lo tiene.
-    simd: Option<rsm_arch::simd::Avx2>,
+    simd: Option<sillar_arch::simd::Avx2>,
 }
 
 impl Scratch {
@@ -193,7 +193,7 @@ impl Scratch {
             lb_out: [0.0; MAX_BAND],
             iy: [0; MAX_BAND],
             tmp: [0.0; MAX_BAND],
-            mdct: MdctScratch { re: [0.0; 480], im: [0.0; 480], g: [0.0; 960], simd: rsm_arch::simd::Avx2::detect() },
+            mdct: MdctScratch { re: [0.0; 480], im: [0.0; 480], g: [0.0; 960], simd: sillar_arch::simd::Avx2::detect() },
             imdct_out: [0.0; N_MAX + OVERLAP + 512],
         })
     }
@@ -1704,7 +1704,7 @@ mod tests {
                 .collect()
         };
         let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        let token = rsm_arch::simd::Avx2::detect();
+        let token = sillar_arch::simd::Avx2::detect();
         let mut ms = Scratch::new().mdct;
         for (shift, plan) in mdct_plans().iter().enumerate() {
             let (re, im) = (noise(plan.n4), noise(plan.n4));

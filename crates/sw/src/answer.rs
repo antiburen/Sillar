@@ -2,8 +2,8 @@
 //! cliente. El hilo no es de fiar: nada de lo que dice decide el origen ni lo que se puede leer.
 
 use crate::op;
-use rsm_idb::tlv::Item;
-use rsm_url::Url;
+use sillar_idb::tlv::Item;
+use sillar_url::Url;
 
 /// Tipo de la respuesta que dice dar el hilo (`Response.type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ pub struct Answer {
 }
 
 /// Principio de la marca con la que el navegador numera una opaca que guarda.
-pub const PARKED_MARK: &str = "rsm-parked-";
+pub const PARKED_MARK: &str = "sillar-parked-";
 
 /// Lee un `RESPOND` que ya paso [`op::check`]. `None`: no es una respuesta que se pueda dar
 /// (`Response.error()` o un tipo desconocido).

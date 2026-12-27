@@ -1,8 +1,8 @@
 # Cache Storage
 
 **Resumen:** `caches` y `Cache` (Service Workers, seccion de Cache), en construccion por pasos. Hecho: el motor del
-navegador (`rsm-cache`), el formato de los mensajes (`rsm-cache-wire`), el disco, el broker y la API en la ventana
-(`rsm-webapi-cache`) y en los workers dedicados, y `navigator.storage` (`estimate`, `persisted`, `persist`), con WPT
+navegador (`sillar-cache`), el formato de los mensajes (`sillar-cache-wire`), el disco, el broker y la API en la ventana
+(`sillar-webapi-cache`) y en los workers dedicados, y `navigator.storage` (`estimate`, `persisted`, `persist`), con WPT
 y pruebas de extremo a extremo con procesos.
 
 Pruebas: `crates/webapi/tests/cache.rs` (la ventana con el motor en el mismo hilo), WPT de
@@ -28,7 +28,7 @@ en `quota_manager_impl.cc`): el uso mas 10 GiB, igual en incognito, asi que no d
 `usageDetails` lleva `caches`, `fileSystem` e `indexedDB` solo si no son cero. `persisted()` y `persist()` dan `false`. Sin
 particion (origen opaco) rechazan con `TypeError`.
 
-API en la pagina (`rsm-webapi-cache`, en JavaScript sobre primitivas de Rust): `caches` (`CacheStorage`: `match`,
+API en la pagina (`sillar-webapi-cache`, en JavaScript sobre primitivas de Rust): `caches` (`CacheStorage`: `match`,
 `has`, `open`, `delete`, `keys`) y `Cache` (`match`, `matchAll`, `add`, `addAll`, `put`, `delete`, `keys`), solo en
 contexto seguro (`[SecureContext]`: en una pagina http no existen) y con origen no opaco (si no, `SecurityError` sin
 llegar al navegador). La particion la pone el navegador. `put` y `addAll` comprueban como el estandar (http(s) y GET,
@@ -47,7 +47,7 @@ Broker y disco: los mensajes `Cache` del protocolo (area 400) van al motor del p
 fija el navegador (la misma que IndexedDB); un mensaje mal formado, un manejador ajeno o de otro documento expulsan al
 renderer. El perfil normal guarda en `Cache Storage/` del perfil: una carpeta por particion (nombre: resumen de la
 particion) con un indice (caches, entradas sin cuerpo, relleno y la clave del relleno) y un archivo por cuerpo, cada uno
-sellado con DPAPI con su propia entropia (`rsmium-cache-storage-v1`) y con la particion dentro, que se comprueba al leer.
+sellado con DPAPI con su propia entropia (`sillar-cache-storage-v1`) y con la particion dentro, que se comprueba al leer.
 Cada perfil tiene su motor en su propio hilo (sellar, escribir, buscar o borrar nunca detiene al broker, que es el hilo
 de la interfaz). Las llamadas de cada cliente se atienden en orden y por turnos entre renderers y, dentro de cada uno,
 entre sus documentos y workers, asi que las lecturas grandes de una pestana no dejan sin servicio a las demas. Una
@@ -96,7 +96,7 @@ hora (se decide con lo que hace falta liberar, no con lo que ocupa la victima, p
 
 Respuestas opacas: se guardan enteras (estado, cabeceras sin cookies y cuerpo) con lo que tiene el navegador, nunca con
 lo que diga el renderer. De un `fetch()` sin CORS el renderer solo recibe la cabecera opaca y un numero; el cuerpo se
-queda en el navegador (`rsm-host`, `parked.rs`), `put` espera al fin de la descarga y manda el numero, y `match`
+queda en el navegador (`sillar-host`, `parked.rs`), `put` espera al fin de la descarga y manda el numero, y `match`
 devuelve otro numero: la pagina ve una opaca vacia y un service worker puede darla de respuesta, con la CSP y la COEP
 de quien la recibe. `add` y `addAll` las rechazan (su estado no es correcto), como Chrome. De una opaca `put` no mira
 el estado ni `Vary`, y `match` la encuentra diga lo que diga su `Vary`: la pagina no ve ni uno ni otro (como Chrome y
@@ -116,7 +116,7 @@ Lo que guarda el navegador sin estar en una cache se cuenta igual, bytes mas rel
 una se desaloje no dice de otra nada que `estimate()` no diga. Primero se van las del mismo sitio, las mas viejas, y
 nunca una que alguien este leyendo; las de otro sitio solo si del que pide no queda ninguna, y si ni asi cabe, no se
 guarda la nueva (o se corta su descarga). En memoria hay como mucho 64 MiB de cuerpos; el resto va a temporales
-(`rsm-aparcadas`, en la carpeta temporal) cifrados con una clave que solo esta en memoria, que el sistema borra al
+(`sillar-aparcadas`, en la carpeta temporal) cifrados con una clave que solo esta en memoria, que el sistema borra al
 cerrarlos (tambien si el navegador muere) y que se barren al arrancar. En incognito nada va a disco. Una guardada es un
 solo cuerpo lo lean cuantos lo lean: cada lector recibe otro trozo segun consume el anterior.
 

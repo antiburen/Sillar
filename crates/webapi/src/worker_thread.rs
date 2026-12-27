@@ -4,10 +4,10 @@
 use crate::host::Destination;
 use crate::worker::*;
 use crate::worklet_priority::Priority;
-use rsm_js::Value;
-use rsm_url::Url;
-use rsm_webapi_core::worker::worklet_up as worker_up;
-use rsm_webapi_host::fonts::FontResponse;
+use sillar_js::Value;
+use sillar_url::Url;
+use sillar_webapi_core::worker::worklet_up as worker_up;
+use sillar_webapi_host::fonts::FontResponse;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -16,7 +16,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 pub(crate) fn thread_main(init: Init) {
-    rsm_js::set_thread_stack_budget(rsm_webapi_core::worker::WORKER_SCRIPT_STACK_BYTES);
+    sillar_js::set_thread_stack_budget(sillar_webapi_core::worker::WORKER_SCRIPT_STACK_BYTES);
     let pool = init.budget.pool.clone();
     set_thread_pool(pool.clone());
     let _guard = ExitGuard { id: init.id, budget: init.budget.clone(), pending: init.pending.clone(), up: init.up.clone(), services: init.services.clone() };
@@ -44,7 +44,7 @@ pub(crate) fn thread_main(init: Init) {
         opaque: Default::default(),
         referrer: RefCell::new(ScriptReferrer::new(&init.url)),
     });
-    let worklet = init.worklet.and_then(rsm_webapi_audio::worklet::Thread::new);
+    let worklet = init.worklet.and_then(sillar_webapi_audio::worklet::Thread::new);
     if child.closing() {
         return;
     }
@@ -55,7 +55,7 @@ pub(crate) fn thread_main(init: Init) {
         content_type: "text/html".into(),
         charset: "UTF-8".into(),
         languages: init.languages,
-        limits: rsm_js::Limits { heap_bytes: WORKER_HEAP_BYTES, ..rsm_js::Limits::default() },
+        limits: sillar_js::Limits { heap_bytes: WORKER_HEAP_BYTES, ..sillar_js::Limits::default() },
         csp: Vec::new(),
         // Solo el de un service worker lee cookies (`cookieStore`).
         cookies_allowed: init.service.is_some(),
@@ -68,7 +68,7 @@ pub(crate) fn thread_main(init: Init) {
         ..crate::WindowOptions::default()
     };
     // Las redirecciones del script principal cumplen el `worker-src` de quien lo creo.
-    let worker_lists = rsm_webapi_host::csp::enforced_lists(&init.csp, |p| p.worker_list());
+    let worker_lists = sillar_webapi_host::csp::enforced_lists(&init.csp, |p| p.worker_list());
     let mut w = match crate::Window::new_worker(Box::new(host), options, child.clone(), init.csp) {
         Ok(w) => w,
         Err(e) => {
@@ -99,7 +99,7 @@ pub(crate) fn thread_main(init: Init) {
     if let Some(worklet) = &worklet {
         w.runtime().set_time_budget(worklet.time_budget());
         let scope = worklet.scope();
-        if w.run(move |cx, rt| rsm_webapi_audio::worklet::install(&cx.self_rc(), rt, scope).is_ok()) == Some(true) {
+        if w.run(move |cx, rt| sillar_webapi_audio::worklet::install(&cx.self_rc(), rt, scope).is_ok()) == Some(true) {
             child.started.set(true);
             event_loop(&mut w, &child, false, Some(worklet));
         }
@@ -108,7 +108,7 @@ pub(crate) fn thread_main(init: Init) {
     // El global de un service worker, antes de su script.
     if let Some(start) = init.service {
         w.run(move |cx, rt| {
-            let _ = (rsm_webapi_core::areas::areas().service_scope)(&cx.self_rc(), rt, &start);
+            let _ = (sillar_webapi_core::areas::areas().service_scope)(&cx.self_rc(), rt, &start);
         });
     }
     // Script principal.
@@ -151,7 +151,7 @@ pub(crate) fn thread_main(init: Init) {
             Err(Some(msg)) => {
                 child.send(Up::LoadError(msg));
                 if child.service {
-                    w.run(|cx, rt| (rsm_webapi_core::areas::areas().service_evaluated)(cx, rt, false));
+                    w.run(|cx, rt| (sillar_webapi_core::areas::areas().service_evaluated)(cx, rt, false));
                 }
                 return;
             }
@@ -165,7 +165,7 @@ pub(crate) fn thread_main(init: Init) {
 fn service_evaluated(w: &mut crate::Window, child: &Child) {
     if child.service && !child.closing() {
         let ok = !child.failed.get();
-        w.run(move |cx, rt| (rsm_webapi_core::areas::areas().service_evaluated)(cx, rt, ok));
+        w.run(move |cx, rt| (sillar_webapi_core::areas::areas().service_evaluated)(cx, rt, ok));
     }
 }
 
@@ -173,7 +173,7 @@ fn service_evaluated(w: &mut crate::Window, child: &Child) {
 /// `net_module`: worker de modulo de red. Su primera peticion es la de su script principal, y la
 /// CSP de esa respuesta lo rige desde que el grafo esta completo (los `import` estaticos se
 /// juzgan con la de quien lo creo, como en el estandar).
-fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, worklet: Option<&rsm_webapi_audio::worklet::Thread>) {
+fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, worklet: Option<&sillar_webapi_audio::worklet::Thread>) {
     let mut held: VecDeque<Down> = VecDeque::new();
     let mut own_csp = None;
     let mut swept = 0;
@@ -225,7 +225,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                         }
                     }));
                 }
-                Down::Expect(ids) => w.run(move |cx, _| rsm_webapi_core::worker::expect_ports(cx, &ids)).unwrap_or_default(),
+                Down::Expect(ids) => w.run(move |cx, _| sillar_webapi_core::worker::expect_ports(cx, &ids)).unwrap_or_default(),
                 Down::Port(target, items) => {
                     if !child.started.get() {
                         held.push_back(Down::Port(target, items));
@@ -235,23 +235,23 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                 }
                 Down::Head(id, head) => {
                     if net_module && id == 1 && !child.started.get() {
-                        own_csp = Some(rsm_webapi_host::csp::response_policies(&head.headers));
+                        own_csp = Some(sillar_webapi_host::csp::response_policies(&head.headers));
                         child.script_from(&head);
                     }
-                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Status(matches!(head.status, 0 | 200..=299))) {
+                    if !sillar_webapi_fonts::response(w.cx(), id, FontResponse::Status(matches!(head.status, 0 | 200..=299))) {
                         w.fetch_response(id, &head);
                     }
                 }
                 Down::Timing(id, t) => w.resource_timing(id, &t),
                 Down::Body(id, b) => w.body_timing(id, &b),
                 Down::Data(id, data) => {
-                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Data(&data)) {
+                    if !sillar_webapi_fonts::response(w.cx(), id, FontResponse::Data(&data)) {
                         w.fetch_data(id, &data);
                     }
                 }
                 Down::Upload(id, sent) => w.upload_sent(id, sent),
                 Down::Done(id, ok) => {
-                    if !rsm_webapi_fonts::response(w.cx(), id, FontResponse::Done(ok)) {
+                    if !sillar_webapi_fonts::response(w.cx(), id, FontResponse::Done(ok)) {
                         w.fetch_finished(id, ok);
                     }
                 }
@@ -267,7 +267,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                         held.push_back(Down::Sw(data));
                         continue;
                     }
-                    w.queue_task(Box::new(move |cx, rt| (rsm_webapi_core::areas::areas().service_receive)(cx, rt, &data)));
+                    w.queue_task(Box::new(move |cx, rt| (sillar_webapi_core::areas::areas().service_receive)(cx, rt, &data)));
                 }
                 Down::Idb(data) => w.idb_message(0, &data),
                 Down::Cache(data) => w.cache_message(0, &data),
@@ -312,8 +312,8 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             return;
         }
         // Las fuentes que pidio lo que acaba de correr, y el aviso de las que llegaron.
-        if w.run(rsm_webapi_fonts::pump).unwrap_or(false) {
-            w.queue_task(Box::new(rsm_webapi_fonts::changed));
+        if w.run(sillar_webapi_fonts::pump).unwrap_or(false) {
+            w.queue_task(Box::new(sillar_webapi_fonts::changed));
             continue;
         }
         // Lo que se haya recogido suelta lo que sujetaba fuera del monton.
@@ -323,8 +323,8 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             sweep_held();
         }
         // Un worklet: los `addModule` que ya estan y el sonido que toque.
-        if worklet.is_some() && rsm_webapi_core::modules::has_worklet_modules(w.cx()) {
-            w.run(rsm_webapi_audio::worklet::modules);
+        if worklet.is_some() && sillar_webapi_core::modules::has_worklet_modules(w.cx()) {
+            w.run(sillar_webapi_audio::worklet::modules);
         }
         priority.end(began);
         let sound = worklet.and_then(|worklet| {
@@ -334,7 +334,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
                 return Some(left);
             }
             let began = Instant::now();
-            let (wait, up) = worklet.render(&mut |job| priority.process(job.frame, || w.run(move |cx, rt| rsm_webapi_audio::worklet::process(cx, rt, job))));
+            let (wait, up) = worklet.render(&mut |job| priority.process(job.frame, || w.run(move |cx, rt| sillar_webapi_audio::worklet::process(cx, rt, job))));
             priority.rendered(wait.is_some(), began.elapsed());
             if let Some(up) = up {
                 worker_up(w.cx(), up);
@@ -361,7 +361,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
             continue;
         }
         // Con sonido la espera es precisa este la pestana delante o no.
-        let precise = wait < rsm_sys::wait::SOON && (sound.is_some() || child.on_screen.load(Ordering::Relaxed));
+        let precise = wait < sillar_sys::wait::SOON && (sound.is_some() || child.on_screen.load(Ordering::Relaxed));
         // Ni el sonido ni un worker sin nada que hacer en un segundo retienen a quien lleve el reloj
         // de la pagina.
         child.shared.busy.store(sound.is_none() && wait < Duration::from_secs(1), Ordering::SeqCst);
@@ -381,7 +381,7 @@ fn event_loop(w: &mut crate::Window, child: &Rc<Child>, net_module: bool, workle
 mod tests {
     use super::*;
     use crate::host::ThreadServices;
-    use rsm_webapi_core::worker::{ScriptReferrer, Shared};
+    use sillar_webapi_core::worker::{ScriptReferrer, Shared};
     use std::sync::Arc;
 
     struct Silent;
@@ -396,7 +396,7 @@ mod tests {
     fn fresh(module: bool, service: bool, shared_worker: bool) -> crate::Window {
         let url = "https://example.test/w.js";
         let (up, _) = std::sync::mpsc::channel();
-        let (_, down) = rsm_sys::wait::channel();
+        let (_, down) = sillar_sys::wait::channel();
         let child = Rc::new(Child {
             id: 1,
             up,

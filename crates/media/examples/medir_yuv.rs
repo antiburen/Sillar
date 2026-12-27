@@ -1,10 +1,10 @@
 //! Tiempo de convertir un fotograma 1080p de NV12 a BGRA, y de componerlo por debajo de una
-//! pagina casi transparente a escala 1 y reducido. `cargo run --release -p rsm-media --example medir_yuv`.
+//! pagina casi transparente a escala 1 y reducido. `cargo run --release -p sillar-media --example medir_yuv`.
 #![forbid(unsafe_code)]
 
-use rsm_media::scale::{Cover, Placement, compose};
-use rsm_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameReader, FrameWriter, LocalBytes, SharedBytes};
-use rsm_media::yuv::{Converter, Matrix};
+use sillar_media::scale::{Cover, Placement, compose};
+use sillar_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameReader, FrameWriter, LocalBytes, SharedBytes};
+use sillar_media::yuv::{Converter, Matrix};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 

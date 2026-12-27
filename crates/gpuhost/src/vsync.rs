@@ -1,8 +1,8 @@
 //! Ritmo de los fotogramas: avisa a los renderers que lo pidieron tras cada refresco del
 //! monitor. Sin peticiones, el hilo duerme.
 
-use rsm_protocol::{PageId, ToRenderer};
-use rsm_sys::ipc::AsyncChannel;
+use sillar_protocol::{PageId, ToRenderer};
+use sillar_sys::ipc::AsyncChannel;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ impl Default for Vsync {
 impl Vsync {
     pub fn new() -> Vsync {
         let (tx, rx) = channel();
-        let ok = std::thread::Builder::new().name("rsm-vsync".into()).spawn(move || run(&rx)).is_ok();
+        let ok = std::thread::Builder::new().name("sillar-vsync".into()).spawn(move || run(&rx)).is_ok();
         Vsync(ok.then_some(tx))
     }
 
@@ -40,7 +40,7 @@ fn run(rx: &Receiver<Request>) {
     let mut last = Instant::now();
     while let Ok(first) = rx.recv() {
         let start = Instant::now();
-        let waited = rsm_sys::window::wait_for_vblank().is_ok();
+        let waited = sillar_sys::window::wait_for_vblank().is_ok();
         if !waited || (start.elapsed() < TOO_SOON && last.elapsed() < FALLBACK / 2) {
             std::thread::sleep(FALLBACK.saturating_sub(last.elapsed()));
         }

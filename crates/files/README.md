@@ -1,10 +1,10 @@
-# rsm-files
+# sillar-files
 
 The files the user chooses for a page, on the browser side: what each one is, the permission to read it and the
 reading itself. A renderer never names or receives a path.
 
 ## Allowed dependencies
-None (`pruebas/capas.txt`). Used by the broker only. The system dialog is in `rsm-sys`; `rsm-host` routes the
+None (`pruebas/capas.txt`). Used by the broker only. The system dialog is in `sillar-sys`; `sillar-host` routes the
 messages.
 
 ## Public interface
@@ -20,7 +20,7 @@ messages.
 - A slow disk stops neither the interface nor other pages: reading has its own threads, with a limit per owner.
 
 ## How to test
-`cargo test -p rsm-files` (files in a temporary folder of its own).
+`cargo test -p sillar-files` (files in a temporary folder of its own).
 
 ## Key files
 `src/walk.rs` (description and folders), `src/read.rs` (ranges and threads), `src/grants.rs`, `src/mime.rs`.

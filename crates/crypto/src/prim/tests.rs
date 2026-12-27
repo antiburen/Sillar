@@ -1,7 +1,7 @@
 //! Vectores de las normas (cada uno con su origen) y comparacion con CNG sobre datos variados.
 
 use super::*;
-use rsm_sys::crypto::HashAlg;
+use sillar_sys::crypto::HashAlg;
 
 fn hex(s: &str) -> Vec<u8> {
     let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
@@ -52,7 +52,7 @@ fn sha2_igual_que_cng_y_por_trozos() {
     for (kind, sys) in [(HashKind::Sha256, HashAlg::Sha256), (HashKind::Sha384, HashAlg::Sha384), (HashKind::Sha512, HashAlg::Sha512)] {
         for len in (0..300).chain([511, 512, 513, 1000, 4096]) {
             let d = datos(len as u64 + 7, len);
-            let want = rsm_sys::crypto::hash(sys, &d).unwrap();
+            let want = sillar_sys::crypto::hash(sys, &d).unwrap();
             assert_eq!(kind.digest(&d), want, "{kind:?} {len}");
             // Por trozos y clonando a medias: el clon sigue por su cuenta.
             let mut h = Hasher::new(kind);
@@ -85,7 +85,7 @@ fn hmac_rfc_4231() {
         for klen in [0, 1, 31, 32, 63, 64, 65, 127, 128, 129, 300] {
             let key = datos(klen as u64 + 99, klen);
             let msg = datos(5, 77);
-            assert_eq!(hmac(kind, &key, &msg), rsm_sys::crypto::keys::hmac(sys, &key, &msg).unwrap(), "{kind:?} {klen}");
+            assert_eq!(hmac(kind, &key, &msg), sillar_sys::crypto::keys::hmac(sys, &key, &msg).unwrap(), "{kind:?} {klen}");
         }
     }
 }
@@ -276,7 +276,7 @@ fn aes_gcm_igual_que_cng() {
             let iv: [u8; 12] = a(datos(i as u64 + 3, 12));
             let aad = datos(i as u64 + 11, i * 7);
             let msg = datos(i as u64 + 21, len);
-            let (want, want_tag) = rsm_sys::crypto::keys::aes_gcm_encrypt(&key, &iv, &aad, &msg).unwrap();
+            let (want, want_tag) = sillar_sys::crypto::keys::aes_gcm_encrypt(&key, &iv, &aad, &msg).unwrap();
             let mut d = msg.clone();
             let tag = k.seal(&iv, &aad, &mut d).unwrap();
             assert_eq!(d, want, "{klen} {len}");
@@ -371,7 +371,7 @@ pub(crate) fn raw_to_der(raw: &[u8]) -> Vec<u8> {
 
 #[test]
 fn ecdsa_der() {
-    use rsm_sys::crypto::keys as sys;
+    use sillar_sys::crypto::keys as sys;
     for (curve, h) in [(EcCurve::P256, HashKind::Sha256), (EcCurve::P384, HashKind::Sha384), (EcCurve::P256, HashKind::Sha512)] {
         let k = sys::ec_generate(curve.sys()).unwrap();
         let key = PublicKey::from_spki(&spki_ec(curve, &k.x, &k.y)).unwrap();
@@ -396,7 +396,7 @@ fn ecdsa_der() {
 
 #[test]
 fn rsa_pkcs1_y_pss() {
-    use rsm_sys::crypto::keys as sys;
+    use sillar_sys::crypto::keys as sys;
     let k = sys::rsa_generate(2048).unwrap();
     let mut body = Vec::new();
     crate::der::uint(&k.n, &mut body);
@@ -458,7 +458,7 @@ fn ecdh_p256_p384() {
 #[test]
 fn entradas_al_azar_sin_panico() {
     // Firmas y claves hostiles: nunca panico.
-    let k = rsm_sys::crypto::keys::ec_generate(EcCurve::P256.sys()).unwrap();
+    let k = sillar_sys::crypto::keys::ec_generate(EcCurve::P256.sys()).unwrap();
     let key = PublicKey::from_spki(&spki_ec(EcCurve::P256, &k.x, &k.y)).unwrap();
     for i in 0..2000u64 {
         let d = datos(i, (i % 120) as usize);
@@ -543,7 +543,7 @@ fn aes_igual_que_cng() {
             let key = datos(i * 31 + klen as u64, klen);
             let blocks = 1 + (i as usize % 9);
             let msg = datos(i + 101, 16 * blocks);
-            let want = rsm_sys::crypto::keys::AesEcb::new(&key).unwrap().encrypt(&msg).unwrap();
+            let want = sillar_sys::crypto::keys::AesEcb::new(&key).unwrap().encrypt(&msg).unwrap();
             let mut got = msg.clone();
             assert!(super::Aes::new(&key).unwrap().encrypt_blocks(&mut got));
             assert_eq!(got, want, "{klen} {i}");
@@ -554,7 +554,7 @@ fn aes_igual_que_cng() {
             let other = datos(i + 307, 16 * blocks);
             let mut mine = other.clone();
             assert!(super::Aes::new(&key).unwrap().decrypt_blocks(&mut mine));
-            assert_eq!(mine, rsm_sys::crypto::keys::AesEcb::new(&key).unwrap().decrypt(&other).unwrap(), "descifrar al azar {klen} {i}");
+            assert_eq!(mine, sillar_sys::crypto::keys::AesEcb::new(&key).unwrap().decrypt(&other).unwrap(), "descifrar al azar {klen} {i}");
         }
     }
 }

@@ -1,6 +1,6 @@
 //! El nombre IANA de las zonas de Windows.
 
-use rsm_sys::time::ZoneDatabase;
+use sillar_sys::time::ZoneDatabase;
 
 #[test]
 fn windows_zones_have_their_iana_name() {

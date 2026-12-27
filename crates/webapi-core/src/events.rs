@@ -6,8 +6,8 @@ use crate::cx::{Cx, Listener, Res, UNDEF, slot};
 use crate::exc::dom_err;
 use crate::obj::ObjData;
 use crate::shadow::Seen;
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Rooted, Runtime, Value, ValueType};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value, ValueType};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -62,7 +62,7 @@ struct Path {
 }
 
 #[derive(Clone, Default)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub struct EventData {
     pub ty: Rc<str>,
     pub bubbles: bool,
@@ -248,12 +248,12 @@ fn members_of(class: &str) -> Vec<(&'static str, F)> {
     out
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn event_data(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64> {
     let d = cx.obj_data(rt, v)?;
     matches!(cx.s.borrow().objs.get(d), Some(ObjData::Event(_))).then_some(d)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn with_event<R>(cx: &Cx, d: u64, f: impl FnOnce(&mut EventData) -> R) -> Option<R> {
     match cx.s.borrow_mut().objs.get_mut(d) {
         Some(ObjData::Event(e)) => Some(f(e)),
@@ -268,7 +268,7 @@ fn this_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 }
 
 /// Crea un evento de la clase dada, ya inicializado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn new_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool) -> Res<(Value, u64)> {
     let c = cx.c().get(class);
     let time = crate::window_api::coarse_now(cx);
@@ -281,13 +281,13 @@ pub fn new_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool
 /// Un evento del navegador (`isTrusted`), recien creado aqui. Es la unica manera de que un evento
 /// sea de confianza: nada marca un objeto que ya existe, asi que un guion (tampoco los internos)
 /// no puede hacer pasar por del navegador un objeto elegido por la pagina.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn new_trusted_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool) -> Res<(Value, u64)> {
     new_event_by(cx, rt, class, ty, bubbles, cancelable, true)
 }
 
 /// Como `new_trusted_event` si `by_browser`; si no, un evento corriente.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn new_event_by(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool, by_browser: bool) -> Res<(Value, u64)> {
     let (v, d) = new_event(cx, rt, class, ty, bubbles, cancelable)?;
     with_event(cx, d, |e| e.trusted = by_browser);
@@ -297,7 +297,7 @@ pub fn new_event_by(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: b
 /// Despacha en `target` un evento que ya nacio de confianza: el de las clases escritas en un guion
 /// interno, que lo pide creado aqui y le pone despues su prototipo y sus datos. Uno corriente (o un
 /// objeto que no sea un evento) no se despacha. Devuelve falso si algun oyente lo cancelo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Value, ev: Value) -> Res<bool> {
     let Some(d) = cx.obj_data(rt, ev) else { return Ok(true) };
     if with_event(cx, d, |e| e.trusted) != Some(true) {
@@ -312,7 +312,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Value, ev: Value) -> 
 
 /// Constructor de la clase de evento `class` con el diccionario de `members` (ella misma o, para las
 /// que no estan en la tabla, su padre).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     move |cx, rt, call| {
         if call.new_target.is_none() {
@@ -529,18 +529,18 @@ fn ev_str(name: &'static str, nullable: bool) -> impl Fn(&Cx, &mut Runtime, &Cal
     }
 }
 /// `target` del evento `ev` (`undefined` si no se ha despachado).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn target_of_event(cx: &Cx, rt: &mut Runtime, ev: Value) -> Value {
     let k = cx.hp().target.get(rt);
     rt.host_slot(ev, k)
 }
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn set_event_target(cx: &Cx, rt: &mut Runtime, ev: Value, v: Value) {
     let k = cx.hp().target.get(rt);
     rt.put_host_slot(ev, k, v);
 }
 /// `currentTarget` del evento `ev` (`undefined` si no se ha despachado).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn current_target_of_event(cx: &Cx, rt: &mut Runtime, ev: Value) -> Value {
     let k = cx.hp().current_target.get(rt);
     rt.host_slot(ev, k)
@@ -665,7 +665,7 @@ fn call_fn(cx: &Cx, rt: &mut Runtime, f: Value, args: &[Value]) -> HostResult {
 
 /// Objetivo de un despacho.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub enum Tgt {
     Window,
     Node(NodeId),
@@ -674,14 +674,14 @@ pub enum Tgt {
 }
 
 /// Si el `EventTarget` `v` tiene algun oyente, contando los de sus propiedades `on*`.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn has_listeners(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     listener_key(cx, rt, v).is_some_and(|k| cx.s.borrow().listeners.get(&k).is_some_and(|l| !l.is_empty()))
 }
 
 /// Si la ventana tiene oyentes de `ty`, contando `window.on<ty>` y el atributo de `<body>`, que
 /// se compila aqui si hace falta.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn window_hears(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<bool> {
     let g = rt.global_object();
     ensure_attribute_handler(cx, rt, Tgt::Window, g, 0, ty)?;
@@ -822,7 +822,7 @@ fn default_passive(cx: &Cx, rt: &Runtime, key: u64, ty: &str) -> bool {
 }
 
 /// `document.open()`: la ventana, el documento y sus nodos se quedan sin oyentes.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn erase_listeners(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let mut handlers = Vec::new();
     {
@@ -951,13 +951,13 @@ fn dispatch_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 
 /// Si `v` no es la ventana ni un nodo. Los scripts internos solo piden eventos de confianza para
 /// sus objetos, pero con el `super()` cambiado la pagina elige cual es el objeto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn own_object(cx: &Cx, rt: &mut Runtime, v: Value) -> bool {
     !rt.strict_equals(v, rt.global_object()) && cx.node_of(rt, v).is_none()
 }
 
 /// `Tgt` de un objeto JS.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn target_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Tgt> {
     if rt.strict_equals(v, rt.global_object()) {
         return Ok(Tgt::Window);
@@ -1037,13 +1037,13 @@ fn nobody_listens(cx: &Cx, target: Tgt, ty: &str) -> bool {
     let old = legacy_type(ty);
     let s = cx.s.borrow();
     let hears = |key: u64| s.listeners.get(&key).is_some_and(|v| v.iter().any(|l| *l.ty == *ty || old == Some(&*l.ty)));
-    let has_attr = |e: &rsm_dom::Element| {
+    let has_attr = |e: &sillar_dom::Element| {
         e.attributes
             .iter()
             .any(|a| a.name.as_str().strip_prefix("on").is_some_and(|x| x.eq_ignore_ascii_case(ty) || old.is_some_and(|o| x.eq_ignore_ascii_case(o))))
     };
     // Los de la ventana pueden estar en los atributos del `<body>`.
-    let window = |d: &rsm_dom::Document| !hears(0) && !crate::document::body_of(d, d.root()).and_then(|b| d.element(b)).is_some_and(has_attr);
+    let window = |d: &sillar_dom::Document| !hears(0) && !crate::document::body_of(d, d.root()).and_then(|b| d.element(b)).is_some_and(has_attr);
     match target {
         Tgt::Obj(k) => !hears(k),
         Tgt::Window => window(&cx.doc()),
@@ -1083,13 +1083,13 @@ thread_local! {
 }
 
 /// Cuantas excepciones se han informado hasta ahora en este hilo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn reported() -> u64 {
     REPORTED.with(|x| x.get())
 }
 
 /// Algun objeto de `path` escucha eventos `ty` (si nadie escucha, despachar no se ve).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn anyone_listens(cx: &Cx, rt: &mut Runtime, path: &[Value], ty: &str) -> bool {
     for v in path {
         let Some(k) = listener_key(cx, rt, *v) else { return true };
@@ -1102,7 +1102,7 @@ pub fn anyone_listens(cx: &Cx, rt: &mut Runtime, path: &[Value], ty: &str) -> bo
 
 /// Despacha un evento por una ruta dada (objetivo y sus padres, como la de IndexedDB:
 /// peticion, transaccion y base de datos). Devuelve falso si se cancelo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dispatch_along(cx: &Cx, rt: &mut Runtime, path: &[Value], ev: Value, d: u64) -> Res<bool> {
     let depth = DEPTH.with(|x| x.get());
     if path.is_empty() {
@@ -1162,7 +1162,7 @@ pub fn dispatch_along(cx: &Cx, rt: &mut Runtime, path: &[Value], ev: Value, d: u
 }
 
 /// Despacha un evento. Devuelve falso si se cancelo la accion por defecto.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn dispatch(cx: &Cx, rt: &mut Runtime, target: Tgt, target_val: Value, ev: Value, d: u64) -> Res<bool> {
     let depth = DEPTH.with(|x| x.get());
     if depth >= crate::limits::MAX_DISPATCH_DEPTH {
@@ -1589,13 +1589,13 @@ const OTHER_HANDLERS: &[&str] = &[
 ];
 /// Si `on<suffix>` es un atributo de manejador de los que Chrome conoce. Con Trusted Types solo
 /// esos son un sumidero, y solo esos se ejecutan.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn known_handler(suffix: &str) -> bool {
     [GLOBAL_HANDLERS, WINDOW_HANDLERS, BODY_FORWARDED, OTHER_HANDLERS].iter().any(|l| l.iter().any(|t| t.eq_ignore_ascii_case(suffix)))
         && !suffix.bytes().any(|b| b.is_ascii_uppercase())
 }
 /// Los `<suffix>` de todos ellos (alguno repetido o con mayusculas).
-#[doc(hidden)] // para rsm-webapi-sanitizer
+#[doc(hidden)] // para sillar-webapi-sanitizer
 pub fn handler_suffixes() -> impl Iterator<Item = &'static str> {
     [GLOBAL_HANDLERS, WINDOW_HANDLERS, BODY_FORWARDED, OTHER_HANDLERS].into_iter().flatten().copied()
 }
@@ -1679,8 +1679,8 @@ fn watch_devices(cx: &Cx, rt: &mut Runtime, key: u64, ty: &str) -> Res<()> {
     }
     if matches!(ty, "gamepadconnected" | "gamepaddisconnected") {
         cx.with_host(|h, _| {
-            if h.device_allowed(rsm_webapi_host::devices::Policy::Gamepad) {
-                h.device_send(rsm_webapi_host::devices::DeviceOp::WatchPads {});
+            if h.device_allowed(sillar_webapi_host::devices::Policy::Gamepad) {
+                h.device_send(sillar_webapi_host::devices::DeviceOp::WatchPads {});
             }
         });
     } else if matches!(ty, "devicemotion" | "deviceorientation" | "deviceorientationabsolute") && cx.host().devices() {
@@ -1710,7 +1710,7 @@ fn unwatch_devices(cx: &Cx, key: u64) {
 /// Los oyentes de la ventana, en su orden y cada uno con su funcion (la de un `on*`, la que se
 /// puso), para pasarlos a la de otro documento del mismo origen. Los de un atributo son de su
 /// documento y se quedan.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn window_listeners(cx: &Cx, rt: &mut Runtime) -> Res<Vec<(Listener, Rooted)>> {
     let list = cx.s.borrow().listeners.get(&0).cloned().unwrap_or_default();
     let mut out = Vec::new();
@@ -1729,7 +1729,7 @@ pub fn window_listeners(cx: &Cx, rt: &mut Runtime) -> Res<Vec<(Listener, Rooted)
 }
 
 /// Pone en la ventana los que dio [`window_listeners`] en otra.
-#[doc(hidden)] // para rsm-webapi-frames
+#[doc(hidden)] // para sillar-webapi-frames
 pub fn add_window_listeners(cx: &Cx, rt: &mut Runtime, from: Vec<(Listener, Rooted)>) -> Res<()> {
     let g = rt.global_object();
     for (l, f) in from {
@@ -1753,7 +1753,7 @@ pub fn add_window_listeners(cx: &Cx, rt: &mut Runtime, from: Vec<(Listener, Root
 }
 
 /// La ventana tiene algun oyente de `ty`.
-#[doc(hidden)] // para rsm-webapi-devices
+#[doc(hidden)] // para sillar-webapi-devices
 pub fn window_listens(cx: &Cx, ty: &str) -> bool {
     cx.s.borrow().listeners.get(&0).is_some_and(|v| v.iter().any(|l| *l.ty == *ty))
 }
@@ -1836,7 +1836,7 @@ fn ensure_attribute_handler(cx: &Cx, rt: &mut Runtime, t: Tgt, tv: Value, key: u
             }
             let d = cx.doc();
             // Como `attr("on{ty}")`, sin formar el nombre.
-            let on = |e: &rsm_dom::Element| {
+            let on = |e: &sillar_dom::Element| {
                 e.attributes.iter().find(|a| a.namespace.is_none() && a.name.as_str().strip_prefix("on") == Some(ty)).map(|a| String::from(&*a.value))
             };
             crate::document::body_of(&d, d.root()).and_then(|b| d.element(b).and_then(on))
@@ -1901,7 +1901,7 @@ fn compile_handler(cx: &Cx, rt: &mut Runtime, tv: Value, el: Value, ty: &str, co
     }
     let is_window = rt.strict_equals(tv, rt.global_object());
     // En un elemento de SVG el parametro se llama `evt`, como en Chrome; `event` es `window.event`.
-    let svg = el_node.is_some_and(|n| cx.doc().element(n).is_some_and(|e| e.namespace == rsm_dom::Namespace::Svg));
+    let svg = el_node.is_some_and(|n| cx.doc().element(n).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg));
     let args = if is_window && ty == "error" {
         "event, source, lineno, colno, error"
     } else if svg {
@@ -2009,7 +2009,7 @@ fn require_target(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
 }
 
 /// Anade las propiedades `on<tipo>` a una clase.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn handler_props(mut c: Cls, types: &'static [&'static str]) -> Cls {
     for &ty in types {
         // Con `_` al final, un tipo sin propiedad (`DOMContentLoaded`).
@@ -2045,7 +2045,7 @@ pub fn handler_props(mut c: Cls, types: &'static [&'static str]) -> Cls {
 
 /// Informa de una excepcion no capturada: evento `error` en la ventana y, si
 /// nadie lo cancela, la consola.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
     if cx.is_term(v) {
         return Err(v);
@@ -2092,7 +2092,7 @@ pub fn report_exception(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<()> {
 }
 
 /// Mensaje, fuente, linea y columna de un valor lanzado.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn describe(cx: &Cx, rt: &mut Runtime, v: Value) -> (String, String, u32, u32) {
     let (m, s, l, c, _) = describe_full(cx, rt, v);
     (m, s, l, c)
@@ -2417,7 +2417,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 }
 
 /// Despacha un evento simple (`Event`) en un objetivo.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fire(cx: &Cx, rt: &mut Runtime, target: Tgt, ty: &str, bubbles: bool, cancelable: bool, trusted: bool) -> Res<bool> {
     let tv = match target {
         Tgt::Window => rt.window_object(),
@@ -2428,7 +2428,7 @@ pub fn fire(cx: &Cx, rt: &mut Runtime, target: Tgt, ty: &str, bubbles: bool, can
     dispatch(cx, rt, target, tv, ev, d)
 }
 /// Despacha un evento simple en un objeto JS (XHR, senales...).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn fire_at(cx: &Cx, rt: &mut Runtime, tv: Value, ty: &str, bubbles: bool, cancelable: bool) -> Res<bool> {
     let t = target_of(cx, rt, tv)?;
     let (ev, d) = new_trusted_event(cx, rt, "Event", ty, bubbles, cancelable)?;
@@ -2437,7 +2437,7 @@ pub fn fire_at(cx: &Cx, rt: &mut Runtime, tv: Value, ty: &str, bubbles: bool, ca
 
 /// `unhandledrejection` en la ventana; si nadie lo cancela, a la consola. La promesa que alguien
 /// atienda desde entonces dara `rejectionhandled` ([`rejection_handled`]).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()> {
     let reason = match rt.promise_state(promise) {
         Some(Err(r)) => r,
@@ -2461,7 +2461,7 @@ pub fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()>
 }
 
 /// `rejectionhandled` en la ventana: se ha atendido una promesa ya anunciada.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn rejection_handled(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()> {
     let reason = match rt.promise_state(promise) {
         Some(Err(r)) => r,

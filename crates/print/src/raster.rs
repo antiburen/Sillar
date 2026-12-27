@@ -4,7 +4,7 @@
 use crate::Error;
 use crate::content::{Document, Sheet, State, closes, matrix, opens, rounded};
 use crate::object::op;
-use rsm_gfx::{Color, DisplayList, Filter, Image, Item, Rect, Transform};
+use sillar_gfx::{Color, DisplayList, Filter, Image, Item, Rect, Transform};
 use std::fmt::Write as _;
 use std::io::Write;
 

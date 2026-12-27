@@ -3,8 +3,8 @@
 
 mod common;
 use common::*;
-use rsm_css::*;
-use rsm_dom::{Document, NodeId};
+use sillar_css::*;
+use sillar_dom::{Document, NodeId};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use std::time::Duration;
 const LIMIT: Duration = Duration::from_secs(120);
 
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    let cpu = || rsm_sys::process::current_thread_cpu_time().unwrap();
+    let cpu = || sillar_sys::process::current_thread_cpu_time().unwrap();
     let start = cpu();
     let out = f();
     let took = cpu() - start;

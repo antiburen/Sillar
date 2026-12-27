@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Variable de entorno con el valor del handle del canal en el hijo.
-const ENV_IPC: &str = "RSM_SANDBOX_IPC";
+const ENV_IPC: &str = "SILLAR_SANDBOX_IPC";
 /// Variable de entorno que marca un proceso lanzado por [`launch`].
-const ENV_MARK: &str = "RSM_SANDBOX";
+const ENV_MARK: &str = "SILLAR_SANDBOX";
 
 /// Mitigaciones aplicadas al crear el hijo (PROCESS_CREATION_MITIGATION_POLICY_*).
 const MITIGATIONS_1: u64 = (1 << 8)  // FORCE_RELOCATE_IMAGES_ALWAYS_ON
@@ -113,7 +113,7 @@ pub fn media_config(profile: MediaProfile) -> SandboxConfig {
     let relax = Relax { capabilities, unrestricted_token: profile == MediaProfile::Extensions, ..Relax::default() };
     // El nombre es solo diagnostico (cada proceso tiene su propio AppContainer); el de extensiones
     // se distingue porque carga codigo de terceros.
-    let app_container = if profile == MediaProfile::Extensions { "RSmium.Medios.Extensiones" } else { "RSmium.Medios" };
+    let app_container = if profile == MediaProfile::Extensions { "Sillar.Medios.Extensiones" } else { "Sillar.Medios" };
     SandboxConfig { app_container: app_container.into(), less_privileged: profile == MediaProfile::Strict, relax, ..SandboxConfig::default() }
 }
 
@@ -123,7 +123,7 @@ pub fn media_config(profile: MediaProfile) -> SandboxConfig {
 /// funcione. Se comprueba con [`verify_current_media`]`(MediaProfile::Strict)`.
 pub fn capture_config() -> SandboxConfig {
     let mut c = media_config(MediaProfile::Strict);
-    c.app_container = "RSmium.Captura".into();
+    c.app_container = "Sillar.Captura".into();
     c.relax.capabilities.retain(|k| k != LPAC_APP_EXPERIENCE);
     c
 }
@@ -156,7 +156,7 @@ pub fn verify_current_media(profile: MediaProfile) -> io::Result<SandboxStatus> 
 /// [`LPAC_APP_EXPERIENCE`]: la GPU no usa el lector de Media Foundation.
 pub fn gpu_config() -> SandboxConfig {
     let mut c = media_config(MediaProfile::Strict);
-    c.app_container = "RSmium.Gpu".into();
+    c.app_container = "Sillar.Gpu".into();
     c.relax.win32k = true;
     c.relax.capabilities.retain(|k| k != LPAC_APP_EXPERIENCE);
     c
@@ -166,7 +166,7 @@ pub fn gpu_config() -> SandboxConfig {
 /// nada de lo que el perfil normal deje a su AppContainer (archivos, objetos con nombre) le llega.
 pub fn gpu_incognito_config() -> SandboxConfig {
     let mut c = gpu_config();
-    c.app_container = "RSmium.Gpu.Incognito".into();
+    c.app_container = "Sillar.Gpu.Incognito".into();
     c
 }
 
@@ -288,7 +288,7 @@ pub fn scan_read_probe(address: usize, want: &[u8], first: u32, stride: u32, max
     hits
 }
 
-/// Un evento y una seccion con nombre (`Local\rsm-vecino-<tag>-...`) creados sin descriptor,
+/// Un evento y una seccion con nombre (`Local\sillar-vecino-<tag>-...`) creados sin descriptor,
 /// como los crearia cualquier biblioteca del hijo. Diagnostico de las pruebas de aislamiento.
 pub struct NamedProbe {
     event: OwnedHandle,
@@ -296,7 +296,7 @@ pub struct NamedProbe {
 }
 
 fn probe_names(dir: &str, tag: &str) -> io::Result<(Vec<u16>, Vec<u16>)> {
-    Ok((w32::wide(format!("Local\\{dir}rsm-vecino-{tag}-evento"))?, w32::wide(format!("Local\\{dir}rsm-vecino-{tag}-seccion"))?))
+    Ok((w32::wide(format!("Local\\{dir}sillar-vecino-{tag}-evento"))?, w32::wide(format!("Local\\{dir}sillar-vecino-{tag}-seccion"))?))
 }
 
 /// Directorio de objetos con nombre del AppContainer de este proceso, relativo al de la sesion
@@ -460,7 +460,7 @@ impl Default for SandboxConfig {
             args: Vec::new(),
             env: Vec::new(),
             memory_limit: 4 << 30,
-            app_container: "RSmium.Renderer".into(),
+            app_container: "Sillar.Renderer".into(),
             less_privileged: true,
             limits: Limits::default(),
             relax: Relax::default(),
@@ -1050,7 +1050,7 @@ impl ChildDescriptor {
 
 /// Perfiles de AppContainer que creaban versiones anteriores (uno por tipo de proceso, compartido
 /// por todos los de ese tipo). Ya no se usan: cada hijo tiene su AppContainer sin perfil.
-pub const LEGACY_PROFILES: [&str; 5] = ["RSmium.Renderer", "RSmium.Medios", "RSmium.Medios.Extensiones", "RSmium.Gpu", "RSmium.Gpu.Incognito"];
+pub const LEGACY_PROFILES: [&str; 5] = ["Sillar.Renderer", "Sillar.Medios", "Sillar.Medios.Extensiones", "Sillar.Gpu", "Sillar.Gpu.Incognito"];
 
 /// Borra los perfiles de [`LEGACY_PROFILES`] (sus claves del registro y su carpeta en
 /// `%LOCALAPPDATA%\Packages`). Solo esos nombres exactos, nunca por patron; uno que no existe no

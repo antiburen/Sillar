@@ -8,7 +8,7 @@ use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages, curve_from
 use crate::ops::{Format, Generated, KeyData};
 use crate::pkix::{self, BAD_DER, bad_usages, jwk_bytes, jwk_checks, key_ops};
 use crate::{Error, Secret, op_err};
-use rsm_sys::crypto::keys::{self as sys, Curve, EcPrivate};
+use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
 
 fn private_usages(alg: Alg) -> Usages {
     if alg == Alg::Ecdsa { Usages::of(&[Usage::Sign]) } else { Usages::of(&[Usage::DeriveKey, Usage::DeriveBits]) }

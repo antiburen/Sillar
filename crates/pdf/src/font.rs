@@ -12,8 +12,8 @@ use crate::document::Document;
 use crate::fontfile::{self, CffInfo};
 use crate::names;
 use crate::object::{Dict, Object, Ref};
-use rsm_gfx::Path;
-use rsm_text::Font;
+use sillar_gfx::Path;
+use sillar_text::Font;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -339,7 +339,7 @@ impl PdfFont {
                     [u, 0.0, 0.0, u, 0.0, 0.0]
                 }
             };
-            let cmap = face.table(rsm_text::font::Tag(*b"cmap"));
+            let cmap = face.table(sillar_text::font::Tag(*b"cmap"));
             let sub = |p: u16, e: u16| cmap.and_then(|c| fontfile::cmap_subtable(c, p, e));
             let look = |off: Option<usize>, code: u32| -> Option<u16> { fontfile::cmap_lookup(cmap?, off?, code) };
             let (c31, c30, c10, c310) = (sub(3, 1), sub(3, 0), sub(1, 0), sub(3, 10));
@@ -467,7 +467,7 @@ impl PdfFont {
 
 struct PathSink(Path);
 
-impl rsm_text::font::OutlineSink for PathSink {
+impl sillar_text::font::OutlineSink for PathSink {
     fn move_to(&mut self, x: f32, y: f32) {
         self.0.move_to(x, y);
     }

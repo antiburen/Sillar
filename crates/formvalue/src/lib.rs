@@ -428,26 +428,26 @@ pub fn range_message(limits: &Limits, x: f64, style: &Style) -> Option<String> {
     let (under, over) = (limits.underflow(x), limits.overflow(x));
     if (under || over) && numeric {
         return Some(match (under, limits.min, limits.max) {
-            (true, Some(min), _) => rsm_strings::form_under_min(&say(min)),
-            (_, _, max) => rsm_strings::form_over_max(&say(max?)),
+            (true, Some(min), _) => sillar_strings::form_under_min(&say(min)),
+            (_, _, max) => sillar_strings::form_over_max(&say(max?)),
         });
     }
     if under || over {
         let both = limits.min.zip(limits.max);
         return Some(match both {
-            Some((min, max)) if limits.reversed() => rsm_strings::form_time_between(&say(min), &say(max)),
-            Some((min, max)) if min > max => rsm_strings::form_date_order(&say(min), &say(max)),
-            _ if under => rsm_strings::form_date_under(&say(limits.min?)),
-            _ => rsm_strings::form_date_over(&say(limits.max?)),
+            Some((min, max)) if limits.reversed() => sillar_strings::form_time_between(&say(min), &say(max)),
+            Some((min, max)) if min > max => sillar_strings::form_date_order(&say(min), &say(max)),
+            _ if under => sillar_strings::form_date_under(&say(limits.min?)),
+            _ => sillar_strings::form_date_over(&say(limits.max?)),
         });
     }
     if !limits.step_mismatch(x) {
         return None;
     }
     Some(match limits.nearest(x) {
-        (Some(a), Some(b)) => rsm_strings::form_two_nearest(&say(a), &say(b)),
-        (Some(a), None) | (None, Some(a)) => rsm_strings::form_nearest(&say(a)),
-        (None, None) => rsm_strings::FORM_INVALID.into(),
+        (Some(a), Some(b)) => sillar_strings::form_two_nearest(&say(a), &say(b)),
+        (Some(a), None) | (None, Some(a)) => sillar_strings::form_nearest(&say(a)),
+        (None, None) => sillar_strings::FORM_INVALID.into(),
     })
 }
 

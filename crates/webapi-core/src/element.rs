@@ -6,8 +6,8 @@ use crate::cx::{Cx, Kept, Res, UNDEF};
 use crate::domcore::{self};
 use crate::exc::dom_err;
 use crate::node::this_node;
-use rsm_dom::{Atom, Document, Namespace, NodeData, NodeId};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_dom::{Atom, Document, Namespace, NodeData, NodeId};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ pub fn namespace_uri(cx: &Cx, d: &Document, n: NodeId) -> Option<String> {
 }
 /// Espacio de nombres y prefijo de un elemento cuando el arbol no los dice (un espacio ajeno o un
 /// nombre con prefijo).
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn foreign_names(cx: &Cx, d: &Document, n: NodeId) -> Option<(Option<String>, Option<String>)> {
     if cx.s.try_borrow().ok().and_then(|s| s.node_extra.get(&n).map(|x| x.other_ns.is_some() || x.prefix.is_some())) != Some(true) {
         return None;
@@ -67,7 +67,7 @@ pub(crate) fn tag_name(cx: &Cx, d: &Document, n: NodeId) -> String {
     q
 }
 
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn this_element(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<NodeId> {
     match cx.node_of(rt, call.this) {
         Some(n) if cx.doc().element(n).is_some() => Ok(n),
@@ -88,8 +88,8 @@ pub(crate) fn arg_text<'b>(cx: &Cx, rt: &mut Runtime, v: Value, buf: &'b mut [u8
 }
 
 /// Primer atributo con ese nombre cualificado: (espacio, prefijo, local, valor).
-#[doc(hidden)] // interno de rsm-webapi
-pub fn find_attr<'d>(d: &'d Document, n: NodeId, qname: &str) -> Option<&'d rsm_dom::Attribute> {
+#[doc(hidden)] // interno de sillar-webapi
+pub fn find_attr<'d>(d: &'d Document, n: NodeId, qname: &str) -> Option<&'d sillar_dom::Attribute> {
     let e = d.element(n)?;
     e.attributes.iter().find(|a| match a.prefix {
         Some(p) => {
@@ -132,9 +132,9 @@ pub(crate) fn validate_and_extract(cx: &Cx, rt: &mut Runtime, ns: Option<String>
         return Err(dom_err(cx, rt, "InvalidCharacterError", "The qualified name contains an invalid character."));
     }
     let bad = (prefix.is_some() && ns.is_none())
-        || (prefix.as_deref() == Some("xml") && ns.as_deref() != Some(rsm_dom::XML_NAMESPACE))
-        || ((qname == "xmlns" || prefix.as_deref() == Some("xmlns")) && ns.as_deref() != Some(rsm_dom::XMLNS_NAMESPACE))
-        || (ns.as_deref() == Some(rsm_dom::XMLNS_NAMESPACE) && qname != "xmlns" && prefix.as_deref() != Some("xmlns"));
+        || (prefix.as_deref() == Some("xml") && ns.as_deref() != Some(sillar_dom::XML_NAMESPACE))
+        || ((qname == "xmlns" || prefix.as_deref() == Some("xmlns")) && ns.as_deref() != Some(sillar_dom::XMLNS_NAMESPACE))
+        || (ns.as_deref() == Some(sillar_dom::XMLNS_NAMESPACE) && qname != "xmlns" && prefix.as_deref() != Some("xmlns"));
     if bad {
         return Err(dom_err(cx, rt, "NamespaceError", "The namespace is invalid for that qualified name."));
     }
@@ -333,7 +333,7 @@ fn matches_m(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let r = {
         let d = cx.doc();
         let st = crate::state::StateView::new(cx, validity);
-        rsm_css::matches(&d, &st, n, &list)
+        sillar_css::matches(&d, &st, n, &list)
     };
     boolean(r)
 }
@@ -344,7 +344,7 @@ fn closest(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let r = {
         let d = cx.doc();
         let st = crate::state::StateView::new(cx, validity);
-        rsm_css::closest(&d, &st, n, &list).filter(|&x| d.element(x).is_some())
+        sillar_css::closest(&d, &st, n, &list).filter(|&x| d.element(x).is_some())
     };
     cx.wrap_opt(rt, r)
 }
@@ -388,7 +388,7 @@ pub fn mark_scripts_started(cx: &Cx, root: NodeId) {
 }
 
 /// Analiza `markup` como fragmento con el contexto dado y devuelve el fragmento.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn parse_fragment(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res<NodeId> {
     parse_markup(cx, rt, context, markup)
 }
@@ -406,7 +406,7 @@ fn parse_markup(cx: &Cx, rt: &mut Runtime, context: NodeId, markup: &str) -> Res
     } else {
         let scripting = true;
         let mut d = cx.doc_mut();
-        rsm_html::parse_fragment(&mut d, context, markup, scripting)
+        sillar_html::parse_fragment(&mut d, context, markup, scripting)
     };
     mark_scripts_started(cx, frag);
     if cx.doc().len() > domcore::MAX_NODES {
@@ -432,7 +432,7 @@ pub(crate) fn inner_html_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
 }
 /// El `innerHTML` de fabrica que usan los guiones internos: su texto no lo pone la pagina, o ya
 /// paso por Trusted Types en el sumidero que lo recibio.
-#[doc(hidden)] // interno de rsm-webapi
+#[doc(hidden)] // interno de sillar-webapi
 pub fn inner_html_set_unchecked(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_node(cx, rt, call)?;
     let markup = arg_str(cx, rt, call, 0)?;

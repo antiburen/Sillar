@@ -2,7 +2,7 @@
 
 use crate::error::NetError;
 use crate::headers::Headers;
-use rsm_codec::{Decoder, Format};
+use sillar_codec::{Decoder, Format};
 
 /// Codificaciones encadenadas maximas (`Content-Encoding: gzip, br`).
 const MAX_CODINGS: usize = 2;
@@ -102,7 +102,7 @@ impl BodyDecoder {
         loop {
             match self.stages[i].finish(&mut out) {
                 // Como Chrome (medido): un zstd cortado entrega sus bloques completos sin error.
-                Err(rsm_codec::Error::Truncated) if self.formats[i] == Format::Zstd => {}
+                Err(sillar_codec::Error::Truncated) if self.formats[i] == Format::Zstd => {}
                 r => r.map_err(map_err)?,
             }
             self.pass(i, &mut out, emit)?;
@@ -141,11 +141,11 @@ impl BodyDecoder {
     }
 }
 
-fn map_err(e: rsm_codec::Error) -> NetError {
+fn map_err(e: sillar_codec::Error) -> NetError {
     match e {
-        rsm_codec::Error::OutputLimit => NetError::TooLarge("cuerpo descomprimido"),
+        sillar_codec::Error::OutputLimit => NetError::TooLarge("cuerpo descomprimido"),
         // Chrome: `ERR_ZSTD_WINDOW_SIZE_TOO_BIG`; el mensaje lo distingue.
-        e if rsm_codec::is_zstd_window_error(e) => NetError::zstd_window_too_big(),
+        e if sillar_codec::is_zstd_window_error(e) => NetError::zstd_window_too_big(),
         e => NetError::Decode(e.to_string()),
     }
 }
@@ -178,18 +178,18 @@ mod tests {
     #[test]
     fn gzip_and_deflate_streaming() {
         let text = b"hola hola hola hola mundo".repeat(50);
-        let gz = rsm_codec::deflate::gzip_compress(&text);
+        let gz = sillar_codec::deflate::gzip_compress(&text);
         assert_eq!(run(&mut BodyDecoder::new(&h("gzip"), 1 << 20).unwrap(), &gz).unwrap(), text);
-        let z = rsm_codec::deflate::zlib_compress(&text);
+        let z = sillar_codec::deflate::zlib_compress(&text);
         assert_eq!(run(&mut BodyDecoder::new(&h("deflate"), 1 << 20).unwrap(), &z).unwrap(), text);
-        let raw = rsm_codec::deflate::compress(&text);
+        let raw = sillar_codec::deflate::compress(&text);
         assert_eq!(run(&mut BodyDecoder::new(&h("deflate"), 1 << 20).unwrap(), &raw).unwrap(), text);
     }
 
     #[test]
     fn bomb_is_cut() {
         let zeros = vec![0u8; 8 * 1024 * 1024];
-        let gz = rsm_codec::deflate::gzip_compress(&zeros);
+        let gz = sillar_codec::deflate::gzip_compress(&zeros);
         assert!(gz.len() < 100_000);
         let r = run(&mut BodyDecoder::new(&h("gzip"), 1024 * 1024).unwrap(), &gz);
         assert!(matches!(r, Err(NetError::TooLarge(_))));
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn truncated_and_unknown() {
         // Cortado dentro del DEFLATE: error (cortado en el pie vale, ver `gzip_like_chrome`).
-        let gz = rsm_codec::deflate::gzip_compress(b"abcdefabcdef");
+        let gz = sillar_codec::deflate::gzip_compress(b"abcdefabcdef");
         assert!(run(&mut BodyDecoder::new(&h("gzip"), 1024).unwrap(), &gz[..gz.len() - 9]).is_err());
         assert!(BodyDecoder::new(&h("compress"), 10).unwrap().is_identity());
         assert!(BodyDecoder::new(&h("gzip, gzip, gzip"), 10).is_err());
@@ -220,7 +220,7 @@ mod tests {
                 inner.extend_from_slice(&hd.to_le_bytes()[..3]);
                 inner.push(b'z');
             }
-            rsm_codec::deflate::gzip_compress(&inner)
+            sillar_codec::deflate::gzip_compress(&inner)
         };
         let run_pieces = |body: &[u8], limit: u64| {
             let mut d = BodyDecoder::new(&h("zstd, gzip"), limit).unwrap();
@@ -327,7 +327,7 @@ mod tests {
         };
         let b = brotli_bomb(4);
         assert!(b.len() < 64, "{} bytes", b.len());
-        let gz = rsm_codec::deflate::gzip_compress(&b);
+        let gz = sillar_codec::deflate::gzip_compress(&b);
         for (enc, body) in [("br", &b), ("br, gzip", &gz)] {
             for feed in [512, 7, 1 << 14] {
                 let (r, biggest, cap, total) = run_pieces(enc, body, 1 << 30, feed);
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn gzip_like_chrome() {
         let text = b"gzip por la red ".repeat(300);
-        let gz = rsm_codec::deflate::gzip_compress(&text);
+        let gz = sillar_codec::deflate::gzip_compress(&text);
         let dec = |body: &[u8]| run(&mut BodyDecoder::new(&h("gzip"), 1 << 20).unwrap(), body);
         // CRC y longitud del pie equivocados.
         for at in [gz.len() - 8, gz.len() - 1] {
@@ -408,7 +408,7 @@ mod tests {
         junk.extend_from_slice(b"\0\x1fbasura que no es gzip");
         assert_eq!(dec(&junk).unwrap(), text);
         let mut two = gz.clone();
-        two.extend_from_slice(&rsm_codec::deflate::gzip_compress(b"segundo"));
+        two.extend_from_slice(&sillar_codec::deflate::gzip_compress(b"segundo"));
         assert_eq!(dec(&two).unwrap(), text);
         // Sin pie, o con medio pie: vale.
         assert_eq!(dec(&gz[..gz.len() - 8]).unwrap(), text);
@@ -422,7 +422,7 @@ mod tests {
         magic[2] = 7;
         assert!(matches!(dec(&magic), Err(NetError::Decode(_))));
         // El gzip estricto, para quien lo use fuera de HTTP, sigue rechazando todo eso.
-        let strict = |body: &[u8]| rsm_codec::decompress(Format::Gzip, body, 1 << 20);
+        let strict = |body: &[u8]| sillar_codec::decompress(Format::Gzip, body, 1 << 20);
         let mut bad = gz.clone();
         bad[gz.len() - 8] ^= 0x55;
         assert!(strict(&bad).is_err());

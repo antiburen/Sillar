@@ -7,7 +7,7 @@
 mod common;
 
 use common::Test;
-use rsm_engine::host::{InputEvent, MouseButton};
+use sillar_engine::host::{InputEvent, MouseButton};
 
 const PAGE: &str =
     "<!DOCTYPE html><style>.s{width:100px;height:100px;overflow:scroll;scroll-snap-type:y mandatory} .s>div{height:100px;scroll-snap-align:start}</style>

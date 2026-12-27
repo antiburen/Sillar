@@ -1,5 +1,5 @@
 use super::*;
-use rsm_sys::ipc::{SharedAccess, SharedHandle};
+use sillar_sys::ipc::{SharedAccess, SharedHandle};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
@@ -15,7 +15,7 @@ fn a_frame_of_another_size_waits_for_its_own_memory() {
     let mut q: VecDeque<(i64, (u32, u32))> = [(10, low), (20, low), (30, high), (40, high)].into();
     type F = (i64, (u32, u32));
     let key: fn(&F) -> F = |f| *f;
-    let control = Control(rsm_media::shared::LocalBytes::new(rsm_media::shared::CONTROL_LEN));
+    let control = Control(sillar_media::shared::LocalBytes::new(sillar_media::shared::CONTROL_LEN));
     let take_due = |q: &mut VecDeque<F>, clock, preview, key: fn(&F) -> F, size| take_due(&control, q, preview, clock, key, size, drop);
     assert_eq!(take_due(&mut q, 100, false, key, low), Some((20, low)), "el ultimo del tamano de la memoria");
     assert_eq!(q.front(), Some(&(30, high)), "el de otro tamano no se publica en ella");
@@ -144,7 +144,7 @@ fn hevc_without_notice_fails_and_other_errors_end() {
 #[test]
 fn late_frames_are_dropped_and_counted() {
     let take = |q: &[i64], first: Option<i64>, clock: i64| {
-        let control = Control(rsm_media::shared::LocalBytes::new(rsm_media::shared::CONTROL_LEN));
+        let control = Control(sillar_media::shared::LocalBytes::new(sillar_media::shared::CONTROL_LEN));
         control.frames_dropped(5);
         let mut q: VecDeque<i64> = first.into_iter().chain(q.iter().copied()).collect();
         let mut skipped = Vec::new();
@@ -208,10 +208,10 @@ fn a_decoder_behind_from_the_start_stops_the_clock() {
 
 /// [`clip`] con `frames` fotogramas.
 fn clip_of(name: &str, sound: u32, frames: u32) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("rsm-mediaproc-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-mediaproc-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clip.mp4");
-    let mut w = rsm_sys::media::MediaWriter::create(&path).unwrap();
+    let mut w = sillar_sys::media::MediaWriter::create(&path).unwrap();
     let v = w.add_h264(320, 180, 30, 500_000).unwrap();
     let a = (sound > 0).then(|| w.add_aac(48_000, 2).unwrap());
     for f in 0..frames {
@@ -232,7 +232,7 @@ fn clip_of(name: &str, sound: u32, frames: u32) -> Vec<u8> {
 /// Un MP4 progresivo con un segundo de FLAC estereo a 48 kHz (tramas de 4096 muestras con
 /// subtramas constantes): Windows lo demultiplexa y lo decodifica el propio.
 fn flac_mp4() -> Vec<u8> {
-    use rsm_codecs::flac;
+    use sillar_codecs::flac;
     let bx = |kind: &[u8], body: &[u8]| [&((body.len() + 8) as u32).to_be_bytes(), kind, body].concat();
     let full = |kind: &[u8], flags: u32, rest: &[u8]| bx(kind, &[&flags.to_be_bytes(), rest].concat());
     let be = |v: &[u32]| v.iter().flat_map(|x| x.to_be_bytes()).collect::<Vec<u8>>();
@@ -295,10 +295,10 @@ fn av_clip(name: &str, seconds: u32) -> Vec<u8> {
 
 /// Con `hevc`, el video en HEVC a 640x360, o `None` si no hay codificador.
 fn write_clip(name: &str, seconds: u32, hevc: bool) -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!("rsm-mediaproc-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-mediaproc-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clip.mp4");
-    use rsm_sys::media::MediaWriter;
+    use sillar_sys::media::MediaWriter;
     let (w, h) = if hevc { (640, 360) } else { (320, 180) };
     let opened = if hevc { MediaWriter::create_with_hardware(&path) } else { MediaWriter::create(&path) };
     let mut out = opened.ok()?;
@@ -337,7 +337,7 @@ struct FakeGpu {
 
 /// El navegador escuchando: recoge el anillo y lleva el reloj con lo que ha sonado.
 struct Ears {
-    ring: rsm_media::shared::RingReader<Shm>,
+    ring: sillar_media::shared::RingReader<Shm>,
     /// Tramas recogidas en total y tramos de audio vistos.
     heard: u64,
     segments: u32,
@@ -351,7 +351,7 @@ struct Fake {
     gpu: Arc<std::sync::Mutex<FakeGpu>>,
     ears: Ears,
     /// Imagen por software: su memoria y el instante del ultimo fotograma leido.
-    video: Option<rsm_media::shared::FrameReader<Shm>>,
+    video: Option<sillar_media::shared::FrameReader<Shm>>,
     soft_shown: i64,
     /// El reproductor ya dijo que el video acabo.
     ended: bool,
@@ -392,8 +392,8 @@ impl Fake {
     fn start_gpu(data: Vec<u8>, mse: Option<Arc<Store>>, clock: i64, running: bool, fake: FakeGpu) -> Fake {
         let (mine, browser) = Channel::pair().unwrap();
         let mine = Arc::new(mine);
-        let shm = |len| Shm(rsm_sys::ipc::SharedMemory::create(len).unwrap());
-        let control = Arc::new(Control(Arc::new(shm(rsm_media::shared::CONTROL_LEN))));
+        let shm = |len| Shm(sillar_sys::ipc::SharedMemory::create(len).unwrap());
+        let control = Arc::new(Control(Arc::new(shm(sillar_media::shared::CONTROL_LEN))));
         control.set_clock(clock, running);
         let cache = Arc::new(Cache::new(1, Some(data.len() as u64), true, mine.clone(), control.clone()));
         cache.push(0, 0, &data);
@@ -446,9 +446,9 @@ impl Fake {
                 }
             }
         });
-        let ring_len = rsm_media::shared::ring_len(1 << 12);
+        let ring_len = sillar_media::shared::ring_len(1 << 12);
         let (ring_mine, ring_theirs) = pair(ring_len);
-        let ears = Ears { ring: rsm_media::shared::RingReader::new(ring_mine).unwrap(), heard: 0, segments: 0, start: 0, rate: 0 };
+        let ears = Ears { ring: sillar_media::shared::RingReader::new(ring_mine).unwrap(), heard: 0, segments: 0, start: 0, rate: 0 };
         let o = Opened {
             player: 1,
             container: Container::Mp4,
@@ -502,7 +502,7 @@ impl Fake {
                 FromMedia::VideoConfig { width, height, .. } => {
                     let layout = FrameLayout::new(width, height).unwrap();
                     let (mine, theirs) = pair(layout.total_len());
-                    self.video = rsm_media::shared::FrameReader::new(mine, layout);
+                    self.video = sillar_media::shared::FrameReader::new(mine, layout);
                     self.tx.send(Cmd::Frames(theirs, width, height)).unwrap();
                 }
                 FromMedia::Frame { .. } => {
@@ -597,10 +597,10 @@ impl Fake {
             match self.told.recv_timeout(Duration::from_secs(120)).expect("sin imagen por software") {
                 FromMedia::VideoConfig { width, height, .. } => {
                     assert_eq!((width, height), (320, 180));
-                    let mine = rsm_sys::ipc::SharedMemory::create(layout.total_len()).unwrap();
-                    let theirs = mine.share_with(rsm_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
-                    let theirs = rsm_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), layout.total_len(), SharedAccess::ReadWrite).unwrap();
-                    reader = rsm_media::shared::FrameReader::new(Shm(mine), layout);
+                    let mine = sillar_sys::ipc::SharedMemory::create(layout.total_len()).unwrap();
+                    let theirs = mine.share_with(sillar_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
+                    let theirs = sillar_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), layout.total_len(), SharedAccess::ReadWrite).unwrap();
+                    reader = sillar_media::shared::FrameReader::new(Shm(mine), layout);
                     self.tx.send(Cmd::Frames(Shm(theirs), width, height)).unwrap();
                 }
                 FromMedia::Frame { .. } => return reader.as_mut().and_then(|r| r.begin()).expect("publicado").1.time,
@@ -617,7 +617,7 @@ impl Fake {
 fn switching_store(name: &str, parts: &[(u32, u32, u32)]) -> Arc<Store> {
     let store = Arc::new(Store::default());
     append_parts(&store, name, parts, 0);
-    store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+    store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
     store
 }
 
@@ -639,13 +639,13 @@ enum Shape {
 }
 
 fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut from: i64, shape: Shape) {
-    use rsm_media::fmp4::{Codec, Item, Parser};
-    use rsm_protocol::{MseFrame, MseOp, MseTrack};
+    use sillar_media::fmp4::{Codec, Item, Parser};
+    use sillar_protocol::{MseFrame, MseOp, MseTrack};
     for (n, &(w, h, count)) in parts.iter().enumerate() {
-        let dir = std::env::temp_dir().join(format!("rsm-mediaproc-{}-{name}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sillar-mediaproc-{}-{name}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("clip.mp4");
-        let mut out = rsm_sys::media::MediaWriter::create_fragmented(&path).unwrap();
+        let mut out = sillar_sys::media::MediaWriter::create_fragmented(&path).unwrap();
         let v = out.add_h264(w, h, 30, 500_000).unwrap();
         let (w, h) = (w as usize, h as usize);
         for f in 0..count {
@@ -665,10 +665,10 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
                     let track = MseTrack {
                         id: 1,
                         video: true,
-                        codec: rsm_protocol::MSE_CODEC_H264,
+                        codec: sillar_protocol::MSE_CODEC_H264,
                         a: *width,
                         b: *height,
-                        config: rsm_protocol::Bytes(config.clone()),
+                        config: sillar_protocol::Bytes(config.clone()),
                         par_h: par.0,
                         par_v: par.1,
                     };
@@ -687,7 +687,7 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
                             let delimiter = 4 + u32::from_be_bytes(sample[..4].try_into().unwrap()) as usize;
                             assert_eq!(sample[4] & 0x1f, 9, "el codificador empieza por un delimitador");
                             let Codec::Avc { config, .. } = &init.as_ref().unwrap().tracks[0].codec else { panic!() };
-                            let sets: Vec<u8> = rsm_media::fmp4::avc_parameter_sets(config)
+                            let sets: Vec<u8> = sillar_media::fmp4::avc_parameter_sets(config)
                                 .unwrap()
                                 .1
                                 .iter()
@@ -704,7 +704,7 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
                             MseFrame { pts, dts, duration: ticks(f.duration), size: (bytes.len() - at) as u32, key: f.key, discard: 0 }
                         })
                         .collect();
-                    store.apply(MseOp::Data { track: 1, data: rsm_protocol::Bytes(bytes) }).unwrap();
+                    store.apply(MseOp::Data { track: 1, data: sillar_protocol::Bytes(bytes) }).unwrap();
                     store.apply(MseOp::Frames { track: 1, frames: list }).unwrap();
                 }
             }
@@ -717,7 +717,7 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
 /// tras un salto (los conjuntos de parametros van detras del delimitador de unidad de acceso).
 #[test]
 fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
-    use rsm_sys_gpu::{Device, Driver, VideoDecoderGpu};
+    use sillar_sys_gpu::{Device, Driver, VideoDecoderGpu};
     const FROM: i64 = FRAME * 30;
     // Sin tarjeta grafica Windows da una por programa, que no descodifica video.
     let device = Device::create(Driver::Hardware, true).ok().filter(|d| !d.adapter().is_ok_and(|a| a.software));
@@ -725,7 +725,7 @@ fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
     for (shape, device) in [Shape::AsWritten, Shape::SetsAfter, Shape::NoDelimiter].into_iter().flat_map(|s| devices.iter().map(move |d| (s, *d))) {
         let store = Arc::new(Store::default());
         append_parts_with(&store, &format!("primer-tiempo-{shape:?}-{}", device.is_some()), &[(320, 180, 20), (640, 360, 20)], FROM, shape);
-        store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+        store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
         let open = || {
             let (_, w, h, header) = store.video_config(1).unwrap();
             match device {
@@ -787,7 +787,7 @@ fn the_first_picture_of_a_decoder_and_of_a_seek_has_its_time() {
 fn a_frame_without_its_time_at_the_end_of_a_full_queue_does_not_stop_the_clock() {
     let store = Arc::new(Store::default());
     append_parts_with(&store, "sin-tiempo", &[(320, 180, 60), (640, 360, 60)], 0, Shape::SetsBefore);
-    store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+    store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
     let fake = FakeGpu { absent: true, ..FakeGpu::default() };
     let mut f = Fake::start_gpu(Vec::new(), Some(store), 0, false, fake);
     f.first_picture();
@@ -876,7 +876,7 @@ fn whatever_happens_the_clock_goes_on_while_there_is_data() {
                     joins.push(end);
                     added += 1;
                     if added == PARTS.len() {
-                        store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+                        store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
                     }
                 }
                 // El reloj se va por delante del decodificador, a menudo hasta justo antes de
@@ -935,7 +935,7 @@ fn whatever_happens_the_clock_goes_on_while_there_is_data() {
         }
         if added < PARTS.len() {
             append_parts(&store, &format!("{name}-resto"), &PARTS[added..], end);
-            store.apply(rsm_protocol::MseOp::End { ended: true }).unwrap();
+            store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
         }
         f.play_until(i64::MAX, &format!("semilla {seed}, al final {done:?}"));
     }
@@ -943,9 +943,9 @@ fn whatever_happens_the_clock_goes_on_while_there_is_data() {
 
 /// Memoria compartida vista desde los dos lados.
 fn pair(len: usize) -> (Shm, Shm) {
-    let mine = rsm_sys::ipc::SharedMemory::create(len).unwrap();
-    let theirs = mine.share_with(rsm_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
-    let theirs = rsm_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), len, SharedAccess::ReadWrite).unwrap();
+    let mine = sillar_sys::ipc::SharedMemory::create(len).unwrap();
+    let theirs = mine.share_with(sillar_sys::process::current_process(), SharedAccess::ReadWrite).unwrap();
+    let theirs = sillar_sys::ipc::SharedMemory::open_received(SharedHandle(theirs.0), len, SharedAccess::ReadWrite).unwrap();
     (Shm(mine), Shm(theirs))
 }
 
@@ -1018,16 +1018,17 @@ fn audio_goes_on_while_the_relaunched_gpu_opens() {
 /// Media Source con `video` s de HEVC (solo lo decodifica la GPU, que aqui es de mentira) y
 /// `sound` s de Opus en silencio, ya terminado.
 fn mse_store(video: i64, sound: i64) -> Arc<Store> {
-    use rsm_protocol::{MseFrame, MseOp, MseTrack};
+    use sillar_protocol::{MseFrame, MseOp, MseTrack};
     let mut hvcc = vec![1, 1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93, 0xF0, 0, 0xFC, 0xFD, 0xF8, 0xF8, 0, 0, 0x0F, 3];
     for kind in [32u8, 33, 34] {
         hvcc.extend_from_slice(&[0x80 | kind, 0, 1, 0, 3, kind << 1, 1, 7]);
     }
     let picture_track =
-        MseTrack { id: 1, video: true, codec: rsm_protocol::MSE_CODEC_HEVC, a: 640, b: 360, config: rsm_protocol::Bytes(hvcc), par_h: 1, par_v: 1 };
+        MseTrack { id: 1, video: true, codec: sillar_protocol::MSE_CODEC_HEVC, a: 640, b: 360, config: sillar_protocol::Bytes(hvcc), par_h: 1, par_v: 1 };
     let mut head = b"OpusHead".to_vec();
     head.extend_from_slice(&[1, 2, 0, 0, 0x80, 0xBB, 0, 0, 0, 0, 0]);
-    let audio = MseTrack { id: 2, video: false, codec: rsm_protocol::MSE_CODEC_OPUS, a: 48_000, b: 2, config: rsm_protocol::Bytes(head), par_h: 1, par_v: 1 };
+    let audio =
+        MseTrack { id: 2, video: false, codec: sillar_protocol::MSE_CODEC_OPUS, a: 48_000, b: 2, config: sillar_protocol::Bytes(head), par_h: 1, par_v: 1 };
     let store = Arc::new(Store::default());
     store.apply(MseOp::Tracks { tracks: vec![picture_track, audio] }).unwrap();
     let add = |track, sample: &dyn Fn(i64) -> (Vec<u8>, bool), count: i64, duration: i64| {
@@ -1039,7 +1040,7 @@ fn mse_store(video: i64, sound: i64) -> Arc<Store> {
                 MseFrame { pts: i * duration, dts: i * duration, duration, size: bytes.len() as u32, key, discard: 0 }
             })
             .collect();
-        store.apply(MseOp::Data { track, data: rsm_protocol::Bytes(data) }).unwrap();
+        store.apply(MseOp::Data { track, data: sillar_protocol::Bytes(data) }).unwrap();
         store.apply(MseOp::Frames { track, frames }).unwrap();
     };
     let picture = |i: i64| {

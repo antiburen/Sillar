@@ -1,5 +1,5 @@
 [package]
-name = "rsm-codec"
+name = "sillar-codec"
 description = "Compresion y sumas: inflate, zlib, gzip, brotli, crc32, adler32, base64"
 version.workspace = true
 edition.workspace = true

@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use rsm_webapi::*;
+use sillar_webapi::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -306,7 +306,7 @@ fn a_dispose_listener_cut_by_time_ends_its_task() {
 fn an_abort_listener_of_a_removed_frame_cut_by_time_ends_the_task_that_removed_it() {
     let (mut top, sh) = window_with("<!DOCTYPE html><body><iframe></iframe></body>", cut_soon());
     let mut agent = top.share(1).expect("comparte");
-    let mut parser = rsm_html::Parser::new(rsm_html::ParserOptions::default());
+    let mut parser = sillar_html::Parser::new(sillar_html::ParserOptions::default());
     parser.feed_str("<!DOCTYPE html><body></body>");
     parser.finish();
     let host = Box::new(TestHost(Rc::new(Shared { seed: Cell::new(1), ..Default::default() })));

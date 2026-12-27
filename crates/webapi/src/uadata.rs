@@ -4,9 +4,9 @@
 //! version completa `<mayor>.0.0.0`, `x86` de 64 bits, sin modelo y sin WoW64; `platformVersion` es
 //! la de Windows que da el proceso.
 
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::*;
-use rsm_webapi_core::cx::{Cx, Res};
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::*;
+use sillar_webapi_core::cx::{Cx, Res};
 use std::sync::OnceLock;
 
 /// Lo que anuncia `navigator.userAgentData`.

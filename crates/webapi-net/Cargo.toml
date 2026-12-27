@@ -1,5 +1,5 @@
 [package]
-name = "rsm-webapi-net"
+name = "sillar-webapi-net"
 description = "Red para scripts: fetch, Request, Response, Headers, XMLHttpRequest, sendBeacon y URLPattern"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-url.workspace = true
-rsm-html.workspace = true
-rsm-js.workspace = true
-rsm-webapi-host.workspace = true
-rsm-webapi-core.workspace = true
+sillar-url.workspace = true
+sillar-html.workspace = true
+sillar-js.workspace = true
+sillar-webapi-host.workspace = true
+sillar-webapi-core.workspace = true
 
 [lints]
 workspace = true

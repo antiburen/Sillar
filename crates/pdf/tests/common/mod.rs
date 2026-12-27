@@ -75,7 +75,7 @@ impl PdfWriter {
             body.push('\n');
         }
         let data = format!("{head}{body}");
-        let z = rsm_codec::deflate::zlib_compress(data.as_bytes());
+        let z = sillar_codec::deflate::zlib_compress(data.as_bytes());
         self.stream(num, &format!("/Type /ObjStm /N {} /First {} /Filter /FlateDecode", objs.len(), head.len()), &z)
     }
 
@@ -102,7 +102,7 @@ impl PdfWriter {
                 rows.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
             }
         }
-        let z = rsm_codec::deflate::zlib_compress(&rows);
+        let z = sillar_codec::deflate::zlib_compress(&rows);
         self.buf.extend_from_slice(
             format!("{num} 0 obj\n<< /Type /XRef /Size {size} /W [1 4 1] /Filter /FlateDecode /Length {} {trailer} >>\nstream\n", z.len()).as_bytes(),
         );
@@ -179,7 +179,7 @@ pub fn mutate(rng: &mut Rng, data: &[u8]) -> Vec<u8> {
 
 /// Carpeta del corpus externo de pdf.js (`test/pdfs`, ver `pruebas/suites.txt`), si se dio.
 pub fn corpus_dir() -> Option<PathBuf> {
-    let d = PathBuf::from(std::env::var_os("RSM_PDFJS_DIR")?).join("test").join("pdfs");
+    let d = PathBuf::from(std::env::var_os("SILLAR_PDFJS_DIR")?).join("test").join("pdfs");
     d.is_dir().then_some(d)
 }
 

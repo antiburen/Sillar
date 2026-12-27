@@ -14,7 +14,7 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
-use rsm_wasm::{Extern, Host, RefKind, Store, Trap, TrapKind, Val};
+use sillar_wasm::{Extern, Host, RefKind, Store, Trap, TrapKind, Val};
 
 struct NoHost;
 
@@ -27,7 +27,7 @@ impl Host for NoHost {
 fn setup(text: &str) -> (Store, u32) {
     let v = sexp::parse(text.as_bytes()).expect("texto");
     let b = wat::Module::build(&v[0].list().expect("modulo")[1..]).expect("wat");
-    let cm = rsm_wasm::compile(&b).expect("compila");
+    let cm = sillar_wasm::compile(&b).expect("compila");
     let mut s = Store::new();
     let i = s.instantiate(&cm, &[], &mut NoHost).expect("instancia");
     (s, i)
@@ -145,7 +145,7 @@ fn mutated_gc_module_executes_without_panic() {
         x ^= x << 17;
         x
     };
-    let iters = std::env::var("RSM_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(1_000usize);
+    let iters = std::env::var("SILLAR_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(1_000usize);
     let mut ran = 0;
     for _ in 0..iters {
         let mut m = base.clone();
@@ -153,7 +153,7 @@ fn mutated_gc_module_executes_without_panic() {
             let i = 8 + (next() as usize) % (m.len() - 8);
             m[i] = next() as u8;
         }
-        let Ok(cm) = rsm_wasm::compile(&m) else { continue };
+        let Ok(cm) = sillar_wasm::compile(&m) else { continue };
         let mut s = Store::new();
         let mut h = Cutoff(0);
         let Ok(inst) = s.instantiate(&cm, &[], &mut h) else { continue };
@@ -164,8 +164,8 @@ fn mutated_gc_module_executes_without_panic() {
                     .params
                     .iter()
                     .map(|t| match t {
-                        rsm_wasm::types::ValType::I32 => Val::I32((next() % 64) as i32),
-                        rsm_wasm::types::ValType::Ref(_) => Val::AnyRef(0),
+                        sillar_wasm::types::ValType::I32 => Val::I32((next() % 64) as i32),
+                        sillar_wasm::types::ValType::Ref(_) => Val::AnyRef(0),
                         _ => Val::I64(0),
                     })
                     .collect();

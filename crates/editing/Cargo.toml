@@ -1,5 +1,5 @@
 [package]
-name = "rsm-editing"
+name = "sillar-editing"
 description = "Edicion de texto del motor: campos, formularios, seleccion y busqueda, sin JavaScript"
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-rsm-css.workspace = true
-rsm-dom.workspace = true
-rsm-encoding.workspace = true
-rsm-formvalue.workspace = true
-rsm-url.workspace = true
-rsm-text.workspace = true
-rsm-layout.workspace = true
-rsm-strings.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-encoding.workspace = true
+sillar-formvalue.workspace = true
+sillar-url.workspace = true
+sillar-text.workspace = true
+sillar-layout.workspace = true
+sillar-strings.workspace = true
 
 [dev-dependencies]
-rsm-html.workspace = true
+sillar-html.workspace = true
 
 [lints]
 workspace = true

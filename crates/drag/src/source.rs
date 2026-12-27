@@ -1,6 +1,6 @@
 //! Lo que una pulsacion arrastraria.
 
-use rsm_dom::{Document, NodeId};
+use sillar_dom::{Document, NodeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

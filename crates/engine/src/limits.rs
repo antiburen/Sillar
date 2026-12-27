@@ -26,14 +26,14 @@ pub const MAX_FETCHES: usize = 192;
 /// en uno. La red los pone en cola (6 conexiones por host, o las corrientes que admita HTTP/2).
 pub const MAX_PRELOADS: usize = 256;
 pub const MAX_PRELOAD_BYTES: usize = 32 << 20;
-pub(crate) use rsm_pictures::MAX_IMAGES;
+pub(crate) use sillar_pictures::MAX_IMAGES;
 /// Memoria de la lista grabada para el compositor a partir de la cual abarca menos pantallas.
 pub const LIST_BUDGET: usize = 6 << 20;
-/// Campos de texto, formularios, busqueda y copia (en `rsm-editing`).
-pub use rsm_editing::limits::{MAX_CARET_UNITS, MAX_COPY, MAX_FIELD, MAX_FORM_BODY, MAX_MATCHES, MAX_UNDO};
-pub use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
-/// Fuentes web (en `rsm-webfonts`).
-pub use rsm_webfonts::limits::{FONT_BUDGET, MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES, MAX_WEB_FONTS};
+/// Campos de texto, formularios, busqueda y copia (en `sillar-editing`).
+pub use sillar_editing::limits::{MAX_CARET_UNITS, MAX_COPY, MAX_FIELD, MAX_FORM_BODY, MAX_MATCHES, MAX_UNDO};
+pub use sillar_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS};
+/// Fuentes web (en `sillar-webfonts`).
+pub use sillar_webfonts::limits::{FONT_BUDGET, MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES, MAX_WEB_FONTS};
 /// Bytes de texto mas HTML de una escritura o lectura del portapapeles (el del protocolo).
 pub const MAX_CLIPBOARD_TEXT: usize = 4 << 20;
 /// Bytes BGRA de una imagen del portapapeles (16 millones de pixeles) y lado maximo.
@@ -41,8 +41,8 @@ pub const MAX_CLIPBOARD_PIXELS: usize = 64 << 20;
 pub const MAX_CLIPBOARD_SIDE: u32 = 16_384;
 /// Escrituras y lecturas del portapapeles sin entregar al anfitrion.
 pub const MAX_CLIPBOARD_OPS: usize = 128;
-/// Animaciones y transiciones en curso (en `rsm-anim`).
-pub use rsm_anim::limits::MAX_ANIMATIONS;
+/// Animaciones y transiciones en curso (en `sillar-anim`).
+pub use sillar_anim::limits::MAX_ANIMATIONS;
 /// Enlaces visitados que se recuerdan.
 pub const MAX_VISITED: usize = 10_000;
 /// Longitud de una URL que se envia al anfitrion.
@@ -51,9 +51,9 @@ pub const MAX_URL: usize = 2 << 20;
 pub const MAX_SCRIPT: usize = 64 << 20;
 /// Elementos de un subarbol insertado por un script que se revisan en busca de recursos.
 pub const MAX_INSERTED: usize = 200_000;
-pub use rsm_compose::MAX_FRAMES;
+pub use sillar_compose::MAX_FRAMES;
 /// Bytes de un mensaje entre ventanas (`postMessage`), ya serializado.
-pub const MAX_MESSAGE: usize = rsm_webapi::limits::MAX_WINDOW_MESSAGE;
+pub const MAX_MESSAGE: usize = sillar_webapi::limits::MAX_WINDOW_MESSAGE;
 /// Bytes del atributo `srcdoc` de un marco.
 pub const MAX_SRCDOC: usize = 4 << 20;
 /// Nodos que recorre `Range.getClientRects()`.

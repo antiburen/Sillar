@@ -9,8 +9,8 @@
 
 pub use crate::files::FileSpan;
 use crate::history::HistoryList;
-pub use rsm_dom::Priority;
-use rsm_dom::{Document, NodeId};
+pub use sillar_dom::Priority;
+use sillar_dom::{Document, NodeId};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -34,7 +34,7 @@ pub struct ControlState {
     /// Seleccion de un campo de texto (inicio, fin, hacia atras) si la acaba de cambiar un
     /// script, en unidades UTF-16.
     pub selection: Option<(u32, u32, bool)>,
-    /// Los estados que solo saben los scripts, como [`rsm_css::StateFlags`]: `indeterminate` y el
+    /// Los estados que solo saben los scripts, como [`sillar_css::StateFlags`]: `indeterminate` y el
     /// error puesto con `setCustomValidity`.
     pub flags: u32,
     /// Un script acaba de fijar el valor: lo que el usuario tuviera a medias se borra.
@@ -999,7 +999,7 @@ pub struct BlankNavigation {
     pub background: bool,
 }
 
-/// El integrador. Lo implementa `rsm-engine`; en las pruebas, un `Host` de mentira.
+/// El integrador. Lo implementa `sillar-engine`; en las pruebas, un `Host` de mentira.
 ///
 /// Ningun metodo puede volver a entrar en la [`crate::Window`]: se llaman con
 /// el documento prestado.
@@ -1072,22 +1072,22 @@ pub enum ClipboardOutcome {
 pub struct ScriptAnimation {
     /// Posicion (de 0 a 1, o un tramo con nombre y su parte), curva hasta el siguiente y
     /// declaraciones CSS de cada fotograma clave.
-    pub keyframes: Vec<(rsm_css::KeyframeOffset, Option<String>, String)>,
+    pub keyframes: Vec<(sillar_css::KeyframeOffset, Option<String>, String)>,
     /// Segundos.
     pub duration: f32,
     pub delay: f32,
     pub iterations: f32,
     /// `iterationStart`: en que punto de la primera vuelta empieza.
     pub iteration_start: f32,
-    pub direction: rsm_css::values::AnimationDirection,
-    pub fill: rsm_css::values::AnimationFillMode,
+    pub direction: sillar_css::values::AnimationDirection,
+    pub fill: sillar_css::values::AnimationFillMode,
     pub easing: String,
     /// Tiempo local, en segundos, en el instante del cambio.
     pub current_time: f32,
     pub rate: f32,
     pub paused: bool,
     /// El `pseudoElement` del efecto, si no es el elemento.
-    pub pseudo: Option<rsm_css::PseudoElement>,
+    pub pseudo: Option<sillar_css::PseudoElement>,
     /// La linea de desplazamiento que sigue en lugar del reloj: entonces `duration` y `delay`
     /// son fracciones de su tramo.
     pub link: Option<Box<crate::timeline::ScriptLink>>,
@@ -1098,7 +1098,7 @@ pub struct ScriptAnimation {
 pub struct CssAnimation {
     pub id: u64,
     pub node: NodeId,
-    pub pseudo: Option<rsm_css::PseudoElement>,
+    pub pseudo: Option<sillar_css::PseudoElement>,
     pub transition: bool,
     /// La propiedad que transiciona o el nombre de la animacion.
     pub name: Rc<str>,
@@ -1116,10 +1116,10 @@ pub struct CssAnimation {
     pub delay: f32,
     pub duration: f32,
     pub count: f32,
-    pub direction: rsm_css::values::AnimationDirection,
-    pub fill: rsm_css::values::AnimationFillMode,
+    pub direction: sillar_css::values::AnimationDirection,
+    pub fill: sillar_css::values::AnimationFillMode,
     /// La curva del efecto.
-    pub easing: rsm_css::values::Easing,
+    pub easing: sillar_css::values::Easing,
     /// La cancelo el script: `play()` la revive.
     pub cancelled: bool,
     /// La transicion termino.
@@ -1133,10 +1133,10 @@ pub struct CssAnimation {
 pub struct CssKeyframe {
     pub offset: f32,
     /// El tramo con nombre de una linea de vista en el que se declaro, y cuanto de el (0 a 1).
-    pub range: Option<(rsm_css::values::TimelineRangeName, f32)>,
-    pub easing: rsm_css::values::Easing,
+    pub range: Option<(sillar_css::values::TimelineRangeName, f32)>,
+    pub easing: sillar_css::values::Easing,
     /// El `animation-composition` que declara el fotograma.
-    pub composite: Option<rsm_css::values::AnimationComposition>,
+    pub composite: Option<sillar_css::values::AnimationComposition>,
     pub values: Vec<(String, String)>,
 }
 
@@ -1155,8 +1155,8 @@ pub enum CssControl {
         delay: Option<f32>,
         duration: Option<f32>,
         count: Option<f32>,
-        direction: Option<rsm_css::values::AnimationDirection>,
-        fill: Option<rsm_css::values::AnimationFillMode>,
+        direction: Option<sillar_css::values::AnimationDirection>,
+        fill: Option<sillar_css::values::AnimationFillMode>,
     },
     /// Como `Playback`, para una ligada a un desplazamiento.
     Linked {
@@ -1199,8 +1199,8 @@ pub enum Granularity {
 
 /// Los valores computados de un elemento y las reglas de una hoja, para quien los pasa sin
 /// mirarlos.
-pub type Computed = Rc<rsm_css::ComputedStyle>;
-pub type SheetRules = rsm_css::StyleSheet;
+pub type Computed = Rc<sillar_css::ComputedStyle>;
+pub type SheetRules = sillar_css::StyleSheet;
 
 /// El elemento de marco que muestra un documento en blanco, y cual de sus documentos: el mismo
 /// elemento puede mostrar otro despues.
@@ -1225,13 +1225,13 @@ pub trait FrameView {
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<BoxSizes>;
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>;
     fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>;
-    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>>;
-    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>>;
+    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>>;
+    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>>;
     fn used_value(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>, property: &str) -> Option<String>;
     fn media_matches(&mut self, query: &str) -> bool;
     fn style_sheets(&mut self, doc: &Document) -> Vec<SheetInfo>;
-    fn style_sheet(&mut self, id: u64) -> Option<Rc<rsm_css::StyleSheet>>;
-    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool;
+    fn style_sheet(&mut self, id: u64) -> Option<Rc<sillar_css::StyleSheet>>;
+    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut sillar_css::StyleSheet)) -> bool;
     fn node_inserted(&mut self, doc: &Document, node: NodeId);
     fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>);
     fn attribute_changed(&mut self, doc: &Document, node: NodeId, name: &str, old: Option<&str>);
@@ -1599,7 +1599,7 @@ pub trait Host {
         ""
     }
     /// `MediaSource.isTypeSupported` de un tipo WebM: Opus, y VP9 que decodifica el proceso de
-    /// GPU (`rsm_media::mime::Formats::mse_webm`).
+    /// GPU (`sillar_media::mime::Formats::mse_webm`).
     fn mse_webm(&mut self, mime: &str) -> bool {
         let _ = mime;
         false
@@ -1655,18 +1655,18 @@ pub trait Host {
 
     // ---- estilos ----
     /// `CSS.registerProperty`. `false` si la propiedad ya estaba registrada asi.
-    fn register_property(&mut self, registration: rsm_css::Registration) -> bool {
+    fn register_property(&mut self, registration: sillar_css::Registration) -> bool {
         let _ = registration;
         false
     }
     /// Estilo computado (resolviendo `restyle` si hace falta). `pseudo` es
     /// `before`, `after`, `marker`... `None` para lo que no tiene caja.
-    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>> {
+    fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>> {
         let _ = (doc, node, pseudo);
         None
     }
     /// El estilo que ve `getComputedStyle`: tambien el de lo que no tiene caja.
-    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>> {
+    fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>> {
         self.computed_style(doc, node, pseudo)
     }
     /// Valor usado que solo conoce el layout (`width`, `margin-top`...). `None`
@@ -1685,12 +1685,12 @@ pub trait Host {
         let _ = doc;
         Vec::new()
     }
-    fn style_sheet(&mut self, id: u64) -> Option<Rc<rsm_css::StyleSheet>> {
+    fn style_sheet(&mut self, id: u64) -> Option<Rc<sillar_css::StyleSheet>> {
         let _ = id;
         None
     }
     /// Modifica una hoja (CSSOM). Devuelve falso si ya no existe.
-    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool {
+    fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut sillar_css::StyleSheet)) -> bool {
         let _ = (id, f);
         false
     }
@@ -1878,21 +1878,21 @@ pub trait Host {
         let _ = kind;
         Err(StorageError::Denied)
     }
-    /// Mensajes de IndexedDB para el proceso navegador (corriente de `rsm_idb::tlv`). `ctx` es
+    /// Mensajes de IndexedDB para el proceso navegador (corriente de `sillar_idb::tlv`). `ctx` es
     /// 0 para la ventana y el numero del worker para los suyos. Las respuestas llegan con
     /// [`crate::Window::idb_message`]. Sin integrador que las atienda, las peticiones no
     /// terminan nunca.
     fn idb_send(&mut self, ctx: u32, data: Vec<u8>) {
         let _ = (ctx, data);
     }
-    /// Mensajes de Cache Storage para el proceso navegador (corriente de `rsm_idb::tlv` con las
-    /// llamadas de `rsm-cache-wire`), como [`Host::idb_send`]. Las respuestas llegan con
+    /// Mensajes de Cache Storage para el proceso navegador (corriente de `sillar_idb::tlv` con las
+    /// llamadas de `sillar-cache-wire`), como [`Host::idb_send`]. Las respuestas llegan con
     /// [`crate::Window::cache_message`].
     fn cache_send(&mut self, ctx: u32, data: Vec<u8>) {
         let _ = (ctx, data);
     }
-    /// Mensajes de los service workers para el navegador (corriente de `rsm_idb::tlv` con los
-    /// codigos de `rsm_sw::op`), como [`Host::idb_send`]. Las respuestas llegan con
+    /// Mensajes de los service workers para el navegador (corriente de `sillar_idb::tlv` con los
+    /// codigos de `sillar_sw::op`), como [`Host::idb_send`]. Las respuestas llegan con
     /// `Window::sw_message`.
     fn sw_send(&mut self, ctx: u32, data: Vec<u8>) {
         let _ = (ctx, data);
@@ -2040,12 +2040,12 @@ pub trait Host {
     fn request_animation_frame(&mut self) {}
     /// El pseudoelemento de la transicion de vista en curso que escribe `text`
     /// (`::view-transition-old(nombre)`).
-    fn transition_pseudo(&mut self, text: &str) -> Option<rsm_css::PseudoElement> {
+    fn transition_pseudo(&mut self, text: &str) -> Option<sillar_css::PseudoElement> {
         let _ = text;
         None
     }
     /// Como se escribe, con su nombre, un pseudoelemento de la transicion de vista en curso.
-    fn transition_pseudo_text(&mut self, pseudo: rsm_css::PseudoElement) -> Option<String> {
+    fn transition_pseudo_text(&mut self, pseudo: sillar_css::PseudoElement) -> Option<String> {
         let _ = pseudo;
         None
     }
@@ -2119,9 +2119,9 @@ pub trait Host {
     }
     /// Estado de interaccion que solo conoce el integrador (`HOVER`, `ACTIVE`,
     /// `TARGET`...). El foco y el estado de los formularios los pone este crate.
-    fn interaction_state(&self, node: NodeId) -> rsm_css::StateFlags {
+    fn interaction_state(&self, node: NodeId) -> sillar_css::StateFlags {
         let _ = node;
-        rsm_css::StateFlags::NONE
+        sillar_css::StateFlags::NONE
     }
 
     // ---- criptografia (por CNG en el integrador) ----

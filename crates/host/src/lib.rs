@@ -1,24 +1,24 @@
 //! Broker del navegador: orquestacion de los renderers y de los procesos de medios y de GPU,
 //! intermediario de red, marcos, puertos, sockets e IndexedDB del navegador. Ver [`host`].
 //!
-//! Nunca enlaza el renderer ni el motor de paginas (`prohibido rsm-host` en `pruebas/capas.txt`).
-//! `rsmium` lo reexporta como `rsmium::host`, `rsmium::idb` y `rsmium::inbox`. [`netlog`]: registro de red
+//! Nunca enlaza el renderer ni el motor de paginas (`prohibido sillar-host` en `pruebas/capas.txt`).
+//! `sillar` lo reexporta como `sillar::host`, `sillar::idb` y `sillar::inbox`. [`netlog`]: registro de red
 //! de diagnostico del modo de prueba.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 // Modulos de otros crates con sus rutas de siempre (`crate::media`...).
-use rsm_cache::hub as cache;
-use rsm_coord as coord;
-use rsm_host_base::hang;
-pub use rsm_host_base::inbox;
-use rsm_profile::storage;
-use rsm_strings as strings;
+use sillar_cache::hub as cache;
+use sillar_coord as coord;
+use sillar_host_base::hang;
+pub use sillar_host_base::inbox;
+use sillar_profile::storage;
+use sillar_strings as strings;
 
 pub mod abandon;
 mod capture_streams;
 /// Las extensiones que admite el atributo `accept`, para el filtro del selector.
-pub use rsm_files::extensions as accepted_extensions;
+pub use sillar_files::extensions as accepted_extensions;
 mod csp;
 mod delivery;
 mod devices;
@@ -29,7 +29,7 @@ pub mod frame_forms;
 mod frames;
 mod fs_access;
 pub use fs_access::FsConfig;
-pub use rsm_fsaccess::Refusal as FsRefusal;
+pub use sillar_fsaccess::Refusal as FsRefusal;
 mod graphics;
 pub mod host;
 pub mod idb;
@@ -38,7 +38,7 @@ mod joint_history;
 pub use inherited::Inherited;
 pub use joint_history::{Asked, FrameChange, FrameShown, FrameSource, new_entry_id};
 mod keepalive;
-pub use rsm_net::netlog;
+pub use sillar_net::netlog;
 mod network;
 pub mod page_events;
 mod print;

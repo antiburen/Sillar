@@ -6,9 +6,9 @@
 //! renderer (Cache Storage, por el vale de cada respuesta; IndexedDB, por [`StorageOut::idb`]).
 
 use crate::cache::Credit;
-use rsm_idb::Client;
-use rsm_protocol::{Bytes, ToRenderer, limits};
-use rsm_sys::ipc::{AsyncChannel, IpcError};
+use sillar_idb::Client;
+use sillar_protocol::{Bytes, ToRenderer, limits};
+use sillar_sys::ipc::{AsyncChannel, IpcError};
 use std::collections::VecDeque;
 
 /// Bytes en la cola del canal a partir de los cuales no se le dan mas trozos: el resto queda para
@@ -128,7 +128,7 @@ impl StorageOut {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsm_sys::ipc::{Channel, Limits};
+    use sillar_sys::ipc::{Channel, Limits};
 
     /// Con un renderer que no lee, la cola del canal no pasa de su parte y nada se pierde: al leer,
     /// llega todo, en orden y entero.

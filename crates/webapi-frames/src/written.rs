@@ -8,20 +8,20 @@
 //! (Chrome lo aborta); si quien contiene al marco es de otro origen, su elemento no vuelve a dar
 //! `load`; el documento en blanco de un marco no se pinta.
 
-use rsm_dom::{Document, NodeId};
-use rsm_html::Notification;
-use rsm_js::{Runtime, Value};
-use rsm_webapi_core::blank::{container, in_realm, is_blank_frame, is_retired, up};
-use rsm_webapi_core::cx::{Cx, DocSlot, Res};
-use rsm_webapi_core::events::{self, Tgt};
-use rsm_webapi_core::frames::hosts_frame;
-use rsm_webapi_core::{agent, eventloop, scripts};
+use sillar_dom::{Document, NodeId};
+use sillar_html::Notification;
+use sillar_js::{Runtime, Value};
+use sillar_webapi_core::blank::{container, in_realm, is_blank_frame, is_retired, up};
+use sillar_webapi_core::cx::{Cx, DocSlot, Res};
+use sillar_webapi_core::events::{self, Tgt};
+use sillar_webapi_core::frames::hosts_frame;
+use sillar_webapi_core::{agent, eventloop, scripts};
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// Abre el documento para escribir en el. `false` si este documento no lo admite: su ventana ya no
 /// esta activa o se esta yendo (`beforeunload`, `pagehide`, `unload`).
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn open(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     if is_retired(cx) || cx.page.borrow().leaving.is_some() {
         return Ok(false);
@@ -36,7 +36,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
     }
     crate::carry::opened(cx);
     events::erase_listeners(cx, rt)?;
-    rsm_webapi_core::domcore::clear_document(cx, rt)?;
+    sillar_webapi_core::domcore::clear_document(cx, rt)?;
     cx.page.borrow_mut().frame.loaded.clear();
     // La URL pasa a ser la del documento que lo abre, sin fragmento si es otro. La CSP y el
     // `sandbox` siguen siendo los de este.
@@ -65,9 +65,9 @@ pub fn open(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
         DocSlot::Parsing(p) => p.into_document(),
     };
     // El modo lo decide de nuevo lo que se escriba.
-    doc.quirks_mode = rsm_dom::QuirksMode::NoQuirks;
-    let options = rsm_html::ParserOptions { scripting: true, iframe_srcdoc: srcdoc, ..Default::default() };
-    *slot = DocSlot::Parsing(Box::new(rsm_html::Parser::script_created(doc, options)));
+    doc.quirks_mode = sillar_dom::QuirksMode::NoQuirks;
+    let options = sillar_html::ParserOptions { scripting: true, iframe_srcdoc: srcdoc, ..Default::default() };
+    *slot = DocSlot::Parsing(Box::new(sillar_html::Parser::script_created(doc, options)));
     Ok(true)
 }
 
@@ -88,7 +88,7 @@ fn caller(cx: &Cx, rt: &Runtime) -> Option<Rc<Cx>> {
 }
 
 /// `document.close()`: solo cierra lo que abrio [`open`].
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn close(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if !cx.page.borrow().scripts.reopened {
         return Ok(());
@@ -111,7 +111,7 @@ pub fn close(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// Cuenta al anfitrion lo que escribio un documento abierto por script (lo del analisis de red lo
 /// recoge el motor).
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn nodes(cx: &Cx, notes: Vec<Notification>) {
     let mut metas = Vec::new();
     cx.with_host(|h, d| {
@@ -137,7 +137,7 @@ pub fn nodes(cx: &Cx, notes: Vec<Notification>) {
     });
     // Antes de que corra el script que siga.
     for n in metas {
-        rsm_webapi_core::insertion::meta_policy(cx, n);
+        sillar_webapi_core::insertion::meta_policy(cx, n);
     }
 }
 
@@ -151,7 +151,7 @@ fn pump(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 /// Llego un script externo de un documento escrito (o de uno en blanco): ejecuta lo que ya este
 /// listo y sigue con lo escrito detras.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn resume(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     // El bloqueante de un analisis de red lo ejecuta el motor.
     if cx.page.borrow().scripts.reopened && scripts::blocking_ready(cx) {
@@ -209,9 +209,9 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let document: Value = cx.wrap(rt, root)?;
     let (ev, d) = events::new_trusted_event(cx, rt, "Event", "load", false, false)?;
     events::set_event_target(cx, rt, ev, document);
-    rsm_webapi_core::extras::mark(cx, &cx.ex.load_start);
+    sillar_webapi_core::extras::mark(cx, &cx.ex.load_start);
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
-    rsm_webapi_core::extras::mark(cx, &cx.ex.load_end);
+    sillar_webapi_core::extras::mark(cx, &cx.ex.load_end);
     if element_load
         && let Some((parent, n)) = container(cx)
         && let Some(realm) = parent.realm.get()
@@ -223,13 +223,13 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     }
     let (ev, d) = events::new_trusted_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
-    rsm_webapi_core::window_api::print_after_load(cx, rt)
+    sillar_webapi_core::window_api::print_after_load(cx, rt)
 }
 
 fn ready_state(cx: &Cx, rt: &mut Runtime, s: &'static str) -> Res<()> {
     cx.page.borrow_mut().ready_state = s;
     let at = if s == "interactive" { &cx.ex.interactive } else { &cx.ex.complete };
-    rsm_webapi_core::extras::mark(cx, at);
+    sillar_webapi_core::extras::mark(cx, at);
     let root = cx.doc().root();
     events::fire(cx, rt, Tgt::Node(root), "readystatechange", false, false, true)?;
     Ok(())
@@ -243,7 +243,7 @@ thread_local!(static NESTED_LOADS: Cell<u8> = const { Cell::new(0) });
 
 /// Quien carga los marcos termino con el documento en blanco de `n`. `true` si su `load` ya se dio
 /// al insertarlo: no se repite.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn blank_loaded(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
     if !crate::with(cx, |s| s.early.remove(&n)) {
         return false;
@@ -254,7 +254,7 @@ pub fn blank_loaded(cx: &Cx, rt: &mut Runtime, n: NodeId) -> bool {
 }
 
 /// Sin `srcdoc` y sin `src`, con el vacio o con un `about:blank`.
-fn starts_blank(e: &rsm_dom::Element) -> bool {
+fn starts_blank(e: &sillar_dom::Element) -> bool {
     let blank = |s: &str| {
         s.is_empty() || s.get(..11).is_some_and(|a| a.eq_ignore_ascii_case("about:blank")) && matches!(s.as_bytes().get(11), None | Some(b'?' | b'#'))
     };
@@ -267,7 +267,7 @@ fn starts_blank(e: &rsm_dom::Element) -> bool {
 /// carga; los de un documento en blanco no tienen quien (no hay motor detras) y les llega en una tarea,
 /// para que quien lo espera no se quede parado. `None`: los que escribio `document.write`, que no
 /// pasan por los pasos de insercion.
-#[doc(hidden)] // para rsm-webapi
+#[doc(hidden)] // para sillar-webapi
 pub fn inner_frame(cx: &Cx, rt: &mut Runtime, el: Option<NodeId>) -> Res<()> {
     if is_retired(cx) {
         return Ok(());

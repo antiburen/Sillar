@@ -2,19 +2,19 @@
 //! propia ventana (fragmentos, enlaces, formularios y recargas) y su anuncio con `navigate`.
 
 use crate::history::{self, Announce, Commit, NavKind, Outcome};
-use rsm_dom::NodeId;
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_url::Url;
-use rsm_webapi_core::bind::{Cls, Reg, arg_str, need, num, opt_str, sv, to_i32};
-use rsm_webapi_core::cx::{Cx, Res, UNDEF};
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::{HistoryCommand, areas, eventloop, page};
+use sillar_dom::NodeId;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_url::Url;
+use sillar_webapi_core::bind::{Cls, Reg, arg_str, need, num, opt_str, sv, to_i32};
+use sillar_webapi_core::cx::{Cx, Res, UNDEF};
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::{HistoryCommand, areas, eventloop, page};
 use std::rc::Rc;
 
 /// `history` de un documento que ya no es el activo (su marco salio del documento, o ya ensena
 /// otro) no hace nada: `SecurityError`, como manda HTML.
 fn active(cx: &Cx, rt: &mut Runtime) -> Res<()> {
-    if rsm_webapi_core::blank::is_discarded(cx) {
+    if sillar_webapi_core::blank::is_discarded(cx) {
         return Err(dom_err(cx, rt, "SecurityError", "May not use a History object associated with a Document that is not fully active"));
     }
     Ok(())

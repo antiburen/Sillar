@@ -6,15 +6,15 @@
 //! de la pagina llega en el paso siguiente.
 #![forbid(unsafe_code)]
 
-use rsm_cache_wire::{BatchOp, Call, MARK_PARKED, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target};
-use rsm_idb::tlv::{Item, Stream, frame};
-use rsm_net::{Client, Config, Request as NetRequest};
-use rsm_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
-use rsmium::storage::LocalStorage;
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use sillar::storage::LocalStorage;
+use sillar_cache_wire::{BatchOp, Call, MARK_PARKED, Mode, Options, Outcome, Reply, Request, Response, ResponseType, Target};
+use sillar_idb::tlv::{Item, Stream, frame};
+use sillar_net::{Client, Config, Request as NetRequest};
+use sillar_protocol::{Bytes, CacheMode, ConsoleLevel, Credentials, Destination, RedirectMode, ReferrerPolicy, RequestMode, ToBrowser, ToRenderer};
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -47,10 +47,10 @@ fn renderer_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL_CACHE").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL_CACHE").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     let (mut page, mut doc) = (0, 0);
     while let Ok(b) = chan.recv() {
         match ToRenderer::decode(&b) {
@@ -97,7 +97,7 @@ fn renderer_main() -> ! {
         }
         "opaca" => {
             // Pide de otro origen sin CORS y, con el numero que recibe, intenta leer el cuerpo.
-            let port = std::env::var("RSM_HOSTIL_CACHE_PORT").unwrap_or_default();
+            let port = std::env::var("SILLAR_HOSTIL_CACHE_PORT").unwrap_or_default();
             send(&ToBrowser::Fetch {
                 page,
                 doc,
@@ -122,7 +122,7 @@ fn renderer_main() -> ! {
                 csp_src: Vec::new(),
                 worker: 0,
                 paced: false,
-                priority: rsm_protocol::FetchPriority::Auto,
+                priority: sillar_protocol::FetchPriority::Auto,
             });
             let (mut mark, mut bytes) = (String::new(), 0);
             while let Ok(b) = chan.recv() {
@@ -237,7 +237,7 @@ fn net() -> NetContext {
 }
 
 fn processes(scenario: &str) -> Processes {
-    launch(vec![(OsString::from("RSM_HOSTIL_CACHE"), OsString::from(scenario))])
+    launch(vec![(OsString::from("SILLAR_HOSTIL_CACHE"), OsString::from(scenario))])
 }
 
 fn launch(launch_env: Vec<(OsString, OsString)>) -> Processes {
@@ -303,7 +303,7 @@ fn hostile_renderer_is_killed() {
 #[test]
 fn a_hostile_renderer_does_not_read_an_opaque_answer_it_asked_for() {
     let port = server();
-    let env = [("RSM_HOSTIL_CACHE", "opaca".to_string()), ("RSM_HOSTIL_CACHE_PORT", port.to_string())];
+    let env = [("SILLAR_HOSTIL_CACHE", "opaca".to_string()), ("SILLAR_HOSTIL_CACHE_PORT", port.to_string())];
     let mut p = launch(env.map(|(k, v)| (OsString::from(k), OsString::from(v))).into());
     let page = load(&mut p, port);
     let end = Instant::now() + Duration::from_secs(30);
@@ -318,7 +318,7 @@ fn a_hostile_renderer_does_not_read_an_opaque_answer_it_asked_for() {
 
 #[test]
 fn persists_sealed_across_restart() {
-    let dir = std::env::temp_dir().join(format!("rsm-cache-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("sillar-cache-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let port = server();
     let run = |scenario: &str| -> Vec<String> {

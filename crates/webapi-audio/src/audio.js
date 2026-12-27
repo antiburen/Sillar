@@ -1,5 +1,5 @@
 // Web Audio: las interfaces con la forma de Chrome sobre las primitivas de `audio.rs` (N). El
-// grafo y su proceso estan en Rust (`rsm-webaudio`); aqui, las comprobaciones del estandar, los
+// grafo y su proceso estan en Rust (`sillar-webaudio`); aqui, las comprobaciones del estandar, los
 // estados de los contextos, las promesas y los eventos. Lo que existe sin procesar (worklets,
 // elementos multimedia, flujos) esta en `docs/estado/webaudio.md`.
 (function (N, P, streams) {

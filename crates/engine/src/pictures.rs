@@ -16,9 +16,9 @@ use crate::limits::*;
 use crate::page::Doc;
 use crate::util::trim;
 use crate::view::{NodeImage, View, allowed, pick_source};
-use rsm_dom::{Document, Namespace, NodeId};
-use rsm_url::Url;
-use rsm_webapi as w;
+use sillar_dom::{Document, Namespace, NodeId};
+use sillar_url::Url;
+use sillar_webapi as w;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -199,7 +199,7 @@ impl View {
 }
 
 /// `href` de un elemento SVG, o `xlink:href` si no lo hay.
-pub(crate) fn svg_href(e: &rsm_dom::Element) -> Option<&str> {
+pub(crate) fn svg_href(e: &sillar_dom::Element) -> Option<&str> {
     let href = || e.attributes.iter().filter(|a| a.name == *"href");
     href().find(|a| a.prefix.is_none()).or_else(|| href().find(|a| a.prefix.as_ref().is_some_and(|p| *p == *"xlink"))).map(|a| &*a.value)
 }
@@ -207,7 +207,7 @@ pub(crate) fn svg_href(e: &rsm_dom::Element) -> Option<&str> {
 /// URL de un `<object>` o `<embed>` que se muestra como imagen. Sin complementos ni documentos anidados, es
 /// lo unico que puede mostrar: el resto usa su contenido alternativo, como cuando falla la
 /// imagen. Su `type` (o el de una URL `data:`) debe ser de imagen; sin tipo, vale la extension.
-pub(crate) fn object_image(e: &rsm_dom::Element) -> Option<&str> {
+pub(crate) fn object_image(e: &sillar_dom::Element) -> Option<&str> {
     let data = e.attr(if e.is_html("embed") { "src" } else { "data" })?;
     let image = |t: &str| trim(t).to_ascii_lowercase().starts_with("image/");
     if let Some(t) = e.attr("type").filter(|t| !trim(t).is_empty()) {
@@ -249,7 +249,7 @@ pub(crate) enum Asked {
 /// Lo que sale de esos trabajos.
 pub(crate) enum Made {
     Canvas(w::CanvasDone),
-    Pixels(Option<Arc<rsm_gfx::Image>>),
+    Pixels(Option<Arc<sillar_gfx::Image>>),
 }
 
 impl View {
@@ -328,7 +328,7 @@ impl Doc {
         let images: Vec<NodeId> = std::iter::once(doc.root())
             .chain(doc.shadow_roots())
             .flat_map(|r| doc.descendants(r))
-            .filter(|n| doc.element(*n).is_some_and(|e| e.is_html("img")) && rsm_css::picks_by_media(doc, *n))
+            .filter(|n| doc.element(*n).is_some_and(|e| e.is_html("img")) && sillar_css::picks_by_media(doc, *n))
             .collect();
         for n in images {
             if self.view.picks_another(self.dom.doc(), n, &self.base) {

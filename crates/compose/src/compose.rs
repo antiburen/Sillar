@@ -14,8 +14,8 @@
 //! repite su numero, de modo que la pagina descarta los avisos anteriores a su orden.
 
 use crate::display::{Mark, Slot, Zones, damage};
-use rsm_gfx::{DisplayList, IRect, Point};
-use rsm_layout::Sticky;
+use sillar_gfx::{DisplayList, IRect, Point};
+use sillar_layout::Sticky;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -153,7 +153,7 @@ impl Frame {
             Space::Thumb(true, p, k) => (0, r(p + (at.1 - from.1) * k) - r(*p)),
             Space::Thumb(false, p, k) => (r(p + (at.0 - from.0) * k) - r(*p), 0),
             Space::Sticky(s, k) => {
-                let d = |a: &rsm_layout::StickyAxis, to: f32, from: f32| r((a.at(to / k) - a.at(from / k)) * k);
+                let d = |a: &sillar_layout::StickyAxis, to: f32, from: f32| r((a.at(to / k) - a.at(from / k)) * k);
                 (doc.0 + d(&s.x, at.0, from.0), doc.1 + d(&s.y, at.1, from.1))
             }
         }
@@ -236,7 +236,7 @@ pub struct Composition {
     pub frame: Arc<Frame>,
     /// Traslacion de la lista entera.
     pub origin: Point,
-    /// Traslacion de cada grupo movil de la lista (ver [`rsm_gfx::Part`]).
+    /// Traslacion de cada grupo movil de la lista (ver [`sillar_gfx::Part`]).
     pub moves: Vec<(u32, Point)>,
     /// Elementos de la lista que quedan fuera de lo danado.
     pub skip: Vec<(u32, u32)>,

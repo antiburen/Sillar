@@ -1,11 +1,11 @@
-# rsm-image
+# sillar-image
 
 PNG/APNG, JPEG, GIF, WebP (VP8 and VP8L), BMP and ICO decoders, on-demand animations and a
 PNG encoder. Everything to premultiplied RGBA8. AVIF: the HEIF container (`avif.rs`), the YUV to RGB conversion
-(`yuv.rs`) and AV1 through `rsm-av1` (8 to 12 bits, any subsampling).
+(`yuv.rs`) and AV1 through `sillar-av1` (8 to 12 bits, any subsampling).
 
 ## Allowed dependencies
-`rsm-arch` (SIMD), `rsm-codec`, `rsm-av1`, `rsm-vp8`.
+`sillar-arch` (SIMD), `sillar-codec`, `sillar-av1`, `sillar-vp8`.
 
 ## Public interface
 `detect`, `read_info`, `decode`, `decode_scaled` (1/2, 1/4, 1/8), `Animation` (with `suspend`/`resume`, to go on later
@@ -21,8 +21,8 @@ decompressing), `Image`, `Limits`, `encode_png`.
   before decoding it, and the planes the decoder hands back are validated before reading them.
 
 ## How to test
-`cargo test -p rsm-image` (vectors in `tests/data`, fuzzing with `RSM_FUZZ_ITERS`; external AVIF images with their
-PNG in `RSM_AVIF_IMAGENES`). Not part of the smoke tests: it is covered by `rsm-engine` when loading images.
+`cargo test -p sillar-image` (vectors in `tests/data`, fuzzing with `SILLAR_FUZZ_ITERS`; external AVIF images with their
+PNG in `SILLAR_AVIF_IMAGENES`). Not part of the smoke tests: it is covered by `sillar-engine` when loading images.
 Performance: `examples/imgtool.rs`.
 
 ## Key files

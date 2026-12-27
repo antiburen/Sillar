@@ -16,7 +16,7 @@ mod sexp;
 #[path = "../examples/wast/wat.rs"]
 mod wat;
 
-use rsm_wasm::{Extern, Host, Store, Trap, TrapKind, Val};
+use sillar_wasm::{Extern, Host, Store, Trap, TrapKind, Val};
 
 fn wasm(text: &str) -> Vec<u8> {
     let v = sexp::parse(text.as_bytes()).expect("texto");
@@ -51,7 +51,7 @@ impl Host for TestHost {
 }
 
 fn instance(store: &mut Store, host: &mut TestHost, text: &str, imports: &[Extern]) -> u32 {
-    let cm = rsm_wasm::compile(&wasm(text)).expect("compila");
+    let cm = sillar_wasm::compile(&wasm(text)).expect("compila");
     store.instantiate(&cm, imports, host).expect("instancia")
 }
 
@@ -825,7 +825,7 @@ fn random_functions_agree_on_shared_memory() {
             let run = |text: &str| {
                 let mut s = Store::new();
                 let mut h = TestHost { limit: Some(50), ..TestHost::default() };
-                let Ok(cm) = rsm_wasm::compile(&wasm(text)) else { panic!("no compila:\n{text}") };
+                let Ok(cm) = sillar_wasm::compile(&wasm(text)) else { panic!("no compila:\n{text}") };
                 let i = s.instantiate(&cm, &[], &mut h).expect("instancia");
                 let mut r = Vec::new();
                 for a in args {
@@ -852,7 +852,7 @@ fn agree_with_and_without_fusions(floats: bool) {
         let run = |text: &str| {
             let mut s = Store::new();
             let mut h = TestHost { limit: Some(50), ..TestHost::default() };
-            let Ok(cm) = rsm_wasm::compile(&wasm(text)) else { panic!("no compila:\n{text}") };
+            let Ok(cm) = sillar_wasm::compile(&wasm(text)) else { panic!("no compila:\n{text}") };
             let i = s.instantiate(&cm, &[], &mut h).expect("instancia");
             let mut r = Vec::new();
             for a in args {

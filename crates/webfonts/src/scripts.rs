@@ -3,11 +3,11 @@
 
 use crate::limits::{MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES};
 use crate::{FaceKeys, FontQuery, FontRequest, WebFonts, entry};
-use rsm_css::{CssRule, FontFaceRule, ParseOptions, StyleSheet};
-use rsm_text::FontDb;
-use rsm_webapi_host::canvas_api::{CanvasBackend, FontSpec};
-use rsm_webapi_host::fonts::{FontDownload, FontResponse, ScriptFonts};
-use rsm_webapi_host::host::{FontFaceEntry, FontProgress, RequestId};
+use sillar_css::{CssRule, FontFaceRule, ParseOptions, StyleSheet};
+use sillar_text::FontDb;
+use sillar_webapi_host::canvas_api::{CanvasBackend, FontSpec};
+use sillar_webapi_host::fonts::{FontDownload, FontResponse, ScriptFonts};
+use sillar_webapi_host::host::{FontFaceEntry, FontProgress, RequestId};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -84,9 +84,9 @@ impl ScriptFonts for ScriptFontSet {
         if bytes.len() >= MAX_FONT_BYTES {
             return None;
         }
-        let font = rsm_text::Font::from_bytes(bytes.to_vec(), 0).ok()?;
+        let font = sillar_text::Font::from_bytes(bytes.to_vec(), 0).ok()?;
         // Un origen propio de cada una: dos reglas iguales serian la misma cara.
-        let key = self.create(&format!("{css}src:url(rsm-binary:{})}}", self.faces.len()))?;
+        let key = self.create(&format!("{css}src:url(sillar-binary:{})}}", self.faces.len()))?;
         let rule = self.keys.rule(key)?;
         let adopted = self.fonts.adopt(&rule, font);
         self.rebuild();

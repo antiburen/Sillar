@@ -6,7 +6,7 @@
 //! cumpliendo que se dobla cada vez. Un vigilante por proceso corta la prioridad en mitad de una
 //! llamada que no acaba. Como mucho `cap` hilos a la vez la tienen.
 
-use rsm_sys::process::ThreadBoost;
+use sillar_sys::process::ThreadBoost;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -185,7 +185,7 @@ impl Raised {
         }
         let boost = Arc::new(ThreadBoost::current().ok()?);
         if !w.running {
-            std::thread::Builder::new().name("rsm-worklet-guard".into()).spawn(guard).ok()?;
+            std::thread::Builder::new().name("sillar-worklet-guard".into()).spawn(guard).ok()?;
             w.running = true;
         }
         boost.raise().ok()?;

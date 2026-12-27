@@ -5,9 +5,9 @@
 
 use crate::frames::{Source, before_unload::FrameLoad};
 use crate::host::{PageEvent, Processes};
-use rsm_net::{AddressSpace, Request};
-use rsm_protocol::{DocumentId, FrameId, HistoryItem, HistoryView, PageId, ToRenderer, sandbox};
-use rsm_url::{Origin, Url};
+use sillar_net::{AddressSpace, Request};
+use sillar_protocol::{DocumentId, FrameId, HistoryItem, HistoryView, PageId, ToRenderer, sandbox};
+use sillar_url::{Origin, Url};
 use std::sync::Arc;
 
 /// `HistoryList::kind` de un aviso que solo trae la longitud y la posicion.
@@ -43,7 +43,7 @@ pub struct Asked {
     pub initiator: Option<Origin>,
     pub space: AddressSpace,
     pub referrer: Option<Url>,
-    pub policy: Option<rsm_net::ReferrerPolicy>,
+    pub policy: Option<sillar_net::ReferrerPolicy>,
 }
 
 impl Asked {
@@ -157,7 +157,7 @@ impl Unsent {
 pub fn new_entry_id() -> String {
     let mut b = [0u8; 16];
     // Sin azar del sistema no se inventa: la entrada queda sin nombre.
-    if rsm_sys::crypto::random_bytes(&mut b).is_err() {
+    if sillar_sys::crypto::random_bytes(&mut b).is_err() {
         return String::new();
     }
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -217,7 +217,7 @@ impl Processes {
     pub fn own_request(&self, page: PageId) -> Option<Asked> {
         let ctx = self.pages.get(&page)?.ctx.as_ref()?;
         // El `Referer` no sale de su origen, aunque el documento no quiera mandarlo a nadie mas.
-        let policy = Some(rsm_net::ReferrerPolicy::SameOrigin);
+        let policy = Some(sillar_net::ReferrerPolicy::SameOrigin);
         Some(Asked { initiator: Some(ctx.origin.clone()), space: ctx.address_space, referrer: self.referrer_source(page), policy })
     }
 

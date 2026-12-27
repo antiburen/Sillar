@@ -5,15 +5,15 @@
 //! El mismo binario de prueba hace de renderer (ver `processes.rs`).
 #![forbid(unsafe_code)]
 
-use rsm_net::{Client, Config, Request};
-use rsm_protocol::{
+use sillar::host::fonts::FontShare;
+use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, TestDelivery};
+use sillar::storage::LocalStorage;
+use sillar_net::{Client, Config, Request};
+use sillar_protocol::{
     Bytes, EditCommand, FramePlacement, InputEvent, LoadState, Modifiers, MouseButton, Rect, ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef,
 };
-use rsm_sys::sandbox;
-use rsm_url::Url;
-use rsmium::host::fonts::FontShare;
-use rsmium::host::{GoneReason, HostConfig, NetContext, PageEvent, PageNavigation, PageOptions, Processes, SiteKey, TestDelivery};
-use rsmium::storage::LocalStorage;
+use sillar_sys::sandbox;
+use sillar_url::Url;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -24,13 +24,13 @@ use std::time::{Duration, Instant};
 /// Proceso de GPU real en estas pruebas: el navegador lo lleva activado por defecto.
 #[test]
 fn gpu_child_entry() {
-    if rsm_sys::sandbox::is_sandboxed_child() {
-        rsmium::gpu::child_entry();
+    if sillar_sys::sandbox::is_sandboxed_child() {
+        sillar::gpu::child_entry();
     }
 }
 
-fn gpu_on() -> rsmium::host::gpu::GpuConfig {
-    rsmium::host::gpu::GpuConfig {
+fn gpu_on() -> sillar::host::gpu::GpuConfig {
+    sillar::host::gpu::GpuConfig {
         enabled: true,
         launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
         ..Default::default()
@@ -40,7 +40,7 @@ fn gpu_on() -> rsmium::host::gpu::GpuConfig {
 #[test]
 fn engine_child_entry() {
     if sandbox::is_sandboxed_child() {
-        rsmium::renderer::child_main(rsmium::renderer::ENGINE);
+        sillar::renderer::child_main(sillar::renderer::ENGINE);
     }
 }
 
@@ -167,14 +167,14 @@ fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
     // El tope de espera a un proceso que no gasta CPU antes de matarlo: corto para los marcos
     // hostiles que duermen para siempre, que solo se cierran en el, y sin alcance para el que gira,
     // que tiene que cerrarse por la CPU que gasta.
-    let cap = match env.iter().find(|(k, _)| k == "RSM_HOSTIL").and_then(|(_, v)| v.to_str()) {
+    let cap = match env.iter().find(|(k, _)| k == "SILLAR_HOSTIL").and_then(|(_, v)| v.to_str()) {
         Some("colgado" | "parpadeo" | "esperando") => 8,
         Some("bucle") => 3600,
         _ => 60,
     };
     // Plazo corto tras una pulsacion solo para la pestana que deja de contestar a ella.
     let cfg_env = env.clone();
-    let quick = env.iter().any(|(k, v)| k == "RSM_HOSTIL" && v.to_str().is_some_and(|v| v.starts_with("pestana_colgada")));
+    let quick = env.iter().any(|(k, v)| k == "SILLAR_HOSTIL" && v.to_str().is_some_and(|v| v.starts_with("pestana_colgada")));
     let cfg = HostConfig {
         launch_args: [entry, "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
         launch_env: env,
@@ -185,21 +185,21 @@ fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
         log_console: true,
         // "hambre...", "parpadeo": un marco que no carga del todo se quedaria con prioridad normal
         // su plazo entero; sin plazo esta como pasado el, en segundo plano.
-        frame_load_priority: match cfg_env.iter().find(|(k, _)| k == "RSM_HOSTIL").and_then(|(_, v)| v.to_str()) {
+        frame_load_priority: match cfg_env.iter().find(|(k, _)| k == "SILLAR_HOSTIL").and_then(|(_, v)| v.to_str()) {
             Some("hambre" | "hambre_arranque" | "parpadeo") => Duration::ZERO,
             _ => HostConfig::default().frame_load_priority,
         },
         // El renderer que miente no pinta, y sus muchos ataques no necesitan proceso de GPU.
         gpu: if env_is(&cfg_env, "aislado") { Default::default() } else { gpu_on() },
         popups_without_gesture: env_is(&cfg_env, "direccion") || env_is(&cfg_env, "extrano"),
-        service_workers: env_is(&cfg_env, "aislado").then(rsmium::host::ServiceWorkerTimeouts::default),
+        service_workers: env_is(&cfg_env, "aislado").then(sillar::host::ServiceWorkerTimeouts::default),
         devices: if env_is(&cfg_env, "aparatos") {
             fake_devices()
         } else if env_is(&cfg_env, "aparatos_voz") {
-            rsm_devices::Providers { speech: Some(Arc::new(manual_voices().clone())), ..Default::default() }
+            sillar_devices::Providers { speech: Some(Arc::new(manual_voices().clone())), ..Default::default() }
         } else if env_is(&cfg_env, "aparatos_foco") {
             // Solo sensores: los demas de mentira son de la otra prueba.
-            rsm_devices::Providers { sensors: Some(still_sensors()), ..Default::default() }
+            sillar_devices::Providers { sensors: Some(still_sensors()), ..Default::default() }
         } else {
             Default::default()
         },
@@ -209,7 +209,7 @@ fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
 }
 
 fn env_is(env: &[(OsString, OsString)], scenario: &str) -> bool {
-    env.iter().any(|(k, v)| k == "RSM_HOSTIL" && v == scenario)
+    env.iter().any(|(k, v)| k == "SILLAR_HOSTIL" && v == scenario)
 }
 
 /// Navega como lo hace el navegador: pide el documento y lo entrega al renderer de su sitio.
@@ -581,8 +581,12 @@ fn third_party_frame_gets_no_high_entropy_hints() {
     b.page("/marco", "<!DOCTYPE html><img src=/img>");
     a.page("/", &format!("<!DOCTYPE html><title>espera</title><iframe src='{}'></iframe>", b.url("/marco")));
     let mut net = net();
-    let ch =
-        rsm_net::ClientHints { brands: "\"B\";v=\"1\"".into(), full_version_list: String::new(), full_version: String::new(), platform_version: String::new() };
+    let ch = sillar_net::ClientHints {
+        brands: "\"B\";v=\"1\"".into(),
+        full_version_list: String::new(),
+        full_version: String::new(),
+        platform_version: String::new(),
+    };
     let client = Client::new(Config { incognito: true, client_hints: Some(ch), ..Config::default() }).unwrap();
     client.allow_http("127.0.0.1");
     client.allow_http("127.0.0.2");
@@ -590,7 +594,7 @@ fn third_party_frame_gets_no_high_entropy_hints() {
     // B pide la arquitectura como nivel superior; con B arriba, su subrecurso la lleva.
     net.client.fetch(Request::navigate(Url::parse(&b.url("/ch")).unwrap())).collect().unwrap();
     let top_b = Url::parse(&b.url("/")).unwrap();
-    let mut r = Request::subresource(Url::parse(&b.url("/img")).unwrap(), &top_b, rsm_net::Destination::Image, rsm_url::Site::from_url(&top_b));
+    let mut r = Request::subresource(Url::parse(&b.url("/img")).unwrap(), &top_b, sillar_net::Destination::Image, sillar_url::Site::from_url(&top_b));
     r.top_level_origin = Some(top_b.origin());
     r.allow_local_network = true;
     net.client.fetch(r).collect().unwrap();
@@ -2269,7 +2273,7 @@ fn csp_sandbox_joins_the_frame_attribute_and_is_inherited() {
 /// `allow-popups-to-escape-sandbox`.
 #[test]
 fn csp_sandbox_rules_the_tab_document_and_its_popups() {
-    use rsm_protocol::sandbox as flags;
+    use sillar_protocol::sandbox as flags;
     let a = Site::start("127.0.0.1");
     a.page_with("/sembrar", "Set-Cookie: k=1; Path=/\r\n", "<title>sembrado</title>");
     a.page("/emergente", &format!("<!DOCTYPE html><title>espera</title><script>{WHO} document.title = 'emergente ' + who();</script>"));
@@ -2851,9 +2855,9 @@ fn classic_scripts_carry_same_site_cookies() {
 // Renderers hostiles
 // ------------------------------------------------------------------------------------------
 
-/// Renderer hostil. El que aloja la pestana incrusta `RSM_MARCO` y cuenta por la consola lo
+/// Renderer hostil. El que aloja la pestana incrusta `SILLAR_MARCO` y cuenta por la consola lo
 /// que el navegador le entrega; el que aloja el marco (de otro sitio, en otro proceso)
-/// ataca segun `RSM_HOSTIL`.
+/// ataca segun `SILLAR_HOSTIL`.
 fn hostile_main() -> ! {
     // Una cadena en el formato de los mensajes entre ventanas.
     let message = |s: &str| {
@@ -2870,16 +2874,16 @@ fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
     }
-    let chan = sandbox::child_channel(rsmium::renderer::channel_limits()).unwrap();
-    let scenario = std::env::var("RSM_HOSTIL").unwrap_or_default();
+    let chan = sandbox::child_channel(sillar::renderer::channel_limits()).unwrap();
+    let scenario = std::env::var("SILLAR_HOSTIL").unwrap_or_default();
     // "meta_form_*": como "csp_form_*", pero la politica la cuenta el renderer como de un `<meta>`.
     let (scenario, meta) = match scenario.strip_prefix("meta_form_").filter(|s| *s != "tope") {
         Some(rest) => (format!("csp_form_{rest}"), true),
         None => (scenario, false),
     };
-    let target = std::env::var("RSM_MARCO").unwrap_or_default();
+    let target = std::env::var("SILLAR_MARCO").unwrap_or_default();
     let send = |m: &ToBrowser| chan.send(&m.encode()).is_ok();
-    let background = || rsm_sys::process::current_is_background().unwrap_or(false);
+    let background = || sillar_sys::process::current_is_background().unwrap_or(false);
     let (mut page, mut doc, mut framed) = (0, 0, false);
     // Las banderas `sandbox` que el navegador dice que tiene este documento.
     let mut flags = 0;
@@ -2901,7 +2905,7 @@ fn hostile_main() -> ! {
     if scenario == "saluda_tarde" {
         std::thread::sleep(Duration::from_secs(9));
     }
-    send(&ToBrowser::Hello { version: rsm_protocol::PROTOCOL_VERSION });
+    send(&ToBrowser::Hello { version: sillar_protocol::PROTOCOL_VERSION });
     if scenario == "aislado" {
         hostile_isolated(&send, &|| chan.recv().ok());
     }
@@ -2921,12 +2925,12 @@ fn hostile_main() -> ! {
             Err(_) => std::process::exit(7),
         }
     }
-    let say = |text: String| send(&ToBrowser::Console { page, doc, level: rsm_protocol::ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
+    let say = |text: String| send(&ToBrowser::Console { page, doc, level: sillar_protocol::ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
     // Lo que un renderer dice que hay escrito en un formulario de la pagina que nombre.
     let typed = |page: u32, doc: u64, url: String, value: String| {
         let (form, name, kind) = ("f".into(), "n".into(), "text".into());
-        let control = rsm_protocol::SavedControl { form, name, kind, nth: 0, values: vec![value], card_code: false };
-        ToBrowser::FormState { page, doc, state: Box::new(rsm_protocol::FormState { url, controls: vec![control] }) }
+        let control = sillar_protocol::SavedControl { form, name, kind, nth: 0, values: vec![value], card_code: false };
+        ToBrowser::FormState { page, doc, state: Box::new(sillar_protocol::FormState { url, controls: vec![control] }) }
     };
     let form_to = |name: &str, url: String, user_gesture: bool| ToBrowser::NavigateFrame {
         page,
@@ -2972,7 +2976,7 @@ fn hostile_main() -> ! {
             send(&ToBrowser::SameDocumentNavigation {
                 page,
                 doc,
-                url: format!("{}/robada", std::env::var("RSM_ARRIBA").unwrap_or_default()),
+                url: format!("{}/robada", std::env::var("SILLAR_ARRIBA").unwrap_or_default()),
                 replace: true,
                 key: String::new(),
                 id: String::new(),
@@ -2996,7 +3000,7 @@ fn hostile_main() -> ! {
     // "extrano": abre una ventana de su origen y se queda con la pagina que le digan de ella.
     let mut member = 0;
     if !framed && scenario == "extrano" {
-        let url = format!("{}/ventana", std::env::var("RSM_ARRIBA").unwrap_or_default());
+        let url = format!("{}/ventana", std::env::var("SILLAR_ARRIBA").unwrap_or_default());
         let op =
             WindowOp::Open { key: 1, url, name: String::new(), features: None, noopener: false, referrer_policy: ReferrerPolicy::Default, user_gesture: true };
         send(&ToBrowser::Window { page, doc, op });
@@ -3010,7 +3014,7 @@ fn hostile_main() -> ! {
             }
         }
         if scenario == "meta_enorme" {
-            send(&ToBrowser::MetaPolicy { page, doc, policy: "a".repeat(rsm_protocol::limits::MAX_META_CSP + 1) });
+            send(&ToBrowser::MetaPolicy { page, doc, policy: "a".repeat(sillar_protocol::limits::MAX_META_CSP + 1) });
         }
         send(&ToBrowser::FrameNavigate {
             page,
@@ -3019,7 +3023,7 @@ fn hostile_main() -> ! {
             url: target.clone(),
             srcdoc: None,
             name: "victima".into(),
-            sandbox: if scenario == "banderas" { rsm_protocol::sandbox::ON | rsm_protocol::sandbox::SCRIPTS } else { 0 },
+            sandbox: if scenario == "banderas" { sillar_protocol::sandbox::ON | sillar_protocol::sandbox::SCRIPTS } else { 0 },
             referrer_policy: ReferrerPolicy::Default,
             replace: true,
             look: Default::default(),
@@ -3029,7 +3033,7 @@ fn hostile_main() -> ! {
         });
         if scenario == "formulario" {
             // Dos marcos del mismo sitio que la pestana: van en este mismo proceso.
-            let origin = std::env::var("RSM_ARRIBA").unwrap_or_default();
+            let origin = std::env::var("SILLAR_ARRIBA").unwrap_or_default();
             send(&navigate_child(page, doc, 8, format!("{origin}/hermano"), None));
             send(&navigate_child(page, doc, 9, format!("{origin}/retenido-otro"), None));
         }
@@ -3095,7 +3099,7 @@ fn hostile_main() -> ! {
                                 files: Vec::new(),
                                 body: None,
                                 content_type: None,
-                                disposition: rsm_protocol::Disposition::CurrentTab,
+                                disposition: sillar_protocol::Disposition::CurrentTab,
                                 user_gesture: false,
                                 replace: false,
                                 form: false,
@@ -3104,7 +3108,7 @@ fn hostile_main() -> ! {
                         }
                         Ok(ToRenderer::ScriptContext { page: p, doc: d, sandbox, .. }) if p == page && d != doc => {
                             let message = format!("otra {sandbox}.");
-                            send(&ToBrowser::Console { page, doc: d, level: rsm_protocol::ConsoleLevel::Log, message, source: String::new(), line: 0 });
+                            send(&ToBrowser::Console { page, doc: d, level: sillar_protocol::ConsoleLevel::Log, message, source: String::new(), line: 0 });
                         }
                         Ok(ToRenderer::Ping { seq }) => {
                             send(&ToBrowser::Pong { seq });
@@ -3117,7 +3121,7 @@ fn hostile_main() -> ! {
             // Desde otro sitio: lo suyo, haciendose pasar por un documento del de la pestana, y
             // en nombre de la pagina de arriba.
             "formulario" => {
-                let above = std::env::var("RSM_ARRIBA").unwrap_or_default();
+                let above = std::env::var("SILLAR_ARRIBA").unwrap_or_default();
                 send(&typed(page, doc, format!("{above}/hermano"), "ajeno".into()));
                 send(&typed(1, doc, format!("{above}/"), "suplantado".into()));
             }
@@ -3202,7 +3206,7 @@ fn hostile_main() -> ! {
                 send(&ToBrowser::GetCookies { page, doc, request: 1 });
                 send(&ToBrowser::SetCookie { page, doc, line: "robada=1; SameSite=None; Secure; Path=/".into() });
                 send(&ToBrowser::SetCookie { page, doc, line: "chip=1; SameSite=None; Secure; Path=/; Partitioned".into() });
-                send(&ToBrowser::PermissionRequest { page, doc, request: 2, kind: rsm_protocol::PermissionKind::StorageAccess });
+                send(&ToBrowser::PermissionRequest { page, doc, request: 2, kind: sillar_protocol::PermissionKind::StorageAccess });
                 send(&ToBrowser::GetCookies { page, doc, request: 3 });
                 send(&ToBrowser::Fetch {
                     page,
@@ -3215,11 +3219,11 @@ fn hostile_main() -> ! {
                     files: Vec::new(),
                     progress: false,
                     body: None,
-                    destination: rsm_protocol::Destination::Empty,
-                    mode: rsm_protocol::RequestMode::Cors,
-                    credentials: rsm_protocol::Credentials::Include,
-                    cache: rsm_protocol::CacheMode::NoStore,
-                    redirect: rsm_protocol::RedirectMode::Follow,
+                    destination: sillar_protocol::Destination::Empty,
+                    mode: sillar_protocol::RequestMode::Cors,
+                    credentials: sillar_protocol::Credentials::Include,
+                    cache: sillar_protocol::CacheMode::NoStore,
+                    redirect: sillar_protocol::RedirectMode::Follow,
                     referrer_policy: ReferrerPolicy::Default,
                     referrer: None,
                     integrity: String::new(),
@@ -3228,7 +3232,7 @@ fn hostile_main() -> ! {
                     csp_src: Vec::new(),
                     worker: 0,
                     paced: false,
-                    priority: rsm_protocol::FetchPriority::Auto,
+                    priority: sillar_protocol::FetchPriority::Auto,
                 });
             }
             // Envios de formulario del marco, que solo admite los de su origen. Las redirecciones
@@ -3243,11 +3247,11 @@ fn hostile_main() -> ! {
                     files: Vec::new(),
                     body: None,
                     content_type: None,
-                    disposition: rsm_protocol::Disposition::CurrentTab,
+                    disposition: sillar_protocol::Disposition::CurrentTab,
                     user_gesture: false,
                     replace: false,
                     form: true,
-                    referrer_policy: rsm_protocol::ReferrerPolicy::Default,
+                    referrer_policy: sillar_protocol::ReferrerPolicy::Default,
                 });
             }
             // Mas politicas de las que se guardan, ninguna con `form-action`, y un envio propio.
@@ -3264,11 +3268,11 @@ fn hostile_main() -> ! {
                     files: Vec::new(),
                     body: None,
                     content_type: None,
-                    disposition: rsm_protocol::Disposition::CurrentTab,
+                    disposition: sillar_protocol::Disposition::CurrentTab,
                     user_gesture: false,
                     replace: false,
                     form: true,
-                    referrer_policy: rsm_protocol::ReferrerPolicy::Default,
+                    referrer_policy: sillar_protocol::ReferrerPolicy::Default,
                 });
             }
             "csp_form_nombre" => {
@@ -3280,7 +3284,7 @@ fn hostile_main() -> ! {
             // El renderer de un marco de otro origen intenta acabar con un documento en el agente
             // de la pestana: con un `blob:` de ella, `about:`, `srcdoc` y `data:`.
             "agente" => {
-                let top = std::env::var("RSM_ARRIBA").unwrap_or_default();
+                let top = std::env::var("SILLAR_ARRIBA").unwrap_or_default();
                 let origin = Url::parse(&top).unwrap().origin().serialize();
                 send(&navigate_child(page, doc, 21, "about:srcdoc".into(), Some("<p>escrito en el marco</p>")));
                 send(&navigate_child(page, doc, 22, format!("blob:{origin}/0000"), Some("<p>suplantado</p>")));
@@ -3297,7 +3301,7 @@ fn hostile_main() -> ! {
             "lento" => {
                 // Como un proceso que casi no tiene turno: gasta un poco de CPU de cuando en cuando y
                 // no contesta a los latidos hasta pasados 10 s (el plazo del vigilante es 3 s).
-                let cpu = || rsm_sys::process::current_cpu_time().unwrap();
+                let cpu = || sillar_sys::process::current_cpu_time().unwrap();
                 let end = std::time::Instant::now() + Duration::from_secs(10);
                 while std::time::Instant::now() < end {
                     let spent = cpu() + Duration::from_millis(40);
@@ -3384,7 +3388,7 @@ fn hostile_main() -> ! {
                 send(&typed(child, its, target.clone(), format!("de {path}")));
                 written += 1;
                 if written == 2 {
-                    send(&typed(child, its, target.clone(), "x".repeat(rsm_protocol::limits::MAX_FORM_VALUE + 1)));
+                    send(&typed(child, its, target.clone(), "x".repeat(sillar_protocol::limits::MAX_FORM_VALUE + 1)));
                 }
             }
             // "pestana_colgada": la pestana deja de responder al ocultarla.
@@ -3456,9 +3460,9 @@ fn hostile_main() -> ! {
             }
             // Con un gesto de verdad del usuario en el marco, pide acceso.
             Ok(ToRenderer::Input { event: InputEvent::MouseDown { .. }, .. }) if framed && scenario == "acceso" => {
-                send(&ToBrowser::PermissionRequest { page, doc, request: 5, kind: rsm_protocol::PermissionKind::StorageAccess });
+                send(&ToBrowser::PermissionRequest { page, doc, request: 5, kind: sillar_protocol::PermissionKind::StorageAccess });
             }
-            Ok(ToRenderer::WindowState { page: to, state: rsm_protocol::WindowState::Member { page: other, .. }, .. }) if to == page => {
+            Ok(ToRenderer::WindowState { page: to, state: sillar_protocol::WindowState::Member { page: other, .. }, .. }) if to == page => {
                 member = other;
                 say("miembro".into());
             }
@@ -3524,7 +3528,7 @@ fn hostile_in(scenario: &str, net: &NetContext, setup: impl FnOnce(&Site)) -> (P
     a.page("/", "pestana");
     b.page("/marco", "marco");
     setup(&b);
-    let env = vec![("RSM_HOSTIL".into(), scenario.into()), ("RSM_MARCO".into(), b.url("/marco").into()), ("RSM_ARRIBA".into(), a.base.clone().into())];
+    let env = vec![("SILLAR_HOSTIL".into(), scenario.into()), ("SILLAR_MARCO".into(), b.url("/marco").into()), ("SILLAR_ARRIBA".into(), a.base.clone().into())];
     let mut p = processes("hostile_child_entry", env);
     let page = load(&mut p, net, &a.url("/"));
     assert_eq!(page, 1);
@@ -3654,7 +3658,7 @@ fn hostile_frame_cannot_forge_origin_or_reach_other_windows() {
 /// documento aislado no da a sus marcos mas de lo que el tiene.
 #[test]
 fn hostile_renderers_cannot_remove_sandbox_flags() {
-    let want = rsm_protocol::sandbox::ON | rsm_protocol::sandbox::SCRIPTS;
+    let want = sillar_protocol::sandbox::ON | sillar_protocol::sandbox::SCRIPTS;
     let check = |p: &mut Processes, page: u32| {
         let mut seen = Seen::default();
         for what in ["propias", "nieto", "otra"] {
@@ -3669,7 +3673,11 @@ fn hostile_renderers_cannot_remove_sandbox_flags() {
     let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
     a.page_with("/", "Content-Security-Policy: sandbox allow-scripts\r\n", "pestana");
     b.page("/marco", "marco");
-    let env = vec![("RSM_HOSTIL".into(), "banderas_arriba".into()), ("RSM_MARCO".into(), b.url("/marco").into()), ("RSM_ARRIBA".into(), a.base.clone().into())];
+    let env = vec![
+        ("SILLAR_HOSTIL".into(), "banderas_arriba".into()),
+        ("SILLAR_MARCO".into(), b.url("/marco").into()),
+        ("SILLAR_ARRIBA".into(), a.base.clone().into()),
+    ];
     let mut p = processes("hostile_child_entry", env);
     let page = load(&mut p, &net(), &a.url("/"));
     check(&mut p, page);
@@ -3770,7 +3778,7 @@ fn a_srcdoc_inheriting_deny_all_is_shown_without_resources() {
 #[test]
 fn crashed_or_hung_frame_does_not_take_the_tab_down() {
     // La consola dice por que: el codigo de salida o que se cerro por no responder.
-    for (scenario, why) in [("caida", "terminó de forma inesperada (código 9)"), ("colgado", &**rsm_strings::FRAME_HUNG_CLOSED)] {
+    for (scenario, why) in [("caida", "terminó de forma inesperada (código 9)"), ("colgado", &**sillar_strings::FRAME_HUNG_CLOSED)] {
         let (mut p, page, _a, _b) = hostile(scenario);
         let mut seen = Seen::default();
         assert!(console_has(&mut p, &mut seen, page, "El proceso de un marco"), "{scenario}: {:#?}", p.console(page));
@@ -3874,7 +3882,7 @@ fn a_process_without_any_cpu_for_a_while_is_not_closed() {
 fn a_frame_spinning_in_a_loop_is_closed() {
     let (mut p, page, _a, _b) = hostile("bucle");
     let mut seen = Seen::default();
-    let closed = |p: &Processes| p.console(page).iter().any(|l| l.contains(&**rsm_strings::FRAME_HUNG_CLOSED));
+    let closed = |p: &Processes| p.console(page).iter().any(|l| l.contains(&**sillar_strings::FRAME_HUNG_CLOSED));
     assert!(pump(&mut p, &mut seen, Duration::from_secs(600), |p, _| closed(p)), "{:#?}", p.console(page));
     assert!(p.has_page(page) && p.frame_pages(page).is_empty());
     assert!(!seen.events.iter().any(|e| matches!(e, PageEvent::Gone { .. } | PageEvent::Unresponsive { .. })), "{:?}", seen.events);
@@ -4016,7 +4024,7 @@ fn hung_background_frame_is_closed_even_if_it_flickers() {
         {
             lowered_while_boosted.set(true);
         }
-        p.console(page).iter().any(|l| l.contains(&**rsm_strings::FRAME_HUNG_CLOSED))
+        p.console(page).iter().any(|l| l.contains(&**sillar_strings::FRAME_HUNG_CLOSED))
     };
     assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(30), |p, _| closed(p)), "{:#?}", p.console(page));
     assert!(!lowered_while_boosted.get());
@@ -4028,16 +4036,16 @@ fn hung_background_frame_is_closed_even_if_it_flickers() {
 // Cookies de terceros
 // ------------------------------------------------------------------------------------------
 
-fn site(url: &str) -> rsm_url::Site {
-    rsm_url::Site::from_url(&Url::parse(url).unwrap())
+fn site(url: &str) -> sillar_url::Site {
+    sillar_url::Site::from_url(&Url::parse(url).unwrap())
 }
 
 /// El usuario ya inicio sesion en `b` como primera parte: tiene una cookie de uso entre sitios
 /// y otra que no lo es.
 fn log_in(net: &NetContext, b: &Site) {
-    use rsm_net::cookies::{CookieContext, SameSiteContext};
+    use sillar_net::cookies::{CookieContext, SameSiteContext};
     let url = Url::parse(&b.url("/")).unwrap();
-    let top = rsm_url::Site::from_url(&url);
+    let top = sillar_url::Site::from_url(&url);
     let ctx = CookieContext { url: &url, top_level_site: &top, same_site: SameSiteContext::SameSite, http_api: true, storage_access: false };
     let lines = ["sid=1; SameSite=None; Secure; Path=/", "lax=1; Path=/"];
     assert_eq!(net.client.cookies().store_response(&ctx, lines.into_iter()), 2);
@@ -4174,7 +4182,7 @@ addEventListener('mousedown', async () => {
     assert!(said(&p, again).iter().any(|t| t == "sin gesto: concedido"), "{:?}", said(&p, again));
     assert_eq!(seen.events.iter().filter(|e| matches!(e, PageEvent::StorageAccess { .. })).count(), 1);
     // Con la excepcion del usuario para 127.0.0.1: cookies y `localStorage` propio desde el principio.
-    net.storage.apply(&site(&b.base).serialize(), &b.base, &rsm_protocol::StorageOp::Set { key: "k".into(), value: "v".into() });
+    net.storage.apply(&site(&b.base).serialize(), &b.base, &sillar_protocol::StorageOp::Set { key: "k".into(), value: "v".into() });
     net.client.cookies().allow_third_party(&site(&a.base), true);
     seen.titles.clear();
     let third = load(&mut p, &net, &a.url("/"));
@@ -4290,10 +4298,10 @@ fn pdf_viewers_are_split_by_the_pdf_site() {
     assert_ne!(keys[0], keys[1]);
     assert_ne!(p.page_pid(frames[0]), p.page_pid(frames[1]));
     // La clave lleva los dos sitios: el del PDF y el de la pestana.
-    let top = rsm_url::Site::from_url(&Url::parse(&a.url("/")).unwrap());
+    let top = sillar_url::Site::from_url(&Url::parse(&a.url("/")).unwrap());
     let bpdf = Url::parse(&b.url("/doc.pdf")).unwrap();
     assert!(keys.contains(&SiteKey::for_pdf(&bpdf, &top, true)), "{keys:?}");
-    let other = rsm_url::Site::from_url(&bpdf);
+    let other = sillar_url::Site::from_url(&bpdf);
     assert_ne!(SiteKey::for_pdf(&bpdf, &top, false), SiteKey::for_pdf(&bpdf, &other, false));
     assert_ne!(SiteKey::for_pdf(&bpdf, &top, false), SiteKey::for_pdf(&bpdf, &top, true));
     p.close_page(page);
@@ -4354,7 +4362,7 @@ fn pdf_and_viewer_processes_do_not_mix() {
     let page = |p: &mut Processes, key: SiteKey| {
         p.create_page(PageOptions { key, net: net.clone(), width: 320, height: 240, scale: 1.0, zoom: 1.0, visible: true }).unwrap()
     };
-    let site = rsm_url::Site::from_url(&pdf.url);
+    let site = sillar_url::Site::from_url(&pdf.url);
     let normal = page(&mut p, SiteKey::for_url(&pdf.url, true));
     let viewer = page(&mut p, SiteKey::for_pdf(&pdf.url, &site, true));
     assert_eq!(p.load_document(normal, &pdf, String::new(), 1), None);
@@ -5442,7 +5450,8 @@ fn hostile_renderer_cannot_widen_a_policy_with_a_meta_one() {
         let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
         a.page_with("/", "Content-Security-Policy: frame-src 'self'\r\n", "pestana");
         b.page("/marco", "marco");
-        let env = vec![("RSM_HOSTIL".into(), scenario.into()), ("RSM_MARCO".into(), b.url("/marco").into()), ("RSM_ARRIBA".into(), a.base.clone().into())];
+        let env =
+            vec![("SILLAR_HOSTIL".into(), scenario.into()), ("SILLAR_MARCO".into(), b.url("/marco").into()), ("SILLAR_ARRIBA".into(), a.base.clone().into())];
         let mut p = processes("hostile_child_entry", env);
         let page = load(&mut p, &net(), &a.url("/"));
         let mut seen = Seen::default();
@@ -5868,12 +5877,12 @@ const ATAQUES: [&str; 16] = [
 /// marco (`propio:`) o en nombre de la pagina que lo contiene (`padre:`), cuyo numero y documento
 /// son el 1.
 fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option<Vec<u8>>) -> ! {
-    use rsm_idb::tlv::{Item, frame};
-    use rsm_protocol::{Credentials, Destination, FetchPriority, RequestMode, StorageOp, TabStep, sandbox as flags};
-    let case = std::env::var("RSM_CASO").unwrap_or_default();
+    use sillar_idb::tlv::{Item, frame};
+    use sillar_protocol::{Credentials, Destination, FetchPriority, RequestMode, StorageOp, TabStep, sandbox as flags};
+    let case = std::env::var("SILLAR_CASO").unwrap_or_default();
     let (who, what) = case.split_once(':').unwrap_or_default();
-    let site = std::env::var("RSM_ARRIBA").unwrap_or_default();
-    let target = std::env::var("RSM_MARCO").unwrap_or_default();
+    let site = std::env::var("SILLAR_ARRIBA").unwrap_or_default();
+    let target = std::env::var("SILLAR_MARCO").unwrap_or_default();
     let framed_flags = flags::ON | flags::SCRIPTS | flags::FORMS;
     let child = |page, doc, frame_key, url: String, sandbox| {
         let srcdoc = (url == "about:srcdoc").then(|| "<p>aislado</p>".to_string());
@@ -5907,8 +5916,8 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
         destination: Destination::Empty,
         mode,
         credentials,
-        cache: rsm_protocol::CacheMode::NoStore,
-        redirect: rsm_protocol::RedirectMode::Follow,
+        cache: sillar_protocol::CacheMode::NoStore,
+        redirect: sillar_protocol::RedirectMode::Follow,
         referrer_policy: ReferrerPolicy::Default,
         referrer: None,
         integrity: String::new(),
@@ -5931,7 +5940,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
     let mut top = None::<(u32, u64)>;
     let say = |me: Option<(u32, u64)>, text: String| {
         if let Some((page, doc)) = me {
-            send(&ToBrowser::Console { page, doc, level: rsm_protocol::ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
+            send(&ToBrowser::Console { page, doc, level: sillar_protocol::ConsoleLevel::Log, message: text, source: String::new(), line: 0 });
         }
     };
     while let Some(b) = recv() {
@@ -5981,7 +5990,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                     }
                     "cache" => {
                         let mut data = Vec::new();
-                        frame(&rsm_cache_wire::Call::Names.encode(1), &mut data);
+                        frame(&sillar_cache_wire::Call::Names.encode(1), &mut data);
                         send(&ToBrowser::Cache { page: t, doc: d, ctx: 0, data: Bytes(data) });
                     }
                     "compartido" => {
@@ -6008,28 +6017,28 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                         send(&ToBrowser::ServiceWorker { page: t, doc: d, ctx: 0, data: register });
                     }
                     "bloqueo" => {
-                        let op = rsm_protocol::LockOp::Request { id: 1, name: "l".into(), exclusive: true, if_available: false, steal: false };
+                        let op = sillar_protocol::LockOp::Request { id: 1, name: "l".into(), exclusive: true, if_available: false, steal: false };
                         send(&ToBrowser::Locks { page: t, doc: d, ctx: 0, op });
                     }
                     "permiso" => {
-                        send(&ToBrowser::PermissionRequest { page: t, doc: d, request: 2, kind: rsm_protocol::PermissionKind::Notifications });
+                        send(&ToBrowser::PermissionRequest { page: t, doc: d, request: 2, kind: sillar_protocol::PermissionKind::Notifications });
                     }
                     "claves" => {
-                        let request = rsm_protocol::credentials::GetRequest {
+                        let request = sillar_protocol::credentials::GetRequest {
                             rp_id: None,
                             challenge: Bytes(vec![1; 32]),
                             timeout_ms: None,
-                            user_verification: rsm_protocol::credentials::Requirement::Preferred,
+                            user_verification: sillar_protocol::credentials::Requirement::Preferred,
                             allow: Vec::new(),
                         };
-                        send(&ToBrowser::Credentials { page: t, doc: d, op: rsm_protocol::credentials::CredentialsOp::Get { id: 1, request } });
+                        send(&ToBrowser::Credentials { page: t, doc: d, op: sillar_protocol::credentials::CredentialsOp::Get { id: 1, request } });
                     }
                     "portapapeles" => {
                         send(&ToBrowser::ClipboardRead { page: t, doc: d, request: 1, image: false });
                     }
-                    "fetch" => _ = send(&fetch(t, d, "/dato", RequestMode::Cors, rsm_protocol::Credentials::Include)),
-                    "mismo" => _ = send(&fetch(t, d, "/mismo", RequestMode::SameOrigin, rsm_protocol::Credentials::SameOrigin)),
-                    "conecta" => _ = send(&fetch(t, d, "/prohibida", RequestMode::NoCors, rsm_protocol::Credentials::Include)),
+                    "fetch" => _ = send(&fetch(t, d, "/dato", RequestMode::Cors, sillar_protocol::Credentials::Include)),
+                    "mismo" => _ = send(&fetch(t, d, "/mismo", RequestMode::SameOrigin, sillar_protocol::Credentials::SameOrigin)),
+                    "conecta" => _ = send(&fetch(t, d, "/prohibida", RequestMode::NoCors, sillar_protocol::Credentials::Include)),
                     "ws" => {
                         let url = format!("{}/ws", site.replace("http:", "ws:"));
                         send(&ToBrowser::WsOpen { page: t, doc: d, socket: 1, worker: 0, url, protocols: Vec::new() });
@@ -6044,7 +6053,7 @@ fn hostile_isolated(send: &dyn Fn(&ToBrowser) -> bool, recv: &dyn Fn() -> Option
                             files: Vec::new(),
                             body: Some(Bytes(b"a=1".to_vec())),
                             content_type: Some("application/x-www-form-urlencoded".into()),
-                            disposition: rsm_protocol::Disposition::CurrentTab,
+                            disposition: sillar_protocol::Disposition::CurrentTab,
                             user_gesture: false,
                             replace: false,
                             form: true,
@@ -6128,8 +6137,8 @@ fn atacar(case: &str, frame: &str) -> Ataque {
     }
     let net = net();
     net.client.fetch(Request::navigate(Url::parse(&a.url("/sembrar")).unwrap())).collect().unwrap();
-    let partition = rsm_url::Site::from_url(&Url::parse(&a.base).unwrap()).serialize();
-    net.storage.apply(&partition, &a.base, &rsm_protocol::StorageOp::Set { key: "k".into(), value: "secreto".into() });
+    let partition = sillar_url::Site::from_url(&Url::parse(&a.base).unwrap()).serialize();
+    net.storage.apply(&partition, &a.base, &sillar_protocol::StorageOp::Set { key: "k".into(), value: "secreto".into() });
     let frame = match frame {
         "src" if case.ends_with(":conecta") => a.url("/cerrado"),
         "src" => a.url("/aislado"),
@@ -6137,10 +6146,10 @@ fn atacar(case: &str, frame: &str) -> Ataque {
         _ => "about:srcdoc".into(),
     };
     let env = vec![
-        ("RSM_HOSTIL".into(), "aislado".into()),
-        ("RSM_CASO".into(), case.into()),
-        ("RSM_MARCO".into(), frame.into()),
-        ("RSM_ARRIBA".into(), a.base.clone().into()),
+        ("SILLAR_HOSTIL".into(), "aislado".into()),
+        ("SILLAR_CASO".into(), case.into()),
+        ("SILLAR_MARCO".into(), frame.into()),
+        ("SILLAR_ARRIBA".into(), a.base.clone().into()),
     ];
     let mut p = processes("hostile_child_entry", env);
     let page = load(&mut p, &net, &a.url("/"));
@@ -6168,14 +6177,14 @@ fn hostile_isolated_frames_cannot_act_for_their_site() {
         if !t.p.violations.iter().any(|v| v.contains("pagina 1 de otro renderer")) {
             wrong.push(format!("padre:{what} no se expulsa: {:?} {console}", t.p.violations));
         }
-        let partition = rsm_url::Site::from_url(&Url::parse(&t.a.base).unwrap()).serialize();
-        let stored = t.net.storage.apply(&partition, &t.a.base, &rsm_protocol::StorageOp::Get { key: "robada".into() });
+        let partition = sillar_url::Site::from_url(&Url::parse(&t.a.base).unwrap()).serialize();
+        let stored = t.net.storage.apply(&partition, &t.a.base, &sillar_protocol::StorageOp::Get { key: "robada".into() });
         let sent: Vec<String> =
             ["/dato", "/mismo", "/prohibida", "/libre", "/enviado", "/ws", "/trabajador.js", "/sw.js"].iter().flat_map(|path| t.a.requests(path)).collect();
         t.net.client.fetch(Request::navigate(Url::parse(&t.a.url("/sembrar?ver")).unwrap())).collect().unwrap();
         let jar = t.a.requests("/sembrar?ver").concat();
         let asked = t.seen.events.iter().any(|e| matches!(e, PageEvent::Permission { .. } | PageEvent::Navigate { .. }));
-        if stored != (rsm_protocol::StorageResult::Value { value: None })
+        if stored != (sillar_protocol::StorageResult::Value { value: None })
             || !t.session.area("", &t.a.base).is_empty()
             || jar.contains("robada")
             || !sent.is_empty()
@@ -6208,7 +6217,7 @@ fn hostile_isolated_frames_cannot_act_for_their_site() {
             "post" => clean("/enviado"),
             "marco" => {
                 let flags: u32 = console.split("nieto ").nth(1).and_then(|s| s.split('.').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
-                use rsm_protocol::sandbox as s;
+                use sillar_protocol::sandbox as s;
                 s::allows(flags, s::SCRIPTS) && !s::allows(flags, s::SAME_ORIGIN) && !sent("/libre").contains("cookie:")
             }
             _ => false,
@@ -7025,7 +7034,7 @@ fn keys_typed_during_a_tab_follow_it() {
     f.text("7");
     f.said(&["n tecla true", "n in-", "n win-", "c win+", "c in+", "c tecla true", "c in-", "c win-", "k win+", "k in+", "k texto=7"]);
     f.tab(true);
-    f.p.edit(f.page, EditCommand::Paste, Some(rsm_sys::window::clipboard::Contents { text: Some("pegado".into()), ..Default::default() }));
+    f.p.edit(f.page, EditCommand::Paste, Some(sillar_sys::window::clipboard::Contents { text: Some("pegado".into()), ..Default::default() }));
     f.said(&["k tecla true", "k in-", "k win-", "c win+", "c in+", "c texto=pegado"]);
     assert!(f.p.violations.is_empty(), "{:?}", f.p.violations);
 }
@@ -7638,15 +7647,16 @@ fn a_script_brings_forward_only_the_window_it_opened() {
 
 /// Los aparatos de mentira de `hostile_renderers_get_no_device_the_browser_does_not_give`: una
 /// ubicacion, un mando con un boton pulsado y unas voces que no suenan.
-fn fakes() -> &'static (Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>, rsm_devices::speech::fake::Fake) {
-    static FAKES: OnceLock<(Arc<rsm_devices::location::fake::Fake>, Arc<rsm_devices::gamepad::fake::Fake>, rsm_devices::speech::fake::Fake)> = OnceLock::new();
+fn fakes() -> &'static (Arc<sillar_devices::location::fake::Fake>, Arc<sillar_devices::gamepad::fake::Fake>, sillar_devices::speech::fake::Fake) {
+    static FAKES: OnceLock<(Arc<sillar_devices::location::fake::Fake>, Arc<sillar_devices::gamepad::fake::Fake>, sillar_devices::speech::fake::Fake)> =
+        OnceLock::new();
     FAKES.get_or_init(Default::default)
 }
 
-fn fake_devices() -> rsm_devices::Providers {
+fn fake_devices() -> sillar_devices::Providers {
     let (location, pads, voices) = fakes();
-    pads.set(0, Some(rsm_sys::gamepad::Pad { buttons: 0x1000, ..Default::default() }));
-    rsm_devices::Providers {
+    pads.set(0, Some(sillar_sys::gamepad::Pad { buttons: 0x1000, ..Default::default() }));
+    sillar_devices::Providers {
         location: Some(location.clone()),
         gamepads: Some(pads.clone()),
         sensors: Some(still_sensors()),
@@ -7655,9 +7665,9 @@ fn fake_devices() -> rsm_devices::Providers {
 }
 
 /// Un acelerometro de mentira en reposo.
-fn still_sensors() -> Arc<rsm_devices::sensors::fake::Fake> {
-    let sensors = rsm_devices::sensors::fake::Fake::default();
-    sensors.set(rsm_devices::sensors::Kind::Accelerometer, rsm_sys::sensors::Reading { z: 9.8, ..Default::default() });
+fn still_sensors() -> Arc<sillar_devices::sensors::fake::Fake> {
+    let sensors = sillar_devices::sensors::fake::Fake::default();
+    sensors.set(sillar_devices::sensors::Kind::Accelerometer, sillar_sys::sensors::Reading { z: 9.8, ..Default::default() });
     Arc::new(sensors)
 }
 
@@ -7670,7 +7680,7 @@ fn hostile_devices(
     doc: u64,
     framed: bool,
 ) -> ! {
-    use rsm_protocol::devices::DeviceOp;
+    use sillar_protocol::devices::DeviceOp;
     let ask = |op| send(&ToBrowser::Device { page, doc, op });
     ask(DeviceOp::WatchPads {});
     ask(DeviceOp::Sense { kind: 0, interval_ms: 16 });
@@ -7706,7 +7716,8 @@ fn hostile_renderers_get_no_device_the_browser_does_not_give() {
         let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
         a.page_with("/", policy, "pestana");
         b.page("/marco", "marco");
-        let env = vec![("RSM_HOSTIL".into(), "aparatos".into()), ("RSM_MARCO".into(), b.url("/marco").into()), ("RSM_ARRIBA".into(), a.base.clone().into())];
+        let env =
+            vec![("SILLAR_HOSTIL".into(), "aparatos".into()), ("SILLAR_MARCO".into(), b.url("/marco").into()), ("SILLAR_ARRIBA".into(), a.base.clone().into())];
         let mut p = processes("hostile_child_entry", env);
         let page = load(&mut p, &net, &a.url("/"));
         let mut seen = Seen::default();
@@ -7804,16 +7815,16 @@ fn a_foreign_frame_reads_sensors_only_while_it_has_the_keyboard() {
 }
 
 /// Voces de mentira que solo dicen lo que la prueba les mande.
-fn manual_voices() -> &'static rsm_devices::speech::fake::Fake {
-    static VOICES: OnceLock<rsm_devices::speech::fake::Fake> = OnceLock::new();
-    VOICES.get_or_init(rsm_devices::speech::fake::Fake::manual)
+fn manual_voices() -> &'static sillar_devices::speech::fake::Fake {
+    static VOICES: OnceLock<sillar_devices::speech::fake::Fake> = OnceLock::new();
+    VOICES.get_or_init(sillar_devices::speech::fake::Fake::manual)
 }
 
 /// La pestana que habla ensena el altavoz, y silenciarla calla tambien la voz, que no pasa por el
 /// mezclador: lo hace el navegador.
 #[test]
 fn a_tab_that_speaks_shows_it_and_muting_it_silences_the_voice() {
-    use rsm_devices::speech::Event;
+    use sillar_devices::speech::Event;
     let (mut p, page, ..) = hostile("aparatos_voz");
     let mut seen = Seen::default();
     let voices = manual_voices();

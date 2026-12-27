@@ -2,13 +2,13 @@
 //! los dialogos y los popovers `auto` ([`crate::closewatch`]).
 
 use crate::closewatch::{self, Watch};
-use rsm_js::{CallInfo, HostResult, Runtime, Value};
-use rsm_webapi_core::bind::{Cls, Reg, dict_get};
-use rsm_webapi_core::cx::{Cx, Res};
-use rsm_webapi_core::eventloop;
-use rsm_webapi_core::events;
-use rsm_webapi_core::exc::dom_err;
-use rsm_webapi_core::obj::ObjData;
+use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::bind::{Cls, Reg, dict_get};
+use sillar_webapi_core::cx::{Cx, Res};
+use sillar_webapi_core::eventloop;
+use sillar_webapi_core::events;
+use sillar_webapi_core::exc::dom_err;
+use sillar_webapi_core::obj::ObjData;
 use std::rc::Rc;
 
 /// Lo que guarda el objeto: esta activo mientras la pila tenga su numero.
@@ -18,7 +18,7 @@ const PREFIX: &str = "Failed to construct 'CloseWatcher': ";
 
 /// Un documento que ya no esta activo no crea watchers ni cierra los que tuviera.
 fn gone(cx: &Cx) -> bool {
-    cx.dead.get() || rsm_webapi_core::blank::is_retired(cx)
+    cx.dead.get() || sillar_webapi_core::blank::is_retired(cx)
 }
 
 fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {

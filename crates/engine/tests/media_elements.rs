@@ -5,8 +5,8 @@
 
 mod common;
 use common::*;
-use rsm_engine::host::{InputEvent, Key, Modifiers, RequestMode};
-use rsm_media::element::Command;
+use sillar_engine::host::{InputEvent, Key, Modifiers, RequestMode};
+use sillar_media::element::Command;
 
 const PAGE: &str = "https://example.test/dir/";
 
@@ -247,8 +247,8 @@ fn video_frame_callbacks_follow_the_frames() {
 /// de medios.
 fn decoded_picture(t: &mut Test) {
     use common::player::Mem;
-    use rsm_engine::MediaUpdate;
-    use rsm_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
+    use sillar_engine::MediaUpdate;
+    use sillar_media::shared::{CONTROL_LEN, Control, FrameLayout, FrameWriter, LocalBytes};
     use std::sync::Arc;
     let layout = FrameLayout::new(4, 2).unwrap();
     let memory = Arc::new(LocalBytes::new(layout.total_len()));
@@ -320,7 +320,7 @@ fn printing_leaves_the_screen_untouched() {
     let shot = |t: &mut Test| common::raster(&t.paint(), 800, 600);
     let seen = |t: &mut Test| t.js("[scrollY, sizes, queries, seen, getComputedStyle(a).marginLeft, w.offsetWidth, v.currentTime].join()");
     let (pixels, state) = (shot(&mut t), seen(&mut t));
-    let setup = rsm_engine::PrintSetup { paper: rsm_engine::PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 2.0, backgrounds: true };
+    let setup = sillar_engine::PrintSetup { paper: sillar_engine::PageBox { width: 200.0, height: 300.0, margin: [10.0; 4] }, scale: 2.0, backgrounds: true };
     let pages = t.page.print(&mut t.host, &setup, &mut || false).expect("se pagina");
     assert!(pages.len() > 3, "{}", pages.len());
     assert_eq!(seen(&mut t), state);
@@ -417,7 +417,7 @@ fn the_captions_menu_works_from_the_keyboard() {
         t.input(InputEvent::KeyUp { key, vk, mods: Modifiers::default() });
         t.tick(10);
     };
-    let marked = |t: &mut Test| has_fill(&t.paint(), rsm_gfx::Color::rgba(88, 88, 88, 245));
+    let marked = |t: &mut Test| has_fill(&t.paint(), sillar_gfx::Color::rgba(88, 88, 88, 245));
     let modes = |t: &mut Test| t.js("[...v.textTracks].map(k => k.mode).join()");
     let c = u16::from(b'C');
     // Las pistas llegan a los controles en la vuelta siguiente; antes, C no hace nada.
@@ -519,8 +519,8 @@ fn cue_timestamps_drive_past_and_future() {
     );
     let inks = |t: &mut Test| -> (bool, bool) {
         let list = t.paint();
-        let has = |c| list.items.iter().any(|i| matches!(i, rsm_gfx::Item::Glyphs { color, .. } if *color == c));
-        (has(rsm_gfx::Color::rgb(1, 2, 3)), has(rsm_gfx::Color::rgb(4, 5, 6)))
+        let has = |c| list.items.iter().any(|i| matches!(i, sillar_gfx::Item::Glyphs { color, .. } if *color == c));
+        (has(sillar_gfx::Color::rgb(1, 2, 3)), has(sillar_gfx::Color::rgb(4, 5, 6)))
     };
     let at = |t: &mut Test, seconds: &str, want: (bool, bool)| {
         t.js(&format!("v.currentTime = {seconds}"));
@@ -649,8 +649,8 @@ fn leaving_the_document_closes_the_media_only_the_browser_held() {
 /// iba, y un recurso de otro origen sin CORS lo dice en la consola.
 #[test]
 fn a_captured_element_sounds_through_its_context() {
-    use rsm_engine::MediaUpdate;
-    use rsm_media::shared::{CONTROL_LEN, Control, LocalBytes, RingReader, RingWriter, ring_len};
+    use sillar_engine::MediaUpdate;
+    use sillar_media::shared::{CONTROL_LEN, Control, LocalBytes, RingReader, RingWriter, ring_len};
     use std::sync::Arc;
     let mut t = page("<video src=v.mp4></video>");
     for _ in 0..600 {

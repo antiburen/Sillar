@@ -1,20 +1,20 @@
 //! La ventana de un marco es el mismo objeto mientras dure su contexto de navegacion, aunque
-//! cambie de documento (ver `rsm_js::Runtime::create_realm_in`). Aqui se decide cuando pasa a un
+//! cambie de documento (ver `sillar_js::Runtime::create_realm_in`). Aqui se decide cuando pasa a un
 //! documento nuevo del agente y cuando deja de ser suya porque lo que muestra es de otro origen.
 //!
-//! Quien la guarda es quien contiene el marco (`rsm_webapi_core::blank::context`), que la olvida
+//! Quien la guarda es quien contiene el marco (`sillar_webapi_core::blank::context`), que la olvida
 //! al quitarse el elemento; si no esta en el agente, el registro de este. La de una ventana la
 //! guardan quien la abrio y las que ella abrio, entre los objetos de otras ventanas.
 
 use crate::frames::{canonical, make_view, remember};
-use rsm_dom::NodeId;
-use rsm_js::{RealmId, Runtime, Value};
-use rsm_url::Origin;
-use rsm_webapi_core::agent::{self, Registry};
-use rsm_webapi_core::blank;
-use rsm_webapi_core::cx::Cx;
-use rsm_webapi_core::frames::frame_key;
-use rsm_webapi_host::host::{FrameLink, FrameSel, NamedBase, WindowRef};
+use sillar_dom::NodeId;
+use sillar_js::{RealmId, Runtime, Value};
+use sillar_url::Origin;
+use sillar_webapi_core::agent::{self, Registry};
+use sillar_webapi_core::blank;
+use sillar_webapi_core::cx::Cx;
+use sillar_webapi_core::frames::frame_key;
+use sillar_webapi_host::host::{FrameLink, FrameSel, NamedBase, WindowRef};
 
 /// Un realm para el documento de `origin` que va a entrar en `registry` como el de la pagina
 /// `page` (la del marco `link`, si es de uno), en la ventana que aqui ya se tiene de ella, si se

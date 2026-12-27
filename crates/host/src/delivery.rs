@@ -16,13 +16,13 @@
 //!
 //! [`broker::send`]: crate::host::broker::send
 
-pub(crate) use rsm_host_base::send::{checked, post};
+pub(crate) use sillar_host_base::send::{checked, post};
 
 use crate::coord::Client;
 use crate::host::{PageEvent, Processes, storage_out};
-use rsm_host_base::send::is_control;
-use rsm_protocol::{DocumentId, PageId, ToRenderer, limits};
-use rsm_sys::ipc::{AsyncChannel, IpcError};
+use sillar_host_base::send::is_control;
+use sillar_protocol::{DocumentId, PageId, ToRenderer, limits};
+use sillar_sys::ipc::{AsyncChannel, IpcError};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -641,8 +641,8 @@ fn pump(ordered: &mut Ordered, storage: &mut storage_out::StorageOut, chan: &Asy
 mod tests {
     use super::*;
     use crate::host::broker;
-    use rsm_protocol::{Bytes, ColorScheme, InputEvent, NetErrorCode};
-    use rsm_sys::ipc::{Channel, Limits, Patience};
+    use sillar_protocol::{Bytes, ColorScheme, InputEvent, NetErrorCode};
+    use sillar_sys::ipc::{Channel, Limits, Patience};
     use std::time::{Duration, Instant};
 
     /// Un canal con los topes del navegador y su otro extremo, que no lee.
@@ -713,7 +713,7 @@ mod tests {
         }
         assert!(a.queued_bytes() < BULK_CEILING + (2 << 20), "{}", a.queued_bytes());
         let mut out = storage_out::StorageOut::default();
-        out.push_idb(rsm_idb::Client { host: 1, page: 1, doc: 1, ctx: 0 }, vec![7; 10]);
+        out.push_idb(sillar_idb::Client { host: 1, page: 1, doc: 1, ctx: 0 }, vec![7; 10]);
         out.pump(&a);
         assert!(out.is_empty(), "el almacen no tiene sitio");
     }
@@ -785,7 +785,7 @@ mod tests {
         let message = ToRenderer::FrameMessage {
             page: 1,
             doc: 1,
-            source: rsm_protocol::WindowRef::Top {},
+            source: sillar_protocol::WindowRef::Top {},
             origin: "https://a.example".into(),
             data: Bytes(vec![5; 10]),
             ports: Vec::new(),
@@ -808,7 +808,7 @@ mod tests {
         fill(&a);
         let mut o = Ordered::default();
         let input = |event| ToRenderer::Input { page: 1, doc: 1, event };
-        let long = input(InputEvent::Text { text: "a".repeat(rsm_protocol::limits::MAX_INPUT_TEXT) });
+        let long = input(InputEvent::Text { text: "a".repeat(sillar_protocol::limits::MAX_INPUT_TEXT) });
         let enter = input(InputEvent::ImeEnd {});
         assert!(deliver(&mut o, &a, &long));
         assert!(deliver(&mut o, &a, &enter));
@@ -855,7 +855,7 @@ mod tests {
         for _ in 0..8 {
             assert!(deliver(&mut o, &a, &part(1, 1 << 20)));
         }
-        s.push_idb(rsm_idb::Client { host: 1, page: 1, doc: 1, ctx: 0 }, vec![7; 32 << 20]);
+        s.push_idb(sillar_idb::Client { host: 1, page: 1, doc: 1, ctx: 0 }, vec![7; 32 << 20]);
         let got = read(b, 16, || super::pump(&mut o, &mut s, &a));
         let storage_first = got[..8].iter().filter(|m| matches!(m, ToRenderer::Idb { .. })).count();
         assert!(storage_first >= 2, "el almacen espero a toda la cola: {storage_first}");

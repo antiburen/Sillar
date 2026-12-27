@@ -1,4 +1,4 @@
-//! Utilidades de texto de la edicion (recortes y espacios de HTML). `rsm-engine` las reexporta en
+//! Utilidades de texto de la edicion (recortes y espacios de HTML). `sillar-engine` las reexporta en
 //! su `util`.
 
 /// Recorta a `max` bytes sin partir un caracter.

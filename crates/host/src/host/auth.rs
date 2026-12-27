@@ -6,9 +6,9 @@ use crate::frames::{Frame, FrameEv};
 use crate::host::{HostMsg, PageEvent, Processes};
 use crate::network::broker;
 use crate::service_workers::Asker;
-use rsm_net::{CredentialsMode, Login, Request, ResponseHead};
-use rsm_protocol::{self as p, FrameId, PageId, RequestId, ToRenderer};
-use rsm_url::{Origin, Url};
+use sillar_net::{CredentialsMode, Login, Request, ResponseHead};
+use sillar_protocol::{self as p, FrameId, PageId, RequestId, ToRenderer};
+use sillar_url::{Origin, Url};
 use std::sync::{Arc, Mutex};
 
 /// Cuerpo de un 401 que se guarda mientras se pregunta.
@@ -27,7 +27,7 @@ impl Ask {
     /// El `realm` que hay que preguntar por `head`. Solo lo que contesta un servidor.
     fn realm(&self, head: &ResponseHead) -> Option<String> {
         let asks = head.status == 401 && head.remote_addr.is_some() && head.url.origin().same_origin(&self.top);
-        asks.then(|| rsm_net::basic_realm(&head.headers)).flatten()
+        asks.then(|| sillar_net::basic_realm(&head.headers)).flatten()
     }
 
     pub(crate) fn hold(&self, head: &ResponseHead) -> Option<Box<Waiting>> {
@@ -87,7 +87,7 @@ impl Held {
     pub(crate) fn new(request: &Request, asker: Asker, csp: Option<Arc<Mutex<Option<String>>>>, paced: bool) -> Option<Box<Held>> {
         let top = request.top_level_origin.clone()?;
         // Un cuerpo grande, que se suelta segun sale, no se retiene por si hay que repetirlo.
-        let small = matches!(request.body, rsm_net::Body::Empty | rsm_net::Body::Bytes(_));
+        let small = matches!(request.body, sillar_net::Body::Empty | sillar_net::Body::Bytes(_));
         let asks = small && request.credentials != CredentialsMode::Omit && !request.headers.contains("authorization") && request.login.is_none();
         let ask = Ask { top, answered: false };
         asks.then(|| Box::new(Held { request: request.clone(), asker, csp, paced, ask, waiting: None }))
@@ -117,7 +117,7 @@ pub(crate) fn take_login(request: &mut Request, origin: &Origin) {
     if !url.has_credentials() || !origin.same_origin(&url.origin()) {
         return;
     }
-    let decode = rsm_url::percent::percent_decode_str;
+    let decode = sillar_url::percent::percent_decode_str;
     request.login = Some(Login { user: decode(url.username()), password: decode(url.password()) });
     url.set_username("");
     url.set_password("");
@@ -198,7 +198,7 @@ impl Processes {
         let Some(f) = self.pages.get_mut(&page).and_then(|p| p.fetches.get_mut(&request)) else { return };
         (f.id, f.cancel, f.pace) = (id, fetch.canceller(), pace.clone());
         let (gone, inbox) = (f.gone.clone(), self.inbox.clone());
-        let spawned = std::thread::Builder::new().name("rsm-fetch".into()).stack_size(256 << 10).spawn(move || {
+        let spawned = std::thread::Builder::new().name("sillar-fetch".into()).stack_size(256 << 10).spawn(move || {
             let _thread = thread;
             let outcome = broker::pump_parking(fetch, chan, (page, request), csp, None, None, &gone, pace, None, Some(ask), false);
             inbox.push(HostMsg::FetchDone { page, request, id, outcome });

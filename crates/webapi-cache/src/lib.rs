@@ -1,13 +1,13 @@
 //! Cache Storage para scripts: la API en JavaScript (`cache.js`) y su enlace con el motor del
-//! navegador (`rsm-cache`) por mensajes en el formato de `rsm-cache-wire`.
+//! navegador (`sillar-cache`) por mensajes en el formato de `sillar-cache-wire`.
 //!
-//! Interno de rsm-webapi: el nucleo lo llama por sus enganches (`areas`) y la fachada lo registra.
+//! Interno de sillar-webapi: el nucleo lo llama por sus enganches (`areas`) y la fachada lo registra.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
 // Modulos del nucleo con sus rutas de siempre (`crate::cx`...).
-use rsm_webapi_core::{areas, bind, blank, cx, eventloop, events, exc, fetchobj, limits, page};
-use rsm_webapi_host::host;
+use sillar_webapi_core::{areas, bind, blank, cx, eventloop, events, exc, fetchobj, limits, page};
+use sillar_webapi_host::host;
 
 mod cache;
 

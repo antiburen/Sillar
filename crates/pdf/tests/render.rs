@@ -7,7 +7,7 @@ mod common;
 use common::PdfWriter;
 use common::fonts;
 use common::raster::{Pixels, raster, render_page, system_fonts};
-use rsm_pdf::{Document, Error, FontSource, Limits, NoFonts};
+use sillar_pdf::{Document, Error, FontSource, Limits, NoFonts};
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
