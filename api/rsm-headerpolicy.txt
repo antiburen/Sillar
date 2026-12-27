@@ -1,0 +1,14 @@
+# Interfaz publica de rsm-headerpolicy (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+csp: fn add_meta_policy(stored: &mut Vec<String>, policy: &str)
+csp: fn allowed(lists: &[Vec<String>], url: &Url, own: &Url) -> bool
+csp: fn document_headers<'a>(headers: impl Iterator<Item = &'a str>) -> Vec<String>
+csp: fn inheritable(headers: &[String], meta: &[String]) -> Vec<String>
+csp: fn inherited_headers(csp: &[String]) -> Vec<(String, String)>
+csp: fn lists(headers: &[String], dest: Destination, from_renderer: Vec<Vec<String>>) -> Vec<Vec<String>>
+csp: fn renderer_headers<N: AsRef<str>, V: AsRef<str>>(all: impl Iterator<Item = (N, V)>) -> Vec<(String, String)>
+csp: fn socket_allowed(lists: &[Vec<String>], url: &str, own: &Url) -> bool
+embed: fn embedding_allowed(headers: &[(&str, &str)], url: &Url, ancestors: &[Origin]) -> Result<(), &'static str>
+embed: fn frame_src_allowed(policies: &[String], own: &Url, target: &Url) -> bool
+embed: fn object_src_allowed(policies: &[String], own: &Url, target: &Url) -> bool
+mod csp
+mod embed

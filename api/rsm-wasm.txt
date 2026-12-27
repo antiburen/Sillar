@@ -11,11 +11,17 @@ ErrorKind::Malformed
 ImportDesc:: fn kind(&self) -> ExternKind
 Marks:: fn reached(&self, n: Node) -> bool
 Marks:: fn take_fresh(&mut self) -> Vec<Node>
+MemoryBudget:: fn can_charge(&self, n: u64) -> bool
 MemoryBudget:: fn cap(&self) -> u64
+MemoryBudget:: fn cover_peak(&self, old: u64)
 MemoryBudget:: fn new(cap: u64) -> MemoryBudget
 MemoryBudget:: fn release(&self, n: u64)
+MemoryBudget:: fn release_outside(&self, n: u64)
 MemoryBudget:: fn set_cap(&self, cap: u64)
+MemoryBudget:: fn set_grantor(&self, who: Box<dyn MemoryGrantor>, free: u64, step: u64)
+MemoryBudget:: fn settle(&self)
 MemoryBudget:: fn try_charge(&self, n: u64) -> bool
+MemoryBudget:: fn try_charge_outside(&self, n: u64) -> bool
 MemoryBudget:: fn used(&self) -> u64
 Module:: fn custom_bytes(&self, c: &CustomSection) -> &[u8]
 Module:: fn data_bytes(&self, d: &DataSegment) -> &[u8]
@@ -59,7 +65,7 @@ Store:: fn mark_run(&self, m: &mut Marks)
 Store:: fn mark_start(&self) -> Marks
 Store:: fn memory(&self, m: u32) -> Option<&[u8]>
 Store:: fn memory_can_grow(&self, m: u32, delta: u64) -> bool
-Store:: fn memory_data_mut(&mut self, m: u32) -> Option<&mut Vec<u8>>
+Store:: fn memory_data_mut(&mut self, m: u32) -> Option<&mut LinearBytes>
 Store:: fn memory_grow(&mut self, m: u32, delta: u64) -> Option<u64>
 Store:: fn memory_info(&self, m: u32) -> Option<(u64, Option<u64>, bool)>
 Store:: fn memory_len(&self, m: u32) -> Option<u64>
@@ -90,6 +96,10 @@ ValType:: const FUNCREF: ValType = ValType::Ref(RefType::FUNCREF)
 ValType:: fn defaultable(self) -> bool
 ValType:: fn is_num(self) -> bool
 ValType:: fn is_ref(self) -> bool
+budget: MemoryGrantor: fn lower(&self, total: u64) -> bool
+budget: MemoryGrantor: fn raise(&self, total: u64) -> bool
+budget: struct MemoryBudget
+budget: trait MemoryGrantor: Send + Sync
 enum ErrorKind
 fn decode(bytes: &[u8]) -> Result<Module, Error>
 fn validate(bytes: &[u8]) -> Result<(), Error>
@@ -115,6 +125,7 @@ impl Store
 impl SubType
 impl Trap
 impl ValType
+impl fmt::Debug for MemoryBudget
 impl fmt::Display for Error
 impl fmt::Display for Trap
 impl rsm_shmem::Budget for MemoryBudget
@@ -285,8 +296,10 @@ store: TrapKind::NullI31
 store: TrapKind::NullReference
 store: TrapKind::NullStruct
 store: TrapKind::OutOfMemory
+store: TrapKind::RemByZero
 store: TrapKind::StackExhausted
 store: TrapKind::TableOutOfBounds
+store: TrapKind::TruncOverflow
 store: TrapKind::UnalignedAtomic
 store: TrapKind::UndefinedElement
 store: TrapKind::UninitializedElement
@@ -311,7 +324,6 @@ store: enum TrapKind
 store: enum Val
 store: fn compile(bytes: &[u8]) -> Result<Arc<CompiledModule>, Error>
 store: struct CompiledModule
-store: struct MemoryBudget
 store: struct Store
 store: struct Trap
 store: trait Host
@@ -395,8 +407,9 @@ types: struct SubType
 types: struct TableType
 types: struct TagType
 types: trait TypeContext
+use budget::{MemoryBudget, MemoryGrantor}
 use gc::{MAX_GC_HEAP_BYTES, RefKind, i31_ref}
 use module::Module
 use reach::{Marks, Node}
-use rsm_shmem::SharedMemory
-use store::{ CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, MemoryBudget, Store, Trap, TrapKind, Val, compile }
+use rsm_shmem::{Budget, LinearBytes, SharedMemory}
+use store::{CompiledModule, Extern, Host, InstantiateError, MAX_ACTIVATIONS, MAX_FRAMES, MAX_STACK_SLOTS, Store, Trap, TrapKind, Val, compile}

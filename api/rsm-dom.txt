@@ -1,6 +1,7 @@
 # Interfaz publica de rsm-dom (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Atom:: const OVERFLOW: Self = Self(u32::MAX, PhantomData)
 Atom:: fn as_str(self) -> Rc<str>
+Atom:: fn name_hash(self) -> u32
 Atom:: fn new(name: &str) -> Self
 Attribute.name: Atom
 Attribute.namespace: Option<Atom>
@@ -9,6 +10,7 @@ Attribute.value: Box<str>
 Attribute:: fn new(name: impl Into<Atom>, value: &str) -> Self
 Document.design_mode: bool
 Document.quirks_mode: QuirksMode
+Document:: fn add_state(&mut self, id: NodeId, name: &str)
 Document:: fn adopted_sheets(&self, root: NodeId) -> &[std::rc::Rc<dyn std::any::Any>]
 Document:: fn adopted_version(&self) -> u64
 Document:: fn ancestors(&self, id: NodeId) -> Ancestors<'_>
@@ -25,6 +27,7 @@ Document:: fn child_at(&self, parent: NodeId, elements_only: bool, index: u32, c
 Document:: fn child_count(&self, parent: NodeId, elements_only: bool) -> u32
 Document:: fn children(&self, id: NodeId) -> Children<'_>
 Document:: fn children_changed_since(&self, node: NodeId, since: u64) -> bool
+Document:: fn clear_states(&mut self, id: NodeId)
 Document:: fn containing_shadow_root(&self, n: NodeId) -> Option<NodeId>
 Document:: fn create(&mut self, data: NodeData) -> NodeId
 Document:: fn create_element(&mut self, name: &str) -> NodeId
@@ -41,21 +44,27 @@ Document:: fn element_attr_mut(&mut self, id: NodeId, name: &str) -> Option<&mut
 Document:: fn element_by_id(&self, id: &str) -> Option<NodeId>
 Document:: fn element_by_id_in(&self, scope: NodeId, id: &str) -> Option<NodeId>
 Document:: fn element_mut(&mut self, id: NodeId) -> Option<&mut Element>
+Document:: fn flat_chain(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_
 Document:: fn flat_children(&self, n: NodeId) -> FlatChildren<'_>
 Document:: fn flat_descendants(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_
 Document:: fn flat_first_child(&self, n: NodeId) -> Option<NodeId>
 Document:: fn flat_next_sibling(&self, n: NodeId) -> Option<NodeId>
 Document:: fn flat_parent(&self, n: NodeId) -> Option<NodeId>
+Document:: fn form_associated_elements(&self) -> Vec<NodeId>
 Document:: fn free_subtree(&mut self, id: NodeId)
 Document:: fn get(&self, id: NodeId) -> Option<&Node>
 Document:: fn has_outside_form_owners(&self) -> bool
 Document:: fn has_shadow_trees(&self) -> bool
+Document:: fn has_state(&self, id: NodeId, name: &str) -> bool
 Document:: fn holds(&self, a: NodeId, n: NodeId) -> bool
+Document:: fn index_of(&self, id: NodeId) -> u32
 Document:: fn insert_before(&mut self, parent: NodeId, child: NodeId, reference: Option<NodeId>) -> Result<(), DomError>
 Document:: fn is_alone(&self, n: NodeId) -> bool
 Document:: fn is_connected(&self, id: NodeId) -> bool
 Document:: fn is_defined(&self, id: NodeId) -> bool
 Document:: fn is_empty(&self) -> bool
+Document:: fn is_form_associated(&self, id: NodeId) -> bool
+Document:: fn is_inert(&self, n: NodeId, modal: Option<NodeId>) -> bool
 Document:: fn is_shadow_root(&self, n: NodeId) -> bool
 Document:: fn len(&self) -> usize
 Document:: fn manual_assignment(&self, slot: NodeId) -> &[NodeId]
@@ -69,14 +78,20 @@ Document:: fn note_state_change(&self)
 Document:: fn note_walk(&self, nodes: u64)
 Document:: fn parser_form_owner(&self, control: NodeId) -> Option<NodeId>
 Document:: fn remove_attr(&mut self, id: NodeId, name: &str)
+Document:: fn remove_state(&mut self, id: NodeId, name: &str)
 Document:: fn root(&self) -> NodeId
 Document:: fn root_of(&self, n: NodeId) -> NodeId
 Document:: fn set_adopted_sheets(&mut self, root: NodeId, sheets: Vec<std::rc::Rc<dyn std::any::Any>>)
 Document:: fn set_attr(&mut self, id: NodeId, name: &str, value: &str)
 Document:: fn set_custom_state(&mut self, id: NodeId, state: CustomState)
+Document:: fn set_form_associated(&mut self, id: NodeId, on: bool)
 Document:: fn set_manual_assignment(&mut self, slot: NodeId, nodes: Vec<NodeId>)
 Document:: fn set_parser_form_owner(&mut self, control: NodeId, form: Option<NodeId>)
+Document:: fn set_svg_zoom(&mut self, id: NodeId, zoom: [f32; 3])
+Document:: fn set_view_transition(&mut self, active: bool)
+Document:: fn set_view_transition_type(&mut self, name: &str, on: bool) -> bool
 Document:: fn shadow_host(&self, root: NodeId) -> Option<NodeId>
+Document:: fn shadow_hosts_of(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_
 Document:: fn shadow_including_inclusive_descendants(&self, n: NodeId) -> impl Iterator<Item = NodeId> + '_
 Document:: fn shadow_including_parent(&self, n: NodeId) -> Option<NodeId>
 Document:: fn shadow_including_root(&self, n: NodeId) -> NodeId
@@ -89,12 +104,14 @@ Document:: fn slot_attribute_changed(&mut self, el: NodeId)
 Document:: fn slot_count(&self) -> usize
 Document:: fn state_stamp(&self) -> u64
 Document:: fn subtree_changed_since(&self, node: NodeId, since: u64) -> bool
+Document:: fn svg_zoom(&self, id: NodeId) -> [f32; 3]
 Document:: fn take_dropped_names(&self) -> Vec<String>
 Document:: fn take_flat_changes(&self) -> Vec<NodeId>
 Document:: fn take_named(&self) -> Vec<String>
 Document:: fn take_slot_changes(&mut self) -> Vec<NodeId>
 Document:: fn text_content(&self, id: NodeId) -> String
 Document:: fn version(&self) -> u64
+Document:: fn view_transition_types(&self) -> Option<&[Box<str>]>
 Document:: fn walked(&self) -> u64
 Document:: fn watch_names(&mut self, signal: Rc<Cell<bool>>)
 Document:: fn window_named_in(&self, scope: NodeId, name: &str, frames: bool) -> Option<NodeId>
@@ -132,6 +149,7 @@ NodeData::Element(Element)
 NodeData::ProcessingInstruction { target: Box<str>, data: Box<str> }
 NodeData::Text(String)
 NodeId:: fn index(self) -> usize
+Priority:: fn hint(value: Option<&str>) -> Option<Priority>
 QuirksMode::LimitedQuirks
 QuirksMode::NoQuirks
 QuirksMode::Quirks
@@ -176,10 +194,15 @@ impl Node
 impl NodeId
 impl PartialEq<&str> for Atom
 impl PartialEq<str> for Atom
+impl Priority
 impl ShadowRoot
 impl fmt::Debug for Atom
 impl fmt::Display for Atom
 impl<'a> Iterator for DescendantElements<'a>
+priority: Priority::Auto
+priority: Priority::High
+priority: Priority::Low
+priority: enum Priority
 shadow: FlatChildren::Dom(Children<'a>)
 shadow: FlatChildren::Slot(std::slice::Iter<'a, NodeId>)
 shadow: ShadowMode::Closed
@@ -214,6 +237,7 @@ use classes::class_bit
 use custom::{CustomState, is_valid_custom_element_name}
 use hash::{FastHasher, FastMap}
 use ids::{MAX_INDEXED_IDS, document_names, window_names}
+use priority::Priority
 use shadow::{FlatChildren, ShadowMode, ShadowRoot, can_host_shadow}
 use stamps::{ChildCursor, DEP_CLASS, DEP_HREF, DEP_NAME, DEP_OWNER}
 use tree::{Ancestors, Children, DescendantElements, Descendants}

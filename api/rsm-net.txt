@@ -32,14 +32,21 @@ Client:: fn cookies(&self) -> &CookieJar
 Client:: fn fetch(&self, request: Request) -> Fetch
 Client:: fn fetch_for(&self, group: u64, request: Request) -> Fetch
 Client:: fn flush(&self) -> Result<(), NetError>
+Client:: fn follow_supplied(&self, request: Request, status: u16, location: &str) -> Result<Box<Request>, NetError>
+Client:: fn forget_logins(&self)
+Client:: fn has_login(&self, url: &rsm_url::Url, realm: &str) -> bool
 Client:: fn hold_cookies(&self)
 Client:: fn hsts(&self) -> &HstsStore
+Client:: fn is_same(&self, other: &Client) -> bool
 Client:: fn loads_as_is(&self, url: &rsm_url::Url) -> bool
 Client:: fn new(config: Config) -> Result<Client, NetError>
+Client:: fn on_data_clear(&self, wake: impl Fn() -> bool + Send + Sync + 'static)
 Client:: fn preconnect(&self, request: Request, dns_only: bool) -> Preconnect
 Client:: fn release_cookies(&self)
+Client:: fn remember_login(&self, url: &rsm_url::Url, realm: &str, user: &str, password: &str) -> bool
 Client:: fn retry_pending(&self)
 Client:: fn revoke_http(&self, host: &str)
+Client:: fn take_data_clears(&self) -> DataClears
 Client:: fn visible_headers(&self, request: &Request) -> Vec<(String, String)>
 Client:: fn websocket(&self, req: WsRequest) -> WebSocket
 Coep:: fn isolates(self) -> bool
@@ -92,7 +99,7 @@ Entry:: fn error(&mut self, e: impl std::fmt::Display)
 Entry:: fn finish(self)
 Entry:: fn request(&mut self, headers: &Headers, body_len: usize)
 Entry:: fn response(&mut self, head: &ResponseHead)
-Feature:: const ALL: [Feature; COUNT] = [Feature::CrossOriginIsolated, Feature::Fullscreen, Feature::PictureInPicture, Feature::ClipboardRead, Feature::ClipboardWrite, Feature::PublicKeyCredentialsCreate, Feature::PublicKeyCredentialsGet, Feature::Camera, Feature::Microphone, Feature::Geolocation, Feature::Gamepad, Feature::Accelerometer, Feature::Gyroscope, Feature::Magnetometer]
+Feature:: const ALL: [Feature; COUNT] = [Feature::CrossOriginIsolated, Feature::Fullscreen, Feature::PictureInPicture, Feature::ClipboardRead, Feature::ClipboardWrite, Feature::PublicKeyCredentialsCreate, Feature::PublicKeyCredentialsGet, Feature::Camera, Feature::Microphone, Feature::Geolocation, Feature::Gamepad, Feature::Accelerometer, Feature::Gyroscope, Feature::Magnetometer, Feature::SyncXhr, Feature::ScreenWakeLock]
 Feature:: fn name(self) -> &'static str
 Feeder:: fn hand_over(self, next: Fetch)
 Feeder:: fn send(&self, ev: Event) -> bool
@@ -155,12 +162,14 @@ ReferrerPolicy:: fn parse(s: &str) -> Option<ReferrerPolicy>
 Request:: fn cors(method: Method, url: Url, document: &Url, top_level_site: Site) -> Request
 Request:: fn get(url: Url) -> Request
 Request:: fn navigate(url: Url) -> Request
+Request:: fn restart_url_list(&mut self)
 Request:: fn subresource(url: Url, document: &Url, destination: Destination, top_level_site: Site) -> Request
 Request:: fn url_list(&self) -> Vec<Url>
 Request:: fn with_range(mut self, start: u64, end: Option<u64>, validator: Option<&str>) -> Request
 Reserved:: fn body(self, data: Vec<u8>) -> Body
 Reserved:: fn stream(self, source: Arc<dyn BodySource>) -> Body
 ResponseHead:: fn content_range(&self) -> Option<ContentRange>
+ResponseHead:: fn script_sees(&self, name: &str) -> bool
 ResponseHead:: fn supplied(url: Url, from: Option<Url>, status: u16, status_text: String, headers: Headers, response_type: ResponseType) -> ResponseHead
 Timing:: fn marks(&self) -> [u32; MARKS]
 Uploads:: fn admit(&mut self) -> Vec<Grant<K>>
@@ -192,6 +201,7 @@ WsController:: fn fail(&self)
 WsController:: fn send_binary(&self, data: Vec<u8>) -> Result<(), SendError>
 WsController:: fn send_text(&self, text: String) -> Result<(), SendError>
 WsRequest:: fn new(url: Url) -> WsRequest
+auth: fn basic_realm(headers: &Headers) -> Option<String>
 cache: CacheControl.immutable: bool
 cache: CacheControl.max_age: Option<i64>
 cache: CacheControl.max_stale: Option<i64>
@@ -223,7 +233,13 @@ cache: struct HttpCache
 clear: ClearFilter.since: i64
 clear: ClearFilter.site: Option<String>
 clear: ClearFilter.until: i64
+clear: DataClear.cache: bool
+clear: DataClear.origin: rsm_url::Origin
+clear: DataClear.storage: bool
+clear: DataClear.top: rsm_url::Site
 clear: struct ClearFilter
+clear: struct DataClear
+clear: struct DataClears
 client: Config.accept_language: String
 client: Config.block_third_party_cookies: bool
 client: Config.client_hints: Option<crate::ClientHints>
@@ -262,6 +278,7 @@ client_hints: ClientHints.platform_version: String
 client_hints: struct ClientHints
 connect: fn address_space(ip: IpAddr) -> AddressSpace
 connect: fn test_h2c_port(port: u16)
+connect: fn test_local_port(port: u16)
 connect: fn test_public_port(port: u16)
 cookies: Cookie.creation: i64
 cookies: Cookie.domain: String
@@ -387,6 +404,7 @@ impl Drop for Fetch
 impl Drop for Preconnect
 impl Drop for WebSocket
 impl Entry
+impl Exposed
 impl Feature
 impl Feed
 impl Feeder
@@ -418,10 +436,13 @@ impl WsController
 impl WsRequest
 impl fmt::Display for NetError
 impl std::error::Error for NetError
+impl std::fmt::Debug for Headers
+impl std::fmt::Debug for Login
 impl std::fmt::Debug for NetLog
 impl std::fmt::Debug for RedirectCheck
 impl std::fmt::Debug for Reserved
 impl std::fmt::Debug for UploadProgress
+impl std::ops::Deref for DataClears
 impl<K: Copy + Eq + Hash, T> Uploads<K, T>
 isolation: Coep::Credentialless
 isolation: Coep::RequireCorp
@@ -480,6 +501,8 @@ permissions_policy: Feature::Microphone
 permissions_policy: Feature::PictureInPicture
 permissions_policy: Feature::PublicKeyCredentialsCreate
 permissions_policy: Feature::PublicKeyCredentialsGet
+permissions_policy: Feature::ScreenWakeLock
+permissions_policy: Feature::SyncXhr
 permissions_policy: enum Feature
 permissions_policy: fn container_allowlist(allow: &str, feature: Feature, parent: &Origin, src: &Origin) -> Option<Allowlist>
 permissions_policy: fn declared_allowlist(headers: &Headers, feature: Feature, own: &Origin) -> Option<Allowlist>
@@ -509,6 +532,8 @@ request: CacheMode::Reload
 request: CredentialsMode::Include
 request: CredentialsMode::Omit
 request: CredentialsMode::SameOrigin
+request: Destination::Audio
+request: Destination::AudioWorklet
 request: Destination::Document
 request: Destination::Empty
 request: Destination::Font
@@ -520,6 +545,8 @@ request: Destination::Script
 request: Destination::SharedWorker
 request: Destination::Style
 request: Destination::Worker
+request: Login.password: String
+request: Login.user: String
 request: Method::Delete
 request: Method::Get
 request: Method::Head
@@ -558,6 +585,8 @@ request: Request.embedder_policy: crate::isolation::Coep
 request: Request.headers: Headers
 request: Request.initiator: Option<Origin>
 request: Request.initiator_address_space: AddressSpace
+request: Request.integrity: String
+request: Request.login: Option<Login>
 request: Request.method: Method
 request: Request.mode: Mode
 request: Request.priority: Priority
@@ -583,6 +612,7 @@ request: enum Mode
 request: enum Priority
 request: enum RedirectMode
 request: enum ReferrerPolicy
+request: struct Login
 request: struct RedirectCheck(pub std::sync::Arc<dyn Fn(&Url) -> bool + Send + Sync>)
 request: struct Request
 request: struct UploadProgress(pub Arc<dyn Fn(u64) + Send + Sync>)
@@ -596,6 +626,8 @@ response: Event::Done { trailers: Headers, timing: crate::timing::BodyTiming }
 response: Event::Error(NetError)
 response: Event::Head(Box<ResponseHead>)
 response: Event::Progress { received: u64, total: Option<u64> }
+response: Exposed.all: bool
+response: Exposed.names: Vec<String>
 response: HttpVersion::Http11
 response: HttpVersion::Http2
 response: HttpVersion::None
@@ -603,6 +635,7 @@ response: ResponseHead.address_space: AddressSpace
 response: ResponseHead.content_length: Option<u64>
 response: ResponseHead.credentials: bool
 response: ResponseHead.embeddable: bool
+response: ResponseHead.exposed: Exposed
 response: ResponseHead.from_cache: bool
 response: ResponseHead.headers: Headers
 response: ResponseHead.identity: u64
@@ -633,6 +666,7 @@ response: enum HttpVersion
 response: enum ResponseType
 response: struct Canceller(Arc<AtomicBool>, Option<Arc<Source>>, Option<Arc<Abort>>)
 response: struct ContentRange
+response: struct Exposed
 response: struct Fetch
 response: struct ResponseHead
 response: struct SecurityInfo
@@ -691,20 +725,21 @@ uploads: struct Dropped<K, T>
 uploads: struct Grant<K>
 uploads: struct Reserved(Room)
 uploads: struct Uploads<K, T>
-use clear::ClearFilter
+use auth::basic_realm
+use clear::{ClearFilter, DataClear, DataClears}
 use client::{Client, Config, Preconnect, Proxy}
 use client_hints::ClientHints
 use connect::address_space
 use connect::test_h2c_port
-use connect::test_public_port
+use connect::{test_local_port, test_public_port}
 use error::{BlockReason, CertErrorKind, NetError, TimeoutPhase}
 use fed::{Feed, Feeder}
 use follow::Chain
 use headers::Headers
 use pipe::STREAM_MEMORY
 use policy::{CHROME_MAJOR, compute_referrer, default_user_agent}
-use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
-use response::{Canceller, ContentRange, Event, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo}
+use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
+use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo}
 use rsm_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
 use rsm_tls::server as test_tls_server
 use schemes::{DataUrl, parse_data_url}

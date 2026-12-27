@@ -6,6 +6,13 @@ Budget: fn try_charge(&self, n: u64) -> bool
 Charge:: fn take(bytes: usize) -> Option<Charge>
 Error::Budget
 Error::TooLarge
+LinearBytes:: const fn new() -> LinearBytes
+LinearBytes:: fn capacity(&self) -> usize
+LinearBytes:: fn into_vec(self) -> Vec<u8>
+LinearBytes:: fn reserve(len: usize, max: usize) -> Option<LinearBytes>
+LinearBytes:: fn shrink_to_fit(&mut self)
+LinearBytes:: fn stays_put(&self, len: usize) -> bool
+LinearBytes:: fn try_resize(&mut self, len: usize) -> bool
 Pool:: fn has_room(&self, n: usize) -> bool
 Pool:: fn new(cap: usize) -> Pool
 Pool:: fn used(&self) -> usize
@@ -54,12 +61,19 @@ fn copied_bytes() -> u64
 impl AsyncWaiter
 impl Budget for Pool
 impl Charge
+impl Default for LinearBytes
+impl Deref for LinearBytes
+impl DerefMut for LinearBytes
 impl Drop for AsyncWaiter
 impl Drop for Charge
 impl Drop for SharedMemory
+impl From<Vec<u8>> for LinearBytes
+impl LinearBytes
 impl Pool
 impl SharedMemory
+impl std::fmt::Debug for LinearBytes
 impl std::fmt::Debug for SharedMemory
+linear: struct LinearBytes(Back)
 mod pool
 pool: fn also_in_pool(first: Arc<dyn Budget>) -> Arc<dyn Budget>
 pool: fn drop_held()
@@ -73,3 +87,4 @@ struct AsyncWaiter
 struct SharedMemory
 trait Budget: Send + Sync
 type Waker = Arc<dyn Fn() + Send + Sync>
+use linear::LinearBytes

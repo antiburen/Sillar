@@ -7,9 +7,13 @@ Buffer:: fn is_empty(&self) -> bool
 Buffer:: fn len(&self) -> usize
 Buffer:: fn new(info: Vec<GlyphInfo>, rtl: bool) -> Buffer
 Buffer:: fn tick(&mut self) -> bool
+Composite:: fn faces(&self) -> &[u32]
+Composite:: fn faces_for(&self, c: char) -> &[u32]
+Composite:: fn single(face: u32) -> Composite
 DirSource:: fn new(dir: &Path) -> DirSource
 DirSource:: fn path(&self, file: u32) -> Option<&Path>
 DirSource:: fn system() -> DirSource
+FaceInfo:: fn in_range(&self, c: char) -> bool
 FamilyName:: fn parse(s: &str) -> FamilyName
 FamilyName:: fn windows_families(&self) -> &'static [&'static str]
 FamilyName:: fn windows_families_for(&self, lang: Option<&str>) -> &'static [&'static str]
@@ -20,6 +24,7 @@ Font:: fn coords(&self) -> &[f32]
 Font:: fn data(&self) -> &FontBytes
 Font:: fn data_bytes(&self) -> usize
 Font:: fn for_each_char(&self, f: &mut dyn FnMut(u32, u16))
+Font:: fn for_each_substitution(&self, f: &mut dyn FnMut(u16, &[u16]))
 Font:: fn from_bytes(bytes: Vec<u8>, index: u32) -> Result<Font, FontError>
 Font:: fn from_data(data: FontBytes, index: u32) -> Result<Font, FontError>
 Font:: fn glyph_bbox(&self, gid: u16) -> Option<BBox>
@@ -48,6 +53,7 @@ Font:: fn with_variations(&self, values: &[(Tag, f32)]) -> Font
 FontBytes:: fn new(bytes: impl AsRef<[u8]> + Send + Sync + 'static) -> FontBytes
 FontDb:: fn add_memory_font(&mut self, bytes: Vec<u8>, family: Option<&str>) -> Vec<u32>
 FontDb:: fn cached_bytes(&self) -> usize
+FontDb:: fn composite(&self, family: &str, face: u32) -> Arc<Composite>
 FontDb:: fn default_face(&self, q: &FontQuery) -> Option<u32>
 FontDb:: fn face(&self, id: u32) -> Option<&FaceInfo>
 FontDb:: fn face_font_key(&self, face: u32) -> u64
@@ -57,12 +63,14 @@ FontDb:: fn family_faces(&self, family: &str) -> &[u32]
 FontDb:: fn index(source: Arc<dyn FontSource>, budget_bytes: usize) -> FontDb
 FontDb:: fn instance(&self, face: u32, q: &FontQuery) -> Option<(Font, Synthesis)>
 FontDb:: fn load(&self, face: u32) -> Option<Font>
+FontDb:: fn local_face(&self, name: &str) -> Option<u32>
 FontDb:: fn match_families(&self, families: &[FamilyName], q: &FontQuery) -> Option<u32>
 FontDb:: fn match_families_for(&self, families: &[FamilyName], q: &FontQuery, lang: Option<&str>) -> Option<u32>
 FontDb:: fn match_family(&self, family: &str, q: &FontQuery) -> Option<u32>
 FontDb:: fn new(faces: Vec<FaceInfo>, source: Arc<dyn FontSource>, budget_bytes: usize) -> FontDb
 FontDb:: fn set_face_key(&mut self, face: u32, key: u64)
 FontDb:: fn system(budget_bytes: usize) -> FontDb
+FontStyle:: fn preference(self, synthesis: SlantSynthesis) -> [FontStyle; 3]
 Gdef:: fn glyph_class(&self, g: u16) -> u8
 Gdef:: fn has_classes(&self) -> bool
 Gdef:: fn in_mark_set(&self, set: u16, g: u16) -> bool
@@ -87,6 +95,7 @@ LookupFlags:: fn skip(&self, gdef: &Gdef, info: &GlyphInfo) -> bool
 OutlineRaster:: fn new(r: &'a mut Rasterizer, m: [f32; 6]) -> Self
 Rasterizer:: fn accumulate(&mut self, rule: FillRule, out: &mut [u8], out_stride: usize)
 Rasterizer:: fn accumulate_rows(&mut self, rule: FillRule, f: &mut dyn FnMut(usize, usize, &[u8]))
+Rasterizer:: fn accumulate_spans(&mut self, rule: FillRule, line: &mut Vec<u8>, f: &mut dyn FnMut(usize, usize, &[u8]))
 Rasterizer:: fn bounds(&self) -> Option<(usize, usize, usize, usize)>
 Rasterizer:: fn cubic(&mut self, p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32))
 Rasterizer:: fn height(&self) -> usize
@@ -136,6 +145,7 @@ ShapedRun:: fn is_rtl(&self) -> bool
 Tag:: const fn new(s: &[u8; 4]) -> Tag
 Tag:: fn as_u32(self) -> u32
 Tag:: fn from_u32(v: u32) -> Tag
+TextShaper:: fn aspect(&self, style: &TextStyle, metric: FontMetric) -> Option<f32>
 TextShaper:: fn cache_bytes(&self) -> usize
 TextShaper:: fn cache_stats(&self) -> (u64, u64)
 TextShaper:: fn hyphen(&self, style: &TextStyle) -> &'static str
@@ -147,6 +157,14 @@ TextShaper:: fn shape_paragraph(&self, text: &str, style: &TextStyle, base_level
 TextShaper:: fn shape_range(&self, text: &str, range: Range<usize>, style: &TextStyle, level: u8) -> Vec<ShapedRun>
 VMetrics:: fn from_font(font: &Font, size: f32) -> VMetrics
 VMetrics:: fn normal_line_height(&self) -> f32
+caps: Caps::AllPetite
+caps: Caps::AllSmall
+caps: Caps::Normal
+caps: Caps::Petite
+caps: Caps::Small
+caps: Caps::Titling
+caps: Caps::Unicase
+caps: enum Caps
 db: FaceInfo.color: bool
 db: FaceInfo.families: Vec<String>
 db: FaceInfo.family: String
@@ -158,9 +176,18 @@ db: FaceInfo.postscript_name: String
 db: FaceInfo.stretch: (f32, f32)
 db: FaceInfo.style: FontStyle
 db: FaceInfo.system: Option<SystemFace>
+db: FaceInfo.tweaks: Option<Arc<FaceTweaks>>
 db: FaceInfo.unicode_ranges: [u32; 4]
 db: FaceInfo.variable: bool
 db: FaceInfo.weight: (f32, f32)
+db: FaceTweaks.ascent: Option<f32>
+db: FaceTweaks.descent: Option<f32>
+db: FaceTweaks.features: Vec<(Tag, u32)>
+db: FaceTweaks.line_gap: Option<f32>
+db: FaceTweaks.size: f32
+db: FaceTweaks.slant: Option<Box<str>>
+db: FaceTweaks.unicode_range: Vec<(u32, u32)>
+db: FaceTweaks.variations: Vec<(Tag, f32)>
 db: FamilyName::Cursive
 db: FamilyName::Emoji
 db: FamilyName::Fantasy
@@ -174,6 +201,8 @@ db: FamilyName::SystemUi
 db: FamilyName::UiMonospace
 db: FamilyName::UiSansSerif
 db: FamilyName::UiSerif
+db: FontQuery.bold_synthesis: bool
+db: FontQuery.slant_synthesis: SlantSynthesis
 db: FontQuery.stretch: f32
 db: FontQuery.style: FontStyle
 db: FontQuery.weight: f32
@@ -185,18 +214,24 @@ db: FontSource: fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec
 db: FontStyle::Italic
 db: FontStyle::Normal
 db: FontStyle::Oblique
+db: SlantSynthesis::Auto
+db: SlantSynthesis::None
+db: SlantSynthesis::ObliqueOnly
 db: const MAX_FILES: usize
 db: const MAX_FONT_FILE: u64
 db: const MEMORY_FILE_BASE: u32
 db: enum FamilyName
 db: enum FontStyle
+db: enum SlantSynthesis
 db: fn decode_index(d: &[u8]) -> Option<Vec<FaceInfo>>
 db: fn encode_index(faces: &[FaceInfo]) -> Vec<u8>
 db: fn index_file(src: &dyn FontSource, file: u32) -> Vec<FaceInfo>
 db: fn is_emoji_presentation(c: u32) -> bool
 db: fn script_fallback_families(sc: Script, lang: Option<&str>) -> &'static [&'static str]
+db: struct Composite
 db: struct DirSource
 db: struct FaceInfo
+db: struct FaceTweaks
 db: struct FontDb
 db: struct FontQuery
 db: trait FontSource: Send + Sync
@@ -228,6 +263,8 @@ font: FontMetrics.descent: f32
 font: FontMetrics.line_gap: f32
 font: FontMetrics.strikeout_position: f32
 font: FontMetrics.strikeout_thickness: f32
+font: FontMetrics.typo_ascent: f32
+font: FontMetrics.typo_descent: f32
 font: FontMetrics.underline_position: f32
 font: FontMetrics.underline_thickness: f32
 font: FontMetrics.units_per_em: u16
@@ -438,7 +475,10 @@ glyph: Synthesis.bold: bool
 glyph: Synthesis.italic: bool
 glyph: const MAX_GLYPH_PX: f32
 glyph: const SUBPIXEL_STEPS: u32
+glyph: const SYNTHETIC_SLANT: f32
 glyph: fn rasterize_glyph(font: &Font, gid: u16, size: f32, subpixel: f32, synth: Synthesis, lut: &[u8; 256], r: &mut Rasterizer) -> Option<GlyphMask>
+glyph: fn synthetic_bold_offsets(bold: bool, size: f32) -> impl Iterator<Item = f32>
+glyph: fn synthetic_bold_width(size: f32) -> f32
 glyph: struct GlyphCache
 glyph: struct GlyphKey
 glyph: struct GlyphMask
@@ -447,19 +487,24 @@ glyph: struct Synthesis
 impl BBoxSink
 impl BidiInfo
 impl Buffer
+impl Caps
 impl ColorPainter for BoundsPainter<'_>
+impl Composite
 impl CompositeMode
+impl Default for FaceTweaks
 impl Default for FontQuery
 impl Default for GlyphRenderOptions
 impl Default for TextStyle
 impl DirSource
 impl Drop for OutlineRaster<'_>
+impl FaceInfo
 impl FamilyName
 impl Font
 impl FontBytes
 impl FontDb
 impl FontQuery
 impl FontSource for DirSource
+impl FontStyle
 impl From<Vec<u8>> for FontBytes
 impl GlyphCache
 impl GlyphKey
@@ -535,6 +580,11 @@ shape: fn ot_language(bcp47: &str) -> Option<Tag>
 shape: fn shape(font: &Font, text: &str, base: u32, params: &ShapeParams) -> Vec<ShapedGlyph>
 shape: struct ShapeParams<'a>
 shape: struct ShapedGlyph
+shaper: FontMetric::CapHeight
+shaper: FontMetric::ChWidth
+shaper: FontMetric::ExHeight
+shaper: FontMetric::IcHeight
+shaper: FontMetric::IcWidth
 shaper: ShapedRun.face: Option<u32>
 shaper: ShapedRun.font: Font
 shaper: ShapedRun.glyphs: Vec<ShapedGlyph>
@@ -546,17 +596,21 @@ shaper: ShapedRun.size: f32
 shaper: ShapedRun.synthesis: Synthesis
 shaper: ShapedRun.width: f32
 shaper: TextShaper.db: Arc<FontDb>
+shaper: TextStyle.caps: Caps
 shaper: TextStyle.families: Vec<FamilyName>
 shaper: TextStyle.features: Vec<(Tag, u32)>
 shaper: TextStyle.lang: Option<String>
 shaper: TextStyle.letter_spacing: f32
 shaper: TextStyle.query: FontQuery
 shaper: TextStyle.size: f32
+shaper: TextStyle.size_adjust: Option<(FontMetric, f32)>
+shaper: TextStyle.synthetic_caps: bool
 shaper: TextStyle.variations: Vec<(Tag, f32)>
 shaper: TextStyle.word_spacing: f32
 shaper: VMetrics.ascent: f32
 shaper: VMetrics.cap_height: f32
 shaper: VMetrics.descent: f32
+shaper: VMetrics.em_ascent: f32
 shaper: VMetrics.line_gap: f32
 shaper: VMetrics.strikeout_position: f32
 shaper: VMetrics.strikeout_thickness: f32
@@ -564,6 +618,7 @@ shaper: VMetrics.underline_position: f32
 shaper: VMetrics.underline_thickness: f32
 shaper: VMetrics.x_height: f32
 shaper: const MAX_TEXT: usize
+shaper: enum FontMetric
 shaper: fn script_runs(text: &str) -> Vec<(Range<usize>, Script)>
 shaper: struct ShapedRun
 shaper: struct TextShaper
@@ -575,6 +630,7 @@ system: struct SystemFace
 unicode: fn bidi_class(c: u32) -> u8
 unicode: fn bracket(c: u32) -> Option<(u32, bool)>
 unicode: fn combining_class(c: u32) -> u8
+unicode: fn compose(s: &str) -> Option<String>
 unicode: fn general_category(c: u32) -> u8
 unicode: fn grapheme_break(c: u32) -> u8
 unicode: fn incb(c: u32) -> u8
@@ -921,9 +977,10 @@ unicode::wb: const SQ: u8
 unicode::wb: const WSEG: u8
 unicode::wb: const XX: u8
 unicode::wb: const ZWJ: u8
-use db::{FaceInfo, FamilyName, FontDb, FontQuery, FontSource, FontStyle}
+use caps::Caps
+use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, FontSource, FontStyle, SlantSynthesis}
 use font::{Font, FontBytes, FontError, Tag}
-use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis}
+use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, SYNTHETIC_SLANT, Synthesis, synthetic_bold_offsets}
 use shape::ShapedGlyph
-use shaper::{ShapedRun, TextShaper, TextStyle, VMetrics}
+use shaper::{FontMetric, ShapedRun, TextShaper, TextStyle, VMetrics}
 use system::SystemFace

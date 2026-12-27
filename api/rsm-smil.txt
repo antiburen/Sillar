@@ -1,0 +1,35 @@
+# Interfaz publica de rsm-smil (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Change.attribute: Rc<str>
+Change.css: Option<bool>
+Change.target: NodeId
+Change.value: String
+Timeline:: fn advance(&mut self, t: f64)
+Timeline:: fn is_empty(&self) -> bool
+Timeline:: fn queued(&self) -> usize
+Timeline:: fn sample(&self) -> Vec<Change>
+Timeline:: fn steps(&self) -> u64
+Timeline:: fn sync(&mut self, doc: &Document, nodes: &[NodeId], base: &dyn Fn(NodeId, &str) -> Option<String>)
+Timeline:: fn wake(&self) -> Wake
+Wake::At(f64)
+Wake::Frame
+Wake::Never
+enum Wake
+fn is_animator(name: &str) -> bool
+impl Timeline
+limits: const MAX_ANIMATORS: usize
+limits: const MAX_INSTANCES: usize
+limits: const MAX_JUMP: usize
+limits: const MAX_NUMBERS: usize
+limits: const MAX_QUEUE: usize
+limits: const MAX_SAMPLE_BYTES: usize
+limits: const MAX_SECONDS: f64
+limits: const MAX_STEPS: usize
+limits: const MAX_TRANSFORM: usize
+limits: const MAX_TRIGGERS: usize
+limits: const MAX_VALUES: usize
+limits: const MAX_VALUE_BYTES: usize
+limits: const MAX_VALUE_LEN: usize
+limits: const STEPS_PER_SECOND: usize
+mod limits
+struct Change
+struct Timeline

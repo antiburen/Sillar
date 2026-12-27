@@ -3,7 +3,10 @@ Animation:: fn height(&self) -> u32
 Animation:: fn loop_count(&self) -> u32
 Animation:: fn new(data: &'a [u8], limits: &Limits) -> Result<Animation<'a>, Error>
 Animation:: fn next_frame(&mut self) -> Result<Option<Frame<'_>>, Error>
+Animation:: fn position(&self) -> usize
+Animation:: fn resume(data: &'a [u8], limits: &Limits, from: Resume) -> Result<Animation<'a>, Error>
 Animation:: fn rewind(&mut self)
+Animation:: fn suspend(self) -> Resume
 Animation:: fn width(&self) -> u32
 Error::Corrupt(&'static str)
 Error::TooLarge
@@ -25,12 +28,15 @@ Info.height: u32
 Info.orientation: u8
 Info.width: u32
 Limits:: fn check(&self, w: u32, h: u32) -> Result<(), Error>
+Resume:: fn bytes(&self) -> usize
+Resume:: fn position(&self) -> usize
 anim: Frame.delay_ms: u32
 anim: Frame.height: u32
 anim: Frame.rgba: &'a [u8]
 anim: Frame.width: u32
 anim: struct Animation<'a>
 anim: struct Frame<'a>
+anim: struct Resume
 common: Image.complete: bool
 common: Image.gamma: Option<f32>
 common: Image.height: u32
@@ -52,8 +58,10 @@ fn read_info(data: &[u8]) -> Result<Info, Error>
 fn set_decode_threads(threads: usize)
 impl Default for Limits
 impl From<rsm_codec::Error> for Error
+impl From<rsm_vp8::Error> for Error
 impl Image
 impl Limits
+impl Resume
 impl std::error::Error for Error
 impl std::fmt::Display for Error
 impl<'a> Animation<'a>
@@ -64,7 +72,16 @@ png_enc: PixelFormat::Straight
 png_enc: enum PixelFormat
 png_enc: fn encode_png(width: u32, height: u32, rgba: &[u8], format: PixelFormat) -> Result<Vec<u8>, Error>
 struct Info
-use anim::{Animation, Frame}
+timeline: Timeline.animated: bool
+timeline: Timeline.delays_ms: Vec<u32>
+timeline: Timeline.format: Format
+timeline: Timeline.height: u32
+timeline: Timeline.loops: u32
+timeline: Timeline.width: u32
+timeline: fn timeline(data: &[u8]) -> Option<Timeline>
+timeline: struct Timeline
+use anim::{Animation, Frame, Resume}
 use common::{Image, Limits}
 use jpeg_enc::{DEFAULT_JPEG_QUALITY, encode_jpeg}
 use png_enc::{PixelFormat, encode_png}
+use timeline::{Timeline, timeline}

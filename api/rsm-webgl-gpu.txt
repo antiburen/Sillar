@@ -10,6 +10,7 @@ Executor:: fn mark_lost(&mut self, why: &str)
 Executor:: fn new(driver: Driver) -> std::io::Result<Executor>
 Executor:: fn read_pixels(&mut self, x: i32, y: i32, w: u32, h: u32) -> Option<ReadBack>
 Executor:: fn rejected(&self) -> bool
+Executor:: fn resolves(&self) -> u64
 Executor:: fn run_cmds(&mut self, cmds: &[Cmd]) -> Result<(), Lost>
 Executor:: fn shown(&self) -> Option<&d3d::Texture>
 Executor:: fn shown_rows(&mut self, y: u32, h: u32) -> Option<ReadBack>
@@ -21,10 +22,10 @@ Executor:: fn with_budget(dev: Device, budget: std::sync::Arc<Budget>) -> std::i
 Executor:: fn with_device(dev: Device) -> std::io::Result<Executor>
 Server:: fn handle(&mut self, msg: &[u8]) -> Vec<u8>
 Server:: fn handle_with_video(&mut self, msg: &[u8], draw: &mut VideoDraw<'_>) -> Vec<u8>
-Server:: fn layer(&self) -> Option<(&rsm_sys::gpu::gl::Texture, rsm_sys::gpu::GlAlpha)>
+Server:: fn layer(&self) -> Option<(&rsm_sys_gpu::gl::Texture, rsm_sys_gpu::GlAlpha)>
 Server:: fn new(driver: Driver) -> Server
 Server:: fn rejected(&self) -> bool
-Server:: fn shared(dev: &rsm_sys::gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server
+Server:: fn shared(dev: &rsm_sys_gpu::Device, budget: std::sync::Arc<crate::Budget>) -> Server
 Server:: fn warp() -> Server
 Server:: fn with_budget(driver: Driver, budget: std::sync::Arc<crate::Budget>) -> Server
 exec: Executor.errors: Vec<String>
@@ -42,6 +43,6 @@ impl Drop for Executor
 impl Executor
 impl Server
 server: struct Server
-server: type VideoDraw<'a> = dyn FnMut(u32, u32, &rsm_sys::gpu::gl::Rtv, u32, u32, bool) -> bool + 'a
+server: type VideoDraw<'a> = dyn FnMut(u32, u32, &rsm_sys_gpu::gl::Rtv, u32, u32, bool) -> bool + 'a
 use exec::{Budget, DEFAULT_BUDGET, Executor, Lost, ReadBack}
 use server::{Server, VideoDraw}

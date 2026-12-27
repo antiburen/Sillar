@@ -131,9 +131,11 @@ impl fmt::Display for Site
 impl fmt::Display for Url
 impl fmt::Display for UrlSearchParams
 impl std::error::Error for ParseError
+impl<E> From<String> for Error<E>
 mod data
 mod idna
 mod idna::punycode
+mod pattern
 mod percent
 mod psl
 mod ua
@@ -143,6 +145,39 @@ origin: enum Origin
 origin: struct Site(SiteInner)
 parser: fn default_port(scheme: &str) -> Option<u16>
 parser: fn is_special_scheme(scheme: &str) -> bool
+pattern: Component.has_regexp_groups: bool
+pattern: Component.ignore_case: bool
+pattern: Component.names: Vec<String>
+pattern: Component.pattern: String
+pattern: Component.regexp: String
+pattern: Error::Engine(E)
+pattern: Error::Type(String)
+pattern: Source::Init(Init)
+pattern: Source::Text(&'a str, Option<&'a str>)
+pattern: const HASH: usize
+pattern: const HOSTNAME: usize
+pattern: const MAX_PARTS: usize
+pattern: const MAX_PATTERN_LEN: usize
+pattern: const NAMES: [&str; 8]
+pattern: const PASSWORD: usize
+pattern: const PATHNAME: usize
+pattern: const PORT: usize
+pattern: const PROTOCOL: usize
+pattern: const SEARCH: usize
+pattern: const SPECIAL_SCHEMES: [&str; 6]
+pattern: const USERNAME: usize
+pattern: enum Error<E>
+pattern: enum Source<'a>
+pattern: fn compile<E>(source: Source<'_>, ignore_case: bool, id: IdChar, matches_any: &mut dyn FnMut(&str) -> Result<bool, E>) -> Result<[Component; 8], Error<E>>
+pattern: fn init_inputs(init: &Init) -> Option<[String; 8]>
+pattern: fn is_special(scheme: &str) -> bool
+pattern: fn url_inputs(input: &str, base: Option<&str>) -> Option<[String; 8]>
+pattern: struct Component
+pattern: type IdChar = fn(char, bool) -> bool
+pattern: use init::Init
+pattern::init: Init.base_url: Option<String>
+pattern::init: Init.values: [Option<String>; 8]
+pattern::init: struct Init
 percent: const C0_CONTROL: &AsciiSet
 percent: const COMPONENT: &AsciiSet
 percent: const FORM_URLENCODED: &AsciiSet

@@ -11,6 +11,7 @@ Credits:: fn refill(&mut self, reader: u32) -> Vec<(u64, u64)>
 FrameKind:: fn name(self) -> &'static str
 Registry:: fn answers_fetch(&self, v: VerId) -> bool
 Registry:: fn attached(&mut self, v: VerId, client: Client) -> Option<Item>
+Registry:: fn bytes_in_memory(&self) -> usize
 Registry:: fn clear(&mut self, pred: impl Fn(&Key) -> bool)
 Registry:: fn client_added(&mut self, c: Client, key: &Key, info: ClientInfo) -> bool
 Registry:: fn client_cached(&mut self, c: Client, cached: bool)
@@ -37,6 +38,9 @@ Registry:: fn is_dirty(&self) -> bool
 Registry:: fn is_empty(&self) -> bool
 Registry:: fn len(&self) -> usize
 Registry:: fn load(&mut self, key: &Key, items: &[Item])
+Registry:: fn navigate_refused(&mut self, worker: Client, req: u32, url: &Url)
+Registry:: fn navigating(&mut self, on: Browsing, worker: Client, req: u32, url: Url)
+Registry:: fn navigation_over(&mut self, on: Browsing, end: Result<Option<Client>, ()>) -> bool
 Registry:: fn navigation_preload(&self, v: VerId) -> Option<&str>
 Registry:: fn navigation_version(&self, key: &Key, url: &Url) -> Option<VerId>
 Registry:: fn new() -> Registry
@@ -52,6 +56,8 @@ Registry:: fn store_script(&mut self, v: VerId, s: Script) -> bool
 Registry:: fn take_actions(&mut self) -> Vec<Action>
 Registry:: fn take_dirty(&mut self) -> Vec<(Key, Vec<Item>)>
 Registry:: fn tick(&mut self, now: Instant)
+Registry:: fn unload(&mut self, keys: &HashSet<Key>)
+Registry:: fn unused<'a>(&self, among: impl IntoIterator<Item = &'a Key>) -> Vec<Key>
 Registry:: fn version_of(&self, client: &Client) -> Option<VerId>
 Registry:: fn waiting_ports(&self) -> impl Iterator<Item = &Item>
 State:: fn code(self) -> u32
@@ -102,6 +108,7 @@ op: const BODY: u32
 op: const BODY_END: u32
 op: const CLAIM: u32
 op: const CLIENT_GET: u32
+op: const CLIENT_NAVIGATE: u32
 op: const CLIENT_POST: u32
 op: const CONTROLLER: u32
 op: const CONTROLLER_STATE: u32
@@ -150,6 +157,7 @@ op: fn ports_of(b: &[u8]) -> Option<Vec<(u64, u64)>>
 op: fn text(it: &Item) -> Option<String>
 registry: Action::Evict(Client)
 registry: Action::Fetch { id: u64, key: Key, url: Url, referrer: Url, main: bool, no_cache: bool }
+registry: Action::Navigate { worker: Client, client: Client, url: Url, req: u32 }
 registry: Action::Send(Client, Item)
 registry: Action::Start { version: VerId, key: Key, script: Url, module: bool }
 registry: Action::Stop { version: VerId, client: Option<Client> }
@@ -209,7 +217,9 @@ registry: type Key = (String, String)
 registry: type RegId = u64
 registry: type Room = Box<dyn Fn(&Key, usize) -> bool + Send>
 registry: type VerId = u64
-registry: use clients::{ClientInfo, ClientKind, FrameKind, MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES, MAX_UNREAD_BYTES, MESSAGE_COST}
+registry: use clients::{Browsing, ClientInfo, ClientKind, FrameKind, MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES, MAX_UNREAD_BYTES, MESSAGE_COST}
+registry::clients: Browsing::Frame(u32)
+registry::clients: Browsing::Tab(u64)
 registry::clients: ClientInfo.bypass: bool
 registry::clients: ClientInfo.frame: FrameKind
 registry::clients: ClientInfo.id: String
@@ -227,6 +237,7 @@ registry::clients: const MAX_QUEUED_BYTES: usize
 registry::clients: const MAX_QUEUED_MESSAGES: usize
 registry::clients: const MAX_UNREAD_BYTES: usize
 registry::clients: const MESSAGE_COST: usize
+registry::clients: enum Browsing
 registry::clients: enum ClientKind
 registry::clients: enum FrameKind
 registry::clients: struct ClientInfo
@@ -237,4 +248,4 @@ rules: fn max_scope_allows(scope: &Url, script: &Url, allowed: Option<&str>) -> 
 rules: fn scope_url(scope: Option<Url>, script: &Url) -> Result<Url, Fail>
 rules: fn script_url(mut u: Url) -> Result<Url, Fail>
 rules: type Fail = (&'static str, String)
-use registry::{ Action, Caller, ClientInfo, ClientKind, Fetched, FrameKind, Key, RegId, Registry, Room, Script, ScriptAnswer, State, Timeouts, VerId, ViaCache }
+use registry::{ Action, Browsing, Caller, ClientInfo, ClientKind, Fetched, FrameKind, Key, RegId, Registry, Room, Script, ScriptAnswer, State, Timeouts, VerId, ViaCache }

@@ -20,6 +20,7 @@ GpuHost:: fn shutdown(&self)
 GpuHost:: fn status(&self) -> GpuStatus
 GpuHost:: fn surfaces_in_flight(&self) -> usize
 GpuHost:: fn take_max_wait(&self) -> Duration
+GpuHost:: fn take_timeouts(&self) -> u64
 GpuHost:: fn test_switched(&self) -> bool
 GpuHost:: fn video(&self, m: ToGpu) -> bool
 GpuHost:: fn video_drains(&self) -> u32
@@ -31,11 +32,12 @@ GpuPending:: fn request(host: &GpuHost, win: &Window) -> Option<GpuPending>
 GpuPending:: fn request_size(host: &GpuHost, w: u32, h: u32) -> Option<GpuPending>
 GpuWindow:: fn alive(&self) -> bool
 GpuWindow:: fn copy_bytes(&self) -> usize
-GpuWindow:: fn draw(&mut self, width: u32, height: u32, changed: &[SRect], videos: &[VideoLayer], gl: &[GlLayer], paint: impl FnOnce(&mut [u8])) -> std::io::Result<()>
+GpuWindow:: fn draw(&mut self, width: u32, height: u32, damage: Damage, videos: &[VideoLayer], gl: &[GlLayer], paint: impl FnOnce(&mut [u8])) -> std::io::Result<()>
 GpuWindow:: fn has_surface(&self, width: u32, height: u32) -> bool
 GpuWindow:: fn pid(&self) -> u32
 GpuWindow:: fn read_back(&self) -> std::io::Result<(u32, u32, Vec<u8>)>
 GpuWindow:: fn release_copy(&mut self)
+GpuWindow:: fn release_idle_copy(&mut self)
 GpuWindow:: fn up_to_date(&self) -> bool
 GpuWindow:: fn wants_redraw(&self) -> bool
 Vsync:: fn new() -> Vsync
@@ -48,6 +50,8 @@ gpu: AdapterInfo.dxva_hevc: bool
 gpu: AdapterInfo.dxva_vp9: (u32, u32)
 gpu: AdapterInfo.dxva_vp9_10: (u32, u32)
 gpu: AdapterInfo.vendor: u32
+gpu: Damage.changed: &'a [SRect]
+gpu: Damage.covered: &'a [SRect]
 gpu: GpuConfig.crash_window: Option<Duration>
 gpu: GpuConfig.enabled: bool
 gpu: GpuConfig.extra_blocklist: Vec<(u32, Option<u32>, Option<u64>)>
@@ -73,6 +77,7 @@ gpu: enum GpuStatus
 gpu: enum PendingState
 gpu: fn driver_text(v: u64) -> String
 gpu: struct AdapterInfo
+gpu: struct Damage<'a>
 gpu: struct GpuConfig
 gpu: struct GpuHost
 gpu: struct GpuPending

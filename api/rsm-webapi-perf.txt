@@ -40,9 +40,12 @@ resource: fn body(cx: &Cx, rt: &mut Runtime, id: RequestId, b: &BodyTiming) -> R
 resource: fn clear(cx: &Cx, rt: &mut Runtime, _: &CallInfo) -> HostResult
 resource: fn entries(cx: &Cx, rt: &mut Runtime) -> Res<Vec<Value>>
 resource: fn finished(cx: &Cx, rt: &mut Runtime, id: RequestId, ok: bool) -> Res<()>
+resource: fn forget(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()>
+resource: fn render_blocking(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()>
 resource: fn request(cx: &Cx, rt: &mut Runtime, id: RequestId, url: &str, initiator: &'static str) -> Res<()>
 resource: fn set_buffer_size(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 resource: fn status(cx: &Cx, rt: &mut Runtime, id: RequestId, status: u16, opaque: bool) -> Res<()>
 resource: fn timing(cx: &Cx, rt: &mut Runtime, id: RequestId, t: &ResourceTiming) -> Res<()>
+resource: fn waited(cx: &Cx, rt: &mut Runtime, id: RequestId, r: &BlockingResponse) -> Res<()>
 timeline: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
 timeline: fn visibility_changed(cx: &Cx, rt: &mut Runtime) -> Res<()>

@@ -1,0 +1,54 @@
+# Interfaz publica de rsm-pictures (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Images.ready: u64
+Images:: fn add(&mut self, url: &Rc<str>, retry: bool) -> bool
+Images:: fn analyzing(&self) -> bool
+Images:: fn begin_frame(&mut self)
+Images:: fn bitmap(&mut self, url: &str, w: f32, h: f32) -> Option<Bitmap>
+Images:: fn bytes_of(&self, url: &str) -> usize
+Images:: fn contains(&self, url: &str) -> bool
+Images:: fn decoding(&self) -> bool
+Images:: fn end_frame(&mut self)
+Images:: fn expire(&mut self, now: Instant)
+Images:: fn finish(&mut self, url: &Rc<str>, ok: bool, svg: bool)
+Images:: fn hold(&mut self, url: &str)
+Images:: fn info(&self, url: &str) -> Option<(Status, Option<SvgSize>)>
+Images:: fn keep(&mut self, used: &HashSet<Rc<str>>, now: Instant)
+Images:: fn keep_natural(&mut self, url: &str, bitmap: Bitmap)
+Images:: fn len(&self) -> usize
+Images:: fn memory(&self) -> usize
+Images:: fn natural_bitmap(&mut self, url: &str) -> Option<Bitmap>
+Images:: fn natural_job(&self, url: &str) -> Option<impl FnOnce() -> Option<Bitmap> + Send + use<>>
+Images:: fn new(fonts: Arc<FontDb>, waker: Waker, spawn: Spawn, visible: bool) -> Self
+Images:: fn next_due(&self, now: Instant) -> Option<Instant>
+Images:: fn origin_clean(&self, url: &str) -> bool
+Images:: fn poll(&mut self, now: Instant) -> News
+Images:: fn receive(&mut self, url: &str, data: &[u8]) -> bool
+Images:: fn set_opaque(&mut self, url: &str, opaque: bool)
+Images:: fn set_single_use(&mut self, url: &str)
+Images:: fn set_visible(&mut self, visible: bool)
+News.redraw: bool
+News.sizes: Vec<Rc<str>>
+Offload:: fn cancel(&mut self, gone: impl Fn(&K) -> bool)
+Offload:: fn new(waker: Waker, spawn: Spawn) -> Offload<K, R>
+Offload:: fn pending(&self) -> bool
+Offload:: fn poll(&mut self) -> Vec<(K, R)>
+Offload:: fn push(&mut self, key: K, bytes: usize, job: impl FnOnce() -> R + Send + 'static)
+Offload:: fn room(&self, bytes: usize) -> bool
+Offload:: fn waits(&self, f: impl Fn(&K) -> bool) -> bool
+Status::Failed
+Status::Loading
+Status::Ready
+const MAX_IMAGES: usize
+enum Status
+fn image_key(url: &str, crossorigin: Option<&str>) -> Rc<str>
+fn key_request(key: &str) -> (&str, Option<&'static str>)
+impl Drop for Images
+impl Images
+impl<K, R: Send + 'static> Offload<K, R>
+impl<K, R> Drop for Offload<K, R>
+offload: struct Offload<K, R>
+struct Images
+struct News
+type Spawn = fn(Box<dyn FnOnce() + Send>)
+type Waker = Arc<dyn Fn() + Send + Sync>
+use offload::Offload

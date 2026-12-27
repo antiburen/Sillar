@@ -1,4 +1,7 @@
 # Interfaz publica de rsm-engine (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+AgentOrder:: fn take(&self, current: u32) -> VecDeque<Emitted>
+Emitted:: fn needs_agent(&self) -> bool
+Emitted:: fn page(&self) -> u32
 Page:: fn allow_autoplay(&mut self)
 Page:: fn autofill(&mut self, host: &mut dyn Host, field: u32, values: &[(crate::autofill::Role, String)]) -> usize
 Page:: fn before_unload(&mut self, host: &mut dyn Host) -> bool
@@ -7,6 +10,7 @@ Page:: fn boxes_laid_out(&self) -> u64
 Page:: fn cache_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
 Page:: fn capture_event(&mut self, host: &mut dyn Host, ev: rsm_webapi::capture::CaptureEvent)
 Page:: fn clipboard_reply(&mut self, host: &mut dyn Host, request: u32, outcome: &ClipboardOutcome)
+Page:: fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: rsm_webapi::codecs::CodecEvent)
 Page:: fn collect_garbage(&mut self)
 Page:: fn commit(&mut self, host: &mut dyn Host) -> Option<Commit>
 Page:: fn computed(&mut self, node: NodeId, property: &str) -> Option<String>
@@ -20,6 +24,7 @@ Page:: fn document(&self) -> Option<&Document>
 Page:: fn document_data(&mut self, host: &mut dyn Host, data: &[u8])
 Page:: fn document_end(&mut self, host: &mut dyn Host, failed: bool)
 Page:: fn document_timing(&mut self, b: rsm_webapi::BodyTiming)
+Page:: fn drag(&mut self, host: &mut dyn Host, tell: rsm_drag::Tell) -> rsm_drag::Effect
 Page:: fn edit(&mut self, host: &mut dyn Host, command: EditCommand, command_id: u32, data: Option<&Clipboard>)
 Page:: fn eval(&mut self, host: &mut dyn Host, source: &str) -> Option<Result<String, String>>
 Page:: fn fetch_blocked(&mut self, host: &mut dyn Host, id: RequestId, blocked: &str)
@@ -37,6 +42,7 @@ Page:: fn frame_loaded(&mut self, host: &mut dyn Host, key: u32)
 Page:: fn frame_message(&mut self, host: &mut dyn Host, source: WindowRef, origin: &str, data: &[u8], ports: &[(u64, u64)])
 Page:: fn frame_tree(&mut self, tree: FrameTree)
 Page:: fn freeze(&mut self, host: &mut dyn Host) -> bool
+Page:: fn fs_answer(&mut self, host: &mut dyn Host, request: u32, answer: rsm_webapi::fsaccess::FsAnswer)
 Page:: fn fullscreen_reply(&mut self, host: &mut dyn Host, id: u32, on: bool)
 Page:: fn gpu_ready(&mut self, host: &mut dyn Host)
 Page:: fn has_before_unload_listeners(&self) -> bool
@@ -45,11 +51,13 @@ Page:: fn idb_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
 Page:: fn idle(&self) -> bool
 Page:: fn image_count(&self) -> usize
 Page:: fn input(&mut self, host: &mut dyn Host, event: &InputEvent)
+Page:: fn keydown_cancelled(&self) -> bool
 Page:: fn layout_passes(&self) -> u64
 Page:: fn leaving(&mut self, host: &mut dyn Host, key: &str)
-Page:: fn lend_agent(&mut self, mut agent: rsm_webapi::Agent, page: u32)
-Page:: fn lend_peer(&mut self)
+Page:: fn lend_agent(&mut self, mut agent: rsm_webapi::Agent, page: u32, order: &AgentOrder)
+Page:: fn lend_peer(&mut self, page: u32, order: &AgentOrder)
 Page:: fn load_document(&mut self, host: &mut dyn Host, head: &ResponseHead, script: Option<ScriptOptions>)
+Page:: fn load_popup(&mut self, host: &mut dyn Host, head: &ResponseHead, script: ScriptOptions, popup: Popup)
 Page:: fn media_button(&mut self, host: &mut dyn Host, button: crate::host::MediaButton)
 Page:: fn media_event(&mut self, host: &mut dyn Host, player: u32, update: crate::media::MediaUpdate)
 Page:: fn media_menu(&mut self, host: &mut dyn Host, action: crate::host::MediaMenuAction)
@@ -63,6 +71,8 @@ Page:: fn permissions_changed(&mut self, host: &mut dyn Host)
 Page:: fn picture_in_picture(&mut self, host: &mut dyn Host, player: u32, event: crate::host::PictureInPictureEvent, width: u32, height: u32)
 Page:: fn pointer_lock_reply(&mut self, host: &mut dyn Host, id: u32, result: u8)
 Page:: fn port_message(&mut self, host: &mut dyn Host, port: u64, data: &[u8], ports: &[(u64, u64)])
+Page:: fn print(&mut self, host: &mut dyn Host, setup: &PrintSetup, stop: &mut dyn FnMut() -> bool) -> Result<Vec<PrintedPage>, PrintError>
+Page:: fn reactivation(&mut self, entry: rsm_webapi::HistoryEntry, from: Option<rsm_webapi::HistoryEntry>)
 Page:: fn remember_scroll(&mut self, index: u32, at: (f32, f32))
 Page:: fn resize(&mut self, host: &mut dyn Host, width: u32, height: u32, scale: f32)
 Page:: fn resource_timing(&mut self, id: RequestId, t: rsm_webapi::ResourceTiming)
@@ -79,10 +89,13 @@ Page:: fn scripted(&self) -> bool
 Page:: fn scroll_position(&self) -> (f32, f32)
 Page:: fn scrolled(&mut self, host: &mut dyn Host, to: (f32, f32), serial: u32)
 Page:: fn selected_text(&self) -> String
+Page:: fn serve_emitted(&mut self, host: &mut dyn Host, emitted: Emitted)
+Page:: fn set_background(&mut self, background: bool)
 Page:: fn set_dark(&mut self, host: &mut dyn Host, dark: bool)
 Page:: fn set_frame(&mut self, frame: FrameOptions)
 Page:: fn set_frame_focus(&mut self, host: &mut dyn Host, at: FrameFocus)
 Page:: fn set_gl_overlay(&mut self, host: &mut dyn Host, on: bool)
+Page:: fn set_inbound_transition(&mut self, captured: rsm_view_transition::Captured)
 Page:: fn set_manual_clock(&mut self, now: Instant)
 Page:: fn set_manual_clock_step(&mut self, step: std::time::Duration)
 Page:: fn set_media_formats(&mut self, formats: rsm_media::mime::Formats)
@@ -91,7 +104,11 @@ Page:: fn set_rendered(&mut self, host: &mut dyn Host, rendered: bool)
 Page:: fn set_sandbox(&mut self, opaque_origin: bool, forms_blocked: bool)
 Page:: fn set_sandbox_navigation(&mut self, limit: Option<(bool, bool)>)
 Page:: fn set_screen(&mut self, host: &mut dyn Host, screen: rsm_webapi::ScreenInfo)
+Page:: fn set_scripts_blocked(&mut self, blocked: bool)
+Page:: fn set_sight(&mut self, host: &mut dyn Host, given: Option<IRect>, place: Option<crate::host::FramePlace>)
+Page:: fn set_time_zone(&mut self, changes: &[TimeChange], zone: &str)
 Page:: fn set_video_overlay(&mut self, on: bool)
+Page:: fn set_visibility(&mut self, host: &mut dyn Host, visible: bool, background: bool)
 Page:: fn set_visible(&mut self, host: &mut dyn Host, visible: bool)
 Page:: fn set_visited_links(&mut self, urls: Vec<String>)
 Page:: fn set_window_context(&mut self, context: Option<WindowState>)
@@ -100,6 +117,7 @@ Page:: fn share(&mut self, page: u32) -> Option<rsm_webapi::Agent>
 Page:: fn shared(&self) -> bool
 Page:: fn shared_worker_connect(&mut self, host: &mut dyn Host, port: u64, peer: u64)
 Page:: fn shared_worker_error(&mut self, host: &mut dyn Host, id: u32, message: &str)
+Page:: fn smil_samples(&self) -> u64
 Page:: fn start_service_worker(&mut self, host: &mut dyn Host, url: &str, module: bool, start: &[u8])
 Page:: fn start_shared_worker(&mut self, host: &mut dyn Host, url: &str, name: &str, module: bool, credentials: &str, source: Option<Vec<u8>>)
 Page:: fn starts_at_entry(&mut self, index: u32)
@@ -109,506 +127,35 @@ Page:: fn storage_access_reply(&mut self, host: &mut dyn Host, id: u32, granted:
 Page:: fn storage_changed(&mut self, host: &mut dyn Host, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String)
 Page:: fn style_installs(&self) -> u64
 Page:: fn style_scans(&self) -> (usize, usize)
+Page:: fn svg_conversions(&self) -> u64
+Page:: fn svg_style_passes(&self) -> u32
 Page:: fn sw_message(&mut self, host: &mut dyn Host, ctx: u32, data: &[u8])
 Page:: fn sw_ports_arrive(&mut self, host: &mut dyn Host, ctx: u32, ports: &[(u64, u64)])
+Page:: fn swap(&mut self, kind: u8, to: Option<rsm_webapi::HistoryEntry>)
+Page:: fn swap_with_transition(&mut self, host: &mut dyn Host, kind: u8, to: Option<rsm_webapi::HistoryEntry>) -> Option<rsm_view_transition::Captured>
+Page:: fn tab_enter(&mut self, host: &mut dyn Host, after: Option<u32>, forward: bool, commit: bool) -> TabStep
+Page:: fn tab_leaves(&mut self)
+Page:: fn take_popup(&mut self, agent: &mut rsm_webapi::Agent, key: u32, page: u32, services: Services) -> Option<Popup>
+Page:: fn take_tab_step(&mut self) -> Option<TabStep>
 Page:: fn thaw(&mut self, host: &mut dyn Host)
 Page:: fn tick(&mut self, host: &mut dyn Host, now: Instant) -> Option<Instant>
+Page:: fn timeline_name_visits(&self) -> u64
+Page:: fn timeline_passes(&self) -> u64
 Page:: fn timer_due(&self) -> Option<Instant>
 Page:: fn traverse(&mut self, host: &mut dyn Host, url: &str, index: u32, list: Option<rsm_webapi::HistoryList>, user: bool, cancelable: bool)
 Page:: fn unload_document(&mut self, host: &mut dyn Host)
 Page:: fn upload_sent(&mut self, host: &mut dyn Host, id: RequestId, sent: u64)
+Page:: fn watch_frame(&mut self, host: &mut dyn Host, key: u32, watch: u8)
 Page:: fn wheel_seen(&mut self, host: &mut dyn Host, event: &InputEvent)
 Page:: fn window_state(&mut self, host: &mut dyn Host, state: WindowState)
 Page:: fn workers_busy(&self) -> bool
 Page:: fn ws_notice(&mut self, host: &mut dyn Host, socket: u32, notice: rsm_webapi::WsNotice)
-ReferrerPolicy:: fn parse(s: &str) -> Option<ReferrerPolicy>
-ResponseHead:: fn charset(&self) -> Option<String>
-ResponseHead:: fn header(&self, name: &str) -> Option<&str>
-ResponseHead:: fn mime(&self) -> String
-ResponseHead:: fn ok(&self) -> bool
-Role:: fn is_credential(self) -> bool
-Role:: fn is_password(self) -> bool
-autofill: FieldInfo.autocomplete: String
-autofill: FieldInfo.hints: String
-autofill: FieldInfo.ty: String
-autofill: FieldInfo.value: String
-autofill: FocusedField.form: FormKind
-autofill: FocusedField.id: u32
-autofill: FocusedField.rect: IRect
-autofill: FocusedField.role: Role
-autofill: FormKind::Change
-autofill: FormKind::Login
-autofill: FormKind::Signup
-autofill: Role::City
-autofill: Role::Country
-autofill: Role::CurrentPassword
-autofill: Role::Email
-autofill: Role::FamilyName
-autofill: Role::FullName
-autofill: Role::GivenName
-autofill: Role::NewPassword
-autofill: Role::Organization
-autofill: Role::PostalCode
-autofill: Role::Region
-autofill: Role::Street
-autofill: Role::Tel
-autofill: Role::Username
-autofill: Submitted.kind: FormKind
-autofill: Submitted.old_password: String
-autofill: Submitted.password: String
-autofill: Submitted.username: String
-autofill: const MAX_VALUE: usize
-autofill: enum FormKind
-autofill: enum Role
-autofill: fn classify(fields: &[FieldInfo], use_values: bool) -> (Vec<Option<Role>>, Option<FormKind>)
-autofill: fn submitted(fields: &[FieldInfo]) -> Option<Submitted>
-autofill: struct FieldInfo
-autofill: struct FocusedField
-autofill: struct Submitted
-clipboard: Clipboard.html: Option<String>
-clipboard: Clipboard.image: Option<ClipboardImage>
-clipboard: Clipboard.text: Option<String>
-clipboard: ClipboardImage.bgra: Vec<u8>
-clipboard: ClipboardImage.height: u32
-clipboard: ClipboardImage.width: u32
-clipboard: ClipboardOutcome::Blocked
-clipboard: ClipboardOutcome::Failed
-clipboard: ClipboardOutcome::NotAllowed
-clipboard: ClipboardOutcome::NotFocused
-clipboard: ClipboardOutcome::Ok(Clipboard)
-clipboard: enum ClipboardOutcome
-clipboard: struct Clipboard
-clipboard: struct ClipboardImage
-host: CacheMode::Default
-host: CacheMode::ForceCache
-host: CacheMode::NoCache
-host: CacheMode::NoStore
-host: CacheMode::OnlyIfCached
-host: CacheMode::Reload
-host: ConsoleLevel::Debug
-host: ConsoleLevel::Error
-host: ConsoleLevel::Info
-host: ConsoleLevel::Log
-host: ConsoleLevel::Warn
-host: ContextMedia.audio: bool
-host: ContextMedia.controls: bool
-host: ContextMedia.in_pip: bool
-host: ContextMedia.loops: bool
-host: ContextMedia.pip: bool
-host: ContextMedia.url: Option<String>
-host: ContextMenu.editable: bool
-host: ContextMenu.flags: EditFlags
-host: ContextMenu.image_url: Option<String>
-host: ContextMenu.link_text: String
-host: ContextMenu.link_url: Option<String>
-host: ContextMenu.media: Option<ContextMedia>
-host: ContextMenu.selection: String
-host: ContextMenu.x: i32
-host: ContextMenu.y: i32
-host: Credentials::Include
-host: Credentials::Omit
-host: Credentials::SameOrigin
-host: Cursor::Arrow
-host: Cursor::Crosshair
-host: Cursor::Hand
-host: Cursor::Help
-host: Cursor::Hidden
-host: Cursor::Move
-host: Cursor::NotAllowed
-host: Cursor::Progress
-host: Cursor::ResizeEW
-host: Cursor::ResizeNESW
-host: Cursor::ResizeNS
-host: Cursor::ResizeNWSE
-host: Cursor::Text
-host: Cursor::Wait
-host: Destination::Empty
-host: Destination::Font
-host: Destination::Image
-host: Destination::Media
-host: Destination::Script
-host: Destination::Style
-host: Destination::Worker
-host: DigestAlg::Sha1
-host: DigestAlg::Sha256
-host: DigestAlg::Sha384
-host: DigestAlg::Sha512
-host: Disposition::BackgroundTab
-host: Disposition::CurrentTab
-host: Disposition::ForegroundTab
-host: Disposition::NewWindow
-host: EditCommand::Copy
-host: EditCommand::Cut
-host: EditCommand::Delete
-host: EditCommand::Paste
-host: EditCommand::Redo
-host: EditCommand::SelectAll
-host: EditCommand::Undo
-host: EditCommand::Unselect
-host: EditFlags.copy: bool
-host: EditFlags.cut: bool
-host: EditFlags.delete: bool
-host: EditFlags.paste: bool
-host: EditFlags.redo: bool
-host: EditFlags.select_all: bool
-host: EditFlags.undo: bool
-host: FetchRequest.body: Option<std::sync::Arc<[u8]>>
-host: FetchRequest.cache: CacheMode
-host: FetchRequest.credentials: Credentials
-host: FetchRequest.destination: Destination
-host: FetchRequest.files: Vec<FileSpan>
-host: FetchRequest.headers: Vec<(String, String)>
-host: FetchRequest.keepalive: bool
-host: FetchRequest.method: String
-host: FetchRequest.mode: RequestMode
-host: FetchRequest.paced: bool
-host: FetchRequest.priority: Priority
-host: FetchRequest.progress: bool
-host: FetchRequest.redirect: RedirectMode
-host: FetchRequest.referrer_policy: Option<ReferrerPolicy>
-host: FetchRequest.url: String
-host: FetchRequest.worker: u32
-host: FrameFocus::Child(u32)
-host: FrameFocus::Elsewhere
-host: FrameFocus::Here
-host: FrameOptions.ancestor_origins: Vec<String>
-host: FrameOptions.base: String
-host: FrameOptions.depth: u8
-host: FrameOptions.margin: (Option<u32>, Option<u32>)
-host: FrameOptions.name: String
-host: FrameOptions.no_scrollbars: bool
-host: FrameOptions.origin: String
-host: FrameRequest.allow: String
-host: FrameRequest.allowfullscreen: bool
-host: FrameRequest.margin: (Option<u32>, Option<u32>)
-host: FrameRequest.name: String
-host: FrameRequest.no_scrollbars: bool
-host: FrameRequest.referrer_policy: Option<ReferrerPolicy>
-host: FrameRequest.replace: bool
-host: FrameRequest.sandbox: Option<String>
-host: FrameRequest.srcdoc: Option<String>
-host: FrameRequest.url: String
-host: HashAlg::Sha256
-host: HashAlg::Sha384
-host: HashAlg::Sha512
-host: Host: fn audio_open(&mut self, player: u32, sample_rate: u32)
-host: Host: fn autofill_focus(&mut self, field: Option<crate::autofill::FocusedField>)
-host: Host: fn cache_send(&mut self, ctx: u32, data: Vec<u8>)
-host: Host: fn cancel_fetch(&mut self, id: RequestId)
-host: Host: fn capture_send(&mut self, op: rsm_webapi::capture::CaptureOp)
-host: Host: fn clipboard_read(&mut self, request: u32, image: bool)
-host: Host: fn clipboard_write(&mut self, command_id: u32, request: u32, data: Clipboard)
-host: Host: fn console(&mut self, level: ConsoleLevel, message: &str, source: &str, line: u32)
-host: Host: fn context_menu(&mut self, menu: ContextMenu)
-host: Host: fn coord_send(&mut self, ctx: u32, op: rsm_webapi::CoordOp)
-host: Host: fn credentials_send(&mut self, op: rsm_webapi::credentials::CredentialsOp)
-host: Host: fn device_send(&mut self, op: rsm_webapi::devices::DeviceOp)
-host: Host: fn digest(&mut self, alg: HashAlg, data: &[u8]) -> Option<Vec<u8>>
-host: Host: fn fetch(&mut self, req: FetchRequest) -> RequestId
-host: Host: fn fetch_csp(&mut self, req: FetchRequest, csp_src: Vec<Vec<String>>) -> RequestId
-host: Host: fn fetch_keepalive(&mut self, req: FetchRequest, csp_src: Vec<Vec<String>>)
-host: Host: fn find_result(&mut self, find_id: u32, matches: u32, active: u32)
-host: Host: fn form_submitted(&mut self, form: crate::autofill::Submitted)
-host: Host: fn frame_detach(&mut self, key: u32)
-host: Host: fn frame_fullscreen_exit(&mut self, frame: u32)
-host: Host: fn frame_navigate(&mut self, key: u32, req: FrameRequest)
-host: Host: fn frame_rendered(&mut self, key: u32, rendered: bool)
-host: Host: fn frame_sandbox(&mut self, key: u32, sandbox: Option<&str>)
-host: Host: fn fullscreen(&mut self, id: u32, on: bool)
-host: Host: fn history_command(&mut self, command: rsm_webapi::HistoryCommand)
-host: Host: fn history_go(&mut self, delta: i32)
-host: Host: fn idb_send(&mut self, ctx: u32, data: Vec<u8>)
-host: Host: fn invalidate(&mut self, rect: Option<IRect>)
-host: Host: fn load_state(&mut self, state: LoadState, progress: f32)
-host: Host: fn media_close(&mut self, player: u32)
-host: Host: fn media_command(&mut self, player: u32, command: rsm_media::element::Command)
-host: Host: fn media_open(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str)
-host: Host: fn media_open_csp(&mut self, player: u32, url: &str, cors: MediaCors, mime: &str, csp_src: Vec<Vec<String>>)
-host: Host: fn media_open_mse(&mut self, player: u32)
-host: Host: fn media_panel(&mut self, panel: Option<MediaPanel>)
-host: Host: fn media_source(&mut self, player: u32, request: MseRequest)
-host: Host: fn meta_policy(&mut self, policy: &str)
-host: Host: fn navigate(&mut self, req: NavigationRequest)
-host: Host: fn navigate_frame(&mut self, window: Option<WindowRef>, name: &str, req: NavigationRequest)
-host: Host: fn net_read(&mut self, id: RequestId, bytes: usize)
-host: Host: fn picture_in_picture(&mut self, player: u32, ask: PictureInPictureAsk, width: u32, height: u32)
-host: Host: fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool)
-host: Host: fn port_close(&mut self, port: u64)
-host: Host: fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>)
-host: Host: fn post_message(&mut self, target: WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>)
-host: Host: fn preconnect(&mut self, origin: &str, dns_only: bool, anonymous: bool)
-host: Host: fn reload(&mut self)
-host: Host: fn request_frame(&mut self)
-host: Host: fn same_document_navigation(&mut self, update: &rsm_webapi::HistoryUpdate)
-host: Host: fn scroll_position(&mut self, x: f32, y: f32)
-host: Host: fn set_cursor(&mut self, cursor: Cursor)
-host: Host: fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>)
-host: Host: fn set_hover_link(&mut self, url: Option<&str>)
-host: Host: fn set_title(&mut self, title: &str)
-host: Host: fn shared_worker(&mut self, request: rsm_webapi::SharedWorkerRequest)
-host: Host: fn shared_worker_closed(&mut self, failed: bool)
-host: Host: fn sw_send(&mut self, ctx: u32, data: Vec<u8>)
-host: Host: fn text_input_state(&mut self, editable: bool, caret: IRect)
-host: Host: fn warn(&mut self, message: &str, source: &str)
-host: Host: fn wheel_zoom(&mut self, zoom_in: bool)
-host: Host: fn window_op(&mut self, op: WindowOp, referrer_policy: Option<ReferrerPolicy>)
-host: Host: fn ws_abort(&mut self, socket: u32)
-host: Host: fn ws_close(&mut self, socket: u32, code: Option<u16>, reason: &str)
-host: Host: fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: &[String])
-host: Host: fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>)
-host: InputEvent::Focus(bool)
-host: InputEvent::ImeCommit(String)
-host: InputEvent::ImeEnd
-host: InputEvent::ImePreedit { text: String, cursor: Option<usize> }
-host: InputEvent::KeyDown { key: Key, vk: u16, mods: Modifiers }
-host: InputEvent::KeyUp { key: Key, vk: u16, mods: Modifiers }
-host: InputEvent::MouseDown { button: MouseButton, x: i32, y: i32, clicks: u8, mods: Modifiers }
-host: InputEvent::MouseLeave
-host: InputEvent::MouseMotion { dx: i32, dy: i32, left: bool, mods: Modifiers }
-host: InputEvent::MouseMove { x: i32, y: i32, left: bool, mods: Modifiers }
-host: InputEvent::MouseUp { button: MouseButton, x: i32, y: i32, mods: Modifiers }
-host: InputEvent::SystemMediaKey { key: Key, vk: u16, mods: Modifiers }
-host: InputEvent::Text(String)
-host: InputEvent::Wheel { x: i32, y: i32, dx: f32, dy: f32, precise: bool, mods: Modifiers }
-host: Key::Backspace
-host: Key::Delete
-host: Key::Down
-host: Key::End
-host: Key::Enter
-host: Key::Escape
-host: Key::F4
-host: Key::Home
-host: Key::Left
-host: Key::Other
-host: Key::PageDown
-host: Key::PageUp
-host: Key::Right
-host: Key::Space
-host: Key::Tab
-host: Key::Up
-host: LoadState::Complete
-host: LoadState::Failed
-host: LoadState::Interactive
-host: LoadState::Started
-host: MediaButton::Next
-host: MediaButton::Pause
-host: MediaButton::Play
-host: MediaButton::Previous
-host: MediaButton::SeekTo(u64)
-host: MediaButton::Stop
-host: MediaCors::Anonymous
-host: MediaCors::None
-host: MediaCors::UseCredentials
-host: MediaMenuAction::Controls
-host: MediaMenuAction::Loop
-host: MediaMenuAction::PictureInPicture
-host: MediaPanel.album: String
-host: MediaPanel.artist: String
-host: MediaPanel.duration_ms: u64
-host: MediaPanel.next: bool
-host: MediaPanel.playing: bool
-host: MediaPanel.position_ms: u64
-host: MediaPanel.previous: bool
-host: MediaPanel.rate_milli: u32
-host: MediaPanel.seek: bool
-host: MediaPanel.title: String
-host: Modifiers.alt: bool
-host: Modifiers.ctrl: bool
-host: Modifiers.meta: bool
-host: Modifiers.shift: bool
-host: MouseButton::Left
-host: MouseButton::Middle
-host: MouseButton::Other
-host: MouseButton::Right
-host: NavigationRequest.body: Option<Vec<u8>>
-host: NavigationRequest.content_type: Option<String>
-host: NavigationRequest.disposition: Disposition
-host: NavigationRequest.files: Vec<FileSpan>
-host: NavigationRequest.form: bool
-host: NavigationRequest.method: &'static str
-host: NavigationRequest.opener: bool
-host: NavigationRequest.referrer_policy: Option<ReferrerPolicy>
-host: NavigationRequest.replace: bool
-host: NavigationRequest.url: String
-host: NavigationRequest.user_gesture: bool
-host: PageOptions.composited: bool
-host: PageOptions.dark: bool
-host: PageOptions.fonts: Arc<FontDb>
-host: PageOptions.height: u32
-host: PageOptions.reduced_motion: bool
-host: PageOptions.scale: f32
-host: PageOptions.visible: bool
-host: PageOptions.waker: Waker
-host: PageOptions.width: u32
-host: PageOptions.zoom: f32
-host: Painted.list: Arc<DisplayList>
-host: Painted.scroll: Option<(i32, i32, IRect)>
-host: PictureInPictureAsk::Exit
-host: PictureInPictureAsk::Request
-host: PictureInPictureAsk::Update
-host: PictureInPictureEvent::Closed
-host: PictureInPictureEvent::Entered
-host: PictureInPictureEvent::Left
-host: PictureInPictureEvent::Refused
-host: PictureInPictureEvent::Resized
-host: PictureInPictureEvent::Toggle
-host: RedirectMode::Error
-host: RedirectMode::Follow
-host: RedirectMode::Manual
-host: ReferrerPolicy::NoReferrer
-host: ReferrerPolicy::NoReferrerWhenDowngrade
-host: ReferrerPolicy::Origin
-host: ReferrerPolicy::OriginWhenCrossOrigin
-host: ReferrerPolicy::SameOrigin
-host: ReferrerPolicy::StrictOrigin
-host: ReferrerPolicy::StrictOriginWhenCrossOrigin
-host: ReferrerPolicy::UnsafeUrl
-host: RequestMode::Cors
-host: RequestMode::Navigate
-host: RequestMode::NoCors
-host: RequestMode::SameOrigin
-host: ResponseHead.constructed: bool
-host: ResponseHead.content_type: String
-host: ResponseHead.cors: bool
-host: ResponseHead.headers: Vec<(String, String)>
-host: ResponseHead.opaque: bool
-host: ResponseHead.opaque_redirect: bool
-host: ResponseHead.redirected: bool
-host: ResponseHead.status: u16
-host: ResponseHead.status_text: String
-host: ResponseHead.url: String
-host: ScriptDialog::Alert
-host: ScriptDialog::Confirm
-host: ScriptDialog::Prompt(&'a str)
-host: ScriptOptions.audio_thread: Option<fn()>
-host: ScriptOptions.budget: PageBudget
-host: ScriptOptions.budget_clock: Option<rsm_js::BudgetClock>
-host: ScriptOptions.canvas_noise: bool
-host: ScriptOptions.cookies_allowed: bool
-host: ScriptOptions.cross_origin_isolated: bool
-host: ScriptOptions.data_blocked: bool
-host: ScriptOptions.heap_bytes: usize
-host: ScriptOptions.languages: Vec<String>
-host: ScriptOptions.navigation: rsm_webapi::NavigationTiming
-host: ScriptOptions.pdf_viewer: bool
-host: ScriptOptions.referrer: String
-host: ScriptOptions.services: std::rc::Rc<std::cell::RefCell<dyn ScriptServices>>
-host: ScriptOptions.task_time: std::time::Duration
-host: ScriptOptions.time_origin_ms: f64
-host: ScriptOptions.time_zone: Vec<TimeChange>
-host: ScriptServices: fn capture(&mut self) -> bool
-host: ScriptServices: fn capture_streams(&mut self) -> bool
-host: ScriptServices: fn clipboard_allowed(&mut self, write: bool) -> bool
-host: ScriptServices: fn cookies(&mut self) -> String
-host: ScriptServices: fn decided_media_formats(&mut self) -> Option<rsm_media::mime::Formats>
-host: ScriptServices: fn device_allowed(&mut self, what: rsm_webapi::devices::Policy) -> bool
-host: ScriptServices: fn devices(&mut self) -> bool
-host: ScriptServices: fn dialog(&mut self, kind: ScriptDialog<'_>, message: &str) -> Option<String>
-host: ScriptServices: fn digest(&mut self, alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>>
-host: ScriptServices: fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32>
-host: ScriptServices: fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32>
-host: ScriptServices: fn fullscreen_allowed(&mut self) -> bool
-host: ScriptServices: fn history_length(&mut self) -> u32
-host: ScriptServices: fn history_list(&mut self) -> rsm_webapi::HistoryList
-host: ScriptServices: fn passkeys(&mut self) -> bool
-host: ScriptServices: fn permission_allowed(&mut self, what: Permission) -> Option<bool>
-host: ScriptServices: fn permission_state(&mut self, what: Permission) -> Option<bool>
-host: ScriptServices: fn picture_in_picture_allowed(&mut self) -> bool
-host: ScriptServices: fn random_bytes(&mut self, out: &mut [u8])
-host: ScriptServices: fn request_permission(&mut self, what: Permission, id: u32) -> Option<bool>
-host: ScriptServices: fn request_storage_access(&mut self, id: u32) -> Option<bool>
-host: ScriptServices: fn service_workers(&mut self) -> bool
-host: ScriptServices: fn set_cookie(&mut self, line: &str)
-host: ScriptServices: fn storage(&mut self, session: bool, op: StorageOp<'_>) -> Result<StorageReply, StorageError>
-host: ScriptServices: fn storage_access(&mut self) -> bool
-host: ScriptServices: fn thread_crypto(&mut self) -> Option<Arc<dyn ThreadCrypto>>
-host: ScriptServices: fn thread_files(&mut self) -> Option<Arc<dyn ThreadFiles>>
-host: ScriptServices: fn thread_webgl(&mut self) -> Option<Arc<dyn ThreadWebGl>>
-host: ScriptServices: fn video_frame(&mut self, player: u32) -> Option<(u32, u32, Vec<u8>)>
-host: ScriptServices: fn webgl2_enabled(&mut self) -> bool
-host: ScriptServices: fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi::WebGlBackend>>
-host: StopFind::Activate
-host: StopFind::Clear
-host: StopFind::KeepSelection
-host: StorageError::Denied
-host: StorageError::Quota
-host: StorageOp::Clear
-host: StorageOp::Get(&'a str)
-host: StorageOp::Keys
-host: StorageOp::Remove(&'a str)
-host: StorageOp::Set(&'a str, &'a str)
-host: StorageReply::Done
-host: StorageReply::Keys(Vec<String>)
-host: StorageReply::Value(Option<String>)
-host: ThreadCrypto: fn digest(&self, alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>>
-host: ThreadCrypto: fn random_bytes(&self, out: &mut [u8])
-host: ThreadFiles: fn read(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>>
-host: ThreadWebGl: fn backend(&self) -> Option<Box<dyn rsm_webapi::WebGlBackend>>
-host: ThreadWebGl: fn webgl2_enabled(&self) -> bool
-host: TimeChange.from_ms: i64
-host: TimeChange.offset_min: i32
-host: enum CacheMode
-host: enum ConsoleLevel
-host: enum Credentials
-host: enum Cursor
-host: enum Destination
-host: enum DigestAlg
-host: enum Disposition
-host: enum EditCommand
-host: enum FrameFocus
-host: enum HashAlg
-host: enum InputEvent
-host: enum Key
-host: enum LoadState
-host: enum MediaButton
-host: enum MediaCors
-host: enum MediaMenuAction
-host: enum MouseButton
-host: enum PictureInPictureAsk
-host: enum PictureInPictureEvent
-host: enum RedirectMode
-host: enum ReferrerPolicy
-host: enum RequestMode
-host: enum ScriptDialog<'a>
-host: enum StopFind
-host: enum StorageError
-host: enum StorageOp<'a>
-host: enum StorageReply
-host: struct ContextMedia
-host: struct ContextMenu
-host: struct EditFlags
-host: struct FetchRequest
-host: struct FrameOptions
-host: struct FrameRequest
-host: struct MediaPanel
-host: struct Modifiers
-host: struct NavigationRequest
-host: struct PageOptions
-host: struct Painted
-host: struct ResponseHead
-host: struct ScriptOptions
-host: struct TimeChange
-host: trait Host
-host: trait ScriptServices
-host: trait ThreadCrypto: Send + Sync
-host: trait ThreadFiles: Send + Sync
-host: trait ThreadWebGl: Send + Sync
-host: type RequestId = u32
-host: type Waker = Arc<dyn Fn() + Send + Sync>
-host: use crate::clipboard::{Clipboard, ClipboardImage, ClipboardOutcome}
-host: use rsm_webapi::Priority
-host: use rsm_webapi::{ChosenFile, FileSpan}
-host: use rsm_webapi::{FrameSel, FrameTree, NamedBase, PageBudget, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice, validate_message}
-host: use rsm_webapi::{MseCodec, MseRequest}
-impl FieldInfo
+autofill: use rsm_engine_host::FocusedField
+autofill: use rsm_formvalue::autofill::{FieldInfo, FormKind, MAX_VALUE, Role, Submitted, classify, submitted}
+host: use rsm_engine_host::*
+impl AgentOrder
+impl Emitted
 impl Page
-impl ReferrerPolicy
-impl ResponseHead
-impl Role
-limits: const FONT_BUDGET: usize
-limits: const IMAGE_DATA_BUDGET: usize
-limits: const IMAGE_IDLE_BUDGET: usize
-limits: const IMAGE_PIXEL_BUDGET: usize
 limits: const LIST_BUDGET: usize
 limits: const MAX_CLIPBOARD_OPS: usize
 limits: const MAX_CLIPBOARD_PIXELS: usize
@@ -616,52 +163,48 @@ limits: const MAX_CLIPBOARD_SIDE: u32
 limits: const MAX_CLIPBOARD_TEXT: usize
 limits: const MAX_DOCUMENT: usize
 limits: const MAX_FETCHES: usize
-limits: const MAX_FONT_BYTES: usize
-limits: const MAX_IMAGES: usize
-limits: const MAX_IMAGE_BYTES: usize
 limits: const MAX_IMPORT_DEPTH: usize
 limits: const MAX_INSERTED: usize
-limits: const MAX_LAYERS: usize
 limits: const MAX_MESSAGE: usize
 limits: const MAX_PLAIN_TEXT: usize
-limits: const MAX_PLAYERS: usize
 limits: const MAX_PRELOADS: usize
 limits: const MAX_PRELOAD_BYTES: usize
 limits: const MAX_RANGE_RECT_NODES: usize
 limits: const MAX_RESTART_BYTES: usize
 limits: const MAX_SCOPED_SHEETS: usize
 limits: const MAX_SCRIPT: usize
-limits: const MAX_SCRIPT_FONT_FACES: usize
 limits: const MAX_SHEET: usize
 limits: const MAX_SHEETS: usize
 limits: const MAX_SRCDOC: usize
-limits: const MAX_TILES: usize
 limits: const MAX_URL: usize
 limits: const MAX_VISITED: usize
-limits: const MAX_WEB_FONTS: usize
 limits: const MAX_WINDOW_NAME: usize
 limits: const UNLOAD_BUDGET: std::time::Duration
 limits: use rsm_anim::limits::MAX_ANIMATIONS
 limits: use rsm_compose::MAX_FRAMES
 limits: use rsm_editing::limits::{MAX_CARET_UNITS, MAX_COPY, MAX_FIELD, MAX_FORM_BODY, MAX_MATCHES, MAX_UNDO}
-limits: use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS}
-media: MediaUpdate::AudioRing(Box<dyn SharedBytes + Send>)
-media: MediaUpdate::Control(Box<dyn SharedBytes + Send>)
-media: MediaUpdate::Decoder { gpu: bool }
-media: MediaUpdate::Frames { memory: Box<dyn SharedBytes>, width: u32, height: u32 }
-media: MediaUpdate::Origin { opaque: bool }
-media: MediaUpdate::State(Update)
-media: enum MediaUpdate
+limits: use rsm_svg::limits::{MAX_SVG_BYTES, MAX_SVG_ITEMS, MAX_SVG_OUTLINE_POINTS}
+limits: use rsm_webfonts::limits::{FONT_BUDGET, MAX_FONT_BYTES, MAX_SCRIPT_FONT_FACES, MAX_WEB_FONTS}
 mod autofill
 mod host
 mod limits
+order: struct AgentOrder(Rc<RefCell<State>>)
+order: struct Emitted
 page: Commit.frame: Option<Arc<Frame>>
 page: Commit.order: Option<ScrollOrder>
 page: struct Commit
 page: struct Page
+page: struct Popup(Script)
+script: fn response_head(h: &host::ResponseHead) -> w::ResponseHead
+use compose::paper::{PrintError, PrintSetup, PrintedPage}
 use compose::{GlPlace, VideoLayer}
 use media::MediaUpdate
-use page::{Commit, Page}
+use order::{AgentOrder, Emitted}
+use page::{Commit, Page, Popup}
 use rsm_compose as compose
+use rsm_css::PageBox
+use rsm_drag as drag
 use rsm_editing::form_memory::SavedControl
-use rsm_js::set_compile_thread_init
+use rsm_js::{Cutoff, set_compile_thread_init, set_thread_stack_budget}
+use rsm_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES}
+use script::response_head

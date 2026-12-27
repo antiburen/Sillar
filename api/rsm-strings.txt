@@ -30,8 +30,11 @@ const ADVANCED: &Text
 const ALL: &[(&str, &Text)]
 const ALLOW: &Text
 const ALLOWED: &Text
+const ALLOW_CHANGES: &Text
 const ALLOW_HERE: &Text
 const ALLOW_SITE: &Text
+const ALLOW_THIS_TIME: &Text
+const ALLOW_WHILE_VISITING: &Text
 const ALL_FILES: &Text
 const APP_NAME: &str
 const AUTOFILL: &Text
@@ -50,6 +53,7 @@ const BOOKMARK_MANAGER: &Text
 const BOOKMARK_REMOVED: &Text
 const BOOKMARK_THIS: &Text
 const CANCEL: &Text
+const CANNOT_OPEN: &Text
 const CAPTIONS_OFF: &Text
 const CAPTIONS_UNKNOWN: &Text
 const CERTIFICATE: &Text
@@ -99,6 +103,7 @@ const DL_COMPLETE: &Text
 const DL_FAILED: &Text
 const DL_INTERRUPTED: &Text
 const DONE: &Text
+const DONT_ALLOW: &Text
 const DOWNLOADS: &Text
 const DOWNLOADS_EMPTY: &Text
 const DUPLICATE: &Text
@@ -113,6 +118,8 @@ const FILES_BUTTON: &Text
 const FILE_BUTTON: &Text
 const FILE_NONE: &Text
 const FIND: &Text
+const FORGET_CAPTURE: &Text
+const FORM_BAD_DATE: &Text
 const FORM_CHECKBOX: &Text
 const FORM_EMAIL: &Text
 const FORM_FILE: &Text
@@ -132,6 +139,7 @@ const FRAME_LIMIT: &Text
 const FULLSCREEN_EXIT: &Text
 const FULLSCREEN_POINTER_EXIT: &Text
 const GO_BACK: &Text
+const HANG_ALSO: &Text
 const HANG_KILL: &Text
 const HANG_TEXT: &Text
 const HANG_TITLE: &Text
@@ -180,6 +188,7 @@ const PASSWORDS: &Text
 const PASTE: &Text
 const PDF_DOWNLOAD: &Text
 const PDF_FAILED: &Text
+const PDF_FILES: &Text
 const PDF_FIT: &Text
 const PDF_GO_TO_PAGE: &Text
 const PDF_INCOMPLETE: &Text
@@ -189,6 +198,12 @@ const PDF_TOO_BIG: &Text
 const PIN: &Text
 const PIP_TITLE: &Text
 const POINTER_EXIT: &Text
+const PRINT: &Text
+const PRINT_BACKGROUNDS: &Text
+const PRINT_FAILED: &Text
+const PRINT_SAVE: &Text
+const PRINT_TEXT: &Text
+const PRINT_TITLE: &Text
 const PROFILE_BUSY: &Text
 const PROFILE_HUNG: &Text
 const PROFILE_OLDER: &Text
@@ -246,6 +261,14 @@ const RANGE_MONTH: &Text
 const RANGE_WEEK: &Text
 const RECENT_DOWNLOADS: &Text
 const REDO: &Text
+const REFUSED_CREDENTIALS: &Text
+const REFUSED_DRIVE: &Text
+const REFUSED_NETWORK: &Text
+const REFUSED_OTHER: &Text
+const REFUSED_REPOSITORY: &Text
+const REFUSED_SYSTEM: &Text
+const REFUSED_TYPE: &Text
+const REFUSED_WHOLE: &Text
 const RELOAD: &Text
 const REMOVE: &Text
 const REOPEN_CLOSED: &Text
@@ -298,6 +321,8 @@ const SET_WEBM_TEXT: &Text
 const SHOW_ALL_DOWNLOADS: &Text
 const SHOW_BOOKMARKS_BAR: &Text
 const SHOW_FULL_HISTORY: &Text
+const SIGN_IN: &Text
+const SIGN_IN_UNENCRYPTED: &Text
 const SITE_COOKIES: &Text
 const SITE_COOKIES_DEFAULT: &Text
 const SITE_COOKIES_KEPT: &Text
@@ -325,6 +350,7 @@ const UNMUTE_TAB: &Text
 const UNPIN: &Text
 const UNSUPPORTED_TITLE: &Text
 const UPLOAD: &Text
+const VIEW_FILES: &Text
 const YESTERDAY: &Text
 const ZOOM: &Text
 const ZOOM_RESET: &Text
@@ -337,6 +363,8 @@ fn cert_text(host: &str) -> String
 fn chooser_title(origin: &str, embedded: bool, multiple: bool, folder: bool) -> String
 fn cookies_in_use(n: usize) -> String
 fn dl_progress(received: u64, total: u64) -> String
+fn edit_text(origin: &str, embedded: bool) -> String
+fn edit_title(name: &str) -> String
 fn embedded_page_says(origin: &str) -> String
 fn err_blocked(why: &str) -> String
 fn err_closed(host: &str) -> String
@@ -348,9 +376,15 @@ fn err_refused(host: &str) -> String
 fn err_timeout(host: &str) -> String
 fn err_tls(host: &str, code: u32) -> String
 fn file_count(count: usize) -> String
+fn form_date_order(min: &str, max: &str) -> String
+fn form_date_over(max: &str) -> String
+fn form_date_under(min: &str) -> String
+fn form_nearest(value: &str) -> String
 fn form_over_max(max: &str) -> String
+fn form_time_between(min: &str, max: &str) -> String
 fn form_too_long(max: usize, len: usize) -> String
 fn form_too_short(min: usize, len: usize) -> String
+fn form_two_nearest(below: &str, above: &str) -> String
 fn form_under_min(min: &str) -> String
 fn frame_lost(code: Option<u32>, hung: bool, out_of_memory: bool) -> String
 fn fullscreen_by(origin: &str) -> String
@@ -363,11 +397,13 @@ fn permission_short(k: u32) -> String
 fn pointer_locked_by(origin: &str) -> String
 fn pw_imported(added: usize, skipped: usize) -> String
 fn resend_text(site: &str) -> String
+fn save_title(origin: &str, embedded: bool) -> String
 fn search_for(text: &str, engine: &str) -> String
 fn search_with(engine: &str) -> String
 fn set_lang(l: Lang)
 fn set_lang_from_env()
 fn shortcut(keys: &str) -> String
+fn sign_in_to(origin: &str) -> String
 fn site_cookies(state: &str) -> String
 fn site_rule(host: &str, state: &str) -> String
 fn storage_access_prompt(top: &str) -> String
@@ -379,6 +415,8 @@ fn tr(es: String, en: String) -> String
 fn unsupported_text(scheme: &str) -> String
 fn upload_folder_text(origin: &str, embedded: bool) -> String
 fn upload_folder_title(count: usize) -> String
+fn view_folder_text(origin: &str, embedded: bool) -> String
+fn view_folder_title(name: &str) -> String
 fn waiting_for(host: &str) -> String
 fn wants(origin: &str) -> String
 impl AsRef<str> for Text

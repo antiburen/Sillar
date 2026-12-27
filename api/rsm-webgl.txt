@@ -13,6 +13,7 @@ Cv:: fn to(self, s: Scalar) -> Cv
 Cv:: fn u(self) -> u32
 Error:: fn at(line: u32, token: &str, msg: &str) -> Error
 Error:: fn msg(msg: &str) -> Error
+Exts:: fn compressed_formats(&self) -> Vec<u32>
 Exts:: fn enable(&mut self, name: &str) -> bool
 Exts:: fn glsl_options(&self) -> crate::glsl::Options
 Exts:: fn offered(&self) -> &'static [&'static str]
@@ -20,6 +21,7 @@ Exts:: fn webgl2_core() -> Exts
 GlError:: fn code(self) -> u32
 IndexedBinding:: fn available(&self) -> u64
 Level:: fn bytes(&self) -> u64
+Level:: fn compressed(w: u32, h: u32, d: u32, internal: u32) -> Level
 Level:: fn v1(w: u32, h: u32, format: u32, ty: u32) -> Level
 PixelFormat:: fn bytes(self) -> u32
 Program:: fn active_uniform_vars(&self) -> Vec<ActiveVar>
@@ -52,6 +54,7 @@ State:: fn bound_buffer_v2(&self, target: u32) -> R<Shared<BufferObj>>
 State:: fn check_read_pixels(&self, w: i32, h: i32, format: u32, ty: u32) -> R<()>
 State:: fn current_linked(&self) -> Option<Rc<RefCell<LinkedProgram>>>
 State:: fn current_vao(&self) -> Shared<VaoObj>
+State:: fn draw_samples(&self) -> u32
 State:: fn fb_read_index(&self, f: &FramebufferObj) -> Option<usize>
 State:: fn fb_status(&self) -> u32
 State:: fn get_tex_parameter(&self, target: u32, p: u32) -> Result<Param, GlError>
@@ -114,7 +117,9 @@ Ty:: fn with_scalar(self, s: Scalar) -> Ty
 UKind:: fn comps(self) -> usize
 caps: const ALIASED_LINE_WIDTH_RANGE: [f32; 2]
 caps: const ALIASED_POINT_SIZE_RANGE: [f32; 2]
+caps: const DEFAULT_SAMPLES: u32
 caps: const MAX_3D_TEXTURE_SIZE: u32
+caps: const MAX_ANTIALIAS_PIXELS: u64
 caps: const MAX_ARRAY_TEXTURE_LAYERS: u32
 caps: const MAX_COLOR_ATTACHMENTS: u32
 caps: const MAX_COMBINED_TEXTURE_IMAGE_UNITS: u32
@@ -172,6 +177,7 @@ gl2::cmd2: Cmd2::VertexAttribIPointer { index: u32, size: i32, ty: u32, stride: 
 gl2::cmd2: const MAX_TF_NAMES: usize
 gl2::cmd2: enum Cmd2
 gl2::consts2: const TIMEOUT_IGNORED_JS: f64
+gl2::consts2: use crate::gl::consts::RGBA8
 gl2::formats2: Class::Depth
 gl2::formats2: Class::Float
 gl2::formats2: Class::Int
@@ -272,6 +278,9 @@ gl: Exts.float_blend: bool
 gl: Exts.frag_depth: bool
 gl: Exts.instanced_arrays: bool
 gl: Exts.lose_context: bool
+gl: Exts.parallel_shader_compile: bool
+gl: Exts.s3tc: bool
+gl: Exts.s3tc_srgb: bool
 gl: Exts.shader_texture_lod: bool
 gl: Exts.standard_derivatives: bool
 gl: Exts.texture_float: bool
@@ -288,6 +297,7 @@ gl: GlError::OutOfMemory
 gl: const EXTENSIONS2: &[&str]
 gl: const EXTENSIONS: &[&str]
 gl: enum GlError
+gl: fn canvas_samples(attrs: &Attrs, width: u32, height: u32) -> u32
 gl: struct Exts
 gl: use cmd2::Cmd2
 gl: use cmd::{Attrs, Cmd, Malformed, Reader, UKind, decode_all}
@@ -321,6 +331,9 @@ gl::cmd: Cmd::ClearStencil(i32)
 gl::cmd: Cmd::ColorMask([bool; 4])
 gl::cmd: Cmd::CompileShader(u32)
 gl::cmd: Cmd::CompressedTexImage2D { target: u32, level: i32, internal: u32, width: i32, height: i32, data: Vec<u8> }
+gl::cmd: Cmd::CompressedTexImage3D { target: u32, level: i32, internal: u32, width: i32, height: i32, depth: i32, data: Vec<u8> }
+gl::cmd: Cmd::CompressedTexSubImage2D { target: u32, level: i32, x: i32, y: i32, width: i32, height: i32, format: u32, data: Vec<u8> }
+gl::cmd: Cmd::CompressedTexSubImage3D { target: u32, level: i32, x: i32, y: i32, z: i32, width: i32, height: i32, depth: i32, format: u32, data: Vec<u8> }
 gl::cmd: Cmd::CopyTexImage2D { target: u32, level: i32, internal: u32, x: i32, y: i32, width: i32, height: i32 }
 gl::cmd: Cmd::CopyTexSubImage2D { target: u32, level: i32, xoff: i32, yoff: i32, x: i32, y: i32, width: i32, height: i32 }
 gl::cmd: Cmd::CreateBuffer(u32)
@@ -393,10 +406,15 @@ gl::cmd: fn decode_all(b: &[u8]) -> Result<Vec<Cmd>, Malformed>
 gl::cmd: struct Attrs
 gl::cmd: struct Malformed
 gl::cmd: struct Reader<'a>
+gl::consts: const COMPLETION_STATUS_KHR: u32
 gl::consts: const COMPRESSED_RGBA_S3TC_DXT1_EXT: u32
 gl::consts: const COMPRESSED_RGBA_S3TC_DXT3_EXT: u32
 gl::consts: const COMPRESSED_RGBA_S3TC_DXT5_EXT: u32
 gl::consts: const COMPRESSED_RGB_S3TC_DXT1_EXT: u32
+gl::consts: const COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: u32
+gl::consts: const COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: u32
+gl::consts: const COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: u32
+gl::consts: const COMPRESSED_SRGB_S3TC_DXT1_EXT: u32
 gl::consts: const DRAW_BUFFER0_WEBGL: u32
 gl::consts: const FRAGMENT_SHADER_DERIVATIVE_HINT_OES: u32
 gl::consts: const FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT: u32
@@ -476,6 +494,7 @@ gl::remote: Request::Commands(Vec<u8>)
 gl::remote: Request::Frame { y: u32, h: u32, last: bool }
 gl::remote: Request::ReadBuffer { serial: u64, offset: u32, len: u32 }
 gl::remote: Request::ReadPixels { x: i32, y: i32, w: u32, h: u32 }
+gl::remote: Request::Release
 gl::remote: Request::Reset
 gl::remote: Request::Shown { y: u32, h: u32 }
 gl::remote: Request::Snapshot
@@ -484,6 +503,7 @@ gl::remote: Request::VideoPixelsAt { stream: u32, frame: u32 }
 gl::remote: Request::VideoTexture { player: u32, target: u32, level: u32, flip: bool }
 gl::remote: Request::VideoTextureAt { stream: u32, frame: u32, target: u32, level: u32, flip: bool }
 gl::remote: const MAX_CHUNK: usize
+gl::remote: const MAX_CONTEXTS_PER_PAGE: usize
 gl::remote: const MAX_MESSAGE: usize
 gl::remote: const MAX_PENDING: usize
 gl::remote: const MAX_PIXELS: usize
@@ -495,6 +515,13 @@ gl::remote: enum Request
 gl::remote: fn command_messages(stream: &[u8]) -> Vec<Vec<u8>>
 gl::remote: fn rows_per_message(w: u32, format: PixelFormat) -> u32
 gl::remote: struct Assembler
+gl::s3tc: const FORMATS: [u32; 4]
+gl::s3tc: const SRGB_FORMATS: [u32; 4]
+gl::s3tc: fn decode(format: u32, w: u32, h: u32, data: &[u8]) -> Vec<u8>
+gl::s3tc: fn image_bytes(format: u32, w: u32, h: u32) -> usize
+gl::s3tc: fn is_s3tc(format: u32) -> bool
+gl::s3tc: fn storage(format: u32) -> Storage
+gl::s3tc: fn valid_size(level: u32, w: u32, h: u32) -> bool
 gl::state: Attachment::Renderbuffer(Shared<RenderbufferObj>)
 gl::state: Attachment::Texture { tex: Shared<TextureObj>, target: u32, level: u32, layer: u32 }
 gl::state: AttribState.buffer: Option<Shared<BufferObj>>
@@ -1030,6 +1057,7 @@ mod gl::cmd
 mod gl::consts
 mod gl::formats
 mod gl::remote
+mod gl::s3tc
 mod glsl
 mod glsl::hlsl
 mod glsl::ir

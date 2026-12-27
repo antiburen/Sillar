@@ -1,0 +1,69 @@
+# Interfaz publica de rsm-opfs (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Client.doc: rsm_protocol::DocumentId
+Client.host: u32
+Client.page: rsm_protocol::PageId
+Engine:: fn call(&mut self, client: Client, key: &OriginKey, request: RequestId, call: FsCall)
+Engine:: fn clear(&mut self, goes: &dyn Fn(&str, &str, i64) -> bool)
+Engine:: fn clear_all(&mut self)
+Engine:: fn disk(root: &Path, cipher: Option<Arc<dyn Cipher>>, limits: Limits) -> Engine
+Engine:: fn finish(&mut self, host: u32, done: Done)
+Engine:: fn forget(&mut self, key: &OriginKey)
+Engine:: fn gone(&mut self, client: Client)
+Engine:: fn gone_host(&mut self, host: u32)
+Engine:: fn idle(&mut self, most: Duration) -> bool
+Engine:: fn memory(mut limits: Limits) -> Engine
+Engine:: fn pending(&self) -> bool
+Engine:: fn set_usage(&mut self, sink: UsageSink, site: SiteUsage)
+Hub:: fn call(&mut self, incognito: bool, client: Client, key: OriginKey, request: RequestId, call: FsCall) -> bool
+Hub:: fn clear(&mut self, incognito: bool, goes: Option<Goes>)
+Hub:: fn forget(&mut self, incognito: bool, key: OriginKey)
+Hub:: fn forget_incognito(&mut self)
+Hub:: fn gone_host(&mut self, host: u32)
+Hub:: fn new() -> Hub
+Hub:: fn open_profile(&mut self, dir: &Path, encrypt: bool)
+Hub:: fn replies(&mut self) -> Vec<Reply>
+Hub:: fn retain(&mut self, live: impl Fn(Client) -> bool)
+Hub:: fn set_limits(&mut self, limits: Limits)
+Hub:: fn set_usage(&mut self, incognito: bool, sink: UsageSink, site: SiteUsage)
+Hub:: fn set_waker(&mut self, wake: Wake)
+engine: Answer::File { path: Vec<String>, chosen: Chosen }
+engine: Answer::Msg(FsAnswer)
+engine: Done::Copied { handle: u64, request: RequestId, temp: PathBuf, file: Box<Sealed>, ok: bool }
+engine: Done::Cut { client: Client, request: RequestId, handle: u64, size: u64, ok: bool }
+engine: Done::Flushed { client: Client, request: RequestId, handle: u64, ok: bool }
+engine: Done::Nothing
+engine: Done::Opened { client: Client, request: RequestId, handle: u64, files: Option<Copies> }
+engine: Done::Synced { handle: u64, request: RequestId, ok: bool }
+engine: Engine.jobs: Vec<(u32, Job)>
+engine: Engine.out: Vec<Reply>
+engine: Limits.entries: usize
+engine: Limits.file: u64
+engine: Limits.free: u64
+engine: Limits.handles: usize
+engine: Limits.memory: u64
+engine: Limits.per_site: u64
+engine: Reply.answer: Answer
+engine: Reply.client: Client
+engine: Reply.request: RequestId
+engine: const HANDLE_BIT: u64
+engine: enum Answer
+engine: enum Done
+engine: fn is_origin_call(call: &FsCall) -> bool
+engine: struct Engine
+engine: struct Limits
+engine: struct Reply
+engine: type Job = Box<dyn FnOnce() -> Done + Send>
+engine: type SiteUsage = Box<dyn Fn(&str) -> u64 + Send>
+engine: type UsageSink = Box<dyn Fn(&OriginKey, u64) + Send>
+hub: struct Hub
+hub: type Goes = Box<dyn Fn(&str, &str, i64) -> bool + Send>
+hub: type Wake = Arc<dyn Fn() + Send + Sync>
+impl Default for Limits
+impl Drop for Hub
+impl Engine
+impl Hub
+struct Client
+type OriginKey = (String, String)
+use engine::{Answer, Done, Engine, HANDLE_BIT, Job, Limits, Reply, SiteUsage, UsageSink, is_origin_call}
+use hub::{Goes, Hub, Wake}
+use rsm_store::Cipher

@@ -4,9 +4,11 @@ Client.doc: DocumentId
 Client.host: u32
 Client.page: PageId
 CoordHub:: fn broadcast(&mut self, c: Client, key: &Key, op: BroadcastOp, held: Option<Held>) -> Result<(), String>
+CoordHub:: fn channels(&self, host: u32, page: PageId, doc: DocumentId) -> Vec<((u32, u32), String)>
 CoordHub:: fn forget_sender(&mut self, sender: u32)
 CoordHub:: fn gone(&mut self, f: impl Fn(&Client) -> bool)
 CoordHub:: fn has_out(&self) -> bool
+CoordHub:: fn listeners(&mut self, key: &Key, name: &str, but: Option<(Client, u32)>) -> Vec<(Client, Vec<u32>)>
 CoordHub:: fn locks(&mut self, c: Client, key: &Key, op: LockOp) -> Result<(), String>
 CoordHub:: fn new() -> CoordHub
 CoordHub:: fn pending_of(&self, host: u32) -> u64

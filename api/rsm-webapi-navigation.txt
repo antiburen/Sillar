@@ -24,7 +24,6 @@ history: Announce.user_initiated: bool
 history: Commit.history_state: Vec<u8>
 history: Commit.history_value: Value
 history: Commit.kind: NavKind
-history: Commit.scroll: bool
 history: Commit.state: Vec<u8>
 history: Commit.url: Url
 history: Held.bytes: &'a [u8]
@@ -42,17 +41,24 @@ history: Outcome::Proceed
 history: enum NavKind
 history: enum Outcome
 history: fn announce(cx: &Cx, rt: &mut Runtime, a: &Announce) -> Res<Outcome>
+history: fn arrived_at_fragment(cx: &Cx, rt: &mut Runtime, old: &Url, url: &Url) -> Res<()>
 history: fn commit(cx: &Cx, rt: &mut Runtime, c: Commit) -> Res<()>
 history: fn deserialize(cx: &Cx, rt: &mut Runtime, bytes: &[u8], empty: Value) -> Res<Value>
+history: fn detached(by: &Cx, cx: &Cx, rt: &mut Runtime)
 history: fn ensure(cx: &Cx)
+history: fn failed(cx: &Cx, rt: &mut Runtime, e: Value)
 history: fn fresh_id(cx: &Cx) -> String
 history: fn hash_changed(cx: &Cx, old: &Url, new: &Url)
 history: fn leaving(cx: &Cx, rt: &mut Runtime, key: &str) -> Res<()>
+history: fn page_reveal(cx: &Cx, rt: &mut Runtime, transition: Value) -> Res<bool>
+history: fn page_swap(cx: &Cx, rt: &mut Runtime, transition: Value) -> Res<()>
 history: fn popstate(cx: &Cx, rt: &mut Runtime, state: Value) -> Res<()>
+history: fn reactivated(cx: &Cx, rt: &mut Runtime, entry: HistoryEntry, from: Option<HistoryEntry>) -> Res<()>
 history: fn rewritable(cur: &Url, to: &Url) -> bool
 history: fn serialize(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Vec<u8>>
 history: fn state_value(cx: &Cx, rt: &mut Runtime) -> Res<Value>
 history: fn stopped(cx: &Cx, rt: &mut Runtime) -> Res<()>
+history: fn synced(cx: &Cx, rt: &mut Runtime, refused: Option<String>) -> Res<()>
 history: fn traverse(cx: &Cx, rt: &mut Runtime, delta: i32) -> Res<()>
 history: fn traverse_announce(cx: &Cx, rt: &mut Runtime, url: &str, index: u32, list: Option<&HistoryList>, user: bool, cancelable: bool) -> Res<Outcome>
 history: fn traversed(cx: &Cx, rt: &mut Runtime, url: &str, index: u32, list: Option<HistoryList>) -> Res<()>

@@ -33,40 +33,12 @@ Frame:: fn new(width: usize, height: usize, ss_x: usize, ss_y: usize) -> Frame
 Frame:: fn rows(&self, plane: usize) -> impl Iterator<Item = &[u8]>
 FrameHeader:: fn channels(&self) -> usize
 FrameHeader:: fn parse(b: &[u8]) -> Option<FrameHeader>
-Head:: fn parse(d: &[u8]) -> Option<Head>
 Header:: fn channels(&self) -> usize
 Header:: fn granules(&self) -> usize
 Header:: fn parse(b: &[u8]) -> Option<Header>
 Header:: fn samples(&self) -> usize
 Header:: fn side_len(&self) -> usize
 Ident:: fn parse(p: &[u8]) -> Option<Ident>
-MultiDecoder:: fn bytes_for(head: &Head) -> usize
-MultiDecoder:: fn channels(&self) -> usize
-MultiDecoder:: fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error>
-MultiDecoder:: fn head(&self) -> &Head
-MultiDecoder:: fn new(head: Head) -> MultiDecoder
-MultiDecoder:: fn reset(&mut self)
-OpusDecoder:: fn channels(&self) -> usize
-OpusDecoder:: fn decode(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize, Error>
-OpusDecoder:: fn decode_lost(&mut self, samples: usize, pcm: &mut [f32]) -> Result<usize, Error>
-OpusDecoder:: fn final_range(&self) -> u32
-OpusDecoder:: fn new(channels: usize) -> OpusDecoder
-OpusDecoder:: fn packet_samples(packet: &[u8]) -> Result<usize, Error>
-OpusDecoder:: fn reset(&mut self)
-RangeDecoder:: fn bit_logp(&mut self, logp: u32) -> bool
-RangeDecoder:: fn bits(&mut self, bits: u32) -> u32
-RangeDecoder:: fn decode(&mut self, ft: u32) -> u32
-RangeDecoder:: fn decode_bin(&mut self, bits: u32) -> u32
-RangeDecoder:: fn icdf(&mut self, icdf: &[u8], ftb: u32) -> usize
-RangeDecoder:: fn new(buf: &'a [u8]) -> RangeDecoder<'a>
-RangeDecoder:: fn range(&self) -> u32
-RangeDecoder:: fn shrink(&mut self, len: usize)
-RangeDecoder:: fn skip_to_end(&mut self, total: i32)
-RangeDecoder:: fn storage(&self) -> usize
-RangeDecoder:: fn tell(&self) -> i32
-RangeDecoder:: fn tell_frac(&self) -> u32
-RangeDecoder:: fn uint(&mut self, ft: u32) -> u32
-RangeDecoder:: fn update(&mut self, fl: u32, fh: u32, ft: u32)
 Setup:: fn bytes(&self) -> usize
 Setup:: fn parse(ident: &Ident, p: &[u8]) -> Result<Setup, Error>
 Setup:: fn parse_within(ident: &Ident, p: &[u8], max_bytes: usize) -> Result<Setup, Error>
@@ -114,20 +86,14 @@ impl Decoder
 impl Default for Decoder
 impl Frame
 impl FrameHeader
-impl Head
 impl Header
 impl Ident
-impl MultiDecoder
-impl OpusDecoder
 impl Setup
 impl SideInfo
 impl StreamInfo
-impl<'a> RangeDecoder<'a>
 mod aac
 mod flac
 mod mp3
-mod opus
-mod opus::range
 mod vorbis
 mod vp9
 mp3: Error::BufferTooSmall
@@ -173,25 +139,6 @@ mp3: struct Decoder
 mp3: struct Granule
 mp3: struct Header
 mp3: struct SideInfo
-opus: Error::BufferTooSmall
-opus: Error::InvalidPacket
-opus: Head.channels: usize
-opus: Head.coupled: usize
-opus: Head.family: u8
-opus: Head.mapping: Vec<u8>
-opus: Head.output_gain_q8: i16
-opus: Head.pre_skip: usize
-opus: Head.streams: usize
-opus: const MAX_CHANNELS: usize
-opus: const MAX_PACKET_SAMPLES: usize
-opus: enum Error
-opus: struct Head
-opus: struct MultiDecoder
-opus: struct OpusDecoder
-opus::range: RangeDecoder.error: bool
-opus::range: const BITRES: u32
-opus::range: fn ilog(v: u32) -> i32
-opus::range: struct RangeDecoder<'a>
 vorbis: Error::InvalidHeader
 vorbis: Error::InvalidPacket
 vorbis: Error::InvalidSetup

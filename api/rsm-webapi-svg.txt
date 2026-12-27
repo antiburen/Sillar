@@ -1,5 +1,7 @@
 # Interfaz publica de rsm-webapi-svg (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn elements(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
 fn geometry(c: Cls) -> Cls
 fn graphics(c: Cls) -> Cls
 fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
+fn tag_interface(tag: &str) -> Option<&'static str>
 fn text_content(c: Cls) -> Cls

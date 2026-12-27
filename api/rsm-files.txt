@@ -5,16 +5,19 @@ Grants:: fn add(&mut self, owner: O, chosen: &Chosen) -> u64
 Grants:: fn count(&self, owner: O) -> usize
 Grants:: fn get(&self, id: u64, allowed: impl Fn(O) -> bool) -> Option<Arc<Source>>
 Grants:: fn is_empty(&self) -> bool
+Grants:: fn remove(&mut self, id: u64)
 Grants:: fn retain(&mut self, alive: impl Fn(O) -> bool)
 Pieces:: fn is_empty(&self) -> bool
 Pieces:: fn len(&self) -> u64
 Pieces:: fn new(parts: Vec<Part>) -> Result<Pieces, ReadError>
 Pieces:: fn reader(self: &Arc<Self>) -> PieceReader
+Pieces:: fn reader_at(self: &Arc<Self>, mut at: u64) -> PieceReader
 Readers:: fn available(&self) -> bool
 Readers:: fn forget(&self, owner: u32)
 Readers:: fn run(&self, owner: u32, job: impl FnOnce() + Send + 'static)
 grants: struct Grants<O>
 impl Chosen
+impl PartialEq for Source
 impl Pieces
 impl Read for PieceReader
 impl Readers
@@ -36,10 +39,13 @@ use grants::Grants
 use mime::{extensions, mime}
 use read::{Part, ReadError, Readers, assemble}
 use stream::{PieceReader, Pieces}
-use walk::{Chosen, MAX_DEPTH, MAX_FILES, Source, describe, folder}
+use walk::{Chosen, Content, MAX_DEPTH, MAX_FILES, Source, describe, folder}
 walk: Chosen.name: String
 walk: Chosen.relative: String
 walk: Chosen.source: Arc<Source>
+walk: Content: fn open(&self, offset: u64) -> Option<Box<dyn std::io::Read + Send>>
+walk: Content: fn unchanged(&self) -> bool
+walk: Source.content: Option<Arc<dyn Content>>
 walk: Source.modified: Option<SystemTime>
 walk: Source.path: PathBuf
 walk: Source.size: u64
@@ -49,3 +55,4 @@ walk: fn describe(path: &Path) -> Option<Chosen>
 walk: fn folder(root: &Path, cancelled: &AtomicBool) -> Option<Vec<Chosen>>
 walk: struct Chosen
 walk: struct Source
+walk: trait Content: std::fmt::Debug + Send + Sync
