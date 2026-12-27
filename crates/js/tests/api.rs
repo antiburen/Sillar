@@ -482,12 +482,11 @@ fn perfil_de_llamadas_nativas_desde_el_anfitrion() {
     let mut rt = runtime();
     rt.set_js_profiling(true);
     rt.register_function("tarea", 1, |rt, call| rt.call_function(call.arg(0), Value::UNDEFINED, &[]).map_err(Value::from));
-    let job = rt
-        .eval(
-            "function ordenar() { const a = []; for (let i = 0; i < 3e5; i++) a.push((i * 7919) % 100003); a.sort((x, y) => x - y || 0); return a[0] }\nordenar",
-            "nativas.js",
-        )
-        .unwrap();
+    // En estres (`RSM_JS_ESTRES`) ordenar tantos agota el tiempo.
+    let n = if std::env::var_os("RSM_JS_ESTRES").is_some() { "3e3" } else { "3e5" };
+    let sort =
+        "function ordenar() { const a = []; for (let i = 0; i < N; i++) a.push((i * 7919) % 100003); a.sort((x, y) => x - y || 0); return a[0] }\nordenar";
+    let job = rt.eval(&sort.replace('N', n), "nativas.js").unwrap();
     let t = rt.eval("tarea", "nativas.js").unwrap();
     rt.call_function(t, Value::UNDEFINED, &[job]).unwrap();
     let r = rt.js_profile_report(20);
