@@ -752,6 +752,9 @@ impl Host for BlankHost {
         no_referrer(&mut request);
         top.host.try_borrow_mut().ok()?.fetch_blocking(request, limit, max_bytes)
     }
+    fn navigable_gone(&mut self) -> bool {
+        self.with(false, |h| h.navigable_gone())
+    }
     fn sync_xhr_allowed(&mut self) -> bool {
         self.with(false, |h| h.sync_xhr_allowed())
     }

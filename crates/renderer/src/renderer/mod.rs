@@ -14,6 +14,7 @@ use crate::files;
 use crate::formats;
 pub mod page;
 mod print;
+mod removed;
 pub use crate::provisional;
 mod sync_xhr;
 mod transition;
@@ -179,6 +180,8 @@ fn read_browser(chan: &Channel, waiting: &wasm_memory::Waiting, comp: &mpsc::Sen
                     break SALIDA_SIN_COMPOSITOR;
                 }
             }
+            // Se apunta aqui, antes de entregar la respuesta que el script espere.
+            Ok(ToRenderer::FrameRemoved { page }) => removed::mark(page),
             // El hilo principal esta esperandola.
             Ok(m @ (ToRenderer::DialogReply { .. } | ToRenderer::CookieReply { .. })) => dialogs::on_message(&m),
             Ok(m) => {
@@ -726,6 +729,7 @@ impl Process {
                 // El documento se va (otra pagina, otro sitio, la pestana se cierra): sus oyentes
                 // de salida corren con su plazo y solo sale lo que puede enviar un documento
                 // retirado. Uno congelado ya recibio `pagehide`.
+                removed::forget(*page);
                 self.retire_from_agent(*page);
                 rsm_webapi::pending_input::forget(*page);
                 if let Some(mut p) = self.pages.remove(page) {
@@ -833,6 +837,8 @@ impl Process {
             | T::WsFailed { page, .. }
             | T::WsClosed { page, .. }
             | T::AutofillFill { page, .. }
+            // La apunta el hilo que lee (ver `removed`): aqui no llega.
+            | T::FrameRemoved { page }
             | T::TestEval { page, .. } => *page,
         };
         // El documento que se va deja su agente antes de que el nuevo entre en el suyo.

@@ -924,6 +924,10 @@ pub trait ScriptServices {
         let _ = (request, csp_src, limit, max_bytes);
         None
     }
+    /// Ver [`rsm_webapi_host::host::Host::navigable_gone`].
+    fn navigable_gone(&mut self) -> bool {
+        false
+    }
     /// La politica de permisos concede `sync-xhr` al documento.
     fn sync_xhr_allowed(&mut self) -> bool {
         true

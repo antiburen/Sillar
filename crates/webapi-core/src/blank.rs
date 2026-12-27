@@ -284,7 +284,8 @@ pub fn is_retired(cx: &Cx) -> bool {
 /// aunque su codigo siga corriendo para quien conserve sus objetos.
 #[doc(hidden)] // interno de rsm-webapi
 pub fn is_discarded(cx: &Cx) -> bool {
-    cx.dead.get() || cx.blank.discarded.get()
+    // El de un marco de otro proceso lo sabe el anfitrion: su codigo seguia parado mientras se quitaba.
+    cx.dead.get() || cx.blank.discarded.get() || cx.host.try_borrow_mut().is_ok_and(|mut h| h.navigable_gone())
 }
 
 /// El nombre del contexto del marco `n`, si no es el de su atributo.

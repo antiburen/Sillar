@@ -1401,6 +1401,9 @@ impl w::Host for Bridge {
         host_request.referrer_policy = host_request.referrer_policy.or(self.q.borrow().referrer_policy);
         self.services(None, |s| s.fetch_blocking(host_request, csp_src, limit, max_bytes))
     }
+    fn navigable_gone(&mut self) -> bool {
+        self.services(false, |s| s.navigable_gone())
+    }
     fn sync_xhr_allowed(&mut self) -> bool {
         self.services(false, |s| s.sync_xhr_allowed())
     }
@@ -1482,6 +1485,11 @@ impl w::Host for Bridge {
         }
     }
     fn post_message(&mut self, target: w::WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>) {
+        // Se decide al mandarlo: lo mandado antes de quitar el marco sale, lo que mande despues
+        // quien conservo la ventana, no.
+        if self.navigable_gone() {
+            return;
+        }
         self.out().messages.push(Outgoing::Window(target, target_origin.to_string(), data, ports));
     }
     fn focus_wanted(&mut self, node: Option<NodeId>) {
@@ -1524,6 +1532,10 @@ impl w::Host for Bridge {
         self.out().cache.push((ctx, data));
     }
     fn coord_send(&mut self, ctx: u32, op: w::CoordOp) {
+        // HTML: un `BroadcastChannel` de un documento sin contexto de navegacion no manda nada.
+        if matches!(op, w::CoordOp::Post { .. }) && self.navigable_gone() {
+            return;
+        }
         self.out().coord.push((ctx, op));
     }
     fn sw_send(&mut self, ctx: u32, data: Vec<u8>) {

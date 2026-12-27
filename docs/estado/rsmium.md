@@ -25,6 +25,14 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   - Un vídeo que va pintado dentro de la página (girado, o bajo `opacity`, filtros o mezclas), y no compuesto aparte
     por el navegador, se queda en el último fotograma.
   - Sin aviso en la consola al suprimirlos ni marca en la pestaña de un `alert` pendiente.
+  - Quitar un marco, con o sin diálogo, deja a su script sin ventana en cuanto su proceso lo sabe (también si esperaba un
+    XHR síncrono, las cookies o un archivo): `parent` y `top` dan `null`, `closed` es `true`, y no llega lo que mande
+    después a una ventana que hubiera guardado, ni por `BroadcastChannel`; sus puertos siguen, y `pagehide` corre
+    después con la ventana que tenía y lo que manda llega. Chrome deja `parent` puesto y que lo mandado llegue o no según
+    qué otros documentos tenga ese proceso; la norma no lanza `pagehide` al quitar un marco.
+  - Si la página de arriba navega, el script de un marco de otro sitio que esperaba sigue con su ventana, pero sus
+    mensajes a la que se fue ya no llegan (Chrome los entrega: cancela el diálogo antes de descargarla). Si quien navega
+    es el marco, su diálogo se cancela; Chrome lo deja abierto y navega al contestarlo.
   - `window.print()` no existe (llamarlo lanza `TypeError`).
   `beforeunload` solo pregunta con activación del usuario y nunca retiene (ver abajo).
 - Usuario y contraseña (401 con `Basic`, ver net.md): pregunta la navegación de la pestaña, y los subrecursos y marcos

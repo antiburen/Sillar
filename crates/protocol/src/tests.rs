@@ -178,6 +178,7 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::Init { version: PROTOCOL_VERSION, font_index: Bytes(vec![1, 2, 3]), font_files: 3, scheme: ColorScheme::Dark, locale: "es".into() },
         ToRenderer::CreatePage { page: 1, width: 800, height: 600, scale: 1.5, zoom: 1.0, visible: true },
         ToRenderer::ClosePage { page: 1 },
+        ToRenderer::FrameRemoved { page: 1 },
         ToRenderer::Surface { page: 1, surface: 2, handle: 0x1234, width: 800, height: 600 },
         ToRenderer::SurfaceAck { page: 1, surface: 2, buffer: 1 },
         ToRenderer::FrameTick { page: 1 },

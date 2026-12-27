@@ -1687,6 +1687,11 @@ pub trait Host {
         let _ = (request, limit, max_bytes);
         None
     }
+    /// El marco del documento salio del que lo contenia y aun corre su codigo: ya no tiene
+    /// contexto de navegacion. Deja de serlo para despedirse (`pagehide`, `unload`).
+    fn navigable_gone(&mut self) -> bool {
+        false
+    }
     /// La politica de permisos concede `sync-xhr` al documento.
     fn sync_xhr_allowed(&mut self) -> bool {
         true

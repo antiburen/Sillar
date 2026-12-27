@@ -606,6 +606,18 @@ impl Processes {
         }
     }
 
+    /// El elemento del marco `id` salio de su documento: los documentos que colgaban de el se
+    /// quedan sin contexto de navegacion, y su proceso tiene que saberlo antes de que su script,
+    /// parado quiza en una espera, siga.
+    fn tell_removed(&mut self, id: FrameId) {
+        let mut pages: Vec<PageId> = self.frames.get(&id).and_then(|f| f.page).into_iter().collect();
+        while let Some(page) = pages.pop() {
+            let children = self.pages.get(&page).map(|p| p.tree.children.clone()).unwrap_or_default();
+            pages.extend(children.iter().filter_map(|c| self.frames.get(c).and_then(|f| f.page)));
+            self.send_page(page, ToRenderer::FrameRemoved { page });
+        }
+    }
+
     fn remove_frame(&mut self, id: FrameId) {
         self.empty_frame(id);
         self.sw.forget_reserved(crate::service_workers::navigate::Slot::Frame(id));
@@ -844,6 +856,7 @@ impl Processes {
             if let Some(shown) = self.frames.get(&id).and_then(|f| f.page) {
                 self.frame_gone(shown, out);
             }
+            self.tell_removed(id);
             self.remove_frame(id);
             self.sync_frame_trees(top);
             self.recompose_all(top, out);

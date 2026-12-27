@@ -229,6 +229,9 @@ wire_enum! {
         MediaMenu = 71 { page: PageId, action: MediaMenuAction },
         /// Lo pulsado en los controles de multimedia del sistema, para el marco que los lleva.
         MediaButton = 72 { page: PageId, button: MediaButton, position_ms: u64 },
+        /// El elemento del marco de `page`, o el de un antepasado suyo, salio de su documento: ya no
+        /// tiene contexto de navegacion, aunque su script siga. Precede a su `ClosePage`.
+        FrameRemoved = 81 { page: PageId },
         /// El marco `frame` del documento termino de cargar (bien o mal: no se dice cual).
         FrameLoaded = 61 { page: PageId, doc: DocumentId, frame: u32 },
         /// Lo pedido para el marco `frame` no cambio su documento (204, descarga o `stop()`): no se

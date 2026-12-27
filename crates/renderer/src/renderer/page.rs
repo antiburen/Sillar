@@ -433,6 +433,9 @@ impl e::ScriptServices for Services {
         jar::changed();
         Some(response)
     }
+    fn navigable_gone(&mut self) -> bool {
+        super::removed::is(self.gl.0)
+    }
     fn sync_xhr_allowed(&mut self) -> bool {
         self.features & p::frame_features::SYNC_XHR != 0
     }

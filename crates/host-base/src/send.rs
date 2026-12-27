@@ -17,6 +17,8 @@ pub fn is_control(m: &ToRenderer) -> bool {
         | R::MediaFormats { .. }
         | R::MediaEvent { .. }
         | R::CreatePage { .. }
+        // Antes que la respuesta que deja seguir a su script y que su `ClosePage`.
+        | R::FrameRemoved { .. }
         | R::ClosePage { .. }
         | R::Surface { .. }
         | R::SurfaceAck { .. }

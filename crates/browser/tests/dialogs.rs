@@ -126,6 +126,43 @@ onload = () => document.title = 'listo';
 
 const FRAME: &str = "<!doctype html><script>onmessage = () => parent.postMessage(location.search.slice(1) + '-' + confirm('marco'), '*');</script>";
 
+/// Un marco de otro sitio al que quitan mientras espera (un dialogo, o un XHR sincrono, segun su
+/// direccion). La pagina le da un puerto, que sigue unido, por el que cuenta lo que ve despues.
+const DOOMED: &str = r#"<!doctype html><script>
+onmessage = e => {
+  const puerto = e.ports[0], arriba = parent;
+  addEventListener('pagehide', () => parent.postMessage('pagehide', '*'));
+  let r;
+  if (location.search === '?dialogo') r = confirm('marco');
+  else try { const x = new XMLHttpRequest(); x.open('GET', '/lenta', false); x.send(); r = 'contestado'; } catch (error) { r = error.name; }
+  arriba.postMessage('script', '*');
+  new BroadcastChannel('nadie').postMessage(1);
+  puerto.postMessage(['puerto', r, parent === null, top === null, closed].join('-'));
+};
+</script>"#;
+
+/// La pagina de [`DOOMED`]: `quitar(cuando)` lo saca del documento en cuanto el servidor vio `cuando`.
+fn doomed_page(port: u16, what: &str) -> String {
+    format!(
+        r#"<!doctype html><title>cargando</title><body>
+<iframe src="http://127.0.0.2:{port}/preso?{what}"></iframe>
+<script>
+const marco = document.querySelector('iframe');
+const canal = new MessageChannel();
+let n = 0;
+const apunta = e => fetch('/dio/' + e.data, {{ keepalive: true }}).then(() => document.title = 'respuestas-' + ++n);
+onmessage = apunta;
+canal.port1.onmessage = apunta;
+const pedir = () => marco.contentWindow.postMessage('pregunta', '*', [canal.port2]);
+async function quitar() {{
+  while (await (await fetch('/esperando')).text() !== 'si');
+  marco.remove();
+}}
+onload = () => document.title = 'listo';
+</script>"#
+    )
+}
+
 struct Sites {
     port: u16,
     /// Las rutas pedidas, por orden.
@@ -155,7 +192,17 @@ fn sites() -> Sites {
                     while let Some(head) = read_head(&mut s) {
                         let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
                         log.lock().unwrap().push(path.clone());
-                        let page = if path.starts_with("/marcos") {
+                        if path == "/lenta" {
+                            // No se contesta: la espera la corta quien quita el marco.
+                            std::thread::sleep(std::time::Duration::from_secs(600));
+                        }
+                        let page = if path == "/esperando" {
+                            if log.lock().unwrap().iter().any(|p| p == "/lenta") { "si" } else { "no" }.to_string()
+                        } else if let Some(what) = path.strip_prefix("/quitado?") {
+                            doomed_page(port, what)
+                        } else if path.starts_with("/preso") {
+                            DOOMED.to_string()
+                        } else if path.starts_with("/marcos") {
                             frames_page(port)
                         } else if path.starts_with("/ajeno") {
                             other_site_page(port)
@@ -429,4 +476,24 @@ fn a_page_stuck_after_a_click_is_asked_about() {
     assert_eq!(tab.len(), 3, "{out}");
     assert!(tab[0].contains("colgada=true") && tab[1].contains("colgada=true"), "{out}");
     assert!(tab[2].contains("colgada=false") && tab[2].contains("vista=Error("), "{out}");
+}
+
+/// Quitado el marco mientras espera, su script sigue ya sin contexto de navegacion (`parent` y `top`
+/// son `null`, `closed` es `true`) y lo que mande a la ventana que guardo no llega. Sus puertos
+/// siguen, y lo que manda al despedirse en `pagehide`, tambien.
+#[test]
+fn a_frame_removed_while_it_waits_goes_on_without_a_window() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    for (what, result, wait) in
+        [("dialogo", "false", "js pedir()\nesperar_dialogo 120\njs marco.remove()\n"), ("xhr", "NetworkError", "js pedir(); quitar()\n")]
+    {
+        let s = sites();
+        let script = [open(s.port, &format!("/quitado?{what}")), wait.into(), "esperar_titulo respuestas-2 120\nsalir\n".into()].concat();
+        run(&format!("quitado-{what}"), &script);
+        let mut answers = s.answers();
+        answers.sort();
+        assert_eq!(answers, ["pagehide".to_string(), format!("puerto-{result}-true-true-true")], "{what}");
+    }
 }
