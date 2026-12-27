@@ -57,6 +57,10 @@ pub fn file_path(url: &Url) -> Result<PathBuf, NetError> {
     if path.contains('\0') {
         return Err(NetError::InvalidUrl);
     }
+    // Donde `/` es una ruta entera (no Windows), la ruta de la URL ya es la del archivo.
+    if std::path::Path::new("/").is_absolute() {
+        return Ok(PathBuf::from(path));
+    }
     // "/C:/dir/f" -> "C:/dir/f"
     let p = path.strip_prefix('/').unwrap_or(&path);
     let b = p.as_bytes();
@@ -156,7 +160,9 @@ mod tests {
     #[test]
     fn file_paths() {
         let p = file_path(&Url::parse("file:///C:/dir/a%20b.txt").unwrap()).unwrap();
-        assert_eq!(p, PathBuf::from("C:\\dir\\a b.txt"));
+        // Fuera de Windows no hay letras de unidad: es una carpeta llamada `C:`.
+        let posix = std::path::Path::new("/").is_absolute();
+        assert_eq!(p, PathBuf::from(if posix { "/C:/dir/a b.txt" } else { "C:\\dir\\a b.txt" }));
         assert!(file_path(&Url::parse("file://server/share/x").unwrap()).is_err());
         assert_eq!(mime_for_path(&p), "text/plain");
         assert_eq!(mime_for_path(std::path::Path::new("C:\\x\\foto.AVIF")), "image/avif");

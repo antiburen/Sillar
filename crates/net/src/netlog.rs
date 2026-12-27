@@ -37,7 +37,8 @@ impl std::fmt::Debug for NetLog {
 impl NetLog {
     /// Crea (o vacia) el archivo del registro.
     pub fn create(path: &Path) -> std::io::Result<Arc<NetLog>> {
-        let file = File::create(path)?;
+        let mut new = std::fs::OpenOptions::new();
+        let file = sillar_sys::system::private(new.write(true).create(true).truncate(true)).open(path)?;
         Ok(Arc::new(NetLog { out: Mutex::new(BufWriter::new(file)), start: Instant::now() }))
     }
 

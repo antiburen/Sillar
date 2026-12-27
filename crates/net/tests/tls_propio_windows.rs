@@ -3,6 +3,8 @@
 //! que ser `UntrustedRoot`, con los datos de la hoja. Va en su propio binario porque el verificador
 //! de pruebas es global.
 #![forbid(unsafe_code)]
+// Con la validacion y el TLS de Windows.
+#![cfg(windows)]
 
 use sillar_net::*;
 use sillar_sys::crypto::keys::{self as sys, Curve};

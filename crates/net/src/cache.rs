@@ -467,7 +467,10 @@ impl HttpCache {
         let data = encode_entry(key, &resp);
         let path = dir.join(&name);
         let tmp = dir.join(format!("{name}.tmp"));
-        if std::fs::write(&tmp, &data).is_err() || std::fs::rename(&tmp, &path).is_err() {
+        let mut new = std::fs::OpenOptions::new();
+        let written =
+            sillar_sys::system::private(new.write(true).create(true).truncate(true)).open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, &data));
+        if written.is_err() || std::fs::rename(&tmp, &path).is_err() {
             let _ = std::fs::remove_file(&tmp);
             // Lo que hubiera ya no vale: que no vuelva.
             let mut g = self.lock();

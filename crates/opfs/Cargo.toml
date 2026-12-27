@@ -13,5 +13,8 @@ sillar-protocol.workspace = true
 sillar-store.workspace = true
 sillar-sys.workspace = true
 
+[dev-dependencies]
+sillar-sys = { workspace = true, features = ["pruebas"] }
+
 [lints]
 workspace = true

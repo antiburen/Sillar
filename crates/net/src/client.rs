@@ -506,9 +506,9 @@ impl Client {
         let persist_dir = if config.incognito { None } else { config.profile_dir.clone() };
         let mut cache_dir = None;
         if let Some(dir) = &persist_dir {
-            std::fs::create_dir_all(dir).map_err(|e| NetError::Io(e.kind()))?;
+            sillar_sys::system::create_private_dir_all(dir).map_err(|e| NetError::Io(e.kind()))?;
             let c = dir.join(CACHE_DIR);
-            if config.disk_cache_bytes > 0 && std::fs::create_dir_all(&c).is_ok() {
+            if config.disk_cache_bytes > 0 && sillar_sys::system::create_private_dir_all(&c).is_ok() {
                 cache_dir = Some(c);
             }
         }

@@ -115,7 +115,7 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
 
 /// El mismo para todas las formas de escribir la carpeta del perfil.
 fn name_of(dir: &Path) -> String {
-    let _ = std::fs::create_dir_all(dir);
+    let _ = sillar_sys::system::create_private_dir_all(dir);
     let full = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     // FNV-1a: ha de dar lo mismo en dos versiones distintas del programa.
     let hash = full.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));

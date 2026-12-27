@@ -2,6 +2,8 @@
 //! de `sillar-tls` y un respondedor OCSP propio, todo en 127.0.0.1. Windows confia en la CA de prueba
 //! solo dentro de este proceso (`set_test_root`); no se toca ningun almacen del sistema.
 #![forbid(unsafe_code)]
+// Con la validacion y el TLS de Windows.
+#![cfg(windows)]
 
 use sillar_net::*;
 use sillar_sys::crypto::keys::{self as sys, Curve};

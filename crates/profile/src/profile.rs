@@ -638,7 +638,7 @@ impl Profile {
     /// sin haber podido leer los ajustes.
     pub fn open_with(dir: &Path, reset: Option<ResetSites>) -> Profile {
         let mut p = Profile::memory();
-        if std::fs::create_dir_all(dir).is_err() {
+        if sillar_sys::system::create_private_dir_all(dir).is_err() {
             return p;
         }
         p.dir = Some(dir.to_path_buf());
