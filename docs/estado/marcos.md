@@ -212,7 +212,12 @@ el que lleve `autofocus`, salvo que el foco ya esté dentro; `blur()` en él lo 
 foco es también `:focus`. Con más de 64 anfitriones anidados no se sigue bajando.
 
 Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte). Los
-contenedores con desplazamiento no se visitan con el tabulador (Chrome sí). Un elemento que deja de pintarse no pierde el foco.
+contenedores con desplazamiento no se visitan con el tabulador (Chrome sí).
+
+Al quitar del documento lo que tiene el foco, este vuelve al cuerpo sin `blur`, `focusout` ni `change` (HTML, «removing
+steps», paso 2): **Chrome sí los dispara**, y hay páginas que cuentan con ello. Lo que deja de poder tenerlo sin quitarse
+(oculto, desactivado, inerte, sin `tabindex`) lo pierde en el siguiente pintado, avisando («focus fixup» de «update the
+rendering»), como en Chrome.
 
 `autofocus` en un marco solo vale si su documento y los de quienes lo contienen son del origen de la pestaña, como en Chrome.
 En un marco del mismo origen enfoca el campo, pero no lleva el teclado al marco (Chrome sí, si la página no tenía ya nada

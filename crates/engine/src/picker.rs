@@ -270,7 +270,8 @@ impl Doc {
         let Some(popup) = self.view.popup.take() else { return };
         self.view.canvas.stale = true;
         let Content::Picker(open) = popup.content else { return };
-        if commit && self.view.shared.forms.borrow().text(popup.node).is_some_and(|v| v != open.changed) {
+        // A un campo que ya no esta en el documento no se le avisa.
+        if commit && self.dom.doc().is_connected(popup.node) && self.view.shared.forms.borrow().text(popup.node).is_some_and(|v| v != open.changed) {
             self.dispatch(popup.node, DomEvent::Simple("change"));
         }
     }

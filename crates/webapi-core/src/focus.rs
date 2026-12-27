@@ -73,12 +73,15 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) 
     }
     Ok(())
 }
-/// Antes de quitar `node`: si lleva dentro el foco, lo pierde avisando como en Chrome (`change`
-/// de lo escrito, `blur` y `focusout`), con el nodo aun puesto. Un marco con el foco se quita sin
-/// avisos: el teclado estaba en su documento, que se va con el.
-pub(crate) fn removing(cx: &Cx, rt: &mut Runtime, node: NodeId) -> Res<()> {
+/// Antes de quitar `node`: si lleva dentro el foco, este vuelve al documento sin `blur`,
+/// `focusout` ni `change`, como dicen los «removing steps» de HTML (paso 2). Chrome si los dispara.
+/// Lo que esos avisos habrian dejado cerrado se cierra igual: el `change` pendiente se olvida y la
+/// vista suelta el foco con el nodo aun puesto, para que sus antepasados dejen de ser
+/// `:focus-within`. Un marco con el foco se deja para despues de quitarlo: el teclado estaba en su
+/// documento, que se va con el.
+pub(crate) fn removing(cx: &Cx, node: NodeId) {
     let focused = cx.page.borrow().focused;
-    let inside = focused.is_some_and(|f| {
+    let inside = focused.filter(|&f| {
         let d = cx.doc();
         if d.element(f).is_some_and(|e| e.is_html("iframe") || e.is_html("frame")) {
             return false;
@@ -86,10 +89,12 @@ pub(crate) fn removing(cx: &Cx, rt: &mut Runtime, node: NodeId) -> Res<()> {
         let up = |&x: &NodeId| d.get(x).and_then(|y| y.parent()).or_else(|| d.shadow_host(x));
         d.is_connected(f) && std::iter::successors(Some(f), up).any(|x| x == node)
     });
-    if inside {
-        set_focus(cx, rt, None, true)?;
+    let Some(f) = inside else { return };
+    cx.page.borrow_mut().focused = None;
+    if let Some(x) = cx.s.borrow_mut().node_extra.get_mut(&f) {
+        x.before_edit = None;
     }
-    Ok(())
+    cx.with_host(|h, d| h.focus_changed(d, None));
 }
 
 fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, related: Option<NodeId>, trusted: bool) -> Res<()> {

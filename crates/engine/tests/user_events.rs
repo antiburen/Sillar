@@ -922,8 +922,9 @@ fn gone(id: &str) -> String {
     format!("blur@{id}[body,-] focusout@{id}[body,-]")
 }
 
+/// HTML, «removing steps», paso 2: el foco vuelve al cuerpo sin `blur`, `focusout` ni `change`.
 #[test]
-fn quitar_lo_enfocado_avisa_antes_de_sacarlo() {
+fn quitar_lo_enfocado_no_avisa() {
     for (id, how) in [
         ("i", "i.remove()"),
         ("q", "p.remove()"),
@@ -935,22 +936,18 @@ fn quitar_lo_enfocado_avisa_antes_de_sacarlo() {
         let mut t = focus_page();
         focus_on(&mut t, id);
         t.js(&format!("{how}; L.push('hecho'); 0"));
-        assert_eq!(log(&mut t), format!("{} hecho", gone(id)), "{how}");
-        assert_eq!(t.js("document.activeElement.tagName"), "BODY");
+        t.tick(20).tick(20);
+        assert_eq!(log(&mut t), "hecho", "{how}");
+        assert_eq!(t.js("document.activeElement.tagName + ' ' + w.matches(':focus-within')"), "BODY false", "{how}");
     }
-    // Lo que habia escrito el usuario da antes su `change`.
+    // Lo escrito se olvida con el foco: ni al quitarlo ni al dejarlo despues sale su `change`.
     let mut t = focus_page();
     focus_on(&mut t, "i");
     t.text("z");
     log(&mut t);
-    t.js("i.remove(); 0");
-    assert_eq!(log(&mut t), format!("change@i {}", gone("i")));
-    // Un oyente de `blur` se lleva el foco a otro sitio; `moveBefore` no lo toca.
-    let mut t = focus_page();
-    focus_on(&mut t, "i");
-    t.js("i.addEventListener('blur', () => d.focus()); i.remove(); 0");
-    assert_eq!(log(&mut t), "blur@i[body,-] focus@d focusout@i[d,-]");
-    assert_eq!(t.js("document.activeElement.id"), "d");
+    t.js("const x = i; x.remove(); w.appendChild(x); x.focus(); x.blur(); 0");
+    assert_eq!(log(&mut t), "focus@i blur@i[body,-] focusout@i[body,-]");
+    // `moveBefore` no lo toca.
     let mut t = focus_page();
     focus_on(&mut t, "i");
     t.js("w.moveBefore(i, null); 0");
@@ -968,6 +965,8 @@ fn lo_que_deja_de_poder_enfocarse_pierde_el_foco_al_pintar() {
         ("b", "b.style.visibility = 'hidden'"),
         ("d", "d.hidden = true"),
         ("d", "d.removeAttribute('tabindex')"),
+        ("i", "i.type = 'hidden'"),
+        ("q", "p.hidden = true"),
         ("ce", "ce.removeAttribute('contenteditable')"),
         ("l", "l.removeAttribute('href')"),
     ] {
