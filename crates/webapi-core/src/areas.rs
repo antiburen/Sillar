@@ -60,6 +60,8 @@ pub struct Forms {
     /// Popover: al quitar nodos, al cambiar su atributo y antes de la pantalla completa.
     pub popover_removed: fn(&Cx, &mut Runtime) -> Res<()>,
     pub popover_attribute: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
+    /// Se puso o se quito el `open` de un `<dialog>`, con `show()` o sin el.
+    pub dialog_open: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
     pub hide_for_fullscreen: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
     /// El `change` de un campo de texto que el usuario deja cambiado.
     pub commit_value: fn(&Cx, &mut Runtime, NodeId) -> Res<()>,
@@ -98,6 +100,7 @@ impl Forms {
         close_request: |_, _| Ok(false),
         popover_removed: |_, _| Ok(()),
         popover_attribute: |_, _, _| Ok(()),
+        dialog_open: |_, _, _| Ok(()),
         hide_for_fullscreen: |_, _, _| Ok(()),
         commit_value: |_, _, _| Ok(()),
         button_type: |_, _| "submit",

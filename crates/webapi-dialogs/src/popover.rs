@@ -57,7 +57,7 @@ fn set_open(cx: &Cx, rt: &mut Runtime, n: NodeId, open: bool, invoker: Option<No
         }
     }
     // El estilo depende de `:popover-open`.
-    cx.with_host(|h, d| h.attribute_changed(d, n, "", None));
+    rsm_webapi_core::forms::state_changed(cx, rt, n);
     // Los `auto` los cierra tambien Escape.
     if open && auto { closewatch::add(cx, rt, Watch::Popover(n)) } else { closewatch::remove(cx, rt, Watch::Popover(n)) }
 }
@@ -253,8 +253,11 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
 
 /// Pulsacion del usuario en `target`: cierra los `auto` que no lo contienen.
 pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, event: &str, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
-    if event == "pointerdown" {
-        crate::dialog::dialog_light_dismiss(cx, rt, target, at)?;
+    if event != "mousedown" {
+        crate::dialog::dialog_light_dismiss(cx, rt, event == "pointerup", target, at)?;
+    }
+    if event == "pointerup" {
+        return Ok(());
     }
     let stack = auto_stack(cx);
     if stack.is_empty() {

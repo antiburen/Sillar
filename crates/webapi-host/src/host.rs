@@ -39,6 +39,9 @@ pub struct ControlState {
     pub flags: u32,
     /// Un script acaba de fijar el valor: lo que el usuario tuviera a medias se borra.
     pub reset: bool,
+    /// De un dialogo o popover: el numero de su ultima entrada en la capa superior. `flags` son
+    /// entonces los de `:modal` y `:popover-open`, y lo demas no cuenta.
+    pub layer: Option<u32>,
 }
 
 /// Cara de `@font-face` del documento, para `document.fonts`.

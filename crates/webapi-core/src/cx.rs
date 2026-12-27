@@ -20,7 +20,7 @@
 //! El estado Rust de cada objeto (eventos, colecciones, rangos...) vive en una
 //! tabla con huecos reutilizables y se libera con el finalizador del objeto.
 
-use crate::host::{ConsoleLevel, Host};
+use crate::host::{ConsoleLevel, ControlState, Host};
 use crate::obj::{NodeListData, ObjData};
 use rsm_dom::FastMap;
 use rsm_dom::{Document, NodeData, NodeId};
@@ -282,6 +282,8 @@ pub struct State {
     pub layer_entries: u32,
     /// Dialogos abiertos con `showModal`, el de encima al final.
     pub modals: Vec<NodeId>,
+    /// El dialogo en el que se pulso por ultima vez, para el cierre ligero al soltar.
+    pub dialog_pointerdown: Option<NodeId>,
     pub node_extra: FastMap<NodeId, crate::obj::NodeExtra>,
     /// Documentos secundarios (DOMParser, createHTMLDocument...): datos propios.
     pub docs: FastMap<NodeId, crate::obj::DocInfo>,
@@ -431,6 +433,7 @@ impl Cx {
                 listener_serial: 0,
                 layer_entries: 0,
                 modals: Vec::new(),
+                dialog_pointerdown: None,
                 node_extra: Default::default(),
                 docs: Default::default(),
                 written: Default::default(),
@@ -488,11 +491,29 @@ impl Cx {
     pub fn with_host<R>(&self, f: impl FnOnce(&mut dyn Host, &Document) -> R) -> R {
         // Quien mira el estilo o la geometria ve los controles como los dejaron los scripts.
         if self.unsynced.try_borrow().is_ok_and(|u| !u.is_empty()) {
+            self.sync_layers();
             (crate::areas::areas().forms.sync_controls)(self);
         }
         let d = self.doc.borrow();
         let mut h = self.host.borrow_mut();
         f(&mut **h, d.get())
+    }
+    /// Los dialogos modales y popovers que un script acaba de abrir o cerrar entran o salen ya de
+    /// la capa superior de la vista: quien mide justo despues de `showModal()` lo ve en su sitio.
+    fn sync_layers(&self) {
+        let (Ok(pending), Ok(s)) = (self.unsynced.try_borrow(), self.s.try_borrow()) else { return };
+        let d = self.doc();
+        let layered = pending.iter().filter(|&&n| d.element(n).is_some_and(|e| e.is_html("dialog") || e.attr("popover").is_some()));
+        let mut changed: Vec<(u32, NodeId)> = layered.map(|&n| (s.node_extra.get(&n).map_or(0, |x| x.layer_entry), n)).collect();
+        drop((pending, s, d));
+        // En el orden en que entraron, que es el de pintado.
+        changed.sort_unstable_by_key(|c| c.0);
+        let mask = rsm_css::StateFlags::MODAL.0 | rsm_css::StateFlags::POPOVER_OPEN.0;
+        for (entry, n) in changed {
+            let flags = crate::state::element_state(self, n).0 & mask;
+            let state = ControlState { value: String::new(), checked: false, selected: Vec::new(), selection: None, flags, reset: false, layer: Some(entry) };
+            self.host.borrow_mut().control_synced(&self.doc(), n, &state);
+        }
     }
     pub fn c(&self) -> &crate::classes::Classes {
         self.classes.get().expect("clases registradas al crear la ventana")

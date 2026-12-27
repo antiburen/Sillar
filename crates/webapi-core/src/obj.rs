@@ -176,6 +176,8 @@ pub struct NodeExtra {
     /// `toggle` pendiente: numero del ultimo y estado de antes del primero.
     pub popover_toggle: (u32, Option<&'static str>),
     pub return_value: Option<String>,
+    /// De un `<dialog>` abierto: quien tenia el foco al abrirlo.
+    pub previous_focus: Option<NodeId>,
     /// Espacio de nombres de elementos que no son HTML, SVG ni MathML (o sin espacio).
     pub other_ns: Option<Rc<str>>,
     /// Elemento creado con prefijo (`svg:rect`).

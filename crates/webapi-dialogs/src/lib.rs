@@ -37,6 +37,7 @@ pub const fn hooks(forms: Forms) -> Forms {
         close_request: closewatch::close_request,
         popover_removed: popover::removed,
         popover_attribute: popover::attribute_changed,
+        dialog_open: dialog::open_changed,
         hide_for_fullscreen: popover::hide_for_fullscreen,
         ..forms
     }

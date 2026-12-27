@@ -158,6 +158,9 @@ pub(crate) fn attribute_steps(cx: &Cx, rt: &mut Runtime, el: NodeId, local: &str
     if ns.is_none() && local == "popover" {
         (crate::areas::areas().forms.popover_attribute)(cx, rt, el)?;
     }
+    if ns.is_none() && local == "open" && cx.doc().element(el).is_some_and(|e| e.is_html("dialog") && (old.is_none() || e.attr("open").is_none())) {
+        (crate::areas::areas().forms.dialog_open)(cx, rt, el)?;
+    }
     if ns.is_none() && (local == "slot" || local == "name") {
         crate::shadow::slot_attribute_changed(cx, rt, el)?;
     }

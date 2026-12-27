@@ -494,8 +494,12 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Popover: `hint` se trata como `auto`; el ancestro de un popover es el popover abierto que lo
   contiene en el árbol o el de su botón (sin anclaje CSS ni `popovertarget` en marcos); no se devuelve el foco al cerrarlo
   ni se enfoca al abrirlo.
-- Diálogos, `commandfor` y Escape: el cierre ligero (`closedby=any` y popovers) ocurre al bajar el botón, no al soltarlo;
-  un `<dialog open>` puesto en el HTML o con el atributo (no con `show()`) no se cierra con Escape ni pulsando fuera.
+- Diálogos, `commandfor` y Escape: el cierre ligero de los popovers ocurre al bajar el botón, no al soltarlo (el de los
+  `<dialog closedby=any>`, al soltar, como dice HTML); un `<dialog open>` puesto en el HTML (no con `show()` ni con el
+  atributo desde un script) no se cierra con Escape ni pulsando fuera.
+- Foco de un `<dialog>`: como dice HTML, uno con `autofocus` en él mismo se queda el foco (Chrome se lo da a lo primero
+  de dentro). El `autofocus` de la carga se salta lo de un diálogo o popover cerrado y lo `hidden`, pero no mira si el
+  CSS lo pinta.
 - `keepalive` y `sendBeacon`, como Chrome: 64 KiB de cuerpos en vuelo por documento entre los dos (`fetch` rechaza con
   `TypeError`, `sendBeacon` devuelve `false`); `sendBeacon` admite texto, `Blob`, búferes, `FormData` y
   `URLSearchParams` (no flujos) y con un tipo fuera de la lista segura de CORS pide permiso antes (preflight). Cómo

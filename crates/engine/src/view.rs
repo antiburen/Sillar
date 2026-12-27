@@ -1453,6 +1453,10 @@ impl View {
 
     /// Adopta lo que un script puso en un control. Devuelve los que cambiaron.
     pub(crate) fn mirror_control(&mut self, doc: &Document, n: NodeId, st: &rsm_webapi::ControlState) -> Vec<NodeId> {
+        if let Some(entry) = st.layer {
+            self.layer_changed(doc, n, StateFlags(st.flags), entry);
+            return Vec::new();
+        }
         let changed = {
             let mut forms = self.shared.forms.borrow_mut();
             let mut changed = forms.mirror(doc, n, &st.value, st.checked, &st.selected);

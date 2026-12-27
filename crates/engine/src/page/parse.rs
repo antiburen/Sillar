@@ -748,7 +748,12 @@ impl Doc {
                 // Un script pudo darle valor o marca antes de insertarlo: se conservan.
                 self.view.shared.forms.borrow_mut().refresh(doc, n);
                 let picture = e.attr("type").is_some_and(|t| trim(t).eq_ignore_ascii_case("image"));
-                if e.attr("autofocus").is_some() && self.view.ui.focus.is_none() && !scripted && !self.view.env.autofocus_denied {
+                // Lo de un dialogo o popover cerrado, o de algo oculto, no se pinta: no toma el foco.
+                let shut = |a| {
+                    doc.element(a).is_some_and(|x| x.is_html("dialog") && x.attr("open").is_none() || x.attr("popover").is_some() || x.attr("hidden").is_some())
+                };
+                if e.attr("autofocus").is_some() && self.view.ui.focus.is_none() && !scripted && !self.view.env.autofocus_denied && !doc.ancestors(n).any(shut)
+                {
                     self.view.set_focus(doc, Some(n), true);
                     self.js(move |w| w.set_focus_silently(Some(n)));
                 }

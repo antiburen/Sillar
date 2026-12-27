@@ -109,6 +109,17 @@ pub enum TrustedEvent {
     },
 }
 
+/// Como Chrome, el Escape que vacia un campo de busqueda se gasta en eso y no pide cerrar nada.
+fn clears_search(cx: &Cx, target: Tgt) -> bool {
+    let Tgt::Node(n) = target else { return false };
+    let d = cx.doc();
+    let search = d.element(n).is_some_and(|e| {
+        e.is_html("input") && e.attr("type").is_some_and(|t| t.eq_ignore_ascii_case("search")) && e.attr("readonly").is_none() && e.attr("disabled").is_none()
+    });
+    let s = cx.s.borrow();
+    search && !s.node_extra.get(&n).and_then(|x| x.value.as_deref()).map_or_else(|| d.attr(n, "value").unwrap_or_default().is_empty(), str::is_empty)
+}
+
 #[doc(hidden)] // interno de rsm-webapi
 pub fn mouse_fields(e: &mut events::EventData, m: &MouseData) {
     e.set_num("clientX", m.client_x);
@@ -282,7 +293,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         }
     }
     // Pulsar fuera de los popovers `auto` y dialogos `closedby=any` abiertos los cierra (cierre ligero).
-    if ty == "pointerdown" || (ty == "mousedown" && !cx.page.borrow().popovers.is_empty()) {
+    if ty == "pointerdown" || ty == "pointerup" || (ty == "mousedown" && !cx.page.borrow().popovers.is_empty()) {
         (crate::areas::areas().forms.light_dismiss)(
             cx,
             rt,
@@ -302,7 +313,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         _ => events::dispatch(cx, rt, t, tv, v, d),
     };
     // Escape, si la pagina no lo impide, pide cerrar lo de encima.
-    if ty == "keydown" && matches!(ev, TrustedEvent::Keyboard { key, .. } if key == "Escape") && matches!(r, Ok(true)) {
+    if ty == "keydown" && matches!(ev, TrustedEvent::Keyboard { key, .. } if key == "Escape") && matches!(r, Ok(true)) && !clears_search(cx, t) {
         (crate::areas::areas().forms.close_request)(cx, rt)?;
     }
     cx.page.borrow_mut().user_activation = prev;

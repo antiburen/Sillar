@@ -27,17 +27,20 @@ fn escape(w: &mut Window) {
 /// Una pulsacion del usuario sobre el elemento `id`: cuenta como gesto.
 fn press(w: &mut Window, id: &str) {
     let n = w.document().element_by_id(id);
-    let e = TrustedEvent::Pointer {
-        kind: "pointerdown".into(),
-        data: MouseData::default(),
-        pointer_id: 1,
-        pointer_type: "mouse".into(),
-        width: 1.0,
-        height: 1.0,
-        pressure: 0.5,
-        is_primary: true,
-    };
-    w.dispatch_event(n, e);
+    // Pulsar y soltar: el cierre ligero de un `<dialog>` es al soltar.
+    for kind in ["pointerdown", "pointerup"] {
+        let e = TrustedEvent::Pointer {
+            kind: kind.into(),
+            data: MouseData::default(),
+            pointer_id: 1,
+            pointer_type: "mouse".into(),
+            width: 1.0,
+            height: 1.0,
+            pressure: 0.5,
+            is_primary: true,
+        };
+        w.dispatch_event(n, e);
+    }
 }
 
 #[test]

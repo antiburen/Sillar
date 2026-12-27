@@ -1550,7 +1550,7 @@ pub fn control_state(cx: &Cx, n: NodeId) -> Option<crate::ControlState> {
     let checked = name == "input" && checked_in(&d, &s, n);
     drop(s);
     let reset = take_value_set(cx, n);
-    Some(crate::ControlState { value, checked, selected, selection, flags, reset })
+    Some(crate::ControlState { value, checked, selected, selection, flags, reset, layer: None })
 }
 
 /// Los estados de `n` que solo se saben aqui (ver [`ControlState::flags`]).
@@ -1594,6 +1594,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
                     selection: None,
                     flags: script_flags(&d, &s, n),
                     reset,
+                    layer: None,
                 },
                 // De uno personalizado de formulario solo se pinta si es valido.
                 _ if d.is_form_associated(n) => ControlState {
@@ -1603,6 +1604,7 @@ pub(crate) fn sync_controls(cx: &Cx) {
                     selection: None,
                     flags: state_flags(cx, &d, &s, n) & StateFlags::INVALID.0,
                     reset,
+                    layer: None,
                 },
                 _ => continue,
             }

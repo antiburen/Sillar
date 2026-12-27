@@ -11,6 +11,7 @@ use rsm_webapi_core::domcore::{self, has_attr};
 use rsm_webapi_core::element::this_element;
 use rsm_webapi_core::events::Tgt;
 use rsm_webapi_core::exc::dom_err;
+use rsm_webapi_core::focus;
 use rsm_webapi_core::forms::state_changed;
 
 /// Cierra un dialogo abierto, con `rv` en `returnValue`; `source` es el boton que lo pide.
@@ -24,10 +25,11 @@ pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<Str
     }
     popover::queue_toggle(cx, rt, dl, "open", "closed", source)?;
     domcore::remove_attribute(cx, rt, dl, None, "open")?;
+    let modal;
     {
         let mut s = cx.s.borrow_mut();
         let x = s.node_extra.entry(dl).or_default();
-        x.dialog_modal = false;
+        modal = std::mem::take(&mut x.dialog_modal);
         if let Some(v) = rv {
             x.return_value = Some(v);
         }
@@ -35,7 +37,34 @@ pub(crate) fn close_dialog(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Option<Str
     cx.s.borrow_mut().modals.retain(|&x| x != dl);
     closewatch::remove(cx, rt, Watch::Dialog(dl))?;
     state_changed(cx, rt, dl);
+    give_focus_back(cx, rt, dl, modal)?;
     rsm_webapi_core::eventloop::queue_fire(cx, rt, Tgt::Node(dl), "close", false, false)?;
+    Ok(())
+}
+
+/// HTML «close the dialog»: el foco vuelve a quien lo tenia al abrirlo, si seguia dentro o el
+/// dialogo era modal. Sin mover el desplazamiento.
+fn give_focus_back(cx: &Cx, rt: &mut Runtime, dl: NodeId, was_modal: bool) -> Res<()> {
+    let Some(previous) = cx.s.borrow_mut().node_extra.entry(dl).or_default().previous_focus.take() else { return Ok(()) };
+    let focused = cx.page.borrow().focused;
+    let inside = focused.is_some_and(|f| {
+        let d = cx.doc();
+        f == dl || d.flat_chain(f).any(|a| a == dl)
+    });
+    if (inside || was_modal) && focus::focusable_now(cx, previous) {
+        focus::focus_node(cx, rt, previous)?;
+    }
+    Ok(())
+}
+
+/// HTML «dialog focusing steps»: el propio dialogo si lleva `autofocus`; si no, a quien delegue, y
+/// si no hay nadie, el dialogo.
+fn focusing_steps(cx: &Cx, rt: &mut Runtime, dl: NodeId) -> Res<()> {
+    let marked = has_attr(&cx.doc(), dl, "autofocus");
+    let control = if marked { dl } else { focus::dialog_delegate(cx, dl).unwrap_or(dl) };
+    if focus::focusable_now(cx, control) {
+        focus::focus_node(cx, rt, control)?;
+    }
     Ok(())
 }
 
@@ -51,6 +80,19 @@ pub(crate) fn dialog_request_close(cx: &Cx, rt: &mut Runtime, dl: NodeId, rv: Op
     Ok(true)
 }
 
+/// HTML «dialog setup steps» y «cleanup steps»: con `open` puesto como sea, Escape y el clic fuera
+/// cuentan segun `closedby`; sin el, ya no, y deja de ser modal para la vista.
+pub(crate) fn open_changed(cx: &Cx, rt: &mut Runtime, dl: NodeId) -> Res<()> {
+    let open = has_attr(&cx.doc(), dl, "open") && cx.doc().is_connected(dl);
+    if open && closed_by(cx, dl) != "none" {
+        closewatch::add(cx, rt, Watch::Dialog(dl))?;
+    } else if !open {
+        closewatch::remove(cx, rt, Watch::Dialog(dl))?;
+    }
+    state_changed(cx, rt, dl);
+    Ok(())
+}
+
 /// `closedBy`: el del atributo o, sin uno conocido, `closerequest` si es modal y `none` si no.
 pub(crate) fn closed_by(cx: &Cx, dl: NodeId) -> &'static str {
     let d = cx.doc();
@@ -62,21 +104,37 @@ pub(crate) fn closed_by(cx: &Cx, dl: NodeId) -> &'static str {
     }
 }
 
-/// Pulsar fuera del dialogo `closedby=any` de encima pide cerrarlo.
-pub(crate) fn dialog_light_dismiss(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
+/// HTML «light dismiss open dialogs»: al soltar, si se pulso y se solto en el mismo dialogo (o
+/// fuera de todos) y el de encima es otro con `closedby=any`, se pide cerrarlo.
+pub(crate) fn dialog_light_dismiss(cx: &Cx, rt: &mut Runtime, up: bool, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
     let Some(top) = closewatch::top_dialog(cx, rt)? else { return Ok(()) };
-    let mut inside = target.is_some_and(|t| t == top || cx.doc().flat_chain(t).any(|a| a == top));
-    // Su telon tambien da el suceso al dialogo: se distingue porque cae fuera de su caja.
-    if target == Some(top)
-        && let Some((x, y)) = at
-        && let Some(r) = cx.with_host(|h, d| h.client_rects(d, top)).first()
-    {
-        inside = x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+    let clicked = clicked_dialog(cx, target, at);
+    if !up {
+        cx.s.borrow_mut().dialog_pointerdown = clicked;
+        return Ok(());
     }
-    if !inside && closed_by(cx, top) == "any" {
+    let pressed = cx.s.borrow_mut().dialog_pointerdown.take();
+    if pressed == clicked && clicked != Some(top) && closed_by(cx, top) == "any" {
         dialog_request_close(cx, rt, top, None, true, None)?;
     }
     Ok(())
+}
+
+/// HTML «nearest clicked dialog». El telon de un modal da el propio dialogo: fuera de su caja no
+/// cuenta.
+fn clicked_dialog(cx: &Cx, target: Option<NodeId>, at: Option<(f64, f64)>) -> Option<NodeId> {
+    let target = target?;
+    let is_modal = cx.s.borrow().node_extra.get(&target).is_some_and(|x| x.dialog_modal);
+    if is_modal
+        && has_attr(&cx.doc(), target, "open")
+        && let Some((x, y)) = at
+        && let Some(r) = cx.with_host(|h, d| h.client_rects(d, target)).first()
+        && !(x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)
+    {
+        return None;
+    }
+    let d = cx.doc();
+    d.flat_chain(target).find(|&a| d.element(a).is_some_and(|e| e.is_html("dialog") && e.attr("open").is_some()))
 }
 
 /// `show()` y `showModal()` de un dialogo cerrado.
@@ -90,6 +148,8 @@ pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, sou
     }
     popover::queue_toggle(cx, rt, n, "closed", "open", source)?;
     domcore::set_attribute(cx, rt, n, None, None, "open", "")?;
+    let previous = cx.page.borrow().focused.filter(|&f| cx.doc().is_connected(f));
+    cx.s.borrow_mut().node_extra.entry(n).or_default().previous_focus = previous;
     if modal {
         let d = cx.doc();
         let mut s = cx.s.borrow_mut();
@@ -104,15 +164,10 @@ pub(crate) fn show_dialog(cx: &Cx, rt: &mut Runtime, n: NodeId, modal: bool, sou
     if modal || closed_by(cx, n) != "none" {
         closewatch::add(cx, rt, Watch::Dialog(n))?;
     }
-    if !modal {
-        return Ok(());
+    if modal {
+        state_changed(cx, rt, n);
     }
-    state_changed(cx, rt, n);
-    let target = {
-        let d = cx.doc();
-        d.descendants(n).find(|&x| has_attr(&d, x, "autofocus")).or_else(|| d.descendants(n).find(|&x| rsm_webapi_core::elements::default_focusable(&d, x)))
-    };
-    rsm_webapi_core::focus::focus_node(cx, rt, target.unwrap_or(n))?;
+    focusing_steps(cx, rt, n)?;
     Ok(())
 }
 

@@ -895,7 +895,9 @@ impl Doc {
         let summary = (part == rsm_layout::Part::Summary).then_some(element);
         let doc = self.dom.doc();
         let mut kept = chain.iter().copied().filter(|&n| doc.is_connected(n));
-        let target = kept.find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| summary == Some(n) && self.bare_details(n))));
+        // Un `<dialog>` tambien se enfoca al pulsar en el, aunque el tabulador no se pare en el.
+        let pressable = |n| summary == Some(n) && self.bare_details(n) || doc.element(n).is_some_and(|e| e.is_html("dialog"));
+        let target = kept.find_map(|n| self.click_focus(n, 0).or_else(|| Some(n).filter(|&n| pressable(n))));
         self.focus(target, false);
         if target.is_none() {
             self.view.ui.tab_start = Some(element);

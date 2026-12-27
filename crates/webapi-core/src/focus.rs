@@ -158,6 +158,30 @@ fn focus_target(cx: &Cx, n: NodeId, depth: u8) -> Option<NodeId> {
     first.into_iter().chain(rest).find_map(|c| focus_target(cx, c, depth + 1))
 }
 
+/// Si `n` admite el foco ahora mismo: es enfocable y se pinta.
+pub fn focusable_now(cx: &Cx, n: NodeId) -> bool {
+    focusable(cx, n)
+        && cx.with_host(|h, d| {
+            !h.client_rects(d, n).is_empty() && h.computed_style(d, n, None).is_none_or(|s| s.inherited.visibility == rsm_css::values::Visibility::Visible)
+        })
+}
+
+/// HTML «focus delegate» de un `<dialog>`: el primero de sus descendientes con `autofocus` que
+/// admita el foco y, si no, el primero al que se llega con el tabulador.
+pub fn dialog_delegate(cx: &Cx, dialog: NodeId) -> Option<NodeId> {
+    let (marked, all): (Vec<NodeId>, Vec<NodeId>) = {
+        let d = cx.doc();
+        (d.descendants(dialog).filter(|&n| crate::domcore::has_attr(&d, n, "autofocus")).collect(), d.descendants(dialog).collect())
+    };
+    let usable = |n| focus_target(cx, n, 0).filter(|&t| focusable_now(cx, t));
+    let tabbable = |n: &NodeId| {
+        let d = cx.doc();
+        let index = d.attr(*n, "tabindex").and_then(|v| v.trim().parse::<i32>().ok());
+        index.map_or(!d.element(*n).is_some_and(|e| e.is_html("dialog")), |i| i >= 0)
+    };
+    marked.into_iter().find_map(usable).or_else(|| all.into_iter().filter(tabbable).find_map(usable))
+}
+
 /// Lleva el foco a `n`, o a quien delega, si algo lo admite. Devuelve quien.
 pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
     let Some(target) = focus_target(cx, n, 0) else { return Ok(None) };
