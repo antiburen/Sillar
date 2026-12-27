@@ -113,3 +113,19 @@ fn an_easing_that_overshoots_extrapolates_the_keyframes_at_that_end() {
     assert_eq!(t.js("at([{ opacity: 0.2 }, { opacity: 0.8 }], before, 'opacity') + ' ' + at([{ opacity: 0.2 }, { opacity: 0.8 }], after, 'opacity')"), "0 1");
     assert_eq!(t.js("at([{ float: 'left' }, { float: 'right' }], before, 'float') + at([{ float: 'left' }, { float: 'right' }], after, 'float')"), "leftright");
 }
+
+/// Sin `content` no hay caja, pero `getComputedStyle` da lo que dicen las reglas, tambien las de
+/// una `@container` cuyo contenedor es el propio elemento.
+#[test]
+fn a_before_without_content_reports_its_rules() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>#a { container-type: inline-size; width: 200px; color: red } #a::before { margin-left: 3px }\
+         @container (width = 200px) { #a::before, #a::after { color: green } }</style><body><div id=a></div><div id=b></div>",
+    );
+    t.js("var of = (id, p) => getComputedStyle(document.getElementById(id), p), all = (id, p) => { var s = of(id, p); return [s.color, s.marginLeft, s.content, s.display].join(); }; 0");
+    assert_eq!(t.js("all('a', '::before')"), "rgb(0, 128, 0),3px,none,inline");
+    assert_eq!(t.js("all('a', '::after')"), "rgb(0, 128, 0),0px,none,inline");
+    assert_eq!(t.js("all('b', '::before')"), "rgb(0, 0, 0),0px,none,inline");
+    assert_eq!(t.js("document.getElementById('a').style.width = '100px'; all('a', '::before')"), "rgb(255, 0, 0),3px,none,inline");
+}

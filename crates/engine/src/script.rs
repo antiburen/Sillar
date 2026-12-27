@@ -1285,7 +1285,12 @@ impl w::Host for Bridge {
             };
             let own = pseudo.and_then(|pe| match rendered {
                 // Con caja solo llega aqui lo que `computed_style` no dio.
-                true => v.styles.matched_pseudo_style(node, pe),
+                // Un `::before` o `::after` sin `content` no genera caja, pero su estilo es el de
+                // sus reglas (cssom-1): se calcula al pedirlo.
+                true => v.styles.matched_pseudo_style(node, pe).or_else(|| {
+                    let boxed = matches!(pe, PseudoElement::Before | PseudoElement::After);
+                    boxed.then(|| v.unrendered_pseudo_style(doc, node, pe)).flatten()
+                }),
                 false => v.unrendered_pseudo_style(doc, node, pe),
             });
             own.or_else(|| absent_transition_style(&element, pseudo_name(p))).or_else(|| empty_pseudo_style(&element, p))
