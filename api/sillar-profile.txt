@@ -43,6 +43,8 @@ Notes:: fn erase(&mut self, file: &Path) -> bool
 Notes:: fn list(&self) -> &[Note]
 Notes:: fn open(file: &Path) -> Notes
 Notes:: fn ready(&mut self, patient: bool) -> bool
+Offer:: fn is_update(&self) -> bool
+Offer:: fn never_key(&self) -> String
 Offer:: fn origin(&self) -> &str
 Offer:: fn username(&self) -> &str
 PasswordStore:: fn accept(&mut self, offer: &Offer)
@@ -52,14 +54,19 @@ PasswordStore:: fn clear(&mut self)
 PasswordStore:: fn edit(&mut self, i: usize, username: &str, password: &str) -> bool
 PasswordStore:: fn for_origin(&self, origin: &Origin) -> Vec<usize>
 PasswordStore:: fn get(&self, i: usize) -> Option<&Credential>
+PasswordStore:: fn http(&self) -> impl Iterator<Item = (&str, &Credential)>
+PasswordStore:: fn http_for(&self, origin: &Origin, realm: &str) -> Option<usize>
+PasswordStore:: fn http_same(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<usize>
 PasswordStore:: fn is_empty(&self) -> bool
 PasswordStore:: fn is_never(&self, origin: &str) -> bool
 PasswordStore:: fn len(&self) -> usize
 PasswordStore:: fn memory() -> PasswordStore
 PasswordStore:: fn never_list(&self) -> &[String]
 PasswordStore:: fn offer(&self, origin: &Origin, form: &SubmittedForm) -> Option<Offer>
+PasswordStore:: fn offer_http(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<Offer>
 PasswordStore:: fn open(dir: Option<&Path>) -> PasswordStore
 PasswordStore:: fn pref(&self, bit: u32) -> bool
+PasswordStore:: fn realm(&self, i: usize) -> Option<&str>
 PasswordStore:: fn remove(&mut self, i: usize) -> Option<Credential>
 PasswordStore:: fn save(&mut self)
 PasswordStore:: fn search(&self, query: &str) -> Vec<usize>
@@ -199,6 +206,7 @@ passwords::store: Credential.origin: String
 passwords::store: Credential.password: String
 passwords::store: Credential.times_used: u32
 passwords::store: Credential.username: String
+passwords::store: Offer::Http { origin: String, realm: String, username: String, password: String, update: bool }
 passwords::store: Offer::Save { origin: String, username: String, password: String }
 passwords::store: Offer::Update { origin: String, username: String, password: String }
 passwords::store: PasswordStore.dirty: bool

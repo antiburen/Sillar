@@ -226,6 +226,7 @@ const PW_EXPORT_FILE: &Text
 const PW_EXPORT_WARNING: &Text
 const PW_FILE_ERROR: &Text
 const PW_HIDE: &Text
+const PW_HTTP: &Text
 const PW_IMPORT: &Text
 const PW_IMPORT_WARNING: &Text
 const PW_INCOGNITO: &Text

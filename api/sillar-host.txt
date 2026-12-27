@@ -518,7 +518,7 @@ page_events: GoneReason::OutOfMemory
 page_events: GoneReason::UserKilled
 page_events: PageEvent::Audible { page: PageId, audible: bool }
 page_events: PageEvent::Auth { page: PageId }
-page_events: PageEvent::AuthAccepted { page: PageId, url: Url }
+page_events: PageEvent::AuthAccepted { page: PageId, url: Url, realm: String }
 page_events: PageEvent::AutofillFocus { page: PageId, frame: PageId, doc: DocumentId, field: Option<sillar_protocol::autofill::AutofillField>, origin: Origin }
 page_events: PageEvent::BeforeUnload { page: PageId, ask: bool, frame: bool }
 page_events: PageEvent::CaptureIndicator { page: PageId, token: Option<u64> }

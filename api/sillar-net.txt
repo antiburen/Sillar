@@ -39,6 +39,7 @@ Client:: fn hold_cookies(&self)
 Client:: fn hsts(&self) -> &HstsStore
 Client:: fn is_same(&self, other: &Client) -> bool
 Client:: fn loads_as_is(&self, url: &sillar_url::Url) -> bool
+Client:: fn login_is(&self, url: &sillar_url::Url, realm: &str, user: &str, password: &str) -> bool
 Client:: fn new(config: Config) -> Result<Client, NetError>
 Client:: fn on_data_clear(&self, wake: impl Fn() -> bool + Send + Sync + 'static)
 Client:: fn preconnect(&self, request: Request, dns_only: bool) -> Preconnect
