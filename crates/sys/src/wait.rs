@@ -1,21 +1,32 @@
 //! Canal como `std::sync::mpsc` cuya espera con plazo puede ser de alta resolucion.
 //!
-//! Sin `precise`, [`Receiver::recv_timeout`] es el de `mpsc`: Windows despierta con la resolucion
-//! del reloj del sistema (unos 15,6 ms). Con `precise` espera a la vez un evento y un
-//! temporizador de alta resolucion (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`), que afina solo esa
-//! espera, sin subir la frecuencia del reloj de todo el equipo. Hay un evento y un temporizador
-//! por canal, creados en la primera espera precisa; si no se pueden crear (limite de handles,
-//! politica, Windows antiguo), se espera como siempre.
+//! Sin `precise`, [`Receiver::recv_timeout`] es el de `mpsc`, que despierta con la resolucion del
+//! reloj del sistema (en Windows, unos 15,6 ms). Con `precise` espera a la vez un evento y un
+//! temporizador de alta resolucion, que afina solo esa espera, sin subir la frecuencia del reloj
+//! de todo el equipo. Hay un evento y un temporizador por canal, creados en la primera espera
+//! precisa; si no se pueden crear (limite de handles, politica, sistema antiguo), se espera como
+//! siempre.
 //!
 //! Quien envia solo llama al sistema cuando el receptor puede estar dormido (`waiting`).
 
-use crate::w32::{self, k32};
 use std::cell::OnceCell;
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, Ordering, fence};
 use std::sync::mpsc::{self, RecvError, RecvTimeoutError, SendError, TryRecvError};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as os;
+
+/// Como acaba de dormir una espera precisa.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Woke {
+    Event,
+    Timer,
+    Failed,
+}
 
 /// Quien espera un temporizador que vence antes de esto pide una espera precisa.
 pub const SOON: Duration = Duration::from_millis(100);
@@ -30,7 +41,7 @@ struct Shared {
     /// El receptor va a dormir en una espera precisa y nadie le ha senalado todavia.
     waiting: AtomicBool,
     /// Evento de reinicio automatico, creado por el receptor antes de su primera espera precisa.
-    event: OnceLock<Option<OwnedHandle>>,
+    event: OnceLock<Option<os::Event>>,
 }
 
 impl Shared {
@@ -49,8 +60,7 @@ impl Shared {
         {
             #[cfg(test)]
             tests::signalled();
-            // SAFETY: handle de evento valido mientras viva `self`.
-            unsafe { k32::SetEvent(event.as_raw_handle()) };
+            event.set();
         }
     }
 }
@@ -89,7 +99,7 @@ impl<T> Sender<T> {
 pub struct Receiver<T> {
     rx: mpsc::Receiver<T>,
     shared: Arc<Shared>,
-    timer: OnceCell<Option<OwnedHandle>>,
+    timer: OnceCell<Option<os::Timer>>,
 }
 
 /// Un canal sin limite de mensajes, como `mpsc::channel`.
@@ -99,25 +109,20 @@ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     (Sender { tx: Some(tx), shared: shared.clone() }, Receiver { rx, shared, timer: OnceCell::new() })
 }
 
-fn new_event() -> Option<OwnedHandle> {
+fn new_event() -> Option<os::Event> {
     #[cfg(test)]
     if tests::denied() {
         return None;
     }
-    // SAFETY: punteros nulos permitidos (sin atributos ni nombre); reinicio automatico.
-    let h = unsafe { k32::CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
-    w32::owned_or_null(h).ok()
+    os::Event::new()
 }
 
-fn new_timer() -> Option<OwnedHandle> {
+fn new_timer() -> Option<os::Timer> {
     #[cfg(test)]
     if tests::denied() {
         return None;
     }
-    let access = k32::SYNCHRONIZE | k32::TIMER_MODIFY_STATE;
-    // SAFETY: punteros nulos permitidos (sin atributos ni nombre).
-    let h = unsafe { k32::CreateWaitableTimerExW(std::ptr::null(), std::ptr::null(), k32::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, access) };
-    w32::owned_or_null(h).ok()
+    os::Timer::new()
 }
 
 impl<T> Receiver<T> {
@@ -149,7 +154,7 @@ impl<T> Receiver<T> {
         result
     }
 
-    fn wait(&self, event: &OwnedHandle, timer: &OwnedHandle, deadline: Instant) -> Result<T, RecvTimeoutError> {
+    fn wait(&self, event: &os::Event, timer: &os::Timer, deadline: Instant) -> Result<T, RecvTimeoutError> {
         // Como `mpsc`, antes de dormir se insiste un poco: con mensajes seguidos sale mucho mas
         // barato que ir y volver del nucleo.
         for step in 0..SPINS {
@@ -159,7 +164,6 @@ impl<T> Receiver<T> {
                 Err(TryRecvError::Empty) => (0..1 << step).for_each(|_| std::hint::spin_loop()),
             }
         }
-        let handles = [event.as_raw_handle(), timer.as_raw_handle()];
         loop {
             // Antes de mirar el canal, cada vez (ver `Shared::notify`).
             self.shared.waiting.store(true, Ordering::SeqCst);
@@ -173,29 +177,18 @@ impl<T> Receiver<T> {
             if left.is_zero() {
                 return Err(RecvTimeoutError::Timeout);
             }
-            // Negativo: relativo, en unidades de 100 ns. Hacia arriba, para no despertar antes del
-            // plazo y volver a esperar lo que falte.
-            let due = -(left.as_nanos().div_ceil(100).min(i64::MAX as u128) as i64);
-            // SAFETY: temporizador valido; `due` vive durante la llamada; sin rutina de aviso.
-            // Armarlo lo deja sin senalar aunque hubiera vencido en una espera anterior.
-            if unsafe { k32::SetWaitableTimer(timer.as_raw_handle(), &due, 0, std::ptr::null(), std::ptr::null(), 0) } == 0 {
+            if !os::arm(timer, left) {
                 self.shared.waiting.store(false, Ordering::SeqCst);
                 return self.rx.recv_timeout(left);
             }
             #[cfg(test)]
             tests::before_wait();
-            // SAFETY: dos handles validos, vivos mientras viva `self`.
-            let woken = unsafe { k32::WaitForMultipleObjects(2, handles.as_ptr(), 0, k32::INFINITE) };
+            let woken = os::sleep(event, timer);
             #[cfg(test)]
-            tests::woken(woken == k32::WAIT_OBJECT_0 + 1);
-            if woken != k32::WAIT_OBJECT_0 + 1 {
-                // La espera acabo antes que el temporizador: no se deja armado.
-                // SAFETY: temporizador valido.
-                unsafe { k32::CancelWaitableTimer(timer.as_raw_handle()) };
-                if woken != k32::WAIT_OBJECT_0 {
-                    self.shared.waiting.store(false, Ordering::SeqCst);
-                    return self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-                }
+            tests::woken(woken == Woke::Timer);
+            if woken == Woke::Failed {
+                self.shared.waiting.store(false, Ordering::SeqCst);
+                return self.rx.recv_timeout(deadline.saturating_duration_since(Instant::now()));
             }
         }
     }
