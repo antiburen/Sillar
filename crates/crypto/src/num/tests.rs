@@ -1,5 +1,5 @@
 use super::*;
-use crate::propio_tests::Azar;
+use crate::azar_tests::Azar;
 
 /// `x mod m` bit a bit (lento y evidente), de referencia.
 fn resto(x: &[u64], m: &[u64]) -> Vec<u64> {

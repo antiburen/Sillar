@@ -1,12 +1,11 @@
-//! HMAC, y HKDF (RFC 5869) y PBKDF2 (RFC 8018), compuestos sobre HMAC de CNG.
+//! HMAC, y HKDF (RFC 5869) y PBKDF2 (RFC 8018), sobre el HMAC de la [`fachada`](crate::fachada).
 
 use crate::alg::{Alg, Normalized};
 use crate::jwk::{Jwk, b64_encode};
 use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages};
 use crate::ops::{Format, KeyData};
 use crate::pkix::{bad_usages, jwk_bytes, jwk_checks, key_ops};
-use crate::{Error, Hash, Secret, ct_eq, op_err};
-use sillar_sys::crypto::keys as sys;
+use crate::{Error, Hash, Secret, ct_eq, fachada, op_err};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +63,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Key
         Some(l) => l,
     };
     let mut b = vec![0u8; length.div_ceil(8) as usize];
-    sillar_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
+    crate::prim::random(&mut b)?;
     if !length.is_multiple_of(8)
         && let Some(last) = b.last_mut()
     {
@@ -140,7 +139,7 @@ pub fn export(format: Format, key: &Key) -> Result<KeyData, Error> {
 
 fn mac(key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
     let KeyAlgorithm::Hmac { hash, .. } = key.algorithm else { return Err(op_err(())) };
-    sys::hmac(hash.sys(), key.secret()?, data).map_err(op_err)
+    fachada::hmac(hash, key.secret()?, data)
 }
 
 pub fn sign(key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -212,7 +211,7 @@ pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>,
             if len > 0 {
                 let stop = STOP.with_borrow(Clone::clone);
                 let stop = || stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed));
-                if !sys::pbkdf2_stoppable(hash.sys(), ikm, salt, iterations as u64, &mut out, &stop).map_err(op_err)? {
+                if !fachada::pbkdf2(hash, ikm, salt, iterations as u64, &mut out, &stop)? {
                     return Err(Error::Operation(STOPPED));
                 }
             }
@@ -232,7 +231,7 @@ fn hkdf(hash: Hash, ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Result<
         return Ok(Vec::new());
     }
     // Una sal vacia equivale a HashLen ceros: HMAC rellena la clave con ceros.
-    let prk = Secret(sys::hmac(hash.sys(), salt, ikm).map_err(op_err)?);
+    let prk = Secret(fachada::hmac(hash, salt, ikm)?);
     let mut out = Vec::with_capacity(len + hl);
     let mut t = Secret(Vec::new());
     let mut i = 1u8;
@@ -241,7 +240,7 @@ fn hkdf(hash: Hash, ikm: &[u8], salt: &[u8], info: &[u8], len: usize) -> Result<
         m.0.extend_from_slice(&t.0);
         m.0.extend_from_slice(info);
         m.0.push(i);
-        t = Secret(sys::hmac(hash.sys(), &prk.0, &m.0).map_err(op_err)?);
+        t = Secret(fachada::hmac(hash, &prk.0, &m.0)?);
         out.extend_from_slice(&t.0);
         i = i.wrapping_add(1);
     }

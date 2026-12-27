@@ -1,7 +1,7 @@
 # WebCrypto
 
-**Resumen:** `crypto.subtle` completo (W3C WebCrypto) en ventanas y workers, solo en contextos seguros, sobre las primitivas
-de CNG (`sillar-sys`) y la logica de `sillar-crypto`.
+**Resumen:** `crypto.subtle` completo (W3C WebCrypto) en ventanas y workers, solo en contextos seguros, con la logica de
+`sillar-crypto` sobre las primitivas de CNG (`sillar-sys`) donde las hay (Windows) y propias donde no (ver «Sin CNG»).
 
 Algoritmos: SHA-1/256/384/512; HMAC; AES-CBC, AES-CTR, AES-GCM (etiquetas de 32 a 128 bits, IV de cualquier longitud) y
 AES-KW; PBKDF2 y HKDF; ECDSA y ECDH en P-256, P-384 y P-521; RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP; Ed25519 y X25519.
@@ -12,7 +12,7 @@ clonar (`structuredClone`, `postMessage` a workers y a otras ventanas, IndexedDB
 un contexto seguro no existen `crypto.subtle`, `SubtleCrypto` ni `CryptoKey`. Una clave, un `SubtleCrypto` o su `this` de
 otro documento del mismo origen (un marco en blanco) sirven como en Chrome, con la ventana duena del objeto.
 
-Todo es de CNG salvo la composicion de modos (CTR y AES-KW sobre AES-ECB, HKDF sobre HMAC, etiquetas cortas de GCM),
+En Windows todo es de CNG salvo la composicion de modos (CTR y AES-KW sobre AES-ECB, HKDF sobre HMAC, etiquetas cortas de GCM),
 Ed25519 (CNG no lo tiene) y X25519 (el de CNG rechaza claves publicas que RFC 7748 admite), en Rust y en tiempo constante
 (verificacion estricta de Ed25519, como Chrome). Los puntos comprimidos de ECDSA y ECDH se importan (se descomprimen en Rust y
 los valida CNG).
@@ -34,13 +34,28 @@ Conformidad con web-platform-tests (`WebCryptoAPI`, por el motor; minimo en `pru
 falla depende sobre todo del arnes y del motor de JavaScript: `ArrayBuffer.prototype.transfer` no existe aun, el arnes no
 aplica las variantes `?1-1000` (`pbkdf2`, `hkdf`) y los workers del arnes agotan su plazo en los archivos largos.
 
+## Sin CNG (Linux)
+`sillar-crypto` es la unica puerta (`fachada`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no hay, usa lo
+propio. `sillar-sys` solo da el azar (`random`) y ese rasgo, temporal, que implementa CNG. Lo propio cubre los
+resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), MD5 (RFC 1321, para la migracion de `net`, `pdf` y
+demas; no se ofrece a las paginas), la verificacion ECDSA y RSA y, en P-256, P-384 y P-521, generar, ECDH y firmar.
+
+No hay RSA privado ni RSA-OAEP: generar, firmar, cifrar, descifrar, envolver y desenvolver con RSA, e importar una
+privada RSA, dan `NotSupportedError`, y `SubtleCrypto.supports` contesta `false`. Los topes de PBKDF2, HMAC y RSA de
+arriba no cambian. `net`, `cache`, `opfs`, `parked`, `pdf`, `profile` y `host` aun llaman a `sillar-sys` directamente:
+en Linux `sillar-sys` conserva para ellos un relleno sin cifrado (`crypto/linux.rs`).
+
+Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
+un sistema sin CNG y `SILLAR_CRIPTO=parcial` usa lo propio donde existe y CNG para el RSA privado. Vectores de RFC 1321
+(A.5), 2202 (3) y 6070 (2, sin el de 2^24 iteraciones) y contraste con CNG con semilla (`prim/viejos_tests.rs`).
+
 ## Base criptografica de TLS (`prim` y `x509`)
 Fase 1 del TLS 1.3 propio (sustituto de Schannel). `sillar_crypto::prim` ofrece lo que necesita TLS con una interfaz que no
 depende del sistema. Propio, en Rust seguro y en tiempo constante: SHA-256/384/512 (estado clonable, para el resumen del
 transcript), HMAC, HKDF con `HKDF-Expand-Label` y `Derive-Secret`, ChaCha20-Poly1305, el contador y GHASH de AES-GCM, y
-X25519 (rechaza el secreto todo ceros). Aun de CNG detras de la misma interfaz: el cifrado de bloque AES, ECDH en P-256 y
-P-384, la operacion de clave publica de ECDSA (firmas DER) y de RSA (PKCS #1 v1.5 y PSS con sal del tamano del resumen), y
-el generador aleatorio. Lo siguiente sera tener P-256, P-384, RSA y AES propios.
+X25519 (rechaza el secreto todo ceros). Con CNG, detras de la misma interfaz van a CNG ECDH en P-256 y P-384 y la
+operacion de clave publica de ECDSA (firmas DER) y de RSA (PKCS #1 v1.5 y PSS con sal del tamano del resumen); sin ella,
+a lo propio. El azar es siempre el del sistema.
 
 AES propio (paso B1 de la fase 3 de TLS): `prim::Aes` bitsliced y en tiempo constante; AES-GCM de `prim` ya no usa el
 cifrado de bloque de CNG. Pruebas, mutaciones y medidas en [tls](tls.md). Los modos AES de WebCrypto (`aes.rs`: CBC con relleno PKCS #7,
@@ -51,7 +66,7 @@ GCM con IV de 1 a 60 bytes y etiquetas de 4 a 16), y Wycheproof por WebCrypto: a
 conformes, 0 no. Mutaciones detectadas: plano de la constante de la S-box inversa, InvMixColumns, InvShiftRows, `J0` sin la
 longitud del IV, relleno sin comprobar sus bytes o admitiendo mas de 16, etiqueta corta comparada a medias. El cifrado CBC va
 bloque a bloque (cada bloque depende del anterior), asi que aprovecha uno de los cuatro carriles del bitslicing. Ya no queda
-AES de CNG en `sillar-crypto`; el resto de WebCrypto (curvas, RSA, HMAC, PBKDF2, resumenes) sigue sobre CNG.
+AES de CNG en `sillar-crypto`; el resto de WebCrypto (curvas, RSA, HMAC, PBKDF2, resumenes) usa CNG donde la hay.
 
 `sillar_crypto::x509` lee certificados con DER estricto (version 1 o 3, mismo algoritmo de firma dentro y fuera, extensiones
 sin duplicados, fechas `UTCTime`/`GeneralizedTime` validas) y comprueba su firma (ECDSA con SHA-2, RSA PKCS #1 v1.5 con SHA-2
@@ -71,11 +86,11 @@ Pendiente o no soportado en esta base: comodines sobre un sufijo publico (Chrome
 solo se exigen dos etiquetas detras del comodin), Certificate Transparency y CRLSets (la revocacion la sigue comprobando el
 sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los de TLS.
 
-## Aritmetica de clave publica propia (sin encender)
+## Aritmetica de clave publica propia (solo sin CNG)
 En Rust seguro: `num` (enteros grandes, Montgomery), `curvas` (P-256, P-384 y P-521 con formulas completas; validar puntos
 y verificar ECDSA), `curvas::privado` (generar claves, la publica desde la privada, ECDH y firmar ECDSA) y `rsa_nucleo`
-(RSAVP1, PKCS #1 v1.5 y PSS). **El producto sigue usando CNG**: solo se compilan en las pruebas (`#[cfg(test)]` en
-`lib.rs`). Encenderlos es quitar esa linea y llamar desde `ec.rs`, `rsa.rs` y `prim`.
+(RSAVP1, PKCS #1 v1.5 y PSS). **En Windows el producto sigue usando CNG**: se compilan siempre, pero `fachada` solo
+llega a ellos sin CNG.
 
 Pruebas (`cargo test -p sillar-crypto --lib`): contraste con CNG con semilla (`SILLAR_SEMILLA`), leyes de grupo, los
 vectores de RFC 6979 (A.2.5 a A.2.7) y Wycheproof (`SILLAR_WYCHEPROOF_DIR`): ecdsa, rsa-pss, rsa-pkcs1 y sus `tls-*`,
@@ -110,9 +125,9 @@ longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del
   (`curvas/privado/tests.rs`); contraste con CNG en los dos sentidos y Wycheproof `ecdh` (ficheros `webcrypto` y
   `ecpoint`) caso a caso (`propio_tests.rs`). Sin prueba: la reduccion de `r` cuando `x(kG) >= n` (probabilidad 2^-128).
 
-Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), RSA privado (con `Vec`: `num` reserva y no borra por
-producto) y que un revisor independiente mire todo lo anterior antes de encenderlo. `ecpoint.rs` (descompresion) aun lleva
-su propia aritmetica de campo.
+Falta: RSA privado (con `Vec`: `num` reserva y no borra por producto) y que un revisor independiente mire todo lo
+anterior antes de usarlo donde hoy va CNG. El desensamblado de la firma, ECDH y la limpieza de la pila se miraron en
+Windows, antes de conectarlos; no en Linux. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
 
 ## SHA-3 y ML-KEM-768 (para TLS)
 `keccak` (FIPS 202: SHA3-256/512, SHAKE128/256) y `mlkem` (FIPS 203, solo ML-KEM-768), propios, en Rust seguro. No se

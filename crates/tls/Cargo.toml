@@ -8,17 +8,14 @@ license.workspace = true
 
 [dependencies]
 sillar-crypto.workspace = true
-# Solo con `pruebas` (firma ECDSA del servidor de prueba).
-sillar-sys = { workspace = true, optional = true }
 
 [features]
 # Solo para pruebas (nunca en el binario): el servidor de prueba de `server.rs`, para las pruebas
 # de `sillar-net`.
-pruebas = ["dep:sillar-sys"]
+pruebas = []
 
 [dev-dependencies]
 sillar-crypto = { workspace = true, features = ["pruebas"] }
-sillar-sys.workspace = true
 
 [lints]
 workspace = true

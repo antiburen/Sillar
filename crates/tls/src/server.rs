@@ -16,11 +16,12 @@ use crate::record::{self, Deframer, Protection, RawRecord};
 pub use crate::schedule::CipherSuite;
 use crate::schedule::{self, HandshakeSecrets, Transcript};
 use crate::verify::{CertVerifier, VerifiedChain, check_leaf};
+use sillar_crypto::Hash;
 use sillar_crypto::der::{self, tlv, wrap};
+use sillar_crypto::fachada::{self as sys, Curve, EcPrivate};
 use sillar_crypto::mlkem;
 use sillar_crypto::prim::{EcCurve, EcdhKey, PublicKey, Sha256, X25519Key};
 use sillar_crypto::x509::Certificate;
-use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
 
 /// Plazo de seguridad de los sockets de prueba: solo evita que una prueba rota se cuelgue; ninguna
 /// prueba depende de el.
@@ -101,7 +102,7 @@ fn extension(oid: &[u8], critical: bool, value: &[u8]) -> Vec<u8> {
 }
 
 fn sha1(data: &[u8]) -> Vec<u8> {
-    sillar_sys::crypto::hash(sillar_sys::crypto::HashAlg::Sha1, data).unwrap()
+    Hash::Sha1.digest(data).unwrap()
 }
 
 /// Estado de un certificado en una respuesta OCSP de prueba.

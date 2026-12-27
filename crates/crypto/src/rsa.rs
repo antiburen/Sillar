@@ -1,4 +1,5 @@
-//! RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP (CNG).
+//! RSASSA-PKCS1-v1_5, RSA-PSS y RSA-OAEP (por la [`fachada`](crate::fachada): sin CNG solo hay verificar e importar
+//! claves publicas).
 
 use crate::alg::{Alg, Normalized};
 use crate::der::{self, Reader};
@@ -6,8 +7,8 @@ use crate::jwk::{Jwk, b64_encode};
 use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages};
 use crate::ops::{Format, Generated, KeyData};
 use crate::pkix::{self, BAD_DER, bad_usages, jwk_bytes, jwk_checks, key_ops};
-use crate::{Error, Hash, Secret, op_err};
-use sillar_sys::crypto::keys::{self as sys, RsaPrivate, RsaPublic, RsaSignPad};
+use crate::{Error, Hash, Secret, fachada, op_err};
+use sillar_sys::crypto::{RsaPrivate, RsaPublic, RsaSignPad};
 
 /// Mayor modulo que se genera, en bits.
 pub const MAX_GENERATE_BITS: u32 = 8192;
@@ -77,7 +78,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Gen
     }
     let hash = n.hash()?;
     let len = check_generate(n)?;
-    let k = sys::rsa_generate(len).map_err(op_err)?;
+    let k = fachada::rsa_generate(len)?;
     let alg = algorithm(n.alg, &k.n, &k.e, hash);
     let public =
         Key::new(alg.clone(), KeyType::Public, true, usages.intersect(pu), Material::RsaPublic(RsaPublic { n: strip(&k.n).to_vec(), e: strip(&k.e).to_vec() }));
@@ -95,7 +96,7 @@ fn check_public(n: &[u8], e: &[u8]) -> Result<RsaPublic, Error> {
         return Err(Error::Data("Invalid RSA key"));
     }
     let k = RsaPublic { n: n.to_vec(), e: e.to_vec() };
-    if !sys::rsa_public_valid(&k) {
+    if !fachada::rsa_public_valid(&k) {
         return Err(Error::Data("Invalid RSA key"));
     }
     Ok(k)
@@ -164,21 +165,21 @@ fn crt_matches(d: &[u8], f: &[u8], df: &[u8]) -> bool {
     ok && std::hint::black_box(diff) == 0
 }
 
-/// Ademas de que CNG la acepte, la privada debe ser coherente con su publica (d y los parametros
+/// Ademas de que el sistema la acepte, la privada debe ser coherente con su publica (d y los parametros
 /// CRT): una firma de prueba con la privada se verifica con la publica.
 fn check_private(k: RsaPrivate) -> Result<RsaPrivate, Error> {
     let public = check_public(&k.n, &k.e)?;
-    if !sys::rsa_private_valid(&k) {
+    if !fachada::rsa_private_valid(&k)? {
         return Err(Error::Data("Invalid RSA key"));
     }
     let digest = [0x5Au8; 32];
-    let hash = sillar_sys::crypto::HashAlg::Sha256;
-    let ok = sys::rsa_sign(&k, hash, &digest, RsaSignPad::Pkcs1)
+    let hash = Hash::Sha256;
+    let ok = fachada::rsa_sign(&k, hash, &digest, RsaSignPad::Pkcs1)
         .ok()
-        .is_some_and(|s| sys::rsa_verify(&public, hash, &digest, &s, RsaSignPad::Pkcs1).unwrap_or(false));
+        .is_some_and(|s| fachada::rsa_verify(&public, hash, &digest, &s, RsaSignPad::Pkcs1).unwrap_or(false));
     // CNG firma con los parametros CRT y no usa `d`: se comprueba aparte (d = dp mod p-1, dq mod q-1).
     // Y lo que CNG guarda (puede recalcular `qi`) debe ser lo importado.
-    let same = sys::rsa_private_roundtrip(&k)
+    let same = fachada::rsa_private_roundtrip(&k)
         .is_ok_and(|c| [(&c.dp, &k.dp), (&c.dq, &k.dq), (&c.qi, &k.qi), (&c.p, &k.p), (&c.q, &k.q)].iter().all(|(a, b)| crate::ct_eq(strip(a), strip(b))));
     if !ok || !same || !crt_matches(&k.d, &k.p, &k.dp) || !crt_matches(&k.d, &k.q, &k.dq) {
         return Err(Error::Data("The RSA private key is inconsistent"));
@@ -338,7 +339,7 @@ pub fn sign(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
     };
     let hash = key_hash(key)?;
     let digest = hash.digest(data)?;
-    sys::rsa_sign(k, hash.sys(), &digest, pad(n)).map_err(op_err)
+    fachada::rsa_sign(k, hash, &digest, pad(n))
 }
 
 pub fn verify(n: &Normalized, key: &Key, signature: &[u8], data: &[u8]) -> Result<bool, Error> {
@@ -348,14 +349,14 @@ pub fn verify(n: &Normalized, key: &Key, signature: &[u8], data: &[u8]) -> Resul
     let hash = key_hash(key)?;
     let digest = hash.digest(data)?;
     // Una firma mal formada o de otra longitud es una firma invalida, no un error.
-    Ok(sys::rsa_verify(k, hash.sys(), &digest, signature, pad(n)).unwrap_or(false))
+    Ok(fachada::rsa_verify(k, hash, &digest, signature, pad(n)).unwrap_or(false))
 }
 
 pub fn encrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
     let Material::RsaPublic(k) = &key.material else {
         return Err(Error::InvalidAccess("The key is not a public key"));
     };
-    sys::rsa_oaep_encrypt(k, key_hash(key)?.sys(), n.bytes("label").unwrap_or(&[]), data).map_err(op_err)
+    fachada::rsa_oaep_encrypt(k, key_hash(key)?, n.bytes("label").unwrap_or(&[]), data)
 }
 
 pub fn decrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
@@ -366,7 +367,7 @@ pub fn decrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error>
     if data.len() != strip(&k.n).len() {
         return Err(op_err(()));
     }
-    sys::rsa_oaep_decrypt(k, key_hash(key)?.sys(), n.bytes("label").unwrap_or(&[]), data).map_err(op_err)
+    fachada::rsa_oaep_decrypt(k, key_hash(key)?, n.bytes("label").unwrap_or(&[]), data)
 }
 
 #[cfg(test)]
@@ -392,7 +393,7 @@ mod tests {
 
     #[test]
     fn rechaza_exponentes_y_privadas_incoherentes() {
-        let good = sys::rsa_generate(1024).unwrap();
+        let good = fachada::rsa_generate(1024).unwrap();
         assert!(check_public(&good.n, &good.e).is_ok());
         assert!(check_public(&good.n, &[1]).is_err());
         assert!(check_public(&good.n, &[1, 0, 0]).is_err());

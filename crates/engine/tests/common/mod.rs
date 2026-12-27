@@ -299,7 +299,7 @@ impl Host for Fake {
         self.frames += 1;
     }
     fn digest(&mut self, alg: HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use sillar_sys::crypto::HashAlg as H;
+        use sillar_crypto::Hash as H;
         let alg = match alg {
             HashAlg::Sha256 => H::Sha256,
             HashAlg::Sha384 => H::Sha384,
@@ -382,12 +382,12 @@ pub type SyncFetch = Box<dyn FnMut(FetchRequest, Vec<Vec<String>>) -> sillar_web
 /// basta uno de mentira, con el que comprueban que se compara.
 pub static REAL_DIGEST: AtomicBool = AtomicBool::new(false);
 
-fn test_digest(alg: sillar_sys::crypto::HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-    if REAL_DIGEST.load(Ordering::Relaxed) { sillar_sys::crypto::hash(alg, data).ok() } else { Some(vec![data.len() as u8; 4]) }
+fn test_digest(alg: sillar_crypto::Hash, data: &[u8]) -> Option<Vec<u8>> {
+    if REAL_DIGEST.load(Ordering::Relaxed) { alg.digest(data).ok() } else { Some(vec![data.len() as u8; 4]) }
 }
 
 fn script_digest(alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-    use sillar_sys::crypto::HashAlg as H;
+    use sillar_crypto::Hash as H;
     let alg = match alg {
         DigestAlg::Sha1 => H::Sha1,
         DigestAlg::Sha256 => H::Sha256,

@@ -38,12 +38,12 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Gen
     }
     let (secret, public) = if n.alg == Alg::Ed25519 {
         let mut seed = [0u8; 32];
-        sillar_sys::crypto::random_bytes(&mut seed).map_err(op_err)?;
+        crate::prim::random(&mut seed)?;
         let p = ed25519::public_key(&seed)?;
         (seed, p)
     } else {
         let mut k = [0u8; 32];
-        sillar_sys::crypto::random_bytes(&mut k).map_err(op_err)?;
+        crate::prim::random(&mut k)?;
         let p = ed25519::x25519_public(&k);
         (k, p)
     };

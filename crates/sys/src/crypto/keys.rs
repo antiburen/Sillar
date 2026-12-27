@@ -7,6 +7,8 @@
 
 use super::ffi;
 use super::{CryptoError, HashAlg};
+pub use super::{Curve, EcPrivate, RsaPrivate, RsaPublic, RsaSignPad};
+pub use crate::memory::wipe;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
@@ -18,15 +20,6 @@ const INVALID: CryptoError = CryptoError(0xC000_000D);
 const BAD_SIGNATURE: u32 = 0xC000_A000;
 /// Mayor entrada que se pasa de una vez (las longitudes de CNG son de 32 bits).
 const MAX_INPUT: usize = u32::MAX as usize / 2;
-
-/// Sobrescribe `buf` con ceros de forma que el compilador no lo elimine.
-pub fn wipe(buf: &mut [u8]) {
-    for b in buf.iter_mut() {
-        // SAFETY: `b` es una referencia valida y exclusiva a un byte.
-        unsafe { ptr::write_volatile(b, 0) };
-    }
-    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
-}
 
 /// Vector de bytes secretos que se borra al soltarse.
 struct Secret(Vec<u8>);
@@ -440,24 +433,7 @@ pub fn pbkdf2_stoppable(alg: HashAlg, password: &[u8], salt: &[u8], iterations: 
 
 // ---- curvas elipticas ----
 
-/// Curvas de NIST.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Curve {
-    P256,
-    P384,
-    P521,
-}
-
 impl Curve {
-    /// Bytes de una coordenada o de la clave privada.
-    pub const fn size(self) -> usize {
-        match self {
-            Curve::P256 => 32,
-            Curve::P384 => 48,
-            Curve::P521 => 66,
-        }
-    }
-
     /// Magias de `BCRYPT_ECCKEY_BLOB` (publica, privada) para ECDSA o ECDH.
     fn magic(self, ecdh: bool) -> (u32, u32) {
         let base: u32 = if ecdh { 0x314B_4345 } else { 0x3153_4345 };
@@ -467,20 +443,6 @@ impl Curve {
             Curve::P521 => 4,
         };
         (base + (k << 24), base + ((k + 1) << 24))
-    }
-}
-
-/// Clave privada de curva eliptica: escalar `d` y punto publico (`x`, `y`), big-endian y del tamano
-/// de la curva.
-pub struct EcPrivate {
-    pub d: Vec<u8>,
-    pub x: Vec<u8>,
-    pub y: Vec<u8>,
-}
-
-impl Drop for EcPrivate {
-    fn drop(&mut self) {
-        wipe(&mut self.d);
     }
 }
 
@@ -652,40 +614,6 @@ pub fn ecdh(curve: Curve, key: &EcPrivate, px: &[u8], py: &[u8]) -> Result<Vec<u
 }
 
 // ---- RSA ----
-
-/// Clave publica RSA: modulo y exponente, big-endian sin ceros a la izquierda.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RsaPublic {
-    pub n: Vec<u8>,
-    pub e: Vec<u8>,
-}
-
-/// Clave privada RSA con sus parametros CRT, big-endian.
-pub struct RsaPrivate {
-    pub n: Vec<u8>,
-    pub e: Vec<u8>,
-    pub d: Vec<u8>,
-    pub p: Vec<u8>,
-    pub q: Vec<u8>,
-    pub dp: Vec<u8>,
-    pub dq: Vec<u8>,
-    pub qi: Vec<u8>,
-}
-
-impl Drop for RsaPrivate {
-    fn drop(&mut self) {
-        for v in [&mut self.d, &mut self.p, &mut self.q, &mut self.dp, &mut self.dq, &mut self.qi] {
-            wipe(v);
-        }
-    }
-}
-
-/// Relleno de una firma RSA.
-#[derive(Clone, Copy, Debug)]
-pub enum RsaSignPad {
-    Pkcs1,
-    Pss { salt: u32 },
-}
 
 fn strip(b: &[u8]) -> &[u8] {
     let i = b.iter().position(|&x| x != 0).unwrap_or(b.len());

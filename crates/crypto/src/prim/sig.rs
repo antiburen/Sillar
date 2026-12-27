@@ -1,7 +1,7 @@
 //! Claves publicas de certificados (`SubjectPublicKeyInfo`) y verificacion de firmas de TLS y X.509:
 //! ECDSA en P-256 y P-384 con firma DER, y RSA PKCS #1 v1.5 y PSS (sal del tamano del resumen y MGF1
 //! con el mismo resumen, lo unico que admite TLS 1.3). El resumen es el propio; la operacion de clave
-//! publica, de CNG de momento.
+//! publica va por la [`fachada`](crate::fachada).
 //!
 //! Todo lo que entra es publico (clave, mensaje y firma): no hace falta tiempo constante, pero si
 //! limites: modulos RSA de 1024 a 8192 bits, exponente impar de 3 a 2^32 - 1, firmas RSA de la
@@ -11,8 +11,8 @@
 use super::sha2::HashKind;
 use crate::der::{self, Reader};
 use crate::pkix::{self, OID_EC, OID_P256, OID_P384, OID_RSA};
-use sillar_sys::crypto::HashAlg;
-use sillar_sys::crypto::keys::{self as sys, Curve, RsaPublic, RsaSignPad};
+use crate::{Hash, fachada};
+use sillar_sys::crypto::{Curve, RsaPublic, RsaSignPad};
 
 /// Menor y mayor modulo RSA que se acepta, en bits.
 pub const MIN_RSA_BITS: usize = 1024;
@@ -105,7 +105,7 @@ pub(crate) fn parse_point(curve: EcCurve, b: &[u8]) -> Option<(Vec<u8>, Vec<u8>)
         return None;
     }
     let (x, y) = (&b[1..1 + s], &b[1 + s..]);
-    sys::ec_public_valid(curve.sys(), x, y).then(|| (x.to_vec(), y.to_vec()))
+    fachada::ec_public_valid(curve.sys(), x, y).then(|| (x.to_vec(), y.to_vec()))
 }
 
 /// Esquema de firma.
@@ -116,14 +116,6 @@ pub enum SigAlg {
     RsaPkcs1(HashKind),
     /// RSASSA-PSS con MGF1 del mismo resumen y sal de su tamano.
     RsaPss(HashKind),
-}
-
-fn sys_hash(h: HashKind) -> HashAlg {
-    match h {
-        HashKind::Sha256 => HashAlg::Sha256,
-        HashKind::Sha384 => HashAlg::Sha384,
-        HashKind::Sha512 => HashAlg::Sha512,
-    }
 }
 
 /// Firma ECDSA DER a `r || s` del tamano de la curva. `None` si no es DER estricto, si un escalar es
@@ -150,7 +142,7 @@ pub fn verify(key: &PublicKey, alg: SigAlg, msg: &[u8], sig: &[u8]) -> bool {
         (PublicKey::Ec { curve, x, y }, SigAlg::Ecdsa(h)) => {
             let Some(raw) = ecdsa_der_to_raw(*curve, sig) else { return false };
             let digest = h.digest(msg);
-            sys::ecdsa_verify(curve.sys(), x, y, &digest, &raw).unwrap_or(false)
+            fachada::ecdsa_verify(curve.sys(), x, y, &digest, &raw).unwrap_or(false)
         }
         (PublicKey::Rsa { n, e }, SigAlg::RsaPkcs1(h) | SigAlg::RsaPss(h)) => {
             if sig.len() != n.len() {
@@ -159,7 +151,7 @@ pub fn verify(key: &PublicKey, alg: SigAlg, msg: &[u8], sig: &[u8]) -> bool {
             let pad = if matches!(alg, SigAlg::RsaPss(_)) { RsaSignPad::Pss { salt: h.output_len() as u32 } } else { RsaSignPad::Pkcs1 };
             let digest = h.digest(msg);
             let k = RsaPublic { n: n.clone(), e: e.clone() };
-            sys::rsa_verify(&k, sys_hash(h), &digest, sig, pad).unwrap_or(false)
+            fachada::rsa_verify(&k, Hash::from(h), &digest, sig, pad).unwrap_or(false)
         }
         _ => false,
     }

@@ -2,9 +2,9 @@
 //!
 //! Solo maneja datos publicos (la clave que se importa), asi que la aritmetica es sencilla y de tiempo
 //! variable: enteros de 17 palabras de 32 bits, reduccion bit a bit. Las tres curvas cumplen
-//! `p = 3 mod 4`, y la raiz es `(y^2)^((p + 1) / 4)`. El punto resultante lo valida CNG despues.
+//! `p = 3 mod 4`, y la raiz es `(y^2)^((p + 1) / 4)`. El punto resultante se valida despues.
 
-use sillar_sys::crypto::keys::Curve;
+use sillar_sys::crypto::Curve;
 
 const W: usize = 17;
 type Num = [u32; W];
@@ -169,10 +169,10 @@ pub fn decompress(c: Curve, prefix: u8, x: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sillar_sys::crypto::keys::{ec_generate, ec_public_valid};
+    use crate::fachada::{ec_generate, ec_public_valid};
 
     #[test]
-    fn ida_y_vuelta_con_claves_de_cng() {
+    fn ida_y_vuelta_con_claves_generadas() {
         for c in [Curve::P256, Curve::P384, Curve::P521] {
             for _ in 0..4 {
                 let k = ec_generate(c).unwrap();

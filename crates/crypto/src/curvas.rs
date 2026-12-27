@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use sillar_sys::crypto::keys::Curve;
+use sillar_sys::crypto::Curve;
 
 use crate::num::{self, Modulo};
 use crate::wipe_u64;

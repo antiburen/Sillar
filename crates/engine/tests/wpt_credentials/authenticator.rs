@@ -1,8 +1,9 @@
 //! Un autenticador virtual como el de Chrome (`WebAuthn.addVirtualAuthenticator`), con claves
 //! ES256 y firmas de verdad. Vive en memoria y solo en las pruebas.
 
-use sillar_sys::crypto::keys::{Curve, EcPrivate, ec_generate, ec_public_from_private, ecdsa_sign};
-use sillar_sys::crypto::{HashAlg, hash, random_bytes};
+use sillar_crypto::Hash;
+use sillar_crypto::fachada::{Curve, EcPrivate, ec_generate, ec_public_from_private, ecdsa_sign};
+use sillar_crypto::prim::random as random_bytes;
 use sillar_sys_devices::webauthn::{
     Asserted, Attachment, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL,
 };
@@ -54,7 +55,7 @@ impl std::fmt::Debug for Virtual {
 }
 
 fn sha256(data: &[u8]) -> Result<Vec<u8>, Failure> {
-    hash(HashAlg::Sha256, data).map_err(|_| Failure::Unknown)
+    Hash::Sha256.digest(data).map_err(|_| Failure::Unknown)
 }
 
 fn authenticator_data(rp_id: &str, flags: u8, counter: u32) -> Result<Vec<u8>, Failure> {

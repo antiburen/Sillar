@@ -44,7 +44,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Key
     }
     let len = key_length(n)?;
     let mut b = vec![0u8; len as usize / 8];
-    sillar_sys::crypto::random_bytes(&mut b).map_err(op_err)?;
+    crate::prim::random(&mut b)?;
     Ok(Key::new(KeyAlgorithm::Aes(n.alg, len), KeyType::Secret, extractable, usages, Material::Secret(b)))
 }
 
@@ -336,7 +336,8 @@ pub fn unwrap(key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(std::mem::take(&mut r.0))
 }
 
-#[cfg(test)]
+// Contraste con el AES de CNG, que solo esta en Windows.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use sillar_sys::crypto::keys as sys;

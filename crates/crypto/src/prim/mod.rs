@@ -1,10 +1,9 @@
 //! Primitivas para TLS y X.509, con una interfaz que no depende del sistema operativo.
 //!
 //! Propias, en Rust seguro: SHA-256/384/512, HMAC, HKDF (con `HKDF-Expand-Label` de TLS 1.3),
-//! ChaCha20-Poly1305, AES (bitsliced) y AES-GCM, y X25519. De CNG de momento, detras de esta misma
-//! interfaz: ECDH en P-256 y P-384, la operacion de clave publica de ECDSA y RSA, y el generador
-//! aleatorio. Cada pieza de CNG se cambiara por una
-//! propia sin tocar a quien la usa.
+//! ChaCha20-Poly1305, AES (bitsliced) y AES-GCM, y X25519; tambien SHA-1 y, solo para formatos viejos,
+//! MD5 ([`heredado`]). El azar es del sistema. ECDH en P-256 y P-384 y la operacion de clave publica de
+//! ECDSA y RSA pasan por la [`fachada`](crate::fachada): CNG donde lo hay y lo propio donde no.
 //!
 //! Lo que toca secretos va en tiempo constante (sin ramas ni indices que dependan de ellos) y se
 //! borra al soltarse.
@@ -12,26 +11,32 @@
 pub mod aes;
 pub mod chacha;
 pub mod gcm;
+pub mod heredado;
 pub mod hkdf;
+pub(crate) mod pbkdf2;
+pub mod sha1;
 pub mod sha2;
 pub mod sig;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod viejos_tests;
 
 pub use aes::Aes;
 pub use chacha::ChaCha20Poly1305;
 pub use gcm::AesGcm;
 pub use hkdf::{Hmac, derive_secret, hkdf_expand, hkdf_expand_label, hkdf_extract, hmac};
+pub use sha1::Sha1;
 pub use sha2::{HashKind, Hasher, Sha256, Sha512};
 pub use sig::{EcCurve, PublicKey, SigAlg, verify};
 
-use crate::{Error, op_err, wipe};
-use sillar_sys::crypto::keys::{self as sys, EcPrivate};
+use crate::{Error, fachada, op_err, wipe};
+use sillar_sys::crypto::EcPrivate;
 
 /// Llena `buf` con bytes aleatorios del sistema.
 pub fn random(buf: &mut [u8]) -> Result<(), Error> {
-    sillar_sys::crypto::random_bytes(buf).map_err(op_err)
+    sillar_sys::random::bytes(buf).map_err(op_err)
 }
 
 /// Algoritmos AEAD de TLS 1.3.
@@ -148,7 +153,7 @@ pub struct EcdhKey {
 
 impl EcdhKey {
     pub fn generate(curve: EcCurve) -> Result<EcdhKey, Error> {
-        Ok(EcdhKey { curve, key: sys::ec_generate(curve.sys()).map_err(op_err)? })
+        Ok(EcdhKey { curve, key: fachada::ec_generate(curve.sys())? })
     }
 
     /// Clave a partir de un escalar dado, big-endian del tamano de la curva (pruebas con vectores,
@@ -157,7 +162,7 @@ impl EcdhKey {
         if d.len() != curve.size() {
             return None;
         }
-        Some(EcdhKey { curve, key: sys::ec_public_from_private(curve.sys(), d).ok()? })
+        Some(EcdhKey { curve, key: fachada::ec_public_from_private(curve.sys(), d).ok()? })
     }
 
     pub fn curve(&self) -> EcCurve {
@@ -177,6 +182,6 @@ impl EcdhKey {
     /// esta mal formado o no esta en la curva.
     pub fn agree(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let (x, y) = sig::parse_point(self.curve, peer)?;
-        sys::ecdh(self.curve.sys(), &self.key, &x, &y).ok()
+        fachada::ecdh(self.curve.sys(), &self.key, &x, &y).ok()
     }
 }

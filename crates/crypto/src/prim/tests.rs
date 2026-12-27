@@ -1,9 +1,10 @@
 //! Vectores de las normas (cada uno con su origen) y comparacion con CNG sobre datos variados.
 
 use super::*;
+#[cfg(windows)]
 use sillar_sys::crypto::HashAlg;
 
-fn hex(s: &str) -> Vec<u8> {
+pub(super) fn hex(s: &str) -> Vec<u8> {
     let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
@@ -47,6 +48,8 @@ fn sha2_fips_180() {
     assert_eq!(h.finish().to_vec(), hex("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
 }
 
+// Contraste con CNG, que solo esta en Windows.
+#[cfg(windows)]
 #[test]
 fn sha2_igual_que_cng_y_por_trozos() {
     for (kind, sys) in [(HashKind::Sha256, HashAlg::Sha256), (HashKind::Sha384, HashAlg::Sha384), (HashKind::Sha512, HashAlg::Sha512)] {
@@ -80,7 +83,12 @@ fn hmac_rfc_4231() {
         hmac(HashKind::Sha512, &k, b"Hi There"),
         hex("87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854")
     );
-    // Claves de todas las longitudes alrededor del bloque, contra CNG.
+}
+
+/// Claves de todas las longitudes alrededor del bloque, contra CNG.
+#[cfg(windows)]
+#[test]
+fn hmac_igual_que_cng() {
     for (kind, sys) in [(HashKind::Sha256, HashAlg::Sha256), (HashKind::Sha384, HashAlg::Sha384), (HashKind::Sha512, HashAlg::Sha512)] {
         for klen in [0, 1, 31, 32, 63, 64, 65, 127, 128, 129, 300] {
             let key = datos(klen as u64 + 99, klen);
@@ -267,6 +275,7 @@ fn aes_gcm_vectores_de_la_norma() {
     assert_eq!(d, p[..60]);
 }
 
+#[cfg(windows)]
 #[test]
 fn aes_gcm_igual_que_cng() {
     for klen in [16, 32] {
@@ -371,7 +380,7 @@ pub(crate) fn raw_to_der(raw: &[u8]) -> Vec<u8> {
 
 #[test]
 fn ecdsa_der() {
-    use sillar_sys::crypto::keys as sys;
+    use crate::fachada as sys;
     for (curve, h) in [(EcCurve::P256, HashKind::Sha256), (EcCurve::P384, HashKind::Sha384), (EcCurve::P256, HashKind::Sha512)] {
         let k = sys::ec_generate(curve.sys()).unwrap();
         let key = PublicKey::from_spki(&spki_ec(curve, &k.x, &k.y)).unwrap();
@@ -396,7 +405,8 @@ fn ecdsa_der() {
 
 #[test]
 fn rsa_pkcs1_y_pss() {
-    use sillar_sys::crypto::keys as sys;
+    use crate::fachada as sys;
+    use sillar_sys::crypto::RsaSignPad;
     let k = sys::rsa_generate(2048).unwrap();
     let mut body = Vec::new();
     crate::der::uint(&k.n, &mut body);
@@ -406,16 +416,12 @@ fn rsa_pkcs1_y_pss() {
     assert_eq!(key.bits(), 2048);
     let msg = b"CertificateVerify";
     for h in [HashKind::Sha256, HashKind::Sha384, HashKind::Sha512] {
-        let sys_h = match h {
-            HashKind::Sha256 => HashAlg::Sha256,
-            HashKind::Sha384 => HashAlg::Sha384,
-            HashKind::Sha512 => HashAlg::Sha512,
-        };
-        let pss = sys::rsa_sign(&k, sys_h, &h.digest(msg), sys::RsaSignPad::Pss { salt: h.output_len() as u32 }).unwrap();
+        let sys_h = crate::Hash::from(h);
+        let pss = sys::rsa_sign(&k, sys_h, &h.digest(msg), RsaSignPad::Pss { salt: h.output_len() as u32 }).unwrap();
         assert!(verify(&key, SigAlg::RsaPss(h), msg, &pss));
         assert!(!verify(&key, SigAlg::RsaPkcs1(h), msg, &pss));
         assert!(!verify(&key, SigAlg::RsaPss(h), b"x", &pss));
-        let p1 = sys::rsa_sign(&k, sys_h, &h.digest(msg), sys::RsaSignPad::Pkcs1).unwrap();
+        let p1 = sys::rsa_sign(&k, sys_h, &h.digest(msg), RsaSignPad::Pkcs1).unwrap();
         assert!(verify(&key, SigAlg::RsaPkcs1(h), msg, &p1));
         assert!(!verify(&key, SigAlg::RsaPss(h), msg, &p1));
         // Firma de otra longitud que el modulo.
@@ -458,7 +464,7 @@ fn ecdh_p256_p384() {
 #[test]
 fn entradas_al_azar_sin_panico() {
     // Firmas y claves hostiles: nunca panico.
-    let k = sillar_sys::crypto::keys::ec_generate(EcCurve::P256.sys()).unwrap();
+    let k = crate::fachada::ec_generate(EcCurve::P256.sys()).unwrap();
     let key = PublicKey::from_spki(&spki_ec(EcCurve::P256, &k.x, &k.y)).unwrap();
     for i in 0..2000u64 {
         let d = datos(i, (i % 120) as usize);
@@ -536,6 +542,7 @@ fn secretos_sin_ramas() {
 }
 
 /// El AES propio contra el de CNG: claves de 128, 192 y 256 bits y entradas de 1 a 9 bloques.
+#[cfg(windows)]
 #[test]
 fn aes_igual_que_cng() {
     for klen in [16, 24, 32] {

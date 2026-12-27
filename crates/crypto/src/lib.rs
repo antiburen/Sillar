@@ -2,10 +2,11 @@
 //! sus usos y su `extractable`, formatos (raw, SPKI, PKCS #8 y JWK) y las operaciones de la
 //! especificacion de W3C con sus errores exactos.
 //!
-//! WebCrypto usa las primitivas de CNG (`sillar_sys::crypto`) con composicion de modos propia (CTR y
-//! AES-KW sobre AES, HKDF sobre HMAC, etiquetas cortas de GCM), Ed25519 y X25519 propios. `prim` y
-//! `x509` son la base de TLS: primitivas propias o, mientras no lo sean, de CNG detras de una interfaz
-//! que no depende del sistema, y certificados X.509 con las comprobaciones de la hoja de Chrome.
+//! Este crate es la puerta a la criptografia. Los resumenes, HMAC, PBKDF2, las curvas y la clave publica
+//! RSA pasan por la [`fachada`]: CNG donde el sistema lo tiene (Windows) y lo propio donde no. AES (con
+//! sus modos), HKDF, Ed25519 y X25519 son siempre propios. Sin CNG no hay RSA privado ni RSA-OAEP
+//! (`NotSupportedError`). `prim` y `x509` son la base de TLS: primitivas y certificados X.509 con las
+//! comprobaciones de la hoja de Chrome.
 //! `keccak` (SHA-3 y SHAKE) y `mlkem` (ML-KEM-768) son propios y sirven al TLS poscuantico. Los
 //! formatos llegan de la pagina o del servidor: se leen sin panicos, sin recursion sin limite y con
 //! tamanos acotados. El material secreto se sobrescribe al soltarse.
@@ -14,30 +15,29 @@
 
 mod aes;
 pub mod alg;
-// Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`): verificar firmas y, en las curvas, generar, ECDH
-// y firmar. El producto aun usa CNG, asi que solo se compila en las pruebas. Al encenderla se quita el `cfg(test)`;
-// mientras, ni codigo muerto ni `allow`.
 #[cfg(test)]
+mod azar_tests;
+// Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`): verificar firmas y, en las curvas, generar, ECDH
+// y firmar. La `fachada` la usa donde no hay CNG.
 mod curvas;
 pub mod der;
 mod ec;
 mod ecpoint;
 mod ed25519;
+pub mod fachada;
 mod hmac;
 pub mod jwk;
 pub mod keccak;
 mod key;
 pub mod mlkem;
-#[cfg(test)]
 mod num;
 mod okp;
 mod ops;
 mod pkix;
 pub mod prim;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod propio_tests;
 mod rsa;
-#[cfg(test)]
 mod rsa_nucleo;
 mod store;
 pub mod x509;
@@ -117,6 +117,16 @@ impl Hash {
         self.sys().output_len()
     }
 
+    /// La funcion de SHA-2 que es; `None` para SHA-1.
+    pub(crate) fn clase(self) -> Option<prim::HashKind> {
+        match self {
+            Hash::Sha1 => None,
+            Hash::Sha256 => Some(prim::HashKind::Sha256),
+            Hash::Sha384 => Some(prim::HashKind::Sha384),
+            Hash::Sha512 => Some(prim::HashKind::Sha512),
+        }
+    }
+
     /// Bloque de la funcion en bits (longitud por defecto de las claves HMAC).
     pub(crate) fn block_bits(self) -> u32 {
         match self {
@@ -125,14 +135,25 @@ impl Hash {
         }
     }
 
-    pub(crate) fn digest(self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        sillar_sys::crypto::hash(self.sys(), data).map_err(|_| Error::Operation("The digest could not be computed"))
+    /// Resumen de `data`.
+    pub fn digest(self, data: &[u8]) -> Result<Vec<u8>, Error> {
+        fachada::hash(self, &[data])
+    }
+}
+
+impl From<prim::HashKind> for Hash {
+    fn from(k: prim::HashKind) -> Hash {
+        match k {
+            prim::HashKind::Sha256 => Hash::Sha256,
+            prim::HashKind::Sha384 => Hash::Sha384,
+            prim::HashKind::Sha512 => Hash::Sha512,
+        }
     }
 }
 
 /// Sobrescribe un buffer con ceros sin que el compilador lo elimine.
 pub fn wipe(buf: &mut [u8]) {
-    sillar_sys::crypto::keys::wipe(buf);
+    sillar_sys::memory::wipe(buf);
 }
 
 /// Sobrescribe palabras secretas con ceros.

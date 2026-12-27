@@ -3,7 +3,7 @@
 use super::policy::{LeafError, check_dates, check_leaf, matches_host, validity_too_long};
 use super::*;
 use crate::der::{tlv, wrap};
-use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
+use crate::fachada::{self as sys, Curve, EcPrivate};
 
 const OID_CN: &[u8] = &[0x55, 0x04, 0x03];
 

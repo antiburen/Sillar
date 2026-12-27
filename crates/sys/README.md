@@ -8,8 +8,9 @@ processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media
 A module that has something of each system is split: `module.rs` holds the interface and what is common, without
 `cfg` other than the choice of implementation, and `module/windows.rs` and `module/linux.rs` hold the rest (`memory`,
 `wait`, `process`, `system`, `time`; `alloc` needs no system of its own). What Linux does not have yet returns an
-"unsupported" error. `crypto` (only randomness) and `sandbox` (nothing passes as isolated) have a Linux substitute in
-`crypto_linux.rs` and `sandbox_linux.rs`; `ipc`, `media`, `net`, `power`, `scratch`, `tls` and `window` only exist on
+"unsupported" error. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
+and `crypto/linux.rs` keeps the few calls other crates still make, which fail) and `sandbox` (nothing passes as
+isolated) has a Linux substitute in `sandbox_linux.rs`; `ipc`, `media`, `net`, `power`, `scratch`, `tls` and `window` only exist on
 Windows for now.
 
 ## Allowed dependencies
@@ -21,8 +22,10 @@ nothing else.
 - `ipc`: channels with framed messages and shared-memory sections.
 - `process` and `sandbox`: launching renderers and media processes with a restricted token, AppContainer and
   minimal capabilities. Every process is launched through `sandbox::launch` (clippy forbids `Command::new`).
-- `tls`, `crypto`: TLS connections and CNG primitives (MD5 only for checking conformance vectors);
-  certificate validation is never disabled.
+- `tls`, `crypto`: TLS connections, and CNG behind the `SystemCrypto` trait (hashes, key derivation, ECDSA, ECDH, RSA;
+  MD5 only for checking conformance vectors) plus DPAPI; callers go through `sillar-crypto`. Certificate validation is
+  never disabled.
+- `random`, `memory::wipe`: system randomness and wiping of secrets.
 - `media`: decoding through Media Foundation and audio output through WASAPI.
 - `system`, `time`: system information and clocks.
 - `memory`: `Region`, bytes that can grow without moving (a reserved region of addresses committed as it

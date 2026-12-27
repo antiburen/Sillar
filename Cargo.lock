@@ -218,6 +218,7 @@ dependencies = [
  "sillar-canvas",
  "sillar-codec",
  "sillar-compose",
+ "sillar-crypto",
  "sillar-css",
  "sillar-dom",
  "sillar-drag",
@@ -793,7 +794,6 @@ name = "sillar-tls"
 version = "0.1.0"
 dependencies = [
  "sillar-crypto",
- "sillar-sys",
 ]
 
 [[package]]

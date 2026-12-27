@@ -10,7 +10,7 @@
 
 use std::hint::black_box;
 
-use sillar_sys::crypto::keys::{Curve, EcPrivate};
+use sillar_sys::crypto::{Curve, EcPrivate};
 
 use super::{Curva, P256, P384, P521, Punto};
 use crate::num;

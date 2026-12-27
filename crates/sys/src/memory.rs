@@ -27,6 +27,15 @@ pub const MAX_REGION: usize = if usize::BITS >= 64 { (1u64 << 32) as usize } els
 /// Direcciones reservadas a la vez por todo el proceso.
 pub const MAX_RESERVED: usize = if usize::BITS >= 64 { (1u64 << 40) as usize } else { 1 << 30 };
 
+/// Sobrescribe `buf` con ceros de forma que el compilador no lo elimine.
+pub fn wipe(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        // SAFETY: `b` es una referencia valida y exclusiva a un byte.
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(Ordering::SeqCst);
+}
+
 /// Direcciones reservadas ahora. Unico sitio donde se cuentan.
 static RESERVED: AtomicUsize = AtomicUsize::new(0);
 

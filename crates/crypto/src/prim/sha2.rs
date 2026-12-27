@@ -197,6 +197,17 @@ impl Hasher {
             Hasher::Sha512(s) => s.finish_vec(),
         }
     }
+
+    /// Como [`Hasher::finish`], en `out` (que mide lo que el resumen) y sin reservar memoria.
+    pub(crate) fn finish_en(self, out: &mut [u8]) {
+        match self {
+            Hasher::Sha256(s) => out.copy_from_slice(&s.finish()),
+            Hasher::Sha512(s) => {
+                let n = s.out;
+                out.copy_from_slice(&s.finish_full()[..n]);
+            }
+        }
+    }
 }
 
 /// SHA-256 incremental.

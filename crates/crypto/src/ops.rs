@@ -5,8 +5,8 @@
 use crate::alg::{Alg, Normalized, Op};
 use crate::jwk::Jwk;
 use crate::key::{Key, KeyAlgorithm, KeyType, Usage, Usages};
-use crate::{Error, aes, ec, hmac, okp, rsa};
-use sillar_sys::crypto::keys::Curve;
+use crate::{Error, aes, ec, fachada, hmac, okp, rsa};
+use sillar_sys::crypto::Curve;
 
 /// Mayor dato de clave que se importa (bytes, o texto de un JWK): 1 MiB. La mayor clave real (RSA de
 /// 16384 bits en JWK) ronda los 15 KiB; lo que pase de esto solo retendria memoria.
@@ -180,6 +180,11 @@ pub fn derive_key(n: &Normalized, base: &Key, import: &Normalized, length: &Norm
 /// Si los parametros de un algoritmo normalizado para `op` pueden salir bien, sin hacer la
 /// operacion ni mirar datos (`SubtleCrypto.supports`). `length`: los bits pedidos a `deriveBits`.
 pub fn check_params(op: Op, n: &Normalized, length: Option<u32>) -> bool {
+    // Sin CNG no hay RSA privado ni RSA-OAEP: lo que no se puede hacer se declara.
+    let privada = matches!(op, Op::GenerateKey | Op::Sign | Op::Encrypt | Op::Decrypt | Op::WrapKey | Op::UnwrapKey);
+    if n.alg.is_rsa() && privada && !fachada::hay_rsa_privado() {
+        return false;
+    }
     match (op, n.alg) {
         (Op::Encrypt | Op::Decrypt | Op::WrapKey | Op::UnwrapKey, _) => aes::check_params(n),
         (Op::GenerateKey, a) if a.is_aes() => aes::get_key_length(n).is_ok(),

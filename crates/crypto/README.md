@@ -8,8 +8,14 @@ It is also the cryptographic base of TLS (`prim`, `x509`): primitives behind an 
 system, and X.509 certificates with Chrome's checks for a server leaf. RULES, rule 2: our own cryptography only lives here and in
 `sillar-tls`; CNG is a temporary backend until each primitive has its own version.
 
+This crate is the only door to hashing, MAC, key derivation and public-key operations: `fachada` asks
+`sillar_sys::crypto::system_crypto()` and uses CNG when there is one and our own code when there is not (Linux). Without a
+system backend RSA private-key operations and RSA-OAEP fail with `NotSupportedError`. In tests (`cfg(test)` or the
+feature `pruebas`) `SILLAR_CRIPTO=propio` behaves like a system without CNG and `SILLAR_CRIPTO=parcial` keeps CNG only for
+what has no version of ours.
+
 ## Allowed dependencies
-`sillar-sys` (the CNG primitives that do not have their own version yet, and randomness) and `sillar-url` (the Public Suffix
+`sillar-sys` (the system backend, randomness and memory wiping) and `sillar-url` (the Public Suffix
 List, for certificate wildcards in `x509::policy`).
 
 ## Public interface
@@ -23,7 +29,9 @@ List, for certificate wildcards in `x509::policy`).
 - `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_bytes`, `decapsulate`),
   `SharedSecret`. Used by the `X25519MLKEM768` group of `sillar-tls`; not exposed to WebCrypto. `from_seed` and
   `encapsulate_with` (chosen randomness) only exist with the test-only feature `pruebas`.
-- `prim`: `HashKind`/`Hasher`/`Sha256`/`Sha512` (cloneable), `Hmac`, `hkdf_extract`, `hkdf_expand`, `hkdf_expand_label`,
+- `fachada`: the choice between the system backend and our own code; `ec_generate`, `ec_public_from_private`,
+  `ecdsa_sign`, `Curve`, `EcPrivate`.
+- `prim`: `Sha1`, `HashKind`/`Hasher`/`Sha256`/`Sha512` (cloneable), `Hmac`, `hkdf_extract`, `hkdf_expand`, `hkdf_expand_label`,
   `derive_secret`, `Aes` (block cipher), `Aead` (`AeadAlg`: AES-128/256-GCM, ChaCha20-Poly1305; in place, tag apart), `X25519Key`, `EcdhKey`
   (P-256, P-384), `PublicKey::from_spki`, `verify` (`SigAlg`: ECDSA with DER signatures, RSA PKCS #1 v1.5 and PSS), `random`.
 - `x509`: `Certificate::parse` (strict DER, `signed_by`), `policy::check_leaf` (name, wildcards
@@ -31,10 +39,9 @@ List, for certificate wildcards in `x509::policy`).
 
 ## Security invariants
 - `#![forbid(unsafe_code)]`. WebCrypto's AES (CBC with PKCS #7, CTR, GCM with any IV length and short tags, AES-KW) runs on
-  our own bitsliced, constant-time AES (encryption and decryption) and AES-GCM of `prim`; the rest of WebCrypto uses the CNG
-  primitives with our own composition (HKDF on top of HMAC), Ed25519 (CNG does not have it) and X25519 (the CNG one rejects
-  valid RFC 7748 keys). `prim` has its own SHA-2, HMAC, HKDF, ChaCha20-Poly1305, AES and AES-GCM; ECDH and the public-key
-  operation of ECDSA and RSA are still CNG's. CBC padding is checked without branches on its content. Constant-time for everything secret (selection by
+  our own bitsliced, constant-time AES (encryption and decryption) and AES-GCM of `prim`; Ed25519 (CNG does not have it)
+  and X25519 (the CNG one rejects valid RFC 7748 keys) are ours too. `prim` has its own SHA-2, HMAC, HKDF,
+  ChaCha20-Poly1305, AES and AES-GCM. SHA-1, MD5, PBKDF2, ECDSA, ECDH and RSA verification go through `fachada`. CBC padding is checked without branches on its content. Constant-time for everything secret (selection by
   masks, no branches or indices that depend on secrets; checked by `seleccion_sin_ramas` and `secretos_sin_ramas`). AEAD
   tags are checked before decrypting; a bad tag leaves the data untouched.
 - Certificates and server keys are hostile: strict DER, `x509::MAX_CERT`, RSA moduli of 1024 to 8192 bits with an odd exponent
@@ -51,14 +58,15 @@ List, for certificate wildcards in `x509::policy`).
 
 ## How to test
 `cargo test -p sillar-crypto` (RFC 8032, 5869, 6234/FIPS 180-4, 4231, 8439, 7748, the GCM specification, the first RFC 8448
-key schedule secrets, the NIST examples of SHA-3 and SHAKE, the ML-KEM-768 key of RFC 9935, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
+key schedule secrets, RFC 1321 A.5, RFC 2202 section 3 and RFC 6070 section 2, the NIST examples of SHA-3 and SHAKE, the ML-KEM-768 key of RFC 9935, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
 `cargo test -p sillar-sys crypto::keys` (primitive vectors). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
 through WebCrypto, and the `tls-*` families through `prim` and `mlkem`) and the `WebCryptoAPI` WPT in `crates/engine/tests/wpt.rs`.
 
 ## Key files
 `src/ops.rs` (common steps), `src/alg.rs` (registry), `src/aes.rs`, `src/hmac.rs`, `src/ec.rs`, `src/rsa.rs`, `src/okp.rs`,
 `src/ed25519.rs` (Ed25519 and X25519), `src/keccak.rs`, `src/mlkem.rs`, `src/ecpoint.rs` (compressed points), `src/der.rs`, `src/pkix.rs`, `src/jwk.rs`, `src/store.rs`,
-`src/prim/` (`sha2.rs`, `hkdf.rs`, `chacha.rs`, `gcm.rs`, `sig.rs`), `src/x509/` (`mod.rs`, `policy.rs`).
-Own public-key code, compiled only in tests until it replaces CNG: `src/num.rs` (bignums), `src/curvas.rs` (NIST curves,
+`src/fachada.rs`, `src/prim/` (`sha1.rs`, `sha2.rs`, `pbkdf2.rs`, `heredado.rs` (MD5), `hkdf.rs`, `chacha.rs`, `gcm.rs`,
+`sig.rs`), `src/x509/` (`mod.rs`, `policy.rs`).
+Own public-key code, used only where there is no CNG: `src/num.rs` (bignums), `src/curvas.rs` (NIST curves,
 ECDSA verification), `src/curvas/privado.rs` (key generation, ECDH, ECDSA signing), `src/rsa_nucleo.rs` (RSA
 verification), compared with CNG in `src/propio_tests.rs`.

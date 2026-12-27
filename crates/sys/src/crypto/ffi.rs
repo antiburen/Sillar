@@ -5,7 +5,6 @@ use std::ffi::c_void;
 pub type NtStatus = i32;
 pub type BcryptHandle = *mut c_void;
 
-pub const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
 pub const BCRYPT_ALG_HANDLE_HMAC_FLAG: u32 = 0x0000_0008;
 pub const BCRYPT_HASH_REUSABLE_FLAG: u32 = 0x0000_0020;
 pub const _BCRYPT_BLOCK_PADDING: u32 = 0x0000_0001;
@@ -62,7 +61,6 @@ pub struct OaepInfo {
 
 #[link(name = "bcrypt")]
 unsafe extern "system" {
-    pub fn BCryptGenRandom(h_algorithm: BcryptHandle, pb_buffer: *mut u8, cb_buffer: u32, dw_flags: u32) -> NtStatus;
     pub fn BCryptOpenAlgorithmProvider(ph_algorithm: *mut BcryptHandle, psz_alg_id: *const u16, psz_implementation: *const u16, dw_flags: u32) -> NtStatus;
     pub fn BCryptCreateHash(
         h_algorithm: BcryptHandle,

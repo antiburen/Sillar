@@ -1,5 +1,5 @@
-//! ECDSA y ECDH sobre P-256, P-384 y P-521 (CNG). Se importan puntos comprimidos y sin comprimir; se
-//! exportan sin comprimir.
+//! ECDSA y ECDH sobre P-256, P-384 y P-521 (por la [`fachada`](crate::fachada)). Se importan puntos comprimidos y sin
+//! comprimir; se exportan sin comprimir.
 
 use crate::alg::{Alg, Normalized};
 use crate::der::{self, Reader};
@@ -7,8 +7,8 @@ use crate::jwk::{Jwk, b64_encode};
 use crate::key::{Key, KeyAlgorithm, KeyType, Material, Usage, Usages, curve_from_name, curve_name};
 use crate::ops::{Format, Generated, KeyData};
 use crate::pkix::{self, BAD_DER, bad_usages, jwk_bytes, jwk_checks, key_ops};
-use crate::{Error, Secret, op_err};
-use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
+use crate::{Error, Secret, fachada, op_err};
+use sillar_sys::crypto::{Curve, EcPrivate};
 
 fn private_usages(alg: Alg) -> Usages {
     if alg == Alg::Ecdsa { Usages::of(&[Usage::Sign]) } else { Usages::of(&[Usage::DeriveKey, Usage::DeriveBits]) }
@@ -40,7 +40,7 @@ pub fn generate(n: &Normalized, extractable: bool, usages: Usages) -> Result<Gen
         return Err(bad_usages());
     }
     let curve = requested_curve(n).ok_or(Error::NotSupported("The named curve is not supported"))?;
-    let k = sys::ec_generate(curve).map_err(op_err)?;
+    let k = fachada::ec_generate(curve)?;
     let alg = KeyAlgorithm::Ec { alg: n.alg, curve };
     let public = Key::new(alg.clone(), KeyType::Public, true, usages.intersect(pu), Material::EcPublic { x: k.x.clone(), y: k.y.clone() });
     let private = Key::new(alg, KeyType::Private, extractable, usages.intersect(su), Material::EcPrivate(k));
@@ -58,7 +58,7 @@ fn parse_point(curve: Curve, p: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Error> {
         }
         _ => return Err(Error::Data("Invalid EC point")),
     };
-    if !sys::ec_public_valid(curve, &x, &y) {
+    if !fachada::ec_public_valid(curve, &x, &y) {
         return Err(Error::Data("Invalid EC point"));
     }
     Ok((x, y))
@@ -72,7 +72,7 @@ fn point(x: &[u8], y: &[u8]) -> Vec<u8> {
     p
 }
 
-/// Clave privada a partir del escalar: CNG la valida y calcula su punto.
+/// Clave privada a partir del escalar: se valida y se calcula su punto.
 fn private_from(curve: Curve, d: &[u8]) -> Result<EcPrivate, Error> {
     let s = curve.size();
     if d.len() > s {
@@ -80,7 +80,7 @@ fn private_from(curve: Curve, d: &[u8]) -> Result<EcPrivate, Error> {
     }
     let mut padded = Secret(vec![0u8; s - d.len()]);
     padded.0.extend_from_slice(d);
-    sys::ec_public_from_private(curve, &padded.0).map_err(|_| Error::Data("Invalid EC private key"))
+    fachada::ec_public_from_private(curve, &padded.0).map_err(|_| Error::Data("Invalid EC private key"))
 }
 
 pub fn import(format: Format, data: &KeyData, n: &Normalized, extractable: bool, usages: Usages) -> Result<Key, Error> {
@@ -197,7 +197,7 @@ fn import_jwk(j: &Jwk, alg: Alg, want: Option<Curve>, extractable: bool, usages:
     if x.0.len() != s || y.0.len() != s {
         return Err(Error::Data("Invalid EC point"));
     }
-    if !sys::ec_public_valid(curve, &x.0, &y.0) {
+    if !fachada::ec_public_valid(curve, &x.0, &y.0) {
         return Err(Error::Data("Invalid EC point"));
     }
     if private {
@@ -264,7 +264,7 @@ pub fn sign(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error> {
         return Err(Error::InvalidAccess("The key is not a private key"));
     };
     let digest = n.hash()?.digest(data)?;
-    sys::ecdsa_sign(*curve, k, &digest).map_err(op_err)
+    fachada::ecdsa_sign(*curve, k, &digest)
 }
 
 pub fn verify(n: &Normalized, key: &Key, signature: &[u8], data: &[u8]) -> Result<bool, Error> {
@@ -275,7 +275,7 @@ pub fn verify(n: &Normalized, key: &Key, signature: &[u8], data: &[u8]) -> Resul
         return Ok(false);
     }
     let digest = n.hash()?.digest(data)?;
-    sys::ecdsa_verify(*curve, x, y, &digest, signature).map_err(op_err)
+    fachada::ecdsa_verify(*curve, x, y, &digest, signature)
 }
 
 /// Comprobaciones comunes de ECDH y X25519 sobre la clave publica del otro lado.
@@ -322,6 +322,6 @@ pub fn derive(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>,
     let (Material::EcPrivate(k), Material::EcPublic { x, y }) = (&key.material, &peer.material) else {
         return Err(op_err(()));
     };
-    let s = sys::ecdh(*curve, k, x, y).map_err(op_err)?;
+    let s = fachada::ecdh(*curve, k, x, y)?;
     truncate(s, length)
 }

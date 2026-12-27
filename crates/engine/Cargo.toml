@@ -49,6 +49,8 @@ sillar-sys.workspace = true
 # El proveedor de claves de acceso que el arnes de WPT sustituye (el trait y sus tipos).
 sillar-sys-devices.workspace = true
 sillar-codec.workspace = true
+# Los resumenes y las claves de las pruebas. `pruebas`: `SILLAR_CRIPTO` pasa WebCrypto por lo propio donde hay CNG.
+sillar-crypto = { workspace = true, features = ["pruebas"] }
 
 # WebGL en las pruebas: un ejecutor WARP en el proceso. Es de Direct3D, solo existe en Windows.
 [target.'cfg(windows)'.dev-dependencies]

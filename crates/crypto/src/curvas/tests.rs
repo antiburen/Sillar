@@ -1,6 +1,6 @@
 use super::*;
+use crate::azar_tests::Azar;
 use crate::prim::HashKind;
-use crate::propio_tests::Azar;
 
 fn mismo<const N: usize>(c: &Curva<N>, a: &Punto<N>, b: &Punto<N>) -> bool {
     let f = &c.p;

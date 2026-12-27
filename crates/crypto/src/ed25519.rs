@@ -1,5 +1,5 @@
 //! Ed25519 (RFC 8032) y X25519 (RFC 7748) en Rust seguro: CNG no tiene EdDSA y su X25519 rechaza
-//! claves publicas que el RFC admite. SHA-512 si es de CNG.
+//! claves publicas que el RFC admite. SHA-512 va por la [`fachada`](crate::fachada).
 //!
 //! Tiempo constante en todo lo que toca secretos (la semilla, el escalar `a`, el prefijo y el nonce
 //! `r`): la aritmetica del campo no tiene ramas ni indices que dependan de los valores, la
@@ -10,8 +10,7 @@
 //! Verificacion estricta, como Chrome: `S < L`, codificaciones canonicas de `A` y de `R`, `A` y `R`
 //! sin orden pequeno y ecuacion sin cofactor `[S]B = R + [k]A`.
 
-use crate::{Error, op_err, wipe};
-use sillar_sys::crypto::{HashAlg, Hasher};
+use crate::{Error, Hash, fachada, wipe};
 
 const MASK51: u64 = (1 << 51) - 1;
 
@@ -408,11 +407,7 @@ fn muladd(k: &[u64; 4], a: &[u64; 4], r: &[u64; 4]) -> [u64; 4] {
 }
 
 fn sha512(parts: &[&[u8]]) -> Result<[u64; 8], Error> {
-    let mut h = Hasher::new(HashAlg::Sha512).map_err(op_err)?;
-    for p in parts {
-        h.update(p);
-    }
-    let mut d = h.finish().map_err(op_err)?;
+    let mut d = fachada::hash(Hash::Sha512, parts)?;
     let l = limbs_of(&d);
     wipe(&mut d);
     Ok(l)
@@ -420,7 +415,7 @@ fn sha512(parts: &[&[u8]]) -> Result<[u64; 8], Error> {
 
 /// Escalar `a` (recortado) y prefijo de una semilla.
 fn expand(seed: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), Error> {
-    let mut h = sillar_sys::crypto::hash(HashAlg::Sha512, seed).map_err(op_err)?;
+    let mut h = fachada::hash(Hash::Sha512, &[seed])?;
     let mut a = [0u8; 32];
     let mut prefix = [0u8; 32];
     a.copy_from_slice(&h[..32]);

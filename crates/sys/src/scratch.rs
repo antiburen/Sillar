@@ -18,7 +18,7 @@ impl Scratch {
     pub fn create(dir: &Path) -> io::Result<Scratch> {
         std::fs::create_dir_all(dir)?;
         let mut name = [0u8; 8];
-        crate::crypto::random_bytes(&mut name).map_err(|_| io::Error::other("aleatoriedad no disponible"))?;
+        crate::random::bytes(&mut name)?;
         let path = dir.join(format!("{:016x}.tmp", u64::from_le_bytes(name)));
         let mut o = OpenOptions::new();
         o.read(true).write(true).create_new(true).share_mode(0).access_mode(ACCESS).attributes(TEMPORARY).custom_flags(DELETE_ON_CLOSE);

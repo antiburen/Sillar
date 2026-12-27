@@ -1,13 +1,9 @@
 //! Llamadas al sistema operativo: FFI propia tras APIs seguras (uno de los crates con unsafe).
 //!
 //! Lo que un modulo tiene de cada sistema esta en `modulo/windows.rs` y `modulo/linux.rs`. Los que
-//! llevan `cfg(windows)` aqui solo existen en Windows todavia; `crypto` y `sandbox` tienen en Linux
-//! un sustituto que contesta que no.
+//! llevan `cfg(windows)` aqui solo existen en Windows todavia; `sandbox` tiene en Linux un sustituto
+//! que contesta que no.
 pub mod alloc;
-#[cfg(windows)]
-pub mod crypto;
-#[cfg(target_os = "linux")]
-#[path = "crypto_linux.rs"]
 pub mod crypto;
 #[cfg(windows)]
 pub mod ipc;
@@ -19,6 +15,7 @@ pub mod net;
 #[cfg(windows)]
 pub mod power;
 pub mod process;
+pub mod random;
 pub mod replace;
 #[cfg(windows)]
 pub mod sandbox;

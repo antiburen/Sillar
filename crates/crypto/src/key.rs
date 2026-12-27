@@ -2,7 +2,7 @@
 
 use crate::alg::Alg;
 use crate::{Error, Hash, wipe};
-use sillar_sys::crypto::keys::{Curve, EcPrivate, RsaPrivate, RsaPublic};
+use sillar_sys::crypto::{Curve, EcPrivate, RsaPrivate, RsaPublic};
 
 /// `KeyType`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

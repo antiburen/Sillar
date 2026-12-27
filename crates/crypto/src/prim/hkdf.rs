@@ -1,24 +1,30 @@
-//! HMAC (RFC 2104), HKDF (RFC 5869) y `HKDF-Expand-Label` de TLS 1.3 (RFC 8446, 7.1) sobre el
-//! SHA-2 propio.
+//! HMAC (RFC 2104), HKDF (RFC 5869) y `HKDF-Expand-Label` de TLS 1.3 (RFC 8446, 7.1) sobre los
+//! resumenes propios.
 
-use super::sha2::{HashKind, Hasher};
-use crate::wipe;
+use super::sha1::Resumen;
+use super::sha2::HashKind;
+use crate::{Hash, wipe};
 
 /// HMAC incremental.
 #[derive(Clone)]
 pub struct Hmac {
-    inner: Hasher,
-    outer: Hasher,
+    inner: Resumen,
+    outer: Resumen,
 }
 
 impl Hmac {
     pub fn new(kind: HashKind, key: &[u8]) -> Hmac {
+        Hmac::con(Hash::from(kind), key)
+    }
+
+    /// Con cualquiera de las funciones de WebCrypto, SHA-1 incluida (RFC 2104).
+    pub(crate) fn con(h: Hash, key: &[u8]) -> Hmac {
         let mut block = [0u8; 128];
-        let bl = kind.block_len();
+        let bl = h.block_bits() as usize / 8;
         if key.len() > bl {
-            let mut k = kind.digest(key);
-            block[..k.len()].copy_from_slice(&k);
-            wipe(&mut k);
+            let mut r = Resumen::nuevo(h);
+            r.update(key);
+            r.finish_en(&mut block[..h.len()]);
         } else {
             block[..key.len()].copy_from_slice(key);
         }
@@ -26,12 +32,12 @@ impl Hmac {
         for i in 0..bl {
             pad[i] = block[i] ^ 0x36;
         }
-        let mut inner = Hasher::new(kind);
+        let mut inner = Resumen::nuevo(h);
         inner.update(&pad[..bl]);
         for i in 0..bl {
             pad[i] = block[i] ^ 0x5c;
         }
-        let mut outer = Hasher::new(kind);
+        let mut outer = Resumen::nuevo(h);
         outer.update(&pad[..bl]);
         wipe(&mut block);
         wipe(&mut pad);
@@ -48,6 +54,15 @@ impl Hmac {
         outer.update(&i);
         wipe(&mut i);
         outer.finish()
+    }
+
+    /// Como [`Hmac::finish`], en `out` (que mide lo que el resumen) y sin reservar memoria. El resumen interior pasa
+    /// por `out`.
+    pub(crate) fn finish_en(self, out: &mut [u8]) {
+        let Hmac { inner, mut outer } = self;
+        inner.finish_en(out);
+        outer.update(out);
+        outer.finish_en(out);
     }
 }
 

@@ -410,7 +410,7 @@ fn s_cero_no_es_una_firma() {
 
 #[test]
 fn el_producto_escalar_es_el_de_verificar() {
-    let mut azar = crate::propio_tests::Azar::con_semilla("escalar");
+    let mut azar = crate::azar_tests::Azar::con_semilla("escalar");
     for (c, _) in CURVAS {
         con_curva!(c, curva => {
             let g = curva.tabla_g[1].clone();
