@@ -6,7 +6,7 @@ converted into our own source files) and the Rust standard library. This file li
 the notices their licenses ask to travel with a binary. They keep their own licenses; nothing here
 changes the license of Sillar.
 
-File paths are those of the source repository, https://github.com/antiburen/Sillar, where each file
+File paths are those of the source repository, https://github.com/sillar-dev/Sillar, where each file
 says where its data comes from. The source of a released executable, including every converted data
 file, is that repository at the tag of the release.
 

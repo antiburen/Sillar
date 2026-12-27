@@ -56,7 +56,7 @@ Sillar $Tag (Windows x64)
 =========================
 
 Sillar is a web browser written from scratch in Rust, with no third-party crates.
-Project: https://github.com/antiburen/Sillar
+Project: https://github.com/sillar-dev/Sillar
 
 !! Early development software. Not ready for daily use, no security audit yet. !!
 !! This executable is NOT digitally signed, so Windows SmartScreen will warn you  !!

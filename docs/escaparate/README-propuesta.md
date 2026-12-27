@@ -143,12 +143,12 @@ Tested with a fresh profile, signed out, on 2026-12-21.
 | Google Search | ❌ | Bot check (reCAPTCHA) |
 | The New York Times | ❌ | Bot check (DataDome slider captcha) |
 
-Found a site that breaks? Please [open an issue](https://github.com/antiburen/Sillar/issues) with the URL and a
+Found a site that breaks? Please [open an issue](https://github.com/sillar-dev/Sillar/issues) with the URL and a
 screenshot.
 
 ## Download
 
-Prebuilt Windows builds will be published on the [Releases](https://github.com/antiburen/Sillar/releases) page.
+Prebuilt Windows builds will be published on the [Releases](https://github.com/sillar-dev/Sillar/releases) page.
 Until then, build from source.
 
 ## Building
