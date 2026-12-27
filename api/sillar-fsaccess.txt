@@ -2,12 +2,26 @@
 Places:: fn child(&self, dir: &Path, name: &str, directory: bool) -> Result<PathBuf, WalkError>
 Places:: fn from_env(var: impl Fn(&str) -> Option<OsString>, own: &[PathBuf], folders: &[PathBuf]) -> Places
 Places:: fn list(&self, dir: &Path) -> Result<Vec<Entry>, WalkError>
+Places:: fn local_file(&self, folder: &Folder, shown: &Path, path: &Path, kind: Kind, directory: bool) -> Result<PathBuf, WalkError>
+Places:: fn local_folder(&self, folder: &Path) -> Result<Folder, Refusal>
 Places:: fn pick(&self, chosen: &Path, directory: bool) -> Result<PathBuf, Refusal>
 Places:: fn pick_save(&self, chosen: &Path) -> Result<PathBuf, Refusal>
 Places:: fn removable(&self, path: &Path, recursive: bool) -> Result<(), WalkError>
 Places:: fn resolve(&self, root: &Path, names: &[String], directory: bool) -> Result<PathBuf, WalkError>
 Places:: fn writable(&self, path: &Path, directory: bool) -> Result<(), Refusal>
+impl Kind
 impl Places
+local: Folder.deep: bool
+local: Folder.lent: bool
+local: Folder.root: PathBuf
+local: Kind::Document
+local: Kind::Font
+local: Kind::Image
+local: Kind::Media
+local: Kind::Script
+local: Kind::Style
+local: enum Kind
+local: struct Folder
 names: fn valid_name(name: &str) -> bool
 names: fn writable_name(name: &str) -> bool
 places: Refusal::Credentials
@@ -21,6 +35,7 @@ places: Refusal::System
 places: Refusal::WholeFolder
 places: enum Refusal
 places: struct Places
+use local::{Folder, Kind}
 use names::{valid_name, writable_name}
 use places::{Places, Refusal}
 use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}

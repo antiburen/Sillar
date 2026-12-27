@@ -546,6 +546,12 @@ request: Destination::Script
 request: Destination::SharedWorker
 request: Destination::Style
 request: Destination::Worker
+request: LocalFolder.deep: bool
+request: LocalFolder.lent: bool
+request: LocalFolder.root: PathBuf
+request: LocalFolder.shown: PathBuf
+request: LocalRead.file: PathBuf
+request: LocalRead.folder: Arc<LocalFolder>
 request: Login.password: String
 request: Login.user: String
 request: Method::Delete
@@ -587,6 +593,7 @@ request: Request.headers: Headers
 request: Request.initiator: Option<Origin>
 request: Request.initiator_address_space: AddressSpace
 request: Request.integrity: String
+request: Request.local: Option<LocalRead>
 request: Request.login: Option<Login>
 request: Request.method: Method
 request: Request.mode: Mode
@@ -613,6 +620,8 @@ request: enum Mode
 request: enum Priority
 request: enum RedirectMode
 request: enum ReferrerPolicy
+request: struct LocalFolder
+request: struct LocalRead
 request: struct Login
 request: struct RedirectCheck(pub std::sync::Arc<dyn Fn(&Url) -> bool + Send + Sync>)
 request: struct Request
@@ -640,6 +649,7 @@ response: ResponseHead.exposed: Exposed
 response: ResponseHead.from_cache: bool
 response: ResponseHead.headers: Headers
 response: ResponseHead.identity: u64
+response: ResponseHead.local: Option<std::sync::Arc<crate::request::LocalFolder>>
 response: ResponseHead.next: Option<Box<crate::request::Request>>
 response: ResponseHead.posted: bool
 response: ResponseHead.referrer: Option<String>
@@ -673,6 +683,7 @@ response: struct ResponseHead
 response: struct SecurityInfo
 schemes: DataUrl.body: Vec<u8>
 schemes: DataUrl.mime: String
+schemes: fn file_path(url: &Url) -> Result<PathBuf, NetError>
 schemes: fn parse_data_url(url: &Url) -> Option<DataUrl>
 schemes: struct DataUrl
 time: fn format_http_date(t: i64) -> String
@@ -739,9 +750,9 @@ use follow::Chain
 use headers::Headers
 use pipe::STREAM_MEMORY
 use policy::{CHROME_MAJOR, compute_referrer, default_user_agent}
-use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
+use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, LocalFolder, LocalRead, Login, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
 use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo}
-use schemes::{DataUrl, parse_data_url}
+use schemes::{DataUrl, file_path, parse_data_url}
 use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
 use sillar_tls::server as test_tls_server
 use timing::{BodyTiming, Timing}

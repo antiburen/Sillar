@@ -415,6 +415,7 @@ impl FontServer
 impl FontShare
 impl IdbHub
 impl Inherited
+impl LocalDoc
 impl OriginFiles
 impl Pace
 impl Place
@@ -424,6 +425,7 @@ impl SiteKey
 impl std::fmt::Debug for Config
 inherited: struct Inherited
 joint_history: Asked.initiator: Option<Origin>
+joint_history: Asked.local: Option<sillar_net::LocalRead>
 joint_history: Asked.policy: Option<sillar_net::ReferrerPolicy>
 joint_history: Asked.referrer: Option<Url>
 joint_history: Asked.space: AddressSpace
@@ -452,6 +454,7 @@ joint_history: fn new_entry_id() -> String
 joint_history: struct Asked
 joint_history: struct FrameChange
 joint_history: struct FrameShown
+local_files: struct LocalDoc
 mod abandon
 mod frame_entries
 mod frame_forms
@@ -464,6 +467,7 @@ mod site_data
 mod timing
 network::broker: DocContext.address_space: sillar_net::AddressSpace
 network::broker: DocContext.isolation: crate::host::isolation::Isolation
+network::broker: DocContext.local: Option<crate::LocalDoc>
 network::broker: DocContext.origin: Origin
 network::broker: DocContext.policy: sillar_net::permissions_policy::Policy
 network::broker: DocContext.sandbox: u32
@@ -583,6 +587,7 @@ page_events: PageNavigation.disposition: Disposition
 page_events: PageNavigation.form_check: Option<sillar_net::RedirectCheck>
 page_events: PageNavigation.inherited: Option<std::sync::Arc<crate::Inherited>>
 page_events: PageNavigation.initiator: Origin
+page_events: PageNavigation.local: Option<sillar_net::LocalRead>
 page_events: PageNavigation.method: String
 page_events: PageNavigation.referrer: Url
 page_events: PageNavigation.referrer_policy: Option<sillar_net::ReferrerPolicy>
@@ -615,6 +620,7 @@ timing: fn resource_timing(t: &sillar_net::Timing, withheld: bool, headers: &sil
 use fs_access::FsConfig
 use inherited::Inherited
 use joint_history::{Asked, FrameChange, FrameShown, FrameSource, new_entry_id}
+use local_files::LocalDoc
 use sillar_files::extensions as accepted_extensions
 use sillar_fsaccess::Refusal as FsRefusal
 use sillar_host_base::inbox
