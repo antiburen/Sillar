@@ -1335,3 +1335,82 @@ fn en_un_editable_se_anuncia_aunque_no_haya_que_borrar() {
     t.page.edit(&mut t.host, EditCommand::Undo, 1, None);
     assert_eq!(log(&mut t), "b/historyUndo/null/1/0 i/historyUndo/null/0/0");
 }
+
+// ---- foco y etiquetas como en Chrome ----
+
+/// Cada suceso de foco con su objetivo, quien es el activo mientras se oye y, si no es de
+/// confianza, `!`.
+const WHO: &str = "const nm = n => n.id || n.nodeName.toLowerCase();
+    for (const k of ['focus', 'blur', 'focusin', 'focusout', 'change'])
+      document.addEventListener(k, e => L.push(k + (e.isTrusted ? '' : '!') + '@' + nm(e.target) + '=' + nm(document.activeElement)), true);";
+
+#[test]
+fn el_foco_que_mueve_un_guion_es_del_navegador_y_al_perderlo_no_lo_tiene_nadie() {
+    let mut t = loaded(
+        "</style><input id=a><input id=b><input id=c>",
+        &format!(
+            "{WHO} var mode = ''; a.addEventListener('blur', () => {{ if (mode === 'other') c.focus(); if (mode === 'keep') a.focus(); if (mode === 'off') b.disabled = true; if (mode === 'gone') b.remove(); }});"
+        ),
+    );
+    t.js("a.focus()");
+    assert_eq!(log(&mut t), "focus@a=a focusin@a=a");
+    t.js("b.focus()");
+    assert_eq!(log(&mut t), "blur@a=body focusout@a=body focus@b=b focusin@b=b");
+    t.js("b.blur()");
+    assert_eq!(log(&mut t), "blur@b=body focusout@b=body");
+    // Lo que hace un oyente de `blur` manda: el destino de antes ya no recibe el foco.
+    for (mode, heard) in [
+        ("other", "blur@a=body focus@c=c focusin@c=c focusout@a=c"),
+        ("keep", "blur@a=body focus@a=a focusin@a=a focusout@a=a"),
+        ("off", "blur@a=body focusout@a=body"),
+        ("gone", "blur@a=body focusout@a=body"),
+    ] {
+        t.js(&format!("mode = ''; a.focus(); L.length = 0; mode = '{mode}'; b.focus()"));
+        assert_eq!(log(&mut t), heard, "{mode}");
+        // El ultimo caso quita `b`.
+        t.js("mode = ''; if (window.b) b.disabled = false; document.activeElement.blur(); L.length = 0");
+    }
+}
+
+/// El `change` de lo escrito sale sin foco en nadie, y enfocar desde el no corta lo que sigue.
+#[test]
+fn el_change_de_un_campo_sale_antes_de_blur_sin_nadie_enfocado() {
+    let mut t = loaded("</style><input id=a><input id=b><input id=c>", &format!("{WHO} var to = null; a.addEventListener('change', () => to && to.focus());"));
+    for (to, heard) in [
+        ("null", "change@a=body blur@a=body focusout@a=body focus@b=b focusin@b=b"),
+        ("c", "change@a=body focus@c=c focusin@c=c blur@a=c focusout@a=c"),
+        ("a", "change@a=body focus@a=a focusin@a=a blur@a=a focusout@a=a"),
+    ] {
+        t.click_on("a");
+        t.text("x");
+        t.js(&format!("to = {to}; L.length = 0; b.focus()"));
+        assert_eq!(log(&mut t), heard, "{to}");
+        t.js("to = null; document.activeElement.blur(); L.length = 0");
+    }
+}
+
+#[test]
+fn el_clic_de_una_etiqueta_llega_a_su_control_como_en_chrome() {
+    let mut t = loaded(
+        "label,input{display:block;width:200px;height:30px}</style><input type=checkbox id=c><label id=l for=c>uno</label>",
+        "const nm = n => n.id || n.nodeName.toLowerCase();
+         for (const k of ['click', 'focus', 'input', 'change'])
+           document.addEventListener(k, e => {
+             let x = k + (e.isTrusted ? '' : '!') + '@' + nm(e.target);
+             if (k === 'click') x += [e.detail, e.pointerType, e.pointerId, e.shiftKey, e.clientX > 0, e.clientY > 0].join();
+             if (k === 'input') x += e.composed;
+             L.push(x);
+           }, true);",
+    );
+    let at = center(&mut t, "l");
+    t.move_to(at.0, at.1);
+    let mods = Modifiers { shift: true, ..Modifiers::default() };
+    t.input(InputEvent::MouseDown { button: MouseButton::Left, x: at.0, y: at.1, clicks: 1, mods });
+    t.input(InputEvent::MouseUp { button: MouseButton::Left, x: at.0, y: at.1, mods });
+    // El foco llega antes que el clic que pasa la etiqueta, con los datos del suyo.
+    assert_eq!(log(&mut t), "click@l1,mouse,1,true,true,true focus@c click@c1,mouse,1,true,true,true input@ctrue change@c");
+    assert_eq!(t.js("c.checked"), "true");
+    // El de un guion pasa como de un guion.
+    t.js("c.blur(); l.click()");
+    assert_eq!(log(&mut t), "click!@l0,,-1,false,false,false focus@c click!@c0,,-1,false,false,false input@ctrue change@c");
+}

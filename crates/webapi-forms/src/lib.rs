@@ -1121,7 +1121,7 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
                 if by_user && pre.is_some() {
                     set_user_validity(cx, rt, a);
                 }
-                activate(cx, rt, a, n, aside == Some(true))?;
+                activate(cx, rt, a, n, aside == Some(true), d)?;
             }
         } else if let Some(prev) = pre {
             restore_pre_activation(cx, rt, a, prev)?;
@@ -1197,7 +1197,7 @@ fn restore_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId, prev: PreState) 
     Ok(())
 }
 
-fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -> Res<()> {
+fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool, from: u64) -> Res<()> {
     let svg = svg_href(&cx.doc(), a).map(str::to_string);
     let name = if svg.is_some() { "a".into() } else { local(&cx.doc(), a) };
     match name.as_str() {
@@ -1231,7 +1231,7 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
             match t.as_str() {
                 "checkbox" | "radio" => {
                     if cx.doc().is_connected(a) {
-                        events::fire(cx, rt, Tgt::Node(a), "input", true, false, true)?;
+                        sillar_webapi_core::input::fire_input(cx, rt, a)?;
                         events::fire(cx, rt, Tgt::Node(a), "change", true, false, true)?;
                     }
                 }
@@ -1266,10 +1266,11 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool) -
                 && c != target
                 && !domcore::is_inclusive_ancestor(&cx.doc(), c, target)
             {
-                if !is_disabled(&cx.doc(), c) {
-                    synthetic_click(cx, rt, c, false)?;
-                }
                 sillar_webapi_core::focus::focus_node(cx, rt, c)?;
+                if !is_disabled(&cx.doc(), c) {
+                    let (w, ev, d) = sillar_webapi_core::input::relayed_click(cx, rt, c, from)?;
+                    dispatch_click(cx, rt, c, w, ev, d)?;
+                }
             }
         }
         "summary" => {

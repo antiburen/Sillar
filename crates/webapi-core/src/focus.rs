@@ -39,9 +39,10 @@ fn focusable(cx: &Cx, n: NodeId) -> bool {
         || crate::elements::is_editing_host(&d, n)
 }
 
-/// Mueve el foco con sus eventos (`blur`, `focusout`, `focus`, `focusin`).
+/// Mueve el foco con sus eventos (`blur`, `focusout`, `focus`, `focusin`), todos del navegador,
+/// tambien los que provoca un guion.
 #[doc(hidden)] // interno de sillar-webapi
-pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) -> Res<()> {
+pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<()> {
     // Con marcos en blanco el teclado pasa antes de un documento a otro.
     if (crate::areas::areas().focus_moves)(cx, rt, new)? {
         return Ok(());
@@ -50,25 +51,27 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) 
     if old == new {
         return Ok(());
     }
-    cx.page.borrow_mut().focused = new;
+    // Mientras avisa lo que lo pierde no lo tiene nadie: `activeElement` es el cuerpo.
+    cx.page.borrow_mut().focused = None;
     cx.with_host(|h, d| h.focus_changed(d, new));
     if let Some(o) = old.filter(|&o| cx.doc().is_connected(o)) {
         // Como Chrome, el `change` de lo escrito va delante.
         (crate::areas::areas().forms.commit_value)(cx, rt, o)?;
-        fire_focus(cx, rt, o, "blur", false, new, trusted)?;
-        fire_focus(cx, rt, o, "focusout", true, new, trusted)?;
+        fire_focus(cx, rt, o, "blur", false, new)?;
+        fire_focus(cx, rt, o, "focusout", true, new)?;
     }
-    if let Some(n) = new
-        && cx.page.borrow().focused == Some(n)
-    {
-        fire_focus(cx, rt, n, "focus", false, old, trusted)?;
-        fire_focus(cx, rt, n, "focusin", true, old, trusted)?;
+    // Un oyente enfoco otra cosa: manda lo suyo.
+    let Some(n) = new.filter(|_| cx.page.borrow().focused.is_none()) else { return Ok(()) };
+    // Ni lo que un oyente quito o deshabilito.
+    if old.is_some() && (!cx.doc().is_connected(n) || forms::is_disabled(&cx.doc(), n)) {
+        cx.with_host(|h, d| h.focus_changed(d, None));
+        return Ok(());
     }
+    cx.page.borrow_mut().focused = Some(n);
+    fire_focus(cx, rt, n, "focus", false, old)?;
+    fire_focus(cx, rt, n, "focusin", true, old)?;
     // Al enfocar un editable el cursor va a su principio, si no estaba ya dentro.
-    if let Some(n) = new
-        && cx.page.borrow().focused == Some(n)
-        && crate::elements::is_editing_host(&cx.doc(), n)
-    {
+    if cx.page.borrow().focused == Some(n) && crate::elements::is_editing_host(&cx.doc(), n) {
         crate::range::caret_into(cx, rt, n)?;
     }
     Ok(())
@@ -97,9 +100,9 @@ pub(crate) fn removing(cx: &Cx, node: NodeId) {
     cx.with_host(|h, d| h.focus_changed(d, None));
 }
 
-fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, related: Option<NodeId>, trusted: bool) -> Res<()> {
+fn fire_focus(cx: &Cx, rt: &mut Runtime, n: NodeId, ty: &str, bubbles: bool, related: Option<NodeId>) -> Res<()> {
     let w = cx.wrap(rt, n)?;
-    let (ev, d) = events::new_event_by(cx, rt, "FocusEvent", ty, bubbles, false, trusted)?;
+    let (ev, d) = events::new_trusted_event(cx, rt, "FocusEvent", ty, bubbles, false)?;
     events::with_event(cx, d, |e| e.composed = true);
     let r = cx.wrap_opt(rt, related)?;
     cx.slot_set(rt, ev, "relatedTarget", r)?;
@@ -131,8 +134,8 @@ pub fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()> {
     let focused = cx.page.borrow().focused.filter(|&n| cx.doc().is_connected(n));
     if let Some(n) = focused {
         let (own, bubbling) = if on { ("focus", "focusin") } else { ("blur", "focusout") };
-        fire_focus(cx, rt, n, own, false, None, true)?;
-        fire_focus(cx, rt, n, bubbling, true, None, true)?;
+        fire_focus(cx, rt, n, own, false, None)?;
+        fire_focus(cx, rt, n, bubbling, true, None)?;
     }
     if !on {
         window_focus_event(cx, rt, false)?;
@@ -190,7 +193,7 @@ pub fn dialog_delegate(cx: &Cx, dialog: NodeId) -> Option<NodeId> {
 /// Lleva el foco a `n`, o a quien delega, si algo lo admite. Devuelve quien.
 pub fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>> {
     let Some(target) = focus_target(cx, n, 0) else { return Ok(None) };
-    set_focus(cx, rt, Some(target), false)?;
+    set_focus(cx, rt, Some(target))?;
     Ok(Some(target))
 }
 
@@ -223,7 +226,7 @@ pub fn blur_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         f == n || (delegates && d.shadow_hosts_of(f).any(|h| h == n))
     });
     if holds {
-        set_focus(cx, rt, None, false)?;
+        set_focus(cx, rt, None)?;
     }
     UNDEF
 }

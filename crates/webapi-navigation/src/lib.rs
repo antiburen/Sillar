@@ -501,7 +501,7 @@ const NATIVES: &[(&str, Native)] = &[
         let now = cx.page.borrow().focused.map_or(Value::NULL, |n| number(n.index() as u64));
         // Solo si la pagina no movio el foco entretanto.
         if !now.is_null() && now == call.arg(0) {
-            sillar_webapi_core::focus::set_focus(cx, rt, None, true)?;
+            sillar_webapi_core::focus::set_focus(cx, rt, None)?;
         }
         Ok(Value::UNDEFINED)
     }),

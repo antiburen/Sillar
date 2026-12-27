@@ -683,7 +683,7 @@ fn set_selection_range(cx: &Cx, rt: &mut Runtime, r: Option<Value>) -> Res<()> {
     let Some((_, _, r)) = selection_range(cx, rt)? else { return Ok(()) };
     let host = sillar_webapi_core::elements::editing_host_of(&cx.doc(), r.start.0);
     match host {
-        Some(h) if cx.page.borrow().focused != Some(h) => sillar_webapi_core::focus::set_focus(cx, rt, Some(h), false),
+        Some(h) if cx.page.borrow().focused != Some(h) => sillar_webapi_core::focus::set_focus(cx, rt, Some(h)),
         _ => Ok(()),
     }
 }

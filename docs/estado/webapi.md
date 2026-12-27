@@ -506,6 +506,9 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Popover: `hint` se trata como `auto`; el ancestro de un popover es el popover abierto que lo
   contiene en el árbol o el de su botón (sin anclaje CSS ni `popovertarget` en marcos); no se devuelve el foco al cerrarlo
   ni se enfoca al abrirlo.
+- Foco: mientras salen `change`, `blur` y `focusout`, `activeElement` es el cuerpo, como Chrome (los pasos de HTML
+  dejan el foco en el anterior hasta designar el nuevo); `:focus` ya casa ahí con el elemento nuevo. El `change` de
+  lo escrito en un campo sale antes de su `blur`.
 - Diálogos, `commandfor` y Escape: el cierre ligero de los popovers ocurre al bajar el botón, no al soltarlo (el de los
   `<dialog closedby=any>`, al soltar, como dice HTML); un `<dialog open>` puesto en el HTML (no con `show()` ni con el
   atributo desde un script) no se cierra con Escape ni pulsando fuera.

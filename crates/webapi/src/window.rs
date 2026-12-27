@@ -2204,7 +2204,7 @@ impl Window {
     /// Mueve el foco por una accion del usuario (con sus eventos).
     pub fn set_focus(&mut self, node: Option<NodeId>) {
         self.run(move |cx, rt| {
-            let _ = crate::focus::set_focus(cx, rt, node, true);
+            let _ = crate::focus::set_focus(cx, rt, node);
         });
     }
     /// El elemento con foco cambia sin avisos: el foco paso a un marco (su elemento) o volvio de el.

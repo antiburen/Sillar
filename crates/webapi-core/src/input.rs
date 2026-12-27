@@ -322,3 +322,27 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     let _ = Value::UNDEFINED;
     r
 }
+
+/// El `input` de un control que el usuario (o su clic) cambia: sale de las raices de sombra.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn fire_input(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<bool> {
+    let w = cx.wrap(rt, n)?;
+    let (ev, d) = events::new_trusted_event(cx, rt, "Event", "input", true, false)?;
+    events::with_event(cx, d, |e| e.composed = true);
+    events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)
+}
+
+/// El `click` que una etiqueta pasa a su control: con las coordenadas, las teclas y los datos del
+/// puntero del suyo (`from`), y de confianza solo si aquel lo era.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn relayed_click(cx: &Cx, rt: &mut Runtime, control: NodeId, from: u64) -> Res<(Value, Value, u64)> {
+    let w = cx.wrap(rt, control)?;
+    let Some(from) = events::with_event(cx, from, |e| e.clone()) else { return Err(cx.type_error(rt, "not an event")) };
+    let (ev, d) = events::new_event_by(cx, rt, "PointerEvent", "click", true, true, from.is_trusted())?;
+    events::with_event(cx, d, |e| {
+        (e.composed, e.time, e.nums, e.strs) = (true, from.time, from.nums, from.strs);
+    });
+    let g = rt.global_object();
+    cx.slot_set(rt, ev, "view", g)?;
+    Ok((w, ev, d))
+}

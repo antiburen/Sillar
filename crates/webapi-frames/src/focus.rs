@@ -39,7 +39,7 @@ fn release(rt: &mut Runtime, c: &Cx) -> Res<()> {
         return Ok(());
     }
     at(rt, c, |rt| {
-        set_focus(c, rt, None, true)?;
+        set_focus(c, rt, None)?;
         window_focus_event(c, rt, false)
     })
 }
