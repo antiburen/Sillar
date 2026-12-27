@@ -40,6 +40,15 @@ impl Grant {
     /// Que lo concedido pase a `total` bytes. `apply` pone al proceso lo que pasa de lo libre; si al
     /// subir falla, no se concede.
     pub fn set(&self, total: u64, apply: impl FnOnce(u64) -> bool) -> bool {
+        let mut apply = Some(apply);
+        // Sin nada comprometido que mirar, se aplica como mucho una vez.
+        self.change(total, |extra| apply.take().is_some_and(|a| a(extra)), || 0)
+    }
+
+    /// [`Grant::set`] para un proceso del que `held` dice cuanto tiene comprometido por encima de su
+    /// limite sin nada concedido. Al bajar, lo contado no baja de ahi: el proceso es hostil y puede
+    /// decir que devuelve lo que no ha soltado.
+    fn change(&self, total: u64, mut apply: impl FnMut(u64) -> bool, held: impl FnOnce() -> u64) -> bool {
         let new = if total > WASM_FREE_BYTES { total } else { 0 };
         let mut sum = self.ledger.sum();
         let old = self.total.load(Ordering::Relaxed);
@@ -50,11 +59,21 @@ impl Grant {
         if new == old {
             return true;
         }
-        if !apply(new.saturating_sub(WASM_FREE_BYTES)) && new > old {
+        let extra = new.saturating_sub(WASM_FREE_BYTES);
+        if !apply(extra) && new > old {
             return false;
         }
-        *sum = others + new;
-        self.total.store(new, Ordering::Relaxed);
+        let mut counted = new;
+        if new < old {
+            // Se mira con el limite ya bajado, que no le deja comprometer mas.
+            let kept = held().min(old.saturating_sub(WASM_FREE_BYTES));
+            if kept > extra {
+                apply(kept);
+                counted = kept + WASM_FREE_BYTES;
+            }
+        }
+        *sum = others + counted;
+        self.total.store(counted, Ordering::Relaxed);
         true
     }
 
@@ -65,10 +84,17 @@ impl Grant {
 
     /// En el hilo que lee del renderer, sin esperar a nadie: si lo leido es una peticion de memoria, la
     /// atiende y devuelve la respuesta, si la pide (`Some`); lo demas sigue su camino (`None`). Con un
-    /// canal roto, lo concedido queda libre. `base`: el limite del job sin nada concedido.
+    /// canal roto, queda libre lo que el proceso no tenga ya comprometido (todo, si ha muerto). `base`: el
+    /// limite del job sin nada concedido.
     pub fn serve(&self, read: &Result<Vec<u8>, IpcError>, process: &Weak<SandboxedProcess>, base: usize) -> Option<Option<Vec<u8>>> {
+        let apply = |extra: u64| {
+            let limit = usize::try_from(extra).ok().and_then(|e| base.checked_add(e));
+            process.upgrade().zip(limit).is_some_and(|(p, limit)| p.set_memory_limit(limit).is_ok())
+        };
+        // Sin el proceso no tiene nada; si esta y no se puede saber, lo contado se queda.
+        let held = || process.upgrade().map_or(0, |p| p.memory_usage().map_or(u64::MAX, |m| m.private_bytes.saturating_sub(base as u64)));
         let Ok(data) = read else {
-            self.set(0, |_| true);
+            self.change(0, apply, held);
             return None;
         };
         if !ToBrowser::is_wasm_memory(data) {
@@ -76,10 +102,7 @@ impl Grant {
         }
         // La que no se puede leer sigue su camino, que la trata como tal.
         let Ok(ToBrowser::WasmMemory { id, total }) = ToBrowser::decode(data) else { return None };
-        let granted = self.set(total, |extra| {
-            let limit = usize::try_from(extra).ok().and_then(|e| base.checked_add(e));
-            process.upgrade().zip(limit).is_some_and(|(p, limit)| p.set_memory_limit(limit).is_ok())
-        });
+        let granted = self.change(total, apply, held);
         Some((id != 0).then(|| ToRenderer::WasmMemoryReply { id, granted }.encode()))
     }
 }

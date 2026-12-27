@@ -13,10 +13,11 @@ What the broker and the two crates split out of it share to launch and attend ch
 - `inbox`: the queue to the interface thread (`Inbox`, `Waker`), re-exported as `sillar_host::inbox`.
 
 ## Security invariants
+- A renderer that says it gave WebAssembly memory back stays charged for what it keeps committed.
 - A message the renderer would refuse is never sent: it is counted, and stops a debug build.
 
 ## How to test
-`cargo test -p sillar-host-base` (fake children and clocks, no processes).
+`cargo test -p sillar-host-base` (fake children and clocks; only `tests/wasm_memory.rs` launches a sandboxed one).
 
 ## Key files
-`src/startup.rs`, `src/hang.rs`, `src/send.rs`, `src/inbox.rs`.
+`src/startup.rs`, `src/hang.rs`, `src/send.rs`, `src/inbox.rs`, `src/wasm_memory.rs`.

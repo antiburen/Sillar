@@ -270,6 +270,10 @@ pub fn classify(text: &str) -> Option<Input> {
     if let Some(q) = t.strip_prefix('?') {
         return Some(Input::Search(q.trim().to_string()));
     }
+    // Una ruta de Windows es la de su archivo: ni se busca ni se pide por HTTP.
+    if let Some(u) = crate::cmdline::path_url(t) {
+        return Url::parse(&u).ok().map(Input::Url);
+    }
     if let Ok(u) = Url::parse(t)
         && (KNOWN_SCHEMES.contains(&u.scheme()) || sillar_host::Inherited::is_blank(&u))
         && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))

@@ -83,6 +83,12 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   `beforeunload`, y con el proceso de GPU.
   Heap de 384 MB por página. Los errores sin capturar llegan a la consola con su traza, como en Chrome.
 
+Direcciones escritas, pegadas o pedidas por Windows:
+- Una ruta de Windows (`C:\x`, `\\servidor\x`, `//servidor/x`, `\\?\C:\x`, `\\?\UNC\servidor\x`, también entre
+  comillas) es siempre una URL `file:`: ni va al buscador ni se pide por HTTP. La de otro equipo (y la de un volumen o un
+  dispositivo) la rechaza la red sin salir de este: no se abren archivos de recursos compartidos. No se reconocen las
+  rutas relativas ni las que empiezan por una sola `\`.
+
 Etiquetas flotantes (`title`):
 - La del elemento bajo el ratón o su antepasado HTML más cercano que lo tenga (cruzando sombras, como Chrome), con sus
   saltos de línea y tabuladores; `title=""` corta la herencia; el `title` de `link` y `style` (nombre de hoja de
@@ -94,6 +100,10 @@ Etiquetas flotantes (`title`):
   diálogo, arrastrar, el puntero bloqueado y navegar; un script que cambia o quita el `title` la actualiza. Hasta 1024
   caracteres, 600 puntos de ancho y 24 líneas.
 - Los botones de la interfaz usan la misma (en las pestañas, el título entero; en los marcadores, título y dirección).
+- Con una pregunta (permiso, descargas, diálogo), la burbuja de guardar la contraseña, la barra de «no responde» o el
+  aviso de pantalla completa o de puntero a la vista no sale ninguna de la página, y se quita la que hubiera. La de una
+  página tampoco tapa nada de lo que el navegador dibuja encima (barra de buscar, sugerencias, barra de estado): no sale.
+  La de un botón no tapa las preguntas ni los avisos. No se miran los de otra ventana que quede debajo.
 - Falta: los botones de minimizar, maximizar y cerrar, el indicador de captura, el de ubicación y los controles propios
   de vídeo y audio no tienen etiqueta; con el teclado o con el dedo no se enseña (la norma lo pide); un cambio de
   disposición que mueva otro elemento bajo un ratón quieto, sin cambios en el documento, no la cambia; la dirección del

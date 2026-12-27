@@ -680,8 +680,7 @@ impl BrowserWindow {
             Some(sg) if self.omni.selected > 0 || sg.kind != SugKind::Search && sg.kind != SugKind::Url => {
                 out.push(if new_tab { Cmd::OpenInNewTab(sg.url, true) } else { Cmd::OpenUrl(sg.url) })
             }
-            _ if ctrl && !text.contains('.') && !text.contains(' ') && !text.is_empty() => out.push(Cmd::Go(format!("www.{text}.com"), new_tab)),
-            _ if !text.is_empty() => out.push(Cmd::Go(text, new_tab)),
+            _ if !text.is_empty() => out.push(Cmd::Go(if ctrl { completed(text) } else { text }, new_tab)),
             _ => {}
         }
     }
@@ -1599,4 +1598,25 @@ pub fn sys_cursor(c: sillar_protocol::Cursor) -> Cursor {
 /// El codigo de exploracion que va al renderer: con el bit 8 si la tecla es extendida.
 pub(crate) fn scancode(k: &KeyEvent) -> u16 {
     k.scancode | u16::from(k.extended) << 8
+}
+
+/// Lo que abre Ctrl+Intro: «www.….com» con una palabra suelta, como Chrome. Una ruta se queda como
+/// esta: «www.\\servidor\x.com» llevaria su nombre fuera.
+fn completed(text: String) -> String {
+    if text.contains('.') || text.contains(' ') || crate::cmdline::path_url(&text).is_some() {
+        return text;
+    }
+    format!("www.{text}.com")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn control_enter_never_completes_a_path() {
+        let done = |t: &str| super::completed(t.to_string());
+        assert_eq!(done("ejemplo"), "www.ejemplo.com");
+        for text in ["ejemplo.org", "dos palabras", r"\\srv\x", "//srv/x", r"C:\x", r"\\?\UNC\srv\x"] {
+            assert_eq!(done(text), text);
+        }
+    }
 }

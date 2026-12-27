@@ -136,14 +136,38 @@ pub fn parse_args(args: &[String]) -> Options {
 /// Lo que sigue a esta opcion son direcciones (la orden que se registra en Windows la lleva).
 const SINGLE_ARGUMENT: &str = "--single-argument";
 
-/// La direccion de un argumento: una ruta con letra de unidad es la de ese archivo.
+/// La direccion de un argumento: la de una ruta de Windows es la de ese archivo.
 fn address(arg: &str) -> String {
-    let drive = matches!(arg.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic());
-    if !drive {
-        return arg.to_string();
+    path_url(arg).unwrap_or_else(|| arg.to_string())
+}
+
+/// La URL `file:` de una ruta de Windows: con letra de unidad (`C:\x`) o de red (`\\servidor\x`,
+/// tambien con `/`, `\\?\` y `\\?\UNC\`), con o sin las comillas de «Copiar como ruta de acceso».
+/// Una ruta nunca queda como estaba: iria al buscador o se pediria por HTTP a un servidor con ese
+/// nombre. La de otro equipo la rechaza la red sin salir de este. `None`: no es una ruta.
+pub(crate) fn path_url(text: &str) -> Option<String> {
+    let path = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')).unwrap_or(text);
+    let slash = |b: &u8| matches!(b, b'\\' | b'/');
+    let drive = |p: &str| matches!(p.as_bytes(), [letter, b':', s, ..] if letter.is_ascii_alphabetic() && slash(s));
+    let network = matches!(path.as_bytes(), [a, b, c, ..] if slash(a) && slash(b) && !c.is_ascii_whitespace());
+    if !network && !drive(path) {
+        return None;
     }
-    let path = arg.replace('%', "%25").replace('#', "%23").replace('?', "%3F").replace('\\', "/");
-    sillar_url::Url::parse(&format!("file:///{path}")).map_or_else(|_| arg.to_string(), |u| u.as_str().to_string())
+    let mut path = path.replace('\\', "/");
+    // `//?/C:/x` y `//?/UNC/servidor/x` son las mismas rutas escritas largas.
+    if let Some(long) = path.strip_prefix("//?/").or_else(|| path.strip_prefix("//./")) {
+        if drive(long) {
+            path = long.to_string();
+        } else if long.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("UNC/")) {
+            path = format!("//{}", &long[4..]);
+        }
+    }
+    let path = path.replace('%', "%25").replace('#', "%23").replace('?', "%3F");
+    let url = if path.starts_with("//") { format!("file:{path}") } else { format!("file:///{path}") };
+    // Lo que no es un servidor (un volumen, un dispositivo, un puerto) va entero en un solo tramo de
+    // una ruta sin equipo, que no es de ningun disco: sus `..` no cuentan.
+    let url = sillar_url::Url::parse(&url).or_else(|_| sillar_url::Url::parse(&format!("file:////{}", path.replace('/', "%2F"))));
+    Some(url.map_or_else(|_| "file:////".to_string(), |u| u.as_str().to_string()))
 }
 
 /// Codigo de salida del arranque que se rechaza.
@@ -207,9 +231,74 @@ mod tests {
     fn a_path_with_a_drive_letter_is_the_address_of_the_file() {
         assert_eq!(address("C:\\Mis cosas\\a #1 ñ?.html"), "file:///C:/Mis%20cosas/a%20%231%20%C3%B1%3F.html");
         assert_eq!(address("d:/100%.pdf"), "file:///d:/100%25.pdf");
-        for other in ["http://a.example/", "a.example", "C:", "c:relativa", "\\\\servidor\\x", "file:///C:/x", "?q"] {
+        for other in ["http://a.example/", "a.example", "C:", "c:relativa", "file:///C:/x", "?q"] {
             assert_eq!(address(other), other);
         }
+    }
+
+    /// Lo que hace el navegador con lo escrito, pegado o pedido por Windows.
+    fn asked(text: &str) -> (&'static str, String) {
+        use crate::app::nav::{Input, classify};
+        match classify(text) {
+            Some(Input::Url(u)) => ("url", u.as_str().to_string()),
+            Some(Input::Search(q)) => ("busqueda", q),
+            None => ("nada", String::new()),
+        }
+    }
+
+    #[test]
+    fn a_network_or_disk_path_is_never_searched_nor_asked_over_http() {
+        let cases = [
+            (r"\\srv\rrhh\informe salarios.pdf", "file://srv/rrhh/informe%20salarios.pdf"),
+            (r"\\srv\docs\a.html", "file://srv/docs/a.html"),
+            (r"\\servidor\x", "file://servidor/x"),
+            ("//srv/docs/a #1?.html", "file://srv/docs/a%20%231%3F.html"),
+            (r"\\?\C:\Mis cosas\a.html", "file:///C:/Mis%20cosas/a.html"),
+            (r"\\?\UNC\srv\docs\a.html", "file://srv/docs/a.html"),
+            (r"\\.\UNC\srv\docs\a.html", "file://srv/docs/a.html"),
+            (r"C:\Mis cosas\a.html", "file:///C:/Mis%20cosas/a.html"),
+            // Como lo copia «Copiar como ruta de acceso».
+            (r#""\\srv\docs\a b.html""#, "file://srv/docs/a%20b.html"),
+            (r#""d:\a.html""#, "file:///d:/a.html"),
+        ];
+        for (path, url) in cases {
+            assert_eq!(asked(path), ("url", url.to_string()), "escrito: {path}");
+            assert_eq!(asked(&address(path)), ("url", url.to_string()), "pedido por Windows: {path}");
+        }
+    }
+
+    /// Lo que no es un archivo de un disco no llega a abrirse: la red rechaza la URL sin tocar el
+    /// disco ni salir del equipo. Tampoco lo que no se puede escribir como URL.
+    #[test]
+    fn what_is_not_a_file_of_this_machine_is_refused_and_never_left_as_typed() {
+        for path in [
+            r"\\srv\docs\a.html",
+            r"\\127.0.0.1\c$\a.html",
+            r"\\localhost\c$\a.html",
+            r"\\?\Volume{0f0f}\a.html",
+            r"\\?\GLOBALROOT\Device\Mup\srv\docs\a.html",
+            r"\\.\pipe\x y",
+            r"\\srv:80\x",
+            r"\\se rver\x y",
+            r"\\?\..\..\a.html",
+            r"\\\srv\x",
+        ] {
+            for text in [path.to_string(), address(path)] {
+                let (kind, url) = asked(&text);
+                assert!(kind == "url" && url.starts_with("file:"), "{path}: {kind} {url}");
+                let url = sillar_url::Url::parse(&url).unwrap();
+                assert!(sillar_net::file_path(&url).is_err(), "{path}: {}", url.as_str());
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_not_a_path_is_read_as_before() {
+        for text in ["// pendiente", "//", r"\\ x", "? //srv/a", "\"hola\"", "c:relativa"] {
+            assert_eq!(asked(text).0, "busqueda", "{text}");
+        }
+        assert_eq!(asked("example.org/a b").0, "busqueda");
+        assert_eq!(asked("example.org"), ("url", "http://example.org/".to_string()));
     }
 
     #[test]
