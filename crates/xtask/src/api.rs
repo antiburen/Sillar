@@ -5,10 +5,15 @@
 //! firmas de funciones, tipos con sus campos publicos y variantes, rasgos con sus items, constantes,
 //! alias, macros exportadas, reexportaciones y los `impl` de los tipos exportados. Las invocaciones de
 //! macros de primer nivel (`wire_enum! { pub enum ... }`) se leen como si su cuerpo fuera codigo.
+//! El listado es el de Windows, el sistema que se publica, se genere donde se genere: lo que su `cfg`
+//! deja fuera no se lee. Los alias (`use x as y`) se resuelven siempre; las cadenas de `pub use`, los `*`
+//! anidados y los `pub mod` que arrastra un `*` se siguen cuando pasan por un modulo partido por sistema:
+//! el que tiene un hijo declarado con un `cfg` como `windows`, y esos hijos con los suyos.
 //! Busca precision razonable, no perfeccion: lo que no entiende lo ignora sin fallar.
 
 use crate::rust;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 pub const CARPETA: &str = "api";
@@ -132,41 +137,132 @@ pub fn normalizar(s: &str) -> String {
 
 /// Separa por comas de primer nivel (para campos y variantes).
 fn partir_comas(s: &str) -> Vec<String> {
+    cortes(s).into_iter().map(|r| normalizar(&quitar_attrs(&s[r]))).filter(|x| !x.is_empty()).collect()
+}
+
+/// Posiciones de los trozos separados por comas de primer nivel.
+fn cortes(s: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     // Parentesis, corchetes y llaves por un lado y genericos por otro: un `>` suelto en una
     // expresion no puede cerrar un parentesis.
     let (mut prof, mut generico) = (0i32, 0i32);
-    let mut actual = String::new();
-    let cs: Vec<char> = s.chars().collect();
-    let en = |k: usize| cs.get(k).copied().unwrap_or(' ');
+    let mut ini = 0;
+    let cs: Vec<(usize, char)> = s.char_indices().collect();
+    let en = |k: usize| cs.get(k).map_or(' ', |x| x.1);
     let mut k = 0;
     while k < cs.len() {
-        let c = cs[k];
+        let (pos, c) = cs[k];
         // Un desplazamiento (` << `, ` >> `) va entre espacios; los `>>` de `Vec<Vec<u8>>`, no.
-        if (c == '<' || c == '>') && en(k + 1) == c && k > 0 && cs[k - 1] == ' ' && en(k + 2) == ' ' {
-            actual.extend([c, c]);
+        if (c == '<' || c == '>') && en(k + 1) == c && k > 0 && en(k - 1) == ' ' && en(k + 2) == ' ' {
             k += 2;
             continue;
         }
         // `->` y `=>` no cierran genericos.
-        let flecha = c == '>' && k > 0 && (cs[k - 1] == '-' || cs[k - 1] == '=');
+        let flecha = c == '>' && k > 0 && (en(k - 1) == '-' || en(k - 1) == '=');
         match c {
             '(' | '[' | '{' => prof += 1,
             ')' | ']' | '}' => prof -= 1,
             '<' => generico += 1,
             '>' if !flecha && generico > 0 => generico -= 1,
             ',' if prof <= 0 && generico <= 0 => {
-                out.push(std::mem::take(&mut actual));
-                k += 1;
-                continue;
+                out.push(ini..pos);
+                ini = pos + 1;
             }
             _ => {}
         }
-        actual.push(c);
         k += 1;
     }
-    out.push(actual);
-    out.into_iter().map(|x| quitar_attrs(&x)).map(|x| normalizar(&x)).filter(|x| !x.is_empty()).collect()
+    out.push(ini..s.len());
+    out
+}
+
+/// Campos o variantes de un cuerpo cuyo `cfg` se cumple en `sistema`. `crudo` tiene las mismas
+/// posiciones que `cuerpo` y conserva las cadenas de los atributos.
+fn partes_activas(cuerpo: &str, crudo: &str, sistema: Sistema) -> Vec<String> {
+    let b = cuerpo.as_bytes();
+    let mut out = Vec::new();
+    for r in cortes(cuerpo) {
+        let mut i = r.start;
+        let mut attrs = Vec::new();
+        loop {
+            while i < r.end && b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if !cuerpo[i..r.end].starts_with("#[") {
+                break;
+            }
+            let Some(fin) = cierre(b, i + 1, b'[', b']') else { break };
+            attrs.push(crudo.get(i..=fin).unwrap_or(""));
+            i = fin + 1;
+        }
+        let parte = normalizar(&quitar_attrs(&cuerpo[r]));
+        if !parte.is_empty() && activo(&attrs, sistema) {
+            out.push(parte);
+        }
+    }
+    out
+}
+
+/// El sistema para el que se leen los `cfg`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Sistema {
+    #[default]
+    Windows,
+    Linux,
+}
+
+impl Sistema {
+    fn otro(self) -> Sistema {
+        match self {
+            Sistema::Windows => Sistema::Linux,
+            Sistema::Linux => Sistema::Windows,
+        }
+    }
+}
+
+/// Valor de un predicado de `cfg`; `None` si no depende solo del sistema (`feature`, arquitectura...).
+fn valor_cfg(predicado: &str, sistema: Sistema) -> Option<bool> {
+    let p = predicado.trim();
+    let windows = sistema == Sistema::Windows;
+    if let Some((funcion, resto)) = p.split_once('(') {
+        let v: Vec<Option<bool>> = partir_comas(resto.strip_suffix(')')?).iter().map(|x| valor_cfg(x, sistema)).collect();
+        return match funcion.trim() {
+            "not" => v.first().copied().flatten().map(|b| !b),
+            "all" if v.contains(&Some(false)) => Some(false),
+            "all" => v.iter().all(|x| *x == Some(true)).then_some(true),
+            "any" if v.contains(&Some(true)) => Some(true),
+            "any" => v.iter().all(|x| *x == Some(false)).then_some(false),
+            _ => None,
+        };
+    }
+    if let Some((clave, valor)) = p.split_once('=') {
+        let valor = valor.trim().trim_matches('"');
+        return match clave.trim() {
+            "target_os" => Some(valor == if windows { "windows" } else { "linux" }),
+            "target_family" => Some(valor == if windows { "windows" } else { "unix" }),
+            _ => None,
+        };
+    }
+    match p {
+        "windows" => Some(windows),
+        "unix" => Some(!windows),
+        "test" => Some(false),
+        _ => None,
+    }
+}
+
+/// Si ningun `#[cfg(...)]` de `attrs` deja el elemento fuera de `sistema`. Ante la duda, dentro.
+fn activo<S: AsRef<str>>(attrs: &[S], sistema: Sistema) -> bool {
+    !attrs.iter().any(|a| {
+        let predicado = a
+            .as_ref()
+            .strip_prefix("#[")
+            .and_then(|r| r.trim_start().strip_prefix("cfg"))
+            .and_then(|r| r.trim_start().strip_prefix('('))
+            .and_then(|r| r.trim_end().strip_suffix(']'))
+            .and_then(|r| r.trim_end().strip_suffix(')'));
+        predicado.is_some_and(|p| valor_cfg(p, sistema) == Some(false))
+    })
 }
 
 fn quitar_attrs(s: &str) -> String {
@@ -268,13 +364,23 @@ fn es_de_prueba(item: &Item) -> bool {
     tiene_attr(item, |a| a.starts_with("#[cfg(test") || a == "#[test]" || a.starts_with("#[cfg(all(test"))
 }
 
+/// Ruta y nombre local de lo que trae un `use`.
+type Uso = (Vec<String>, String);
+
 #[derive(Debug, Default)]
 struct Modulo {
+    /// Alcanzable desde la raiz solo por modulos `pub`.
     publico: bool,
+    /// Declarado `pub mod`, aunque su padre no lo sea.
+    declarado_pub: bool,
+    /// El o un antecesor se declara con un `cfg` que solo cumple este sistema.
+    de_sistema: bool,
     /// Items publicos: nombre -> lineas de su firma.
     items: BTreeMap<String, Vec<String>>,
     /// `pub use`: (ruta, nombre o `*`).
-    usos: Vec<(Vec<String>, String)>,
+    usos: Vec<Uso>,
+    /// El resto de los `use`: no salen en el listado, pero dan los alias (`use windows as os`).
+    importados: Vec<Uso>,
     hijos: BTreeSet<String>,
 }
 
@@ -285,6 +391,18 @@ struct Crate {
     impls: Vec<(String, String, Vec<String>)>,
     /// Solo lo que se ve: ni lo que lleva `#[doc(hidden)]` ni campos privados.
     sin_ocultos: bool,
+    sistema: Sistema,
+}
+
+impl Crate {
+    fn de_sistema(&self, ruta: &str) -> bool {
+        self.modulos.get(ruta).is_some_and(|m| m.de_sistema)
+    }
+
+    /// Un modulo partido por sistema (tiene hijos de un sistema) o una de sus partes.
+    fn partido(&self, ruta: &str) -> bool {
+        self.de_sistema(ruta) || self.modulos.get(ruta).is_some_and(|m| m.hijos.iter().any(|h| self.de_sistema(&unir(ruta, h))))
+    }
 }
 
 fn unir(base: &str, nombre: &str) -> String {
@@ -312,7 +430,7 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
     }
     c.modulos.entry(ruta.to_string()).or_default().publico = publico_mod;
     for item in partir(codigo, crudo) {
-        if es_de_prueba(&item) || (c.sin_ocultos && es_oculto(&item)) {
+        if es_de_prueba(&item) || !activo(&item.attrs, c.sistema) || (c.sin_ocultos && es_oculto(&item)) {
             continue;
         }
         let Some((clase_, nombre)) = clase(&item.cabecera) else { continue };
@@ -323,6 +441,10 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                 let sub = unir(ruta, &nombre);
                 let es_pub = publico_mod && vis == Some(true);
                 c.modulos.entry(ruta.to_string()).or_default().hijos.insert(nombre.clone());
+                let de_sistema = c.de_sistema(ruta) || !activo(&item.attrs, c.sistema.otro());
+                let hijo = c.modulos.entry(sub.clone()).or_default();
+                hijo.declarado_pub = vis == Some(true);
+                hijo.de_sistema = de_sistema;
                 match (&item.cuerpo, &item.cuerpo_crudo) {
                     (Some(cu), Some(cc)) => leer_modulo(c, &sub, es_pub, cu, cc, archivo, prof + 1),
                     _ => {
@@ -348,7 +470,7 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                     && let (Some(cu), Some(cc)) = (&item.cuerpo, &item.cuerpo_crudo)
                 {
                     for m in partir(cu, cc) {
-                        if publico(&m.cabecera) == Some(true) && !es_de_prueba(&m) && !(c.sin_ocultos && es_oculto(&m)) {
+                        if publico(&m.cabecera) == Some(true) && !es_de_prueba(&m) && activo(&m.attrs, c.sistema) && !(c.sin_ocultos && es_oculto(&m)) {
                             metodos.push(normalizar(&sin_visibilidad(&m.cabecera)));
                         }
                     }
@@ -359,6 +481,10 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                 if tiene_attr(&item, |a| a.starts_with("#[macro_export")) {
                     c.modulos.entry(String::new()).or_default().items.insert(nombre.clone(), vec![format!("macro {nombre}!")]);
                 }
+            }
+            "use" if vis != Some(true) => {
+                let usos = arbol_use(cab.trim_start_matches("use").trim());
+                c.modulos.entry(ruta.to_string()).or_default().importados.extend(usos);
             }
             _ if vis != Some(true) => {}
             "use" => {
@@ -372,21 +498,22 @@ fn leer_modulo(c: &mut Crate, ruta: &str, publico_mod: bool, codigo: &str, crudo
                 let firma = quitar_inicializador(&cab, clase_);
                 let mut lineas = vec![if c.sin_ocultos && clase_ == "struct" { sin_campos_privados(&firma) } else { firma }];
                 if let Some(cu) = &item.cuerpo {
+                    let cc = item.cuerpo_crudo.as_deref().unwrap_or("");
                     match clase_ {
                         "struct" | "union" => {
-                            for campo in partir_comas(cu) {
+                            for campo in partes_activas(cu, cc, c.sistema) {
                                 if publico(&campo) == Some(true) {
                                     lineas.push(format!("{nombre}.{}", sin_visibilidad(&campo)));
                                 }
                             }
                         }
                         "enum" => {
-                            for v in partir_comas(cu) {
+                            for v in partes_activas(cu, cc, c.sistema) {
                                 lineas.push(format!("{nombre}::{v}"));
                             }
                         }
                         "trait" => {
-                            for t in partir(cu, item.cuerpo_crudo.as_deref().unwrap_or("")) {
+                            for t in partir(cu, cc).into_iter().filter(|t| activo(&t.attrs, c.sistema)) {
                                 lineas.push(format!("{nombre}: {}", normalizar(&t.cabecera)));
                             }
                         }
@@ -464,118 +591,233 @@ fn arbol_use(s: &str) -> Vec<(Vec<String>, String)> {
     vec![(c, nombre)]
 }
 
-/// Resuelve una ruta de `use` desde el modulo `desde` a (modulo, item); `None` si es de otro crate.
-fn resolver(c: &Crate, desde: &str, camino: &[String]) -> Option<String> {
-    let mut actual: Vec<String> = if desde.is_empty() { Vec::new() } else { desde.split("::").map(str::to_string).collect() };
-    let mut it = camino.iter().peekable();
-    match it.peek().map(|s| s.as_str()) {
-        Some("crate") => {
+/// Pares (modulo, nombre) ya buscados: cortan los ciclos de `use`.
+type Vistos = BTreeSet<(String, String)>;
+
+/// Lo que un nombre significa en un modulo. Puede ser a la vez un item y un modulo.
+#[derive(Debug, Default)]
+struct Destino {
+    /// (modulo donde se define, nombre)
+    item: Option<(String, String)>,
+    modulo: Option<String>,
+    /// Se llego a traves de otro `use`, no esta definido donde apunta la ruta.
+    encadenado: bool,
+}
+
+/// Busca `nombre` en el modulo `donde`: lo que define, lo que importa con ese nombre y lo que traen sus `*`.
+fn buscar(c: &Crate, donde: &str, nombre: &str, vistos: &mut Vistos) -> Destino {
+    let mut d = Destino::default();
+    let Some(m) = c.modulos.get(donde) else { return d };
+    if !vistos.insert((donde.to_string(), nombre.to_string())) {
+        return d;
+    }
+    if m.items.contains_key(nombre) {
+        d.item = Some((donde.to_string(), nombre.to_string()));
+    }
+    if m.hijos.contains(nombre) {
+        d.modulo = Some(unir(donde, nombre));
+    }
+    if d.item.is_some() || d.modulo.is_some() {
+        return d;
+    }
+    let todos = || m.usos.iter().chain(&m.importados);
+    for (camino, _) in todos().filter(|(_, n)| n == nombre) {
+        let d = destino(c, donde, camino, vistos);
+        if d.item.is_some() || d.modulo.is_some() {
+            return Destino { encadenado: true, ..d };
+        }
+    }
+    for (camino, _) in todos().filter(|(_, n)| n == "*") {
+        if let Some(origen) = modulo_de(c, donde, camino, vistos) {
+            let d = buscar(c, &origen, nombre, vistos);
+            if d.item.is_some() || d.modulo.is_some() {
+                return Destino { encadenado: true, ..d };
+            }
+        }
+    }
+    d
+}
+
+/// A que lleva la ruta de un `use` (sin `*`) escrito en el modulo `desde`.
+fn destino(c: &Crate, desde: &str, camino: &[String], vistos: &mut Vistos) -> Destino {
+    let Some((ultimo, padre)) = camino.split_last() else { return Destino::default() };
+    let padre = if padre.is_empty() { Some(desde.to_string()) } else { modulo_de(c, desde, padre, vistos) };
+    padre.map(|p| buscar(c, &p, ultimo, vistos)).unwrap_or_default()
+}
+
+/// Modulo que nombra `camino` desde el modulo `desde`; `None` si es de otro crate.
+fn modulo_de(c: &Crate, desde: &str, camino: &[String], vistos: &mut Vistos) -> Option<String> {
+    let mut actual: Vec<&str> = desde.split("::").filter(|x| !x.is_empty()).collect();
+    let mut it = camino.iter().map(String::as_str).peekable();
+    let mut relativo = false;
+    match it.peek().copied()? {
+        "crate" => {
             actual.clear();
             it.next();
         }
-        Some("self") => {
+        "self" => {
             it.next();
         }
-        Some("super") => {
-            while it.peek().map(|s| s.as_str()) == Some("super") {
+        "super" => {
+            while it.next_if_eq(&"super").is_some() {
                 actual.pop();
-                it.next();
             }
         }
-        Some(primero) => {
-            let hijos = &c.modulos.get(&actual.join("::"))?.hijos;
-            if !hijos.contains(primero) {
-                // En la raiz tambien se puede nombrar un modulo hijo de la raiz.
-                let raiz = c.modulos.get("")?;
-                if !raiz.hijos.contains(primero) {
-                    return None;
-                }
-                actual.clear();
-            }
-        }
-        None => return None,
+        _ => relativo = true,
     }
+    let mut actual = actual.join("::");
     for s in it {
-        actual.push(s.clone());
+        actual = match buscar(c, &actual, s, vistos).modulo {
+            Some(m) => m,
+            // En la raiz tambien se puede nombrar un modulo hijo de la raiz.
+            None if relativo && c.modulos.get("")?.hijos.contains(s) => s.to_string(),
+            None => return None,
+        };
+        relativo = false;
     }
-    Some(actual.join("::"))
+    Some(actual)
 }
 
-/// Interfaz publica de un crate, o `None` si no tiene biblioteca.
+/// Lo que se ve desde fuera, mientras se recorren las reexportaciones.
+struct Salida<'a> {
+    c: &'a Crate,
+    lineas: BTreeSet<String>,
+    tipos: BTreeSet<String>,
+    /// (modulo donde se define, modulo publico donde se expone) ya recorridos.
+    expuestos: Vistos,
+}
+
+impl Salida<'_> {
+    fn anotar(&mut self, ruta: &str, nombre: &str, lineas: &[String]) {
+        let pre = if ruta.is_empty() { String::new() } else { format!("{ruta}: ") };
+        self.lineas.extend(lineas.iter().map(|l| format!("{pre}{l}")));
+        self.tipos.insert(nombre.to_string());
+    }
+
+    /// Sigue los `pub use` del modulo `desde`, cuyo contenido se ve en el modulo publico `donde`.
+    /// `anidada`: `desde` no es el publico, se llego a el por un `*`.
+    fn reexportaciones(&mut self, desde: &str, donde: &str, anidada: bool) {
+        let c = self.c;
+        let Some(m) = c.modulos.get(desde) else { return };
+        let partido = c.partido(desde);
+        for (camino, nombre) in &m.usos {
+            let mut vistos = Vistos::new();
+            if nombre == "*" {
+                if let Some(origen) = modulo_de(c, desde, camino, &mut vistos) {
+                    let seguir = partido || c.de_sistema(&origen);
+                    self.glob(&origen, donde, !anidada || seguir, seguir);
+                }
+                continue;
+            }
+            let d = destino(c, desde, camino, &mut vistos);
+            let directo = !anidada && !d.encadenado;
+            if let Some((r, n)) = d.item
+                && (directo || partido || c.de_sistema(&r))
+                && let Some(l) = c.modulos.get(&r).and_then(|m| m.items.get(&n))
+            {
+                self.anotar(&r, &n, l);
+            }
+            // Un modulo entero; si ya es publico, sale por su propia ruta.
+            let Some(sub) = d.modulo else { continue };
+            let Some(ms) = c.modulos.get(&sub).filter(|ms| !ms.publico) else { continue };
+            if partido || ms.de_sistema {
+                self.modulo(&sub, &unir(donde, nombre));
+            } else if directo {
+                for (n, l) in &ms.items {
+                    self.anotar(&sub, n, l);
+                }
+            }
+        }
+    }
+
+    /// `pub use origen::*` en `donde`. Los items salen con el modulo que los define; los `pub mod` que
+    /// arrastra (`con_modulos`), con la ruta por la que se ven.
+    fn glob(&mut self, origen: &str, donde: &str, con_items: bool, con_modulos: bool) {
+        let c = self.c;
+        let Some(m) = c.modulos.get(origen) else { return };
+        if !self.expuestos.insert((origen.to_string(), donde.to_string())) {
+            return;
+        }
+        if con_items {
+            for (n, l) in &m.items {
+                self.anotar(origen, n, l);
+            }
+        }
+        self.reexportaciones(origen, donde, true);
+        if con_modulos && !m.publico {
+            for h in &m.hijos {
+                let sub = unir(origen, h);
+                let tapado = c.modulos.get(donde).is_some_and(|d| d.hijos.contains(h));
+                if !tapado && c.modulos.get(&sub).is_some_and(|m| m.declarado_pub) {
+                    self.modulo(&sub, &unir(donde, h));
+                }
+            }
+        }
+    }
+
+    /// Un modulo privado por su sitio pero publico por reexportacion: se ve como `ruta`.
+    fn modulo(&mut self, origen: &str, ruta: &str) {
+        let c = self.c;
+        let Some(m) = c.modulos.get(origen) else { return };
+        if !self.expuestos.insert((origen.to_string(), ruta.to_string())) || ruta.split("::").count() > 32 {
+            return;
+        }
+        self.lineas.insert(format!("mod {ruta}"));
+        for (n, l) in &m.items {
+            self.anotar(ruta, n, l);
+        }
+        self.reexportaciones(origen, ruta, false);
+        for h in &m.hijos {
+            let sub = unir(origen, h);
+            if c.modulos.get(&sub).is_some_and(|m| m.declarado_pub) {
+                self.modulo(&sub, &unir(ruta, h));
+            }
+        }
+    }
+}
+
+/// Interfaz publica de un crate en Windows, o `None` si no tiene biblioteca.
 pub fn interfaz(dir_crate: &Path) -> Option<Vec<String>> {
-    interfaz_de(dir_crate, false)
+    interfaz_de(dir_crate, false, Sistema::Windows)
 }
 
-/// Como [`interfaz`], solo lo que se ve desde fuera: sin lo marcado `#[doc(hidden)]` ni campos privados.
+/// Lo que se ve desde fuera en cualquiera de los dos sistemas: sin lo marcado `#[doc(hidden)]` ni campos
+/// privados. Es para comprobar lo que no debe asomar, asi que tambien mira lo que solo compila en Linux.
 pub fn interfaz_visible(dir_crate: &Path) -> Option<Vec<String>> {
-    interfaz_de(dir_crate, true)
+    let mut out: BTreeSet<String> = interfaz_de(dir_crate, true, Sistema::Windows)?.into_iter().collect();
+    out.extend(interfaz_de(dir_crate, true, Sistema::Linux)?);
+    Some(out.into_iter().collect())
 }
 
-fn interfaz_de(dir_crate: &Path, sin_ocultos: bool) -> Option<Vec<String>> {
+fn interfaz_de(dir_crate: &Path, sin_ocultos: bool, sistema: Sistema) -> Option<Vec<String>> {
     let lib = dir_crate.join("src").join("lib.rs");
     let t = std::fs::read_to_string(&lib).ok()?;
-    let mut c = Crate { sin_ocultos, ..Crate::default() };
+    let mut c = Crate { sin_ocultos, sistema, ..Crate::default() };
     leer_modulo(&mut c, "", true, &rust::solo_codigo(&t), &t, &lib, 0);
-    let mut out: BTreeSet<String> = BTreeSet::new();
-    let mut tipos: BTreeSet<String> = BTreeSet::new();
-    let mut anotar = |ruta: &str, nombre: &str, lineas: &[String], out: &mut BTreeSet<String>| {
-        let pre = if ruta.is_empty() { String::new() } else { format!("{ruta}: ") };
-        for l in lineas {
-            out.insert(format!("{pre}{l}"));
-        }
-        tipos.insert(nombre.to_string());
-    };
-    // Modulos publicos.
+    let mut s = Salida { c: &c, lineas: BTreeSet::new(), tipos: BTreeSet::new(), expuestos: Vistos::new() };
     for (ruta, m) in &c.modulos {
         if !m.publico {
             continue;
         }
         if !ruta.is_empty() {
-            out.insert(format!("mod {ruta}"));
+            s.lineas.insert(format!("mod {ruta}"));
         }
         for (n, l) in &m.items {
-            anotar(ruta, n, l, &mut out);
+            s.anotar(ruta, n, l);
         }
-    }
-    // Reexportaciones desde modulos privados (o desde otros publicos con otro nombre).
-    let usos: Vec<(String, Vec<String>, String)> =
-        c.modulos.iter().filter(|(_, m)| m.publico).flat_map(|(r, m)| m.usos.iter().map(move |(c2, n)| (r.clone(), c2.clone(), n.clone()))).collect();
-    for (desde, camino, nombre) in usos {
-        if nombre == "*" {
-            if let Some(m) = resolver(&c, &desde, &camino).and_then(|r| c.modulos.get(&r).map(|m| (r, m))) {
-                for (n, l) in &m.1.items {
-                    anotar(&m.0, n, l, &mut out);
-                }
-            }
-            continue;
-        }
-        let Some((ultimo, padre)) = camino.split_last() else { continue };
-        if let Some(r) = resolver(&c, &desde, padre)
-            && let Some(m) = c.modulos.get(&r)
-        {
-            if let Some(l) = m.items.get(ultimo) {
-                anotar(&r, ultimo, l, &mut out);
-            } else if m.hijos.contains(ultimo) {
-                // Reexporta un modulo entero.
-                let sub = unir(&r, ultimo);
-                if let Some(ms) = c.modulos.get(&sub) {
-                    for (n, l) in &ms.items {
-                        anotar(&sub, n, l, &mut out);
-                    }
-                }
-            }
-        }
+        // Reexportaciones desde modulos privados (o desde otros publicos con otro nombre).
+        s.reexportaciones(ruta, ruta, false);
     }
     for (tipo, cab, metodos) in &c.impls {
-        if !tipos.contains(tipo) {
+        if !s.tipos.contains(tipo) {
             continue;
         }
-        out.insert(cab.clone());
+        s.lineas.insert(cab.clone());
         for m in metodos {
-            out.insert(format!("{tipo}:: {m}"));
+            s.lineas.insert(format!("{tipo}:: {m}"));
         }
     }
-    Some(out.into_iter().collect())
+    Some(s.lineas.into_iter().collect())
 }
 
 pub fn archivo_de(raiz: &Path, nombre_crate: &str) -> PathBuf {
@@ -787,6 +1029,238 @@ wire_enum! {
         assert_eq!(interfaz(&a), interfaz(&b));
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// La interfaz de un crate hecho de `archivos`, y la que mira los dos sistemas.
+    fn interfaces(nombre: &str, archivos: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+        let d = crate_de_prueba(nombre, archivos);
+        let out = (interfaz(&d).unwrap(), interfaz_visible(&d).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+        out
+    }
+
+    fn estan(api: &[String], lineas: &[&str]) {
+        for l in lineas {
+            assert!(api.iter().any(|x| x == l), "falta `{l}` en:\n{}", api.join("\n"));
+        }
+    }
+
+    fn no_estan(api: &[String], trozos: &[&str]) {
+        for t in trozos {
+            assert!(!api.iter().any(|x| x.contains(t)), "sobra `{t}` en:\n{}", api.join("\n"));
+        }
+    }
+
+    /// Un modulo comun con un alias `os` por sistema.
+    const COMUN: &str = r#"
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
+"#;
+
+    #[test]
+    fn alias_de_modulo() {
+        let comun = format!("{COMUN}pub use os::{{Region, nueva as crear}};\n");
+        let (api, visible) = interfaces(
+            "alias",
+            &[
+                ("src/lib.rs", "pub mod memoria;\n"),
+                ("src/memoria.rs", &comun),
+                ("src/memoria/windows.rs", "pub struct Region { pub base: usize }\nimpl Region { pub fn de_windows(&self) {} }\npub fn nueva() -> Region {}\n"),
+                ("src/memoria/linux.rs", "pub struct Region { pub fd: i32 }\nimpl Region { pub fn de_linux(&self) {} }\npub fn nueva() -> Region {}\n"),
+            ],
+        );
+        estan(
+            &api,
+            &[
+                "memoria::windows: struct Region",
+                "memoria::windows: Region.base: usize",
+                "memoria::windows: fn nueva() -> Region",
+                "Region:: fn de_windows(&self)",
+            ],
+        );
+        no_estan(&api, &["linux", "fd: i32"]);
+        estan(&visible, &["memoria::windows: Region.base: usize", "memoria::linux: Region.fd: i32", "Region:: fn de_linux(&self)"]);
+    }
+
+    #[test]
+    fn globales_y_cadenas_de_reexportaciones() {
+        let (api, visible) = interfaces(
+            "cadenas",
+            &[
+                (
+                    "src/lib.rs",
+                    "#[cfg(windows)]\nmod compose;\n#[cfg(windows)]\nmod windows;\n#[cfg(windows)]\npub use windows::*;\n#[cfg(target_os = \"linux\")]\nmod linux;\n#[cfg(target_os = \"linux\")]\npub use linux::*;\n",
+                ),
+                ("src/compose.rs", "mod hondo;\npub use hondo::Fondo;\npub struct Mezcla;\npub struct SinExportar;\n"),
+                ("src/compose/hondo.rs", "pub struct Fondo;\n"),
+                ("src/windows.rs", "pub use crate::compose::{Fondo, Mezcla};\npub fn abrir() {}\n"),
+                ("src/linux.rs", "pub struct Mezcla { pub fd: i32 }\npub fn abrir(fd: i32) {}\n"),
+            ],
+        );
+        estan(&api, &["compose::hondo: struct Fondo", "compose: struct Mezcla", "windows: fn abrir()"]);
+        no_estan(&api, &["linux:", "fd: i32", "SinExportar"]);
+        estan(&visible, &["compose::hondo: struct Fondo", "linux: fn abrir(fd: i32)", "linux: Mezcla.fd: i32"]);
+    }
+
+    #[test]
+    fn global_a_traves_de_un_alias() {
+        let comun = format!("mod interno;\n{COMUN}pub use os::*;\n");
+        let (api, _) = interfaces(
+            "global-alias",
+            &[
+                // El modulo comun es privado: se llega a `os` a traves de dos `*`.
+                ("src/lib.rs", "mod captura;\npub use captura::*;\n"),
+                ("src/captura.rs", &comun),
+                ("src/captura/windows.rs", "pub use super::interno::Camara;\npub fn camaras() {}\n"),
+                ("src/captura/linux.rs", "pub fn camaras(v4l: i32) {}\n"),
+                ("src/captura/interno.rs", "pub struct Camara;\n"),
+            ],
+        );
+        estan(&api, &["captura::interno: struct Camara", "captura::windows: fn camaras()", "use captura::*"]);
+        no_estan(&api, &["v4l"]);
+    }
+
+    #[test]
+    fn modulos_publicos_dentro_del_modulo_de_un_sistema() {
+        let comun = format!("{COMUN}pub use os::{{audio, pruebas as ensayo}};\n");
+        let (api, _) = interfaces(
+            "path",
+            &[
+                ("src/lib.rs", "pub mod ventana;\npub mod medios;\n"),
+                (
+                    "src/ventana.rs",
+                    "mod tipos;\npub use tipos::*;\n#[cfg(windows)]\nmod windows;\n#[cfg(windows)]\npub use windows::*;\n#[cfg(target_os = \"linux\")]\nmod linux;\n#[cfg(target_os = \"linux\")]\npub use linux::*;\n",
+                ),
+                ("src/ventana/windows.rs", "#[path = \"auth.rs\"]\npub mod auth;\n#[path = \"panel.rs\"]\nmod panel;\npub struct Ventana;\n"),
+                ("src/ventana/auth.rs", "pub struct Pregunta;\n"),
+                ("src/ventana/tipos.rs", "pub mod teclas {\n    pub const ENTRAR: u16 = 13;\n}\n"),
+                ("src/ventana/panel.rs", "pub struct Panel;\n"),
+                ("src/ventana/linux.rs", "pub mod auth {\n    pub struct Falsa;\n}\n"),
+                ("src/medios.rs", &comun),
+                ("src/medios/windows.rs", "#[path = \"audio.rs\"]\npub mod audio;\npub mod pruebas {\n    pub fn probar() {}\n}\n"),
+                ("src/medios/audio.rs", "pub struct Salida;\n"),
+                ("src/medios/linux.rs", "pub mod audio {\n    pub struct Muda;\n}\n"),
+            ],
+        );
+        estan(
+            &api,
+            &[
+                "mod ventana::auth",
+                "mod ventana::teclas",
+                "ventana::teclas: const ENTRAR: u16",
+                "ventana::auth: struct Pregunta",
+                "ventana::windows: struct Ventana",
+                "mod medios::audio",
+                "medios::audio: struct Salida",
+                "mod medios::ensayo",
+                "medios::ensayo: fn probar()",
+            ],
+        );
+        no_estan(&api, &["Panel", "Falsa", "Muda"]);
+    }
+
+    #[test]
+    fn dos_modulos_con_el_mismo_nombre_en_cfg_distintos() {
+        let (api, visible) = interfaces(
+            "mismo-nombre",
+            &[
+                ("src/lib.rs", "#[cfg(windows)]\npub mod aislado;\n#[cfg(target_os = \"linux\")]\n#[path = \"lanzar_linux.rs\"]\npub mod aislado;\n"),
+                ("src/aislado.rs", "pub struct Estado { pub integridad: u32 }\npub fn lanzar() {}\n"),
+                ("src/lanzar_linux.rs", "pub struct Estado { pub semillas: bool }\npub fn lanzar(fd: i32) {}\n"),
+            ],
+        );
+        estan(&api, &["mod aislado", "aislado: Estado.integridad: u32", "aislado: fn lanzar()"]);
+        no_estan(&api, &["semillas", "fd: i32"]);
+        estan(&visible, &["aislado: Estado.integridad: u32", "aislado: Estado.semillas: bool", "aislado: fn lanzar()", "aislado: fn lanzar(fd: i32)"]);
+    }
+
+    #[test]
+    fn el_cfg_tambien_cuenta_dentro_de_un_item() {
+        let (api, visible) = interfaces(
+            "cfg-dentro",
+            &[(
+                "src/lib.rs",
+                r#"
+pub struct Cosa {
+    #[cfg(windows)]
+    pub asa: usize,
+    /// Doc, con comas.
+    #[cfg(target_os = "linux")]
+    pub descriptor: i32,
+    #[cfg(any(test, feature = "x"))]
+    pub quiza: u8,
+}
+pub enum Fallo {
+    #[cfg(not(windows))]
+    Senal(i32),
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    Codigo(u32),
+}
+pub trait Rasgo {
+    #[cfg(unix)]
+    fn de_unix(&self);
+    fn comun(&self);
+}
+impl Cosa {
+    #[cfg(target_family = "unix")]
+    pub fn cerrar(&self) {}
+}
+#[cfg(all(unix, feature = "x"))]
+pub fn solo_unix() {}
+"#,
+            )],
+        );
+        estan(&api, &["Cosa.asa: usize", "Cosa.quiza: u8", "Fallo::Codigo(u32)", "Rasgo: fn comun(&self)"]);
+        no_estan(&api, &["descriptor", "Senal", "de_unix", "cerrar", "solo_unix"]);
+        estan(&visible, &["Cosa.descriptor: i32", "Fallo::Senal(i32)", "Rasgo: fn de_unix(&self)", "Cosa:: fn cerrar(&self)", "fn solo_unix()"]);
+    }
+
+    #[test]
+    fn predicados_de_cfg() {
+        use Sistema::{Linux, Windows};
+        for (p, windows, linux) in [
+            ("windows", Some(true), Some(false)),
+            ("target_os = \"linux\"", Some(false), Some(true)),
+            ("not(windows)", Some(false), Some(true)),
+            ("any(windows, target_os = \"linux\")", Some(true), Some(true)),
+            ("all(windows, feature = \"x\")", None, Some(false)),
+            ("any(test, feature = \"x\")", None, None),
+            ("debug_assertions", None, None),
+        ] {
+            assert_eq!((valor_cfg(p, Windows), valor_cfg(p, Linux)), (windows, linux), "{p}");
+        }
+    }
+
+    #[test]
+    fn los_ciclos_de_use_terminan() {
+        let (api, _) = interfaces(
+            "ciclos",
+            &[
+                ("src/lib.rs", "#[cfg(windows)]\nmod a;\n#[cfg(windows)]\nmod b;\nuse x as y;\nuse y as x;\npub use a::*;\npub use x::Nada;\n"),
+                ("src/a.rs", "pub use crate::b::*;\npub use crate::b::Perdido;\npub struct A;\n"),
+                ("src/b.rs", "pub use crate::a::*;\npub use crate::a::Perdido;\npub struct B;\n"),
+            ],
+        );
+        estan(&api, &["a: struct A", "b: struct B"]);
+    }
+
+    #[test]
+    fn sin_modulo_de_sistema_el_listado_no_cambia() {
+        let (api, _) = interfaces(
+            "sin-sistema",
+            &[
+                ("src/lib.rs", "mod a;\nmod b;\npub use a::*;\npub use a::Lejano;\n"),
+                ("src/a.rs", "pub use crate::b::Lejano;\npub mod hijo {\n    pub struct Hijo;\n}\npub struct Cerca;\n"),
+                ("src/b.rs", "pub struct Lejano;\n"),
+            ],
+        );
+        assert_eq!(api, ["a: struct Cerca", "a: use crate::b::Lejano", "use a::*", "use a::Lejano"]);
     }
 
     #[test]

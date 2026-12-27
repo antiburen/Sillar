@@ -27,7 +27,10 @@ None. `#![forbid(unsafe_code)]`.
   - private data, protocol tags, licenses, crate sheets and files over 2,000 lines.
 - `cargo x api`: regenerates `api/<crate>.txt` (an in-house, tolerant parser: `pub` items reachable from
   the root, fields, variants, trait items, `impl`s of exported types, re-exports and exported
-  macros, in a normalized format so that reformatting does not change the interface).
+  macros, in a normalized format so that reformatting does not change the interface). The listing is the
+  Windows one wherever it is generated: what `cfg` leaves out of Windows is not listed. Module aliases
+  (`use windows as os`) are resolved; chains of `pub use`, nested globs and `pub mod`s carried by a glob are
+  followed when they go through a module split by system (one with a child declared for one system).
 - `cargo x probar humo | afectado | completo | estres | nocturno` (test: smoke | affected | full | stress | nightly):
   - `afectado` reads paths or a diff (arguments or standard input) and tests the touched crates and their
     dependents according to the `Cargo.toml` files; `--mostrar` (show) only lists them.
