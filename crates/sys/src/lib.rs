@@ -1,7 +1,7 @@
 //! Llamadas al sistema operativo: FFI propia tras APIs seguras (uno de los crates con unsafe).
 //!
 //! Lo que un modulo tiene de cada sistema esta en `modulo/windows.rs` y `modulo/linux.rs`. `sandbox`
-//! es distinto todavia: en Linux es `launch_linux.rs`, un sustituto que no lanza ni aisla nada.
+//! es en Linux otro archivo, `sandbox_linux.rs`, sobre `sillar-sys-jail`.
 pub mod alloc;
 pub mod crypto;
 #[cfg(windows)]
@@ -18,10 +18,8 @@ pub mod replace;
 #[cfg(windows)]
 pub mod sandbox;
 #[cfg(target_os = "linux")]
-#[path = "launch_linux.rs"]
+#[path = "sandbox_linux.rs"]
 pub mod sandbox;
-#[cfg(target_os = "linux")]
-mod sandbox_linux;
 pub mod scratch;
 pub mod system;
 pub mod time;

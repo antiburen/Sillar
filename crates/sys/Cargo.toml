@@ -8,10 +8,13 @@ license.workspace = true
 
 [features]
 # Solo para pruebas (nunca en el binario): `tls::set_test_root`.
-pruebas = []
+pruebas = ["sillar-sys-jail/pruebas"]
 
 [dependencies]
 sillar-sys-ffi.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+sillar-sys-jail.workspace = true
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

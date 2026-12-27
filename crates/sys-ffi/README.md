@@ -18,7 +18,8 @@ None (only `std`).
   queries, with `check`, `random_bytes` and `clock` as small helpers.
 
 - Linux (`linux_jail`): the call numbers, structures and constants that `sillar-sys-jail` uses, and what its tests need
-  to fork.
+  to fork. With the feature `pruebas` (tests only), `report_trapped_calls`: a `SIGSYS` handler that writes the number of
+  the trapped call to standard error.
 
 ## Security invariants
 - Every `unsafe` block carries `// SAFETY:`.

@@ -23,7 +23,11 @@ pub struct BorrowedProcess<'a> {
     fd: Option<BorrowedFd<'a>>,
 }
 
-impl BorrowedProcess<'_> {
+impl<'a> BorrowedProcess<'a> {
+    pub(super) fn child(pid: u32, pidfd: BorrowedFd<'a>) -> BorrowedProcess<'a> {
+        BorrowedProcess { pid, fd: Some(pidfd) }
+    }
+
     /// Falla si el proceso ya se recogio y su PID puede ser de otro: se llama despues de leer lo
     /// que se haya leido por PID.
     fn still_there(&self) -> io::Result<()> {
@@ -212,7 +216,8 @@ pub(super) fn set_audio_thread() -> io::Result<bool> {
 }
 
 pub(super) fn lower_current_thread() -> io::Result<()> {
-    set_nice(current_tid(), (normal()? + LOWERED).min(19))
+    // El 0 es este hilo: un proceso aislado no puede nombrarlo por su numero.
+    set_nice(0, (normal()? + LOWERED).min(19))
 }
 
 pub(super) fn cpu_time(process: BorrowedProcess<'_>) -> io::Result<Duration> {

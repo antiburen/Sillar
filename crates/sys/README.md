@@ -12,14 +12,15 @@ system of its own). What Linux
 does not have yet returns an "unsupported" error (in `tls`, connecting and checking a chain fail: there is no system TLS
 there). `replace` is the same code on both. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
 and `crypto/linux.rs` keeps the few calls other crates still make, which fail). `ipc` works on both (on Linux, a
-`socketpair` and sealed `memfd` regions). On Linux there is no system media, power request or window yet: nothing opens
-and the types that would stand for them have no values, except `media::Packet`, which is only bytes and times for our
-own decoders. `sandbox` is not split yet: on Linux it is `launch_linux.rs`, which adds to `sandbox_linux.rs` what the
-callers need to compile and launches nothing (no process passes as isolated).
+`socketpair` and sealed `memfd` regions). `sandbox` on Linux is `sandbox_linux.rs` over `sillar-sys-jail`: `launch` runs
+the same executable again in its own namespaces and the child isolates itself before `main` (an `.init_array` entry that
+does nothing without the mark); there is no GPU process. On Linux there is no system media, power request or window yet:
+nothing opens and the types that would stand for them have no values, except `media::Packet`, which is only bytes and
+times for our own decoders.
 
 ## Allowed dependencies
-`sillar-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries; the C library on Linux), and
-nothing else.
+`sillar-sys-ffi` (Win32 types, `kernel32`, COM and the loading of system libraries; the C library on Linux) and, on
+Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
 
 ## Public interface
 - `window`: windows with a custom frame, events and system dialogs.
@@ -58,8 +59,11 @@ nothing else.
 ## How to test
 `cargo test -p sillar-sys` (sandbox, media and audio on the real system; nothing is audible: audio goes to a
 null sink). Not directly in the smoke level: it is covered by `sillar --test processes`. On Linux,
-`tests/ipc_hostil.rs` runs the channel and the shared memory against a lying or dying peer (this same binary).
+`tests/ipc_hostil.rs` runs the channel and the shared memory against a lying or dying peer (this same binary), and
+`tests/sandbox_linux.rs` (x86-64) launches real children and probes them from inside and outside; where the system
+restricts user namespaces (Ubuntu 23.10 and later) it needs a binary path with an AppArmor profile that allows
+`userns` (see `crates/sys-jail/README.md`).
 
 ## Key files
-`src/sandbox.rs`, `src/launch_linux.rs`, `src/process.rs` and `src/process/`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
+`src/sandbox.rs`, `src/sandbox_linux.rs`, `src/process.rs` and `src/process/`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
 (window declarations; the rest are in `sillar-sys-ffi`).

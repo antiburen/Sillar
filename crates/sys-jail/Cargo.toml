@@ -6,6 +6,10 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# Solo para pruebas (nunca en el binario): la traza de las llamadas que el filtro niega.
+pruebas = ["sillar-sys-ffi/pruebas"]
+
 # En otros sistemas el crate va vacio.
 [target.'cfg(target_os = "linux")'.dependencies]
 sillar-sys-ffi.workspace = true

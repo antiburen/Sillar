@@ -19,6 +19,12 @@ pub use os::BorrowedProcess;
 #[cfg(windows)]
 pub use windows::priority_class;
 
+/// Un hijo propio, por su PID y el `pidfd` que dice si aun es el.
+#[cfg(target_os = "linux")]
+pub(crate) fn of_child(pid: u32, pidfd: std::os::fd::BorrowedFd<'_>) -> BorrowedProcess<'_> {
+    linux::BorrowedProcess::child(pid, pidfd)
+}
+
 /// El proceso actual; no hace falta cerrarlo.
 pub fn current_process() -> BorrowedProcess<'static> {
     os::current_process()

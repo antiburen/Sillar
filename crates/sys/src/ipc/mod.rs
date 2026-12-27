@@ -15,5 +15,7 @@ mod shm;
 pub use channel::{AsyncChannel, Channel, IpcError, Limits, Patience};
 pub use shm::{FrozenMemory, Peer, SharedAccess, SharedHandle, SharedMemory};
 
+#[cfg(target_os = "linux")]
+pub(crate) use channel::ChildPeer;
 #[cfg(windows)]
 pub(crate) use channel::pipe_pair;

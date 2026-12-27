@@ -31,6 +31,7 @@ fn full() -> io::Error {
 }
 
 /// Lo compartido con el otro extremo de un canal, hasta que sale por el. `None`: canal cerrado.
+#[derive(Debug)]
 pub(super) struct Outbox(Mutex<Option<Vec<(u64, OwnedFd)>>>);
 
 impl Outbox {

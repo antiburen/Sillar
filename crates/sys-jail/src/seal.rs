@@ -59,6 +59,8 @@ pub struct Sealed {
 /// La capa que ha fallado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// La entrada antes de `main`.
+    Entry,
     SingleThread,
     Limits,
     Capabilities,
@@ -306,7 +308,12 @@ fn deny_write_execute() -> Result<bool, Error> {
 
 /// Pone el filtro en todos los hilos. Exige `no_new_privs`.
 pub(crate) fn install_filter() -> Result<(), Error> {
-    let program = seccomp::build(ARCH, k::getpid() as u32).ok_or(Error { step: Step::Seccomp, what: "el filtro no cabe", errno: 0 })?;
+    #[allow(unused_mut)]
+    let mut program = seccomp::build(ARCH, k::getpid() as u32).ok_or(Error { step: Step::Seccomp, what: "el filtro no cabe", errno: 0 })?;
+    #[cfg(feature = "pruebas")]
+    if crate::trace::on() {
+        program.trap();
+    }
     let insns = program.instructions();
     let fprog = k::sock_fprog { len: insns.len() as u16, filter: insns.as_ptr().cast() };
     // SAFETY: `fprog` describe `insns`, que tienen la forma de `struct sock_filter` y viven durante

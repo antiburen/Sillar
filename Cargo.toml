@@ -12,6 +12,7 @@ license = "GPL-3.0-only"
 [workspace.dependencies]
 sillar-sys = { path = "crates/sys" }
 sillar-sys-ffi = { path = "crates/sys-ffi" }
+sillar-sys-jail = { path = "crates/sys-jail" }
 sillar-sys-gpu = { path = "crates/sys-gpu" }
 sillar-sys-capture = { path = "crates/sys-capture" }
 sillar-sys-devices = { path = "crates/sys-devices" }

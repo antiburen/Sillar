@@ -768,6 +768,7 @@ name = "sillar-sys"
 version = "0.1.0"
 dependencies = [
  "sillar-sys-ffi",
+ "sillar-sys-jail",
 ]
 
 [[package]]

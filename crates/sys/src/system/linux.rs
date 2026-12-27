@@ -18,7 +18,8 @@ fn unsupported(what: &str) -> io::Error {
 }
 
 pub(super) fn memory_status() -> io::Result<MemoryStatus> {
-    let info = std::fs::read_to_string("/proc/meminfo")?;
+    // Un proceso aislado ya no abre archivos: lo tiene abierto desde antes.
+    let info = sillar_sys_jail::read_meminfo().unwrap_or_else(|| std::fs::read_to_string("/proc/meminfo"))?;
     let field = |key: &str| {
         info.lines()
             .find_map(|l| l.strip_prefix(key)?.split_whitespace().next()?.parse::<u64>().ok())

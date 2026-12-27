@@ -210,6 +210,15 @@ pub(crate) struct Program {
 }
 
 impl Program {
+    /// Solo con `pruebas`: lo que mataria manda `SIGSYS`, para saber que llamada era.
+    #[cfg(all(target_os = "linux", feature = "pruebas"))]
+    pub(crate) fn trap(&mut self) {
+        const TRAP: u32 = 0x0003_0000;
+        for i in self.insns[..self.len].iter_mut().filter(|i| i.code == RET && i.k == KILL) {
+            i.k = TRAP;
+        }
+    }
+
     pub(crate) fn instructions(&self) -> &[Insn] {
         &self.insns[..self.len]
     }

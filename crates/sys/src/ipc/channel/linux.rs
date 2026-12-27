@@ -15,6 +15,7 @@ use sillar_sys_ffi::linux as libc;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -43,7 +44,7 @@ impl Waiter {
 
 /// Quien es este extremo.
 enum End {
-    Browser(Outbox),
+    Browser(Arc<Outbox>),
     Child(Inbox),
 }
 
@@ -54,18 +55,51 @@ pub(super) struct Pipe {
     end: End,
 }
 
+/// Sin canal no queda por donde mandar lo compartido, aunque alguien guarde [`ChildPeer`].
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        if let End::Browser(outbox) = &self.end {
+            outbox.close();
+        }
+    }
+}
+
 /// Dos extremos conectados (`AF_UNIX`, `SOCK_STREAM`, `SOCK_CLOEXEC`): el primero es el del
 /// navegador y el segundo el del hijo.
 pub(super) fn pair() -> io::Result<(Pipe, Pipe)> {
     let (a, b) = UnixStream::pair()?;
-    Ok((Pipe::new(a, End::Browser(Outbox::new())), Pipe::new(b, End::Child(Inbox::new()))))
+    Ok((Pipe::new(a, End::browser()), Pipe::new(b, End::Child(Inbox::new()))))
+}
+
+impl End {
+    fn browser() -> End {
+        End::Browser(Arc::new(Outbox::new()))
+    }
+}
+
+/// El hijo del otro extremo, para quien lo guarda aparte del canal (el proceso lanzado). Tras
+/// cerrarse el canal, compartir con el da error.
+#[derive(Debug)]
+pub(crate) struct ChildPeer(Arc<Outbox>);
+
+impl ChildPeer {
+    pub(crate) fn peer(&self) -> Peer<'_> {
+        Peer(linux::PeerProcess::Child(&self.0))
+    }
 }
 
 impl Channel {
     /// Para lanzar un proceso: el extremo del navegador y el descriptor que hereda el hijo.
     pub fn for_child(limits: Limits) -> io::Result<(Channel, OwnedFd)> {
         let (mine, theirs) = UnixStream::pair()?;
-        Ok((Channel::new(Pipe::new(mine, End::Browser(Outbox::new())), limits)?, theirs.into()))
+        Ok((Channel::new(Pipe::new(mine, End::browser()), limits)?, theirs.into()))
+    }
+
+    /// [`Channel::for_child`], con el hijo aparte.
+    pub(crate) fn for_sandbox(limits: Limits) -> io::Result<(Channel, OwnedFd, ChildPeer)> {
+        let outbox = Arc::new(Outbox::new());
+        let (mine, theirs) = UnixStream::pair()?;
+        Ok((Channel::new(Pipe::new(mine, End::Browser(outbox.clone())), limits)?, theirs.into(), ChildPeer(outbox)))
     }
 
     /// El extremo que un hijo recibio de quien lo lanzo.

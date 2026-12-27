@@ -15,6 +15,8 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as os;
 
+#[cfg(target_os = "linux")]
+pub(crate) use linux::ChildPeer;
 #[cfg(windows)]
 pub(crate) use windows::pipe_pair;
 
