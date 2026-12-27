@@ -27,7 +27,7 @@ pub use types::*;
 pub use wire::{Bytes, DecodeError};
 
 /// Version del protocolo; ambos extremos deben coincidir.
-pub const PROTOCOL_VERSION: u16 = 75;
+pub const PROTOCOL_VERSION: u16 = 76;
 
 /// Memoria de WebAssembly de un renderer que no pide permiso; por encima, se pide al navegador
 /// ([`ToBrowser::WasmMemory`]) en escalones de [`WASM_STEP_BYTES`].
@@ -63,6 +63,8 @@ pub mod limits {
     pub const MAX_FONT_BYTES: u64 = 256 << 20;
     pub const MAX_URL: usize = 2 << 20;
     pub const MAX_TITLE: usize = 4096;
+    /// Informacion orientativa (`title`) de lo que hay bajo el raton, en bytes.
+    pub const MAX_TOOLTIP: usize = 4096;
     /// Campo `integrity` de una peticion que viaja al navegador.
     pub const MAX_INTEGRITY: usize = 4096;
     pub const MAX_HEADERS: usize = 128;

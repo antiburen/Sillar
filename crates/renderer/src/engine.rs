@@ -231,6 +231,10 @@ pub trait EngineHost {
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
     fn zoom_wheel(&mut self, zoom_in: bool);
     fn set_hover_link(&mut self, url: Option<&str>);
+    /// Ver `sillar_engine::host::Host::set_hover_title`.
+    fn set_hover_title(&mut self, title: Option<&str>) {
+        let _ = title;
+    }
     fn navigate(&mut self, req: NavigationRequest);
     /// Si el documento ha pedido navegar desde la llamada anterior.
     fn take_navigated(&mut self) -> bool {

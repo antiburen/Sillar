@@ -229,6 +229,8 @@ pub struct App {
     pub(crate) waiting: DownloadQueue,
     /// La ventana flotante de un video, si la hay.
     pub floating: Option<Box<crate::page_pip::Floating>>,
+    /// La etiqueta flotante que se ve o se espera.
+    pub(crate) tooltips: crate::tooltip::Tooltips,
     /// El numero de la ultima tecla preguntada a una pagina.
     next_ask: u32,
 }
@@ -487,6 +489,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         waiting: DownloadQueue::default(),
         floating: None,
         next_ask: 0,
+        tooltips: Default::default(),
         windows: Vec::new(),
         s,
         test: None,
@@ -577,6 +580,7 @@ impl App {
         self.settle_dialogs();
         self.keyboard_sync();
         self.pip_sync();
+        self.tooltip_sync(el);
         if self.exiting {
             // Lo que llegue ya no se atendera: quien lo envie abrira su propio navegador.
             el.stop_listening();
@@ -585,6 +589,7 @@ impl App {
     }
 
     pub fn window_event(&mut self, el: &EventLoop, w: usize, ev: WindowEvent) {
+        self.tooltip_input(w, &ev);
         if self.hold_for_page(el, w, &ev) {
             return;
         }
@@ -1880,6 +1885,7 @@ impl App {
         }
         let _ = decide.send(Decision::Render);
         if visible {
+            win.page_tips.clear();
             win.close_find();
             win.win.set_title(&win.tabs[t].window_title());
         }
@@ -1911,6 +1917,7 @@ impl App {
             | PageEvent::Cursor { page, .. }
             | PageEvent::ZoomWheel { page, .. }
             | PageEvent::HoverLink { page, .. }
+            | PageEvent::HoverTitle { page, .. }
             | PageEvent::Navigate { page, .. }
             | PageEvent::PopupBlocked { page, .. }
             | PageEvent::Window { page, .. }
@@ -2135,6 +2142,13 @@ impl App {
                 let c = win.layout.content;
                 win.damage(sillar_gfx::Rect::new(c.x, c.bottom() - 30.0, c.w, 30.0));
             }
+            // Solo lo de la pestana a la vista.
+            PageEvent::HoverTitle { text, .. } => {
+                if active {
+                    let id = self.windows[w].tabs[t].id;
+                    self.windows[w].page_tips.set(id, text);
+                }
+            }
             PageEvent::Navigate { nav, .. } => self.page_navigate(el, (w, t), *nav, None),
             PageEvent::Window { .. } | PageEvent::CloseWindow { .. } | PageEvent::FocusWindow { .. } | PageEvent::PlaceWindow { .. } => {
                 self.script_window_event(el, (w, t), e);
@@ -2241,7 +2255,12 @@ impl App {
                     self.windows[w].redraw();
                 }
             }
-            PageEvent::Scrolled { x, y, .. } => self.windows[w].tabs[t].note_scroll(page, (x, y)),
+            PageEvent::Scrolled { x, y, .. } => {
+                if active {
+                    self.tooltip_dismiss(w);
+                }
+                self.windows[w].tabs[t].note_scroll(page, (x, y));
+            }
             PageEvent::Form { state, .. } => self.windows[w].tabs[t].note_forms(page, *state),
             PageEvent::FrameForm { doc, frame, fresh, .. } => self.windows[w].tabs[t].note_frame_form((page, doc), *frame, fresh),
             PageEvent::TabOut { forward, typed, .. } => self.tab_out(el, w, t, forward, typed),

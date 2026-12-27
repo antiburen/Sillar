@@ -9,37 +9,37 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 /// Los topes y lo concedido entre todos los procesos.
-pub(crate) struct Ledger {
+pub struct Ledger {
     each: u64,
     all: u64,
     sum: Mutex<u64>,
 }
 
 /// Lo concedido a un proceso; al soltarlo se devuelve.
-pub(crate) struct Grant {
+pub struct Grant {
     ledger: Arc<Ledger>,
     /// Bytes concedidos (0: solo lo libre). Solo cambia con la suma tomada.
     total: AtomicU64,
 }
 
 impl Ledger {
-    pub(crate) fn new(each: u64, all: u64) -> Arc<Ledger> {
+    pub fn new(each: u64, all: u64) -> Arc<Ledger> {
         Arc::new(Ledger { each, all, sum: Mutex::new(0) })
     }
 
-    pub(crate) fn sum(&self) -> MutexGuard<'_, u64> {
+    fn sum(&self) -> MutexGuard<'_, u64> {
         self.sum.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl Grant {
-    pub(crate) fn new(ledger: Arc<Ledger>) -> Grant {
+    pub fn new(ledger: Arc<Ledger>) -> Grant {
         Grant { ledger, total: AtomicU64::new(0) }
     }
 
     /// Que lo concedido pase a `total` bytes. `apply` pone al proceso lo que pasa de lo libre; si al
     /// subir falla, no se concede.
-    pub(crate) fn set(&self, total: u64, apply: impl FnOnce(u64) -> bool) -> bool {
+    pub fn set(&self, total: u64, apply: impl FnOnce(u64) -> bool) -> bool {
         let new = if total > WASM_FREE_BYTES { total } else { 0 };
         let mut sum = self.ledger.sum();
         let old = self.total.load(Ordering::Relaxed);
@@ -59,14 +59,14 @@ impl Grant {
     }
 
     /// Bytes concedidos por encima de lo libre.
-    pub(crate) fn extra(&self) -> u64 {
+    pub fn extra(&self) -> u64 {
         self.total.load(Ordering::Relaxed).saturating_sub(WASM_FREE_BYTES)
     }
 
     /// En el hilo que lee del renderer, sin esperar a nadie: si lo leido es una peticion de memoria, la
     /// atiende y devuelve la respuesta, si la pide (`Some`); lo demas sigue su camino (`None`). Con un
     /// canal roto, lo concedido queda libre. `base`: el limite del job sin nada concedido.
-    pub(crate) fn serve(&self, read: &Result<Vec<u8>, IpcError>, process: &Weak<SandboxedProcess>, base: usize) -> Option<Option<Vec<u8>>> {
+    pub fn serve(&self, read: &Result<Vec<u8>, IpcError>, process: &Weak<SandboxedProcess>, base: usize) -> Option<Option<Vec<u8>>> {
         let Ok(data) = read else {
             self.set(0, |_| true);
             return None;

@@ -85,6 +85,7 @@ pub use sillar_webapi_codecs::holding as media_buffers_held;
 pub use sillar_webapi_core::limits;
 pub use sillar_webapi_core::window_api::clamp_time;
 pub use sillar_webapi_cssom::HighlightRanges;
+mod advisory;
 mod clipboard;
 mod compat;
 mod drag;

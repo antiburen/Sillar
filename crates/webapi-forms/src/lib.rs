@@ -411,7 +411,7 @@ pub(crate) fn options_index_set(cx: &Cx, rt: &mut Runtime, data: u64, i: u32, v:
     }
 }
 
-fn will_validate(d: &Document, n: NodeId) -> bool {
+pub fn will_validate(d: &Document, n: NodeId) -> bool {
     let name = local(d, n);
     if d.is_form_associated(n) {
         return !(is_disabled(d, n) || has_attr(d, n, "readonly") || d.ancestors(n).any(|a| html_is(d, a, "datalist")));
@@ -597,7 +597,7 @@ pub(crate) fn invalid(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut Va
     seen.groups.get(&root).is_some_and(|g| g.contains(&n))
 }
 
-fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
+pub fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     let v = validity_of(cx, rt, n)?;
     let custom = cx.s.borrow().node_extra.get(&n).map(|x| x.custom_validity.clone()).unwrap_or_default();
     if !custom.is_empty() {

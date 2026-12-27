@@ -189,7 +189,7 @@ testmode, `UaVariant`, `main_entry`); `sillar-host` carries the module exception
 process loads the whole binary; the split guarantees at compile time that its code does not call the broker's.
 
 **Cut of `sillar-host` (done, move only), when it passed its 25 000 lines:** `sillar-host-base` (startup, hang, sending
-to a renderer, inbox), `sillar-gpuhost` (the browser's side of the GPU process, without the WebGL contexts of pages,
+to a renderer, inbox, the WebAssembly memory ledger), `sillar-gpuhost` (the browser's side of the GPU process, without the WebGL contexts of pages,
 which are part of the broker's `Processes`) and `sillar-mediahost` (playback). What playback asked the broker about
 opaque responses moved to `sillar_net::orb::withheld`. Later, at 97 % of the budget: `sillar-headerpolicy` (`embed.rs` and the
 header and list half of `csp.rs`; the redirect checks and workers, which use `sillar-net`, stay). Then `sillar-host-sw`: the

@@ -10,6 +10,8 @@ fn set_selected_from_user(cx: &Cx, rt: &mut Runtime, select: NodeId, picked: &[N
 fn set_selection_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, start: u32, end: u32, backward: bool) -> Res<()>
 fn set_value_from_user(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> Res<()>
 fn toggle_details(cx: &Cx, rt: &mut Runtime, details: NodeId) -> Res<()>
+fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String>
 fn validity_getters<const INTERNALS: bool>(c: Cls) -> Cls
 fn validity_methods<const INTERNALS: bool>(c: Cls) -> Cls
+fn will_validate(d: &Document, n: NodeId) -> bool
 use sillar_webapi_host::host::ControlState

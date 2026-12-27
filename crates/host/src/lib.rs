@@ -10,8 +10,8 @@
 // Modulos de otros crates con sus rutas de siempre (`crate::media`...).
 use sillar_cache::hub as cache;
 use sillar_coord as coord;
-use sillar_host_base::hang;
 pub use sillar_host_base::inbox;
+use sillar_host_base::{hang, wasm_memory};
 use sillar_profile::storage;
 use sillar_strings as strings;
 
@@ -52,6 +52,5 @@ pub mod site_data;
 mod storage_events;
 pub mod timing;
 mod uploads;
-mod wasm_memory;
 mod windows;
 mod zone_rules;

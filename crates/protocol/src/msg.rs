@@ -414,6 +414,9 @@ wire_enum! {
         FaviconChanged = 5 { page: PageId, doc: DocumentId, width: u32, height: u32, rgba: Bytes },
         CursorChanged = 6 { page: PageId, cursor: Cursor },
         HoverLink = 7 { page: PageId, doc: DocumentId, url: Option<String> },
+        /// La informacion orientativa de lo que hay bajo el raton (`title`); `None`: ninguna. Se manda
+        /// cuando cambia el texto o el elemento del que sale; el navegador decide cuando ensenarla.
+        HoverTitle = 88 { page: PageId, doc: DocumentId, text: Option<String> },
         Navigate = 8 {
             page: PageId, doc: DocumentId, url: String, method: String, body: Option<Bytes>,
             content_type: Option<String>, disposition: Disposition, user_gesture: bool, replace: bool,
@@ -1186,6 +1189,7 @@ impl ToBrowser {
                 check(rgba.0.len() == *width as usize * *height as usize * 4, "pixeles del icono")
             }
             HoverLink { url, .. } => url.as_ref().map_or(Ok(()), |u| check_url(u)),
+            HoverTitle { text, .. } => text.as_ref().map_or(Ok(()), |t| max_len(t, limits::MAX_TOOLTIP, "informacion orientativa")),
             UploadChunk { offset, data, .. } => {
                 let end = offset.checked_add(data.0.len() as u64);
                 check(!data.0.is_empty() && data.0.len() <= limits::MAX_DATA_CHUNK && end.is_some_and(|e| e <= limits::MAX_UPLOAD_BODY), "subida")

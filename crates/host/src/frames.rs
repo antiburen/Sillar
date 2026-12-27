@@ -2538,6 +2538,7 @@ impl Processes {
                 let cursor = s.pages.get(&page).and_then(|p| p.tree.cursor).unwrap_or(Cursor::Arrow);
                 out.push(PageEvent::Cursor { page: top, cursor });
                 out.push(PageEvent::HoverLink { page: top, url: None });
+                out.push(PageEvent::HoverTitle { page: top, text: None });
             }
         };
         // Con el puntero bloqueado todo el raton es del documento que lo tiene.

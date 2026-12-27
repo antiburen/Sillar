@@ -629,6 +629,14 @@ pub const FORM_PATTERN: &Text = &Text::new("Utiliza un formato que coincida con 
 pub const FILE_BUTTON: &Text = &Text::new("Seleccionar archivo", "Choose File");
 pub const FILES_BUTTON: &Text = &Text::new("Seleccionar archivos", "Choose Files");
 pub const FILE_NONE: &Text = &Text::new("Ningún archivo seleccionado", "No file chosen");
+
+// Etiquetas de los botones sin texto
+pub const TIP_HOME: &Text = &Text::new("Abrir la página principal", "Open the home page");
+pub const TIP_STOP: &Text = &Text::new("Detener la carga de esta página", "Stop loading this page");
+pub const TIP_MENU: &Text = &Text::new("Menú principal", "Main menu");
+pub const TIP_SITE_INFO: &Text = &Text::new("Ver información del sitio", "View site information");
+pub const TIP_CLOSE_TAB: &Text = &Text::new("Cerrar pestaña", "Close tab");
+pub const TIP_POPUP_BLOCKED: &Text = &Text::new("Ventana emergente bloqueada", "Pop-up blocked");
 pub const SUBMIT_BUTTON: &Text = &Text::new("Enviar", "Submit");
 pub const RESET_BUTTON: &Text = &Text::new("Restablecer", "Reset");
 pub const DETAILS_SUMMARY: &Text = &Text::new("Detalles", "Details");
@@ -988,6 +996,12 @@ pub const ALL: &[(&str, &Text)] = &[
     ("FILE_BUTTON", FILE_BUTTON),
     ("FILES_BUTTON", FILES_BUTTON),
     ("FILE_NONE", FILE_NONE),
+    ("TIP_HOME", TIP_HOME),
+    ("TIP_STOP", TIP_STOP),
+    ("TIP_MENU", TIP_MENU),
+    ("TIP_SITE_INFO", TIP_SITE_INFO),
+    ("TIP_CLOSE_TAB", TIP_CLOSE_TAB),
+    ("TIP_POPUP_BLOCKED", TIP_POPUP_BLOCKED),
     ("SUBMIT_BUTTON", SUBMIT_BUTTON),
     ("RESET_BUTTON", RESET_BUTTON),
     ("DETAILS_SUMMARY", DETAILS_SUMMARY),

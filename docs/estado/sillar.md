@@ -83,6 +83,22 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   `beforeunload`, y con el proceso de GPU.
   Heap de 384 MB por página. Los errores sin capturar llegan a la consola con su traza, como en Chrome.
 
+Etiquetas flotantes (`title`):
+- La del elemento bajo el ratón o su antepasado HTML más cercano que lo tenga (cruzando sombras, como Chrome), con sus
+  saltos de línea y tabuladores; `title=""` corta la herencia; el `title` de `link` y `style` (nombre de hoja de
+  estilos) no cuenta; en SVG, el `<title>` hijo (y `xlink:title` en `<a>`). En marcos, también de otro sitio, la del
+  documento de dentro. Sin ningún `title`, un `<input>` enseña como en Chrome los nombres de los archivos elegidos o su
+  mensaje de validación (no en un formulario `novalidate`).
+- Sale tras 500 ms de reposo, bajo el cursor y sin salir del área de la página ni del monitor; no sigue al ratón. La
+  quitan moverse fuera, un clic, una tecla, la rueda, un desplazamiento, cambiar de pestaña, perder el foco, un menú o
+  diálogo, arrastrar, el puntero bloqueado y navegar; un script que cambia o quita el `title` la actualiza. Hasta 1024
+  caracteres, 600 puntos de ancho y 24 líneas.
+- Los botones de la interfaz usan la misma (en las pestañas, el título entero; en los marcadores, título y dirección).
+- Falta: los botones de minimizar, maximizar y cerrar, el indicador de captura, el de ubicación y los controles propios
+  de vídeo y audio no tienen etiqueta; con el teclado o con el dedo no se enseña (la norma lo pide); un cambio de
+  disposición que mueva otro elemento bajo un ratón quieto, sin cambios en el documento, no la cambia; la dirección del
+  texto la decide el propio texto, no la del elemento; no hay árbol de accesibilidad en la interfaz.
+
 Atajos, como en Chrome:
 - Los que abren, cierran, reabren o cambian de pestaña y ventana son del navegador. El resto (buscar, imprimir, la
   barra, recargar, zoom, F11...) lo ve antes la página y, si anula el `keydown`, el navegador no hace nada; en pantalla

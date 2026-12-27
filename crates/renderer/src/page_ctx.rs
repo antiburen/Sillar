@@ -94,7 +94,7 @@ impl PageCtx {
         let (ty, bytes, files) = match blob {
             Some((ty, (bytes, files))) => {
                 let ty = if ty.len() > 256 || ty.chars().any(char::is_control) { String::new() } else { ty };
-                (Some(ty), Some(bytes), crate::renderer::page::spans(&files))
+                (Some(ty), Some(bytes), crate::translate::spans(&files))
             }
             None => (None, None, Vec::new()),
         };
@@ -266,6 +266,9 @@ impl EngineHost for PageCtx {
     }
     fn set_hover_link(&mut self, url: Option<&str>) {
         self.out.push(ToBrowser::HoverLink { page: self.id, doc: self.doc, url: url.map(str::to_string) });
+    }
+    fn set_hover_title(&mut self, text: Option<&str>) {
+        self.out.push(ToBrowser::HoverTitle { page: self.id, doc: self.doc, text: text.map(str::to_string) });
     }
     fn take_navigated(&mut self) -> bool {
         std::mem::take(&mut self.navigated)

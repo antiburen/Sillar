@@ -609,6 +609,10 @@ pub trait Host {
     /// Ctrl+rueda que la pagina no ha cancelado: el navegador da un paso de zoom.
     fn wheel_zoom(&mut self, zoom_in: bool);
     fn set_hover_link(&mut self, url: Option<&str>);
+    /// La informacion orientativa (`title`) de lo que hay bajo el raton; `None`: ninguna.
+    fn set_hover_title(&mut self, title: Option<&str>) {
+        let _ = title;
+    }
     fn navigate(&mut self, req: NavigationRequest);
     fn context_menu(&mut self, menu: ContextMenu);
     fn load_state(&mut self, state: LoadState, progress: f32);

@@ -83,6 +83,9 @@
 //! espera, la prueba falla (un `salir` final no cuenta). `esperar_cierre [s]` declara que lo que
 //! sigue es que el programa se cierre solo.
 //! `pantalla <archivo>` anota si una pagina ocupa la ventana, su origen y si se ve el aviso.
+//! Etiquetas flotantes: `esperar_etiqueta [texto]` espera a que haya una (que lo contenga) y
+//! `esperar_sin_etiqueta` a que no; `etiqueta <archivo>` anota la que se ve (su sitio y el area que
+//! puede ocupar, respecto a la ventana) y `capturar` la incluye.
 //! Ventana flotante de un video: `flotante <archivo>` la describe, `flotante_clic
 //! cerrar|volver|play` pulsa un boton suyo, `flotante_tamano <ancho> <alto>` la redimensiona y
 //! `flotante_capturar <archivo.png>` la captura; `esperar_flotante_cuadros <n>` espera a que
@@ -179,6 +182,8 @@ pub struct Runner {
     /// lo presente: archivo, ventana, si ya se repinto con lo de la pagina y plazo (solo un tope
     /// contra cuelgues).
     wait_capture: Option<(PathBuf, usize, bool, Instant)>,
+    /// `esperar_etiqueta` (el texto que tiene que contener) o `esperar_sin_etiqueta` (`None`), y plazo.
+    wait_tooltip: Option<(Option<String>, Instant)>,
     /// `flotante_capturar`: archivo y plazo.
     wait_floating: Option<(PathBuf, Instant)>,
     /// `esperar_flotante_cuadros`: fotogramas que tiene que llegar a tener y plazo.
@@ -288,6 +293,7 @@ impl Runner {
             wait_incognito_off: None,
             wait_color: None,
             wait_capture: None,
+            wait_tooltip: None,
             wait_floating: None,
             wait_floating_frames: None,
             wait_floating_gone: None,
@@ -516,13 +522,33 @@ impl Runner {
                     return false;
                 }
             }
-            if open && let Err(e) = capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), path) {
+            if open
+                && let Err(e) = capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), path, |i| app.tooltip_compose(w, i.width, i.height, &mut i.pixels))
+            {
                 log(&self.base, &format!("captura {}: {e}", path.display()));
             }
             self.wait_capture = None;
             if open && expired && !(page_drawn(app, w) && presented(app, w)) && self.gave_up("la pagina no llego a pintarse y presentarse") {
                 return true;
             }
+        }
+        if let Some((text, limit)) = &self.wait_tooltip {
+            app.tooltip_sync(el);
+            let met = match text {
+                Some(t) => app.tooltip_shown().is_some_and(|s| s.contains(t.as_str())),
+                None => app.tooltip_shown().is_none(),
+            };
+            if !met {
+                if now < *limit {
+                    return false;
+                }
+                let state = format!("etiqueta {text:?}: {}", app.tooltip_report(self.window.min(app.windows.len().saturating_sub(1))));
+                self.wait_tooltip = None;
+                if self.gave_up(&state) {
+                    return true;
+                }
+            }
+            self.wait_tooltip = None;
         }
         if let Some((n, limit)) = self.wait_floating_frames {
             if app.floating.as_ref().is_none_or(|f| f.frames < n) {
@@ -565,7 +591,7 @@ impl Runner {
                 if !f.presented() && now < *limit {
                     return false;
                 }
-                if let Err(e) = capture(&f.win, f.gpu(), path) {
+                if let Err(e) = capture(&f.win, f.gpu(), path, |_| {}) {
                     log(&self.base, &format!("captura {}: {e}", path.display()));
                 }
             }
@@ -1524,7 +1550,19 @@ impl Runner {
                         None => log(&self.base, &format!("orden desconocida: {rest}")),
                     }
                 }
+                "etiqueta" => {
+                    app.tooltip_sync(el);
+                    let path = self.path(rest);
+                    let line = app.tooltip_report(w) + "\n";
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
+                "esperar_etiqueta" | "esperar_sin_etiqueta" => {
+                    let text = (cmd == "esperar_etiqueta").then(|| rest.trim().to_string());
+                    self.wait_tooltip = Some((text, now + Duration::from_secs(60)));
+                    return false;
+                }
                 "capturar" => {
+                    app.tooltip_sync(el);
                     let path = self.path(rest);
                     // Pinta lo pendiente antes de capturar.
                     app.windows[w].redraw();
@@ -1538,14 +1576,16 @@ impl Runner {
                         self.wait_capture = Some((path, w, drawn, now + Duration::from_secs(60)));
                         return false;
                     }
-                    if let Err(e) = capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), &path) {
+                    if let Err(e) =
+                        capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), &path, |i| app.tooltip_compose(w, i.width, i.height, &mut i.pixels))
+                    {
                         log(&self.base, &format!("captura {}: {e}", path.display()));
                     }
                 }
                 "capturar_ventana" => {
                     // Lo que compone Windows, sin repintar antes.
                     let path = self.path(rest);
-                    if let Err(e) = capture(&app.windows[w].win, None, &path) {
+                    if let Err(e) = capture(&app.windows[w].win, None, &path, |_| {}) {
                         log(&self.base, &format!("captura {}: {e}", path.display()));
                     }
                 }
@@ -1768,7 +1808,7 @@ impl Runner {
                 "capturar_tal_cual" => {
                     // Lo que hay en la ventana, sin repintar antes.
                     let path = self.path(rest);
-                    if let Err(e) = capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), &path) {
+                    if let Err(e) = capture(&app.windows[w].win, app.windows[w].gpu.as_ref(), &path, |_| {}) {
                         log(&self.base, &format!("captura {}: {e}", path.display()));
                     }
                 }
@@ -2265,8 +2305,9 @@ fn pixels_of(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>, rgb: [u8
     shown(win, gpu).map_or(0, |img| img.pixels.iter().filter(|p| near(p)).count())
 }
 
-fn capture(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>, path: &Path) -> Result<(), String> {
-    let img = shown(win, gpu).map_err(|e| e.to_string())?;
+fn capture(win: &sillar_sys::window::Window, gpu: Option<&GpuWindow>, path: &Path, over: impl FnOnce(&mut Image)) -> Result<(), String> {
+    let mut img = shown(win, gpu).map_err(|e| e.to_string())?;
+    over(&mut img);
     let mut rgba = Vec::with_capacity(img.pixels.len() * 4);
     for p in &img.pixels {
         let [b, g, r, _] = p.to_le_bytes();

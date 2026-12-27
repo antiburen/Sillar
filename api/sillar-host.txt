@@ -563,6 +563,7 @@ page_events: PageEvent::HistoryGo { page: PageId, by: PageId, delta: i32 }
 page_events: PageEvent::HistoryTraverse { page: PageId, key: String }
 page_events: PageEvent::HistoryTraverseCanceled { page: PageId, key: String }
 page_events: PageEvent::HoverLink { page: PageId, url: Option<Url> }
+page_events: PageEvent::HoverTitle { page: PageId, text: Option<String> }
 page_events: PageEvent::KeyAnswer { page: PageId, ask: u32, prevented: bool }
 page_events: PageEvent::LoadState { page: PageId, state: LoadState, progress: f32 }
 page_events: PageEvent::LocationInUse { page: PageId, on: bool }
@@ -612,6 +613,7 @@ page_events: Traversal.cancelable: bool
 page_events: Traversal.user: bool
 page_events: enum GoneReason
 page_events: enum PageEvent
+page_events: fn shown_tooltip(text: &str) -> Option<String>
 page_events: struct PageNavigation
 page_events: struct ProcessInfo
 page_events: struct Traversal

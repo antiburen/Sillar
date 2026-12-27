@@ -61,6 +61,8 @@ pub struct Fake {
     pub favicon_pixels: Vec<u8>,
     pub cursors: Vec<Cursor>,
     pub links: Vec<Option<String>>,
+    /// Las etiquetas flotantes que la pagina ha dicho.
+    pub tips: Vec<Option<String>>,
     pub navigations: Vec<NavigationRequest>,
     pub menus: Vec<ContextMenu>,
     pub window_ops: Vec<WindowOp>,
@@ -257,6 +259,10 @@ impl Host for Fake {
     fn set_cursor(&mut self, cursor: Cursor) {
         self.cursors.push(cursor);
     }
+    fn set_hover_title(&mut self, title: Option<&str>) {
+        self.tips.push(title.map(str::to_string));
+    }
+
     fn set_hover_link(&mut self, url: Option<&str>) {
         self.links.push(url.map(str::to_string));
     }

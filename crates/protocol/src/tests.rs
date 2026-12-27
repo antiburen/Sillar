@@ -413,6 +413,8 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::FaviconChanged { page: 1, doc: 2, width: 2, height: 1, rgba: Bytes(vec![0; 8]) },
         ToBrowser::CursorChanged { page: 1, cursor: Cursor::Hand },
         ToBrowser::HoverLink { page: 1, doc: 2, url: Some("https://a.example/".into()) },
+        ToBrowser::HoverTitle { page: 1, doc: 2, text: Some("Una\nnota".into()) },
+        ToBrowser::HoverTitle { page: 1, doc: 2, text: None },
         ToBrowser::Navigate {
             page: 1,
             doc: 2,
@@ -1196,4 +1198,12 @@ fn frame_places_out_of_range_are_refused() {
             assert!(ToBrowser::decode(&up.encode()).is_err(), "{place:?}");
         }
     }
+}
+
+/// El texto bajo el raton viene de una pagina: con tope.
+#[test]
+fn a_tooltip_longer_than_its_limit_is_refused() {
+    let m = |n: usize| ToBrowser::HoverTitle { page: 1, doc: 1, text: Some("a".repeat(n)) }.encode();
+    assert!(ToBrowser::decode(&m(limits::MAX_TOOLTIP)).is_ok());
+    assert!(ToBrowser::decode(&m(limits::MAX_TOOLTIP + 1)).is_err());
 }

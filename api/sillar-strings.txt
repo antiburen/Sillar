@@ -356,6 +356,12 @@ const THEME_LIGHT: &Text
 const THEME_SYSTEM: &Text
 const THIRD_PARTY_COOKIES: &Text
 const THIS_PAGE_SAYS: &Text
+const TIP_CLOSE_TAB: &Text
+const TIP_HOME: &Text
+const TIP_MENU: &Text
+const TIP_POPUP_BLOCKED: &Text
+const TIP_SITE_INFO: &Text
+const TIP_STOP: &Text
 const TODAY: &Text
 const TP_ALLOWED_TEXT: &Text
 const TP_ALLOWED_TITLE: &Text

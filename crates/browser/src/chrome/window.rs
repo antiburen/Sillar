@@ -308,6 +308,8 @@ pub struct BrowserWindow {
     pub(crate) test_screen: Option<(i32, i32)>,
     pub(crate) test_restore: Option<sillar_sys::window::Rect>,
     pub page_lock: Option<PageLock>,
+    /// Lo que dice la pagina de lo que hay bajo el raton (ver `tooltip`).
+    pub(crate) page_tips: crate::tooltip::PageTips,
     pub lock_memory: crate::page_pointer::LockMemory,
     /// La pulsacion de Escape que la termino: su soltado tampoco llega a la pagina.
     pub(crate) swallow_escape: bool,
@@ -392,6 +394,7 @@ impl BrowserWindow {
             test_screen: None,
             test_restore: None,
             page_lock: None,
+            page_tips: Default::default(),
             lock_memory: Default::default(),
             swallow_escape: false,
         }

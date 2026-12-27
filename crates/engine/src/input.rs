@@ -36,6 +36,7 @@ pub(crate) use dnd::Dnd;
 pub(crate) mod frame;
 mod framefocus;
 mod ime;
+pub(crate) mod tooltip;
 
 /// Desplazamiento de una muesca de rueda o de una flecha, en px CSS.
 const WHEEL_STEP: f32 = 100.0;
@@ -106,6 +107,9 @@ pub(crate) struct InputState {
     pub no_mouse: bool,
     cursor: Cursor,
     link: Option<String>,
+    /// La informacion orientativa dicha al anfitrion, y lo ultimo calculado en este documento.
+    tip: tooltip::Tip,
+    seen: tooltip::Seen,
     /// Ultimo estado de edicion comunicado al anfitrion.
     pub text_input: Option<Option<IRect>>,
     /// Campo de autorrelleno anunciado al anfitrion.
@@ -435,6 +439,7 @@ impl Doc {
         }
         self.media_hover(hit.map(|h| h.element));
         if self.popup_hover(x, y) {
+            self.hover_tip(host, None);
             return self.set_cursor(host, Cursor::Arrow, None);
         }
         let doc = self.dom.doc();
@@ -450,7 +455,10 @@ impl Doc {
             }
         }
         let doc = self.dom.doc();
-        let Some(h) = hit else { return self.set_cursor(host, Cursor::Arrow, None) };
+        let Some(h) = hit else {
+            self.hover_tip(host, None);
+            return self.set_cursor(host, Cursor::Arrow, None);
+        };
         let link = self.link_of(h.element).map(|l| l.1);
         let st = self.view.styles.style(h.element);
         let own = st.as_ref().and_then(|s| cursor_of(s.inherited.cursor.kind));
@@ -469,6 +477,8 @@ impl Doc {
             })
         };
         self.set_cursor(host, cursor, link.filter(|_| !h.scrollbar).map(Url::into_string));
+        // Lo ultimo: el mensaje de un control se pide a la ventana de scripts.
+        self.hover_tip(host, (!h.scrollbar && !held).then_some(h.element));
     }
 
     fn set_cursor(&mut self, host: &mut dyn Host, c: Cursor, link: Option<String>) {
@@ -535,6 +545,7 @@ impl Doc {
             InputEvent::MouseMotion { .. } => {}
             InputEvent::MouseLeave => {
                 self.input.mouse = None;
+                self.hover_tip(host, None);
                 if matches!(self.input.drag, Drag::None) && self.input.held.is_none() {
                     self.leave_frame(None);
                     self.hover_events(self.input.captured, 0.0, 0.0, true);

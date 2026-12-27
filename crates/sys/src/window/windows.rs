@@ -104,6 +104,7 @@ const MESSAGE_MARK: usize = 0x5253_4D31;
 /// Bytes maximos de un mensaje entre procesos.
 pub const MAX_LOOP_MESSAGE: usize = 64 * 1024;
 
+const HTTRANSPARENT: isize = -1;
 const HTCLIENT: isize = 1;
 const HTCAPTION: isize = 2;
 const HTMINBUTTON: isize = 8;
@@ -932,6 +933,8 @@ struct WinState {
     ime_area: Cell<Option<Rect>>,
     redraw_requested: Cell<bool>,
     last_state: Cell<Option<SizeState>>,
+    /// Lo que cae en ella es de la que tiene debajo (una etiqueta flotante).
+    click_through: Cell<bool>,
     /// Forma que mantiene una ventana flotante al cambiar de tamano.
     aspect: Cell<Option<(u32, u32)>>,
     /// El panel multimedia de Windows de esta ventana.
@@ -1343,6 +1346,7 @@ fn handle(st: &WinState, u: &'static User32, hwnd: HWND, msg: u32, wp: usize, lp
             // lParam = -1 evita que DefWindowProc repinte el marco no cliente.
             Some(def(u, hwnd, msg, wp, -1))
         }
+        WM_NCHITTEST if st.click_through.get() => Some(HTTRANSPARENT),
         WM_ACTIVATE => None,
         WM_MOUSEACTIVATE if !main => Some(MA_NOACTIVATE),
         WM_ERASEBKGND => Some(1),
@@ -1737,6 +1741,14 @@ impl Window {
             owner.st.hwnd(),
         )?;
         win.st.apply_frame();
+        Ok(win)
+    }
+
+    /// Un popup ([`new_popup`](Self::new_popup)) que no recibe el raton: lo que se hace sobre el
+    /// llega a la ventana de debajo (`HTTRANSPARENT`).
+    pub fn new_tooltip(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window> {
+        let win = Window::new_popup(el, owner, rect, background)?;
+        win.st.click_through.set(true);
         Ok(win)
     }
 
@@ -2203,6 +2215,7 @@ fn new_state(el: &EventLoop, kind: Kind, frame: FrameOptions, min_size: (u32, u3
         ime_area: Cell::new(None),
         redraw_requested: Cell::new(false),
         last_state: Cell::new(None),
+        click_through: Cell::new(false),
         aspect: Cell::new(None),
         media: Default::default(),
     })
@@ -2305,6 +2318,21 @@ mod tests {
         // SAFETY: ventana valida, estructura rellena.
         unsafe { (win.u().SetWindowPlacement)(win.hwnd(), &wp) };
         assert_eq!(win.normal_placement(), (normal, true));
+    }
+
+    /// Una etiqueta flotante no recibe el raton ni el foco.
+    #[test]
+    fn a_tooltip_window_lets_the_mouse_through_and_never_activates() {
+        let el = EventLoop::new().unwrap();
+        let attrs = WindowAttributes { title: "prueba".into(), size: (200, 120), visible: false, activate: false, ..Default::default() };
+        let owner = Window::new(&el, &attrs).unwrap();
+        let at = Rect::new(10, 10, 40, 20);
+        let ask = |w: &Window, msg| handle(&w.st, w.u(), w.hwnd(), msg, 0, 0);
+        let popup = Window::new_popup(&el, &owner, at, 0).unwrap();
+        let tooltip = Window::new_tooltip(&el, &owner, at, 0).unwrap();
+        assert_eq!(ask(&tooltip, WM_NCHITTEST), Some(HTTRANSPARENT));
+        assert_eq!(ask(&popup, WM_NCHITTEST), None);
+        assert_eq!(ask(&tooltip, WM_MOUSEACTIVATE), Some(MA_NOACTIVATE));
     }
 
     /// La lista no se corta si desaparece la ventana por la que iba: las que quedan salen todas, una

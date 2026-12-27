@@ -1224,6 +1224,10 @@ impl Page {
             let now = d.now();
             (d.view.env.background, d.view.env.unseen) = (background, unseen);
             d.view.set_visible(visible, now);
+            // Al volver a verse, lo que haya bajo el raton se dice de nuevo.
+            if background {
+                d.forget_tip();
+            }
             // Como Chrome, se frena al de otro origen que la pestana.
             let throttled = unseen && d.view.env.foreign_to_top;
             d.js(move |w| {
@@ -1628,6 +1632,7 @@ impl Page {
         }
         self.deliver(host);
         let Some(d) = &mut self.doc else { return };
+        d.refresh_tip(host);
         d.judge_shadow_styles(host);
         d.tell_wanted(host);
         if !self.env.visible {

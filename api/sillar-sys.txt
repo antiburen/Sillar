@@ -223,6 +223,7 @@ Window:: fn monitor_work_area(&self) -> Rect
 Window:: fn new(el: &EventLoop, attrs: &WindowAttributes) -> io::Result<Window>
 Window:: fn new_floating(el: &EventLoop, title: &str, rect: Rect, min_size: (u32, u32), topmost: bool) -> io::Result<Window>
 Window:: fn new_popup(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window>
+Window:: fn new_tooltip(el: &EventLoop, owner: &Window, rect: Rect, background: u32) -> io::Result<Window>
 Window:: fn normal_placement(&self) -> (Rect, bool)
 Window:: fn outer_rect(&self) -> Rect
 Window:: fn present(&self, frame: &Frame<'_>, damage: &[Rect]) -> io::Result<()>

@@ -90,6 +90,11 @@ pub enum PageEvent {
         page: PageId,
         url: Option<Url>,
     },
+    /// Informacion orientativa de lo que hay bajo el raton, ya limpia (ver [`shown_tooltip`]).
+    HoverTitle {
+        page: PageId,
+        text: Option<String>,
+    },
     Navigate {
         page: PageId,
         nav: Box<PageNavigation>,
@@ -434,4 +439,35 @@ pub struct ProcessInfo {
     pub pages: usize,
     pub private_bytes: u64,
     pub working_set: u64,
+}
+
+/// El `title` de una pagina, para ensenarlo en la interfaz: sin caracteres de control (salvo el
+/// salto de linea y el tabulador, que la norma pide pintar) ni de cambio de direccion, con tope
+/// y sin espacios a los lados. `None`: no queda nada que ensenar.
+pub fn shown_tooltip(text: &str) -> Option<String> {
+    const MAX_CHARS: usize = 1024;
+    let kept: String = text
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\t' => Some(c),
+            '\u{2028}' | '\u{2029}' => Some(' '),
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .take(MAX_CHARS)
+        .collect();
+    Some(kept.trim()).filter(|t| !t.is_empty()).map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_tooltip;
+
+    #[test]
+    fn a_tooltip_loses_control_and_direction_characters_and_is_capped() {
+        assert_eq!(shown_tooltip(" a\u{0}b\u{202e}c\u{2066}\u{7}\nd\te\u{2028}f ").as_deref(), Some("abc\nd\te f"));
+        assert_eq!(shown_tooltip(" \u{202e}\n "), None);
+        assert_eq!(shown_tooltip(&"x".repeat(5000)).map(|t| t.len()), Some(1024));
+    }
 }

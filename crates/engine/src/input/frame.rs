@@ -33,7 +33,7 @@ pub(crate) struct Level {
 
 impl InputState {
     /// Toma de `from` lo que es del usuario y no de un documento: teclas, boton, movimiento y lo
-    /// que se le dijo al anfitrion del cursor y del enlace.
+    /// que se le dijo al anfitrion del cursor, del enlace y de la informacion orientativa.
     fn take_over(&mut self, from: &mut InputState) {
         (self.mods, self.left, self.aux, self.vk, self.movement, self.at) = (from.mods, from.left, from.aux, from.vk, from.movement, from.at);
         (self.detail, self.down) = (from.detail, from.down);
@@ -42,6 +42,7 @@ impl InputState {
         std::mem::swap(&mut self.tab_out, &mut from.tab_out);
         std::mem::swap(&mut self.cursor, &mut from.cursor);
         std::mem::swap(&mut self.link, &mut from.link);
+        std::mem::swap(&mut self.tip, &mut from.tip);
     }
 }
 
@@ -176,6 +177,11 @@ impl Doc {
     pub(crate) fn frame_steps(&self, wanted: impl Fn(&View) -> bool) -> Vec<FrameStep> {
         let wanted = self.view.frames.iter().filter(|f| wanted(&f.1.1));
         wanted.map(|(n, f)| FrameStep { element: *n, document: f.0 }).collect()
+    }
+
+    /// El marco en blanco cuyo documento se esta atendiendo.
+    pub(crate) fn frame_in(&self) -> Option<NodeId> {
+        self.levels.last().map(|l| l.step.element)
     }
 
     /// Los marcos por los que se ha bajado.

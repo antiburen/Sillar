@@ -128,6 +128,10 @@ impl Window {
         Err(missing())
     }
 
+    pub fn new_tooltip(_el: &EventLoop, _owner: &Window, _rect: Rect, _background: u32) -> io::Result<Window> {
+        Err(missing())
+    }
+
     pub fn new_floating(_el: &EventLoop, _title: &str, _rect: Rect, _min_size: (u32, u32), _topmost: bool) -> io::Result<Window> {
         Err(missing())
     }

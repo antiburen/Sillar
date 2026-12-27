@@ -1,4 +1,8 @@
 # Interfaz publica de sillar-host-base (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Grant:: fn extra(&self) -> u64
+Grant:: fn new(ledger: Arc<Ledger>) -> Grant
+Grant:: fn serve(&self, read: &Result<Vec<u8>, IpcError>, process: &Weak<SandboxedProcess>, base: usize) -> Option<Option<Vec<u8>>>
+Grant:: fn set(&self, total: u64, apply: impl FnOnce(u64) -> bool) -> bool
 Inbox:: fn drain(&self, max: usize) -> Vec<T>
 Inbox:: fn is_empty(&self) -> bool
 Inbox:: fn len(&self) -> usize
@@ -6,6 +10,7 @@ Inbox:: fn new(waker: Waker) -> Arc<Inbox<T>>
 Inbox:: fn push(&self, m: T)
 Inbox:: fn wait(&self, timeout: Duration)
 Inbox:: fn wake(&self)
+Ledger:: fn new(each: u64, all: u64) -> Arc<Ledger>
 Silence:: fn hung(&self, limit: Duration) -> bool
 Silence:: fn look(&mut self, now: Instant, cpu: Option<Duration>)
 Silence:: fn lost(&self, limit: Duration, cap: Duration) -> bool
@@ -25,6 +30,9 @@ hang: enum Verdict
 hang: fn cpu(process: &SandboxedProcess) -> Option<Duration>
 hang: struct Silence
 hang: struct Unacked
+impl Drop for Grant
+impl Grant
+impl Ledger
 impl Silence
 impl Unacked
 impl<T> Inbox<T>
@@ -34,6 +42,7 @@ mod hang
 mod inbox
 mod send
 mod startup
+mod wasm_memory
 send: fn checked(m: &ToRenderer) -> bool
 send: fn is_control(m: &ToRenderer) -> bool
 send: fn post(chan: &AsyncChannel, m: &ToRenderer) -> Result<(), IpcError>
@@ -45,3 +54,5 @@ startup: const PROGRESS: Duration
 startup: fn wait<T>(rx: &Receiver<T>, child: &dyn Child, want: usize, limits: Limits, wanted: &dyn Fn() -> bool) -> (Vec<T>, String)
 startup: struct Limits
 startup: trait Child
+wasm_memory: struct Grant
+wasm_memory: struct Ledger

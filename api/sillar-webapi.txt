@@ -32,6 +32,7 @@ Window:: fn cookies_changed(&mut self) -> bool
 Window:: fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent)
 Window:: fn credentials_event(&mut self, ev: crate::credentials::CredentialsEvent)
 Window:: fn csp_policies(&self) -> Vec<crate::CspPolicy>
+Window:: fn default_tooltip(&mut self, n: NodeId) -> String
 Window:: fn deferred_ran(&self) -> Vec<String>
 Window:: fn deliver_for_tests(&mut self, message: HeldMessage, claim_isolated: Option<bool>) -> Result<(), String>
 Window:: fn device_event(&mut self, ev: crate::devices::DeviceEvent)

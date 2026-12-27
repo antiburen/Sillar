@@ -68,6 +68,7 @@ mod site_data;
 mod site_ui;
 pub mod strings;
 pub mod testmode;
+mod tooltip;
 pub mod ui;
 mod unread;
 

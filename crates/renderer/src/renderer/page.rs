@@ -25,7 +25,7 @@
 use super::engine::{EngineHost, EngineInit, Environment, FetchRequest, NavigationRequest, PageEngine, ScriptContext};
 use crate::area;
 use crate::jar::{self, Jar, is_partitioned};
-use crate::translate::{incoming_ref, input, media_update, mse_codec, window_ref};
+use crate::translate::{fetch_request, incoming_ref, input, media_update, mse_codec, referrer, spans, window_ref};
 use sillar_crypto::Hash;
 use sillar_engine::Page;
 use sillar_engine::host as e;
@@ -681,73 +681,6 @@ fn rect(r: IRect) -> p::Rect {
     p::Rect::new(r.x, r.y, r.w, r.h)
 }
 
-/// Los rangos de archivo de un cuerpo, en los terminos del protocolo.
-pub(crate) fn spans(files: &[e::FileSpan]) -> Vec<p::FileSpan> {
-    files.iter().map(|f| p::FileSpan { at: f.at, file: f.file, offset: f.offset, len: f.len }).collect()
-}
-
-/// Peticion del motor en los terminos del protocolo.
-fn fetch_request(r: e::FetchRequest) -> FetchRequest {
-    let mut req = FetchRequest::get(
-        &r.url,
-        match r.destination {
-            e::Destination::Style => p::Destination::Style,
-            e::Destination::Image => p::Destination::Image,
-            e::Destination::Font => p::Destination::Font,
-            e::Destination::Script => p::Destination::Script,
-            e::Destination::AudioWorklet => p::Destination::AudioWorklet,
-            e::Destination::Worker => p::Destination::Worker,
-            e::Destination::Empty => p::Destination::Empty,
-            e::Destination::Media => p::Destination::Media,
-        },
-    );
-    req.method = r.method;
-    req.keepalive = r.keepalive;
-    req.paced = r.paced;
-    req.progress = r.progress;
-    req.priority = match r.priority {
-        e::Priority::Auto => p::FetchPriority::Auto,
-        e::Priority::Low => p::FetchPriority::Low,
-        e::Priority::High => p::FetchPriority::High,
-    };
-    req.headers = r.headers;
-    req.body = r.body;
-    req.files = spans(&r.files);
-    req.cache = match r.cache {
-        e::CacheMode::Default => p::CacheMode::Default,
-        e::CacheMode::NoStore => p::CacheMode::NoStore,
-        e::CacheMode::Reload => p::CacheMode::Reload,
-        e::CacheMode::NoCache => p::CacheMode::NoCache,
-        e::CacheMode::ForceCache => p::CacheMode::ForceCache,
-        e::CacheMode::OnlyIfCached => p::CacheMode::OnlyIfCached,
-    };
-    req.redirect = match r.redirect {
-        e::RedirectMode::Follow => p::RedirectMode::Follow,
-        e::RedirectMode::Error => p::RedirectMode::Error,
-        e::RedirectMode::Manual => p::RedirectMode::Manual,
-    };
-    req.mode = match r.mode {
-        e::RequestMode::NoCors => p::RequestMode::NoCors,
-        e::RequestMode::Cors => p::RequestMode::Cors,
-        e::RequestMode::SameOrigin => p::RequestMode::SameOrigin,
-        e::RequestMode::Navigate => p::RequestMode::Navigate,
-    };
-    req.credentials = match r.credentials {
-        e::Credentials::Omit => p::Credentials::Omit,
-        e::Credentials::SameOrigin => p::Credentials::SameOrigin,
-        e::Credentials::Include => p::Credentials::Include,
-    };
-    req.referrer_policy = referrer(r.referrer_policy);
-    // Lo que no cabe en el mensaje: sin referente, y sin `integrity` para el service worker (la
-    // comprobacion es del motor, que la tiene entera).
-    req.referrer = r.referrer.map(|u| if u.len() <= p::limits::MAX_URL { u } else { String::new() });
-    if r.integrity.len() <= p::limits::MAX_INTEGRITY {
-        req.integrity = r.integrity;
-    }
-    req.worker = r.worker;
-    req
-}
-
 impl e::Host for Bridge<'_> {
     fn fetch(&mut self, r: e::FetchRequest) -> e::RequestId {
         self.after_writes().fetch(fetch_request(r))
@@ -803,6 +736,9 @@ impl e::Host for Bridge<'_> {
     }
     fn set_hover_link(&mut self, url: Option<&str>) {
         self.0.set_hover_link(url);
+    }
+    fn set_hover_title(&mut self, title: Option<&str>) {
+        self.0.set_hover_title(title);
     }
     fn navigate(&mut self, r: e::NavigationRequest) {
         self.after_writes().navigate(NavigationRequest {
@@ -1196,20 +1132,6 @@ impl e::Host for Bridge<'_> {
 fn remove_op(track: u32, start: i64, end: i64) -> p::MseOp {
     let start = start.clamp(-p::MAX_MEDIA_TICKS, p::MAX_MEDIA_TICKS);
     p::MseOp::Remove { track, start, end: end.clamp(start, p::MAX_MEDIA_TICKS) }
-}
-
-fn referrer(r: Option<e::ReferrerPolicy>) -> p::ReferrerPolicy {
-    match r {
-        None => p::ReferrerPolicy::Default,
-        Some(e::ReferrerPolicy::NoReferrer) => p::ReferrerPolicy::NoReferrer,
-        Some(e::ReferrerPolicy::NoReferrerWhenDowngrade) => p::ReferrerPolicy::NoReferrerWhenDowngrade,
-        Some(e::ReferrerPolicy::SameOrigin) => p::ReferrerPolicy::SameOrigin,
-        Some(e::ReferrerPolicy::Origin) => p::ReferrerPolicy::Origin,
-        Some(e::ReferrerPolicy::StrictOrigin) => p::ReferrerPolicy::StrictOrigin,
-        Some(e::ReferrerPolicy::OriginWhenCrossOrigin) => p::ReferrerPolicy::OriginWhenCrossOrigin,
-        Some(e::ReferrerPolicy::StrictOriginWhenCrossOrigin) => p::ReferrerPolicy::StrictOriginWhenCrossOrigin,
-        Some(e::ReferrerPolicy::UnsafeUrl) => p::ReferrerPolicy::UnsafeUrl,
-    }
 }
 
 pub(super) fn head(h: &p::ResponseHead) -> e::ResponseHead {

@@ -512,6 +512,7 @@ limits: const MAX_TEST_CODE: usize
 limits: const MAX_TIME_CHANGES: usize
 limits: const MAX_TIMING: u32
 limits: const MAX_TITLE: usize
+limits: const MAX_TOOLTIP: usize
 limits: const MAX_TO_BROWSER: usize
 limits: const MAX_TO_RENDERER: usize
 limits: const MAX_UPLOAD_BODY: u64
@@ -672,6 +673,7 @@ msg: ToBrowser::HistoryStop = 81 { page: PageId, doc: DocumentId, frame: u32 }
 msg: ToBrowser::HistoryTraverse = 80 { page: PageId, doc: DocumentId, key: String }
 msg: ToBrowser::HistoryTraverseCanceled = 76 { page: PageId, doc: DocumentId, key: String }
 msg: ToBrowser::HoverLink = 7 { page: PageId, doc: DocumentId, url: Option<String> }
+msg: ToBrowser::HoverTitle = 88 { page: PageId, doc: DocumentId, text: Option<String> }
 msg: ToBrowser::Idb = 110 { page: PageId, doc: DocumentId, ctx: u32, data: Bytes }
 msg: ToBrowser::KeyAnswer = 41 { page: PageId, ask: u32, prevented: bool }
 msg: ToBrowser::LoadStateChanged = 11 { page: PageId, doc: DocumentId, state: LoadState, progress: f32 }

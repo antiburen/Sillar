@@ -2706,6 +2706,7 @@ impl Processes {
             B::TitleChanged { page, doc, .. }
             | B::FaviconChanged { page, doc, .. }
             | B::HoverLink { page, doc, .. }
+            | B::HoverTitle { page, doc, .. }
             | B::Navigate { page, doc, .. }
             | B::ContextMenu { page, doc, .. }
             | B::LoadStateChanged { page, doc, .. }
@@ -3111,6 +3112,11 @@ impl Processes {
                 let url = url.and_then(|u| Url::parse(&u).ok());
                 if self.pointer_page(top) == page {
                     out.push(PageEvent::HoverLink { page: top, url });
+                }
+            }
+            B::HoverTitle { text, .. } => {
+                if self.pointer_page(top) == page {
+                    out.push(PageEvent::HoverTitle { page: top, text: text.and_then(|t| crate::page_events::shown_tooltip(&t)) });
                 }
             }
             B::Navigate { url, method, body, content_type, disposition, user_gesture, replace, form, referrer_policy, .. } => {
