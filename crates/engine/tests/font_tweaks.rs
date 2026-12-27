@@ -259,3 +259,35 @@ fn a_canvas_slants_text_like_the_page_does() {
     yes(&mut t, "Math.abs(lean('100px Tahoma')) <= 2 && lean('italic 100px Tahoma') >= 10");
     assert_eq!(t.js("g.font = 'oblique 12px serif'; g.font"), "oblique 12px serif");
 }
+
+/// Una cara sin negrita se engorda tambien donde las letras se dibujan por su contorno: un lienzo
+/// con degradado, un texto girado y `background-clip: text`.
+#[test]
+fn a_faked_bold_shows_where_letters_are_drawn_from_outlines() {
+    let Some(mut t) = page(
+        "<!DOCTYPE html><style>body{margin:0}@font-face{font-family:R;src:local(Times New Roman)}\
+         div{position:absolute;left:0;top:0;width:100px;font:100px R;color:transparent;\
+         background:linear-gradient(black,black);background-clip:text}canvas{margin-top:200px}</style>\
+         <div id=d>l</div><canvas id=c width=200 height=200></canvas>",
+    ) else {
+        return;
+    };
+    let clipped = |t: &mut Test| {
+        let px = raster(&t.paint(), 100, 150);
+        px.chunks(4).filter(|p| p[2] < 128).count()
+    };
+    let thin = clipped(&mut t);
+    t.js("d.style.fontWeight = 'bold'");
+    t.settle();
+    let thick = clipped(&mut t);
+    assert!(thin > 100 && thick * 5 > thin * 6, "{thin} {thick}");
+
+    t.js("const g = c.getContext('2d'), flat = g.createLinearGradient(0, 0, 200, 0);\
+          flat.addColorStop(0, '#000'); flat.addColorStop(1, '#000');\
+          window.ink = (weight, paint, turn) => { g.resetTransform(); g.clearRect(0, 0, 200, 200);\
+              g.translate(60, 150); g.rotate(turn); g.font = weight + ' 100px R'; g.fillStyle = paint; g.fillText('l', 0, 0);\
+              return g.getImageData(0, 0, 200, 200).data.reduce((n, v, i) => i % 4 === 3 ? n + v : n, 0); };");
+    let yes = |t: &mut Test, js: &str| assert_eq!(t.js(js), "true", "{js}");
+    yes(&mut t, "ink('bold', flat, 0) > 1.2 * ink('normal', flat, 0)");
+    yes(&mut t, "ink('bold', '#000', 0.3) > 1.2 * ink('normal', '#000', 0.3)");
+}

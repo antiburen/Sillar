@@ -71,6 +71,18 @@ pub struct Synthesis {
 /// sube. Es la misma en la pantalla, el lienzo, SVG y el papel.
 pub const SYNTHETIC_SLANT: f32 = 0.2;
 
+/// Cuanto engorda a lo ancho una cara sin negrita, en las unidades de `size` (pixeles por em).
+pub fn synthetic_bold_width(size: f32) -> f32 {
+    (size / 24.0).max(0.5)
+}
+
+/// Los desplazamientos a lo ancho con los que dibujar un contorno para engordarlo asi: rellenadas a
+/// la vez (non-zero), las copias dan su union. Sin negrita que simular, solo el cero.
+pub fn synthetic_bold_offsets(bold: bool, size: f32) -> impl Iterator<Item = f32> {
+    let w = synthetic_bold_width(size);
+    [0.0, w / 2.0, w].into_iter().take(if bold { 3 } else { 1 })
+}
+
 /// Rasteriza un glifo a `size` pixeles por em con desplazamiento horizontal `subpixel` (0..1).
 pub fn rasterize_glyph(font: &Font, gid: u16, size: f32, subpixel: f32, synth: Synthesis, lut: &[u8; 256], r: &mut Rasterizer) -> Option<GlyphMask> {
     if !(size.is_finite() && size > 0.0 && size <= MAX_GLYPH_PX) {
@@ -79,7 +91,7 @@ pub fn rasterize_glyph(font: &Font, gid: u16, size: f32, subpixel: f32, synth: S
     let bb = font.glyph_bbox(gid)?;
     let s = size / font.units_per_em() as f32;
     let skew = if synth.italic { SYNTHETIC_SLANT } else { 0.0 };
-    let embolden = if synth.bold { (size / 24.0).max(0.5) } else { 0.0 };
+    let embolden = if synth.bold { synthetic_bold_width(size) } else { 0.0 };
     // Caja en pixeles (y hacia abajo).
     let x0 = (bb.x_min * s + skew * bb.y_min.min(0.0) * s + subpixel).floor() - 1.0;
     let x1 = (bb.x_max * s + skew * bb.y_max.max(0.0) * s + subpixel + embolden).ceil() + 1.0;

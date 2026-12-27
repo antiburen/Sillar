@@ -644,11 +644,12 @@ impl Renderer {
         let skew = if synth.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
         let mut lines = Vec::new();
         for g in glyphs {
-            let gm = t.pre(&Transform::new(s, 0.0, skew * -s, -s, g.x, g.y));
-            let m = [gm.a, gm.b, gm.c, gm.d, gm.e, gm.f];
-            let mut sink = GlyphLines { m, out: &mut lines, path: Path::new() };
-            f.outline(g.id, &mut sink);
-            drop(sink);
+            for dx in rsm_text::synthetic_bold_offsets(synth.bold, size) {
+                let gm = t.pre(&Transform::new(s, 0.0, skew * -s, -s, g.x + dx, g.y));
+                let m = [gm.a, gm.b, gm.c, gm.d, gm.e, gm.f];
+                let mut sink = GlyphLines { m, out: &mut lines, path: Path::new() };
+                f.outline(g.id, &mut sink);
+            }
             if lines.len() > MAX_LINES {
                 break;
             }

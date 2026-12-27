@@ -311,8 +311,10 @@ impl Painter<'_> {
         let k = run.font.size * self.s / f32::from(f.units_per_em().max(1));
         let skew = if run.font.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
         for g in &run.glyphs {
-            let m = Transform::new(k, 0.0, skew * k, -k, g.x * self.s, g.y * self.s);
-            f.outline(g.id, &mut PathSink { out, m });
+            for dx in rsm_text::synthetic_bold_offsets(run.font.synthesis.bold, run.font.size * self.s) {
+                let m = Transform::new(k, 0.0, skew * k, -k, g.x * self.s + dx, g.y * self.s);
+                f.outline(g.id, &mut PathSink { out, m });
+            }
         }
     }
 }

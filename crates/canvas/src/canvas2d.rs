@@ -409,8 +409,9 @@ fn baseline_shift(b: w::TextBaseline, laid: &Laid, size: f32) -> f32 {
     }
 }
 
-/// Contornos del texto colocado en (0, 0) = origen de la linea base.
-fn text_outline(laid: &Laid) -> Path {
+/// Contornos del texto colocado en (0, 0) = origen de la linea base. `embolden`: engordados donde
+/// falta la negrita; para rellenar, no para trazar, que ensenaria las copias.
+fn text_outline(laid: &Laid, embolden: bool) -> Path {
     let mut path = Path::new();
     for (run, x0) in &laid.runs {
         let upem = run.font.units_per_em().max(1) as f32;
@@ -418,8 +419,10 @@ fn text_outline(laid: &Laid) -> Path {
         let mut x = *x0;
         for g in &run.glyphs {
             let skew = if run.synthesis.italic { rsm_text::SYNTHETIC_SLANT } else { 0.0 };
-            let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset, y: -g.y_offset, skew };
-            run.font.outline(g.id, &mut sink);
+            for dx in rsm_text::synthetic_bold_offsets(embolden && run.synthesis.bold, run.size) {
+                let mut sink = GlyphPath { path: &mut path, scale, x: x + g.x_offset + dx, y: -g.y_offset, skew };
+                run.font.outline(g.id, &mut sink);
+            }
             x += g.x_advance;
         }
     }
@@ -930,7 +933,7 @@ impl w::CanvasBackend for GfxCanvas {
                 };
                 let dy = baseline_shift(baseline, &laid, font.size);
                 let tt = t.pre(&Transform::translate(x + dx, y + dy)).pre(&Transform::scale(sx, 1.0));
-                let outline = text_outline(&laid);
+                let outline = text_outline(&laid, stroke.is_none());
                 let sw = stroke.map_or(0.0, |s| s.width * s.miter_limit.max(1.0));
                 let bounds = device_bounds(&outline, &tt, 2.0 + sw * tt.mean_scale());
                 let paint = paint.clone();
