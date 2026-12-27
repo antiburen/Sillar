@@ -275,11 +275,17 @@ impl<'a> MatchContext<'a> {
     }
 
     /// Anfitrion del arbol de sombra del nodo, si esta en el arbol de las reglas.
-    fn part_host(&self, node: NodeId) -> Option<NodeId> {
+    fn part_host(&self, node: NodeId, lead: &Compound) -> Option<NodeId> {
         let r = self.doc.containing_shadow_root(node)?;
         let h = self.doc.shadow_host(r)?;
-        let scope_root = self.shadow.get().unwrap_or_else(|| self.doc.root());
-        (self.doc.root_of(h) == scope_root).then_some(h)
+        // `:host::part()` mira las partes de la sombra de las reglas; lo demas, las de los
+        // anfitriones que hay en su arbol.
+        let visible = if lead.parts.iter().any(|s| matches!(s, Simple::Host(_) | Simple::HostContext(_))) {
+            self.shadow.get() == Some(r)
+        } else {
+            self.doc.root_of(h) == self.shadow.get().unwrap_or_else(|| self.doc.root())
+        };
+        visible.then_some(h)
     }
 
     /// El nodo es el anfitrion del arbol de las reglas: solo cumple `:host` y `:host-context()`.
@@ -387,7 +393,7 @@ impl<'a> MatchContext<'a> {
                 self.prev_element(from)
             }
             Combinator::Slot => self.slot_in_scope(from),
-            Combinator::Part => self.part_host(from),
+            Combinator::Part => self.part_host(from, &c[1]),
         };
         // Cada entrada es un candidato para el compuesto `i`. Como mucho hay una alternativa
         // pendiente por compuesto, asi que la pila nunca supera su numero.

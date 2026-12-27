@@ -74,6 +74,29 @@ fn host_slotted_y_part() {
     assert_eq!(val(&doc, &e, inner(&doc, root), "right"), "5px");
 }
 
+/// `:host::part()` (css-shadow-parts-1): las reglas de una sombra llegan a sus propias partes, con
+/// la especificidad y el orden de las demas suyas.
+#[test]
+fn host_part_desde_la_propia_sombra() {
+    let (doc, e, root) = styled_shadow(
+        "",
+        ":host::part(label) { left: 1px; top: 1px } p[part=label] { top: 2px; right: 2px } \
+         :host::part(label) { right: 3px } :host(.h)::part(label) { bottom: 4px } \
+         :host(.zz)::part(label) { width: 5px } div::part(label) { height: 6px } :host::part(other) { height: 7px }",
+    );
+    let p = inner(&doc, root);
+    assert_eq!(val(&doc, &e, p, "left"), "1px");
+    // Misma especificidad que `p[part=label]`: decide el orden.
+    assert_eq!(val(&doc, &e, p, "top"), "2px");
+    assert_eq!(val(&doc, &e, p, "right"), "3px");
+    assert_eq!(val(&doc, &e, p, "bottom"), "4px");
+    assert_eq!(val(&doc, &e, p, "width"), "auto");
+    assert_eq!(val(&doc, &e, p, "height"), "auto");
+    // Ni al anfitrion ni a lo ranurado.
+    assert_eq!(value(&doc, &e, "host", "left"), "auto");
+    assert_eq!(value(&doc, &e, "light", "left"), "auto");
+}
+
 #[test]
 fn importantes_invierten_el_orden() {
     let (doc, e, _) = styled_shadow("#host { left: 1px !important }", ":host { left: 2px !important }");

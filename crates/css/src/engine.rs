@@ -601,6 +601,16 @@ impl<'a> Pass<'a> {
                 );
                 if let Some(st) = self.scoped.get(&r) {
                     self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: own_depth, set: RuleSet::Own, tree: RuleTree::Own });
+                    // `:host::part()`: las partes de la sombra, desde sus propias reglas.
+                    if !st.part_rules.is_empty() && e.attr("part").is_some() {
+                        self.match_set(
+                            data,
+                            node,
+                            e,
+                            visited,
+                            Scope { stylist: st, shadow: Some(r), depth: own_depth, set: RuleSet::Part, tree: RuleTree::Own },
+                        );
+                    }
                 }
             }
         }
