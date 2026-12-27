@@ -1,5 +1,5 @@
 //! La puerta del cifrado: los demas crates lo piden a `sillar-crypto`, que es el unico que habla con
-//! `sillar_sys::crypto`.
+//! `sillar_sys::crypto`; y lo que en las pruebas aparta el cifrado del sistema no llega al ejecutable que se publica.
 
 use crate::comprobar::{Problema, error};
 use crate::rust;
@@ -65,6 +65,14 @@ pub fn comprobar_rs(rel: &str, codigo: &str) -> Vec<Problema> {
     saltos(codigo).into_iter().map(|l| error(rel, l, "puerta", m.into())).collect()
 }
 
+/// En lo que compila para publicar no se activan caracteristicas: `pruebas` traeria, entre otros ganchos, la variable
+/// que aparta el cifrado del sistema.
+pub fn comprobar_publicacion(rel: &str, texto: &str) -> Vec<Problema> {
+    let m = "una compilacion `--release` de la publicacion no activa caracteristicas (`pruebas` no llega al ejecutable)";
+    let activa = |l: &str| l.contains("cargo") && l.contains("--release") && (l.contains("--features") || l.contains("--all-features") || l.contains(" -F "));
+    texto.lines().enumerate().filter(|(_, l)| activa(l)).map(|(i, _)| error(rel, i + 1, "puerta", m.into())).collect()
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -98,5 +106,24 @@ mod pruebas {
         for dueno in ["crates/crypto/src/fachada.rs", "crates/sys/src/tls.rs"] {
             assert!(comprobar_rs(dueno, "use sillar_sys::crypto::hash;").is_empty());
         }
+    }
+
+    #[test]
+    fn la_variable_de_pruebas_no_llega_a_la_publicacion() {
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let leer = |f: &str| std::fs::read_to_string(raiz.join(f)).unwrap().replace('\r', "");
+        // El nombre que lee la puerta es el que busca en el ejecutable quien lo empaqueta.
+        let puerta = leer("crates/crypto/src/fachada.rs");
+        assert!(puerta.contains("std::env::var(\"SILLAR_CRIPTO\")"));
+        assert!(puerta.contains("#[cfg(any(test, feature = \"pruebas\"))]\nfn apartado()"));
+        let empaquetar = leer(".github/scripts/package-release.ps1");
+        assert!(empaquetar.contains("Contains('SILLAR_CRIPTO')") && empaquetar.contains("throw"));
+        let flujo = leer(".github/workflows/release.yml");
+        assert!(flujo.contains("cargo build --release"));
+        assert!(comprobar_publicacion(".github/workflows/release.yml", &flujo).is_empty());
+        for mala in ["cargo build --release -p sillar --features pruebas", "cargo build --release --all-features", "cargo b --release -F sillar/pruebas"] {
+            assert_eq!(comprobar_publicacion("x.yml", mala).len(), 1, "{mala}");
+        }
+        assert!(comprobar_publicacion("x.yml", "cargo test --features pruebas\ncargo build --release --locked -p sillar").is_empty());
     }
 }

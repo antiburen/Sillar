@@ -228,6 +228,7 @@ pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: 
     }
     if rel.starts_with(".github/") && matches!(ext, "yml" | "yaml" | "ps1" | "sh" | "cmd" | "bat") {
         out.extend(confinamiento::comprobar_ci(rel, &texto));
+        out.extend(puerta::comprobar_publicacion(rel, &texto));
     }
     if ext == "rs" {
         let codigo = rust::solo_codigo(&texto);

@@ -37,6 +37,9 @@ if ($fallos.Count -gt 0) {
     throw "El ejecutable contiene rutas o nombres de la maquina de compilacion: $($fallos -join ', '). Compila con --remap-path-prefix."
 }
 
+# Cifrado: la variable que en las pruebas aparta el del sistema (funcion `pruebas`) no puede estar en lo que se publica.
+if ($ascii.Contains('SILLAR_CRIPTO')) { throw "El ejecutable lleva ganchos de prueba: contiene SILLAR_CRIPTO." }
+
 $name = "sillar-$Tag-windows-x64"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("sillar-pack-" + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $tmp $name
