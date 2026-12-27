@@ -35,15 +35,29 @@ falla depende sobre todo del arnes y del motor de JavaScript: `ArrayBuffer.proto
 aplica las variantes `?1-1000` (`pbkdf2`, `hkdf`) y los workers del arnes agotan su plazo en los archivos largos.
 
 ## Sin CNG (Linux)
-`sillar-crypto` es la unica puerta (`fachada`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no hay, usa lo
-propio. `sillar-sys` solo da el azar (`random`) y ese rasgo, temporal, que implementa CNG. Lo propio cubre los
-resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), MD5 (RFC 1321, para la migracion de `net`, `pdf` y
-demas; no se ofrece a las paginas), la verificacion ECDSA y RSA y, en P-256, P-384 y P-521, generar, ECDH y firmar.
+`sillar-crypto` es la unica puerta (`fachada` y `seal`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no
+hay, usa lo propio. `sillar-sys` solo da el azar (`random`), el sellado del perfil (DPAPI) y ese rasgo, temporal, que
+implementa CNG. `cargo x comprobar` rechaza que otro crate nombre `sillar_sys::crypto` (regla `puerta`). Lo propio cubre
+los resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), la verificacion ECDSA y RSA y, en P-256, P-384 y
+P-521, generar, ECDH y firmar; y, para lo que piden los demas crates, AES-CBC y AES-GCM sobre el AES propio y, solo como
+herencia de PDF (no se ofrecen a las paginas), MD5 (RFC 1321) y RC4 (RFC 6229), este con cada acceso a su permutacion
+recorriendo los 256 bytes. Con CNG, todo eso sigue siendo de CNG.
+
+Un fallo del sistema nunca acaba en un valor fijo: `sha256` y `hmac_sha256` de la puerta (nombres de carpetas y de
+archivos, rellenos, identificadores de dispositivos) pasan a lo propio, que da el mismo valor; sin azar, Cache Storage no
+crea la particion, no se guarda ninguna opaca aparcada, el renderer no arranca y el aviso silencioso se deniega ya. La
+excepcion es el identificador de una entrada del historial, que se queda vacio.
 
 No hay RSA privado ni RSA-OAEP: generar, firmar, cifrar, descifrar, envolver y desenvolver con RSA, e importar una
 privada RSA, dan `NotSupportedError`, y `SubtleCrypto.supports` contesta `false`. Los topes de PBKDF2, HMAC y RSA de
-arriba no cambian. `net`, `cache`, `opfs`, `parked`, `pdf`, `profile` y `host` aun llaman a `sillar-sys` directamente:
-en Linux `sillar-sys` conserva para ellos un relleno sin cifrado (`crypto/linux.rs`).
+arriba no cambian.
+
+**Datos guardados en Linux: no disponibles** (falta decidir como se guarda la clave del usuario). `seal::protect` y
+`unprotect` contestan que no estan y nada se guarda en claro en su lugar. IndexedDB, Cache Storage, el sistema de
+archivos privado y los service workers del perfil no montan su almacen en disco (`seal::AVAILABLE`) y funcionan en
+memoria: montandolo, lo escrito se perderia al soltarlo de memoria. Lo demas que va sellado (cookies, HSTS, historial,
+marcadores, sesion, descargas, `localStorage`, contrasenas) falla al guardar y no escribe nada. Lo sellado que hubiera
+en disco no se toca ni se da por perdido.
 
 Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
 un sistema sin CNG y `SILLAR_CRIPTO=parcial` usa lo propio donde existe y CNG para el RSA privado. Vectores de RFC 1321
@@ -117,7 +131,11 @@ longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del
   prueba automatica: hay que repetirlo al encender y al cambiar de compilador).
 - **Borrado**: escalares, nonces y puntos se borran al soltarse, y cada operacion publica limpia al salir 32 KiB de la
   pila que uso. Barrida la pila con un arnes: sin la limpieza quedaban el secreto de ECDH y, al calcular la publica, la
-  privada; con ella, nada. No se alcanzan los registros ni lo que copie quien recibe el resultado.
+  privada; al firmar, ademas, el nonce, su inverso y el estado del HMAC (cualquiera de ellos da la privada). Con ella,
+  nada. No se alcanzan los registros ni lo que copie quien recibe el resultado. Todo borrado de `sillar-crypto` va por las
+  escrituras volatiles de `sillar_sys::memory`, no por `black_box`, que no garantiza nada; `borrado_tests.rs` falla si se
+  quita la limpieza de una operacion publica, si su tramo baja de 32 KiB, si una funcion `*_en` puede insertarse o si un
+  tipo secreto deja de borrarse. Es una comprobacion del texto, no de la memoria.
 - Medida (release, un hilo, maquina de desarrollo con otras compilaciones; propio / CNG, en microsegundos): firmar
   P-256 107-120 / 146, P-384 340-370 / 315, P-521 930 / 1200; ECDH 100 / 147, 320 / 330, 870 / 1200; generar 100 / 215,
   310 / 505, 850 / 1820. Verificar es mas lento que CNG: 1,2 (P-256) a 2 (P-384) veces.

@@ -4,7 +4,7 @@
 //! cinco miembros de 26 bits con productos de 64 bits y su reduccion final elige con una mascara.
 //! La etiqueta se compara en tiempo constante y, si no coincide, el texto no se descifra.
 
-use crate::{ct_eq, wipe};
+use crate::{ct_eq, wipe, wipe_words};
 
 /// Mayor entrada de una operacion: el contador de bloques es de 32 bits (RFC 8439, 2.8).
 pub const MAX_INPUT: u64 = (u32::MAX as u64) * 64;
@@ -53,9 +53,8 @@ pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64
     for i in 0..16 {
         out[4 * i..4 * i + 4].copy_from_slice(&s[i].wrapping_add(init[i]).to_le_bytes());
     }
-    s.fill(0);
-    init.fill(0);
-    std::hint::black_box((&mut s, &mut init));
+    wipe_words(&mut s);
+    wipe_words(&mut init);
     out
 }
 
@@ -195,10 +194,9 @@ impl Poly1305 {
         }
         let acc = (h[0] as u128) | ((h[1] as u128) << 26) | ((h[2] as u128) << 52) | ((h[3] as u128) << 78) | ((h[4] as u128) << 104);
         let tag = acc.wrapping_add(self.s).to_le_bytes();
-        self.h = [0; 5];
-        self.r = [0; 5];
-        self.s = 0;
-        std::hint::black_box((&mut self.h, &mut self.r, &mut self.s));
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.r);
+        wipe_words(std::slice::from_mut(&mut self.s));
         tag
     }
 }

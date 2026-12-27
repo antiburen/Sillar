@@ -239,7 +239,7 @@ pub struct CoordHub {
 /// `None`: el sistema no los da.
 pub fn client_id() -> Option<String> {
     let mut b = [0u8; 16];
-    sillar_sys::crypto::random_bytes(&mut b).ok()?;
+    sillar_sys::random::bytes(&mut b).ok()?;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     Some(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
 }

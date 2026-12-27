@@ -334,7 +334,7 @@ impl HttpCache {
     }
 
     fn file_name(key: &str) -> Option<String> {
-        sillar_sys::crypto::sha256(key.as_bytes()).ok().map(|h| hex(&h))
+        Some(hex(&sillar_crypto::fachada::sha256(key.as_bytes())))
     }
 
     pub fn lookup(&self, key: &str) -> Option<Arc<CachedResponse>> {

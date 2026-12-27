@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 sillar-sys.workspace = true
+sillar-crypto.workspace = true
 sillar-url.workspace = true
 sillar-image.workspace = true
 sillar-text.workspace = true

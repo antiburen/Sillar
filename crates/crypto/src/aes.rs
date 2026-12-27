@@ -228,7 +228,7 @@ fn aes_key(key: &[u8]) -> Result<Aes, Error> {
 }
 
 /// AES-CBC con relleno PKCS #7 (lo que define WebCrypto).
-fn cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
     let aes = aes_key(key)?;
     let pad = 16 - data.len() % 16;
     let mut out = Vec::with_capacity(data.len() + pad);
@@ -248,7 +248,7 @@ fn cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
 
 /// Descifra AES-CBC y quita el relleno PKCS #7. El relleno se comprueba sin ramas que dependan de su
 /// contenido; uno malo es `OperationError`.
-fn cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
+pub(crate) fn cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
     if data.is_empty() || !data.len().is_multiple_of(16) {
         return Err(Error::Operation("The operation failed for an operation-specific reason"));
     }
@@ -275,6 +275,31 @@ fn cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error> {
     }
     plain.0.truncate(n - pad as usize);
     Ok(std::mem::take(&mut plain.0))
+}
+
+/// AES-CBC sin relleno: `data` de longitud multiplo de 16 e `iv` de 16.
+pub(crate) fn cbc_raw(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>, Error> {
+    if !data.len().is_multiple_of(16) {
+        return Err(Error::Operation("The operation failed for an operation-specific reason"));
+    }
+    let aes = aes_key(key)?;
+    let mut out = data.to_vec();
+    if encrypt {
+        let mut prev = [0u8; 16];
+        prev.copy_from_slice(iv);
+        for block in out.as_chunks_mut::<16>().0 {
+            block.iter_mut().zip(&prev).for_each(|(b, p)| *b ^= p);
+            aes.encrypt_blocks(block);
+            prev.copy_from_slice(block);
+        }
+    } else {
+        aes.decrypt_blocks(&mut out);
+        for (i, block) in out.as_chunks_mut::<16>().0.iter_mut().enumerate() {
+            let prev = if i == 0 { iv } else { &data[16 * (i - 1)..16 * i] };
+            block.iter_mut().zip(prev).for_each(|(b, p)| *b ^= p);
+        }
+    }
+    Ok(out)
 }
 
 const KW_IV: [u8; 8] = [0xA6; 8];

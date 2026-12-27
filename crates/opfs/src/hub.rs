@@ -31,10 +31,10 @@ const ENTROPY: &[u8] = b"sillar-origin-files-v1";
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, ENTROPY).ok()
+        sillar_crypto::seal::protect(plain, ENTROPY).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, ENTROPY).ok()
+        sillar_crypto::seal::unprotect(sealed, ENTROPY).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)
@@ -217,6 +217,10 @@ impl Hub {
 
     /// El perfil normal guarda en `dir` (con el indice sellado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
+        // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
+        if encrypt && !sillar_crypto::seal::AVAILABLE {
+            return;
+        }
         self.dir = Some((dir.to_path_buf(), encrypt));
         // Lo ya guardado cuenta desde el principio.
         if dir.is_dir() {

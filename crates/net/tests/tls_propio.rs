@@ -3,8 +3,8 @@
 //! vuelta a Schannel solo cuando el servidor no habla TLS 1.3.
 #![forbid(unsafe_code)]
 
+use sillar_crypto::fachada::{self, Curve};
 use sillar_net::*;
-use sillar_sys::crypto::keys::{self as sys, Curve};
 use sillar_tls::server::{self, Ca, CaVerifier, Faults, Setup};
 use sillar_url::Url;
 use std::io::{Read, Write};
@@ -30,7 +30,7 @@ fn now() -> i64 {
 }
 
 fn setup_for(names: &[&str], from: i64, to: i64, faults: Faults) -> Setup {
-    let key = sys::ec_generate(Curve::P256).unwrap();
+    let key = fachada::ec_generate(Curve::P256).unwrap();
     let chain = vec![ca().issue(&key, names, from, to)];
     Setup { chain, key, suite: sillar_tls::CipherSuite::AES_128_GCM_SHA256, alpn: vec![b"http/1.1".to_vec()], faults, http_reply: Some(REPLY.to_vec()) }
 }

@@ -10,6 +10,7 @@ license.workspace = true
 sillar-media.workspace = true
 sillar-protocol.workspace = true
 sillar-sys.workspace = true
+sillar-crypto.workspace = true
 sillar-sys-capture.workspace = true
 
 [features]

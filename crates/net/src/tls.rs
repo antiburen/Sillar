@@ -230,7 +230,7 @@ pub fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Dura
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sillar_sys::crypto::keys::{self as sys, Curve};
+    use sillar_crypto::fachada::{self, Curve};
     use sillar_tls::server::Ca;
 
     /// Hora fija (2026-06-01).
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn verificador_de_windows_aplica_check_leaf() {
         let ca = Ca::new();
-        let key = sys::ec_generate(Curve::P256).unwrap();
+        let key = fachada::ec_generate(Curve::P256).unwrap();
         let v = WindowsVerifier::default();
         // Con subjectAltName para el nombre: vale.
         let good = ca.issue(&key, &["prueba.test"], NOW - 86_400, NOW + 86_400);

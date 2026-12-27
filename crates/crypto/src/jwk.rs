@@ -1,7 +1,7 @@
 //! JSON Web Key (RFC 7517 y 7518): el diccionario `JsonWebKey`, base64url y el paso a JSON y desde
 //! JSON que necesitan `wrapKey` y `unwrapKey`.
 
-use crate::wipe;
+use crate::{wipe, wipe_words};
 
 /// Mayor JSON de una clave que se acepta al desenvolver.
 pub const MAX_JSON: usize = 64 * 1024;
@@ -436,8 +436,7 @@ pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
         wipe(&mut out);
         return None;
     }
-    acc = 0;
-    std::hint::black_box(acc);
+    wipe_words(std::slice::from_mut(&mut acc));
     Some(out)
 }
 

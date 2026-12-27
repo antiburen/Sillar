@@ -3,6 +3,8 @@
 //!
 //! MD5 (RFC 1321) en Rust seguro, sin tablas indexadas por datos ni ramas que dependan del contenido.
 
+use crate::wipe_words;
+
 /// Desplazamientos de cada ronda (RFC 1321, 3.4).
 const S: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
 
@@ -87,10 +89,8 @@ impl Md5 {
 
 impl Drop for Md5 {
     fn drop(&mut self) {
-        self.h = [0; 4];
-        self.buf = [0; 64];
-        std::hint::black_box(&mut self.h);
-        std::hint::black_box(&mut self.buf);
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.buf);
     }
 }
 
@@ -117,6 +117,64 @@ fn compress(h: &mut [u32; 4], block: &[u8; 64]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d]) {
         *x = x.wrapping_add(y);
     }
-    x.fill(0);
-    std::hint::black_box(&mut x);
+    wipe_words(&mut x);
+}
+
+/// RC4 con claves de 5 a 16 bytes (`None` con otras). Cifrar y descifrar son la misma operacion.
+///
+/// Su permutacion se indexa con valores secretos: aqui cada lectura y cada escritura en una posicion secreta recorre
+/// los 256 bytes, sin ramas ni indices que dependan de la clave.
+pub(crate) fn rc4(key: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    if !(5..=16).contains(&key.len()) {
+        return None;
+    }
+    let mut s = [0u8; 256];
+    s.iter_mut().zip(0..=255u8).for_each(|(s, v)| *s = v);
+    let mut j = 0u8;
+    for i in 0..256 {
+        let a = s[i];
+        j = j.wrapping_add(a).wrapping_add(key[i % key.len()]);
+        s[i] = cambiar(&mut s, j, a);
+    }
+    let mut out = data.to_vec();
+    j = 0;
+    for (n, byte) in out.iter_mut().enumerate() {
+        // `i` es publico: la cuenta de los bytes.
+        let i = usize::from((n as u8).wrapping_add(1));
+        let a = s[i];
+        j = j.wrapping_add(a);
+        let b = cambiar(&mut s, j, a);
+        s[i] = b;
+        *byte ^= leer(&s, a.wrapping_add(b));
+    }
+    wipe_words(&mut s);
+    Some(out)
+}
+
+/// Todo unos si `a == b`; si no, cero. Sin ramas.
+fn igual(a: u8, b: u8) -> u8 {
+    (u16::from(a ^ b).wrapping_sub(1) >> 8) as u8
+}
+
+/// `s[en]`, sin que `en` se vea en la direccion leida.
+fn leer(s: &[u8; 256], en: u8) -> u8 {
+    let en = std::hint::black_box(en);
+    // Sobre los 256 de la tabla y con `enumerate`: el compilador lo hace de 16 en 16 (con `zip(0..=255)`, no).
+    let mut r = 0;
+    for (k, &v) in s.iter().enumerate() {
+        r |= v & igual(k as u8, en);
+    }
+    r
+}
+
+/// Pone `v` en `s[en]` y devuelve lo que habia, como [`leer`].
+fn cambiar(s: &mut [u8; 256], en: u8, v: u8) -> u8 {
+    let en = std::hint::black_box(en);
+    let mut habia = 0;
+    for (k, x) in s.iter_mut().enumerate() {
+        let m = igual(k as u8, en);
+        habia |= *x & m;
+        *x = (*x & !m) | (v & m);
+    }
+    habia
 }

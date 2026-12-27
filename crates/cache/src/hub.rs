@@ -73,10 +73,10 @@ pub const INCOGNITO_QUOTA: Quota = Quota { per_site: 256 << 20, total: 512 << 20
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, E_CACHE).ok()
+        sillar_crypto::seal::protect(plain, E_CACHE).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, E_CACHE).ok()
+        sillar_crypto::seal::unprotect(sealed, E_CACHE).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)
@@ -881,6 +881,10 @@ impl CacheHub {
 
     /// El perfil normal pasa a guardar en `dir` (sellado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
+        // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
+        if encrypt && !sillar_crypto::seal::AVAILABLE {
+            return;
+        }
         let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(Dpapi)) } else { None };
         self.open_store(Box::new(DiskStore::open(dir, cipher)));
     }
@@ -1711,6 +1715,29 @@ mod tests {
         drop(hub);
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(got[0].1, Outcome::Names(vec![]), "el borrado pedido no se aplico");
+    }
+
+    /// Donde el sistema no sella, el perfil cifrado sigue funcionando en memoria y no deja nada en disco.
+    #[cfg(not(windows))]
+    #[test]
+    fn sin_sellado_funciona_en_memoria_y_no_escribe() {
+        let d = std::env::temp_dir().join(format!("sillar-cache-sellado-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut hub = CacheHub::new();
+        hub.open_profile(&d, true);
+        let c = client(1);
+        let h = open_handle(&mut hub, false, c);
+        send(&mut hub, false, c, put_call(h, "https://a.example/secreto", b"cuerpo-secreto".repeat(100)), 2);
+        let mut got = Vec::new();
+        wait_until("put", || {
+            replies(&mut hub, &mut got);
+            !got.is_empty()
+        });
+        assert!(!matches!(got[0].1, Outcome::Failed(_)), "guardar falla: {:?}", got[0].1);
+        hub.flush();
+        hub.flush_wait();
+        drop(hub);
+        assert!(!d.exists(), "ha montado el disco sin poder sellar");
     }
 
     /// Los turnos son por renderer: abrir muchos `ctx` no da mas turnos que a otra pestana.

@@ -6,6 +6,8 @@
 //! trabajo). Las constantes salen de los primos como dice la norma (calculadas con raices enteras
 //! exactas); los vectores y la comparacion con CNG en las pruebas las cubren.
 
+use crate::wipe_words;
+
 /// Constantes de ronda de SHA-256: 32 bits de la parte fraccionaria de la raiz cubica de los 64 primeros primos.
 const K256: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74,
@@ -280,10 +282,8 @@ impl Sha256 {
 
 impl Drop for Sha256 {
     fn drop(&mut self) {
-        self.h = [0; 8];
-        self.buf = [0; 64];
-        std::hint::black_box(&mut self.h);
-        std::hint::black_box(&mut self.buf);
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.buf);
     }
 }
 
@@ -317,8 +317,7 @@ fn compress256(h: &mut [u32; 8], block: &[u8; 64]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
         *x = x.wrapping_add(y);
     }
-    w.fill(0);
-    std::hint::black_box(&mut w);
+    wipe_words(&mut w);
 }
 
 /// SHA-512 incremental (y SHA-384, que es SHA-512 con otro valor inicial y la salida recortada).
@@ -396,10 +395,8 @@ impl Sha512 {
 
 impl Drop for Sha512 {
     fn drop(&mut self) {
-        self.h = [0; 8];
-        self.buf = [0; 128];
-        std::hint::black_box(&mut self.h);
-        std::hint::black_box(&mut self.buf);
+        wipe_words(&mut self.h);
+        wipe_words(&mut self.buf);
     }
 }
 
@@ -435,6 +432,5 @@ fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
         *x = x.wrapping_add(y);
     }
-    w.fill(0);
-    std::hint::black_box(&mut w);
+    wipe_words(&mut w);
 }

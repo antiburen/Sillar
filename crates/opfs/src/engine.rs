@@ -242,7 +242,7 @@ pub struct Engine {
 
 /// Como el de Cache Storage: un resumen que nadie puede hacer coincidir con el de otro.
 fn base_name(key: &OriginKey) -> String {
-    let h = sillar_sys::crypto::sha256(format!("{}\n{}", key.0, key.1).as_bytes()).unwrap_or([0; 32]);
+    let h = sillar_crypto::fachada::sha256(format!("{}\n{}", key.0, key.1).as_bytes());
     h[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 

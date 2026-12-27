@@ -157,7 +157,7 @@ impl Unsent {
 pub fn new_entry_id() -> String {
     let mut b = [0u8; 16];
     // Sin azar del sistema no se inventa: la entrada queda sin nombre.
-    if sillar_sys::crypto::random_bytes(&mut b).is_err() {
+    if sillar_crypto::fachada::random(&mut b).is_err() {
         return String::new();
     }
     b[6] = (b[6] & 0x0f) | 0x40;

@@ -14,8 +14,9 @@ sillar-arch.workspace = true
 workspace = true
 
 [dev-dependencies]
-# MD5 por CNG, Media Foundation y tiempo de CPU en pruebas y ejemplos.
+# Media Foundation y tiempo de CPU en pruebas y ejemplos; el MD5 de las sumas publicadas, del segundo.
 sillar-sys.workspace = true
+sillar-crypto.workspace = true
 sillar-media.workspace = true
 # El ejemplo que mide decodifica tambien el audio de un WebM.
 sillar-opus.workspace = true

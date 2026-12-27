@@ -7,16 +7,11 @@
 use sillar_vp8::{Decoder, Picture};
 
 fn md5(p: &Picture) -> String {
-    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
-    for y in 0..p.height {
-        h.update(&p.y()[y * p.y_stride()..][..p.width]);
-    }
+    let mut rows: Vec<&[u8]> = (0..p.height).map(|y| &p.y()[y * p.y_stride()..][..p.width]).collect();
     for plane in [p.u(), p.v()] {
-        for y in 0..p.height.div_ceil(2) {
-            h.update(&plane[y * p.uv_stride()..][..p.width.div_ceil(2)]);
-        }
+        rows.extend((0..p.height.div_ceil(2)).map(|y| &plane[y * p.uv_stride()..][..p.width.div_ceil(2)]));
     }
-    h.finish().expect("md5").iter().map(|b| format!("{b:02x}")).collect()
+    sillar_crypto::fachada::md5(&rows).expect("md5").iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Fotogramas de un IVF: cabecera de 32 bytes y, por fotograma, tamano de 4 y marca de 8.

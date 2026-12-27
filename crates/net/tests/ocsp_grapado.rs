@@ -5,8 +5,8 @@
 // Con la validacion y el TLS de Windows.
 #![cfg(windows)]
 
+use sillar_crypto::fachada::{self, Curve};
 use sillar_net::*;
-use sillar_sys::crypto::keys::{self as sys, Curve};
 use sillar_sys::tls::set_test_root;
 use sillar_tls::server::{self, Ca, Faults, LEAF_SERIAL, OcspStatus, Setup};
 use sillar_url::Url;
@@ -70,7 +70,7 @@ fn connect(staple: Staple, online: OcspStatus) -> (Verdict, usize) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let ca = Ca::new();
-    let key = sys::ec_generate(Curve::P256).unwrap();
+    let key = fachada::ec_generate(Curve::P256).unwrap();
     let now = now();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ocsp = format!("http://{}/", listener.local_addr().unwrap());

@@ -7,7 +7,7 @@
 //! desplaza y hace XOR. Sin tablas ni ramas que dependan de la clave o de los datos.
 
 use super::aes::Aes;
-use crate::{Error, ct_eq, wipe};
+use crate::{Error, ct_eq, wipe, wipe_words};
 
 /// Mayor entrada de una operacion: el contador de 32 bits da `2^32 - 2` bloques.
 pub const MAX_INPUT: u64 = ((1u64 << 32) - 2) * 16;
@@ -87,9 +87,8 @@ impl Ghash {
         b[8..].copy_from_slice(&((ct_len as u64) * 8).to_be_bytes());
         self.y = gf_mul(self.y ^ to_poly(&b), self.h);
         let out = from_poly(self.y);
-        self.y = 0;
-        self.h = 0;
-        std::hint::black_box((&mut self.y, &mut self.h));
+        wipe_words(std::slice::from_mut(&mut self.y));
+        wipe_words(std::slice::from_mut(&mut self.h));
         out
     }
 }
@@ -239,8 +238,7 @@ impl AesGcm {
 
 impl Drop for AesGcm {
     fn drop(&mut self) {
-        self.h = 0;
-        std::hint::black_box(&mut self.h);
+        wipe_words(std::slice::from_mut(&mut self.h));
     }
 }
 

@@ -5,13 +5,8 @@ use super::*;
 use crate::omitida;
 
 fn md5_frame(f: &Frame) -> String {
-    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
-    for p in 0..3 {
-        for row in f.rows(p) {
-            h.update(row);
-        }
-    }
-    h.finish().expect("md5").iter().map(|b| format!("{b:02x}")).collect()
+    let rows: Vec<&[u8]> = (0..3).flat_map(|p| f.rows(p)).collect();
+    sillar_crypto::fachada::md5(&rows).expect("md5").iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Fotogramas de video de un WebM, en orden.

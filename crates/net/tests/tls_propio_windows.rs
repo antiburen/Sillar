@@ -6,8 +6,8 @@
 // Con la validacion y el TLS de Windows.
 #![cfg(windows)]
 
+use sillar_crypto::fachada::{self, Curve};
 use sillar_net::*;
-use sillar_sys::crypto::keys::{self as sys, Curve};
 use sillar_sys::tls::{TlsError, verify_chain};
 use sillar_tls::server::{self, Ca, Faults, Setup};
 use sillar_url::Url;
@@ -20,7 +20,7 @@ fn now() -> i64 {
 #[test]
 fn ca_desconocida_con_la_cadena_de_windows() {
     let ca = Ca::new();
-    let key = sys::ec_generate(Curve::P256).unwrap();
+    let key = fachada::ec_generate(Curve::P256).unwrap();
     let cert = ca.issue(&key, &["127.0.0.1"], now() - 86_400, now() + 30 * 86_400);
     // Directamente.
     assert!(matches!(verify_chain("127.0.0.1", std::slice::from_ref(&cert)), Err(TlsError::UntrustedRoot(Some(_)))));

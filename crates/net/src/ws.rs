@@ -14,7 +14,8 @@ use crate::headers::is_token;
 use crate::policy;
 use crate::request::AddressSpace;
 use crate::wsframe::{self as fr, Assembler, Frame, FrameReader, Message, Violation};
-use sillar_sys::crypto::{HashAlg, hash, random_bytes};
+use sillar_crypto::Hash;
+use sillar_crypto::fachada::random;
 use sillar_url::{Origin, Site, Url};
 use std::io::{Read, Write};
 use std::sync::Arc;
@@ -450,7 +451,7 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
 
     // Peticion.
     let mut key_raw = [0u8; 16];
-    random_bytes(&mut key_raw).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
+    random(&mut key_raw).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
     let key = sillar_codec::base64::encode(&key_raw);
     let mut headers: Vec<(String, String)> = vec![
         ("Host".into(), url.host_port()),
@@ -537,7 +538,7 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
     if accept.is_none() || accepts.next().is_some() {
         return Err(NetError::Protocol("Sec-WebSocket-Accept ausente o repetido".into()));
     }
-    let digest = hash(HashAlg::Sha1, format!("{key}{GUID}").as_bytes()).map_err(|_| NetError::Config("SHA-1 no disponible".into()))?;
+    let digest = Hash::Sha1.digest(format!("{key}{GUID}").as_bytes()).map_err(|_| NetError::Config("SHA-1 no disponible".into()))?;
     if accept != Some(sillar_codec::base64::encode(&digest).as_str()) {
         return Err(NetError::Protocol("Sec-WebSocket-Accept no coincide".into()));
     }
@@ -596,7 +597,7 @@ fn abnormal() -> WsEvent {
 impl Session {
     fn write_frame(&mut self, opcode: u8, fin: bool, payload: &[u8]) -> Result<(), NetError> {
         let mut mask = [0u8; 4];
-        random_bytes(&mut mask).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
+        random(&mut mask).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
         let data = fr::encode_frame(opcode, fin, payload, mask);
         self.write_raw(&data)
     }

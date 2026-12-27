@@ -17,7 +17,7 @@ crate sillar-codec      0
 # Lo comun de los almacenes del perfil: sellado, borrados pendientes y formato de listas.
 crate sillar-store      0
 crate sillar-av1        0
-crate sillar-vp8        1  sillar-arch dev:sillar-sys
+crate sillar-vp8        1  sillar-arch dev:sillar-crypto
 crate sillar-url        0  dev:sillar-sys
 crate sillar-encoding   0  dev:sillar-sys
 crate sillar-dom        0
@@ -32,7 +32,7 @@ crate sillar-webaudio   0
 crate sillar-protocol   0
 crate sillar-webgl      0  dev:sillar-sys dev:sillar-sys-gpu
 crate sillar-shmem      2  sillar-sys
-crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-media dev:sillar-opus
+crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-crypto dev:sillar-media dev:sillar-opus
 crate sillar-opus       1  sillar-arch dev:sillar-sys
 crate sillar-xtask      0
 crate sillar-css-syntax 0
@@ -45,14 +45,14 @@ crate sillar-formvalue  1  sillar-strings
 # Lo que comparten el broker y los lados del navegador de la GPU y de los medios.
 crate sillar-host-base  2  sillar-sys sillar-protocol
 # Los service workers en disco: sin red, sin protocolo y sin el broker.
-crate sillar-host-sw    3  sillar-sys sillar-codec sillar-idb sillar-sw
+crate sillar-host-sw    3  sillar-sys sillar-crypto sillar-codec sillar-idb sillar-sw
 crate sillar-html       1  sillar-dom sillar-encoding dev:sillar-html
 crate sillar-selectors  1  sillar-css-syntax sillar-dom
 crate sillar-css-values 1  sillar-css-syntax
 crate sillar-image      2  sillar-arch sillar-codec sillar-av1 sillar-vp8 dev:sillar-sys
 crate sillar-idb        1  sillar-codec sillar-store dev:sillar-sys
 # El sistema de archivos privado de cada origen, del lado del navegador.
-crate sillar-opfs       2  sillar-sys sillar-codec sillar-store sillar-files sillar-protocol
+crate sillar-opfs       3  sillar-sys sillar-crypto sillar-codec sillar-store sillar-files sillar-protocol
 crate sillar-text       1  sillar-codec sillar-unicode
 # Direct3D 11 y DirectComposition (con unsafe).
 crate sillar-sys-gpu     2  sillar-sys sillar-sys-ffi
@@ -65,10 +65,10 @@ crate sillar-sys-devices 2 sillar-sys sillar-sys-ffi
 crate sillar-coord      2  sillar-sys sillar-url sillar-protocol
 crate sillar-devices    3  sillar-sys-devices sillar-url sillar-protocol
 crate sillar-cache-wire 2  sillar-idb
-crate sillar-capture    3  sillar-sys sillar-sys-capture sillar-media sillar-protocol dev:sillar-captureproc dev:sillar-capture
+crate sillar-capture    3  sillar-sys sillar-crypto sillar-sys-capture sillar-media sillar-protocol dev:sillar-captureproc dev:sillar-capture
 crate sillar-sw         2  sillar-idb sillar-url
-crate sillar-cache      3  sillar-sys sillar-url sillar-idb sillar-cache-wire sillar-protocol
-crate sillar-profile    2  sillar-sys sillar-url sillar-protocol
+crate sillar-cache      3  sillar-sys sillar-crypto sillar-url sillar-idb sillar-cache-wire sillar-protocol
+crate sillar-profile    3  sillar-sys sillar-crypto sillar-url sillar-protocol
 crate sillar-js-syntax  1  sillar-js-base sillar-unicode
 crate sillar-wasm       3  sillar-shmem
 
@@ -84,13 +84,13 @@ crate sillar-js-compiler 2 sillar-js-base sillar-js-syntax
 # Capa 3: layout, maquina virtual de JS y contratos de la API web con el integrador.
 # El lado del navegador del proceso de GPU.
 crate sillar-gpuhost    5  sillar-sys sillar-protocol sillar-gpuproc sillar-webgl sillar-host-base sillar-sys-gpu
-crate sillar-net        4  sillar-sys sillar-codec sillar-url sillar-tls sillar-idb dev:sillar-net
+crate sillar-net        4  sillar-sys sillar-crypto sillar-codec sillar-url sillar-tls sillar-idb dev:sillar-net
 crate sillar-layout     3  sillar-dom sillar-css sillar-text dev:sillar-sys
 crate sillar-js         3  sillar-js-base sillar-unicode sillar-js-syntax sillar-js-compiler sillar-shmem sillar-temporal sillar-intl dev:sillar-sys
 crate sillar-webapi-host 3 sillar-url sillar-dom sillar-css sillar-webgl sillar-arch
-# Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: sillar-codec y sillar-sys (CNG,
-# cifrado) en F1; sillar-image, sillar-text y sillar-gfx en F2 (docs/estado/pdf.md).
-crate sillar-pdf        3  sillar-sys sillar-codec sillar-image sillar-text sillar-gfx
+# Interprete de PDF del visor (entrada hostil, corre en el renderer). Por fases: sillar-codec y sillar-crypto
+# (cifrado) en F1; sillar-image, sillar-text y sillar-gfx en F2 (docs/estado/pdf.md).
+crate sillar-pdf        3  sillar-crypto sillar-codec sillar-image sillar-text sillar-gfx
 
 # Capa 4: nucleo de la API web y piezas del motor sin JavaScript.
 # Las fuentes web de una pagina (@font-face), sin el motor.
@@ -102,7 +102,7 @@ crate sillar-headerpolicy 4 sillar-url sillar-protocol sillar-webapi-host
 crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess
 crate sillar-mediahost  6  sillar-sys sillar-url sillar-net sillar-protocol sillar-media sillar-profile sillar-mediaproc sillar-gpuhost sillar-host-base
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
-crate sillar-parked     5  sillar-sys sillar-url sillar-net sillar-idb sillar-cache sillar-protocol dev:sillar-sw dev:sillar-cache-wire
+crate sillar-parked     5  sillar-sys sillar-crypto sillar-url sillar-net sillar-idb sillar-cache sillar-protocol dev:sillar-sw dev:sillar-cache-wire
 crate sillar-canvas     4  sillar-gfx sillar-image sillar-text sillar-webapi-host
 crate sillar-compose    4  sillar-css sillar-gfx sillar-layout sillar-text
 crate sillar-anim       4  sillar-css sillar-dom sillar-webapi-host dev:sillar-html
@@ -181,13 +181,13 @@ crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sill
 crate sillar-engine     8  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
-crate sillar-host       8  sillar-sys sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
+crate sillar-host       8  sillar-sys sillar-crypto sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
 
 # Capa 9: proceso renderer (en sandbox; ver `prohibido`).
-crate sillar-renderer   9  sillar-sys sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
+crate sillar-renderer   9  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu
+crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

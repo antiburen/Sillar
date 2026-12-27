@@ -1502,7 +1502,7 @@ impl Fetcher {
 /// Un numero nuevo para una respuesta de la red.
 fn new_identity() -> Result<u64, NetError> {
     let mut b = [0u8; 8];
-    sillar_sys::crypto::random_bytes(&mut b).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
+    sillar_crypto::fachada::random(&mut b).map_err(|_| NetError::Config("aleatoriedad no disponible".into()))?;
     Ok(u64::from_le_bytes(b))
 }
 

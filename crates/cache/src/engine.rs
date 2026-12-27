@@ -285,13 +285,11 @@ pub(crate) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
-fn fresh_key() -> [u8; 32] {
+/// Una clave de relleno nueva; `None` sin azar del sistema (con una fija se veria el tamano real).
+fn fresh_key() -> Option<[u8; 32]> {
     let mut k = [0u8; 32];
-    if sillar_sys::crypto::random_bytes(&mut k).is_err() {
-        // Sin aleatoriedad del sistema: una clave fija sigue ocultando el tamano real.
-        k = [0xA5; 32];
-    }
-    k
+    sillar_crypto::fachada::random(&mut k).ok()?;
+    Some(k)
 }
 
 impl Part {
@@ -486,14 +484,10 @@ impl Default for Engine {
 /// la peticion con la clave de la particion, reducido al rango. Las demas traen el suyo
 /// ([`bodies::Opaque::padding`]).
 fn padding(key: &[u8; 32], url: &str) -> u64 {
-    match sillar_sys::crypto::keys::hmac(sillar_sys::crypto::HashAlg::Sha256, key, url.as_bytes()) {
-        Ok(h) => {
-            let mut b = [0u8; 8];
-            b.copy_from_slice(&h[..8]);
-            u64::from_le_bytes(b) % PADDING_RANGE
-        }
-        Err(_) => PADDING_RANGE - 1,
-    }
+    let h = sillar_crypto::fachada::hmac_sha256(key, url.as_bytes());
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&h[..8]);
+    u64::from_le_bytes(b) % PADDING_RANGE
 }
 
 /// Un cambio de un lote: la entrada que ocupaba `.0` y ahora no esta, o `None` si el lote la puso.
@@ -978,7 +972,15 @@ impl Engine {
         if self.broken.contains(part) {
             return Ok(Outcome::Failed(Failure::Unknown));
         }
-        let p = self.parts.entry(part.clone()).or_insert_with(|| Part::with_key(fresh_key()));
+        if !self.parts.contains_key(part) {
+            let Some(key) = fresh_key() else {
+                return Ok(Outcome::Failed(Failure::Unknown));
+            };
+            self.parts.insert(part.clone(), Part::with_key(key));
+        }
+        let Some(p) = self.parts.get_mut(part) else {
+            return Ok(Outcome::Failed(Failure::Unknown));
+        };
         p.last_use = self.clock;
         let id = match p.id_of(&name) {
             Some(id) => id,
@@ -1481,7 +1483,8 @@ impl Engine {
                 }
                 p.usage = 0;
                 p.garbage.clear();
-                p.pad_key = fresh_key();
+                // Sin azar se queda la de antes, que tampoco es fija.
+                p.pad_key = fresh_key().unwrap_or(p.pad_key);
             }
             if let Some(store) = self.store.as_mut() {
                 store.remove(&k);

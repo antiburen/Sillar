@@ -17,6 +17,8 @@ mod aes;
 pub mod alg;
 #[cfg(test)]
 mod azar_tests;
+#[cfg(test)]
+mod borrado_tests;
 // Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`): verificar firmas y, en las curvas, generar, ECDH
 // y firmar. La `fachada` la usa donde no hay CNG.
 mod curvas;
@@ -39,6 +41,7 @@ pub mod prim;
 mod propio_tests;
 mod rsa;
 mod rsa_nucleo;
+pub mod seal;
 mod store;
 pub mod x509;
 
@@ -151,17 +154,16 @@ impl From<prim::HashKind> for Hash {
     }
 }
 
+pub(crate) use sillar_sys::memory::wipe_words;
+
 /// Sobrescribe un buffer con ceros sin que el compilador lo elimine.
 pub fn wipe(buf: &mut [u8]) {
     sillar_sys::memory::wipe(buf);
 }
 
-/// Sobrescribe palabras secretas con ceros.
+/// Sobrescribe palabras secretas con ceros, con escrituras volatiles.
 pub(crate) fn wipe_u64(buf: &mut [u64]) {
-    for w in buf.iter_mut() {
-        *w = 0;
-    }
-    std::hint::black_box(buf);
+    sillar_sys::memory::wipe_words(buf);
 }
 
 /// Bytes secretos que se borran al soltarse.

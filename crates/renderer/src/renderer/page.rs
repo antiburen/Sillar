@@ -26,6 +26,7 @@ use super::engine::{EngineHost, EngineInit, Environment, FetchRequest, Navigatio
 use crate::area;
 use crate::jar::{self, Jar, is_partitioned};
 use crate::translate::{incoming_ref, input, media_update, mse_codec, window_ref};
+use sillar_crypto::Hash;
 use sillar_engine::Page;
 use sillar_engine::host as e;
 use sillar_gfx::IRect;
@@ -352,19 +353,18 @@ struct SysCrypto;
 
 impl e::ThreadCrypto for SysCrypto {
     fn random_bytes(&self, out: &mut [u8]) {
-        if sillar_sys::crypto::random_bytes(out).is_err() {
+        if sillar_crypto::fachada::random(out).is_err() {
             std::process::exit(7);
         }
     }
     fn digest(&self, alg: e::DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
-            e::DigestAlg::Sha1 => H::Sha1,
-            e::DigestAlg::Sha256 => H::Sha256,
-            e::DigestAlg::Sha384 => H::Sha384,
-            e::DigestAlg::Sha512 => H::Sha512,
+            e::DigestAlg::Sha1 => Hash::Sha1,
+            e::DigestAlg::Sha256 => Hash::Sha256,
+            e::DigestAlg::Sha384 => Hash::Sha384,
+            e::DigestAlg::Sha512 => Hash::Sha512,
         };
-        sillar_sys::crypto::hash(alg, data).ok()
+        alg.digest(data).ok()
     }
 }
 
@@ -544,21 +544,20 @@ impl e::ScriptServices for Services {
         Some(std::sync::Arc::new(ThreadCookie { doc: self.gl, last: Default::default() }))
     }
     fn random_bytes(&mut self, out: &mut [u8]) {
-        if sillar_sys::crypto::random_bytes(out).is_err() {
+        if sillar_crypto::fachada::random(out).is_err() {
             // Sin aleatoriedad del sistema no se entrega nada predecible: el proceso no
             // puede seguir dando claves a las paginas.
             std::process::exit(7);
         }
     }
     fn digest(&mut self, alg: e::DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
-            e::DigestAlg::Sha1 => H::Sha1,
-            e::DigestAlg::Sha256 => H::Sha256,
-            e::DigestAlg::Sha384 => H::Sha384,
-            e::DigestAlg::Sha512 => H::Sha512,
+            e::DigestAlg::Sha1 => Hash::Sha1,
+            e::DigestAlg::Sha256 => Hash::Sha256,
+            e::DigestAlg::Sha384 => Hash::Sha384,
+            e::DigestAlg::Sha512 => Hash::Sha512,
         };
-        sillar_sys::crypto::hash(alg, data).ok()
+        alg.digest(data).ok()
     }
     fn cookies(&mut self) -> String {
         if !self.cookies_allowed {
@@ -908,13 +907,12 @@ impl e::Host for Bridge<'_> {
         self.0.request_animation_frame();
     }
     fn digest(&mut self, alg: e::HashAlg, data: &[u8]) -> Option<Vec<u8>> {
-        use sillar_sys::crypto::HashAlg as H;
         let alg = match alg {
-            e::HashAlg::Sha256 => H::Sha256,
-            e::HashAlg::Sha384 => H::Sha384,
-            e::HashAlg::Sha512 => H::Sha512,
+            e::HashAlg::Sha256 => Hash::Sha256,
+            e::HashAlg::Sha384 => Hash::Sha384,
+            e::HashAlg::Sha512 => Hash::Sha512,
         };
-        sillar_sys::crypto::hash(alg, data).ok()
+        alg.digest(data).ok()
     }
     fn console(&mut self, level: e::ConsoleLevel, message: &str, source: &str, line: u32) {
         let level = match level {

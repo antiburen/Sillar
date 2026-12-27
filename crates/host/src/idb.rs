@@ -44,10 +44,10 @@ pub fn host_of(origin: &str) -> &str {
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, E_IDB).ok()
+        sillar_crypto::seal::protect(plain, E_IDB).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, E_IDB).ok()
+        sillar_crypto::seal::unprotect(sealed, E_IDB).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)
@@ -130,6 +130,10 @@ impl IdbHub {
 
     /// El perfil normal pasa a guardar en `dir` (cifrado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
+        // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
+        if encrypt && !sillar_crypto::seal::AVAILABLE {
+            return;
+        }
         let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(Dpapi)) } else { None };
         let mut b = Backend::with_disk(sillar_webapi::idb_extractor(), Disk::open(dir, cipher));
         b.set_injector(sillar_webapi::idb_injector());

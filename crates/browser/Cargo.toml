@@ -42,6 +42,7 @@ sillar-webapi.workspace = true
 sillar-webgl.workspace = true
 sillar = { path = ".", features = ["pruebas"] }
 sillar-sys-gpu.workspace = true
+sillar-crypto.workspace = true
 
 [lints]
 workspace = true

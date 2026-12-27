@@ -117,7 +117,7 @@ impl DiskStore {
     /// Nombre de la carpeta de la particion.
     fn folder(part: &OriginKey) -> String {
         let key = format!("{}\n{}", part.0, part.1);
-        let h = sillar_sys::crypto::sha256(key.as_bytes()).unwrap_or([0; 32]);
+        let h = sillar_crypto::fachada::sha256(key.as_bytes());
         h[..16].iter().map(|b| format!("{b:02x}")).collect()
     }
 

@@ -11,6 +11,7 @@ dependencies = [
  "sillar-capture",
  "sillar-captureproc",
  "sillar-codec",
+ "sillar-crypto",
  "sillar-devices",
  "sillar-drag",
  "sillar-engine",
@@ -58,6 +59,7 @@ name = "sillar-cache"
 version = "0.1.0"
 dependencies = [
  "sillar-cache-wire",
+ "sillar-crypto",
  "sillar-idb",
  "sillar-protocol",
  "sillar-sys",
@@ -87,6 +89,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-capture",
  "sillar-captureproc",
+ "sillar-crypto",
  "sillar-media",
  "sillar-protocol",
  "sillar-sys",
@@ -111,6 +114,7 @@ name = "sillar-codecs"
 version = "0.1.0"
 dependencies = [
  "sillar-arch",
+ "sillar-crypto",
  "sillar-media",
  "sillar-opus",
  "sillar-sys",
@@ -400,6 +404,7 @@ dependencies = [
  "sillar-capture",
  "sillar-codec",
  "sillar-coord",
+ "sillar-crypto",
  "sillar-devices",
  "sillar-drag",
  "sillar-encoding",
@@ -443,6 +448,7 @@ name = "sillar-host-sw"
 version = "0.1.0"
 dependencies = [
  "sillar-codec",
+ "sillar-crypto",
  "sillar-idb",
  "sillar-sw",
  "sillar-sys",
@@ -566,6 +572,7 @@ name = "sillar-net"
 version = "0.1.0"
 dependencies = [
  "sillar-codec",
+ "sillar-crypto",
  "sillar-idb",
  "sillar-net",
  "sillar-sys",
@@ -578,6 +585,7 @@ name = "sillar-opfs"
 version = "0.1.0"
 dependencies = [
  "sillar-codec",
+ "sillar-crypto",
  "sillar-files",
  "sillar-protocol",
  "sillar-store",
@@ -598,6 +606,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-cache",
  "sillar-cache-wire",
+ "sillar-crypto",
  "sillar-idb",
  "sillar-net",
  "sillar-protocol",
@@ -611,9 +620,9 @@ name = "sillar-pdf"
 version = "0.1.0"
 dependencies = [
  "sillar-codec",
+ "sillar-crypto",
  "sillar-gfx",
  "sillar-image",
- "sillar-sys",
  "sillar-text",
 ]
 
@@ -648,6 +657,7 @@ dependencies = [
 name = "sillar-profile"
 version = "0.1.0"
 dependencies = [
+ "sillar-crypto",
  "sillar-protocol",
  "sillar-sys",
  "sillar-url",
@@ -661,6 +671,7 @@ version = "0.1.0"
 name = "sillar-renderer"
 version = "0.1.0"
 dependencies = [
+ "sillar-crypto",
  "sillar-drag",
  "sillar-engine",
  "sillar-gfx",
@@ -823,7 +834,7 @@ name = "sillar-vp8"
 version = "0.1.0"
 dependencies = [
  "sillar-arch",
- "sillar-sys",
+ "sillar-crypto",
 ]
 
 [[package]]

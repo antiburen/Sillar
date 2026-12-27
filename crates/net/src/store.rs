@@ -13,7 +13,7 @@ const VERSION: u8 = 1;
 pub(crate) const MAX_STATE_FILE: u64 = 64 * 1024 * 1024;
 
 pub(crate) fn save(path: &Path, entropy: &[u8], plain: &[u8]) -> Result<(), NetError> {
-    let blob = sillar_sys::crypto::protect(plain, entropy).map_err(|e| NetError::Config(format!("DPAPI: {e}")))?;
+    let blob = sillar_crypto::seal::protect(plain, entropy).map_err(|e| NetError::Config(format!("DPAPI: {e}")))?;
     let mut data = Vec::with_capacity(blob.len() + 5);
     data.extend_from_slice(MAGIC);
     data.push(VERSION);
@@ -26,7 +26,7 @@ pub(crate) fn save(path: &Path, entropy: &[u8], plain: &[u8]) -> Result<(), NetE
 pub(crate) fn load(path: &Path, entropy: &[u8], patient: bool) -> Stored<Vec<u8>> {
     let parse = |data: &[u8]| {
         let body = (data.len() >= 5 && &data[..4] == MAGIC && data[4] == VERSION).then(|| &data[5..]).ok_or(Bad::Damaged)?;
-        sillar_sys::crypto::unprotect(body, entropy).map_err(|_| Bad::Unread)
+        sillar_crypto::seal::unprotect(body, entropy).map_err(|_| Bad::Unread)
     };
     let read = if patient { sillar_sys::replace::load } else { sillar_sys::replace::load_now };
     read(path, MAX_STATE_FILE, parse)
