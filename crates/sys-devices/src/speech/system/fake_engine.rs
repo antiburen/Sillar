@@ -22,6 +22,8 @@ const PER_WORD: usize = RATE as usize / 5;
 /// muestras y las posiciones de sus sucesos.
 const NATIVE: u32 = RATE / 2;
 
+/// Cuantas veces ha pedido COM el motor.
+static CREATED: AtomicUsize = AtomicUsize::new(0);
 /// Cuantas veces ha empezado y acabado de sintetizar.
 static STARTED: AtomicUsize = AtomicUsize::new(0);
 /// Cuantas palabras ha empezado a escribir.
@@ -315,6 +317,7 @@ unsafe extern "system" fn factory_query(this: *mut c_void, iid: *const GUID, out
 }
 
 unsafe extern "system" fn factory_create(_: *mut c_void, _: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+    CREATED.fetch_add(1, Ordering::SeqCst);
     // SAFETY: como arriba.
     unsafe { engine_query(std::ptr::null_mut(), iid, out) }
 }
@@ -379,7 +382,8 @@ fn spoken(text: &str, muted: bool, orders: Receiver<Order>) -> Spoken {
     let out = speaker.clone();
     let mut open = move || Ok(Box::new(Fake(out.clone())) as Box<dyn Output>);
     let token = token().expect("ficha");
-    say(&u, Some(&token), muted, &orders, &report, &mut open, PER_WORD * 3).expect("dice");
+    say(&u, Some(&token), muted, &orders, &report, &mut open, PER_WORD * 3)
+        .unwrap_or_else(|e| panic!("no la dice: {e}; motores pedidos {}, frases empezadas {}", CREATED.load(Ordering::SeqCst), STARTED.load(Ordering::SeqCst)));
     let played = speaker.lock().unwrap().played.clone();
     let (events, at) = events.lock().unwrap().iter().copied().unzip();
     Spoken { events, at, played }
