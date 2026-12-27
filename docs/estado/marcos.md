@@ -224,7 +224,8 @@ por sondeo), los nombres que
 reutilizan la ventana (`window.open`, `<a target>`, `<form target>`), `noopener`, `noreferrer`, `rel`, y la cadena de opciones de
 una ventana emergente (tamaño y sitio). `target=_blank` no da `opener` salvo con `rel=opener`. Lo decide todo el proceso
 navegador: solo se alcanzan las ventanas del mismo grupo, `Cross-Origin-Opener-Policy` lo corta en los dos sentidos, abrir
-exige una pulsación (una, una ventana) y un documento solo cierra la ventana que abrió un script. Como mucho 20 ventanas vivas
+exige una pulsación (una, una ventana) y un documento solo cierra la ventana que abrió un script. `opener = null` quita ese
+camino a lo que se lea después; la referencia que un documento de la ventana ya guardaba sigue sirviendo para `postMessage`. Como mucho 20 ventanas vivas
 abiertas por cada una. La emergente enseña siempre la barra de direcciones, queda entera dentro de la pantalla y, con una
 pregunta del navegador a la vista, se abre en una pestaña (detrás, si la pregunta es de la suya) y ningún `focus()` trae
 otra delante.

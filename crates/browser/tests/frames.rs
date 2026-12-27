@@ -1228,6 +1228,81 @@ fn a_frame_of_a_popup_reaches_the_opener_of_its_window() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// `window.opener = null` solo quita el camino hacia quien la abrio: la referencia que un documento
+/// de la ventana ya guardaba (el de arriba o un marco, tambien mientras se va) sigue llegando,
+/// mientras que `top.opener` leido de nuevo es `null`.
+#[test]
+fn a_window_that_drops_its_opener_still_reaches_it_by_a_kept_reference() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    a.page(
+        "/",
+        "<!DOCTYPE html><title>espera</title><script>
+        const got = [];
+        onmessage = e => { if (e.data === 'fin') document.title = `llegaron ${[...got].sort().join()}`; else got.push(e.data); };
+        window.open('/caja');
+        </script>",
+    );
+    b.page(
+        "/sola",
+        "<!DOCTYPE html><script>
+        const held = opener;
+        opener = null;
+        held.postMessage(`sola ${opener}`, '*');
+        document.title = 'soltada';
+        </script>",
+    );
+    a.page(
+        "/caja",
+        &format!(
+            "<!DOCTYPE html><title>caja</title><iframe id=antes src='{0}'></iframe><iframe id=despues src='{1}'></iframe><script>
+            let ready = 0;
+            onmessage = e => {{
+              if (e.data === 'listo') {{ if (++ready === 2) antes.src = '{2}'; }}
+              else if (e.data === 'ido antes') {{ window.opener = null; despues.src = '{2}'; }}
+              else if (e.data === 'ido despues') document.title = 'idos';
+            }};
+            </script>",
+            b.url("/antes"),
+            b.url("/despues"),
+            b.url("/nada")
+        ),
+    );
+    for who in ["antes", "despues"] {
+        b.page(
+            &format!("/{who}"),
+            &format!(
+                "<!DOCTYPE html><script>
+                const held = top.opener;
+                addEventListener('pagehide', () => {{
+                  try {{ top.opener.postMessage(`{who} ${{top.opener === held}}`, '*'); }} catch (e) {{}}
+                  held.postMessage('{who} guardada', '*');
+                  parent.postMessage('ido {who}', '*');
+                }});
+                onload = () => parent.postMessage('listo', '*');
+                </script>"
+            ),
+        );
+    }
+    b.page("/nada", "<!DOCTYPE html>");
+
+    let (mut p, mut seen, net) = (popups(), Seen::default(), net());
+    let opener = load_in_tab(&mut p, &net, &a.url("/"), 1);
+    let url = opened(&mut p, &mut seen, 2);
+    load_in_tab(&mut p, &net, &url, 2);
+    title_starting(&mut p, &mut seen, "idos");
+    // La otra, de otro origen, la abre ya la prueba: la primera suelta a quien la abrio.
+    p.test_eval(opener, &format!("void window.open('{}')", b.url("/sola")));
+    let url = opened(&mut p, &mut seen, 3);
+    load_in_tab(&mut p, &net, &url, 3);
+    title_starting(&mut p, &mut seen, "soltada");
+    // El navegador ya entrego o descarto todo lo anterior, que paso antes de esos titulos; lo que
+    // se mande ahora va detras en la misma cola.
+    p.test_eval(opener, "window.postMessage('fin', '*')");
+    let all = title_starting(&mut p, &mut seen, "llegaron");
+    assert_eq!(all, "llegaron antes guardada,antes true,despues guardada,sola null", "{:#?}", p.console(1));
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// La ventana que pide abrir un documento: la enlaza a la pestana `tab` y devuelve su direccion.
 fn opened(p: &mut Processes, seen: &mut Seen, tab: u64) -> String {
     let find = |s: &Seen| {

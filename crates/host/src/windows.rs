@@ -85,6 +85,9 @@ pub(crate) struct Windows {
     keys: HashMap<(PageId, DocumentId, u32), Opened>,
     /// Documentos que tienen una referencia a una ventana: se enteran de que se cierra.
     watchers: Vec<(PageId, DocumentId, WindowRef, u32)>,
+    /// Documentos cuya ventana solto su `opener` mientras estaban en ella: la referencia que
+    /// guarden sigue valiendo (HTML, el setter de `opener`). La ventana y, si fue uno, el marco.
+    dropped: HashMap<(PageId, DocumentId), (u32, Option<FrameId>)>,
     /// Banderas `sandbox` de las pestanas que abrio un documento aislado sin
     /// `allow-popups-to-escape-sandbox`: valen para todo lo que carguen.
     sandboxed: HashMap<u64, u32>,
@@ -290,6 +293,7 @@ impl Processes {
     /// Quien tenia una referencia a `window` la ve cerrada y las que ella abrio se quedan sin
     /// `opener`.
     fn forget_window_refs(&mut self, window: u32) {
+        self.windows.dropped.retain(|_, o| o.0 != window);
         let gone: Vec<_> = self.windows.watchers.extract_if(.., |x| x.3 == window).collect();
         for (page, doc, r, _) in gone {
             self.send_window_state(page, doc, WindowState::Closed { window: r });
@@ -333,6 +337,16 @@ impl Processes {
         }
     }
 
+    /// Apunta los documentos que hay en la ventana `window`, que acaba de soltar `opener`.
+    fn keep_dropped_opener(&mut self, window: u32, opener: (u32, Option<FrameId>)) {
+        let held: Vec<_> = self.pages.keys().copied().filter(|&p| self.window_of(p) == Some(window)).filter_map(|p| Some((p, self.page_doc(p)?))).collect();
+        let gone: Vec<_> = self.windows.dropped.keys().copied().filter(|k| self.page_doc(k.0) != Some(k.1)).collect();
+        for k in gone {
+            self.windows.dropped.remove(&k);
+        }
+        self.windows.dropped.extend(held.into_iter().map(|k| (k, opener)));
+    }
+
     /// Dice al marco de `page` si su ventana superior tiene `opener`.
     pub(crate) fn tell_top_opener(&mut self, page: PageId, opener: bool) {
         if let Some(doc) = self.page_doc(page) {
@@ -364,6 +378,7 @@ impl Processes {
         let shown: Vec<u32> = self.windows.all.iter().filter(|(_, w)| w.page == Some(page)).map(|(id, _)| *id).collect();
         self.windows.keys.retain(|k, _| k.0 != page);
         self.windows.watchers.retain(|x| x.0 != page);
+        self.windows.dropped.retain(|k, _| k.0 != page);
         for id in shown {
             if let Some(w) = self.windows.all.get_mut(&id) {
                 w.page = None;
@@ -457,7 +472,8 @@ impl Processes {
         let target = match r {
             // Desde un marco es el `opener` de su ventana superior (`top.opener`).
             WindowRef::Opener {} => {
-                let (w, frame) = self.windows.all.get(&own?)?.opener?;
+                let now = self.windows.all.get(&own?)?.opener;
+                let (w, frame) = now.or_else(|| self.windows.dropped.get(&(page, self.page_doc(page)?)).copied())?;
                 frame.map_or(Target::Window(w), Target::Frame)
             }
             WindowRef::Popup { key } => self.windows.keys.get(&(page, self.page_doc(page)?, *key))?.target,
@@ -938,10 +954,9 @@ impl Processes {
             WindowOp::Disown {} => {
                 if self.top_of(page) == page
                     && let Some(window) = self.window_of(page)
+                    && let Some(opener) = self.windows.all.get_mut(&window).and_then(|w| w.opener.take())
                 {
-                    if let Some(w) = self.windows.all.get_mut(&window) {
-                        w.opener = None;
-                    }
+                    self.keep_dropped_opener(window, opener);
                     self.tell_frames_opener(window);
                 }
             }
