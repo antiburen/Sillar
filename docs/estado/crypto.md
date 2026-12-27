@@ -52,6 +52,13 @@ No hay RSA privado ni RSA-OAEP: generar, firmar, cifrar, descifrar, envolver y d
 privada RSA, dan `NotSupportedError`, y `SubtleCrypto.supports` contesta `false`. Los topes de PBKDF2, HMAC y RSA de
 arriba no cambian.
 
+**Datos guardados en Linux: no disponibles** (falta decidir como se guarda la clave del usuario). `seal::protect` y
+`unprotect` contestan que no estan y nada se guarda en claro en su lugar. IndexedDB, Cache Storage, el sistema de
+archivos privado y los service workers del perfil no montan su almacen en disco (`seal::AVAILABLE`) y funcionan en
+memoria: montandolo, lo escrito se perderia al soltarlo de memoria. Lo demas que va sellado (cookies, HSTS, historial,
+marcadores, sesion, descargas, `localStorage`, contrasenas) falla al guardar y no escribe nada. Lo sellado que hubiera
+en disco no se toca ni se da por perdido.
+
 Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
 un sistema sin CNG y `SILLAR_CRIPTO=parcial` usa lo propio donde existe y CNG para el RSA privado. Vectores de RFC 1321
 (A.5), 2202 (3) y 6070 (2, sin el de 2^24 iteraciones) y contraste con CNG con semilla (`prim/viejos_tests.rs`).

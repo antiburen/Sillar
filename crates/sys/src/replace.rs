@@ -186,6 +186,10 @@ fn failed_again(path: &Path, data: &[u8], now: u64, start: u64) -> bool {
 /// Apunta que lo de `path` (`data`, o su principio) no se ha podido descifrar; `true` si ya se da
 /// por perdido (ver [`failed_again`]). Para quien lee sus archivos sin [`load`].
 pub fn lost(path: &Path, data: &[u8]) -> bool {
+    // Donde el sistema no sella no es el archivo el que falla: se queda como esta, sin contar arranques ni apartarlo.
+    if !crate::crypto::SEALS {
+        return false;
+    }
     static START: OnceLock<u64> = OnceLock::new();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let start = *START.get_or_init(|| now.as_nanos() as u64);
@@ -463,6 +467,20 @@ mod tests {
         assert!(!failed_again(&f, b"z", t, 8) && !failed_again(&f, b"z", t - 3 * day, 9));
         assert!(!failed_again(&f, b"z", t - 3 * day + day - 1, 10));
         assert!(failed_again(&f, b"z", t - 2 * day, 11));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn sin_sellado_nada_se_cuenta_como_perdido() {
+        let d = folder("sin-sellado");
+        let f = d.join("datos");
+        write(&f, b"sellado por otro sistema").unwrap();
+        for _ in 0..5 {
+            assert_eq!(load(&f, 64, |_| Err::<(), _>(Bad::Unread)), Stored::Unread);
+        }
+        assert!(!lost(&f, b"x") && !with(&f, ".fallos").exists());
+        assert_eq!(std::fs::read(&f).unwrap(), b"sellado por otro sistema");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

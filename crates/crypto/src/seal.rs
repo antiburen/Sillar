@@ -5,6 +5,10 @@
 
 pub use sillar_sys::crypto::CryptoError;
 
+/// Si este sistema sella. Donde no, quien escribe al momento y vuelve a leer del disco (IndexedDB, Cache Storage, el
+/// sistema de archivos privado y los service workers) no lo monta: lo perderia al soltarlo de memoria.
+pub const AVAILABLE: bool = sillar_sys::crypto::SEALS;
+
 /// Sella `plain`. `entropy` es un secreto adicional que hara falta para abrirlo (puede estar vacio).
 pub fn protect(plain: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError> {
     sillar_sys::crypto::protect(plain, entropy)
