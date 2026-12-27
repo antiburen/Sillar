@@ -740,6 +740,41 @@ fn a_saved_login_fills_the_dialog_and_waits_for_the_user() {
     assert_eq!(s.asked("/p/dir/pagina").iter().filter(|l| l.contains("dos")).count(), 2, "{log}");
 }
 
+/// Con lo guardado en un dialogo al que llevo otro sitio, el foco empieza en «Cancelar» y un Intro
+/// suelto no manda nada; recargando, o desde el propio sitio, Intro lo manda.
+#[test]
+fn a_filled_dialog_another_site_led_to_does_not_send_on_a_bare_enter() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let port = s.port;
+    let script = [
+        keep_login(port),
+        format!("navegar http://127.0.0.2:{port}/?x\n"),
+        title("listo-x"),
+        format!("js location.href = 'http://127.0.0.1:{port}/p/dir/pagina?ajena'\n"),
+        "esperar_dialogo 120\nreloj 5000\ninforme informe.txt\ntecla enter\n".into(),
+        title("sin-clave-ajena"),
+        "tecla ctrl+r\n".into(),
+        on_dialog("tecla enter"),
+        title("dentro-ajena"),
+        "esperar_carga\n".into(),
+        go(port, "/borra"),
+        title("borrado"),
+        "js location.href = '/p/dir/pagina?propia'\n".into(),
+        on_dialog("tecla enter"),
+        title("dentro-propia"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("llevada", &script);
+    assert!(said.len() == 1 && !said[0].is_empty(), "{said:?}\n{log}");
+    let tried = |query: &str| -> Vec<String> { s.asked("/p/dir/pagina").into_iter().filter(|l| l.contains(query)).collect() };
+    assert_eq!(tried("ajena"), ["-", "-", FIRST].map(|k| format!("A /p/dir/pagina?ajena {k}")), "{log}");
+    assert_eq!(tried("propia"), ["-", FIRST].map(|k| format!("A /p/dir/pagina?propia {k}")), "{log}");
+}
+
 /// Una guardada que ya no vale se manda una vez, a peticion del usuario: despues queda el usuario
 /// y no la contrasena. La nueva se ofrece actualizar.
 #[test]

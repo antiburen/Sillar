@@ -47,6 +47,10 @@ en el guardado siguiente y, si al salir sigue sin escribirse, se avisa por la sa
   - Lo guardado solo rellena el diálogo, seleccionado entero: no sale nada hasta que el usuario lo acepta. Con varios
     usuarios en el mismo `realm` rellena el usado más recientemente. Tras una respuesta rechazada en la pestaña queda el
     usuario y no la contraseña. Lo guardado por `https://` no se ofrece por `http://`: son orígenes distintos.
+  - Si a la página la llevó otro sitio (no la barra, un marcador, la recarga, el historial ni una página del mismo sitio) y
+    el diálogo sale con la contraseña, el foco empieza en «Cancelar»: un Intro suelto no manda nada. Se aparta a propósito
+    de rellenar y aceptar sin más (Chrome, sin comprobar). No cubre una cadena de redirecciones que pase por otro sitio a
+    partir de un enlace del propio, ni lo que preguntan los marcos y subrecursos.
   - En incógnito no se ofrece guardar ni se rellena, aunque esté activado ofrecer lo guardado en incógnito.
   - En la página salen como «Acceso HTTP», sin el texto del `realm` (lo escribe el servidor), y se borran y editan como
     las demás. No van en la exportación CSV ni se importan.
