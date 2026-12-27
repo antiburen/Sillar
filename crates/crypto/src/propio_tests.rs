@@ -545,9 +545,11 @@ mod wycheproof {
 
     /// La unica diferencia con CNG: un `DigestInfo` sin el `NULL` de sus parametros (marca `MissingNull`). CNG lo
     /// acepta; lo propio no, porque RFC 8017, 8.2.2, codifica lo esperado (con `NULL`, 9.2, nota 1) y compara entero.
+    /// Con CNG apartado (`SILLAR_CRIPTO`) los dos lados son lo propio y no hay diferencia.
     fn comparar(t: &J, propio: bool, cng: bool, pkcs1: bool) {
+        let con_cng = std::env::var_os("SILLAR_CRIPTO").is_none();
         let sin_null = pkcs1 && t.arr("flags").iter().any(|f| matches!(f, J::Str(s) if s == "MissingNull"));
-        assert_eq!((propio, cng), if sin_null { (false, true) } else { (cng, cng) }, "#{} {}", t.n("tcId"), t.s("comment"));
+        assert_eq!((propio, cng), if sin_null { (false, con_cng) } else { (cng, cng) }, "#{} {}", t.n("tcId"), t.s("comment"));
     }
 
     /// Como `prim::verify`, con la aritmetica propia.
