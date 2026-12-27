@@ -281,7 +281,10 @@ impl Doc {
         let Some(Popup { node: n, content: Content::List(list) }) = self.view.popup.take() else { return };
         self.view.canvas.stale = true;
         if list.suggest.is_none() {
-            return self.choose(n, vec![i]);
+            self.choose(n, vec![i]);
+            // Como Chrome, elegir en la lista desplegada acaba con un `click` en el `<select>`, cambie o no.
+            self.dispatch(n, DomEvent::Mouse { kind: "click", x: 0.0, y: 0.0, button: 0, clicks: 0 });
+            return;
         }
         let doc = self.dom.doc();
         let Some(option) = list.option(doc, n, i) else { return };

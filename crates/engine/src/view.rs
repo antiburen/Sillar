@@ -1461,7 +1461,9 @@ impl View {
         }
         let changed = {
             let mut forms = self.shared.forms.borrow_mut();
-            let mut changed = forms.mirror(doc, n, &st.value, st.checked, &st.selected);
+            // Lo escrito a medias en un `number` («1.», «-», «1,5») sigue a la vista.
+            let typed = (!st.reset && forms.keeps_typed(doc, n, &st.value)).then(|| forms.value(doc, n));
+            let mut changed = forms.mirror(doc, n, typed.as_deref().unwrap_or(&st.value), st.checked, &st.selected);
             if st.reset && forms.empty_parts(doc, n) && !changed.contains(&n) {
                 changed.push(n);
             }
@@ -2187,7 +2189,7 @@ impl View {
         for n in self.wheel_blockers.iter().flatten() {
             add(*n, (true, true), true);
         }
-        for n in self.shared.forms.borrow().scrollable() {
+        for n in self.shared.forms.borrow().takes_wheel(self.ui.focus) {
             add(n, (false, true), false);
         }
         for (n, (_, view)) in &self.frames {
@@ -2548,7 +2550,7 @@ impl View {
         };
         (!self.env.no_scrollbars && self.root.is_some_and(moves))
             || self.layout.scroll_boxes().into_iter().any(moves)
-            || self.shared.forms.borrow().scrollable().into_iter().next().is_some()
+            || !self.shared.forms.borrow().takes_wheel(self.ui.focus).is_empty()
             || self.frames.values().any(|f| f.1.takes_wheel())
     }
 

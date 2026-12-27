@@ -598,7 +598,7 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     let limit = |a: &str| get_attr(&d, n, a).and_then(|x| parse_int(&x)).map_or(0, |x| x.max(0) as usize);
     use rsm_strings as t;
     Ok(if v.bad_input {
-        t::FORM_BAD_DATE.into()
+        if kind == "number" { t::FORM_NUMBER.into() } else { t::FORM_BAD_DATE.into() }
     } else if v.value_missing {
         match kind.as_str() {
             "checkbox" => t::FORM_CHECKBOX.into(),
@@ -628,9 +628,9 @@ fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
     })
 }
 
-/// El usuario dejo a medias un campo de fecha u hora.
+/// Lo que el usuario dejo escrito no da un valor: una fecha u hora a medias, o un `number` que no lo es.
 fn bad_input(d: &Document, s: &State, n: NodeId) -> bool {
-    s.node_extra.get(&n).is_some_and(|x| x.bad_input) && MomentType::of(&input_type(d, n)).is_some()
+    s.node_extra.get(&n).is_some_and(|x| x.bad_input) && matches!(Kind::of(&input_type(d, n)), Some(Kind::Number | Kind::Moment(_)))
 }
 
 /// `checkValidity` de un control; dispara `invalid` si no es valido: `Some(false)` si la pagina

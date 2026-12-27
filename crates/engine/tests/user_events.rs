@@ -1132,3 +1132,79 @@ fn code_y_location_son_los_de_la_tecla_pulsada() {
     key_down(&mut t, 0x41);
     assert_eq!(log(&mut t), "a,KeyA,0,true");
 }
+
+/// Flechas y rueda en un `number`, como Chrome: el paso de `stepUp()`, con `beforeinput`, `input`
+/// y, solo con las flechas, `change`. La rueda lo da al salir del campo.
+#[test]
+fn flechas_y_rueda_dan_pasos_en_un_number() {
+    let mut t = loaded(
+        "</style><input id=i type=number value=5 step=10 min=0 max=20><input id=j type=number step=any>",
+        "for (const x of 'beforeinput input change wheel'.split(' '))
+           addEventListener(x, e => L.push(x + (e.inputType ? '/' + e.inputType : '') + '=' + e.target.value), true);",
+    );
+    t.click_on("i");
+    for (key, seen) in [
+        (Key::Up, "beforeinput/insertText=5 input=10 change=10"),
+        (Key::Up, "beforeinput/insertText=10 input=20 change=20"),
+        (Key::Up, ""),
+        (Key::Down, "beforeinput/insertText=20 input=10 change=10"),
+    ] {
+        t.key(key);
+        assert_eq!(log(&mut t), seen);
+    }
+    // En la rueda, `dy` positivo es hacia arriba.
+    let (x, y) = center(&mut t, "i");
+    t.move_to(x, y);
+    t.input(InputEvent::Wheel { x, y, dx: 0.0, dy: 1.0, precise: false, mods: Modifiers::default() });
+    t.settle();
+    assert_eq!(log(&mut t), "wheel=10 beforeinput/insertText=10 input=20");
+    t.js("document.activeElement.blur()");
+    assert_eq!(log(&mut t), "change=20");
+    // Sin el foco, la rueda es de la pagina.
+    t.input(InputEvent::Wheel { x, y, dx: 0.0, dy: 1.0, precise: false, mods: Modifiers::default() });
+    t.settle();
+    assert_eq!(log(&mut t), "wheel=20");
+    t.click_on("j");
+    t.key(Key::Down);
+    assert_eq!(t.js("j.value"), "-1");
+}
+
+/// Lo que se teclea a medias en un `number` no es aun un valor, pero no se pierde.
+#[test]
+fn en_un_number_se_puede_escribir_un_negativo_y_un_decimal() {
+    let mut t = loaded("</style><input id=i type=number step=any><input id=k type=number value=abc>", "");
+    assert_eq!(t.js("k.value + '|' + k.validity.badInput"), "|false");
+    for (typed, value) in [("-5", "-5"), ("1.5", "1.5"), ("1e5", "1e5"), ("+3", "3"), ("1x2", "12")] {
+        t.click_on("i");
+        for c in typed.chars() {
+            t.text(&c.to_string());
+        }
+        assert_eq!(t.js("i.value"), value, "{typed}");
+        t.js("i.value = ''; i.blur()");
+    }
+    t.click_on("i");
+    t.text("-");
+    assert_eq!(t.js("[i.value, i.validity.badInput, i.validity.valid, i.matches(':invalid')].join()"), ",true,false,true");
+    assert_eq!(t.value("i"), "-");
+    t.text("7");
+    assert_eq!(t.js("i.value + '|' + i.validity.badInput"), "-7|false");
+}
+
+/// Elegir en la lista de un `<select>` avisa con `input`, `change` y `click`; la misma, solo con
+/// `click` (Chrome). Con la lista cerrada no hay `click`.
+#[test]
+fn elegir_en_la_lista_de_un_select_acaba_en_click() {
+    let mut t = loaded(
+        "</style><select id=s><option>a</option><option>b</option></select>",
+        "for (const x of 'input change click'.split(' ')) s.addEventListener(x, () => L.push(x + '=' + s.value));",
+    );
+    t.click_on("s");
+    assert_eq!(log(&mut t), "click=a");
+    t.key(Key::Down);
+    t.key(Key::Enter);
+    assert_eq!(log(&mut t), "input=b change=b click=b");
+    t.click_on("s");
+    assert_eq!(log(&mut t), "click=b");
+    t.key(Key::Enter);
+    assert_eq!(log(&mut t), "click=b");
+}

@@ -192,6 +192,11 @@ No soportado o pendiente:
   cabe entero en la ventana o el marco, la lista de meses de la cabecera enseña un año cada vez (no hay lista de años),
   no tiene nodos de accesibilidad y `showPicker()` no lo abre en un marco en blanco (`about:blank`). El de `<select>`
   sigue el `color-scheme` del campo, pero no los colores que la página ponga al `<select>` o a sus `<option>` (Chrome sí).
+- `<input type=number>`: sin botones de subir y bajar; dan pasos las flechas y la rueda sobre el campo con el foco,
+  como en Chrome (`step=any` vale 1). Lo escrito a medias se conserva a la vista y cuenta como `badInput`. La coma
+  decimal vale si el primer idioma del usuario es el español, pero el valor que dan las flechas se escribe con punto.
+- `<input type=search>`: sin botón de borrar (Escape sí borra). Ponerlo pide antes `::-webkit-search-cancel-button`:
+  muchas webs pintan su propia aspa y ocultan la del navegador con él, y saldrían dos.
 - `<input type=color>`: el valor se sanea como dice la norma (cualquier color CSS; `alpha` y `colorspace`) y el
   selector (saturación y brillo, tono, opacidad y las muestras del `<datalist>`) lo dibuja el motor como el de fecha y
   con sus mismos límites: hay que caber en la ventana o el marco y no tiene nodos de accesibilidad. No hay cuentagotas

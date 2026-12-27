@@ -1546,6 +1546,12 @@ impl Doc {
         if !self.wheel_event(x, y, dx, dy, hit) {
             return true;
         }
+        // La rueda sobre el `number` con el foco le da un paso en vez de desplazar.
+        if let Some(n) = hit.filter(|&n| dy != 0.0 && self.view.ui.focus == Some(n))
+            && self.step_number(n, dy < 0.0, false)
+        {
+            return true;
+        }
         let doc = self.dom.doc();
         // Un area de texto o una lista desplazan su propio contenido.
         if let Some(n) = hit.filter(|n| self.kind(*n) == Some(Kind::Area))
@@ -1710,6 +1716,9 @@ impl Doc {
         if let Some(n) = focus {
             // Las flechas abren las sugerencias de un campo.
             if matches!(key, Key::Up | Key::Down) && !(mods.ctrl || mods.meta || mods.shift) && self.suggest(n) {
+                return;
+            }
+            if matches!(key, Key::Up | Key::Down) && !(mods.ctrl || mods.alt || mods.meta || mods.shift) && self.step_number(n, key == Key::Up, true) {
                 return;
             }
             if self.editing() == Some(n) && self.edit_key(host, n, key, mods) {
@@ -2021,6 +2030,27 @@ impl Doc {
         forms::disabled(doc, n) || doc.attr(n, "readonly").is_some()
     }
 
+    /// Las flechas y la rueda en un `number`: un paso, con sus avisos. Las flechas lo confirman con
+    /// `change`; la rueda lo deja para cuando el campo pierda el foco (Chrome). `false` si `n` no es
+    /// un `number` que se pueda mover.
+    fn step_number(&mut self, n: NodeId, up: bool, commit: bool) -> bool {
+        if self.fixed_field(n) {
+            return false;
+        }
+        let step = self.view.shared.forms.borrow().number_step(self.dom.doc(), n, up);
+        let Some(next) = step else { return false };
+        if let Some(next) = next
+            && self.dispatch(n, DomEvent::BeforeInput(next.clone(), "insertText"))
+        {
+            let set = self.view.shared.forms.borrow_mut().get_mut(n).map(|c| c.edit.set(next)).is_some();
+            self.after_edit_as(n, set, DomEvent::Input(""));
+            if commit {
+                self.js(move |w| w.commit_value(n));
+            }
+        }
+        true
+    }
+
     /// Tecla en un campo de fecha u hora. `false` si no la usa.
     fn moment_key(&mut self, n: NodeId, key: Key, shift: bool) -> bool {
         let doc = self.dom.doc();
@@ -2088,6 +2118,9 @@ impl Doc {
         // Lo tecleado se anuncia ademas con `textInput`, que tambien puede impedirlo.
         let typed = input_type == "insertText" || input_type == "insertLineBreak" && self.kind(n) == Some(Kind::Area);
         if typed && !self.dispatch(n, DomEvent::TextInput(text.to_string())) {
+            return;
+        }
+        if input_type == "insertText" && !self.view.shared.forms.borrow().accepts(n, text) {
             return;
         }
         let doc = self.dom.doc();

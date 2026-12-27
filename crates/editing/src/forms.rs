@@ -93,6 +93,8 @@ impl Kind {
 #[doc(hidden)] // interno de rsm-engine
 pub struct Control {
     pub kind: Kind,
+    /// Un `<input type=number>`, que por lo demas es un campo de texto.
+    number: bool,
     pub edit: TextEdit,
     /// El usuario cambio el valor: ya no manda el atributo.
     pub dirty: bool,
@@ -181,7 +183,11 @@ pub struct Submission {
 pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
     match kind {
         Kind::Area => normalize(&doc.text_content(n)),
-        Kind::Text | Kind::Password => doc.attr(n, "value").unwrap_or("").chars().filter(|c| !matches!(c, '\n' | '\r')).take(MAX_FIELD / 4).collect(),
+        Kind::Text | Kind::Password => {
+            let v = doc.attr(n, "value").unwrap_or("");
+            let v = if is_number(doc, n) && !valid_number(v) { "" } else { v };
+            v.chars().filter(|c| !matches!(c, '\n' | '\r')).take(MAX_FIELD / 4).collect()
+        }
         Kind::Color => rsm_css::Color::well(doc.attr(n, "value").unwrap_or(""), doc.attr(n, "alpha").is_some(), doc.attr(n, "colorspace")),
         Kind::Range => {
             let (min, max) = range_limits(doc, n);
@@ -192,6 +198,15 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
         Kind::Moment(ty) => rsm_formvalue::sanitize(ty, doc.attr(n, "value").unwrap_or("")).unwrap_or_default(),
         _ => doc.attr(n, "value").unwrap_or("").to_string(),
     }
+}
+
+fn is_number(doc: &Document, n: NodeId) -> bool {
+    doc.element(n).is_some_and(|e| e.is_html("input")) && doc.attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("number"))
+}
+
+/// Vale como `value` de un `number` (un «valid floating-point number»).
+fn valid_number(v: &str) -> bool {
+    v.trim() == v && !v.ends_with('.') && v.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 /// Saltos de linea unificados a `\n` y longitud acotada.
@@ -295,6 +310,7 @@ impl Forms {
         let Some(kind) = Kind::of(doc, n) else { return };
         let c = Control {
             kind,
+            number: is_number(doc, n),
             edit: TextEdit::new(default_value(doc, n, kind)),
             dirty: false,
             checked: None,
@@ -317,9 +333,51 @@ impl Forms {
         self.validate(doc, n);
     }
 
-    /// Controles que pueden desplazar su propio contenido.
-    pub fn scrollable(&self) -> Vec<NodeId> {
-        self.controls.iter().filter(|(_, c)| matches!(c.kind, Kind::Area | Kind::Select)).map(|(n, _)| *n).collect()
+    /// Controles que se quedan con la rueda: los que desplazan su propio contenido y el `number`
+    /// con el foco, que con ella da pasos.
+    pub fn takes_wheel(&self, focus: Option<NodeId>) -> Vec<NodeId> {
+        let taken = |n: &NodeId, c: &Control| matches!(c.kind, Kind::Area | Kind::Select) || c.number && focus == Some(*n);
+        self.controls.iter().filter(|(n, c)| taken(n, c)).map(|(n, _)| *n).collect()
+    }
+
+    /// Si `n` admite que se teclee `text`: en un `number`, solo lo que puede formar un numero.
+    pub fn accepts(&self, n: NodeId, text: &str) -> bool {
+        !self.controls.get(&n).is_some_and(|c| c.number) || text.chars().all(|c| "0123456789.,+-eE".contains(c))
+    }
+
+    /// El valor tal como lo ven los scripts: un `number` escrito sin el `+` de delante y, si el
+    /// idioma separa los decimales con coma, con punto en su sitio.
+    pub fn typed_value(&self, doc: &Document, n: NodeId) -> String {
+        let v = self.value(doc, n);
+        if !self.controls.get(&n).is_some_and(|c| c.number) {
+            return v;
+        }
+        let mut read = v.strip_prefix('+').unwrap_or(&v).to_string();
+        if self.style.spanish && !read.contains('.') {
+            read = read.replacen(',', ".", 1);
+        }
+        if valid_number(&read) { read } else { v }
+    }
+
+    /// Si lo escrito en un `number` sigue a la vista aunque los scripts lean `value`, que es otra
+    /// cosa: un numero a medias («1.», «-») o escrito con coma o `+`.
+    pub fn keeps_typed(&self, doc: &Document, n: NodeId, value: &str) -> bool {
+        if !self.controls.get(&n).is_some_and(|c| c.number) {
+            return false;
+        }
+        if self.bad_input(doc, n) { value.is_empty() } else { self.typed_value(doc, n) == value }
+    }
+
+    /// Las flechas y la rueda en un `number`: el valor tras `stepUp()` o `stepDown()`. `None` si
+    /// `n` no es un `number`; `Some(None)` si no cambia. Con `step=any` el paso es 1 (Chrome).
+    pub fn number_step(&self, doc: &Document, n: NodeId, up: bool) -> Option<Option<String>> {
+        self.controls.get(&n).filter(|c| c.number)?;
+        let current = self.typed_value(doc, n);
+        let step = doc.attr(n, "step").filter(|s| !trim(s).eq_ignore_ascii_case("any"));
+        let limits = Limits::new(rsm_formvalue::Kind::Number, doc.attr(n, "min"), doc.attr(n, "max"), step, doc.attr(n, "value"));
+        // `+ 0.0`: sin `-0`.
+        let next = limits.stepped(number(&current), 1.0, up).map(|v| (v + 0.0).to_string());
+        Some(next.filter(|v| *v != current))
     }
 
     /// El contenido o un atributo del control cambio. `true` si con ello cambio su validez.
@@ -337,6 +395,7 @@ impl Forms {
                 return true;
             }
         }
+        c.number = is_number(doc, n);
         if !c.dirty {
             c.edit.set(default_value(doc, n, c.kind));
         }
@@ -498,8 +557,12 @@ impl Forms {
         self.style
     }
 
-    /// Hay partes escritas en un campo de fecha u hora, pero no dan un valor.
+    /// Lo escrito no da un valor: partes de una fecha u hora a medias, o un `number` que no lo es.
     pub fn bad_input(&self, doc: &Document, n: NodeId) -> bool {
+        if self.controls.get(&n).is_some_and(|c| c.number) {
+            let v = self.typed_value(doc, n);
+            return !v.is_empty() && !valid_number(&v);
+        }
         self.moment(doc, n).is_some_and(|(m, ty, seconds)| m.bad(ty, &self.style, seconds))
     }
 
@@ -720,7 +783,7 @@ impl Forms {
     fn validate(&mut self, doc: &Document, n: NodeId) {
         let bad = self.problem(doc, n).is_some();
         let out = self.controls.get(&n).filter(|c| matches!(c.kind, Kind::Text | Kind::Moment(_) | Kind::Range));
-        let out = out.and_then(|c| outside_range(doc, n, c.edit.text()));
+        let out = out.and_then(|c| outside_range(doc, n, &if c.number { self.typed_value(doc, n) } else { c.edit.text().to_string() }));
         if let Some(c) = self.controls.get_mut(&n) {
             c.invalid = bad;
             c.out_of_range = out;
@@ -754,9 +817,10 @@ impl Forms {
             _ => {}
         }
         if self.bad_input(doc, n) {
-            return Some(rsm_strings::FORM_BAD_DATE.into());
+            return Some(if c.number { rsm_strings::FORM_NUMBER } else { rsm_strings::FORM_BAD_DATE }.into());
         }
-        let v = c.edit.text();
+        let typed = c.number.then(|| self.typed_value(doc, n));
+        let v = typed.as_deref().unwrap_or(c.edit.text());
         if v.is_empty() {
             return required.then(|| rsm_strings::FORM_REQUIRED.into());
         }
@@ -884,7 +948,7 @@ impl Forms {
                 }
                 Kind::File => out.push((name, Entry::NoFile)),
                 Kind::Hidden if name.eq_ignore_ascii_case("_charset_") => out.push((name, Entry::Text(charset.into()))),
-                _ => out.push((name, Entry::Text(self.value(doc, n)))),
+                _ => out.push((name, Entry::Text(self.typed_value(doc, n)))),
             }
         }
         out
@@ -1176,5 +1240,22 @@ mod tests {
         assert_eq!(f.value(&doc, r), "0.8");
         f.set_range(&doc, r, 9.0);
         assert_eq!(f.value(&doc, r), "1");
+    }
+
+    #[test]
+    fn a_number_field_reads_the_decimal_comma_of_spanish_and_steps_from_it() {
+        let (doc, mut f) = setup("<input id=n type=number step=0.5><input id=t type=text>");
+        let n = doc.element_by_id("n").unwrap();
+        f.get_mut(n).unwrap().edit.set("1,5".into());
+        assert!(f.bad_input(&doc, n));
+        f.set_language("es-ES");
+        assert!(!f.bad_input(&doc, n));
+        assert_eq!(f.typed_value(&doc, n), "1.5");
+        assert!(f.keeps_typed(&doc, n, "1.5"));
+        assert!(!f.keeps_typed(&doc, n, "2"));
+        assert_eq!(f.number_step(&doc, n, true), Some(Some("2".into())));
+        assert_eq!(f.number_step(&doc, doc.element_by_id("t").unwrap(), true), None);
+        assert!(!f.accepts(n, "a"));
+        assert!(f.accepts(n, "-1,5e3"));
     }
 }

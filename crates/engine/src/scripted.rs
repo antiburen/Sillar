@@ -225,7 +225,7 @@ impl Doc {
         let doc = self.dom.doc();
         let forms = self.view.shared.forms.borrow();
         match forms.kind(n)? {
-            k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::Moment(_)) => Some(forms.value(doc, n)),
+            k if k.is_text() || matches!(k, Kind::Range | Kind::Color | Kind::Moment(_)) => Some(forms.typed_value(doc, n)),
             _ => None,
         }
     }
