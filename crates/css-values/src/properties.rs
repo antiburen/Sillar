@@ -22,6 +22,29 @@ macro_rules! parser_of {
     };
 }
 
+/// En que arbol esta la regla que dio un nombre con alcance de arbol (css-scoping-1), visto
+/// desde el elemento que la recibio. Va relativo para que dos componentes iguales compartan estilo.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum RuleTree {
+    /// El arbol del propio elemento (tambien su atributo `style`).
+    #[default]
+    Own,
+    /// Su arbol de sombra (`:host`).
+    Shadow,
+    /// El arbol de su anfitrion (`::part()`).
+    Outer,
+    /// El del slot numero tantos de los que lo reciben, uno dentro de otro (`::slotted()`).
+    Slot(u8),
+}
+
+/// Desde donde se busca el nombre de `animation-name`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct NameScope {
+    /// Antepasados que hay que subir antes: la regla era de uno y el valor se heredo.
+    pub inherited: u8,
+    pub tree: RuleTree,
+}
+
 macro_rules! properties {
     (
         $( group $Group:ident $gfield:ident $inherited:literal {
@@ -55,6 +78,8 @@ macro_rules! properties {
             /// Propiedades de SVG que la cascada dio a este elemento (un bit por cada una desde
             /// `fill`): quien dibuja un `<use>` hereda las demas de el, no del padre del original.
             pub svg_declared: u64,
+            /// De donde salio `animation-name`: ahi se busca su `@keyframes`.
+            pub animation_scope: NameScope,
         }
 
         #[repr(u16)]
@@ -149,6 +174,7 @@ macro_rules! properties {
                     explicit_font_size: false,
                     top_layer: 0,
                     svg_declared: 0,
+                    animation_scope: NameScope::default(),
                 }
             }
 
@@ -162,6 +188,7 @@ macro_rules! properties {
                     explicit_font_size: parent.explicit_font_size,
                     top_layer: 0,
                     svg_declared: 0,
+                    animation_scope: NameScope::default(),
                 }
             }
 

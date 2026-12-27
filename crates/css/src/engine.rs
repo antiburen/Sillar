@@ -11,7 +11,7 @@ use crate::hints::{picks_by_media, picture_of, presentational_hints};
 use crate::limits::*;
 use crate::matching::{ElementState, MatchContext, Names, SIB_ADJACENT, SIB_BACKWARD, SIB_FORWARD, StateFlags, VisitedMode};
 use crate::media::ContainerCondition;
-use crate::properties::{ComputedStyle, Font, LonghandId, PropertyValue};
+use crate::properties::{ComputedStyle, Font, LonghandId, NameScope, PropertyValue, RuleTree};
 use crate::registered::{Registration, Registry, UrlResolver};
 use crate::scope::{RootCache, Scopes};
 use crate::selector::PseudoElement;
@@ -115,6 +115,7 @@ struct CacheEntry {
     var_refs: crate::custom::VarRefs,
     own_vars: Option<crate::cascade::OwnVars>,
     declared_indep: u8,
+    name_from: Option<(u32, bool)>,
 }
 
 /// Estilos ya calculados, por el conjunto de declaraciones aplicadas y el estilo del padre.
@@ -376,7 +377,7 @@ struct Pass<'a> {
     candidates: Vec<u32>,
     /// Reglas que cumple el elemento: pseudoelemento, indice, reglas de las que sale,
     /// profundidad de su arbol (contexto de encapsulado) y cercania de la raiz de su `@scope`.
-    matched: Vec<(Option<PseudoElement>, u32, &'a Stylist, u8, u32)>,
+    matched: Vec<Matched<'a>>,
     root_font: Option<Rc<Font>>,
     /// La de la raiz sin sus animaciones, si es otra: la que valen los `rem` del estilo base.
     root_base_font: Option<Rc<Font>>,
@@ -441,6 +442,24 @@ impl ImplicitRoots {
     }
 }
 
+/// Anota en el estilo de que arbol salio su `animation-name`. La mayoria lo tiene del propio y
+/// no cambia nada.
+fn scoped_name(mut style: Rc<ComputedStyle>, from: Option<(u32, bool)>, applied: &[Applied], input: &ElementInput) -> Rc<ComputedStyle> {
+    let scope = match from {
+        None => NameScope::default(),
+        // El de un pseudoelemento hereda de su propio elemento: no hay que subir.
+        Some((_, true)) => input.parent.map_or_else(NameScope::default, |p| {
+            let s = p.animation_scope;
+            NameScope { inherited: s.inherited.saturating_add(u8::from(!input.pseudo)), ..s }
+        }),
+        Some((at, false)) => NameScope { inherited: 0, tree: applied.get(at as usize).map_or_else(RuleTree::default, |a| a.tree) },
+    };
+    if style.animation_scope != scope {
+        Rc::make_mut(&mut style).animation_scope = scope;
+    }
+    style
+}
+
 /// Si la contencion de tamano tiene efecto en una caja con este `display` (css-contain): no la
 /// tiene en tablas y sus partes, en cajas en linea ni sin caja.
 fn takes_size_containment(s: &ComputedStyle) -> bool {
@@ -463,12 +482,17 @@ fn takes_size_containment(s: &ComputedStyle) -> bool {
     )
 }
 
+/// Una regla que coincide: su pseudoelemento, su indice en la tabla, la tabla, la profundidad de
+/// su arbol, la cercania de su `@scope` y desde donde se busca lo que nombre.
+type Matched<'a> = (Option<PseudoElement>, u32, &'a Stylist, u8, u32, RuleTree);
+
 /// Reglas de un arbol que se prueban con un elemento.
 struct Scope<'a> {
     stylist: &'a Stylist,
     shadow: Option<NodeId>,
     depth: u8,
     set: RuleSet,
+    tree: RuleTree,
 }
 
 impl<'a> Pass<'a> {
@@ -528,31 +552,44 @@ impl<'a> Pass<'a> {
         self.matched.clear();
         let doc = self.doc;
         if !doc.has_shadow_trees() {
-            return self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: 0, set: RuleSet::Own });
+            return self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: 0, set: RuleSet::Own, tree: RuleTree::Own });
         }
         let own = doc.containing_shadow_root(node);
         let own_depth = own.map_or(0, |r| crate::shadow::tree_depth(doc, r));
         match own {
-            None => self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: 0, set: RuleSet::Own }),
+            None => self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: 0, set: RuleSet::Own, tree: RuleTree::Own }),
             Some(r) => {
-                self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: own_depth, set: RuleSet::NotAuthor });
+                self.match_set(
+                    data,
+                    node,
+                    e,
+                    visited,
+                    Scope { stylist: self.stylist, shadow: None, depth: own_depth, set: RuleSet::NotAuthor, tree: RuleTree::Own },
+                );
                 if let Some(st) = self.scoped.get(&r) {
-                    self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: own_depth, set: RuleSet::Own });
+                    self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: own_depth, set: RuleSet::Own, tree: RuleTree::Own });
                 }
             }
         }
         if let Some(r) = doc.shadow_root(node)
             && let Some(st) = self.scoped.get(&r)
         {
-            self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: own_depth.saturating_add(1), set: RuleSet::Host });
+            self.match_set(
+                data,
+                node,
+                e,
+                visited,
+                Scope { stylist: st, shadow: Some(r), depth: own_depth.saturating_add(1), set: RuleSet::Host, tree: RuleTree::Shadow },
+            );
         }
         let mut slot = doc.assigned_slot(node);
-        for _ in 0..MAX_SELECTOR_DEPTH {
+        for n in 0..MAX_SELECTOR_DEPTH {
             let Some(sl) = slot else { break };
+            let n = u8::try_from(n).unwrap_or(u8::MAX);
             let r = doc.root_of(sl);
             if let Some(st) = self.scoped.get(&r) {
                 let d = crate::shadow::tree_depth(doc, r);
-                self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: d, set: RuleSet::Slotted });
+                self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(r), depth: d, set: RuleSet::Slotted, tree: RuleTree::Slot(n) });
             }
             slot = doc.assigned_slot(sl);
         }
@@ -563,15 +600,15 @@ impl<'a> Pass<'a> {
             let t = doc.root_of(h);
             let d = own_depth.saturating_sub(1);
             if t == doc.root() {
-                self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: d, set: RuleSet::Part });
+                self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: d, set: RuleSet::Part, tree: RuleTree::Outer });
             } else if let Some(st) = self.scoped.get(&t) {
-                self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(t), depth: d, set: RuleSet::Part });
+                self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(t), depth: d, set: RuleSet::Part, tree: RuleTree::Outer });
             }
         }
     }
 
     fn match_set(&mut self, data: &FastMap<NodeId, ElementData>, node: NodeId, e: &Element, visited: bool, scope: Scope<'a>) {
-        let Scope { stylist, shadow, depth, set } = scope;
+        let Scope { stylist, shadow, depth, set, tree } = scope;
         match set {
             RuleSet::Own | RuleSet::NotAuthor => stylist.candidates(e, self.names, &mut self.candidates),
             RuleSet::Host => self.candidates.clone_from(&stylist.host_rules),
@@ -613,26 +650,26 @@ impl<'a> Pass<'a> {
                 }
             };
             self.matched_starting |= rule.starting;
-            self.matched.push((rule.pseudo, i, stylist, depth, proximity));
+            self.matched.push((rule.pseudo, i, stylist, depth, proximity, tree));
         }
         cx.set_shadow_scope(None);
     }
 
     fn applied(&self, pseudo: Option<PseudoElement>, extra: &[Applied]) -> Vec<Applied> {
         let mut list: Vec<Applied> = extra.to_vec();
-        for &(p, i, stylist, depth, proximity) in &self.matched {
+        for &(p, i, stylist, depth, proximity, tree) in &self.matched {
             let rule = &stylist.rules[i as usize];
             // Las de `::cue(...)` son de los trozos de un subtitulo ([`StyleEngine::cue_style`]).
             if p != pseudo || rule.selector().cue.is_some() {
                 continue;
             }
-            Self::apply(&mut list, rule, depth, proximity);
+            Self::apply(&mut list, rule, depth, proximity, tree);
         }
         Applied::sort(&mut list);
         list
     }
 
-    fn apply(list: &mut Vec<Applied>, rule: &Rule, depth: u8, proximity: u32) {
+    fn apply(list: &mut Vec<Applied>, rule: &Rule, depth: u8, proximity: u32, tree: RuleTree) {
         for important in [false, true] {
             if if important { rule.has_important } else { rule.has_normal } {
                 list.push(Applied {
@@ -645,6 +682,7 @@ impl<'a> Pass<'a> {
                     order: rule.order,
                     attached: false,
                     depth,
+                    tree,
                 });
             }
         }
@@ -679,7 +717,8 @@ impl<'a> Pass<'a> {
             self.scratch.var_refs = e.var_refs.clone();
             self.scratch.own_vars = e.own_vars.clone();
             self.scratch.declared_indep = e.declared_indep;
-            return e.style.clone();
+            self.scratch.name_from = e.name_from;
+            return scoped_name(e.style.clone(), e.name_from, applied, input);
         }
         let mut style = cascade(applied, input, &self.env, &mut self.scratch);
         for recent in &self.cache.recent {
@@ -703,10 +742,11 @@ impl<'a> Pass<'a> {
                 var_refs: self.scratch.var_refs.clone(),
                 own_vars: self.scratch.own_vars.clone(),
                 declared_indep: self.scratch.declared_indep,
+                name_from: self.scratch.name_from,
             };
             self.cache.map.insert(key, entry);
         }
-        style
+        scoped_name(style, self.scratch.name_from, applied, input)
     }
 
     /// Calcula el estilo de un elemento y de sus pseudoelementos.
@@ -737,6 +777,7 @@ impl<'a> Pass<'a> {
                 order,
                 attached,
                 depth: own_depth,
+                tree: RuleTree::Own,
             })
         };
         let names = self.names;
@@ -2725,7 +2766,7 @@ impl StyleEngine {
         self.lone_pass(doc, state, |pass, root_font| {
             pass.match_rules(&self.data, video, e, false);
             let (mut list, mut fonts, mut timed) = (Vec::new(), Vec::new(), false);
-            for &(pseudo, i, stylist, depth, proximity) in &pass.matched {
+            for &(pseudo, i, stylist, depth, proximity, tree) in &pass.matched {
                 let rule = &stylist.rules[i as usize];
                 let applies = pseudo == Some(PseudoElement::Cue)
                     && match &rule.selector().cue {
@@ -2734,11 +2775,11 @@ impl StyleEngine {
                         Some(arg) => crate::cue::matches(arg, node),
                     };
                 if applies {
-                    Pass::apply(&mut list, rule, depth, proximity);
+                    Pass::apply(&mut list, rule, depth, proximity, tree);
                     if rule.selector().cue.as_ref().is_some_and(|a| crate::cue::depends_on_time(a)) {
                         timed = true;
                     } else {
-                        Pass::apply(&mut fonts, rule, depth, proximity);
+                        Pass::apply(&mut fonts, rule, depth, proximity, tree);
                     }
                 }
             }
@@ -2774,7 +2815,7 @@ impl StyleEngine {
             pass.match_rules(&self.data, node, e, false);
             let mut list = Vec::new();
             let mut sets = HighlightStyle { style: own.clone(), color: false, background: false, decoration: false };
-            for &(pseudo, i, stylist, depth, proximity) in &pass.matched {
+            for &(pseudo, i, stylist, depth, proximity, tree) in &pass.matched {
                 let rule = &stylist.rules[i as usize];
                 if pseudo != Some(PseudoElement::Highlight) || rule.selector().highlight_name() != Some(name) {
                     continue;
@@ -2785,7 +2826,7 @@ impl StyleEngine {
                     sets.background |= id == LonghandId::background_color;
                     sets.decoration |= id == LonghandId::text_decoration_line;
                 }
-                Pass::apply(&mut list, rule, depth, proximity);
+                Pass::apply(&mut list, rule, depth, proximity, tree);
             }
             if list.is_empty() {
                 return None;
@@ -2864,9 +2905,32 @@ impl StyleEngine {
 
     // --- Recursos ---
 
+    /// El `@keyframes` del documento con ese nombre.
     pub fn keyframes(&self, name: &str) -> Option<Rc<KeyframesRule>> {
         let generated = || self.transition.as_ref()?.stylist.keyframes.get(name);
         self.stylist.as_ref()?.keyframes.get(name).or_else(generated).cloned()
+    }
+
+    /// El `@keyframes` que nombra `name` en el `animation-name` de `style`, que es el de `node` o
+    /// el de un pseudoelemento suyo: primero en el arbol de la regla que lo declaro y despues en
+    /// los de sus anfitriones, hasta el documento (css-scoping-1, nombres de arbol).
+    pub fn keyframes_for(&self, doc: &Document, node: NodeId, style: &ComputedStyle, name: &str) -> Option<Rc<KeyframesRule>> {
+        let NameScope { inherited, tree } = style.animation_scope;
+        let element = (0..inherited).try_fold(node, |n, _| doc.flat_parent(n))?;
+        let outer = |root: NodeId| doc.shadow_host(root).and_then(|h| doc.containing_shadow_root(h));
+        let mut root = match tree {
+            RuleTree::Own => doc.containing_shadow_root(element),
+            RuleTree::Shadow => doc.shadow_root(element),
+            RuleTree::Outer => doc.containing_shadow_root(element).and_then(outer),
+            RuleTree::Slot(n) => std::iter::successors(doc.assigned_slot(element), |&s| doc.assigned_slot(s)).nth(n.into()).map(|s| doc.root_of(s)),
+        };
+        while let Some(r) = root.filter(|r| *r != doc.root()) {
+            if let Some(rule) = self.scoped.built.get(&r).and_then(|s| s.keyframes.get(name)) {
+                return Some(rule.clone());
+            }
+            root = outer(r);
+        }
+        self.keyframes(name)
     }
 
     /// Reglas `@font-face` activas, en orden de aparicion. Disponible tras `restyle`.

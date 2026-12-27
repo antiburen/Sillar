@@ -100,7 +100,7 @@ impl<'a> Pass<'a> {
         use PseudoElement as E;
         self.matched.clear();
         for stylist in [self.stylist, &tree.stylist] {
-            self.match_set(data, node, e, false, Scope { stylist, shadow: None, depth: 0, set: RuleSet::Transition });
+            self.match_set(data, node, e, false, Scope { stylist, shadow: None, depth: 0, set: RuleSet::Transition, tree: RuleTree::Own });
         }
         let own = (extra, plain);
         let root = self.transition_pseudo((node, E::ViewTransition), None, &parent, own, out);
@@ -129,7 +129,7 @@ impl<'a> Pass<'a> {
     ) -> (Rc<ComputedStyle>, Rc<ComputedStyle>) {
         // Con una declaracion de mas (un fotograma clave que se resuelve), sin sus valores animados.
         let mut list = extra.filter(|x| x.0 == pseudo).map_or_else(Vec::new, |x| x.1.clone());
-        for &(p, i, stylist, depth, proximity) in &self.matched {
+        for &(p, i, stylist, depth, proximity, tree) in &self.matched {
             let rule = &stylist.rules[i as usize];
             if p.is_none_or(|p| std::mem::discriminant(&p) != std::mem::discriminant(&pseudo)) {
                 continue;
@@ -139,7 +139,7 @@ impl<'a> Pass<'a> {
             {
                 continue;
             }
-            Self::apply(&mut list, rule, depth, proximity);
+            Self::apply(&mut list, rule, depth, proximity, tree);
         }
         Applied::sort(&mut list);
         let running = if plain { None } else { self.animated_pseudo.get(&(node, pseudo)).cloned() };

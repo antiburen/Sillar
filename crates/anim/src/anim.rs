@@ -246,6 +246,15 @@ pub struct CssFrame {
     pub custom: Vec<AnimatedCustom>,
 }
 
+/// El `@keyframes` que ve con ese nombre el elemento o pseudoelemento `key`.
+fn keyframes_of(doc: &Document, styles: &StyleEngine, (node, pseudo): Key, name: &str) -> Option<Rc<KeyframesRule>> {
+    let style = match pseudo {
+        None => styles.base_style(node),
+        Some(p) => styles.base_pseudo_style(node, p),
+    }?;
+    styles.keyframes_for(doc, node, &style, name)
+}
+
 #[derive(Default)]
 #[doc(hidden)] // interno de rsm-engine
 pub struct Animations {
@@ -321,10 +330,11 @@ impl Animations {
             Some(mut v) => {
                 // Un cambio de `@keyframes` no recalcula a quien las usa: se miran los que tienen
                 // una regla que ya no es la suya o esperaban una que ha llegado.
-                let replaced = |a: &Animation| a.source.as_ref().is_some_and(|(r, _)| !styles.keyframes(&a.name).is_some_and(|k| Rc::ptr_eq(&k, r)));
-                v.extend(self.targets.iter().filter(|(_, t)| t.animations.iter().any(replaced)).map(|(k, _)| k.0));
-                let arrived = |names: &[Rc<str>]| names.iter().any(|x| styles.keyframes(x).is_some());
-                v.extend(self.waiting.iter().filter(|(_, names)| arrived(names)).map(|(k, _)| k.0));
+                let replaced =
+                    |k: Key, a: &Animation| a.source.as_ref().is_some_and(|(r, _)| !keyframes_of(doc, styles, k, &a.name).is_some_and(|n| Rc::ptr_eq(&n, r)));
+                v.extend(self.targets.iter().filter(|(k, t)| t.animations.iter().any(|a| replaced(**k, a))).map(|(k, _)| k.0));
+                let arrived = |k: Key, names: &[Rc<str>]| names.iter().any(|x| keyframes_of(doc, styles, k, x).is_some());
+                v.extend(self.waiting.iter().filter(|(k, names)| arrived(**k, names)).map(|(k, _)| k.0));
                 v.sort_unstable();
                 v.dedup();
                 (v, None)
@@ -739,7 +749,7 @@ impl Animations {
         let mut list = Vec::new();
         for (i, name) in a.animation_name.iter().enumerate().take(if named { room.min(64) } else { 0 }).rev() {
             let AnimationName::Name(name) = name else { continue };
-            let Some(rule) = styles.keyframes(&name.0) else {
+            let Some(rule) = styles.keyframes_for(doc, node, st, &name.0) else {
                 if self.waiting.len() < MAX_ANIMATIONS || self.waiting.contains_key(&key) {
                     self.waiting.entry(key).or_default().push(name.0.clone());
                 }
