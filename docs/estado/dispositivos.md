@@ -52,7 +52,10 @@ de verdad.
 
 ## Lectura en voz alta (`speechSynthesis`)
 Con SAPI y las voces "OneCore" instaladas en Windows (`rsm-sys`, `speech`); ningun servicio de terceros. La cola
-de todos los documentos la lleva el navegador (`rsm_devices::speech`) y suena una frase cada vez.
+de todos los documentos la lleva el navegador (`rsm_devices::speech`) y suena una frase cada vez. SAPI solo
+sintetiza, a un flujo nuestro; lo que suena sale por la misma salida (WASAPI) que el resto del sonido, con una
+decima de segundo en cola: la pausa corta a media palabra y silenciar la pestana calla al momento. Los avisos de
+palabra y frase se dan cuando su sonido ha salido.
 
 ### Soportado
 - `speechSynthesis` (`speak`, `cancel`, `pause`, `resume`, `getVoices`, `voiceschanged`, `speaking`, `pending`,
@@ -63,7 +66,7 @@ de todos los documentos la lleva el navegador (`rsm_devices::speech`) y suena un
   inseguros, y sigue con la pestana oculta. Al irse el documento, calla.
 - Frases de 32.767 unidades como mucho y 256 sin acabar por documento; el renderer lo mira antes de mandar nada
   (y el navegador otra vez), y de las pausas y cancelaciones seguidas de una tarea manda una.
-- La pestana ensena el altavoz mientras habla (en pausa no) y silenciarla calla su voz: sigue a volumen cero,
+- La pestana ensena el altavoz mientras habla (en pausa no) y silenciarla calla su voz: sigue en silencio,
   con sus sucesos. No cuenta para las teclas multimedia.
 - La lista de voces son las locales del equipo, con la de siempre la primera. Si no se pudo leer (o esta vacia),
   `getVoices` la vuelve a pedir.
@@ -84,8 +87,10 @@ suyo, con una excepcion: `cancel` de otro documento quita la frase en pausa (y l
 - En el documento en blanco de un marco no se habla.
 
 ### Pruebas
-Con voces de mentira (`rsm_devices::speech::fake`): ninguna prueba suena. De `rsm-sys` solo se comprueba la
-disposicion de las interfaces contra las cabeceras del SDK. Sin probar con las voces de verdad.
+Con voces de mentira: ninguna prueba suena. En el navegador, `rsm_devices::speech::fake`. En `rsm-sys`, la
+disposicion de las interfaces contra las cabeceras del SDK, lo que suena y cuando (`speech::player`) y el camino
+entero por SAPI con un motor de mentira puesto dentro del proceso de la prueba, sin registro ni altavoz. Sin
+probar con las voces de verdad.
 
 ## Movimiento y orientacion (`DeviceMotionEvent`, `DeviceOrientationEvent`, `Sensor`)
 Con `Windows.Devices.Sensors` (`rsm-sys`, `sensors`); `rsm_devices::sensors` decide quien lee que y lo redondea

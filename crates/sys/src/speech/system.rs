@@ -1,12 +1,21 @@
 //! SAPI con las voces "OneCore" (las que tambien ensena Chrome). Cada frase habla en un hilo
 //! propio, que recoge sus sucesos y obedece las ordenes; solo habla una a la vez.
+//!
+//! SAPI no toca el altavoz: sintetiza a un flujo nuestro ([`super::stream`]) y lo que suena lo
+//! manda [`super::player`] por la misma salida que el resto del sonido. Con la salida de SAPI,
+//! silenciar solo afectaba a lo que aun no habia puesto en su cola y la pausa esperaba al final
+//! de una palabra.
 
+use super::player::{Output, Player, RATE};
+use super::stream::{Pcm, stream};
 use super::{Closing, Event, Failure, Playing, Report, Speech, Utterance, Voice};
+use crate::media::audio::AudioOutput;
 use crate::media::com::{ComPtr, Combase, GUID, com_call, guid, hr_check};
 use crate::w32::{HRESULT, dll_api};
 use std::ffi::c_void;
 use std::io;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
 
 dll_api! { struct Ole from "combase.dll" {
     fn CoTaskMemFree(p: *mut c_void);
@@ -26,6 +35,22 @@ const CLSID_SP_VOICE: GUID = guid(0x96749377, 0x3391, 0x11d2, [0x9e, 0xe3, 0x00,
 const CLSID_SP_CATEGORY: GUID = guid(0xa910187f, 0x0c7a, 0x45ac, [0x92, 0xcc, 0x59, 0xed, 0xaf, 0xb7, 0x7b, 0x53]);
 const IID_SP_VOICE: GUID = guid(0x6c44df74, 0x72b9, 0x4992, [0xa1, 0xec, 0xef, 0x99, 0x6e, 0x04, 0x22, 0xd4]);
 const IID_SP_CATEGORY: GUID = guid(0x2d3d3845, 0x39af, 0x4850, [0xbb, 0xf9, 0x40, 0xb4, 0x97, 0x80, 0x01, 0x1d]);
+const CLSID_SP_STREAM: GUID = guid(0x715d9c59, 0x4442, 0x11d2, [0x96, 0x05, 0x00, 0xc0, 0x4f, 0x8e, 0xe6, 0x28]);
+const IID_SP_STREAM: GUID = guid(0x12e3cca9, 0x7518, 0x44c5, [0xa5, 0xe7, 0xba, 0x5a, 0x79, 0xcb, 0x92, 0x9e]);
+/// El formato de un flujo descrito con un `WAVEFORMATEX`.
+const SPDFID_WAVE_FORMAT_EX: GUID = guid(0xc31adbae, 0x527f, 0x4ff5, [0xa2, 0x30, 0xf6, 0x2b, 0xb6, 0x1f, 0xf7, 0x0c]);
+
+/// Cada cuanto se repone la salida y se recogen los sucesos.
+const STEP: Duration = Duration::from_millis(10);
+/// Lo ya recogido de la cola por el motor de sonido aun tarda esto en sonar: pararla antes
+/// cortaria el final.
+const TAIL: Duration = Duration::from_millis(50);
+/// Lo que cabe en la salida de sonido.
+const DEVICE_BUFFER_MS: u32 = 300;
+/// Lo sintetizado sin recoger a partir de lo cual SAPI espera: medio minuto.
+const BUFFERED: usize = RATE as usize * 2 * 30;
+/// Salidas de sonido seguidas que pueden fallar antes de dar la frase por perdida.
+const LOST_OUTPUTS: u32 = 3;
 
 /// Posiciones en las tablas virtuales.
 mod slot {
@@ -40,21 +65,20 @@ mod slot {
     pub const NEXT: usize = 3;
     // ISpObjectToken.
     pub const TOKEN_ID: usize = 16;
-    // ISpNotifySource, ISpEventSource e ISpVoice.
-    pub const NOTIFY_EVENT: usize = 7;
-    pub const WAIT_NOTIFY: usize = 8;
+    // ISpEventSource e ISpVoice.
     pub const SET_INTEREST: usize = 10;
     pub const GET_EVENTS: usize = 11;
-    pub const PAUSE: usize = 16;
-    pub const RESUME: usize = 17;
+    pub const SET_OUTPUT: usize = 13;
     pub const SET_VOICE: usize = 18;
     pub const SPEAK: usize = 20;
     pub const SET_RATE: usize = 28;
     pub const SET_VOLUME: usize = 30;
+    pub const WAIT_UNTIL_DONE: usize = 32;
+    // ISpStream.
+    pub const SET_BASE_STREAM: usize = 15;
 }
 
 // SPEVENTENUM.
-const SPEI_END_INPUT_STREAM: u32 = 2;
 const SPEI_WORD_BOUNDARY: u32 = 5;
 const SPEI_SENTENCE_BOUNDARY: u32 = 7;
 /// Los dos bits que SAPI exige en una mascara de sucesos.
@@ -64,6 +88,18 @@ const SPF_ASYNC: u32 = 1;
 const SPF_PURGEBEFORESPEAK: u32 = 2;
 const SPF_IS_XML: u32 = 8;
 const SPF_IS_NOT_XML: u32 = 16;
+
+/// `WAVEFORMATEX` de PCM de 16 bits en un canal.
+#[repr(C)]
+struct WaveFormat {
+    tag: u16,
+    channels: u16,
+    samples_per_sec: u32,
+    avg_bytes_per_sec: u32,
+    block_align: u16,
+    bits_per_sample: u16,
+    cb_size: u16,
+}
 
 #[repr(C)]
 struct SpEvent {
@@ -262,30 +298,86 @@ fn chosen(u: &Utterance, voices: Vec<(ComPtr, Voice)>) -> Result<Option<ComPtr>,
     found.map(|i| Some(voices.swap_remove(i).0)).ok_or(Failure::LanguageUnavailable)
 }
 
+/// El `ISpStream` por el que SAPI escribe en `pcm`.
+fn sink(pcm: std::sync::Arc<Pcm>) -> io::Result<ComPtr> {
+    // SAFETY: `stream` entrega un `IStream` con su referencia.
+    let base = unsafe { ComPtr::from_raw(stream(pcm)) }.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+    let out = create(&CLSID_SP_STREAM, &IID_SP_STREAM)?;
+    let format = WaveFormat { tag: 1, channels: 1, samples_per_sec: RATE, avg_bytes_per_sec: RATE * 2, block_align: 2, bits_per_sample: 16, cb_size: 0 };
+    // SAFETY: `SetBaseStream` toma su referencia del flujo y copia el formato.
+    hr_check(unsafe {
+        com_call!(
+            out.as_ptr(),
+            slot::SET_BASE_STREAM,
+            fn(*mut c_void, *const GUID, *const WaveFormat) -> HRESULT,
+            base.as_ptr(),
+            &SPDFID_WAVE_FORMAT_EX,
+            &format
+        )
+    })?;
+    Ok(out)
+}
+
+/// El siguiente suceso de `voice`.
+fn event(voice: &ComPtr) -> Option<SpEvent> {
+    let mut event = SpEvent { id: 0, stream: 0, offset: 0, wparam: 0, lparam: 0 };
+    let mut fetched = 0_u32;
+    // SAFETY: se pide un suceso: `event` tiene la disposicion de `SPEVENT`. Los de la mascara que
+    // se pide no traen memoria que liberar.
+    let hr = unsafe { com_call!(voice.as_ptr(), slot::GET_EVENTS, fn(u32, *mut SpEvent, *mut u32) -> HRESULT, 1, &mut event, &mut fetched) };
+    (hr >= 0 && fetched == 1).then_some(event)
+}
+
+/// Abre la salida de sonido de una frase.
+type Open<'a> = &'a mut dyn FnMut() -> io::Result<Box<dyn Output>>;
+
+impl Output for AudioOutput {
+    fn write(&mut self, samples: &[f32]) -> io::Result<usize> {
+        AudioOutput::write(self, samples)
+    }
+    fn queued(&mut self) -> io::Result<usize> {
+        self.queued_frames().map(|n| n as usize)
+    }
+    fn start(&mut self) -> io::Result<()> {
+        AudioOutput::start(self)
+    }
+    fn stop(&mut self) -> io::Result<()> {
+        AudioOutput::stop(self)
+    }
+    fn reset(&mut self) -> io::Result<()> {
+        AudioOutput::reset(self)
+    }
+}
+
 /// Habla hasta acabar o hasta que se suelte el `Handle`.
 fn run(u: &Utterance, muted: bool, orders: &Receiver<Order>, report: &Closing) -> Result<(), Failure> {
+    let token = chosen(u, installed().map_err(|_| Failure::Synthesis)?)?;
+    let mut open = || AudioOutput::open(RATE, 1, DEVICE_BUFFER_MS, None).map(|o| Box::new(o) as Box<dyn Output>);
+    say(u, token.as_ref(), muted, orders, report, &mut open, BUFFERED)
+}
+
+/// Dice `u` con la voz de `token` (la de siempre de SAPI si no hay) por la salida que da `open`,
+/// con `buffered` bytes sintetizados por delante como mucho.
+fn say(u: &Utterance, token: Option<&ComPtr>, muted: bool, orders: &Receiver<Order>, report: &Closing, open: Open, buffered: usize) -> Result<(), Failure> {
     let failed = |_: io::Error| Failure::Synthesis;
-    let token = chosen(u, installed().map_err(failed)?)?;
     let voice = create(&CLSID_SP_VOICE, &IID_SP_VOICE).map_err(failed)?;
     let v = voice.as_ptr();
-    let interest = SPFEI_FLAGCHECK | (1 << SPEI_END_INPUT_STREAM) | (1 << SPEI_WORD_BOUNDARY) | (1 << SPEI_SENTENCE_BOUNDARY);
+    let pcm = Pcm::new(buffered);
+    let stream = sink(pcm.clone()).map_err(failed)?;
+    let mut out = open().map_err(failed)?;
+    let interest = SPFEI_FLAGCHECK | (1 << SPEI_WORD_BOUNDARY) | (1 << SPEI_SENTENCE_BOUNDARY);
+    let loud = (u.volume.clamp(0.0, 1.0) * 100.0).round() as u16;
     // SAFETY: cada llamada usa la firma de su posicion en `ISpVoice`; los punteros viven la llamada.
     unsafe {
-        if let Some(t) = &token {
+        // Antes que nada, para que nada salga por la salida de SAPI; con su formato (sin cambios).
+        hr_check(com_call!(v, slot::SET_OUTPUT, fn(*mut c_void, i32) -> HRESULT, stream.as_ptr(), 0)).map_err(failed)?;
+        if let Some(t) = token {
             hr_check(com_call!(v, slot::SET_VOICE, fn(*mut c_void) -> HRESULT, t.as_ptr())).map_err(failed)?;
         }
-        hr_check(com_call!(v, slot::NOTIFY_EVENT, fn() -> HRESULT,)).map_err(failed)?;
         hr_check(com_call!(v, slot::SET_INTEREST, fn(u64, u64) -> HRESULT, interest, interest)).map_err(failed)?;
         hr_check(com_call!(v, slot::SET_RATE, fn(i32) -> HRESULT, sapi_rate(u.rate))).map_err(failed)?;
+        hr_check(com_call!(v, slot::SET_VOLUME, fn(u16) -> HRESULT, loud)).map_err(failed)?;
     }
-    let loud = (u.volume.clamp(0.0, 1.0) * 100.0).round() as u16;
-    // Silenciada, habla a volumen cero: los sucesos llegan igual.
-    let set_muted = |muted: bool| {
-        let volume = if muted { 0 } else { loud };
-        // SAFETY: `SetVolume` recibe el volumen, de 0 a 100.
-        hr_check(unsafe { com_call!(v, slot::SET_VOLUME, fn(u16) -> HRESULT, volume) })
-    };
-    set_muted(muted).map_err(failed)?;
     let (input, at, flags) = if u.pitch == 1.0 {
         (wide(&u.text), None, SPF_IS_NOT_XML)
     } else {
@@ -302,56 +394,57 @@ fn run(u: &Utterance, muted: bool, orders: &Receiver<Order>, report: &Closing) -
         let p = usize::try_from(p).unwrap_or(0);
         at.as_ref().map_or(p as u32, |at| at.get(p).copied().unwrap_or(0))
     };
-    // SAPI cuenta las pausas: una repetida pediria dos reanudaciones.
-    let mut paused = false;
-    loop {
-        match orders.try_recv() {
-            // SAFETY: `Pause` y `Resume` no llevan argumentos.
-            Ok(Order::Pause) => unsafe {
-                if !std::mem::replace(&mut paused, true) {
-                    let _ = com_call!(v, slot::PAUSE, fn() -> HRESULT,);
-                }
-            },
-            // SAFETY: como arriba.
-            Ok(Order::Resume) => unsafe {
-                if std::mem::replace(&mut paused, false) {
-                    let _ = com_call!(v, slot::RESUME, fn() -> HRESULT,);
-                }
-            },
-            // Si no se puede, mejor callar que seguir oyendose.
-            Ok(Order::Mute(muted)) => set_muted(muted).map_err(failed)?,
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                // Callar: se vacia la cola antes de soltar la voz.
-                let _ = speak(std::ptr::null(), SPF_PURGEBEFORESPEAK);
-                return Ok(());
+    let mut player = Player::new(muted);
+    let mut lost = 0;
+    let mut tell = |event| report.say(event);
+    let result = loop {
+        let order = match orders.recv_timeout(STEP) {
+            Ok(Order::Pause) => player.pause(out.as_mut(), &mut tell),
+            Ok(Order::Resume) => {
+                player.resume();
+                Ok(())
             }
-        }
-        // SAFETY: `WaitForNotifyEvent` recibe los milisegundos.
-        unsafe {
-            let _ = com_call!(v, slot::WAIT_NOTIFY, fn(u32) -> HRESULT, 30);
-        }
-        loop {
-            let mut event = SpEvent { id: 0, stream: 0, offset: 0, wparam: 0, lparam: 0 };
-            let mut fetched = 0_u32;
-            // SAFETY: se pide un suceso: `event` tiene la disposicion de `SPEVENT`. Los de esta
-            // mascara no traen memoria que liberar.
-            let hr = unsafe { com_call!(v, slot::GET_EVENTS, fn(u32, *mut SpEvent, *mut u32) -> HRESULT, 1, &mut event, &mut fetched) };
-            if hr < 0 || fetched == 0 {
-                break;
-            }
-            let length = u32::try_from(event.wparam).unwrap_or(0);
-            match event.id & 0xffff {
-                SPEI_WORD_BOUNDARY => report.say(Event::Word { index: position(event.lparam), length }),
-                SPEI_SENTENCE_BOUNDARY => report.say(Event::Sentence { index: position(event.lparam), length }),
-                SPEI_END_INPUT_STREAM => {
-                    report.say(Event::End);
-                    return Ok(());
-                }
+            Ok(Order::Mute(muted)) => player.mute(muted, out.as_mut(), &mut tell),
+            Err(RecvTimeoutError::Timeout) => Ok(()),
+            Err(RecvTimeoutError::Disconnected) => break Ok(()),
+        };
+        // Se mira antes que los sucesos: acabada la sintesis, ya estan todos.
+        // SAFETY: `WaitUntilDone` recibe los milisegundos.
+        let done = unsafe { com_call!(v, slot::WAIT_UNTIL_DONE, fn(u32) -> HRESULT, 0) } == 0;
+        while let Some(e) = self::event(&voice) {
+            let length = u32::try_from(e.wparam).unwrap_or(0);
+            // La posicion en el flujo viene en bytes.
+            match e.id & 0xffff {
+                SPEI_WORD_BOUNDARY => player.mark(e.offset / 2, Event::Word { index: position(e.lparam), length }),
+                SPEI_SENTENCE_BOUNDARY => player.mark(e.offset / 2, Event::Sentence { index: position(e.lparam), length }),
                 _ => {}
             }
         }
-    }
+        player.push(pcm.take(player.wanted()));
+        match order.and_then(|()| player.step(out.as_mut(), &mut tell)) {
+            Ok(()) => lost = 0,
+            // La salida ha desaparecido (se ha quitado el altavoz): se sigue por la que haya.
+            Err(e) => {
+                lost += 1;
+                player.lost();
+                match open() {
+                    Ok(other) if lost < LOST_OUTPUTS => out = other,
+                    _ => break Err(failed(e)),
+                }
+            }
+        }
+        if done && pcm.is_empty() && player.drained() {
+            player.finish(&mut tell);
+            std::thread::sleep(TAIL);
+            tell(Event::End);
+            break Ok(());
+        }
+    };
+    // Callar ya; despues se suelta a SAPI, que quiza este esperando sitio, y se vacia su cola.
+    let _ = out.stop();
+    pcm.cancel();
+    let _ = speak(std::ptr::null(), SPF_PURGEBEFORESPEAK);
+    result
 }
 
 impl Speech for Windows {
@@ -366,6 +459,9 @@ impl Speech for Windows {
         Box::new(Handle(send))
     }
 }
+
+#[cfg(test)]
+mod fake_engine;
 
 #[cfg(test)]
 mod tests {
@@ -390,18 +486,18 @@ mod tests {
         );
         sdk::check(&h, "IEnumSpObjectTokens", None, 3, &[("Next", slot::NEXT)]);
         sdk::check(&h, "ISpObjectToken", None, 15, &[("GetId", slot::TOKEN_ID)]);
-        sdk::check(&h, "ISpNotifySource", None, 3, &[("SetNotifyWin32Event", slot::NOTIFY_EVENT), ("WaitForNotifyEvent", slot::WAIT_NOTIFY)]);
         sdk::check(&h, "ISpEventSource", None, 10, &[("SetInterest", slot::SET_INTEREST), ("GetEvents", slot::GET_EVENTS)]);
         let voice = [
-            ("Pause", slot::PAUSE),
-            ("Resume", slot::RESUME),
+            ("SetOutput", slot::SET_OUTPUT),
             ("SetVoice", slot::SET_VOICE),
             ("Speak", slot::SPEAK),
             ("SetRate", slot::SET_RATE),
             ("SetVolume", slot::SET_VOLUME),
+            ("WaitUntilDone", slot::WAIT_UNTIL_DONE),
         ];
         sdk::check(&h, "ISpVoice", Some(&IID_SP_VOICE), 13, &voice);
-        for clsid in [&CLSID_SP_VOICE, &CLSID_SP_CATEGORY] {
+        sdk::check(&h, "ISpStream", Some(&IID_SP_STREAM), 15, &[("SetBaseStream", slot::SET_BASE_STREAM)]);
+        for clsid in [&CLSID_SP_VOICE, &CLSID_SP_CATEGORY, &CLSID_SP_STREAM] {
             let uuid = sdk::text(clsid).to_ascii_uppercase();
             assert!(h.contains(&format!("DECLSPEC_UUID(\"{uuid}\")")), "{uuid}");
         }

@@ -3,6 +3,10 @@
 
 use std::sync::Arc;
 
+#[cfg_attr(not(windows), allow(dead_code))]
+mod player;
+#[cfg(windows)]
+mod stream;
 #[cfg(windows)]
 mod system;
 

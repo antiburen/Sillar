@@ -178,7 +178,8 @@ those documents is on screen (`rsm_devices::gamepad`, XInput in `rsm_sys::gamepa
 permission either: only secure contexts, `accelerometer`, `gyroscope` and `magnetometer`, read while a page that
 wants them is on screen and the keyboard is in a document of its origin, rounded and at most 60 times a second (`rsm_devices::sensors`, `rsm_sys::sensors`). Speech synthesis needs a document the user touched; the browser
 keeps one queue for every document and speaks with the voices installed in Windows (`rsm_devices::speech`,
-SAPI in `rsm_sys::speech`).
+SAPI in `rsm_sys::speech`). SAPI only synthesizes, into a stream of ours; the samples are played through the same
+WASAPI output as the rest of the sound, so pausing and muting take effect at once.
 
 ## BroadcastChannel and Web Locks
 The browser distributes them (`rsm_coord::CoordHub`). The scope is that of `localStorage`: profile (normal or
