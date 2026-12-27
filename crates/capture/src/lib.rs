@@ -12,6 +12,7 @@
 pub mod broker;
 pub mod listing;
 pub mod sessions;
+mod system;
 
 pub use rsm_protocol::capture::{CaptureError, DeviceKind, MediaDevice};
 use rsm_protocol::capture::{MAX_DEVICES, MAX_LABEL};

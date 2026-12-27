@@ -14,7 +14,6 @@ pruebas = []
 rsm-media.workspace = true
 rsm-protocol.workspace = true
 rsm-sys.workspace = true
-rsm-sys-capture.workspace = true
 
 [lints]
 workspace = true

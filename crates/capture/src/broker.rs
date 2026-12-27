@@ -1,9 +1,12 @@
-//! El proceso de captura, del lado del navegador: se lanza cuando hay algo que leer o que abrir,
-//! en otro hilo, y se le habla sin esperar en el hilo que llama, con una sola lectura de la lista
-//! a la vez. Se mata al cerrar el ultimo flujo, si lleva un rato sin hacer falta, y si no
-//! arranca, no contesta o no suelta a tiempo un flujo que se le manda cerrar.
+//! Los aparatos de captura, del lado del navegador: la lista, con una sola lectura a la vez, y el
+//! proceso de captura. La de los aparatos del equipo la lee el navegador en un hilo suyo (ver
+//! [`crate::system`]). El proceso se lanza cuando hay algo que abrir (y para la lista inventada
+//! de las pruebas), en otro hilo, y se le habla sin esperar en el hilo que llama. Se mata al
+//! cerrar el ultimo flujo, si lleva un rato sin hacer falta, y si no arranca, no contesta o no
+//! suelta a tiempo un flujo que se le manda cerrar.
 
 use crate::Device;
+use crate::system::System;
 use rsm_media::shared::ring_len;
 use rsm_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, MAX_CAPTUREPROC_MESSAGE, MAX_OPEN_STREAMS, ToCapture};
 use rsm_sys::ipc::{AsyncChannel, Limits, SharedAccess, SharedMemory};
@@ -46,15 +49,24 @@ pub struct Deadlines {
     /// Desde que se le pide cerrar un flujo mientras quedan otros: si no lo confirma, se le mata,
     /// que es la unica forma segura de que deje de escribir.
     pub close: Duration,
+    /// Desde que el navegador empieza a leer la lista de los aparatos del equipo, en su hilo:
+    /// pasado esto se contesta sin ella.
+    pub list: Duration,
 }
 
 impl Default for Deadlines {
     fn default() -> Deadlines {
-        Deadlines { start_stall: Duration::from_secs(60), start_cpu: Duration::from_secs(60), read: Duration::from_secs(30), close: Duration::from_secs(5) }
+        Deadlines {
+            start_stall: Duration::from_secs(60),
+            start_cpu: Duration::from_secs(60),
+            read: Duration::from_secs(30),
+            close: Duration::from_secs(5),
+            list: Duration::from_secs(10),
+        }
     }
 }
 
-/// De donde lee el proceso de captura.
+/// De donde salen los aparatos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// Los aparatos del equipo.
@@ -132,7 +144,7 @@ struct Read {
 pub struct Reading {
     /// [`Broker::generation`] cuando se pidio.
     pub generation: u64,
-    /// `None` si el proceso murio, no arranco o no contesto.
+    /// `None` si no se pudo leer: el sistema o el proceso de captura fallaron o no contestaron.
     pub devices: Option<Vec<Device>>,
 }
 
@@ -161,6 +173,9 @@ pub struct Broker {
     args: Option<Vec<OsString>>,
     deadlines: Deadlines,
     state: State,
+    /// La lista de los aparatos del equipo y el hilo que la lee.
+    system: System,
+    /// La lectura que tiene encargada el proceso de captura.
     reading: Option<Read>,
     streams: HashMap<u32, Stream>,
     /// Flujos que se mando cerrar y aun no lo ha confirmado: cuando.
@@ -191,6 +206,7 @@ impl Broker {
             args,
             deadlines: Deadlines::default(),
             state: State::Down,
+            system: System::new(),
             reading: None,
             streams: HashMap::new(),
             closing: HashMap::new(),
@@ -211,7 +227,7 @@ impl Broker {
     /// Cambia cuando puede haber cambiado la lista.
     pub fn generation(&self) -> u64 {
         match self.source {
-            Source::System => rsm_sys_capture::changes(),
+            Source::System => self.system.changes(),
             Source::Fake => self.simulated,
         }
     }
@@ -227,6 +243,13 @@ impl Broker {
         }
     }
 
+    /// Pruebas: otra forma de leer los aparatos del equipo (nunca los de verdad) y de saber si
+    /// han cambiado.
+    #[cfg(feature = "pruebas")]
+    pub fn set_system(&mut self, list: impl Fn() -> io::Result<Vec<Device>> + Send + Sync + 'static, changes: impl Fn() -> u64 + Send + Sync + 'static) {
+        self.system = System::from(Arc::new(list), Arc::new(changes));
+    }
+
     /// Pruebas: otros plazos.
     #[cfg(feature = "pruebas")]
     pub fn set_deadlines(&mut self, deadlines: Deadlines) {
@@ -239,16 +262,23 @@ impl Broker {
         self.before_launch = Some(hook);
     }
 
-    /// Pide la lista, si no hay ya una lectura en curso. No espera a nada: el proceso se lanza en
-    /// otro hilo y la lista llega con [`Broker::poll`].
+    /// Pide la lista, si no hay ya una lectura en curso. No espera a nada: se lee en otro hilo, o
+    /// en el proceso de captura, y la lista llega con [`Broker::poll`].
     pub fn read(&mut self, waker: &Waker) {
-        if self.reading.is_some() || self.refused.is_some() {
+        if self.reading() {
             return;
         }
         let generation = self.generation();
         if self.cooling(generation) {
             self.refused = Some(generation);
             waker();
+            return;
+        }
+        if self.source == Source::System {
+            if !self.system.ask(generation, waker) {
+                self.refused = Some(generation);
+                waker();
+            }
             return;
         }
         self.requests = self.requests.wrapping_add(1);
@@ -425,7 +455,7 @@ impl Broker {
 
     /// Si hay una lectura pendiente de contestar.
     pub fn reading(&self) -> bool {
-        self.reading.is_some() || self.refused.is_some()
+        self.reading.is_some() || self.refused.is_some() || self.system.reading()
     }
 
     /// Si hay un proceso de captura vivo, o arrancando.
@@ -433,12 +463,15 @@ impl Broker {
         !matches!(self.state, State::Down)
     }
 
-    /// Recoge lo que haya llegado del proceso (la lectura acabada se devuelve; lo de los flujos
-    /// queda para [`Broker::take_stream_events`]) y lo mata si sobra, no arranca o no contesta.
-    /// Hay que llamarlo de vez en cuando, ademas de al avisar el [`Waker`].
+    /// Recoge la lectura acabada, que se devuelve, y lo que haya llegado del proceso (lo de los
+    /// flujos queda para [`Broker::take_stream_events`]); mata al proceso si sobra, no arranca o
+    /// no contesta. Hay que llamarlo de vez en cuando, ademas de al avisar el [`Waker`].
     pub fn poll(&mut self) -> Option<Reading> {
         if let Some(generation) = self.refused.take() {
             return Some(Reading { generation, devices: None });
+        }
+        if let Some((generation, devices)) = self.system.poll(self.deadlines.list) {
+            return Some(Reading { generation, devices });
         }
         let mut gone = false;
         if let State::Launching(launching) = &self.state {

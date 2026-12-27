@@ -67,7 +67,6 @@ dependencies = [
  "rsm-media",
  "rsm-protocol",
  "rsm-sys",
- "rsm-sys-capture",
 ]
 
 [[package]]

@@ -140,11 +140,13 @@ impl<K: Copy + Eq + Hash> Listing<K> {
         update
     }
 
-    /// Ha llegado una lista, o no: entonces quien la esperaba recibe una vacia.
+    /// Ha llegado una lista, o no: entonces quien la esperaba recibe la ultima que se pudo leer
+    /// (vacia si no hubo ninguna), porque `enumerateDevices` no se rechaza.
     fn read_done(&mut self, reading: Reading, exposure: &impl Fn(K) -> Exposure, update: &mut Update<K>) {
         update.answers = std::mem::take(&mut self.waiting);
         let Some(devices) = reading.devices else {
             self.failed = Some(reading.generation);
+            update.devices = self.list.as_ref().map_or_else(Vec::new, |l| l.2.clone());
             return;
         };
         self.failed = None;

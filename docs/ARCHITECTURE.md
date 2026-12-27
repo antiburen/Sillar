@@ -84,9 +84,12 @@ own origin's decisions and a frame only the ones the permissions policy can dele
 `ScriptContext::permissions` and, when they change, `PermissionStates` (`permissions.query` and its `change`). The device
 list is filtered in the browser (`rsm-host`, `requests/capture.rs`, with `rsm-capture`): a renderer never receives the name or
 identifier of a device its document may not show. Without permission there is one blank entry per class that is present.
-The list itself is read by the capture process (`rsm-captureproc`), asked without waiting on the browser thread, one read
-at a time; a driver that crashes or hangs costs that process. Reading real devices from inside its sandbox is not checked
-yet: only the test mode offers capture, with a made-up list.
+The list of real devices is read by the browser process itself (`rsm-capture`, with `rsm-sys-capture`), because no
+AppContainer sees them: access is denied or the list comes back empty. One thread does it, one read at a time, and the
+browser thread never waits: a sound service that does not answer only costs that thread, and after ten seconds the page
+gets the last list that could be read (or an empty one) and the failure is logged. System identifiers never leave the
+browser. The capture process (`rsm-captureproc`) is the one that opens devices; reading from real ones is not written,
+so only the test mode offers capture, with a made-up list that the capture process gives.
 
 `getUserMedia` (audio, test mode only) goes permission, then indicator, then device. The browser keeps each request
 (`rsm_capture::sessions`): one question per document. As in Chrome the user may allow it while visiting the site (kept
@@ -271,7 +274,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | sys | - | operating system calls (one of the `unsafe` crates): Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to Windows: Win32 types and `kernel32`, COM, system libraries |
 | sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |
-| sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture and captureproc |
+| sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture |
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |
 | codec | - | inflate, gzip, zlib, brotli, zstd, checksums, base64 |
 | url | - | URL Standard, origins, registrable domain |
@@ -375,7 +378,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |
 | mediaproc | sys, media, protocol, codecs, opus, vp8 | isolated media process: Media Foundation on hostile data (players and the standalone H.264 decoders for WebCodecs), talks only to the browser |
-| captureproc | sys, media, protocol | isolated capture process: the only one that talks to camera and microphone drivers; lists devices and writes open streams into shared memory |
+| captureproc | sys, media, protocol | isolated capture process: opens camera and microphone streams and writes them into shared memory; the real devices are listed by the browser |
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
 | host-sw | sys, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |

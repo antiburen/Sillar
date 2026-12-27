@@ -16,9 +16,9 @@ const KEY_FILE: &str = "dispositivos.bin";
 /// nunca se leen los aparatos reales. `launch_args`: los del proceso de captura si no es el
 /// ejecutable del navegador.
 ///
-/// Fuera del modo de prueba todavia no se ofrece: leer la lista del sistema desde el proceso de
-/// captura falta comprobarlo en un equipo con el usuario delante. Hasta entonces las paginas no
-/// ven `navigator.mediaDevices`.
+/// Fuera del modo de prueba todavia no se ofrece: el navegador ya lee la lista del sistema, pero
+/// capturar de un aparato real no esta escrito. Hasta entonces las paginas no ven
+/// `navigator.mediaDevices`.
 pub(crate) fn config(test: bool, dir: Option<&Path>, launch_args: Option<Vec<OsString>>) -> Option<Config> {
     #[cfg(feature = "pruebas")]
     if test {

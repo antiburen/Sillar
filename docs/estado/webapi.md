@@ -838,9 +838,10 @@ de Windows en el proceso de medios aislado (ver [medios](medios.md)):
 `navigator.mediaDevices` (`rsm-webapi-capture`) con `enumerateDevices()` y `devicechange`, `MediaDeviceInfo` e
 `InputDeviceInfo`; `Permissions-Policy` `camera` y `microphone`; `permissions.query` de cámara, micrófono,
 ubicación, notificaciones y portapapeles con el estado de ahora y `change`. La lista se filtra en el navegador
-(`rsm-capture`): sin permiso, una entrada en blanco por clase presente, como en Chrome. La lee el proceso de
-captura (`rsm-captureproc`), sin que el navegador la espere y de una en una; si el proceso muere o no contesta, la
-respuesta es una lista vacía.
+(`rsm-capture`): sin permiso, una entrada en blanco por clase presente, como en Chrome. La de los aparatos del
+equipo la lee el propio navegador en un hilo aparte (dentro de un AppContainer el sistema no enseña ninguno), de una
+en una y sin que la ventana la espere; si el sistema falla o no contesta en diez segundos, se registra y la respuesta
+es la última lista que se pudo leer, o una vacía si no hubo ninguna.
 
 `getUserMedia({audio})`, `getSupportedConstraints`, `MediaStream`, `MediaStreamTrack` y `OverconstrainedError`, por
 ahora **solo en el modo de prueba** (micrófono de mentira). Orden fijo: permiso, indicador a la vista (punto rojo en la
@@ -857,9 +858,8 @@ vuelve a pedir gesto.
 
 Todavía no: vídeo, `getDisplayMedia` (compartir pantalla no está aprobado), las demás restricciones de audio (no hay
 cancelación de eco, supresión de ruido ni ganancia automática, y `getSettings` lo dice), Web Audio
-(`createMediaStreamSource`), `MediaRecorder` ni reproducir un flujo en `<audio>`. Fuera del modo de prueba no se ofrece `navigator.mediaDevices`: la enumeración del sistema
-(`rsm_sys_capture`, desde el proceso de captura) está escrita y falta comprobar, con el usuario delante, que su
-AppContainer la permita. Por comprobar ahí: nombres
-y entradas `default`/`communications` de Chrome en Windows, agrupación (`groupId`) de micrófono y cámara de un mismo
-aparato y el aviso de cambios. Capturar de un micrófono real no está escrito. Con permiso, `getCapabilities()` solo dice `deviceId` y `groupId` (Chrome da además los
+(`createMediaStreamSource`), `MediaRecorder` ni reproducir un flujo en `<audio>`. Fuera del modo de prueba no se ofrece `navigator.mediaDevices`: la lista del sistema (micrófonos y altavoces) se
+lee bien desde el navegador, pero capturar de un micrófono real no está escrito. Por comprobar con el usuario delante:
+nombres y entradas `default`/`communications` de Chrome en Windows, agrupación (`groupId`) de micrófono y cámara de un
+mismo aparato, cámaras reales y el aviso de cambios. Con permiso, `getCapabilities()` solo dice `deviceId` y `groupId` (Chrome da además los
 márgenes de audio y vídeo).

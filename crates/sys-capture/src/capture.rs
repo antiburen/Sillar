@@ -73,18 +73,21 @@ dll_api! { struct Sources from "mf.dll" {
     fn MFEnumDeviceSources(attributes: *mut c_void, out: *mut *mut *mut c_void, count: *mut u32) -> HRESULT;
 }}
 
-/// Los dispositivos presentes. Los de una clase que no se pueda leer faltan.
-pub fn enumerate() -> io::Result<Vec<Device>> {
+/// Los microfonos y las salidas de audio presentes. Dentro de un AppContainer el sistema no los
+/// ensena: hay que llamarla fuera. Puede tardar lo que tarde el servicio de sonido.
+pub fn audio_devices() -> io::Result<Vec<Device>> {
     com::init_thread()?;
     let mut out = Vec::new();
     audio(Kind::AudioInput, &mut out)?;
-    if let Err(e) = cameras(&mut out) {
-        // Sin Media Foundation (ediciones N) no hay camaras, pero si audio.
-        if out.is_empty() {
-            return Err(e);
-        }
-    }
     audio(Kind::AudioOutput, &mut out)?;
+    Ok(out)
+}
+
+/// Las camaras presentes. Falla en las ediciones sin Media Foundation.
+pub fn cameras() -> io::Result<Vec<Device>> {
+    com::init_thread()?;
+    let mut out = Vec::new();
+    video(&mut out)?;
     Ok(out)
 }
 
@@ -196,7 +199,7 @@ fn attribute(source: &ComPtr, key: &GUID) -> String {
     if hr < 0 { String::new() } else { unsafe { take_string(p) } }
 }
 
-fn cameras(out: &mut Vec<Device>) -> io::Result<()> {
+fn video(out: &mut Vec<Device>) -> io::Result<()> {
     start_media_foundation()?;
     let mut a = std::ptr::null_mut();
     let api = Attributes::get()?;
@@ -260,9 +263,8 @@ unsafe extern "system" fn changed(_: *mut c_void, _: *mut c_void, _: u32, _: *co
     0
 }
 
-/// Cuantas veces se ha dado de alta o de baja un dispositivo desde la primera llamada. Cambiar el
-/// predeterminado sin tocar aparatos no cuenta.
-pub fn changes() -> u64 {
+/// Empieza a contar las altas y bajas de dispositivos. Solo la primera llamada hace algo.
+pub fn watch() {
     static WATCH: OnceLock<()> = OnceLock::new();
     WATCH.get_or_init(|| {
         let Ok(api) = Cfgmgr::get() else { return };
@@ -274,6 +276,11 @@ pub fn changes() -> u64 {
             unsafe { (api.CM_Register_Notification)(&filter, std::ptr::null_mut(), changed, &mut handle) };
         }
     });
+}
+
+/// Cuantas veces se ha dado de alta o de baja un dispositivo desde [`watch`]. Cambiar el
+/// predeterminado sin tocar aparatos no cuenta. No espera a nada.
+pub fn changes() -> u64 {
     CHANGES.load(Ordering::Acquire)
 }
 

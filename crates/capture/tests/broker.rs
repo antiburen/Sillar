@@ -12,7 +12,7 @@ use rsm_protocol::captureproc::{CAPTURE_PROTOCOL_VERSION, FromCapture, ToCapture
 use rsm_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
 use rsm_sys::sandbox;
 use std::ffi::OsString;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -105,6 +105,7 @@ fn a_slow_start_is_not_counted_as_the_read() {
         start_cpu: Duration::from_secs(600),
         read: Duration::from_secs(2),
         close: Duration::from_secs(600),
+        ..Deadlines::default()
     });
     broker.read(&waker);
     let started = Instant::now();
@@ -120,8 +121,8 @@ fn a_child_that_never_greets_or_never_answers_is_dropped() {
     }
     let long = Duration::from_secs(600);
     for (entry, deadlines) in [
-        ("asleep_child_entry", Deadlines { start_stall: Duration::from_secs(2), start_cpu: long, read: long, close: long }),
-        ("mute_child_entry", Deadlines { start_stall: long, start_cpu: long, read: Duration::from_secs(2), close: long }),
+        ("asleep_child_entry", Deadlines { start_stall: Duration::from_secs(2), start_cpu: long, read: long, close: long, ..Deadlines::default() }),
+        ("mute_child_entry", Deadlines { start_stall: long, start_cpu: long, read: Duration::from_secs(2), close: long, ..Deadlines::default() }),
     ] {
         let (waker, woken) = waker();
         let mut broker = Broker::new(Source::Fake, Some(args(entry)));
@@ -375,7 +376,7 @@ fn a_child_that_does_not_let_go_is_killed() {
     let (waker, woken) = waker();
     let long = Duration::from_secs(600);
     let mut broker = Broker::new(Source::Fake, Some(args("clinging_child_entry")));
-    broker.set_deadlines(Deadlines { start_stall: long, start_cpu: long, read: long, close: Duration::from_secs(1) });
+    broker.set_deadlines(Deadlines { start_stall: long, start_cpu: long, read: long, close: Duration::from_secs(1), ..Deadlines::default() });
     let first = broker.open("micro-1", &waker).unwrap();
     let second = broker.open("micro-1", &waker).unwrap();
     events(&mut broker, &woken, 2);
@@ -392,7 +393,7 @@ fn a_device_that_never_opens_fails() {
     let (waker, woken) = waker();
     let long = Duration::from_secs(600);
     let mut broker = Broker::new(Source::Fake, Some(args("mute_child_entry")));
-    broker.set_deadlines(Deadlines { start_stall: long, start_cpu: long, read: Duration::from_secs(2), close: long });
+    broker.set_deadlines(Deadlines { start_stall: long, start_cpu: long, read: Duration::from_secs(2), close: long, ..Deadlines::default() });
     let stream = broker.open("micro-1", &waker).unwrap();
     assert_eq!(events(&mut broker, &woken, 1), [(stream, StreamEvent::Failed { denied: false })]);
     assert!(!broker.running() && broker.streams() == 0);
@@ -566,4 +567,133 @@ fn revoking_forgetting_and_stopping_stop_the_ring() {
     assert_eq!(a.sessions.stop(3, third, &mut a.listing), [Act::Idle { who: 3 }]);
     silence(&mut rings[2]);
     assert!(!a.listing.broker().running());
+}
+
+// Los aparatos del equipo: aqui, siempre inventados (`Broker::set_system`); nunca los de verdad.
+
+fn device(kind: DeviceKind, id: &str) -> Device {
+    Device { kind, system_id: id.into(), label: id.into(), group: String::new(), default: false }
+}
+
+/// Lo que la prueba decide que da el sistema.
+#[derive(Default)]
+struct Sound {
+    changes: AtomicU64,
+    reads: AtomicUsize,
+    broken: AtomicBool,
+    outputs: AtomicUsize,
+}
+
+/// Un intermediario de los aparatos del equipo que lee lo que diga `sound`.
+fn system(sound: &Arc<Sound>) -> Broker {
+    let mut broker = Broker::new(Source::System, None);
+    let (read, changed) = (sound.clone(), sound.clone());
+    let caller = std::thread::current().id();
+    broker.set_system(
+        move || {
+            // La lee otro hilo, no el que la pide.
+            assert_ne!(std::thread::current().id(), caller);
+            read.reads.fetch_add(1, Ordering::SeqCst);
+            if read.broken.load(Ordering::SeqCst) {
+                return Err(std::io::Error::other("el servicio de sonido no esta"));
+            }
+            let outputs = (0..read.outputs.load(Ordering::SeqCst)).map(|i| device(DeviceKind::AudioOutput, &format!("salida-{i}")));
+            Ok(std::iter::once(device(DeviceKind::AudioInput, "micro")).chain(outputs).collect())
+        },
+        move || changed.changes.load(Ordering::SeqCst),
+    );
+    broker
+}
+
+#[test]
+fn the_devices_of_the_machine_are_read_by_the_browser() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let sound = Arc::new(Sound::default());
+    sound.outputs.store(3, Ordering::SeqCst);
+    let (waker, woken) = waker();
+    let mut listing: Listing<u8> = Listing::new(system(&sound), waker);
+    listing.watch(1);
+    assert!(listing.enumerate(2, 7).is_none());
+    let first = update(&mut listing, &woken, (true, true));
+    assert_eq!((first.answers, first.devices.len()), (vec![(2, 7)], 4));
+    // Sin proceso de captura: dentro de su AppContainer no veria ninguno.
+    assert!(!listing.broker().running());
+    assert_eq!(sound.reads.load(Ordering::SeqCst), 1);
+    // Al quitar un aparato, quien lo esperaba lo oye.
+    sound.outputs.store(2, Ordering::SeqCst);
+    sound.changes.fetch_add(1, Ordering::SeqCst);
+    let second = update(&mut listing, &woken, (true, true));
+    assert_eq!((second.changed, second.before.len(), second.devices.len()), (vec![(1, (true, true))], 4, 3));
+}
+
+#[test]
+fn a_failed_read_is_not_taken_for_no_devices() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let sound = Arc::new(Sound::default());
+    sound.outputs.store(1, Ordering::SeqCst);
+    let (waker, woken) = waker();
+    let mut listing: Listing<u8> = Listing::new(system(&sound), waker);
+    listing.watch(1);
+    assert!(listing.enumerate(2, 7).is_none());
+    assert_eq!(update(&mut listing, &woken, (true, true)).devices.len(), 2);
+    // Cambia algo y la lectura siguiente falla: vale la ultima, y no se avisa de ningun cambio.
+    sound.broken.store(true, Ordering::SeqCst);
+    sound.changes.fetch_add(1, Ordering::SeqCst);
+    assert!(listing.enumerate(2, 8).is_none());
+    let failed = update(&mut listing, &woken, (true, true));
+    assert_eq!((failed.answers, failed.devices.len(), failed.changed.len()), (vec![(2, 8)], 2, 0));
+    // Vuelve a leerse en cuanto se pide otra vez.
+    sound.broken.store(false, Ordering::SeqCst);
+    sound.outputs.store(3, Ordering::SeqCst);
+    assert!(listing.enumerate(2, 9).is_none());
+    let back = update(&mut listing, &woken, (true, true));
+    assert_eq!((back.answers, back.devices.len()), (vec![(2, 9)], 4));
+}
+
+#[test]
+fn a_sound_service_that_does_not_answer_holds_one_thread_and_nobody_else() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let released = Arc::new(AtomicBool::new(false));
+    let (count, done) = (reads.clone(), released.clone());
+    let mut broker = Broker::new(Source::System, None);
+    broker.set_system(
+        move || {
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(60));
+                done.store(true, Ordering::SeqCst);
+            }
+            Ok(vec![device(DeviceKind::AudioInput, "micro")])
+        },
+        || 0,
+    );
+    broker.set_deadlines(Deadlines { list: Duration::from_millis(200), ..Deadlines::default() });
+    let (waker, woken) = waker();
+    broker.read(&waker);
+    assert!(broker.reading());
+    let reading = next(&mut broker, &woken);
+    assert!(reading.devices.is_none());
+    assert!(!released.load(Ordering::SeqCst), "se dio por perdida antes de que contestara");
+    assert!(!broker.reading());
+    // Mientras sigue colgado, se contesta al momento y no se le encarga a otro hilo.
+    broker.read(&waker);
+    assert!(broker.poll().is_some_and(|r| r.devices.is_none()));
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    // Cuando por fin contesta, aquello no vale y el hilo queda libre.
+    while woken.try_recv().is_ok() {}
+    release.send(()).unwrap();
+    woken.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(broker.poll().is_none());
+    broker.set_deadlines(Deadlines::default());
+    broker.read(&waker);
+    assert_eq!(next(&mut broker, &woken).devices.map(|d| d.len()), Some(1));
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
 }
