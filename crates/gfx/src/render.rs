@@ -1324,6 +1324,17 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                     if area.is_empty() {
                         continue;
                     }
+                    // Sin mascara de recorte, cada fila de la mascara va tal cual: copiarla y
+                    // mirarla antes costaba tanto como mezclar las filas cortas de un glifo.
+                    if clip.mask.is_none() {
+                        for y in area.y..area.bottom() {
+                            let at = ((y - gr.y) * gr.w + (area.x - gr.x)) as usize;
+                            if let (Some(dst), Some(cover)) = (s.row(area.x, y, area.w as usize), m.data.get(at..at + area.w as usize)) {
+                                blend_solid_mask(dst, *color, cover);
+                            }
+                        }
+                        continue;
+                    }
                     emit(&mut s, clip, area, Some((&m.data, gr)), &PPaint::Solid(*color), &mut sc.cov, &mut sc.src);
                 }
             }
