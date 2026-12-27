@@ -205,6 +205,7 @@ Processes:: fn set_zoom(&mut self, page: PageId, factor: f32)
 Processes:: fn shared_worker_count(&self) -> usize
 Processes:: fn shutdown(&mut self)
 Processes:: fn simulate_cameras(&mut self, count: u32)
+Processes:: fn sizes_sent(&self, page: PageId) -> u32
 Processes:: fn snapshot(&self, page: PageId) -> Option<Vec<u8>>
 Processes:: fn stop(&mut self, page: PageId)
 Processes:: fn stop_capture(&mut self, tab: PageId)
