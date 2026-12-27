@@ -7,13 +7,13 @@
 
 binario sillar.exe 39612672
 binario-crate sillar-anim 150884
-binario-crate sillar-arch 27
+binario-crate sillar-arch 22
 binario-crate sillar-av1 412779
 binario-crate sillar-cache 249585
 binario-crate sillar-cache-wire 16069
 binario-crate sillar-canvas 104843
-binario-crate sillar-capture 32348
-binario-crate sillar-captureproc 5209
+binario-crate sillar-capture 41540
+binario-crate sillar-captureproc 4276
 binario-crate sillar-codec 193992
 binario-crate sillar-codecs 460988
 binario-crate sillar-compose 59787
@@ -22,7 +22,7 @@ binario-crate sillar-crypto 211649
 binario-crate sillar-css 575009
 binario-crate sillar-css-syntax 39248
 binario-crate sillar-css-values 1189724
-binario-crate sillar-devices 60016
+binario-crate sillar-devices 55457
 binario-crate sillar-dom 190502
 binario-crate sillar-drag 9416
 binario-crate sillar-editing 254425
@@ -42,7 +42,7 @@ binario-crate sillar-gpuhost 123217
 binario-crate sillar-gpuproc 55845
 binario-crate sillar-headerpolicy 23548
 binario-crate sillar-host 1551581
-binario-crate sillar-host-base 3599
+binario-crate sillar-host-base 4092
 binario-crate sillar-host-sw 79552
 binario-crate sillar-html 208155
 binario-crate sillar-idb 283940
@@ -64,12 +64,12 @@ binario-crate sillar-pdf 487925
 binario-crate sillar-pictures 67971
 binario-crate sillar-pool 2953
 binario-crate sillar-print 99844
-binario-crate sillar-profile 199742
+binario-crate sillar-profile 222120
 binario-crate sillar-protocol 352704
 binario-crate sillar-renderer 580221
 binario-crate sillar-scroll-timeline 42046
 binario-crate sillar-selectors 99265
-binario-crate sillar-shmem 14819
+binario-crate sillar-shmem 17054
 binario-crate sillar-smil 57657
 binario-crate sillar-store 30184
 binario-crate sillar-strings 15246
