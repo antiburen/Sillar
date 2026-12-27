@@ -266,9 +266,9 @@ pub(crate) fn load(dir: &Path, cipher: Option<&Arc<dyn Cipher>>) -> Result<Optio
 impl Log {
     /// Uno nuevo en `dir`, que se crea.
     pub(crate) fn create(dir: &Path, cipher: Option<Arc<dyn Cipher>>, partition: &str, origin: &str) -> Option<Log> {
-        std::fs::create_dir_all(dir).ok()?;
+        sillar_sys::system::create_private_dir_all(dir).ok()?;
         let head = header(cipher.as_ref(), partition, origin)?;
-        let mut file = OpenOptions::new().write(true).create_new(true).open(dir.join(INDEX)).ok()?;
+        let mut file = sillar_sys::system::private(OpenOptions::new().write(true).create_new(true)).open(dir.join(INDEX)).ok()?;
         file.write_all(&head).ok()?;
         Some(Log { dir: dir.to_path_buf(), cipher, file, bytes: head.len() as u64, frames: 0 })
     }
@@ -314,7 +314,7 @@ impl Log {
                 chunk.iter().for_each(|r| r.encode(&mut plain));
                 bytes.extend_from_slice(&frame(self.cipher.as_ref(), &plain)?);
             }
-            let mut file = File::create(&temp).ok()?;
+            let mut file = sillar_sys::system::private(OpenOptions::new().write(true).create(true).truncate(true)).open(&temp).ok()?;
             file.write_all(&bytes).ok()?;
             file.sync_data().ok()?;
             Some((file, bytes.len() as u64))

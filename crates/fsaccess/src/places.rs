@@ -29,7 +29,9 @@ pub enum Refusal {
 }
 
 /// Una ruta resuelta, partida para compararla sin distinguir mayusculas: la unidad y los nombres.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Sirve para vetar; donde los nombres las distinguen, veta de mas y no de menos, y para saber si
+/// algo esta dentro de lo elegido se comparan las rutas tal cual ([`inside`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Key {
     drive: String,
     pub(crate) names: Vec<String>,
@@ -61,11 +63,24 @@ impl Key {
     }
 }
 
+/// Si `path` es `root` o esta dentro, dos rutas resueltas.
+pub(crate) fn inside(path: &Path, root: &Path) -> bool {
+    if posix() {
+        return path.starts_with(root);
+    }
+    matches!((Key::new(path), Key::new(root)), (Ok(p), Ok(r)) if p.within(&r))
+}
+
 /// Los sitios vetados.
 #[derive(Debug, Default)]
 pub struct Places {
     /// No se dan, ni nada de dentro.
     trees: Vec<Key>,
+    /// Lo del sistema donde no es Windows: tampoco, salvo lo de `mine` que este dentro.
+    system: Vec<Key>,
+    /// La carpeta del usuario y sus discos, aunque el sistema los ponga bajo lo suyo (`/root`,
+    /// `/var/home`, `/run/media`).
+    mine: Vec<Key>,
     /// La carpeta del usuario.
     home: Option<Key>,
     /// No se dan enteras.
@@ -78,6 +93,42 @@ const HOME_REFUSED: [&str; 5] = ["bin", "vimfiles", "_vimrc", "_gvimrc", "_exrc"
 /// Carpetas de arranque de las consolas, bajo los documentos.
 const SHELL_PROFILES: [&str; 2] = ["windowspowershell", "powershell"];
 const DOCUMENTS: [&str; 3] = ["documents", "my documents", "documentos"];
+
+/// Lo del sistema donde `/` es una ruta entera: como Chrome, `/dev`, `/proc` y `/sys`; ademas, lo que
+/// en Windows son la carpeta del sistema, las de los programas y sus datos.
+const SYSTEM_TREES: [&str; 22] = [
+    "/bin",
+    "/boot",
+    "/dev",
+    "/efi",
+    "/etc",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/libx32",
+    "/opt",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/snap",
+    "/sys",
+    "/usr",
+    "/var/cache",
+    "/var/lib",
+    "/var/log",
+    "/var/run",
+    "/var/spool",
+];
+/// Dentro de lo anterior, lo que si es del usuario: los discos que monta el escritorio.
+const REMOVABLE: &str = "/run/media";
+/// Carpetas de XDG (y la de GnuPG) que el entorno puede poner fuera de las que empiezan por punto.
+const XDG: [&str; 6] = ["XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "GNUPGHOME"];
+
+/// Si `/` es una ruta entera: no es Windows, y los nombres distinguen mayusculas.
+pub(crate) fn posix() -> bool {
+    Path::new("/").is_absolute()
+}
 
 /// La ruta resuelta si existe; si no, la dada.
 fn resolved(path: PathBuf) -> PathBuf {
@@ -114,23 +165,40 @@ impl Places {
             whole.push(folder);
         }
         let key = |p: PathBuf| Key::new(&resolved(p)).ok().filter(|k| !k.names.is_empty());
-        let home = home.and_then(key);
+        // Fuera de Windows, una relativa no dice cual es.
+        let home = home.filter(|h| !posix() || h.is_absolute()).and_then(key);
         let whole: Vec<Key> = whole.into_iter().filter_map(key).collect();
         let mut trees: Vec<Key> = trees.into_iter().filter_map(key).collect();
         // Un ejecutable suelto en las descargas no las veta enteras: se veta el, no su carpeta.
         let broad = |k: &Key| whole.contains(k) || home.as_ref().is_some_and(|h| h.within(k));
         trees.extend(own.iter().cloned().filter_map(key).filter(|k| !broad(k)));
-        Places { trees, home, whole }
+        let (mut system, mut mine) = (Vec::new(), Vec::new());
+        if posix() {
+            trees.extend(XDG.iter().filter_map(|n| path(n)).filter(|p| p.is_absolute()).filter_map(key).filter(|k| !broad(k)));
+            system = SYSTEM_TREES.iter().filter_map(|p| key(PathBuf::from(p))).collect();
+            match &home {
+                Some(h) => {
+                    // La de una cuenta del sistema puede ser una de ellas (`/bin`, `/dev`): esa no se libra.
+                    let own = !system.contains(h) || Some(h) == key(PathBuf::from("/root")).as_ref();
+                    mine = [own.then(|| h.clone()), key(PathBuf::from(REMOVABLE))].into_iter().flatten().collect();
+                }
+                // Sin saber cual es la del usuario no se sabe que guardar en ella: no se da nada.
+                None => system.push(Key::default()),
+            }
+        }
+        Places { trees, system, mine, home, whole }
     }
 
     /// Si la ruta resuelta `key` se puede tocar.
     pub(crate) fn allows(&self, key: &Key) -> Result<(), Refusal> {
-        if self.trees.iter().any(|t| key.within(t)) {
+        let spared = |tree: &Key| self.mine.iter().any(|m| m.within(tree) && key.within(m));
+        if self.trees.iter().any(|t| key.within(t)) || self.system.iter().any(|t| key.within(t) && !spared(t)) {
             return Err(Refusal::System);
         }
         let Some(home) = self.home.as_ref().filter(|h| key.within(h)) else { return Ok(()) };
         let below = &key.names[home.names.len()..];
-        if below.first().is_some_and(|n| n.starts_with('.') || HOME_REFUSED.contains(&n.as_str())) {
+        // `snap` guarda los datos de sus programas, tambien los perfiles de los navegadores.
+        if below.first().is_some_and(|n| n.starts_with('.') || HOME_REFUSED.contains(&n.as_str()) || (n == "snap" && posix())) {
             return Err(Refusal::Credentials);
         }
         if below.windows(2).any(|w| DOCUMENTS.contains(&w[0].as_str()) && SHELL_PROFILES.contains(&w[1].as_str())) {

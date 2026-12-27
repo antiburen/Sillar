@@ -1,14 +1,18 @@
 //! Archivos temporales que nadie mas abre y que el sistema borra al cerrarlos, tambien si el
 //! proceso muere. [`sweep`] quita los que dejara un apagado brusco.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
-use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
 
-const ACCESS: u32 = 0x8000_0000 | 0x4000_0000 | 0x0001_0000; // GENERIC_READ | GENERIC_WRITE | DELETE
-const TEMPORARY: u32 = 0x100; // FILE_ATTRIBUTE_TEMPORARY: a disco solo si falta memoria
-const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 
 /// Un temporal abierto. Al soltarlo desaparece.
 pub struct Scratch(File);
@@ -16,18 +20,15 @@ pub struct Scratch(File);
 impl Scratch {
     /// Uno nuevo en `dir`, que se crea si hace falta.
     pub fn create(dir: &Path) -> io::Result<Scratch> {
-        std::fs::create_dir_all(dir)?;
+        crate::system::create_private_dir_all(dir)?;
         let mut name = [0u8; 8];
         crate::random::bytes(&mut name)?;
-        let path = dir.join(format!("{:016x}.tmp", u64::from_le_bytes(name)));
-        let mut o = OpenOptions::new();
-        o.read(true).write(true).create_new(true).share_mode(0).access_mode(ACCESS).attributes(TEMPORARY).custom_flags(DELETE_ON_CLOSE);
-        o.open(path).map(Scratch)
+        os::create(&dir.join(format!("{:016x}.tmp", u64::from_le_bytes(name)))).map(Scratch)
     }
 
     pub fn write_at(&self, mut data: &[u8], mut at: u64) -> io::Result<()> {
         while !data.is_empty() {
-            let n = self.0.seek_write(data, at)?;
+            let n = os::write_at(&self.0, data, at)?;
             if n == 0 {
                 return Err(io::ErrorKind::WriteZero.into());
             }
@@ -40,7 +41,7 @@ impl Scratch {
     /// Llena `out` con lo que hay desde `at`.
     pub fn read_at(&self, mut out: &mut [u8], mut at: u64) -> io::Result<()> {
         while !out.is_empty() {
-            let n = self.0.seek_read(out, at)?;
+            let n = os::read_at(&self.0, out, at)?;
             if n == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -88,12 +89,14 @@ mod tests {
         s.read_at(&mut out, 3).unwrap();
         assert_eq!(&out, b"defgh");
         assert!(s.read_at(&mut out, 6).is_err());
-        let path = std::fs::read_dir(&d).unwrap().next().unwrap().unwrap().path();
-        assert!(std::fs::File::open(&path).is_err(), "exclusivo");
+        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
+        if let Some(e) = std::fs::read_dir(&d).unwrap().next() {
+            assert!(std::fs::File::open(e.unwrap().path()).is_err(), "exclusivo");
+        }
         // Lo de un apagado brusco se barre; lo de quien sigue vivo, no.
         std::fs::write(d.join("resto.tmp"), b"x").unwrap();
         sweep(&d);
-        assert_eq!(files(&d), 1);
+        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
         s.read_at(&mut out, 0).unwrap();
         drop(s);
         assert_eq!(files(&d), 0);
@@ -126,7 +129,7 @@ mod tests {
             .unwrap();
         let lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
         assert!(lines.map_while(Result::ok).any(|l| l.contains("listo")));
-        assert_eq!(files(&d), 1);
+        assert_eq!(files(&d), os::tests::NAMES_WHILE_OPEN);
         child.kill().unwrap();
         child.wait().unwrap();
         // El sistema lo borra al cerrar sus manejadores; el barrido del arranque, si no lo hizo.

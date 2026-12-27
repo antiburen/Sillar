@@ -164,9 +164,7 @@ pub fn partial(p: &Path) -> PathBuf {
 
 /// Marca el archivo como descargado de Internet (zona 3). No se guarda la URL de origen.
 pub fn mark_of_the_web(p: &Path) -> std::io::Result<()> {
-    let mut s = p.as_os_str().to_os_string();
-    s.push(":Zone.Identifier");
-    std::fs::write(PathBuf::from(s), b"[ZoneTransfer]\r\nZoneId=3\r\n")
+    sillar_sys::system::mark_from_internet(p)
 }
 
 #[cfg(test)]

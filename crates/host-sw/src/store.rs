@@ -524,10 +524,11 @@ impl Store {
 
 fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        sillar_sys::system::create_private_dir_all(dir)?;
     }
     let temp = path.with_extension(TEMP);
-    let written = File::create(&temp).and_then(|mut f| {
+    let mut new = std::fs::OpenOptions::new();
+    let written = sillar_sys::system::private(new.write(true).create(true).truncate(true)).open(&temp).and_then(|mut f| {
         f.write_all(data)?;
         f.sync_all()
     });
@@ -541,6 +542,7 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sillar_sys::system::testing;
 
     /// Sella dando la vuelta a los bytes (nada de DPAPI en una prueba de formato).
     struct Flip;
@@ -717,6 +719,7 @@ mod tests {
 
     /// Un borrado que el sistema no deja hacer (otro programa tiene el archivo sin compartir el
     /// borrado) no vuelve al arrancar, y se hace cuando deja.
+    #[cfg(windows)]
     #[test]
     fn lo_borrado_no_vuelve_aunque_no_se_deje_borrar() {
         use std::os::windows::fs::OpenOptionsExt;
@@ -738,10 +741,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Abre como lo tiene quien no deja ni leerlo.
-    fn hold_all(path: &Path) -> File {
-        use std::os::windows::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
+    /// Deja el archivo como lo tiene quien no deja ni leerlo.
+    fn hold_all(path: &Path) -> testing::Unreadable {
+        testing::deny_reading(path).unwrap()
     }
 
     /// El bueno tomado al arrancar: se registra otro, y el bueno ni se borra ni se toca, hasta que
@@ -838,13 +840,12 @@ mod tests {
     /// Dos archivos de una clave: vale el ultimo y el otro no se toca.
     #[test]
     fn lo_que_no_se_lee_se_puede_borrar_y_de_dos_vale_el_ultimo() {
-        use std::os::windows::fs::OpenOptionsExt;
         let d = temp("oculto");
         let a = key("https://a.example");
         let mut s = Store::open(&d, None);
         s.save(&a, &[Item::str("vieja")]);
         std::fs::write(d.join("pendientes"), b"sin leer").unwrap();
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("pendientes")).unwrap();
+        let held = hold_all(&d.join("pendientes"));
         let mut s = Store::open(&d, None);
         assert_eq!(s.listing().count(), 0);
         assert!(s.older(0).is_empty() && s.older(i64::MAX).contains(&a), "tambien tienen fecha");
@@ -855,7 +856,7 @@ mod tests {
         assert_eq!(s.load(&a), [Item::str("nueva")]);
         assert_eq!(files(&d).len(), 2, "no se borra ninguno: {:?}", files(&d));
         std::fs::write(d.join("pendientes"), b"sin leer").unwrap();
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("pendientes")).unwrap();
+        let held = hold_all(&d.join("pendientes"));
         let mut s = Store::open(&d, None);
         s.clear_hidden(|k| k.1 == "https://otro.example");
         assert_eq!(files(&d).len(), 3);

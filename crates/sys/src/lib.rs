@@ -7,10 +7,10 @@ pub mod alloc;
 pub mod crypto;
 #[cfg(windows)]
 pub mod ipc;
+pub mod links;
 #[cfg(windows)]
 pub mod media;
 pub mod memory;
-#[cfg(windows)]
 pub mod net;
 #[cfg(windows)]
 pub mod power;
@@ -22,11 +22,9 @@ pub mod sandbox;
 #[cfg(target_os = "linux")]
 #[path = "sandbox_linux.rs"]
 pub mod sandbox;
-#[cfg(windows)]
 pub mod scratch;
 pub mod system;
 pub mod time;
-#[cfg(windows)]
 pub mod tls;
 #[cfg(windows)]
 mod w32;

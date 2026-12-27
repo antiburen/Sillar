@@ -953,13 +953,11 @@ fn what_a_flush_reported_safe_survives_a_cut_in_a_later_write() {
 
 #[test]
 fn what_could_hold_the_thread_up_is_left_to_others() {
-    use std::os::windows::fs::MetadataExt;
-    const SPARSE: u32 = 0x200;
     let dir = Dir::new();
     let mut e = disk(&dir.0);
     // Los datos son dispersos: escribir muy lejos del final no llena de ceros lo de en medio.
     save(&mut e, &["f"], b"uno");
-    assert_ne!(std::fs::metadata(only(&dir.0, "dat")).unwrap().file_attributes() & SPARSE, 0);
+    assert!(sillar_sys::system::testing::is_sparse(&only(&dir.0, "dat")).unwrap());
     // Un manejador que va a escribir se da cuando lo que habia esta en disco, desde otro hilo.
     let call = FsCall::AccessOpen { path: names(&["f"]), mode: 0 };
     e.call(ME, &key("https://a.test"), 1, call.clone());

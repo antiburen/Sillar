@@ -11,7 +11,6 @@ use sillar_protocol::{Bytes, FsAnswer, FsCall, FsEntry, FsError, RequestId, limi
 use sillar_store::Cipher;
 use sillar_store::erase::Erase;
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -622,7 +621,7 @@ impl Engine {
         let cipher = self.cipher.clone();
         let Some(root) = self.root.clone() else { return Ok(()) };
         if self.erase.is_none() {
-            std::fs::create_dir_all(&root).map_err(|e| disk_error(&e))?;
+            sillar_sys::system::create_private_dir_all(&root).map_err(|e| disk_error(&e))?;
             self.erase = Some(Erase::open(&root, cipher.clone()));
         }
         let o = self.origin(key)?;
@@ -812,7 +811,9 @@ impl Engine {
             (None, false) => Kind::File(Content::Memory { data: Arc::default(), modified: SystemTime::now() }),
             (Some(d), false) => {
                 let _ = std::fs::remove_file(d.join(shadow_name(number)));
-                let file = File::create(d.join(data_name(number))).map_err(|e| disk_error(&e))?;
+                let mut new = std::fs::OpenOptions::new();
+                let file =
+                    sillar_sys::system::private(new.write(true).create(true).truncate(true)).open(d.join(data_name(number))).map_err(|e| disk_error(&e))?;
                 let _ = sillar_sys::system::set_sparse(&file);
                 let modified = file.metadata().and_then(|m| m.modified()).map_err(|e| disk_error(&e))?;
                 Kind::File(Content::Disk { number, size: 0, modified, key: data_key })

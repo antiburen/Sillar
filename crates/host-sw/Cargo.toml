@@ -12,5 +12,8 @@ sillar-codec.workspace = true
 sillar-idb.workspace = true
 sillar-sw.workspace = true
 
+[dev-dependencies]
+sillar-sys = { workspace = true, features = ["pruebas"] }
+
 [lints]
 workspace = true

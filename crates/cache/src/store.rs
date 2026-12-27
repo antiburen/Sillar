@@ -97,7 +97,7 @@ fn dir_size(dir: &Path) -> u64 {
 impl DiskStore {
     /// Abre (creando) la carpeta. Sin `cipher`, sin sellar (solo para pruebas).
     pub fn open(root: &Path, cipher: Option<Arc<dyn Cipher>>) -> DiskStore {
-        let _ = std::fs::create_dir_all(root);
+        let _ = sillar_sys::system::create_private_dir_all(root);
         let erase = Erase::open(root, cipher.clone());
         // Temporales de una escritura interrumpida.
         if let Ok(rd) = std::fs::read_dir(root) {
@@ -134,7 +134,7 @@ impl DiskStore {
     fn put(&mut self, part: &OriginKey, file: &str, plain: &[u8]) -> bool {
         let folder = DiskStore::folder(part);
         let d = self.root.join(&folder);
-        let _ = std::fs::create_dir_all(&d);
+        let _ = sillar_sys::system::create_private_dir_all(&d);
         let Some(sealed) = self.seal(plain) else { return false };
         let done = DiskStore::write_atomic(&d.join(file), &sealed);
         if done {
@@ -160,7 +160,7 @@ impl DiskStore {
     fn write_atomic(path: &Path, data: &[u8]) -> bool {
         let tmp = path.with_extension("tmp");
         let ok = (|| -> std::io::Result<()> {
-            let mut f = std::fs::File::create(&tmp)?;
+            let mut f = sillar_sys::system::private(std::fs::OpenOptions::new().write(true).create(true).truncate(true)).open(&tmp)?;
             f.write_all(data)?;
             f.sync_all()?;
             drop(f);

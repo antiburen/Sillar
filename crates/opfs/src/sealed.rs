@@ -192,6 +192,9 @@ pub(crate) struct Sealed {
     syncing: HashSet<u64>,
     /// Llevadas a disco sin acabar (varios manejadores pueden pedirlo a la vez) y si alguna fallo.
     syncs: (u32, bool),
+    /// Otro manejador de cada copia, que comparten las llevadas a disco sin acabar: uno por
+    /// peticion agotaria los descriptores del proceso (1024 por defecto en Linux).
+    spare: [Option<Arc<File>>; 2],
 }
 
 impl std::fmt::Debug for Sealed {
@@ -206,12 +209,12 @@ impl Sealed {
         for f in files.iter().flatten() {
             size = size.max(logical(f.metadata()?.len(), id.record));
         }
-        Ok(Sealed { id, files, shadow, size, current: HashMap::new(), fresh: HashSet::new(), syncing: HashSet::new(), syncs: (0, false) })
+        Ok(Sealed { id, files, shadow, size, current: HashMap::new(), fresh: HashSet::new(), syncing: HashSet::new(), syncs: (0, false), spare: [None, None] })
     }
 
     /// Uno nuevo y vacio en `path`, sin segunda copia.
     pub(crate) fn create(path: &Path, number: u64, key: Key, record: usize) -> io::Result<Sealed> {
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
+        let file = sillar_sys::system::private(OpenOptions::new().read(true).write(true).create_new(true)).open(path)?;
         let _ = sillar_sys::system::set_sparse(&file);
         Sealed::over(Identity::new(key, number, record)?, [Some(file), None], None)
     }
@@ -298,7 +301,7 @@ impl Sealed {
     fn file(&mut self, copy: usize) -> io::Result<&mut File> {
         if self.files[copy].is_none() {
             let path = self.shadow.as_ref().ok_or(ErrorKind::NotFound)?;
-            let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+            let file = sillar_sys::system::private(OpenOptions::new().read(true).write(true).create(true).truncate(false)).open(path)?;
             let _ = sillar_sys::system::set_sparse(&file);
             self.files[copy] = Some(file);
         }
@@ -433,8 +436,15 @@ impl Sealed {
     }
 
     /// Lo que hay que llevar a disco en otro hilo; al acabar, [`Sealed::sync_end`].
-    pub(crate) fn sync_begin(&mut self) -> io::Result<Vec<File>> {
-        let files = self.files.iter().flatten().map(File::try_clone).collect::<io::Result<_>>()?;
+    pub(crate) fn sync_begin(&mut self) -> io::Result<Vec<Arc<File>>> {
+        let mut files = Vec::new();
+        for (file, spare) in self.files.iter().zip(&mut self.spare) {
+            let Some(file) = file else { continue };
+            if spare.is_none() {
+                *spare = Some(Arc::new(file.try_clone()?));
+            }
+            files.extend(spare.clone());
+        }
         self.syncing.extend(self.fresh.drain());
         self.syncs.0 += 1;
         Ok(files)
@@ -445,6 +455,7 @@ impl Sealed {
         if self.syncs.0 > 0 {
             return;
         }
+        self.spare = [None, None];
         if std::mem::take(&mut self.syncs.1) {
             self.fresh.extend(self.syncing.drain());
         } else {
