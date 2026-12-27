@@ -447,6 +447,11 @@ mod tests {
                 assert_eq!(parse_css_color(s), read_css_color(s), "{s}");
             }
         }
+        // Entre las dos vueltas otro texto puede haber ocupado su hueco de `seen` (la huella es al azar):
+        // dos lecturas seguidas lo guardan siempre.
+        for _ in 0..2 {
+            assert_eq!(parse_css_color("#36c"), read_css_color("#36c"));
+        }
         COLOURS.with_borrow(|colours| {
             assert!(colours.kept.contains_key("#36c"));
             assert!(colours.kept.keys().all(|k| !k.to_ascii_lowercase().contains("current")));

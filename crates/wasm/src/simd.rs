@@ -2,7 +2,7 @@
 //! carriles y en codigo portable. Los v128 ocupan dos ranuras: la baja primero.
 
 use crate::exec::FRAME_WINDOW;
-use crate::exec::{f32_max as fmax32, f32_min as fmin32, f64_max as fmax64, f64_min as fmin64};
+use crate::exec::{f32_max as fmax32, f32_min as fmin32, f64_max as fmax64, f64_min as fmin64, round_f32, round_f64};
 use crate::store::{Trap, TrapKind};
 
 type V = [u8; 16];
@@ -310,10 +310,10 @@ pub(crate) fn exec(op: u16, r: &mut [u64], b: usize, imm: u32, consts: &[u128]) 
         103 | 104 | 105 | 106 | 224 | 225 | 227 => {
             let x = f32s(&a);
             match op {
-                103 => from_f32(map(x, f32::ceil)),
-                104 => from_f32(map(x, f32::floor)),
-                105 => from_f32(map(x, f32::trunc)),
-                106 => from_f32(map(x, f32::round_ties_even)),
+                103 => from_f32(map(x, |v| round_f32(v, f32::ceil))),
+                104 => from_f32(map(x, |v| round_f32(v, f32::floor))),
+                105 => from_f32(map(x, |v| round_f32(v, f32::trunc))),
+                106 => from_f32(map(x, |v| round_f32(v, f32::round_ties_even))),
                 224 => from_u32(map(u32s(&a), |v| v & 0x7fff_ffff)),
                 225 => from_u32(map(u32s(&a), |v| v ^ 0x8000_0000)),
                 _ => from_f32(map(x, f32::sqrt)),
@@ -331,10 +331,10 @@ pub(crate) fn exec(op: u16, r: &mut [u64], b: usize, imm: u32, consts: &[u128]) 
         116 | 117 | 122 | 148 | 236 | 237 | 239 => {
             let x = f64s(&a);
             match op {
-                116 => from_f64(map(x, f64::ceil)),
-                117 => from_f64(map(x, f64::floor)),
-                122 => from_f64(map(x, f64::trunc)),
-                148 => from_f64(map(x, f64::round_ties_even)),
+                116 => from_f64(map(x, |v| round_f64(v, f64::ceil))),
+                117 => from_f64(map(x, |v| round_f64(v, f64::floor))),
+                122 => from_f64(map(x, |v| round_f64(v, f64::trunc))),
+                148 => from_f64(map(x, |v| round_f64(v, f64::round_ties_even))),
                 236 => from_u64(map(u64s(&a), |v| v & 0x7fff_ffff_ffff_ffff)),
                 237 => from_u64(map(u64s(&a), |v| v ^ 0x8000_0000_0000_0000)),
                 _ => from_f64(map(x, f64::sqrt)),

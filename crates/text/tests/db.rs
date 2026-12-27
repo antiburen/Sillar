@@ -25,6 +25,9 @@ fn db() -> Option<&'static Arc<FontDb>> {
     .as_ref()
 }
 
+/// La familia de los emoji en color de cada sistema.
+const EMOJI: &str = if cfg!(windows) { "Segoe UI Emoji" } else { "Noto Color Emoji" };
+
 macro_rules! need {
     ($e:expr) => {
         match $e {
@@ -56,9 +59,11 @@ fn css_matching() {
         assert!(db.face(sl).unwrap().weight.0 <= 350.0);
     }
     let serif = db.match_families(&[FamilyName::parse("serif")], &FontQuery::default()).unwrap();
-    assert_eq!(db.face(serif).unwrap().family, "Times New Roman");
+    // Donde no estan las de Windows, sus gemelas libres de metrica.
+    let installed = |windows: &'static str, other: &'static str| if cfg!(windows) { windows } else { other };
+    assert_eq!(db.face(serif).unwrap().family, installed("Times New Roman", "Liberation Serif"));
     let mono = db.match_families(&[FamilyName::parse("monospace")], &FontQuery::default()).unwrap();
-    assert_eq!(db.face(mono).unwrap().family, "Consolas");
+    assert_eq!(db.face(mono).unwrap().family, installed("Consolas", "Liberation Mono"));
     // Las del sistema no siguen CSS Fonts 4, como en Chrome: con 500 gana el seminegrita.
     if db.match_family("Segoe UI", &q(400.0, FontStyle::Normal)).is_some() {
         let weight = |family: &str, w: f32| db.face(db.match_family(family, &q(w, FontStyle::Normal)).unwrap()).unwrap().weight.0;
@@ -85,11 +90,13 @@ fn fallback_per_char() {
     let db = need!(db());
     let q = FontQuery::default();
     let fam = |c: char| db.fallback(c, &q, None).map(|id| db.face(id).unwrap().family.clone());
-    assert_eq!(fam('😀').as_deref(), Some("Segoe UI Emoji"));
     let han = fam('中').unwrap();
-    assert!(han.contains("YaHei") || han.contains("SimSun") || han.contains("Gothic"), "{han}");
+    let cjk: &[&str] = if cfg!(windows) { &["YaHei", "SimSun", "Gothic"] } else { &["Noto Sans CJK"] };
+    assert!(cjk.iter().any(|name| han.contains(name)), "{han}");
     assert!(fam('ก').is_some());
     assert!(fam('\u{10FFFD}').is_none() || fam('\u{10FFFD}').is_some());
+    // La ultima: fuera de Windows la fuente de emoji lleva los glifos en `CBDT`, que aun no se pinta.
+    assert_eq!(fam('😀').as_deref(), Some(EMOJI));
 }
 
 #[test]
@@ -124,7 +131,6 @@ fn shaper_mixed_paragraph() {
     assert_eq!(bidi.paragraphs[0].1, 0);
     assert!(runs.len() >= 4, "{}", runs.len());
     let faces: Vec<String> = runs.iter().map(|r| r.face.map(|f| db.face(f).unwrap().family.clone()).unwrap_or_default()).collect();
-    assert!(faces.iter().any(|f| f == "Segoe UI Emoji"), "{faces:?}");
     assert!(runs.iter().any(|r| r.is_rtl()));
     for r in &runs {
         assert!(r.glyphs.iter().all(|g| g.id != 0), "{faces:?} {:?}", &text[r.range.clone()]);
@@ -141,6 +147,7 @@ fn shaper_mixed_paragraph() {
     // letter-spacing.
     let ls = TextStyle { letter_spacing: 2.0, ..style.clone() };
     assert!((sh.measure("mmmm", &ls) - w - 8.0).abs() < 0.01);
+    assert!(faces.iter().any(|f| f == EMOJI), "{faces:?}");
 }
 
 #[test]
@@ -305,14 +312,16 @@ fn han_fallback_is_cached_per_language() {
 fn the_hyphen_does_not_load_a_reserve_font() {
     let db = need!(db());
     let q = FontQuery::default();
-    need!(db.match_family("Arial", &q));
+    // Hace falta una sin U+2010: `Arial` en Windows; su gemela libre lo tiene, y se usa otra.
+    let primary = if cfg!(windows) { "Arial" } else { "Nimbus Sans" };
+    need!(db.match_family(primary, &q));
     need!(db.match_family("Times New Roman", &q));
     let source = Arc::new(Counting { inner: sillar_text::db::DirSource::system(), mapped: true, loads: Default::default() });
     let shaper = TextShaper::new(Arc::new(FontDb::new(db.faces().to_vec(), source.clone(), 16 << 20)), 1 << 20);
     let style = |family: &str| TextStyle { families: vec![FamilyName::Named(family.into())], ..Default::default() };
-    let arial = style("Arial");
-    assert_eq!(shaper.hyphen(&arial), "-");
-    assert!(shaper.measure(shaper.hyphen(&arial), &arial) > 0.0);
+    let main = style(primary);
+    assert_eq!(shaper.hyphen(&main), "-");
+    assert!(shaper.measure(shaper.hyphen(&main), &main) > 0.0);
     assert_eq!(source.loads.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(shaper.hyphen(&style("Times New Roman")), "\u{2010}");
 }

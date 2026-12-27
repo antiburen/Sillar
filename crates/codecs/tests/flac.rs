@@ -4,8 +4,11 @@
 #![forbid(unsafe_code)]
 
 use sillar_codecs::flac::*;
+#[cfg(windows)]
 use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, StreamKind};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
 
 /// Coeficientes de los predictores fijos de orden 0 a 4.
@@ -550,8 +553,10 @@ fn hostile_frames_never_panic() {
     }
 }
 
+#[cfg(windows)]
 struct Mem(Vec<u8>);
 
+#[cfg(windows)]
 impl ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
@@ -564,6 +569,7 @@ impl ByteSource for Mem {
     }
 }
 
+#[cfg(windows)]
 /// Lo que decodifica Windows: frecuencia, canales y muestras entrelazadas.
 fn mf_decode(data: &[u8]) -> std::io::Result<(u32, usize, Vec<f32>)> {
     let demux = Demuxer::open(Arc::new(Mem(data.to_vec())), Container::Flac, Duration::from_secs(20))?;
@@ -595,6 +601,7 @@ fn mf_decode(data: &[u8]) -> std::io::Result<(u32, usize, Vec<f32>)> {
     Ok((dec.sample_rate(), dec.channels() as usize, all))
 }
 
+#[cfg(windows)]
 /// Archivo `.flac` de `frames` tramas de 4096 muestras, cada una con otra forma de codificarse.
 fn file(channels: usize, bps: u32, frames: usize) -> (Vec<u8>, Vec<Vec<i64>>) {
     let n = 4096;
@@ -627,6 +634,7 @@ fn file(channels: usize, bps: u32, frames: usize) -> (Vec<u8>, Vec<Vec<i64>>) {
     (f, chans)
 }
 
+#[cfg(windows)]
 /// Windows decodifica igual los archivos del codificador de prueba: muestra a muestra.
 #[test]
 fn media_foundation_decodes_the_same() {

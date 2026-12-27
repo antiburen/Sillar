@@ -252,13 +252,15 @@ fn hover_damage_is_local() {
 fn text_selection_copy_and_select_all() {
     let mut t = Test::new();
     t.load("<!DOCTYPE html><body style='margin:0;font:20px/30px monospace'><p id=p style='margin:0'>alfa beta gamma</p><p style='margin:0'>segunda linea</p><p style='user-select:none;margin:0'>no</p>");
-    // Arrastre dentro de la primera linea: cada letra mide 11 px.
+    // Arrastre dentro de la primera linea, hasta pasadas nueve letras: cada una mide 11 px con
+    // Consolas y 12 con la monoespaciada libre.
+    let (cell, end) = if cfg!(windows) { (11.0, 100) } else { (12.0, 109) };
     t.input(InputEvent::MouseDown { button: MouseButton::Left, x: 1, y: 15, clicks: 1, mods: Modifiers::default() });
-    t.input(InputEvent::MouseMove { x: 100, y: 15, left: true, mods: Modifiers::default() });
-    t.input(InputEvent::MouseUp { button: MouseButton::Left, x: 100, y: 15, mods: Modifiers::default() });
+    t.input(InputEvent::MouseMove { x: end, y: 15, left: true, mods: Modifiers::default() });
+    t.input(InputEvent::MouseUp { button: MouseButton::Left, x: end, y: 15, mods: Modifiers::default() });
     assert_eq!(t.page.selected_text(), "alfa beta");
     let marks = fills(&t.paint(), Color::rgba(0, 120, 215, 90));
-    assert!(marks.len() == 1 && marks[0].x == 0.0 && (marks[0].w - 99.0).abs() < 1.5, "{marks:?}");
+    assert!(marks.len() == 1 && marks[0].x == 0.0 && (marks[0].w - 9.0 * cell).abs() < 1.5, "{marks:?}");
     t.key_with(Key::Right, SHIFT).key_with(Key::Right, SHIFT);
     assert_eq!(t.page.selected_text(), "alfa beta g");
     t.key_with(Key::Down, SHIFT);

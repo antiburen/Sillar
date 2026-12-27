@@ -1252,10 +1252,11 @@ pub fn raices_de_objetivos(raiz: &Path, dir: &str) -> Vec<String> {
 pub fn comprobar_disco(raiz: &Path, g: &Grafo, lista: &[Entrada], omitidos: &[String]) -> Vec<Problema> {
     let mut out = Vec::new();
     for c in g.crates.values() {
-        // Como Cargo: `build.rs` en la carpeta del paquete (en NTFS, con cualquier mayuscula).
-        let script = raiz.join(&c.dir).join("build.rs");
+        // Como Cargo en NTFS: `build.rs` en la carpeta del paquete con cualquier mayuscula. Tambien donde el
+        // sistema las distingue: lo que se revisa no depende de donde corre la revision.
         let rel = format!("{}/build.rs", c.dir);
-        if script.is_file() {
+        let entradas = std::fs::read_dir(raiz.join(&c.dir)).into_iter().flatten().flatten();
+        for script in entradas.filter(|e| e.file_name().eq_ignore_ascii_case("build.rs")).map(|e| e.path()).filter(|p| p.is_file()) {
             match SCRIPTS_DE_COMPILACION.iter().find(|s| s.dir == c.dir) {
                 None => out.push(error(&rel, 1, "build", format!("script de compilacion en {}, que no esta en SCRIPTS_DE_COMPILACION", c.dir))),
                 Some(s) => {

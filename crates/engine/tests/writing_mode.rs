@@ -88,11 +88,13 @@ fn a_vertical_line_is_the_horizontal_one_turned() {
     let shadow = "text-shadow:7px 2px #000;color:#00f";
     let flat = drawn(&mut page(&format!("<div style='width:200px;{shadow}'>{text}</div>")));
     // La sombra es de la pagina: en la linea girada, (7, 2) es lo que en la derecha seria (2, -7).
-    let flat_shadow = drawn(&mut page(&format!("<div style='width:200px;text-shadow:2px -7px #000;color:#00f'>{text}</div>")));
+    // Baja `TOP` para que la sombra, que sube 7 px, no se corte por arriba con ninguna fuente.
+    const TOP: i64 = 10;
+    let flat_shadow = drawn(&mut page(&format!("<div style='margin-top:{TOP}px;width:200px;text-shadow:2px -7px #000;color:#00f'>{text}</div>")));
     let vertical = drawn(&mut page(&format!("<div class=v style='width:30px;height:200px;{shadow}'>{turned}</div>")));
     // (u, v) de la linea derecha es (30 - v, u) de la columna.
     let (u0, v0, u1, v1) = flat_shadow;
-    let expected = (30i64 - i64::from(v1), u0, 30i64 - i64::from(v0), u1);
+    let expected = (30 + TOP - i64::from(v1), u0, 30 + TOP - i64::from(v0), u1);
     let near = |a: i64, b: u32| (a - i64::from(b)).abs() <= 1;
     assert!(
         near(expected.0.max(0), vertical.0) && near(expected.1.into(), vertical.1) && near(expected.2, vertical.2) && near(expected.3.into(), vertical.3),

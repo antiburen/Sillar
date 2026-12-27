@@ -49,7 +49,9 @@ fn operaciones_de_las_matrices() {
         &mut w,
         r#"
         const m = () => new DOMMatrix();
-        eq(m().rotateFromVector(1, 1).toString(), 'matrix(0.7071067811865476, 0.7071067811865476, -0.7071067811865476, 0.7071067811865476, 0, 0)');
+        // El ultimo bit del seno y el coseno de 45 grados depende de la biblioteca matematica del sistema.
+        const cos = Math.cos(Math.PI / 4), sin = Math.sin(Math.PI / 4);
+        eq(m().rotateFromVector(1, 1).toString(), `matrix(${cos}, ${sin}, ${-sin}, ${cos}, 0, 0)`);
         eq(m().rotateFromVector().toString(), 'matrix(1, 0, 0, 1, 0, 0)');
         eq(m().rotateFromVector(0, 5).a.toFixed(9), '0.000000000');
         const short = x => x.toString().replace(/\d+\.\d+/g, n => String(Math.round(n * 1e12) / 1e12));

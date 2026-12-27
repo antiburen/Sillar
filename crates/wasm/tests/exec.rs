@@ -1388,3 +1388,34 @@ fn float_to_int_truncation_limits() {
         assert_eq!(got, Ok(vec![sat]), "s{k} {arg:?}");
     }
 }
+
+/// `ceil`, `floor`, `trunc` y `nearest` de un NaN senalizador dan ese NaN callado (numerics, "NaN
+/// propagation"), tambien en SIMD; las funciones matematicas de algunos sistemas lo devuelven tal cual.
+#[test]
+fn rounding_a_signalling_nan_quiets_it() {
+    let mut s = Store::new();
+    let mut h = TestHost::default();
+    let mut text = String::from("(module");
+    let ops = ["ceil", "floor", "trunc", "nearest"];
+    for op in ops {
+        text += &format!(
+            r#"
+            (func (export "f32.{op}") (param i32) (result i32) (i32.reinterpret_f32 (f32.{op} (f32.reinterpret_i32 (local.get 0)))))
+            (func (export "f64.{op}") (param i64) (result i64) (i64.reinterpret_f64 (f64.{op} (f64.reinterpret_i64 (local.get 0)))))
+            (func (export "f32x4.{op}") (param i32) (result i32) (i32x4.extract_lane 0 (f32x4.{op} (i32x4.splat (local.get 0)))))
+            (func (export "f64x2.{op}") (param i64) (result i64) (i64x2.extract_lane 0 (f64x2.{op} (i64x2.splat (local.get 0)))))"#
+        );
+    }
+    let i = instance(&mut s, &mut h, &(text + ")"), &[]);
+    for op in ops {
+        for (name, arg, want) in [
+            ("f32", Val::I32(0x7fa0_0000), Val::I32(0x7fe0_0000)),
+            ("f32x4", Val::I32(0xffa0_0000_u32 as i32), Val::I32(0xffe0_0000_u32 as i32)),
+            ("f64", Val::I64(0x7ff4_0000_0000_0000), Val::I64(0x7ffc_0000_0000_0000)),
+            ("f64x2", Val::I64(0xfff4_0000_0000_0000_u64 as i64), Val::I64(0xfffc_0000_0000_0000_u64 as i64)),
+        ] {
+            let f = func(&s, i, &format!("{name}.{op}"));
+            assert_eq!(s.call(f, &[arg], &mut h), Ok(vec![want]), "{name}.{op}");
+        }
+    }
+}

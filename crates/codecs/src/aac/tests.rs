@@ -3,8 +3,11 @@ use super::synthetic::{ALL, Gen, NONE, Pce, Rng, Tools, W};
 use super::*;
 use crate::omitida;
 use sillar_media::adts;
+#[cfg(windows)]
 use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
 
 /// Decodifica un flujo ADTS entero: canales y muestras por canal.
@@ -760,6 +763,7 @@ fn mutated_streams_never_panic() {
 
 // ---- contra el codificador y el decodificador del sistema ----
 
+#[cfg(windows)]
 /// Un tono por canal, un barrido y golpes secos cada cuarto de segundo (bloques cortos).
 fn signal(rate: u32, channels: u32, frames: u32) -> Vec<i16> {
     let mut out = Vec::with_capacity((frames * channels) as usize);
@@ -783,6 +787,7 @@ fn signal(rate: u32, channels: u32, frames: u32) -> Vec<i16> {
     out
 }
 
+#[cfg(windows)]
 /// AAC-LC de `tenths` decimas de segundo con el codificador del sistema, en el contenedor de
 /// `extension`.
 fn encode(rate: u32, channels: u32, tenths: u32, extension: &str) -> std::io::Result<Vec<u8>> {
@@ -809,8 +814,10 @@ fn encode(rate: u32, channels: u32, tenths: u32, extension: &str) -> std::io::Re
     r
 }
 
+#[cfg(windows)]
 struct Mem(Vec<u8>);
 
+#[cfg(windows)]
 impl ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
@@ -823,6 +830,7 @@ impl ByteSource for Mem {
     }
 }
 
+#[cfg(windows)]
 /// Lo que decodifica Windows: muestras entrelazadas.
 fn mf_decode(data: &[u8], container: Container) -> std::io::Result<(usize, Vec<f32>)> {
     let demux = Demuxer::open(Arc::new(Mem(data.to_vec())), container, Duration::from_secs(60))?;
@@ -854,6 +862,7 @@ fn mf_decode(data: &[u8], container: Container) -> std::io::Result<(usize, Vec<f
     Ok((dec.channels() as usize, all))
 }
 
+#[cfg(windows)]
 /// Todas las tramas de un MP4, sin recortar, y por canal y bloque si la trama lleva PNS.
 fn decode_mp4(data: &[u8]) -> (Vec<Vec<f32>>, Vec<Vec<bool>>) {
     let mut demux = sillar_media::mp4::Demuxer::open(data).expect("MP4");
@@ -872,6 +881,7 @@ fn decode_mp4(data: &[u8]) -> (Vec<Vec<f32>>, Vec<Vec<bool>>) {
     (out, noisy)
 }
 
+#[cfg(windows)]
 /// Relacion senal/ruido en dB de `ours` frente a `theirs` (entrelazado, sin desplazamiento), en
 /// los bloques sin PNS y en los que lo llevan (ellos o el anterior, que se solapa), sin los dos
 /// primeros ni el ultimo; y cuantos hay de cada clase.
@@ -892,6 +902,7 @@ fn snr(ours: &[Vec<f32>], noisy: &[Vec<bool>], theirs: &[f32]) -> [(usize, f64);
     sums.map(|(n, signal, noise)| (n, 10.0 * (signal.max(1e-20) / noise.max(1e-20)).log10()))
 }
 
+#[cfg(windows)]
 /// Con archivos del codificador de Windows, lo mismo que su decodificador (que no recorta nada:
 /// sin desplazamiento). El umbral: aunque Windows diera PCM de 16 bits, el redondeo solo deja la
 /// relacion en unos 80 dB para una senal como esta; con un margen para su aritmetica, 60 dB

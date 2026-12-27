@@ -24,8 +24,18 @@ impl Parked {
     }
 }
 
+/// Los temporales que hay en `d`. En Linux no tienen nombre mientras estan abiertos
+/// (`sillar_sys::scratch`): se cuentan ademas los descriptores del proceso que apuntan alli.
 fn files(d: &Path) -> usize {
-    std::fs::read_dir(d).map_or(0, |e| e.count())
+    let named = std::fs::read_dir(d).map_or(0, |e| e.count());
+    #[cfg(target_os = "linux")]
+    let named = {
+        let real = d.canonicalize().unwrap_or_else(|_| d.to_path_buf());
+        let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+        // Un descriptor de la propia carpeta (quien la recorre) no cuenta.
+        named + open.filter(|e| std::fs::read_link(e.path()).is_ok_and(|to| to != real && to.starts_with(&real))).count()
+    };
+    named
 }
 
 /// Con `total` y `site` de presupuesto en los dos perfiles.

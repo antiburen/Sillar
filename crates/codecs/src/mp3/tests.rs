@@ -1,6 +1,9 @@
 use super::*;
+#[cfg(windows)]
 use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::time::Duration;
 
 /// Escribe bits del mas significativo al menos.
@@ -336,6 +339,7 @@ fn matches_chrome_where_others_differ() {
     }
 }
 
+#[cfg(windows)]
 /// Flujos sinteticos que pasan por cada camino de la sintaxis (las tres versiones, las nueve
 /// frecuencias, los cuatro modos, CRC, `scfsi`, bloques cortos y mixtos, medio/lado,
 /// `preflag` y un ultimo cuarteto que se sale del granulo, que no se usa) dan lo mismo que el decodificador de Windows, que saca 16 bits: como mucho un
@@ -419,6 +423,7 @@ fn intensity_positions() {
     assert_eq!((xr[0][band(v2, 21)], xr[1][band(v2, 21)]), (io.powi(2) as f32, 1.0));
 }
 
+#[cfg(windows)]
 /// Archivos del codificador MP3 de Windows (tono y golpes, que dan bloques cortos y medio/lado)
 /// se decodifican como los decodifica Windows.
 #[test]
@@ -481,6 +486,7 @@ fn hostile_frames_decode_to_finite_samples() {
     }
 }
 
+#[cfg(windows)]
 /// Sin el deposito que pide (a mitad de flujo) la trama sale en silencio con todas sus
 /// muestras, y las siguientes, que ya lo tienen, se decodifican.
 #[test]
@@ -517,6 +523,7 @@ fn a_frame_without_its_reservoir_is_silent() {
 // decodificador propio no depende del sistema. Los archivos los genera el codificador MP3 del
 // sistema a partir de senales propias.
 
+#[cfg(windows)]
 /// Senal de prueba: un tono por canal y golpes secos cada cuarto de segundo (bloques cortos).
 fn signal(rate: u32, channels: u32, frames: u32) -> Vec<i16> {
     let mut out = Vec::with_capacity((frames * channels) as usize);
@@ -534,6 +541,7 @@ fn signal(rate: u32, channels: u32, frames: u32) -> Vec<i16> {
     out
 }
 
+#[cfg(windows)]
 /// MP3 de `seconds` decimas de segundo de la senal, con el codificador del sistema.
 fn encode(rate: u32, channels: u32, tenths: u32) -> std::io::Result<Vec<u8>> {
     // Una carpeta por llamada: las pruebas corren a la vez y cada una borra la suya.
@@ -559,8 +567,10 @@ fn encode(rate: u32, channels: u32, tenths: u32) -> std::io::Result<Vec<u8>> {
     r
 }
 
+#[cfg(windows)]
 struct Mem(Vec<u8>);
 
+#[cfg(windows)]
 impl ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
@@ -573,6 +583,7 @@ impl ByteSource for Mem {
     }
 }
 
+#[cfg(windows)]
 /// Lo que decodifica Windows: frecuencia, canales y muestras entrelazadas.
 fn mf_decode(data: &[u8]) -> std::io::Result<(u32, usize, Vec<f32>)> {
     let demux = Demuxer::open(Arc::new(Mem(data.to_vec())), Container::Mp3, Duration::from_secs(20))?;

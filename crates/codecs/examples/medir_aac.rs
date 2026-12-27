@@ -9,14 +9,18 @@
 use sillar_codecs::aac::{Config, Decoder};
 use sillar_media::{adts, mp4};
 use sillar_sys::alloc::{Counting, live, peak, reset_peak};
+#[cfg(windows)]
 use sillar_sys::media::{ByteSource, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use sillar_sys::process::{current_cpu_time, current_memory_usage};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+#[cfg(windows)]
+use std::time::Duration;
+use std::time::Instant;
 
 #[global_allocator]
 static A: Counting = Counting;
 
+#[cfg(windows)]
 /// Un tono por canal, un barrido, algo de ruido y golpes cada cuarto de segundo.
 fn generate(path: &str, rate: u32, channels: u32, seconds: u32) -> std::io::Result<()> {
     let mut w = MediaWriter::create(std::path::Path::new(path))?;
@@ -72,8 +76,10 @@ fn own(data: &[u8]) -> Result<(u64, usize, u32), String> {
     Ok((samples, dec.channels(), dec.sample_rate()))
 }
 
+#[cfg(windows)]
 struct Mem(Arc<Vec<u8>>);
 
+#[cfg(windows)]
 impl ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
@@ -86,6 +92,7 @@ impl ByteSource for Mem {
     }
 }
 
+#[cfg(windows)]
 fn system(data: &Arc<Vec<u8>>) -> std::io::Result<(u64, usize, u32)> {
     let kind = if adts::Demuxer::open(data).is_some() { Container::Adts } else { Container::Mp4 };
     let demux = Demuxer::open(Arc::new(Mem(data.clone())), kind, Duration::from_secs(60))?;
@@ -115,6 +122,17 @@ fn system(data: &Arc<Vec<u8>>) -> std::io::Result<(u64, usize, u32)> {
     dec.drain();
     pull(&mut dec, &mut samples)?;
     Ok((samples, dec.channels() as usize, dec.sample_rate()))
+}
+
+/// `generar` y `sistema` usan Media Foundation.
+#[cfg(not(windows))]
+fn generate(_path: &str, _rate: u32, _channels: u32, _seconds: u32) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "generar necesita Media Foundation (Windows)"))
+}
+
+#[cfg(not(windows))]
+fn system(_data: &[u8]) -> std::io::Result<(u64, usize, u32)> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "sistema necesita Media Foundation (Windows)"))
 }
 
 fn main() -> Result<(), String> {

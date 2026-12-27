@@ -550,8 +550,7 @@ fn los_registros_de_un_observador_sujetan_los_nodos_de_un_arbol_suelto() {
 
 #[test]
 fn documentos_sueltos_iteradores_y_nodos_de_otra_ventana_sujetan_su_arbol() {
-    let (mut w, _) = window();
-    w.runtime().set_gc_stress(true);
+    let (mut w, _) = common::stressed_window();
     js(
         &mut w,
         r#"

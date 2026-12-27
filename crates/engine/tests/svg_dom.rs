@@ -85,10 +85,12 @@ fn text_is_measured_where_it_is_painted() {
 #[test]
 fn position_lists_rotation_anchor_and_text_length() {
     // `x` por caracter, `dx` sumado al avance y `rotate` repitiendo el ultimo valor.
+    // El cuarto va a una letra y 5 px del tercero: en letras, segun lo que avance la monoespaciada.
+    let fourth = if cfg!(windows) { "1.91" } else { "1.83" };
     assert_eq!(
         run("var b = $('b'), s = i => b.getStartPositionOfChar(i); [f(s(0).x), f(s(1).x), f(s(2).x), f((s(3).x - 100) / w), \
              b.getRotationOfChar(0), b.getRotationOfChar(4), f((b.getEndPositionOfChar(1).y - 30) / w * 2)].join(' ')"),
-        "10 40 100 1.91 0 30 1"
+        format!("10 40 100 {fourth} 0 30 1")
     );
     // Los espacios se juntan y el ancla centra el tramo entero, con su `dx`.
     assert_eq!(

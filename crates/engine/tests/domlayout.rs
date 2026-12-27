@@ -68,7 +68,20 @@ Failed to execute 'caretPositionFromPoint' on 'Document': The provided float val
 fn caret_from_point_like_chrome() {
     let mut t = Test::scripted();
     t.load(PAGE);
-    assert_eq!(t.js(SCRIPT), EXPECTED);
+    // La salida es de Chrome con Consolas (11 px por letra). Con la monoespaciada libre (12) cambia
+    // solo lo que depende del avance: a que letra cae un punto y donde queda el cursor.
+    let mut expected = EXPECTED.to_string();
+    if !cfg!(windows) {
+        for (consolas, libre) in [
+            (r#"a 30,5 => "hello ":3 | "hello ":3:true"#, r#"a 30,5 => "hello ":2 | "hello ":2:true"#),
+            (r#"a 75,5 => "world":1 | "world":1:true"#, r#"a 75,5 => "world":0 | "world":0:true"#),
+            ("rect 11,-2,0,23", "rect 12,-2,0,23"),
+        ] {
+            assert!(expected.contains(consolas), "{consolas}");
+            expected = expected.replace(consolas, libre);
+        }
+    }
+    assert_eq!(t.js(SCRIPT), expected);
 }
 
 const MODIFY_PAGE: &str = r##"<!DOCTYPE html><body style="margin:0;font:20px/20px monospace"><p id=a style="margin:0">One two, <b id=b>three</b> four. Five six!</p><p id=c style="margin:0">seven eight<br>nine ten</p>"##;
@@ -369,7 +382,7 @@ fn a_text_field_line_is_never_shorter_than_normal() {
 fn a_content_sized_control_measures_what_it_holds() {
     let mut t = Test::scripted();
     t.load(
-        "<!DOCTYPE html><style>input, textarea, select { field-sizing: content; font: 20px Ahem, monospace; border: 0; padding: 0 }
+        "<!DOCTYPE html><style>input, textarea, select { field-sizing: content; font: 20px Ahem, 'Nimbus Mono PS', monospace; border: 0; padding: 0 }
          textarea { line-height: 20px }</style><body>
          <input id=i><textarea id=a></textarea><select id=s style='appearance: none'><option>a<option>abcd</select>
          <select id=l multiple></select><div style='width: 100px'><textarea id=n></textarea></div>",

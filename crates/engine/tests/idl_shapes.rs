@@ -74,15 +74,17 @@ fn font_face_attributes_can_be_set_in_a_worker() {
 /// Cambiar una cara de una hoja cambia su regla y lo que se pinta, y sigue siendo el mismo objeto.
 #[test]
 fn setting_a_sheet_face_changes_its_rule_and_the_layout() {
-    let mut t = scripted(
-        "<!DOCTYPE html><style>@media all{@font-face{font-family:A;src:local(Arial)}}</style>\
+    // `local()` busca el nombre de la cara y no sigue sustitutas: fuera de Windows se pide la que hay.
+    let local = if cfg!(windows) { "Arial" } else { "\"Liberation Sans\"" };
+    let mut t = scripted(&format!(
+        "<!DOCTYPE html><style>@media all{{@font-face{{font-family:A;src:local({local})}}}}</style>\
          <span id=s style='font-family:B,Verdana;font-size:100px'>mmmiiiWQ@</span>",
-    );
+    ));
     t.js("var verdana = s.offsetWidth, [f] = document.fonts; f.family = 'B'; f.weight = '400'; 0");
     frames(&mut t);
     assert_eq!(
         t.js("[[...document.fonts][0] === f, f.family, s.offsetWidth !== verdana, document.styleSheets[0].cssRules[0].cssRules[0].cssText].join('|')"),
-        "true|B|true|@font-face { font-family: \"B\"; src: local(Arial); font-weight: 400; }"
+        format!("true|B|true|@font-face {{ font-family: \"B\"; src: local({local}); font-weight: 400; }}")
     );
 }
 

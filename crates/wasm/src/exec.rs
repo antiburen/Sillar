@@ -154,6 +154,16 @@ pub(crate) fn f64_max(a: f64, b: f64) -> f64 {
     if a > b { a } else { b }
 }
 
+/// `ceil`, `floor`, `trunc` y `nearest`: de un NaN sale ese NaN callado. Las funciones matematicas no siempre
+/// lo callan (en Linux devuelven tal cual uno senalizador), asi que un NaN no se les pasa.
+pub(crate) fn round_f32(x: f32, op: fn(f32) -> f32) -> f32 {
+    if x.is_nan() { f32::from_bits(x.to_bits() | 0x0040_0000) } else { op(x) }
+}
+
+pub(crate) fn round_f64(x: f64, op: fn(f64) -> f64) -> f64 {
+    if x.is_nan() { f64::from_bits(x.to_bits() | 0x0008_0000_0000_0000) } else { op(x) }
+}
+
 /// Truncado con trampa: `x` como f64 debe estar en `(lo, hi)`.
 #[inline]
 fn trunc_check(x: f64, lo: f64, hi: f64) -> Result<f64, Trap> {
@@ -222,19 +232,19 @@ fn conv(k: u8, x: u64) -> u64 {
     match k {
         0 => {
             let a = <f32 as Get>::get(x);
-            Put::put(a.ceil())
+            Put::put(round_f32(a, f32::ceil))
         }
         1 => {
             let a = <f32 as Get>::get(x);
-            Put::put(a.floor())
+            Put::put(round_f32(a, f32::floor))
         }
         2 => {
             let a = <f32 as Get>::get(x);
-            Put::put(a.trunc())
+            Put::put(round_f32(a, f32::trunc))
         }
         3 => {
             let a = <f32 as Get>::get(x);
-            Put::put(a.round_ties_even())
+            Put::put(round_f32(a, f32::round_ties_even))
         }
         4 => {
             let a = <f32 as Get>::get(x);
@@ -242,19 +252,19 @@ fn conv(k: u8, x: u64) -> u64 {
         }
         5 => {
             let a = <f64 as Get>::get(x);
-            Put::put(a.ceil())
+            Put::put(round_f64(a, f64::ceil))
         }
         6 => {
             let a = <f64 as Get>::get(x);
-            Put::put(a.floor())
+            Put::put(round_f64(a, f64::floor))
         }
         7 => {
             let a = <f64 as Get>::get(x);
-            Put::put(a.trunc())
+            Put::put(round_f64(a, f64::trunc))
         }
         8 => {
             let a = <f64 as Get>::get(x);
-            Put::put(a.round_ties_even())
+            Put::put(round_f64(a, f64::round_ties_even))
         }
         9 => {
             let a = <f64 as Get>::get(x);

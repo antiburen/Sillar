@@ -201,8 +201,10 @@ fn max_size_is_checked_in_the_header() {
     assert_ne!(dec.decode(&key_header(1088, 1920)).err(), Some(Error::Unsupported("fotograma mayor que el maximo pedido")));
 }
 
+#[cfg(windows)]
 struct Mem(Vec<u8>);
 
+#[cfg(windows)]
 impl sillar_sys::media::ByteSource for Mem {
     fn len(&self) -> Option<u64> {
         Some(self.0.len() as u64)
@@ -215,6 +217,7 @@ impl sillar_sys::media::ByteSource for Mem {
     }
 }
 
+#[cfg(windows)]
 /// Diagnostico: compara la luma con la de Media Foundation y dice el primer bloque distinto.
 #[test]
 #[ignore]

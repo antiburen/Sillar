@@ -335,8 +335,11 @@ fn text_field_default_sizes() {
          <input id=d><textarea id=m></textarea>",
     );
     let widths: Vec<f32> = ["a", "b", "c"].iter().map(|id| t.rect(id)[2]).collect();
-    assert_eq!(widths, [122.0, 195.0, 389.0]);
-    assert_eq!((t.rect("d")[2], &t.rect("m")[2..]), (169.0, &[168.0, 36.0][..]));
+    // Fuera de Windows `Arial` es Liberation Sans, con la caja mas estrecha, y `monospace` avanza
+    // 0.6 em (Consolas, 0.55).
+    let (arial, input, area) = if cfg!(windows) { ([122.0, 195.0, 389.0], 169.0, 168.0) } else { ([113.0, 182.0, 363.0], 152.0, 182.0) };
+    assert_eq!(widths, arial);
+    assert_eq!((t.rect("d")[2], &t.rect("m")[2..]), (input, &[area, 36.0][..]));
     // El texto de al lado queda a la altura del borde de abajo del area.
     t.load("<!DOCTYPE html><body style='margin:0;font:16px/20px Arial'><span id=l>x</span><textarea></textarea>");
     assert!(t.rect("l")[1] > 18.0, "{:?}", t.rect("l"));
@@ -431,8 +434,9 @@ fn dates_and_times_are_typed_part_by_part() {
     );
     t.js("window.log = []; for (const e of ['input', 'change']) d.addEventListener(e, () => log.push(e + ' ' + d.value)); 0");
     let size = "[d, h, dt, m, w, s].map(e => e.offsetWidth + 'x' + e.offsetHeight).join(' ')";
-    // Como los de Chrome.
-    assert_eq!(t.js(size), "116x21 74x24 164x21 173x21 151x21 98x24");
+    // Como los de Chrome. Las partes van en `monospace`: fuera de Windows cada letra mide 8 px y no 7.33.
+    let sizes = if cfg!(windows) { "116x21 74x24 164x21 173x21 151x21 98x24" } else { "123x21 77x24 175x21 185x21 161x21 103x24" };
+    assert_eq!(t.js(size), sizes);
     // Un clic al principio elige la primera parte; las cifras pasan solas a la siguiente.
     let [x, y, _, height] = t.rect("d");
     t.click(x as i32 + 6, (y + height / 2.0) as i32);
@@ -485,7 +489,8 @@ fn a_half_written_date_is_bad_input() {
     t.js("d.focus(); 0");
     // Un cero solo aun no es nada; al salir de la parte es el primer dia.
     t.text("0");
-    assert_eq!(t.js(state), ",false,true,116");
+    let width = if cfg!(windows) { 116 } else { 123 };
+    assert_eq!(t.js(state), format!(",false,true,{width}"));
     t.key(Key::Right);
     assert_eq!(t.js(state), ",true,false,205");
     assert_eq!(t.js("d.validationMessage.length > 20"), "true");
@@ -494,19 +499,19 @@ fn a_half_written_date_is_bad_input() {
     // Con las tres partes hay valor; al borrar una, `input` y `change` con el campo a medias.
     t.js("log.length = 0; 0");
     t.text("3").text("2024");
-    assert_eq!(t.js(state), "2024-03-01,false,true,116");
+    assert_eq!(t.js(state), format!("2024-03-01,false,true,{width}"));
     t.js("log.length = 0; 0");
     t.key(Key::Backspace);
     assert_eq!(t.js("log.join()"), "input true,change true");
     // Lo que pone un script borra lo que habia a medias, aunque ponga lo mismo.
     t.js("d.value = ''; 0");
     t.settle();
-    assert_eq!(t.js(state), ",false,true,116");
+    assert_eq!(t.js(state), format!(",false,true,{width}"));
     t.text("5");
     assert_eq!(t.js(state), ",true,false,205");
     t.js("f.reset(); 0");
     t.settle();
-    assert_eq!(t.js(state), ",false,true,116");
+    assert_eq!(t.js(state), format!(",false,true,{width}"));
 
     // Las flechas no salen de `min` y `max`; lo tecleado si, y entonces no vale.
     t.js("r.value = '2024-03-15'; r.focus(); 0");

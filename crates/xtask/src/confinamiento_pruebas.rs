@@ -263,7 +263,14 @@ fn manifiesto_ilegible_y_codigo_escondido() {
     escribir(&t.0, "crates/x/target-y/c.rs", "x");
     escribir(&t.0, "otra/oculto/z.rs", "x");
     let enlace = t.0.join("crates/x/src/enlace");
+    // En Windows crear un enlace pide permisos que puede no haber; en los demas siempre se puede.
+    #[cfg(windows)]
     let con_enlace = std::os::windows::fs::symlink_dir(t.0.join("otra"), &enlace).is_ok();
+    #[cfg(unix)]
+    let con_enlace = {
+        std::os::unix::fs::symlink(t.0.join("otra"), &enlace).unwrap();
+        true
+    };
     let d = disco(&t.0);
     for r in ["crates/x/src/lib.rs", "crates/x/src/main.rs", "crates/x/tests/T.RS", "crates/x/examples/e/main.rs", "crates/x/src/a.gen.rs", "crates/x/target-y"]
     {
