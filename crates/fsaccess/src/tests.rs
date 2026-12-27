@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::places::Key;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +15,8 @@ impl Machine {
         let _ = std::fs::remove_dir_all(&root);
         for dir in [
             "home/.ssh",
+            // La misma que la anterior donde las mayusculas no cuentan.
+            "home/.SSH",
             "home/project/sub",
             "home/Documents/PowerShell",
             "home/Documents/notes",
@@ -25,7 +29,16 @@ impl Machine {
         ] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
-        for file in ["home/.ssh/id", "home/.npmrc", "home/project/a.txt", "home/project/sub/.env", "home/loose.txt", "win/system.ini", "browser/cookies"] {
+        for file in [
+            "home/.ssh/id",
+            "home/.SSH/id",
+            "home/.npmrc",
+            "home/project/a.txt",
+            "home/project/sub/.env",
+            "home/loose.txt",
+            "win/system.ini",
+            "browser/cookies",
+        ] {
             std::fs::write(root.join(file), "x").unwrap();
         }
         Machine { root: std::fs::canonicalize(root).unwrap() }
@@ -79,8 +92,9 @@ fn the_refused_places_are_not_given() {
     assert_eq!(pick("moved/PowerShell", true), Some(Refusal::System));
     assert_eq!(pick("home/loose.txt", true), Some(Refusal::NotFound), "no es una carpeta");
     assert_eq!(pick("home/gone", false), Some(Refusal::NotFound));
-    let drive: PathBuf = m.root.components().take(2).collect();
-    assert_eq!(places.pick(&drive, true), Err(if cfg!(windows) { Refusal::DriveRoot } else { Refusal::NotFound }));
+    // La raiz de la unidad (`C:\`, dos componentes) o la del sistema (`/`, uno).
+    let drive: PathBuf = m.root.components().take(if cfg!(windows) { 2 } else { 1 }).collect();
+    assert_eq!(places.pick(&drive, true), Err(Refusal::DriveRoot));
 }
 
 /// El navegador en las descargas: se veta el, no todo lo descargado.
@@ -218,7 +232,10 @@ fn saving_is_only_for_files_that_can_be_changed() {
     let places = m.places();
     let save = |path: &str| places.pick_save(&m.at(path));
     assert_eq!(save("home/project/new.txt"), Ok(m.at("home/project/new.txt")));
-    assert_eq!(save("home/project/A.TXT"), Ok(m.at("home/project/a.txt")), "lo que hay, con su nombre");
+    // Donde las mayusculas no cuentan es el que ya hay, con su nombre; donde cuentan, otro.
+    let one_file = m.at("home/project/A.TXT").exists();
+    let saved = if one_file { "home/project/a.txt" } else { "home/project/A.TXT" };
+    assert_eq!(save("home/project/A.TXT"), Ok(m.at(saved)), "lo que hay, con su nombre");
     assert_eq!(save("home/Documents/loose.txt"), Ok(m.at("home/Documents/loose.txt")), "suelto en una carpeta comun");
     for (path, why) in [
         ("home/.profile", Refusal::Credentials),
@@ -274,4 +291,102 @@ fn what_git_and_the_others_run_is_not_written() {
     assert_eq!(places.removable(&m.at("home/project/sub"), false), Err(WalkError::NotEmpty));
     assert_eq!(places.removable(&m.at("home/project/sub"), true), Ok(()));
     assert_eq!(places.removable(&m.at("home/project/a.txt"), false), Ok(()));
+}
+
+/// Lo del sistema no se da: ni nombrado, ni por un enlace, ni subiendo con `..`.
+#[cfg(unix)]
+#[test]
+fn the_system_is_not_given_however_it_is_reached() {
+    use std::os::unix::fs::symlink;
+    let m = Machine::new("system");
+    let places = m.places();
+    for dir in ["/etc", "/usr", "/usr/share", "/proc", "/proc/self", "/sys", "/dev", "/boot", "/lib", "/var/lib", "/var/log", "/run", "/opt", "/bin"] {
+        if Path::new(dir).is_dir() {
+            assert_eq!(places.pick(Path::new(dir), true), Err(Refusal::System), "{dir}");
+        }
+    }
+    for file in ["/etc/passwd", "/proc/self/environ", "/usr/bin/env"] {
+        assert_eq!(places.pick(Path::new(file), false), Err(Refusal::System), "{file}");
+    }
+    assert_eq!(places.pick(Path::new("/dev/null"), false), Err(Refusal::System));
+    assert_eq!(places.pick_save(Path::new("/etc/sillar-nuevo")), Err(Refusal::System));
+    // `/proc/self/root` es `/`, y `/proc/self/cwd` es donde este de verdad.
+    assert_eq!(places.pick(Path::new("/proc/self/root"), true), Err(Refusal::DriveRoot));
+    assert_eq!(places.pick(Path::new("/proc/self/root/etc/passwd"), false), Err(Refusal::System));
+    for (link, target) in [("etc", PathBuf::from("/etc")), ("keys", m.at("home/.ssh")), ("up", PathBuf::from(".."))] {
+        symlink(target, m.at("home/project").join(link)).unwrap();
+    }
+    assert_eq!(places.pick(&m.at("home/project/etc"), true), Err(Refusal::System));
+    assert_eq!(places.pick(&m.at("home/project/etc/passwd"), false), Err(Refusal::System));
+    assert_eq!(places.pick(&m.at("home/project/keys/id"), false), Err(Refusal::Credentials));
+    assert_eq!(places.pick(&m.at("home/project/up"), true), Err(Refusal::WholeFolder), "la del usuario");
+    // Con `..` no se acepta, vaya donde vaya: el selector no los da.
+    assert_eq!(places.pick(&m.at("home/project/../.ssh"), true), Err(Refusal::Device));
+    assert_eq!(places.pick(&m.at("home/project/sub/../../project/a.txt"), false), Err(Refusal::Device));
+    assert!(places.pick_save(&m.at("home/project/../.ssh/authorized_keys")).is_err());
+    assert!(places.pick_save(&m.at("home/project/keys/authorized_keys")).is_err());
+    assert_eq!(places.pick_save(&m.at("home/project/etc/x")), Err(Refusal::System));
+}
+
+/// Dentro de lo elegido no se sigue ningun enlace, tampoco uno a una carpeta que solo se distingue
+/// en las mayusculas.
+#[cfg(unix)]
+#[test]
+fn a_link_inside_the_picked_folder_leads_nowhere() {
+    use std::os::unix::fs::symlink;
+    let m = Machine::new("link");
+    let places = m.places();
+    std::fs::create_dir_all(m.at("home/Project")).unwrap();
+    std::fs::write(m.at("home/Project/other"), "x").unwrap();
+    for (link, target) in [("link", m.at("home/.ssh")), ("file", m.at("home/.ssh/id")), ("twin", m.at("home/Project"))] {
+        symlink(target, m.at("home/project").join(link)).unwrap();
+    }
+    let project = places.pick(&m.at("home/project"), true).unwrap();
+    let listed: Vec<_> = places.list(&project).unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(listed, ["a.txt", "sub"]);
+    let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for (path, directory) in [(&["link"][..], true), (&["link", "id"], false), (&["file"], false), (&["twin", "other"], false)] {
+        assert_eq!(places.resolve(&project, &names(path), directory), Err(WalkError::NotFound), "{path:?}");
+    }
+    assert_eq!(places.child(&project, "file", false), Err(WalkError::NotFound), "no se escribe a traves de el");
+    assert_eq!(relative(&project, &m.at("home/Project/other")), None, "otra carpeta");
+    assert_eq!(places.removable(&project, true), Ok(()));
+    std::fs::remove_dir_all(&project).unwrap();
+    assert!(m.at("home/.ssh/id").exists() && m.at("home/Project/other").exists());
+}
+
+/// La carpeta del usuario bajo lo del sistema no la pierde, las de XDG puestas fuera de las de punto
+/// tampoco se dan, y sin saber cual es no se da nada.
+#[cfg(unix)]
+#[test]
+fn the_folder_of_the_user_and_those_of_xdg() {
+    let m = Machine::new("xdg");
+    let allows = |places: &Places, path: &str| places.allows(&Key::new(Path::new(path)).unwrap());
+    let at = |home: &'static str| Places::from_env(move |n| (n == "HOME").then(|| home.into()), &[], &[]);
+    let root = at("/root");
+    assert_eq!(allows(&root, "/root/proyecto/a"), Ok(()));
+    assert_eq!(allows(&root, "/root/.ssh/id"), Err(Refusal::Credentials));
+    assert_eq!(allows(&root, "/etc/passwd"), Err(Refusal::System));
+    assert_eq!(allows(&root, "/run/user/1000/bus"), Err(Refusal::System));
+    assert_eq!(allows(&root, "/run/media/u/disco/a"), Ok(()));
+    assert_eq!(allows(&at("/var/home/u"), "/var/home/u/a"), Ok(()));
+    assert_eq!(allows(&at("/var/home/u"), "/var/home/u/snap/firefox"), Err(Refusal::Credentials));
+    assert_eq!(allows(&at("/var/home/u"), "/var/lib/a"), Err(Refusal::System));
+    assert_eq!(allows(&at("/etc"), "/etc/passwd"), Err(Refusal::System));
+    for none in [Places::from_env(|_| None, &[], &[]), at("relativa")] {
+        assert_eq!(allows(&none, "/tmp/a"), Err(Refusal::System));
+    }
+    let home = m.at("home");
+    let config = m.at("home/project/sub");
+    let var = |name: &str| match name {
+        "HOME" => Some(home.clone().into()),
+        "XDG_CONFIG_HOME" => Some(config.clone().into()),
+        // Puesta en la del usuario no la veta entera, ni una relativa cuenta.
+        "XDG_DATA_HOME" => Some(home.clone().into()),
+        "XDG_STATE_HOME" => Some("project".into()),
+        _ => None,
+    };
+    let places = Places::from_env(var, &[], &[]);
+    assert_eq!(places.pick(&config, true), Err(Refusal::System));
+    assert!(places.pick(&m.at("home/project/a.txt"), false).is_ok());
 }

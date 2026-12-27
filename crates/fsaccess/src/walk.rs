@@ -1,9 +1,9 @@
 //! Como se recorre una carpeta elegida y lo que se puede cambiar en ella.
 
 use crate::names::valid_name;
-use crate::places::{Key, Places, Refusal};
+use crate::places::{Key, Places, Refusal, inside, posix};
 use crate::vcs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Nombres por debajo de lo elegido, como mucho.
 pub const MAX_DEPTH: usize = 64;
@@ -37,14 +37,14 @@ pub struct Entry {
 }
 
 /// Los nombres de `inner` por debajo de `base` (vacios si son la misma), dos rutas resueltas;
-/// `None` si no esta dentro. Sin distinguir mayusculas, como el disco.
+/// `None` si no esta dentro. Como el disco: sin distinguir mayusculas en Windows.
 pub fn relative(base: &Path, inner: &Path) -> Option<Vec<String>> {
-    let (b, i) = (Key::new(base).ok()?, Key::new(inner).ok()?);
-    if !i.within(&b) {
+    if !inside(inner, base) {
         return None;
     }
-    let names: Vec<_> = inner.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
-    Some(names[b.names.len()..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
+    let depth = |p: &Path| p.components().filter(|c| matches!(c, Component::Normal(_))).count();
+    let names = inner.components().filter(|c| matches!(c, Component::Normal(_))).skip(depth(base));
+    Some(names.map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
 }
 
 impl Places {
@@ -72,7 +72,8 @@ impl Places {
         // Resuelta, con los nombres largos: un nombre corto no esquiva el veto.
         let real = std::fs::canonicalize(&path).map_err(|_| WalkError::NotReadable)?;
         let key = Key::new(&real).map_err(|_| WalkError::Refused)?;
-        if !Key::new(root).is_ok_and(|r| key.within(&r)) {
+        // Donde los nombres distinguen mayusculas, sin enlaces es la misma ruta, letra por letra.
+        if !inside(&real, root) || (posix() && real != path) {
             return Err(WalkError::NotFound);
         }
         self.allows(&key).map_err(|_| WalkError::Refused)?;

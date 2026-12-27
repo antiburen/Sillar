@@ -16,6 +16,14 @@ None (`pruebas/capas.txt`). Used by the broker only, which runs it on its file t
 ## Security invariants
 - Nothing on a network drive or a device path, nothing under the system folders, the application data folders, the
   browser's own folders, or any entry starting with a dot directly under the user's folder.
+- Where `/` is a whole path (not Windows): nothing under `/bin`, `/boot`, `/dev`, `/efi`, `/etc`, `/lib*`, `/opt`,
+  `/proc`, `/root`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var/{cache,lib,log,run,spool}`, the XDG and GnuPG
+  folders the environment puts elsewhere, or `~/snap`. The user's folder and `/run/media` are given even when one of
+  those holds them. Without an absolute `HOME`, nothing is given. Names are compared ignoring case to refuse (more, never
+  less) and exactly to tell whether something is inside what was picked.
+- `..` in a chosen path is refused; links are resolved before comparing. What is checked here is a path: whoever opens
+  it afterwards uses `sillar-sys`'s `links` (`sillar-fswrite` does), and a process that can already write inside the
+  picked folder can still race the reading of a file.
 - Links and junctions are never followed below the picked entry, and every path reached is compared, resolved, against
   the refused places (short names included).
 - The user's folder, Desktop, Documents and Downloads are not given whole, nor a folder that contains the user's
