@@ -99,7 +99,9 @@ mod contra_cng {
     use sillar_sys::crypto::{HashAlg, hash, keys};
 
     use super::*;
+    use crate::aes::cbc_raw;
     use crate::azar_tests::Azar;
+    use crate::prim::heredado::rc4;
 
     #[test]
     fn sha1_y_md5_en_todas_las_longitudes() {
@@ -136,6 +138,25 @@ mod contra_cng {
                 let mut want = vec![0; len];
                 keys::pbkdf2(h.sys(), &password, &salt, iterations, &mut want).unwrap();
                 assert_eq!(pbkdf2(h, &password, &salt, iterations, len), want, "{h:?} {i} {password:02x?} {salt:02x?} {iterations}");
+            }
+        }
+    }
+
+    #[test]
+    fn rc4_y_cbc_sin_relleno() {
+        let mut azar = Azar::con_semilla("rc4");
+        for len in (0..80).chain([255, 256, 257, 4096]) {
+            let klen = 5 + azar.hasta(11);
+            let (key, data) = (azar.bytes(klen), azar.bytes(len));
+            assert_eq!(rc4(&key, &data).unwrap(), keys::rc4_legacy_pdf(&key, &data).unwrap(), "{key:02x?} {len}");
+        }
+        for klen in [16, 24, 32] {
+            for blocks in [0, 1, 3, 4, 5, 64] {
+                let (key, iv, data) = (azar.bytes(klen), azar.bytes(16), azar.bytes(16 * blocks));
+                for encrypt in [true, false] {
+                    let cng = keys::aes_cbc_raw(&key, &iv, &data, encrypt).unwrap();
+                    assert_eq!(cbc_raw(&key, &iv, &data, encrypt).unwrap(), cng, "{klen} {blocks} {encrypt}");
+                }
             }
         }
     }

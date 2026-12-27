@@ -44,7 +44,7 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
     match entropy {
         Some(e) => {
             out.push(1);
-            let enc = sillar_sys::crypto::protect(payload, e).map_err(|e| std::io::Error::other(format!("DPAPI {:#x}", e.0)))?;
+            let enc = sillar_crypto::seal::protect(payload, e).map_err(|e| std::io::Error::other(format!("DPAPI {:#x}", e.0)))?;
             out.extend_from_slice(&enc);
         }
         None => {
@@ -85,7 +85,7 @@ fn open_file(data: &[u8], entropy: Option<&[u8]>) -> Result<Vec<u8>, Bad> {
         return Err(Bad::Damaged);
     }
     match (data[6], entropy) {
-        (1, Some(e)) => sillar_sys::crypto::unprotect(&data[7..], e).map_err(|_| Bad::Unread),
+        (1, Some(e)) => sillar_crypto::seal::unprotect(&data[7..], e).map_err(|_| Bad::Unread),
         (0, None) => Ok(data[7..].to_vec()),
         _ => Err(Bad::Damaged),
     }

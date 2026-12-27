@@ -6,12 +6,27 @@ use std::ptr;
 use std::sync::OnceLock;
 
 pub(super) use super::keys::*;
-use super::{CryptoError, HashAlg, SystemCrypto, ffi};
+use super::{CryptoError, HashAlg, SystemCrypto, SystemGcm, ffi};
 
 /// [`SystemCrypto`] sobre CNG.
 pub struct Cng;
 
 pub(super) const SYSTEM: Option<&dyn SystemCrypto> = Some(&Cng);
+
+/// La clave de [`keys::AesGcmKey`](super::keys::AesGcmKey) detras de su rasgo.
+pub(super) fn aes_gcm(key: &[u8]) -> Result<Box<dyn SystemGcm>, CryptoError> {
+    Ok(Box::new(AesGcmKey::new(key)?))
+}
+
+impl SystemGcm for AesGcmKey {
+    fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError> {
+        AesGcmKey::encrypt(self, iv, aad, data)
+    }
+
+    fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError> {
+        AesGcmKey::decrypt(self, iv, aad, data, tag)
+    }
+}
 
 /// Resumen de las partes seguidas.
 pub(super) fn hash_parts(alg: HashAlg, parts: &[&[u8]]) -> Result<Vec<u8>, CryptoError> {

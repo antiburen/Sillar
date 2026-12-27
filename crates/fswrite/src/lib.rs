@@ -115,7 +115,7 @@ impl Temp {
     /// Uno vacio junto a `target`, marcado como venido de internet.
     pub fn beside(target: &Path, journal: Option<&Path>) -> Result<Temp, FsError> {
         let dir = target.parent().ok_or(FsError::NotFound)?;
-        let random = sillar_sys::crypto::random_u64().map_err(|_| FsError::NoModification)?;
+        let random = sillar_sys::random::u64().map_err(|_| FsError::NoModification)?;
         let name = format!("~sillar-{random:016x}.tmp");
         let path = dir.join(&name);
         let note = journal.and_then(|j| {

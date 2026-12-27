@@ -35,15 +35,22 @@ falla depende sobre todo del arnes y del motor de JavaScript: `ArrayBuffer.proto
 aplica las variantes `?1-1000` (`pbkdf2`, `hkdf`) y los workers del arnes agotan su plazo en los archivos largos.
 
 ## Sin CNG (Linux)
-`sillar-crypto` es la unica puerta (`fachada`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no hay, usa lo
-propio. `sillar-sys` solo da el azar (`random`) y ese rasgo, temporal, que implementa CNG. Lo propio cubre los
-resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), MD5 (RFC 1321, para la migracion de `net`, `pdf` y
-demas; no se ofrece a las paginas), la verificacion ECDSA y RSA y, en P-256, P-384 y P-521, generar, ECDH y firmar.
+`sillar-crypto` es la unica puerta (`fachada` y `seal`): pregunta por `sillar_sys::crypto::system_crypto()` y, si no
+hay, usa lo propio. `sillar-sys` solo da el azar (`random`), el sellado del perfil (DPAPI) y ese rasgo, temporal, que
+implementa CNG. `cargo x comprobar` rechaza que otro crate nombre `sillar_sys::crypto` (regla `puerta`). Lo propio cubre
+los resumenes (SHA-1 de FIPS 180-4 y SHA-2), HMAC, PBKDF2 (RFC 8018), la verificacion ECDSA y RSA y, en P-256, P-384 y
+P-521, generar, ECDH y firmar; y, para lo que piden los demas crates, AES-CBC y AES-GCM sobre el AES propio y, solo como
+herencia de PDF (no se ofrecen a las paginas), MD5 (RFC 1321) y RC4 (RFC 6229), este con cada acceso a su permutacion
+recorriendo los 256 bytes. Con CNG, todo eso sigue siendo de CNG.
+
+Un fallo del sistema nunca acaba en un valor fijo: `sha256` y `hmac_sha256` de la puerta (nombres de carpetas y de
+archivos, rellenos, identificadores de dispositivos) pasan a lo propio, que da el mismo valor; sin azar, Cache Storage no
+crea la particion, no se guarda ninguna opaca aparcada, el renderer no arranca y el aviso silencioso se deniega ya. La
+excepcion es el identificador de una entrada del historial, que se queda vacio.
 
 No hay RSA privado ni RSA-OAEP: generar, firmar, cifrar, descifrar, envolver y desenvolver con RSA, e importar una
 privada RSA, dan `NotSupportedError`, y `SubtleCrypto.supports` contesta `false`. Los topes de PBKDF2, HMAC y RSA de
-arriba no cambian. `net`, `cache`, `opfs`, `parked`, `pdf`, `profile` y `host` aun llaman a `sillar-sys` directamente:
-en Linux `sillar-sys` conserva para ellos un relleno sin cifrado (`crypto/linux.rs`).
+arriba no cambian.
 
 Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
 un sistema sin CNG y `SILLAR_CRIPTO=parcial` usa lo propio donde existe y CNG para el RSA privado. Vectores de RFC 1321

@@ -1,8 +1,8 @@
 //! Cifrado de documentos de prueba con el manejador estandar (lado del escritor, ISO 32000-2
-//! 7.6.4), sobre las mismas primitivas de CNG. Solo para generar PDF cifrados en las pruebas.
+//! 7.6.4), sobre las mismas primitivas de `sillar-crypto`. Solo para generar PDF cifrados en las pruebas.
 
-use sillar_sys::crypto::keys::{aes_cbc_encrypt, aes_cbc_raw, rc4_legacy_pdf};
-use sillar_sys::crypto::{HashAlg, Hasher, hash};
+use sillar_crypto::Hash;
+use sillar_crypto::fachada::{aes_cbc_encrypt, aes_cbc_raw, rc4_pdf};
 
 pub const PAD: [u8; 32] = [
     0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C,
@@ -12,11 +12,7 @@ pub const PAD: [u8; 32] = [
 pub const ID0: &[u8] = b"0123456789abcdef";
 
 fn md5(parts: &[&[u8]]) -> Vec<u8> {
-    let mut h = Hasher::new(HashAlg::Md5).unwrap();
-    for p in parts {
-        h.update(p);
-    }
-    h.finish().unwrap()
+    sillar_crypto::fachada::md5(parts).unwrap().to_vec()
 }
 
 fn padded(pw: &[u8]) -> Vec<u8> {
@@ -49,17 +45,17 @@ pub struct Enc {
 }
 
 fn hash_r6(pw: &[u8], salt: &[u8], udata: &[u8]) -> Vec<u8> {
-    let mut k = hash(HashAlg::Sha256, &[pw, salt, udata].concat()).unwrap();
+    let mut k = Hash::Sha256.digest(&[pw, salt, udata].concat()).unwrap();
     let mut round = 0u32;
     loop {
         let k1 = [pw, &k[..], udata].concat().repeat(64);
         let e = aes_cbc_raw(&k[..16], &k[16..32], &k1, true).unwrap();
         let alg = match e[..16].iter().map(|&b| b as u32).sum::<u32>() % 3 {
-            0 => HashAlg::Sha256,
-            1 => HashAlg::Sha384,
-            _ => HashAlg::Sha512,
+            0 => Hash::Sha256,
+            1 => Hash::Sha384,
+            _ => Hash::Sha512,
         };
-        k = hash(alg, &e).unwrap();
+        k = alg.digest(&e).unwrap();
         round += 1;
         if round >= 64 && (*e.last().unwrap() as u32) <= round - 32 {
             break;
@@ -99,10 +95,10 @@ impl Enc {
             ok = md5(&[&ok]);
         }
         ok.truncate(len);
-        let mut o = rc4_legacy_pdf(&ok, &padded(user)).unwrap();
+        let mut o = rc4_pdf(&ok, &padded(user)).unwrap();
         for i in 1..=19u8 {
             let k: Vec<u8> = ok.iter().map(|b| b ^ i).collect();
-            o = rc4_legacy_pdf(&k, &o).unwrap();
+            o = rc4_pdf(&k, &o).unwrap();
         }
         // Algoritmo 2: clave del archivo.
         let mut key = md5(&[&padded(user), &o, &p.to_le_bytes(), ID0]);
@@ -111,10 +107,10 @@ impl Enc {
         }
         key.truncate(len);
         // Algoritmo 5: /U.
-        let mut u = rc4_legacy_pdf(&key, &md5(&[&PAD, ID0])).unwrap();
+        let mut u = rc4_pdf(&key, &md5(&[&PAD, ID0])).unwrap();
         for i in 1..=19u8 {
             let k: Vec<u8> = key.iter().map(|b| b ^ i).collect();
-            u = rc4_legacy_pdf(&k, &u).unwrap();
+            u = rc4_pdf(&k, &u).unwrap();
         }
         u.extend_from_slice(&[0xAB; 16]);
         let cf = match kind {
@@ -143,7 +139,7 @@ impl Enc {
     pub fn data(&self, num: u32, d: &[u8]) -> Vec<u8> {
         let k = self.object_key(num, 0);
         match self.kind {
-            Kind::Rc4R3 | Kind::Rc4V4Short => rc4_legacy_pdf(&k, d).unwrap(),
+            Kind::Rc4R3 | Kind::Rc4V4Short => rc4_pdf(&k, d).unwrap(),
             _ => {
                 let iv = [0x5Au8; 16];
                 [&iv[..], &aes_cbc_encrypt(&k, &iv, d).unwrap()].concat()

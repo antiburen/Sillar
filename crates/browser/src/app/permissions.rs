@@ -81,8 +81,11 @@ impl App {
                 if tb.quiet_denials.len() >= MAX_QUEUED {
                     return self.reply_permission(&p, false);
                 }
-                let delay = quiet_delay(sillar_sys::crypto::random_u64().unwrap_or(500));
-                tb.quiet_denials.push((VisibleDelay::new(delay), p));
+                // Sin azar no hay un rato que no se pueda adivinar: se deniega ya.
+                let Ok(random) = sillar_sys::random::u64() else {
+                    return self.reply_permission(&p, false);
+                };
+                tb.quiet_denials.push((VisibleDelay::new(quiet_delay(random)), p));
             }
         }
     }

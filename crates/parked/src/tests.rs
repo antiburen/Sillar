@@ -389,3 +389,14 @@ fn the_interface_never_waits_for_the_disk() {
     writer.join().unwrap();
     assert_eq!(read(&mut reading), (100, Some(true)));
 }
+
+/// Sin azar no hay clave de relleno, y una respuesta sin relleno propio no se guarda.
+#[test]
+fn without_a_padding_key_nothing_is_kept() {
+    let p = Parked::new(dir(), usable(None, LIMITS), RAM_BYTES);
+    let token = hold(&p, 1, "a", 1, 7);
+    assert!(!there(&p, 1, 1, token));
+    let p = Parked::new(dir(), usable(Some([1; 32]), LIMITS), RAM_BYTES);
+    let token = hold(&p, 1, "a", 1, 7);
+    assert!(there(&p, 1, 1, token));
+}

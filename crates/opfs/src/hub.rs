@@ -31,10 +31,10 @@ const ENTROPY: &[u8] = b"sillar-origin-files-v1";
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, ENTROPY).ok()
+        sillar_crypto::seal::protect(plain, ENTROPY).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, ENTROPY).ok()
+        sillar_crypto::seal::unprotect(sealed, ENTROPY).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)

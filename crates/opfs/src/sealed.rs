@@ -12,8 +12,8 @@
 //! en la que no tiene la version guardada. Vale la de mayor generacion que se descifre; un corte a
 //! media escritura deja la anterior. Sin version anterior, el bloque roto se lee a ceros.
 
+use sillar_crypto::fachada::{GcmKey, random};
 use sillar_files::Content;
-use sillar_sys::crypto::keys::AesGcmKey;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
@@ -43,7 +43,7 @@ impl std::fmt::Debug for Key {
 impl Key {
     pub(crate) fn random() -> io::Result<Key> {
         let mut k = [0; 32];
-        sillar_sys::crypto::random_bytes(&mut k).map_err(|_| io::Error::other("sin azar"))?;
+        random(&mut k).map_err(|_| io::Error::other("sin azar"))?;
         Ok(Key(k))
     }
 }
@@ -108,15 +108,15 @@ enum Slot {
 
 struct Identity {
     key: Key,
-    /// La clave preparada para CNG.
-    cipher: AesGcmKey,
+    /// La clave preparada.
+    cipher: GcmKey,
     number: u64,
     record: usize,
 }
 
 impl Identity {
     fn new(key: Key, number: u64, record: usize) -> io::Result<Identity> {
-        let cipher = AesGcmKey::new(&key.0).map_err(|_| io::Error::other("sin cifrado"))?;
+        let cipher = GcmKey::new(&key.0).map_err(|_| io::Error::other("sin cifrado"))?;
         Ok(Identity { key, cipher, number, record })
     }
 
@@ -136,7 +136,7 @@ impl Identity {
         let read = || -> Option<(u64, Vec<u8>)> {
             let generation = u64::from_le_bytes(rec.get(..8)?.try_into().ok()?);
             let len = u32::from_le_bytes(rec.get(8..12)?.try_into().ok()?);
-            let nonce = rec.get(12..HEADER)?;
+            let nonce = rec.get(12..HEADER)?.try_into().ok()?;
             if generation == 0 || u64::from(len) > payload(self.record) {
                 return None;
             }
@@ -151,7 +151,7 @@ impl Identity {
     fn seal(&self, block: u64, generation: u64, plain: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
         let failed = || io::Error::other("no se ha podido cifrar");
         let mut nonce = [0; 12];
-        sillar_sys::crypto::random_bytes(&mut nonce).map_err(|_| failed())?;
+        random(&mut nonce).map_err(|_| failed())?;
         let len = plain.len() as u32;
         let (body, tag) = self.cipher.encrypt(&nonce, &self.aad(block, generation, len), plain).map_err(|_| failed())?;
         out.extend_from_slice(&generation.to_le_bytes());

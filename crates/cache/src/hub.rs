@@ -73,10 +73,10 @@ pub const INCOGNITO_QUOTA: Quota = Quota { per_site: 256 << 20, total: 512 << 20
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, E_CACHE).ok()
+        sillar_crypto::seal::protect(plain, E_CACHE).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, E_CACHE).ok()
+        sillar_crypto::seal::unprotect(sealed, E_CACHE).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)

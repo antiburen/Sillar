@@ -423,7 +423,8 @@ fn certificate_info(cert: *const ffi::CERT_CONTEXT) -> Option<CertificateInfo> {
     let issuer = String::from_utf16_lossy(&cert_name(cert, ffi::CERT_NAME_RDN_TYPE, ffi::CERT_NAME_ISSUER_FLAG, para));
     let dns_raw = cert_name(cert, ffi::CERT_NAME_DNS_TYPE, ffi::CERT_NAME_SEARCH_ALL_NAMES_FLAG, ptr::null());
     let dns_names = dns_raw.split(|&u| u == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).take(1000).collect();
-    let sha256 = crate::crypto::sha256(&der).unwrap_or([0; 32]);
+    // Sin huella no se inventa: el certificado cuenta como ilegible.
+    let sha256 = crate::crypto::sha256(&der).ok()?;
     Some(CertificateInfo {
         subject,
         issuer,
@@ -589,9 +590,11 @@ fn validate_cert(cert: &CertGuard, server_name: &str, flags: u32) -> Result<(Vec
                         if el.is_null() {
                             continue;
                         }
-                        if let Some(ci) = certificate_info((*el).pCertContext) {
-                            infos.push(ci);
-                        }
+                        // Sin uno, los de detras ocuparian su sitio y la hoja seria otra.
+                        let Some(ci) = certificate_info((*el).pCertContext) else {
+                            return Err(TlsError::Protocol("un certificado de la cadena no se puede leer"));
+                        };
+                        infos.push(ci);
                     }
                 }
             }
@@ -1004,7 +1007,8 @@ impl<S: Read + Write> TlsStream<S> {
         let cert = CertGuard(if st == ffi::SEC_E_OK { raw } else { ptr::null() });
         let now = certificate_info(cert.0).map(|c| c.sha256);
         drop(cert);
-        if now.is_some() && now != leaf {
+        // Un certificado que esta y no se puede leer se valida como uno nuevo.
+        if st == ffi::SEC_E_OK && now != leaf {
             let server_name = self.server_name.clone();
             match validate(&mut self.ctx.0, &server_name) {
                 Ok((chain, checked)) => {

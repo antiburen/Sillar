@@ -18,11 +18,7 @@ fn omitida(motivo: impl std::fmt::Display) {
 }
 
 fn md5(bytes: &[&[u8]]) -> String {
-    let mut h = sillar_sys::crypto::Hasher::new(sillar_sys::crypto::HashAlg::Md5).expect("md5");
-    for b in bytes {
-        h.update(b);
-    }
-    h.finish().expect("md5").iter().map(|b| format!("{b:02x}")).collect()
+    sillar_crypto::fachada::md5(bytes).expect("md5").iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// MD5 en I420 (como `--md5 --i420` de libvpx) de una superficie NV12 de `sw` de ancho, con el

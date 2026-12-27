@@ -51,7 +51,7 @@ fn handshake(s: &mut TcpStream, o: &Hs) -> String {
     }
     let text = String::from_utf8(buf).unwrap();
     let key = text.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap().trim().to_string();
-    let digest = hash(HashAlg::Sha1, format!("{key}{GUID}").as_bytes()).unwrap();
+    let digest = sillar_crypto::Hash::Sha1.digest(format!("{key}{GUID}").as_bytes()).unwrap();
     let accept = if o.bad_accept { "AAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string() } else { sillar_codec::base64::encode(&digest) };
     let mut r = format!(
         "HTTP/1.1 {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n",

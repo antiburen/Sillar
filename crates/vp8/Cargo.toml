@@ -10,8 +10,8 @@ license.workspace = true
 sillar-arch.workspace = true
 
 [dev-dependencies]
-# MD5 por CNG en la prueba de los vectores.
-sillar-sys.workspace = true
+# MD5 en la prueba de los vectores.
+sillar-crypto.workspace = true
 
 [lints]
 workspace = true

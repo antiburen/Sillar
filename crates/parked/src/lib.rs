@@ -24,10 +24,10 @@ use std::time::Instant;
 
 use body::{Body, Job, Readers, Room, Slot, State};
 use sillar_cache::{Bodies, Held, Opaque, PADDING_RANGE};
+use sillar_crypto::fachada::{hmac_sha256, random};
 use sillar_idb::{Client, OriginKey};
 use sillar_net::{BodyTiming, Event, Feeder, Fetch, Headers, NetError, Request, ResponseHead, ResponseType};
 use sillar_protocol::{DocumentId, PageId};
-use sillar_sys::crypto::keys::hmac;
 use sillar_url::Url;
 
 /// Guardadas de un mismo documento.
@@ -45,6 +45,11 @@ struct Limits {
 }
 /// Normal (con disco) e incognito (solo memoria).
 const LIMITS: [Limits; 2] = [Limits { total: 1 << 30, site: 512 << 20 }, Limits { total: 256 << 20, site: 128 << 20 }];
+
+/// `limits`, o nada sin clave de relleno: con un relleno fijo se veria el tamano de cada una.
+fn usable(pad: Option<[u8; 32]>, limits: [Limits; 2]) -> [Limits; 2] {
+    if pad.is_some() { limits } else { [Limits { total: 0, site: 0 }; 2] }
+}
 
 /// El documento que pidio una guardada.
 pub type Owner = (PageId, DocumentId);
@@ -74,7 +79,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn random_key() -> Option<[u8; 32]> {
     let mut key = [0u8; 32];
-    sillar_sys::crypto::random_bytes(&mut key).ok().map(|()| key)
+    random(&mut key).ok().map(|()| key)
 }
 
 struct Item {
@@ -213,8 +218,9 @@ impl Parked {
         let room = Room::start(dir, ram_cap, random_key());
         // Lo que dejara una vez anterior que acabo mal.
         room.send(Job::Sweep);
-        let items = Mutex::new(Items { next: 0, items: VecDeque::new(), limits });
-        Parked(Arc::new(Shared { items, room, pad: random_key() }))
+        let pad = random_key();
+        let items = Mutex::new(Items { next: 0, items: VecDeque::new(), limits: usable(pad, limits) });
+        Parked(Arc::new(Shared { items, room, pad }))
     }
 
     /// Donde Cache Storage del perfil saca el contenido de las opacas.
@@ -225,8 +231,9 @@ impl Parked {
     /// El relleno de una respuesta de red en una particion.
     fn padding(&self, key: &OriginKey, head: &ResponseHead) -> u64 {
         let data = [key.0.as_bytes(), &[0], key.1.as_bytes(), &[0], head.url.as_str().as_bytes(), &[0], &head.identity.to_le_bytes()].concat();
-        let digest = self.0.pad.and_then(|k| hmac(sillar_sys::crypto::HashAlg::Sha256, &k, &data).ok());
-        let first = digest.and_then(|d| d.get(..8)?.try_into().ok()).map(u64::from_le_bytes);
+        // Sin clave no se guarda ninguna (ver `limits_with`): esa cifra no llega a nadie.
+        let digest = self.0.pad.map(|k| hmac_sha256(&k, &data));
+        let first = digest.and_then(|d| d.first_chunk().copied()).map(u64::from_le_bytes);
         first.map_or(PADDING_RANGE - 1, |v| v % PADDING_RANGE)
     }
 

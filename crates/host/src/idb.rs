@@ -44,10 +44,10 @@ pub fn host_of(origin: &str) -> &str {
 struct Dpapi;
 impl Cipher for Dpapi {
     fn seal(&self, plain: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::protect(plain, E_IDB).ok()
+        sillar_crypto::seal::protect(plain, E_IDB).ok()
     }
     fn open(&self, sealed: &[u8]) -> Option<Vec<u8>> {
-        sillar_sys::crypto::unprotect(sealed, E_IDB).ok()
+        sillar_crypto::seal::unprotect(sealed, E_IDB).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
         sillar_sys::replace::lost(path, data)

@@ -104,7 +104,7 @@ pub struct Tls {
 impl Tls {
     pub fn new() -> Arc<Tls> {
         let ca = tls::Ca::new();
-        let key = sillar_sys::crypto::keys::ec_generate(sillar_sys::crypto::keys::Curve::P256).expect("clave de prueba");
+        let key = sillar_crypto::fachada::ec_generate(sillar_crypto::fachada::Curve::P256).expect("clave de prueba");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         let names = host_names();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();

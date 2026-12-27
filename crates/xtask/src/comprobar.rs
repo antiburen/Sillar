@@ -6,7 +6,7 @@
 use crate::archivos::{self, Entrada};
 use crate::grafo::{self, Grafo};
 use crate::toml::{self, Valor};
-use crate::{api, asignaciones, capas, confianza, confinamiento, guiones, proceso, protocolo, rust};
+use crate::{api, asignaciones, capas, confianza, confinamiento, guiones, proceso, protocolo, puerta, rust};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
@@ -232,6 +232,7 @@ pub fn comprobar_archivo(rel: &str, bytes: &[u8], vetadas: &[String], paquetes: 
     if ext == "rs" {
         let codigo = rust::solo_codigo(&texto);
         out.extend(confinamiento::comprobar_rs(rel, &texto, &codigo, paquetes));
+        out.extend(puerta::comprobar_rs(rel, &codigo));
         out.extend(confianza::comprobar(rel, &codigo).into_iter().map(|(l, m)| error(rel, l, "confianza", m)));
         if codigo.contains("wire_enum!") || codigo.contains("wire_unit_enum!") {
             for (l, m) in protocolo::comprobar(&texto) {

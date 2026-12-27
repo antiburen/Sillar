@@ -1,12 +1,12 @@
 //! Manejador de seguridad estandar (ISO 32000-2, 7.6.4): revisiones 2 a 6, RC4 de 40 a 128 bits,
-//! AES-128 (AESV2) y AES-256 (AESV3). Las primitivas son las de CNG en `sillar-sys` (NORMAS, regla 2):
+//! AES-128 (AESV2) y AES-256 (AESV3). Las primitivas se piden a `sillar-crypto` (NORMAS, regla 2):
 //! MD5, SHA-2, AES-CBC y RC4, este ultimo solo como herencia para PDF. Aqui solo se componen los
 //! algoritmos que define la norma. Los manejadores de clave publica no se soportan.
 
 use crate::Error;
 use crate::object::{Dict, Object, Ref};
-use sillar_sys::crypto::keys::{aes_cbc_decrypt, aes_cbc_raw, rc4_legacy_pdf};
-use sillar_sys::crypto::{HashAlg, hash};
+use sillar_crypto::Hash;
+use sillar_crypto::fachada::{aes_cbc_decrypt, aes_cbc_raw, rc4_pdf};
 
 /// Relleno de las contrasenas (algoritmo 2, paso a).
 const PAD: [u8; 32] = [
@@ -32,16 +32,12 @@ pub struct Handler {
     encrypt_metadata: bool,
 }
 
-fn crypto_err(_: sillar_sys::crypto::CryptoError) -> Error {
+fn crypto_err(_: sillar_crypto::Error) -> Error {
     Error::Unsupported("primitiva criptografica del sistema")
 }
 
 fn md5(parts: &[&[u8]]) -> Result<Vec<u8>, Error> {
-    let mut h = sillar_sys::crypto::Hasher::new(HashAlg::Md5).map_err(crypto_err)?;
-    for p in parts {
-        h.update(p);
-    }
-    h.finish().map_err(crypto_err)
+    sillar_crypto::fachada::md5(parts).map(|d| d.to_vec()).map_err(crypto_err)
 }
 
 fn bytes<'a>(d: &'a Dict, k: &str) -> &'a [u8] {
@@ -113,7 +109,7 @@ impl Handler {
     fn decrypt(&self, id: Ref, data: &[u8], method: Method) -> Result<Vec<u8>, Error> {
         match method {
             Method::Identity => Ok(data.to_vec()),
-            Method::Rc4 => rc4_legacy_pdf(&self.object_key(id, method)?, data).map_err(crypto_err),
+            Method::Rc4 => rc4_pdf(&self.object_key(id, method)?, data).map_err(crypto_err),
             Method::Aes128 | Method::Aes256 => {
                 let k = self.object_key(id, method)?;
                 // Vector de inicio en los 16 primeros bytes; el resto, bloques con relleno PKCS #7.
@@ -213,12 +209,12 @@ fn file_key(enc: &Dict, id0: &[u8], user_pw: &[u8], r: i64, len: usize, encrypt_
 /// Algoritmos 4 y 5: valor `/U` que produce una clave.
 fn user_hash(key: &[u8], id0: &[u8], r: i64) -> Result<Vec<u8>, Error> {
     if r == 2 {
-        return rc4_legacy_pdf(key, &PAD).map_err(crypto_err);
+        return rc4_pdf(key, &PAD).map_err(crypto_err);
     }
-    let mut x = rc4_legacy_pdf(key, &md5(&[&PAD, id0])?).map_err(crypto_err)?;
+    let mut x = rc4_pdf(key, &md5(&[&PAD, id0])?).map_err(crypto_err)?;
     for i in 1..=19u8 {
         let k: Vec<u8> = key.iter().map(|b| b ^ i).collect();
-        x = rc4_legacy_pdf(&k, &x).map_err(crypto_err)?;
+        x = rc4_pdf(&k, &x).map_err(crypto_err)?;
     }
     Ok(x)
 }
@@ -247,11 +243,11 @@ fn legacy_key(enc: &Dict, id0: &[u8], pw: &[u8], r: i64, len: usize, em: bool) -
     let o = bytes(enc, "O");
     let mut user = o[..o.len().min(32)].to_vec();
     if r == 2 {
-        user = rc4_legacy_pdf(&ok, &user).map_err(crypto_err)?;
+        user = rc4_pdf(&ok, &user).map_err(crypto_err)?;
     } else {
         for i in (0..=19u8).rev() {
             let k: Vec<u8> = ok.iter().map(|b| b ^ i).collect();
-            user = rc4_legacy_pdf(&k, &user).map_err(crypto_err)?;
+            user = rc4_pdf(&k, &user).map_err(crypto_err)?;
         }
     }
     let k = file_key(enc, id0, &user, r, len, em)?;
@@ -273,7 +269,7 @@ fn hash_r6_capped(pw: &[u8], salt: &[u8], udata: &[u8], r: i64, max_rounds: u32)
     input.extend_from_slice(pw);
     input.extend_from_slice(salt);
     input.extend_from_slice(udata);
-    let mut k = hash(HashAlg::Sha256, &input).map_err(crypto_err)?;
+    let mut k = Hash::Sha256.digest(&input).map_err(crypto_err)?;
     if r == 5 {
         return Ok((k, 0));
     }
@@ -288,11 +284,11 @@ fn hash_r6_capped(pw: &[u8], salt: &[u8], udata: &[u8], r: i64, max_rounds: u32)
         let e = aes_cbc_raw(&k[..16], &k[16..32], &k1, true).map_err(crypto_err)?;
         let sum: u32 = e[..16].iter().map(|&b| b as u32).sum();
         let alg = match sum % 3 {
-            0 => HashAlg::Sha256,
-            1 => HashAlg::Sha384,
-            _ => HashAlg::Sha512,
+            0 => Hash::Sha256,
+            1 => Hash::Sha384,
+            _ => Hash::Sha512,
         };
-        k = hash(alg, &e).map_err(crypto_err)?;
+        k = alg.digest(&e).map_err(crypto_err)?;
         round += 1;
         // Al menos 64 rondas; termina cuando el ultimo byte de E no supera ronda - 32.
         if (round >= 64 && (*e.last().unwrap_or(&0) as u32) <= round - 32) || round >= max_rounds {

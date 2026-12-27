@@ -8,9 +8,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
+use sillar_crypto::fachada::GcmKey;
 use sillar_net::isolation::Coep;
 use sillar_net::{BlockReason, Canceller, Event, Feed, Feeder, Fetch, NetError, RedirectMode, Request, ResponseHead};
-use sillar_sys::crypto::keys::{aes_gcm_decrypt, aes_gcm_encrypt};
 use sillar_sys::scratch::{Scratch, sweep};
 
 use crate::{allowed, done, lock};
@@ -133,7 +133,7 @@ impl Room {
         #[cfg(test)]
         self.disk();
         let nonce = self.nonce.fetch_add(1, Ordering::Relaxed);
-        let (mut sealed, tag) = aes_gcm_encrypt(self.seal.as_ref()?, &iv(nonce), &[], data).ok()?;
+        let (mut sealed, tag) = GcmKey::new(self.seal.as_ref()?).ok()?.encrypt(&iv(nonce), &[], data).ok()?;
         sealed.extend_from_slice(&tag);
         let file = match file {
             Some(f) => f,
@@ -152,7 +152,7 @@ impl Room {
                 let mut sealed = vec![0; len + 16];
                 file?.read_at(&mut sealed, *at).ok()?;
                 let tag: [u8; 16] = sealed.split_off(*len).try_into().ok()?;
-                aes_gcm_decrypt(self.seal.as_ref()?, &iv(*nonce), &[], &sealed, &tag).ok()
+                GcmKey::new(self.seal.as_ref()?).ok()?.decrypt(&iv(*nonce), &[], &sealed, &tag).ok()
             }
         }
     }

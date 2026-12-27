@@ -41,6 +41,7 @@ pub mod prim;
 mod propio_tests;
 mod rsa;
 mod rsa_nucleo;
+pub mod seal;
 mod store;
 pub mod x509;
 

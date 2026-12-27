@@ -1,8 +1,9 @@
-//! La criptografia del sistema, detras de un rasgo, y lo que aun se llama suelto.
+//! La criptografia del sistema, detras de un rasgo, y el sellado de secretos del perfil.
 //!
-//! En Windows es CNG y DPAPI (`crypto/windows.rs`, `crypto/keys.rs`). En Linux no hay ninguna que se use:
-//! [`system_crypto`] da `None` y `sillar-crypto` pone la propia (`crypto/linux.rs` guarda lo que otros crates aun
-//! llaman suelto, que contesta que no). El azar es de [`crate::random`] y el borrado, de [`crate::memory::wipe`].
+//! Solo la llama `sillar-crypto`, que es la puerta de los demas crates (lo comprueba `cargo x comprobar`). En Windows
+//! es CNG y DPAPI (`crypto/windows.rs`, `crypto/keys.rs`). En Linux no hay ninguna que se use: [`system_crypto`] da
+//! `None`, `sillar-crypto` pone la propia, y [`protect`] y [`unprotect`] contestan que no estan. El azar es de
+//! [`crate::random`] y el borrado, de [`crate::memory::wipe`].
 
 use std::fmt;
 
@@ -18,12 +19,12 @@ mod linux;
 mod windows;
 #[cfg(target_os = "linux")]
 use linux as os;
-#[cfg(target_os = "linux")]
-pub use linux::keys;
 #[cfg(windows)]
 use windows as os;
 
-pub use os::{Hasher, hash, protect, sha256, unprotect};
+pub use os::{protect, unprotect};
+#[cfg(windows)]
+pub use windows::{Hasher, hash, sha256};
 
 /// Error de una llamada criptografica: NTSTATUS (CNG), codigo de `GetLastError` (DPAPI) o
 /// [`CryptoError::UNAVAILABLE`].
@@ -144,6 +145,12 @@ pub enum RsaSignPad {
     Pss { salt: u32 },
 }
 
+/// Una clave AES-GCM del sistema ya preparada, para muchas operaciones seguidas.
+pub trait SystemGcm: Send {
+    fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>;
+    fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>;
+}
+
 macro_rules! system_crypto {
     ($(fn $f:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {
         /// Lo que `sillar-crypto` pide a la criptografia del sistema mientras la use. Las claves entran y salen como
@@ -165,6 +172,11 @@ macro_rules! system_crypto {
 system_crypto! {
     fn hash_parts(alg: HashAlg, parts: &[&[u8]]) -> Result<Vec<u8>, CryptoError>;
     fn hmac(alg: HashAlg, key: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>;
+    fn aes_gcm(key: &[u8]) -> Result<Box<dyn SystemGcm>, CryptoError>;
+    fn aes_cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>;
+    fn aes_cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>;
+    fn aes_cbc_raw(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>, CryptoError>;
+    fn rc4_legacy_pdf(key: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>;
     fn pbkdf2_stoppable(alg: HashAlg, password: &[u8], salt: &[u8], iterations: u64, out: &mut [u8], stop: &dyn Fn() -> bool) -> Result<bool, CryptoError>;
     fn ec_generate(curve: Curve) -> Result<EcPrivate, CryptoError>;
     fn ec_public_valid(curve: Curve, x: &[u8], y: &[u8]) -> bool;

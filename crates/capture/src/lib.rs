@@ -14,10 +14,10 @@ pub mod listing;
 pub mod sessions;
 mod system;
 
+use sillar_crypto::fachada::{hmac_sha256, random};
 pub use sillar_protocol::capture::{CaptureError, DeviceKind, MediaDevice};
 use sillar_protocol::capture::{MAX_DEVICES, MAX_LABEL};
 pub use sillar_protocol::captureproc::Device;
-use sillar_sys::crypto::{HashAlg, keys::hmac};
 
 /// La clave de los identificadores que ven los sitios. Cambiarla (al borrar las cookies, en
 /// incognito) los cambia todos.
@@ -32,7 +32,7 @@ impl IdKey {
     /// Una nueva; `None` si el sistema no da numeros aleatorios.
     pub fn random() -> Option<IdKey> {
         let mut bytes = [0; 32];
-        sillar_sys::crypto::random_bytes(&mut bytes).ok()?;
+        random(&mut bytes).ok()?;
         Some(IdKey(bytes))
     }
 
@@ -40,14 +40,13 @@ impl IdKey {
         self.0
     }
 
-    /// 64 cifras hexadecimales propias de `origin` para `id`; vacio si falla el sistema.
+    /// 64 cifras hexadecimales propias de `origin` para `id`.
     fn hashed(&self, what: u8, origin: &str, id: &str) -> String {
         let mut data = vec![what, 0];
         data.extend_from_slice(origin.as_bytes());
         data.push(0);
         data.extend_from_slice(id.as_bytes());
-        let mac = hmac(HashAlg::Sha256, &self.0, &data).unwrap_or_default();
-        mac.iter().map(|b| format!("{b:02x}")).collect()
+        hmac_sha256(&self.0, &data).iter().map(|b| format!("{b:02x}")).collect()
     }
 }
 

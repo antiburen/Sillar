@@ -11,6 +11,7 @@ sillar-devices.workspace = true
 sillar-drag.workspace = true
 sillar-sys.workspace = true
 sillar-sys-devices.workspace = true
+sillar-crypto.workspace = true
 sillar-files.workspace = true
 sillar-fsaccess.workspace = true
 sillar-fswrite.workspace = true

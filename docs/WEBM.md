@@ -196,7 +196,7 @@ Each piece is accepted when it meets its conformance and performance targets and
 truncated and mutated files with a fixed seed, no panics, limits in constants, and memory reserved only for sizes already
 validated against `MAX_VIDEO_SIDE`/`MAX_VIDEO_PIXELS`. The official vectors never go into the repository: the tests read
 them from a folder given by an environment variable and are skipped if it does not exist. The MD5 sums of the vectors are
-computed with CNG (`sillar-sys`), not with an in-house MD5 (rule 2).
+asked to `sillar-crypto` (rule 2), which uses CNG where the system has it.
 
 The codecs would go in a new crate with no system dependencies, depending only on `std`, or in modules of `sillar-media`.
 Size estimate, in lines of Rust including tests; in parentheses, the size of the reference projects:

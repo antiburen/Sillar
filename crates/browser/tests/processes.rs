@@ -2934,8 +2934,7 @@ fn ws_server() -> (u16, Arc<Mutex<Vec<String>>>) {
                 let head = String::from_utf8_lossy(&buf).to_string();
                 log.lock().unwrap().push(head.clone());
                 let key = head.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap_or("").trim().to_string();
-                let digest =
-                    sillar_sys::crypto::hash(sillar_sys::crypto::HashAlg::Sha1, format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()).unwrap();
+                let digest = sillar_crypto::Hash::Sha1.digest(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()).unwrap();
                 let reply = format!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\nSec-WebSocket-Protocol: chat\r\n\r\n",
                     sillar_codec::base64::encode(&digest)

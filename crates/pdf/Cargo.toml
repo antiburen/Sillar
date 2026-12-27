@@ -10,7 +10,7 @@ license.workspace = true
 sillar-codec.workspace = true
 sillar-gfx.workspace = true
 sillar-image.workspace = true
-sillar-sys.workspace = true
+sillar-crypto.workspace = true
 sillar-text.workspace = true
 
 [lints]
