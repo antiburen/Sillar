@@ -225,13 +225,14 @@ fn a_gesture_opens_one_floating_window_and_its_buttons_work() {
     }
     for no_gpu in [true, false] {
         let port = server("127.0.0.1", pages);
+        // La ventana mira si el video se reproduce al pintarse: se espera a que lo haga otra vez.
         let script = format!(
             "esperar_titulo listo 120\n\
              js v.requestPictureInPicture().catch(e => say('rechazo ' + e.name))\nesperar_titulo rechazo 60\n{NOTE}\
              clic 100 440\nesperar_titulo dentro 60\n{NOTE}\
              esperar_flotante_cuadros 3\nflotante_capturar video.png\n\
              flotante_clic play\nesperar_titulo pausado 60\nflotante_capturar parado.png\n{NOTE}\
-             flotante_clic play\nesperar_titulo sonando 60\n{NOTE}\
+             flotante_clic play\nesperar_titulo sonando 60\nesperar_flotante_cuadros 1\nflotante_capturar sonando.png\n{NOTE}\
              flotante_tamano 480 200\nesperar_titulo tamano 60\nflotante_capturar ancho.png\n{NOTE}\
              js other()\nesperar_titulo cambiado 60\n{NOTE}\
              js document.exitPictureInPicture()\nesperar_titulo fuera 60\n{NOTE}\
