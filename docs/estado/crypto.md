@@ -70,7 +70,7 @@ X25519 (rechaza el secreto todo ceros). Con CNG, detras de la misma interfaz van
 operacion de clave publica de ECDSA (firmas DER) y de RSA (PKCS #1 v1.5 y PSS con sal del tamano del resumen); sin ella,
 a lo propio. El azar es siempre el del sistema.
 
-AES propio (paso B1 de la fase 3 de TLS): `prim::Aes` bitsliced y en tiempo constante; AES-GCM de `prim` ya no usa el
+AES propio (paso B1 de la fase 3 de TLS): `prim::Aes` en tiempo constante, bitsliced o con AES-NI; AES-GCM de `prim` ya no usa el
 cifrado de bloque de CNG. Pruebas, mutaciones y medidas en [tls](tls.md). Los modos AES de WebCrypto (`aes.rs`: CBC con relleno PKCS #7,
 CTR, GCM con IV de cualquier longitud y etiquetas cortas, AES-KW) van tambien sobre el AES propio, con descifrado bitsliced
 (S-box inversa con el mismo circuito y dos capas lineales); el relleno de CBC se comprueba sin ramas. Pruebas: S-box inversa
@@ -98,6 +98,46 @@ sin panicos. Wycheproof por `prim` (familias `tls-*` de `crypto-vectores`): 7412
 Pendiente o no soportado en esta base: comodines sobre un sufijo publico (Chrome los rechaza con la lista de sufijos; aqui
 solo se exigen dos etiquetas detras del comodin), Certificate Transparency y CRLSets (la revocacion la sigue comprobando el
 sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los de TLS.
+
+## Instrucciones de la CPU (entrega 6)
+`prim` usa AES-NI (cifrar, descifrar y el contador de GCM, de ocho en ocho bloques), PCLMULQDQ (GHASH, ocho bloques por
+reduccion) y las extensiones SHA (SHA-1 y SHA-256) a traves de `sillar-arch`, solo con registros de 128 bits (sin AVX).
+Cada instruccion se detecta por separado; sin ella, y en otra arquitectura, va el codigo portatil, que no ha cambiado.
+La expansion de la clave AES es la misma en los dos caminos (la S-box en tiempo constante). Las claves de ronda y las
+potencias de `H` se borran al soltarse; lo que quede en registros o en la pila, no. SHA-512 y SHA-384 siguen portatiles.
+
+**Que cambia en Windows** (lo demas sigue en CNG): el AES de WebCrypto (`aes.rs`: CBC, CTR, GCM y AES-KW) y el TLS 1.3
+propio, apagado por defecto (registros AES-GCM, SHA-256 del transcript y de HKDF, y el resumen de las firmas que verifica
+`prim`), usan las instrucciones si la CPU las tiene. Los resultados son los mismos; cambia la velocidad. `SHA-256` propio
+tambien es el respaldo de `fachada::sha256` y `hmac_sha256` si CNG falla. No se ha compilado ni probado en Windows.
+
+Medida (release, un hilo, x86_64 de la generacion Sandy Bridge, sin SHA-NI, a unos 2 GHz y con la maquina muy cargada; MB/s, portatil -> con instrucciones;
+16 KiB por operacion):
+
+| Operacion | Portatil | Con instrucciones |
+|---|---|---|
+| AES-128-GCM cifrar / descifrar | 37 / 37 | 690 / 670 |
+| AES-256-GCM cifrar / descifrar | 32 / 31 | 630 / 610 |
+| AES-128-CTR (WebCrypto) | 57 | 820 |
+| AES-128-CBC cifrar / descifrar (WebCrypto) | 15 / 46 | 300 / 980 |
+
+SHA-1 (114), SHA-256 (76), SHA-512 (120) y PBKDF2 (600 000 iteraciones: 1,1 s con SHA-256, 0,8 s con SHA-1) no cambian:
+esta CPU no tiene las extensiones SHA. **El camino SHA-NI esta compilado y no medido ni ejecutado**: su reparto de rondas
+se prueba con un modelo en Rust de cada instruccion, y las instrucciones de verdad solo en una CPU que las tenga
+(`cargo test -p sillar-arch -p sillar-crypto` alli lo hace solo).
+
+**El diseno pedia 1 GB/s en AES-128-GCM acelerado y aqui no se cumple.** GHASH solo va a 1,09 GB/s en esta CPU
+(`pclmulqdq` es muy lento en Sandy Bridge) y el contador solo a 2,0 GB/s; en serie dan los 690. Entrelazarlos en un
+mismo nucleo (probado, 640) y precalcular los terminos de Karatsuba no lo mejoran. En CPU mas nuevas no esta medido.
+El portatil tampoco llega a los 100 MB/s del diseno en AES-128-GCM en esta maquina (37, igual que antes).
+
+RSA con la privada: guardar los contextos de Montgomery entre operaciones no se ha hecho. Prepararlos es el 2,8 % de
+firmar con 2048 bits (117 us de 4,2 ms) y el 1,3 % con 4096, y obligaria a tener los secretos preparados dentro de `Key`.
+
+Pruebas: cada vector de las primitivas y Wycheproof pasan por los dos caminos; contraste entre ellos en longitudes,
+fronteras de bloque y grupo, datos sin alinear, contador al dar la vuelta y las cuatro combinaciones de cifrado y GHASH.
+`SILLAR_CRIPTO_CPU=portatil` fuerza el portatil en todo el proceso (solo pruebas). El ensamblador de release de los
+nucleos de AES y GHASH solo salta por longitudes y numero de claves (mirado a mano en Linux).
 
 ## Aritmetica de clave publica propia (solo sin CNG)
 En Rust seguro: `num` (enteros grandes, Montgomery), `curvas` (P-256, P-384 y P-521 con formulas completas; validar puntos

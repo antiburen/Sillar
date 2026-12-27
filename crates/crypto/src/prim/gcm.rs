@@ -5,8 +5,12 @@
 //! espaciados (cuatro clases de bits con huecos, de modo que los acarreos caen en otras clases y se
 //! descartan con una mascara) y Karatsuba; la reduccion modulo `x^128 + x^7 + x^2 + x + 1` solo
 //! desplaza y hace XOR. Sin tablas ni ramas que dependan de la clave o de los datos.
+//!
+//! En una CPU con AES-NI y PCLMULQDQ ([`super::camino`]) el contador y GHASH son sus instrucciones, por separado: lo que
+//! hay aqui es el camino portatil.
 
 use super::aes::Aes;
+use super::camino::{self, Pclmulqdq, ghash};
 use crate::{Error, ct_eq, wipe, wipe_words};
 
 /// Mayor entrada de una operacion: el contador de 32 bits da `2^32 - 2` bloques.
@@ -81,11 +85,7 @@ impl Ghash {
         }
     }
 
-    fn finish(mut self, aad_len: usize, ct_len: usize) -> [u8; 16] {
-        let mut b = [0u8; 16];
-        b[..8].copy_from_slice(&((aad_len as u64) * 8).to_be_bytes());
-        b[8..].copy_from_slice(&((ct_len as u64) * 8).to_be_bytes());
-        self.y = gf_mul(self.y ^ to_poly(&b), self.h);
+    fn extraer(mut self) -> [u8; 16] {
         let out = from_poly(self.y);
         wipe_words(std::slice::from_mut(&mut self.y));
         wipe_words(std::slice::from_mut(&mut self.h));
@@ -93,11 +93,78 @@ impl Ghash {
     }
 }
 
+/// La subclave `H = E(0^128)`, preparada para su camino.
+enum Subclave {
+    /// Como polinomio.
+    Portatil(u128),
+    /// Sus potencias, para PCLMULQDQ.
+    Cpu(Pclmulqdq, Box<ghash::Tabla>),
+}
+
+impl Subclave {
+    fn nueva(h: &[u8; 16]) -> Subclave {
+        match camino::pclmulqdq() {
+            Some(t) => {
+                let mut tabla = Box::<ghash::Tabla>::default();
+                ghash::preparar(t, h, &mut tabla);
+                Subclave::Cpu(t, tabla)
+            }
+            None => Subclave::Portatil(to_poly(h)),
+        }
+    }
+
+    /// Un GHASH que empieza.
+    fn resumidor(&self) -> Resumidor<'_> {
+        match self {
+            Subclave::Portatil(h) => Resumidor::Portatil(Ghash { h: *h, y: 0 }),
+            Subclave::Cpu(t, tabla) => Resumidor::Cpu(*t, tabla, [0; 16]),
+        }
+    }
+}
+
+impl Drop for Subclave {
+    fn drop(&mut self) {
+        match self {
+            Subclave::Portatil(h) => wipe_words(std::slice::from_mut(h)),
+            Subclave::Cpu(_, tabla) => wipe(tabla.as_flattened_mut()),
+        }
+    }
+}
+
+enum Resumidor<'a> {
+    Portatil(Ghash),
+    Cpu(Pclmulqdq, &'a ghash::Tabla, [u8; 16]),
+}
+
+impl Resumidor<'_> {
+    fn update_padded(&mut self, data: &[u8]) {
+        match self {
+            Resumidor::Portatil(g) => g.update_padded(data),
+            Resumidor::Cpu(t, tabla, y) => ghash::acumular(*t, tabla, y, data),
+        }
+    }
+
+    /// Anade el bloque de las longitudes en bits y da el resultado.
+    fn finish(mut self, aad_len: usize, ct_len: usize) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        b[..8].copy_from_slice(&((aad_len as u64) * 8).to_be_bytes());
+        b[8..].copy_from_slice(&((ct_len as u64) * 8).to_be_bytes());
+        self.update_padded(&b);
+        match self {
+            Resumidor::Portatil(g) => g.extraer(),
+            Resumidor::Cpu(_, _, mut y) => {
+                let out = y;
+                wipe(&mut y);
+                out
+            }
+        }
+    }
+}
+
 /// Clave de AES-GCM preparada para muchas operaciones.
 pub struct AesGcm {
     aes: Aes,
-    /// `H = E(0^128)` como polinomio.
-    h: u128,
+    h: Subclave,
 }
 
 impl AesGcm {
@@ -114,7 +181,7 @@ impl AesGcm {
         let aes = Aes::new(key).ok_or(Error::Data("AES-GCM key must be 128, 192 or 256 bits"))?;
         let mut hb = [0u8; 16];
         aes.encrypt_blocks(&mut hb);
-        let h = to_poly(&hb);
+        let h = Subclave::nueva(&hb);
         wipe(&mut hb);
         Ok(AesGcm { aes, h })
     }
@@ -128,7 +195,7 @@ impl AesGcm {
             j[15] = 1;
             return j;
         }
-        let mut g = Ghash { h: self.h, y: 0 };
+        let mut g = self.h.resumidor();
         g.update_padded(iv);
         g.finish(0, iv.len())
     }
@@ -137,7 +204,11 @@ impl AesGcm {
     fn ctr(&self, j0: &[u8; 16], data: &mut [u8]) -> [u8; 16] {
         let prefix = &j0[..12];
         let mut counter = u32::from_be_bytes([j0[12], j0[13], j0[14], j0[15]]);
-        let mut ej0 = [0u8; 16];
+        let mut ej0 = *j0;
+        if self.aes.ctr32(j0, counter.wrapping_add(1), data) {
+            self.aes.encrypt_blocks(&mut ej0);
+            return ej0;
+        }
         let mut first = true;
         let mut pos = 0;
         let mut ctrs = Vec::with_capacity(16 * BATCH.min(data.len() / 16 + 2));
@@ -177,7 +248,7 @@ impl AesGcm {
     }
 
     fn tag(&self, ej0: &[u8; 16], aad: &[u8], ct: &[u8]) -> [u8; 16] {
-        let mut g = Ghash { h: self.h, y: 0 };
+        let mut g = self.h.resumidor();
         g.update_padded(aad);
         g.update_padded(ct);
         let mut t = g.finish(aad.len(), ct.len());
@@ -214,6 +285,16 @@ impl AesGcm {
         self.open_iv(nonce, aad, data, tag)
     }
 
+    /// Los caminos del cifrado y de GHASH.
+    #[cfg(any(test, feature = "pruebas"))]
+    pub fn caminos(&self) -> (camino::Camino, camino::Camino) {
+        let ghash = match self.h {
+            Subclave::Portatil(_) => camino::Camino::Portatil,
+            Subclave::Cpu(..) => camino::Camino::Cpu,
+        };
+        (self.aes.camino(), ghash)
+    }
+
     /// Como [`AesGcm::open`] con un IV de cualquier longitud no nula y una etiqueta de 1 a 16 bytes (el
     /// prefijo de la completa; WebCrypto decide que longitudes admite).
     pub fn open_iv(&self, iv: &[u8], aad: &[u8], data: &mut [u8], tag: &[u8]) -> Result<bool, Error> {
@@ -236,13 +317,95 @@ impl AesGcm {
     }
 }
 
-impl Drop for AesGcm {
-    fn drop(&mut self) {
-        wipe_words(std::slice::from_mut(&mut self.h));
-    }
-}
-
 #[cfg(test)]
 pub(super) fn gf_mul_for_tests(a: u128, b: u128) -> u128 {
     gf_mul(a, b)
+}
+
+#[cfg(test)]
+mod dos_caminos {
+    use super::*;
+    use crate::prim::camino::{Camino, con_camino};
+
+    const CAMINOS: [Camino; 2] = [Camino::Portatil, Camino::Cpu];
+
+    /// El cifrado y GHASH se eligen por separado: las cuatro combinaciones dan lo mismo (una CPU puede tener AES-NI sin
+    /// PCLMULQDQ o al reves).
+    #[test]
+    fn cifrado_y_ghash_en_cualquier_combinacion() {
+        let clave = [5u8; 16];
+        let mut hb = [0u8; 16];
+        Aes::new(&clave).unwrap().encrypt_blocks(&mut hb);
+        let mut primero = None;
+        for aes in CAMINOS {
+            for ghash in CAMINOS {
+                let k = AesGcm { aes: con_camino(aes, || Aes::new(&clave).unwrap()), h: con_camino(ghash, || Subclave::nueva(&hb)) };
+                let mut d: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
+                let t = k.seal_iv(&[9; 20], &[8; 30], &mut d).unwrap();
+                let sale = (d.clone(), t);
+                assert!(k.open_iv(&[9; 20], &[8; 30], &mut d, &t).unwrap());
+                assert_eq!(*primero.get_or_insert(sale.clone()), sale, "{aes:?} {ghash:?}");
+            }
+        }
+    }
+
+    /// El producto de SP 800-38D, 6.3, bit a bit, como referencia.
+    fn producto(x: u128, mut v: u128) -> u128 {
+        let mut z = 0;
+        for i in 0..128 {
+            if x >> (127 - i) & 1 == 1 {
+                z ^= v;
+            }
+            v = (v >> 1) ^ if v & 1 == 1 { 0xe1 << 120 } else { 0 };
+        }
+        z
+    }
+
+    /// `J0` de un IV que no mide 96 bits (7.1): `GHASH(IV || ceros || 0^64 || [len(IV)]_64)`, por la definicion.
+    #[test]
+    fn j0_de_un_iv_de_otra_longitud() {
+        let clave = [7u8; 16];
+        let mut hb = [0u8; 16];
+        Aes::new(&clave).unwrap().encrypt_blocks(&mut hb);
+        let h = u128::from_be_bytes(hb);
+        for len in [1usize, 8, 11, 13, 16, 17, 60, 128, 200] {
+            let iv: Vec<u8> = (0..len).map(|i| (i * 11 + 3) as u8).collect();
+            let mut y = 0;
+            for trozo in iv.chunks(16) {
+                let mut b = [0u8; 16];
+                b[..trozo.len()].copy_from_slice(trozo);
+                y = producto(y ^ u128::from_be_bytes(b), h);
+            }
+            let quiero = producto(y ^ (len as u128 * 8), h).to_be_bytes();
+            for c in CAMINOS {
+                assert_eq!(con_camino(c, || AesGcm::new(&clave).unwrap().j0(&iv)), quiero, "{c:?} {len}");
+            }
+        }
+    }
+
+    /// `inc32` solo toca los 32 bits de abajo y da la vuelta, tambien a mitad de un grupo de bloques.
+    #[test]
+    fn el_contador_da_la_vuelta_en_32_bits() {
+        for antes in [0u32, 1, 2, 7, 8, 9, 100] {
+            let mut j0 = [0xff; 16];
+            j0[12..].copy_from_slice(&(u32::MAX - antes).to_be_bytes());
+            for len in [1, 16, 17, 128, 129, 2000, 16 * BATCH + 40] {
+                let [portatil, cpu] = CAMINOS.map(|c| {
+                    let k = con_camino(c, || AesGcm::new(&[6; 32]).unwrap());
+                    let mut d = vec![0; len];
+                    let ej0 = k.ctr(&j0, &mut d);
+                    (ej0, d)
+                });
+                assert_eq!(portatil, cpu, "{antes} {len}");
+                // El bloque siguiente a `ff..ff` es el de contador cero, con los 96 bits de arriba como estaban.
+                let i = antes as usize;
+                if len >= 16 * (i + 1) {
+                    let mut cero = j0;
+                    cero[12..].fill(0);
+                    Aes::new(&[6; 32]).unwrap().encrypt_blocks(&mut cero);
+                    assert_eq!(cpu.1[16 * i..16 * (i + 1)], cero, "{antes} {len}");
+                }
+            }
+        }
+    }
 }

@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+sillar-arch.workspace = true
 sillar-sys.workspace = true
 sillar-url.workspace = true
 

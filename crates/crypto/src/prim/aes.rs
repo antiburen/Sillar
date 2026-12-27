@@ -7,7 +7,11 @@
 //! SubBytes es el circuito de Boyar y Peralta ("A depth-16 circuit for the AES S-box", 2011: 113
 //! puertas XOR/XNOR/AND); ShiftRows y MixColumns son rotaciones con mascaras. Sin tablas ni ramas
 //! que dependan de la clave o de los datos.
+//!
+//! En una CPU con AES-NI las rondas son sus instrucciones ([`super::camino`]); la expansion de la clave es la misma en los
+//! dos caminos.
 
+use super::camino::{self, AesNi};
 use crate::{wipe, wipe_words};
 
 /// Estado bitsliced de cuatro bloques.
@@ -302,9 +306,16 @@ fn sub_word(w: [u8; 4]) -> [u8; 4] {
 /// Constantes de ronda de la expansion de clave.
 const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
-/// Clave AES (128, 192 o 256 bits) expandida, con cada subclave repetida en los cuatro bloques.
+/// Clave AES (128, 192 o 256 bits) expandida.
 pub struct Aes {
-    round_keys: Vec<State>,
+    claves: Claves,
+}
+
+enum Claves {
+    /// Bitsliced, con cada subclave repetida en los cuatro bloques.
+    Portatil(Vec<State>),
+    /// Con AES-NI: las claves de ronda de cifrar y, detras, otras tantas para descifrar.
+    Cpu(AesNi, Vec<[u8; 16]>),
 }
 
 impl Aes {
@@ -331,30 +342,43 @@ impl Aes {
             let p = w[i - nk];
             w[i] = [p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]];
         }
-        let mut round_keys = Vec::with_capacity(rounds + 1);
-        let mut rk = [0u8; 64];
-        for r in 0..=rounds {
-            for k in 0..4 {
-                for c in 0..4 {
-                    rk[16 * k + 4 * c..16 * k + 4 * c + 4].copy_from_slice(&w[4 * r + c]);
+        let claves = match camino::aesni() {
+            Some(t) => {
+                // De su tamano desde el principio: sin realojar.
+                let mut k = vec![[0u8; 16]; 2 * (rounds + 1)];
+                let (cifrar, inversas) = k.split_at_mut(rounds + 1);
+                for (r, clave) in cifrar.iter_mut().enumerate() {
+                    clave.copy_from_slice(w[4 * r..4 * r + 4].as_flattened());
                 }
+                camino::aes::invertir(t, cifrar, inversas);
+                Claves::Cpu(t, k)
             }
-            round_keys.push(pack(&rk));
-        }
-        wipe(&mut rk);
+            None => {
+                let mut round_keys = Vec::with_capacity(rounds + 1);
+                let mut rk = [0u8; 64];
+                for r in 0..=rounds {
+                    for k in 0..4 {
+                        rk[16 * k..16 * k + 16].copy_from_slice(w[4 * r..4 * r + 4].as_flattened());
+                    }
+                    round_keys.push(pack(&rk));
+                }
+                wipe(&mut rk);
+                Claves::Portatil(round_keys)
+            }
+        };
         for x in w.iter_mut() {
             wipe(x);
         }
-        Some(Aes { round_keys })
+        Some(Aes { claves })
     }
 
     /// Cifra cuatro bloques en el estado.
-    fn encrypt4(&self, q: &mut State) {
-        let last = self.round_keys.len() - 1;
-        for (x, k) in q.iter_mut().zip(&self.round_keys[0]) {
+    fn encrypt4(round_keys: &[State], q: &mut State) {
+        let last = round_keys.len() - 1;
+        for (x, k) in q.iter_mut().zip(&round_keys[0]) {
             *x ^= k;
         }
-        for rk in &self.round_keys[1..last] {
+        for rk in &round_keys[1..last] {
             sub_bytes(q);
             shift_rows(q);
             mix_columns(q);
@@ -364,18 +388,18 @@ impl Aes {
         }
         sub_bytes(q);
         shift_rows(q);
-        for (x, k) in q.iter_mut().zip(&self.round_keys[last]) {
+        for (x, k) in q.iter_mut().zip(&round_keys[last]) {
             *x ^= k;
         }
     }
 
     /// Descifra cuatro bloques en el estado (cifrado inverso de FIPS 197, 5.3).
-    fn decrypt4(&self, q: &mut State) {
-        let last = self.round_keys.len() - 1;
-        for (x, k) in q.iter_mut().zip(&self.round_keys[last]) {
+    fn decrypt4(round_keys: &[State], q: &mut State) {
+        let last = round_keys.len() - 1;
+        for (x, k) in q.iter_mut().zip(&round_keys[last]) {
             *x ^= k;
         }
-        for rk in self.round_keys[1..last].iter().rev() {
+        for rk in round_keys[1..last].iter().rev() {
             inv_shift_rows(q);
             inv_sub_bytes(q);
             for (x, k) in q.iter_mut().zip(rk) {
@@ -385,49 +409,88 @@ impl Aes {
         }
         inv_shift_rows(q);
         inv_sub_bytes(q);
-        for (x, k) in q.iter_mut().zip(&self.round_keys[0]) {
+        for (x, k) in q.iter_mut().zip(&round_keys[0]) {
             *x ^= k;
         }
     }
 
     /// Cifra en el sitio `data`, de longitud multiplo de 16 (`false` y sin tocar nada si no).
     pub fn encrypt_blocks(&self, data: &mut [u8]) -> bool {
-        self.blocks(data, Aes::encrypt4)
+        if !data.len().is_multiple_of(16) {
+            return false;
+        }
+        match &self.claves {
+            Claves::Portatil(rk) => por_cuartetos(rk, data, Aes::encrypt4),
+            Claves::Cpu(t, k) => camino::aes::cifrar(*t, &k[..k.len() / 2], data.as_chunks_mut().0),
+        }
+        true
     }
 
     /// Descifra en el sitio `data`, de longitud multiplo de 16 (`false` y sin tocar nada si no).
     pub fn decrypt_blocks(&self, data: &mut [u8]) -> bool {
-        self.blocks(data, Aes::decrypt4)
-    }
-
-    fn blocks(&self, data: &mut [u8], op: fn(&Aes, &mut State)) -> bool {
         if !data.len().is_multiple_of(16) {
             return false;
         }
-        let mut buf = [0u8; 64];
-        for chunk in data.chunks_mut(64) {
-            buf[..chunk.len()].copy_from_slice(chunk);
-            let mut q = pack(&buf);
-            op(self, &mut q);
-            unpack(&q, &mut buf);
-            chunk.copy_from_slice(&buf[..chunk.len()]);
-            wipe_words(&mut q);
+        match &self.claves {
+            Claves::Portatil(rk) => por_cuartetos(rk, data, Aes::decrypt4),
+            Claves::Cpu(t, k) => camino::aes::descifrar(*t, &k[k.len() / 2..], data.as_chunks_mut().0),
         }
-        wipe(&mut buf);
         true
     }
+
+    /// El modo contador de GCM sin pasar el flujo por memoria: XOR de `data` con el cifrado de `bloque[..12] ||
+    /// contador + i`. `false`, sin tocar nada, en el camino portatil.
+    pub(super) fn ctr32(&self, bloque: &[u8; 16], contador: u32, data: &mut [u8]) -> bool {
+        match &self.claves {
+            Claves::Portatil(_) => false,
+            Claves::Cpu(t, k) => {
+                camino::aes::ctr32(*t, &k[..k.len() / 2], bloque, contador, data);
+                true
+            }
+        }
+    }
+
+    /// El camino que sigue esta clave.
+    #[cfg(any(test, feature = "pruebas"))]
+    pub fn camino(&self) -> camino::Camino {
+        match self.claves {
+            Claves::Portatil(_) => camino::Camino::Portatil,
+            Claves::Cpu(..) => camino::Camino::Cpu,
+        }
+    }
+}
+
+/// Los bloques de `data` (multiplo de 16) de cuatro en cuatro por el bitsliced. Integrada en quien la llama: asi `op` es
+/// conocida y las rondas quedan en linea (fuera de linea, el camino portatil pierde un 10-15 %).
+#[inline(always)]
+fn por_cuartetos(round_keys: &[State], data: &mut [u8], op: fn(&[State], &mut State)) {
+    let mut buf = [0u8; 64];
+    for chunk in data.chunks_mut(64) {
+        buf[..chunk.len()].copy_from_slice(chunk);
+        let mut q = pack(&buf);
+        op(round_keys, &mut q);
+        unpack(&q, &mut buf);
+        chunk.copy_from_slice(&buf[..chunk.len()]);
+        wipe_words(&mut q);
+    }
+    wipe(&mut buf);
 }
 
 impl Drop for Aes {
     fn drop(&mut self) {
-        for k in self.round_keys.iter_mut() {
-            wipe_words(k);
+        match &mut self.claves {
+            Claves::Portatil(round_keys) => {
+                for k in round_keys.iter_mut() {
+                    wipe_words(k);
+                }
+            }
+            Claves::Cpu(_, k) => wipe(k.as_flattened_mut()),
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -499,7 +562,7 @@ mod tests {
 
     /// FIPS 197, apendice C (vectores de ejemplo de AES-128, AES-192 y AES-256).
     #[test]
-    fn fips197_apendice_c() {
+    pub(crate) fn fips197_apendice_c() {
         let pt = hex("00112233445566778899aabbccddeeff");
         for (key, ct) in [
             ("000102030405060708090a0b0c0d0e0f", "69c4e0d86a7b0430d8cdb78070b4c55a"),
@@ -518,7 +581,7 @@ mod tests {
 
     /// NIST SP 800-38A, F.1.1, F.1.3 y F.1.5 (ECB) y F.5.1 (CTR con AES-128).
     #[test]
-    fn sp800_38a() {
+    pub(crate) fn sp800_38a() {
         let pt = hex(concat!(
             "6bc1bee22e409f96e93d7e117393172a",
             "ae2d8a571e03ac9c9eb76fac45af8e51",
@@ -572,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn longitudes() {
+    pub(crate) fn longitudes() {
         assert!(Aes::new(&[0; 15]).is_none());
         assert!(Aes::new(&[0; 20]).is_none());
         let aes = Aes::new(&[0; 16]).unwrap();

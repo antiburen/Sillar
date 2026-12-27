@@ -4,8 +4,8 @@
 //! Rust exige `unsafe` para entrar en una funcion `#[target_feature]` desde una que no la tiene
 //! y para cargar o guardar vectores por puntero. Este modulo encierra las dos cosas:
 //!
-//! - **Justificantes** ([`Ssse3`], [`Sse41`], [`Avx2`]): tipos de tamano cero que solo se
-//!   construyen tras comprobar la CPU. Tener uno es la prueba de que la caracteristica existe.
+//! - **Justificantes** ([`Ssse3`], [`Sse41`], [`Avx2`], [`AesNi`], [`Pclmulqdq`], [`ShaNi`]): tipos de tamano cero
+//!   que solo se construyen tras comprobar la CPU. Tener uno es la prueba de que la caracteristica existe.
 //! - **[`simd_fn!`]**: declara en el crate que la usa una funcion compilada con esa
 //!   caracteristica y un envoltorio seguro que exige el justificante. El cuerpo lo escribe el
 //!   usuario y se comprueba como codigo seguro (un `unsafe` escrito en el sigue rechazandose); el
@@ -60,6 +60,21 @@ token!(
     /// AVX2 y todo lo anterior a ella (incluido AVX).
     Avx2,
     cpu::SSE2 | cpu::SSE3 | cpu::SSSE3 | cpu::SSE41 | cpu::SSE42 | cpu::AVX | cpu::AVX2
+);
+token!(
+    /// AES-NI (`aesenc`, `aesdec`, `aesimc`) y hasta SSE4.1.
+    AesNi,
+    cpu::SSE2 | cpu::SSE3 | cpu::SSSE3 | cpu::SSE41 | cpu::AES
+);
+token!(
+    /// PCLMULQDQ (producto sin acarreo) y hasta SSE4.1.
+    Pclmulqdq,
+    cpu::SSE2 | cpu::SSE3 | cpu::SSSE3 | cpu::SSE41 | cpu::PCLMULQDQ
+);
+token!(
+    /// Las extensiones SHA (SHA-1 y SHA-256) y hasta SSE4.1.
+    ShaNi,
+    cpu::SSE2 | cpu::SSE3 | cpu::SSSE3 | cpu::SSE41 | cpu::SHA
 );
 
 impl Avx2 {
@@ -146,7 +161,7 @@ impl Sse41 {
 /// ```
 //
 // Cada rama fija a la vez el justificante y su caracteristica: ninguna entrada de la macro permite elegir la
-// caracteristica por separado. Las tres ramas son iguales salvo esas dos cosas.
+// caracteristica por separado. Las seis ramas son iguales salvo esas dos cosas.
 //
 // SAFETY (de la llamada que genera cada rama): la unica condicion para llamar a `inner`, que es una funcion segura
 // con `#[target_feature]`, es que la CPU tenga la caracteristica. El justificante del primer argumento, del tipo que
@@ -195,6 +210,48 @@ macro_rules! simd_fn {
             #[inline]
             fn inner $(<$(const $g: $gt),+>)? ($($arg: $ty),*) $(-> $ret)? $body
             // SAFETY: el justificante `Avx2` prueba AVX2 (ver el comentario de la macro).
+            unsafe { inner $(::<$($g),+>)? ($($arg),*) }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(<$(const $g:ident : $gt:ty),+ $(,)?>)? (AesNi; $($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? $body:block
+    ) => {
+        $(#[$meta])*
+        #[inline]
+        $vis fn $name $(<$(const $g: $gt),+>)? (_: $crate::simd::AesNi, $($arg: $ty),*) $(-> $ret)? {
+            #[target_feature(enable = "aes,sse4.1")]
+            #[inline]
+            fn inner $(<$(const $g: $gt),+>)? ($($arg: $ty),*) $(-> $ret)? $body
+            // SAFETY: el justificante `AesNi` prueba AES-NI y SSE4.1 (ver el comentario de la macro).
+            unsafe { inner $(::<$($g),+>)? ($($arg),*) }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(<$(const $g:ident : $gt:ty),+ $(,)?>)? (Pclmulqdq; $($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? $body:block
+    ) => {
+        $(#[$meta])*
+        #[inline]
+        $vis fn $name $(<$(const $g: $gt),+>)? (_: $crate::simd::Pclmulqdq, $($arg: $ty),*) $(-> $ret)? {
+            #[target_feature(enable = "pclmulqdq,sse4.1")]
+            #[inline]
+            fn inner $(<$(const $g: $gt),+>)? ($($arg: $ty),*) $(-> $ret)? $body
+            // SAFETY: el justificante `Pclmulqdq` prueba PCLMULQDQ y SSE4.1 (ver el comentario de la macro).
+            unsafe { inner $(::<$($g),+>)? ($($arg),*) }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(<$(const $g:ident : $gt:ty),+ $(,)?>)? (ShaNi; $($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? $body:block
+    ) => {
+        $(#[$meta])*
+        #[inline]
+        $vis fn $name $(<$(const $g: $gt),+>)? (_: $crate::simd::ShaNi, $($arg: $ty),*) $(-> $ret)? {
+            #[target_feature(enable = "sha,sse4.1")]
+            #[inline]
+            fn inner $(<$(const $g: $gt),+>)? ($($arg: $ty),*) $(-> $ret)? $body
+            // SAFETY: el justificante `ShaNi` prueba SHA y SSE4.1 (ver el comentario de la macro).
             unsafe { inner $(::<$($g),+>)? ($($arg),*) }
         }
     };

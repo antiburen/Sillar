@@ -2,13 +2,17 @@
 //!
 //! Propias, en Rust seguro: SHA-256/384/512, HMAC, HKDF (con `HKDF-Expand-Label` de TLS 1.3),
 //! ChaCha20-Poly1305, AES (bitsliced) y AES-GCM, y X25519; tambien SHA-1 y, solo para formatos viejos,
-//! MD5 ([`heredado`]). El azar es del sistema. ECDH en P-256 y P-384 y la operacion de clave publica de
+//! MD5 ([`heredado`]). AES, GHASH, SHA-1 y SHA-256 usan las instrucciones de la CPU si las tiene ([`camino`]). El azar
+//! es del sistema. ECDH en P-256 y P-384 y la operacion de clave publica de
 //! ECDSA y RSA pasan por la [`fachada`](crate::fachada): CNG donde lo hay y lo propio donde no.
 //!
 //! Lo que toca secretos va en tiempo constante (sin ramas ni indices que dependan de ellos) y se
 //! borra al soltarse.
 
 pub mod aes;
+pub mod camino;
+#[cfg(test)]
+mod caminos_tests;
 pub mod chacha;
 pub mod gcm;
 pub mod heredado;

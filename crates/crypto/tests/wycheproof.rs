@@ -6,8 +6,12 @@
 //! funcionar y dar lo esperado, cada `invalid` debe fallar o dar otra cosa; `acceptable` vale de las
 //! dos formas. Imprime `SUITE crypto-vectores <familia> <casos conformes>` para `cargo x suites`.
 //! Las familias `tls-*` pasan por `sillar_crypto::prim`, la interfaz de TLS.
+//!
+//! Se pasa dos veces, con las instrucciones de la CPU que haya y por el camino portatil (`prim::camino`), y las dos
+//! tienen que dar lo mismo.
 #![forbid(unsafe_code)]
 
+use sillar_crypto::prim::camino::{Camino, con_camino};
 use sillar_crypto::{Format, Hash, Jwk, KeyData, Normalized, Op, Usage, Usages, Value, prim};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -58,11 +62,30 @@ fn wycheproof() {
         return;
     };
     let dir = Path::new(&root).join("testvectors_v1");
+    let out = con_camino(Camino::Cpu, || pasar(&dir));
+    let portatil = con_camino(Camino::Portatil, || pasar(&dir));
+    let cifras = |m: &BTreeMap<&str, Tally>| m.iter().map(|(f, t)| (f.to_string(), t.pass, t.fail.clone())).collect::<Vec<_>>();
+    assert_eq!(cifras(&out), cifras(&portatil), "los dos caminos no dan lo mismo");
+
+    let mut total_fail = 0;
+    for (family, t) in &out {
+        println!("SUITE crypto-vectores {family} {}", t.pass);
+        eprintln!("{family:10} {} conformes, {} no", t.pass, t.fail.len());
+        for f in t.fail.iter().take(10) {
+            eprintln!("    {f}");
+        }
+        total_fail += t.fail.len();
+    }
+    eprintln!("TOTAL {} conformes, {total_fail} no", out.values().map(|t| t.pass).sum::<u64>());
+}
+
+/// Todas las familias por un camino.
+fn pasar(dir: &Path) -> BTreeMap<&'static str, Tally> {
     let mut out: BTreeMap<&str, Tally> = BTreeMap::new();
 
     // ECDSA (firmas IEEE P1363, como las de WebCrypto).
     run_family(
-        &dir,
+        dir,
         &[
             "ecdsa_secp256r1_sha256_p1363_test.json",
             "ecdsa_secp256r1_sha512_p1363_test.json",
@@ -83,7 +106,7 @@ fn wycheproof() {
 
     // ECDH con claves JWK (los ficheros `webcrypto`).
     run_family(
-        &dir,
+        dir,
         &["ecdh_secp256r1_webcrypto_test.json", "ecdh_secp384r1_webcrypto_test.json", "ecdh_secp521r1_webcrypto_test.json"],
         out.entry("ecdh").or_default(),
         &mut |g, t| {
@@ -101,7 +124,7 @@ fn wycheproof() {
     );
 
     // Ed25519.
-    run_family(&dir, &["ed25519_test.json"], out.entry("ed25519").or_default(), &mut |g, t| {
+    run_family(dir, &["ed25519_test.json"], out.entry("ed25519").or_default(), &mut |g, t| {
         let pk = hex(g.get("publicKey")?.s("pk"));
         let n = norm(Op::ImportKey, "Ed25519", vec![]);
         let ok = (|| {
@@ -112,7 +135,7 @@ fn wycheproof() {
     });
 
     // X25519: la privada en PKCS #8 y la publica en raw.
-    run_family(&dir, &["x25519_test.json"], out.entry("x25519").or_default(), &mut |_, t| {
+    run_family(dir, &["x25519_test.json"], out.entry("x25519").or_default(), &mut |_, t| {
         let n = norm(Op::ImportKey, "X25519", vec![]);
         let ok = (|| {
             let mut p8 = vec![0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20];
@@ -129,7 +152,7 @@ fn wycheproof() {
     for (file, h) in
         [("hkdf_sha1_test.json", "SHA-1"), ("hkdf_sha256_test.json", "SHA-256"), ("hkdf_sha384_test.json", "SHA-384"), ("hkdf_sha512_test.json", "SHA-512")]
     {
-        run_family(&dir, &[file], out.entry("hkdf").or_default(), &mut |_, t| {
+        run_family(dir, &[file], out.entry("hkdf").or_default(), &mut |_, t| {
             let imp = norm(Op::ImportKey, "HKDF", vec![]);
             let ok = (|| {
                 let key = import(Format::Raw, KeyData::Bytes(t.hex("ikm")), &imp, &[Usage::DeriveBits])?;
@@ -151,7 +174,7 @@ fn wycheproof() {
         ("hmac_sha384_test.json", "SHA-384", 384),
         ("hmac_sha512_test.json", "SHA-512", 512),
     ] {
-        run_family(&dir, &[file], out.entry("hmac").or_default(), &mut |g, t| {
+        run_family(dir, &[file], out.entry("hmac").or_default(), &mut |g, t| {
             if g.n("tagSize") != bits {
                 return None;
             }
@@ -171,7 +194,7 @@ fn wycheproof() {
         ("pbkdf2_hmacsha384_test.json", "SHA-384"),
         ("pbkdf2_hmacsha512_test.json", "SHA-512"),
     ] {
-        run_family(&dir, &[file], out.entry("pbkdf2").or_default(), &mut |_, t| {
+        run_family(dir, &[file], out.entry("pbkdf2").or_default(), &mut |_, t| {
             let imp = norm(Op::ImportKey, "PBKDF2", vec![]);
             let ok = (|| {
                 let key = import(Format::Raw, KeyData::Bytes(t.hex("password")), &imp, &[Usage::DeriveBits])?;
@@ -188,7 +211,7 @@ fn wycheproof() {
 
     // RSA-OAEP (MGF1 con el mismo resumen, como en WebCrypto).
     run_family(
-        &dir,
+        dir,
         &[
             "rsa_oaep_2048_sha1_mgf1sha1_test.json",
             "rsa_oaep_2048_sha256_mgf1sha256_test.json",
@@ -206,7 +229,7 @@ fn wycheproof() {
 
     // RSA-PSS.
     run_family(
-        &dir,
+        dir,
         &[
             "rsa_pss_2048_sha1_mgf1_20_test.json",
             "rsa_pss_2048_sha256_mgf1_0_test.json",
@@ -224,7 +247,7 @@ fn wycheproof() {
 
     // RSASSA-PKCS1-v1_5.
     run_family(
-        &dir,
+        dir,
         &["rsa_signature_2048_sha256_test.json", "rsa_signature_2048_sha384_test.json", "rsa_signature_2048_sha512_test.json"],
         out.entry("rsa-pkcs1").or_default(),
         &mut |g, t| {
@@ -235,7 +258,7 @@ fn wycheproof() {
     );
 
     // AES-GCM (descifrar con la etiqueta; la longitud de etiqueta del grupo).
-    run_family(&dir, &["aes_gcm_test.json"], out.entry("aes-gcm").or_default(), &mut |g, t| {
+    run_family(dir, &["aes_gcm_test.json"], out.entry("aes-gcm").or_default(), &mut |g, t| {
         let imp = norm(Op::ImportKey, "AES-GCM", vec![]);
         let ok = (|| {
             let key = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::Decrypt])?;
@@ -252,7 +275,7 @@ fn wycheproof() {
     });
 
     // AES-CBC con relleno PKCS #7.
-    run_family(&dir, &["aes_cbc_pkcs5_test.json"], out.entry("aes-cbc").or_default(), &mut |_, t| {
+    run_family(dir, &["aes_cbc_pkcs5_test.json"], out.entry("aes-cbc").or_default(), &mut |_, t| {
         let imp = norm(Op::ImportKey, "AES-CBC", vec![]);
         let ok = (|| {
             let key = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::Decrypt])?;
@@ -263,7 +286,7 @@ fn wycheproof() {
     });
 
     // AES-KW: desenvolver como clave HMAC en raw (cualquier longitud multiplo de 8 bytes).
-    run_family(&dir, &["aes_wrap_test.json"], out.entry("aes-kw").or_default(), &mut |_, t| {
+    run_family(dir, &["aes_wrap_test.json"], out.entry("aes-kw").or_default(), &mut |_, t| {
         let imp = norm(Op::ImportKey, "AES-KW", vec![]);
         let ok = (|| {
             let kek = import(Format::Raw, KeyData::Bytes(t.hex("key")), &imp, &[Usage::UnwrapKey])?;
@@ -277,19 +300,10 @@ fn wycheproof() {
         Some(ok == Some(true))
     });
 
-    prim_families(&dir, &mut out);
-    mlkem_family(&dir, &mut out);
+    prim_families(dir, &mut out);
+    mlkem_family(dir, &mut out);
 
-    let mut total_fail = 0;
-    for (family, t) in &out {
-        println!("SUITE crypto-vectores {family} {}", t.pass);
-        eprintln!("{family:10} {} conformes, {} no", t.pass, t.fail.len());
-        for f in t.fail.iter().take(10) {
-            eprintln!("    {f}");
-        }
-        total_fail += t.fail.len();
-    }
-    eprintln!("TOTAL {} conformes, {total_fail} no", out.values().map(|t| t.pass).sum::<u64>());
+    out
 }
 
 fn prim_kind(s: &str) -> Option<prim::HashKind> {

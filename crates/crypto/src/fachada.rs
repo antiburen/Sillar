@@ -319,7 +319,7 @@ pub(crate) fn rsa_oaep_decrypt(key: &RsaPrivate, h: Hash, label: &[u8], data: &[
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -328,7 +328,7 @@ mod tests {
 
     /// Cada operacion de la puerta contra un vector publicado, la haga CNG o lo propio.
     #[test]
-    fn la_puerta_da_los_vectores_de_las_normas() {
+    pub(crate) fn la_puerta_da_los_vectores_de_las_normas() {
         // FIPS 180-4, ejemplo "abc"; RFC 4231, caso 2; RFC 1321, A.5.
         assert_eq!(sha256(b"abc").to_vec(), hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
         let mac = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
@@ -355,7 +355,7 @@ mod tests {
 
     /// Caso 4 de la especificacion de GCM (McGrew y Viega).
     #[test]
-    fn la_puerta_cifra_y_autentica_con_gcm() {
+    pub(crate) fn la_puerta_cifra_y_autentica_con_gcm() {
         let k = GcmKey::new(&hex("feffe9928665731c6d6a8f9467308308")).unwrap();
         let iv: [u8; 12] = hex("cafebabefacedbaddecaf888").try_into().unwrap();
         let claro = hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");

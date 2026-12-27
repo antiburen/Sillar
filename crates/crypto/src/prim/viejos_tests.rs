@@ -37,7 +37,7 @@ fn md5_rfc_1321() {
 }
 
 #[test]
-fn hmac_sha1_rfc_2202() {
+pub(super) fn hmac_sha1_rfc_2202() {
     // RFC 2202, apartado 3, casos 1 a 7.
     let largo = [0xaa; 80];
     let cuatro: Vec<u8> = (1..=25).collect();
@@ -56,7 +56,7 @@ fn hmac_sha1_rfc_2202() {
 }
 
 #[test]
-fn pbkdf2_rfc_6070() {
+pub(super) fn pbkdf2_rfc_6070() {
     // RFC 6070, apartado 2, casos 1, 2, 3, 5 y 6 (el 4 son 2^24 iteraciones: demasiado para una prueba).
     assert_eq!(pbkdf2(Hash::Sha1, b"password", b"salt", 1, 20), hex("0c60c80f961f0e71f3a9b524af6012062fe037a6"));
     assert_eq!(pbkdf2(Hash::Sha1, b"password", b"salt", 2, 20), hex("ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957"));
@@ -69,7 +69,7 @@ fn pbkdf2_rfc_6070() {
 }
 
 #[test]
-fn pbkdf2_para_y_borra() {
+pub(super) fn pbkdf2_para_y_borra() {
     let mut out = [7u8; 48];
     assert_eq!(derivar(Hash::Sha256, b"p", b"s", 1 << 20, &mut out, &|| true), Some(false));
     assert_eq!(out, [0; 48]);
@@ -79,7 +79,7 @@ fn pbkdf2_para_y_borra() {
 }
 
 #[test]
-fn por_trozos_da_lo_mismo() {
+pub(super) fn por_trozos_da_lo_mismo() {
     let data: Vec<u8> = (0..1000u32).map(|i| (i * 31) as u8).collect();
     for cut in [0, 1, 55, 56, 63, 64, 65, 500, 1000] {
         let mut s = Sha1::new();

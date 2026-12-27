@@ -6,6 +6,7 @@
 //! trabajo). Las constantes salen de los primos como dice la norma (calculadas con raices enteras
 //! exactas); los vectores y la comparacion con CNG en las pruebas las cubren.
 
+use super::camino::{self, ShaNi, sha};
 use crate::wipe_words;
 
 /// Constantes de ronda de SHA-256: 32 bits de la parte fraccionaria de la raiz cubica de los 64 primeros primos.
@@ -220,6 +221,8 @@ pub struct Sha256 {
     n: usize,
     /// Bytes resumidos (la norma admite hasta 2^61 - 1).
     len: u64,
+    /// Con las extensiones SHA.
+    cpu: Option<ShaNi>,
 }
 
 impl Default for Sha256 {
@@ -230,7 +233,7 @@ impl Default for Sha256 {
 
 impl Sha256 {
     pub fn new() -> Sha256 {
-        Sha256 { h: IV256, buf: [0; 64], n: 0, len: 0 }
+        Sha256 { h: IV256, buf: [0; 64], n: 0, len: 0, cpu: camino::shani() }
     }
 
     /// Resumen de `data` de una vez.
@@ -251,13 +254,11 @@ impl Sha256 {
                 return;
             }
             let block = self.buf;
-            compress256(&mut self.h, &block);
+            comprimir256(self.cpu, &mut self.h, &[block]);
             self.n = 0;
         }
         let (blocks, rest) = data.as_chunks::<64>();
-        for block in blocks {
-            compress256(&mut self.h, block);
-        }
+        comprimir256(self.cpu, &mut self.h, blocks);
         self.buf[..rest.len()].copy_from_slice(rest);
         self.n = rest.len();
     }
@@ -280,10 +281,30 @@ impl Sha256 {
     }
 }
 
+impl Sha256 {
+    /// El camino que sigue este resumen.
+    #[cfg(any(test, feature = "pruebas"))]
+    pub fn camino(&self) -> camino::Camino {
+        if self.cpu.is_some() { camino::Camino::Cpu } else { camino::Camino::Portatil }
+    }
+}
+
 impl Drop for Sha256 {
     fn drop(&mut self) {
         wipe_words(&mut self.h);
         wipe_words(&mut self.buf);
+    }
+}
+
+/// Los bloques por el camino de cada resumen.
+fn comprimir256(cpu: Option<ShaNi>, h: &mut [u32; 8], blocks: &[[u8; 64]]) {
+    match cpu {
+        Some(t) => sha::sha256(t, h, blocks, &K256),
+        None => {
+            for block in blocks {
+                compress256(h, block);
+            }
+        }
     }
 }
 

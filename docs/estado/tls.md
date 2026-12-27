@@ -44,7 +44,7 @@ revision de seguridad).
   contador de GCM (little-endian, empezar en 2, no avanzar).
 - Rendimiento (release, un hilo, en esta maquina de desarrollo con otras pruebas en marcha, asi que con ruido): bloque AES-128
   170-245 MB/s y AES-256 95-190 MB/s; AES-128-GCM en registros de 16 KiB 100-130 MB/s y AES-256-GCM 60-77 MB/s. Basta para
-  navegar; el siguiente paso de rendimiento es AES-NI y PCLMULQDQ por `sillar-arch` (B2, despues del lote 5).
+  navegar. Hecho despues: AES-NI y PCLMULQDQ por `sillar-arch`, con sus medidas en [crypto](crypto.md).
 - Hecho despues: los modos AES de WebCrypto van tambien sobre el AES propio (ver [crypto](crypto.md)).
 
 ## Fase 3: en `sillar-net` detras de un interruptor apagado

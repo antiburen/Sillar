@@ -27,7 +27,7 @@ fn datos(seed: u64, len: usize) -> Vec<u8> {
 }
 
 #[test]
-fn sha2_fips_180() {
+pub(super) fn sha2_fips_180() {
     // FIPS 180-4, ejemplos de NIST (tambien en RFC 6234, 8.5).
     assert_eq!(Sha256::digest(b"abc").to_vec(), hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     assert_eq!(Sha256::digest(b"").to_vec(), hex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
@@ -71,7 +71,7 @@ fn sha2_igual_que_cng_y_por_trozos() {
 }
 
 #[test]
-fn hmac_rfc_4231() {
+pub(super) fn hmac_rfc_4231() {
     // RFC 4231, caso 1.
     let k = [0x0b; 20];
     assert_eq!(hmac(HashKind::Sha256, &k, b"Hi There"), hex("b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
@@ -99,7 +99,7 @@ fn hmac_igual_que_cng() {
 }
 
 #[test]
-fn hkdf_rfc_5869() {
+pub(super) fn hkdf_rfc_5869() {
     // RFC 5869, A.1.
     let ikm = [0x0b; 22];
     let salt = hex("000102030405060708090a0b0c");
@@ -122,7 +122,7 @@ fn hkdf_rfc_5869() {
 }
 
 #[test]
-fn programa_de_claves_rfc_8448() {
+pub(super) fn programa_de_claves_rfc_8448() {
     // RFC 8448, 3 (apreton de manos simple de 1-RTT): claves X25519 y primeros secretos.
     let client = X25519Key::from_secret(a(hex("49af42ba7f7994852d713ef2784bcbcaa7911de26adc5642cb634540e7ea5005")));
     assert_eq!(client.public().to_vec(), hex("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c"));
@@ -142,7 +142,7 @@ fn programa_de_claves_rfc_8448() {
 }
 
 #[test]
-fn expand_label_limites() {
+pub(super) fn expand_label_limites() {
     let s = [1u8; 32];
     assert!(hkdf_expand_label(HashKind::Sha256, &s, &[b'a'; hkdf::MAX_LABEL], b"", 16).is_some());
     assert!(hkdf_expand_label(HashKind::Sha256, &s, &[b'a'; hkdf::MAX_LABEL + 1], b"", 16).is_none());
@@ -248,7 +248,7 @@ fn ghash_campo() {
 }
 
 #[test]
-fn aes_gcm_vectores_de_la_norma() {
+pub(super) fn aes_gcm_vectores_de_la_norma() {
     // McGrew y Viega, "The Galois/Counter Mode of Operation", casos 2 a 4 (los mismos de NIST).
     let k = AesGcm::new(&[0; 16]).unwrap();
     let mut d = vec![0u8; 16];
@@ -303,7 +303,7 @@ fn aes_gcm_igual_que_cng() {
 }
 
 #[test]
-fn aes_gcm_etiqueta_entera_y_prefijos() {
+pub(super) fn aes_gcm_etiqueta_entera_y_prefijos() {
     // Cada byte (y cada bit de cada byte) de la etiqueta cuenta, con la completa y con un prefijo.
     for klen in [16, 24, 32] {
         let k = AesGcm::with_any_key(&datos(klen as u64, klen)).unwrap();
@@ -348,7 +348,7 @@ fn claves_aes_sin_realojar() {
 }
 
 #[test]
-fn aead_comun() {
+pub(super) fn aead_comun() {
     for alg in [AeadAlg::Aes128Gcm, AeadAlg::Aes256Gcm, AeadAlg::ChaCha20Poly1305] {
         let key = datos(1, alg.key_len());
         let k = Aead::new(alg, &key).unwrap();

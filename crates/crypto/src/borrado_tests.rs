@@ -69,6 +69,13 @@ fn lo_secreto_se_borra_al_soltarse() {
     exige(sha2, "fn compress256(", &["wipe_words(&mut w);"]);
     exige(sha2, "fn compress512(", &["wipe_words(&mut w);"]);
     exige(include_str!("prim/heredado.rs"), "Drop for Md5", &estado);
+    // Las claves de ronda y las potencias de `H`, en los dos caminos.
+    exige(include_str!("prim/aes.rs"), "Drop for Aes", &["wipe_words(k);", "Claves::Cpu(_, k) => wipe(k.as_flattened_mut()),"]);
+    exige(
+        include_str!("prim/gcm.rs"),
+        "Drop for Subclave",
+        &["Subclave::Portatil(h) => wipe_words(std::slice::from_mut(h)),", "Subclave::Cpu(_, tabla) => wipe(tabla.as_flattened_mut()),"],
+    );
     let mut palabras = [u64::MAX; 9];
     crate::wipe_u64(&mut palabras);
     assert_eq!(palabras, [0; 9]);

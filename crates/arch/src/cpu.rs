@@ -12,6 +12,9 @@ pub(crate) const SSE41: u32 = 1 << 3;
 pub(crate) const SSE42: u32 = 1 << 4;
 pub(crate) const AVX: u32 = 1 << 5;
 pub(crate) const AVX2: u32 = 1 << 6;
+pub(crate) const AES: u32 = 1 << 7;
+pub(crate) const PCLMULQDQ: u32 = 1 << 8;
+pub(crate) const SHA: u32 = 1 << 9;
 /// Marca de "ya detectado" en la cache.
 const LISTO: u32 = 1 << 31;
 
@@ -46,6 +49,10 @@ pub(crate) fn decidir(r: &Registros) -> u32 {
     si(bit(r.ecx1, 9), SSSE3);
     si(bit(r.ecx1, 19), SSE41);
     si(bit(r.ecx1, 20), SSE42);
+    // Solo registros XMM: el sistema los guarda siempre en x86_64.
+    si(bit(r.ecx1, 25), AES);
+    si(bit(r.ecx1, 1), PCLMULQDQ);
+    si(r.max_hoja >= 7 && bit(r.ebx7, 29), SHA);
     // AVX solo si la CPU tiene XSAVE, el sistema lo activo (OSXSAVE) y guarda los registros XMM e YMM (XCR0 bits 1 y 2).
     let os_avx = bit(r.ecx1, 26) && bit(r.ecx1, 27) && r.xcr0.is_some_and(|x| x & 6 == 6);
     si(os_avx && bit(r.ecx1, 28), AVX);
@@ -114,6 +121,16 @@ mod tests {
         // Sin hoja 7 no hay AVX2.
         assert_eq!(decidir(&Registros { max_hoja: 6, ..r }) & AVX2, 0);
         assert_eq!(decidir(&Registros::default()), 0);
+    }
+
+    #[test]
+    fn cifrado_por_su_bit() {
+        let r = |ecx1, ebx7, max_hoja| decidir(&Registros { max_hoja, ecx1, ebx7, ..Registros::default() });
+        assert_eq!(r(1 << 25, 0, 7), AES);
+        assert_eq!(r(1 << 1, 0, 7), PCLMULQDQ);
+        assert_eq!(r(0, 1 << 29, 7), SHA);
+        // Sin hoja 7, lo que haya en `EBX` no cuenta.
+        assert_eq!(r(0, 1 << 29, 6), 0);
     }
 
     #[test]

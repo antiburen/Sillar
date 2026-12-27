@@ -2,6 +2,7 @@
 //! tambien. No vale para firmar nada nuevo. Como el SHA-2 de [`sha2`](super::sha2), sin tablas indexadas por datos ni
 //! ramas que dependan del contenido.
 
+use super::camino::{self, ShaNi, sha};
 use super::sha2::Hasher;
 use crate::{Hash, wipe_words};
 
@@ -18,6 +19,8 @@ pub struct Sha1 {
     buf: [u8; 64],
     n: usize,
     len: u64,
+    /// Con las extensiones SHA.
+    cpu: Option<ShaNi>,
 }
 
 impl Default for Sha1 {
@@ -28,7 +31,7 @@ impl Default for Sha1 {
 
 impl Sha1 {
     pub fn new() -> Sha1 {
-        Sha1 { h: IV, buf: [0; 64], n: 0, len: 0 }
+        Sha1 { h: IV, buf: [0; 64], n: 0, len: 0, cpu: camino::shani() }
     }
 
     /// Resumen de `data` de una vez.
@@ -49,13 +52,11 @@ impl Sha1 {
                 return;
             }
             let block = self.buf;
-            compress(&mut self.h, &block);
+            comprimir(self.cpu, &mut self.h, &[block]);
             self.n = 0;
         }
         let (blocks, rest) = data.as_chunks::<64>();
-        for block in blocks {
-            compress(&mut self.h, block);
-        }
+        comprimir(self.cpu, &mut self.h, blocks);
         self.buf[..rest.len()].copy_from_slice(rest);
         self.n = rest.len();
     }
@@ -76,10 +77,30 @@ impl Sha1 {
     }
 }
 
+impl Sha1 {
+    /// El camino que sigue este resumen.
+    #[cfg(any(test, feature = "pruebas"))]
+    pub fn camino(&self) -> camino::Camino {
+        if self.cpu.is_some() { camino::Camino::Cpu } else { camino::Camino::Portatil }
+    }
+}
+
 impl Drop for Sha1 {
     fn drop(&mut self) {
         wipe_words(&mut self.h);
         wipe_words(&mut self.buf);
+    }
+}
+
+/// Los bloques por el camino de cada resumen.
+fn comprimir(cpu: Option<ShaNi>, h: &mut [u32; 5], blocks: &[[u8; 64]]) {
+    match cpu {
+        Some(t) => sha::sha1(t, h, blocks),
+        None => {
+            for block in blocks {
+                compress(h, block);
+            }
+        }
     }
 }
 
