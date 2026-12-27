@@ -39,6 +39,7 @@ com: struct GUID
 com: struct PROPVARIANT
 impl Clone for ComPtr
 impl ComPtr
+impl Default for msghdr
 impl Drop for ComPtr
 impl SystemLibrary
 k32: ACL.AceCount: u16
@@ -368,18 +369,34 @@ linux: const CLOCK_MONOTONIC: c_int
 linux: const CLOCK_PROCESS_CPUTIME_ID: c_int
 linux: const CLOCK_THREAD_CPUTIME_ID: c_int
 linux: const EINTR: i32
+linux: const EINVAL: i32
 linux: const ENOTSUP: i32
 linux: const ESRCH: i32
 linux: const ETIMEDOUT: i32
+linux: const F_ADD_SEALS: c_int
+linux: const F_GET_SEALS: c_int
+linux: const F_SEAL_GROW: c_int
+linux: const F_SEAL_SEAL: c_int
+linux: const F_SEAL_SHRINK: c_int
+linux: const F_SEAL_WRITE: c_int
 linux: const IPPROTO_TCP: c_int
 linux: const MAP_ANONYMOUS: c_int
 linux: const MAP_FAILED: *mut c_void
 linux: const MAP_PRIVATE: c_int
+linux: const MAP_SHARED: c_int
+linux: const MFD_ALLOW_SEALING: c_uint
+linux: const MFD_CLOEXEC: c_uint
+linux: const MFD_NOEXEC_SEAL: c_uint
+linux: const MSG_CMSG_CLOEXEC: c_int
+linux: const MSG_CTRUNC: c_int
+linux: const MSG_DONTWAIT: c_int
+linux: const MSG_NOSIGNAL: c_int
 linux: const O_CLOEXEC: u64
 linux: const O_NONBLOCK: u64
 linux: const O_PATH: u64
 linux: const O_RDONLY: u64
 linux: const POLLIN: i16
+linux: const POLLOUT: i16
 linux: const PRIO_PROCESS: c_int
 linux: const PROT_NONE: c_int
 linux: const PROT_READ: c_int
@@ -388,6 +405,7 @@ linux: const RESOLVE_NO_MAGICLINKS: u64
 linux: const RESOLVE_NO_SYMLINKS: u64
 linux: const SCHED_IDLE: c_int
 linux: const SCHED_RESET_ON_FORK: c_int
+linux: const SCM_RIGHTS: c_int
 linux: const SC_CLK_TCK: c_int
 linux: const SIGKILL: c_int
 linux: const SOL_SOCKET: c_int
@@ -404,6 +422,15 @@ linux: fn clock(clock: c_int) -> io::Result<Duration>
 linux: fn random_bytes(mut buf: &mut [u8]) -> io::Result<()>
 linux: fn random_u64() -> io::Result<u64>
 linux: fn read_sized(call: impl Fn(*mut u8, usize) -> isize) -> io::Result<Vec<u8>>
+linux: iovec.iov_base: *mut c_void
+linux: iovec.iov_len: usize
+linux: msghdr.msg_control: *mut c_void
+linux: msghdr.msg_controllen: usize
+linux: msghdr.msg_flags: c_int
+linux: msghdr.msg_iov: *mut iovec
+linux: msghdr.msg_iovlen: usize
+linux: msghdr.msg_name: *mut c_void
+linux: msghdr.msg_namelen: u32
 linux: open_how.flags: u64
 linux: open_how.mode: u64
 linux: open_how.resolve: u64
@@ -424,6 +451,8 @@ linux: statvfs.f_frsize: u64
 linux: statvfs.f_fsid: u64
 linux: statvfs.f_namemax: u64
 linux: statvfs.reserved: [i32; 6]
+linux: struct iovec
+linux: struct msghdr
 linux: struct open_how
 linux: struct pollfd
 linux: struct statfs

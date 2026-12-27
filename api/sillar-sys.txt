@@ -2,14 +2,12 @@
 AesEcb:: fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>, CryptoError>
 AesEcb:: fn encrypt(&self, data: &[u8]) -> Result<Vec<u8>, CryptoError>
 AesEcb:: fn new(key: &[u8]) -> Result<AesEcb, CryptoError>
-AesGcmKey:: fn decrypt(&self, _iv: &[u8], _aad: &[u8], _data: &[u8], _tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
 AesGcmKey:: fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
-AesGcmKey:: fn encrypt(&self, _iv: &[u8], _aad: &[u8], _data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
 AesGcmKey:: fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
-AesGcmKey:: fn new(_key: &[u8]) -> Result<AesGcmKey, CryptoError>
 AesGcmKey:: fn new(key: &[u8]) -> Result<AesGcmKey, CryptoError>
 AsyncChannel:: fn close(&self)
 AsyncChannel:: fn is_alive(&self) -> bool
+AsyncChannel:: fn peer(&self) -> Peer<'_>
 AsyncChannel:: fn queued_bytes(&self) -> usize
 AsyncChannel:: fn send(&self, msg: Vec<u8>) -> Result<(), IpcError>
 AsyncChannel:: fn send_below(&self, msg: Vec<u8>, ceiling: usize) -> Result<(), IpcError>
@@ -38,10 +36,13 @@ AudioOutput:: fn start(&self) -> io::Result<()>
 AudioOutput:: fn stop(&self) -> io::Result<()>
 AudioOutput:: fn write(&self, samples: &[f32]) -> io::Result<usize>
 Channel:: fn close(&self)
+Channel:: fn for_child(limits: Limits) -> io::Result<(Channel, OwnedFd)>
+Channel:: fn from_inherited(socket: OwnedFd, limits: Limits) -> io::Result<Channel>
 Channel:: fn is_broken(&self) -> bool
 Channel:: fn limits(&self) -> Limits
 Channel:: fn pair() -> io::Result<(Channel, Channel)>
 Channel:: fn pair_with(limits: Limits) -> io::Result<(Channel, Channel)>
+Channel:: fn peer(&self) -> Peer<'_>
 Channel:: fn recv(&self) -> Result<Vec<u8>, IpcError>
 Channel:: fn send(&self, msg: &[u8]) -> Result<(), IpcError>
 Channel:: fn spawn<F>(self, mut on_message: F) -> io::Result<AsyncChannel> where F: FnMut(Result<Vec<u8>, IpcError>) + Send + 'static,
@@ -83,9 +84,14 @@ EventLoopProxy:: fn wake(&self) -> io::Result<()>
 FrozenMemory:: fn from_broker(value: SharedHandle, len: usize) -> io::Result<FrozenMemory>
 FrozenMemory:: fn is_empty(&self) -> bool
 FrozenMemory:: fn len(&self) -> usize
+FrozenMemory:: fn open_file(path: &Path) -> io::Result<FrozenMemory>
 FrozenMemory:: fn open_file(path: &std::path::Path) -> io::Result<FrozenMemory>
-FrozenMemory:: fn share_with(&self, process: BorrowedHandle<'_>) -> io::Result<SharedHandle>
+FrozenMemory:: fn share_with(&self, peer: Peer<'_>) -> io::Result<SharedHandle>
 HashAlg:: const fn output_len(self) -> usize
+Hasher:: fn algorithm(&self) -> HashAlg
+Hasher:: fn finish(self) -> Result<Vec<u8>, CryptoError>
+Hasher:: fn new(alg: HashAlg) -> Result<Hasher, CryptoError>
+Hasher:: fn update(&mut self, data: &[u8])
 LowMemoryMonitor:: fn is_low(&self) -> io::Result<bool>
 LowMemoryMonitor:: fn new() -> io::Result<LowMemoryMonitor>
 LowMemoryMonitor:: fn wait(&self, timeout: Option<Duration>) -> io::Result<bool>
@@ -111,6 +117,8 @@ Packet:: fn size(&self) -> usize
 Packet:: fn to_vec(&self) -> io::Result<Vec<u8>>
 Patience:: fn new(now: Instant) -> Patience
 Patience:: fn round(&mut self, asked: Duration, now: Instant) -> Duration
+Peer:: fn process(handle: BorrowedHandle<'a>) -> Peer<'a>
+Peer:: fn this_process() -> Peer<'static>
 PowerRequest:: fn new(keep: Keep, reason: &str) -> io::Result<PowerRequest>
 Process:: fn borrowed(&self) -> BorrowedProcess<'_>
 Process:: fn image_path(&self) -> io::Result<PathBuf>
@@ -135,6 +143,7 @@ SandboxedProcess:: fn cpu_time(&self) -> io::Result<Duration>
 SandboxedProcess:: fn kill(&self) -> io::Result<()>
 SandboxedProcess:: fn main_thread_id(&self) -> u32
 SandboxedProcess:: fn memory_usage(&self) -> io::Result<crate::process::MemoryUsage>
+SandboxedProcess:: fn peer(&self) -> crate::ipc::Peer<'_>
 SandboxedProcess:: fn pid(&self) -> u32
 SandboxedProcess:: fn set_background(&self, background: bool) -> io::Result<()>
 SandboxedProcess:: fn set_memory_limit(&self, bytes: usize) -> io::Result<()>
@@ -151,6 +160,7 @@ SharedMemory:: fn atomic_u64(&self, offset: usize) -> io::Result<&AtomicU64>
 SharedMemory:: fn base_ptr(&self) -> *const u8
 SharedMemory:: fn check_range(&self, offset: usize, n: usize) -> io::Result<()>
 SharedMemory:: fn create(len: usize) -> io::Result<SharedMemory>
+SharedMemory:: fn from_file(file: &File) -> io::Result<SharedMemory>
 SharedMemory:: fn from_file(file: &std::fs::File) -> io::Result<SharedMemory>
 SharedMemory:: fn is_empty(&self) -> bool
 SharedMemory:: fn len(&self) -> usize
@@ -158,7 +168,7 @@ SharedMemory:: fn load_u32(&self, offset: usize) -> io::Result<u32>
 SharedMemory:: fn load_u64(&self, offset: usize) -> io::Result<u64>
 SharedMemory:: fn open_received(value: SharedHandle, len: usize, access: SharedAccess) -> io::Result<SharedMemory>
 SharedMemory:: fn read(&self, offset: usize, dst: &mut [u8]) -> io::Result<()>
-SharedMemory:: fn share_with(&self, process: BorrowedHandle<'_>, access: SharedAccess) -> io::Result<SharedHandle>
+SharedMemory:: fn share_with(&self, peer: Peer<'_>, access: SharedAccess) -> io::Result<SharedHandle>
 SharedMemory:: fn write(&self, offset: usize, src: &[u8]) -> io::Result<()>
 SingleInstance:: fn acquire(app_id: &str) -> io::Result<Option<SingleInstance>>
 Stored:: fn value(self) -> Option<T>
@@ -272,6 +282,9 @@ crypto: RsaPublic.e: Vec<u8>
 crypto: RsaPublic.n: Vec<u8>
 crypto: RsaSignPad::Pkcs1
 crypto: RsaSignPad::Pss { salt: u32 }
+crypto: SystemGcm: fn decrypt(&self, iv: &[u8], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, CryptoError>
+crypto: SystemGcm: fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
+crypto: const SEALS: bool
 crypto: enum Curve
 crypto: enum HashAlg
 crypto: enum RsaSignPad
@@ -282,8 +295,9 @@ crypto: struct CryptoError(pub u32)
 crypto: struct EcPrivate
 crypto: struct RsaPrivate
 crypto: struct RsaPublic
-crypto: use linux::keys
-crypto: use os::{Hasher, hash, protect, sha256, unprotect}
+crypto: trait SystemGcm: Send
+crypto: use os::{protect, unprotect}
+crypto: use windows::{Hasher, hash, sha256}
 crypto::keys: fn aes_cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
 crypto::keys: fn aes_cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, CryptoError>
 crypto::keys: fn aes_cbc_raw(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>, CryptoError>
@@ -311,12 +325,9 @@ crypto::keys: struct AesEcb(Key)
 crypto::keys: struct AesGcmKey(Key)
 crypto::keys: use crate::memory::wipe
 crypto::keys: use super::{Curve, EcPrivate, RsaPrivate, RsaPublic, RsaSignPad}
-crypto::linux::keys: fn aes_cbc_decrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::linux::keys: fn aes_cbc_encrypt(_key: &[u8], _iv: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::linux::keys: fn aes_cbc_raw(_key: &[u8], _iv: &[u8], _data: &[u8], _encrypt: bool) -> Result<Vec<u8>, CryptoError>
-crypto::linux::keys: fn hmac(_alg: HashAlg, _key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::linux::keys: fn rc4_legacy_pdf(_key: &[u8], _data: &[u8]) -> Result<Vec<u8>, CryptoError>
-crypto::linux::keys: struct AesGcmKey(Infallible)
+crypto::windows: fn hash(alg: HashAlg, data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::windows: fn sha256(data: &[u8]) -> Result<[u8; 32], CryptoError>
+crypto::windows: struct Hasher
 impl AesEcb
 impl AesGcmKey
 impl AsHandle for SandboxedProcess
@@ -343,6 +354,7 @@ impl Drop for AsyncChannel
 impl Drop for Demuxer
 impl Drop for EcPrivate
 impl Drop for EventLoop
+impl Drop for Hasher
 impl Drop for PowerRequest
 impl Drop for Region
 impl Drop for RsaPrivate
@@ -357,11 +369,13 @@ impl EventLoopProxy
 impl From<io::Error> for TlsError
 impl FrozenMemory
 impl HashAlg
+impl Hasher
 impl LowMemoryMonitor
 impl MediaWriter
 impl NamedProbe
 impl Packet
 impl Patience
+impl Peer<'static>
 impl PowerRequest
 impl Process
 impl ReauthPrompt
@@ -372,6 +386,7 @@ impl SandboxedProcess
 impl Scratch
 impl SharedMemory
 impl SingleInstance
+impl SystemGcm for AesGcmKey
 impl ThreadBoost
 impl TimeOffsets
 impl TlsError
@@ -390,6 +405,8 @@ impl std::error::Error for IpcError
 impl std::error::Error for TlsError
 impl std::fmt::Debug for SharedMemory
 impl std::fmt::Debug for Window
+impl super::Channel
+impl<'a> Peer<'a>
 impl<S: Read + Write> Read for TlsStream<S>
 impl<S: Read + Write> TlsStream<S>
 impl<S: Read + Write> Write for TlsStream<S>
@@ -400,7 +417,7 @@ impl<T> Receiver<T>
 impl<T> Sender<T>
 impl<T> Stored<T>
 ipc: use channel::{AsyncChannel, Channel, IpcError, Limits, Patience}
-ipc: use shm::{FrozenMemory, SharedAccess, SharedHandle, SharedMemory}
+ipc: use shm::{FrozenMemory, Peer, SharedAccess, SharedHandle, SharedMemory}
 ipc::channel: IpcError::Broken
 ipc::channel: IpcError::Closed
 ipc::channel: IpcError::Disconnected
@@ -423,6 +440,7 @@ ipc::shm: SharedAccess::ReadOnly
 ipc::shm: SharedAccess::ReadWrite
 ipc::shm: enum SharedAccess
 ipc::shm: struct FrozenMemory
+ipc::shm: struct Peer<'a>(pub(super) os::PeerProcess<'a>)
 ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
 links: fn open(path: &Path) -> io::Result<File>
@@ -523,6 +541,7 @@ media::writer: struct MediaWriter
 memory: const MAX_REGION: usize
 memory: const MAX_RESERVED: usize
 memory: fn wipe(buf: &mut [u8])
+memory: fn wipe_words<T: Copy + Default>(buf: &mut [T])
 memory: struct Region
 mod alloc
 mod crypto
@@ -745,6 +764,7 @@ tls: use windows::set_test_root
 unsafe impl GlobalAlloc for Counting
 unsafe impl GlobalAlloc for ThreadCounting
 unsafe impl Send for AesGcmKey
+unsafe impl Send for Hasher
 unsafe impl Send for Region
 unsafe impl Send for SharedMemory
 unsafe impl Sync for Region

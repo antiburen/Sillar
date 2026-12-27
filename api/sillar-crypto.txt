@@ -42,6 +42,9 @@ Error::Operation(&'static str)
 Error::Syntax(&'static str)
 Error::Type(&'static str)
 Format:: fn from_name(s: &str) -> Option<Format>
+GcmKey:: fn decrypt(&self, iv: &[u8; 12], aad: &[u8], data: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, Error>
+GcmKey:: fn encrypt(&self, iv: &[u8; 12], aad: &[u8], data: &[u8]) -> Result<(Vec<u8>, [u8; 16]), Error>
+GcmKey:: fn new(key: &[u8]) -> Result<GcmKey, Error>
 Hash:: fn digest(self, data: &[u8]) -> Result<Vec<u8>, Error>
 Hash:: fn name(self) -> &'static str
 Hash::Sha1
@@ -202,9 +205,19 @@ der: fn wrap(tag: u8, body: &[u8]) -> Vec<u8>
 der: struct Reader<'a>
 enum Error
 enum Hash
+fachada: fn aes_cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error>
+fachada: fn aes_cbc_encrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error>
+fachada: fn aes_cbc_raw(key: &[u8], iv: &[u8], data: &[u8], encrypt: bool) -> Result<Vec<u8>, Error>
 fachada: fn ec_generate(curve: Curve) -> Result<EcPrivate, Error>
 fachada: fn ec_public_from_private(curve: Curve, d: &[u8]) -> Result<EcPrivate, Error>
 fachada: fn ecdsa_sign(curve: Curve, key: &EcPrivate, digest: &[u8]) -> Result<Vec<u8>, Error>
+fachada: fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32]
+fachada: fn md5(parts: &[&[u8]]) -> Result<[u8; 16], Error>
+fachada: fn random(buf: &mut [u8]) -> Result<(), Error>
+fachada: fn random_u64() -> Result<u64, Error>
+fachada: fn rc4_pdf(key: &[u8], data: &[u8]) -> Result<Vec<u8>, Error>
+fachada: fn sha256(data: &[u8]) -> [u8; 32]
+fachada: struct GcmKey(Gcm)
 fachada: use sillar_sys::crypto::{Curve, EcPrivate}
 fn ct_eq(a: &[u8], b: &[u8]) -> bool
 fn wipe(buf: &mut [u8])
@@ -244,6 +257,7 @@ impl EcdhKey
 impl Error
 impl Format
 impl From<prim::HashKind> for Hash
+impl GcmKey
 impl Hash
 impl HashKind
 impl Hasher
@@ -354,6 +368,7 @@ mod prim::hkdf
 mod prim::sha1
 mod prim::sha2
 mod prim::sig
+mod seal
 mod x509
 mod x509::policy
 ops: Format::Jwk
@@ -439,6 +454,10 @@ prim::sig: enum PublicKey
 prim::sig: enum SigAlg
 prim::sig: fn verify(key: &PublicKey, alg: SigAlg, msg: &[u8], sig: &[u8]) -> bool
 rsa: const MAX_GENERATE_BITS: u32
+seal: const AVAILABLE: bool
+seal: fn protect(plain: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
+seal: fn unprotect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
+seal: use sillar_sys::crypto::CryptoError
 use alg::{Alg, Member, Normalized, Op, Ty, Value, dictionary}
 use hmac::{MAX_HMAC_BITS, MAX_PBKDF2_BYTES, MAX_PBKDF2_WORK, STOPPED, stoppable}
 use jwk::Jwk
