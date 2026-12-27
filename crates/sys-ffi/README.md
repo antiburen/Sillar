@@ -17,6 +17,9 @@ None (only `std`).
 - Linux (`linux`, x86-64 and AArch64): `mmap`, clocks, `getrandom`, priorities, `pidfd`, local time and file system
   queries, with `check`, `random_bytes` and `clock` as small helpers.
 
+- Linux (`linux_jail`): the call numbers, structures and constants that `sillar-sys-jail` uses, and what its tests need
+  to fork.
+
 ## Security invariants
 - Every `unsafe` block carries `// SAFETY:`.
 - No crate outside the list depends on it, and no crate of the list re-exports it.
@@ -26,4 +29,4 @@ None (only `std`).
 It has no tests of its own: `cargo test -p sillar-sys`, `-p sillar-sys-capture` and `-p sillar-sys-devices` run it.
 
 ## Key files
-`src/w32.rs`, `src/k32.rs`, `src/com.rs`, `src/library.rs`, `src/linux.rs`.
+`src/w32.rs`, `src/k32.rs`, `src/com.rs`, `src/library.rs`, `src/linux.rs`, `src/linux_jail.rs`.

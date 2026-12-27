@@ -100,6 +100,15 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         path: false,
     },
     CrateUnsafe {
+        dir: "crates/sys-jail",
+        motivo: "aislamiento de un proceso en Linux: seccomp, Landlock, capacidades y limites",
+        vetado: &[],
+        no_std: false,
+        // Sus llamadas se declaran en `sys-ffi`.
+        ffi: false,
+        path: false,
+    },
+    CrateUnsafe {
         dir: "crates/sys-gpu",
         motivo: "Direct3D 11 y DirectComposition",
         // Ni red, ni archivos, ni procesos, ni registro (en sus pruebas si: montan lo que el sandbox no debe alcanzar).

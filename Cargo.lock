@@ -788,6 +788,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-sys-jail"
+version = "0.1.0"
+dependencies = [
+ "sillar-sys-ffi",
+]
+
+[[package]]
 name = "sillar-temporal"
 version = "0.1.0"
 

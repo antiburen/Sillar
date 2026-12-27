@@ -1,0 +1,19 @@
+[package]
+name = "sillar-sys-jail"
+description = "El aislamiento de un proceso en Linux: seccomp, Landlock, capacidades y limites (uno de los crates con unsafe)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# En otros sistemas el crate va vacio.
+[target.'cfg(target_os = "linux")'.dependencies]
+sillar-sys-ffi.workspace = true
+
+# unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
+[lints.rust]
+unused_must_use = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

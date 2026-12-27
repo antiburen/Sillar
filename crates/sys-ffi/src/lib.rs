@@ -13,6 +13,8 @@ pub mod k32;
 mod library;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod linux_jail;
 #[cfg(windows)]
 pub mod w32;
 

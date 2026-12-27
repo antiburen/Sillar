@@ -273,6 +273,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | Crate | Depends on | Role |
 |---|---|---|
 | sys | - | operating system calls (one of the `unsafe` crates): Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
+| sys-jail | sys-ffi | Linux isolation of a process from the inside (one of the `unsafe` crates): `seccomp` filter, Landlock, capabilities, resource limits; not used yet |
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to the operating system: on Windows, Win32 types and `kernel32`, COM and system libraries; on Linux, the C library |
 | sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |
 | sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture |
@@ -400,8 +401,9 @@ own and the rest of the code is safe Rust by construction:
 | sys | operating system calls (FFI) | with sys-capture and sys-devices, the only crates that know the OS; a Linux port replaces their insides, not their API |
 | sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
 | sys-devices | speech, location, sensors, game pads and passkeys (FFI) | only the browser side links it: the engine, the renderer and the media, GPU and capture processes cannot reach it (`prohibido`) |
+| sys-jail | isolation of a process on Linux: `seccomp`, Landlock, capabilities, resource limits | apart from sys so that the confinement can be audited on its own; empty on other systems; no FFI of its own |
 | sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `sillar-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
-| sys-ffi | the raw FFI of the four above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
+| sys-ffi | the raw FFI of the five above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 

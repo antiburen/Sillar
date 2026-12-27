@@ -9,6 +9,8 @@
 # La FFI cruda (con unsafe): solo dependen de ella los crates de la lista de `comprobar`, que ademas lo exige.
 crate sillar-sys-ffi    0
 crate sillar-sys        1  sillar-sys-ffi
+# El aislamiento en Linux (con unsafe): lo que un proceso se quita a si mismo. Aun no lo usa nadie.
+crate sillar-sys-jail   1  sillar-sys-ffi
 crate sillar-arch       0
 crate sillar-strings    0
 crate sillar-files      0

@@ -46,6 +46,8 @@ Chromium is a reference for architecture and behavior, never a dependency.
      `#[doc(hidden)]`; `cargo x comprobar` checks all three.
    - `sillar-sys-capture`: camera and microphone capture (FFI), and nothing else.
    - `sillar-sys-devices`: speech synthesis, location, sensors, game pads and passkeys (FFI), and nothing else.
+   - `sillar-sys-jail`: what an isolated process on Linux takes away from itself (`seccomp`, Landlock, capabilities,
+     resource limits), and nothing else. Its raw declarations are in `sillar-sys-ffi`.
    - `sillar-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
      system, so it works the same on Windows and Linux.
    - `sillar-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
