@@ -5,9 +5,11 @@ Aead:: fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Result<[
 AeadAlg:: const NONCE_LEN: usize = 12
 AeadAlg:: const TAG_LEN: usize = 16
 AeadAlg:: const fn key_len(self) -> usize
+Aes:: fn camino(&self) -> camino::Camino
 Aes:: fn decrypt_blocks(&self, data: &mut [u8]) -> bool
 Aes:: fn encrypt_blocks(&self, data: &mut [u8]) -> bool
 Aes:: fn new(key: &[u8]) -> Option<Aes>
+AesGcm:: fn caminos(&self) -> (camino::Camino, camino::Camino)
 AesGcm:: fn new(key: &[u8]) -> Result<AesGcm, Error>
 AesGcm:: fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8], tag: &[u8; 16]) -> Result<bool, Error>
 AesGcm:: fn open_iv(&self, iv: &[u8], aad: &[u8], data: &mut [u8], tag: &[u8]) -> Result<bool, Error>
@@ -102,10 +104,12 @@ Reader:: fn read(&mut self) -> Option<(u8, &'a [u8])>
 Reader:: fn remaining(&self) -> &'a [u8]
 Reader:: fn small(&mut self) -> Option<u32>
 Reader:: fn uint(&mut self) -> Option<&'a [u8]>
+Sha1:: fn camino(&self) -> camino::Camino
 Sha1:: fn digest(data: &[u8]) -> [u8; 20]
 Sha1:: fn finish(mut self) -> [u8; 20]
 Sha1:: fn new() -> Sha1
 Sha1:: fn update(&mut self, mut data: &[u8])
+Sha256:: fn camino(&self) -> camino::Camino
 Sha256:: fn digest(data: &[u8]) -> [u8; 32]
 Sha256:: fn finish(mut self) -> [u8; 32]
 Sha256:: fn new() -> Sha256
@@ -238,7 +242,6 @@ impl Default for Sha1
 impl Default for Sha256
 impl Default for Sha512
 impl Drop for Aes
-impl Drop for AesGcm
 impl Drop for ChaCha20Poly1305
 impl Drop for DecapsKey
 impl Drop for Jwk
@@ -361,6 +364,7 @@ mod keccak
 mod mlkem
 mod prim
 mod prim::aes
+mod prim::camino
 mod prim::chacha
 mod prim::gcm
 mod prim::heredado
@@ -415,6 +419,12 @@ prim: use sha1::Sha1
 prim: use sha2::{HashKind, Hasher, Sha256, Sha512}
 prim: use sig::{EcCurve, PublicKey, SigAlg, verify}
 prim::aes: struct Aes
+prim::camino: use pruebas::{Camino, con_camino, en_cada_camino}
+prim::camino::pruebas: Camino::Cpu
+prim::camino::pruebas: Camino::Portatil
+prim::camino::pruebas: enum Camino
+prim::camino::pruebas: fn con_camino<R>(c: Camino, f: impl FnOnce() -> R) -> R
+prim::camino::pruebas: fn en_cada_camino(mut f: impl FnMut(Camino))
 prim::chacha: const MAX_INPUT: u64
 prim::chacha: fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64]
 prim::chacha: fn chacha20_xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [u8])

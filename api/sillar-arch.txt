@@ -1,6 +1,11 @@
 # Interfaz publica de sillar-arch (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+ghash: const POTENCIAS: usize
+ghash: type Tabla = [[u8; 16]; POTENCIAS]
 macro simd_fn!
+mod aes
+mod ghash
 mod prefetch
+mod sha
 mod simd
 prefetch: fn prefetch_read<T>(s: &[T], index: usize)
 simd: fn chunk<T, const N: usize>(s: &[T], at: usize) -> Option<&[T; N]>
