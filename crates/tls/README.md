@@ -20,8 +20,12 @@ which `sillar-net` uses in its tests; never in the binary).
   `CipherSuite`, `NamedGroup`, `ConnectionInfo`, and the limits (`MAX_MESSAGE`, `MAX_HANDSHAKE`, `MAX_CHAIN`, ...).
 
 ## Security invariants
-- `#![forbid(unsafe_code)]`. Only TLS 1.3 with full (EC)DHE (X25519, P-256, P-384): no 0-RTT, no resumption yet (tickets
+- `#![forbid(unsafe_code)]`. Only TLS 1.3 with full (EC)DHE or the post-quantum hybrid `X25519MLKEM768` (RFC 10024;
+  also X25519, P-256, P-384): no 0-RTT, no resumption yet (tickets
   are read and dropped), no PKCS #1 v1.5 signatures, no compression, no renegotiation.
+- `supported_groups` is `X25519MLKEM768, X25519, P-256, P-384`; `key_share` carries the hybrid (1216 bytes) and a separate
+  X25519 key (32 bytes). The server's hybrid share must be exactly 1120 bytes and its X25519 secret not all zero
+  (`illegal_parameter`). A tampered ML-KEM ciphertext gives a different secret and fails as `bad_record_mac`.
 - Certificate validation cannot be disabled: there is no verifier that accepts everything outside the tests.
 - What the server answers is checked against what was offered, read back from the ClientHello that was sent: version,
   session id echo, suite, group, signature scheme (tied to the key and its curve), ALPN and every extension (duplicates,
@@ -40,7 +44,7 @@ which `sillar-net` uses in its tests; never in the binary).
 
 ## How to test
 `cargo test -p sillar-tls`: the full RFC 8448 traces (sections 3, 5 and 7) byte for byte (each record the client writes is
-identical to the trace), parsers, deterministic mutations, and a test server on 127.0.0.1 only (`src/server.rs`, test
+identical to the trace; these use the groups of the RFC, without the hybrid), the hybrid group, parsers, deterministic mutations, and a test server on 127.0.0.1 only (`src/server.rs`, test
 build only) that misbehaves on purpose.
 
 ## Key files

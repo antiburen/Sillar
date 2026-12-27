@@ -17,6 +17,7 @@ pub use crate::schedule::CipherSuite;
 use crate::schedule::{self, HandshakeSecrets, Transcript};
 use crate::verify::{CertVerifier, VerifiedChain, check_leaf};
 use sillar_crypto::der::{self, tlv, wrap};
+use sillar_crypto::mlkem;
 use sillar_crypto::prim::{EcCurve, EcdhKey, PublicKey, Sha256, X25519Key};
 use sillar_crypto::x509::Certificate;
 use sillar_sys::crypto::keys::{self as sys, Curve, EcPrivate};
@@ -306,6 +307,12 @@ pub struct Faults {
     /// Tras recibir el primer registro de datos, el principio de un NewSessionTicket (que seguiria
     /// en otro registro) y el cierre del socket sin `close_notify`.
     pub split_ticket_then_close: bool,
+    /// No es un fallo: los grupos que sabe este servidor, en lugar de los tres (hibrido, X25519, P-256).
+    pub groups: Option<&'static [u16]>,
+    /// Cambia el `key_exchange` del ServerHello antes de enviarlo.
+    pub mangle_share: Option<fn(&mut Vec<u8>)>,
+    /// Grupo que anuncia el `key_share` del ServerHello (las claves son las del negociado).
+    pub share_group: Option<u16>,
 }
 
 pub struct Setup {
@@ -405,8 +412,8 @@ impl Write for Stream {
 /// Secretos de aplicacion (cliente y servidor), con su hash y su cifrado.
 type Keys = (schedule::Secret, schedule::Secret, sillar_crypto::prim::HashKind, sillar_crypto::prim::AeadAlg);
 
-/// Grupos con los que sabe acordar claves: X25519 y P-256.
-const GROUPS: [u16; 2] = [0x1d, 0x17];
+/// Grupos con los que sabe acordar claves: el hibrido X25519MLKEM768, X25519 y P-256.
+const GROUPS: [u16; 3] = [0x11ec, 0x1d, 0x17];
 
 struct Conn {
     s: TcpStream,
@@ -498,6 +505,16 @@ impl Conn {
         self.send(&out)
     }
 
+    /// Rechaza el `key_share` del cliente con `illegal_parameter`.
+    fn refuse(&mut self, why: &str) -> String {
+        let mut out = Vec::new();
+        record::plaintext(record::ALERT, 3, &[2, 47], &mut out);
+        match self.send(&out) {
+            Ok(()) => why.into(),
+            Err(e) => format!("{why}: {e}"),
+        }
+    }
+
     /// ServerHello de TLS 1.2 (sin `supported_versions`), con o sin marca de rebaja.
     fn send_tls12_hello(&mut self, offer: &Offer, downgrade: bool) -> Result<(), String> {
         let mut random = [7u8; 32];
@@ -534,7 +551,8 @@ impl Conn {
             return Ok(None);
         }
         // Sin ninguna clave de un grupo que entienda (las pone cada cliente a su gusto), pide otra.
-        let retry = f.retry_group.or_else(|| offer.shares.iter().all(|s| !GROUPS.contains(&s.0)).then_some(GROUPS[1]));
+        let groups = f.groups.unwrap_or(&GROUPS);
+        let retry = f.retry_group.or_else(|| offer.shares.iter().all(|s| !groups.contains(&s.0)).then_some(0x17));
         if let Some(g) = retry {
             for round in 0..1 + usize::from(f.second_retry) {
                 let mut b = vec![3, 3];
@@ -573,11 +591,23 @@ impl Conn {
             }
         }
         transcript.add(&ch);
-        let (group, peer) = offer.shares.iter().find(|s| GROUPS.contains(&s.0)).cloned().ok_or_else(|| {
+        let (group, peer) = offer.shares.iter().find(|s| groups.contains(&s.0)).cloned().ok_or_else(|| {
             let offered: Vec<u16> = offer.shares.iter().map(|s| s.0).collect();
             format!("no known key share: shares {offered:x?}, groups {:x?}, versions {:x?}", offer.groups, offer.versions)
         })?;
-        let (public, shared) = match group {
+        let (mut public, shared) = match group {
+            0x11ec => {
+                // RFC 10024: clave de encapsulado y X25519; contesta cifrado y X25519, y el secreto es el
+                // de ML-KEM seguido del de X25519.
+                if peer.len() != mlkem::EK_LEN + 32 {
+                    return Err(self.refuse("hybrid key share length"));
+                }
+                let (ek, x) = peer.split_at(mlkem::EK_LEN);
+                let Ok((ct, kem)) = mlkem::encapsulate(ek) else { return Err(self.refuse("ML-KEM encapsulation key")) };
+                let k = X25519Key::generate().unwrap();
+                let Some(s) = k.agree(x.try_into().map_err(e)?) else { return Err(self.refuse("x25519")) };
+                ([&ct[..], &k.public()].concat(), [&kem.as_bytes()[..], &s].concat())
+            }
             0x1d => {
                 let k = X25519Key::generate().unwrap();
                 (k.public().to_vec(), k.agree(&peer[..].try_into().map_err(e)?).ok_or("x25519")?.to_vec())
@@ -588,6 +618,9 @@ impl Conn {
             }
             g => return Err(format!("group {g}")),
         };
+        if let Some(mangle) = f.mangle_share {
+            mangle(&mut public);
+        }
         let mut b = vec![3, 3];
         b.extend_from_slice(&[9u8; 32]);
         let mut session_id = offer.session_id.clone();
@@ -602,7 +635,7 @@ impl Conn {
             put_vec(x, 2, |v| put_u16(v, hello::TLS13));
             put_u16(x, EXT_KEY_SHARE);
             put_vec(x, 2, |v| {
-                put_u16(v, group);
+                put_u16(v, f.share_group.unwrap_or(group));
                 put_vec(v, 2, |k| k.extend_from_slice(&public));
             });
         });

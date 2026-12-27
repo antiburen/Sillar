@@ -18,6 +18,10 @@ List, for certificate wildcards in `x509::policy`).
   `wrap_key`, `unwrap_key`: the `SubtleCrypto` methods on already-normalized algorithms.
 - `Key` (`serialize`/`deserialize` for structured cloning), `KeyAlgorithm`, `Usages`, `Format`, `KeyData`, `Jwk`.
 - `der`, `jwk`: DER and JWK readers and writers.
+- `keccak` (FIPS 202): `sha3_256`, `sha3_512`, `shake256` over several pieces, and `Keccak` / `Xof` to absorb and squeeze
+  incrementally (SHA3-256/512, SHAKE128/256).
+- `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_seed` with `d || z`, `from_bytes`,
+  `decapsulate`), `SharedSecret`. Used by the `X25519MLKEM768` group of `sillar-tls`; not exposed to WebCrypto.
 - `prim`: `HashKind`/`Hasher`/`Sha256`/`Sha512` (cloneable), `Hmac`, `hkdf_extract`, `hkdf_expand`, `hkdf_expand_label`,
   `derive_secret`, `Aes` (block cipher), `Aead` (`AeadAlg`: AES-128/256-GCM, ChaCha20-Poly1305; in place, tag apart), `X25519Key`, `EcdhKey`
   (P-256, P-384), `PublicKey::from_spki`, `verify` (`SigAlg`: ECDSA with DER signatures, RSA PKCS #1 v1.5 and PSS), `random`.
@@ -36,6 +40,9 @@ List, for certificate wildcards in `x509::policy`).
   below 2^32, P-256/P-384 points checked to be on the curve, no SHA-1 signatures.
 - DER, JWK, JSON and serialized bytes are hostile: no panics, no unbounded recursion (JSON capped at 16 levels), bounded
   sizes (`der::MAX_DER`, `jwk::MAX_JSON`).
+- ML-KEM: no branches, indices, `/` or `%` on secrets (reduction and compression are multiply-and-shift), implicit
+  rejection with a mask; the input checks of FIPS 203 7.2 and 7.3; a malformed length is an error, a tampered ciphertext is
+  not. Seeds, keys, polynomials and Keccak states are wiped when dropped (compiler copies on the stack are out of reach).
 - Tag and MAC comparisons are constant-time. Key material is overwritten when dropped (`Key`, `Jwk`,
   `KeyData`, intermediates) and is not shown in `Debug`.
 - `Key::serialize` carries the material even if the key is not extractable (like Chrome, for `postMessage` and IndexedDB); on
@@ -43,13 +50,13 @@ List, for certificate wildcards in `x509::policy`).
 
 ## How to test
 `cargo test -p sillar-crypto` (RFC 8032, 5869, 6234/FIPS 180-4, 4231, 8439, 7748, the GCM specification, the first RFC 8448
-key schedule secrets, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
+key schedule secrets, the NIST examples of SHA-3 and SHAKE, the ML-KEM-768 key of RFC 9935, comparison with CNG, certificates built in the test, hostile DER and JSON, serialization);
 `cargo test -p sillar-sys crypto::keys` (primitive vectors). External suites: `cargo x suites` (`crypto-vectores`: Wycheproof
-through WebCrypto, and the `tls-*` families through `prim`) and the `WebCryptoAPI` WPT in `crates/engine/tests/wpt.rs`.
+through WebCrypto, and the `tls-*` families through `prim` and `mlkem`) and the `WebCryptoAPI` WPT in `crates/engine/tests/wpt.rs`.
 
 ## Key files
 `src/ops.rs` (common steps), `src/alg.rs` (registry), `src/aes.rs`, `src/hmac.rs`, `src/ec.rs`, `src/rsa.rs`, `src/okp.rs`,
-`src/ed25519.rs` (Ed25519 and X25519), `src/ecpoint.rs` (compressed points), `src/der.rs`, `src/pkix.rs`, `src/jwk.rs`, `src/store.rs`,
+`src/ed25519.rs` (Ed25519 and X25519), `src/keccak.rs`, `src/mlkem.rs`, `src/ecpoint.rs` (compressed points), `src/der.rs`, `src/pkix.rs`, `src/jwk.rs`, `src/store.rs`,
 `src/prim/` (`sha2.rs`, `hkdf.rs`, `chacha.rs`, `gcm.rs`, `sig.rs`), `src/x509/` (`mod.rs`, `policy.rs`).
 Own public-key verification, compiled only in tests until it replaces CNG: `src/num.rs` (bignums), `src/curvas.rs`
 (NIST curves, ECDSA), `src/rsa_nucleo.rs` (RSA), compared with CNG in `src/propio_tests.rs`.

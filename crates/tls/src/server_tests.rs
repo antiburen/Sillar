@@ -377,3 +377,109 @@ fn local_cierre_sin_close_notify() {
     assert_eq!(r.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
     assert!(!unclean);
 }
+
+#[test]
+fn local_hibrido_con_cada_suite() {
+    let e = env();
+    for suite in [CipherSuite::AES_128_GCM_SHA256, CipherSuite::AES_256_GCM_SHA384, CipherSuite::CHACHA20_POLY1305_SHA256] {
+        let mut st = e.setup(Faults::default());
+        st.suite = suite;
+        let info = round_trip(e.config(), st, b"hibrido");
+        assert_eq!(info.group, NamedGroup::X25519MLKEM768);
+        assert_eq!(info.group.name(), "X25519MLKEM768");
+    }
+}
+
+#[test]
+fn local_hibrido_contra_un_servidor_sin_el_y_tras_un_retry() {
+    let e = env();
+    // Sin el hibrido: X25519, con la clave que ya iba.
+    let info = round_trip(e.config(), e.setup(Faults { groups: Some(&[0x1d, 0x17]), ..Faults::default() }), b"x");
+    assert_eq!(info.group, NamedGroup::X25519);
+    // El hibrido no va delante: el servidor lo pide con un HelloRetryRequest.
+    let mut cfg = e.config();
+    cfg.groups = vec![NamedGroup::X25519, NamedGroup::X25519MLKEM768];
+    let info = round_trip(cfg, e.setup(Faults { retry_group: Some(0x11ec), ..Faults::default() }), b"y");
+    assert_eq!(info.group, NamedGroup::X25519MLKEM768);
+    // El servidor solo sabe P-256: HelloRetryRequest desde la oferta por defecto.
+    let info = round_trip(e.config(), e.setup(Faults { groups: Some(&[0x17]), ..Faults::default() }), b"z");
+    assert_eq!(info.group, NamedGroup::SECP256R1);
+}
+
+#[test]
+fn local_hibrido_con_respuesta_mal_formada() {
+    let e = env();
+    let mangles: [fn(&mut Vec<u8>); 7] = [
+        |k| k.truncate(1119),
+        |k| k.push(0),
+        |k| k.truncate(1088),
+        |k| *k = k.split_off(1088),
+        |k| k.clear(),
+        // X25519 todo ceros.
+        |k| k[1088..].fill(0),
+        |k| k.resize(4096, 0),
+    ];
+    for (i, m) in mangles.into_iter().enumerate() {
+        let err = failing(e.config(), e.setup(Faults { mangle_share: Some(m), ..Faults::default() }));
+        assert_eq!(err.alert_to_send(), Some(Alert::ILLEGAL_PARAMETER), "caso {i}: {err:?}");
+    }
+    // Cifrado o X25519 cambiados sin salirse del formato: otro secreto, y lo delata el primer registro.
+    let mangles: [fn(&mut Vec<u8>); 3] = [|k| k[0] ^= 1, |k| k[1087] ^= 0x80, |k| k[1088] ^= 4];
+    for (i, m) in mangles.into_iter().enumerate() {
+        let err = failing(e.config(), e.setup(Faults { mangle_share: Some(m), ..Faults::default() }));
+        assert_eq!(err.alert_to_send(), Some(Alert::BAD_RECORD_MAC), "caso {i}: {err:?}");
+    }
+    // El hibrido sin haberlo ofrecido.
+    let mut cfg = e.config();
+    cfg.groups = vec![NamedGroup::X25519, NamedGroup::SECP256R1];
+    let err = failing(cfg, e.setup(Faults { share_group: Some(0x11ec), ..Faults::default() }));
+    assert_eq!(err.alert_to_send(), Some(Alert::ILLEGAL_PARAMETER), "{err:?}");
+    // Un HelloRetryRequest que pide el hibrido cuya clave ya iba.
+    let err = failing(e.config(), e.setup(Faults { retry_group: Some(0x11ec), ..Faults::default() }));
+    assert_eq!(err.alert_to_send(), Some(Alert::ILLEGAL_PARAMETER), "{err:?}");
+}
+
+/// El servidor de prueba hace las comprobaciones de RFC 10024 sobre lo que manda el cliente.
+#[test]
+fn local_el_servidor_rechaza_un_key_share_hibrido_malo() {
+    use std::io::Read as _;
+    let e = env();
+    let mut good = Client::new(Arc::new(e.config()), "prueba.test").unwrap();
+    let hello = good.take_output()[5..].to_vec();
+    let offer = crate::hello::Offer::parse(&hello).unwrap();
+    let share = offer.shares[0].1.clone();
+    let at = hello.windows(share.len()).position(|w| w == share).unwrap();
+    // Coeficiente fuera de rango en la clave de encapsulado, X25519 todo ceros y un `key_share` con un
+    // byte de menos o de mas.
+    let mut bads = Vec::new();
+    for (from, len, value) in [(0, 3, 0xff), (1184, 32, 0)] {
+        let mut bad = hello.clone();
+        bad[at + from..at + from + len].fill(value);
+        bads.push(bad);
+    }
+    for n in [1215, 1217] {
+        let mut key = share.clone();
+        key.resize(n, 1);
+        bads.push(crate::hello::client_hello(&crate::hello::HelloParams {
+            random: offer.random,
+            session_id: &offer.session_id,
+            server_name: Some("prueba.test"),
+            alpn: &[],
+            suites: &[0x1301],
+            groups: &offer.groups,
+            shares: &[(0x11ec, key)],
+            cookie: None,
+        }));
+    }
+    for bad in bads {
+        let (addr, h) = spawn(e.setup(Faults::default()));
+        let mut s = connect(addr);
+        let mut rec = Vec::new();
+        crate::record::plaintext(crate::record::HANDSHAKE, 1, &bad, &mut rec);
+        s.write_all(&rec).unwrap();
+        let mut alert = [0u8; 7];
+        s.read_exact(&mut alert).unwrap();
+        assert_eq!(alert, [21, 3, 3, 0, 2, 2, 47]);
+        assert!(h.join().unwrap().is_err());
+    }
+}

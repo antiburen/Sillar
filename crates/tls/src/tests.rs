@@ -24,6 +24,8 @@ impl CertVerifier for Exact {
     }
 }
 
+const RFC8448_GROUPS: [NamedGroup; 3] = [NamedGroup::X25519, NamedGroup::SECP256R1, NamedGroup::SECP384R1];
+
 /// Primer certificado de un mensaje Certificate de la traza.
 fn leaf_of(cert_msg: &str) -> Vec<u8> {
     let m = hex(cert_msg);
@@ -34,6 +36,8 @@ fn leaf_of(cert_msg: &str) -> Vec<u8> {
 
 fn trace_client(hellos: &[&str], x25519: &str, ec: Option<&str>, cert_msg: &str, compat: bool) -> Client {
     let mut cfg = ClientConfig::new(Arc::new(Exact(leaf_of(cert_msg))));
+    // Los de las trazas, sin el hibrido (posterior al RFC).
+    cfg.groups = RFC8448_GROUPS.to_vec();
     cfg.compat_mode = compat;
     let hooks = TestHooks {
         hellos: hellos.iter().map(|h| hex(h)).collect(),
@@ -144,6 +148,7 @@ fn rfc8448_el_cambio_de_un_byte_se_rechaza() {
 #[test]
 fn rfc8448_otro_certificado_no_vale() {
     let mut cfg = ClientConfig::new(Arc::new(Exact(vec![1, 2, 3])));
+    cfg.groups = RFC8448_GROUPS.to_vec();
     cfg.compat_mode = false;
     let hooks = TestHooks {
         hellos: [hex(S3_CLIENT_HELLOS[0])].into_iter().collect(),
@@ -328,6 +333,26 @@ fn cookie_larga_troceada_y_limite() {
     let (mut c, offer) = fresh_client();
     let e = c.receive(&hrr_with_cookie(&offer, crate::MAX_COOKIE + 1)).unwrap_err();
     assert_eq!(protocol_alert(&e), Some(Alert::ILLEGAL_PARAMETER));
+}
+
+/// Lo que se anuncia por defecto: el hibrido primero, con su clave y la de X25519 (distintas).
+#[test]
+fn oferta_por_defecto_con_el_hibrido() {
+    let (_, offer) = fresh_client();
+    assert_eq!(offer.groups, [0x11ec, 0x001d, 0x0017, 0x0018]);
+    let sizes: Vec<(u16, usize)> = offer.shares.iter().map(|(g, k)| (*g, k.len())).collect();
+    assert_eq!(sizes, [(0x11ec, 1216), (0x001d, 32)]);
+    assert_ne!(offer.shares[0].1[1184..], offer.shares[1].1[..]);
+    // Sin X25519 en la lista, solo la del hibrido; sin el hibrido delante, solo la del primero.
+    for (groups, want) in
+        [(vec![NamedGroup::X25519MLKEM768, NamedGroup::SECP256R1], vec![0x11ec]), (vec![NamedGroup::X25519, NamedGroup::X25519MLKEM768], vec![0x001d])]
+    {
+        let mut cfg = ClientConfig::new(Arc::new(Exact(vec![1])));
+        cfg.groups = groups;
+        let out = Client::new(Arc::new(cfg), "prueba.test").unwrap().take_output();
+        let offer = crate::hello::Offer::parse(&out[5..]).unwrap();
+        assert_eq!(offer.shares.iter().map(|s| s.0).collect::<Vec<_>>(), want);
+    }
 }
 
 /// Cuerpo de una funcion del codigo fuente (de la firma a la llave que la cierra).

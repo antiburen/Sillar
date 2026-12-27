@@ -6,8 +6,8 @@ revision de seguridad).
 
 ## Hecho (fase 2)
 - Capa de registros (limites de RFC 8446, relleno, numeros de secuencia sin vuelta), programa de claves, transcript con
-  HelloRetryRequest, ClientHello propio (SNI salvo IP literal, solo TLS 1.3, X25519/P-256/P-384, firmas en el orden de
-  Chrome, ALPN, `psk_dhe_ke`, modo de compatibilidad) y lectura estricta de todo lo que contesta el servidor.
+  HelloRetryRequest, ClientHello propio (SNI salvo IP literal, solo TLS 1.3, X25519MLKEM768/X25519/P-256/P-384, firmas en el
+  orden de Chrome, ALPN, `psk_dhe_ke`, modo de compatibilidad) y lectura estricta de todo lo que contesta el servidor.
 - Suites TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384 y TLS_CHACHA20_POLY1305_SHA256; CertificateVerify ECDSA P-256/P-384 y
   RSA-PSS; peticion de certificado contestada con un Certificate vacio; KeyUpdate en los dos sentidos; tickets leidos y
   descartados; `close_notify`.
@@ -15,6 +15,17 @@ revision de seguridad).
   a proposito (firma o Finished malos, extensiones no ofrecidas, ALPN ajeno, dos HelloRetryRequest, TLS 1.2 con y sin marca de
   rebaja, registros enormes, CCS tardio, rafagas de tickets, certificados de otro nombre, caducados o de otra CA, lecturas con
   plazos que vencen a mitad de registro); mutaciones deterministas de los analizadores.
+
+## Grupo hibrido poscuantico
+- `X25519MLKEM768` (0x11EC, RFC 10024) sobre `sillar_crypto::mlkem`. Es requisito para encender algun dia el TLS propio.
+- Se envia: `supported_groups` = 0x11EC, 0x001D, 0x0017, 0x0018; `key_share` = 0x11EC (1216 bytes: clave de encapsulado de
+  1184 y X25519 de 32) y 0x001D (32 bytes, otra clave X25519). El ClientHello pasa de unos 250 a unos 1470 bytes y ya no
+  cabe en un segmento TCP. No imita a Chrome.
+- Respuesta: cifrado ML-KEM (1088) y X25519 (32); secreto, el de ML-KEM seguido del de X25519 (64 bytes).
+- Sin medir: la tabla de 100 dominios de abajo es anterior (sin hibrido). Antes de encenderlo hay que repetirla: un
+  ClientHello de dos segmentos lo llevan mal algunos servidores y cajas intermedias.
+- Solo ML-KEM-768: no estan SecP256r1MLKEM768 ni SecP384r1MLKEM1024, ni firmas poscuanticas (los certificados siguen
+  siendo ECDSA o RSA).
 
 ## No soportado
 - 0-RTT y reanudacion (los tickets se descartan), certificado de cliente, TLS 1.2 (lo hace Schannel), firmas PKCS #1 v1.5 en

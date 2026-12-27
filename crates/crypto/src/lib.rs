@@ -5,7 +5,8 @@
 //! WebCrypto usa las primitivas de CNG (`sillar_sys::crypto`) con composicion de modos propia (CTR y
 //! AES-KW sobre AES, HKDF sobre HMAC, etiquetas cortas de GCM), Ed25519 y X25519 propios. `prim` y
 //! `x509` son la base de TLS: primitivas propias o, mientras no lo sean, de CNG detras de una interfaz
-//! que no depende del sistema, y certificados X.509 con las comprobaciones de la hoja de Chrome. Los
+//! que no depende del sistema, y certificados X.509 con las comprobaciones de la hoja de Chrome.
+//! `keccak` (SHA-3 y SHAKE) y `mlkem` (ML-KEM-768) son propios y sirven al TLS poscuantico. Los
 //! formatos llegan de la pagina o del servidor: se leen sin panicos, sin recursion sin limite y con
 //! tamanos acotados. El material secreto se sobrescribe al soltarse.
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -23,7 +24,9 @@ mod ecpoint;
 mod ed25519;
 mod hmac;
 pub mod jwk;
+pub mod keccak;
 mod key;
+pub mod mlkem;
 #[cfg(test)]
 mod num;
 mod okp;

@@ -86,6 +86,15 @@ RFC 8017.
 Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), todo lo que toca claves privadas, y borrar los temporales de
 `num` antes de usarlo con secretos. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
 
+## SHA-3 y ML-KEM-768 (para TLS)
+`keccak` (FIPS 202: SHA3-256/512, SHAKE128/256) y `mlkem` (FIPS 203, solo ML-KEM-768), propios, en Rust seguro. No se
+ofrecen a las paginas por WebCrypto. Pruebas: ejemplos de NIST de SHA-3 y SHAKE, la clave de RFC 9935 desde su semilla, ida y
+vuelta, rechazo implicito y cada comprobacion de entrada; Wycheproof (`tls-mlkem768`): 575 casos, todos conformes.
+Sin ramas ni divisiones sobre secretos, mirado en el ensamblador de x86-64 en release (no es una prueba automatica: otra
+version del compilador podria introducirlas). Medida (release, un hilo, maquina de desarrollo con otras compilaciones en
+marcha): generar 31 us, encapsular 34 us, desencapsular 42 us (X25519: 69 us por operacion); SHA3-256 unos 350 MB/s.
+No hay: ML-KEM-512 y 1024, ML-DSA, comprobacion por pares de una clave importada.
+
 ## No soportado
 - `generateKey` de RSA con exponente distinto de 65537 (CNG no genera otros) y modulos que no son multiplo de 64 bits entre
   512 y 8192: `OperationError`. Importar claves con otros exponentes, y de hasta 16384 bits, si funciona.

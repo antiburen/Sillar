@@ -278,6 +278,7 @@ fn wycheproof() {
     });
 
     prim_families(&dir, &mut out);
+    mlkem_family(&dir, &mut out);
 
     let mut total_fail = 0;
     for (family, t) in &out {
@@ -403,5 +404,43 @@ fn prim_families<'a>(dir: &Path, out: &mut BTreeMap<&'a str, Tally>) {
         let Ok(public) = <[u8; 32]>::try_from(t.hex("public")) else { return Some(false) };
         let shared = prim::X25519Key::from_secret(private).agree(&public);
         Some(shared.is_some_and(|s| s.to_vec() == t.hex("shared")))
+    });
+}
+
+/// ML-KEM-768 por `sillar_crypto::mlkem` (lo que usa TLS). Un caso `invalid` tiene que dar error: no
+/// basta con que salga otro resultado.
+fn mlkem_family(dir: &Path, out: &mut BTreeMap<&str, Tally>) {
+    use sillar_crypto::mlkem::{self, DecapsKey};
+    let tally = out.entry("tls-mlkem768").or_default();
+    // Aceptado: en un caso `valid`, si ademas sale lo esperado.
+    let verdict = |t: &J, got: Option<bool>| got.is_some_and(|same| t.s("result") != "valid" || same);
+    let seeded = |t: &J| Some(DecapsKey::from_seed(&t.hex("seed").try_into().ok()?));
+
+    run_family(dir, &["mlkem_768_test.json"], tally, &mut |_, t| {
+        let got = (|| {
+            let (dk, ek) = seeded(t)?;
+            let k = dk.decapsulate(&t.hex("c")).ok()?;
+            Some(ek[..] == t.hex("ek") && k.as_bytes()[..] == t.hex("K"))
+        })();
+        Some(verdict(t, got))
+    });
+    run_family(dir, &["mlkem_768_keygen_seed_test.json"], tally, &mut |_, t| {
+        let got = seeded(t).map(|(dk, ek)| ek[..] == t.hex("ek") && dk.as_bytes()[..] == t.hex("dk"));
+        Some(verdict(t, got))
+    });
+    run_family(dir, &["mlkem_768_encaps_test.json"], tally, &mut |_, t| {
+        let got = (|| {
+            let m: [u8; 32] = t.hex("m").try_into().ok()?;
+            let (c, k) = mlkem::encapsulate_with(&t.hex("ek"), &m).ok()?;
+            Some(c[..] == t.hex("c") && k.as_bytes()[..] == t.hex("K"))
+        })();
+        Some(verdict(t, got))
+    });
+    run_family(dir, &["mlkem_768_semi_expanded_decaps_test.json"], tally, &mut |_, t| {
+        let got = (|| {
+            let k = DecapsKey::from_bytes(&t.hex("dk")).ok()?.decapsulate(&t.hex("c")).ok()?;
+            Some(k.as_bytes()[..] == t.hex("K"))
+        })();
+        Some(verdict(t, got))
     });
 }

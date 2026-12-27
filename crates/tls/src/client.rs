@@ -20,6 +20,7 @@ use crate::hello::{self, EXT_ALPN, EXT_COOKIE, EXT_KEY_SHARE, EXT_SUPPORTED_VERS
 use crate::record::{self, Deframer, MAX_PLAINTEXT, Protection, RawRecord};
 use crate::schedule::{self, CipherSuite, HandshakeSecrets, Secret, Transcript};
 use crate::verify::{CertVerifier, VerifiedChain};
+use sillar_crypto::mlkem;
 use sillar_crypto::prim::{self, AeadAlg, EcCurve, EcdhKey, HashKind, PublicKey, SigAlg, X25519Key};
 use sillar_crypto::x509::Certificate;
 
@@ -55,7 +56,8 @@ pub struct ClientConfig {
     pub verifier: Arc<dyn CertVerifier>,
     /// Suites en orden de preferencia (las tres de TLS 1.3 por defecto).
     pub cipher_suites: Vec<CipherSuite>,
-    /// Grupos en orden de preferencia; se envia `key_share` del primero.
+    /// Grupos en orden de preferencia; se envia `key_share` del primero y, si el primero es
+    /// X25519MLKEM768 y la lista tiene X25519, tambien de este.
     pub groups: Vec<NamedGroup>,
     /// Modo de compatibilidad con cajas intermedias (RFC 8446, D.4): `legacy_session_id` de 32
     /// bytes y un CCS antes del segundo vuelo, como Chrome.
@@ -70,7 +72,7 @@ impl ClientConfig {
             alpn: Vec::new(),
             verifier,
             cipher_suites: vec![CipherSuite::AES_128_GCM_SHA256, CipherSuite::AES_256_GCM_SHA384, CipherSuite::CHACHA20_POLY1305_SHA256],
-            groups: vec![NamedGroup::X25519, NamedGroup::SECP256R1, NamedGroup::SECP384R1],
+            groups: vec![NamedGroup::X25519MLKEM768, NamedGroup::X25519, NamedGroup::SECP256R1, NamedGroup::SECP384R1],
             compat_mode: true,
             now: None,
         }
@@ -91,10 +93,29 @@ pub struct ConnectionInfo {
     pub verified: VerifiedChain,
 }
 
+/// Claves efimeras del hibrido X25519MLKEM768.
+struct Hybrid {
+    mlkem: mlkem::DecapsKey,
+    x25519: X25519Key,
+    /// Lo que va en `key_share`: clave de encapsulado y publica X25519 (RFC 10024, 4.1).
+    public: Vec<u8>,
+}
+
+impl Hybrid {
+    fn generate() -> Result<Hybrid, Error> {
+        let (mlkem, ek) = mlkem::generate().map_err(|_| Error::Crypto)?;
+        // Una clave X25519 propia: no se comparte con la del `key_share` de X25519 suelto.
+        let x25519 = X25519Key::generate().map_err(|_| Error::Crypto)?;
+        let public = [&ek[..], &x25519.public()].concat();
+        Ok(Hybrid { mlkem, x25519, public })
+    }
+}
+
 /// Clave efimera propia de un `key_share`.
 enum Share {
     X25519(X25519Key),
     Ec(EcdhKey),
+    Hybrid(Hybrid),
 }
 
 impl Share {
@@ -102,6 +123,7 @@ impl Share {
         match self {
             Share::X25519(k) => k.public().to_vec(),
             Share::Ec(k) => k.public(),
+            Share::Hybrid(k) => k.public.clone(),
         }
     }
 
@@ -115,6 +137,21 @@ impl Share {
                 Some(Secret(v))
             }
             Share::Ec(k) => k.agree(peer).map(Secret),
+            Share::Hybrid(k) => {
+                // Primero la parte ML-KEM y despues X25519, en la respuesta y en el secreto (RFC 10024,
+                // 4.2 y 4.3). Un cifrado alterado no da error aqui: sale otro secreto y falla el
+                // primer registro protegido.
+                let (ct, x) = peer.split_at_checked(mlkem::CT_LEN)?;
+                let x: &[u8; 32] = x.try_into().ok()?;
+                let kem = k.mlkem.decapsulate(ct).ok()?;
+                let mut s = k.x25519.agree(x)?;
+                // Con la capacidad justa, para no realojar dejando copias.
+                let mut v = Vec::with_capacity(mlkem::SS_LEN + s.len());
+                v.extend_from_slice(kem.as_bytes());
+                v.extend_from_slice(&s);
+                sillar_crypto::wipe(&mut s);
+                Some(Secret(v))
+            }
         }
     }
 }
@@ -265,6 +302,12 @@ impl Client {
         let first = *c.config.groups.first().ok_or(Error::proto(Alert::INTERNAL_ERROR, "no groups configured"))?;
         let share = c.new_share(first)?;
         c.shares.push((first.0, share));
+        // Con el hibrido delante va tambien X25519: un servidor sin el hibrido contesta sin pedir otra
+        // vuelta (HelloRetryRequest).
+        if first == NamedGroup::X25519MLKEM768 && c.config.groups.contains(&NamedGroup::X25519) {
+            let share = c.new_share(NamedGroup::X25519)?;
+            c.shares.push((NamedGroup::X25519.0, share));
+        }
         let random = random32()?;
         let session_id = if c.config.compat_mode { random32()?.to_vec() } else { Vec::new() };
         c.send_hello(random, &session_id, None, 1)?;
@@ -293,6 +336,7 @@ impl Client {
             }
         }
         match g {
+            NamedGroup::X25519MLKEM768 => Hybrid::generate().map(Share::Hybrid),
             NamedGroup::X25519 => X25519Key::generate().map(Share::X25519).map_err(|_| Error::Crypto),
             NamedGroup::SECP256R1 => EcdhKey::generate(EcCurve::P256).map(Share::Ec).map_err(|_| Error::Crypto),
             NamedGroup::SECP384R1 => EcdhKey::generate(EcCurve::P384).map(Share::Ec).map_err(|_| Error::Crypto),
@@ -930,5 +974,44 @@ impl Client {
             }
             None => record::plaintext(record::ALERT, 3, &[1, 0], &mut self.out),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RFC 10024, 4: orden y longitudes del `key_share` del cliente, de la respuesta y del secreto,
+    /// con el lado del servidor hecho aqui pieza a pieza.
+    #[test]
+    fn hibrido_primero_ml_kem_y_despues_x25519() {
+        let share = Share::Hybrid(Hybrid::generate().unwrap());
+        let public = share.public();
+        assert_eq!(public.len(), 1184 + 32);
+        let (ek, client_x) = public.split_at(1184);
+        let (ct, kem) = mlkem::encapsulate_with(ek, &[7; 32]).unwrap();
+        let server = X25519Key::from_secret([9; 32]);
+        let x = server.agree(client_x.try_into().unwrap()).unwrap();
+        let reply = [&ct[..], &server.public()].concat();
+        assert_eq!(reply.len(), 1088 + 32);
+        let secret = share.agree(&reply).unwrap();
+        assert_eq!(secret.0, [&kem.as_bytes()[..], &x].concat());
+        // Longitudes que no son la del grupo (RFC 10024, 4.2), incluidas cada parte sola.
+        for n in [0, 31, 32, 33, 1088, 1119, 1121] {
+            let mut bad = reply.clone();
+            bad.resize(n, 9);
+            assert!(share.agree(&bad).is_none(), "{n}");
+        }
+        assert!(share.agree(&reply[1088..]).is_none());
+        // X25519 con un punto de orden pequeno: secreto todo ceros.
+        let mut zero = reply.clone();
+        zero[1088..].fill(0);
+        assert!(share.agree(&zero).is_none());
+        // Cifrado alterado: rechazo implicito, otro secreto sin error.
+        let mut other = reply.clone();
+        other[5] ^= 1;
+        let got = share.agree(&other).unwrap();
+        assert_ne!(got.0[..32], secret.0[..32]);
+        assert_eq!(got.0[32..], secret.0[32..]);
     }
 }

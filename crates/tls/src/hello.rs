@@ -28,12 +28,15 @@ impl NamedGroup {
     pub const SECP256R1: NamedGroup = NamedGroup(0x0017);
     pub const SECP384R1: NamedGroup = NamedGroup(0x0018);
     pub const X25519: NamedGroup = NamedGroup(0x001d);
+    /// Hibrido poscuantico: ML-KEM-768 y X25519, en ese orden (RFC 10024).
+    pub const X25519MLKEM768: NamedGroup = NamedGroup(0x11ec);
 
     pub fn name(self) -> &'static str {
         match self.0 {
             0x0017 => "P-256",
             0x0018 => "P-384",
             0x001d => "X25519",
+            0x11ec => "X25519MLKEM768",
             _ => "unknown",
         }
     }
