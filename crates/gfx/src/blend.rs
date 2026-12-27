@@ -329,14 +329,43 @@ impl Div {
 fn box_rows(src: &[u8], dst: &mut [u8], w: usize, h: usize, ch: usize, r: usize) {
     let div = Div::new((2 * r + 1) as u32);
     let stride = w * ch;
-    for (s, d) in src.chunks_exact(stride).zip(dst.chunks_exact_mut(stride)).take(h) {
-        if ch == 4 {
-            box_line4(s.as_chunks::<4>().0, d.as_chunks_mut::<4>().0, r, div);
-        } else {
-            for c in 0..ch {
-                box_line(s, d, ch, c, r, div);
-            }
+    for y in 0..h {
+        let Some(s) = src.get(y * stride..(y + 1) * stride) else { return };
+        // Una fila igual que la anterior (el cuerpo de una sombra de rectangulo) da lo mismo.
+        if y > 0 && src.get((y - 1) * stride..y * stride) == Some(s) {
+            dst.copy_within((y - 1) * stride..y * stride, y * stride);
+            continue;
         }
+        let Some(d) = dst.get_mut(y * stride..(y + 1) * stride) else { return };
+        match ch {
+            4 => box_line4(s.as_chunks::<4>().0, d.as_chunks_mut::<4>().0, r, div),
+            1 => box_line1(s, d, r, div),
+            _ => (0..ch).for_each(|c| box_line(s, d, ch, c, r, div)),
+        }
+    }
+}
+
+/// Una fila de un canal. Con la ventana entera dentro, sin mirar los bordes en cada muestra.
+fn box_line1(s: &[u8], d: &mut [u8], r: usize, div: Div) {
+    let (n, window) = (s.len(), 2 * r + 1);
+    if n <= window {
+        return box_line(s, d, 1, 0, r, div);
+    }
+    let mut acc: u32 = s[..=r].iter().map(|v| u32::from(*v)).sum();
+    let (head, rest) = d.split_at_mut(r);
+    let (middle, tail) = rest.split_at_mut(n - window);
+    for (out, add) in head.iter_mut().zip(&s[r + 1..]) {
+        *out = div.apply(acc);
+        acc += u32::from(*add);
+    }
+    for ((out, add), sub) in middle.iter_mut().zip(&s[window..]).zip(s) {
+        *out = div.apply(acc);
+        acc = acc + u32::from(*add) - u32::from(*sub);
+    }
+    // Las `r + 1` ultimas solo restan.
+    for (out, sub) in tail.iter_mut().zip(&s[n - window..]) {
+        *out = div.apply(acc);
+        acc -= u32::from(*sub);
     }
 }
 
@@ -386,8 +415,20 @@ fn box_cols(src: &[u8], dst: &mut [u8], w: usize, h: usize, ch: usize, r: usize,
     for y in 0..=r.min(h.saturating_sub(1)) {
         acc.iter_mut().zip(row(y)).for_each(|(a, v)| *a += u32::from(*v));
     }
-    for (y, out) in dst.chunks_exact_mut(stride).take(h).enumerate() {
-        out.iter_mut().zip(acc.iter()).for_each(|(o, a)| *o = div.apply(*a));
+    // Si la fila que entro en la ventana es igual a la que salio, la suma no ha cambiado y la
+    // fila sale igual que la anterior.
+    let mut same = false;
+    for y in 0..h {
+        if same {
+            dst.copy_within((y - 1) * stride..y * stride, y * stride);
+        } else {
+            let Some(out) = dst.get_mut(y * stride..(y + 1) * stride) else { return };
+            out.iter_mut().zip(acc.iter()).for_each(|(o, a)| *o = div.apply(*a));
+        }
+        same = y + r + 1 < h && y >= r && row(y + r + 1) == row(y - r);
+        if same {
+            continue;
+        }
         if y + r + 1 < h {
             acc.iter_mut().zip(row(y + r + 1)).for_each(|(a, v)| *a += u32::from(*v));
         }
@@ -776,6 +817,32 @@ mod tests {
                     assert_eq!(compare(w, h, ch, sigma), (0.0, 0), "ch {ch} sigma {sigma} {w}x{h}");
                 }
             }
+        }
+    }
+
+    /// Lo mismo con rectangulos, cuyas filas se repiten y se copian, y con filas mas cortas y mas
+    /// largas que la ventana.
+    #[test]
+    fn small_blurs_of_rectangles_are_unchanged() {
+        let mut seed = 0x1234_5678u32;
+        let mut next = move |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % n) as usize
+        };
+        for round in 0..600 {
+            let (w, h, ch) = (1 + next(60), 1 + next(50), [1, 4][next(2)]);
+            let sigma = [0.5, 1.0, 2.5, 4.0, 5.9][next(5)];
+            let (x0, y0) = (next(w as u32), next(h as u32));
+            let (x1, y1) = (x0 + next(40), y0 + next(30));
+            let value = 1 + next(255) as u8 as usize;
+            let src: Vec<u8> =
+                (0..w * h * ch).map(|i| if (x0..x1).contains(&(i / ch % w)) && (y0..y1).contains(&(i / ch / w)) { value as u8 } else { 0 }).collect();
+            let (mut a, mut b) = (src.clone(), src);
+            reference(&mut a, w, h, ch, sigma);
+            blur(&mut b, w, h, ch, sigma);
+            assert!(a == b, "ronda {round}: {w}x{h} ch {ch} sigma {sigma}");
         }
     }
 

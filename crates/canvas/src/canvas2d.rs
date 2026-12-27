@@ -289,7 +289,10 @@ fn crop(layer: &[u8], from: Area, area: Area) -> Vec<u8> {
     let row = (from.2 - from.0) as usize * 4;
     let (at, len) = ((area.0 - from.0) as usize * 4, (area.2 - area.0) as usize * 4);
     let rows = layer.chunks_exact(row).skip((area.1 - from.1) as usize).take((area.3 - area.1) as usize);
-    rows.flat_map(|r| &r[at..at + len]).copied().collect()
+    // Fila a fila de una vez: byte a byte costaba mas que el desenfoque que la precede.
+    let mut out = Vec::with_capacity(len * (area.3 - area.1) as usize);
+    rows.for_each(|r| out.extend_from_slice(&r[at..at + len]));
+    out
 }
 
 /// Los operadores que tambien cambian lo que queda fuera de la forma dibujada.
@@ -599,14 +602,8 @@ impl GfxCanvas {
                 let src = (wide.0 - dx, wide.1 - dy, wide.2 - dx, wide.3 - dy);
                 let mut layer = self.render_layer(src, items);
                 self.filter(&mut layer, src, &st.filters);
-                let c = color(sh.color);
-                for px in layer.as_chunks_mut::<4>().0 {
-                    let a = px[3] as u32 * c.a as u32 / 255;
-                    let m = |v: u8| (v as u32 * a / 255) as u8;
-                    *px = [m(c.b), m(c.g), m(c.r), a as u8];
-                }
+                shadow::cast(&mut layer, (wide.2 - wide.0) as usize, (wide.3 - wide.1) as usize, color(sh.color), sigma);
                 if sigma > 0.0 {
-                    blur(&mut layer, (wide.2 - wide.0) as usize, (wide.3 - wide.1) as usize, 4, sigma);
                     layer = crop(&layer, wide, sa);
                 }
                 let mask = self.clip_mask(&st.clip, sa);
@@ -1246,6 +1243,7 @@ pub fn decode(bytes: &[u8]) -> Option<w::Bitmap> {
     w::Bitmap::new(img.width, img.height, img.rgba.into())
 }
 
+mod shadow;
 #[cfg(test)]
 mod tests;
 mod textcache;
