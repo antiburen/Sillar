@@ -293,12 +293,15 @@ impl Doc {
         }
     }
 
-    /// Analiza el texto de una hoja y pide las que importa.
-    pub(crate) fn parse_sheet(&mut self, host: &mut dyn Host, id: u32, text: &str) {
+    /// Analiza el texto de una hoja y pide las que importa. `opaque`: su respuesta es de otro origen
+    /// sin CORS; lo que importa una asi tampoco lo ven los scripts (css-cascade, "fetch an @import").
+    pub(crate) fn parse_sheet(&mut self, host: &mut dyn Host, id: u32, text: &str, opaque: bool) {
         let Some(l) = self.loading.get(&id) else { return };
         let (base, depth, render_blocking) = (l.url.clone(), l.depth, l.render_blocking);
         let opts = View::parse_options(self.dom.doc(), &base);
         let mut sheet = StyleSheet::parse(text, opts);
+        let importer = l.parent.and_then(|(p, _)| self.loading.get(&p)?.sheet.as_ref());
+        sheet.opaque = opaque || importer.is_some_and(|s| s.opaque);
         if let Some(m) = &l.media {
             sheet.media = MediaList::parse_str(m);
         }

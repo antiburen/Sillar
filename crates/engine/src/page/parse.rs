@@ -836,7 +836,7 @@ impl Doc {
                         nonce: String::new(),
                         render_blocking,
                     });
-                    self.parse_sheet(host, id, &text);
+                    self.parse_sheet(host, id, &text, false);
                 }
             }
             "textarea" | "select" => {

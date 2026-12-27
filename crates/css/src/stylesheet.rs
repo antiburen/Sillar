@@ -210,6 +210,9 @@ pub struct StyleSheet {
     /// Consulta de medios de quien enlaza la hoja (`<link media>`).
     pub media: MediaList,
     pub disabled: bool,
+    /// Vino de otro origen sin CORS (o la importa una asi): se aplica, pero los scripts no pueden
+    /// ver ni cambiar sus reglas. Es lo contrario del "origin-clean flag" de CSSOM.
+    pub opaque: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1037,7 +1040,7 @@ impl StyleSheet {
         let toks = tokenize(&src);
         let mut parser = SheetParser { opts: &options, namespaces: Vec::new(), depth: 0, imports_allowed: true, namespaces_allowed: true, in_scope: false };
         let rules = parser.rule_list(&mut Parser::new(&src, &toks), true);
-        Self { rules, options, media: MediaList::default(), disabled: false }
+        Self { rules, options, media: MediaList::default(), disabled: false, opaque: false }
     }
 
     /// `@import` de primer nivel que aun no tienen hoja, con su indice de regla.

@@ -950,10 +950,24 @@ fn set_property_value(cx: &Cx, rt: &mut Runtime, o: Value, name: &str, text: &st
     UNDEF
 }
 
+/// Lanza `SecurityError` si `v` es una hoja de otro origen sin CORS (CSSOM, "origin-clean flag"). A
+/// las reglas solo se llega por su hoja, asi que con ella basta.
+fn check_origin(cx: &Cx, rt: &mut Runtime, v: Value, what: &str) -> Res<()> {
+    match sheet_rec(cx, rt, v).and_then(|s| s.read(cx, |s| s.opaque)) {
+        Some(true) => Err(dom_err(cx, rt, "SecurityError", what)),
+        _ => Ok(()),
+    }
+}
+
+const NO_RULES: &str = "Cannot access rules";
+const NO_INSERT: &str = "Cannot access StyleSheet to insertRule";
+const NO_DELETE: &str = "Cannot access StyleSheet to deleteRule";
+
 /// `cssRules`, `insertRule` y `deleteRule` de una hoja o de una regla de grupo.
 fn grouping(c: Cls) -> Cls {
     c.getter("cssRules", |cx, rt, call| {
         owner_context(cx, rt, call.this)?;
+        check_origin(cx, rt, call.this, NO_RULES)?;
         rule_list(cx, rt, call.this)
     })
     .method("insertRule", 1, |cx, rt, call| {
@@ -961,12 +975,14 @@ fn grouping(c: Cls) -> Cls {
         need(cx, rt, call, 1, "insertRule")?;
         let text = arg_str(cx, rt, call, 0)?;
         let index = if call.arg(1).is_undefined() { 0 } else { to_u32(cx, rt, call.arg(1))? as usize };
+        check_origin(cx, rt, call.this, NO_INSERT)?;
         insert_rule(cx, rt, call.this, &text, index)
     })
     .method("deleteRule", 1, |cx, rt, call| {
         owner_context(cx, rt, call.this)?;
         need(cx, rt, call, 1, "deleteRule")?;
         let index = to_u32(cx, rt, call.arg(0))? as usize;
+        check_origin(cx, rt, call.this, NO_DELETE)?;
         delete_rule(cx, rt, call.this, index)
     })
 }
@@ -1154,6 +1170,7 @@ fn register_sheets(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("replace", 1, |cx, rt, call| crate::constructed::sheet_replace(cx, rt, call, true))
         .getter("rules", |cx, rt, call| {
             this_sheet(cx, rt, call)?;
+            check_origin(cx, rt, call.this, NO_RULES)?;
             rule_list(cx, rt, call.this)
         })
         .getter("ownerRule", |cx, rt, call| {
@@ -1166,6 +1183,7 @@ fn register_sheets(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
                 if call.arg(i).is_undefined() { Ok("undefined".to_string()) } else { arg_str(cx, rt, call, i).map(Into::into) }
             };
             let (selector, style) = (part(cx, rt, 0)?, part(cx, rt, 1)?);
+            check_origin(cx, rt, call.this, NO_INSERT)?;
             let index = if call.arg(2).is_undefined() {
                 let list = rule_list(cx, rt, call.this)?;
                 list_length(cx, rt, list)? as usize
@@ -1179,6 +1197,7 @@ fn register_sheets(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
         .method("removeRule", 0, |cx, rt, call| {
             this_sheet(cx, rt, call)?;
             let index = if call.arg(0).is_undefined() { 0 } else { to_u32(cx, rt, call.arg(0))? as usize };
+            check_origin(cx, rt, call.this, NO_DELETE)?;
             delete_rule(cx, rt, call.this, index)
         });
     grouping(sheet).obj(rt, reg);

@@ -168,6 +168,44 @@ fn import_rules_and_their_sheets() {
     assert_eq!(&t.rect("a")[2..], [9.0, 6.0]);
 }
 
+/// CSSOM, "origin-clean flag": una hoja de otro origen sin CORS se aplica, pero sus reglas no se ven
+/// ni se cambian, tampoco las de lo que importa; con CORS, o del propio origen, si.
+#[test]
+fn rules_of_another_origin_are_not_shown() {
+    let mut t = Test::scripted();
+    t.resource("https://otro.test/o.css", "text/css", "@import url(https://example.test/dir/own.css); #a { width: 7px }");
+    t.resource("https://otro.test/i.css", "text/css", "#a { margin-left: 2px }");
+    t.resource("https://example.test/dir/own.css", "text/css", "#a { height: 6px }");
+    t.load(
+        "<!DOCTYPE html><link id=o rel=stylesheet href='https://otro.test/o.css'><link id=c rel=stylesheet href='https://otro.test/o.css' crossorigin>
+         <link id=own rel=stylesheet href='own.css'><style id=s>@import url(https://otro.test/i.css);</style><body style='margin:0'><div id=a></div>",
+    );
+    t.tick(20);
+    // Se aplica todo.
+    assert_eq!(&t.rect("a")[..], [2.0, 0.0, 7.0, 6.0]);
+    let tried =
+        "(s) => [() => s.cssRules, () => s.rules, () => s.insertRule('p {}'), () => s.deleteRule(0), () => s.addRule('p', 'top: 0'), () => s.removeRule(0)]
+        .map(f => { try { f(); return 'ok' } catch (e) { return e instanceof DOMException ? e.name : String(e) } }).join()";
+    let denied = ["SecurityError"; 6].join(",");
+    let sheet = |id: &str| format!("document.getElementById('{id}').sheet");
+    assert_eq!(t.js(&format!("({tried})({})", sheet("o"))), denied);
+    assert_eq!(t.js(&format!("({tried})({}.cssRules[0].styleSheet)", sheet("s"))), denied);
+    // Lo que no son reglas se sigue viendo, y se puede apagar.
+    assert_eq!(
+        t.js("const o = document.getElementById('o').sheet; [o.href, o.disabled, o.ownerNode.id, document.styleSheets[0] === o].join()"),
+        "https://otro.test/o.css,false,o,true"
+    );
+    // Los argumentos se convierten antes, como manda Web IDL.
+    assert_eq!(t.js("try { o.insertRule() } catch (e) { e.name }"), "TypeError");
+    for own in ["c", "own", "s"] {
+        assert_eq!(t.js(&format!("{}.cssRules.length > 0", sheet(own))), "true", "{own}");
+    }
+    assert_eq!(t.js(&format!("{}.cssRules[0].styleSheet.cssRules[0].cssText", sheet("c"))), "#a { height: 6px; }");
+    assert_eq!(t.js(&format!("({tried})({})", sheet("own"))), ["ok"; 6].join(","));
+    // Quitada del documento sigue cerrada.
+    assert_eq!(t.js(&format!("document.getElementById('o').remove(); ({tried})(o)")), denied);
+}
+
 #[test]
 fn replace_sync_detaches_the_old_rules() {
     let mut t = page("");

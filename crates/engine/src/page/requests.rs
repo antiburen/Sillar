@@ -672,7 +672,7 @@ impl Doc {
                     }
                     let env = self.doc_encoding();
                     let text = decode_css(&bytes, head.charset(), env);
-                    self.parse_sheet(host, load, &text);
+                    self.parse_sheet(host, load, &text, head.opaque);
                 } else {
                     if ok && !css {
                         host.warn("hoja de estilo rechazada: su tipo no es text/css", &head.url);
