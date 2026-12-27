@@ -320,7 +320,12 @@ fn process_backup(cx: &Cx, rt: &mut Runtime) -> Res<()> {
 
 fn def_value(cx: &Cx, rt: &mut Runtime, idx: usize) -> Res<Value> {
     let reg = cx.misc(rt, "ceRegistry");
-    cx.slot_get(rt, reg, &format!("d{idx}"))
+    // Se pide en cada reaccion: la clave `d<idx>` se escribe en la pila.
+    let mut buf = [0u8; 24];
+    let mut free = &mut buf[..];
+    let _ = std::io::Write::write_fmt(&mut free, format_args!("d{idx}"));
+    let used = 24 - free.len();
+    cx.slot_get(rt, reg, std::str::from_utf8(&buf[..used]).unwrap_or_default())
 }
 
 fn run_callback(cx: &Cx, rt: &mut Runtime, el: NodeId, cb: usize, args: Vec<Arg>) -> Res<()> {
