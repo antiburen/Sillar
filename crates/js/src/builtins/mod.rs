@@ -110,6 +110,11 @@ impl Runtime {
     pub(crate) fn species_getter(&mut self, ctor: ObjId) {
         self.accessor(ctor, sym::SPECIES, "[Symbol.species]", Some(return_this), None);
     }
+    /// Si `c[Symbol.species]` es el getter de fabrica: leerlo da `c` sin ejecutar nada del script.
+    pub(crate) fn species_is_self(&mut self, c: ObjId) -> bool {
+        matches!(self.own(c, sym::SPECIES), Own::Acc(g, ..) if g.as_obj().is_some_and(|g|
+            matches!(self.heap.obj(g).kind, Kind::Native(f, _) if std::ptr::fn_addr_eq(f, return_this as NativeFn))))
+    }
     /// SpeciesConstructor(O, default).
     pub(crate) fn species_ctor(&mut self, o: ObjId, default: Value) -> Res<Value> {
         let c = self.get_o(o, atom::CONSTRUCTOR)?;

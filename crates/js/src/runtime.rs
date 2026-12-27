@@ -1722,19 +1722,28 @@ impl Runtime {
                     }
                     coroutine(self, co)
                 }
-                Cap::Promise(derived) => match self.combinator_element(r.on_ok).or_else(|| self.combinator_element(r.on_err)) {
-                    Some((name, index, all)) => {
-                        let line = format!("    at async Promise.{name} (index {index})\n");
-                        if self.sites.is_some() {
-                            self.combinator_site(name, index, &line);
-                        }
-                        out.push_str(&line);
-                        lines += 1;
-                        Some(all)
-                    }
-                    None => self.resolved_by(r.on_ok).or(Some(derived)),
-                },
                 Cap::Funcs(..) => break,
+                Cap::Promise(_) | Cap::Element { .. } | Cap::Discard => {
+                    let element = match r.cap {
+                        Cap::Element { state, index, which } => self.combinator_of(state, index as usize, which),
+                        _ => self.combinator_element(r.on_ok).or_else(|| self.combinator_element(r.on_err)),
+                    };
+                    match element {
+                        Some((name, index, all)) => {
+                            let line = format!("    at async Promise.{name} (index {index})\n");
+                            if self.sites.is_some() {
+                                self.combinator_site(name, index, &line);
+                            }
+                            out.push_str(&line);
+                            lines += 1;
+                            Some(all)
+                        }
+                        None => self.resolved_by(r.on_ok).or(match r.cap {
+                            Cap::Promise(derived) => Some(derived),
+                            _ => None,
+                        }),
+                    }
+                }
             };
         }
     }

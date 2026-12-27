@@ -979,6 +979,15 @@ pub(crate) enum Cap {
     Funcs(Value, Value),
     /// Reanuda una corrutina suspendida en `await`.
     Co(ObjId),
+    /// Elemento de `all`, `allSettled` o `any` (`which`: 0, 1, 2) cuyas funciones nadie puede ver:
+    /// el lado de la reaccion que no tiene funcion apunta el resultado en `state`.
+    Element {
+        state: ObjId,
+        index: u32,
+        which: u8,
+    },
+    /// `then` de `race` cuya promesa derivada nadie puede ver.
+    Discard,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Reaction {
@@ -1735,11 +1744,12 @@ impl Marks<'_> {
         self.value(r.on_ok);
         self.value(r.on_err);
         match r.cap {
-            Cap::Promise(o) | Cap::Co(o) => self.value(Value::obj(o)),
+            Cap::Promise(o) | Cap::Co(o) | Cap::Element { state: o, .. } => self.value(Value::obj(o)),
             Cap::Funcs(a, b) => {
                 self.value(a);
                 self.value(b);
             }
+            Cap::Discard => {}
         }
     }
     fn object(&mut self, ob: &Object) {

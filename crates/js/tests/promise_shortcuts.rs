@@ -53,3 +53,83 @@ fn el_primer_await_guarda_el_marco_entero() {
     assert_eq!(got.0, "7 6 4,5 3 | antes | 7 6 4,5 3 3 | atrapado ctor | hoja: at leaf at async mid at async top | fin");
     assert_eq!(got.1, 0);
 }
+
+/// Con el `then` de fabrica, `all`, `allSettled`, `any` y `race` no crean funciones por elemento ni
+/// promesa derivada; el orden, los resultados y las pilas asincronas son los mismos.
+#[test]
+fn los_combinadores_dan_lo_mismo_sin_crear_sus_funciones() {
+    let got = trace(
+        "const tick = n => { let p = Promise.resolve(); for (let i = 0; i < n; i++) p = p.then(() => L('t' + i)); }; \
+         const later = v => new Promise(r => Promise.resolve().then(() => r(v))); \
+         Promise.all([1, later(2), Promise.resolve(3)]).then(v => L('all ' + v)); \
+         Promise.allSettled([1, Promise.reject(2)]).then(v => L(JSON.stringify(v))); \
+         Promise.any([Promise.reject(3), later(4)]).then(v => L('any ' + v)); \
+         Promise.any([Promise.reject(5)]).catch(e => L(e.constructor.name + ' ' + e.errors)); \
+         Promise.race([later(6), 7]).then(v => L('race ' + v)); tick(4); \
+         async function leaf() { await 0; await 0; await 0; await 0; L(site()); } \
+         async function all() { await Promise.all([1, leaf()]); } \
+         async function settled() { await Promise.allSettled([leaf()]); } \
+         async function any() { await Promise.any([leaf()]); } \
+         async function race() { await Promise.race([leaf()]); } \
+         all(); settled(); any(); race();",
+    );
+    let stacks = "at leaf at async Promise.all (index 1) at async all | at leaf at async Promise.allSettled (index 0) at async settled \
+        | at leaf at async Promise.any (index 0) at async any | at leaf at async race";
+    let want = "t0 | [{\"status\":\"fulfilled\",\"value\":1},{\"status\":\"rejected\",\"reason\":2}] | AggregateError 5 | race 7 | t1 | all 1,2,3 | any 4 | t2 | t3 | ";
+    assert_eq!(got.0, format!("{want}{stacks}"));
+    assert_eq!(got.1, 0);
+    // Lo que se rechaza sin manejador se sigue anunciando, una vez por combinador.
+    let got = trace(
+        "Promise.all([Promise.reject(1), Promise.reject(2)]); Promise.race([Promise.reject(3)]); \
+         Promise.allSettled([Promise.reject(4)]); Promise.any([Promise.reject(5)]);",
+    );
+    assert_eq!(got, (String::new(), 3));
+}
+
+/// Todo lo que la pagina puede poner en medio se sigue viendo, en el mismo orden.
+#[test]
+fn los_combinadores_siguen_llamando_a_lo_que_la_pagina_ponga() {
+    let got = trace(
+        "const then = Promise.prototype.then; \
+         Promise.prototype.then = function (...x) { L('then ' + x.map(f => typeof f + f.length)); return then.apply(this, x); }; \
+         Promise.all([1]); Promise.race([2]); Promise.prototype.then = then; \
+         const own = Promise.resolve(3); own.then = (ok) => { L('propio ' + typeof ok + ok.length); ok(30); ok(31); }; \
+         Promise.all([own]).then(v => L('v ' + v)); \
+         const c = Promise.resolve(4); Object.defineProperty(c, 'constructor', { get() { L('constructor'); return Promise; } }); \
+         Promise.all([c]); \
+         class P extends Promise { constructor(f) { L('new P'); super(f); } } \
+         const s = Promise.resolve(5); s.constructor = { get [Symbol.species]() { L('species'); return P; } }; \
+         Promise.all([s]).then(v => L('s ' + v));",
+    );
+    assert_eq!(got.0, "then function1,function1 | then function1,function1 | propio function1 | constructor | constructor | v 30 | species | new P | s 5");
+    let got = trace(
+        "const species = Object.getOwnPropertyDescriptor(Promise, Symbol.species); \
+         Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { L('species ' + (this === Promise)); return this; } }); \
+         Promise.all([1]); Promise.resolve(2).then(); Object.defineProperty(Promise, Symbol.species, species);",
+    );
+    assert_eq!(got.0, "species true | species true");
+    // El `then` del array de resultados se lee al resolver, y lo que lance rechaza el conjunto.
+    let got = trace(
+        "Object.defineProperty(Array.prototype, 'then', { configurable: true, get() { L('get then ' + this.length); throw 'x' + this.length; } }); \
+         Promise.all([1, 2]).catch(e => L(e)); Promise.allSettled([1]).catch(e => L(e)); Promise.all([1]);",
+    );
+    assert_eq!(got, ("get then 2 | get then 1 | get then 1 | x2 | x1".into(), 1));
+}
+
+/// Los de otro realm crean sus resultados alli.
+#[test]
+fn los_combinadores_de_otro_realm_crean_sus_objetos_alli() {
+    let mut rt = runtime();
+    let other = rt.create_realm().unwrap();
+    let g = rt.realm_global(other).unwrap();
+    let main = rt.global_object();
+    rt.set_property(main, "otro", g).unwrap();
+    rt.eval(
+        "var out = []; otro.Promise.allSettled([1]).then(v => { out.push(Object.getPrototypeOf(v[0]) === otro.Object.prototype, v instanceof otro.Array); }); \
+         otro.Promise.any([otro.Promise.reject(1)]).catch(e => { out.push(e instanceof otro.AggregateError, e.errors instanceof otro.Array); });",
+        "r.js",
+    )
+    .unwrap();
+    rt.run_microtasks().unwrap();
+    assert_eq!(ev_in(&mut rt, "out.join()"), "true,true,true,true");
+}

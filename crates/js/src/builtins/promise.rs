@@ -259,11 +259,12 @@ impl Runtime {
                 self.keep(r.on_ok);
                 self.keep(r.on_err);
                 match r.cap {
-                    Cap::Promise(o) | Cap::Co(o) => self.tmp.push(Value::obj(o)),
+                    Cap::Promise(o) | Cap::Co(o) | Cap::Element { state: o, .. } => self.tmp.push(Value::obj(o)),
                     Cap::Funcs(a, b) => {
                         self.keep(a);
                         self.keep(b);
                     }
+                    Cap::Discard => {}
                 }
                 if let Cap::Co(co) = r.cap {
                     return self.co_continue(co, if ok { 0 } else { 1 }, v);
@@ -277,7 +278,12 @@ impl Runtime {
                 if muted && !ok && h.as_obj().is_none_or(|o| self.heap.func(o).is_none()) {
                     self.passing_muted = true;
                 }
-                let res = if h.is_undefined() { if ok { Ok(v) } else { Err(v) } } else { self.call(h, Value::UNDEFINED, &[v]) };
+                let res = match r.cap {
+                    _ if !h.is_undefined() => self.call(h, Value::UNDEFINED, &[v]),
+                    Cap::Element { state, index, which } => self.quiet_element(state, index, which, ok, v),
+                    _ if ok => Ok(v),
+                    _ => Err(v),
+                };
                 if res == Err(Value::TERMINATE) {
                     self.passing_muted = false;
                     return Err(Value::TERMINATE);
@@ -290,6 +296,13 @@ impl Runtime {
                     }
                     (Cap::Funcs(f, _), Ok(x)) => self.call(f, Value::UNDEFINED, &[x]).map(|_| ()),
                     (Cap::Funcs(_, f), Err(e)) => self.call(f, Value::UNDEFINED, &[e]).map(|_| ()),
+                    // La derivada que no se creo solo se ve si se rechaza: entonces se anuncia.
+                    (Cap::Element { .. } | Cap::Discard, Err(e)) => {
+                        let p = self.new_promise();
+                        self.reject_promise(p, e);
+                        Ok(())
+                    }
+                    // Sin derivada: lo que devuelven las funciones internas es `undefined`.
                     _ => Ok(()),
                 };
                 self.passing_muted = false;
@@ -310,6 +323,39 @@ impl Runtime {
                 self.call(f, Value::UNDEFINED, &[]).map(|_| ())
             }
         }
+    }
+
+    /// Lo que haria la funcion de un elemento, en su realm, sin haberla creado.
+    fn quiet_element(&mut self, state: ObjId, index: u32, which: u8, ok: bool, v: Value) -> Res<Value> {
+        let magic = match which {
+            0 => 0,
+            1 if ok => 1,
+            1 => 2,
+            _ => 3,
+        };
+        let prev = self.enter_fn_realm(state)?;
+        let r = element_settled(self, state, index as usize, magic, v);
+        if let Some(prev) = prev {
+            self.restore_realm(prev);
+        }
+        r.map(|()| Value::UNDEFINED)
+    }
+
+    /// Si `then.call(p, f, g)` no haria nada que el script pueda ver salvo registrar la reaccion:
+    /// es el `then` de fabrica de este realm, y `constructor` y su especie se leen de `p` sin
+    /// ejecutar nada y dan `%Promise%`. Devuelve la promesa.
+    fn silent_then(&mut self, then: Value, p: Value) -> Option<ObjId> {
+        let t = self.heap.obj(then.as_obj()?);
+        if t.realm != self.heap.realm || !matches!(t.kind, Kind::Native(f, _) if std::ptr::fn_addr_eq(f, promise_then as NativeFn)) {
+            return None;
+        }
+        let p = self.is_promise(p)?;
+        let (proto, ctor) = (self.proto(P::Promise), self.proto(P::PromiseCtor));
+        if self.heap.obj(p).proto.as_obj() != Some(proto) || !matches!(self.own(p, atom::CONSTRUCTOR), Own::None) {
+            return None;
+        }
+        let plain = matches!(self.own(proto, atom::CONSTRUCTOR), Own::Data(c, _) if c == Value::obj(ctor));
+        (plain && self.species_is_self(ctor)).then_some(p)
     }
 
     /// Reanuda una corrutina cuya espera ha terminado.
@@ -525,6 +571,9 @@ fn combinator_body(rt: &mut Runtime, c: Value, cap: &Capability, which: i32, ite
     // Estado compartido: [valores, pendientes, resolve, reject].
     let values = rt.new_array(Vec::new());
     let state = rt.new_array(vec![Value::obj(values), Value::int(1), cap_res, cap_rej, cap.promise]);
+    // Con las funciones del conjunto de fabrica, lo que cuelga de un `then` de fabrica no lo ve
+    // nadie: ni las funciones de cada elemento ni la promesa derivada llegan al script.
+    let quiet = matches!(cap.cap, Cap::Promise(_));
     let mut index = 0u32;
     loop {
         let v = match rt.iter_step(it, next) {
@@ -534,12 +583,26 @@ fn combinator_body(rt: &mut Runtime, c: Value, cap: &Capability, which: i32, ite
         };
         let r: Res<()> = (|| {
             let p = rt.call(resolve, c, &[v])?;
-            let (on_ok, on_err) = if which == 3 {
-                (cap_res, cap_rej)
-            } else {
+            if which != 3 {
                 rt.array_push(values, Value::UNDEFINED)?;
                 let n = rt.heap.obj(state).elems()[1].as_number().unwrap_or(0.0);
                 rt.heap.obj_mut(state).elems_mut()[1] = Value::number(n + 1.0);
+            }
+            let then = rt.get_v(p, atom::THEN)?;
+            if quiet && let Some(po) = rt.silent_then(then, p) {
+                let element = Cap::Element { state, index, which: which as u8 };
+                let (on_ok, on_err, cap) = match which {
+                    0 => (Value::UNDEFINED, cap_rej, element),
+                    1 => (Value::UNDEFINED, Value::UNDEFINED, element),
+                    2 => (cap_res, Value::UNDEFINED, element),
+                    _ => (cap_res, cap_rej, Cap::Discard),
+                };
+                rt.promise_then(po, Reaction { on_ok, on_err, cap });
+                return Ok(());
+            }
+            let (on_ok, on_err) = if which == 3 {
+                (cap_res, cap_rej)
+            } else {
                 let mk = |rt: &mut Runtime, magic: i32| {
                     let d = rt.new_array(vec![Value::obj(state), Value::number(index as f64), Value::FALSE]);
                     Value::obj(rt.native_data("", 1, element_fn, magic, Value::obj(d)))
@@ -556,7 +619,6 @@ fn combinator_body(rt: &mut Runtime, c: Value, cap: &Capability, which: i32, ite
                     _ => (cap_res, mk(rt, 3)),
                 }
             };
-            let then = rt.get_v(p, atom::THEN)?;
             rt.call(then, p, &[on_ok, on_err])?;
             Ok(())
         })();
@@ -604,10 +666,19 @@ impl Runtime {
         let e = self.heap.obj(d).elems();
         let state = e.first()?.as_obj()?;
         let index = e.get(1)?.as_number()? as usize;
+        let which = match magic {
+            0 => 0,
+            1 | 2 => 1,
+            _ => 2,
+        };
+        self.combinator_of(state, index, which)
+    }
+    /// Lo mismo desde el estado del conjunto (`which`: 0 `all`, 1 `allSettled`, 2 `any`).
+    pub(crate) fn combinator_of(&self, state: ObjId, index: usize, which: u8) -> Option<(&'static str, usize, ObjId)> {
         let all = self.heap.obj(state).elems().get(4)?.as_obj()?;
-        let name = match magic {
+        let name = match which {
             0 => "all",
-            1 | 2 => "allSettled",
+            1 => "allSettled",
             _ => "any",
         };
         Some((name, index, all))
@@ -633,6 +704,13 @@ fn element_fn(rt: &mut Runtime, a: Args) -> Res<Value> {
     e[2] = Value::TRUE;
     let (Some(state), index) = (e[0].as_obj(), e[1].as_number().unwrap_or(0.0) as usize) else { return Ok(Value::UNDEFINED) };
     let v = rt.arg(&a, 0);
+    element_settled(rt, state, index, magic, v)?;
+    Ok(Value::UNDEFINED)
+}
+
+/// Apunta `v` en el hueco `index` y descuenta un pendiente. `magic`: 0 `all`, 1 y 2 `allSettled`
+/// (cumplida y rechazada), 3 `any`.
+fn element_settled(rt: &mut Runtime, state: ObjId, index: usize, magic: i32, v: Value) -> Res<()> {
     let item = match magic {
         1 | 2 => {
             let o = rt.new_object();
@@ -649,8 +727,7 @@ fn element_fn(rt: &mut Runtime, a: Args) -> Res<Value> {
         *slot = item;
     }
     // magic 0: all; 1 y 2: allSettled; 3: any.
-    element_done(rt, state, if magic == 3 { 2 } else { magic.min(1) })?;
-    Ok(Value::UNDEFINED)
+    element_done(rt, state, if magic == 3 { 2 } else { magic.min(1) })
 }
 
 pub(super) fn init(rt: &mut Runtime) {
