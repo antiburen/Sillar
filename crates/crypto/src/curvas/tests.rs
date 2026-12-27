@@ -19,7 +19,7 @@ fn grupo<const N: usize>(c: &Curva<N>, d: &Dominio) {
         b
     };
     assert!(c.afin(&coordenada(d.gx), &coordenada(d.gy)).is_some(), "G esta en la curva");
-    let (o, g) = (c.infinito(), c.tabla_g[1]);
+    let (o, g) = (c.infinito(), c.tabla_g[1].clone());
     let cero = [0u64; N];
     let mut uno = [0u64; N];
     uno[0] = 1;

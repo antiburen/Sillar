@@ -1,10 +1,10 @@
-//! La aritmetica propia contra CNG (entradas de un generador con semilla) y contra Wycheproof. La semilla se imprime;
+//! La aritmetica propia (tambien la que toca privadas) contra CNG (entradas de un generador con semilla) y contra Wycheproof. La semilla se imprime;
 //! `SILLAR_SEMILLA=<numero>` la cambia. Las claves RSA las genera CNG (no salen de la semilla): un fallo imprime los
 //! datos que hacen falta para repetirlo.
 
 use sillar_sys::crypto::keys::{self as sys, Curve, RsaPrivate, RsaPublic, RsaSignPad};
 
-use crate::curvas::{punto_valido, verificar_ecdsa_publico};
+use crate::curvas::{privado, punto_valido, verificar_ecdsa_publico};
 use crate::num::{self, Modulo};
 use crate::rsa_nucleo::Publica;
 use crate::{Hash, prim};
@@ -200,6 +200,69 @@ fn puntos_validos_como_cng() {
             assert!(!igual(&v, &cero) && !igual(&cero, &v) && !igual(&v, &v));
         }
         assert!(!punto_valido(c, &cero[1..], &cero) && !punto_valido(c, &cero, &[]));
+    }
+}
+
+/// Claves, firmas y ECDH propios contra CNG en los dos sentidos. Una clave sale del generador propio, otra del de CNG
+/// (ninguno sale de la semilla: un fallo imprime los datos).
+#[test]
+fn privadas_como_cng() {
+    let mut azar = Azar::con_semilla("privadas");
+    for c in CURVAS {
+        for i in 0..24 {
+            let a = privado::generar(c).unwrap();
+            let a_cng = sys::ec_public_from_private(c, &a.d).expect("CNG importa la clave propia");
+            assert_eq!((&a_cng.x, &a_cng.y), (&a.x, &a.y), "{c:?} d={:02x?}", &a.d[..]);
+            let b = sys::ec_generate(c).unwrap();
+            let b_propia = privado::desde_privada(c, &b.d).expect("se importa la clave de CNG");
+            assert_eq!((&b_propia.x, &b_propia.y), (&b.x, &b.y), "{c:?} d={:02x?}", &b.d[..]);
+
+            let largo = if i < 4 { [20, 32, 48, 64][i] } else { 1 + azar.hasta(128) };
+            let resumen = azar.bytes(largo);
+            for k in [&a, &b] {
+                let datos = || format!("{c:?} d={:02x?} resumen={resumen:02x?}", &k.d[..]);
+                // Firma propia: la verifica CNG (y la propia, en `ecdsa`).
+                let firma = privado::firmar_ecdsa(c, k, &resumen).unwrap();
+                assert!(ecdsa(c, &k.x, &k.y, &resumen, &firma), "firma propia rechazada: {}", datos());
+                // Firma de CNG con la misma clave.
+                let firma = sys::ecdsa_sign(c, k, &resumen).unwrap();
+                assert!(ecdsa(c, &k.x, &k.y, &resumen, &firma), "firma de CNG rechazada: {}", datos());
+            }
+
+            let secreto = privado::ecdh(c, &a, &b.x, &b.y).unwrap();
+            let de_cng = sys::ecdh(c, &a, &b.x, &b.y).unwrap();
+            assert_eq!(secreto.0, de_cng, "{c:?} d={:02x?}", &a.d[..]);
+            assert_eq!(secreto.0, privado::ecdh(c, &b, &a.x, &a.y).unwrap().0, "{c:?}");
+            assert_eq!(secreto.0, sys::ecdh(c, &b, &a.x, &a.y).unwrap(), "{c:?}");
+            // Un punto alterado lo rechazan los dos.
+            let (x, y) = if i % 2 == 0 { (azar.alterar(&b.x), b.y.clone()) } else { (b.x.clone(), azar.alterar(&b.y)) };
+            assert!(privado::ecdh(c, &a, &x, &y).is_err() && sys::ecdh(c, &a, &x, &y).is_err(), "{c:?} x={x:02x?} y={y:02x?}");
+        }
+    }
+}
+
+/// Que privadas admiten los dos (0, 1, 2, `n - 1`, `n`, ...) y que publica sacan; y el resumen vacio al firmar.
+#[test]
+fn privadas_en_los_bordes_como_cng() {
+    for c in CURVAS {
+        let s = c.size();
+        let n = orden(c);
+        let cero = vec![0u8; s];
+        let (mut uno, mut dos) = (cero.clone(), cero.clone());
+        uno[s - 1] = 1;
+        dos[s - 1] = 2;
+        let (mut antes, mut despues) = (n.clone(), n.clone());
+        antes[s - 1] -= 1;
+        despues[s - 1] += 1;
+        let casos = [(cero, false), (uno, true), (dos, true), (antes, true), (n, false), (despues, false), (vec![0xff; s], false)];
+        for (d, vale) in casos {
+            let propia = privado::desde_privada(c, &d).ok().map(|k| (k.x.clone(), k.y.clone()));
+            let cng = sys::ec_public_from_private(c, &d).ok().map(|k| (k.x.clone(), k.y.clone()));
+            assert_eq!(propia, cng, "{c:?} d={d:02x?}");
+            assert_eq!(propia.is_some(), vale, "{c:?} d={d:02x?}");
+        }
+        let k = privado::generar(c).unwrap();
+        assert!(privado::firmar_ecdsa(c, &k, &[]).is_err() && sys::ecdsa_sign(c, &k, &[]).is_err(), "{c:?}: resumen vacio");
     }
 }
 
@@ -499,6 +562,7 @@ fn aritmetica_sin_ramas() {
             ][..],
         ),
         (include_str!("curvas.rs"), &["fn sumar(&self", "fn doblar(&self"][..]),
+        (include_str!("curvas/privado.rs"), &["fn multiplicar(&self", "fn escalar_a_bytes(&self", "fn llenar(&mut self"][..]),
     ];
     for (src, sigs) in files {
         for sig in sigs {
@@ -518,8 +582,10 @@ mod wycheproof {
     use std::collections::BTreeMap;
     use std::path::Path;
 
+    use sillar_sys::crypto::keys as sys;
+
     use super::vectores::{J, Tally, omitida, run_family};
-    use crate::curvas::{punto_valido, verificar_ecdsa_publico};
+    use crate::curvas::{privado, punto_valido, verificar_ecdsa_publico};
     use crate::key::{Material, curve_from_name};
     use crate::prim::{self, EcCurve, HashKind, PublicKey, SigAlg};
     use crate::rsa_nucleo::Publica;
@@ -635,6 +701,98 @@ mod wycheproof {
         let propio = verificar_prim(&key, alg(h), &msg, &sig);
         comparar(t, propio, prim::verify(&key, alg(h), &msg, &sig), !pss);
         Some(propio)
+    }
+
+    /// ECDH propio y de CNG sobre el mismo caso: dan el mismo secreto o fallan los dos.
+    fn acordar_los_dos(c: sys::Curve, d: &[u8], x: &[u8], y: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+        let propio = privado::desde_privada(c, d).and_then(|k| privado::ecdh(c, &k, x, y)).ok().map(|s| s.0.clone());
+        let cng = sys::ec_public_from_private(c, d).and_then(|k| sys::ecdh(c, &k, x, y)).ok();
+        (propio, cng)
+    }
+
+    /// `d` sin ceros de mas, al tamano de la curva (los vectores lo dan como entero).
+    fn al_tamano(c: sys::Curve, d: &[u8]) -> Option<Vec<u8>> {
+        let d = &d[d.iter().position(|&x| x != 0).unwrap_or(d.len())..];
+        (d.len() <= c.size()).then(|| [vec![0; c.size() - d.len()], d.to_vec()].concat())
+    }
+
+    #[test]
+    fn ecdh_propio_como_cng() {
+        let Ok(root) = std::env::var("SILLAR_WYCHEPROOF_DIR") else {
+            omitida("sin SILLAR_WYCHEPROOF_DIR");
+            return;
+        };
+        let dir = Path::new(&root).join("testvectors_v1");
+
+        // Los ficheros `webcrypto` (claves JWK), con la misma cifra minima que la suite.
+        let mut jwk = Tally::default();
+        let ficheros = ["ecdh_secp256r1_webcrypto_test.json", "ecdh_secp384r1_webcrypto_test.json", "ecdh_secp521r1_webcrypto_test.json"];
+        run_family(&dir, &ficheros, &mut jwk, &mut |g, t| {
+            let curve = curve_from_name(g.s("curve"))?;
+            let campo = |quien: &str, nombre: &str| t.get(quien).and_then(|k| crate::jwk::b64_decode(k.s(nombre)));
+            let imp = norm(Op::ImportKey, "ECDH", vec![("namedCurve", Value::Str(g.s("curve").to_string()))]);
+            let clave = |quien: &str, usos: &[Usage]| {
+                let mut j = Jwk::default();
+                let Some(J::Obj(miembros)) = t.get(quien) else { return None };
+                for (nombre, valor) in miembros {
+                    if let J::Str(s) = valor
+                        && let Some(f) = j.field_mut(nombre)
+                    {
+                        *f = Some(s.clone());
+                    }
+                }
+                crate::import_key(Format::Jwk, &KeyData::Jwk(Box::new(j)), &imp, false, Usages::from_list(usos)).ok()
+            };
+            // Lo que dice WebCrypto hoy (sobre CNG).
+            let cng = (|| {
+                let publica = clave("public", &[])?;
+                let privada = clave("private", &[Usage::DeriveBits])?;
+                let n = norm(Op::DeriveBits, "ECDH", vec![("public", Value::Key(std::sync::Arc::new(publica)))]);
+                crate::derive_bits(&n, &privada, None).ok()
+            })();
+            // Lo propio, desde los numeros del JWK. Las pegas de formato (tipo o curva que no son) son de `ec.rs`.
+            let formato = ["public", "private"].iter().all(|q| t.get(q).is_some_and(|k| k.s("kty") == "EC" && k.s("crv") == g.s("curve")));
+            let propio = (|| {
+                let d = campo("private", "d")?;
+                let k = privado::desde_privada(curve, &d).ok()?;
+                Some(privado::ecdh(curve, &k, &campo("public", "x")?, &campo("public", "y")?).ok()?.0.clone())
+            })()
+            .filter(|_| formato);
+            assert_eq!(propio, cng, "#{} {}", t.n("tcId"), t.s("comment"));
+            Some(propio == Some(t.hex("shared")))
+        });
+
+        // Los ficheros `ecpoint` (punto crudo, tambien comprimido), contra CNG sin pasar por WebCrypto.
+        let mut punto = Tally::default();
+        for (fichero, c) in [
+            ("ecdh_secp256r1_ecpoint_test.json", sys::Curve::P256),
+            ("ecdh_secp384r1_ecpoint_test.json", sys::Curve::P384),
+            ("ecdh_secp521r1_ecpoint_test.json", sys::Curve::P521),
+        ] {
+            run_family(&dir, &[fichero], &mut punto, &mut |_, t| {
+                let p = t.hex("public");
+                let s = c.size();
+                let xy = match p.first() {
+                    Some(4) if p.len() == 1 + 2 * s => Some((p[1..1 + s].to_vec(), p[1 + s..].to_vec())),
+                    Some(&signo @ (2 | 3)) if p.len() == 1 + s => crate::ecpoint::decompress(c, signo, &p[1..]).map(|y| (p[1..].to_vec(), y)),
+                    _ => None,
+                };
+                let (propio, cng) = match (al_tamano(c, &t.hex("private")), xy) {
+                    (Some(d), Some((x, y))) => acordar_los_dos(c, &d, &x, &y),
+                    _ => (None, None),
+                };
+                assert_eq!(propio, cng, "{fichero} #{} {}", t.n("tcId"), t.s("comment"));
+                // Un punto comprimido es `acceptable` en los vectores: aqui se descomprime y vale.
+                Some(propio == Some(t.hex("shared")))
+            });
+        }
+
+        let minimos = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pruebas/minimos.txt")).expect("pruebas/minimos.txt");
+        let minimo: u64 = minimos.lines().find_map(|l| l.strip_prefix("crypto-vectores ecdh ")).and_then(|v| v.trim().parse().ok()).expect("falta el minimo");
+        eprintln!("propio ecdh: {} conformes, {} no; ecpoint: {} conformes, {} no", jwk.pass, jwk.fail.len(), punto.pass, punto.fail.len());
+        assert!(jwk.fail.is_empty() && punto.fail.is_empty(), "{:?} {:?}", &jwk.fail[..jwk.fail.len().min(10)], &punto.fail[..punto.fail.len().min(10)]);
+        assert_eq!(jwk.pass, minimo);
+        assert!(punto.pass >= 900, "{}", punto.pass);
     }
 
     #[test]

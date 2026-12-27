@@ -71,11 +71,11 @@ Pendiente o no soportado en esta base: comodines sobre un sufijo publico (Chrome
 solo se exigen dos etiquetas detras del comodin), Certificate Transparency y CRLSets (la revocacion la sigue comprobando el
 sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los de TLS.
 
-## Verificacion propia de ECDSA y RSA (sin encender)
-Primera aritmetica de clave publica propia, en Rust seguro: `num` (enteros grandes, Montgomery), `curvas` (P-256, P-384 y
-P-521 con formulas completas; validar puntos y verificar ECDSA) y `rsa_nucleo` (RSAVP1, PKCS #1 v1.5 y PSS). **El producto
-sigue verificando con CNG**: los tres modulos solo se compilan en las pruebas (`#[cfg(test)]` en `lib.rs`). Encenderlos
-es quitar esa linea y llamar desde `ec.rs`, `rsa.rs` y `prim/sig.rs`.
+## Aritmetica de clave publica propia (sin encender)
+En Rust seguro: `num` (enteros grandes, Montgomery), `curvas` (P-256, P-384 y P-521 con formulas completas; validar puntos
+y verificar ECDSA), `curvas::privado` (generar claves, la publica desde la privada, ECDH y firmar ECDSA) y `rsa_nucleo`
+(RSAVP1, PKCS #1 v1.5 y PSS). **El producto sigue usando CNG**: solo se compilan en las pruebas (`#[cfg(test)]` en
+`lib.rs`). Encenderlos es quitar esa linea y llamar desde `ec.rs`, `rsa.rs` y `prim`.
 
 Pruebas (`cargo test -p sillar-crypto --lib`): contraste con CNG con semilla (`SILLAR_SEMILLA`), leyes de grupo, los
 vectores de RFC 6979 (A.2.5 a A.2.7) y Wycheproof (`SILLAR_WYCHEPROOF_DIR`): ecdsa, rsa-pss, rsa-pkcs1 y sus `tls-*`,
@@ -91,8 +91,28 @@ Diferencias con CNG conocidas:
 El resumen vacio lo rechazan los dos (CNG con error): daria `e = 0` y una firma valida sin la privada. Cualquier otra
 longitud se admite, como CNG: FIPS 186-5 (6.4) toma los bits de la izquierda del resumen, sea cual sea su funcion.
 
-Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), todo lo que toca claves privadas, y borrar los temporales de
-`num` antes de usarlo con secretos. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
+### Claves privadas de curva
+- **Nonce de ECDSA**: el generador de RFC 6979, 3.2 (HMAC_DRBG), con la privada y el resumen, mas 32, 48 o 66 bytes de azar
+  nuevo del sistema como dato adicional `k'` (3.6) en los pasos d y f. El HMAC es SHA-256, SHA-384 o SHA-512 segun la
+  curva (no el del mensaje, que puede ser SHA-1). Si el azar falla no se firma; si fuera constante, mensajes distintos
+  siguen dando nonces distintos. La forma determinista solo la alcanzan las pruebas (vectores).
+- **Claves**: muestreo por rechazo (FIPS 186-5, A.2.2). **ECDH** (SP 800-56A): el punto ajeno se valida siempre.
+- **Tiempo**: ventana fija de 4 bits leyendo la tabla entera con mascaras; solo se ramifica sobre rechazar un candidato,
+  sobre `r` o `s` cero y sobre longitudes y contadores. Mirado en el desensamblado de x86-64 en release con LTO (no es una
+  prueba automatica: hay que repetirlo al encender y al cambiar de compilador).
+- **Borrado**: escalares, nonces y puntos se borran al soltarse, y cada operacion publica limpia al salir 32 KiB de la
+  pila que uso. Barrida la pila con un arnes: sin la limpieza quedaban el secreto de ECDH y, al calcular la publica, la
+  privada; con ella, nada. No se alcanzan los registros ni lo que copie quien recibe el resultado.
+- Medida (release, un hilo, maquina de desarrollo con otras compilaciones; propio / CNG, en microsegundos): firmar
+  P-256 107-120 / 146, P-384 340-370 / 315, P-521 930 / 1200; ECDH 100 / 147, 320 / 330, 870 / 1200; generar 100 / 215,
+  310 / 505, 850 / 1820. Verificar es mas lento que CNG: 1,2 (P-256) a 2 (P-384) veces.
+- Pruebas: RFC 6979 A.2.5 a A.2.7 (18 firmas), escalares de borde, puntos ajenos malos, muestreo y nonce fuera de rango
+  (`curvas/privado/tests.rs`); contraste con CNG en los dos sentidos y Wycheproof `ecdh` (ficheros `webcrypto` y
+  `ecpoint`) caso a caso (`propio_tests.rs`). Sin prueba: la reduccion de `r` cuando `x(kG) >= n` (probabilidad 2^-128).
+
+Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), RSA privado (con `Vec`: `num` reserva y no borra por
+producto) y que un revisor independiente mire todo lo anterior antes de encenderlo. `ecpoint.rs` (descompresion) aun lleva
+su propia aritmetica de campo.
 
 ## SHA-3 y ML-KEM-768 (para TLS)
 `keccak` (FIPS 202: SHA3-256/512, SHAKE128/256) y `mlkem` (FIPS 203, solo ML-KEM-768), propios, en Rust seguro. No se

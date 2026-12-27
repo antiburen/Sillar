@@ -1,16 +1,20 @@
-//! Puntos de P-256, P-384 y P-521 y verificacion de firmas ECDSA (FIPS 186-5, 6.4.2).
+//! Puntos de P-256, P-384 y P-521 y verificacion de firmas ECDSA (FIPS 186-5, 6.4.2). Lo que toca claves privadas
+//! (generar, ECDH y firmar) esta en [`privado`].
 //!
 //! Coordenadas proyectivas homogeneas y las formulas completas para `a = -3` de Renes, Costello y Batina («Complete
 //! addition formulas for prime order elliptic curves», 2016, algoritmos 4 y 6): la misma secuencia de operaciones vale
 //! para cualquier par de puntos (iguales, opuestos o el del infinito), sin casos aparte. Campo y escalares van en la
-//! forma de Montgomery de [`num`](crate::num). Sumar y doblar son de tiempo constante; el producto escalar de aqui es
-//! solo el de verificar, de tiempo variable.
+//! forma de Montgomery de [`num`](crate::num). Sumar y doblar son de tiempo constante; el producto escalar de este
+//! archivo es solo el de verificar, de tiempo variable.
 
 use std::sync::LazyLock;
 
 use sillar_sys::crypto::keys::Curve;
 
 use crate::num::{self, Modulo};
+use crate::wipe_u64;
+
+pub mod privado;
 
 /// Parametros de dominio de NIST SP 800-186, 3.2.1 (los de FIPS 186-4, D.1.2), en hexadecimal: primo del campo `p`,
 /// orden `n` del punto base, coeficiente `b` de `y^2 = x^3 - 3x + b` y punto base `G`. Cofactor 1.
@@ -60,11 +64,20 @@ fn hex<const N: usize>(s: &str) -> [u64; N] {
 }
 
 /// Punto `(X : Y : Z)` en la forma de Montgomery; `x = X/Z`, `y = Y/Z`, y el del infinito es `(0 : 1 : 0)`.
-#[derive(Clone, Copy)]
+/// No es `Copy` y se borra al soltarse: con una privada o un nonce por medio, sus coordenadas los delatan.
+#[derive(Clone)]
 struct Punto<const N: usize> {
     x: [u64; N],
     y: [u64; N],
     z: [u64; N],
+}
+
+impl<const N: usize> Drop for Punto<N> {
+    fn drop(&mut self) {
+        wipe_u64(&mut self.x);
+        wipe_u64(&mut self.y);
+        wipe_u64(&mut self.z);
+    }
 }
 
 struct Curva<const N: usize> {
@@ -87,7 +100,7 @@ impl<const N: usize> Curva<N> {
         let b = p.entrar(&hex(d.b));
         let g = Punto { x: p.entrar(&hex(d.gx)), y: p.entrar(&hex(d.gy)), z: *p.uno() };
         let cero = Punto { x: p.cero(), y: *p.uno(), z: p.cero() };
-        let mut c = Curva { p, n, b, tabla_g: [cero; 16], largo: d.largo };
+        let mut c = Curva { p, n, b, tabla_g: std::array::from_fn(|_| cero.clone()), largo: d.largo };
         c.tabla_g = c.tabla(&g);
         c
     }
@@ -198,7 +211,7 @@ impl<const N: usize> Curva<N> {
     }
 
     fn tabla(&self, q: &Punto<N>) -> [Punto<N>; 16] {
-        let mut t = [self.infinito(); 16];
+        let mut t: [Punto<N>; 16] = std::array::from_fn(|_| self.infinito());
         for i in 1..16 {
             t[i] = self.sumar(&t[i - 1], q);
         }
@@ -235,10 +248,15 @@ impl<const N: usize> Curva<N> {
     /// mucho, reducido modulo `n`. La norma admite el resumen de cualquier funcion y esa regla vale para cualquier
     /// longitud (CNG, igual); vacio no es un resumen y `e = 0` deja firmar sin la privada: se rechaza antes.
     fn entero_de_resumen(&self, resumen: &[u8]) -> [u64; N] {
-        let tomados = resumen.len().min(self.largo);
+        // Menor que 2^bits(n) <= 2n.
+        self.n.reducir_una(self.de_la_izquierda(&resumen[..resumen.len().min(self.largo)]))
+    }
+
+    /// Los `bits(n)` de la izquierda de `b` (de `largo` bytes como mucho), sin reducir.
+    fn de_la_izquierda(&self, b: &[u8]) -> [u64; N] {
         let mut e = [0u64; N];
-        num::de_bytes(&mut e, &resumen[..tomados]);
-        let sobran = (8 * tomados).saturating_sub(num::bits_publico(self.n.m()));
+        num::de_bytes(&mut e, b);
+        let sobran = (8 * b.len()).saturating_sub(num::bits_publico(self.n.m()));
         // Solo pasa con P-521 (521 bits en 66 bytes), y son menos de 8.
         if sobran > 0 {
             for i in 0..N {
@@ -246,8 +264,7 @@ impl<const N: usize> Curva<N> {
                 e[i] = e[i] >> sobran | arriba;
             }
         }
-        // Menor que 2^bits(n) <= 2n.
-        self.n.reducir_una(e)
+        e
     }
 
     fn verificar_publico(&self, x: &[u8], y: &[u8], resumen: &[u8], firma: &[u8]) -> bool {

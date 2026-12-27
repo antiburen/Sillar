@@ -14,8 +14,9 @@
 
 mod aes;
 pub mod alg;
-// Aritmetica propia para verificar firmas (`num`, `curvas`, `rsa_nucleo`): el producto aun verifica con CNG, asi que
-// solo se compila en las pruebas. Al encenderla se quita el `cfg(test)`; mientras, ni codigo muerto ni `allow`.
+// Aritmetica propia de clave publica (`num`, `curvas`, `rsa_nucleo`): verificar firmas y, en las curvas, generar, ECDH
+// y firmar. El producto aun usa CNG, asi que solo se compila en las pruebas. Al encenderla se quita el `cfg(test)`;
+// mientras, ni codigo muerto ni `allow`.
 #[cfg(test)]
 mod curvas;
 pub mod der;
