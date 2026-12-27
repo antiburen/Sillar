@@ -26,6 +26,7 @@ dependencies = [
  "sillar-profile",
  "sillar-protocol",
  "sillar-renderer",
+ "sillar-setup",
  "sillar-strings",
  "sillar-sys",
  "sillar-sys-devices",
@@ -704,6 +705,14 @@ version = "0.1.0"
 dependencies = [
  "sillar-css-syntax",
  "sillar-dom",
+]
+
+[[package]]
+name = "sillar-setup"
+version = "0.1.0"
+dependencies = [
+ "sillar-strings",
+ "sillar-sys",
 ]
 
 [[package]]

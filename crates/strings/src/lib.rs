@@ -613,6 +613,28 @@ pub const SUBMIT_BUTTON: &Text = &Text::new("Enviar", "Submit");
 pub const RESET_BUTTON: &Text = &Text::new("Restablecer", "Reset");
 pub const DETAILS_SUMMARY: &Text = &Text::new("Detalles", "Details");
 
+// Instalador de Windows
+pub const SETUP_CAPTION: &Text = &Text::new("Instalación de Sillar", "Sillar Setup");
+pub const SETUP_APP_NOTE: &Text = &Text::new("Navegador web", "Web browser");
+pub const SETUP_HTML_DOC: &Text = &Text::new("Documento HTML de Sillar", "Sillar HTML Document");
+pub const SETUP_PDF_DOC: &Text = &Text::new("Documento PDF de Sillar", "Sillar PDF Document");
+pub const SETUP_URL_DOC: &Text = &Text::new("Dirección web de Sillar", "Sillar URL");
+pub const SETUP_DESKTOP: &Text = &Text::new("¿Crear también un acceso directo en el escritorio?", "Also create a desktop shortcut?");
+pub const SETUP_OPEN: &Text = &Text::new("Sillar está abierto. Ciérralo y pulsa Reintentar.", "Sillar is open. Close it and click Retry.");
+pub const SETUP_BUSY: &Text =
+    &Text::new("Ya hay otra instalación o desinstalación de Sillar en marcha.", "Another installation or removal of Sillar is already running.");
+pub const SETUP_INSTALLED: &Text = &Text::new(
+    "Sillar está instalado; lo tienes en el menú Inicio.\n\nPara que sea tu navegador predeterminado, elígelo en Configuración de Windows > Aplicaciones > Aplicaciones predeterminadas.",
+    "Sillar is installed. You will find it in the Start menu.\n\nTo make it your default browser, choose it in Windows Settings > Apps > Default apps.",
+);
+pub const SETUP_UPDATED: &Text = &Text::new("Sillar está actualizado. Tus datos se conservan.", "Sillar is up to date. Your data has been kept.");
+pub const UNINSTALL_ASK: &Text = &Text::new("¿Desinstalar Sillar?", "Uninstall Sillar?");
+pub const UNINSTALL_DATA: &Text = &Text::new(
+    "¿Borrar también tus datos de navegación (historial, marcadores, contraseñas, cookies y ajustes)?\n\nNo se puede deshacer.",
+    "Also delete your browsing data (history, bookmarks, passwords, cookies and settings)?\n\nThis cannot be undone.",
+);
+pub const UNINSTALL_DONE: &Text = &Text::new("Sillar se ha desinstalado.", "Sillar has been uninstalled.");
+
 /// Todas las constantes de texto, para las pruebas de traduccion (una prueba comprueba que no falta
 /// ninguna).
 pub const ALL: &[(&str, &Text)] = &[
@@ -941,6 +963,19 @@ pub const ALL: &[(&str, &Text)] = &[
     ("SUBMIT_BUTTON", SUBMIT_BUTTON),
     ("RESET_BUTTON", RESET_BUTTON),
     ("DETAILS_SUMMARY", DETAILS_SUMMARY),
+    ("SETUP_CAPTION", SETUP_CAPTION),
+    ("SETUP_APP_NOTE", SETUP_APP_NOTE),
+    ("SETUP_HTML_DOC", SETUP_HTML_DOC),
+    ("SETUP_PDF_DOC", SETUP_PDF_DOC),
+    ("SETUP_URL_DOC", SETUP_URL_DOC),
+    ("SETUP_DESKTOP", SETUP_DESKTOP),
+    ("SETUP_OPEN", SETUP_OPEN),
+    ("SETUP_BUSY", SETUP_BUSY),
+    ("SETUP_INSTALLED", SETUP_INSTALLED),
+    ("SETUP_UPDATED", SETUP_UPDATED),
+    ("UNINSTALL_ASK", UNINSTALL_ASK),
+    ("UNINSTALL_DATA", UNINSTALL_DATA),
+    ("UNINSTALL_DONE", UNINSTALL_DONE),
     ("CAPTIONS_OFF", CAPTIONS_OFF),
     ("CAPTIONS_UNKNOWN", CAPTIONS_UNKNOWN),
     ("PIP_TITLE", PIP_TITLE),
@@ -1404,6 +1439,47 @@ pub fn form_nearest(value: &str) -> String {
         format!("Introduce un valor válido. El valor válido más aproximado es {value}."),
         format!("Please enter a valid value. The nearest valid value is {value}."),
     )
+}
+
+/// Instalador: confirmar la instalacion, con la carpeta donde se copia.
+pub fn setup_install(version: &str, folder: &str) -> String {
+    tr(
+        format!("¿Instalar Sillar {version} para tu usuario?\n\nSe copiará en:\n{folder}\n\nNo hacen falta permisos de administrador."),
+        format!("Install Sillar {version} for your user account?\n\nIt will be copied to:\n{folder}\n\nNo administrator rights are needed."),
+    )
+}
+
+pub fn setup_update(installed: &str, version: &str) -> String {
+    tr(
+        format!("¿Actualizar Sillar {installed} a la versión {version}?\n\nTus datos se conservan."),
+        format!("Update Sillar {installed} to version {version}?\n\nYour data is kept."),
+    )
+}
+
+/// Instalador: la misma version que ya esta puesta.
+pub fn setup_reinstall(version: &str) -> String {
+    tr(
+        format!("Sillar {version} ya está instalado.\n\n¿Instalarlo de nuevo? Tus datos se conservan."),
+        format!("Sillar {version} is already installed.\n\nInstall it again? Your data is kept."),
+    )
+}
+
+pub fn setup_downgrade(installed: &str, version: &str) -> String {
+    tr(
+        format!("Ya está instalado Sillar {installed}, más nuevo que este ({version}).\n\n¿Sustituirlo por el antiguo? Puede que no lea bien tus datos."),
+        format!(
+            "Sillar {installed} is already installed and is newer than this one ({version}).\n\nReplace it with the older one? It may not read your data correctly."
+        ),
+    )
+}
+
+pub fn setup_failed(error: &str) -> String {
+    tr(format!("No se ha podido completar.\n\n{error}"), format!("Setup could not finish.\n\n{error}"))
+}
+
+/// Instalador: desinstalado, pero quedan cosas por algun motivo (una por linea).
+pub fn uninstall_left(what: &str) -> String {
+    tr(format!("Sillar se ha desinstalado, pero no se ha borrado:\n\n{what}"), format!("Sillar has been uninstalled, but this was not deleted:\n\n{what}"))
 }
 
 #[cfg(test)]

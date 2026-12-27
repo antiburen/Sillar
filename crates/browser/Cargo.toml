@@ -23,6 +23,7 @@ sillar-strings.workspace = true
 sillar-mediaproc.workspace = true
 sillar-gpuproc.workspace = true
 sillar-renderer.workspace = true
+sillar-setup.workspace = true
 sillar-profile.workspace = true
 sillar-host.workspace = true
 sillar-capture.workspace = true

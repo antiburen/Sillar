@@ -83,6 +83,11 @@ pub fn main_entry() {
         renderer::child_main(renderer::ENGINE);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Instalar o desinstalar: lo piden el primer argumento o el nombre del ejecutable.
+    #[cfg(windows)]
+    if let Some(code) = sillar_setup::run_if_asked(&args, env!("CARGO_PKG_VERSION"), profile::default_dir(), &instance::in_use) {
+        std::process::exit(code);
+    }
     if let Some(why) = cmdline::refusal(&args) {
         eprintln!("{why}");
         std::process::exit(cmdline::REFUSED);

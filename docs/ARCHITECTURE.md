@@ -389,6 +389,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
 | mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
+| setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
 | sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |
 

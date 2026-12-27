@@ -113,6 +113,11 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
     }
 }
 
+/// Si un navegador abierto tiene el perfil de `dir`, que ha de existir.
+pub(crate) fn in_use(dir: &Path) -> bool {
+    !matches!(SingleInstance::acquire(&name_of(dir)), Ok(Some(_)))
+}
+
 /// El mismo para todas las formas de escribir la carpeta del perfil.
 fn name_of(dir: &Path) -> String {
     let _ = sillar_sys::system::create_private_dir_all(dir);

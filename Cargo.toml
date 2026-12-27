@@ -17,6 +17,7 @@ sillar-sys-capture = { path = "crates/sys-capture" }
 sillar-sys-devices = { path = "crates/sys-devices" }
 sillar-arch = { path = "crates/arch" }
 sillar-strings = { path = "crates/strings" }
+sillar-setup = { path = "crates/setup" }
 sillar-mediaproc = { path = "crates/mediaproc" }
 sillar-gpuproc = { path = "crates/gpuproc" }
 sillar-renderer = { path = "crates/renderer" }

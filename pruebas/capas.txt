@@ -42,6 +42,8 @@ crate sillar-css-syntax 0
 crate sillar-pool       0
 
 # Capa 1: red, analizadores y decodificadores.
+# El instalador de Windows: solo lo usa la aplicacion.
+crate sillar-setup      2  sillar-sys sillar-strings
 # Las reglas de los valores de formulario, en un solo sitio para el motor y los scripts.
 crate sillar-formvalue  1  sillar-strings
 # Lo que comparten el broker y los lados del navegador de la GPU y de los medios.
@@ -189,7 +191,7 @@ crate sillar-host       8  sillar-sys sillar-crypto sillar-url sillar-codec sill
 crate sillar-renderer   9  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
+crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un
