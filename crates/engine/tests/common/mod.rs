@@ -57,6 +57,8 @@ pub struct Fake {
     pub preconnects: Vec<(String, bool, bool)>,
     pub titles: Vec<String>,
     pub favicons: Vec<(u32, u32)>,
+    /// RGBA del ultimo icono.
+    pub favicon_pixels: Vec<u8>,
     pub cursors: Vec<Cursor>,
     pub links: Vec<Option<String>>,
     pub navigations: Vec<NavigationRequest>,
@@ -250,6 +252,7 @@ impl Host for Fake {
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         self.favicons.push((width, height));
+        self.favicon_pixels = rgba;
     }
     fn set_cursor(&mut self, cursor: Cursor) {
         self.cursors.push(cursor);

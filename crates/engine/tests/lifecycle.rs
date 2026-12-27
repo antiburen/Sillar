@@ -177,6 +177,24 @@ fn favicon_is_decoded_and_small() {
 }
 
 #[test]
+fn a_vector_favicon_is_drawn_small_with_its_colours() {
+    let mut t = Test::new();
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 320'><rect width='640' height='320' fill='#ff8000' fill-opacity='.5'/></svg>";
+    t.resource("https://example.test/i.svg", "image/svg+xml", svg.as_bytes().to_vec());
+    t.load("<link rel=icon href=/i.svg type=image/svg+xml sizes=any>");
+    assert_eq!(t.host.favicons, [(32, 16)]);
+    // RGBA sin premultiplicar.
+    let p = &t.host.favicon_pixels[(8 * 32 + 16) * 4..][..4];
+    assert!(p.iter().zip([255u8, 128, 0, 128]).all(|(a, b)| a.abs_diff(b) <= 2), "{p:?}");
+
+    // Un archivo que no es un SVG de verdad no pone icono.
+    let mut t = Test::new();
+    t.resource("https://example.test/i.svg", "image/svg+xml", b"<svg".to_vec());
+    t.load("<link rel=icon href=/i.svg>");
+    assert!(t.host.favicons.is_empty());
+}
+
+#[test]
 fn plain_text_and_image_documents() {
     let mut t = Test::new();
     t.load_as("https://example.test/a.txt", "text/plain; charset=iso-8859-1", b"<b>no es html</b>\nl\xednea & fin");

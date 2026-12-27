@@ -224,4 +224,4 @@ No soportado o pendiente:
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento
   con `filter` o `backdrop-filter` los enlaces se pintan como no visitados, para que el tiempo del filtro no lo delate
   (Chrome sí los pinta). Las mezclas (`mix-blend-mode`) no llevan esa condición.
-- La página no pide `/favicon.ico` si no lo declara.
+- La página no pide `/favicon.ico` si no lo declara. El icono puede ser SVG: se dibuja a 32 px, con sus colores.

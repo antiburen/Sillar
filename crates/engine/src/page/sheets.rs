@@ -7,7 +7,7 @@ use crate::util::trim;
 use crate::view::{SheetSlot, View, allowed};
 use sillar_css::{MediaList, Origin, StyleSheet};
 use sillar_dom::NodeId;
-use sillar_svg::pixels::looks_like_svg;
+use sillar_svg::pixels::{looks_like_svg, rasterize};
 use sillar_url::Url;
 use std::rc::Rc;
 
@@ -390,8 +390,27 @@ impl Doc {
 
     // --- Imagenes ---
 
+    /// Un icono SVG, dibujado con su proporcion en 32 px de lado y sin premultiplicar.
+    fn vector_favicon(&self, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        let svg = sillar_svg::load(bytes, &self.view.shared.shaper())?;
+        let (w, h) = svg.size.concrete();
+        let k = 32.0 / w.max(h).max(1e-3);
+        let side = |v: f32| (v * k).round().clamp(1.0, 32.0) as u32;
+        let img = rasterize(&svg.list, (w, h), (side(w), side(h)))?;
+        let mut out = Vec::with_capacity(img.data.len());
+        for p in img.data.as_chunks::<4>().0 {
+            let a = u32::from(p[3]);
+            let un = |c: u8| (u32::from(c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+            out.extend_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
+        }
+        Some((img.width, img.height, out))
+    }
+
     pub(crate) fn favicon(&mut self, host: &mut dyn Host, bytes: &[u8]) {
         if looks_like_svg(bytes) {
+            if let Some((w, h, rgba)) = self.vector_favicon(bytes) {
+                host.set_favicon(w, h, rgba);
+            }
             return;
         }
         let limits = sillar_image::Limits { max_pixels: 1 << 22, max_bytes: 16 << 20, max_dimension: 2048 };
