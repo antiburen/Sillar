@@ -321,6 +321,7 @@ impl AesEcb
 impl AesGcmKey
 impl AsHandle for SandboxedProcess
 impl AsHandle for super::Process
+impl AsRef<Path> for Pinned
 impl AsRef<[u8]> for FrozenMemory
 impl AsyncChannel
 impl AudioDecoder
@@ -424,6 +425,9 @@ ipc::shm: enum SharedAccess
 ipc::shm: struct FrozenMemory
 ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
+links: fn open(path: &Path) -> io::Result<File>
+links: fn pin(path: &Path) -> io::Result<Pinned>
+links: struct Pinned
 media: use com::{error_code, start_media_foundation, startup_steps}
 media: use mf::{ AudioChunk, AudioDecoder, Codec, ColorMatrix, Container, Demuxed, Demuxer, MAX_AUDIO_CHANNELS, MAX_VIDEO_PIXELS, MAX_VIDEO_SIDE, Packet, PixelLayout, StreamInfo, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFormat, VideoFrame }
 media: use stream::ByteSource
@@ -524,6 +528,7 @@ mod alloc
 mod crypto
 mod crypto::keys
 mod ipc
+mod links
 mod media
 mod media::audio
 mod memory
@@ -542,6 +547,7 @@ mod window
 mod window::auth
 mod window::clipboard
 mod window::dialog
+net: const KEEPALIVE_ERRORS: [i32; 2]
 net: fn abort(stream: &TcpStream)
 net: fn is_keepalive_failure(error: &io::Error) -> bool
 net: fn keepalive(stream: &TcpStream) -> io::Result<Option<(Duration, Duration)>>
@@ -658,13 +664,16 @@ system: MemoryStatus.load_percent: u32
 system: MemoryStatus.total_physical: u64
 system: const MAX_EXTERNAL_URL: usize
 system: enum ExternalUrlError
+system: fn create_private_dir_all(dir: &Path) -> io::Result<()>
 system: fn disk_space(dir: &Path) -> io::Result<(u64, u64)>
 system: fn local_data_dir() -> io::Result<PathBuf>
+system: fn mark_from_internet(path: &Path) -> io::Result<()>
 system: fn memory_status() -> io::Result<MemoryStatus>
 system: fn on_fixed_drive(path: &Path) -> bool
 system: fn open_external(url: &str) -> io::Result<()>
 system: fn preferred_languages() -> io::Result<Vec<String>>
 system: fn prefers_dark_theme() -> bool
+system: fn private(options: &mut OpenOptions) -> &mut OpenOptions
 system: fn replace_file(from: &Path, to: &Path) -> io::Result<()>
 system: fn set_sparse(file: &File) -> io::Result<()>
 system: fn system_directory() -> io::Result<PathBuf>
@@ -675,6 +684,7 @@ system: fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()>
 system: struct LowMemoryMonitor(os::LowMemoryMonitor)
 system: struct MemoryStatus
 system: struct SingleInstance
+system: use os::testing
 system: use windows::session_disconnected
 system::windows: fn session_disconnected() -> bool
 time: CivilTime.day: u8
@@ -730,9 +740,8 @@ tls: fn prepare_verifier()
 tls: fn verify_chain(server_name: &str, chain: &[Vec<u8>]) -> Result<(Vec<CertificateInfo>, bool), TlsError>
 tls: struct CertificateInfo
 tls: struct ConnectionInfo
-tls: struct TlsStream<S>
-tls: use test_root::set_test_root
-tls::test_root: fn set_test_root(der: &[u8])
+tls: struct TlsStream<S>(os::TlsStream<S>)
+tls: use windows::set_test_root
 unsafe impl GlobalAlloc for Counting
 unsafe impl GlobalAlloc for ThreadCounting
 unsafe impl Send for AesGcmKey
