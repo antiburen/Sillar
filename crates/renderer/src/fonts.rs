@@ -133,13 +133,11 @@ mod tests {
     /// Congelada se usa la propia seccion; sin congelar, una copia que ya no cambia.
     #[test]
     fn only_frozen_sections_are_borrowed() {
-        use std::os::windows::io::AsHandle;
-        let me = sillar_sys::process::current_process();
         let m = SharedMemory::create(8).unwrap();
         m.write(0, b"antes...").unwrap();
         let replies = FontReplies::default();
         for (file, frozen) in [(1, false), (2, true)] {
-            let h = m.share_with(me.as_handle(), SharedAccess::ReadOnly).unwrap();
+            let h = m.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).unwrap();
             replies.deliver(file, Some((h.0, 8)), frozen);
         }
         let (copied, borrowed) = (replies.wait(1, || {}).unwrap(), replies.wait(2, || {}).unwrap());

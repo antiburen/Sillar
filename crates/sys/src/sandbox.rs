@@ -516,9 +516,14 @@ impl SandboxedProcess {
         set_job_limits(&self.job, bytes)
     }
 
+    /// Este proceso, para compartir regiones con el.
+    pub fn peer(&self) -> crate::ipc::Peer<'_> {
+        crate::ipc::Peer::process(self.process.as_handle())
+    }
+
     /// Comparte `memory` con este proceso; el valor devuelto es valido en el.
     pub fn share(&self, memory: &crate::ipc::SharedMemory, access: crate::ipc::SharedAccess) -> io::Result<crate::ipc::SharedHandle> {
-        memory.share_with(self.process.as_handle(), access)
+        memory.share_with(self.peer(), access)
     }
 
     /// Tiempo de CPU que lleva gastado el proceso, con todos sus hilos.
@@ -536,7 +541,7 @@ impl SandboxedProcess {
 }
 
 impl AsHandle for SandboxedProcess {
-    /// Handle del proceso, p. ej. para [`crate::ipc::SharedMemory::share_with`].
+    /// Handle del proceso.
     fn as_handle(&self) -> BorrowedHandle<'_> {
         self.process.as_handle()
     }

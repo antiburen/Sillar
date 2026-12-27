@@ -405,7 +405,7 @@ fn run_child(data: &[u8], base: SandboxConfig) -> (Vec<String>, Option<u32>, boo
     let (child, chan) = sandbox::launch(&cfg).expect("el sandbox debe poder aplicarse");
     let shm = SharedMemory::create(data.len()).unwrap();
     shm.write(0, data).unwrap();
-    let h = shm.share_with(std::os::windows::io::AsHandle::as_handle(&child), SharedAccess::ReadOnly).unwrap();
+    let h = shm.share_with(sillar_sys::ipc::Peer::process(std::os::windows::io::AsHandle::as_handle(&child)), SharedAccess::ReadOnly).unwrap();
     let params =
         format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), sillar_sys::system::system_directory().unwrap().display());
     let mut lines = Vec::new();

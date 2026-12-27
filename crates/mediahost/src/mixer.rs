@@ -829,7 +829,7 @@ mod tests {
 
     /// Otra vista de la misma memoria compartida (lo que escribe el proceso de medios).
     fn twin(m: &SharedMemory) -> Shm {
-        let h = m.share_with(sillar_sys::process::current_process(), sillar_sys::ipc::SharedAccess::ReadWrite).unwrap();
+        let h = m.share_with(sillar_sys::ipc::Peer::this_process(), sillar_sys::ipc::SharedAccess::ReadWrite).unwrap();
         Shm(SharedMemory::open_received(h, m.len(), sillar_sys::ipc::SharedAccess::ReadWrite).unwrap())
     }
 

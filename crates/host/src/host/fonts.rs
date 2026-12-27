@@ -1,13 +1,12 @@
 //! Fuentes del sistema compartidas con la interfaz y servidas a los renderers.
 
 use sillar_protocol::{ToRenderer, limits};
-use sillar_sys::ipc::{AsyncChannel, FrozenMemory, IpcError, SharedAccess, SharedMemory};
+use sillar_sys::ipc::{AsyncChannel, FrozenMemory, IpcError, Peer, SharedAccess, SharedMemory};
 use sillar_sys::sandbox::SandboxedProcess;
 use sillar_text::db::DirSource;
 use sillar_text::{FontBytes, FontDb, FontSource};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::os::windows::io::{AsHandle, BorrowedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -83,7 +82,7 @@ struct Served {
 
 impl Served {
     /// La seccion de `path` compartida con `process`: (handle, longitud) y si esta congelada.
-    fn share(&mut self, file: u32, path: &Path, process: BorrowedHandle<'_>) -> Option<(u64, u64, bool)> {
+    fn share(&mut self, file: u32, path: &Path, process: Peer<'_>) -> Option<(u64, u64, bool)> {
         // Lo que no se pudo congelar se vuelve a intentar la proxima vez.
         if let Entry::Vacant(free) = self.frozen.entry(file)
             && let Some(m) = self.fonts.as_deref().and_then(|d| freeze(path, d))
@@ -151,7 +150,7 @@ impl FontServer {
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 };
-                let answer = (file < files).then(|| source.path(file)).flatten().and_then(|p| served.share(file, p, process.as_handle()));
+                let answer = (file < files).then(|| source.path(file)).flatten().and_then(|p| served.share(file, p, process.peer()));
                 let frozen = answer.is_some_and(|a| a.2);
                 unsent.post(chan, ToRenderer::FontData { file, shared: answer.map(|a| (a.0, a.1)), frozen }.encode());
             }
@@ -204,10 +203,9 @@ mod tests {
             std::fs::write(f, b"fuente").unwrap();
         }
         let mut served = Served { fonts: Some(dir.canonicalize().unwrap()), frozen: HashMap::new() };
-        let me = sillar_sys::process::current_process();
         let writer = std::fs::OpenOptions::new().write(true).open(&busy).unwrap();
         let mut share = |file, path: &Path| {
-            let (h, len, frozen) = served.share(file, path, me.as_handle()).unwrap();
+            let (h, len, frozen) = served.share(file, path, Peer::this_process()).unwrap();
             assert_eq!(len, 6);
             let m = SharedMemory::open_received(sillar_sys::ipc::SharedHandle(h), 6, SharedAccess::ReadOnly).unwrap();
             let mut read = [0; 6];

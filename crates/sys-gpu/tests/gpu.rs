@@ -232,7 +232,7 @@ fn shared_texture_crosses_devices() {
     assert!(close(&consumer.read_back(&opened).unwrap(), &px));
     // Un handle que no es una textura compartida no se abre.
     let shm = SharedMemory::create(4096).unwrap();
-    let bogus = shm.share_with(sillar_sys::process::current_process(), SharedAccess::ReadOnly).unwrap();
+    let bogus = shm.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).unwrap();
     let bogus = gpu::receive_shared_handle(sillar_sys::process::current_process(), bogus.0).unwrap();
     assert!(consumer.open_shared(bogus.as_handle()).is_err());
     assert!(gpu::receive_shared_handle(sillar_sys::process::current_process(), 0).is_err());
@@ -719,7 +719,7 @@ fn run_child(data: &[u8], base: SandboxConfig, consumer: Option<&Device>, el: &s
     };
     let shm = SharedMemory::create(data.len()).unwrap();
     shm.write(0, data).unwrap();
-    let h = shm.share_with(child.as_handle(), SharedAccess::ReadOnly).unwrap();
+    let h = shm.share_with(sillar_sys::ipc::Peer::process(child.as_handle()), SharedAccess::ReadOnly).unwrap();
     let params =
         format!("{}\n{}\n{}\n{}\n{}", h.0, data.len(), tcp.local_addr().unwrap(), secret.display(), sillar_sys::system::system_directory().unwrap().display());
     let mut run = Run { lines: Vec::new(), shared_ok: None, surface_ok: None, surface_skipped: false, leaked: false };

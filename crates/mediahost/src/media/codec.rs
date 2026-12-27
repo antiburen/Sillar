@@ -25,7 +25,6 @@ use sillar_protocol::{DocumentId, PageId, ToRenderer};
 use sillar_sys::ipc::{AsyncChannel, SharedAccess};
 use sillar_sys::sandbox::{MediaProfile, SandboxedProcess};
 use std::collections::{HashMap, VecDeque};
-use std::os::windows::io::AsHandle;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -278,8 +277,8 @@ fn needs(map: &mut HashMap<u32, Decoder>, pool: &mut Pool, key: u32, serial: u32
         }
         return true;
     };
-    let media = shm.share_with(process.process.as_handle(), SharedAccess::ReadWrite);
-    let renderer = shm.share_with(d.who.renderer.as_handle(), SharedAccess::ReadOnly);
+    let media = shm.share_with(process.process.peer(), SharedAccess::ReadWrite);
+    let renderer = shm.share_with(d.who.renderer.peer(), SharedAccess::ReadOnly);
     let (Ok(media), Ok(renderer)) = (media, renderer) else {
         pool.released(host, owner, section);
         pool.unmapped(host, key, serial);
