@@ -287,6 +287,16 @@ const SAVE_AS: &Text
 const SEARCH_HISTORY: &Text
 const SELECT_ALL: &Text
 const SETTINGS: &Text
+const SETUP_APP_NOTE: &Text
+const SETUP_BUSY: &Text
+const SETUP_CAPTION: &Text
+const SETUP_DESKTOP: &Text
+const SETUP_HTML_DOC: &Text
+const SETUP_INSTALLED: &Text
+const SETUP_OPEN: &Text
+const SETUP_PDF_DOC: &Text
+const SETUP_UPDATED: &Text
+const SETUP_URL_DOC: &Text
 const SET_ABOUT: &Text
 const SET_APPEARANCE: &Text
 const SET_ASK_DOWNLOAD: &Text
@@ -346,6 +356,9 @@ const TP_BLOCKED_TEXT: &Text
 const TP_BLOCKED_TITLE: &Text
 const TP_BLOCK_BUTTON: &Text
 const UNDO: &Text
+const UNINSTALL_ASK: &Text
+const UNINSTALL_DATA: &Text
+const UNINSTALL_DONE: &Text
 const UNLOADED_TITLE: &Text
 const UNMUTE_TAB: &Text
 const UNPIN: &Text
@@ -403,6 +416,11 @@ fn search_for(text: &str, engine: &str) -> String
 fn search_with(engine: &str) -> String
 fn set_lang(l: Lang)
 fn set_lang_from_env()
+fn setup_downgrade(installed: &str, version: &str) -> String
+fn setup_failed(error: &str) -> String
+fn setup_install(version: &str, folder: &str) -> String
+fn setup_reinstall(version: &str) -> String
+fn setup_update(installed: &str, version: &str) -> String
 fn shortcut(keys: &str) -> String
 fn sign_in_to(origin: &str) -> String
 fn site_cookies(state: &str) -> String
@@ -413,6 +431,7 @@ fn tp_access(embedded: &str, top: &str, granted: bool) -> String
 fn tp_exception(host: &str) -> String
 fn tp_sites(hosts: &[String]) -> String
 fn tr(es: String, en: String) -> String
+fn uninstall_left(what: &str) -> String
 fn unsupported_text(scheme: &str) -> String
 fn upload_folder_text(origin: &str, embedded: bool) -> String
 fn upload_folder_title(count: usize) -> String

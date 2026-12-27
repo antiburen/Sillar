@@ -1,0 +1,54 @@
+# Interfaz publica de sillar-setup (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Exit::Cancelled = 4
+Exit::Done = 0
+Exit::Failed = 1
+Exit::Newer = 5
+Exit::Running = 3
+Exit::Usage = 2
+Package.exe: PathBuf
+Package.version: String
+Paths.desktop: PathBuf
+Paths.install: PathBuf
+Paths.profile: Option<PathBuf>
+Paths.start_menu: PathBuf
+Paths.temp: PathBuf
+Paths:: fn exe(&self) -> PathBuf
+System: fn associations_changed(&mut self)
+System: fn create_shortcut(&mut self, link: &Path, target: &Path, description: &str) -> io::Result<()>
+System: fn delete_key(&mut self, key: &str) -> io::Result<()>
+System: fn delete_value(&mut self, key: &str, name: &str) -> io::Result<()>
+System: fn profile_in_use(&self, dir: &Path) -> bool
+System: fn running(&self, exe: &Path) -> bool
+System: fn set_dword(&mut self, key: &str, name: &str, value: u32) -> io::Result<()>
+System: fn set_string(&mut self, key: &str, name: &str, value: &str) -> io::Result<()>
+System: fn string(&self, key: &str, name: &str) -> io::Result<Option<String>>
+Ui: fn confirm(&mut self, text: &str, default_yes: bool) -> bool
+Ui: fn error(&mut self, text: &str)
+Ui: fn info(&mut self, text: &str)
+Ui: fn retry(&mut self, text: &str) -> bool
+command: Action::Install
+command: Action::Uninstall
+command: Options.action: Action
+command: Options.allow_downgrade: bool
+command: Options.delete_profile: bool
+command: Options.desktop_shortcut: bool
+command: Options.lang: Option<Lang>
+command: Options.silent: bool
+command: enum Action
+command: fn parse(args: &[String], exe: &Path) -> Option<Result<Options, String>>
+command: struct Options
+const EXE_NAME: &str
+enum Exit
+impl Paths
+install: fn install(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, opts: &Options) -> Exit
+struct Package
+struct Paths
+trait System
+trait Ui
+uninstall: const PROFILE_MARKERS: [&str; 8]
+uninstall: fn uninstall(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, opts: &Options) -> Exit
+use command::{Action, Options, parse}
+use install::install
+use uninstall::{PROFILE_MARKERS, uninstall}
+use windows::run_if_asked
+windows: fn run_if_asked(args: &[String], version: &str, profile: Option<PathBuf>, profile_in_use: &dyn Fn(&Path) -> bool) -> Option<i32>
