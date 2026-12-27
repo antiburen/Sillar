@@ -830,7 +830,12 @@ impl App {
         self.s.procs.idb.flush();
         self.s.procs.cache.flush();
         self.s.procs.flush_service_workers();
+        let unread = self.s.autofill.unread();
         self.s.autofill.save();
+        // Lo que no se podia leer se acaba de juntar: hay mas que ensenar.
+        if unread && !self.s.autofill.unread() {
+            self.autofill_changed();
+        }
         self.s.profile.flush_storage(&self.s.normal.storage);
         // La sesion es la de las ventanas normales. Sin ninguna abierta no se toca: queda la de la
         // ultima que hubo, aunque sigan las de incognito (como Chrome). Se compara con la

@@ -3,13 +3,16 @@
 //!
 //! Las credenciales salen hacia un renderer solo en `fill`, tras un clic del usuario en la lista
 //! que dibuja el navegador, y `Processes::autofill_fill` comprueba otra vez documento y origen.
+//!
+//! Lo pintado (las paginas, la lista de sugerencias) senala cada entrada por su [`EntryId`]. Todo
+//! cambio de lo guardado desde la interfaz acaba en [`App::autofill_changed`].
 
 use crate::app::window::{BrowserWindow, Focus, Hit};
 use crate::app::{App, Shared};
 use crate::passwords::addresses::{Address, AddressBook};
 use crate::passwords::clipboard::{SecretCopy, System};
 use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE};
-use crate::passwords::{Offer, PasswordStore, csv, generator};
+use crate::passwords::{EntryId, Offer, PasswordStore, csv, generator};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme};
 use sillar_gfx::Rect;
@@ -28,10 +31,10 @@ const MAX_ROWS: usize = 8;
 /// Accion de las paginas de contrasenas y direcciones.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PwAction {
-    Reveal(usize),
-    Copy(usize),
-    Edit(usize),
-    Delete(usize),
+    Reveal(EntryId),
+    Copy(EntryId),
+    Edit(EntryId),
+    Delete(EntryId),
     SaveEdit,
     CancelEdit,
     /// Pasa el teclado al campo `n` del formulario en edicion.
@@ -42,14 +45,14 @@ pub enum PwAction {
     RemoveNever(String),
     Pref(u32),
     AddAddress,
-    RemoveAddress(usize),
+    RemoveAddress(EntryId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    Credential(usize),
+    Credential(EntryId),
     Generate,
-    Address(usize),
+    Address(EntryId),
     Manage,
 }
 
@@ -63,10 +66,11 @@ pub struct Suggest {
     pub items: Vec<Item>,
 }
 
-/// Formulario en edicion en una pagina interna.
-#[derive(Clone, Debug)]
+/// Formulario en edicion en una pagina interna. Es de la ventana, como sus campos
+/// (`PageUi::form`): juntos, lo tecleado en una no se guarda en lo que se edita en otra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditTarget {
-    Credential(usize),
+    Credential(EntryId),
     Address,
 }
 
@@ -77,15 +81,14 @@ pub struct AutofillState {
     pub suggest: Option<Suggest>,
     /// Burbuja de guardar o actualizar por pestana.
     pub bubbles: HashMap<u64, Offer>,
-    /// Indices que se ven en claro en la pagina de contrasenas.
-    pub revealed: Vec<usize>,
+    /// Las que se ven en claro en la pagina de contrasenas.
+    pub revealed: Vec<EntryId>,
     reauth_until: Option<Instant>,
     /// En modo de prueba el dialogo del sistema nunca se muestra: esto hace sus veces.
     pub test_reauth: Option<bool>,
     pub test: bool,
     pub export_warning: bool,
     pub message: Option<String>,
-    pub editing: Option<EditTarget>,
     /// Lo que ocurrio, para los guiones de prueba (sin secretos).
     pub log: Vec<String>,
 }
@@ -104,7 +107,6 @@ impl AutofillState {
             test,
             export_warning: false,
             message: None,
-            editing: None,
             log: Vec::new(),
         }
     }
@@ -112,6 +114,20 @@ impl AutofillState {
     pub fn save(&mut self) {
         self.store.save();
         self.addresses.save();
+    }
+
+    /// Algo de lo guardado sigue sin poderse leer.
+    pub(crate) fn unread(&self) -> bool {
+        self.store.unread() || self.addresses.unread()
+    }
+
+    /// Lo que ofrece la fila de sugerencias sigue guardado.
+    fn still_there(&self, item: &Item) -> bool {
+        match item {
+            Item::Credential(id) => self.store.form(*id).is_some(),
+            Item::Address(id) => self.addresses.get(*id).is_some(),
+            Item::Generate | Item::Manage => true,
+        }
     }
 
     fn note(&mut self, what: String) {
@@ -158,7 +174,7 @@ impl App {
             r if r.is_credential() => {
                 items.extend(a.store.for_origin(&origin).into_iter().take(MAX_ROWS - 1).map(Item::Credential));
             }
-            _ if a.store.pref(PREF_ADDRESSES) => items.extend((0..a.addresses.list.len()).take(MAX_ROWS - 1).map(Item::Address)),
+            _ if a.store.pref(PREF_ADDRESSES) => items.extend(a.addresses.iter().take(MAX_ROWS - 1).map(|x| Item::Address(x.0))),
             _ => {}
         }
         if items.is_empty() {
@@ -212,13 +228,14 @@ impl App {
         let Some(item) = sg.items.get(i).cloned() else { return };
         let a = &mut self.s.autofill;
         let values: Vec<(FieldRole, String)> = match item {
-            Item::Credential(ci) => {
-                let Some(c) = a.store.get(ci).filter(|c| c.origin == sg.origin.serialize()) else { return };
+            Item::Credential(id) => {
+                // Solo una de formulario que siga guardada, y del origen de la lista.
+                let Some(c) = a.store.form(id).filter(|c| c.origin == sg.origin.serialize()) else { return };
                 let pw = if sg.field.role == FieldRole::NewPassword { FieldRole::NewPassword } else { FieldRole::CurrentPassword };
                 let v = vec![(FieldRole::Username, c.username.clone()), (pw, c.password.clone())];
                 // En incognito no queda rastro: ni siquiera el contador de usos.
                 if !self.windows[w].incognito {
-                    a.store.used(ci);
+                    a.store.used(id);
                 }
                 v
             }
@@ -226,7 +243,7 @@ impl App {
                 Some(p) => vec![(FieldRole::NewPassword, p)],
                 None => return,
             },
-            Item::Address(ai) => match a.addresses.list.get(ai) {
+            Item::Address(id) => match a.addresses.get(id) {
                 Some(ad) => ad.values(),
                 None => return,
             },
@@ -257,7 +274,31 @@ impl App {
             _ => {}
         }
         a.save();
-        self.windows[w].redraw();
+        self.autofill_changed();
+    }
+
+    /// Lo guardado puede haber cambiado: lo que ya no esta deja de verse, de editarse y de
+    /// ofrecerse, y se repintan todas las ventanas.
+    pub(crate) fn autofill_changed(&mut self) {
+        let a = &mut self.s.autofill;
+        let store = &a.store;
+        a.revealed.retain(|id| store.get(*id).is_some());
+        // La lista se cierra entera: quitarle filas pondria otra bajo el mismo clic.
+        if a.suggest.as_ref().is_some_and(|s| !s.items.iter().all(|i| a.still_there(i))) {
+            a.suggest = None;
+        }
+        for win in &mut self.windows {
+            if let Some(EditTarget::Credential(id)) = win.page_ui.editing
+                && a.store.get(id).is_none()
+            {
+                win.page_ui.editing = None;
+                win.page_ui.form.clear();
+                if win.focus == Focus::PageField {
+                    win.focus = Focus::Content;
+                }
+            }
+            win.redraw();
+        }
     }
 
     /// Pide la credencial de Windows si hace falta. En modo de prueba nunca muestra nada.
@@ -313,34 +354,38 @@ impl App {
         });
         a.note(format!("importadas {}", r.as_ref().map_or(0, |r| r.added)));
         a.save();
+        self.autofill_changed();
         r.is_some()
     }
 
     pub(crate) fn password_action(&mut self, w: usize, act: PwAction) {
         self.s.autofill.message = None;
         match act {
-            PwAction::Reveal(i) => {
+            PwAction::Reveal(id) => {
                 let a = &self.s.autofill;
-                if a.revealed.contains(&i) {
-                    self.s.autofill.revealed.retain(|x| *x != i);
-                } else if i < a.store.len() && self.reauthenticate(w) {
-                    self.s.autofill.revealed.push(i);
+                if a.revealed.contains(&id) {
+                    self.s.autofill.revealed.retain(|x| *x != id);
+                } else if a.store.get(id).is_some() && self.reauthenticate(w) {
+                    self.s.autofill.revealed.push(id);
                 }
             }
-            PwAction::Copy(i) => {
-                if i < self.s.autofill.store.len() && self.reauthenticate(w) {
+            PwAction::Copy(id) => {
+                if self.s.autofill.store.get(id).is_some()
+                    && self.reauthenticate(w)
+                    && let Some(pw) = self.s.autofill.store.get(id).map(|c| c.password.clone())
+                {
                     let clip = self.s.clipboard;
                     let a = &mut self.s.autofill;
-                    let pw = a.store.get(i).map(|c| c.password.clone()).unwrap_or_default();
                     // Sin portapapeles (modo de prueba) solo se anota.
                     let ok = clip && a.copy.copy(&mut System, &pw, Instant::now());
                     a.message = Some(s::PW_COPIED.into());
                     a.note(format!("copiada {}", if ok { "al portapapeles" } else { "sin portapapeles" }));
                 }
             }
-            PwAction::Edit(i) => {
-                if self.reauthenticate(w)
-                    && let Some(c) = self.s.autofill.store.get(i)
+            PwAction::Edit(id) => {
+                if self.s.autofill.store.get(id).is_some()
+                    && self.reauthenticate(w)
+                    && let Some(c) = self.s.autofill.store.get(id)
                 {
                     let ui = &mut self.windows[w].page_ui;
                     ui.form = [&c.username, &c.password]
@@ -353,7 +398,7 @@ impl App {
                         })
                         .collect();
                     ui.form_field = 0;
-                    self.s.autofill.editing = Some(EditTarget::Credential(i));
+                    ui.editing = Some(EditTarget::Credential(id));
                     self.windows[w].focus = Focus::PageField;
                 }
             }
@@ -365,13 +410,16 @@ impl App {
                 }
             }
             PwAction::SaveEdit => {
-                let vals: Vec<String> = self.windows[w].page_ui.form.iter().map(|e| e.text.clone()).collect();
+                let ui = &mut self.windows[w].page_ui;
+                let vals: Vec<String> = ui.form.iter().map(|e| e.text.clone()).collect();
+                let target = ui.editing.take();
                 let a = &mut self.s.autofill;
-                match a.editing.take() {
-                    Some(EditTarget::Credential(i)) if vals.len() == 2 => {
-                        if !a.store.edit(i, &vals[0], &vals[1]) {
+                match target {
+                    Some(EditTarget::Credential(id)) if vals.len() == 2 => {
+                        // Si ya no esta, no hay nada que cambiar ni repetido que avisar.
+                        if a.store.get(id).is_some() && !a.store.edit(id, &vals[0], &vals[1]) {
                             a.message = Some(s::PW_EDIT_DUPLICATE.into());
-                            a.editing = Some(EditTarget::Credential(i));
+                            self.windows[w].page_ui.editing = target;
                             self.windows[w].redraw();
                             return;
                         }
@@ -390,16 +438,15 @@ impl App {
                 self.windows[w].focus = Focus::Content;
             }
             PwAction::CancelEdit => {
-                self.s.autofill.editing = None;
+                self.windows[w].page_ui.editing = None;
                 self.windows[w].page_ui.form.clear();
                 self.windows[w].focus = Focus::Content;
             }
-            PwAction::Delete(i) => {
+            PwAction::Delete(id) => {
                 let a = &mut self.s.autofill;
-                a.store.remove(i);
-                a.revealed.clear();
-                a.editing = None;
-                a.save();
+                if a.store.remove(id).is_some() {
+                    a.save();
+                }
             }
             PwAction::ExportAsk => self.s.autofill.export_warning = !self.s.autofill.export_warning,
             PwAction::Export => {
@@ -436,31 +483,29 @@ impl App {
                 let ui = &mut self.windows[w].page_ui;
                 ui.form = (0..9).map(|_| crate::ui::edit::TextEdit::new("")).collect();
                 ui.form_field = 0;
-                self.s.autofill.editing = Some(EditTarget::Address);
+                ui.editing = Some(EditTarget::Address);
                 self.windows[w].focus = Focus::PageField;
             }
-            PwAction::RemoveAddress(i) => {
-                self.s.autofill.addresses.remove(i);
+            PwAction::RemoveAddress(id) => {
+                self.s.autofill.addresses.remove(id);
                 self.s.autofill.save();
             }
         }
-        for win in &mut self.windows {
-            win.redraw();
-        }
+        self.autofill_changed();
     }
 }
 
 fn row_label(sh: &Shared, it: &Item) -> (String, String, Icon) {
     let a = &sh.autofill;
     match it {
-        Item::Credential(i) => {
-            let c = a.store.get(*i);
+        Item::Credential(id) => {
+            let c = a.store.form(*id);
             let user = c.map(|c| c.username.clone()).filter(|u| !u.is_empty()).unwrap_or_else(|| s::PW_NO_USERNAME.into());
             (user, "\u{2022}".repeat(10), Icon::Lock)
         }
         Item::Generate => (s::PW_SUGGEST.into(), s::PW_SUGGEST_DETAIL.into(), Icon::Lock),
-        Item::Address(i) => {
-            let ad = a.addresses.list.get(*i);
+        Item::Address(id) => {
+            let ad = a.addresses.get(*id);
             (ad.map(|x| x.name.clone()).unwrap_or_default(), ad.map(Address::summary).unwrap_or_default(), Icon::Home)
         }
         Item::Manage => (

@@ -15,6 +15,8 @@ pub mod addresses;
 pub mod clipboard;
 pub mod csv;
 pub mod generator;
+mod id;
 pub mod store;
 
+pub use id::EntryId;
 pub use store::{Credential, Offer, PasswordStore};

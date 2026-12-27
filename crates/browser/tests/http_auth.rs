@@ -5,9 +5,11 @@
 #![forbid(unsafe_code)]
 
 use sillar::app::{ChildLaunch, Options};
+use sillar::passwords::{Offer, PasswordStore};
 use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -147,6 +149,12 @@ fn answer_to(path: &str, auth: &str, valid: &str, cookie: bool, port: u16) -> (S
         ),
         "/manda" => format!("<!doctype html><script>location.href = 'http://127.0.0.1:{port}/p/dir/pagina?vuelta'</script>"),
         "/hoja" => format!("<!doctype html><title>hoja</title>{}", tells_loaded("hoja")),
+        // Un formulario de entrada con el campo de usuario arriba, donde se puede pulsar.
+        "/form" => "<!doctype html><title>cargando</title><body style='margin:0'><form>\
+            <input name=u autocomplete=username style='position:fixed;left:0;top:0;width:100%;height:40%'>\
+            <input name=p type=password autocomplete=current-password style='position:fixed;left:0;top:50%;width:100%;height:40%'>\
+            </form><script>document.title = 'listo-form'</script>"
+            .to_string(),
         "/xhr" => "<!doctype html><title>cargando</title><script>\
             const go = (p, u, w) => new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', p, true, u, w);\
               x.onload = () => r(x.status + (x.responseURL.includes('@') ? 'x' : '')); x.send(); });\
@@ -215,9 +223,15 @@ fn sites() -> Sites {
 /// Ejecuta el navegador con `script`; devuelve, por cada linea de la pestana activa anotada con
 /// `informe`, lo que dice de su dialogo (vacio sin el).
 fn run(tag: &str, script: &str) -> (Vec<String>, String) {
+    run_with(tag, |_| {}, script)
+}
+
+/// Como `run`, con `setup` preparando antes la carpeta del guion (y la del perfil, `perfil`).
+fn run_with(tag: &str, setup: impl FnOnce(&Path), script: &str) -> (Vec<String>, String) {
     let dir = std::env::temp_dir().join(format!("sillar-auth-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    setup(&dir);
     std::fs::write(dir.join("guion.txt"), script).unwrap();
     let opts = Options {
         profile_dir: Some(dir.join("perfil")),
@@ -801,4 +815,146 @@ fn a_subresource_login_can_be_saved_and_fills_the_dialog() {
     let (_, log) = run("recurso", &script);
     assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
     assert_eq!(lines(&log, &kept(s.port, 5)), 2, "{log}");
+}
+
+/// Deja guardadas de antes las de formulario `(origen, usuario, contrasena)`.
+fn saved_forms(dir: &Path, forms: &[(&str, &str, &str)]) {
+    let mut store = PasswordStore::open(Some(&dir.join("perfil")));
+    for (origin, user, password) in forms {
+        store.accept(&Offer::Save { origin: (*origin).into(), username: (*user).into(), password: (*password).into() });
+    }
+    store.save();
+}
+
+fn csv(dir: &Path, name: &str, url: &str, user: &str, password: &str) {
+    std::fs::write(dir.join(name), format!("name,url,username,password\nx,{url},{user},{password}\n")).unwrap();
+}
+
+/// Importar con una contrasena mostrada no destapa otra, y con «Editar» abierto los cambios van a
+/// la que se estaba editando (antes, por puestos, a la que hubiera pasado a su fila).
+#[test]
+fn an_import_does_not_move_what_is_shown_or_being_edited() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        "contrasenas abrir\ncontrasenas reautenticar si\ncontrasenas accion mostrar 0\ncontrasenas informe informe.txt\n".into(),
+        "contrasenas importar uno.csv\ncontrasenas informe informe.txt\n".into(),
+        // Por sitio: la importada y detras la HTTP.
+        "contrasenas accion editar 1\ncontrasenas importar dos.csv\ncontrasenas informe informe.txt\n".into(),
+        "teclear x\ncontrasenas accion guardar\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let setup = |dir: &Path| {
+        csv(dir, "uno.csv", "https://example.org/", "victima", "muy-secreta");
+        csv(dir, "dos.csv", "https://example.net/", "otra", "de-otra");
+    };
+    let (_, log) = run_with("importa", setup, &script);
+    // Solo la que se pidio mostrar, tambien tras cambiarle el usuario.
+    let shown = format!("visible http://127.0.0.1:{} u", s.port);
+    let visible: Vec<&str> = log.lines().filter(|l| l.starts_with("visible ")).collect();
+    assert_eq!(visible, [shown.clone(), shown.clone(), shown.clone(), format!("{shown}x")], "{log}");
+    assert_eq!(lines(&log, &format!("editando http://127.0.0.1:{} u", s.port)), 1, "{log}");
+    let renamed = format!("credencial-http http://127.0.0.1:{} casa ux longitud=5", s.port);
+    assert_eq!(lines(&log, &renamed), 1, "{log}");
+    assert_eq!(lines(&log, "credencial https://example.net otra longitud=7"), 2, "{log}");
+    assert_eq!(lines(&log, "credencial https://example.org victima longitud=11"), 3, "{log}");
+}
+
+/// Desde otra ventana, sobre lo que se ha quedado viejo: el boton de una ya borrada no borra otra,
+/// y la fila de sugerencias de una ya borrada no rellena otra (antes, la HTTP del mismo origen).
+#[test]
+fn a_stale_button_or_suggestion_does_not_act_on_another_entry() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let origin = format!("http://127.0.0.1:{}", s.port);
+    let script = [
+        keep_login(s.port),
+        go(s.port, "/form"),
+        title("listo-form"),
+        "clic 450 180\njs document.title = 'foco'\n".into(),
+        title("foco"),
+        "contrasenas informe informe.txt\ntecla ctrl+n\nventana 1\ncontrasenas abrir\ncontrasenas apuntar borrar 0\n".into(),
+        "tecla ctrl+n\nventana 2\ncontrasenas abrir\ncontrasenas accion borrar 0\n".into(),
+        "ventana 0\nautorrelleno 0\njs const f = document.forms[0]; document.title = 'campos-' + f.u.value.length + '-' + f.p.value.length\n".into(),
+        title("campos-0-0"),
+        "ventana 1\ncontrasenas apuntada\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run_with("vieja", |dir| saved_forms(dir, &[(&origin, "ana", "formulario")]), &script);
+    assert_eq!(lines(&log, "sugerencias Username 2"), 1, "{log}");
+    // Estaba al guardar la HTTP (dos informes) y con la lista abierta; despues se borro, y el boton
+    // viejo no se llevo la HTTP, que sigue en el ultimo informe.
+    assert_eq!(lines(&log, &kept(s.port, 5)), 3, "{log}");
+    assert_eq!(lines(&log, &format!("credencial {origin} ana longitud=10")), 3, "{log}");
+}
+
+/// Lo que se teclea en el formulario de una ventana no se guarda en lo que se edita en otra, y si
+/// lo que se edita se borra, el formulario se cierra.
+#[test]
+fn each_window_saves_only_what_it_is_editing() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let script = [
+        "contrasenas reautenticar si\ncontrasenas abrir\ncontrasenas accion editar 0\n".to_string(),
+        "tecla ctrl+n\nventana 1\ncontrasenas abrir\ncontrasenas accion editar 1\n".into(),
+        "ventana 0\nteclear x\ncontrasenas accion guardar\nventana 1\ncontrasenas informe informe.txt\n".into(),
+        // Filas por sitio: la de `b` es la segunda.
+        "ventana 0\ncontrasenas accion borrar 1\n".into(),
+        "ventana 1\ncontrasenas accion guardar\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let saved = [("https://a.example", "ana", "uno"), ("https://b.example", "bea", "cuatro")];
+    let (_, log) = run_with("ventanas", |dir| saved_forms(dir, &saved), &script);
+    assert_eq!(lines(&log, "credencial https://a.example anax longitud=3"), 2, "{log}");
+    assert_eq!(lines(&log, "credencial https://b.example bea longitud=6"), 1, "{log}");
+    let editing: Vec<&str> = log.lines().filter(|l| l.starts_with("editando ")).collect();
+    assert_eq!(editing, ["editando https://b.example bea"], "la ventana 1, mientras existe: {log}");
+    assert!(log.contains("no hay boton guardar"), "{log}");
+}
+
+/// El foco del teclado sigue en su boton cuando aparecen filas delante: Intro no borra otra.
+#[test]
+fn the_keyboard_focus_stays_on_its_entry_when_rows_appear() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let script = [
+        // Pintada la pagina, hacia atras desde ella: el ultimo boton, «Borrar» de la unica fila.
+        "contrasenas abrir\ncontrasenas apuntar borrar 0\ntecla shift+tab\ncontrasenas importar uno.csv\n".to_string(),
+        // Pintada otra vez, con la fila nueva delante.
+        "contrasenas apuntar borrar 0\n".into(),
+        "tecla enter\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let setup = |dir: &Path| {
+        saved_forms(dir, &[("https://b.example", "bea", "cuatro")]);
+        csv(dir, "uno.csv", "https://a.example/", "ana", "uno");
+    };
+    let (_, log) = run_with("foco", setup, &script);
+    let left: Vec<&str> = log.lines().filter(|l| l.starts_with("credencial")).collect();
+    assert_eq!(left, ["credencial https://a.example ana longitud=3"], "{log}");
+}
+
+/// Las direcciones, igual: el boton viejo de una ya quitada no quita la que paso a su fila.
+#[test]
+fn a_stale_button_does_not_remove_another_address() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let script = [
+        "contrasenas direccion Ana|Calle 1|Madrid|28001\ncontrasenas direccion Eva|Calle 2|Vigo|36201\n".to_string(),
+        "contrasenas direcciones\ncontrasenas apuntar quitar_direccion 0\n".into(),
+        "tecla ctrl+n\nventana 1\ncontrasenas direcciones\ncontrasenas accion quitar_direccion 0\n".into(),
+        "ventana 0\ncontrasenas apuntada\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("direcciones", &script);
+    let left: Vec<&str> = log.lines().filter(|l| l.starts_with("direccion ")).collect();
+    assert_eq!(left, ["direccion Eva"], "{log}");
 }

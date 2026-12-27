@@ -4,9 +4,12 @@
 //! `https://b.a.example` ni en `http://a.example`.
 //!
 //! Las del cuadro de usuario y contrasena del navegador (HTTP `Basic`) van aparte, por origen y
-//! `realm`: no se ofrecen en formularios ni las de formularios en ese cuadro. En los indices van
-//! despues de las de formularios.
+//! `realm`: no se ofrecen en formularios ni las de formularios en ese cuadro.
+//!
+//! Cada entrada se senala por su [`EntryId`], nunca por su puesto: anadir, quitar o juntar lo no
+//! leido no hace que lo ya pintado senale a otra.
 
+use super::EntryId;
 use crate::pending::{self, Backoff, Note, Notes};
 use crate::profile;
 use sillar_protocol::autofill::{FormKind, MAX_VALUE, SubmittedForm};
@@ -47,8 +50,25 @@ wire_struct! {
     }
 }
 
+/// Una credencial de formulario.
+struct Form {
+    id: EntryId,
+    c: Credential,
+}
+
+impl Form {
+    fn new(c: Credential) -> Form {
+        Form { id: EntryId::new(), c }
+    }
+
+    fn is(&self, origin: &str, username: &str) -> bool {
+        self.c.origin == origin && self.c.username == username
+    }
+}
+
 /// Una credencial HTTP.
 struct Http {
+    id: EntryId,
     realm: String,
     c: Credential,
 }
@@ -69,7 +89,7 @@ fn never_key(origin: &str, realm: &str) -> String {
 }
 
 struct Saved {
-    credentials: Vec<Credential>,
+    credentials: Vec<Form>,
     http: Vec<Http>,
     never: Vec<String>,
     prefs: u32,
@@ -123,7 +143,7 @@ fn clean(s: &str) -> String {
 }
 
 pub struct PasswordStore {
-    entries: Vec<Credential>,
+    entries: Vec<Form>,
     http: Vec<Http>,
     never: Vec<String>,
     dir: Option<PathBuf>,
@@ -213,13 +233,14 @@ impl PasswordStore {
     /// Junta lo leido, menos lo que se ha quitado desde entonces, con lo de ahora, que manda.
     fn join(&mut self, mut saved: Saved, gone: &[Note]) {
         let was = |kind: u8, what: &str| gone.iter().any(|n| n.kind == kind && n.what == what);
-        saved.credentials.retain(|c| !was(CREDENTIAL, &format!("{}\t{}", c.origin, c.username)));
+        saved.credentials.retain(|f| !was(CREDENTIAL, &format!("{}\t{}", f.c.origin, f.c.username)));
         saved.never.retain(|o| !was(NEVER, o));
         saved.credentials.truncate(MAX_CREDENTIALS);
-        for c in std::mem::replace(&mut self.entries, saved.credentials) {
-            match self.entries.iter().position(|d| d.origin == c.origin && d.username == c.username) {
-                Some(i) => self.entries[i] = c,
-                None if self.entries.len() < MAX_CREDENTIALS => self.entries.push(c),
+        // Lo de ahora manda, y sigue con su numero: hay pantallas que lo senalan.
+        for f in std::mem::replace(&mut self.entries, saved.credentials) {
+            match self.entries.iter().position(|d| d.is(&f.c.origin, &f.c.username)) {
+                Some(i) => self.entries[i] = f,
+                None if self.entries.len() < MAX_CREDENTIALS => self.entries.push(f),
                 None => {}
             }
         }
@@ -313,8 +334,8 @@ impl PasswordStore {
     }
 
     /// Las de formularios.
-    pub fn all(&self) -> &[Credential] {
-        &self.entries
+    pub fn all(&self) -> Vec<&Credential> {
+        self.entries.iter().map(|f| &f.c).collect()
     }
 
     /// Las HTTP, con su `realm`.
@@ -330,40 +351,42 @@ impl PasswordStore {
         self.len() == 0
     }
 
-    pub fn get(&self, i: usize) -> Option<&Credential> {
-        match i.checked_sub(self.entries.len()) {
-            Some(j) => self.http.get(j).map(|h| &h.c),
-            None => self.entries.get(i),
+    /// La credencial `id`, de formulario o HTTP. `None` si ya no esta.
+    pub fn get(&self, id: EntryId) -> Option<&Credential> {
+        self.form(id).or_else(|| self.http.iter().find(|h| h.id == id).map(|h| &h.c))
+    }
+
+    /// La de formulario `id`: lo unico que puede ir a una pagina.
+    pub fn form(&self, id: EntryId) -> Option<&Credential> {
+        self.entries.iter().find(|f| f.id == id).map(|f| &f.c)
+    }
+
+    fn get_mut(&mut self, id: EntryId) -> Option<&mut Credential> {
+        match self.entries.iter_mut().find(|f| f.id == id) {
+            Some(f) => Some(&mut f.c),
+            None => self.http.iter_mut().find(|h| h.id == id).map(|h| &mut h.c),
         }
     }
 
-    fn get_mut(&mut self, i: usize) -> Option<&mut Credential> {
-        match i.checked_sub(self.entries.len()) {
-            Some(j) => self.http.get_mut(j).map(|h| &mut h.c),
-            None => self.entries.get_mut(i),
-        }
-    }
-
-    /// El `realm` de la credencial `i`, si es HTTP.
-    pub fn realm(&self, i: usize) -> Option<&str> {
-        self.http.get(i.checked_sub(self.entries.len())?).map(|h| h.realm.as_str())
+    /// El `realm` de la credencial `id`, si es HTTP.
+    pub fn realm(&self, id: EntryId) -> Option<&str> {
+        self.http.iter().find(|h| h.id == id).map(|h| h.realm.as_str())
     }
 
     /// La HTTP de `realm` en ese origen exacto que se uso por ultima vez.
-    pub fn http_for(&self, origin: &Origin, realm: &str) -> Option<usize> {
+    pub fn http_for(&self, origin: &Origin, realm: &str) -> Option<EntryId> {
         if origin.is_opaque() {
             return None;
         }
         let (o, realm) = (origin.serialize(), clean(realm));
-        let mine = self.http.iter().enumerate().filter(|(_, h)| h.c.origin == o && h.realm == realm);
-        mine.max_by_key(|(_, h)| h.c.last_used).map(|(j, _)| self.entries.len() + j)
+        let mine = self.http.iter().filter(|h| h.c.origin == o && h.realm == realm);
+        mine.max_by_key(|h| h.c.last_used).map(|h| h.id)
     }
 
     /// La HTTP que ya es esta, para anotar que se uso.
-    pub fn http_same(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<usize> {
+    pub fn http_same(&self, origin: &Origin, realm: &str, username: &str, password: &str) -> Option<EntryId> {
         let (o, realm) = (origin.serialize(), clean(realm));
-        let j = self.http.iter().position(|h| h.is(&o, &realm, username) && h.c.password == password)?;
-        Some(self.entries.len() + j)
+        self.http.iter().find(|h| h.is(&o, &realm, username) && h.c.password == password).map(|h| h.id)
     }
 
     /// Que ofrecer cuando el servidor acepta lo contestado a `realm`. `None`: ya guardada igual,
@@ -381,27 +404,26 @@ impl PasswordStore {
         Some(Offer::Http { origin: origin_text, realm, username: username.into(), password: password.into(), update })
     }
 
-    /// Indices de las credenciales de un origen exacto, las mas usadas primero.
-    pub fn for_origin(&self, origin: &Origin) -> Vec<usize> {
+    /// Las credenciales de formulario de un origen exacto, las mas usadas primero.
+    pub fn for_origin(&self, origin: &Origin) -> Vec<EntryId> {
         if origin.is_opaque() {
             return Vec::new();
         }
         let o = origin.serialize();
-        let mut v: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].origin == o).collect();
+        let mut v: Vec<&Form> = self.entries.iter().filter(|f| f.c.origin == o).collect();
         v.sort_by(|a, b| {
-            let (x, y) = (&self.entries[*a], &self.entries[*b]);
+            let (x, y) = (&a.c, &b.c);
             y.times_used.cmp(&x.times_used).then(y.last_used.cmp(&x.last_used)).then(x.username.cmp(&y.username))
         });
-        v
+        v.into_iter().map(|f| f.id).collect()
     }
 
-    /// Indices cuyo sitio o usuario contiene `query` (sin distinguir mayusculas), por sitio.
-    pub fn search(&self, query: &str) -> Vec<usize> {
+    /// Las credenciales cuyo sitio o usuario contiene `query` (sin distinguir mayusculas), por sitio.
+    pub fn search(&self, query: &str) -> Vec<EntryId> {
         let q = query.trim().to_lowercase();
-        let mut v: Vec<(usize, &Credential)> = (0..self.len())
-            .filter_map(|i| Some((i, self.get(i)?)))
-            .filter(|(_, c)| q.is_empty() || c.origin.to_lowercase().contains(&q) || c.username.to_lowercase().contains(&q))
-            .collect();
+        let all = self.entries.iter().map(|f| (f.id, &f.c)).chain(self.http.iter().map(|h| (h.id, &h.c)));
+        let mut v: Vec<(EntryId, &Credential)> =
+            all.filter(|(_, c)| q.is_empty() || c.origin.to_lowercase().contains(&q) || c.username.to_lowercase().contains(&q)).collect();
         v.sort_by(|(_, x), (_, y)| display_origin(&x.origin).cmp(&display_origin(&y.origin)).then(x.username.cmp(&y.username)));
         v.into_iter().map(|x| x.0).collect()
     }
@@ -437,7 +459,7 @@ impl PasswordStore {
         }
         let user = clean(form.username.trim());
         let pass = clean(&form.password);
-        let mine: Vec<&Credential> = self.entries.iter().filter(|c| c.origin == o).collect();
+        let mine: Vec<&Credential> = self.entries.iter().map(|f| &f.c).filter(|c| c.origin == o).collect();
         let found = match form.kind {
             FormKind::Change if user.is_empty() => mine.iter().find(|c| !form.old_password.is_empty() && c.password == form.old_password).copied(),
             _ => mine.iter().find(|c| c.username == user).copied(),
@@ -468,22 +490,23 @@ impl PasswordStore {
                         last_used: now,
                         times_used: 0,
                     };
-                    self.http.push(Http { realm: realm.clone(), c });
+                    self.http.push(Http { id: EntryId::new(), realm: realm.clone(), c });
                 }
             }
             Offer::Save { origin, username, password } | Offer::Update { origin, username, password } => {
-                if let Some(c) = self.entries.iter_mut().find(|c| c.origin == *origin && c.username == *username) {
-                    c.password = password.clone();
-                    c.last_used = now;
+                if let Some(f) = self.entries.iter_mut().find(|f| f.is(origin, username)) {
+                    f.c.password = password.clone();
+                    f.c.last_used = now;
                 } else if self.entries.len() < MAX_CREDENTIALS {
-                    self.entries.push(Credential {
+                    let c = Credential {
                         origin: origin.clone(),
                         username: username.clone(),
                         password: password.clone(),
                         created: now,
                         last_used: now,
                         times_used: 0,
-                    });
+                    };
+                    self.entries.push(Form::new(c));
                 }
             }
         }
@@ -494,21 +517,25 @@ impl PasswordStore {
     }
 
     /// Anota que se uso una credencial para rellenar.
-    pub fn used(&mut self, i: usize) {
-        if let Some(c) = self.get_mut(i) {
+    pub fn used(&mut self, id: EntryId) {
+        if let Some(c) = self.get_mut(id) {
             c.times_used = c.times_used.saturating_add(1);
             c.last_used = profile::now();
             self.dirty = true;
         }
     }
 
-    /// Cambia usuario y contrasena. `false` si ya hay otra con ese usuario en el sitio.
-    pub fn edit(&mut self, i: usize, username: &str, password: &str) -> bool {
+    /// Cambia usuario y contrasena. `false` si ya no esta, o si ya hay otra con ese usuario en el
+    /// sitio (y el ambito).
+    pub fn edit(&mut self, id: EntryId, username: &str, password: &str) -> bool {
         let (u, p) = (clean(username.trim()), clean(password));
-        let Some((origin, old)) = self.get(i).map(|c| (c.origin.clone(), c.username.clone())) else { return false };
-        let realm = self.realm(i);
-        let taken = |j: usize| j != i && self.realm(j) == realm && self.get(j).is_some_and(|c| c.origin == origin && c.username == u);
-        if p.is_empty() || (0..self.len()).any(taken) {
+        let Some((origin, old)) = self.get(id).map(|c| (c.origin.clone(), c.username.clone())) else { return false };
+        let realm = self.realm(id);
+        let taken = match realm {
+            Some(r) => self.http.iter().any(|h| h.id != id && h.is(&origin, r, &u)),
+            None => self.entries.iter().any(|f| f.id != id && f.is(&origin, &u)),
+        };
+        if p.is_empty() || taken {
             return false;
         }
         if old != u {
@@ -517,26 +544,27 @@ impl PasswordStore {
                 None => self.forget(CREDENTIAL, format!("{origin}\t{old}")),
             }
         }
-        let Some(c) = self.get_mut(i) else { return false };
+        let Some(c) = self.get_mut(id) else { return false };
         c.username = u;
         c.password = p;
         self.dirty = true;
         true
     }
 
-    pub fn remove(&mut self, i: usize) -> Option<Credential> {
-        (i < self.len()).then(|| {
-            self.purge();
-            self.dirty = true;
-            if let Some(j) = i.checked_sub(self.entries.len()) {
-                let gone = self.http.remove(j);
-                self.forget(HTTP, gone.note());
-                return gone.c;
-            }
-            let gone = self.entries.remove(i);
-            self.forget(CREDENTIAL, format!("{}\t{}", gone.origin, gone.username));
-            gone
-        })
+    /// Quita la credencial `id`; `None` si ya no esta, y entonces no se toca nada.
+    pub fn remove(&mut self, id: EntryId) -> Option<Credential> {
+        self.get(id)?;
+        self.purge();
+        self.dirty = true;
+        if let Some(j) = self.http.iter().position(|h| h.id == id) {
+            let gone = self.http.remove(j);
+            self.forget(HTTP, gone.note());
+            return Some(gone.c);
+        }
+        let i = self.entries.iter().position(|f| f.id == id)?;
+        let gone = self.entries.remove(i).c;
+        self.forget(CREDENTIAL, format!("{}\t{}", gone.origin, gone.username));
+        Some(gone)
     }
 
     /// Anade o actualiza (importacion). `false` si no cabe o no es valida.
@@ -545,7 +573,7 @@ impl PasswordStore {
             return false;
         }
         let offer = Offer::Save { origin: origin.serialize(), username: clean(username.trim()), password: clean(password) };
-        if self.entries.len() >= MAX_CREDENTIALS && !self.entries.iter().any(|c| c.origin == offer.origin() && c.username == offer.username()) {
+        if self.entries.len() >= MAX_CREDENTIALS && !self.entries.iter().any(|f| f.is(offer.origin(), offer.username())) {
             return false;
         }
         let never = self.never.clone();
@@ -586,12 +614,12 @@ pub fn display_origin(origin: &str) -> String {
     origin.strip_prefix("https://").unwrap_or(origin).to_string()
 }
 
-fn write_saved(w: &mut Writer, entries: &[Credential], never: &[String], prefs: u32, http: &[Http]) {
+fn write_saved(w: &mut Writer, entries: &[Form], never: &[String], prefs: u32, http: &[Http]) {
     // Por trozos: las listas del cable tienen un maximo por lista.
-    let chunks: Vec<&[Credential]> = entries.chunks(sillar_protocol::wire::MAX_LIST).collect();
+    let chunks: Vec<&[Form]> = entries.chunks(sillar_protocol::wire::MAX_LIST).collect();
     w.u32(chunks.len() as u32);
     for c in chunks {
-        c.to_vec().put(w);
+        c.iter().map(|f| f.c.clone()).collect::<Vec<_>>().put(w);
     }
     let chunks: Vec<&[String]> = never.chunks(sillar_protocol::wire::MAX_LIST).collect();
     w.u32(chunks.len() as u32);
@@ -613,7 +641,7 @@ fn read_saved(r: &mut Reader<'_>) -> Result<Saved, sillar_protocol::DecodeError>
     let mut credentials = Vec::new();
     let n = r.u32()? as usize;
     for _ in 0..n.min(MAX_CREDENTIALS / sillar_protocol::wire::MAX_LIST + 1) {
-        credentials.append(&mut Vec::<Credential>::get(r)?);
+        credentials.extend(Vec::<Credential>::get(r)?.into_iter().map(Form::new));
     }
     let mut never = Vec::new();
     let n = r.u32()? as usize;
@@ -625,7 +653,7 @@ fn read_saved(r: &mut Reader<'_>) -> Result<Saved, sillar_protocol::DecodeError>
     if r.remaining() > 0 {
         let n = r.u32()? as usize;
         for _ in 0..n.min(MAX_CREDENTIALS) {
-            http.push(Http { realm: String::get(r)?, c: Credential::get(r)? });
+            http.push(Http { id: EntryId::new(), realm: String::get(r)?, c: Credential::get(r)? });
         }
     }
     r.finish()?;
@@ -681,6 +709,7 @@ mod tests {
         s.upsert(&origin("https://a.example/"), "ana", "2");
         s.upsert(&origin("https://a.example/"), "luis", "3");
         assert_eq!(s.search("").iter().map(|&i| s.get(i).unwrap().username.as_str()).collect::<Vec<_>>(), ["ana", "luis", "zoe"]);
+        assert_eq!(s.search("").iter().collect::<std::collections::HashSet<_>>().len(), 3, "cada una con su numero");
         assert_eq!(s.search("ZO").len(), 1);
         let i = s.search("luis")[0];
         assert!(!s.edit(i, "ana", "x"), "usuario repetido en el sitio");
@@ -689,6 +718,38 @@ mod tests {
         assert_eq!(s.get(i).unwrap().username, "luisa");
         s.remove(i);
         assert_eq!(s.len(), 2);
+    }
+
+    /// Lo que senalaba a una entrada no senala a otra cuando la lista cambia, y con la entrada ya
+    /// quitada no hace nada.
+    #[test]
+    fn an_entry_keeps_its_number_and_a_removed_one_points_at_nothing() {
+        let mut s = PasswordStore::memory();
+        let o = origin("https://example.org/");
+        let offer = s.offer_http(&o, "casa", "ana", "uno").unwrap();
+        s.accept(&offer);
+        let http = s.http_for(&o, "casa").unwrap();
+        // Anadir una de formulario no mueve la HTTP.
+        s.upsert(&o, "eva", "dos");
+        assert_eq!(s.get(http).unwrap().username, "ana");
+        assert_eq!(s.form(http), None, "una HTTP no es de formulario");
+        let form = s.for_origin(&o)[0];
+        assert_eq!((s.form(form).unwrap().username.as_str(), s.realm(form)), ("eva", None));
+        assert!(s.remove(form).is_some());
+        assert_eq!(s.get(form), None);
+        // Quitada, nada de lo que se haga con su numero toca a las demas.
+        assert!(!s.edit(form, "intruso", "x"));
+        assert_eq!(s.remove(form), None);
+        s.used(form);
+        let kept = s.get(http).unwrap();
+        assert_eq!((kept.username.as_str(), kept.password.as_str(), kept.times_used, s.len()), ("ana", "uno", 0, 1));
+        // Ni la que se vuelve a guardar igual hereda el numero.
+        s.upsert(&o, "eva", "dos");
+        assert_ne!(s.for_origin(&o)[0], form);
+        // Otro almacen tampoco repite los de este.
+        let mut t = PasswordStore::memory();
+        t.upsert(&o, "eva", "dos");
+        assert_eq!(s.get(t.for_origin(&o)[0]), None);
     }
 
     fn saved_http(s: &PasswordStore) -> Vec<(&str, &str, &str)> {
@@ -764,7 +825,7 @@ mod tests {
         let mut s = PasswordStore::open(Some(&d));
         let offer = s.offer_http(&o, "casa", "ana", "dos").unwrap();
         s.accept(&offer);
-        s.remove(0);
+        s.remove(s.search("ana")[0]);
         s.save();
         drop(held);
         assert_eq!(saved_http(&PasswordStore::open(Some(&d))), [("casa", "eva", "tres")]);
@@ -822,7 +883,7 @@ mod tests {
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join(FILE)).unwrap();
         let mut s = PasswordStore::open(Some(&d));
         s.upsert(&origin("https://example.org/"), "ana", "dos");
-        s.remove(0);
+        s.remove(s.search("ana")[0]);
         s.save();
         drop(held);
         let s = PasswordStore::open(Some(&d));

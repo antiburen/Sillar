@@ -30,6 +30,11 @@ borrar una contraseña o una dirección borra también lo apartado de ese almac�
   antes la contraseña de Windows con `CredUIPromptForWindowsCredentialsW` limitado al usuario actual y la comprueban con
   `LogonUserW`; vale 60 s. La exportación advierte de que el archivo no va cifrado. Lo copiado no entra en el historial
   del portapapeles de Windows ni se sincroniza, y se borra a los 30 s si nadie cambió el portapapeles.
+- Cada contraseña o dirección lleva un número propio mientras vive el proceso, que no se guarda ni se reutiliza. Los
+  botones pintados y la lista de sugerencias señalan por él, nunca por el puesto en la lista: con la entrada ya quitada
+  no muestran, copian, editan, borran ni rellenan nada, y nunca otra. A una página solo va una credencial de formulario
+  del origen de la lista. Al cambiar lo guardado se repintan todas las ventanas, el foco del teclado sigue a su botón y
+  cada ventana tiene su formulario en edición (antes, «Guardar cambios» podía escribirlo en lo que editaba otra).
 - `sillar://ajustes/direcciones`: nombre, empresa, dirección, ciudad, provincia, código postal, país, correo y teléfono;
   apagado por defecto. Nunca tarjetas de pago (`cc-*` y campos que lo parecen se ignoran). Se respeta `autocomplete=off`
   en direcciones.
