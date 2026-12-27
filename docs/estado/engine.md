@@ -191,7 +191,7 @@ No soportado o pendiente:
   Su selector (calendario, rejilla de meses y columnas de hora) lo dibuja el motor dentro de la página: no se abre si no
   cabe entero en la ventana o el marco, la lista de meses de la cabecera enseña un año cada vez (no hay lista de años),
   no tiene nodos de accesibilidad y `showPicker()` no lo abre en un marco en blanco (`about:blank`). El de `<select>`
-  es siempre claro: no sigue `color-scheme`.
+  sigue el `color-scheme` del campo, pero no los colores que la página ponga al `<select>` o a sus `<option>` (Chrome sí).
 - `<input type=color>`: el valor se sanea como dice la norma (cualquier color CSS; `alpha` y `colorspace`) y el
   selector (saturación y brillo, tono, opacidad y las muestras del `<datalist>`) lo dibuja el motor como el de fecha y
   con sus mismos límites: hay que caber en la ventana o el marco y no tiene nodos de accesibilidad. No hay cuentagotas

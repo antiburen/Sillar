@@ -730,7 +730,7 @@ fn paint_field(p: &mut Painter, n: NodeId, st: &ComputedStyle, rect: LRect, colo
         let t = p.snap(track);
         p.rec.rect(t, TRACK);
         if let Some(b) = thumb {
-            paint_thumb(p, b.thumb, true);
+            paint_thumb(p, b.thumb, true, THUMB);
         }
     }
 }
@@ -818,20 +818,25 @@ pub(crate) fn bars(v: &View, n: NodeId, rect: LRect) -> (Option<Bar>, Option<Bar
 }
 
 pub(crate) fn paint_bar(p: &mut Painter, track: LRect, vertical: bool, visible: f32, total: f32, at: f32) {
+    paint_bar_in(p, track, vertical, (visible, total, at), (TRACK, THUMB));
+}
+
+/// [`paint_bar`] con los colores del carril y del tirador.
+pub(crate) fn paint_bar_in(p: &mut Painter, track: LRect, vertical: bool, (visible, total, at): (f32, f32, f32), (back, front): (Color, Color)) {
     let t = p.snap(track);
-    p.rec.rect(t, TRACK);
+    p.rec.rect(t, back);
     if let Some(b) = bar(track, vertical, visible, total, at) {
-        paint_thumb(p, b.thumb, vertical);
+        paint_thumb(p, b.thumb, vertical, front);
     }
 }
 
-fn paint_thumb(p: &mut Painter, thumb: LRect, vertical: bool) {
+fn paint_thumb(p: &mut Painter, thumb: LRect, vertical: bool, color: Color) {
     // Su tamano no cambia al avanzar: se redondea aparte de la posicion.
     let at = p.snap(thumb);
     let r = Rect::new(at.x, at.y, (thumb.w * p.s).round(), (thumb.h * p.s).round());
     let pad = (2.0 * p.s).round();
     let r = if vertical { Rect::new(r.x + pad, r.y, r.w - 2.0 * pad, r.h) } else { Rect::new(r.x, r.y + pad, r.w, r.h - 2.0 * pad) };
-    p.rec.rounded_rect(r, Radii::uniform(r.w.min(r.h) / 2.0), THUMB);
+    p.rec.rounded_rect(r, Radii::uniform(r.w.min(r.h) / 2.0), color);
 }
 
 pub(crate) fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &ComputedStyle) {
@@ -853,7 +858,7 @@ pub(crate) fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &Co
         let start = |at: f32| bar(track, vertical, visible, total, at).map_or(0.0, |b| if vertical { b.thumb.y } else { b.thumb.x });
         let k = (start(range) - start(0.0)) / range;
         p.rec.push_space(Space::Thumb(vertical, (if vertical { b.thumb.y } else { b.thumb.x }) * p.s, k));
-        paint_thumb(p, b.thumb, vertical);
+        paint_thumb(p, b.thumb, vertical, THUMB);
         p.rec.pop();
     };
     if gv > 0.5 {

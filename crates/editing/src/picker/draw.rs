@@ -12,6 +12,8 @@ pub type Rgb = (u8, u8, u8);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look {
     List,
+    /// La lista de un campo con `color-scheme` oscuro.
+    DarkList,
     Light,
     Dark,
 }
@@ -19,13 +21,14 @@ pub enum Look {
 impl Look {
     /// Radio de las esquinas de su caja.
     pub fn radius(self) -> f32 {
-        if self == Look::List { 0.0 } else { 4.0 }
+        if matches!(self, Look::List | Look::DarkList) { 0.0 } else { 4.0 }
     }
 
     /// Papel, tinta, apagado, borde, bajo el raton, elegido y su tinta.
     pub(super) fn colors(self) -> [Rgb; 7] {
         match self {
             Look::List => [(255, 255, 255), (0, 0, 0), (118, 118, 118), (118, 118, 118), (255, 255, 255), (25, 103, 210), (255, 255, 255)],
+            Look::DarkList => [(59, 59, 59), (255, 255, 255), (170, 170, 170), (133, 133, 133), (59, 59, 59), (153, 200, 255), (0, 0, 0)],
             Look::Light => [(255, 255, 255), (32, 33, 36), (128, 134, 139), (190, 190, 190), (232, 240, 254), (25, 103, 210), (255, 255, 255)],
             Look::Dark => [(41, 42, 45), (232, 234, 237), (128, 134, 139), (95, 99, 104), (60, 64, 67), (138, 180, 248), (32, 33, 36)],
         }

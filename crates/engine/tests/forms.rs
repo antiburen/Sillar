@@ -121,6 +121,20 @@ fn select_popup_and_keyboard() {
 }
 
 #[test]
+fn the_list_of_a_select_follows_its_color_scheme() {
+    let (light, dark, chosen) = (rsm_gfx::Color::rgb(25, 103, 210), rsm_gfx::Color::rgb(153, 200, 255), rsm_gfx::Color::rgb(59, 59, 59));
+    for (scheme, fill, other) in [("light", light, chosen), ("dark", chosen, light)] {
+        let mut t = Test::new();
+        // El documento en claro: manda el `color-scheme` del campo.
+        t.load(&format!("<!DOCTYPE html><body style='margin:0'><select style='color-scheme:{scheme}' id=s><option>uno<option>dos</select>"));
+        t.click_on("s");
+        let list = t.paint();
+        assert!(has_fill(&list, fill) && !has_fill(&list, other), "{scheme}");
+        assert_eq!(has_fill(&list, dark), scheme == "dark", "la fila elegida en {scheme}");
+    }
+}
+
+#[test]
 fn submission_get_post_and_implicit() {
     let mut t = Test::new();
     t.load(

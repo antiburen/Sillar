@@ -3,7 +3,7 @@
 //! teclas lo dice rsm-editing ([`rsm_editing::listbox`], [`rsm_editing::picker`]); aqui se pinta
 //! y se atiende. La pagina no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
 
-use crate::controls::{label, line, measure, paint_bar};
+use crate::controls::{label, line, measure, paint_bar, paint_bar_in};
 use crate::hooks::DomEvent;
 use crate::host::{Key, Modifiers};
 use crate::page::Doc;
@@ -87,15 +87,15 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
     let (v, doc) = (p.v, p.doc);
     let Some(shown) = shown(v, doc, popup) else { return };
     let own = v.styles.style(popup.node);
+    let dark = own.as_ref().is_some_and(|s| s.inherited.color_scheme.use_dark(v.env.dark));
     let (look, st, hover, palette) = match &popup.content {
         Content::Picker(open) => {
-            let dark = own.is_some_and(|s| s.inherited.color_scheme.use_dark(v.env.dark));
             let palette = if let Body::Color(p) = &open.body { Some(p) } else { None };
             (if dark { Look::Dark } else { Look::Light }, Rc::new(font()), open.hover, palette)
         }
         Content::List(_) => {
             let Some(st) = own else { return };
-            (Look::List, st, None, None)
+            (if dark { Look::DarkList } else { Look::List }, st, None, None)
         }
     };
     let color = |(r, g, b)| Color::rgb(r, g, b);
@@ -129,7 +129,10 @@ pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
     p.rec.pop_to(depth);
     if let Some([visible, total, at]) = shown.bar {
         let track = Rect::new(shown.rect.right() - 11.0, shown.rect.y + 1.0, 10.0, shown.rect.h - 2.0);
-        paint_bar(p, track, true, visible, total, at);
+        match look {
+            Look::DarkList => paint_bar_in(p, track, true, (visible, total, at), (Color::rgb(66, 66, 66), Color::rgb(104, 104, 104))),
+            _ => paint_bar(p, track, true, visible, total, at),
+        }
     }
 }
 
