@@ -304,7 +304,7 @@ pub fn loc_set(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> 
         let mut u = crate::page::doc_url(cx);
         if which == "href" {
             let Some(n) = location_url(cx, rt, &v) else {
-                return Err(cx.type_error(rt, &format!("Failed to set the 'href' property on 'Location': '{v}' is not a valid URL.")));
+                return Err(dom_err(cx, rt, "SyntaxError", &format!("Failed to set the 'href' property on 'Location': '{v}' is not a valid URL.")));
             };
             location_navigate(cx, rt, n, false)?;
             return UNDEF;

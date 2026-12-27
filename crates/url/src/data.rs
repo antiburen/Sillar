@@ -32,15 +32,8 @@ pub fn data_url(url: &str) -> Option<(String, Vec<u8>)> {
     let (meta, body) = rest.split_once(',')?;
     let body = body.split('#').next().unwrap_or("");
     let raw = crate::percent::percent_decode(body.as_bytes());
-    let trimmed = meta.trim_end();
-    let cut = trimmed.len().saturating_sub(6);
-    let b64 = trimmed.get(cut..).is_some_and(|t| t.eq_ignore_ascii_case("base64"));
-    if b64 {
-        let mime = trimmed[..cut].trim_end().trim_end_matches(';');
-        return Some((mime.to_string(), base64(&raw)?));
-    }
-    let mime = if trimmed.is_empty() { "text/plain;charset=US-ASCII" } else { trimmed };
-    Some((mime.to_string(), raw))
+    let (mime, b64) = crate::mime::data_type(meta);
+    Some((mime, if b64 { base64(&raw)? } else { raw }))
 }
 
 #[cfg(test)]

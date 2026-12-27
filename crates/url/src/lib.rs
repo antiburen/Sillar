@@ -15,6 +15,7 @@ use std::fmt;
 pub mod data;
 mod host;
 pub mod idna;
+pub mod mime;
 mod origin;
 mod parser;
 pub mod pattern;

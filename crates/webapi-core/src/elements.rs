@@ -3,7 +3,7 @@
 
 use crate::bind::*;
 use crate::csp::{Trusted, trusted_text};
-use crate::cx::{Cx, UNDEF};
+use crate::cx::{Cx, Res, UNDEF};
 use crate::domcore::{self, get_attr, has_attr};
 use crate::element::this_element;
 use crate::exc::dom_err;
@@ -16,6 +16,8 @@ use sillar_js::{CallInfo, HostResult, Runtime, Value};
 pub enum R {
     /// Cadena.
     S(&'static str),
+    /// Cadena `[LegacyNullToEmptyString]`: `null` se escribe como "".
+    N(&'static str),
     /// URL resuelta contra la base.
     U(&'static str),
     /// Booleano (presencia).
@@ -70,10 +72,9 @@ pub fn parse_float(s: &str) -> Option<f64> {
         .count();
     let mut t = &s[..end];
     while !t.is_empty() {
-        if let Ok(v) = t.parse::<f64>()
-            && v.is_finite()
-        {
-            return Some(if v == 0.0 { 0.0 } else { v });
+        if let Ok(v) = t.parse::<f64>() {
+            // Lo que redondea a infinito es un error: no se prueba con menos cifras.
+            return v.is_finite().then_some(if v == 0.0 { 0.0 } else { v });
         }
         t = &t[..t.len() - 1];
     }
@@ -109,6 +110,15 @@ pub fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
         R::S(a) => {
             let (g, s) = crate::element::reflect_str(a);
             c.accessor(prop, g, s)
+        }
+        R::N(a) => {
+            let (g, _) = crate::element::reflect_str(a);
+            c.accessor(prop, g, move |cx, rt, call| {
+                let n = this_element(cx, rt, call)?;
+                let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
+                domcore::set_attribute(cx, rt, n, None, None, a, &v)?;
+                UNDEF
+            })
         }
         R::Markup(a, sink) => {
             let (g, _) = crate::element::reflect_str(a);
@@ -240,7 +250,7 @@ pub fn reflect(c: Cls, prop: &'static str, r: R) -> Cls {
             },
             move |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                if call.arg(0).is_null() {
+                if call.arg(0).is_nullish() {
                     domcore::remove_attribute(cx, rt, n, None, a)?;
                 } else {
                     let v = arg_str(cx, rt, call, 0)?;
@@ -388,24 +398,31 @@ pub(crate) fn approximate_text(d: &Document, n: NodeId) -> String {
 
 #[doc(hidden)] // interno de sillar-webapi
 pub fn set_inner_text(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> HostResult {
-    domcore::check_capacity(cx, rt, v.len() / 2 + 2)?;
+    let frag = rendered_fragment(cx, rt, v)?;
+    domcore::replace_all(cx, rt, Some(frag), n)?;
+    UNDEF
+}
+
+/// El «rendered text fragment» de `innerText` y `outerText` (HTML): cada salto (CR LF, CR o LF) es un
+/// `<br>`, y el texto entre ellos, un nodo de texto.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn rendered_fragment(cx: &Cx, rt: &mut Runtime, v: &str) -> Res<NodeId> {
+    domcore::check_capacity(cx, rt, 2 * v.bytes().filter(|&b| b == b'\r' || b == b'\n').count() + 2)?;
     let frag = cx.doc_mut().create(NodeData::DocumentFragment);
     cx.s.borrow_mut().pending_free.push(frag);
-    let mut first = true;
-    for line in v.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if !first {
-            let br = domcore::create_element(cx, rt, Namespace::Html, "br")?;
-            domcore::append(cx, rt, br, frag)?;
-        }
-        first = false;
+    let mut rest = v;
+    loop {
+        let end = rest.find(['\r', '\n']);
+        let line = &rest[..end.unwrap_or(rest.len())];
         if !line.is_empty() {
             let t = cx.doc_mut().create_text(line);
             domcore::append(cx, rt, t, frag)?;
         }
+        let Some(i) = end else { return Ok(frag) };
+        let br = domcore::create_element(cx, rt, Namespace::Html, "br")?;
+        domcore::append(cx, rt, br, frag)?;
+        rest = &rest[i + if rest[i..].starts_with("\r\n") { 2 } else { 1 }..];
     }
-    domcore::replace_all(cx, rt, Some(frag), n)?;
-    UNDEF
 }
 
 /// El elemento es editable (`contenteditable` heredado o `designMode`).

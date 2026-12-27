@@ -1326,13 +1326,13 @@ pub(crate) fn image_extras(c: Cls) -> Cls {
     };
     c.accessor("width", size(0), |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        let v = to_u32(cx, rt, call.arg(0))?;
+        let v = Some(to_u32(cx, rt, call.arg(0))?).filter(|&v| v <= i32::MAX as u32).unwrap_or(0);
         domcore::set_attribute(cx, rt, n, None, None, "width", &v.to_string())?;
         UNDEF
     })
     .accessor("height", size(1), |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        let v = to_u32(cx, rt, call.arg(0))?;
+        let v = Some(to_u32(cx, rt, call.arg(0))?).filter(|&v| v <= i32::MAX as u32).unwrap_or(0);
         domcore::set_attribute(cx, rt, n, None, None, "height", &v.to_string())?;
         UNDEF
     })
@@ -2473,7 +2473,8 @@ fn meter_progress(c: Cls, meter: bool) -> Cls {
             if !v.is_finite() {
                 return Err(cx.type_error(rt, "The provided double value is non-finite."));
             }
-            domcore::set_attribute(cx, rt, n, None, None, a, &sillar_webapi_core::window_api::fmt_num(v))?;
+            let v = to_str(cx, rt, Value::number(v))?;
+            domcore::set_attribute(cx, rt, n, None, None, a, &v)?;
             UNDEF
         }
     }
@@ -2532,7 +2533,8 @@ fn meter_progress(c: Cls, meter: bool) -> Cls {
                     return Err(cx.type_error(rt, "The provided double value is non-finite."));
                 }
                 if v > 0.0 {
-                    domcore::set_attribute(cx, rt, n, None, None, "max", &sillar_webapi_core::window_api::fmt_num(v))?;
+                    let v = to_str(cx, rt, Value::number(v))?;
+                    domcore::set_attribute(cx, rt, n, None, None, "max", &v)?;
                 }
                 UNDEF
             },

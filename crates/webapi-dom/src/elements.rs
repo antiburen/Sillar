@@ -15,13 +15,57 @@ use std::rc::Rc;
 
 const FORM_ENCTYPES: &[&str] = &["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"];
 
+/// `referrerPolicy`: enumerado limitado a los valores conocidos (Referrer Policy).
+const REFERRER_POLICY: R = R::E(
+    "referrerpolicy",
+    &[
+        "no-referrer",
+        "no-referrer-when-downgrade",
+        "same-origin",
+        "origin",
+        "strict-origin",
+        "origin-when-cross-origin",
+        "strict-origin-when-cross-origin",
+        "unsafe-url",
+    ],
+    "",
+    "",
+);
+
+/// `link.as`: los destinos de Fetch que se conocen; otro valor se lee como "".
+const LINK_AS: R = R::E(
+    "as",
+    &[
+        "fetch",
+        "audio",
+        "document",
+        "embed",
+        "font",
+        "image",
+        "manifest",
+        "object",
+        "report",
+        "script",
+        "sharedworker",
+        "style",
+        "track",
+        "video",
+        "worker",
+        "xslt",
+    ],
+    "",
+    "",
+);
+
 const HYPERLINK: &[(&str, R)] = &[
     ("target", R::S("target")),
     ("download", R::S("download")),
     ("ping", R::S("ping")),
     ("rel", R::S("rel")),
     ("relList", R::T("rel")),
-    ("referrerPolicy", R::S("referrerpolicy")),
+    ("referrerPolicy", REFERRER_POLICY),
+    ("hreflang", R::S("hreflang")),
+    ("type", R::S("type")),
 ];
 
 /// (clase, padre, etiquetas, atributos reflejados).
@@ -32,15 +76,7 @@ const HTML_CLASSES: &[ClassDef] = &[
         "HTMLAnchorElement",
         "HTMLElement",
         &["a"],
-        &[
-            ("hreflang", R::S("hreflang")),
-            ("type", R::S("type")),
-            ("name", R::S("name")),
-            ("charset", R::S("charset")),
-            ("coords", R::S("coords")),
-            ("rev", R::S("rev")),
-            ("shape", R::S("shape")),
-        ],
+        &[("name", R::S("name")), ("charset", R::S("charset")), ("coords", R::S("coords")), ("rev", R::S("rev")), ("shape", R::S("shape"))],
     ),
     ("HTMLAreaElement", "HTMLElement", &["area"], &[("alt", R::S("alt")), ("coords", R::S("coords")), ("shape", R::S("shape")), ("noHref", R::B("nohref"))]),
     (
@@ -74,11 +110,11 @@ const HTML_CLASSES: &[ClassDef] = &[
         "HTMLElement",
         &["body"],
         &[
-            ("text", R::S("text")),
-            ("link", R::S("link")),
-            ("vLink", R::S("vlink")),
-            ("aLink", R::S("alink")),
-            ("bgColor", R::S("bgcolor")),
+            ("text", R::N("text")),
+            ("link", R::N("link")),
+            ("vLink", R::N("vlink")),
+            ("aLink", R::N("alink")),
+            ("bgColor", R::N("bgcolor")),
             ("background", R::S("background")),
         ],
     ),
@@ -112,7 +148,7 @@ const HTML_CLASSES: &[ClassDef] = &[
         &[("src", R::U("src")), ("type", R::S("type")), ("width", R::S("width")), ("height", R::S("height")), ("align", R::S("align")), ("name", R::S("name"))],
     ),
     ("HTMLFieldSetElement", "HTMLElement", &["fieldset"], &[("disabled", R::B("disabled")), ("name", R::S("name"))]),
-    ("HTMLFontElement", "HTMLElement", &["font"], &[("color", R::S("color")), ("face", R::S("face")), ("size", R::S("size"))]),
+    ("HTMLFontElement", "HTMLElement", &["font"], &[("color", R::N("color")), ("face", R::S("face")), ("size", R::S("size"))]),
     (
         "HTMLFormElement",
         "HTMLElement",
@@ -142,8 +178,8 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("frameBorder", R::S("frameborder")),
             ("longDesc", R::U("longdesc")),
             ("noResize", R::B("noresize")),
-            ("marginHeight", R::S("marginheight")),
-            ("marginWidth", R::S("marginwidth")),
+            ("marginHeight", R::N("marginheight")),
+            ("marginWidth", R::N("marginwidth")),
         ],
     ),
     ("HTMLHeadingElement", "HTMLElement", &["h1", "h2", "h3", "h4", "h5", "h6"], &[("align", R::S("align"))]),
@@ -168,13 +204,13 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("allowFullscreen", R::B("allowfullscreen")),
             ("width", R::S("width")),
             ("height", R::S("height")),
-            ("referrerPolicy", R::S("referrerpolicy")),
+            ("referrerPolicy", REFERRER_POLICY),
             ("loading", R::E("loading", &["lazy", "eager"], "eager", "eager")),
             ("align", R::S("align")),
             ("scrolling", R::S("scrolling")),
             ("longDesc", R::U("longdesc")),
-            ("marginHeight", R::S("marginheight")),
-            ("marginWidth", R::S("marginwidth")),
+            ("marginHeight", R::N("marginheight")),
+            ("marginWidth", R::N("marginwidth")),
             ("frameBorder", R::S("frameborder")),
         ],
     ),
@@ -190,7 +226,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("crossOrigin", R::Cors("crossorigin")),
             ("useMap", R::S("usemap")),
             ("isMap", R::B("ismap")),
-            ("referrerPolicy", R::S("referrerpolicy")),
+            ("referrerPolicy", REFERRER_POLICY),
             ("decoding", R::E("decoding", &["sync", "async", "auto"], "auto", "auto")),
             ("loading", R::E("loading", &["lazy", "eager"], "eager", "eager")),
             ("fetchPriority", R::E("fetchpriority", &["high", "low", "auto"], "auto", "auto")),
@@ -199,7 +235,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("hspace", R::Ul("hspace", 0)),
             ("vspace", R::Ul("vspace", 0)),
             ("longDesc", R::U("longdesc")),
-            ("border", R::S("border")),
+            ("border", R::N("border")),
             ("lowsrc", R::U("lowsrc")),
         ],
     ),
@@ -235,6 +271,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("size", R::Up("size", 20)),
             ("src", R::U("src")),
             ("step", R::S("step")),
+            ("switch", R::B("switch")),
             ("defaultValue", R::S("value")),
             ("width", R::Ul("width", 0)),
             ("align", R::S("align")),
@@ -253,12 +290,12 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("crossOrigin", R::Cors("crossorigin")),
             ("rel", R::S("rel")),
             ("relList", R::T("rel")),
-            ("as", R::S("as")),
+            ("as", LINK_AS),
             ("media", R::S("media")),
             ("integrity", R::S("integrity")),
             ("hreflang", R::S("hreflang")),
             ("type", R::S("type")),
-            ("referrerPolicy", R::S("referrerpolicy")),
+            ("referrerPolicy", REFERRER_POLICY),
             ("sizes", R::T("sizes")),
             ("imageSrcset", R::S("imagesrcset")),
             ("imageSizes", R::S("imagesizes")),
@@ -292,7 +329,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("width", R::S("width")),
             ("height", R::S("height")),
             ("align", R::S("align")),
-            ("border", R::S("border")),
+            ("border", R::N("border")),
             ("archive", R::S("archive")),
             ("code", R::S("code")),
             ("declare", R::B("declare")),
@@ -334,7 +371,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("defer", R::B("defer")),
             ("crossOrigin", R::Cors("crossorigin")),
             ("integrity", R::S("integrity")),
-            ("referrerPolicy", R::S("referrerpolicy")),
+            ("referrerPolicy", REFERRER_POLICY),
             ("charset", R::S("charset")),
             ("event", R::S("event")),
             ("htmlFor", R::S("for")),
@@ -388,7 +425,7 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("chOff", R::S("charoff")),
             ("noWrap", R::B("nowrap")),
             ("vAlign", R::S("valign")),
-            ("bgColor", R::S("bgcolor")),
+            ("bgColor", R::N("bgcolor")),
         ],
     ),
     (
@@ -408,16 +445,16 @@ const HTML_CLASSES: &[ClassDef] = &[
             ("rules", R::S("rules")),
             ("summary", R::S("summary")),
             ("width", R::S("width")),
-            ("bgColor", R::S("bgcolor")),
-            ("cellPadding", R::S("cellpadding")),
-            ("cellSpacing", R::S("cellspacing")),
+            ("bgColor", R::N("bgcolor")),
+            ("cellPadding", R::N("cellpadding")),
+            ("cellSpacing", R::N("cellspacing")),
         ],
     ),
     (
         "HTMLTableRowElement",
         "HTMLElement",
         &["tr"],
-        &[("align", R::S("align")), ("ch", R::S("char")), ("chOff", R::S("charoff")), ("vAlign", R::S("valign")), ("bgColor", R::S("bgcolor"))],
+        &[("align", R::S("align")), ("ch", R::S("char")), ("chOff", R::S("charoff")), ("vAlign", R::S("valign")), ("bgColor", R::N("bgcolor"))],
     ),
     (
         "HTMLTableSectionElement",
@@ -485,7 +522,8 @@ fn link_part(which: &'static str) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> Ho
         let u = link_url(cx, n);
         let v = match (&u, which) {
             (None, "href") => get_attr(&cx.doc(), n, "href").unwrap_or_default(),
-            (None, "origin") => String::new(),
+            // HTML: sin URL (no hay `href` o no se analiza), `protocol` es ":" y lo demas, vacio.
+            (None, "protocol") => ":".to_string(),
             (None, _) => String::new(),
             (Some(u), "href") => u.as_str().to_string(),
             (Some(u), "origin") => u.origin().serialize(),
@@ -703,14 +741,8 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
             },
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
-                let v = arg_str(cx, rt, call, 0)?;
-                let Some(p) = domcore::parent(&cx.doc(), n) else {
-                    return Err(dom_err(cx, rt, "NoModificationAllowedError", "The element has no parent."));
-                };
-                domcore::check_capacity(cx, rt, 1)?;
-                let t = cx.doc_mut().create_text(v);
-                domcore::replace(cx, rt, n, t, p)?;
-                UNDEF
+                let v = if call.arg(0).is_null() { String::new() } else { arg_str(cx, rt, call, 0)?.into() };
+                set_outer_text(cx, rt, n, &v)
             },
         )
         .getter("dataset", sillar_webapi_core::attrs::dataset_get)
@@ -720,6 +752,49 @@ fn html_element_class(cx: &Rc<Cx>, reg: &Reg) -> Cls {
     c = (sillar_webapi_core::areas::areas().style_mixin)(c);
     c = sillar_webapi_core::geometry::offset_mixin(c);
     sillar_webapi_core::events::handler_props(c, sillar_webapi_core::events::GLOBAL_HANDLERS)
+}
+
+/// Si `n` es texto, le une el texto que le sigue (HTML, «merge with the next text node»).
+fn merge_next_text(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
+    let found = {
+        let d = cx.doc();
+        let text = |x: NodeId| match d.get(x).map(|y| &y.data) {
+            Some(NodeData::Text(t)) => Some(t),
+            _ => None,
+        };
+        let next = d.get(n).and_then(|x| x.next_sibling());
+        text(n).zip(next).and_then(|(t, next)| Some((domcore::utf16_len(t), next, text(next)?.to_string())))
+    };
+    if let Some((end, next, data)) = found {
+        domcore::replace_data(cx, rt, n, end, 0, &data)?;
+        domcore::remove(cx, rt, next, false)?;
+    }
+    Ok(())
+}
+
+fn set_outer_text(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> HostResult {
+    let (parent, prev, next) = {
+        let d = cx.doc();
+        let x = d.get(n);
+        (domcore::parent(&d, n), x.and_then(|x| x.prev_sibling()), x.and_then(|x| x.next_sibling()))
+    };
+    let Some(parent) = parent else {
+        return Err(dom_err(cx, rt, "NoModificationAllowedError", "The element has no parent."));
+    };
+    let frag = rendered_fragment(cx, rt, v)?;
+    let empty = cx.doc().get(frag).and_then(|x| x.first_child()).is_none();
+    if empty {
+        let t = cx.doc_mut().create_text("");
+        domcore::append(cx, rt, t, frag)?;
+    }
+    domcore::replace(cx, rt, n, frag, parent)?;
+    if let Some(last) = next.and_then(|x| cx.doc().get(x).and_then(|y| y.prev_sibling())) {
+        merge_next_text(cx, rt, last)?;
+    }
+    if let Some(prev) = prev {
+        merge_next_text(cx, rt, prev)?;
+    }
+    UNDEF
 }
 
 fn table_child(d: &Document, t: NodeId, name: &str) -> Option<NodeId> {
@@ -1046,7 +1121,7 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
                 |cx, rt, call| {
                     let n = this_element(cx, rt, call)?;
                     let v = to_u32(cx, rt, call.arg(0))?;
-                    let v = if v == 0 || v > i32::MAX as u32 { 1 } else { v };
+                    let v = if v > i32::MAX as u32 { 1 } else { v };
                     domcore::set_attribute(cx, rt, n, None, None, "colspan", &v.to_string())?;
                     UNDEF
                 },
@@ -1083,7 +1158,7 @@ fn class_extras(cx: &Rc<Cx>, name: &str, c: Cls) -> Cls {
             |cx, rt, call| {
                 let n = this_element(cx, rt, call)?;
                 let v = to_u32(cx, rt, call.arg(0))?;
-                let v = if v == 0 || v > i32::MAX as u32 { 1 } else { v };
+                let v = if v > i32::MAX as u32 { 1 } else { v };
                 domcore::set_attribute(cx, rt, n, None, None, "span", &v.to_string())?;
                 UNDEF
             },

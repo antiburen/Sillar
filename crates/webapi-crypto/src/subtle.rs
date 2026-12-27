@@ -174,8 +174,13 @@ fn is_buffer(rt: &Runtime, v: Value) -> R<Value> {
     bytes(rt, v).map(|_| v)
 }
 
+/// La copia de un buffer separado (se transfirio antes de la llamada o mientras se normalizaba) esta
+/// vacia, no es un error de tipo (Web IDL, «get a copy of the bytes held by the buffer source»).
 fn bytes(rt: &Runtime, v: Value) -> R<Vec<u8>> {
-    rt.buffer_bytes(v).map(<[u8]>::to_vec).ok_or(type_err("The provided value is not of type '(ArrayBuffer or ArrayBufferView)'"))
+    if !rt.is_buffer_source(v) {
+        return Err(type_err("The provided value is not of type '(ArrayBuffer or ArrayBufferView)'"));
+    }
+    Ok(rt.buffer_bytes(v).map_or_else(Vec::new, <[u8]>::to_vec))
 }
 
 /// `[EnforceRange]` de un entero sin signo de hasta `max`.
@@ -266,7 +271,7 @@ fn usages(cx: &Cx, rt: &mut Runtime, v: Value) -> R<Usages> {
 /// `(BufferSource or JsonWebKey)` segun el formato.
 fn key_data(cx: &Cx, rt: &mut Runtime, f: Format, v: Value) -> R<KeyData> {
     // Sin `[AllowShared]`: una vista compartida tampoco es un `JsonWebKey`.
-    let buffer = rt.buffer_bytes(v).is_some() || rt.is_shared_source(v);
+    let buffer = rt.is_buffer_source(v) || rt.is_shared_source(v);
     if f != Format::Jwk {
         return Ok(KeyData::Bytes(bytes(rt, v)?));
     }

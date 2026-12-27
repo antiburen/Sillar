@@ -919,6 +919,7 @@ elements: R::Cors(&'static str)
 elements: R::E(&'static str, &'static [&'static str], &'static str, &'static str)
 elements: R::L(&'static str, i32)
 elements: R::Markup(&'static str, &'static str)
+elements: R::N(&'static str)
 elements: R::Preload
 elements: R::S(&'static str)
 elements: R::ScriptUrl(&'static str, &'static str)
@@ -933,6 +934,7 @@ elements: fn is_editable(d: &Document, n: NodeId) -> bool
 elements: fn parse_float(s: &str) -> Option<f64>
 elements: fn parse_int(s: &str) -> Option<i64>
 elements: fn reflect(c: Cls, prop: &'static str, r: R) -> Cls
+elements: fn rendered_fragment(cx: &Cx, rt: &mut Runtime, v: &str) -> Res<NodeId>
 elements: fn set_inner_text(cx: &Cx, rt: &mut Runtime, n: NodeId, v: &str) -> HostResult
 eventloop: AbortData.aborted: bool
 eventloop: AbortData.algos: Vec<Algo>

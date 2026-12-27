@@ -16,6 +16,7 @@ use crate::net::*;
 use crate::obj::ObjData;
 use sillar_js::{CallInfo, HostResult, Rooted, Runtime, Value};
 use sillar_url::Url;
+use sillar_url::mime::MimeType;
 use sillar_webapi_host::files::{BlobBytes, FileSpan};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -181,7 +182,8 @@ fn body_value(cx: &Cx, rt: &mut Runtime, this: Value, bytes: &[u8], how: u8) -> 
         3 => {
             let h = cx.slot_get(rt, this, "headers")?;
             let ty = headers_of(cx, rt, h).and_then(|d| with_headers(cx, d, |x| x.get("content-type"))).flatten().unwrap_or_default();
-            data::new_blob(cx, rt, BlobData { bytes: bytes.to_vec().into(), ty: ty.to_ascii_lowercase(), file: None, path: None })
+            let ty = MimeType::extract(&ty).map(|m| m.to_string()).unwrap_or_default();
+            data::new_blob(cx, rt, BlobData { bytes: bytes.to_vec().into(), ty, file: None, path: None })
         }
         4 => data::uint8(cx, rt, bytes),
         _ => {
@@ -1824,15 +1826,27 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     UNDEF
 }
-/// "Text response": el `charset` de `overrideMimeType` o de la respuesta, y si no UTF-8; la BOM manda.
+/// «Response MIME type» (XHR): el de `Content-Type` y, si no hay ninguno valido, `text/xml`.
+fn response_mime(r: &XhrData) -> Option<MimeType> {
+    let values: Vec<&str> = r.response_headers.iter().filter(|h| h.0 == "content-type").map(|h| h.1.as_str()).collect();
+    MimeType::extract(&values.join(", "))
+}
+
+/// «Final MIME type»: el de `overrideMimeType` manda sobre el de la respuesta.
+fn final_mime(r: &XhrData) -> MimeType {
+    let chosen = r.mime_override.as_deref().and_then(MimeType::parse).or_else(|| response_mime(r));
+    chosen.or_else(|| MimeType::parse("text/xml")).expect("un tipo MIME fijo")
+}
+
+/// "Text response": el `charset` de `overrideMimeType` y si no el de la respuesta, o UTF-8; la BOM
+/// manda.
 fn xhr_body_text(cx: &Cx, d: u64) -> String {
     use sillar_html::encoding::{Encoding, decode_bytes};
     with_xhr(cx, d, |r| {
-        let ct = r.mime_override.clone().or_else(|| r.response_headers.iter().find(|h| h.0 == "content-type").map(|h| h.1.clone()));
-        let charset = ct.as_deref().and_then(|t| {
-            t.split(';').skip(1).find_map(|p| p.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("charset")).map(|(_, v)| v.trim()))
-        });
-        let enc = charset.and_then(|c| Encoding::for_label(c.trim_matches('"').as_bytes())).unwrap_or(Encoding::Utf8);
+        let over = r.mime_override.as_deref().and_then(MimeType::parse);
+        let base = response_mime(r);
+        let charset = over.as_ref().and_then(|m| m.param("charset")).or_else(|| base.as_ref().and_then(|m| m.param("charset")));
+        let enc = charset.and_then(|c| Encoding::for_label(c.as_bytes())).unwrap_or(Encoding::Utf8);
         decode_bytes(&r.body, enc).0
     })
     .unwrap_or_default()
@@ -1845,22 +1859,21 @@ fn xhr_document(cx: &Cx, rt: &mut Runtime, this: Value, d: u64) -> HostResult {
     if !held.is_undefined() {
         return Ok(held);
     }
-    let Some((ty, mime, url, empty, failed)) = with_xhr(cx, d, |r| {
-        let mime = r.mime_override.clone().or_else(|| r.response_headers.iter().find(|h| h.0 == "content-type").map(|h| h.1.clone()));
-        (r.response_type.clone(), mime, r.response_url.clone(), r.body.is_empty(), r.error)
-    }) else {
+    let Some((ty, mime, url, empty, failed)) =
+        with_xhr(cx, d, |r| (r.response_type.clone(), final_mime(r), r.response_url.clone(), r.body.is_empty(), r.error))
+    else {
         return Ok(Value::NULL);
     };
     // Sin tipo se toma por XML; HTML solo se analiza si se pidio un documento.
-    let essence = mime.as_deref().map_or_else(|| "text/xml".into(), |m| m.split(';').next().unwrap_or_default().trim().to_ascii_lowercase());
+    let essence = mime.essence();
     let html = essence == "text/html" && ty == "document";
-    let xml = essence == "text/xml" || essence == "application/xml" || essence.ends_with("+xml");
+    let xml = mime.is_xml();
     let doc = if failed || empty || !(html || xml) {
         Value::NULL
     } else {
         let parse = cx.misc(rt, "responseDocument");
         let text = xhr_body_text(cx, d);
-        let args = [rt.string(&text)?, Value::boolean(html), rt.string(&essence)?, rt.string(&url)?];
+        let args = [rt.string(&text)?, Value::boolean(html), rt.string(essence)?, rt.string(&url)?];
         call(cx, rt, parse, Value::UNDEFINED, &args)?
     };
     cx.slot_set(rt, this, "document", doc)?;
@@ -2351,11 +2364,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 "document" => xhr_document(cx, rt, call.this, d),
                 "arraybuffer" => rt.array_buffer(&body).map_err(|e| cx.jerr(e)),
                 "blob" => {
-                    let ct =
-                        with_xhr(cx, d, |r| r.mime_override.clone().or_else(|| r.response_headers.iter().find(|h| h.0 == "content-type").map(|h| h.1.clone())))
-                            .flatten()
-                            .unwrap_or_default();
-                    data::new_blob(cx, rt, BlobData { bytes: body.into(), ty: ct.to_ascii_lowercase(), file: None, path: None })
+                    let ty = with_xhr(cx, d, |r| final_mime(r).to_string()).unwrap_or_default();
+                    data::new_blob(cx, rt, BlobData { bytes: body.into(), ty, file: None, path: None })
                 }
                 "json" => {
                     let s = rt.string(&data::utf8_decode(&body))?;
@@ -2437,7 +2447,12 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("overrideMimeType", 1, |cx, rt, call| {
             let d = this_xhr(cx, rt, call)?;
             let v = arg_str(cx, rt, call, 0)?;
-            with_xhr(cx, d, |r| r.mime_override = Some(v.into()));
+            if with_xhr(cx, d, |r| r.state >= 3).unwrap_or(false) {
+                return Err(dom_err(cx, rt, "InvalidStateError", "MimeType cannot be overridden when the state is LOADING or DONE."));
+            }
+            // Lo que no se puede analizar es `application/octet-stream`.
+            let mime = MimeType::parse(&v).map_or_else(|| "application/octet-stream".to_string(), |m| m.to_string());
+            with_xhr(cx, d, |r| r.mime_override = Some(mime));
             UNDEF
         })
         .getter("upload", |cx, rt, call| cx.slot_get(rt, call.this, "upload"));
@@ -2519,7 +2534,7 @@ pub fn send_beacon(cx: &Cx, rt: &mut Runtime, c: &CallInfo) -> HostResult {
     let s = arg_str(cx, rt, c, 0)?;
     // Beacon: el parser de URL, siempre en UTF-8 (no la codificacion del documento).
     let Some(url) = crate::page::resolve_utf8(cx, &s) else {
-        return Err(crate::exc::dom_err(cx, rt, "TypeError", &format!("Failed to execute 'sendBeacon' on 'Navigator': Invalid URL '{s}'.")));
+        return Err(cx.type_error(rt, &format!("Failed to execute 'sendBeacon' on 'Navigator': Invalid URL '{s}'.")));
     };
     if !matches!(url.scheme(), "http" | "https") {
         return Err(cx.type_error(rt, "Failed to execute 'sendBeacon' on 'Navigator': Beacons are only supported over HTTP(S)."));

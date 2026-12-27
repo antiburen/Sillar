@@ -5,6 +5,11 @@ Host:: fn domain(&self) -> Option<&str>
 Host:: fn ip(&self) -> Option<IpAddr>
 Host:: fn parse(input: &str, is_opaque: bool) -> Result<Host, ParseError>
 Host:: fn serialize(&self) -> String
+MimeType:: fn essence(&self) -> &str
+MimeType:: fn extract(header: &str) -> Option<MimeType>
+MimeType:: fn is_xml(&self) -> bool
+MimeType:: fn param(&self, name: &str) -> Option<&str>
+MimeType:: fn parse(input: &str) -> Option<MimeType>
 Origin:: fn host(&self) -> Option<&Host>
 Origin:: fn is_opaque(&self) -> bool
 Origin:: fn is_potentially_trustworthy(&self) -> bool
@@ -118,6 +123,7 @@ impl Eq for Url
 impl FromStr for Url
 impl Hash for Url
 impl Host
+impl MimeType
 impl Origin
 impl PartialEq for Url
 impl Site
@@ -125,6 +131,7 @@ impl Url
 impl UrlSearchParams
 impl fmt::Debug for Url
 impl fmt::Display for Host
+impl fmt::Display for MimeType
 impl fmt::Display for Origin
 impl fmt::Display for ParseError
 impl fmt::Display for Site
@@ -132,9 +139,12 @@ impl fmt::Display for Url
 impl fmt::Display for UrlSearchParams
 impl std::error::Error for ParseError
 impl<E> From<String> for Error<E>
+mime: fn data_type(meta: &str) -> (String, bool)
+mime: struct MimeType
 mod data
 mod idna
 mod idna::punycode
+mod mime
 mod pattern
 mod percent
 mod psl

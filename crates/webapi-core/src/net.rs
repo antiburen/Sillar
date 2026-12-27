@@ -55,6 +55,19 @@ pub fn forbidden_request_header(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     FORBIDDEN_REQUEST.contains(&n.as_str()) || n.starts_with("proxy-") || n.starts_with("sec-")
 }
+/// Las cabeceras que cambian el metodo estan prohibidas solo si piden uno prohibido (Fetch,
+/// «forbidden request-header»).
+fn forbidden_override(name: &str, value: &str) -> bool {
+    if !["x-http-method", "x-http-method-override", "x-method-override"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        return false;
+    }
+    let mut quoted = false;
+    let mut methods = value.split(|c| {
+        quoted ^= c == '"';
+        c == ',' && !quoted
+    });
+    methods.any(|m| ["connect", "trace", "track"].iter().any(|f| m.trim_matches([' ', '\t']).eq_ignore_ascii_case(f)))
+}
 #[doc(hidden)] // interno de sillar-webapi
 pub fn valid_name(n: &str) -> bool {
     !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
@@ -87,7 +100,7 @@ impl HeadersData {
         }
         match self.guard {
             Guard::Immutable => Err("Headers are immutable"),
-            Guard::Request if forbidden_request_header(name) => Ok(false),
+            Guard::Request if forbidden_request_header(name) || forbidden_override(name, value) => Ok(false),
             Guard::NoCors if !no_cors_safe(name, value) => Ok(false),
             Guard::Response if name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("set-cookie2") => Ok(false),
             _ => Ok(true),
@@ -289,11 +302,10 @@ pub const CSP_FETCH_ERROR: &str = "Failed to fetch: refused by the Content Secur
 pub fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u8>, String)>> {
     match url.scheme() {
         "data" => {
-            let s = url.as_str()[5..].to_string();
+            // El fragmento no es parte de los datos.
+            let s = url.as_str()[5..].split('#').next().unwrap_or_default().to_string();
             let Some((meta, data)) = s.split_once(',') else { return Ok(None) };
-            let b64 = meta.trim_end().to_ascii_lowercase().ends_with(";base64");
-            let mime = meta.trim_end_matches(";base64").trim_end_matches(";BASE64").trim();
-            let mime = if mime.is_empty() { "text/plain;charset=US-ASCII".to_string() } else { mime.to_string() };
+            let (mime, b64) = sillar_url::mime::data_type(meta);
             let raw = sillar_url::percent::percent_decode(data.as_bytes());
             let bytes = if b64 {
                 match crate::window_api::base64_decode(&String::from_utf8_lossy(&raw)) {
