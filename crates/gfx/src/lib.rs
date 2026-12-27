@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod bitmap;
 pub mod blend;
 pub mod codec;
 pub mod colrpaint;

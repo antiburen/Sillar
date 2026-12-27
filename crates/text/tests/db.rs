@@ -59,11 +59,16 @@ fn css_matching() {
         assert!(db.face(sl).unwrap().weight.0 <= 350.0);
     }
     let serif = db.match_families(&[FamilyName::parse("serif")], &FontQuery::default()).unwrap();
-    // Donde no estan las de Windows, sus gemelas libres de metrica.
+    // Donde no estan las de Windows, sus gemelas libres de metrica, tambien para `serif` y `sans-serif`; `monospace`
+    // es la que diga fontconfig (aqui, la de Ubuntu).
     let installed = |windows: &'static str, other: &'static str| if cfg!(windows) { windows } else { other };
     assert_eq!(db.face(serif).unwrap().family, installed("Times New Roman", "Liberation Serif"));
     let mono = db.match_families(&[FamilyName::parse("monospace")], &FontQuery::default()).unwrap();
-    assert_eq!(db.face(mono).unwrap().family, installed("Consolas", "Liberation Mono"));
+    assert_eq!(db.face(mono).unwrap().family, installed("Consolas", "DejaVu Sans Mono"));
+    for (name, twin) in [("Times New Roman", "Liberation Serif"), ("Courier New", "Liberation Mono")] {
+        let id = db.match_family(name, &FontQuery::default()).unwrap();
+        assert_eq!(db.face(id).unwrap().family, installed(name, twin));
+    }
     // Las del sistema no siguen CSS Fonts 4, como en Chrome: con 500 gana el seminegrita.
     if db.match_family("Segoe UI", &q(400.0, FontStyle::Normal)).is_some() {
         let weight = |family: &str, w: f32| db.face(db.match_family(family, &q(w, FontStyle::Normal)).unwrap()).unwrap().weight.0;
@@ -95,7 +100,6 @@ fn fallback_per_char() {
     assert!(cjk.iter().any(|name| han.contains(name)), "{han}");
     assert!(fam('ก').is_some());
     assert!(fam('\u{10FFFD}').is_none() || fam('\u{10FFFD}').is_some());
-    // La ultima: fuera de Windows la fuente de emoji lleva los glifos en `CBDT`, que aun no se pinta.
     assert_eq!(fam('😀').as_deref(), Some(EMOJI));
 }
 
@@ -351,4 +355,69 @@ fn windows_names_without_a_loadable_font_use_another_family() {
     faces.push(own);
     let with = FontDb::new(faces, Arc::new(sillar_text::db::DirSource::system()), 1 << 20);
     assert_eq!(named(&with, "helvetica"), named(db, "Verdana"));
+}
+
+/// Las secuencias de emoji (banderas, tonos de piel, familias, teclas) salen como un solo glifo de la fuente de
+/// color del sistema, con su PNG, tambien en una familia que tiene la primera letra de la secuencia.
+#[cfg(not(windows))]
+#[test]
+fn installed_emoji_sequences_are_one_glyph_with_a_picture() {
+    let db = need!(db());
+    need!(db.match_family("Noto Color Emoji", &FontQuery::default()));
+    let shaper = TextShaper::new(db.clone(), 1 << 20);
+    for family in ["serif", "Arial", "monospace", "emoji"] {
+        let style = TextStyle { families: vec![FamilyName::parse(family)], size: 32.0, ..Default::default() };
+        for text in
+            ["\u{1f600}", "\u{1f1ea}\u{1f1f8}", "\u{1f44d}\u{1f3fd}", "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "1\u{fe0f}\u{20e3}", "\u{2764}\u{fe0f}"]
+        {
+            let (_, runs) = shaper.shape_paragraph(text, &style, None);
+            let glyphs: Vec<u16> = runs.iter().flat_map(|r| r.glyphs.iter().map(|g| g.id)).filter(|&g| g != 0).collect();
+            assert_eq!((runs.len(), glyphs.len()), (1, 1), "{family} {text:?}: {glyphs:?}");
+            let face = db.face(runs[0].face.unwrap()).unwrap();
+            assert!(face.family == "Noto Color Emoji" && face.color, "{family} {text:?}: {}", face.family);
+            let png = runs[0].font.bitmap_glyph(glyphs[0], 32.0).unwrap();
+            assert!(png.png.starts_with(b"\x89PNG") && png.width > 100, "{text:?}");
+            assert!(runs[0].width > 30.0 && runs[0].width < 50.0, "{text:?}: {}", runs[0].width);
+        }
+    }
+}
+
+/// Fuera de Windows cada idioma tiene su cara de la coleccion `Noto Sans CJK`, por el fallback y al dar forma.
+#[cfg(not(windows))]
+#[test]
+fn the_cjk_collection_gives_the_face_of_the_language() {
+    let db = need!(db());
+    let q = FontQuery::default();
+    need!(db.match_family("Noto Sans CJK JP", &q));
+    let family = |c: char, lang: Option<&str>| db.fallback(c, &q, lang).map(|id| db.face(id).unwrap().family.clone()).unwrap_or_default();
+    for (lang, tail) in [
+        ("ja", "JP"),
+        ("ja-JP", "JP"),
+        ("ko", "KR"),
+        ("zh-CN", "SC"),
+        ("zh-Hans-HK", "SC"),
+        ("zh", "SC"),
+        ("zh-TW", "TC"),
+        ("zh-Hant", "TC"),
+        ("zh-HK", "HK"),
+        ("zh-MO", "HK"),
+        ("yue", "HK"),
+    ] {
+        // Un ideograma, kana, hangul y la puntuacion de ancho completo.
+        for c in ['\u{76f4}', '\u{3042}', '\u{d55c}', '\u{3002}', '\u{ff01}'] {
+            // Los signos que ya tiene la fuente principal no llegan aqui.
+            assert_eq!(family(c, Some(lang)), format!("Noto Sans CJK {tail}"), "{lang} U+{:04X}", u32::from(c));
+        }
+    }
+    // Un idioma pedido despues de otro no hereda su respuesta.
+    assert_eq!(family('\u{76f4}', Some("ja")), "Noto Sans CJK JP");
+    assert_eq!(family('\u{76f4}', Some("zh-TW")), "Noto Sans CJK TC");
+    let shaper = TextShaper::new(db.clone(), 1 << 20);
+    let face = |lang: &str| {
+        let style = TextStyle { families: vec![FamilyName::parse("sans-serif")], lang: Some(lang.into()), ..Default::default() };
+        let (_, runs) = shaper.shape_paragraph("\u{76f4}\u{3002}", &style, None);
+        runs.iter().map(|r| db.face(r.face.unwrap()).unwrap().family.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(face("ja"), ["Noto Sans CJK JP"]);
+    assert_eq!(face("zh-CN"), ["Noto Sans CJK SC"]);
 }

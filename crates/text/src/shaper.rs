@@ -341,7 +341,7 @@ impl TextShaper {
             let first_of = |name: &str| self.db.composite(name, self.db.match_family(name, &style.query)?).faces_for(' ').iter().copied().find(space);
             match family {
                 FamilyName::Named(n) => first_of(n),
-                g => g.windows_families_for(lang).iter().find_map(|n| first_of(n)),
+                g => self.db.preferred_generic(g, &style.query).or_else(|| g.windows_families_for(lang).iter().find_map(|n| first_of(n))),
             }
         });
         found.or_else(|| self.default_face(style))
@@ -386,7 +386,15 @@ impl TextShaper {
         for f in &style.families {
             let names: Vec<String> = match f {
                 FamilyName::Named(n) => vec![n.clone()],
-                g => g.windows_families_for(style.lang.as_deref()).iter().map(|s| s.to_string()).collect(),
+                g => match self.db.preferred_generic(g, &style.query) {
+                    Some(id) => {
+                        if !v.iter().any(|c| c.faces().contains(&id)) {
+                            v.push(Arc::new(Composite::single(id)));
+                        }
+                        continue;
+                    }
+                    None => g.windows_families_for(style.lang.as_deref()).iter().map(|s| s.to_string()).collect(),
+                },
             };
             for n in names {
                 // Una familia de la pagina repartida por `unicode-range` entra con todas sus caras.
@@ -512,7 +520,7 @@ impl TextShaper {
             loaded[at].1.as_ref().is_some_and(|f| whole && relevant().all(|c| f.has_char(c)) || joined.is_some_and(|s| s.chars().all(|c| f.has_char(c))))
         };
         if wants_emoji
-            && let Some(id) = self.db.match_family("Segoe UI Emoji", &style.query)
+            && let Some(id) = self.db.emoji_face(&style.query)
             && covers(id)
         {
             return Some(id);

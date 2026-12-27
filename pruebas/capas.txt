@@ -82,7 +82,7 @@ crate sillar-captureproc 3 sillar-sys sillar-media sillar-protocol
 crate sillar-mediaproc  2  sillar-sys sillar-media sillar-protocol sillar-codecs sillar-opus sillar-vp8 dev:sillar-sys-gpu
 crate sillar-gpuproc    4  sillar-sys sillar-media sillar-protocol sillar-webgl sillar-webgl-gpu sillar-sys-gpu
 crate sillar-css        2  sillar-css-syntax sillar-selectors sillar-css-values sillar-dom dev:sillar-sys
-crate sillar-gfx        2  sillar-arch sillar-text
+crate sillar-gfx        2  sillar-arch sillar-image sillar-text
 crate sillar-js-compiler 2 sillar-js-base sillar-js-syntax
 
 # Capa 3: layout, maquina virtual de JS y contratos de la API web con el integrador.

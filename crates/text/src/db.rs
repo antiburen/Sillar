@@ -7,8 +7,9 @@
 use crate::carpetas;
 use crate::font::reader::*;
 use crate::font::{self, Font, FontBytes, Tag, name};
+use crate::fontconfig;
 use crate::glyph::Synthesis;
-use crate::system::{self, SystemFace};
+use crate::system::{self, PREFERENCES, SystemFace};
 use crate::unicode::{self, Script};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -398,6 +399,7 @@ fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &
     let post = find(b"post", 32);
     let fvar = find(b"fvar", 4096);
     let has_colr = find(b"COLR", 4).is_some() && find(b"CPAL", 4).is_some();
+    let has_bitmaps = find(b"CBDT", 4).is_some() && find(b"CBLC", 4).is_some() || find(b"sbix", 4).is_some();
     let mac = head.as_ref().and_then(|h| u16_at(h, 44)).unwrap_or(0);
     let mut weight = if mac & 1 != 0 { 700.0 } else { 400.0 };
     let mut stretch = 100.0;
@@ -458,7 +460,7 @@ fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &
         stretch: sr,
         style,
         monospace: post.as_ref().and_then(|p| u32_at(p, 12)).unwrap_or(0) != 0,
-        color: has_colr,
+        color: has_colr || has_bitmaps,
         variable,
         unicode_ranges: ranges,
         system: Some(SystemFace::default()),
@@ -515,6 +517,8 @@ pub struct FontDb {
     composites: Mutex<HashMap<u32, Arc<Composite>>>,
     /// El sistema no es Windows: tras sus familias se prueban las de [`metric_twins`] y las genericas libres.
     substitutes: bool,
+    /// Las caras que la configuracion del sistema elige para cada bit de [`SystemFace::preferred`].
+    preferred: [Vec<u32>; PREFERENCES],
 }
 
 /// Las caras que juntas hacen de una fuente (css-fonts-4 4.5), la ultima definida primero, y con
@@ -606,6 +610,7 @@ impl FontDb {
             composites: Mutex::new(HashMap::new()),
             keys: HashMap::new(),
             substitutes: !cfg!(windows),
+            preferred: Default::default(),
         };
         for f in faces {
             db.push_face(f);
@@ -630,8 +635,65 @@ impl FontDb {
                 }
             }
         }
+        let bits = f.system.as_ref().map_or(0, |s| s.preferred);
+        for (i, list) in self.preferred.iter_mut().enumerate() {
+            if bits & (1 << i) != 0 {
+                list.push(id);
+            }
+        }
         self.faces.push(f);
         id
+    }
+
+    /// Marca las caras que la configuracion de fontconfig elige para `monospace`, `system-ui` y `emoji` y las de ideogramas del idioma
+    /// del sistema. Las marcas viajan con el indice: quien lo recibe no tiene disco ni variables de entorno.
+    fn apply_system_preferences(&mut self, config: &fontconfig::Config, lang: &str) {
+        let generics = [("monospace", system::PREFERRED_MONOSPACE), ("system-ui", system::PREFERRED_SYSTEM_UI), ("emoji", system::PREFERRED_EMOJI)];
+        let mut chosen: Vec<(Vec<u32>, u8)> = Vec::new();
+        for (name, bit) in generics {
+            let families = config.families(name, lang);
+            if let Some(faces) = families.iter().map(|f| self.family_faces(f)).find(|f| !f.is_empty()) {
+                chosen.push((faces.to_vec(), bit));
+            }
+        }
+        if let Some(han) = Han::of(lang)
+            && let Some(faces) = han.families().iter().map(|f| self.family_faces(f)).find(|f| !f.is_empty())
+        {
+            chosen.push((faces.to_vec(), system::PREFERRED_HAN));
+        }
+        for (faces, bit) in chosen {
+            for id in faces {
+                if let Some(s) = self.faces.get_mut(id as usize).and_then(|f| f.system.as_mut()) {
+                    s.preferred |= bit;
+                    self.preferred[bit.trailing_zeros() as usize].push(id);
+                }
+            }
+        }
+    }
+
+    /// La cara que la configuracion del sistema da para una generica.
+    pub(crate) fn preferred_generic(&self, generic: &FamilyName, q: &FontQuery) -> Option<u32> {
+        let bit = match generic {
+            FamilyName::Monospace => system::PREFERRED_MONOSPACE,
+            FamilyName::SystemUi => system::PREFERRED_SYSTEM_UI,
+            _ => return None,
+        };
+        self.preferred_face(bit, q)
+    }
+
+    fn preferred_face(&self, bit: u8, q: &FontQuery) -> Option<u32> {
+        select(&self.faces, &self.preferred[bit.trailing_zeros() as usize], q)
+    }
+
+    /// La fuente de emoji: fuera de Windows, la que diga el sistema.
+    pub(crate) fn emoji_face(&self, q: &FontQuery) -> Option<u32> {
+        let system = || {
+            if !self.substitutes {
+                return None;
+            }
+            self.preferred_face(system::PREFERRED_EMOJI, q).or_else(|| self.match_family("Noto Color Emoji", q))
+        };
+        system().or_else(|| self.match_family("Segoe UI Emoji", q))
     }
 
     /// Indexa todos los archivos de una fuente de bytes.
@@ -640,7 +702,12 @@ impl FontDb {
         for f in 0..source.file_count().min(MAX_FILES as u32) {
             faces.extend(index_file(&*source, f));
         }
-        FontDb::new(faces, source, budget_bytes)
+        let mut db = FontDb::new(faces, source, budget_bytes);
+        if db.substitutes {
+            let var = |name: &str| std::env::var_os(name);
+            db.apply_system_preferences(&fontconfig::Config::load(var), &fontconfig::system_lang(var));
+        }
+        db
     }
 
     /// Indexa las fuentes del sistema.
@@ -722,8 +789,16 @@ impl FontDb {
     /// Seleccion CSS Fonts 4 (5.2) dentro de una familia.
     pub fn match_family(&self, family: &str, q: &FontQuery) -> Option<u32> {
         // Chrome entiende «system-ui» tambien entre comillas.
-        let family = if family.eq_ignore_ascii_case("system-ui") { "Segoe UI" } else { family };
+        let system_ui = family.eq_ignore_ascii_case("system-ui");
+        if system_ui && let Some(id) = self.preferred_face(system::PREFERRED_SYSTEM_UI, q) {
+            return Some(id);
+        }
+        let family = if system_ui { "Segoe UI" } else { family };
         let mut cands = self.family_faces(family);
+        // «emoji» es un nombre que fontconfig sustituye, como hace Chrome alli al pedirselo.
+        if cands.is_empty() && family.eq_ignore_ascii_case("emoji") {
+            cands = &self.preferred[system::PREFERRED_EMOJI.trailing_zeros() as usize];
+        }
         // Solo si no hay ninguna fuente con ese nombre: una Helvetica instalada gana.
         if cands.is_empty()
             && let Some(other) = windows_alias(family)
@@ -752,6 +827,9 @@ impl FontDb {
                     }
                 }
                 g => {
+                    if let Some(id) = self.preferred_generic(g, q) {
+                        return Some(id);
+                    }
                     let others: &[&str] = if self.substitutes { g.other_families() } else { &[] };
                     for n in g.windows_families_for(lang).iter().chain(others) {
                         if let Some(id) = self.match_family(n, q) {
@@ -893,7 +971,8 @@ impl FontDb {
     /// Cara que puede dibujar `c` cuando la lista principal no puede (fallback por caracter).
     pub fn fallback(&self, c: char, q: &FontQuery, lang: Option<&str>) -> Option<u32> {
         // Los ideogramas dependen del idioma, que entra en la clave.
-        let key = (c as u32, q.cache_key() | han_language(lang) << 24);
+        let han = if self.substitutes { lang.and_then(|l| Han::of(&l.to_ascii_lowercase())).map_or(0, |h| h as u32 + 1) } else { han_language(lang) };
+        let key = (c as u32, q.cache_key() | han << 24);
         if let Some(r) = self.fallback.lock().ok().and_then(|m| m.get(&key).copied()) {
             return r;
         }
@@ -927,8 +1006,18 @@ impl FontDb {
         };
         let emoji = is_emoji_presentation(cp);
         let mut fams: Vec<&str> = Vec::new();
-        if emoji {
-            fams.push("Segoe UI Emoji");
+        if emoji && let Some(r) = self.emoji_face(q).and_then(|id| try_face(id, &mut tried)) {
+            return Some(r);
+        }
+        if self.substitutes && is_east_asian(cp, sc) {
+            let asked = lang.and_then(|l| Han::of(&l.to_ascii_lowercase()));
+            // Sin idioma que lo diga, el del sistema y, si tampoco, el que sugiere la escritura.
+            if asked.is_none()
+                && let Some(r) = self.preferred_face(system::PREFERRED_HAN, q).and_then(|id| try_face(id, &mut tried))
+            {
+                return Some(r);
+            }
+            fams.extend_from_slice(asked.unwrap_or_else(|| Han::for_script(sc)).families());
         }
         fams.extend_from_slice(script_fallback_families(sc, lang));
         fams.extend_from_slice(&["Segoe UI", "Arial", "Segoe UI Symbol", "Segoe UI Emoji", "Segoe UI Historic", "Cambria Math", "Microsoft YaHei"]);
@@ -1038,6 +1127,60 @@ pub fn is_emoji_presentation(c: u32) -> bool {
     (0x1F1E6..=0x1F1FF).contains(&c)
         || (c >= 0x1F000 && unicode::is_extended_pictographic(c))
         || matches!(c, 0x231A | 0x231B | 0x23E9..=0x23EC | 0x23F0 | 0x23F3 | 0x25FD | 0x25FE | 0x2614 | 0x2615 | 0x2648..=0x2653 | 0x267F | 0x2693 | 0x26A1 | 0x26AA | 0x26AB | 0x26BD | 0x26BE | 0x26C4 | 0x26C5 | 0x26CE | 0x26D4 | 0x26EA | 0x26F2 | 0x26F3 | 0x26F5 | 0x26FA | 0x26FD | 0x2705 | 0x270A | 0x270B | 0x2728 | 0x274C | 0x274E | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27B0 | 0x27BF | 0x2B1B | 0x2B1C | 0x2B50 | 0x2B55)
+}
+
+/// Las variantes regionales de los ideogramas. Fuera de Windows cada una tiene su cara en `Noto Sans CJK`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Han {
+    Japanese,
+    Korean,
+    Simplified,
+    Traditional,
+    HongKong,
+}
+
+impl Han {
+    /// La de `lang` (en minusculas); `None` si no es chino, japones ni coreano.
+    fn of(lang: &str) -> Option<Han> {
+        let mut parts = lang.split(['-', '_']);
+        let primary = parts.next().unwrap_or("");
+        let rest: Vec<&str> = parts.collect();
+        match primary {
+            "ja" => Some(Han::Japanese),
+            "ko" => Some(Han::Korean),
+            "zh" | "yue" if rest.contains(&"hans") => Some(Han::Simplified),
+            "zh" | "yue" if rest.contains(&"hk") || rest.contains(&"mo") || primary == "yue" => Some(Han::HongKong),
+            "zh" if traditional_han(lang) => Some(Han::Traditional),
+            "zh" => Some(Han::Simplified),
+            _ => None,
+        }
+    }
+
+    /// La que toca sin idioma.
+    fn for_script(sc: Script) -> Han {
+        match &sc.iso() {
+            b"Hira" | b"Kana" => Han::Japanese,
+            b"Hang" => Han::Korean,
+            b"Bopo" => Han::Traditional,
+            _ => Han::Simplified,
+        }
+    }
+
+    fn families(self) -> &'static [&'static str] {
+        match self {
+            Han::Japanese => &["Noto Sans CJK JP"],
+            Han::Korean => &["Noto Sans CJK KR"],
+            Han::Simplified => &["Noto Sans CJK SC"],
+            Han::Traditional => &["Noto Sans CJK TC"],
+            Han::HongKong => &["Noto Sans CJK HK", "Noto Sans CJK TC"],
+        }
+    }
+}
+
+/// Ideogramas, silabarios y la puntuacion que se escribe con ellos.
+fn is_east_asian(c: u32, sc: Script) -> bool {
+    matches!(&sc.iso(), b"Hani" | b"Hira" | b"Kana" | b"Hang" | b"Bopo")
+        || matches!(c, 0x2E80..=0x303F | 0x3190..=0x33FF | 0xFE10..=0xFE1F | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF)
 }
 
 /// El chino de `lang` (en minusculas) se escribe en caracteres tradicionales.
@@ -1231,11 +1374,15 @@ pub fn encode_index(faces: &[FaceInfo]) -> Vec<u8> {
         for r in f.unicode_ranges {
             o.extend_from_slice(&r.to_le_bytes());
         }
-        // Lo propio de las del sistema: 0 si no lo es; si lo es, 1 o 2 (con tamano optico).
+        // Lo propio de las del sistema: 0 si no lo es; si lo es, 1 o 2 (con tamano optico), y 2 mas si
+        // lleva marcas de la configuracion (en Windows ninguna).
         match &f.system {
             None => o.push(0),
             Some(s) => {
-                o.push(1 + u8::from(s.opsz.is_some()));
+                o.push(1 + u8::from(s.opsz.is_some()) + 2 * u8::from(s.preferred != 0));
+                if s.preferred != 0 {
+                    o.push(s.preferred);
+                }
                 if let Some(v) = s.opsz {
                     o.extend_from_slice(&v.to_le_bytes());
                 }
@@ -1327,10 +1474,11 @@ pub fn decode_index(d: &[u8]) -> Option<Vec<FaceInfo>> {
         }
         let system = match r.u8()? {
             0 => None,
-            kind @ 1..=2 => {
-                let opsz = if kind == 2 { Some(r.f32()?) } else { None };
+            kind @ 1..=4 => {
+                let preferred = if kind > 2 { r.u8()? } else { 0 };
+                let opsz = if kind % 2 == 0 { Some(r.f32()?) } else { None };
                 let weights = (0..r.u8()?).map(|_| r.f32()).collect::<Option<Vec<f32>>>()?;
-                Some(SystemFace { weights, opsz })
+                Some(SystemFace { weights, opsz, preferred })
             }
             _ => return None,
         };
@@ -1412,5 +1560,38 @@ mod tests {
         let windows = db(&free, false);
         assert_eq!(windows.match_family("Arial", &q), None);
         assert_eq!(windows.match_families(&[FamilyName::Monospace], &q), None);
+    }
+
+    /// Las marcas de la configuracion eligen las genericas y los ideogramas sin idioma, y siguen en quien recibe
+    /// solo el indice, que no tiene ni disco ni variables de entorno.
+    #[test]
+    fn system_preferences_travel_with_the_index() {
+        let root = std::env::temp_dir().join(format!("sillar-preferencias-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let alias = |generic: &str, family: &str| {
+            format!("<alias><family>{generic}</family><prefer><family>No Esta</family><family>{family}</family></prefer></alias>")
+        };
+        let conf = format!("<fontconfig>{}{}{}</fontconfig>", alias("monospace", "Una Mono"), alias("system-ui", "Una Interfaz"), alias("emoji", "Unos Emoji"));
+        std::fs::write(root.join("fonts.conf"), conf).unwrap();
+        let config = fontconfig::Config::load(|name| (name == "FONTCONFIG_PATH").then(|| root.clone().into_os_string()));
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut here = db(&["Times New Roman", "Una Mono", "Una Interfaz", "Unos Emoji", "Noto Sans CJK JP", "Noto Sans CJK KR"], true);
+        here.apply_system_preferences(&config, "ko-kr");
+        let source = Arc::new(MemSource(FontBytes::from(Vec::new())));
+        let mut there = FontDb::new(decode_index(&encode_index(here.faces())).unwrap(), source, 0);
+        there.substitutes = true;
+        let q = FontQuery::default();
+        for db in [&here, &there] {
+            let family = |id: Option<u32>| id.map(|id| db.face(id).unwrap().family.clone()).unwrap_or_default();
+            let generic = |name: &str| family(db.match_families(&[FamilyName::parse(name)], &q));
+            assert_eq!(generic("monospace"), "Una Mono");
+            assert_eq!(generic("system-ui"), "Una Interfaz");
+            assert_eq!(family(db.match_family("System-UI", &q)), "Una Interfaz");
+            assert_eq!(family(db.match_family("emoji", &q)), "Unos Emoji");
+            assert_eq!(family(db.emoji_face(&q)), "Unos Emoji");
+            assert_eq!(family(db.preferred_face(system::PREFERRED_HAN, &q)), "Noto Sans CJK KR");
+            // La de siempre: no sigue a la configuracion.
+            assert_eq!(generic("serif"), "Times New Roman");
+        }
     }
 }

@@ -5,7 +5,7 @@ use crate::blend::{self, blend_row, blend_solid, blend_solid_mask, composite_row
 use crate::colrpaint::{ColorBitmap, ColorGlyphCache};
 use crate::filter::Graph;
 use crate::geom::{Color, IRect, Point, Rect, Transform};
-use crate::list::{BlendMode, BorderSide, BorderStyle, DisplayList, Filter, Item, Paint};
+use crate::list::{BlendMode, BorderSide, BorderStyle, DisplayList, Filter, ImageQuality, Item, Paint};
 use crate::paint::{PGradient, PImage, PPaint, scale_px};
 use crate::path::{LineCap, Path, Radii, Stroke, stroke_each};
 use sillar_text::font::{Font, OutlineSink};
@@ -631,8 +631,12 @@ impl Renderer {
                         let y = dy.round() as i32 + bm.top;
                         cbbox = cbbox.union(&IRect::new(x, y, bm.width as i32, bm.height as i32));
                         bitmaps.push((bm, x, y));
+                        continue;
                     }
-                    continue;
+                    // Un PNG que no cabe en un mapa se pinta como imagen; roto, queda su contorno.
+                    if !f.has_bitmap_glyphs() || f.bitmap_glyph(g.id, dsize).is_some() && self.png_glyph(ops, f, size, color, g, t) {
+                        continue;
+                    }
                 }
                 let q = (dx * sillar_text::glyph::SUBPIXEL_STEPS as f32).round();
                 let ix = (q / sillar_text::glyph::SUBPIXEL_STEPS as f32).floor();
@@ -660,7 +664,11 @@ impl Renderer {
         let s = size / f.units_per_em() as f32;
         let skew = if synth.italic { sillar_text::SYNTHETIC_SLANT } else { 0.0 };
         let mut lines = Vec::new();
+        let mut images = Vec::new();
         for g in glyphs {
+            if f.has_bitmap_glyphs() && self.png_glyph(&mut images, f, size, color, g, t) {
+                continue;
+            }
             for dx in sillar_text::synthetic_bold_offsets(synth.bold, size) {
                 let gm = t.pre(&Transform::new(s, 0.0, skew * -s, -s, g.x + dx, g.y));
                 let m = [gm.a, gm.b, gm.c, gm.d, gm.e, gm.f];
@@ -675,6 +683,24 @@ impl Renderer {
             let g = Geo::Lines(lines.into(), FillRule::NonZero);
             ops.push(Op::Fill { bbox: geo_bbox(&g), geo: g, paint: PPaint::Solid(color.premul()) });
         }
+        ops.append(&mut images);
+    }
+
+    /// Un glifo en PNG como imagen transformada, con la opacidad del color. `false` si no lo es o no
+    /// se pudo decodificar.
+    fn png_glyph(&self, ops: &mut Vec<Op>, f: &Font, size: f32, color: Color, g: &crate::list::GlyphInstance, t: &Transform) -> bool {
+        let Some((img, rect)) = self.color_glyphs.image(f, g.id, size, size * t.mean_scale()) else { return false };
+        let dest = rect.translate(g.x, g.y);
+        let Some(inv_t) = t.invert() else { return true };
+        if !dest.is_finite() || dest.is_empty() {
+            return true;
+        }
+        let (iw, ih) = (img.width as f32, img.height as f32);
+        let inv = Transform::scale(iw / dest.w, ih / dest.h).pre(&Transform::translate(-dest.x, -dest.y)).pre(&inv_t);
+        let pi = PImage { image: img, inv, quality: ImageQuality::High, src: (0.0, 0.0, iw, ih), opacity: u32::from(color.a), wrap: None };
+        let geo = rect_geo(dest, t);
+        ops.push(Op::Fill { bbox: geo_bbox(&geo), geo, paint: PPaint::Image(Arc::new(pi)) });
+        true
     }
 
     /// Bordes CSS de todos los estilos.

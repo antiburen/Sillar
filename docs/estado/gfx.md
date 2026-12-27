@@ -37,4 +37,4 @@ No soportado o pendiente:
   tranquila y la pantalla encendida antes de cambiarlo.
 - Sin aceleración por GPU: todo el rasterizado es por software (la composición por GPU está diseñada en `docs/GPU.md`).
 - Bordes `dotted`, `dashed`, `groove` y `ridge` aproximados; las uniones de trazos pueden oscurecerse ligeramente.
-- Los glifos de color rotados o sesgados se dibujan como contorno en el color del texto.
+- Los glifos de color de COLR rotados o sesgados se dibujan como contorno en el color del texto (los de PNG, no).

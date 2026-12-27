@@ -1,7 +1,7 @@
 //! Fuentes, shaping y rasterizado de glifos.
 //!
 //! - [`font`]: lector OpenType (glyf, CFF/CFF2, cmap, GSUB/GPOS, variaciones, COLR/CPAL,
-//!   colecciones, WOFF/WOFF2).
+//!   CBDT/CBLC y `sbix` con PNG, colecciones, WOFF/WOFF2).
 //! - [`db`]: base de fuentes del sistema, seleccion CSS y fallback.
 //! - [`unicode`]: propiedades y algoritmos UAX 9, 14 y 29.
 //! - [`shape`] / [`shaper`]: shaping de tramos y API para layout.
@@ -11,8 +11,10 @@
 //! - Shaping indico/brahmico (reordenacion, silabas, `dev2` etc.): se aplican solo los rasgos
 //!   genericos; tampoco Khmer/Myanmar/USE. Saltos de linea de tailandes/lao/jemer sin diccionario.
 //! - Hinting TrueType/CFF (el texto se dibuja sin hinting, con antialiasing en gris).
-//! - Texto vertical (vmtx solo se lee), `sbix`, `CBDT/CBLC`, `SVG `, `MVAR`, `avar` v2,
-//!   variaciones de COLRv1 (se usan los valores por defecto), `seac` de CFF.
+//! - Texto vertical (vmtx solo se lee), `SVG `, `EBDT` y los formatos de `CBDT` que no son PNG,
+//!   `jpg ` y `tiff` de `sbix`, `MVAR`, `avar` v2, variaciones de COLRv1 (se usan los valores por
+//!   defecto), `seac` de CFF.
+//! - De fontconfig solo lo que elige la familia de cada generica (ver `fontconfig.rs`).
 //! - Colecciones dentro de WOFF2.
 //! - Cursiva/negrita sinteticas: inclinacion fija y engorde por dilatacion horizontal.
 #![forbid(unsafe_code)]
@@ -22,6 +24,7 @@ mod caps;
 mod carpetas;
 pub mod db;
 pub mod font;
+mod fontconfig;
 pub mod glyph;
 pub mod raster;
 pub mod shape;

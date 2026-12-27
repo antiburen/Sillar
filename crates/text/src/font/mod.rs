@@ -1,5 +1,6 @@
 //! Lector de fuentes OpenType (TrueType y CFF/CFF2), colecciones y WOFF/WOFF2.
 
+pub mod bitmap;
 pub mod cff;
 pub mod cmap;
 pub mod colr;
@@ -624,16 +625,35 @@ impl Font {
         self.t(b"name").map(name::parse).unwrap_or_default()
     }
 
-    /// True si la fuente tiene glifos de color COLR.
+    /// True si la fuente tiene glifos de color: COLR o dibujos en PNG.
     pub fn has_color_glyphs(&self) -> bool {
-        self.t(b"COLR").is_some() && self.t(b"CPAL").is_some()
+        self.t(b"COLR").is_some() && self.t(b"CPAL").is_some() || self.has_bitmap_glyphs()
     }
-    /// True si el glifo tiene representacion en color.
-    pub fn is_color_glyph(&self, gid: u16) -> bool {
+    /// True si la fuente trae glifos en PNG que se pinten.
+    pub fn has_bitmap_glyphs(&self) -> bool {
+        self.t(b"CBLC").is_some() && self.t(b"CBDT").is_some() || self.t(b"sbix").is_some()
+    }
+    fn is_colr_glyph(&self, gid: u16) -> bool {
         match (self.t(b"COLR"), self.t(b"CPAL")) {
             (Some(c), Some(_)) => colr::has_glyph(c, gid),
             _ => false,
         }
+    }
+    /// El PNG de `gid` para `ppem` pixeles por em. `None` si el glifo no lo tiene o si es de COLR, que manda.
+    pub fn bitmap_glyph(&self, gid: u16, ppem: f32) -> Option<bitmap::BitmapGlyph<'_>> {
+        if gid >= self.num_glyphs || self.is_colr_glyph(gid) {
+            return None;
+        }
+        if let (Some(index), Some(data)) = (self.t(b"CBLC"), self.t(b"CBDT"))
+            && let Some(g) = bitmap::cbdt_glyph(index, data, gid, ppem)
+        {
+            return Some(g);
+        }
+        bitmap::sbix_glyph(self.t(b"sbix")?, self.num_glyphs, gid, ppem)
+    }
+    /// True si el glifo tiene representacion en color.
+    pub fn is_color_glyph(&self, gid: u16) -> bool {
+        self.is_colr_glyph(gid) || self.bitmap_glyph(gid, 0.0).is_some()
     }
     /// Pinta un glifo de color. Devuelve false si no hay representacion en color.
     pub fn paint_color_glyph(&self, gid: u16, palette: u16, fg: [f32; 4], painter: &mut dyn colr::ColorPainter) -> bool {

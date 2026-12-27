@@ -68,14 +68,15 @@ Failed to execute 'caretPositionFromPoint' on 'Document': The provided float val
 fn caret_from_point_like_chrome() {
     let mut t = Test::scripted();
     t.load(PAGE);
-    // La salida es de Chrome con Consolas (11 px por letra). Con la monoespaciada libre (12) cambia
-    // solo lo que depende del avance: a que letra cae un punto y donde queda el cursor.
+    // La salida es de Chrome con Consolas (11 px por letra). Con la monoespaciada que da fontconfig (DejaVu Sans
+    // Mono: 12 px, y un pixel mas alta) cambia solo lo que depende de esas medidas: a que letra cae un punto y donde
+    // queda el cursor.
     let mut expected = EXPECTED.to_string();
     if !cfg!(windows) {
         for (consolas, libre) in [
             (r#"a 30,5 => "hello ":3 | "hello ":3:true"#, r#"a 30,5 => "hello ":2 | "hello ":2:true"#),
             (r#"a 75,5 => "world":1 | "world":1:true"#, r#"a 75,5 => "world":0 | "world":0:true"#),
-            ("rect 11,-2,0,23", "rect 12,-2,0,23"),
+            ("rect 11,-2,0,23", "rect 12,-2,0,24"),
         ] {
             assert!(expected.contains(consolas), "{consolas}");
             expected = expected.replace(consolas, libre);

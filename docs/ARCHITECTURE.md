@@ -312,7 +312,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | capture | sys, protocol | camera and microphone, browser side: the broker of the capture process, per-site identifiers and what each document may see |
 | devices | sys-devices, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `sillar-sys-devices`, with fake ones for tests |
 | text | codec | TrueType/CFF, shaping, glyph rasterization |
-| gfx | text | display list and rasterizer |
+| gfx | arch, image, text | display list and rasterizer |
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
 | webaudio | - | Web Audio DSP: node graph, `AudioParam`, channel mixing, resampling (no JavaScript) |
 | layout | dom, css, text | box and fragment tree |

@@ -1,9 +1,11 @@
-//! Glifos de color (COLR v0/v1): pintor que rasteriza el grafo de pintura a un mapa BGRA
-//! premultiplicado y cache de esos mapas con presupuesto.
+//! Glifos de color: pintor que rasteriza el grafo de pintura de COLR (v0/v1) a un mapa BGRA
+//! premultiplicado, los de PNG (`CBDT`, `sbix`) escalados (ver [`crate::bitmap`]) y la cache de
+//! todos esos mapas con presupuesto.
 
+use crate::bitmap;
 use crate::blend::{blend_px, mul_mask};
-use crate::geom::{Color, Point, Transform};
-use crate::list::{BlendMode, Gradient, GradientKind, Spread};
+use crate::geom::{Color, Point, Rect, Transform};
+use crate::list::{BlendMode, Gradient, GradientKind, Image, Spread};
 use crate::paint::{PGradient, scale_px};
 use sillar_text::font::colr::{self, Brush, ColorPainter, CompositeMode, Extend};
 use sillar_text::font::{BBox, Font};
@@ -13,6 +15,9 @@ use std::sync::{Arc, Mutex};
 
 /// Lado maximo de un mapa de glifo de color.
 const MAX_BITMAP: u32 = 512;
+/// Presupuesto minimo de la cache en cuanto guarda glifos en PNG: volver a decodificarlos cuesta
+/// mucho mas que repintar un contorno, y una pagina con cientos de emoji no cabe en el de COLR.
+const MIN_PNG_BUDGET: usize = 16 << 20;
 
 /// Mapa BGRA premultiplicado de un glifo de color.
 #[derive(Debug, Clone)]
@@ -302,12 +307,40 @@ pub fn render_color_glyph(font: &Font, gid: u16, size: f32, fg: Color) -> Option
     Some(ColorBitmap { left: l, top: t, width: w, height: h, data: p.buf })
 }
 
+/// El glifo en PNG escalado a `size` px por em. `None` si no lo tiene, esta roto o no cabe en un mapa.
+fn render_bitmap_glyph(font: &Font, gid: u16, size: f32) -> Option<ColorBitmap> {
+    let glyph = font.bitmap_glyph(gid, size)?;
+    let pixels = bitmap::decode(&glyph)?;
+    let (left, top, width, height, data) = bitmap::scale(&pixels, glyph.width, glyph.height, glyph.rect(size), MAX_BITMAP)?;
+    Some(ColorBitmap { left, top, width, height, data })
+}
+
+/// (fuente, glifo, tamano, color). Los mapas de PNG no dependen del color; su imagen sin escalar lleva
+/// el tamano de la que sale contando desde arriba.
 type Key = (u64, u16, u32, u32);
 
+#[derive(Clone)]
+enum Cached {
+    Bitmap(Option<Arc<ColorBitmap>>),
+    Image(Option<Arc<Image>>),
+}
+
+impl Cached {
+    fn bytes(&self) -> usize {
+        64 + match self {
+            Cached::Bitmap(b) => b.as_ref().map_or(0, |b| b.data.len()),
+            // Con sus niveles reducidos, un tercio mas.
+            Cached::Image(i) => i.as_ref().map_or(0, |i| i.data.len() * 4 / 3),
+        }
+    }
+}
+
 struct Inner {
-    map: HashMap<Key, (Option<Arc<ColorBitmap>>, u64)>,
+    map: HashMap<Key, (Cached, u64)>,
     bytes: usize,
     clock: u64,
+    /// Ya ha guardado algun glifo en PNG.
+    png: bool,
 }
 
 /// Cache de mapas de glifos de color con presupuesto en bytes.
@@ -318,10 +351,12 @@ pub struct ColorGlyphCache {
 
 impl ColorGlyphCache {
     pub fn new(budget: usize) -> ColorGlyphCache {
-        ColorGlyphCache { inner: Mutex::new(Inner { map: HashMap::new(), bytes: 0, clock: 0 }), budget }
+        ColorGlyphCache { inner: Mutex::new(Inner { map: HashMap::new(), bytes: 0, clock: 0, png: false }), budget }
     }
-    pub fn get(&self, font: &Font, gid: u16, size: f32, fg: Color) -> Option<Arc<ColorBitmap>> {
-        let key = (font.key(), gid, (size * 16.0).round() as u32, u32::from_le_bytes([fg.r, fg.g, fg.b, fg.a]));
+
+    /// Lo guardado con `key` o, si falta, lo que da `make`, sin el candado puesto mientras tanto: quien
+    /// pinta en otro hilo no espera a que se decodifique.
+    fn cached(&self, key: Key, png: bool, make: impl FnOnce() -> Cached) -> Cached {
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.clock += 1;
@@ -331,17 +366,18 @@ impl ColorGlyphCache {
                 return e.0.clone();
             }
         }
-        let bm = render_color_glyph(font, gid, key.2 as f32 / 16.0, fg).map(Arc::new);
+        let value = make();
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let sz = bm.as_ref().map(|b| b.data.len()).unwrap_or(0) + 64;
-        g.bytes += sz;
+        g.png |= png;
+        g.bytes += value.bytes();
         g.clock += 1;
         let c = g.clock;
-        if let Some(old) = g.map.insert(key, (bm.clone(), c)) {
-            g.bytes -= old.0.as_ref().map(|b| b.data.len()).unwrap_or(0) + 64;
+        if let Some(old) = g.map.insert(key, (value.clone(), c)) {
+            g.bytes -= old.0.bytes();
         }
-        if g.bytes > self.budget {
-            let target = self.budget * 3 / 4;
+        let budget = if g.png { self.budget.max(MIN_PNG_BUDGET) } else { self.budget };
+        if g.bytes > budget {
+            let target = budget * 3 / 4;
             let mut v: Vec<(u64, Key)> = g.map.iter().map(|(k, e)| (e.1, *k)).collect();
             v.sort_unstable_by_key(|x| x.0);
             for (_, k) in v {
@@ -349,12 +385,39 @@ impl ColorGlyphCache {
                     break;
                 }
                 if let Some(e) = g.map.remove(&k) {
-                    g.bytes -= e.0.as_ref().map(|b| b.data.len()).unwrap_or(0) + 64;
+                    g.bytes -= e.0.bytes();
                 }
             }
         }
-        bm
+        value
     }
+
+    pub fn get(&self, font: &Font, gid: u16, size: f32, fg: Color) -> Option<Arc<ColorBitmap>> {
+        let step = (size * 16.0).round();
+        let png = font.has_bitmap_glyphs() && font.bitmap_glyph(gid, size).is_some();
+        let colour = if png { 0 } else { u32::from_le_bytes([fg.r, fg.g, fg.b, fg.a]) };
+        let value = self.cached((font.key(), gid, step as u32, colour), png, || {
+            let size = step / 16.0;
+            let map = if png { render_bitmap_glyph(font, gid, size) } else { render_color_glyph(font, gid, size, fg) };
+            Cached::Bitmap(map.map(Arc::new))
+        });
+        match value {
+            Cached::Bitmap(b) => b,
+            Cached::Image(_) => None,
+        }
+    }
+
+    /// El glifo en PNG como imagen sin escalar, para pintarlo girado, deformado o muy grande: la del
+    /// tamano que mejor sirve a `ppem` pixeles y su caja a `size` px por em, respecto al origen.
+    pub(crate) fn image(&self, font: &Font, gid: u16, size: f32, ppem: f32) -> Option<(Arc<Image>, Rect)> {
+        let glyph = font.bitmap_glyph(gid, ppem)?;
+        let key = (font.key(), gid, u32::MAX - u32::from(glyph.ppem_y), 0);
+        let value = self.cached(key, true, || Cached::Image(bitmap::decode(&glyph).and_then(|p| Image::new(glyph.width, glyph.height, p))));
+        let Cached::Image(image) = value else { return None };
+        let (x, y, w, h) = glyph.rect(size);
+        Some((image?, Rect::new(x, y, w, h)))
+    }
+
     pub fn bytes(&self) -> usize {
         self.inner.lock().map(|g| g.bytes).unwrap_or(0)
     }

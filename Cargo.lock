@@ -361,6 +361,7 @@ name = "sillar-gfx"
 version = "0.1.0"
 dependencies = [
  "sillar-arch",
+ "sillar-image",
  "sillar-text",
 ]
 

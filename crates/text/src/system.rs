@@ -14,7 +14,17 @@ pub struct SystemFace {
     pub weights: Vec<f32>,
     /// Tamano optico que fija su familia.
     pub opsz: Option<f32>,
+    /// Para que genericas la elige la configuracion del sistema (bits `PREFERRED_*`). Solo fuera de Windows.
+    pub preferred: u8,
 }
+
+pub(crate) const PREFERRED_MONOSPACE: u8 = 1 << 0;
+pub(crate) const PREFERRED_SYSTEM_UI: u8 = 1 << 1;
+pub(crate) const PREFERRED_EMOJI: u8 = 1 << 2;
+/// Los ideogramas del idioma del sistema.
+pub(crate) const PREFERRED_HAN: u8 = 1 << 3;
+/// Cuantos bits hay.
+pub(crate) const PREFERENCES: usize = 4;
 
 /// Orden de un peso `v` para el pedido `wanted`: primero la distancia y despues el lado.
 pub(crate) fn weight_order(wanted: f32, v: f32) -> (f32, u8) {
@@ -69,7 +79,7 @@ pub(crate) fn faces(mut face: FaceInfo, name_table: &[u8], fvar: &[u8]) -> Vec<F
     }
     sizes.retain(|s| !s.label.is_empty());
     if sizes.len() < 2 {
-        face.system = Some(SystemFace { weights: all, opsz: None });
+        face.system = Some(SystemFace { weights: all, ..SystemFace::default() });
         return vec![face];
     }
     let default_size = opsz.and_then(|i| axes.get(i)).map(|a| a.default);
@@ -84,7 +94,7 @@ pub(crate) fn faces(mut face: FaceInfo, name_table: &[u8], fvar: &[u8]) -> Vec<F
                 // Chrome no encuentra la familia sin el nombre del tamano («Segoe UI Variable»).
                 full_name: String::new(),
                 postscript_name: if main { face.postscript_name.clone() } else { String::new() },
-                system: Some(SystemFace { weights: s.weights, opsz: Some(s.opsz) }),
+                system: Some(SystemFace { weights: s.weights, opsz: Some(s.opsz), preferred: 0 }),
                 ..face.clone()
             }
         })

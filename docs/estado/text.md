@@ -21,7 +21,11 @@ No soportado o pendiente:
   fuente al 70 %, con el grosor que les queda; las mayúsculas salen como en `text-transform`, sin reglas por idioma.
 - Lo escrito descompuesto (una letra y sus acentos) se compone si la fuente tiene el carácter, y vale para elegirla
   (css-fonts-4 5.3); no se prueba el prefijo más largo que cubra cada fuente (paso 3).
-- Emoji en formatos `sbix`, `CBDT` y `SVG`; variaciones de COLRv1; `MVAR` y `avar` v2.
+- Emoji en formato `SVG`; de `CBDT` y `sbix` solo los PNG (ni mapas sin comprimir de `EBDT` ni `jpg `/`tiff`);
+  variaciones de COLRv1; `MVAR` y `avar` v2.
+- Un PNG de emoji se decodifica en el hilo que pinta la primera vez que se ve (unos 0,35 ms cada uno de `Noto Color
+  Emoji`). La caché de esos glifos llega a 16 MiB: con más a la vista a la vez (500 distintos de 80 px o más) cada repintado
+  vuelve a decodificar.
 - Con `font-optical-sizing: auto` el eje `opsz` sigue al tamaño de letra; ningún otro eje se ajusta solo.
 - Las genéricas (`sans-serif`, `monospace`...) cambian según el idioma del documento como en Chrome para Windows (árabe,
   persa, japonés, chino, coreano, cirílico, griego), pero no según el `lang` de cada elemento. En chino simplificado
@@ -29,9 +33,12 @@ No soportado o pendiente:
   aún las de los demás idiomas.
 - Colecciones dentro de WOFF2. La reconstrucción de `glyf` en WOFF2 y CFF2 con `blend` no están probados con archivos reales.
 - En Linux las fuentes del sistema se buscan en `/usr/share/fonts`, `/usr/local/share/fonts`, `$XDG_DATA_HOME/fonts`
-  (`~/.local/share/fonts`) y `~/.fonts`, con sus subcarpetas (hasta 8 niveles), sin fontconfig: no se lee su
-  configuracion (alias, preferencias, carpetas anadidas). Donde falta una de Windows vale la libre que mide igual
-  (Liberation o Arimo/Tinos/Cousine, Carlito, Caladea) y las genericas caen en DejaVu, Noto o FreeFont. El emoji en
-  color de las distribuciones (`CBDT`) no se dibuja.
+  (`~/.local/share/fonts`) y `~/.fonts`, con sus subcarpetas (hasta 8 niveles). De la configuración de fontconfig se lee
+  (sin enlazarlo ni ejecutarlo) lo que elige la familia de `monospace`, `system-ui` y `emoji` según el idioma del
+  sistema (`serif` y `sans-serif` son Times New Roman y Arial, como en Chrome): `include`, `alias` y `match` sobre `family` y `lang`. No se atienden las carpetas que
+  añada (`dir`), `selectfont`, los `match` sobre la fuente ni las preferencias según el `lang` de cada elemento; el
+  cambio de configuración se ve al reiniciar. Los ideogramas salen de la cara de `Noto Sans CJK` del idioma (también
+  con `serif`), y no de otra familia CJK que prefiera la configuración. Donde falta una de Windows vale la libre que
+  mide igual (Liberation o Arimo/Tinos/Cousine, Carlito, Caladea).
 - Las fuentes del sistema se usan mapeadas desde su archivo (solo ocupa memoria lo que se consulta y lo comparten
   todos los procesos); las fuentes web siguen enteras en memoria, dentro de un presupuesto.

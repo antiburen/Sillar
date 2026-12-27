@@ -12,7 +12,8 @@ use crate::mix::{self, Mix, Rows};
 use sillar_gfx::blend::{apply_color_filter, blend_solid, blend_solid_mask, blur};
 use sillar_gfx::path::stroke_polygons;
 use sillar_gfx::{
-    Builder, Color, FillRule, Filter, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Piece, Point, Rect, Renderer, Stroke, Transform,
+    Builder, Color, FillRule, Filter, GlyphInstance, Gradient, Image, ImageQuality, LineCap, LineJoin, Paint, Path, Piece, Point, Rect, Renderer, Stroke,
+    Transform,
 };
 use sillar_text::font::OutlineSink;
 use sillar_text::raster::Rasterizer;
@@ -432,6 +433,22 @@ fn baseline_shift(b: w::TextBaseline, laid: &Laid, size: f32) -> f32 {
     }
 }
 
+/// Solo los glifos en PNG de un tramo, que no tienen contorno que rellenar ni trazar.
+fn draw_pictures(b: &mut Builder, run: &sillar_text::ShapedRun, x0: f32, ink: Color) {
+    let (mut x, mut y) = (x0, 0.0);
+    let mut found = Vec::new();
+    for g in &run.glyphs {
+        if run.font.bitmap_glyph(g.id, run.size).is_some() {
+            found.push(GlyphInstance { id: g.id, x: x + g.x_offset, y: y + g.y_offset });
+        }
+        x += g.x_advance;
+        y += g.y_advance;
+    }
+    if !found.is_empty() {
+        b.glyphs(&run.font, run.size, ink, found);
+    }
+}
+
 /// Contornos del texto colocado en (0, 0) = origen de la linea base. `embolden`: engordados donde
 /// falta la negrita; para rellenar, no para trazar, que ensenaria las copias.
 fn text_outline(laid: &Laid, embolden: bool) -> Path {
@@ -460,12 +477,18 @@ impl GfxCanvas {
         let upright = tt.b == 0.0 && tt.c == 0.0 && tt.a > 0.0 && (tt.a - tt.d).abs() < 1e-4;
         for (run, x0) in &laid.runs {
             let size = run.size * tt.a;
-            if !upright || size > sillar_text::glyph::MAX_GLYPH_PX || !run.font.has_color_glyphs() {
+            let painted = upright && size <= sillar_text::glyph::MAX_GLYPH_PX;
+            if !run.font.has_color_glyphs() || !painted && !run.font.has_bitmap_glyphs() {
                 continue;
             }
             let (mut x, mut y) = (*x0, 0.0);
             for g in &run.glyphs {
-                if run.font.is_color_glyph(g.id)
+                // La caja de un PNG la dicen sus metricas, este como este puesto.
+                if let Some(png) = run.font.bitmap_glyph(g.id, size) {
+                    let (bx, by, w, h) = png.rect(run.size);
+                    bounds = bounds.union(&tt.map_rect(&Rect::new(x + g.x_offset + bx, y + g.y_offset + by, w, h)));
+                } else if painted
+                    && run.font.is_color_glyph(g.id)
                     && let Some(b) = self.kit.renderer.color_glyphs.get(&run.font, g.id, size, colour)
                 {
                     let (dx, dy) = tt.apply_xy(x + g.x_offset, y + g.y_offset);
@@ -982,8 +1005,12 @@ impl w::CanvasBackend for GfxCanvas {
                 let as_text = stroke.is_none() && matches!(paint, w::CanvasPaint::Color(_));
                 let outline = if as_text { Path::new() } else { text_outline(&laid, stroke.is_none()) };
                 let mut glyphs = tt.map_rect(&fonts.bounds(&laid, stroke.is_none()));
+                // Los glifos en PNG no tienen contorno: se pintan como son, sea cual sea la pintura.
+                let pictures = laid.runs.iter().any(|(run, _)| run.font.has_bitmap_glyphs());
                 if let (true, w::CanvasPaint::Color(c)) = (as_text, paint) {
                     glyphs = self.with_colour_glyphs(glyphs, &laid, &tt, color(*c));
+                } else if pictures {
+                    glyphs = self.with_colour_glyphs(glyphs, &laid, &tt, Color::BLACK);
                 }
                 #[cfg(test)]
                 if self.old_way {
@@ -998,28 +1025,41 @@ impl w::CanvasBackend for GfxCanvas {
                 let bounds = glyphs.inflate(e, e);
                 let paint = paint.clone();
                 let stroke = stroke.cloned();
-                self.paint(st, bounds, true, &|b| match (&stroke, &paint) {
-                    (None, w::CanvasPaint::Color(c)) => {
-                        b.push_transform(tt);
-                        for (run, x0) in &laid.runs {
-                            b.shaped_run(run, Point::new(*x0, 0.0), color(*c));
-                        }
-                        b.pop_transform();
-                    }
-                    (None, _) => GfxCanvas::fill_items(b, outline.clone(), FillRule::NonZero, &paint, &tt, bounds),
-                    (Some(s), w::CanvasPaint::Color(c)) => {
-                        b.push_transform(tt);
-                        b.stroke_path(outline.clone(), gfx_stroke(s), color(*c));
-                        b.pop_transform();
-                    }
-                    (Some(s), w::CanvasPaint::Gradient(g)) => {
-                        if let Some(p) = gradient(g) {
+                self.paint(st, bounds, true, &|b| {
+                    match (&stroke, &paint) {
+                        (None, w::CanvasPaint::Color(c)) => {
                             b.push_transform(tt);
-                            b.stroke_path(outline.clone(), gfx_stroke(s), p);
+                            for (run, x0) in &laid.runs {
+                                b.shaped_run(run, Point::new(*x0, 0.0), color(*c));
+                            }
                             b.pop_transform();
                         }
+                        (None, _) => GfxCanvas::fill_items(b, outline.clone(), FillRule::NonZero, &paint, &tt, bounds),
+                        (Some(s), w::CanvasPaint::Color(c)) => {
+                            b.push_transform(tt);
+                            b.stroke_path(outline.clone(), gfx_stroke(s), color(*c));
+                            b.pop_transform();
+                        }
+                        (Some(s), w::CanvasPaint::Gradient(g)) => {
+                            if let Some(p) = gradient(g) {
+                                b.push_transform(tt);
+                                b.stroke_path(outline.clone(), gfx_stroke(s), p);
+                                b.pop_transform();
+                            }
+                        }
+                        (Some(_), w::CanvasPaint::Pattern(_)) => GfxCanvas::fill_items(b, outline.clone(), FillRule::NonZero, &paint, &tt, bounds),
                     }
-                    (Some(_), w::CanvasPaint::Pattern(_)) => GfxCanvas::fill_items(b, outline.clone(), FillRule::NonZero, &paint, &tt, bounds),
+                    if pictures && !(stroke.is_none() && matches!(paint, w::CanvasPaint::Color(_))) {
+                        let ink = match paint {
+                            w::CanvasPaint::Color(c) => color(c),
+                            _ => Color::BLACK,
+                        };
+                        b.push_transform(tt);
+                        for (run, x0) in &laid.runs {
+                            draw_pictures(b, run, *x0, ink);
+                        }
+                        b.pop_transform();
+                    }
                 });
             }
             w::DrawOp::Clear { path } => {

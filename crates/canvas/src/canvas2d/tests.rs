@@ -479,3 +479,139 @@ fn what_is_kept_of_the_text_has_a_bound() {
     kit.set_fonts(Arc::new(FontDb::system(64 << 20)));
     assert_eq!(kit.current_fonts().kept(), (0, 0));
 }
+
+/// Una fuente hecha a mano cuyo unico glifo, U+E000, es un PNG de 8x8 en `CBDT` (mitad izquierda roja,
+/// derecha azul) que llena el cuadratin sobre la linea base; el de U+E001 es un PNG roto.
+fn png_font() -> Vec<u8> {
+    let rgba: Vec<u8> = (0..64).flat_map(|i| if i % 8 < 4 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+    let png = sillar_image::encode_png(8, 8, &rgba, sillar_image::PixelFormat::Straight).unwrap();
+    let mut broken = png.clone();
+    // La cabecera se lee bien; los datos comprimidos, no.
+    let idat = broken.windows(4).position(|w| w == b"IDAT").unwrap();
+    broken[idat + 4..idat + 12].fill(0xff);
+    let mut cbdt = vec![0, 3, 0, 0];
+    let mut offsets = Vec::new();
+    for data in [&png, &broken] {
+        offsets.push(cbdt.len() as u32 - 4);
+        cbdt.extend([8, 8, 0, 8, 8]);
+        cbdt.extend((data.len() as u32).to_be_bytes());
+        cbdt.extend(data.iter());
+    }
+    offsets.push(cbdt.len() as u32 - 4);
+    let words = |v: &[u16]| v.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>();
+    // Un tamano de 8 ppem con un indice de formato 1 para los glifos 1 y 2.
+    let mut cblc = vec![0, 3, 0, 0, 0, 0, 0, 1];
+    for v in [56u32, 28, 1, 0] {
+        cblc.extend(v.to_be_bytes());
+    }
+    cblc.extend([0; 24]);
+    cblc.extend(words(&[1, 2]));
+    cblc.extend([8, 8, 32, 1]);
+    cblc.extend(words(&[1, 2, 0, 8, 1, 17, 0, 4]));
+    offsets.iter().for_each(|o| cblc.extend(o.to_be_bytes()));
+    let mut head = vec![0; 54];
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    let mut hhea = vec![0; 36];
+    hhea[..10].copy_from_slice(&words(&[1, 0, 800, 0xff38, 0]));
+    hhea[34..36].copy_from_slice(&3u16.to_be_bytes());
+    let name: Vec<u8> = "PNG".encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let name = [words(&[0, 1, 18, 3, 1, 0x409, 1, name.len() as u16, 0]), name].concat();
+    // Un subtabla de formato 4: U+E000..E001 en los glifos 1 y 2, y el final obligado.
+    let cmap = words(&[0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 0xe001, 0xffff, 0, 0xe000, 0xffff, 0x2001, 1, 0, 0]);
+    let tables: [(&[u8; 4], Vec<u8>); 8] = [
+        (b"CBDT", cbdt),
+        (b"CBLC", cblc),
+        (b"cmap", cmap),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", words(&[1000, 0, 1000, 0, 1000, 0])),
+        (b"maxp", words(&[0, 0x5000, 3])),
+        (b"name", name),
+    ];
+    let mut font = [vec![0, 1, 0, 0], words(&[tables.len() as u16, 0, 0, 0])].concat();
+    let mut at = font.len() + tables.len() * 16;
+    for (tag, data) in &tables {
+        font.extend(*tag);
+        for v in [0, at as u32, data.len() as u32] {
+            font.extend(v.to_be_bytes());
+        }
+        at += data.len();
+    }
+    tables.iter().for_each(|t| font.extend(&t.1));
+    font
+}
+
+/// Los glifos en PNG van por donde los de color: derechos, girados, muy grandes, con opacidad y con
+/// cualquier pintura sin perder sus colores; uno roto no pinta nada.
+#[test]
+fn png_glyphs_are_painted_upright_turned_large_and_with_any_paint() {
+    use w::CanvasBackend;
+    let mut db = FontDb::new(Vec::new(), Arc::new(DirSource::new(std::path::Path::new("no-fonts"))), 1 << 16);
+    assert_eq!(db.add_memory_font(png_font(), Some("png")).len(), 1);
+    let kit = CanvasKit::new(Arc::new(db));
+    let spec = |size: f32| w::FontSpec {
+        families: vec!["png".into()],
+        size,
+        weight: 400.0,
+        italic: false,
+        oblique: false,
+        stretch: 100.0,
+        caps: "normal".into(),
+        letter_spacing: 0.0,
+        word_spacing: 0.0,
+        lang: None,
+    };
+    let turned_by = |transform: [f64; 6]| w::DrawState {
+        transform,
+        alpha: 1.0,
+        op: w::CompositeOp::SourceOver,
+        shadow: None,
+        filters: Vec::new(),
+        clip: None,
+        ..state(&mut Rng(1))
+    };
+    let black = w::CanvasPaint::Color([0, 0, 0, 255]);
+    let green = w::CanvasPaint::Color([0, 255, 0, 128]);
+    let gradient = w::CanvasPaint::Gradient(Arc::new(w::GradientSpec {
+        shape: w::GradientShape::Linear { x0: 0.0, y0: 0.0, x1: 100.0, y1: 0.0 },
+        stops: vec![(0.0, [0, 255, 0, 255]), (1.0, [0, 255, 0, 255])],
+    }));
+    let pen = w::StrokeStyle { width: 2.0, cap: 0, join: 0, miter_limit: 10.0, dashes: Vec::new(), dash_offset: 0.0 };
+    // Pinta `text` en un lienzo de 1000x1000 y devuelve los pixeles (BGRA) de los puntos pedidos.
+    let paint = |text: &str, size: f32, transform: [f64; 6], paint: &w::CanvasPaint, stroke: Option<&w::StrokeStyle>, at: &[(u32, u32)]| {
+        let mut c = canvas(&kit, 1000, 1000, false);
+        let font = spec(size);
+        let op = w::DrawOp::Text {
+            text,
+            font: &font,
+            x: 10.0,
+            y: 700.0,
+            max_width: None,
+            anchor: w::TextAnchor::Left,
+            baseline: w::TextBaseline::Alphabetic,
+            rtl: false,
+            paint,
+            stroke,
+        };
+        c.draw(&turned_by(transform), op);
+        let data = &c.image.as_ref().unwrap().data;
+        at.iter().map(|&(x, y)| <[u8; 4]>::try_from(&data[((y * 1000 + x) * 4) as usize..][..4]).unwrap()).collect::<Vec<_>>()
+    };
+    let (red, blue, none) = ([0, 0, 255, 255], [255, 0, 0, 255], [0; 4]);
+    let straight = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    // Derecho, a 40 px: la caja va de (10, 660) a (50, 700).
+    let spots = [(20, 680), (40, 680), (5, 680), (20, 655), (20, 705)];
+    for (ink, pen) in [(&black, None), (&gradient, None), (&black, Some(&pen)), (&gradient, Some(&pen))] {
+        assert_eq!(paint("\u{e000}", 40.0, straight, ink, pen, &spots), [red, blue, none, none, none]);
+    }
+    // La opacidad del color vale para la imagen; el color no.
+    assert_eq!(paint("\u{e000}", 40.0, straight, &green, None, &spots[..2]), [[0, 0, 128, 128], [128, 0, 0, 128]]);
+    // Un cuarto de vuelta alrededor del origen: lo rojo queda arriba.
+    let turned = [0.0, 1.0, -1.0, 0.0, 800.0, 100.0];
+    let got = paint("\u{e000}", 40.0, turned, &black, None, &[(120, 120), (120, 140), (90, 130), (150, 130)]);
+    assert_eq!(got, [red, blue, none, none]);
+    // Mas grande de lo que cabe en un mapa.
+    assert_eq!(paint("\u{e000}", 640.0, straight, &black, None, &[(100, 400), (500, 400), (700, 400)]), [red, blue, none]);
+    // El roto no pinta, y no quita los de al lado.
+    assert_eq!(paint("\u{e001}\u{e000}", 40.0, straight, &black, None, &[(20, 680), (60, 680)]), [none, red]);
+}
