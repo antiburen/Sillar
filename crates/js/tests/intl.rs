@@ -285,6 +285,17 @@ fn cached_formatters_follow_the_page_and_the_host() {
             "50\u{a0}%50\u{a0}%",
         ),
         ("const long = { style: 'percent', x: 'a'.repeat(1e6) }; (0.5).toLocaleString('es', long) + (0.5).toLocaleString('es', long)", "50\u{a0}%50\u{a0}%"),
+        // Una lista de idiomas: se lee en cada llamada, y lo que no es suyo (un hueco, un getter) tambien.
+        (
+            "const l = ['es']; const b = n.toLocaleString(l); l[0] = 'en'; [b, n.toLocaleString(l), n.toLocaleString([]), n.toLocaleString(['es', 'en'])].join(';')",
+            "12.345,5;12,345.5;12.345,5;12.345,5",
+        ),
+        (
+            "Array.prototype[0] = 'en'; const c = n.toLocaleString([, 'es']); delete Array.prototype[0]; c + ';' + n.toLocaleString([, 'es'])",
+            "12,345.5;12.345,5",
+        ),
+        ("let got = 0; const w = Object.defineProperty([], 0, { get() { got++; return 'es' } }); n.toLocaleString(w); n.toLocaleString(w); got", "2"),
+        ("[[1], [1]].map(x => { try { n.toLocaleString(x) } catch (e) { return e.name } }).join()", "TypeError,TypeError"),
         // Un error no se guarda.
         ("[1, 2].map(() => { try { n.toLocaleString('es', { style: 'x' }) } catch (e) { return e.name } }).join()", "RangeError,RangeError"),
         ("new Date(0).toLocaleDateString() + new Date(0).toLocaleTimeString() + new Date(0).toLocaleDateString()", "1/1/19700:00:001/1/1970"),
@@ -325,4 +336,17 @@ fn collation_shortcut_matches_the_full_comparison() {
         }
         bad.slice(0, 5).join(';') + bad.length";
     assert_eq!(ev(&mut rt, src), "0");
+}
+
+/// La `ñ` pesa como letra propia se escriba como se escriba, tambien con otras marcas entre la `n` y la tilde
+/// (como hace Chrome).
+#[test]
+fn spanish_enye_however_written() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = "const c = (a, b, o) => a.localeCompare(b, 'es', o); [c('\\u00f1\\u0323', 'n\\u0323\\u0303'), c('\\u00f1\\u0323', 'nz'), \
+        c('n\\u0303\\u0323', 'nz'), c('n\\u0300\\u0303', 'nz'), c('n\\u0303', '\\u00f1'), c('\\u00f1\\u0300\\u0308', 'NA'), \
+        c('n\\u0345\\u0303', 'nz'), c('n\\u0307\\u0303', 'nz'), c('n\\u0303\\u0300', 'nz'), c('\\u01f9', 'nz'), c('n\\u0328\\u0303', 'nz'), \
+        c('\\u0144\\u0303', 'nz'), c('n\\u00ad\\u0303', 'nz'), c('n\\u034f\\u0303', 'nz'), c('\\u0146\\u0303', 'nz'), \
+        c('\\u00f1', 'nz', { sensitivity: 'base' }), c('n\\u0303', 'n', { sensitivity: 'base' })].join()";
+    assert_eq!(ev(&mut rt, src), "0,1,1,-1,0,1,1,-1,1,-1,1,-1,-1,-1,1,1,1");
 }

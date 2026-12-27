@@ -23,15 +23,29 @@ pub(crate) mod zones;
 
 use data::Node;
 use locale::Tag;
+use std::fmt::Write;
 
 /// Los formateadores guardados y su clave ([`Runtime::intl_cached`]).
-pub(crate) type Cache = Vec<(String, Rc<dyn std::any::Any>)>;
+#[derive(Default)]
+pub(crate) struct Cache {
+    made: Vec<(String, Rc<dyn std::any::Any>)>,
+    /// Donde se escribe la clave de cada llamada: asi buscar no pide memoria.
+    key: String,
+}
+
+impl Cache {
+    pub(crate) fn clear(&mut self) {
+        self.made.clear();
+    }
+}
 /// Cuantos se guardan como mucho.
 const CACHE: usize = 8;
 /// Y lo que puede medir una clave, que vive fuera del monton de la pagina.
 const MAX_KEY: usize = 512;
 /// Y las propiedades de `options` o de `Object.prototype` que se miran para hacerla.
 const MAX_PROPS: usize = 32;
+/// Y los idiomas de una lista `locales`.
+const MAX_LOCALES: usize = 4;
 /// Las claves propias de un `Object.prototype` intacto: ninguna es una opcion de `Intl`.
 const OBJECT_PROTO: [&str; 12] = [
     "constructor",
@@ -161,43 +175,63 @@ impl Runtime {
         options: Value,
         make: impl FnOnce(&mut Runtime, Value, Value) -> Res<T>,
     ) -> Res<Rc<T>> {
-        let key = self.intl_key(kind, locales, options);
-        if let Some(k) = &key
-            && let Some(found) = self.intl_cache.iter().find(|e| e.0 == *k).and_then(|e| e.1.clone().downcast::<T>().ok())
-        {
+        let mut key = std::mem::take(&mut self.intl_cache.key);
+        key.clear();
+        let keyed = self.intl_key(&mut key, kind, locales, options).is_some();
+        if keyed && let Some(found) = self.intl_cache.made.iter().find(|e| e.0 == key).and_then(|e| e.1.clone().downcast::<T>().ok()) {
+            self.intl_cache.key = key;
             return Ok(found);
         }
         let made = Rc::new(make(self, locales, options)?);
-        if let Some(k) = key {
-            if self.intl_cache.len() >= CACHE {
-                self.intl_cache.remove(0);
+        if keyed {
+            if self.intl_cache.made.len() >= CACHE {
+                self.intl_cache.made.remove(0);
             }
-            self.intl_cache.push((k, made.clone()));
+            self.intl_cache.made.push((key.clone(), made.clone()));
         }
+        self.intl_cache.key = key;
         Ok(made)
     }
-    /// La clave con la que guardar un formateador. Solo la hay si leer `locales` y `options` no
-    /// puede ejecutar nada de la pagina: una cadena, y un objeto corriente con datos primitivos
-    /// cuyo prototipo es un `Object.prototype` sin nada anadido (o ninguno). Ni el texto ni las
-    /// propiedades pasan de sus topes, asi que hacerla cuesta lo mismo por grandes que sean.
-    fn intl_key(&mut self, kind: u8, locales: Value, options: Value) -> Option<String> {
+    /// Escribe en `key` la clave con la que guardar un formateador. Solo la hay si leer `locales` y
+    /// `options` no puede ejecutar nada de la pagina: una cadena o una lista corta y sin huecos de
+    /// cadenas, y un objeto corriente con datos primitivos cuyo prototipo es un `Object.prototype`
+    /// sin nada anadido (o ninguno). Ni el texto ni las propiedades pasan de sus topes, asi que
+    /// hacerla cuesta lo mismo por grandes que sean.
+    fn intl_key(&mut self, key: &mut String, kind: u8, locales: Value, options: Value) -> Option<()> {
         // `None` si el texto no cabe en la clave (se mira antes de copiarlo).
         fn add(rt: &mut Runtime, key: &mut String, tag: char, id: StrId) -> Option<()> {
-            if rt.heap.str_len(id) > MAX_KEY {
+            let len = rt.heap.str_len(id);
+            if len > MAX_KEY {
                 return None;
             }
-            let text = rt.s(id).view().to_utf8();
-            key.push_str(&format!("{tag}{}:{text}", text.len()));
+            // Marca, cuantas unidades y las unidades.
+            key.push(tag);
+            key.push(char::from_u32(len as u32)?);
+            let owned = rt.s(id);
+            let text = owned.view();
+            key.extend((0..len).map(|i| text.at(i).and_then(|u| char::from_u32(u32::from(u))).unwrap_or('\u{fffd}')));
             (key.len() <= MAX_KEY).then_some(())
         }
-        let mut key = String::from(char::from(kind));
+        key.push(char::from(kind));
         if let Some(s) = locales.as_str() {
-            add(self, &mut key, 's', s)?;
+            add(self, key, 's', s)?;
         } else if !locales.is_undefined() {
-            return None;
+            // Lo que se lee de una lista asi son sus propios elementos, y nada mas.
+            let list = locales.as_obj()?;
+            if !self.is_full(list) || self.heap.obj(list).elems().len() > MAX_LOCALES {
+                return None;
+            }
+            let mut ids = [None; MAX_LOCALES];
+            for (id, e) in ids.iter_mut().zip(self.heap.obj(list).elems()) {
+                *id = Some(e.as_str()?);
+            }
+            key.push('a');
+            for id in ids.into_iter().flatten() {
+                add(self, key, 's', id)?;
+            }
         }
         if options.is_undefined() {
-            return Some(key);
+            return Some(());
         }
         let o = options.as_obj()?;
         let (base, object) = (self.proto(P::Object), self.heap.obj(o));
@@ -219,17 +253,17 @@ impl Runtime {
         }
         for k in self.ordinary_keys(o, true, false, false) {
             let PropKey::Str(name) = k else { continue };
-            add(self, &mut key, 'k', name)?;
+            add(self, key, 'k', name)?;
             match self.own_data(o, k)?.v() {
-                V::Str(v) => add(self, &mut key, 's', v)?,
-                V::Num(n) => key.push_str(&format!("n{n};")),
+                V::Str(v) => add(self, key, 's', v)?,
+                V::Num(n) => write!(key, "n{n};").ok()?,
                 V::Bool(b) => key.push_str(if b { "t" } else { "f" }),
                 V::Undef => key.push('u'),
                 V::Null => key.push('z'),
                 _ => return None,
             }
         }
-        (key.len() <= MAX_KEY).then_some(key)
+        (key.len() <= MAX_KEY).then_some(())
     }
 
     /// Constructor colgado del objeto `Intl`.

@@ -747,7 +747,7 @@ impl Runtime {
             temporal_zone: None,
             tz_labels: Vec::new(),
             default_locale: String::new(),
-            intl_cache: Vec::new(),
+            intl_cache: Default::default(),
             modules: Default::default(),
             realms: vec![RealmSlot::Active],
             detached: Vec::new(),
