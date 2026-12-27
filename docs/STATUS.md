@@ -13,4 +13,5 @@ are in Spanish). Every submission records its changes in the file for its area; 
 - Graphics and text: [gfx](estado/gfx.md), [text](estado/text.md), [image](estado/image.md), [av1](estado/av1.md), [pdf](estado/pdf.md)
 - Network and system: [net](estado/net.md), [TLS](estado/tls.md), [url](estado/url.md), [codec](estado/codec.md), [sys](estado/sys.md),
   [protocol](estado/protocol.md)
+- Accessibility: [screen readers](estado/accesibilidad.md)
 - Development: [tools](estado/herramientas.md)

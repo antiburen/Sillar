@@ -38,6 +38,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-a11y"
+version = "0.1.0"
+dependencies = [
+ "sillar-sys",
+ "sillar-text",
+]
+
+[[package]]
 name = "sillar-anim"
 version = "0.1.0"
 dependencies = [

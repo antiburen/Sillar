@@ -278,6 +278,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 |---|---|---|
 | wayland | - | the Wayland protocol in safe Rust, without I/O: wire codec, object table, `xdg_toplevel` windows and `xdg_popup` with shared memory buffers, fractional scale, cursors, input; hostile limits and a scripted fake compositor |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
+| a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system (not wired to the browser yet) |
 | sys | sys-jail, wayland, xkb (Linux only) | operating system calls (one of the `unsafe` crates): Linux windows, Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-jail | sys-ffi | Linux isolation of a process from the inside (one of the `unsafe` crates): `seccomp` filter, Landlock, capabilities, resource limits, and launching a child in its own namespaces with an empty root |
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to the operating system: on Windows, Win32 types and `kernel32`, COM and system libraries; on Linux, the C library |

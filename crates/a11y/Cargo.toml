@@ -1,0 +1,16 @@
+[package]
+name = "sillar-a11y"
+description = "Modelo comun de accesibilidad: nodos, cambios, codificacion, validacion y arbol de pestana"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+sillar-sys.workspace = true
+sillar-text.workspace = true
+
+[lints]
+workspace = true
