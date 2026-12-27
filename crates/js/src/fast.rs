@@ -269,9 +269,26 @@ impl Runtime {
         self.get_v(v, code.keys[k])
     }
 
-    /// Escritura general de una propiedad tras fallar el cache.
+    /// El setter escrito en JS del accesor que `holder` tiene en `slot`, para una escritura en
+    /// `receiver`. Nada si es de la biblioteca o del anfitrion, ni si el receptor tiene sus
+    /// nombres como datos (`document`), que decide la escritura antes de mirar accesores.
+    fn js_setter(&self, receiver: ObjId, holder: ObjId, slot: u32) -> Option<ObjId> {
+        if let Kind::Host(class, _, _) = self.heap.obj(receiver).kind
+            && self.class_ref(class).is_some_and(|c| c.named_as_data)
+        {
+            return None;
+        }
+        let cell = self.heap.obj(holder).slots[slot as usize].as_cell()?;
+        let CellData(get, set) = self.heap.cells.items[cell.0 as usize];
+        // Sin getter es una propiedad de datos aun sin crear.
+        let set = set.as_obj().filter(|_| !get.is_empty())?;
+        matches!(self.heap.obj(set).kind, Kind::Func(_)).then_some(set)
+    }
+
+    /// Escritura general de una propiedad tras fallar el cache. Si lo que hay es un accesor con
+    /// el setter escrito en JS no lo llama: lo devuelve, y el bucle le apila su marco.
     #[inline(never)]
-    fn set_key(&mut self, b: Value, k: usize, v: Value, code: &Code) -> Res<()> {
+    fn set_key(&mut self, b: Value, k: usize, v: Value, code: &Code) -> Res<Option<ObjId>> {
         let key = code.keys[k];
         // Cache comun de escrituras: sitios con mas formas de las que caben en los suyos.
         if let Some(o) = b.as_obj()
@@ -299,7 +316,7 @@ impl Runtime {
                 if let Some(ics) = self.warm_ics(code) {
                     ics[k].put(Ic { shape: e.shape, slot: e.slot, proto: e.proto, holder: o, epoch: e.epoch, kind: e.kind, bucket: key_bucket(key) });
                 }
-                return Ok(());
+                return Ok(None);
             }
         }
         if let Some(o) = b.as_obj()
@@ -316,7 +333,12 @@ impl Runtime {
                     if let Some(ics) = self.warm_ics(code) {
                         ics[k].put(Ic { shape, slot, proto: ProtoRef::NONE, holder: o, epoch: 0, kind: IcKind::OwnRw, bucket: 0 });
                     }
-                    return Ok(());
+                    return Ok(None);
+                }
+                Some((slot, a)) if a & A_ACC != 0 => {
+                    if let Some(set) = self.js_setter(o, o, slot) {
+                        return Ok(Some(set));
+                    }
                 }
                 None if fl & oflags::EXTENSIBLE != 0 => {
                     // Propiedad nueva: nadie en la cadena puede interceptar la escritura. Una
@@ -330,7 +352,12 @@ impl Runtime {
                         }
                         chain[n] = p;
                         n += 1;
-                        if let Some((_, a)) = self.heap.lookup(self.heap.obj(p).shape, key) {
+                        if let Some((slot, a)) = self.heap.lookup(self.heap.obj(p).shape, key) {
+                            if a & A_ACC != 0
+                                && let Some(set) = self.js_setter(o, p, slot)
+                            {
+                                return Ok(Some(set));
+                            }
                             break a & (A_ACC | A_W) == A_W;
                         }
                         cur = self.heap.obj(p).proto;
@@ -351,13 +378,13 @@ impl Runtime {
                                 ics[k].put(Ic { shape, slot: next.0, proto, holder: o, epoch, kind: IcKind::Add, bucket: key_bucket(key) });
                             }
                         }
-                        return Ok(());
+                        return Ok(None);
                     }
                 }
                 _ => {}
             }
         }
-        self.set_v(b, key, v, code.flags & flags::STRICT != 0)
+        self.set_v(b, key, v, code.flags & flags::STRICT != 0).map(|()| None)
     }
 
     /// Definicion de una propiedad de un literal o campo de clase tras fallar el cache.
@@ -1138,7 +1165,16 @@ impl Runtime {
                             }
                         }
                     }
-                    call_rt!(self.set_key(b, k as usize, v, code));
+                    if let Some(setter) = call_rt!(self.set_key(b, k as usize, v, code)) {
+                        // Un setter escrito en JS corre en este bucle, como el getter: el valor de
+                        // la asignacion ya esta en su registro y lo que devuelva se tira.
+                        tick!();
+                        let top = base + code.nregs as usize;
+                        self.stack.truncate(top);
+                        self.stack.push(v);
+                        tri!(self.push_frame(setter, b, top, 1, Value::EMPTY, NO_DST, 0));
+                        enter!();
+                    }
                 }
                 Op::DefField(o, k, s) => {
                     let (Some(ob), v) = (reg!(o).as_obj(), reg!(s)) else { slow!() };

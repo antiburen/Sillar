@@ -1,0 +1,216 @@
+//! Setters escritos en JS, `call`, `apply`, funciones ligadas y `super()`: lo que el interprete
+//! hace sin reentrar o sin listas intermedias se ve igual que por el camino general.
+#![forbid(unsafe_code)]
+
+mod common;
+use common::{ev_in, runtime};
+use rsm_js::{ErrorKind, RealmId, Runtime, Value};
+
+/// Lo mismo con el recolector normal y en estres.
+fn check(src: &str, want: &str) {
+    for stress in [false, true] {
+        let mut rt = runtime();
+        if stress {
+            rt.set_gc_stress(true);
+        }
+        assert_eq!(ev_in(&mut rt, src), want, "estres: {stress}");
+    }
+}
+
+#[test]
+fn un_setter_que_lanza_pasa_por_catch_y_finally() {
+    check(
+        "const o = { set x(v) { throw new RangeError('mal ' + v); } }, r = [];
+         function f() { try { o.x = 1; r.push('no'); } catch (e) { r.push(e.message); } finally { r.push('fin'); } }
+         function g() { try { try { o.x = 2; } finally { r.push('dentro'); } } catch (e) { r.push(e.name); } }
+         function h() { o.x = 3; }
+         f(); g();
+         try { h(); } catch (e) { r.push(e.message, e.stack.includes('set x'), e.stack.includes('at h')); }
+         const p = { set y(v) { try { null.a; } catch { this.z = v; } } };
+         for (let i = 0; i < 3; i++) p.y = i;
+         r.push(p.z);
+         r.join()",
+        "mal 1,fin,dentro,RangeError,mal 3,true,true,2",
+    );
+}
+
+#[test]
+fn un_setter_generador_o_async() {
+    for stress in [false, true] {
+        let mut rt = runtime();
+        rt.set_gc_stress(stress);
+        let first = ev_in(
+            &mut rt,
+            "var r = []; const o = {};
+             Object.defineProperty(o, 'g', { set: function* () { r.push('no corre'); } });
+             Object.defineProperty(o, 'a', { set: async function (v) { r.push('antes ' + v); await null; r.push('despues ' + v); } });
+             Object.defineProperty(o, 'mal', { set: async function () { throw new Error('rechazo'); } });
+             r.push('gen ' + (o.g = 5));
+             r.push('async ' + (o.a = 7));
+             o.mal = 1; r.push('sigue');
+             r.join()",
+        );
+        assert_eq!(first, "gen 5,antes 7,async 7,sigue", "estres: {stress}");
+        rt.run_microtasks().unwrap();
+        assert_eq!(ev_in(&mut rt, "r.join()"), "gen 5,antes 7,async 7,sigue,despues 7", "estres: {stress}");
+    }
+}
+
+#[test]
+fn el_this_de_un_setter() {
+    check(
+        "const r = [];
+         Object.defineProperty(Number.prototype, 'laxo', { set: function (v) { r.push(typeof this, this == 4, v); }, configurable: true });
+         Object.defineProperty(Number.prototype, 'estricto', { set: function (v) { 'use strict'; r.push(typeof this, v); }, configurable: true });
+         const o = { set l(v) { r.push(this === o); }, set s(v) { 'use strict'; r.push(this === o); } };
+         let n = 4; n.laxo = 1; n.estricto = 2; o.l = 1; o.s = 1;
+         r.join()",
+        "object,true,1,number,2,true,true",
+    );
+}
+
+#[test]
+fn una_asignacion_vale_lo_asignado_y_no_lo_que_devuelve_el_setter() {
+    check(
+        "const o = { _s: undefined, set s(v) { this._s = v; return 'tirado'; }, get s() { return this._s; } }, r = [];
+         let x = (o.s = 3); r.push(x, o._s);
+         x = (o.s += 4); r.push(x, o._s);
+         o._s = null; x = (o.s ??= 9); r.push(x, o._s);
+         x = (o.s ??= 100); r.push(x, o._s);
+         r.push(o.s ||= 5);
+         x = (o.s &&= 'y'); r.push(x, o._s);
+         r.push(o.s++, o._s);
+         for (let i = 0; i < 3; i++) r.push(o.s = i);
+         r.join()",
+        "3,3,7,7,9,9,9,9,9,y,y,NaN,NaN,0,1,2",
+    );
+}
+
+#[test]
+fn setters_heredados_super_y_reflect_set() {
+    check(
+        "class A { set v(x) { this.got = x; this.who = this.constructor.name; } }
+         class B extends A {}
+         class C extends B { set w(x) { super.v = x + 1; } }
+         const b = new B(), c = new C(); b.v = 1; c.v = 2;
+         const r = [b.got, b.who, c.got, c.who];
+         c.w = 5; r.push(c.got, c.who);
+         const base = { set z(v) { this.zz = v; } };
+         const d = Object.create(Object.create(base)); d.z = 4;
+         r.push(d.zz, Object.hasOwn(d, 'zz'), 'zz' in base);
+         const recv = {}; r.push(Reflect.set(base, 'z', 8, recv), recv.zz, base.zz);
+         const ro = Object.create({ get q() { return 1; } });
+         ro.q = 2; r.push(ro.q);
+         (function () { 'use strict'; try { ro.q = 3; } catch (e) { r.push(e.name); } })();
+         const e = {};
+         Object.defineProperty(e, 'atado', { set: function (v) { r.push(this.n, v); }.bind({ n: 'atado' }) });
+         Object.defineProperty(e, 'clase', { set: class K {} });
+         e.atado = 6;
+         try { e.clase = 1; } catch (x) { r.push(x.name); }
+         r.join()",
+        "1,B,2,C,6,C,4,true,false,true,8,,1,TypeError,atado,6,TypeError",
+    );
+}
+
+#[test]
+fn proxy_y_typed_array_por_su_camino() {
+    check(
+        "const r = [];
+         const target = { set x(v) { r.push('setter', v, this === p); } };
+         const p = new Proxy(target, {});
+         p.x = 1;
+         const q = Object.create(new Proxy({}, { set(t, k, v) { r.push('trampa', String(k), v); return true; } }));
+         q.y = 2;
+         const ta = new Uint8Array(2); ta.x = 3; ta.Infinity = 4;
+         r.push(ta.x, ta.Infinity, Object.keys(ta).join('.'));
+         const hijo = Object.create(ta); hijo.z = 9; r.push(hijo.z);
+         r.join()",
+        "setter,1,true,trampa,y,2,3,,0.1.x,9",
+    );
+}
+
+/// Runtime con un segundo realm publicado como `otro`, que ve al primero como `uno`.
+fn two() -> (Runtime, RealmId) {
+    let mut rt = runtime();
+    let other = rt.create_realm().unwrap();
+    let g = rt.realm_global(other).unwrap();
+    let mg = rt.global_object();
+    rt.set_property(mg, "otro", g).unwrap();
+    rt.set_property(g, "uno", mg).unwrap();
+    (rt, other)
+}
+
+#[test]
+fn setters_call_y_super_de_otra_ventana_corren_en_la_suya() {
+    for stress in [false, true] {
+        let (mut rt, other) = two();
+        rt.set_gc_stress(stress);
+        let prev = rt.enter_realm(other).unwrap();
+        ev_in(
+            &mut rt,
+            "var o = { set x(v) { this.r = [v, Array === uno.Array, new Error() instanceof Error].join('.'); } };
+             var C = class { set y(v) { throw new TypeError('alla ' + v); } };
+             var inst = new C();
+             var f = function () { return Array === uno.Array; };
+             var Base = class { constructor() { this.a = []; } };",
+        );
+        rt.enter_realm(prev).unwrap();
+        let got = ev_in(
+            &mut rt,
+            "const r = [];
+             for (let i = 0; i < 4; i++) otro.o.x = i;
+             r.push(otro.o.r);
+             try { otro.inst.y = 1; } catch (e) { r.push(e instanceof otro.TypeError, e instanceof TypeError, e.message); }
+             r.push(otro.f.call(null), otro.f.apply(null, []), otro.f.bind(null)());
+             class H extends otro.Base { constructor() { super(); this.b = []; } }
+             const h = new H();
+             r.push(h instanceof H, h.a instanceof otro.Array, h.b instanceof Array);
+             r.join()",
+        );
+        assert_eq!(got, "3.false.true,true,false,alla 1,false,false,false,true,true,true", "estres: {stress}");
+    }
+}
+
+#[test]
+fn la_recursion_sin_fin_es_un_range_error() {
+    let mut rt = runtime();
+    let got = ev_in(
+        &mut rt,
+        "const r = [], probar = f => { try { f(); r.push('nada'); } catch (e) { r.push(e.name); } };
+         const o = { set x(v) { this.x = v + 1; } };
+         probar(() => { o.x = 0; });
+         const p = { set y(v) { this.z; }, get z() { this.y = 1; } };
+         probar(() => { p.y = 0; });
+         function c() { return c.call(null); }
+         function a() { return a.apply(null, [1]); }
+         const l = (function () { return l(); }).bind(null);
+         probar(c); probar(a); probar(l);
+         class A { constructor() { new B(); } }
+         class B extends A { constructor() { super(); } }
+         probar(() => new B());
+         const q = { set v(x) { this.w = x; } }; q.v = 5; r.push(q.w);
+         r.join()",
+    );
+    assert_eq!(got, "RangeError,RangeError,RangeError,RangeError,RangeError,RangeError,5");
+}
+
+/// Sin bucles ni llamadas: solo setters que se asignan, en numero exponencial. Tiene que poder
+/// cortarse igual.
+#[test]
+fn una_pagina_colgada_en_setters_se_interrumpe() {
+    for src in [
+        "var n = 0; const o = { set x(v) { n++; if (n === 100) corta(); if (v < 60) { this.x = v + 1; this.x = v + 1; } } }; o.x = 0",
+        "var n = 0; const o = { set x(v) { n++; if (n === 100) corta(); } }; for (;;) o.x = 1",
+    ] {
+        let mut rt = runtime();
+        rt.register_function("corta", 0, |rt, _| {
+            rt.interrupt_handle().interrupt();
+            Ok(Value::UNDEFINED)
+        });
+        let e = rt.eval(src, "t.js").unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Interrupted, "{src}");
+        rt.interrupt_handle().clear();
+        let n: f64 = ev_in(&mut rt, "n").parse().unwrap();
+        assert!(n < 20_000.0, "{n} setters despues de pedir la interrupcion: {src}");
+    }
+}
