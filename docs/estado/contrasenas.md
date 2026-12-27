@@ -33,6 +33,17 @@ borrar una contraseña o una dirección borra también lo apartado de ese almac�
 - `sillar://ajustes/direcciones`: nombre, empresa, dirección, ciudad, provincia, código postal, país, correo y teléfono;
   apagado por defecto. Nunca tarjetas de pago (`cc-*` y campos que lo parecen se ignoran). Se respeta `autocomplete=off`
   en direcciones.
+- Acceso HTTP `Basic` (ver net.md), en lista aparte de las de formularios, por origen exacto y `realm`:
+  - Se ofrece guardar solo cuando el servidor acepta lo tecleado (respuesta distinta de 401 y 407); vale para la
+    navegación, los subrecursos y los marcos que preguntan. «Nunca» es por origen y `realm`.
+  - Lo guardado solo rellena el diálogo, seleccionado entero: no sale nada hasta que el usuario lo acepta. Con varios
+    usuarios en el mismo `realm` rellena el usado más recientemente. Tras una respuesta rechazada en la pestaña queda el
+    usuario y no la contraseña. Lo guardado por `https://` no se ofrece por `http://`: son orígenes distintos.
+  - En incógnito no se ofrece guardar ni se rellena, aunque esté activado ofrecer lo guardado en incógnito.
+  - En la página salen como «Acceso HTTP», sin el texto del `realm` (lo escribe el servidor), y se borran y editan como
+    las demás. No van en la exportación CSV ni se importan.
+  - Mientras hay un diálogo la burbuja de guardar espera: taparía sus botones.
+  - Un Sillar anterior a esto aparta un `contrasenas.bin` que tenga alguna de estas entradas, como si no lo entendiera.
 - Incógnito: no guarda ni pregunta nada, ni anota usos; solo ofrece lo ya guardado si se activa
   «Ofrecer lo guardado en ventanas de incógnito» (apagado por defecto).
 - Modo de prueba: admite `http://` de loopback para el formulario local de `examples/formulario_prueba.rs`, nunca

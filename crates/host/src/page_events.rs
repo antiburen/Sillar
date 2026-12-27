@@ -64,10 +64,11 @@ pub enum PageEvent {
     Auth {
         page: PageId,
     },
-    /// El servidor de `url` acepto lo contestado.
+    /// El servidor de `url` acepto lo contestado a `realm`.
     AuthAccepted {
         page: PageId,
         url: Url,
+        realm: String,
     },
     /// BGRA premultiplicado.
     Favicon {

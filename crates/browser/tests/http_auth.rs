@@ -8,6 +8,7 @@ use sillar::app::{ChildLaunch, Options};
 use sillar_sys::sandbox;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[test]
@@ -55,6 +56,10 @@ fn read_head(s: &mut TcpStream) -> Option<String> {
 
 /// `u:clave` y `v:otra` en base 64.
 const FIRST: &str = "Basic dTpjbGF2ZQ==";
+/// `u:otra`, `u:` y `:` en base 64.
+const CHANGED: &str = "Basic dTpvdHJh";
+const NO_PASSWORD: &str = "Basic dTo=";
+const NOTHING: &str = "Basic Og==";
 
 struct Sites {
     port: u16,
@@ -81,11 +86,11 @@ fn tells_loaded(what: &str) -> String {
     format!("<script>onload = () => setTimeout(() => parent.postMessage('{what}', '*'))</script>")
 }
 
-/// Todo lo de `/p/` pide `Basic` (realm "casa", `u:clave`). El titulo dice si se entro, y la
-/// consulta.
-fn answer_to(path: &str, auth: &str, cookie: bool, port: u16) -> (String, String) {
+/// Todo lo de `/p/` pide `Basic` (realm "casa", la clave `valid`). El titulo dice si se entro, y
+/// la consulta.
+fn answer_to(path: &str, auth: &str, valid: &str, cookie: bool, port: u16) -> (String, String) {
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
-    if route.starts_with("/p/") && auth != FIRST {
+    if route.starts_with("/p/") && auth != valid {
         let says = if query == "vuelta" { tells_loaded } else { tells };
         let body = format!("<!doctype html><title>sin-clave-{query}</title>no{}", says(&format!("sin-clave-{query}")));
         let session = if route == "/p/galleta" { "\r\nSet-Cookie: paso=1" } else { "" };
@@ -168,12 +173,14 @@ fn sites() -> Sites {
     let second = TcpListener::bind(("127.0.0.2", port)).unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
     let from = Arc::new(Mutex::new(Vec::new()));
+    // Tras pedir `/cambia`, la clave buena es `CHANGED` en vez de `FIRST`.
+    let changed = Arc::new(AtomicBool::new(false));
     for (mark, l) in [("A", first), ("B", second)] {
-        let (log, from) = (log.clone(), from.clone());
+        let (log, from, changed) = (log.clone(), from.clone(), changed.clone());
         std::thread::spawn(move || {
             for s in l.incoming() {
                 let Ok(mut s) = s else { continue };
-                let (log, from) = (log.clone(), from.clone());
+                let (log, from, changed) = (log.clone(), from.clone(), changed.clone());
                 std::thread::spawn(move || {
                     while let Some(head) = read_head(&mut s) {
                         let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
@@ -185,7 +192,11 @@ fn sites() -> Sites {
                         let site = head.lines().find_map(|l| l.split_once(':').filter(|h| h.0.eq_ignore_ascii_case("sec-fetch-site")).map(|h| h.1.trim()));
                         from.lock().unwrap().push(format!("{path} {}", site.unwrap_or("-")));
                         let cookie = head.lines().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("paso=1"));
-                        let (status, page) = answer_to(&path, &auth, cookie, port);
+                        if path.starts_with("/cambia") {
+                            changed.store(true, Ordering::SeqCst);
+                        }
+                        let valid = if changed.load(Ordering::SeqCst) { CHANGED } else { FIRST };
+                        let (status, page) = answer_to(&path, &auth, valid, cookie, port);
                         let out = format!(
                             "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
                             page.len()
@@ -635,4 +646,159 @@ fn a_login_in_the_address_and_forgetting_it() {
     let asks = format!("http://127.0.0.1:{port}");
     assert!(said.len() == 3 && said[0].ends_with(&asks) && said[1].is_empty() && said[2].ends_with(&asks), "{said:?}\n{log}");
     assert!(log.lines().any(|l| l == format!("http://127.0.0.1:{port}/p/dir/pagina?escrita contenido=si")), "{log}");
+}
+
+/// Entra con `u:clave` en la navegacion y la guarda desde la burbuja; despues olvida lo que la red
+/// recuerda, para que vuelva a preguntar.
+fn keep_login(port: u16) -> String {
+    [
+        go(port, "/"),
+        title("listo"),
+        go(port, "/p/dir/pagina?uno"),
+        sign_in("u", "clave"),
+        title("dentro-uno"),
+        "esperar_carga\ncontrasenas informe informe.txt\ncontrasenas burbuja guardar\ncontrasenas informe informe.txt\n".into(),
+        go(port, "/borra"),
+        title("borrado"),
+    ]
+    .concat()
+}
+
+/// Cuantas lineas del informe son `line`.
+fn lines(log: &str, line: &str) -> usize {
+    log.lines().filter(|l| *l == line).count()
+}
+
+fn kept(port: u16, password: usize) -> String {
+    format!("credencial-http http://127.0.0.1:{port} casa u longitud={password}")
+}
+
+/// Se ofrece guardar cuando el servidor acepta, y lo guardado rellena el dialogo: nada se manda
+/// hasta que el usuario lo acepta, y lo ya guardado no se vuelve a ofrecer.
+#[test]
+fn a_saved_login_fills_the_dialog_and_waits_for_the_user() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        go(s.port, "/p/dir/pagina?dos"),
+        "esperar_dialogo 120\nreloj 5000\ninforme informe.txt\ntecla enter\n".into(),
+        title("dentro-dos"),
+        "esperar_carga\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("guarda", &script);
+    assert!(said.iter().all(|d| !d.is_empty()) && said.len() == 1, "{said:?}\n{log}");
+    assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
+    assert_eq!(lines(&log, &kept(s.port, 5)), 2, "{log}");
+    assert_eq!(s.asked("/p/dir/pagina").iter().filter(|l| l.contains("dos")).count(), 2, "{log}");
+}
+
+/// Una guardada que ya no vale se manda una vez, a peticion del usuario: despues queda el usuario
+/// y no la contrasena. La nueva se ofrece actualizar.
+#[test]
+fn a_saved_login_that_fails_is_not_offered_again() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        go(s.port, "/cambia?x"),
+        title("listo-x"),
+        go(s.port, "/p/dir/pagina?mal"),
+        on_dialog("tecla enter"),
+        on_dialog("tecla enter"),
+        on_dialog("contrasenas informe informe.txt\ntecla tab\nteclear otra\ntecla enter"),
+        title("dentro-mal"),
+        "esperar_carga\ncontrasenas informe informe.txt\ncontrasenas burbuja actualizar\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("falla", &script);
+    let tried: Vec<String> = s.asked("/p/dir/pagina").into_iter().filter(|l| l.contains("mal")).collect();
+    let sent = ["-", FIRST, NO_PASSWORD, CHANGED].map(|k| format!("A /p/dir/pagina?mal {k}"));
+    assert_eq!(tried, sent, "{log}");
+    // Con el servidor rechazando no hay burbuja; solo la de guardar, antes, y la de actualizar.
+    assert_eq!((lines(&log, "burbuja guardar"), lines(&log, "burbuja actualizar")), (1, 1), "{log}");
+    assert_eq!((lines(&log, &kept(s.port, 5)), lines(&log, &kept(s.port, 4))), (3, 1), "{log}");
+}
+
+/// En incognito ni se rellena con lo guardado ni se ofrece guardar.
+#[test]
+fn incognito_neither_fills_nor_saves_logins() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        "tecla ctrl+shift+n\nventana 1\n".into(),
+        go(s.port, "/p/dir/pagina?privada"),
+        on_dialog("tecla enter"),
+        sign_in("u", "clave"),
+        title("dentro-privada"),
+        "esperar_carga\ncontrasenas informe privado.txt\ncontrasenas informe informe.txt\n".into(),
+        "cerrar_ventana\nventana 0\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("privado", &script);
+    let tried: Vec<String> = s.asked("/p/dir/pagina").into_iter().filter(|l| l.contains("privada")).collect();
+    let sent = ["-", NOTHING, FIRST].map(|k| format!("A /p/dir/pagina?privada {k}"));
+    assert_eq!(tried, sent, "{log}");
+    assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
+}
+
+/// La oferta sin contestar no tapa la siguiente pregunta, y vuelve despues.
+#[test]
+fn an_unanswered_save_offer_does_not_cover_the_next_question() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/p/dir/pagina?uno"),
+        sign_in("u", "clave"),
+        title("dentro-uno"),
+        "esperar_carga\n".into(),
+        go(s.port, "/borra"),
+        title("borrado"),
+        go(s.port, "/p/dir/pagina?dos"),
+        sign_in("u", "clave"),
+        title("dentro-dos"),
+        "esperar_carga\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("oferta", &script);
+    assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
+}
+
+/// Lo mismo cuando pregunta un subrecurso de la pagina.
+#[test]
+fn a_subresource_login_can_be_saved_and_fills_the_dialog() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/muchas"),
+        sign_in("u", "clave"),
+        title("todas-22"),
+        "contrasenas informe informe.txt\ncontrasenas burbuja guardar\ncontrasenas informe informe.txt\n".into(),
+        go(s.port, "/borra"),
+        title("borrado"),
+        go(s.port, "/muchas?otra"),
+        on_dialog("tecla enter"),
+        title("todas-22"),
+        "contrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("recurso", &script);
+    assert_eq!(lines(&log, "burbuja guardar"), 1, "{log}");
+    assert_eq!(lines(&log, &kept(s.port, 5)), 2, "{log}");
 }

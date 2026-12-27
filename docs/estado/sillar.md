@@ -54,8 +54,8 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   `usuario:clave@` en una dirección escrita, o enlazada desde el mismo origen, se prueban una vez y se quitan de la URL
   (no llegan al historial ni a `document.URL`, donde Chrome sí los deja); los que pone otro origen, o una redirección,
   o la URL de un subrecurso, no cuentan. Borrar datos (cookies) del navegador o de un sitio, y `Clear-Site-Data:
-  "cookies"`, olvidan las contraseñas. No se guardan en el gestor de contraseñas. Una navegación que atiende un service
-  worker no pregunta.
+  "cookies"`, olvidan las contraseñas de la sesión; las del gestor (ver contrasenas.md) se borran en su página. Una
+  navegación que atiende un service worker no pregunta.
 - Permisos: cerrar tres veces la pregunta de un origen sin contestarla lo bloquea una semana (como Chrome), hasta que se
   restablecen sus permisos.
 - Portapapeles: que una página lo lea pregunta y la decisión se recuerda para su origen; las preguntas de lectura de

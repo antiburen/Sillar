@@ -1704,12 +1704,11 @@ impl App {
             return;
         }
         // Solo lo contestado cuenta como aceptado: pasar por una pagina publica no borra los fallos.
-        let tab = &mut self.windows[w].tabs[t];
-        if head.status != 401
-            && let Some(at) = tab.nav.as_mut().and_then(|n| n.answered.take())
+        if !matches!(head.status, 401 | 407)
+            && let Some((at, realm)) = self.windows[w].tabs[t].nav.as_mut().and_then(|n| n.answered.take())
             && at == head.url.origin().serialize()
         {
-            tab.auth_log.accepted(&at);
+            self.login_accepted(w, t, &head.url, &realm);
         }
         let inherited = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.inherited.clone());
         // Renderer del sitio de la URL final; un PDF, en el del visor (sin scripts: nunca aislado).
@@ -2021,7 +2020,7 @@ impl App {
         let incog = self.windows[w].incognito;
         match e {
             PageEvent::Auth { .. } => self.windows[w].tabs[t].auth_pending = true,
-            PageEvent::AuthAccepted { url, .. } => self.windows[w].tabs[t].auth_log.accepted(&url.origin().serialize()),
+            PageEvent::AuthAccepted { url, realm, .. } => self.login_accepted(w, t, &url, &realm),
             PageEvent::PasskeyRequest { token, .. } => self.passkey_request(w, t, page, token),
             PageEvent::LocationRequest { token, origin, .. } => self.permission_request(
                 w,

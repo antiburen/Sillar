@@ -541,6 +541,7 @@ pub const PW_IMPORT_WARNING: &Text = &Text::new(
     "Importa solo archivos CSV en los que confíes. Después borra el archivo: no va cifrado.",
     "Only import CSV files you trust. Delete the file afterwards: it isn't encrypted.",
 );
+pub const PW_HTTP: &Text = &Text::new("Acceso HTTP", "HTTP sign-in");
 pub const PW_NEVER_LIST: &Text = &Text::new("Sitios que nunca guardan contraseñas", "Sites that never save passwords");
 pub const PW_OFFER_SAVE: &Text = &Text::new("Ofrecer guardar contraseñas", "Offer to save passwords");
 pub const PW_INCOGNITO: &Text = &Text::new("Ofrecer lo guardado en ventanas de incógnito", "Offer saved data in Incognito windows");
@@ -894,6 +895,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("PW_EXPORT_CONFIRM", PW_EXPORT_CONFIRM),
     ("PW_EXPORT_FILE", PW_EXPORT_FILE),
     ("PW_IMPORT_WARNING", PW_IMPORT_WARNING),
+    ("PW_HTTP", PW_HTTP),
     ("PW_NEVER_LIST", PW_NEVER_LIST),
     ("PW_OFFER_SAVE", PW_OFFER_SAVE),
     ("PW_INCOGNITO", PW_INCOGNITO),

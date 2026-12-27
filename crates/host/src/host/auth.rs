@@ -19,8 +19,8 @@ const MAX_HELD: usize = 64 << 10;
 pub(crate) struct Ask {
     /// El del documento de arriba: lo de otro origen no pregunta.
     top: Origin,
-    /// Es la repeticion tras contestar.
-    pub answered: bool,
+    /// Es la repeticion tras contestar a este `realm`.
+    pub answered: Option<String>,
 }
 
 impl Ask {
@@ -68,8 +68,8 @@ impl Waiting {
 /// Como acabo el hilo de una peticion.
 pub(crate) enum Outcome {
     Ended,
-    /// El servidor acepto lo contestado.
-    Accepted(Url),
+    /// El servidor acepto lo contestado a ese `realm`.
+    Accepted(Url, String),
     Waiting(Box<Waiting>),
 }
 
@@ -89,7 +89,7 @@ impl Held {
         // Un cuerpo grande, que se suelta segun sale, no se retiene por si hay que repetirlo.
         let small = matches!(request.body, sillar_net::Body::Empty | sillar_net::Body::Bytes(_));
         let asks = small && request.credentials != CredentialsMode::Omit && !request.headers.contains("authorization") && request.login.is_none();
-        let ask = Ask { top, answered: false };
+        let ask = Ask { top, answered: None };
         asks.then(|| Box::new(Held { request: request.clone(), asker, csp, paced, ask, waiting: None }))
     }
 }
@@ -105,7 +105,7 @@ pub(crate) struct FrameHeld {
 
 impl FrameHeld {
     pub(crate) fn new(request: &Request, top: Origin) -> Box<FrameHeld> {
-        Box::new(FrameHeld { request: request.clone(), ask: Ask { top, answered: false }, waiting: None, events: Vec::new(), size: 0 })
+        Box::new(FrameHeld { request: request.clone(), ask: Ask { top, answered: None }, waiting: None, events: Vec::new(), size: 0 })
     }
 }
 
@@ -175,7 +175,7 @@ impl Processes {
         let client = p.net.client.clone();
         let Some(held) = p.fetches.get_mut(&request).filter(|f| f.id == id).and_then(|f| f.held.as_mut()) else { return };
         // Contestado mientras venia de camino: se repite sin volver a preguntar.
-        let known = !held.ask.answered && client.has_login(&waiting.url, &waiting.realm);
+        let known = held.ask.answered.is_none() && client.has_login(&waiting.url, &waiting.realm);
         held.waiting = Some(waiting);
         match known {
             true => self.retry_fetch(page, request),
@@ -190,8 +190,7 @@ impl Processes {
         let (chan, unread, client) = (h.chan.clone(), h.unread.clone(), p.net.client.clone());
         let Some(thread) = broker::ThreadSlot::take(&p.fetch_threads, &h.fetch_threads) else { return self.refuse_fetch(page, request) };
         let Some(held) = self.pages.get_mut(&page).and_then(|p| p.fetches.get_mut(&request)).and_then(|f| f.held.as_mut()) else { return };
-        held.waiting = None;
-        held.ask.answered = true;
+        held.ask.answered = held.waiting.take().map(|w| w.realm);
         let (req, asker, csp, paced, ask) = (held.request.clone(), held.asker, held.csp.clone(), held.paced, held.ask.clone());
         let fetch = self.fetch_as(asker, &client, req);
         let pace = paced.then(|| broker::Pace::new(unread));
@@ -237,12 +236,14 @@ impl Processes {
         }
         let FrameEv::Head(head) = &ev else { return Some(ev) };
         let Some(realm) = held.ask.realm(head) else {
-            if held.ask.answered && head.status != 401 {
-                out.push(PageEvent::AuthAccepted { page: top, url: head.url.clone() });
+            if let Some(realm) = &held.ask.answered
+                && !matches!(head.status, 401 | 407)
+            {
+                out.push(PageEvent::AuthAccepted { page: top, url: head.url.clone(), realm: realm.clone() });
             }
             return Some(ev);
         };
-        let (url, answered) = (head.url.clone(), held.ask.answered);
+        let (url, answered) = (head.url.clone(), held.ask.answered.is_some());
         held.waiting = Some((url.clone(), realm.clone()));
         held.events.push(ev);
         match !answered && self.pages.get(&parent).is_some_and(|p| p.net.client.has_login(&url, &realm)) {
@@ -259,7 +260,8 @@ impl Processes {
             old.cancel();
         }
         let Some(held) = f.held.as_mut() else { return };
-        (held.waiting, held.size, held.ask.answered) = (None, 0, true);
+        held.ask.answered = held.waiting.take().map(|w| w.1);
+        held.size = 0;
         held.events.clear();
         let request = held.request.clone();
         let Some(client) = self.pages.get(&parent).map(|p| p.net.client.clone()) else { return };

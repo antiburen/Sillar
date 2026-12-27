@@ -135,7 +135,9 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         let site = origin::elide_line(&display_origin(&c.origin), |o| fonts.measure(o, 13.0, true) <= cw * 0.4);
         g.p.text_in(&site, Rect::new(row.x + 44.0, row.y + 6.0, cw * 0.4, 22.0), 13.0, t.text, true, Align::Left);
         let user: &str = if c.username.is_empty() { s::PW_NO_USERNAME } else { &c.username };
-        g.p.text_in(user, Rect::new(row.x + 44.0, row.y + 28.0, cw * 0.4, 20.0), 12.0, t.text_dim, false, Align::Left);
+        // El `realm` lo escribe el servidor: se dice de que clase es, no su texto.
+        let user = if a.store.realm(i).is_some() { format!("{user} · {}", s::PW_HTTP.get()) } else { user.to_string() };
+        g.p.text_in(&user, Rect::new(row.x + 44.0, row.y + 28.0, cw * 0.4, 20.0), 12.0, t.text_dim, false, Align::Left);
         if in_edit {
             form_field(g, w, Rect::new(row.x + 44.0, row.y + 52.0, cw * 0.4, 50.0), s::PW_USERNAME, 0, false);
             form_field(g, w, Rect::new(row.x + 60.0 + cw * 0.4, row.y + 52.0, cw * 0.4, 50.0), s::PW_PASSWORD, 1, true);
@@ -167,7 +169,13 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
                 continue;
             }
             let fonts = g.p.fonts;
-            let site = origin::elide_line(&display_origin(o), |o| fonts.measure(o, 13.0, false) <= cw - 80.0);
+            // Tras un tabulador, el `realm` de un «nunca» de acceso HTTP.
+            let (site, http) = o.split_once('\t').map_or((o.as_str(), false), |x| (x.0, true));
+            let fits = if http { cw - 220.0 } else { cw - 80.0 };
+            let mut site = origin::elide_line(&display_origin(site), |o| fonts.measure(o, 13.0, false) <= fits);
+            if http {
+                site = format!("{site} · {}", s::PW_HTTP.get());
+            }
             g.p.text_in(&site, Rect::new(row.x + 16.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
             let xr = Rect::new(row.right() - 38.0, row.y + 6.0, 28.0, 28.0);
             if g.act(xr, PageAction::Pw(PwAction::RemoveNever(o.clone()))) {

@@ -687,6 +687,12 @@ impl Client {
         self.inner.auth.for_realm(url, realm).is_some()
     }
 
+    /// Lo que se mandaria a `realm` en el origen de `url` son este usuario y esta contrasena: lo
+    /// que el servidor rechaza ya no esta.
+    pub fn login_is(&self, url: &sillar_url::Url, realm: &str, user: &str, password: &str) -> bool {
+        self.inner.auth.for_realm(url, realm).is_some_and(|v| v == crate::auth::basic(user, password))
+    }
+
     /// Olvida las contrasenas y lo que se obtuvo con ellas.
     pub fn forget_logins(&self) {
         self.inner.auth.clear();

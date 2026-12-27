@@ -2038,6 +2038,9 @@ fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path
             for c in a.store.all() {
                 out.push_str(&format!("credencial {} {} longitud={}\n", c.origin, c.username, c.password.chars().count()));
             }
+            for (realm, c) in a.store.http() {
+                out.push_str(&format!("credencial-http {} {realm} {} longitud={}\n", c.origin, c.username, c.password.chars().count()));
+            }
             for o in a.store.never_list() {
                 out.push_str(&format!("nunca {o}\n"));
             }
@@ -2046,7 +2049,7 @@ fn passwords(app: &mut App, el: &EventLoop, w: usize, sub: &str, arg: &str, path
                 out.push_str(&format!("sugerencias {:?} {}\n", sg.field.role, sg.items.len()));
             }
             if let Some(b) = a.bubbles.get(&tab) {
-                out.push_str(&format!("burbuja {}\n", if matches!(b, crate::passwords::Offer::Update { .. }) { "actualizar" } else { "guardar" }));
+                out.push_str(&format!("burbuja {}\n", if b.is_update() { "actualizar" } else { "guardar" }));
             }
             for l in a.log.drain(..) {
                 out.push_str(&format!("evento {l}\n"));

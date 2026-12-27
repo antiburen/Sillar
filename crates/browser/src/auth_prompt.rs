@@ -1,6 +1,8 @@
 //! Una navegacion que contesta 401 `Basic`: como Chrome, el navegador pregunta usuario y
 //! contrasena con el origen a la vista, la pagina queda en blanco y la respuesta se aparta; al
-//! cancelar, se ve. Las contrasenas se quedan en la red del navegador (`sillar_net`), en memoria.
+//! cancelar, se ve. Las contrasenas se quedan en la red del navegador (`sillar_net`), en memoria;
+//! al gestor solo van si el servidor las acepta y el usuario quiere guardarlas, y de el solo
+//! rellenan el dialogo: nada se manda sin que lo acepte.
 
 use crate::app::App;
 use crate::app::window::{BrowserWindow, Focus, Hit};
@@ -26,6 +28,15 @@ pub(crate) struct AuthLog {
     failures: Vec<(String, u8)>,
     /// Ambitos preguntados (origen y `realm`), y si el usuario cancelo.
     asked: Vec<(String, String, bool)>,
+    /// Lo contestado que el servidor aun no ha aceptado: lo unico que se puede ofrecer guardar.
+    sent: Vec<Sent>,
+}
+
+struct Sent {
+    origin: String,
+    realm: String,
+    user: String,
+    password: String,
 }
 
 impl AuthLog {
@@ -56,6 +67,23 @@ impl AuthLog {
     /// El origen acepto lo contestado.
     pub(crate) fn accepted(&mut self, origin: &str) {
         self.failures.retain(|f| f.0 != origin);
+    }
+
+    /// Algo contestado a `origin` esta aun sin aceptar.
+    fn failed(&self, origin: &str) -> bool {
+        self.failures.iter().any(|f| f.0 == origin)
+    }
+
+    fn keep(&mut self, origin: &str, realm: &str, user: &str, password: &str) {
+        self.take(origin, realm);
+        self.sent.push(Sent { origin: origin.into(), realm: realm.into(), user: user.into(), password: password.into() });
+    }
+
+    /// Usuario y contrasena contestados a `realm`, una sola vez.
+    fn take(&mut self, origin: &str, realm: &str) -> Option<(String, String)> {
+        let i = self.sent.iter().position(|s| s.origin == origin && s.realm == realm)?;
+        let s = self.sent.remove(i);
+        Some((s.user, s.password))
     }
 }
 
@@ -159,10 +187,42 @@ impl App {
         if tab.dialog.is_some() {
             return;
         }
-        let at = wait.head.url.origin();
+        let (at, realm) = (wait.head.url.origin(), wait.realm.clone());
         let fields = Fields { password: TextEdit::new(""), unencrypted: !at.is_potentially_trustworthy(), scope: None };
         let page = tab.page.unwrap_or_default();
-        tab.dialog = Some(PageDialog::sign_in(page, id as u32, at.serialize(), fields));
+        let dialog = PageDialog::sign_in(page, id as u32, at.serialize(), fields);
+        self.open_login(w, t, &at, &realm, dialog);
+    }
+
+    /// Abre el dialogo relleno con lo guardado para `realm` en `at`, seleccionado entero. Nada en
+    /// incognito. Si lo contestado aun no ha entrado, el usuario y no la contrasena: una guardada
+    /// que falla no se vuelve a ofrecer.
+    fn open_login(&mut self, w: usize, t: usize, at: &Origin, realm: &str, mut dialog: PageDialog) {
+        let store = &self.s.autofill.store;
+        let incognito = self.windows[w].incognito;
+        let saved = store.http_for(at, realm).filter(|_| !incognito).and_then(|i| store.get(i));
+        let tab = &mut self.windows[w].tabs[t];
+        if let (Some(c), Some(fields)) = (saved, dialog.auth.as_mut()) {
+            dialog.edit = TextEdit::new(&c.username);
+            if !tab.auth_log.failed(&at.serialize()) {
+                fields.password = TextEdit::new(&c.password);
+            }
+        }
+        tab.dialog = Some(dialog);
+    }
+
+    /// El servidor de `url` acepto lo contestado a `realm`: solo entonces se ofrece guardarlo.
+    pub(crate) fn login_accepted(&mut self, w: usize, t: usize, url: &Url, realm: &str) {
+        let tab = &mut self.windows[w].tabs[t];
+        let origin = url.origin();
+        let at = origin.serialize();
+        tab.auth_log.accepted(&at);
+        let Some((user, password)) = tab.auth_log.take(&at, realm) else { return };
+        let (tab, incognito) = (tab.id, self.windows[w].incognito);
+        // Lo que el servidor rechazo ya no esta en la red, aunque despues entrara otra peticion.
+        if !incognito && self.s.ctx(false).client.login_is(url, realm, &user, &password) {
+            self.offer_login(w, tab, &origin, realm, &user, &password);
+        }
     }
 
     /// Lo que esperan los subrecursos y marcos de la pestana: pregunta lo primero que se pueda,
@@ -191,8 +251,9 @@ impl App {
                 continue;
             }
             tab.auth_log.ask(&at, &realm);
-            let fields = Fields { password: TextEdit::new(""), unencrypted: !origin.is_potentially_trustworthy(), scope: Some((url, realm)) };
-            tab.dialog = Some(PageDialog::sign_in(page, 0, at, fields));
+            let fields = Fields { password: TextEdit::new(""), unencrypted: !origin.is_potentially_trustworthy(), scope: Some((url, realm.clone())) };
+            let dialog = PageDialog::sign_in(page, 0, at, fields);
+            self.open_login(w, t, &origin, &realm, dialog);
             self.leave_fullscreen_to_ask(w, t);
             self.windows[w].redraw();
         }
@@ -208,6 +269,7 @@ impl App {
             let Some(page) = tab.page else { return };
             if accepted {
                 tab.auth_log.answer(&origin.serialize());
+                tab.auth_log.keep(&origin.serialize(), realm, user, &fields.password.text);
                 self.s.ctx(incog).client.remember_login(url, realm, user, &fields.password.text);
             } else {
                 tab.auth_log.cancel(&origin.serialize(), realm);
@@ -220,7 +282,8 @@ impl App {
         let id = n.id;
         if accepted && let Some(r) = n.request.as_deref().cloned() {
             tab.auth_log.answer(&at);
-            n.answered = Some(at.clone());
+            tab.auth_log.keep(&at, &wait.realm, user, &fields.password.text);
+            n.answered = Some((at.clone(), wait.realm.clone()));
             // Lo que quede del 401 ya no interesa.
             if let Some(c) = n.cancel.take() {
                 c.cancel();

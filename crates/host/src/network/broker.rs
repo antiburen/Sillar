@@ -821,8 +821,10 @@ pub(crate) fn pump_parking(
                         // Lo apartado no cuenta contra lo que el renderer lleva sin leer.
                         paced.set(false);
                         *waiting.borrow_mut() = Some(w);
-                    } else if ask.answered && h.status != 401 {
-                        accepted = Some(h.url.clone());
+                    } else if let Some(realm) = &ask.answered
+                        && !matches!(h.status, 401 | 407)
+                    {
+                        accepted = Some((h.url.clone(), realm.clone()));
                     }
                 }
                 let raw_type = h.headers.get("content-type").unwrap_or("").chars().take(1024).collect::<String>();
@@ -948,7 +950,7 @@ pub(crate) fn pump_parking(
             w.close(page, request);
             Outcome::Waiting(w)
         }
-        (None, Some(url)) => Outcome::Accepted(url),
+        (None, Some((url, realm))) => Outcome::Accepted(url, realm),
         (None, None) => Outcome::Ended,
     }
 }

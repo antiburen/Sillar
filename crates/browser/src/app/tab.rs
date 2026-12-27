@@ -155,7 +155,7 @@ pub struct NavInFlight {
     /// La respuesta pide usuario y contrasena y se esta preguntando (ver `auth_prompt`).
     pub(crate) auth: Option<Box<crate::auth_prompt::AuthWait>>,
     /// El origen cuya pregunta se contesto, hasta ver si lo acepta.
-    pub(crate) answered: Option<String>,
+    pub(crate) answered: Option<(String, String)>,
     /// El `usuario:clave@` que traia la direccion (ver `auth_prompt::url_login`), sin probar.
     pub(crate) url_login: Option<sillar_net::Login>,
     pub(crate) tried_url_login: bool,

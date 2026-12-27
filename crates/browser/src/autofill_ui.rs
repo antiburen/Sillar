@@ -184,6 +184,24 @@ impl App {
         self.windows[w].redraw();
     }
 
+    /// Un usuario y una contrasena HTTP que el servidor acepto, en una ventana que no es de
+    /// incognito: anotar que se uso la guardada o preguntar si se guardan.
+    pub(crate) fn offer_login(&mut self, w: usize, tab: u64, origin: &Origin, realm: &str, user: &str, password: &str) {
+        let a = &mut self.s.autofill;
+        if let Some(i) = a.store.http_same(origin, realm, user, password) {
+            a.store.used(i);
+            a.save();
+            return;
+        }
+        if !a.store.pref(PREF_OFFER_SAVE) {
+            return;
+        }
+        let Some(offer) = a.store.offer_http(origin, realm, user, password) else { return };
+        a.note(format!("oferta {} {}", if offer.is_update() { "actualizar" } else { "guardar" }, offer.origin()));
+        a.bubbles.insert(tab, offer);
+        self.windows[w].redraw();
+    }
+
     /// Elige la fila `i` de la lista de sugerencias.
     pub(crate) fn autofill_pick(&mut self, el: &EventLoop, w: usize, i: usize) {
         let Some(sg) = self.s.autofill.suggest.take() else { return };
@@ -233,7 +251,7 @@ impl App {
                 a.note(format!("guardada {}", offer.origin()));
             }
             1 => {
-                a.store.set_never(offer.origin(), true);
+                a.store.set_never(&offer.never_key(), true);
                 a.note(format!("nunca {}", offer.origin()));
             }
             _ => {}
@@ -507,7 +525,8 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
             p.hit(row, Hit::Autofill(i));
         }
     }
-    if let Some(offer) = a.bubbles.get(&tab.id) {
+    // Con un dialogo abierto espera: taparia sus botones y no se podria contestar.
+    if let Some(offer) = a.bubbles.get(&tab.id).filter(|_| tab.dialog.is_none()) {
         let o = w.layout.omnibox;
         let bw = 360.0f32.min(c.w - 16.0);
         let fonts = p.fonts;
@@ -518,7 +537,7 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
         p.shadow(r, 10.0, 18.0, t.shadow);
         p.rrect(r, 10.0, t.menu);
         p.hit(r, Hit::Overlay);
-        let update = matches!(offer, Offer::Update { .. });
+        let update = offer.is_update();
         p.icon(Icon::Lock, Rect::new(r.x + 20.0, r.y + 18.0, 20.0, 20.0), t.accent);
         p.text_in(
             if update { s::PW_UPDATE_TITLE } else { s::PW_SAVE_TITLE },

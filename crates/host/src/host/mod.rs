@@ -2028,8 +2028,8 @@ impl Processes {
                     {
                         p.fetches.remove(&request);
                     }
-                    if let crate::host::auth::Outcome::Accepted(url) = outcome {
-                        out.push(PageEvent::AuthAccepted { page: self.top_of(page), url });
+                    if let crate::host::auth::Outcome::Accepted(url, realm) = outcome {
+                        out.push(PageEvent::AuthAccepted { page: self.top_of(page), url, realm });
                     }
                     // Si su documento se fue y seguia, libera su sitio.
                     self.keepalive.done(id);
