@@ -1707,10 +1707,7 @@ impl Runtime {
             }
             let Some(p) = next else { break };
             let Kind::Promise(d) = &self.heap.obj(p).kind else { break };
-            if d.state != 0 || d.reactions.len() != 1 {
-                break;
-            }
-            let r = d.reactions[0];
+            let (0, &[r]) = (d.state, d.reactions.as_slice()) else { break };
             next = match r.cap {
                 Cap::Co(co) => {
                     let Kind::Gen(g) = &self.heap.obj(co).kind else { break };

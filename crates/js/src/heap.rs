@@ -48,6 +48,71 @@ fn pool_floor(young_budget: usize) -> usize {
 fn pool_cap_for(live: usize, young_budget: usize) -> usize {
     (live / 8).max(pool_floor(young_budget)).min(POOL_MAX_BYTES) / POOL_VEC_BYTES
 }
+/// Registros que puede tener como mucho la corrutina cuya caja se guarda con ellos.
+const BOXED_REGS: usize = 16;
+
+/// Cajas de promesas y de corrutinas liberadas, que se guardan para las siguientes: en codigo
+/// `async` se piden y se sueltan en cada llamada. No se trazan: se guardan vacias (la de una
+/// promesa) o con valores que nadie lee y se sobrescriben al reutilizarla (la de una corrutina).
+#[derive(Default)]
+struct Boxes {
+    // Se guarda la caja, no su contenido: es la peticion de memoria lo que se ahorra.
+    #[allow(clippy::vec_box)]
+    promises: Vec<Box<PromiseData>>,
+    #[allow(clippy::vec_box)]
+    gens: Vec<Box<GenData>>,
+}
+
+/// Lo que ocupa una promesa aparte de su objeto y sus reacciones.
+const PROMISE_BYTES: usize = size_of::<PromiseData>() + 8;
+
+/// Lo que ocupa una corrutina aparte de su objeto.
+fn gen_bytes(g: &GenData) -> usize {
+    g.regs.capacity() * 8 + 96
+}
+
+impl Boxes {
+    fn bytes(&self) -> usize {
+        self.promises.len() * PROMISE_BYTES + self.gens.iter().map(|g| gen_bytes(g)).sum::<usize>()
+    }
+    /// Se queda con la caja del objeto liberado si es de las que guarda y hay sitio con un tope de
+    /// `cap` vectores en la reserva. Devuelve los bytes que siguen ocupados.
+    #[inline]
+    fn keep(&mut self, kind: &mut Kind, cap: usize) -> usize {
+        let room = match kind {
+            Kind::Promise(_) => self.promises.len() < cap / 4,
+            Kind::Gen(_) => self.gens.len() < cap / 8,
+            _ => false,
+        };
+        if !room {
+            return 0;
+        }
+        match std::mem::replace(kind, Kind::Plain) {
+            Kind::Promise(mut p) => {
+                *p = PromiseData::default();
+                self.promises.push(p);
+                PROMISE_BYTES
+            }
+            Kind::Gen(mut g) => {
+                if g.regs.capacity() > BOXED_REGS {
+                    g.regs = Vec::new();
+                }
+                g.regs.clear();
+                g.queue = VecDeque::new();
+                let n = gen_bytes(&g);
+                self.gens.push(g);
+                n
+            }
+            _ => 0,
+        }
+    }
+    /// En cada recoleccion completa: la mitad de lo que sobro del ciclo anterior, y con el tope.
+    fn halve(&mut self, cap: usize) {
+        self.promises.truncate((self.promises.len() / 2).min(cap / 4));
+        self.gens.truncate((self.gens.len() / 2).min(cap / 8));
+    }
+}
+
 /// Entradas de la cache de datos de funciones sin capturas.
 pub(crate) const SHARED_FNS: usize = 64;
 /// Entre estos tamanos una tabla crece por cuartos: es el que tiene la de una ventana recien
@@ -921,12 +986,47 @@ pub(crate) struct Reaction {
     pub on_err: Value,
     pub cap: Cap,
 }
+/// Reacciones de una promesa pendiente. Casi siempre es una sola, que se guarda sin pedir un
+/// vector (el primero que se pide tiene cuatro huecos).
+#[derive(Default)]
+pub(crate) enum Reactions {
+    #[default]
+    None,
+    One(Reaction),
+    Many(Vec<Reaction>),
+}
+
+impl Reactions {
+    pub fn push(&mut self, r: Reaction) {
+        match self {
+            Self::None => *self = Self::One(r),
+            Self::One(first) => *self = Self::Many(vec![*first, r]),
+            Self::Many(all) => all.push(r),
+        }
+    }
+    /// En el orden en que se registraron.
+    pub fn as_slice(&self) -> &[Reaction] {
+        match self {
+            Self::None => &[],
+            Self::One(r) => std::slice::from_ref(r),
+            Self::Many(all) => all,
+        }
+    }
+    /// Los bytes que pide aparte.
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Many(all) => all.capacity() * size_of::<Reaction>(),
+            _ => 0,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct PromiseData {
     /// 0 pendiente, 1 cumplida, 2 rechazada.
     pub state: u8,
     pub value: Value,
-    pub reactions: Vec<Reaction>,
+    pub reactions: Reactions,
     pub handled: bool,
     /// Rechazada por un guion con los errores silenciados: ni ella ni lo que herede su rechazo
     /// se anuncia a la pagina.
@@ -1400,6 +1500,7 @@ pub(crate) struct Heap {
     young_slices: Vec<u32>,
     /// Vectores vacios de capacidad `POOLED` procedentes de objetos liberados.
     pub(crate) pool: Vec<Vec<Value>>,
+    boxes: Boxes,
     /// Vectores que puede guardar la reserva: [`pool_cap_for`] de lo vivo tras la ultima completa.
     pool_cap: usize,
     /// Cadenas de un caracter Latin1 ya creadas (u32::MAX si no).
@@ -1713,7 +1814,7 @@ impl Marks<'_> {
             }
             Kind::Promise(p) => {
                 self.value(p.value);
-                for r in &p.reactions {
+                for r in p.reactions.as_slice() {
                     self.reaction(r);
                 }
             }
@@ -1860,6 +1961,7 @@ impl Heap {
             epoch: 0,
             epochs: Box::new([0; EPOCH_BUCKETS]),
             pool: Vec::new(),
+            boxes: Boxes::default(),
             pool_cap: 0,
             chars: vec![StrId(u32::MAX); 256],
             pinned: 0,
@@ -2910,11 +3012,29 @@ impl Heap {
         self.charge(n * 8);
         Vec::with_capacity(n)
     }
+    /// La caja para una promesa nueva.
+    #[inline]
+    pub(crate) fn promise_box(&mut self) -> Box<PromiseData> {
+        self.boxes.promises.pop().unwrap_or_default()
+    }
+    /// La caja para una corrutina nueva: la de una liberada conserva el sitio de sus registros.
+    #[inline]
+    pub(crate) fn gen_box(&mut self, mut data: GenData) -> Box<GenData> {
+        match self.boxes.gens.pop() {
+            Some(mut b) => {
+                data.regs = std::mem::take(&mut b.regs);
+                *b = data;
+                b
+            }
+            None => Box::new(data),
+        }
+    }
     /// Libera lo reservado para acelerar asignaciones futuras y lo que se puede rehacer.
     /// Se llama justo despues de recolectar.
     pub fn trim(&mut self) {
-        let mut freed = self.pool.len() * POOL_VEC_BYTES;
+        let mut freed = self.pool.len() * POOL_VEC_BYTES + self.boxes.bytes();
         self.pool = Vec::new();
+        self.boxes = Boxes::default();
         // Las formas intermedias de un objeto que crece propiedad a propiedad guardan cada
         // una su tabla de busqueda; la que vuelva a hacer falta se reconstruye.
         for s in &mut self.shapes.items {
@@ -3383,7 +3503,7 @@ impl Heap {
         self.cells.sweep_young(|_, _| dead_cells += 1);
         freed += dead_cells * 16;
         let cap = self.pool_cap.max(pool_cap_for(0, self.young_budget()));
-        let (finalize, pool) = (&mut self.finalize, &mut self.pool);
+        let (finalize, pool, boxes) = (&mut self.finalize, &mut self.pool, &mut self.boxes);
         let mut watched = false;
         let mut iters: Vec<(ObjId, u32)> = Vec::new();
         self.objs.sweep_young_trivial(|i, o| {
@@ -3421,6 +3541,7 @@ impl Heap {
                     freed -= POOL_VEC_BYTES;
                 }
             }
+            freed -= boxes.keep(&mut o.kind, cap);
             false
         });
         // Un iterador liberado no puede quedarse en su coleccion: su hueco se reutiliza.
@@ -3551,8 +3672,9 @@ impl Heap {
         // indica ademas que hacen falta menos vectores.
         let cap = pool_cap_for(bytes, self.young_budget());
         self.pool_cap = cap;
-        let (finalize, pool) = (&mut self.finalize, &mut self.pool);
+        let (finalize, pool, boxes) = (&mut self.finalize, &mut self.pool, &mut self.boxes);
         pool.truncate((pool.len() / 2).min(cap));
+        boxes.halve(cap);
         let mut iters: Vec<(ObjId, u32)> = Vec::new();
         self.objs.sweep(|i, o| {
             if let Kind::Iter(it) = &o.kind
@@ -3570,10 +3692,12 @@ impl Heap {
             match o.kind {
                 Kind::Host(class, data, ..) => finalize.push((class, data)),
                 Kind::HostFn(i) => finalize.push((u32::MAX, i as u64)),
-                _ => {}
+                _ => {
+                    boxes.keep(&mut o.kind, cap);
+                }
             }
         });
-        bytes += pool.len() * POOL_VEC_BYTES;
+        bytes += pool.len() * POOL_VEC_BYTES + boxes.bytes();
         // Los iteradores muertos se retiran de sus colecciones.
         for (t, i) in iters {
             if self.objs.is_live(t.0)
@@ -3757,10 +3881,10 @@ fn obj_bytes(o: &Object) -> usize {
             Kind::Temporal(_) => size_of::<rsm_temporal::Slot>(),
             Kind::Buffer(b) if b.wasm => 0,
             Kind::Buffer(b) => b.data.capacity(),
-            Kind::Gen(g) => g.regs.capacity() * 8 + 96,
+            Kind::Gen(g) => gen_bytes(g),
             Kind::Func(f) => f.upvals.len() * 8 + 64,
             Kind::WeakMap(m) | Kind::WeakSet(m) => m.capacity() * 24,
-            Kind::Promise(p) => p.reactions.capacity() * 40 + 48,
+            Kind::Promise(p) => p.reactions.bytes() + PROMISE_BYTES,
             Kind::ForIn(f) => f.keys.capacity() * 8,
             Kind::Helper(h) => h.values.capacity() * 8 + 40,
             Kind::Disposer(d) => d.items.capacity() * size_of::<crate::stdlib::disposable::Resource>() + 48,
@@ -3875,6 +3999,28 @@ mod tests {
     }
     fn pool_bytes(rt: &Runtime) -> usize {
         rt.heap.pool.len() * POOL_VEC_BYTES
+    }
+
+    /// Las cajas de las promesas y corrutinas liberadas se guardan con tope, cuentan en el heap
+    /// mientras estan guardadas y se sueltan al recortar.
+    #[test]
+    fn las_cajas_liberadas_se_guardan_con_tope_y_se_sueltan() {
+        let mut rt = Runtime::new(Limits::default());
+        let churn = "(function () { const g = async x => { await x; return x }; for (let i = 0; i < 100000; i++) g(i) })()";
+        rt.eval(churn, "t.js").unwrap();
+        rt.run_microtasks().unwrap();
+        full(&mut rt);
+        let (promises, gens) = (rt.heap.boxes.promises.len(), rt.heap.boxes.gens.len());
+        let cap = rt.heap.pool_cap;
+        assert!(promises > 0 && gens > 0, "guardadas {promises} y {gens}");
+        assert!(promises <= cap / 4 && gens <= cap / 8, "guardadas {promises} y {gens} con tope de {cap}");
+        // La siguiente completa sin nada nuevo que guardar baja a la mitad.
+        full(&mut rt);
+        assert!(rt.heap.boxes.promises.len() <= promises / 2 + 8, "quedan {}", rt.heap.boxes.promises.len());
+        let (before, held) = (rt.heap.bytes, pool_bytes(&rt) + rt.heap.boxes.bytes());
+        rt.heap.trim();
+        assert!(rt.heap.boxes.promises.is_empty() && rt.heap.boxes.gens.is_empty());
+        assert!(rt.heap.bytes + held <= before, "{} + {held} de {before}", rt.heap.bytes);
     }
 
     /// Una cadena en un `WeakMap`, o que pasa de mapa en mapa, se marca de una llamada: a un

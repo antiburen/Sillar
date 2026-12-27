@@ -1785,7 +1785,8 @@ impl Runtime {
                                 awaiting: false,
                                 raw: false,
                             };
-                            let co = self.new_obj_proto(Value::NULL, Kind::Gen(Box::new(data)));
+                            let data = self.heap.gen_box(data);
+                            let co = self.new_obj_proto(Value::NULL, Kind::Gen(data));
                             self.frames[fi].co = Some(co);
                             continue;
                         }
@@ -1805,7 +1806,8 @@ impl Runtime {
                             awaiting: false,
                             raw: false,
                         };
-                        let co = self.new_obj_proto(proto, Kind::Gen(Box::new(data)));
+                        let data = self.heap.gen_box(data);
+                        let co = self.new_obj_proto(proto, Kind::Gen(data));
                         self.frames[fi].co = Some(co);
                         let Some(f) = self.suspend(pc as u32) else { return Ok(Value::UNDEFINED) };
                         if let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind {
@@ -1840,8 +1842,7 @@ impl Runtime {
                         sync!();
                         let v = reg!(s);
                         let Some(co) = self.frames[fi].co else { throw!(self.type_err("await is only valid in async functions")) };
-                        let p = tri!(self.promise_resolve(v));
-                        self.promise_then(p, Reaction { on_ok: Value::UNDEFINED, on_err: Value::UNDEFINED, cap: Cap::Co(co) });
+                        tri!(self.await_value(v, co));
                         let Some(f) = self.suspend(pc as u32) else { return Ok(Value::UNDEFINED) };
                         let mut out = Value::UNDEFINED;
                         if let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind {

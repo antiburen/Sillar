@@ -177,3 +177,5 @@ No soportado o pendiente:
   caracteres distintos, como `(?:a|b)*`, `([^"\\]|\\.)*` o `(.|\n)*?`, no guardan una entrada por iteración, aunque
   el cuerpo entero sea un grupo que captura; con capturas o miradas dentro del cuerpo, sí.
 - El límite de memoria es una estimación del motor, no contrastada con la RAM real del proceso.
+- Rendimiento pendiente: una función `async` que acaba sin llegar a ningún `await` crea igualmente su corrutina; crearla
+  en el primer `await` la abarataría.

@@ -14,7 +14,8 @@ pub(crate) struct Capability {
 
 impl Runtime {
     pub(crate) fn new_promise(&mut self) -> ObjId {
-        self.new_obj(P::Promise, Kind::Promise(Box::default()))
+        let data = self.heap.promise_box();
+        self.new_obj(P::Promise, Kind::Promise(data))
     }
     fn promise_data(&mut self, p: ObjId) -> Option<&mut PromiseData> {
         match &mut self.heap.obj_mut(p).kind {
@@ -48,8 +49,10 @@ impl Runtime {
             }
             self.unhandled.push(p);
         }
-        for r in reactions {
-            self.jobs.push_back(Job::Reaction(r, ok, v, muted));
+        match reactions {
+            Reactions::None => {}
+            Reactions::One(r) => self.jobs.push_back(Job::Reaction(r, ok, v, muted)),
+            Reactions::Many(all) => self.jobs.extend(all.into_iter().map(|r| Job::Reaction(r, ok, v, muted))),
         }
     }
     pub(crate) fn reject_promise(&mut self, p: ObjId, e: Value) {
@@ -115,6 +118,21 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// El `await` de la corrutina `co` (27.7.5.3): la reanudacion se encola cuando `v` se cumpla o
+    /// se rechace.
+    pub(crate) fn await_value(&mut self, v: Value, co: ObjId) -> Res<()> {
+        let r = Reaction { on_ok: Value::UNDEFINED, on_err: Value::UNDEFINED, cap: Cap::Co(co) };
+        // De un primitivo no se consulta `then` ni `constructor`, y su promesa naceria cumplida sin
+        // que nadie pueda verla: el trabajo que encolaria se encola sin crearla, en el mismo turno.
+        if v.as_obj().is_none() {
+            self.jobs.push_back(Job::Reaction(r, true, v, false));
+        } else {
+            let p = self.promise_resolve(v)?;
+            self.promise_then(p, r);
+        }
+        Ok(())
     }
 
     /// `promise.then(ok, bad)` sin consultar `constructor` ni `Symbol.species`: la derivada es del
@@ -359,7 +377,8 @@ fn promise_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
         return Err(rt.type_err(&format!("Promise resolver {s} is not a function")));
     }
     let proto = rt.proto_from_ctor(a.new_target, P::Promise)?;
-    let p = rt.new_obj_proto(proto, Kind::Promise(Box::default()));
+    let data = rt.heap.promise_box();
+    let p = rt.new_obj_proto(proto, Kind::Promise(data));
     let (res, rej) = rt.resolving_functions(p);
     if let Err(e) = rt.call(exec, Value::UNDEFINED, &[res, rej]) {
         if e == Value::TERMINATE {
