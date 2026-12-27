@@ -1583,13 +1583,13 @@ impl Doc {
             flags: EditFlags { select_all: true, ..EditFlags::default() },
             media,
         };
-        // El menu de dentro de un marco no edita todavia; se abre donde esta el raton en la pagina.
-        if self.in_blank_frame() {
+        // El de dentro de un marco se abre donde esta el raton en la pagina. En sus campos de texto
+        // aun no se escribe.
+        let inside = self.in_blank_frame();
+        if inside {
             (menu.x, menu.y) = self.input.at;
-            menu.flags = EditFlags::default();
-            return host.context_menu(menu);
         }
-        if let Some(n) = field {
+        if let Some(n) = field.filter(|_| !inside) {
             let forms = self.view.shared.forms.borrow();
             if let Some(c) = forms.get(n) {
                 let writable = !forms::disabled(doc2, n) && doc2.attr(n, "readonly").is_none();
@@ -1607,7 +1607,9 @@ impl Doc {
                     select_all: true,
                 };
             }
-        } else if let Some(root) = self.editing_host_of(h.element) {
+        } else if let Some(root) =
+            self.editing_host_of(h.element).filter(|_| !doc2.element(h.element).is_some_and(|e| e.is_html("input") || e.is_html("textarea")))
+        {
             // Sin seleccion, el boton derecho pone el cursor donde se pulsa.
             if self.editing_root() != Some(root) || self.view.selection.is_none_or(|s| s.is_empty()) {
                 self.focus(Some(root), false);

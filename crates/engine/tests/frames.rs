@@ -2959,3 +2959,75 @@ fn typing_in_a_blank_editor_is_a_gesture_that_opens_a_window() {
     t.key(Key::Other);
     assert_eq!(gestures(&mut t), [true]);
 }
+
+/// Con el teclado en un editor de un marco, el IME esta encendido y sus candidatos van junto al
+/// cursor de dentro, desplazado por el hueco del marco; con texto seleccionado tambien. Fuera de lo
+/// editable se apaga.
+#[test]
+fn the_input_method_follows_the_caret_of_a_blank_editor() {
+    let mut t = editor();
+    t.js("d.body.focus(); 0");
+    t.tick(16);
+    assert_eq!(t.host.text_input.last(), Some(&true));
+    let empty = *t.host.carets.last().expect("cursor");
+    assert_eq!((empty.x, empty.y), bars(&mut t)[0], "junto al cursor que se pinta");
+    t.text("abc").tick(16);
+    let typed = *t.host.carets.last().expect("cursor");
+    assert!(typed.x > empty.x && typed.y == empty.y, "{empty:?} {typed:?}");
+    t.js("w.getSelection().selectAllChildren(d.body); 0");
+    t.tick(16);
+    assert!(bars(&mut t).is_empty(), "con texto seleccionado no hay cursor");
+    assert_eq!(t.host.text_input.last(), Some(&true));
+    t.click_on("c").tick(16);
+    let field = *t.host.carets.last().expect("cursor");
+    assert!(field.y > empty.y + 40, "el del campo de la pagina: {field:?}");
+    t.js("d.body.focus(); d.body.contentEditable = 'false'; 0");
+    t.tick(16);
+    assert_eq!(t.host.text_input.last(), Some(&false));
+}
+
+/// La composicion de un editor de un marco acaba cuando el foco se va a la pagina, pulsando o por un
+/// script, y lo compuesto se queda en el.
+#[test]
+fn leaving_a_blank_editor_ends_its_composition() {
+    for by_script in [false, true] {
+        let mut t = editor();
+        t.js("d.body.focus(); var seen = []; for (const k of ['compositionstart', 'compositionend']) d.body.addEventListener(k, e => seen.push(k)); 0");
+        t.tick(16);
+        t.input(InputEvent::ImePreedit { text: "ni".into(), cursor: None }).tick(16);
+        if by_script {
+            t.js("c.focus(); 0");
+        } else {
+            t.click_on("c");
+        }
+        t.tick(16);
+        assert_eq!(t.js("seen.join() + ' ' + d.body.textContent"), "compositionstart,compositionend ni", "{by_script}");
+        // Lo siguiente que se compone es del campo de la pagina.
+        t.input(InputEvent::ImeCommit("x".into())).tick(16);
+        assert_eq!((t.value("c").as_str(), t.js("d.body.textContent").as_str()), ("x", "ni"), "{by_script}");
+    }
+}
+
+/// El menu contextual de un editor de un marco edita en el: cortar, pegar y deshacer, como en la
+/// pagina. Un campo de texto de dentro aun no se ofrece.
+#[test]
+fn the_context_menu_of_a_blank_editor_edits_it() {
+    let mut t = editor();
+    t.js("d.body.innerHTML = '<p style=\"margin:0\">hola mundo</p><input id=i value=v>'; w.getSelection().selectAllChildren(d.querySelector('p')); 0");
+    t.paint();
+    t.click_with(20, 22, MouseButton::Right, Modifiers::default());
+    let menu = t.host.menus.last().expect("menu");
+    assert_eq!((menu.x, menu.y, menu.editable, menu.selection.as_str()), (20, 22, true, "hola mundo"));
+    assert!(menu.flags.cut && menu.flags.copy && menu.flags.paste && menu.flags.select_all);
+    // La pagina activa como si se hubiera pulsado en ella.
+    assert_eq!(t.js("navigator.userActivation.hasBeenActive"), "true");
+    t.page.edit(&mut t.host, EditCommand::Delete, 1, None);
+    assert_eq!(t.js("d.querySelector('p').textContent"), "");
+    t.page.edit(&mut t.host, EditCommand::Undo, 2, None);
+    assert_eq!(t.js("d.querySelector('p').textContent"), "hola mundo");
+    let r = t.js("const b = d.getElementById('i').getBoundingClientRect(), o = f.getBoundingClientRect(); [o.x + f.clientLeft + 4 + b.x + 5, o.y + f.clientTop + 4 + b.y + 5].map(Math.floor).join()");
+    let (x, y) = r.split_once(',').expect("punto");
+    t.click_with(x.parse().expect("x"), y.parse().expect("y"), MouseButton::Right, Modifiers::default());
+    let menu = t.host.menus.last().expect("menu");
+    assert_eq!((menu.editable, menu.flags.paste, menu.flags.cut), (false, false, false));
+}

@@ -42,6 +42,9 @@ pub(crate) struct Blank {
     /// la pagina sobre su hueco, para que parpadear no la regrabe a ella.
     pub caret: Option<(Rect, Color)>,
     pub inner: bool,
+    /// Lo mismo para lo que se escribe, haya o no cursor (con texto seleccionado no lo hay): donde
+    /// pone el IME sus candidatos.
+    pub typing: Option<Rect>,
 }
 
 impl Blank {
@@ -133,6 +136,7 @@ impl View {
         self.flush(doc, now);
         self.update_timelines(doc, now);
         self.blank.caret = self.inner_caret(doc);
+        self.blank.typing = self.typing_at(doc);
         if !self.canvas.stale && self.canvas.frame.is_some() {
             return;
         }
@@ -156,18 +160,37 @@ impl View {
 impl View {
     /// El cursor de este documento, si es el que escribe, o el del marco de dentro con el foco.
     fn inner_caret(&self, doc: &Document) -> Option<(Rect, Color)> {
-        let focus = self.ui.focus;
-        if let Some((n, (c, ink))) = focus.and_then(|n| Some((n, self.frames.get(&n)?.1.blank.caret?))) {
-            let of_n = |i: &&PaintItem| matches!(i.kind, PaintKind::Replaced) && self.layout.paint_source(i).is_some_and(|s| s.0 == n);
-            let b = self.layout.paint().iter().find(of_n)?.rect;
-            return b.contains(b.x + c.x, b.y + c.y).then_some((Rect::new(b.x + c.x, b.y + c.y, c.w, c.h), ink));
+        let inside = self.ui.focus.and_then(|n| Some((n, self.frames.get(&n)?.1.blank.caret?)));
+        if let Some((n, (c, ink))) = inside {
+            let (hole, c) = self.on_frame(n, c)?;
+            return hole.contains(c.x, c.y).then_some((c, ink));
         }
-        let host = crate::editable::editing_host(doc, self.selection?.focus.node)?;
-        let writes = match focus {
+        self.writes(doc).then(|| controls::edit_caret(self, doc)).flatten().map(|(c, ink, _)| (c, ink))
+    }
+
+    /// Lo que se teclea entra en lo editable de este documento, donde esta la seleccion.
+    fn writes(&self, doc: &Document) -> bool {
+        let Some(host) = self.selection.and_then(|s| crate::editable::editing_host(doc, s.focus.node)) else { return false };
+        match self.ui.focus {
             Some(f) => self.shared.forms.borrow().kind(f).is_none() && crate::editable::editing_host(doc, f) == Some(host),
             None => doc.design_mode,
-        };
-        writes.then(|| controls::edit_caret(self, doc)).flatten().map(|(c, ink, _)| (c, ink))
+        }
+    }
+
+    /// Donde entra lo que se teclea, en este documento o en el del marco de dentro con el foco.
+    pub(crate) fn typing_at(&self, doc: &Document) -> Option<Rect> {
+        if let Some((n, child)) = self.ui.focus.and_then(|n| Some((n, &self.frames.get(&n)?.1))) {
+            return self.on_frame(n, child.blank.typing?).map(|x| x.1);
+        }
+        let s = self.selection.filter(|_| self.writes(doc))?;
+        sillar_editing::caret::caret_rect(doc, &self.layout, s.focus)
+    }
+
+    /// El hueco del marco `n` y `r`, de la vista de su documento, en las coordenadas de esta.
+    fn on_frame(&self, n: NodeId, r: Rect) -> Option<(Rect, Rect)> {
+        let of_n = |i: &&PaintItem| matches!(i.kind, PaintKind::Replaced) && self.layout.paint_source(i).is_some_and(|s| s.0 == n);
+        let b = self.layout.paint().iter().find(of_n)?.rect;
+        Some((b, Rect::new(b.x + r.x, b.y + r.y, r.w, r.h)))
     }
 
     /// El elemento con foco es un marco en blanco con cursor.

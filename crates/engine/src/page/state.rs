@@ -326,8 +326,12 @@ impl Doc {
             let caret = self.view.shared.forms.borrow().get(n)?.edit.caret;
             Some(f.caret(caret))
         });
-        let caret =
-            field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)));
+        let caret = if self.view.ui.focus.is_some_and(|n| self.view.frames.contains_key(&n)) {
+            // Con el teclado en un marco en blanco, lo dice la vista de su documento.
+            self.view.typing_at(self.dom.doc())
+        } else {
+            field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)))
+        };
         let s = self.view.env.px();
         let state = caret.map(|c| IRect::new((c.x * s) as i32, (c.y * s) as i32, 1, (c.h * s).ceil() as i32));
         if self.input.text_input != Some(state) {

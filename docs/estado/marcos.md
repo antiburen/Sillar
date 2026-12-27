@@ -97,9 +97,12 @@ carga va ya al proceso que le toque. Dos diferencias: `location = url` seguido d
 el nuevo (según la especificación, el anterior), y el origen `'src'` de `allow` no se recalcula al cambiar `sandbox` hasta que la
 página vuelva a pedir el marco (mientras, delega menos, nunca más).
 
-**Todavía no**: el foco, el teclado, los controles de formulario, la selección y la edición; `_self` en un marco en blanco
-dentro de otro; y el ajuste de `scroll-snap` tras un gesto de panel táctil. En estos documentos no actúa el autorrelleno ni
-se guarda el texto de sus formularios.
+El foco y el teclado llegan a estos documentos, también anidados: se selecciona, se edita lo que sea `contentEditable` o
+`designMode` (con cursor, método de entrada y menú contextual) y el tabulador entra, recorre lo de dentro y sale.
+
+**Todavía no**: los campos de formulario (no se escribe en ellos ni se elige en sus listas; el clic en casillas y botones sí
+actúa); `_self` en un marco en blanco dentro de otro; y el ajuste de `scroll-snap` tras un gesto de panel táctil. En estos documentos no actúa el
+autorrelleno ni se guarda el texto de sus formularios.
 
 `window.open` desde él sale por la página (su origen, su CSP, su `referrerPolicy` y su gesto). Con `sandbox` en el elemento
 necesita `allow-popups` y `allow-popups-to-escape-sandbox`, como un marco cargado, y además las ventanas emergentes de quien
@@ -211,8 +214,8 @@ Con `delegatesFocus`, enfocar el anfitrión (con `focus()` o al pulsar en él) e
 el que lleve `autofocus`, salvo que el foco ya esté dentro; `blur()` en él lo suelta. El anfitrión de la sombra donde está el
 foco es también `:focus`. Con más de 64 anfitriones anidados no se sigue bajando.
 
-Pendiente: los documentos en blanco que viven dentro del motor se saltan (el teclado dentro de ellos es tarea aparte). Los
-contenedores con desplazamiento no se visitan con el tabulador (Chrome sí).
+En un marco en blanco, el tabulador recorre lo de dentro y sigue por la página, y lo detiene un `keydown` cancelado en su
+documento. Los contenedores con desplazamiento no se visitan con el tabulador (Chrome sí).
 
 Al quitar del documento lo que tiene el foco, este vuelve al cuerpo sin `blur`, `focusout` ni `change` (HTML, «removing
 steps», paso 2): **Chrome sí los dispara**, y hay páginas que cuentan con ello. Lo que deja de poder tenerlo sin quitarse

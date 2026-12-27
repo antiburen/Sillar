@@ -73,6 +73,7 @@ pub struct Fake {
     /// Titulos y cambios de entrada en el orden en que llegan.
     pub entry_log: Vec<String>,
     pub text_input: Vec<bool>,
+    pub carets: Vec<IRect>,
     pub damage: Vec<Option<IRect>>,
     pub frames: u32,
     pub console: Vec<(ConsoleLevel, String)>,
@@ -287,8 +288,9 @@ impl Host for Fake {
         let hash = update.url.find('#').map_or("", |i| &update.url[i..]);
         self.entry_log.push(if update.replace { format!("={hash}") } else { format!("+{hash}") });
     }
-    fn text_input_state(&mut self, editable: bool, _caret: IRect) {
+    fn text_input_state(&mut self, editable: bool, caret: IRect) {
         self.text_input.push(editable);
+        self.carets.push(caret);
     }
     fn invalidate(&mut self, rect: Option<IRect>) {
         self.damage.push(rect);

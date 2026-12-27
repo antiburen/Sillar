@@ -5,6 +5,7 @@ use super::{MAX_COMPOSITION, truncate};
 use crate::forms::{self, Kind};
 use crate::hooks::DomEvent;
 use crate::page::Doc;
+use crate::view::View;
 use sillar_dom::NodeId;
 
 impl Doc {
@@ -71,10 +72,19 @@ impl Doc {
         if self.input.composing.is_some_and(|n| self.view.ui.focus != Some(n)) {
             self.end_composition();
         }
+        // Y la que se quedara en un marco en blanco que ya no tiene el teclado.
+        for step in self.frame_steps(composing_inside) {
+            if self.view.ui.focus != Some(step.element) {
+                self.in_frame(step, Doc::end_composition);
+            }
+        }
     }
 
     /// Acaba la composicion en curso dejando escrito lo que habia, como Chrome al cambiar el foco.
     pub(crate) fn end_composition(&mut self) {
+        for step in self.frame_steps(composing_inside) {
+            self.in_frame(step, Doc::end_composition);
+        }
         let Some(n) = self.input.composing.take() else { return };
         if self.kind(n).is_some_and(Kind::is_text) {
             let kept = self.view.shared.forms.borrow_mut().get_mut(n).map(|c| c.edit.keep_preedit()).unwrap_or_default();
@@ -83,4 +93,9 @@ impl Doc {
             self.user_compose(None, true);
         }
     }
+}
+
+/// Hay una composicion a medias en el documento de esta vista o en alguno de dentro.
+fn composing_inside(v: &View) -> bool {
+    v.frame_input.as_ref().is_some_and(|i| i.composing.is_some()) || v.frames.values().any(|f| composing_inside(&f.1))
 }
