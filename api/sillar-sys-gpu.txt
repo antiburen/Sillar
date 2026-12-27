@@ -1,8 +1,15 @@
 # Interfaz publica de sillar-sys-gpu (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+AdapterInfo.dedicated_video_memory: u64
+AdapterInfo.description: String
+AdapterInfo.device_id: u32
+AdapterInfo.driver_version: u64
+AdapterInfo.software: bool
+AdapterInfo.vendor_id: u32
 Buffer:: fn size(&self) -> u32
 Compositor:: fn draw(&self, dev: &Device, target: &Texture, clear: Option<[f32; 4]>, quads: &[Quad<'_>]) -> io::Result<()>
 Compositor:: fn draw_video(&self, dev: &Device, target: &super::gl::Rtv, width: u32, height: u32, tex: &VideoTexture, uv: [f32; 4], m: [[f32; 4]; 3], flip: bool) -> io::Result<()>
 Compositor:: fn new(dev: &Device) -> io::Result<Compositor>
+DemuxerGpu: fn video_decoder_gpu(&self, index: u32, device: &Device) -> io::Result<VideoDecoder>
 Device:: fn adapter(&self) -> io::Result<AdapterInfo>
 Device:: fn blend_state(&self, rts: &[BlendDesc]) -> io::Result<BlendState>
 Device:: fn buffer(&self, size: u32, kind: BufferKind) -> io::Result<Buffer>
@@ -39,7 +46,7 @@ Device:: fn removed_reason(&self) -> Option<io::Error>
 Device:: fn resolve(&self, dst: &Texture, src: &Texture) -> io::Result<()>
 Device:: fn rtv(&self, t: &Texture, level: u32, layer: u32) -> io::Result<Rtv>
 Device:: fn sampler(&self, d: &SamplerDesc) -> io::Result<Sampler>
-Device:: fn share(d: &super::Device) -> io::Result<Device>
+Device:: fn share(d: &crate::Device) -> io::Result<Device>
 Device:: fn srv(&self, t: &Texture) -> io::Result<Srv>
 Device:: fn stream_output(&self, vs: &VertexShader, entries: &[SoEntry], strides: &[u32], rasterize: bool) -> io::Result<StreamOutShader>
 Device:: fn supports_hw_codec(&self, codec: HwCodec) -> bool
@@ -49,10 +56,19 @@ Device:: fn upload_rect_shared(&self, tex: &Texture, shm: &sillar_sys::ipc::Shar
 Device:: fn vertex_shader(&self, code: &[u8]) -> io::Result<VertexShader>
 Device:: fn write_buffer(&self, b: &Buffer, offset: u32, data: &[u8]) -> io::Result<()>
 Device:: fn write_texture(&self, t: &Texture, level: u32, layer: u32, rect: [u32; 4], data: &[u8], pitch: u32) -> io::Result<()>
+Driver::Hardware
+Driver::Warp
 Format:: fn bytes(self) -> u32
 Format:: fn is_depth(self) -> bool
 Format:: fn is_integer(self) -> bool
 Format:: fn renderable(self) -> bool
+GlAlpha::Opaque
+GlAlpha::Premultiplied
+GlAlpha::Straight
+HwCodec::HevcMain
+HwCodec::HevcMain10
+HwCodec::Vp9Profile0
+HwCodec::Vp9Profile2
 HwDecoder:: fn copy_to(&self, dev: &Device, slot: u32, dst: &VideoTexture) -> io::Result<()>
 HwDecoder:: fn decode(&self, slot: u32, buffers: &[(u32, &[u8])]) -> io::Result<()>
 HwDecoder:: fn new(dev: &Device, codec: HwCodec, width: u32, height: u32, surfaces: u32) -> io::Result<HwDecoder>
@@ -64,8 +80,20 @@ Presenter:: fn present(&self, vsync: bool) -> io::Result<()>
 Presenter:: fn presented(&self) -> io::Result<Texture>
 Presenter:: fn size(&self) -> (u32, u32)
 Program:: fn blit(device: &Device) -> io::Result<Program>
+Quad.blend: bool
+Quad.clip: Option<[i32; 4]>
+Quad.dst: [f32; 4]
+Quad.source: Source<'a>
+Quad.uv: [f32; 4]
+ShaderStage::Pixel
+ShaderStage::Vertex
+Source::Color([f32; 4])
+Source::Gl(&'a gl::Texture, GlAlpha)
+Source::Nv12(&'a VideoTexture, [[f32; 4]; 3])
+Source::Rgba(&'a Texture)
 SurfaceProducer:: fn back_buffer(&self) -> io::Result<Texture>
 SurfaceProducer:: fn handle(&self) -> BorrowedHandle<'_>
+SurfaceProducer:: fn handle_value(&self) -> u64
 SurfaceProducer:: fn new(device: &Device, width: u32, height: u32) -> io::Result<SurfaceProducer>
 SurfaceProducer:: fn present(&self, vsync: bool) -> io::Result<()>
 SurfaceProducer:: fn presented(&self) -> io::Result<Texture>
@@ -77,53 +105,33 @@ Texture:: fn width(&self) -> u32
 TextureDesc:: fn level_size(&self, level: u32) -> (u32, u32, u32)
 TextureDesc:: fn plain(width: u32, height: u32, format: Format) -> TextureDesc
 VertexFormat:: fn supported(self) -> bool
+VideoDecoderGpu: fn h264_gpu(width: u32, height: u32, sequence_header: &[u8], device: &Device, low_latency: bool) -> io::Result<Self>
+VideoFrameGpu: fn copy_to_gpu(&self, device: &Device, dst: &VideoTexture) -> io::Result<()>
+VideoFrameGpu: fn read_back_gpu(&self, device: &Device) -> io::Result<(Vec<u8>, u32, u32)>
 VideoTexture:: fn height(&self) -> u32
 VideoTexture:: fn ten_bit(&self) -> bool
 VideoTexture:: fn width(&self) -> u32
-compose: GlAlpha::Opaque
-compose: GlAlpha::Premultiplied
-compose: GlAlpha::Straight
-compose: Quad.blend: bool
-compose: Quad.clip: Option<[i32; 4]>
-compose: Quad.dst: [f32; 4]
-compose: Quad.source: Source<'a>
-compose: Quad.uv: [f32; 4]
-compose: Source::Color([f32; 4])
-compose: Source::Gl(&'a super::gl::Texture, GlAlpha)
-compose: Source::Nv12(&'a VideoTexture, [[f32; 4]; 3])
-compose: Source::Rgba(&'a Texture)
-compose: enum GlAlpha
-compose: enum Source<'a>
 compose: fn gl_layer_usable(dev: &Device, t: &super::gl::Texture) -> bool
-compose: fn yuv_matrix(matrix: u8, full_range: bool) -> [[f32; 4]; 3]
 compose: struct Compositor
-compose: struct Quad<'a>
 compose: struct VideoTexture
+const BLIT_HLSL: &str
 const MAX_SHADER_SOURCE: usize
+const MAX_SURFACES: u32
 const MAX_TEXTURE_SIDE: u32
-d3d: AdapterInfo.dedicated_video_memory: u64
-d3d: AdapterInfo.description: String
-d3d: AdapterInfo.device_id: u32
-d3d: AdapterInfo.driver_version: u64
-d3d: AdapterInfo.software: bool
-d3d: AdapterInfo.vendor_id: u32
-d3d: Driver::Hardware
-d3d: Driver::Warp
-d3d: ShaderStage::Pixel
-d3d: ShaderStage::Vertex
 d3d: SharedTexture.handle: OwnedHandle
 d3d: SharedTexture.texture: Texture
-d3d: const BLIT_HLSL: &str
-d3d: enum Driver
-d3d: enum ShaderStage
 d3d: fn compile(source: &str, entry: &str, stage: ShaderStage) -> Result<Vec<u8>, String>
 d3d: fn receive_shared_handle(process: BorrowedHandle<'_>, value: u64) -> io::Result<OwnedHandle>
-d3d: struct AdapterInfo
 d3d: struct Device
 d3d: struct Program
 d3d: struct SharedTexture
 d3d: struct Texture
-fn library_steps() -> Vec<(&'static str, String)>
+enum Driver
+enum GlAlpha
+enum HwCodec
+enum ShaderStage
+enum Source<'a>
+fn yuv_matrix(matrix: u8, full_range: bool) -> [[f32; 4]; 3]
 gl: Address::Clamp
 gl: Address::Mirror
 gl: Address::Wrap
@@ -326,32 +334,37 @@ gl: enum Stage
 gl: enum StencilOp
 gl: enum Topology
 gl: enum VertexFormat
-gl: fn compile(source: &str, entry: &str, stage: Stage) -> Result<Vec<u8>, String>
 gl: struct BlendDesc
-gl: struct BlendState(ComPtr)
-gl: struct Buffer
 gl: struct DepthDesc
-gl: struct DepthState(ComPtr)
-gl: struct Device
 gl: struct Draw<'a>
-gl: struct Dsv(ComPtr)
 gl: struct IndexBinding<'a>
 gl: struct InputElement
-gl: struct InputLayout(ComPtr)
-gl: struct PixelShader(ComPtr)
 gl: struct RasterDesc
-gl: struct RasterState(ComPtr)
-gl: struct Rtv(pub(crate) ComPtr)
-gl: struct Sampler(ComPtr)
 gl: struct SamplerDesc
 gl: struct SoEntry
-gl: struct Srv(ComPtr)
 gl: struct StencilFace
-gl: struct StreamOutShader(ComPtr)
-gl: struct Texture
 gl: struct TextureDesc
-gl: struct VertexShader
-gl: use super::Driver
+gl: use crate::Driver
+gl: use os::{ BlendState, Buffer, DepthState, Device, Dsv, InputLayout, PixelShader, RasterState, Rtv, Sampler, Srv, StreamOutShader, Texture, VertexShader, compile }
+gl::windows: fn compile(source: &str, entry: &str, stage: Stage) -> Result<Vec<u8>, String>
+gl::windows: struct BlendState(ComPtr)
+gl::windows: struct Buffer
+gl::windows: struct DepthState(ComPtr)
+gl::windows: struct Device
+gl::windows: struct Dsv(ComPtr)
+gl::windows: struct InputLayout(ComPtr)
+gl::windows: struct PixelShader(ComPtr)
+gl::windows: struct RasterState(ComPtr)
+gl::windows: struct Rtv(pub(crate) ComPtr)
+gl::windows: struct Sampler(ComPtr)
+gl::windows: struct Srv(ComPtr)
+gl::windows: struct StreamOutShader(ComPtr)
+gl::windows: struct Texture
+gl::windows: struct VertexShader
+hw_buffer: const BITSTREAM: u32
+hw_buffer: const INVERSE_QUANTIZATION_MATRIX: u32
+hw_buffer: const PICTURE_PARAMETERS: u32
+hw_buffer: const SLICE_CONTROL: u32
 impl Buffer
 impl Compositor
 impl Device
@@ -367,31 +380,23 @@ impl TextureDesc
 impl VertexFormat
 impl VideoTexture
 mod gl
+mod hw_buffer
 present: fn composition_device(device: &Device) -> io::Result<()>
 present: struct Presenter
 present: struct SurfaceProducer
 present: struct SurfaceView
 refuse: fn refuse_library_load(importer: &str, library: &str) -> io::Result<()>
-use compose::{Compositor, GlAlpha, Quad, Source, VideoTexture, gl_layer_usable, yuv_matrix}
-use d3d::{AdapterInfo, BLIT_HLSL, Device, Driver, Program, ShaderStage, SharedTexture, Texture, compile, receive_shared_handle}
-use present::{Presenter, SurfaceProducer, SurfaceView, composition_device}
-use refuse::refuse_library_load
-use vdec::{HwCodec, HwDecoder, buffer as hw_buffer}
-use video::{DemuxerGpu, VideoDecoderGpu, VideoFrameGpu}
-vdec: HwCodec::HevcMain
-vdec: HwCodec::HevcMain10
-vdec: HwCodec::Vp9Profile0
-vdec: HwCodec::Vp9Profile2
-vdec: enum HwCodec
+struct AdapterInfo
+struct Quad<'a>
+trait DemuxerGpu
+trait VideoDecoderGpu: Sized
+trait VideoFrameGpu
+use windows::*
 vdec: struct HwDecoder
-vdec::buffer: const BITSTREAM: u32
-vdec::buffer: const INVERSE_QUANTIZATION_MATRIX: u32
-vdec::buffer: const PICTURE_PARAMETERS: u32
-vdec::buffer: const SLICE_CONTROL: u32
-video: DemuxerGpu: fn video_decoder_gpu(&self, index: u32, device: &Device) -> io::Result<VideoDecoder>
-video: VideoDecoderGpu: fn h264_gpu(width: u32, height: u32, sequence_header: &[u8], device: &Device, low_latency: bool) -> io::Result<Self>
-video: VideoFrameGpu: fn copy_to_gpu(&self, device: &Device, dst: &VideoTexture) -> io::Result<()>
-video: VideoFrameGpu: fn read_back_gpu(&self, device: &Device) -> io::Result<(Vec<u8>, u32, u32)>
-video: trait DemuxerGpu
-video: trait VideoDecoderGpu: Sized
-video: trait VideoFrameGpu
+windows: fn library_steps() -> Vec<(&'static str, String)>
+windows: fn surface_view(window: &sillar_sys::window::Window, owner: &impl AsHandle, value: u64) -> std::io::Result<SurfaceView>
+windows: use crate::compose::{Compositor, VideoTexture, gl_layer_usable}
+windows: use crate::d3d::{Device, Program, SharedTexture, Texture, compile, receive_shared_handle}
+windows: use crate::present::{Presenter, SurfaceProducer, SurfaceView, composition_device}
+windows: use crate::refuse::refuse_library_load
+windows: use crate::vdec::HwDecoder

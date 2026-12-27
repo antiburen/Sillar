@@ -7,7 +7,6 @@ AesGcmKey:: fn encrypt(&self, iv: &[u8], aad: &[u8], data: &[u8]) -> Result<(Vec
 AesGcmKey:: fn new(key: &[u8]) -> Result<AesGcmKey, CryptoError>
 AsyncChannel:: fn close(&self)
 AsyncChannel:: fn is_alive(&self) -> bool
-AsyncChannel:: fn peer(&self) -> Peer<'_>
 AsyncChannel:: fn queued_bytes(&self) -> usize
 AsyncChannel:: fn send(&self, msg: Vec<u8>) -> Result<(), IpcError>
 AsyncChannel:: fn send_below(&self, msg: Vec<u8>, ceiling: usize) -> Result<(), IpcError>
@@ -36,13 +35,10 @@ AudioOutput:: fn start(&self) -> io::Result<()>
 AudioOutput:: fn stop(&self) -> io::Result<()>
 AudioOutput:: fn write(&self, samples: &[f32]) -> io::Result<usize>
 Channel:: fn close(&self)
-Channel:: fn for_child(limits: Limits) -> io::Result<(Channel, OwnedFd)>
-Channel:: fn from_inherited(socket: OwnedFd, limits: Limits) -> io::Result<Channel>
 Channel:: fn is_broken(&self) -> bool
 Channel:: fn limits(&self) -> Limits
 Channel:: fn pair() -> io::Result<(Channel, Channel)>
 Channel:: fn pair_with(limits: Limits) -> io::Result<(Channel, Channel)>
-Channel:: fn peer(&self) -> Peer<'_>
 Channel:: fn recv(&self) -> Result<Vec<u8>, IpcError>
 Channel:: fn send(&self, msg: &[u8]) -> Result<(), IpcError>
 Channel:: fn spawn<F>(self, mut on_message: F) -> io::Result<AsyncChannel> where F: FnMut(Result<Vec<u8>, IpcError>) + Send + 'static,
@@ -84,7 +80,6 @@ EventLoopProxy:: fn wake(&self) -> io::Result<()>
 FrozenMemory:: fn from_broker(value: SharedHandle, len: usize) -> io::Result<FrozenMemory>
 FrozenMemory:: fn is_empty(&self) -> bool
 FrozenMemory:: fn len(&self) -> usize
-FrozenMemory:: fn open_file(path: &Path) -> io::Result<FrozenMemory>
 FrozenMemory:: fn open_file(path: &std::path::Path) -> io::Result<FrozenMemory>
 FrozenMemory:: fn share_with(&self, peer: Peer<'_>) -> io::Result<SharedHandle>
 HashAlg:: const fn output_len(self) -> usize
@@ -166,7 +161,6 @@ SharedMemory:: fn atomic_u64(&self, offset: usize) -> io::Result<&AtomicU64>
 SharedMemory:: fn base_ptr(&self) -> *const u8
 SharedMemory:: fn check_range(&self, offset: usize, n: usize) -> io::Result<()>
 SharedMemory:: fn create(len: usize) -> io::Result<SharedMemory>
-SharedMemory:: fn from_file(file: &File) -> io::Result<SharedMemory>
 SharedMemory:: fn from_file(file: &std::fs::File) -> io::Result<SharedMemory>
 SharedMemory:: fn is_empty(&self) -> bool
 SharedMemory:: fn len(&self) -> usize
@@ -332,7 +326,9 @@ crypto::keys: struct AesGcmKey(Key)
 crypto::keys: use crate::memory::wipe
 crypto::keys: use super::{Curve, EcPrivate, RsaPrivate, RsaPublic, RsaSignPad}
 crypto::windows: fn hash(alg: HashAlg, data: &[u8]) -> Result<Vec<u8>, CryptoError>
+crypto::windows: fn protect(plain: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
 crypto::windows: fn sha256(data: &[u8]) -> Result<[u8; 32], CryptoError>
+crypto::windows: fn unprotect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
 crypto::windows: struct Hasher
 impl AesEcb
 impl AesGcmKey
@@ -461,99 +457,98 @@ ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
 links: fn open(path: &Path) -> io::Result<File>
 links: fn pin(path: &Path) -> io::Result<Pinned>
+links: fn symlink_dir(target: &Path, link: &Path) -> io::Result<()>
 links: struct Pinned
-media: use com::{error_code, start_media_foundation, startup_steps}
-media: use mf::{ AudioChunk, AudioDecoder, Codec, ColorMatrix, Container, Demuxed, Demuxer, MAX_AUDIO_CHANNELS, MAX_VIDEO_PIXELS, MAX_VIDEO_SIDE, Packet, PixelLayout, StreamInfo, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFormat, VideoFrame }
-media: use stream::ByteSource
-media: use writer::MediaWriter
+media: AudioChunk.frames: usize
+media: AudioChunk.time: i64
+media: ByteSource: fn is_empty(&self) -> bool
+media: ByteSource: fn len(&self) -> Option<u64>
+media: ByteSource: fn read_at(&self, pos: u64, buf: &mut [u8]) -> io::Result<usize>
+media: ByteSource: fn read_ready(&self, pos: u64, buf: &mut [u8]) -> Option<usize>
+media: ByteSource: fn seekable(&self) -> bool
+media: Codec::Aac
+media: Codec::Av1
+media: Codec::Flac
+media: Codec::H264
+media: Codec::Hevc
+media: Codec::Mp3
+media: Codec::Opus
+media: Codec::Pcm
+media: Codec::PcmFloat
+media: Codec::Unknown
+media: Codec::Vorbis
+media: Codec::Vp8
+media: Codec::Vp9
+media: ColorMatrix::Bt2020
+media: ColorMatrix::Bt601
+media: ColorMatrix::Bt709
+media: Container::Adts
+media: Container::Flac
+media: Container::Mp3
+media: Container::Mp4
+media: Container::Wav
+media: Container::WebM
+media: Demuxed::FormatChanged(u32)
+media: Demuxed::Gap
+media: Demuxed::Packet(Packet)
+media: Demuxed::StreamEnd(u32)
+media: PixelLayout::I420
+media: PixelLayout::Nv12
+media: PixelLayout::Yv12
+media: StreamInfo.channels: u32
+media: StreamInfo.codec: Codec
+media: StreamInfo.height: u32
+media: StreamInfo.index: u32
+media: StreamInfo.kind: StreamKind
+media: StreamInfo.sample_rate: u32
+media: StreamInfo.width: u32
+media: StreamKind::Audio
+media: StreamKind::Other
+media: StreamKind::Video
+media: VideoFormat.coded_height: u32
+media: VideoFormat.coded_width: u32
+media: VideoFormat.crop_x: u32
+media: VideoFormat.crop_y: u32
+media: VideoFormat.full_range: bool
+media: VideoFormat.height: u32
+media: VideoFormat.layout: PixelLayout
+media: VideoFormat.matrix: ColorMatrix
+media: VideoFormat.stride: u32
+media: VideoFormat.width: u32
+media: const MAX_AUDIO_CHANNELS: u32
+media: const MAX_VIDEO_PIXELS: u64
+media: const MAX_VIDEO_SIDE: u32
+media: const TICKS_PER_SECOND: i64
+media: enum Codec
+media: enum ColorMatrix
+media: enum Container
+media: enum Demuxed
+media: enum PixelLayout
+media: enum StreamKind
+media: struct AudioChunk
+media: struct StreamInfo
+media: struct VideoFormat
+media: trait ByteSource: Send + Sync + 'static
+media: use os::{AudioDecoder, Demuxer, MediaWriter, Packet, VideoDecoder, VideoFrame, audio, start_media_foundation}
+media: use windows::{error_code, startup_steps}
 media::audio: fn device_lost(e: &io::Error) -> bool
 media::audio: struct AudioOutput
-media::com: fn error_code(e: &io::Error) -> u32
-media::com: fn start_media_foundation() -> io::Result<()>
-media::com: fn startup_steps() -> Vec<(&'static str, String)>
-media::mf: AudioChunk.frames: usize
-media::mf: AudioChunk.time: i64
-media::mf: Codec::Aac
-media::mf: Codec::Av1
-media::mf: Codec::Flac
-media::mf: Codec::H264
-media::mf: Codec::Hevc
-media::mf: Codec::Mp3
-media::mf: Codec::Opus
-media::mf: Codec::Pcm
-media::mf: Codec::PcmFloat
-media::mf: Codec::Unknown
-media::mf: Codec::Vorbis
-media::mf: Codec::Vp8
-media::mf: Codec::Vp9
-media::mf: ColorMatrix::Bt2020
-media::mf: ColorMatrix::Bt601
-media::mf: ColorMatrix::Bt709
-media::mf: Container::Adts
-media::mf: Container::Flac
-media::mf: Container::Mp3
-media::mf: Container::Mp4
-media::mf: Container::Wav
-media::mf: Container::WebM
-media::mf: Demuxed::FormatChanged(u32)
-media::mf: Demuxed::Gap
-media::mf: Demuxed::Packet(Packet)
-media::mf: Demuxed::StreamEnd(u32)
-media::mf: Packet.discard: i64
-media::mf: Packet.keyframe: bool
-media::mf: Packet.stream: u32
-media::mf: Packet.time: i64
-media::mf: PixelLayout::I420
-media::mf: PixelLayout::Nv12
-media::mf: PixelLayout::Yv12
-media::mf: StreamInfo.channels: u32
-media::mf: StreamInfo.codec: Codec
-media::mf: StreamInfo.height: u32
-media::mf: StreamInfo.index: u32
-media::mf: StreamInfo.kind: StreamKind
-media::mf: StreamInfo.sample_rate: u32
-media::mf: StreamInfo.width: u32
-media::mf: StreamKind::Audio
-media::mf: StreamKind::Other
-media::mf: StreamKind::Video
-media::mf: VideoFormat.coded_height: u32
-media::mf: VideoFormat.coded_width: u32
-media::mf: VideoFormat.crop_x: u32
-media::mf: VideoFormat.crop_y: u32
-media::mf: VideoFormat.full_range: bool
-media::mf: VideoFormat.height: u32
-media::mf: VideoFormat.layout: PixelLayout
-media::mf: VideoFormat.matrix: ColorMatrix
-media::mf: VideoFormat.stride: u32
-media::mf: VideoFormat.width: u32
-media::mf: VideoFrame.duration: i64
-media::mf: VideoFrame.format: VideoFormat
-media::mf: VideoFrame.time: i64
-media::mf: const MAX_AUDIO_CHANNELS: u32
-media::mf: const MAX_VIDEO_PIXELS: u64
-media::mf: const MAX_VIDEO_SIDE: u32
-media::mf: const TICKS_PER_SECOND: i64
-media::mf: enum Codec
-media::mf: enum ColorMatrix
-media::mf: enum Container
-media::mf: enum Demuxed
-media::mf: enum PixelLayout
-media::mf: enum StreamKind
-media::mf: struct AudioChunk
-media::mf: struct AudioDecoder
-media::mf: struct Demuxer
-media::mf: struct Packet
-media::mf: struct StreamInfo
-media::mf: struct VideoDecoder
-media::mf: struct VideoFormat
-media::mf: struct VideoFrame
-media::stream: ByteSource: fn is_empty(&self) -> bool
-media::stream: ByteSource: fn len(&self) -> Option<u64>
-media::stream: ByteSource: fn read_at(&self, pos: u64, buf: &mut [u8]) -> io::Result<usize>
-media::stream: ByteSource: fn read_ready(&self, pos: u64, buf: &mut [u8]) -> Option<usize>
-media::stream: ByteSource: fn seekable(&self) -> bool
-media::stream: trait ByteSource: Send + Sync + 'static
-media::writer: struct MediaWriter
+media::windows::com: fn error_code(e: &io::Error) -> u32
+media::windows::com: fn start_media_foundation() -> io::Result<()>
+media::windows::com: fn startup_steps() -> Vec<(&'static str, String)>
+media::windows::mf: Packet.discard: i64
+media::windows::mf: Packet.keyframe: bool
+media::windows::mf: Packet.stream: u32
+media::windows::mf: Packet.time: i64
+media::windows::mf: VideoFrame.duration: i64
+media::windows::mf: VideoFrame.format: VideoFormat
+media::windows::mf: VideoFrame.time: i64
+media::windows::mf: struct AudioDecoder
+media::windows::mf: struct Demuxer
+media::windows::mf: struct Packet
+media::windows::mf: struct VideoDecoder
+media::windows::mf: struct VideoFrame
+media::windows::writer: struct MediaWriter
 memory: const MAX_REGION: usize
 memory: const MAX_RESERVED: usize
 memory: fn wipe(buf: &mut [u8])
@@ -576,6 +571,7 @@ mod replace
 mod sandbox
 mod scratch
 mod system
+mod system::testing
 mod time
 mod tls
 mod wait
@@ -583,6 +579,7 @@ mod window
 mod window::auth
 mod window::clipboard
 mod window::dialog
+mod window::vk
 net: const KEEPALIVE_ERRORS: [i32; 2]
 net: fn abort(stream: &TcpStream)
 net: fn is_keepalive_failure(error: &io::Error) -> bool
@@ -591,7 +588,8 @@ net: fn set_keepalive(stream: &TcpStream, idle: Duration, interval: Duration) ->
 power: Keep::Display = 0
 power: Keep::System = 1
 power: enum Keep
-power: struct PowerRequest
+power: use os::PowerRequest
+power::windows: struct PowerRequest
 process: MemoryUsage.peak_working_set: u64
 process: MemoryUsage.private_bytes: u64
 process: MemoryUsage.working_set: u64
@@ -622,6 +620,7 @@ process: struct ThreadBoost(os::ThreadBoost)
 process: use os::BorrowedProcess
 process: use windows::priority_class
 process::windows: fn priority_class(process: BorrowedHandle<'_>) -> io::Result<u32>
+process::windows: type BorrowedProcess<'a> = BorrowedHandle<'a>
 random: fn bytes(buf: &mut [u8]) -> io::Result<()>
 random: fn u64() -> io::Result<u64>
 replace: Bad::Damaged
@@ -658,11 +657,29 @@ sandbox: SandboxConfig.less_privileged: bool
 sandbox: SandboxConfig.limits: Limits
 sandbox: SandboxConfig.memory_limit: usize
 sandbox: SandboxConfig.relax: Relax
+sandbox: SandboxStatus.app_container: bool
+sandbox: SandboxStatus.cfg: bool
+sandbox: SandboxStatus.child_processes_blocked: bool
+sandbox: SandboxStatus.dynamic_code_prohibited: bool
+sandbox: SandboxStatus.extension_points_disabled: bool
+sandbox: SandboxStatus.font_loading_disabled: bool
+sandbox: SandboxStatus.force_relocate_images: bool
+sandbox: SandboxStatus.high_entropy_aslr: bool
+sandbox: SandboxStatus.in_job: bool
+sandbox: SandboxStatus.integrity_rid: u32
+sandbox: SandboxStatus.less_privileged: bool
+sandbox: SandboxStatus.microsoft_signed_only: bool
+sandbox: SandboxStatus.no_low_label_images: bool
+sandbox: SandboxStatus.no_remote_images: bool
+sandbox: SandboxStatus.prefer_system32: bool
+sandbox: SandboxStatus.quiet_errors: bool
+sandbox: SandboxStatus.restricted_token: bool
+sandbox: SandboxStatus.strict_handle_checks: bool
+sandbox: SandboxStatus.win32k_disabled: bool
 sandbox: const LEGACY_PROFILES: [&str; 5]
 sandbox: const LPAC_APP_EXPERIENCE: &str
 sandbox: const QUIET_ERROR_MODE: u32
 sandbox: enum MediaProfile
-sandbox: enum SandboxStatus
 sandbox: fn app_container_object_path() -> io::Result<String>
 sandbox: fn as_low_integrity<R>(f: impl FnOnce() -> R) -> io::Result<R>
 sandbox: fn can_read_registry(user_hive: bool) -> bool
@@ -687,9 +704,12 @@ sandbox: fn verify_current_media(profile: MediaProfile) -> io::Result<SandboxSta
 sandbox: struct NamedProbe
 sandbox: struct Relax
 sandbox: struct SandboxConfig
+sandbox: struct SandboxStatus
 sandbox: struct SandboxedProcess
 scratch: fn sweep(dir: &Path)
 scratch: struct Scratch(File)
+scratch: use os::NAMES_WHILE_OPEN
+scratch::windows: const NAMES_WHILE_OPEN: usize
 system: ExternalUrlError::ControlCharacter
 system: ExternalUrlError::Empty
 system: ExternalUrlError::ForbiddenScheme
@@ -712,6 +732,7 @@ system: fn prefers_dark_theme() -> bool
 system: fn private(options: &mut OpenOptions) -> &mut OpenOptions
 system: fn replace_file(from: &Path, to: &Path) -> io::Result<()>
 system: fn set_sparse(file: &File) -> io::Result<()>
+system: fn someone_has_open(file: &Path) -> io::Result<bool>
 system: fn system_directory() -> io::Result<PathBuf>
 system: fn user_folders() -> Vec<PathBuf>
 system: fn validate_external_url(url: &str) -> Result<String, ExternalUrlError>
@@ -720,8 +741,11 @@ system: fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()>
 system: struct LowMemoryMonitor(os::LowMemoryMonitor)
 system: struct MemoryStatus
 system: struct SingleInstance
+system: use os::session_disconnected
 system: use os::testing
-system: use windows::session_disconnected
+system::testing: fn deny_reading(path: &Path) -> io::Result<Unreadable>
+system::testing: fn is_sparse(path: &Path) -> io::Result<bool>
+system::testing: struct Unreadable(#[allow(dead_code, reason = "")] File)
 system::windows: fn session_disconnected() -> bool
 time: CivilTime.day: u8
 time: CivilTime.hour: u8
@@ -778,6 +802,7 @@ tls: struct CertificateInfo
 tls: struct ConnectionInfo
 tls: struct TlsStream<S>(os::TlsStream<S>)
 tls: use windows::set_test_root
+tls::windows::test_root: fn set_test_root(der: &[u8])
 unsafe impl GlobalAlloc for Counting
 unsafe impl GlobalAlloc for ThreadCounting
 unsafe impl Send for AesGcmKey
@@ -790,40 +815,20 @@ wait: const SOON: Duration
 wait: fn channel<T>() -> (Sender<T>, Receiver<T>)
 wait: struct Receiver<T>
 wait: struct Sender<T>
-window: const MAX_LOOP_MESSAGE: usize
-window: fn end_loop_owner(name: &str, exe: &Path) -> io::Result<()>
-window: fn prefers_reduced_motion() -> bool
-window: fn running_from(exe: &Path) -> bool
-window: fn send_to_loop(name: &str, data: &[u8], wait: Duration) -> io::Result<()>
-window: fn silent_browser_running(exes: &[&str]) -> bool
-window: fn visible_window_titles(patterns: &[&str]) -> io::Result<Vec<String>>
-window: fn wait_for_vblank() -> io::Result<()>
-window: fn wheel_scroll_lines() -> u32
-window: struct EventLoop
-window: struct EventLoopProxy
-window: struct Window
-window: use media_panel::{PanelButton, PanelState}
+window: use data::{PanelButton, PanelState}
 window: use types::*
+window: use windows::*
 window::auth: PromptConfig.auth_package: u32
 window::auth: PromptConfig.caption: Vec<u16>
 window::auth: PromptConfig.flags: u32
 window::auth: PromptConfig.message: Vec<u16>
 window::auth: PromptConfig.save_checkbox: bool
-window::auth: Reauth::Cancelled
-window::auth: Reauth::Failed
-window::auth: Reauth::Verified
-window::auth: ReauthPrompt.caption: String
-window::auth: ReauthPrompt.message: String
 window::auth: const CREDUIWIN_ENUMERATE_CURRENT_USER: u32
 window::auth: const MAX_CAPTION: usize
 window::auth: const MAX_MESSAGE: usize
-window::auth: enum Reauth
 window::auth: fn available() -> bool
 window::auth: struct PromptConfig
-window::auth: struct ReauthPrompt
-window::clipboard: Contents.html: Option<String>
-window::clipboard: Contents.image: Option<Image>
-window::clipboard: Contents.text: Option<String>
+window::auth: use crate::window::data::{Reauth, ReauthPrompt}
 window::clipboard: const MAX_CLIPBOARD_BYTES: usize
 window::clipboard: const MAX_IMAGE_SIDE: u32
 window::clipboard: fn build_cf_html(fragment: &str) -> Vec<u8>
@@ -841,15 +846,45 @@ window::clipboard: fn set_html(fragment: &str, alt_text: Option<&str>) -> io::Re
 window::clipboard: fn set_image(img: &Image) -> io::Result<()>
 window::clipboard: fn set_secret_text(text: &str) -> io::Result<u32>
 window::clipboard: fn set_text(text: &str) -> io::Result<()>
-window::clipboard: struct Contents
-window::dialog: Buttons::Info
-window::dialog: Buttons::Ok
-window::dialog: Buttons::Question
-window::dialog: Buttons::RetryCancel
-window::dialog: Buttons::YesNo
-window::dialog: FileFilter.name: String
-window::dialog: FileFilter.patterns: String
-window::dialog: enum Buttons
+window::clipboard: use crate::window::data::Contents
+window::data: Buttons::Info
+window::data: Buttons::Ok
+window::data: Buttons::Question
+window::data: Buttons::RetryCancel
+window::data: Buttons::YesNo
+window::data: Contents.html: Option<String>
+window::data: Contents.image: Option<Image>
+window::data: Contents.text: Option<String>
+window::data: FileFilter.name: String
+window::data: FileFilter.patterns: String
+window::data: PanelButton::Next
+window::data: PanelButton::Pause
+window::data: PanelButton::Play
+window::data: PanelButton::Previous
+window::data: PanelButton::SeekTo(u64)
+window::data: PanelButton::Stop
+window::data: PanelState.album: String
+window::data: PanelState.artist: String
+window::data: PanelState.duration_ms: u64
+window::data: PanelState.next: bool
+window::data: PanelState.playing: bool
+window::data: PanelState.position_ms: u64
+window::data: PanelState.previous: bool
+window::data: PanelState.rate_milli: u32
+window::data: PanelState.seek: bool
+window::data: PanelState.title: String
+window::data: Reauth::Cancelled
+window::data: Reauth::Failed
+window::data: Reauth::Verified
+window::data: ReauthPrompt.caption: String
+window::data: ReauthPrompt.message: String
+window::data: enum Buttons
+window::data: enum PanelButton
+window::data: enum Reauth
+window::data: struct Contents
+window::data: struct FileFilter
+window::data: struct PanelState
+window::data: struct ReauthPrompt
 window::dialog: fn choose(owner: DialogOwner, title: &str, filters: &[FileFilter], multiple: bool, folder: bool, remember: bool) -> io::Result<Vec<PathBuf>>
 window::dialog: fn choose_save(owner: DialogOwner, title: &str, filters: &[FileFilter], suggested_name: &str, remember: bool) -> io::Result<Vec<PathBuf>>
 window::dialog: fn message(title: &str, text: &str, buttons: Buttons) -> bool
@@ -858,25 +893,7 @@ window::dialog: fn pick_folder(owner: Option<&Window>, title: &str, initial: Opt
 window::dialog: fn save_file(owner: Option<&Window>, title: &str, filters: &[FileFilter], suggested_name: &str) -> io::Result<Option<PathBuf>>
 window::dialog: fn save_file_in(owner: Option<&Window>, title: &str, filters: &[FileFilter], suggested_name: &str, folder: Option<&Path>) -> io::Result<Option<PathBuf>>
 window::dialog: struct DialogOwner(usize)
-window::dialog: struct FileFilter
-window::media_panel: PanelButton::Next
-window::media_panel: PanelButton::Pause
-window::media_panel: PanelButton::Play
-window::media_panel: PanelButton::Previous
-window::media_panel: PanelButton::SeekTo(u64)
-window::media_panel: PanelButton::Stop
-window::media_panel: PanelState.album: String
-window::media_panel: PanelState.artist: String
-window::media_panel: PanelState.duration_ms: u64
-window::media_panel: PanelState.next: bool
-window::media_panel: PanelState.playing: bool
-window::media_panel: PanelState.position_ms: u64
-window::media_panel: PanelState.previous: bool
-window::media_panel: PanelState.rate_milli: u32
-window::media_panel: PanelState.seek: bool
-window::media_panel: PanelState.title: String
-window::media_panel: enum PanelButton
-window::media_panel: struct PanelState
+window::dialog: use crate::window::data::{Buttons, FileFilter}
 window::types: Backdrop::Acrylic
 window::types: Backdrop::Mica
 window::types: Backdrop::MicaAlt
@@ -994,3 +1011,38 @@ window::types: struct Rect
 window::types: struct TimerId(pub(crate) usize)
 window::types: struct WindowAttributes
 window::types: struct WindowId(pub(crate) usize)
+window::vk: const BACK: u16
+window::vk: const CONTROL: u16
+window::vk: const DELETE: u16
+window::vk: const DOWN: u16
+window::vk: const END: u16
+window::vk: const ESCAPE: u16
+window::vk: const F11: u16
+window::vk: const F12: u16
+window::vk: const F1: u16
+window::vk: const HOME: u16
+window::vk: const INSERT: u16
+window::vk: const LEFT: u16
+window::vk: const LWIN: u16
+window::vk: const MENU: u16
+window::vk: const PAGE_DOWN: u16
+window::vk: const PAGE_UP: u16
+window::vk: const RETURN: u16
+window::vk: const RIGHT: u16
+window::vk: const RWIN: u16
+window::vk: const SHIFT: u16
+window::vk: const SPACE: u16
+window::vk: const TAB: u16
+window::vk: const UP: u16
+window::windows: const MAX_LOOP_MESSAGE: usize
+window::windows: fn end_loop_owner(name: &str, exe: &Path) -> io::Result<()>
+window::windows: fn prefers_reduced_motion() -> bool
+window::windows: fn running_from(exe: &Path) -> bool
+window::windows: fn send_to_loop(name: &str, data: &[u8], wait: Duration) -> io::Result<()>
+window::windows: fn silent_browser_running(exes: &[&str]) -> bool
+window::windows: fn visible_window_titles(patterns: &[&str]) -> io::Result<Vec<String>>
+window::windows: fn wait_for_vblank() -> io::Result<()>
+window::windows: fn wheel_scroll_lines() -> u32
+window::windows: struct EventLoop
+window::windows: struct EventLoopProxy
+window::windows: struct Window
