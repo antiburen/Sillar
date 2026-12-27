@@ -342,7 +342,8 @@ impl Animations {
             None => {
                 self.animated.clear();
                 self.waiting.clear();
-                (doc.descendants(doc.root()).collect::<Vec<_>>(), Some(std::mem::take(&mut self.before)))
+                // Con los de los arboles de sombra: los que no se miren pierden sus animaciones.
+                (doc.shadow_including_inclusive_descendants(doc.root()).collect::<Vec<_>>(), Some(std::mem::take(&mut self.before)))
             }
         };
         self.checked = nodes.len();
