@@ -535,7 +535,7 @@ fn text_input_va_entre_before_input_e_input_y_puede_impedirlo() {
     let mut t = loaded("</style><input id=i><textarea id=ta></textarea><div id=ce contenteditable>x</div>", RECORD);
     t.js("i.focus()");
     t.text("q");
-    assert_eq!(log(&mut t), format!("keypress@i(q,,113,113) beforeinput@i(insertText,\"q\") {} input@i(insertText,null)", text("i", "\"q\"")));
+    assert_eq!(log(&mut t), format!("keypress@i(q,,113,113) beforeinput@i(insertText,\"q\") {} input@i(insertText,\"q\")", text("i", "\"q\"")));
     assert_eq!(
         press_enter(&mut t, "ta"),
         format!("keydown@ta keypress@ta{ENTER} beforeinput@ta(insertLineBreak,null) {} input@ta(insertLineBreak,null) keyup@ta", text("ta", "\"\\n\""))
@@ -1271,4 +1271,67 @@ fn invalid_en_grupos_de_radios_formularios_y_campos() {
     t.js("customElements.define('x-a', class extends HTMLElement { static formAssociated = true; constructor() { super(); this.i = this.attachInternals(); this.i.setValidity({customError: true}, 'c'); } }); g.innerHTML = '<fieldset disabled><x-a id=k></x-a></fieldset>'");
     assert_eq!(t.js("[k.matches(':invalid'), g.matches(':valid'), bad(g)].join()"), "false,true,");
     assert_eq!(t.js("g.firstChild.disabled = false; [k.matches(':invalid'), g.matches(':invalid')].join()"), "true,true");
+}
+
+// ---- beforeinput e input (Input Events 2) ----
+
+/// Cada `beforeinput` e `input`: su `inputType`, su `data`, si se puede impedir y los rangos.
+const EDITS: &str = "for (const k of ['beforeinput', 'input']) addEventListener(k, e =>
+    L.push([k[0], e.inputType, JSON.stringify(e.data), +e.cancelable, e.getTargetRanges().length].join('/')), true);";
+
+#[test]
+fn borrar_y_deshacer_en_un_campo_se_anuncian() {
+    let mut t = loaded("</style><input id=i value='uno dos'>", EDITS);
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    t.js("i.focus(); i.setSelectionRange(7, 7); 0");
+    t.key(Key::Backspace);
+    assert_eq!(log(&mut t), "b/deleteContentBackward/null/1/0 i/deleteContentBackward/null/0/0");
+    t.key_with(Key::Backspace, ctrl);
+    assert_eq!(log(&mut t), "b/deleteWordBackward/null/1/0 i/deleteWordBackward/null/0/0");
+    t.js("i.setSelectionRange(0, 0); 0");
+    t.key(Key::Delete);
+    assert_eq!(log(&mut t), "b/deleteContentForward/null/1/0 i/deleteContentForward/null/0/0");
+    t.key_with(Key::Delete, ctrl);
+    assert_eq!(log(&mut t), "b/deleteWordForward/null/1/0 i/deleteWordForward/null/0/0");
+    // Sin nada que borrar, o impedido, solo el primero.
+    t.js("i.value = 'ab'; i.setSelectionRange(0, 0); 0");
+    t.key(Key::Backspace);
+    assert_eq!(log(&mut t), "b/deleteContentBackward/null/1/0");
+    t.js("i.addEventListener('beforeinput', e => e.preventDefault(), { once: true }); i.select(); 0");
+    t.key_with(Key::Delete, ctrl);
+    assert_eq!((log(&mut t), t.js("i.value")), ("b/deleteContentForward/null/1/0".into(), "ab".into()));
+    // Deshacer y rehacer: sin texto, y sin nada que hacer, ningun aviso.
+    t.js("i.value = 'ab'; i.setSelectionRange(2, 2); 0");
+    t.page.edit(&mut t.host, EditCommand::Undo, 1, None);
+    assert_eq!(log(&mut t), "");
+    t.text("c");
+    log(&mut t);
+    t.page.edit(&mut t.host, EditCommand::Undo, 1, None);
+    assert_eq!(log(&mut t), "b/historyUndo/null/1/0 i/historyUndo/null/0/0");
+    t.page.edit(&mut t.host, EditCommand::Redo, 1, None);
+    assert_eq!((log(&mut t), t.js("i.value")), ("b/historyRedo/null/1/0 i/historyRedo/null/0/0".into(), "abc".into()));
+}
+
+#[test]
+fn pegar_y_cortar_en_un_campo_dan_su_tipo_y_su_texto() {
+    let mut t = loaded("</style><input id=i>", EDITS);
+    t.js("i.focus(); 0");
+    let clip = Clipboard { text: Some("xy".into()), ..Clipboard::default() };
+    t.page.edit(&mut t.host, EditCommand::Paste, 1, Some(&clip));
+    assert_eq!(log(&mut t), "b/insertFromPaste/\"xy\"/1/0 i/insertFromPaste/\"xy\"/0/0");
+    t.js("i.select(); 0");
+    t.page.edit(&mut t.host, EditCommand::Cut, 2, None);
+    assert_eq!((log(&mut t), t.js("i.value")), ("b/deleteByCut/null/1/0 i/deleteByCut/null/0/0".into(), "".into()));
+}
+
+#[test]
+fn en_un_editable_se_anuncia_aunque_no_haya_que_borrar() {
+    let mut t = loaded("</style><div id=i contenteditable=plaintext-only>ab</div>", EDITS);
+    t.js("i.focus(); getSelection().collapse(i.firstChild, 0); 0");
+    t.key(Key::Backspace);
+    assert_eq!(log(&mut t), "b/deleteContentBackward/null/1/1");
+    t.key(Key::Delete);
+    assert_eq!(log(&mut t), "b/deleteContentForward/null/1/1 i/deleteContentForward/null/0/0");
+    t.page.edit(&mut t.host, EditCommand::Undo, 1, None);
+    assert_eq!(log(&mut t), "b/historyUndo/null/1/0 i/historyUndo/null/0/0");
 }

@@ -277,7 +277,8 @@ fn solo_texto() {
     assert_eq!(t.style("h", "white-space-collapse"), "preserve");
     t.key(Key::Enter);
     assert_eq!(t.js("JSON.stringify(h.textContent)"), "\"ab\\n\\n\"");
-    assert_eq!(log(&mut t), "bi insertLineBreak []|in insertLineBreak");
+    // Aqui Chrome no da rangos; Input Events 2 los pide en todo editable.
+    assert_eq!(log(&mut t), "bi insertLineBreak [#0:2-#0:2]|in insertLineBreak");
     t.text("c");
     assert_eq!(t.js("JSON.stringify(h.textContent)"), "\"ab\\nc\"");
     ctrl(&mut t, b'B');

@@ -269,7 +269,7 @@ impl Doc {
             e => e,
         };
         // Lo que el usuario escribio o eligio tiene que estar en la ventana antes del aviso.
-        let written = matches!(event, DomEvent::Simple("input") | DomEvent::Input(_));
+        let written = matches!(event, DomEvent::Simple("input") | DomEvent::Input(_) | DomEvent::Inserted(..));
         // De un `<select>`, las opciones y no su valor: pueden ser varias.
         if written && self.kind(target) == Some(crate::forms::Kind::Select) {
             let list = crate::forms::choices(self.dom.doc(), target);

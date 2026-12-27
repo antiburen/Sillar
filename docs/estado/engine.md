@@ -211,6 +211,9 @@ No soportado o pendiente:
   norma (Chrome añade un `keydown` y un `keyup` sintéticos). No la ofrecen los campos de fecha y hora (el de color
   enseña sus muestras en su selector); no tiene nodos de accesibilidad, en un marco queda recortada a él y `showPicker()` no la abre en un marco en
   blanco.
+- `beforeinput`/`input`: los tipos, `data` y `getTargetRanges()` siguen Input Events 2. Donde Chrome se aparta, la
+  norma: deshacer y rehacer no dan rangos en un editable, y uno `plaintext-only` sí los da. Sin nada que borrar queda el
+  `beforeinput`, como en Chrome.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

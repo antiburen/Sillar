@@ -260,9 +260,9 @@ impl Doc {
         } else {
             Some(sel.ordered(self.dom.doc()))
         };
-        if let Some(t) = target {
-            self.user_edit(kind, None, None, Some(t));
-        }
+        // Sin nada que borrar queda el `beforeinput`, como en Chrome: su rango es el cursor, y un
+        // texto vacio dice a la ventana que no toque nada.
+        self.user_edit(kind, target.is_none().then(String::new), None, Some(target.unwrap_or((sel.focus, sel.focus))));
     }
 
     /// La parada de `root` mas cercana al punto, mirando solo el bloque pulsado.

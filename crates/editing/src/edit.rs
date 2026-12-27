@@ -196,6 +196,37 @@ impl TextEdit {
         word_range(&self.text, at)
     }
 
+    /// El `inputType` de Retroceso (`back`) o de Suprimir: de una palabra solo con Ctrl y sin nada
+    /// elegido.
+    pub fn delete_type(&self, back: bool, word: bool) -> &'static str {
+        match (back, word && self.selection().is_empty()) {
+            (true, false) => "deleteContentBackward",
+            (false, false) => "deleteContentForward",
+            (true, true) => "deleteWordBackward",
+            (false, true) => "deleteWordForward",
+        }
+    }
+
+    /// El de deshacer o rehacer. Sin nada que hacer no hay ninguno, ni por tanto aviso.
+    pub fn history_type(&self, undo: bool) -> Option<&'static str> {
+        let (can, input_type) = if undo { (self.can_undo(), "historyUndo") } else { (self.can_redo(), "historyRedo") };
+        can.then_some(input_type)
+    }
+
+    /// Hace lo que dice un `inputType` que no mete texto. `false` si no cambia nada.
+    pub fn apply(&mut self, input_type: &str) -> bool {
+        match input_type {
+            "deleteContentBackward" => self.backspace(false),
+            "deleteContentForward" => self.delete(false),
+            "deleteWordBackward" => self.backspace(true),
+            "deleteWordForward" => self.delete(true),
+            "deleteByCut" => self.insert("", None),
+            "historyUndo" => self.undo(),
+            "historyRedo" => self.redo(),
+            _ => false,
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
         self.cancel_preedit();
         let Some(s) = self.undo.pop() else { return false };

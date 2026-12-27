@@ -3,7 +3,6 @@
 //! eventos.
 
 use crate::forms::Kind;
-use crate::hooks::DomEvent;
 pub use rsm_engine_host::{Clipboard, ClipboardImage, ClipboardOutcome};
 
 use crate::host::{EditCommand, Host};
@@ -155,8 +154,7 @@ impl Doc {
         let html = if field { None } else { self.selected_html().filter(|h| fits(Some(&text), Some(h))) };
         host.clipboard_write(command_id, 0, Clipboard { text: Some(text), html, image: None });
         if cut && let Some(n) = self.editing() {
-            let changed = self.view.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| c.edit.insert("", None));
-            self.after_edit_as(n, changed, DomEvent::Input("deleteByCut"));
+            self.field_change(n, "deleteByCut");
         } else if cut
             && self.editing_root().is_some()
             && let Some(s) = self.view.selection

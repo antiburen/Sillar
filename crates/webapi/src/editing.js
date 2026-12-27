@@ -1662,7 +1662,7 @@
     const was = snapshot(), at = target === null ? was : target;
     const transfer = type === 'insertFromPaste' || type === 'insertFromDrop' ? N.transfer(data === null ? undefined : data, plain || html === null ? undefined : html) : null;
     const value = type === 'insertText' ? data : null;
-    const ranges = plain ? [] : [new StaticRange({ startContainer: at[0], startOffset: at[1], endContainer: at[2], endOffset: at[3] })];
+    const ranges = [new StaticRange({ startContainer: at[0], startOffset: at[1], endContainer: at[2], endOffset: at[3] })];
     if (!N.before(host, type, value, true, ranges, transfer)) return true;
     // Un oyente pudo mover la seleccion o cambiar el documento.
     r = current();
@@ -1671,6 +1671,8 @@
     if (host === null) return true;
     const moved = !samePoints(was, snapshot());
     const deleting = type.indexOf('delete') === 0;
+    // Al borrar no hay texto: si llega uno es que no hay nada que borrar, y el aviso es todo.
+    if (deleting && !moved && data !== null) return true;
     const done = record(host, deleting ? 'delete' : type, () => {
       if (FORMATS[type] !== undefined) {
         if (collapsed(r)) { setPending(FORMATS[type], r, host); return false; }
@@ -1720,8 +1722,7 @@
     N.composition(host, 'compositionupdate', text);
     r = current();
     if (r === null || composing !== c) return;
-    const plain = plainOf(startC(r), host);
-    const ranges = plain ? [] : [new StaticRange({ startContainer: startC(r), startOffset: startO(r), endContainer: endC(r), endOffset: endO(r) })];
+    const ranges = [new StaticRange({ startContainer: startC(r), startOffset: startO(r), endContainer: endC(r), endOffset: endO(r) })];
     N.before(host, 'insertCompositionText', text, false, ranges, null);
     r = current();
     if (r === null || composing !== c) return;

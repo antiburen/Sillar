@@ -2422,10 +2422,11 @@ pub(crate) fn trusted(e: &DomEvent, m: host::Modifiers, buttons: u8) -> w::Trust
             key_code: *c as u32,
             char_code: *c as u32,
         },
-        DomEvent::BeforeInput(text, input_type) => {
-            // Al quitar o al partir la linea no hay texto que insertar.
-            let data = (!input_type.starts_with("delete") && !matches!(*input_type, "insertLineBreak" | "insertParagraph")).then(|| text.clone());
-            T::Input { kind: "beforeinput".into(), data, input_type: (*input_type).into(), is_composing: false }
+        DomEvent::BeforeInput(text, input_type) | DomEvent::Inserted(text, input_type) => {
+            // Al quitar, deshacer o partir la linea no hay texto que dar.
+            let data = (!text.is_empty() && *input_type != "insertLineBreak").then(|| text.clone());
+            let kind = if matches!(e, DomEvent::Inserted(..)) { "input" } else { "beforeinput" };
+            T::Input { kind: kind.into(), data, input_type: (*input_type).into(), is_composing: false }
         }
         DomEvent::TextInput(text) => T::Input { kind: "textInput".into(), data: Some(text.clone()), input_type: String::new(), is_composing: false },
         DomEvent::Input("") => T::Simple { kind: "input".into(), bubbles: true, cancelable: false },

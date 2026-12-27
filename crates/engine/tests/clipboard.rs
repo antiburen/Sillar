@@ -53,7 +53,7 @@ fn cortar_y_pegar_en_un_campo_con_sus_eventos() {
     assert_eq!(t.host.clipboard_writes, [(2, 0, text("abc"))]);
     t.page.edit(&mut t.host, EditCommand::Paste, 3, Some(&text("xy")));
     assert_eq!(t.value("i"), "xy");
-    assert_eq!(t.js("v.join()"), "cut:,input:deleteByCut,paste:xy,beforeinput:insertFromPaste,input:insertFromPaste");
+    assert_eq!(t.js("v.join()"), "cut:,beforeinput:deleteByCut,input:deleteByCut,paste:xy,beforeinput:insertFromPaste,input:insertFromPaste");
 }
 
 #[test]

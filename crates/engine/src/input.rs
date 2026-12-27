@@ -1904,11 +1904,17 @@ impl Doc {
 
     /// Tecla en un campo de texto. `false` si no la usa.
     fn edit_key(&mut self, host: &mut dyn Host, n: NodeId, key: Key, mods: Modifiers) -> bool {
+        if matches!(key, Key::Backspace | Key::Delete) {
+            let input_type = self.view.shared.forms.borrow().get(n).map(|c| c.edit.delete_type(key == Key::Backspace, mods.ctrl));
+            if let Some(t) = input_type {
+                self.field_change(n, t);
+            }
+            return true;
+        }
         let doc = self.dom.doc();
         let area = self.kind(n) == Some(Kind::Area);
         let Some((content, st)) = controls::content_box(&self.view, n) else { return false };
         let Some(f) = controls::field(&self.view, doc, n, content, &st) else { return false };
-        let mut changed = false;
         {
             let mut forms = self.view.shared.forms.borrow_mut();
             let Some(c) = forms.get_mut(n) else { return false };
@@ -1940,8 +1946,6 @@ impl Doc {
                     }
                     e.move_to(at, shift);
                 }
-                Key::Backspace => changed = e.backspace(word),
-                Key::Delete => changed = e.delete(word),
                 Key::Enter if area => {}
                 _ => return false,
             }
@@ -1951,7 +1955,7 @@ impl Doc {
             return true;
         }
         let _ = host;
-        self.after_edit(n, changed);
+        self.after_edit(n, false);
         true
     }
 
@@ -2128,8 +2132,17 @@ impl Doc {
         let text = if single { text.replace(['\r', '\n'], " ") } else { text.replace("\r\n", "\n").replace('\r', "\n") };
         let max = forms::max_length(doc, n);
         let changed = self.view.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| c.edit.insert(&text, max));
-        let event = if input_type == "insertText" { DomEvent::Simple("input") } else { DomEvent::Input(input_type) };
-        self.after_edit_as(n, changed, event);
+        self.after_edit_as(n, changed, DomEvent::Inserted(text, input_type));
+    }
+
+    /// Un cambio de un campo que no mete texto: `beforeinput`, que puede impedirlo, el cambio e
+    /// `input`. Sin nada que cambiar queda el `beforeinput` (Chrome).
+    pub(crate) fn field_change(&mut self, n: NodeId, input_type: &'static str) {
+        if !self.dispatch(n, DomEvent::BeforeInput(String::new(), input_type)) {
+            return;
+        }
+        let changed = self.view.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| c.edit.apply(input_type));
+        self.after_edit_as(n, changed, DomEvent::Input(input_type));
     }
 
     /// Tras mover el cursor o cambiar el texto de un campo.
@@ -2200,8 +2213,9 @@ impl Doc {
             EditCommand::Copy | EditCommand::Cut | EditCommand::Paste => self.clipboard_command(host, command, command_id, data),
             EditCommand::Delete => {
                 if let Some(n) = writable {
-                    let changed = self.view.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| !c.edit.selection().is_empty() && c.edit.delete(false));
-                    self.after_edit(n, changed);
+                    if self.view.shared.forms.borrow().get(n).is_some_and(|c| !c.edit.selection().is_empty()) {
+                        self.field_change(n, "deleteContentBackward");
+                    }
                 } else if let (Some(_), Some(s)) = (editable, self.view.selection)
                     && !s.is_empty()
                 {
@@ -2211,14 +2225,10 @@ impl Doc {
             }
             EditCommand::Undo | EditCommand::Redo => {
                 if let Some(n) = writable {
-                    let changed = self
-                        .view
-                        .shared
-                        .forms
-                        .borrow_mut()
-                        .get_mut(n)
-                        .is_some_and(|c| if command == EditCommand::Undo { c.edit.undo() } else { c.edit.redo() });
-                    self.after_edit(n, changed);
+                    let input_type = self.view.shared.forms.borrow().get(n).and_then(|c| c.edit.history_type(command == EditCommand::Undo));
+                    if let Some(t) = input_type {
+                        self.field_change(n, t);
+                    }
                 } else if editable.is_some() {
                     self.user_edit(if command == EditCommand::Undo { "historyUndo" } else { "historyRedo" }, None, None, None);
                 }
