@@ -204,6 +204,7 @@ search_params::form_urlencoded: fn serialize<'a>(pairs: impl IntoIterator<Item =
 search_params::form_urlencoded: fn serialize_encoded<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>, encode: crate::QueryEncoder<'_>) -> String
 type QueryEncoder<'a> = &'a dyn Fn(&str, &mut dyn FnMut(&[u8], Option<u32>))
 ua: const CHROME_MAJOR: u32
+ua: const CHROME_USER_AGENT: &str
 ua: const USER_AGENT: &str
 ua: fn windows_platform_version(major: u32, build: u32) -> &'static str
 url: struct Url

@@ -8,7 +8,9 @@ capture: Kind::AudioInput
 capture: Kind::AudioOutput
 capture: Kind::VideoInput
 capture: enum Kind
+capture: fn audio_devices() -> io::Result<Vec<Device>>
+capture: fn cameras() -> io::Result<Vec<Device>>
 capture: fn changes() -> u64
-capture: fn enumerate() -> io::Result<Vec<Device>>
+capture: fn watch()
 capture: struct Device
 use capture::*

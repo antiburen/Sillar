@@ -10,6 +10,7 @@ Broker:: fn read(&mut self, waker: &Waker)
 Broker:: fn reading(&self) -> bool
 Broker:: fn running(&self) -> bool
 Broker:: fn set_deadlines(&mut self, deadlines: Deadlines)
+Broker:: fn set_system(&mut self, list: impl Fn() -> io::Result<Vec<Device>> + Send + Sync + 'static, changes: impl Fn() -> u64 + Send + Sync + 'static)
 Broker:: fn share(&self, stream: u32, process: &SandboxedProcess) -> Option<(u64, u64)>
 Broker:: fn share_here(&self, stream: u32) -> Option<(u64, usize)>
 Broker:: fn simulate_cameras(&mut self, count: u32)
@@ -42,6 +43,7 @@ Sessions:: fn start(&mut self, who: K, request: u32, exact: String, ideal: Strin
 Sessions:: fn stop(&mut self, who: K, stream: u32, listing: &mut Listing<K>) -> Vec<Act<K>>
 Source:: fn captures(self) -> bool
 broker: Deadlines.close: Duration
+broker: Deadlines.list: Duration
 broker: Deadlines.read: Duration
 broker: Deadlines.start_cpu: Duration
 broker: Deadlines.start_stall: Duration

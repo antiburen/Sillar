@@ -444,7 +444,7 @@ use internal::internal_compiles
 use intl::zones::set_zone_rules
 use modules::{DynamicImport, ModuleId, ModuleRequest}
 use order::MemberOrder
-use sillar_shmem::LinearBytes
 use runtime::{CodeForEval, Compile, CompileGuard, Limits, MAX_REALMS, Runtime}
+use sillar_shmem::LinearBytes
 use structured::{CloneBuilder, CloneSink, CloneToken}
 use value::Value

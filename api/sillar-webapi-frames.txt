@@ -5,6 +5,7 @@ blank: fn loaded(cx: &Cx, rt: &mut Runtime, n: NodeId, again: bool)
 blank: fn moved(cx: &Cx, rt: &mut Runtime, keys: &[u32])
 blank: fn prepare_paint(cx: &Cx)
 blank: fn prune(cx: &Cx, rt: &mut Runtime)
+carry: fn give_to(registry: &Registry, rt: &mut Runtime, page: u32, cx: &Cx)
 focus: fn moves(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<bool>
 focus: fn switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()>
 focus: fn take(cx: &Cx, rt: &mut Runtime) -> Res<()>
@@ -24,6 +25,7 @@ javascript: fn navigation(cx: &Cx, rt: &mut Runtime, url: &str, target: &str, in
 loads: fn done(cx: &Cx, rt: &mut Runtime, id: u32, ok: bool, natural: Option<(u32, u32)>)
 loads: fn take(cx: &Cx, rt: &mut Runtime) -> Vec<BlankLoad>
 mod blank
+mod carry
 mod focus
 mod frames
 mod identity

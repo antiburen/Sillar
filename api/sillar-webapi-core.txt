@@ -987,6 +987,7 @@ events: const GLOBAL_HANDLERS: &[&str]
 events: const NONE: u8
 events: const WINDOW_HANDLERS: &[&str]
 events: enum Tgt
+events: fn add_window_listeners(cx: &Cx, rt: &mut Runtime, from: Vec<(Listener, Rooted)>) -> Res<()>
 events: fn anyone_listens(cx: &Cx, rt: &mut Runtime, path: &[Value], ty: &str) -> bool
 events: fn current_target_of_event(cx: &Cx, rt: &mut Runtime, ev: Value) -> Value
 events: fn describe(cx: &Cx, rt: &mut Runtime, v: Value) -> (String, String, u32, u32)
@@ -1015,6 +1016,7 @@ events: fn target_of(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Tgt>
 events: fn target_of_event(cx: &Cx, rt: &mut Runtime, ev: Value) -> Value
 events: fn unhandled_rejection(cx: &Cx, rt: &mut Runtime, promise: Value) -> Res<()>
 events: fn window_hears(cx: &Cx, rt: &mut Runtime, ty: &str) -> Res<bool>
+events: fn window_listeners(cx: &Cx, rt: &mut Runtime) -> Res<Vec<(Listener, Rooted)>>
 events: fn window_listens(cx: &Cx, ty: &str) -> bool
 events: fn with_event<R>(cx: &Cx, d: u64, f: impl FnOnce(&mut EventData) -> R) -> Option<R>
 events: struct EventData
@@ -1685,6 +1687,7 @@ page: PageState.sandboxed_forms: bool
 page: PageState.sandboxed_origin: bool
 page: PageState.scripts: crate::scripts::ScriptState
 page: PageState.scroll_restoration_manual: bool
+page: PageState.stand_in: Option<(u32, std::rc::Weak<Cx>)>
 page: PageState.storage_access: (u32, std::collections::HashMap<u32, sillar_js::Rooted>)
 page: PageState.stream_playbacks: std::collections::HashMap<sillar_dom::NodeId, sillar_js::Rooted>
 page: PageState.time_origin: f64
@@ -1709,6 +1712,7 @@ page: fn replaces_entry(cx: &Cx) -> bool
 page: fn resolve(cx: &Cx, s: &str) -> Option<Url>
 page: fn resolve_utf8(cx: &Cx, s: &str) -> Option<Url>
 page: fn secure_context(cx: &Cx) -> bool
+page: fn stand_in(cx: &Cx) -> Option<(u32, std::rc::Rc<Cx>)>
 page: fn transient_activation(cx: &Cx) -> bool
 page: struct PageState
 page: struct RemoteMedia
@@ -2068,9 +2072,9 @@ worker: struct WorkerHost
 worker: struct Workers
 worker: use codec::{codec_to_worker, codec_up}
 worker: use crate::host::BlockingResponse
-worker: use sillar_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool}
 worker: use service::{SERVICE_WORKER_ID, expect_ports, shared_connect, start_service_worker, start_shared_worker, sw_export, sw_ports_arrive, sw_to_worker}
 worker: use shared::fire_connect
+worker: use sillar_shmem::pool::{Pool, also_in_pool, drop_held, hold_outside, set_thread_pool, sweep_held, thread_pool}
 worker: use worklet::{Payload, start_worklet, stop_worklet, worklet_send, worklet_up, worklet_waker}
 worker::codec: fn codec_to_worker(cx: &Cx, number: u32, event: CodecEvent) -> Option<CodecEvent>
 worker::codec: fn codec_up(cx: &Cx, id: u32, op: CodecOp) -> Option<CodecOp>

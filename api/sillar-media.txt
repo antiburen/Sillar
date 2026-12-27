@@ -129,6 +129,7 @@ FrameLayout:: fn total_len(&self) -> usize
 FrameReader:: fn begin(&mut self) -> Option<(usize, FrameInfo)>
 FrameReader:: fn intact(&self, slot: usize, serial: u32) -> bool
 FrameReader:: fn layout(&self) -> FrameLayout
+FrameReader:: fn natural(&self) -> Option<(u32, u32)>
 FrameReader:: fn new(mem: M, layout: FrameLayout) -> Option<FrameReader<M>>
 FrameReader:: fn peek(&self) -> Option<(u32, bool)>
 FrameReader:: fn read(&mut self, mut row: impl FnMut(usize, &[u8], &[u8])) -> Option<FrameInfo>
@@ -136,6 +137,7 @@ FrameReader:: fn row(&mut self, slot: usize, r: usize) -> Option<(&[u8], &[u8])>
 FrameWriter:: fn layout(&self) -> FrameLayout
 FrameWriter:: fn new(mem: M, layout: FrameLayout) -> Option<FrameWriter<M>>
 FrameWriter:: fn publish<C: SharedBytes>(&mut self, control: &Control<C>, time: i64, matrix: u32, full_range: bool, mut rows: impl FnMut(bool, usize, &mut dyn FnMut(&[u8])))
+FrameWriter:: fn set_natural(&mut self, width: u32, height: u32)
 Header:: fn config(&self) -> [u8; 2]
 Header:: fn intra(&self) -> bool
 Header:: fn parse(b: &[u8]) -> Option<Header>

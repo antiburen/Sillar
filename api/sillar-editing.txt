@@ -164,10 +164,12 @@ TextEdit:: fn backspace(&mut self, word: bool) -> bool
 TextEdit:: fn can_redo(&self) -> bool
 TextEdit:: fn can_undo(&self) -> bool
 TextEdit:: fn cancel_preedit(&mut self)
+TextEdit:: fn compose(&mut self, s: &str, cursor: Option<usize>, done: bool, max: Option<usize>) -> String
 TextEdit:: fn delete(&mut self, word: bool) -> bool
 TextEdit:: fn delete_type(&self, back: bool, word: bool) -> &'static str
 TextEdit:: fn history_type(&self, undo: bool) -> Option<&'static str>
 TextEdit:: fn insert(&mut self, s: &str, max: Option<usize>) -> bool
+TextEdit:: fn keep_preedit(&mut self) -> String
 TextEdit:: fn left(&mut self, extend: bool, word: bool)
 TextEdit:: fn move_to(&mut self, at: usize, extend: bool)
 TextEdit:: fn new(text: String) -> Self

@@ -1,5 +1,6 @@
 # Interfaz publica de sillar-webapi (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Agent:: fn documents(&self) -> usize
+Agent:: fn follows_initial(&mut self, page: u32, yes: bool)
 Agent:: fn retired(&self) -> usize
 Window:: fn add_csp(&mut self, header: &str)
 Window:: fn add_csp_report_only(&mut self, header: &str)
@@ -25,7 +26,7 @@ Window:: fn clone_to_for_tests(&mut self, to: &mut Window, expr: &str, claim_iso
 Window:: fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent)
 Window:: fn collect_garbage(&mut self)
 Window:: fn commit_value(&mut self, node: NodeId)
-Window:: fn compose(&mut self, text: &str, done: bool)
+Window:: fn compose(&mut self, text: Option<&str>, done: bool)
 Window:: fn control_state(&self, node: NodeId) -> Option<ControlState>
 Window:: fn cookies_changed(&mut self) -> bool
 Window:: fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent)
@@ -277,6 +278,7 @@ use host::ControlState
 use idb::{extract as idb_extract, extractor as idb_extractor, injector as idb_injector}
 use input::{Modifiers, MouseData, TrustedEvent}
 use message::{MAX_MESSAGE_PORTS, validate as validate_message}
+use scripts::ScriptOutcome
 use sillar_js::set_zone_rules
 use sillar_webapi_cache::set_in_flight_limit_for_tests as cache_in_flight_limit_for_tests
 use sillar_webapi_codecs::holding as media_buffers_held
@@ -305,7 +307,6 @@ use sillar_webapi_media::media::VideoFrame
 use sillar_webapi_media::session::SessionInfo
 use sillar_webapi_media::texttracks::{CueState, ShownCue, TrackChoice}
 use sillar_webapi_navigation::history::Outcome as NavigateOutcome
-use scripts::ScriptOutcome
 use uadata::{UaData, set_ua_data}
 use wasm::{ MemoryBudget, MemoryGrantor, memory_in_use as wasm_memory_in_use, set_memory_cap as set_wasm_memory_cap, set_memory_grantor as set_wasm_memory_grantor, settle_memory as settle_wasm_memory }
 use wasm::{keep_natives_for_tests as wasm_keep_natives_for_tests, natives_for_tests as wasm_natives_for_tests}

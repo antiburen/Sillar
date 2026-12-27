@@ -374,6 +374,7 @@ impl Hasher
 impl LowMemoryMonitor
 impl MediaWriter
 impl NamedProbe
+impl Output for AudioOutput
 impl Owner
 impl Packet
 impl Patience

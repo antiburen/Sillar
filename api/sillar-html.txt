@@ -202,9 +202,9 @@ tree_builder: const MAX_DEPTH: usize
 tree_builder: enum Notification
 tree_builder: struct Insertion
 use parser::{INSERTION_BATCH, ParseEvent, Parser, ParserOptions}
+use serialize::{serialize, serialize_outer, serialize_shadows, serialize_with}
 use sillar_encoding as encoding
 use sillar_encoding::Encoding
-use serialize::{serialize, serialize_outer, serialize_shadows, serialize_with}
 use tree_builder::{Insertion, MAX_ACTIVE_FORMATTING, MAX_DEPTH, Notification}
 use work::take as work_taken
 use xml::{MAX_XML_DEPTH, XmlError, XmlExtra, XmlParser, XmlStep, parse_xml_into}

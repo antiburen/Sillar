@@ -3,6 +3,38 @@
 version = 4
 
 [[package]]
+name = "sillar"
+version = "0.1.0"
+dependencies = [
+ "sillar",
+ "sillar-cache-wire",
+ "sillar-capture",
+ "sillar-captureproc",
+ "sillar-codec",
+ "sillar-devices",
+ "sillar-drag",
+ "sillar-engine",
+ "sillar-gfx",
+ "sillar-gpuproc",
+ "sillar-host",
+ "sillar-idb",
+ "sillar-image",
+ "sillar-media",
+ "sillar-mediaproc",
+ "sillar-net",
+ "sillar-profile",
+ "sillar-protocol",
+ "sillar-renderer",
+ "sillar-strings",
+ "sillar-sys",
+ "sillar-sys-gpu",
+ "sillar-text",
+ "sillar-url",
+ "sillar-webapi",
+ "sillar-webgl",
+]
+
+[[package]]
 name = "sillar-anim"
 version = "0.1.0"
 dependencies = [
@@ -1282,35 +1314,3 @@ dependencies = [
 [[package]]
 name = "sillar-xtask"
 version = "0.1.0"
-
-[[package]]
-name = "sillar"
-version = "0.1.0"
-dependencies = [
- "sillar-cache-wire",
- "sillar-capture",
- "sillar-captureproc",
- "sillar-codec",
- "sillar-devices",
- "sillar-drag",
- "sillar-engine",
- "sillar-gfx",
- "sillar-gpuproc",
- "sillar-host",
- "sillar-idb",
- "sillar-image",
- "sillar-media",
- "sillar-mediaproc",
- "sillar-net",
- "sillar-profile",
- "sillar-protocol",
- "sillar-renderer",
- "sillar-strings",
- "sillar-sys",
- "sillar-sys-gpu",
- "sillar-text",
- "sillar-url",
- "sillar-webapi",
- "sillar-webgl",
- "sillar",
-]

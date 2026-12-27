@@ -740,9 +740,9 @@ use pipe::STREAM_MEMORY
 use policy::{CHROME_MAJOR, compute_referrer, default_user_agent}
 use request::{ AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode, ReferrerPolicy, Request, UploadProgress }
 use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo}
+use schemes::{DataUrl, parse_data_url}
 use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
 use sillar_tls::server as test_tls_server
-use schemes::{DataUrl, parse_data_url}
 use timing::{BodyTiming, Timing}
 use tls::{TlsProbe, test_tls_probe, test_tls_verifier}
 use ws::{ MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest, valid_close_code as ws_valid_close_code }

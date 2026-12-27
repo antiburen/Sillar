@@ -7,7 +7,9 @@ Canvas: fn snap(&self, r: LRect) -> Rect
 Capture:: fn clear(&self)
 Capture:: fn set(&self, ring: Mem, control: Mem)
 Media:: fn clock(&self) -> Option<i64>
+Media:: fn frame_size(&self) -> Option<(u32, u32)>
 Media:: fn shows_poster(&self) -> bool
+Media:: fn switching(&self) -> bool
 Media:: fn time(&self) -> f64
 Medias:: fn action(&mut self, doc: &Document, n: NodeId, base: &Url, a: w::MediaAction) -> bool
 Medias:: fn added(&mut self, doc: &Document, n: NodeId, base: &Url)

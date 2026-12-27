@@ -725,7 +725,7 @@ msg: ToBrowser::WsSend = 101 { page: PageId, doc: DocumentId, socket: u32, binar
 msg: ToBrowser::ZoneRules = 42 { request: u32, name: String }
 msg: ToBrowser::ZoomWheel = 75 { page: PageId, zoom_in: bool }
 msg: ToRenderer::Abandon = 39 { page: PageId, after_ms: u32 }
-msg: ToRenderer::AdoptPopup = 38 { page: PageId, doc: DocumentId, opener: PageId, key: u32 }
+msg: ToRenderer::AdoptPopup = 38 { page: PageId, doc: DocumentId, from: Option<(PageId, u32)> }
 msg: ToRenderer::AutofillFill = 90 { page: PageId, doc: DocumentId, field: u32, values: Vec<(FieldRole, String)> }
 msg: ToRenderer::BeforeUnload = 56 { page: PageId, request: u32 }
 msg: ToRenderer::Broadcast = 410 { page: PageId, doc: DocumentId, ctx: u32, channels: Vec<u32>, data: Bytes }
@@ -1239,6 +1239,7 @@ types: VideoRect.dest: Rect
 types: VideoRect.player: PlayerId
 types: WindowOp::Close = 2 { target: Option<WindowRef> }
 types: WindowOp::Disown = 4 {}
+types: WindowOp::DisownPopup = 8 { key: u32 }
 types: WindowOp::Focus = 3 { target: WindowRef }
 types: WindowOp::FocusSelf = 5 {}
 types: WindowOp::Materialize = 7 { key: u32 }

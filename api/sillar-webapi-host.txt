@@ -1282,6 +1282,7 @@ host: Viewport.scroll_y: f64
 host: Viewport.width: f64
 host: WindowOp::Close(Option<WindowRef>)
 host: WindowOp::Disown
+host: WindowOp::DisownPopup(u32)
 host: WindowOp::Focus(WindowRef)
 host: WindowOp::FocusSelf
 host: WindowOp::Materialize(u32)
