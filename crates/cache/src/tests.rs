@@ -588,6 +588,34 @@ fn indice_dado_por_perdido_se_aparta() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Un indice de un formato posterior (otra etiqueta) no se pisa ni se tocan sus cuerpos.
+#[test]
+fn indice_de_una_version_posterior_no_se_toca() {
+    let d = dir("posterior");
+    let a = part("https://a.example");
+    {
+        let mut t = disk(&d);
+        let h = t.open(cl(1), &a, "c");
+        t.put(cl(1), &a, h, "https://a.example/1", b"uno");
+        t.e.flush();
+    }
+    let index = dir_of(&d, "https://a.example").join("index");
+    let mut plain = Xor_open(&std::fs::read(&index).unwrap());
+    let at = plain.windows(14).position(|w| w == b"sillar-cache-1").unwrap();
+    plain[at + 13] = b'2';
+    let newer = sillar_idb::disk::Cipher::seal(&Xor, &plain).unwrap();
+    std::fs::write(&index, &newer).unwrap();
+    let before = files(&d);
+    let mut t = disk(&d);
+    let _ = t.e.handle(cl(1), &a, &Call::Open { name: name("c") }.encode(5));
+    let _ = t.e.handle(cl(1), &a, &Call::Names.encode(6));
+    t.e.flush();
+    drop(t);
+    assert_eq!(files(&d), before);
+    assert_eq!(std::fs::read(&index).unwrap(), newer);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// El borrado por intervalo usa el ultimo cambio guardado, no la hora a la que se cargo.
 #[test]
 fn borrado_por_intervalo_tras_cargar() {

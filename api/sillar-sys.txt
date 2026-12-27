@@ -154,6 +154,7 @@ SandboxedProcess:: fn wait(&self, timeout: Option<Duration>) -> io::Result<Optio
 Scratch:: fn create(dir: &Path) -> io::Result<Scratch>
 Scratch:: fn read_at(&self, mut out: &mut [u8], mut at: u64) -> io::Result<()>
 Scratch:: fn write_at(&self, mut data: &[u8], mut at: u64) -> io::Result<()>
+Secret:: fn as_bytes(&self) -> &[u8]
 Sender:: fn send(&self, message: T) -> Result<(), SendError<T>>
 SharedMemory:: fn access(&self) -> SharedAccess
 SharedMemory:: fn atomic_u32(&self, offset: usize) -> io::Result<&AtomicU32>
@@ -362,6 +363,7 @@ impl Drop for PowerRequest
 impl Drop for Region
 impl Drop for RsaPrivate
 impl Drop for SandboxedProcess
+impl Drop for Secret
 impl Drop for SharedMemory
 impl Drop for SharedWait
 impl Drop for VideoFrame
@@ -388,6 +390,7 @@ impl Region
 impl Relax
 impl SandboxedProcess
 impl Scratch
+impl Secret
 impl SharedMemory
 impl SingleInstance
 impl SystemGcm for AesGcmKey
@@ -573,6 +576,7 @@ mod sandbox
 mod scratch
 mod system
 mod system::testing
+mod terminal
 mod time
 mod tls
 mod wait
@@ -625,11 +629,13 @@ process::windows: type BorrowedProcess<'a> = BorrowedHandle<'a>
 random: fn bytes(buf: &mut [u8]) -> io::Result<()>
 random: fn u64() -> io::Result<u64>
 replace: Bad::Damaged
+replace: Bad::Newer
 replace: Bad::Unread
 replace: Stored::Damaged
 replace: Stored::Missing
 replace: Stored::Unread
 replace: Stored::Value(T)
+replace: const HEAD: usize
 replace: enum Bad
 replace: enum Stored<T>
 replace: fn beside(path: &Path) -> PathBuf
@@ -643,6 +649,7 @@ replace: fn remove(path: &Path) -> io::Result<()>
 replace: fn set_aside(path: &Path) -> io::Result<()>
 replace: fn share_wait(total: Duration) -> SharedWait
 replace: fn write(path: &Path, data: &[u8]) -> io::Result<()>
+replace: fn write_unless(path: &Path, data: &[u8], newer: impl Fn(&[u8]) -> bool) -> io::Result<()>
 replace: struct SharedWait(Option<Instant>)
 sandbox: MediaProfile::Extensions
 sandbox: MediaProfile::Strict
@@ -748,6 +755,9 @@ system::testing: fn deny_reading(path: &Path) -> io::Result<Unreadable>
 system::testing: fn is_sparse(path: &Path) -> io::Result<bool>
 system::testing: struct Unreadable(#[allow(dead_code, reason = "")] File)
 system::windows: fn session_disconnected() -> bool
+terminal: const MAX_SECRET: usize
+terminal: fn read_secret() -> io::Result<Secret>
+terminal: struct Secret(Vec<u8>)
 time: CivilTime.day: u8
 time: CivilTime.hour: u8
 time: CivilTime.millisecond: u16

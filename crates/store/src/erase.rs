@@ -231,6 +231,10 @@ impl Erase {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(Unreadable::Busy),
         };
+        // La lista de un formato posterior no se quita: esta, y no se sabe que dice.
+        if data.strip_prefix(&MAGIC[..6]).and_then(|r| r.first_chunk()).is_some_and(|v| u16::from_le_bytes(*v) > 1) {
+            return Err(Unreadable::Sealed(std::fs::metadata(&path).and_then(|m| m.modified()).ok()));
+        }
         let whole = data.strip_prefix(MAGIC).and_then(|d| d.split_at_checked(4)).filter(|(crc, body)| *crc == crate::crc32(body).to_le_bytes());
         let Some((_, body)) = whole else {
             let _ = std::fs::remove_file(&path);
@@ -307,6 +311,27 @@ mod tests {
         .take(9)
         .collect();
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    /// La de un formato posterior no se toma por danada: queda como esta.
+    #[test]
+    fn la_lista_de_una_version_posterior_no_se_quita() {
+        let d = std::env::temp_dir().join(format!("sillar-erase-posterior-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let list = b"SILDEL\x02\x00lo que sea".to_vec();
+        std::fs::write(d.join(LIST), &list).unwrap();
+        // Escrito antes que la lista: lo posterior si se lee.
+        std::fs::write(d.join("uno.sw"), b"1").unwrap();
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+        std::fs::OpenOptions::new().write(true).open(d.join("uno.sw")).unwrap().set_modified(old).unwrap();
+        let mut e = Erase::open(&d, None);
+        assert!(e.unread() && !e.busy());
+        assert!(e.hides("uno.sw"), "no se sabe si estaba borrado");
+        e.remove("otro.sw");
+        drop(e);
+        assert_eq!(std::fs::read(d.join(LIST)).unwrap(), list);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Con la lista entera y sin descifrar se lee lo escrito despues que ella, y nada de antes.

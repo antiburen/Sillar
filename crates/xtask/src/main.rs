@@ -1,7 +1,8 @@
 //! Herramientas del proyecto: `cargo x <orden>` (alias en `.cargo/config.toml`).
 //!
-//! Todo en Rust y sin dependencias: comprobaciones, niveles de prueba, minimos de las suites
-//! externas y vigilancia de los cambios en las pruebas. Ver `crates/xtask/README.md`.
+//! Todo en Rust y sin codigo de terceros: comprobaciones, niveles de prueba, minimos de las suites
+//! externas, vigilancia de los cambios en las pruebas y firma de las actualizaciones. Ver
+//! `crates/xtask/README.md`.
 
 #![forbid(unsafe_code)]
 
@@ -10,6 +11,7 @@ mod api;
 mod archivos;
 mod asignaciones;
 mod capas;
+mod claves;
 mod codificaciones;
 mod comprobar;
 mod confianza;
@@ -27,6 +29,7 @@ mod presupuestos;
 mod probar;
 mod proceso;
 mod protocolo;
+mod publicacion;
 mod puerta;
 mod rust;
 mod suites;
@@ -101,6 +104,22 @@ cargo x <orden>
       Genera los datos de sillar-encoding (crates/encoding/src/tables.rs y data/indices.bin) a partir de
       encodings.json e index-*.txt del Encoding Standard descargados en <carpeta>. Con --comprobar
       no escribe: falla si los del repositorio no coinciden.
+
+  clave nueva raiz-a|raiz-b|publicacion <carpeta>
+      Crea una clave de firma de las actualizaciones: la privada cifrada con una frase que se teclea
+      sin eco, y la publica. La carpeta esta fuera del repositorio. Una raiz ensena su semilla para
+      copiarla en papel.
+  clave autorizar --raiz <raiz.clave> --publica <hex|archivo.publica> --epoca N --salida <archivo>
+      Una raiz autoriza a publicar esa clave con la epoca N.
+  publicacion preparar v<version> --artefacto <instalador> (--anterior <manifiesto> | --primera)
+         --salida <cuerpo> [--urgente] [--rampa-horas N] [--windows-min V] [--url U] [--notas U]
+      Mide el instalador y escribe el cuerpo sin firmar. La etiqueta es la version de Cargo.toml.
+  publicacion firmar <cuerpo> --clave <publicacion.clave> --autorizacion <archivo> --salida <manifiesto>
+  publicacion renovar <manifiesto> ...   El mismo contenido con otra serie y otras fechas.
+  publicacion detener <manifiesto> ...   Lo mismo, marcado para que no se distribuya.
+  publicacion comprobar <manifiesto> [--artefacto <instalador>]
+      Con el mismo codigo que el navegador. Todas menos `nueva` y `autorizar` aceptan
+      --raices <carpeta con raiz-a.publica y raiz-b.publica>; sin ella, las del programa (sin definir).
 ";
 
 fn main() -> ExitCode {
@@ -152,6 +171,11 @@ fn main() -> ExitCode {
         }
         Some("codificaciones") => codificaciones::ejecutar(&raiz, args.get(1), tiene("--comprobar")),
         Some("formato-pendiente") => comprobar::formato_pendiente(&raiz, tiene("--crear")),
+        Some("clave") => decir(claves::ejecutar(&raiz, &args[1..], &mut claves::Terminal)),
+        Some("publicacion") => {
+            let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            decir(publicacion::ejecutar(&raiz, &args[1..], &mut claves::Terminal, ahora))
+        }
         Some("ayuda" | "--help" | "-h") => {
             print!("{AYUDA}");
             true
@@ -162,6 +186,11 @@ fn main() -> ExitCode {
         }
     };
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// El error de una orden, a la salida de errores.
+fn decir(r: Result<(), String>) -> bool {
+    r.inspect_err(|e| eprintln!("{e}")).is_ok()
 }
 
 /// El archivo dado, o la entrada estandar solo si se pide con `-`. Sin argumento no se lee: quien

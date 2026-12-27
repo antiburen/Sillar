@@ -52,6 +52,20 @@ fn las_operaciones_con_privadas_limpian_la_pila() {
     assert!(bytes >= 32 << 10, "se limpian {bytes} bytes de pila");
 }
 
+/// Lo mismo con Ed25519: la semilla, el escalar y el nonce no se quedan en la pila.
+#[test]
+fn las_firmas_ed25519_limpian_la_pila() {
+    let src = include_str!("ed25519.rs");
+    for (publica, dentro) in [("pub fn public_key(", "public_key_en"), ("pub fn sign(", "sign_en")] {
+        let cuerpo = codigo(body(src, publica));
+        assert!(cuerpo[1].starts_with(&format!("let r = {dentro}(")) && !cuerpo[1].contains('?'), "{cuerpo:?}");
+        assert_eq!((cuerpo[2], cuerpo[3], cuerpo.len()), ("borrar_pila();", "r", 5), "{publica}");
+        assert!(src.contains(&format!("#[inline(never)]\nfn {dentro}(")), "{dentro} tiene que quedar fuera de linea");
+    }
+    assert!(src.contains("#[inline(never)]\nfn borrar_pila() {"), "borrar_pila tiene que quedar fuera de linea");
+    exige(src, "fn borrar_pila()", &["let mut pila = [0u64; TRAMO];", "wipe_words(&mut pila);"]);
+}
+
 #[test]
 fn lo_secreto_se_borra_al_soltarse() {
     exige(PRIVADO, "Drop for Escalar<N>", &["wipe_u64(&mut self.0);"]);

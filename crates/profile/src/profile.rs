@@ -21,6 +21,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 4] = b"SILP";
+/// Cambiar lo que lleva un archivo del perfil es subir este numero para ese archivo, y en dos
+/// entregas: primero aprender a leerlo y despues escribirlo. Lo de un numero mayor ni se aparta ni
+/// se pisa.
 const VERSION: u16 = 1;
 /// Entradas maximas del historial.
 pub const MAX_HISTORY: usize = 50_000;
@@ -36,7 +39,7 @@ pub fn now() -> i64 {
 }
 
 /// Escribe un archivo del perfil (atomico; cifrado si `entropy` no es `None`). `Ok` si queda en
-/// disco, en su sitio o al lado.
+/// disco, en su sitio o al lado. Sobre uno de una version posterior no escribe (`Unsupported`).
 pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io::Result<()> {
     let mut out = Vec::with_capacity(payload.len() + 16);
     out.extend_from_slice(MAGIC);
@@ -52,7 +55,12 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
             out.extend_from_slice(payload);
         }
     }
-    sillar_sys::replace::write(path, &out)
+    sillar_sys::replace::write_unless(path, &out, from_newer)
+}
+
+/// Si el principio de un archivo del perfil es de un formato posterior.
+fn from_newer(head: &[u8]) -> bool {
+    head.strip_prefix(MAGIC).and_then(|r| r.first_chunk()).is_some_and(|v| u16::from_le_bytes(*v) > VERSION)
 }
 
 /// Escribe un archivo cifrado o, sin nada que guardar, lo borra; si el disco queda asi.
@@ -69,7 +77,7 @@ pub fn load_file(path: &Path, entropy: Option<&[u8]>) -> Option<Vec<u8>> {
     read_file(path, entropy).value()
 }
 
-/// Lo que hay en un archivo del perfil. Danado: tambien el de otra version.
+/// Lo que hay en un archivo del perfil. Uno de una version posterior es [`Stored::Unread`].
 pub fn read_file(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
     sillar_sys::replace::load(path, MAX_FILE, |data| open_file(data, entropy))
 }
@@ -81,6 +89,9 @@ pub fn read_file_now(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
 
 /// El contenido de un archivo del perfil ya leido.
 fn open_file(data: &[u8], entropy: Option<&[u8]>) -> Result<Vec<u8>, Bad> {
+    if from_newer(data) {
+        return Err(Bad::Newer);
+    }
     if data.len() < 7 || &data[..4] != MAGIC || u16::from_le_bytes([data[4], data[5]]) != VERSION {
         return Err(Bad::Damaged);
     }
@@ -720,7 +731,7 @@ impl Profile {
 
     /// El atras y adelante, con las entradas de sus marcos.
     pub fn read_session_history(&self) -> (Vec<SessionBack>, Vec<SessionFrames>) {
-        let data = self.tabs_file(F_SESSION_BACK, E_SESSION_BACK, reread::BACK);
+        let data = self.tabs_file(reread::BACK);
         let Some(data) = data else { return Default::default() };
         read_back(&data).unwrap_or_else(|| (before_asked::read(&data).unwrap_or_default(), Vec::new()))
     }
@@ -756,7 +767,7 @@ impl Profile {
 
     pub fn read_session_forms(&self) -> Vec<SessionForm> {
         // Los que se mandaron borrar no se leen.
-        let data = if self.unread.forms.is_some() { None } else { self.tabs_file(F_SESSION_FORMS, E_SESSION_FORMS, reread::FORMS) };
+        let data = if self.unread.forms.is_some() { None } else { self.tabs_file(reread::FORMS) };
         let file = data.and_then(|d| decode::<(u16, Vec<SessionForm>)>(&d).ok());
         file.filter(|f| f.0 == SESSION_FORMS_FORMAT).map(|f| f.1).unwrap_or_default()
     }
@@ -797,7 +808,7 @@ impl Profile {
 
     /// Los desplazamientos que cambiaron despues de guardar el atras y adelante.
     pub fn read_session_scroll(&self) -> Vec<SessionScroll> {
-        let data = self.tabs_file(F_SESSION_SCROLL, E_SESSION_SCROLL, reread::SCROLL);
+        let data = self.tabs_file(reread::SCROLL);
         let file = data.and_then(|d| decode::<(u16, Vec<SessionScroll>)>(&d).ok());
         file.filter(|f| f.0 == SESSION_SCROLL_FORMAT).map(|f| f.1).unwrap_or_default()
     }
@@ -810,7 +821,7 @@ impl Profile {
 
     /// El `sessionStorage` de las pestanas de la sesion guardada.
     pub fn read_session_storage(&self) -> Vec<SessionArea> {
-        let data = self.tabs_file(F_SESSION_STORAGE, E_SESSION_STORAGE, reread::AREAS);
+        let data = self.tabs_file(reread::AREAS);
         data.and_then(|d| decode(&d).ok()).unwrap_or_default()
     }
 

@@ -583,6 +583,23 @@ fn el_archivo_que_no_se_pudo_leer_queda_hasta_borrar_su_origen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// El de un formato posterior no se lee, ni se cambia, ni la web empieza otro encima.
+#[cfg(windows)]
+#[test]
+fn el_de_una_version_posterior_no_se_toca() {
+    let (dir, file) = saved_dir("posterior");
+    let mut newer = std::fs::read(&file).unwrap();
+    newer[6] = 2;
+    std::fs::write(&file, &newer).unwrap();
+    let mut t = T::with(Backend::with_disk(extractor(), Disk::open(&dir, Some(Arc::new(Xor)))));
+    unknown_errors(&mut t, 1);
+    t.b.flush();
+    drop(t);
+    assert_eq!(std::fs::read(&file).unwrap(), newer);
+    assert_eq!(databases(&dir), 1, "no se ha creado otro que lo tape");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// El borrado pedido con el bueno aun tomado tambien se cumple.
 #[cfg(windows)]
 #[test]

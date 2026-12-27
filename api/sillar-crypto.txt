@@ -212,6 +212,9 @@ der: fn tlv(tag: u8, body: &[u8], out: &mut Vec<u8>)
 der: fn uint(mag: &[u8], out: &mut Vec<u8>)
 der: fn wrap(tag: u8, body: &[u8]) -> Vec<u8>
 der: struct Reader<'a>
+eddsa: fn public_key(seed: &[u8; 32]) -> Result<[u8; 32], Error>
+eddsa: fn sign(seed: &[u8; 32], msg: &[u8]) -> Result<[u8; 64], Error>
+eddsa: fn verify(public: &[u8; 32], msg: &[u8], signature: &[u8; 64]) -> bool
 enum Error
 enum Hash
 fachada: fn aes_cbc_decrypt(key: &[u8], iv: &[u8], data: &[u8]) -> Result<Vec<u8>, Error>
@@ -222,6 +225,7 @@ fachada: fn ec_public_from_private(curve: Curve, d: &[u8]) -> Result<EcPrivate, 
 fachada: fn ecdsa_sign(curve: Curve, key: &EcPrivate, digest: &[u8]) -> Result<Vec<u8>, Error>
 fachada: fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32]
 fachada: fn md5(parts: &[&[u8]]) -> Result<[u8; 16], Error>
+fachada: fn pbkdf2_sha512(password: &[u8], salt: &[u8], iterations: u64, out: &mut [u8]) -> Result<(), Error>
 fachada: fn random(buf: &mut [u8]) -> Result<(), Error>
 fachada: fn random_u64() -> Result<u64, Error>
 fachada: fn rc4_pdf(key: &[u8], data: &[u8]) -> Result<Vec<u8>, Error>
@@ -364,6 +368,7 @@ mlkem: struct DecapsKey(Box<[u8; DK_LEN]>)
 mlkem: struct SharedSecret([u8; SS_LEN])
 mod alg
 mod der
+mod eddsa
 mod fachada
 mod jwk
 mod keccak

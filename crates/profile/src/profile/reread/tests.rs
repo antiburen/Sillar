@@ -361,3 +361,120 @@ fn el_local_storage_tomado_se_junta_sin_lo_borrado() {
     assert!(s.origins().is_empty(), "ha vuelto");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Pone en `path` un numero de formato del archivo.
+fn version(path: &Path, v: u8) {
+    let mut raw = std::fs::read(path).unwrap();
+    raw[4] = v;
+    std::fs::write(path, raw).unwrap();
+}
+
+/// Volver a una version anterior: lo de un formato posterior ni se aparta ni se pisa, se trabaje
+/// lo que se trabaje y por muchos arranques que pasen, y al volver sigue ahi.
+#[test]
+fn lo_de_una_version_posterior_queda_como_esta() {
+    let d = folder("posterior");
+    let mut p = Profile::open(&d);
+    let storage = LocalStorage::new();
+    p.open_storage(&storage);
+    p.settings.theme = THEME_DARK;
+    p.dirty_settings = true;
+    visit(&mut p, "https://a.example/");
+    p.toggle_bookmark("https://a.example/", "A");
+    p.downloads.push(DownloadRecord { id: 1, url: "u".into(), path: "p".into(), name: "n".into(), received: 1, total: 1, state: DL_COMPLETE, started: now() });
+    p.dirty_downloads = true;
+    p.save_session(window("https://a.example/"));
+    let back = [SessionBack { window: 0, tab: 0, url: "https://a.example/".into(), entries: Vec::new(), current: 0 }];
+    let areas = [SessionArea { window: 0, tab: 0, url: "https://a.example/".into(), items: Vec::new() }];
+    let scroll = [SessionScroll { window: 0, tab: 0, url: "https://a.example/".into(), at: (0.0, 5.0) }];
+    assert!(p.save_session_back(&back) && p.save_session_storage(&areas) && p.save_session_scroll(&scroll));
+    storage.apply("https://a.example", "https://a.example", &StorageOp::Set { key: "k".into(), value: "v".into() });
+    assert!(p.save() && p.flush_storage(&storage));
+    let mut passwords = crate::passwords::PasswordStore::open(Some(&d));
+    passwords.set_never("https://a.example", true);
+    assert!(passwords.save());
+    let names = [
+        F_SETTINGS,
+        "ajustes-copia.bin",
+        F_HISTORY,
+        F_BOOKMARKS,
+        F_DOWNLOADS,
+        F_SESSION,
+        F_SESSION_BACK,
+        F_SESSION_STORAGE,
+        F_SESSION_SCROLL,
+        F_STORAGE,
+        "contrasenas.bin",
+    ];
+    for name in names {
+        version(&d.join(name), 2);
+    }
+    let original: Vec<Vec<u8>> = names.iter().map(|n| std::fs::read(d.join(n)).unwrap()).collect();
+    for start in 0..4 {
+        let mut p = Profile::open(&d);
+        let storage = LocalStorage::new();
+        p.open_storage(&storage);
+        p.settings.theme = THEME_LIGHT;
+        p.dirty_settings = true;
+        visit(&mut p, "https://b.example/");
+        p.toggle_bookmark(&format!("https://b.example/{start}"), "B");
+        p.dirty_downloads = true;
+        p.save_session(window("https://b.example/"));
+        p.save_session_back(&back);
+        p.save_session_storage(&areas);
+        p.save_session_scroll(&scroll);
+        p.reread(true);
+        p.save();
+        p.flush_storage(&storage);
+        let mut passwords = crate::passwords::PasswordStore::open(Some(&d));
+        passwords.set_never("https://b.example", true);
+        passwords.save();
+        for (name, was) in names.iter().zip(&original) {
+            assert_eq!(&std::fs::read(d.join(name)).unwrap(), was, "{name}, arranque {start}");
+        }
+    }
+    let left: Vec<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(!left.iter().any(|n| n.contains(".apartado") || n.ends_with(".fallos")), "{left:?}");
+    // De vuelta a la version que lo escribio: esta lo suyo, con lo que se hizo entretanto.
+    for name in names {
+        version(&d.join(name), 1);
+    }
+    let p = Profile::open(&d);
+    assert_eq!(urls(&p), ["https://a.example/", "https://b.example/"]);
+    assert!(p.is_bookmarked("https://a.example/") && p.is_bookmarked("https://b.example/3"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// El numero de formato que va dentro de un archivo de pestanas tambien cuenta, aunque se escriba
+/// sin haberlo leido; borrar el historial si se lo lleva.
+#[test]
+fn las_pestanas_de_un_formato_posterior_no_se_pisan() {
+    let d = folder("pestanas-posteriores");
+    let mut p = Profile::open(&d);
+    let files = [
+        (F_SESSION_BACK, E_SESSION_BACK, SESSION_BACK_FORMAT),
+        (F_SESSION_FORMS, E_SESSION_FORMS, SESSION_FORMS_FORMAT),
+        (F_SESSION_SCROLL, E_SESSION_SCROLL, SESSION_SCROLL_FORMAT),
+    ];
+    for (name, entropy, format) in files {
+        save_file(&d.join(name), Some(entropy), &encode(&(format + 1, 0u32))).unwrap();
+    }
+    let original: Vec<Vec<u8>> = files.iter().map(|f| std::fs::read(d.join(f.0)).unwrap()).collect();
+    let back = [SessionBack { window: 0, tab: 0, url: "https://b.example/".into(), entries: Vec::new(), current: 0 }];
+    let forms = [SessionForm { window: 0, tab: 0, tab_url: "u".into(), key: "k".into(), frame: Vec::new(), form: Default::default() }];
+    let scroll = [SessionScroll { window: 0, tab: 0, url: "https://b.example/".into(), at: (0.0, 5.0) }];
+    assert!(p.save_session_back(&back));
+    assert!(p.save_session_forms(&forms));
+    assert!(p.save_session_scroll(&scroll));
+    for (file, was) in files.iter().zip(&original) {
+        assert_eq!(&std::fs::read(d.join(file.0)).unwrap(), was, "{}", file.0);
+    }
+    // Lo de ahora esta al lado y es lo que se restaura.
+    let mut p = Profile::open(&d);
+    assert_eq!(p.read_session_back().len(), 1);
+    p.clear_history_since(-1);
+    for (name, ..) in files {
+        assert!(!sillar_sys::replace::exists(&d.join(name)), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

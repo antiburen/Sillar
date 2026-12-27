@@ -31,6 +31,22 @@ pub(super) const DOWNLOADS: u16 = 64;
 pub(super) const SESSION: u16 = 128;
 pub(super) const STORAGE: u16 = 256;
 
+/// El archivo de pestanas de `bit`, su entropia y el numero de formato que va delante de su
+/// contenido, si lo lleva.
+fn tabs_of(bit: u8) -> (&'static str, &'static [u8], Option<u16>) {
+    match bit {
+        BACK => (F_SESSION_BACK, E_SESSION_BACK, Some(SESSION_BACK_FORMAT)),
+        FORMS => (F_SESSION_FORMS, E_SESSION_FORMS, Some(SESSION_FORMS_FORMAT)),
+        SCROLL => (F_SESSION_SCROLL, E_SESSION_SCROLL, Some(SESSION_SCROLL_FORMAT)),
+        _ => (F_SESSION_STORAGE, E_SESSION_STORAGE, None),
+    }
+}
+
+/// Si el contenido de un archivo de pestanas lleva un numero de formato posterior al conocido.
+fn later_format(data: &[u8], known: Option<u16>) -> bool {
+    known.is_some_and(|known| data.first_chunk().is_some_and(|f| u16::from_le_bytes(*f) > known))
+}
+
 /// Quita de unos permisos las decisiones de los sitios.
 pub type ResetSites = fn(&mut Vec<(String, u32)>);
 
@@ -52,6 +68,8 @@ pub(super) struct Unread {
     storage_retry: Backoff,
     /// Los de las pestanas que no se han podido leer: no se reescriben.
     pub tabs: Cell<u8>,
+    /// Los de las pestanas ya mirados en esta sesion.
+    seen: Cell<u8>,
     /// Los que tienen lo nuevo guardado al lado.
     pub beside: Cell<u16>,
     /// Los de al lado que no se han podido leer: tampoco esos se reescriben.
@@ -380,12 +398,16 @@ impl Profile {
         got
     }
 
-    /// El archivo de pestanas `name`; si no se puede leer, no se reescribe en esta sesion.
-    pub(super) fn tabs_file(&self, name: &str, entropy: &[u8], bit: u8) -> Option<Vec<u8>> {
+    /// El archivo de pestanas de `bit`; si no se puede leer, o es de un formato posterior, no se
+    /// reescribe en esta sesion.
+    pub(super) fn tabs_file(&self, bit: u8) -> Option<Vec<u8>> {
+        let (name, entropy, format) = tabs_of(bit);
         let path = self.dir.as_ref()?.join(name);
+        self.unread.seen.set(self.unread.seen.get() | bit);
+        let newer = |d: &[u8]| later_format(d, format);
         let own = match read_file(&path, Some(entropy)) {
-            Stored::Value(data) => Some(data),
-            Stored::Unread => {
+            Stored::Value(data) if !newer(&data) => Some(data),
+            Stored::Value(_) | Stored::Unread => {
                 self.unread.tabs.set(self.unread.tabs.get() | bit);
                 None
             }
@@ -400,8 +422,8 @@ impl Profile {
         // Lo de al lado, si lo hay, es lo mas nuevo.
         let side = sillar_sys::replace::beside(&path);
         match read_file(&side, Some(entropy)) {
-            Stored::Value(data) => return Some(data),
-            Stored::Unread => set(&self.unread.blocked, bit.into(), true),
+            Stored::Value(data) if !newer(&data) => return Some(data),
+            Stored::Value(_) | Stored::Unread => set(&self.unread.blocked, bit.into(), true),
             Stored::Damaged => {
                 pending::set_aside(&side);
             }
@@ -410,9 +432,40 @@ impl Profile {
         own
     }
 
-    /// Si el archivo de pestanas `bit` es el de una sesion que no se ha leido.
+    /// Si el archivo de pestanas `bit` no se debe pisar: es de una sesion que no se ha leido, o el
+    /// mismo no se ha podido leer o es de un formato posterior.
     pub(super) fn keeps_tabs_file(&self, bit: u8) -> bool {
+        if self.unread.seen.get() & bit == 0 {
+            self.spare_newer_tabs(bit);
+        }
         self.unread.session.is_some() || self.unread.tabs.get() & bit != 0
+    }
+
+    /// Antes de escribir un archivo de pestanas que nadie ha leido: deja fuera el suyo, o el de al
+    /// lado, si es de un formato posterior. Solo eso: uno que ahora no se puede abrir se intenta
+    /// escribir como siempre, y se vuelve a mirar la proxima vez.
+    fn spare_newer_tabs(&self, bit: u8) {
+        let Some(dir) = &self.dir else { return };
+        let (name, entropy, format) = tabs_of(bit);
+        // `None`: ahora no se puede saber.
+        let newer = |path: &Path| match std::fs::read(path) {
+            Ok(data) => Some(match open_file(&data, Some(entropy)) {
+                Ok(content) => later_format(&content, format),
+                Err(e) => matches!(e, Bad::Newer),
+            }),
+            Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then_some(false),
+        };
+        let path = dir.join(name);
+        let (own, side) = (newer(&path), newer(&sillar_sys::replace::beside(&path)));
+        if own == Some(true) {
+            self.unread.tabs.set(self.unread.tabs.get() | bit);
+        }
+        if side == Some(true) {
+            set(&self.unread.blocked, bit.into(), true);
+        }
+        if own.is_some() && side.is_some() {
+            self.unread.seen.set(self.unread.seen.get() | bit);
+        }
     }
 
     /// Borra lo apartado y los temporales de `names`: pueden tener lo que se esta borrando.
@@ -440,6 +493,13 @@ impl Profile {
         self.dirty_history = true;
         self.purge(&[F_HISTORY, F_SESSION, F_SESSION_BACK, F_SESSION_FORMS, F_SESSION_STORAGE, F_SESSION_SCROLL]);
         let Some(dir) = self.dir.clone() else { return };
+        // Lo de las pestanas que no se puede leer (tomado, o de una version posterior) lleva
+        // direcciones y no se va a reescribir: se borra.
+        for bit in [BACK, FORMS, AREAS, SCROLL] {
+            if self.keeps_tabs_file(bit) {
+                let _ = sillar_sys::replace::remove(&dir.join(tabs_of(bit).0));
+            }
+        }
         if let Some(mut notes) = self.unread.history.take() {
             // Si alcanza a todo lo que pueda haber, se cumple sin leerlo.
             if since > now() - HISTORY_MAX_AGE {
@@ -453,9 +513,6 @@ impl Profile {
         }
         // La sesion anterior sin leer lleva direcciones: se va entera, con lo de sus pestanas.
         if let Some(mut notes) = self.unread.session.take() {
-            for name in [F_SESSION_BACK, F_SESSION_FORMS, F_SESSION_STORAGE, F_SESSION_SCROLL] {
-                let _ = sillar_sys::replace::remove(&dir.join(name));
-            }
             if notes.erase(&dir.join(F_SESSION)) {
                 notes.done();
                 self.session_unsaved = !self.session.is_empty();

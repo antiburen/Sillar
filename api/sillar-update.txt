@@ -1,0 +1,89 @@
+# Interfaz publica de sillar-update (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Authorization:: fn line(&self) -> String
+Authorization:: fn parse_line(line: &str) -> Result<Authorization, Error>
+Authorization:: fn sign(root: Root, root_seed: &[u8; 32], epoch: u32, key: [u8; 32]) -> Result<Authorization, Error>
+Authorization:: fn signed_by(&self, root: &[u8; 32]) -> bool
+Error::BadSignature
+Error::Channel
+Error::Crypto
+Error::Expired
+Error::Malformed(&'static str)
+Error::NoRoot
+Error::OldEpoch
+Error::OldSerial
+Error::Platform
+Error::Product
+Error::TooLarge
+Manifest:: fn parse(body: &str) -> Result<Manifest, Error>
+Manifest:: fn to_body(&self) -> String
+Root:: fn name(self) -> &'static str
+Root:: fn parse(text: &str) -> Option<Root>
+Verified:: fn applies(&self, current: Version, os: Version) -> bool
+Verified:: fn artifact(&self) -> &Artifact
+Version:: fn parse(text: &str) -> Option<Version>
+const MAX_SIGNED: usize
+const PRODUCT: &str
+const STABLE: &str
+const WINDOWS_X64: &str
+enum Error
+fn due(manifest: &Manifest, draw: u8, now: u64) -> bool
+impl Authorization
+impl Manifest
+impl Root
+impl Verified
+impl Version
+impl std::fmt::Display for Error
+impl std::fmt::Display for Version
+manifest: Artifact.platform: String
+manifest: Artifact.sha256: [u8; 32]
+manifest: Artifact.size: u64
+manifest: Artifact.url: String
+manifest: Manifest.artifacts: Vec<Artifact>
+manifest: Manifest.channel: String
+manifest: Manifest.expires: u64
+manifest: Manifest.issued: u64
+manifest: Manifest.notes: String
+manifest: Manifest.product: String
+manifest: Manifest.published: u64
+manifest: Manifest.rollout_hours: u32
+manifest: Manifest.serial: u64
+manifest: Manifest.stopped: bool
+manifest: Manifest.urgent: bool
+manifest: Manifest.version: Version
+manifest: Manifest.windows_min: Version
+manifest: const MAX_ARTIFACT: u64
+manifest: const MAX_ROLLOUT_HOURS: u32
+manifest: const MAX_VALIDITY: u64
+manifest: struct Artifact
+manifest: struct Manifest
+signed: Authorization.epoch: u32
+signed: Authorization.key: [u8; 32]
+signed: Authorization.root: Root
+signed: Authorization.signature: [u8; 64]
+signed: Root::A
+signed: Root::B
+signed: Seen.body: [u8; 32]
+signed: Seen.epoch: u32
+signed: Seen.issued: u64
+signed: Seen.serial: u64
+signed: Trust.min_epoch: u32
+signed: Trust.roots: [Option<[u8; 32]>; 2]
+signed: Verified.epoch: u32
+signed: Verified.manifest: Manifest
+signed: Verified.now: u64
+signed: Verified.seen: Seen
+signed: const TRUST: Trust
+signed: enum Root
+signed: fn sign_manifest(body: &str, auth: &Authorization, seed: &[u8; 32]) -> Result<Vec<u8>, Error>
+signed: fn verify(data: &[u8], trust: &Trust, channel: &str, platform: &str, seen: &Seen, clock: u64) -> Result<Verified, Error>
+signed: struct Authorization
+signed: struct Seen
+signed: struct Trust
+signed: struct Verified
+use manifest::{Artifact, MAX_ARTIFACT, MAX_ROLLOUT_HOURS, MAX_VALIDITY, Manifest}
+use signed::{Authorization, Root, Seen, TRUST, Trust, Verified, sign_manifest, verify}
+use version::Version
+version: Version.major: u32
+version: Version.minor: u32
+version: Version.patch: u32
+version: struct Version

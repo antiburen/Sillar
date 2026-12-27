@@ -8,6 +8,11 @@ use std::ffi::c_void;
 // ---------- constantes ----------
 pub const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
+pub const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+pub const ENABLE_PROCESSED_INPUT: u32 = 0x0001;
+pub const ENABLE_LINE_INPUT: u32 = 0x0002;
+pub const ENABLE_ECHO_INPUT: u32 = 0x0004;
+
 pub const GENERIC_READ: u32 = 0x8000_0000;
 pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const GENERIC_ALL: u32 = 0x1000_0000;
@@ -417,6 +422,10 @@ unsafe extern "system" {
     pub safe fn GetCurrentProcess() -> HANDLE;
     pub safe fn GetCurrentProcessId() -> u32;
     pub safe fn GetCurrentThreadId() -> u32;
+    pub safe fn GetStdHandle(which: u32) -> HANDLE;
+    pub fn GetConsoleMode(console: HANDLE, mode: *mut u32) -> BOOL;
+    pub fn SetConsoleMode(console: HANDLE, mode: u32) -> BOOL;
+    pub fn ReadConsoleW(console: HANDLE, buffer: *mut u16, chars: u32, read: *mut u32, control: *const c_void) -> BOOL;
     pub fn LoadLibraryExW(name: *const u16, file: HANDLE, flags: u32) -> HMODULE;
     pub fn GetModuleHandleW(name: *const u16) -> HMODULE;
     pub fn GetProcAddress(module: HMODULE, name: *const u8) -> *mut c_void;

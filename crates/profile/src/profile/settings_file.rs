@@ -167,12 +167,15 @@ impl Profile {
         let generation = self.settings_file.generation.saturating_add(u32::from(self.dirty_settings));
         let data = encode_settings(&self.settings, generation);
         let copy = dir.join(F_SETTINGS_COPY);
-        let copied = save_file(&copy, None, &data).is_ok();
-        if !copied && sillar_sys::replace::remove(&copy).is_err() {
+        let written = save_file(&copy, None, &data);
+        // Una copia de una version posterior se queda como esta.
+        let newer = written.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::Unsupported);
+        let copied = written.is_ok();
+        if !copied && !newer && sillar_sys::replace::remove(&copy).is_err() {
             // Quedaria una copia vieja al lado de un principal nuevo: se intenta mas tarde.
             return;
         }
-        self.settings_file = SettingsFile { generation, copy_due: !copied };
+        self.settings_file = SettingsFile { generation, copy_due: !copied && !newer };
         if self.dirty_settings && save_file(&dir.join(F_SETTINGS), None, &data).is_ok() {
             self.dirty_settings = false;
         }

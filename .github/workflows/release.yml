@@ -1,17 +1,16 @@
 name: Release
 
-# Publica el ejecutable de Windows en Releases.
-# - Al empujar una etiqueta v*: release pública.
-# - A mano (workflow_dispatch): solo un borrador (draft), para revisarlo antes de publicar.
+# Compila el ejecutable de Windows y lo deja en una release en borrador (draft): la publica el dueño
+# después de comprobarla. La etiqueta tiene que ser la versión de Cargo.toml (v0.1.0); a mano
+# (workflow_dispatch) se admite además con "-prueba" detrás.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Etiqueta de la release (se crea al publicar el borrador)"
+        description: "Etiqueta de la release: v<versión de Cargo.toml>, con o sin -prueba (se crea al publicar el borrador)"
         required: true
-        default: "v0.0.0-prueba"
 
 # Sin acciones de terceros: solo las herramientas que ya trae el runner (git, rustup, gh, pwsh).
 # Es el unico workflow con permiso de escritura.
@@ -39,6 +38,13 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q --depth 1 origin "${GITHUB_SHA}"
           git checkout -q FETCH_HEAD
+      - name: La etiqueta es la versión
+        run: |
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([0-9]*\.[0-9]*\.[0-9]*\)"\r\{0,1\}$/\1/p' Cargo.toml)"
+          if [ -z "$version" ]; then echo "Cargo.toml no tiene una versión MAYOR.MENOR.PARCHE"; exit 1; fi
+          esperada="v${version}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "$TAG" = "${esperada}-prueba" ]; then exit 0; fi
+          if [ "$TAG" != "$esperada" ]; then echo "La etiqueta $TAG no es la versión de Cargo.toml ($esperada)"; exit 1; fi
       - name: Rust estable
         run: |
           rustup update stable --no-self-update
@@ -84,10 +90,11 @@ jobs:
 
           ## What's changed
           NOTES
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then borrador="--draft"; else borrador=""; fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          # Lo ya publicado no se cambia: solo se completa un borrador.
+          if borrador="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$borrador" != "true" ]; then echo "La release $TAG ya está publicada"; exit 1; fi
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* $borrador --target "$GITHUB_SHA" \
+            gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" \
               --title "Sillar $TAG" --notes-file notes-fijas.md --generate-notes
           fi

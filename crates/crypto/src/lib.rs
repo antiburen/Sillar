@@ -25,6 +25,7 @@ pub mod der;
 mod ec;
 mod ecpoint;
 mod ed25519;
+pub mod eddsa;
 pub mod fachada;
 mod hmac;
 pub mod jwk;

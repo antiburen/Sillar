@@ -1,12 +1,19 @@
 # sillar-xtask
 
-The project's tooling, in Rust and without dependencies: `cargo x <orden>` (alias in `.cargo/config.toml`;
+The project's tooling, in Rust and without third-party code: `cargo x <orden>` (alias in `.cargo/config.toml`;
 `cargo x ayuda` (help) lists the commands). It is not part of the browser.
 
 ## Allowed dependencies
-None. `#![forbid(unsafe_code)]`.
+`sillar-update`, `sillar-crypto` and `sillar-sys`, only for signing updates. `#![forbid(unsafe_code)]`.
 
 ## Commands
+- `cargo x clave nueva|autorizar` (key): the signing keys of the updates. The private key is written encrypted
+  (PBKDF2-HMAC-SHA-512 and AES-256-GCM) to a folder outside the repository; the passphrase is only typed, without echo,
+  so it needs a real console (PowerShell, cmd or Windows Terminal; not Git Bash). Creating a root prints its seed for
+  the paper copy and refuses to do it if the output is redirected.
+- `cargo x publicacion preparar|firmar|comprobar|renovar|detener` (release: prepare, sign, check, renew, halt): the
+  signed manifest, checked with the browser's own `sillar-update`. Nothing is uploaded. See
+  `docs/estado/actualizaciones.md`.
 - `cargo x comprobar [--sin-formato] [--sin-clippy]` (check; the flags skip formatting and clippy):
   - formatting (the `pruebas/formato-pendiente.txt` list, files still pending formatting, only shrinks) and clippy with `-D warnings`;
   - `unsafe` only in the crates listed in `CRATES_UNSAFE` (`src/confinamiento.rs`: `crates/sys`, `crates/arch`; the workspace lints

@@ -39,7 +39,7 @@ crate sillar-webgl      0  dev:sillar-sys dev:sillar-sys-gpu
 crate sillar-shmem      3  sillar-sys
 crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-crypto dev:sillar-media dev:sillar-opus
 crate sillar-opus       1  sillar-arch dev:sillar-sys
-crate sillar-xtask      0
+crate sillar-xtask      5  sillar-crypto sillar-sys sillar-update
 crate sillar-css-syntax 0
 # Hilos comunes de decodificacion de un proceso.
 crate sillar-pool       0
@@ -65,6 +65,7 @@ crate sillar-text       1  sillar-codec sillar-unicode
 crate sillar-sys-gpu     3  sillar-sys sillar-sys-ffi
 crate sillar-webgl-gpu  4  sillar-sys sillar-webgl sillar-sys-gpu
 crate sillar-crypto     3  sillar-arch sillar-sys sillar-url dev:sillar-crypto
+crate sillar-update     4  sillar-crypto
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 3 sillar-sys sillar-sys-ffi
 # Voz, ubicacion, sensores, mandos y llaves de acceso (con unsafe): solo el lado del navegador.

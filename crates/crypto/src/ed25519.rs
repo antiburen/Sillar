@@ -7,9 +7,14 @@
 //! mascara ([`Fe::select`]), y la reduccion modulo L resta siempre y elige con mascara. Lo publico
 //! (verificar: clave publica, firma y mensaje) usa las mismas rutinas.
 //!
+//! Las operaciones con la semilla van en una funcion aparte y despues se limpia su pila
+//! ([`borrar_pila`]), como las de las curvas NIST: asi no quedan el escalar, el nonce ni los
+//! intermedios de la aritmetica.
+//!
 //! Verificacion estricta, como Chrome: `S < L`, codificaciones canonicas de `A` y de `R`, `A` y `R`
 //! sin orden pequeno y ecuacion sin cofactor `[S]B = R + [k]A`.
 
+use crate::curvas::privado::TRAMO;
 use crate::{Error, Hash, fachada, wipe, wipe_words};
 
 const MASK51: u64 = (1 << 51) - 1;
@@ -427,8 +432,22 @@ fn expand(seed: &[u8; 32]) -> Result<([u8; 32], [u8; 32]), Error> {
     Ok((a, prefix))
 }
 
+/// Pisa con ceros el tramo de pila que acaba de usar la operacion: el mismo que las curvas NIST.
+#[inline(never)]
+fn borrar_pila() {
+    let mut pila = [0u64; TRAMO];
+    wipe_words(&mut pila);
+}
+
 /// Clave publica de una semilla.
 pub fn public_key(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
+    let r = public_key_en(seed);
+    borrar_pila();
+    r
+}
+
+#[inline(never)]
+fn public_key_en(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
     let (mut a, mut prefix) = expand(seed)?;
     let d2 = d().add(&d());
     let p = Point::base().mul(&a, &d2).encode();
@@ -439,6 +458,13 @@ pub fn public_key(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
 
 /// Firma (RFC 8032, 5.1.6). `public` debe ser la clave de `seed`.
 pub fn sign(seed: &[u8; 32], public: &[u8; 32], msg: &[u8]) -> Result<[u8; 64], Error> {
+    let r = sign_en(seed, public, msg);
+    borrar_pila();
+    r
+}
+
+#[inline(never)]
+fn sign_en(seed: &[u8; 32], public: &[u8; 32], msg: &[u8]) -> Result<[u8; 64], Error> {
     let (mut a, mut prefix) = expand(seed)?;
     let d2 = d().add(&d());
     let mut r = reduce(&sha512(&[&prefix, msg])?);

@@ -7,7 +7,7 @@ processes and sandbox, TLS (Schannel), CNG (hashes and randomness), DPAPI, Media
 ## Windows and Linux
 A module that has something of each system is split: `module.rs` holds the interface and what is common, without
 `cfg` other than the choice of implementation, and `module/windows.rs` and `module/linux.rs` hold the rest (`memory`,
-`wait`, `process`, `system`, `time`, `net`, `scratch`, `links`, `tls`, `media`, `power`, `window`; `alloc` needs no
+`wait`, `process`, `system`, `time`, `net`, `scratch`, `links`, `tls`, `media`, `power`, `terminal`, `window`; `alloc` needs no
 system of its own). What Linux
 does not have yet returns an "unsupported" error (in `tls`, connecting and checking a chain fail: there is no system TLS
 there). `replace` is the same code on both. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
@@ -31,6 +31,8 @@ Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
   MD5 only for checking conformance vectors) plus DPAPI; callers go through `sillar-crypto`. Certificate validation is
   never disabled.
 - `random`, `memory::wipe`: system randomness and wiping of secrets.
+- `terminal::read_secret`: a line typed at the console without echo (the passphrase of a signing key); it refuses
+  redirected input.
 - `replace`, `system::write_atomic`, `system::replace_file`: files that are rewritten whole, on disk before they
   return. `system::private` and `create_private_dir_all` make what is created readable by its user only (0600, 0700;
   on Windows the folder's permissions are inherited).

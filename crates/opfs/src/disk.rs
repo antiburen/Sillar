@@ -207,6 +207,10 @@ pub(crate) fn load(dir: &Path, cipher: Option<&Arc<dyn Cipher>>) -> Result<Optio
     }
     let mut data = Vec::new();
     file.read_to_end(&mut data).map_err(|_| Bad::Unread)?;
+    // De un formato posterior: esta, no se entiende y no se toca.
+    if data.strip_prefix(&MAGIC[..7]).and_then(<[u8]>::first).is_some_and(|&v| v > MAGIC[7]) {
+        return Err(Bad::Unread);
+    }
     let sealed = match data.strip_prefix(MAGIC).and_then(|r| r.first()) {
         Some(0) => false,
         Some(1) => true,

@@ -19,12 +19,20 @@ pub(crate) fn save(path: &Path, entropy: &[u8], plain: &[u8]) -> Result<(), NetE
     data.push(VERSION);
     data.extend_from_slice(&blob);
     // Entero en disco, en su sitio o, si otro programa no deja sustituirlo, al lado.
-    sillar_sys::replace::write(path, &data).map_err(|e| NetError::Io(e.kind()))
+    sillar_sys::replace::write_unless(path, &data, from_newer).map_err(|e| NetError::Io(e.kind()))
+}
+
+/// Si el principio de un archivo es de un formato posterior: ni se aparta ni se pisa.
+fn from_newer(head: &[u8]) -> bool {
+    head.strip_prefix(MAGIC).and_then(<[u8]>::first).is_some_and(|&v| v > VERSION)
 }
 
 /// Lo que hay en `path`; `patient`: esperando a quien lo tenga tomado.
 pub(crate) fn load(path: &Path, entropy: &[u8], patient: bool) -> Stored<Vec<u8>> {
     let parse = |data: &[u8]| {
+        if from_newer(data) {
+            return Err(Bad::Newer);
+        }
         let body = (data.len() >= 5 && &data[..4] == MAGIC && data[4] == VERSION).then(|| &data[5..]).ok_or(Bad::Damaged)?;
         sillar_crypto::seal::unprotect(body, entropy).map_err(|_| Bad::Unread)
     };
@@ -69,6 +77,19 @@ pub(crate) fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lo_de_una_version_posterior_no_se_toca() {
+        let dir = std::env::temp_dir().join(format!("sillar-net-posterior-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.bin");
+        let newer = [&MAGIC[..], &[VERSION + 1], b"lo que sea"].concat();
+        std::fs::write(&p, &newer).unwrap();
+        assert_eq!(load(&p, b"kind-a", true), Stored::Unread);
+        assert!(save(&p, b"kind-a", b"lo viejo").is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), newer);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn roundtrip_and_tamper() {

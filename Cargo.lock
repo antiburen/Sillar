@@ -832,6 +832,13 @@ name = "sillar-unicode"
 version = "0.1.0"
 
 [[package]]
+name = "sillar-update"
+version = "0.1.0"
+dependencies = [
+ "sillar-crypto",
+]
+
+[[package]]
 name = "sillar-url"
 version = "0.1.0"
 dependencies = [
@@ -1391,3 +1398,8 @@ version = "0.1.0"
 [[package]]
 name = "sillar-xtask"
 version = "0.1.0"
+dependencies = [
+ "sillar-crypto",
+ "sillar-sys",
+ "sillar-update",
+]

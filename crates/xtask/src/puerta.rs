@@ -109,6 +109,17 @@ mod pruebas {
     }
 
     #[test]
+    fn la_release_sale_en_borrador_y_con_la_etiqueta_de_la_version() {
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let flujo = std::fs::read_to_string(raiz.join(".github/workflows/release.yml")).unwrap().replace('\r', "");
+        let crean: Vec<&str> = flujo.lines().filter(|l| l.contains("gh release create")).collect();
+        assert!(!crean.is_empty() && crean.iter().all(|l| l.contains("--draft")), "{crean:?}");
+        // La etiqueta se compara con la version antes de compilar.
+        let compara = flujo.find("[ \"$TAG\" != \"$esperada\" ]").expect("sin comparar la etiqueta");
+        assert!(flujo.contains("esperada=\"v${version}\"") && compara < flujo.find("cargo build --release").unwrap());
+    }
+
+    #[test]
     fn la_variable_de_pruebas_no_llega_a_la_publicacion() {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let leer = |f: &str| std::fs::read_to_string(raiz.join(f)).unwrap().replace('\r', "");

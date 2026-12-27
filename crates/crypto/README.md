@@ -30,6 +30,8 @@ List, for certificate wildcards in `x509::policy`).
 - `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_bytes`, `decapsulate`),
   `SharedSecret`. Used by the `X25519MLKEM768` group of `sillar-tls`; not exposed to WebCrypto. `from_seed` and
   `encapsulate_with` (chosen randomness) only exist with the test-only feature `pruebas`.
+- `eddsa`: Ed25519 outside WebCrypto (`public_key`, `sign`, strict `verify`), for what the program itself signs and checks
+  (signed updates). Signing computes the public key from the seed.
 - `fachada`: the choice between the system backend and our own code; `ec_generate`, `ec_public_from_private`,
   `ecdsa_sign`, `Curve`, `EcPrivate`.
 - `prim`: `Sha1`, `HashKind`/`Hasher`/`Sha256`/`Sha512` (cloneable), `Hmac`, `hkdf_extract`, `hkdf_expand`, `hkdf_expand_label`,

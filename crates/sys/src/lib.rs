@@ -24,6 +24,7 @@ pub mod sandbox;
 pub mod sandbox;
 pub mod scratch;
 pub mod system;
+pub mod terminal;
 pub mod time;
 pub mod tls;
 #[cfg(windows)]

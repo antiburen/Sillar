@@ -23,6 +23,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"SILSW\x01\x00\x00";
+/// Si el principio es de un formato posterior: esta, no se entiende y no se toca.
+fn newer(data: &[u8]) -> bool {
+    data.strip_prefix(&MAGIC[..5]).and_then(<[u8]>::first).is_some_and(|&v| v > MAGIC[5])
+}
 /// Entropia de DPAPI de estos archivos.
 const E_SW: &[u8] = b"sillar-serviceworkers-v1";
 /// Extension de los archivos, y de los que se estan escribiendo.
@@ -367,6 +371,9 @@ impl Store {
         let mut head = [0u8; 9 + 8];
         f.read_exact(&mut head).map_err(failed)?;
         let len = u32::from_le_bytes([head[9], head[10], head[11], head[12]]) as usize;
+        if newer(&head) {
+            return Err(Bad::Unread);
+        }
         if &head[..8] != MAGIC || len > MAX_HEADER {
             return Err(Bad::Damaged);
         }
@@ -382,6 +389,9 @@ impl Store {
             return Err(Bad::Damaged);
         }
         let data = std::fs::read(path).map_err(|_| Bad::Unread)?;
+        if newer(&data) {
+            return Err(Bad::Unread);
+        }
         let flag = *data.get(8).filter(|_| data.starts_with(MAGIC)).ok_or(Bad::Damaged)?;
         let (head, rest) = record(&data[9..]).ok_or(Bad::Damaged)?;
         let (body, _) = record(rest).ok_or(Bad::Damaged)?;
@@ -597,6 +607,30 @@ mod tests {
         // Se mira con el barrido, no al abrir.
         assert_eq!(Store::open(&d, Some(Arc::new(Sealed(true)))).listing().count(), 0);
         assert!(files(&d).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// El de un formato posterior no se borra, ni al mirarlo ni al recortar, y queda como esta.
+    #[test]
+    fn el_de_una_version_posterior_no_se_toca() {
+        let d = temp("posterior");
+        let k = key("https://a.example");
+        let cipher = || Some(Arc::new(Flip) as Arc<dyn Cipher>);
+        Store::open(&d, cipher()).save(&k, &[Item::str("x")]);
+        let file = files(&d).remove(0);
+        let mut newer = std::fs::read(&file).unwrap();
+        newer[5] = 2;
+        std::fs::write(&file, &newer).unwrap();
+        let mut s = Store::open(&d, cipher());
+        assert!(s.load(&k).is_empty());
+        assert_eq!(s.listing().count(), 0);
+        s.keep_within(HashSet::new());
+        drop(s);
+        assert_eq!(files(&d), std::slice::from_ref(&file));
+        // Lo que la web guarde mientras va a otro archivo.
+        Store::open(&d, cipher()).save(&k, &[Item::str("de la anterior")]);
+        assert_eq!(files(&d).len(), 2);
+        assert_eq!(std::fs::read(&file).unwrap(), newer);
         let _ = std::fs::remove_dir_all(&d);
     }
 

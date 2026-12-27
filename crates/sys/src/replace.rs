@@ -7,6 +7,9 @@
 //! lo lee no debe escribir encima. Lo que se lee y no se entiende se aparta en
 //! `<archivo>.apartado` ([`set_aside`]) en vez de perderse.
 //!
+//! Lo que escribio una version posterior ([`Bad::Newer`]) se trata como lo que no se puede leer:
+//! ni se aparta ni se pisa ([`write_unless`]), y vuelve a valer al volver a esa version.
+//!
 //! Lo nuevo de un archivo que no se puede leer se guarda en otro ([`beside`]), que se carga al
 //! arrancar y se junta con el de antes cuando este vuelve a leerse. Sin eso, en un perfil copiado
 //! a otro equipo (no se descifrara nunca) lo del primer dia se olvidaria en cada cierre.
@@ -18,7 +21,7 @@
 use crate::system::{rename_over, write_temp};
 use std::cell::Cell;
 use std::fs::File;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -59,6 +62,9 @@ pub enum Bad {
     Unread,
     /// No es lo que deberia.
     Damaged,
+    /// Es de un formato posterior al que se entiende: [`Stored::Unread`], sin darlo nunca por
+    /// perdido.
+    Newer,
 }
 
 /// Lo que hay guardado.
@@ -66,7 +72,8 @@ pub enum Bad {
 pub enum Stored<T> {
     Missing,
     Value(T),
-    /// Hay algo y no se ha podido leer o descifrar: no se escribe encima.
+    /// Hay algo y no se ha podido leer o descifrar, o es de una version posterior: no se escribe
+    /// encima.
     Unread,
     /// Se ha leido y no es lo que deberia: se aparta ([`set_aside`]).
     Damaged,
@@ -127,10 +134,33 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     done
 }
 
+/// [`write`] que no pisa lo de una version posterior: si `newer` reconoce como tal el principio
+/// ([`HEAD`] bytes como mucho) del archivo o de lo que hay al lado, no se escribe nada.
+pub fn write_unless(path: &Path, data: &[u8], newer: impl Fn(&[u8]) -> bool) -> io::Result<()> {
+    if starts(path, &newer) || starts(&aside(path), &newer) {
+        return Err(io::Error::new(ErrorKind::Unsupported, "newer format"));
+    }
+    write(path, data)
+}
+
+/// Lo que se le ensena a `newer` de cada archivo.
+pub const HEAD: usize = 16;
+
+fn starts(path: &Path, newer: &impl Fn(&[u8]) -> bool) -> bool {
+    head(path).is_ok_and(|h| newer(&h))
+}
+
+fn head(path: &Path) -> io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(HEAD);
+    File::open(path)?.take(HEAD as u64).read_to_end(&mut head)?;
+    Ok(head)
+}
+
 enum Contents {
     Missing,
     Unread,
-    TooBig,
+    /// Pasa de lo que se lee; dentro, su principio.
+    TooBig(Vec<u8>),
     Data(Vec<u8>),
 }
 
@@ -143,8 +173,8 @@ fn again(left: u32) -> bool {
 /// quede plazo comun.
 fn contents(path: &Path, max: u64, tries: u32) -> Contents {
     for left in (0..tries).rev() {
-        match std::fs::metadata(path).and_then(|m| if m.len() > max { Ok(None) } else { std::fs::read(path).map(Some) }) {
-            Ok(data) => return data.map_or(Contents::TooBig, Contents::Data),
+        match std::fs::metadata(path).and_then(|m| if m.len() > max { head(path).map(Err) } else { std::fs::read(path).map(Ok) }) {
+            Ok(data) => return data.map_or_else(Contents::TooBig, Contents::Data),
             Err(e) if e.kind() == ErrorKind::NotFound => return Contents::Missing,
             Err(_) if !again(left) => break,
             Err(_) => std::thread::sleep(PAUSE),
@@ -206,7 +236,7 @@ fn understood<T>(path: &Path, data: &[u8], parse: &impl Fn(&[u8]) -> Result<T, B
     let value = parse(data);
     match value {
         Err(Bad::Unread) if lost(path, data) => Err(Bad::Damaged),
-        Err(Bad::Unread) => value,
+        Err(Bad::Unread | Bad::Newer) => value,
         _ => {
             found(path);
             value
@@ -244,23 +274,26 @@ fn load_trying<T>(path: &Path, max: u64, tries: u32, parse: impl Fn(&[u8]) -> Re
                     let _ = rename_over(&new, path);
                     return Stored::Value(value);
                 }
-                Err(Bad::Unread) => return Stored::Unread,
+                Err(Bad::Unread | Bad::Newer) => return Stored::Unread,
                 Err(Bad::Damaged) => damaged = true,
             },
             Contents::Unread => return Stored::Unread,
-            Contents::TooBig => damaged = true,
+            // Una version posterior puede admitir mas.
+            Contents::TooBig(head) if matches!(parse(&head), Err(Bad::Newer)) => return Stored::Unread,
+            Contents::TooBig(_) => damaged = true,
             Contents::Missing => {}
         }
     }
     let old = match contents(path, max, tries) {
         Contents::Data(data) => match understood(path, &data, &parse) {
             Ok(value) => Stored::Value(value),
-            Err(Bad::Unread) => Stored::Unread,
+            Err(Bad::Unread | Bad::Newer) => Stored::Unread,
             Err(Bad::Damaged) => Stored::Damaged,
         },
         Contents::Missing if damaged => Stored::Damaged,
         Contents::Missing => Stored::Missing,
-        Contents::TooBig => Stored::Damaged,
+        Contents::TooBig(head) if matches!(parse(&head), Err(Bad::Newer)) => Stored::Unread,
+        Contents::TooBig(_) => Stored::Damaged,
         Contents::Unread => Stored::Unread,
     };
     // Lo de al lado esta danado y el archivo vale: se quita.
@@ -351,7 +384,8 @@ mod tests {
         d
     }
 
-    /// Vale lo que empieza por `v`; lo que empieza por `?` no se descifra.
+    /// Vale lo que empieza por `v`; lo que empieza por `?` no se descifra y lo que empieza por `n`
+    /// es de una version posterior.
     fn text(path: &Path) -> Option<String> {
         stored(path).value()
     }
@@ -360,8 +394,39 @@ mod tests {
         load(path, 100, |d| match d.first() {
             Some(b'v') => String::from_utf8(d.to_vec()).map_err(|_| Bad::Damaged),
             Some(b'?') => Err(Bad::Unread),
+            Some(b'n') => Err(Bad::Newer),
             _ => Err(Bad::Damaged),
         })
+    }
+
+    #[test]
+    fn lo_de_una_version_posterior_ni_se_pierde_ni_se_pisa() {
+        let d = folder("posterior");
+        let f = d.join("datos");
+        let newer = |head: &[u8]| head.first() == Some(&b'n');
+        std::fs::write(&f, b"nuevo").unwrap();
+        // Por muchos arranques que pasen no se da por perdido.
+        for _ in 0..5 {
+            assert_eq!(stored(&f), Stored::Unread);
+        }
+        assert!(!with(&f, ".fallos").exists());
+        assert!(write_unless(&f, b"v1", newer).is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"nuevo");
+        // Tambien si es lo que hay al lado: escribir se lo llevaria.
+        std::fs::write(&f, b"v0").unwrap();
+        std::fs::write(aside(&f), b"nuevo").unwrap();
+        assert_eq!(stored(&f), Stored::Unread);
+        assert!(write_unless(&f, b"v1", newer).is_err());
+        assert_eq!((std::fs::read(&f).unwrap(), std::fs::read(aside(&f)).unwrap()), (b"v0".to_vec(), b"nuevo".to_vec()));
+        // Lo demas se escribe como siempre.
+        std::fs::remove_file(aside(&f)).unwrap();
+        // Aunque pase del tope de lectura: una version posterior puede admitir mas.
+        std::fs::write(&f, [b'n'; 200]).unwrap();
+        assert_eq!(stored(&f), Stored::Unread);
+        std::fs::write(&f, b"v0").unwrap();
+        write_unless(&f, b"v1", newer).unwrap();
+        assert_eq!(text(&f).as_deref(), Some("v1"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

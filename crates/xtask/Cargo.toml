@@ -10,7 +10,11 @@ license.workspace = true
 name = "xtask"
 path = "src/main.rs"
 
+# Solo para las claves y la publicacion de las actualizaciones.
 [dependencies]
+sillar-crypto.workspace = true
+sillar-sys.workspace = true
+sillar-update.workspace = true
 
 [lints]
 workspace = true

@@ -324,6 +324,27 @@ fn an_index_that_cannot_be_read_now_is_neither_emptied_nor_written_over() {
 }
 
 #[test]
+fn an_index_of_a_later_format_is_left_as_it_is() {
+    let dir = Dir::new();
+    let mut e = disk(&dir.0);
+    save(&mut e, &["f"], b"uno");
+    drop(e);
+    let origin = folders(&dir.0).remove(0);
+    let index = origin.join("index");
+    let mut newer = std::fs::read(&index).unwrap();
+    newer[7] = 2;
+    std::fs::write(&index, &newer).unwrap();
+    let before = files(&dir.0);
+    let mut e = disk(&dir.0);
+    assert_eq!(failed(&mut e, FsCall::List { root: 0, path: vec![] }), FsError::NotReadable);
+    assert_eq!(failed(&mut e, create(&[], "g", false)), FsError::NotReadable);
+    drop(e);
+    assert_eq!(files(&dir.0), before);
+    assert_eq!(folders(&dir.0), [origin], "no se empieza otra carpeta que la tape");
+    assert_eq!(std::fs::read(&index).unwrap(), newer);
+}
+
+#[test]
 fn moving_replaces_files_but_not_folders() {
     let dir = Dir::new();
     for mut e in [disk(&dir.0), Engine::memory(Limits::default())] {

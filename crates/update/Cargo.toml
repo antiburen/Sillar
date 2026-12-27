@@ -1,0 +1,13 @@
+[package]
+name = "sillar-update"
+description = "Actualizaciones firmadas: formato del manifiesto, analizador estricto y verificacion"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-crypto.workspace = true
+
+[lints]
+workspace = true

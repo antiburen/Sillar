@@ -208,6 +208,11 @@ pub(crate) fn pbkdf2(h: Hash, password: &[u8], salt: &[u8], iterations: u64, out
     }
 }
 
+/// PBKDF2-HMAC-SHA-512 para lo que el propio programa guarda con una frase.
+pub fn pbkdf2_sha512(password: &[u8], salt: &[u8], iterations: u64, out: &mut [u8]) -> Result<(), Error> {
+    pbkdf2(Hash::Sha512, password, salt, iterations, out, &|| false).map(drop)
+}
+
 /// Genera una clave de la curva.
 pub fn ec_generate(curve: Curve) -> Result<EcPrivate, Error> {
     match sistema() {

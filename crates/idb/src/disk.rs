@@ -19,6 +19,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"SILIDB\x01\x00";
+/// Si el principio es de un formato posterior: esta, no se entiende y no se toca.
+fn newer(data: &[u8]) -> bool {
+    data.strip_prefix(&MAGIC[..6]).and_then(|r| r.first_chunk()).is_some_and(|v| u16::from_le_bytes(*v) > 1)
+}
 const HEADER: u32 = 0;
 const BATCH: u32 = 1;
 /// Archivo maximo que se lee.
@@ -279,6 +283,9 @@ impl Disk {
             return Err(Bad::Damaged);
         }
         let data = std::fs::read(path).map_err(failed)?;
+        if newer(&data) {
+            return Err(Bad::Unread);
+        }
         if data.len() < 9 || &data[..8] != MAGIC {
             return Err(Bad::Damaged);
         }
