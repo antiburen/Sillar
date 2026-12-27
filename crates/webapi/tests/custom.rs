@@ -385,3 +385,26 @@ fn the_options_are_read_before_anything_else_is_decided() {
         "#,
     );
 }
+
+#[test]
+fn un_constructor_envuelto_en_un_proxy() {
+    let (mut w, s) = window();
+    check(
+        &mut w,
+        r#"
+        let nt;
+        class X extends HTMLElement { constructor() { super(); nt = new.target; } }
+        const P = new Proxy(X, {});
+        customElements.define('x-proxy', P);
+        const e = document.createElement('x-proxy');
+        assert(e instanceof X && nt === P, 'createElement');
+        eq(new P().localName, 'x-proxy');
+        assert(nt === P, 'new');
+        // Lo definido es el constructor, no lo que envuelve: un proxy de otra definicion no construye.
+        class Y extends HTMLElement {}
+        customElements.define('x-y', Y);
+        throws(() => new (new Proxy(Y, {}))(), 'TypeError');
+        "#,
+    );
+    assert!(errors(&s).is_empty(), "{:?}", errors(&s));
+}

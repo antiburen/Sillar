@@ -281,3 +281,48 @@ fn super_de_clases_y_de_lo_que_no_es_una_clase() {
         "1,C,campo1,true,ReferenceError,ReferenceError,2,prototype,1,3,true,g,9,true,true,dentro",
     );
 }
+
+#[test]
+fn un_proxy_sin_trampa_construct_pasa_new_target_tal_cual() {
+    check(
+        "const r = [];
+         let nt;
+         class C { constructor() { nt = new.target; } }
+         const espia = { get(t, k, rc) { if (k === 'prototype') r.push('prototype'); return Reflect.get(t, k, rc); } };
+         const P = new Proxy(C, espia);
+         const a = new P(); r.push(nt === P, a instanceof C);
+         const PP = new Proxy(P, {}); new PP(); r.push(nt === PP);
+         Reflect.construct(P, []); r.push(nt === P);
+         Reflect.construct(P, [], C); r.push(nt === C);
+         new (P.bind(null))(); r.push(nt === P);
+         class D extends P {} new D(); r.push(nt === D);
+         r.push(new (new Proxy(Array, {}))(3).length);
+         const otra = { m() {} };
+         const Q = new Proxy(function () {}, { get(t, k) { return k === 'prototype' ? otra : t[k]; } });
+         r.push(Object.getPrototypeOf(new Q()) === otra, Object.getPrototypeOf(new (new Proxy(function () {}, { get: () => 1 }))()) === Object.prototype);
+         const { proxy, revoke } = Proxy.revocable(function () {}, { get() { revoke(); return 1; } });
+         try { new proxy(); r.push('no'); } catch (e) { r.push(e.name); }
+         r.join()",
+        "prototype,true,true,prototype,true,prototype,true,true,prototype,true,prototype,true,3,true,true,TypeError",
+    );
+}
+
+#[test]
+fn el_spread_lee_por_el_iterador_del_array() {
+    check(
+        "const r = [], junta = (...a) => a.map(String).join('|'), s = a => { try { return junta(...a) + '/' + [...a].map(String).join('|'); } catch (e) { return e.name; } };
+         class X extends Array { *[Symbol.iterator]() { yield 9; } }
+         r.push(s(X.of(1, 2)));
+         const a = [1, 2]; a[Symbol.iterator] = function* () { yield 'propio'; }; r.push(s(a));
+         const b = [1, 2]; Object.setPrototypeOf(b, { [Symbol.iterator]: function* () { yield 'heredado'; } }); r.push(s(b));
+         const c = [1, 2]; Object.setPrototypeOf(c, null); r.push(s(c));
+         Array.prototype[1] = 'p'; r.push(s([1, , 3])); delete Array.prototype[1];
+         r.push(s([1, , 3]));
+         const d = [1, 2, 3]; Object.defineProperty(d, 1, { get() { d.push('mas'); return 'g'; } }); r.push(junta(...d), d.length);
+         const e = [1, 2]; e.otra = 'x'; r.push(s(e));
+         r.push(s([1, 2, 3]));
+         const larga = [1, 2, 3, 4]; Array.prototype[2] = 'q'; delete larga[2]; const todo = Math.max(...larga); delete Array.prototype[2]; r.push(todo);
+         r.join(';')",
+        "9/9;propio/propio;heredado/heredado;TypeError;1|p|3/1|p|3;1|undefined|3/1|undefined|3;1|g|3|mas;4;1|2/1|2;1|2|3/1|2|3;NaN",
+    );
+}

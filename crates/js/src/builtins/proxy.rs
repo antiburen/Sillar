@@ -393,12 +393,7 @@ impl Runtime {
         let construct = !nt.is_empty();
         let trap = self.trap(h, if construct { atom::CONSTRUCT } else { atom::APPLY })?;
         if trap.is_undefined() {
-            return if construct {
-                let nt = if nt == Value::obj(o) { Value::obj(t) } else { nt };
-                self.construct(Value::obj(t), args, nt)
-            } else {
-                self.call(Value::obj(t), this, args)
-            };
+            return if construct { self.construct(Value::obj(t), args, nt) } else { self.call(Value::obj(t), this, args) };
         }
         let arr = self.new_array(args.to_vec());
         if construct {

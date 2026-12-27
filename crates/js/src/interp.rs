@@ -2427,15 +2427,20 @@ impl Runtime {
     fn in_internal_script(&self) -> bool {
         self.frames.last().and_then(|f| self.heap.func(f.func)).is_some_and(|d| d.code.consts.source.shared.is_some())
     }
-    pub(crate) fn get_iterator(&mut self, v: Value) -> Res<(Value, Value)> {
-        if let Some(o) = v.as_obj()
-            && let ob = self.heap.obj(o)
-            && matches!(ob.kind, Kind::Array(_))
+    /// Un array corriente que se recorre como de fabrica: sin nada propio que lo cambie, con
+    /// Array.prototype detras y el iterador intacto.
+    fn plain_array_walk(&mut self, o: ObjId) -> bool {
+        let ob = self.heap.obj(o);
+        matches!(ob.kind, Kind::Array(_))
             && ob.shape == ROOT_SHAPE
             && ob.proto.as_obj() == Some(self.proto(P::Array))
             // En un guion del navegador, un array corriente se recorre como de fabrica aunque la
             // pagina haya cambiado como se recorren.
             && (self.array_iter_pristine() || self.in_internal_script())
+    }
+    pub(crate) fn get_iterator(&mut self, v: Value) -> Res<(Value, Value)> {
+        if let Some(o) = v.as_obj()
+            && self.plain_array_walk(o)
         {
             let it = self.new_iter(P::ArrayIter, IT_VALUES, v, Value::UNDEFINED);
             return Ok((Value::obj(it), Value::obj(self.proto(P::ArrayIterNext))));
@@ -2544,15 +2549,16 @@ impl Runtime {
 
     /// Anade a `arr` todos los valores de un iterable.
     pub(crate) fn spread_into(&mut self, arr: ObjId, src: Value) -> Res<()> {
+        // Con un hueco hay que leer por el prototipo: eso lo hace el iterador.
         if let Some(so) = src.as_obj()
-            && self.is_dense(so)
-            && self.array_iter_pristine()
+            && self.is_full(so)
+            && self.plain_array_walk(so)
         {
             let n = self.heap.obj(so).elems().len();
             self.charge(n * 8)?;
             for i in 0..n {
                 let v = self.heap.obj(so).elems().get(i).copied().unwrap_or(Value::UNDEFINED);
-                self.array_push(arr, if v.is_empty() { Value::UNDEFINED } else { v })?;
+                self.array_push(arr, v)?;
             }
             return Ok(());
         }
