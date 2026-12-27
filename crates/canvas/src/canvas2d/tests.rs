@@ -227,7 +227,9 @@ fn painting_tile_by_tile_gives_the_same_pixels_as_one_layer() {
                 1 => [rng.coordinate(0, 30), rng.coordinate(0, 20), rng.coordinate(1, 30), rng.coordinate(1, 20)],
                 _ => [3.0, 4.0, 2.0, 3.0],
             };
-            let size = |rng: &mut Rng| if rng.one_in(6) { -rng.coordinate(1, 300) } else { rng.coordinate(1, 600) };
+            let size = |rng: &mut Rng| {
+                if rng.one_in(6) { -rng.coordinate(1, 300) } else { rng.coordinate(1, 600) }
+            };
             let dst = [rng.coordinate(-80, 700), rng.coordinate(-30, 140), size(&mut rng), size(&mut rng) / 3.0];
             for c in [&mut new, &mut old] {
                 let op = match kind {
@@ -346,4 +348,134 @@ fn marks_are_painted_where_they_are_measured() {
             );
         }
     }
+}
+
+/// El texto compuesto una vez y con la caja sacada de las cajas guardadas de sus glifos da los
+/// mismos pixeles que compuesto de nuevo y con la caja de sus contornos; y con un color y derecho,
+/// los mismos que con todo el lienzo como caja (salvo un nivel, por el redondeo de la posicion
+/// desde el origen de la capa): nada se queda fuera, ni la inclinada ni la negrita
+/// simuladas, ni las marcas que se salen de su avance, ni los emojis. Cada orden se repite, ya con
+/// lo guardado.
+#[test]
+fn text_with_what_is_kept_paints_the_same() {
+    use w::CanvasBackend;
+    let kit = CanvasKit::new(Arc::new(FontDb::system(64 << 20)));
+    let (width, height) = (240u32, 110u32);
+    let texts = [
+        "fj\u{ff} Tf.",
+        "q\u{302}\u{302} Z\u{303}\u{30a} j\u{323}",
+        "\u{e01}\u{e49}\u{e17}\u{e35}\u{e48}\u{e1b}\u{e39}\u{e49}",
+        "a \u{1f600}\u{1f44d}\u{1f3fd} b",
+        "\u{5e9}\u{5c1}\u{5b8} \u{645}\u{650}\u{62b}",
+        "\u{6f22}\u{5b57} AV W",
+        "   ",
+        "\u{2500}\u{2588}\u{222b}",
+    ];
+    let families = ["sans-serif", "serif", "Arial", "MS Gothic", "Segoe UI Emoji", "Segoe UI Symbol"];
+    let mut rng = Rng(0x5EED_7E47);
+    let fresh = |old_way, whole| {
+        let mut c = canvas(&kit, width, height, old_way);
+        c.whole_text_box = whole;
+        c
+    };
+    let (mut new, mut old, mut whole) = (fresh(false, false), fresh(true, false), fresh(false, true));
+    for round in 0..600 {
+        if round % 3 == 0 {
+            (new, old, whole) = (fresh(false, false), fresh(true, false), fresh(false, true));
+        }
+        let mut st = state(&mut rng);
+        if !rng.one_in(3) {
+            st.op = w::CompositeOp::SourceOver;
+            st.filters = Vec::new();
+        }
+        let font = w::FontSpec {
+            families: vec![families[rng.below(families.len() as u64) as usize].into()],
+            size: [7.0, 10.0, 13.5, 16.0, 29.0, 44.0][rng.below(6) as usize],
+            weight: if rng.one_in(3) { 700.0 } else { 400.0 },
+            italic: rng.one_in(3),
+            oblique: false,
+            stretch: 100.0,
+            caps: "normal".into(),
+            letter_spacing: if rng.one_in(6) { 3.0 } else { 0.0 },
+            word_spacing: 0.0,
+            lang: None,
+        };
+        let text = texts[rng.below(texts.len() as u64) as usize];
+        let paint = match rng.below(6) {
+            0 => w::CanvasPaint::Gradient(Arc::new(w::GradientSpec {
+                shape: w::GradientShape::Linear { x0: 0.0, y0: 0.0, x1: 240.0, y1: 90.0 },
+                stops: vec![(0.0, rng.colour()), (1.0, rng.colour())],
+            })),
+            _ => w::CanvasPaint::Color(rng.colour()),
+        };
+        let stroke = rng.one_in(5).then(|| w::StrokeStyle {
+            width: [1.0, 3.0][rng.below(2) as usize],
+            cap: 0,
+            join: 1,
+            miter_limit: 4.0,
+            dashes: Vec::new(),
+            dash_offset: 0.0,
+        });
+        let (x, y) = (rng.coordinate(-20, 200), rng.coordinate(-10, 120));
+        let max_width = rng.one_in(8).then_some(60.0);
+        let anchor = [w::TextAnchor::Left, w::TextAnchor::Center, w::TextAnchor::Right][rng.below(3) as usize];
+        let baseline = [w::TextBaseline::Alphabetic, w::TextBaseline::Top, w::TextBaseline::Bottom][rng.below(3) as usize];
+        // Con un color, sin girar y sin sombra no hay contorno ni capa que dependan de la caja.
+        let upright = matches!(paint, w::CanvasPaint::Color(_))
+            && stroke.is_none()
+            && st.shadow.is_none()
+            && st.transform[1] == 0.0
+            && st.transform[0] == st.transform[3];
+        // Con glifos de color la caja es la de sus mapas de bits, no la de sus contornos.
+        let emoji = text.contains('\u{1f600}');
+        for again in 0..2 {
+            for c in [&mut new, &mut old, &mut whole] {
+                c.draw(&st, w::DrawOp::Text { text, font: &font, x, y, max_width, anchor, baseline, rtl: false, paint: &paint, stroke: stroke.as_ref() });
+            }
+            let pixels = |c: &GfxCanvas| c.image.as_ref().map(|i| i.data.clone());
+            let what = || format!("ronda {round}.{again}: {text:?} {font:?} en ({x}, {y}) {st:?} trazo {stroke:?}");
+            if !emoji {
+                assert!(pixels(&new) == pixels(&old), "{}", what());
+            }
+            if upright {
+                let (a, b) = (pixels(&new).unwrap(), pixels(&whole).unwrap());
+                let worst = a.iter().zip(b.iter()).map(|(x, y)| x.abs_diff(*y)).max();
+                assert!(worst <= Some(1), "recortado ({worst:?}), {}", what());
+            }
+            // Para la orden siguiente los tres parten de lo mismo.
+            (old.image, whole.image) = (new.image.clone(), new.image.clone());
+        }
+    }
+}
+
+#[test]
+fn what_is_kept_of_the_text_has_a_bound() {
+    use w::CanvasBackend;
+    let kit = CanvasKit::new(Arc::new(FontDb::system(64 << 20)));
+    let mut c = canvas(&kit, 50, 20, false);
+    let font = w::FontSpec {
+        families: vec!["sans-serif".into()],
+        size: 12.0,
+        weight: 400.0,
+        italic: false,
+        oblique: false,
+        stretch: 100.0,
+        caps: "normal".into(),
+        letter_spacing: 0.0,
+        word_spacing: 0.0,
+        lang: None,
+    };
+    for i in 0..3000 {
+        c.measure_text(&format!("linea numero {i}"), &font);
+    }
+    // Una larga no se guarda.
+    c.measure_text(&"x".repeat(1000), &font);
+    let (lines, glyphs) = kit.current_fonts().kept();
+    assert!(lines > 0 && lines <= textcache::MAX_LINES && glyphs <= textcache::MAX_GLYPHS, "{lines} {glyphs}");
+    // Lo compuesto con un espaciado no vale para otro.
+    let wide = w::FontSpec { letter_spacing: 5.0, ..font.clone() };
+    assert!(c.measure_text("abc", &wide).width > c.measure_text("abc", &font).width + 10.0);
+    // Al cambiar las fuentes no queda nada.
+    kit.set_fonts(Arc::new(FontDb::system(64 << 20)));
+    assert_eq!(kit.current_fonts().kept(), (0, 0));
 }

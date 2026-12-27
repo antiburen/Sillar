@@ -252,9 +252,20 @@ impl Renderer {
             [Op::Fill { geo: geo @ Geo::Rect(_), paint: PPaint::Image(i), bbox }] => Some((geo, i, *bbox)),
             _ => None,
         };
+        // Solo glifos: no hace falta pintar ni componer fuera de su caja.
+        let used = ops.iter().try_fold(IRect::default(), |a, op| match op {
+            Op::Masks { bbox, .. } | Op::Bitmaps { bbox, .. } => Some(a.union(bbox)),
+            _ => None,
+        });
         for y in (0..full.h).step_by(th as usize) {
             for x in (0..full.w).step_by(tw as usize) {
-                let tile = IRect::new(x, y, tw.min(full.w - x), th.min(full.h - y));
+                let mut tile = IRect::new(x, y, tw.min(full.w - x), th.min(full.h - y));
+                if let Some(used) = used {
+                    tile = tile.intersect(&used);
+                    if tile.is_empty() {
+                        continue;
+                    }
+                }
                 if !ops.iter().any(|op| may_paint(op, tile)) {
                     continue;
                 }

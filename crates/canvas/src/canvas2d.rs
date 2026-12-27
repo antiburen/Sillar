@@ -19,6 +19,7 @@ use rsm_text::raster::Rasterizer;
 use rsm_text::{Caps, FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
 use std::sync::{Arc, PoisonError, RwLock};
+use textcache::Fonts;
 
 /// Desenfoque maximo (desviacion tipica) de sombras y filtros.
 const MAX_SIGMA: f32 = 100.0;
@@ -39,29 +40,33 @@ const BIG_FILL: f32 = 1_500_000.0;
 pub struct CanvasKit {
     renderer: Arc<Renderer>,
     /// Cambia cuando cambian las fuentes del documento (ver [`CanvasKit::set_fonts`]).
-    shaper: RwLock<Arc<TextShaper>>,
+    fonts: RwLock<Arc<Fonts>>,
+}
+
+fn fonts_of(db: Arc<FontDb>) -> Arc<Fonts> {
+    Arc::new(Fonts::new(TextShaper::new(db, 1 << 20)))
 }
 
 impl CanvasKit {
     pub fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit> {
         let mut renderer = Renderer::new(rsm_gfx::RenderOptions::default(), 2 << 20, 1 << 20);
         renderer.set_pixels_per_thread(PIXELS_PER_THREAD);
-        Arc::new(CanvasKit { renderer: Arc::new(renderer), shaper: RwLock::new(Arc::new(TextShaper::new(fonts, 1 << 20))) })
+        Arc::new(CanvasKit { renderer: Arc::new(renderer), fonts: RwLock::new(fonts_of(fonts)) })
     }
 
     /// Otro con las mismas fuentes y caches, cuyo [`CanvasKit::set_fonts`] solo le cambia a el:
     /// el de un worker, que puede cargar las suyas. No cuesta memoria hasta que lo hace.
     pub fn fork(&self) -> Arc<CanvasKit> {
-        Arc::new(CanvasKit { renderer: self.renderer.clone(), shaper: RwLock::new(self.shaper()) })
+        Arc::new(CanvasKit { renderer: self.renderer.clone(), fonts: RwLock::new(self.current_fonts()) })
     }
 
     /// Las fuentes con las que se mide y se pinta a partir de ahora; lo ya pintado no cambia.
     pub fn set_fonts(&self, fonts: Arc<FontDb>) {
-        *self.shaper.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(TextShaper::new(fonts, 1 << 20));
+        *self.fonts.write().unwrap_or_else(PoisonError::into_inner) = fonts_of(fonts);
     }
 
-    fn shaper(&self) -> Arc<TextShaper> {
-        self.shaper.read().unwrap_or_else(PoisonError::into_inner).clone()
+    fn current_fonts(&self) -> Arc<Fonts> {
+        self.fonts.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
@@ -75,6 +80,9 @@ pub struct GfxCanvas {
     /// En las pruebas, componer como antes de `mix` y sin atajos, para comparar.
     #[cfg(test)]
     old_way: bool,
+    /// En las pruebas, dar al texto todo el lienzo como caja.
+    #[cfg(test)]
+    whole_text_box: bool,
 }
 
 impl GfxCanvas {
@@ -86,6 +94,8 @@ impl GfxCanvas {
             height: 0,
             #[cfg(test)]
             old_way: false,
+            #[cfg(test)]
+            whole_text_box: false,
         }
     }
 
@@ -440,6 +450,32 @@ fn text_outline(laid: &Laid, embolden: bool) -> Path {
 }
 
 impl GfxCanvas {
+    /// `bounds` mas lo que ocupan los glifos de color, que no salen de su contorno: la caja de su
+    /// mapa de bits donde el rasterizador lo va a poner.
+    fn with_colour_glyphs(&self, mut bounds: Rect, laid: &Laid, tt: &Transform, colour: Color) -> Rect {
+        // Girado, deformado o enorme se pinta como contorno.
+        let upright = tt.b == 0.0 && tt.c == 0.0 && tt.a > 0.0 && (tt.a - tt.d).abs() < 1e-4;
+        for (run, x0) in &laid.runs {
+            let size = run.size * tt.a;
+            if !upright || size > rsm_text::glyph::MAX_GLYPH_PX || !run.font.has_color_glyphs() {
+                continue;
+            }
+            let (mut x, mut y) = (*x0, 0.0);
+            for g in &run.glyphs {
+                if run.font.is_color_glyph(g.id)
+                    && let Some(b) = self.kit.renderer.color_glyphs.get(&run.font, g.id, size, colour)
+                {
+                    let (dx, dy) = tt.apply_xy(x + g.x_offset, y + g.y_offset);
+                    let at = Rect::new(dx.round() + b.left as f32, dy.round() + b.top as f32, b.width as f32, b.height as f32);
+                    bounds = bounds.union(&at);
+                }
+                x += g.x_advance;
+                y += g.y_advance;
+            }
+        }
+        bounds
+    }
+
     /// Lista de dibujo de una orden, en coordenadas del lienzo desplazadas a la capa.
     fn render_layer(&self, area: Area, items: impl FnOnce(&mut Builder)) -> Vec<u8> {
         let (w, h) = ((area.2 - area.0) as u32, (area.3 - area.1) as u32);
@@ -928,7 +964,9 @@ impl w::CanvasBackend for GfxCanvas {
                 });
             }
             w::DrawOp::Text { text, font, x, y, max_width, anchor, baseline, rtl, paint, stroke } => {
-                let laid = lay_out(&self.kit.shaper(), text, font, rtl);
+                let fonts = self.kit.current_fonts();
+                // En las pruebas, sin nada guardado y con la caja de los contornos, para comparar.
+                let laid = if self.old_way() { Arc::new(lay_out(&fonts.shaper, text, font, rtl)) } else { fonts.line(text, font, rtl) };
                 if laid.runs.is_empty() {
                     return;
                 }
@@ -943,9 +981,24 @@ impl w::CanvasBackend for GfxCanvas {
                 };
                 let dy = baseline_shift(baseline, &laid, font.size);
                 let tt = t.pre(&Transform::translate(x + dx, y + dy)).pre(&Transform::scale(sx, 1.0));
-                let outline = text_outline(&laid, stroke.is_none());
+                // Como texto, sin contornos: solo para trazar o para otra pintura que un color.
+                let as_text = stroke.is_none() && matches!(paint, w::CanvasPaint::Color(_));
+                let outline = if as_text { Path::new() } else { text_outline(&laid, stroke.is_none()) };
+                let mut glyphs = tt.map_rect(&fonts.bounds(&laid, stroke.is_none()));
+                if let (true, w::CanvasPaint::Color(c)) = (as_text, paint) {
+                    glyphs = self.with_colour_glyphs(glyphs, &laid, &tt, color(*c));
+                }
+                #[cfg(test)]
+                if self.old_way {
+                    glyphs = tt.map_rect(&text_outline(&laid, stroke.is_none()).bounds());
+                }
+                #[cfg(test)]
+                if self.whole_text_box {
+                    glyphs = Rect::new(0.0, 0.0, self.width as f32, self.height as f32);
+                }
                 let sw = stroke.map_or(0.0, |s| s.width * s.miter_limit.max(1.0));
-                let bounds = device_bounds(&outline, &tt, 2.0 + sw * tt.mean_scale());
+                let e = 2.0 + sw * tt.mean_scale();
+                let bounds = glyphs.inflate(e, e);
                 let paint = paint.clone();
                 let stroke = stroke.cloned();
                 self.paint(st, bounds, true, &|b| match (&stroke, &paint) {
@@ -1049,7 +1102,8 @@ impl w::CanvasBackend for GfxCanvas {
     }
 
     fn measure_text(&mut self, text: &str, font: &w::FontSpec) -> w::TextMeasure {
-        let laid = lay_out(&self.kit.shaper(), text, font, false);
+        let fonts = self.kit.current_fonts();
+        let laid = fonts.line(text, font, false);
         let mut m = w::TextMeasure {
             width: laid.width,
             font_ascent: laid.ascent,
@@ -1063,20 +1117,22 @@ impl w::CanvasBackend for GfxCanvas {
         };
         // Caja real de los glifos.
         let (mut l, mut r, mut top, mut bottom) = (f32::MAX, f32::MIN, f32::MIN, f32::MAX);
-        for (run, x0) in &laid.runs {
-            let scale = run.size / run.font.units_per_em().max(1) as f32;
-            let mut x = *x0;
-            for g in &run.glyphs {
-                if let Some(bb) = run.font.glyph_bbox(g.id) {
-                    l = l.min(x + g.x_offset + bb.x_min * scale);
-                    r = r.max(x + g.x_offset + bb.x_max * scale);
-                    // `y_offset` va hacia abajo; la caja de la fuente, hacia arriba.
-                    top = top.max(bb.y_max * scale - g.y_offset);
-                    bottom = bottom.min(bb.y_min * scale - g.y_offset);
+        fonts.with_boxes(|boxes| {
+            for (run, x0) in &laid.runs {
+                let scale = run.size / run.font.units_per_em().max(1) as f32;
+                let mut x = *x0;
+                for g in &run.glyphs {
+                    if let Some([x_min, y_min, x_max, y_max]) = boxes.get(&run.font, g.id, false) {
+                        l = l.min(x + g.x_offset + x_min * scale);
+                        r = r.max(x + g.x_offset + x_max * scale);
+                        // `y_offset` va hacia abajo; la caja de la fuente, hacia arriba.
+                        top = top.max(y_max * scale - g.y_offset);
+                        bottom = bottom.min(y_min * scale - g.y_offset);
+                    }
+                    x += g.x_advance;
                 }
-                x += g.x_advance;
             }
-        }
+        });
         if l <= r {
             m.actual_left = -l;
             m.actual_right = r;
@@ -1192,3 +1248,4 @@ pub fn decode(bytes: &[u8]) -> Option<w::Bitmap> {
 
 #[cfg(test)]
 mod tests;
+mod textcache;
