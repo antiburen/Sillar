@@ -21,3 +21,5 @@ pub(crate) use channel::ChildPeer;
 pub(crate) use channel::pipe_pair;
 #[cfg(target_os = "linux")]
 pub(crate) use channel::{STREAM_SEND, receive_stream, send_stream, wait_stream};
+#[cfg(target_os = "linux")]
+pub(crate) use shm::{frozen_copy, reopen};

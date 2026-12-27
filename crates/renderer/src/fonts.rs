@@ -11,6 +11,9 @@
 //! - **Sin congelar** (otra carpeta o unidad, o alguien lo tenia abierto para escribir): se
 //!   copia entera a memoria propia.
 //!
+//! En Linux llegan todas congeladas: el archivo que solo escribe el administrador, o una copia
+//! sellada contra la escritura (ver `FrozenMemory::open_file`).
+//!
 //! Lo que se garantiza y por que. El lector de fuentes recibe un `&[u8]` y lo lee muchas veces
 //! (guarda el directorio de tablas y poco mas; `cmap`, `hmtx` o `glyf` se releen en cada uso).
 //! Cada acceso comprueba sus limites, pero eso no basta si los bytes cambian entre dos lecturas:

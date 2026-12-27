@@ -915,13 +915,38 @@ impl ToRenderer {
     pub fn unreadable_exit(data: &[u8]) -> u32 {
         let mut r = Reader::new(data);
         let tag = r.u16().and_then(|_| r.u16()).unwrap_or(0);
-        EXIT_UNREADABLE | u32::from(tag)
+        EXIT_UNREADABLE + Self::exit_offset(tag)
     }
 
     /// Si `code` es el de [`unreadable_exit`](Self::unreadable_exit), la clase del mensaje.
     pub fn unreadable_kind(code: u32) -> Option<&'static str> {
-        let tag = u16::try_from(code.checked_sub(EXIT_UNREADABLE)?).ok()?;
-        Some(ToRenderer::name_of(tag).unwrap_or("desconocido"))
+        Self::exit_class(code.checked_sub(EXIT_UNREADABLE)?)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn exit_offset(tag: u16) -> u32 {
+        u32::from(tag)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn exit_class(offset: u32) -> Option<&'static str> {
+        Some(ToRenderer::name_of(u16::try_from(offset).ok()?).unwrap_or("desconocido"))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn exit_offset(tag: u16) -> u32 {
+        // Que todas quepan en un codigo de salida.
+        const { assert!(EXIT_UNREADABLE as usize + ToRenderer::TAGS.len() <= 0xff) };
+        ToRenderer::TAGS.iter().position(|&t| t == tag).map_or(0, |i| i as u32 + 1)
+    }
+
+    /// Lo que pasa de la ultima clase no es de aqui (una senal, en quien recoge al proceso).
+    #[cfg(target_os = "linux")]
+    fn exit_class(offset: u32) -> Option<&'static str> {
+        match offset.checked_sub(1) {
+            None => Some("desconocido"),
+            Some(i) => ToRenderer::name_of(*ToRenderer::TAGS.get(i as usize)?),
+        }
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -1380,6 +1405,29 @@ impl ToBrowser {
             AutofillFocus { field, .. } => check(field.as_ref().is_none_or(|f| f.rect.is_sane()), "campo de autorrelleno"),
             FormSubmitted { form, .. } => check(form.is_valid(), "formulario enviado"),
             _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod exit_tests {
+    use super::*;
+
+    /// Cada clase sale en 8 bits y se vuelve a reconocer; una senal no se toma por una de ellas.
+    #[test]
+    fn every_message_has_an_exit_code_of_one_byte() {
+        for &tag in ToRenderer::TAGS {
+            let mut w = Writer::new();
+            w.u16(PROTOCOL_VERSION);
+            w.u16(tag);
+            let code = ToRenderer::unreadable_exit(&w.buf);
+            assert!(code <= 0xff, "{tag}: {code}");
+            assert_eq!(ToRenderer::unreadable_kind(code), ToRenderer::name_of(tag));
+        }
+        assert_eq!(ToRenderer::unreadable_kind(ToRenderer::unreadable_exit(&[])), Some("desconocido"));
+        // `SIGSEGV`, `SIGABRT` y `SIGSYS`, como los da quien recoge al proceso.
+        for signal in [11, 6, 31] {
+            assert_eq!(ToRenderer::unreadable_kind(0x100 + signal), None);
         }
     }
 }

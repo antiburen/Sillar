@@ -76,7 +76,7 @@ fn seal(file: &File, seals: i32) -> io::Result<()> {
 }
 
 /// Otra apertura del mismo archivo, de solo lectura y con su propia posicion.
-fn read_only(file: &File) -> io::Result<File> {
+pub(crate) fn read_only(file: &File) -> io::Result<File> {
     File::open(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
@@ -107,7 +107,7 @@ fn only_root_writes(meta: &std::fs::Metadata) -> bool {
 }
 
 /// Una copia sellada contra la escritura de los `len` primeros bytes de `source`.
-fn frozen_copy(source: File, len: usize) -> io::Result<File> {
+pub(crate) fn frozen_copy(source: impl Read, len: usize) -> io::Result<File> {
     let mut copy = memfd()?;
     if io::copy(&mut source.take(len as u64), &mut copy)? != len as u64 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "el archivo se ha acortado al copiarlo"));

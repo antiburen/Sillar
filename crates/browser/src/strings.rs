@@ -128,6 +128,28 @@ pub fn crash_text(r: &GoneReason) -> String {
     }
 }
 
+/// Por que no se abre ninguna pagina (ver [`crash_text`]): el sistema no deja aislarlas. Con lo que
+/// hay que instalar o cambiar.
+#[cfg(target_os = "linux")]
+pub fn unisolated_text(r: &sillar_sys::sandbox::Refusal) -> String {
+    let how = if r.profile {
+        pick(
+            "Falta el perfil de AppArmor de Sillar: instala su paquete, que lo deja en /opt/sillar con el perfil. Si ya está ahí, cárgalo con: sudo apparmor_parser -r /etc/apparmor.d/sillar",
+            "Sillar's AppArmor profile is missing: install its package, which puts it in /opt/sillar with the profile. If it's already there, load it with: sudo apparmor_parser -r /etc/apparmor.d/sillar",
+        )
+    } else {
+        pick(
+            "Hacen falta Linux 5.15 o posterior con Landlock, seccomp y espacios de usuario sin privilegios. En un contenedor los suele impedir su perfil de seguridad; en un Debian antiguo se activan con: sudo sysctl kernel.unprivileged_userns_clone=1",
+            "Linux 5.15 or later with Landlock, seccomp and unprivileged user namespaces is needed. In a container its security profile usually prevents them; on an old Debian, enable them with: sudo sysctl kernel.unprivileged_userns_clone=1",
+        )
+    };
+    let why = &r.why;
+    tr(
+        format!("Este sistema no deja aislar las páginas, y sin aislarlas no se abre ninguna. {how}\nDetalle: {why}"),
+        format!("This system doesn't allow pages to be isolated, and none is opened without isolation. {how}\nDetails: {why}"),
+    )
+}
+
 pub fn internal_title(i: Internal) -> &'static str {
     match i {
         Internal::NewTab => NEW_TAB,
@@ -138,5 +160,20 @@ pub fn internal_title(i: Internal) -> &'static str {
         Internal::ClearData => CLEAR_DATA,
         Internal::Passwords => PASSWORDS,
         Internal::Addresses => ADDRESSES,
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod isolation_tests {
+    use super::*;
+
+    /// Solo lo que arregla un perfil pide instalarlo; siempre se dice que capa ha fallado.
+    #[test]
+    fn a_refusal_says_how_to_install_and_which_layer_failed() {
+        for profile in [true, false] {
+            let text = unisolated_text(&sillar_sys::sandbox::Refusal { profile, why: "la capa que sea".into() });
+            assert_eq!(text.contains("sudo apparmor_parser -r /etc/apparmor.d/sillar"), profile, "{text}");
+            assert!(text.contains("la capa que sea"), "{text}");
+        }
     }
 }

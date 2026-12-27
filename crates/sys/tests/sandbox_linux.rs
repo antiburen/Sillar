@@ -187,7 +187,7 @@ fn survey(chan: &Channel) {
     say("memoria", format!("{}", sillar_sys::system::memory_status().is_ok_and(|m| m.total_physical > 0)));
     say("prioridad", format!("{:?}", sillar_sys::process::lower_current_thread().map_err(|e| e.kind())));
     say("azar", format!("{}", sillar_sys::random::u64().is_ok()));
-    say("hora", format!("{:?}", sillar_sys::time::offsets_at(0).map(|o| o.total_minutes)));
+    say("hora", format!("{:?}", sillar_sys::time::offsets_at(0).map(|o| o.total_minutes).map_err(|e| e.to_string())));
     // Hilos como los de los *workers* de una pagina: 16 con 4 MiB de pila, usada de verdad.
     let threads: Vec<_> = (0..16)
         .map(|i| {
@@ -247,6 +247,7 @@ fn child_main() -> ! {
             }
             "regiones" => regions(&chan, parts),
             "eco" => chan.send(order.as_bytes()).unwrap(),
+            "hora" => chan.send(time_report().as_bytes()).unwrap(),
             "sonda" => {
                 let index = number() as usize;
                 let (_, nr, args) = forbidden(number())[index];
@@ -274,6 +275,50 @@ fn child_main() -> ! {
             _ => std::process::exit(9),
         }
     }
+}
+
+/// Todo lo que se puede saber de la hora y la zona: ha de ser igual a los dos lados.
+fn time_report() -> String {
+    use sillar_sys::time::{ZoneDatabase, offsets_at, offsets_at_local, utc_to_local};
+    let database = ZoneDatabase::open().expect("la base de zonas");
+    let name = database.local_name();
+    let mut out = format!("nombre {name:?}\n");
+    // De antes de las zonas horarias a muy despues del ultimo cambio escrito, a los lados de
+    // varios cambios, y en los extremos.
+    let instants = [
+        -8_640_000_000_000_000,
+        -5_000_000_000_000,
+        -2_208_988_800_000,
+        -1_000_000_000_000,
+        -773_280_000_000,
+        -299_160_000_000,
+        -37_000_000_000,
+        0,
+        174_657_600_000,
+        1_711_846_799_999,
+        1_711_846_800_000,
+        1_729_990_799_999,
+        1_729_990_800_000,
+        2_140_000_000_000,
+        4_103_654_400_000,
+        4_119_292_800_000,
+        8_640_000_000_000_000,
+    ];
+    for t in instants {
+        out += &format!("{t}: {:?} {:?} {:?}\n", offsets_at(t).ok(), offsets_at_local(t).ok(), utc_to_local(t).ok().map(|l| l.time));
+    }
+    // Un ano entero, hora a hora y de una en una zona sin nombre tambien.
+    let mut year = 0i64;
+    for hour in 0..366 * 24 {
+        let t = 1_704_067_200_000 + hour * 3_600_000;
+        let (a, b) = (offsets_at(t).unwrap(), offsets_at_local(t).unwrap());
+        year = year.wrapping_mul(31).wrapping_add(i64::from(a.total_minutes) + 7 * i64::from(a.dst_minutes) + 11 * i64::from(b.total_minutes));
+    }
+    out += &format!("2024 {year}\n");
+    for zone in name.as_deref().into_iter().chain(["Europe/Madrid", "Australia/Lord_Howe", "Europe/Dublin", "America/Godthab", "Ninguna/Zona"]) {
+        out += &format!("{zone}: {:?}\n", database.changes(zone, -5_364_662_400_000, 4_133_980_800_000, 1024));
+    }
+    out
 }
 
 #[allow(unconditional_recursion)]
@@ -368,12 +413,16 @@ fn a_child_is_contained() {
     assert_eq!(one("verify"), "Ok(true)");
     assert_eq!(one("media"), "true");
     assert_eq!(one("pid"), "1");
-    // Las tres estandar a `/dev/null` (1:3), el canal y `/proc/meminfo`.
-    assert_eq!(one("descriptores"), "[0, 1, 2, 3, 4]");
+    // Las tres estandar a `/dev/null` (1:3), el canal, las zonas y `/proc/meminfo`.
+    assert_eq!(one("descriptores"), "[0, 1, 2, 3, 4, 5]");
     assert_eq!(one("nulos"), "[259, 259, 259]");
     assert_eq!(one("canal"), "1");
     let env: BTreeSet<&str> = all("entorno").iter().map(|e| e.split('=').next().unwrap()).collect();
-    assert_eq!(env, BTreeSet::from(["PEDIDA", "SILLAR_SANDBOX"]));
+    // `TZ`, con el nombre de la zona del equipo si su archivo es el de una de la base.
+    let named = sillar_sys::time::ZoneDatabase::open().and_then(|d| d.local_name()).is_some();
+    let mut expected = BTreeSet::from(["PEDIDA", "SILLAR_SANDBOX"]);
+    expected.extend(named.then_some("TZ"));
+    assert_eq!(env, expected);
     assert_eq!(all("error").len(), refused().len());
     for e in all("error") {
         let mut parts = e.split(' ');
@@ -387,6 +436,7 @@ fn a_child_is_contained() {
     assert_eq!(one("memoria"), "true");
     assert_eq!(one("prioridad"), "Ok(())");
     assert_eq!(one("azar"), "true");
+    assert_eq!(one("hora"), format!("{:?}", sillar_sys::time::offsets_at(0).map(|o| o.total_minutes).map_err(|e| e.to_string())));
     assert_eq!(one("hilos"), ((0..16usize).sum::<usize>() * (3 << 20)).to_string());
     assert_eq!(ask(&chan, "eco ya").unwrap(), "eco ya");
     assert_eq!(ask(&chan, "sal 0").unwrap_err().to_string(), IpcError::Disconnected.to_string());
@@ -574,7 +624,7 @@ fn heir_entry() {
     let blocked: u64 = 1 << 9 | 1 << 14;
     assert_eq!(call(14, [0, (&raw const blocked) as u64, 0, 8, 0, 0]), 0);
     let (_child, chan) = start();
-    assert_eq!(ask(&chan, "herencia").unwrap(), "[0, 1, 2, 3, 4] 0");
+    assert_eq!(ask(&chan, "herencia").unwrap(), "[0, 1, 2, 3, 4, 5] 0");
     let limits = std::fs::read_to_string("/proc/self/limits").unwrap();
     let mut open = limits.lines().find_map(|l| l.strip_prefix("Max open files")).unwrap().split_whitespace();
     assert_eq!(open.next(), open.next(), "el navegador sube su limite blando");
@@ -641,6 +691,49 @@ fn killing_the_browser_leaves_no_child() {
     }
 }
 
+const WITH_ZONE: &str = "SILLAR_TEST_ZONE";
+
+/// Con la zona que le hayan puesto, compara lo que dice un hijo aislado con lo que dice el.
+#[test]
+fn zone_entry() {
+    if std::env::var_os(WITH_ZONE).is_none() || sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (_child, chan) = start();
+    let (inside, outside) = (ask(&chan, "hora").unwrap(), time_report());
+    assert_eq!(inside, outside);
+    println!("\nigual {}", outside.lines().next().unwrap());
+}
+
+#[test]
+fn a_child_tells_the_same_time_and_zone() {
+    let zones = [
+        None,
+        Some(""),
+        Some("Europe/Madrid"),
+        Some(":Australia/Lord_Howe"),
+        Some("Europe/Dublin"),
+        Some("America/Havana"),
+        Some("Asia/Kathmandu"),
+        Some("CET-1CEST,M3.5.0,M10.5.0/3"),
+        Some("<+0545>-5:45"),
+        Some("Ninguna/Zona"),
+        Some(":/usr/share/zoneinfo/America/Santiago"),
+        Some(":/etc/localtime"),
+    ];
+    for tz in zones {
+        let mut run = std::process::Command::new(std::env::current_exe().unwrap());
+        run.args(["zone_entry", "--exact", "--nocapture", "--test-threads=1"]).env(WITH_ZONE, "1").env_remove("TZ");
+        if let Some(tz) = tz {
+            run.env("TZ", tz);
+        }
+        let run = run.output().unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("igual nombre"), "{tz:?}: {}\n{said}{}", run.status, String::from_utf8_lossy(&run.stderr));
+        println!("{tz:?}: {}", said.lines().find(|l| l.starts_with("igual ")).unwrap());
+    }
+}
+
 // ----------------------------------------------------------------- una capa que no se puede poner
 
 /// Un filtro puesto en quien lanza, que hereda el hijo: contesta a `number` sin hacer la llamada,
@@ -702,6 +795,12 @@ const LIES: &[Lie] = &[
 
 const LYING: &str = "SILLAR_TEST_LIE";
 
+#[test]
+fn where_isolation_works_nothing_is_refused() {
+    let refusal = sandbox::refusal();
+    assert!(refusal.is_none(), "{refusal:?}");
+}
+
 /// Con el filtro que miente puesto, `launch` falla diciendo que capa y no deja ningun hijo.
 #[test]
 fn lying_entry() {
@@ -713,6 +812,9 @@ fn lying_entry() {
     lie(number, only, errno);
     let error = sandbox::launch(&config()).map(drop).expect_err("ha lanzado sin una capa").to_string();
     assert!(error.contains(expected), "se esperaba «{expected}»: {error}");
+    // Lo mismo se sabe sin lanzar nada que ejecute; ninguna de estas la arregla un perfil.
+    let refusal = sandbox::refusal().expect("dice que si se puede");
+    assert!(refusal.why.contains(expected) && !refusal.profile, "{refusal:?}");
     let mut status = 0;
     // SAFETY: `status` es escribible; `WNOHANG` (1) no espera.
     let left = unsafe { k::waitpid(-1, &mut status, 1) };

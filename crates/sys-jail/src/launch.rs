@@ -21,9 +21,11 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-/// Donde encuentra el hijo el socket del canal y, hasta que entra en `main`, el aviso.
+/// Donde encuentra el hijo el socket del canal, la base de zonas horarias y, hasta que entra en
+/// `main`, el aviso. El que queda libre entre medias es para `/proc/meminfo`.
 pub const CHANNEL_FD: u64 = 3;
-pub(crate) const STATUS_FD: u64 = 5;
+pub const ZONES_FD: u64 = 4;
+pub(crate) const STATUS_FD: u64 = 6;
 /// A partir de aqui se apartan los descriptores antes de ponerlos en su sitio.
 const ASIDE: u64 = 100;
 
@@ -53,6 +55,8 @@ pub struct Spawn {
     pub memory_limit: u64,
     /// El extremo del canal que hereda el hijo, en [`CHANNEL_FD`].
     pub channel: OwnedFd,
+    /// La base de zonas horarias, de solo lectura, que hereda en [`ZONES_FD`].
+    pub zones: OwnedFd,
 }
 
 pub(crate) fn limits(memory_limit: u64) -> Limits {
@@ -63,7 +67,13 @@ pub(crate) fn limits(memory_limit: u64) -> Limits {
 /// Relanza el propio ejecutable aislado y vuelve cuando lo ha comprobado desde fuera. Con
 /// cualquier fallo el hijo muere y el error dice que no ha quedado puesto.
 pub fn launch(spawn: Spawn) -> io::Result<Child> {
-    on_launcher(move || launch_here(spawn))?
+    on_launcher(move || launch_here(spawn, true))?
+}
+
+/// Como [`launch`], para saber si el sistema deja: el hijo muere sin haber salido de la entrada,
+/// sin llegar a `main`.
+pub fn probe(spawn: Spawn) -> io::Result<()> {
+    on_launcher(move || launch_here(spawn, false).map(drop))?
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -106,6 +116,7 @@ struct Plan {
     argv: Vec<*const c_char>,
     envp: Vec<*const c_char>,
     channel: u64,
+    zones: u64,
     status: u64,
     null: u64,
     uid_map: String,
@@ -138,7 +149,7 @@ fn pointers(strings: &[CString]) -> Vec<*const c_char> {
     strings.iter().map(|s| s.as_ptr()).chain([std::ptr::null()]).collect()
 }
 
-fn launch_here(spawn: Spawn) -> io::Result<Child> {
+fn launch_here(spawn: Spawn, release: bool) -> io::Result<Child> {
     let limits = limits(spawn.memory_limit);
     let mut args = vec![c_string(std::env::current_exe()?.into_os_string().into_vec())?];
     for a in spawn.args {
@@ -160,6 +171,7 @@ fn launch_here(spawn: Spawn) -> io::Result<Child> {
         argv: pointers(&args),
         envp: pointers(&env),
         channel: spawn.channel.as_raw_fd() as u64,
+        zones: spawn.zones.as_raw_fd() as u64,
         status: theirs.as_raw_fd() as u64,
         null: null.as_raw_fd() as u64,
         uid_map: format!("{uid} {uid} 1"),
@@ -170,10 +182,12 @@ fn launch_here(spawn: Spawn) -> io::Result<Child> {
     let (pid, pidfd) = unsafe { spawn_in(NAMESPACES, || exec_isolated(&plan)) }.map_err(|e| no_namespaces("clone", e))?;
     // Desde aqui, soltar `child` lo mata y lo recoge.
     let child = Child::new(pid, pidfd, limits.data_ceiling);
-    drop((theirs, null, spawn.channel));
+    drop((theirs, null, spawn.channel, spawn.zones));
     await_ready(&status, &child, SLICES)?;
     outside::check(pid).map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, format!("aislamiento incompleto, visto desde fuera: {why}")))?;
-    (&status).write_all(b"G")?;
+    if release {
+        (&status).write_all(b"G")?;
+    }
     Ok(child)
 }
 
@@ -246,7 +260,8 @@ fn keep_across_exec() -> Result<(), i32> {
     Ok(())
 }
 
-/// Entrada y salidas a `/dev/null` (nunca el terminal), el canal en 3, el aviso en 5 y nada mas.
+/// Entrada y salidas a `/dev/null` (nunca el terminal), el canal en 3, las zonas en 4, el aviso en 6
+/// y nada mas.
 fn place_descriptors(plan: &Plan, status: &mut u64) -> Result<(), i32> {
     let aside = |fd| {
         // SAFETY: solo numeros.
@@ -259,29 +274,50 @@ fn place_descriptors(plan: &Plan, status: &mut u64) -> Result<(), i32> {
     // Antes de pisar nada, todo a numeros altos: cualquiera podria estar ya en un sitio final.
     *status = aside(*status)?;
     let channel = aside(plan.channel)?;
+    let zones = aside(plan.zones)?;
     let null = aside(plan.null)?;
     for standard in 0..if plan.keep_stderr { 2 } else { 3 } {
         put(null, standard)?;
     }
     put(channel, CHANNEL_FD)?;
+    put(zones, ZONES_FD)?;
     put(*status, STATUS_FD)?;
     *status = STATUS_FD;
-    // El 4 puede no estar abierto.
+    // El de `/proc/meminfo` puede venir ocupado por algo heredado.
     // SAFETY: solo numeros.
-    let _ = unsafe { sys::raw(k::SYS_CLOSE, [4, 0, 0, 0, 0]) };
+    let _ = unsafe { sys::raw(k::SYS_CLOSE, [STATUS_FD - 1, 0, 0, 0, 0]) };
     // SAFETY: solo numeros.
     unsafe { sys::raw(k::SYS_CLOSE_RANGE, [STATUS_FD + 1, u64::from(u32::MAX), 0, 0, 0]) }.map(drop)
 }
 
+/// El error de no poder crear o usar los espacios.
+#[derive(Debug)]
+struct NoNamespaces {
+    /// El nucleo los crea y no deja usarlos: lo que hace AppArmor a quien no tiene perfil.
+    unusable: bool,
+    message: String,
+}
+
+impl std::fmt::Display for NoNamespaces {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for NoNamespaces {}
+
 /// El error de no poder crear los espacios, con lo que suele faltar.
 fn no_namespaces(what: &str, errno: i32) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        format!(
-            "aislamiento, espacios de usuario: el sistema no deja crearlos a este programa ({what}, error {errno}). En Ubuntu 23.10 y \
-             posteriores hace falta un perfil de AppArmor con `userns,` para la ruta del ejecutable"
-        ),
-    )
+    let message = format!(
+        "aislamiento, espacios de usuario: el sistema no deja crearlos a este programa ({what}, error {errno}). En Ubuntu 23.10 y \
+         posteriores hace falta un perfil de AppArmor con `userns,` para la ruta del ejecutable"
+    );
+    io::Error::new(io::ErrorKind::PermissionDenied, NoNamespaces { unusable: what != "clone", message })
+}
+
+/// Si el fallo de [`launch`] o [`probe`] es el que arregla un perfil de AppArmor.
+pub fn lacks_profile(error: &io::Error) -> bool {
+    error.get_ref().and_then(|e| e.downcast_ref::<NoNamespaces>()).is_some_and(|e| e.unusable)
 }
 
 /// Lee el aviso del hijo: `R` si esta listo; `F`, numero de error y texto si algo ha fallado.
@@ -348,6 +384,14 @@ pub(crate) fn step_name(step: seal::Step) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// El perfil arregla que no se pueda usar el espacio, no que no se cree.
+    #[test]
+    fn only_an_unusable_namespace_asks_for_a_profile() {
+        assert!(lacks_profile(&no_namespaces("uid_map", 1)));
+        assert!(!lacks_profile(&no_namespaces("clone", 1)));
+        assert!(!lacks_profile(&io::Error::other("otra cosa")));
+    }
 
     #[test]
     fn the_environment_is_only_what_was_asked_and_the_mark() {

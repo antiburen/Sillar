@@ -168,8 +168,47 @@ pub fn launch(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
     linked();
     let (channel, theirs, peer) = Channel::for_sandbox(cfg.limits)?;
     let memory_limit = cfg.memory_limit as u64;
-    let child = jail::launch(jail::Spawn { args: cfg.args.clone(), env: cfg.env.clone(), memory_limit, channel: theirs })?;
+    // La base de zonas y el nombre de la de ahora, salvo que quien llama ponga otra.
+    let (zones, tz) = crate::time::for_child()?;
+    let mut env = cfg.env.clone();
+    if let Some(tz) = tz.filter(|_| !env.iter().any(|(name, _)| name == "TZ")) {
+        env.push(("TZ".into(), tz));
+    }
+    let child = jail::launch(jail::Spawn { args: cfg.args.clone(), env, memory_limit, channel: theirs, zones })?;
     Ok((SandboxedProcess { child, peer }, channel))
+}
+
+/// Por que el sistema no deja aislar un proceso.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    /// Falta el perfil de AppArmor del ejecutable; si no, es otra capa.
+    pub profile: bool,
+    /// La capa que ha fallado y como.
+    pub why: String,
+}
+
+/// Si el sistema no deja aislar, por que: se comprueba con un hijo que muere sin llegar a ejecutar
+/// nada. Una vez que se puede no se vuelve a probar.
+pub fn refusal() -> Option<Refusal> {
+    static ABLE: AtomicBool = AtomicBool::new(false);
+    linked();
+    if ABLE.load(Ordering::Acquire) {
+        return None;
+    }
+    let probe = || {
+        // El hijo no llega a usar el canal.
+        let (channel, _ours) = std::os::unix::net::UnixStream::pair()?;
+        let (zones, _) = crate::time::for_child()?;
+        let memory_limit = SandboxConfig::default().memory_limit as u64;
+        jail::probe(jail::Spawn { args: Vec::new(), env: Vec::new(), memory_limit, channel: channel.into(), zones })
+    };
+    match probe() {
+        Ok(()) => {
+            ABLE.store(true, Ordering::Release);
+            None
+        }
+        Err(e) => Some(Refusal { profile: jail::lacks_profile(&e), why: e.to_string() }),
+    }
 }
 
 /// Si este proceso fue lanzado por [`launch`] (no prueba que este aislado: ver

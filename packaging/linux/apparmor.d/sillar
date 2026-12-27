@@ -1,0 +1,16 @@
+# Perfil de AppArmor de Sillar: el paquete lo deja en /etc/apparmor.d/sillar.
+#
+# Desde Ubuntu 23.10 un programa sin perfil no puede usar espacios de usuario, que es con lo que
+# se aislan las paginas. El perfil solo concede eso: no restringe nada (el aislamiento lo pone el
+# propio programa). Vale para el programa instalado y para ninguna otra ruta: /opt/sillar es del
+# administrador, y ningun usuario puede poner ahi otro programa.
+
+abi <abi/4.0>,
+
+include <tunables/global>
+
+profile sillar /opt/sillar/sillar flags=(unconfined) {
+  userns,
+
+  include if exists <local/sillar>
+}

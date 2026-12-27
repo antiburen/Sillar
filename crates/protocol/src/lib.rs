@@ -42,7 +42,12 @@ pub const WASM_MEMORY_PER_SECOND: u32 = 8;
 /// Codigo de salida de un renderer al que llego del navegador un mensaje que no puede leer: esta
 /// base mas la etiqueta del mensaje (0 si no se llega a leer). Ver
 /// [`ToRenderer::unreadable_exit`].
+#[cfg(not(target_os = "linux"))]
 pub const EXIT_UNREADABLE: u32 = 0x0001_0000;
+/// En Linux un codigo de salida tiene 8 bits: la base es la mitad alta, y en vez de la etiqueta
+/// se suma el puesto de la clase entre las de [`ToRenderer`], contando desde 1.
+#[cfg(target_os = "linux")]
+pub const EXIT_UNREADABLE: u32 = 0x80;
 
 /// Limites semanticos de los mensajes.
 pub mod limits {

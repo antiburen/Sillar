@@ -59,9 +59,24 @@ fn system_fonts_dir() -> Option<PathBuf> {
     sillar_sys::system::system_directory().ok()?.parent()?.join("Fonts").canonicalize().ok()
 }
 
+/// El archivo de `path` en una forma que se puede entregar para usarlo sin copia, si la hay.
+#[cfg(not(target_os = "linux"))]
+fn held(path: &Path, fonts: Option<&Path>) -> Option<FrozenMemory> {
+    freeze(path, fonts?)
+}
+
+/// En Linux sirve cualquiera: el que solo escribe el administrador se entrega tal cual y de los
+/// demas se guarda una copia sellada contra la escritura (ver [`FrozenMemory::open_file`]).
+#[cfg(target_os = "linux")]
+fn held(path: &Path, _: Option<&Path>) -> Option<FrozenMemory> {
+    let m = FrozenMemory::open_file(path).ok()?;
+    (m.len() as u64 <= limits::MAX_FONT_BYTES).then_some(m)
+}
+
 /// El archivo de `path` abierto de forma que nadie pueda cambiarlo, si tras resolver sus enlaces
 /// sigue en `fonts`, en un disco fijo local, y nadie lo tiene para escribir. Los renderers solo
 /// usan sin copiar estos. En `fonts` solo escribe un administrador.
+#[cfg(not(target_os = "linux"))]
 fn freeze(path: &Path, fonts: &Path) -> Option<FrozenMemory> {
     let real = path.canonicalize().ok()?;
     if real.parent() != Some(fonts) || !sillar_sys::system::on_fixed_drive(&real) {
@@ -73,7 +88,7 @@ fn freeze(path: &Path, fonts: &Path) -> Option<FrozenMemory> {
 
 /// Los archivos que se entregan a los renderers.
 struct Served {
-    /// Ver [`freeze`]; `None`: se copian todos.
+    /// Ver [`held`]; `None`: en Windows se copian todos.
     fonts: Option<PathBuf>,
     /// Los congelados. No se cierran mientras viva el servidor: algun renderer puede estar
     /// usandolos sin copia.
@@ -85,7 +100,7 @@ impl Served {
     fn share(&mut self, file: u32, path: &Path, process: Peer<'_>) -> Option<(u64, u64, bool)> {
         // Lo que no se pudo congelar se vuelve a intentar la proxima vez.
         if let Entry::Vacant(free) = self.frozen.entry(file)
-            && let Some(m) = self.fonts.as_deref().and_then(|d| freeze(path, d))
+            && let Some(m) = held(path, self.fonts.as_deref())
         {
             free.insert(m);
         }
@@ -224,6 +239,24 @@ mod tests {
         assert!(share(1, &busy));
         drop(served);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// En Linux el renderer no copia ninguna: de un archivo del usuario recibe una copia sellada
+    /// que no sigue al archivo.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_user_font_is_shared_without_copy_from_a_sealed_copy() {
+        let path = std::env::temp_dir().join(format!("sillar-fuente-{}.ttf", std::process::id()));
+        std::fs::write(&path, b"fuente").unwrap();
+        let mut served = Served { fonts: None, frozen: HashMap::new() };
+        for _ in 0..2 {
+            let (h, len, frozen) = served.share(0, &path, Peer::this_process()).unwrap();
+            assert!(frozen);
+            let m = FrozenMemory::from_broker(sillar_sys::ipc::SharedHandle(h), len as usize).unwrap();
+            assert_eq!(m.as_ref(), b"fuente");
+            std::fs::write(&path, b"otra cosa").unwrap();
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// La carpeta que da el sistema existe y esta en un disco en el que se puede confiar.

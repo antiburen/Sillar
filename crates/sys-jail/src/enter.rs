@@ -1,7 +1,7 @@
 //! El lado del hijo: lo que un proceso marcado hace antes de `main`, con un solo hilo y sin haber
 //! leido nada de fuera. Solo llamadas directas. Si algo no queda, el proceso acaba aqui.
 
-use crate::launch::{CHANNEL_FD, STATUS_FD};
+use crate::launch::{CHANNEL_FD, STATUS_FD, ZONES_FD};
 use crate::seal::{self, Error, Limits, Sealed, Step};
 use crate::sys::{self, Failure, exit, prctl, write_file};
 use sillar_sys_ffi::linux_jail as k;
@@ -65,9 +65,11 @@ fn parse_limits(value: &[u8]) -> Option<Limits> {
 fn enter(value: &[u8]) -> Result<(), Failure> {
     let limits = parse_limits(value).ok_or(Failure::new("la marca no dice los limites", 0))?;
     prctl(k::PR_SET_PDEATHSIG, 9, 0).map_err(Failure::at("morir con el navegador"))?;
-    // El canal no pasa a quien este proceso ejecutara (que ademas no puede).
-    // SAFETY: solo numeros.
-    unsafe { sys::raw(k::SYS_FCNTL, [CHANNEL_FD, k::F_SETFD, k::FD_CLOEXEC, 0, 0]) }.map_err(Failure::at("el canal heredado"))?;
+    // Lo heredado no pasa a quien este proceso ejecutara (que ademas no puede).
+    for (fd, what) in [(CHANNEL_FD, "el canal heredado"), (ZONES_FD, "las zonas heredadas")] {
+        // SAFETY: solo numeros.
+        unsafe { sys::raw(k::SYS_FCNTL, [fd, k::F_SETFD, k::FD_CLOEXEC, 0, 0]) }.map_err(Failure::at(what))?;
+    }
     let meminfo = sys::open(c"/proc/meminfo", k::O_RDONLY).map_err(Failure::at("abrir /proc/meminfo"))?;
     // SAFETY: descriptor recien abierto y sin otro dueno.
     let _ = MEMINFO.set(unsafe { File::from_raw_fd(meminfo as c_int) });

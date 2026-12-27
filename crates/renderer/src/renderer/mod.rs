@@ -111,7 +111,7 @@ fn salida_por(e: &sillar_sys::ipc::IpcError) -> i32 {
 /// Codigos de salida: 0, cerrado por el navegador; 2, sin aislamiento; 3, sin canal; 4, no se
 /// pudo saludar; 5, sin hilos; 6, sin `Init`; 7, sin numeros aleatorios del sistema; 20 a 28, el
 /// canal se corto (ver `salida_por`); 31, sin compositor;
-/// [`sillar_protocol::EXIT_UNREADABLE`] mas la etiqueta, llego un mensaje que no se puede leer.
+/// [`sillar_protocol::EXIT_UNREADABLE`] mas su clase, llego un mensaje que no se puede leer.
 pub fn child_main(factory: EngineFactory) -> ! {
     // Como `main_entry`, para quien entre por aqui sin pasar por el (los binarios de prueba): el
     // modo de error heredado es global en el padre, y otro hilo suyo puede cambiarlo mientras crea

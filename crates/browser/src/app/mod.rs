@@ -1330,6 +1330,12 @@ impl App {
             let sch = url.scheme().to_string();
             return self.show_error(w, t, url, ErrorKind::Unsupported(sch), tr);
         }
+        // Si el sistema no deja aislar no se pide ni se carga nada.
+        #[cfg(target_os = "linux")]
+        if let Some(refusal) = sillar_sys::sandbox::refusal() {
+            let why = crate::strings::unisolated_text(&refusal);
+            return self.show_error(w, t, url, ErrorKind::Crashed(GoneReason::LaunchFailed(why)), tr);
+        }
         let mut url = url;
         let url_login = crate::auth_prompt::url_login(&mut url, req.as_ref().and_then(|r| r.initiator.as_ref()));
         let Ok(saved) = self.stored_response(w, t, &url, tr, req.as_ref()) else { return };

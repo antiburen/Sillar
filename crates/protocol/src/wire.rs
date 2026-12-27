@@ -398,6 +398,9 @@ macro_rules! wire_enum {
             }
         }
         impl $name {
+            /// Las etiquetas, en el orden en que se declaran las variantes.
+            pub const TAGS: &[u16] = &[$($tag),*];
+
             /// Nombre de la variante (diagnostico).
             pub fn name(&self) -> &'static str {
                 match self { $($name::$var { .. } => stringify!($var)),* }

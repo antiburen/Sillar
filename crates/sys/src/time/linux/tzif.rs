@@ -9,6 +9,14 @@ pub(super) struct Zone {
     pub(super) initial: i32,
     written: Vec<(i64, i32)>,
     rule: Option<Rule>,
+    /// Si cada cambio escrito es a horario de verano.
+    summer: Vec<bool>,
+    /// Lo de antes del primer cambio: el primer tipo sin horario de verano.
+    before: (i32, bool),
+    /// El desplazamiento de una regla final sin horario de verano.
+    fixed: Option<i32>,
+    /// Sin archivo: solo la regla de `TZ`.
+    posix: bool,
 }
 
 /// Horario de verano de cada ano: su desplazamiento, el estandar y cuando empieza y acaba.
@@ -44,6 +52,40 @@ impl Zone {
             })
         });
         self.written.iter().copied().chain(later.filter(move |t| t.0 > after))
+    }
+
+    /// Segundos al este de UTC en el instante `t` (segundos desde 1970) y si es horario de verano,
+    /// como `localtime_r` de glibc: desde el ultimo cambio escrito manda la regla del final.
+    pub(super) fn at(&self, t: i64) -> (i32, bool) {
+        let last = self.written.last();
+        if !self.posix && self.written.first().is_none_or(|first| t < first.0) {
+            return self.before;
+        }
+        if last.is_none_or(|last| t >= last.0) {
+            if let Some(rule) = &self.rule {
+                return rule.at(t);
+            }
+            if let Some(offset) = self.fixed {
+                return (offset, false);
+            }
+        }
+        let i = self.written.partition_point(|w| w.0 <= t).saturating_sub(1);
+        match (self.written.get(i), self.summer.get(i)) {
+            (Some(w), Some(&summer)) => (w.1, summer),
+            _ => self.before,
+        }
+    }
+}
+
+impl Rule {
+    fn at(&self, t: i64) -> (i32, bool) {
+        let year = CivilTime::from_ms(t.saturating_mul(1000)).year;
+        // glibc cuenta los cambios de los anos anteriores a 1970 desde ese.
+        let base = days_from_civil(year.max(1970), 1, 1) * 86_400;
+        let change = |day: (Day, i64), offset: i32| base + at(year, day) - days_from_civil(year, 1, 1) * 86_400 - i64::from(offset);
+        let (start, end) = (change(self.start, self.standard), change(self.end, self.daylight));
+        let summer = if start > end { t < end || t >= start } else { t >= start && t < end };
+        (if summer { self.daylight } else { self.standard }, summer)
     }
 }
 
@@ -106,9 +148,38 @@ pub(super) fn parse(mut data: &[u8]) -> Option<Zone> {
     let records = take(&mut data, types * 6)?;
     take(&mut data, chars + leap * 12 + isstd + isut)?;
     let offset = |i: usize| records.get(i * 6..i * 6 + 4).and_then(|b| b.try_into().ok()).map(i32::from_be_bytes);
+    let dst = |i: usize| records.get(i * 6 + 4).map(|&b| b != 0);
     let written = times.as_chunks::<8>().0.iter().zip(which).map(|(&t, &i)| Some((i64::from_be_bytes(t), offset(i.into())?))).collect::<Option<Vec<_>>>()?;
+    let summer = which.iter().map(|&i| dst(i.into())).collect::<Option<Vec<_>>>()?;
+    let standard = (0..types).find(|&i| dst(i) == Some(false)).unwrap_or(0);
     let footer = std::str::from_utf8(data).ok().and_then(|f| f.strip_prefix('\n')?.split('\n').next());
-    Some(Zone { initial: offset(0)?, written, rule: footer.and_then(rule) })
+    let rule = footer.and_then(rule);
+    let fixed = footer.filter(|_| rule.is_none()).and_then(standard_only);
+    Some(Zone { initial: offset(0)?, written, rule, summer, before: (offset(standard)?, dst(standard)?), fixed, posix: false })
+}
+
+/// `std desp` sin horario de verano: su desplazamiento al este.
+fn standard_only(tz: &str) -> Option<i32> {
+    let (standard, rest) = clock(name(tz)?)?;
+    name(rest).is_none().then(|| i32::try_from(-standard).ok())?
+}
+
+/// La zona que dice una variable `TZ` que no es un archivo. `Some(None)`: tiene horario de verano
+/// y no dice cuando (glibc lo saca de `posixrules`, que aqui no se imita). `None`: no se entiende,
+/// y glibc se queda en UTC.
+pub(super) fn posix(tz: &str) -> Option<Option<Zone>> {
+    let fixed = standard_only(tz);
+    let rule = rule(tz);
+    if fixed.is_none() && rule.is_none() {
+        let (_, rest) = clock(name(tz)?)?;
+        return name(rest).map(|_| None);
+    }
+    Some(Some(Zone { initial: fixed.unwrap_or(0), written: Vec::new(), rule, summer: Vec::new(), before: (0, false), fixed, posix: true }))
+}
+
+/// UTC.
+pub(super) fn utc() -> Zone {
+    Zone { initial: 0, written: Vec::new(), rule: None, summer: Vec::new(), before: (0, false), fixed: Some(0), posix: true }
 }
 
 /// Un nombre de zona: letras, o cualquier cosa entre `<` y `>`.
@@ -174,7 +245,7 @@ mod tests {
     use super::*;
 
     fn changes(tz: &str, year: i64) -> Vec<(i64, i32)> {
-        let zone = Zone { initial: 0, written: Vec::new(), rule: rule(tz) };
+        let zone = Zone { rule: rule(tz), ..utc() };
         zone.transitions(year).filter(|t| CivilTime::from_ms(t.0 * 1000).year == year).collect()
     }
 

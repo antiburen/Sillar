@@ -133,10 +133,18 @@ fn user_dirs(text: &str, home: &Path) -> Vec<PathBuf> {
 }
 
 /// Un archivo con cerrojo en la carpeta de ejecucion del usuario (o en la de sus datos). El
-/// cerrojo se suelta al cerrarlo, tambien si el proceso muere.
+/// cerrojo se suelta al soltar esto, y si el proceso muere.
 #[derive(Debug)]
 pub(super) struct Instance {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Instance {
+    /// Cerrar no basta: el cerrojo es de la apertura, y un hijo que otro hilo acabe de bifurcar la
+    /// comparte hasta su `execve`.
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 pub(super) fn acquire(app_id: &str) -> io::Result<Option<Instance>> {
@@ -147,7 +155,7 @@ pub(super) fn acquire(app_id: &str) -> io::Result<Option<Instance>> {
     let path = dir.join(format!("{app_id}.single-instance"));
     let file = private(OpenOptions::new().write(true).create(true).truncate(false)).open(path)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Instance { _file: file })),
+        Ok(()) => Ok(Some(Instance { file })),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(e),
     }
@@ -305,6 +313,17 @@ pub mod testing {
 mod tests {
     use super::super::{LowMemoryMonitor, disk_space, memory_status, replace_file, set_sparse, write_atomic};
     use super::*;
+
+    /// Como queda tras una bifurcacion: otro descriptor de la misma apertura.
+    #[test]
+    fn an_instance_is_released_even_if_a_child_still_shares_it() {
+        let id = format!("sillar-sys-bifurcada-{}", random_u64().unwrap());
+        let held = acquire(&id).unwrap().expect("libre");
+        let shared = held.file.try_clone().unwrap();
+        drop(held);
+        assert!(acquire(&id).unwrap().is_some());
+        drop(shared);
+    }
 
     #[test]
     fn what_is_missing_says_so() {

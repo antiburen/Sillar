@@ -10,7 +10,8 @@ use crate::{child::Child, outside};
 use sillar_sys_ffi::{linux, linux_jail as k};
 use std::io::Read;
 use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixStream};
 
 const LIMITS: Limits = Limits { data_bytes: 2 << 30, data_ceiling: 4 << 30 };
 
@@ -118,7 +119,13 @@ fn userns_a_missing_layer_is_seen_from_outside() {
 #[test]
 fn userns_a_child_that_never_isolates_is_not_launched() {
     let (channel, _other) = UnixStream::pair().unwrap();
-    let spawn = Spawn { args: vec!["--exact".into(), "ninguna".into()], env: Vec::new(), memory_limit: 1 << 30, channel: channel.into() };
+    let spawn = Spawn {
+        args: vec!["--exact".into(), "ninguna".into()],
+        env: Vec::new(),
+        memory_limit: 1 << 30,
+        channel: channel.into(),
+        zones: std::fs::File::open("/dev/null").unwrap().into(),
+    };
     let error = launch(spawn).unwrap_err().to_string();
     assert_eq!(error, "aislamiento: el hijo ha acabado antes de aislarse (codigo 0)");
 }
@@ -161,4 +168,158 @@ fn a_failed_step_names_its_layer() {
     let mut said = Vec::new();
     read.read_to_end(&mut said).unwrap();
     assert_eq!(said.len(), 256);
+}
+
+// ----------------------------------------------------------------- cada capa sola
+
+#[cfg(target_arch = "x86_64")]
+mod nr {
+    pub(super) const SOCKET: i64 = 41;
+    pub(super) const CONNECT: i64 = 42;
+    pub(super) const KILL: i64 = 62;
+    pub(super) const PTRACE: i64 = 101;
+    pub(super) const GETDENTS64: i64 = 217;
+    pub(super) const PROCESS_VM_READV: i64 = 310;
+}
+#[cfg(target_arch = "aarch64")]
+mod nr {
+    pub(super) const SOCKET: i64 = 198;
+    pub(super) const CONNECT: i64 = 203;
+    pub(super) const KILL: i64 = 129;
+    pub(super) const PTRACE: i64 = 117;
+    pub(super) const GETDENTS64: i64 = 61;
+    pub(super) const PROCESS_VM_READV: i64 = 270;
+}
+
+fn raw(number: i64, args: [u64; 5]) -> Result<u64, i32> {
+    // SAFETY: las sondas pasan numeros o punteros a datos suyos que viven durante la llamada.
+    unsafe { sys::raw(number as _, args) }.map(|n| n as u64)
+}
+
+/// Un hijo en sus espacios, con su identidad y ninguna otra capa, que hace `probe` sin reservar
+/// memoria. Da lo que diga que no ha aguantado, o `aguanta`.
+fn held_by(probe: impl FnOnce() -> Result<(), &'static str>) -> String {
+    let uid = format!("{0} {0} 1", linux::geteuid());
+    let gid = format!("{0} {0} 1", k::getgid());
+    let (mine, theirs) = UnixStream::pair().unwrap();
+    let fd = theirs.as_raw_fd() as u64;
+    let body = || {
+        let result = map_identity(uid.as_bytes(), gid.as_bytes()).map_err(|_| "no hay espacio de usuarios").and_then(|()| probe());
+        let _ = sys::write(fd, result.err().unwrap_or("aguanta").as_bytes());
+        exit(0);
+    };
+    // SAFETY: `body` solo hace llamadas directas; los textos se hicieron antes.
+    let (pid, pidfd) = unsafe { spawn_in(NAMESPACES, body) }.unwrap();
+    let child = Child::new(pid, pidfd, 0);
+    drop(theirs);
+    let mut said = String::new();
+    (&mine).read_to_string(&mut said).unwrap();
+    assert_eq!(child.wait(None).unwrap(), Some(0), "{said}");
+    said
+}
+
+fn open_at_root(path: &std::ffi::CStr, flags: u64) -> Result<u64, i32> {
+    const CWD: u64 = -100i64 as u64;
+    raw(k::SYS_OPENAT, [CWD, path.as_ptr() as u64, flags, 0o600, 0])
+}
+
+/// Si en `/` no hay mas que `.` y `..`.
+fn root_is_empty() -> bool {
+    let mut entries = [0u8; 512];
+    let Ok(dir) = open_at_root(c"/", 0) else { return false };
+    let Ok(len) = raw(nr::GETDENTS64, [dir, entries.as_mut_ptr() as u64, entries.len() as u64, 0, 0]) else { return false };
+    // `struct linux_dirent64`: el largo de la entrada en el byte 16 y el nombre desde el 19.
+    let mut at = 0;
+    while at < len as usize {
+        let step = usize::from(u16::from_ne_bytes([entries[at + 16], entries[at + 17]]));
+        let name = &entries[at + 19..at + step.max(19)];
+        if !name.starts_with(b".\0") && !name.starts_with(b"..\0") {
+            return false;
+        }
+        at += step.max(19);
+    }
+    true
+}
+
+/// Solo la raiz vacia, sin Landlock ni filtro: no queda nada que abrir ni donde crear.
+#[test]
+fn userns_the_empty_root_holds_alone() {
+    const ENOENT: i32 = 2;
+    const EROFS: i32 = 30;
+    let said = held_by(|| {
+        empty_root().map_err(|_| "no se puede vaciar la raiz")?;
+        if open_at_root(c"/etc/passwd", 0) != Err(ENOENT) {
+            return Err("/etc/passwd");
+        }
+        // Si la raiz vieja siguiera montada encima de la nueva, subiendo desde `/` se entraria en ella.
+        if open_at_root(c"/../etc/passwd", 0) != Err(ENOENT) {
+            return Err("/../etc/passwd");
+        }
+        if open_at_root(c"/proc", 0) != Err(ENOENT) {
+            return Err("/proc");
+        }
+        if !root_is_empty() {
+            return Err("listar /");
+        }
+        // `O_WRONLY | O_CREAT`.
+        if open_at_root(c"/nuevo", 0o101) != Err(EROFS) {
+            return Err("crear un archivo");
+        }
+        Ok(())
+    });
+    assert_eq!(said, "aguanta");
+}
+
+/// Solo los espacios de nombres: ni la red del equipo, ni los sockets abstractos de quien lanza, ni
+/// sus procesos.
+#[test]
+fn userns_the_namespaces_hold_alone() {
+    const ESRCH: i32 = 3;
+    const ENETUNREACH: i32 = 101;
+    const ECONNREFUSED: i32 = 111;
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let name = format!("sillar-espacios-{}", std::process::id());
+    let _unix = std::os::unix::net::UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    // `struct sockaddr_in` y `struct sockaddr_un` con nombre abstracto.
+    let mut inet = [0u8; 16];
+    inet[..2].copy_from_slice(&2u16.to_ne_bytes());
+    inet[2..4].copy_from_slice(&port.to_be_bytes());
+    inet[4..8].copy_from_slice(&[127, 0, 0, 1]);
+    let mut unix = [&1u16.to_ne_bytes()[..], &[0], name.as_bytes()].concat();
+    let unix_len = unix.len() as u64;
+    unix.resize(110, 0);
+    let canary = u64::from(std::process::id());
+    let mut byte = 0u8;
+    // `struct iovec`: lo que se pide leer del canario, y donde.
+    let io = [(&raw mut byte) as u64, 1];
+    let connect = |family: u64, address: &[u8], len: u64| {
+        // `SOCK_STREAM`.
+        let socket = raw(nr::SOCKET, [family, 1, 0, 0, 0])?;
+        raw(nr::CONNECT, [socket, address.as_ptr() as u64, len, 0, 0])
+    };
+    let said = held_by(|| {
+        if connect(2, &inet, 16) != Err(ENETUNREACH) {
+            return Err("conectar a 127.0.0.1");
+        }
+        if connect(1, &unix, unix_len) != Err(ECONNREFUSED) {
+            return Err("conectar al socket abstracto");
+        }
+        // La senal 0: solo pregunta si se podria.
+        if raw(nr::KILL, [canary, 0, 0, 0, 0]) != Err(ESRCH) {
+            return Err("senal 0 al canario");
+        }
+        // `PTRACE_ATTACH`.
+        if raw(nr::PTRACE, [16, canary, 0, 0, 0]) != Err(ESRCH) {
+            return Err("ptrace al canario");
+        }
+        // Con seis argumentos (el ultimo, `flags`, cero).
+        // SAFETY: cada `iovec` apunta a `byte`, que vive durante la llamada.
+        let read = unsafe { linux::syscall(nr::PROCESS_VM_READV as _, canary, io.as_ptr(), 1u64, io.as_ptr(), 1u64, 0u64) };
+        if read != -1 || std::io::Error::last_os_error().raw_os_error() != Some(ESRCH) {
+            return Err("leer la memoria del canario");
+        }
+        Ok(())
+    });
+    assert_eq!(said, "aguanta");
 }

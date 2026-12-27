@@ -12,6 +12,8 @@ use windows as os;
 pub(super) mod linux;
 #[cfg(target_os = "linux")]
 use linux as os;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{frozen_copy, read_only as reopen};
 
 /// Tamano maximo de una region compartida.
 pub const MAX_SHARED_BYTES: usize = 1 << 30;
