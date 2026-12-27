@@ -658,11 +658,12 @@ impl Runtime {
     /// Si `f` es la funcion de un elemento de `Promise.all`, `allSettled` o `any`: el nombre del
     /// combinador, el indice y la promesa del conjunto. Para las pilas asincronas.
     pub(crate) fn combinator_element(&self, f: Value) -> Option<(&'static str, usize, ObjId)> {
-        let Kind::NativeData(nf, data) = &self.heap.obj(f.as_obj()?).kind else { return None };
-        if !std::ptr::fn_addr_eq(*nf, element_fn as NativeFn) {
+        let o = self.heap.obj(f.as_obj()?);
+        let Kind::NativeData(nf, data) = o.kind else { return None };
+        if !std::ptr::fn_addr_eq(nf, element_fn as NativeFn) {
             return None;
         }
-        let (magic, d) = (data.0, data.1.as_obj()?);
+        let (magic, d) = (o.len, data.as_obj()?);
         let e = self.heap.obj(d).elems();
         let state = e.first()?.as_obj()?;
         let index = e.get(1)?.as_number()? as usize;
@@ -686,11 +687,11 @@ impl Runtime {
     /// Si `f` es el `resolve` o el `reject` de una promesa (`race`, `then(resolve, reject)`), la
     /// promesa que cumple.
     pub(crate) fn resolved_by(&self, f: Value) -> Option<ObjId> {
-        let Kind::NativeData(nf, data) = &self.heap.obj(f.as_obj()?).kind else { return None };
-        if !std::ptr::fn_addr_eq(*nf, resolving_fn as NativeFn) {
+        let Kind::NativeData(nf, data) = self.heap.obj(f.as_obj()?).kind else { return None };
+        if !std::ptr::fn_addr_eq(nf, resolving_fn as NativeFn) {
             return None;
         }
-        self.heap.cells.items[data.1.as_cell()?.0 as usize].0.as_obj()
+        self.heap.cells.items[data.as_cell()?.0 as usize].0.as_obj()
     }
 }
 

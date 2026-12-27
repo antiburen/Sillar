@@ -36,13 +36,13 @@ impl Runtime {
         let proto = Value::obj(self.proto(P::Function));
         let o = self.alloc(Object {
             proto: proto.into(),
-            kind: if data.is_undefined() { Kind::Native(f, magic) } else { Kind::NativeData(f, Box::new((magic, data))) },
+            kind: if data.is_undefined() { Kind::Native(f, magic) } else { Kind::NativeData(f, data) },
+            len: if data.is_undefined() { 0 } else { magic as u32 },
             flags: oflags::EXTENSIBLE | oflags::CALLABLE,
             ..Object::default()
         });
         let n = if name.is_empty() { Value::str(sk(atom::EMPTY)) } else { Value::str(self.intern(name)) };
-        self.heap.add_prop(o, atom::LENGTH, A_C, Value::number(len as f64));
-        self.heap.add_prop(o, atom::NAME, A_C, n);
+        self.set_fn_props(o, Value::number(len as f64), n, false);
         o
     }
     pub(crate) fn native_fn(&mut self, name: &str, len: u32, f: NativeFn) -> ObjId {
@@ -133,9 +133,10 @@ impl Runtime {
     }
     /// Dato asociado a la funcion nativa en ejecucion.
     pub(crate) fn fn_data(&self, a: &Args) -> (i32, Value) {
-        match &self.heap.obj(a.callee).kind {
-            &Kind::Native(_, m) => (m, Value::UNDEFINED),
-            Kind::NativeData(_, d) => **d,
+        let o = self.heap.obj(a.callee);
+        match o.kind {
+            Kind::Native(_, m) => (m, Value::UNDEFINED),
+            Kind::NativeData(_, d) => (o.len as i32, d),
             _ => (0, Value::UNDEFINED),
         }
     }

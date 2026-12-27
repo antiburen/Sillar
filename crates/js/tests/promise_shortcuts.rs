@@ -133,3 +133,16 @@ fn los_combinadores_de_otro_realm_crean_sus_objetos_alli() {
     rt.run_microtasks().unwrap();
     assert_eq!(ev_in(&mut rt, "out.join()"), "true,true,true,true");
 }
+
+/// Las funciones nativas con dato llevan su `length` y su `name`, y siguen sabiendo cual son.
+#[test]
+fn las_funciones_con_dato_conservan_nombre_longitud_y_dato() {
+    let got = trace(
+        "let res, rej; new Promise((a, b) => { res = a; rej = b; }).then(v => L('v ' + v)); \
+         L([res, rej].map(f => JSON.stringify(f.name) + f.length + Reflect.ownKeys(f) + Object.keys(f).length).join(' ')); \
+         const d = Object.getOwnPropertyDescriptor(res, 'name'); L([d.writable, d.enumerable, d.configurable].join()); rej('mal'); res(1); \
+         Promise.resolve(2).finally(() => {}).then(L); Promise.reject(3).finally(() => {}).catch(L); \
+         const { proxy, revoke } = Proxy.revocable({ a: 1 }, {}); revoke(); revoke(); try { proxy.a; } catch (e) { L(e.name); }",
+    );
+    assert_eq!(got.0, "\"\"1length,name0 \"\"1length,name0 | false,false,true | TypeError | 2 | 3");
+}

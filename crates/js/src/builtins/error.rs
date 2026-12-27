@@ -201,7 +201,7 @@ const PAIR: usize = 4;
 fn stack_data(rt: &mut Runtime) -> Option<ObjId> {
     let get = rt.proto(P::StackGet);
     match &rt.heap.obj(get).kind {
-        Kind::NativeData(_, d) => d.1.as_obj(),
+        Kind::NativeData(_, d) => d.as_obj(),
         _ => None,
     }
 }

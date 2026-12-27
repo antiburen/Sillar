@@ -522,7 +522,8 @@ pub(crate) struct Object {
     pub slots: Vec<Value>,
     pub kind: Kind,
     /// Longitud de los arrays. En los objetos del anfitrion, que no la usan, su enlace fuerte a
-    /// otro objeto (`Runtime::set_host_link`): el indice mas uno, o 0.
+    /// otro objeto (`Runtime::set_host_link`): el indice mas uno, o 0. En una funcion nativa con
+    /// dato, su `magic`.
     pub len: u32,
     pub flags: u8,
     /// Realm en el que se creo; el de una funcion es el que se activa al llamarla.
@@ -1382,7 +1383,8 @@ pub(crate) enum Kind {
     /// funcion, selector
     Native(NativeFn, i32),
     /// Con dato asociado.
-    NativeData(NativeFn, Box<(i32, Value)>),
+    /// Como `Native`, con un dato; su `magic` va en `Object::len`, y asi no pide una caja aparte.
+    NativeData(NativeFn, Value),
     /// Funcion del anfitrion: indice en la tabla del runtime.
     HostFn(u32),
     /// destino, this, argumentos
@@ -1803,7 +1805,7 @@ impl Marks<'_> {
                     self.value(v);
                 }
             }
-            Kind::NativeData(_, d) => self.value(d.1),
+            &Kind::NativeData(_, d) => self.value(d),
             &Kind::Prim(v) => self.value(v),
             Kind::Bound(b) => {
                 self.value(b.0);

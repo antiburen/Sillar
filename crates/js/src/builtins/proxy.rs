@@ -463,7 +463,7 @@ fn revoke(rt: &mut Runtime, a: Args) -> Res<Value> {
         *h = Value::NULL;
     }
     if let Kind::NativeData(_, d) = &mut rt.heap.obj_mut(a.callee).kind {
-        d.1 = Value::UNDEFINED;
+        *d = Value::UNDEFINED;
     }
     Ok(Value::UNDEFINED)
 }

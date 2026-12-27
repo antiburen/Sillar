@@ -74,15 +74,20 @@ impl Runtime {
         let f = self.alloc(Object { proto: proto.into(), kind: Kind::Func(data), flags: of, ..Object::default() });
         // El objeto prototype se crea al primer acceso.
         let has_proto = fl & flags::CLASS == 0 && (fl & flags::NO_CTOR == 0 || fl & flags::GEN != 0);
-        let (len, name) = (Value::int(length as i32), Value::str(name));
+        self.set_fn_props(f, Value::int(length as i32), Value::str(name), has_proto);
+        f
+    }
+
+    /// `length`, `name` y, con `has_proto`, el hueco de `prototype` de una funcion recien creada.
+    pub(crate) fn set_fn_props(&mut self, f: ObjId, len: Value, name: Value, has_proto: bool) {
         if let Some(shape) = self.fn_shapes[has_proto as usize] {
             // Todas las funciones nacen con la misma forma: se asigna de una vez.
-            let slots = self.heap.values(3);
+            let slots = self.heap.values(2 + has_proto as usize);
             let ob = self.heap.obj_mut(f);
             ob.shape = shape;
             ob.slots = slots;
             ob.slots.extend_from_slice(&[len, name, Value::EMPTY][..2 + has_proto as usize]);
-            return f;
+            return;
         }
         self.heap.add_prop(f, atom::LENGTH, A_C, len);
         self.heap.add_prop(f, atom::NAME, A_C, name);
@@ -90,7 +95,6 @@ impl Runtime {
             self.heap.add_prop(f, atom::PROTOTYPE, A_W, Value::EMPTY);
         }
         self.fn_shapes[has_proto as usize] = Some(self.heap.obj(f).shape);
-        f
     }
 
     /// Datos de una funcion sin capturas, de la cache si ya se crearon para el mismo codigo.
