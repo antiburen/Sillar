@@ -496,9 +496,11 @@ struct Scope<'a> {
 }
 
 impl<'a> Pass<'a> {
-    /// Si el contenedor de `node` que pide `condition` la cumple.
-    fn container_matches(&self, data: &FastMap<NodeId, ElementData>, node: NodeId, condition: &ContainerCondition) -> bool {
-        let Some((container, width, height, vertical)) = self.container(data, node, condition.name.as_deref()) else { return false };
+    /// Si el contenedor de `node` que pide `condition` la cumple. Con `origin`, la pregunta es por
+    /// un pseudoelemento de `node`, y este, con ese estilo, es el primer candidato.
+    fn container_matches(&self, data: &FastMap<NodeId, ElementData>, node: NodeId, origin: Option<&ComputedStyle>, condition: &ContainerCondition) -> bool {
+        let found = self.container(data, node, origin, condition.name.as_deref());
+        let Some((container, width, height, vertical)) = found else { return false };
         if !condition.is_relative() {
             return condition.matches(width, height, vertical);
         }
@@ -506,8 +508,13 @@ impl<'a> Pass<'a> {
         if let Some(&ok) = self.relative_results.borrow().get(&key) {
             return ok;
         }
-        let Some(font) = data.get(&container).map(|d| &d.style.font) else { return false };
-        let outer = self.container(data, container, None);
+        // El estilo de `node` aun no esta en `data` cuando es su propio contenedor.
+        let style = match origin {
+            Some(own) if container == node => Some(own),
+            _ => data.get(&container).map(|d| &*d.style),
+        };
+        let Some(font) = style.map(|s| &s.font) else { return false };
+        let outer = self.container(data, container, None, None);
         let cx = ElementCx {
             device: self.env.device,
             font,
@@ -525,29 +532,53 @@ impl<'a> Pass<'a> {
         ok
     }
 
-    /// Contenedor de consultas mas cercano con ese nombre: cual, su ancho, su alto y si su eje en
-    /// linea es vertical.
-    fn container(&self, data: &FastMap<NodeId, ElementData>, node: NodeId, name: Option<&str>) -> Option<(NodeId, Option<f32>, Option<f32>, bool)> {
+    /// Contenedor de consultas mas cercano a `node` con ese nombre: cual, su ancho, su alto y si su
+    /// eje en linea es vertical. Para un pseudoelemento de `node` (`origin` es el estilo de este) la
+    /// busqueda empieza en el propio `node` (css-conditional-5).
+    fn container(
+        &self,
+        data: &FastMap<NodeId, ElementData>,
+        node: NodeId,
+        origin: Option<&ComputedStyle>,
+        name: Option<&str>,
+    ) -> Option<(NodeId, Option<f32>, Option<f32>, bool)> {
         // Por el arbol aplanado: desde una sombra se ven los contenedores de fuera, y lo ranurado
         // ve los que envuelven su slot.
-        for a in self.doc.flat_chain(node).skip(1) {
-            let Some(d) = data.get(&a) else { continue };
-            let l = &d.style.layout;
-            if l.container_type == ContainerType::Normal || name.is_some_and(|n| !l.container_name.0.iter().any(|c| &*c.0 == n)) {
-                continue;
-            }
-            let size = self.containers.get(&a);
-            let vertical = d.style.is_vertical();
-            // Con `inline-size` solo se conoce el eje en linea.
-            let both = l.container_type == ContainerType::Size;
-            let w = size.map(|s| s.0).filter(|_| both || !vertical);
-            let h = size.map(|s| s.1).filter(|_| both || vertical);
-            if !takes_size_containment(&d.style) {
-                return Some((a, None, None, vertical));
-            }
-            return Some((a, w, h, vertical));
+        let mut above = self.doc.flat_chain(node).skip(1);
+        origin.and_then(|own| self.as_container(node, own, name)).or_else(|| above.find_map(|a| self.as_container(a, &data.get(&a)?.style, name)))
+    }
+
+    /// Lo que `a`, con ese estilo, contesta como contenedor de consultas, si lo es.
+    fn as_container(&self, a: NodeId, style: &ComputedStyle, name: Option<&str>) -> Option<(NodeId, Option<f32>, Option<f32>, bool)> {
+        let l = &style.layout;
+        if l.container_type == ContainerType::Normal || name.is_some_and(|n| !l.container_name.0.iter().any(|c| &*c.0 == n)) {
+            return None;
         }
-        None
+        let size = self.containers.get(&a);
+        let vertical = style.is_vertical();
+        // Con `inline-size` solo se conoce el eje en linea.
+        let both = l.container_type == ContainerType::Size;
+        let w = size.map(|s| s.0).filter(|_| both || !vertical);
+        let h = size.map(|s| s.1).filter(|_| both || vertical);
+        if !takes_size_containment(style) {
+            return Some((a, None, None, vertical));
+        }
+        Some((a, w, h, vertical))
+    }
+
+    /// Quita las reglas de pseudoelementos cuyas `@container` no se cumplen. Se hace aparte de la
+    /// coincidencia porque el elemento que los genera es candidato a contenedor, y para saber si lo
+    /// es hace falta su estilo, que sale de las reglas que ya coincidieron.
+    fn keep_pseudo_containers(&mut self, data: &FastMap<NodeId, ElementData>, node: NodeId, origin: &ComputedStyle) {
+        let mut matched = std::mem::take(&mut self.matched);
+        matched.retain(|&(pseudo, i, stylist, ..)| {
+            let rule = &stylist.rules[i as usize];
+            // Los de una transicion de vista cuelgan de la raiz y se deciden al coincidir.
+            pseudo.is_none_or(PseudoElement::of_transition)
+                || rule.container == 0
+                || stylist.containers[rule.container as usize].iter().all(|c| self.container_matches(data, node, Some(origin), c))
+        });
+        self.matched = matched;
     }
 
     fn match_rules(&mut self, data: &FastMap<NodeId, ElementData>, node: NodeId, e: &Element, visited: bool) {
@@ -632,9 +663,11 @@ impl<'a> Pass<'a> {
             if rule.starting && !self.starting {
                 continue;
             }
-            if rule.container != 0 {
+            // Las de pseudoelementos, cuando ya se sepa el estilo del elemento
+            // ([`Pass::keep_pseudo_containers`]).
+            if rule.container != 0 && rule.pseudo.is_none_or(PseudoElement::of_transition) {
                 let chain = &stylist.containers[rule.container as usize];
-                if !chain.iter().all(|c| self.container_matches(data, node, c)) {
+                if !chain.iter().all(|c| self.container_matches(data, node, None, c)) {
                     continue;
                 }
             }
@@ -803,7 +836,7 @@ impl<'a> Pass<'a> {
         if let Some(b) = extra_block {
             own.extend(author(b.clone(), true, 1));
         }
-        let container = if self.containers.is_empty() { (None, None) } else { self.container(data, node, None).map_or((None, None), |c| (c.1, c.2)) };
+        let container = if self.containers.is_empty() { (None, None) } else { self.container(data, node, None, None).map_or((None, None), |c| (c.1, c.2)) };
         // Lo mismo sobre uno de sus pseudoelementos.
         let pseudo_extra: Option<(PseudoElement, Vec<Applied>)> = self.pseudo_extra.as_ref().map(|(p, b)| (*p, author(b.clone(), true, 1).collect()));
         // Con una declaracion de mas (un fotograma clave que se resuelve), sin sus valores animados.
@@ -874,7 +907,11 @@ impl<'a> Pass<'a> {
 
         let mut pseudos = Vec::new();
         let mut pseudo_base = Vec::new();
+        self.keep_pseudo_containers(data, node, &style);
         if self.matched.iter().any(|m| m.0.is_some()) {
+            // Las unidades `cq*` de un pseudoelemento miran primero al elemento que lo genera.
+            let own = if self.containers.is_empty() { None } else { self.as_container(node, &style, None) };
+            let container = own.map_or(container, |c| (c.1, c.2));
             for pseudo in PseudoElement::ALL {
                 // Solo se calculan los pseudoelementos que el elemento puede tener.
                 let applies = match pseudo {
@@ -1922,11 +1959,12 @@ impl StyleEngine {
         self.stylist.as_ref().is_some_and(|s| s.containers.len() > 1) || self.scoped.built.values().any(|s| s.containers.len() > 1)
     }
 
-    /// Si el estilo de `node` puede depender del layout: hay consultas de contenedor y un
-    /// contenedor por encima.
+    /// Si el estilo de `node` o de sus pseudoelementos puede depender del layout: hay consultas de
+    /// contenedor y un contenedor en el o por encima.
     pub fn depends_on_layout(&self, doc: &Document, node: NodeId) -> bool {
         let container = |a: NodeId| self.data.get(&a).is_some_and(|d| d.style.layout.container_type != ContainerType::Normal);
-        self.uses_container_queries() && doc.flat_chain(node).skip(1).any(container)
+        // El propio `node` tambien cuenta: lo es para sus pseudoelementos.
+        self.uses_container_queries() && doc.flat_chain(node).any(container)
     }
 
     pub fn set_container_size(&mut self, node: NodeId, size: Option<(f32, f32)>) {
@@ -2778,6 +2816,9 @@ impl StyleEngine {
         let Some(e) = doc.element(video) else { return parent.clone() };
         self.lone_pass(doc, state, |pass, root_font| {
             pass.match_rules(&self.data, video, e, false);
+            if let Some(d) = self.data.get(&video) {
+                pass.keep_pseudo_containers(&self.data, video, &d.style);
+            }
             let (mut list, mut fonts, mut timed) = (Vec::new(), Vec::new(), false);
             for &(pseudo, i, stylist, depth, proximity, tree) in &pass.matched {
                 let rule = &stylist.rules[i as usize];
@@ -2826,6 +2867,7 @@ impl StyleEngine {
         let own = self.data.get(&node)?.style.clone();
         self.lone_pass(doc, state, |pass, root_font| {
             pass.match_rules(&self.data, node, e, false);
+            pass.keep_pseudo_containers(&self.data, node, &own);
             let mut list = Vec::new();
             let mut sets = HighlightStyle { style: own.clone(), color: false, background: false, decoration: false };
             for &(pseudo, i, stylist, depth, proximity, tree) in &pass.matched {
