@@ -142,6 +142,7 @@ Window:: fn picture_in_picture_menu(&mut self, node: NodeId)
 Window:: fn picture_in_picture_notice(&mut self, node: NodeId, notice: crate::PipNotice)
 Window:: fn pointer_capture(&mut self, event: crate::TrustedEvent, release: bool) -> Option<NodeId>
 Window:: fn pointer_lock_reply(&mut self, id: u32, result: u8)
+Window:: fn pointer_released(&mut self, target: Option<NodeId>, event: &crate::TrustedEvent)
 Window:: fn port_message(&mut self, port: u64, data: &[u8], ports: &[(u64, u64)])
 Window:: fn preload_module(&mut self, link: NodeId)
 Window:: fn preload_module_url(&mut self, url: &str, include: bool, referrer_policy: &str)
@@ -240,6 +241,7 @@ drag: DragEvent.items: Vec<(String, String)>
 drag: DragEvent.kind: &'static str
 drag: DragEvent.modifiers: Modifiers
 drag: DragEvent.related: Option<NodeId>
+drag: DragEvent.screen: Option<(f64, f64)>
 drag: DragEvent.x: f32
 drag: DragEvent.y: f32
 drag: DragOutcome.allowed: String

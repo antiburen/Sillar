@@ -752,6 +752,7 @@ cx: State.objs: Slab
 cx: State.owner_doc: FastMap<NodeId, NodeId>
 cx: State.pending_free: Vec<NodeId>
 cx: State.pins: FastMap<NodeId, u32>
+cx: State.popover_pointerdown: Option<NodeId>
 cx: State.ran: Vec<String>
 cx: State.template_of: FastMap<NodeId, NodeId>
 cx: State.wrap_serial: u32
@@ -1075,7 +1076,7 @@ focus: fn dialog_delegate(cx: &Cx, dialog: NodeId) -> Option<NodeId>
 focus: fn focus_method(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult
 focus: fn focus_node(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<NodeId>>
 focus: fn focusable_now(cx: &Cx, n: NodeId) -> bool
-focus: fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>, trusted: bool) -> Res<()>
+focus: fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<()>
 focus: fn window_focus_event(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()>
 focus: fn window_switched(cx: &Cx, rt: &mut Runtime, on: bool) -> Res<()>
 forms: Entry::File(BlobData)
@@ -1275,7 +1276,10 @@ input: TrustedEvent::Transition { kind: String, property: String, elapsed: f64, 
 input: TrustedEvent::Wheel { data: MouseData, delta_x: f64, delta_y: f64, delta_z: f64, delta_mode: u32 }
 input: enum TrustedEvent
 input: fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &TrustedEvent) -> Res<bool>
+input: fn fire_input(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<bool>
+input: fn light_dismiss(cx: &Cx, rt: &mut Runtime, ty: &str, t: Tgt, ev: &TrustedEvent) -> Res<()>
 input: fn mouse_fields(e: &mut events::EventData, m: &MouseData)
+input: fn relayed_click(cx: &Cx, rt: &mut Runtime, control: NodeId, from: u64) -> Res<(Value, Value, u64)>
 input: struct Modifiers
 input: struct MouseData
 insertion: fn detached_images(cx: &Cx, rt: &mut Runtime, root: NodeId) -> Res<()>
