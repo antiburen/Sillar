@@ -1,7 +1,8 @@
 # Gestor de contraseñas y autorrelleno
 
-Las contraseñas viven solo en el proceso navegador; en disco van en `contrasenas.bin` del perfil, cifradas con DPAPI (la
-clave del usuario de Windows), igual que las direcciones (`direcciones.bin`). El renderer no puede pedirlas: solo anuncia el
+Las contraseñas viven solo en el proceso navegador; en disco van en `contrasenas.bin` del perfil (las del cuadro de usuario
+y contraseña HTTP, en `contrasenas-http.bin`), cifradas con DPAPI (la clave del usuario de Windows), igual que las
+direcciones (`direcciones.bin`). El renderer no puede pedirlas: solo anuncia el
 campo con el foco (y su papel) y lo que se envía en un formulario con contraseña. El navegador le pone el origen que él fijó
 al confirmar el documento, exige una entrada del usuario en los últimos 5 s para ofrecer nada, y solo admite documentos
 `https://` de nivel superior o marcos del mismo origen que la pestaña. Una contraseña sale hacia un renderer únicamente en la
@@ -9,14 +10,15 @@ orden de relleno que sigue a un clic en la lista que dibuja el navegador, y se c
 origen (esquema, host y puerto) son los mismos. Un mensaje con otro documento o página, o con valores fuera de límites
 (1 KiB por valor), expulsa al renderer; hay pruebas con un renderer hostil en `crates/browser/tests/autofill.rs`.
 
-Si `contrasenas.bin` o `direcciones.bin` están y no se pueden leer (tomados por otro programa, o sin descifrar) no se escribe
+Si `contrasenas.bin`, `contrasenas-http.bin` o `direcciones.bin` están y no se pueden leer (tomados por otro programa, o sin descifrar) no se escribe
 encima y se vuelve a intentar (de un segundo a un minuto); lo que se guarde mientras tanto va a `<archivo>.entretanto`,
 cifrado con la clave de ahora, sirve en los arranques siguientes y se junta con lo de antes al leerlo (manda lo nuevo).
 La página dice que lo de antes no se puede leer y enseña lo nuevo. «Borrar todo» sí se cumple sin leerlos. Si tampoco se
 puede leer lo de al lado, no se ofrece guardar ni rellenar. Lo que se lee y no se entiende, o no se descifra en tres
 arranques de dos días distintos, se aparta (se guardan el primero, en `<archivo>.apartado`, y el último, en
 `.apartado-ultimo`) y se avisa por la salida de errores;
-borrar una contraseña o una dirección borra también lo apartado de ese almacén.
+borrar una contraseña o una dirección borra también lo apartado de ese archivo. Lo que no se puede escribir se reintenta
+en el guardado siguiente y, si al salir sigue sin escribirse, se avisa por la salida de errores («perfil sin guardar»).
 
 - Detección en el motor (`sillar-engine::autofill`), como Chrome: `autocomplete` (`username`, `current-password`,
   `new-password`, de direcciones) y, si falta, la posición y el número de campos de contraseña y el nombre, `id`,
@@ -39,8 +41,9 @@ borrar una contraseña o una dirección borra también lo apartado de ese almac�
   apagado por defecto. Nunca tarjetas de pago (`cc-*` y campos que lo parecen se ignoran). Se respeta `autocomplete=off`
   en direcciones.
 - Acceso HTTP `Basic` (ver net.md), en lista aparte de las de formularios, por origen exacto y `realm`:
-  - Se ofrece guardar solo cuando el servidor acepta lo tecleado (respuesta distinta de 401 y 407); vale para la
-    navegación, los subrecursos y los marcos que preguntan. «Nunca» es por origen y `realm`.
+  - Se ofrece guardar solo cuando el servidor acepta lo tecleado (respuesta distinta de 401 y 407, aunque sea una
+    descarga o un 204) y no lo ha rechazado otra petición mientras tanto; vale para la navegación, los subrecursos y
+    los marcos que preguntan. «Nunca» es por origen y `realm`.
   - Lo guardado solo rellena el diálogo, seleccionado entero: no sale nada hasta que el usuario lo acepta. Con varios
     usuarios en el mismo `realm` rellena el usado más recientemente. Tras una respuesta rechazada en la pestaña queda el
     usuario y no la contraseña. Lo guardado por `https://` no se ofrece por `http://`: son orígenes distintos.
@@ -48,7 +51,9 @@ borrar una contraseña o una dirección borra también lo apartado de ese almac�
   - En la página salen como «Acceso HTTP», sin el texto del `realm` (lo escribe el servidor), y se borran y editan como
     las demás. No van en la exportación CSV ni se importan.
   - Mientras hay un diálogo la burbuja de guardar espera: taparía sus botones.
-  - Un Sillar anterior a esto aparta un `contrasenas.bin` que tenga alguna de estas entradas, como si no lo entendiera.
+  - Van en su propio archivo, con el mismo cifrado y el mismo trato a lo que no se puede leer o entender.
+    `contrasenas.bin` sigue como lo publicó la primera versión: un Sillar anterior lo lee entero y no toca el otro.
+  - Cada diálogo cuenta su propio plazo antes de admitir respuesta, también el que sustituye a otro.
 - Incógnito: no guarda ni pregunta nada, ni anota usos; solo ofrece lo ya guardado si se activa
   «Ofrecer lo guardado en ventanas de incógnito» (apagado por defecto).
 - Modo de prueba: admite `http://` de loopback para el formulario local de `examples/formulario_prueba.rs`, nunca

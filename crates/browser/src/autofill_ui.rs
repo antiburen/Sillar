@@ -111,14 +111,15 @@ impl AutofillState {
         }
     }
 
-    pub fn save(&mut self) {
-        self.store.save();
-        self.addresses.save();
+    /// Escribe lo que haya cambiado. `false` si queda algo sin escribir.
+    pub fn save(&mut self) -> bool {
+        let store = self.store.save();
+        self.addresses.save() && store
     }
 
-    /// Algo de lo guardado sigue sin poderse leer.
-    pub(crate) fn unread(&self) -> bool {
-        self.store.unread() || self.addresses.unread()
+    /// Cuantos archivos de lo guardado siguen sin poderse leer.
+    pub(crate) fn unread(&self) -> usize {
+        self.store.unread_files() + usize::from(self.addresses.unread())
     }
 
     /// Lo que ofrece la fila de sugerencias sigue guardado.

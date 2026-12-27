@@ -171,7 +171,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
             }
             let fonts = g.p.fonts;
             // Tras un tabulador, el `realm` de un «nunca» de acceso HTTP.
-            let (site, http) = o.split_once('\t').map_or((o.as_str(), false), |x| (x.0, true));
+            let (site, http) = o.split_once('\t').map_or((o, false), |x| (x.0, true));
             let fits = if http { cw - 220.0 } else { cw - 80.0 };
             let mut site = origin::elide_line(&display_origin(site), |o| fonts.measure(o, 13.0, false) <= fits);
             if http {
@@ -179,7 +179,7 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
             }
             g.p.text_in(&site, Rect::new(row.x + 16.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
             let xr = Rect::new(row.right() - 38.0, row.y + 6.0, 28.0, 28.0);
-            if g.act(xr, PageAction::Pw(PwAction::RemoveNever(o.clone()))) {
+            if g.act(xr, PageAction::Pw(PwAction::RemoveNever(o.to_string()))) {
                 g.p.rrect(xr, 14.0, t.button_hover);
             }
             g.p.icon(Icon::Close, xr.inflate(-6.0, -6.0), t.icon);

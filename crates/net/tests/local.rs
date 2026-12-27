@@ -347,6 +347,22 @@ fn preconnect_from_a_public_page_never_reaches_the_local_network() {
     assert_eq!(srv.conns.load(Ordering::SeqCst), 1);
 }
 
+/// `login_is` es cierto solo para lo que hoy se mandaria: ni otra contrasena, ni otro usuario, ni
+/// otro ambito, ni tras olvidarlo.
+#[test]
+fn a_remembered_login_is_only_itself() {
+    let c = client();
+    let url = Url::parse("http://127.0.0.1:1/a/b").unwrap();
+    assert!(!c.login_is(&url, "casa", "u", "clave"));
+    assert!(c.remember_login(&url, "casa", "u", "clave"));
+    assert!(c.login_is(&url, "casa", "u", "clave"));
+    for (realm, user, password) in [("casa", "u", "otra"), ("casa", "v", "clave"), ("casa", "u", ""), ("otra", "u", "clave")] {
+        assert!(!c.login_is(&url, realm, user, password), "{realm} {user} {password}");
+    }
+    c.forget_logins();
+    assert!(!c.login_is(&url, "casa", "u", "clave"));
+}
+
 #[test]
 fn get_keepalive_and_headers() {
     let srv = serve(|s, _, _| respond(s, "200 OK", &[("Content-Type", "text/plain")], b"hola"));

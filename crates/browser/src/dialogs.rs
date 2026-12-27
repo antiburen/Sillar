@@ -50,6 +50,9 @@ pub struct PageDialog {
     /// La pagina de la pestana.
     pub page: PageId,
     pub id: u32,
+    /// Numero propio de este dialogo: otro en su sitio es otra pregunta y empieza su plazo, aunque
+    /// repita pagina e `id`.
+    pub(crate) serial: u64,
     pub kind: DialogKind,
     pub message: String,
     /// Quien habla; en el de salida, el titulo del navegador (ver `app::leave`).
@@ -81,9 +84,11 @@ pub struct PageDialog {
 impl PageDialog {
     pub(crate) fn new(page: PageId, id: u32, kind: DialogKind, message: &str, origin: String, default_text: &str) -> PageDialog {
         let cut = |t: &str| t.chars().take(MAX_TEXT).collect::<String>();
+        static SERIAL: AtomicU64 = AtomicU64::new(1);
         PageDialog {
             page,
             id,
+            serial: SERIAL.fetch_add(1, Ordering::Relaxed),
             kind,
             // Saltos de linea como manda HTML.
             message: cut(&cut(message).replace("\r\n", "\n").replace('\r', "\n")),

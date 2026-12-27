@@ -176,17 +176,18 @@ impl AddressBook {
         self.dirty |= self.beside;
     }
 
-    /// Escribe si hubo cambios. Sin haber leido lo que habia, vuelve a intentarlo.
-    pub fn save(&mut self) {
+    /// Escribe si hubo cambios. Sin haber leido lo que habia, vuelve a intentarlo. `false` si queda
+    /// algo sin escribir.
+    pub fn save(&mut self) -> bool {
         if self.unread.is_some() && self.retry.ready() {
             self.read(false);
         }
         if !self.dirty || self.blocked() {
-            return;
+            return !self.dirty;
         }
         let Some(d) = self.dir.clone() else {
             self.dirty = false;
-            return;
+            return true;
         };
         let mut w = Writer::new();
         self.list.iter().map(|a| a.1.clone()).collect::<Vec<_>>().put(&mut w);
@@ -201,6 +202,7 @@ impl AddressBook {
                 self.beside = false;
             }
         }
+        !self.dirty
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (EntryId, &Address)> {

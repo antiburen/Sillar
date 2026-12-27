@@ -31,8 +31,9 @@ pub(crate) enum Question {
     Permission(u64, PageId, RequestId),
     /// Descargar varios archivos: la pestana y el origen.
     Downloads(u64, String),
-    /// Un dialogo de la pagina o el de salida: la pestana, la pagina, su numero y si es de salida.
-    Dialog(u64, PageId, u32, bool),
+    /// Un dialogo de la pagina o el de salida: la pestana, la pagina, el numero propio del dialogo
+    /// y si es de salida.
+    Dialog(u64, PageId, u64, bool),
 }
 
 /// La pregunta pintada en una ventana y la que habia al bajar el boton.

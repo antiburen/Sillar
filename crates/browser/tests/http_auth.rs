@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 #[test]
 fn engine_child_entry() {
@@ -88,15 +88,20 @@ fn tells_loaded(what: &str) -> String {
     format!("<script>onload = () => setTimeout(() => parent.postMessage('{what}', '*'))</script>")
 }
 
-/// Todo lo de `/p/` pide `Basic` (realm "casa", la clave `valid`). El titulo dice si se entro, y
-/// la consulta.
+/// Todo lo de `/p/` pide `Basic` (realm "casa", y "otra" lo de `/p/b/`; la clave `valid`). El
+/// titulo dice si se entro, y la consulta. `/p/dir/niega` no entra con ninguna, y `/p/sinreto/`
+/// rechaza una clave mala sin volver a pedirla.
 fn answer_to(path: &str, auth: &str, valid: &str, cookie: bool, port: u16) -> (String, String) {
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
-    if route.starts_with("/p/") && auth != valid {
+    if route.starts_with("/p/sinreto/") && auth != "-" && auth != valid {
+        return ("401 Unauthorized".into(), "no".into());
+    }
+    if route.starts_with("/p/") && (auth != valid || route == "/p/dir/niega") {
+        let realm = if route.starts_with("/p/b/") { "otra" } else { "casa" };
         let says = if query == "vuelta" { tells_loaded } else { tells };
         let body = format!("<!doctype html><title>sin-clave-{query}</title>no{}", says(&format!("sin-clave-{query}")));
         let session = if route == "/p/galleta" { "\r\nSet-Cookie: paso=1" } else { "" };
-        return (format!("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"casa\"{session}"), body);
+        return (format!("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"{realm}\"{session}"), body);
     }
     let body = match route {
         "/salta" => return (format!("302 Found\r\nLocation: http://127.0.0.1:{port}/p/dir/pagina?saltada"), String::new()),
@@ -167,6 +172,22 @@ fn answer_to(path: &str, auth: &str, valid: &str, cookie: bool, port: u16) -> (S
             const x = new XMLHttpRequest(); x.open('GET', location.search.slice(1), false); x.send();\
             document.title = 'sinc-' + x.status;</script>"
             .to_string(),
+        // Un solo marco protegido, del mismo origen.
+        "/marco" => "<!doctype html><title>cargando</title><script>\
+            onmessage = e => document.title = 'marco-' + e.data;\
+            const f = document.createElement('iframe'); f.src = '/p/dir/pagina?propio';\
+            document.documentElement.append(f);</script>"
+            .to_string(),
+        "/sinreto" => "<!doctype html><title>cargando</title><script>\
+            fetch('/p/sinreto/x').then(r => document.title = 's-' + r.status);</script>"
+            .to_string(),
+        "/ambitos" => "<!doctype html><title>cargando</title><script>\
+            window.a = new AbortController(); fetch('/p/a', { signal: a.signal }).catch(() => {});</script>"
+            .to_string(),
+        // Contestado el dialogo, se acaba en otro origen.
+        "/p/fuera" => return (format!("302 Found\r\nLocation: http://127.0.0.2:{port}/?fin"), String::new()),
+        "/p/dir/archivo" => return ("200 OK\r\nContent-Disposition: attachment; filename=\"nota.txt\"".into(), "nota".into()),
+        "/p/dir/nada" => return ("204 No Content".into(), String::new()),
         "/borra" => return ("200 OK\r\nClear-Site-Data: \"cookies\"".into(), "<!doctype html><title>borrado</title>".into()),
         r if r.starts_with("/p/") => format!("<!doctype html><title>dentro-{query}</title>dentro{}", tells(&format!("dentro-{query}"))),
         _ => format!("<!doctype html><title>listo-{query}</title>"),
@@ -183,12 +204,14 @@ fn sites() -> Sites {
     let from = Arc::new(Mutex::new(Vec::new()));
     // Tras pedir `/cambia`, la clave buena es `CHANGED` en vez de `FIRST`.
     let changed = Arc::new(AtomicBool::new(false));
+    // Lo de `/p/dir/lento`, ya con su clave, no se contesta hasta que se pide `/suelta`.
+    let free = Arc::new((Mutex::new(false), Condvar::new()));
     for (mark, l) in [("A", first), ("B", second)] {
-        let (log, from, changed) = (log.clone(), from.clone(), changed.clone());
+        let (log, from, changed, free) = (log.clone(), from.clone(), changed.clone(), free.clone());
         std::thread::spawn(move || {
             for s in l.incoming() {
                 let Ok(mut s) = s else { continue };
-                let (log, from, changed) = (log.clone(), from.clone(), changed.clone());
+                let (log, from, changed, free) = (log.clone(), from.clone(), changed.clone(), free.clone());
                 std::thread::spawn(move || {
                     while let Some(head) = read_head(&mut s) {
                         let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
@@ -204,6 +227,13 @@ fn sites() -> Sites {
                             changed.store(true, Ordering::SeqCst);
                         }
                         let valid = if changed.load(Ordering::SeqCst) { CHANGED } else { FIRST };
+                        if path == "/suelta" {
+                            *free.0.lock().unwrap() = true;
+                            free.1.notify_all();
+                        }
+                        if path.starts_with("/p/dir/lento") && auth == valid {
+                            drop(free.1.wait_while(free.0.lock().unwrap(), |f| !*f).unwrap());
+                        }
                         let (status, page) = answer_to(&path, &auth, valid, cookie, port);
                         let out = format!(
                             "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\n\r\n",
@@ -957,4 +987,211 @@ fn a_stale_button_does_not_remove_another_address() {
     let (_, log) = run("direcciones", &script);
     let left: Vec<&str> = log.lines().filter(|l| l.starts_with("direccion ")).collect();
     assert_eq!(left, ["direccion Eva"], "{log}");
+}
+
+/// En incognito, contestar lo mismo que ya recuerda la ventana normal no anota un uso de la
+/// guardada.
+#[test]
+fn incognito_does_not_count_as_a_use() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        keep_login(s.port),
+        go(s.port, "/p/dir/pagina?dos"),
+        on_dialog("tecla enter"),
+        title("dentro-dos"),
+        "esperar_carga\ncontrasenas informe informe.txt\ntecla ctrl+shift+n\nventana 1\n".into(),
+        go(s.port, "/p/dir/pagina?privada"),
+        sign_in("u", "clave"),
+        title("dentro-privada"),
+        "esperar_carga\ncontrasenas informe informe.txt\ncerrar_ventana\nventana 0\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("privado-uso", &script);
+    let uses: Vec<&str> = log.lines().filter(|l| l.starts_with("usos ")).collect();
+    let once = format!("usos http://127.0.0.1:{} u 1", s.port);
+    assert_eq!(uses, [once.as_str(), once.as_str()], "{log}");
+}
+
+/// Lo que el servidor rechazo no se ofrece guardar, aunque despues entre otra peticion que se
+/// contesto con ello.
+#[test]
+fn a_refused_password_is_not_offered_when_another_request_gets_in() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        "js fetch('/p/dir/lento').then(r => document.title = 'lento-' + r.status)\n".into(),
+        sign_in("u", "clave"),
+        // Con la primera aun sin contestar, otra ruta rechaza la misma clave y vuelve a preguntar.
+        "js fetch('/p/dir/niega')\nesperar_dialogo 120\njs fetch('/suelta')\n".into(),
+        title("lento-200"),
+        "js fetch('/libre').then(() => document.title = 'despues')\n".into(),
+        title("despues"),
+        on_dialog("tecla escape"),
+        "contrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("rechazada", &script);
+    assert_eq!(s.asked("/p/dir/lento").last(), Some(&format!("A /p/dir/lento {FIRST}")), "{log}");
+    assert_eq!(s.asked("/p/dir/niega").last(), Some(&format!("A /p/dir/niega {FIRST}")), "{log}");
+    assert!(!log.contains("burbuja") && !log.contains("credencial-http"), "{log}");
+}
+
+/// Un 401 que ya no vuelve a preguntar tambien es un rechazo en un subrecurso.
+#[test]
+fn a_subresource_refused_without_a_challenge_is_not_offered() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/sinreto"),
+        sign_in("u", "mala"),
+        title("s-401"),
+        "js fetch('/libre').then(() => document.title = 'despues')\n".into(),
+        title("despues"),
+        "contrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("sin-reto", &script);
+    assert_eq!(s.asked("/p/sinreto/x").len(), 2, "{log}");
+    assert!(!log.contains("burbuja") && !log.contains("credencial-http"), "{log}");
+}
+
+#[test]
+fn a_frame_login_can_be_saved() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/marco"),
+        sign_in("u", "clave"),
+        title("marco-dentro-propio"),
+        "esperar_carga\ncontrasenas informe informe.txt\ncontrasenas burbuja guardar\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run("marco", &script);
+    assert_eq!((lines(&log, "burbuja guardar"), lines(&log, &kept(s.port, 5))), (1, 1), "{log}");
+}
+
+/// Lo contestado a un origen no cuenta como aceptado si se acaba en otro: ahi sigue la cuenta de
+/// sus rechazos.
+#[test]
+fn an_answer_accepted_elsewhere_does_not_clear_the_failures_of_where_it_ends() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let port = s.port;
+    let script = [
+        format!("navegar http://127.0.0.2:{port}/\n"),
+        title("listo"),
+        "js location.href = '/p/dir/pagina?mal'\n".into(),
+        sign_in("u", "mala1"),
+        sign_in("u", "mala2"),
+        sign_in("u", "mala3"),
+        title("sin-clave-mal"),
+        format!("js location.href = 'http://127.0.0.1:{port}/p/fuera'\n"),
+        sign_in("u", "clave"),
+        title("listo-fin"),
+        "js location.href = '/p/dir/pagina?otra'\n".into(),
+        title("sin-clave-otra"),
+        "informe informe.txt\ncontrasenas informe informe.txt\nsalir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("otro-origen", &script);
+    assert_eq!(said, [""], "{log}");
+    assert!(!log.contains("burbuja"), "{log}");
+}
+
+/// Otro dialogo en el sitio del que habia empieza su plazo: un Intro que ya venia no lo contesta.
+#[test]
+fn a_dialog_that_replaces_another_waits_again() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let script = [
+        go(s.port, "/"),
+        title("listo"),
+        go(s.port, "/ambitos"),
+        "esperar_dialogo 120\njs fetch('/p/b/x').then(r => document.title = 'b-' + r.status)\n".into(),
+        "js fetch('/libre').then(() => document.title = 'pedida')\n".into(),
+        title("pedida"),
+        "reloj 500\njs a.abort(); document.title = 'cortada'\n".into(),
+        title("cortada"),
+        "js document.title = 'otra-vuelta'\n".into(),
+        title("otra-vuelta"),
+        "tecla enter\ninforme informe.txt\n".into(),
+        on_dialog("tecla escape"),
+        title("b-401"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (said, log) = run("relevo", &script);
+    assert!(said.len() == 1 && !said[0].is_empty(), "{said:?}\n{log}");
+    assert_eq!(s.asked("/p/b/x"), ["A /p/b/x -"], "{log}");
+}
+
+/// Aceptada tambien cuando lo que sigue no deja documento: una descarga o un 204.
+#[test]
+fn a_login_for_a_download_or_an_empty_answer_can_be_saved() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    for (tag, path, then) in [("descarga", "/p/dir/archivo", "esperar_descargas 1 120"), ("vacia", "/p/dir/nada", "esperar_carga")] {
+        let s = sites();
+        let script = [
+            go(s.port, "/"),
+            title("listo"),
+            go(s.port, path),
+            sign_in("u", "clave"),
+            format!("{then}\ncontrasenas informe informe.txt\ncontrasenas burbuja guardar\ncontrasenas informe informe.txt\nsalir\n"),
+        ]
+        .concat();
+        let (_, log) = run(tag, &script);
+        assert_eq!((lines(&log, "burbuja guardar"), lines(&log, &kept(s.port, 5))), (1, 1), "{tag}: {log}");
+    }
+}
+
+/// Lo guardado para un puerto o un esquema no rellena el dialogo de otro.
+#[test]
+fn a_saved_login_stays_with_its_port_and_scheme() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (s, other) = (sites(), sites());
+    let (port, elsewhere) = (s.port, other.port);
+    let secure = format!("https://127.0.0.1:{elsewhere}");
+    let setup = |dir: &Path| {
+        let mut store = PasswordStore::open(Some(&dir.join("perfil")));
+        let (realm, username, password) = ("casa".into(), "u".into(), "clave".into());
+        store.accept(&Offer::Http { origin: secure.clone(), realm, username, password, update: false });
+        assert!(store.save());
+    };
+    let script = [
+        keep_login(port),
+        go(elsewhere, "/p/dir/pagina?otro"),
+        on_dialog("tecla enter"),
+        on_dialog("contrasenas informe informe.txt\ntecla escape"),
+        title("sin-clave-otro"),
+        "salir\n".into(),
+    ]
+    .concat();
+    let (_, log) = run_with("puerto", setup, &script);
+    // Las dos estan guardadas, y al otro puerto (y sin cifrar) no va ninguna.
+    assert_eq!(lines(&log, &kept(port, 5)), 2, "{log}");
+    assert_eq!(lines(&log, &format!("credencial-http {secure} casa u longitud=5")), 3, "{log}");
+    assert_eq!(other.asked("/p/dir/pagina"), ["-", NOTHING].map(|k| format!("A /p/dir/pagina?otro {k}")), "{log}");
 }
