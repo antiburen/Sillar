@@ -1,6 +1,9 @@
 //! Negociacion TLS de las conexiones: Schannel (`sillar-sys`) o, con [`crate::Config::own_tls13`]
 //! (apagado por defecto, experimental), el cliente TLS 1.3 propio de `sillar-tls`.
 //!
+//! Sin TLS del sistema (Linux) se usa siempre el propio y la cadena la valida [`crate::roots`]; un
+//! servidor que solo hable TLS 1.2 no se puede abrir.
+//!
 //! Con el propio, la cadena del servidor se valida con la de Windows ([`WindowsVerifier`]: las mismas
 //! reglas y la misma revocacion que con Schannel) y ademas con las comprobaciones de la hoja de Chrome
 //! ([`sillar_tls::check_leaf`]). Si el servidor solo habla TLS 1.2 ([`sillar_tls::Error::Tls12Only`]: un
@@ -11,7 +14,8 @@
 use crate::connect::Stream;
 use crate::error::NetError;
 use crate::error::TimeoutPhase;
-use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsError, TlsStream as SchannelStream, TlsVersion};
+use crate::roots::{RootsVerifier, system_anchors};
+use sillar_sys::tls::{CertificateInfo, ConnectionInfo, HAS_SYSTEM_TLS, TlsError, TlsStream as SchannelStream, TlsVersion};
 use sillar_tls::{CertError, CertVerifier, ClientConfig, VerifiedChain};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -22,7 +26,12 @@ const CERT_E_WRONG_USAGE: u32 = 0x800B_0110;
 
 /// Resultado de la ultima validacion: lo que necesita `sillar-net` para la interfaz (datos de cada
 /// certificado) y para el error (el de Windows tal cual).
-type Outcome = Result<(Vec<CertificateInfo>, bool), TlsError>;
+pub(crate) type Outcome = Result<(Vec<CertificateInfo>, bool), TlsError>;
+
+/// Un verificador que deja el resultado de su ultima validacion.
+pub(crate) trait Recorded: Send + Sync {
+    fn take(&self) -> Option<Outcome>;
+}
 
 /// Verificador con la cadena de certificados de Windows. Uno por conexion: guarda el resultado para
 /// la informacion de la conexion y para el error.
@@ -31,7 +40,7 @@ pub(crate) struct WindowsVerifier {
     outcome: Mutex<Option<Outcome>>,
 }
 
-impl WindowsVerifier {
+impl Recorded for WindowsVerifier {
     fn take(&self) -> Option<Outcome> {
         self.outcome.lock().ok().and_then(|mut g| g.take())
     }
@@ -109,6 +118,52 @@ pub fn test_tls_verifier(v: Option<Arc<dyn CertVerifier>>) {
     }
 }
 
+/// Solo pruebas (caracteristica `pruebas`): raices en lugar de las del sistema.
+#[cfg(any(test, feature = "pruebas"))]
+static TEST_ANCHORS: Mutex<Option<Arc<sillar_crypto::x509::chain::TrustAnchors>>> = Mutex::new(None);
+
+/// Solo pruebas (caracteristica `pruebas`): el TLS propio valida con la cadena propia y estas raices
+/// (DER), tambien donde hay validador del sistema. `None` lo deshace.
+#[cfg(any(test, feature = "pruebas"))]
+pub fn test_tls_anchors(roots: Option<Vec<Vec<u8>>>) {
+    let anchors = roots.map(|list| {
+        let mut a = sillar_crypto::x509::chain::TrustAnchors::new();
+        for der in list {
+            a.add(der);
+        }
+        Arc::new(a)
+    });
+    if let Ok(mut g) = TEST_ANCHORS.lock() {
+        *g = anchors;
+    }
+}
+
+/// El verificador de una conexion, de donde sale su resultado y si es la cadena propia.
+type Verifier = (Arc<dyn CertVerifier>, Arc<dyn Recorded>, bool);
+
+/// El verificador de una conexion con el TLS propio: la cadena de Windows donde la hay y si no la
+/// propia con las raices del sistema.
+fn verifier_of_connection() -> Result<Verifier, NetError> {
+    #[cfg(any(test, feature = "pruebas"))]
+    {
+        if let Some(a) = TEST_ANCHORS.lock().ok().and_then(|g| g.clone()) {
+            let v = Arc::new(RootsVerifier::new(a));
+            return Ok((v.clone(), v, true));
+        }
+        if let Some(v) = TEST_VERIFIER.lock().ok().and_then(|g| g.clone()) {
+            // No deja resultado: la informacion sale de lo que devuelve.
+            return Ok((v, Arc::new(WindowsVerifier::default()), false));
+        }
+    }
+    if HAS_SYSTEM_TLS {
+        let v = Arc::new(WindowsVerifier::default());
+        Ok((v.clone(), v, false))
+    } else {
+        let v = Arc::new(RootsVerifier::new(system_anchors()?));
+        Ok((v.clone(), v, true))
+    }
+}
+
 /// Resultado del TLS propio.
 enum Own {
     Done(Box<OwnStream>),
@@ -117,22 +172,18 @@ enum Own {
 }
 
 fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
-    let windows = Arc::new(WindowsVerifier::default());
-    #[allow(unused_mut)]
-    let mut verifier: Arc<dyn CertVerifier> = windows.clone();
-    #[cfg(any(test, feature = "pruebas"))]
-    if let Some(v) = TEST_VERIFIER.lock().ok().and_then(|g| g.clone()) {
-        verifier = v;
-    }
+    let (verifier, recorded, local) = verifier_of_connection()?;
     let mut cfg = ClientConfig::new(verifier);
     cfg.alpn = alpn.iter().map(|a| a.to_vec()).collect();
     cfg.now = Some(now());
+    // Con Windows la revocacion la pregunta su cadena; sin ella solo queda la respuesta grapada.
+    cfg.ocsp_stapling = local;
     match sillar_tls::TlsStream::connect(tcp, Arc::new(cfg), host) {
         Ok(s) => {
             let i = s.info().cloned().ok_or(NetError::Protocol("TLS: sin datos de la conexion".into()))?;
-            let chain = match windows.take() {
+            let chain = match recorded.take() {
                 Some(Ok((infos, _))) => infos,
-                // Con el verificador de pruebas no hay datos de Windows: los de la cadena recibida.
+                // Con el verificador de pruebas no hay datos: los de la cadena recibida.
                 _ => i.verified.chain.iter().map(|der| CertificateInfo { der: der.clone(), ..empty_info() }).collect(),
             };
             let info = ConnectionInfo {
@@ -145,7 +196,7 @@ fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
             Ok(Own::Done(Box::new(OwnStream { stream: s, info })))
         }
         Err(sillar_tls::Error::Tls12Only) | Err(sillar_tls::Error::VersionRefused) => Ok(Own::Fallback),
-        Err(sillar_tls::Error::Certificate(c)) => Err(match windows.take() {
+        Err(sillar_tls::Error::Certificate(c)) => Err(match recorded.take() {
             Some(Err(e)) => NetError::from_tls(e),
             _ => NetError::from_tls(match c {
                 CertError::Expired | CertError::NotYetValid => TlsError::Expired(None),
@@ -184,9 +235,10 @@ pub(crate) fn handshake(
     own_tls13: bool,
     reconnect: impl FnOnce() -> Result<TcpStream, NetError>,
 ) -> Result<Stream, NetError> {
-    let tcp = if own_tls13 {
+    let tcp = if own_tls13 || !HAS_SYSTEM_TLS {
         match own(tcp, host, alpn)? {
             Own::Done(s) => return Ok(Stream::Own(s)),
+            Own::Fallback if !HAS_SYSTEM_TLS => return Err(NetError::Protocol("TLS: el servidor no habla TLS 1.3, lo unico soportado en este sistema".into())),
             Own::Fallback => reconnect()?,
         }
     } else {
@@ -239,6 +291,14 @@ mod tests {
     /// Un sistema que acepta cualquier cadena: lo que quede lo rechazan las comprobaciones de Chrome.
     fn accept_all(_: &str, chain: &[Vec<u8>]) -> Result<(Vec<CertificateInfo>, bool), TlsError> {
         Ok((chain.iter().map(|der| CertificateInfo { der: der.clone(), ..empty_info() }).collect(), true))
+    }
+
+    /// En Windows valida siempre el sistema (y por eso no se pide OCSP grapado: el ClientHello no
+    /// cambia); sin TLS del sistema, la cadena propia.
+    #[test]
+    fn que_cadena_valida_en_cada_sistema() {
+        let (_, _, own_chain) = verifier_of_connection().unwrap();
+        assert_eq!(own_chain, cfg!(not(windows)));
     }
 
     #[test]

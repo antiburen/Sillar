@@ -66,6 +66,7 @@ client: ClientConfig.cipher_suites: Vec<CipherSuite>
 client: ClientConfig.compat_mode: bool
 client: ClientConfig.groups: Vec<NamedGroup>
 client: ClientConfig.now: Option<i64>
+client: ClientConfig.ocsp_stapling: bool
 client: ClientConfig.verifier: Arc<dyn CertVerifier>
 client: ConnectionInfo.alpn: Option<Vec<u8>>
 client: ConnectionInfo.cipher_suite: CipherSuite
@@ -194,6 +195,7 @@ use schedule::CipherSuite
 use stream::TlsStream
 use verify::{CertVerifier, VerifiedChain, check_leaf}
 verify: CertVerifier: fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError>
+verify: CertVerifier: fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, _ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError>
 verify: VerifiedChain.chain: Vec<Vec<u8>>
 verify: VerifiedChain.revocation_checked: bool
 verify: fn check_leaf(server_name: &str, leaf: &[u8], now: i64) -> Result<(), CertError>

@@ -119,6 +119,11 @@ Sha512:: fn new() -> Sha512
 Sha512:: fn new_384() -> Sha512
 Sha512:: fn update(&mut self, mut data: &[u8])
 SharedSecret:: fn as_bytes(&self) -> &[u8; SS_LEN]
+TrustAnchors:: fn add(&mut self, der: Vec<u8>) -> bool
+TrustAnchors:: fn from_pem(pem: &[u8]) -> TrustAnchors
+TrustAnchors:: fn is_empty(&self) -> bool
+TrustAnchors:: fn len(&self) -> usize
+TrustAnchors:: fn new() -> TrustAnchors
 Usage:: fn from_name(s: &str) -> Option<Usage>
 Usage:: fn name(self) -> &'static str
 Usages:: const fn empty() -> Usages
@@ -278,6 +283,7 @@ impl Sha1
 impl Sha256
 impl Sha512
 impl SharedSecret
+impl TrustAnchors
 impl Usage
 impl Usages
 impl X25519Key
@@ -374,6 +380,7 @@ mod prim::sha2
 mod prim::sig
 mod seal
 mod x509
+mod x509::chain
 mod x509::policy
 ops: Format::Jwk
 ops: Format::Pkcs8
@@ -482,16 +489,21 @@ x509: Certificate.not_before: i64
 x509: Certificate.serial: &'a [u8]
 x509: Certificate.signature: &'a [u8]
 x509: Certificate.signature_alg: Option<SigAlg>
+x509: Certificate.signature_alg_der: &'a [u8]
 x509: Certificate.spki: &'a [u8]
 x509: Certificate.subject: &'a [u8]
 x509: Certificate.tbs: &'a [u8]
 x509: Certificate.version: u8
+x509: Extensions.authority_info: Option<&'a [u8]>
 x509: Extensions.basic_constraints: Option<(bool, Option<u32>)>
 x509: Extensions.dns_names: Vec<&'a [u8]>
 x509: Extensions.eku: Option<Vec<&'a [u8]>>
 x509: Extensions.has_san: bool
 x509: Extensions.ip_addrs: Vec<&'a [u8]>
 x509: Extensions.key_usage: Option<u16>
+x509: Extensions.name_constraints: Option<&'a [u8]>
+x509: Extensions.policy_constraints: bool
+x509: Extensions.san: Option<(bool, &'a [u8])>
 x509: Extensions.unknown_critical: bool
 x509: const KU_DIGITAL_SIGNATURE: u16
 x509: const KU_KEY_CERT_SIGN: u16
@@ -501,6 +513,37 @@ x509: const OID_KP_SERVER_AUTH: &[u8]
 x509: struct Certificate<'a>
 x509: struct Extensions<'a>
 x509: struct Malformed(pub &'static str)
+x509: use constraints::display_name
+x509::chain: ChainError::BasicConstraints
+x509::chain: ChainError::CriticalExtension
+x509::chain: ChainError::Expired
+x509::chain: ChainError::ExtendedKeyUsage
+x509::chain: ChainError::Invalid
+x509::chain: ChainError::KeyUsage
+x509::chain: ChainError::Malformed
+x509::chain: ChainError::NameConstraints
+x509::chain: ChainError::NameMismatch
+x509::chain: ChainError::NotYetValid
+x509::chain: ChainError::Revoked
+x509::chain: ChainError::TooComplex
+x509::chain: ChainError::UnknownAuthority
+x509::chain: ChainError::WeakKey
+x509::chain: ChainError::WeakSignature
+x509::chain: Request.now: i64
+x509::chain: Request.ocsp: Option<&'a [u8]>
+x509::chain: Request.server_name: &'a str
+x509::chain: Verified.chain: Vec<Vec<u8>>
+x509::chain: Verified.revocation_checked: bool
+x509::chain: const MAX_ANCHORS: usize
+x509::chain: const MAX_INTERMEDIATES: usize
+x509::chain: const MAX_SENT: usize
+x509::chain: const MAX_SIGNATURES: u32
+x509::chain: enum ChainError
+x509::chain: fn verify_server(anchors: &TrustAnchors, sent: &[Vec<u8>], request: Request<'_>) -> Result<Verified, ChainError>
+x509::chain: struct Request<'a>
+x509::chain: struct TrustAnchors
+x509::chain: struct Verified
+x509::constraints: fn display_name(name: &[u8]) -> String
 x509::policy: LeafError::Expired
 x509::policy: LeafError::KeyUsage
 x509::policy: LeafError::NameMismatch

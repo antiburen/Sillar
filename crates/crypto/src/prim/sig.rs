@@ -121,7 +121,11 @@ pub enum SigAlg {
 /// Firma ECDSA DER a `r || s` del tamano de la curva. `None` si no es DER estricto, si un escalar es
 /// cero o si no cabe.
 pub(crate) fn ecdsa_der_to_raw(curve: EcCurve, sig: &[u8]) -> Option<Vec<u8>> {
-    let s = curve.size();
+    ecdsa_scalars(curve.size(), sig)
+}
+
+/// Como [`ecdsa_der_to_raw`] para escalares de `s` bytes (tambien la P-521 de los certificados).
+pub(crate) fn ecdsa_scalars(s: usize, sig: &[u8]) -> Option<Vec<u8>> {
     let seq = der::single(sig, der::SEQUENCE)?;
     let mut r = Reader::new(seq);
     let a = r.uint()?;

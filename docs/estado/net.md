@@ -158,7 +158,13 @@ GREASE, ni extensiones). Capturado en loopback:
   primero y CBC con SHA-384/256, firmas con SHA-1 y orden fijo. Es la huella de los clientes de Windows (.NET, PowerShell).
 Probar el ClientHello exige un cliente TLS propio (también hará falta para Linux); con Schannel no hay forma.
 
+Sin TLS del sistema (Linux): TLS 1.3 propio y cadena propia contra las raíces de la distribución (ver [tls](tls.md) y
+[crypto](crypto.md)), con los mismos errores de certificado que en Windows. Las raíces se leen una vez por proceso. No hay
+excepciones por sitio (tampoco en Windows). Un certificado autofirmado de servidor añadido a las raíces del sistema no
+sirve, ni una raíz de versión 1.
+
 No soportado o pendiente:
+- Linux: sitios que solo hablan TLS 1.2; revocación en línea; lo que Chrome exige y aquí no, en [crypto](crypto.md).
 - HTTP/3. Las respuestas 206 no se guardan en caché.
 - De la autenticación HTTP, solo `Basic` (ver arriba): sin `Digest`, NTLM, Negotiate ni la del proxy.
 - Prioridades: se envía la cabecera `priority` (RFC 9218) como Chrome, solo en HTTP/2 (documento, hojas y fuentes

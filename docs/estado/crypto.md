@@ -88,16 +88,39 @@ contra `subjectAltName` (el `CN` no cuenta), comodin solo como etiqueta izquierd
 detras que no sean un sufijo publico de la seccion ICANN ni un TLD desconocido (`*.co.uk` no, `*.github.io` si), IP literales contra `iPAddress`; `serverAuth` si hay uso extendido (`anyExtendedKeyUsage` sola no basta);
 `digitalSignature` si hay `KeyUsage`; RSA de al menos 2048 bits; ninguna extension critica desconocida; y fechas. `validity_too_long` da los cortes de
 `ERR_CERT_VALIDITY_TOO_LONG` (398 dias desde 2020-09-01, 825 desde 2018-03-01, 39 meses desde 2015-04-01, 120 antes), solo
-para cadenas con raiz publica. La usa el TLS propio de `sillar-net` (fase 3, apagado por defecto). La expansion de la clave
+para cadenas con raiz publica. La usa el TLS propio de `sillar-net`. La expansion de la clave
 AES va en un arreglo fijo, sin realojar (no deja copias de la clave en memoria liberada).
+
+`x509::chain::verify_server` construye y valida la cadena (RFC 5280) contra un juego de anclas; solo se usa donde no hay
+validador del sistema (Linux) y en pruebas. Busca con vuelta atras entre lo que manda el servidor, en cualquier orden y
+con certificados de sobra; topes: 16 certificados enviados, 8 intermedios, 32 firmas, 256 pasos y 65536 comparaciones de
+nombres por conexion. Cada eslabon: firma (RSA PKCS #1 v1.5 y PSS con SHA-2, ECDSA con SHA-2 en P-256/384/521, Ed25519;
+nunca SHA-1 ni MD5), clave admitida (RSA de 2048 o mas), fechas, `basicConstraints` y longitud, `keyUsage`, uso extendido
+`serverAuth`, restricciones de nombre (`dNSName`, `iPAddress`, `directoryName` y correo del sujeto; una restriccion sobre
+otra forma rechaza si hay un nombre de esa forma) y extensiones criticas desconocidas; la hoja, ademas, `check_leaf`.
+La del ancla tambien cumple sus propias restricciones (no se comprueba su firma sobre si misma). `policyConstraints` se
+rechaza. OCSP grapado (RFC 6960), solo de la hoja: firmado por el emisor o por un delegado suyo; `revoked` rechaza aunque
+haya vencido, `good` vigente confirma y lo demas se ignora. No se piden intermedios por AIA.
+
+Con x509-limbo (perfil de servidor, variable `SILLAR_LIMBO_DIR`, `tests/limbo.rs`): 9800 casos, 9740 coinciden, 46
+aceptados que la suite rechaza y 14 rechazados que acepta; cada uno esta anotado con su motivo en la prueba.
+
+Lo que Chrome exige o hace y aqui no:
+- Certificate Transparency: no se piden ni se comprueban SCT.
+- Revocacion: ni CRLSets, ni CRL, ni OCSP en linea, ni estado de los intermedios. Sin respuesta grapada, un certificado
+  revocado se acepta.
+- Listas propias de desconfianza y sus fechas limite por autoridad: solo vale lo que traiga el fichero de la distribucion
+  (que no conserva las marcas de «no fiarse de lo emitido despues de»).
+- Vida maxima del certificado (398 dias y las anteriores): no se aplica, porque no se distingue una raiz publica de una
+  anadida por el usuario.
 
 Pruebas: vectores de RFC 6234/FIPS 180-4, 4231, 5869, 7748, 8439, la especificacion de GCM y los primeros secretos de RFC 8448;
 comparacion con CNG (SHA-2, HMAC y AES-GCM en muchas longitudes); certificados construidos en la propia prueba; DER al azar
 sin panicos. Wycheproof por `prim` (familias `tls-*` de `crypto-vectores`): 7412 casos, todos conformes.
 
 Pendiente o no soportado en esta base: comodines sobre un sufijo publico (Chrome los rechaza con la lista de sufijos; aqui
-solo se exigen dos etiquetas detras del comodin), Certificate Transparency y CRLSets (la revocacion la sigue comprobando el
-sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los de TLS.
+solo se exigen dos etiquetas detras del comodin), PSS con parametros distintos de los de TLS y claves Ed25519 o P-521 en
+la hoja (valen en las CA, pero el TLS propio no las ofrece en CertificateVerify).
 
 ## Instrucciones de la CPU (entrega 6)
 `prim` usa AES-NI (cifrar, descifrar y el contador de GCM, de ocho en ocho bloques), PCLMULQDQ (GHASH, ocho bloques por

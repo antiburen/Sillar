@@ -28,6 +28,7 @@
 * | sin SILLAR_AAC_ | en todas partes bajo `cargo x probar`
 * | sin SILLAR_OPUS_VECTORES | en todas partes bajo `cargo x probar`
 * | sin SILLAR_WYCHEPROOF_DIR | en todas partes bajo `cargo x probar`
+* | sin SILLAR_LIMBO_DIR | en todas partes bajo `cargo x probar`: x509-limbo no esta en el repositorio
 * | sin SILLAR_HTML5LIB_DIR | en todas partes bajo `cargo x probar`
 * | sin SILLAR_AVIF_IMAGENES | en todas partes bajo `cargo x probar`
 * | sin SILLAR_ENCODING_INDICES_DIR | en todas partes bajo `cargo x probar`

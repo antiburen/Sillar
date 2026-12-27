@@ -18,6 +18,26 @@ use linux as os;
 #[cfg(all(windows, feature = "pruebas"))]
 pub use windows::set_test_root;
 
+/// Si el sistema trae su cliente TLS y valida los certificados. Sin el, quien conecta usa el TLS y
+/// la cadena propios con las raices de [`root_bundle`].
+pub const HAS_SYSTEM_TLS: bool = cfg!(windows);
+
+/// Mayor fichero de raices que se lee.
+pub const MAX_ROOT_BUNDLE: usize = 4 * 1024 * 1024;
+
+/// El fichero PEM con las autoridades de certificacion de la distribucion. En Windows no hay: las
+/// tiene su validador.
+pub fn root_bundle() -> io::Result<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::root_bundle()
+    }
+    #[cfg(windows)]
+    {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 /// Mayor numero de certificados que acepta [`verify_chain`].
 pub const MAX_CHAIN: usize = 16;
 /// Mayor tamano de un certificado para [`verify_chain`].

@@ -38,6 +38,7 @@ mod request;
 mod response;
 #[cfg(test)]
 mod retry_tests;
+mod roots;
 mod schemes;
 mod store;
 pub mod time;
@@ -74,7 +75,7 @@ pub use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 pub use sillar_tls::server as test_tls_server;
 pub use timing::{BodyTiming, Timing};
 #[cfg(feature = "pruebas")]
-pub use tls::{TlsProbe, test_tls_probe, test_tls_verifier};
+pub use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_verifier};
 pub use ws::{
     MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest,
     valid_close_code as ws_valid_close_code,

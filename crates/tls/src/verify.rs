@@ -21,6 +21,12 @@ pub trait CertVerifier: Send + Sync {
     /// `chain` es lo que envio el servidor (la hoja primero, al menos un certificado), `server_name`
     /// el nombre o la IP literal a la que se conecto y `now` los segundos Unix actuales.
     fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError>;
+
+    /// Como [`CertVerifier::verify`], con la respuesta OCSP grapada a la hoja (si se pidio y vino).
+    /// Quien no la mira se queda con esta.
+    fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, _ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
+        self.verify(server_name, chain, now)
+    }
 }
 
 /// Comprobaciones de Chrome sobre la hoja (`sillar_crypto::x509::policy::check_leaf`): nombre, fechas,

@@ -289,7 +289,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | url | - | URL Standard, origins, registrable domain |
 | shmem | sys | memory shared between threads in safe Rust: the store of `SharedArrayBuffer` and of shared WebAssembly memories; also `LinearBytes`, the bytes of an unshared one, which grow in place on a region of `sys` |
 | encoding | - | Encoding Standard: encodings, BOM, prescan and detection |
-| net | sys, codec, url, tls | HTTP/1.1 and HTTP/2, cookies, cache, HSTS; Schannel TLS, or our own TLS 1.3 behind an off switch |
+| net | sys, codec, url, tls | HTTP/1.1 and HTTP/2, cookies, cache, HSTS; Schannel TLS, or our own TLS 1.3 (behind an off switch on Windows; the only one, with our own chain validation, where there is no system TLS) |
 | dom | - | arena tree |
 | html | dom, encoding | tokenizer and tree construction |
 | css-syntax | - | CSS tokenizer and cursor, serialization utilities, limits against hostile stylesheets |
@@ -310,7 +310,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | idb | codec, store | IndexedDB: keys, message format and the browser's storage engine |
 | opfs | sys, codec, store, files, protocol | the origin private file system, browser side: tree per partition and origin, sealed records, writers, access handles, quota and the thread that serves the renderers (`hub`) |
 | crypto | arch, sys, url | WebCrypto: algorithms, key formats (DER, JWK) and operations; TLS crypto base (`prim`: own SHA-2, HMAC/HKDF, ChaCha20-Poly1305, AES and AES-GCM, X25519, CNG behind the same interface for the rest; `x509`) |
-| tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net only behind `own_tls13`, off) |
+| tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net behind `own_tls13`, off, and always where there is no system TLS) |
 | cache-wire | idb | Cache Storage: format of the messages between renderer and browser (the receiver validates) |
 | coord | sys, url, protocol | `BroadcastChannel` and Web Locks, browser side, without I/O: channels, locks, queues and per-process limits |
 | sw | idb, url | service workers, browser side, without I/O: registrations, job queues, life cycle, clients and messages |

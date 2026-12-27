@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::client::{Client, ClientConfig};
 use crate::error::{Alert, CertError, Error};
 use crate::server::{Ca, CaVerifier, Faults, Setup, connect, spawn};
-use crate::{CipherSuite, NamedGroup, TlsStream};
+use crate::{CertVerifier, CipherSuite, NamedGroup, TlsStream, VerifiedChain};
 use sillar_crypto::fachada::{self as sys, Curve};
 
 /// Hora fija de las pruebas (2026-06-01) y validez del certificado alrededor.
@@ -81,6 +81,37 @@ fn local_cada_suite() {
         assert_eq!(info.alpn.as_deref(), Some(&b"h2"[..]));
         assert_eq!(info.signature_scheme, 0x0403);
         assert_eq!(info.peer_chain.len(), 1);
+    }
+}
+
+/// Un verificador que anota la respuesta grapada que le llega.
+struct Stapled(CaVerifier, std::sync::Mutex<Vec<Option<Vec<u8>>>>);
+
+impl CertVerifier for Stapled {
+    fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError> {
+        self.0.verify(server_name, chain, now)
+    }
+
+    fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
+        self.1.lock().unwrap().push(ocsp.map(<[u8]>::to_vec));
+        self.verify(server_name, chain, now)
+    }
+}
+
+#[test]
+fn local_ocsp_grapado_llega_al_verificador_solo_si_se_pide() {
+    let e = env();
+    let response = vec![0x30, 0x03, 0x0A, 0x01, 0x00];
+    for ask in [false, true] {
+        let seen = Arc::new(Stapled(CaVerifier(e.ca.public()), Default::default()));
+        let mut cfg = e.config();
+        cfg.verifier = seen.clone();
+        cfg.ocsp_stapling = ask;
+        let mut setup = e.setup(Faults { staple: Some(response.clone()), ..Faults::default() });
+        // Con otro certificado detras, sin respuesta propia: cuenta la de la hoja.
+        setup.chain.push(setup.chain[0].clone());
+        round_trip(cfg, setup, b"x");
+        assert_eq!(*seen.1.lock().unwrap(), vec![ask.then(|| response.clone())]);
     }
 }
 
@@ -469,6 +500,7 @@ fn local_el_servidor_rechaza_un_key_share_hibrido_malo() {
             groups: &offer.groups,
             shares: &[(0x11ec, key)],
             cookie: None,
+            status_request: false,
         }));
     }
     for bad in bads {

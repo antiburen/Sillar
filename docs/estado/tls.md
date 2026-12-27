@@ -1,8 +1,15 @@
 # tls
 
-Cliente TLS 1.3 propio (`sillar-tls`), en Rust seguro sobre `sillar_crypto::prim` y `sillar_crypto::x509`. No se usa para navegar:
-`sillar-net` lo tiene detras de `Config::own_tls13`, apagado, y nada del navegador lo enciende (fase 3, pendiente de la
-revision de seguridad).
+Cliente TLS 1.3 propio (`sillar-tls`), en Rust seguro sobre `sillar_crypto::prim` y `sillar_crypto::x509`. En Windows no se usa
+para navegar: `sillar-net` lo tiene detras de `Config::own_tls13`, apagado (fase 3, pendiente de la revision de seguridad).
+Donde no hay TLS del sistema (Linux) es el unico: ver «Sin TLS del sistema».
+
+## Sin TLS del sistema (Linux)
+- `sillar-net` conecta siempre con `sillar-tls` y valida con `net::roots::RootsVerifier`: cadena propia
+  (`sillar_crypto::x509::chain`, ver [crypto](crypto.md)) contra las raices de la distribucion. Sin raices: error de
+  configuracion y no se conecta. Solo TLS 1.3: un servidor de TLS 1.2 no se abre.
+- Se pide OCSP grapado (`status_request`, solo aqui: `ClientConfig::ocsp_stapling`). No hay revocacion en linea ni CRL.
+- Pendiente: la revision de seguridad de este camino por alguien que no lo haya escrito.
 
 ## Hecho (fase 2)
 - Capa de registros (limites de RFC 8446, relleno, numeros de secuencia sin vuelta), programa de claves, transcript con
@@ -31,7 +38,7 @@ revision de seguridad).
 
 ## No soportado
 - 0-RTT y reanudacion (los tickets se descartan), certificado de cliente, TLS 1.2 (lo hace Schannel), firmas PKCS #1 v1.5 en
-  CertificateVerify (prohibidas en TLS 1.3), OCSP grapado y SCT (no se ofrecen), CT y CRLSets.
+  CertificateVerify (prohibidas en TLS 1.3), OCSP grapado en Windows (alli no se ofrece), SCT (no se ofrecen), CT y CRLSets.
 
 ## AES propio (fase 3, paso B1)
 - `sillar_crypto::prim::Aes`: AES-128/192/256 bitsliced (cuatro bloques en ocho palabras de 64 bits, S-box por el circuito de

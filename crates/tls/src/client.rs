@@ -64,6 +64,8 @@ pub struct ClientConfig {
     pub compat_mode: bool,
     /// Segundos Unix para el verificador (`None`: el reloj del sistema).
     pub now: Option<i64>,
+    /// Pide la respuesta OCSP grapada y se la da al verificador.
+    pub ocsp_stapling: bool,
 }
 
 impl ClientConfig {
@@ -75,6 +77,7 @@ impl ClientConfig {
             groups: vec![NamedGroup::X25519MLKEM768, NamedGroup::X25519, NamedGroup::SECP256R1, NamedGroup::SECP384R1],
             compat_mode: true,
             now: None,
+            ocsp_stapling: false,
         }
     }
 }
@@ -358,6 +361,7 @@ impl Client {
             groups: &groups,
             shares: &shares,
             cookie,
+            status_request: self.config.ocsp_stapling,
         });
         #[cfg(test)]
         let msg = self.hooks.hellos.pop_front().unwrap_or(msg);
@@ -785,12 +789,14 @@ impl Client {
         }
         let mut l = Reader::new(list);
         let mut chain = Vec::new();
+        let mut staple = None;
         while !l.is_empty() {
             let der = l.vec24().filter(|c| !c.is_empty()).ok_or(Error::decode("malformed certificate entry"))?;
             let exts = l.vec16().and_then(extensions).ok_or(Error::decode("malformed certificate entry"))?;
-            // No se ofrece ni OCSP ni SCT: ninguna extension por certificado es valida.
-            if !exts.is_empty() {
-                return Err(Error::proto(Alert::UNSUPPORTED_EXTENSION, "certificate entry extension not offered"));
+            let response = staple_of(&exts, self.offer.ext_types.contains(&hello::EXT_STATUS_REQUEST))?;
+            // Solo cuenta la de la hoja.
+            if chain.is_empty() {
+                staple = response.map(<[u8]>::to_vec);
             }
             if chain.len() == MAX_CHAIN {
                 return Err(Error::proto(Alert::BAD_CERTIFICATE, "certificate chain too long"));
@@ -802,7 +808,7 @@ impl Client {
         }
         let now =
             self.config.now.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
-        let verified = self.config.verifier.verify(&self.server_name, &chain, now).map_err(Error::Certificate)?;
+        let verified = self.config.verifier.verify_stapled(&self.server_name, &chain, now, staple.as_deref()).map_err(Error::Certificate)?;
         self.verified = Some(verified);
         self.peer_chain = chain;
         self.transcript.add(msg);
@@ -977,9 +983,48 @@ impl Client {
     }
 }
 
+/// La respuesta OCSP de las extensiones de una entrada de `Certificate`. Solo se pide OCSP (nunca
+/// SCT): cualquier otra extension, o esta sin haberla pedido, sobra.
+fn staple_of<'a>(exts: &[(u16, &'a [u8])], offered: bool) -> Result<Option<&'a [u8]>, Error> {
+    let mut found = None;
+    for &(t, d) in exts {
+        if t != hello::EXT_STATUS_REQUEST || !offered {
+            return Err(Error::proto(Alert::UNSUPPORTED_EXTENSION, "certificate entry extension not offered"));
+        }
+        // `CertificateStatus`: tipo OCSP y la respuesta.
+        let mut s = Reader::new(d);
+        let response = s
+            .u8()
+            .filter(|&kind| kind == 1)
+            .and_then(|_| s.vec24())
+            .filter(|r| !r.is_empty() && s.is_empty())
+            .ok_or(Error::decode("malformed CertificateStatus"))?;
+        if found.replace(response).is_some() {
+            return Err(Error::illegal("duplicate extension"));
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC 8446, 4.4.2.1 y RFC 6066, 8: la respuesta grapada, y lo que no se admite en una entrada.
+    #[test]
+    fn respuesta_ocsp_de_una_entrada() {
+        let good: &[u8] = &[1, 0, 0, 2, 0xAA, 0xBB];
+        assert_eq!(staple_of(&[], true).unwrap(), None);
+        assert_eq!(staple_of(&[(5, good)], true).unwrap(), Some(&good[4..]));
+        // Sin haberla pedido, otra extension (SCT), o repetida.
+        assert!(staple_of(&[(5, good)], false).is_err());
+        assert!(staple_of(&[(18, good)], true).is_err());
+        assert!(staple_of(&[(5, good), (5, good)], true).is_err());
+        // Otro tipo, respuesta vacia, cortada o con sobras.
+        for bad in [&[2, 0, 0, 2, 0xAA, 0xBB][..], &[1, 0, 0, 0], &[1, 0, 0, 3, 0xAA], &[1, 0, 0, 1, 0xAA, 0xBB], &[]] {
+            assert!(staple_of(&[(5, bad)], true).is_err(), "{bad:?}");
+        }
+    }
 
     /// RFC 10024, 4: orden y longitudes del `key_share` del cliente, de la respuesta y del secreto,
     /// con el lado del servidor hecho aqui pieza a pieza.

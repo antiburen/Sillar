@@ -6,10 +6,17 @@
 //! la clave y restricciones basicas). Una extension critica que no se entiende se marca; la politica
 //! ([`policy`]) la rechaza. Sin recursion y con tamanos acotados por [`MAX_CERT`].
 
+pub mod chain;
+mod constraints;
+mod ocsp;
 pub mod policy;
 
 #[cfg(test)]
+mod chain_tests;
+#[cfg(test)]
 mod tests;
+
+pub use constraints::display_name;
 
 use crate::der::{self, Reader};
 use crate::prim::sha2::HashKind;
@@ -34,6 +41,10 @@ const OID_EXT_KEY_USAGE: &[u8] = &[0x55, 0x1d, 0x0f];
 const OID_EXT_SAN: &[u8] = &[0x55, 0x1d, 0x11];
 const OID_EXT_BASIC: &[u8] = &[0x55, 0x1d, 0x13];
 const OID_EXT_EKU: &[u8] = &[0x55, 0x1d, 0x25];
+const OID_EXT_NAME_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x1e];
+const OID_EXT_POLICY_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x24];
+/// `authorityInfoAccess` (1.3.6.1.5.5.7.1.1).
+const OID_EXT_AIA: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01];
 /// Extensiones que se entienden aunque las procese la validacion de la cadena: restricciones de
 /// nombres y de politicas, politicas e `inhibitAnyPolicy`.
 const OID_EXT_CHAIN: &[&[u8]] = &[&[0x55, 0x1d, 0x1e], &[0x55, 0x1d, 0x24], &[0x55, 0x1d, 0x20], &[0x55, 0x1d, 0x36]];
@@ -72,6 +83,14 @@ pub struct Extensions<'a> {
     pub basic_constraints: Option<(bool, Option<u32>)>,
     /// Alguna extension critica que no se entiende.
     pub unknown_critical: bool,
+    /// `subjectAltName` entero (el valor de la extension) y si es critica.
+    pub san: Option<(bool, &'a [u8])>,
+    /// Valor de `nameConstraints`, sin interpretar (lo hace la cadena).
+    pub name_constraints: Option<&'a [u8]>,
+    /// Hay `policyConstraints`: la cadena no procesa politicas y lo rechaza.
+    pub policy_constraints: bool,
+    /// Valor de `authorityInfoAccess`, sin interpretar.
+    pub authority_info: Option<&'a [u8]>,
 }
 
 /// Certificado leido. Las porciones apuntan al DER original.
@@ -86,6 +105,8 @@ pub struct Certificate<'a> {
     pub serial: &'a [u8],
     /// Algoritmo de la firma, si se admite (`None`: la firma no se puede comprobar).
     pub signature_alg: Option<SigAlg>,
+    /// Contenido del `AlgorithmIdentifier` de la firma.
+    pub signature_alg_der: &'a [u8],
     pub signature: &'a [u8],
     /// `Name` del emisor y del sujeto, DER con cabecera.
     pub issuer: &'a [u8],
@@ -187,6 +208,7 @@ impl<'a> Certificate<'a> {
             version,
             serial,
             signature_alg: parse_sig_alg(outer_alg_body),
+            signature_alg_der: outer_alg_body,
             signature,
             issuer,
             subject,
@@ -305,6 +327,7 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
         match oid {
             OID_EXT_SAN => {
                 out.has_san = true;
+                out.san = Some((critical, value));
                 let names = der::single(value, der::SEQUENCE).ok_or(BAD)?;
                 let mut n = Reader::new(names);
                 if n.is_empty() {
@@ -350,8 +373,14 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
                 }
                 out.basic_constraints = Some((ca, path));
             }
-            o if OID_EXT_CHAIN.contains(&o) => {}
+            o if OID_EXT_CHAIN.contains(&o) => {
+                out.policy_constraints |= o == OID_EXT_POLICY_CONSTRAINTS;
+                if o == OID_EXT_NAME_CONSTRAINTS {
+                    out.name_constraints = Some(value);
+                }
+            }
             _ if critical => out.unknown_critical = true,
+            OID_EXT_AIA => out.authority_info = Some(value),
             _ => {}
         }
     }
