@@ -1,5 +1,5 @@
 ﻿# Empaqueta Sillar para Releases: zip con sillar.exe, LICENSE, THIRD-PARTY-NOTICES.txt y un LEEME
-# corto, mas su SHA-256.
+# corto, y el instalador (el mismo programa con las licencias pegadas detras), cada uno con su SHA-256.
 # Lo llama .github/workflows/release.yml y se puede ejecutar a mano sobre cualquier build release:
 #   pwsh .github/scripts/package-release.ps1 -Exe <ruta\sillar.exe> -Tag v0.1.0 -OutDir <carpeta>
 # No toca nada fuera de -OutDir (y de su carpeta temporal, que borra).
@@ -39,6 +39,9 @@ if ($fallos.Count -gt 0) {
 
 # Cifrado: la variable que en las pruebas aparta el del sistema (funcion `pruebas`) no puede estar en lo que se publica.
 if ($ascii.Contains('SILLAR_CRIPTO')) { throw "El ejecutable lleva ganchos de prueba: contiene SILLAR_CRIPTO." }
+
+# Un Windows recien instalado no trae esta biblioteca de Visual C++: el programa no arrancaria.
+if ($ascii.Contains('VCRUNTIME140')) { throw "El ejecutable necesita VCRUNTIME140.dll. Compila con -C target-feature=+crt-static." }
 
 $name = "sillar-$Tag-windows-x64"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("sillar-pack-" + [guid]::NewGuid().ToString('N'))
@@ -94,6 +97,24 @@ Third-party data and runtime libraries keep their own licenses (see THIRD-PARTY-
     [System.IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n", (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "OK: $zip"
     Write-Host "SHA-256: $hash"
+
+    # El instalador: el programa se reconoce como tal por el nombre del archivo, y de la cola saca las
+    # licencias que instala (el formato lo lee crates/setup).
+    $setupName = "sillar-setup-$Tag-windows-x64.exe"
+    $setup = Join-Path $OutDir $setupName
+    $first = [System.IO.File]::ReadAllBytes($license)
+    $second = [System.IO.File]::ReadAllBytes($notices)
+    $out = [System.IO.File]::Create($setup)
+    try {
+        foreach ($part in @($bytes, $first, $second, [BitConverter]::GetBytes([uint32]$first.Length),
+                [BitConverter]::GetBytes([uint32]$second.Length), [System.Text.Encoding]::ASCII.GetBytes('SILLARL1'))) {
+            $out.Write($part, 0, $part.Length)
+        }
+    } finally { $out.Dispose() }
+    $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    [System.IO.File]::WriteAllText("$setup.sha256", "$setupHash  $setupName`n", (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "OK: $setup"
+    Write-Host "SHA-256: $setupHash"
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -45,9 +45,11 @@ jobs:
           rustup default stable
           rustc -vV
       # --remap-path-prefix: el ejecutable no lleva la ruta de la carpeta de trabajo del runner.
+      # crt-static: no necesita VCRUNTIME140.dll, que un Windows recien instalado no trae.
+      # DEPENDENTLOADFLAG (0x800, solo System32): una DLL dejada junto al programa no se carga.
       - name: Compilar
         run: |
-          export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup"
+          export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup -C target-feature=+crt-static -C link-arg=/DEPENDENTLOADFLAG:0x800"
           cargo build --release --locked -p sillar
       - name: Empaquetar
         shell: pwsh
@@ -67,7 +69,10 @@ jobs:
         run: |
           cat > notes-fijas.md <<'NOTES'
           ## Try it
-          Download `sillar-*-windows-x64.zip`, extract it and run `sillar.exe`. No installation and no Rust needed.
+          Two downloads, the same browser:
+          - `sillar-setup-*-windows-x64.exe` installs it for your user, without administrator rights.
+          - `sillar-*-windows-x64.zip` needs no installation: extract it and run `sillar.exe`.
+
           Windows 11, 64-bit.
 
           > **Early development software.** Sillar is not ready for daily use and has had no security audit.
