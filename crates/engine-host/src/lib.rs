@@ -528,6 +528,32 @@ pub struct Painted {
     pub scroll: Option<(i32, i32, IRect)>,
 }
 
+/// Lo que un documento puede pedir saber de como se muestra.
+pub mod sight {
+    /// Que parte se ve sin dudas, para `trackVisibility`.
+    pub const SEEN: u8 = 1;
+    /// Donde queda respecto al viewport de la pestana: la raiz implicita y la carga diferida.
+    pub const ROOT: u8 = 2;
+    /// Ademas, posicion suficiente para aplicar `rootMargin`.
+    pub const MARGIN: u8 = 4;
+}
+
+/// Donde queda un marco respecto al viewport de la pestana, en pixeles fisicos desde la esquina
+/// de su viewport. A un marco de otro origen solo le llegan `shown` y `near`, y `near` solo si
+/// `shown`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FramePlace {
+    /// La parte de su viewport que cae dentro del de la pestana tras todos los recortes; tocarse
+    /// por un borde cuenta.
+    pub shown: Option<IRect>,
+    /// La parte que dejan los recortes de quienes lo contienen, sin el viewport de la pestana.
+    pub clip: Option<IRect>,
+    /// El viewport de la pestana (sin [`sight::MARGIN`], solo su tamano).
+    pub root: Option<IRect>,
+    /// Lo bastante cerca para cargar lo diferido.
+    pub near: bool,
+}
+
 /// Servicios del proceso para una pagina.
 pub trait Host {
     fn fetch(&mut self, req: FetchRequest) -> RequestId;
@@ -710,15 +736,16 @@ pub trait Host {
     fn codec_send(&mut self, decoder: u32, op: rsm_webapi_host::codecs::CodecOp) {
         let _ = (decoder, op);
     }
-    /// El documento tiene (o ya no) a quien le importa como se ve, para `trackVisibility`: en un
+    /// Lo que el documento necesita saber de como se muestra (bits de [`sight`], o nada): en un
     /// marco, el anfitrion debe preguntarselo a quien lo contiene (`Page::watch_frame`).
-    fn visibility_wanted(&mut self, wanted: bool) {
+    fn visibility_wanted(&mut self, wanted: u8) {
         let _ = wanted;
     }
-    /// Lo que se deja ver del marco `key`, por el que se pregunto: esa parte de su viewport en
-    /// pixeles fisicos, o nada que se pueda asegurar. Va a `Page::set_sight` de su pagina.
-    fn frame_sight(&mut self, key: u32, given: Option<IRect>) {
-        let _ = (key, given);
+    /// Lo que se sabe del marco `key`, por el que se pregunto: la parte de su viewport que se deja
+    /// ver sin dudas (en pixeles fisicos, o nada que se pueda asegurar) y donde queda respecto al
+    /// viewport de la pestana. Va a `Page::set_sight` de su pagina.
+    fn frame_sight(&mut self, key: u32, given: Option<IRect>, place: Option<FramePlace>) {
+        let _ = (key, given, place);
     }
     /// El elemento del marco `key` tiene caja en la pagina, o dejo de tenerla.
     fn frame_rendered(&mut self, key: u32, rendered: bool) {

@@ -24,6 +24,24 @@ wire_struct! {
     }
 }
 
+wire_struct! {
+    /// Donde queda un marco respecto al viewport de la pestana, en pixeles fisicos desde su
+    /// esquina (ver `FramePlace` en el motor).
+    #[derive(Copy, Default, Eq)]
+    pub struct Place {
+        pub shown: Option<Rect>,
+        pub clip: Option<Rect>,
+        pub root: Option<Rect>,
+        pub near: bool,
+    }
+}
+
+impl Place {
+    pub fn is_sane(&self) -> bool {
+        [self.shown, self.clip, self.root].iter().all(|r| r.is_none_or(|r| r.is_sane()))
+    }
+}
+
 impl Rect {
     pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Rect {
         Rect { x, y, width, height }

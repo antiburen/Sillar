@@ -252,12 +252,13 @@ wire_enum! {
         MessageCredit = 74 { bytes: u64, messages: u32 },
         /// El documento que contiene a este marco dejo de mostrarlo (o volvio a hacerlo).
         FrameRendered = 64 { page: PageId, rendered: bool },
-        /// El documento del marco `frame` tiene observadores de visibilidad (o ya no): desde ahora
-        /// se contesta con `ToBrowser::FrameSight` cuando cambie lo que se ve de el.
-        FrameWatch = 79 { page: PageId, doc: DocumentId, frame: u32, watch: bool },
+        /// El documento del marco `frame` necesita saber como se muestra (bits de `sight` del motor, o
+        /// nada): desde ahora se contesta con `ToBrowser::FrameSight` cuando cambie.
+        FrameWatch = 79 { page: PageId, doc: DocumentId, frame: u32, watch: u8 },
         /// Lo que quien contiene a este marco deja ver de su viewport, en pixeles fisicos; nada si
         /// no se puede asegurar. No dice que lo tapa.
-        Sight = 80 { page: PageId, given: Option<Rect> },
+        /// Con `place`, ademas, donde queda respecto al viewport de la pestana.
+        Sight = 80 { page: PageId, given: Option<Rect>, place: Option<Place> },
         /// Donde esta el foco de la pestana visto desde el documento `doc`. Lo decide el navegador;
         /// un documento nuevo da por hecho que lo tiene si es el de la pestana, y que no en un marco.
         FrameFocus = 77 { page: PageId, doc: DocumentId, at: FocusAt },
@@ -615,10 +616,10 @@ wire_enum! {
         FrameRendered = 67 { page: PageId, doc: DocumentId, frame: u32, rendered: bool },
         /// El documento tiene (o ya no) a quien le importa como se ve (`trackVisibility`): en un
         /// marco hay que preguntarselo a quien lo contiene.
-        VisibilityWanted = 86 { page: PageId, doc: DocumentId, wanted: bool },
+        VisibilityWanted = 86 { page: PageId, doc: DocumentId, wanted: u8 },
         /// Respuesta a `ToRenderer::FrameWatch`: lo que se ve sin dudas del marco `frame`, en
         /// pixeles fisicos desde su esquina.
-        FrameSight = 87 { page: PageId, doc: DocumentId, frame: u32, given: Option<Rect> },
+        FrameSight = 87 { page: PageId, doc: DocumentId, frame: u32, given: Option<Rect>, place: Option<Place> },
         /// Videos y lienzos WebGL de la superficie `surface` a partir de su proximo `FrameReady`.
         VideoLayers = 31 { page: PageId, surface: u32, videos: Vec<VideoRect>, gl: Vec<GlRect> },
         /// Trozo de la corriente de peticiones de IndexedDB del documento (`ctx` 0) o de uno de
@@ -969,7 +970,7 @@ impl ToRenderer {
             ClipboardPixels { data, .. } => check(data.0.len() <= limits::MAX_CLIPBOARD_CHUNK, "portapapeles"),
             ClipboardReply { data, .. } => check(data.is_valid(), "portapapeles"),
             DialogReply { text, .. } => text.as_ref().map_or(Ok(()), |t| max_len(t, limits::MAX_DIALOG_TEXT, "respuesta")),
-            Sight { given, .. } => check(given.as_ref().is_none_or(Rect::is_sane), "rectangulo"),
+            Sight { given, place, .. } => check(given.as_ref().is_none_or(Rect::is_sane) && place.as_ref().is_none_or(Place::is_sane), "rectangulo"),
             CookieReply { cookies, .. } => max_len(cookies, limits::MAX_COOKIE_STRING, "cookies"),
             ZoneRulesReply { changes, .. } => check_time_changes(changes),
             StorageChanged { change, .. } => {
@@ -1361,7 +1362,7 @@ impl ToBrowser {
             FormState { state, .. } => check(state.is_valid(), "formularios"),
             HistoryGo { delta, .. } => check(delta.abs() <= 1000, "historial"),
             TextInputState { caret, .. } => check(caret.is_sane(), "cursor de texto"),
-            FrameSight { given, .. } => check(given.as_ref().is_none_or(Rect::is_sane), "rectangulo"),
+            FrameSight { given, place, .. } => check(given.as_ref().is_none_or(Rect::is_sane) && place.as_ref().is_none_or(Place::is_sane), "rectangulo"),
             AutofillFocus { field, .. } => check(field.as_ref().is_none_or(|f| f.rect.is_sane()), "campo de autorrelleno"),
             FormSubmitted { form, .. } => check(form.is_valid(), "formulario enviado"),
             _ => Ok(()),

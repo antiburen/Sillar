@@ -494,7 +494,7 @@ fn rect(r: rsm_layout::Rect) -> w::Rect {
 }
 
 /// Longitud en px de un valor resuelto como `12px`.
-fn px(st: &rsm_css::ComputedStyle, property: &str) -> f32 {
+pub(crate) fn px(st: &rsm_css::ComputedStyle, property: &str) -> f32 {
     st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).unwrap_or(0.0)
 }
 
@@ -1136,6 +1136,18 @@ impl w::Host for Bridge {
         // La raiz implicita es el viewport sin sus barras: lo que mide `clientWidth` en la raiz.
         let page = root.is_none().then(|| self.scroll_metrics(doc, None));
         self.fresh(doc, None, |v| {
+            // En un marco la raiz implicita es el viewport de la pestana, y sin saber donde queda
+            // no se puede decir nada todavia.
+            let inside = root.is_none() && v.env.subframe;
+            let place = match v.sight.place {
+                Some(p) if inside => Some(p),
+                None if inside => return Some(w::Intersection { pending: true, ..w::Intersection::default() }),
+                _ => None,
+            };
+            let foreign = inside && v.env.foreign_to_top;
+            // A un marco de otro origen ni `rootMargin` ni `scrollMargin`.
+            let none = w::RootMargin::default();
+            let (margin, scroll) = if foreign { (none, none) } else { (margin, scroll) };
             // Una forma de un `<svg>` no tiene caja: la recortan la de su `<svg>` y las de mas arriba.
             let boxed = v.layout.has_box(target);
             let host = if boxed { target } else { doc.ancestors(target).find(|&n| v.layout.has_box(n))? };
@@ -1148,16 +1160,41 @@ impl w::Host for Bridge {
             // como Chrome.
             let grow = |w: f32, h: f32| scroll.resolve(f64::from(w), f64::from(h)).map(|x| if x.is_finite() { x as f32 } else { 0.0 });
             let Some(seen) = v.layout.clip_to_root(host, !boxed, root, b, &grow) else { return Some(w::Intersection::default()) };
-            let m = margin.resolve(f64::from(base.w), f64::from(base.h)).map(|x| if x.is_finite() { x as f32 } else { 0.0 });
-            let r = rsm_layout::Rect::new(base.x - m[3], base.y - m[0], (base.w + m[1] + m[3]).max(0.0), (base.h + m[0] + m[2]).max(0.0));
-            // Tocarse por un borde tambien cuenta.
-            let i = seen.and_then(|b| {
-                let (x0, y0) = (b.x.max(r.x), b.y.max(r.y));
-                let (x1, y1) = ((b.x + b.w).min(r.x + r.w), (b.y + b.h).min(r.y + r.h));
-                (x1 >= x0 && y1 >= y0).then(|| rsm_layout::Rect::new(x0, y0, x1 - x0, y1 - y0))
-            });
+            let touching = crate::sight::touching;
+            let grown = |r: rsm_layout::Rect| {
+                let m = margin.resolve(f64::from(r.w), f64::from(r.h)).map(|x| if x.is_finite() { x as f32 } else { 0.0 });
+                rsm_layout::Rect::new(r.x - m[3], r.y - m[0], (r.w + m[1] + m[3]).max(0.0), (r.h + m[0] + m[2]).max(0.0))
+            };
+            let (bounds, i) = match place {
+                None => {
+                    let r = grown(base);
+                    (Some(r), seen.and_then(|b| touching(b, r)))
+                }
+                Some(p) => {
+                    let px = v.env.px().max(f32::EPSILON);
+                    let css = |r: rsm_gfx::IRect| rsm_layout::Rect::new(r.x as f32 / px, r.y as f32 / px, r.w as f32 / px, r.h as f32 / px);
+                    let top = p.root.filter(|_| !foreign).map(css);
+                    // Lo recortado por el viewport de este documento, y despues por lo de fuera.
+                    let own = seen.and_then(|b| touching(b, base));
+                    let i = match (p.clip, top) {
+                        (Some(clip), Some(top)) => own.and_then(|b| touching(b, css(clip))).and_then(|b| touching(b, grown(top))),
+                        // Con margen hace falta saber donde esta la pestana.
+                        (None, Some(_)) if margin != none => return Some(w::Intersection { pending: true, ..w::Intersection::default() }),
+                        _ => own.and_then(|b| p.shown.and_then(|s| touching(b, css(s)))),
+                    };
+                    (top.map(|t| grown(rsm_layout::Rect::new(0.0, 0.0, t.w, t.h))), i)
+                }
+            };
             let shown = rect(i.unwrap_or_default());
-            Some(w::Intersection { bounding: rect(b), root_bounds: rect(r), intersection: shown, is_intersecting: i.is_some() })
+            let root_bounds = rect(bounds.unwrap_or_default());
+            Some(w::Intersection {
+                bounding: rect(b),
+                root_bounds,
+                intersection: shown,
+                is_intersecting: i.is_some(),
+                hidden_root: bounds.is_none(),
+                pending: false,
+            })
         })
     }
     fn unoccluded(&mut self, doc: &Document, targets: &[NodeId]) -> Vec<bool> {

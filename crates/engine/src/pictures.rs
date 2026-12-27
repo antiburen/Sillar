@@ -340,7 +340,8 @@ impl Doc {
     /// Revisa la imagen de un elemento. `forced`: un script cambio los atributos que la eligen.
     pub(crate) fn picture(&mut self, host: &mut dyn Host, n: NodeId, forced: bool) {
         let doc = self.dom.doc();
-        let near = self.painted && self.view.near_viewport(n);
+        // Un marco que no se ve no pinta, y lo suyo puede estar cerca: lo dice quien lo contiene.
+        let near = (self.painted || self.view.env.subframe) && self.view.near_viewport(n);
         let update = self.view.update_picture(doc, n, &self.base, near, forced);
         if matches!(update, Update::Same) {
             return;

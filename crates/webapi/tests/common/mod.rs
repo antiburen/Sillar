@@ -352,7 +352,7 @@ impl Host for TestHost {
         let y1 = (b.y + b.height).min(root.y + root.height);
         let hit = x1 >= x0 && y1 >= y0;
         let inter = if hit { Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } } else { Rect::default() };
-        Some(Intersection { bounding: b, root_bounds: root, intersection: inter, is_intersecting: hit })
+        Some(Intersection { bounding: b, root_bounds: root, intersection: inter, is_intersecting: hit, ..Intersection::default() })
     }
     fn media_matches(&mut self, query: &str) -> bool {
         self.0.media.borrow().iter().any(|m| m == query)

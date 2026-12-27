@@ -37,6 +37,7 @@ impl Doc {
             _ => DocKind::Text,
         };
         env.autofocus_denied = frame.as_ref().is_some_and(|f| f.origin == "null" || f.ancestor_origins.iter().any(|a| *a != f.origin));
+        env.foreign_to_top = frame.as_ref().is_some_and(|f| f.origin == "null" || f.ancestor_origins.last().is_some_and(|a| *a != f.origin));
         // Solo los documentos HTML y SVG de la red ejecutan scripts; en un marco, tambien los que
         // el anfitrion sirvio sin red (`about:srcdoc`, `data:`), que ya decidio si pueden. En un
         // marco lo tienen ademas los de texto y de imagen: no traen scripts, pero quien los

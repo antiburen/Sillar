@@ -400,6 +400,7 @@ impl Page {
             window_behind: false,
             frame_focus: FrameFocus::Here,
             autofocus_denied: false,
+            foreign_to_top: false,
             tab_leaves: false,
             no_scrollbars: false,
             autoplay: false,
@@ -783,9 +784,9 @@ impl Page {
         self.sync(host);
     }
 
-    /// El anfitrion pregunta (o deja de preguntar) que se ve del marco `key`, porque su documento
-    /// tiene observadores de visibilidad. Las respuestas van a [`Host::frame_sight`].
-    pub fn watch_frame(&mut self, host: &mut dyn Host, key: u32, watch: bool) {
+    /// El anfitrion pregunta que necesita saber el marco `key` de como se muestra (bits de
+    /// [`crate::host::sight`], o nada). Las respuestas van a [`Host::frame_sight`].
+    pub fn watch_frame(&mut self, host: &mut dyn Host, key: u32, watch: u8) {
         if let Some(d) = &mut self.doc {
             d.watch_frame(key, watch);
             d.tell_wanted(host);
@@ -799,10 +800,10 @@ impl Page {
     }
 
     /// La pagina es un marco y quien la contiene deja ver `given` de su viewport (pixeles
-    /// fisicos), o nada que se pueda asegurar.
-    pub fn set_sight(&mut self, host: &mut dyn Host, given: Option<IRect>) {
+    /// fisicos), o nada que se pueda asegurar, y la situa en `place` respecto a la pestana.
+    pub fn set_sight(&mut self, host: &mut dyn Host, given: Option<IRect>, place: Option<crate::host::FramePlace>) {
         if let Some(d) = &mut self.doc {
-            d.set_sight(given);
+            d.set_sight(given, place);
         }
         host.request_frame();
         self.sync(host);
@@ -835,8 +836,8 @@ impl Page {
             old.cancel_all(host);
             old.media_close(host);
             // Lo que este documento pidio saber de como se ve deja de pedirse.
-            if old.view.sight.told_wanted {
-                host.visibility_wanted(false);
+            if old.view.sight.told_wanted != 0 {
+                host.visibility_wanted(0);
             }
             old.unload(host);
             self.retire(old);
@@ -1583,7 +1584,6 @@ impl Page {
         let d = self.doc.as_mut()?;
         d.clock = self.clock.on_grid_of(d.clock);
         let next = d.tick(host, now);
-        d.tell_wanted(host);
         self.sync(host);
         next
     }
@@ -1610,7 +1610,9 @@ impl Page {
         self.deliver(host);
         let Some(d) = &mut self.doc else { return };
         d.judge_shadow_styles(host);
+        d.tell_wanted(host);
         if !self.env.visible {
+            d.observe_hidden(host);
             return;
         }
         let moving = d.view.animating();

@@ -72,7 +72,10 @@ impl View {
     /// marco `step` de `doc`. `false` si el elemento no tiene caja o, con `paint`, si no se ve.
     fn open_frame(&mut self, doc: &Document, now: Instant, step: FrameStep, inner: &Document, policies: &[w::CspPolicy], paint: bool) -> bool {
         self.flush_for_script(doc, now);
-        let Some(env) = self.frame_env(doc, step.element) else { return false };
+        let Some(mut env) = self.frame_env(doc, step.element) else { return false };
+        // Un marco aislado no es del origen de la pestana aunque su documento este en blanco.
+        env.foreign_to_top |=
+            doc.attr(step.element, "sandbox").is_some_and(|s| !s.split_ascii_whitespace().any(|t| t.eq_ignore_ascii_case("allow-same-origin")));
         let hidden = || self.styles.style(step.element).is_none_or(|s| s.inherited.visibility != Visibility::Visible);
         if paint && (env.width == 0 || env.height == 0 || self.blank.elsewhere.contains(&step.element) || hidden()) {
             return false;
@@ -95,6 +98,11 @@ impl View {
                 }
                 self.frames.insert(step.element, (step.document, Box::new(view)));
             }
+        }
+        // Lo que se mida en el ha de saber donde queda ahora respecto a la pestana.
+        let place = self.frame_place(step.element);
+        if let Some(f) = self.frames.get_mut(&step.element) {
+            f.1.sight.place = place;
         }
         self.hand_highlights(step.element);
         true

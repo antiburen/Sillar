@@ -53,7 +53,7 @@ pub(crate) const FRAME_SHAPE_CACHE: usize = 128 << 10;
 /// compartidos con la del proceso.
 const PAGE_FONT_BUDGET: usize = 48 << 20;
 /// Distancia al viewport a la que se cargan las imagenes diferidas.
-const LAZY_MARGIN: f32 = 1250.0;
+pub(crate) const LAZY_MARGIN: f32 = 1250.0;
 /// Elementos restilados que se apuntan para buscar imagenes; con mas se recorre el documento.
 const MAX_IMAGE_SCAN: usize = 20_000;
 /// Animaciones de scripts en espera de una pasada de estilos como mucho.
@@ -118,6 +118,8 @@ pub(crate) struct Env {
     pub frame_focus: FrameFocus,
     /// Marco de otro origen que la pestana, o dentro de uno: `autofocus` no vale.
     pub autofocus_denied: bool,
+    /// Marco de otro origen que la pestana: su raiz implicita no se le describe.
+    pub foreign_to_top: bool,
     /// El anfitrion recoge adonde lleva el tabulador (ver [`crate::Page::tab_leaves`]).
     pub tab_leaves: bool,
     /// Marco con `scrolling="no"`: el viewport no tiene barras.
@@ -1938,6 +1940,13 @@ fn note_restyled(styles: &StyleEngine, before: u64, due: &mut Option<Vec<NodeId>
 impl View {
     /// El elemento esta cerca de lo visible.
     pub fn near_viewport(&self, n: NodeId) -> bool {
+        // En un marco, ademas, el marco tiene que estar cerca de lo que se ve de la pestana.
+        if self.env.subframe {
+            self.sight.lazy_asked.set(true);
+            if !self.sight.place.is_some_and(|p| p.near) {
+                return false;
+            }
+        }
         let (w, h) = self.env.css_size();
         // Sin caja (por ejemplo, oculto) no se acerca nunca.
         self.layout

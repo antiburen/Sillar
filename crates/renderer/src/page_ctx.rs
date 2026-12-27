@@ -418,11 +418,11 @@ impl EngineHost for PageCtx {
     fn frame_rendered(&mut self, frame: u32, rendered: bool) {
         self.out.push(ToBrowser::FrameRendered { page: self.id, doc: self.doc, frame, rendered });
     }
-    fn visibility_wanted(&mut self, wanted: bool) {
+    fn visibility_wanted(&mut self, wanted: u8) {
         self.out.push(ToBrowser::VisibilityWanted { page: self.id, doc: self.doc, wanted });
     }
-    fn frame_sight(&mut self, frame: u32, given: Option<rsm_protocol::Rect>) {
-        self.out.push(ToBrowser::FrameSight { page: self.id, doc: self.doc, frame, given });
+    fn frame_sight(&mut self, frame: u32, given: Option<rsm_protocol::Rect>, place: Option<rsm_protocol::Place>) {
+        self.out.push(ToBrowser::FrameSight { page: self.id, doc: self.doc, frame, given, place });
     }
     fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>) {
         self.out.push(ToBrowser::PortMessage { page: self.id, doc: self.doc, port, data: Bytes(data), ports });

@@ -3153,19 +3153,31 @@ fn inner_text_follows_the_rendering() {
 }
 
 /// La raiz implicita de `IntersectionObserver` es el viewport sin sus barras, como
-/// `clientWidth`, tambien para los porcentajes de `rootMargin`; en un marco sin barras, entero.
+/// `clientWidth`, tambien para los porcentajes de `rootMargin`; en un marco es el de la pestana,
+/// que le dice quien lo contiene, y no el suyo.
 #[test]
 fn the_implicit_intersection_root_is_the_viewport_without_its_scrollbars() {
-    for (no_scrollbars, height) in [(false, 3000), (false, 10), (true, 3000)] {
+    let observe = "var seen = []; for (const m of ['0px', '10px 10px 10px 10%']) new IntersectionObserver(e => seen.push(e[0].rootBounds), { rootMargin: m }).observe(document.getElementById('a')); 0";
+    for height in [3000, 10] {
         let mut t = Test::scripted();
-        t.page.set_frame(FrameOptions { depth: 1, origin: "https://padre.test".into(), no_scrollbars, ..Default::default() });
         t.load(&format!("<!DOCTYPE html><body style='margin:0'><div id=a style='height:{height}px'></div>"));
-        t.js("var seen = []; for (const m of ['0px', '10px 10px 10px 10%']) new IntersectionObserver(e => seen.push(e[0].rootBounds), { rootMargin: m }).observe(document.getElementById('a')); 0");
+        t.js(observe);
         run_on_demand(&mut t, 20);
         let got = t.js("const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight; JSON.stringify([seen[0].width - w, seen[0].height - h, seen[1].width - (w + w / 10 + 10), seen[1].height - (h + 20), innerWidth - w])");
-        let bar = if height > 1000 && !no_scrollbars { 15 } else { 0 };
-        assert_eq!(got, format!("[0,0,0,0,{bar}]"), "scrolling=no {no_scrollbars}, alto {height}");
+        let bar = if height > 1000 { 15 } else { 0 };
+        assert_eq!(got, format!("[0,0,0,0,{bar}]"), "alto {height}");
     }
+    let mut t = Test::scripted();
+    t.page.set_frame(FrameOptions { depth: 1, origin: "https://padre.test".into(), ..Default::default() });
+    t.load("<!DOCTYPE html><body style='margin:0'><div id=a style='height:3000px'></div>");
+    t.js(observe);
+    // Sin saber donde queda no se avisa de nada.
+    run_on_demand(&mut t, 20);
+    assert_eq!(t.js("seen.length"), "0");
+    let tab = rsm_gfx::IRect::new(0, 0, 640, 400);
+    t.page.set_sight(&mut t.host, None, Some(FramePlace { shown: Some(tab), clip: Some(tab), root: Some(tab), near: true }));
+    run_on_demand(&mut t, 20);
+    assert_eq!(t.js("seen.map(r => `${r.width}x${r.height}`).join(' ')"), "640x400 714x420");
 }
 
 /// `scrollbar-width` de la raiz es el de la barra del viewport: sin barra, `clientWidth` no

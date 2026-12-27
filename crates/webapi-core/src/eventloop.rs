@@ -123,6 +123,8 @@ pub struct LoopState {
     pub observing: bool,
     /// Algun observador de tamano o interseccion observo algo aqui alguna vez.
     pub observers: bool,
+    /// Hay `IntersectionObserver` de raiz implicita con objetivos, y alguno con margen.
+    pub implicit_root: (bool, bool),
     /// Algun `IntersectionObserver` con `trackVisibility` tiene objetivos.
     pub tracking_visibility: bool,
     /// Cuando hay que volver a mirar lo que `delay` dejo para luego.

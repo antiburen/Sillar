@@ -388,11 +388,16 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   (también en `foreignObject`), lo que cae fuera de la pantalla (ventana mayor que ella, en parte fuera o bajo la
   barra de tareas), todo mientras está abierto un selector de fecha o de color, y en un marco el primer aviso, hasta
   que responde quien lo contiene. No se detecta lo que no es de la página: otras ventanas encima de la del navegador
-  o los avisos del propio navegador sobre ella. `isIntersecting` de un marco se sigue midiendo solo contra su propio
-  viewport. Se juzga lo que RSmium pinta: lo que aún no
+  o los avisos del propio navegador sobre ella. Se juzga lo que RSmium pinta: lo que aún no
   dibuja (los estilos de `::first-line`, las reglas entre filas, `border-shape`, la profundidad de `preserve-3d`, lo
   visible dentro de un `<svg>` oculto) no tapa nada. No se puede observar desde un
   documento un elemento del de su marco.
+- La raíz implícita (`IntersectionObserver` sin `root`) es el viewport de la pestaña, también desde un marco:
+  fuera de pantalla nada interseca, y la carga diferida espera a que el marco esté cerca. Con el marco de otro
+  origen que la pestaña, `rootBounds` es `null` y ni `rootMargin` ni `scrollMargin` se aplican (tampoco el margen
+  de la carga diferida: carga al verse). Límites: un marco del origen de la pestaña metido dentro de uno ajeno se
+  trata como ajeno; en un marco no hay avisos hasta que responde quien lo contiene; y un marco fuera de pantalla
+  no corre fotogramas (`document.hidden` es `true`, Chrome dice `false`).
 - La entrada `navigation` da los tiempos, tamaños y protocolo de la petición del documento, `type` (también
   `reload` y `back_forward`) y `redirectCount` (0 si alguna redirección pasó por otro origen).
 - `PerformanceObserver` (entrega en una tarea) con `element`, `event`, `first-input`, `largest-contentful-paint`,

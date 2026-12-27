@@ -58,8 +58,8 @@ use rsm_headerpolicy::embed;
 use rsm_net::permissions_policy::Container;
 use rsm_net::{Canceller, Event, Fetch, Request};
 use rsm_protocol::{
-    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Rect, ReferrerPolicy, ToBrowser,
-    ToRenderer, WindowOp, WindowRef, limits, sandbox,
+    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Place, Rect, ReferrerPolicy,
+    ToBrowser, ToRenderer, WindowOp, WindowRef, limits, sandbox,
 };
 use rsm_url::{Origin, Site, Url};
 use std::collections::HashMap;
@@ -1992,7 +1992,7 @@ impl Processes {
 
     /// El documento de un marco quiere saber (o ya no) como lo muestra quien lo contiene: se le
     /// pregunta a el, que contesta solo con la parte que se ve.
-    pub(crate) fn on_visibility_wanted(&mut self, page: PageId, wanted: bool) {
+    pub(crate) fn on_visibility_wanted(&mut self, page: PageId, wanted: u8) {
         let Some((_, f)) = self.frame_of(page) else { return };
         let (parent, key) = (f.parent, f.key);
         if let Some(doc) = self.pages.get(&parent).map(|p| p.doc) {
@@ -2000,10 +2000,13 @@ impl Processes {
         }
     }
 
-    /// Lo que se ve de un marco, segun quien lo contiene: para su documento.
-    pub(crate) fn on_frame_sight(&mut self, page: PageId, key: u32, given: Option<Rect>) {
+    /// Lo que se ve de un marco, segun quien lo contiene: para su documento. A uno de otro origen
+    /// que la pestana no le llega donde esta ni cuanto mide ella, solo que parte suya se ve.
+    pub(crate) fn on_frame_sight(&mut self, page: PageId, key: u32, given: Option<Rect>, place: Option<Place>) {
         if let Some(child) = self.child_frame(page, key).and_then(|f| self.frames.get(&f)?.page) {
-            self.send_page(child, ToRenderer::Sight { page: child, given });
+            let own = self.pages.get(&child).and_then(|p| p.ctx.as_ref()).is_some_and(|c| c.origin.same_origin(&c.top_origin));
+            let place = place.map(|p| if own { p } else { Place { shown: p.shown, near: p.shown.is_some(), ..Place::default() } });
+            self.send_page(child, ToRenderer::Sight { page: child, given, place });
         }
     }
 

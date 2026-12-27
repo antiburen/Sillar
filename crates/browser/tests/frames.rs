@@ -8058,3 +8058,95 @@ fn visibility_through_frames_is_what_the_containing_documents_let_see() {
     }
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
+
+/// La raiz implicita de `IntersectionObserver` es el viewport de la pestana, tambien desde un marco
+/// de otro proceso: fuera de pantalla nada interseca ni carga sus imagenes diferidas. `rootMargin`,
+/// `rootBounds` y el margen de la carga diferida solo valen en el origen de la pestana.
+#[test]
+fn the_implicit_root_is_the_viewport_of_the_tab_from_inside_any_frame() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    let watch = |who: &str, more: &str| {
+        format!(
+            "<!DOCTYPE html><body style='margin:0'><div id=t style='width:50px;height:50px'></div>
+            <img loading=lazy src='/foto-{who}' width=10 height=10>{more}<script>
+            for (const [name, options] of [['{who}', {{}}], ['{who}-m', {{ rootMargin: '300px' }}]]) {{
+              new IntersectionObserver(l => {{
+                const e = l[l.length - 1], r = e.rootBounds;
+                top.postMessage(name + ' ' + e.isIntersecting + ' ' + (r ? r.width + 'x' + r.height : 'null'), '*');
+              }}, options).observe(t);
+            }}
+            </script>"
+        )
+    };
+    a.page("/mismo", &watch("mismo", ""));
+    a.page("/nieto", &watch("nieto", ""));
+    // Sin observadores: solo una imagen diferida.
+    a.page("/solo", "<!DOCTYPE html><img loading=lazy src='/foto-solo' width=10 height=10>");
+    b.page(
+        "/otro",
+        &watch("otro", &format!("<iframe src='{}' style='border:0;position:absolute;left:0;top:60px;width:100px;height:100px'></iframe>", a.url("/nieto"))),
+    );
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><html style='overflow:hidden'><body style='margin:0;height:6000px'>
+            <iframe src='{}' style='border:0;position:absolute;left:0;top:2000px;width:300px;height:200px'></iframe>
+            <iframe src='{}' style='border:0;position:absolute;left:300px;top:2000px;width:300px;height:200px'></iframe>
+            <iframe src='{}' style='border:0;position:absolute;left:0;top:2300px;width:100px;height:100px'></iframe>
+            <script>
+            const seen = {{}};
+            addEventListener('message', e => {{
+              const at = e.data.indexOf(' ');
+              seen[e.data.slice(0, at)] = e.data.slice(at + 1);
+              document.title = Object.keys(seen).sort().map(k => k + '=' + seen[k]).join(';') + ';';
+            }});
+            const steps = [1400, 1900, 0];
+            addEventListener('keydown', () => scrollTo(0, steps.shift()));
+            </script>",
+            a.url("/mismo"),
+            b.url("/otro"),
+            a.url("/solo")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    let key = |p: &mut Processes| {
+        for pressed in [true, false] {
+            p.input(page, InputEvent::Key { key: 0x41, scancode: 0, pressed, repeat: false, mods: Modifiers::default(), ask: 0 });
+        }
+    };
+    // Lo que cuenta cada uno en cada paso, y si su foto diferida ya se pidio. El nieto es del
+    // origen de la pestana pero le llega por un marco ajeno: se le trata como ajeno.
+    let far = "mismo-m=false 1240x1000;nieto=false null;nieto-m=false null;otro=false null;otro-m=false null;";
+    for (step, (mine, told, asked)) in [
+        ("mismo=false 640x400;", far, [false, false, false, false]),
+        // A 1400 los marcos quedan a 200 px por debajo: dentro de los margenes, sin verse.
+        ("mismo=false 640x400;", "mismo-m=true 1240x1000;nieto=false null;nieto-m=false null;otro=false null;otro-m=false null;", [true, false, false, true]),
+        ("mismo=true 640x400;", "mismo-m=true 1240x1000;nieto=true null;nieto-m=true null;otro=true null;otro-m=true null;", [true, true, true, true]),
+        ("mismo=false 640x400;", far, [true, true, true, true]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if step > 0 {
+            key(&mut p);
+        }
+        seen.titles.clear();
+        wait_title(&mut p, &mut seen, &format!("{mine}{told}"));
+        let got = || {
+            [
+                !a.requests("/foto-mismo").is_empty(),
+                !b.requests("/foto-otro").is_empty(),
+                !a.requests("/foto-nieto").is_empty(),
+                !a.requests("/foto-solo").is_empty(),
+            ]
+        };
+        // Primero se esperan las que han de llegar y despues, un rato, las que no.
+        pump(&mut p, &mut seen, Duration::from_secs(20), |_, _| got() == asked);
+        pump(&mut p, &mut seen, Duration::from_millis(500), |_, _| false);
+        assert_eq!(got(), asked, "{step}");
+    }
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}

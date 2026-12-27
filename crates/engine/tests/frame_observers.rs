@@ -88,3 +88,26 @@ fn changes_inside_the_frame_or_around_it_are_told() {
     assert_eq!(after(&mut t, "f.remove()"), "");
     assert_eq!(t.errors(), Vec::<&str>::new());
 }
+
+/// Sin `root`, la raiz es el viewport de la pestana: un marco que queda fuera de el no tiene
+/// nada a la vista, y `rootMargin` y `rootBounds` son los de la pestana.
+#[test]
+fn the_implicit_root_of_a_blank_frame_is_the_viewport_of_the_page() {
+    let mut t = Test::scripted();
+    t.page.set_manual_clock(t.now);
+    t.load("<!DOCTYPE html><body style='margin:0;overflow:hidden'><div style='height:6000px'></div>");
+    t.js(WATCH);
+    t.js("var log = [];
+          var f = frame(document, null, 'f', 'position:absolute;top:2000px;left:0;width:300px;height:200px'), d = f.contentDocument;
+          d.body.innerHTML = '<div id=a style=\"width:50px;height:20px\"></div>';
+          const s = d.createElement('script');
+          s.textContent = `for (const [name, options] of [['plano', {}], ['margen', { rootMargin: '1500px' }]]) {
+            new IntersectionObserver(l => l.forEach(e => window.top.log.push(name + ' ' + e.isIntersecting + ' '
+              + (e.rootBounds && e.rootBounds.width + 'x' + e.rootBounds.height))), options).observe(document.getElementById('a'));
+          }`;
+          d.body.append(s); 0");
+    assert_eq!(told(&mut t), "plano false 800x600 | margen true 3800x3600");
+    assert_eq!(after(&mut t, "scrollTo(0, 1500)"), "plano true 800x600");
+    assert_eq!(after(&mut t, "scrollTo(0, 0)"), "plano false 800x600");
+    assert_eq!(t.errors(), Vec::<&str>::new());
+}

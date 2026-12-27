@@ -195,6 +195,10 @@ pub struct Intersection {
     pub root_bounds: Rect,
     pub intersection: Rect,
     pub is_intersecting: bool,
+    /// La raiz no se le describe al documento (marco de otro origen): `rootBounds` es `null`.
+    pub hidden_root: bool,
+    /// Aun no se sabe donde queda la raiz: el objetivo se mira cuando llegue.
+    pub pending: bool,
 }
 
 /// Comportamiento de desplazamiento pedido por el script.

@@ -2346,6 +2346,13 @@ impl Window {
     pub fn tracks_visibility(&self) -> bool {
         self.any_document(|cx| cx.page.borrow().ev.tracking_visibility)
     }
+    /// Hay observadores de interseccion de raiz implicita, y alguno con margen. Los de un documento
+    /// en blanco se miden desde este, que entonces necesita saber donde esta entero.
+    pub fn implicit_root(&self) -> (bool, bool) {
+        let own = self.cx.page.borrow().ev.implicit_root;
+        let inside = crate::blank::descendants(&self.cx).iter().any(|c| c.cx.page.borrow().ev.implicit_root.0);
+        (own.0 || inside, own.1 || inside)
+    }
     /// Cuando (reloj del `Host`) toca volver a mirar lo que el `delay` de un observador aplazo.
     pub fn observer_retry(&self) -> Option<f64> {
         let retry = |cx: &Cx| cx.page.borrow().ev.observer_retry;

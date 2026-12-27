@@ -336,9 +336,13 @@ fn samples_to_renderer() -> Vec<ToRenderer> {
         ToRenderer::MessagePart { page: 1, first: true, data: Bytes(vec![5]) },
         ToRenderer::MessageCredit { bytes: 1 << 40, messages: 7 },
         ToRenderer::FrameRendered { page: 1, rendered: false },
-        ToRenderer::FrameWatch { page: 1, doc: 2, frame: 3, watch: true },
-        ToRenderer::Sight { page: 1, given: Some(Rect::new(0, -5, 10, 20)) },
-        ToRenderer::Sight { page: 1, given: None },
+        ToRenderer::FrameWatch { page: 1, doc: 2, frame: 3, watch: 6 },
+        ToRenderer::Sight { page: 1, given: Some(Rect::new(0, -5, 10, 20)), place: None },
+        ToRenderer::Sight {
+            page: 1,
+            given: None,
+            place: Some(Place { shown: None, clip: Some(Rect::new(0, 0, 4, 4)), root: Some(Rect::new(-9, -9, 30, 30)), near: true }),
+        },
         ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Child { frame: 3 } },
         ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Here {} },
         ToRenderer::FrameFocus { page: 1, doc: 2, at: FocusAt::Elsewhere {} },
@@ -571,9 +575,9 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::MessageBody { page: 1, doc: 2, data: Bytes(vec![6]) },
         ToBrowser::PortClose { page: 1, doc: 2, port: 3 },
         ToBrowser::FrameRendered { page: 1, doc: 2, frame: 3, rendered: true },
-        ToBrowser::VisibilityWanted { page: 1, doc: 2, wanted: true },
-        ToBrowser::FrameSight { page: 1, doc: 2, frame: 3, given: Some(Rect::new(0, 0, 10, 20)) },
-        ToBrowser::FrameSight { page: 1, doc: 2, frame: 3, given: None },
+        ToBrowser::VisibilityWanted { page: 1, doc: 2, wanted: 1 },
+        ToBrowser::FrameSight { page: 1, doc: 2, frame: 3, given: Some(Rect::new(0, 0, 10, 20)), place: Some(Place { near: true, ..Place::default() }) },
+        ToBrowser::FrameSight { page: 1, doc: 2, frame: 3, given: None, place: None },
         ToBrowser::Idb { page: 1, doc: 2, ctx: 0, data: Bytes(vec![9; 8]) },
         ToBrowser::ServiceWorker { page: 1, doc: 2, ctx: 0, data: Bytes(vec![9; 8]) },
         ToBrowser::SharedWorker {
@@ -1177,4 +1181,18 @@ fn an_input_text_always_fits() {
     e.fit();
     let InputEvent::ImePreedit { text, cursor } = &e else { unreachable!() };
     assert_eq!((valid(&e), text.len(), *cursor), (Ok(()), limits::MAX_INPUT_TEXT / 3 * 3, Some(3)));
+}
+
+/// Un rectangulo descomunal no pasa en ningun sentido, ni suelto ni dentro de `Place`.
+#[test]
+fn frame_places_out_of_range_are_refused() {
+    let huge = Some(Rect::new(0, 0, i32::MAX, 1));
+    let far = Some(Rect::new(i32::MIN, 0, 1, 1));
+    for bad in [huge, far] {
+        for place in [Place { shown: bad, ..Place::default() }, Place { clip: bad, ..Place::default() }, Place { root: bad, ..Place::default() }] {
+            assert!(ToRenderer::decode(&ToRenderer::Sight { page: 1, given: None, place: Some(place) }.encode()).is_err(), "{place:?}");
+            let up = ToBrowser::FrameSight { page: 1, doc: 2, frame: 3, given: None, place: Some(place) };
+            assert!(ToBrowser::decode(&up.encode()).is_err(), "{place:?}");
+        }
+    }
 }

@@ -77,9 +77,17 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo, intersection: bool) -> Ho
     let t = cx.slot_obj(rt, call.this, "t")?;
     define(cx, rt, t, &n.index().to_string(), w)?;
     set_active(cx, rt, call.this, d, true)?;
+    let implicit = match cx.s.borrow().objs.get(d) {
+        Some(ObjData::Observer(o)) if intersection && o.root.is_none() => Some(has_margin(o)),
+        _ => None,
+    };
     {
         let mut page = cx.page.borrow_mut();
         (page.ev.observers, page.ev.observing) = (true, true);
+        if let Some(margin) = implicit {
+            page.ev.implicit_root.0 = true;
+            page.ev.implicit_root.1 |= margin;
+        }
     }
     UNDEF
 }
@@ -254,6 +262,10 @@ fn margin_text(cx: &Cx, rt: &mut Runtime, call: &CallInfo, which: fn(&ObsData) -
     sv(rt, &m)
 }
 
+fn has_margin(o: &ObsData) -> bool {
+    o.margin.iter().chain(&o.scroll_margin).any(|m| m.trim_end_matches(['p', 'x', '%']).parse::<f64>().is_ok_and(|v| v != 0.0))
+}
+
 fn root_margin(m: &[String; 4]) -> RootMargin {
     let mut out = RootMargin::default();
     for (i, s) in m.iter().enumerate() {
@@ -284,6 +296,7 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let mut tracking = false;
     let mut due = Vec::new();
     let mut thresholds = Vec::new();
+    let mut implicit = (false, false);
     for (k, &(_, d)) in list.iter().enumerate() {
         let (targets, root, margin, scroll, track) = match cx.s.borrow_mut().objs.get_mut(d) {
             Some(ObjData::Observer(o)) => {
@@ -300,6 +313,9 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                     }
                 }
                 tracking |= o.track_visibility && !o.targets.is_empty();
+                if o.root.is_none() && !o.targets.is_empty() {
+                    implicit = (true, implicit.1 || has_margin(o));
+                }
                 thresholds.push(o.thresholds.clone());
                 (targets, o.root, root_margin(&o.margin), root_margin(&o.scroll_margin), o.track_visibility)
             }
@@ -313,6 +329,9 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
                 continue;
             }
             let info = cx.with_host(|h, doc| h.intersection(doc, n, root, margin, scroll)).unwrap_or_default();
+            if info.pending {
+                continue;
+            }
             let area = |r: &Rect| r.width.max(0.0) * r.height.max(0.0);
             let ba = area(&info.bounding);
             let ratio = if ba > 0.0 {
@@ -328,6 +347,7 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     {
         let mut page = cx.page.borrow_mut();
         page.ev.tracking_visibility = tracking;
+        page.ev.implicit_root = implicit;
         page.ev.observer_retry = retry;
     }
     // La visibilidad, de todos a la vez: el anfitrion recorre lo pintado una sola vez.
@@ -356,7 +376,10 @@ pub fn run_intersection(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         let tw = cx.wrap(rt, n)?;
         cx.slot_set(rt, e, "target", tw)?;
         cx.slot_set(rt, e, "time", Value::number(now))?;
-        let rb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?;
+        let rb = match info.hidden_root {
+            true => Value::NULL,
+            false => rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.root_bounds)?,
+        };
         cx.slot_set(rt, e, "rootBounds", rb)?;
         let bb = rsm_webapi_core::geometry::dom_rect_read_only(cx, rt, info.bounding)?;
         cx.slot_set(rt, e, "boundingClientRect", bb)?;

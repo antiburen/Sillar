@@ -1390,7 +1390,7 @@ impl Processes {
         // Los marcos del documento anterior se van con el.
         self.drop_frames(page);
         // Lo que pedia saber de como se ve: el nuevo lo pedira si lo necesita.
-        self.on_visibility_wanted(page, false);
+        self.on_visibility_wanted(page, 0);
         self.forget_use(page);
         self.ports.forget(page);
         self.document_clients_gone(page);
@@ -2938,7 +2938,7 @@ impl Processes {
             B::Gl { ctx, data, .. } => return self.on_gl(host_id, page, ctx, data.0, out),
             B::FrameRendered { frame, rendered, .. } => return self.on_frame_rendered(page, frame, rendered),
             B::VisibilityWanted { wanted, .. } => return self.on_visibility_wanted(page, wanted),
-            B::FrameSight { frame, given, .. } => return self.on_frame_sight(page, frame, given),
+            B::FrameSight { frame, given, place, .. } => return self.on_frame_sight(page, frame, given, place),
             B::Fullscreen { doc, request, on, .. } => return self.on_fullscreen(page, doc, request, on, out),
             B::FrameFullscreen { frame, on, .. } => return self.on_frame_fullscreen(page, frame, on),
             B::PointerLock { doc, request, on, unadjusted, .. } => return self.on_pointer_lock(page, doc, request, on, unadjusted, out),
