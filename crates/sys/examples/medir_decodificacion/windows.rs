@@ -22,7 +22,7 @@ impl ByteSource for Mem {
     }
 }
 
-fn main() -> std::io::Result<()> {
+pub fn main() -> std::io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = std::fs::read(args.first().map_or("prueba.mp4", String::as_str))?;
     let with_audio = args.get(1).is_some();

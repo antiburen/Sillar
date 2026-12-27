@@ -398,12 +398,22 @@ fn script_digest(alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>> {
 /// Criptografia de mentira para los workers de las pruebas.
 pub struct TestCrypto;
 
+/// Un ejecutor WARP nuevo en el propio proceso; sin Direct3D no hay ninguno, como sin GPU.
+fn warp_gl() -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
+    #[cfg(windows)]
+    {
+        let mut server = sillar_webgl_gpu::Server::warp();
+        Some(Box::new(sillar_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// WebGL de los workers en las pruebas: cada contexto con su propio ejecutor WARP.
 pub struct TestGl;
 impl sillar_engine::host::ThreadWebGl for TestGl {
     fn backend(&self) -> Option<Box<dyn sillar_webapi::WebGlBackend>> {
-        let mut server = sillar_webgl_gpu::Server::warp();
-        Some(Box::new(sillar_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
+        warp_gl()
     }
     fn webgl2_enabled(&self) -> bool {
         true
@@ -463,8 +473,7 @@ impl ScriptServices for Services {
         if !self.webgl {
             return None;
         }
-        let mut server = sillar_webgl_gpu::Server::warp();
-        Some(Box::new(sillar_webapi::RemoteGl::new(Box::new(move |m| Some(server.handle(m))))))
+        warp_gl()
     }
     fn webgl2_enabled(&mut self) -> bool {
         self.webgl

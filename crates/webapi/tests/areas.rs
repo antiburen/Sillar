@@ -370,6 +370,7 @@ fn igual(got: &str, esperado: &str) {
 }
 
 #[test]
+#[cfg(windows)]
 fn confusion_dentro_de_webgl() {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
@@ -542,6 +543,7 @@ fn crypto_key_por_mensaje_e_indexeddb() {
 }
 
 /// Medido antes de separar las areas.
+#[cfg(windows)]
 const ESPERADO_WEBGL: &str = r#"
 bindTexture buf -> TypeError: Failed to execute 'bindTexture' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLTexture'. | 0/0
 bindFramebuffer buf -> TypeError: Failed to execute 'bindFramebuffer' on 'WebGLRenderingContext': parameter 2 is not of type 'WebGLFramebuffer'. | 0/0

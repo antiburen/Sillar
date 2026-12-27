@@ -168,6 +168,7 @@ fn the_frozen_screen_does_not_move() {
 }
 
 #[test]
+#[cfg(windows)]
 fn a_webgl_canvas_does_not_move_in_the_frozen_screen() {
     let mut t = Test::scripted();
     t.services.borrow_mut().webgl = true;

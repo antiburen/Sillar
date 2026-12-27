@@ -6,6 +6,8 @@
 //!
 //! El mismo binario de prueba hace de hijo: `vecino_entry` solo hace algo si lo lanzo el sandbox.
 
+#![cfg(windows)]
+
 use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedMemory};
 use sillar_sys::process::{self as sp, Process, ProcessAccess};
 use sillar_sys::sandbox::{self, MediaProfile, SandboxConfig};

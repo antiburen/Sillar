@@ -40,8 +40,6 @@ sillar-pool.workspace = true
 [dev-dependencies]
 # Cuenta lo que se copia de memoria compartida (tests/webgl.rs).
 sillar-shmem.workspace = true
-# Solo la suite de Khronos de WebGL (tests/webgl_cts.rs): un ejecutor WARP en el proceso.
-sillar-webgl-gpu.workspace = true
 # Cache Storage del navegador en el proceso para web-platform-tests (tests/wpt.rs).
 sillar-cache.workspace = true
 sillar-idb.workspace = true
@@ -49,6 +47,10 @@ sillar-idb.workspace = true
 # WPT, sus claves de acceso de mentira (firmas y `clientDataJSON`).
 sillar-sys.workspace = true
 sillar-codec.workspace = true
+
+# WebGL en las pruebas: un ejecutor WARP en el proceso. Es de Direct3D, solo existe en Windows.
+[target.'cfg(windows)'.dev-dependencies]
+sillar-webgl-gpu.workspace = true
 
 [lints]
 workspace = true

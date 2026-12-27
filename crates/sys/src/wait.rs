@@ -19,6 +19,10 @@ use std::time::{Duration, Instant};
 mod windows;
 #[cfg(windows)]
 use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 
 /// Como acaba de dormir una espera precisa.
 #[derive(Clone, Copy, PartialEq, Eq)]

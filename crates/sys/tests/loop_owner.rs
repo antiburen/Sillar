@@ -1,5 +1,7 @@
 //! Cerrar por la fuerza el proceso dueno de un bucle que escucha y no contesta.
 
+#![cfg(windows)]
+
 use sillar_sys::window::{EventLoop, end_loop_owner, send_to_loop};
 use std::time::{Duration, Instant};
 

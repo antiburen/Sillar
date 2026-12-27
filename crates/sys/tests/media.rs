@@ -2,6 +2,8 @@
 //! DENTRO del sandbox del renderer (sin relajar nada) y comprueba que el proceso que
 //! decodifica sigue sin red, sin archivos del usuario y sin poder crear procesos.
 
+#![cfg(windows)]
+
 use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::media::{ByteSource, Codec, Container, Demuxed, Demuxer, MediaWriter, StreamKind, TICKS_PER_SECOND};
 use sillar_sys::sandbox::{self, MediaProfile, SandboxConfig};

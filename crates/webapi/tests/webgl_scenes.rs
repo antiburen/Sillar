@@ -3,6 +3,8 @@
 //! el DOM); con `WEBGL_SCENES_REF` (ese DOM guardado) se comparan con los de aqui. Sin variables
 //! solo se comprueba que todas las escenas se dibujan sin errores de GL.
 #![forbid(unsafe_code)]
+// El ejecutor es de Direct3D: solo existe en Windows.
+#![cfg(windows)]
 
 mod common;
 use common::*;

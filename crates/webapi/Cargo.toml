@@ -57,8 +57,11 @@ sillar-idb.workspace = true
 sillar-cache.workspace = true
 sillar-cache-wire.workspace = true
 sillar-webgl.workspace = true
-sillar-webgl-gpu.workspace = true
 sillar-strings.workspace = true
+
+# El ejecutor de WebGL es de Direct3D: solo existe en Windows.
+[target.'cfg(windows)'.dev-dependencies]
+sillar-webgl-gpu.workspace = true
 sillar-sys-gpu.workspace = true
 
 [lints]

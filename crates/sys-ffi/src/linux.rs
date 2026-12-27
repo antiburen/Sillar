@@ -1,0 +1,147 @@
+//! Llamadas a la libc de Linux que ya enlaza `std`, con los tipos y constantes que usan. Solo
+//! x86-64 y AArch64, que comparten los numeros y la disposicion de lo de aqui.
+
+use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
+use std::io;
+use std::time::Duration;
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("sin comprobar en esta arquitectura: las constantes y estructuras pueden ser otras");
+
+pub const PROT_NONE: c_int = 0;
+pub const PROT_READ: c_int = 1;
+pub const PROT_WRITE: c_int = 2;
+pub const MAP_PRIVATE: c_int = 0x02;
+pub const MAP_ANONYMOUS: c_int = 0x20;
+pub const MAP_FAILED: *mut c_void = usize::MAX as *mut c_void;
+
+pub const CLOCK_MONOTONIC: c_int = 1;
+pub const CLOCK_PROCESS_CPUTIME_ID: c_int = 2;
+pub const CLOCK_THREAD_CPUTIME_ID: c_int = 3;
+
+pub const SYS_PIDFD_SEND_SIGNAL: c_long = 424;
+pub const SYS_PIDFD_OPEN: c_long = 434;
+pub const SIGKILL: c_int = 9;
+pub const ESRCH: i32 = 3;
+pub const EINTR: i32 = 4;
+pub const POLLIN: i16 = 1;
+pub const PRIO_PROCESS: c_int = 0;
+pub const SCHED_IDLE: c_int = 5;
+pub const SCHED_RESET_ON_FORK: c_int = 0x4000_0000;
+pub const SC_CLK_TCK: c_int = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct timespec {
+    pub tv_sec: i64,
+    pub tv_nsec: i64,
+}
+
+#[repr(C)]
+pub struct pollfd {
+    pub fd: c_int,
+    pub events: i16,
+    pub revents: i16,
+}
+
+#[repr(C)]
+pub struct tm {
+    pub tm_sec: c_int,
+    pub tm_min: c_int,
+    pub tm_hour: c_int,
+    pub tm_mday: c_int,
+    pub tm_mon: c_int,
+    pub tm_year: c_int,
+    pub tm_wday: c_int,
+    pub tm_yday: c_int,
+    pub tm_isdst: c_int,
+    pub tm_gmtoff: c_long,
+    pub tm_zone: *const c_char,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct statvfs {
+    pub f_bsize: u64,
+    pub f_frsize: u64,
+    pub f_blocks: u64,
+    pub f_bfree: u64,
+    pub f_bavail: u64,
+    pub f_files: u64,
+    pub f_ffree: u64,
+    pub f_favail: u64,
+    pub f_fsid: u64,
+    pub f_flag: u64,
+    pub f_namemax: u64,
+    pub reserved: [i32; 6],
+}
+
+/// `struct statfs` de la que solo se lee el tipo (su primer campo); ocupa 120 bytes.
+#[repr(C)]
+#[derive(Default)]
+pub struct statfs {
+    pub f_type: i64,
+    pub rest: [u64; 15],
+}
+
+unsafe extern "C" {
+    pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+    pub fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
+    pub fn munmap(addr: *mut c_void, len: usize) -> c_int;
+    pub fn syscall(number: c_long, ...) -> c_long;
+    pub fn getrandom(buf: *mut c_void, len: usize, flags: c_uint) -> isize;
+    pub fn clock_gettime(clock: c_int, out: *mut timespec) -> c_int;
+    /// Devuelve el numero de error, no -1.
+    pub fn clock_getcpuclockid(pid: c_int, clock: *mut c_int) -> c_int;
+    pub safe fn gettid() -> c_int;
+    pub safe fn sysconf(name: c_int) -> c_long;
+    pub safe fn getpriority(which: c_int, who: c_uint) -> c_int;
+    pub safe fn setpriority(which: c_int, who: c_uint, nice: c_int) -> c_int;
+    pub safe fn sched_getscheduler(pid: c_int) -> c_int;
+    pub safe fn __errno_location() -> *mut c_int;
+    pub fn poll(fds: *mut pollfd, count: u64, timeout_ms: c_int) -> c_int;
+    pub fn localtime_r(time: *const i64, out: *mut tm) -> *mut tm;
+    /// Vuelve a mirar la zona puesta (`TZ` y `/etc/localtime`); tiene su propio cerrojo.
+    pub safe fn tzset();
+    #[link_name = "statvfs"]
+    pub fn get_statvfs(path: *const c_char, out: *mut statvfs) -> c_int;
+    #[link_name = "fstatfs"]
+    pub fn get_fstatfs(fd: c_int, out: *mut statfs) -> c_int;
+}
+
+/// El error de `errno` si `r` es -1.
+pub fn check(r: c_int) -> io::Result<c_int> {
+    if r == -1 { Err(io::Error::last_os_error()) } else { Ok(r) }
+}
+
+/// Bytes aleatorios del generador del sistema (`getrandom`).
+pub fn random_bytes(mut buf: &mut [u8]) -> io::Result<()> {
+    while !buf.is_empty() {
+        // SAFETY: `buf` es escribible durante su longitud.
+        let n = unsafe { getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) };
+        match usize::try_from(n) {
+            Ok(n) => buf = &mut buf[n..],
+            Err(_) => {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() != Some(EINTR) {
+                    return Err(e);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn random_u64() -> io::Result<u64> {
+    let mut b = [0u8; 8];
+    random_bytes(&mut b)?;
+    Ok(u64::from_le_bytes(b))
+}
+
+/// Lo que marca el reloj `clock`.
+pub fn clock(clock: c_int) -> io::Result<Duration> {
+    let mut t = timespec::default();
+    // SAFETY: `t` es escribible.
+    check(unsafe { clock_gettime(clock, &mut t) })?;
+    Ok(Duration::new(t.tv_sec.max(0) as u64, t.tv_nsec.clamp(0, 999_999_999) as u32))
+}

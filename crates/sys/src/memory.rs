@@ -15,8 +15,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 mod windows;
 #[cfg(windows)]
 use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 
-/// Tramo en que se compromete (una pagina de WebAssembly; en Windows, la granularidad de reserva).
+/// Tramo en que se compromete (una pagina de WebAssembly; en Windows, ademas, la granularidad de reserva).
 const CHUNK: usize = 1 << 16;
 /// Lo mas que reserva una region para crecer (una que ya nazca mayor reserva lo suyo).
 pub const MAX_REGION: usize = if usize::BITS >= 64 { (1u64 << 32) as usize } else { 1 << 30 };
@@ -117,6 +121,6 @@ impl Drop for Region {
     fn drop(&mut self) {
         // Primero la cuenta: quien lea `RESERVED` puede ver menos y pasarse un instante del tope.
         RESERVED.fetch_sub(self.reserved, Ordering::Relaxed);
-        os::release(self.ptr);
+        os::release(self.ptr, self.reserved);
     }
 }

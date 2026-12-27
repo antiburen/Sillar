@@ -24,6 +24,7 @@ fn gl2_window_isolated(cross_origin_isolated: bool) -> (sillar_webapi::Window, s
     (w, s)
 }
 
+#[cfg(windows)]
 const PROGRAM: &str = r#"
 // `readPixels` lleva la perturbacion contra huellas (clave aleatoria por sesion): +-1 por canal.
 function nearpx(got, want, m) {
@@ -49,6 +50,7 @@ function px(x, y) { const b = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RG
 "#;
 
 #[test]
+#[cfg(windows)]
 fn context_and_parameters() {
     let (mut w, _) = gl2_window();
     check(
@@ -73,6 +75,7 @@ fn context_and_parameters() {
 }
 
 #[test]
+#[cfg(windows)]
 fn draws_with_uniform_blocks_and_reads_back() {
     let (mut w, _) = gl2_window();
     let script = format!(
@@ -104,6 +107,7 @@ fn draws_with_uniform_blocks_and_reads_back() {
 }
 
 #[test]
+#[cfg(windows)]
 fn textures_storage_3d_and_integer_targets() {
     let (mut w, _) = gl2_window();
     let script = format!(
@@ -144,6 +148,7 @@ fn textures_storage_3d_and_integer_targets() {
 }
 
 #[test]
+#[cfg(windows)]
 fn buffers_copy_and_read_back() {
     let (mut w, _) = gl2_window();
     check(
@@ -171,6 +176,7 @@ fn buffers_copy_and_read_back() {
 }
 
 #[test]
+#[cfg(windows)]
 fn queries_syncs_samplers_and_vertex_arrays() {
     let (mut w, _) = gl2_window();
     check(
@@ -218,6 +224,7 @@ fn queries_syncs_samplers_and_vertex_arrays() {
 
 /// Sin activar, WebGL 2 no existe: las paginas siguen con WebGL 1.
 #[test]
+#[cfg(windows)]
 fn hidden_unless_enabled() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared(
@@ -234,6 +241,7 @@ fn hidden_unless_enabled() {
 /// Regresion: buffers de pixeles en lectura y subida, lo de fuera del destino sin tocar,
 /// combinaciones de `PACK_*` imposibles y muestreadores de un tipo distinto de la textura.
 #[test]
+#[cfg(windows)]
 fn pixel_buffers_bounds_and_sampler_types() {
     let (mut w, _) = gl2_window();
     let script = format!(
@@ -280,6 +288,7 @@ fn pixel_buffers_bounds_and_sampler_types() {
 /// Todo WebGL admite memoria compartida (`[AllowShared]`): se suben y se leen los bytes de un
 /// `SharedArrayBuffer`, sin tratarlo como vacio.
 #[test]
+#[cfg(windows)]
 fn shared_memory_views_are_uploaded_and_read_back() {
     let (mut w, _) = gl2_window_isolated(true);
     let script = format!(

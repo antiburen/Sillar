@@ -3,6 +3,8 @@
 //! El mismo binario de prueba hace de hijo: `sandbox_child_entry` no hace nada salvo que el
 //! proceso haya sido lanzado por `sandbox::launch`.
 
+#![cfg(windows)]
+
 use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::process::{Process, ProcessAccess};
 use sillar_sys::sandbox::{self, SandboxConfig};

@@ -2,6 +2,8 @@
 //! y silenciada ANTES de arrancar, y se comprueba con las cifras del propio dispositivo
 //! (reloj y tramas consumidas), no escuchando. No toca el volumen ni el dispositivo del sistema.
 
+#![cfg(windows)]
+
 use sillar_sys::media::audio::AudioOutput;
 use std::time::{Duration, Instant};
 

@@ -118,7 +118,7 @@ impl App {
     }
 }
 
-fn main() {
+pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let capture = args.iter().position(|a| a == "--capture").and_then(|i| args.get(i + 1)).cloned();
 

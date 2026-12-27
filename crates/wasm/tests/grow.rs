@@ -21,7 +21,6 @@ fn grown_in_place(max: Option<u64>, to: u64) {
 }
 
 #[test]
-#[cfg(windows)]
 fn a_memory_grows_without_moving() {
     grown_in_place(Some(1000), 1000);
     grown_in_place(Some(65536), 3000);

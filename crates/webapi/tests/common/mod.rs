@@ -206,8 +206,10 @@ pub fn fake_digest(data: &[u8]) -> Vec<u8> {
 }
 
 /// WebGL sobre WARP en el propio proceso de pruebas.
+#[cfg(windows)]
 pub struct WarpGl(Option<sillar_webgl_gpu::Executor>);
 
+#[cfg(windows)]
 impl WebGlBackend for WarpGl {
     fn submit(&mut self, cmds: &[u8]) -> bool {
         self.0.as_mut().is_some_and(|e| e.submit(cmds).is_ok())
@@ -226,6 +228,7 @@ impl WebGlBackend for WarpGl {
     }
 }
 
+#[cfg(windows)]
 fn gl_format(s: sillar_webgl::gl::formats::Storage) -> GlPixelFormat {
     match s {
         sillar_webgl::gl::formats::Storage::Rgba32F => GlPixelFormat::Rgba32F,
@@ -274,9 +277,15 @@ impl Host for TestHost {
             return None;
         }
         // Por mensajes, como con el proceso de GPU, con su servidor en el propio proceso.
-        let mut server = sillar_webgl_gpu::Server::new(sillar_sys_gpu::gl::Driver::Warp);
-        let s = self.0.clone();
-        Some(Box::new(RemoteGl::new(Box::new(move |m| (!s.gl_dead.get()).then(|| server.handle(m))))))
+        #[cfg(windows)]
+        {
+            let mut server = sillar_webgl_gpu::Server::new(sillar_sys_gpu::gl::Driver::Warp);
+            let s = self.0.clone();
+            Some(Box::new(RemoteGl::new(Box::new(move |m| (!s.gl_dead.get()).then(|| server.handle(m))))))
+        }
+        // Sin ejecutor no hay contexto, como sin GPU.
+        #[cfg(not(windows))]
+        None
     }
     fn media_budget(&mut self) -> (Arc<Mutex<Option<SendBudget>>>, f64) {
         (self.0.media_budget.clone(), self.0.now.get())

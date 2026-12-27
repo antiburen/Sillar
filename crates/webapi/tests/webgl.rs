@@ -4,6 +4,7 @@
 mod common;
 use common::*;
 
+#[cfg(windows)]
 fn gl_window() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     let shared = std::rc::Rc::new(Shared { seed: std::cell::Cell::new(0x9e3779b97f4a7c15), webgl: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, s) = window_with_shared(
@@ -15,6 +16,7 @@ fn gl_window() -> (sillar_webapi::Window, std::rc::Rc<Shared>) {
     (w, s)
 }
 
+#[cfg(windows)]
 const PROGRAM: &str = r#"
 // `readPixels` lleva la perturbacion contra huellas (clave aleatoria por sesion): +-1 por canal.
 function nearpx(got, want, m) {
@@ -46,6 +48,7 @@ fn no_backend_no_context() {
 /// Crear la ventana no llega al proceso de GPU (seria esperarlo antes de la primera pintada): solo
 /// lo hace el primer `getContext` de WebGL, una vez por lienzo.
 #[test]
+#[cfg(windows)]
 fn creating_a_window_does_not_ask_the_gpu() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), webgl2: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, s) = window_with_shared(
@@ -63,6 +66,7 @@ fn creating_a_window_does_not_ask_the_gpu() {
 }
 
 #[test]
+#[cfg(windows)]
 fn context_basics_and_generic_parameters() {
     let (mut w, _) = gl_window();
     check(
@@ -95,6 +99,7 @@ fn context_basics_and_generic_parameters() {
 }
 
 #[test]
+#[cfg(windows)]
 fn draws_and_reads_pixels() {
     let (mut w, _) = gl_window();
     let src = format!(
@@ -128,6 +133,7 @@ fn draws_and_reads_pixels() {
 }
 
 #[test]
+#[cfg(windows)]
 fn textures_from_arrays_and_image_data() {
     let (mut w, _) = gl_window();
     let src = format!(
@@ -166,6 +172,7 @@ fn textures_from_arrays_and_image_data() {
 }
 
 #[test]
+#[cfg(windows)]
 fn lose_and_restore_context() {
     let (mut w, _) = gl_window();
     check(
@@ -201,6 +208,7 @@ fn lose_and_restore_context() {
 /// devolvia sin anunciarla), el final de la tarea dispara `webglcontextlost` igualmente, y la
 /// pagina que lo cancela recupera el contexto.
 #[test]
+#[cfg(windows)]
 fn loss_found_mid_task_is_announced() {
     let (mut w, s) = gl_window();
     check(
@@ -217,6 +225,7 @@ fn loss_found_mid_task_is_announced() {
 }
 
 #[test]
+#[cfg(windows)]
 fn hostile_arguments_do_not_panic() {
     let (mut w, _) = gl_window();
     check(
@@ -238,6 +247,7 @@ fn hostile_arguments_do_not_panic() {
     );
 }
 
+#[cfg(windows)]
 const TEXTURED: &str = r#"
 function texturedQuad() {
   prog('attribute vec2 p; varying vec2 t; void main(){ t = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }',
@@ -254,6 +264,7 @@ function texturedQuad() {
 
 /// Regresion: `UNPACK_PREMULTIPLY_ALPHA_WEBGL` tambien premultiplica los tipos empaquetados.
 #[test]
+#[cfg(windows)]
 fn premultiplies_packed_uploads() {
     let (mut w, _) = gl_window();
     let script = format!(
@@ -277,6 +288,7 @@ fn premultiplies_packed_uploads() {
 /// Regresion: un lienzo WebGL como fuente de `texImage2D` da su dibujo, tambien en una tarea
 /// posterior a presentarlo (cuando su buffer de dibujo ya se borro).
 #[test]
+#[cfg(windows)]
 fn webgl_canvas_is_an_image_source() {
     let (mut w, _) = gl_window();
     js(
@@ -301,6 +313,7 @@ fn webgl_canvas_is_an_image_source() {
 }
 
 #[test]
+#[cfg(windows)]
 fn los_numeros_de_webgl_no_usan_nada_de_la_pagina() {
     let (mut w, _) = gl_window();
     js(&mut w, &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests/common/traps.js")).unwrap());
@@ -317,6 +330,7 @@ fn los_numeros_de_webgl_no_usan_nada_de_la_pagina() {
 
 /// Los errores de tipo nombran la interfaz del contexto y el parametro, como Chrome.
 #[test]
+#[cfg(windows)]
 fn type_errors_name_the_context_and_the_parameter() {
     let shared = std::rc::Rc::new(Shared { webgl: std::cell::Cell::new(true), webgl2: std::cell::Cell::new(true), ..Default::default() });
     let (mut w, _) = window_with_shared("<!DOCTYPE html>", sillar_webapi::WindowOptions { url: "https://example.test/".into(), ..Default::default() }, shared);

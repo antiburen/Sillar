@@ -19,7 +19,7 @@ pub(super) fn commit(at: NonNull<u8>, n: usize) -> bool {
 }
 
 /// Devuelve entera la region que empieza en `base`.
-pub(super) fn release(base: NonNull<u8>) {
+pub(super) fn release(base: NonNull<u8>, _n: usize) {
     // SAFETY: `base` es lo que devolvio `reserve`, y su dueno se esta soltando. Con
     // `MEM_RELEASE` el tamano va a cero.
     let freed = unsafe { k32::VirtualFree(base.as_ptr().cast(), 0, k32::MEM_RELEASE) };

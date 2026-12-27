@@ -273,7 +273,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | Crate | Depends on | Role |
 |---|---|---|
 | sys | - | operating system calls (one of the `unsafe` crates): Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
-| sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to Windows: Win32 types and `kernel32`, COM, system libraries |
+| sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to the operating system: on Windows, Win32 types and `kernel32`, COM and system libraries; on Linux, the C library |
 | sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |
 | sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture |
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |

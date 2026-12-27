@@ -7,6 +7,8 @@
 //! cargar una DLL de otro fabricante: si el modo faltara, la prueba falla sin intentarlo, para no
 //! abrir el dialogo.
 
+#![cfg(windows)]
+
 use sillar_sys::ipc::Limits;
 use sillar_sys::sandbox::{self, SandboxConfig};
 use std::sync::Mutex;

@@ -26,7 +26,7 @@ impl ByteSource for Bytes {
     }
 }
 
-fn main() -> io::Result<()> {
+pub fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let file = args.first().ok_or_else(|| io::Error::other("falta el archivo"))?;
     let video = match args.get(1).map(String::as_str) {

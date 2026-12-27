@@ -1,6 +1,8 @@
 //! Bucle de eventos en hilos sucesivos, en un proceso propio: ninguna otra prueba tiene ventanas
 //! abiertas mientras tanto.
 
+#![cfg(windows)]
+
 /// Windows borra las clases de ventana del proceso cuando termina su ultimo hilo con ventanas.
 /// Un bucle de eventos en un hilo nuevo despues de eso (la aplicacion ejecutada dos veces, como en
 /// las pruebas de una en una) fallaba con «No se ha encontrado la clase de ventana».

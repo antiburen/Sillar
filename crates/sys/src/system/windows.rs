@@ -256,12 +256,25 @@ pub(super) fn open_external(url: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{LowMemoryMonitor, memory_status, preferred_languages};
+    use super::{Duration, parse_multi_sz};
 
     #[test]
-    fn language_list() {
+    fn languages() {
         let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
         assert_eq!(parse_multi_sz(&w("es-ES\0en-US\0es-ES\0\0")), ["es-ES", "en-US"]);
         assert!(parse_multi_sz(&w("\0\0")).is_empty());
+        let langs = preferred_languages().unwrap();
+        assert!(!langs.is_empty());
+        assert!(langs.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')), "{langs:?}");
+    }
+
+    #[test]
+    fn memory() {
+        let s = memory_status().unwrap();
+        assert!(s.total_physical > 0 && s.available_physical <= s.total_physical);
+        let m = LowMemoryMonitor::new().unwrap();
+        let _ = m.is_low().unwrap();
+        let _ = m.wait(Some(Duration::from_millis(1))).unwrap();
     }
 }

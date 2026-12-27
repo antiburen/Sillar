@@ -394,6 +394,7 @@ mod tests {
     }
 
     /// Espera a que `ready` se cumpla; el plazo solo corta un cuelgue.
+    #[cfg(windows)]
     fn until(ready: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(60);
         while !ready() {
@@ -403,7 +404,9 @@ mod tests {
     }
 
     /// Los sitios y el vigilante son del proceso: todo lo que los usa va en esta prueba.
+    /// En Linux subir la prioridad pide privilegios: sin ellos no hay ningun hilo que vigilar.
     #[test]
+    #[cfg(windows)]
     fn the_watchdog_cuts_a_call_that_does_not_end_and_few_threads_are_raised() {
         assert_eq!([cap(2), cap(4), cap(5), cap(64)], [1, 1, 2, 2]);
         let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
@@ -445,6 +448,7 @@ mod tests {
         assert!(p.raised.is_none());
     }
 
+    #[cfg(windows)]
     fn boost_of(p: &Priority) -> Arc<ThreadBoost> {
         p.raised.as_ref().unwrap().boost.clone()
     }

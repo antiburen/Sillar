@@ -8,6 +8,10 @@ use std::time::Duration;
 mod windows;
 #[cfg(windows)]
 use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 
 /// Un proceso prestado, por el que preguntar (en Windows, su HANDLE).
 pub use os::BorrowedProcess;

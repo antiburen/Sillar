@@ -1,8 +1,9 @@
-//! El nombre IANA de las zonas de Windows.
+//! El nombre IANA de las zonas del sistema y su historia.
 
 use sillar_sys::time::ZoneDatabase;
 
 #[test]
+#[cfg(windows)]
 fn windows_zones_have_their_iana_name() {
     let db = ZoneDatabase::open().unwrap();
     for (windows, region, iana) in [
@@ -60,7 +61,7 @@ fn zones_come_with_their_history() {
     assert_eq!(at(&madrid, 1_711_846_799_999), 3_600);
     assert_eq!(at(&madrid, 1_711_846_800_000), 7_200);
     assert_eq!(at(&madrid, 1_729_990_800_000), 3_600);
-    assert_eq!(zone_changes("Asia/Calcutta", 0, TO, 1024).unwrap(), [(0, 19_800)]);
+    assert_eq!(zone_changes("Asia/Kolkata", 0, TO, 1024).unwrap(), [(0, 19_800)]);
     assert_eq!(zone_changes("Europe/Madrid", FROM, TO, 3).unwrap().len(), 3);
     for unknown in ["", "Europe/Nowhere", "GMT+05:00", "europe/madrid", "Europe/Madrid\0"] {
         assert_eq!(zone_changes(unknown, FROM, TO, 1024), None, "{unknown:?}");
@@ -69,6 +70,7 @@ fn zones_come_with_their_history() {
 
 /// La biblioteca se suelta y se vuelve a cargar.
 #[test]
+#[cfg(windows)]
 fn the_database_can_be_opened_again() {
     for _ in 0..3 {
         let db = ZoneDatabase::open().unwrap();

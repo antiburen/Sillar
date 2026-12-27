@@ -10,6 +10,10 @@ use std::io;
 mod windows;
 #[cfg(windows)]
 use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
 
 const MS_PER_DAY: i64 = 86_400_000;
 /// 1601-01-03 y 9999-12-30: un margen de dias para que la hora local tambien quepa.

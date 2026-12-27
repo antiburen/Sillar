@@ -1,6 +1,8 @@
 //! WebGL a traves del motor (con lienzo 2D, `ImageData` e `ImageBitmap` de verdad), con un
 //! ejecutor WARP en el propio proceso.
 #![forbid(unsafe_code)]
+// El ejecutor es de Direct3D: solo existe en Windows.
+#![cfg(windows)]
 
 mod common;
 use common::*;

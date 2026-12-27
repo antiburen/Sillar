@@ -137,6 +137,7 @@ fn drawing_a_frame() {
 
 /// `texImage2D` de un fotograma de un lienzo y del propio lienzo dan lo mismo con `readPixels`.
 #[test]
+#[cfg(windows)]
 fn webgl_reads_a_frame_like_its_canvas() {
     let mut t = Test::scripted();
     t.services.borrow_mut().webgl = true;

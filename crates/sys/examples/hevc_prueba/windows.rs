@@ -19,7 +19,7 @@ impl ByteSource for Mem {
     }
 }
 
-fn main() -> std::io::Result<()> {
+pub fn main() -> std::io::Result<()> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "hevc.mp4".into());
     let (w, h) = (640u32, 360u32);
     let mut wr = MediaWriter::create_with_hardware(std::path::Path::new(&path))?;

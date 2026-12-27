@@ -331,9 +331,11 @@ fn remove_one(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
 
     /// Abre `path` compartiendo solo `share` (1 leer, 2 escribir, 4 borrar).
+    #[cfg(windows)]
     fn hold(path: &Path, share: u32) -> File {
         std::fs::OpenOptions::new().read(true).share_mode(share).open(path).unwrap()
     }
@@ -359,6 +361,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn lo_nuevo_gana_aunque_el_bueno_este_tomado() {
         let d = folder("aparte");
         let f = d.join("datos");
@@ -382,6 +385,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn lo_de_al_lado_danado_o_viejo_no_se_lee() {
         let d = folder("danado");
         let f = d.join("datos");
@@ -405,6 +409,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn se_distingue_lo_que_falta_lo_tomado_y_lo_danado() {
         let d = folder("estados");
         let f = d.join("datos");
@@ -482,6 +487,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn lo_borrado_no_vuelve_y_sin_poder_leer_no_se_pisa() {
         let d = folder("borrado");
         let f = d.join("datos");
