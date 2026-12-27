@@ -28,5 +28,10 @@ No soportado o pendiente:
   `serif` y la fuente por defecto son la misma, mientras que en Chrome son SimSun y Microsoft YaHei. El urdu usa
   aún las de los demás idiomas.
 - Colecciones dentro de WOFF2. La reconstrucción de `glyf` en WOFF2 y CFF2 con `blend` no están probados con archivos reales.
+- En Linux las fuentes del sistema se buscan en `/usr/share/fonts`, `/usr/local/share/fonts`, `$XDG_DATA_HOME/fonts`
+  (`~/.local/share/fonts`) y `~/.fonts`, con sus subcarpetas (hasta 8 niveles), sin fontconfig: no se lee su
+  configuracion (alias, preferencias, carpetas anadidas). Donde falta una de Windows vale la libre que mide igual
+  (Liberation o Arimo/Tinos/Cousine, Carlito, Caladea) y las genericas caen en DejaVu, Noto o FreeFont. El emoji en
+  color de las distribuciones (`CBDT`) no se dibuja.
 - Las fuentes del sistema se usan mapeadas desde su archivo (solo ocupa memoria lo que se consulta y lo comparten
   todos los procesos); las fuentes web siguen enteras en memoria, dentro de un presupuesto.

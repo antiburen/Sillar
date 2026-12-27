@@ -4,6 +4,7 @@
 //! El acceso a los bytes pasa por [`FontSource`], que el integrador puede servir por IPC
 //! (el renderer no tiene disco). [`DirSource`] lee de un directorio local.
 
+use crate::carpetas;
 use crate::font::reader::*;
 use crate::font::{self, Font, FontBytes, Tag, name};
 use crate::glyph::Synthesis;
@@ -61,8 +62,7 @@ impl DirSource {
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten() {
                 let p = e.path();
-                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                if matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "otc") {
+                if is_font_file(&p) {
                     files.push(p);
                 }
                 if files.len() >= MAX_FILES {
@@ -73,8 +73,13 @@ impl DirSource {
         files.sort();
         DirSource { files }
     }
-    /// Directorio de fuentes del sistema (Windows: %WINDIR%\Fonts).
+    /// Las fuentes del sistema: en Windows, `%WINDIR%\Fonts`; en los demas, las carpetas de costumbre con sus
+    /// subcarpetas.
     pub fn system() -> DirSource {
+        if !cfg!(windows) {
+            let dirs = carpetas::system_dirs(|name| std::env::var_os(name));
+            return DirSource { files: carpetas::walk(&dirs, MAX_FILES, is_font_file) };
+        }
         let win = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
         DirSource::new(&win.join("Fonts"))
     }
@@ -105,6 +110,12 @@ impl FontSource for DirSource {
     fn file_name(&self, file: u32) -> String {
         self.files.get(file as usize).and_then(|p| p.file_name()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
+}
+
+/// Por su extension.
+fn is_font_file(p: &Path) -> bool {
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "otc")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -277,6 +288,19 @@ impl FamilyName {
         }
     }
 
+    /// Lo que se prueba detras de las de Windows donde no estan: las libres que suelen traer las distribuciones de
+    /// Linux. No es una medida de Chrome ni cambia con el idioma (los ideogramas salen del fallback por caracter).
+    fn other_families(&self) -> &'static [&'static str] {
+        match self {
+            FamilyName::Standard | FamilyName::Serif => &["DejaVu Serif", "Noto Serif", "FreeSerif"],
+            FamilyName::SansSerif => &["DejaVu Sans", "Noto Sans", "FreeSans"],
+            FamilyName::SystemUi => &["Ubuntu", "Cantarell", "DejaVu Sans", "Noto Sans", "Liberation Sans"],
+            FamilyName::Monospace => &["DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "FreeMono"],
+            FamilyName::Math => &["DejaVu Math TeX Gyre", "Noto Sans Math"],
+            _ => &[],
+        }
+    }
+
     /// Familias reales equivalentes en Chrome para Windows.
     pub fn windows_families(&self) -> &'static [&'static str] {
         match self {
@@ -292,6 +316,18 @@ impl FamilyName {
             FamilyName::Math => &["Cambria Math", "Cambria"],
         }
     }
+}
+
+/// Las libres que miden lo mismo que una de Windows: donde falta esa, Chrome (por fontconfig) da una de estas.
+fn metric_twins(family: &str) -> &'static [&'static str] {
+    const TWINS: [(&str, &[&str]); 5] = [
+        ("Arial", &["Liberation Sans", "Arimo"]),
+        ("Times New Roman", &["Liberation Serif", "Tinos"]),
+        ("Courier New", &["Liberation Mono", "Cousine"]),
+        ("Calibri", &["Carlito"]),
+        ("Cambria", &["Caladea"]),
+    ];
+    TWINS.iter().find(|(name, _)| name.eq_ignore_ascii_case(family.trim())).map_or(&[], |(_, twins)| *twins)
 }
 
 /// Nombres de CSS que en Windows se sirven con otra familia. Es comportamiento medido (el de
@@ -477,6 +513,8 @@ pub struct FontDb {
     /// rehaga con otro orden. Las demas usan su id de cara.
     keys: HashMap<u32, u64>,
     composites: Mutex<HashMap<u32, Arc<Composite>>>,
+    /// El sistema no es Windows: tras sus familias se prueban las de [`metric_twins`] y las genericas libres.
+    substitutes: bool,
 }
 
 /// Las caras que juntas hacen de una fuente (css-fonts-4 4.5), la ultima definida primero, y con
@@ -567,6 +605,7 @@ impl FontDb {
             fallback: Mutex::new(HashMap::new()),
             composites: Mutex::new(HashMap::new()),
             keys: HashMap::new(),
+            substitutes: !cfg!(windows),
         };
         for f in faces {
             db.push_face(f);
@@ -691,6 +730,10 @@ impl FontDb {
         {
             cands = self.family_faces(other);
         }
+        if cands.is_empty() && self.substitutes {
+            let twins = metric_twins(windows_alias(family).unwrap_or(family));
+            cands = twins.iter().map(|name| self.family_faces(name)).find(|c| !c.is_empty()).unwrap_or_default();
+        }
         select(&self.faces, cands, q)
     }
 
@@ -709,7 +752,8 @@ impl FontDb {
                     }
                 }
                 g => {
-                    for n in g.windows_families_for(lang) {
+                    let others: &[&str] = if self.substitutes { g.other_families() } else { &[] };
+                    for n in g.windows_families_for(lang).iter().chain(others) {
                         if let Some(id) = self.match_family(n, q) {
                             return Some(id);
                         }
@@ -1312,4 +1356,61 @@ pub fn decode_index(d: &[u8]) -> Option<Vec<FaceInfo>> {
         return None;
     }
     Some(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn face(family: &str) -> FaceInfo {
+        FaceInfo {
+            file: 0,
+            index: 0,
+            family: family.into(),
+            families: vec![family.into()],
+            full_name: String::new(),
+            postscript_name: String::new(),
+            weight: (400.0, 400.0),
+            stretch: (100.0, 100.0),
+            style: FontStyle::Normal,
+            monospace: false,
+            color: false,
+            variable: false,
+            unicode_ranges: [0; 4],
+            system: Some(SystemFace::default()),
+            tweaks: None,
+        }
+    }
+
+    fn db(families: &[&str], substitutes: bool) -> FontDb {
+        let source = Arc::new(MemSource(FontBytes::from(Vec::new())));
+        let mut db = FontDb::new(families.iter().map(|f| face(f)).collect(), source, 0);
+        db.substitutes = substitutes;
+        db
+    }
+
+    #[test]
+    fn a_free_twin_and_a_free_generic_stand_in_only_outside_windows() {
+        let q = FontQuery::default();
+        let free = ["DejaVu Sans", "DejaVu Sans Mono", "DejaVu Serif", "Liberation Sans", "Liberation Serif"];
+        let elsewhere = db(&free, true);
+        let pick = |names: &str| {
+            let list: Vec<FamilyName> = names.split(',').map(FamilyName::parse).collect();
+            elsewhere.match_families(&list, &q).and_then(|id| elsewhere.face(id)).map(|f| f.family.as_str())
+        };
+        // El gemelo de metricas, tambien tras el alias, y antes que la siguiente de la lista.
+        assert_eq!(pick("Arial"), Some("Liberation Sans"));
+        assert_eq!(pick("Helvetica,serif"), Some("Liberation Sans"));
+        assert_eq!(pick("serif"), Some("Liberation Serif"));
+        assert_eq!(pick("sans-serif"), Some("Liberation Sans"));
+        assert_eq!(pick("monospace"), Some("DejaVu Sans Mono"));
+        assert_eq!(pick("system-ui"), Some("DejaVu Sans"));
+        assert_eq!(pick("Verdana"), None);
+        // La que esta instalada gana.
+        let both = db(&["Liberation Sans", "Arial"], true);
+        assert_eq!(both.match_family("Arial", &q), Some(1));
+        let windows = db(&free, false);
+        assert_eq!(windows.match_family("Arial", &q), None);
+        assert_eq!(windows.match_families(&[FamilyName::Monospace], &q), None);
+    }
 }

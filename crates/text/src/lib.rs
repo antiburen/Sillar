@@ -19,6 +19,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod caps;
+mod carpetas;
 pub mod db;
 pub mod font;
 pub mod glyph;
