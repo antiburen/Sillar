@@ -51,3 +51,5 @@ through WebCrypto, and the `tls-*` families through `prim`) and the `WebCryptoAP
 `src/ops.rs` (common steps), `src/alg.rs` (registry), `src/aes.rs`, `src/hmac.rs`, `src/ec.rs`, `src/rsa.rs`, `src/okp.rs`,
 `src/ed25519.rs` (Ed25519 and X25519), `src/ecpoint.rs` (compressed points), `src/der.rs`, `src/pkix.rs`, `src/jwk.rs`, `src/store.rs`,
 `src/prim/` (`sha2.rs`, `hkdf.rs`, `chacha.rs`, `gcm.rs`, `sig.rs`), `src/x509/` (`mod.rs`, `policy.rs`).
+Own public-key verification, compiled only in tests until it replaces CNG: `src/num.rs` (bignums), `src/curvas.rs`
+(NIST curves, ECDSA), `src/rsa_nucleo.rs` (RSA), compared with CNG in `src/propio_tests.rs`.

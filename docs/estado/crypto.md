@@ -71,6 +71,21 @@ Pendiente o no soportado en esta base: comodines sobre un sufijo publico (Chrome
 solo se exigen dos etiquetas detras del comodin), Certificate Transparency y CRLSets (la revocacion la sigue comprobando el
 sistema), Ed25519 y P-521 en certificados, y PSS con parametros distintos de los de TLS.
 
+## Verificacion propia de ECDSA y RSA (sin encender)
+Primera aritmetica de clave publica propia, en Rust seguro: `num` (enteros grandes, Montgomery), `curvas` (P-256, P-384 y
+P-521 con formulas completas; validar puntos y verificar ECDSA) y `rsa_nucleo` (RSAVP1, PKCS #1 v1.5 y PSS). **El producto
+sigue verificando con CNG**: los tres modulos solo se compilan en las pruebas (`#[cfg(test)]` en `lib.rs`). Encenderlos
+es quitar esa linea y llamar desde `ec.rs`, `rsa.rs` y `prim/sig.rs`.
+
+Pruebas (`cargo test -p sillar-crypto --lib`): contraste con CNG con semilla (`SILLAR_SEMILLA`), leyes de grupo, los
+vectores de RFC 6979 (A.2.5 a A.2.7) y Wycheproof (`SILLAR_WYCHEPROOF_DIR`): ecdsa, rsa-pss, rsa-pkcs1 y sus `tls-*`,
+caso a caso contra CNG y con las mismas cifras. Una sola diferencia, buscada: CNG acepta una firma PKCS #1 v1.5 cuyo
+`DigestInfo` no lleva el `NULL` (marca `MissingNull`, `acceptable`); lo propio la rechaza, como pide la codificacion de
+RFC 8017.
+
+Falta: SHA-1 propio (PSS y PKCS #1 con SHA-1 usan el de CNG), todo lo que toca claves privadas, y borrar los temporales de
+`num` antes de usarlo con secretos. `ecpoint.rs` (descompresion) aun lleva su propia aritmetica de campo.
+
 ## No soportado
 - `generateKey` de RSA con exponente distinto de 65537 (CNG no genera otros) y modulos que no son multiplo de 64 bits entre
   512 y 8192: `OperationError`. Importar claves con otros exponentes, y de hasta 16384 bits, si funciona.

@@ -13,6 +13,10 @@
 
 mod aes;
 pub mod alg;
+// Aritmetica propia para verificar firmas (`num`, `curvas`, `rsa_nucleo`): el producto aun verifica con CNG, asi que
+// solo se compila en las pruebas. Al encenderla se quita el `cfg(test)`; mientras, ni codigo muerto ni `allow`.
+#[cfg(test)]
+mod curvas;
 pub mod der;
 mod ec;
 mod ecpoint;
@@ -20,11 +24,17 @@ mod ed25519;
 mod hmac;
 pub mod jwk;
 mod key;
+#[cfg(test)]
+mod num;
 mod okp;
 mod ops;
 mod pkix;
 pub mod prim;
+#[cfg(test)]
+mod propio_tests;
 mod rsa;
+#[cfg(test)]
+mod rsa_nucleo;
 mod store;
 pub mod x509;
 

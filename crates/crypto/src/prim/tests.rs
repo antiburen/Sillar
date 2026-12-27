@@ -468,7 +468,7 @@ fn entradas_al_azar_sin_panico() {
 }
 
 /// Cuerpo de la funcion que empieza por `sig` (hasta su llave de cierre).
-fn body<'a>(src: &'a str, sig: &str) -> &'a str {
+pub(crate) fn body<'a>(src: &'a str, sig: &str) -> &'a str {
     let start = src.find(sig).unwrap_or_else(|| panic!("no esta {sig}"));
     let rest = &src[start..];
     let open = rest.find('{').unwrap();
