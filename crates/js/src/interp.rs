@@ -517,17 +517,12 @@ impl Runtime {
             self.stack.truncate(f.base as usize);
             if let Some(co) = f.co
                 && exc != Value::TERMINATE
-                && let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind
-                && g.kind == CoKind::Async
+                && let Some(p) = self.finish_async(co)
             {
                 // Una funcion async rechaza su promesa en vez de propagar.
-                g.state = GenState::Done;
-                let p = g.promise;
-                if let Some(po) = p.as_obj() {
-                    self.reject_promise(po, exc);
-                    self.consume_throw(exc);
-                }
-                let v = if f.flags & F_RESUMED != 0 { Value::UNDEFINED } else { p };
+                self.reject_promise(p, exc);
+                self.consume_throw(exc);
+                let v = if f.flags & F_RESUMED != 0 { Value::UNDEFINED } else { Value::obj(p) };
                 if self.frames.len() == stop {
                     return Ok(Some(v));
                 }
@@ -541,6 +536,44 @@ impl Runtime {
     }
 
     // ---- corrutinas ----
+    // Una funcion async no tiene corrutina hasta su primer `await`: hasta entonces el `co` de su
+    // marco es la promesa que devolvera.
+
+    /// La corrutina del marco `fi`, que aun solo tenia la promesa.
+    fn async_coroutine(&mut self, fi: usize, promise: ObjId) -> ObjId {
+        let f = &self.frames[fi];
+        let data = GenData {
+            kind: CoKind::Async,
+            state: GenState::Running,
+            regs: Vec::new(),
+            pc: 0,
+            func: f.func,
+            this: f.this,
+            new_target: f.new_target,
+            promise: Value::obj(promise),
+            queue: Default::default(),
+            awaiting: false,
+            raw: false,
+        };
+        let data = self.heap.gen_box(data);
+        let co = self.new_obj_proto(Value::NULL, Kind::Gen(data));
+        self.frames[fi].co = Some(co);
+        co
+    }
+
+    /// Si el marco con `co` es de una funcion async que termina: la promesa que ha de cumplir. Su
+    /// corrutina, si llego a tenerla, queda acabada.
+    fn finish_async(&mut self, co: ObjId) -> Option<ObjId> {
+        match &mut self.heap.obj_mut(co).kind {
+            Kind::Promise(_) => Some(co),
+            Kind::Gen(g) if g.kind == CoKind::Async => {
+                g.state = GenState::Done;
+                g.promise.as_obj()
+            }
+            _ => None,
+        }
+    }
+
     /// Guarda el marco superior en su corrutina y lo retira.
     fn suspend(&mut self, pc: u32) -> Option<Frame> {
         let f = self.pop_frame()?;
@@ -1556,24 +1589,20 @@ impl Runtime {
                             v = f.this;
                         }
                         if let Some(co) = f.co
-                            && let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind
-                            && g.kind == CoKind::Async
+                            && let Some(po) = self.finish_async(co)
                         {
-                            g.state = GenState::Done;
-                            let p = g.promise;
-                            if let Some(po) = p.as_obj() {
-                                // La resolucion puede ejecutar JS (lectura de `then`).
-                                self.keep(v);
-                                self.keep(p);
-                                self.stack.truncate(base);
-                                if let Err(e) = self.resolve_promise(po, v) {
-                                    if self.frames.len() == stop {
-                                        return Err(e);
-                                    }
-                                    break 'exec e;
+                            // La resolucion puede ejecutar JS (lectura de `then`).
+                            let p = Value::obj(po);
+                            self.keep(v);
+                            self.keep(p);
+                            self.stack.truncate(base);
+                            if let Err(e) = self.resolve_promise(po, v) {
+                                if self.frames.len() == stop {
+                                    return Err(e);
                                 }
-                                v = if f.flags & F_RESUMED != 0 { Value::UNDEFINED } else { p };
+                                break 'exec e;
                             }
+                            v = if f.flags & F_RESUMED != 0 { Value::UNDEFINED } else { p };
                         }
                         self.finish_frame(&f, v, stop);
                         ret!(v);
@@ -1771,23 +1800,7 @@ impl Runtime {
                     Op::GenStart => {
                         sync!();
                         if code.flags & flags::GEN == 0 {
-                            let p = self.new_promise();
-                            let data = GenData {
-                                kind: CoKind::Async,
-                                state: GenState::Running,
-                                regs: Vec::new(),
-                                pc: 0,
-                                func,
-                                this: self.frames[fi].this,
-                                new_target: self.frames[fi].new_target,
-                                promise: Value::obj(p),
-                                queue: Default::default(),
-                                awaiting: false,
-                                raw: false,
-                            };
-                            let data = self.heap.gen_box(data);
-                            let co = self.new_obj_proto(Value::NULL, Kind::Gen(data));
-                            self.frames[fi].co = Some(co);
+                            self.frames[fi].co = Some(self.new_promise());
                             continue;
                         }
                         let is_async = code.flags & flags::ASYNC != 0;
@@ -1841,7 +1854,10 @@ impl Runtime {
                     Op::Await(_, s) => {
                         sync!();
                         let v = reg!(s);
-                        let Some(co) = self.frames[fi].co else { throw!(self.type_err("await is only valid in async functions")) };
+                        let Some(mut co) = self.frames[fi].co else { throw!(self.type_err("await is only valid in async functions")) };
+                        if matches!(self.heap.obj(co).kind, Kind::Promise(_)) {
+                            co = self.async_coroutine(fi, co);
+                        }
                         tri!(self.await_value(v, co));
                         let Some(f) = self.suspend(pc as u32) else { return Ok(Value::UNDEFINED) };
                         let mut out = Value::UNDEFINED;
