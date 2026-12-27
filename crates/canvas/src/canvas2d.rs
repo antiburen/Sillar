@@ -16,7 +16,7 @@ use rsm_gfx::{
 };
 use rsm_text::font::OutlineSink;
 use rsm_text::raster::Rasterizer;
-use rsm_text::{FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
+use rsm_text::{Caps, FamilyName, FontDb, FontQuery, FontStyle, TextShaper, TextStyle};
 use rsm_webapi_host::canvas_api as w;
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -359,12 +359,22 @@ fn text_style(f: &w::FontSpec) -> TextStyle {
         families: f.families.iter().map(|s| FamilyName::parse(s)).collect(),
         size: f.size,
         query: FontQuery { weight: f.weight, stretch: f.stretch, style, ..Default::default() },
-        features: if f.small_caps { vec![(rsm_text::Tag::new(b"smcp"), 1)] } else { Vec::new() },
+        features: Vec::new(),
         variations: Vec::new(),
         letter_spacing: f.letter_spacing,
         word_spacing: f.word_spacing,
         lang: f.lang.clone(),
         size_adjust: None,
+        caps: match f.caps.as_str() {
+            "small-caps" => Caps::Small,
+            "all-small-caps" => Caps::AllSmall,
+            "petite-caps" => Caps::Petite,
+            "all-petite-caps" => Caps::AllPetite,
+            "unicase" => Caps::Unicase,
+            "titling-caps" => Caps::Titling,
+            _ => Caps::Normal,
+        },
+        synthetic_caps: true,
     }
 }
 

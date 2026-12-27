@@ -13,12 +13,12 @@ No soportado o pendiente:
 - Shaping de escrituras índicas, jemer y birmano; saltos de línea de tailandés, lao y jemer.
 - Hinting (el texto se dibuja en escala de grises sin hinting) y texto vertical.
 - `font-style: oblique` inclina la recta antes que tomar la cursiva, como pide css-fonts-4 (Chrome las trata igual y
-  usa la cursiva). Un lienzo
-  inclina y engruesa como la página. Las letras trazadas (`strokeText`, `-webkit-text-stroke`) y las de SVG con
+  usa la cursiva). Un lienzo inclina
+  y engruesa como la página. Las letras trazadas (`strokeText`, `-webkit-text-stroke`) y las de SVG con
   degradado o trazo no engruesan la negrita simulada.
-- `font-synthesis` gobierna la negrita y la inclinación simuladas. `small-caps` y `position` no existen (un valor que los
-  nombre se rechaza entero): no se simulan versalitas, así que `font-variant: small-caps` no hace nada en una fuente sin
-  `smcp`, ni hay `font-variant-position`.
+- `font-synthesis` gobierna la negrita, la inclinación y las versalitas simuladas. `position` no existe (un valor que la
+  nombre se rechaza entero) porque no hay `font-variant-position`. Las versalitas simuladas son las mayúsculas de la
+  fuente al 70 %, con el grosor que les queda; las mayúsculas salen como en `text-transform`, sin reglas por idioma.
 - Emoji en formatos `sbix`, `CBDT` y `SVG`; variaciones de COLRv1; `MVAR` y `avar` v2.
 - Con `font-optical-sizing: auto` el eje `opsz` sigue al tamaño de letra; ningún otro eje se ajusta solo.
 - Las genéricas (`sans-serif`, `monospace`...) cambian según el idioma del documento como en Chrome para Windows (árabe,

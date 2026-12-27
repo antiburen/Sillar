@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod caps;
 pub mod db;
 pub mod font;
 pub mod glyph;
@@ -27,6 +28,7 @@ pub mod shaper;
 mod system;
 pub mod unicode;
 
+pub use caps::Caps;
 pub use db::{Composite, FaceInfo, FaceTweaks, FamilyName, FontDb, FontQuery, FontSource, FontStyle, SlantSynthesis};
 pub use font::{Font, FontBytes, FontError, Tag};
 pub use glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, SYNTHETIC_SLANT, Synthesis, synthetic_bold_offsets};

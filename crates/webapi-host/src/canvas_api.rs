@@ -324,7 +324,8 @@ pub struct FontSpec {
     pub oblique: bool,
     /// Porcentaje.
     pub stretch: f32,
-    pub small_caps: bool,
+    /// `font-variant-caps`, con su nombre de CSS.
+    pub caps: String,
     pub letter_spacing: f32,
     pub word_spacing: f32,
     /// Idioma de `lang` del lienzo, para el shaping.

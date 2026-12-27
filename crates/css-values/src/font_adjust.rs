@@ -6,11 +6,12 @@ use crate::parser::Parser;
 use crate::util::{lower, write_number, write_unit};
 use crate::values::{CssValue, FontAdjustMetric, keywords, mix};
 
-// Las partes de `font-synthesis` que se cumplen: la negrita y la inclinacion. No se simulan
-// versalitas ni voladitas, asi que no tienen longhand.
+// Las partes de `font-synthesis` que se cumplen: la negrita, la inclinacion y las versalitas. No se
+// simulan voladitas, asi que `position` no tiene longhand.
 keywords! {
     FontSynthesisWeight { Auto = "auto", None = "none" }
     FontSynthesisStyle { Auto = "auto", None = "none", ObliqueOnly = "oblique-only" }
+    FontSynthesisSmallCaps { Auto = "auto", None = "none" }
 }
 
 /// `font-size-adjust` (css-fonts-5): cuanto ha de medir, en partes del tamano de fuente, una

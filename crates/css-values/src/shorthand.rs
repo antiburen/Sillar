@@ -117,7 +117,8 @@ shorthands! {
         [font_style font_variant_caps font_weight font_stretch font_size line_height
          font_family font_size_adjust];
     FontVariant "font-variant" [font_variant_caps];
-    FontSynthesis "font-synthesis" [font_synthesis_weight font_synthesis_style];
+    FontSynthesis "font-synthesis"
+        [font_synthesis_weight font_synthesis_style font_synthesis_small_caps];
     ListStyle "list-style" [list_style_position list_style_image list_style_type];
     Flex "flex" [flex_grow flex_shrink flex_basis];
     FlexFlow "flex-flow" [flex_direction flex_wrap];
@@ -456,7 +457,7 @@ fn layers(p: &mut Parser, cx: &Ctx, mask: bool) -> Option<Expanded> {
 
 /// `font-synthesis` (css-fonts-4 2.8.5): lo que no se nombra queda prohibido.
 fn font_synthesis(p: &mut Parser) -> Option<Expanded> {
-    let (mut weight, mut style) = (None, None);
+    let (mut weight, mut style, mut caps) = (None, None, None);
     if !p.keyword("none") {
         loop {
             if weight.is_none() && p.keyword("weight") {
@@ -465,15 +466,18 @@ fn font_synthesis(p: &mut Parser) -> Option<Expanded> {
                 style = Some(FontSynthesisStyle::Auto);
             } else if style.is_none() && p.keyword("oblique-only") {
                 style = Some(FontSynthesisStyle::ObliqueOnly);
+            } else if caps.is_none() && p.keyword("small-caps") {
+                caps = Some(FontSynthesisSmallCaps::Auto);
             } else {
                 break;
             }
         }
-        weight.map(|_| ()).or(style.map(|_| ()))?;
+        weight.map(|_| ()).or(style.map(|_| ())).or(caps.map(|_| ()))?;
     }
     Some(vec![
         (L::font_synthesis_weight, V::font_synthesis_weight(weight.unwrap_or(FontSynthesisWeight::None))),
         (L::font_synthesis_style, V::font_synthesis_style(style.unwrap_or(FontSynthesisStyle::None))),
+        (L::font_synthesis_small_caps, V::font_synthesis_small_caps(caps.unwrap_or(FontSynthesisSmallCaps::None))),
     ])
 }
 
@@ -1270,7 +1274,8 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
                 "oblique-only" => Some("oblique-only"),
                 _ => None,
             };
-            let parts: Vec<&str> = weight.into_iter().chain(style).collect();
+            let caps = if css[2] == "auto" { Some("small-caps") } else { None };
+            let parts: Vec<&str> = weight.into_iter().chain(style).chain(caps).collect();
             if parts.is_empty() { "none".into() } else { parts.join(" ") }
         }
         S::ListStyle => non_initial(0..3, 2),

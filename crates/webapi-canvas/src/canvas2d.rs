@@ -92,7 +92,7 @@ impl Default for St {
                     italic: false,
                     oblique: false,
                     stretch: 100.0,
-                    small_caps: false,
+                    caps: "normal".into(),
                     letter_spacing: 0.0,
                     word_spacing: 0.0,
                     lang: None,
@@ -829,6 +829,7 @@ fn text_op(cx: &Cx, rt: &mut Runtime, call: &CallInfo, stroke: bool) -> HostResu
     }
     let anchor = anchor(st.align, rtl);
     let mut font = st.font_spec.clone();
+    font.caps.clone_from(&st.variant_caps);
     (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
     let line = st.line.clone();
     cx.with_host(|h, d| h.canvas_text(d, &font, &text));
@@ -923,6 +924,7 @@ fn measure_text(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let text: String = text.chars().map(|c| if matches!(c, '\t' | '\n' | '\u{c}' | '\r') { ' ' } else { c }).collect();
     let Some((st, surface, rtl)) = with_ctx(cx, d, |c| (c.st.clone(), c.surface.clone(), resolved_rtl(cx, c))) else { return UNDEF };
     let mut font = st.font_spec.clone();
+    font.caps.clone_from(&st.variant_caps);
     (font.letter_spacing, font.word_spacing) = (spacing_px(&st.letter_spacing, font.size), spacing_px(&st.word_spacing, font.size));
     cx.with_host(|h, d| h.canvas_text(d, &font, &text));
     let m = {
@@ -2115,6 +2117,8 @@ fn ctx_methods(c: Cls) -> Cls {
             let s = arg_str(cx, rt, call, 0)?;
             if let Some((spec, text)) = parse_font(&s, 10.0) {
                 with_ctx(cx, d, |c| {
+                    // Como en Chrome, `font` deja `fontVariantCaps` en lo que diga.
+                    c.st.variant_caps.clone_from(&spec.caps);
                     c.st.font_spec = spec;
                     c.st.font = text;
                 });

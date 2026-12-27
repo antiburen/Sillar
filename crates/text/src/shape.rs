@@ -54,6 +54,14 @@ fn make_plan(font: &Font, params: &ShapeParams, joining: bool) -> Plan {
     plan
 }
 
+/// Si la fuente declara el rasgo para esa escritura y ese idioma.
+pub(crate) fn has_feature(font: &Font, tag: &[u8; 4], script: Script, lang: Option<Tag>) -> bool {
+    let Some(d) = font.table(Tag(*b"GSUB")) else { return false };
+    let scripts = if script.is_neutral() { vec![Tag(*b"DFLT")] } else { script.ot_tags() };
+    let one = [FeatureRequest { tag: Tag(*tag), value: 1, mask: 1, stage: 0 }];
+    !layout::collect_lookups(d, font.coords(), &scripts, lang, &one).is_empty()
+}
+
 /// Plan de `font` para `params`. Con rasgos del usuario no se guarda.
 fn plan_for(font: &Font, params: &ShapeParams, joining: bool) -> Rc<Plan> {
     if !params.features.is_empty() {

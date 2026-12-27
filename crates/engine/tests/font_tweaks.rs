@@ -225,8 +225,8 @@ fn font_synthesis_says_which_faces_may_be_faked() {
     assert_eq!(t.js(styles), "none|none|none");
     let written = "v => { c.style.fontSynthesis = ''; c.style.fontSynthesis = v; return c.style.fontSynthesis; }";
     assert_eq!(
-        t.js(&format!("['oblique-only weight', 'style', 'none', 'weight small-caps', 'style oblique-only'].map({written}).join()")),
-        "weight oblique-only,style,none,,"
+        t.js(&format!("['oblique-only weight', 'style', 'none', 'weight small-caps', 'weight position', 'style oblique-only'].map({written}).join()")),
+        "weight oblique-only,style,none,weight small-caps,,"
     );
     assert_eq!(
         t.js("c.style.fontSynthesis = 'style'; c.style.font = 'bold 12px serif'; [c.style.fontSynthesisWeight, c.style.fontSynthesisStyle].join()"),
@@ -290,4 +290,69 @@ fn a_faked_bold_shows_where_letters_are_drawn_from_outlines() {
     let yes = |t: &mut Test, js: &str| assert_eq!(t.js(js), "true", "{js}");
     yes(&mut t, "ink('bold', flat, 0) > 1.2 * ink('normal', flat, 0)");
     yes(&mut t, "ink('bold', '#000', 0.3) > 1.2 * ink('normal', '#000', 0.3)");
+}
+
+/// Sin `smcp` (Tahoma no lo trae) las versalitas se simulan con las mayusculas al 70 % (css-fonts-4 6.6): las de las
+/// minusculas y, con `all-small-caps`, tambien las otras; lo que no tiene caja no cambia. Con
+/// `smcp` son las de la fuente.
+#[test]
+fn small_caps_are_made_from_capitals_where_the_font_has_none() {
+    let Some(mut t) = page(&format!(
+        "<!DOCTYPE html><style>body{{font:100px Tahoma}} span{{white-space:nowrap}} .s{{font-variant:small-caps}}\
+         .a{{font-variant:all-small-caps}} .k{{font-size:70px}}</style>\
+         <span id=s class=s>Ab1.</span><br><span id=big>A1.</span><span id=sm class=k>B</span><br>\
+         <span id=all class=a>Ab1.</span><br><span id=caps class=k>AB</span><span id=rest>1.</span><br>\
+         <span id=off class=s style='font-synthesis-small-caps:none'>Ab</span><span id=plain>Ab</span><br>\
+         <span id=pe style='font-variant:petite-caps'>Ab1.</span><span id=ti style='font-variant:titling-caps'>Ab</span>\
+         <span id=un style='font-variant:unicase'>Ab</span><span id=a1>A</span><span id=a7 class=k>A</span><span id=b1>b</span><br>\
+         <span id=ss class=s>a\u{df}b</span><span id=ss7 class=k>ASSB</span><br>\
+         <canvas id=c></canvas><script>{BOX}</script>"
+    )) else {
+        return;
+    };
+    let yes = |t: &mut Test, js: &str| assert_eq!(t.js(js), "true", "{js}");
+    let near = "window.near = (a, b) => Math.abs(a - b) <= 1;";
+    t.js(near);
+    yes(&mut t, "near(w('s'), w('big') + w('sm'))");
+    yes(&mut t, "near(w('all'), w('caps') + w('rest'))");
+    yes(&mut t, "w('off') === w('plain') && w('pe') === w('s') && w('ti') === w('plain')");
+    yes(&mut t, "near(w('un'), w('a7') + w('b1'))");
+    // La mayuscula de la eszett son dos, y lo que se mide de cada letra sigue en su sitio.
+    yes(
+        &mut t,
+        "const x = ss.getBoundingClientRect(), r = new Range(); r.setStart(ss.firstChild, 2); r.setEnd(ss.firstChild, 3);\
+          near(w('ss'), w('ss7')) && near(r.getBoundingClientRect().right, x.right) && r.getBoundingClientRect().width > 40",
+    );
+    // La linea no encoge.
+    yes(&mut t, "h('s') === h('plain')");
+    t.js("const g = c.getContext('2d'); window.wide = (f, s) => { g.font = f; return g.measureText(s).width; };");
+    yes(&mut t, "near(wide('small-caps 100px Tahoma', 'Ab'), wide('100px Tahoma', 'A') + wide('70px Tahoma', 'B'))");
+    assert_eq!(t.js("g.font = 'small-caps 100px Tahoma'; g.fontVariantCaps"), "small-caps");
+    yes(&mut t, "g.font = '100px Tahoma'; g.fontVariantCaps = 'all-small-caps'; near(g.measureText('Ab').width, wide('70px Tahoma', 'AB'))");
+    assert_eq!(t.js("g.font = '100px Tahoma'; g.fontVariantCaps"), "normal");
+
+    // Calibri trae las suyas: se piden y no se simula nada.
+    t.js("for (const e of [s, plain]) e.style.fontFamily = 'Calibri'; off.style.fontFamily = 'Calibri';");
+    let list = t.paint();
+    let sizes: Vec<f32> = list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            rsm_gfx::Item::Glyphs { font, size, .. } if list.fonts.get(font.0 as usize)?.names().family.starts_with("Calibri") => Some(*size),
+            _ => None,
+        })
+        .collect();
+    if sizes.is_empty() {
+        omitida("sin Calibri en el sistema");
+        return;
+    }
+    assert!(sizes.iter().all(|&s| s == 100.0), "{sizes:?}");
+    // La fuente las tiene, asi que `font-synthesis-small-caps: none` no las quita.
+    yes(&mut t, "off.textContent = s.textContent; w('off') === w('s')");
+
+    let written = "v => { s.style.fontSynthesis = ''; s.style.fontSynthesis = v; return s.style.fontSynthesis; }";
+    assert_eq!(
+        t.js(&format!("['small-caps weight', 'small-caps oblique-only weight', 'small-caps', 'none small-caps'].map({written}).join()")),
+        "weight small-caps,weight oblique-only small-caps,small-caps,"
+    );
 }

@@ -1,6 +1,7 @@
 //! API para layout: itemizacion (bidi, escritura, fuente con fallback por grafema),
 //! shaping con cache por palabra y metricas.
 
+use crate::caps::{self, Caps};
 use crate::db::{Composite, FaceTweaks, FamilyName, FontDb, FontQuery, is_emoji_presentation};
 use crate::font::{Font, Tag};
 use crate::glyph::Synthesis;
@@ -38,6 +39,10 @@ pub struct TextStyle {
     /// `font-size-adjust`: cada fuente se escala hasta que esa medida suya sea esta parte de
     /// `size`.
     pub size_adjust: Option<(FontMetric, f32)>,
+    /// `font-variant-caps`, y si se puede simular lo que la fuente no tenga
+    /// (`font-synthesis-small-caps`).
+    pub caps: Caps,
+    pub synthetic_caps: bool,
 }
 
 /// La medida de una fuente que iguala `font-size-adjust`.
@@ -76,6 +81,8 @@ impl Default for TextStyle {
             word_spacing: 0.0,
             lang: None,
             size_adjust: None,
+            caps: Caps::Normal,
+            synthetic_caps: true,
         }
     }
 }
@@ -446,21 +453,34 @@ impl TextShaper {
                 let with = |id: u32| Some((id, self.instance(id, style)?));
                 let Some((used, (font, synth))) = face.and_then(with).or_else(|| first_face(&chain).and_then(with)) else { continue };
                 let tweaks = self.tweaks(used);
-                let own = face_style(style, tweaks, &font);
-                let glyphs = self.shape_item(&font, text, r.clone(), &own, rtl, script);
-                let width = glyphs.iter().map(|g| g.x_advance).sum();
-                out.push(ShapedRun {
-                    metrics: VMetrics::from_font(&font, own.size).overridden(tweaks, own.size),
-                    font,
-                    face,
-                    synthesis: synth,
-                    size: own.size,
-                    level,
-                    script,
-                    range: r,
-                    glyphs,
-                    width,
-                });
+                let mut own = face_style(style, tweaks, &font);
+                let lang = style.lang.as_deref().and_then(shape::ot_language);
+                let plan = style.caps.plan(|tag| shape::has_feature(&font, tag, script, lang), style.synthetic_caps);
+                if !plan.features.is_empty() {
+                    // Delante, para que `font-feature-settings` mande sobre ellos.
+                    own.to_mut().features.splice(0..0, plan.features.iter().copied());
+                }
+                for (r, small) in caps::segments(text, r, &plan, |c| font.has_char(c)) {
+                    let glyphs = if small {
+                        self.shape_small_caps(&font, text, r.clone(), &own, rtl, script)
+                    } else {
+                        self.shape_item(&font, text, r.clone(), &own, rtl, script)
+                    };
+                    let width = glyphs.iter().map(|g| g.x_advance).sum();
+                    out.push(ShapedRun {
+                        // Las de la linea son las del texto, no las de la versalita.
+                        metrics: VMetrics::from_font(&font, own.size).overridden(tweaks, own.size),
+                        font: font.clone(),
+                        face,
+                        synthesis: synth,
+                        size: if small { own.size * caps::SMALL_CAPS_SCALE } else { own.size },
+                        level,
+                        script,
+                        range: r,
+                        glyphs,
+                        width,
+                    });
+                }
             }
         }
         out
@@ -510,6 +530,19 @@ impl TextShaper {
         // Al menos el caracter base.
         let usable = || chain.iter().flat_map(|c| c.faces_for(first)).copied().find(|&id| self.db.face(id).is_some_and(|f| f.in_range(first)));
         self.db.fallback(first, &style.query, lang).or_else(usable).or_else(|| first_face(chain))
+    }
+
+    /// `text[r]` en mayusculas pequenas, con los clusters puestos en el original.
+    fn shape_small_caps(&self, font: &Font, text: &str, r: Range<usize>, style: &TextStyle, rtl: bool, script: Script) -> Vec<ShapedGlyph> {
+        let (upper, from) = caps::uppercased(&text[r.clone()]);
+        let small = TextStyle { size: style.size * caps::SMALL_CAPS_SCALE, letter_spacing: 0.0, word_spacing: 0.0, ..style.clone() };
+        let mut glyphs = self.shape_item(font, &upper, 0..upper.len(), &small, rtl, script);
+        for g in &mut glyphs {
+            g.cluster = (r.start + from.get(g.cluster as usize).copied().unwrap_or(0)) as u32;
+        }
+        // El espaciado es el del texto, y uno por letra suya.
+        apply_spacing(&mut glyphs, text, style);
+        glyphs
     }
 
     /// Da forma a un item (una fuente) usando la cache de palabras.

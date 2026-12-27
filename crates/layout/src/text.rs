@@ -1,11 +1,11 @@
 //! Puente con `rsm-text`: estilos de fuente resueltos y metricas como las usa Chrome.
 
 use rsm_css::values::{
-    FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontSynthesisStyle, FontSynthesisWeight,
-    FontVariantCaps, GenericFamily, Locale, Spacing,
+    FontAdjustMetric, FontFamily, FontKerning, FontOpticalSizing, FontSizeAdjust, FontStyle as CssFontStyle, FontSynthesisSmallCaps, FontSynthesisStyle,
+    FontSynthesisWeight, FontVariantCaps, GenericFamily, Locale, Spacing,
 };
 use rsm_css::{Font as CssFont, FontMetrics, FontMetricsProvider};
-use rsm_text::{FamilyName, Font, FontMetric, FontQuery, FontStyle, SlantSynthesis, Synthesis, Tag, TextShaper, TextStyle};
+use rsm_text::{Caps, FamilyName, Font, FontMetric, FontQuery, FontStyle, SlantSynthesis, Synthesis, Tag, TextShaper, TextStyle};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -162,21 +162,16 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
     let size = f.font_size.0.clamp(0.0, 10_000.0);
     let mut features: Vec<(Tag, u32)> = Vec::new();
     let mut on = |t: &[u8; 4], v: u32| features.push((Tag(*t), v));
-    match f.font_variant_caps {
-        FontVariantCaps::Normal => {}
-        FontVariantCaps::SmallCaps => on(b"smcp", 1),
-        FontVariantCaps::AllSmallCaps => {
-            on(b"smcp", 1);
-            on(b"c2sc", 1);
-        }
-        FontVariantCaps::PetiteCaps => on(b"pcap", 1),
-        FontVariantCaps::AllPetiteCaps => {
-            on(b"pcap", 1);
-            on(b"c2pc", 1);
-        }
-        FontVariantCaps::Unicase => on(b"unic", 1),
-        FontVariantCaps::TitlingCaps => on(b"titl", 1),
-    }
+    // Los rasgos de `font-variant-caps` los pone el shaper, que sabe si la fuente los tiene.
+    let caps = match f.font_variant_caps {
+        FontVariantCaps::Normal => Caps::Normal,
+        FontVariantCaps::SmallCaps => Caps::Small,
+        FontVariantCaps::AllSmallCaps => Caps::AllSmall,
+        FontVariantCaps::PetiteCaps => Caps::Petite,
+        FontVariantCaps::AllPetiteCaps => Caps::AllPetite,
+        FontVariantCaps::Unicase => Caps::Unicase,
+        FontVariantCaps::TitlingCaps => Caps::Titling,
+    };
     if f.font_kerning == FontKerning::None {
         on(b"kern", 0);
     }
@@ -206,6 +201,8 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
             // Sin fuentes al computar: como `none`.
             FontSizeAdjust::None | FontSizeAdjust::FromFont(_) => None,
         },
+        caps,
+        synthetic_caps: f.font_synthesis_small_caps == FontSynthesisSmallCaps::Auto,
         // El del elemento (`lang`) antes que el del documento.
         lang: match &f.webkit_locale {
             Locale::Lang(l) => Some(l.to_string()),
