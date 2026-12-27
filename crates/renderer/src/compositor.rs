@@ -76,6 +76,9 @@ struct View {
     videos: Vec<sillar_engine::VideoLayer>,
     /// Lienzos WebGL que el navegador compone, como `videos`.
     gl: Vec<sillar_engine::GlPlace>,
+    /// Para que superficie se comunicaron. Lo de una que el navegador ya habia cambiado no lo llega
+    /// a aplicar, asi que la siguiente lo recibe aunque no cambie.
+    told_surface: u32,
     /// Posicion ya comunicada a la pagina.
     told: ((f32, f32), u32),
     /// Mensajes que esperan a que lo grabado este pintado.
@@ -200,6 +203,7 @@ impl Compositor {
                     after: Vec::new(),
                     videos: Vec::new(),
                     gl: Vec::new(),
+                    told_surface: 0,
                     times: Vec::new(),
                     gaps: Vec::new(),
                     last: None,
@@ -349,8 +353,8 @@ impl Compositor {
                     // Antes del fotograma, donde quedan en el los videos.
                     let videos = v.composer.videos();
                     let gl = v.composer.gl_layers();
-                    if (videos != v.videos || gl != v.gl)
-                        && let ToBrowser::FrameReady { surface, .. } = &*m
+                    if let ToBrowser::FrameReady { surface, .. } = &*m
+                        && (videos != v.videos || gl != v.gl || *surface != v.told_surface)
                     {
                         let r = |r: IRect| Rect::new(r.x, r.y, r.w, r.h);
                         let list = videos.iter().take(16).map(|l| sillar_protocol::VideoRect { player: l.player, dest: r(l.dest), area: r(l.area) }).collect();
@@ -363,6 +367,7 @@ impl Compositor {
                         let _ = self.chan.send(&ToBrowser::VideoLayers { page, surface: *surface, videos: list, gl: gl_list }.encode());
                         v.videos = videos;
                         v.gl = gl;
+                        v.told_surface = *surface;
                     }
                     let _ = self.chan.send(&m.encode());
                     v.token = false;
@@ -575,6 +580,46 @@ mod tests {
         c.handle(Msg::Browser(ToRenderer::Resize { page: 1, width: 300, height: 300, scale: 1.0 }));
         c.step(1, Instant::now());
         assert!(shown());
+    }
+
+    /// Al cambiar de superficie (un cambio de tamano) los videos se vuelven a decir aunque esten donde
+    /// estaban: lo dicho para la de antes puede haberse tirado, y el video quedaba como estaba antes de
+    /// eso (al salir de pantalla completa, del tamano de la pantalla).
+    #[test]
+    fn a_new_surface_is_told_where_the_videos_are() {
+        let (chan, browser) = Channel::pair().unwrap();
+        let (main, _woken) = wait::channel();
+        let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
+        let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
+        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true, background: false }));
+        let mut frame = Frame::still(Arc::new(sillar_gfx::DisplayList::default()), 100, 100);
+        let dest = sillar_gfx::Rect::new(10.0, 10.0, 40.0, 30.0);
+        let area = IRect::new(10, 10, 40, 30);
+        frame.videos = vec![sillar_engine::compose::display::Hole { player: 7, gl: false, backdrop: 0, dest, area, space: 0 }];
+        let frame = Arc::new(frame);
+        for surface in [1, 2] {
+            // Como al llegar `ToRenderer::Surface`: la nueva se pinta entera.
+            let layout = SurfaceLayout::new(100, 100).unwrap();
+            let v = c.views.get_mut(&1).unwrap();
+            v.surface = Some(Surface::new(surface, SharedMemory::create(layout.total_len()).unwrap(), layout));
+            v.composer.forget();
+            c.handle(Msg::Commit { page: 1, doc: 0, frame: Some(frame.clone()), order: None });
+            c.handle(Msg::Browser(ToRenderer::FrameTick { page: 1 }));
+            c.step(1, Instant::now());
+            // Una marca detras de lo enviado: sin ella, lo que faltara se esperaria para siempre.
+            c.chan.send(&ToBrowser::FrameRequest { page: 2 }.encode()).unwrap();
+            let (mut told, mut painted) = (None, false);
+            loop {
+                match ToBrowser::decode(&browser.recv().unwrap()).unwrap() {
+                    ToBrowser::VideoLayers { surface, videos, .. } => told = Some((surface, videos.len())),
+                    ToBrowser::FrameReady { .. } => painted = true,
+                    ToBrowser::FrameRequest { page: 2 } => break,
+                    _ => {}
+                }
+            }
+            assert!(painted, "sin fotograma en la superficie {surface}");
+            assert_eq!(told, Some((surface, 1)));
+        }
     }
 
     /// La rueda girada mientras se veia un documento no toca el siguiente: ni lo desplaza ni le llega.
