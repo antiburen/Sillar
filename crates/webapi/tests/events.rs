@@ -249,7 +249,13 @@ fn popovers_segun_el_estandar() {
     };
     let dentro = w.document().element_by_id("dentro").unwrap();
     let (t, e) = down(dentro);
-    w.dispatch_event(t, e);
+    w.dispatch_event(t, e.clone());
+    let mut up = e;
+    if let TrustedEvent::Pointer { kind, .. } = &mut up {
+        *kind = "pointerup".into();
+    }
+    w.dispatch_event(t, up.clone());
+    w.pointer_released(t, &up);
     check(&mut w, "eq([p, q, m].map(e => e.matches(':popover-open')).join(), 'true,false,true')");
     let esc = TrustedEvent::Keyboard {
         kind: "keydown".into(),
@@ -264,8 +270,16 @@ fn popovers_segun_el_estandar() {
     };
     w.dispatch_event(None, esc);
     check(&mut w, "eq(p.matches(':popover-open') + ' ' + m.matches(':popover-open'), 'false true'); p.showPopover();");
+    // Fuera se cierra al soltar, no al pulsar.
     let (t, e) = down(fuera);
     w.dispatch_event(t, e);
+    check(&mut w, "eq(p.matches(':popover-open'), true);");
+    let (t, mut e) = down(fuera);
+    if let TrustedEvent::Pointer { kind, .. } = &mut e {
+        *kind = "pointerup".into();
+    }
+    w.dispatch_event(t, e.clone());
+    w.pointer_released(t, &e);
     check(&mut w, "eq(p.matches(':popover-open') + ' ' + m.matches(':popover-open'), 'false true'); m.remove(); eq(m.matches(':popover-open'), false);");
 }
 

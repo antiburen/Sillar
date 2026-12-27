@@ -284,6 +284,8 @@ pub struct State {
     pub modals: Vec<NodeId>,
     /// El dialogo en el que se pulso por ultima vez, para el cierre ligero al soltar.
     pub dialog_pointerdown: Option<NodeId>,
+    /// El popover `auto` en el que se pulso (HTML «popover pointerdown target»).
+    pub popover_pointerdown: Option<NodeId>,
     pub node_extra: FastMap<NodeId, crate::obj::NodeExtra>,
     /// Documentos secundarios (DOMParser, createHTMLDocument...): datos propios.
     pub docs: FastMap<NodeId, crate::obj::DocInfo>,
@@ -434,6 +436,7 @@ impl Cx {
                 layer_entries: 0,
                 modals: Vec::new(),
                 dialog_pointerdown: None,
+                popover_pointerdown: None,
                 node_extra: Default::default(),
                 docs: Default::default(),
                 written: Default::default(),

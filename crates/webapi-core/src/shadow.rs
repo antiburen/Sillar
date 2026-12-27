@@ -104,6 +104,7 @@ pub(crate) fn composed_type(ty: &str) -> bool {
             | "pointerdown"
             | "pointerup"
             | "pointermove"
+            | "pointerrawupdate"
             | "pointerover"
             | "pointerout"
             | "pointercancel"

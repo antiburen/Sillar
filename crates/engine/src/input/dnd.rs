@@ -219,7 +219,7 @@ impl Doc {
             let m = d.input.mods;
             let modifiers = w::Modifiers { ctrl: m.ctrl, shift: m.shift, alt: m.alt, meta: m.meta };
             let (items, allowed, drop) = (offer.items.clone(), offer.allowed.name(), effect.name());
-            let event = w::DragEvent { kind, items, allowed, drop, x, y, modifiers, related };
+            let event = w::DragEvent { kind, items, allowed, drop, x, y, screen: d.screen_point(), modifiers, related };
             let node = spot.node;
             d.js(move |w| w.drag_event(node, event))
         });
@@ -230,6 +230,7 @@ impl Doc {
     /// Un paso del arrastre. Devuelve el efecto con el que se contesta.
     pub(crate) fn drag_tell(&mut self, tell: Tell) -> Effect {
         let place = |d: &mut Doc, x, y, m: Mods| {
+            d.input.at = (x, y);
             d.dnd.at = d.css(x, y);
             d.input.mods = Modifiers { ctrl: m.ctrl, shift: m.shift, alt: m.alt, ..Modifiers::default() };
         };

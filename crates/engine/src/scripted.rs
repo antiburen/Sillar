@@ -326,6 +326,14 @@ impl Doc {
             if up {
                 released = Some(ev.clone());
             }
+            // Antes de cada movimiento, el mismo sin agrupar (Pointer Events).
+            if matches!(event, DomEvent::Mouse { kind: "mousemove", .. })
+                && let mut raw = ev.clone()
+                && let w::TrustedEvent::Pointer { kind, .. } = &mut raw
+            {
+                *kind = "pointerrawupdate".into();
+                self.js(move |w| w.dispatch_event(Some(target), raw));
+            }
             let went = self.js(move |w| w.dispatch_event(Some(target), ev)).unwrap_or(true);
             if down {
                 self.input.no_mouse = !went;
@@ -357,6 +365,8 @@ impl Doc {
         }
         // Tras `pointerup` la captura se suelta sola; el clic va a quien la tenia.
         if let Some(ev) = released {
+            let up = ev.clone();
+            self.js(move |w| w.pointer_released(Some(target), &up));
             self.input.click_captured = self.input.captured;
             if let Some(n) = self.input.range_done.take() {
                 self.dispatch(n, DomEvent::Simple("change"));

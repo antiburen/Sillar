@@ -509,8 +509,8 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Foco: mientras salen `change`, `blur` y `focusout`, `activeElement` es el cuerpo, como Chrome (los pasos de HTML
   dejan el foco en el anterior hasta designar el nuevo); `:focus` ya casa ahí con el elemento nuevo. El `change` de
   lo escrito en un campo sale antes de su `blur`.
-- Diálogos, `commandfor` y Escape: el cierre ligero de los popovers ocurre al bajar el botón, no al soltarlo (el de los
-  `<dialog closedby=any>`, al soltar, como dice HTML); un `<dialog open>` puesto en el HTML (no con `show()` ni con el
+- Diálogos, `commandfor` y Escape: el cierre ligero de popovers y `<dialog closedby=any>` ocurre al soltar el botón
+  donde se pulsó, como dice HTML; un `<dialog open>` puesto en el HTML (no con `show()` ni con el
   atributo desde un script) no se cierra con Escape ni pulsando fuera.
 - Foco de un `<dialog>`: como dice HTML, uno con `autofocus` en él mismo se queda el foco (Chrome se lo da a lo primero
   de dentro). El `autofocus` de la carga se salta lo de un diálogo o popover cerrado y lo `hidden`, pero no mira si el

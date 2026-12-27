@@ -1414,3 +1414,73 @@ fn el_clic_de_una_etiqueta_llega_a_su_control_como_en_chrome() {
     t.js("c.blur(); l.click()");
     assert_eq!(log(&mut t), "click!@l0,,-1,false,false,false focus@c click!@c0,,-1,false,false,false input@ctrue change@c");
 }
+
+// ---- popovers y punteros ----
+
+#[test]
+fn un_popover_se_cierra_al_soltar_donde_se_pulso() {
+    let mut t = loaded(
+        "div{width:100px;height:50px}#p{left:300px;top:0;margin:0}</style><div id=o></div><div id=p popover><div id=in></div></div>",
+        "for (const k of ['pointerdown', 'mouseup', 'beforetoggle', 'click']) document.addEventListener(k, () => L.push(k), true);
+         var open = () => { p.showPopover(); L.length = 0; };",
+    );
+    let out = center(&mut t, "o");
+    t.js("open()");
+    t.click_on("o");
+    assert_eq!(log(&mut t), "pointerdown mouseup beforetoggle click");
+    assert_eq!(t.js("p.matches(':popover-open')"), "false");
+    // Pulsar dentro y soltar fuera, o al reves, no lo cierra.
+    t.js("open()");
+    let inside = center(&mut t, "in");
+    drag(&mut t, inside, out);
+    assert_eq!(t.js("p.matches(':popover-open')"), "true");
+    drag(&mut t, out, inside);
+    assert_eq!(t.js("p.matches(':popover-open')"), "true");
+}
+
+#[test]
+fn pointerrawupdate_va_delante_de_cada_movimiento_en_un_contexto_seguro() {
+    let page = "<!DOCTYPE html><style>div{width:100px;height:50px}</style><div id=o></div><script>var L = [], raw;
+        o.onpointerrawupdate = e => { raw = e; L.push('raw:' + [e.bubbles, e.cancelable, e.button, e.getCoalescedEvents().length, e.getCoalescedEvents()[0].type]); };
+        o.onpointermove = e => L.push('move:' + (!!raw && raw.timeStamp === e.timeStamp));</script>";
+    let mut t = Test::scripted();
+    t.load(page);
+    t.move_to(10, 10);
+    assert_eq!(log(&mut t), "raw:true,false,-1,1,pointerrawupdate move:true");
+    // Pulsar sin moverse no lo da.
+    let (button, mods) = (MouseButton::Left, Modifiers::default());
+    t.input(InputEvent::MouseDown { button, x: 10, y: 10, clicks: 1, mods });
+    t.input(InputEvent::MouseUp { button, x: 10, y: 10, mods });
+    assert_eq!(log(&mut t), "");
+    let mut t = Test::scripted();
+    t.load_as("http://example.test/", "text/html; charset=utf-8", page.as_bytes());
+    t.move_to(10, 10);
+    assert_eq!(log(&mut t), "move:false");
+}
+
+#[test]
+fn un_puntero_de_un_guion_da_los_sucesos_que_le_dieron() {
+    let mut t = loaded("</style>", "");
+    t.js("var c = [new PointerEvent('pointermove', {clientX: 3})]; var e = new PointerEvent('pointermove', {coalescedEvents: c, predictedEvents: c}); c.length = 0;");
+    let seen = t.js("var a = e.getCoalescedEvents(); [a.length, a[0].clientX, e.getCoalescedEvents()[0] === a[0], a === e.getCoalescedEvents(), e.getPredictedEvents().length, new PointerEvent('x').getCoalescedEvents().length].join()");
+    assert_eq!(seen, "1,3,true,false,1,0");
+    assert_eq!(t.js("try { new PointerEvent('x', {coalescedEvents: [new MouseEvent('x')]}) } catch (x) { x.name }"), "TypeError");
+}
+
+#[test]
+fn los_sucesos_de_arrastre_dicen_donde_estan_en_la_pantalla() {
+    let mut t = loaded(
+        "div{width:100px;height:50px}</style><div id=a draggable=true>a</div><div id=b></div>",
+        "for (const k of ['dragstart', 'dragenter', 'drop']) document.addEventListener(k, e => L.push(k + ':' + (e.screenX - e.clientX) + ',' + (e.screenY - e.clientY)), true);
+         document.addEventListener('dragover', e => e.preventDefault());",
+    );
+    on_screen(&mut t);
+    let (from, to) = (center(&mut t, "a"), center(&mut t, "b"));
+    drag(&mut t, from, to);
+    assert_eq!(log(&mut t), "dragstart:210,180");
+    // Lo que dice el que lleva el arrastre: donde esta el raton en cada paso.
+    let offer = sillar_drag::Offer { items: vec![("text/plain".into(), "x".into())], ..Default::default() };
+    let (x, y) = to;
+    t.page.drag(&mut t.host, sillar_drag::Tell::Step { x, y, mods: Default::default(), source: false, over: true, offer });
+    assert_eq!(log(&mut t), "dragenter:210,180");
+}

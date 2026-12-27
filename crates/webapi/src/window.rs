@@ -2120,6 +2120,14 @@ impl Window {
     pub fn dispatch_event(&mut self, target: Option<NodeId>, event: crate::TrustedEvent) -> bool {
         self.dispatch_queued(target, event, 0.0)
     }
+    /// El puntero se solto en `target` y ya se dieron sus sucesos: se cierra lo que toque.
+    pub fn pointer_released(&mut self, target: Option<NodeId>, event: &crate::TrustedEvent) {
+        let event = event.clone();
+        self.run(move |cx, rt| {
+            let t = target.map_or(sillar_webapi_core::events::Tgt::Window, sillar_webapi_core::events::Tgt::Node);
+            let _ = sillar_webapi_core::input::light_dismiss(cx, rt, "release", t, &event);
+        });
+    }
     /// El deslizador `node`, recien pulsado, se queda con el puntero (captura implicita).
     pub fn capture_pointer(&mut self, node: NodeId) {
         self.run(move |cx, rt| {

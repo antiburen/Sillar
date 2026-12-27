@@ -749,6 +749,7 @@
 0:Window.onpointermove -ec getset
 0:Window.onpointerout -ec getset
 0:Window.onpointerover -ec getset
+0:Window.onpointerrawupdate -ec getset
 0:Window.onpointerup -ec getset
 0:Window.onpopstate -ec getset
 0:Window.onprogress -ec getset

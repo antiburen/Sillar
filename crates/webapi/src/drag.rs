@@ -21,6 +21,8 @@ pub struct DragEvent {
     /// Donde esta el raton, en px CSS de la ventana del elemento, y las teclas.
     pub x: f32,
     pub y: f32,
+    /// Y en la pantalla (`screenX/screenY`), si se sabe donde esta la ventana.
+    pub screen: Option<(f64, f64)>,
     pub modifiers: Modifiers,
     /// Al entrar o salir, el otro elemento.
     pub related: Option<NodeId>,
@@ -75,7 +77,9 @@ fn dispatch(cx: &Cx, rt: &mut Runtime, target: NodeId, event: &DragEvent) -> Res
     let (ev, d) = events::new_trusted_event(cx, rt, "DragEvent", event.kind, true, cancelable)?;
     let (x, y) = (f64::from(event.x), f64::from(event.y));
     let buttons = u16::from(event.kind != "dragend");
-    let mouse = MouseData { client_x: x, client_y: y, screen_x: x, screen_y: y, buttons, modifiers: event.modifiers, ..MouseData::default() };
+    // Como los demas del raton, en pixeles enteros.
+    let (screen_x, screen_y) = event.screen.map_or((x, y), |(x, y)| (x.floor(), y.floor()));
+    let mouse = MouseData { client_x: x, client_y: y, screen_x, screen_y, buttons, modifiers: event.modifiers, ..MouseData::default() };
     events::with_event(cx, d, |e| {
         e.composed = true;
         mouse_fields(e, &mouse);

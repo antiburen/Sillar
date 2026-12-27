@@ -251,9 +251,11 @@ pub(crate) fn attribute_changed(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()>
     Ok(())
 }
 
-/// Pulsacion del usuario en `target`: cierra los `auto` que no lo contienen.
+/// HTML «light dismiss»: el usuario pulsa o suelta en `target`. Al soltar se cierran los `auto` que
+/// no contienen el punto, si se pulso en el mismo sitio (dentro del mismo o fuera de todos); como
+/// Chrome, despues de `mouseup` (`release`). Los dialogos, antes de `pointerup`.
 pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, event: &str, target: Option<NodeId>, at: Option<(f64, f64)>) -> Res<()> {
-    if event != "mousedown" {
+    if event != "release" {
         crate::dialog::dialog_light_dismiss(cx, rt, event == "pointerup", target, at)?;
     }
     if event == "pointerup" {
@@ -263,8 +265,16 @@ pub(crate) fn light_dismiss(cx: &Cx, rt: &mut Runtime, event: &str, target: Opti
     if stack.is_empty() {
         return Ok(());
     }
-    let keep = target.and_then(|t| if stack.contains(&t) { Some(t) } else { open_ancestor(cx, t, &stack) });
-    hide_until(cx, rt, keep, true)
+    let clicked = target.and_then(|t| if stack.contains(&t) { Some(t) } else { open_ancestor(cx, t, &stack) });
+    if event == "pointerdown" {
+        cx.s.borrow_mut().popover_pointerdown = clicked;
+        return Ok(());
+    }
+    let pressed = cx.s.borrow_mut().popover_pointerdown.take();
+    if pressed != clicked {
+        return Ok(());
+    }
+    hide_until(cx, rt, clicked, true)
 }
 
 /// Activacion de un boton con `popovertarget`. Devuelve si lo atendio.

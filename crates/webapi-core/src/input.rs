@@ -153,6 +153,10 @@ fn mouse_flags(kind: &str) -> (bool, bool) {
 
 #[doc(hidden)] // interno de sillar-webapi
 pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &TrustedEvent) -> Res<bool> {
+    // `pointerrawupdate` es solo de contextos seguros.
+    if matches!(ev, TrustedEvent::Pointer { kind, .. } if kind == "pointerrawupdate") && !crate::page::secure_context(cx) {
+        return Ok(true);
+    }
     let (tv, t) = match target {
         Some(n) if cx.doc().get(n).is_some() => (cx.wrap(rt, n)?, Tgt::Node(n)),
         Some(_) => return Ok(true),
@@ -295,20 +299,8 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
         }
     }
     // Pulsar fuera de los popovers `auto` y dialogos `closedby=any` abiertos los cierra (cierre ligero).
-    if ty == "pointerdown" || ty == "pointerup" || (ty == "mousedown" && !cx.page.borrow().popovers.is_empty()) {
-        (crate::areas::areas().forms.light_dismiss)(
-            cx,
-            rt,
-            &ty,
-            match t {
-                Tgt::Node(n) => Some(n),
-                _ => None,
-            },
-            match ev {
-                TrustedEvent::Mouse { data, .. } | TrustedEvent::Pointer { data, .. } => Some((data.client_x, data.client_y)),
-                _ => None,
-            },
-        )?;
+    if ty == "pointerdown" || ty == "pointerup" {
+        light_dismiss(cx, rt, &ty, t, ev)?;
     }
     let r = match t {
         Tgt::Node(n) if ty == "click" => (crate::areas::areas().forms.dispatch_click)(cx, rt, n, tv, v, d),
@@ -321,6 +313,25 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     cx.page.borrow_mut().user_activation = prev;
     let _ = Value::UNDEFINED;
     r
+}
+
+/// El cierre ligero de popovers y dialogos, con `ty` `pointerdown`, `pointerup` o `release` (ya
+/// dados los sucesos de soltar).
+#[doc(hidden)] // interno de sillar-webapi
+pub fn light_dismiss(cx: &Cx, rt: &mut Runtime, ty: &str, t: Tgt, ev: &TrustedEvent) -> Res<()> {
+    (crate::areas::areas().forms.light_dismiss)(
+        cx,
+        rt,
+        ty,
+        match t {
+            Tgt::Node(n) => Some(n),
+            _ => None,
+        },
+        match ev {
+            TrustedEvent::Mouse { data, .. } | TrustedEvent::Pointer { data, .. } => Some((data.client_x, data.client_y)),
+            _ => None,
+        },
+    )
 }
 
 /// El `input` de un control que el usuario (o su clic) cambia: sale de las raices de sombra.

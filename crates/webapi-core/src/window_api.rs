@@ -93,6 +93,17 @@ pub(crate) fn finish_realm(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     if no_uad {
         rt.delete_property(g, "NavigatorUAData").map_err(|e| cx.jerr(e))?;
     }
+    // `onpointerrawupdate` tambien es `[SecureContext]`.
+    if !secure {
+        for class in ["HTMLElement", "SVGElement", "MathMLElement", "Document", "Window"] {
+            let ctor = rt.get_property(g, class).map_err(|e| cx.jerr(e))?;
+            if ctor.is_object() {
+                let proto = rt.get_property(ctor, "prototype").map_err(|e| cx.jerr(e))?;
+                rt.delete_property(proto, "onpointerrawupdate").map_err(|e| cx.jerr(e))?;
+            }
+        }
+        rt.delete_property(g, "onpointerrawupdate").map_err(|e| cx.jerr(e))?;
+    }
     Ok(())
 }
 

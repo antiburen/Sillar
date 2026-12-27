@@ -331,6 +331,8 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
         let mut data =
             EventData { ty: ty.into(), bubbles, cancelable, composed, initialized: true, time: crate::window_api::coarse_now(cx), ..Default::default() };
         let mut js: Vec<(&'static str, Value)> = Vec::new();
+        // Las listas nuevas no las sostiene nadie hasta quedar en el suceso.
+        let mut kept = Vec::new();
         for (name, f) in members_of(members) {
             let v = dict_get(cx, rt, dict, name)?;
             match f {
@@ -375,6 +377,19 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
             }
         }
         if class == "PointerEvent" {
+            for (name, slot) in [("coalescedEvents", "coalescedGiven"), ("predictedEvents", "predictedGiven")] {
+                let v = dict_get(cx, rt, dict, name)?;
+                if v.is_undefined() {
+                    continue;
+                }
+                let items = list_from(cx, rt, v, 65536)?;
+                if !items.iter().all(|&e| is_platform_object(cx, rt, e, "PointerEvent")) {
+                    return Err(cx.type_error(rt, &format!("Failed to read the '{name}' property from 'PointerEventInit': not a PointerEvent.")));
+                }
+                let list = array(rt, &items)?;
+                kept.push(rt.root(list));
+                js.push((slot, list));
+            }
             if dict_get(cx, rt, dict, "width")?.is_undefined() {
                 data.set_num("width", 1.0);
             }
@@ -1533,6 +1548,7 @@ pub const GLOBAL_HANDLERS: &[&str] = &[
     "wheel",
     "mousewheel",
     "pointerdown",
+    "pointerrawupdate",
     "pointermove",
     "pointerup",
     "pointercancel",
@@ -1579,7 +1595,6 @@ const OTHER_HANDLERS: &[&str] = &[
     "fullscreenerror",
     "leavepictureinpicture",
     "orientationchange",
-    "pointerrawupdate",
     "repeat",
     "search",
     "waitingforkey",
@@ -2217,14 +2232,21 @@ fn mouse_page(axis: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
         num(c + if axis == 0 { vp.scroll_x } else { vp.scroll_y })
     }
 }
-/// Un `pointermove` del navegador trae dentro el propio movimiento, como en Chrome: una copia que
-/// no burbujea ni se cancela, la misma en cada llamada. Uno creado por un guion no trae ninguno.
+/// Una lista nueva con los sucesos que dio el guion en `slot` del diccionario.
+fn given_events(cx: &Cx, rt: &mut Runtime, this: Value, slot: &str) -> HostResult {
+    let list = cx.slot_get(rt, this, slot)?;
+    let items = if list.is_object() { own_list(cx, rt, list)? } else { Vec::new() };
+    array(rt, &items)
+}
+/// Un movimiento del navegador trae dentro el suyo, como en Chrome: una copia que no burbujea ni se
+/// cancela, la misma en cada llamada. Uno creado por un guion, los que le dio.
 fn coalesced_events(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let d = this_event(cx, rt, call)?;
-    let Some(from) = with_event(cx, d, |e| (e.trusted && &*e.ty == "pointermove").then(|| e.clone())).flatten() else { return array(rt, &[]) };
+    let moved = |e: &mut EventData| (e.trusted && matches!(&*e.ty, "pointermove" | "pointerrawupdate")).then(|| e.clone());
+    let Some(from) = with_event(cx, d, moved).flatten() else { return given_events(cx, rt, call.this, "coalescedGiven") };
     let mut one = cx.slot_get(rt, call.this, "coalesced")?;
     if !one.is_object() {
-        let (v, n) = new_trusted_event(cx, rt, "PointerEvent", "pointermove", false, false)?;
+        let (v, n) = new_trusted_event(cx, rt, "PointerEvent", &from.ty, false, false)?;
         with_event(cx, n, |e| (e.time, e.nums, e.strs) = (from.time, from.nums, from.strs));
         let target = target_of_event(cx, rt, call.this);
         set_event_target(cx, rt, v, target);
@@ -2380,7 +2402,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
                 .getter("offsetX", mouse_offset(0))
                 .getter("offsetY", mouse_offset(1)),
             "KeyboardEvent" => c.method("initKeyboardEvent", 1, init_keyboard_event).method("getModifierState", 1, modifier_state),
-            "PointerEvent" => c.method("getCoalescedEvents", 0, coalesced_events).method("getPredictedEvents", 0, |_, rt, _| array(rt, &[])),
+            "PointerEvent" => c
+                .method("getCoalescedEvents", 0, coalesced_events)
+                .method("getPredictedEvents", 0, |cx, rt, call| given_events(cx, rt, call.this, "predictedGiven")),
             "BeforeUnloadEvent" => c.accessor(
                 "returnValue",
                 |cx, rt, call| {
