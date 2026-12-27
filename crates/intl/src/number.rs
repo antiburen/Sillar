@@ -452,13 +452,11 @@ fn subpatterns(p: &str) -> (&str, Option<&str>) {
 /// Tamanos de grupo primario y secundario de un patron.
 fn grouping(pattern: &str) -> (usize, usize) {
     let (_, core, _) = split_pattern(subpatterns(pattern).0);
-    let int = core.split('.').next().unwrap_or("");
-    let groups: Vec<&str> = int.split(',').collect();
-    if groups.len() < 2 {
-        return (0, 0);
-    }
-    let primary = groups[groups.len() - 1].len();
-    let secondary = if groups.len() > 2 { groups[groups.len() - 2].len() } else { primary };
+    // Los grupos, desde el ultimo.
+    let mut groups = core.split('.').next().unwrap_or("").rsplit(',');
+    let primary = groups.next().map_or(0, str::len);
+    let Some(second) = groups.next() else { return (0, 0) };
+    let secondary = if groups.next().is_some() { second.len() } else { primary };
     (primary, secondary)
 }
 
@@ -478,15 +476,16 @@ impl Affix<'_> {
     /// Emite las partes de un prefijo o sufijo. `inner_last`: el nucleo numerico va a
     /// continuacion (prefijo) o justo antes (sufijo).
     fn emit(&self, affix: &str, prefix: bool, out: &mut Vec<Part>) {
-        let chars: Vec<char> = affix.chars().collect();
+        let mut chars = affix.chars().peekable();
         let mut quoted = false;
-        let mut i = 0;
         let mut pending = String::new();
-        let mut items: Vec<Part> = Vec::new();
-        let flush = |pending: &mut String, items: &mut Vec<Part>| {
+        // Si este afijo ya ha escrito algo.
+        let mut any = false;
+        let flush = |pending: &mut String, items: &mut Vec<Part>, any: &mut bool| {
             if pending.is_empty() {
                 return;
             }
+            *any = true;
             if self.text == "literal" {
                 push(items, "literal", pending);
             } else {
@@ -494,20 +493,15 @@ impl Affix<'_> {
                 let lead = &pending[..pending.len() - t.len()];
                 let core = t.trim_end_matches(|c: char| c.is_whitespace());
                 push(items, "literal", lead);
-                if !core.is_empty() {
-                    items.push((self.text, core.to_string()));
-                }
+                push(items, self.text, core);
                 push(items, "literal", &t[core.len()..]);
             }
             pending.clear();
         };
-        while i < chars.len() {
-            let c = chars[i];
-            i += 1;
+        while let Some(c) = chars.next() {
             if c == '\'' {
-                if chars.get(i) == Some(&'\'') {
+                if chars.next_if_eq(&'\'').is_some() {
                     pending.push('\'');
-                    i += 1;
                 } else {
                     quoted = !quoted;
                 }
@@ -519,44 +513,43 @@ impl Affix<'_> {
             }
             match c {
                 '¤' => {
-                    flush(&mut pending, &mut items);
-                    while chars.get(i) == Some(&'¤') {
-                        i += 1;
-                    }
+                    flush(&mut pending, out, &mut any);
+                    while chars.next_if_eq(&'¤').is_some() {}
                     if let Some(cur) = self.currency {
-                        let at_inner = if prefix { i == chars.len() } else { items.is_empty() };
+                        let at_inner = if prefix { chars.peek().is_none() } else { !any };
                         let edge = if prefix { cur.chars().next_back() } else { cur.chars().next() };
                         let spaced = at_inner && edge.is_some_and(|e| e.is_alphabetic()) && if prefix { self.digits.0 } else { self.digits.1 };
                         if spaced && !prefix {
-                            push(&mut items, "literal", NBSP);
+                            push(out, "literal", NBSP);
                         }
-                        items.push(("currency", cur.to_string()));
+                        push(out, "currency", cur);
+                        any = true;
                         if spaced && prefix {
-                            push(&mut items, "literal", NBSP);
+                            push(out, "literal", NBSP);
                         }
                     }
                 }
                 '%' => {
-                    flush(&mut pending, &mut items);
-                    items.push(("percentSign", self.percent.to_string()));
+                    flush(&mut pending, out, &mut any);
+                    push(out, "percentSign", self.percent);
+                    any = true;
                 }
                 '‰' => {
-                    flush(&mut pending, &mut items);
-                    items.push(("perMille", self.per_mille.to_string()));
+                    flush(&mut pending, out, &mut any);
+                    push(out, "perMille", self.per_mille);
+                    any = true;
                 }
                 '-' | '+' => {
-                    flush(&mut pending, &mut items);
+                    flush(&mut pending, out, &mut any);
                     if let Some(s) = self.sign {
-                        items.push((self.sign_kind, s.to_string()));
+                        push(out, self.sign_kind, s);
+                        any = true;
                     }
                 }
                 _ => pending.push(c),
             }
         }
-        flush(&mut pending, &mut items);
-        for (k, t) in items {
-            push(out, k, &t);
-        }
+        flush(&mut pending, out, &mut any);
     }
 }
 
@@ -609,7 +602,8 @@ impl NumberFormat {
         }
         (e, d, i, f)
     }
-    fn group(&self, int: &str, out: &mut Vec<Part>) {
+    /// El entero en sus grupos, de izquierda a derecha.
+    fn groups<'a>(&self, int: &'a str) -> impl Iterator<Item = &'a str> {
         let (primary, secondary) = grouping(self.node.sub("n.pat").s(0));
         let min = match self.use_grouping {
             "always" => 1,
@@ -617,22 +611,55 @@ impl NumberFormat {
             "auto" => self.node.get_str("n.mgd").and_then(|s| s.parse().ok()).unwrap_or(1),
             _ => usize::MAX,
         };
-        if primary == 0 || min == usize::MAX || int.len() < primary + min {
-            push(out, "integer", int);
-            return;
+        // Donde acaba el primer grupo.
+        let head = if primary == 0 || min == usize::MAX || int.len() < primary + min {
+            int.len()
+        } else if secondary > 0 {
+            (int.len() - primary - 1) % secondary + 1
+        } else {
+            int.len() - primary
+        };
+        let next = move |&(_, end): &(usize, usize)| {
+            let left = int.len() - end;
+            (left > 0).then(|| (end, if left > primary { end + secondary } else { int.len() }))
+        };
+        std::iter::successors(Some((0, head)), next).map(move |(from, to)| &int[from..to])
+    }
+    fn group(&self, int: &str, out: &mut Vec<Part>) {
+        for (i, digits) in self.groups(int).enumerate() {
+            if i > 0 {
+                out.push(("group", self.sym(1).to_string()));
+            }
+            push(out, "integer", digits);
         }
-        let sep = self.sym(1);
-        let mut cuts = vec![int.len() - primary];
-        while secondary > 0 && cuts[cuts.len() - 1] > secondary {
-            cuts.push(cuts[cuts.len() - 1] - secondary);
+    }
+    /// Un decimal corriente, escrito de una vez y sin partes: lo que da `toLocaleString()`. Nada si no
+    /// es ese caso.
+    fn plain(&self, x: &Dec) -> Option<String> {
+        if self.style != "decimal" || self.notation != "standard" || x.special != 0 {
+            return None;
         }
-        let mut at = 0;
-        for c in cuts.iter().rev() {
-            out.push(("integer", int[at..*c].to_string()));
-            out.push(("group", sep.to_string()));
-            at = *c;
+        let (positive, negative) = subpatterns(self.node.sub("n.pat").s(0));
+        let (prefix, _, suffix) = split_pattern(positive);
+        if negative.is_some() || !prefix.is_empty() || !suffix.is_empty() {
+            return None;
         }
-        out.push(("integer", int[at..].to_string()));
+        let (rounded, int, frac) = self.d.format(x);
+        let mut out = String::with_capacity(int.len() * 2 + frac.len() + 4);
+        if let Some(sign) = self.sign_for(x.neg, rounded.is_zero(), false) {
+            out.push_str(self.sym(if sign == '-' { 4 } else { 3 }));
+        }
+        for (i, digits) in self.groups(&int).enumerate() {
+            if i > 0 {
+                out.push_str(self.sym(1));
+            }
+            out.push_str(digits);
+        }
+        if !frac.is_empty() {
+            out.push_str(self.sym(0));
+            out.push_str(&frac);
+        }
+        Some(out)
     }
     fn currency_text(&self) -> &str {
         let code = self.currency.as_str();
@@ -778,11 +805,13 @@ impl NumberFormat {
                 });
             }
         }
-        let cat = match &shown {
+        // La categoria de plural solo hace falta para los textos con nombre.
+        let cat = || match &shown {
             Some(o) => plural::category(self.data, false, o),
             None => "other",
         };
         if name_style {
+            let cat = cat();
             let code = self.currency.as_str();
             let name = self
                 .node
@@ -804,7 +833,7 @@ impl NumberFormat {
             }
             l.outer = around(out);
         } else if self.style == "unit" {
-            l.outer = around(self.unit_parts(hole(), cat));
+            l.outer = around(self.unit_parts(hole(), cat()));
         }
         l
     }
@@ -875,7 +904,17 @@ impl NumberFormat {
         self.layers(x).assemble(true, true)
     }
     pub fn format(&self, x: &Dec) -> String {
-        join(&self.parts(x))
+        if let Some(plain) = self.plain(x) {
+            return plain;
+        }
+        // Los textos de las capas seguidos, sin montar antes las partes.
+        let l = self.layers(x);
+        let layers = [&l.outer.0, &l.middle.0, &l.inner.0, &l.core, &l.inner.1, &l.middle.1, &l.outer.1];
+        let mut out = String::with_capacity(layers.iter().flat_map(|layer| layer.iter()).map(|p| p.1.len()).sum());
+        for p in layers.into_iter().flatten() {
+            out.push_str(&p.1);
+        }
+        out
     }
     /// Operandos de plural del numero tal como se mostraria.
     pub fn operands(&self, x: &Dec) -> plural::Operands {

@@ -36,7 +36,7 @@ pub fn pieces(pattern: &str) -> Vec<Piece<'_>> {
 
 /// Sustituye los argumentos de un patron por cadenas.
 pub fn fill_str(pattern: &str, args: &[&str]) -> String {
-    let mut s = String::new();
+    let mut s = String::with_capacity(pattern.len() + args.iter().map(|a| a.len()).sum::<usize>());
     for p in pieces(pattern) {
         match p {
             Piece::Lit(l) => s.push_str(l),

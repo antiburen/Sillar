@@ -27,15 +27,19 @@ impl Node {
         Node(u32_at(4))
     }
     pub fn str(self) -> &'static str {
+        std::str::from_utf8(self.text()).unwrap_or("")
+    }
+    /// Los octetos de una cadena, sin comprobar que sean UTF-8: para comparar claves.
+    fn text(self) -> &'static [u8] {
         let o = self.0 as usize;
         if o == 0 {
-            return "";
+            return b"";
         }
         let n = match BLOB.get(o..o + 2) {
             Some(b) => u16::from_le_bytes([b[0], b[1]]) as usize,
             None => 0,
         };
-        BLOB.get(o + 2..o + 2 + n).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("")
+        BLOB.get(o + 2..o + 2 + n).unwrap_or(b"")
     }
     /// Numero de elementos de una lista o de un mapa.
     pub fn len(self) -> usize {
@@ -62,9 +66,9 @@ impl Node {
         let (mut lo, mut hi) = (0, self.len());
         while lo < hi {
             let mid = (lo + hi) / 2;
-            let (k, v) = self.entry(mid);
-            match k.as_bytes().cmp(key.as_bytes()) {
-                std::cmp::Ordering::Equal => return Some(v),
+            let o = self.0 as usize + 4 + mid * 8;
+            match Node(u32_at(o)).text().cmp(key.as_bytes()) {
+                std::cmp::Ordering::Equal => return Some(Node(u32_at(o + 4))),
                 std::cmp::Ordering::Less => lo = mid + 1,
                 std::cmp::Ordering::Greater => hi = mid,
             }

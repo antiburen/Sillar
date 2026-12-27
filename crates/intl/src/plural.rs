@@ -80,14 +80,10 @@ pub fn category(tag: &str, ordinal: bool, o: &Operands) -> &'static str {
     // Como ICU, las categorias se prueban por orden alfabetico, no en el de CLDR: en frances
     // `many` (exponentes fuera de 0..5) va antes que `one`, y `5E-1` o `1E21` son `many`.
     let rules = rules(tag, ordinal);
-    let mut cats: Vec<(&str, &str)> = rules.split(';').filter_map(|r| r.split_once(':')).collect();
-    cats.sort_by_key(|c| c.0);
-    for (cat, rule) in cats {
-        if matches(rule, o) {
-            return ORDER.iter().find(|c| **c == cat).copied().unwrap_or("other");
-        }
-    }
-    "other"
+    ["few", "many", "one", "two", "zero"]
+        .into_iter()
+        .find(|cat| rules.split(';').filter_map(|r| r.split_once(':')).any(|(c, rule)| c == *cat && matches(rule, o)))
+        .unwrap_or("other")
 }
 
 pub fn categories(tag: &str, ordinal: bool) -> Vec<&'static str> {

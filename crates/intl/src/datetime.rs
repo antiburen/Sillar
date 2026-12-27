@@ -117,52 +117,67 @@ pub fn offset_name(min: i32) -> String {
 
 // ---- patrones ----
 
+/// Un numero con `n` cifras como minimo (una o dos).
+fn pad(v: u32, n: usize) -> String {
+    if v >= 100 {
+        return v.to_string();
+    }
+    let mut s = String::with_capacity(2);
+    if v >= 10 {
+        s.push(char::from(b'0' + (v / 10) as u8));
+    } else if n >= 2 {
+        s.push('0');
+    }
+    s.push(char::from(b'0' + (v % 10) as u8));
+    s
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Lit(String),
     Field(char, usize),
 }
 
-pub fn tokenize(p: &str) -> Vec<Tok> {
-    let chars: Vec<char> = p.chars().collect();
-    let mut out: Vec<Tok> = Vec::new();
-    let lit = |out: &mut Vec<Tok>, c: char| match out.last_mut() {
-        Some(Tok::Lit(s)) => s.push(c),
-        _ => out.push(Tok::Lit(c.to_string())),
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\'' {
-            if chars.get(i + 1) == Some(&'\'') {
-                lit(&mut out, '\'');
-                i += 2;
-                continue;
-            }
-            i += 1;
-            while i < chars.len() {
-                if chars[i] == '\'' {
-                    if chars.get(i + 1) == Some(&'\'') {
-                        lit(&mut out, '\'');
-                        i += 2;
-                        continue;
-                    }
-                    break;
+/// Un trozo de un patron: un caracter de texto o un campo.
+enum Mark {
+    Text(char),
+    Field(char, usize),
+}
+
+/// Los trozos de un patron, de uno en uno y sin construir nada.
+fn marks(p: &str) -> impl Iterator<Item = Mark> {
+    let mut chars = p.chars().peekable();
+    let mut quoted = false;
+    std::iter::from_fn(move || {
+        loop {
+            let c = chars.next()?;
+            if c == '\'' {
+                if chars.next_if_eq(&'\'').is_some() {
+                    return Some(Mark::Text('\''));
                 }
-                lit(&mut out, chars[i]);
-                i += 1;
+                quoted = !quoted;
+            } else if !quoted && c.is_ascii_alphabetic() {
+                let mut n = 1;
+                while chars.next_if_eq(&c).is_some() {
+                    n += 1;
+                }
+                return Some(Mark::Field(c, n));
+            } else {
+                return Some(Mark::Text(c));
             }
-            i += 1;
-        } else if c.is_ascii_alphabetic() {
-            let mut n = 1;
-            while chars.get(i + n) == Some(&c) {
-                n += 1;
-            }
-            out.push(Tok::Field(c, n));
-            i += n;
-        } else {
-            lit(&mut out, c);
-            i += 1;
+        }
+    })
+}
+
+pub fn tokenize(p: &str) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    for mark in marks(p) {
+        match mark {
+            Mark::Field(c, n) => out.push(Tok::Field(c, n)),
+            Mark::Text(c) => match out.last_mut() {
+                Some(Tok::Lit(s)) => s.push(c),
+                _ => out.push(Tok::Lit(c.to_string())),
+            },
         }
     }
     out
@@ -553,15 +568,14 @@ impl DateFormat {
         let f = fields(local);
         let (year, month, day, hour, minute, second, ms, weekday) =
             (f[0], f[1] as usize % 12, f[2] as u32, f[3] as u32, f[4] as u32, f[5] as u32, f[6] as u32, f[7] as usize % 7);
-        let pad = |v: u32, n: usize| format!("{v:0n$}");
-        let mut out: Vec<Part> = Vec::new();
-        for tok in tokenize(pattern) {
-            match tok {
-                Tok::Lit(l) => match out.last_mut() {
-                    Some(p) if p.0 == "literal" => p.1.push_str(&l),
-                    _ => out.push(("literal", l)),
+        let mut out: Vec<Part> = Vec::with_capacity(16);
+        for mark in marks(pattern) {
+            match mark {
+                Mark::Text(l) => match out.last_mut() {
+                    Some(p) if p.0 == "literal" => p.1.push(l),
+                    _ => out.push(("literal", l.to_string())),
                 },
-                Tok::Field(c, n) => {
+                Mark::Field(c, n) => {
                     let w3 = |n: usize| match n {
                         4 => 1,
                         5 => 2,
@@ -571,7 +585,7 @@ impl DateFormat {
                         'G' => ("era", self.node.sub("d.era").s(w3(n) * 2 + usize::from(year > 0.0)).to_string()),
                         'y' | 'Y' | 'u' | 'r' => {
                             let y = if year > 0.0 { year } else { 1.0 - year };
-                            ("year", if n == 2 { format!("{:02}", y as i64 % 100) } else { format!("{:0n$}", y as i64) })
+                            ("year", if n == 2 { pad((y as i64 % 100) as u32, 2) } else { format!("{:0n$}", y as i64) })
                         }
                         'M' | 'L' => (
                             "month",

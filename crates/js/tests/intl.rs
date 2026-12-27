@@ -350,3 +350,14 @@ fn spanish_enye_however_written() {
         c('\\u00f1', 'nz', { sensitivity: 'base' }), c('n\\u0303', 'n', { sensitivity: 'base' })].join()";
     assert_eq!(ev(&mut rt, src), "0,1,1,-1,0,1,1,-1,1,-1,1,-1,-1,-1,1,1,1");
 }
+
+/// `format` escribe los decimales corrientes de una vez; `formatToParts`, por partes: lo mismo.
+#[test]
+fn format_and_its_parts_spell_the_same() {
+    let mut rt = Runtime::new(Limits::default());
+    let src = "const values = [0, -0, 1, -1, 12, 999, 1000, 1234, 12345, 123456, 1234567.891, -1234567.891, 1e21, 123456789012345680000, 1e-7, 0.0004, -0.0004, 99.9995, 999999.9995, Infinity, -Infinity, NaN, 5e-324, 1.7976931348623157e308]; \
+        const options = [undefined, { useGrouping: false }, { useGrouping: 'min2' }, { useGrouping: 'always' }, { signDisplay: 'always' }, { signDisplay: 'exceptZero' }, { signDisplay: 'negative' }, { signDisplay: 'never' }, { minimumFractionDigits: 2 }, { maximumSignificantDigits: 3 }, { minimumIntegerDigits: 6 }]; \
+        let bad = ''; for (const l of ['en', 'es', 'es-ES', 'es-MX', 'de', 'fr', 'it', 'pt', 'pt-PT', 'ca', 'gl', 'eu', 'en-GB', 'en-IN', 'de-CH']) for (const o of options) { const f = new Intl.NumberFormat(l, o); \
+        for (const v of values) { const a = f.format(v), b = f.formatToParts(v).map(p => p.value).join(''); if (a !== b) bad += l + ' ' + JSON.stringify(o) + ' ' + v + ': ' + a + ' / ' + b + ';' } } bad";
+    assert_eq!(ev(&mut rt, src), "");
+}
