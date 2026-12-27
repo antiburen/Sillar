@@ -292,6 +292,13 @@ impl Compositor {
     /// Entrega el fotograma que toque y pide el siguiente permiso.
     fn step(&mut self, page: PageId, now: Instant) {
         let Some(v) = self.views.get_mut(&page) else { return };
+        // Lo grabado para un tamano que ya no es el suyo (el `Resize` llego con la grabacion en
+        // camino) no se mostrara nunca, y el hilo principal espera verlo antes de grabar otra cosa:
+        // sin avisarle, el tamano nuevo no salia hasta `COMMIT_TIMEOUT`.
+        if v.unseen && v.composer.size().is_some_and(|size| size != (v.width, v.height)) {
+            v.unseen = false;
+            let _ = self.main.send(Wake::Shown(page));
+        }
         if v.asked.is_some_and(|a| now >= a + TICK_TIMEOUT) {
             // El navegador no contesta (ventana tapada, otra sesion): se sigue sin el.
             (v.token, v.asked) = (true, None);
@@ -539,6 +546,35 @@ mod tests {
         assert!(c.views[&1].held);
         c.step(1, later);
         assert!(c.views[&1].held, "soltada en el acto");
+    }
+
+    /// Un cambio de tamano con un fotograma en camino (entrar o salir de pantalla completa) no deja
+    /// al hilo principal esperando a que se muestre lo grabado para el tamano de antes: graba ya el
+    /// nuevo.
+    #[test]
+    fn a_frame_recorded_for_the_old_size_does_not_hold_the_next_one() {
+        let (chan, _browser) = Channel::pair().unwrap();
+        let (main, woken) = wait::channel();
+        let raster = sillar_gfx::Renderer::new(sillar_gfx::RenderOptions::default(), 1 << 20, 1 << 20);
+        let mut c = Compositor { chan: Arc::new(chan), main, positions: Positions::default(), raster, views: HashMap::new() };
+        c.handle(Msg::Browser(ToRenderer::CreatePage { page: 1, width: 100, height: 100, scale: 1.0, zoom: 1.0, visible: true, background: false }));
+        let list = Arc::new(sillar_gfx::DisplayList::default());
+        let commit = |c: &mut Compositor, side| {
+            let frame = Some(Arc::new(Frame::still(list.clone(), side, side)));
+            c.handle(Msg::Commit { page: 1, doc: 0, frame, order: None });
+            c.step(1, Instant::now());
+        };
+        let shown = || matches!(woken.try_recv(), Ok(Wake::Shown(1)));
+        // El tamano nuevo llega antes que lo que la pagina grabo con el viejo.
+        c.handle(Msg::Browser(ToRenderer::Resize { page: 1, width: 200, height: 200, scale: 1.0 }));
+        commit(&mut c, 100);
+        assert!(shown(), "la pagina espera un fotograma que no se va a pintar");
+        // Y despues de que la pagina lo grabara, sin haberse pintado aun (no habia superficie).
+        commit(&mut c, 200);
+        assert!(!shown(), "lo del tamano de ahora se pintara cuando haya donde");
+        c.handle(Msg::Browser(ToRenderer::Resize { page: 1, width: 300, height: 300, scale: 1.0 }));
+        c.step(1, Instant::now());
+        assert!(shown());
     }
 
     /// La rueda girada mientras se veia un documento no toca el siguiente: ni lo desplaza ni le llega.
