@@ -17,6 +17,7 @@ sillar-sys = { workspace = true, optional = true }
 pruebas = ["dep:sillar-sys"]
 
 [dev-dependencies]
+sillar-crypto = { workspace = true, features = ["pruebas"] }
 sillar-sys.workspace = true
 
 [lints]

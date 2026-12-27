@@ -57,7 +57,7 @@ crate sillar-text       1  sillar-codec sillar-unicode
 # Direct3D 11 y DirectComposition (con unsafe).
 crate sillar-sys-gpu     2  sillar-sys sillar-sys-ffi
 crate sillar-webgl-gpu  3  sillar-sys sillar-webgl sillar-sys-gpu
-crate sillar-crypto     2  sillar-sys sillar-url
+crate sillar-crypto     2  sillar-sys sillar-url dev:sillar-crypto
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 2 sillar-sys sillar-sys-ffi
 crate sillar-coord      2  sillar-sys sillar-url sillar-protocol

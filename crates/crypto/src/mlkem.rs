@@ -383,9 +383,15 @@ fn equal_mask(a: &[u8; CT_LEN], b: &[u8; CT_LEN]) -> u8 {
 }
 
 impl DecapsKey {
+    /// Como [`Self::de_semilla`], para pruebas con vectores: el producto solo genera con azar del sistema.
+    #[cfg(any(test, feature = "pruebas"))]
+    pub fn from_seed(seed: &[u8; 64]) -> (DecapsKey, [u8; EK_LEN]) {
+        DecapsKey::de_semilla(seed)
+    }
+
     /// `ML-KEM.KeyGen_internal(d, z)` (algoritmo 16) con la semilla `d || z`. Devuelve tambien la
     /// clave de encapsulado.
-    pub fn from_seed(seed: &[u8; 64]) -> (DecapsKey, [u8; EK_LEN]) {
+    fn de_semilla(seed: &[u8; 64]) -> (DecapsKey, [u8; EK_LEN]) {
         let (d, z) = seed.split_at(32);
         let mut dk = Box::new([0u8; DK_LEN]);
         let mut ek = [0u8; EK_LEN];
@@ -449,7 +455,7 @@ impl DecapsKey {
 pub fn generate() -> Result<(DecapsKey, [u8; EK_LEN]), Error> {
     let mut seed = [0u8; 64];
     crate::prim::random(&mut seed)?;
-    let pair = DecapsKey::from_seed(&seed);
+    let pair = DecapsKey::de_semilla(&seed);
     wipe(&mut seed);
     Ok(pair)
 }
@@ -474,15 +480,20 @@ fn check_encaps_key(ek: &[u8]) -> Result<(), Error> {
 pub fn encapsulate(ek: &[u8]) -> Result<([u8; CT_LEN], SharedSecret), Error> {
     let mut m = [0u8; 32];
     crate::prim::random(&mut m)?;
-    let r = encapsulate_with(ek, &m);
+    let r = encapsular(ek, &m);
     wipe(&mut m);
     r
 }
 
-/// `ML-KEM.Encaps_internal` (algoritmo 17) con el azar dado, para pruebas con vectores: fuera de
-/// ellas, [`encapsulate`].
-#[doc(hidden)]
+/// `ML-KEM.Encaps_internal` con el azar dado, para pruebas con vectores: fuera de ellas, [`encapsulate`] (un `m`
+/// repetido repite el cifrado y el secreto).
+#[cfg(any(test, feature = "pruebas"))]
 pub fn encapsulate_with(ek: &[u8], m: &[u8; 32]) -> Result<([u8; CT_LEN], SharedSecret), Error> {
+    encapsular(ek, m)
+}
+
+/// `ML-KEM.Encaps_internal` (algoritmo 17).
+fn encapsular(ek: &[u8], m: &[u8; 32]) -> Result<([u8; CT_LEN], SharedSecret), Error> {
     check_encaps_key(ek)?;
     let h = keccak::sha3_256(&[ek]);
     let mut g = keccak::sha3_512(&[m, &h]);

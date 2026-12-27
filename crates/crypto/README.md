@@ -20,8 +20,9 @@ List, for certificate wildcards in `x509::policy`).
 - `der`, `jwk`: DER and JWK readers and writers.
 - `keccak` (FIPS 202): `sha3_256`, `sha3_512`, `shake256` over several pieces, and `Keccak` / `Xof` to absorb and squeeze
   incrementally (SHA3-256/512, SHAKE128/256).
-- `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_seed` with `d || z`, `from_bytes`,
-  `decapsulate`), `SharedSecret`. Used by the `X25519MLKEM768` group of `sillar-tls`; not exposed to WebCrypto.
+- `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_bytes`, `decapsulate`),
+  `SharedSecret`. Used by the `X25519MLKEM768` group of `sillar-tls`; not exposed to WebCrypto. `from_seed` and
+  `encapsulate_with` (chosen randomness) only exist with the test-only feature `pruebas`.
 - `prim`: `HashKind`/`Hasher`/`Sha256`/`Sha512` (cloneable), `Hmac`, `hkdf_extract`, `hkdf_expand`, `hkdf_expand_label`,
   `derive_secret`, `Aes` (block cipher), `Aead` (`AeadAlg`: AES-128/256-GCM, ChaCha20-Poly1305; in place, tag apart), `X25519Key`, `EcdhKey`
   (P-256, P-384), `PublicKey::from_spki`, `verify` (`SigAlg`: ECDSA with DER signatures, RSA PKCS #1 v1.5 and PSS), `random`.

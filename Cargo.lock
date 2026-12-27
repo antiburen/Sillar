@@ -138,6 +138,7 @@ dependencies = [
 name = "sillar-crypto"
 version = "0.1.0"
 dependencies = [
+ "sillar-crypto",
  "sillar-sys",
  "sillar-url",
 ]

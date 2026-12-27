@@ -10,5 +10,13 @@ license.workspace = true
 sillar-sys.workspace = true
 sillar-url.workspace = true
 
+[features]
+# Solo para pruebas (nunca en el binario): `mlkem` con la semilla o el azar dados.
+pruebas = []
+
+[dev-dependencies]
+# Las pruebas de integracion usan los ganchos de `pruebas`.
+sillar-crypto = { path = ".", features = ["pruebas"] }
+
 [lints]
 workspace = true
