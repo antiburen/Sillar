@@ -7,7 +7,7 @@ use crate::filter::Graph;
 use crate::geom::{Color, IRect, Point, Rect, Transform};
 use crate::list::{BlendMode, BorderSide, BorderStyle, DisplayList, Filter, Item, Paint};
 use crate::paint::{PGradient, PImage, PPaint, scale_px};
-use crate::path::{LineCap, Path, Radii, Stroke, stroke_polygons};
+use crate::path::{LineCap, Path, Radii, Stroke, stroke_each};
 use rsm_text::font::{Font, OutlineSink};
 use rsm_text::glyph::{GlyphCache, GlyphMask, GlyphRenderOptions, Synthesis};
 use rsm_text::raster::{FillRule, Rasterizer};
@@ -121,19 +121,24 @@ fn lines_bbox(lines: &[[f32; 4]]) -> IRect {
 
 fn poly_lines(polys: &[Vec<(f32, f32)>], out: &mut Vec<[f32; 4]>) {
     for p in polys {
-        let n = p.len();
-        if n < 2 {
-            continue;
-        }
-        for i in 0..n {
-            let a = p[i];
-            let b = p[(i + 1) % n];
-            if a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite() && a.1 != b.1 {
-                out.push([a.0, a.1, b.0, b.1]);
-            }
-        }
+        polygon_lines(p, out);
         if out.len() > MAX_LINES {
             return;
+        }
+    }
+}
+
+/// Los bordes de un poligono, cerrado; los horizontales no cubren nada.
+fn polygon_lines(p: &[(f32, f32)], out: &mut Vec<[f32; 4]>) {
+    let n = p.len();
+    if n < 2 {
+        return;
+    }
+    for i in 0..n {
+        let a = p[i];
+        let b = p[(i + 1) % n];
+        if a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite() && a.1 != b.1 {
+            out.push([a.0, a.1, b.0, b.1]);
         }
     }
 }
@@ -994,10 +999,14 @@ fn stroke_lines(path: &Path, stroke: &Stroke, t: &Transform) -> Vec<[f32; 4]> {
     if s.width * sc < 1.0 && s.width > 0.0 {
         s.width = 1.0 / sc;
     }
-    let pg = stroke_polygons(&polys, &s, 0.2 / sc);
-    let tp: Vec<Vec<(f32, f32)>> = pg.into_iter().map(|p| p.into_iter().map(|(x, y)| t.apply_xy(x, y)).collect()).collect();
-    let mut v = Vec::new();
-    poly_lines(&tp, &mut v);
+    let (mut v, mut moved) = (Vec::new(), Vec::new());
+    stroke_each(&polys, &s, 0.2 / sc, &mut |p| {
+        if v.len() <= MAX_LINES {
+            moved.clear();
+            moved.extend(p.iter().map(|&(x, y)| t.apply_xy(x, y)));
+            polygon_lines(&moved, &mut v);
+        }
+    });
     v
 }
 

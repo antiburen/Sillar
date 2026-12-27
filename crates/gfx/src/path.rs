@@ -431,14 +431,15 @@ fn signed_area(p: &[(f32, f32)]) -> f32 {
     s * 0.5
 }
 
-fn push_poly(out: &mut Vec<Vec<(f32, f32)>>, mut p: Vec<(f32, f32)>) {
+/// Entrega el poligono con orientacion positiva; si no llega a tres puntos, nada.
+fn push_poly(f: &mut impl FnMut(&[(f32, f32)]), p: &mut [(f32, f32)]) {
     if p.len() < 3 {
         return;
     }
-    if signed_area(&p) < 0.0 {
+    if signed_area(p) < 0.0 {
         p.reverse();
     }
-    out.push(p);
+    f(p);
 }
 
 fn circle_poly(c: (f32, f32), r: f32, tol: f32) -> Vec<(f32, f32)> {
@@ -458,10 +459,17 @@ fn circle_poly(c: (f32, f32), r: f32, tol: f32) -> Vec<(f32, f32)> {
 
 /// Convierte polilineas en poligonos de relleno (todos con orientacion positiva; usar NonZero).
 pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) -> Vec<Vec<(f32, f32)>> {
-    let hw = s.width / 2.0;
     let mut out = Vec::new();
+    stroke_each(polys, s, tol, &mut |p| out.push(p.to_vec()));
+    out
+}
+
+/// Los poligonos de [`stroke_polygons`], cada uno segun sale y sin reservar memoria por cada
+/// lado: un trazo de texto son miles, y reservarlos costaba tanto como calcularlos.
+pub(crate) fn stroke_each(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32, f: &mut impl FnMut(&[(f32, f32)])) {
+    let hw = s.width / 2.0;
     if !(hw > 0.0 && hw.is_finite()) {
-        return out;
+        return;
     }
     let tol = tol.max(0.01);
     let dashed;
@@ -487,8 +495,8 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
             // Punto: solo extremos redondo/cuadrado.
             let c = p[0];
             match s.cap {
-                LineCap::Round => push_poly(&mut out, circle_poly(c, hw, tol)),
-                LineCap::Square => push_poly(&mut out, vec![(c.0 - hw, c.1 - hw), (c.0 + hw, c.1 - hw), (c.0 + hw, c.1 + hw), (c.0 - hw, c.1 + hw)]),
+                LineCap::Round => push_poly(f, &mut circle_poly(c, hw, tol)),
+                LineCap::Square => push_poly(f, &mut [(c.0 - hw, c.1 - hw), (c.0 + hw, c.1 - hw), (c.0 + hw, c.1 + hw), (c.0 - hw, c.1 + hw)]),
                 LineCap::Butt => {}
             }
             continue;
@@ -507,7 +515,7 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
             let a = p[i];
             let b = p[(i + 1) % n];
             let nn = normal(a, b);
-            push_poly(&mut out, vec![(a.0 + nn.0, a.1 + nn.1), (b.0 + nn.0, b.1 + nn.1), (b.0 - nn.0, b.1 - nn.1), (a.0 - nn.0, a.1 - nn.1)]);
+            push_poly(f, &mut [(a.0 + nn.0, a.1 + nn.1), (b.0 + nn.0, b.1 + nn.1), (b.0 - nn.0, b.1 - nn.1), (a.0 - nn.0, a.1 - nn.1)]);
         }
         // Uniones.
         let joins: Vec<usize> = if closed { (0..n).collect() } else { (1..n - 1).collect() };
@@ -526,8 +534,8 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
             let a = (v.0 + n0.0 * sgn, v.1 + n0.1 * sgn);
             let b = (v.0 + n1.0 * sgn, v.1 + n1.1 * sgn);
             match s.join {
-                LineJoin::Round => push_poly(&mut out, circle_poly(v, hw, tol)),
-                LineJoin::Bevel => push_poly(&mut out, vec![v, a, b]),
+                LineJoin::Round => push_poly(f, &mut circle_poly(v, hw, tol)),
+                LineJoin::Bevel => push_poly(f, &mut [v, a, b]),
                 LineJoin::Miter => {
                     let cos = ((n0.0 * n1.0 + n0.1 * n1.1) / (hw * hw)).clamp(-1.0, 1.0);
                     let ratio = (2.0 / (1.0 + cos).max(1e-9)).sqrt();
@@ -536,9 +544,9 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
                         let ml = (mid.0 * mid.0 + mid.1 * mid.1).sqrt().max(1e-12);
                         let len = hw * ratio;
                         let m = (v.0 + mid.0 / ml * len * sgn, v.1 + mid.1 / ml * len * sgn);
-                        push_poly(&mut out, vec![v, a, m, b]);
+                        push_poly(f, &mut [v, a, m, b]);
                     } else {
-                        push_poly(&mut out, vec![v, a, b]);
+                        push_poly(f, &mut [v, a, b]);
                     }
                 }
             }
@@ -547,15 +555,15 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
             for (end, other) in [(p[0], p[1]), (p[n - 1], p[n - 2])] {
                 match s.cap {
                     LineCap::Butt => {}
-                    LineCap::Round => push_poly(&mut out, circle_poly(end, hw, tol)),
+                    LineCap::Round => push_poly(f, &mut circle_poly(end, hw, tol)),
                     LineCap::Square => {
                         let (dx, dy) = (end.0 - other.0, end.1 - other.1);
                         let l = (dx * dx + dy * dy).sqrt().max(1e-12);
                         let d = (dx / l * hw, dy / l * hw);
                         let nn = (-d.1, d.0);
                         push_poly(
-                            &mut out,
-                            vec![
+                            f,
+                            &mut [
                                 (end.0 + nn.0, end.1 + nn.1),
                                 (end.0 + nn.0 + d.0, end.1 + nn.1 + d.1),
                                 (end.0 - nn.0 + d.0, end.1 - nn.1 + d.1),
@@ -567,7 +575,6 @@ pub fn stroke_polygons(polys: &[(Vec<(f32, f32)>, bool)], s: &Stroke, tol: f32) 
             }
         }
     }
-    out
 }
 
 #[cfg(test)]
