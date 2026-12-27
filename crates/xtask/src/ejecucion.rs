@@ -419,10 +419,10 @@ error: 4 targets failed:
         assert_eq!(
             d,
             [
-                "-p sillar-js --doc crates\\js\\src\\lib.rs - (line 11)",
-                "-p sillar-xtask --bins vigilar::pruebas::x",
                 "-p sillar --test gpu (el objetivo entero)",
                 "-p sillar --test media killing_the_decoder_only_breaks_the_element",
+                "-p sillar-js --doc crates\\js\\src\\lib.rs - (line 11)",
+                "-p sillar-xtask --bins vigilar::pruebas::x",
             ]
         );
         let m = f.iter().find(|f| f.prueba.as_deref() == Some("killing_the_decoder_only_breaks_the_element")).unwrap();
@@ -437,8 +437,8 @@ error: 4 targets failed:
         let s = "running 3 tests\n.F.\nminimos::a --- FAILED\nfailures:\n\n---- minimos::a stdout ----\npanico\n\nfailures:\n    minimos::a\n\ntest result: FAILED. 2 passed; 1 failed\nerror: test failed, to rerun pass `-p sillar-xtask --bin xtask`\nerror: test failed, to rerun pass `-p sillar --test media`\nerror: 2 targets failed:\n    `-p sillar-xtask --bin xtask`\n    `-p sillar --test media`\n";
         let f = analizar_salida(s);
         let d: Vec<String> = f.iter().map(Fallo::describir).collect();
-        assert_eq!(d, ["-p sillar-xtask --bin xtask minimos::a", "-p sillar --test media (el objetivo entero)"]);
-        assert_eq!(f[0].argumentos(), ["-p", "sillar-xtask", "--bin", "xtask", "--", "--exact", "minimos::a"]);
+        assert_eq!(d, ["-p sillar --test media (el objetivo entero)", "-p sillar-xtask --bin xtask minimos::a"]);
+        assert_eq!(f[1].argumentos(), ["-p", "sillar-xtask", "--bin", "xtask", "--", "--exact", "minimos::a"]);
     }
 
     #[test]
