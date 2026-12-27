@@ -151,7 +151,9 @@ impl Doc {
         let joined = src.and_then(|s| self.base.join(s).ok()).filter(|u| u.as_str().len() <= MAX_URL);
         let wanted = match (srcdoc, joined) {
             (Some(s), _) => ("about:srcdoc".to_string(), Some(s)),
-            (None, Some(u)) if matches!(u.scheme(), "http" | "https" | "data") => (u.into_string(), None),
+            (None, Some(u)) if matches!(u.scheme(), "http" | "https" | "data") || u.scheme() == "file" && self.base.scheme() == "file" => {
+                (u.into_string(), None)
+            }
             (None, Some(u)) if u.scheme() == "blob" && iframe => self.blob_frame(n, u.into_string()),
             _ => ("about:blank".into(), None),
         };

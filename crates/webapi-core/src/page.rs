@@ -327,7 +327,8 @@ pub enum CookieAccess {
 
 #[doc(hidden)] // interno de sillar-webapi
 pub fn cookie_access(cx: &Cx) -> CookieAccess {
-    if cx.page.borrow().data_blocked {
+    // Uno del disco no tiene cookies ("cookie-averse"): se lee vacio y no se escribe, sin error.
+    if cx.page.borrow().data_blocked || cx.page.borrow().url.scheme() == "file" {
         CookieAccess::Blocked
     } else if cookie_allowed(cx) {
         CookieAccess::Open

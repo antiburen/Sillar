@@ -46,7 +46,7 @@ impl Doc {
         let script = script.filter(|s| {
             frame.is_some()
                 || s.inherited.is_some() && url.scheme() == "about"
-                || matches!(kind, DocKind::Html | DocKind::Svg) && matches!(url.scheme(), "http" | "https")
+                || matches!(kind, DocKind::Html | DocKind::Svg) && matches!(url.scheme(), "http" | "https" | "file")
         });
         // Un documento `about:` resuelve sus URL contra el que lo contiene, o el que lo pidio.
         let inherited_base = script.as_ref().and_then(|s| s.inherited.as_ref()).map(|i| i.1.as_str());

@@ -116,6 +116,36 @@ fn html_escape(s: &str) -> String {
     o
 }
 
+/// [`mime_for_path`] para lo que pide un `<video>` o un `<audio>`.
+pub fn mime_for_media(p: &std::path::Path) -> &'static str {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        _ => mime_for_path(p),
+    }
+}
+
+/// Un `Range` de un solo tramo (`bytes=a-` o `bytes=a-b`) sobre `total` bytes: el primero y el
+/// ultimo, o `Err` si empieza fuera. `None`: otra cosa, que se contesta entera.
+pub(crate) fn byte_range(value: &str, total: u64) -> Option<Result<(u64, u64), ()>> {
+    let (start, end) = value.trim().strip_prefix("bytes=")?.split_once('-')?;
+    let start: u64 = start.parse().ok()?;
+    let end: u64 = if end.is_empty() { u64::MAX } else { end.parse().ok()? };
+    if end < start {
+        return None;
+    }
+    Some(if start < total { Ok((start, end.min(total - 1))) } else { Err(()) })
+}
+
 /// Entradas maximas en un listado de directorio.
 const MAX_LISTING: usize = 10_000;
 
@@ -155,6 +185,18 @@ mod tests {
         assert!(d("data:text/plain;base64,%%%").is_none());
         assert!(d("data:nocomma").is_none());
         assert_eq!(d("data:image/png,a#frag").unwrap().body, b"a");
+    }
+
+    #[test]
+    fn ranges_of_a_local_file() {
+        assert_eq!(byte_range("bytes=0-", 10), Some(Ok((0, 9))));
+        assert_eq!(byte_range("bytes=2-4", 10), Some(Ok((2, 4))));
+        assert_eq!(byte_range("bytes=8-100", 10), Some(Ok((8, 9))));
+        assert_eq!(byte_range("bytes=10-", 10), Some(Err(())));
+        assert_eq!(byte_range("bytes=0-", 0), Some(Err(())));
+        for other in ["bytes=-4", "bytes=4-2", "bytes=0-1,3-4", "octetos=0-", "bytes=a-"] {
+            assert_eq!(byte_range(other, 10), None, "{other}");
+        }
     }
 
     #[test]

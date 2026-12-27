@@ -83,6 +83,8 @@ pub struct Places {
     mine: Vec<Key>,
     /// La carpeta del usuario.
     home: Option<Key>,
+    /// La temporal del usuario.
+    temp: Option<Key>,
     /// No se dan enteras.
     whole: Vec<Key>,
 }
@@ -186,13 +188,31 @@ impl Places {
                 None => system.push(Key::default()),
             }
         }
-        Places { trees, system, mine, home, whole }
+        // Una que contuviera la del usuario quitaria vetos a lo suyo.
+        let temp = path("TEMP").and_then(key).filter(|t| !home.as_ref().is_some_and(|h| h.within(t)));
+        Places { trees, system, mine, home, temp, whole }
     }
 
     /// Si la ruta resuelta `key` se puede tocar.
     pub(crate) fn allows(&self, key: &Key) -> Result<(), Refusal> {
+        self.allows_lent(key, false)
+    }
+
+    /// Si `key` esta dentro de la carpeta temporal del usuario (no es ella).
+    pub(crate) fn lent(&self, key: &Key) -> bool {
+        self.temp.as_ref().is_some_and(|t| key.within(t) && key.names.len() > t.names.len())
+    }
+
+    /// Si la carpeta del usuario es `key` o esta dentro de ella.
+    pub(crate) fn home_within(&self, key: &Key) -> bool {
+        self.home.as_ref().is_some_and(|h| h.within(key))
+    }
+
+    /// [`Places::allows`]; con `lent`, sin los vetos que contienen la carpeta temporal entera.
+    pub(crate) fn allows_lent(&self, key: &Key, lent: bool) -> Result<(), Refusal> {
         let spared = |tree: &Key| self.mine.iter().any(|m| m.within(tree) && key.within(m));
-        if self.trees.iter().any(|t| key.within(t)) || self.system.iter().any(|t| key.within(t) && !spared(t)) {
+        let around = |tree: &Key| lent && self.temp.as_ref().is_some_and(|t| t.within(tree));
+        if self.trees.iter().any(|t| key.within(t) && !around(t)) || self.system.iter().any(|t| key.within(t) && !spared(t)) {
             return Err(Refusal::System);
         }
         let Some(home) = self.home.as_ref().filter(|h| key.within(h)) else { return Ok(()) };

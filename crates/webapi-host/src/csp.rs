@@ -318,6 +318,11 @@ fn source_matches_with(src: &str, url: &Url, doc: &Url, paths: bool) -> bool {
         return false;
     }
     if s == "'self'" {
+        // Como Chrome: en un documento del disco, `'self'` son los archivos (el origen de cada uno es
+        // opaco, y cual puede leer lo decide el navegador).
+        if doc.scheme() == "file" && url.scheme() == "file" {
+            return true;
+        }
         // CSP3: el mismo origen, o el mismo servidor (con el mismo puerto o los dos por defecto)
         // con `https:`/`wss:`, o `http:`/`ws:` desde un documento `http:`.
         let ports = url.port() == doc.port() || (url.port().is_none_or(|p| p == 443) && doc.port().is_none_or(|p| p == 80));
@@ -542,6 +547,16 @@ mod tests {
         let p = Policy::parse("img-src 'self' *");
         assert!(!p.allows(IMG, &Url::parse("blob:https://a.test/0b1c").unwrap(), &doc));
         assert!(p.allows(IMG, &Url::parse("https://a.test/i.png").unwrap(), &doc));
+    }
+
+    /// En un documento del disco `'self'` admite archivos, como Chrome; en uno de la red, no.
+    #[test]
+    fn self_on_a_disk_document_takes_files() {
+        let (disk, web) = (Url::parse("file:///c:/a/p.html").unwrap(), Url::parse("https://a.test/p").unwrap());
+        let file = Url::parse("file:///c:/a/s.css").unwrap();
+        assert!(source_matches("'self'", &file, &disk));
+        assert!(!source_matches("'self'", &file, &web));
+        assert!(!source_matches("'self'", &Url::parse("https://a.test/s.css").unwrap(), &disk));
     }
 
     /// Comparacion de esquemas de CSP3 (§6.7.2.8), como Chrome: el `connect-src` real de

@@ -41,7 +41,12 @@ impl Processes {
             .filter_map(|id| Some((id, self.hosts.get(&id)?)))
             .filter(|(id, h)| {
                 let k = &h.key;
-                k.sandboxed && k.incognito == wanted.incognito && k.isolated == wanted.isolated && self.by_key.get(k) == Some(id)
+                !k.is_local()
+                    && !wanted.is_local()
+                    && k.sandboxed
+                    && k.incognito == wanted.incognito
+                    && k.isolated == wanted.isolated
+                    && self.by_key.get(k) == Some(id)
             })
             .min_by_key(|(id, h)| (h.key.site != wanted.site, h.pages.len(), *id))
             .map(|(_, h)| h.key.clone())

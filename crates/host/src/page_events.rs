@@ -46,6 +46,8 @@ pub struct PageNavigation {
     pub sandbox: u32,
     /// Solo si pide `about:blank`: lo que su documento hereda de quien la pide.
     pub inherited: Option<std::sync::Arc<crate::Inherited>>,
+    /// Solo si pide un `file:` que quien la pide puede leer: el archivo, ya comprobado.
+    pub local: Option<sillar_net::LocalRead>,
 }
 
 /// Eventos hacia la interfaz.

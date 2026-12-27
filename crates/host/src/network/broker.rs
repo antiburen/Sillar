@@ -74,6 +74,8 @@ pub struct DocContext {
     /// Banderas `sandbox` efectivas del documento: las de su contexto de navegacion (marco o
     /// ventana emergente) unidas a las de la directiva de CSP de su respuesta.
     pub sandbox: u32,
+    /// Si es del disco (`file:`) o lo escribio uno que lo es: que puede leer de el.
+    pub local: Option<crate::LocalDoc>,
 }
 
 impl DocContext {
@@ -171,10 +173,14 @@ pub fn build_request(
     referrer: p::ReferrerPolicy,
 ) -> Result<Request, Reject> {
     let url = Url::parse(url).map_err(|_| Reject::Policy("url"))?;
-    if !matches!(url.scheme(), "http" | "https" | "data") {
+    if !matches!(url.scheme(), "http" | "https" | "data" | "file") {
         return Err(Reject::Policy("esquema"));
     }
     let method = Method::parse(method).ok_or(Reject::Policy("metodo"))?;
+    let local = match url.scheme() {
+        "file" => Some(local_read(doc, &url, method == Method::Get && body.is_none(), dest, mode)?),
+        _ => None,
+    };
     // Fetch: una peticion `no-cors` solo admite los metodos CORS-safelisted.
     let no_cors = mode == p::RequestMode::NoCors;
     if no_cors && !matches!(method, Method::Get | Method::Head | Method::Post) {
@@ -193,6 +199,7 @@ pub fn build_request(
     }
     let mut req = Request::subresource(url, &doc.url, destination(dest), doc.top_site.clone());
     req.method = method;
+    req.local = local;
     req.initiator = Some(doc.origin.clone());
     req.top_level_origin = Some(doc.top_origin.clone());
     req.initiator_address_space = doc.address_space;
@@ -249,6 +256,26 @@ pub fn build_request(
         req.body = b;
     }
     Ok(req)
+}
+
+/// El archivo de una peticion a `file:`. Solo la hace un documento del disco, para lo que usa como
+/// script clasico, estilo, imagen, fuente o medio: nunca con CORS (salvo las fuentes, como Chrome),
+/// con `fetch` ni para un worker.
+fn local_read(doc: &DocContext, url: &Url, get: bool, dest: p::Destination, mode: p::RequestMode) -> Result<sillar_net::LocalRead, Reject> {
+    use sillar_fsaccess::Kind;
+    let local = doc.local.as_ref().ok_or(Reject::Policy("file: desde un documento que no es del disco"))?;
+    let kind = match dest {
+        p::Destination::Script => Kind::Script,
+        p::Destination::Style => Kind::Style,
+        p::Destination::Image => Kind::Image,
+        p::Destination::Font => Kind::Font,
+        p::Destination::Media => Kind::Media,
+        _ => return Err(Reject::Policy("file: con fetch o desde un worker")),
+    };
+    if !get || !(mode == p::RequestMode::NoCors || mode == p::RequestMode::Cors && kind == Kind::Font) {
+        return Err(Reject::Policy("file: con CORS"));
+    }
+    local.read(url, kind).ok_or(Reject::Policy("file: fuera de la carpeta del documento, o no es de ese tipo"))
 }
 
 /// Lo que un script dice de su peticion, sobre la que da [`build_request`]: su referente y su
@@ -1004,6 +1031,7 @@ mod tests {
             isolation: Default::default(),
             policy: Default::default(),
             sandbox: 0,
+            local: None,
         }
     }
 

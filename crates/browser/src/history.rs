@@ -323,7 +323,8 @@ impl Tab {
             if used > MAX_TAB_STATE && i != at {
                 // Quien la pidio se queda; el `Referer`, no.
                 if let Some(a) = s.asked.as_ref().filter(|a| a.referrer.is_some()) {
-                    s.asked = Some(Arc::new(Asked { initiator: a.initiator.clone(), space: a.space, referrer: None, policy: a.policy }));
+                    s.asked =
+                        Some(Arc::new(Asked { initiator: a.initiator.clone(), space: a.space, referrer: None, policy: a.policy, local: a.local.clone() }));
                 }
                 s.state = Vec::new();
                 s.history_state = Vec::new();

@@ -223,6 +223,7 @@ impl Processes {
                     address_space: ctx.address_space,
                     isolation: Default::default(),
                     sandbox: 0,
+                    local: None,
                 };
                 let net = p.net.clone();
                 let start = Start { ctx: hidden, net: &net, creator: lists, inherited, source: source.map(|s| (client.host, s)) };

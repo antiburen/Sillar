@@ -164,6 +164,7 @@ impl ResponseHead {
             referrer: None,
             timing: Default::default(),
             next: None,
+            local: None,
         }
     }
 }

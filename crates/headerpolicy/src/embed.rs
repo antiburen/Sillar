@@ -46,6 +46,11 @@ fn source_matches(source: &str, url: &Url, own: &Url) -> bool {
     if s.eq_ignore_ascii_case("'none'") || s.is_empty() {
         return false;
     }
+    // Como Chrome: en un documento del disco, `'self'` y `*` admiten archivos (cual puede leer lo
+    // decide el navegador).
+    if (s == "*" || s.eq_ignore_ascii_case("'self'")) && own.scheme() == "file" && url.scheme() == "file" {
+        return true;
+    }
     if s.eq_ignore_ascii_case("'self'") {
         // Un `blob:` propio no es `'self'` (Chrome 159 lo corta con `frame-src 'self'` y con `*`).
         return url.scheme() != "blob" && url.origin().same_origin(&own.origin());
@@ -186,6 +191,17 @@ mod tests {
     }
     fn o(s: &str) -> Origin {
         u(s).origin()
+    }
+
+    #[test]
+    fn self_on_a_disk_document_takes_files_in_frames() {
+        let policy = ["default-src 'self'".to_string()];
+        let (disk, web, file) = (u("file:///c:/a/p.html"), u("https://a.test/p"), u("file:///c:/a/m.html"));
+        assert!(frame_src_allowed(&policy, &disk, &file));
+        assert!(frame_src_allowed(&["frame-src *".to_string()], &disk, &file));
+        assert!(!frame_src_allowed(&policy, &web, &file));
+        assert!(!frame_src_allowed(&["frame-src *".to_string()], &web, &file));
+        assert!(!frame_src_allowed(&policy, &disk, &web));
     }
     fn allowed(headers: &[(&str, &str)], url: &str, ancestors: &[&str]) -> bool {
         let a: Vec<Origin> = ancestors.iter().map(|x| o(x)).collect();

@@ -31,6 +31,8 @@ pub struct Inherited {
     isolation: Isolation,
     /// La politica de apertura de su pestana, si el documento es del origen de ella.
     opener_policy: Option<(Coop, bool)>,
+    /// Lo que quien lo pide puede leer del disco.
+    local: Option<crate::LocalDoc>,
 }
 
 impl Inherited {
@@ -51,6 +53,10 @@ impl Inherited {
     /// La URL base con la que resuelve sus direcciones.
     pub fn base(&self) -> &Url {
         &self.base
+    }
+
+    pub(crate) fn local(&self) -> Option<&crate::LocalDoc> {
+        self.local.as_ref()
     }
 
     pub(crate) fn source(&self) -> &Url {
@@ -122,6 +128,7 @@ impl Processes {
             csp: p.tree.policies(),
             isolation: ctx.isolation,
             opener_policy: self.opener_policy(top).filter(|_| beside_top),
+            local: ctx.local.clone(),
         }))
     }
 

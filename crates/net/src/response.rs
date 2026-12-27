@@ -107,6 +107,8 @@ pub struct ResponseHead {
     pub timing: crate::timing::Timing,
     /// En una redireccion de una peticion `stepwise`, la que la sigue.
     pub next: Option<Box<crate::request::Request>>,
+    /// La carpeta local de la peticion que la trajo ([`crate::Request::local`]).
+    pub local: Option<std::sync::Arc<crate::request::LocalFolder>>,
 }
 
 /// `Content-Range` de una respuesta 206: bytes `start..=end` de un total de `total`.

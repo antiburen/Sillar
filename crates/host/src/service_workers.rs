@@ -362,6 +362,7 @@ impl Processes {
                     form_check: None,
                     sandbox: 0,
                     inherited: None,
+                    local: None,
                 };
                 self.deferred.push(PageEvent::Navigate { page: c.page, nav: Box::new(nav) });
             }
@@ -505,6 +506,7 @@ impl Processes {
             isolation: Default::default(),
             policy,
             sandbox: 0,
+            local: None,
         })
     }
 

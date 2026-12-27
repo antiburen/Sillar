@@ -90,6 +90,11 @@ fn saved_on(normal: &Settings, private: &Settings, incognito: bool, origin: &str
 
 /// Recuerda una decision del usuario donde toca. `true` si cambio el perfil (hay que guardarlo).
 pub(crate) fn remember(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, granted: bool) -> bool {
+    // Todos los origenes opacos (documentos del disco, `data:`) se escriben igual: lo concedido a
+    // uno valdria para todos.
+    if origin == "null" {
+        return false;
+    }
     forget_dismissals(if incognito { &mut *private } else { &mut *normal }, origin, kind);
     if !incognito {
         normal.set_permission(origin, kind, Some(granted));
@@ -169,6 +174,15 @@ impl VisibleDelay {
 mod tests {
     use super::*;
     use sillar_url::Url;
+
+    #[test]
+    fn nothing_is_remembered_for_an_opaque_origin() {
+        let (mut normal, mut private) = (Settings::default(), Settings::default());
+        for incognito in [false, true] {
+            assert!(!remember(&mut normal, &mut private, incognito, "null", 1, true));
+        }
+        assert_eq!((normal.permission("null", 1), private.permission("null", 1)), (None, None));
+    }
 
     const NOTIF: u32 = PermissionKind::Notifications as u32;
 

@@ -38,6 +38,8 @@ mod joint_history;
 pub use inherited::Inherited;
 pub use joint_history::{Asked, FrameChange, FrameShown, FrameSource, new_entry_id};
 mod keepalive;
+mod local_files;
+pub use local_files::LocalDoc;
 pub use sillar_net::netlog;
 mod network;
 pub mod page_events;

@@ -42,7 +42,9 @@ LPAC (`WIN://NOALLAPPPKG` in the token).
 ## Frames
 The frame tree of each tab exists only in the browser (`sillar-host`, `frames.rs`). A frame's document is just another page of the
 renderer for its site; the process key is site, profile and, if the frame is cross-site, top-level site. Documents
-without network (`srcdoc`, `data:`) go with whoever wrote them. Every document is a JavaScript realm with its own window; the
+without network (`srcdoc`, `data:`) go with whoever wrote them.
+A `file:` document gets a process of its own that nobody shares; what it may read from the disk (the folder of the document
+the user opened, `estado/locales.md`) is decided in the browser from its `DocContext`, never from what the renderer says. Every document is a JavaScript realm with its own window; the
 initial blank document of a frame is a realm of its container's (created by `sillar-webapi-frames`; the registry of those realms
 is `sillar-webapi-core/blank.rs`), and each window only recognizes as its own the objects of its realm: the brand of a
 platform object is the state its window keeps for it, so an object passed as an argument to another window of the runtime

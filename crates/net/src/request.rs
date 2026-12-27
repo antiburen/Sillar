@@ -2,6 +2,7 @@
 
 use crate::headers::Headers;
 use sillar_url::{Origin, Site, Url};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -380,6 +381,30 @@ pub struct Request {
     pub answered: Option<(u16, Headers)>,
     /// Los saltos anteriores de una peticion que se sigue de uno en uno.
     pub chain: Option<Box<crate::follow::Chain>>,
+    /// El archivo que responde a una URL `file:` que no es la navegacion del usuario. Lo pone
+    /// quien integra, despues de comprobar que el documento que la pide puede leerlo.
+    pub local: Option<LocalRead>,
+}
+
+/// La carpeta de la que puede leer un documento del disco (`file:`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct LocalFolder {
+    /// Como la nombra la URL del documento.
+    pub shown: PathBuf,
+    /// Resuelta.
+    pub root: PathBuf,
+    /// Vale lo que cuelga de ella, no solo sus archivos.
+    pub deep: bool,
+    /// Esta dentro de la carpeta temporal del usuario.
+    pub lent: bool,
+}
+
+/// Un archivo local ya comprobado y la carpeta por la que se puede leer, que hereda el documento
+/// que llegue con el.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalRead {
+    pub file: PathBuf,
+    pub folder: Arc<LocalFolder>,
 }
 
 /// Aviso de lo enviado del cuerpo.
@@ -435,6 +460,7 @@ impl Request {
             stepwise: false,
             answered: None,
             chain: None,
+            local: None,
         }
     }
 

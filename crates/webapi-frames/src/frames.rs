@@ -750,7 +750,7 @@ fn post(cx: &Cx, rt: &mut Runtime, target: WindowRef, call: &CallInfo) -> HostRe
 }
 
 fn navigate(cx: &Cx, target: WindowRef, url: &str, replace: bool) {
-    if let Some(u) = sillar_webapi_core::page::resolve(cx, url).filter(|u| matches!(u.scheme(), "http" | "https" | "about" | "data")) {
+    if let Some(u) = sillar_webapi_core::page::resolve(cx, url).filter(|u| matches!(u.scheme(), "http" | "https" | "about" | "data" | "file")) {
         let gesture = sillar_webapi_core::page::transient_activation(cx);
         cx.host().navigate_window(target, u.as_str(), replace, gesture);
     }

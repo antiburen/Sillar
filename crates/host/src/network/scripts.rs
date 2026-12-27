@@ -254,6 +254,11 @@ impl ScriptPolicy {
         self.allows_in(url, false)
     }
 
+    /// [`Self::allows_in`] o, para un documento del disco (que no tiene sitio), el ajuste general.
+    pub(crate) fn runs_in(&self, url: &Url, incognito: bool) -> bool {
+        url.scheme() == "file" && self.enabled || self.allows_in(url, incognito)
+    }
+
     /// Como [`Self::allows`] en el perfil que sea: incognito hereda lo del normal (como Chrome
     /// con JavaScript) y pone encima lo elegido en el.
     pub fn allows_in(&self, url: &Url, incognito: bool) -> bool {
@@ -303,7 +308,8 @@ impl ScriptPolicy {
 
     /// Anota que un documento llevo al usuario a `url`.
     pub fn visited(&mut self, from: &DocContext, url: &Url) {
-        if url.as_str().len() > limits::MAX_VISITED_URL {
+        // Todos los opacos (documentos del disco, `data:`) se escriben igual: no comparten enlaces.
+        if from.origin.is_opaque() || url.as_str().len() > limits::MAX_VISITED_URL {
             return;
         }
         let key = (from.top_site.serialize(), from.origin.serialize());
@@ -327,7 +333,9 @@ impl ScriptPolicy {
     /// Mensaje que precede al documento `doc` de `page`.
     pub fn context(&self, page: PageId, doc: DocumentId, ctx: &DocContext, net: &NetContext, referrer: String, history_length: u32) -> ToRenderer {
         let allows = |u: &Url| self.allows_in(u, net.incognito);
-        let enabled = allows(&ctx.url) || ctx.url.scheme() == "about" && ctx.network_url().is_some_and(|u| allows(&u));
+        // El `about:` que escribio un documento del disco no tiene URL de red: manda el ajuste general.
+        let written = ctx.url.scheme() == "about" && ctx.local.is_some() && self.enabled;
+        let enabled = self.runs_in(&ctx.url, net.incognito) || ctx.url.scheme() == "about" && ctx.network_url().is_some_and(|u| allows(&u)) || written;
         let opaque = ctx.origin.is_opaque();
         // Aislado sin `allow-scripts` el documento no ejecuta ninguno; con `allow-same-origin` tiene
         // ventana igualmente (sin ejecutar, lo ve el renderer en el `sandbox`), porque los de su
@@ -543,6 +551,7 @@ mod tests {
                 isolation: Default::default(),
                 policy: Default::default(),
                 sandbox: 0,
+                local: None,
             }
         };
         let (a, b) = (ctx("https://a.example/"), ctx("https://b.example/"));

@@ -247,6 +247,8 @@ pub(crate) fn asked_from(a: &SessionAsked) -> Asked {
         space: SPACES.get(usize::from(a.space)).copied().unwrap_or(AddressSpace::Public),
         referrer: a.referrer.as_deref().filter(|r| r.len() <= limits::MAX_URL).and_then(|r| Url::parse(r).ok()),
         policy: a.policy.and_then(|p| POLICIES.get(usize::from(p)).copied()),
+        // No se guarda: al restaurar, un documento del disco lee lo de su carpeta.
+        local: None,
     }
 }
 
@@ -571,6 +573,7 @@ mod tests {
             space: AddressSpace::Private,
             referrer: Some(url("https://otro.test/p")),
             policy: Some(ReferrerPolicy::UnsafeUrl),
+            local: None,
         };
         let back = asked_from(&asked_for_disk(&asked, |_| false));
         assert_eq!((back.initiator, back.space, back.referrer, back.policy), (asked.initiator.clone(), asked.space, asked.referrer.clone(), asked.policy));

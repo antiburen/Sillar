@@ -1347,6 +1347,11 @@ impl App {
         if let Some(asked) = given.or_else(|| self.windows[w].tabs[t].asked_again(tr, &url)).filter(|_| r.initiator.is_none()) {
             asked.repeat(&mut r);
         }
+        // Volver a un documento del disco del que no queda por que carpeta se leyo (lo abrio el
+        // usuario, o se restauro) lo pide como el usuario.
+        if url.scheme() == "file" && r.local.is_none() && matches!(tr, Transition::Reload | Transition::BackForward(_)) {
+            (r.initiator, r.user_activated) = (None, true);
+        }
         let idempotent = matches!(r.method, sillar_net::Method::Get | sillar_net::Method::Head) && r.body.is_empty();
         let post = r.method == sillar_net::Method::Post;
         let sent = crate::repost::resendable(&r);

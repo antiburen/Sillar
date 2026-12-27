@@ -1,0 +1,156 @@
+use super::*;
+use std::ffi::OsString;
+
+/// Una carpeta propia con las descargas, los documentos y la temporal de un usuario inventado.
+struct Disk {
+    root: PathBuf,
+}
+
+impl Disk {
+    fn new(name: &str) -> Disk {
+        let root = std::env::temp_dir().join(format!("sillar-local-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["home/Downloads/sub", "home/Documents", "home/AppData/Local/Temp/zip", "home/AppData/Local/app", "home/.ssh", "win"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in [
+            "home/loose.png",
+            "home/.ssh/key.png",
+            "home/Downloads/a.png",
+            "home/Downloads/a.js",
+            "home/Downloads/A.CSS",
+            "home/Downloads/page.html",
+            "home/Downloads/secret.txt",
+            "home/Downloads/secret.json",
+            "home/Downloads/export.data",
+            "home/Downloads/sub/b.png",
+            "home/Documents/secret.png",
+            "home/Documents/secret.js",
+            "home/AppData/Local/Temp/zip/z.png",
+            "home/AppData/Local/app/c.png",
+            "win/w.png",
+        ] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        Disk { root: std::fs::canonicalize(root).unwrap() }
+    }
+
+    fn places(&self) -> Places {
+        let root = self.root.clone();
+        let var = move |name: &str| -> Option<OsString> {
+            let under = |p: &str| Some(p.split('/').fold(root.clone(), |a, n| a.join(n)).into());
+            match name {
+                "USERPROFILE" => under("home"),
+                "LOCALAPPDATA" => under("home/AppData/Local"),
+                "TEMP" => under("home/AppData/Local/Temp"),
+                "SystemRoot" => under("win"),
+                _ => None,
+            }
+        };
+        Places::from_env(var, &[], &[])
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        path.split('/').fold(self.root.clone(), |p, n| p.join(n))
+    }
+
+    /// Lo que un documento de `folder` obtiene al pedir `path` (relativa a `folder`).
+    fn ask(&self, folder: &str, path: &str, kind: Kind) -> Result<(), WalkError> {
+        let places = self.places();
+        let shown = self.at(folder);
+        let given = places.local_folder(&shown).map_err(|_| WalkError::NotReadable)?;
+        let wanted = path.split('/').fold(shown.clone(), |p, n| p.join(n));
+        places.local_file(&given, &shown, &wanted, kind, false).map(drop)
+    }
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn a_document_reads_its_folder_and_below_and_nothing_else() {
+    let d = Disk::new("folder");
+    let folder = "home/Downloads";
+    for (path, kind) in [("a.png", Kind::Image), ("a.js", Kind::Script), ("A.CSS", Kind::Style), ("sub/b.png", Kind::Image), ("page.html", Kind::Document)] {
+        assert_eq!(d.ask(folder, path, kind), Ok(()), "{path}");
+    }
+    // Fuera: por el nombre, con `..` o nombrando otra carpeta.
+    for path in ["../Documents/secret.png", "sub/../../Documents/secret.png", "../../home/Documents/secret.png", ".."] {
+        assert!(d.ask(folder, path, Kind::Image).is_err(), "{path}");
+    }
+    let places = d.places();
+    let given = places.local_folder(&d.at(folder)).unwrap();
+    for outside in [d.at("home/Documents/secret.png"), d.at("home/Downloadsx/a.png"), PathBuf::from("relativa.png")] {
+        assert_eq!(places.local_file(&given, &d.at(folder), &outside, Kind::Image, false), Err(WalkError::Refused), "{outside:?}");
+    }
+}
+
+#[test]
+fn only_what_is_used_as_what_is_asked() {
+    let d = Disk::new("kinds");
+    let folder = "home/Downloads";
+    for file in ["secret.txt", "secret.json", "export.data", "page.html"] {
+        for kind in [Kind::Script, Kind::Style, Kind::Image, Kind::Font, Kind::Media] {
+            assert_eq!(d.ask(folder, file, kind), Err(WalkError::Refused), "{file} {kind:?}");
+        }
+    }
+    assert_eq!(d.ask(folder, "a.js", Kind::Image), Err(WalkError::Refused));
+    assert_eq!(d.ask(folder, "a.png", Kind::Script), Err(WalkError::Refused));
+    // Una pestana o un marco si ensenan texto, que quien lo pide no puede leer.
+    assert_eq!(d.ask(folder, "secret.txt", Kind::Document), Ok(()));
+    assert_eq!(d.ask(folder, "export.data", Kind::Document), Err(WalkError::Refused));
+}
+
+#[test]
+fn names_that_windows_reads_otherwise_are_refused() {
+    let d = Disk::new("names");
+    for path in ["a.png::$DATA", "a.png:otro", "CON", "NUL.png", "com1.png", "a.png.", "a.png ", "...", "a|.png"] {
+        assert!(d.ask("home/Downloads", path, Kind::Image).is_err(), "{path}");
+    }
+    let places = d.places();
+    let unc = places.local_folder(Path::new("\\\\servidor\\recurso\\carpeta"));
+    if cfg!(windows) {
+        assert_eq!(unc, Err(Refusal::Network));
+        for device in ["\\\\.\\pipe\\x", "\\\\?\\Volume{0}\\x", "\\\\.\\C:\\x"] {
+            assert_eq!(places.local_folder(Path::new(device)), Err(Refusal::Device), "{device}");
+        }
+    }
+}
+
+#[test]
+fn the_root_of_the_user_gives_only_its_files_and_the_vetoes_stand() {
+    let d = Disk::new("broad");
+    assert_eq!(d.ask("home", "loose.png", Kind::Image), Ok(()));
+    for path in ["Documents/secret.png", "Downloads/a.png", ".ssh/key.png"] {
+        assert_eq!(d.ask("home", path, Kind::Image), Err(WalkError::Refused), "{path}");
+    }
+    let places = d.places();
+    for folder in ["win", "home/AppData/Local/app", "home/AppData/Local", "home/.ssh"] {
+        assert!(places.local_folder(&d.at(folder)).is_err(), "{folder}");
+    }
+    // La temporal: un comprimido abierto desde el explorador lee lo suyo.
+    assert_eq!(d.ask("home/AppData/Local/Temp/zip", "z.png", Kind::Image), Ok(()));
+    assert!(places.local_folder(&d.at("home/AppData/Local/Temp")).is_err(), "la temporal entera, no");
+}
+
+/// Una union (o un enlace) dentro de la carpeta no lleva a ninguna parte.
+#[test]
+fn a_junction_inside_the_folder_leads_nowhere() {
+    let d = Disk::new("junction");
+    let (link, target) = (d.at("home/Downloads/link"), d.at("home/Documents"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    #[cfg(windows)]
+    {
+        let plain = |p: &Path| p.to_string_lossy().trim_start_matches("\\\\?\\").to_string();
+        #[allow(clippy::disallowed_methods, reason = "prueba: mklink crea la union; no hay renderer que herede nada")]
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(&link), &plain(&target)]).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+    assert!(link.join("secret.png").exists(), "la union lleva a los documentos");
+    assert_eq!(d.ask("home/Downloads", "link/secret.png", Kind::Image), Err(WalkError::NotFound));
+    let _ = std::fs::remove_dir(&link);
+}

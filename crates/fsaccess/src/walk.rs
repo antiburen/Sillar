@@ -51,6 +51,11 @@ impl Places {
     /// La ruta de la entrada `names` por debajo de `root` (lo que dio [`Places::pick`]), que ha de
     /// ser una carpeta o un archivo segun `directory`. Ningun tramo puede ser un enlace.
     pub fn resolve(&self, root: &Path, names: &[String], directory: bool) -> Result<PathBuf, WalkError> {
+        self.walk(root, names, directory, |key| self.allows(key).is_ok()).map(|(path, _)| path)
+    }
+
+    /// [`Places::resolve`] con los vetos que diga `allows`: la ruta y la resuelta.
+    pub(crate) fn walk(&self, root: &Path, names: &[String], directory: bool, allows: impl Fn(&Key) -> bool) -> Result<(PathBuf, PathBuf), WalkError> {
         if names.len() > MAX_DEPTH {
             return Err(WalkError::NotFound);
         }
@@ -76,9 +81,11 @@ impl Places {
         if !inside(&real, root) || (posix() && real != path) {
             return Err(WalkError::NotFound);
         }
-        self.allows(&key).map_err(|_| WalkError::Refused)?;
+        if !allows(&key) {
+            return Err(WalkError::Refused);
+        }
         match (directory, meta.is_dir(), meta.is_file()) {
-            (true, true, _) | (false, _, true) => Ok(path),
+            (true, true, _) | (false, _, true) => Ok((path, real)),
             (_, false, false) => Err(WalkError::NotFound),
             _ => Err(WalkError::TypeMismatch),
         }

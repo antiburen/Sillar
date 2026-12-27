@@ -836,7 +836,7 @@ impl Processes {
                 }
             }
             (Some(s), _) => Source::Srcdoc(s),
-            (None, Ok(u)) if matches!(u.scheme(), "http" | "https" | "data") => {
+            (None, Ok(u)) if matches!(u.scheme(), "http" | "https" | "data" | "file") => {
                 Source::Net { url: u, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None }
             }
             _ => Source::Blank,
@@ -884,7 +884,9 @@ impl Processes {
             redirected: false,
         };
         let isolation = Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new());
+        let local = pctx.local.clone().filter(|_| url.as_str() == "about:srcdoc");
         let ctx = DocContext {
+            local,
             url,
             origin: pctx.origin.clone(),
             top_site: pctx.top_site.clone(),
@@ -922,6 +924,7 @@ impl Processes {
             redirected: false,
         };
         let ctx = DocContext {
+            local: inherited.local().cloned(),
             isolation: Isolation::frame(&pctx.isolation, &url, &sillar_net::Headers::new()),
             url,
             origin: inherited.origin().clone(),
@@ -1084,6 +1087,12 @@ impl Processes {
                     return self.block_frame(id, url.as_str(), "frame-src");
                 }
                 let mut r = Request::navigate(url.clone());
+                if url.scheme() == "file" {
+                    let Some(read) = ictx.local_target(&url) else {
+                        return self.block_frame(id, url.as_str(), "file: fuera de lo que puede leer quien lo pide");
+                    };
+                    r.local = Some(read);
+                }
                 r.destination = sillar_net::Destination::Iframe;
                 r.initiator = Some(ictx.origin.clone());
                 r.initiator_address_space = ictx.address_space;
@@ -1189,6 +1198,10 @@ impl Processes {
         if isolated || pdf {
             ctx.origin = Origin::new_opaque();
         }
+        // Lo que escribio quien lo contiene, sin su origen, tampoco lee su disco.
+        if pdf || isolated && ctx.url.scheme() != "file" {
+            ctx.local = None;
+        }
         let pp = self.pages.get(&parent)?;
         let parent_url = pp.ctx.as_ref()?.url.clone();
         // La politica de permisos se fija al cargar el documento: la de quien lo contiene, lo
@@ -1273,7 +1286,7 @@ impl Processes {
         // vienen de ella siguen al que los contiene.
         let policy_url = if matches!(ctx.url.scheme(), "http" | "https") { ctx.url.clone() } else { parent_url.clone() };
         let incognito = self.pages.get(&page)?.net.incognito;
-        let enabled = scripted && !pdf && self.scripts.allows_in(&policy_url, incognito);
+        let enabled = scripted && !pdf && self.scripts.runs_in(&policy_url, incognito);
         self.media.close_page(page);
         self.retire_gl(page);
         // El script del documento que se va puede estar esperando un dialogo.
@@ -1645,6 +1658,7 @@ impl Processes {
                 }
                 let isolation = Isolation::frame(&pctx.isolation, &url, &head.headers);
                 let ctx = DocContext {
+                    local: None,
                     origin: url.origin(),
                     top_site: pctx.top_site.clone(),
                     top_origin: pctx.top_origin.clone(),
@@ -1663,6 +1677,8 @@ impl Processes {
                     doc_head.headers.truncate(limits::MAX_HEADERS);
                     csp = parent_csp;
                 }
+                // Un marco del disco solo llega pedido por quien podia leerlo.
+                let ctx = DocContext { local: head.local.is_some().then(|| self.local_document(&head)).flatten(), ..ctx };
                 let timing = (crate::timing::navigation_timing(&head), crate::timing::redirect_count(&head));
                 let asked = self.frames.get_mut(&id).and_then(|f| f.asked.take()).filter(|_| !head.posted);
                 let source = asked.map_or(crate::FrameSource::Gone, |a| crate::FrameSource::Url(Arc::new(a.sent(head.referrer.as_deref()))));
@@ -2134,7 +2150,8 @@ impl Processes {
         }
         // Una ventana (no un marco) va ademas a `about:blank`, sin cuerpo.
         let blank = crate::Inherited::is_blank(&url);
-        let for_window = matches!(url.scheme(), "http" | "https") || blank && method == "GET";
+        let local = self.pages.get(&page).and_then(|p| p.ctx.as_ref()).and_then(|c| c.local_target(&url));
+        let for_window = matches!(url.scheme(), "http" | "https") || (blank || local.is_some()) && method == "GET";
         let inherited = blank.then(|| self.inheritance(page)).flatten();
         match to {
             To::Tab | To::NewTab => {
@@ -2183,6 +2200,7 @@ impl Processes {
                     form_check: check,
                     sandbox: flags,
                     inherited,
+                    local,
                 };
                 if let Some(window) = named {
                     let nav = Box::new(PageNavigation { disposition: Disposition::CurrentTab, ..nav });
@@ -2214,6 +2232,7 @@ impl Processes {
                     form_check: check,
                     sandbox: flags,
                     inherited,
+                    local,
                 };
                 out.push(PageEvent::Window { page: top, window, nav: Some(Box::new(nav)), features: None });
             }
@@ -2231,7 +2250,7 @@ impl Processes {
                     return blocked(self, "el marco no es de quien lo quiere navegar");
                 }
                 let source = match url.scheme() {
-                    "http" | "https" | "data" => {
+                    "http" | "https" | "data" | "file" => {
                         let body = if method == "POST" { body } else { None };
                         Source::Net { url, body, method, content_type, check, referrer_policy: Some(referrer_policy) }
                     }
@@ -2612,7 +2631,7 @@ impl Processes {
     /// Recarga el documento de un marco (`location.reload()` dentro de el).
     pub(crate) fn reload_frame(&mut self, page: PageId) {
         let Some(url) = self.pages.get(&page).and_then(|p| p.ctx.as_ref()).map(|c| c.url.clone()) else { return };
-        if matches!(url.scheme(), "http" | "https" | "data") {
+        if matches!(url.scheme(), "http" | "https" | "data" | "file") {
             let source = Source::Net { url, method: "GET".into(), body: None, content_type: None, check: None, referrer_policy: None };
             self.navigate_own_frame(page, source, false, true);
         }

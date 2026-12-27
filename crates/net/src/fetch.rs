@@ -19,7 +19,7 @@ use crate::response::{Event, Exposed, HttpVersion, ResponseHead, ResponseType, S
 use crate::time;
 use sillar_sys::tls::ConnectionInfo;
 use sillar_url::{Origin, Site, Url};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -127,7 +127,7 @@ enum BodySrc {
     H1 { reader: Box<BodyReader>, lease: Option<Lease> },
     H2(H2Stream),
     Mem(Arc<Vec<u8>>, usize),
-    File(std::fs::File),
+    File(std::io::Take<std::fs::File>),
 }
 
 impl BodySrc {
@@ -421,19 +421,45 @@ impl Fetcher {
     }
 
     fn file_response(&self, url: &Url) -> Result<Resp, NetError> {
-        // `file:` solo en navegaciones de nivel superior iniciadas por el usuario.
-        if !(self.req.destination == Destination::Document && self.req.user_activated && self.req.initiator.is_none() && self.url_list.len() == 1) {
-            return Err(NetError::Blocked(BlockReason::FileNotAllowed));
-        }
-        let path = crate::schemes::file_path(url)?;
+        // `file:` solo en navegaciones de nivel superior iniciadas por el usuario y en lo que quien
+        // integra ya comprobo que puede leer el documento que lo pide.
+        let navigation = self.req.destination == Destination::Document && self.req.user_activated && self.req.initiator.is_none();
+        let path = match &self.req.local {
+            Some(read) if self.url_list.len() == 1 => read.file.clone(),
+            None if navigation && self.url_list.len() == 1 => crate::schemes::file_path(url)?,
+            _ => return Err(NetError::Blocked(BlockReason::FileNotAllowed)),
+        };
         let meta = std::fs::metadata(&path).map_err(|e| NetError::Io(e.kind()))?;
         if meta.is_dir() {
             let html = crate::schemes::directory_listing(&path, url)?;
             return Ok(Resp::local(200, "text/html;charset=utf-8", BodySrc::Mem(Arc::new(html), 0)));
         }
-        let f = std::fs::File::open(&path).map_err(|e| NetError::Io(e.kind()))?;
-        let mut r = Resp::local(200, crate::schemes::mime_for_path(&path), BodySrc::File(f));
-        r.headers.append("content-length", &meta.len().to_string());
+        let mut f = std::fs::File::open(&path).map_err(|e| NetError::Io(e.kind()))?;
+        let mime = match self.req.destination {
+            Destination::Media | Destination::Audio => crate::schemes::mime_for_media(&path),
+            _ => crate::schemes::mime_for_path(&path),
+        };
+        // Un medio pide por rangos, para saltar en el.
+        let total = meta.len();
+        let range = self.req.headers.get("range").and_then(|r| crate::schemes::byte_range(r, total));
+        let (status, start, length) = match range {
+            Some(Ok((start, end))) => (206, start, end - start + 1),
+            Some(Err(())) => (416, 0, 0),
+            None => (200, 0, total),
+        };
+        f.seek(SeekFrom::Start(start)).map_err(|e| NetError::Io(e.kind()))?;
+        let mut r = Resp::local(status, mime, BodySrc::File(f.take(length)));
+        r.headers.append("content-length", &length.to_string());
+        // Las fuentes se piden siempre con CORS, y un archivo no tiene quien lo conceda: como en
+        // Chrome, el documento que puede leerlo la usa.
+        if self.req.local.is_some() && self.req.destination == Destination::Font {
+            r.headers.append("access-control-allow-origin", "*");
+        }
+        if status == 206 {
+            r.headers.append("content-range", &format!("bytes {start}-{}/{total}", start + length - 1));
+        } else if status == 416 {
+            r.headers.append("content-range", &format!("bytes */{total}"));
+        }
         Ok(r)
     }
 
@@ -1392,6 +1418,7 @@ impl Fetcher {
             remote_addr: resp.remote,
             address_space: resp.space(),
             security,
+            local: self.req.local.as_ref().map(|read| read.folder.clone()),
             content_length,
             referrer_policy: resp.headers.get_combined("referrer-policy").and_then(|v| ReferrerPolicy::from_header(&v)),
             referrer: policy::compute_referrer(self.req.referrer.as_ref(), &self.url, self.referrer_policy),

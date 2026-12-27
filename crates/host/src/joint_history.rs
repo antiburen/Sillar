@@ -44,16 +44,27 @@ pub struct Asked {
     pub space: AddressSpace,
     pub referrer: Option<Url>,
     pub policy: Option<sillar_net::ReferrerPolicy>,
+    /// El archivo local que pidio un documento del disco, con la carpeta por la que podia.
+    pub local: Option<sillar_net::LocalRead>,
 }
 
 impl Asked {
     pub fn of(r: &Request) -> Asked {
-        Asked { initiator: r.initiator.clone(), space: r.initiator_address_space, referrer: r.referrer.clone(), policy: r.referrer_policy }
+        Asked {
+            initiator: r.initiator.clone(),
+            space: r.initiator_address_space,
+            referrer: r.referrer.clone(),
+            policy: r.referrer_policy,
+            local: r.local.clone(),
+        }
     }
 
     pub fn repeat(&self, r: &mut Request) {
         (r.initiator, r.initiator_address_space) = (self.initiator.clone(), self.space);
         (r.referrer, r.referrer_policy) = (self.referrer.clone(), self.policy);
+        if self.local.is_some() {
+            r.local.clone_from(&self.local);
+        }
     }
 
     /// Con lo que de verdad se mando como `Referer` al ultimo salto.
@@ -64,14 +75,14 @@ impl Asked {
     /// La entrada que anade el propio documento (`pushState`, un fragmento): suya y desde su red
     /// (`space`), con el `Referer` con el que llego, como en Chrome.
     pub fn by(&self, document: Origin, space: AddressSpace) -> Asked {
-        Asked { initiator: Some(document), space, referrer: self.referrer.clone(), policy: self.policy }
+        Asked { initiator: Some(document), space, referrer: self.referrer.clone(), policy: self.policy, local: self.local.clone() }
     }
 
     /// Lo que no se sabe quien pidio (guardado por una version anterior): como si fuera otro
     /// sitio, sin cookies `Strict`. La red local no se le niega: lo que el usuario tenia abierto de
     /// su equipo o de su red dejaria de cargar.
     pub fn unknown() -> Asked {
-        Asked { initiator: Some(Origin::new_opaque()), space: AddressSpace::Local, referrer: None, policy: None }
+        Asked { initiator: Some(Origin::new_opaque()), space: AddressSpace::Local, referrer: None, policy: None, local: None }
     }
 
     /// Lo que ocupa lo guardado.
@@ -218,7 +229,13 @@ impl Processes {
         let ctx = self.pages.get(&page)?.ctx.as_ref()?;
         // El `Referer` no sale de su origen, aunque el documento no quiera mandarlo a nadie mas.
         let policy = Some(sillar_net::ReferrerPolicy::SameOrigin);
-        Some(Asked { initiator: Some(ctx.origin.clone()), space: ctx.address_space, referrer: self.referrer_source(page), policy })
+        Some(Asked {
+            initiator: Some(ctx.origin.clone()),
+            space: ctx.address_space,
+            referrer: self.referrer_source(page),
+            policy,
+            local: ctx.local_target(&ctx.url),
+        })
     }
 
     /// Lo de la peticion original del documento que un recorrido vuelve a pedir en el marco.

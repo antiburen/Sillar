@@ -295,7 +295,9 @@ impl Medias {
             let s = trim(s);
             let u = (!s.is_empty()).then(|| base.join(s).ok()).flatten()?;
             // `blob:` puede ser un `MediaSource` de la pagina (se resuelve al abrir).
-            (allowed.is_some_and(|f| f(&u)) || u.scheme() == "blob").then(|| u.as_str().to_string())
+            // Un documento del disco tambien pide sus medios: cuales, lo decide el navegador.
+            let disk = u.scheme() == "file" && base.scheme() == "file";
+            (allowed.is_some_and(|f| f(&u)) || disk || u.scheme() == "blob").then(|| u.as_str().to_string())
         };
         let source = |c: NodeId| {
             let e = doc.element(c).filter(|e| e.is_html("source"))?;

@@ -247,6 +247,8 @@ pub struct NetContext {
 /// Prefijo del sitio de las claves del visor de PDF. Ningun sitio serializado lleva espacios
 /// (`https://a.com`, `opaco:3`), asi que no se confunde con el de una pagina.
 const PDF_SITE: &str = "pdf ";
+/// Marca, dentro de la clave opaca, de un documento del disco.
+const LOCAL_SITE: &str = "disco:";
 
 /// Clave de asignacion de procesos: sitio y perfil.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -271,7 +273,8 @@ impl SiteKey {
         let s = if site.is_opaque() {
             // Cada documento opaco (data:...) va aparte.
             static N: AtomicUsize = AtomicUsize::new(0);
-            format!("opaco:{}", N.fetch_add(1, Ordering::Relaxed))
+            let disk = if url.scheme() == "file" { LOCAL_SITE } else { "" };
+            format!("opaco:{disk}{}", N.fetch_add(1, Ordering::Relaxed))
         } else {
             site.serialize()
         };
@@ -284,6 +287,11 @@ impl SiteKey {
     pub fn for_pdf(pdf: &Url, top: &Site, incognito: bool) -> SiteKey {
         let k = SiteKey::for_url(pdf, incognito);
         SiteKey { site: format!("{PDF_SITE}{}", k.site), within: Some(top.serialize()), ..k }
+    }
+
+    /// Si es la de un documento del disco: su proceso no se comparte con nadie.
+    pub(crate) fn is_local(&self) -> bool {
+        self.site.contains(LOCAL_SITE)
     }
 
     /// Si es la clave de un proceso del visor de PDF.
@@ -1400,6 +1408,12 @@ impl Processes {
         let doc = self.next_doc;
         self.next_doc += 1;
         let agenda = self.agenda(page);
+        // Que puede leer del disco: antes de soltar nada del anterior.
+        let local = match &inherited {
+            _ if pdf => None,
+            Some(i) => i.local().cloned(),
+            None => self.local_document(head),
+        };
         self.fullscreen_lost(page);
         // Los marcos del documento anterior se van con el.
         self.drop_frames(page);
@@ -1445,7 +1459,7 @@ impl Processes {
         let top_site = inherited.as_ref().and_then(|_| Url::parse(&top_origin.serialize()).ok()).map_or_else(|| Site::from_url(&url), |u| Site::from_url(&u));
         let address_space = inherited.as_ref().map_or(head.address_space, |i| i.address_space());
         let shown = origin.clone();
-        p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox });
+        p.ctx = Some(DocContext { top_site, top_origin, origin, address_space, url, isolation, policy, sandbox, local });
         // La ventana ya enseña otro documento: se dice antes de cualquier salida de aqui, y antes
         // de que ese documento reciba nada. Primero el grupo, que la politica puede cambiar; luego
         // lo que sabe de su direccion quien la abrio.
@@ -3101,13 +3115,15 @@ impl Processes {
                 let Some(ctx) = &p.ctx else { return };
                 let Ok(url) = Url::parse(&url) else { return };
                 let blank = crate::Inherited::is_blank(&url);
-                if !blank && !matches!(url.scheme(), "http" | "https") {
+                // Un documento del disco navega a lo que puede leer.
+                let local = ctx.local_target(&url);
+                if !blank && !matches!(url.scheme(), "http" | "https") && local.is_none() {
                     let line = format!("{}: {}", crate::strings::NAV_BLOCKED_SCHEME, url.scheme());
                     push_console(p, line);
                     return;
                 }
                 let method = method.to_ascii_uppercase();
-                if !matches!(method.as_str(), "GET" | "POST") || blank && method != "GET" {
+                if !matches!(method.as_str(), "GET" | "POST") || (blank || local.is_some()) && method != "GET" {
                     return;
                 }
                 // Solo un formulario navega con POST: aunque el renderer no lo marque, lo es.
@@ -3162,6 +3178,7 @@ impl Processes {
                     form_check: check,
                     sandbox: if aside { 0 } else { flags },
                     inherited: None,
+                    local,
                 };
                 // De lo apuntado de quien lo pide; `nav` lleva ya su origen como iniciador.
                 let inherited = blank.then(|| self.inheritance(page)).flatten();

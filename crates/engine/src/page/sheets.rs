@@ -4,7 +4,7 @@ use super::{Doc, Fetch, Loading};
 use crate::host::*;
 use crate::limits::*;
 use crate::util::trim;
-use crate::view::{SheetSlot, View, allowed};
+use crate::view::{SheetSlot, View, allowed, loads};
 use sillar_css::{MediaList, Origin, StyleSheet};
 use sillar_dom::NodeId;
 use sillar_svg::pixels::{looks_like_svg, rasterize};
@@ -140,7 +140,7 @@ impl Doc {
 
     /// La hoja de una instruccion `<?xml-stylesheet?>`, como la de un `<link>`.
     pub(crate) fn xml_stylesheet(&mut self, host: &mut dyn Host, n: NodeId, href: &str, media: Option<String>) {
-        let Some(url) = self.base.join(trim(href)).ok().filter(allowed) else { return };
+        let Some(url) = self.base.join(trim(href)).ok().filter(|u| loads(u, &self.base)) else { return };
         if self.sheets >= MAX_SHEETS {
             return;
         }
@@ -224,7 +224,9 @@ impl Doc {
         }
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
-        let Some(url) = e.attr("href").map(trim).filter(|h| !h.is_empty()).and_then(|h| self.base.join(h).ok()).filter(allowed) else { return };
+        let Some(url) = e.attr("href").map(trim).filter(|h| !h.is_empty()).and_then(|h| self.base.join(h).ok()).filter(|u| loads(u, &self.base)) else {
+            return;
+        };
         super::hints::connection_hint(&mut self.hinted, host, &rel, &url, e.attr("crossorigin"));
         let (cors, policy) = (e.attr("crossorigin").map(str::to_string), e.attr("referrerpolicy").map(str::to_string));
         if has("modulepreload") {
@@ -309,7 +311,7 @@ impl Doc {
         for (index, rule) in sheet.pending_imports() {
             // Con un `media` que hoy no toca tambien se pide, como Chrome: puede tocar despues.
             let wanted = rule.supports != Some(false);
-            let url = Url::parse(&base).ok().and_then(|b| b.join(trim(&rule.url.url)).ok()).filter(allowed);
+            let url = Url::parse(&base).ok().and_then(|b| b.join(trim(&rule.url.url)).ok()).filter(|u| loads(u, &self.base));
             if let Some(u) = url.filter(|_| wanted && depth < MAX_IMPORT_DEPTH && self.sheets < MAX_SHEETS) {
                 self.sheets += 1;
                 imports.push((index, u));

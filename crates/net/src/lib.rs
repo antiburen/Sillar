@@ -63,11 +63,11 @@ pub use headers::Headers;
 pub use pipe::STREAM_MEMORY;
 pub use policy::{CHROME_MAJOR, compute_referrer, default_user_agent};
 pub use request::{
-    AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, Login, Method, Mode, Priority, RedirectCheck, RedirectMode,
-    ReferrerPolicy, Request, UploadProgress,
+    AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, LocalFolder, LocalRead, Login, Method, Mode, Priority, RedirectCheck,
+    RedirectMode, ReferrerPolicy, Request, UploadProgress,
 };
 pub use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
-pub use schemes::{DataUrl, parse_data_url};
+pub use schemes::{DataUrl, file_path, parse_data_url};
 pub use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 /// El servidor TLS de pruebas (con su CA y su verificador), para las de quien usa este crate.
 #[cfg(feature = "pruebas")]

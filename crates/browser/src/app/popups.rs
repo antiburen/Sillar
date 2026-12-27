@@ -31,6 +31,7 @@ impl App {
         // `form-action` del documento en cada redireccion del envio (ver `PageNavigation`).
         r.redirect_check = nav.form_check.clone();
         r.initiator = Some(nav.initiator.clone());
+        r.local.clone_from(&nav.local);
         (r.referrer, r.referrer_policy) = (Some(nav.referrer.clone()), nav.referrer_policy);
         r.user_activated = nav.user_gesture;
         // Una pulsacion vale para una sola navegacion con gesto, como en Chrome (el proceso

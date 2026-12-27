@@ -651,7 +651,8 @@ impl Processes {
         let asks_nothing = url.is_empty();
         let url = Url::parse(if asks_nothing { "about:blank" } else { &url }).ok()?;
         let blank = crate::Inherited::is_blank(&url);
-        if !blank && !matches!(url.scheme(), "http" | "https") {
+        let local = self.pages.get(&page).and_then(|p| p.ctx.as_ref()).and_then(|c| c.local_target(&url));
+        if !blank && !matches!(url.scheme(), "http" | "https") && local.is_none() {
             return None;
         }
         let top = self.top_of(page);
@@ -681,6 +682,7 @@ impl Processes {
             form_check: check,
             sandbox: flags,
             inherited: None,
+            local,
         });
         // Un nombre que ya existe: se navega lo que lo lleva, sin abrir nada.
         if !noopener && !name.is_empty() && !name.eq_ignore_ascii_case("_blank") {
@@ -815,6 +817,7 @@ impl Processes {
             form_check: None,
             sandbox: flags,
             inherited: Some(inherited),
+            local: None,
         })
     }
 

@@ -184,6 +184,7 @@ mod tests {
             isolation: Default::default(),
             policy: Default::default(),
             sandbox: 0,
+            local: None,
         };
         let k = key(&c, &net);
         assert!(k.incognito);

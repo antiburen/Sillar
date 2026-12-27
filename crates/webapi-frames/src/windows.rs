@@ -400,7 +400,14 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let url = match resolved {
         // Sin direccion no se pide ninguna: a una ventana que ya esta no se la lleva a otra parte.
         None => String::new(),
-        Some(u) if matches!(u.scheme(), "http" | "https") || u.scheme() == "about" && u.path() == "blank" => u.as_str().to_string(),
+        // Un `file:`, desde un documento del disco: cual, lo decide el navegador.
+        Some(u)
+            if matches!(u.scheme(), "http" | "https")
+                || u.scheme() == "about" && u.path() == "blank"
+                || u.scheme() == "file" && sillar_webapi_core::page::doc_url(cx).scheme() == "file" =>
+        {
+            u.as_str().to_string()
+        }
         Some(_) => {
             cx.console(ConsoleLevel::Warn, "window.open supports only http, https and about:blank URLs");
             return Ok(Value::NULL);

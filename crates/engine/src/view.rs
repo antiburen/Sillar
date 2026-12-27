@@ -222,7 +222,7 @@ impl Shared {
                 let own = u.base.as_ref().and_then(|b| Url::parse(b).ok());
                 let mut url = own.as_ref().unwrap_or(&self.base.borrow()).join(s).ok()?;
                 url.set_fragment(None);
-                allowed(&url).then(|| Rc::from(url.as_str()))
+                loads(&url, &self.base.borrow()).then(|| Rc::from(url.as_str()))
             })
             .flatten();
         let mut map = self.urls.borrow_mut();
@@ -262,6 +262,12 @@ impl Shared {
 /// Esquemas de los que se cargan subrecursos.
 pub(crate) fn allowed(u: &Url) -> bool {
     matches!(u.scheme(), "http" | "https" | "data") && u.as_str().len() <= MAX_URL
+}
+
+/// [`allowed`] o, con la base de un documento del disco, tambien `file:`: cual, lo decide el
+/// navegador.
+pub(crate) fn loads(u: &Url, base: &Url) -> bool {
+    allowed(u) || u.scheme() == "file" && base.scheme() == "file" && u.as_str().len() <= MAX_URL
 }
 
 impl ReplacedContent for Shared {

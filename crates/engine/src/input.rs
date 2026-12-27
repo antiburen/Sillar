@@ -1329,7 +1329,8 @@ impl Doc {
             }
             return;
         }
-        if !matches!(url.scheme(), "http" | "https") {
+        let disk = url.scheme() == "file" && self.base.scheme() == "file";
+        if !matches!(url.scheme(), "http" | "https") && !disk {
             if url.scheme() != "javascript" {
                 host.warn("enlace con un esquema no soportado", url.scheme());
             }

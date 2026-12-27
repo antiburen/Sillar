@@ -1274,6 +1274,48 @@ fn data_and_file_schemes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Un subrecurso `file:` solo sale con el archivo que puso quien integra (`Request::local`), por
+/// rangos si se piden; la respuesta es opaca, salvo la de una fuente, que se pide con CORS.
+#[test]
+fn a_file_checked_by_the_embedder_answers_a_subresource() {
+    let c = client();
+    let dir = std::env::temp_dir().join(format!("sillar-net-disco-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (media, other) = (dir.join("a.mp4"), dir.join("otro.mp4"));
+    std::fs::write(&media, b"0123456789").unwrap();
+    std::fs::write(&other, b"secreto").unwrap();
+    let url = |p: &std::path::Path| Url::parse(&format!("file:///{}", p.to_string_lossy().replace('\\', "/"))).unwrap();
+    let doc = url(&dir.join("a.html"));
+    let folder = std::sync::Arc::new(sillar_net::LocalFolder { shown: dir.clone(), root: dir.clone(), deep: true, lent: false });
+    // Manda el archivo comprobado, no el que diga la URL.
+    let ask = |dest, range: Option<&str>| {
+        let mut r = Request::subresource(url(&other), &doc, dest, Site::from_url(&doc));
+        r.local = Some(sillar_net::LocalRead { file: media.clone(), folder: folder.clone() });
+        if let Some(v) = range {
+            r.headers.append("range", v);
+        }
+        c.fetch(r).collect().unwrap()
+    };
+    let (h, b, _) = ask(Destination::Media, None);
+    assert_eq!((h.status, b.as_slice(), h.headers.get("content-type")), (200, &b"0123456789"[..], Some("video/mp4")));
+    assert_eq!(h.response_type, ResponseType::Opaque);
+    assert_eq!(h.local.as_deref(), Some(&*folder));
+    let (h, b, _) = ask(Destination::Media, Some("bytes=2-4"));
+    assert_eq!((h.status, b.as_slice(), h.headers.get("content-range")), (206, &b"234"[..], Some("bytes 2-4/10")));
+    let (h, b, _) = ask(Destination::Media, Some("bytes=10-"));
+    assert_eq!((h.status, b.len(), h.headers.get("content-range")), (416, 0, Some("bytes */10")));
+    let mut font = Request::subresource(url(&media), &doc, Destination::Font, Site::from_url(&doc));
+    font.local = Some(sillar_net::LocalRead { file: media.clone(), folder: folder.clone() });
+    font.mode = Mode::Cors;
+    assert_eq!(c.fetch(font).collect().unwrap().0.response_type, ResponseType::Cors);
+    // Con CORS, nada mas que la fuente.
+    let mut image = Request::subresource(url(&media), &doc, Destination::Image, Site::from_url(&doc));
+    image.local = Some(sillar_net::LocalRead { file: media.clone(), folder });
+    image.mode = Mode::Cors;
+    assert!(matches!(c.fetch(image).collect(), Err(NetError::Blocked(BlockReason::Cors(_)))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn cancellation_stops_transfer() {
     let srv = serve(|s, _, _| {

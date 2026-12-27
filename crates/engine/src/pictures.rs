@@ -15,7 +15,7 @@ use crate::images::{Status, image_key, key_request};
 use crate::limits::*;
 use crate::page::Doc;
 use crate::util::trim;
-use crate::view::{NodeImage, View, allowed, pick_source};
+use crate::view::{NodeImage, View, loads, pick_source};
 use sillar_dom::{Document, Namespace, NodeId};
 use sillar_url::Url;
 use sillar_webapi as w;
@@ -64,7 +64,7 @@ impl View {
         }
         let mut u = base.join(s).map_err(|_| true)?;
         u.set_fragment(None);
-        if !allowed(&u) && u.scheme() != "blob" {
+        if !loads(&u, base) && u.scheme() != "blob" {
             return Err(true);
         }
         Ok((image_key(u.as_str(), doc.attr(n, "crossorigin")), density))

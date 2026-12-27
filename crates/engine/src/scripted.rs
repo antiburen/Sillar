@@ -1456,7 +1456,7 @@ impl Doc {
             });
             return self.resume(host);
         }
-        let ok = Url::parse(&r.url).is_ok_and(|u| crate::view::allowed(&u)) && r.body.as_ref().is_none_or(|b| b.len() <= MAX_FORM_BODY);
+        let ok = Url::parse(&r.url).is_ok_and(|u| crate::view::loads(&u, &self.base)) && r.body.as_ref().is_none_or(|b| b.len() <= MAX_FORM_BODY);
         if !ok {
             self.js(move |w| w.fetch_finished(sid, false));
             return self.resume(host);
