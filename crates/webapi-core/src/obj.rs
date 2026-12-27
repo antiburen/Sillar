@@ -157,6 +157,8 @@ pub struct NodeExtra {
     pub value_set: bool,
     /// Lo que un campo de texto tenia antes de que el usuario lo cambiara desde su ultimo `change`.
     pub before_edit: Option<String>,
+    /// El usuario confirmo un cambio o intento enviar el formulario («user validity» de HTML).
+    pub user_validity: bool,
     pub sel_start: u32,
     pub sel_end: u32,
     pub sel_backward: bool,

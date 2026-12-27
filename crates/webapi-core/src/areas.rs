@@ -53,6 +53,8 @@ pub struct Forms {
     pub sync_controls: fn(&Cx),
     /// El estado de un control para los selectores (`:checked`, `:invalid`...).
     pub state_flags: fn(&Cx, &Document, &State, NodeId) -> u32,
+    /// `:invalid`, aparte: solo cuando un selector lo pide, con lo ya visto en la consulta.
+    pub invalid: fn(&Cx, &Document, &State, NodeId, &mut crate::forms::ValiditySeen) -> bool,
     /// La activacion de un `click` del usuario; el cierre ligero y por Escape de popovers.
     pub dispatch_click: fn(&Cx, &mut Runtime, NodeId, Value, Value, u64) -> Res<bool>,
     pub light_dismiss: fn(&Cx, &mut Runtime, &str, Option<NodeId>, Option<(f64, f64)>) -> Res<()>,
@@ -95,6 +97,7 @@ impl Forms {
         entry_texts: |_, _, _| Vec::new(),
         sync_controls: |_| {},
         state_flags: |_, _, _, _| 0,
+        invalid: |_, _, _, _, _| false,
         dispatch_click: |_, _, _, _, _, _| Ok(true),
         light_dismiss: |_, _, _, _, _| Ok(()),
         close_request: |_, _| Ok(false),

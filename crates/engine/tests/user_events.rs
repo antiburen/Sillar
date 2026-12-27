@@ -1208,3 +1208,67 @@ fn elegir_en_la_lista_de_un_select_acaba_en_click() {
     t.key(Key::Enter);
     assert_eq!(log(&mut t), "click=b");
 }
+
+/// `:user-valid` y `:user-invalid` cuentan desde que el usuario confirma un cambio o intenta
+/// enviar, y lo ven igual el estilo y `matches` (Chrome).
+#[test]
+fn user_invalid_llega_al_confirmar_o_al_enviar() {
+    let mut t = loaded(
+        "input:user-invalid,select:user-invalid{position:relative;z-index:1}input:user-valid{position:relative;z-index:2}</style>
+         <form onsubmit=return(false)><input id=i required><input id=c type=checkbox required><select id=s required><option value=''>-</option></select>
+         <input id=p pattern='[0-9]+' value=a><button id=b>b</button><button id=r type=reset>r</button></form><button id=o>o</button>",
+        "i.onchange = () => L.push('change=' + i.matches(':user-valid'));
+         var seen = () => [i, c, s, p].map(e => (e.matches(':user-invalid') ? 'I' : e.matches(':user-valid') ? 'V' : '-') + getComputedStyle(e).zIndex).join(' ');",
+    );
+    let none = "-auto -auto -auto -auto";
+    t.click_on("i");
+    t.text("a");
+    assert_eq!(t.js("seen()"), none);
+    t.key(Key::Tab);
+    assert_eq!(t.js("seen()"), "V2 -auto -auto -auto");
+    assert_eq!(log(&mut t), "change=true");
+    t.click_on("i");
+    t.key(Key::Backspace);
+    assert_eq!(t.js("seen()"), "I1 -auto -auto -auto");
+    t.click_on("r");
+    assert_eq!(t.js("seen()"), none);
+    // Escribir y borrar cuenta aunque no haya `change`.
+    t.click_on("i");
+    t.text("a");
+    t.key(Key::Backspace);
+    t.click_on("o");
+    assert_eq!(t.js("seen()"), "I1 -auto -auto -auto");
+    t.click_on("r");
+    // Ni `reportValidity` ni un `click()` de la pagina son el usuario.
+    t.js("c.click(); c.click(); document.forms[0].reportValidity()");
+    assert_eq!(t.js("seen()"), none);
+    t.click_on("c");
+    assert_eq!(t.js("seen()"), "-auto V2 -auto -auto");
+    t.click_on("b");
+    assert_eq!(t.js("seen()"), "I1 V2 I1 I1");
+    assert_eq!(
+        t.js("[c.matches(':valid'), s.matches(':invalid'), p.matches(':invalid'), document.forms[0].matches(':invalid')].join()"),
+        "true,true,true,true"
+    );
+    t.click_on("r");
+    assert_eq!(t.js("seen()"), none);
+}
+
+/// `:invalid` en un selector: a un grupo de radios le falta uno a todos, y un `form` o un
+/// `fieldset` lo es por cualquiera de sus controles, tambien desde fuera o dentro de una sombra.
+#[test]
+fn invalid_en_grupos_de_radios_formularios_y_campos() {
+    let mut t = loaded(
+        "</style><form id=f><fieldset id=o><input type=radio name=r id=a required><input type=radio name=r id=b></fieldset></form>
+         <form id=g></form><fieldset id=p><input id=c pattern='[0-9]+' value=x form=g></fieldset><div id=h></div>",
+        "var bad = (root = document) => [...root.querySelectorAll(':invalid')].map(e => e.id).join();",
+    );
+    assert_eq!(t.js("bad()"), "f,o,a,b,g,p,c");
+    assert_eq!(t.js("b.checked = true; c.value = '1'; bad()"), "");
+    assert_eq!(t.js("[f.matches(':valid'), a.matches(':valid'), o.matches(':invalid')].join()"), "true,true,false");
+    assert_eq!(t.js("h.attachShadow({mode: 'open'}).innerHTML = '<form id=i><input id=j required></form>'; bad(h.shadowRoot)"), "i,j");
+    // Un elemento personalizado que no se valida conserva sus indicadores, pero no casa ni cuenta.
+    t.js("customElements.define('x-a', class extends HTMLElement { static formAssociated = true; constructor() { super(); this.i = this.attachInternals(); this.i.setValidity({customError: true}, 'c'); } }); g.innerHTML = '<fieldset disabled><x-a id=k></x-a></fieldset>'");
+    assert_eq!(t.js("[k.matches(':invalid'), g.matches(':valid'), bad(g)].join()"), "false,true,");
+    assert_eq!(t.js("g.firstChild.disabled = false; [k.matches(':invalid'), g.matches(':invalid')].join()"), "true,true");
+}

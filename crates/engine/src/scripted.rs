@@ -289,6 +289,10 @@ impl Doc {
                 }
             });
         }
+        // Lo que el usuario confirma cuenta para `:user-valid` ya en su `change`.
+        if matches!(event, DomEvent::Simple("change")) {
+            self.js(move |w| w.user_committed(target));
+        }
         let mut target = target;
         let pointer = match &event {
             DomEvent::Mouse { kind: "mousedown", x, y, button, .. } => {

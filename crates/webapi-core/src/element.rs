@@ -329,10 +329,10 @@ pub(crate) fn reflect_str(attr: &'static str) -> (impl Fn(&Cx, &mut Runtime, &Ca
 fn matches_m(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     need(cx, rt, call, 1, "matches")?;
-    let list = crate::node::selector_arg(cx, rt, call, 0)?;
+    let (list, validity) = crate::node::selector_arg(cx, rt, call, 0)?;
     let r = {
         let d = cx.doc();
-        let st = crate::state::StateView::new(cx);
+        let st = crate::state::StateView::new(cx, validity);
         rsm_css::matches(&d, &st, n, &list)
     };
     boolean(r)
@@ -340,10 +340,10 @@ fn matches_m(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn closest(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_element(cx, rt, call)?;
     need(cx, rt, call, 1, "closest")?;
-    let list = crate::node::selector_arg(cx, rt, call, 0)?;
+    let (list, validity) = crate::node::selector_arg(cx, rt, call, 0)?;
     let r = {
         let d = cx.doc();
-        let st = crate::state::StateView::new(cx);
+        let st = crate::state::StateView::new(cx, validity);
         rsm_css::closest(&d, &st, n, &list).filter(|&x| d.element(x).is_some())
     };
     cx.wrap_opt(rt, r)

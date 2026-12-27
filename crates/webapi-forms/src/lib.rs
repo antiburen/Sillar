@@ -20,8 +20,9 @@ use rsm_webapi_core::elements::{parse_float, parse_int};
 use rsm_webapi_core::events::{self, Tgt};
 use rsm_webapi_core::exc::dom_err;
 use rsm_webapi_core::forms::{
-    Entry, checked, checked_in, display_size, entry_str, explicit_selected, form_owner, html_is, image_source, input_type, is_disabled, is_listed,
-    label_control, local, multipart, node_of_data, option_disabled, option_select, option_selected, option_selected_in, select_options, state_changed, tag,
+    Entry, Validity, ValiditySeen, checked, checked_in, display_size, entry_str, explicit_selected, form_owner, html_is, image_source, input_type, is_disabled,
+    is_listed, label_control, local, multipart, node_of_data, option_disabled, option_select, option_selected, option_selected_in, select_options,
+    set_user_validity, state_changed, tag,
 };
 use rsm_webapi_core::obj::ObjData;
 use rsm_webapi_host::host::ConsoleLevel;
@@ -44,6 +45,7 @@ pub const HOOKS: rsm_webapi_core::areas::Forms = rsm_webapi_core::areas::Forms {
     entry_texts,
     sync_controls,
     state_flags,
+    invalid,
     dispatch_click,
     commit_value,
     // Lo demas lo pone `rsm-webapi-dialogs`.
@@ -99,11 +101,14 @@ fn sanitize(t: &str, v: &str, d: &Document, n: NodeId) -> String {
             let s = strip_nl(v);
             if has_attr(d, n, "multiple") { s.split(',').map(trim).collect::<Vec<_>>().join(",") } else { trim(&s) }
         }
-        "number" => match parse_float(v) {
-            Some(_) if !v.is_empty() && v.trim() == v && !v.ends_with('.') && v.parse::<f64>().is_ok() => v.to_string(),
-            _ => String::new(),
-        },
-        "range" => match v.parse::<f64>().ok().filter(|x| x.is_finite()) {
+        "number" => {
+            if rsm_formvalue::valid_float(v) {
+                v.to_string()
+            } else {
+                String::new()
+            }
+        }
+        "range" => match v.parse::<f64>().ok().filter(|_| rsm_formvalue::valid_float(v)) {
             Some(x) => rsm_webapi_core::window_api::fmt_num(x),
             None => String::new(),
         },
@@ -428,149 +433,100 @@ fn will_validate(d: &Document, n: NodeId) -> bool {
     }
 }
 
-#[derive(Default, Clone, Copy)]
-struct Validity {
-    value_missing: bool,
-    type_mismatch: bool,
-    pattern_mismatch: bool,
-    too_long: bool,
-    too_short: bool,
-    range_underflow: bool,
-    range_overflow: bool,
-    step_mismatch: bool,
-    bad_input: bool,
-    custom_error: bool,
-}
-impl Validity {
-    /// Lo que un elemento personalizado puso con `setValidity`, se valide o no.
-    fn of_bits(bits: u16) -> Self {
-        let b = |i: u16| bits & (1 << i) != 0;
-        Self {
-            value_missing: b(0),
-            type_mismatch: b(1),
-            pattern_mismatch: b(2),
-            too_long: b(3),
-            too_short: b(4),
-            range_underflow: b(5),
-            range_overflow: b(6),
-            step_mismatch: b(7),
-            bad_input: b(8),
-            custom_error: b(9),
+/// Todo lo de `validity` menos `pattern`, que comprueba quien llama: con su patron y lo escrito.
+fn built_in_validity(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut ValiditySeen) -> (Validity, Option<String>, String) {
+    if d.is_form_associated(n) {
+        let bits = s.node_extra.get(&n).and_then(|x| x.face.as_ref()).map_or(0, |f| f.flags);
+        return (Validity::of_bits(bits), None, String::new());
+    }
+    let mut v = Validity { custom_error: s.node_extra.get(&n).is_some_and(|x| !x.custom_validity.is_empty()), ..Default::default() };
+    if !will_validate(d, n) {
+        return (Validity::default(), None, String::new());
+    }
+    let name = local(d, n);
+    let value = control_value_in(d, s, n);
+    let required = has_attr(d, n, "required");
+    let mut pattern = None;
+    match name.as_str() {
+        "input" => {
+            let t = input_type(d, n);
+            if t == "radio" {
+                v.value_missing = radio_missing(cx, d, s, n, seen);
+            } else if required {
+                v.value_missing = match t.as_str() {
+                    "checkbox" => !checked_in(d, s, n),
+                    "file" => s.node_extra.get(&n).and_then(|x| x.picked.as_ref()).is_none_or(|p| p.files.is_empty()),
+                    _ => value_mode(&t) == Mode::Value && value.is_empty(),
+                };
+            }
+            v.bad_input = bad_input(d, s, n);
+            let dirty = s.node_extra.get(&n).is_some_and(|x| x.dirty_value);
+            if !value.is_empty() {
+                match t.as_str() {
+                    "email" => {
+                        let ok = |e: &str| {
+                            e.split_once('@').is_some_and(|(a, b)| {
+                                !a.is_empty() && !b.is_empty() && !b.starts_with('.') && !b.ends_with('.') && !e.contains(char::is_whitespace)
+                            })
+                        };
+                        v.type_mismatch = if has_attr(d, n, "multiple") { value.split(',').any(|x| !ok(x)) } else { !ok(&value) };
+                    }
+                    "url" => v.type_mismatch = rsm_url::Url::parse(&value).is_err(),
+                    _ => {}
+                }
+                if matches!(t.as_str(), "text" | "search" | "url" | "tel" | "email" | "password")
+                    && let Some(p) = get_attr(d, n, "pattern")
+                {
+                    pattern = Some(p);
+                }
+                let len = value.encode_utf16().count() as i64;
+                if dirty {
+                    if let Some(max) = get_attr(d, n, "maxlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
+                        v.too_long = len > max;
+                    }
+                    if let Some(min) = get_attr(d, n, "minlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
+                        v.too_short = len < min;
+                    }
+                }
+                if let Some(kind) = Kind::of(&t)
+                    && let Some(x) = rsm_formvalue::number(kind, &value)
+                {
+                    let limits = limits(d, n, kind);
+                    v.range_underflow = limits.underflow(x);
+                    v.range_overflow = limits.overflow(x);
+                    v.step_mismatch = limits.step_mismatch(x);
+                }
+            }
         }
+        "textarea" => {
+            if required && value.is_empty() {
+                v.value_missing = true;
+            }
+            if s.node_extra.get(&n).is_some_and(|x| x.dirty_value) {
+                let len = value.encode_utf16().count() as i64;
+                if let Some(max) = get_attr(d, n, "maxlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
+                    v.too_long = len > max;
+                }
+                if let Some(min) = get_attr(d, n, "minlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
+                    v.too_short = len < min && len > 0;
+                }
+            }
+        }
+        "select" if required => {
+            let opts = select_options(d, n);
+            let sel: Vec<NodeId> = opts.iter().copied().filter(|&o| option_selected_in(d, s, o)).collect();
+            let placeholder = !has_attr(d, n, "multiple")
+                && display_size(d, n) == 1
+                && opts.first().is_some_and(|&o| option_value(d, o).is_empty() && d.get(o).and_then(|x| x.parent()) == Some(n));
+            v.value_missing = sel.is_empty() || (placeholder && sel.len() == 1 && Some(&sel[0]) == opts.first());
+        }
+        _ => {}
     }
-    fn valid(&self) -> bool {
-        !(self.value_missing
-            || self.type_mismatch
-            || self.pattern_mismatch
-            || self.too_long
-            || self.too_short
-            || self.range_underflow
-            || self.range_overflow
-            || self.step_mismatch
-            || self.bad_input
-            || self.custom_error)
-    }
+    (v, pattern, value)
 }
 
 fn validity_of(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Validity> {
-    let (mut v, pattern, value) = {
-        let d = cx.doc();
-        let s = cx.s.borrow();
-        if d.is_form_associated(n) {
-            return Ok(Validity::of_bits(s.node_extra.get(&n).and_then(|x| x.face.as_ref()).map_or(0, |f| f.flags)));
-        }
-        let mut v = Validity { custom_error: s.node_extra.get(&n).is_some_and(|x| !x.custom_validity.is_empty()), ..Default::default() };
-        if !will_validate(&d, n) {
-            return Ok(Validity::default());
-        }
-        let name = local(&d, n);
-        let value = control_value_in(&d, &s, n);
-        let required = has_attr(&d, n, "required");
-        let mut pattern = None;
-        match name.as_str() {
-            "input" => {
-                let t = input_type(&d, n);
-                if required {
-                    v.value_missing = match t.as_str() {
-                        "checkbox" => !checked_in(&d, &s, n),
-                        "radio" => {
-                            drop(s);
-                            let group = radio_group(cx, &d, n);
-                            let s = cx.s.borrow();
-                            !group.iter().any(|&g| checked_in(&d, &s, g))
-                        }
-                        "file" => s.node_extra.get(&n).and_then(|x| x.picked.as_ref()).is_none_or(|p| p.files.is_empty()),
-                        _ => value_mode(&t) == Mode::Value && value.is_empty(),
-                    };
-                }
-                let s = cx.s.borrow();
-                v.bad_input = bad_input(&d, &s, n);
-                let dirty = s.node_extra.get(&n).is_some_and(|x| x.dirty_value);
-                if !value.is_empty() {
-                    match t.as_str() {
-                        "email" => {
-                            let ok = |e: &str| {
-                                e.split_once('@').is_some_and(|(a, b)| {
-                                    !a.is_empty() && !b.is_empty() && !b.starts_with('.') && !b.ends_with('.') && !e.contains(char::is_whitespace)
-                                })
-                            };
-                            v.type_mismatch = if has_attr(&d, n, "multiple") { value.split(',').any(|x| !ok(x)) } else { !ok(&value) };
-                        }
-                        "url" => v.type_mismatch = rsm_url::Url::parse(&value).is_err(),
-                        _ => {}
-                    }
-                    if matches!(t.as_str(), "text" | "search" | "url" | "tel" | "email" | "password")
-                        && let Some(p) = get_attr(&d, n, "pattern")
-                    {
-                        pattern = Some(p);
-                    }
-                    let len = value.encode_utf16().count() as i64;
-                    if dirty {
-                        if let Some(max) = get_attr(&d, n, "maxlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
-                            v.too_long = len > max;
-                        }
-                        if let Some(min) = get_attr(&d, n, "minlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
-                            v.too_short = len < min;
-                        }
-                    }
-                    if let Some(kind) = Kind::of(&t)
-                        && let Some(x) = rsm_formvalue::number(kind, &value)
-                    {
-                        let limits = limits(&d, n, kind);
-                        v.range_underflow = limits.underflow(x);
-                        v.range_overflow = limits.overflow(x);
-                        v.step_mismatch = limits.step_mismatch(x);
-                    }
-                }
-            }
-            "textarea" => {
-                if required && value.is_empty() {
-                    v.value_missing = true;
-                }
-                let s = cx.s.borrow();
-                if s.node_extra.get(&n).is_some_and(|x| x.dirty_value) {
-                    let len = value.encode_utf16().count() as i64;
-                    if let Some(max) = get_attr(&d, n, "maxlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
-                        v.too_long = len > max;
-                    }
-                    if let Some(min) = get_attr(&d, n, "minlength").and_then(|x| parse_int(&x)).filter(|x| *x >= 0) {
-                        v.too_short = len < min && len > 0;
-                    }
-                }
-            }
-            "select" if required => {
-                let opts = select_options(&d, n);
-                let s = cx.s.borrow();
-                let sel: Vec<NodeId> = opts.iter().copied().filter(|&o| option_selected_in(&d, &s, o)).collect();
-                let placeholder = !has_attr(&d, n, "multiple")
-                    && display_size(&d, n) == 1
-                    && opts.first().is_some_and(|&o| option_value(&d, o).is_empty() && d.get(o).and_then(|x| x.parent()) == Some(n));
-                v.value_missing = sel.is_empty() || (placeholder && sel.len() == 1 && Some(&sel[0]) == opts.first());
-            }
-            _ => {}
-        }
-        (v, pattern, value)
-    };
+    let (mut v, pattern, value) = built_in_validity(cx, &cx.doc(), &cx.s.borrow(), n, &mut ValiditySeen::default());
     if let Some(p) = pattern {
         let f = cx.misc(rt, "patternTest");
         let pv = rt.string(&p)?;
@@ -583,6 +539,62 @@ fn validity_of(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Validity> {
         }
     }
     Ok(v)
+}
+
+/// A un grupo de radios le falta uno si alguno es obligatorio y ninguno esta marcado; entonces lo
+/// les falta a todos. Los grupos del arbol se miran de una vez.
+fn radio_missing(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut ValiditySeen) -> bool {
+    let Some(name) = get_attr(d, n, "name").filter(|s| !s.is_empty()) else { return has_attr(d, n, "required") && !checked_in(d, s, n) };
+    let root = domcore::root_of(d, n);
+    let groups = seen.radios.entry(root).or_insert_with(|| {
+        let mut all: std::collections::HashMap<_, (bool, bool)> = Default::default();
+        for x in std::iter::once(root).chain(d.descendants(root)).filter(|&x| html_is(d, x, "input") && input_type(d, x) == "radio") {
+            if let Some(name) = get_attr(d, x, "name").filter(|s| !s.is_empty()) {
+                let group = all.entry((form_owner(cx, d, x), name)).or_default();
+                (group.0, group.1) = (group.0 || has_attr(d, x, "required"), group.1 || checked_in(d, s, x));
+            }
+        }
+        all
+    });
+    groups.get(&(form_owner(cx, d, n), name)).is_some_and(|&(required, checked)| required && !checked)
+}
+
+/// Si el control `n` no cumple sus restricciones, sin ejecutar nada de la pagina.
+fn control_invalid(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut ValiditySeen) -> bool {
+    if let Some(&known) = seen.controls.get(&n) {
+        return known;
+    }
+    let (v, pattern, value) = built_in_validity(cx, d, s, n, seen);
+    // Un elemento personalizado conserva sus indicadores aunque no se valide.
+    let bad = !v.valid() && will_validate(d, n)
+        || pattern.is_some_and(|p| {
+            *seen.patterns.entry((p, value, has_attr(d, n, "multiple"))).or_insert_with_key(|(p, value, multiple)| {
+                let fails = |v: &str| rsm_js::pattern_matches(p, v) == Some(false);
+                if *multiple { value.split(',').any(fails) } else { fails(value) }
+            })
+        });
+    seen.controls.insert(n, bad);
+    bad
+}
+
+/// `:invalid`. Solo se calcula cuando un selector lo pide; un `form` o un `fieldset` lo es si lo es
+/// alguno de sus controles, que se miran todos los del arbol de una vez.
+pub(crate) fn invalid(cx: &Cx, d: &Document, s: &State, n: NodeId, seen: &mut ValiditySeen) -> bool {
+    if !matches!(local(d, n).as_str(), "form" | "fieldset") {
+        return control_invalid(cx, d, s, n, seen);
+    }
+    let root = domcore::root_of(d, n);
+    if !seen.groups.contains_key(&root) {
+        let mut holding = std::collections::HashSet::new();
+        for c in std::iter::once(root).chain(d.descendants(root)) {
+            if is_submittable(d, c) && control_invalid(cx, d, s, c, seen) {
+                holding.extend(form_owner(cx, d, c));
+                holding.extend(d.ancestors(c).filter(|&a| html_is(d, a, "fieldset")));
+            }
+        }
+        seen.groups.insert(root, holding);
+    }
+    seen.groups.get(&root).is_some_and(|g| g.contains(&n))
 }
 
 fn validation_message(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<String> {
@@ -679,6 +691,7 @@ fn form_controls(cx: &Cx, f: NodeId) -> Vec<NodeId> {
 
 /// Indicadores de estado para el estilo (`:checked`, `:invalid`, `:modal`...).
 pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
+    let _ = cx;
     let Some(e) = d.element(n) else { return 0 };
     if e.namespace != Namespace::Html {
         return 0;
@@ -691,6 +704,7 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
     if d.is_form_associated(n) && x.and_then(|x| x.face.as_ref()).is_some_and(|x| x.flags != 0) && will_validate(d, n) {
         f |= StateFlags::INVALID.0;
     }
+    f |= user_flag(d, s, n);
     match &*e.name.as_str() {
         "input" => {
             let t = input_type(d, n);
@@ -708,12 +722,6 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
             }
             if !control_value_in(d, s, n).is_empty() {
                 f |= StateFlags::HAS_VALUE.0;
-            }
-            if has_attr(d, n, "required") && value_mode(&t) == Mode::Value && control_value_in(d, s, n).is_empty() && will_validate(d, n) {
-                f |= StateFlags::INVALID.0;
-            }
-            if (x.is_some_and(|x| !x.custom_validity.is_empty()) || bad_input(d, s, n)) && will_validate(d, n) {
-                f |= StateFlags::INVALID.0;
             }
             if let Some(kind) = Kind::of(&t) {
                 let limits = limits(d, n, kind);
@@ -734,16 +742,12 @@ pub(crate) fn state_flags(cx: &Cx, d: &Document, s: &State, n: NodeId) -> u32 {
             if x.is_some_and(|x| x.dirty_value) {
                 f |= StateFlags::VALUE_DIRTY.0;
             }
-            if has_attr(d, n, "required") && control_value_in(d, s, n).is_empty() && will_validate(d, n) {
-                f |= StateFlags::INVALID.0;
-            }
         }
         "dialog" if x.is_some_and(|x| x.dialog_modal) && has_attr(d, n, "open") => {
             f |= StateFlags::MODAL.0;
         }
         _ => {}
     }
-    let _ = cx;
     f
 }
 
@@ -875,6 +879,10 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
         return Ok(());
     }
     if !from_method {
+        // Tambien con `novalidate`; `submit()` no.
+        for c in form_controls(cx, form) {
+            set_user_validity(cx, rt, c);
+        }
         let novalidate = {
             let d = cx.doc();
             has_attr(&d, form, "novalidate") || submitter.is_some_and(|s| has_attr(&d, s, "formnovalidate"))
@@ -1028,6 +1036,7 @@ fn reset_form(cx: &Cx, rt: &mut Runtime, form: NodeId) -> Res<()> {
         if let Some(x) = s.node_extra.get_mut(&c) {
             x.value = None;
             x.dirty_value = false;
+            x.user_validity = false;
             (x.bad_input, x.value_set) = (false, true);
             x.checked = None;
             x.dirty_checked = false;
@@ -1103,11 +1112,15 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
     };
     // Un clic con Ctrl o Mayus abre el enlace aparte, tambien el de un ancla.
     let aside = events::with_event(cx, d, |e| e.is_trusted() && ["ctrlKey", "shiftKey"].iter().any(|k| e.num(k) != 0.0));
+    let by_user = events::with_event(cx, d, |e| e.is_trusted()) == Some(true);
     let ok = events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
     if let Some(a) = activation {
         if ok {
             // Un radio que ya estaba marcado no cambia: ni `input` ni `change`.
             if !(pre.is_some_and(|p| p.0) && input_type(&cx.doc(), a) == "radio") {
+                if by_user && pre.is_some() {
+                    set_user_validity(cx, rt, a);
+                }
                 activate(cx, rt, a, n, aside == Some(true))?;
             }
         } else if let Some(prev) = pre {
@@ -1553,11 +1566,17 @@ pub fn control_state(cx: &Cx, n: NodeId) -> Option<crate::ControlState> {
     Some(crate::ControlState { value, checked, selected, selection, flags, reset, layer: None })
 }
 
+/// Si `:user-valid` o `:user-invalid` cuentan ya para `n`.
+fn user_flag(d: &Document, s: &State, n: NodeId) -> u32 {
+    let used = s.node_extra.get(&n).is_some_and(|x| x.user_validity) && will_validate(d, n);
+    if used { StateFlags::USER_INTERACTED.0 } else { 0 }
+}
+
 /// Los estados de `n` que solo se saben aqui (ver [`ControlState::flags`]).
 fn script_flags(d: &Document, s: &State, n: NodeId) -> u32 {
     let bad = bad_input(d, s, n);
     let Some(x) = s.node_extra.get(&n) else { return 0 };
-    let mut f = 0;
+    let mut f = user_flag(d, s, n);
     if x.indeterminate && html_is(d, n, "input") && input_type(d, n) == "checkbox" {
         f |= StateFlags::INDETERMINATE.0;
     }
@@ -1711,6 +1730,10 @@ fn commits(d: &Document, n: NodeId) -> bool {
 #[doc(hidden)] // interno de rsm-webapi
 pub fn commit_value(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<()> {
     let before = cx.s.borrow_mut().node_extra.get_mut(&n).and_then(|x| x.before_edit.take());
+    // Como Chrome, haber escrito cuenta aunque se vuelva a lo que habia y no haya `change`.
+    if before.is_some() {
+        set_user_validity(cx, rt, n);
+    }
     if before.is_some_and(|before| commits(&cx.doc(), n) && control_value(cx, &cx.doc(), n) != before) {
         events::fire(cx, rt, Tgt::Node(n), "change", true, false, true)?;
     }

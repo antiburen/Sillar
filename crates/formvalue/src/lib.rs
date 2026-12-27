@@ -202,6 +202,20 @@ pub fn number(kind: Kind, value: &str) -> Option<f64> {
     }
 }
 
+/// Un «valid floating-point number» de HTML: lo unico que vale como `value` de un `number` o un
+/// `range`. No admite `+5`, `1.`, `1.e5` (Chrome si), espacios ni infinitos.
+pub fn valid_float(s: &str) -> bool {
+    let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+    let rest = s.strip_prefix('-').unwrap_or(s);
+    let (mantissa, exponent) = rest.split_once(['e', 'E']).map_or((rest, None), |(m, e)| (m, Some(e)));
+    let mantissa_ok = match mantissa.split_once('.') {
+        Some((whole, fraction)) => (whole.is_empty() || digits(whole)) && digits(fraction),
+        None => digits(mantissa),
+    };
+    let exponent_ok = exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
+    mantissa_ok && exponent_ok && s.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 // --- Escritura ---
 
 /// La hora de `ms` milisegundos desde medianoche, sin los segundos que sobran.

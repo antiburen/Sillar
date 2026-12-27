@@ -185,7 +185,7 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
         Kind::Area => normalize(&doc.text_content(n)),
         Kind::Text | Kind::Password => {
             let v = doc.attr(n, "value").unwrap_or("");
-            let v = if is_number(doc, n) && !valid_number(v) { "" } else { v };
+            let v = if is_number(doc, n) && !rsm_formvalue::valid_float(v) { "" } else { v };
             v.chars().filter(|c| !matches!(c, '\n' | '\r')).take(MAX_FIELD / 4).collect()
         }
         Kind::Color => rsm_css::Color::well(doc.attr(n, "value").unwrap_or(""), doc.attr(n, "alpha").is_some(), doc.attr(n, "colorspace")),
@@ -202,11 +202,6 @@ pub(crate) fn default_value(doc: &Document, n: NodeId, kind: Kind) -> String {
 
 fn is_number(doc: &Document, n: NodeId) -> bool {
     doc.element(n).is_some_and(|e| e.is_html("input")) && doc.attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("number"))
-}
-
-/// Vale como `value` de un `number` (un «valid floating-point number»).
-fn valid_number(v: &str) -> bool {
-    v.trim() == v && !v.ends_with('.') && v.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 /// Saltos de linea unificados a `\n` y longitud acotada.
@@ -356,7 +351,7 @@ impl Forms {
         if self.style.spanish && !read.contains('.') {
             read = read.replacen(',', ".", 1);
         }
-        if valid_number(&read) { read } else { v }
+        if rsm_formvalue::valid_float(&read) { read } else { v }
     }
 
     /// Si lo escrito en un `number` sigue a la vista aunque los scripts lean `value`, que es otra
@@ -407,6 +402,12 @@ impl Forms {
     pub fn set_script_state(&mut self, n: NodeId, flags: StateFlags) -> bool {
         let Some(c) = self.controls.get_mut(&n) else { return false };
         std::mem::replace(&mut c.script, flags) != flags
+    }
+
+    /// Lo que la ventana sabe de si el usuario ya uso `n`: manda ella. `true` si cambio.
+    pub fn set_interacted(&mut self, n: NodeId, on: bool) -> bool {
+        let Some(c) = self.controls.get_mut(&n) else { return false };
+        std::mem::replace(&mut c.interacted, on) != on
     }
 
     /// Si un elemento personalizado de formulario es valido. `true` si cambio.
@@ -561,7 +562,7 @@ impl Forms {
     pub fn bad_input(&self, doc: &Document, n: NodeId) -> bool {
         if self.controls.get(&n).is_some_and(|c| c.number) {
             let v = self.typed_value(doc, n);
-            return !v.is_empty() && !valid_number(&v);
+            return !v.is_empty() && !rsm_formvalue::valid_float(&v);
         }
         self.moment(doc, n).is_some_and(|(m, ty, seconds)| m.bad(ty, &self.style, seconds))
     }
@@ -896,16 +897,11 @@ impl Forms {
         first
     }
 
-    /// Lo que se dice de `n` cuando un envio se para en el. Su formulario queda como tocado
-    /// (`:user-invalid`); con el aviso, los controles que cambian de estilo.
+    /// Lo que se dice de `n` cuando un envio o `reportValidity` se para en el, con los controles
+    /// de su formulario para repintar. Si el usuario ya los toco lo dice la ventana.
     pub fn report(&mut self, doc: &Document, n: NodeId) -> (Vec<NodeId>, Option<String>) {
         let form = owner(doc, n);
         let touched = form.map_or_else(|| vec![n], |f| self.controls_of(doc, f));
-        for c in &touched {
-            if let Some(c) = self.controls.get_mut(c) {
-                c.interacted = true;
-            }
-        }
         (touched, self.problem(doc, n))
     }
 

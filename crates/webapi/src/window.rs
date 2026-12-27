@@ -2242,6 +2242,10 @@ impl Window {
             let _ = rsm_webapi_forms::search(cx, rt, node);
         });
     }
+    /// El usuario confirmo el valor de un control que no es de texto, o eligio en el.
+    pub fn user_committed(&mut self, node: NodeId) {
+        self.run(move |cx, rt| rsm_webapi_core::forms::set_user_validity(cx, rt, node));
+    }
     /// El usuario dejo (o no) a medias un campo de fecha u hora.
     pub fn set_bad_input(&mut self, node: NodeId, bad: bool) {
         self.run(move |cx, rt| rsm_webapi_forms::set_bad_input(cx, rt, node, bad));

@@ -1,22 +1,34 @@
 //! Estado de los elementos para las pseudoclases (`:focus`, `:checked`...).
 
 use crate::cx::Cx;
+use crate::forms::ValiditySeen;
 use rsm_css::{ElementState, StateFlags};
 use rsm_dom::NodeId;
+use std::cell::RefCell;
 
 /// Vista del estado dinamico: lo que conoce este crate (foco, formularios,
 /// dialogos) mas lo que conoce el integrador (`hover`, `active`...).
 pub(crate) struct StateView<'a> {
     cx: &'a Cx,
+    /// Si el selector mira la validez, lo ya averiguado de ella. Calcularla cuesta: sin eso no se
+    /// calcula.
+    validity: Option<RefCell<ValiditySeen>>,
 }
 impl<'a> StateView<'a> {
-    pub fn new(cx: &'a Cx) -> Self {
-        StateView { cx }
+    pub fn new(cx: &'a Cx, asks_validity: bool) -> Self {
+        StateView { cx, validity: asks_validity.then(Default::default) }
     }
 }
 impl ElementState for StateView<'_> {
     fn state(&self, node: NodeId) -> StateFlags {
-        element_state(self.cx, node)
+        let f = element_state(self.cx, node);
+        if let Some(seen) = &self.validity
+            && let (Ok(d), Ok(s)) = (self.cx.doc.try_borrow(), self.cx.s.try_borrow())
+            && (crate::areas::areas().forms.invalid)(self.cx, d.get(), &s, node, &mut seen.borrow_mut())
+        {
+            return f | StateFlags::INVALID;
+        }
+        f
     }
 }
 

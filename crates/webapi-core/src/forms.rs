@@ -10,6 +10,7 @@ use rsm_dom::{Document, Namespace, NodeId};
 use rsm_html::encoding::Encoding;
 use rsm_js::Runtime;
 use rsm_webapi_host::files::{BlobBytes, Piece};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub fn html_is(d: &Document, n: NodeId, name: &str) -> bool {
@@ -139,6 +140,80 @@ pub fn state_changed(cx: &Cx, _rt: &mut Runtime, n: NodeId) {
     cx.host.borrow_mut().attribute_changed(&cx.doc(), n, "", None);
     cx.doc().note_state_change();
     cx.unsynced.borrow_mut().insert(n);
+}
+
+/// El usuario confirmo un cambio en `n` o intento enviar su formulario: desde ahora cuentan
+/// `:user-valid` y `:user-invalid`, hasta que se restablezca.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn set_user_validity(cx: &Cx, rt: &mut Runtime, n: NodeId) {
+    if !matches!(local(&cx.doc(), n).as_str(), "input" | "textarea" | "select") {
+        return;
+    }
+    let was = std::mem::replace(&mut cx.s.borrow_mut().node_extra.entry(n).or_default().user_validity, true);
+    if !was {
+        state_changed(cx, rt, n);
+    }
+}
+
+/// Por que un control no es valido (`ValidityState`).
+#[derive(Default, Clone, Copy)]
+#[doc(hidden)] // interno de rsm-webapi
+pub struct Validity {
+    pub value_missing: bool,
+    pub type_mismatch: bool,
+    pub pattern_mismatch: bool,
+    pub too_long: bool,
+    pub too_short: bool,
+    pub range_underflow: bool,
+    pub range_overflow: bool,
+    pub step_mismatch: bool,
+    pub bad_input: bool,
+    pub custom_error: bool,
+}
+impl Validity {
+    /// Lo que un elemento personalizado puso con `setValidity`, se valide o no.
+    pub fn of_bits(bits: u16) -> Self {
+        let b = |i: u16| bits & (1 << i) != 0;
+        Self {
+            value_missing: b(0),
+            type_mismatch: b(1),
+            pattern_mismatch: b(2),
+            too_long: b(3),
+            too_short: b(4),
+            range_underflow: b(5),
+            range_overflow: b(6),
+            step_mismatch: b(7),
+            bad_input: b(8),
+            custom_error: b(9),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        !(self.value_missing
+            || self.type_mismatch
+            || self.pattern_mismatch
+            || self.too_long
+            || self.too_short
+            || self.range_underflow
+            || self.range_overflow
+            || self.step_mismatch
+            || self.bad_input
+            || self.custom_error)
+    }
+}
+
+/// Lo ya averiguado de la validez durante una consulta de selectores, para no repetirlo.
+#[derive(Default)]
+#[doc(hidden)] // interno de rsm-webapi
+pub struct ValiditySeen {
+    /// Si cada control mirado no es valido.
+    pub controls: HashMap<NodeId, bool>,
+    /// Por arbol: de cada grupo de radios (formulario y nombre), si alguno es obligatorio y si
+    /// alguno esta marcado.
+    pub radios: HashMap<NodeId, HashMap<(Option<NodeId>, String), (bool, bool)>>,
+    /// Por arbol: los `form` y `fieldset` con algun control no valido.
+    pub groups: HashMap<NodeId, HashSet<NodeId>>,
+    /// Lo que dio cada `pattern` con cada valor, con `multiple` o sin el.
+    pub patterns: HashMap<(String, String, bool), bool>,
 }
 
 // ---- select y option ----

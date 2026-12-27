@@ -739,15 +739,17 @@ fn replace_children(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     UNDEF
 }
 
-/// El argumento `i`, ya compilado como lista de selectores. Las cadenas cortas, lo habitual,
-/// se buscan en el cache sin copiarlas a una `String`.
-pub(crate) fn selector_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<Rc<rsm_css::SelectorList>> {
+/// El argumento `i`, ya compilado como lista de selectores, y si mira la validez (`:valid`,
+/// `:user-invalid`...; con un escape en el nombre no se sabe, y se da por que si). Las cadenas
+/// cortas, lo habitual, se buscan en el cache sin copiarlas a una `String`.
+pub(crate) fn selector_arg(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize) -> Res<(Rc<rsm_css::SelectorList>, bool)> {
+    let asks = |s: &str| s.contains('\\') || s.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"valid"));
     let mut buf = [0u8; 128];
     match rt.short_ascii(call.arg(i), &mut buf) {
-        Some(s) => parse_selectors(cx, rt, s),
+        Some(s) => Ok((parse_selectors(cx, rt, s)?, asks(s))),
         None => {
             let s = arg_str(cx, rt, call, i)?;
-            parse_selectors(cx, rt, &s)
+            Ok((parse_selectors(cx, rt, &s)?, asks(&s)))
         }
     }
 }
@@ -780,10 +782,10 @@ pub(crate) fn parse_selectors(cx: &Cx, rt: &mut Runtime, text: &str) -> Res<Rc<r
 fn query_selector(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_node(cx, rt, call)?;
     need(cx, rt, call, 1, "querySelector")?;
-    let list = selector_arg(cx, rt, call, 0)?;
+    let (list, validity) = selector_arg(cx, rt, call, 0)?;
     let r = {
         let d = cx.doc();
-        let st = crate::state::StateView::new(cx);
+        let st = crate::state::StateView::new(cx, validity);
         rsm_css::query_selector(&d, &st, n, &list)
     };
     cx.wrap_opt(rt, r)
@@ -791,10 +793,10 @@ fn query_selector(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
 fn query_selector_all(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let n = this_node(cx, rt, call)?;
     need(cx, rt, call, 1, "querySelectorAll")?;
-    let list = selector_arg(cx, rt, call, 0)?;
+    let (list, validity) = selector_arg(cx, rt, call, 0)?;
     let r = {
         let d = cx.doc();
-        let st = crate::state::StateView::new(cx);
+        let st = crate::state::StateView::new(cx, validity);
         rsm_css::query_selector_all(&d, &st, n, &list)
     };
     crate::collections::static_list_pinned(cx, rt, &r, Some(n))

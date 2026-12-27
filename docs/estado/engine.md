@@ -195,6 +195,9 @@ No soportado o pendiente:
 - `<input type=number>`: sin botones de subir y bajar; dan pasos las flechas y la rueda sobre el campo con el foco,
   como en Chrome (`step=any` vale 1). Lo escrito a medias se conserva a la vista y cuenta como `badInput`. La coma
   decimal vale si el primer idioma del usuario es el español, pero el valor que dan las flechas se escribe con punto.
+- `:user-valid`/`:user-invalid`: como en Chrome, cuentan al confirmar un cambio (también si se escribe y se borra) o al
+  intentar enviar, y los quita restablecer el formulario. En una página sin scripts, un campo de texto los muestra ya al
+  teclear. `clone` no los copia (Chrome sí).
 - `<input type=search>`: sin botón de borrar (Escape sí borra). Ponerlo pide antes `::-webkit-search-cancel-button`:
   muchas webs pintan su propia aspa y ocultan la del navegador con él, y saldrían dos.
 - `<input type=color>`: el valor se sanea como dice la norma (cualquier color CSS; `alpha` y `colorspace`) y el

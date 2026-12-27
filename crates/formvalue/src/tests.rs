@@ -87,3 +87,14 @@ fn each_language_says_values_its_way() {
     assert_eq!(es.describe(MomentType::Month, "2024-04"), "abril de 2024");
     assert_eq!(en.describe(MomentType::Week, "2024-W09"), "Week 09, 2024");
 }
+
+#[test]
+fn a_value_is_a_valid_floating_point_number_or_nothing() {
+    // Comparado con Chrome, que solo se aparta en `1.e5`: la norma pide cifras tras el punto.
+    for ok in [".5", "-.5", "1e+2", "1E5", "-0", "00012", "3.25e-2"] {
+        assert!(valid_float(ok), "{ok}");
+    }
+    for bad in ["", "+5", "1.e5", "1.", " 5", "5 ", "Infinity", "NaN", "1e999", "0x10", "-", "e5", "1e", "1..5", "--1"] {
+        assert!(!valid_float(bad), "{bad}");
+    }
+}

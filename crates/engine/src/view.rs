@@ -1476,7 +1476,9 @@ impl View {
             if st.reset && forms.empty_parts(doc, n) && !changed.contains(&n) {
                 changed.push(n);
             }
-            if forms.set_script_state(n, rsm_css::StateFlags(st.flags)) && !changed.contains(&n) {
+            let flags = rsm_css::StateFlags(st.flags);
+            let used = forms.set_interacted(n, flags.contains(StateFlags::USER_INTERACTED));
+            if (forms.set_script_state(n, flags) | used) && !changed.contains(&n) {
                 changed.push(n);
             }
             if doc.is_form_associated(n) && forms.set_face_invalid(n, rsm_css::StateFlags(st.flags).contains(StateFlags::INVALID)) {
