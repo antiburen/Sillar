@@ -23,11 +23,13 @@ sillar-strings.workspace = true
 sillar-mediaproc.workspace = true
 sillar-gpuproc.workspace = true
 sillar-renderer.workspace = true
-sillar-setup.workspace = true
 sillar-profile.workspace = true
 sillar-host.workspace = true
 sillar-capture.workspace = true
 sillar-captureproc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sillar-setup.workspace = true
 
 [features]
 # Solo para las pruebas de integracion (las activan con la dependencia de desarrollo de abajo):

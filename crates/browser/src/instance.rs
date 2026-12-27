@@ -113,7 +113,8 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
     }
 }
 
-/// Si un navegador abierto tiene el perfil de `dir`, que ha de existir.
+/// Si un navegador abierto tiene el perfil de `dir`, que ha de existir. Lo pregunta el instalador.
+#[cfg(windows)]
 pub(crate) fn in_use(dir: &Path) -> bool {
     !matches!(SingleInstance::acquire(&name_of(dir)), Ok(Some(_)))
 }

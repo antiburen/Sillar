@@ -231,7 +231,7 @@ lineas-modulo   6000
 # de menos de 6 000 (docs/estado/pdf.md). Si hiciera falta mas, se pide como excepcion.
 
 # Excepciones: `excepcion <crate[/modulo]> <limite> <caduca AAAA-MM-DD> <motivo>`. Al caducar, error.
-excepcion sillar-sys             21412  2027-06-30  sin los dispositivos (sillar-sys-devices) mide 19 466: eso mas un 10 %, por debajo del general para que no vuelva a crecer
+excepcion sillar-sys             24600  2027-06-30  mide 22 380 desde que lleva dos sistemas (Windows y Linux): eso mas un 10 %, por debajo del general. La ventana de Linux va en su propio crate
 excepcion sillar-sys-devices      3792  2027-06-30  crate nuevo: su tamano al separarlo de sillar-sys mas un 10 %
 excepcion sillar-webapi-core      29289  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md): su tamano tras sacar scripts, workers y Window mas un 5 %
 excepcion sillar-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
