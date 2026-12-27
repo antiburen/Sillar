@@ -92,6 +92,9 @@ animaciones), `getAnimations()` y los sucesos de animación ven los pseudoelemen
   compositor.
 
 No soportado o pendiente:
+- **Incumplimiento pendiente:** el `@font-face` de un árbol de sombra se ignora, como en Chrome. css-scoping-1 lo hace
+  de árbol (vale en esa sombra y en las de dentro): `font-family` tendrá que llevar su árbol, y la tabla de fuentes ir
+  por árbol y familia, también en canvas y en `document.fonts`.
 - CSSOM: las reglas desconocidas no se ven. `CSSPageRule` no tiene reglas de margen (no se pintan, así que no hay
   `CSSMarginRule`), y sin `@counter-style`, `@font-feature-values`, `@font-palette-values`, `@position-try` ni
   `@function` tampoco sus interfaces; `CSSContainerRule` admite una sola condición. No hay
