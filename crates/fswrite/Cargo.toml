@@ -10,7 +10,6 @@ license.workspace = true
 sillar-sys.workspace = true
 sillar-protocol.workspace = true
 sillar-fsaccess.workspace = true
-sillar-profile.workspace = true
 
 [lints]
 workspace = true

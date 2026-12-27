@@ -99,7 +99,7 @@ crate sillar-webfonts   4  sillar-css sillar-dom sillar-text sillar-layout silla
 crate sillar-headerpolicy 4 sillar-url sillar-protocol sillar-webapi-host
 # El lado del navegador de la reproduccion (sobre el de la GPU).
 # Lo que se escribe en lo que el usuario abrio: sin red y sin el broker.
-crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess sillar-profile
+crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess
 crate sillar-mediahost  6  sillar-sys sillar-url sillar-net sillar-protocol sillar-media sillar-profile sillar-mediaproc sillar-gpuhost sillar-host-base
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
 crate sillar-parked     5  sillar-sys sillar-url sillar-net sillar-idb sillar-cache sillar-protocol dev:sillar-sw dev:sillar-cache-wire

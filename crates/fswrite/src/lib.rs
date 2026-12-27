@@ -8,6 +8,7 @@
 
 use sillar_fsaccess::{Places, Refusal, WalkError};
 use sillar_protocol::{DocumentId, FsAnswer, FsError, PageId};
+use sillar_sys::links::{Pinned, pin};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -93,6 +94,11 @@ fn own_temp(name: &str) -> bool {
     hex.is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// La ruta, con su carpeta ya sin enlaces puestos despues de comprobarla (donde el sistema sabe).
+fn pinned(path: &Path) -> Result<Pinned, FsError> {
+    pin(path).map_err(disk)
+}
+
 /// Un archivo a medio escribir. Al soltarlo sin cerrar no queda nada.
 pub struct Temp {
     path: PathBuf,
@@ -104,7 +110,7 @@ pub struct Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         drop(self.file.take());
-        let _ = std::fs::remove_file(&self.path);
+        let _ = pin(&self.path).and_then(std::fs::remove_file);
         if let Some(note) = &self.note {
             let _ = std::fs::remove_file(note);
         }
@@ -119,14 +125,25 @@ impl Temp {
         let name = format!("~sillar-{random:016x}.tmp");
         let path = dir.join(&name);
         let note = journal.and_then(|j| {
-            let _ = std::fs::create_dir_all(j);
+            let _ = sillar_sys::system::create_private_dir_all(j);
+            let text = path.to_str()?;
             let note = j.join(&name);
-            std::fs::write(&note, path.to_str()?).ok().map(|()| note)
+            let mut new = OpenOptions::new();
+            let file = sillar_sys::system::private(new.write(true).create(true).truncate(true)).open(&note);
+            file.and_then(|mut f| f.write_all(text.as_bytes())).ok().map(|()| note)
         });
-        let file = OpenOptions::new().write(true).create_new(true).open(&path);
-        let temp = Temp { note, file: Some(file.map_err(disk)?), path };
-        // Un disco sin flujos con nombre no la admite.
-        let _ = sillar_profile::downloads::mark_of_the_web(&temp.path);
+        let mut new = OpenOptions::new();
+        new.write(true).create_new(true);
+        // Lo que sustituye a uno que ya esta puede llevar su contenido: hasta que tome sus
+        // permisos, solo para el usuario.
+        if std::fs::symlink_metadata(target).is_ok() {
+            sillar_sys::system::private(&mut new);
+        }
+        let at = pinned(&path)?;
+        let file = new.open(&at).map_err(disk)?;
+        let temp = Temp { note, file: Some(file), path };
+        // Un disco sin flujos con nombre no la admite, ni un sistema sin la marca.
+        let _ = sillar_sys::system::mark_from_internet(at.as_ref());
         Ok(temp)
     }
 
@@ -150,15 +167,16 @@ impl Temp {
         if let Some(note) = self.note.take() {
             let _ = std::fs::remove_file(note);
         }
-        if std::fs::symlink_metadata(target).is_err() {
-            return std::fs::rename(&self.path, target).map_err(disk);
+        let (from, to) = (pinned(&self.path)?, pinned(target)?);
+        if std::fs::symlink_metadata(&to).is_err() {
+            return std::fs::rename(&from, &to).map_err(disk);
         }
-        let Err(failed) = replace(&self.path, target) else { return Ok(()) };
-        if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file()) {
+        let Err(failed) = replace(from.as_ref(), to.as_ref()) else { return Ok(()) };
+        if std::fs::symlink_metadata(&to).is_ok_and(|m| m.is_file()) {
             return Err(disk(failed));
         }
         // El original ya no esta: el temporal ocupa su sitio, o se queda donde esta.
-        std::fs::rename(&self.path, target).map_err(|e| {
+        std::fs::rename(&from, &to).map_err(|e| {
             // Sin ruta, soltarlo no borra nada.
             self.path = PathBuf::new();
             disk(e)
@@ -255,7 +273,7 @@ impl Desk {
         let temp = Temp::beside(&target, self.notes(private))?;
         let mut copy = None;
         if keep {
-            let old = File::open(&target).map_err(disk)?;
+            let old = sillar_sys::links::open(&target).map_err(disk)?;
             let len = old.metadata().map_err(disk)?.len();
             if len > self.caps.file {
                 return Err(FsError::Quota);
@@ -355,7 +373,7 @@ impl Desk {
         let target = places.child(&dir, name, directory).map_err(walk_error)?;
         if std::fs::symlink_metadata(&target).is_err() {
             if directory {
-                std::fs::create_dir(&target).map_err(disk)?;
+                std::fs::create_dir(pinned(&target)?).map_err(disk)?;
             } else {
                 Temp::beside(&target, self.notes(private))?.put(&target)?;
             }
@@ -371,10 +389,11 @@ impl Desk {
         let meta = std::fs::symlink_metadata(dir.join(name)).map_err(|_| FsError::NotFound)?;
         let target = places.child(&dir, name, meta.is_dir()).map_err(walk_error)?;
         places.removable(&target, recursive).map_err(walk_error)?;
+        let at = pinned(&target)?;
         let done = match (meta.is_dir(), recursive) {
-            (true, true) => std::fs::remove_dir_all(&target),
-            (true, false) => std::fs::remove_dir(&target),
-            (false, _) => std::fs::remove_file(&target),
+            (true, true) => std::fs::remove_dir_all(&at),
+            (true, false) => std::fs::remove_dir(&at),
+            (false, _) => std::fs::remove_file(&at),
         };
         done.map_err(disk)?;
         Ok(FsAnswer::Found {})
@@ -613,6 +632,33 @@ mod tests {
         assert_eq!((s.temps().len(), s.notes()), (2, 1));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn replacing_keeps_the_mode_and_the_copy_is_only_for_the_user() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let mut s = Scene::new("modo");
+        let target = s.file("a.txt", b"viejo");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let writer = s.writer(OWNER, "a.txt", false).unwrap();
+        assert_eq!(mode(&s.temps()[0]), 0o600, "mientras se escribe");
+        s.desk.write(OWNER, writer, 0, b"nuevo").unwrap();
+        s.desk.commit(&s.places, OWNER, writer).unwrap();
+        assert_eq!((std::fs::read(&target).unwrap(), mode(&target)), (b"nuevo".to_vec(), 0o750));
+        assert_eq!((s.temps().len(), s.notes()), (0, 0));
+        // Un enlace puesto donde estaba el archivo, con el escritor abierto, no se sigue.
+        let outside = s.dir.join("fuera");
+        std::fs::write(&outside, b"ajeno").unwrap();
+        let writer = s.writer(OWNER, "a.txt", false).unwrap();
+        std::fs::remove_file(&target).unwrap();
+        symlink(&outside, &target).unwrap();
+        assert!(s.desk.commit(&s.places, OWNER, writer).is_err());
+        assert_eq!(s.writer(OWNER, "a.txt", true), Err(FsError::NotFound));
+        assert_eq!(std::fs::read(&outside).unwrap(), b"ajeno");
+        assert_eq!((s.temps().len(), s.notes()), (0, 0));
+    }
+
+    #[cfg(windows)]
     #[test]
     #[allow(clippy::disallowed_methods, reason = "prueba: icacls pone y lee la regla; aqui no nace ningun renderer")]
     fn replacing_keeps_the_permissions_of_the_file() {
