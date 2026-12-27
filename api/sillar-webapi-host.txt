@@ -807,7 +807,7 @@ host: FrameView: fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mu
 host: FrameView: fn node_inserted(&mut self, doc: &Document, node: NodeId)
 host: FrameView: fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>)
 host: FrameView: fn offset_box(&mut self, doc: &Document, node: NodeId) -> OffsetBox
-host: FrameView: fn prepare_paint(&mut self, doc: &Document)
+host: FrameView: fn prepare_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>)
 host: FrameView: fn print_pages(&mut self, doc: &Document, title: &str)
 host: FrameView: fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<Rect>
 host: FrameView: fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>>
@@ -975,7 +975,7 @@ host: Host: fn popup_host(&mut self, key: u32) -> Option<Box<dyn Host>>
 host: Host: fn port_close(&mut self, port: u64)
 host: Host: fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>)
 host: Host: fn post_message(&mut self, target: WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>)
-host: Host: fn prepare_frame_paint(&mut self, doc: &Document)
+host: Host: fn prepare_frame_paint(&mut self, doc: &Document, selection: Option<((NodeId, u32), (NodeId, u32))>)
 host: Host: fn print_ask(&mut self) -> Option<bool>
 host: Host: fn print_pages(&mut self, doc: Option<&Document>, title: &str)
 host: Host: fn private_files(&mut self) -> bool
