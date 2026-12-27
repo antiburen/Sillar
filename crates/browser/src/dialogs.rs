@@ -242,6 +242,16 @@ impl App {
         if dropped || (!front && kind != DialogKind::Alert) {
             return self.s.procs.dialog_reply(page, id, false, None);
         }
+        // El de `window.print()` es el del menu, con el script esperando.
+        if kind == DialogKind::Print {
+            let mut d = PageDialog::print(page);
+            (d.id, d.doc) = (id, doc);
+            let id = tab.id;
+            tab.dialog = Some(d);
+            self.page_prints(w, id);
+            self.settle_dialogs();
+            return self.windows[w].redraw();
+        }
         let mut d = PageDialog::new(page, id, kind, message, origin, default_text);
         d.doc = doc;
         d.embedded = embedded;
@@ -279,8 +289,10 @@ impl App {
                     Some(_) => tab.nav.as_ref().is_none_or(|n| n.auth.is_none() || n.id as u32 != id),
                     None => self.s.procs.page_doc(page) != d.doc || (!answered && !self.s.procs.dialog_waiting(page, id)),
                 };
-                // Al dejar de estar delante se cancelan, salvo los `alert` y el de reenviar, que esperan.
-                let stays = matches!(d.kind, DialogKind::Alert | DialogKind::Print) || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
+                // Al dejar de estar delante se cancelan, salvo los `alert`, el de reenviar y el de
+                // imprimir del menu, que esperan.
+                let menu_print = d.kind == DialogKind::Print && d.answered;
+                let stays = d.kind == DialogKind::Alert || menu_print || d.resend.is_some() || d.upload.is_some() || d.auth.is_some();
                 if gone || (was && !front && !stays) {
                     self.drop_dialog(w, t);
                 } else if front != was {
@@ -325,14 +337,18 @@ impl App {
 
     /// El usuario contesto el dialogo de la pagina que tiene delante en la ventana `w`.
     pub(crate) fn dialog_answered(&mut self, w: usize, accepted: bool, text: Option<String>) {
+        self.restart_ask(w);
         let win = &mut self.windows[w];
         let tab = win.tab_mut();
         if let Some(d) = tab.dialog.take() {
             if d.kind == DialogKind::Print {
                 win.focus = Focus::Content;
                 win.redraw();
+                let script = (!d.answered).then_some(d.id);
                 if accepted {
-                    self.print_accepted(w, d.page, d.mute);
+                    self.print_accepted(w, d.page, d.mute, script);
+                } else if let Some(dialog) = script {
+                    self.s.procs.print_script(d.page, dialog, false, None);
                 }
                 return;
             }

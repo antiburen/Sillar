@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+use rsm_compose::paper::{PrintError, PrintSetup, PrintedPage};
 pub use rsm_engine_media::{MediaCors, MediaPanel, PictureInPictureAsk};
 use rsm_gfx::{DisplayList, IRect};
 use rsm_text::FontDb;
@@ -968,6 +969,20 @@ pub trait ScriptServices {
     fn dialog(&mut self, kind: ScriptDialog<'_>, message: &str) -> Option<String> {
         let _ = (kind, message);
         None
+    }
+    /// `window.print()`: pregunta y no vuelve hasta que hay respuesta. `None`: no se atiende;
+    /// `Some(true)`: el usuario quiere el PDF.
+    fn print_ask(&mut self) -> Option<bool> {
+        None
+    }
+    /// El papel del PDF que se acaba de pedir, una sola vez.
+    fn print_setup(&mut self) -> Option<PrintSetup> {
+        None
+    }
+    /// El PDF que pidio `print_ask`: sus hojas, o por que no las hay (`None`: su documento ya no
+    /// esta), y el titulo.
+    fn printed(&mut self, pages: Option<Result<Vec<PrintedPage>, PrintError>>, title: &str) {
+        let _ = (pages, title);
     }
     fn random_bytes(&mut self, out: &mut [u8]);
     fn digest(&mut self, alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>>;

@@ -167,7 +167,7 @@ crate rsm-engine-highlight 6 rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-
 crate rsm-engine-media 6 rsm-compose rsm-css rsm-dom rsm-editing rsm-gfx rsm-layout rsm-media rsm-strings rsm-text rsm-url rsm-webapi-host rsm-webapi-media
 
 # El contrato con quien incrusta el motor (`Host` y sus tipos): sin el motor, sin red y sin protocolo.
-crate rsm-engine-host 7 rsm-drag rsm-engine-media rsm-formvalue rsm-gfx rsm-js rsm-media rsm-pool rsm-text rsm-webapi-core rsm-webapi-host
+crate rsm-engine-host 7 rsm-compose rsm-drag rsm-engine-media rsm-formvalue rsm-gfx rsm-js rsm-media rsm-pool rsm-text rsm-webapi-core rsm-webapi-host
 
 # Capa 8: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por rsm-webapi-core -> rsm-crypto -> rsm-sys: pendiente de partir

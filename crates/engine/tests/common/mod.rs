@@ -354,6 +354,11 @@ pub struct Services {
     /// cancelan).
     pub dialogs: Vec<String>,
     pub answers: VecDeque<Option<String>>,
+    /// Lo que se contesta a cada `window.print()` (sin respuesta, no se atiende) y lo que entrego,
+    /// con su titulo.
+    pub print_answers: VecDeque<Option<rsm_engine::PrintSetup>>,
+    print_setup: Option<rsm_engine::PrintSetup>,
+    pub printed: Vec<(Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>, String)>,
     pub local: BTreeMap<String, String>,
     pub session: BTreeMap<String, String>,
     pub cookies: Vec<String>,
@@ -435,6 +440,18 @@ impl ScriptServices for Services {
         };
         self.dialogs.push(format!("{name} {message}{default}"));
         self.answers.pop_front().flatten()
+    }
+    fn print_ask(&mut self) -> Option<bool> {
+        self.dialogs.push("print".into());
+        let answer = self.print_answers.pop_front()?;
+        self.print_setup = answer;
+        Some(answer.is_some())
+    }
+    fn print_setup(&mut self) -> Option<rsm_engine::PrintSetup> {
+        self.print_setup.take()
+    }
+    fn printed(&mut self, pages: Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>>, title: &str) {
+        self.printed.push((pages.unwrap_or(Err(rsm_engine::PrintError::Unavailable)), title.into()));
     }
     fn webgl_backend(&mut self) -> Option<Box<dyn rsm_webapi::WebGlBackend>> {
         if !self.webgl {

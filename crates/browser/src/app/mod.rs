@@ -2305,7 +2305,11 @@ impl App {
             self.windows[w].tab_mut().auth_log = Default::default();
         }
         if matches!(c, Cmd::Go(_, false) | Cmd::OpenUrl(_) | Cmd::Home | Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::HardReload) {
-            self.windows[w].tab_mut().download_click = None;
+            let tab = self.windows[w].tab_mut();
+            tab.download_click = None;
+            if let Some(page) = tab.page {
+                self.s.procs.user_gesture(page);
+            }
         }
         if w >= self.windows.len() {
             return;

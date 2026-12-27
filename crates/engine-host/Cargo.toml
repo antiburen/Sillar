@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+rsm-compose.workspace = true
 rsm-engine-media.workspace = true
 rsm-formvalue.workspace = true
 rsm-gfx.workspace = true

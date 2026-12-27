@@ -883,6 +883,14 @@ impl w::Host for Bridge {
     fn confirm(&mut self, message: &str) -> bool {
         self.dialog(host::ScriptDialog::Confirm, message).is_some()
     }
+    fn print_ask(&mut self) -> Option<bool> {
+        self.services(None, |s| s.print_ask())
+    }
+    fn print_pages(&mut self, doc: Option<&Document>, title: &str) {
+        let Some(setup) = self.services(None, |s| s.print_setup()) else { return };
+        let pages = doc.and_then(|doc| self.view(None, |v, now| Some(v.print(doc, now, &setup, &mut || false))));
+        self.services((), |s| s.printed(pages, title));
+    }
     fn prompt(&mut self, message: &str, default: &str) -> Option<String> {
         self.dialog(host::ScriptDialog::Prompt(crate::util::truncate(default, MAX_DIALOG)), message)
     }

@@ -336,8 +336,10 @@ pub(crate) enum HostMsg {
     PrintPicked {
         page: PageId,
         doc: Option<DocumentId>,
+        /// El dialogo del `window.print()` que espera.
+        script: Option<u32>,
         backgrounds: bool,
-        target: std::path::PathBuf,
+        target: Option<std::path::PathBuf>,
     },
     /// El PDF de `page` ya esta en su sitio, o no se pudo poner.
     Printed {
@@ -495,6 +497,8 @@ pub(crate) struct PageState {
     zoom_wheels: u8,
     /// El numero de la ultima tecla preguntada a este proceso y sin contestar (0: ninguna).
     asked: u32,
+    /// En la de la pestana: el usuario cancelo un `window.print()` y no ha hecho nada desde entonces.
+    pub(crate) print_refused: bool,
     /// Pulsacion (su `last_input`) que ya abrio una ventana emergente: cada una abre como mucho
     /// una, como el bloqueador de Chrome.
     pub(crate) popup_input: Option<Instant>,
@@ -958,6 +962,7 @@ impl Processes {
                 last_input: None,
                 zoom_wheels: 0,
                 asked: 0,
+                print_refused: false,
                 popup_input: None,
                 initial_document: false,
                 chooser_input: None,
@@ -1596,6 +1601,9 @@ impl Processes {
 
     pub fn input(&mut self, page: PageId, mut event: InputEvent) {
         event.fit();
+        if matches!(event, InputEvent::MouseDown { .. } | InputEvent::Key { pressed: true, .. }) {
+            self.user_gesture(page);
+        }
         if let InputEvent::Key { key, pressed: true, mods, .. } = event
             && self.system_media_keys
             && (0xB0..=0xB3).contains(&key)
@@ -1998,7 +2006,7 @@ impl Processes {
                 }
                 HostMsg::Passkey { token, result } => self.on_passkey_done(token, result),
                 HostMsg::Files(done) => self.files_done(done, out),
-                HostMsg::PrintPicked { page, doc, backgrounds, target } => self.print_picked(page, doc, backgrounds, target, out),
+                HostMsg::PrintPicked { page, doc, script, backgrounds, target } => self.print_picked(page, doc, script, backgrounds, target, out),
                 HostMsg::Printed { page, ok } => self.printed(page, ok, out),
                 HostMsg::PasskeyAvailable { private, available } => self.on_passkey_available(private, available),
                 HostMsg::Device(report) => self.on_device_report(report),

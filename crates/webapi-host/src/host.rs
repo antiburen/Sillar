@@ -955,11 +955,13 @@ pub struct BlankSandbox {
     pub popups: bool,
     pub top: bool,
     pub top_by_user: bool,
+    /// Dialogos (`allow-modals`).
+    pub modals: bool,
 }
 
 impl Default for BlankSandbox {
     fn default() -> BlankSandbox {
-        BlankSandbox { sandboxed: false, forms: true, popups: true, top: true, top_by_user: true }
+        BlankSandbox { sandboxed: false, forms: true, popups: true, top: true, top_by_user: true, modals: true }
     }
 }
 
@@ -972,6 +974,7 @@ impl BlankSandbox {
             popups: self.popups && o.popups,
             top: self.top && o.top,
             top_by_user: self.top_by_user && o.top_by_user,
+            modals: self.modals && o.modals,
         }
     }
 }
@@ -1238,6 +1241,8 @@ pub trait FrameView {
     fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>);
     /// Se va a pintar la pagina: la vista pone al dia lo que se ve de `doc`.
     fn prepare_paint(&mut self, doc: &Document);
+    /// [`Host::print_pages`] para este documento.
+    fn print_pages(&mut self, doc: &Document, title: &str);
 }
 
 /// Lo que los `MediaSource` de un proceso pueden mandar a sus reproductores sin esperar.
@@ -1290,6 +1295,16 @@ pub trait Host {
     fn prompt(&mut self, message: &str, default: &str) -> Option<String> {
         let _ = (message, default);
         None
+    }
+    /// `window.print()`: pregunta al usuario y no vuelve hasta que contesta. `None`: no se atiende
+    /// y la pagina no se entera; `Some(true)`: quiere el PDF.
+    fn print_ask(&mut self) -> Option<bool> {
+        None
+    }
+    /// Tras un `Some(true)` de [`Host::print_ask`], ya despachado `beforeprint`: pagina `doc` y lo
+    /// entrega, con su titulo. `None`: el documento ya no se puede paginar, y se entrega eso.
+    fn print_pages(&mut self, doc: Option<&Document>, title: &str) {
+        let _ = (doc, title);
     }
 
     // ---- geometria y desplazamiento ----

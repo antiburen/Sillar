@@ -33,7 +33,11 @@ internas no pasan por el renderer y nunca ejecutan scripts. Lo que los scripts n
   - Si la página de arriba navega, el script de un marco de otro sitio que esperaba sigue con su ventana, pero sus
     mensajes a la que se fue ya no llegan (Chrome los entrega: cancela el diálogo antes de descargarla). Si quien navega
     es el marco, su diálogo se cancela; Chrome lo deja abierto y navega al contestarlo.
-  - `window.print()` no existe (llamarlo lanza `TypeError`).
+  - `window.print()` abre el diálogo de «Guardar como PDF» y el script espera. Se ignora desde una pestaña que no se
+    ve, con otro diálogo o PDF a medias en la pestaña, en un marco aislado sin `allow-modals`, al salir de la página y,
+    tras cancelarlo, hasta que el usuario pulse algo o navegue (Chrome no lo corta así). Antes de `load` queda para
+    después. En un marco imprime ese marco. `beforeprint` y `afterprint` llegan a la ventana y a sus marcos en blanco, no
+    a los marcos que cargan un documento propio (la norma los avisa también).
   `beforeunload` solo pregunta con activación del usuario y nunca retiene (ver abajo).
 - Usuario y contraseña (401 con `Basic`, ver net.md): pregunta la navegación de la pestaña, y los subrecursos y marcos
   del mismo origen que el documento de arriba (no los de otro origen, los aislados sin `allow-same-origin`, los workers,
@@ -308,7 +312,7 @@ No soportado o pendiente:
 - Accesibilidad con lector de pantalla (UIA) e información emergente.
 - Arrastrar pestañas entre ventanas; carpetas y edición de marcadores.
 - `blob:` y esquemas externos como `mailto:`.
-- De imprimir solo hay «Guardar como PDF» (menú y Ctrl+P): sin vista previa, sin impresoras, sin elegir papel ni
+- De imprimir solo hay «Guardar como PDF» (menú, Ctrl+P y `window.print()`): sin vista previa, sin impresoras, sin elegir papel ni
   márgenes (A4, o carta según la región del idioma, con 1 cm) y sin imprimir los PDF abiertos en el visor. Tampoco hay
   guardar página, ver código fuente ni herramientas de desarrollo.
 - Una página que llegó al enviar un formulario (POST) no se vuelve a pedir. Volver a ella o duplicar su pestaña enseña

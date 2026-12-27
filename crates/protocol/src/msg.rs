@@ -1206,7 +1206,9 @@ impl ToBrowser {
             }
             Dialog { kind, message, default_text, .. } => {
                 // El de salida lo abre el navegador, nunca un renderer.
-                check(!matches!(kind, DialogKind::BeforeUnload | DialogKind::Print), "dialogo")?;
+                check(*kind != DialogKind::BeforeUnload, "dialogo")?;
+                // El de imprimir no lleva texto: lo pone el navegador.
+                check(*kind != DialogKind::Print || (message.is_empty() && default_text.is_empty()), "dialogo")?;
                 max_len(message, limits::MAX_DIALOG_TEXT, "dialogo")?;
                 max_len(default_text, limits::MAX_DIALOG_TEXT, "dialogo")
             }

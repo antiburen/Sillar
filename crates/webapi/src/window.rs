@@ -803,6 +803,7 @@ impl Window {
         }
         drop(page);
         self.set_ready_state("complete", Vec::new());
+        self.cx.page.borrow_mut().load_events = true;
         self.run(|cx, rt| {
             // Un `.svg` suelto: su `<svg>` raiz recibe `load` antes que la ventana.
             if cx.page.borrow().content_type == "image/svg+xml" {
@@ -823,6 +824,7 @@ impl Window {
             crate::extras::on_load(cx, rt)?;
             let (ev, d) = crate::events::new_trusted_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
             crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d)?;
+            rsm_webapi_core::window_api::print_after_load(cx, rt)?;
             Ok::<(), Value>(())
         });
         self.cx.page.borrow_mut().completely_loaded = true;
@@ -1492,12 +1494,9 @@ impl Window {
     }
     /// `beforeprint` o `afterprint`: el documento se va a paginar, o ya se pagino.
     pub fn print_event(&mut self, before: bool) {
+        let name = if before { "beforeprint" } else { "afterprint" };
         self.run(move |cx, rt| {
-            let g = rt.global_object();
-            let ty = if before { "beforeprint" } else { "afterprint" };
-            if let Ok((ev, d)) = crate::events::new_trusted_event(cx, rt, "Event", ty, false, false) {
-                let _ = crate::events::dispatch(cx, rt, crate::events::Tgt::Window, g, ev, d);
-            }
+            let _ = rsm_webapi_core::window_api::print_event(cx, rt, name);
         });
     }
     /// La pagina no puede entrar en la cache de ida y vuelta: escucha `unload` (como Chrome) o

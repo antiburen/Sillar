@@ -201,6 +201,7 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         return Ok(());
     }
     ready_state(cx, rt, "complete")?;
+    cx.page.borrow_mut().load_events = true;
     // `load` se despacha en la ventana con el documento como objetivo.
     let g = rt.global_object();
     let root = cx.doc().root();
@@ -221,7 +222,7 @@ fn finish(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     }
     let (ev, d) = events::new_trusted_event(cx, rt, "PageTransitionEvent", "pageshow", false, false)?;
     events::dispatch(cx, rt, Tgt::Window, g, ev, d)?;
-    Ok(())
+    rsm_webapi_core::window_api::print_after_load(cx, rt)
 }
 
 fn ready_state(cx: &Cx, rt: &mut Runtime, s: &'static str) -> Res<()> {

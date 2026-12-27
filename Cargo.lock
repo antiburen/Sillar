@@ -232,6 +232,7 @@ dependencies = [
 name = "rsm-engine-host"
 version = "0.1.0"
 dependencies = [
+ "rsm-compose",
  "rsm-drag",
  "rsm-engine-media",
  "rsm-formvalue",

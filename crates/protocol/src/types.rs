@@ -492,9 +492,19 @@ wire_unit_enum! {
         Confirm = 1,
         Prompt = 2,
         BeforeUnload = 3,
-        /// «Guardar como PDF», del menu: lo abre el navegador.
+        /// «Guardar como PDF»: lo abre el navegador, del menu o porque un renderer llama a
+        /// `window.print()` (sin texto; contesta con [`print_reply`]).
         Print = 4,
     }
+}
+
+/// El texto de un `DialogReply` aceptado a un [`DialogKind::Print`]. Sin aceptar, no se atiende y
+/// la pagina no se entera.
+pub mod print_reply {
+    pub const CANCELLED: &str = "no";
+    pub const PLAIN: &str = "si";
+    /// Con los graficos de fondo.
+    pub const BACKGROUNDS: &str = "fondos";
 }
 
 wire_unit_enum! {

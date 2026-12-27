@@ -22,15 +22,18 @@ impl App {
         self.show_browser_dialog(w, t, PageDialog::print(page).without_script(doc));
     }
 
-    /// Se acepto: donde guardarlo.
-    pub(crate) fn print_accepted(&mut self, w: usize, page: PageId, backgrounds: bool) {
+    /// Se acepto: donde guardarlo. `script`: el dialogo de `window.print()`, cuyo script espera.
+    pub(crate) fn print_accepted(&mut self, w: usize, page: PageId, backgrounds: bool, script: Option<u32>) {
         let win = &self.windows[w];
         let (t, name) = (win.active, file_name(&win.tab().title()));
         // En el modo de prueba se contesta con lo que dejo la orden `elegir`; sin nada, cancelar.
         if self.s.test {
-            if let Some(path) = self.s.test_files.pop_front().and_then(|p| p.into_iter().next())
-                && !self.s.procs.print_to(page, path, backgrounds)
-            {
+            let target = self.s.test_files.pop_front().and_then(|p| p.into_iter().next());
+            let ok = match script {
+                Some(dialog) => self.s.procs.print_script(page, dialog, backgrounds, target),
+                None => target.is_none_or(|path| self.s.procs.print_to(page, path, backgrounds)),
+            };
+            if !ok {
                 self.printed(w, t, page, false);
             }
             return;
@@ -44,8 +47,11 @@ impl App {
             save: Some(name),
         };
         let owner = DialogOwner::of(&win.win);
-        let reply = self.s.procs.print_reply(page, backgrounds);
+        let reply = self.s.procs.print_reply(page, script, backgrounds);
         if !native_chooser(owner, ask, reply) {
+            if let Some(dialog) = script {
+                self.s.procs.print_script(page, dialog, backgrounds, None);
+            }
             self.printed(w, t, page, false);
         }
     }

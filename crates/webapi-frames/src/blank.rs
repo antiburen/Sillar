@@ -227,6 +227,7 @@ fn sandbox_of(attr: Option<&str>) -> BlankSandbox {
         popups: has("allow-popups") && has("allow-popups-to-escape-sandbox"),
         top: has("allow-top-navigation"),
         top_by_user: has("allow-top-navigation-by-user-activation"),
+        modals: has("allow-modals"),
     }
 }
 
@@ -459,6 +460,21 @@ impl BlankHost {
 }
 
 impl Host for BlankHost {
+    fn print_ask(&mut self) -> Option<bool> {
+        self.with(None, |h| h.print_ask())
+    }
+    fn print_pages(&mut self, doc: Option<&Document>, title: &str) {
+        // Sin vista (retirado, o su elemento sin caja) se dice arriba que no hay PDF.
+        let printed = doc.is_some_and(|doc| {
+            self.measure(doc, false, |v| {
+                v.print_pages(doc, title);
+                true
+            })
+        });
+        if !printed {
+            self.with((), |h| h.print_pages(None, title));
+        }
+    }
     fn open_frame_view(&mut self, chain: &[FrameStep], outer: &Document, step: FrameStep, inner: &Document, policies: &[Policy], paint: bool) -> bool {
         // La propia primero: sin ella no hay donde medir el marco de dentro.
         let Some((_, mine)) = self.step() else { return false };

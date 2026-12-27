@@ -36,6 +36,17 @@ fn args(entry: &str) -> Vec<std::ffi::OsString> {
 
 const PAGE: &str = "<!doctype html><title>Factura</title><body style='background:green'><p>Hola</p>";
 
+/// Pide imprimirse al cargar; lleva un marco azul y otro aislado que tambien lo pide.
+const SCRIPTED: &str = r#"<!doctype html><title>Recibo</title><body style='background:green'>
+<script>
+let n = 0;
+onafterprint = () => { n++; document.title = 'tras' + n };
+onmessage = () => { window.quiet = true };
+print();
+</script>
+<iframe srcdoc="<title>Marco</title><body style='background:blue'><p>dentro"></iframe>
+<iframe sandbox=allow-scripts srcdoc="<script>print(); parent.postMessage(1, '*')</script>"></iframe>"#;
+
 fn serve() -> u16 {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = server.local_addr().unwrap().port();
@@ -44,16 +55,32 @@ fn serve() -> u16 {
             let Ok(mut s) = s else { continue };
             std::thread::spawn(move || {
                 let mut head = [0u8; 4096];
-                if s.read(&mut head).unwrap_or(0) == 0 {
+                let n = s.read(&mut head).unwrap_or(0);
+                if n == 0 {
                     return;
                 }
-                let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{PAGE}", PAGE.len());
+                let asked = String::from_utf8_lossy(&head[..n]);
+                let body = match asked.split(['?', ' ']).nth(1) {
+                    Some("/solo") => SCRIPTED,
+                    Some("/teclas") => KEYS,
+                    _ => PAGE,
+                };
+                let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
                 let _ = s.write_all(out.as_bytes());
             });
         }
     });
     port
 }
+
+/// Con Ctrl+P, se imprime ella (sin anular la tecla) o, con `?anula`, solo la anula.
+const KEYS: &str = r#"<!doctype html><title>Teclas</title><script>
+addEventListener('keydown', e => {
+  if (!e.ctrlKey || e.key !== 'p') return;
+  if (location.search) { e.preventDefault(); document.title = 'anulado' }
+  else { print(); document.title = 'impreso' }
+});
+</script>"#;
 
 /// Lo que pintan las hojas: el contenido de los flujos comprimidos.
 fn drawn(pdf: &[u8]) -> String {
@@ -117,4 +144,79 @@ fn ctrl_p_saves_the_page_as_a_pdf() {
     assert!(drawn(&with).contains("0 0.502 0 rg"), "{}", drawn(&with));
     assert!(mark.contains("ZoneId=3"), "sin la marca de internet");
     assert!(left.is_empty(), "quedan temporales: {left:?}");
+}
+
+/// `window.print()`: al cargar, cancelado no se repite sin un gesto; el de un marco imprime el
+/// marco, y el de uno aislado no hace nada.
+#[test]
+fn a_page_prints_itself_and_cannot_insist() {
+    let port = serve();
+    let dir = std::env::temp_dir().join(format!("rsmium-imprimir-script-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // El titulo solo cambia a `rechazado` si `print()` vuelve sin preguntar.
+    let script = "esperar_dialogo 120\nreloj 500\ntecla escape\nesperar_titulo tras1 120\n\
+                  js print(); document.title = 'rechazado'\nesperar_titulo rechazado 120\n\
+                  elegir recibo.pdf\nclic 600 500\njs print()\nesperar_dialogo 120\nreloj 500\ntecla enter\n\
+                  esperar_impresion 120\nesperar_titulo tras2 120\n\
+                  elegir marco.pdf\nclic 600 500\njs frames[0].print()\nesperar_dialogo 120\nreloj 500\n\
+                  tecla tab\ntecla tab\ntecla espacio\ntecla enter\nesperar_impresion 120\nsalir\n";
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let opts = Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+        no_gpu: true,
+        urls: vec![format!("http://127.0.0.1:{port}/solo")],
+        ..Options::default()
+    };
+    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    let whole = std::fs::read(dir.join("recibo.pdf")).unwrap_or_else(|e| panic!("{e}\n{log}"));
+    let frame = std::fs::read(dir.join("marco.pdf")).unwrap_or_else(|e| panic!("{e}\n{log}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(log.is_empty(), "{log}");
+    assert!(whole.starts_with(b"%PDF-1.") && whole.trim_ascii_end().ends_with(b"%%EOF"));
+    // El marco, con sus graficos de fondo: su azul y no el verde de la pagina.
+    let drawn = drawn(&frame);
+    assert!(drawn.contains("0 0 1 rg") && !drawn.contains("0 0.502 0 rg"), "{drawn}");
+}
+
+/// Ctrl+P pasa antes por la pagina: si lo anula no se abre nada, y si ella misma imprime se abre
+/// un solo dialogo.
+#[test]
+fn ctrl_p_taken_by_the_page_opens_at_most_its_own_dialog() {
+    let port = serve();
+    let dir = std::env::temp_dir().join(format!("rsmium-imprimir-teclas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Cada orden tras la tecla espera a que la pagina diga que hizo con ella.
+    let script = format!(
+        "esperar_titulo Teclas 120\ntecla ctrl+p\nesperar_dialogo 120\nreloj 500\ninforme abierto.txt\ntecla escape\n\
+         esperar_titulo impreso 120\ninforme propia.txt\n\
+         navegar http://127.0.0.1:{port}/teclas?anula\nesperar_titulo Teclas 120\ntecla ctrl+p\nesperar_titulo anulado 120\n\
+         informe anula.txt\nsalir\n"
+    );
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let opts = Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+        no_gpu: true,
+        urls: vec![format!("http://127.0.0.1:{port}/teclas")],
+        ..Options::default()
+    };
+    assert_eq!(rsmium::app::run(opts, std::time::Instant::now()), 0);
+    let log = std::fs::read_to_string(dir.join("prueba.log")).unwrap_or_default();
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    let (open, own, cancelled) = (read("abierto.txt"), read("propia.txt"), read("anula.txt"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(log.is_empty(), "{log}");
+    assert!(open.contains("dialogo=true"), "{open}");
+    assert!(own.contains("dialogo=false"), "{own}");
+    assert!(cancelled.contains("dialogo=false"), "{cancelled}");
 }

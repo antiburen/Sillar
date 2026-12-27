@@ -21,6 +21,8 @@ const MAX_TIME: Duration = Duration::from_secs(60);
 impl View {
     /// Las hojas del documento. `stop` se consulta entre pasos: `true` cancela.
     pub(crate) fn print(&mut self, doc: &Document, now: Instant, setup: &PrintSetup, stop: &mut dyn FnMut() -> bool) -> Result<Vec<PrintedPage>, PrintError> {
+        // Con lo que un script cambiara sin que la vista lo sepa aun (`beforeprint`).
+        self.flush_for_script(doc, now);
         let root = doc.document_element().ok_or(PrintError::Unavailable)?;
         if stop() {
             return Err(PrintError::Cancelled);

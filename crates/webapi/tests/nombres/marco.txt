@@ -800,6 +800,7 @@
 0:Window.performance -ec getset
 0:Window.personalbar -ec getset
 0:Window.postMessage wec function
+0:Window.print wec function
 0:Window.prompt wec function
 0:Window.queueMicrotask wec function
 0:Window.releaseEvents wec function

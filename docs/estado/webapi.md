@@ -99,7 +99,9 @@ oculte). `DOMStringList` es una sola, la de la plataforma, también para Indexed
 `Location.prototype`, como los demás miembros de `location`.
 
 También `captureEvents` y `releaseEvents` (no hacen nada), `webkitRequestAnimationFrame` y
-`webkitCancelAnimationFrame`. No están `print`, `webkitRequestFileSystem`, `webkitMediaStream`,
+`webkitCancelAnimationFrame`. `window.print` pregunta por `Host::print_ask` y pagina con `Host::print_pages`, entre
+`beforeprint` y `afterprint`, que `window_api::print_event` da también en los documentos en blanco de sus marcos (no
+en los marcos con documento propio). No están `webkitRequestFileSystem`, `webkitMediaStream`,
 `navigator.getUserMedia`, `webkitGetUserMedia`, `webkitTemporaryStorage`, `DeviceMotionEvent` ni
 `DeviceOrientationEvent`.
 
@@ -684,7 +686,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Las lecturas empezadas y sin salir hacia un renderer no pasan de 16 MiB: las demas esperan.
 - Un archivo pasado a otra ventana o marco (`postMessage`, IndexedDB) deja de poder leerse cuando se va el documento
   que lo eligio; Chrome lo conserva.
-- Faltan: arrastrar desde el Explorador, el selector sin JavaScript, `navigator.share` y `window.print`. Las API de
+- Faltan: arrastrar desde el Explorador, el selector sin JavaScript y `navigator.share`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
 ## Sistema de archivos del origen (`navigator.storage.getDirectory`)

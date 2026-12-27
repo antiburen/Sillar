@@ -368,3 +368,110 @@ fn without_background_graphics_only_exact_keeps_its_fill() {
     let p = print(&mut t);
     assert_eq!([at(&p[0], 25), at(&p[0], 75), at(&p[0], 200)], [RED, BLUE, GREEN]);
 }
+
+/// `window.print()` pedido al cargar: tras `load`, `beforeprint`, las hojas con lo que cambio y
+/// `afterprint`; la pantalla sigue como estaba.
+#[test]
+fn window_print_paginates_between_its_events() {
+    let mut t = Test::scripted();
+    t.services.borrow_mut().print_answers.push_back(Some(setup()));
+    t.load(
+        "<!DOCTYPE html><title>Recibo</title><body style='margin:0'><div id=a style='height:50px;background:red'></div><script>
+        const a = document.getElementById('a');
+        onbeforeprint = () => { console.log('antes'); a.style.background = 'blue'; print() };
+        onafterprint = () => { console.log('despues'); a.style.background = 'red' };
+        print();
+        console.log('sigue');
+        </script>",
+    );
+    assert_eq!(t.logs(), ["sigue", "antes", "despues"]);
+    let services = t.services.borrow();
+    // El de dentro de `beforeprint` no abre otro.
+    assert_eq!(services.dialogs, ["print"]);
+    let (pages, title) = &services.printed[0];
+    assert_eq!(title, "Recibo");
+    assert_eq!(at(&pages.as_ref().expect("se pagina")[0], 20), BLUE);
+    drop(services);
+    assert_eq!(t.js("getComputedStyle(document.getElementById('a')).backgroundColor"), "rgb(255, 0, 0)");
+}
+
+/// Sin atender (otra pestana, marco aislado...) la pagina no se entera; cancelado, hay sucesos y
+/// no hay hojas. Un documento abierto con `document.write` espera a su `load`.
+#[test]
+fn window_print_refused_or_cancelled() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><script>let log = []; onbeforeprint = () => log.push('antes'); onafterprint = () => log.push('despues')</script>");
+    assert_eq!(t.js("print(); log.join()"), "");
+    t.services.borrow_mut().print_answers.push_back(None);
+    assert_eq!(t.js("print(); log.join()"), "antes,despues");
+    t.js("document.open(); document.write('<p>x'); print()");
+    assert_eq!(t.services.borrow().dialogs.len(), 2);
+    t.js("document.close()");
+    t.settle();
+    assert_eq!(t.services.borrow().dialogs, ["print", "print", "print"]);
+    assert!(t.services.borrow().printed.is_empty());
+}
+
+/// El marco en blanco escrito con `document.write` (asi imprimen muchas paginas) imprime lo suyo;
+/// uno aislado sin `allow-modals`, nada.
+#[test]
+fn window_print_of_a_written_frame_prints_the_frame() {
+    let mut t = Test::scripted();
+    t.services.borrow_mut().print_answers.push_back(Some(setup()));
+    // Sin esperar a la carga: acaba cuando el anfitrion diga que los marcos ya estan.
+    t.load_pending(
+        "<!DOCTYPE html><body style='background:red'><iframe id=f style='width:0;height:0;border:0'></iframe><iframe id=s sandbox=allow-same-origin></iframe>",
+    );
+    // El anfitrion dice que los marcos ya estan.
+    for frame in t.host.frame_loads.iter().map(|f| f.0).collect::<Vec<_>>() {
+        t.page.frame_loaded(&mut t.host, frame);
+    }
+    t.settle();
+    t.js("const w = f.contentWindow; w.document.open(); \
+         w.document.write('<title>Copia</title><body style=\"margin:0\"><div style=\"height:50px;background:blue\"></div>'); \
+         w.document.close(); w.print()");
+    t.settle();
+    t.js("s.contentWindow.print()");
+    let services = t.services.borrow();
+    assert_eq!(services.dialogs, ["print"]);
+    let (pages, title) = &services.printed[0];
+    assert_eq!(title, "Copia");
+    assert_eq!(at(&pages.as_ref().expect("se pagina")[0], 20), BLUE);
+}
+
+/// Los sucesos llegan tambien a los marcos en blanco, con el dialogo del navegador y con el de la
+/// pagina; dentro de ellos no se abre otro, ni lo abre un marco ya retirado. Pedido en `load`, la
+/// impresion espera a `pageshow`.
+#[test]
+fn print_events_reach_blank_frames() {
+    let mut t = Test::scripted();
+    t.services.borrow_mut().print_answers.push_back(None);
+    t.load_pending(
+        "<!DOCTYPE html><iframe id=f></iframe><script>
+        const hook = (w, n) => { w.onbeforeprint = () => console.log(n + ' antes'); w.onafterprint = () => console.log(n + ' despues') };
+        hook(window, 'arriba');
+        hook(f.contentWindow, 'marco');
+        onload = () => { console.log('load'); print(); console.log('fin de load') };
+        onpageshow = () => console.log('pageshow');
+        </script>",
+    );
+    for frame in t.host.frame_loads.iter().map(|f| f.0).collect::<Vec<_>>() {
+        t.page.frame_loaded(&mut t.host, frame);
+    }
+    t.settle();
+    let events = ["arriba antes", "marco antes", "arriba despues", "marco despues"];
+    assert_eq!(t.logs()[..3], ["load", "fin de load", "pageshow"]);
+    assert_eq!(t.logs()[3..], events);
+    let before = t.logs().len();
+    print(&mut t);
+    assert_eq!(t.logs()[before..], events);
+    t.services.borrow_mut().print_answers.push_back(None);
+    t.js("onbeforeprint = () => { f.contentWindow.print(); print() }; print()");
+    t.js("const w = f.contentWindow; f.remove(); w.print()");
+    assert_eq!(t.services.borrow().dialogs, ["print", "print"]);
+    // Un marco que se retira en su `beforeprint` no deja el PDF a medias: se dice que no lo hay.
+    t.services.borrow_mut().print_answers.push_back(Some(setup()));
+    t.js("onbeforeprint = null; const g = document.body.appendChild(document.createElement('iframe')); \
+          g.contentWindow.onbeforeprint = () => g.remove(); g.contentWindow.print()");
+    assert!(matches!(t.services.borrow().printed[..], [(Err(PrintError::Unavailable), _)]));
+}

@@ -45,8 +45,8 @@ registros de retirada.
 El documento es siempre del motor; la ventana de scripts lo recibe prestado, junto con la vista, mientras corre su
 código, y las consultas de geometría y estilo que hace un script ven sus propios cambios.
 
-Imprimir (el menú y Ctrl+P guardan como PDF; `window.print` todavía no existe): `Page::print` da una
-lista de pintado por hoja. El documento se calcula aparte con `@media print` al ancho de la hoja (lo de pantalla no se
+Imprimir (el menú, Ctrl+P y `window.print()` guardan como PDF): `Page::print`, o `window.print()` dentro de la
+llamada del script (`ScriptServices::print_ask`, `print_setup` y `printed`), da una lista de pintado por hoja. El documento se calcula aparte con `@media print` al ancho de la hoja (lo de pantalla no se
 toca ni se entera: ni desplazamiento, ni observadores, ni `matchMedia`), con `beforeprint` y `afterprint`. `@page`
 admite `size`, márgenes, `width`, `height` y `:first`, `:left` y `:right`. Se corta a lo alto respetando `break-before`, `break-after`,
 `break-inside`, `orphans` y `widows`; lo fijo al viewport sale en todas las hojas. Topes: 1000 hojas, 200 000 nodos,

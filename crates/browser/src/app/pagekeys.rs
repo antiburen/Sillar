@@ -23,11 +23,13 @@ pub(crate) struct Asking {
     key: KeyEvent,
     since: Instant,
     held: VecDeque<WindowEvent>,
+    /// La pagina ya hizo por su cuenta lo que pide la tecla.
+    done: bool,
 }
 
 impl Asking {
     fn new(tab: u64, page: PageId, ask: u32, key: KeyEvent, now: Instant) -> Asking {
-        Asking { tab, page, ask, key, since: now, held: VecDeque::new() }
+        Asking { tab, page, ask, key, since: now, held: VecDeque::new(), done: false }
     }
 
     fn answered_by(&self, page: PageId, ask: u32) -> bool {
@@ -110,6 +112,24 @@ impl App {
         }
     }
 
+    /// La pagina de la pestana `tab` pidio imprimirse: si es lo que se le preguntaba (Ctrl+P), el
+    /// navegador no abre otro dialogo.
+    pub(crate) fn page_prints(&mut self, w: usize, tab: u64) {
+        if let Some(a) = &mut self.windows[w].asking
+            && a.tab == tab
+            && cmd::accelerator(&a.key, true) == Some(Cmd::Print)
+        {
+            a.done = true;
+        }
+    }
+
+    /// Se contesto un dialogo: el plazo de la pregunta que esperaba detras vuelve a empezar.
+    pub(crate) fn restart_ask(&mut self, w: usize) {
+        if let Some(a) = &mut self.windows[w].asking {
+            a.since = Instant::now();
+        }
+    }
+
     /// Las preguntas que ya no van a tener respuesta a tiempo se resuelven como sin anular.
     pub(crate) fn expire_asks(&mut self, el: &EventLoop) {
         let now = Instant::now();
@@ -158,7 +178,7 @@ impl App {
             return;
         }
         let id = self.windows[w].win.id();
-        if unhandled {
+        if unhandled && !a.done {
             let mut out = Vec::new();
             self.windows[w].key_unhandled(&self.s, &a.key, &mut out);
             for c in out {

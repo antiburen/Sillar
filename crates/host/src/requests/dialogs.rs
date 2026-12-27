@@ -21,7 +21,7 @@ pub(crate) fn speaker(top: Option<&Origin>, url: &Url, origin: &Origin) -> (Orig
 
 impl Processes {
     /// La pagina de la pestana `top` cuyo renderer espera su dialogo (ella o uno de sus marcos).
-    fn dialog_owner(&self, top: PageId) -> PageId {
+    pub(crate) fn dialog_owner(&self, top: PageId) -> PageId {
         self.pages.get(&top).and_then(|t| t.tree.dialog).unwrap_or(top)
     }
 
@@ -77,6 +77,11 @@ impl Processes {
         // Uno a la vez por pestana.
         let top = self.top_of(page);
         if self.pages.iter().any(|(id, x)| x.dialog.is_some() && self.top_of(*id) == top) {
+            return None;
+        }
+        // `window.print()`: ni con un PDF a medias ni, tras cancelarlo, hasta que el usuario haga
+        // algo en la pestana.
+        if kind == DialogKind::Print && (self.printing(page) || self.pages.get(&top).is_some_and(|p| p.print_refused)) {
             return None;
         }
         // Como Chrome, un marco de otro origen tambien pregunta; un documento aislado, solo con

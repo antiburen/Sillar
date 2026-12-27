@@ -35,6 +35,12 @@ pub struct PageState {
     /// Los sucesos de salida que se estan atendiendo (`beforeunload`, `pagehide`, `unload`):
     /// mientras, como en Chrome, no se abre ningun dialogo.
     pub leaving: Option<&'static str>,
+    /// `print()` pedido antes de acabar de cargar: se hace tras `load`.
+    pub print_pending: bool,
+    /// Dando `load` y `pageshow`: `readyState` ya es `complete` y la carga aun no ha acabado.
+    pub load_events: bool,
+    /// Dentro de `print()`: los que pidan sus sucesos no hacen nada.
+    pub printing: bool,
     /// Ya se dio el primer paso de renderizado (`pagereveal`); deja de estarlo al volver de la
     /// cache de ida y vuelta.
     pub revealed: bool,
@@ -128,6 +134,9 @@ impl PageState {
             ready_state: "loading",
             hidden: false,
             leaving: None,
+            print_pending: false,
+            load_events: false,
+            printing: false,
             revealed: false,
             last_modified: None,
             content_type: "text/html".into(),

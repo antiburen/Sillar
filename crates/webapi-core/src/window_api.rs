@@ -1075,6 +1075,69 @@ fn dialog(kind: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
     }
 }
 
+/// `window.print()`: antes de acabar de cargar queda para despues de `load` y `pageshow`, y no
+/// hace nada en un documento retirado, mientras se sale de la pagina ni en un marco aislado sin
+/// `allow-modals`. La pagina no ve la pregunta, asi que no sabe si va antes o despues de
+/// `beforeprint`; asi no hay sucesos cuando no se atiende.
+fn print(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    if crate::blank::is_retired(cx) || crate::blank::is_discarded(cx) || !crate::blank::sandbox(cx).modals {
+        return Ok(());
+    }
+    // Uno a la vez entre el documento de arriba y sus marcos en blanco.
+    let root = crate::blank::root(cx);
+    let printing = root.page.borrow().printing;
+    let (leaving, loading) = {
+        let page = cx.page.borrow();
+        (page.leaving, page.ready_state != "complete" || page.load_events)
+    };
+    if let Some(event) = leaving {
+        cx.console(ConsoleLevel::Error, &format!("Blocked print() during {event}."));
+        return Ok(());
+    }
+    if printing {
+        return Ok(());
+    }
+    if loading {
+        cx.page.borrow_mut().print_pending = true;
+        return Ok(());
+    }
+    let Some(save) = cx.host().print_ask() else { return Ok(()) };
+    root.page.borrow_mut().printing = true;
+    let before = print_event(cx, rt, "beforeprint");
+    // Aunque falle el oyente: quien espera el PDF tiene que recibir su final.
+    if save {
+        let doc = cx.doc();
+        let title = crate::document::title_of(cx, &doc, doc.root());
+        cx.host().print_pages(Some(&doc), &title);
+    }
+    let after = before.and_then(|()| print_event(cx, rt, "afterprint"));
+    root.page.borrow_mut().printing = false;
+    after
+}
+
+/// `beforeprint` o `afterprint` en la ventana y despues en las de sus documentos en blanco, quien
+/// contiene antes que lo contenido. Los marcos que cargan un documento propio no lo reciben.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn print_event(cx: &Cx, rt: &mut Runtime, name: &str) -> Res<()> {
+    events::fire(cx, rt, events::Tgt::Window, name, false, false, true)?;
+    for c in crate::blank::render_order(cx) {
+        if !crate::blank::is_retired(&c.cx) {
+            crate::blank::in_realm(rt, c.realm, |rt| events::fire(&c.cx, rt, events::Tgt::Window, name, false, false, true))?;
+        }
+    }
+    Ok(())
+}
+
+/// Ya se dieron `load` y `pageshow`: el `print()` que se pidio antes.
+#[doc(hidden)] // interno de rsm-webapi
+pub fn print_after_load(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    cx.page.borrow_mut().load_events = false;
+    if std::mem::take(&mut cx.page.borrow_mut().print_pending) {
+        print(cx, rt)?;
+    }
+    Ok(())
+}
+
 /// `navigator.connection` para el host de este documento o worker (el ruido depende de el).
 fn net_quality(cx: &Cx) -> rsm_webapi_host::netinfo::Quality {
     rsm_webapi_host::netinfo::quality(crate::page::doc_url(cx).hostname())
@@ -1189,6 +1252,10 @@ fn register_window(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("alert", 0, dialog(0))
         .method("confirm", 0, dialog(1))
         .method("prompt", 0, dialog(2))
+        .method("print", 0, |cx, rt, _| {
+            print(cx, rt)?;
+            UNDEF
+        })
         .method("matchMedia", 1, match_media)
         .method("getSelection", 0, crate::range::get_selection)
         .method("getComputedStyle", 1, |cx, rt, c| (crate::areas::areas().computed_style)(cx, rt, c))

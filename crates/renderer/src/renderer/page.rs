@@ -99,6 +99,7 @@ fn build(init: EngineInit) -> Engine {
     page.set_background(init.background);
     page.set_video_overlay(true);
     page.tab_leaves();
+    let languages = init.environment.languages.clone();
     Engine {
         waker: init.waker,
         page,
@@ -109,7 +110,7 @@ fn build(init: EngineInit) -> Engine {
         frame: None,
         doc: 0,
         opened: None,
-        services: Rc::new(RefCell::new(Services { wire: init.wire, gl: (init.page, 0), ..Services::default() })),
+        services: Rc::new(RefCell::new(Services { wire: init.wire, gl: (init.page, 0), languages, ..Services::default() })),
         access_requests: Vec::new(),
         permission_requests: Vec::new(),
         listeners: None,
@@ -204,6 +205,10 @@ struct Services {
     quota_at: Option<Instant>,
     /// Pagina y documento en cuyo nombre se abren los contextos WebGL y los dialogos.
     gl: (p::PageId, p::DocumentId),
+    /// Los idiomas del usuario: deciden el papel de `window.print()`.
+    languages: Vec<String>,
+    /// El papel del `window.print()` que se esta atendiendo.
+    print: Option<rsm_engine::PrintSetup>,
 }
 
 /// Tiempos del protocolo (decimas de milisegundo) a los de la linea de tiempo (milisegundos).
@@ -501,6 +506,19 @@ impl e::ScriptServices for Services {
             e::ScriptDialog::Prompt(default) => (p::DialogKind::Prompt, default),
         };
         super::dialogs::ask(self.gl.0, self.gl.1, kind, message, default)
+    }
+    fn print_ask(&mut self) -> Option<bool> {
+        let answer = super::dialogs::ask(self.gl.0, self.gl.1, p::DialogKind::Print, "", "")?;
+        let backgrounds = answer == p::print_reply::BACKGROUNDS;
+        let save = backgrounds || answer == p::print_reply::PLAIN;
+        self.print = save.then(|| super::print::setup(&self.languages, backgrounds));
+        Some(save)
+    }
+    fn print_setup(&mut self) -> Option<rsm_engine::PrintSetup> {
+        self.print.take()
+    }
+    fn printed(&mut self, pages: Option<Result<Vec<rsm_engine::PrintedPage>, rsm_engine::PrintError>>, title: &str) {
+        super::print::send(self.gl.0, pages, title);
     }
     fn decided_media_formats(&mut self) -> Option<rsm_media::mime::Formats> {
         super::formats::wait_decided()
@@ -1438,6 +1456,7 @@ impl PageEngine for Engine {
         if env.reduced_motion != self.environment.reduced_motion {
             self.page.set_reduced_motion(&mut Bridge(host, &self.services), env.reduced_motion);
         }
+        self.services.borrow_mut().languages = env.languages.clone();
         self.environment = env;
     }
     fn share(&mut self, page: p::PageId) -> Option<rsm_webapi::Agent> {
