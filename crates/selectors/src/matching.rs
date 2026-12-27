@@ -274,18 +274,33 @@ impl<'a> MatchContext<'a> {
         None
     }
 
-    /// Anfitrion del arbol de sombra del nodo, si esta en el arbol de las reglas.
-    fn part_host(&self, node: NodeId, lead: &Compound) -> Option<NodeId> {
-        let r = self.doc.containing_shadow_root(node)?;
-        let h = self.doc.shadow_host(r)?;
-        // `:host::part()` mira las partes de la sombra de las reglas; lo demas, las de los
-        // anfitriones que hay en su arbol.
-        let visible = if lead.parts.iter().any(|s| matches!(s, Simple::Host(_) | Simple::HostContext(_))) {
-            self.shadow.get() == Some(r)
-        } else {
-            self.doc.root_of(h) == self.shadow.get().unwrap_or_else(|| self.doc.root())
-        };
-        visible.then_some(h)
+    /// El anfitrion contra el que se compara lo que va antes de `::part(...)`, si la parte se ve
+    /// desde las reglas: el que, en su arbol, la tiene en su sombra o la recibe reexportada
+    /// (`exportparts`, css-shadow-parts-1). Con `:host::part()`, el de la sombra de las reglas.
+    fn part_host(&self, node: NodeId, c: &[Compound]) -> Option<NodeId> {
+        let wanted = c[0].parts.iter().find_map(|s| match s {
+            Simple::Part(names) => Some(names),
+            _ => None,
+        })?;
+        let of_scope = c[1].parts.iter().any(|s| matches!(s, Simple::Host(_) | Simple::HostContext(_)));
+        let scope = self.shadow.get();
+        let mut r = self.doc.containing_shadow_root(node)?;
+        // Los nombres con que se ve la parte desde el arbol al que se va llegando.
+        let mut names: Vec<&str> = Names::attr(self.element(node)?, Atom::new("part"))?.split_ascii_whitespace().collect();
+        loop {
+            let h = self.doc.shadow_host(r)?;
+            let there = if of_scope { scope == Some(r) } else { self.doc.root_of(h) == scope.unwrap_or_else(|| self.doc.root()) };
+            if there {
+                return wanted.iter().all(|w| names.contains(&&**w)).then_some(h);
+            }
+            // Mas afuera solo llega lo que el anfitrion reexporta.
+            let list = Names::attr(self.element(h)?, Atom::new("exportparts"))?;
+            names = part_mappings(list).filter(|m| names.contains(&m.0)).map(|m| m.1).collect();
+            if names.is_empty() || !self.step() {
+                return None;
+            }
+            r = self.doc.containing_shadow_root(h)?;
+        }
     }
 
     /// El nodo es el anfitrion del arbol de las reglas: solo cumple `:host` y `:host-context()`.
@@ -393,7 +408,7 @@ impl<'a> MatchContext<'a> {
                 self.prev_element(from)
             }
             Combinator::Slot => self.slot_in_scope(from),
-            Combinator::Part => self.part_host(from, &c[1]),
+            Combinator::Part => self.part_host(from, c),
         };
         // Cada entrada es un candidato para el compuesto `i`. Como mucho hay una alternativa
         // pendiente por compuesto, asi que la pila nunca supera su numero.
@@ -477,10 +492,8 @@ impl<'a> MatchContext<'a> {
                     false
                 })
             }
-            Simple::Part(names) => {
-                let parts = Names::attr(e, Atom::new("part")).unwrap_or("");
-                names.iter().all(|n| parts.split_ascii_whitespace().any(|p| p == &**n))
-            }
+            // Los nombres se miran al subir al anfitrion: dependen del arbol de las reglas.
+            Simple::Part(_) => Names::attr(e, Atom::new("part")).is_some(),
             Simple::Type { name, name_lower } => e.name == if html { *name_lower } else { *name },
             Simple::Namespace(ns) => *ns == Some(e.namespace),
             Simple::DefaultNamespace(ns) => *ns == e.namespace,
@@ -977,4 +990,17 @@ impl Prefilter {
         }
         list.0.iter().zip(&self.masks).any(|(s, &mask)| mask & have != 0 && s.pseudo_element.is_none() && cx.matches(s, node))
     }
+}
+
+/// Las parejas «nombre dentro, nombre fuera» de un `exportparts` (css-shadow-parts-1, «mapping
+/// list»): `a` la saca como `a` y `a: b` como `b`. Lo mal escrito no cuenta.
+fn part_mappings(list: &str) -> impl Iterator<Item = (&str, &str)> {
+    fn name(s: &str) -> Option<&str> {
+        let s = s.trim_matches(|c: char| c.is_ascii_whitespace());
+        (!s.is_empty() && !s.contains(|c: char| c.is_ascii_whitespace() || c == ':')).then_some(s)
+    }
+    list.split(',').filter_map(|item| {
+        let (inner, outer) = item.split_once(':').unwrap_or((item, item));
+        Some((name(inner)?, name(outer)?))
+    })
 }

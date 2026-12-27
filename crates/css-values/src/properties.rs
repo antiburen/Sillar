@@ -31,8 +31,8 @@ pub enum RuleTree {
     Own,
     /// Su arbol de sombra (`:host`).
     Shadow,
-    /// El arbol de su anfitrion (`::part()`).
-    Outer,
+    /// El de su anfitrion (`::part()`), o tantos mas afuera (`exportparts`).
+    Outer(u8),
     /// El del slot numero tantos de los que lo reciben, uno dentro de otro (`::slotted()`).
     Slot(u8),
 }

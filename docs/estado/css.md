@@ -124,8 +124,8 @@ No soportado o pendiente:
 - `attr()` fuera de `content`, `dir=auto`.
 - `clip-path: url()` de un `<clipPath>` de otro archivo.
 - Estilos encapsulados: hojas por árbol de sombra (`<style>` y `adoptedStyleSheets`), `:host`, `:host()`,
-  `:host-context()`, `::slotted()`, `::part()` y orden de los contextos de encapsulado; la herencia sigue el árbol
-  aplanado. Sin `exportparts`. Las dependencias de las hojas de sombra no se registran: un cambio en un elemento de un
+  `:host-context()`, `::slotted()`, `::part()` (también `:host::part()` y a través de `exportparts`) y orden de los
+  contextos de encapsulado; la herencia sigue el árbol aplanado. Las dependencias de las hojas de sombra no se registran: un cambio en un elemento de un
   árbol de sombra, anfitrión o asignado a un slot recalcula su subárbol; `:host-context()` no se invalida al cambiar
   los ancestros del anfitrión.
 - Lo declarado se relee como en Chrome (`1in`, `250ms`, `bold`, `calc()` simplificado), aunque se compute igual que

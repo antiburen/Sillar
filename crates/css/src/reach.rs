@@ -44,7 +44,7 @@ impl StyleEngine {
 
     /// Las dependencias de las hojas cuyos selectores pueden mirar a `node`: las del documento, las
     /// de su arbol de sombra, las de su propia raiz (`:host`), las de la raiz de su padre y de las
-    /// ranuras que lo reciben (`::slotted()`), las del arbol de fuera si es una parte, y las que
+    /// ranuras que lo reciben (`::slotted()`), las de los arboles de fuera si es una parte, y las que
     /// miran a cualquiera. Vacio si no hay tabla.
     pub(super) fn sheet_deps(&mut self, doc: &Document, node: NodeId) -> Vec<Rc<Deps>> {
         let Some(main) = self.deps_stylist() else { return Vec::new() };
@@ -71,7 +71,11 @@ impl StyleEngine {
             slot = doc.assigned_slot(s);
         }
         if doc.element(node).is_some_and(|e| e.attr("part").is_some()) {
-            add(own.and_then(|r| doc.shadow_host(r)).map(|h| doc.root_of(h)));
+            let mut r = own;
+            while let Some(h) = r.and_then(|r| doc.shadow_host(r)) {
+                add(Some(doc.root_of(h)));
+                r = doc.attr(h, "exportparts").and_then(|_| doc.containing_shadow_root(h));
+            }
         }
         out
     }

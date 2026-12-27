@@ -636,16 +636,24 @@ impl<'a> Pass<'a> {
             }
             slot = doc.assigned_slot(sl);
         }
-        if let Some(r) = own
+        // `::part()` de fuera: las reglas del arbol del anfitrion y, mientras cada anfitrion la
+        // reexporte (`exportparts`), las de los de mas afuera.
+        if let Some(mut r) = own
             && e.attr("part").is_some()
-            && let Some(h) = doc.shadow_host(r)
         {
-            let t = doc.root_of(h);
-            let d = own_depth.saturating_sub(1);
-            if t == doc.root() {
-                self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: d, set: RuleSet::Part, tree: RuleTree::Outer });
-            } else if let Some(st) = self.scoped.get(&t) {
-                self.match_set(data, node, e, visited, Scope { stylist: st, shadow: Some(t), depth: d, set: RuleSet::Part, tree: RuleTree::Outer });
+            for level in 0..MAX_SELECTOR_DEPTH {
+                let Some(h) = doc.shadow_host(r) else { break };
+                let t = doc.root_of(h);
+                let level = u8::try_from(level).unwrap_or(u8::MAX);
+                let depth = own_depth.saturating_sub(level.saturating_add(1));
+                let outer = (t != doc.root()).then_some(t);
+                if let Some(stylist) = outer.map_or(Some(self.stylist), |t| self.scoped.get(&t).map(|s| &**s)) {
+                    self.match_set(data, node, e, visited, Scope { stylist, shadow: outer, depth, set: RuleSet::Part, tree: RuleTree::Outer(level) });
+                }
+                if outer.is_none() || doc.attr(h, "exportparts").is_none() {
+                    break;
+                }
+                r = t;
             }
         }
     }
@@ -1694,7 +1702,8 @@ impl StyleEngine {
                 more.extend([this[0], crate::stylist::id_key(old.unwrap_or("")), crate::stylist::id_key(new.unwrap_or(""))]);
             }
             // Atributos que heredan los descendientes o que estos consultan.
-            "cellpadding" | "dir" | "lang" => {
+            // `exportparts` decide que reglas de fuera llegan a lo que hay en su sombra.
+            "cellpadding" | "dir" | "lang" | "exportparts" => {
                 flags |= DEP_SUBTREE;
                 whole = true;
             }
@@ -2986,7 +2995,7 @@ impl StyleEngine {
         let mut root = match tree {
             RuleTree::Own => doc.containing_shadow_root(element),
             RuleTree::Shadow => doc.shadow_root(element),
-            RuleTree::Outer => doc.containing_shadow_root(element).and_then(outer),
+            RuleTree::Outer(more) => doc.containing_shadow_root(element).and_then(|own| (0..=more).try_fold(own, |r, _| outer(r))),
             RuleTree::Slot(n) => std::iter::successors(doc.assigned_slot(element), |&s| doc.assigned_slot(s)).nth(n.into()).map(|s| doc.root_of(s)),
         };
         while let Some(r) = root.filter(|r| *r != doc.root()) {
