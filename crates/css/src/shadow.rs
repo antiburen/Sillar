@@ -43,6 +43,12 @@ impl Scoped {
         true
     }
 
+    /// Alguna consulta de medios de las hojas de sombra ya compiladas da otra cosa en `device`.
+    /// Cuenta tambien lo guardado que ahora no usa ninguna raiz: la siguiente lo tomaria tal cual.
+    pub fn media_changed(&self, device: &Device) -> bool {
+        self.built.values().chain(self.cache.iter().map(|c| &c.1)).any(|s| s.media_changed(device))
+    }
+
     /// Olvida lo compilado (cambio el dispositivo o una hoja por dentro).
     pub fn clear_built(&mut self) {
         self.built.clear();

@@ -1141,13 +1141,16 @@ impl StyleEngine {
     }
 
     /// Cambia viewport o preferencias. Solo fuerza a recalcular si alguna consulta de medios
-    /// cambia de resultado o hay valores que dependen de lo que cambio.
+    /// cambia de resultado o hay valores que dependen de lo que cambio, y solo entonces se
+    /// rehacen las tablas de reglas cuyas consultas cambian.
     pub fn set_device(&mut self, device: Device) {
         let old = std::mem::replace(&mut self.device, device);
         self.loose.styles.clear();
         self.sources_stale = true;
         let d = &self.device;
-        let only_size = old.media == d.media
+        // Lo que entra en los valores calculados, aparte del tamano.
+        let same_values = old.media == d.media
+            && old.economy == d.economy
             && old.dppx == d.dppx
             && old.prefers_dark == d.prefers_dark
             && old.forced_colors == d.forced_colors
@@ -1158,22 +1161,20 @@ impl StyleEngine {
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b),
                 _ => false,
             };
-        self.appended = None;
-        let old_media = self.stylist.take().map(|s| s.media_results.clone());
-        self.scoped.clear_built();
+        // Sin tabla (cambiaron hojas y aun no se ha rehecho) no hay con que comparar.
+        let table = self.stylist.as_ref().is_some_and(|s| !s.media_changed(d));
+        let scoped = !self.scoped.media_changed(d);
         self.base = base_style(&self.device, &self.registry);
-        if only_size && !self.viewport_used && old_media.is_some() {
-            let quirks = self.stylist_quirks;
-            let new = self.build_stylist(quirks);
-            let same = old_media.as_ref() == Some(&new.media_results);
-            self.update_registry(&new);
-            self.stylist = Some(Rc::new(new));
-            self.builds += 1;
-            if same && !self.dirty.all {
-                return;
-            }
+        if !table {
+            self.appended = None;
+            self.stylist = None;
         }
-        self.invalidate_all();
+        if !scoped {
+            self.scoped.clear_built();
+        }
+        if !(table && scoped && same_values) || self.viewport_used {
+            self.invalidate_all();
+        }
     }
 
     /// Anade una hoja al final de las de su origen (el orden de insercion es el del documento).

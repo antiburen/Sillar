@@ -5,7 +5,7 @@ use crate::declaration::{DeclId, DeclarationBlock};
 use crate::device::Device;
 use crate::limits::MAX_IMPORT_DEPTH;
 use crate::matching::{Names, StateFlags};
-use crate::media::ContainerCondition;
+use crate::media::{ContainerCondition, MediaList};
 use crate::properties::LonghandId;
 use crate::registered::Registration;
 use crate::scope::ScopeDef;
@@ -1009,8 +1009,9 @@ pub(crate) struct Stylist {
     /// La ultima `@view-transition` que vale para este dispositivo.
     pub view_transition: Option<Rc<ViewTransitionRule>>,
     pub deps: Deps,
-    /// Resultado de cada consulta de medios evaluada, en orden.
-    pub media_results: Vec<bool>,
+    /// Cada consulta de medios evaluada al compilar y lo que dio. De ellas depende la tabla del
+    /// dispositivo, y de nada mas.
+    media_checks: Vec<(MediaList, bool)>,
     /// Hay reglas para algun pseudoelemento.
     pub has_pseudo_rules: bool,
     /// Reglas cuyo sujeto es `:host`, `::slotted()` o `::part()`: no van en los indices.
@@ -1061,8 +1062,7 @@ impl Stylist {
             };
             for (position, (sheet, _)) in sheets.iter().enumerate().filter(|s| s.1.1 == origin) {
                 walk.sheet = position as u32;
-                let active = !sheet.disabled && sheet.media.matches(device);
-                st.media_results.push(active);
+                let active = !sheet.disabled && st.check_media(&sheet.media, device);
                 if active {
                     st.walk(&sheet.rules, &mut walk, None, None, 0, 0);
                 }
@@ -1104,8 +1104,7 @@ impl Stylist {
             starting: false,
         };
         self.sheets += 1;
-        let active = !sheet.disabled && sheet.media.matches(device);
-        self.media_results.push(active);
+        let active = !sheet.disabled && self.check_media(&sheet.media, device);
         if active {
             self.walk(&sheet.rules, &mut walk, None, None, 0, 0);
         }
@@ -1117,6 +1116,20 @@ impl Stylist {
         self.view_transition = walk.view_transitions.pop().map(|p| p.0).or(self.view_transition.take());
         self.index_from(start);
         true
+    }
+
+    fn check_media(&mut self, media: &MediaList, device: &Device) -> bool {
+        let on = media.matches(device);
+        // Sin consultas se cumple siempre: no hay nada que volver a mirar.
+        if !media.queries.is_empty() {
+            self.media_checks.push((media.clone(), on));
+        }
+        on
+    }
+
+    /// Alguna consulta de medios de la tabla da en `device` otra cosa que al compilarla.
+    pub fn media_changed(&self, device: &Device) -> bool {
+        self.media_checks.iter().any(|(m, on)| m.matches(device) != *on)
     }
 
     /// Mete en los indices las reglas desde `start`.
@@ -1261,8 +1274,7 @@ impl Stylist {
                     }
                 }
                 CssRule::Media { media, rules } => {
-                    let on = media.matches(walk.device);
-                    self.media_results.push(on);
+                    let on = self.check_media(media, walk.device);
                     if on {
                         self.walk(rules, walk, parent, layer, container, import_depth);
                     }
@@ -1308,8 +1320,7 @@ impl Stylist {
                 }
                 CssRule::Import(imp) => {
                     let Some(sheet) = &imp.sheet else { continue };
-                    let on = imp.supports != Some(false) && imp.media.matches(walk.device);
-                    self.media_results.push(on);
+                    let on = imp.supports != Some(false) && self.check_media(&imp.media, walk.device);
                     if !on || import_depth >= MAX_IMPORT_DEPTH {
                         continue;
                     }

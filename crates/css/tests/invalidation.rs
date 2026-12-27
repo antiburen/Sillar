@@ -1432,3 +1432,62 @@ fn the_hash_kept_with_each_name_is_the_one_the_rules_use() {
         assert_eq!(rsm_dom::Atom::new(name).name_hash(), rsm_css_syntax::util::name_hash(name), "{name}");
     }
 }
+
+#[test]
+fn a_resize_keeps_the_rule_table_unless_a_media_query_changes() {
+    let doc = dom(LIST);
+    let at = |width| Device { width, ..Device::default() };
+    let mut e = StyleEngine::new(at(500.0));
+    e.add_sheet(sheet("p { width: 50vw } @media (min-width: 600px) { p { top: 2px } @media (min-width: 900px) { p { left: 3px } } }"), Origin::Author);
+    e.restyle(&doc, &NoState);
+    let built = e.rules_built();
+    let see = |e: &mut StyleEngine| {
+        e.restyle(&doc, &NoState);
+        ["width", "top", "left"].map(|p| value(&doc, e, "p1", p)).join(" ")
+    };
+    // Las unidades de viewport hacen recalcular; la tabla es la misma.
+    e.set_device(at(560.0));
+    assert_eq!(see(&mut e), "280px auto auto");
+    assert_eq!(e.rules_built(), built);
+    e.set_device(at(700.0));
+    assert_eq!(see(&mut e), "350px 2px auto");
+    assert_eq!(e.rules_built(), built + 1);
+    // Cambiar varias veces antes de recalcular no pierde ningun cambio de consulta.
+    e.set_device(at(1000.0));
+    e.set_device(at(1100.0));
+    assert_eq!(see(&mut e), "550px 2px 3px");
+    e.set_device(at(500.0));
+    e.set_device(at(560.0));
+    assert_eq!(see(&mut e), "280px auto auto");
+}
+
+#[test]
+fn a_resize_reaches_the_media_queries_of_shadow_sheets() {
+    let mut doc = dom("<html><body id=body><div id=host></div></body></html>");
+    let host = by_id(&doc, "host");
+    let root = doc.attach_shadow(host, rsm_dom::ShadowRoot::new(host, rsm_dom::ShadowMode::Open)).unwrap();
+    let p = doc.create_element("p");
+    doc.append(root, p).unwrap();
+    let at = |width| Device { width, ..Device::default() };
+    let mut e = StyleEngine::new(at(500.0));
+    e.add_sheet(sheet("div { top: 1px }"), Origin::Author);
+    e.set_shadow_sheets(root, vec![sheet("p { left: 1px } @media (min-width: 600px) { p { left: 2px } }")]);
+    e.restyle(&doc, &NoState);
+    let built = e.rules_built();
+    for (width, want) in [(550.0, "1px"), (700.0, "2px"), (800.0, "2px"), (500.0, "1px")] {
+        e.set_device(at(width));
+        e.restyle(&doc, &NoState);
+        assert_eq!(e.style(p).unwrap().property_value("left"), want, "{width}");
+    }
+    assert_eq!(e.rules_built(), built, "las hojas del documento no tienen consultas");
+    // Lo compilado sin raiz que lo use no se reutiliza si la ventana lo dejo atras.
+    let shared = sheet("p { top: 1px } @media (min-width: 600px) { p { top: 2px } }");
+    e.set_shadow_sheets(root, vec![shared.clone()]);
+    e.restyle(&doc, &NoState);
+    e.set_shadow_sheets(root, Vec::new());
+    e.restyle(&doc, &NoState);
+    e.set_device(at(700.0));
+    e.set_shadow_sheets(root, vec![shared]);
+    e.restyle(&doc, &NoState);
+    assert_eq!(e.style(p).unwrap().property_value("top"), "2px");
+}
