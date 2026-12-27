@@ -438,12 +438,14 @@ impl WebFonts {
         // Los caracteres de cada grupo se juntan en toda la pasada y sus caras se buscan una vez.
         let mut groups = HashMap::new();
         let mut seen = HashMap::new();
-        let mut next = doc.get(doc.root()).and_then(|n| n.first_child());
+        // Por el arbol aplanado, que es lo que se pinta: con sus arboles de sombra y sin los hijos
+        // de un anfitrion que no van a ningun slot.
+        let mut next = doc.flat_first_child(doc.root());
         while let Some(n) = next {
             let Some(node) = doc.get(n) else { break };
             let mut descend = false;
             if let Some(t) = node.as_text() {
-                if let Some(st) = node.parent().and_then(|p| styles.style(p)) {
+                if let Some(st) = doc.flat_parent(n).and_then(|p| styles.style(p)) {
                     self.want(&st.font, t, &mut groups, &mut seen);
                 }
             } else if node.as_element().is_some() {
@@ -469,14 +471,13 @@ impl WebFonts {
             } else {
                 descend = true;
             }
-            next = if descend { node.first_child() } else { None };
-            // Siguiente en orden de documento sin bajar.
+            next = if descend { doc.flat_first_child(n) } else { None };
+            // Siguiente en orden sin bajar.
             let mut at = n;
             while next.is_none() {
-                let Some(x) = doc.get(at) else { break };
-                if let Some(s) = x.next_sibling() {
+                if let Some(s) = doc.flat_next_sibling(at) {
                     next = Some(s);
-                } else if let Some(p) = x.parent().filter(|p| *p != doc.root()) {
+                } else if let Some(p) = doc.flat_parent(at).filter(|p| *p != doc.root()) {
                     at = p;
                 } else {
                     break;

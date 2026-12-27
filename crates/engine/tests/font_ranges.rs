@@ -178,3 +178,23 @@ fn files_that_arrive_together_are_adopted_together() {
     arrive(&mut t, "c");
     assert_eq!(turns(&mut t, "loaded,loaded,loaded"), "loaded,loaded,loaded");
 }
+
+/// Una cara del documento se pide aunque solo la use el texto de un arbol de sombra: la busqueda
+/// recorre el arbol aplanado, y lo que no llega a pintarse sigue sin pedir nada.
+#[test]
+fn text_in_a_shadow_tree_asks_for_the_fonts_of_the_document() {
+    let mut face = String::new();
+    for (n, family) in ["In", "Slotted", "Nested", "Before", "Fallback", "Unslotted"].into_iter().enumerate() {
+        face.push_str(&format!("@font-face{{font-family:{family};src:url(a.ttf?{n})}}"));
+    }
+    let Some(t) = page(&format!(
+        "<!DOCTYPE html><style>{face}</style><div id=h><span style='font-family:Slotted'>s</span></div><div id=u><span style='font-family:Unslotted'>u</span></div>\
+         <script>h.attachShadow({{mode:'open'}}).innerHTML = '<style>.i {{ font-family: In }} .b::before {{ content: \"b\"; font-family: Before }}</style>\
+         <p class=i>i</p><p class=b></p><slot></slot><slot name=none><p style=\"font-family:Fallback\">f</p></slot><div id=deep></div>';\
+         h.shadowRoot.getElementById('deep').attachShadow({{mode:'open'}}).innerHTML = '<p style=\"font-family:Nested\">n</p>';\
+         u.attachShadow({{mode:'open'}});</script>"
+    )) else {
+        return;
+    };
+    assert_eq!(urls(&t), ["a.ttf?0", "a.ttf?1", "a.ttf?2", "a.ttf?3", "a.ttf?4"]);
+}
