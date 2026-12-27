@@ -5,11 +5,15 @@
 //! Los valores van en las unidades de [`rsm_formvalue::number`]. Ningun recorrido es abierto:
 //! buscar el siguiente valor admitido es una cuenta, con `step` enorme o sin ninguno que valga.
 
+mod draw;
 mod layout;
 mod nav;
 
+use crate::forms::{self, Forms};
+pub use draw::{Look, Op, Rgb, draw, font};
 pub use layout::{Act, Item, Shown};
 pub use nav::{End, Outcome, Press, State, Stop};
+use rsm_dom::{Document, NodeId};
 use rsm_formvalue::{Kind, Limits, MAX_YEAR, MomentType, Part, Style, days_from_civil, days_in_month};
 
 const DAY: f64 = 86_400_000.0;
@@ -46,6 +50,32 @@ pub struct Cell {
     pub cursor: bool,
 }
 
+/// El selector abierto en un campo de fecha u hora.
+pub struct Open {
+    pub ty: MomentType,
+    /// El foco al abrirlo: si se va a otro sitio, se cierra.
+    pub focus: Option<NodeId>,
+    /// El valor al abrirlo, que Escape devuelve, y el del ultimo `change`.
+    original: String,
+    pub changed: String,
+    /// Donde esta el teclado y que se ve.
+    pub state: State,
+    /// La casilla bajo el raton.
+    pub hover: Option<usize>,
+}
+
+impl Open {
+    pub fn new(ty: MomentType, focus: Option<NodeId>, value: String) -> Open {
+        Open { ty, focus, original: value.clone(), changed: value, state: State::default(), hover: None }
+    }
+
+    /// El valor al que vuelve Escape, que ya no dara `change`.
+    pub fn restore(&mut self) -> String {
+        self.changed.clone_from(&self.original);
+        std::mem::take(&mut self.original)
+    }
+}
+
 /// Un campo de fecha u hora con su selector abierto, tal como esta ahora.
 #[derive(Clone, Copy, Debug)]
 pub struct Model {
@@ -63,6 +93,17 @@ impl Model {
     pub fn new(ty: MomentType, limits: Limits, style: Style, seconds: bool, now: f64, value: &str) -> Model {
         let now = if now.is_finite() { now } else { 0.0 };
         Model { ty, limits, style, seconds, now, value: rsm_formvalue::number(Kind::Moment(ty), value) }
+    }
+
+    /// El selector del campo `n` tal como esta, si sigue siendo de tipo `ty`, a la hora local:
+    /// la de ahora mas `offset_ms`.
+    pub fn of(forms: &Forms, doc: &Document, n: NodeId, ty: MomentType, offset_ms: f64) -> Option<Model> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64) + offset_ms;
+        let c = forms.get(n).filter(|c| c.kind == forms::Kind::Moment(ty))?;
+        let value = c.edit.text();
+        let limits = forms::limits(doc, n, Kind::Moment(ty));
+        let seconds = crate::moment::wants_seconds(doc.attr(n, "step"), value);
+        Some(Model::new(ty, limits, forms.moment_style(), seconds, now, value))
     }
 
     /// Hay calendario o rejilla de meses (la primera seccion del teclado).

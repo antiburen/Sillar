@@ -186,12 +186,18 @@ No soportado o pendiente:
   tope de puntos que comparten con los trazos de las formas: lo que no cabe no se traza, o se rellena con un solo color. Un `<image>` dentro de
   un archivo de símbolos ajeno solo se ve si es una URL `data:`. Los marcadores no dan puntería. Un patrón o degradado heredado con `context-fill` o `context-stroke` usa la caja de cada forma, no la del
   elemento que da el contexto. Un archivo `.svg` abierto directamente se muestra como una imagen: sin DOM ni scripts.
-- Formularios: `pattern`, selectores de archivo y color, `datalist`; texto de los campos sin bidi. Las fechas y horas se
+- Formularios: `pattern`, selectores de archivo y color; texto de los campos sin bidi. Las fechas y horas se
   escriben por partes con el formato del primer idioma del usuario (los meses y «semana», solo en español e inglés).
   Su selector (calendario, rejilla de meses y columnas de hora) lo dibuja el motor dentro de la página: no se abre si no
   cabe entero en la ventana o el marco, la lista de meses de la cabecera enseña un año cada vez (no hay lista de años),
   no tiene nodos de accesibilidad y `showPicker()` no lo abre en un marco en blanco (`about:blank`). El de `<select>`
   es siempre claro: no sigue `color-scheme`.
+- `<datalist>`: la lista de un `<input list>` (texto, correo, URL, teléfono, búsqueda y número) la dibuja el motor, fuera del
+  documento, y en `range` pone marcas a las que se ajusta el ratón. Se filtra como Chrome (la norma lo deja abierto) y
+  donde la página ofrece sugerencias no salen las del autorrelleno. Al elegir solo hay `input` y `change`, como dice la
+  norma (Chrome añade un `keydown` y un `keyup` sintéticos). No la ofrecen los campos de fecha y hora ni, todavía,
+  `color`; no tiene nodos de accesibilidad, en un marco queda recortada a él y `showPicker()` no la abre en un marco en
+  blanco.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

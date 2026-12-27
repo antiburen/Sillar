@@ -478,7 +478,7 @@ pub(crate) struct View {
     /// La transicion de vista en marcha, si la hay.
     pub(crate) transition: rsm_view_transition::Controller,
     /// Lista o selector desplegado.
-    pub popup: Option<crate::controls::Popup>,
+    pub popup: Option<rsm_editing::listbox::Popup>,
     /// Lo que se ve de este documento y de sus marcos (`trackVisibility`).
     pub sight: crate::sight::Sight,
     /// Lo que la hora local se adelanta a UTC, para el hoy de los calendarios.

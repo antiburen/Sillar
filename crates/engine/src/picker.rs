@@ -1,179 +1,253 @@
-//! El calendario desplegable y las listas de hora de los campos de fecha y hora: donde van, como
-//! se pintan y que hacen el teclado y el raton. Lo que hay en ellos es de
-//! [`rsm_editing::picker`]. Como la lista de un `<select>`, lo dibuja el motor encima de la
-//! pagina, que no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
+//! Lo que un control despliega sobre la pagina: la lista de un `<select>`, las sugerencias de
+//! un `<input list>` y el calendario y las listas de hora. Que hay, donde va y que hacen las
+//! teclas lo dice rsm-editing ([`rsm_editing::listbox`], [`rsm_editing::picker`]); aqui se pinta
+//! y se atiende. La pagina no ve nada de lo que pasa dentro: solo `input` y `change` en su campo.
 
-use crate::controls::{POPUP_PAGE, Popup, ascent_descent, label, measure};
+use crate::controls::{label, line, measure, paint_bar};
 use crate::hooks::DomEvent;
 use crate::host::{Key, Modifiers};
 use crate::page::Doc;
 use crate::paint::Painter;
 use crate::view::View;
-use rsm_css::values::{FontFamily, GenericFamily, Length, List, Visibility};
-use rsm_css::{ComputedStyle, PropertyValue};
+use rsm_css::values::Visibility;
 use rsm_dom::{Document, NodeId};
 use rsm_editing::forms::{self, Kind};
-use rsm_editing::moment::{self, MomentType};
-use rsm_editing::picker::{End, Model, Move, Outcome, Press, Shown, State};
+use rsm_editing::listbox::{Content, List, Popup};
+use rsm_editing::picker::{Act, End, Look, Model, Move, Op, Open, Outcome, Press, Shown, draw, font};
+use rsm_editing::suggest;
 use rsm_gfx::{BorderSide, BorderStyle, Color, Point, Radii};
+use rsm_layout::Rect;
+use std::rc::Rc;
 
-/// El selector abierto en un campo de fecha u hora.
-pub(crate) struct Open {
-    ty: MomentType,
-    /// El foco al abrirlo: si se va a otro sitio, se cierra.
-    focus: Option<NodeId>,
-    /// El valor al abrirlo, que Escape devuelve, y el del ultimo `change`.
-    original: String,
-    changed: String,
-    /// Donde esta el teclado y que se ve.
-    state: State,
-    /// Rueda acumulada: una muesca pasa una pagina.
-    wheel: f32,
+/// El campo sigue en la pagina, activo y a la vista, y el puntero libre.
+fn usable(v: &View, doc: &Document, n: NodeId) -> bool {
+    let fixed = !doc.is_connected(n) || forms::disabled(doc, n) || doc.attr(n, "readonly").is_some() || v.ui.pointer_lock.is_some();
+    !fixed && v.styles.style(n).is_some_and(|s| s.inherited.visibility == Visibility::Visible)
 }
 
-impl Open {
-    /// El foco sigue donde estaba al abrirlo.
-    pub(crate) fn kept(&self, focus: Option<NodeId>) -> bool {
-        self.focus == focus
-    }
+/// El campo puede ofrecer sugerencias: de texto, con el foco y utilizable.
+fn suggests(v: &View, doc: &Document, n: NodeId) -> bool {
+    v.ui.focus == Some(n) && v.shared.forms.borrow().kind(n) == Some(Kind::Text) && usable(v, doc, n)
 }
 
-/// El campo de `popup` tal como esta, con su selector; `None` si ya no puede tenerlo: se quito,
-/// se oculto, se desactivo, cambio de tipo o perdio el foco.
-fn model(v: &View, doc: &Document, popup: &Popup) -> Option<Model> {
-    let (n, open) = (popup.node, popup.picker.as_ref()?);
-    let gone = !doc.is_connected(n) || forms::disabled(doc, n) || doc.attr(n, "readonly").is_some();
-    let hidden = v.styles.style(n).is_none_or(|s| s.inherited.visibility != Visibility::Visible);
-    if gone || hidden || v.ui.focus != open.focus || v.ui.pointer_lock.is_some() {
+/// El campo de fecha u hora `n` tal como esta, con su selector; `None` si ya no puede tenerlo.
+fn model(v: &View, doc: &Document, n: NodeId, open: &Open) -> Option<Model> {
+    if !usable(v, doc, n) || v.ui.focus != open.focus {
         return None;
     }
-    let forms = v.shared.forms.borrow();
-    let c = forms.get(n)?;
-    let Kind::Moment(ty) = c.kind else { return None };
-    if ty != open.ty {
-        return None;
-    }
-    let value = c.edit.text();
-    let limits = forms::limits(doc, n, moment::Kind::Moment(ty));
-    let seconds = moment::wants_seconds(doc.attr(n, "step"), value);
-    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_millis() as f64);
-    Some(Model::new(ty, limits, forms.moment_style(), seconds, utc + v.utc_offset_ms, value))
+    Model::of(&v.shared.forms.borrow(), doc, n, open.ty, v.utc_offset_ms)
 }
 
-/// Lo que se ve del selector de `popup`; `None` si ya no puede verse.
+/// Lo que se ve de `popup`; `None` si ya no puede verse.
 fn shown(v: &View, doc: &Document, popup: &Popup) -> Option<Shown> {
-    let model = model(v, doc, popup)?;
-    let rect = model.place(v.layout.bounding_client_rect(popup.node)?, v.env.css_size())?;
-    let open = popup.picker.as_ref()?;
-    Some(model.show(rect, &open.state))
+    let n = popup.node;
+    let field = v.layout.bounding_client_rect(n)?;
+    match &popup.content {
+        Content::Moment(open) => {
+            let model = model(v, doc, n, open)?;
+            Some(model.show(model.place(field, v.env.css_size())?, &open.state))
+        }
+        Content::List(list) => {
+            if list.suggest.is_some() && !suggests(v, doc, n) {
+                return None;
+            }
+            let st = v.styles.style(n)?;
+            let shaper = v.shared.shaper();
+            let forms = v.shared.forms.borrow();
+            let (width, height) = v.env.css_size();
+            list.show(doc, n, field, (width, height, line(&shaper, &st).0 + 4.0), &forms, &|t| measure(&shaper, &st, t))
+        }
+    }
+}
+
+/// Donde esta lo desplegado, en px CSS.
+pub(crate) fn rect(v: &View, doc: &Document, popup: &Popup) -> Option<Rect> {
+    shown(v, doc, popup).map(|s| s.rect)
 }
 
 pub(crate) fn paint(p: &mut Painter, popup: &Popup) {
-    let Some(shown) = shown(p.v, p.doc, popup) else { return };
-    let dark = p.v.styles.style(popup.node).is_some_and(|s| s.inherited.color_scheme.use_dark(p.v.env.dark));
-    let [paper, ink, muted, edge, over, accent, on_accent] = if dark {
-        [(41, 42, 45), (232, 234, 237), (128, 134, 139), (95, 99, 104), (60, 64, 67), (138, 180, 248), (32, 33, 36)]
-    } else {
-        [(255, 255, 255), (32, 33, 36), (128, 134, 139), (190, 190, 190), (232, 240, 254), (25, 103, 210), (255, 255, 255)]
-    }
-    .map(|(r, g, b)| Color::rgb(r, g, b));
-    let line = |p: &Painter, color| [BorderSide { width: p.line(1.0), color, style: BorderStyle::Solid }; 4];
-    // La letra no es la de la pagina: con una suya podria enseñar otras cifras.
-    let mut st = (*ComputedStyle::initial()).clone();
-    st.set(PropertyValue::font_family(List::one(FontFamily::Generic(GenericFamily::SansSerif))));
-    st.set(PropertyValue::font_size(Length(13.0)));
-    let shaper = p.v.shared.shaper();
-    let (a, d) = ascent_descent(&shaper, &st);
+    let (v, doc) = (p.v, p.doc);
+    let Some(shown) = shown(v, doc, popup) else { return };
+    let own = v.styles.style(popup.node);
+    let (look, st, hover) = match &popup.content {
+        Content::Moment(open) => {
+            let dark = own.is_some_and(|s| s.inherited.color_scheme.use_dark(v.env.dark));
+            (if dark { Look::Dark } else { Look::Light }, Rc::new(font()), open.hover)
+        }
+        Content::List(_) => {
+            let Some(st) = own else { return };
+            (Look::List, st, None)
+        }
+    };
+    let color = |(r, g, b)| Color::rgb(r, g, b);
+    let shaper = v.shared.shaper();
     let q = p.snap(shown.rect);
-    let radii = Radii::uniform(4.0 * p.s);
-    p.rec.shadow(q, radii, Point::new(0.0, 2.0 * p.s), 8.0 * p.s, 0.0, Color::rgba(0, 0, 0, 70), false);
-    p.rec.rounded_rect(q, radii, paper);
-    p.rec.border(q, radii, line(p, edge));
-    for (i, item) in shown.items.iter().enumerate() {
-        let inner = p.snap(item.rect).inflate(-p.s, -p.s);
-        let round = Radii::uniform(3.0 * p.s);
-        if item.selected {
-            p.rec.rounded_rect(inner, round, accent);
-        } else if popup.hover == Some(i) && item.act.is_some() {
-            p.rec.rounded_rect(inner, round, over);
+    p.rec.shadow(q, Radii::uniform(look.radius() * p.s), Point::new(0.0, 2.0 * p.s), 8.0 * p.s, 0.0, Color::rgba(0, 0, 0, 70), false);
+    let depth = p.rec.depth();
+    p.rec.push_clip(q, Radii::default());
+    for op in draw(&shown, look, hover, line(&shaper, &st), &|t| measure(&shaper, &st, t)) {
+        match op {
+            Op::Fill(at, radius, c) => p.rec.rounded_rect(p.snap(at), Radii::uniform(radius * p.s), color(c)),
+            Op::Line(at, radius, width, c) => {
+                let side = BorderSide { width: p.line(width), color: color(c), style: BorderStyle::Solid };
+                p.rec.border(p.snap(at), Radii::uniform(radius * p.s), [side; 4]);
+            }
+            Op::Text(x, baseline, text, c) => {
+                label(p, &st, &text, x, baseline, color(c));
+            }
         }
-        if item.today && !item.selected {
-            p.rec.border(inner, round, line(p, accent));
-        }
-        let color = if item.selected {
-            on_accent
-        } else if item.muted {
-            muted
-        } else {
-            ink
-        };
-        let x = item.rect.x + ((item.rect.w - measure(&shaper, &st, &item.text)) / 2.0).floor();
-        label(p, &st, &item.text, x, item.rect.y + ((item.rect.h - a - d) / 2.0).floor() + a, color);
     }
-    // El anillo del teclado, del color del texto: se ve tambien sobre la casilla elegida.
-    let at = p.snap(shown.focus).inflate(p.s, p.s);
-    p.rec.border(at, Radii::uniform(4.0 * p.s), [BorderSide { width: p.line(2.0), color: ink, style: BorderStyle::Solid }; 4]);
+    p.rec.pop_to(depth);
+    if let Some([visible, total, at]) = shown.bar {
+        let track = Rect::new(shown.rect.right() - 11.0, shown.rect.y + 1.0, 10.0, shown.rect.h - 2.0);
+        paint_bar(p, track, true, visible, total, at);
+    }
+}
+
+/// Lo que una tecla dice a un desplegable.
+fn pressed(key: Key, shift: bool) -> Option<Press> {
+    Some(match key {
+        Key::Escape => Press::Escape,
+        Key::Enter => Press::Enter,
+        Key::Space => Press::Space,
+        Key::Tab => Press::Tab { back: shift },
+        Key::Left => Press::Move(Move::Left),
+        Key::Right => Press::Move(Move::Right),
+        Key::Up => Press::Move(Move::Up),
+        Key::Down => Press::Move(Move::Down),
+        Key::PageUp => Press::Move(Move::PageUp),
+        Key::PageDown => Press::Move(Move::PageDown),
+        Key::Home => Press::Move(Move::Home),
+        Key::End => Press::Move(Move::End),
+        _ => return None,
+    })
 }
 
 impl Doc {
-    pub(crate) fn open_list(&mut self, n: NodeId) {
-        if self.kind(n) != Some(Kind::Select) || forms::rows(self.dom.doc(), n) != 1 {
-            return;
-        }
-        let list = forms::choices(self.dom.doc(), n);
-        let on = self.view.shared.forms.borrow().selected(self.dom.doc(), n, &list).first().copied();
-        self.view.popup = Some(Popup { node: n, hover: on, top: on.unwrap_or(0).saturating_sub(POPUP_PAGE - 1), keyed: None, picker: None });
-        self.view.canvas.stale = true;
-    }
-
-    /// Abre el selector de un campo de fecha u hora, o la lista de un `<select>` de una fila ([`Doc::open_list`]).
+    /// Abre el selector del campo de fecha u hora `n`, si puede tenerlo y cabe.
     pub(crate) fn open_picker(&mut self, n: NodeId) {
         // Ya abierto en ese campo (una pagina llama a `showPicker()` al pulsarlo): sigue como esta.
-        if self.view.popup.as_ref().is_some_and(|p| p.node == n && p.picker.is_some()) {
+        if self.view.popup.as_ref().is_some_and(|p| p.node == n && matches!(p.content, Content::Moment(_))) {
             return;
         }
         self.flush();
-        let Some(Kind::Moment(ty)) = self.kind(n) else { return self.open_list(n) };
-        let value = self.view.shared.forms.borrow().get(n).map_or_else(String::new, |c| c.edit.text().to_string());
-        let open = Open { ty, focus: self.view.ui.focus, original: value.clone(), changed: value, state: State::default(), wheel: 0.0 };
-        let popup = Popup { node: n, hover: None, top: 0, keyed: None, picker: Some(open) };
+        let ty = match self.kind(n) {
+            Some(Kind::Moment(ty)) => ty,
+            // `showPicker()` en un campo con sugerencias las abre.
+            Some(Kind::Text) => {
+                self.suggest(n);
+                return;
+            }
+            _ => return self.open_list(n),
+        };
+        let value = self.view.shared.forms.borrow().text(n).unwrap_or_default();
+        let popup = Popup { node: n, content: Content::Moment(Open::new(ty, self.view.ui.focus, value)) };
         if shown(&self.view, self.dom.doc(), &popup).is_some() {
             self.view.popup = Some(popup);
             self.view.canvas.stale = true;
         }
     }
 
+    /// Despliega la lista del `<select>` `n`, si es de una fila.
+    pub(crate) fn open_list(&mut self, n: NodeId) {
+        if self.kind(n) != Some(Kind::Select) || forms::rows(self.dom.doc(), n) != 1 {
+            return;
+        }
+        let list = List::open(&self.view.shared.forms.borrow(), self.dom.doc(), n);
+        self.view.popup = Some(Popup { node: n, content: Content::List(list) });
+        self.view.canvas.stale = true;
+    }
+
+    /// Ofrece en el campo `n` las sugerencias de su `<datalist>` para lo escrito. `false` si no
+    /// hay ninguna, y entonces cierra las que tuviera.
+    pub(crate) fn suggest(&mut self, n: NodeId) -> bool {
+        if self.kind(n) != Some(Kind::Text) || suggest::datalist(self.dom.doc(), n).is_none() {
+            return false;
+        }
+        self.flush();
+        let doc = self.dom.doc();
+        let list = suggests(&self.view, doc, n).then(|| List::suggestions(doc, n, &self.view.shared.forms.borrow().text(n)?)).flatten();
+        let any = list.is_some();
+        if any || self.view.popup.as_ref().is_some_and(|p| p.node == n && !p.modal()) {
+            self.view.popup = list.map(|l| Popup { node: n, content: Content::List(l) });
+            self.view.canvas.stale = true;
+        }
+        any
+    }
+
     pub(crate) fn picker_open(&self) -> bool {
-        self.view.popup.as_ref().is_some_and(|p| p.picker.is_some())
+        self.view.popup.as_ref().is_some_and(Popup::moment)
+    }
+
+    /// Algo desplegado que se queda con el raton y el teclado: el selector o la lista de un
+    /// `<select>`.
+    pub(crate) fn popup_modal(&self) -> bool {
+        self.view.popup.as_ref().is_some_and(Popup::modal)
+    }
+
+    /// La lista de un `<select>` esta abierta.
+    pub(crate) fn list_open(&self) -> bool {
+        self.view.popup.as_ref().and_then(Popup::list).is_some_and(|l| l.suggest.is_none())
+    }
+
+    /// El punto cae sobre lo desplegado.
+    pub(crate) fn popup_covers(&self, x: f32, y: f32) -> bool {
+        self.view.popup.as_ref().and_then(|p| rect(&self.view, self.dom.doc(), p)).is_some_and(|r| r.contains(x, y))
     }
 
     /// El selector abierto, con lo que hay ahora en su campo.
     fn picker(&mut self) -> Option<(NodeId, Model, &mut Open)> {
-        let popup = self.view.popup.as_ref()?;
-        let (n, model) = (popup.node, model(&self.view, self.dom.doc(), popup)?);
-        Some((n, model, self.view.popup.as_mut()?.picker.as_mut()?))
+        let Popup { node: n, content: Content::Moment(open) } = self.view.popup.as_ref()? else { return None };
+        let (n, model) = (*n, model(&self.view, self.dom.doc(), *n, open)?);
+        match &mut self.view.popup.as_mut()?.content {
+            Content::Moment(open) => Some((n, model, open)),
+            Content::List(_) => None,
+        }
     }
 
-    /// Cierra el selector cuyo campo ya no puede tenerlo.
-    pub(crate) fn sync_picker(&mut self) {
-        if !self.picker_open() {
+    /// Pone al dia lo desplegado, o lo cierra si su campo ya no puede tenerlo. La lista de un
+    /// `<select>` se queda como esta.
+    pub(crate) fn sync_popup(&mut self) {
+        let Some(n) = self.view.popup.as_ref().filter(|p| !matches!(&p.content, Content::List(l) if l.suggest.is_none())).map(|p| p.node) else {
             return;
-        }
+        };
         self.flush();
-        if self.view.popup.as_ref().is_some_and(|p| shown(&self.view, self.dom.doc(), p).is_none()) {
+        let (doc, text) = (self.dom.doc(), self.view.shared.forms.borrow().text(n).unwrap_or_default());
+        let found = match self.view.popup.as_mut().map(|p| &mut p.content) {
+            Some(Content::List(list)) => list.refresh(doc, n, &text),
+            _ => true,
+        };
+        if !found || self.view.popup.as_ref().is_some_and(|p| shown(&self.view, doc, p).is_none()) {
             self.view.popup = None;
             self.view.canvas.stale = true;
         }
     }
 
-    /// Cierra la lista o el selector. Con `commit`, avisa con `change` de lo elegido.
+    /// Cierra lo desplegado. Con `commit`, el selector avisa con `change` de lo elegido.
     pub(crate) fn close_popup(&mut self, commit: bool) {
         let Some(popup) = self.view.popup.take() else { return };
         self.view.canvas.stale = true;
-        let Some(open) = popup.picker.filter(|_| commit) else { return };
-        let value = self.view.shared.forms.borrow().get(popup.node).map(|c| c.edit.text().to_string());
-        if value.is_some_and(|v| v != open.changed) {
+        let Content::Moment(open) = popup.content else { return };
+        if commit && self.view.shared.forms.borrow().text(popup.node).is_some_and(|v| v != open.changed) {
             self.dispatch(popup.node, DomEvent::Simple("change"));
+        }
+    }
+
+    /// Elige la fila `i` de la lista abierta y la cierra.
+    fn choose_row(&mut self, i: usize) {
+        let Some(Popup { node: n, content: Content::List(list) }) = self.view.popup.take() else { return };
+        self.view.canvas.stale = true;
+        if list.suggest.is_none() {
+            return self.choose(n, vec![i]);
+        }
+        let doc = self.dom.doc();
+        let Some(option) = list.option(doc, n, i) else { return };
+        let changed = suggest::accept(&mut self.view.shared.forms.borrow_mut(), doc, n, option);
+        self.after_edit_as(n, changed, DomEvent::Input("insertReplacementText"));
+        // Escribir lo elegido la habria vuelto a abrir.
+        self.close_popup(false);
+        if changed {
+            self.dispatch(n, DomEvent::Simple("change"));
         }
     }
 
@@ -191,81 +265,121 @@ impl Doc {
             self.picker_set(n, &value);
         }
         // Lo que se hizo al oir `input` puede haberlo cerrado ya.
-        let original = match self.view.popup.as_mut().filter(|p| p.node == n).and_then(|p| p.picker.as_mut()) {
-            Some(open) if out.end == Some(End::Restore) => {
-                open.changed.clone_from(&open.original);
-                std::mem::take(&mut open.original)
-            }
-            Some(_) if out.end == Some(End::Commit) => return self.close_popup(true),
+        let original = match self.view.popup.as_mut().filter(|p| p.node == n).map(|p| &mut p.content) {
+            Some(Content::Moment(open)) if out.end == Some(End::Restore) => open.restore(),
+            Some(Content::Moment(_)) if out.end == Some(End::Commit) => return self.close_popup(true),
             _ => return,
         };
         self.picker_set(n, &original);
         self.close_popup(false);
     }
 
+    /// Una tecla con algo desplegado; `false` si ademas sigue a la pagina.
+    pub(crate) fn popup_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        if self.picker_open() {
+            self.picker_key(key, mods);
+            return true;
+        }
+        let Some(popup) = &self.view.popup else { return false };
+        let (n, doc, modal) = (popup.node, self.dom.doc(), popup.modal());
+        // En un `<select>` las letras buscan ([`Doc::type_text`]) y los modificadores no cuentan.
+        if modal && key == Key::Other {
+            return true;
+        }
+        let rows = shown(&self.view, doc, popup).map_or(1, |s| s.items.len());
+        let press = pressed(key, mods.shift).filter(|_| modal || !(mods.ctrl || mods.alt || mods.meta));
+        let Some(Content::List(list)) = self.view.popup.as_mut().map(|p| &mut p.content) else { return false };
+        let step = list.press(doc, n, press, rows);
+        self.view.canvas.stale = true;
+        if let Some(i) = step.choose {
+            self.choose_row(i);
+        } else if step.close {
+            self.view.popup = None;
+        }
+        !step.pass
+    }
+
     /// Una tecla con el selector abierto: ninguna llega a la pagina ni mueve su foco.
-    pub(crate) fn picker_key(&mut self, key: Key, mods: Modifiers) {
+    fn picker_key(&mut self, key: Key, mods: Modifiers) {
         let Some((n, model, open)) = self.picker() else { return self.close_popup(false) };
         if mods.ctrl || mods.alt || mods.meta {
             return;
         }
-        let press = match key {
-            Key::Escape => Press::Escape,
-            Key::Enter => Press::Enter,
-            Key::Space => Press::Space,
-            Key::Tab => Press::Tab { back: mods.shift },
-            Key::Left => Press::Move(Move::Left),
-            Key::Right => Press::Move(Move::Right),
-            Key::Up => Press::Move(Move::Up),
-            Key::Down => Press::Move(Move::Down),
-            Key::PageUp => Press::Move(Move::PageUp),
-            Key::PageDown => Press::Move(Move::PageDown),
-            Key::Home => Press::Move(Move::Home),
-            Key::End => Press::Move(Move::End),
-            _ => return,
-        };
+        let Some(press) = pressed(key, mods.shift) else { return };
         let out = model.press(&mut open.state, press);
         self.picker_apply(n, out);
     }
 
-    /// Un boton del raton con el selector abierto: fuera de el, lo cierra.
-    pub(crate) fn picker_press(&mut self, x: f32, y: f32, left: bool) {
-        let shown = self.view.popup.as_ref().and_then(|p| shown(&self.view, self.dom.doc(), p));
-        let Some(shown) = shown.filter(|s| s.rect.contains(x, y)) else { return self.close_popup(true) };
-        let Some((_, act)) = shown.at(x, y).filter(|_| left) else { return };
-        let Some((n, model, open)) = self.picker() else { return };
-        let out = model.act(&mut open.state, act);
-        self.picker_apply(n, out);
-    }
-
-    /// La rueda: sobre la rejilla pasa de pagina y sobre una columna la mueve. Fuera no hace nada.
-    pub(crate) fn picker_wheel(&mut self, x: f32, y: f32, notches: f32) {
-        let shown = self.view.popup.as_ref().and_then(|p| shown(&self.view, self.dom.doc(), p));
-        let Some(shown) = shown.filter(|s| s.rect.contains(x, y)) else { return };
-        let column = shown.column(x);
-        self.view.canvas.stale = true;
-        let Some((n, model, open)) = self.picker() else { return };
-        open.wheel += notches.clamp(-8.0, 8.0);
-        if open.wheel.abs() < 1.0 {
-            return;
+    /// Un boton del raton con algo desplegado; `false` si ademas sigue a la pagina.
+    pub(crate) fn popup_press(&mut self, x: f32, y: f32, left: bool) -> bool {
+        let Some(popup) = &self.view.popup else { return false };
+        let shown = shown(&self.view, self.dom.doc(), popup);
+        let act = shown.as_ref().filter(|_| left).and_then(|s| s.at(x, y)).map(|(_, a)| a);
+        let inside = shown.is_some_and(|s| s.rect.contains(x, y));
+        // Un clic fuera de unas sugerencias las cierra y ademas es de la pagina.
+        let kept = inside || popup.modal();
+        // Fuera de la lista de un `<select>` se queda lo elegido con el teclado.
+        let keyed = popup.list().filter(|l| l.suggest.is_none()).and_then(|l| l.keyed);
+        if !inside {
+            match keyed {
+                Some(i) => self.choose_row(i),
+                None => self.close_popup(true),
+            }
+        } else if let Some(Act::Row(i)) = act {
+            self.choose_row(i);
+        } else if let Some(act) = act
+            && let Some((n, model, open)) = self.picker()
+        {
+            let out = model.act(&mut open.state, act);
+            self.picker_apply(n, out);
         }
-        let down = open.wheel < 0.0;
-        open.wheel = 0.0;
-        let out = model.wheel(&mut open.state, column, down);
-        self.picker_apply(n, out);
+        kept
     }
 
-    /// El raton se movio sobre el selector: `false` si no esta sobre el.
-    pub(crate) fn picker_hover(&mut self, x: f32, y: f32) -> bool {
+    /// La rueda con algo desplegado; `false` si sigue a la pagina.
+    pub(crate) fn popup_wheel(&mut self, x: f32, y: f32, notches: f32) -> bool {
+        let Some(popup) = &self.view.popup else { return false };
+        let (n, doc, modal) = (popup.node, self.dom.doc(), popup.modal());
+        let shown = shown(&self.view, doc, popup);
+        let rows = shown.as_ref().map_or(1, |s| s.items.len());
+        let inside = shown.filter(|s| s.rect.contains(x, y));
+        let column = inside.as_ref().map(|s| s.column(x));
+        match self.view.popup.as_mut().map(|p| &mut p.content) {
+            Some(Content::List(list)) if list.suggest.is_none() || inside.is_some() => {
+                if notches != 0.0 {
+                    list.wheel(doc, n, notches < 0.0, rows);
+                    self.view.canvas.stale = true;
+                }
+            }
+            // Sobre la rejilla pasa de pagina y sobre una columna la mueve. Fuera no hace nada.
+            Some(Content::Moment(_)) => {
+                let Some(column) = column else { return true };
+                self.view.canvas.stale = true;
+                let Some((n, model, open)) = self.picker() else { return true };
+                if let Some(down) = open.state.notch(notches) {
+                    let out = model.wheel(&mut open.state, column, down);
+                    self.picker_apply(n, out);
+                }
+            }
+            _ => {
+                self.close_popup(false);
+                return modal;
+            }
+        }
+        true
+    }
+
+    /// El raton se movio sobre lo desplegado: `false` si no esta sobre ello.
+    pub(crate) fn popup_hover(&mut self, x: f32, y: f32) -> bool {
         let shown = self.view.popup.as_ref().and_then(|p| shown(&self.view, self.dom.doc(), p));
         let Some(shown) = shown.filter(|s| s.rect.contains(x, y)) else { return false };
-        let at = shown.at(x, y).map(|(i, _)| i);
-        if let Some(p) = &mut self.view.popup
-            && p.hover != at
-        {
-            p.hover = at;
-            self.view.canvas.stale = true;
-        }
+        let at = shown.at(x, y);
+        let moved = match self.view.popup.as_mut().map(|p| &mut p.content) {
+            Some(Content::Moment(open)) => std::mem::replace(&mut open.hover, at.map(|a| a.0)) != open.hover,
+            Some(Content::List(list)) => matches!(at, Some((_, Act::Row(i))) if list.point_at(i)),
+            None => false,
+        };
+        self.view.canvas.stale |= moved;
         true
     }
 

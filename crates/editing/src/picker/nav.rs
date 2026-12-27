@@ -27,6 +27,19 @@ pub struct State {
     pub month: Option<i64>,
     /// Con la lista de meses abierta, el señalado.
     pub list: Option<i64>,
+    /// Rueda acumulada.
+    pub(super) wheel: f32,
+}
+
+impl State {
+    /// Suma muescas de rueda; al llegar a una entera, `Some(true)` si es hacia abajo.
+    pub fn notch(&mut self, notches: f32) -> Option<bool> {
+        self.wheel += notches.clamp(-8.0, 8.0);
+        if self.wheel.abs() < 1.0 {
+            return None;
+        }
+        Some(std::mem::take(&mut self.wheel) < 0.0)
+    }
 }
 
 /// Una tecla.
@@ -154,6 +167,7 @@ impl Model {
             out
         };
         match act {
+            Act::Row(_) => Outcome::default(),
             Act::Clear => Outcome { set: Some(String::new()), end: Some(End::Commit) },
             Act::Today => {
                 let Some(x) = self.today_value() else { return Outcome::default() };

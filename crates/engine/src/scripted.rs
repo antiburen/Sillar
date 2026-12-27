@@ -945,10 +945,7 @@ impl Doc {
             for n in q.left_moments {
                 self.edit_moment(n, |m, _, _| m.leave());
             }
-            // La lista de un `<select>` sigue abierta mientras el foco sea suyo: el clic que la abre
-            // se lo da.
-            let focus = self.view.ui.focus;
-            let kept = self.view.popup.as_ref().is_some_and(|p| p.picker.as_ref().map_or(focus == Some(p.node), |o| o.kept(focus)));
+            let kept = self.view.popup.as_ref().is_some_and(|p| p.kept(self.view.ui.focus));
             if !kept {
                 self.close_popup(true);
             }
@@ -957,7 +954,7 @@ impl Doc {
         if let Some(n) = q.picker {
             self.open_picker(n);
         }
-        self.sync_picker();
+        self.sync_popup();
         // Lienzos WebGL que muestran una capa del anfitrion (o la dejan): cambia la lista.
         if !q.canvas_layers.is_empty() {
             let mut map = self.view.shared.gl_layers.borrow_mut();

@@ -6,7 +6,7 @@
 
 use crate::compose::Space;
 use crate::fieldtext::FieldText;
-use crate::forms::{self, Choice, Forms, Kind};
+use crate::forms::{self, Forms, Kind};
 use crate::paint::{Painter, draw_run};
 use crate::util;
 use crate::view::View;
@@ -27,22 +27,7 @@ const TRACK: Color = Color::rgb(241, 241, 241);
 const THUMB: Color = Color::rgb(193, 193, 193);
 /// Ancho de la barra de un area de texto cuyo contenido desborda.
 const BAR: f32 = 15.0;
-/// Filas que muestra como mucho una lista desplegada.
-const POPUP_ROWS: usize = 20;
 use rsm_strings::{FILE_BUTTON, FILE_NONE, FILES_BUTTON};
-
-/// Lo desplegado de un control: la lista de un `<select>` o el selector de un campo de fecha u
-/// hora.
-pub(crate) struct Popup {
-    pub node: NodeId,
-    /// Fila o casilla bajo el raton.
-    pub hover: Option<usize>,
-    /// Fila de la lista a la que llego el teclado.
-    pub keyed: Option<usize>,
-    /// Primera fila visible de la lista.
-    pub top: usize,
-    pub picker: Option<crate::picker::Open>,
-}
 
 pub(crate) fn selection_color(focused: bool) -> Color {
     if focused { Color::rgba(0, 120, 215, 90) } else { Color::rgba(128, 128, 128, 80) }
@@ -68,7 +53,7 @@ pub(crate) fn ascent_descent(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f
 }
 
 /// Alto de linea y linea base dentro de ella.
-fn line(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32) {
+pub(crate) fn line(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32) {
     let m = shaper.metrics(&style_of(st));
     let (a, d) = (m.ascent.round(), m.descent.round());
     let lh = match st.font.line_height {
@@ -573,6 +558,11 @@ pub(crate) fn paint_box(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedSty
             let at = r.x + (r.w - th) * k;
             p.rec.rounded_rect(bar, Radii::uniform(bar.h / 2.0), dim(Color::rgb(239, 239, 239)));
             p.rec.border(bar, Radii::uniform(bar.h / 2.0), [BorderSide { width: px, color: dim(Color::rgb(178, 178, 178)), style: BorderStyle::Solid }; 4]);
+            // Las marcas de su `<datalist>`, donde queda el centro del tirador en ese valor.
+            for k in rsm_editing::suggest::marks(p.doc, n) {
+                let x = r.x + th / 2.0 + (r.w - th) * k;
+                p.rec.rect(Rect::new(x.round(), bar.bottom() + px, px, 3.0 * p.s), dim(EDGE));
+            }
             p.rec.rounded_rect(Rect::new(bar.x, bar.y, at - r.x + th / 2.0, bar.h), Radii::uniform(bar.h / 2.0), dim(accent(st)));
             p.rec.rounded_rect(Rect::new(at.round(), (r.y + (r.h - th) / 2.0).round(), th, th), Radii::uniform(th / 2.0), dim(accent(st)));
         }
@@ -616,7 +606,13 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
     let (lh, base) = line(&shaper, st);
     let mid = rect.y + ((rect.h - lh) / 2.0).floor();
     match kind {
-        Kind::Text | Kind::Password | Kind::Area => paint_field(p, n, st, rect, color),
+        Kind::Text | Kind::Password | Kind::Area => {
+            paint_field(p, n, st, rect, color);
+            // La flecha de las sugerencias, con el raton encima o el foco.
+            if kind == Kind::Text && (p.v.ui.focus == Some(n) || p.v.ui.hover.contains(&n)) && rsm_editing::suggest::offers(doc, n) {
+                arrow(p, rect, color);
+            }
+        }
         Kind::Moment(_) => crate::moments::paint(p, n, st, rect, color),
         Kind::Color => {
             let value = p.v.shared.forms.borrow().value(doc, n);
@@ -674,17 +670,22 @@ pub(crate) fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &Compute
                 let baseline = rect.y + ((rect.h - up - down) / 2.0).ceil() + up;
                 label(p, st, text, rect.x + if auto { 4.0 } else { 0.0 }, baseline, color);
                 if auto {
-                    let (cx, cy) = ((rect.right() - 9.0) * p.s, (rect.y + rect.h / 2.0) * p.s);
-                    let a = 4.0 * p.s;
-                    let mut path = Path::new();
-                    path.move_to(cx - a, cy - a / 2.0).line_to(cx + a, cy - a / 2.0).line_to(cx, cy + a / 2.0).close();
-                    p.rec.fill_path(path, FillRule::NonZero, color);
+                    arrow(p, rect, color);
                 }
             }
             p.rec.pop_to(depth);
         }
         _ => {}
     }
+}
+
+/// La flecha de un desplegable, al final de la caja `rect`.
+fn arrow(p: &mut Painter, rect: LRect, color: Color) {
+    let (cx, cy) = ((rect.right() - 9.0) * p.s, (rect.y + rect.h / 2.0) * p.s);
+    let a = 4.0 * p.s;
+    let mut path = Path::new();
+    path.move_to(cx - a, cy - a / 2.0).line_to(cx + a, cy - a / 2.0).line_to(cx, cy + a / 2.0).close();
+    p.rec.fill_path(path, FillRule::NonZero, color);
 }
 
 fn paint_field(p: &mut Painter, n: NodeId, st: &ComputedStyle, rect: LRect, color: Color) {
@@ -816,7 +817,7 @@ pub(crate) fn bars(v: &View, n: NodeId, rect: LRect) -> (Option<Bar>, Option<Bar
     (vertical, horizontal)
 }
 
-fn paint_bar(p: &mut Painter, track: LRect, vertical: bool, visible: f32, total: f32, at: f32) {
+pub(crate) fn paint_bar(p: &mut Painter, track: LRect, vertical: bool, visible: f32, total: f32, at: f32) {
     let t = p.snap(track);
     p.rec.rect(t, TRACK);
     if let Some(b) = bar(track, vertical, visible, total, at) {
@@ -872,23 +873,7 @@ pub(crate) fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &Co
 
 // --- Lo que flota sobre la pagina ---
 
-/// Geometria de una lista desplegada: caja, alto de fila y opciones.
-pub(crate) fn popup_layout(v: &View, doc: &Document, popup: &Popup) -> Option<(LRect, f32, Vec<Choice>)> {
-    let r = v.layout.bounding_client_rect(popup.node)?;
-    let st = v.styles.style(popup.node)?;
-    let shaper = v.shared.shaper();
-    let list = forms::choices(doc, popup.node);
-    let row = line(&shaper, &st).0 + 4.0;
-    let rows = list.len().clamp(1, POPUP_ROWS);
-    let widest = list.iter().take(2000).map(|c| measure(&shaper, &st, &c.label) + if c.nested { 16.0 } else { 0.0 }).fold(0.0, f32::max);
-    let (vw, vh) = v.env.css_size();
-    let w = r.w.max(widest + 24.0).min(vw);
-    let h = rows as f32 * row + 2.0;
-    let y = if r.bottom() + h <= vh || r.y < h { r.bottom() } else { r.y - h };
-    Some((LRect::new(r.x.min(vw - w).max(0.0), y, w, h), row, list))
-}
-
-/// Lista desplegada y aviso de validacion, encima de todo.
+/// Lo desplegado y el aviso de validacion, encima de todo.
 /// El cursor de un editable: encima de todo, recortado por los contenedores que lo recortan.
 fn paint_edit_caret(p: &mut Painter) {
     let (v, doc) = (p.v, p.doc);
@@ -931,42 +916,8 @@ fn paint_edit_caret(p: &mut Painter) {
 pub(crate) fn paint_overlays(p: &mut Painter) {
     paint_edit_caret(p);
     let (v, doc) = (p.v, p.doc);
-    if let Some(popup) = v.popup.as_ref().filter(|p| p.picker.is_some()) {
+    if let Some(popup) = &v.popup {
         crate::picker::paint(p, popup);
-    }
-    if let Some(popup) = v.popup.as_ref().filter(|p| p.picker.is_none())
-        && let Some((r, row, list)) = popup_layout(v, doc, popup)
-        && let Some(st) = v.styles.style(popup.node)
-    {
-        let shaper = v.shared.shaper();
-        let base = line(&shaper, &st).1;
-        let picked = v.shared.forms.borrow().selected(doc, popup.node, &list);
-        let q = p.snap(r);
-        p.rec.shadow(q, Radii::default(), Point::new(0.0, 2.0 * p.s), 8.0 * p.s, 0.0, Color::rgba(0, 0, 0, 70), false);
-        p.rec.rect(q, Color::WHITE);
-        p.rec.border(q, Radii::default(), [BorderSide { width: 1.0, color: EDGE, style: BorderStyle::Solid }; 4]);
-        p.rec.push_clip(q.inflate(-1.0, -1.0), Radii::default());
-        for (i, c) in list.iter().enumerate().skip(popup.top).take(POPUP_ROWS) {
-            let y = r.y + 1.0 + (i - popup.top) as f32 * row;
-            let on = popup.hover.map_or(picked.contains(&i), |h| h == i) && !c.disabled;
-            if on {
-                let hl = p.snap(LRect::new(r.x + 1.0, y, r.w - 2.0, row));
-                p.rec.rect(hl, Color::rgb(25, 103, 210));
-            }
-            let ink = if on {
-                Color::WHITE
-            } else if c.disabled && !c.header {
-                EDGE
-            } else {
-                Color::BLACK
-            };
-            label(p, &st, &c.label, r.x + if c.nested { 20.0 } else { 5.0 }, y + 2.0 + base, ink);
-        }
-        p.rec.pop();
-        if list.len() > POPUP_ROWS {
-            let track = LRect::new(r.right() - 11.0, r.y + 1.0, 10.0, r.h - 2.0);
-            paint_bar(p, track, true, POPUP_ROWS as f32, list.len() as f32, popup.top as f32);
-        }
     }
     if let Some((n, text)) = &v.bubble
         && let Some(r) = v.layout.bounding_client_rect(*n)
@@ -987,15 +938,3 @@ pub(crate) fn paint_overlays(p: &mut Painter) {
         label(p, &st, text, b.x + 10.0, b.y + 7.0 + base, Color::rgb(32, 33, 36));
     }
 }
-
-/// Fila de una lista desplegada bajo un punto.
-pub(crate) fn popup_row(v: &View, doc: &Document, popup: &Popup, x: f32, y: f32) -> Option<Option<usize>> {
-    let (r, row, list) = popup_layout(v, doc, popup)?;
-    if !r.contains(x, y) {
-        return None;
-    }
-    let i = popup.top + ((y - r.y - 1.0) / row).floor().max(0.0) as usize;
-    Some((i < list.len() && !list[i].disabled).then_some(i))
-}
-
-pub(crate) const POPUP_PAGE: usize = POPUP_ROWS;

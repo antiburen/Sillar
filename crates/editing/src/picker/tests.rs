@@ -167,7 +167,7 @@ fn it_is_placed_inside_the_viewport() {
             let (w, h) = m.size();
             let shown = m.show(Rect::new(0.0, 0.0, w, h), &State::default());
             let inside = |r: &Rect| r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h;
-            assert!(shown.items.iter().all(|i| inside(&i.rect)) && inside(&shown.focus), "{ty:?} {language}");
+            assert!(shown.items.iter().all(|i| inside(&i.rect)) && shown.focus.iter().all(inside), "{ty:?} {language}");
         }
     }
 }

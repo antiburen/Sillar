@@ -77,7 +77,12 @@ impl Doc {
 
     /// Comunica al anfitrion el campo rellenable con el foco, si cambio.
     pub(crate) fn update_autofill_focus(&mut self, host: &mut dyn Host) {
-        let focus = self.view.ui.focus.filter(|n| matches!(self.view.shared.forms.borrow().kind(*n), Some(Kind::Text | Kind::Password)));
+        // Un campo con sugerencias de la pagina se queda con ellas: nunca salen las dos listas.
+        let doc = self.dom.doc();
+        let focus = self.view.ui.focus.filter(|n| match self.view.shared.forms.borrow().kind(*n) {
+            Some(Kind::Text) => !rsm_editing::suggest::offers(doc, *n),
+            kind => kind == Some(Kind::Password),
+        });
         if self.input.autofill.reported == Some(focus) {
             return;
         }

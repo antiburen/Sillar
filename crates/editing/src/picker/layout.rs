@@ -32,6 +32,8 @@ pub enum Act {
     Month(i64),
     Clear,
     Today,
+    /// Elegir la fila de una lista ([`crate::listbox`]).
+    Row(usize),
 }
 
 /// Algo que se pinta: una casilla, un rotulo o una flecha.
@@ -39,10 +41,14 @@ pub enum Act {
 pub struct Item {
     pub rect: Rect,
     pub text: String,
+    /// Un segundo texto, apagado, a la derecha.
+    pub detail: String,
     pub act: Option<Act>,
     pub selected: bool,
     pub today: bool,
     pub muted: bool,
+    /// En una fila de lista, el margen del texto; sin el, va centrado.
+    pub left: Option<f32>,
 }
 
 /// Lo que se ve de un selector abierto.
@@ -50,7 +56,9 @@ pub struct Shown {
     pub rect: Rect,
     pub items: Vec<Item>,
     /// Donde esta el teclado, para el anillo.
-    pub focus: Rect,
+    pub focus: Option<Rect>,
+    /// La barra de una lista que no cabe: filas a la vista, total y primera.
+    pub bar: Option<[f32; 3]>,
 }
 
 impl Shown {
@@ -117,6 +125,7 @@ impl Model {
             today: c.today,
             muted: c.outside || act.is_none(),
             text: c.text.clone(),
+            ..Item::default()
         };
         let button = |rect: Rect, text: &str, act: Act, on: bool| Item { rect, text: text.to_string(), act: on.then_some(act), muted: !on, ..Item::default() };
         if self.has_grid() {
@@ -207,6 +216,6 @@ impl Model {
                 y += ROW;
             }
         }
-        Shown { rect, items, focus }
+        Shown { rect, items, focus: Some(focus), bar: None }
     }
 }

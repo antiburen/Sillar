@@ -403,10 +403,12 @@ impl Doc {
         // Con el puntero capturado por la pagina, o algo suyo pulsado, lo de dentro de un marco no
         // se entera.
         let dragging = self.input.left && self.input.pressed.is_some();
-        let free = self.view.popup.is_none() && self.input.captured.is_none() && !dragging;
+        // Con el raton sobre unas sugerencias la pagina tampoco lo ve.
+        let held = self.popup_modal() || self.popup_covers(x, y);
+        let free = !held && self.input.captured.is_none() && !dragging;
         let mut inner = if free { self.frame_under(hit, x, y) } else { None };
         self.leave_frame(inner.map(|i| i.0));
-        if self.dom.scripted() && self.view.popup.is_none() {
+        if self.dom.scripted() && !held {
             match inner {
                 // Dentro de un marco la pagina ve que entro en el `<iframe>`, no moverse.
                 Some(_) => self.hover_events(hit.map(|h| h.element), x, y, false),
@@ -425,18 +427,10 @@ impl Doc {
             }
         }
         self.media_hover(hit.map(|h| h.element));
-        if self.picker_open() && self.picker_hover(x, y) {
+        if self.popup_hover(x, y) {
             return self.set_cursor(host, Cursor::Arrow, None);
         }
         let doc = self.dom.doc();
-        let over_popup = self.view.popup.as_ref().filter(|p| p.picker.is_none()).and_then(|p| controls::popup_row(&self.view, doc, p, x, y));
-        if let (Some(row), Some(p)) = (over_popup, &mut self.view.popup) {
-            if row.is_some() && p.hover != row {
-                p.hover = row;
-                self.view.canvas.stale = true;
-            }
-            return self.set_cursor(host, Cursor::Arrow, None);
-        }
         self.view.set_hover(doc, hit.map(|h| h.element));
         if let Some((step, cx, cy)) = inner {
             self.input.inside = Some(step);
@@ -490,7 +484,7 @@ impl Doc {
             // Gesto del usuario: a partir de aqui la pagina puede reproducir con sonido.
             self.view.shared.media.borrow_mut().activated = true;
         }
-        self.sync_picker();
+        self.sync_popup();
         // Los sucesos de esta entrada compartiran la hora; el `keypress` del texto, la de su tecla.
         if !matches!(event, InputEvent::Text(_)) {
             let keys = matches!(event, InputEvent::KeyDown { .. } | InputEvent::KeyUp { .. } | InputEvent::SystemMediaKey { .. });
@@ -569,7 +563,7 @@ impl Doc {
                 let eaten = self.input.eaten.take_if(|k| *k == *key).is_some();
                 let pressed = self.input.space_on.take_if(|_| *key == Key::Space);
                 let mut go = true;
-                if let Some(t) = self.key_target().filter(|_| !eaten && self.view.popup.is_none()) {
+                if let Some(t) = self.key_target().filter(|_| !eaten && !self.popup_modal()) {
                     go = self.dispatch(t, DomEvent::Key { kind: "keyup", key: *key, vk: *vk });
                 }
                 self.input.down = None;
@@ -661,13 +655,13 @@ impl Doc {
         self.input.mouse = Some((x, y));
         self.hover(host, x, y, false);
         let bit = 1u8 << button as u8;
-        if self.picker_open() {
+        // Lo desplegado se queda con el clic, tambien sobre un marco.
+        if self.popup_press(x, y, button == MouseButton::Left) {
             self.input.swallowed |= bit;
             (self.input.pressed, self.input.drag) = (None, Drag::None);
-            return self.picker_press(x, y, button == MouseButton::Left);
+            return;
         }
         self.input.swallowed &= !bit;
-        // Una lista desplegada de la pagina se queda con el clic, tambien sobre un marco.
         if self.view.popup.is_none()
             && let hit = self.view.hit_test(self.dom.doc(), x, y)
             && let Some((step, cx, cy)) = self.frame_under(hit, x, y)
@@ -779,16 +773,6 @@ impl Doc {
         // Con otro boton pulsado, el clic que cuente sera el de este.
         self.input.aux_pressed = None;
         self.input.drag = Drag::None;
-        let doc = self.dom.doc();
-        // Una lista desplegada se queda con el clic.
-        if let Some(p) = self.view.popup.take() {
-            // Fuera de la lista se queda lo elegido con el teclado.
-            if let Some(row) = controls::popup_row(&self.view, doc, &p, x, y).unwrap_or(p.keyed) {
-                self.choose(p.node, vec![row]);
-            }
-            self.input.pressed = None;
-            return;
-        }
         let hit = self.view.hit_test(self.dom.doc(), x, y);
         self.input.media = self.media_at(hit.filter(|h| !h.scrollbar).map(|h| h.element), x, y);
         self.close_captions_menus(self.input.media.map(|m| m.0));
@@ -878,6 +862,7 @@ impl Doc {
                 self.view.selection = Point::before(self.dom.doc(), n).map(Selection::caret);
                 self.input.drag = Drag::Field(n);
                 self.show_caret();
+                self.suggest(n);
             }
             Some(Kind::Moment(_)) if !forms::disabled(doc, n) => {
                 if let Some(part) = crate::moments::part_at(&self.view, doc, n, x) {
@@ -976,7 +961,7 @@ impl Doc {
         self.choose(n, picked);
     }
 
-    fn choose(&mut self, n: NodeId, picked: Vec<usize>) {
+    pub(crate) fn choose(&mut self, n: NodeId, picked: Vec<usize>) {
         let doc = self.dom.doc();
         let list = forms::choices(doc, n);
         let old = self.view.shared.forms.borrow().selected(doc, n, &list);
@@ -1089,9 +1074,7 @@ impl Doc {
             }
             Drag::Range(n, _) => {
                 let Some(r) = self.view.layout.bounding_client_rect(n) else { return };
-                let (min, max) = forms::range_limits(doc, n);
-                let k = f64::from(((x - r.x - 8.0) / (r.w - 16.0).max(1.0)).clamp(0.0, 1.0));
-                if self.view.shared.forms.borrow_mut().set_range(doc, n, min + (max - min) * k) {
+                if rsm_editing::suggest::drag_range(&mut self.view.shared.forms.borrow_mut(), doc, n, x - r.x, r.w) {
                     self.view.canvas.stale = true;
                     self.dispatch(n, DomEvent::Simple("input"));
                 }
@@ -1514,13 +1497,14 @@ impl Doc {
     #[allow(clippy::too_many_arguments)]
     /// `false` si nada de este documento ni de los de dentro la uso.
     fn wheel(&mut self, host: &mut dyn Host, x: f32, y: f32, dx: f32, dy: f32, precise: bool, mods: Modifiers) -> bool {
-        if self.picker_open() {
-            // El zoom sigue valiendo; lo demas es del selector.
-            if !mods.ctrl {
-                self.picker_wheel(x, y, dy);
-            } else if !precise && dy != 0.0 {
+        // El zoom sigue valiendo, pero la rueda sobre el selector no la ve la pagina.
+        if mods.ctrl && self.picker_open() {
+            if !precise && dy != 0.0 {
                 host.wheel_zoom(dy > 0.0);
             }
+            return true;
+        }
+        if !mods.ctrl && self.popup_wheel(x, y, dy) {
             return true;
         }
         // Sobre un marco con documento en blanco la rueda es de ese documento; lo que no use
@@ -1554,14 +1538,6 @@ impl Doc {
         }
         if let Some(frame) = unused {
             return self.scroll_by(Some(frame), dx, dy, !precise);
-        }
-        let doc = self.dom.doc();
-        if let Some(p) = &mut self.view.popup {
-            let n = forms::choices(doc, p.node).len();
-            let max = n.saturating_sub(controls::POPUP_PAGE);
-            p.top = (p.top as i64 + if dy > 0.0 { 3 } else { -3 }).clamp(0, max as i64) as usize;
-            self.view.canvas.stale = true;
-            return true;
         }
         let hit = self.view.ui.pointer_lock.or_else(|| self.view.hit_test(self.dom.doc(), x, y).map(|h| h.element));
         if !self.wheel_event(x, y, dx, dy, hit) {
@@ -1666,13 +1642,14 @@ impl Doc {
         self.view.bubble = None;
         self.input.keydown_cancelled = None;
         let media = (0xB0..=0xB3).contains(&self.input.vk);
-        if self.picker_open() && !media {
+        // El selector y las sugerencias van antes que la pagina.
+        if !media && !self.list_open() && self.popup_key(key, mods) {
             self.input.eaten = Some(key);
-            return self.picker_key(key, mods);
+            return;
         }
         let focus = self.view.ui.focus;
         // Con la lista de un `<select>` abierta las teclas son suyas.
-        if self.view.popup.is_none()
+        if !self.popup_modal()
             && let Some(t) = self.key_target()
             && !self.dispatch(t, DomEvent::Key { kind: "keydown", key, vk: self.input.vk })
         {
@@ -1689,37 +1666,8 @@ impl Doc {
             self.input.eaten = Some(key);
             return;
         }
-        let doc = self.dom.doc();
-        if let Some(p) = &mut self.view.popup {
-            let list = forms::choices(doc, p.node);
-            let step = |from: Option<usize>, down: bool| {
-                let mut i = from.map_or(0, |i| i as i64 + if down { 1 } else { -1 });
-                while (0..list.len() as i64).contains(&i) && list[i as usize].disabled {
-                    i += if down { 1 } else { -1 };
-                }
-                (0..list.len() as i64).contains(&i).then_some(i as usize).or(from)
-            };
-            match key {
-                Key::Up | Key::Down => {
-                    p.hover = step(p.hover, key == Key::Down);
-                    p.keyed = p.hover;
-                    if let Some(h) = p.hover {
-                        p.top = p.top.clamp(h.saturating_sub(controls::POPUP_PAGE - 1), h);
-                    }
-                }
-                Key::Enter | Key::Space | Key::Tab | Key::Escape => {
-                    // Escape y Tab se quedan con lo del teclado: pasar el raton no elige.
-                    let (n, row) = (p.node, if matches!(key, Key::Enter | Key::Space) { p.hover } else { p.keyed });
-                    self.view.popup = None;
-                    if let Some(r) = row {
-                        self.choose(n, vec![r]);
-                    }
-                }
-                // Las letras buscan (`type_text`); lo demas cierra.
-                Key::Other => {}
-                _ => self.view.popup = None,
-            }
-            self.view.canvas.stale = true;
+        if self.list_open() {
+            self.popup_key(key, mods);
             return;
         }
         // Intro se anuncia con `keypress` en lo que tenga el foco tras `keydown`, y de ello es lo que
@@ -1757,6 +1705,10 @@ impl Doc {
             return;
         }
         if let Some(n) = focus {
+            // Las flechas abren las sugerencias de un campo.
+            if matches!(key, Key::Up | Key::Down) && !(mods.ctrl || mods.meta || mods.shift) && self.suggest(n) {
+                return;
+            }
             if self.editing() == Some(n) && self.edit_key(host, n, key, mods) {
                 return;
             }
@@ -1837,6 +1789,7 @@ impl Doc {
                 {
                     let cleared = self.view.shared.forms.borrow_mut().get_mut(n).map(|c| c.edit.set(String::new())).is_some();
                     self.after_edit_as(n, cleared, DomEvent::Input(""));
+                    self.close_popup(false);
                     self.js(move |w| w.search(n));
                     return;
                 }
@@ -2039,20 +1992,20 @@ impl Doc {
     fn type_in_select(&mut self, n: NodeId, text: &str) {
         // Cada letra recorre las opciones: de un texto largo (un IME) solo cuentan las primeras.
         for c in text.chars().filter(|c| !c.is_control()).take(AHEAD_AT_ONCE) {
-            if self.view.popup.is_none() && !self.dispatch(n, DomEvent::KeyPress(c)) || self.fixed_field(n) {
+            if !self.list_open() && !self.dispatch(n, DomEvent::KeyPress(c)) || self.fixed_field(n) {
                 continue;
             }
             let (doc, now) = (self.dom.doc(), self.now());
             let mut forms = self.view.shared.forms.borrow_mut();
             let list = forms::choices(doc, n);
-            let from = match &self.view.popup {
-                Some(p) => p.hover,
+            let from = match self.view.popup.as_ref().and_then(|p| p.list()) {
+                Some(open) => open.hover,
                 None => forms.selected(doc, n, &list).first().copied(),
             };
             let Some(i) = forms.type_ahead(n, &list, from, c, now) else { continue };
             drop(forms);
-            match &mut self.view.popup {
-                Some(p) => (p.hover, p.keyed, p.top) = (Some(i), Some(i), p.top.clamp(i.saturating_sub(controls::POPUP_PAGE - 1), i)),
+            match self.view.popup.as_mut().and_then(|p| p.list_mut()) {
+                Some(open) => open.key_to(i),
                 None => self.choose(n, vec![i]),
             }
             self.view.canvas.stale = true;
@@ -2169,6 +2122,7 @@ impl Doc {
         self.show_caret();
         if changed {
             self.dispatch(n, event);
+            self.suggest(n);
         }
     }
 

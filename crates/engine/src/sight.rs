@@ -43,8 +43,8 @@ impl View {
         // Lo que el motor pinta encima de la pagina: un desplegable abierto. El selector de fechas
         // o de color no dice cuanto ocupa.
         let list = match &self.popup {
-            Some(p) if p.picker.is_some() => return none(),
-            Some(p) => crate::controls::popup_layout(self, doc, p).map(|(r, _, _)| r),
+            Some(p) if p.moment() => return none(),
+            Some(p) => crate::picker::rect(self, doc, p),
             None => None,
         };
         let areas: Vec<(NodeId, Rect)> = targets

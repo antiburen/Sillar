@@ -18,6 +18,8 @@ pub mod form_memory;
 #[doc(hidden)]
 pub mod forms;
 pub mod limits;
+#[doc(hidden)] // interno de rsm-engine
+pub mod listbox;
 #[doc(hidden)]
 mod listpick;
 #[doc(hidden)]
@@ -28,5 +30,7 @@ pub mod picker;
 pub mod point;
 #[doc(hidden)]
 pub mod selection;
+#[doc(hidden)] // interno de rsm-engine
+pub mod suggest;
 #[doc(hidden)]
 pub mod util;

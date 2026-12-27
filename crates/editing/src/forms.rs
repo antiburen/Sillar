@@ -4,7 +4,8 @@
 //! guarda valores de controles.
 //!
 //! `pattern` lo comprueba quien integra ([`Forms::with_pattern_test`]). Las fechas y horas se
-//! editan por partes ([`crate::moment`]). No soportado: calendario desplegable y `datalist`.
+//! editan por partes ([`crate::moment`]). Las sugerencias de un `<input list>` son de [`crate::suggest`] y lo que se
+//! despliega, de [`crate::listbox`] y [`crate::picker`].
 
 use crate::edit::TextEdit;
 use crate::limits::*;
@@ -409,6 +410,11 @@ impl Forms {
     pub fn get(&self, n: NodeId) -> Option<&Control> {
         self.controls.get(&n)
     }
+    /// Lo escrito en `n`, si tiene estado.
+    pub fn text(&self, n: NodeId) -> Option<String> {
+        self.get(n).map(|c| c.edit.text().to_string())
+    }
+
     pub fn get_mut(&mut self, n: NodeId) -> Option<&mut Control> {
         self.revision += 1;
         self.controls.get_mut(&n)
