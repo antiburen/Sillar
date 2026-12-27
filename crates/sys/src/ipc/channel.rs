@@ -1,17 +1,25 @@
-use crate::w32::{self, HANDLE, k32};
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as os;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as os;
+
+#[cfg(windows)]
+pub(crate) use windows::pipe_pair;
+
 /// Tamano del bloque de lectura y escritura: la memoria del receptor crece por bloques.
 const CHUNK: usize = 64 * 1024;
-/// Tamano de los buferes del kernel de la tuberia.
-const PIPE_BUFFER: u32 = 64 * 1024;
 const HEADER: usize = 4;
 
 /// Tamano maximo de un mensaje de control (`AsyncChannel::send_control`).
@@ -133,86 +141,14 @@ impl fmt::Display for IpcError {
 
 impl std::error::Error for IpcError {}
 
-fn map_io(e: io::Error) -> IpcError {
-    match e.raw_os_error() {
-        Some(k32::ERROR_BROKEN_PIPE | k32::ERROR_NO_DATA | k32::ERROR_PIPE_NOT_CONNECTED) => IpcError::Disconnected,
-        Some(k32::ERROR_OPERATION_ABORTED) => IpcError::Closed,
-        _ => IpcError::Io(e),
-    }
-}
-
-fn new_event() -> io::Result<OwnedHandle> {
-    // SAFETY: sin atributos ni nombre; evento de reinicio manual, no senalado.
-    w32::owned_or_null(unsafe { k32::CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) })
-}
-
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn timeout_ms(t: Option<Duration>) -> u32 {
-    match t {
-        None => k32::INFINITE,
-        Some(d) => u32::try_from(d.as_millis()).unwrap_or(k32::INFINITE - 1).min(k32::INFINITE - 1),
-    }
-}
-
-/// Crea los dos extremos conectados de una tuberia duplex anonima de hecho (nombre aleatorio,
-/// una sola instancia, sin clientes remotos). Ambos son overlapped y no heredables.
-pub(crate) fn pipe_pair() -> io::Result<(OwnedHandle, OwnedHandle)> {
-    let name = format!(r"\\.\pipe\sillar-{}-{:016x}{:016x}", k32::GetCurrentProcessId(), w32::random_u64()?, w32::random_u64()?);
-    let wname = w32::wide(&name)?;
-    // SAFETY: nombre valido terminado en NUL; sin atributos de seguridad (DACL por defecto del
-    // token, solo este usuario); FIRST_PIPE_INSTANCE impide que otro proceso lo haya creado antes.
-    let server = w32::owned_or_invalid(unsafe {
-        k32::CreateNamedPipeW(
-            wname.as_ptr(),
-            k32::PIPE_ACCESS_DUPLEX | k32::FILE_FLAG_OVERLAPPED | k32::FILE_FLAG_FIRST_PIPE_INSTANCE,
-            k32::PIPE_TYPE_BYTE | k32::PIPE_READMODE_BYTE | k32::PIPE_WAIT | k32::PIPE_REJECT_REMOTE_CLIENTS,
-            1,
-            PIPE_BUFFER,
-            PIPE_BUFFER,
-            0,
-            std::ptr::null(),
-        )
-    })?;
-    // SAFETY: igual que arriba; el cliente solo permite identificacion (no suplantacion).
-    let client = w32::owned_or_invalid(unsafe {
-        k32::CreateFileW(
-            wname.as_ptr(),
-            k32::GENERIC_READ | k32::GENERIC_WRITE,
-            0,
-            std::ptr::null(),
-            k32::OPEN_EXISTING,
-            k32::FILE_FLAG_OVERLAPPED | k32::SECURITY_SQOS_PRESENT | k32::SECURITY_IDENTIFICATION,
-            std::ptr::null_mut(),
-        )
-    })?;
-    // El cliente ya esta conectado: ConnectNamedPipe debe responder ERROR_PIPE_CONNECTED.
-    let ev = new_event()?;
-    let mut ov = k32::OVERLAPPED { Internal: 0, InternalHigh: 0, Offset: 0, OffsetHigh: 0, hEvent: ev.as_raw_handle() };
-    // SAFETY: `server` es valido y `ov` vive hasta que la operacion termina (se espera abajo).
-    let ok = unsafe { k32::ConnectNamedPipe(server.as_raw_handle(), &mut ov) };
-    if ok == 0 {
-        let e = io::Error::last_os_error();
-        match e.raw_os_error() {
-            Some(k32::ERROR_PIPE_CONNECTED) => {}
-            Some(k32::ERROR_IO_PENDING) => {
-                let mut n = 0;
-                // SAFETY: espera a que termine la operacion que usa `ov`.
-                w32::check(unsafe { k32::GetOverlappedResult(server.as_raw_handle(), &mut ov, &mut n, 1) })?;
-            }
-            _ => return Err(e),
-        }
-    }
-    Ok((server, client))
-}
-
 struct Inner {
-    pipe: OwnedHandle,
-    stop: OwnedHandle,
-    rd: Mutex<OwnedHandle>,
-    wr: Mutex<OwnedHandle>,
+    pipe: os::Pipe,
+    rd: Mutex<os::Waiter>,
+    wr: Mutex<os::Waiter>,
     broken: AtomicBool,
     /// Cierre pedido por este extremo: los errores posteriores son `Closed`, no una averia.
     closed: AtomicBool,
@@ -220,63 +156,17 @@ struct Inner {
 }
 
 impl Inner {
-    /// Una operacion overlapped que se puede cancelar con `stop` o por tiempo.
-    fn transfer(&self, ev: HANDLE, write: bool, ptr: *mut u8, len: u32, timeout: Option<Duration>) -> Result<usize, IpcError> {
-        let h = self.pipe.as_raw_handle();
-        let mut ov = k32::OVERLAPPED { Internal: 0, InternalHigh: 0, Offset: 0, OffsetHigh: 0, hEvent: ev };
-        // SAFETY: `ptr` apunta a `len` bytes validos que el llamante mantiene vivos; `ov` vive en
-        // esta pila y no se sale de la funcion hasta que el kernel termina con ambos.
-        let ok = unsafe {
-            if write { k32::WriteFile(h, ptr, len, std::ptr::null_mut(), &mut ov) } else { k32::ReadFile(h, ptr, len, std::ptr::null_mut(), &mut ov) }
-        };
-        if ok == 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(k32::ERROR_IO_PENDING) {
-                return Err(map_io(e));
-            }
-        }
-        let handles = [ev, self.stop.as_raw_handle()];
-        // SAFETY: dos handles de evento validos.
-        let wait = |t: Option<Duration>| unsafe { k32::WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout_ms(t)) };
-        let w = match timeout {
-            None => wait(None),
-            Some(limit) => wait_running(limit, Instant::now, |slice| Some(wait(Some(slice))).filter(|&w| w != k32::WAIT_TIMEOUT)).unwrap_or(k32::WAIT_TIMEOUT),
-        };
-        let mut n = 0u32;
-        if w != k32::WAIT_OBJECT_0 {
-            let err = match w {
-                k32::WAIT_TIMEOUT => IpcError::TimedOut,
-                1 => IpcError::Closed,
-                _ => IpcError::Io(io::Error::last_os_error()),
-            };
-            // SAFETY: cancela la operacion de `ov` y espera a que el kernel deje de usar `ov` y
-            // el bufer antes de devolver.
-            unsafe {
-                k32::CancelIoEx(h, &mut ov);
-                k32::GetOverlappedResult(h, &mut ov, &mut n, 1);
-            }
-            self.broken.store(true, Ordering::Release);
-            return Err(err);
-        }
-        // SAFETY: la operacion termino (evento senalado); solo se recoge el resultado.
-        if unsafe { k32::GetOverlappedResult(h, &mut ov, &mut n, 0) } == 0 {
-            return Err(map_io(io::Error::last_os_error()));
-        }
-        Ok(n as usize)
-    }
-
     /// Por que no se puede usar ya el canal.
     fn broken_error(&self) -> IpcError {
         if self.closed.load(Ordering::Acquire) { IpcError::Closed } else { IpcError::Broken }
     }
 
     /// Lee exactamente `buf.len()` bytes. Devuelve cuantos se leyeron si falla.
-    fn read_exact(&self, ev: HANDLE, buf: &mut [u8], timeout: Option<Duration>) -> Result<(), (IpcError, usize)> {
+    fn read_exact(&self, w: &mut os::Waiter, buf: &mut [u8], timeout: Option<Duration>) -> Result<(), (IpcError, usize)> {
         let mut done = 0;
         while done < buf.len() {
-            let want = (buf.len() - done).min(CHUNK) as u32;
-            // SAFETY de los datos: el subrango `done..done+want` esta dentro de `buf`.
-            match self.transfer(ev, false, buf[done..].as_mut_ptr(), want, timeout) {
+            let end = done + (buf.len() - done).min(CHUNK);
+            match self.pipe.read(w, &mut buf[done..end], timeout) {
                 Ok(n) => done += n,
                 Err(e) => return Err((e, done)),
             }
@@ -284,12 +174,11 @@ impl Inner {
         Ok(())
     }
 
-    fn write_all(&self, ev: HANDLE, buf: &[u8], timeout: Option<Duration>) -> Result<(), IpcError> {
+    fn write_all(&self, w: &mut os::Waiter, buf: &[u8], timeout: Option<Duration>) -> Result<(), IpcError> {
         let mut done = 0;
         while done < buf.len() {
-            let want = (buf.len() - done).min(CHUNK) as u32;
-            // WriteFile no escribe en el bufer: el puntero mutable solo satisface la firma comun.
-            let n = self.transfer(ev, true, buf[done..].as_ptr().cast_mut(), want, timeout)?;
+            let end = done + (buf.len() - done).min(CHUNK);
+            let n = self.pipe.write(w, &buf[done..end], timeout)?;
             if n == 0 {
                 return Err(IpcError::Disconnected);
             }
@@ -313,19 +202,17 @@ impl Channel {
     }
 
     pub fn pair_with(limits: Limits) -> io::Result<(Channel, Channel)> {
-        let (a, b) = pipe_pair()?;
-        Ok((Channel::from_pipe(a, limits)?, Channel::from_pipe(b, limits)?))
+        let (a, b) = os::pair()?;
+        Ok((Channel::new(a, limits)?, Channel::new(b, limits)?))
     }
 
-    /// Envuelve el extremo de una tuberia abierta en modo overlapped.
-    pub(crate) fn from_pipe(pipe: OwnedHandle, mut limits: Limits) -> io::Result<Channel> {
-        limits.max_message = limits.max_message.min(u32::MAX as usize);
+    fn new(pipe: os::Pipe, mut limits: Limits) -> io::Result<Channel> {
+        limits.max_message = limits.max_message.min(os::MAX_MESSAGE);
         Ok(Channel {
             inner: Arc::new(Inner {
                 pipe,
-                stop: new_event()?,
-                rd: Mutex::new(new_event()?),
-                wr: Mutex::new(new_event()?),
+                rd: Mutex::new(os::Waiter::new()?),
+                wr: Mutex::new(os::Waiter::new()?),
                 broken: AtomicBool::new(false),
                 closed: AtomicBool::new(false),
                 limits,
@@ -347,10 +234,10 @@ impl Channel {
         if inner.broken.load(Ordering::Acquire) {
             return Err(inner.broken_error());
         }
-        let ev = lock(&inner.wr);
+        let w = &mut *lock(&inner.wr);
         let header = (msg.len() as u32).to_le_bytes();
         let t = inner.limits.write_timeout;
-        let r = inner.write_all(ev.as_raw_handle(), &header, t).and_then(|()| inner.write_all(ev.as_raw_handle(), msg, t));
+        let r = inner.write_all(w, &header, t).and_then(|()| inner.write_all(w, msg, t));
         if r.is_err() {
             inner.broken.store(true, Ordering::Release);
         }
@@ -363,11 +250,10 @@ impl Channel {
         if inner.broken.load(Ordering::Acquire) {
             return Err(inner.broken_error());
         }
-        let ev = lock(&inner.rd);
-        let ev = ev.as_raw_handle();
+        let w = &mut *lock(&inner.rd);
         let t = inner.limits.read_timeout;
         let mut header = [0u8; HEADER];
-        if let Err((e, got)) = inner.read_exact(ev, &mut header, t) {
+        if let Err((e, got)) = inner.read_exact(w, &mut header, t) {
             inner.broken.store(true, Ordering::Release);
             return Err(match e {
                 IpcError::Disconnected if got > 0 => IpcError::Truncated,
@@ -386,7 +272,7 @@ impl Channel {
             let start = out.len();
             let want = (len - start).min(CHUNK);
             out.resize(start + want, 0);
-            if let Err((e, _)) = inner.read_exact(ev, &mut out[start..], t) {
+            if let Err((e, _)) = inner.read_exact(w, &mut out[start..], t) {
                 inner.broken.store(true, Ordering::Release);
                 return Err(match e {
                     IpcError::Disconnected => IpcError::Truncated,
@@ -402,8 +288,7 @@ impl Channel {
         // Antes que `broken`: quien vea el canal roto debe poder saber que fue un cierre.
         self.inner.closed.store(true, Ordering::Release);
         self.inner.broken.store(true, Ordering::Release);
-        // SAFETY: `stop` es un evento valido propiedad de `inner`.
-        unsafe { k32::SetEvent(self.inner.stop.as_raw_handle()) };
+        self.inner.pipe.stop();
     }
 
     pub fn is_broken(&self) -> bool {
@@ -672,8 +557,7 @@ mod tests {
     use std::sync::mpsc;
 
     fn raw_write(c: &Channel, bytes: &[u8]) {
-        let ev = lock(&c.inner.wr);
-        c.inner.write_all(ev.as_raw_handle(), bytes, None).unwrap();
+        c.inner.write_all(&mut lock(&c.inner.wr), bytes, None).unwrap();
     }
 
     #[test]

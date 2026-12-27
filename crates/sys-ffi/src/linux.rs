@@ -25,6 +25,9 @@ pub const SIGKILL: c_int = 9;
 pub const ESRCH: i32 = 3;
 pub const EINTR: i32 = 4;
 pub const POLLIN: i16 = 1;
+pub const POLLOUT: i16 = 4;
+pub const MSG_DONTWAIT: c_int = 0x40;
+pub const MSG_NOSIGNAL: c_int = 0x4000;
 pub const PRIO_PROCESS: c_int = 0;
 pub const SCHED_IDLE: c_int = 5;
 pub const SCHED_RESET_ON_FORK: c_int = 0x4000_0000;
@@ -100,6 +103,8 @@ unsafe extern "C" {
     pub safe fn sched_getscheduler(pid: c_int) -> c_int;
     pub safe fn __errno_location() -> *mut c_int;
     pub fn poll(fds: *mut pollfd, count: u64, timeout_ms: c_int) -> c_int;
+    pub fn recv(fd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
+    pub fn send(fd: c_int, buf: *const c_void, len: usize, flags: c_int) -> isize;
     pub fn localtime_r(time: *const i64, out: *mut tm) -> *mut tm;
     /// Vuelve a mirar la zona puesta (`TZ` y `/etc/localtime`); tiene su propio cerrojo.
     pub safe fn tzset();
