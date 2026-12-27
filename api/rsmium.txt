@@ -39,6 +39,7 @@ BrowserWindow:: fn open_find(&mut self)
 BrowserWindow:: fn paint(&mut self, sh: &Shared)
 BrowserWindow:: fn redraw(&mut self)
 BrowserWindow:: fn release_covered_surface(&self)
+BrowserWindow:: fn release_idle_copy(&mut self, after: std::time::Duration)
 BrowserWindow:: fn release_pixels(&mut self)
 BrowserWindow:: fn tab(&self) -> &Tab
 BrowserWindow:: fn tab_mut(&mut self) -> &mut Tab
@@ -82,6 +83,7 @@ Painter:: fn shadow(&mut self, r: Rect, radius: f32, blur: f32, c: Color)
 Painter:: fn stroke_rrect(&mut self, r: Rect, radius: f32, width: f32, c: Color)
 Painter:: fn text(&mut self, s: &str, x: f32, baseline: f32, size: f32, c: Color, bold: bool) -> f32
 Painter:: fn text_in(&mut self, s: &str, r: Rect, size: f32, c: Color, bold: bool, align: Align) -> f32
+Runner:: fn cut_short(&self) -> bool
 Runner:: fn exhausted(&self) -> bool
 Runner:: fn load(path: &Path) -> std::io::Result<Runner>
 Runner:: fn mouse_allowed(&self, ev: &WindowEvent) -> bool
@@ -102,15 +104,31 @@ Tab:: fn entry(&self) -> Option<&Entry>
 Tab:: fn entry_mut(&mut self) -> Option<&mut Entry>
 Tab:: fn entry_with_key(&self, key: &str) -> Option<usize>
 Tab:: fn favicon(&self) -> Option<&Arc<rsm_gfx::Image>>
+Tab:: fn frame_changed(&mut self, frame: FrameId, change: FrameChange) -> Option<Vec<FrameId>>
+Tab:: fn frame_entry_with_key(&self, frame: FrameId, key: &str) -> Option<usize>
+Tab:: fn frame_restores(&self, from: usize, to: usize, alive: impl Fn(FrameId) -> bool) -> Vec<FrameRestore>
+Tab:: fn frames_ahead(&self) -> Vec<FrameId>
 Tab:: fn history_view_after(&self, e: &Entry, transition: Transition, replace: bool) -> HistoryView
 Tab:: fn history_view_at(&self, j: usize) -> HistoryView
 Tab:: fn hold_navigation_state(&mut self, state: Vec<u8>)
+Tab:: fn inherited_again(&self, transition: Transition, url: &Url) -> Option<Arc<Inherited>>
 Tab:: fn is_internal(&self) -> Option<Internal>
+Tab:: fn joint_place(&self) -> Option<(u32, u32)>
+Tab:: fn knows_change(frame: FrameId, change: &FrameChange, procs: &Processes) -> Option<PageId>
 Tab:: fn length_after(&self, transition: Transition, replace: bool) -> u32
+Tab:: fn may_page_go(&self, delta: i32, by: PageId, procs: &Processes) -> bool
+Tab:: fn move_frame_documents(&self, from: usize, to: usize, user: bool, procs: &mut Processes)
+Tab:: fn move_frames(&mut self, from: usize, to: usize)
 Tab:: fn new(id: u64) -> Tab
+Tab:: fn plan_traversal(&self, to: usize, user: bool, alive: impl Fn(FrameId) -> bool) -> (usize, Option<usize>)
 Tab:: fn prepare_entry(&self, e: &mut Entry, transition: Transition, replace: bool)
 Tab:: fn same_document_index(&self, j: usize) -> Option<(PageId, DocumentId, u32)>
+Tab:: fn send_history(&self, frame: Option<FrameId>, refused: Option<String>, procs: &mut Processes)
+Tab:: fn stays_in_document(&self, delta: i32) -> bool
+Tab:: fn swap(&self, procs: &mut Processes, head: &ResponseHead, transition: Transition, replace: bool, inherited: Option<Origin>, may_transition: bool) -> (String, String, u64)
+Tab:: fn sync_view(&self, frame: Option<FrameId>, refused: Option<String>) -> Option<HistoryView>
 Tab:: fn title(&self) -> String
+Tab:: fn traversal_changes(&self, to: usize, alive: impl Fn(FrameId) -> bool) -> Option<(bool, Vec<FrameId>)>
 Tab:: fn url(&self) -> Option<&Url>
 Tab:: fn url_title(&self) -> Option<&Url>
 TextEdit:: fn backspace(&mut self, word: bool)
@@ -137,9 +155,6 @@ app: App.floating: Option<Box<crate::page_pip::Floating>>
 app: App.s: Shared
 app: App.test: Option<crate::testmode::Runner>
 app: App.windows: Vec<BrowserWindow>
-app: ClosedTab.incognito: bool
-app: ClosedTab.post: bool
-app: ClosedTab.url: String
 app: Download.cancel: Option<Canceller>
 app: Download.id: u64
 app: Download.incognito: bool
@@ -150,7 +165,7 @@ app: Shared.auto_downloads: [Vec<String>; 2]
 app: Shared.autofill: crate::autofill_ui::AutofillState
 app: Shared.client_hints: Option<rsm_net::ClientHints>
 app: Shared.clipboard: bool
-app: Shared.closed: Vec<ClosedTab>
+app: Shared.closed: Vec<Tab>
 app: Shared.custom_profile: bool
 app: Shared.downloads: Vec<Download>
 app: Shared.first_paint: Option<Duration>
@@ -176,10 +191,10 @@ app: fn choose_language(opt: Option<rsm_strings::Lang>, permissions: &[(String, 
 app: fn frame_options(t: &crate::ui::theme::Theme) -> FrameOptions
 app: fn run(opts: Options, started: Instant) -> i32
 app: struct App
-app: struct ClosedTab
 app: struct Download
 app: struct Shared
 app: type GpuDecoders = [(bool, bool, Option<(u32, u32)>, Option<(u32, u32)>); 2]
+app: use crate::chrome::window
 app: use crate::cmdline::{ChildLaunch, Options, parse_args}
 app: use crate::commands as cmd
 app: use crate::dates::{civil as pages_civil, local_civil}
@@ -276,6 +291,7 @@ app::tab: Tab.find_result: (u32, u32)
 app::tab: Tab.held: Option<(Arc<rsm_gfx::Image>, Instant)>
 app::tab: Tab.hover_url: Option<Url>
 app::tab: Tab.hung: bool
+app::tab: Tab.hung_with: String
 app::tab: Tab.id: u64
 app::tab: Tab.index: Option<usize>
 app::tab: Tab.input_seq: u64
@@ -294,6 +310,7 @@ app::tab: Tab.pinned: bool
 app::tab: Tab.progress: f32
 app::tab: Tab.scroll: f32
 app::tab: Tab.security: Security
+app::tab: Tab.slow_keys: bool
 app::tab: Tab.view: View
 app::tab: Tab.zoom: f32
 app::tab: Transition::BackForward(usize)
@@ -317,190 +334,6 @@ app::tab: struct NavInFlight
 app::tab: struct PermissionPrompt
 app::tab: struct Tab
 app::tab: use crate::dialogs::PageDialog
-app::window: BrowserWindow.active: usize
-app::window: BrowserWindow.caption_hover: Option<HitArea>
-app::window: BrowserWindow.content_buttons: u8
-app::window: BrowserWindow.cursor: Cursor
-app::window: BrowserWindow.damage: Vec<SRect>
-app::window: BrowserWindow.dark: bool
-app::window: BrowserWindow.drag: Option<TabDrag>
-app::window: BrowserWindow.find: FindBar
-app::window: BrowserWindow.focus: Focus
-app::window: BrowserWindow.focused: bool
-app::window: BrowserWindow.frozen_tab_w: Option<f32>
-app::window: BrowserWindow.full_damage: bool
-app::window: BrowserWindow.gpu: Option<crate::host::gpu::GpuWindow>
-app::window: BrowserWindow.gpu_epoch: Option<u32>
-app::window: BrowserWindow.gpu_pending: Option<crate::host::gpu::GpuPending>
-app::window: BrowserWindow.gpu_retry: Option<Instant>
-app::window: BrowserWindow.gpu_video_boxes: Vec<(u64, SRect)>
-app::window: BrowserWindow.gpu_video_dirty: bool
-app::window: BrowserWindow.h: u32
-app::window: BrowserWindow.hits: Vec<(Rect, Hit)>
-app::window: BrowserWindow.hover: Option<Hit>
-app::window: BrowserWindow.incognito: bool
-app::window: BrowserWindow.last_paint: Option<Instant>
-app::window: BrowserWindow.layout: Layout
-app::window: BrowserWindow.lock_memory: crate::page_pointer::LockMemory
-app::window: BrowserWindow.maximized: bool
-app::window: BrowserWindow.minimized: bool
-app::window: BrowserWindow.mouse: (f32, f32)
-app::window: BrowserWindow.omni: Omnibox
-app::window: BrowserWindow.overlay: Option<Overlay>
-app::window: BrowserWindow.overlays: Vec<SRect>
-app::window: BrowserWindow.page_actions: Vec<PageAction>
-app::window: BrowserWindow.page_damage: Vec<SRect>
-app::window: BrowserWindow.page_focus: Option<usize>
-app::window: BrowserWindow.page_fullscreen: Option<PageFullscreen>
-app::window: BrowserWindow.page_lock: Option<PageLock>
-app::window: BrowserWindow.page_ui: PageUi
-app::window: BrowserWindow.pressed: Option<Hit>
-app::window: BrowserWindow.restoring: Option<Instant>
-app::window: BrowserWindow.scale: f32
-app::window: BrowserWindow.settings_notice: bool
-app::window: BrowserWindow.tabs: Vec<Tab>
-app::window: BrowserWindow.third_party: Option<bool>
-app::window: BrowserWindow.w: u32
-app::window: BrowserWindow.win: Window
-app::window: FindBar.edit: TextEdit
-app::window: FindBar.open: bool
-app::window: Focus::Content
-app::window: Focus::Dialog
-app::window: Focus::Find
-app::window: Focus::Omnibox
-app::window: Focus::PageField
-app::window: Focus::Question(u8)
-app::window: Focus::Toolbar(usize)
-app::window: Hit::AppMenu
-app::window: Hit::Autofill(usize)
-app::window: Hit::Back
-app::window: Hit::Bookmark(usize)
-app::window: Hit::BubbleAction(usize)
-app::window: Hit::BubbleClose
-app::window: Hit::Content
-app::window: Hit::DialogCancel
-app::window: Hit::DialogField
-app::window: Hit::DialogMute
-app::window: Hit::DialogOk
-app::window: Hit::Downloads
-app::window: Hit::DownloadsAllow
-app::window: Hit::DownloadsBlock
-app::window: Hit::FindClose
-app::window: Hit::FindField
-app::window: Hit::FindNext
-app::window: Hit::FindPrev
-app::window: Hit::Forward
-app::window: Hit::HangKill
-app::window: Hit::HangWait
-app::window: Hit::Home
-app::window: Hit::MenuItem(usize)
-app::window: Hit::NewTab
-app::window: Hit::Omnibox
-app::window: Hit::Overlay
-app::window: Hit::Page(usize)
-app::window: Hit::PageField
-app::window: Hit::PermAllow
-app::window: Hit::PermBlock
-app::window: Hit::Popup
-app::window: Hit::PwBubble(u8)
-app::window: Hit::Recording
-app::window: Hit::Reload
-app::window: Hit::RetrySettings
-app::window: Hit::SiteField
-app::window: Hit::SiteInfo
-app::window: Hit::Star
-app::window: Hit::Suggestion(usize)
-app::window: Hit::Tab(usize)
-app::window: Hit::TabClose(usize)
-app::window: Hit::TabSound(usize)
-app::window: Hit::ThirdParty
-app::window: Hit::Zoom
-app::window: Hit::ZoomFull
-app::window: Hit::ZoomIn
-app::window: Hit::ZoomOut
-app::window: Layout.back: Rect
-app::window: Layout.bookmarks: Option<Rect>
-app::window: Layout.caption: [Rect; 3]
-app::window: Layout.content: Rect
-app::window: Layout.content_px: (i32, i32, u32, u32)
-app::window: Layout.downloads: Option<Rect>
-app::window: Layout.find: Option<Rect>
-app::window: Layout.forward: Rect
-app::window: Layout.fullscreen: bool
-app::window: Layout.h: f32
-app::window: Layout.home: Option<Rect>
-app::window: Layout.location: Option<Rect>
-app::window: Layout.menu: Rect
-app::window: Layout.new_tab: Rect
-app::window: Layout.notice: Option<Rect>
-app::window: Layout.omnibox: Rect
-app::window: Layout.popup: Option<Rect>
-app::window: Layout.recording: Option<Rect>
-app::window: Layout.reload: Rect
-app::window: Layout.site: Rect
-app::window: Layout.star: Rect
-app::window: Layout.strip: Rect
-app::window: Layout.tabs: Vec<Rect>
-app::window: Layout.third_party: Option<Rect>
-app::window: Layout.toolbar: Rect
-app::window: Layout.w: f32
-app::window: Layout.zoom: Option<Rect>
-app::window: Menu.items: Vec<MenuItem>
-app::window: Menu.kind: MenuKind
-app::window: Menu.selected: Option<usize>
-app::window: Menu.x: f32
-app::window: Menu.y: f32
-app::window: MenuKind::App
-app::window: MenuKind::History
-app::window: MenuKind::Page
-app::window: MenuKind::Recording
-app::window: MenuKind::Tab
-app::window: Overlay::BookmarkAdded(bool)
-app::window: Overlay::Downloads
-app::window: Overlay::Menu(Menu)
-app::window: Overlay::SiteInfo
-app::window: Overlay::ThirdParty
-app::window: Overlay::Zoom
-app::window: PageUi.advanced: bool
-app::window: PageUi.clear_flags: u8
-app::window: PageUi.clear_range: u8
-app::window: PageUi.form: Vec<TextEdit>
-app::window: PageUi.form_field: usize
-app::window: PageUi.on_site: bool
-app::window: PageUi.search: TextEdit
-app::window: PageUi.site: TextEdit
-app::window: TabDrag.grab_dx: f32
-app::window: TabDrag.index: usize
-app::window: TabDrag.moved: bool
-app::window: TabDrag.start_x: f32
-app::window: TabDrag.x: f32
-app::window: const BOOKMARKS_H: f32
-app::window: const BTN: f32
-app::window: const CAPTION_H: f32
-app::window: const CAPTION_W: f32
-app::window: const INCOGNITO_W: f32
-app::window: const NEWTAB_W: f32
-app::window: const PINNED_W: f32
-app::window: const STRIP_H: f32
-app::window: const TAB_MAX_W: f32
-app::window: const TAB_MIN_W: f32
-app::window: const TAB_START: f32
-app::window: const TAB_TOP: f32
-app::window: const TOOLBAR_H: f32
-app::window: const TOOLBAR_ORDER: [Hit; 8]
-app::window: enum Focus
-app::window: enum Hit
-app::window: enum MenuKind
-app::window: enum Overlay
-app::window: fn px_rect(r: Rect, s: f32) -> SRect
-app::window: fn sys_cursor(c: rsm_protocol::Cursor) -> Cursor
-app::window: struct BrowserWindow
-app::window: struct FindBar
-app::window: struct HistoryPress
-app::window: struct Layout
-app::window: struct Menu
-app::window: struct PageUi
-app::window: struct TabDrag
 autofill_ui: AutofillState.addresses: AddressBook
 autofill_ui: AutofillState.bubbles: HashMap<u64, Offer>
 autofill_ui: AutofillState.editing: Option<EditTarget>
@@ -544,6 +377,193 @@ autofill_ui: enum PwAction
 autofill_ui: fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c: Rect)
 autofill_ui: struct AutofillState
 autofill_ui: struct Suggest
+chrome::window: BrowserWindow.active: usize
+chrome::window: BrowserWindow.caption_hover: Option<HitArea>
+chrome::window: BrowserWindow.content_buttons: u8
+chrome::window: BrowserWindow.cursor: Cursor
+chrome::window: BrowserWindow.damage: Vec<SRect>
+chrome::window: BrowserWindow.dark: bool
+chrome::window: BrowserWindow.drag: Option<TabDrag>
+chrome::window: BrowserWindow.find: FindBar
+chrome::window: BrowserWindow.focus: Focus
+chrome::window: BrowserWindow.focused: bool
+chrome::window: BrowserWindow.frozen_tab_w: Option<f32>
+chrome::window: BrowserWindow.full_damage: bool
+chrome::window: BrowserWindow.gpu: Option<crate::host::gpu::GpuWindow>
+chrome::window: BrowserWindow.gpu_epoch: Option<u32>
+chrome::window: BrowserWindow.gpu_pending: Option<crate::host::gpu::GpuPending>
+chrome::window: BrowserWindow.gpu_retry: Option<Instant>
+chrome::window: BrowserWindow.gpu_video_boxes: Vec<(u64, SRect)>
+chrome::window: BrowserWindow.gpu_video_dirty: bool
+chrome::window: BrowserWindow.h: u32
+chrome::window: BrowserWindow.hits: Vec<(Rect, Hit)>
+chrome::window: BrowserWindow.hover: Option<Hit>
+chrome::window: BrowserWindow.incognito: bool
+chrome::window: BrowserWindow.layout: Layout
+chrome::window: BrowserWindow.lock_memory: crate::page_pointer::LockMemory
+chrome::window: BrowserWindow.maximized: bool
+chrome::window: BrowserWindow.minimized: bool
+chrome::window: BrowserWindow.mouse: (f32, f32)
+chrome::window: BrowserWindow.omni: Omnibox
+chrome::window: BrowserWindow.overlay: Option<Overlay>
+chrome::window: BrowserWindow.overlays: Vec<SRect>
+chrome::window: BrowserWindow.page_actions: Vec<PageAction>
+chrome::window: BrowserWindow.page_damage: Vec<SRect>
+chrome::window: BrowserWindow.page_focus: Option<usize>
+chrome::window: BrowserWindow.page_fullscreen: Option<PageFullscreen>
+chrome::window: BrowserWindow.page_lock: Option<PageLock>
+chrome::window: BrowserWindow.page_ui: PageUi
+chrome::window: BrowserWindow.paints: Paints
+chrome::window: BrowserWindow.popup: bool
+chrome::window: BrowserWindow.pressed: Option<Hit>
+chrome::window: BrowserWindow.restoring: Option<Instant>
+chrome::window: BrowserWindow.scale: f32
+chrome::window: BrowserWindow.settings_notice: bool
+chrome::window: BrowserWindow.tabs: Vec<Tab>
+chrome::window: BrowserWindow.third_party: Option<bool>
+chrome::window: BrowserWindow.w: u32
+chrome::window: BrowserWindow.win: Window
+chrome::window: FindBar.edit: TextEdit
+chrome::window: FindBar.open: bool
+chrome::window: Focus::Content
+chrome::window: Focus::Dialog
+chrome::window: Focus::Find
+chrome::window: Focus::Omnibox
+chrome::window: Focus::PageField
+chrome::window: Focus::Question(u8)
+chrome::window: Focus::Toolbar(usize)
+chrome::window: Hit::AppMenu
+chrome::window: Hit::Autofill(usize)
+chrome::window: Hit::Back
+chrome::window: Hit::Bookmark(usize)
+chrome::window: Hit::BubbleAction(usize)
+chrome::window: Hit::BubbleClose
+chrome::window: Hit::Content
+chrome::window: Hit::DialogCancel
+chrome::window: Hit::DialogField
+chrome::window: Hit::DialogMute
+chrome::window: Hit::DialogOk
+chrome::window: Hit::DialogSecret
+chrome::window: Hit::Downloads
+chrome::window: Hit::DownloadsAllow
+chrome::window: Hit::DownloadsBlock
+chrome::window: Hit::FindClose
+chrome::window: Hit::FindField
+chrome::window: Hit::FindNext
+chrome::window: Hit::FindPrev
+chrome::window: Hit::Forward
+chrome::window: Hit::HangKill
+chrome::window: Hit::HangWait
+chrome::window: Hit::Home
+chrome::window: Hit::MenuItem(usize)
+chrome::window: Hit::NewTab
+chrome::window: Hit::Omnibox
+chrome::window: Hit::Overlay
+chrome::window: Hit::Page(usize)
+chrome::window: Hit::PageField
+chrome::window: Hit::PermAllow
+chrome::window: Hit::PermBlock
+chrome::window: Hit::PermOnce
+chrome::window: Hit::Popup
+chrome::window: Hit::PwBubble(u8)
+chrome::window: Hit::Recording
+chrome::window: Hit::Reload
+chrome::window: Hit::RetrySettings
+chrome::window: Hit::SiteField
+chrome::window: Hit::SiteInfo
+chrome::window: Hit::Star
+chrome::window: Hit::Suggestion(usize)
+chrome::window: Hit::Tab(usize)
+chrome::window: Hit::TabClose(usize)
+chrome::window: Hit::TabSound(usize)
+chrome::window: Hit::ThirdParty
+chrome::window: Hit::Zoom
+chrome::window: Hit::ZoomFull
+chrome::window: Hit::ZoomIn
+chrome::window: Hit::ZoomOut
+chrome::window: Layout.back: Rect
+chrome::window: Layout.bookmarks: Option<Rect>
+chrome::window: Layout.caption: [Rect; 3]
+chrome::window: Layout.content: Rect
+chrome::window: Layout.content_px: (i32, i32, u32, u32)
+chrome::window: Layout.downloads: Option<Rect>
+chrome::window: Layout.find: Option<Rect>
+chrome::window: Layout.forward: Rect
+chrome::window: Layout.fullscreen: bool
+chrome::window: Layout.h: f32
+chrome::window: Layout.home: Option<Rect>
+chrome::window: Layout.location: Option<Rect>
+chrome::window: Layout.menu: Rect
+chrome::window: Layout.new_tab: Rect
+chrome::window: Layout.notice: Option<Rect>
+chrome::window: Layout.omnibox: Rect
+chrome::window: Layout.popup: Option<Rect>
+chrome::window: Layout.recording: Option<Rect>
+chrome::window: Layout.reload: Rect
+chrome::window: Layout.site: Rect
+chrome::window: Layout.star: Rect
+chrome::window: Layout.strip: Rect
+chrome::window: Layout.tabs: Vec<Rect>
+chrome::window: Layout.third_party: Option<Rect>
+chrome::window: Layout.toolbar: Rect
+chrome::window: Layout.w: f32
+chrome::window: Layout.zoom: Option<Rect>
+chrome::window: Menu.items: Vec<MenuItem>
+chrome::window: Menu.kind: MenuKind
+chrome::window: Menu.selected: Option<usize>
+chrome::window: Menu.x: f32
+chrome::window: Menu.y: f32
+chrome::window: MenuKind::App
+chrome::window: MenuKind::History
+chrome::window: MenuKind::Page
+chrome::window: MenuKind::Recording
+chrome::window: MenuKind::Tab
+chrome::window: Overlay::BookmarkAdded(bool)
+chrome::window: Overlay::Downloads
+chrome::window: Overlay::Menu(Menu)
+chrome::window: Overlay::SiteInfo
+chrome::window: Overlay::ThirdParty
+chrome::window: Overlay::Zoom
+chrome::window: PageUi.advanced: bool
+chrome::window: PageUi.clear_flags: u8
+chrome::window: PageUi.clear_range: u8
+chrome::window: PageUi.form: Vec<TextEdit>
+chrome::window: PageUi.form_field: usize
+chrome::window: PageUi.on_site: bool
+chrome::window: PageUi.search: TextEdit
+chrome::window: PageUi.site: TextEdit
+chrome::window: TabDrag.grab_dx: f32
+chrome::window: TabDrag.index: usize
+chrome::window: TabDrag.moved: bool
+chrome::window: TabDrag.start_x: f32
+chrome::window: TabDrag.x: f32
+chrome::window: const BOOKMARKS_H: f32
+chrome::window: const BTN: f32
+chrome::window: const CAPTION_H: f32
+chrome::window: const CAPTION_W: f32
+chrome::window: const INCOGNITO_W: f32
+chrome::window: const NEWTAB_W: f32
+chrome::window: const PINNED_W: f32
+chrome::window: const STRIP_H: f32
+chrome::window: const TAB_MAX_W: f32
+chrome::window: const TAB_MIN_W: f32
+chrome::window: const TAB_START: f32
+chrome::window: const TAB_TOP: f32
+chrome::window: const TOOLBAR_H: f32
+chrome::window: const TOOLBAR_ORDER: [Hit; 8]
+chrome::window: enum Focus
+chrome::window: enum Hit
+chrome::window: enum MenuKind
+chrome::window: enum Overlay
+chrome::window: fn px_rect(r: Rect, s: f32) -> SRect
+chrome::window: fn sys_cursor(c: rsm_protocol::Cursor) -> Cursor
+chrome::window: struct BrowserWindow
+chrome::window: struct FindBar
+chrome::window: struct HistoryPress
+chrome::window: struct Layout
+chrome::window: struct Menu
+chrome::window: struct PageUi
+chrome::window: struct TabDrag
 cmdline: ChildLaunch.gpu: Vec<std::ffi::OsString>
 cmdline: ChildLaunch.media: Vec<std::ffi::OsString>
 cmdline: ChildLaunch.renderer: Vec<std::ffi::OsString>
@@ -568,6 +588,7 @@ cmdline: Options.profile_dir: Option<PathBuf>
 cmdline: Options.renderer_env: Vec<(std::ffi::OsString, std::ffi::OsString)>
 cmdline: Options.renderer_launch_failures: u32
 cmdline: Options.scale: Option<f32>
+cmdline: Options.service_workers: bool
 cmdline: Options.test_script: Option<PathBuf>
 cmdline: Options.urls: Vec<String>
 cmdline: Options.user_agent: Option<crate::identity::UaVariant>
@@ -576,6 +597,7 @@ cmdline: Options.window_size: Option<(u32, u32)>
 cmdline: fn parse_args(args: &[String]) -> Options
 cmdline: struct ChildLaunch
 cmdline: struct Options
+commands: Cmd::AskPage(KeyEvent)
 commands: Cmd::Autofill(usize)
 commands: Cmd::Back
 commands: Cmd::BlockCapture
@@ -593,6 +615,7 @@ commands: Cmd::EscapePointer
 commands: Cmd::Exit
 commands: Cmd::ExitPageFullscreen
 commands: Cmd::Find { text: String, forward: bool, next: bool }
+commands: Cmd::ForgetCapture
 commands: Cmd::Forward
 commands: Cmd::Fullscreen
 commands: Cmd::Go(String, bool)
@@ -618,9 +641,11 @@ commands: Cmd::Page(PageAction)
 commands: Cmd::PageInput(InputEvent)
 commands: Cmd::PasswordBubble(u8)
 commands: Cmd::Paste
+commands: Cmd::PermissionOnce
 commands: Cmd::PermissionReply(bool)
 commands: Cmd::PinTab(usize)
 commands: Cmd::PrevTab
+commands: Cmd::Print
 commands: Cmd::QuestionDismiss
 commands: Cmd::ReleasePointer
 commands: Cmd::Reload
@@ -636,6 +661,7 @@ commands: Cmd::SiteCookieRule(rsm_net::cookies::SiteRule)
 commands: Cmd::Stop
 commands: Cmd::StopCapture
 commands: Cmd::StopFind
+commands: Cmd::TabInto(bool)
 commands: Cmd::ToggleBookmark
 commands: Cmd::ToggleBookmarksBar
 commands: Cmd::ToggleSiteScripts
@@ -694,6 +720,7 @@ commands: enum SettingChange
 commands: fn accelerator(k: &KeyEvent, content: bool) -> Option<Cmd>
 commands: fn app_menu(incognito: bool, bookmarks_bar: bool) -> Vec<MenuItem>
 commands: fn page_menu(info: &rsm_protocol::ContextMenuInfo, frame: PageId, can_back: bool, can_fwd: bool, engine: &str, incognito: bool) -> Vec<MenuItem>
+commands: fn reserved(c: &Cmd, fullscreen: bool) -> bool
 commands: fn tab_menu(i: usize, pinned: bool, muted: bool, count: usize, can_reopen: bool) -> Vec<MenuItem>
 commands: struct MenuItem
 dates: fn civil(ts: i64) -> (i64, u32, u32, u32, u32)
@@ -706,12 +733,15 @@ dialogs: PageDialog.origin: String
 dialogs: PageDialog.page: PageId
 dialogs: struct PageDialog
 fn main_entry()
+history: EntryState.asked: Option<Arc<Asked>>
 history: EntryState.declined: bool
 history: EntryState.form: Option<Arc<FormState>>
+history: EntryState.frame_skip: bool
 history: EntryState.frames: Arc<Vec<FrameForm>>
 history: EntryState.group: u64
 history: EntryState.history_state: Vec<u8>
 history: EntryState.id: String
+history: EntryState.inherited: Option<Arc<Inherited>>
 history: EntryState.key: String
 history: EntryState.no_store: bool
 history: EntryState.origin: Option<Origin>
@@ -720,6 +750,7 @@ history: EntryState.scroll: (f32, f32)
 history: EntryState.sent: Option<Arc<crate::repost::Sent>>
 history: EntryState.skip: bool
 history: EntryState.state: Vec<u8>
+history: EntryState.subframes: marcos::Subframes
 history: EntryState.visited: i64
 history: PendingTraversal.cancelable: bool
 history: PendingTraversal.from: usize
@@ -730,6 +761,11 @@ history: const MAX_ENTRIES: usize
 history: struct Entries
 history: struct EntryState
 history: struct PendingTraversal
+history: use marcos::FrameRestore
+history::marcos: FrameRestore.frame: FrameId
+history::marcos: FrameRestore.item: Arc<FrameItem>
+history::marcos: FrameRestore.view: HistoryView
+history::marcos: struct FrameRestore
 identity: UaVariant::Chrome
 identity: UaVariant::Hybrid
 identity: UaVariant::Minimal
@@ -767,7 +803,6 @@ media: use rsm_mediaproc::media::*
 mod app
 mod app::nav
 mod app::tab
-mod app::window
 mod autofill_ui
 mod cmdline
 mod commands
@@ -937,6 +972,7 @@ ui::theme: const INCOGNITO: Theme
 ui::theme: const LIGHT: Theme
 ui::theme: struct Theme
 use rsm_gpuproc::gpu
+use rsm_host::abandon
 use rsm_host::host
 use rsm_host::idb
 use rsm_host::inbox

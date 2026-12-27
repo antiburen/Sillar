@@ -3,9 +3,13 @@ CssRule:: fn child_rules(&self) -> &[CssRule]
 CssRule:: fn child_rules_mut(&mut self) -> Option<&mut Vec<CssRule>>
 CssRule:: fn css_text(&self) -> String
 FontFaceRule:: fn parse_descriptors(text: &str, options: &ParseOptions) -> Self
+FontFaceRule:: fn unicode_range_text(&self) -> String
+FontFaceRule:: fn with_descriptor(&self, name: &str, value: &str, options: &ParseOptions) -> Option<(Self, String)>
 Keyframe:: fn css_text(&self) -> String
 Keyframe:: fn key_text(&self) -> String
 Keyframe:: fn parse(text: &str, options: &ParseOptions) -> Option<Keyframe>
+KeyframeOffset:: fn plain(at: f32) -> Self
+PageBox:: fn content(&self) -> (f32, f32)
 StyleEngine:: fn add_sheet(&mut self, sheet: Rc<StyleSheet>, origin: Origin) -> SheetId
 StyleEngine:: fn admit_style_attr(&mut self, node: NodeId, text: Option<&str>)
 StyleEngine:: fn animates_pseudos(&self) -> bool
@@ -18,16 +22,20 @@ StyleEngine:: fn cue_style(&self, doc: &Document, state: &dyn ElementState, vide
 StyleEngine:: fn depends_on_layout(&self, doc: &Document, node: NodeId) -> bool
 StyleEngine:: fn device(&self) -> &Device
 StyleEngine:: fn font_faces(&self) -> Vec<Rc<FontFaceRule>>
+StyleEngine:: fn fork(&self, device: Device) -> StyleEngine
 StyleEngine:: fn has_starting_styles(&self) -> bool
+StyleEngine:: fn highlight_style(&self, doc: &Document, state: &dyn ElementState, node: NodeId, name: &str) -> Option<HighlightStyle>
 StyleEngine:: fn insert_sheet_before(&mut self, sheet: Rc<StyleSheet>, origin: Origin, before: SheetId) -> SheetId
 StyleEngine:: fn invalidate_all(&mut self)
 StyleEngine:: fn invalidate_subtree(&mut self, node: NodeId)
 StyleEngine:: fn keyframes(&self, name: &str) -> Option<Rc<KeyframesRule>>
+StyleEngine:: fn keyframes_for(&self, doc: &Document, node: NodeId, style: &ComputedStyle, name: &str) -> Option<Rc<KeyframesRule>>
 StyleEngine:: fn matched_pseudo_style(&self, node: NodeId, pseudo: PseudoElement) -> Option<Rc<ComputedStyle>>
 StyleEngine:: fn memory_usage(&self) -> (usize, usize)
 StyleEngine:: fn new(device: Device) -> Self
 StyleEngine:: fn node_inserted(&mut self, doc: &Document, node: NodeId)
 StyleEngine:: fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>)
+StyleEngine:: fn page_box(&mut self, doc: &Document, state: &dyn ElementState, n: usize, default: PageBox) -> PageBox
 StyleEngine:: fn pseudo_style(&self, node: NodeId, pseudo: PseudoElement) -> Option<Rc<ComputedStyle>>
 StyleEngine:: fn pseudos(&self, node: NodeId) -> impl Iterator<Item = PseudoElement> + '_
 StyleEngine:: fn referenced_images(&self) -> Vec<UrlRef>
@@ -38,6 +46,7 @@ StyleEngine:: fn restyle(&mut self, doc: &Document, state: &dyn ElementState) ->
 StyleEngine:: fn restyle_generation(&self) -> u64
 StyleEngine:: fn restyled_after(&self, since: u64) -> Option<Vec<NodeId>>
 StyleEngine:: fn restyled_since(&self, since: u64) -> Option<&[NodeId]>
+StyleEngine:: fn rules_built(&self) -> u64
 StyleEngine:: fn set_adopted_sheets(&mut self, sheets: Vec<Rc<StyleSheet>>)
 StyleEngine:: fn set_animated(&mut self, node: NodeId, values: Option<Rc<[PropertyValue]>>) -> bool
 StyleEngine:: fn set_animated_custom(&mut self, node: NodeId, values: Option<Rc<[AnimatedCustom]>>) -> bool
@@ -49,6 +58,7 @@ StyleEngine:: fn set_shadow_implicit_roots(&mut self, root: NodeId, roots: Vec<O
 StyleEngine:: fn set_shadow_sheets(&mut self, root: NodeId, sheets: Vec<Rc<StyleSheet>>)
 StyleEngine:: fn set_sheet_owner(&mut self, sheet: SheetId, owner: NodeId)
 StyleEngine:: fn set_style_gate<'t>(&mut self, on: bool, admitted: impl IntoIterator<Item = (NodeId, &'t str)>)
+StyleEngine:: fn set_transition(&mut self, doc: &Document, tree: Option<(Vec<TransitionName>, &str)>)
 StyleEngine:: fn set_url_resolver(&mut self, resolver: UrlResolver)
 StyleEngine:: fn sheet(&self, id: SheetId) -> Option<&Rc<StyleSheet>>
 StyleEngine:: fn sheet_mut(&mut self, id: SheetId) -> Option<&mut StyleSheet>
@@ -61,7 +71,11 @@ StyleEngine:: fn style_gate_len(&self) -> Option<usize>
 StyleEngine:: fn stylist_appends(&self) -> u32
 StyleEngine:: fn take_prior_pseudos(&mut self) -> Option<PriorPseudos>
 StyleEngine:: fn text_changed(&mut self, doc: &Document, parent: NodeId)
+StyleEngine:: fn transition_pseudo(&self, text: &str) -> Option<PseudoElement>
+StyleEngine:: fn transition_pseudo_text(&self, pseudo: PseudoElement) -> Option<String>
+StyleEngine:: fn update_rules(&mut self, doc: &Document) -> bool
 StyleEngine:: fn uses_container_queries(&self) -> bool
+StyleEngine:: fn view_transition_rule(&self) -> Option<Rc<ViewTransitionRule>>
 StyleEngine:: fn visited_colors(&self, node: NodeId) -> Option<VisitedColors>
 StyleRule:: fn block_mut(&mut self) -> &mut DeclarationBlock
 StyleRule:: fn set_selector_text(&mut self, text: &str) -> bool
@@ -83,6 +97,10 @@ cue: CueTarget.id: &'a str
 cue: CueTarget.past: bool
 cue: CueTarget.tag: &'a str
 cue: struct CueTarget<'a>
+engine: HighlightStyle.background: bool
+engine: HighlightStyle.color: bool
+engine: HighlightStyle.decoration: bool
+engine: HighlightStyle.style: Rc<ComputedStyle>
 engine: RestyleStats.elements: usize
 engine: RestyleStats.rules_matched: usize
 engine: RestyleStats.selectors_tested: usize
@@ -97,6 +115,7 @@ engine: VisitedColors.text_decoration_color: AbsColor
 engine: fn implicit_scope_root(doc: &Document, owner: NodeId) -> Option<NodeId>
 engine: fn interpolate(from: &PropertyValue, to: &PropertyValue, t: f32) -> PropertyValue
 engine: fn ua_stylesheets() -> (Rc<StyleSheet>, Rc<StyleSheet>)
+engine: struct HighlightStyle
 engine: struct RestyleStats
 engine: struct SheetId(u32)
 engine: struct StyleEngine
@@ -113,9 +132,17 @@ hints: fn source_admitted(source: &Element, device: &Device) -> bool
 impl CssRule
 impl FontFaceRule
 impl Keyframe
+impl KeyframeOffset
+impl PageBox
 impl StyleEngine
 impl StyleRule
 impl StyleSheet
+page: PageBox.height: f32
+page: PageBox.margin: [f32; 4]
+page: PageBox.width: f32
+page: struct PageBox
+shadow: fn name_tree(doc: &Document, node: NodeId, scope: NameScope) -> NodeId
+shadow: fn tree_sees(doc: &Document, from: NodeId, declared: NodeId) -> bool
 stylesheet: CssError::Hierarchy
 stylesheet: CssError::IndexSize
 stylesheet: CssError::State
@@ -129,13 +156,14 @@ stylesheet: CssRule::LayerStatement(Vec<LayerName>)
 stylesheet: CssRule::Media { media: MediaList, rules: Vec<CssRule> }
 stylesheet: CssRule::Namespace { prefix: Box<str>, url: Box<str> }
 stylesheet: CssRule::NestedDeclarations(Rc<DeclarationBlock>)
-stylesheet: CssRule::Page { selector: Box<str>, block: Rc<DeclarationBlock> }
+stylesheet: CssRule::Page { selector: Box<str>, block: Rc<DeclarationBlock>, size: Option<Box<str>> }
 stylesheet: CssRule::Property(Rc<PropertyRule>)
 stylesheet: CssRule::Scope(ScopeRule)
 stylesheet: CssRule::StartingStyle { rules: Vec<CssRule> }
 stylesheet: CssRule::Style(StyleRule)
 stylesheet: CssRule::Supports { condition: Box<str>, enabled: bool, rules: Vec<CssRule> }
 stylesheet: CssRule::Unknown { name: Box<str>, prelude: Box<str>, block: Option<Box<str>> }
+stylesheet: CssRule::ViewTransition(Rc<ViewTransitionRule>)
 stylesheet: FontDisplay::Auto
 stylesheet: FontDisplay::Block
 stylesheet: FontDisplay::Fallback
@@ -158,9 +186,14 @@ stylesheet: ImportRule.supports: Option<bool>
 stylesheet: ImportRule.supports_text: Option<Box<str>>
 stylesheet: ImportRule.url: UrlRef
 stylesheet: Keyframe.block: Rc<DeclarationBlock>
-stylesheet: Keyframe.offsets: Vec<f32>
+stylesheet: Keyframe.offsets: Vec<KeyframeOffset>
+stylesheet: KeyframeOffset.at: f32
+stylesheet: KeyframeOffset.range: Option<TimelineRangeName>
 stylesheet: KeyframesRule.frames: Vec<Keyframe>
 stylesheet: KeyframesRule.name: Rc<str>
+stylesheet: PageRule.block: Rc<DeclarationBlock>
+stylesheet: PageRule.selector: Box<str>
+stylesheet: PageRule.size: Option<Box<str>>
 stylesheet: PropertyRule.registration: Rc<Registration>
 stylesheet: PropertyRule.syntax: Box<str>
 stylesheet: RuleContext::Group
@@ -177,20 +210,27 @@ stylesheet: StyleSheet.disabled: bool
 stylesheet: StyleSheet.media: MediaList
 stylesheet: StyleSheet.options: ParseOptions
 stylesheet: StyleSheet.rules: Vec<CssRule>
+stylesheet: ViewTransitionRule.navigation: Option<bool>
+stylesheet: ViewTransitionRule.types: Option<Vec<Box<str>>>
 stylesheet: enum CssError
 stylesheet: enum CssRule
 stylesheet: enum FontDisplay
 stylesheet: enum FontSource
 stylesheet: enum RuleContext<'a>
-stylesheet: fn parse_keyframe_selector(text: &str) -> Option<Vec<f32>>
+stylesheet: fn has_font_face(rules: &[CssRule], face: &Rc<FontFaceRule>) -> bool
+stylesheet: fn parse_keyframe_selector(text: &str) -> Option<Vec<KeyframeOffset>>
+stylesheet: fn replace_font_face(rules: &mut [CssRule], old: &Rc<FontFaceRule>, new: &Rc<FontFaceRule>)
 stylesheet: struct FontFaceRule
 stylesheet: struct ImportRule
 stylesheet: struct Keyframe
+stylesheet: struct KeyframeOffset
 stylesheet: struct KeyframesRule
+stylesheet: struct PageRule
 stylesheet: struct PropertyRule
 stylesheet: struct ScopeRule
 stylesheet: struct StyleRule
 stylesheet: struct StyleSheet
+stylesheet: struct ViewTransitionRule
 stylesheet: type LayerName = Vec<Box<str>>
 stylist: Origin::Author
 stylist: Origin::User
@@ -207,18 +247,20 @@ use custom::CustomMap
 use declaration::{CssWide, DeclId, Declaration, DeclarationBlock, ParseOptions, PropertyId, RawValue, Value}
 use device::{Contrast, Device, MediaType}
 use engine::implicit_scope_root
-use engine::{PriorPseudos, RestyleStats, SheetId, StyleEngine, VisitedColors, interpolate, ua_stylesheets}
+use engine::{HighlightStyle, PriorPseudos, RestyleStats, SheetId, StyleEngine, TransitionName, VisitedColors, interpolate, ua_stylesheets}
 use hints::{FrameTrack, frameset_template, frameset_tracks}
 use hints::{picks_by_media, source_admitted}
 use matching::{ElementState, MatchContext, NoState, StateFlags, VisitedMode, closest, matches, query_selector, query_selector_all}
 use media::{Cmp, Condition, ContainerCondition, FeatureValue, MediaFeature, MediaList, MediaQuery}
+use page::PageBox
 use properties::*
 use registered::{RegisterError, Registration, Registry, Syntax, UrlResolver}
 use rsm_css_syntax::limits
 use rsm_css_values::motion
 use rsm_css_values::values
 use selector::{ AttrOp, AttrSelector, Combinator, Compound, Nth, NthKind, PseudoClass, PseudoElement, RelativeSelector, Selector, SelectorList, Simple, parse_selector_list }
+use shadow::{name_tree, tree_sees}
 use shorthand::ShorthandId
-use stylesheet::{ CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframesRule, LayerName, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, parse_keyframe_selector }
+use stylesheet::{ CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, replace_font_face }
 use stylist::Origin
 use supports::{supports_condition, supports_declaration}

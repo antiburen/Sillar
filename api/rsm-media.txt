@@ -30,9 +30,12 @@ Container:: fn sniff(head: &[u8]) -> Option<Container>
 Control:: fn add(&self, which: usize, n: u32)
 Control:: fn blocked(&self) -> bool
 Control:: fn bump_frame_seq(&self)
+Control:: fn bytes_decoded(&self, video: bool, n: usize)
 Control:: fn clock(&self) -> i64
+Control:: fn clock_at(&self, now: i64) -> i64
 Control:: fn clock_serial(&self) -> u32
 Control:: fn count(&self, which: usize)
+Control:: fn decoded_bytes(&self) -> (u64, u64)
 Control:: fn frame_decoded(&self)
 Control:: fn frame_seq(&self) -> u32
 Control:: fn frame_size(&self) -> Option<(u32, u32)>
@@ -47,6 +50,7 @@ Control:: fn set_frame_size(&self, w: u32, h: u32)
 Control:: fn set_frame_time(&self, time: i64)
 Control:: fn set_level(&self, v: f32)
 Control:: fn set_media_flags(&self, flags: u32)
+Control:: fn set_moving_clock(&self, ticks: i64, running: bool, now: i64, rate: f64)
 Control:: fn set_video_limit(&self, limit: Option<i64>)
 Control:: fn stats(&self) -> [u32; STATS]
 Control:: fn valid(&self) -> bool
@@ -83,11 +87,13 @@ Element:: fn current_time(&self, clock: Option<i64>) -> f64
 Element:: fn delays_load(&self) -> bool
 Element:: fn has_output(&self) -> bool
 Element:: fn has_pending_activity(&self, mse: bool) -> bool
+Element:: fn held(&self) -> bool
 Element:: fn load(&mut self, clock: Option<i64>)
 Element:: fn new(muted: bool) -> Element
 Element:: fn pause(&mut self, clock: Option<i64>)
 Element:: fn play(&mut self, promise: Option<u32>, activated: bool, clock: Option<i64>)
 Element:: fn played(&self, clock: Option<i64>) -> TimeRanges
+Element:: fn preload_changed(&mut self, m: &Markup)
 Element:: fn seek(&mut self, to: f64, clock: Option<i64>)
 Element:: fn seekable(&self) -> TimeRanges
 Element:: fn set_default_rate(&mut self, rate: f64) -> bool
@@ -100,6 +106,7 @@ Element:: fn source_changed(&mut self, clock: Option<i64>)
 Element:: fn sources_changed(&mut self, m: &Markup)
 Element:: fn stable(&mut self, m: &Markup)
 Element:: fn suspended(&self) -> bool
+Element:: fn sync_preload(&mut self, m: &Markup)
 Element:: fn take(&mut self) -> Vec<Out>
 Element:: fn tick(&mut self, now: Instant) -> Option<Instant>
 Element:: fn update(&mut self, u: Update, m: &Markup, activated: bool, clock: Option<i64>)
@@ -221,9 +228,12 @@ audio::stretch: struct Stretcher
 const MAX_VIDEO_PIXELS: u64
 const MAX_VIDEO_SIDE: u32
 const TICKS: i64
+element: Command::Ambient(bool)
+element: Command::Capture
 element: Command::Loop(bool)
 element: Command::Pause { at: Option<i64> }
 element: Command::Play
+element: Command::Preload(bool)
 element: Command::PreservesPitch(bool)
 element: Command::Rate(f64)
 element: Command::Seek { ticks: i64, seq: u32 }
@@ -249,7 +259,9 @@ element: Element.varies_pitch: bool
 element: Element.volume: f64
 element: Element.width: u32
 element: Markup.autoplay: bool
+element: Markup.lazy: bool
 element: Markup.looping: bool
+element: Markup.preload_auto: bool
 element: Markup.preload_none: bool
 element: Markup.sources: Vec<Source>
 element: Markup.src: Option<Source>
@@ -269,7 +281,7 @@ element: Refusal::NotAllowed
 element: Refusal::NotSupported
 element: Source.mime: String
 element: Source.url: Option<String>
-element: Update::Buffered { ranges: Vec<(i64, i64)>, done: bool }
+element: Update::Buffered { ranges: Vec<(i64, i64)>, done: bool, suspended: bool }
 element: Update::Duration(f64)
 element: Update::Ended
 element: Update::Error { code: u8, message: String }
@@ -321,7 +333,7 @@ fmp4: enum Codec
 fmp4: enum Error
 fmp4: enum Item
 fmp4: fn avc_parameter_sets(avcc: &[u8]) -> Option<(usize, Vec<Vec<u8>>)>
-fmp4: fn avc_to_annexb(sample: &[u8], length: usize, prefix: &[Vec<u8>], out: &mut Vec<u8>) -> Option<()>
+fmp4: fn avc_to_annexb(sample: &[u8], length: usize, hevc: bool, prefix: &[Vec<u8>], out: &mut Vec<u8>) -> Option<()>
 fmp4: fn hevc_parameter_sets(hvcc: &[u8]) -> Option<(usize, Vec<Vec<u8>>)>
 fmp4: struct Frame
 fmp4: struct Init
@@ -543,8 +555,11 @@ mime: Container::WebM = 5
 mime: const GPU_DECIDED: &str
 mime: const GPU_READY: &str
 mime: enum Container
+mime: fn ambiguous(codec: &str) -> bool
+mime: fn codecs_param(mime: &str) -> Option<Vec<String>>
 mime: fn depends_on_gpu(mime: &str) -> bool
 mime: fn essence(mime: &str) -> String
+mime: fn mp4a_codec(c: &str) -> Option<&'static str>
 mime: fn mse_vp9_name(ten_bit: bool, width: u32, height: u32) -> String
 mime: fn webm_depends_on_gpu(mime: &str) -> bool
 mime: struct Formats(Vec<String>)

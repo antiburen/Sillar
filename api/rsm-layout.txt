@@ -22,35 +22,60 @@ Layout:: fn clip_to_root(&self, node: NodeId, inside: bool, root: Option<NodeId>
 Layout:: fn collapsed_borders(&self, i: &PaintItem) -> Vec<(Rect, &ComputedStyle, u8)>
 Layout:: fn column_rules(&self, i: &PaintItem) -> Vec<Rect>
 Layout:: fn elements_at(&self, x: f32, y: f32) -> Vec<NodeId>
+Layout:: fn elements_at_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Vec<NodeId>
 Layout:: fn emphasis_centers(&self, i: &PaintItem) -> Vec<f32>
 Layout:: fn glyph_run(&self, i: &PaintItem) -> Option<GlyphRun<'_>>
 Layout:: fn grid_tracks(&self, node: NodeId) -> Option<(&[f32], &[f32])>
 Layout:: fn has_box(&self, node: NodeId) -> bool
+Layout:: fn has_islands(&self) -> bool
+Layout:: fn hint_snap(&mut self, node: NodeId, direct: bool)
+Layout:: fn hit_island(&self, node: NodeId, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit>
 Layout:: fn hit_test(&self, x: f32, y: f32) -> Option<Hit>
+Layout:: fn hit_test_where(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool, accept: &dyn Fn(NodeId) -> bool) -> Option<Hit>
+Layout:: fn hit_test_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Option<Hit>
+Layout:: fn in_island_space(&self, node: NodeId, r: Rect) -> Option<Rect>
+Layout:: fn in_item_space(&self, i: &PaintItem, r: Rect) -> Option<Rect>
 Layout:: fn intersection_root_rect(&self, node: NodeId) -> Option<Rect>
 Layout:: fn invalidate_all(&mut self)
+Layout:: fn is_replaced(&self, node: NodeId) -> bool
+Layout:: fn is_scroll_container(&self, node: NodeId) -> bool
+Layout:: fn islands(&self) -> Vec<(NodeId, NodeId, (f32, f32))>
 Layout:: fn memory_usage(&self) -> MemoryUsage
 Layout:: fn new(shaper: Rc<TextShaper>, replaced: Rc<dyn ReplacedContent>) -> Self
 Layout:: fn node_changed(&mut self, doc: &Document, node: NodeId)
 Layout:: fn offset_parent(&self, doc: &Document, node: NodeId) -> Option<NodeId>
 Layout:: fn offset_rect(&self, doc: &Document, node: NodeId) -> Option<Rect>
+Layout:: fn paginate(&self, max: usize, height: impl Fn(usize) -> f32) -> Option<Vec<PageSlice>>
 Layout:: fn paint(&self) -> &[PaintItem]
+Layout:: fn paint_island(&self, node: NodeId) -> Vec<PaintItem>
 Layout:: fn paint_source(&self, i: &PaintItem) -> Option<(NodeId, Part)>
 Layout:: fn paint_style(&self, i: &PaintItem) -> Option<&ComputedStyle>
+Layout:: fn paint_visits(&self) -> u64
 Layout:: fn position_at(&self, doc: &Document, x: f32, y: f32) -> Option<TextPosition>
 Layout:: fn range_rects(&self, node: NodeId, range: Range<usize>) -> Vec<Rect>
 Layout:: fn root_snaps(&self) -> bool
 Layout:: fn scroll_boxes(&self) -> Vec<NodeId>
+Layout:: fn scroll_container_of(&self, node: NodeId, root: NodeId) -> Option<NodeId>
 Layout:: fn scroll_metrics(&self, node: NodeId) -> ScrollMetrics
+Layout:: fn set_island(&mut self, node: NodeId, island: Island) -> bool
 Layout:: fn set_scroll(&mut self, node: NodeId, left: f32, top: f32) -> (f32, f32)
 Layout:: fn set_scrollbar_width(&mut self, width: f32)
 Layout:: fn set_viewport(&mut self, width: f32, height: f32)
 Layout:: fn set_viewport_scrollable(&mut self, scrollable: bool)
+Layout:: fn snap_aimed(&self) -> Vec<NodeId>
+Layout:: fn snap_events_pending(&self) -> bool
 Layout:: fn snap_scroll(&mut self, node: NodeId, from: Option<(f32, f32)>, to: (f32, f32)) -> (f32, f32)
 Layout:: fn snaps(&self, node: NodeId) -> bool
 Layout:: fn take_container_changes(&mut self) -> Vec<(NodeId, (f32, f32))>
+Layout:: fn take_snap_change(&mut self, node: NodeId) -> Option<SnapTargets>
+Layout:: fn take_snap_changing(&mut self) -> Vec<(NodeId, SnapTargets)>
+Layout:: fn take_snap_scrolled(&mut self) -> Vec<NodeId>
+Layout:: fn turned(&self, i: &PaintItem) -> bool
+Layout:: fn unoccluded(&self, targets: &[(NodeId, Rect)], svg: &dyn Fn(NodeId) -> Option<Option<Rect>>) -> Vec<bool>
 Layout:: fn update(&mut self, doc: &Document, styles: &StyleEngine, change: StyleChange) -> LayoutStats
+Layout:: fn used_inset(&self, node: NodeId, style: &ComputedStyle, side: usize) -> Option<f32>
 Layout:: fn used_margin(&self, node: NodeId, side: usize) -> Option<f32>
+Layout:: fn view_subject(&self, node: NodeId, root: NodeId) -> Option<ViewSubject>
 Layout:: fn viewport_overflow(&self) -> (rsm_css::values::Overflow, rsm_css::values::Overflow)
 Lines:: fn items_of(&self, l: &Line) -> &[LineItem]
 MemoryUsage.box_bytes: usize
@@ -76,10 +101,12 @@ Rect:: fn union(self, o: Self) -> Self
 ReplacedContent: fn content_size(&self, _doc: &Document, _node: NodeId, _style: &ComputedStyle, _hint: Option<&ComputedStyle>) -> Option<(NaturalSize, Option<WrappedHeight>)>
 ReplacedContent: fn default_text(&self, what: DefaultText) -> &'static str
 ReplacedContent: fn image_size(&self, _url: &UrlRef) -> Option<NaturalSize>
+ReplacedContent: fn islands(&self, _doc: &Document, _node: NodeId) -> Vec<NodeId>
 ReplacedContent: fn natural_size(&self, doc: &Document, node: NodeId, style: &ComputedStyle) -> Option<NaturalSize>
 Sides:: fn hor(&self) -> f32
 Sides:: fn ver(&self) -> f32
 StickyAxis:: fn at(&self, scroll: f32) -> f32
+StickyAxis:: fn turns(&self, out: &mut Vec<f32>)
 StyleChange::None
 StyleChange::Unknown
 caret: TextPosition.node: NodeId
@@ -162,15 +189,25 @@ impl Rect
 impl Sides
 impl StickyAxis
 impl std::ops::Add for Sides
+islands: Island.height: f32
+islands: Island.matrix: Affine
+islands: Island.width: f32
+islands: struct Island
 limits: const LAYOUT_BUDGET: usize
+limits: const MAX_AXIS_CHANGES: u8
 limits: const MAX_BOX_DEPTH: u32
 limits: const MAX_COLSPAN: usize
 limits: const MAX_COLUMNS: usize
 limits: const MAX_GENERATED: usize
 limits: const MAX_GRID_TRACKS: usize
+limits: const MAX_ISLANDS: usize
+limits: const MAX_ISLAND_DEPTH: usize
 limits: const MAX_ROWSPAN: usize
 limits: const MAX_TABLE_COLUMNS: usize
 mod limits
+paginate: PageSlice.bottom: f32
+paginate: PageSlice.top: f32
+paginate: struct PageSlice
 paint: Anchor::Complex
 paint: Anchor::Fixed
 paint: Anchor::Sticky(crate::query::Sticky)
@@ -203,6 +240,7 @@ paint: PaintKind::Symbol
 paint: PaintKind::Text
 paint: enum Anchor
 paint: enum PaintKind
+paint: fn box_transform(st: &ComputedStyle, r: Rect) -> Affine
 paint: fn clip_rect(st: &ComputedStyle, r: Rect) -> Option<Rect>
 paint: fn masked(st: &ComputedStyle) -> bool
 paint: struct GlyphPos
@@ -237,6 +275,7 @@ text: FontRef.font: Font
 text: FontRef.line_gap: f32
 text: FontRef.size: f32
 text: FontRef.synthesis: Synthesis
+text: fn font_query(f: &CssFont) -> FontQuery
 text: fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle
 text: struct FontRef
 text: struct ShaperMetrics(pub Rc<TextShaper>)
@@ -256,7 +295,15 @@ use caret::TextPosition
 use engine::LayoutStats
 use fragment::{CollapsedEdge, Frag, ItemKind, Line, LineItem, Lines, Link}
 use geom::{Affine, MAX_LEN, Rect, Sides}
-use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, clip_rect, masked}
+use islands::Island
+use paginate::PageSlice
+use paint::{Anchor, GlyphPos, GlyphRun, PaintItem, PaintKind, box_transform, clip_rect, masked}
 use query::{Hit, ScrollMetrics, Sticky, StickyAxis}
-use text::{FontRef, ShaperMetrics, text_style}
+use text::{FontRef, ShaperMetrics, font_query, text_style}
 use tree::Part
+use view_subject::ViewSubject
+view_subject: ViewSubject.area: Rect
+view_subject: ViewSubject.port: Rect
+view_subject: ViewSubject.scroller: NodeId
+view_subject: ViewSubject.sticky: Vec<Sticky>
+view_subject: struct ViewSubject

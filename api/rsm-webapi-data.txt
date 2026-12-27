@@ -1,0 +1,2 @@
+# Interfaz publica de rsm-webapi-data (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>

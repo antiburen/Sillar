@@ -1,4 +1,5 @@
 # Interfaz publica de rsm-html (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Link:: fn param(&self, name: &str) -> Option<&'a str>
 Parser:: fn close_written(&mut self)
 Parser:: fn document(&self) -> &Document
 Parser:: fn document_mut(&mut self) -> &mut Document
@@ -10,6 +11,7 @@ Parser:: fn for_bytes(transport_charset: Option<&str>, opts: ParserOptions) -> S
 Parser:: fn insertion_depth(&self) -> usize
 Parser:: fn into_document(self) -> Document
 Parser:: fn is_done(&self) -> bool
+Parser:: fn is_open(&self, n: NodeId) -> bool
 Parser:: fn new(opts: ParserOptions) -> Self
 Parser:: fn run(&mut self) -> ParseEvent
 Parser:: fn script_created(doc: Document, opts: ParserOptions) -> Self
@@ -22,6 +24,7 @@ Parser:: fn take_xml_extras(&mut self) -> Vec<XmlExtra>
 Parser:: fn with_encoding(encoding: Encoding, opts: ParserOptions) -> Self
 Parser:: fn write(&mut self, text: &str) -> bool
 Parser:: fn xml(transport_charset: Option<&str>, opts: ParserOptions) -> Self
+Scanner:: fn feed(&mut self, data: &[u8], out: &mut Vec<Found>)
 Tag:: fn attr(&self, name: &str) -> Option<&str>
 Tokenizer:: fn new() -> Self
 Tokenizer:: fn set_last_start_tag(&mut self, name: Option<&str>)
@@ -38,9 +41,16 @@ fn parse_fragment_with_shadows(doc: &mut Document, context: NodeId, html: &str, 
 impl Default for ParserOptions
 impl Default for Tokenizer
 impl Parser
+impl Scanner
 impl Tag
 impl Tokenizer
 impl XmlParser
+impl<'a> Link<'a>
+link_header: Link.target: &'a str
+link_header: fn links(mut value: &str) -> impl Iterator<Item = Link<'_>>
+link_header: struct Link<'a>
+mod link_header
+mod preload
 mod tokenizer
 parser: ParseEvent::Done
 parser: ParseEvent::EncodingChange(Encoding)
@@ -58,6 +68,15 @@ parser: const INSERTION_BATCH: usize
 parser: enum ParseEvent
 parser: struct Parser
 parser: struct ParserOptions
+preload: Found::Base(String)
+preload: Found::Csp(String)
+preload: Found::Image { src: String, cors: Option<String>, priority: Priority }
+preload: Found::Referrer(String)
+preload: Found::Script { src: String, cors: Option<String>, nonce: String, priority: Priority }
+preload: Found::Sheet { href: String, media: Option<String>, cors: Option<String>, nonce: String }
+preload: Scanner.encoding: Option<crate::Encoding>
+preload: enum Found
+preload: struct Scanner
 serialize: fn serialize(doc: &Document, node: NodeId) -> String
 serialize: fn serialize_outer(doc: &Document, node: NodeId) -> String
 serialize: fn serialize_shadows(doc: &Document, node: NodeId, include: &dyn Fn(NodeId) -> bool) -> String

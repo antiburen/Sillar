@@ -1,11 +1,18 @@
 # Interfaz publica de rsm-mediahost (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Blob:: fn new(ty: String, sent: Body, files: Vec<(u64, u64, OpenAt)>) -> Option<Blob>
 MediaHub:: fn audio_outputs(&self, page: PageId) -> usize
+MediaHub:: fn blob(&self, page: PageId, id: PlayerId, blob: Option<crate::Blob>)
+MediaHub:: fn capture_rings(&self) -> usize
 MediaHub:: fn check_host_start(&self, host: u32) -> Result<(), String>
 MediaHub:: fn check_start(&self) -> Result<(), String>
 MediaHub:: fn clock_threads(&self) -> usize
 MediaHub:: fn close(&self, page: PageId, id: PlayerId)
 MediaHub:: fn close_host(&self, host: u32)
 MediaHub:: fn close_page(&self, page: PageId)
+MediaHub:: fn codec(&self, who: Caller, decoder: u32, op: CodecOp) -> Result<(), &'static str>
+MediaHub:: fn codec_pool(&self) -> Usage
+MediaHub:: fn codec_release(&self, host: u32, page: PageId, doc: DocumentId, decoder: u32, section: u32)
+MediaHub:: fn codec_use(&self) -> (usize, u64)
 MediaHub:: fn command(&self, page: PageId, id: PlayerId, c: MediaCommand)
 MediaHub:: fn composite(&self, page: PageId, layers: &[VideoRect], over: &[u8], width: usize, cover: &mut Cover, zone: (i32, i32, i32, i32), out: &mut [u8], stride: usize, origin: (i32, i32))
 MediaHub:: fn extension_processes(&self) -> usize
@@ -17,6 +24,7 @@ MediaHub:: fn gpu_frames_by_pid(&self) -> Vec<(u32, u32)>
 MediaHub:: fn gpu_last_error(&self) -> String
 MediaHub:: fn gpu_layer(&self, page: PageId, id: PlayerId) -> Option<(u32, u32)>
 MediaHub:: fn gpu_players(&self) -> usize
+MediaHub:: fn gpu_state(&self) -> String
 MediaHub:: fn gpu_stats(&self) -> [u32; 4]
 MediaHub:: fn gpu_texture_frame(&self, page: PageId, id: PlayerId) -> Option<(u32, u32)>
 MediaHub:: fn housekeeping(&self, now: Instant)
@@ -30,6 +38,7 @@ MediaHub:: fn open(&self, host: u32, (page, doc): (PageId, DocumentId), id: Play
 MediaHub:: fn open_audio(&self, host: u32, (page, doc): (PageId, DocumentId), id: PlayerId, renderer: &SandboxedProcess, chan: &AsyncChannel, sample_rate: u32)
 MediaHub:: fn open_mse(&self, host: u32, (page, doc): (PageId, DocumentId), id: PlayerId, renderer: Arc<SandboxedProcess>, chan: Arc<AsyncChannel>, incognito: bool)
 MediaHub:: fn playing(&self, page: PageId, id: PlayerId) -> bool
+MediaHub:: fn playing_videos(&self) -> Vec<(PageId, bool)>
 MediaHub:: fn poll_gpu(&self)
 MediaHub:: fn probe(&self)
 MediaHub:: fn processes(&self) -> Vec<(u32, u64, u64)>
@@ -61,8 +70,11 @@ Mixer:: fn set_stream(&self, player: u32, rate: u32)
 Mixer:: fn set_tab_muted(&self, player: u32, muted: bool)
 Mixer:: fn set_tracks(&self, player: u32, audio: bool, video: bool)
 Mixer:: fn set_volume(&self, player: u32, volume: f32, muted: bool)
+blob: struct Blob
+blob: type OpenAt = Box<dyn Fn(u64) -> io::Result<Box<dyn Read + Send>> + Send + Sync>
 gpu_memory: fn load(dir: &Path) -> Option<GpuCaps>
 gpu_memory: fn note(media: &MediaHub, gpu: &GpuHost, dir: Option<&Path>)
+impl Blob
 impl Drop for MediaHub
 impl Drop for Mixer
 impl MediaHub
@@ -89,7 +101,16 @@ media: struct GpuCaps
 media: struct MediaConfig
 media: struct MediaHub
 media: type HubListener = Arc<dyn Fn(HubEvent) + Send + Sync>
+media: use codec::{Caller, Usage as PoolUsage}
+media::codec: Caller.chan: Arc<AsyncChannel>
+media::codec: Caller.doc: DocumentId
+media::codec: Caller.host: u32
+media::codec: Caller.page: PageId
+media::codec: Caller.renderer: Arc<SandboxedProcess>
+media::codec: Caller.tab: PageId
+media::codec: struct Caller
 mediastream: Source::Asked(Box<dyn Fn(Request) -> Receiver<Fetch> + Send>)
+mediastream: Source::Blob
 mediastream: Source::Net(Client)
 mediastream: enum Source
 mixer: Meter.clock: f64
@@ -108,3 +129,4 @@ mod gpu_memory
 mod media
 mod mediastream
 mod mixer
+use blob::{Blob, OpenAt}

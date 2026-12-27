@@ -16,6 +16,7 @@ Builder:: fn len(&self) -> usize
 Builder:: fn line(&mut self, a: Point, b: Point, width: f32, color: Color) -> &mut Self
 Builder:: fn mark(&self) -> usize
 Builder:: fn new() -> Builder
+Builder:: fn pattern(&mut self, img: &Arc<Image>, area: Rect, repeat: (bool, bool), quality: ImageQuality) -> &mut Self
 Builder:: fn pop_clip(&mut self) -> &mut Self
 Builder:: fn pop_layer(&mut self) -> &mut Self
 Builder:: fn pop_transform(&mut self) -> &mut Self
@@ -43,13 +44,16 @@ Color:: fn with_alpha_f(&self, f: f32) -> Color
 ColorGlyphCache:: fn bytes(&self) -> usize
 ColorGlyphCache:: fn get(&self, font: &Font, gid: u16, size: f32, fg: Color) -> Option<Arc<ColorBitmap>>
 ColorGlyphCache:: fn new(budget: usize) -> ColorGlyphCache
+Convolution:: fn valid(&self) -> bool
 DisplayList:: fn bytes(&self) -> usize
 DisplayList:: fn new() -> DisplayList
+Edge:: const ALL: [Edge; 3] = [Edge::Duplicate, Edge::Wrap, Edge::None]
 Gradient:: fn conic(center: Point, start_angle: f32, stops: Vec<(f32, Color)>) -> Gradient
 Gradient:: fn linear(start: Point, end: Point, stops: Vec<(f32, Color)>) -> Gradient
 Gradient:: fn radial(c: Point, rx: f32, ry: f32, stops: Vec<(f32, Color)>) -> Gradient
 Gradient:: fn repeating(mut self) -> Gradient
 Graph:: fn mapped(&self, t: &Transform) -> Graph
+Graph:: fn private(&self) -> bool
 Graph:: fn reach(&self) -> i32
 IRect:: const fn new(x: i32, y: i32, w: i32, h: i32) -> IRect
 IRect:: fn bottom(&self) -> i32
@@ -74,6 +78,9 @@ PGradient:: fn shade(&self, x: i32, y: i32, out: &mut [u32])
 PImage:: fn shade(&self, x: i32, y: i32, out: &mut [u32])
 PPaint:: fn is_opaque_solid(&self) -> bool
 PPaint:: fn shade(&self, x: i32, y: i32, out: &mut [u32])
+Paints:: fn new(now: Instant) -> Self
+Paints:: fn painted(&mut self, area: u64, width: u32, height: u32, now: Instant)
+Paints:: fn release_at(&self, idle: Duration) -> Instant
 Path:: fn add_rounded_rect(&mut self, r: Rect, radii: Radii, reverse: bool)
 Path:: fn arc(&mut self, c: Point, rx: f32, ry: f32, start: f32, sweep: f32, connect: bool)
 Path:: fn bounds(&self) -> Rect
@@ -110,6 +117,8 @@ Rect:: fn union(&self, o: &Rect) -> Rect
 Renderer:: fn new(options: RenderOptions, glyph_budget: usize, color_glyph_budget: usize) -> Renderer
 Renderer:: fn render(&self, list: &DisplayList, target: &mut [u8], width: u32, height: u32, stride: usize, damage: &[IRect]) -> RenderStats
 Renderer:: fn render_part(&self, list: &DisplayList, part: Part<'_>, target: &mut [u8], width: u32, height: u32, stride: usize, damage: &[IRect]) -> RenderStats
+Renderer:: fn render_tiles(&self, list: &DisplayList, width: u32, height: u32, emit: &mut dyn FnMut(Piece<'_>))
+Renderer:: fn set_pixels_per_thread(&mut self, pixels: i64)
 Transform:: const IDENTITY: Transform = Transform
 Transform:: const fn new(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> Transform
 Transform:: fn apply(&self, p: Point) -> Point
@@ -164,6 +173,23 @@ colrpaint: fn render_color_glyph(font: &Font, gid: u16, size: f32, fg: Color) ->
 colrpaint: struct ColorBitmap
 colrpaint: struct ColorGlyphCache
 const MAX_IMAGE_DIM: u32
+convolve: Convolution.bias: f32
+convolve: Convolution.divisor: f32
+convolve: Convolution.edge: Edge
+convolve: Convolution.kernel: Vec<f32>
+convolve: Convolution.order: (u16, u16)
+convolve: Convolution.preserve_alpha: bool
+convolve: Convolution.target: (u16, u16)
+convolve: Edge::Duplicate
+convolve: Edge::None
+convolve: Edge::Wrap
+convolve: const MAX_KERNEL: usize
+convolve: enum Edge
+convolve: struct Convolution
+filter: Drawing.list: Arc<DisplayList>
+filter: Drawing.private: bool
+filter: Drawing.transform: Transform
+filter: Graph.private_source: bool
 filter: Graph.region: Rect
 filter: Graph.steps: Vec<Step>
 filter: Input::Source
@@ -179,13 +205,19 @@ filter: Primitive::Arithmetic { top: Input, bottom: Input, k: [f32; 4] }
 filter: Primitive::Blend { top: Input, bottom: Input, mode: BlendMode }
 filter: Primitive::Blur { input: Input, x: f32, y: f32 }
 filter: Primitive::Composite { top: Input, bottom: Input, operator: Porter }
+filter: Primitive::Convolve { input: Input, convolution: Box<Convolution> }
+filter: Primitive::Displace { input: Input, map: Input, by: [f32; 4], channels: (u8, u8) }
+filter: Primitive::Drawing(Drawing)
 filter: Primitive::DropShadow { input: Input, offset: Point, x: f32, y: f32, color: Color }
 filter: Primitive::Flood(Color)
+filter: Primitive::Lighting { input: Input, lighting: Box<Lighting> }
 filter: Primitive::Matrix { input: Input, m: Box<[f32; 20]> }
 filter: Primitive::Merge(Vec<Input>)
 filter: Primitive::Morphology { input: Input, dilate: bool, x: f32, y: f32 }
 filter: Primitive::Offset { input: Input, dx: f32, dy: f32 }
+filter: Primitive::Tile { input: Input, from: Rect }
 filter: Primitive::Transfer { input: Input, tables: Box<[[u8; 256]; 4]> }
+filter: Primitive::Turbulence(Turbulence)
 filter: Step.area: Rect
 filter: Step.linear: bool
 filter: Step.primitive: Primitive
@@ -193,9 +225,11 @@ filter: const MAX_LIVE: usize
 filter: const MAX_REACH: i32
 filter: const MAX_STEPS: usize
 filter: const MAX_SURFACE: usize
+filter: const MAX_WORK: usize
 filter: enum Input
 filter: enum Porter
 filter: enum Primitive
+filter: struct Drawing
 filter: struct Graph
 filter: struct Step
 geom: Color.a: u8
@@ -223,23 +257,30 @@ geom: struct IRect
 geom: struct Point
 geom: struct Rect
 geom: struct Transform
+idle: struct Paints
 impl BlendMode
 impl Builder
 impl Color
 impl ColorGlyphCache
+impl Convolution
 impl Default for RenderOptions
 impl Default for Stroke
 impl Default for Transform
 impl DisplayList
+impl Drawing
+impl Edge
 impl From<Color> for Paint
 impl Gradient
 impl Graph
 impl IRect
 impl Image
 impl Item
+impl Lighting
 impl PGradient
 impl PImage
 impl PPaint
+impl Paints
+impl PartialEq for Drawing
 impl Path
 impl Point
 impl Porter
@@ -248,7 +289,18 @@ impl Radii
 impl Rect
 impl Renderer
 impl Transform
+impl Turbulence
 impl Verb
+lighting: Light::Distant([f32; 3])
+lighting: Light::Point([f32; 3])
+lighting: Light::Spot { from: [f32; 3], to: [f32; 3], exponent: f32, cone: f32 }
+lighting: Lighting.color: Color
+lighting: Lighting.constant: f32
+lighting: Lighting.light: Light
+lighting: Lighting.specular: Option<f32>
+lighting: Lighting.surface_scale: f32
+lighting: enum Light
+lighting: struct Lighting
 list: BlendMode::Color
 list: BlendMode::ColorBurn
 list: BlendMode::ColorDodge
@@ -301,6 +353,7 @@ list: GlyphInstance.id: u16
 list: GlyphInstance.x: f32
 list: GlyphInstance.y: f32
 list: Gradient.kind: GradientKind
+list: Gradient.premultiplied: bool
 list: Gradient.spread: Spread
 list: Gradient.stops: Vec<(f32, Color)>
 list: Gradient.transform: Transform
@@ -319,6 +372,7 @@ list: Item::BoxShadow { rect: Rect, radii: Radii, offset: Point, blur: f32, spre
 list: Item::FillPath { path: Arc<Path>, rule: FillRule, paint: Paint }
 list: Item::Glyphs { font: FontId, size: f32, color: Color, bold: bool, italic: bool, glyphs: Arc<[GlyphInstance]> }
 list: Item::Image { image: ImageId, dest: Rect, src: Rect, quality: ImageQuality }
+list: Item::Pattern { image: ImageId, area: Rect, repeat_x: bool, repeat_y: bool, quality: ImageQuality }
 list: Item::PopClip
 list: Item::PopLayer
 list: Item::PopTransform
@@ -355,12 +409,24 @@ list: struct ImageId(pub u32)
 mod blend
 mod codec
 mod colrpaint
+mod convolve
 mod filter
 mod geom
+mod idle
+mod lighting
 mod list
+mod noise
 mod paint
 mod path
 mod render
+noise: Turbulence.fractal: bool
+noise: Turbulence.frequency: (f32, f32)
+noise: Turbulence.octaves: u32
+noise: Turbulence.seed: i32
+noise: Turbulence.stitch: Option<Rect>
+noise: Turbulence.to_user: Transform
+noise: const MAX_OCTAVES: u32
+noise: struct Turbulence
 paint: PGradient.inv: Transform
 paint: PGradient.kind: GradientKind
 paint: PGradient.lut: [u32; 256]
@@ -371,11 +437,12 @@ paint: PImage.inv: Transform
 paint: PImage.opacity: u32
 paint: PImage.quality: ImageQuality
 paint: PImage.src: (f32, f32, f32, f32)
+paint: PImage.wrap: Option<(bool, bool)>
 paint: PPaint::Gradient(Arc<PGradient>)
 paint: PPaint::Image(Arc<PImage>)
 paint: PPaint::Solid(u32)
 paint: enum PPaint
-paint: fn gradient_lut(stops: &[(f32, Color)]) -> ([u32; 256], bool)
+paint: fn gradient_lut(stops: &[(f32, Color)], premultiplied: bool) -> ([u32; 256], bool)
 paint: fn pack(c: [f32; 4]) -> u32
 paint: fn premul_f(c: Color) -> [f32; 4]
 paint: fn scale_px(p: u32, s: u32) -> u32
@@ -413,6 +480,8 @@ path: struct Stroke
 render: Part.moves: &'a [(u32, Point)]
 render: Part.origin: Point
 render: Part.skip: &'a [(u32, u32)]
+render: Piece::Solid { x: i32, y: i32, color: u32, cover: &'a [u8] }
+render: Piece::Tile(IRect, &'a [u8])
 render: RenderOptions.threads: usize
 render: RenderOptions.tile_height: u32
 render: RenderOptions.tile_width: u32
@@ -427,6 +496,7 @@ render: Renderer.options: RenderOptions
 render: const MAX_LINES: usize
 render: const MAX_SIGMA: f32
 render: const MAX_STACK: usize
+render: enum Piece<'a>
 render: fn scroll(target: &mut [u8], width: u32, height: u32, stride: usize, area: IRect, dx: i32, dy: i32) -> Vec<IRect>
 render: struct Part<'a>
 render: struct RenderOptions
@@ -435,5 +505,5 @@ render: struct Renderer
 use geom::{Color, IRect, Point, Rect, Transform}
 use list::{BlendMode, BorderSide, BorderStyle, Builder, DisplayList, Filter, GlyphInstance, Gradient, Image, ImageQuality, Item, Paint}
 use path::{LineCap, LineJoin, Path, Radii, Stroke}
-use render::{Part, RenderOptions, RenderStats, Renderer, scroll}
+use render::{Part, Piece, RenderOptions, RenderStats, Renderer, scroll}
 use rsm_text::raster::FillRule

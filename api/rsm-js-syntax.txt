@@ -14,7 +14,7 @@ Names:: fn intern_str(&mut self, s: &str) -> Name
 Names:: fn new() -> Names
 Names:: fn text(&self, n: Name) -> String
 Regex:: fn bytes(&self) -> usize
-Regex:: fn exec(&self, s: View<'_>, start: usize, sticky: bool, sc: &mut Scratch) -> Result<bool, Limit>
+Regex:: fn exec(&self, s: View<'_>, start: usize, sticky: bool, sc: &mut Scratch, stop: Option<&mut dyn FnMut() -> bool>) -> Result<bool, Halt>
 Scope:: fn add(&mut self, name: Name, kind: DeclKind) -> usize
 Scope:: fn find(&self, n: Name) -> Option<usize>
 Scope:: fn new(kind: ScopeKind, strict: bool) -> Scope
@@ -184,6 +184,7 @@ ast: Scope.decls: Vec<Decl>
 ast: Scope.funcs: Vec<N>
 ast: Scope.has_eval: bool
 ast: Scope.kind: ScopeKind
+ast: Scope.reads_arguments: bool
 ast: Scope.sloppy_eval: bool
 ast: Scope.strict: bool
 ast: ScopeKind::Arrow
@@ -364,15 +365,17 @@ regexp: Flags.multiline: bool
 regexp: Flags.sets: bool
 regexp: Flags.sticky: bool
 regexp: Flags.unicode: bool
+regexp: Halt::Limit
+regexp: Halt::Stopped
 regexp: Regex.flags: Flags
 regexp: Regex.names: Vec<(Vec<u16>, u32)>
 regexp: Regex.ncaps: u32
 regexp: Scratch.caps: Vec<usize>
 regexp: const NONE: usize
 regexp: const STEP_LIMIT: u64
+regexp: enum Halt
 regexp: fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String>
 regexp: fn parse_flags(flags: &[u16]) -> Option<Flags>
 regexp: struct Flags
-regexp: struct Limit
 regexp: struct Regex
 regexp: struct Scratch

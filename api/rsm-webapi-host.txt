@@ -23,6 +23,7 @@ Builder:: fn move_to(&mut self, m: &Matrix, x: f64, y: f64)
 Builder:: fn quad_to(&mut self, m: &Matrix, cx: f64, cy: f64, x: f64, y: f64)
 Builder:: fn rect(&mut self, m: &Matrix, x: f64, y: f64, w: f64, h: f64)
 Builder:: fn round_rect(&mut self, m: &Matrix, x: f64, y: f64, w: f64, h: f64, radii: [(f64, f64); 4])
+CanvasWork:: fn bytes(&self) -> usize
 CompositeOp:: const NAMES: [(&'static str, CompositeOp); 26] = [("", CompositeOp::SourceOver), ("", CompositeOp::SourceIn), ("", CompositeOp::SourceOut), ("", CompositeOp::SourceAtop), ("", CompositeOp::DestinationOver), ("", CompositeOp::DestinationIn), ("", CompositeOp::DestinationOut), ("", CompositeOp::DestinationAtop), ("", CompositeOp::Lighter), ("", CompositeOp::Copy), ("", CompositeOp::Xor), ("", CompositeOp::Multiply), ("", CompositeOp::Screen), ("", CompositeOp::Overlay), ("", CompositeOp::Darken), ("", CompositeOp::Lighten), ("", CompositeOp::ColorDodge), ("", CompositeOp::ColorBurn), ("", CompositeOp::HardLight), ("", CompositeOp::SoftLight), ("", CompositeOp::Difference), ("", CompositeOp::Exclusion), ("", CompositeOp::Hue), ("", CompositeOp::Saturation), ("", CompositeOp::Color), ("", CompositeOp::Luminosity)]
 Estimator:: fn body(&mut self, id: u64, response_end: f64, transfer_size: u64)
 Estimator:: fn head(&mut self, id: u64, request_start: f64, response_start: f64, from_cache: bool)
@@ -53,7 +54,6 @@ Policy:: fn script_url_list(&self, nonce: &str) -> Option<&[String]>
 Policy:: fn text(&self) -> &str
 Policy:: fn url_list(&self, names: &[&str], nonce: &str) -> Option<&[String]>
 Policy:: fn worker_list(&self) -> Option<&[String]>
-Priority:: fn hint(value: Option<&str>) -> Option<Priority>
 RemoteGl:: fn new(send: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>) -> RemoteGl
 RemoteGl:: fn with_layer(mut self, ctx: u32) -> RemoteGl
 RemoteGl:: fn with_post(mut self, post: Box<dyn FnMut(&[u8]) -> bool>) -> RemoteGl
@@ -66,6 +66,7 @@ SessionHistory:: fn length(&self) -> u32
 SessionHistory:: fn load(&mut self, list: HistoryList)
 SessionHistory:: fn position(&self) -> u32
 SessionHistory:: fn push(&mut self, entry: HistoryEntry, history_state: Vec<u8>)
+SessionHistory:: fn reactivate(&mut self, entry: HistoryEntry, from: Option<HistoryEntry>)
 SessionHistory:: fn replace(&mut self, mut entry: HistoryEntry, history_state: Vec<u8>)
 SessionHistory:: fn set_length(&mut self, length: u32)
 SessionHistory:: fn set_state(&mut self, state: Vec<u8>)
@@ -84,6 +85,9 @@ canvas_api: CanvasBackend: fn read(&self, x: i32, y: i32, w: u32, h: u32) -> Vec
 canvas_api: CanvasBackend: fn resize(&mut self, width: u32, height: u32) -> bool
 canvas_api: CanvasBackend: fn snapshot(&self) -> Option<Bitmap>
 canvas_api: CanvasBackend: fn write(&mut self, x: i32, y: i32, w: u32, h: u32, rgba: &[u8])
+canvas_api: CanvasDone::Decoded(Option<Bitmap>)
+canvas_api: CanvasDone::Encoded(Option<(String, Vec<u8>)>)
+canvas_api: CanvasDone::Ran(Box<dyn std::any::Any + Send>)
 canvas_api: CanvasFilter::Blur(f32)
 canvas_api: CanvasFilter::Brightness(f32)
 canvas_api: CanvasFilter::Contrast(f32)
@@ -99,6 +103,9 @@ canvas_api: CanvasPaint::Gradient(Arc<GradientSpec>)
 canvas_api: CanvasPaint::Pattern(Arc<PatternSpec>)
 canvas_api: CanvasPath.points: Vec<[f32; 2]>
 canvas_api: CanvasPath.verbs: Vec<PathVerb>
+canvas_api: CanvasWork::Decode(Arc<[u8]>)
+canvas_api: CanvasWork::Encode { rgba: Vec<u8>, width: u32, height: u32, mime: String, quality: Option<f64> }
+canvas_api: CanvasWork::Run { bytes: usize, job: Job }
 canvas_api: CompositeOp::Color
 canvas_api: CompositeOp::ColorBurn
 canvas_api: CompositeOp::ColorDodge
@@ -138,12 +145,13 @@ canvas_api: DrawState.quality: u8
 canvas_api: DrawState.shadow: Option<Shadow>
 canvas_api: DrawState.smoothing: bool
 canvas_api: DrawState.transform: Matrix
+canvas_api: FontSpec.caps: String
 canvas_api: FontSpec.families: Vec<String>
 canvas_api: FontSpec.italic: bool
 canvas_api: FontSpec.lang: Option<String>
 canvas_api: FontSpec.letter_spacing: f32
+canvas_api: FontSpec.oblique: bool
 canvas_api: FontSpec.size: f32
-canvas_api: FontSpec.small_caps: bool
 canvas_api: FontSpec.stretch: f32
 canvas_api: FontSpec.weight: f32
 canvas_api: FontSpec.word_spacing: f32
@@ -194,8 +202,10 @@ canvas_api: TextMeasure.font_descent: f32
 canvas_api: TextMeasure.hanging: f32
 canvas_api: TextMeasure.ideographic: f32
 canvas_api: TextMeasure.width: f32
+canvas_api: enum CanvasDone
 canvas_api: enum CanvasFilter
 canvas_api: enum CanvasPaint
+canvas_api: enum CanvasWork
 canvas_api: enum CompositeOp
 canvas_api: enum DrawOp<'a>
 canvas_api: enum GradientShape
@@ -208,6 +218,7 @@ canvas_api: struct DrawState
 canvas_api: struct FontSpec
 canvas_api: struct GradientSpec
 canvas_api: struct ImageSource
+canvas_api: struct Job(pub Box<dyn FnOnce() -> Box<dyn std::any::Any + Send> + Send>)
 canvas_api: struct PatternSpec
 canvas_api: struct Shadow
 canvas_api: struct StrokeStyle
@@ -219,7 +230,6 @@ canvas_path: const IDENTITY: Matrix
 canvas_path: const MAX_PATH_POINTS: usize
 canvas_path: fn apply(m: &Matrix, x: f64, y: f64) -> (f64, f64)
 canvas_path: fn contains(p: &CanvasPath, even_odd: bool, x: f64, y: f64) -> bool
-canvas_path: fn flatten(p: &CanvasPath, tol: f64) -> Vec<Vec<(f64, f64)>>
 canvas_path: fn invert(m: &Matrix) -> Option<Matrix>
 canvas_path: fn mul(a: &Matrix, b: &Matrix) -> Matrix
 canvas_path: fn parse_svg(d: &str, b: &mut Builder)
@@ -251,6 +261,7 @@ capture: MediaDevice.label: String
 capture: StreamAudio::NoAudioTrack
 capture: StreamAudio::NotAStream
 capture: StreamAudio::Track { feed: Option<std::sync::Arc<dyn AudioFeed>>, audible: std::sync::Arc<std::sync::atomic::AtomicBool>, active: bool }
+capture: const CAPTURING: &str
 capture: enum CaptureError
 capture: enum CaptureEvent
 capture: enum CaptureOp
@@ -258,6 +269,33 @@ capture: enum DeviceKind
 capture: enum StreamAudio
 capture: struct MediaDevice
 capture: trait AudioFeed: std::fmt::Debug + Send + Sync
+codecs: CodecEvent::Failed(CodecFail)
+codecs: CodecEvent::Flushed { generation: u32 }
+codecs: CodecEvent::Picture(Picture)
+codecs: CodecEvent::Taken { generation: u32, number: u32 }
+codecs: CodecFail::Data
+codecs: CodecFail::Resources
+codecs: CodecFail::Unsupported
+codecs: CodecOp::Chunk { number: u32, key: bool, data: Vec<u8> }
+codecs: CodecOp::Close
+codecs: CodecOp::Flush
+codecs: CodecOp::Free { memory: u32, slot: u32 }
+codecs: CodecOp::Open { width: u32, height: u32, config: Vec<u8> }
+codecs: CodecOp::Reset { generation: u32 }
+codecs: Picture.data: Vec<u8>
+codecs: Picture.full_range: bool
+codecs: Picture.generation: u32
+codecs: Picture.height: u32
+codecs: Picture.matrix: u8
+codecs: Picture.memory: u32
+codecs: Picture.number: u32
+codecs: Picture.slot: u32
+codecs: Picture.visible: (u32, u32, u32, u32)
+codecs: Picture.width: u32
+codecs: enum CodecEvent
+codecs: enum CodecFail
+codecs: enum CodecOp
+codecs: struct Picture
 credentials: Assertion.attachment: Option<Attachment>
 credentials: Assertion.authenticator_data: Vec<u8>
 credentials: Assertion.client_data_json: Vec<u8>
@@ -354,6 +392,7 @@ csp: fn blocking_policy<'a>(policies: &'a [Policy], names: &[&str], url: &Url, d
 csp: fn destination_directive(destination: crate::host::Destination) -> (&'static str, &'static [&'static str])
 csp: fn enforced_lists<'a>(policies: &'a [Policy], pick: impl FnMut(&'a Policy) -> Option<&'a [String]>) -> Vec<Vec<String>>
 csp: fn evaluate<'a>(policies: &'a [Policy], mut ok: impl FnMut(&Policy) -> bool) -> Verdict<'a>
+csp: fn integrity_matches(list: &str, mut digest: impl FnMut(DigestAlgorithm) -> Option<Vec<u8>>) -> bool
 csp: fn redirect_allowed(lists: &[Vec<String>], url: &Url, doc: &Url) -> bool
 csp: fn response_policies(headers: &[(String, String)]) -> Vec<Policy>
 csp: fn violation_message(directive: &str, blocked: &str, report_only: bool) -> String
@@ -364,10 +403,18 @@ devices: DeviceEvent::LocationFailed { id: u32, error: LocationError }
 devices: DeviceEvent::Pads { pads: Vec<PadState> }
 devices: DeviceEvent::Position { id: u32, fix: Fix }
 devices: DeviceEvent::Sensed { kind: u8, available: bool, x: f64, y: f64, z: f64, w: f64 }
+devices: DeviceEvent::SpeechFailed { id: u32, error: SpeechError }
+devices: DeviceEvent::Spoke { id: u32, mark: SpeechMark, index: u32, length: u32 }
+devices: DeviceEvent::Voices { voices: Vec<VoiceInfo> }
+devices: DeviceOp::CancelSpeech {}
+devices: DeviceOp::ListVoices {}
 devices: DeviceOp::Locate { id: u32, high_accuracy: bool, watch: bool, maximum_age_ms: u32 }
+devices: DeviceOp::PauseSpeech { paused: bool }
 devices: DeviceOp::Rumble { slot: u8, delay_ms: u32, duration_ms: u32, strong: u16, weak: u16 }
 devices: DeviceOp::Sense { kind: u8, interval_ms: u32 }
+devices: DeviceOp::Speak { id: u32, text: String, voice: String, lang: String, rate: f64, pitch: f64, volume: f64 }
 devices: DeviceOp::StopLocating { id: u32 }
+devices: DeviceOp::WakeLock { held: bool }
 devices: DeviceOp::WatchPads {}
 devices: Fix.accuracy: f64
 devices: Fix.altitude: Option<f64>
@@ -393,12 +440,32 @@ devices: Policy::Accelerometer
 devices: Policy::Gamepad
 devices: Policy::Gyroscope
 devices: Policy::Magnetometer
+devices: Policy::ScreenWakeLock
+devices: SpeechError::Canceled
+devices: SpeechError::Interrupted
+devices: SpeechError::LanguageUnavailable
+devices: SpeechError::NotAllowed
+devices: SpeechError::SynthesisFailed
+devices: SpeechError::TextTooLong
+devices: SpeechError::VoiceUnavailable
+devices: SpeechMark::End
+devices: SpeechMark::Pause
+devices: SpeechMark::Resume
+devices: SpeechMark::Sentence
+devices: SpeechMark::Start
+devices: SpeechMark::Word
+devices: VoiceInfo.default: bool
+devices: VoiceInfo.lang: String
+devices: VoiceInfo.name: String
 devices: enum DeviceEvent
 devices: enum DeviceOp
 devices: enum LocationError
 devices: enum Policy
+devices: enum SpeechError
+devices: enum SpeechMark
 devices: struct Fix
 devices: struct PadState
+devices: struct VoiceInfo
 files: BlobBytes::Mem(Arc<[u8]>)
 files: BlobBytes::Pieces(Arc<[Piece]>)
 files: ChosenFile.id: u64
@@ -417,6 +484,85 @@ files: enum BlobBytes
 files: enum Piece
 files: struct ChosenFile
 files: struct FileSpan
+fonts: FontDownload.face: usize
+fonts: FontDownload.url: String
+fonts: FontResponse::Data(&'a [u8])
+fonts: FontResponse::Done(bool)
+fonts: FontResponse::Status(bool)
+fonts: ScriptFonts: fn add(&mut self, key: usize, added: bool) -> bool
+fonts: ScriptFonts: fn binary(&mut self, css: &str, bytes: &[u8]) -> Option<usize>
+fonts: ScriptFonts: fn canvas_backend(&mut self) -> Option<Box<dyn CanvasBackend>>
+fonts: ScriptFonts: fn canvas_text(&mut self, font: &FontSpec, text: &str)
+fonts: ScriptFonts: fn check(&mut self, font: &str, text: &str) -> Option<bool>
+fonts: ScriptFonts: fn create(&mut self, css: &str) -> Option<usize>
+fonts: ScriptFonts: fn describe(&mut self, key: usize, name: &str, value: &str)
+fonts: ScriptFonts: fn downloads(&mut self) -> Vec<FontDownload>
+fonts: ScriptFonts: fn faces(&mut self) -> Vec<FontFaceEntry>
+fonts: ScriptFonts: fn load(&mut self, key: usize)
+fonts: ScriptFonts: fn load_matching(&mut self, font: &str, text: &str) -> Option<Vec<usize>>
+fonts: ScriptFonts: fn loading(&self) -> bool
+fonts: ScriptFonts: fn progress(&mut self) -> FontProgress
+fonts: ScriptFonts: fn response(&mut self, id: RequestId, part: FontResponse<'_>) -> bool
+fonts: ScriptFonts: fn started(&mut self, face: usize, id: Option<RequestId>)
+fonts: ScriptFonts: fn status(&mut self, key: usize) -> &'static str
+fonts: ScriptFonts: fn take_progressed(&mut self) -> bool
+fonts: enum FontResponse<'a>
+fonts: struct FontDownload
+fonts: trait ScriptFonts
+fsaccess: FsAnswer::Access { handle: u64, size: u64 }
+fsaccess: FsAnswer::Data(Vec<u8>)
+fsaccess: FsAnswer::Entries { entries: Vec<FsEntry>, more: bool }
+fsaccess: FsAnswer::Failed(FsError)
+fsaccess: FsAnswer::File(ChosenFile)
+fsaccess: FsAnswer::Found
+fsaccess: FsAnswer::Picked(Vec<FsEntry>)
+fsaccess: FsAnswer::Relation(Option<Vec<String>>)
+fsaccess: FsAnswer::Size(u64)
+fsaccess: FsAnswer::Writer { writer: u64, size: u64 }
+fsaccess: FsCall::AccessClose { handle: u64 }
+fsaccess: FsCall::AccessFlush { handle: u64 }
+fsaccess: FsCall::AccessOpen { path: Vec<String>, mode: u8 }
+fsaccess: FsCall::AccessRead { handle: u64, offset: u64, len: u32 }
+fsaccess: FsCall::AccessSize { handle: u64 }
+fsaccess: FsCall::AccessTruncate { handle: u64, size: u64 }
+fsaccess: FsCall::AccessWrite { handle: u64, offset: u64, data: Vec<u8> }
+fsaccess: FsCall::Child { root: u64, path: Vec<String>, name: String, directory: bool }
+fsaccess: FsCall::Commit { writer: u64 }
+fsaccess: FsCall::Create { root: u64, path: Vec<String>, name: String, directory: bool }
+fsaccess: FsCall::Discard { writer: u64 }
+fsaccess: FsCall::File { root: u64, path: Vec<String> }
+fsaccess: FsCall::Grant { root: u64 }
+fsaccess: FsCall::List { root: u64, path: Vec<String> }
+fsaccess: FsCall::Move { root: u64, path: Vec<String>, to: Vec<String>, name: String }
+fsaccess: FsCall::OpenDirectory { write: bool }
+fsaccess: FsCall::OpenFile { multiple: bool, accept: String }
+fsaccess: FsCall::OpenSave { suggested: String, accept: String }
+fsaccess: FsCall::Relate { root: u64, path: Vec<String>, other: u64, other_path: Vec<String> }
+fsaccess: FsCall::Remove { root: u64, path: Vec<String>, name: String, recursive: bool }
+fsaccess: FsCall::Truncate { writer: u64, size: u64 }
+fsaccess: FsCall::Write { writer: u64, offset: u64, data: Vec<u8> }
+fsaccess: FsCall::Writer { root: u64, path: Vec<String>, keep: bool, exclusive: bool }
+fsaccess: FsEntry.directory: bool
+fsaccess: FsEntry.id: u64
+fsaccess: FsEntry.name: String
+fsaccess: FsError::Abort
+fsaccess: FsError::Busy
+fsaccess: FsError::InvalidModification
+fsaccess: FsError::InvalidState
+fsaccess: FsError::Name
+fsaccess: FsError::NoModification
+fsaccess: FsError::NotAllowed
+fsaccess: FsError::NotFound
+fsaccess: FsError::NotReadable
+fsaccess: FsError::Quota
+fsaccess: FsError::Security
+fsaccess: FsError::TypeMismatch
+fsaccess: const BLOCK: usize
+fsaccess: enum FsAnswer
+fsaccess: enum FsCall
+fsaccess: enum FsError
+fsaccess: struct FsEntry
+fsaccess: type Posted = Box<dyn FnOnce(Option<FsError>) + Send>
 gl_backend: CanvasLayer.ctx: u32
 gl_backend: CanvasLayer.height: u32
 gl_backend: CanvasLayer.opaque: bool
@@ -436,6 +582,7 @@ gl_backend: WebGlBackend: fn post(&mut self, cmds: &[u8]) -> bool
 gl_backend: WebGlBackend: fn read_buffer(&mut self, _serial: u64, _offset: u32, _len: u32) -> Option<Vec<u8>>
 gl_backend: WebGlBackend: fn read_pixels(&mut self, x: i32, y: i32, w: u32, h: u32) -> Option<GlPixels>
 gl_backend: WebGlBackend: fn ready(&self) -> bool
+gl_backend: WebGlBackend: fn release(&mut self)
 gl_backend: WebGlBackend: fn reset(&mut self) -> bool
 gl_backend: WebGlBackend: fn shown_frame(&mut self) -> Option<GlPixels>
 gl_backend: WebGlBackend: fn snapshot(&mut self) -> bool
@@ -463,14 +610,18 @@ history: HistoryList.length: u32
 history: HistoryList.position: u32
 history: HistorySlot.entry: HistoryEntry
 history: HistorySlot.history_state: Vec<u8>
+history: SessionHistory.swap: Option<Swap>
+history: const LENGTH_ONLY: u8
 history: const MAX_ENTRIES: usize
 history: const MAX_LENGTH: u32
 history: const MAX_STATE_BYTES: usize
+history: const SYNC: u8
 history: struct Activation
 history: struct HistoryEntry
 history: struct HistoryList
 history: struct HistorySlot
 history: struct SessionHistory
+history: type Swap = (u8, Option<HistoryEntry>)
 host: AudioStream: fn closed(&self) -> bool
 host: AudioStream: fn position(&mut self) -> Option<f64>
 host: AudioStream: fn write(&mut self, samples: &[f32]) -> usize
@@ -488,10 +639,18 @@ host: BlankNavigation.rel: String
 host: BlankNavigation.request: NavigationRequest
 host: BlankNavigation.sandbox: BlankSandbox
 host: BlankSandbox.forms: bool
+host: BlankSandbox.modals: bool
 host: BlankSandbox.popups: bool
 host: BlankSandbox.sandboxed: bool
 host: BlankSandbox.top: bool
 host: BlankSandbox.top_by_user: bool
+host: BlockingResponse.blocked: Option<String>
+host: BlockingResponse.body: Vec<u8>
+host: BlockingResponse.body_timing: Option<BodyTiming>
+host: BlockingResponse.head: Option<ResponseHead>
+host: BlockingResponse.ok: bool
+host: BlockingResponse.timed_out: bool
+host: BlockingResponse.timing: Option<Box<ResourceTiming>>
 host: BodyTiming.decoded_body_size: u64
 host: BodyTiming.encoded_body_size: u64
 host: BodyTiming.response_end: f64
@@ -515,6 +674,8 @@ host: ConsoleLevel::Log
 host: ConsoleLevel::Warn
 host: ControlState.checked: bool
 host: ControlState.flags: u32
+host: ControlState.layer: Option<u32>
+host: ControlState.reset: bool
 host: ControlState.selected: Vec<NodeId>
 host: ControlState.selection: Option<(u32, u32, bool)>
 host: ControlState.value: String
@@ -542,6 +703,7 @@ host: CssAnimation.easing: rsm_css::values::Easing
 host: CssAnimation.fill: rsm_css::values::AnimationFillMode
 host: CssAnimation.finished: bool
 host: CssAnimation.id: u64
+host: CssAnimation.link: Option<Box<crate::timeline::CssLink>>
 host: CssAnimation.name: Rc<str>
 host: CssAnimation.node: NodeId
 host: CssAnimation.order: u32
@@ -554,14 +716,19 @@ host: CssAnimation.time: f32
 host: CssAnimation.transition: bool
 host: CssControl::Cancel
 host: CssControl::Detach
+host: CssControl::Linked { clock: crate::timeline::LinkClock, rate: f32, paused: bool, own: bool }
 host: CssControl::Playback { time: f32, rate: f32, paused: bool, own: bool }
+host: CssControl::Range(Box<crate::timeline::TimelineRange>)
 host: CssControl::Timing { delay: Option<f32>, duration: Option<f32>, count: Option<f32>, direction: Option<rsm_css::values::AnimationDirection>, fill: Option<rsm_css::values::AnimationFillMode> }
 host: CssKeyframe.composite: Option<rsm_css::values::AnimationComposition>
 host: CssKeyframe.easing: rsm_css::values::Easing
 host: CssKeyframe.offset: f32
+host: CssKeyframe.range: Option<(rsm_css::values::TimelineRangeName, f32)>
 host: CssKeyframe.values: Vec<(String, String)>
+host: Destination::AudioWorklet
 host: Destination::Document
 host: Destination::Empty
+host: Destination::Font
 host: Destination::Image
 host: Destination::Module
 host: Destination::Script
@@ -586,22 +753,36 @@ host: FetchRequest.paced: bool
 host: FetchRequest.priority: Priority
 host: FetchRequest.progress: bool
 host: FetchRequest.redirect: String
-host: FetchRequest.referrer_policy: String
+host: FetchRequest.referrer: Referrer
 host: FetchRequest.url: String
+host: FontFaceEntry.ascent_override: String
+host: FontFaceEntry.descent_override: String
 host: FontFaceEntry.display: String
 host: FontFaceEntry.family: String
 host: FontFaceEntry.feature_settings: String
 host: FontFaceEntry.key: usize
+host: FontFaceEntry.line_gap_override: String
+host: FontFaceEntry.size_adjust: String
 host: FontFaceEntry.status: &'static str
 host: FontFaceEntry.stretch: String
 host: FontFaceEntry.style: String
 host: FontFaceEntry.unicode_range: String
+host: FontFaceEntry.variation_settings: String
 host: FontFaceEntry.weight: String
+host: FontProgress.failed: Vec<usize>
+host: FontProgress.loaded: Vec<usize>
+host: FontProgress.loading: bool
+host: FrameLink.frame: u32
+host: FrameLink.key: u32
+host: FrameLink.parent: u32
 host: FrameSel::Index(u32)
 host: FrameSel::Name(std::rc::Rc<str>)
 host: FrameStep.document: u32
 host: FrameStep.element: NodeId
+host: FrameTree.alive: Vec<u32>
 host: FrameTree.children: Vec<(u32, Vec<String>)>
+host: FrameTree.elsewhere: Vec<u32>
+host: FrameTree.next_frame: u32
 host: FrameTree.parent: Vec<String>
 host: FrameTree.same_children: Vec<(u32, u32)>
 host: FrameTree.same_grandchildren: Vec<(u32, (u32, u32))>
@@ -619,12 +800,15 @@ host: FrameView: fn csp_added(&mut self, doc: &Document, header: &str)
 host: FrameView: fn cssom_style(&mut self, node: NodeId, text: &str)
 host: FrameView: fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>
 host: FrameView: fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>
+host: FrameView: fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>)
+host: FrameView: fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: RootMargin, scroll: RootMargin) -> Option<Intersection>
 host: FrameView: fn media_matches(&mut self, query: &str) -> bool
 host: FrameView: fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool
 host: FrameView: fn node_inserted(&mut self, doc: &Document, node: NodeId)
 host: FrameView: fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>)
 host: FrameView: fn offset_box(&mut self, doc: &Document, node: NodeId) -> OffsetBox
 host: FrameView: fn prepare_paint(&mut self, doc: &Document)
+host: FrameView: fn print_pages(&mut self, doc: &Document, title: &str)
 host: FrameView: fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<Rect>
 host: FrameView: fn resolved_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>>
 host: FrameView: fn scroll(&mut self, doc: &Document, node: Option<NodeId>, to: (f64, f64), behavior: ScrollBehavior, relative: bool)
@@ -658,7 +842,6 @@ host: HistoryUpdate.id: String
 host: HistoryUpdate.key: String
 host: HistoryUpdate.left_at: Option<(f32, f32)>
 host: HistoryUpdate.replace: bool
-host: HistoryUpdate.scroll: bool
 host: HistoryUpdate.state: Vec<u8>
 host: HistoryUpdate.url: String
 host: Host: fn abort_fetch(&mut self, id: RequestId)
@@ -678,6 +861,7 @@ host: Host: fn can_play_type(&mut self, mime: &str) -> &'static str
 host: Host: fn canvas_backend(&mut self) -> Option<Box<dyn crate::CanvasBackend>>
 host: Host: fn canvas_frame(&mut self, doc: &Document, node: NodeId, frame: Option<crate::Bitmap>)
 host: Host: fn canvas_layer(&mut self, doc: &Document, node: NodeId, layer: Option<crate::gl_backend::CanvasLayer>)
+host: Host: fn canvas_text(&mut self, _doc: &Document, font: &crate::canvas_api::FontSpec, text: &str)
 host: Host: fn capture(&mut self) -> bool
 host: Host: fn capture_send(&mut self, op: crate::capture::CaptureOp)
 host: Host: fn capture_streams(&mut self) -> bool
@@ -687,6 +871,7 @@ host: Host: fn clipboard_allowed(&mut self, write: bool) -> bool
 host: Host: fn clipboard_read(&mut self, request: u32, image: bool) -> bool
 host: Host: fn clipboard_write(&mut self, request: u32, data: ClipboardData) -> bool
 host: Host: fn close_frame_view(&mut self, chain: &[FrameStep], step: FrameStep)
+host: Host: fn codec_send(&mut self, decoder: u32, op: crate::codecs::CodecOp)
 host: Host: fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<rsm_css::ComputedStyle>>
 host: Host: fn confirm(&mut self, message: &str) -> bool
 host: Host: fn console(&mut self, level: ConsoleLevel, message: &str, source: &str, line: u32)
@@ -700,7 +885,9 @@ host: Host: fn css_animation(&mut self, doc: &Document, id: u64) -> Option<CssAn
 host: Host: fn css_animations(&mut self, doc: &Document, target: Option<NodeId>, subtree: bool) -> Vec<CssAnimation>
 host: Host: fn css_control(&mut self, doc: &Document, id: u64, control: CssControl) -> Option<u32>
 host: Host: fn css_keyframes(&mut self, doc: &Document, id: u64) -> Vec<CssKeyframe>
+host: Host: fn css_timeline(&mut self, doc: &Document, id: u64) -> Option<crate::timeline::TimelineRef>
 host: Host: fn cssom_style(&mut self, node: NodeId, text: &str)
+host: Host: fn decode_element(&mut self, doc: &Document, node: NodeId) -> bool
 host: Host: fn decode_image(&mut self, bytes: &[u8]) -> Option<crate::Bitmap>
 host: Host: fn device_allowed(&mut self, what: crate::devices::Policy) -> bool
 host: Host: fn device_send(&mut self, op: crate::devices::DeviceOp)
@@ -709,22 +896,33 @@ host: Host: fn digest(&mut self, algorithm: DigestAlgorithm, data: &[u8]) -> Opt
 host: Host: fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>
 host: Host: fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>
 host: Host: fn fetch(&mut self, request: FetchRequest) -> Option<RequestId>
+host: Host: fn fetch_blocking(&mut self, request: FetchRequest, limit: Duration, max_bytes: usize) -> Option<BlockingResponse>
 host: Host: fn fetch_from_worker(&mut self, request: FetchRequest, worker: u32) -> Option<RequestId>
 host: Host: fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32>
 host: Host: fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32>
 host: Host: fn file_read_now(&mut self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>>
+host: Host: fn file_system(&mut self) -> bool
+host: Host: fn find_text(&mut self, doc: &Document, query: &str, case: bool) -> Vec<[(NodeId, u32); 2]>
 host: Host: fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>)
 host: Host: fn focus_wanted(&mut self, node: Option<NodeId>)
+host: Host: fn font_check(&mut self, doc: &Document, font: &str, text: &str) -> Option<bool>
 host: Host: fn font_face_add(&mut self, key: usize, added: bool) -> bool
+host: Host: fn font_face_binary(&mut self, doc: &Document, css: &str, bytes: &[u8]) -> Option<usize>
 host: Host: fn font_face_create(&mut self, doc: &Document, css: &str) -> Option<usize>
 host: Host: fn font_face_load(&mut self, doc: &Document, key: usize)
+host: Host: fn font_face_set(&mut self, doc: &Document, key: usize, name: &str, value: &str)
 host: Host: fn font_face_status(&mut self, key: usize) -> &'static str
 host: Host: fn font_faces(&mut self, doc: &Document) -> Vec<FontFaceEntry>
+host: Host: fn font_progress(&mut self, doc: &Document) -> FontProgress
+host: Host: fn fonts_load(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>>
+host: Host: fn fonts_loading(&mut self) -> bool
 host: Host: fn form_submitted(&mut self, form: NodeId)
+host: Host: fn fragment_jump(&mut self, doc: &Document, fragment: &str)
 host: Host: fn frame_content_changed(&mut self)
 host: Host: fn frame_fullscreen_exit(&mut self, frame: u32)
 host: Host: fn frame_removed(&mut self, frame: u32)
 host: Host: fn frame_view(&mut self, chain: &[FrameStep], f: &mut dyn FnMut(&mut dyn FrameView))
+host: Host: fn fs_call(&mut self, call: crate::fsaccess::FsCall) -> Option<u32>
 host: Host: fn fullscreen(&mut self, id: u32, on: bool)
 host: Host: fn fullscreen_allowed(&mut self) -> bool
 host: Host: fn fullscreen_stack(&mut self, doc: &Document, stack: &[NodeId])
@@ -743,8 +941,10 @@ host: Host: fn image_state(&mut self, doc: &Document, node: NodeId) -> ImageStat
 host: Host: fn input_frame(&mut self, open: Option<&Document>) -> Option<u32>
 host: Host: fn interaction_state(&self, node: NodeId) -> rsm_css::StateFlags
 host: Host: fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: RootMargin, scroll: RootMargin) -> Option<Intersection>
+host: Host: fn keeps_image(&mut self, doc: &Document, node: NodeId) -> bool
 host: Host: fn media_action(&mut self, doc: &Document, node: NodeId, action: MediaAction) -> bool
 host: Host: fn media_budget(&mut self) -> (Arc<Mutex<Option<SendBudget>>>, f64)
+host: Host: fn media_capture(&mut self, doc: &Document, element: NodeId) -> Option<std::sync::Arc<dyn crate::capture::AudioFeed>>
 host: Host: fn media_matches(&mut self, query: &str) -> bool
 host: Host: fn media_ranges(&mut self, doc: &Document, node: NodeId, kind: MediaRanges) -> Vec<(f64, f64)>
 host: Host: fn media_source(&mut self, doc: &Document, node: NodeId, request: MseRequest)
@@ -752,6 +952,7 @@ host: Host: fn media_state(&mut self, doc: &Document, node: NodeId) -> Option<Me
 host: Host: fn modify_selection(&mut self, doc: &Document, selection: [(NodeId, u32); 2], extend: bool, forward: bool, unit: Granularity) -> Option<(NodeId, u32)>
 host: Host: fn modify_style_sheet(&mut self, id: u64, f: &mut dyn FnMut(&mut rsm_css::StyleSheet)) -> bool
 host: Host: fn mse_webm(&mut self, mime: &str) -> bool
+host: Host: fn navigable_gone(&mut self) -> bool
 host: Host: fn navigate(&mut self, request: NavigationRequest)
 host: Host: fn navigate_blank(&mut self, navigation: BlankNavigation)
 host: Host: fn navigate_window(&mut self, target: WindowRef, url: &str, replace: bool, user_gesture: bool)
@@ -759,6 +960,7 @@ host: Host: fn net_read(&mut self, id: RequestId, bytes: usize)
 host: Host: fn node_inserted(&mut self, doc: &Document, node: NodeId)
 host: Host: fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>)
 host: Host: fn now(&mut self) -> f64
+host: Host: fn offload(&mut self, id: u32, work: crate::canvas_api::CanvasWork) -> Result<(), crate::canvas_api::CanvasWork>
 host: Host: fn offset_box(&mut self, doc: &Document, node: NodeId) -> OffsetBox
 host: Host: fn open_frame_view(&mut self, chain: &[FrameStep], outer: &Document, step: FrameStep, inner: &Document, policies: &[crate::csp::Policy], paint: bool) -> bool
 host: Host: fn passkeys(&mut self) -> bool
@@ -769,16 +971,21 @@ host: Host: fn picture_in_picture_allowed(&mut self) -> bool
 host: Host: fn picture_in_picture_element(&mut self, doc: &Document, target: Option<NodeId>)
 host: Host: fn pointer_lock(&mut self, id: u32, on: bool, unadjusted: bool)
 host: Host: fn pointer_locked(&mut self, doc: &Document, target: Option<NodeId>)
+host: Host: fn popup_host(&mut self, key: u32) -> Option<Box<dyn Host>>
 host: Host: fn port_close(&mut self, port: u64)
 host: Host: fn port_message(&mut self, port: u64, data: Vec<u8>, ports: Vec<(u64, u64)>)
 host: Host: fn post_message(&mut self, target: WindowRef, target_origin: &str, data: Vec<u8>, ports: Vec<(u64, u64)>)
 host: Host: fn prepare_frame_paint(&mut self, doc: &Document)
+host: Host: fn print_ask(&mut self) -> Option<bool>
+host: Host: fn print_pages(&mut self, doc: Option<&Document>, title: &str)
+host: Host: fn private_files(&mut self) -> bool
 host: Host: fn prompt(&mut self, message: &str, default: &str) -> Option<String>
 host: Host: fn random_bytes(&mut self, out: &mut [u8])
 host: Host: fn range_rects(&mut self, doc: &Document, start: (NodeId, u32), end: (NodeId, u32)) -> Vec<Rect>
 host: Host: fn refused_import(&mut self, _url: &str, _redirected: bool)
 host: Host: fn register_property(&mut self, registration: rsm_css::Registration) -> bool
 host: Host: fn reload(&mut self)
+host: Host: fn report_invalid(&mut self, doc: &Document, node: NodeId)
 host: Host: fn request_animation_frame(&mut self)
 host: Host: fn request_permission(&mut self, what: Permission, id: u32) -> Option<bool>
 host: Host: fn request_storage_access(&mut self, id: u32) -> Option<bool>
@@ -788,14 +995,17 @@ host: Host: fn retire_frame(&mut self)
 host: Host: fn reveal_blank(&mut self, chain: &[FrameStep], node: NodeId, block: &str)
 host: Host: fn screen_info(&mut self) -> Option<ScreenInfo>
 host: Host: fn script_animation(&mut self, doc: &Document, node: NodeId, id: u64, animation: Option<&ScriptAnimation>)
+host: Host: fn script_fonts(&mut self, create: bool) -> Option<&mut dyn crate::fonts::ScriptFonts>
 host: Host: fn scroll_into_view(&mut self, doc: &Document, node: NodeId, block: &str, inline: &str, behavior: ScrollBehavior)
 host: Host: fn scroll_metrics(&mut self, doc: &Document, node: Option<NodeId>) -> ScrollMetrics
 host: Host: fn scroll_relative(&mut self, doc: &Document, node: Option<NodeId>, x: f64, y: f64, behavior: ScrollBehavior)
 host: Host: fn scroll_to(&mut self, doc: &Document, node: Option<NodeId>, x: f64, y: f64, behavior: ScrollBehavior)
 host: Host: fn selection_changed(&mut self, doc: &Document)
 host: Host: fn service_workers(&mut self) -> bool
+host: Host: fn set_capturing(&mut self, _on: bool)
 host: Host: fn shared_worker(&mut self, request: SharedWorkerRequest) -> bool
 host: Host: fn shared_worker_closed(&mut self, failed: bool)
+host: Host: fn show_picker(&mut self, doc: &Document, node: NodeId)
 host: Host: fn storage_clear(&mut self, kind: StorageKind) -> Result<(), StorageError>
 host: Host: fn storage_get(&mut self, kind: StorageKind, key: &str) -> Result<Option<String>, StorageError>
 host: Host: fn storage_keys(&mut self, kind: StorageKind) -> Result<Vec<String>, StorageError>
@@ -806,17 +1016,28 @@ host: Host: fn style_sheet(&mut self, id: u64) -> Option<Rc<rsm_css::StyleSheet>
 host: Host: fn style_sheets(&mut self, doc: &Document) -> Vec<SheetInfo>
 host: Host: fn svg_ctm(&mut self, doc: &Document, node: NodeId) -> Option<(Matrix2d, Matrix2d)>
 host: Host: fn svg_geometry(&mut self, doc: &Document, node: NodeId, at: Option<f64>) -> Option<SvgGeometry>
+host: Host: fn svg_point_in(&mut self, doc: &Document, node: NodeId, at: (f64, f64), stroke: bool) -> bool
 host: Host: fn svg_text(&mut self, doc: &Document, node: NodeId) -> Vec<SvgChar>
+host: Host: fn svg_text_span(&mut self, doc: &Document, node: NodeId, from: usize, count: usize) -> Option<((NodeId, u32), (NodeId, u32))>
 host: Host: fn svg_viewport(&mut self, doc: &Document, node: NodeId) -> (f64, f64, f64)
 host: Host: fn sw_send(&mut self, ctx: u32, data: Vec<u8>)
+host: Host: fn sync_xhr_allowed(&mut self) -> bool
 host: Host: fn text_changed(&mut self, doc: &Document, parent: NodeId)
 host: Host: fn text_tracks_changed(&mut self, doc: &Document, node: NodeId)
 host: Host: fn thread_services(&mut self) -> Option<Arc<dyn ThreadServices>>
+host: Host: fn timeline_sample(&mut self, doc: &Document, timeline: &crate::timeline::TimelineRef, range: &crate::timeline::TimelineRange) -> crate::timeline::TimelineSample
 host: Host: fn title_changed(&mut self, title: &str)
+host: Host: fn transition_pseudo(&mut self, text: &str) -> Option<rsm_css::PseudoElement>
+host: Host: fn transition_pseudo_text(&mut self, pseudo: rsm_css::PseudoElement) -> Option<String>
+host: Host: fn unoccluded(&mut self, doc: &Document, targets: &[NodeId]) -> Vec<bool>
 host: Host: fn used_value(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>, property: &str) -> Option<String>
+host: Host: fn vectors_changed(&mut self)
+host: Host: fn video_codecs(&mut self) -> bool
+host: Host: fn video_decodes(&mut self) -> bool
 host: Host: fn video_frame_requested(&mut self, doc: &Document, node: NodeId)
 host: Host: fn video_player(&mut self, doc: &Document, node: NodeId) -> Option<(u32, u32, u32)>
 host: Host: fn video_tainted(&mut self, doc: &Document, node: NodeId) -> bool
+host: Host: fn view_transition(&mut self, doc: &Document, request: crate::view_transition::ViewTransitionRequest)
 host: Host: fn viewport(&mut self) -> Viewport
 host: Host: fn webgl2_enabled(&mut self) -> bool
 host: Host: fn webgl_backend(&mut self) -> Option<Box<dyn crate::WebGlBackend>>
@@ -829,8 +1050,10 @@ host: ImageState.complete: bool
 host: ImageState.current_src: String
 host: ImageState.natural: Option<(u32, u32)>
 host: Intersection.bounding: Rect
+host: Intersection.hidden_root: bool
 host: Intersection.intersection: Rect
 host: Intersection.is_intersecting: bool
+host: Intersection.pending: bool
 host: Intersection.root_bounds: Rect
 host: LockEntry.client: String
 host: LockEntry.exclusive: bool
@@ -841,6 +1064,7 @@ host: MediaAction::Muted(bool)
 host: MediaAction::Object(Option<u64>)
 host: MediaAction::Pause
 host: MediaAction::Play { promise: u32 }
+host: MediaAction::Preload
 host: MediaAction::PreservesPitch(bool)
 host: MediaAction::Rate(f64)
 host: MediaAction::Seek(f64)
@@ -855,7 +1079,9 @@ host: MediaRanges::Played
 host: MediaRanges::Seekable
 host: MediaState.current_src: String
 host: MediaState.current_time: f64
+host: MediaState.decoded_audio_bytes: u64
 host: MediaState.decoded_frames: u32
+host: MediaState.decoded_video_bytes: u64
 host: MediaState.default_rate: f64
 host: MediaState.dropped_frames: u32
 host: MediaState.duration: f64
@@ -878,6 +1104,7 @@ host: MseCodec::Hevc
 host: MseCodec::Mp3
 host: MseCodec::Opus
 host: MseCodec::Vorbis
+host: MseCodec::Vp8
 host: MseCodec::Vp9
 host: MseRequest::Buffered(Vec<(f64, f64)>)
 host: MseRequest::Duration(f64)
@@ -904,6 +1131,7 @@ host: NamedBase::Child(u32)
 host: NamedBase::Frame(u32)
 host: NamedBase::Parent
 host: NamedBase::Top
+host: NavigationRequest.aside: bool
 host: NavigationRequest.body: Option<Vec<u8>>
 host: NavigationRequest.content_type: Option<String>
 host: NavigationRequest.files: Vec<FileSpan>
@@ -941,13 +1169,12 @@ host: PopupFeatures.height: Option<u32>
 host: PopupFeatures.left: Option<i32>
 host: PopupFeatures.top: Option<i32>
 host: PopupFeatures.width: Option<u32>
-host: Priority::Auto
-host: Priority::High
-host: Priority::Low
 host: Rect.height: f64
 host: Rect.width: f64
 host: Rect.x: f64
 host: Rect.y: f64
+host: Referrer.policy: String
+host: Referrer.source: Option<String>
 host: ResourceTiming.content_encoding: String
 host: ResourceTiming.content_type: String
 host: ResourceTiming.from_cache: bool
@@ -965,15 +1192,19 @@ host: RootMargin.percent: [f64; 4]
 host: RootMargin.px: [f64; 4]
 host: ScreenInfo.avail: Rect
 host: ScreenInfo.screen: Rect
+host: ScreenInfo.view: Rect
 host: ScreenInfo.window: Rect
+host: ScreenInfo.zoom: f64
 host: ScriptAnimation.current_time: f32
 host: ScriptAnimation.delay: f32
 host: ScriptAnimation.direction: rsm_css::values::AnimationDirection
 host: ScriptAnimation.duration: f32
 host: ScriptAnimation.easing: String
 host: ScriptAnimation.fill: rsm_css::values::AnimationFillMode
+host: ScriptAnimation.iteration_start: f32
 host: ScriptAnimation.iterations: f32
-host: ScriptAnimation.keyframes: Vec<(f32, Option<String>, String)>
+host: ScriptAnimation.keyframes: Vec<(rsm_css::KeyframeOffset, Option<String>, String)>
+host: ScriptAnimation.link: Option<Box<crate::timeline::ScriptLink>>
 host: ScriptAnimation.paused: bool
 host: ScriptAnimation.pseudo: Option<rsm_css::PseudoElement>
 host: ScriptAnimation.rate: f32
@@ -1029,11 +1260,18 @@ host: SvgGeometry.length: f64
 host: SvgGeometry.point: Option<(f64, f64)>
 host: ThreadServices: fn can_play_type(&self, mime: &str) -> &'static str
 host: ThreadServices: fn canvas_backend(&self) -> Option<Box<dyn crate::CanvasBackend>>
+host: ThreadServices: fn cookie_get(&self) -> String
+host: ThreadServices: fn cookie_set(&self, line: &str)
 host: ThreadServices: fn decode_image(&self, bytes: &[u8]) -> Option<crate::Bitmap>
 host: ThreadServices: fn digest(&self, algorithm: DigestAlgorithm, data: &[u8]) -> Option<Vec<u8>>
 host: ThreadServices: fn file_read_now(&self, file: u64, offset: u64, len: u32) -> Option<Vec<u8>>
+host: ThreadServices: fn fs_call_now(&self, call: crate::fsaccess::FsCall, cancelled: &dyn Fn() -> bool) -> Option<crate::fsaccess::FsAnswer>
+host: ThreadServices: fn fs_post(&self, call: crate::fsaccess::FsCall, done: crate::fsaccess::Posted) -> Result<(), crate::fsaccess::FsCall>
 host: ThreadServices: fn mse_webm(&self, mime: &str) -> bool
+host: ThreadServices: fn private_files(&self) -> bool
 host: ThreadServices: fn random_bytes(&self, out: &mut [u8])
+host: ThreadServices: fn script_fonts(&self) -> Option<Box<dyn crate::fonts::ScriptFonts>>
+host: ThreadServices: fn video_decodes(&self) -> bool
 host: ThreadServices: fn wake(&self)
 host: ThreadServices: fn webgl2_enabled(&self) -> bool
 host: ThreadServices: fn webgl_backend(&self) -> Option<Box<dyn crate::WebGlBackend>>
@@ -1046,7 +1284,9 @@ host: WindowOp::Close(Option<WindowRef>)
 host: WindowOp::Disown
 host: WindowOp::Focus(WindowRef)
 host: WindowOp::FocusSelf
+host: WindowOp::Materialize(u32)
 host: WindowOp::Open { key: u32, url: String, name: String, features: Option<PopupFeatures>, noopener: bool, noreferrer: bool, user_gesture: bool }
+host: WindowOp::Place { resize: bool, relative: bool, x: i32, y: i32 }
 host: WindowRef::Child(u32)
 host: WindowRef::Frame(u32)
 host: WindowRef::Member(u32)
@@ -1059,6 +1299,9 @@ host: WindowRef::Window(u32)
 host: WindowState::Closed(WindowRef)
 host: WindowState::Context { opener: bool, script_opened: bool, name: String, popups_blocked: bool, unblocked: bool }
 host: WindowState::Location(WindowRef, String)
+host: WindowState::Member(WindowRef, u32)
+host: WindowState::Opened(WindowRef, bool)
+host: WindowState::TopOpener(bool)
 host: WsData::Binary(Vec<u8>)
 host: WsData::Text(String)
 host: WsNotice::Binary(Vec<u8>)
@@ -1070,6 +1313,7 @@ host: WsNotice::Text(String)
 host: WsOpen.protocols: Vec<String>
 host: WsOpen.url: String
 host: WsOpen.worker: u32
+host: const MAX_POPUPS: usize
 host: enum ClipboardOutcome
 host: enum ConsoleLevel
 host: enum CoordEvent
@@ -1089,7 +1333,6 @@ host: enum MseRequest
 host: enum NamedBase
 host: enum Permission
 host: enum PipNotice
-host: enum Priority
 host: enum ScrollBehavior
 host: enum StorageError
 host: enum StorageKind
@@ -1102,6 +1345,7 @@ host: enum WsNotice
 host: struct BlankLoad
 host: struct BlankNavigation
 host: struct BlankSandbox
+host: struct BlockingResponse
 host: struct BodyTiming
 host: struct BoxSizes
 host: struct ClipboardData
@@ -1110,6 +1354,8 @@ host: struct CssAnimation
 host: struct CssKeyframe
 host: struct FetchRequest
 host: struct FontFaceEntry
+host: struct FontProgress
+host: struct FrameLink
 host: struct FrameStep
 host: struct FrameTree
 host: struct HistoryUpdate
@@ -1125,6 +1371,7 @@ host: struct OffsetBox
 host: struct PaintedContent
 host: struct PopupFeatures
 host: struct Rect
+host: struct Referrer
 host: struct ResourceTiming
 host: struct ResponseHead
 host: struct RootMargin
@@ -1149,10 +1396,12 @@ host: type RequestId = u64
 host: type SheetRules = rsm_css::StyleSheet
 host: type WsId = u64
 host: use crate::files::FileSpan
+host: use rsm_dom::Priority
 impl Bitmap
 impl BlankSandbox
 impl BlobBytes
 impl Builder
+impl CanvasWork
 impl CompositeOp
 impl Default for BlankSandbox
 impl Default for BlobBytes
@@ -1161,25 +1410,33 @@ impl Default for SessionHistory
 impl Default for Viewport
 impl Estimator
 impl From<Arc<[u8]>> for BlobBytes
+impl From<String> for Referrer
 impl From<Vec<u8>> for BlobBytes
 impl Piece
 impl Policy
-impl Priority
 impl RemoteGl
 impl RootMargin
 impl SessionHistory
 impl WebGlBackend for RemoteGl
+impl std::fmt::Debug for Job
 mod canvas_api
 mod canvas_path
 mod capture
+mod codecs
 mod credentials
 mod csp
 mod devices
 mod files
+mod fonts
+mod fsaccess
 mod gl_backend
 mod history
 mod host
 mod netinfo
+mod noise
+mod pending_input
+mod timeline
+mod view_transition
 netinfo: Quality.downlink: f64
 netinfo: Quality.effective_type: &'static str
 netinfo: Quality.rtt: f64
@@ -1201,3 +1458,51 @@ netinfo: fn rounded(rtt_ms: f64, kbps: f64, multiplier: f64) -> (f64, f64)
 netinfo: fn set_salt(salt: u8)
 netinfo: struct Estimator
 netinfo: struct Quality
+noise: fn perturb(rgba: &mut [u8], key: u64, x0: i32, y0: i32, width: u32)
+pending_input: fn arrived(page: u32, doc: u64, continuous: bool)
+pending_input: fn clear()
+pending_input: fn enter(documents: impl IntoIterator<Item = (u32, u64)>)
+pending_input: fn forget(page: u32)
+pending_input: fn handled(page: u32, continuous: bool)
+pending_input: fn leave()
+pending_input: fn pending(include_continuous: bool) -> bool
+timeline: CssLink.clock: LinkClock
+timeline: CssLink.position: Option<TimelinePosition>
+timeline: CssLink.range: TimelineRange
+timeline: CssLink.shared_out: bool
+timeline: LinkClock::Auto
+timeline: LinkClock::Hold(f32)
+timeline: LinkClock::Start(f32)
+timeline: ScriptLink.clock: LinkClock
+timeline: ScriptLink.range: TimelineRange
+timeline: ScriptLink.timeline: TimelineRef
+timeline: TimelinePosition.cover: Option<(f32, f32)>
+timeline: TimelinePosition.now: f32
+timeline: TimelinePosition.range: (f32, f32)
+timeline: TimelineRef::Scroll(Option<NodeId>, TimelineAxis)
+timeline: TimelineRef::View(NodeId, TimelineAxis, ViewInset)
+timeline: TimelineSample.position: Option<TimelinePosition>
+timeline: TimelineSample.source: Option<NodeId>
+timeline: enum LinkClock
+timeline: enum TimelineRef
+timeline: struct CssLink
+timeline: struct ScriptLink
+timeline: struct TimelinePosition
+timeline: struct TimelineSample
+timeline: type TimelineRange = [RangeBound; 2]
+view_transition: ViewTransitionEvent::Finished
+view_transition: ViewTransitionEvent::Invalid
+view_transition: ViewTransitionEvent::NoCapture
+view_transition: ViewTransitionEvent::NoStart
+view_transition: ViewTransitionEvent::Ready
+view_transition: ViewTransitionEvent::Timeout
+view_transition: ViewTransitionEvent::Update
+view_transition: ViewTransitionRequest::Hold(u32, bool)
+view_transition: ViewTransitionRequest::Inbound(u32)
+view_transition: ViewTransitionRequest::Marked
+view_transition: ViewTransitionRequest::Outbound(u32)
+view_transition: ViewTransitionRequest::Skip(u32)
+view_transition: ViewTransitionRequest::Start(u32)
+view_transition: ViewTransitionRequest::Updated(u32)
+view_transition: enum ViewTransitionEvent
+view_transition: enum ViewTransitionRequest

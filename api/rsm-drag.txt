@@ -1,0 +1,126 @@
+# Interfaz publica de rsm-drag (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Allowed:: fn chosen(self, effect: Effect) -> Effect
+Allowed:: fn code(self) -> u8
+Allowed:: fn from_code(code: u8) -> Allowed
+Allowed:: fn from_name(name: &str) -> Allowed
+Allowed:: fn name(self) -> &'static str
+Allowed:: fn permits(self, effect: Effect) -> bool
+Effect:: const ALL: [Effect; 4] = [Effect::None, Effect::Copy, Effect::Link, Effect::Move]
+Effect:: fn from_code(code: u8) -> Effect
+Effect:: fn from_name(name: &str) -> Effect
+Effect:: fn name(self) -> &'static str
+Event:: fn name(self) -> &'static str
+Offer.allowed: Allowed
+Offer.items: Vec<(String, String)>
+Offer.movable: bool
+Offer:: fn bounded(mut self) -> Offer
+Offer:: fn has_text(&self) -> bool
+Offer:: fn kinds(&self) -> Vec<(String, String)>
+Provider: fn start(&self, offer: &Offer) -> bool
+Session:: fn answered(&mut self, from: I, seq: u32, effect: Effect, now: Instant, out: &mut Vec<Send<I>>)
+Session:: fn cancel(&mut self, out: &mut Vec<Send<I>>)
+Session:: fn deadline(&self) -> Option<Instant>
+Session:: fn done(&self) -> bool
+Session:: fn gone(&mut self, page: I, out: &mut Vec<Send<I>>)
+Session:: fn involved(&self) -> [Option<I>; 3]
+Session:: fn moved(&mut self, pos: (i32, i32), mods: Mods, over: Option<I>, now: Instant, out: &mut Vec<Send<I>>)
+Session:: fn new(source: I, offer: Offer, pos: (i32, i32), mods: Mods, now: Instant) -> Session<I>
+Session:: fn release(&mut self, now: Instant, out: &mut Vec<Send<I>>)
+Session:: fn tick(&mut self, now: Instant, out: &mut Vec<Send<I>>)
+State:: fn arm(&mut self, spot: S, kind: Kind)
+State:: fn moved(&mut self, left: bool) -> Option<(S, Kind)>
+State:: fn pressed(&mut self, enabled: bool)
+State:: fn released(&mut self) -> Option<(S, Kind)>
+Target:: fn current(&self) -> Option<&N>
+Target:: fn drop<T: Tree<Node = N>>(&mut self, tree: &mut T, cx: &Context) -> Dropped<N>
+Target:: fn leave<T: Tree<Node = N>>(&mut self, tree: &mut T)
+Target:: fn over<T: Tree<Node = N>>(&mut self, tree: &mut T, hit: Option<N>, cx: &Context) -> Effect
+const MAX_BYTES: usize
+const MAX_ITEMS: usize
+const MAX_TYPE: usize
+const THRESHOLD: f32
+edge: const BELT: f32
+edge: const STEP: f32
+edge: fn velocity((x, y, w, h): (f32, f32, f32, f32), (px, py): (f32, f32)) -> (f32, f32)
+effect: Effect::Copy
+effect: Effect::Link
+effect: Effect::Move
+effect: Effect::None
+effect: Mods.alt: bool
+effect: Mods.ctrl: bool
+effect: Mods.shift: bool
+effect: enum Effect
+effect: fn suggested(allowed: Allowed, mods: Mods, movable: bool) -> Effect
+effect: struct Allowed(u8)
+effect: struct Mods
+impl Allowed
+impl Default for Allowed
+impl Effect
+impl Event
+impl Offer
+impl Provider for Fake
+impl<I: Copy + PartialEq> Session<I>
+impl<N: Clone + PartialEq> Target<N>
+impl<N> Default for Target<N>
+impl<S, K> Default for State<S, K>
+impl<S: Clone + PartialEq, K> State<S, K>
+mod edge
+mod effect
+mod page
+mod session
+mod source
+mod target
+page: State.at: (f32, f32)
+page: State.enabled: bool
+page: State.source: Option<(S, K, Offer)>
+page: State.target: Target<S>
+page: Tell::Drop { x: i32, y: i32, mods: Mods, offer: Offer }
+page: Tell::End { x: i32, y: i32, mods: Mods, effect: crate::Effect }
+page: Tell::Leave
+page: Tell::Step { x: i32, y: i32, mods: Mods, source: bool, over: bool, offer: Offer }
+page: enum Tell
+page: fn items(kind: Kind, url: Option<&str>, image: Option<&str>, text: Option<String>, html: Option<String>) -> Vec<(String, String)>
+page: fn offset_without(offset: u32, start: Option<u32>, end: u32) -> u32
+page: fn without(at: usize, range: &Range<usize>) -> Option<usize>
+page: struct State<S, K>
+session: Send::Drop { to: I, seq: u32, effect: Effect }
+session: Send::End { to: I, effect: Effect }
+session: Send::Leave { to: I }
+session: Send::Step { to: I, seq: u32, source: bool, over: bool }
+session: Session.mods: Mods
+session: Session.offer: Offer
+session: Session.pos: (i32, i32)
+session: Session.source: I
+session: const EVERY: Duration
+session: const PATIENCE: Duration
+session: enum Send<I>
+session: struct Session<I>
+source: Kind::Element
+source: Kind::Image
+source: Kind::Link
+source: Kind::Selection
+source: enum Kind
+source: fn find(doc: &Document, hit: NodeId, in_selection: bool, css: &dyn Fn(NodeId) -> Option<bool>) -> Option<(NodeId, Kind)>
+struct Fake
+struct Offer
+target: Context.allowed: Allowed
+target: Context.has_text: bool
+target: Context.mods: Mods
+target: Context.movable: bool
+target: Dropped.effect: Effect
+target: Dropped.insert: Option<N>
+target: Event::Drop
+target: Event::Enter
+target: Event::Leave
+target: Event::Over
+target: Tree: fn fire(&mut self, event: Event, node: &Self::Node, related: Option<&Self::Node>, effect: Effect) -> (bool, Effect)
+target: Tree: fn takes_text(&mut self, node: &Self::Node) -> bool
+target: Tree: type Node: Clone + PartialEq
+target: enum Event
+target: struct Context
+target: struct Dropped<N>
+target: struct Target<N>
+target: trait Tree
+trait Provider: Send + Sync + std::fmt::Debug
+use effect::{Allowed, Effect, Mods}
+use page::Tell

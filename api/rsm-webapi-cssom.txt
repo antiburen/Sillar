@@ -3,7 +3,12 @@ animation: fn bind_globals(cx: &Cx, rt: &mut Runtime) -> Res<()>
 animation: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
 fn cites_node(data: &ObjData, cites: &dyn Fn(&NodeId) -> bool) -> bool
 fn constructed_sheet(data: &ObjData) -> Option<u64>
-fn moved_to(data: &ObjData, n: NodeId) -> Option<(ObjData, &'static str)>
+highlights: HighlightRanges.name: Box<str>
+highlights: HighlightRanges.ranges: Vec<(Point, Point)>
+highlights: fn highlight_work(cx: &Cx, rt: &mut Runtime) -> f64
+highlights: fn highlights(cx: &Cx, rt: &mut Runtime) -> Vec<HighlightRanges>
+highlights: fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>
+highlights: struct HighlightRanges
 mod animation
 rules: fn sheet_of(cx: &Cx, rt: &Runtime, v: Value) -> Option<u64>
 rules: fn sheet_owner_mixin(c: Cls) -> Cls
@@ -12,5 +17,6 @@ style: fn get_computed_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Host
 style: fn install(rt: &mut Runtime) -> Result<(), rsm_js::JsError>
 style: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
 style: fn style_mixin(c: Cls) -> Cls
+use highlights::{HighlightRanges, highlight_work, highlights, install as install_highlights}
 use rules::{sheet_of as sheet_id, sheet_owner_mixin, style_sheets}
 use style::{get_computed_style, install, register, style_mixin}

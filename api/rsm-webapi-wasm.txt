@@ -5,3 +5,6 @@ wasm: fn memory_in_use() -> u64
 wasm: fn natives_for_tests(rt: &Runtime) -> Option<Value>
 wasm: fn register(cx: &Rc<Cx>, rt: &mut Runtime, _reg: &mut crate::bind::Reg) -> Res<()>
 wasm: fn set_memory_cap(bytes: u64)
+wasm: fn set_memory_grantor(who: Box<dyn MemoryGrantor>, free: u64, step: u64)
+wasm: fn settle_memory()
+wasm: use rsm_wasm::{MemoryBudget, MemoryGrantor}

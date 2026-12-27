@@ -5,16 +5,16 @@
 # RSM_HTML5LIB_DIR, WEBGL_CTS_DIR, RSM_WASM_SPEC_DIR, RSM_PDFJS_DIR (ver crates/xtask/README.md).
 
 # test262 (`cargo run -p rsm-js --example test262`): `language`, `built-ins` y `annexB` aplicables; `intl402` aparte.
-test262 aplicables 43114
-test262 intl402 1185
+test262 aplicables 47286
+test262 intl402 2601
 
 # web-platform-tests en el arnes de rsm-webapi (subpruebas superadas por carpeta).
-wpt-webapi IndexedDB 1336
-wpt-webapi dom 6097
-wpt-webapi domparsing 491
-wpt-webapi html/dom 60841
+wpt-webapi IndexedDB 1339
+wpt-webapi dom 6138
+wpt-webapi domparsing 539
+wpt-webapi html/dom 60949
 # `reflection-original.html`, que no usa testharness.js: comprobaciones superadas segun su propio arnes.
-wpt-webapi html/dom/reflection-original.html 173256
+wpt-webapi html/dom/reflection-original.html 173562
 # `urlpattern`: faltan las propuestas `compareComponent` y `generate`, que no se han hecho.
 wpt-webapi urlpattern 758
 # `cookiestore`: faltan `cookiechange`, `registration.cookies` y las que piden los scripts del servidor de
@@ -24,40 +24,40 @@ wpt-webapi cookiestore 106
 # web-platform-tests a traves del motor (crates/engine/tests/wpt.rs): subpruebas superadas por carpeta en los
 # archivos que terminan (los que se cuelgan no cuentan: lo que suman antes depende de la maquina), con el servidor
 # de WPT del arnes (crates/engine/tests/wptserve). Medido dos veces con 24 hilos; se fija el menor.
-wpt-engine media-source 544
-wpt-engine html/semantics/embedded-content/media-elements 630
+wpt-engine media-source 593
+wpt-engine html/semantics/embedded-content/media-elements 636
 # `fetch` baja de 4127 a 4102 sin perder nada real: 98 subpruebas de `h1-parsing` pasaban por casualidad (este
 # arnes no carga marcos y `contentDocument` daba `null`, lo que esperan de un error de red; ahora da el documento
 # inicial, como los navegadores). En las demas carpetas suben 73.
-wpt-engine fetch 4836
-wpt-engine streams 2798
-wpt-engine xhr 1293
+wpt-engine fetch 4992
+wpt-engine streams 2803
+wpt-engine xhr 1498
 wpt-engine url 10906
 # `urlpattern`, con las variantes de worker. Faltan las propuestas `compareComponent` y `generate`, y el archivo del
 # marco desconectado: el arnes no dispara `load` en un marco con `srcdoc`.
 wpt-engine urlpattern 1514
 wpt-engine cookiestore 172
-wpt-engine encoding 240789
-wpt-engine css/cssom 2836
-wpt-engine css/cssom-view 1283
-wpt-engine pointerevents 578
-wpt-engine uievents 268
-wpt-engine custom-elements 3278
-wpt-engine shadow-dom 8602
-wpt-engine web-animations 3076
-wpt-engine intersection-observer 248
-wpt-engine resize-observer 80
-wpt-engine html/webappapis 2454
-wpt-engine websockets 1548
-wpt-engine workers 693
-wpt-engine webstorage 1232
-wpt-engine FileAPI 1286
-wpt-engine service-workers/cache-storage 291
-wpt-engine storage 112
+wpt-engine encoding 240799
+wpt-engine css/cssom 3493
+wpt-engine css/cssom-view 1419
+wpt-engine pointerevents 584
+wpt-engine uievents 270
+wpt-engine custom-elements 3422
+wpt-engine shadow-dom 8655
+wpt-engine web-animations 3283
+wpt-engine intersection-observer 292
+wpt-engine resize-observer 92
+wpt-engine html/webappapis 2507
+wpt-engine websockets 1701
+wpt-engine workers 728
+wpt-engine webstorage 1236
+wpt-engine FileAPI 1349
+wpt-engine service-workers/cache-storage 292
+wpt-engine storage 120
 wpt-engine infrastructure 86
 # CSP `connect-src` (37 subpruebas). Las que faltan: XHR sincrono en la ventana, modulos `text`, `SharedWorker`,
 # `WebTransport`, los `.asis` del arnes y la CSP propia del script de un worker.
-wpt-engine content-security-policy/connect-src 22
+wpt-engine content-security-policy/connect-src 24
 codec-opus vectores 24
 
 # Suite oficial de WebAssembly (`cargo run --release -p rsm-wasm --example wast -- <repo>`, RSM_WASM_SPEC_DIR):
@@ -69,8 +69,8 @@ wasm-spec legacy 164
 wasm-threads threads 456
 # web-platform-tests a traves del motor (crates/engine/tests/wpt.rs): WebCryptoAPI. Medido 51272 con las operaciones en
 # hilos y las variantes del arnes; el minimo deja margen por los plazos de los workers del arnes segun la carga.
-wpt-engine WebCryptoAPI 52032
-wpt-engine resource-timing 161
+wpt-engine WebCryptoAPI 52532
+wpt-engine resource-timing 215
 wpt-engine wasm/jsapi 2078
 
 # Wycheproof por la interfaz de WebCrypto de rsm-crypto (crates/crypto/tests/wycheproof.rs): casos conformes por familia.
@@ -100,23 +100,23 @@ codec-vp8 vectores 18
 
 # web-platform-tests en los procesos del navegador, con los marcos cargados (crates/browser/tests/wpt.rs): subpruebas
 # superadas en los archivos que terminan. Linea base con cada documento en su propio entorno JS.
-wpt-browser html/browsers/the-window-object 277
-wpt-browser html/browsers/windows/nested-browsing-contexts 9
-wpt-browser html/browsers/origin 362
+wpt-browser html/browsers/the-window-object 306
+wpt-browser html/browsers/windows/nested-browsing-contexts 10
+wpt-browser html/browsers/origin 449
 wpt-browser html/browsers/the-windowproxy-exotic-object 32
-wpt-browser html/semantics/embedded-content/the-iframe-element 126
-wpt-browser webmessaging 250
+wpt-browser html/semantics/embedded-content/the-iframe-element 144
+wpt-browser webmessaging 263
 # En `html/browsers/history`, cinco de `same-hash.html` caen con la maquina cargada (dan 10 ms al desplazamiento):
 # el minimo no los cuenta.
-wpt-browser html/browsers/history 237
-wpt-browser navigation-api 328
+wpt-browser html/browsers/history 414
+wpt-browser navigation-api 380
 
 # Suites de Khronos de WebGL a traves del motor, en WARP (crates/engine/tests/webgl_cts.rs):
 # comprobaciones superadas y archivos sin fallos.
-webgl-khronos comprobaciones 73148
-webgl-khronos archivos 641
-webgl2-khronos comprobaciones 270728
-webgl2-khronos archivos 964
+webgl-khronos comprobaciones 74424
+webgl-khronos archivos 648
+webgl2-khronos comprobaciones 270827
+webgl2-khronos archivos 965
 
 # Corpus de pdf.js (crates/pdf/tests/corpus.rs, RSM_PDFJS_DIR): archivos que pasan cada etapa sin panico y dentro de su presupuesto.
 pdfjs lexico 1132

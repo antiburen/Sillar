@@ -33,6 +33,7 @@ Engine:: fn quota(&mut self) -> Quota
 Engine:: fn resume(&mut self, part: &OriginKey) -> Progress
 Engine:: fn set_bodies(&mut self, bodies: Arc<dyn Bodies>)
 Engine:: fn set_embedder(&mut self, client: Client, embedder: Embedder)
+Engine:: fn set_files_usage(&mut self, f: PartUsage)
 Engine:: fn set_idb_usage(&mut self, f: PartUsage)
 Engine:: fn set_index_budget(&mut self, bytes: u64)
 Engine:: fn set_memory_budget(&mut self, bytes: u64)
@@ -46,10 +47,13 @@ Engine:: fn usage(&mut self, part: &OriginKey) -> u64
 Engine:: fn with_store(store: Box<dyn Store>) -> Engine
 Entry:: fn size(&self) -> u64
 SharedUsage:: fn cache_of_site(&self, origin: &str) -> u64
+SharedUsage:: fn files_of(&self, k: &OriginKey) -> u64
+SharedUsage:: fn files_of_site(&self, site: &str) -> u64
 SharedUsage:: fn idb_of(&self, k: &OriginKey) -> u64
 SharedUsage:: fn idb_of_site(&self, site: &str) -> u64
 SharedUsage:: fn replace_idb(&self, all: Vec<(OriginKey, u64)>)
 SharedUsage:: fn set_cache(&self, k: &OriginKey, bytes: u64)
+SharedUsage:: fn set_files(&self, k: &OriginKey, bytes: u64)
 SharedUsage:: fn set_idb(&self, k: &OriginKey, bytes: u64)
 SharedUsage:: fn set_sw(&self, k: &OriginKey, bytes: u64)
 SharedUsage:: fn sw_fits(&self, k: &OriginKey, total: u64, quota: u64) -> bool

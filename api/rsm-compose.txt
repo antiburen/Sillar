@@ -26,7 +26,7 @@ Recorder:: fn depth(&self) -> usize
 Recorder:: fn embed(&mut self, list: &DisplayList, dest: Rect, scale: (f32, f32), id: u64)
 Recorder:: fn fill_path(&mut self, p: Path, rule: FillRule, paint: impl Into<Paint>)
 Recorder:: fn finish(mut self) -> Recorded
-Recorder:: fn frame_slot(&mut self, key: u32, r: &Rect)
+Recorder:: fn frame_slot(&mut self, key: u32, r: &Rect, input: bool)
 Recorder:: fn gl_hole(&mut self, ctx: u32, opaque: bool, dest: Rect, frame: Rect, radii: Radii) -> bool
 Recorder:: fn glyphs(&mut self, font: &Font, size: f32, synthesis: Synthesis, color: Color, glyphs: Vec<GlyphInstance>, area: Rect)
 Recorder:: fn hole(&mut self, player: u32, dest: Rect, frame: Rect, radii: Radii) -> bool
@@ -83,6 +83,7 @@ compose: OwnWheel.rect: IRect
 compose: OwnWheel.space: Space
 compose: PlacedFrame.clip: IRect
 compose: PlacedFrame.covers: Vec<IRect>
+compose: PlacedFrame.input: bool
 compose: PlacedFrame.key: u32
 compose: PlacedFrame.rect: IRect
 compose: ScrollOrder.by: Option<(f32, f32)>
@@ -129,6 +130,7 @@ display: Recorded.spaces: Vec<Space>
 display: Recorded.videos: Vec<Hole>
 display: Recorder.rigid: bool
 display: Slot.clip: IRect
+display: Slot.input: bool
 display: Slot.key: u32
 display: Slot.mark: u32
 display: Slot.rect: IRect
@@ -144,4 +146,22 @@ impl Composition
 impl Frame
 impl Recorder
 mod display
+mod paper
+paper: Pass::Canvas
+paper: Pass::Fixed
+paper: Pass::Flow
+paper: PrintError::Cancelled
+paper: PrintError::TooLarge
+paper: PrintError::Unavailable
+paper: PrintSetup.backgrounds: bool
+paper: PrintSetup.paper: PageBox
+paper: PrintSetup.scale: f32
+paper: PrintedPage.list: Arc<DisplayList>
+paper: PrintedPage.paper: PageBox
+paper: enum Pass
+paper: enum PrintError
+paper: fn passes(items: &[PaintItem]) -> Vec<Pass>
+paper: fn sheet(paper: PageBox, scale: f32, slice: PageSlice, mut paint: impl FnMut(Recorder, Pass) -> Recorder) -> Arc<DisplayList>
+paper: struct PrintSetup
+paper: struct PrintedPage
 use compose::*

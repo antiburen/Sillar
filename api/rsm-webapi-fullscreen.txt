@@ -8,3 +8,11 @@ fn reply(cx: &Cx, rt: &mut Runtime, id: u32, on: bool) -> Res<()>
 fn run_events(cx: &Cx, rt: &mut Runtime) -> Res<()>
 fn shadow_element(cx: &Cx, rt: &mut Runtime, root: NodeId) -> HostResult
 fn video_extras(c: Cls) -> Cls
+mod pointerlock
+pointerlock: const LOCKED: u8
+pointerlock: const RELEASED: u8
+pointerlock: fn after_remove(cx: &Cx)
+pointerlock: fn document_extras(c: Cls) -> Cls
+pointerlock: fn element_extras(c: Cls) -> Cls
+pointerlock: fn reply(cx: &Cx, id: u32, result: u8)
+pointerlock: fn shadow_element(cx: &Cx, rt: &mut Runtime, root: NodeId) -> HostResult

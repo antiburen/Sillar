@@ -22,9 +22,11 @@ LocalStorage:: fn apply(&self, partition: &str, origin: &str, op: &StorageOp) ->
 LocalStorage:: fn area(&self, partition: &str, origin: &str) -> Vec<(String, String)>
 LocalStorage:: fn bytes(&self) -> usize
 LocalStorage:: fn clear(&self)
+LocalStorage:: fn clear_area(&self, partition: &str, origin: &str)
 LocalStorage:: fn clear_host(&self, host: &str)
 LocalStorage:: fn clear_origins(&self, goes: impl Fn(&str) -> bool)
 LocalStorage:: fn copy_from(&self, other: &LocalStorage)
+LocalStorage:: fn id(&self) -> u64
 LocalStorage:: fn is_held(&self) -> bool
 LocalStorage:: fn load(&self, items: Vec<(String, String, String, String)>)
 LocalStorage:: fn new() -> LocalStorage
@@ -83,6 +85,7 @@ Profile:: fn open_storage(&mut self, storage: &LocalStorage)
 Profile:: fn open_with(dir: &Path, reset: Option<ResetSites>) -> Profile
 Profile:: fn read_session_back(&self) -> Vec<SessionBack>
 Profile:: fn read_session_forms(&self) -> Vec<SessionForm>
+Profile:: fn read_session_history(&self) -> (Vec<SessionBack>, Vec<SessionFrames>)
 Profile:: fn read_session_scroll(&self) -> Vec<SessionScroll>
 Profile:: fn read_session_storage(&self) -> Vec<SessionArea>
 Profile:: fn remove_bookmark(&mut self, url: &str)
@@ -95,6 +98,7 @@ Profile:: fn save(&mut self) -> bool
 Profile:: fn save_session(&mut self, windows: Vec<SessionWindow>)
 Profile:: fn save_session_back(&mut self, back: &[SessionBack]) -> bool
 Profile:: fn save_session_forms(&mut self, forms: &[SessionForm]) -> bool
+Profile:: fn save_session_history(&mut self, back: &[SessionBack], frames: &[SessionFrames]) -> bool
 Profile:: fn save_session_scroll(&self, scrolls: &[SessionScroll]) -> bool
 Profile:: fn save_session_storage(&mut self, areas: &[SessionArea]) -> bool
 Profile:: fn save_storage(&self, items: Vec<(String, String, String, String)>) -> bool
@@ -123,8 +127,10 @@ impl Address
 impl AddressBook
 impl Backoff
 impl Clipboard for System
+impl Default for LocalStorage
 impl Default for PasswordStore
 impl Default for Settings
+impl From<Entry> for SessionEntry
 impl History
 impl LocalStorage
 impl Notes
@@ -249,11 +255,16 @@ profile: SessionArea.items: Vec<(String, (String, String))>
 profile: SessionArea.tab: u32
 profile: SessionArea.url: String
 profile: SessionArea.window: u32
+profile: SessionAsked.initiator: Option<String>
+profile: SessionAsked.policy: Option<u8>
+profile: SessionAsked.referrer: Option<String>
+profile: SessionAsked.space: u8
 profile: SessionBack.current: u32
 profile: SessionBack.entries: Vec<SessionEntry>
 profile: SessionBack.tab: u32
 profile: SessionBack.url: String
 profile: SessionBack.window: u32
+profile: SessionEntry.asked: Option<SessionAsked>
 profile: SessionEntry.group: u64
 profile: SessionEntry.history_state: Bytes
 profile: SessionEntry.id: String
@@ -272,6 +283,24 @@ profile: SessionForm.key: String
 profile: SessionForm.tab: u32
 profile: SessionForm.tab_url: String
 profile: SessionForm.window: u32
+profile: SessionFrame.asked: SessionAsked
+profile: SessionFrame.doc: u32
+profile: SessionFrame.history_state: Bytes
+profile: SessionFrame.id: String
+profile: SessionFrame.key: String
+profile: SessionFrame.name: String
+profile: SessionFrame.origin: String
+profile: SessionFrame.parent: String
+profile: SessionFrame.path: Vec<u32>
+profile: SessionFrame.state: Bytes
+profile: SessionFrame.url: String
+profile: SessionFrame.visited: i64
+profile: SessionFrames.current: u32
+profile: SessionFrames.entry: u32
+profile: SessionFrames.steps: Vec<Vec<SessionFrame>>
+profile: SessionFrames.tab: u32
+profile: SessionFrames.url: String
+profile: SessionFrames.window: u32
 profile: SessionScroll.at: (f32, f32)
 profile: SessionScroll.tab: u32
 profile: SessionScroll.url: String
@@ -323,9 +352,12 @@ profile: struct History
 profile: struct HistoryEntry
 profile: struct Profile
 profile: struct SessionArea
+profile: struct SessionAsked
 profile: struct SessionBack
 profile: struct SessionEntry
 profile: struct SessionForm
+profile: struct SessionFrame
+profile: struct SessionFrames
 profile: struct SessionScroll
 profile: struct SessionTab
 profile: struct SessionWindow

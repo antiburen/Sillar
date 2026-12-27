@@ -1,0 +1,39 @@
+# Interfaz publica de rsm-fsaccess (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Places:: fn child(&self, dir: &Path, name: &str, directory: bool) -> Result<PathBuf, WalkError>
+Places:: fn from_env(var: impl Fn(&str) -> Option<OsString>, own: &[PathBuf], folders: &[PathBuf]) -> Places
+Places:: fn list(&self, dir: &Path) -> Result<Vec<Entry>, WalkError>
+Places:: fn pick(&self, chosen: &Path, directory: bool) -> Result<PathBuf, Refusal>
+Places:: fn pick_save(&self, chosen: &Path) -> Result<PathBuf, Refusal>
+Places:: fn removable(&self, path: &Path, recursive: bool) -> Result<(), WalkError>
+Places:: fn resolve(&self, root: &Path, names: &[String], directory: bool) -> Result<PathBuf, WalkError>
+Places:: fn writable(&self, path: &Path, directory: bool) -> Result<(), Refusal>
+impl Places
+names: fn valid_name(name: &str) -> bool
+names: fn writable_name(name: &str) -> bool
+places: Refusal::Credentials
+places: Refusal::Device
+places: Refusal::DriveRoot
+places: Refusal::FileType
+places: Refusal::Network
+places: Refusal::NotFound
+places: Refusal::Repository
+places: Refusal::System
+places: Refusal::WholeFolder
+places: enum Refusal
+places: struct Places
+use names::{valid_name, writable_name}
+use places::{Places, Refusal}
+use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}
+walk: Entry.directory: bool
+walk: Entry.name: String
+walk: WalkError::Name
+walk: WalkError::NotEmpty
+walk: WalkError::NotFound
+walk: WalkError::NotReadable
+walk: WalkError::Refused
+walk: WalkError::TypeMismatch
+walk: const MAX_DEPTH: usize
+walk: const MAX_LISTED: usize
+walk: enum WalkError
+walk: fn relative(base: &Path, inner: &Path) -> Option<Vec<String>>
+walk: struct Entry

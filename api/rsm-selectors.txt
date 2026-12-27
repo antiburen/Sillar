@@ -14,8 +14,10 @@ Names:: fn is_link(self, e: &Element) -> bool
 PseudoElement:: const ALL: [PseudoElement; 10] = [Self::Before, Self::After, Self::Marker, Self::Placeholder, Self::Selection, Self::FirstLine, Self::FirstLetter, Self::Backdrop, Self::FileSelectorButton, Self::Cue]
 PseudoElement:: fn from_name(name: &str) -> Option<Self>
 PseudoElement:: fn name(self) -> &'static str
+PseudoElement:: fn of_transition(self) -> bool
 Selector:: fn ancestor_hashes(&self) -> [u32; 4]
 Selector:: fn buckets(&self, out: &mut Vec<Bucket>, key_rules: &dyn Fn(&Bucket) -> u32)
+Selector:: fn highlight_name(&self) -> Option<&str>
 Selector:: fn specificity_parts(&self) -> (u32, u32, u32)
 Selector:: fn subject_keys(&self, out: &mut Vec<Bucket>)
 Selector:: fn to_css(&self) -> String
@@ -27,6 +29,7 @@ SelectorParser:: fn new(parent: Option<&'a SelectorList>, nested: bool) -> Self
 SelectorParser:: fn parse_list(&mut self, p: &mut Parser) -> Option<SelectorList>
 SelectorParser:: fn supports(p: &mut Parser) -> bool
 StateFlags:: const ACTIVE: Self = Self(1 <<1)
+StateFlags:: const ACTIVE_VIEW_TRANSITION: Self = Self(1 <<23)
 StateFlags:: const AUTOFILL: Self = Self(1 <<18)
 StateFlags:: const CHECKED: Self = Self(1 <<7)
 StateFlags:: const CHECKED_DIRTY: Self = Self(1 <<8)
@@ -38,6 +41,7 @@ StateFlags:: const HAS_VALUE: Self = Self(1 <<10)
 StateFlags:: const HOVER: Self = Self(1)
 StateFlags:: const INDETERMINATE: Self = Self(1 <<9)
 StateFlags:: const INVALID: Self = Self(1 <<12)
+StateFlags:: const IN_RANGE: Self = Self(1 <<22)
 StateFlags:: const MODAL: Self = Self(1 <<16)
 StateFlags:: const NONE: Self = Self(0)
 StateFlags:: const OUT_OF_RANGE: Self = Self(1 <<13)
@@ -50,6 +54,7 @@ StateFlags:: const USER_INTERACTED: Self = Self(1 <<14)
 StateFlags:: const VALUE_DIRTY: Self = Self(1 <<11)
 StateFlags:: const VISITED: Self = Self(1 <<6)
 StateFlags:: fn contains(self, other: Self) -> bool
+TransitionArg:: fn matches(&self, name: &str, classes: &[impl AsRef<str>]) -> bool
 impl ElementState for NoState
 impl MatchContext<'_>
 impl Names
@@ -58,6 +63,7 @@ impl Selector
 impl SelectorList
 impl Simple
 impl StateFlags
+impl TransitionArg
 impl std::ops::BitOr for StateFlags
 impl<'a> MatchContext<'a>
 impl<'a> SelectorParser<'a>
@@ -93,6 +99,7 @@ matching: struct StateFlags(pub u32)
 matching: trait ElementState
 mod matching
 mod selector
+mod transition
 selector: AttrOp::DashMatch
 selector: AttrOp::Equals
 selector: AttrOp::Exists
@@ -133,20 +140,28 @@ selector: PseudoElement::Cue
 selector: PseudoElement::FileSelectorButton
 selector: PseudoElement::FirstLetter
 selector: PseudoElement::FirstLine
+selector: PseudoElement::Highlight
 selector: PseudoElement::Marker
 selector: PseudoElement::Placeholder
 selector: PseudoElement::Selection
 selector: PseudoElement::Unknown
+selector: PseudoElement::ViewTransition
+selector: PseudoElement::ViewTransitionGroup(u16)
+selector: PseudoElement::ViewTransitionImagePair(u16)
+selector: PseudoElement::ViewTransitionNew(u16)
+selector: PseudoElement::ViewTransitionOld(u16)
 selector: RelativeSelector.combinator: Combinator
 selector: RelativeSelector.selector: Selector
 selector: Selector.compounds: Box<[Compound]>
 selector: Selector.cue: Option<Rc<[Box<[Simple]>]>>
 selector: Selector.pseudo_element: Option<PseudoElement>
 selector: Selector.specificity: u32
+selector: Selector.transition: Option<Box<TransitionArg>>
 selector: SelectorParser.namespaces: &'a [(Box<str>, Option<Namespace>)]
 selector: SelectorParser.nested: bool
 selector: SelectorParser.parent: Option<&'a SelectorList>
 selector: SelectorParser.scoped: bool
+selector: Simple::ActiveViewTransitionType(Box<[Box<str>]>)
 selector: Simple::Attr(Box<AttrSelector>)
 selector: Simple::Class(Box<str>)
 selector: Simple::DefaultNamespace(Namespace)
@@ -165,6 +180,7 @@ selector: Simple::Parent(Option<SelectorList>)
 selector: Simple::Part(Box<[Box<str>]>)
 selector: Simple::Pseudo(PseudoClass)
 selector: Simple::Scoped
+selector: Simple::State(Box<str>)
 selector: Simple::Type { name: Atom, name_lower: Atom }
 selector: Simple::Universal
 selector: Simple::Where(SelectorList)
@@ -182,3 +198,7 @@ selector: struct RelativeSelector
 selector: struct Selector
 selector: struct SelectorList(pub Rc<[Selector]>)
 selector: struct SelectorParser<'a>
+transition: TransitionArg.classes: Box<[Box<str>]>
+transition: TransitionArg.name: Option<Box<str>>
+transition: TransitionArg.only_child: bool
+transition: struct TransitionArg

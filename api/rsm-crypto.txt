@@ -309,6 +309,7 @@ ops: const MAX_KEY_DATA: usize
 ops: enum Format
 ops: enum Generated
 ops: enum KeyData
+ops: fn check_params(op: Op, n: &Normalized, length: Option<u32>) -> bool
 ops: fn decrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error>
 ops: fn derive_bits(n: &Normalized, key: &Key, length: Option<u32>) -> Result<Vec<u8>, Error>
 ops: fn derive_key(n: &Normalized, base: &Key, import: &Normalized, length: &Normalized, extractable: bool, usages: Usages) -> Result<Key, Error>
@@ -317,6 +318,7 @@ ops: fn encrypt(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error
 ops: fn export_key(format: Format, key: &Key) -> Result<KeyData, Error>
 ops: fn generate_key(n: &Normalized, extractable: bool, usages: Usages) -> Result<Generated, Error>
 ops: fn import_key(format: Format, data: &KeyData, n: &Normalized, extractable: bool, usages: Usages) -> Result<Key, Error>
+ops: fn key_length(n: &Normalized) -> Result<Option<u32>, Error>
 ops: fn sign(n: &Normalized, key: &Key, data: &[u8]) -> Result<Vec<u8>, Error>
 ops: fn unwrap_key(format: Format, wrapped: &[u8], unwrapping: &Key, n: &Normalized, import: &Normalized, extractable: bool, usages: Usages) -> Result<Key, Error>
 ops: fn verify(n: &Normalized, key: &Key, signature: &[u8], data: &[u8]) -> Result<bool, Error>
@@ -379,7 +381,7 @@ use alg::{Alg, Member, Normalized, Op, Ty, Value, dictionary}
 use hmac::{MAX_HMAC_BITS, MAX_PBKDF2_BYTES, MAX_PBKDF2_WORK, STOPPED, stoppable}
 use jwk::Jwk
 use key::{AlgValue, Key, KeyAlgorithm, KeyType, Usage, Usages}
-use ops::{ Format, Generated, KeyData, MAX_KEY_DATA, decrypt, derive_bits, derive_key, digest, encrypt, export_key, generate_key, import_key, sign, unwrap_key, verify, wrap_key }
+use ops::{ Format, Generated, KeyData, MAX_KEY_DATA, check_params, decrypt, derive_bits, derive_key, digest, encrypt, export_key, generate_key, import_key, key_length, sign, unwrap_key, verify, wrap_key }
 use rsa::MAX_GENERATE_BITS
 x509: Certificate.der: &'a [u8]
 x509: Certificate.extensions: Extensions<'a>

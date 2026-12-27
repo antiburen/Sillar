@@ -1,8 +1,11 @@
 # Interfaz publica de rsm-canvas (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+CanvasKit:: fn fork(&self) -> Arc<CanvasKit>
 CanvasKit:: fn new(fonts: Arc<FontDb>) -> Arc<CanvasKit>
+CanvasKit:: fn set_fonts(&self, fonts: Arc<FontDb>)
 GfxCanvas:: fn new(kit: Arc<CanvasKit>) -> GfxCanvas
 canvas2d: fn decode(bytes: &[u8]) -> Option<w::Bitmap>
 canvas2d: fn image_of(b: &w::Bitmap) -> Option<Arc<Image>>
+canvas2d: fn run(work: w::CanvasWork) -> w::CanvasDone
 canvas2d: struct CanvasKit
 canvas2d: struct GfxCanvas
 impl CanvasKit

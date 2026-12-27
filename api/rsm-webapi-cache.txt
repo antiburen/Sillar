@@ -6,5 +6,6 @@ cache: fn receive(cx: &Cx, data: &[u8])
 cache: fn relay_down(cx: &Cx, ctx: u32, mut data: &[u8])
 cache: fn relay_gone(cx: &Cx, ctx: u32)
 cache: fn relay_up(cx: &Cx, ctx: u32, data: Vec<u8>)
+cache: fn retired(cx: &Cx)
 cache: fn set_in_flight_limit_for_tests(limit: Option<usize>)
-use cache::{after_task, busy, install, receive, relay_down, relay_gone, relay_up, set_in_flight_limit_for_tests}
+use cache::{after_task, busy, install, receive, relay_down, relay_gone, relay_up, retired, set_in_flight_limit_for_tests}

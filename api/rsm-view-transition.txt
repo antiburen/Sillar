@@ -1,0 +1,102 @@
+# Interfaz publica de rsm-view-transition (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Captured:: fn bytes(&self) -> usize
+Controller:: fn abort(&mut self, doc: &Document, styles: &mut StyleEngine, why: Event) -> bool
+Controller:: fn activate(&mut self, doc: &Document, styles: &mut StyleEngine, layout: &Layout, generation: u64)
+Controller:: fn arriving(&self) -> bool
+Controller:: fn captured(&mut self, viewport: (f32, f32), old: Vec<(Named, Shot)>, now: Instant)
+Controller:: fn compose(&self, styles: &StyleEngine, root: NodeId, px: f32, s: &mut dyn Surface)
+Controller:: fn covers_input(&self, doc: &Document, styles: &StyleEngine) -> bool
+Controller:: fn deadline(&self) -> Option<Instant>
+Controller:: fn drop_inbound(&mut self)
+Controller:: fn expire(&mut self, doc: &Document, styles: &mut StyleEngine, visible: bool, now: Instant) -> bool
+Controller:: fn finish(&mut self, doc: &Document, styles: &mut StyleEngine)
+Controller:: fn follow(&mut self, doc: &Document, styles: &mut StyleEngine, layout: &Layout, generation: u64)
+Controller:: fn has_events(&self) -> bool
+Controller:: fn image_size(&self, styles: &StyleEngine, root: NodeId, pseudo: PseudoElement) -> Option<(f32, f32)>
+Controller:: fn next_deadline(&self) -> Option<Instant>
+Controller:: fn request(&mut self, doc: &Document, styles: &mut StyleEngine, request: Request)
+Controller:: fn resized(&mut self, doc: &Document, styles: &mut StyleEngine, now: (f32, f32)) -> bool
+Controller:: fn rest(&self) -> Option<&[bool]>
+Controller:: fn set_inbound(&mut self, captured: Captured, origin: &str, now: Instant)
+Controller:: fn stage(&self) -> Stage
+Controller:: fn take_captured(&mut self, origin: String) -> Option<Captured>
+Controller:: fn take_ended(&mut self) -> bool
+Controller:: fn take_events(&mut self) -> Vec<(u32, Event)>
+Controller:: fn to_capture(&mut self, doc: &Document, styles: &mut StyleEngine, layout: &Layout, viewport: (f32, f32), px: f32) -> Option<Vec<Named>>
+Controller:: fn wants_frame(&self, animating: bool) -> bool
+Group.auto: bool
+Group.classes: Vec<Rc<str>>
+Group.name: Rc<str>
+Group.new: Option<Live>
+Group.old: Option<Shot>
+Live.items: Vec<u32>
+Live.node: NodeId
+Live.place: Place
+Named.auto: bool
+Named.classes: Vec<Rc<str>>
+Named.name: Rc<str>
+Named.node: NodeId
+Place.height: f32
+Place.matrix: [f32; 6]
+Place.width: f32
+Place:: const NONE: Self = Self
+Refused::Duplicated(Rc<str>)
+Refused::TooMany
+Shot.id: u64
+Shot.list: Arc<DisplayList>
+Shot.margin: f32
+Shot.place: Place
+Split.of: Vec<Vec<u32>>
+Split.rest: Vec<bool>
+Transition.groups: Vec<Group>
+Transition.viewport: (f32, f32)
+Transition:: fn activate(&mut self, doc: &Document, layout: &Layout, new: Vec<Named>) -> Vec<bool>
+Transition:: fn compose(&self, styles: &StyleEngine, root: NodeId, px: f32, s: &mut dyn Surface)
+Transition:: fn follow(&mut self, doc: &Document, layout: &Layout) -> Vec<bool>
+Transition:: fn new(viewport: (f32, f32), old: Vec<(Named, Shot)>) -> Self
+Transition:: fn style(&mut self, doc: &Document, styles: &mut StyleEngine)
+compose: Surface: fn close(&mut self, mark: usize)
+compose: Surface: fn effects(&mut self, st: &ComputedStyle, r: Rect) -> bool
+compose: Surface: fn live(&mut self, items: &[u32])
+compose: Surface: fn mark(&mut self) -> usize
+compose: Surface: fn snapshot(&mut self, list: &DisplayList, dest: Rect, id: u64)
+compose: Surface: fn transform(&mut self, m: Affine)
+compose: trait Surface
+const MARGIN: f32
+const MAX_NAMES: usize
+control: Stage::Activate
+control: Stage::Animate
+control: Stage::Capture
+control: Stage::Frozen
+control: Stage::Idle
+control: const UPDATE_TIMEOUT: Duration
+control: enum Stage
+control: struct Controller
+cross: Captured.old: Vec<(Named, Shot)>
+cross: Captured.origin: String
+cross: Captured.viewport: (f32, f32)
+cross: const INBOUND_TIMEOUT: Duration
+cross: const MAX_CAPTURE_BYTES: usize
+cross: const MAX_CAPTURE_PIXELS: f32
+cross: struct Captured
+enum Refused
+fn named(doc: &Document, styles: &StyleEngine, layout: &Layout) -> Result<Vec<Named>, Refused>
+fn place(doc: &Document, layout: &Layout, node: NodeId, viewport: (f32, f32)) -> Option<Place>
+fn split(doc: &Document, layout: &Layout, named: &[Named]) -> Split
+impl Captured
+impl Controller
+impl Group
+impl Place
+impl Transition
+sheet: fn absent(text: &str) -> Option<&'static str>
+struct Group
+struct Live
+struct Named
+struct Place
+struct Shot
+struct Split
+struct Transition
+use compose::Surface
+use control::{Controller, Stage, UPDATE_TIMEOUT}
+use cross::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES, MAX_CAPTURE_PIXELS}
+use sheet::absent

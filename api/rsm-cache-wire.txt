@@ -28,7 +28,7 @@ Outcome::Entries { entries: Vec<(Request, Option<Response>)>, more: bool }
 Outcome::Failed(Failure)
 Outcome::Handle(u32)
 Outcome::Names(Vec<Vec<u16>>)
-Outcome::Usage { idb: u64, cache: u64 }
+Outcome::Usage { idb: u64, cache: u64, files: u64 }
 Reply.id: u32
 Reply.outcome: Outcome
 Reply:: fn decode(item: &Item) -> Option<Reply>
@@ -55,6 +55,7 @@ ResponseType::Opaque
 ResponseType::OpaqueRedirect
 Target::Handle(u32)
 Target::Storage { cache_name: Option<Vec<u16>> }
+const HIDDEN_PREFIX: &str
 const MARK_EMBEDDABLE: (&str, &str)
 const MARK_NO_CREDENTIALS: (&str, &str)
 const MARK_PARKED: &str

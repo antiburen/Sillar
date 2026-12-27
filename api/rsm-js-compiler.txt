@@ -78,6 +78,7 @@ bytecode: FnOut.children: Vec<u32>
 bytecode: FnOut.evals: Vec<EvalSite>
 bytecode: FnOut.flags: u16
 bytecode: FnOut.handlers: Vec<Handler>
+bytecode: FnOut.inferred: Vec<u32>
 bytecode: FnOut.keys: Vec<u32>
 bytecode: FnOut.lazy: Option<Box<LazyOut>>
 bytecode: FnOut.length: u16
@@ -247,6 +248,7 @@ bytecode: Op::RegExp(R, u32)
 bytecode: Op::Ret(R)
 bytecode: Op::RetCtor(R)
 bytecode: Op::RetUndef
+bytecode: Op::Rethrow(R)
 bytecode: Op::SEq(R, R, R)
 bytecode: Op::SNe(R, R, R)
 bytecode: Op::SetCell(R, R)
@@ -339,6 +341,7 @@ bytecode::flags: const LAZY: u16
 bytecode::flags: const NON_SIMPLE: u16
 bytecode::flags: const NO_CTOR: u16
 bytecode::flags: const STRICT: u16
+bytecode::flags: const TOPLEVEL: u16
 compiler: CScope.f: usize
 compiler: CScope.id: ScopeId
 compiler: CScope.kind: ScopeKind

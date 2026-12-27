@@ -31,8 +31,11 @@ Str:: fn from_int(n: i64) -> Str
 Str:: fn from_l1(b: &[u8]) -> Str
 Str:: fn from_u16(u: &[u16]) -> Str
 Str:: fn from_utf8(s: &str) -> Str
+Str:: fn is_wide(&self) -> bool
 Str:: fn join_inline(a: &Str, b: &Str) -> Option<Str>
 Str:: fn len(&self) -> usize
+Str:: fn new_bytes(&self) -> usize
+Str:: fn owned(self) -> Str
 Str:: fn sub(&self, a: usize, b: usize) -> Str
 Str:: fn to_units(&self) -> Vec<u16>
 Str:: fn view(&self) -> View<'_>
@@ -95,6 +98,16 @@ bigint: Big.mag: Vec<u32>
 bigint: Big.neg: bool
 bigint: const MAX_LIMBS: usize
 bigint: struct Big
+date: const DAYS: [&str; 7]
+date: const MONTHS: [&str; 12]
+date: const MS_DAY: f64
+date: fn days_from_civil(y: f64, m: f64, d: f64) -> f64
+date: fn fields(t: f64) -> [f64; 8]
+date: fn make_date(day: f64, time: f64) -> f64
+date: fn make_day(year: f64, month: f64, date: f64) -> f64
+date: fn make_time(h: f64, m: f64, s: f64, ms: f64) -> f64
+date: fn parse(b: &[u8]) -> (f64, bool)
+date: fn time_clip(t: f64) -> f64
 impl Big
 impl Default for SeedBuild
 impl Default for Str
@@ -107,6 +120,7 @@ impl NumText
 impl PartialEq for Str
 impl PartialEq for View<'_>
 impl SeedHasher
+impl Slice
 impl Str
 impl StrBuf
 impl Value
@@ -118,9 +132,9 @@ impl std::hash::Hasher for SeedHasher
 impl<'a> View<'a>
 macro ids!
 mod bigint
+mod date
 mod numconv
 mod strings
-mod unicode
 mod value
 numconv: fn decimal_prefix(b: &[u8]) -> usize
 numconv: fn digit_char(d: u32) -> char
@@ -130,6 +144,8 @@ numconv: fn int_radix(x: f64, radix: u32, buf: &mut [u8; 65]) -> Option<&[u8]>
 numconv: fn num_text(x: f64) -> NumText
 numconv: fn num_to_string(x: f64) -> String
 numconv: fn parse_decimal(b: &[u8]) -> f64
+numconv: fn parse_float(s: &Str) -> f64
+numconv: fn parse_int(s: &Str, mut radix: i32) -> f64
 numconv: fn parse_radix(digits: &[u8], radix: u32) -> f64
 numconv: fn str_to_num(s: &Str) -> f64
 numconv: fn to_exponential(x: f64, f: Option<usize>) -> String
@@ -142,7 +158,8 @@ numconv: struct NumText(Digits)
 strings: Str::Inline(u8, [u8; INLINE])
 strings: Str::L1(Rc<[u8]>)
 strings: Str::Rope(StrId, StrId, u32, bool)
-strings: Str::U16(Rc<[u16]>)
+strings: Str::Slice(Rc<Slice>)
+strings: Str::U16(u32, Rc<[u16]>)
 strings: StrBuf::L1(Vec<u8>)
 strings: StrBuf::U16(Vec<u16>)
 strings: View::L1(&'a [u8])
@@ -153,12 +170,7 @@ strings: enum View<'a>
 strings: fn is_newline(c: u16) -> bool
 strings: fn is_space(c: u16) -> bool
 strings: fn trim(s: &Str, start: bool, end: bool) -> Str
-unicode: const CATS: [(&str, &str); 30]
-unicode: fn is_id_continue(c: u32) -> bool
-unicode: fn is_id_start(c: u32) -> bool
-unicode: fn is_letter(c: u32) -> bool
-unicode: fn normalize(cps: impl Iterator<Item = u32>, compose: bool, compat: bool) -> Vec<u32>
-unicode: fn property(name: &str, value: Option<&str>) -> Option<Vec<(u32, u32)>>
+strings: struct Slice
 value: PropKey::Index(u32)
 value: PropKey::Str(StrId)
 value: PropKey::Sym(SymId)
