@@ -45,6 +45,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
      crates of this list depend on it, none re-exports it, and its types appear in their public signatures only under
      `#[doc(hidden)]`; `cargo x comprobar` checks all three.
    - `sillar-sys-capture`: camera and microphone capture (FFI), and nothing else.
+   - `sillar-sys-devices`: speech synthesis, location, sensors, game pads and passkeys (FFI), and nothing else.
    - `sillar-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
      system, so it works the same on Windows and Linux.
    - `sillar-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
@@ -52,7 +53,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
    Every other crate inherits `unsafe_code = "forbid"` from the workspace lints, and `cargo x comprobar` rejects
    `unsafe` (and any `allow(unsafe_code)`) outside the list; every target root outside the list also carries
    `#![forbid(unsafe_code)]` (and each `lib.rs` `#![doc(test(attr(forbid(unsafe_code))))]`). FFI (`#[link]`, `extern`
-   blocks) only in `sillar-sys`, `sillar-sys-ffi`, `sillar-sys-gpu` and `sillar-sys-capture`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
+   blocks) only in `sillar-sys`, `sillar-sys-ffi`, `sillar-sys-gpu`, `sillar-sys-capture` and `sillar-sys-devices`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
    undefined behavior with valid Rust arguments), a `// SAFETY:` comment on every block, its own tests, and a security
    review on every change. Adding a crate to the list, or a new reason to an existing one, is a coordinator decision.
    SIMD only through `sillar_arch::simd`: a witness token that exists after the CPU has been detected, `simd_fn!` to declare

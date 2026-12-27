@@ -7,7 +7,7 @@ storage and the browser-side IndexedDB (`idb`). Split out of `sillar` (`src/host
 `sillar::inbox`.
 
 ## Allowed dependencies
-`sillar-sys`, `sillar-url`, `sillar-net`, `sillar-protocol`, `sillar-media`, `sillar-idb`, `sillar-gfx`, `sillar-text`,
+`sillar-sys`, `sillar-sys-devices` (the passkey provider), `sillar-url`, `sillar-net`, `sillar-protocol`, `sillar-media`, `sillar-idb`, `sillar-gfx`, `sillar-text`,
 `sillar-webgl`, `sillar-webapi` (only `validate_message` and the IndexedDB extractor and injector), `sillar-strings`,
 `sillar-profile`, `sillar-host-base`, and the browser's side of the GPU and of playback (`sillar-gpuhost`,
 `sillar-mediahost`). It must not reach, not even indirectly, the renderer or the page engine (`prohibido sillar-host` in

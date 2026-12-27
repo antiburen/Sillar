@@ -23,7 +23,7 @@ fn only_a_secure_document_inside_the_policy_may_ask() {
     assert_eq!(allowed(&secure, &[secure.clone(), opaque], true), Err(LocationError::Denied));
 }
 
-type Reports = Arc<Mutex<Vec<(u64, Result<sillar_sys::location::Fix, Failure>)>>>;
+type Reports = Arc<Mutex<Vec<(u64, Result<sillar_sys_devices::location::Fix, Failure>)>>>;
 
 /// La cuenta de peticiones con un proveedor manual; `reports` recoge lo que este dice.
 struct Bench {
@@ -46,7 +46,7 @@ impl Bench {
     }
 
     /// El proveedor dice `result` por su suscripcion `watch`.
-    fn say(&mut self, watch: usize, result: Result<sillar_sys::location::Fix, Failure>) -> Vec<Out> {
+    fn say(&mut self, watch: usize, result: Result<sillar_sys_devices::location::Fix, Failure>) -> Vec<Out> {
         self.provider.watches()[watch].report(result);
         let said = std::mem::take(&mut *self.reports.lock().unwrap());
         let hidden = self.hidden.clone();

@@ -171,14 +171,14 @@ read. One copy of each body however many read it (a reader gets the next piece a
 A renderer only says what its document wants (`ToBrowser::Device`): a request number and two flags. The browser
 checks that the document is a secure context inside its `Permissions-Policy`, asks the user for the permission of
 the tab's origin, is the only process that talks to Windows, and answers only documents that are still there and
-visible. Location (`sillar_devices::location`, `sillar_sys::location`) runs the system provider only while a granted
+visible. Location (`sillar_devices::location`, `sillar_sys_devices::location`) runs the system provider only while a granted
 request is in a visible tab. Game pads need no permission: a document that may use them (`Permissions-Policy:
 gamepad`) hears of them only after a button is pressed while it is visible, and they are read only while one of
-those documents is on screen (`sillar_devices::gamepad`, XInput in `sillar_sys::gamepad`). Motion sensors need no
+those documents is on screen (`sillar_devices::gamepad`, XInput in `sillar_sys_devices::gamepad`). Motion sensors need no
 permission either: only secure contexts, `accelerometer`, `gyroscope` and `magnetometer`, read while a page that
-wants them is on screen and the keyboard is in a document of its origin, rounded and at most 60 times a second (`sillar_devices::sensors`, `sillar_sys::sensors`). Speech synthesis needs a document the user touched; the browser
+wants them is on screen and the keyboard is in a document of its origin, rounded and at most 60 times a second (`sillar_devices::sensors`, `sillar_sys_devices::sensors`). Speech synthesis needs a document the user touched; the browser
 keeps one queue for every document and speaks with the voices installed in Windows (`sillar_devices::speech`,
-SAPI in `sillar_sys::speech`). SAPI only synthesizes, into a stream of ours; the samples are played through the same
+SAPI in `sillar_sys_devices::speech`). SAPI only synthesizes, into a stream of ours; the samples are played through the same
 WASAPI output as the rest of the sound, so pausing and muting take effect at once.
 
 ## BroadcastChannel and Web Locks
@@ -276,6 +276,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to the operating system: on Windows, Win32 types and `kernel32`, COM and system libraries; on Linux, the C library |
 | sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |
 | sys-capture | sys, sys-ffi | operating system side of camera and microphone capture (one of the `unsafe` crates): the list of devices; used only by capture |
+| sys-devices | sys, sys-ffi | speech synthesis, location, motion sensors, game pads and passkeys (one of the `unsafe` crates): providers behind traits; browser side only |
 | arch | - | CPU instructions (one of the `unsafe` crates, no operating system): prefetch hints (`prefetch_read`) and safe SIMD (`simd`) |
 | codec | - | inflate, gzip, zlib, brotli, zstd, checksums, base64 |
 | url | - | URL Standard, origins, registrable domain |
@@ -308,7 +309,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | sw | idb, url | service workers, browser side, without I/O: registrations, job queues, life cycle, clients and messages |
 | cache | sys, idb, cache-wire, protocol | the browser's Cache Storage: caches per partition, queries, batches, quotas and filling, and the thread that serves the renderers (`hub`) |
 | capture | sys, protocol | camera and microphone, browser side: the broker of the capture process, per-site identifiers and what each document may see |
-| devices | sys, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `sillar-sys`, with fake ones for tests |
+| devices | sys-devices, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `sillar-sys-devices`, with fake ones for tests |
 | text | codec | TrueType/CFF, shaping, glyph rasterization |
 | gfx | text | display list and rasterizer |
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
@@ -394,10 +395,11 @@ own and the rest of the code is safe Rust by construction:
 
 | Crate | Reason | Notes |
 |---|---|---|
-| sys | operating system calls (FFI) | with sys-capture, the only crates that know the OS; a Linux port replaces their insides, not their API |
+| sys | operating system calls (FFI) | with sys-capture and sys-devices, the only crates that know the OS; a Linux port replaces their insides, not their API |
 | sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
+| sys-devices | speech, location, sensors, game pads and passkeys (FFI) | only the browser side links it: the engine, the renderer and the media, GPU and capture processes cannot reach it (`prohibido`) |
 | sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `sillar-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
-| sys-ffi | the raw FFI of the two above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
+| sys-ffi | the raw FFI of the four above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 
@@ -419,7 +421,7 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   a `.md`) only in files that belong exactly to a listed package (not to a package
   nested inside it). File extensions are compared case-insensitively (`a.RS` is `a.rs` on NTFS). FFI (`#[link]`,
   `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `sillar-sys`, `sillar-sys-ffi`,
-  `sillar-sys-gpu` and `sillar-sys-capture`. Only the listed crates depend on `sillar-sys-ffi`, none re-exports it, and its types appear in their
+  `sillar-sys-gpu`, `sillar-sys-capture` and `sillar-sys-devices`. Only the listed crates depend on `sillar-sys-ffi`, none re-exports it, and its types appear in their
   public signatures only under `#[doc(hidden)]`.
   Each listed crate also
   has its own banned constructs: `sillar-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),
@@ -448,7 +450,8 @@ reason is a new entry in the list, approved by the coordinator.
 
 `sillar-sys-gpu` draws into windows and uploads from shared memory that `sillar-sys` owns, so `Window::raw_hwnd`,
 `SharedMemory::base_ptr` and `check_range` are public and `#[doc(hidden)]`: reading through the pointer still takes
-`unsafe`, which only the listed crates can write. In the other direction, the Media Foundation decoders of `sillar-sys`
+`unsafe`, which only the listed crates can write. `sillar-sys-devices` ties the passkey dialog to a window through
+`Window::raw_hwnd` too (`webauthn::Owner::of`). In the other direction, the Media Foundation decoders of `sillar-sys`
 receive the Direct3D device as a COM object (`video_decoder_dxva`, `h264_dxva`) and check with `QueryInterface` that
 it is one before using it.
 

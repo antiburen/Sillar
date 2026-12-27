@@ -9,7 +9,7 @@ mod tests;
 
 use sillar_protocol::devices::{DeviceEvent, Fix, LocationError};
 use sillar_protocol::{DocumentId, PageId, RequestId};
-use sillar_sys::location::{Failure, Provider, Subscription};
+use sillar_sys_devices::location::{Failure, Provider, Subscription};
 use sillar_url::Origin;
 use std::time::{Duration, Instant};
 
@@ -80,7 +80,7 @@ pub fn allowed(origin: &Origin, ancestors: &[Origin], in_policy: bool) -> Result
     Ok(())
 }
 
-fn fix(f: sillar_sys::location::Fix) -> Fix {
+fn fix(f: sillar_sys_devices::location::Fix) -> Fix {
     Fix {
         latitude: f.latitude,
         longitude: f.longitude,
@@ -186,7 +186,7 @@ impl Location {
         &mut self,
         visible: &dyn Fn(PageId) -> bool,
         provider: Option<&dyn Provider>,
-        report: impl Fn(u64, Result<sillar_sys::location::Fix, Failure>) + Send + Sync + 'static,
+        report: impl Fn(u64, Result<sillar_sys_devices::location::Fix, Failure>) + Send + Sync + 'static,
     ) {
         let now = Instant::now();
         let current = self.watching.as_ref().map(|w| w.generation);
@@ -227,7 +227,7 @@ impl Location {
     }
 
     /// Lo que dice el proveedor de la suscripcion `generation`.
-    pub fn report(&mut self, generation: u64, result: Result<sillar_sys::location::Fix, Failure>, visible: &dyn Fn(PageId) -> bool) {
+    pub fn report(&mut self, generation: u64, result: Result<sillar_sys_devices::location::Fix, Failure>, visible: &dyn Fn(PageId) -> bool) {
         if self.watching.as_ref().is_none_or(|w| w.generation != generation) {
             return;
         }

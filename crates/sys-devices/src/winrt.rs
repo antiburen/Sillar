@@ -2,8 +2,10 @@
 //! activar clases, esperar operaciones asincronas y recibir sucesos. Todo corre en hilos propios del
 //! apartamento multihilo, nunca en el de la ventana.
 
-use crate::media::com::{ComPtr, E_NOINTERFACE, E_POINTER, GUID, IID_IUNKNOWN, S_OK, com_call, guid, hr_check, hr_error};
-use crate::w32::{HRESULT, dll_api};
+use sillar_sys_ffi::com::{ComPtr, E_NOINTERFACE, E_POINTER, GUID, IID_IUNKNOWN, S_OK, guid, hr_check, hr_error};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::dll_api;
+use sillar_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -251,7 +253,7 @@ pub(crate) fn subscribe(source: &ComPtr, add: usize, iid: GUID, on: impl Fn(*mut
 /// Para las pruebas de disposicion: las cabeceras del SDK de Windows.
 #[cfg(test)]
 pub(crate) mod sdk {
-    use crate::media::com::GUID;
+    use sillar_sys_ffi::com::GUID;
 
     /// `<cabecera>` del SDK de Windows mas nuevo instalado.
     pub(crate) fn header(path: &str) -> Option<String> {

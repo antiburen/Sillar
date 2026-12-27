@@ -24,9 +24,6 @@ nothing else.
 - `tls`, `crypto`: TLS connections and CNG primitives (MD5 only for checking conformance vectors);
   certificate validation is never disabled.
 - `media`: decoding through Media Foundation and audio output through WASAPI.
-- `webauthn`: passkeys through the system's `webauthn.dll`, loaded on first use, behind the `Authenticator` trait
-  (cancellable; absent DLL means no provider). The window that owns the dialog comes from `window`
-  (`passkey_owner`).
 - `system`, `time`: system information and clocks.
 - `memory`: `Region`, bytes that can grow without moving (a reserved region of addresses committed as it
   grows). Unshared WebAssembly memories live in one, through `sillar-shmem`'s `LinearBytes`.

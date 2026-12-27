@@ -9,8 +9,8 @@ mod tests;
 
 use sillar_protocol::devices::DeviceEvent;
 use sillar_protocol::{DocumentId, PageId};
-use sillar_sys::sensors::Subscription;
-pub use sillar_sys::sensors::{Kind, Reading, Sensors};
+use sillar_sys_devices::sensors::Subscription;
+pub use sillar_sys_devices::sensors::{Kind, Reading, Sensors};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};

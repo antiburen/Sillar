@@ -4,14 +4,14 @@
 use super::App;
 use super::tab::View;
 use sillar_protocol::PageId;
-use sillar_sys::webauthn::Authenticator;
+use sillar_sys_devices::webauthn::Authenticator;
 use std::sync::Arc;
 
 /// El autenticador de Windows. En modo de prueba nunca, que abriria dialogos del sistema: con
 /// `pruebas`, uno de mentira; sin ella, ninguno.
 pub(super) fn provider(test: bool) -> Option<Arc<dyn Authenticator>> {
     if !test {
-        return sillar_sys::webauthn::system();
+        return sillar_sys_devices::webauthn::system();
     }
     #[cfg(feature = "pruebas")]
     return Some(Arc::new(crate::host::passkeys::fake::Fake::default()));
@@ -27,7 +27,8 @@ impl App {
         let tab = &win.tabs[t];
         let watched = t == win.active && tab.page == Some(page) && matches!(tab.view, View::Web);
         let focused = win.focused || self.s.test;
-        let owner = (watched && focused && tab.question().is_none() && !tab.hung && !win.win.is_minimized()).then(|| win.win.passkey_owner());
+        let owner =
+            (watched && focused && tab.question().is_none() && !tab.hung && !win.win.is_minimized()).then(|| sillar_sys_devices::webauthn::Owner::of(&win.win));
         self.s.procs.passkey_reply(token, owner);
     }
 }

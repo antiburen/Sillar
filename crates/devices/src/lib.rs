@@ -14,10 +14,10 @@ use std::sync::Arc;
 /// De donde salen los dispositivos; sin proveedor, las paginas no tienen ninguno de ese tipo.
 #[derive(Clone, Debug, Default)]
 pub struct Providers {
-    pub location: Option<Arc<dyn sillar_sys::location::Provider>>,
-    pub gamepads: Option<Arc<dyn sillar_sys::gamepad::Pads>>,
-    pub sensors: Option<Arc<dyn sillar_sys::sensors::Sensors>>,
-    pub speech: Option<Arc<dyn sillar_sys::speech::Speech>>,
+    pub location: Option<Arc<dyn sillar_sys_devices::location::Provider>>,
+    pub gamepads: Option<Arc<dyn sillar_sys_devices::gamepad::Pads>>,
+    pub sensors: Option<Arc<dyn sillar_sys_devices::sensors::Sensors>>,
+    pub speech: Option<Arc<dyn sillar_sys_devices::speech::Speech>>,
 }
 
 impl Providers {
@@ -30,7 +30,7 @@ impl Providers {
 /// Lo que dicen los hilos de los proveedores.
 #[derive(Debug)]
 pub enum Report {
-    Location { generation: u64, result: Result<sillar_sys::location::Fix, sillar_sys::location::Failure> },
+    Location { generation: u64, result: Result<sillar_sys_devices::location::Fix, sillar_sys_devices::location::Failure> },
     Pads { generation: u64, snapshot: gamepad::Snapshot },
     Sensed { kind: u8, generation: u64, said: sensors::Said },
     Speech(speech::Said),

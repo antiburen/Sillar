@@ -1,7 +1,7 @@
 //! `xinput1_4.dll`.
 
 use super::{Pad, Pads, SLOTS};
-use crate::w32::dll_api;
+use sillar_sys_ffi::dll_api;
 
 #[repr(C)]
 #[derive(Default)]

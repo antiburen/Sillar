@@ -3,7 +3,7 @@
 Con la `webauthn.dll` de Windows, como Chrome. Reparto: la API web (`sillar-webapi-credentials`) solo manda el
 reto y las opciones; el broker (`sillar_host::host::passkeys`) pone el `clientDataJSON`, comprueba origen, `rp.id`
 (con la lista de sufijos publicos), contexto seguro, politica de permisos (`publickey-credentials-get` y
-`-create`), foco y gestos, y lleva una sola peticion a la vez; `sillar-sys` (`webauthn`) habla con la DLL en un
+`-create`), foco y gestos, y lleva una sola peticion a la vez; `sillar-sys-devices` (`webauthn`) habla con la DLL en un
 hilo propio. Sin DLL (o en modo de prueba sin la caracteristica `pruebas`), `navigator.credentials` no existe.
 
 ## Soportado

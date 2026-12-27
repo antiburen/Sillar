@@ -126,6 +126,12 @@ pub struct Owner(pub(crate) usize);
 impl Owner {
     /// Sin ventana: el proveedor de Windows no muestra nada y falla.
     pub const NONE: Owner = Owner(0);
+
+    /// La ventana como duena del dialogo, que se abre desde otro hilo.
+    #[cfg(windows)]
+    pub fn of(window: &sillar_sys::window::Window) -> Owner {
+        Owner(window.raw_hwnd() as usize)
+    }
 }
 
 type Hook = Box<dyn Fn() + Send>;

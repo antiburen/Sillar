@@ -1,7 +1,7 @@
 //! Voces de mentira para las pruebas: no suena nada. Lo dicho se apunta y la prueba decide que
 //! pasa con cada frase; en el modo automatico empieza, dice su primera palabra y acaba sola.
 
-use sillar_sys::speech::{Event, Playing, Report, Speech, Utterance, Voice};
+use sillar_sys_devices::speech::{Event, Playing, Report, Speech, Utterance, Voice};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Una frase que pidio el navegador.

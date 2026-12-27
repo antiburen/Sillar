@@ -2,7 +2,7 @@
 //! ella diga.
 
 use super::{Kind, Reading, Sensors};
-use sillar_sys::sensors::{Report, Subscription};
+use sillar_sys_devices::sensors::{Report, Subscription};
 use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Default)]

@@ -10,7 +10,7 @@
 //!   usan `--cap-lints` ni `-A`;
 //! - el texto: `unsafe`, `allow(unsafe_code)`, `proc_macro` y `unsafe` en los ejemplos de la documentacion fuera de
 //!   la lista; `#[link]`, `link_name`, `link_ordinal` y bloques `extern` fuera de los crates con FFI (`sillar-sys`,
-//!   `sillar-sys-ffi`, `sillar-sys-gpu` y `sillar-sys-capture`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
+//!   `sillar-sys-ffi`, `sillar-sys-gpu`, `sillar-sys-capture` y `sillar-sys-devices`); y lo vetado de cada crate de la lista. Solo los de la lista dependen de
 //!   `sillar-sys-ffi`, y ninguno la reexporta ni enseña sus tipos sin `#[doc(hidden)]`;
 //! - el disco: lo que Cargo compila o enlaza esta todo a la vista. Ningun binario enlazable versionado, ningun `.rs`
 //!   escondido por `.gitignore` ni enlace simbolico en `crates/`, scripts de compilacion solo los de
@@ -91,6 +91,14 @@ pub const CRATES_UNSAFE: &[CrateUnsafe] = &[
         path: false,
     },
     CrateUnsafe { dir: "crates/sys-capture", motivo: "captura de camara y microfono (FFI)", vetado: &[], no_std: false, ffi: true, path: false },
+    CrateUnsafe {
+        dir: "crates/sys-devices",
+        motivo: "voz, ubicacion, sensores, mandos y llaves de acceso (FFI)",
+        vetado: &[],
+        no_std: false,
+        ffi: true,
+        path: false,
+    },
     CrateUnsafe {
         dir: "crates/sys-gpu",
         motivo: "Direct3D 11 y DirectComposition",

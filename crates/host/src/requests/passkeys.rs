@@ -15,7 +15,7 @@ use crate::host::{HostMsg, PageEvent, Processes};
 use sillar_net::permissions_policy::Feature;
 use sillar_protocol::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
 use sillar_protocol::{DocumentId, PageId, ToRenderer};
-use sillar_sys::webauthn::{Asserted, Attachment, Attested, Cancel, Conveyance, Credential, Failure, GetRequest, MakeRequest, Owner, Requirement};
+use sillar_sys_devices::webauthn::{Asserted, Attachment, Attested, Cancel, Conveyance, Credential, Failure, GetRequest, MakeRequest, Owner, Requirement};
 use sillar_url::{Host, Origin, psl};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
@@ -155,7 +155,7 @@ fn client_data_json(kind: &str, challenge: &[u8], origin: &str, top: Option<&str
 }
 
 /// Ejecuta la llamada bloqueante y la aborta si pasa su plazo.
-fn ask(provider: &dyn sillar_sys::webauthn::Authenticator, owner: Owner, request: &Request, cancel: &Cancel) -> Result<Outcome, Failure> {
+fn ask(provider: &dyn sillar_sys_devices::webauthn::Authenticator, owner: Owner, request: &Request, cancel: &Cancel) -> Result<Outcome, Failure> {
     let limit = Duration::from_millis(u64::from(match request {
         Request::Make(m) => m.timeout_ms,
         Request::Get(g) => g.timeout_ms,

@@ -7,10 +7,10 @@ use sillar_devices::Providers;
 pub(crate) fn providers(test: bool) -> Providers {
     if !test {
         return Providers {
-            location: sillar_sys::location::system(),
-            gamepads: sillar_sys::gamepad::system(),
-            sensors: sillar_sys::sensors::system(),
-            speech: sillar_sys::speech::system(),
+            location: sillar_sys_devices::location::system(),
+            gamepads: sillar_sys_devices::gamepad::system(),
+            sensors: sillar_sys_devices::sensors::system(),
+            speech: sillar_sys_devices::speech::system(),
         };
     }
     #[cfg(feature = "pruebas")]

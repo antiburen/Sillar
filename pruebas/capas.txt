@@ -60,8 +60,10 @@ crate sillar-webgl-gpu  3  sillar-sys sillar-webgl sillar-sys-gpu
 crate sillar-crypto     2  sillar-sys sillar-url dev:sillar-crypto
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 2 sillar-sys sillar-sys-ffi
+# Voz, ubicacion, sensores, mandos y llaves de acceso (con unsafe): solo el lado del navegador.
+crate sillar-sys-devices 2 sillar-sys sillar-sys-ffi
 crate sillar-coord      2  sillar-sys sillar-url sillar-protocol
-crate sillar-devices    2  sillar-sys sillar-url sillar-protocol
+crate sillar-devices    3  sillar-sys-devices sillar-url sillar-protocol
 crate sillar-cache-wire 2  sillar-idb
 crate sillar-capture    3  sillar-sys sillar-sys-capture sillar-media sillar-protocol dev:sillar-captureproc dev:sillar-capture
 crate sillar-sw         2  sillar-idb sillar-url
@@ -174,31 +176,31 @@ crate sillar-engine-host 7 sillar-compose sillar-drag sillar-engine-media sillar
 # sillar-sys (docs/CRATE-SPLIT.md).
 crate sillar-engine-svg 6 sillar-css sillar-dom sillar-gfx sillar-layout sillar-smil sillar-svg sillar-text sillar-webapi-host
 crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sillar-layout sillar-svg sillar-text
-crate sillar-engine     8  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-shmem dev:sillar-codec
+crate sillar-engine     8  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
-crate sillar-host       8  sillar-sys sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
+crate sillar-host       8  sillar-sys sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
 
 # Capa 9: proceso renderer (en sandbox; ver `prohibido`).
 crate sillar-renderer   9  sillar-sys sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu
+crate sillar         10  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un
 # proceso aislado no enlaza el broker, ni al reves. Un crate que aun no existe solo da aviso.
-prohibido sillar-engine     sillar-net sillar-protocol sillar-sys-capture sillar-sys-gpu
+prohibido sillar-engine     sillar-net sillar-protocol sillar-sys-capture sillar-sys-devices sillar-sys-gpu
 prohibido sillar-canvas     sillar-js sillar-webapi sillar-net
 prohibido sillar-anim       sillar-js sillar-webapi sillar-net
 prohibido sillar-view-transition sillar-js sillar-webapi sillar-net
 prohibido sillar-svg        sillar-js sillar-webapi sillar-net
 prohibido sillar-pictures   sillar-js sillar-webapi sillar-net
 prohibido sillar-editing    sillar-js sillar-webapi sillar-net
-prohibido sillar-renderer   sillar-net sillar-host sillar-profile sillar-mediaproc sillar-gpuproc sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture sillar-sys-gpu
-prohibido sillar-mediaproc  sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture
-prohibido sillar-captureproc sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost
-prohibido sillar-gpuproc    sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture
+prohibido sillar-renderer   sillar-net sillar-host sillar-profile sillar-mediaproc sillar-gpuproc sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture sillar-sys-devices sillar-sys-gpu
+prohibido sillar-mediaproc  sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture sillar-sys-devices
+prohibido sillar-captureproc sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-devices
+prohibido sillar-gpuproc    sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js sillar-host-base sillar-gpuhost sillar-mediahost sillar-sys-capture sillar-sys-devices
 prohibido sillar-host-base  sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
 prohibido sillar-host-sw    sillar-net sillar-protocol sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
 prohibido sillar-gpuhost    sillar-net sillar-host sillar-profile sillar-renderer sillar-engine sillar-webapi sillar-js
@@ -211,7 +213,7 @@ prohibido sillar-pdf        sillar-net sillar-js sillar-dom sillar-webapi sillar
 prohibido sillar-cache      sillar-js sillar-webapi sillar-webapi-core
 prohibido sillar-renderer   sillar-cache
 prohibido sillar-engine     sillar-cache
-prohibido sillar-engine-host sillar-net sillar-protocol sillar-sys-capture sillar-sys-gpu sillar-cache
+prohibido sillar-engine-host sillar-net sillar-protocol sillar-sys-capture sillar-sys-devices sillar-sys-gpu sillar-cache
 prohibido sillar-webapi     sillar-cache
 prohibido sillar-webapi-cache sillar-cache
 
@@ -223,7 +225,8 @@ lineas-modulo   6000
 # de menos de 6 000 (docs/estado/pdf.md). Si hiciera falta mas, se pide como excepcion.
 
 # Excepciones: `excepcion <crate[/modulo]> <limite> <caduca AAAA-MM-DD> <motivo>`. Al caducar, error.
-excepcion sillar-sys             21930  2027-06-30  sin sillar-sys-ffi ni sillar-sys-gpu mide 19 934: eso mas un 10 %, por debajo del general para que no vuelva a crecer
+excepcion sillar-sys             21412  2027-06-30  sin los dispositivos (sillar-sys-devices) mide 19 466: eso mas un 10 %, por debajo del general para que no vuelva a crecer
+excepcion sillar-sys-devices      3792  2027-06-30  crate nuevo: su tamano al separarlo de sillar-sys mas un 10 %
 excepcion sillar-webapi-core      31950  2027-06-30  segunda ronda de la division de webapi (docs/CRATE-SPLIT.md)
 excepcion sillar-js               40000  2027-06-30  division propuesta en docs/CRATE-SPLIT.md
 excepcion sillar-js/builtins       9500  2027-06-30  partir por familias de builtins al dividir sillar-js

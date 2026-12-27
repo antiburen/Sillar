@@ -9,7 +9,7 @@ mod tests;
 
 use sillar_protocol::devices::{DeviceEvent, PadState};
 use sillar_protocol::{DocumentId, PageId};
-pub use sillar_sys::gamepad::{Pad, Pads, SLOTS};
+pub use sillar_sys_devices::gamepad::{Pad, Pads, SLOTS};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;

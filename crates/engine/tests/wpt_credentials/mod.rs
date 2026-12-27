@@ -6,7 +6,7 @@ mod authenticator;
 
 use super::common::Test;
 use authenticator::{Config, Protocol, Virtual};
-use sillar_sys::webauthn::{self as sys, Authenticator, Cancel, Owner};
+use sillar_sys_devices::webauthn::{self as sys, Authenticator, Cancel, Owner};
 use sillar_url::{Host, Url, psl};
 use sillar_webapi::credentials::{self as wire, CredentialsError, CredentialsEvent, CredentialsOp};
 

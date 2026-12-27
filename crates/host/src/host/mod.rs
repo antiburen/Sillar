@@ -147,7 +147,7 @@ pub struct HostConfig {
     pub tab_wait: Duration,
     /// Quien crea y usa las claves de acceso. Sin el, las paginas no ven
     /// `navigator.credentials`; la aplicacion pone el del sistema.
-    pub passkeys: Option<Arc<dyn sillar_sys::webauthn::Authenticator>>,
+    pub passkeys: Option<Arc<dyn sillar_sys_devices::webauthn::Authenticator>>,
     /// Camara y microfono. Sin ello, las paginas no ven `navigator.mediaDevices`.
     pub capture: Option<capture::Config>,
     /// Ubicacion, mandos y demas aparatos del equipo.
@@ -379,7 +379,7 @@ pub(crate) enum HostMsg {
     /// El proveedor de claves de acceso termino (ver [`passkeys`]).
     Passkey {
         token: u64,
-        result: Result<passkeys::Outcome, sillar_sys::webauthn::Failure>,
+        result: Result<passkeys::Outcome, sillar_sys_devices::webauthn::Failure>,
     },
     /// Los hilos de los aparatos del equipo dicen algo.
     Device(sillar_devices::Report),

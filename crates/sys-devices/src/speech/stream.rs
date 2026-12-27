@@ -1,8 +1,8 @@
 //! El `IStream` al que sintetiza SAPI: guarda las muestras hasta que se recogen y frena al que
 //! escribe cuando ya hay bastante, para que una frase larga no ocupe memoria sin limite.
 
-use crate::media::com::{E_ABORT, E_NOINTERFACE, E_NOTIMPL, E_POINTER, GUID, IID_IUNKNOWN, S_OK, guid};
-use crate::w32::HRESULT;
+use sillar_sys_ffi::com::{E_ABORT, E_NOINTERFACE, E_NOTIMPL, E_POINTER, GUID, IID_IUNKNOWN, S_OK, guid};
+use sillar_sys_ffi::w32::HRESULT;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};

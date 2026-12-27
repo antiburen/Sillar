@@ -9,10 +9,8 @@ pub mod crypto;
 #[cfg(target_os = "linux")]
 #[path = "crypto_linux.rs"]
 pub mod crypto;
-pub mod gamepad;
 #[cfg(windows)]
 pub mod ipc;
-pub mod location;
 #[cfg(windows)]
 pub mod media;
 pub mod memory;
@@ -29,8 +27,6 @@ pub mod sandbox;
 pub mod sandbox;
 #[cfg(windows)]
 pub mod scratch;
-pub mod sensors;
-pub mod speech;
 pub mod system;
 pub mod time;
 #[cfg(windows)]
@@ -38,8 +34,5 @@ pub mod tls;
 #[cfg(windows)]
 mod w32;
 pub mod wait;
-pub mod webauthn;
 #[cfg(windows)]
 pub mod window;
-#[cfg(windows)]
-mod winrt;

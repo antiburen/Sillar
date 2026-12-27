@@ -2,11 +2,11 @@
 
 Reparto: la API web (`sillar-webapi-devices`) solo dice lo que quiere el documento; el proceso navegador
 (`sillar-host`, con las reglas y el estado en `sillar-devices`) comprueba contexto seguro, documento actual, politica de
-permisos y que la pestana se vea, pide el permiso a la interfaz y es el unico que habla con Windows (por `sillar-sys`). Antes del permiso la pagina solo sabe que la API
+permisos y que la pestana se vea, pide el permiso a la interfaz y es el unico que habla con Windows (por `sillar-sys-devices`). Antes del permiso la pagina solo sabe que la API
 existe.
 
 ## Ubicacion (`navigator.geolocation`)
-Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de terceros. `sillar-sys`
+Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de terceros. `sillar-sys-devices`
 (`location`) lo lleva en un hilo propio; `sillar_devices::location` lleva las peticiones.
 
 ### Soportado
@@ -26,11 +26,11 @@ Con el proveedor de Windows (`Windows.Devices.Geolocation`); ningun servicio de 
 
 ### Pruebas
 Con proveedores de mentira (`sillar_devices::location::fake`): ninguna prueba toca el de Windows, que puede
-ensenar avisos. De `sillar-sys` solo se comprueba la disposicion de las interfaces contra las cabeceras del SDK.
+ensenar avisos. De `sillar-sys-devices` solo se comprueba la disposicion de las interfaces contra las cabeceras del SDK.
 Sin probar con el equipo real: el aviso de Windows y lo que pasa con la ubicacion apagada en los ajustes.
 
 ## Mandos de juego (`getGamepads`, `Gamepad`)
-Con XInput (`sillar-sys`, `gamepad`); `sillar_devices::gamepad` decide quien sabe de ellos y los lee en un hilo.
+Con XInput (`sillar-sys-devices`, `gamepad`); `sillar_devices::gamepad` decide quien sabe de ellos y los lee en un hilo.
 
 ### Soportado
 - `navigator.getGamepads()`, `gamepadconnected` / `gamepaddisconnected`, `Gamepad`, `GamepadButton`,
@@ -51,7 +51,7 @@ Con mandos de mentira (`sillar_devices::gamepad::fake`, orden `mando` del modo d
 de verdad.
 
 ## Lectura en voz alta (`speechSynthesis`)
-Con SAPI y las voces "OneCore" instaladas en Windows (`sillar-sys`, `speech`); ningun servicio de terceros. La cola
+Con SAPI y las voces "OneCore" instaladas en Windows (`sillar-sys-devices`, `speech`); ningun servicio de terceros. La cola
 de todos los documentos la lleva el navegador (`sillar_devices::speech`) y suena una frase cada vez. SAPI solo
 sintetiza, a un flujo nuestro; lo que suena sale por la misma salida (WASAPI) que el resto del sonido, con una
 decima de segundo en cola: la pausa corta a media palabra y silenciar la pestana calla al momento. Los avisos de
@@ -87,13 +87,13 @@ suyo, con una excepcion: `cancel` de otro documento quita la frase en pausa (y l
 - En el documento en blanco de un marco no se habla.
 
 ### Pruebas
-Con voces de mentira: ninguna prueba suena. En el navegador, `sillar_devices::speech::fake`. En `sillar-sys`, la
+Con voces de mentira: ninguna prueba suena. En el navegador, `sillar_devices::speech::fake`. En `sillar-sys-devices`, la
 disposicion de las interfaces contra las cabeceras del SDK, lo que suena y cuando (`speech::player`) y el camino
 entero por SAPI con un motor de mentira puesto dentro del proceso de la prueba, sin registro ni altavoz. Sin
 probar con las voces de verdad.
 
 ## Movimiento y orientacion (`DeviceMotionEvent`, `DeviceOrientationEvent`, `Sensor`)
-Con `Windows.Devices.Sensors` (`sillar-sys`, `sensors`); `sillar_devices::sensors` decide quien lee que y lo redondea
+Con `Windows.Devices.Sensors` (`sillar-sys-devices`, `sensors`); `sillar_devices::sensors` decide quien lee que y lo redondea
 antes de que salga del navegador.
 
 ### Soportado

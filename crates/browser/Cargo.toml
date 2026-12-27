@@ -10,6 +10,7 @@ license.workspace = true
 sillar-devices.workspace = true
 sillar-drag.workspace = true
 sillar-sys.workspace = true
+sillar-sys-devices.workspace = true
 sillar-url.workspace = true
 sillar-net.workspace = true
 sillar-image.workspace = true

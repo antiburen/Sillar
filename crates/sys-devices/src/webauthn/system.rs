@@ -2,7 +2,8 @@
 //! estructuras siguen `webauthn.h`; cuales de sus campos existen lo dice la version de la API.
 
 use super::*;
-use crate::w32::{BOOL, HRESULT, HWND, dll_api, wide};
+use sillar_sys_ffi::dll_api;
+use sillar_sys_ffi::w32::{BOOL, HRESULT, HWND, wide};
 use std::ffi::c_void;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;

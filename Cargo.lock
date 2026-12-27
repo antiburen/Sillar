@@ -27,6 +27,7 @@ dependencies = [
  "sillar-renderer",
  "sillar-strings",
  "sillar-sys",
+ "sillar-sys-devices",
  "sillar-sys-gpu",
  "sillar-text",
  "sillar-url",
@@ -170,7 +171,7 @@ name = "sillar-devices"
 version = "0.1.0"
 dependencies = [
  "sillar-protocol",
- "sillar-sys",
+ "sillar-sys-devices",
  "sillar-url",
 ]
 
@@ -241,6 +242,7 @@ dependencies = [
  "sillar-strings",
  "sillar-svg",
  "sillar-sys",
+ "sillar-sys-devices",
  "sillar-text",
  "sillar-url",
  "sillar-view-transition",
@@ -421,6 +423,7 @@ dependencies = [
  "sillar-strings",
  "sillar-sw",
  "sillar-sys",
+ "sillar-sys-devices",
  "sillar-text",
  "sillar-url",
  "sillar-webapi",
@@ -747,6 +750,14 @@ dependencies = [
 
 [[package]]
 name = "sillar-sys-capture"
+version = "0.1.0"
+dependencies = [
+ "sillar-sys",
+ "sillar-sys-ffi",
+]
+
+[[package]]
+name = "sillar-sys-devices"
 version = "0.1.0"
 dependencies = [
  "sillar-sys",

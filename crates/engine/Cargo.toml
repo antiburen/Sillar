@@ -46,6 +46,8 @@ sillar-idb.workspace = true
 # El presupuesto de los scripts de las pruebas cuenta el tiempo de CPU del hilo; el arnes de
 # WPT, sus claves de acceso de mentira (firmas y `clientDataJSON`).
 sillar-sys.workspace = true
+# El proveedor de claves de acceso que el arnes de WPT sustituye (el trait y sus tipos).
+sillar-sys-devices.workspace = true
 sillar-codec.workspace = true
 
 # WebGL en las pruebas: un ejecutor WARP en el proceso. Es de Direct3D, solo existe en Windows.

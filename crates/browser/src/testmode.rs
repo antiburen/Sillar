@@ -1459,7 +1459,7 @@ impl Runner {
                 #[cfg(feature = "pruebas")]
                 "mando" => {
                     let (slot, what) = rest.split_once(' ').unwrap_or((rest, ""));
-                    let pad = u16::from_str_radix(what, 16).ok().map(|buttons| sillar_sys::gamepad::Pad { buttons, ..Default::default() });
+                    let pad = u16::from_str_radix(what, 16).ok().map(|buttons| sillar_sys_devices::gamepad::Pad { buttons, ..Default::default() });
                     crate::devices::fake_pads().set(slot.parse().unwrap_or(0), pad);
                 }
                 // `sensor <0..3> <x> <y> <z> <w>`: lo que dice un sensor de mentira (ver `sensors::KINDS`).
@@ -1467,7 +1467,7 @@ impl Runner {
                 "sensor" => {
                     let v = |i: usize| args.get(i).and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0);
                     if let Some(&kind) = args.first().and_then(|a| a.parse::<usize>().ok()).and_then(|i| sillar_devices::sensors::KINDS.get(i)) {
-                        crate::devices::fake_sensors().set(kind, sillar_sys::sensors::Reading { x: v(1), y: v(2), z: v(3), w: v(4) });
+                        crate::devices::fake_sensors().set(kind, sillar_sys_devices::sensors::Reading { x: v(1), y: v(2), z: v(3), w: v(4) });
                     }
                 }
                 // Solo el historial de la ultima hora (la pagina de borrar datos borra de todo).

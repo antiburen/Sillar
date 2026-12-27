@@ -10,8 +10,8 @@ mod tests;
 
 use sillar_protocol::devices::{DeviceEvent, SpeechError, SpeechMark, VoiceInfo};
 use sillar_protocol::{DocumentId, PageId};
-use sillar_sys::speech::Playing;
-pub use sillar_sys::speech::{Event, Failure, Speech, Utterance, Voice};
+use sillar_sys_devices::speech::Playing;
+pub use sillar_sys_devices::speech::{Event, Failure, Speech, Utterance, Voice};
 use std::collections::VecDeque;
 use std::sync::Arc;
 

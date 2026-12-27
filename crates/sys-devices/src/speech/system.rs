@@ -9,9 +9,11 @@
 use super::player::{Output, Player, RATE};
 use super::stream::{Pcm, stream};
 use super::{Closing, Event, Failure, Playing, Report, Speech, Utterance, Voice};
-use crate::media::audio::AudioOutput;
-use crate::media::com::{ComPtr, Combase, GUID, com_call, guid, hr_check};
-use crate::w32::{HRESULT, dll_api};
+use sillar_sys::media::audio::AudioOutput;
+use sillar_sys_ffi::com::{ComPtr, Combase, GUID, guid, hr_check};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::dll_api;
+use sillar_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};

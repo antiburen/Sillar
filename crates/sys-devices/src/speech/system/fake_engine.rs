@@ -4,7 +4,7 @@
 use super::super::player::Output;
 use super::super::player::tests::Speaker;
 use super::*;
-use crate::media::com::{E_NOINTERFACE, E_NOTIMPL, IID_IUNKNOWN, S_OK};
+use sillar_sys_ffi::com::{E_NOINTERFACE, E_NOTIMPL, IID_IUNKNOWN, S_OK};
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

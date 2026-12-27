@@ -2,9 +2,10 @@
 //! `PositionChanged` y espera a que la suelten.
 
 use super::{Failure, Fix, Provider, Report, Subscription};
-use crate::media::com::{ComPtr, GUID, com_call, guid, hr_check};
-use crate::w32::HRESULT;
 use crate::winrt;
+use sillar_sys_ffi::com::{ComPtr, GUID, guid, hr_check};
+use sillar_sys_ffi::com_call;
+use sillar_sys_ffi::w32::HRESULT;
 use std::ffi::c_void;
 use std::io;
 use std::sync::Arc;

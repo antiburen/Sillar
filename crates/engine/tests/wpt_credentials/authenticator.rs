@@ -3,7 +3,9 @@
 
 use sillar_sys::crypto::keys::{Curve, EcPrivate, ec_generate, ec_public_from_private, ecdsa_sign};
 use sillar_sys::crypto::{HashAlg, hash, random_bytes};
-use sillar_sys::webauthn::{Asserted, Attachment, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL};
+use sillar_sys_devices::webauthn::{
+    Asserted, Attachment, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL,
+};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const ES256: i32 = -7;

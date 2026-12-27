@@ -12,7 +12,7 @@ pruebas = []
 
 [dependencies]
 sillar-protocol.workspace = true
-sillar-sys.workspace = true
+sillar-sys-devices.workspace = true
 sillar-url.workspace = true
 
 [lints]

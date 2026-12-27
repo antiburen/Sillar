@@ -1,7 +1,7 @@
 //! Un autenticador de mentira para las pruebas: nunca muestra nada ni guarda nada. Su
 //! conducta la decide el primer byte del reto ([`CANCEL`], [`HANG`], [`WAIT`]).
 
-use sillar_sys::webauthn::{Asserted, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL};
+use sillar_sys_devices::webauthn::{Asserted, Attested, Authenticator, Cancel, Failure, GetRequest, MakeRequest, Owner, Requirement, TRANSPORT_INTERNAL};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, PoisonError};
 

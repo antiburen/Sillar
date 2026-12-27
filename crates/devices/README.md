@@ -5,7 +5,7 @@ is sent to each renderer. No I/O and no processes: `sillar-host` says which page
 interface for the permission and sends what this crate leaves in its outbox.
 
 ## Allowed dependencies
-`sillar-protocol`, `sillar-sys` (the traits of the providers), `sillar-url`.
+`sillar-protocol`, `sillar-sys-devices` (the traits of the providers), `sillar-url`.
 
 ## Public interface
 `location`: `allowed` (secure context, opaque origins, `Permissions-Policy`) and `Location` (the requests

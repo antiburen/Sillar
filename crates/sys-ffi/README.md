@@ -23,7 +23,7 @@ None (only `std`).
 - What takes ownership of a raw handle stays private to the crate that received it.
 
 ## How to test
-It has no tests of its own: `cargo test -p sillar-sys` and `-p sillar-sys-capture` run it.
+It has no tests of its own: `cargo test -p sillar-sys`, `-p sillar-sys-capture` and `-p sillar-sys-devices` run it.
 
 ## Key files
 `src/w32.rs`, `src/k32.rs`, `src/com.rs`, `src/library.rs`, `src/linux.rs`.

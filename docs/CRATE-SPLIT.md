@@ -198,7 +198,8 @@ broker's `Processes` and stays.
 - Split `sillar-sys`: the renderer links it for IPC, sandbox, windows and processes, and with that also TLS and
   networking. Today `sillar-engine` reaches `sillar-sys` through `sillar-webapi-core -> sillar-crypto`. Done so far: the raw FFI
   that `sillar-sys` shares with the other crates with `unsafe` (Win32 types and `kernel32`, COM, loading system libraries)
-  is `sillar-sys-ffi`, and Direct3D 11 and DirectComposition are `sillar-sys-gpu`.
+  is `sillar-sys-ffi`, Direct3D 11 and DirectComposition are `sillar-sys-gpu`, and speech, location, sensors, game pads
+  and passkeys are `sillar-sys-devices`, which only the browser side links.
 - The leaf `sillar-clone` (structured clone format), so that the broker can validate messages and extract
   IndexedDB keys without linking the `sillar-webapi` core. Until then, `sillar-host` can use
   `sillar-webapi-core` (and the IndexedDB area) instead of the `sillar-webapi` facade for `validate_message`,

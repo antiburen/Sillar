@@ -1736,15 +1736,11 @@ impl Window {
         self.st.hwnd()
     }
 
-    /// HWND para la composicion por GPU (`sillar-sys-gpu`).
+    /// HWND para la composicion por GPU (`sillar-sys-gpu`) y para atarle el dialogo de claves de acceso
+    /// (`sillar-sys-devices`).
     #[doc(hidden)]
     pub fn raw_hwnd(&self) -> HWND {
         self.st.hwnd()
-    }
-
-    /// La ventana como duena de un dialogo de claves de acceso que se abre desde otro hilo.
-    pub fn passkey_owner(&self) -> crate::webauthn::Owner {
-        crate::webauthn::Owner(self.st.hwnd() as usize)
     }
 
     pub fn set_title(&self, title: &str) {

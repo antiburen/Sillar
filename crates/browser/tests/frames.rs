@@ -7655,7 +7655,7 @@ fn fakes() -> &'static (Arc<sillar_devices::location::fake::Fake>, Arc<sillar_de
 
 fn fake_devices() -> sillar_devices::Providers {
     let (location, pads, voices) = fakes();
-    pads.set(0, Some(sillar_sys::gamepad::Pad { buttons: 0x1000, ..Default::default() }));
+    pads.set(0, Some(sillar_sys_devices::gamepad::Pad { buttons: 0x1000, ..Default::default() }));
     sillar_devices::Providers {
         location: Some(location.clone()),
         gamepads: Some(pads.clone()),
@@ -7667,7 +7667,7 @@ fn fake_devices() -> sillar_devices::Providers {
 /// Un acelerometro de mentira en reposo.
 fn still_sensors() -> Arc<sillar_devices::sensors::fake::Fake> {
     let sensors = sillar_devices::sensors::fake::Fake::default();
-    sensors.set(sillar_devices::sensors::Kind::Accelerometer, sillar_sys::sensors::Reading { z: 9.8, ..Default::default() });
+    sensors.set(sillar_devices::sensors::Kind::Accelerometer, sillar_sys_devices::sensors::Reading { z: 9.8, ..Default::default() });
     Arc::new(sensors)
 }
 
