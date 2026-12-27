@@ -30,12 +30,49 @@ pub fn blend_solid(dst: &mut [u8], c: u32) {
     if sa == 0 {
         return;
     }
-    let s = c.to_le_bytes().map(|v| v as u32);
     let inv = 255 - sa;
+    #[allow(unused_mut)]
+    let mut done = 0;
+    #[cfg(target_arch = "x86_64")]
+    if let Some(t) = rsm_arch::simd::Avx2::detect()
+        && dst.len() >= 32
+    {
+        done = blend_solid_avx2(t, dst, c, inv);
+    }
+    blend_solid_scalar(&mut dst[done..], c, inv);
+}
+
+/// La mezcla pixel a pixel: la de lo que no llena un registro y la de una CPU sin AVX2.
+fn blend_solid_scalar(dst: &mut [u8], c: u32, inv: u32) {
+    let s = c.to_le_bytes().map(u32::from);
     for d in dst.as_chunks_mut::<4>().0.iter_mut() {
         for k in 0..4 {
-            d[k] = (s[k] + div255(d[k] as u32 * inv)) as u8;
+            d[k] = (s[k] + div255(u32::from(d[k]) * inv)) as u8;
         }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+rsm_arch::simd_fn! {
+    /// [`blend_solid_scalar`] de ocho en ocho pixeles, con las mismas cuentas en 16 bits
+    /// (`d * inv + 128` no pasa de 65535). Devuelve los bytes hechos.
+    fn blend_solid_avx2(Avx2; dst: &mut [u8], c: u32, inv: u32) -> usize {
+        use rsm_arch::simd;
+        use std::arch::x86_64::*;
+        let source = _mm256_set1_epi32(c as i32);
+        let (keep, half, zero) = (_mm256_set1_epi16(inv as i16), _mm256_set1_epi16(128), _mm256_setzero_si256());
+        let scaled = |v| {
+            let t = _mm256_add_epi16(_mm256_mullo_epi16(v, keep), half);
+            _mm256_srli_epi16(_mm256_add_epi16(t, _mm256_srli_epi16(t, 8)), 8)
+        };
+        let (blocks, _) = dst.as_chunks_mut::<32>();
+        for block in blocks.iter_mut() {
+            let under = simd::load256(block);
+            let low = scaled(_mm256_unpacklo_epi8(under, zero));
+            let high = scaled(_mm256_unpackhi_epi8(under, zero));
+            simd::store256(block, _mm256_add_epi8(source, _mm256_packus_epi16(low, high)));
+        }
+        blocks.len() * 32
     }
 }
 
@@ -56,22 +93,59 @@ pub fn blend_solid_mask(dst: &mut [u8], c: u32, cov: &[u8]) {
     blend_edge(rest, c, last);
 }
 
-/// Un trozo con bordes: de cuatro en cuatro, con los mismos atajos, y el resto pixel a pixel.
+/// Un trozo con bordes: de cuatro en cuatro (con SSSE3) y el resto pixel a pixel.
 #[inline]
 fn blend_edge(dst: &mut [[u8; 4]], c: u32, cov: &[u8]) {
-    let (fours, rest) = dst.as_chunks_mut::<4>();
-    let (covered, last) = cov.as_chunks::<4>();
-    for (d, m) in fours.iter_mut().zip(covered) {
-        match u32::from_ne_bytes(*m) {
-            0 => {}
-            u32::MAX => blend_solid(d.as_flattened_mut(), c),
-            _ => d.iter_mut().zip(m).for_each(|(d, &m)| blend_pixel(d, c, m)),
-        }
+    #[allow(unused_mut)]
+    let mut done = 0;
+    #[cfg(target_arch = "x86_64")]
+    if let Some(t) = rsm_arch::simd::Ssse3::detect()
+        && dst.len() >= 4
+    {
+        done = blend_edge_ssse3(t, dst.as_flattened_mut(), c, cov);
     }
-    for (d, &m) in rest.iter_mut().zip(last) {
+    for (d, &m) in dst.iter_mut().zip(cov).skip(done) {
         if m != 0 {
             blend_pixel(d, c, m);
         }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+rsm_arch::simd_fn! {
+    /// [`blend_pixel`] de cuatro en cuatro, con las mismas cuentas en 16 bits. Devuelve los
+    /// pixeles hechos.
+    fn blend_edge_ssse3(Ssse3; dst: &mut [u8], c: u32, cov: &[u8]) -> usize {
+        use rsm_arch::simd;
+        use std::arch::x86_64::*;
+        let (zero, half, full) = (_mm_setzero_si128(), _mm_set1_epi16(128), _mm_set1_epi16(255));
+        // El color de dos pixeles en 16 bits.
+        let colour = _mm_unpacklo_epi8(_mm_set1_epi32(c as i32), zero);
+        // La cobertura de cada pixel en sus cuatro canales, y el alfa (el cuarto canal en 16
+        // bits) de cada uno de dos pixeles en los suyos.
+        let spread = _mm_setr_epi8(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3);
+        let alphas = _mm_setr_epi8(6, 7, 6, 7, 6, 7, 6, 7, 14, 15, 14, 15, 14, 15, 14, 15);
+        let div = |v| {
+            let t = _mm_add_epi16(v, half);
+            _mm_srli_epi16(_mm_add_epi16(t, _mm_srli_epi16(t, 8)), 8)
+        };
+        let (blocks, _) = dst.as_chunks_mut::<16>();
+        let (covered, _) = cov.as_chunks::<4>();
+        let mut done = 0;
+        for (block, m) in blocks.iter_mut().zip(covered) {
+            done += 4;
+            if *m == [0; 4] {
+                continue;
+            }
+            let m = _mm_shuffle_epi8(_mm_cvtsi32_si128(i32::from_le_bytes(*m)), spread);
+            let under = simd::load128(block);
+            let source = [_mm_unpacklo_epi8(m, zero), _mm_unpackhi_epi8(m, zero)].map(|m| div(_mm_mullo_epi16(colour, m)));
+            let kept = [(_mm_unpacklo_epi8(under, zero), source[0]), (_mm_unpackhi_epi8(under, zero), source[1])]
+                .map(|(d, s)| div(_mm_mullo_epi16(d, _mm_sub_epi16(full, _mm_shuffle_epi8(s, alphas)))));
+            let out = _mm_add_epi8(_mm_packus_epi16(source[0], source[1]), _mm_packus_epi16(kept[0], kept[1]));
+            simd::store128(block, out);
+        }
+        done
     }
 }
 
@@ -729,6 +803,66 @@ pub fn apply_color_filter(buf: &mut [u8], f: &Filter) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blending_coverage_four_at_a_time_gives_what_one_at_a_time_gives() {
+        let mut seed = 0x6C07_8965u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for round in 0..3000 {
+            // Colores premultiplicados y sin premultiplicar.
+            let c = if next() % 2 == 0 { next() } else { next() | 0xFF00_0000 };
+            let n = next() as usize % 70;
+            let mut dst: Vec<u8> = (0..n * 4).map(|_| next() as u8).collect();
+            // Tramos vacios, llenos y de borde.
+            let kind = next() % 3;
+            let cov: Vec<u8> = (0..n)
+                .map(|i| match (next() % 6, (i / 16) % 3 == 0 && kind == 0) {
+                    (_, true) | (0, _) => 0,
+                    (1 | 2, _) => 255,
+                    _ => next() as u8,
+                })
+                .collect();
+            let mut expected = dst.clone();
+            for (d, &m) in expected.as_chunks_mut::<4>().0.iter_mut().zip(&cov) {
+                if m != 0 {
+                    blend_pixel(d, c, m);
+                }
+            }
+            blend_solid_mask(&mut dst, c, &cov);
+            assert_eq!(dst, expected, "ronda {round}: {n} pixeles de {c:08x}");
+        }
+    }
+
+    #[test]
+    fn blending_eight_at_a_time_gives_what_one_at_a_time_gives() {
+        let mut seed = 0x9E37_79B9u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        // Todo valor de destino con todo alfa, y colores sin premultiplicar tambien.
+        for alpha in 0..=255u32 {
+            let c = (next() & 0x00FF_FFFF) | (alpha << 24);
+            let mut dst: Vec<u8> = (0..=255).chain((0..800).map(|_| next() as u8)).collect();
+            let start = next() as usize % 7;
+            let end = dst.len() - next() as usize % 40;
+            let mut expected = dst.clone();
+            if alpha == 255 {
+                fill_row(&mut expected[start..end], c);
+            } else if alpha > 0 {
+                blend_solid_scalar(&mut expected[start..end], c, 255 - alpha);
+            }
+            blend_solid(&mut dst[start..end], c);
+            assert_eq!(dst, expected, "alfa {alpha}");
+        }
+    }
 
     /// El desenfoque anterior, a resolucion completa y canal a canal: la referencia.
     fn reference(buf: &mut [u8], w: usize, h: usize, ch: usize, sigma: f32) {

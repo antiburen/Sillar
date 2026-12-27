@@ -247,9 +247,10 @@ impl Renderer {
             [Op::Fill { geo: Geo::Lines(lines, rule), paint: PPaint::Solid(c), bbox }] => Some((lines, *rule, *c, *bbox)),
             _ => None,
         };
-        // Una sola imagen sin giro (`drawImage`): se muestrea directamente en lo que se entrega.
-        let image = match ops.as_slice() {
-            [Op::Fill { geo: geo @ Geo::Rect(_), paint: PPaint::Image(i), bbox }] => Some((geo, i, *bbox)),
+        // Un solo relleno con una imagen (`drawImage`) o un degradado: se muestrea directamente en
+        // lo que se entrega, sin mezclarlo antes con una capa vacia.
+        let shaded = match ops.as_slice() {
+            [Op::Fill { geo, paint: paint @ (PPaint::Image(_) | PPaint::Gradient(_)), bbox }] => Some((geo, paint, *bbox)),
             _ => None,
         };
         // Solo glifos: no hace falta pintar ni componer fuera de su caja.
@@ -269,10 +270,10 @@ impl Renderer {
                 if !ops.iter().any(|op| may_paint(op, tile)) {
                     continue;
                 }
-                if let Some((geo, image, bbox)) = image {
+                if let Some((geo, paint, bbox)) = shaded {
                     let area = tile.intersect(&bbox);
                     if !area.is_empty() {
-                        shade_tile(geo, image, area, &mut sc, &mut buf);
+                        shade_tile(geo, paint, area, &mut sc, &mut buf);
                         emit(Piece::Tile(area, &buf));
                     }
                     continue;
@@ -1151,14 +1152,14 @@ fn emit(surf: &mut Surf, clip: &Clip, area: IRect, mask: Option<(&[u8], IRect)>,
     }
 }
 
-/// Lo que `render_tile` dejaria en `area` de una baldosa vacia con solo una imagen en `geo`.
-fn shade_tile(geo: &Geo, image: &PImage, area: IRect, sc: &mut Scratch, out: &mut Vec<u8>) {
+/// Lo que `render_tile` dejaria en `area` de una baldosa vacia con solo `paint` en `geo`.
+fn shade_tile(geo: &Geo, paint: &PPaint, area: IRect, sc: &mut Scratch, out: &mut Vec<u8>) {
     let len = area.w as usize;
     raster_geo(geo, area, &mut sc.r, &mut sc.m1);
     sc.src.resize(len, 0);
     out.resize(len * area.h as usize * 4, 0);
     for (y, (row, cover)) in out.chunks_exact_mut(len * 4).zip(sc.m1.chunks_exact(len)).enumerate() {
-        image.shade(area.x, area.y + y as i32, &mut sc.src);
+        paint.shade(area.x, area.y + y as i32, &mut sc.src);
         if cover.iter().any(|&c| c != 255) {
             sc.src.iter_mut().zip(cover).for_each(|(s, &c)| *s = scale_px(*s, u32::from(c)));
         }
