@@ -50,7 +50,7 @@ are in Spanish.
 
 ## License
 
-Copyright (C) 2026 antiburen
+Copyright (C) 2026 sillar-dev
 
 Sillar is free software under the [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
 It comes with no warranty. Any third-party data it includes keeps its own license, stated next to it and
