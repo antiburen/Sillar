@@ -363,10 +363,69 @@ k32: struct TIME_ZONE_INFORMATION
 k32: struct TOKEN_DEFAULT_DACL
 k32: struct UNICODE_STRING
 library: struct SystemLibrary(*mut c_void)
+linux: const CLOCK_MONOTONIC: c_int
+linux: const CLOCK_PROCESS_CPUTIME_ID: c_int
+linux: const CLOCK_THREAD_CPUTIME_ID: c_int
+linux: const EINTR: i32
+linux: const ESRCH: i32
+linux: const MAP_ANONYMOUS: c_int
+linux: const MAP_FAILED: *mut c_void
+linux: const MAP_PRIVATE: c_int
+linux: const POLLIN: i16
+linux: const PRIO_PROCESS: c_int
+linux: const PROT_NONE: c_int
+linux: const PROT_READ: c_int
+linux: const PROT_WRITE: c_int
+linux: const SCHED_IDLE: c_int
+linux: const SCHED_RESET_ON_FORK: c_int
+linux: const SC_CLK_TCK: c_int
+linux: const SIGKILL: c_int
+linux: const SYS_PIDFD_OPEN: c_long
+linux: const SYS_PIDFD_SEND_SIGNAL: c_long
+linux: fn check(r: c_int) -> io::Result<c_int>
+linux: fn clock(clock: c_int) -> io::Result<Duration>
+linux: fn random_bytes(mut buf: &mut [u8]) -> io::Result<()>
+linux: fn random_u64() -> io::Result<u64>
+linux: pollfd.events: i16
+linux: pollfd.fd: c_int
+linux: pollfd.revents: i16
+linux: statfs.f_type: i64
+linux: statfs.rest: [u64; 15]
+linux: statvfs.f_bavail: u64
+linux: statvfs.f_bfree: u64
+linux: statvfs.f_blocks: u64
+linux: statvfs.f_bsize: u64
+linux: statvfs.f_favail: u64
+linux: statvfs.f_ffree: u64
+linux: statvfs.f_files: u64
+linux: statvfs.f_flag: u64
+linux: statvfs.f_frsize: u64
+linux: statvfs.f_fsid: u64
+linux: statvfs.f_namemax: u64
+linux: statvfs.reserved: [i32; 6]
+linux: struct pollfd
+linux: struct statfs
+linux: struct statvfs
+linux: struct timespec
+linux: struct tm
+linux: timespec.tv_nsec: i64
+linux: timespec.tv_sec: i64
+linux: tm.tm_gmtoff: c_long
+linux: tm.tm_hour: c_int
+linux: tm.tm_isdst: c_int
+linux: tm.tm_mday: c_int
+linux: tm.tm_min: c_int
+linux: tm.tm_mon: c_int
+linux: tm.tm_sec: c_int
+linux: tm.tm_wday: c_int
+linux: tm.tm_yday: c_int
+linux: tm.tm_year: c_int
+linux: tm.tm_zone: *const c_char
 macro com_call!
 macro dll_api!
 mod com
 mod k32
+mod linux
 mod w32
 unsafe impl Send for ComPtr
 unsafe impl Send for SystemLibrary
