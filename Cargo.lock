@@ -251,6 +251,7 @@ dependencies = [
 name = "sillar-engine"
 version = "0.1.0"
 dependencies = [
+ "sillar-a11y",
  "sillar-anim",
  "sillar-cache",
  "sillar-canvas",
@@ -261,6 +262,7 @@ dependencies = [
  "sillar-dom",
  "sillar-drag",
  "sillar-editing",
+ "sillar-engine-a11y",
  "sillar-engine-highlight",
  "sillar-engine-host",
  "sillar-engine-media",
@@ -288,6 +290,17 @@ dependencies = [
  "sillar-webapi",
  "sillar-webfonts",
  "sillar-webgl-gpu",
+]
+
+[[package]]
+name = "sillar-engine-a11y"
+version = "0.1.0"
+dependencies = [
+ "sillar-a11y",
+ "sillar-css",
+ "sillar-dom",
+ "sillar-editing",
+ "sillar-layout",
 ]
 
 [[package]]

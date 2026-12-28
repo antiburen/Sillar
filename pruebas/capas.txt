@@ -200,6 +200,9 @@ crate sillar-engine-highlight 7 sillar-css sillar-dom sillar-editing sillar-gfx 
 # El audio y el video de un documento sin el documento: encima de la API web de medios, debajo del motor.
 crate sillar-engine-media 7 sillar-compose sillar-css sillar-dom sillar-editing sillar-gfx sillar-layout sillar-media sillar-strings sillar-text sillar-url sillar-webapi-host sillar-webapi-media
 
+# Que es cada cosa de la pagina para un lector de pantalla: el motor le presta DOM, estilos, cajas y formularios.
+crate sillar-engine-a11y 7 sillar-a11y sillar-css sillar-dom sillar-editing sillar-layout
+
 # El contrato con quien incrusta el motor (`Host` y sus tipos): sin el motor, sin red y sin protocolo.
 crate sillar-engine-host 8 sillar-compose sillar-drag sillar-engine-media sillar-formvalue sillar-gfx sillar-js sillar-media sillar-pool sillar-text sillar-webapi-core sillar-webapi-host
 
@@ -208,7 +211,7 @@ crate sillar-engine-host 8 sillar-compose sillar-drag sillar-engine-media sillar
 # sillar-sys (docs/CRATE-SPLIT.md).
 crate sillar-engine-svg 6 sillar-css sillar-dom sillar-gfx sillar-layout sillar-smil sillar-svg sillar-text sillar-webapi-host
 crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sillar-layout sillar-svg sillar-text
-crate sillar-engine     9  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
+crate sillar-engine     9  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-engine-a11y sillar-a11y sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
 crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-nettiming sillar-html sillar-opfs sillar-host-sw sillar-corners

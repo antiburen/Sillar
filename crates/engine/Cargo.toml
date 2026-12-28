@@ -36,6 +36,8 @@ sillar-engine-svg.workspace = true
 sillar-pictures.workspace = true
 sillar-webfonts.workspace = true
 sillar-pool.workspace = true
+sillar-a11y.workspace = true
+sillar-engine-a11y.workspace = true
 
 [dev-dependencies]
 # Cuenta lo que se copia de memoria compartida (tests/webgl.rs).

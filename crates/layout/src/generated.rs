@@ -44,12 +44,26 @@ impl Generated {
 
     /// Recorre el documento y actualiza los textos. Devuelve las cajas que cambiaron.
     pub fn resolve(tree: &mut Tree, doc: &Document) -> Vec<u32> {
-        let Some(top) = doc.document_element() else {
-            return Vec::new();
-        };
         if tree.generated.by_node.is_empty() {
             return Vec::new();
         }
+        let texts = Self::walk(tree, doc, &HashMap::new(), &mut HashMap::new());
+        let mut changed = Vec::new();
+        for (b, t) in texts {
+            if tree.b(b).text.as_deref() != Some(&*t) {
+                tree.bm(b).text = Some(t.into());
+                changed.push(b);
+            }
+        }
+        changed
+    }
+
+    /// El texto de cada caja pendiente, en orden de documento; de paso, en `alts`, el de las
+    /// alternativas de `wanted`.
+    fn walk(tree: &Tree, doc: &Document, wanted: &Alternatives, alts: &mut HashMap<(NodeId, Part), String>) -> Vec<(u32, String)> {
+        let Some(top) = doc.document_element() else {
+            return Vec::new();
+        };
         let mut s = Scopes { quotes: auto_quotes(tree.lang.as_deref()), ..Scopes::default() };
         let mut texts: Vec<(u32, String)> = Vec::new();
         // (nodo, siguiente hijo, estilo)
@@ -65,8 +79,10 @@ impl Generated {
                     if crate::engine::containment(&style).any(Contain::STYLE) {
                         s.sealed.push((d, s.depth));
                     }
-                    s.pseudo(tree, n, Part::Marker, d + 1, &mut texts);
-                    s.pseudo(tree, n, Part::Before, d + 1, &mut texts);
+                    for part in [Part::Marker, Part::Before] {
+                        s.pseudo(tree, n, part, d + 1, &mut texts);
+                        s.alternative(doc, n, part, d + 1, wanted, alts);
+                    }
                     // Lo que hay dentro de un elemento sin cajas hijas no cuenta.
                     let leaf = tree.box_of(n).is_some_and(|b| matches!(tree.b(b).kind, Kind::Replaced | Kind::Br | Kind::Wbr));
                     let kid = doc.get(n).and_then(|x| x.first_child()).filter(|_| !leaf);
@@ -84,6 +100,7 @@ impl Generated {
                     stack.pop();
                     let d = stack.len() as u32;
                     s.pseudo(tree, n, Part::After, d + 1, &mut texts);
+                    s.alternative(doc, n, Part::After, d + 1, wanted, alts);
                     if let Some(&(edge, quotes)) = s.sealed.last()
                         && edge == d
                     {
@@ -95,15 +112,91 @@ impl Generated {
                 }
             }
         }
-        let mut changed = Vec::new();
-        for (b, t) in texts {
-            if tree.b(b).text.as_deref() != Some(&*t) {
-                tree.bm(b).text = Some(t.into());
-                changed.push(b);
+        texts
+    }
+}
+
+/// Las alternativas con contadores, por el elemento y el pseudoelemento que las declaran.
+type Alternatives = HashMap<(NodeId, Part), Rc<[ContentItem]>>;
+
+/// Lo que se lee de cada `::before`, `::after` y `::marker` con caja y a la vista: su texto, o el
+/// alternativo (`content: ... / ...`) si lo declara. Se calcula solo cuando se pide.
+pub(crate) fn contents(tree: &Tree, doc: &Document) -> Vec<(NodeId, Part, String)> {
+    let mut out = Vec::new();
+    // Las que piden contadores, con su sitio en `out`.
+    let mut wanted = Alternatives::new();
+    let mut late = Vec::new();
+    for x in &tree.boxes {
+        let (Some(node), part @ (Part::Before | Part::After | Part::Marker)) = (x.node, x.part) else { continue };
+        let st = x.style();
+        if x.is(flag::FREE) || st.inherited.visibility != Visibility::Visible {
+            continue;
+        }
+        let alt = match &st.misc.content {
+            Content::Items(items) => items.iter().find_map(|i| match i {
+                ContentItem::Alt(alt) => Some(alt),
+                _ => None,
+            }),
+            _ => None,
+        };
+        let text = match alt {
+            Some(alt) if alt.iter().any(|i| matches!(i, ContentItem::Counter { .. } | ContentItem::Counters { .. })) => {
+                wanted.insert((node, part), alt.clone());
+                late.push((out.len(), node, part));
+                String::new()
+            }
+            Some(alt) => {
+                let mut s = String::new();
+                for item in alt.iter() {
+                    match item {
+                        ContentItem::Text(t) => s.push_str(t),
+                        ContentItem::Attr(a, fallback) => s.push_str(doc.attr(node, a).unwrap_or(fallback)),
+                        _ => {}
+                    }
+                    if s.len() > MAX_GENERATED {
+                        break;
+                    }
+                }
+                spoken(s)
+            }
+            None if x.kind == Kind::Symbol => match &st.inherited.list_style_type {
+                ListStyleType::Named(n) if &*n.0 == "circle" => "\u{25e6} ".into(),
+                ListStyleType::Named(n) if &*n.0 == "square" => "\u{25aa} ".into(),
+                _ => "\u{2022} ".into(),
+            },
+            None => {
+                let mut s = String::new();
+                let mut stack: Vec<u32> = x.raw.iter().rev().copied().collect();
+                while let Some(b) = stack.pop() {
+                    let b = tree.b(b);
+                    if let Some(t) = &b.text {
+                        s.push_str(t);
+                    }
+                    if s.len() > MAX_GENERATED {
+                        break;
+                    }
+                    stack.extend(b.raw.iter().rev());
+                }
+                s
+            }
+        };
+        out.push((node, part, text));
+    }
+    if !wanted.is_empty() {
+        let mut alts = HashMap::new();
+        Generated::walk(tree, doc, &wanted, &mut alts);
+        for (at, node, part) in late {
+            if let Some(t) = alts.remove(&(node, part)) {
+                out[at].2 = spoken(t);
             }
         }
-        changed
     }
+    out
+}
+
+/// Un texto alternativo se dice como palabras aparte, igual que el `alt` de una imagen.
+fn spoken(alt: String) -> String {
+    if alt.is_empty() { alt } else { format!(" {alt} ") }
 }
 
 #[derive(Default)]
@@ -197,6 +290,26 @@ impl Scopes {
                 *v = x;
             }
         }
+    }
+
+    fn alternative(&mut self, doc: &Document, n: NodeId, part: Part, level: u32, wanted: &Alternatives, out: &mut HashMap<(NodeId, Part), String>) {
+        if wanted.is_empty() {
+            return;
+        }
+        let Some(items) = wanted.get(&(n, part)) else { return };
+        let mut s = String::new();
+        for item in items.iter() {
+            match item {
+                ContentItem::Text(t) => s.push_str(t),
+                ContentItem::Attr(a, fallback) => s.push_str(doc.attr(n, a).unwrap_or(fallback)),
+                ContentItem::Counter { .. } | ContentItem::Counters { .. } => s.push_str(&self.item(item, &Quotes::None, level)),
+                _ => {}
+            }
+            if s.len() > MAX_GENERATED {
+                break;
+            }
+        }
+        out.insert((n, part), s);
     }
 
     fn pseudo(&mut self, tree: &Tree, n: NodeId, part: Part, level: u32, out: &mut Vec<(u32, String)>) {

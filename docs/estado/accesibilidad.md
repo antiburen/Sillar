@@ -1,7 +1,8 @@
 # Accesibilidad
 
-**Resumen:** Existen el modelo común (`sillar-a11y`) y los proveedores de UI Automation de Windows
-(`sillar-sys-a11y`). Nada está conectado: el navegador no crea ninguno todavía y un lector de pantalla no puede leer ni
+**Resumen:** Existen el modelo común (`sillar-a11y`), los proveedores de UI Automation de Windows (`sillar-sys-a11y`)
+y el cálculo del árbol desde el documento (`sillar-engine-a11y`): qué nodos entran, roles, nombres y descripciones.
+Nada está conectado: el navegador no pide el árbol ni crea ningún proveedor, y un lector de pantalla no puede leer ni
 las páginas ni la interfaz. No se ha probado con ningún lector.
 
 ## Lo que hay (`sillar-a11y`)
@@ -36,6 +37,25 @@ las páginas ni la interfaz. No se ha probado con ningún lector.
   esté extendida, probarlo, y poner `PROGRAM_NAME` en la constante.
 - Ni con uno ni con otro hay todavía modo de navegación en NVDA: el documento necesita el patrón de texto.
 
+## Lo que hay en el motor (`sillar-engine-a11y`)
+- `Page::accessibility_tree` calcula el árbol entero cuando se pide; sin nadie que pida no se calcula ni se guarda nada.
+  `get_computed_role` y `get_computed_label` solo existen en el corredor de pruebas.
+- Qué entra: se excluye lo oculto (`display: none`, `visibility`, `content-visibility: hidden`, `aria-hidden`, `inert`,
+  fuera de un diálogo modal, sin `slot`), se siguen `aria-owns` y las imágenes con mapa, y lo de adorno deja a sus hijos.
+- Roles de WAI-ARIA, HTML-AAM, SVG-AAM, DPUB-ARIA y `math`; nombre y descripción según accname.
+- Contraseñas (y lo que lo haya sido o se pinte con `-webkit-text-security`): solo su longitud.
+- Topes: los nombres de una consulta comparten un presupuesto de trabajo proporcional al documento; al agotarse salen
+  cortados. 8 MiB de nombres y descripciones por documento, además de los topes del modelo.
+
+Sin hacer en el motor:
+- Estados, valores, rectángulos, relaciones de tabla, texto por líneas, regiones vivas y cambios incrementales (cada
+  petición calcula el árbol entero).
+- Solo el documento principal: los marcos no se cosen.
+- `aria-actions`, «nombre desde el encabezado», el rol `group` de `div` con `autofocus`/`draggable` y el `<legend>` de
+  `<optgroup>` (todo ello aún en borrador).
+- `get_accessibility_properties_for_element`.
+- MathML más allá de `math` y su `alttext`.
+
 ## Decisiones del modelo
 - Un nodo se quita dejando de nombrarlo en los hijos de su padre; no hay un cambio «quitar».
 - Un nodo que cambia de padre se manda entero, con sus descendientes (como hace Chromium al reubicar). Los que no se
@@ -51,7 +71,7 @@ las páginas ni la interfaz. No se ha probado con ningún lector.
 
 ## Medido
 `cargo run --release -p sillar-a11y --example medir`, en un equipo cargado, mínimo de varias repeticiones; páginas
-sintéticas con textos de 55 bytes. No incluye calcular el árbol (eso es del motor, que no existe aún).
+sintéticas con textos de 55 bytes. No incluye calcular el árbol en el motor, que no está medido.
 
 | | 5 000 nodos | 50 000 nodos |
 |---|---|---|
@@ -68,7 +88,7 @@ La foto copia el índice de nodos entero: en páginas enormes que cambian mucho 
 
 ## Falta
 - Conectarlo: que el navegador cree la plataforma, mande el árbol y atienda las acciones.
-- Roles y nombres calculados desde el DOM (HTML-AAM, ACCNAME), estados y anuncios: motor.
+- Estados, valores, tablas y anuncios: motor.
 - Mensajes, ruta, marcos y niveles: protocolo, renderer y host. Volver a no hacer nada cuando el lector se va.
 - Árbol de la interfaz del navegador y sus acciones.
 - Patrón de texto de UI Automation (posiciones por carácter y rectángulos de un tramo), `ExpandCollapse`, selección,

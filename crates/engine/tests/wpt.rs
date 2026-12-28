@@ -82,7 +82,8 @@ fn out_of_memory() -> (usize, usize, String) {
 }
 
 /// `testdriver-vendor.js` del arnes: los clics de `test_driver` son clics de verdad del motor, y
-/// lo mismo el tabulador (las demas teclas no se dan).
+/// lo mismo el tabulador (las demas teclas no se dan). El papel y el nombre calculados solo
+/// existen aqui: en una pagina de verdad no hay quien los conteste.
 const TESTDRIVER: &str = r#"
 window.__clicks = [];
 if (window.test_driver_internal) {
@@ -109,8 +110,37 @@ if (window.test_driver_internal) {
     }
     return tabs(list);
   };
+  window.__asks = [];
+  const ask = what => element => new Promise(done => __asks.push({ element, what, done }));
+  test_driver_internal.get_computed_role = ask('role');
+  test_driver_internal.get_computed_label = ask('name');
+  // El camino hasta el elemento desde el documento; `s` entra en la raiz de sombra.
+  window.__path = element => {
+    const path = [];
+    for (let n = element; n !== document;) {
+      if (n instanceof ShadowRoot) { path.unshift('s'); n = n.host; continue; }
+      if (!n.parentNode) return '-';
+      path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+      n = n.parentNode;
+    }
+    return path.join('.');
+  };
 }
 "#;
+
+/// Contesta a `get_computed_role` y `get_computed_label`, unas pocas preguntas por vuelta.
+fn serve_accessibility(t: &mut Test) {
+    for _ in 0..16 {
+        let next = t.page.eval(&mut t.host, "self.__asks && __asks.length ? __asks[0].what + ':' + __path(__asks[0].element) : ''");
+        let next = next.and_then(|r| r.ok()).unwrap_or_default();
+        let Some((what, path)) = next.trim_matches('"').split_once(':') else { return };
+        let path: Vec<Option<usize>> = path.split('.').map(|s| s.parse().ok()).collect();
+        let computed = t.page.computed_accessibility(&path);
+        let answer = if what == "role" { computed.role.to_string() } else { computed.name };
+        let answer: String = answer.chars().map(|c| format!("\\u{{{:x}}}", u32::from(c))).collect();
+        let _ = t.page.eval(&mut t.host, &format!("__asks.shift().done(\"{answer}\")"));
+    }
+}
 
 /// Hace de navegador: concede la pantalla completa (con una ventana mayor) y la quita.
 fn serve_fullscreen(t: &mut Test) -> usize {
@@ -440,6 +470,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
         serve_pointer_lock(&mut t);
         serve_clicks(&mut t);
         serve_keys(&mut t);
+        serve_accessibility(&mut t);
         serve_fullscreen(&mut t);
         serve_picture_in_picture(&mut t);
         passkeys.serve(&mut t);

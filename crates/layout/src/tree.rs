@@ -1288,7 +1288,7 @@ impl Tree {
                     kids.push(self.image_box(node, st, n));
                     continue;
                 }
-                ContentItem::Image(_) => continue,
+                ContentItem::Image(_) | ContentItem::Alt(_) => continue,
                 _ => {
                     let b = self.pending_text(node, st.clone());
                     self.generated.add(node, b, item.clone());

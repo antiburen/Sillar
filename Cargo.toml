@@ -69,6 +69,7 @@ sillar-scroll-timeline = { path = "crates/scroll-timeline" }
 sillar-compose = { path = "crates/compose" }
 sillar-corners = { path = "crates/corners" }
 sillar-editing = { path = "crates/editing" }
+sillar-engine-a11y = { path = "crates/engine-a11y" }
 sillar-smil = { path = "crates/smil" }
 sillar-svg = { path = "crates/svg" }
 sillar-pictures = { path = "crates/pictures" }

@@ -699,6 +699,9 @@ pub enum ContentItem {
     CloseQuote,
     NoOpenQuote,
     NoCloseQuote,
+    /// El texto alternativo (`/ ...`), que solo lee la accesibilidad: el ultimo de la lista. No se
+    /// pinta ni se serializa.
+    Alt(Rc<[ContentItem]>),
 }
 
 impl CssValue for Content {
@@ -726,42 +729,27 @@ impl CssValue for Content {
             }) {
                 items.push(k);
             } else if let Some((name, mut f)) = p.any_function() {
-                let style = |f: &mut Parser| {
-                    if !f.comma() {
-                        return Some(ListStyleType::named("decimal"));
-                    }
-                    ListStyleType::parse(f, cx)
-                };
-                items.push(match &*lower(name) {
-                    "counter" => {
-                        let name = Ident::custom(&mut f, &["none"])?;
-                        ContentItem::Counter { name, style: style(&mut f)? }
-                    }
-                    "counters" => {
-                        let name = Ident::custom(&mut f, &["none"])?;
-                        let separator = f.comma().then(|| f.string())??.into();
-                        ContentItem::Counters { name, separator, style: style(&mut f)? }
-                    }
-                    "attr" => {
-                        let name = f.ident()?.into();
-                        let fallback = if f.comma() { f.string()?.into() } else { "".into() };
-                        ContentItem::Attr(name, fallback)
-                    }
-                    _ => return None,
-                });
-                f.finish()?;
+                items.push(Self::function(&lower(name), &mut f, cx)?);
             } else {
                 break;
             }
         }
-        // Texto alternativo: se valida y se descarta.
         if p.delim('/') {
-            let mut any = false;
-            while p.string().is_some() || p.function("attr").is_some() {
-                any = true;
+            let mut alt = Vec::new();
+            loop {
+                if let Some(s) = p.string() {
+                    alt.push(ContentItem::Text(s.into()));
+                } else if let Some((name, mut f)) = p.attempt(|p| p.any_function().filter(|f| matches!(&*lower(f.0), "attr" | "counter" | "counters"))) {
+                    alt.push(Self::function(&lower(name), &mut f, cx)?);
+                } else {
+                    break;
+                }
             }
-            if !any {
+            if alt.is_empty() {
                 return None;
+            }
+            if !items.is_empty() {
+                items.push(ContentItem::Alt(alt.into()));
             }
         }
         (!items.is_empty()).then(|| Self::Items(items.into()))
@@ -773,6 +761,9 @@ impl CssValue for Content {
             Self::Items(i) => i,
         };
         for (i, item) in items.iter().enumerate() {
+            if matches!(item, ContentItem::Alt(_)) {
+                continue;
+            }
             out.push_str(if i > 0 { " " } else { "" });
             let style = |s: &ListStyleType, out: &mut String| {
                 if *s != ListStyleType::named("decimal") {
@@ -809,8 +800,40 @@ impl CssValue for Content {
                 ContentItem::CloseQuote => out.push_str("close-quote"),
                 ContentItem::NoOpenQuote => out.push_str("no-open-quote"),
                 ContentItem::NoCloseQuote => out.push_str("no-close-quote"),
+                ContentItem::Alt(_) => {}
             }
         }
+    }
+}
+
+impl Content {
+    /// `attr()`, `counter()` o `counters()`; `f`, sus argumentos.
+    fn function(name: &str, f: &mut Parser, cx: &Ctx) -> Option<ContentItem> {
+        let style = |f: &mut Parser| {
+            if !f.comma() {
+                return Some(ListStyleType::named("decimal"));
+            }
+            ListStyleType::parse(f, cx)
+        };
+        let item = match name {
+            "counter" => {
+                let name = Ident::custom(f, &["none"])?;
+                ContentItem::Counter { name, style: style(f)? }
+            }
+            "counters" => {
+                let name = Ident::custom(f, &["none"])?;
+                let separator = f.comma().then(|| f.string())??.into();
+                ContentItem::Counters { name, separator, style: style(f)? }
+            }
+            "attr" => {
+                let name = f.ident()?.into();
+                let fallback = if f.comma() { f.string()?.into() } else { "".into() };
+                ContentItem::Attr(name, fallback)
+            }
+            _ => return None,
+        };
+        f.finish()?;
+        Some(item)
     }
 }
 

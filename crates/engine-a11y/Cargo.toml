@@ -1,0 +1,17 @@
+[package]
+name = "sillar-engine-a11y"
+description = "Que es cada cosa de la pagina para un lector de pantalla: que entra, papeles y nombres"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-a11y.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-editing.workspace = true
+sillar-layout.workspace = true
+
+[lints]
+workspace = true

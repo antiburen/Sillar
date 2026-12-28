@@ -430,6 +430,12 @@ impl Layout {
         self.visited.get()
     }
 
+    /// El texto de cada `::before`, `::after` y `::marker` con caja, para la accesibilidad (ver
+    /// `content: ... / ...`). Recorre las cajas cada vez: no se guarda nada.
+    pub fn generated_content(&self, doc: &Document) -> Vec<(NodeId, Part, String)> {
+        generated::contents(&self.tree, doc)
+    }
+
     pub fn memory_usage(&self) -> MemoryUsage {
         let (boxes, box_bytes) = self.tree.memory();
         let (fragments, fragment_bytes) = self.store.memory();
