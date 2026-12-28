@@ -18,6 +18,7 @@ pub mod color;
 pub mod computed;
 #[doc(hidden)]
 pub mod context;
+mod corner;
 #[doc(hidden)]
 pub mod custom;
 #[doc(hidden)]
@@ -45,3 +46,4 @@ mod text_box;
 mod timeline;
 pub mod values;
 mod written;
+pub use corner::CornerShape;

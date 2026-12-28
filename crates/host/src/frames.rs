@@ -58,8 +58,8 @@ use sillar_headerpolicy::embed;
 use sillar_net::permissions_policy::Container;
 use sillar_net::{Canceller, Event, Fetch, Request};
 use sillar_protocol::{
-    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, InputEvent, LoadState, NetErrorCode, PageId, Place, Rect, ReferrerPolicy,
-    ToBrowser, ToRenderer, WindowOp, WindowRef, limits, sandbox,
+    Bytes, Cursor, Disposition, DocumentId, FocusAt, FrameId, FramePlacement, FrameShape, InputEvent, LoadState, NetErrorCode, PageId, Place, Rect,
+    ReferrerPolicy, ToBrowser, ToRenderer, WindowOp, WindowRef, limits, sandbox,
 };
 use sillar_url::{Origin, Site, Url};
 use std::collections::HashMap;
@@ -286,9 +286,37 @@ fn inside(r: &Rect, x: i32, y: i32) -> bool {
     x >= r.x && y >= r.y && x < r.x.saturating_add(r.width) && y < r.y.saturating_add(r.height)
 }
 
-/// Copia `src` (BGRA premultiplicado) sobre `dst` en `at`, dentro de `clip` y fuera de `holes`.
+/// El contorno de las esquinas con forma de un marco, en la superficie de la pestana, y los de los
+/// marcos que lo contienen.
+struct Mask<'a> {
+    /// Donde empieza la caja de borde de su elemento.
+    at: (f32, f32),
+    outline: sillar_corners::Contour,
+    up: Option<&'a Mask<'a>>,
+}
+
+impl<'a> Mask<'a> {
+    /// El de `shape` para el marco cuya caja de contenido es `rect`, que empieza en `at`.
+    fn new(shape: &FrameShape, rect: &Rect, at: (i32, i32), up: Option<&'a Mask<'a>>) -> Mask<'a> {
+        let [top, right, bottom, left] = shape.insets;
+        let corners = sillar_corners::Corners { radii: shape.radii, k: shape.k };
+        let outline = sillar_corners::Contour::new(rect.width as f32 + left + right, rect.height as f32 + top + bottom, &corners, shape.insets);
+        Mask { at: (at.0 as f32 - left, at.1 as f32 - top), outline, up }
+    }
+
+    /// Las columnas de `x0..x1` de la fila `y` cuyo centro queda dentro de todos.
+    fn row(&self, y: i32, x0: i32, x1: i32) -> (i32, i32) {
+        let Some((l, r)) = self.outline.span(y as f32 + 0.5 - self.at.1) else { return (x0, x0) };
+        let column = |x: f32| (self.at.0 + x - 0.5).ceil() as i32;
+        let (x0, x1) = (x0.max(column(l)), x1.min(column(r)));
+        self.up.map_or((x0, x1), |up| up.row(y, x0, x1))
+    }
+}
+
+/// Copia `src` (BGRA premultiplicado) sobre `dst` en `at`, dentro de `clip` y de `mask` y fuera de
+/// `holes`.
 #[allow(clippy::too_many_arguments)]
-fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &sillar_gfx::Image, at: (i32, i32), clip: sillar_gfx::IRect, holes: &[sillar_gfx::IRect]) {
+fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &sillar_gfx::Image, at: (i32, i32), clip: sillar_gfx::IRect, holes: &[sillar_gfx::IRect], mask: Option<&Mask>) {
     let area =
         sillar_gfx::IRect::new(at.0, at.1, src.width as i32, src.height as i32).intersect(&clip).intersect(&sillar_gfx::IRect::new(0, 0, dw as i32, dh as i32));
     if area.is_empty() {
@@ -297,7 +325,11 @@ fn blit(dst: &mut [u8], dw: u32, dh: u32, src: &sillar_gfx::Image, at: (i32, i32
     let mut spans: Vec<(i32, i32)> = Vec::with_capacity(8);
     for y in area.y..area.bottom() {
         spans.clear();
-        spans.push((area.x, area.right()));
+        let (x0, x1) = mask.map_or((area.x, area.right()), |m| m.row(y, area.x, area.right()));
+        if x0 >= x1 {
+            continue;
+        }
+        spans.push((x0, x1));
         for h in holes.iter().filter(|h| y >= h.y && y < h.bottom()) {
             let mut next = Vec::with_capacity(spans.len() + 1);
             for &(a, b) in &spans {
@@ -2399,12 +2431,23 @@ impl Processes {
 
     fn paint_frames(&self, top: PageId, dst: &mut [u8], w: u32, h: u32, damage: &[Rect]) {
         for r in damage.iter().filter_map(|r| r.clip(w, h)) {
-            self.paint_children(top, dst, w, h, (0, 0), irect(&r), &[], 0);
+            self.paint_children(top, dst, w, h, (0, 0), irect(&r), &[], None, 0);
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_children(&self, page: PageId, dst: &mut [u8], w: u32, h: u32, at: (i32, i32), clip: sillar_gfx::IRect, holes: &[sillar_gfx::IRect], depth: u32) {
+    fn paint_children(
+        &self,
+        page: PageId,
+        dst: &mut [u8],
+        w: u32,
+        h: u32,
+        at: (i32, i32),
+        clip: sillar_gfx::IRect,
+        holes: &[sillar_gfx::IRect],
+        mask: Option<&Mask>,
+        depth: u32,
+    ) {
         let Some(p) = self.pages.get(&page) else { return };
         if depth > limits::MAX_FRAME_DEPTH {
             return;
@@ -2419,10 +2462,12 @@ impl Processes {
             }
             let mut all: Vec<sillar_gfx::IRect> = holes.to_vec();
             all.extend(place.covers.iter().map(|c| irect(c).translate(at.0, at.1)));
+            let own = place.shape.as_ref().map(|s| Mask::new(s, &place.rect, origin, mask));
+            let mask = own.as_ref().or(mask);
             if let Some(img) = &cp.content {
-                blit(dst, w, h, img, origin, area, &all);
+                blit(dst, w, h, img, origin, area, &all, mask);
             }
-            self.paint_children(child, dst, w, h, origin, area, &all, depth + 1);
+            self.paint_children(child, dst, w, h, origin, area, &all, mask, depth + 1);
         }
     }
 
@@ -2499,7 +2544,9 @@ impl Processes {
             let (lx, ly) = (x - at.0, y - at.1);
             let hit = p.tree.placements.iter().rev().find_map(|pl| {
                 let child = self.frames.get(&self.child_frame(page, pl.frame)?)?.page?;
-                (pl.input && inside(&pl.clip, lx, ly) && inside(&pl.rect, lx, ly) && !pl.covers.iter().any(|c| inside(c, lx, ly))).then_some((child, pl.rect))
+                let open = pl.input && inside(&pl.clip, lx, ly) && inside(&pl.rect, lx, ly) && !pl.covers.iter().any(|c| inside(c, lx, ly));
+                let shaped = || pl.shape.as_ref().is_none_or(|s| Mask::new(s, &pl.rect, (pl.rect.x, pl.rect.y), None).row(ly, lx, lx + 1) == (lx, lx + 1));
+                (open && shaped()).then_some((child, pl.rect))
             });
             match hit {
                 Some((child, r)) => {
@@ -2660,14 +2707,35 @@ mod tests {
         let mut dst = [10u8, 10, 10, 255].repeat(8 * 4);
         let src = image(4, 4, [200, 0, 0, 255]);
         // Marco en (2,0), recortado a las columnas 2..5 y tapado en la fila 1.
-        blit(&mut dst, 8, 4, &src, (2, 0), sillar_gfx::IRect::new(2, 0, 3, 4), &[sillar_gfx::IRect::new(0, 1, 8, 1)]);
+        blit(&mut dst, 8, 4, &src, (2, 0), sillar_gfx::IRect::new(2, 0, 3, 4), &[sillar_gfx::IRect::new(0, 1, 8, 1)], None);
         let px = |d: &[u8], x: usize, y: usize| d[(y * 8 + x) * 4];
         assert_eq!((px(&dst, 1, 0), px(&dst, 2, 0), px(&dst, 4, 0), px(&dst, 5, 0)), (10, 200, 200, 10));
         assert_eq!((px(&dst, 2, 1), px(&dst, 4, 1)), (10, 10), "lo que el documento pinta encima no se pisa");
         assert_eq!(px(&dst, 3, 3), 200);
         // Fuera de la imagen de destino no se escribe.
-        blit(&mut dst, 8, 4, &src, (6, 2), sillar_gfx::IRect::new(-50, -50, 500, 500), &[]);
+        blit(&mut dst, 8, 4, &src, (6, 2), sillar_gfx::IRect::new(-50, -50, 500, 500), &[], None);
         assert_eq!((px(&dst, 7, 3), px(&dst, 5, 3)), (200, 10));
+    }
+
+    #[test]
+    fn shaped_frames_are_clipped_row_by_row() {
+        // Un marco de 40x40 en (10, 10), sin borde, con muescas de 10; el de fuera, con un bisel.
+        let inner = FrameShape { radii: [(10.0, 10.0); 4], k: [-100.0; 4], insets: [0.0; 4] };
+        let outer = FrameShape { radii: [(20.0, 20.0); 4], k: [0.0; 4], insets: [5.0; 4] };
+        let rect = Rect::new(10, 10, 40, 40);
+        let own = Mask::new(&inner, &rect, (10, 10), None);
+        assert_eq!(own.row(10, 0, 100), (20, 40));
+        assert_eq!(own.row(30, 0, 100), (10, 50));
+        assert_eq!(own.row(9, 0, 100), (0, 0), "fuera de la forma no queda nada");
+        // El bisel de fuera (de 20, en una caja de 0 a 60) corta mas que la muesca de dentro.
+        let up = Mask::new(&outer, &Rect::new(5, 5, 50, 50), (5, 5), None);
+        let both = Mask::new(&inner, &rect, (10, 10), Some(&up));
+        let (x0, x1) = both.row(10, 0, 100);
+        assert!(x0 >= 20 && x1 <= 40, "{x0} {x1}");
+        let mut dst = [0u8, 0, 0, 255].repeat(64 * 64);
+        blit(&mut dst, 64, 64, &image(40, 40, [200, 0, 0, 255]), (10, 10), sillar_gfx::IRect::new(0, 0, 64, 64), &[], Some(&own));
+        let px = |x: usize, y: usize| dst[(y * 64 + x) * 4];
+        assert_eq!((px(12, 12), px(47, 47), px(30, 30), px(22, 12), px(12, 22)), (0, 0, 200, 200, 200));
     }
 
     #[test]
@@ -2675,7 +2743,7 @@ mod tests {
         let mut dst = [100u8, 100, 100, 255].repeat(4);
         // Mitad transparente, premultiplicado; y un pixel del todo transparente.
         let src = sillar_gfx::Image::new(2, 2, [[50, 0, 0, 128], [0, 0, 0, 0], [255, 255, 255, 255], [0, 0, 0, 0]].concat()).unwrap();
-        blit(&mut dst, 2, 2, &src, (0, 0), sillar_gfx::IRect::new(0, 0, 2, 2), &[]);
+        blit(&mut dst, 2, 2, &src, (0, 0), sillar_gfx::IRect::new(0, 0, 2, 2), &[], None);
         assert_eq!(&dst[0..4], &[100, 50, 50, 255]);
         assert_eq!(&dst[4..8], &[100, 100, 100, 255], "un marco sin fondo deja ver la pagina");
         assert_eq!(&dst[8..12], &[255, 255, 255, 255]);

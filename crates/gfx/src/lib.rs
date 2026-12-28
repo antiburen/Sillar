@@ -13,6 +13,7 @@
 
 mod bitmap;
 pub mod blend;
+pub mod border;
 pub mod codec;
 pub mod colrpaint;
 pub mod convolve;

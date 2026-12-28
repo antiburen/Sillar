@@ -8,8 +8,10 @@
 mod compose;
 pub mod display;
 pub mod paper;
+mod shaped;
 
 pub use compose::*;
+pub use shaped::{Corners, Shape};
 
 /// Marcos (`<iframe>`) con contenido por documento; los demas se quedan vacios.
 pub const MAX_FRAMES: usize = 256;

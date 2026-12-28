@@ -1,0 +1,12 @@
+[package]
+name = "sillar-corners"
+description = "Geometria de las esquinas con forma (corner-shape)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

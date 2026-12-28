@@ -29,6 +29,7 @@ mod stylesheet;
 mod stylist;
 mod supports;
 mod tree_counts;
+pub use sillar_css_values::CornerShape;
 pub use sillar_css_values::motion;
 pub use sillar_css_values::values;
 pub use sillar_css_values::{anchor, position_try};

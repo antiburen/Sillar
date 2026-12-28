@@ -27,7 +27,7 @@ use sillar_css::{ComputedStyle, VisitedColors};
 use sillar_dom::{Document, Namespace, NodeId};
 use sillar_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
 pub(crate) use sillar_engine_paint::{content_box, padding_box, whole};
-use sillar_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
+use sillar_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Rect, Transform};
 use sillar_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -466,7 +466,7 @@ impl<'a> Painter<'a> {
                 let Some(st) = self.v.layout.paint_style(i) else { return false };
                 let r = self.snap(i.rect);
                 let open = i.rect.w > MAX_LEN || i.rect.h > MAX_LEN;
-                let radii = if open { Radii::default() } else { inner_radii(st, i.rect, self.s) };
+                let radii = if open { Default::default() } else { inner_radii(st, i.rect, self.s) };
                 // Un campo de texto recorta su contenido por su cuenta.
                 if !self.rec.visible(&r) {
                     return false;
@@ -809,7 +809,7 @@ impl<'a> Painter<'a> {
                 // Al que es inerte (un modal delante, `inert`) o lleva `pointer-events: none` el
                 // raton no llega, tape o no algo pintado su hueco.
                 let input = st.inherited.pointer_events != PointerEvents::None && !self.doc.is_inert(n, self.v.modal_dialog(self.doc));
-                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect), input);
+                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect), input, content_radii(st, i.rect, self.s));
             }
             _ => {}
         }
@@ -911,7 +911,7 @@ impl<'a> Painter<'a> {
 
     /// Donde va un contenido de ese tamano natural segun `object-fit` y `object-position`, la
     /// caja que lo recorta y sus radios, en pixeles.
-    fn fit(&self, size: sillar_layout::NaturalSize, i: &PaintItem, st: &ComputedStyle) -> (Rect, Rect, Radii) {
+    fn fit(&self, size: sillar_layout::NaturalSize, i: &PaintItem, st: &ComputedStyle) -> (Rect, Rect, sillar_compose::Corners) {
         let (bw, bh) = (i.rect.w, i.rect.h);
         let ratio = size.ratio();
         let natural = (size.width.unwrap_or(bw), size.height.unwrap_or(bh));

@@ -422,8 +422,9 @@ No soportado o pendiente:
 - Historial: cargar otro documento en un marco no añade entrada (atrás no lo deshace). `<object>` y `<embed>` con
   documentos.
 - `<frameset>`: los bordes se pintan lisos y no en relieve; si los píxeles fijos no caben, se salen en vez de encogerse.
-- El marco se compone recto y opaco: no se aplican transformaciones, opacidad ni esquinas redondeadas de su elemento. Lo que la
-  página pinta encima de un marco se respeta por rectángulos.
+- El marco se compone recto y opaco: no se aplican transformaciones, opacidad ni esquinas redondeadas de su elemento. Con un
+  `corner-shape` que no sea `round`, sí se recorta a su forma (píxeles y ratón), sin suavizado. Lo que la página pinta encima
+  de un marco se respeta por rectángulos, y los recortes con forma de sus antepasados no le llegan.
 - La rueda no pasa a la página al llegar al final de un marco; la búsqueda no entra en
   los marcos.
 - Política de permisos (`allow`, `allowfullscreen` y la cabecera `Permissions-Policy`, con la de cada documento de arriba):

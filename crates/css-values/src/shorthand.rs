@@ -99,6 +99,52 @@ shorthands! {
     BorderRadius "border-radius"
         [border_top_left_radius border_top_right_radius border_bottom_right_radius
          border_bottom_left_radius];
+    CornerShape "corner-shape"
+        [corner_top_left_shape corner_top_right_shape
+         corner_bottom_right_shape corner_bottom_left_shape];
+    CornerTopShape "corner-top-shape" [corner_top_left_shape corner_top_right_shape];
+    CornerRightShape "corner-right-shape" [corner_top_right_shape corner_bottom_right_shape];
+    CornerBottomShape "corner-bottom-shape" [corner_bottom_left_shape corner_bottom_right_shape];
+    CornerLeftShape "corner-left-shape" [corner_top_left_shape corner_bottom_left_shape];
+    CornerBlockStartShape "corner-block-start-shape" [corner_start_start_shape corner_start_end_shape];
+    CornerBlockEndShape "corner-block-end-shape" [corner_end_start_shape corner_end_end_shape];
+    CornerInlineStartShape "corner-inline-start-shape" [corner_start_start_shape corner_end_start_shape];
+    CornerInlineEndShape "corner-inline-end-shape" [corner_start_end_shape corner_end_end_shape];
+    CornerTopLeft "corner-top-left" [corner_top_left_shape border_top_left_radius];
+    CornerTopRight "corner-top-right" [corner_top_right_shape border_top_right_radius];
+    CornerBottomRight "corner-bottom-right" [corner_bottom_right_shape border_bottom_right_radius];
+    CornerBottomLeft "corner-bottom-left" [corner_bottom_left_shape border_bottom_left_radius];
+    CornerStartStart "corner-start-start" [corner_start_start_shape border_start_start_radius];
+    CornerStartEnd "corner-start-end" [corner_start_end_shape border_start_end_radius];
+    CornerEndStart "corner-end-start" [corner_end_start_shape border_end_start_radius];
+    CornerEndEnd "corner-end-end" [corner_end_end_shape border_end_end_radius];
+    CornerTop "corner-top"
+        [corner_top_left_shape corner_top_right_shape
+         border_top_left_radius border_top_right_radius];
+    CornerRight "corner-right"
+        [corner_top_right_shape corner_bottom_right_shape
+         border_top_right_radius border_bottom_right_radius];
+    CornerBottom "corner-bottom"
+        [corner_bottom_left_shape corner_bottom_right_shape
+         border_bottom_left_radius border_bottom_right_radius];
+    CornerLeft "corner-left"
+        [corner_top_left_shape corner_bottom_left_shape
+         border_top_left_radius border_bottom_left_radius];
+    CornerBlockStart "corner-block-start"
+        [corner_start_start_shape corner_start_end_shape
+         border_start_start_radius border_start_end_radius];
+    CornerBlockEnd "corner-block-end"
+        [corner_end_start_shape corner_end_end_shape
+         border_end_start_radius border_end_end_radius];
+    CornerInlineStart "corner-inline-start"
+        [corner_start_start_shape corner_end_start_shape
+         border_start_start_radius border_end_start_radius];
+    CornerInlineEnd "corner-inline-end"
+        [corner_start_end_shape corner_end_end_shape
+         border_start_end_radius border_end_end_radius];
+    Corner "corner"
+        [corner_top_left_shape corner_top_right_shape corner_bottom_right_shape corner_bottom_left_shape
+         border_top_left_radius border_top_right_radius border_bottom_right_radius border_bottom_left_radius];
     BorderImage "border-image"
         [border_image_source border_image_slice border_image_width border_image_outset
          border_image_repeat];
@@ -823,6 +869,32 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
                 (ids[3], V::border_top_left_radius(d)),
             ]
         }
+        S::CornerShape
+        | S::CornerTopShape
+        | S::CornerRightShape
+        | S::CornerBottomShape
+        | S::CornerLeftShape
+        | S::CornerBlockStartShape
+        | S::CornerBlockEndShape
+        | S::CornerInlineStartShape
+        | S::CornerInlineEndShape
+        | S::CornerTopLeft
+        | S::CornerTopRight
+        | S::CornerBottomRight
+        | S::CornerBottomLeft
+        | S::CornerStartStart
+        | S::CornerStartEnd
+        | S::CornerEndStart
+        | S::CornerEndEnd
+        | S::CornerTop
+        | S::CornerRight
+        | S::CornerBottom
+        | S::CornerLeft
+        | S::CornerBlockStart
+        | S::CornerBlockEnd
+        | S::CornerInlineStart
+        | S::CornerInlineEnd
+        | S::Corner => crate::corner::parse(ids, p, cx)?,
         S::BorderImage => border_image(p, cx)?,
         // `normal` es `none auto`; al omitir el recorte es `trim-both`.
         S::TextBox if p.keyword("normal") => vec![(ids[0], initial(ids[0])), (ids[1], initial(ids[1]))],
@@ -1225,6 +1297,32 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
             crate::values::write_radii(&r, &mut s);
             s
         }
+        S::CornerShape
+        | S::CornerTopShape
+        | S::CornerRightShape
+        | S::CornerBottomShape
+        | S::CornerLeftShape
+        | S::CornerBlockStartShape
+        | S::CornerBlockEndShape
+        | S::CornerInlineStartShape
+        | S::CornerInlineEndShape
+        | S::CornerTopLeft
+        | S::CornerTopRight
+        | S::CornerBottomRight
+        | S::CornerBottomLeft
+        | S::CornerStartStart
+        | S::CornerStartEnd
+        | S::CornerEndStart
+        | S::CornerEndEnd
+        | S::CornerTop
+        | S::CornerRight
+        | S::CornerBottom
+        | S::CornerLeft
+        | S::CornerBlockStart
+        | S::CornerBlockEnd
+        | S::CornerInlineStart
+        | S::CornerInlineEnd
+        | S::Corner => crate::corner::serialize(&values)?,
         S::BorderImage => {
             // La forma mas corta: lo inicial se omite, y lo que va tras `/` necesita el corte.
             let mut parts: Vec<String> = Vec::new();

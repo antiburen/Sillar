@@ -298,7 +298,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | html | dom, encoding | tokenizer and tree construction |
 | css-syntax | - | CSS tokenizer and cursor, serialization utilities, limits against hostile stylesheets |
 | selectors | css-syntax, dom | Level 4 selectors: parsing, specificity and matching against the DOM |
-| css-values | css-syntax | values, `calc()`, colors, property table, shorthands, declarations, `@media` |
+| corners | - | geometry of `corner-shape`: superellipse, contours of a box and their offsets, opposite concave corners, interpolation; shared by style, layout, painting and the browser (frames) |
+| css-values | css-syntax, corners | values, `calc()`, colors, property table, shorthands, declarations, `@media` |
 | css | css-syntax, selectors, css-values, dom | facade: stylesheets, cascade, computed styles, invalidation; re-exports the interface of the previous three |
 | unicode | - | Unicode properties and normalization, without anything of the engine |
 | js-base | - | JS engine base: 8-byte value, strings, number-text conversion, BigInt |
@@ -325,7 +326,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | gfx | arch, image, text | display list and rasterizer |
 | media | - | `HTMLMediaElement` state, formats, fragmented MP4, YUV to BGRA, compositing, shared memory |
 | webaudio | - | Web Audio DSP: node graph, `AudioParam`, channel mixing, resampling (no JavaScript) |
-| layout | dom, css, text | box and fragment tree |
+| layout | dom, css, text, corners | box and fragment tree |
 | vp8 | - | our own VP8 decoder (RFC 6386): lossy WebP and video; planes out, the caller converts colour |
 | codecs | arch (sys, media and opus in tests) | our own decoders (Vorbis, MP3, FLAC, AAC-LC and VP9): media process and, for `decodeAudioData`, renderer |
 | opus | arch (sys in tests) | our own Opus decoder: media process, `decodeAudioData` and `AudioDecoder` |
@@ -378,7 +379,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | smil | css, dom | SVG animation elements (`<animate>`, `<animateTransform>`, `<set>`): timing, syncbase chains and interpolation, with no clock of its own and no painting |
 | canvas | gfx, image, text, webapi-host | 2D canvas rasterizer (no JavaScript; tainting is decided by webapi) |
 | svg | url, dom, html, css, image, text, gfx, layout | SVG to drawing commands, its geometry and hit testing (no JavaScript) |
-| compose | css, gfx, layout, text | display list recording with its damage, composition of frames (scrolling without the page) and the sheets of paper of printing; no DOM or scripts |
+| compose | css, gfx, layout, text, corners | display list recording with its damage, composition of frames (scrolling without the page) and the sheets of paper of printing; no DOM or scripts |
 | print | codec, compose, gfx, text | PDF of the printed sheets, written in pieces; no I/O, DOM or scripts |
 | engine-highlight | css, dom, editing, gfx, layout, webapi-cssom | what the ranges of `CSS.highlights` paint: backgrounds and letter changes from `::highlight()`, without the engine's document |
 | engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
@@ -387,7 +388,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine-host | drag, engine-media, formvalue, gfx, js, media, pool, text, webapi-core, webapi-host | the contract between the engine and whoever embeds it: the `Host` trait and the types that cross it |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
-| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy, nettiming | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy, nettiming, corners | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
 | nettiming | net, url, protocol | the times and sizes measured by the network, turned into what Resource Timing and Navigation Timing show; opaque without `Timing-Allow-Origin` |
 | headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`sillar-host` adds the redirect checks and workers) |
 | fswrite | sys, protocol, fsaccess | what a page changes in the files and folders the user opened for writing: one thread, a temporary file next to the target that replaces it on close, size and free-space caps, and clean-up of what an unexpected exit left behind |

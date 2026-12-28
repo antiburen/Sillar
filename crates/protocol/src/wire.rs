@@ -335,6 +335,21 @@ impl<A: Wire, B: Wire> Wire for (A, B) {
     }
 }
 
+/// Tantos como dice el tipo, sin longitud.
+impl<T: Wire + Copy + Default, const N: usize> Wire for [T; N] {
+    const MIN_SIZE: usize = N * T::MIN_SIZE;
+    fn put(&self, w: &mut Writer) {
+        self.iter().for_each(|v| v.put(w));
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let mut out = [T::default(); N];
+        for v in &mut out {
+            *v = T::get(r)?;
+        }
+        Ok(out)
+    }
+}
+
 /// Estructura con campos serializados en orden.
 #[macro_export]
 #[doc(hidden)]

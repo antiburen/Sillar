@@ -667,6 +667,42 @@ fn frame_is_clipped_covered_and_input_goes_to_what_is_seen() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Un marco de otro proceso en un elemento con `corner-shape` se compone y recibe el raton solo
+/// dentro de su forma.
+#[test]
+fn a_frame_takes_the_shape_of_its_corners() {
+    let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
+    b.page("/eco", ECHO);
+    a.page(
+        "/",
+        &format!(
+            "<!DOCTYPE html><title>espera</title><body style='margin:0;background:red'>
+            <iframe src='{}' style='position:absolute;left:100px;top:50px;border:0;width:200px;height:200px;border-radius:60px;corner-shape:notch'></iframe>
+            <script>
+            addEventListener('message', e => document.title = e.data);
+            addEventListener('mousedown', e => document.title = 'padre ' + e.clientX + ',' + e.clientY);
+            </script>",
+            b.url("/eco")
+        ),
+    );
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let mut seen = Seen::default();
+    let page = load(&mut p, &net, &a.url("/"));
+    wait_pixel(&mut p, &mut seen, page, 200, 150, BLUE);
+    for (x, y) in [(120, 70), (280, 70), (280, 230), (120, 230)] {
+        assert_eq!(pixel(&p, page, x, y), RED, "({x}, {y})");
+        assert_eq!(p.page_at(page, x as i32, y as i32).0, page, "({x}, {y})");
+    }
+    assert_eq!(pixel(&p, page, 170, 70), BLUE);
+    assert_eq!(p.page_at(page, 170, 70).0, p.frame_pages(page)[0].0);
+    click(&mut p, page, 120, 70);
+    wait_title(&mut p, &mut seen, "padre 120,70");
+    click(&mut p, page, 170, 70);
+    wait_title(&mut p, &mut seen, "clic 70,20");
+    assert!(p.violations.is_empty(), "{:?}", p.violations);
+}
+
 /// Con un dialogo modal delante, un marco de otro proceso es inerte: el raton es del documento
 /// aunque el telon, transparente, no pinte nada sobre su hueco. Al cerrarlo vuelve a ser suyo.
 #[test]
@@ -3062,7 +3098,7 @@ fn hostile_main() -> ! {
         let clip = if hidden { Rect::new(0, 0, 0, 0) } else { Rect::new(10, 10, 100, 100) };
         send(&ToBrowser::FramePlacements {
             page,
-            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true }],
+            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true, shape: None }],
         });
         if scenario == "agente" {
             // Todo lo que puede pedir de sus marcos la pagina de arriba: un `blob:` del otro origen,
@@ -3175,7 +3211,14 @@ fn hostile_main() -> ! {
             "colocar" => {
                 send(&ToBrowser::FramePlacements {
                     page: 1,
-                    frames: vec![FramePlacement { frame: 7, rect: Rect::new(0, 0, 640, 400), clip: Rect::new(0, 0, 640, 400), covers: vec![], input: true }],
+                    frames: vec![FramePlacement {
+                        frame: 7,
+                        rect: Rect::new(0, 0, 640, 400),
+                        clip: Rect::new(0, 0, 640, 400),
+                        covers: vec![],
+                        input: true,
+                        shape: None,
+                    }],
                 });
             }
             "navegar_ajeno" => {
@@ -3434,7 +3477,7 @@ fn hostile_main() -> ! {
                     for clip in [Rect::new(10, 10, 100, 100), Rect::new(0, 0, 0, 0)] {
                         send(&ToBrowser::FramePlacements {
                             page,
-                            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true }],
+                            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true, shape: None }],
                         });
                     }
                 }

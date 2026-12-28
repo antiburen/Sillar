@@ -63,6 +63,7 @@ sillar-canvas = { path = "crates/canvas" }
 sillar-anim = { path = "crates/anim" }
 sillar-scroll-timeline = { path = "crates/scroll-timeline" }
 sillar-compose = { path = "crates/compose" }
+sillar-corners = { path = "crates/corners" }
 sillar-editing = { path = "crates/editing" }
 sillar-smil = { path = "crates/smil" }
 sillar-svg = { path = "crates/svg" }

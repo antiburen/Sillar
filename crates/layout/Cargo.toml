@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+sillar-corners.workspace = true
 sillar-dom.workspace = true
 sillar-css.workspace = true
 sillar-text.workspace = true

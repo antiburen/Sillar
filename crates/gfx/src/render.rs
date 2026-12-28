@@ -2,6 +2,7 @@
 //! tiles (en bandas de filas repartidas entre hilos) solo las zonas danadas.
 
 use crate::blend::{self, blend_row, blend_solid, blend_solid_mask, composite_row, composite_row_steady, fill_row, mul_mask};
+use crate::border::{curved_regions, shade, side_groups, used_widths};
 use crate::colrpaint::{ColorBitmap, ColorGlyphCache};
 use crate::filter::Graph;
 use crate::geom::{Color, IRect, Point, Rect, Transform};
@@ -215,11 +216,6 @@ impl Drop for GlyphLines<'_> {
         let p = std::mem::take(&mut self.path);
         path_lines(&p, &Transform::IDENTITY, self.out);
     }
-}
-
-fn shade_color(c: Color, f: f32) -> Color {
-    let m = |v: u8| ((v as f32 * f).round().clamp(0.0, 255.0)) as u8;
-    Color { r: m(c.r), g: m(c.g), b: m(c.b), a: c.a }
 }
 
 impl Renderer {
@@ -705,8 +701,7 @@ impl Renderer {
 
     /// Bordes CSS de todos los estilos.
     fn border(&self, ops: &mut Vec<Op>, rect: Rect, radii: Radii, sides: &[BorderSide; 4], t: &Transform) {
-        let w: [f32; 4] =
-            sides.map(|s| if s.width.is_finite() && !matches!(s.style, BorderStyle::None | BorderStyle::Hidden) { s.width.max(0.0) } else { 0.0 });
+        let w = used_widths(sides);
         if w.iter().all(|&v| v <= 0.0) {
             return;
         }
@@ -736,48 +731,17 @@ impl Renderer {
                 vec![(l, b), (l, tp), (x0, y0), (x0, y1)],
             ]
         } else {
-            // Esquinas redondeadas: la curva puede entrar en el rectangulo interior, asi que las
-            // diagonales siguen hasta las lineas medias y se cierran en el centro.
-            let c = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-            let diag = |o: (f32, f32), d: (f32, f32)| -> (f32, f32) {
-                let kx = if d.0.abs() > 1e-6 { (c.0 - o.0) / d.0 } else { f32::MAX };
-                let ky = if d.1.abs() > 1e-6 { (c.1 - o.1) / d.1 } else { f32::MAX };
-                let k = kx.abs().min(ky.abs());
-                if k == f32::MAX { c } else { (o.0 + d.0 * k, o.1 + d.1 * k) }
-            };
-            let tl = diag((l, tp), (w[3].max(1e-3), w[0].max(1e-3)));
-            let tr = diag((r, tp), (-w[1].max(1e-3), w[0].max(1e-3)));
-            let br = diag((r, b), (-w[1].max(1e-3), -w[2].max(1e-3)));
-            let bl = diag((l, b), (w[3].max(1e-3), -w[2].max(1e-3)));
-            [vec![(l, tp), (r, tp), tr, c, tl], vec![(r, tp), (r, b), br, c, tr], vec![(r, b), (l, b), bl, c, br], vec![(l, b), (l, tp), tl, c, bl]]
+            curved_regions(rect, w)
         };
-        // Los lados lisos del mismo color se pintan juntos: sin costura en la esquina que comparten.
-        let visible = |k: usize| w[k] > 0.0 && sides[k].color.a > 0;
-        let solid = |k: usize| matches!(sides[k].style, BorderStyle::Solid);
-        let same = |a: usize, k: usize| solid(a) && solid(k) && sides[a].color == sides[k].color;
-        // Un lado con grosor pero transparente tambien ocupa su region: sin el recorte, el anillo de
-        // los demas la invadiria (las flechas hechas con bordes saldrian rectangulos).
-        let uniform_all = (0..4).filter(|&k| w[k] > 0.0).all(|k| visible(k) && (0..4).filter(|&a| visible(a)).all(|a| same(a, k)))
-            || (sides.iter().all(|s| s.color == sides[0].color && s.style == sides[0].style) && w.iter().all(|&x| x == w[0]));
-        let mut done = [false; 4];
-        for side in 0..4 {
-            if !visible(side) || done[side] {
-                continue;
-            }
-            let group: Vec<usize> = if uniform_all {
-                (0..4).filter(|&k| visible(k)).collect()
-            } else {
-                (side..4).filter(|&k| visible(k) && !done[k] && (k == side || same(side, k))).collect()
-            };
-            for &k in &group {
-                done[k] = true;
-            }
+        let (uniform_all, groups) = side_groups(sides, w);
+        for (side, &group) in groups.iter().enumerate().filter(|g| *g.1 != 0) {
             let s = sides[side];
             let clip = if uniform_all {
                 None
             } else {
                 let mut v = Vec::new();
-                let tpolys: Vec<Vec<(f32, f32)>> = group.iter().map(|&k| polys[k].iter().map(|&(x, y)| t.apply_xy(x, y)).collect()).collect();
+                let tpolys: Vec<Vec<(f32, f32)>> =
+                    (0..4).filter(|k| group >> k & 1 != 0).map(|k| polys[k].iter().map(|&(x, y)| t.apply_xy(x, y)).collect()).collect();
                 poly_lines(&tpolys, &mut v);
                 Some(Geo::Lines(v.into(), FillRule::NonZero))
             };
@@ -802,7 +766,7 @@ impl Renderer {
                     ops.push(Op::Fill { bbox: geo_bbox(&g), geo: g, paint: PPaint::Solid(col.premul()) });
                 }
             };
-            let dark = shade_color(s.color, 0.5);
+            let dark = shade(s.color, 0.5);
             let light = s.color;
             match s.style {
                 BorderStyle::Solid | BorderStyle::None | BorderStyle::Hidden => ring(ops, 0.0, 1.0, s.color),

@@ -1033,6 +1033,31 @@ impl FrameLook {
 }
 
 wire_struct! {
+    /// Las esquinas con forma (`corner-shape`) del elemento de un marco, en pixeles fisicos.
+    pub struct FrameShape {
+        /// Radios (x, y) de la caja de borde: superior izquierda y en el sentido del reloj.
+        pub radii: [(f32, f32); 4],
+        /// Parametro de la superelipse de cada una, sin salir de +-[`FrameShape::MAX_K`], donde ya es
+        /// una recta.
+        pub k: [f32; 4],
+        /// Lo que la caja de borde sobresale de la de contenido (arriba, derecha, abajo, izquierda).
+        pub insets: [f32; 4],
+    }
+}
+
+impl FrameShape {
+    pub const MAX_K: f32 = 100.0;
+    /// Mayor radio o margen.
+    pub const MAX_LENGTH: f32 = 1e6;
+
+    /// Medidas acotadas y no negativas. Que sean finitas lo asegura ya la lectura.
+    pub fn is_sane(&self) -> bool {
+        let length = |v: f32| (0.0..=Self::MAX_LENGTH).contains(&v);
+        self.radii.iter().all(|r| length(r.0) && length(r.1)) && self.insets.iter().all(|&v| length(v)) && self.k.iter().all(|k| k.abs() <= Self::MAX_K)
+    }
+}
+
+wire_struct! {
     /// Donde muestra un documento a uno de sus marcos, en pixeles fisicos de su superficie.
     pub struct FramePlacement {
         /// Clave del marco.
@@ -1045,6 +1070,8 @@ wire_struct! {
         pub covers: Vec<Rect>,
         /// El raton llega al marco: en el documento no es inerte ni lleva `pointer-events: none`.
         pub input: bool,
+        /// Recorte del contenido cuando las esquinas no son redondas.
+        pub shape: Option<FrameShape>,
     }
 }
 

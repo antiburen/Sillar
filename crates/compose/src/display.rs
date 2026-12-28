@@ -9,6 +9,7 @@
 //! [`crate::compose`].
 
 use crate::compose::{Move, Space};
+use crate::shaped::{Corners, Shape};
 use sillar_gfx::codec::graph_digest;
 use sillar_gfx::filter::Graph;
 use sillar_gfx::{
@@ -109,6 +110,8 @@ pub struct Slot {
     pub space: u16,
     /// El marco recibe el raton: no es inerte ni lleva `pointer-events: none`.
     pub input: bool,
+    /// Sus esquinas, si tienen forma, en pixeles respecto a `rect`.
+    pub shape: Option<Shape>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -304,21 +307,37 @@ impl Recorder {
     /// despues queda encima. Dentro de una traslacion o una escala positiva el hueco sigue siendo
     /// un rectangulo del dispositivo. `false` si aqui no se puede (dentro de un giro, un sesgo o
     /// una capa) y hay que dibujar el fotograma como una imagen.
-    pub fn hole(&mut self, player: u32, dest: Rect, frame: Rect, radii: Radii) -> bool {
-        self.open_hole(player, false, 0, dest, frame, radii)
+    pub fn hole(&mut self, player: u32, dest: Rect, frame: Rect, corners: impl Into<Corners>) -> bool {
+        match corners.into() {
+            Corners::Round(radii) => self.open_hole(player, false, 0, dest, frame, radii),
+            Corners::Shaped(s) => {
+                self.shaped_clip(frame, &s);
+                let open = self.open_hole(player, false, 0, dest, frame, Radii::default());
+                self.pop();
+                open
+            }
+        }
     }
 
     /// Como [`Self::hole`], para la imagen presentada del contexto WebGL `ctx`. Un lienzo con
     /// alfa (no `opaque`) se compone sobre lo que la pagina tiene debajo, que tiene que ser un
     /// color liso (el fondo de la pagina o de una caja que lo cubre entero): si no, `false`.
-    pub fn gl_hole(&mut self, ctx: u32, opaque: bool, dest: Rect, frame: Rect, radii: Radii) -> bool {
+    pub fn gl_hole(&mut self, ctx: u32, opaque: bool, dest: Rect, frame: Rect, corners: impl Into<Corners>) -> bool {
         let mut backdrop = 0;
         if !opaque {
             let area = self.ctm().map_rect(&dest.intersect(&frame)).intersect(&self.limit());
             let Some(c) = self.backdrop_under(&area) else { return false };
             backdrop = u32::from_be_bytes([c.r, c.g, c.b, 0xFF]);
         }
-        self.open_hole(ctx, true, backdrop, dest, frame, radii)
+        match corners.into() {
+            Corners::Round(radii) => self.open_hole(ctx, true, backdrop, dest, frame, radii),
+            Corners::Shaped(s) => {
+                self.shaped_clip(frame, &s);
+                let open = self.open_hole(ctx, true, backdrop, dest, frame, Radii::default());
+                self.pop();
+                open
+            }
+        }
     }
 
     /// Color liso y opaco que hay debajo de `area` (en el dispositivo) en lo ya grabado: el de
@@ -372,7 +391,7 @@ impl Recorder {
     }
 
     /// Anota el hueco del marco `key`, que ocupa `r` en las coordenadas actuales.
-    pub fn frame_slot(&mut self, key: u32, r: &Rect, input: bool) {
+    pub fn frame_slot(&mut self, key: u32, r: &Rect, input: bool, corners: impl Into<Corners>) {
         if !r.is_finite() || self.slots.len() >= crate::MAX_FRAMES {
             return;
         }
@@ -380,14 +399,24 @@ impl Recorder {
         let limit = self.clips.last().map_or(self.view, |c| c.bounds);
         let rect = IRect::new(d.x.round() as i32, d.y.round() as i32, d.w.round() as i32, d.h.round() as i32);
         let clip = d.intersect(&limit).round_out().intersect(&rect);
-        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space, input });
+        // Dentro de un giro o un sesgo el marco se compone recto.
+        let t = self.ctm();
+        let shape = match corners.into() {
+            Corners::Shaped(s) if t.b == 0.0 && t.c == 0.0 && t.a > 0.0 && t.d > 0.0 => Some(s.scaled(t.a, t.d)),
+            _ => None,
+        };
+        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space, input, shape });
     }
 
-    pub fn rounded_rect(&mut self, r: Rect, radii: Radii, p: impl Into<Paint>) {
+    pub fn rounded_rect(&mut self, r: Rect, corners: impl Into<Corners>, p: impl Into<Paint>) {
         let p = p.into();
         if matches!(p, Paint::Solid(c) if c.a == 0) || r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
+        let radii = match corners.into() {
+            Corners::Round(radii) => radii,
+            Corners::Shaped(s) => return self.shaped_fill(r, &s, p),
+        };
         let mut h = Hash::new(1);
         let flat = matches!(p, Paint::Solid(_)) && radii.is_zero() && self.plain();
         if !flat {
@@ -412,7 +441,11 @@ impl Recorder {
         }
     }
 
-    pub fn border(&mut self, r: Rect, radii: Radii, sides: [BorderSide; 4]) {
+    pub fn border(&mut self, r: Rect, corners: impl Into<Corners>, sides: [BorderSide; 4]) {
+        let radii = match corners.into() {
+            Corners::Round(radii) => radii,
+            Corners::Shaped(s) => return self.shaped_border(r, &s, &sides),
+        };
         let mut h = Hash::new(2);
         h.size(&r).radii(&radii);
         for s in &sides {
@@ -424,10 +457,14 @@ impl Recorder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn shadow(&mut self, r: Rect, radii: Radii, offset: Point, blur: f32, spread: f32, color: Color, inset: bool) {
+    pub fn shadow(&mut self, r: Rect, corners: impl Into<Corners>, offset: Point, blur: f32, spread: f32, color: Color, inset: bool) {
         if color.a == 0 {
             return;
         }
+        let radii = match corners.into() {
+            Corners::Round(radii) => radii,
+            Corners::Shaped(s) => return self.shaped_shadow(r, &s, offset, blur, spread, color, inset),
+        };
         let mut h = Hash::new(3);
         h.size(&r).radii(&radii).f(offset.x).f(offset.y).f(blur).f(spread).c(color).u(u32::from(inset));
         let e = if inset { 0.0 } else { blur * 1.5 + spread.max(0.0) + 1.0 };
@@ -439,7 +476,15 @@ impl Recorder {
 
     /// `backdrop-filter` sobre `r`. Depende de lo que tenga debajo: quien compara las marcas
     /// debe repintarlo cuando eso cambie.
-    pub fn backdrop(&mut self, r: Rect, radii: Radii, filters: Vec<Filter>) {
+    pub fn backdrop(&mut self, r: Rect, corners: impl Into<Corners>, filters: Vec<Filter>) {
+        let radii = match corners.into() {
+            Corners::Round(radii) => radii,
+            Corners::Shaped(s) => {
+                self.shaped_clip(r, &s);
+                self.backdrop(r, Radii::default(), filters);
+                return self.pop();
+            }
+        };
         let mut h = Hash::new(12);
         h.size(&r).radii(&radii);
         for f in &filters {
@@ -546,7 +591,11 @@ impl Recorder {
         self.stack.push(Open::Clip);
     }
 
-    pub fn push_clip(&mut self, r: Rect, radii: Radii) {
+    pub fn push_clip(&mut self, r: Rect, corners: impl Into<Corners>) {
+        let radii = match corners.into() {
+            Corners::Round(radii) => radii,
+            Corners::Shaped(s) => return self.shaped_clip(r, &s),
+        };
         let mut h = Hash::new(9);
         h.size(&r).radii(&radii);
         self.open_clip(h, &r, !radii.is_zero());

@@ -5,6 +5,7 @@ use crate::anchor::{AnchorNames, PositionAnchor, PositionArea, PositionVisibilit
 use crate::calc::LengthPercentage;
 use crate::color::Color;
 use crate::context::Ctx;
+use crate::corner::CornerShape;
 use crate::custom::CustomMap;
 use crate::motion::{OffsetAnchor, OffsetPath, OffsetPosition, OffsetRotate};
 use crate::names::Names;
@@ -687,6 +688,11 @@ properties! {
         svg_y "y": SvgLength = SvgLength::ZERO;
         contain_intrinsic_width "contain-intrinsic-width": ContainIntrinsic = ContainIntrinsic::NONE;
         contain_intrinsic_height "contain-intrinsic-height": ContainIntrinsic = ContainIntrinsic::NONE;
+        // Aqui y no junto a los radios: casi nadie los cambia y asi no ocupan por elemento.
+        corner_top_left_shape "corner-top-left-shape": CornerShape = CornerShape::ROUND;
+        corner_top_right_shape "corner-top-right-shape": CornerShape = CornerShape::ROUND;
+        corner_bottom_right_shape "corner-bottom-right-shape": CornerShape = CornerShape::ROUND;
+        corner_bottom_left_shape "corner-bottom-left-shape": CornerShape = CornerShape::ROUND;
     }
     logical {
         margin_block_start "margin-block-start" => margin_top, Side(0);
@@ -745,6 +751,14 @@ properties! {
             Corner(false, true);
         border_end_end_radius "border-end-end-radius" => border_top_left_radius,
             Corner(false, false);
+        corner_start_start_shape "corner-start-start-shape" => corner_top_left_shape,
+            Corner(true, true);
+        corner_start_end_shape "corner-start-end-shape" => corner_top_left_shape,
+            Corner(true, false);
+        corner_end_start_shape "corner-end-start-shape" => corner_top_left_shape,
+            Corner(false, true);
+        corner_end_end_shape "corner-end-end-shape" => corner_top_left_shape,
+            Corner(false, false);
     }
 }
 
@@ -794,6 +808,8 @@ families! {
     [overscroll_behavior_x overscroll_behavior_y]
     [border_top_left_radius border_top_right_radius border_bottom_right_radius
         border_bottom_left_radius]
+    [corner_top_left_shape corner_top_right_shape corner_bottom_right_shape
+        corner_bottom_left_shape]
     [grid_row_start grid_row_end grid_column_start grid_column_end]
     [marker_start marker_mid marker_end]
 }

@@ -18,6 +18,16 @@ tarea larga tras abrir un vídeo (el emparejado, un 60 % de eso): el techo serí
 de ralentizar el caso de un solo hilo. Lo que ya podía ir fuera del hilo principal (forma del texto, imágenes, pintado)
 no llega al 1 % de su tiempo.
 
+`corner-shape` (css-borders-4): `round`, `scoop`, `bevel`, `notch`, `square`, `squircle` y `superellipse()`, con sus
+longhands físicas y lógicas, las abreviaturas `corner-*-shape`, `corner-shape` y las que llevan además el radio
+(`corner`, `corner-<lado>`, `corner-<esquina>`). Siguen la forma el fondo, los bordes, `outline`, `box-shadow`, los
+recortes de `overflow`, `background-clip`, `backdrop-filter`, imágenes, vídeos, lienzos, los marcos y la puntería. Las
+formas que no son `round` se pintan con trazados (crate `sillar-corners` y `compose/src/shaped.rs`), sin cambiar el
+formato de la lista de pintado; con `round` todo va como antes. No la siguen: la caja de referencia de `offset-path` ni
+de `shape-outside`, ni los recortes de los antepasados de un marco de otro proceso (ya pasaba con las redondeadas). Tampoco
+hay `border-top-radius` y las demás abreviaturas de radio de un lado. Los marcos de otro proceso solo se recortan
+si la forma no es `round`, sin suavizado en el borde. Sin medir contra WPT.
+
 CSSOM: cada regla que se aplica tiene su interfaz (`CSSMediaRule`, `CSSImportRule`, `CSSKeyframesRule`,
 `CSSNestedDeclarations`...), con `insertRule`/`deleteRule` en hojas y grupos, listas vivas, un solo objeto por regla y
 `MediaList` que se escribe. `CSS.supports()` y `@supports` (con `selector()` y `at-rule()`) solo dicen que sí a lo que

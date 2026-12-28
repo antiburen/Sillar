@@ -8,7 +8,7 @@ damaged regions.
 
 ## Public interface
 `list` (`DisplayList`, `Builder`), `codec` (encoding and decoding lists), `render` (`Renderer`,
-`RenderOptions`, `scroll`), `idle` (when to release a pixel copy that is only painted over), `filter` (SVG filter graphs), `geom`, `path`, `paint`, `blend`.
+`RenderOptions`, `scroll`), `idle` (when to release a pixel copy that is only painted over), `filter` (SVG filter graphs), `geom`, `path`, `paint`, `blend`, `border` (what painters of CSS borders share with the rasterizer).
 
 ## Security invariants
 - A display list coming from a renderer is hostile: `codec` validates everything when decoding.

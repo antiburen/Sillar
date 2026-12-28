@@ -1,6 +1,7 @@
 //! Sombras, fondos y bordes de una caja.
 
 use crate::{Boxes, Host, MAX_LAYERS, MAX_TILES, blend_mode, gradient, quality, svg, util, whole};
+use sillar_compose::Corners;
 use sillar_css::ComputedStyle;
 use sillar_css::values::*;
 use sillar_dom::NodeId;
@@ -98,8 +99,14 @@ fn opaque_mask(st: &ComputedStyle) -> bool {
     })
 }
 
-/// Radios de la caja de borde `r`, en pixeles fisicos.
-pub fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
+/// Esquinas de la caja de borde `r`, en pixeles fisicos.
+pub fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Corners {
+    let radii = border_radii(st, r, s);
+    Corners::new(radii, st.corner_shapes(), r.w * s, r.h * s)
+}
+
+/// Radios de la caja de borde `r`, ajustados a sus lados.
+fn border_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
     let q = &st.surround;
     let c = [&q.border_top_left_radius, &q.border_top_right_radius, &q.border_bottom_right_radius, &q.border_bottom_left_radius];
     if c.iter().all(|p| p.x.is_zero() || p.y.is_zero()) {
@@ -109,15 +116,15 @@ pub fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii {
     Radii(v).normalized(&Rect::new(0.0, 0.0, r.w * s, r.h * s))
 }
 
-/// Radios del borde interior, dada la caja de relleno.
-pub fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Radii {
+/// Esquinas del borde interior, dada la caja de relleno.
+pub fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Corners {
     let b = border_widths(st);
     let outer = LRect::new(0.0, 0.0, padding_box.w + b.l + b.r, padding_box.h + b.t + b.b);
     outer_radii(st, outer, s).adjusted([b.t * s, b.r * s, b.b * s, b.l * s])
 }
 
-/// Radios con los que se recorta el contenido, dada la caja de contenido.
-pub fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii {
+/// Esquinas con las que se recorta el contenido, dada la caja de contenido.
+pub fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Corners {
     let e = border_widths(st) + paddings(st, content.w);
     let outer = LRect::new(0.0, 0.0, content.w + e.l + e.r, content.h + e.t + e.b);
     outer_radii(st, outer, s).adjusted([e.t * s, e.r * s, e.b * s, e.l * s])
@@ -149,7 +156,7 @@ impl<H: Host> Boxes<'_, H> {
         let area = LRect::new(root.x.min(-m.left), root.y.min(-m.top), m.width.max(i.rect.w), m.height.max(i.rect.h));
         // Se pinta el documento entero y no solo lo visible: asi el fondo se mueve con el.
         let whole = LRect::new(area.x, area.y, area.w.max(i.rect.w), area.h.max(i.rect.h)).union(i.rect);
-        self.background(st, area, Some(n), Some(whole), None, Radii::default());
+        self.background(st, area, Some(n), Some(whole), None, Corners::default());
     }
 
     /// Sombras, fondo y bordes. `ends` indica que lados tiene la caja (arriba, derecha, abajo, izquierda).
@@ -162,7 +169,8 @@ impl<H: Host> Boxes<'_, H> {
         let mut radii = outer_radii(st, rect, self.s);
         // Sin un lado (una caja en linea partida) no hay sus dos esquinas.
         for side in (0..4).filter(|&k| !ends[k]) {
-            (radii.0[side], radii.0[(side + 1) % 4]) = ((0.0, 0.0), (0.0, 0.0));
+            radii.square(side);
+            radii.square(side + 1);
         }
         for sh in st.effects.box_shadow.iter().rev().filter(|s| !s.inset).take(MAX_LAYERS) {
             let c = util::color(st.resolve_color(&sh.color));
@@ -250,7 +258,7 @@ impl<H: Host> Boxes<'_, H> {
         self.rec.push_layer(1.0, sillar_gfx::BlendMode::DestinationIn, Vec::new());
         // Las capas que solo suman su alfa se pintan de una vez.
         if (0..n).all(|k| op(k) == MaskComposite::Add && mode(k) != MaskMode::Luminance && element(k).is_none()) {
-            self.background(&layer(0, n), rect, None, None, None, Radii::default());
+            self.background(&layer(0, n), rect, None, None, None, Corners::default());
         } else {
             for k in (0..n).rev() {
                 let blend = match op(k) {
@@ -276,7 +284,7 @@ impl<H: Host> Boxes<'_, H> {
                     }
                     // Lo que no nombra un `<mask>` no deja ver nada.
                     (Some(_), None) => {}
-                    (None, _) => self.background(&layer(k, k + 1), rect, None, None, None, Radii::default()),
+                    (None, _) => self.background(&layer(k, k + 1), rect, None, None, None, Corners::default()),
                 }
                 self.rec.pop();
             }
@@ -297,7 +305,7 @@ impl<H: Host> Boxes<'_, H> {
     }
 
     /// Color e imagenes de fondo. `fixed` es el viewport cuando el fondo es el del lienzo.
-    fn background(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, canvas: Option<LRect>, letters: Option<Path>, radii: Radii) {
+    fn background(&mut self, st: &ComputedStyle, rect: LRect, node: Option<NodeId>, canvas: Option<LRect>, letters: Option<Path>, radii: Corners) {
         let bg = &st.background;
         let n = bg.background_image.len().clamp(1, MAX_LAYERS);
         let mut color = util::color(st.resolve_color(&bg.background_color));
@@ -313,9 +321,9 @@ impl<H: Host> Boxes<'_, H> {
         let view = LRect::new(0.0, 0.0, view_w, view_h);
         let clip_of = |k: usize| bg.background_clip.cycle(k).copied().unwrap_or(BgBox::BorderBox);
         // Zona pintada y sus radios para una capa.
-        let zone = |p: &Self, k: usize| -> (Rect, Radii) {
+        let zone = |p: &Self, k: usize| -> (Rect, Corners) {
             if let Some(v) = canvas {
-                return (p.snap(v), Radii::default());
+                return (p.snap(v), Corners::default());
             }
             let kind = clip_of(k);
             let q = p.snap(reference_box(st, rect, kind));
@@ -511,16 +519,20 @@ impl<H: Host> Boxes<'_, H> {
         }
         let d = (s.outline_offset.0 * self.s).round().max(-r.w.min(r.h) / 2.0);
         let o = r.inflate(d + w, d + w);
-        let base = outer_radii(st, i.rect, self.s);
-        let radii = Radii(base.0.map(|(x, y)| {
-            if x > 0.0 && y > 0.0 {
-                ((x + d + w).max(0.0), (y + d + w).max(0.0))
-            } else if auto {
-                (w, w)
-            } else {
-                (0.0, 0.0)
-            }
-        }));
+        // Con forma, el contorno sigue al del borde, separado lo que pide (3.9.4).
+        let radii = match outer_radii(st, i.rect, self.s) {
+            shaped @ Corners::Shaped(_) => shaped.adjusted([-(d + w); 4]),
+            Corners::Round(base) => Radii(base.0.map(|(x, y)| {
+                if x > 0.0 && y > 0.0 {
+                    ((x + d + w).max(0.0), (y + d + w).max(0.0))
+                } else if auto {
+                    (w, w)
+                } else {
+                    (0.0, 0.0)
+                }
+            }))
+            .into(),
+        };
         let style = match s.outline_style {
             OutlineStyle::Auto | OutlineStyle::Solid | OutlineStyle::None => sillar_gfx::BorderStyle::Solid,
             OutlineStyle::Dotted => sillar_gfx::BorderStyle::Dotted,

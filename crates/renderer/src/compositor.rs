@@ -330,6 +330,7 @@ impl Compositor {
                     clip: rect(&f.clip),
                     covers: f.covers.iter().map(rect).collect(),
                     input: f.input,
+                    shape: f.shape.map(|s| frame_shape(s.corners.radii, s.corners.k, s.insets)),
                 });
                 let m = ToBrowser::FramePlacements { page, frames: frames.collect() };
                 if m.validate().is_ok() {
@@ -504,6 +505,17 @@ pub fn route(m: &ToRenderer) -> Option<bool> {
         T::Input { event: InputEvent::Wheel { .. }, .. } => Some(true),
         T::CreatePage { .. } | T::ClosePage { .. } | T::LoadDocument { .. } | T::Resize { .. } | T::Visibility { .. } => Some(false),
         _ => None,
+    }
+}
+
+/// Las esquinas de un marco como viajan: dentro de lo que el navegador acepta.
+fn frame_shape(radii: [(f32, f32); 4], k: [f32; 4], insets: [f32; 4]) -> sillar_protocol::FrameShape {
+    use sillar_protocol::FrameShape;
+    let length = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, FrameShape::MAX_LENGTH) };
+    FrameShape {
+        radii: radii.map(|(x, y)| (length(x), length(y))),
+        k: k.map(|k| if k.is_nan() { 1.0 } else { k.clamp(-FrameShape::MAX_K, FrameShape::MAX_K) }),
+        insets: insets.map(length),
     }
 }
 

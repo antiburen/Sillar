@@ -1321,7 +1321,8 @@ impl ToBrowser {
                 check(
                     frames
                         .iter()
-                        .all(|f| f.rect.is_sane() && f.clip.is_sane() && f.covers.len() <= limits::MAX_FRAME_COVERS && f.covers.iter().all(Rect::is_sane)),
+                        .all(|f| f.rect.is_sane() && f.clip.is_sane() && f.covers.len() <= limits::MAX_FRAME_COVERS && f.covers.iter().all(Rect::is_sane))
+                        && frames.iter().all(|f| f.shape.as_ref().is_none_or(FrameShape::is_sane)),
                     "marco",
                 )
             }

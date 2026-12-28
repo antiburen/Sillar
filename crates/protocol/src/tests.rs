@@ -569,6 +569,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
                 clip: Rect::new(10, 0, 300, 130),
                 covers: vec![Rect::new(0, 0, 50, 20)],
                 input: false,
+                shape: Some(FrameShape { radii: [(8.0, 4.0); 4], k: [-100.0, 0.0, 1.0, 100.0], insets: [1.0, 2.0, 3.0, 4.0] }),
             }],
         },
         ToBrowser::PostMessage { page: 1, doc: 2, target: WindowRef::Parent {}, target_origin: "*".into(), data: Bytes(vec![7; 16]), ports: vec![(3, 4)] },
@@ -974,12 +975,37 @@ fn frame_messages_are_bounded() {
                 clip: Rect::new(0, 0, 1, 1),
                 covers: vec![Rect::new(0, 0, 1, 1); covers],
                 input: true,
+                shape: None,
             })
             .collect(),
     };
     assert!(place(limits::MAX_FRAMES_PER_DOCUMENT, 1).validate().is_ok());
     assert!(place(limits::MAX_FRAMES_PER_DOCUMENT + 1, 0).validate().is_err());
     assert!(place(1, limits::MAX_FRAME_COVERS + 1).validate().is_err());
+    // La forma de las esquinas la manda contenido hostil: fuera de tope, el mensaje no vale.
+    let shaped = |shape: FrameShape| {
+        let mut m = place(1, 0);
+        if let ToBrowser::FramePlacements { frames, .. } = &mut m {
+            frames[0].shape = Some(shape);
+        }
+        m
+    };
+    let good = FrameShape { radii: [(10.0, 10.0); 4], k: [0.0; 4], insets: [0.0; 4] };
+    assert!(shaped(good.clone()).validate().is_ok());
+    for bad in [
+        FrameShape { radii: [(-1.0, 1.0); 4], ..good.clone() },
+        FrameShape { radii: [(1.0, 2e6); 4], ..good.clone() },
+        FrameShape { k: [1e9, 0.0, 0.0, 0.0], ..good.clone() },
+        FrameShape { insets: [0.0, 0.0, -5.0, 0.0], ..good.clone() },
+    ] {
+        assert!(shaped(bad.clone()).validate().is_err(), "{bad:?}");
+    }
+    // Un numero que no es finito no llega a leerse, ni un mensaje cortado a media forma.
+    for bad in [FrameShape { k: [f32::NAN; 4], ..good.clone() }, FrameShape { radii: [(f32::INFINITY, 1.0); 4], ..good.clone() }] {
+        assert!(ToBrowser::decode(&shaped(bad).encode()).is_err());
+    }
+    let whole = shaped(good).encode();
+    assert!((1..40).all(|cut| ToBrowser::decode(&whole[..whole.len() - cut]).is_err()));
     let post = |origin: &str| ToBrowser::PostMessage {
         page: 1,
         doc: 1,

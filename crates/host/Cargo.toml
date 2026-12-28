@@ -29,6 +29,7 @@ sillar-cache.workspace = true
 sillar-cache-wire.workspace = true
 sillar-parked.workspace = true
 sillar-gfx.workspace = true
+sillar-corners.workspace = true
 sillar-text.workspace = true
 sillar-webgl.workspace = true
 sillar-webapi.workspace = true

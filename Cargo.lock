@@ -133,6 +133,7 @@ dependencies = [
 name = "sillar-compose"
 version = "0.1.0"
 dependencies = [
+ "sillar-corners",
  "sillar-css",
  "sillar-gfx",
  "sillar-layout",
@@ -147,6 +148,10 @@ dependencies = [
  "sillar-sys",
  "sillar-url",
 ]
+
+[[package]]
+name = "sillar-corners"
+version = "0.1.0"
 
 [[package]]
 name = "sillar-crypto"
@@ -177,6 +182,7 @@ version = "0.1.0"
 name = "sillar-css-values"
 version = "0.1.0"
 dependencies = [
+ "sillar-corners",
  "sillar-css-syntax",
 ]
 
@@ -428,6 +434,7 @@ dependencies = [
  "sillar-capture",
  "sillar-codec",
  "sillar-coord",
+ "sillar-corners",
  "sillar-crypto",
  "sillar-devices",
  "sillar-drag",
@@ -554,6 +561,7 @@ dependencies = [
 name = "sillar-layout"
 version = "0.1.0"
 dependencies = [
+ "sillar-corners",
  "sillar-css",
  "sillar-dom",
  "sillar-sys",

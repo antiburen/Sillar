@@ -1150,6 +1150,13 @@ impl Layout {
         for (o, q) in v.iter_mut().zip(radii) {
             *o = (q.x.resolve_non_negative(w), q.y.resolve_non_negative(h));
         }
+        // Con otra forma, lo que cuenta es el contorno que se pinta.
+        let shapes = self.tree.paint_style(i.bx).corner_shapes();
+        if !sillar_corners::is_round(shapes) {
+            let f = sillar_corners::scale_factor(w, h, v, shapes);
+            let corners = sillar_corners::Corners { radii: v.map(|(x, y)| (x * f, y * f)), k: shapes };
+            return sillar_corners::Contour::new(w, h, &corners, [b.t, b.r, b.b, b.l]).contains(p.0 - r.x + b.l, p.1 - r.y + b.t);
+        }
         // Los radios que no caben se reducen todos en la misma proporcion.
         let k = [w / (v[0].0 + v[1].0), w / (v[2].0 + v[3].0), h / (v[0].1 + v[3].1), h / (v[1].1 + v[2].1)].into_iter().fold(1.0f32, f32::min);
         (0..4).all(|c| {
