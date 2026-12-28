@@ -37,7 +37,8 @@ impl Doc {
     /// HTML «flush autofocus candidates», un paso de "actualizar el renderizado": el primero que
     /// admite el foco lo toma, con sus eventos, si nada lo tiene ni la URL apunta a un elemento.
     pub(crate) fn flush_autofocus(&mut self, host: &mut dyn Host) {
-        if !self.autofocus_waits() {
+        // Con una hoja que bloquea scripts por llegar, lo que se puede enfocar aún no se sabe.
+        if !self.autofocus_waits() || self.scripts_held() {
             return;
         }
         let list = self.autofocus.as_mut().map(std::mem::take).unwrap_or_default();

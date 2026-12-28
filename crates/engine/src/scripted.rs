@@ -598,7 +598,7 @@ impl Doc {
         let pending = !self.paint_blocked(now) && self.step_pending();
         let wants = unseen
             || pending
-            || self.autofocus_waits() && !self.paint_blocked(now)
+            || self.autofocus_waits() && !self.paint_blocked(now) && !self.scripts_held()
             || repaint
             || retry.is_some_and(|t| t <= now)
             || s.window.wants_animation_frame()
