@@ -304,6 +304,12 @@ pub enum WindowEvent {
     },
     ImeCommit(String),
     ImeEnd,
+    /// El metodo de entrada pide borrar antes y despues de la seleccion, en bytes UTF-8 del texto dado con
+    /// `set_ime_surrounding`. Solo en Linux.
+    ImeDelete {
+        before: usize,
+        after: usize,
+    },
     DroppedFiles {
         paths: Vec<PathBuf>,
         x: i32,

@@ -1,6 +1,7 @@
 //! El cliente contra el compositor de mentira, todo en memoria: los descriptores son vectores compartidos.
 
 mod data;
+mod extras;
 mod hostile;
 mod input;
 mod screen;

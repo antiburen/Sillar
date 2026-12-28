@@ -1,5 +1,5 @@
 //! Cliente de D-Bus en Rust seguro y solo lo que se usa: el formato de los mensajes, la conexion con el bus de
-//! sesion y dos portales del escritorio (ajustes e inhibir el reposo). No abre sockets: quien lo usa entrega uno
+//! sesion y tres portales del escritorio (ajustes, inhibir el reposo y elegir archivos). No abre sockets: quien lo usa entrega uno
 //! ya conectado ([`Read`](std::io::Read) y [`Write`](std::io::Write)), con sus plazos puestos. Lo que llega es
 //! dato ajeno: un mensaje que no cuadra es un error, sin panico.
 
@@ -7,6 +7,7 @@
 #![doc(test(attr(forbid(unsafe_code))))]
 
 mod address;
+mod chooser;
 mod conn;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
@@ -17,6 +18,7 @@ mod tests;
 mod wire;
 
 pub use address::{Address, session_addresses};
+pub use chooser::{FileChooser, FileKind, FileRequest, MAX_CHOSEN};
 pub use conn::{Conn, MAX_PENDING};
 pub use message::{Kind, Message};
 pub use portal::{Appearance, INHIBIT_IDLE, INHIBIT_SUSPEND, Inhibitor, Settings};

@@ -154,6 +154,8 @@ enum Act {
     Nothing,
     Window,
     Draw,
+    /// Admitir el metodo de entrada, pedir el identificador y encerrar el puntero.
+    Extras,
 }
 
 struct Step {
@@ -171,6 +173,14 @@ fn act(client: &mut Client<TestPlatform>, act: Act, window: &mut u32) {
             if let Ok(canvas) = client.take_canvas(*window, 64, 48) {
                 let _ = client.commit_canvas(*window, canvas, 64, 48, Some(&[Rect::new(1, 1, 8, 8)]));
             }
+        }
+        Act::Extras => {
+            let _ = client.set_ime_surrounding(*window, Some(("un a\u{f1}o", 3, 6)));
+            let _ = client.set_ime_cursor_area(*window, Rect::new(1, 1, 2, 9));
+            let _ = client.set_ime_allowed(*window, true);
+            let _ = client.export(*window);
+            let _ = client.lock_pointer(*window, false);
+            let _ = client.cancel_ime(*window);
         }
     }
 }
@@ -304,6 +314,89 @@ fn mutated_conversations_never_panic_loop_or_grow() {
         if ok { whole += 1 } else { broken += 1 }
     }
     // Las dos salidas ocurren: los mutantes llegan hasta el fondo y tambien rompen.
+    assert!(broken > 1000 && whole > 300, "rotas {broken}, enteras {whole}");
+}
+
+/// Como [`session`], con el metodo de entrada, el puntero encerrado y la exportacion.
+fn extras_session() -> Vec<Step> {
+    let mut rig = Rig::cold();
+    let names = ["zwp_text_input_manager_v3", "zwp_pointer_constraints_v1", "zwp_relative_pointer_manager_v1", "zxdg_exporter_v2"];
+    rig.fake.globals.extend(names.map(|name| (name, 1)));
+    let mut steps = Vec::new();
+    let mut window = 0;
+    let mut play = |rig: &mut Rig, what: Act, say: &dyn Fn(&mut Rig)| {
+        act(&mut rig.client, what, &mut window);
+        let mut what = what;
+        loop {
+            let (bytes, fds) = rig.client.output();
+            let (bytes, fds) = (bytes.to_vec(), fds.to_vec());
+            rig.client.sent(bytes.len(), fds.len());
+            rig.fake.feed(&bytes, fds);
+            let (answer, fds) = rig.fake.take_output();
+            if answer.is_empty() {
+                break;
+            }
+            rig.client.receive(&answer, fds.iter().cloned()).unwrap();
+            steps.push(Step { act: what, bytes: answer, fds });
+            what = Act::Nothing;
+        }
+        say(rig);
+    };
+    let none = |_: &mut Rig| {};
+    play(&mut rig, Act::Nothing, &none);
+    play(&mut rig, Act::Window, &none);
+    play(&mut rig, Act::Draw, &|r| {
+        r.fake.pointer_enter(0, 3, 3);
+        r.fake.key_enter(0);
+        r.fake.text_focus(0, true);
+    });
+    play(&mut rig, Act::Nothing, &none);
+    play(&mut rig, Act::Extras, &|r| {
+        r.fake.compose((0, 0), None, Some(("a\u{f1}", 1)));
+        r.fake.compose((1, 2), Some("\u{f1}"), Some(("b", 1)));
+        r.fake.relative((300, -300), (512, 512));
+        r.fake.locked(false);
+        r.fake.locked(true);
+        r.fake.compose((0, 0), Some("c"), None);
+        r.fake.text_focus(0, false);
+    });
+    play(&mut rig, Act::Nothing, &none);
+    rig.assert_clean();
+    steps
+}
+
+#[test]
+fn mutated_input_method_and_lock_messages_never_panic_loop_or_grow() {
+    let steps = extras_session();
+    // Lo que se muta es lo que interesa: lo ultimo que manda el compositor.
+    let last = steps.len() - 1;
+    assert!(steps[last].bytes.len() > 150, "{}", steps[last].bytes.len());
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let (mut broken, mut whole) = (0, 0);
+    for round in 0..6000 {
+        let mut client = Client::new(TestPlatform::default()).unwrap();
+        let mut window = 0;
+        let victim = if round % 2 == 0 { last } else { random.below(steps.len()) };
+        let mut ok = true;
+        for (i, step) in steps.iter().enumerate() {
+            act(&mut client, step.act, &mut window);
+            let mut bytes = step.bytes.clone();
+            if i == victim {
+                for _ in 0..1 + round % 3 {
+                    mutate(&mut bytes, &mut random);
+                }
+            }
+            if client.receive(&bytes, step.fds.clone()).is_err() {
+                ok = false;
+                break;
+            }
+            let events = std::iter::from_fn(|| client.poll_event()).count();
+            assert!(events <= bytes.len(), "mas sucesos que bytes");
+            assert!(client.object_count() < 64);
+            client.sent(usize::MAX, usize::MAX);
+        }
+        if ok { whole += 1 } else { broken += 1 }
+    }
     assert!(broken > 1000 && whole > 300, "rotas {broken}, enteras {whole}");
 }
 

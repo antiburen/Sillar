@@ -149,7 +149,7 @@ pub(crate) struct Input {
     drag: Option<(u32, u32, i32, i32)>,
     axes: [Axis; 2],
     /// La ventana con el foco del teclado.
-    keyboard: Option<u32>,
+    pub keyboard: Option<u32>,
     /// La ventana que ha pedido moverse, redimensionarse o su menu: el compositor se lleva el teclado.
     grab: Option<u32>,
     /// La que lo ha cedido asi y sigue teniendo el foco.
@@ -159,6 +159,11 @@ pub(crate) struct Input {
 }
 
 impl Input {
+    /// Lo pulsado en la barra ya no vale.
+    pub fn disarm(&mut self) {
+        (self.armed, self.drag, self.click) = (None, None, None);
+    }
+
     /// La serie con la que pedir algo que solo se concede a quien tiene el teclado; `None` sin el.
     pub fn focused(&self) -> Option<u32> {
         self.keyboard.or(self.held).map(|_| self.serial)
@@ -238,7 +243,9 @@ impl<P: Platform> Client<P> {
             | Event::Leave { window }
             | Event::Button { window, .. }
             | Event::Wheel { window, .. }
-            | Event::Key { window, .. } => *window != id,
+            | Event::Key { window, .. }
+            | Event::Ime { window, .. }
+            | Event::RelativeMotion { window, .. } => *window != id,
             Event::Keymap(_) | Event::Modifiers { .. } | Event::RepeatInfo { .. } | Event::KeysReleased => true,
         });
     }
@@ -346,7 +353,9 @@ impl<P: Platform> Client<P> {
 
     fn button(&mut self, button: Button, pressed: bool, serial: u32, time: u32) -> Result<(), Error> {
         let Some(window) = self.input.pointer else { return Ok(()) };
-        let (x, y, area) = (self.input.x, self.input.y, self.area_at(window));
+        // Encerrado, el puntero no se ve: un clic es de lo de dentro.
+        let locked = self.pointer_locked(window);
+        let (x, y, area) = (self.input.x, self.input.y, if locked { Area::Client } else { self.area_at(window) });
         let slop = self.slop(window);
         let clicks = if pressed {
             // Una pulsacion nueva: el arrastre que se pidiera ya no esta en marcha.
@@ -468,7 +477,7 @@ impl<P: Platform> Client<P> {
             }
             _ => return Err(Error::Protocol("suceso de teclado desconocido")),
         }
-        Ok(())
+        self.release_unfocused()
     }
 }
 

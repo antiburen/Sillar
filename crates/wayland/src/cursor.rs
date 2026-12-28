@@ -157,7 +157,8 @@ impl<P: Platform> Client<P> {
         let Some(window) = self.input.pointer else { return Ok(()) };
         let area = self.area_at(window);
         let Some(w) = self.windows.get(&window) else { return Ok(()) };
-        let (shape, scale) = (w.cursor.over(area), w.scale);
+        let shape = if self.pointer_locked(window) { Shape::Hidden } else { w.cursor.over(area) };
+        let scale = w.scale;
         let Some(pointer) = self.seat.as_ref().and_then(|s| s.pointer) else { return Ok(()) };
         if self.cursor.applied == Some((shape, scale)) || self.broken() {
             return Ok(());

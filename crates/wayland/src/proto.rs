@@ -1,5 +1,7 @@
 //! Las interfaces que se usan, con sus codigos (de `wayland.xml`, `xdg-shell.xml`, `viewporter.xml`,
-//! `fractional-scale-v1.xml`, `cursor-shape-v1.xml` y `primary-selection-unstable-v1.xml`).
+//! `fractional-scale-v1.xml`, `cursor-shape-v1.xml`, `primary-selection-unstable-v1.xml`,
+//! `text-input-unstable-v3.xml`, `pointer-constraints-unstable-v1.xml`, `relative-pointer-unstable-v1.xml` y
+//! `xdg-foreign-unstable-v2.xml`).
 
 /// La interfaz de un objeto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +38,14 @@ pub enum Kind {
     PrimaryDevice,
     PrimarySource,
     PrimaryOffer,
+    TextManager,
+    TextInput,
+    Constraints,
+    LockedPointer,
+    RelativeManager,
+    RelativePointer,
+    Exporter,
+    Exported,
 }
 
 impl Kind {
@@ -49,6 +59,10 @@ impl Kind {
             Kind::Compositor | Kind::ShmPool | Kind::Positioner | Kind::Region => 0,
             Kind::Viewporter | Kind::Viewport | Kind::ScaleManager | Kind::ShapeManager | Kind::ShapeDevice => 0,
             Kind::DataManager | Kind::PrimaryManager => 0,
+            Kind::TextManager | Kind::Constraints | Kind::RelativeManager | Kind::Exporter => 0,
+            Kind::RelativePointer | Kind::Exported => 1,
+            Kind::LockedPointer => 2,
+            Kind::TextInput => 6,
             Kind::PrimaryDevice | Kind::PrimarySource => 2,
             Kind::PrimaryOffer => 1,
             Kind::DataDevice => 6,
@@ -272,4 +286,43 @@ pub mod primary_offer {
     pub const RECEIVE: u16 = 0;
     pub const DESTROY: u16 = 1;
     pub const OFFER: u16 = 0;
+}
+pub mod text_manager {
+    pub const GET_TEXT_INPUT: u16 = 1;
+}
+pub mod text_input {
+    pub const DESTROY: u16 = 0;
+    pub const ENABLE: u16 = 1;
+    pub const DISABLE: u16 = 2;
+    pub const SET_SURROUNDING_TEXT: u16 = 3;
+    pub const SET_CURSOR_RECTANGLE: u16 = 6;
+    pub const COMMIT: u16 = 7;
+    pub const ENTER: u16 = 0;
+    pub const LEAVE: u16 = 1;
+    pub const PREEDIT_STRING: u16 = 2;
+    pub const COMMIT_STRING: u16 = 3;
+    pub const DELETE_SURROUNDING_TEXT: u16 = 4;
+    pub const DONE: u16 = 5;
+}
+pub mod constraints {
+    pub const LOCK_POINTER: u16 = 1;
+}
+pub mod locked_pointer {
+    pub const DESTROY: u16 = 0;
+    pub const LOCKED: u16 = 0;
+    pub const UNLOCKED: u16 = 1;
+}
+pub mod relative_manager {
+    pub const GET_RELATIVE_POINTER: u16 = 1;
+}
+pub mod relative_pointer {
+    pub const DESTROY: u16 = 0;
+    pub const RELATIVE_MOTION: u16 = 0;
+}
+pub mod exporter {
+    pub const EXPORT_TOPLEVEL: u16 = 1;
+}
+pub mod exported {
+    pub const DESTROY: u16 = 0;
+    pub const HANDLE: u16 = 0;
 }

@@ -80,6 +80,14 @@ impl<'a> Reader<'a> {
         std::str::from_utf8(text).map_err(|_| Error::Protocol("cadena que no es UTF-8"))
     }
 
+    /// Una cadena que puede ser nula: entonces su longitud es cero.
+    pub fn nullable_string(&mut self) -> Result<Option<&'a str>, Error> {
+        if self.data.starts_with(&[0; 4]) {
+            return self.array().map(|_| None);
+        }
+        self.string().map(Some)
+    }
+
     /// Los bytes de una cadena que escribe otra aplicacion (el compositor la reenvia sin mirarla): sin el NUL
     /// final si lo trae, y sin exigir que sea UTF-8.
     pub fn foreign_string(&mut self) -> Result<&'a [u8], Error> {

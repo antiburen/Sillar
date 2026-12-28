@@ -9,15 +9,18 @@ mod client;
 mod conn;
 mod cursor;
 mod data;
+mod export;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
 pub mod formats;
 mod input;
+mod lock;
 mod popup;
 pub mod proto;
 mod scale;
 #[cfg(test)]
 mod tests;
+mod text;
 mod window;
 pub mod wire;
 pub mod xcursor;
@@ -26,8 +29,10 @@ pub use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Pl
 pub use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS};
 pub use cursor::Shape;
 pub use data::{Contents, Fetch, Flavor, MAX_MIME, MAX_MIME_TYPES, MAX_TEXT, MAX_TRANSFERS, Selection};
+pub use export::MAX_HANDLE;
 pub use input::{Area, Button, HitTest, MAX_REGIONS, edge};
 pub use scale::{MAX_SCALE, UNIT};
+pub use text::{Ime, MAX_SURROUNDING};
 pub use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State};
 pub use xcursor::CursorImage;
 

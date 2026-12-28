@@ -2,13 +2,14 @@
 //! (`sillar_wayland`: memoria compartida, el mapa de teclado y el tema de cursores), las tablas de Compose, los
 //! pasos del bucle y la traduccion de lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
 
-pub(crate) mod bus;
 pub(crate) mod window;
 
 use crate::ipc::{self, SharedMemory};
 use crate::window::{Event, HitArea, Image, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
+use sillar_desktop::bus;
+pub(crate) use sillar_desktop::{read_data, wayland_socket as connect_with};
 use sillar_wayland::{self as wl, Client, Platform};
-use sillar_xkb::{Compose, Keyboard, Stroke};
+use sillar_xkb::{Keyboard, Stroke};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -16,9 +17,8 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -28,28 +28,9 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 /// Bytes de una lectura y lecturas seguidas como mucho: un compositor que no calle no deja sin turno al resto.
 const CHUNK: usize = 4096;
 const READS: usize = 64;
-/// `O_NONBLOCK`: abrir una tuberia con nombre puesta donde se espera un archivo no deja esperando.
-const NONBLOCK: i32 = 0o4000;
 
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok()
-}
-
-/// Los bytes de un archivo regular de como mucho `max`, de los que nombra la configuracion del usuario.
-pub(crate) fn read_data(path: &str, max: usize) -> Option<Vec<u8>> {
-    let file = File::options().read(true).custom_flags(NONBLOCK).open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(max as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= max).then_some(bytes)
-}
-
-/// La tabla de Compose del usuario o del sistema.
-fn compose() -> Option<Compose> {
-    let table = Compose::load(&variable, &mut |path| read_data(path, sillar_xkb::MAX_COMPOSE_FILE));
-    table.map_err(|e| eprintln!("sin tabla de Compose ({}): las teclas muertas no escriben", e.what)).ok()
 }
 
 pub(crate) struct System;
@@ -100,16 +81,6 @@ impl Platform for System {
 /// El socket que dicen `WAYLAND_DISPLAY` (por defecto `wayland-0`) y `XDG_RUNTIME_DIR`.
 pub(crate) fn connect() -> io::Result<UnixStream> {
     connect_with(|name| std::env::var_os(name))
-}
-
-pub(crate) fn connect_with(env: impl Fn(&str) -> Option<OsString>) -> io::Result<UnixStream> {
-    let missing = |why: String| io::Error::new(io::ErrorKind::Unsupported, format!("sin compositor de Wayland: {why}"));
-    let mut path = PathBuf::from(env("WAYLAND_DISPLAY").filter(|v| !v.is_empty()).unwrap_or_else(|| "wayland-0".into()));
-    if !path.is_absolute() {
-        let dir = env("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute());
-        path = dir.ok_or_else(|| missing("no hay XDG_RUNTIME_DIR".into()))?.join(path);
-    }
-    UnixStream::connect(&path).map_err(|e| missing(e.to_string()))
 }
 
 /// Manda lo que quepa sin esperar. `true`: queda algo.
@@ -366,7 +337,7 @@ impl Shared {
                 }
                 wl::Event::Keymap(text) => {
                     if self.compose_wanted.replace(false) {
-                        self.keyboard.borrow_mut().set_compose(compose());
+                        self.keyboard.borrow_mut().set_compose(sillar_desktop::compose());
                     }
                     // Sin mapa no hay teclas; el resto de la ventana sigue valiendo.
                     if let Err(e) = self.keyboard.borrow_mut().set_keymap(&text) {
@@ -381,8 +352,21 @@ impl Shared {
                     }
                 }
                 wl::Event::RepeatInfo { rate, delay } => self.keyboard.borrow_mut().set_repeat(rate, delay),
+                wl::Event::RelativeMotion { window, dx, dy } => self.emit(window, WindowEvent::MouseMotion { dx, dy, mods: self.mods() }),
+                wl::Event::Ime { window, ime } => self.emit(window, ime_event(ime)),
             }
         }
+    }
+}
+
+fn ime_event(ime: wl::Ime) -> WindowEvent {
+    match ime {
+        wl::Ime::Start => WindowEvent::ImeStart,
+        wl::Ime::Preedit { text, cursor } => WindowEvent::ImePreedit { text, cursor },
+        wl::Ime::Commit(text) => WindowEvent::ImeCommit(text),
+        wl::Ime::Text(text) => WindowEvent::Text(text),
+        wl::Ime::Delete { before, after } => WindowEvent::ImeDelete { before, after },
+        wl::Ime::End => WindowEvent::ImeEnd,
     }
 }
 

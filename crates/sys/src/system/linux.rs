@@ -278,7 +278,7 @@ fn bcp47(locale: &str) -> Option<String> {
 
 /// Lo que dice el portal de ajustes, seguido desde el bucle de eventos; el claro mientras no se sepa.
 pub(super) fn prefers_dark_theme() -> bool {
-    crate::display::bus::dark()
+    sillar_desktop::bus::dark()
 }
 
 pub(super) fn open_external(_url: &str) -> io::Result<()> {

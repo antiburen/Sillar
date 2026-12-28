@@ -19,6 +19,7 @@ sillar-zoneinfo.workspace = true
 sillar-sys-jail.workspace = true
 sillar-wayland.workspace = true
 sillar-dbus.workspace = true
+sillar-desktop.workspace = true
 sillar-xkb.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

@@ -17,6 +17,12 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 - Clipboard and primary selection (`copy`, `clear_selection`, `fetch`/`fetched`, `clipboard_changes`, `owns`,
   `offers_image`), only with the keyboard focus; dropped files (`set_accepts_files`, `Event::Drop`). Transfers go
   through pipes that the caller watches (`pipes`, `transfer_deadline`, `pump`).
+- Input method (`text-input-v3`): `set_ime_allowed`, `set_ime_secret` (a password: never enabled),
+  `set_ime_cursor_area`, `set_ime_surrounding`, `cancel_ime`; `Event::Ime`.
+- Pointer lock (`pointer-constraints`, `relative-pointer`): `lock_pointer`, `pointer_locked`, `unlock_pointer`,
+  `Event::RelativeMotion`. Released when the keyboard or the pointer goes, on hiding and on destroying.
+- `export`, `exported_handle`: the name of a window for other programs (`xdg-foreign`), for portal dialogs.
+- `fence`, `passed`: whether the compositor has seen what was asked before.
 - `formats`: text, `text/uri-list` and PNG (writing only).
 - Painting: `take_canvas`, `commit_canvas` (with damage), `canvas`, `release_surface`, `surface_bytes`.
 - `Platform`: what the operating system provides (a pool of shared memory and its descriptor, writing into
@@ -34,6 +40,8 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 - What another program offers is foreign data: 64 types of 256 bytes an offer, 32 MiB a transfer, 16 transfers,
   no transfer blocks; one that does not end is dropped (the caller's deadline; 10 s for a drop, 30 s without
   progress when sending). Of a dropped list, only absolute `file:` paths of this host, 4096 of 4095 bytes.
+- Input method text: control characters removed, a deletion only inside the surrounding text that was given
+  (4000 bytes) and between characters. An exported window name: 64 printable ASCII bytes.
 - Cursor theme files are foreign data too: 16 MiB a file, 256 pixels a side, 16 themes followed, names that
   cannot leave the theme directory.
 - Keyboard focus lost while the compositor runs a move, resize or window menu asked by us, with the window
@@ -50,5 +58,5 @@ messages, caps and thousands of mutated conversations. Against a real compositor
 
 ## Key files
 `src/client.rs` (registry, seat, outputs, dispatch), `src/window.rs` (surfaces and buffers), `src/popup.rs`,
-`src/scale.rs`, `src/input.rs`, `src/data.rs`, `src/formats.rs`, `src/cursor.rs`, `src/xcursor.rs`, `src/conn.rs` (objects and queues),
+`src/scale.rs`, `src/input.rs`, `src/text.rs`, `src/lock.rs`, `src/export.rs`, `src/data.rs`, `src/formats.rs`, `src/cursor.rs`, `src/xcursor.rs`, `src/conn.rs` (objects and queues),
 `src/wire.rs`, `src/fake.rs`.

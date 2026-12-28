@@ -106,6 +106,19 @@ pub enum Request {
     Actions(u32, u32),
     Finish,
     DestroyOffer,
+    /// Las del metodo de entrada (`zwp_text_input_v3`).
+    ImeEnable,
+    ImeDisable,
+    ImeSurrounding(String, i32, i32),
+    ImeArea(i32, i32, i32, i32),
+    ImeCommit,
+    ImeDestroy,
+    /// Encerrar el puntero: superficie y `lifetime`; y soltarlo.
+    Lock(usize, u32),
+    Unlock,
+    RelativeDone,
+    Export(usize),
+    Unexport,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +152,14 @@ enum Object {
     DataDevice(bool),
     DataSource(bool),
     DataOffer(bool),
+    TextManager,
+    TextInput,
+    Constraints,
+    Locked,
+    RelativeManager,
+    Relative,
+    Exporter,
+    Exported,
 }
 
 /// El primer identificador de los que reparte el servidor.
@@ -214,6 +235,15 @@ pub struct Fake<S: Files> {
     pub auto_configure: bool,
     /// Devuelve cada bufer en cuanto se entrega, como hace Mutter con memoria compartida.
     pub auto_release: bool,
+    /// Pone el encierro del puntero en cuanto se pide.
+    pub auto_lock: bool,
+    /// El identificador que da a una ventana exportada.
+    pub handle: &'static str,
+    text: u32,
+    /// Los `commit` de texto, que son la serie de su `done`.
+    text_commits: u32,
+    locked: u32,
+    relative: u32,
     pub requests: Vec<Request>,
     pub violations: Vec<String>,
     objects: HashMap<u32, Object>,
@@ -249,6 +279,12 @@ impl<S: Files> Fake<S> {
             seat_capabilities: proto::seat::HAS_POINTER | proto::seat::HAS_KEYBOARD,
             auto_configure: true,
             auto_release: true,
+            auto_lock: true,
+            handle: "0b1c2d3e-4f50",
+            text: 0,
+            text_commits: 0,
+            locked: 0,
+            relative: 0,
             requests: Vec::new(),
             violations: Vec::new(),
             objects: HashMap::from([(1, Object::Display)]),
@@ -513,6 +549,8 @@ impl<S: Files> Fake<S> {
             (Object::DataManager(..) | Object::DataDevice(_) | Object::DataSource(_) | Object::DataOffer(_), _) => {
                 self.data_request(id, object, opcode, &mut r)?
             }
+            (Object::TextManager | Object::TextInput | Object::Constraints | Object::Locked, _) => self.extra_request(id, object, opcode, &mut r)?,
+            (Object::RelativeManager | Object::Relative | Object::Exporter | Object::Exported, _) => self.extra_request(id, object, opcode, &mut r)?,
             _ => return Err(Error::Protocol("peticion desconocida")),
         }
         r.end()
@@ -551,6 +589,10 @@ impl<S: Files> Fake<S> {
             "zwp_primary_selection_device_manager_v1" => self.create(id, Object::DataManager(true)),
             "wp_fractional_scale_manager_v1" => self.create(id, Object::ScaleManager),
             "wp_cursor_shape_manager_v1" => self.create(id, Object::ShapeManager),
+            "zwp_text_input_manager_v3" => self.create(id, Object::TextManager),
+            "zwp_pointer_constraints_v1" => self.create(id, Object::Constraints),
+            "zwp_relative_pointer_manager_v1" => self.create(id, Object::RelativeManager),
+            "zxdg_exporter_v2" => self.create(id, Object::Exporter),
             _ => return Err(Error::Protocol("enlace de algo que no se conoce")),
         }
         Ok(())
@@ -784,6 +826,117 @@ impl<S: Files> Fake<S> {
             _ => return Err(Error::Protocol("peticion desconocida")),
         }
         Ok(())
+    }
+
+    /// Lo del metodo de entrada, el puntero encerrado y la exportacion.
+    fn extra_request(&mut self, id: u32, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        use proto::{constraints, exported, exporter, locked_pointer, relative_manager, relative_pointer, text_input, text_manager};
+        let surface_of = |objects: &HashMap<u32, Object>, id: u32| match objects.get(&id) {
+            Some(Object::Surface(i)) => Ok(*i),
+            _ => Err(Error::Protocol("sin superficie")),
+        };
+        let request = match (object, opcode) {
+            (Object::TextManager, text_manager::GET_TEXT_INPUT) => {
+                self.text = r.uint()?;
+                r.uint()?;
+                self.text_commits = 0;
+                self.create(self.text, Object::TextInput);
+                return Ok(());
+            }
+            (Object::TextInput, text_input::DESTROY) => {
+                self.destroy(id);
+                Request::ImeDestroy
+            }
+            (Object::TextInput, text_input::ENABLE) => Request::ImeEnable,
+            (Object::TextInput, text_input::DISABLE) => Request::ImeDisable,
+            (Object::TextInput, text_input::SET_SURROUNDING_TEXT) => Request::ImeSurrounding(r.string()?.to_string(), r.int()?, r.int()?),
+            (Object::TextInput, text_input::SET_CURSOR_RECTANGLE) => Request::ImeArea(r.int()?, r.int()?, r.int()?, r.int()?),
+            (Object::TextInput, text_input::COMMIT) => {
+                self.text_commits += 1;
+                Request::ImeCommit
+            }
+            (Object::Constraints, constraints::LOCK_POINTER) => {
+                let (lock, surface, _pointer, region, lifetime) = (r.uint()?, r.uint()?, r.uint()?, r.uint()?, r.uint()?);
+                let surface = surface_of(&self.objects, surface)?;
+                if self.locked != 0 || region != 0 {
+                    self.violations.push("encierra dos veces el puntero".into());
+                }
+                self.locked = lock;
+                self.create(lock, Object::Locked);
+                if self.auto_lock {
+                    self.send(lock, locked_pointer::LOCKED, &[]);
+                }
+                Request::Lock(surface, lifetime)
+            }
+            (Object::Locked, locked_pointer::DESTROY) => {
+                self.locked = 0;
+                self.destroy(id);
+                Request::Unlock
+            }
+            (Object::RelativeManager, relative_manager::GET_RELATIVE_POINTER) => {
+                self.relative = r.uint()?;
+                r.uint()?;
+                self.create(self.relative, Object::Relative);
+                return Ok(());
+            }
+            (Object::Relative, relative_pointer::DESTROY) => {
+                self.relative = 0;
+                self.destroy(id);
+                Request::RelativeDone
+            }
+            (Object::Exporter, exporter::EXPORT_TOPLEVEL) => {
+                let (exported, surface) = (r.uint()?, r.uint()?);
+                let surface = surface_of(&self.objects, surface)?;
+                self.create(exported, Object::Exported);
+                self.send(exported, exported::HANDLE, &[Arg::Str(self.handle)]);
+                Request::Export(surface)
+            }
+            (Object::Exported, exported::DESTROY) => {
+                self.destroy(id);
+                Request::Unexport
+            }
+            _ => return Err(Error::Protocol("peticion desconocida")),
+        };
+        self.requests.push(request);
+        Ok(())
+    }
+
+    /// El foco del texto entra en una superficie o sale de ella.
+    pub fn text_focus(&mut self, i: usize, entered: bool) {
+        let opcode = if entered { proto::text_input::ENTER } else { proto::text_input::LEAVE };
+        self.send(self.text, opcode, &[Arg::Uint(self.surfaces[i].id)]);
+    }
+
+    /// Un suceso cualquiera del texto.
+    pub fn text_event(&mut self, opcode: u16, args: &[Arg<'_>]) {
+        self.send(self.text, opcode, args);
+    }
+
+    /// Un grupo entero: borrado, texto confirmado y composicion (con el cursor), y su `done`.
+    pub fn compose(&mut self, delete: (u32, u32), commit: Option<&str>, preedit: Option<(&str, i32)>) {
+        use proto::text_input;
+        if delete != (0, 0) {
+            self.send(self.text, text_input::DELETE_SURROUNDING_TEXT, &[Arg::Uint(delete.0), Arg::Uint(delete.1)]);
+        }
+        if let Some(text) = commit {
+            self.send(self.text, text_input::COMMIT_STRING, &[Arg::Str(text)]);
+        }
+        if let Some((text, cursor)) = preedit {
+            self.send(self.text, text_input::PREEDIT_STRING, &[Arg::Str(text), Arg::Int(cursor), Arg::Int(cursor)]);
+        }
+        self.send(self.text, text_input::DONE, &[Arg::Uint(self.text_commits)]);
+    }
+
+    /// El compositor pone o quita el encierro.
+    pub fn locked(&mut self, on: bool) {
+        let opcode = if on { proto::locked_pointer::LOCKED } else { proto::locked_pointer::UNLOCKED };
+        self.send(self.locked, opcode, &[]);
+    }
+
+    /// Un movimiento relativo: acelerado y sin acelerar, en 256avos.
+    pub fn relative(&mut self, accelerated: (i32, i32), raw: (i32, i32)) {
+        let args = [Arg::Uint(0), Arg::Uint(1), Arg::Int(accelerated.0), Arg::Int(accelerated.1), Arg::Int(raw.0), Arg::Int(raw.1)];
+        self.send(self.relative, proto::relative_pointer::RELATIVE_MOTION, &args);
     }
 
     // ----- lo que manda el guion -----

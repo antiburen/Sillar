@@ -1,0 +1,18 @@
+[package]
+name = "sillar-desktop"
+description = "El escritorio de Linux en Rust seguro: sus sockets, sus archivos de configuracion y, por el bus de sesion, sus portales"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+sillar-dbus.workspace = true
+sillar-wayland.workspace = true
+sillar-xkb.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+sillar-dbus = { workspace = true, features = ["pruebas"] }
+
+[lints]
+workspace = true

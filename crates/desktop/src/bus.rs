@@ -1,11 +1,9 @@
-//! El bus de sesion para las ventanas de Linux (`sillar_dbus`): el socket y, en un hilo propio, los ajustes del
-//! escritorio que leen `is_dark`, `prefers_reduced_motion` y el bucle.
+//! El bus de sesion (`sillar_dbus`): el socket y, en un hilo propio, los ajustes del escritorio que leen
+//! `is_dark`, `prefers_reduced_motion` y el bucle de las ventanas.
 
-use crate::display::Wake;
 use sillar_dbus::{Address, Appearance, Settings};
-use sillar_sys_ffi::linux as libc;
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
@@ -23,16 +21,16 @@ static DARK: AtomicBool = AtomicBool::new(false);
 static REDUCED: AtomicBool = AtomicBool::new(false);
 
 /// El escritorio pide tema oscuro. Falso si no se sabe.
-pub(crate) fn dark() -> bool {
+pub fn dark() -> bool {
     DARK.load(Ordering::Acquire)
 }
 
-pub(crate) fn reduced_motion() -> bool {
+pub fn reduced_motion() -> bool {
     REDUCED.load(Ordering::Acquire)
 }
 
-/// El bus de sesion, con `patience` de plazo en cada lectura y escritura, y como quien identificarse.
-pub(crate) fn connect(patience: Duration) -> io::Result<(UnixStream, u32)> {
+/// El bus de sesion, con `patience` de plazo en cada lectura y escritura.
+pub fn connect(patience: Duration) -> io::Result<UnixStream> {
     let variable = |name| std::env::var_os(name).map(OsString::into_vec);
     let (bus, dir) = (variable("DBUS_SESSION_BUS_ADDRESS"), variable("XDG_RUNTIME_DIR"));
     let missing = |why: String| io::Error::new(io::ErrorKind::Unsupported, format!("sin bus de sesion: {why}"));
@@ -46,7 +44,7 @@ pub(crate) fn connect(patience: Duration) -> io::Result<(UnixStream, u32)> {
             Ok(socket) => {
                 socket.set_read_timeout(Some(patience))?;
                 socket.set_write_timeout(Some(patience))?;
-                return Ok((socket, libc::geteuid()));
+                return Ok(socket);
             }
             Err(e) => failed = missing(e.to_string()),
         }
@@ -55,16 +53,17 @@ pub(crate) fn connect(patience: Duration) -> io::Result<(UnixStream, u32)> {
 }
 
 /// El hilo que sigue los ajustes; al soltarlo se corta su conexion y acaba.
-pub(crate) struct Watcher {
+pub struct Watcher {
     socket: UnixStream,
     changed: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Watcher {
-    /// `None` sin bus de sesion: se queda el tema claro.
-    pub(crate) fn start(wake: Arc<Wake>) -> Option<Watcher> {
-        let (socket, uid) = connect(PATIENCE).ok()?;
+    /// `None` sin bus de sesion: se queda el tema claro. `uid` es con quien identificarse y `wake` avisa, desde
+    /// el hilo, de que el tema ha cambiado.
+    pub fn start(uid: u32, wake: impl Fn() + Send + 'static) -> Option<Watcher> {
+        let socket = connect(PATIENCE).ok()?;
         let theirs = socket.try_clone().ok()?;
         let changed = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&changed);
@@ -78,7 +77,7 @@ impl Watcher {
     }
 
     /// El tema ha cambiado desde la ultima vez que se pregunto.
-    pub(crate) fn take_change(&self) -> bool {
+    pub fn take_change(&self) -> bool {
         self.changed.swap(false, Ordering::AcqRel)
     }
 }
@@ -93,13 +92,12 @@ impl Drop for Watcher {
     }
 }
 
-fn watch(socket: UnixStream, uid: u32, first: &mpsc::Sender<()>, changed: &AtomicBool, wake: &Wake) {
+fn watch(socket: UnixStream, uid: u32, first: &mpsc::Sender<()>, changed: &AtomicBool, wake: &dyn Fn()) {
     let publish = |a: Appearance| {
         REDUCED.store(a.reduced_motion, Ordering::Release);
         if DARK.swap(a.dark, Ordering::AcqRel) != a.dark {
             changed.store(true, Ordering::Release);
-            // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
-            let _ = (&wake.write).write(&[0]);
+            wake();
         }
     };
     // Sin bus que conteste o sin portal queda lo de siempre.

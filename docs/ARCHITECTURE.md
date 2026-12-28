@@ -277,11 +277,12 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | Crate | Depends on | Role |
 |---|---|---|
 | wayland | - | the Wayland protocol in safe Rust, without I/O: wire codec, object table, `xdg_toplevel` windows and `xdg_popup` with shared memory buffers, fractional scale, cursors, input, clipboard, primary selection and dropped files; hostile limits and a scripted fake compositor |
-| dbus | - | a D-Bus client in safe Rust, without opening sockets: message format, session bus connection, the Settings and Inhibit portals; hostile limits and a fake bus |
+| dbus | - | a D-Bus client in safe Rust, without opening sockets: message format, session bus connection, the Settings, Inhibit and FileChooser portals; hostile limits and a fake bus |
+| desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings and the portal requests |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
 | a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system (not wired to the browser yet) |
 | zoneinfo | - | civil time and the time zone files of Linux (TZif, `TZ` rules), and the single block of them an isolated process reads |
-| sys | zoneinfo; sys-jail, wayland, xkb, dbus (Linux only) | operating system calls (one of the `unsafe` crates): Linux windows, Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
+| sys | zoneinfo; sys-jail, wayland, xkb, dbus, desktop (Linux only) | operating system calls (one of the `unsafe` crates): Linux windows, Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-jail | sys-ffi | Linux isolation of a process from the inside (one of the `unsafe` crates): `seccomp` filter, Landlock, capabilities, resource limits, and launching a child in its own namespaces with an empty root |
 | sys-ffi | - | raw FFI shared by the crates with `unsafe` that talk to the operating system: on Windows, Win32 types and `kernel32`, COM and system libraries; on Linux, the C library |
 | sys-gpu | sys, sys-ffi | Direct3D 11, DXGI and DirectComposition: devices, textures, composition, presentation, DXVA, the GL layer of WebGL |

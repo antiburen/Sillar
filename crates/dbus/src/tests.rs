@@ -376,3 +376,177 @@ fn only_the_response_of_the_request_counts() {
     // La ruta es la que se esperaba: no hace falta apuntarse dos veces.
     assert_eq!(bus.members().iter().filter(|&&m| m == "AddMatch").count(), 1);
 }
+
+fn asked(kind: FileKind) -> FileRequest<'static> {
+    FileRequest { kind, parent: "wayland:abc", title: "Abrir\0ya", filters: &[], name: "", folder: None }
+}
+
+fn chooser_bus(chosen: &[&str]) -> Bus {
+    Bus { chosen: chosen.iter().map(|&c| c.to_string()).collect(), ..Bus::default() }
+}
+
+fn chosen(bus: Bus, kind: FileKind) -> Result<Vec<String>, io::ErrorKind> {
+    FileChooser::ask(bus, 0, &asked(kind)).and_then(FileChooser::wait).map_err(|e| e.kind())
+}
+
+#[test]
+fn the_file_chooser_says_what_it_wants() {
+    let filters = [("Texto".to_string(), vec!["*.txt".to_string(), "*.md".to_string()]), ("Todo".to_string(), vec!["*".to_string()])];
+    let ask = FileRequest { filters: &filters, name: "a.txt", folder: Some(b"/tmp/\xff"), ..asked(FileKind::Save) };
+    let mut bus = chooser_bus(&["file:///x"]);
+    FileChooser::ask(&mut bus, 0, &ask).unwrap().wait().unwrap();
+    let call = bus.calls.iter().find(|c| c.member.as_deref() == Some("SaveFile")).unwrap();
+    let args = call.args().unwrap();
+    assert_eq!(args[..2], [text("wayland:abc"), text("Abrir ya")]);
+    let pattern = |p: &str| Value::Struct(vec![Value::Uint32(0), text(p)]);
+    let named = |n: &str, p: Vec<Value>| Value::Struct(vec![text(n), Value::Array("(us)".into(), p)]);
+    let first = named("Texto", vec![pattern("*.txt"), pattern("*.md")]);
+    let folder = Value::Array("y".into(), b"/tmp/\xff\0".iter().map(|&b| Value::Byte(b)).collect());
+    let expected = vec![
+        entry("handle_token", variant(text("sillar"))),
+        entry("modal", variant(Value::Bool(true))),
+        entry("filters", variant(Value::Array("(sa(us))".into(), vec![first.clone(), named("Todo", vec![pattern("*")])]))),
+        entry("current_filter", variant(first)),
+        entry("current_name", variant(text("a.txt"))),
+        entry("current_folder", variant(folder)),
+    ];
+    assert_eq!(args[2], Value::Array("{sv}".into(), expected));
+
+    for (kind, keys) in [
+        (FileKind::Open { multiple: false }, vec!["handle_token", "modal"]),
+        (FileKind::Open { multiple: true }, vec!["handle_token", "modal", "multiple"]),
+        (FileKind::Folder, vec!["handle_token", "modal", "directory"]),
+    ] {
+        let mut bus = chooser_bus(&["file:///x"]);
+        let folder = Some(&b"/a\0b"[..]);
+        FileChooser::ask(&mut bus, 0, &FileRequest { folder, ..asked(kind) }).unwrap();
+        let args = bus.calls.iter().find(|c| c.member.as_deref() == Some("OpenFile")).unwrap().args().unwrap();
+        let Value::Array(_, entries) = &args[2] else { panic!("sin opciones") };
+        let got: Vec<&str> = entries.iter().filter_map(|e| if let Value::Entry(k, _) = e { k.as_str() } else { None }).collect();
+        assert_eq!(got, keys, "{kind:?}");
+    }
+}
+
+#[test]
+fn the_chosen_addresses_arrive_and_cancelling_gives_none() {
+    let two = ["file:///a", "file:///b"];
+    assert_eq!(chosen(chooser_bus(&two), FileKind::Open { multiple: true }), Ok(two.map(String::from).to_vec()));
+    assert_eq!(chosen(chooser_bus(&two), FileKind::Open { multiple: false }), Ok(vec!["file:///a".into()]));
+    assert_eq!(chosen(chooser_bus(&two), FileKind::Save), Ok(vec!["file:///a".into()]));
+    for code in [1, 2] {
+        assert_eq!(chosen(Bus { response: Some(code), ..chooser_bus(&two) }, FileKind::Save), Ok(Vec::new()));
+    }
+    assert_eq!(chosen(Bus { response: Some(3), ..chooser_bus(&two) }, FileKind::Save), Err(io::ErrorKind::InvalidData));
+    assert_eq!(chosen(chooser_bus(&[]), FileKind::Save), Err(io::ErrorKind::InvalidData));
+    let many = vec!["file:///a".to_string(); MAX_CHOSEN + 1];
+    let multiple = FileKind::Open { multiple: true };
+    assert_eq!(chosen(Bus { chosen: many[1..].to_vec(), ..Bus::default() }, multiple).map(|c| c.len()), Ok(MAX_CHOSEN));
+    assert_eq!(chosen(Bus { chosen: many, ..Bus::default() }, multiple), Err(io::ErrorKind::InvalidData));
+}
+
+#[test]
+fn without_a_file_chooser_it_says_so() {
+    let unsupported = |bus: Bus, kind| assert_eq!(chosen(bus, kind), Err(io::ErrorKind::Unsupported));
+    unsupported(Bus { owner: String::new(), ..chooser_bus(&["file:///a"]) }, FileKind::Save);
+    unsupported(Bus { chooser: 0, ..chooser_bus(&["file:///a"]) }, FileKind::Save);
+    unsupported(Bus { chooser: 2, ..chooser_bus(&["file:///a"]) }, FileKind::Folder);
+    unsupported(Bus { missing: &["SaveFile"], ..chooser_bus(&["file:///a"]) }, FileKind::Save);
+    assert!(chosen(Bus { chooser: 2, ..chooser_bus(&["file:///a"]) }, FileKind::Save).is_ok());
+    assert!(chosen(Bus { chooser: 3, ..chooser_bus(&["file:///a"]) }, FileKind::Folder).is_ok());
+}
+
+#[test]
+fn an_answer_that_never_comes_or_a_portal_that_leaves_is_an_error() {
+    let silent = Bus { response: None, ..chooser_bus(&["file:///a"]) };
+    assert_eq!(chosen(silent, FileKind::Save), Err(io::ErrorKind::UnexpectedEof));
+    let left = |who: &'static str, old: &str| {
+        let args = [text("org.freedesktop.portal.Desktop"), text(old), text("")];
+        let signal = Message::signal("/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged", &args).unwrap();
+        chosen(Bus { response: None, decoys: vec![(signal, who)], ..chooser_bus(&["file:///a"]) }, FileKind::Save)
+    };
+    assert_eq!(left("org.freedesktop.DBus", ":1.7"), Err(io::ErrorKind::BrokenPipe));
+    // Ni otro que no sea el bus, ni el cambio de otro nombre.
+    assert_eq!(left(":1.66", ":1.7"), Err(io::ErrorKind::UnexpectedEof));
+    assert_eq!(left("org.freedesktop.DBus", ":1.8"), Err(io::ErrorKind::UnexpectedEof));
+}
+
+#[test]
+fn a_mutated_answer_of_the_file_chooser_never_panics() {
+    // La respuesta buena, estropeada.
+    let results = Value::Array("{sv}".into(), vec![entry("uris", variant(Value::Array("s".into(), vec![text("file:///a")])))]);
+    let path = "/org/freedesktop/portal/desktop/request/1_42/sillar";
+    let response = Message::signal(path, "org.freedesktop.portal.Request", "Response", &[Value::Uint32(0), results]).unwrap();
+    // Con el remitente que se cree.
+    let mut sent = Bus::default();
+    sent.send(response, ":1.7");
+    let good: Vec<u8> = {
+        let mut out = Vec::new();
+        io::Read::read_to_end(&mut sent, &mut out).unwrap();
+        out
+    };
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let (mut fine, mut wrong) = (0, 0);
+    for _ in 0..3000 {
+        let mut bytes = good.clone();
+        for _ in 0..1 + random.below(3) {
+            let at = random.below(bytes.len());
+            match random.below(3) {
+                0 => bytes[at] ^= 1 << random.below(8),
+                1 => bytes[at] = [0, 1, 4, 0x7F, 0xFF][random.below(5)],
+                _ => bytes.truncate(at.max(1)),
+            }
+        }
+        let asked = asked(FileKind::Open { multiple: true });
+        let mut spoiled = Spoiled { bus: Bus { response: None, ..chooser_bus(&[]) }, bytes: Some(bytes) };
+        match FileChooser::ask(&mut spoiled, 0, &asked).and_then(FileChooser::wait) {
+            Ok(chosen) => {
+                assert!(chosen.len() <= MAX_CHOSEN);
+                fine += 1;
+            }
+            Err(_) => wrong += 1,
+        }
+    }
+    assert!(fine > 50 && wrong > 1000, "buenas {fine}, malas {wrong}");
+}
+
+/// Un bus que, tras aceptar la peticion, manda los bytes que se le den.
+struct Spoiled {
+    bus: Bus,
+    bytes: Option<Vec<u8>>,
+}
+
+impl io::Read for Spoiled {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.bus.read(buf)?;
+        if n == 0
+            && self.bus.members().contains(&"OpenFile")
+            && let Some(bytes) = self.bytes.take()
+        {
+            self.bus.raw(&bytes);
+            return self.bus.read(buf);
+        }
+        Ok(n)
+    }
+}
+
+impl io::Write for Spoiled {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.bus.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn reaching_the_portal_asks_only_the_bus() {
+    let reach = |bus: &mut Bus| Inhibitor::reach(bus, 0).map(drop).map_err(|e| e.kind());
+    let mut bus = Bus::default();
+    assert_eq!(reach(&mut bus), Ok(()));
+    assert_eq!(bus.members(), ["Hello", "GetNameOwner"]);
+    let mut bus = Bus { owner: String::new(), activatable: true, ..Bus::default() };
+    assert_eq!(reach(&mut bus), Ok(()));
+    assert_eq!(bus.members(), ["Hello", "GetNameOwner", "ListActivatableNames"]);
+    assert_eq!(reach(&mut Bus { owner: String::new(), ..Bus::default() }), Err(io::ErrorKind::Unsupported));
+}

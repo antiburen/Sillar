@@ -9,6 +9,7 @@ use crate::input::HitTest;
 use crate::popup::Popup;
 use crate::proto::{self, Kind};
 use crate::scale::{UNIT, pixels, points};
+use crate::text::Field;
 use crate::wire::{Arg, Reader};
 use std::io;
 
@@ -216,6 +217,10 @@ pub(crate) struct Window<Pool> {
     /// Lo ultimo dicho al `viewport` y a la superficie.
     destination: (u32, u32),
     buffer_scale: u32,
+    /// Lo que dice de su texto, para el metodo de entrada.
+    pub field: Field,
+    /// El `zxdg_exported_v2` y el identificador que ha dado; vacio, aun no.
+    pub exported: Option<(u32, String)>,
 }
 
 impl<Pool> Window<Pool> {
@@ -259,6 +264,8 @@ impl<Pool> Window<Pool> {
             fraction: None,
             destination: (0, 0),
             buffer_scale: 1,
+            field: Field::default(),
+            exported: None,
         }
     }
 
@@ -377,6 +384,7 @@ impl<P: Platform> Client<P> {
         for popup in self.popups_of(id) {
             self.hide_popup(popup)?;
         }
+        self.unlock_pointer(id)?;
         if self.windows.get(&id).is_some_and(|w| w.popup.is_some()) {
             self.hide_popup(id)?;
             self.windows.remove(&id);
@@ -389,6 +397,8 @@ impl<P: Platform> Client<P> {
         if self.broken() {
             return Ok(());
         }
+        self.text_window_gone(id)?;
+        self.drop_export(w.exported.take())?;
         self.drop_scaling(w.viewport, w.fraction)?;
         self.conn.request(w.toplevel, proto::toplevel::DESTROY, &[])?;
         self.conn.request(w.xdg, proto::xdg_surface::DESTROY, &[])?;
@@ -543,10 +553,13 @@ impl<P: Platform> Client<P> {
             self.announce(id)?;
             return self.conn.request(surface, proto::surface::COMMIT, &[]);
         }
-        // Sus emergentes no pueden seguir sin ella.
+        // Sus emergentes no pueden seguir sin ella, ni el puntero encerrado.
         for popup in self.popups_of(id) {
             self.hide_popup(popup)?;
         }
+        self.unlock_pointer(id)?;
+        let exported = self.windows.get_mut(&id).and_then(|w| w.exported.take());
+        self.drop_export(exported)?;
         let Some(w) = self.windows.get_mut(&id) else { return Ok(()) };
         if w.has_content {
             w.unmapped();

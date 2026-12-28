@@ -706,9 +706,265 @@ fn a_power_request_is_held_while_it_lives() {
     socket.set_nonblocking(false).unwrap();
     assert_eq!(socket.read(&mut [0; 16]).unwrap(), 0);
 
+    // Que el escritorio se niegue llega despues: la peticion no espera, y soltarla sigue valiendo.
     let mut refusing = dbus::Bus::default();
     refusing.response = Some(2);
     let server = serve_bus(&listener, refusing, "Inhibit");
-    assert_eq!(kind(PowerRequest::new(Keep::System, "sillar-sys: prueba")), Some(io::ErrorKind::PermissionDenied));
+    let request = PowerRequest::new(Keep::System, "sillar-sys: prueba").unwrap();
     server.join().unwrap();
+    drop(request);
+
+    // Con el portal callado tampoco espera (con la respuesta esperada, esto no acabaria): soltarla corta.
+    let mut silent = dbus::Bus::default();
+    silent.response = None;
+    let server = serve_bus(&listener, silent, "Inhibit");
+    let request = PowerRequest::new(Keep::System, "sillar-sys: prueba").unwrap();
+    let mut socket = server.join().unwrap().0;
+    drop(request);
+    assert_eq!(socket.read(&mut [0; 16]).unwrap(), 0);
+
+    // Sin portal que contestar ni que arrancar, se sabe al momento.
+    let mut gone = dbus::Bus::default();
+    gone.owner = String::new();
+    let server = serve_bus(&listener, gone, "ListActivatableNames");
+    assert_eq!(kind(PowerRequest::new(Keep::System, "sillar-sys: prueba")), Some(io::ErrorKind::Unsupported));
+    server.join().unwrap();
+}
+
+/// Las extensiones que el compositor de mentira no ofrece si no se le piden.
+const DESKTOP: &[&str] = &["zwp_text_input_manager_v3", "zwp_pointer_constraints_v1", "zwp_relative_pointer_manager_v1", "zxdg_exporter_v2"];
+
+/// El portal de un dialogo: contesta `code` con `chosen` a la llamada `method`.
+fn answering(listener: &UnixListener, code: u32, chosen: &[&str], method: &'static str) -> std::thread::JoinHandle<(UnixStream, dbus::Bus)> {
+    let chosen = chosen.iter().map(|s| s.to_string()).collect();
+    let mut bus = dbus::Bus::default();
+    (bus.response, bus.chosen) = (Some(code), chosen);
+    serve_bus(listener, bus, method)
+}
+
+#[test]
+fn file_dialogs_go_through_the_portal() {
+    if relaunched("file_dialogs_go_through_the_portal") {
+        return;
+    }
+    let (el, compositor) = pair_with(DESKTOP, |_| true);
+    let window = Window::new(&el, &attrs()).unwrap();
+    let owner = Some(&window);
+    let filters = [dialog::FileFilter { name: "Fotos".into(), patterns: "*.png".into() }];
+    let kind = |e: io::Error| e.kind();
+    // Sin bus de sesion.
+    assert_eq!(dialog::open_files(owner, "Abrir", &filters, true).err().map(kind), Some(io::ErrorKind::Unsupported));
+
+    // El bus se pone despues del bucle: el que mira los ajustes no lo ha encontrado.
+    let listener = bus_listener();
+    let portal = answering(&listener, 0, &["file:///tmp/a%20b", "file://localhost/tmp/c"], "OpenFile");
+    assert_eq!(dialog::open_files(owner, "Abrir", &filters, true).unwrap(), [PathBuf::from("/tmp/a b"), "/tmp/c".into()]);
+    let asked = portal.join().unwrap().1.calls.last().unwrap().args().unwrap();
+    assert_eq!(asked[..2], [Value::Str("wayland:0b1c2d3e-4f50".into()), Value::Str("Abrir".into())]);
+
+    let portal = answering(&listener, 0, &["file:///tmp/g.png"], "SaveFile");
+    let saved = dialog::save_file_in(owner, "Guardar", &filters, "a/b.png", Some(std::path::Path::new("/tmp")));
+    assert_eq!(saved.unwrap(), Some("/tmp/g.png".into()));
+    portal.join().unwrap();
+
+    // Sin duena vale el bucle del hilo.
+    let portal = answering(&listener, 0, &["file:///tmp"], "OpenFile");
+    assert_eq!(dialog::pick_folder(None, "Carpeta", None).unwrap(), Some("/tmp".into()));
+    assert_eq!(portal.join().unwrap().1.calls.last().unwrap().args().unwrap()[0], Value::Str(String::new()));
+
+    // Desde otro hilo, con la duena de antes.
+    let held = dialog::DialogOwner::of(&window);
+    let portal = answering(&listener, 0, &["file:///tmp/x"], "OpenFile");
+    let chosen = std::thread::spawn(move || dialog::choose(held, "Elegir", &[], false, false, true));
+    assert_eq!(chosen.join().unwrap().unwrap(), [PathBuf::from("/tmp/x")]);
+    assert_eq!(portal.join().unwrap().1.calls.last().unwrap().args().unwrap()[0], Value::Str("wayland:0b1c2d3e-4f50".into()));
+    let portal = answering(&listener, 1, &[], "SaveFile");
+    let chosen = std::thread::spawn(move || dialog::choose_save(held, "Guardar", &[], "n", false));
+    assert_eq!(chosen.join().unwrap().unwrap(), Vec::<PathBuf>::new());
+    portal.join().unwrap();
+
+    // Cancelar, un archivo de otro equipo y un escritorio sin portal.
+    let portal = answering(&listener, 1, &[], "SaveFile");
+    assert_eq!(dialog::save_file(owner, "Guardar", &[], "n").unwrap(), None);
+    portal.join().unwrap();
+    let portal = answering(&listener, 0, &["file:///tmp/a", "file://otro/x"], "OpenFile");
+    assert_eq!(dialog::open_files(owner, "Abrir", &[], true).err().map(kind), Some(io::ErrorKind::InvalidData));
+    portal.join().unwrap();
+    let mut gone = dbus::Bus::default();
+    gone.owner = String::new();
+    // Hasta que cuelgue.
+    let portal = serve_bus(&listener, gone, "nunca");
+    assert_eq!(dialog::open_files(owner, "Abrir", &[], false).err().map(kind), Some(io::ErrorKind::Unsupported));
+    portal.join().unwrap();
+
+    drop((window, el));
+    assert_eq!(compositor.join().unwrap().violations, Vec::<String>::new());
+}
+
+#[test]
+fn asking_to_close_the_owner_cancels_its_dialog_and_input_is_set_aside() {
+    if relaunched("asking_to_close_the_owner_cancels_its_dialog_and_input_is_set_aside") {
+        return;
+    }
+    let (open, opened) = std::sync::mpsc::channel();
+    let (el, compositor) = pair_with(DESKTOP, move |fake| {
+        if fake.requests.contains(&Request::Title("abre".into())) {
+            fake.requests.clear();
+            // Con el dialogo ya pedido y sin respuesta.
+            opened.recv().unwrap();
+            fake.pointer_enter(0, 10, 10);
+            fake.button(0x110, true, 1);
+            fake.button(0x110, false, 2);
+            fake.close(0);
+        }
+        true
+    });
+    let window = Window::new(&el, &attrs()).unwrap();
+    let listener = bus_listener();
+    let mut silent = dbus::Bus::default();
+    silent.response = None;
+    let portal = serve_bus(&listener, silent, "OpenFile");
+    let portal = std::thread::spawn(move || {
+        let (socket, _) = portal.join().unwrap();
+        open.send(()).unwrap();
+        socket
+    });
+    // La duena se exporta antes: el titulo es lo ultimo que sale hacia el compositor.
+    dialog::DialogOwner::of(&window);
+    window.set_title("abre");
+    assert_eq!(dialog::open_files(Some(&window), "Abrir", &[], false).unwrap(), Vec::<PathBuf>::new());
+    // Su conexion se corta: el portal cierra el dialogo.
+    assert_eq!(portal.join().unwrap().read(&mut [0; 16]).unwrap(), 0);
+    let mut seen = Vec::new();
+    el.run(|event| match event {
+        Event::Window { event: WindowEvent::CloseRequested, .. } => el.exit(),
+        Event::Window { event: event @ (WindowEvent::MouseDown { .. } | WindowEvent::MouseUp { .. } | WindowEvent::MouseMove { .. }), .. } => seen.push(event),
+        _ => {}
+    })
+    .unwrap();
+    assert_eq!(seen, []);
+    drop((window, el));
+    assert_eq!(compositor.join().unwrap().violations, Vec::<String>::new());
+}
+
+#[test]
+fn the_input_method_composes_and_stays_out_of_passwords() {
+    if relaunched("the_input_method_composes_and_stays_out_of_passwords") {
+        return;
+    }
+    let mut step = 0;
+    let (el, compositor) = pair_with(DESKTOP, move |fake| {
+        let titled = |fake: &Fake<Memory>, title: &str| fake.requests.contains(&Request::Title(title.into()));
+        if step == 0 && presents(fake) == 1 {
+            step = 1;
+            fake.key_enter(0);
+            fake.text_focus(0, true);
+        }
+        if step == 1 && fake.requests.contains(&Request::ImeEnable) {
+            step = 2;
+            fake.compose((0, 0), None, Some(("ni", 2)));
+        }
+        if step == 2 && titled(fake, "confirma") {
+            step = 3;
+            fake.compose((0, 0), Some("\u{f1}"), None);
+        }
+        if step == 3 && titled(fake, "borra") {
+            step = 4;
+            fake.compose((1, 0), None, None);
+        }
+        if step == 4 && titled(fake, "secreto") {
+            step = 5;
+            assert_eq!(fake.requests.iter().rev().find(|r| matches!(r, Request::ImeEnable | Request::ImeDisable)), Some(&Request::ImeDisable));
+            // Lo que mandara sin estar activado no cuenta.
+            fake.compose((0, 0), Some("x"), None);
+            fake.close(0);
+        }
+        true
+    });
+    let window = Window::new(&el, &attrs()).unwrap();
+    window.set_ime_allowed(true);
+    window.set_ime_cursor_area(Rect::new(10, 20, 2, 16));
+    window.set_ime_surrounding(Some(("ab", 2, 2)));
+    let mut seen = Vec::new();
+    el.run(|event| {
+        let Event::Window { event, .. } = event else { return };
+        match &event {
+            WindowEvent::ImePreedit { text, .. } if text == "ni" => window.set_title("confirma"),
+            WindowEvent::ImeEnd => window.set_title("borra"),
+            WindowEvent::ImeDelete { .. } => {
+                window.set_ime_password(true);
+                window.set_title("secreto");
+            }
+            WindowEvent::CloseRequested => el.exit(),
+            _ => {}
+        }
+        if matches!(
+            event,
+            WindowEvent::ImeStart
+                | WindowEvent::ImePreedit { .. }
+                | WindowEvent::ImeCommit(_)
+                | WindowEvent::ImeEnd
+                | WindowEvent::ImeDelete { .. }
+                | WindowEvent::Text(_)
+        ) {
+            seen.push(event);
+        }
+    })
+    .unwrap();
+    let preedit = WindowEvent::ImePreedit { text: "ni".into(), cursor: Some(2) };
+    let delete = WindowEvent::ImeDelete { before: 1, after: 0 };
+    assert_eq!(seen, [WindowEvent::ImeStart, preedit, WindowEvent::ImeCommit("\u{f1}".into()), WindowEvent::ImeEnd, delete]);
+    drop((window, el));
+    let fake = compositor.join().unwrap();
+    assert_eq!(fake.violations, Vec::<String>::new());
+    assert!(fake.requests.contains(&Request::ImeSurrounding("ab".into(), 2, 2)));
+}
+
+#[test]
+fn the_locked_pointer_gives_relative_motion_and_is_let_go() {
+    if relaunched("the_locked_pointer_gives_relative_motion_and_is_let_go") {
+        return;
+    }
+    let (mut entered, mut moved) = (false, false);
+    let (el, compositor) = pair_with(DESKTOP, move |fake| {
+        if !entered && presents(fake) == 1 {
+            entered = true;
+            fake.pointer_enter(0, 10, 10);
+            fake.key_enter(0);
+        }
+        if !moved && fake.requests.iter().any(|r| matches!(r, Request::Lock(..))) {
+            moved = true;
+            // El siguiente encierro ya no lo pone.
+            fake.auto_lock = false;
+            // En 256avos: acelerado (2, -1) y sin acelerar (3, 3).
+            fake.relative((512, -256), (768, 768));
+        }
+        true
+    });
+    let window = Window::new(&el, &attrs()).unwrap();
+    // Sin el puntero ni el teclado en la ventana no se puede.
+    assert!(!window.lock_pointer(false));
+    el.run(|event| {
+        if matches!(event, Event::Window { event: WindowEvent::Focused(true), .. }) {
+            el.exit();
+        }
+    })
+    .unwrap();
+    assert!(window.lock_pointer(false));
+    el.run(|event| {
+        if let Event::Window { event: WindowEvent::MouseMotion { dx, dy, .. }, .. } = event {
+            assert_eq!((dx, dy), (2, -1));
+            el.exit();
+        }
+    })
+    .unwrap();
+    window.unlock_pointer();
+    // El compositor que no lo pone: se deja estar.
+    assert!(!window.lock_pointer(true));
+    drop((window, el));
+    let fake = compositor.join().unwrap();
+    assert_eq!(fake.violations, Vec::<String>::new());
+    let held = |r: &&Request| matches!(r, Request::Lock(..) | Request::Unlock);
+    let lock = Request::Lock(0, 2);
+    assert_eq!(fake.requests.iter().filter(held).collect::<Vec<_>>(), [&lock, &Request::Unlock, &lock, &Request::Unlock]);
 }

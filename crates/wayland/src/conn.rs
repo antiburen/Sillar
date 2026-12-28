@@ -26,6 +26,8 @@ pub enum Role {
     Buffer(u32, u8),
     /// Un global, por su nombre en el registro.
     Global(u32),
+    /// La ida y vuelta de [`crate::Client::fence`].
+    Fence,
 }
 
 #[derive(Clone, Copy, Debug)]

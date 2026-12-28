@@ -1,14 +1,16 @@
 //! Ventanas en Linux: un cliente de Wayland (`sillar_wayland`) sobre el socket del compositor, con el mapa de
 //! teclado de `sillar_xkb`. Aqui esta la interfaz de ventanas; el socket, los pasos del bucle y la traduccion de
 //! los sucesos, en `display`. Las coordenadas son pixeles y las ventanas no tienen posicion en pantalla: la de
-//! una emergente va respecto a su duena. Lo que falta (dialogos, portapapeles, IME, flotantes) contesta «no
-//! disponible» o no hace nada, segun permita la firma.
+//! una emergente va respecto a su duena. Lo que falta (el dialogo de aviso, ventanas flotantes, panel de medios)
+//! contesta «no disponible» o no hace nada, segun permita la firma.
 
-use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, bus, dpi, region, shown_state};
+use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
 use crate::window::{
     Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, PanelButton, PanelState, Rect, SizeState,
-    TimerId, WindowAttributes, WindowId,
+    TimerId, WindowAttributes, WindowEvent, WindowId,
 };
+use sillar_desktop::bus;
+use sillar_sys_ffi::linux as libc;
 use sillar_wayland as wl;
 use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
@@ -27,6 +29,8 @@ pub const MAX_LOOP_MESSAGE: usize = 64 * 1024;
 const APP_ID: &str = "sillar";
 /// Con mas zonas de dano que estas, [`Window::present`] copia el marco entero.
 const MAX_DAMAGE: usize = 32;
+/// Lo que se espera a que el compositor conteste al pedir el puntero.
+const LOCK: Duration = Duration::from_secs(1);
 
 fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, "no disponible en las ventanas de Linux")
@@ -36,6 +40,39 @@ thread_local! {
     static LOOP_ON_THREAD: Cell<bool> = const { Cell::new(false) };
     /// El bucle del hilo, para lo que no recibe ninguna ventana (el portapapeles).
     static CURRENT: RefCell<Weak<Shared>> = const { RefCell::new(Weak::new()) };
+}
+
+impl Shared {
+    /// Con un dialogo delante, de la cola se quitan las teclas, el raton y los avisos repetidos. `true` si
+    /// piden cerrar `owner`.
+    fn set_aside(&self, owner: Option<u32>) -> bool {
+        let mut queue = self.queue.borrow_mut();
+        let mut seen: Vec<Event> = Vec::new();
+        queue.retain(|event| match event {
+            Event::Window {
+                event:
+                    WindowEvent::Key(_)
+                    | WindowEvent::Text(_)
+                    | WindowEvent::MouseMove { .. }
+                    | WindowEvent::MouseMotion { .. }
+                    | WindowEvent::MouseDown { .. }
+                    | WindowEvent::MouseUp { .. }
+                    | WindowEvent::Wheel { .. }
+                    | WindowEvent::DroppedFiles { .. },
+                ..
+            } => false,
+            Event::Timer(_) | Event::Wake | Event::Window { event: WindowEvent::RedrawRequested, .. } => {
+                let new = !seen.contains(event);
+                if new {
+                    seen.push(event.clone());
+                }
+                new
+            }
+            _ => true,
+        });
+        let closes = |e: &Event| matches!(e, Event::Window { id, event: WindowEvent::CloseRequested } if Some(id.0 as u32) == owner);
+        queue.iter().any(closes)
+    }
 }
 
 /// Bucle de eventos del hilo actual (uno por hilo).
@@ -71,7 +108,9 @@ impl EventLoopProxy {
 impl EventLoop {
     pub fn new() -> io::Result<EventLoop> {
         let el = EventLoop::over(display::connect)?;
-        let watcher = bus::Watcher::start(Arc::clone(&el.shared.wake));
+        let wake = Arc::clone(&el.shared.wake);
+        // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
+        let watcher = bus::Watcher::start(libc::geteuid(), move || drop((&wake.write).write(&[0])));
         *el.shared.desktop.borrow_mut() = watcher;
         Ok(el)
     }
@@ -533,11 +572,29 @@ impl Window {
         self.send(|c, id| c.set_cursor(id, shape));
     }
 
-    pub fn set_ime_allowed(&self, _allowed: bool) {}
+    /// Aqui empieza sin permitir: sin decirlo, las teclas llegan sin metodo de entrada.
+    pub fn set_ime_allowed(&self, allowed: bool) {
+        self.send(|c, id| c.set_ime_allowed(id, allowed));
+    }
 
-    pub fn set_ime_cursor_area(&self, _area: Rect) {}
+    pub fn set_ime_cursor_area(&self, area: Rect) {
+        self.send(|c, id| c.set_ime_cursor_area(id, region(&area)));
+    }
 
-    pub fn cancel_ime(&self) {}
+    pub fn cancel_ime(&self) {
+        self.send(|c, id| c.cancel_ime(id));
+    }
+
+    /// Lo que tiene el teclado es una contrasena: no hay metodo de entrada. Solo en Linux.
+    pub fn set_ime_password(&self, password: bool) {
+        self.send(|c, id| c.set_ime_secret(id, password));
+    }
+
+    /// El texto de alrededor del cursor, con este y el otro extremo de la seleccion en bytes: sin el, el metodo
+    /// de entrada no pide borrar ([`WindowEvent::ImeDelete`]). Solo en Linux.
+    pub fn set_ime_surrounding(&self, around: Option<(&str, usize, usize)>) {
+        self.send(|c, id| c.set_ime_surrounding(id, around));
+    }
 
     /// Sin marco del sistema solo cuenta `dark`.
     pub fn set_frame_options(&self, f: FrameOptions) {
@@ -561,11 +618,29 @@ impl Window {
 
     pub fn simulate_mouse_move(&self, _x: i32, _y: i32) {}
 
-    pub fn lock_pointer(&self, _unadjusted: bool) -> bool {
-        false
+    /// Encierra el puntero en la ventana y lo esconde; `unadjusted`: sin la aceleracion del sistema. `false`
+    /// si no puede (sin las extensiones, o sin el puntero y el teclado en ella) o el compositor no lo pone.
+    pub fn lock_pointer(&self, unadjusted: bool) -> bool {
+        let shared = &self.shared;
+        let asked = shared.client.borrow_mut().lock_pointer(self.id, unadjusted);
+        if !asked.unwrap_or(false) {
+            return false;
+        }
+        let fence = shared.client.borrow_mut().fence();
+        if let Ok(fence) = fence {
+            let deadline = Instant::now() + LOCK;
+            while !shared.client.borrow().passed(fence) && shared.wait_for(deadline).is_ok() {}
+        }
+        let locked = shared.client.borrow().pointer_locked(self.id);
+        if !locked {
+            self.unlock_pointer();
+        }
+        locked
     }
 
-    pub fn unlock_pointer(&self) {}
+    pub fn unlock_pointer(&self) {
+        self.send(|c, id| c.unlock_pointer(id));
+    }
 
     pub fn set_media_panel(&self, state: Option<&PanelState>) -> io::Result<()> {
         state.map_or(Ok(()), |_| Err(missing()))
@@ -721,56 +796,126 @@ pub mod clipboard {
     }
 }
 
-/// Dialogos del sistema.
+/// Dialogos del sistema. Los de archivos son los del portal `FileChooser` del escritorio; el de aviso no lo hay.
 pub mod dialog {
-    use super::{Window, missing};
+    use super::{CURRENT, Window};
     pub use crate::window::data::{Buttons, FileFilter};
+    use sillar_desktop::portal::{Ask, Chooser, FileKind};
+    use sillar_sys_ffi::linux as libc;
+    use sillar_wayland as wl;
     use std::io;
     use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    /// Lo que se espera al compositor el identificador de la ventana duena.
+    const EXPORT: Duration = Duration::from_secs(1);
+    /// Cada cuanto se mira la cola con un dialogo delante.
+    const TICK: Duration = Duration::from_secs(1);
 
     /// No se ensena nada, asi que nadie dice que si.
     pub fn message(_title: &str, _text: &str, _buttons: Buttons) -> bool {
         false
     }
 
-    pub fn open_files(_owner: Option<&Window>, _title: &str, _filters: &[FileFilter], _multiple: bool) -> io::Result<Vec<PathBuf>> {
-        Err(missing())
-    }
-
-    pub fn save_file(_owner: Option<&Window>, _title: &str, _filters: &[FileFilter], _suggested_name: &str) -> io::Result<Option<PathBuf>> {
-        Err(missing())
-    }
-
-    pub fn save_file_in(
-        _owner: Option<&Window>,
-        _title: &str,
-        _filters: &[FileFilter],
-        _suggested_name: &str,
-        _folder: Option<&Path>,
-    ) -> io::Result<Option<PathBuf>> {
-        Err(missing())
-    }
-
-    pub fn pick_folder(_owner: Option<&Window>, _title: &str, _initial: Option<&Path>) -> io::Result<Option<PathBuf>> {
-        Err(missing())
-    }
-
-    /// Una ventana como duena de un dialogo que se muestra desde otro hilo.
-    #[derive(Clone, Copy, Debug)]
-    pub struct DialogOwner(());
-
-    impl DialogOwner {
-        pub fn of(_w: &Window) -> DialogOwner {
-            DialogOwner(())
+    fn ask(kind: FileKind, owner: DialogOwner, title: &str, filters: &[FileFilter], name: &str, folder: Option<&Path>) -> Ask {
+        Ask {
+            kind,
+            parent: String::from_utf8_lossy(&owner.handle[..owner.len]).into_owned(),
+            title: title.into(),
+            filters: filters.iter().map(|f| (f.name.clone(), f.patterns.clone())).collect(),
+            name: name.into(),
+            folder: folder.map(Path::to_path_buf),
         }
     }
 
-    pub fn choose(_owner: DialogOwner, _title: &str, _filters: &[FileFilter], _multiple: bool, _folder: bool, _remember: bool) -> io::Result<Vec<PathBuf>> {
-        Err(missing())
+    /// El dialogo desde el hilo del bucle: se atiende al compositor mientras tanto y lo que pasa queda para
+    /// despues, como en los demas sistemas, sin las teclas ni el raton. Que pidan cerrar la duena lo cancela.
+    fn modal(owner: Option<&Window>, kind: FileKind, title: &str, filters: &[FileFilter], name: &str, folder: Option<&Path>) -> io::Result<Vec<PathBuf>> {
+        let missing = || io::Error::new(io::ErrorKind::Unsupported, "sin ventana duena, los dialogos se abren desde el hilo del bucle de eventos");
+        let shared = owner.map(|w| w.shared.clone()).or_else(|| CURRENT.with(|c| c.borrow().upgrade())).ok_or_else(missing)?;
+        let parent = owner.map_or(DialogOwner::NONE, DialogOwner::of);
+        let wake = std::sync::Arc::clone(&shared.wake);
+        let ask = ask(kind, parent, title, filters, name, folder);
+        // Sin `pending`: solo despierta la espera.
+        let chooser = Chooser::open(libc::geteuid(), ask, move || drop(io::Write::write(&mut &wake.write, &[0])))?;
+        let before = std::mem::take(&mut *shared.queue.borrow_mut());
+        let chosen = loop {
+            if let Some(chosen) = chooser.answer() {
+                break chosen;
+            }
+            if let Err(e) = shared.step(true, Some(Instant::now() + TICK)) {
+                break Err(e);
+            }
+            if shared.set_aside(owner.map(|w| w.id)) {
+                break Ok(Vec::new());
+            }
+        };
+        let during = std::mem::replace(&mut *shared.queue.borrow_mut(), before);
+        shared.queue.borrow_mut().extend(during);
+        chosen
     }
 
-    pub fn choose_save(_owner: DialogOwner, _title: &str, _filters: &[FileFilter], _suggested_name: &str, _remember: bool) -> io::Result<Vec<PathBuf>> {
-        Err(missing())
+    pub fn open_files(owner: Option<&Window>, title: &str, filters: &[FileFilter], multiple: bool) -> io::Result<Vec<PathBuf>> {
+        modal(owner, FileKind::Open { multiple }, title, filters, "", None)
+    }
+
+    pub fn save_file(owner: Option<&Window>, title: &str, filters: &[FileFilter], suggested_name: &str) -> io::Result<Option<PathBuf>> {
+        save_file_in(owner, title, filters, suggested_name, None)
+    }
+
+    pub fn save_file_in(
+        owner: Option<&Window>,
+        title: &str,
+        filters: &[FileFilter],
+        suggested_name: &str,
+        folder: Option<&Path>,
+    ) -> io::Result<Option<PathBuf>> {
+        Ok(modal(owner, FileKind::Save, title, filters, suggested_name, folder)?.into_iter().next())
+    }
+
+    pub fn pick_folder(owner: Option<&Window>, title: &str, initial: Option<&Path>) -> io::Result<Option<PathBuf>> {
+        Ok(modal(owner, FileKind::Folder, title, &[], "", initial)?.into_iter().next())
+    }
+
+    /// Una ventana como duena de un dialogo que se muestra desde otro hilo: el identificador que le da el
+    /// compositor (`xdg-foreign`), vacio si no lo da.
+    #[derive(Clone, Copy, Debug)]
+    pub struct DialogOwner {
+        handle: [u8; wl::MAX_HANDLE],
+        len: usize,
+    }
+
+    impl DialogOwner {
+        const NONE: DialogOwner = DialogOwner { handle: [0; wl::MAX_HANDLE], len: 0 };
+
+        pub fn of(w: &Window) -> DialogOwner {
+            let shared = &w.shared;
+            if !shared.client.borrow_mut().export(w.id).unwrap_or(false) {
+                return DialogOwner::NONE;
+            }
+            let deadline = Instant::now() + EXPORT;
+            loop {
+                if let Some(handle) = shared.client.borrow().exported_handle(w.id) {
+                    let mut owner = DialogOwner::NONE;
+                    owner.len = handle.len().min(wl::MAX_HANDLE);
+                    owner.handle[..owner.len].copy_from_slice(&handle.as_bytes()[..owner.len]);
+                    return owner;
+                }
+                if shared.wait_for(deadline).is_err() {
+                    return DialogOwner::NONE;
+                }
+            }
+        }
+    }
+
+    /// El portal no deja pedir que lo elegido no quede en los recientes: `remember` no cambia nada.
+    pub fn choose(owner: DialogOwner, title: &str, filters: &[FileFilter], multiple: bool, folder: bool, _remember: bool) -> io::Result<Vec<PathBuf>> {
+        let kind = if folder { FileKind::Folder } else { FileKind::Open { multiple } };
+        Chooser::open(libc::geteuid(), ask(kind, owner, title, filters, "", None), || {})?.wait()
+    }
+
+    pub fn choose_save(owner: DialogOwner, title: &str, filters: &[FileFilter], suggested_name: &str, _remember: bool) -> io::Result<Vec<PathBuf>> {
+        Chooser::open(libc::geteuid(), ask(FileKind::Save, owner, title, filters, suggested_name, None), || {})?.wait()
     }
 }
 

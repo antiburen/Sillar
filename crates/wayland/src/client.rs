@@ -5,7 +5,9 @@ use crate::conn::{Connection, DISPLAY, Object, Role};
 use crate::cursor::Cursor;
 use crate::data::Data;
 use crate::input::{Area, Button, Input};
+use crate::lock::Lock;
 use crate::proto::{self, Kind};
+use crate::text::{Ime, TextInput};
 use crate::window::{State, Window};
 use crate::wire::{self, Arg, Reader};
 use crate::xcursor::CursorImage;
@@ -133,6 +135,17 @@ pub enum Event {
         rate: i32,
         delay: i32,
     },
+    /// Lo que hace el metodo de entrada.
+    Ime {
+        window: u32,
+        ime: Ime,
+    },
+    /// Con el puntero encerrado: cuanto se ha movido, en pixeles.
+    RelativeMotion {
+        window: u32,
+        dx: i32,
+        dy: i32,
+    },
 }
 
 /// Un monitor.
@@ -199,6 +212,11 @@ pub struct Client<P: Platform> {
     pub(crate) events: VecDeque<Event>,
     pub(crate) input: Input,
     pub(crate) data: Data<P::Pipe>,
+    pub(crate) text: TextInput,
+    pub(crate) lock: Lock,
+    pub(crate) exporter: Option<u32>,
+    /// Las vallas pedidas y las ya pasadas.
+    fences: (u32, u32),
 }
 
 impl<P: Platform> Client<P> {
@@ -228,6 +246,10 @@ impl<P: Platform> Client<P> {
             events: VecDeque::new(),
             input: Input::default(),
             data: Data::default(),
+            text: TextInput::default(),
+            lock: Lock::default(),
+            exporter: None,
+            fences: (0, 0),
         };
         client.sync(0)?;
         Ok(client)
@@ -282,6 +304,20 @@ impl<P: Platform> Client<P> {
     fn sync(&mut self, round: u8) -> Result<(), Error> {
         let callback = self.conn.create(Kind::Callback, 1, Role::Sync(round))?;
         self.conn.request(DISPLAY, proto::display::SYNC, &[Arg::Uint(callback)])
+    }
+
+    /// Pide una ida y vuelta: cuando [`Self::passed`] diga que si, el compositor ya ha visto todo lo pedido
+    /// antes y ha contestado lo que tuviera que contestar.
+    pub fn fence(&mut self) -> Result<u32, Error> {
+        self.alive()?;
+        let callback = self.conn.create(Kind::Callback, 1, Role::Fence)?;
+        self.conn.request(DISPLAY, proto::display::SYNC, &[Arg::Uint(callback)])?;
+        self.fences.0 += 1;
+        Ok(self.fences.0)
+    }
+
+    pub fn passed(&self, fence: u32) -> bool {
+        self.fences.1 >= fence
     }
 
     fn dispatch(&mut self) -> Result<(), Error> {
@@ -354,6 +390,10 @@ impl<P: Platform> Client<P> {
             Kind::DataDevice | Kind::PrimaryDevice => self.on_data_device(object, opcode, r)?,
             Kind::DataOffer | Kind::PrimaryOffer => self.on_data_offer(id, object, opcode, r)?,
             Kind::DataSource | Kind::PrimarySource => self.on_data_source(id, object, opcode, r)?,
+            Kind::TextInput => self.on_text(opcode, r)?,
+            Kind::LockedPointer => self.on_locked(id, opcode)?,
+            Kind::RelativePointer => self.on_relative(id, object, r)?,
+            Kind::Exported => self.on_exported(object, r)?,
             // Las demas no tienen sucesos: un codigo suyo ya se ha rechazado.
             _ => return Err(Error::Protocol("suceso desconocido")),
         }
@@ -393,6 +433,7 @@ impl<P: Platform> Client<P> {
         self.globals.retain(|g| g.name != name);
         if self.seat.as_ref().is_some_and(|s| s.name == name) {
             self.data_gone()?;
+            self.text_gone()?;
             self.set_capabilities(0)?;
             if let Some(seat) = self.seat.take() {
                 self.conn.request(seat.id, proto::seat::RELEASE, &[])?;
@@ -441,6 +482,11 @@ impl<P: Platform> Client<P> {
         self.scale_manager = self.optional("wp_fractional_scale_manager_v1", Kind::ScaleManager)?;
         self.viewporter = self.optional("wp_viewporter", Kind::Viewporter)?;
         self.shape_manager = self.optional("wp_cursor_shape_manager_v1", Kind::ShapeManager)?;
+        self.text.manager = self.optional("zwp_text_input_manager_v3", Kind::TextManager)?;
+        self.lock.constraints = self.optional("zwp_pointer_constraints_v1", Kind::Constraints)?;
+        self.lock.relatives = self.optional("zwp_relative_pointer_manager_v1", Kind::RelativeManager)?;
+        self.exporter = self.optional("zxdg_exporter_v2", Kind::Exporter)?;
+        self.text_device()?;
         self.data_devices()
     }
 
@@ -460,6 +506,7 @@ impl<P: Platform> Client<P> {
         let version = version.min(8);
         let id = self.bind(name, "wl_seat", Kind::Seat, version)?;
         self.seat = Some(Seat { name, id, version, pointer: None, keyboard: None });
+        self.text_device()?;
         self.data_devices()
     }
 
@@ -487,6 +534,10 @@ impl<P: Platform> Client<P> {
             }
             Role::Window(window) => {
                 self.on_frame(window, id);
+                Ok(())
+            }
+            Role::Fence => {
+                self.fences.1 += 1;
                 Ok(())
             }
             _ => Ok(()),
@@ -543,7 +594,7 @@ impl<P: Platform> Client<P> {
             }
             _ => {}
         }
-        Ok(())
+        self.release_unfocused()
     }
 
     fn on_output(&mut self, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {

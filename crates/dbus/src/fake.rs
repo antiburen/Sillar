@@ -16,12 +16,18 @@ pub struct Bus {
     pub owner: String,
     /// Lo que contesta a `AUTH`.
     pub auth: &'static str,
-    /// El codigo de `Response` a una inhibicion; `None`, no llega nunca.
+    /// El codigo de `Response` a una peticion; `None`, no llega nunca.
     pub response: Option<u32>,
     /// Llamadas que este escritorio no tiene.
     pub missing: &'static [&'static str],
     /// Lo que otros mandan entre la respuesta a `Inhibit` y el `Response` de verdad, con su remitente.
     pub decoys: Vec<(Message, &'static str)>,
+    /// Sin nadie con su nombre, el portal se puede arrancar.
+    pub activatable: bool,
+    /// La version del selector de archivos; 0, no lo hay.
+    pub chooser: u32,
+    /// Lo que da como elegido.
+    pub chosen: Vec<String>,
     /// Las llamadas recibidas.
     pub calls: Vec<Message>,
     pub(crate) input: Vec<u8>,
@@ -40,6 +46,9 @@ impl Default for Bus {
             response: Some(0),
             missing: &[],
             decoys: Vec::new(),
+            activatable: false,
+            chooser: 4,
+            chosen: Vec::new(),
             calls: Vec::new(),
             input: Vec::new(),
             output: VecDeque::new(),
@@ -97,6 +106,22 @@ impl Bus {
         }
     }
 
+    /// Contesta una peticion con su ruta, manda los senuelos y despues la respuesta.
+    fn request(&mut self, call: &Message, token: &str, results: Vec<(String, Value)>) {
+        let owner = self.owner.clone();
+        let path = format!("/org/freedesktop/portal/desktop/request/1_42/{token}");
+        self.answer(call, &[Value::Path(path.clone())], &owner);
+        for (decoy, sender) in std::mem::take(&mut self.decoys) {
+            self.send(decoy, sender);
+        }
+        if let Some(code) = self.response {
+            let args = [Value::Uint32(code), dict(results, "{sv}")];
+            if let Ok(m) = Message::signal(&path, "org.freedesktop.portal.Request", "Response", &args) {
+                self.send(m, &owner);
+            }
+        }
+    }
+
     fn handle(&mut self, mut call: Message) {
         if call.kind != Kind::Call {
             return;
@@ -122,18 +147,15 @@ impl Bus {
                 let namespaces = namespaces.into_iter().map(|(space, keys)| (space, dict(keys, "{sv}"))).collect();
                 self.answer(&call, &[dict(namespaces, "{sa{sv}}")], &owner);
             }
-            Some("Inhibit") => {
-                let path = "/org/freedesktop/portal/desktop/request/1_42/sillar";
-                self.answer(&call, &[Value::Path(path.into())], &owner);
-                for (decoy, sender) in std::mem::take(&mut self.decoys) {
-                    self.send(decoy, sender);
-                }
-                if let Some(code) = self.response {
-                    let args = [Value::Uint32(code), dict(Vec::new(), "{sv}")];
-                    if let Ok(m) = Message::signal(path, "org.freedesktop.portal.Request", "Response", &args) {
-                        self.send(m, &owner);
-                    }
-                }
+            Some("ListActivatableNames") => {
+                let names = self.activatable.then(|| Value::Str(PORTAL.into())).into_iter().collect();
+                self.answer(&call, &[Value::Array("s".into(), names)], BUS);
+            }
+            Some("Inhibit") => self.request(&call, "sillar", Vec::new()),
+            Some("Get") if self.chooser > 0 => self.answer(&call, &[Value::Variant(Box::new(Value::Uint32(self.chooser)))], &owner),
+            Some("OpenFile" | "SaveFile") => {
+                let uris = Value::Array("s".into(), self.chosen.iter().cloned().map(Value::Str).collect());
+                self.request(&call, "sillar", vec![("uris".into(), Value::Variant(Box::new(uris)))]);
             }
             _ => {
                 let name = if missing { "org.freedesktop.DBus.Error.UnknownMethod" } else { "org.freedesktop.DBus.Error.Failed" };

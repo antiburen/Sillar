@@ -24,9 +24,12 @@ En Linux hay ventanas sobre Wayland, directamente por su socket (`sillar-wayland
 con sombra y dos búferes `wl_shm` con daño, escala fraccionaria y varios monitores, pantalla completa, emergentes y
 etiquetas (`xdg_popup`), formas de cursor (`cursor-shape-v1` o el tema Xcursor), ratón (botones, rueda, doble clic),
 teclado (grupos, niveles, texto, repetición, teclas muertas, Compose y AltGr) y mover, redimensionar, minimizar,
-maximizar y cerrar con la barra propia; portapapeles (texto, HTML e imagen), selección primaria y soltar archivos; por el portal del escritorio (cliente
-D-Bus propio, `sillar-dbus`), el tema claro u oscuro, el movimiento reducido y la inhibición del reposo. Probadas contra un compositor de mentira y, a mano, contra GNOME 46 sin
-pantalla (`cargo run -p sillar-sys --example ventana`). Ahí el navegador carga y usa
+maximizar y cerrar con la barra propia; portapapeles (texto, HTML e imagen), selección primaria y soltar archivos; por
+el portal del escritorio (cliente D-Bus propio, `sillar-dbus`), el tema claro u oscuro, el movimiento reducido, la
+inhibición del reposo y los diálogos de abrir, guardar y elegir carpeta (`FileChooser`); método de entrada
+(`zwp_text_input_v3`) y puntero encerrado con movimiento relativo (`pointer-constraints`, `relative-pointer`). Probadas
+contra un compositor de mentira y, a mano, contra GNOME 46 sin pantalla (`cargo run -p sillar-sys --example ventana`).
+Ahí el navegador carga y usa
 páginas `http` y `file:` (texto, CSS, imágenes, formularios, JavaScript, enlaces, historial, pestañas). Lo prueba de
 extremo a extremo `cargo test -p sillar --test linux_page`, desde una ruta con el perfil de AppArmor: usa el compositor
 de mentira servido por un socket (`fake_compositor`, solo con `pruebas`) y falla, sin saltarse, si no puede aislar.
@@ -35,8 +38,8 @@ La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Down
 No soportado o pendiente:
 - Linux: sin claves del sistema solo se guardan los ajustes: ni historial, marcadores, sesión, cookies, datos de sitios,
   contraseñas ni registros de service workers.
-- Linux, navegador: no hay selector de archivos (`input type=file` no hace nada, «Guardar como PDF» avisa del fallo y,
-  con «preguntar dónde guardar», la descarga se cancela sin aviso). Un segundo arranque sobre el mismo perfil no puede
+- Linux, navegador: sin portal de escritorio no hay selector de archivos (con «preguntar dónde guardar», la descarga se cancela
+  sin aviso). El método de entrada se activa también en los campos de contraseña: falta llamar a `set_ime_password`. Un segundo arranque sobre el mismo perfil no puede
   pasar la dirección al primero: espera 5 s, lo dice por la salida de errores y acaba.
 - Linux, captura: Wayland solo dice que la ventana no se ve si el compositor lo cuenta (`suspended`), y tarde: la regla
   de no abrir sin indicador a la vista no se cumple siempre. Hoy no hay cámara ni micrófono reales; hay que resolverlo
@@ -50,16 +53,27 @@ No soportado o pendiente:
 - Linux, escritorio: sin bus de sesión o sin `xdg-desktop-portal` queda el tema claro, sin movimiento reducido, y
   `PowerRequest::new` da error. `FrameOptions` solo cuenta por `dark` (fondos y colores del marco son de DWM).
   `ThemeChanged` dice la preferencia del escritorio aunque la ventana haya pedido otro tema. El movimiento reducido no
-  avisa de sus cambios. El bucle espera 1 s como mucho a los primeros ajustes; pedir energía puede bloquear hasta 2 s
-  por respuesta si el escritorio no contesta. En GNOME sin `gnome-session` el portal solo admite `Keep::Display`; lo
-  demás se niega. El portal no deja comprobar que quien está detrás haya inhibido de verdad. Sin `SystemTimeChanged`.
-- Linux, ventanas: sin IME, diálogos, ventanas flotantes, panel multimedia, puntero
-  bloqueado ni mensajes entre procesos del bucle (`send_to_loop`). `activate` no hace nada y no hay posiciones en
-  pantalla. `is_minimized` es lo que el compositor dice que no se ve (`suspended`, `xdg_wm_base` 6; GNOME lo dice a los
-  pocos segundos) y `restore` no puede sacar de ahí. Las emergentes no piden agarre: no reciben el teclado ni se cierran
-  al pulsar fuera, y moverlas las crea de nuevo. Los cursores animados se quedan en su primer fotograma, y sin
-  `cursor-shape-v1` se piden al tema a escala entera. Se conecta por `WAYLAND_DISPLAY` y `XDG_RUNTIME_DIR` (no por `WAYLAND_SOCKET`); un
-  compositor sin lo mínimo (`wl_compositor` 4, `wl_shm`, `wl_seat` 5, `xdg_wm_base` 2) da error.
+  avisa de sus cambios. El bucle espera 1 s como mucho a los primeros ajustes. `PowerRequest::new` no espera al portal:
+  sin bus o sin portal da error, pero que el escritorio se niegue después solo sale por la salida de errores. En GNOME
+  sin `gnome-session` el portal solo admite `Keep::Display`; lo demás se niega. El portal no deja comprobar que quien
+  está detrás haya inhibido de verdad. Sin `SystemTimeChanged`.
+- Linux, diálogos: el de aviso (`dialog::message`) no existe y contesta que no. Sin portal, `Unsupported`; sin ventana
+  dueña, solo desde el hilo del bucle. Solo se admiten `file:` de este equipo (una elección con otra cosa es un error).
+  El portal no deja pedir que lo elegido no quede en los recientes (incógnito). Desde el hilo del bucle, mientras están
+  delante se descartan teclas y ratón, y que pidan cerrar la dueña los cancela; los de `choose` y `choose_save` esperan
+  lo que tarde el usuario y no se cierran al destruir la ventana. Elegir carpeta pide la versión 3 del portal.
+- Linux, método de entrada: no lo hay hasta `set_ime_allowed(true)`. Que un campo es de contraseña solo lo sabe si se le
+  dice (`set_ime_password`), y solo pide borrar si se le da el texto de alrededor (`set_ime_surrounding`): el navegador
+  aún no hace ninguna de las dos cosas. Sin el propósito del campo (`set_content_type`) ni los idiomas.
+- Linux, puntero: si el compositor suelta el encierro sin quitar el foco no hay suceso que lo diga (lo vuelve a poner
+  él). Sin las dos extensiones, `lock_pointer` contesta `false`.
+- Linux, ventanas: sin ventanas flotantes, panel multimedia ni mensajes entre procesos del bucle (`send_to_loop`).
+  `activate` no hace nada y no hay posiciones en pantalla. `is_minimized` es lo que el compositor dice que no se ve
+  (`suspended`, `xdg_wm_base` 6; GNOME lo dice a los pocos segundos) y `restore` no puede sacar de ahí. Las emergentes
+  no piden agarre: no reciben el teclado ni se cierran al pulsar fuera, y moverlas las crea de nuevo. Los cursores
+  animados se quedan en su primer fotograma, y sin `cursor-shape-v1` se piden al tema a escala entera. Se conecta por
+  `WAYLAND_DISPLAY` y `XDG_RUNTIME_DIR` (no por `WAYLAND_SOCKET`); un compositor sin lo mínimo (`wl_compositor` 4,
+  `wl_shm`, `wl_seat` 5, `xdg_wm_base` 2) da error.
 - Linux, teclado: los nombres de símbolo que no están en la tabla no escriben nada. El `keyCode` de la puntuación sigue
   a Windows en las disposiciones española, latinoamericana, alemana y francesa; en las demás sale de la posición. Las
   líneas de Compose que piden modificadores se saltan, y dos nombres de un mismo carácter (el antiguo y el Unicode) no
