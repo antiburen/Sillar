@@ -98,6 +98,14 @@ fn shapes_work_inside_columns() {
 
 #[test]
 fn gradients_give_shapes_by_alpha() {
+    // En vertical, lo que solo ocupa la ultima fila llega hasta ella.
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><style>body { margin: 0; font-size: 10px; line-height: 1 } #c { writing-mode: vertical-rl; width: 200px; height: 200px }
+         #f { float: left; width: 20px; height: 100px; shape-outside: linear-gradient(to bottom, transparent 99px, black 99px) }</style>
+         <div id=c><div id=f></div><span id=s>x</span></div>",
+    );
+    assert_eq!(t.js("String(s.getBoundingClientRect().top)"), "100");
     let half = "shape-outside: linear-gradient(to right, black 50%, transparent 50%)";
     assert_eq!(starts(half), "50,50,50,50,50");
     let faint = "shape-outside: linear-gradient(to right, black 30%, rgb(0 0 0 / 0.4) 30% 60%, transparent 60%)";

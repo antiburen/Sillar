@@ -756,7 +756,7 @@ impl BasicShape {
         let mut at = |f: &mut Parser| {
             if f.keyword("at") {
                 positioned = true;
-                Point::parse(f, cx)
+                crate::motion::position(f, cx)
             } else {
                 Some(Point::CENTER)
             }

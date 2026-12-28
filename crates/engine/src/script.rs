@@ -1015,8 +1015,8 @@ impl w::Host for Bridge {
             // Con `zoom` se descuenta el del elemento (el viewport no lo lleva); lo que no desborda
             // mide lo mismo que su hueco tambien despues.
             let z = if Some(n) == root { 1.0 } else { v.layout.zoom_of(n) };
-            let width = if z != 1.0 && width <= cw.round() { cw } else { width };
-            let height = if z != 1.0 && height <= ch.round() { ch } else { height };
+            let width = if z != 1.0 && width < cw + 1.0 { cw } else { width };
+            let height = if z != 1.0 && height < ch + 1.0 { ch } else { height };
             // `client*` y `scroll*` dan pixeles enteros (CSSOM View).
             let (cw, ch, width, height) = ((cw / z).round(), (ch / z).round(), (width / z).round(), (height / z).round());
             let (left, top, x, y) = (left / z, top / z, c.x / z, c.y / z);

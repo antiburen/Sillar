@@ -185,33 +185,37 @@ impl Edges {
     }
 
     /// Los pixeles de `mask`, estirada a `at`, cuyo alfa pasa de `threshold`: de cada tira de filas
-    /// iguales, su primer y su ultimo borde.
-    fn mask(&mut self, mask: &AlphaMask, at: Rect, threshold: f32) {
+    /// iguales, su primer y su ultimo borde. Con `turned` se mira por columnas: en vertical las
+    /// lineas preguntan hasta donde llega la forma de arriba abajo.
+    fn mask(&mut self, mask: &AlphaMask, at: Rect, threshold: f32, turned: bool) {
         let (w, h) = (mask.width as usize, mask.height as usize);
         if w == 0 || h == 0 || at.w <= 0.0 || at.h <= 0.0 || mask.alpha.len() < w.saturating_mul(h) {
             return;
         }
         let limit = threshold * 255.0;
         let (sx, sy) = (at.w / w as f32, at.h / h as f32);
-        let row = |y: usize| {
-            let row = &mask.alpha[y * w..(y + 1) * w];
-            let lit = |a: &u8| f32::from(*a) > limit;
-            Some((row.iter().position(lit)?, row.iter().rposition(lit)? + 1))
+        // `u` va a lo largo de la tira y `v` cruza de una tira a otra.
+        let (length, strips) = if turned { (h, w) } else { (w, h) };
+        let strip = |v: usize| {
+            let lit = |u: &usize| f32::from(mask.alpha[if turned { u * w + v } else { v * w + u }]) > limit;
+            Some(((0..length).find(lit)?, (0..length).rfind(lit)? + 1))
         };
-        let mut run = (0, row(0));
-        for y in 1..=h {
-            let next = (y < h).then(|| row(y)).flatten();
-            if y < h && next == run.1 {
+        let point = |u: usize, v: usize| {
+            let (x, y) = if turned { (v, u) } else { (u, v) };
+            (at.x + x as f32 * sx, at.y + y as f32 * sy)
+        };
+        let mut run = (0, strip(0));
+        for v in 1..=strips {
+            let next = (v < strips).then(|| strip(v)).flatten();
+            if v < strips && next == run.1 {
                 continue;
             }
             if let Some((from, to)) = run.1 {
-                let (y0, y1) = (at.y + run.0 as f32 * sy, at.y + y as f32 * sy);
-                for x in [from, to] {
-                    let x = at.x + x as f32 * sx;
-                    self.push((x, y0), (x, y1));
+                for u in [from, to] {
+                    self.push(point(u, run.0), point(u, v));
                 }
             }
-            run = (y, next);
+            run = (v, next);
         }
     }
 }
@@ -251,7 +255,7 @@ impl FloatShape {
                 let side = |v: f32| (v.round().max(0.0) as u32).min(MAX_SHAPE_IMAGE_SIDE);
                 // Sin imagen que leer (aun no esta, fallo o su origen no lo permite) es como `none`.
                 let mask = image(side(at.w), side(at.h))?;
-                edges.mask(&mask, at, rare.shape_image_threshold.0);
+                edges.mask(&mask, at, rare.shape_image_threshold.0, boxes.turned);
             }
         }
         // Una forma que pasa del tope se trata como si no estuviera: recortarla daria otra.

@@ -169,3 +169,12 @@ fn hostile_zoom_values_stay_within_bounds() {
     t.paint();
     assert_eq!(t.js("[a.currentCSSZoom, b.currentCSSZoom, c.currentCSSZoom, d.currentCSSZoom].join()"), "1000,0.0010000000474974513,1,1000");
 }
+
+#[test]
+fn a_zoomed_border_of_a_fraction_of_a_pixel_does_not_make_a_text_area_overflow() {
+    let mut t = loaded(
+        "<style>textarea { display: block; resize: none; width: 50%; padding: 5px; border: 2px solid }</style>
+         <div style='zoom: 1.25'><textarea id=a rows=1></textarea></div>",
+    );
+    assert_eq!(t.js("String(a.scrollHeight - a.clientHeight)"), "0");
+}

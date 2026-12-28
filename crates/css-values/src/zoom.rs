@@ -268,6 +268,12 @@ const ZOOMED: &[LonghandId] = {
 fn zoom_value(v: PropertyValue, k: f32) -> Option<PropertyValue> {
     use PropertyValue as V;
     let px = |l: Length| Length(l.0 * k);
+    // Los bordes usados se ajustan como los coloca el reparto: por encima de uno truncan y nunca
+    // desaparecen. Sin esto, la caja de contenido de un control no cuadra con su caja.
+    let border = |w: Length| {
+        let w = w.0 * k;
+        Length(if w > 0.0 && w < 1.0 { 1.0 } else { w.floor() })
+    };
     let l = |v: &Lp| lp(v, k);
     let auto = |a: AutoLength| match a {
         AutoLength::Length(x) => AutoLength::Length(l(&x)),
@@ -343,10 +349,10 @@ fn zoom_value(v: PropertyValue, k: f32) -> Option<PropertyValue> {
         V::padding_right(x) => V::padding_right(l(&x)),
         V::padding_bottom(x) => V::padding_bottom(l(&x)),
         V::padding_left(x) => V::padding_left(l(&x)),
-        V::border_top_width(x) => V::border_top_width(px(x)),
-        V::border_right_width(x) => V::border_right_width(px(x)),
-        V::border_bottom_width(x) => V::border_bottom_width(px(x)),
-        V::border_left_width(x) => V::border_left_width(px(x)),
+        V::border_top_width(x) => V::border_top_width(border(x)),
+        V::border_right_width(x) => V::border_right_width(border(x)),
+        V::border_bottom_width(x) => V::border_bottom_width(border(x)),
+        V::border_left_width(x) => V::border_left_width(border(x)),
         V::border_top_left_radius(p) => V::border_top_left_radius(pair(&p)),
         V::border_top_right_radius(p) => V::border_top_right_radius(pair(&p)),
         V::border_bottom_right_radius(p) => V::border_bottom_right_radius(pair(&p)),
