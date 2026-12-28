@@ -84,7 +84,7 @@ fn serve(socket: &UnixStream) -> io::Result<Seen> {
     let (idle, _keep) = UnixStream::pair()?;
     let mut focused = false;
     loop {
-        ipc::wait_stream(socket, false, &idle, None)?;
+        ipc::wait_stream(socket, false, &idle, &[], None)?;
         let mut buf = [0; 4096];
         let mut fds = Vec::new();
         match ipc::receive_stream(socket, &mut buf, &mut fds) {
@@ -125,7 +125,7 @@ fn send_all(socket: &UnixStream, idle: &UnixStream, mut bytes: &[u8], mut fds: &
         match ipc::send_stream(socket, bytes, &fds[..count]) {
             Ok(n) => (bytes, fds) = (&bytes[n..], &fds[count..]),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                ipc::wait_stream(socket, true, idle, None)?;
+                ipc::wait_stream(socket, true, idle, &[], None)?;
             }
             Err(e) if matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset) => return Ok(false),
             Err(e) => return Err(e),
