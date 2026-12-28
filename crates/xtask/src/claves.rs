@@ -571,7 +571,8 @@ pub mod pruebas {
         let primera = papel[0].replace(' ', "").to_uppercase();
         let letra = if papel[1].starts_with('0') { "1" } else { "0" };
         let mala = format!("{letra}{}", &papel[1][1..]);
-        let tecleado = [primera.as_str(), &mala, &papel[2], &papel[1][1..], &papel[1], &papel[2], &papel[3], "otra frase larga", "otra frase larga"];
+        let tecleado =
+            [primera.as_str(), &mala, &papel[2], &papel[1][1..], &papel[1], &papel[2], &papel[3], "otra frase bastante larga", "otra frase bastante larga"];
         let (r, dicho) = recupera(&d, &["raiz-a", "@.", "--publica", "@raiz-a.publica"], &tecleado);
         r.unwrap();
         assert_eq!(dicho.matches("Linea 2: el control no cuadra").count(), 2, "{dicho}");
@@ -580,7 +581,7 @@ pub mod pruebas {
             assert!(!dicho.contains(&secreto), "{dicho}");
         }
         let texto = std::fs::read_to_string(d.ruta("raiz-a.clave")).unwrap();
-        assert_eq!(abrir(&texto, b"otra frase larga").unwrap().semilla, semilla);
+        assert_eq!(abrir(&texto, b"otra frase bastante larga").unwrap().semilla, semilla);
         // No se pisa.
         assert!(recupera(&d, &["raiz-a", "@.", "--publica", "@raiz-a.publica"], &[]).0.unwrap_err().contains("ya existe"));
     }
