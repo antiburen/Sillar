@@ -21,17 +21,17 @@ const MAX_ZONES: usize = 2048;
 const MAX_ENTRIES: usize = 8192;
 const MAX_DEPTH: usize = 4;
 /// Ningun archivo de zona llega ni de lejos.
-pub(super) const MAX_ZONE_FILE: u64 = 1 << 20;
+pub const MAX_ZONE_FILE: u64 = 1 << 20;
 
 /// Si es un nombre de zona: no una ruta que salga de la base ni las variantes con segundos
 /// intercalares.
-pub(super) fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     let part = |p: &str| !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-.".contains(&b));
     name.len() <= 64 && name.split('/').all(part) && !name.starts_with("right/") && !name.starts_with("posix/")
 }
 
 /// Un archivo corriente y no desmedido; abrir otra cosa (una tuberia) podria no volver.
-pub(super) fn read_bounded(path: &Path) -> Option<Vec<u8>> {
+pub fn read_bounded(path: &Path) -> Option<Vec<u8>> {
     if !std::fs::metadata(path).ok()?.is_file() {
         return None;
     }
@@ -95,7 +95,7 @@ impl Builder {
 }
 
 /// El bloque con las zonas de `dir`, el archivo `local` de la hora del equipo y su nombre.
-pub(super) fn build(dir: &Path, local: Option<&[u8]>, local_name: &str) -> Vec<u8> {
+pub fn build(dir: &Path, local: Option<&[u8]>, local_name: &str) -> Vec<u8> {
     let mut b = Builder::default();
     if let Some(local) = local {
         b.add(String::new(), local);
@@ -120,9 +120,9 @@ pub(super) fn build(dir: &Path, local: Option<&[u8]>, local_name: &str) -> Vec<u
 }
 
 /// Un bloque abierto. Solo se guarda el indice: cada zona se lee cuando se pide.
-pub(in crate::time) struct Image {
+pub struct Image {
     file: File,
-    pub(super) local_name: String,
+    pub local_name: String,
     entries: BTreeMap<String, (u32, u32)>,
 }
 
@@ -143,7 +143,7 @@ fn text(data: &mut &[u8]) -> Option<String> {
 
 impl Image {
     /// `None` si no es un bloque entero y coherente.
-    pub(super) fn open(mut file: File) -> Option<Image> {
+    pub fn open(mut file: File) -> Option<Image> {
         // El tamano, con `lseek`: `fstat` de la biblioteca de C no pasa el filtro.
         let size = usize::try_from(file.seek(SeekFrom::End(0)).ok()?).ok().filter(|&s| s <= MAX_IMAGE)?;
         let mut start = [0u8; 8];
@@ -176,17 +176,17 @@ impl Image {
     }
 
     #[cfg(test)]
-    pub(in crate::time) fn names(&self) -> impl Iterator<Item = &str> {
+    pub fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.keys().map(String::as_str)
     }
 
     /// Si tiene la zona `name`.
-    pub(super) fn has(&self, name: &str) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.entries.contains_key(name)
     }
 
     /// El archivo de la zona `name` (vacio: el de la hora del equipo).
-    pub(super) fn read(&self, name: &str) -> Option<Vec<u8>> {
+    pub fn read(&self, name: &str) -> Option<Vec<u8>> {
         let &(at, len) = self.entries.get(name)?;
         let mut data = vec![0u8; len as usize];
         self.file.read_exact_at(&mut data, at.into()).ok()?;
@@ -248,7 +248,7 @@ mod tests {
         let use_all = |bytes: &[u8]| {
             if let Some(image) = open(bytes) {
                 for name in image.entries.keys() {
-                    let _ = image.read(name).map(|d| super::super::tzif::parse(&d).map(|z| z.at(0)));
+                    let _ = image.read(name).map(|d| crate::parse(&d).map(|z| z.at(0)));
                 }
             }
         };

@@ -3,6 +3,7 @@
 
 use super::{CivilTime, MAX_MS, MIN_MS, MS_PER_DAY, TimeOffsets};
 use sillar_sys_ffi::linux as libc;
+use sillar_zoneinfo::{Image, Zone, build, parse, posix, read_bounded, utc, valid_name};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -10,10 +11,6 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-mod image;
-mod tzif;
-
-use image::{Image, valid_name};
 
 const ZONE_FOLDER: &str = "/usr/share/zoneinfo";
 const LOCALTIME: &str = "/etc/localtime";
@@ -23,7 +20,7 @@ struct Inherited {
     /// `None`: la base heredada no se puede leer.
     image: Option<Image>,
     /// La zona del equipo; `None` si no se puede leer.
-    local: Option<tzif::Zone>,
+    local: Option<Zone>,
 }
 
 /// `None` si este proceso no esta aislado.
@@ -46,15 +43,15 @@ fn inherited() -> Option<&'static Inherited> {
 }
 
 /// La zona del equipo segun `tz` (la variable `TZ`), como la elige glibc.
-fn local_zone(image: &Image, tz: Option<String>) -> Option<tzif::Zone> {
+fn local_zone(image: &Image, tz: Option<String>) -> Option<Zone> {
     let Some(tz) = tz else {
-        return if image.has("") { tzif::parse(&image.read("")?) } else { Some(tzif::utc()) };
+        return if image.has("") { parse(&image.read("")?) } else { Some(utc()) };
     };
     let tz = tz.strip_prefix(':').unwrap_or(&tz);
     if valid_name(tz) && image.has(tz) {
-        return tzif::parse(&image.read(tz)?);
+        return parse(&image.read(tz)?);
     }
-    tzif::posix(tz).unwrap_or_else(|| Some(tzif::utc()))
+    posix(tz).unwrap_or_else(|| Some(utc()))
 }
 
 /// Segundos al este de UTC en el instante `t` (segundos desde 1970) y si es horario de verano.
@@ -192,12 +189,12 @@ impl Database {
     }
 
     /// La zona `name`, si es un nombre de zona y su archivo lo es de verdad.
-    fn zone(&self, name: &str) -> Option<tzif::Zone> {
+    fn zone(&self, name: &str) -> Option<Zone> {
         if !valid_name(name) || name.is_empty() {
             return None;
         }
-        tzif::parse(&match self {
-            Database::Folder(dir) => image::read_bounded(&dir.join(name))?,
+        parse(&match self {
+            Database::Folder(dir) => read_bounded(&dir.join(name))?,
             Database::Inherited(image) => image.read(name)?,
         })
     }
@@ -242,7 +239,7 @@ fn child_zone(database: Option<&Database>, tz: Option<&str>, localtime: &Path) -
     let Some(tz) = tz else {
         // Con nombre, si es exactamente el mismo archivo: asi sigue los cambios de zona.
         let name = database.and_then(Database::local_name);
-        let same = |name: &String| image::read_bounded(&folder.join(name)).is_some_and(|z| image::read_bounded(localtime) == Some(z));
+        let same = |name: &String| read_bounded(&folder.join(name)).is_some_and(|z| read_bounded(localtime) == Some(z));
         return (name.filter(same), localtime.to_path_buf());
     };
     let plain = tz.strip_prefix(':').unwrap_or(tz);
@@ -267,8 +264,8 @@ pub(crate) fn for_child() -> io::Result<(OwnedFd, Option<OsString>)> {
         Some(image) => image,
         None => {
             // Vacia (UTC) es UTC; si no, el archivo del que sale la hora aqui.
-            let local = if tz.as_deref().is_some_and(|t| t.trim_start_matches(':').is_empty()) { None } else { image::read_bounded(&local) };
-            let block = image::build(&folder, local.as_deref(), &database.local_name().unwrap_or_default());
+            let local = if tz.as_deref().is_some_and(|t| t.trim_start_matches(':').is_empty()) { None } else { read_bounded(&local) };
+            let block = build(&folder, local.as_deref(), &database.local_name().unwrap_or_default());
             let sealed = crate::ipc::frozen_copy(&block[..], block.len())?;
             IMAGE.get_or_init(|| sealed)
         }
@@ -312,7 +309,7 @@ mod tests {
             assert!(run.status.success() && said.contains("test result: ok. 1 passed"), "{said}{}", String::from_utf8_lossy(&run.stderr));
             return;
         }
-        let block = image::build(Path::new(ZONE_FOLDER), None, "");
+        let block = build(Path::new(ZONE_FOLDER), None, "");
         let image = Image::open(crate::ipc::frozen_copy(&block[..], block.len()).unwrap()).expect("el bloque se abre");
         let zones: Vec<String> = image.names().map(str::to_string).collect();
         assert!(zones.len() > 300, "{}", zones.len());
@@ -327,7 +324,7 @@ mod tests {
             "<-03>3<-02>,J60/0,300/0",
             "Ninguna/Zona",
         ];
-        let at = |year: i64| super::super::days_from_civil(year, 1, 1) * 86_400;
+        let at = |year: i64| sillar_zoneinfo::days_from_civil(year, 1, 1) * 86_400;
         let mut compared = 0u64;
         for tz in zones.iter().map(String::as_str).chain(rules) {
             // SAFETY: este proceso solo corre esta prueba: nadie lee el entorno a la vez.

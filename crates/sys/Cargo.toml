@@ -12,6 +12,7 @@ pruebas = ["sillar-sys-jail/pruebas"]
 
 [dependencies]
 sillar-sys-ffi.workspace = true
+sillar-zoneinfo.workspace = true
 
 # Las ventanas de Linux: el protocolo y el mapa de teclado son crates seguros.
 [target.'cfg(target_os = "linux")'.dependencies]

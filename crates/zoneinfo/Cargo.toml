@@ -1,0 +1,12 @@
+[package]
+name = "sillar-zoneinfo"
+description = "Hora civil y zonas horarias en archivos TZif: lectura, reglas TZ y un bloque para procesos aislados"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

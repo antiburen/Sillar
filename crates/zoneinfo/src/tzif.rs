@@ -1,12 +1,12 @@
 //! Lo que hace falta del formato TZif (RFC 8536): los cambios de desplazamiento escritos y la
 //! regla `TZ` de POSIX del final, que da los posteriores.
 
-use super::super::{CivilTime, days_from_civil};
+use crate::{CivilTime, days_from_civil};
 
 /// Una zona: el desplazamiento antes del primer cambio, los cambios escritos (segundos UTC y
 /// segundos al este) y la regla para despues.
-pub(super) struct Zone {
-    pub(super) initial: i32,
+pub struct Zone {
+    pub initial: i32,
     written: Vec<(i64, i32)>,
     rule: Option<Rule>,
     /// Si cada cambio escrito es a horario de verano.
@@ -40,7 +40,7 @@ enum Day {
 
 impl Zone {
     /// Los cambios en orden: los escritos y, hasta el ano `last_year`, los de la regla.
-    pub(super) fn transitions(&self, last_year: i64) -> impl Iterator<Item = (i64, i32)> + '_ {
+    pub fn transitions(&self, last_year: i64) -> impl Iterator<Item = (i64, i32)> + '_ {
         let after = self.written.last().map_or(i64::MIN, |t| t.0);
         let first_year = self.written.last().map_or(1601, |t| CivilTime::from_ms(t.0.clamp(-11_000_000_000, 253_000_000_000) * 1000).year);
         let later = self.rule.iter().flat_map(move |r| {
@@ -56,7 +56,7 @@ impl Zone {
 
     /// Segundos al este de UTC en el instante `t` (segundos desde 1970) y si es horario de verano,
     /// como `localtime_r` de glibc: desde el ultimo cambio escrito manda la regla del final.
-    pub(super) fn at(&self, t: i64) -> (i32, bool) {
+    pub fn at(&self, t: i64) -> (i32, bool) {
         let last = self.written.last();
         if !self.posix && self.written.first().is_none_or(|first| t < first.0) {
             return self.before;
@@ -135,7 +135,7 @@ fn header(data: &mut &[u8]) -> Option<(u8, [usize; 6])> {
 }
 
 /// `None` si no es un TZif de version 2 o posterior.
-pub(super) fn parse(mut data: &[u8]) -> Option<Zone> {
+pub fn parse(mut data: &[u8]) -> Option<Zone> {
     let (version, [isut, isstd, leap, time, types, chars]) = header(&mut data)?;
     if version < b'2' {
         return None;
@@ -167,7 +167,7 @@ fn standard_only(tz: &str) -> Option<i32> {
 /// La zona que dice una variable `TZ` que no es un archivo. `Some(None)`: tiene horario de verano
 /// y no dice cuando (glibc lo saca de `posixrules`, que aqui no se imita). `None`: no se entiende,
 /// y glibc se queda en UTC.
-pub(super) fn posix(tz: &str) -> Option<Option<Zone>> {
+pub fn posix(tz: &str) -> Option<Option<Zone>> {
     let fixed = standard_only(tz);
     let rule = rule(tz);
     if fixed.is_none() && rule.is_none() {
@@ -178,7 +178,7 @@ pub(super) fn posix(tz: &str) -> Option<Option<Zone>> {
 }
 
 /// UTC.
-pub(super) fn utc() -> Zone {
+pub fn utc() -> Zone {
     Zone { initial: 0, written: Vec::new(), rule: None, summer: Vec::new(), before: (0, false), fixed: Some(0), posix: true }
 }
 

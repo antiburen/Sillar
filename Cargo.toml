@@ -135,6 +135,7 @@ sillar-coord = { path = "crates/coord" }
 sillar-shmem = { path = "crates/shmem" }
 sillar-wayland = { path = "crates/wayland" }
 sillar-xkb = { path = "crates/xkb" }
+sillar-zoneinfo = { path = "crates/zoneinfo" }
 sillar-wasm = { path = "crates/wasm" }
 sillar-webapi-wasm = { path = "crates/webapi-wasm" }
 sillar-crypto = { path = "crates/crypto" }
