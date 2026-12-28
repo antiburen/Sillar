@@ -9,6 +9,9 @@ const MAX_DEPTH: u32 = 8;
 const MAX_POINTS: usize = 1 << 16;
 /// Maximo de componentes por glifo compuesto.
 const MAX_COMPONENTS: usize = 1024;
+/// Maximo de componentes de un glifo contando los de todos sus niveles: con los otros topes solos,
+/// glifos vacios compartidos se visitaban `MAX_COMPONENTS` elevado a la profundidad.
+const MAX_TOTAL_COMPONENTS: usize = 4096;
 
 #[derive(Default)]
 pub(crate) struct Points {
@@ -42,7 +45,12 @@ fn phantoms(font: &Font, gid: u16, x_min: f32) -> [(f32, f32); 4] {
 }
 
 /// Carga los puntos (ya variados) de un glifo; devuelve sus puntos fantasma.
-pub(crate) fn load(font: &Font, gid: u16, depth: u32, out: &mut Points) -> Option<[(f32, f32); 4]> {
+pub(crate) fn load(font: &Font, gid: u16, out: &mut Points) -> Option<[(f32, f32); 4]> {
+    load_part(font, gid, 0, &mut { MAX_TOTAL_COMPONENTS }, out)
+}
+
+/// `left`: componentes que aun admite el glifo entero.
+fn load_part(font: &Font, gid: u16, depth: u32, left: &mut usize, out: &mut Points) -> Option<[(f32, f32); 4]> {
     if depth > MAX_DEPTH || gid >= font.num_glyphs {
         return None;
     }
@@ -186,6 +194,7 @@ pub(crate) fn load(font: &Font, gid: u16, depth: u32, out: &mut Points) -> Optio
             break;
         }
     }
+    *left = left.checked_sub(comps.len())?;
     // Deltas de los desplazamientos de componentes.
     let mut offs: Vec<(f32, f32)> = comps.iter().map(|c| if c.flags & 2 != 0 { (c.a1 as f32, c.a2 as f32) } else { (0.0, 0.0) }).collect();
     let mut ph = phantoms(font, gid, x_min);
@@ -208,7 +217,7 @@ pub(crate) fn load(font: &Font, gid: u16, depth: u32, out: &mut Points) -> Optio
     }
     for (ci, c) in comps.iter().enumerate() {
         let mut sub = Points::default();
-        let cph = load(font, c.gid, depth + 1, &mut sub)?;
+        let cph = load_part(font, c.gid, depth + 1, left, &mut sub)?;
         if out.pts.len() + sub.pts.len() > MAX_POINTS {
             return None;
         }
@@ -255,13 +264,13 @@ pub(crate) fn load(font: &Font, gid: u16, depth: u32, out: &mut Points) -> Optio
 
 pub(crate) fn phantom_points(font: &Font, gid: u16) -> Option<[(f32, f32); 4]> {
     let mut pts = Points::default();
-    load(font, gid, 0, &mut pts)
+    load(font, gid, &mut pts)
 }
 
 /// Emite los contornos cuadraticos.
 pub(crate) fn outline(font: &Font, gid: u16, sink: &mut dyn OutlineSink) -> bool {
     let mut p = Points::default();
-    if load(font, gid, 0, &mut p).is_none() {
+    if load(font, gid, &mut p).is_none() {
         return false;
     }
     emit(&p, sink);

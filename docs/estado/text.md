@@ -23,6 +23,7 @@ No soportado o pendiente:
   (css-fonts-4 5.3); no se prueba el prefijo más largo que cubra cada fuente (paso 3).
 - Emoji en formato `SVG`; de `CBDT` y `sbix` solo los PNG (ni mapas sin comprimir de `EBDT` ni `jpg `/`tiff`);
   variaciones de COLRv1; `MVAR` y `avar` v2.
+- Un glifo compuesto que junte más de 4096 componentes, contando los de dentro, no se dibuja.
 - Un PNG de emoji se decodifica en el hilo que pinta la primera vez que se ve (unos 0,35 ms cada uno de `Noto Color
   Emoji`). La caché de esos glifos llega a 16 MiB: con más a la vista a la vez (500 distintos de 80 px o más) cada repintado
   vuelve a decodificar.

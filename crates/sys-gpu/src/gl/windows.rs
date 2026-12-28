@@ -575,12 +575,13 @@ impl Device {
         let rendered = d.format.renderable() && d.render;
         if d.format.is_depth() || (rendered && d.samples > 1) {
             if rendered {
-                for layer in 0..d.layers {
+                // Todos los niveles: los de una textura de profundidad tambien se muestrean.
+                for (level, layer) in (0..d.levels).flat_map(|level| (0..d.layers).map(move |layer| (level, layer))) {
                     if d.format.is_depth() {
-                        let v = self.dsv(t, 0, layer)?;
+                        let v = self.dsv(t, level, layer)?;
                         self.clear_depth(&v, Some(1.0), Some(0));
                     } else {
-                        let v = self.rtv(t, 0, layer)?;
+                        let v = self.rtv(t, level, layer)?;
                         self.clear(&v, [0.0; 4]);
                     }
                 }

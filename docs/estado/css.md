@@ -140,6 +140,8 @@ No soportado o pendiente:
   `CSSStyleProperties` ni `CSSFontFaceDescriptors`. `cssText` sangra los grupos anidados y escribe `@keyframes nombre {`
   algo distinto que Chrome. No se pueden insertar más reglas anidadas que las que admite el análisis
   (`HierarchyRequestError`).
+- Anidamiento: un selector que, contando las listas que nombra con `&`, pase de 4096 partes no es válido y su regla se
+  descarta con las de dentro (Chrome la admite). Cada nivel con dos `&` multiplica lo que cuesta recorrerlo.
 - `@counter-style`, `@scope`, `@starting-style`; `style()` y `scroll-state()` en `@container`.
 - Espacios de nombres: el DOM solo distingue HTML, SVG y MathML, así que un selector de tipo `p|e` con otro URI no
   elige nada (los de atributo `p|a` sí van por URI), y el universal implícito (`.a`) no recibe el predeterminado.

@@ -6,7 +6,7 @@ pub const MAX_SHEET_BYTES: usize = 32 << 20;
 pub const MAX_VALUE_DEPTH: u8 = 48;
 /// Anidamiento maximo de reglas; las mas profundas se descartan.
 pub const MAX_RULE_DEPTH: usize = 48;
-/// Partes simples maximas en un selector complejo.
+/// Partes simples maximas en un selector complejo, contando las de las listas que nombra con `&`.
 pub const MAX_SELECTOR_PARTS: usize = 4096;
 /// Recursion maxima al comparar un selector (`:is`, `:has`, `&`...).
 pub const MAX_SELECTOR_DEPTH: u16 = 96;

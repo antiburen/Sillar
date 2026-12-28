@@ -28,6 +28,10 @@ pub fn decode(data: &[u8]) -> Result<Vec<u8>, FontError> {
 fn build_sfnt(flavor: u32, mut tables: Vec<([u8; 4], Vec<u8>)>) -> Result<Vec<u8>, FontError> {
     tables.sort_by_key(|a| a.0);
     let n = tables.len();
+    // Sin tablas no hay fuente, y `n * 16 - sr` se saldria por debajo.
+    if n == 0 {
+        return Err(FontError::Malformed);
+    }
     let total: usize = 12 + n * 16 + tables.iter().map(|t| (t.1.len() + 3) & !3).sum::<usize>();
     if total > MAX_SFNT {
         return Err(FontError::TooLarge);

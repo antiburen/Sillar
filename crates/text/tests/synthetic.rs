@@ -429,3 +429,48 @@ fn fuzz_real_fonts() {
     }
     assert_eq!(face_count(&[]), 0);
 }
+
+/// Un glifo TrueType compuesto por `n` copias de `gid`, sin desplazar.
+fn composite(n: usize, gid: u16) -> Vec<u8> {
+    let mut g = (-1i16).to_be_bytes().to_vec();
+    g.extend_from_slice(&[0; 8]);
+    for i in 0..n {
+        // ARGS_ARE_XY_VALUES y, salvo en el ultimo, MORE_COMPONENTS.
+        g.extend_from_slice(&(if i + 1 < n { 0x22u16 } else { 0x02 }).to_be_bytes());
+        g.extend_from_slice(&gid.to_be_bytes());
+        g.extend_from_slice(&[0, 0]);
+    }
+    g
+}
+
+/// Fuente cuyo glifo 'A' (el 1) repite `n` veces el 2, este `n` veces el 3, y el 3 esta vacio.
+fn fan_out(n: usize) -> Vec<u8> {
+    let mut t = base_tables();
+    t.iter_mut().find(|t| &t.0 == b"maxp").unwrap().1[4..6].copy_from_slice(&4u16.to_be_bytes());
+    let glyphs = [Vec::new(), composite(n, 2), composite(n, 3), Vec::new()];
+    let (mut glyf, mut loca) = (Vec::new(), vec![0u8; 2]);
+    for g in glyphs {
+        glyf.extend(g);
+        loca.extend_from_slice(&((glyf.len() / 2) as u16).to_be_bytes());
+    }
+    t.push((*b"glyf", glyf));
+    t.push((*b"loca", loca));
+    sfnt(&[0, 1, 0, 0], t)
+}
+
+#[test]
+fn composite_glyphs_share_one_component_budget() {
+    let small = Font::from_bytes(fan_out(8), 0).unwrap();
+    assert!(small.outline(1, &mut BBoxSink::default()));
+    // 1024 copias en dos niveles son un millon de visitas sin un solo punto; con los ocho niveles
+    // que se admiten, 1024^8.
+    let bomb = Font::from_bytes(fan_out(1024), 0).unwrap();
+    assert!(!bomb.outline(1, &mut BBoxSink::default()));
+}
+
+#[test]
+fn woff_without_tables_is_an_error() {
+    let mut w = b"wOFF".to_vec();
+    w.extend_from_slice(&[0; 40]);
+    assert!(Font::from_bytes(w, 0).is_err());
+}

@@ -731,6 +731,22 @@ fn compound_buckets(c: &Compound, out: &mut Vec<Bucket>, depth: u8, key_rules: &
     false
 }
 
+/// Descuenta de `left` las partes de `sel`, entrando en cada lista que nombra; `false` si no
+/// caben. Para en cuanto se agotan.
+fn fits_expanded(sel: &Selector, left: &mut usize) -> bool {
+    let list = |l: &SelectorList, left: &mut usize| l.0.iter().all(|s| fits_expanded(s, left));
+    sel.compounds.iter().flat_map(|c| c.parts.iter()).all(|p| {
+        let Some(rest) = left.checked_sub(1) else { return false };
+        *left = rest;
+        match p {
+            Simple::Is(l) | Simple::Where(l) | Simple::Not(l) | Simple::Parent(Some(l)) | Simple::Host(Some(l)) | Simple::HostContext(l) => list(l, left),
+            Simple::Has(rel) => rel.iter().all(|r| fits_expanded(&r.selector, left)),
+            Simple::Nth(n) => n.of.as_ref().is_none_or(|l| list(l, left)),
+            _ => true,
+        }
+    })
+}
+
 /// Contexto de analisis de selectores.
 pub struct SelectorParser<'a> {
     /// Selectores de la regla que contiene a esta, para resolver `&`.
@@ -782,6 +798,11 @@ impl<'a> SelectorParser<'a> {
             self.complex(p, self.nested)
         })?;
         p.finish()?;
+        // `&` comparte la lista del padre en vez de copiarla: el limite al leer no la ve, y lo que
+        // cuesta recorrer el selector se multiplica con cada nivel de anidamiento.
+        if self.parent.is_some() && !list.iter().all(|s| fits_expanded(s, &mut { MAX_SELECTOR_PARTS })) {
+            return None;
+        }
         Some(SelectorList(list.into()))
     }
 
@@ -1441,4 +1462,35 @@ pub fn parse_selector_list(text: &str) -> Option<SelectorList> {
     let toks = crate::token::tokenize(&src);
     let mut p = Parser::new(&src, &toks);
     SelectorParser::new(None, false).parse_list(&mut p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::token::{preprocess, tokenize};
+
+    fn parse(text: &str, parent: Option<&SelectorList>) -> Option<SelectorList> {
+        let src = preprocess(text);
+        let toks = tokenize(&src);
+        SelectorParser::new(parent, parent.is_some()).parse_list(&mut Parser::new(&src, &toks))
+    }
+
+    #[test]
+    fn nesting_cannot_multiply_a_selector_without_bound() {
+        // Cada `&` arrastra la lista entera del padre: aqui cada nivel cuadruplica el recorrido.
+        let mut list = parse(".a", None).unwrap();
+        let mut accepted = 0;
+        while let Some(next) = parse("& > &, & &", Some(&list)) {
+            list = next;
+            accepted += 1;
+            assert!(accepted < 12, "sin tope al anidar");
+        }
+        assert!(accepted >= 4, "solo {accepted} niveles");
+        // El anidamiento normal no se ve afectado.
+        let mut list = parse(".card, .panel", None).unwrap();
+        for _ in 0..8 {
+            list = parse("& > li:hover, .x &", Some(&list)).map(|_| list.clone()).unwrap();
+            list = parse("& .item", Some(&list)).unwrap();
+        }
+    }
 }

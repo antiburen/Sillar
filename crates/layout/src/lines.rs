@@ -11,6 +11,7 @@ use crate::tree::{NONE, Part, flag::*};
 use sillar_css::ComputedStyle;
 use sillar_css::values::*;
 use sillar_text::unicode::bidi::reorder_runs;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Holgura al comparar anchos, menor que 1/64 px.
@@ -94,7 +95,6 @@ struct Leaf {
 
 /// Caja en linea presente en la linea que se construye.
 struct OpenBox {
-    item: u32,
     bx: u32,
     parent: usize,
     font: Rc<FontStyleInfo>,
@@ -690,7 +690,7 @@ impl Engine<'_> {
         }
 
         // Alto: cada caja en linea aporta su interlineado.
-        let mut v = Vertical { boxes: Vec::new(), groups: Vec::new() };
+        let mut v = Vertical { boxes: Vec::new(), index: HashMap::new(), groups: Vec::new() };
         let root_font = self.font(&root);
         let (ra, rd) = root_font.strut();
         // Vacio hasta que algo crezca: con `line-height` menor que la fuente, el puntal entero
@@ -969,7 +969,8 @@ impl Engine<'_> {
             }
             let rel = v.boxes.get(up).map_or((0.0, 0.0), |p| p.rel);
             let own = relative_offset(&st, cb_w, None);
-            v.boxes.push(OpenBox { item: i, bx, parent: up, font, shift, group, rel: (rel.0 + own.0, rel.1 + own.1), edges, margin: margins(&st, cb_w) });
+            v.index.insert(i, v.boxes.len());
+            v.boxes.push(OpenBox { bx, parent: up, font, shift, group, rel: (rel.0 + own.0, rel.1 + own.1), edges, margin: margins(&st, cb_w) });
             up = v.boxes.len() - 1;
         }
         Some(up)
@@ -1047,12 +1048,15 @@ impl Break {
 
 struct Vertical {
     boxes: Vec<OpenBox>,
+    /// Posicion en `boxes` de la caja de cada elemento: sin puntos de corte caben miles en una
+    /// linea y buscarlas una a una costaba el cuadrado.
+    index: HashMap<u32, usize>,
     groups: Vec<Group>,
 }
 
 impl Vertical {
     fn find(&self, item: u32) -> Option<usize> {
-        self.boxes.iter().rposition(|b| b.item == item)
+        self.index.get(&item).copied()
     }
 
     fn grow(&mut self, g: usize, top: f32, bottom: f32) {
