@@ -1,0 +1,241 @@
+# Interfaz publica de sillar-a11y (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+DocTree:: fn apply(&mut self, changes: impl IntoIterator<Item = Change>, room: Room) -> Result<Changes, Error>
+DocTree:: fn bytes(&self) -> usize
+DocTree:: fn clear(&mut self)
+DocTree:: fn dump(&self, options: DumpOptions) -> String
+DocTree:: fn focus(&self) -> Option<NodeId>
+DocTree:: fn is_empty(&self) -> bool
+DocTree:: fn len(&self) -> usize
+DocTree:: fn new() -> DocTree
+DocTree:: fn node(&self, id: NodeId) -> Option<&Node>
+DocTree:: fn receive(&mut self, bytes: &[u8], room: Room) -> Result<Option<Changes>, Error>
+DocTree:: fn related(&self, id: NodeId, relation: Relation) -> impl Iterator<Item = NodeId> + '_
+DocTree:: fn root(&self) -> Option<&Node>
+DocTree:: fn scroll(&self, id: NodeId) -> (f32, f32)
+DocTree:: fn selection(&self) -> Option<Selection>
+DocTree:: fn work(&self) -> u64
+Error:: fn is_hostile(self) -> bool
+Error::Duplicate
+Error::Malformed
+Error::MessageTooBig
+Error::MissingChild
+Error::Number
+Error::Orphan
+Error::Reference
+Error::Root
+Error::TabFull
+Error::TooDeep
+Error::TooLong
+Error::TooMany
+Error::Truncated
+Error::TwoParents
+Error::UnknownDocument
+Error::Utf8
+FlatText:: fn new(tree: &TabTree, from: NodeRef, segmentation: Segmentation) -> FlatText
+FlatText:: fn next_start(&self, unit: Unit, offset: usize) -> Option<usize>
+FlatText:: fn offset_of(&self, node: NodeRef, offset: u32) -> Option<usize>
+FlatText:: fn position(&self, offset: usize) -> Option<(NodeRef, u32)>
+FlatText:: fn prev_start(&self, unit: Unit, offset: usize) -> Option<usize>
+FlatText:: fn text(&self) -> &str
+FlatText:: fn unit_at(&self, unit: Unit, offset: usize) -> Range<usize>
+Node:: fn children(&self) -> &[NodeId]
+Node:: fn data(&self) -> &NodeData
+Node:: fn depth(&self) -> usize
+Node:: fn index_in_parent(&self) -> usize
+Node:: fn parent(&self) -> Option<NodeId>
+Node:: fn rect(&self) -> Rect
+Node:: fn role(&self) -> Role
+Node:: fn states(&self) -> States
+NodeData:: fn at(mut self, rect: Rect) -> NodeData
+NodeData:: fn children(mut self, ids: &[u32]) -> NodeData
+NodeData:: fn cost(&self) -> usize
+NodeData:: fn get_int(&self, key: IntKey) -> Option<u32>
+NodeData:: fn get_related(&self, key: Relation) -> &[NodeId]
+NodeData:: fn get_str(&self, key: StrKey) -> Option<&str>
+NodeData:: fn int(mut self, key: IntKey, v: u32) -> NodeData
+NodeData:: fn name(self, name: &str) -> NodeData
+NodeData:: fn new(role: Role) -> NodeData
+NodeData:: fn related(mut self, key: Relation, to: &[NodeId]) -> NodeData
+NodeData:: fn secret(role: Role, chars: u32) -> NodeData
+NodeData:: fn state(mut self, states: States) -> NodeData
+NodeData:: fn str(mut self, key: StrKey, v: &str) -> NodeData
+NodeData:: fn text(text: &str) -> NodeData
+NodeData:: fn value(mut self, v: &str) -> NodeData
+NodeId:: const ROOT: NodeId = NodeId(1)
+Rect:: fn new(x: f32, y: f32, width: f32, height: f32) -> Rect
+States:: fn bits(self) -> u64
+States:: fn contains(self, other: States) -> bool
+States:: fn from_bits(v: u64) -> Option<States>
+States:: fn without(self, other: States) -> States
+TabTree:: fn add_document(&mut self, key: DocKey) -> bool
+TabTree:: fn apply(&mut self, key: DocKey, changes: impl IntoIterator<Item = Change>, now_ms: u64) -> Result<Changes, Error>
+TabTree:: fn attach(&mut self, host: NodeRef, child: DocKey, inset: (f32, f32)) -> bool
+TabTree:: fn bounds(&self, r: NodeRef) -> Option<Rect>
+TabTree:: fn bytes(&self) -> usize
+TabTree:: fn child(&self, r: NodeRef, index: usize) -> Option<NodeRef>
+TabTree:: fn child_count(&self, r: NodeRef) -> usize
+TabTree:: fn children(&self, r: NodeRef) -> impl DoubleEndedIterator<Item = NodeRef> + '_
+TabTree:: fn detach(&mut self, child: DocKey)
+TabTree:: fn document(&self, key: DocKey) -> Option<&DocTree>
+TabTree:: fn dump(&self, from: NodeRef, options: DumpOptions) -> String
+TabTree:: fn focus(&self) -> Option<NodeRef>
+TabTree:: fn is_empty(&self) -> bool
+TabTree:: fn len(&self) -> usize
+TabTree:: fn main_root(&self) -> Option<NodeRef>
+TabTree:: fn new() -> TabTree
+TabTree:: fn next_sibling(&self, r: NodeRef) -> Option<NodeRef>
+TabTree:: fn node(&self, r: NodeRef) -> Option<&Node>
+TabTree:: fn parent(&self, r: NodeRef) -> Option<NodeRef>
+TabTree:: fn prev_sibling(&self, r: NodeRef) -> Option<NodeRef>
+TabTree:: fn receive(&mut self, key: DocKey, message: &[u8], now_ms: u64) -> Result<Option<Changes>, Error>
+TabTree:: fn remove_document(&mut self, key: DocKey)
+TabTree:: fn set_main(&mut self, key: DocKey)
+change: Announcement.politeness: Politeness
+change: Announcement.text: Box<str>
+change: Change::Announce(Announcement)
+change: Change::Focus(Option<NodeId>)
+change: Change::Node(NodeId, NodeData)
+change: Change::Scroll { node: NodeId, x: f32, y: f32 }
+change: Change::Selection(Option<Selection>)
+change: Changes.added: Vec<NodeId>
+change: Changes.announcements: Vec<Announcement>
+change: Changes.focus: bool
+change: Changes.removed: Vec<NodeId>
+change: Changes.scrolled: Vec<NodeId>
+change: Changes.selection: bool
+change: Changes.updated: Vec<NodeId>
+change: Politeness::Assertive
+change: Politeness::Polite
+change: Position.node: NodeId
+change: Position.offset: u32
+change: Selection.anchor: Position
+change: Selection.focus: Position
+change: enum Change
+change: enum Politeness
+change: struct Announcement
+change: struct Changes
+change: struct Position
+change: struct Selection
+doc: Room.bytes: usize
+doc: Room.nodes: usize
+doc: struct DocTree
+doc: struct Node
+doc: struct Room
+dump: DumpOptions.ids: bool
+dump: DumpOptions.rects: bool
+dump: struct DumpOptions
+enum Error
+flat: Segmentation.graphemes: fn(&str) -> Vec<usize>
+flat: Segmentation.words: fn(&str) -> Vec<usize>
+flat: Unit::Character
+flat: Unit::Document
+flat: Unit::Line
+flat: Unit::Paragraph
+flat: Unit::Word
+flat: enum Unit
+flat: struct FlatText
+flat: struct Segmentation
+impl Default for Room
+impl Default for TabTree
+impl DocTree
+impl Error
+impl FlatText
+impl Iterator for Message<'_>
+impl Node
+impl NodeData
+impl NodeId
+impl Prop
+impl Rect
+impl States
+impl TabTree
+impl std::error::Error for Error
+impl std::fmt::Debug for States
+impl std::fmt::Display for Error
+impl std::ops::BitOr for States
+impl std::ops::BitOrAssign for States
+limits: const ANNOUNCEMENTS_PER_SECOND: u32
+limits: const MAX_ANNOUNCEMENT: usize
+limits: const MAX_BYTES_PER_TAB: usize
+limits: const MAX_COORDINATE: f32
+limits: const MAX_DEPTH: usize
+limits: const MAX_MESSAGE: usize
+limits: const MAX_NODES_PER_DOC: usize
+limits: const MAX_NODES_PER_TAB: usize
+limits: const MAX_NODE_TEXT: usize
+limits: const MAX_RELATIONS: usize
+limits: const MAX_SECRET: u32
+limits: const MAX_STRING: usize
+limits: const MAX_TEXT_PER_DOC: usize
+limits: fn clip(s: &str, max: usize) -> &str
+mod limits
+node: Content::Element { value: Option<Box<str>>, range: Option<Box<Range>>, children: Option<Vec<NodeId>> }
+node: Content::Secret { chars: u32 }
+node: Content::Text(TextRun)
+node: NodeData.content: Content
+node: NodeData.props: Vec<Prop>
+node: NodeData.rect: Rect
+node: NodeData.role: Role
+node: NodeData.states: States
+node: Prop::Int(IntKey, u32)
+node: Prop::Related(Relation, Box<[NodeId]>)
+node: Prop::Str(StrKey, Box<str>)
+node: Range.max: Option<f64>
+node: Range.min: Option<f64>
+node: Range.now: Option<f64>
+node: Rect.height: f32
+node: Rect.width: f32
+node: Rect.x: f32
+node: Rect.y: f32
+node: TextLine.end: u32
+node: TextLine.new_line: bool
+node: TextLine.rect: Rect
+node: TextLine.start: u32
+node: TextRun.lines: Box<[TextLine]>
+node: TextRun.text: Box<str>
+node: enum Content
+node: enum Prop
+node: struct NodeData
+node: struct NodeId(pub u32)
+node: struct Range
+node: struct Rect
+node: struct States(u64)
+node: struct TextLine
+node: struct TextRun
+platform: Action::Collapse
+platform: Action::Decrement
+platform: Action::Expand
+platform: Action::Focus
+platform: Action::Increment
+platform: Action::Press
+platform: Action::ScrollIntoView
+platform: Action::Select { anchor: Position, focus: Position }
+platform: Action::SetValue(Box<str>)
+platform: ActionRequest.action: Action
+platform: ActionRequest.target: NodeRef
+platform: Platform: fn announce(&mut self, announcement: &Announcement)
+platform: Platform: fn close(&mut self)
+platform: Platform: fn focus(&mut self, tree: &TabTree, node: Option<NodeRef>)
+platform: Platform: fn set_actions(&mut self, sink: ActionSink)
+platform: Platform: fn update(&mut self, tree: &TabTree, doc: DocKey, changes: &Changes)
+platform: enum Action
+platform: struct ActionRequest
+platform: trait Platform
+platform: type ActionSink = Box<dyn Fn(ActionRequest) + Send + Sync>
+tab: NodeRef.doc: DocKey
+tab: NodeRef.node: NodeId
+tab: struct DocKey(pub u64)
+tab: struct NodeRef
+tab: struct TabTree
+use change::{Announcement, Change, Changes, Politeness, Position, Selection}
+use doc::{DocTree, Node, Room}
+use dump::DumpOptions
+use flat::{FlatText, Segmentation, Unit}
+use node::{ Autocomplete, Content, Current, HasPopup, IntKey, Invalid, Live, NodeData, NodeId, Prop, Range, Rect, Relation, Sort, States, StrKey, TextLine, TextRun }
+use platform::{Action, ActionRequest, ActionSink, Platform}
+use role::Role
+use tab::{DocKey, NodeRef, TabTree}
+use wire::{Message, decode, encode}
+wire: Message.more: bool
+wire: fn decode(bytes: &[u8]) -> Result<Message<'_>, Error>
+wire: fn encode(changes: &[Change]) -> Result<Vec<Vec<u8>>, Error>
+wire: struct Message<'a>

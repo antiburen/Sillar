@@ -2,6 +2,7 @@
 Client:: fn broken(&self) -> bool
 Client:: fn canvas(&self, id: u32) -> Option<(&[u8], u32, u32)>
 Client:: fn commit_canvas(&mut self, id: u32, canvas: Vec<u8>, width: u32, height: u32, changed: Option<&[Rect]>) -> Result<(), Error>
+Client:: fn create_popup(&mut self, parent: u32, rect: Rect, input: bool) -> Result<u32, Error>
 Client:: fn create_window(&mut self, attrs: &Attributes<'_>) -> Result<u32, Error>
 Client:: fn destroy_window(&mut self, id: u32) -> Result<(), Error>
 Client:: fn info(&self, id: u32) -> Option<Info>
@@ -9,12 +10,16 @@ Client:: fn new(platform: P) -> Result<Client<P>, Error>
 Client:: fn object_count(&self) -> usize
 Client:: fn output(&self) -> (&[u8], &[P::Fd])
 Client:: fn output_of(&self, id: u32) -> Option<Output>
+Client:: fn place_popup(&mut self, id: u32, rect: Rect) -> Result<(), Error>
 Client:: fn poll_event(&mut self) -> Option<Event>
+Client:: fn popup_rect(&self, id: u32) -> Option<Rect>
 Client:: fn ready(&self) -> bool
 Client:: fn receive(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = P::Fd>) -> Result<(), Error>
 Client:: fn release_surface(&mut self, id: u32) -> Result<(), Error>
 Client:: fn request_redraw(&mut self, id: u32)
 Client:: fn sent(&mut self, bytes: usize, fds: usize)
+Client:: fn set_cursor(&mut self, window: u32, shape: Shape) -> Result<(), Error>
+Client:: fn set_fullscreen(&mut self, id: u32, on: bool) -> Result<(), Error>
 Client:: fn set_hit_test(&mut self, id: u32, mut hit: HitTest)
 Client:: fn set_maximized(&mut self, id: u32, on: bool) -> Result<(), Error>
 Client:: fn set_min_size(&mut self, id: u32, (width, height): (u32, u32)) -> Result<(), Error>
@@ -33,6 +38,7 @@ Fake:: fn button(&mut self, code: u32, pressed: bool, time: u32) -> u32
 Fake:: fn close(&mut self, i: usize)
 Fake:: fn configure(&mut self, i: usize, width: u32, height: u32, states: &[u32]) -> u32
 Fake:: fn feed(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = S::Fd>)
+Fake:: fn fraction_of(&self, i: usize) -> u32
 Fake:: fn frame(&mut self, i: usize)
 Fake:: fn key(&mut self, code: u32, pressed: bool)
 Fake:: fn key_enter(&mut self, i: usize)
@@ -41,16 +47,24 @@ Fake:: fn keymap(&mut self, format: u32, text: &[u8], size: u32)
 Fake:: fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32)
 Fake:: fn motion(&mut self, x: i32, y: i32)
 Fake:: fn new(files: S) -> Fake<S>
+Fake:: fn output(&mut self, output: usize, scale: i32, transform: i32, (width, height): (i32, i32))
 Fake:: fn ping(&mut self) -> u32
+Fake:: fn pixels(&self, i: usize) -> &[u8]
 Fake:: fn pointer_enter(&mut self, i: usize, x: i32, y: i32)
 Fake:: fn pointer_event(&mut self, opcode: u16, args: &[Arg<'_>])
 Fake:: fn pointer_frame(&mut self)
 Fake:: fn pointer_leave(&mut self, i: usize)
+Fake:: fn popup_done(&mut self, i: usize)
+Fake:: fn popup_of(&self, i: usize) -> u32
+Fake:: fn preferred_buffer_scale(&mut self, i: usize, factor: i32)
+Fake:: fn preferred_scale(&mut self, i: usize, scale: u32)
 Fake:: fn release(&mut self)
+Fake:: fn remove_global(&mut self, name: u32)
 Fake:: fn repeat_info(&mut self, rate: i32, delay: i32)
 Fake:: fn seat(&self) -> u32
 Fake:: fn send(&mut self, object: u32, opcode: u16, args: &[Arg<'_>])
 Fake:: fn send_raw(&mut self, bytes: &[u8])
+Fake:: fn surface_output(&mut self, i: usize, output: usize, entered: bool)
 Fake:: fn take_output(&mut self) -> (Vec<u8>, Vec<S::Fd>)
 Fake:: fn toplevel_of(&self, i: usize) -> u32
 Kind:: fn events(self, version: u32) -> u16
@@ -63,21 +77,27 @@ Reader:: fn string(&mut self) -> Result<&'a str, Error>
 Reader:: fn uint(&mut self) -> Result<u32, Error>
 Rect:: const fn new(x: i32, y: i32, width: i32, height: i32) -> Rect
 Rect:: fn contains(&self, x: i32, y: i32) -> bool
+Shape:: fn names(self) -> &'static [&'static str]
 client: Event::Button { window: u32, button: Button, pressed: bool, x: i32, y: i32, area: Area, clicks: u32 }
 client: Event::Close { window: u32 }
 client: Event::Focus { window: u32, focused: bool }
 client: Event::Key { window: u32, code: u32, pressed: bool }
 client: Event::Keymap(Vec<u8>)
+client: Event::KeysReleased
 client: Event::Leave { window: u32 }
 client: Event::Modifiers { depressed: u32, latched: u32, locked: u32, group: u32 }
 client: Event::Motion { window: u32, x: i32, y: i32, area: Area }
 client: Event::Redraw { window: u32 }
 client: Event::RepeatInfo { rate: i32, delay: i32 }
 client: Event::Resized { window: u32, width: u32, height: u32, state: State }
+client: Event::Scale { window: u32, scale: u32 }
+client: Event::Suspended { window: u32, suspended: bool }
 client: Event::Wheel { window: u32, x: i32, y: i32, dx: f32, dy: f32, precise: bool }
 client: Output.refresh_mhz: u32
+client: Output.scale: u32
 client: Output.size: (u32, u32)
 client: Platform: fn create_pool(&mut self, len: usize) -> io::Result<(Self::Pool, Self::Fd)>
+client: Platform: fn cursor(&mut self, _names: &[&str], _scale: u32) -> Option<CursorImage>
 client: Platform: fn read_file(&mut self, fd: Self::Fd, len: usize) -> io::Result<Vec<u8>>
 client: Platform: fn write_pool(&mut self, pool: &Self::Pool, offset: usize, data: &[u8]) -> io::Result<()>
 client: Platform: type Fd
@@ -92,6 +112,29 @@ client: trait Platform
 conn: const MAX_OBJECTS: usize
 conn: const MAX_OUTPUT: usize
 conn: const MAX_QUEUED_FDS: usize
+cursor: Shape::Crosshair
+cursor: Shape::Default
+cursor: Shape::E
+cursor: Shape::EwResize
+cursor: Shape::Help
+cursor: Shape::Hidden
+cursor: Shape::Move
+cursor: Shape::N
+cursor: Shape::Ne
+cursor: Shape::NeswResize
+cursor: Shape::NotAllowed
+cursor: Shape::NsResize
+cursor: Shape::Nw
+cursor: Shape::NwseResize
+cursor: Shape::Pointer
+cursor: Shape::Progress
+cursor: Shape::S
+cursor: Shape::Se
+cursor: Shape::Sw
+cursor: Shape::Text
+cursor: Shape::W
+cursor: Shape::Wait
+cursor: enum Shape
 enum Error
 fake: Fake.auto_configure: bool
 fake: Fake.auto_release: bool
@@ -107,19 +150,31 @@ fake: Files: type Fd
 fake: Request::Ack(u32)
 fake: Request::AppId(String)
 fake: Request::Bind(String, u32)
+fake: Request::BufferScale(usize, i32)
 fake: Request::CreatePool(i32)
+fake: Request::Destination(usize, i32, i32)
+fake: Request::DestroyPopup(usize)
 fake: Request::DestroyWindow
 fake: Request::Detach
+fake: Request::Fullscreen
 fake: Request::Maximize
 fake: Request::Menu { serial: u32, x: i32, y: i32 }
 fake: Request::MinSize(i32, i32)
 fake: Request::Minimize
 fake: Request::Move { serial: u32 }
+fake: Request::NoInput(usize)
 fake: Request::Pong(u32)
+fake: Request::Popup { surface: usize, parent: usize, size: (i32, i32), at: (i32, i32) }
 fake: Request::Present { width: u32, height: u32, damage: Vec<Rect> }
 fake: Request::Resize { serial: u32, edges: u32 }
+fake: Request::SetCursor { serial: u32, surface: Option<usize>, hot: (i32, i32) }
+fake: Request::SetShape { serial: u32, shape: u32 }
 fake: Request::Title(String)
+fake: Request::Unfullscreen
 fake: Request::Unmaximize
+fake: Surface.buffer_scale: i32
+fake: Surface.destination: Option<(i32, i32)>
+fake: Surface.gone: bool
 fake: Surface.mapped: bool
 fake: Surface.screen: Vec<u8>
 fake: Surface.size: (u32, u32)
@@ -128,11 +183,13 @@ fake: struct Fake<S: Files>
 fake: struct Surface
 fake: trait Files
 impl Button
+impl Default for Output
 impl From<Error> for io::Error
 impl From<io::Error> for Error
 impl HitTest
 impl Kind
 impl Rect
+impl Shape
 impl fmt::Display for Error
 impl std::error::Error for Error
 impl<'a> Reader<'a>
@@ -164,41 +221,63 @@ mod proto
 mod proto::buffer
 mod proto::compositor
 mod proto::display
+mod proto::fractional_scale
 mod proto::keyboard
 mod proto::output
 mod proto::pointer
+mod proto::popup
+mod proto::positioner
+mod proto::region
 mod proto::registry
+mod proto::scale_manager
 mod proto::seat
+mod proto::shape_device
+mod proto::shape_manager
 mod proto::shm
 mod proto::shm_pool
 mod proto::surface
 mod proto::toplevel
+mod proto::viewport
+mod proto::viewporter
 mod proto::wm_base
 mod proto::xdg_surface
 mod wire
+mod xcursor
 proto: Kind::Buffer
 proto: Kind::Callback
 proto: Kind::Compositor
 proto: Kind::Display
+proto: Kind::FractionalScale
 proto: Kind::Keyboard
 proto: Kind::Output
 proto: Kind::Pointer
+proto: Kind::Popup
+proto: Kind::Positioner
+proto: Kind::Region
 proto: Kind::Registry
+proto: Kind::ScaleManager
 proto: Kind::Seat
+proto: Kind::ShapeDevice
+proto: Kind::ShapeManager
 proto: Kind::Shm
 proto: Kind::ShmPool
 proto: Kind::Surface
 proto: Kind::Toplevel
+proto: Kind::Viewport
+proto: Kind::Viewporter
 proto: Kind::WmBase
 proto: Kind::XdgSurface
 proto: enum Kind
 proto::buffer: const DESTROY: u16
 proto::buffer: const RELEASE: u16
+proto::compositor: const CREATE_REGION: u16
 proto::compositor: const CREATE_SURFACE: u16
 proto::display: const DELETE_ID: u16
 proto::display: const ERROR: u16
 proto::display: const GET_REGISTRY: u16
 proto::display: const SYNC: u16
+proto::fractional_scale: const DESTROY: u16
+proto::fractional_scale: const PREFERRED_SCALE: u16
 proto::keyboard: const ENTER: u16
 proto::keyboard: const FORMAT_XKB_V1: u32
 proto::keyboard: const KEY: u16
@@ -207,9 +286,12 @@ proto::keyboard: const LEAVE: u16
 proto::keyboard: const MODIFIERS: u16
 proto::keyboard: const RELEASE: u16
 proto::keyboard: const REPEAT_INFO: u16
+proto::output: const DONE: u16
+proto::output: const GEOMETRY: u16
 proto::output: const MODE: u16
 proto::output: const MODE_CURRENT: u32
 proto::output: const RELEASE: u16
+proto::output: const SCALE: u16
 proto::pointer: const AXIS: u16
 proto::pointer: const AXIS_DISCRETE: u16
 proto::pointer: const AXIS_SOURCE: u16
@@ -221,15 +303,36 @@ proto::pointer: const FRAME: u16
 proto::pointer: const LEAVE: u16
 proto::pointer: const MOTION: u16
 proto::pointer: const RELEASE: u16
+proto::pointer: const SET_CURSOR: u16
+proto::popup: const CONFIGURE: u16
+proto::popup: const DESTROY: u16
+proto::popup: const POPUP_DONE: u16
+proto::popup: const REPOSITIONED: u16
+proto::positioner: const BOTTOM_RIGHT: u32
+proto::positioner: const DESTROY: u16
+proto::positioner: const SET_ANCHOR: u16
+proto::positioner: const SET_ANCHOR_RECT: u16
+proto::positioner: const SET_CONSTRAINT_ADJUSTMENT: u16
+proto::positioner: const SET_GRAVITY: u16
+proto::positioner: const SET_OFFSET: u16
+proto::positioner: const SET_SIZE: u16
+proto::positioner: const SLIDE: u32
+proto::positioner: const TOP_LEFT: u32
+proto::region: const DESTROY: u16
 proto::registry: const BIND: u16
 proto::registry: const GLOBAL: u16
 proto::registry: const GLOBAL_REMOVE: u16
+proto::scale_manager: const GET_FRACTIONAL_SCALE: u16
 proto::seat: const CAPABILITIES: u16
 proto::seat: const GET_KEYBOARD: u16
 proto::seat: const GET_POINTER: u16
 proto::seat: const HAS_KEYBOARD: u32
 proto::seat: const HAS_POINTER: u32
 proto::seat: const RELEASE: u16
+proto::shape_device: const DESTROY: u16
+proto::shape_device: const SET_SHAPE: u16
+proto::shape_manager: const GET_POINTER: u16
+proto::shm: const ARGB8888: u32
 proto::shm: const CREATE_POOL: u16
 proto::shm: const XRGB8888: u32
 proto::shm_pool: const CREATE_BUFFER: u16
@@ -241,6 +344,9 @@ proto::surface: const DESTROY: u16
 proto::surface: const ENTER: u16
 proto::surface: const FRAME: u16
 proto::surface: const LEAVE: u16
+proto::surface: const PREFERRED_BUFFER_SCALE: u16
+proto::surface: const SET_BUFFER_SCALE: u16
+proto::surface: const SET_INPUT_REGION: u16
 proto::toplevel: const CLOSE: u16
 proto::toplevel: const CONFIGURE: u16
 proto::toplevel: const CONFIGURE_BOUNDS: u16
@@ -248,26 +354,40 @@ proto::toplevel: const DESTROY: u16
 proto::toplevel: const MOVE: u16
 proto::toplevel: const RESIZE: u16
 proto::toplevel: const SET_APP_ID: u16
+proto::toplevel: const SET_FULLSCREEN: u16
 proto::toplevel: const SET_MAXIMIZED: u16
 proto::toplevel: const SET_MINIMIZED: u16
 proto::toplevel: const SET_MIN_SIZE: u16
 proto::toplevel: const SET_TITLE: u16
 proto::toplevel: const SHOW_WINDOW_MENU: u16
+proto::toplevel: const STATE_ACTIVATED: u32
 proto::toplevel: const STATE_FULLSCREEN: u32
 proto::toplevel: const STATE_MAXIMIZED: u32
 proto::toplevel: const STATE_RESIZING: u32
+proto::toplevel: const STATE_SUSPENDED: u32
+proto::toplevel: const UNSET_FULLSCREEN: u16
 proto::toplevel: const UNSET_MAXIMIZED: u16
+proto::viewport: const DESTROY: u16
+proto::viewport: const SET_DESTINATION: u16
+proto::viewporter: const GET_VIEWPORT: u16
+proto::wm_base: const CREATE_POSITIONER: u16
 proto::wm_base: const GET_XDG_SURFACE: u16
 proto::wm_base: const PING: u16
 proto::wm_base: const PONG: u16
 proto::xdg_surface: const ACK_CONFIGURE: u16
 proto::xdg_surface: const CONFIGURE: u16
 proto::xdg_surface: const DESTROY: u16
+proto::xdg_surface: const GET_POPUP: u16
 proto::xdg_surface: const GET_TOPLEVEL: u16
+scale: const MAX_SCALE: u32
+scale: const UNIT: u32
 use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Platform}
 use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS}
+use cursor::Shape
 use input::{Area, Button, HitTest, MAX_REGIONS, edge}
+use scale::{MAX_SCALE, UNIT}
 use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State}
+use xcursor::CursorImage
 window: Attributes.app_id: &'a str
 window: Attributes.min_size: (u32, u32)
 window: Attributes.size: (u32, u32)
@@ -276,8 +396,10 @@ window: Attributes.visible: bool
 window: Info.bounds: Option<(u32, u32)>
 window: Info.configured: bool
 window: Info.floating: (u32, u32)
+window: Info.scale: u32
 window: Info.size: (u32, u32)
 window: Info.state: State
+window: Info.suspended: bool
 window: Info.visible: bool
 window: Rect.height: i32
 window: Rect.width: i32
@@ -306,3 +428,16 @@ wire: fn header(bytes: &[u8]) -> Result<Option<Header>, Error>
 wire: fn write(out: &mut Vec<u8>, object: u32, opcode: u16, args: &[Arg<'_>]) -> Result<(), Error>
 wire: struct Header
 wire: struct Reader<'a>
+xcursor: CursorImage.base: u32
+xcursor: CursorImage.height: u32
+xcursor: CursorImage.hot_x: u32
+xcursor: CursorImage.hot_y: u32
+xcursor: CursorImage.nominal: u32
+xcursor: CursorImage.pixels: Vec<u8>
+xcursor: CursorImage.width: u32
+xcursor: const MAX_CURSOR_FILE: usize
+xcursor: const MAX_CURSOR_SIDE: u32
+xcursor: const MAX_THEMES: usize
+xcursor: fn load(names: &[&str], scale: u32, env: &dyn Fn(&str) -> Option<String>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<CursorImage>
+xcursor: fn parse(bytes: &[u8], wanted: u32) -> Option<CursorImage>
+xcursor: struct CursorImage

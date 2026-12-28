@@ -421,6 +421,7 @@ prim: AeadAlg::ChaCha20Poly1305
 prim: enum Aead
 prim: enum AeadAlg
 prim: fn random(buf: &mut [u8]) -> Result<(), Error>
+prim: fn test_fail_random(after: Option<u32>)
 prim: struct EcdhKey
 prim: struct X25519Key
 prim: use aes::Aes
@@ -506,8 +507,10 @@ x509: Extensions.eku: Option<Vec<&'a [u8]>>
 x509: Extensions.has_san: bool
 x509: Extensions.ip_addrs: Vec<&'a [u8]>
 x509: Extensions.key_usage: Option<u16>
+x509: Extensions.must_staple: bool
 x509: Extensions.name_constraints: Option<&'a [u8]>
 x509: Extensions.policy_constraints: bool
+x509: Extensions.publicly_issued: bool
 x509: Extensions.san: Option<(bool, &'a [u8])>
 x509: Extensions.unknown_critical: bool
 x509: const KU_DIGITAL_SIGNATURE: u16
@@ -526,12 +529,14 @@ x509::chain: ChainError::ExtendedKeyUsage
 x509::chain: ChainError::Invalid
 x509::chain: ChainError::KeyUsage
 x509::chain: ChainError::Malformed
+x509::chain: ChainError::MissingStaple
 x509::chain: ChainError::NameConstraints
 x509::chain: ChainError::NameMismatch
 x509::chain: ChainError::NotYetValid
 x509::chain: ChainError::Revoked
 x509::chain: ChainError::TooComplex
 x509::chain: ChainError::UnknownAuthority
+x509::chain: ChainError::ValidityTooLong
 x509::chain: ChainError::WeakKey
 x509::chain: ChainError::WeakSignature
 x509::chain: Request.now: i64

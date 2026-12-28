@@ -1,4 +1,6 @@
 # Interfaz publica de sillar-xkb (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Compose:: fn load(env: &Env<'_>, read: &mut Read<'_>) -> Result<Compose, Error>
+Compose:: fn parse(text: &[u8], home: Option<String>, read: &mut Read<'_>) -> Result<Compose, Error>
 Error.line: u32
 Error.what: &'static str
 Keyboard:: fn deadline(&self) -> Option<Instant>
@@ -7,22 +9,37 @@ Keyboard:: fn mods(&self) -> Mods
 Keyboard:: fn new() -> Keyboard
 Keyboard:: fn release_all(&mut self)
 Keyboard:: fn repeat(&mut self, now: Instant) -> Option<Stroke>
+Keyboard:: fn set_compose(&mut self, table: Option<Compose>)
 Keyboard:: fn set_keymap(&mut self, text: &[u8]) -> Result<(), Error>
 Keyboard:: fn set_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32)
 Keyboard:: fn set_repeat(&mut self, rate: i32, delay: i32)
 Keymap:: fn alt(&self) -> u32
 Keymap:: fn base(&self, code: u32, group: u32) -> Sym
+Keymap:: fn level3(&self) -> u32
 Keymap:: fn logo(&self) -> u32
 Keymap:: fn lookup(&self, code: u32, mods: u32, group: u32) -> Option<Lookup>
 Keymap:: fn modmap(&self, code: u32) -> u32
 Keymap:: fn parse(text: &[u8]) -> Result<Keymap, Error>
 Keymap:: fn repeats(&self, code: u32) -> bool
+Stroke:: fn altgr_control(&self) -> Option<Stroke>
 Sym:: const NONE: Sym = Sym(0)
 Sym:: fn is_keypad(self) -> bool
 Sym:: fn to_char(self) -> Option<char>
+compose: const MAX_COMPOSE_DEPTH: usize
+compose: const MAX_COMPOSE_FILE: usize
+compose: const MAX_COMPOSE_INCLUDES: usize
+compose: const MAX_COMPOSE_NODES: usize
+compose: const MAX_COMPOSE_RESULT: usize
+compose: const MAX_COMPOSE_SEQUENCE: usize
+compose: const MAX_COMPOSE_TOTAL: usize
+compose: struct Compose
+compose: type Env<'a> = dyn Fn(&str) -> Option<String> + 'a
+compose: type Read<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a
 const MAX_TEXT: usize
+impl Compose
 impl Keyboard
 impl Keymap
+impl Stroke
 impl Sym
 impl fmt::Display for Error
 impl std::error::Error for Error
@@ -30,6 +47,8 @@ keyboard: Mods.alt: bool
 keyboard: Mods.ctrl: bool
 keyboard: Mods.logo: bool
 keyboard: Mods.shift: bool
+keyboard: Stroke.altgr: bool
+keyboard: Stroke.composed: Option<String>
 keyboard: Stroke.extended: bool
 keyboard: Stroke.mods: Mods
 keyboard: Stroke.pressed: bool
@@ -56,6 +75,7 @@ mask: const MOD5: u32
 mask: const SHIFT: u32
 mod mask
 struct Error
+use compose::{ Compose, Env, MAX_COMPOSE_DEPTH, MAX_COMPOSE_FILE, MAX_COMPOSE_INCLUDES, MAX_COMPOSE_NODES, MAX_COMPOSE_RESULT, MAX_COMPOSE_SEQUENCE, MAX_COMPOSE_TOTAL, Read }
 use keyboard::{Keyboard, MAX_RATE, Mods, Stroke}
 use keymap::{Keymap, Lookup}
 use keysym::Sym

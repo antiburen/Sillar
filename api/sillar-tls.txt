@@ -128,6 +128,7 @@ mod server
 record: const MAX_CIPHERTEXT: usize
 record: const MAX_PLAINTEXT: usize
 schedule: struct CipherSuite(pub u16)
+server: Faults.after: Vec<Step>
 server: Faults.alert_after_certificate: Option<u8>
 server: Faults.alert_after_retry: Option<u8>
 server: Faults.alert_instead_of_hello: Option<u8>
@@ -135,6 +136,7 @@ server: Faults.alpn_override: Option<Vec<u8>>
 server: Faults.bad_finished: bool
 server: Faults.bad_session_id: bool
 server: Faults.bad_signature: bool
+server: Faults.before_ee: Vec<Step>
 server: Faults.byte_by_byte: bool
 server: Faults.certificate_len: Option<usize>
 server: Faults.certificate_verify_len: Option<usize>
@@ -145,12 +147,16 @@ server: Faults.double_ccs: bool
 server: Faults.ee_extra: Option<(u16, Vec<u8>)>
 server: Faults.empty_handshake_record: bool
 server: Faults.empty_records: u32
+server: Faults.flight_record: Option<usize>
 server: Faults.groups: Option<&'static [u16]>
 server: Faults.hello_suite: Option<u16>
 server: Faults.key_updates: u32
 server: Faults.late_ccs: bool
+server: Faults.mangle_flight: Option<Arc<MangleFlight>>
 server: Faults.mangle_share: Option<fn(&mut Vec<u8>)>
 server: Faults.oversize_record: bool
+server: Faults.repeated_request_extension: bool
+server: Faults.report_key_updates: bool
 server: Faults.request_cert: bool
 server: Faults.retry_group: Option<u16>
 server: Faults.second_retry: bool
@@ -172,9 +178,13 @@ server: Setup.faults: Faults
 server: Setup.http_reply: Option<Vec<u8>>
 server: Setup.key: EcPrivate
 server: Setup.suite: CipherSuite
+server: Step::Raw(Vec<u8>)
+server: Step::Record(u8, Vec<u8>)
+server: Step::Rekey
 server: const LEAF_SERIAL: u8
 server: const SAFETY_TIMEOUT: Duration
 server: enum OcspStatus
+server: enum Step
 server: fn accept(s: TcpStream, setup: &Setup) -> Result<Stream, String>
 server: fn connect(addr: SocketAddr) -> TcpStream
 server: fn serve(s: TcpStream, setup: &Setup) -> Outcome
@@ -184,6 +194,7 @@ server: struct CaVerifier(pub PublicKey)
 server: struct Faults
 server: struct Setup
 server: struct Stream
+server: type MangleFlight = dyn Fn(&mut Vec<Vec<u8>>) + Send + Sync
 server: type Outcome = Result<Vec<u8>, String>
 server: use crate::schedule::CipherSuite
 stream: struct TlsStream<S>
