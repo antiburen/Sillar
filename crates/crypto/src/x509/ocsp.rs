@@ -11,6 +11,8 @@ const OID_BASIC: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01]
 /// `id-kp-OCSPSigning` (1.3.6.1.5.5.7.3.9).
 const OID_KP_OCSP: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x09];
 const OID_SHA1: &[u8] = &[0x2b, 0x0e, 0x03, 0x02, 0x1a];
+/// Lista de SCT en una `singleExtensions` (1.3.6.1.4.1.11129.2.4.5, RFC 6962, 3.3).
+const OID_SCT: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x05];
 /// Certificados de respondedor delegado que se miran.
 const MAX_RESPONDERS: usize = 4;
 
@@ -30,7 +32,17 @@ pub(super) fn check(response: &[u8], leaf: &Certificate<'_>, issuer: &Certificat
     read(response, leaf, issuer, now).unwrap_or(Status::NoAnswer)
 }
 
-fn read(response: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: i64) -> Option<Status> {
+/// Las partes de un `BasicOCSPResponse`.
+struct Basic<'a> {
+    /// `ResponseData` sin su cabecera, y entero (lo firmado).
+    data_body: &'a [u8],
+    data: &'a [u8],
+    alg: &'a [u8],
+    signature: &'a [u8],
+    certs: Option<&'a [u8]>,
+}
+
+fn basic_response(response: &[u8]) -> Option<Basic<'_>> {
     let mut r = Reader::new(der::single(response, der::SEQUENCE)?);
     // responseStatus: successful.
     if r.expect(0x0A)? != [0] {
@@ -47,8 +59,30 @@ fn read(response: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: 
     let alg = basic.expect(der::SEQUENCE)?;
     let signature = basic.bits()?;
     let certs = basic.optional(der::CTX0)?;
+    Some(Basic { data_body, data, alg, signature, certs })
+}
 
-    let status = single_status(data_body, leaf, issuer, now)?;
+/// La lista de SCT que la respuesta trae para `leaf`. No hace falta su firma: cada SCT va firmado
+/// por su registro sobre la hoja entera.
+pub(super) fn sct_list<'a>(response: &'a [u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>) -> Option<&'a [u8]> {
+    let (_, extensions) = single_status(basic_response(response)?.data_body, leaf, issuer, 0)?;
+    let mut list = Reader::new(der::single(extensions?, der::SEQUENCE)?);
+    while !list.is_empty() {
+        let mut ext = Reader::new(list.expect(der::SEQUENCE)?);
+        let oid = ext.expect(der::OID)?;
+        ext.optional(0x01)?; // critical
+        let value = ext.expect(der::OCTET_STRING)?;
+        if oid == OID_SCT {
+            return der::single(value, der::OCTET_STRING);
+        }
+    }
+    None
+}
+
+fn read(response: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: i64) -> Option<Status> {
+    let Basic { data_body, data, alg, signature, certs } = basic_response(response)?;
+
+    let (status, _) = single_status(data_body, leaf, issuer, now)?;
     let alg = signature_alg_of(alg)?;
     let signed_by = |spki: &[u8]| CertKey::from_spki(spki).is_some_and(|k| k.verify(alg, data, signature));
     if signed_by(issuer.spki) {
@@ -74,8 +108,9 @@ fn read(response: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: 
     None
 }
 
-/// El estado que da `ResponseData` para `leaf`, todavia sin comprobar la firma.
-fn single_status(data: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: i64) -> Option<Status> {
+/// El estado que da `ResponseData` para `leaf`, todavia sin comprobar la firma, y las
+/// `singleExtensions` de su entrada.
+fn single_status<'a>(data: &'a [u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, now: i64) -> Option<(Status, Option<&'a [u8]>)> {
     let mut r = Reader::new(data);
     r.optional(der::CTX0)?; // version
     let (responder, _) = r.read()?;
@@ -108,12 +143,14 @@ fn single_status(data: &[u8], leaf: &Certificate<'_>, issuer: &Certificate<'_>, 
             Some(t) => Some(read_time(&mut Reader::new(t))?),
             None => None,
         };
+        // `singleExtensions`: si esta mal formada, la entrada sigue valiendo sin ella.
+        let extensions = single.optional(der::CTX1).flatten();
         let status = match status {
-            0xA1 if !info.is_empty() => return Some(Status::Revoked),
+            0xA1 if !info.is_empty() => return Some((Status::Revoked, extensions)),
             0x80 if info.is_empty() && this_update <= now && next_update.is_some_and(|n| now <= n) => Status::Good,
             _ => Status::NoAnswer,
         };
-        answer = Some(status);
+        answer = Some((status, extensions));
     }
     answer
 }

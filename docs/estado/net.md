@@ -164,10 +164,12 @@ GREASE, ni extensiones). Capturado en loopback:
   primero y CBC con SHA-384/256, firmas con SHA-1 y orden fijo. Es la huella de los clientes de Windows (.NET, PowerShell).
 Probar el ClientHello exige un cliente TLS propio (también hará falta para Linux); con Schannel no hay forma.
 
-Sin TLS del sistema (Linux): TLS 1.3 propio y cadena propia contra las raíces de la distribución (ver [tls](tls.md) y
-[crypto](crypto.md)), con los mismos errores de certificado que en Windows. Las raíces se leen una vez por proceso. No hay
-excepciones por sitio (tampoco en Windows). Un certificado autofirmado de servidor añadido a las raíces del sistema no
-sirve, ni una raíz de versión 1.
+Sin TLS del sistema (Linux): TLS 1.3 propio y cadena propia contra la lista de autoridades de Mozilla, con lo que quiten
+la distribución o el administrador y lo que este añada (ver [tls](tls.md) y [crypto](crypto.md)). Errores de certificado
+como en Windows, más dos propios: autoridad retirada (`ERR_CERT_AUTHORITY_INVALID`) y sin Certificate Transparency
+(`ERR_CERTIFICATE_TRANSPARENCY_REQUIRED`), sin forma de saltárselos. La lista se carga una vez por proceso y la comparten
+las conexiones. No hay excepciones por sitio (tampoco en Windows). Un certificado autofirmado de servidor añadido a las
+autoridades del sistema no sirve, ni una raíz de versión 1. No se leen las carpetas de openSUSE (`/etc/pki/trust`).
 
 No soportado o pendiente:
 - Linux: sitios que solo hablan TLS 1.2; revocación en línea; lo que Chrome exige y aquí no, en [crypto](crypto.md).

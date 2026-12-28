@@ -144,7 +144,7 @@ fn limbo() {
         };
         // Sin nombre esperado no hay conexion que comprobar: se pide uno que ningun certificado tiene.
         let host = case.get("expected_peer_name").map_or("", |n| n.s("value"));
-        let result = verify_server(&anchors, &sent, Request { server_name: host, now, ocsp: None });
+        let result = verify_server(&anchors, &sent, Request { server_name: host, now, ocsp: None, scts: None });
         let expected = match case.s("expected_result") {
             "SUCCESS" => true,
             "FAILURE" => false,

@@ -1,7 +1,8 @@
 //! Cliente TLS del sistema.
 //!
 //! En Windows es Schannel (`tls/windows.rs`), que valida siempre la cadena y el nombre del servidor.
-//! En Linux no hay ninguno (`tls/linux.rs`): conectar y validar una cadena fallan.
+//! En Linux no hay ninguno (`tls/linux.rs`): conectar y validar una cadena fallan; de aqui solo salen
+//! los ficheros de autoridades de la distribucion y del administrador ([`trust_files`]).
 
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -19,18 +20,39 @@ use linux as os;
 pub use windows::set_test_root;
 
 /// Si el sistema trae su cliente TLS y valida los certificados. Sin el, quien conecta usa el TLS y
-/// la cadena propios con las raices de [`root_bundle`].
+/// la cadena propios, con la lista propia de autoridades y lo que diga [`trust_files`].
 pub const HAS_SYSTEM_TLS: bool = cfg!(windows);
 
 /// Mayor fichero de raices que se lee.
 pub const MAX_ROOT_BUNDLE: usize = 4 * 1024 * 1024;
 
-/// El fichero PEM con las autoridades de certificacion de la distribucion. En Windows no hay: las
-/// tiene su validador.
-pub fn root_bundle() -> io::Result<Vec<u8>> {
+/// Mayor numero de entradas que se miran en las carpetas de autoridades.
+pub const MAX_TRUST_ENTRIES: usize = 2048;
+/// Mayor tamano de lo leido en las carpetas de autoridades.
+pub const MAX_TRUST_BYTES: usize = 16 * 1024 * 1024;
+
+/// Lo que la distribucion y el administrador dicen de las autoridades, sin interpretar. Los
+/// formatos (PEM, DER, `TRUSTED CERTIFICATE` y p11-kit) los lee quien valida.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TrustFiles {
+    /// El fichero PEM de la distribucion; `None` si no hay ninguno.
+    pub bundle: Option<Vec<u8>>,
+    /// Ficheros de las carpetas de anclas del administrador.
+    pub added: Vec<Vec<u8>>,
+    /// Ficheros del administrador en los que solo es ancla lo marcado como de confianza.
+    pub added_marked: Vec<Vec<u8>>,
+    /// Ficheros de las carpetas de no fiables: nada de lo que hay en ellos vale.
+    pub blocked: Vec<Vec<u8>>,
+    /// Ficheros de la distribucion de los que solo cuenta lo marcado como no fiable.
+    pub marked: Vec<Vec<u8>>,
+}
+
+/// Los ficheros de autoridades. Se leen, no se ejecuta nada. Falla si no se puede leer algo que
+/// pueda quitar confianza. En Windows no hay: las tiene su validador.
+pub fn trust_files() -> io::Result<TrustFiles> {
     #[cfg(target_os = "linux")]
     {
-        linux::root_bundle()
+        linux::trust_files(std::path::Path::new("/"))
     }
     #[cfg(windows)]
     {
@@ -102,6 +124,10 @@ pub enum TlsError {
     NameMismatch(Option<Box<CertificateInfo>>),
     UntrustedRoot(Option<Box<CertificateInfo>>),
     Revoked(Option<Box<CertificateInfo>>),
+    /// La autoridad ya no es de confianza para este certificado (solo la cadena propia).
+    Distrusted(Option<Box<CertificateInfo>>),
+    /// Faltan los SCT de Certificate Transparency (solo la cadena propia).
+    CtRequired(Option<Box<CertificateInfo>>),
     InvalidCertificate {
         code: u32,
         cert: Option<Box<CertificateInfo>>,
@@ -120,6 +146,8 @@ impl TlsError {
             | TlsError::NameMismatch(c)
             | TlsError::UntrustedRoot(c)
             | TlsError::Revoked(c)
+            | TlsError::Distrusted(c)
+            | TlsError::CtRequired(c)
             | TlsError::InvalidCertificate { cert: c, .. } => c.as_deref(),
             _ => None,
         }
@@ -129,7 +157,13 @@ impl TlsError {
     pub fn is_certificate_error(&self) -> bool {
         matches!(
             self,
-            TlsError::Expired(_) | TlsError::NameMismatch(_) | TlsError::UntrustedRoot(_) | TlsError::Revoked(_) | TlsError::InvalidCertificate { .. }
+            TlsError::Expired(_)
+                | TlsError::NameMismatch(_)
+                | TlsError::UntrustedRoot(_)
+                | TlsError::Revoked(_)
+                | TlsError::Distrusted(_)
+                | TlsError::CtRequired(_)
+                | TlsError::InvalidCertificate { .. }
         )
     }
 }
@@ -141,6 +175,8 @@ impl fmt::Display for TlsError {
             TlsError::NameMismatch(_) => f.write_str("el certificado no corresponde al nombre del servidor"),
             TlsError::UntrustedRoot(_) => f.write_str("certificado emitido por una raiz no fiable"),
             TlsError::Revoked(_) => f.write_str("certificado revocado"),
+            TlsError::Distrusted(_) => f.write_str("certificado de una autoridad que ya no es de confianza"),
+            TlsError::CtRequired(_) => f.write_str("certificado sin Certificate Transparency"),
             TlsError::InvalidCertificate { code, .. } => {
                 write!(f, "certificado no valido (0x{code:08X})")
             }

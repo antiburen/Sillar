@@ -93,7 +93,7 @@ fn at(y: i64, m: u32, d: u32) -> i64 {
 /// requisitos del CA/B Forum (6.3.2, `ERR_CERT_VALIDITY_TOO_LONG`): 47 dias desde el 2029-03-15, 100
 /// desde el 2027-03-15, 200 desde el 2026-03-15, 398 desde el 2020-09-01, 825 desde el 2018-03-01, 39
 /// meses desde el 2015-04-01 y 120 meses antes. Obligan a las CA publicas, no a las que el usuario o
-/// su organizacion instalaron: ver `Extensions::publicly_issued`.
+/// su organizacion instalaron: lo decide quien valida por la lista (ver [`super::chain`]).
 pub fn validity_too_long(cert: &Certificate<'_>) -> bool {
     let (start, end) = (cert.not_before, cert.not_after);
     if end < start {

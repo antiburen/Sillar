@@ -366,6 +366,7 @@ impl Client {
             shares: &shares,
             cookie,
             status_request: self.config.ocsp_stapling,
+            scts: self.config.verifier.wants_scts(),
         });
         #[cfg(test)]
         let msg = self.hooks.hellos.pop_front().unwrap_or(msg);
@@ -810,13 +811,16 @@ impl Client {
         let mut l = Reader::new(list);
         let mut chain = Vec::new();
         let mut staple = None;
+        let mut scts = None;
         while !l.is_empty() {
             let der = l.vec24().filter(|c| !c.is_empty()).ok_or(Error::decode("malformed certificate entry"))?;
-            let exts = l.vec16().and_then(extensions).ok_or(Error::decode("malformed certificate entry"))?;
+            let mut exts = l.vec16().and_then(extensions).ok_or(Error::decode("malformed certificate entry"))?;
+            let list = take_scts(&mut exts, self.offer.ext_types.contains(&hello::EXT_SCT))?;
             let response = staple_of(&exts, self.offer.ext_types.contains(&hello::EXT_STATUS_REQUEST))?;
             // Solo cuenta la de la hoja.
             if chain.is_empty() {
                 staple = response.map(<[u8]>::to_vec);
+                scts = list.map(<[u8]>::to_vec);
             }
             if chain.len() == MAX_CHAIN {
                 return Err(Error::proto(Alert::BAD_CERTIFICATE, "certificate chain too long"));
@@ -828,7 +832,7 @@ impl Client {
         }
         let now =
             self.config.now.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
-        let verified = self.config.verifier.verify_stapled(&self.server_name, &chain, now, staple.as_deref()).map_err(Error::Certificate)?;
+        let verified = self.config.verifier.verify_with_scts(&self.server_name, &chain, now, staple.as_deref(), scts.as_deref()).map_err(Error::Certificate)?;
         self.verified = Some(verified);
         self.peer_chain = chain;
         self.transcript.add(msg);
@@ -1009,9 +1013,40 @@ fn staple_of<'a>(exts: &[(u16, &'a [u8])], offered: bool) -> Result<Option<&'a [
     Ok(found)
 }
 
+/// Saca de las extensiones de una entrada la lista de SCT, si se pidio (la interpreta quien valida).
+/// Sin pedirla se queda donde esta y la rechaza [`staple_of`].
+fn take_scts<'a>(exts: &mut Vec<(u16, &'a [u8])>, offered: bool) -> Result<Option<&'a [u8]>, Error> {
+    if !offered {
+        return Ok(None);
+    }
+    let mut found = None;
+    let mut repeated = false;
+    exts.retain(|&(t, data)| {
+        let sct = t == hello::EXT_SCT;
+        if sct {
+            repeated |= found.replace(data).is_some();
+        }
+        !sct
+    });
+    if repeated { Err(Error::illegal("duplicate extension")) } else { Ok(found) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RFC 6962, 3.3.1: la lista de SCT solo se admite si se pidio, y una vez.
+    #[test]
+    fn scts_de_una_entrada() {
+        let (list, status): (&[u8], &[u8]) = (&[0, 0], &[1, 0, 0, 1, 0xAA]);
+        let mut exts = vec![(18, list), (5, status)];
+        assert_eq!(take_scts(&mut exts, true).unwrap(), Some(list));
+        assert_eq!(exts, [(5, status)]);
+        let mut exts = vec![(18, list)];
+        assert_eq!(take_scts(&mut exts, false).unwrap(), None);
+        assert!(staple_of(&exts, true).is_err());
+        assert!(take_scts(&mut vec![(18, list), (18, list)], true).is_err());
+    }
 
     /// RFC 8446, 4.4.2.1 y RFC 6066, 8: la respuesta grapada, y lo que no se admite en una entrada.
     #[test]

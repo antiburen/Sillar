@@ -282,6 +282,21 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
               Independent JPEG Group popularised (no code of theirs is used)
     License:  no license text accompanies these tables in the source file.
 
+1.13 Mozilla certificate authority list (NSS)
+    Files:    crates/crypto/data/autoridades.bin
+    Origin:   certdata.txt of NSS (security/nss/lib/ckfw/builtins/certdata.txt), Mozilla; date and
+              SHA-256 of the file used in crates/crypto/data/AVISO.txt
+    License:  Mozilla Public License, version 2.0, https://mozilla.org/MPL/2.0/
+    Changes:  converted by `cargo x autoridades` (only the authorities trusted for servers, their
+              server distrust dates and what is marked as not trusted; certificates unchanged).
+
+    This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
+    the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+    The list is used where the operating system has no certificate validator of its own (Linux). Its
+    Source Code Form, as used, is the file named above in the Sillar repository at the tag of the
+    release, available at no charge.
+
 ====================================================================================================
 Part 2. Runtime libraries in sillar.exe
 ====================================================================================================

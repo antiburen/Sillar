@@ -27,6 +27,17 @@ pub trait CertVerifier: Send + Sync {
     fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, _ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
         self.verify(server_name, chain, now)
     }
+
+    /// Si quiere los SCT de Certificate Transparency: solo entonces se piden al servidor.
+    fn wants_scts(&self) -> bool {
+        false
+    }
+
+    /// Como [`CertVerifier::verify_stapled`], con la lista de SCT que acompana a la hoja (si se pidio
+    /// y vino). Quien no la mira se queda con aquella.
+    fn verify_with_scts(&self, server_name: &str, chain: &[Vec<u8>], now: i64, ocsp: Option<&[u8]>, _scts: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
+        self.verify_stapled(server_name, chain, now, ocsp)
+    }
 }
 
 /// Comprobaciones de Chrome sobre la hoja (`sillar_crypto::x509::policy::check_leaf`): nombre, fechas,

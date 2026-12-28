@@ -11,6 +11,8 @@ use crate::der::{self, tlv, wrap};
 use crate::prim::sha2::HashKind;
 use crate::{Hash, ed25519, fachada, pkix};
 
+mod publicas;
+
 /// 2026-06-01 00:00 UTC.
 const NOW: i64 = 1_780_272_000;
 const HOST: &str = "www.example.com";
@@ -334,7 +336,7 @@ fn anchors(list: &[Vec<u8>]) -> TrustAnchors {
 }
 
 fn verify(anchor: &[Vec<u8>], sent: &[Vec<u8>], host: &str) -> Result<Verified, ChainError> {
-    verify_server(&anchors(anchor), sent, Request { server_name: host, now: NOW, ocsp: None })
+    verify_server(&anchors(anchor), sent, Request { server_name: host, now: NOW, ocsp: None, scts: None })
 }
 
 impl World {
@@ -911,7 +913,7 @@ fn anclas_de_un_fichero_pem() {
     let file = format!("# comentario\n{}basura\n{}{}-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n", pem(&root), pem(&other), pem(&root));
     let a = TrustAnchors::from_pem(file.as_bytes());
     assert_eq!(a.len(), 2);
-    assert!(verify_server(&a, &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: None }).is_ok());
+    assert!(verify_server(&a, &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: None, scts: None }).is_ok());
     for empty in [&b""[..], b"hola", b"-----BEGIN CERTIFICATE-----\nAAAA\n", b"-----END CERTIFICATE-----\n"] {
         assert!(TrustAnchors::from_pem(empty).is_empty());
     }
@@ -955,6 +957,8 @@ struct Answer {
     kind: u8,
     /// Entradas detras de la primera: (numero de serie, estado).
     more: Vec<(u8, u8)>,
+    /// `singleExtensions` de la primera entrada, sin su `[1]` (vacio: sin ellas).
+    extensions: Vec<u8>,
 }
 
 const GOOD: u8 = 0x80;
@@ -974,6 +978,7 @@ fn answer(status: u8) -> Answer {
         issuer_key: 1,
         kind: 1,
         more: Vec::new(),
+        extensions: Vec::new(),
     }
 }
 
@@ -988,18 +993,21 @@ impl Answer {
             Hash::Sha512 => &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03],
         };
         let (names, keys) = (fachada::hash(self.hash, &[&issuer]).unwrap(), fachada::hash(self.hash, &[&bytes]).unwrap());
-        let entry = |serial: &[u8], status: &(u8, Vec<u8>)| {
+        let entry = |serial: &[u8], status: &(u8, Vec<u8>), extensions: &[u8]| {
             let id = [wrap(der::SEQUENCE, &wrap(der::OID, oid)), wrap(der::OCTET_STRING, &names), wrap(der::OCTET_STRING, &keys), wrap(der::INTEGER, serial)]
                 .concat();
             let mut single = [wrap(der::SEQUENCE, &id), wrap(status.0, &status.1), wrap(0x18, self.this_update.as_bytes())].concat();
             if let Some(n) = self.next_update {
                 tlv(der::CTX0, &wrap(0x18, n.as_bytes()), &mut single);
             }
+            if !extensions.is_empty() {
+                tlv(der::CTX1, extensions, &mut single);
+            }
             wrap(der::SEQUENCE, &single)
         };
-        let mut responses = entry(&self.serial, &self.status);
+        let mut responses = entry(&self.serial, &self.status, &self.extensions);
         for &(serial, status) in &self.more {
-            responses.extend(entry(&[serial], &answer(status).status));
+            responses.extend(entry(&[serial], &answer(status).status, &[]));
         }
         let data = [wrap(der::CTX1, &issuer), wrap(0x18, b"20260531000000Z"), wrap(der::SEQUENCE, &responses)].concat();
         let data = wrap(der::SEQUENCE, &data);
@@ -1020,7 +1028,7 @@ impl Answer {
 /// La cadena de siempre con esa respuesta grapada: `Ok(true)` si confirma la vigencia.
 fn stapled(response: &[u8]) -> Result<bool, ChainError> {
     let [root, inter, leaf] = world().certs();
-    verify_server(&anchors(&[root]), &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: Some(response) }).map(|v| v.revocation_checked)
+    verify_server(&anchors(&[root]), &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: Some(response), scts: None }).map(|v| v.revocation_checked)
 }
 
 #[test]
@@ -1145,7 +1153,7 @@ fn entrada_hostil_sin_panico() {
             all[which][next() % len] ^= (next() % 255 + 1) as u8;
         }
         let [l, i, r] = all;
-        let result = verify_server(&trusted, &[l.clone(), i.clone()], Request { server_name: HOST, now: NOW, ocsp: Some(&r) });
+        let result = verify_server(&trusted, &[l.clone(), i.clone()], Request { server_name: HOST, now: NOW, ocsp: Some(&r), scts: None });
         // Un certificado cambiado nunca se acepta como el original.
         if l != leaf {
             assert!(result.is_err());
@@ -1333,7 +1341,7 @@ fn must_staple() {
         let mut w = world();
         w.leaf.set(FEATURE, critical, value);
         let [root, inter, leaf] = w.certs();
-        verify_server(&anchors(&[root]), &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: response }).map(|v| v.revocation_checked)
+        verify_server(&anchors(&[root]), &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: response, scts: None }).map(|v| v.revocation_checked)
     };
     let good = answer(GOOD).der(key(1));
     let stale = Answer { next_update: Some("20260531235959Z"), ..answer(GOOD) }.der(key(1));
@@ -1350,35 +1358,33 @@ fn must_staple() {
     assert_eq!(run(features(&[17]), false, None), Ok(false));
 }
 
-/// CA/B Forum, 6.3.2: una hoja de CA publica (lo dice su politica o sus SCT) no vale mas de lo permitido; una
-/// de una autoridad instalada por el usuario, que no lo dice, si.
+/// CA/B Forum, 6.3.2: una hoja bajo un ancla publica no vale mas de lo permitido, diga ella lo que
+/// diga; bajo una del administrador, aunque diga ser publica, si.
 #[test]
 fn validez_maxima_solo_a_las_publicas() {
     const POLICIES: &[u8] = &[0x55, 0x1d, 0x20];
     const SCT: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02];
     let policies = |oid: &[u8]| wrap(der::SEQUENCE, &wrap(der::SEQUENCE, &wrap(der::OID, oid)));
     // 201 dias desde el 2026-04-01: pasa del tope de 200.
-    let run = |not_after: &'static str, mark: Option<(&'static [u8], Vec<u8>)>| {
-        with(|w| {
-            w.leaf.not_before = "260401000000Z";
-            w.leaf.not_after = not_after;
-            if let Some((oid, value)) = mark {
-                done(w.leaf.set(oid, false, value));
-            }
-        })
+    let run = |public: bool, not_after: &'static str, mark: Option<(&'static [u8], Vec<u8>)>| {
+        let mut w = world();
+        w.leaf.not_before = "260401000000Z";
+        w.leaf.not_after = not_after;
+        if let Some((oid, value)) = mark {
+            done(w.leaf.set(oid, false, value));
+        }
+        let [root, inter, leaf] = w.certs();
+        let mut a = TrustAnchors::new();
+        assert!(if public { a.add_public(root.into(), None) } else { a.add(root) });
+        verify_server(&a, &[leaf, inter], Request { server_name: HOST, now: NOW, ocsp: None, scts: None }).map(|_| ())
     };
     let long = "261019000000Z";
     let dv: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02, 0x01];
-    let ov: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02, 0x02];
-    let ev: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x01];
-    for mark in [(POLICIES, policies(dv)), (POLICIES, policies(ov)), (POLICIES, policies(ev)), (SCT, wrap(der::OCTET_STRING, &[0, 0]))] {
-        assert_eq!(run(long, Some(mark.clone())), Err(ChainError::ValidityTooLong), "{mark:?}");
-        assert_eq!(run("261018000000Z", Some(mark)), Ok(()));
-    }
-    // Sin decirlo (una CA propia), o con una politica que no es de certificados de servidor.
-    assert_eq!(run(long, None), Ok(()));
     let own: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x15];
-    for other in [own, &[0x67, 0x81, 0x0c, 0x01, 0x04, 0x01], &[0x67, 0x81, 0x0c, 0x01, 0x02]] {
-        assert_eq!(run(long, Some((POLICIES, policies(other)))), Ok(()), "{other:x?}");
+    let marks = [None, Some((POLICIES, policies(dv))), Some((POLICIES, policies(own))), Some((SCT, wrap(der::OCTET_STRING, &[0, 0])))];
+    for mark in marks {
+        assert_eq!(run(true, long, mark.clone()), Err(ChainError::ValidityTooLong), "{mark:?}");
+        assert_eq!(run(true, "261018000000Z", mark.clone()), Ok(()), "{mark:?}");
+        assert_eq!(run(false, long, mark.clone()), Ok(()), "{mark:?}");
     }
 }

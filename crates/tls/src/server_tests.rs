@@ -502,6 +502,7 @@ fn local_el_servidor_rechaza_un_key_share_hibrido_malo() {
             shares: &[(0x11ec, key)],
             cookie: None,
             status_request: false,
+            scts: false,
         }));
     }
     for bad in bads {

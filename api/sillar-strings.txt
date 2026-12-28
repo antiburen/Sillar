@@ -406,6 +406,7 @@ fn bytes(n: u64) -> String
 fn cert_hsts(host: &str) -> String
 fn cert_no_bypass(host: &str) -> String
 fn cert_text(host: &str) -> String
+fn cert_warning(host: &str, distrusted: bool, not_logged: bool) -> String
 fn chooser_title(origin: &str, embedded: bool, multiple: bool, folder: bool) -> String
 fn cookies_in_use(n: usize) -> String
 fn dl_progress(received: u64, total: u64) -> String

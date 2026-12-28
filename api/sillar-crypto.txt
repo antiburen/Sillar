@@ -25,6 +25,7 @@ Certificate:: fn signed_by(&self, issuer: &PublicKey) -> bool
 ChaCha20Poly1305:: fn new(key: &[u8; 32]) -> ChaCha20Poly1305
 ChaCha20Poly1305:: fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8], tag: &[u8; 16]) -> bool
 ChaCha20Poly1305:: fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Option<[u8; 16]>
+CtLogs:: fn new(logs: Vec<CtLog>) -> Option<CtLogs>
 DecapsKey:: fn as_bytes(&self) -> &[u8; DK_LEN]
 DecapsKey:: fn decapsulate(&self, ct: &[u8]) -> Result<SharedSecret, Error>
 DecapsKey:: fn from_bytes(data: &[u8]) -> Result<DecapsKey, Error>
@@ -84,6 +85,8 @@ Key:: fn usages(&self) -> Usages
 KeyAlgorithm:: fn alg(&self) -> Alg
 KeyAlgorithm:: fn describe(&self) -> Vec<(&'static str, AlgValue)>
 KeyType:: fn name(self) -> &'static str
+List:: fn decode(mut data: &'a [u8]) -> Option<List<'a>>
+List:: fn encode(&self) -> Option<Vec<u8>>
 Md5:: fn digest(data: &[u8]) -> [u8; 16]
 Md5:: fn finish(mut self) -> [u8; 16]
 Md5:: fn new() -> Md5
@@ -120,10 +123,17 @@ Sha512:: fn new_384() -> Sha512
 Sha512:: fn update(&mut self, mut data: &[u8])
 SharedSecret:: fn as_bytes(&self) -> &[u8; SS_LEN]
 TrustAnchors:: fn add(&mut self, der: Vec<u8>) -> bool
+TrustAnchors:: fn add_public(&mut self, der: Cow<'static, [u8]>, distrust_after: Option<i64>) -> bool
+TrustAnchors:: fn distrust_key(&mut self, spki: &[u8])
+TrustAnchors:: fn distrust_serial(&mut self, issuer: &[u8], serial: &[u8])
 TrustAnchors:: fn from_pem(pem: &[u8]) -> TrustAnchors
+TrustAnchors:: fn has_ct_logs(&self) -> bool
+TrustAnchors:: fn impose_names(&mut self, spki: &[u8], constraints: &'static [u8])
 TrustAnchors:: fn is_empty(&self) -> bool
 TrustAnchors:: fn len(&self) -> usize
 TrustAnchors:: fn new() -> TrustAnchors
+TrustAnchors:: fn public_len(&self) -> usize
+TrustAnchors:: fn set_ct_logs(&mut self, logs: CtLogs)
 Usage:: fn from_name(s: &str) -> Option<Usage>
 Usage:: fn name(self) -> &'static str
 Usages:: const fn empty() -> Usages
@@ -245,6 +255,7 @@ impl Aes
 impl AesGcm
 impl Alg
 impl ChaCha20Poly1305
+impl CtLogs
 impl DecapsKey
 impl Default for Md5
 impl Default for Sha1
@@ -294,6 +305,7 @@ impl X25519Key
 impl Xof
 impl std::fmt::Debug for Key
 impl<'a> Certificate<'a>
+impl<'a> List<'a>
 impl<'a> Reader<'a>
 jwk: Jwk.alg: Option<String>
 jwk: Jwk.crv: Option<String>
@@ -386,7 +398,9 @@ mod prim::sig
 mod seal
 mod x509
 mod x509::chain
+mod x509::ct
 mod x509::policy
+mod x509::roots
 ops: Format::Jwk
 ops: Format::Pkcs8
 ops: Format::Raw
@@ -516,8 +530,8 @@ x509: Extensions.key_usage: Option<u16>
 x509: Extensions.must_staple: bool
 x509: Extensions.name_constraints: Option<&'a [u8]>
 x509: Extensions.policy_constraints: bool
-x509: Extensions.publicly_issued: bool
 x509: Extensions.san: Option<(bool, &'a [u8])>
+x509: Extensions.sct_list: Option<&'a [u8]>
 x509: Extensions.unknown_critical: bool
 x509: const KU_DIGITAL_SIGNATURE: u16
 x509: const KU_KEY_CERT_SIGN: u16
@@ -530,6 +544,9 @@ x509: struct Malformed(pub &'static str)
 x509: use constraints::display_name
 x509::chain: ChainError::BasicConstraints
 x509::chain: ChainError::CriticalExtension
+x509::chain: ChainError::CtRequired
+x509::chain: ChainError::Distrusted
+x509::chain: ChainError::DistrustedAfter
 x509::chain: ChainError::Expired
 x509::chain: ChainError::ExtendedKeyUsage
 x509::chain: ChainError::Invalid
@@ -547,6 +564,7 @@ x509::chain: ChainError::WeakKey
 x509::chain: ChainError::WeakSignature
 x509::chain: Request.now: i64
 x509::chain: Request.ocsp: Option<&'a [u8]>
+x509::chain: Request.scts: Option<&'a [u8]>
 x509::chain: Request.server_name: &'a str
 x509::chain: Verified.chain: Vec<Vec<u8>>
 x509::chain: Verified.revocation_checked: bool
@@ -560,6 +578,16 @@ x509::chain: struct Request<'a>
 x509::chain: struct TrustAnchors
 x509::chain: struct Verified
 x509::constraints: fn display_name(name: &[u8]) -> String
+x509::ct: CtLog.operator: String
+x509::ct: CtLog.spki: Vec<u8>
+x509::ct: CtLog.state: LogState
+x509::ct: LogState::Current
+x509::ct: LogState::Retired(i64)
+x509::ct: const MAX_LOGS: usize
+x509::ct: const MAX_SCTS: usize
+x509::ct: enum LogState
+x509::ct: struct CtLog
+x509::ct: struct CtLogs
 x509::policy: LeafError::Expired
 x509::policy: LeafError::KeyUsage
 x509::policy: LeafError::NameMismatch
@@ -574,3 +602,15 @@ x509::policy: fn check_dates(cert: &Certificate<'_>, now: i64) -> Result<(), Lea
 x509::policy: fn check_leaf(cert: &Certificate<'_>, host: &str, now: i64) -> Result<(), LeafError>
 x509::policy: fn matches_host(cert: &Certificate<'_>, host: &str) -> bool
 x509::policy: fn validity_too_long(cert: &Certificate<'_>) -> bool
+x509::roots: Authority.der: &'a [u8]
+x509::roots: Authority.distrust_after: Option<i64>
+x509::roots: Distrusted::Key(&'a [u8])
+x509::roots: Distrusted::Serial(&'a [u8], &'a [u8])
+x509::roots: List.distrusted: Vec<Distrusted<'a>>
+x509::roots: List.trusted: Vec<Authority<'a>>
+x509::roots: const BUILTIN: &[u8]
+x509::roots: const MAGIC: &[u8]
+x509::roots: enum Distrusted<'a>
+x509::roots: fn trust_anchors(list: &List<'static>, files: &TrustFiles) -> TrustAnchors
+x509::roots: struct Authority<'a>
+x509::roots: struct List<'a>

@@ -159,6 +159,7 @@ server: Faults.repeated_request_extension: bool
 server: Faults.report_key_updates: bool
 server: Faults.request_cert: bool
 server: Faults.retry_group: Option<u16>
+server: Faults.scts: Option<Vec<u8>>
 server: Faults.second_retry: bool
 server: Faults.share_group: Option<u16>
 server: Faults.split_ticket_then_close: bool
@@ -207,6 +208,8 @@ use stream::TlsStream
 use verify::{CertVerifier, VerifiedChain, check_leaf}
 verify: CertVerifier: fn verify(&self, server_name: &str, chain: &[Vec<u8>], now: i64) -> Result<VerifiedChain, CertError>
 verify: CertVerifier: fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, _ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError>
+verify: CertVerifier: fn verify_with_scts(&self, server_name: &str, chain: &[Vec<u8>], now: i64, ocsp: Option<&[u8]>, _scts: Option<&[u8]>) -> Result<VerifiedChain, CertError>
+verify: CertVerifier: fn wants_scts(&self) -> bool
 verify: VerifiedChain.chain: Vec<Vec<u8>>
 verify: VerifiedChain.revocation_checked: bool
 verify: fn check_leaf(server_name: &str, leaf: &[u8], now: i64) -> Result<(), CertError>

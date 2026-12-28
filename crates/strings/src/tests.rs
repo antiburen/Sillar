@@ -125,6 +125,8 @@ fn composed() -> Vec<String> {
         cert_text("a.example"),
         cert_hsts("a.example"),
         cert_no_bypass("a.example"),
+        cert_warning("a.example", true, false),
+        cert_warning("a.example", false, true),
         http_text("a.example"),
         unsupported_text("mailto"),
         pw_imported(3, 1),

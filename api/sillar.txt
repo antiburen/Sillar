@@ -875,6 +875,7 @@ page_pointer: struct LockMemory
 page_pointer: struct PageLock
 strings: fn cert_code(k: CertErrorKind) -> &'static str
 strings: fn cert_lines(c: &CertificateInfo) -> Vec<String>
+strings: fn cert_page_text(k: CertErrorKind, host: &str) -> String
 strings: fn crash_text(r: &GoneReason) -> String
 strings: fn gpu_status(status: &crate::host::gpu::GpuStatus, enabled: bool) -> String
 strings: fn internal_title(i: Internal) -> &'static str

@@ -362,7 +362,7 @@ fn configuracion_de_cargo_y_ci() {
         assert!(!comprobar_ci(".github/workflows/x.yml", l).is_empty(), "{l}");
     }
     assert!(comprobar_ci(".github/workflows/x.yml", "  RUSTFLAGS: --remap-path-prefix=a=b\n  - run: cargo x comprobar\n").is_empty());
-    for f in ["ci.yml", "nocturno.yml", "release.yml"] {
+    for f in ["autoridades.yml", "ci.yml", "nocturno.yml", "release.yml"] {
         let t = std::fs::read_to_string(crate::proceso::raiz().join(".github/workflows").join(f)).unwrap();
         assert!(comprobar_ci(f, &t).is_empty(), "{f}");
     }

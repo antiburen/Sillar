@@ -1,0 +1,44 @@
+name: Autoridades
+
+# Avisa si Mozilla ha cambiado su lista de autoridades de certificados desde la que lleva el navegador
+# (crates/crypto/data/autoridades.bin). No cambia nada: falla, y alguien la regenera y la revisa.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+# Sin acciones de terceros: solo las herramientas que ya trae el runner.
+permissions:
+  contents: read
+
+jobs:
+  autoridades:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Obtener el código
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - name: Rust estable
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc -vV
+      - name: Comparar con la lista de Mozilla
+        run: |
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/certdata.txt" \
+            https://raw.githubusercontent.com/mozilla-firefox/firefox/main/security/nss/lib/ckfw/builtins/certdata.txt
+          fecha=$(sed -n 's/^  Fecha del archivo: *//p' crates/crypto/data/AVISO.txt | tr -d '\r')
+          usada=$(sed -n 's/^  SHA-256 del archivo: *//p' crates/crypto/data/AVISO.txt | tr -d '\r')
+          ahora=$(sha256sum < "$RUNNER_TEMP/certdata.txt" | cut -d' ' -f1)
+          if [ "$usada" != "$ahora" ]; then
+            echo "::error::La lista de autoridades de Mozilla ha cambiado desde el $fecha: hay que revisarla y regenerarla."
+            exit 1
+          fi
+          cargo x autoridades "$RUNNER_TEMP/certdata.txt" --fecha "$fecha" --comprobar

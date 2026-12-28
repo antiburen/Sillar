@@ -260,6 +260,8 @@ pub struct Faults {
     pub unoffered_extension: bool,
     /// No es un fallo: respuesta OCSP que acompana grapada al certificado de la hoja.
     pub staple: Option<Vec<u8>>,
+    /// No es un fallo: lista de SCT que acompana al certificado de la hoja, si se pide.
+    pub scts: Option<Vec<u8>>,
     /// ALPN distinto de lo ofrecido.
     pub alpn_override: Option<Vec<u8>>,
     /// ServerHello sin `supported_versions` (TLS 1.2), con o sin marca de rebaja.
@@ -761,6 +763,13 @@ impl Conn {
                                 v.push(1);
                                 put_vec(v, 3, |r| r.extend_from_slice(response));
                             });
+                        }
+                        if i == 0
+                            && offer.ext_types.contains(&18)
+                            && let Some(list) = &f.scts
+                        {
+                            put_u16(x, 18);
+                            put_vec(x, 2, |v| v.extend_from_slice(list));
                         }
                     });
                 }

@@ -589,7 +589,7 @@ fn error(g: &mut Pg, w: &BrowserWindow, e: &ErrorKind) {
     let host = origin::elide(&host, |h| fonts.measure(h, 14.0, false) <= cw);
     let (icon, col, title, text, code): (Icon, Color, String, String, String) = match e {
         ErrorKind::Net { code, message } => (Icon::SadPage, t.text_dim, s::ERR_TITLE.into(), message.clone(), (*code).into()),
-        ErrorKind::Cert { kind, .. } => (Icon::Warning, t.danger, s::CERT_TITLE.into(), s::cert_text(&host), s::cert_code(*kind).into()),
+        ErrorKind::Cert { kind, .. } => (Icon::Warning, t.danger, s::CERT_TITLE.into(), s::cert_page_text(*kind, &host), s::cert_code(*kind).into()),
         ErrorKind::HttpWarning => (Icon::Warning, t.warning, s::HTTP_TITLE.into(), s::http_text(&host), "HTTPS_UPGRADE_FAILED".into()),
         ErrorKind::Crashed(r) => (Icon::SadPage, t.text_dim, s::CRASH_TITLE.into(), s::crash_text(r), String::new()),
         ErrorKind::Unsupported(sch) => (Icon::Info, t.text_dim, s::UNSUPPORTED_TITLE.into(), s::unsupported_text(sch), "ERR_UNKNOWN_URL_SCHEME".into()),

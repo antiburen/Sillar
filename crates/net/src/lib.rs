@@ -81,7 +81,7 @@ pub use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 pub use sillar_tls::server as test_tls_server;
 pub use timing::{BodyTiming, Timing};
 #[cfg(feature = "pruebas")]
-pub use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_verifier};
+pub use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_trust, test_tls_verifier};
 #[cfg(unix)]
 pub use typed_paths::existing_file_url;
 pub use typed_paths::path_url;

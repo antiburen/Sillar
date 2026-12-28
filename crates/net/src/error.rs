@@ -10,6 +10,11 @@ pub enum CertErrorKind {
     NameMismatch,
     UntrustedRoot,
     Revoked,
+    /// La autoridad ya no es de confianza para este certificado (la lista propia, donde no hay
+    /// validador del sistema).
+    Distrusted,
+    /// Certificado publico sin los SCT de Certificate Transparency (con lista de registros).
+    CtRequired,
     /// Otro fallo de validacion; el codigo es el de Windows (CERT_E_*, TRUST_E_*...).
     Invalid(u32),
 }
@@ -107,6 +112,8 @@ impl NetError {
             TlsError::NameMismatch(c) => NetError::Certificate { kind: CertErrorKind::NameMismatch, cert: c },
             TlsError::UntrustedRoot(c) => NetError::Certificate { kind: CertErrorKind::UntrustedRoot, cert: c },
             TlsError::Revoked(c) => NetError::Certificate { kind: CertErrorKind::Revoked, cert: c },
+            TlsError::Distrusted(c) => NetError::Certificate { kind: CertErrorKind::Distrusted, cert: c },
+            TlsError::CtRequired(c) => NetError::Certificate { kind: CertErrorKind::CtRequired, cert: c },
             TlsError::InvalidCertificate { code, cert } => NetError::Certificate { kind: CertErrorKind::Invalid(code), cert },
             TlsError::Handshake(code) => NetError::Tls(code),
             TlsError::Io(e) => NetError::from_io(&e, TimeoutPhase::Tls),

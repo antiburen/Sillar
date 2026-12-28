@@ -1405,6 +1405,30 @@ pub fn cert_text(host: &str) -> String {
     )
 }
 
+/// El texto de la pagina de aviso de un certificado: el de siempre y, donde hace falta, el motivo.
+pub fn cert_warning(host: &str, distrusted: bool, not_logged: bool) -> String {
+    let why = match (distrusted, not_logged) {
+        (true, _) => cert_distrusted(host),
+        (_, true) => cert_not_logged(host),
+        _ => return cert_text(host),
+    };
+    format!("{} {why}", cert_text(host))
+}
+
+fn cert_distrusted(host: &str) -> String {
+    tr(
+        format!("El certificado de {host} lo ha emitido una autoridad en la que ya no se confía para él."),
+        format!("The certificate for {host} was issued by an authority that's no longer trusted for it."),
+    )
+}
+
+fn cert_not_logged(host: &str) -> String {
+    tr(
+        format!("El certificado de {host} no demuestra estar en los registros públicos de certificados (Certificate Transparency)."),
+        format!("The certificate for {host} doesn't show that it's in the public certificate logs (Certificate Transparency)."),
+    )
+}
+
 pub fn cert_hsts(host: &str) -> String {
     tr(
         format!(

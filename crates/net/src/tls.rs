@@ -126,15 +126,21 @@ static TEST_ANCHORS: Mutex<Option<Arc<sillar_crypto::x509::chain::TrustAnchors>>
 /// (DER), tambien donde hay validador del sistema. `None` lo deshace.
 #[cfg(any(test, feature = "pruebas"))]
 pub fn test_tls_anchors(roots: Option<Vec<Vec<u8>>>) {
-    let anchors = roots.map(|list| {
+    test_tls_trust(roots.map(|list| {
         let mut a = sillar_crypto::x509::chain::TrustAnchors::new();
         for der in list {
             a.add(der);
         }
-        Arc::new(a)
-    });
+        a
+    }));
+}
+
+/// Como [`test_tls_anchors`], con las anclas ya montadas (publicas, fechas de desconfianza, lista de
+/// registros).
+#[cfg(any(test, feature = "pruebas"))]
+pub fn test_tls_trust(anchors: Option<sillar_crypto::x509::chain::TrustAnchors>) {
     if let Ok(mut g) = TEST_ANCHORS.lock() {
-        *g = anchors;
+        *g = anchors.map(Arc::new);
     }
 }
 

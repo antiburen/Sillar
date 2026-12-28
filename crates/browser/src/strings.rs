@@ -75,10 +75,15 @@ pub fn cert_code(k: CertErrorKind) -> &'static str {
     match k {
         CertErrorKind::Expired => "NET::ERR_CERT_DATE_INVALID",
         CertErrorKind::NameMismatch => "NET::ERR_CERT_COMMON_NAME_INVALID",
-        CertErrorKind::UntrustedRoot => "NET::ERR_CERT_AUTHORITY_INVALID",
+        CertErrorKind::UntrustedRoot | CertErrorKind::Distrusted => "NET::ERR_CERT_AUTHORITY_INVALID",
         CertErrorKind::Revoked => "NET::ERR_CERT_REVOKED",
+        CertErrorKind::CtRequired => "NET::ERR_CERTIFICATE_TRANSPARENCY_REQUIRED",
         CertErrorKind::Invalid(_) => "NET::ERR_CERT_INVALID",
     }
+}
+
+pub fn cert_page_text(k: CertErrorKind, host: &str) -> String {
+    cert_warning(host, k == CertErrorKind::Distrusted, k == CertErrorKind::CtRequired)
 }
 
 pub fn cert_lines(c: &CertificateInfo) -> Vec<String> {

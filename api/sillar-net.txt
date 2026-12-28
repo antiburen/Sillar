@@ -340,6 +340,8 @@ error: BlockReason::MixedContent
 error: BlockReason::Nosniff
 error: BlockReason::Scheme
 error: BlockReason::UrlCredentials
+error: CertErrorKind::CtRequired
+error: CertErrorKind::Distrusted
 error: CertErrorKind::Expired
 error: CertErrorKind::Invalid(u32)
 error: CertErrorKind::NameMismatch
@@ -730,6 +732,7 @@ tls: TlsProbe.revocation_checked: bool
 tls: TlsProbe.version: TlsVersion
 tls: fn test_tls_anchors(roots: Option<Vec<Vec<u8>>>)
 tls: fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Duration) -> Result<TlsProbe, NetError>
+tls: fn test_tls_trust(anchors: Option<sillar_crypto::x509::chain::TrustAnchors>)
 tls: fn test_tls_verifier(v: Option<Arc<dyn CertVerifier>>)
 tls: struct TlsProbe
 typed_paths: fn path_url(text: &str) -> Option<String>
@@ -769,7 +772,7 @@ use schemes::{DataUrl, file_path, parse_data_url}
 use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
 use sillar_tls::server as test_tls_server
 use timing::{BodyTiming, Timing}
-use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_verifier}
+use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_trust, test_tls_verifier}
 use typed_paths::path_url
 use ws::{ MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest, valid_close_code as ws_valid_close_code }
 ws: SendError::Closed

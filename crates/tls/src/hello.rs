@@ -8,6 +8,8 @@ use crate::codec::{Reader, extensions, put_u16, put_vec};
 
 pub const EXT_SERVER_NAME: u16 = 0;
 pub const EXT_STATUS_REQUEST: u16 = 5;
+/// `signed_certificate_timestamp`.
+pub const EXT_SCT: u16 = 18;
 pub const EXT_SUPPORTED_GROUPS: u16 = 10;
 pub const EXT_EC_POINT_FORMATS: u16 = 11;
 pub const EXT_SIGNATURE_ALGORITHMS: u16 = 13;
@@ -78,6 +80,8 @@ pub(crate) struct HelloParams<'a> {
     pub cookie: Option<&'a [u8]>,
     /// Pide la respuesta OCSP grapada (RFC 6066, 8).
     pub status_request: bool,
+    /// Pide los SCT de Certificate Transparency (RFC 6962, 3.3.1).
+    pub scts: bool,
 }
 
 fn ext(out: &mut Vec<u8>, ty: u16, f: impl FnOnce(&mut Vec<u8>)) {
@@ -111,6 +115,9 @@ pub(crate) fn client_hello(p: &HelloParams<'_>) -> Vec<u8> {
             if p.status_request {
                 // `CertificateStatusRequest` de tipo OCSP, sin respondedores ni extensiones.
                 ext(e, EXT_STATUS_REQUEST, |d| d.extend_from_slice(&[1, 0, 0, 0, 0]));
+            }
+            if p.scts {
+                ext(e, EXT_SCT, |_| {});
             }
             ext(e, EXT_SUPPORTED_GROUPS, |d| {
                 put_vec(d, 2, |l| {
@@ -326,6 +333,7 @@ mod tests {
             shares: &shares,
             cookie: Some(b"galleta"),
             status_request: false,
+            scts: false,
         });
         let o = Offer::parse(&m).unwrap();
         assert_eq!(o.random, [7; 32]);

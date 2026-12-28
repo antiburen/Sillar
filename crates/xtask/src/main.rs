@@ -10,6 +10,7 @@ mod alcance;
 mod api;
 mod archivos;
 mod asignaciones;
+mod autoridades;
 mod capas;
 mod claves;
 mod codificaciones;
@@ -112,6 +113,10 @@ cargo x <orden>
       encodings.json e index-*.txt del Encoding Standard descargados en <carpeta>. Con --comprobar
       no escribe: falla si los del repositorio no coinciden.
 
+  autoridades <certdata.txt> --fecha AAAA-MM-DD [--comprobar]
+      Genera la lista de autoridades de sillar-crypto (crates/crypto/data/autoridades.bin y su AVISO.txt)
+      a partir del certdata.txt de NSS. Con --comprobar no escribe: falla si no coinciden.
+
   deb [--exe <ejecutable>] [--salida <carpeta>] [--exigir]
       El paquete de Debian y Ubuntu (sillar_<version>_amd64.deb y su .sha256) a partir del ejecutable de
       release ya compilado (por omision, el de la carpeta de compilacion), en `<compilacion>/deb`. Las
@@ -185,6 +190,7 @@ fn main() -> ExitCode {
             print!("{}", historial::informe(&historial::leer(&raiz)));
             true
         }
+        Some("autoridades") => decir(autoridades::ejecutar(&raiz, &args[1..])),
         Some("deb") => decir(deb::ejecutar(&raiz, &args[1..])),
         Some("codificaciones") => codificaciones::ejecutar(&raiz, args.get(1), tiene("--comprobar")),
         Some("formato-pendiente") => comprobar::formato_pendiente(&raiz, tiene("--crear")),

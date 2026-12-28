@@ -6,8 +6,11 @@ Donde no hay TLS del sistema (Linux) es el unico: ver «Sin TLS del sistema».
 
 ## Sin TLS del sistema (Linux)
 - `sillar-net` conecta siempre con `sillar-tls` y valida con `net::roots::RootsVerifier`: cadena propia
-  (`sillar_crypto::x509::chain`, ver [crypto](crypto.md)) contra las raices de la distribucion. Sin raices: error de
-  configuracion y no se conecta. Solo TLS 1.3: un servidor de TLS 1.2 no se abre.
+  (`sillar_crypto::x509::chain`, ver [crypto](crypto.md)) contra la lista propia de autoridades, recortada y ampliada por
+  la distribucion y el administrador. Sin ninguna: error de configuracion y no se conecta. Solo TLS 1.3: un servidor de
+  TLS 1.2 no se abre.
+- Los SCT (`signed_certificate_timestamp`) se piden solo si el verificador tiene lista de registros
+  (`CertVerifier::wants_scts`); el navegador no lleva ninguna.
 - Se pide OCSP grapado (`status_request`, solo aqui: `ClientConfig::ocsp_stapling`). No hay revocacion en linea ni CRL.
   Una hoja con "must-staple" sin respuesta buena se rechaza, y las hojas de CA publicas tienen vida maxima (ver
   [crypto](crypto.md)).
@@ -52,7 +55,7 @@ Apartado de la norma, a proposito o sin efecto en la seguridad:
 
 ## No soportado
 - 0-RTT y reanudacion (los tickets se ignoran), certificado de cliente, TLS 1.2 (lo hace Schannel), firmas PKCS #1 v1.5 en
-  CertificateVerify (prohibidas en TLS 1.3), OCSP grapado en Windows (alli no se ofrece), SCT (no se ofrecen), CT y CRLSets.
+  CertificateVerify (prohibidas en TLS 1.3), OCSP grapado en Windows (alli no se ofrece), SCT en Windows y CRLSets.
 
 ## AES propio (fase 3, paso B1)
 - `sillar_crypto::prim::Aes`: AES-128/192/256 bitsliced (cuatro bloques en ocho palabras de 64 bits, S-box por el circuito de

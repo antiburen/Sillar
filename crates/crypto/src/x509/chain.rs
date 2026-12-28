@@ -7,11 +7,13 @@
 //! cumplen (fechas, `basicConstraints`, usos, restricciones, clave); su firma no se mira. No se pide
 //! ningun emisor por la red.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use sillar_sys::crypto::Curve;
 
 use super::constraints::{Constraints, Violation};
+use super::ct::{self, CtLogs};
 use super::policy::{self, LeafError, MIN_RSA_BITS};
 use super::{Certificate, KU_KEY_CERT_SIGN, MAX_CERT, OID_ANY_EKU, OID_KP_SERVER_AUTH, ocsp};
 use crate::der::{self, Reader};
@@ -50,6 +52,12 @@ pub enum ChainError {
     MissingStaple,
     /// Una hoja de CA publica valida durante mas de lo que permite el CA/B Forum.
     ValidityTooLong,
+    /// Algun certificado del camino esta marcado como no fiable.
+    Distrusted,
+    /// La hoja se emitio despues de la fecha desde la que ya no se confia en lo que emite su ancla.
+    DistrustedAfter,
+    /// Hoja de CA publica sin los SCT que exige Certificate Transparency (con lista de registros).
+    CtRequired,
     /// Firma con un algoritmo que no se admite (MD5, SHA-1, ...).
     WeakSignature,
     /// Clave corta o de un tipo que no se admite.
@@ -75,11 +83,28 @@ pub struct Verified {
     pub revocation_checked: bool,
 }
 
-/// Las raices de confianza.
+/// Las raices de confianza y lo que se sabe de ellas. Las publicas (las de la lista de Mozilla)
+/// obligan a las reglas de las CA publicas: vida maxima, fecha de desconfianza y, si hay lista de
+/// registros, Certificate Transparency. Las demas (las del administrador) quedan fuera de ellas.
 #[derive(Default)]
 pub struct TrustAnchors {
-    certs: Vec<Vec<u8>>,
+    certs: Vec<Anchor>,
     by_subject: HashMap<Vec<u8>, Vec<usize>>,
+    /// `SubjectPublicKeyInfo` que no valen en ningun sitio de un camino.
+    distrusted_keys: HashSet<Vec<u8>>,
+    /// Numeros de serie que no valen, por emisor.
+    distrusted_serials: HashMap<Vec<u8>, HashSet<Vec<u8>>>,
+    /// `nameConstraints` que se imponen a las autoridades con esa clave, ademas de las suyas.
+    pub(super) imposed_names: HashMap<Vec<u8>, &'static [u8]>,
+    ct_logs: Option<CtLogs>,
+}
+
+struct Anchor {
+    /// Las de la lista propia apuntan a los datos del ejecutable, sin copia.
+    der: Cow<'static, [u8]>,
+    public: bool,
+    /// Segundos Unix: las hojas con `notBefore` posterior no valen por esta ancla.
+    distrust_after: Option<i64>,
 }
 
 impl TrustAnchors {
@@ -87,7 +112,8 @@ impl TrustAnchors {
         TrustAnchors::default()
     }
 
-    /// Las de un fichero PEM con bloques `CERTIFICATE`. Lo que no sea uno legible se salta.
+    /// Las de un fichero PEM con bloques `CERTIFICATE`, como las de [`TrustAnchors::add`]. Lo que no
+    /// sea uno legible se salta.
     pub fn from_pem(pem: &[u8]) -> TrustAnchors {
         let mut anchors = TrustAnchors::new();
         let mut block: Option<Vec<u8>> = None;
@@ -109,19 +135,64 @@ impl TrustAnchors {
         anchors
     }
 
-    /// Anade un ancla. `false` si no se lee, ya estaba o no caben mas.
+    /// Anade un ancla que no es de una CA publica (instalada por el administrador, o de prueba).
+    /// `false` si no se lee, ya estaba o no caben mas.
     pub fn add(&mut self, der: Vec<u8>) -> bool {
-        let Ok(c) = Certificate::parse(&der) else { return false };
+        self.insert(Anchor { der: Cow::Owned(der), public: false, distrust_after: None })
+    }
+
+    /// Anade un ancla de CA publica, con su fecha de desconfianza si la tiene.
+    pub fn add_public(&mut self, der: Cow<'static, [u8]>, distrust_after: Option<i64>) -> bool {
+        self.insert(Anchor { der, public: true, distrust_after })
+    }
+
+    fn insert(&mut self, anchor: Anchor) -> bool {
+        let Ok(c) = Certificate::parse(&anchor.der) else { return false };
         if self.certs.len() >= MAX_ANCHORS {
             return false;
         }
         let list = self.by_subject.entry(c.subject.to_vec()).or_default();
-        if list.iter().any(|&i| self.certs[i] == der) {
+        if list.iter().any(|&i| self.certs[i].der == anchor.der) {
             return false;
         }
         list.push(self.certs.len());
-        self.certs.push(der);
+        self.certs.push(anchor);
         true
+    }
+
+    /// Ningun certificado con esa clave (`SubjectPublicKeyInfo` DER) vale, este donde este.
+    pub fn distrust_key(&mut self, spki: &[u8]) {
+        self.distrusted_keys.insert(spki.to_vec());
+    }
+
+    /// No vale el certificado de ese emisor (`Name` DER) con ese numero de serie.
+    pub fn distrust_serial(&mut self, issuer: &[u8], serial: &[u8]) {
+        self.distrusted_serials.entry(issuer.to_vec()).or_default().insert(serial.to_vec());
+    }
+
+    /// Lo que cuelgue de una autoridad con esa clave ha de cumplir ademas `constraints` (el valor DER de
+    /// una extension `nameConstraints`).
+    pub fn impose_names(&mut self, spki: &[u8], constraints: &'static [u8]) {
+        self.imposed_names.insert(spki.to_vec(), constraints);
+    }
+
+    fn is_distrusted(&self, c: &Certificate<'_>) -> bool {
+        self.distrusted_keys.contains(c.spki) || self.distrusted_serials.get(c.issuer).is_some_and(|s| s.contains(c.serial))
+    }
+
+    /// Registros de Certificate Transparency. Sin ellos no se exige ningun SCT.
+    pub fn set_ct_logs(&mut self, logs: CtLogs) {
+        self.ct_logs = Some(logs);
+    }
+
+    /// Hay registros: conviene pedir los SCT al servidor.
+    pub fn has_ct_logs(&self) -> bool {
+        self.ct_logs.is_some()
+    }
+
+    /// Cuantas son de CA publicas.
+    pub fn public_len(&self) -> usize {
+        self.certs.iter().filter(|a| a.public).count()
     }
 
     pub fn len(&self) -> usize {
@@ -132,8 +203,8 @@ impl TrustAnchors {
         self.certs.is_empty()
     }
 
-    fn named<'a>(&'a self, subject: &[u8]) -> impl Iterator<Item = &'a [u8]> {
-        self.by_subject.get(subject).into_iter().flatten().map(|&i| &self.certs[i][..])
+    fn named<'a>(&'a self, subject: &[u8]) -> impl Iterator<Item = &'a Anchor> {
+        self.by_subject.get(subject).into_iter().flatten().map(|&i| &self.certs[i])
     }
 }
 
@@ -201,6 +272,8 @@ pub struct Request<'a> {
     /// `OCSPResponse` grapado a la hoja, si vino. Quien valida pide siempre el grapado: una hoja que
     /// lo exige se rechaza sin el.
     pub ocsp: Option<&'a [u8]>,
+    /// `SignedCertificateTimestampList` de la extension de TLS (RFC 6962, 3.3), si vino.
+    pub scts: Option<&'a [u8]>,
 }
 
 /// Valida lo que envio el servidor (`sent`: la hoja primero; el resto, intermedios posibles en
@@ -228,6 +301,7 @@ pub fn verify_server(anchors: &TrustAnchors, sent: &[Vec<u8>], request: Request<
         signatures: MAX_SIGNATURES,
         name_checks: MAX_NAME_CHECKS,
         seen: HashMap::new(),
+        transparency: HashMap::new(),
         best: (0, ChainError::UnknownAuthority),
     };
     match search.extend(&mut vec![leaf]) {
@@ -246,6 +320,8 @@ struct Search<'s, 'c> {
     name_checks: u32,
     /// Firmas ya comprobadas: (certificado, clave del emisor).
     seen: HashMap<(&'c [u8], &'c [u8]), bool>,
+    /// Si los SCT bastan, por clave del emisor de la hoja (lo demas no cambia entre caminos).
+    transparency: HashMap<&'c [u8], bool>,
     /// El error que se daria: el del camino que mas cerca quedo.
     best: (u8, ChainError),
 }
@@ -261,18 +337,20 @@ impl<'c> Search<'_, 'c> {
     fn extend(&mut self, path: &mut Vec<Certificate<'c>>) -> Result<Option<Verified>, ChainError> {
         let Some(last) = path.last().cloned() else { return Ok(None) };
         let anchors = self.anchors;
-        for der in anchors.named(last.issuer) {
-            let Ok(anchor) = Certificate::parse(der) else { continue };
+        for trusted in anchors.named(last.issuer) {
+            let Ok(anchor) = Certificate::parse(&trusted.der) else { continue };
             if !self.signed(&last, &anchor)? {
                 continue;
             }
             path.push(anchor);
-            let result = self.validate(path);
+            let result = self.validate(path, trusted);
             let verified = match result {
                 Ok(()) => Some(self.revocation(path)?),
                 Err(e @ ChainError::TooComplex) => return Err(e),
                 Err(e) => {
                     let rank = match e {
+                        // Se miran al final: el camino cumple todo lo demas.
+                        ChainError::DistrustedAfter | ChainError::CtRequired => 5,
                         ChainError::Expired | ChainError::NotYetValid => 4,
                         ChainError::NameMismatch => 3,
                         _ => 2,
@@ -327,7 +405,10 @@ impl<'c> Search<'_, 'c> {
 
     /// Todas las reglas sobre un camino completo (la hoja primero, el ancla al final) cuyas firmas ya
     /// se comprobaron.
-    fn validate(&mut self, path: &[Certificate<'c>]) -> Result<(), ChainError> {
+    fn validate(&mut self, path: &[Certificate<'c>], anchor: &Anchor) -> Result<(), ChainError> {
+        if path.iter().any(|c| self.anchors.is_distrusted(c)) {
+            return Err(ChainError::Distrusted);
+        }
         let top = path.len() - 1;
         for (i, c) in path.iter().enumerate() {
             let ext = &c.extensions;
@@ -359,7 +440,7 @@ impl<'c> Search<'_, 'c> {
             if ext.eku.as_ref().is_some_and(|e| !e.contains(&OID_KP_SERVER_AUTH) && !e.contains(&OID_ANY_EKU)) {
                 return Err(ChainError::ExtendedKeyUsage);
             }
-            if let Some(value) = ext.name_constraints {
+            for value in ext.name_constraints.into_iter().chain(self.anchors.imposed_names.get(c.spki).copied()) {
                 let constraints = Constraints::parse(value).ok_or(ChainError::NameConstraints)?;
                 for (j, below) in path[..i].iter().enumerate() {
                     // RFC 5280, 6.1.3: un intermedio emitido a si mismo queda fuera; la hoja, nunca.
@@ -404,12 +485,29 @@ impl<'c> Search<'_, 'c> {
                 Err(_) => return Err(ChainError::Expired),
             }
         }
-        // El tope solo obliga a las CA publicas. El fichero de raices de la distribucion las mezcla con las
-        // que instalo el usuario, asi que se decide por lo que la hoja dice de si misma.
-        if ext.publicly_issued && policy::validity_too_long(leaf) {
+        // Lo que sigue solo obliga a las CA publicas: lo dice la lista, no la hoja.
+        if !anchor.public {
+            return Ok(());
+        }
+        if policy::validity_too_long(leaf) {
             return Err(ChainError::ValidityTooLong);
         }
-        Ok(())
+        // Como Mozilla (`CKA_NSS_SERVER_DISTRUST_AFTER`): cuenta el `notBefore` de la hoja.
+        if anchor.distrust_after.is_some_and(|after| leaf.not_before > after) {
+            return Err(ChainError::DistrustedAfter);
+        }
+        self.transparent(path)
+    }
+
+    /// Certificate Transparency de la hoja, si hay lista de registros.
+    fn transparent(&mut self, path: &[Certificate<'c>]) -> Result<(), ChainError> {
+        let (Some(logs), [leaf, issuer, ..]) = (&self.anchors.ct_logs, path) else { return Ok(()) };
+        let Request { ocsp, scts, now, .. } = self.request;
+        let ok = *self.transparency.entry(issuer.spki).or_insert_with(|| {
+            let stapled = ocsp.and_then(|r| ocsp::sct_list(r, leaf, issuer));
+            ct::compliant(logs, leaf, issuer, &[scts, stapled], now)
+        });
+        if ok { Ok(()) } else { Err(ChainError::CtRequired) }
     }
 
     /// El resultado de un camino valido: se rechaza si la respuesta grapada dice que la hoja esta

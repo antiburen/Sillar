@@ -1,0 +1,20 @@
+Datos de terceros de sillar-crypto (RULES, regla 1: datos, nunca codigo)
+=========================================================================
+
+autoridades.bin es la lista de autoridades de certificacion para servidores de Mozilla, convertida por
+`cargo x autoridades <certdata.txt> --fecha 2026-12-28` (crates/xtask/src/autoridades.rs) a partir de
+certdata.txt de NSS (security/nss/lib/ckfw/builtins/certdata.txt), rama principal de Firefox.
+
+  Fecha del archivo:     2026-12-28
+  SHA-256 del archivo:   6d177e33ab54b338edfee24dc3868585833636716a320a725137ab4a15927292
+  SHA-256 de la salida:  03e01157ef97930761a819348a232a8125a81281002e31e215f8b87066af524b
+  Autoridades:           113 (4 con fecha de desconfianza)
+  Marcadas no fiables:   0
+
+Modificaciones: solo se conservan los certificados de las autoridades de confianza para servidores, su
+CKA_NSS_SERVER_DISTRUST_AFTER y lo marcado como no fiable, en el formato binario que describe
+src/x509/roots.rs. Los certificados no cambian. `cargo x autoridades <certdata.txt> --fecha 2026-12-28
+--comprobar` verifica que la salida es la de ese archivo.
+
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of
+the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.

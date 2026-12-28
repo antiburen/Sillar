@@ -117,7 +117,7 @@ memoria de la votacion SC-081, sin el documento delante). La usa el TLS propio d
 AES va en un arreglo fijo, sin realojar (no deja copias de la clave en memoria liberada).
 
 `x509::chain::verify_server` construye y valida la cadena (RFC 5280) contra un juego de anclas; solo se usa donde no hay
-validador del sistema (Linux) y en pruebas. Busca con vuelta atras entre lo que manda el servidor, en cualquier orden y
+validador del sistema (Linux) y en pruebas (las anclas, en «Autoridades en las que se confia»). Busca con vuelta atras entre lo que manda el servidor, en cualquier orden y
 con certificados de sobra; topes: 16 certificados enviados, 8 intermedios, 32 firmas, 256 pasos y 65536 comparaciones de
 nombres por conexion. Cada eslabon: firma (RSA PKCS #1 v1.5 y PSS con SHA-2, ECDSA con SHA-2 en P-256/384/521, Ed25519;
 nunca SHA-1 ni MD5), clave admitida (RSA de 2048 o mas), fechas, `basicConstraints` y longitud, `keyUsage`, uso extendido
@@ -128,20 +128,44 @@ rechaza. OCSP grapado (RFC 6960), solo de la hoja: firmado por el emisor o por u
 haya vencido, `good` vigente confirma y lo demas se ignora. El `CertID` puede ir con SHA-1 o SHA-2. Una hoja con
 "must-staple" (RFC 7633) solo vale con un `good` vigente. No se piden intermedios por AIA.
 
-La vida maxima obliga a las CA publicas, no a las instaladas por el usuario o su organizacion. El fichero de raices de la
-distribucion mezcla las dos, asi que se aplica a la hoja que dice venir de una publica: politica reservada del CA/B Forum
-(2.23.140.1.1 o 2.23.140.1.2.*) o SCT incrustados. Chrome lo decide por su lista de raices: una CA publica que incumpla y
-no ponga ninguna de las dos marcas pasa aqui.
+### Autoridades en las que se confia (sin validador del sistema)
+`x509::roots` junta la lista propia (la de Mozilla, `data/autoridades.bin`, con `cargo x autoridades <certdata.txt>
+--fecha AAAA-MM-DD [--comprobar]`; procedencia en `data/AVISO.txt`) con lo que digan los ficheros del sistema
+(`sillar_sys::tls::trust_files`: se leen, no se ejecuta nada):
+- Vale cada autoridad de la lista que siga en el fichero PEM de la distribucion (se compara nombre y clave); sin fichero,
+  todas. Lo que el fichero traiga y no este en la lista no cuenta.
+- Ademas, las del administrador: `/usr/local/share/ca-certificates/*.crt` (Debian),
+  `/etc/pki/ca-trust/source[/anchors]` (Fedora) y `/etc/ca-certificates/trust-source[/anchors]` (Arch), en DER, PEM,
+  `TRUSTED CERTIFICATE` o p11-kit (fuera de `anchors` solo lo marcado como de confianza).
+- No valen en ningun sitio del camino las claves y los numeros de serie marcados como no fiables por la lista (hoy
+  ninguno para servidores), las carpetas `blocklist`/`blacklist` o las marcas de desconfianza de los ficheros de la
+  distribucion y del administrador. Si algo que pueda quitar confianza no se puede leer, no se conecta.
+
+Son publicas las de la lista (tambien si el administrador las vuelve a poner) y solo a ellas se aplican la vida maxima, la
+fecha de desconfianza y Certificate Transparency, lo diga o no la hoja. La fecha (`CKA_NSS_SERVER_DISTRUST_AFTER`) rechaza
+la cadena si el `notBefore` de la hoja es posterior; si hay otro camino valido, vale.
+
+Mozilla limita ademas alguna autoridad en su codigo y no en la lista: hoy una, la de TUBITAK, solo para nombres `.tr`. Aqui
+va en `IMPOSED_NAMES` (`x509::roots`), que hay que repasar al regenerar la lista.
+
+**Lista vieja**: no hay corte por antiguedad. La distribucion sigue quitando raices de una lista propia atrasada, pero las
+raices nuevas no valen hasta actualizar el navegador y las fechas de desconfianza nuevas no se aplican. Hay que regenerarla
+en cada version.
+
+**Certificate Transparency** (`x509::ct`, RFC 6962 y la politica de Chrome): SCT incrustados, de la extension de TLS y de
+la respuesta OCSP grapada, contra una lista de registros que da quien monta las anclas (`TrustAnchors::set_ct_logs`).
+**El navegador no lleva ninguna, asi que no se exige ni se pide** (decidir de donde sale es cosa del dueno). Sin mirar: el
+operador que tenia cada registro en cada fecha (se toma el actual) ni el intervalo de fechas de los registros fragmentados.
 
 Con x509-limbo (perfil de servidor, variable `SILLAR_LIMBO_DIR`, `tests/limbo.rs`): 9800 casos, 9740 coinciden, 46
 aceptados que la suite rechaza y 14 rechazados que acepta; cada uno esta anotado con su motivo en la prueba.
 
 Lo que Chrome exige o hace y aqui no:
-- Certificate Transparency: no se piden ni se comprueban SCT.
+- Certificate Transparency: sin lista de registros no se piden ni se exigen SCT (ver arriba).
 - Revocacion: ni CRLSets, ni CRL, ni OCSP en linea, ni estado de los intermedios. Sin respuesta grapada, un certificado
   revocado se acepta.
-- Listas propias de desconfianza y sus fechas limite por autoridad: solo vale lo que traiga el fichero de la distribucion
-  (que no conserva las marcas de «no fiarse de lo emitido despues de»).
+- Reglas por autoridad de Chrome Root Store (restricciones de nombres o de SCT por raiz): solo la fecha de desconfianza
+  de Mozilla.
 
 Pruebas: vectores de RFC 6234/FIPS 180-4, 4231, 5869, 7748, 8439, la especificacion de GCM y los primeros secretos de RFC 8448;
 comparacion con CNG (SHA-2, HMAC y AES-GCM en muchas longitudes); certificados construidos en la propia prueba; DER al azar

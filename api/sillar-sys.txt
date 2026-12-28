@@ -761,6 +761,8 @@ tls: ConnectionInfo.chain: Vec<CertificateInfo>
 tls: ConnectionInfo.cipher_suite: String
 tls: ConnectionInfo.revocation_checked: bool
 tls: ConnectionInfo.version: TlsVersion
+tls: TlsError::CtRequired(Option<Box<CertificateInfo>>)
+tls: TlsError::Distrusted(Option<Box<CertificateInfo>>)
 tls: TlsError::Expired(Option<Box<CertificateInfo>>)
 tls: TlsError::Handshake(u32)
 tls: TlsError::InvalidCertificate { code: u32, cert: Option<Box<CertificateInfo>> }
@@ -772,18 +774,26 @@ tls: TlsError::UntrustedRoot(Option<Box<CertificateInfo>>)
 tls: TlsVersion::Other(u32)
 tls: TlsVersion::Tls12
 tls: TlsVersion::Tls13
+tls: TrustFiles.added: Vec<Vec<u8>>
+tls: TrustFiles.added_marked: Vec<Vec<u8>>
+tls: TrustFiles.blocked: Vec<Vec<u8>>
+tls: TrustFiles.bundle: Option<Vec<u8>>
+tls: TrustFiles.marked: Vec<Vec<u8>>
 tls: const HAS_SYSTEM_TLS: bool
 tls: const MAX_CERT_DER: usize
 tls: const MAX_CHAIN: usize
 tls: const MAX_ROOT_BUNDLE: usize
+tls: const MAX_TRUST_BYTES: usize
+tls: const MAX_TRUST_ENTRIES: usize
 tls: enum TlsError
 tls: enum TlsVersion
 tls: fn prepare_verifier()
-tls: fn root_bundle() -> io::Result<Vec<u8>>
+tls: fn trust_files() -> io::Result<TrustFiles>
 tls: fn verify_chain(server_name: &str, chain: &[Vec<u8>]) -> Result<(Vec<CertificateInfo>, bool), TlsError>
 tls: struct CertificateInfo
 tls: struct ConnectionInfo
 tls: struct TlsStream<S>(os::TlsStream<S>)
+tls: struct TrustFiles
 tls: use windows::set_test_root
 tls::windows::test_root: fn set_test_root(der: &[u8])
 unsafe impl GlobalAlloc for Counting

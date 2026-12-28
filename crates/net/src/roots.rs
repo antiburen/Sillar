@@ -1,13 +1,14 @@
 //! Validacion del certificado donde no hay validador del sistema (Linux): la cadena propia
-//! (`sillar_crypto::x509::chain`) contra las raices de la distribucion. Los errores salen como los de
-//! Windows. No hay revocacion en linea: solo cuenta la respuesta OCSP grapada.
+//! (`sillar_crypto::x509::chain`) contra la lista propia de autoridades, recortada y ampliada por lo
+//! que digan la distribucion y el administrador (`sillar_crypto::x509::roots`). Los errores salen
+//! como los de Windows. No hay revocacion en linea: solo cuenta la respuesta OCSP grapada.
 
 use crate::error::NetError;
 use crate::tls::{Outcome, Recorded};
 use sillar_crypto::prim::Sha256;
 use sillar_crypto::x509::chain::{self, ChainError, Request, TrustAnchors};
-use sillar_crypto::x509::{Certificate, display_name};
-use sillar_sys::tls::{CertificateInfo, TlsError};
+use sillar_crypto::x509::{Certificate, display_name, roots};
+use sillar_sys::tls::{CertificateInfo, TlsError, TrustFiles};
 use sillar_tls::{CertError, CertVerifier, VerifiedChain};
 use std::sync::{Arc, Mutex};
 
@@ -21,23 +22,25 @@ const CRYPT_E_ASN1_BADTAG: u32 = 0x8009_310B;
 const CRYPT_E_NO_REVOCATION_CHECK: u32 = 0x8009_2012;
 const CERT_E_VALIDITYPERIODNESTING: u32 = 0x800B_0102;
 
-/// Las raices del sistema, leidas una vez por proceso. Sin ellas no se conecta.
+/// Las anclas, cargadas una vez por proceso y compartidas por todas las conexiones. Sin ninguna no
+/// se conecta.
 pub(crate) fn system_anchors() -> Result<Arc<TrustAnchors>, NetError> {
     static LOADED: Mutex<Option<Arc<TrustAnchors>>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(a) = loaded.as_ref() {
         return Ok(a.clone());
     }
-    let a = Arc::new(anchors_from(sillar_sys::tls::root_bundle())?);
+    let a = Arc::new(anchors_from(sillar_sys::tls::trust_files())?);
     *loaded = Some(a.clone());
     Ok(a)
 }
 
-fn anchors_from(bundle: std::io::Result<Vec<u8>>) -> Result<TrustAnchors, NetError> {
-    let pem = bundle.map_err(|e| NetError::Config(format!("no se pueden leer las autoridades de certificacion del sistema: {e}")))?;
-    let anchors = TrustAnchors::from_pem(&pem);
+fn anchors_from(files: std::io::Result<TrustFiles>) -> Result<TrustAnchors, NetError> {
+    let files = files.map_err(|e| NetError::Config(format!("no se pueden leer las autoridades de certificacion del sistema: {e}")))?;
+    let list = roots::List::decode(roots::BUILTIN).ok_or_else(|| NetError::Config("la lista propia de autoridades no se lee".into()))?;
+    let anchors = roots::trust_anchors(&list, &files);
     if anchors.is_empty() {
-        return Err(NetError::Config("el fichero de autoridades de certificacion del sistema no tiene ninguna".into()));
+        return Err(NetError::Config("el sistema no deja ninguna autoridad de certificacion en la que confiar".into()));
     }
     Ok(anchors)
 }
@@ -66,7 +69,15 @@ impl CertVerifier for RootsVerifier {
     }
 
     fn verify_stapled(&self, server_name: &str, chain: &[Vec<u8>], now: i64, ocsp: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
-        let result = chain::verify_server(&self.anchors, chain, Request { server_name, now, ocsp });
+        self.verify_with_scts(server_name, chain, now, ocsp, None)
+    }
+
+    fn wants_scts(&self) -> bool {
+        self.anchors.has_ct_logs()
+    }
+
+    fn verify_with_scts(&self, server_name: &str, chain: &[Vec<u8>], now: i64, ocsp: Option<&[u8]>, scts: Option<&[u8]>) -> Result<VerifiedChain, CertError> {
+        let result = chain::verify_server(&self.anchors, chain, Request { server_name, now, ocsp, scts });
         let (out, record) = match result {
             Ok(v) => {
                 // Sin los datos de cada certificado no se da por buena (no pasa: se acaban de leer).
@@ -97,6 +108,8 @@ fn errors(e: ChainError, leaf: Option<Box<CertificateInfo>>) -> (CertError, TlsE
         ChainError::NameMismatch => (CertError::NameMismatch, TlsError::NameMismatch(leaf)),
         ChainError::UnknownAuthority => (CertError::UntrustedRoot, TlsError::UntrustedRoot(leaf)),
         ChainError::Revoked => (CertError::Revoked, TlsError::Revoked(leaf)),
+        ChainError::Distrusted | ChainError::DistrustedAfter => (CertError::UntrustedRoot, TlsError::Distrusted(leaf)),
+        ChainError::CtRequired => (CertError::Invalid("certificate transparency required"), TlsError::CtRequired(leaf)),
         ChainError::MissingStaple => other("required OCSP staple is missing", CRYPT_E_NO_REVOCATION_CHECK, leaf),
         ChainError::ValidityTooLong => other("validity too long", CERT_E_VALIDITYPERIODNESTING, leaf),
         ChainError::WeakSignature => other("weak signature algorithm", NTE_BAD_ALGID, leaf),
@@ -131,10 +144,20 @@ mod tests {
 
     #[test]
     fn sin_raices_no_hay_verificador() {
-        for bundle in [Err(std::io::ErrorKind::NotFound.into()), Ok(Vec::new()), Ok(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".to_vec())]
+        let bundle = |pem: &[u8]| Ok(TrustFiles { bundle: Some(pem.to_vec()), ..TrustFiles::default() });
+        for files in [Err(std::io::ErrorKind::PermissionDenied.into()), bundle(b""), bundle(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n")]
         {
-            assert!(matches!(anchors_from(bundle), Err(NetError::Config(_))));
+            assert!(matches!(anchors_from(files), Err(NetError::Config(_))));
         }
+    }
+
+    /// Sin fichero de la distribucion vale la lista propia entera.
+    #[test]
+    fn sin_fichero_de_la_distribucion_la_lista_propia() {
+        let list = roots::List::decode(roots::BUILTIN).unwrap();
+        let anchors = anchors_from(Ok(TrustFiles::default())).unwrap();
+        assert!(list.trusted.len() > 100, "{}", list.trusted.len());
+        assert_eq!((anchors.len(), anchors.public_len()), (list.trusted.len(), list.trusted.len()));
     }
 
     #[test]
@@ -152,6 +175,9 @@ mod tests {
         is(ChainError::NameMismatch, crate::CertErrorKind::NameMismatch);
         is(ChainError::UnknownAuthority, crate::CertErrorKind::UntrustedRoot);
         is(ChainError::Revoked, crate::CertErrorKind::Revoked);
+        is(ChainError::Distrusted, crate::CertErrorKind::Distrusted);
+        is(ChainError::DistrustedAfter, crate::CertErrorKind::Distrusted);
+        is(ChainError::CtRequired, crate::CertErrorKind::CtRequired);
         is(ChainError::WeakSignature, crate::CertErrorKind::Invalid(NTE_BAD_ALGID));
         is(ChainError::NameConstraints, crate::CertErrorKind::Invalid(CERT_E_INVALID_NAME));
         is(ChainError::TooComplex, crate::CertErrorKind::Invalid(CRYPT_E_ASN1_BADTAG));

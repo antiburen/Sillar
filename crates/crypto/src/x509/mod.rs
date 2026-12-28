@@ -8,8 +8,11 @@
 
 pub mod chain;
 mod constraints;
+pub mod ct;
+mod local;
 mod ocsp;
 pub mod policy;
+pub mod roots;
 
 #[cfg(test)]
 mod chain_tests;
@@ -49,12 +52,8 @@ const OID_EXT_POLICY_CONSTRAINTS: &[u8] = &[0x55, 0x1d, 0x24];
 const OID_EXT_AIA: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01];
 /// TLS Feature, "must-staple" (1.3.6.1.5.5.7.1.24, RFC 7633).
 const OID_EXT_TLS_FEATURE: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x18];
-/// `certificatePolicies` y la lista de SCT incrustados (1.3.6.1.4.1.11129.2.4.2, RFC 9162).
-const OID_EXT_POLICIES: &[u8] = &[0x55, 0x1d, 0x20];
+/// Lista de SCT incrustados (1.3.6.1.4.1.11129.2.4.2, RFC 6962, 3.3).
 const OID_EXT_SCT: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0xd6, 0x79, 0x02, 0x04, 0x02];
-/// Politicas reservadas del CA/B Forum para certificados de servidor: 2.23.140.1.1 (EV) y 2.23.140.1.2.*.
-const OID_CAB_EV: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x01];
-const OID_CAB_BASELINE: &[u8] = &[0x67, 0x81, 0x0c, 0x01, 0x02];
 /// Extensiones que se entienden aunque las procese la validacion de la cadena: restricciones de
 /// nombres y de politicas, politicas e `inhibitAnyPolicy`.
 const OID_EXT_CHAIN: &[&[u8]] = &[&[0x55, 0x1d, 0x1e], &[0x55, 0x1d, 0x24], &[0x55, 0x1d, 0x20], &[0x55, 0x1d, 0x36]];
@@ -101,8 +100,8 @@ pub struct Extensions<'a> {
     pub policy_constraints: bool,
     /// TLS Feature pide `status_request`: la hoja solo vale con una respuesta OCSP grapada.
     pub must_staple: bool,
-    /// Lleva SCT incrustados o una politica reservada del CA/B Forum: dice venir de una CA publica.
-    pub publicly_issued: bool,
+    /// Valor de la extension de SCT incrustados, sin interpretar (lo hace [`ct`]).
+    pub sct_list: Option<&'a [u8]>,
     /// Valor de `authorityInfoAccess`, sin interpretar.
     pub authority_info: Option<&'a [u8]>,
 }
@@ -392,14 +391,11 @@ fn parse_extensions(body: &[u8]) -> Result<Extensions<'_>, Malformed> {
                 if o == OID_EXT_NAME_CONSTRAINTS {
                     out.name_constraints = Some(value);
                 }
-                if o == OID_EXT_POLICIES {
-                    out.publicly_issued |= reserved_policy(value);
-                }
             }
             OID_EXT_TLS_FEATURE => out.must_staple = asks_for_status(value),
             _ if critical => out.unknown_critical = true,
             OID_EXT_AIA => out.authority_info = Some(value),
-            OID_EXT_SCT => out.publicly_issued = true,
+            OID_EXT_SCT => out.sct_list = Some(value),
             _ => {}
         }
     }
@@ -412,19 +408,6 @@ fn asks_for_status(value: &[u8]) -> bool {
     let mut r = Reader::new(list);
     while !r.is_empty() {
         if r.small().is_none_or(|feature| feature == 5) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Alguna de las `certificatePolicies` es una reservada del CA/B Forum.
-fn reserved_policy(value: &[u8]) -> bool {
-    let Some(list) = der::single(value, der::SEQUENCE) else { return false };
-    let mut r = Reader::new(list);
-    while let Some(info) = r.expect(der::SEQUENCE) {
-        let oid = Reader::new(info).expect(der::OID);
-        if oid.is_some_and(|o| o == OID_CAB_EV || o.strip_prefix(OID_CAB_BASELINE).is_some_and(|rest| rest.len() == 1)) {
             return true;
         }
     }
