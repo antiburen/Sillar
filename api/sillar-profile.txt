@@ -191,7 +191,7 @@ passwords::addresses: AddressBook.dirty: bool
 passwords::addresses: const MAX_ADDRESSES: usize
 passwords::addresses: struct Address
 passwords::addresses: struct AddressBook
-passwords::clipboard: Clipboard: fn clear(&mut self)
+passwords::clipboard: Clipboard: fn clear(&mut self) -> io::Result<()>
 passwords::clipboard: Clipboard: fn sequence(&mut self) -> Option<u32>
 passwords::clipboard: Clipboard: fn set_secret(&mut self, text: &str) -> Option<u32>
 passwords::clipboard: const CLEAR_AFTER: Duration

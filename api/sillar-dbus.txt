@@ -1,0 +1,106 @@
+# Interfaz publica de sillar-dbus (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Bus:: fn change(&mut self, namespace: &str, key: &str, value: Value, sender: &str)
+Bus:: fn members(&self) -> Vec<&str>
+Bus:: fn owner_changed(&mut self, new: &str)
+Bus:: fn raw(&mut self, bytes: &[u8])
+Bus:: fn send(&mut self, mut message: Message, sender: &str)
+Conn:: fn call(&mut self, message: &Message, from: &str) -> io::Result<Message>
+Conn:: fn connect(mut stream: S, uid: u32) -> io::Result<Conn<S>>
+Conn:: fn name(&self) -> &str
+Conn:: fn receive(&mut self) -> io::Result<Message>
+Conn:: fn send(&mut self, message: &Message) -> io::Result<u32>
+Conn:: fn stream(&self) -> &S
+Conn:: fn stream_mut(&mut self) -> &mut S
+Inhibitor:: fn new(stream: S, uid: u32, flags: u32, reason: &str) -> io::Result<Inhibitor<S>>
+Message:: fn args(&self) -> Result<Vec<Value>, Malformed>
+Message:: fn call(destination: &str, path: &str, interface: &str, member: &str, args: &[Value]) -> Result<Message, Malformed>
+Message:: fn decode(bytes: &[u8]) -> Result<Message, Malformed>
+Message:: fn encode(&self, serial: u32) -> Result<Vec<u8>, Malformed>
+Message:: fn error(call: &Message, name: &str) -> Result<Message, Malformed>
+Message:: fn first_str(&self) -> Option<String>
+Message:: fn reply(call: &Message, args: &[Value]) -> Result<Message, Malformed>
+Message:: fn signal(path: &str, interface: &str, member: &str, args: &[Value]) -> Result<Message, Malformed>
+Settings:: fn appearance(&self) -> Appearance
+Settings:: fn changed(&mut self) -> io::Result<Appearance>
+Settings:: fn conn_mut(&mut self) -> &mut Conn<S>
+Settings:: fn open(stream: S, uid: u32) -> io::Result<Settings<S>>
+Value:: fn as_str(&self) -> Option<&str>
+Value:: fn unwrapped(&self) -> &Value
+address: Address::Abstract(Vec<u8>)
+address: Address::Path(Vec<u8>)
+address: enum Address
+address: fn session_addresses(variable: Option<&[u8]>, runtime_dir: Option<&[u8]>) -> Vec<Address>
+conn: const MAX_PENDING: usize
+conn: struct Conn<S>
+fake: Bus.auth: &'static str
+fake: Bus.calls: Vec<Message>
+fake: Bus.decoys: Vec<(Message, &'static str)>
+fake: Bus.missing: &'static [&'static str]
+fake: Bus.owner: String
+fake: Bus.response: Option<u32>
+fake: Bus.settings: Vec<(String, String, Value)>
+fake: fn serve(stream: &mut (impl Read + Write), bus: &mut Bus, until: &str) -> io::Result<()>
+fake: struct Bus
+impl Bus
+impl Default for Bus
+impl Message
+impl Read for Bus
+impl Value
+impl Write for Bus
+impl fmt::Display for Malformed
+impl std::error::Error for Malformed
+impl<S: Read + Write> Conn<S>
+impl<S: Read + Write> Inhibitor<S>
+impl<S: Read + Write> Settings<S>
+impl<S> std::fmt::Debug for Conn<S>
+message: Kind::Call
+message: Kind::Error
+message: Kind::Other
+message: Kind::Return
+message: Kind::Signal
+message: Message.destination: Option<String>
+message: Message.error_name: Option<String>
+message: Message.interface: Option<String>
+message: Message.kind: Kind
+message: Message.member: Option<String>
+message: Message.path: Option<String>
+message: Message.reply_serial: Option<u32>
+message: Message.sender: Option<String>
+message: Message.serial: u32
+message: enum Kind
+message: struct Message
+mod fake
+portal: Appearance.dark: bool
+portal: Appearance.reduced_motion: bool
+portal: const INHIBIT_IDLE: u32
+portal: const INHIBIT_SUSPEND: u32
+portal: struct Appearance
+portal: struct Inhibitor<S>
+portal: struct Settings<S>
+struct Malformed(pub &'static str)
+use address::{Address, session_addresses}
+use conn::{Conn, MAX_PENDING}
+use message::{Kind, Message}
+use portal::{Appearance, INHIBIT_IDLE, INHIBIT_SUSPEND, Inhibitor, Settings}
+use wire::{MAX_DEPTH, MAX_MESSAGE, MAX_VALUES, Value}
+wire: Value::Array(String, Vec<Value>)
+wire: Value::Bool(bool)
+wire: Value::Byte(u8)
+wire: Value::Double(f64)
+wire: Value::Entry(Box<Value>, Box<Value>)
+wire: Value::Fd(u32)
+wire: Value::Int16(i16)
+wire: Value::Int32(i32)
+wire: Value::Int64(i64)
+wire: Value::Path(String)
+wire: Value::Signature(String)
+wire: Value::Str(String)
+wire: Value::Struct(Vec<Value>)
+wire: Value::Uint16(u16)
+wire: Value::Uint32(u32)
+wire: Value::Uint64(u64)
+wire: Value::Variant(Box<Value>)
+wire: const MAX_DEPTH: usize
+wire: const MAX_MESSAGE: usize
+wire: const MAX_VALUES: usize
+wire: enum Value

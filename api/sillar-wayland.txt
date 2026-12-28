@@ -1,23 +1,33 @@
 # Interfaz publica de sillar-wayland (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Client:: fn broken(&self) -> bool
 Client:: fn canvas(&self, id: u32) -> Option<(&[u8], u32, u32)>
+Client:: fn clear_selection(&mut self, selection: Selection) -> Result<(), Error>
+Client:: fn clipboard_changes(&self) -> u32
 Client:: fn commit_canvas(&mut self, id: u32, canvas: Vec<u8>, width: u32, height: u32, changed: Option<&[Rect]>) -> Result<(), Error>
+Client:: fn copy(&mut self, selection: Selection, contents: Contents<'_>) -> Result<(), Error>
 Client:: fn create_popup(&mut self, parent: u32, rect: Rect, input: bool) -> Result<u32, Error>
 Client:: fn create_window(&mut self, attrs: &Attributes<'_>) -> Result<u32, Error>
 Client:: fn destroy_window(&mut self, id: u32) -> Result<(), Error>
+Client:: fn fetch(&mut self, selection: Selection, flavor: Flavor, deadline: Instant) -> Result<Fetch, Error>
+Client:: fn fetched(&mut self, id: u32) -> Option<io::Result<String>>
 Client:: fn info(&self, id: u32) -> Option<Info>
 Client:: fn new(platform: P) -> Result<Client<P>, Error>
 Client:: fn object_count(&self) -> usize
+Client:: fn offers_image(&self, selection: Selection) -> Result<bool, Error>
 Client:: fn output(&self) -> (&[u8], &[P::Fd])
 Client:: fn output_of(&self, id: u32) -> Option<Output>
+Client:: fn owns(&self, selection: Selection) -> bool
+Client:: fn pipes(&self) -> impl Iterator<Item = (&P::Pipe, bool)>
 Client:: fn place_popup(&mut self, id: u32, rect: Rect) -> Result<(), Error>
 Client:: fn poll_event(&mut self) -> Option<Event>
 Client:: fn popup_rect(&self, id: u32) -> Option<Rect>
+Client:: fn pump(&mut self, now: Instant) -> Result<(), Error>
 Client:: fn ready(&self) -> bool
 Client:: fn receive(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = P::Fd>) -> Result<(), Error>
 Client:: fn release_surface(&mut self, id: u32) -> Result<(), Error>
 Client:: fn request_redraw(&mut self, id: u32)
 Client:: fn sent(&mut self, bytes: usize, fds: usize)
+Client:: fn set_accepts_files(&mut self, id: u32, accepts: bool)
 Client:: fn set_cursor(&mut self, window: u32, shape: Shape) -> Result<(), Error>
 Client:: fn set_fullscreen(&mut self, id: u32, on: bool) -> Result<(), Error>
 Client:: fn set_hit_test(&mut self, id: u32, mut hit: HitTest)
@@ -29,17 +39,28 @@ Client:: fn set_title(&mut self, id: u32, title: &str) -> Result<(), Error>
 Client:: fn set_visible(&mut self, id: u32, visible: bool) -> Result<(), Error>
 Client:: fn surface_bytes(&self, id: u32) -> usize
 Client:: fn take_canvas(&mut self, id: u32, width: u32, height: u32) -> Result<Vec<u8>, Error>
+Client:: fn toplevels(&self) -> Vec<u32>
+Client:: fn transfer_deadline(&self) -> Option<Instant>
 Error::Io(io::Error)
 Error::Protocol(&'static str)
 Error::Server { object: u32, code: u32, message: String }
 Error::Unsupported(&'static str)
+Fake:: fn answer(&mut self, bytes: &[u8])
 Fake:: fn bounds(&mut self, i: usize, width: i32, height: i32)
 Fake:: fn button(&mut self, code: u32, pressed: bool, time: u32) -> u32
+Fake:: fn cancel(&mut self, primary: bool)
 Fake:: fn close(&mut self, i: usize)
 Fake:: fn configure(&mut self, i: usize, width: u32, height: u32, states: &[u32]) -> u32
+Fake:: fn device_event(&mut self, primary: bool, opcode: u16, args: &[Arg<'_>])
+Fake:: fn drag_action(&mut self, action: u32)
+Fake:: fn drag_drop(&mut self)
+Fake:: fn drag_enter(&mut self, i: usize, x: i32, y: i32, types: &[&str]) -> u32
+Fake:: fn drag_leave(&mut self)
+Fake:: fn drag_motion(&mut self, x: i32, y: i32)
 Fake:: fn feed(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = S::Fd>)
 Fake:: fn fraction_of(&self, i: usize) -> u32
 Fake:: fn frame(&mut self, i: usize)
+Fake:: fn introduce(&mut self, primary: bool, types: &[&[u8]]) -> u32
 Fake:: fn key(&mut self, code: u32, pressed: bool)
 Fake:: fn key_enter(&mut self, i: usize)
 Fake:: fn key_leave(&mut self, i: usize)
@@ -48,6 +69,7 @@ Fake:: fn modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group:
 Fake:: fn motion(&mut self, x: i32, y: i32)
 Fake:: fn new(files: S) -> Fake<S>
 Fake:: fn output(&mut self, output: usize, scale: i32, transform: i32, (width, height): (i32, i32))
+Fake:: fn paste(&mut self, primary: bool, mime: &str) -> Option<S::Fd>
 Fake:: fn ping(&mut self) -> u32
 Fake:: fn pixels(&self, i: usize) -> &[u8]
 Fake:: fn pointer_enter(&mut self, i: usize, x: i32, y: i32)
@@ -62,15 +84,19 @@ Fake:: fn release(&mut self)
 Fake:: fn remove_global(&mut self, name: u32)
 Fake:: fn repeat_info(&mut self, rate: i32, delay: i32)
 Fake:: fn seat(&self) -> u32
+Fake:: fn select(&mut self, primary: bool, types: &[&str])
 Fake:: fn send(&mut self, object: u32, opcode: u16, args: &[Arg<'_>])
 Fake:: fn send_raw(&mut self, bytes: &[u8])
+Fake:: fn source_event(&mut self, primary: bool, opcode: u16, args: &[Arg<'_>])
 Fake:: fn surface_output(&mut self, i: usize, output: usize, entered: bool)
 Fake:: fn take_output(&mut self) -> (Vec<u8>, Vec<S::Fd>)
 Fake:: fn toplevel_of(&self, i: usize) -> u32
+Fake:: fn wanted(&self) -> usize
 Kind:: fn events(self, version: u32) -> u16
 Reader:: fn array(&mut self) -> Result<&'a [u8], Error>
 Reader:: fn end(&self) -> Result<(), Error>
 Reader:: fn fixed(&mut self) -> Result<f64, Error>
+Reader:: fn foreign_string(&mut self) -> Result<&'a [u8], Error>
 Reader:: fn int(&mut self) -> Result<i32, Error>
 Reader:: fn new(data: &'a [u8]) -> Reader<'a>
 Reader:: fn string(&mut self) -> Result<&'a str, Error>
@@ -80,6 +106,7 @@ Rect:: fn contains(&self, x: i32, y: i32) -> bool
 Shape:: fn names(self) -> &'static [&'static str]
 client: Event::Button { window: u32, button: Button, pressed: bool, x: i32, y: i32, area: Area, clicks: u32 }
 client: Event::Close { window: u32 }
+client: Event::Drop { window: u32, x: i32, y: i32, paths: Vec<Vec<u8>> }
 client: Event::Focus { window: u32, focused: bool }
 client: Event::Key { window: u32, code: u32, pressed: bool }
 client: Event::Keymap(Vec<u8>)
@@ -87,6 +114,7 @@ client: Event::KeysReleased
 client: Event::Leave { window: u32 }
 client: Event::Modifiers { depressed: u32, latched: u32, locked: u32, group: u32 }
 client: Event::Motion { window: u32, x: i32, y: i32, area: Area }
+client: Event::PopupDone { window: u32 }
 client: Event::Redraw { window: u32 }
 client: Event::RepeatInfo { rate: i32, delay: i32 }
 client: Event::Resized { window: u32, width: u32, height: u32, state: State }
@@ -98,9 +126,12 @@ client: Output.scale: u32
 client: Output.size: (u32, u32)
 client: Platform: fn create_pool(&mut self, len: usize) -> io::Result<(Self::Pool, Self::Fd)>
 client: Platform: fn cursor(&mut self, _names: &[&str], _scale: u32) -> Option<CursorImage>
+client: Platform: fn pipe(&mut self) -> io::Result<(Self::Pipe, Self::Fd)>
 client: Platform: fn read_file(&mut self, fd: Self::Fd, len: usize) -> io::Result<Vec<u8>>
 client: Platform: fn write_pool(&mut self, pool: &Self::Pool, offset: usize, data: &[u8]) -> io::Result<()>
+client: Platform: fn writer(&mut self, fd: Self::Fd) -> io::Result<Self::Pipe>
 client: Platform: type Fd
+client: Platform: type Pipe: io::Read + io::Write
 client: Platform: type Pool
 client: const MAX_GLOBALS: usize
 client: const MAX_KEYMAP: usize
@@ -135,6 +166,25 @@ cursor: Shape::Text
 cursor: Shape::W
 cursor: Shape::Wait
 cursor: enum Shape
+data: Contents.html: Option<&'a str>
+data: Contents.png: Option<Vec<u8>>
+data: Contents.secret: bool
+data: Contents.text: Option<&'a str>
+data: Fetch::Absent
+data: Fetch::Pending(u32)
+data: Fetch::Ready(String)
+data: Flavor::Html
+data: Flavor::Text
+data: Selection::Clipboard
+data: Selection::Primary
+data: const MAX_MIME: usize
+data: const MAX_MIME_TYPES: usize
+data: const MAX_TEXT: usize
+data: const MAX_TRANSFERS: usize
+data: enum Fetch
+data: enum Flavor
+data: enum Selection
+data: struct Contents<'a>
 enum Error
 fake: Fake.auto_configure: bool
 fake: Fake.auto_release: bool
@@ -145,17 +195,24 @@ fake: Fake.seat_capabilities: u32
 fake: Fake.surfaces: Vec<Surface>
 fake: Fake.violations: Vec<String>
 fake: Files: fn file(&mut self, bytes: &[u8]) -> Self::Fd
+fake: Files: fn pipe(&mut self) -> (Self::Fd, Self::Fd)
 fake: Files: fn read(&mut self, fd: &Self::Fd, offset: usize, len: usize) -> Vec<u8>
+fake: Files: fn write(&mut self, _fd: Self::Fd, _bytes: &[u8])
 fake: Files: type Fd
+fake: Request::Accept(Option<String>)
 fake: Request::Ack(u32)
+fake: Request::Actions(u32, u32)
 fake: Request::AppId(String)
 fake: Request::Bind(String, u32)
 fake: Request::BufferScale(usize, i32)
 fake: Request::CreatePool(i32)
 fake: Request::Destination(usize, i32, i32)
+fake: Request::DestroyOffer
 fake: Request::DestroyPopup(usize)
+fake: Request::DestroySource { primary: bool }
 fake: Request::DestroyWindow
 fake: Request::Detach
+fake: Request::Finish
 fake: Request::Fullscreen
 fake: Request::Maximize
 fake: Request::Menu { serial: u32, x: i32, y: i32 }
@@ -163,11 +220,14 @@ fake: Request::MinSize(i32, i32)
 fake: Request::Minimize
 fake: Request::Move { serial: u32 }
 fake: Request::NoInput(usize)
+fake: Request::Offer { primary: bool, mime: String }
 fake: Request::Pong(u32)
 fake: Request::Popup { surface: usize, parent: usize, size: (i32, i32), at: (i32, i32) }
 fake: Request::Present { width: u32, height: u32, damage: Vec<Rect> }
+fake: Request::Receive { primary: bool, mime: String }
 fake: Request::Resize { serial: u32, edges: u32 }
 fake: Request::SetCursor { serial: u32, surface: Option<usize>, hot: (i32, i32) }
+fake: Request::SetSelection { primary: bool, source: bool, serial: u32 }
 fake: Request::SetShape { serial: u32, shape: u32 }
 fake: Request::Title(String)
 fake: Request::Unfullscreen
@@ -182,6 +242,12 @@ fake: enum Request
 fake: struct Fake<S: Files>
 fake: struct Surface
 fake: trait Files
+formats: const MAX_IMAGE_BYTES: usize
+formats: const MAX_IMAGE_SIDE: u32
+formats: const MAX_PATH: usize
+formats: const MAX_PATHS: usize
+formats: fn paths(list: &[u8]) -> Vec<Vec<u8>>
+formats: fn png(width: u32, height: u32, pixels: &[u32]) -> Option<Vec<u8>>
 impl Button
 impl Default for Output
 impl From<Error> for io::Error
@@ -217,9 +283,14 @@ input::edge: const LEFT: u32
 input::edge: const RIGHT: u32
 input::edge: const TOP: u32
 mod fake
+mod formats
 mod proto
 mod proto::buffer
 mod proto::compositor
+mod proto::data_device
+mod proto::data_manager
+mod proto::data_offer
+mod proto::data_source
 mod proto::display
 mod proto::fractional_scale
 mod proto::keyboard
@@ -227,6 +298,9 @@ mod proto::output
 mod proto::pointer
 mod proto::popup
 mod proto::positioner
+mod proto::primary_device
+mod proto::primary_offer
+mod proto::primary_source
 mod proto::region
 mod proto::registry
 mod proto::scale_manager
@@ -246,6 +320,10 @@ mod xcursor
 proto: Kind::Buffer
 proto: Kind::Callback
 proto: Kind::Compositor
+proto: Kind::DataDevice
+proto: Kind::DataManager
+proto: Kind::DataOffer
+proto: Kind::DataSource
 proto: Kind::Display
 proto: Kind::FractionalScale
 proto: Kind::Keyboard
@@ -253,6 +331,10 @@ proto: Kind::Output
 proto: Kind::Pointer
 proto: Kind::Popup
 proto: Kind::Positioner
+proto: Kind::PrimaryDevice
+proto: Kind::PrimaryManager
+proto: Kind::PrimaryOffer
+proto: Kind::PrimarySource
 proto: Kind::Region
 proto: Kind::Registry
 proto: Kind::ScaleManager
@@ -272,6 +354,29 @@ proto::buffer: const DESTROY: u16
 proto::buffer: const RELEASE: u16
 proto::compositor: const CREATE_REGION: u16
 proto::compositor: const CREATE_SURFACE: u16
+proto::data_device: const DATA_OFFER: u16
+proto::data_device: const DROP: u16
+proto::data_device: const ENTER: u16
+proto::data_device: const LEAVE: u16
+proto::data_device: const MOTION: u16
+proto::data_device: const RELEASE: u16
+proto::data_device: const SELECTION: u16
+proto::data_device: const SET_SELECTION: u16
+proto::data_manager: const CREATE_SOURCE: u16
+proto::data_manager: const GET_DEVICE: u16
+proto::data_offer: const ACCEPT: u16
+proto::data_offer: const ACTION: u16
+proto::data_offer: const COPY: u32
+proto::data_offer: const DESTROY: u16
+proto::data_offer: const FINISH: u16
+proto::data_offer: const OFFER: u16
+proto::data_offer: const RECEIVE: u16
+proto::data_offer: const SET_ACTIONS: u16
+proto::data_offer: const SOURCE_ACTIONS: u16
+proto::data_source: const CANCELLED: u16
+proto::data_source: const DESTROY: u16
+proto::data_source: const OFFER: u16
+proto::data_source: const SEND: u16
 proto::display: const DELETE_ID: u16
 proto::display: const ERROR: u16
 proto::display: const GET_REGISTRY: u16
@@ -318,6 +423,17 @@ proto::positioner: const SET_OFFSET: u16
 proto::positioner: const SET_SIZE: u16
 proto::positioner: const SLIDE: u32
 proto::positioner: const TOP_LEFT: u32
+proto::primary_device: const DATA_OFFER: u16
+proto::primary_device: const DESTROY: u16
+proto::primary_device: const SELECTION: u16
+proto::primary_device: const SET_SELECTION: u16
+proto::primary_offer: const DESTROY: u16
+proto::primary_offer: const OFFER: u16
+proto::primary_offer: const RECEIVE: u16
+proto::primary_source: const CANCELLED: u16
+proto::primary_source: const DESTROY: u16
+proto::primary_source: const OFFER: u16
+proto::primary_source: const SEND: u16
 proto::region: const DESTROY: u16
 proto::registry: const BIND: u16
 proto::registry: const GLOBAL: u16
@@ -384,6 +500,7 @@ scale: const UNIT: u32
 use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Platform}
 use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS}
 use cursor::Shape
+use data::{Contents, Fetch, Flavor, MAX_MIME, MAX_MIME_TYPES, MAX_TEXT, MAX_TRANSFERS, Selection}
 use input::{Area, Button, HitTest, MAX_REGIONS, edge}
 use scale::{MAX_SCALE, UNIT}
 use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State}
