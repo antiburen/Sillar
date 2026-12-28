@@ -332,7 +332,9 @@ impl AbsColor {
             (a.c[h], b.c[h]) = (h1, h2 + turn);
         }
         let lerp = |x: f32, y: f32| x + (y - x) * t;
-        let alpha = lerp(a.alpha, b.alpha);
+        // Con una curva que se pasa, el alfa puede salirse de [0, 1]: se recorta antes de deshacer
+        // la premultiplicacion, o un fundido desde `transparent` se oscurece en el rebote.
+        let alpha = lerp(a.alpha, b.alpha).clamp(0.0, 1.0);
         let mut c = [0.0; 3];
         for (i, out) in c.iter_mut().enumerate() {
             *out = if space.hue() == Some(i) {
@@ -343,8 +345,7 @@ impl AbsColor {
                 lerp(a.c[i], b.c[i])
             };
         }
-        // Con una curva que se pasa, el alfa puede salirse de [0, 1].
-        Self { space, c, alpha: alpha.clamp(0.0, 1.0), keyword: 0 }
+        Self { space, c, alpha, keyword: 0 }
     }
 
     /// El mismo color con otro alfa.

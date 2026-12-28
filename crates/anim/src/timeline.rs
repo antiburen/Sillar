@@ -212,7 +212,7 @@ impl Animation {
             _ => &[],
         };
         for &(kind, elapsed) in kinds {
-            events.push(Event { node, pseudo, kind, name: self.name.clone(), elapsed, id: self.handle.id });
+            events.push(Event { node, pseudo, kind, name: self.name.clone(), elapsed, id: self.handle.id, late: 0.0, generation: 0 });
         }
     }
 

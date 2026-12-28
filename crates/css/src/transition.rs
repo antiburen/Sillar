@@ -151,6 +151,7 @@ impl<'a> Pass<'a> {
             container: (None, None),
             animated: running.as_ref().and_then(|a| a.values.as_deref()),
             animated_custom: running.as_ref().and_then(|a| a.custom.as_deref()),
+            above: &[],
             pseudo: true,
             no_contents: false,
             svg: false,

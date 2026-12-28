@@ -701,8 +701,9 @@ impl Doc {
         if !self.view.anims.events.is_empty() || self.view.anims.take_crossed_end() {
             self.js(|w| w.update_css_animations());
         }
-        for e in std::mem::take(&mut self.view.anims.events) {
-            if self.dom.doc().is_connected(e.node) {
+        for e in self.view.anims.take_events(self.dom.doc()) {
+            // Tambien a lo que ya salio del documento: su `*cancel` llega despues de quitarlo.
+            if self.dom.doc().get(e.node).is_some() {
                 self.dispatch(e.node, DomEvent::Anim { kind: e.kind, name: e.name, elapsed: e.elapsed, pseudo: e.pseudo, id: e.id });
             }
         }

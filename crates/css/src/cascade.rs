@@ -132,6 +132,8 @@ pub(crate) struct ElementInput<'a> {
     pub animated: Option<&'a [PropertyValue]>,
     /// Valores que imponen animaciones y transiciones a propiedades personalizadas.
     pub animated_custom: Option<&'a [AnimatedCustom]>,
+    /// Las de `animated` que pone una transicion: ganan tambien a lo importante.
+    pub above: &'a [LonghandId],
     /// Es un pseudoelemento: no se le aplican los ajustes propios de elementos.
     pub pseudo: bool,
     /// Con `display: contents` no tiene caja: se computa `none` (campos, imagenes...).
@@ -902,11 +904,12 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     for id in &scratch.touched {
         scratch.floors[id.index()] = None;
     }
-    // Animaciones: por encima de todo lo normal, por debajo de lo importante.
+    // Animaciones: por encima de todo lo normal, por debajo de lo importante, que solo ceden
+    // las transiciones (CSS Cascade 5, 6.4).
     for v in input.animated.unwrap_or(&[]) {
         let id = v.id();
         let current = winners.get(id);
-        if current.is_none_or(|w| !w.important) {
+        if current.is_none_or(|w| !w.important || input.above.contains(&id)) {
             if current.is_none() {
                 scratch.touched.push(id);
             }

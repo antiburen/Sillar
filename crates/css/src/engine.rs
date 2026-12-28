@@ -250,6 +250,7 @@ pub struct StyleEngine {
     animated: FastMap<NodeId, Rc<[PropertyValue]>>,
     animated_custom: FastMap<NodeId, Rc<[AnimatedCustom]>>,
     animated_pseudo: FastMap<(NodeId, PseudoElement), Animated>,
+    above: FastMap<AnimatedKey, Rc<[LonghandId]>>,
     /// La transicion de vista en curso (ver `transition.rs`).
     transition: Option<Rc<transition::TransitionTree>>,
     /// Alguna hoja movia pseudoelementos en la ultima pasada, y los estilos que tenian antes de
@@ -377,6 +378,7 @@ struct Pass<'a> {
     animated: &'a FastMap<NodeId, Rc<[PropertyValue]>>,
     animated_custom: &'a FastMap<NodeId, Rc<[AnimatedCustom]>>,
     animated_pseudo: &'a FastMap<(NodeId, PseudoElement), Animated>,
+    above: &'a FastMap<AnimatedKey, Rc<[LonghandId]>>,
     /// Una declaracion de mas sobre un pseudoelemento (un fotograma clave que se resuelve).
     pseudo_extra: Option<(PseudoElement, Rc<DeclarationBlock>)>,
     transition: Option<&'a transition::TransitionTree>,
@@ -395,6 +397,9 @@ struct Pass<'a> {
     stats: RestyleStats,
     names: Names,
 }
+
+/// Un elemento o uno de sus pseudoelementos.
+type AnimatedKey = (NodeId, Option<PseudoElement>);
 
 /// Los valores que las animaciones imponen a un pseudoelemento.
 #[derive(Clone, Default)]
@@ -985,6 +990,7 @@ impl<'a> Pass<'a> {
         let plain = extra_block.is_some() || pseudo_extra.is_some();
         let animated = if plain { None } else { self.animated.get(&node).cloned() };
         let animated_custom = if plain { None } else { self.animated_custom.get(&node).cloned() };
+        let above_important = self.above.get(&(node, None)).cloned();
         let moving = animated.is_some() || animated_custom.is_some();
         let root_font = self.root_font.clone();
         let is_root = parents.style.is_none();
@@ -998,6 +1004,7 @@ impl<'a> Pass<'a> {
             container,
             animated: animated.as_deref(),
             animated_custom: animated_custom.as_deref(),
+            above: above_important.as_deref().unwrap_or(&[]),
             pseudo: false,
             no_contents: no_contents(e),
             svg: e.namespace == sillar_dom::Namespace::Svg && e.name == *"svg",
@@ -1087,6 +1094,7 @@ impl<'a> Pass<'a> {
                 let extra = pseudo_extra.as_ref().filter(|x| x.0 == pseudo);
                 let applied = self.applied(Some(pseudo), extra.map_or(&[], |x| &x.1));
                 let running = if plain || self.animated_pseudo.is_empty() { None } else { self.animated_pseudo.get(&(node, pseudo)).cloned() };
+                let above = self.above.get(&(node, Some(pseudo))).cloned();
                 let root_font = self.root_font.clone();
                 let mut input = ElementInput {
                     parent: Some(&style),
@@ -1094,6 +1102,7 @@ impl<'a> Pass<'a> {
                     container,
                     animated: running.as_ref().and_then(|a| a.values.as_deref()),
                     animated_custom: running.as_ref().and_then(|a| a.custom.as_deref()),
+                    above: above.as_deref().unwrap_or(&[]),
                     pseudo: true,
                     no_contents: false,
                     svg: false,
@@ -1151,6 +1160,7 @@ impl<'a> Pass<'a> {
                 container,
                 animated: animated.as_deref(),
                 animated_custom: animated_custom.as_deref(),
+                above: above_important.as_deref().unwrap_or(&[]),
                 pseudo: false,
                 no_contents: no_contents(e),
                 svg: input.svg,
@@ -1298,6 +1308,7 @@ impl StyleEngine {
             animated: FastMap::default(),
             animated_custom: FastMap::default(),
             animated_pseudo: FastMap::default(),
+            above: FastMap::default(),
             transition: None,
             moved_pseudos: false,
             prior_pseudos: None,
@@ -1410,6 +1421,7 @@ impl StyleEngine {
         other.animated = self.animated.clone();
         other.animated_custom = self.animated_custom.clone();
         other.animated_pseudo = self.animated_pseudo.clone();
+        other.above = self.above.clone();
         other.base = base_style(&other.device, &other.registry);
         other
     }
@@ -2217,6 +2229,21 @@ impl StyleEngine {
         true
     }
 
+    /// Que valores impuestos a un elemento o pseudoelemento son de transiciones: esos ganan
+    /// tambien a las declaraciones importantes. Devuelve si cambio.
+    pub fn set_above_important(&mut self, node: NodeId, pseudo: Option<PseudoElement>, ids: Vec<LonghandId>) -> bool {
+        let key = (node, pseudo);
+        if self.above.get(&key).map_or(&[][..], |a| a) == ids.as_slice() {
+            return false;
+        }
+        match ids.is_empty() {
+            true => self.above.remove(&key),
+            false => self.above.insert(key, ids.into()),
+        };
+        self.mark(node, false);
+        true
+    }
+
     /// Como [`Self::set_animated`], para propiedades personalizadas (nombre y valor computado).
     pub fn set_animated_custom(&mut self, node: NodeId, values: Option<Rc<[AnimatedCustom]>>) -> bool {
         if values.as_deref() == self.animated_custom.get(&node).map(|v| &**v) {
@@ -2399,6 +2426,7 @@ impl StyleEngine {
             self.containers.retain(|n, _| doc.get(*n).is_some());
             self.animated.retain(|n, _| doc.get(*n).is_some());
             self.animated_custom.retain(|n, _| doc.get(*n).is_some());
+            self.above.retain(|k, _| doc.get(k.0).is_some());
             self.animated_pseudo.retain(|k, _| doc.get(k.0).is_some());
             self.data.retain(|n, _| doc.get(*n).is_some());
             self.counting.retain(|n, _| doc.get(*n).is_some());
@@ -2455,6 +2483,7 @@ impl StyleEngine {
             matched_starting: false,
             animated: &self.animated,
             animated_custom: &self.animated_custom,
+            above: &self.above,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
             transition: self.transition.as_deref(),
@@ -2957,6 +2986,7 @@ impl StyleEngine {
             matched_starting: false,
             animated: &self.animated,
             animated_custom: &self.animated_custom,
+            above: &self.above,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
             transition: self.transition.as_deref(),
@@ -3063,6 +3093,7 @@ impl StyleEngine {
                 container: (None, None),
                 animated: None,
                 animated_custom: None,
+                above: &[],
                 pseudo: true,
                 no_contents: false,
                 svg: false,
@@ -3113,6 +3144,7 @@ impl StyleEngine {
                 container: (None, None),
                 animated: None,
                 animated_custom: None,
+                above: &[],
                 pseudo: true,
                 no_contents: false,
                 svg: false,
@@ -3163,6 +3195,7 @@ impl StyleEngine {
             matched_starting: false,
             animated: &self.animated,
             animated_custom: &self.animated_custom,
+            above: &self.above,
             animated_pseudo: &self.animated_pseudo,
             pseudo_extra: None,
             transition: self.transition.as_deref(),

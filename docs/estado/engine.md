@@ -151,6 +151,8 @@ No soportado o pendiente:
   basura cuando nadie las referencia. La caché de imágenes es por página, no HTTP: una ya cargada no se vuelve a pedir.
 - `getComputedStyle` recalcula los estilos pendientes sin forzar el layout, salvo para valores que dependen de él
   (`width`, `height`, pistas de grid) o con consultas de contenedor.
+- Una transicion en curso gana a `!important`; la de una propiedad personalizada todavia cede. Los avisos de
+  `Element.animate()` no se ordenan con los de CSS.
 - Transiciones y animaciones CSS avisan con todos sus eventos (`transitionrun/start/end/cancel`, `animationstart/iteration/end/cancel`)
   con `propertyName` o `animationName` y `elapsedTime`; una transición interrumpida sigue desde el valor que mostraba y, al
   invertirse, se acorta como en la especificación. También en pseudoelementos (`::before`, `::after` y los demás con

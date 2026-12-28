@@ -219,6 +219,26 @@ pub struct Event {
     pub elapsed: f32,
     /// El de la transicion o animacion: el que [`Animations::css_info`] conoce.
     pub id: u64,
+    /// Cuanto hace que le tocaba; infinito si lo trae un cambio de estilo o un script, que van
+    /// antes que los del reloj.
+    pub(crate) late: f32,
+    /// La pasada de estilos que empezo la transicion.
+    pub(crate) generation: u32,
+}
+
+/// Puesto de cada nodo de `wanted` en el orden del arbol con sus sombras (las de un elemento antes
+/// que sus hijos). Un solo recorrido, que para al encontrarlos todos; lo quitado no sale.
+fn tree_places(doc: &Document, mut wanted: HashSet<NodeId>) -> HashMap<NodeId, usize> {
+    let mut places = HashMap::new();
+    for (i, n) in doc.shadow_including_inclusive_descendants(doc.root()).enumerate() {
+        if wanted.remove(&n) {
+            places.insert(n, i);
+            if wanted.is_empty() {
+                break;
+            }
+        }
+    }
+    places
 }
 
 /// La que se cancela, como hay que recordarla.
@@ -410,15 +430,42 @@ impl Animations {
         self.targets.retain(|&(node, pseudo), t| {
             if !animated.contains(&(node, pseudo)) {
                 for (id, x) in &t.transitions {
-                    events.push(Event { node, pseudo, kind: "transitioncancel", name: id.name().into(), elapsed: x.active(now), id: x.handle.id });
+                    events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "transitioncancel",
+                        name: id.name().into(),
+                        elapsed: x.active(now),
+                        id: x.handle.id,
+                        late: f32::INFINITY,
+                        generation: x.generation,
+                    });
                     remember(done, as_cancelled(x.info((node, pseudo), id.name().into(), now)));
                 }
                 for (name, x) in &t.custom_transitions {
-                    events.push(Event { node, pseudo, kind: "transitioncancel", name: name.clone(), elapsed: x.active(now), id: x.handle.id });
+                    events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "transitioncancel",
+                        name: name.clone(),
+                        elapsed: x.active(now),
+                        id: x.handle.id,
+                        late: f32::INFINITY,
+                        generation: x.generation,
+                    });
                     remember(done, as_cancelled(x.info((node, pseudo), name.clone(), now)));
                 }
                 for a in t.animations.iter().filter(|a| a.cancels()) {
-                    events.push(Event { node, pseudo, kind: "animationcancel", name: a.name.clone(), elapsed: a.active(now), id: a.handle.id });
+                    events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "animationcancel",
+                        name: a.name.clone(),
+                        elapsed: a.active(now),
+                        id: a.handle.id,
+                        late: f32::INFINITY,
+                        generation: 0,
+                    });
                     remember(done, as_cancelled(a.info((node, pseudo), 0, now)));
                 }
                 return false;
@@ -643,7 +690,16 @@ impl Animations {
             if new.get(id) == x.to && listed(id).is_some() {
                 t.transitions.insert(id, x);
             } else {
-                self.events.push(Event { node, pseudo, kind: "transitioncancel", name: id.name().into(), elapsed: x.active(now), id: x.handle.id });
+                self.events.push(Event {
+                    node,
+                    pseudo,
+                    kind: "transitioncancel",
+                    name: id.name().into(),
+                    elapsed: x.active(now),
+                    id: x.handle.id,
+                    late: f32::INFINITY,
+                    generation: x.generation,
+                });
                 remember(&mut self.done, as_cancelled(x.info((node, pseudo), id.name().into(), now)));
                 cancelled.insert(id, x);
             }
@@ -696,6 +752,8 @@ impl Animations {
                 name: id.name().into(),
                 elapsed: (-x.delay).clamp(0.0, x.duration),
                 id: x.handle.id,
+                late: f32::INFINITY,
+                generation: x.generation,
             });
             t.transitions.insert(id, x);
         }
@@ -726,7 +784,16 @@ impl Animations {
             if listed.contains_key(&name) && new.custom.get(&name) == x.to.as_ref() {
                 t.custom_transitions.insert(name, x);
             } else {
-                self.events.push(Event { node, pseudo, kind: "transitioncancel", name: name.clone(), elapsed: x.active(now), id: x.handle.id });
+                self.events.push(Event {
+                    node,
+                    pseudo,
+                    kind: "transitioncancel",
+                    name: name.clone(),
+                    elapsed: x.active(now),
+                    id: x.handle.id,
+                    late: f32::INFINITY,
+                    generation: x.generation,
+                });
                 remember(&mut self.done, as_cancelled(x.info((node, pseudo), name.clone(), now)));
                 cancelled.insert(name, x);
             }
@@ -764,7 +831,16 @@ impl Animations {
                 keywords: false,
             };
             x.reverse(running, now);
-            self.events.push(Event { node, pseudo, kind: "transitionrun", name: name.clone(), elapsed: (-x.delay).clamp(0.0, x.duration), id: x.handle.id });
+            self.events.push(Event {
+                node,
+                pseudo,
+                kind: "transitionrun",
+                name: name.clone(),
+                elapsed: (-x.delay).clamp(0.0, x.duration),
+                id: x.handle.id,
+                late: f32::INFINITY,
+                generation: x.generation,
+            });
             t.custom_transitions.insert(name, x);
         }
     }
@@ -872,7 +948,16 @@ impl Animations {
         list.reverse();
         // Las que salieron de `animation-name` sin acabar se cancelan.
         for o in old.iter().filter(|o| o.cancels()) {
-            self.events.push(Event { node, pseudo, kind: "animationcancel", name: o.name.clone(), elapsed: o.active(now), id: o.handle.id });
+            self.events.push(Event {
+                node,
+                pseudo,
+                kind: "animationcancel",
+                name: o.name.clone(),
+                elapsed: o.active(now),
+                id: o.handle.id,
+                late: f32::INFINITY,
+                generation: 0,
+            });
             remember(&mut self.done, as_cancelled(o.info((node, pseudo), 0, now)));
         }
         if let Some(t) = self.targets.get_mut(&key) {
@@ -904,27 +989,57 @@ impl Animations {
                 let active_len = a.duration * a.count;
                 if !a.started && (local >= 0.0 || a.over) {
                     a.started = true;
+                    // Las vueltas que se salta al empezar no se avisan (CSS Animations 2, 4.2).
+                    a.turn = if a.duration > 0.0 && local > 0.0 { (local / a.duration).floor() } else { 0.0 };
+                    let elapsed = (-a.delay).clamp(0.0, active_len.max(0.0));
                     self.events.push(Event {
                         node,
                         pseudo,
                         kind: "animationstart",
                         name: a.name.clone(),
-                        elapsed: (-a.delay).clamp(0.0, active_len.max(0.0)),
+                        elapsed,
                         id: a.handle.id,
+                        late: local - elapsed,
+                        generation: 0,
                     });
                 }
                 if !a.over && a.duration > 0.0 && local > 0.0 {
                     let turn = (local / a.duration).floor();
                     if turn > a.turn {
                         a.turn = turn;
-                        self.events.push(Event { node, pseudo, kind: "animationiteration", name: a.name.clone(), elapsed: turn * a.duration, id: a.handle.id });
+                        self.events.push(Event {
+                            node,
+                            pseudo,
+                            kind: "animationiteration",
+                            name: a.name.clone(),
+                            elapsed: turn * a.duration,
+                            id: a.handle.id,
+                            late: local - turn * a.duration,
+                            generation: 0,
+                        });
                     }
                 }
                 if a.over && !was {
-                    self.events.push(Event { node, pseudo, kind: "animationend", name: a.name.clone(), elapsed: active_len.max(0.0), id: a.handle.id });
+                    self.events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "animationend",
+                        name: a.name.clone(),
+                        elapsed: active_len.max(0.0),
+                        id: a.handle.id,
+                        late: local - active_len.max(0.0),
+                        generation: 0,
+                    });
                 }
             }
-            // Una transicion en curso queda por encima de las animaciones.
+            if let Some(list) = scripted.remove(&(node, pseudo)) {
+                let base = base_of(styles, (node, pseudo));
+                for a in list {
+                    a.sample(now, &registry, base.as_deref(), &mut out);
+                }
+            }
+            // Una transicion en curso queda por encima de las animaciones, tambien de las de scripts.
+            let mut above = Vec::new();
             t.transitions.retain(|id, x| {
                 let elapsed = x.elapsed(now);
                 if !x.started && elapsed >= x.delay {
@@ -936,14 +1051,26 @@ impl Animations {
                         name: id.name().into(),
                         elapsed: (-x.delay).clamp(0.0, x.duration),
                         id: x.handle.id,
+                        late: elapsed - x.delay.max(0.0),
+                        generation: x.generation,
                     });
                 }
                 let ended = x.ended(elapsed);
                 if ended {
-                    self.events.push(Event { node, pseudo, kind: "transitionend", name: id.name().into(), elapsed: x.duration, id: x.handle.id });
+                    self.events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "transitionend",
+                        name: id.name().into(),
+                        elapsed: x.duration,
+                        id: x.handle.id,
+                        late: elapsed - x.delay - x.duration,
+                        generation: x.generation,
+                    });
                     done.push(x.info((node, pseudo), id.name().into(), now));
                 } else {
                     out.values.insert(*id, x.value(now));
+                    above.push(*id);
                 }
                 !ended
             });
@@ -958,23 +1085,30 @@ impl Animations {
                         name: name.clone(),
                         elapsed: (-x.delay).clamp(0.0, x.duration),
                         id: x.handle.id,
+                        late: elapsed - x.delay.max(0.0),
+                        generation: x.generation,
                     });
                 }
                 let ended = x.ended(elapsed);
                 if ended {
-                    self.events.push(Event { node, pseudo, kind: "transitionend", name: name.clone(), elapsed: x.duration, id: x.handle.id });
+                    self.events.push(Event {
+                        node,
+                        pseudo,
+                        kind: "transitionend",
+                        name: name.clone(),
+                        elapsed: x.duration,
+                        id: x.handle.id,
+                        late: elapsed - x.delay - x.duration,
+                        generation: x.generation,
+                    });
                     done.push(x.info((node, pseudo), name.clone(), now));
                 } else {
                     out.custom.insert(name.clone(), x.custom_value(&registry, name, now));
                 }
                 !ended
             });
-            if let Some(list) = scripted.remove(&(node, pseudo)) {
-                let base = base_of(styles, (node, pseudo));
-                for a in list {
-                    a.sample(now, &registry, base.as_deref(), &mut out);
-                }
-            }
+            above.sort_unstable_by_key(|id| id.index());
+            changed |= styles.set_above_important(node, pseudo, above);
             match pseudo {
                 None => {
                     changed |= impose(styles, &mut self.applied, node, out.values);
@@ -989,6 +1123,8 @@ impl Animations {
             for a in list {
                 a.sample(now, &registry, base.as_deref(), &mut out);
             }
+            // Sin transicion que valga, nada de esto pasa por encima de lo importante.
+            changed |= styles.set_above_important(n, pseudo, Vec::new());
             match pseudo {
                 None => {
                     changed |= impose(styles, &mut self.applied, n, out.values);
@@ -1004,7 +1140,7 @@ impl Animations {
         let gone: Vec<NodeId> = self.applied.iter().copied().filter(|n| !self.targets.contains_key(&(*n, None)) && !live.contains(n)).collect();
         for n in gone {
             self.applied.remove(&n);
-            changed |= styles.set_animated(n, None);
+            changed |= styles.set_animated(n, None) | styles.set_above_important(n, None, Vec::new());
         }
         let gone: Vec<NodeId> = self.applied_custom.iter().copied().filter(|n| !self.targets.contains_key(&(*n, None)) && !live.contains(n)).collect();
         for n in gone {
@@ -1016,13 +1152,44 @@ impl Animations {
             self.applied_pseudo.iter().copied().filter(|k| !self.targets.contains_key(&(k.0, Some(k.1))) && !live.contains(k)).collect();
         for k in gone {
             self.applied_pseudo.remove(&k);
-            changed |= styles.set_animated_pseudo(k.0, k.1, None, None);
+            changed |= styles.set_animated_pseudo(k.0, k.1, None, None) | styles.set_above_important(k.0, Some(k.1), Vec::new());
         }
         // Sin scripts nadie recoge los avisos.
         if self.events.len() > MAX_ANIMATIONS {
             self.events.clear();
         }
         changed
+    }
+
+    /// Los avisos pendientes en el orden en que se lanzan (Web Animations 1, "update animations
+    /// and send events"): por el momento en que les tocaba y, a la vez, por orden de composicion
+    /// (transiciones antes que animaciones, arbol, pseudoelemento). Los de un mismo elemento
+    /// conservan el de `animation-name`; los de sus transiciones, el nombre de la propiedad.
+    pub fn take_events(&mut self, doc: &Document) -> Vec<Event> {
+        let mut events = std::mem::take(&mut self.events);
+        let pseudo = |p: Option<PseudoElement>| match p {
+            None => 0,
+            Some(PseudoElement::Marker) => 1,
+            Some(PseudoElement::Before) => 2,
+            Some(PseudoElement::After) => 4,
+            Some(_) => 3,
+        };
+        let wanted: HashSet<NodeId> = events.iter().map(|e| e.node).collect();
+        let places = if wanted.len() > 1 { tree_places(doc, wanted) } else { HashMap::new() };
+        events.sort_by(|a, b| {
+            let transition = |e: &Event| e.kind.starts_with("transition");
+            let tree = || places.get(&a.node).cmp(&places.get(&b.node)).then_with(|| a.node.cmp(&b.node));
+            // Al milisegundo, y sin distinguir -0: el ruido de las restas no rompe un empate.
+            let late = |e: &Event| (e.late * 1000.0).round() + 0.0;
+            late(b)
+                .total_cmp(&late(a))
+                .then_with(|| transition(b).cmp(&transition(a)))
+                .then_with(|| a.generation.cmp(&b.generation))
+                .then_with(tree)
+                .then_with(|| pseudo(a.pseudo).cmp(&pseudo(b.pseudo)))
+                .then_with(|| if transition(a) { a.name.cmp(&b.name) } else { std::cmp::Ordering::Equal })
+        });
+        events
     }
 
     /// Tras estar oculta, la pagina retoma las animaciones donde estaban.
@@ -1176,7 +1343,16 @@ impl Animations {
                     }
                     CssControl::Cancel | CssControl::Detach => {
                         if control == CssControl::Cancel && !a.over && !a.cancelled {
-                            events.push(Event { node, pseudo, kind: "animationcancel", name: a.name.clone(), elapsed: a.active(now), id });
+                            events.push(Event {
+                                node,
+                                pseudo,
+                                kind: "animationcancel",
+                                name: a.name.clone(),
+                                elapsed: a.active(now),
+                                id,
+                                late: f32::INFINITY,
+                                generation: 0,
+                            });
                         }
                         a.cancelled = true;
                     }
@@ -1187,7 +1363,16 @@ impl Animations {
                 let x = t.transitions.get_mut(&p)?;
                 if matches!(control, CssControl::Cancel | CssControl::Detach) {
                     if control == CssControl::Cancel {
-                        events.push(Event { node, pseudo, kind: "transitioncancel", name: p.name().into(), elapsed: x.active(now), id });
+                        events.push(Event {
+                            node,
+                            pseudo,
+                            kind: "transitioncancel",
+                            name: p.name().into(),
+                            elapsed: x.active(now),
+                            id,
+                            late: f32::INFINITY,
+                            generation: 0,
+                        });
                         remember(done, as_cancelled(x.info((node, pseudo), p.name().into(), now)));
                     }
                     let rev = x.handle.rev;
@@ -1200,7 +1385,16 @@ impl Animations {
                 let x = t.custom_transitions.get_mut(&name)?;
                 if matches!(control, CssControl::Cancel | CssControl::Detach) {
                     if control == CssControl::Cancel {
-                        events.push(Event { node, pseudo, kind: "transitioncancel", name: name.clone(), elapsed: x.active(now), id });
+                        events.push(Event {
+                            node,
+                            pseudo,
+                            kind: "transitioncancel",
+                            name: name.clone(),
+                            elapsed: x.active(now),
+                            id,
+                            late: f32::INFINITY,
+                            generation: 0,
+                        });
                         remember(done, as_cancelled(x.info((node, pseudo), name.clone(), now)));
                     }
                     let rev = x.handle.rev;
@@ -1325,9 +1519,25 @@ impl<V: Clone + PartialEq> Transition<V> {
             removed: false,
         }
     }
-    /// Parte recorrida, de 0 a 1.
+    /// Parte recorrida, de 0 a 1. Sin duracion, todo al pasar el retraso.
     fn progress(&self, now: Instant) -> f32 {
-        if self.duration > 0.0 { ((self.elapsed(now) - self.delay) / self.duration).clamp(0.0, 1.0) } else { 1.0 }
+        let past = self.elapsed(now) - self.delay;
+        if self.duration > 0.0 {
+            (past / self.duration).clamp(0.0, 1.0)
+        } else if past >= 0.0 {
+            1.0
+        } else {
+            0.0
+        }
+    }
+    /// Lo que da la curva; `None` mientras el valor es el de partida tal cual: durante el retraso,
+    /// o al empezar si la curva no salta. `steps(2, start)` si da ya su primer salto (CSS Easing 1, 2.3).
+    fn eased(&self, now: Instant) -> Option<f32> {
+        if self.elapsed(now) < self.delay {
+            return None;
+        }
+        let p = self.progress(now);
+        Some(self.easing.eval(p)).filter(|t| p != 0.0 || *t != 0.0)
     }
     /// Tiempo de la fase activa (para `elapsedTime`).
     fn active(&self, now: Instant) -> f32 {
@@ -1348,21 +1558,15 @@ impl<V: Clone + PartialEq> Transition<V> {
 
 impl Transition {
     fn value(&self, now: Instant) -> PropertyValue {
-        let t = self.progress(now);
-        if t == 0.0 {
-            return self.from.clone();
-        }
-        interpolate_sizes(&self.from, &self.to, self.easing.eval(t), self.keywords)
+        let Some(t) = self.eased(now) else { return self.from.clone() };
+        interpolate_sizes(&self.from, &self.to, t, self.keywords)
     }
 }
 
 impl Transition<Custom> {
     fn custom_value(&self, registry: &Registry, name: &str, now: Instant) -> Custom {
-        let t = self.progress(now);
-        if t == 0.0 {
-            return self.from.clone();
-        }
-        registry.mix(name, &self.from, &self.to, self.easing.eval(t)).0
+        let Some(t) = self.eased(now) else { return self.from.clone() };
+        registry.mix(name, &self.from, &self.to, t).0
     }
 }
 
