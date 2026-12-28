@@ -9,6 +9,7 @@
 use sillar_webapi_core::{areas, bind, blank, cx, data, document, events, exc, frames, geometry, obj, page, range};
 use sillar_webapi_host::host;
 
+mod protocol_handlers;
 #[doc(hidden)] // interno de sillar-webapi
 pub mod window_api;
 

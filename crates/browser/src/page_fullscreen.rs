@@ -61,13 +61,14 @@ impl BrowserWindow {
     /// el de antes le llegaba primero un tamano intermedio (la ventana vieja sin las barras, o la
     /// pantalla entera con ellas), con su relayout y su fotograma.
     ///
-    /// En modo de prueba no se tapa la pantalla de quien usa el equipo: la ventana solo cambia si el
-    /// guion pidio una pantalla simulada, y sin activarse.
+    /// En modo de prueba no se tapa la pantalla de quien usa el equipo: solo se apunta, y la ventana
+    /// cambia unicamente si el guion pidio una pantalla simulada, sin activarse.
     fn fill_screen(&mut self, test: bool, on: bool) {
         if !test {
             self.win.set_fullscreen(on);
-        } else if let Some((width, height)) = self.test_screen {
-            if on {
+        } else {
+            self.test_fullscreen = on;
+            if on && let Some((width, height)) = self.test_screen {
                 let r = self.win.outer_rect();
                 self.test_restore = Some(r);
                 self.win.set_outer_rect(sillar_sys::window::Rect::new(r.x, r.y, width, height));
@@ -79,6 +80,11 @@ impl BrowserWindow {
         if w > 0 && h > 0 {
             (self.w, self.h) = (w, h);
         }
+    }
+
+    /// La ventana esta a pantalla completa (F11); en modo de prueba, la apuntada.
+    pub(crate) fn is_fullscreen(&self) -> bool {
+        self.win.is_fullscreen() || self.test_fullscreen
     }
 
     /// Escape sale de la pantalla completa y suelta el puntero antes que ninguna otra cosa, y la
@@ -159,7 +165,7 @@ impl App {
             self.s.procs.fullscreen_reply(page, false);
             return;
         }
-        let was = win.page_fullscreen.as_ref().map_or_else(|| win.win.is_fullscreen(), |f| f.was);
+        let was = win.page_fullscreen.as_ref().map_or_else(|| win.is_fullscreen(), |f| f.was);
         let tab = tab.id;
         win.close_find();
         win.blur_omnibox();
@@ -207,10 +213,16 @@ impl App {
     pub(crate) fn toggle_fullscreen(&mut self, w: usize) {
         let page = self.windows[w].page_fullscreen.is_some();
         self.leave_page_fullscreen(w);
+        let test = self.s.test;
         let win = &mut self.windows[w];
-        let fs = !win.win.is_fullscreen() && !page;
-        win.win.set_fullscreen(fs);
-        win.redraw();
+        let fs = !win.is_fullscreen() && !page;
+        win.fill_screen(test, fs);
+        // Sin ventana real no llega el aviso de tamano.
+        if test {
+            self.resize_active(w);
+        } else {
+            win.redraw();
+        }
     }
 
     /// El tamano de la pagina activa segun la disposicion de ahora.

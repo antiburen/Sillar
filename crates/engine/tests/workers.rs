@@ -383,3 +383,19 @@ fn worker_interfaces_of_what_it_does() {
     t.load("<!DOCTYPE html><script>new Worker('w.js').onmessage = e => { document.title = e.data; };</script>");
     wait_title(&mut t, "true,2x3,true,true,true,true,true,EvalError,true,script-src,y");
 }
+
+/// Sin otro hilo que la corte, `generateKey` no genera RSA de mas de 4096 bits, y
+/// `SubtleCrypto.supports` contesta lo mismo.
+#[test]
+fn supports_answers_what_generate_key_does_in_a_worker() {
+    let mut t = Test::scripted();
+    t.resource(
+        "https://example.test/dir/k.js",
+        "text/javascript",
+        "const rsa = modulusLength => ({ name: 'RSA-PSS', modulusLength, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' });
+         const said = [4096, 4160, 8192].map(b => SubtleCrypto.supports('generateKey', rsa(b)));
+         crypto.subtle.generateKey(rsa(4160), false, ['sign']).then(() => 'par', e => e.name).then(r => postMessage(said.join() + ' ' + r));",
+    );
+    t.load("<!DOCTYPE html><script>new Worker('k.js').onmessage = e => { document.title = e.data; };</script>");
+    wait_title(&mut t, "true,false,false OperationError");
+}

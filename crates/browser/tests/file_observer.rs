@@ -81,6 +81,8 @@ fn serve(mut s: TcpStream, dir: PathBuf) -> Option<()> {
             ("text/plain", "")
         }
         None if path == "/w.js" => ("text/javascript", WORKER),
+        None if path == "/fondo" => ("text/html; charset=utf-8", BACKGROUND),
+        None if path == "/delante" => ("text/html; charset=utf-8", FRONT),
         None => ("text/html; charset=utf-8", PAGE),
     };
     let out = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
@@ -114,6 +116,29 @@ onmessage = async () => {
   } catch (e) { postMessage([e.name + ': ' + e.message]); }
 };
 "#;
+
+/// Observa y, ya oculta, cambia algo: no se entera hasta que vuelve.
+const BACKGROUND: &str = r#"<!DOCTYPE html><title>inicio</title><script>
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const check = (ok, name, got) => console.log((ok ? 'bien ' : 'FALLO ') + name + ' ' + got);
+(async () => {
+  const root = await navigator.storage.getDirectory();
+  const got = [];
+  await new FileSystemObserver(records => got.push(...records.map(r => r.type))).observe(root);
+  document.title = 'listo';
+  while (!document.hidden) await sleep(100);
+  await root.getFileHandle('a.txt', { create: true });
+  await sleep(3000);
+  check(document.hidden && !got.length, 'oculta', got);
+  const channel = new BroadcastChannel('fondo');
+  while (document.hidden) { channel.postMessage(1); await sleep(100); }
+  for (let i = 0; i < 80 && !got.length; i++) await sleep(100);
+  check(got.join() === 'appeared', 'al volver', got);
+  document.title = 'fin';
+})().catch(e => console.log('FALLO ' + e.name + ': ' + e.message));
+</script>"#;
+
+const FRONT: &str = "<!DOCTYPE html><title>delante</title><script>new BroadcastChannel('fondo').onmessage = () => document.title = 'visto';</script>";
 
 const PAGE: &str = r#"<!DOCTYPE html><meta charset=utf-8><title>inicio</title>
 <style>body{margin:0;width:100vw;height:100vh}</style><body>
@@ -228,6 +253,39 @@ const write = async (handle, text) => { const w = await handle.createWritable();
   document.title = 'fin';
 })().catch(e => console.log('FALLO ' + e.name + ': ' + e.message));
 </script>"#;
+
+/// Con la pestana detras se mira mucho menos, y lo que cambio se dice al volver a ella.
+#[test]
+fn a_background_tab_looks_much_less_and_catches_up() {
+    let dir = std::env::temp_dir().join(format!("sillar-vigilar-fondo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let port = server(dir.clone());
+    let script = format!(
+        "navegar http://127.0.0.1:{port}/fondo\nesperar_carga\nesperar_titulo listo 180\n\
+         tecla ctrl+t\nnavegar http://127.0.0.1:{port}/delante\nesperar_titulo visto 180\n\
+         tecla ctrl+w\nesperar_titulo fin 180\nconsola consola.txt\nsalir\n"
+    );
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let opts = Options {
+        profile_dir: Some(dir.join("perfil")),
+        custom_profile: true,
+        test_script: Some(dir.join("guion.txt")),
+        window_size: Some((900, 600)),
+        child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+        no_gpu: true,
+        urls: vec!["sillar://ajustes/".into()],
+        ..Options::default()
+    };
+    let code = sillar::app::run(opts, std::time::Instant::now());
+    let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    let (console, log) = (text("consola.txt"), text("prueba.log"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let all = format!("{console}\n{log}");
+    assert_eq!(code, 0, "{all}");
+    assert!(!console.contains("FALLO"), "{all}");
+    assert_eq!(console.matches("bien ").count(), 2, "{all}");
+}
 
 #[test]
 fn changes_are_told_only_for_what_is_observed() {

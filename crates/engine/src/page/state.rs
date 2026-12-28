@@ -17,8 +17,9 @@ impl Doc {
             && !self.failed
             && !self.stopped
             && !self.blocked
-            && self.fetches.is_empty()
-            && self.queue.is_empty()
+            // El icono a medio pedir no cuenta (como en Chrome): se deja al congelar.
+            && self.fetches.values().all(|f| matches!(f, Fetch::Icon(_)))
+            && self.queue.iter().all(|q| matches!(q.1, Fetch::Icon(_)))
             && !self.view.shared.media.borrow().has_players()
             && self.dom.script().is_none_or(|s| !s.window.blocks_back_forward_cache())
     }
@@ -79,6 +80,7 @@ impl Doc {
                 self.drain(host);
                 self.restore_position(true);
                 self.restore_forms(true);
+                self.icon_after_load(host);
             }
         }
     }

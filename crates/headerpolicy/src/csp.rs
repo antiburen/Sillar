@@ -14,7 +14,7 @@ const MAX_HEADERS: usize = 16;
 /// tenga la suya cuenta como `connect-src`, nunca como «nada».
 fn directive(d: Destination) -> &'static [&'static str] {
     match d {
-        Destination::Image => &["img-src", "default-src"],
+        Destination::Image | Destination::Favicon => &["img-src", "default-src"],
         Destination::Style => &["style-src-elem", "style-src", "default-src"],
         Destination::Font => &["font-src", "default-src"],
         Destination::Media => &["media-src", "default-src"],

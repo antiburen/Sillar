@@ -467,7 +467,7 @@ impl App {
         let Ok(window) = Window::new_tooltip(el, &win.win, SRect::new(cursor.0, cursor.1, 1, 1), rgb) else { return };
         let scale = self.s.scale_override.unwrap_or_else(|| window.scale_factor());
         // A pantalla completa no hay barra de tareas que respetar.
-        let full = win.win.is_fullscreen() || win.page_fullscreen.is_some();
+        let full = win.is_fullscreen() || win.page_fullscreen.is_some();
         let mut bounds = Some(if full { window.monitor_rect() } else { window.monitor_work_area() });
         // La de una pagina no tapa nada del navegador.
         if let Source::Page { .. } = source {

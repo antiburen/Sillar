@@ -205,6 +205,81 @@ fn the_favicon_is_the_best_of_those_declared_and_the_next_if_it_fails() {
     assert_eq!(ask("<body><p></p><link rel=icon href=/a.png>").1, 1);
 }
 
+/// HTML, `rel=icon`: sin ningun icono declarado, una pagina HTTP(S) pide `/favicon.ico` al
+/// terminar de cargar.
+#[test]
+fn a_page_without_a_declared_icon_asks_for_favicon_ico() {
+    let implicit = "https://example.test/favicon.ico";
+    let ask = |head: &str, frame: bool| {
+        let mut t = Test::new();
+        t.host.shows_icons = true;
+        t.resource(implicit, "image/png", png(16, 16, [0, 0, 255, 255]));
+        if frame {
+            t.page.set_frame(FrameOptions { depth: 1, origin: "https://example.test".into(), ..FrameOptions::default() });
+        }
+        t.load(head);
+        let urls: Vec<String> = t.urls().iter().map(|u| u.to_string()).collect();
+        (urls, t.host.favicons.len())
+    };
+    assert_eq!(ask("<p>x", false), (vec![implicit.to_string()], 1));
+    // Un `href` vacio, otra relacion o un `media` que no se aplica no declaran icono.
+    for head in ["<link rel=icon href=''>", "<link rel=apple-touch-icon href=/a.png>", "<link rel=icon href=/a.png media=print>"] {
+        assert_eq!(ask(head, false).0, [implicit], "{head}");
+    }
+    // Con uno declarado, aunque falle o su tipo no se entienda, no hay mas.
+    assert_eq!(ask("<link rel=icon href=/no.png>", false).0, ["https://example.test/no.png"]);
+    assert!(ask("<link rel=icon href=/b.x type=image/x-otro>", false).0.is_empty());
+    // Ni en un marco.
+    assert!(ask("<p>x", true).0.is_empty());
+    // La CSP (`img-src`) lo rige como a cualquier imagen.
+    assert!(ask("<meta http-equiv=Content-Security-Policy content=\"img-src 'none'\"><p>x", false).0.is_empty());
+}
+
+/// El implicito no retrasa `load`, sale en Resource Timing como los demas iconos, y un script que
+/// declara o quita uno cambia cual toca.
+#[test]
+fn the_implicit_icon_comes_after_load_and_gives_way_to_a_declared_one() {
+    let base = "https://example.test";
+    let mut t = Test::scripted();
+    t.host.shows_icons = true;
+    t.host.stalled.push(format!("{base}/favicon.ico"));
+    t.load_pending("<p>x");
+    assert_eq!(t.js("document.readyState"), "complete");
+    let mut t = Test::scripted();
+    t.host.shows_icons = true;
+    for name in ["favicon.ico", "late.png"] {
+        t.resource(&format!("{base}/{name}"), "image/png", png(8, 8, [255, 0, 0, 255]));
+    }
+    t.load("<script>let atLoad; onload = () => atLoad = performance.getEntriesByType('resource').length</script>");
+    t.settle();
+    let entries = "performance.getEntriesByType('resource').map(e => e.name.split('/').pop() + ':' + e.initiatorType).join()";
+    assert_eq!(t.js("atLoad"), "0");
+    assert_eq!(t.js(entries), "favicon.ico:other");
+    t.js("const l = document.createElement('link'); l.rel = 'icon'; l.href = '/late.png'; document.head.append(l)");
+    t.settle();
+    t.js("document.querySelector('link').remove()");
+    t.settle();
+    let url = |n: &str| format!("{base}/{n}");
+    assert_eq!(t.urls(), [url("favicon.ico"), url("late.png"), url("favicon.ico")]);
+    assert_eq!(t.host.favicons.len(), 3);
+}
+
+/// El icono a medio pedir no saca el documento de la cache de ida y vuelta: se deja al congelarlo y
+/// se vuelve a pedir al volver.
+#[test]
+fn a_pending_icon_does_not_keep_the_document_out_of_the_back_forward_cache() {
+    let url = "https://example.test/favicon.ico";
+    let mut t = Test::scripted();
+    t.host.shows_icons = true;
+    t.host.stalled.push(url.to_string());
+    t.load("<p>x");
+    assert_eq!(t.urls(), [url]);
+    assert!(t.page.freeze(&mut t.host));
+    assert_eq!(t.host.cancelled, [t.host.requests[0].0]);
+    t.page.thaw(&mut t.host);
+    assert_eq!(t.urls(), [url, url]);
+}
+
 #[test]
 fn a_script_changes_the_favicon() {
     let red = png(8, 8, [255, 0, 0, 255]);

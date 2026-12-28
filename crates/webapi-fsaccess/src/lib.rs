@@ -44,7 +44,7 @@ const FUNCTIONS: [&str; 3] = ["showOpenFilePicker", "showSaveFilePicker", "showD
 
 type Native = fn(&Rc<Cx>, &mut Runtime, &CallInfo) -> Res<Value>;
 
-const NATIVES: [(&str, u32, Native); 22] = [
+const NATIVES: [(&str, u32, Native); 23] = [
     ("gesture", 0, gesture as Native),
     ("streams", 0, streams),
     ("save", 2, save),
@@ -67,6 +67,7 @@ const NATIVES: [(&str, u32, Native); 22] = [
     ("moveFile", 4, move_file),
     ("accessOpen", 2, access::open),
     ("later", 2, later),
+    ("hidden", 0, hidden),
 ];
 
 /// Define los nombres donde hay selectores o sistema de archivos del origen. No evalua nada hasta
@@ -189,6 +190,11 @@ fn later(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let now = cx.now();
     cx.page.borrow_mut().ev.add_timer(now, now + ms, None, 0, callback, none);
     Ok(Value::UNDEFINED)
+}
+
+/// La pagina esta oculta (en un worker, nunca).
+fn hidden(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
+    Ok(Value::boolean(cx.page.borrow().hidden))
 }
 
 /// Gasta la pulsacion del usuario, si la hay.

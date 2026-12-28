@@ -740,6 +740,13 @@ usa moviendo su reproductor perdería la ventana flotante de vídeo que hoy sí 
 - Faltan: arrastrar desde el Explorador, el selector sin JavaScript y `navigator.share`. Las API de
   abrir y guardar (`showOpenFilePicker` y compania) estan hechas.
 
+## `registerProtocolHandler`
+
+`navigator.registerProtocolHandler` y `unregisterProtocolHandler`, en contexto seguro, hacen las comprobaciones de la
+norma: esquema de la lista o `web+` y minusculas (`SecurityError`), `%s` en la direccion y que se pueda leer
+(`SyntaxError`), y `http(s)` del mismo origen (`SecurityError`). No registran nada: hace falta preguntar al usuario, y
+la norma deja cancelar la peticion.
+
 ## Sistema de archivos del origen (`navigator.storage.getDirectory`)
 
 Ventanas y workers dedicados, en contextos seguros: `FileSystemHandle`, `FileSystemFileHandle`,
@@ -780,7 +787,7 @@ indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen
 En ventanas y workers dedicados de contexto seguro, sobre lo que el usuario ya dio (archivo o carpeta) y sobre el
 sistema de archivos del origen: `observe(handle, {recursive})`, `unobserve`, `disconnect` y registros `appeared`,
 `disappeared`, `modified`, `moved`, `unknown` y `errored`. No usa avisos del sistema operativo: el guion
-(`fsaccess.js`) mira lo observado cada segundo y compara nombres, tamanos y fechas, con las mismas peticiones que un
+(`fsaccess.js`) mira lo observado cada segundo (con la pagina oculta, treinta veces menos, y en cuanto vuelve a verse) y compara nombres, tamanos y fechas, con las mismas peticiones que un
 manejador (`Survey`, un listado con tamanos y fechas; `getFile` en un archivo suelto), asi que no ve nada que la
 pagina no pudiera leer ya.
 
@@ -789,8 +796,8 @@ dejan todo igual); un movimiento es un archivo que se va y otro que llega con el
 carpeta renombrada son una `disappeared`, una `appeared` y un `moved` por archivo. Topes: 64 observaciones por
 documento, 5.000 entradas por observacion (`QuotaExceededError` al observar, `errored` si se pasa despues), 1.000
 registros por aviso (mas: uno solo `unknown`) y como mucho un aviso por observacion y periodo; el periodo crece con lo
-observado (2 ms por entrada, minimo 1 s). Cada mirada de una carpeta recursiva es una peticion por carpeta, y en una
-pestana en segundo plano se sigue mirando. No existe en `SharedWorker` ni en service workers.
+observado (2 ms por entrada, minimo 1 s). Cada mirada de una carpeta recursiva es una peticion por carpeta. Un worker
+no sabe si su pagina se ve: mira siempre al mismo ritmo. No existe en `SharedWorker` ni en service workers.
 
 ## WebCodecs: datos, `ImageDecoder`, `AudioDecoder` y `VideoDecoder`
 

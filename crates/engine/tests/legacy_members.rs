@@ -132,3 +132,38 @@ fn a_select_shows_its_picker_after_a_gesture() {
     t.key(Key::Enter);
     assert_eq!(t.js("log.join()"), "abre,b");
 }
+
+/// `registerProtocolHandler` y `unregisterProtocolHandler` comprueban el esquema y la URL como la
+/// norma (el registro, que pide preguntar al usuario, no se hace).
+#[test]
+fn protocol_handlers_are_checked_like_the_standard_says() {
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><base href='/base/'><body>");
+    let outcome = "const f = (m, s, u) => { try { return String(navigator[m](s, u)); } catch (e) { return e.name; } };
+        const both = (s, u) => { const a = f('registerProtocolHandler', s, u), b = f('unregisterProtocolHandler', s, u); return a === b ? a : a + '/' + b; };";
+    t.js(outcome);
+    for (code, want) in [
+        ("both('mailto', 'ver?d=%s')", "undefined"),
+        ("both('MailTo', 'https://example.test/x#%s')", "undefined"),
+        ("both('web+soup', '%s')", "undefined"),
+        ("both('http', 'x?%s')", "SecurityError"),
+        ("both('web+', 'x?%s')", "SecurityError"),
+        ("both('web+s2', 'x?%s')", "SecurityError"),
+        ("both('mailto:', 'x?%s')", "SecurityError"),
+        ("both('mailto', 'x?q=1')", "SyntaxError"),
+        ("both('mailto', 'https://%s/')", "SyntaxError"),
+        ("both('mailto', 'https://otro.test/?%s')", "SecurityError"),
+        ("both('mailto', 'data:text/html,%s')", "SecurityError"),
+        ("f('registerProtocolHandler', 'mailto')", "SyntaxError"),
+        ("try { navigator.registerProtocolHandler('mailto'); } catch (e) { e.name }", "TypeError"),
+    ] {
+        assert_eq!(t.js(code), want, "{code}");
+    }
+}
+
+#[test]
+fn protocol_handlers_only_exist_in_secure_contexts() {
+    let mut t = Test::scripted();
+    t.load_as("http://example.test/", "text/html", b"<!DOCTYPE html><body>");
+    assert_eq!(t.js("[typeof navigator.registerProtocolHandler, typeof navigator.unregisterProtocolHandler].join()"), "undefined,undefined");
+}

@@ -25,10 +25,10 @@ pub use scripts::ScriptFontSet;
 use limits::*;
 use sillar_css::values::{ContentItem, Display, FontFamily};
 use sillar_css::{
-    DeclarationBlock, Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, ParseOptions, PropertyValue, PseudoElement, StyleEngine,
-    values::Content,
+    ComputedStyle, DeclarationBlock, Font as CssFont, FontDisplay, FontFaceRule, FontSource as CssSource, ParseOptions, PropertyValue, PseudoElement,
+    StyleEngine, values::Content,
 };
-use sillar_dom::Document;
+use sillar_dom::{Document, NodeId};
 use sillar_pool::{self as pool, Waker};
 use sillar_text::{FaceInfo, FaceTweaks, Font, FontBytes, FontDb, FontSource, FontStyle};
 use std::cell::OnceCell;
@@ -430,7 +430,9 @@ impl WebFonts {
 
     /// Busca que caras necesita el texto que se muestra e inicia sus descargas. Como en Chrome,
     /// el texto que no se pinta (`display: none`, el de `<script>` y `<style>`) no pide fuentes.
-    pub fn needed(&mut self, doc: &Document, styles: &StyleEngine, now: Instant) -> (Vec<FontRequest>, bool) {
+    /// `apart`: los estilos de lo que se pinta sin tener caja (el texto SVG de un `<pattern>`, de
+    /// una mascara...), que el recorrido del arbol no ve.
+    pub fn needed(&mut self, doc: &Document, styles: &StyleEngine, apart: &HashMap<NodeId, Rc<ComputedStyle>>, now: Instant) -> (Vec<FontRequest>, bool) {
         let mut out = Vec::new();
         if !self.faces.iter().any(|f| matches!(f.state, State::Idle)) {
             return (out, false);
@@ -482,6 +484,14 @@ impl WebFonts {
                 } else {
                     break;
                 }
+            }
+        }
+        for (&n, st) in apart {
+            if st.layout.display == Display::None || !doc.element(n).is_some_and(|e| matches!(&*e.name.as_str(), "text" | "tspan" | "textPath" | "a")) {
+                continue;
+            }
+            for t in doc.children(n).filter_map(|c| doc.get(c)?.as_text()) {
+                self.want(&st.font, t, &mut groups, &mut seen);
             }
         }
         let mut ready = false;

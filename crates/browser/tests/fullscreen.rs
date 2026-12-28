@@ -184,6 +184,31 @@ fn a_click_fills_the_window_and_the_user_always_gets_out() {
     assert_eq!(screen, want, "registro: {log}");
 }
 
+/// F11 en modo de prueba no toca la pantalla: la ventana sigue igual de ancha, la pagina se queda
+/// sin las barras, y otro F11 las devuelve.
+#[test]
+fn f11_in_test_mode_never_fills_the_real_screen() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let page = r#"<!doctype html><title>cargando</title><script>
+const say = () => document.title = 'listo ' + (innerWidth === 900) + ' ' + (innerHeight > 520);
+onload = say;
+onresize = () => document.title = 'tam ' + (innerWidth === 900) + ' ' + (innerHeight > 520);
+</script>"#;
+    let port = server("127.0.0.1", page.to_string());
+    let script = [
+        &format!("navegar http://127.0.0.1:{port}/\nesperar_carga\nesperar_titulo listo 120\ntitulo titulos.txt\n"),
+        "tecla f11\nesperar_titulo tam 120\ntitulo titulos.txt\npantalla pantalla.txt\n",
+        "js document.title = 'otra'\nesperar_titulo otra 120\n",
+        "tecla f11\nesperar_titulo tam 120\ntitulo titulos.txt\npantalla pantalla.txt\nsalir\n",
+    ]
+    .concat();
+    let (titles, screen, log) = run("f11", &script);
+    assert_eq!(titles, ["listo true false", "tam true true", "tam true false"], "registro: {log}");
+    assert_eq!(screen, ["normal sin_barras", "normal con_barras"], "registro: {log}");
+}
+
 /// Cuando la ventana cambia de tamano al entrar o salir, la pagina recibe de una vez el tamano
 /// final: ni la ventana vieja sin las barras ni la pantalla con ellas (cada tamano de mas era un
 /// relayout y un fotograma equivocado).

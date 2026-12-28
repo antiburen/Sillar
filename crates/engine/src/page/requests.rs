@@ -364,15 +364,15 @@ impl Doc {
             self.queue.push_back((req, what, csp));
             return;
         }
-        // El icono de la pagina lo pide el navegador para si: no es un recurso del documento.
+        // El icono tambien sale en Resource Timing, como `other` (como en Chrome).
         let initiator = match what {
             Fetch::Image(ref k) => Some(if self.view.css_images.contains(k) { "css" } else { "img" }),
             // La que importa otra hoja la pide el CSS.
             Fetch::Sheet(l) => Some(if self.loading.get(&l).is_some_and(|l| l.parent.is_some()) { "css" } else { "link" }),
             Fetch::Font(_) => Some("css"),
-            Fetch::Sprite(_) => Some("other"),
+            Fetch::Sprite(_) | Fetch::Icon(_) => Some("other"),
             Fetch::Preload(..) => Some("link"),
-            Fetch::Script(..) | Fetch::Icon(_) | Fetch::Blank(..) => None,
+            Fetch::Script(..) | Fetch::Blank(..) => None,
         };
         let url = req.url.clone();
         let id = match csp {
@@ -628,10 +628,14 @@ impl Doc {
         }
         self.counts.1 += 1;
         let network_blank = matches!(what, Fetch::Blank(..));
-        if !matches!(what, Fetch::Script(..) | Fetch::Blank(..)) {
+        let buffered = self.buffers.remove(&id);
+        // El icono implicito que no llego a tener respuesta (el navegador no lo vuelve a pedir, o
+        // la CSP no lo deja) no deja entrada en Resource Timing.
+        if matches!(what, Fetch::Icon(_)) && self.icons.node.is_none() && buffered.is_none() {
+            self.js(move |w| w.resource_claimed(perf_key(id)));
+        } else if !matches!(what, Fetch::Script(..) | Fetch::Blank(..)) {
             self.js(move |w| w.resource_finished(perf_key(id), ok));
         }
-        let buffered = self.buffers.remove(&id);
         if let Fetch::Script(sid, _, integrity) = what {
             let mut ok = ok;
             if let Some((head, bytes)) = buffered {

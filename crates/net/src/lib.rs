@@ -19,6 +19,7 @@ mod cookie_watch;
 pub mod cookies;
 mod decode;
 mod error;
+pub mod favicon;
 mod fed;
 mod fetch;
 mod follow;
@@ -65,7 +66,7 @@ pub use fed::{Feed, Feeder};
 pub use follow::Chain;
 pub use headers::Headers;
 pub use pipe::STREAM_MEMORY;
-pub use policy::{CHROME_MAJOR, compute_referrer, default_user_agent};
+pub use policy::{CHROME_MAJOR, compute_referrer, default_user_agent, is_javascript_mime};
 pub use request::{
     AddressSpace, Body, BodySource, BodyStore, CacheMode, CredentialsMode, Destination, LocalFolder, LocalRead, Login, Method, Mode, Priority, RedirectCheck,
     RedirectMode, ReferrerPolicy, Request, UploadProgress,

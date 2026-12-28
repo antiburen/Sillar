@@ -92,6 +92,45 @@ fn a_full_restyle_requests_the_images_of_shadow_trees() {
     assert_eq!(urls, ["antes-honda.png", "antes-sombra.png", "honda.png", "luz.png", "sombra.png"]);
 }
 
+/// El texto de un recurso SVG no tiene caja, pero se pinta por referencia: su fuente web se pide
+/// y se usa, tambien la que dan las hojas. El de un `<svg>` oculto, no.
+#[test]
+fn fonts_of_text_inside_svg_resources_are_requested_and_used() {
+    const STYLE: &str = "<!DOCTYPE html><style>@font-face{font-family:F;src:url(f.ttf)} text{font-family:F;font-size:20px}</style>";
+    let asked = |svg: &str| {
+        let mut t = Test::new();
+        t.load(&format!("{STYLE}{svg}"));
+        t.paint();
+        t.urls().len()
+    };
+    for inside in [
+        "<defs><text y=20>x</text></defs>",
+        "<pattern id=p><g><text y=20><tspan>x</tspan></text></g></pattern>",
+        "<marker id=m><text y=20>x</text></marker>",
+        "<mask id=m><text y=20>x</text></mask>",
+        "<clipPath id=c><text y=20>x</text></clipPath>",
+        "<defs><pattern id=p><text y=20>x</text></pattern></defs>",
+    ] {
+        assert_eq!(asked(&format!("<svg width=50 height=50>{inside}</svg>")), 1, "{inside}");
+    }
+    assert_eq!(asked("<svg style='display:none'><defs><text y=20>x</text></defs></svg>"), 0);
+    assert_eq!(asked("<svg width=50 height=50><defs><text y=20 style='display:none'>x</text></defs></svg>"), 0);
+    // Y con ella se pinta.
+    let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
+    let Ok(arial) = std::fs::read(dir.join("arial.ttf")) else {
+        omitida("sin Arial en el sistema");
+        return;
+    };
+    let mut t = Test::new();
+    t.resource("https://example.test/dir/f.ttf", "font/ttf", arial);
+    t.load(&format!(
+        "{STYLE}<svg width=80 height=80><pattern id=p width=80 height=80 patternUnits=userSpaceOnUse><text y=20>Hola</text></pattern>\
+         <rect width=80 height=80 fill='url(#p)'/></svg>"
+    ));
+    let painted = painted_fonts(&t.paint());
+    assert!(!painted.is_empty() && painted.iter().all(|f| f.0 == "Arial"), "{painted:?}");
+}
+
 #[test]
 fn web_fonts_load_when_text_needs_them() {
     let mut t = Test::new();

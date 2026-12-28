@@ -649,6 +649,7 @@ pub struct Processes {
     pub(crate) printing: std::collections::BTreeMap<PageId, crate::print::Printing>,
     /// Peticiones con `keepalive` de documentos retirados, en vuelo.
     pub(crate) keepalive: keepalive::Keepalive,
+    favicons: sillar_net::favicon::Missing,
     pub(crate) pip: crate::frames::pip::Pip,
     /// Paginas cerradas cuyo documento aun puede enviar lo de un documento retirado.
     pub(crate) closed: storage_access::ClosedPages,
@@ -778,6 +779,7 @@ impl Processes {
             fs: Default::default(),
             printing: Default::default(),
             keepalive: keepalive::Keepalive::default(),
+            favicons: Default::default(),
             pip: Default::default(),
             closed: Default::default(),
             waited_notices: 0,
@@ -1950,6 +1952,7 @@ impl Processes {
             self.scripts.forget_incognito();
             self.forget_private_data_clears();
             self.forget_private_capture();
+            self.favicons.forget_private();
             self.sw_close_incognito();
             self.shared_clear(true, |_, _| true);
         }
@@ -3337,6 +3340,12 @@ impl Processes {
                     return;
                 }
                 let reply_err = |code: NetErrorCode| ToRenderer::NetEnd { page, request, error: Some(code), body: None };
+                // El `/favicon.ico` implicito: solo el del documento principal de una pestana.
+                let (implicit, main) = (destination == sillar_protocol::Destination::Favicon, (!framed && !self.shared.is_hidden(page)).then_some(&own));
+                let Ok(icon) = self.favicons.ask(implicit, &url, main, p.net.incognito) else {
+                    let _ = self.send(host_id, reply_err(NetErrorCode::Failed));
+                    return;
+                };
                 let mut log = self.cfg.net_log.as_ref().map(|l| {
                     let who = format!("{} {page:?} {}", if framed { "marco" } else { "pagina" }, ctx.url.as_str().chars().take(300).collect::<String>());
                     l.begin(&method, &url, who, format!("{destination:?} {mode:?} {credentials:?} {redirect:?}"))
@@ -3450,7 +3459,7 @@ impl Processes {
                 let spawned = std::thread::Builder::new().name("sillar-fetch".into()).stack_size(256 << 10).spawn(move || {
                     // Ocupa su sitio en las cuentas hasta que acaba.
                     let _thread = thread;
-                    let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask, relay);
+                    let outcome = broker::pump_parking(fetch, chan, (page, request), csp, slot, log, &gone, pace, park, ask, relay, icon);
                     inbox.push(HostMsg::FetchDone { page, request, id, outcome });
                 });
                 if spawned.is_err() {

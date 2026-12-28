@@ -266,7 +266,8 @@ No hay: ML-KEM-512 y 1024, ML-DSA, comprobacion por pares de una clave importada
 - Algoritmos modernos (ML-KEM, ML-DSA, AES-OCB, ChaCha20-Poly1305, SHA-3, Argon2, KMAC), Ed448 y X448.
 
 ## `SubtleCrypto.supports`
-Contesta por lo que hay aqui, mirando nombres y parametros sin claves ni datos. Por eso no coincide con Chrome donde lo
+Contesta por lo que hay aqui, mirando nombres y parametros sin claves ni datos (y donde no hay hilos, como en un
+worker, generar un RSA de mas de 4096 bits es `false`, lo que dara `generateKey`). Por eso no coincide con Chrome donde lo
 que se puede hacer no coincide: aqui es `true` AES de 192 bits, y `false` pedir a ECDH o X25519 mas bits de los que da el
 secreto, a HKDF mas de 255 resumenes, PBKDF2 con cero iteraciones, AES-GCM con `iv` vacio o envolver y derivar hacia un
 algoritmo que no sirve para eso. `encapsulate*`, `decapsulate*` y `getPublicKey` son `false`.

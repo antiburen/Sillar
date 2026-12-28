@@ -116,12 +116,16 @@ fn job(heavy: bool, bytes: usize, work: impl FnOnce() -> Outcome + Send + 'stati
     Ok(Job { heavy, bytes, work: Box::new(work) })
 }
 
+/// El miembro numerico `name`.
+fn number(n: &Normalized, name: &str) -> Option<usize> {
+    n.members.iter().find(|(k, _)| *k == name).and_then(|(_, v)| if let c::Value::Num(x) = v { Some(*x as usize) } else { None })
+}
+
 /// Cota de lo que ocupa el resultado de generar una clave.
 fn generated_bytes(n: &Normalized) -> usize {
-    let num = |m: &str| n.members.iter().find(|(k, _)| *k == m).and_then(|(_, v)| if let c::Value::Num(x) = v { Some(*x as usize) } else { None });
     match n.alg {
-        c::Alg::Hmac => num("length").map_or(128, |l| l.div_ceil(8)),
-        a if is_rsa(a) => num("modulusLength").map_or(0, |l| l.div_ceil(8) * 6),
+        c::Alg::Hmac => number(n, "length").map_or(128, |l| l.div_ceil(8)),
+        a if is_rsa(a) => number(n, "modulusLength").map_or(0, |l| l.div_ceil(8) * 6),
         // Un par EC u OKP (P-521: escalar y dos coordenadas de 66 bytes, y la publica) y su estado.
         _ => 1024,
     }
@@ -552,7 +556,11 @@ fn supported(cx: &Cx, rt: &mut Runtime, op: &str, alg: Value, other: Option<Valu
         "sign" => checked(cx, rt, alg, Op::Sign)?,
         "verify" => checked(cx, rt, alg, Op::Verify)?,
         "digest" => checked(cx, rt, alg, Op::Digest)?,
-        "generateKey" => checked(cx, rt, alg, Op::GenerateKey)?,
+        "generateKey" => {
+            let n = normalize(cx, rt, alg, Op::GenerateKey)?;
+            // Lo mismo que dara `generateKey`, que sin hilos no genera los RSA mas grandes.
+            c::check_params(Op::GenerateKey, &n, None) && (!is_rsa(n.alg) || crate::jobs::rsa_fits_here(cx, number(&n, "modulusLength").unwrap_or(0)))
+        }
         "importKey" => checked(cx, rt, alg, Op::ImportKey)?,
         "exportKey" => exportable(cx, rt, alg)?,
         "deriveBits" => c::check_params(Op::DeriveBits, &normalize(cx, rt, alg, Op::DeriveBits)?, length),

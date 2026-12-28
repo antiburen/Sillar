@@ -1678,6 +1678,9 @@ mod tests {
         e.settle(h);
         e.document_end(h, None);
         e.settle(h);
+        // El `/favicon.ico` que pide el motor tras `load` no es del script: estas pruebas miran lo
+        // que sale por el documento.
+        h.out.retain(|m| !matches!(m, ToBrowser::Fetch { destination: sillar_protocol::Destination::Favicon, .. }));
     }
 
     fn console(out: &[ToBrowser], doc: DocumentId) -> Vec<String> {

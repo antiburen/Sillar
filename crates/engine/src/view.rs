@@ -1820,7 +1820,7 @@ impl View {
             self.rebuild_fonts(doc);
             return self.flush(doc, now);
         }
-        let (req, ready) = self.fonts.needed(doc, &self.styles, now);
+        let (req, ready) = self.fonts.needed(doc, &self.styles, &self.svg_hidden.1, now);
         self.want_fonts.extend(req);
         if ready {
             // Fuentes locales: ya estan disponibles.

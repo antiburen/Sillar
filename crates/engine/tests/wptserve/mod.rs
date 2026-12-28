@@ -1393,7 +1393,7 @@ impl Server {
             if url.scheme() == "https" {
                 let dest = match req.destination {
                     Destination::Style => "style",
-                    Destination::Image => "image",
+                    Destination::Image | Destination::Favicon => "image",
                     Destination::Font => "font",
                     Destination::Script => "script",
                     Destination::Empty => "empty",

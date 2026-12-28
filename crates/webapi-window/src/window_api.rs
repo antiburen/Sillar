@@ -18,6 +18,9 @@ pub(crate) use sillar_webapi_core::window_api::*;
 pub(crate) fn finish_realm(cx: &Cx, rt: &mut Runtime) -> Res<()> {
     let secure = crate::page::secure_context(cx);
     let mut gone = Vec::new();
+    if !secure {
+        gone.extend(["registerProtocolHandler", "unregisterProtocolHandler"]);
+    }
     if !secure || PHYSICAL_MEMORY_MB.load(std::sync::atomic::Ordering::Relaxed) == 0 {
         gone.push("deviceMemory");
     }
@@ -418,6 +421,8 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
         .getter("credentials", |cx, rt, _| plain(cx, rt, "CredentialsContainer", "credentials"))
         .getter("mediaDevices", |cx, rt, _| media_devices(cx, rt))
         .method("javaEnabled", 0, |_, _, _| boolean(false))
+        .method("registerProtocolHandler", 2, crate::protocol_handlers::register)
+        .method("unregisterProtocolHandler", 2, crate::protocol_handlers::unregister)
         .getter("mediaSession", |cx, rt, call| (crate::areas::areas().media_session)(cx, rt, call.this))
         .getter("userActivation", |cx, rt, _| plain(cx, rt, "UserActivation", "userActivation"))
         .obj(rt, reg);

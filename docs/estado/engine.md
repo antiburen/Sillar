@@ -226,7 +226,12 @@ No soportado o pendiente:
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento
   con `filter` o `backdrop-filter` los enlaces se pintan como no visitados, para que el tiempo del filtro no lo delate
   (Chrome sí los pinta). Las mezclas (`mix-blend-mode`) no llevan esa condición.
-- La página no pide `/favicon.ico` si no lo declara. De los `<link rel=icon>` se pide uno: antes un SVG, luego el de
+- Sin un `<link rel=icon>` declarado (o si su SVG no dibuja nada y no hay otro), el documento principal `http(s)` pide
+  `/favicon.ico` tras `load`: va con las cookies, la CSP (`img-src`) y el `Referer` de una imagen del documento, sin
+  retrasarlo. El navegador apunta por origen y sesión el que falla (un estado no 2xx, HTML o un error de red) y no lo
+  vuelve a pedir; Chrome solo apunta el 404. Como en Chrome, los iconos salen en `performance` (`initiatorType`
+  `other`). Un icono a medio pedir no impide entrar en la caché de ida y vuelta: se abandona y se vuelve a pedir al
+  volver. Un enlace declarado que falla no lleva a `/favicon.ico`. De los `<link rel=icon>` se pide uno: antes un SVG, luego el de
   `sizes=any`, el mapa de bits de 32 px o más más cercano, uno sin medidas y por último uno menor; entre iguales el
   último (HTML), sin los de `media` que no toca o `type` desconocido, y si falla el siguiente (hasta 8). Los de la
   cabecera se eligen al llegar al `body`; un script que los cambie, añada o quite vuelve a elegir. El SVG se dibuja a

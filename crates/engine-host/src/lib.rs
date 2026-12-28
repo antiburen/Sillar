@@ -54,6 +54,9 @@ pub enum Destination {
     /// Script de un worker: el principal, sus `import` estaticos y `<link rel=preload as=worker>`
     /// (`worker-src`).
     Worker,
+    /// El `/favicon.ico` de una pagina que no declara icono: es una imagen, y si no esta el
+    /// integrador puede no volver a pedirlo.
+    Favicon,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -597,6 +600,11 @@ pub trait Host {
     fn set_title(&mut self, title: &str);
     /// Icono RGBA no premultiplicado, de 64x64 como mucho.
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>);
+    /// El integrador ensena el icono de la pagina y quiere el `/favicon.ico` de las que no
+    /// declaran ninguno (HTML, `rel=icon`).
+    fn default_icon(&self) -> bool {
+        false
+    }
     fn set_cursor(&mut self, cursor: Cursor);
     /// El integrador admite arrastrar y soltar (ver `Page::drag`).
     fn drag_enabled(&self) -> bool {

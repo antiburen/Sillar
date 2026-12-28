@@ -295,6 +295,14 @@ fn services(cx: &Cx) -> Option<Box<dyn Fn() + Send + Sync>> {
     Some(Box::new(move || s.wake()))
 }
 
+/// Sin hilos, lo que mas genera RSA `sillar-crypto` en la propia llamada.
+const UNSTOPPABLE_RSA_BITS: usize = 4096;
+
+/// Si `generateKey` puede generar aqui un par RSA de `bits`: los grandes piden otro hilo.
+pub(crate) fn rsa_fits_here(cx: &Cx, bits: usize) -> bool {
+    bits <= UNSTOPPABLE_RSA_BITS || services(cx).is_some()
+}
+
 /// Hay operaciones de esta ventana esperando en otros hilos o su turno.
 fn busy(cx: &Cx) -> bool {
     cx.crypto.borrow().as_ref().and_then(|b| b.downcast_ref::<Jobs>()).is_some_and(|j| !j.order.is_empty())

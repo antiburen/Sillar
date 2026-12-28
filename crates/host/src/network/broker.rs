@@ -138,7 +138,7 @@ pub fn destination(d: p::Destination) -> Destination {
         p::Destination::Script => Destination::Script,
         p::Destination::AudioWorklet => Destination::AudioWorklet,
         p::Destination::Style => Destination::Style,
-        p::Destination::Image => Destination::Image,
+        p::Destination::Image | p::Destination::Favicon => Destination::Image,
         p::Destination::Font => Destination::Font,
         p::Destination::Media => Destination::Media,
         p::Destination::Worker => Destination::Worker,
@@ -437,7 +437,7 @@ pub fn opaque_content_class(content_type: &str) -> String {
         Some(c) => format!("{class}; charset={c}"),
         None => class.to_string(),
     };
-    if is_javascript_mime(&m) {
+    if sillar_net::is_javascript_mime(&m) {
         with_charset("text/javascript")
     } else if m == "text/css" {
         with_charset("text/css")
@@ -448,29 +448,6 @@ pub fn opaque_content_class(content_type: &str) -> String {
     } else {
         with_charset("application/octet-stream")
     }
-}
-
-/// Tipos MIME de JavaScript (MIME Sniffing).
-fn is_javascript_mime(m: &str) -> bool {
-    matches!(
-        m,
-        "application/ecmascript"
-            | "application/javascript"
-            | "application/x-ecmascript"
-            | "application/x-javascript"
-            | "text/ecmascript"
-            | "text/javascript"
-            | "text/javascript1.0"
-            | "text/javascript1.1"
-            | "text/javascript1.2"
-            | "text/javascript1.3"
-            | "text/javascript1.4"
-            | "text/javascript1.5"
-            | "text/jscript"
-            | "text/livescript"
-            | "text/x-ecmascript"
-            | "text/x-javascript"
-    )
 }
 
 /// Las cabeceras que llegan al renderer: las que sus scripts pueden leer
@@ -729,7 +706,7 @@ pub fn pump(
     // La de una peticion cuyo renderer avisa de lo que consume del cuerpo.
     pace: Option<Arc<Pace>>,
 ) {
-    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None, None, false);
+    pump_parking(fetch, chan, (page, request), csp, worker, log, gone, pace, None, None, false, None);
 }
 
 /// Como [`pump`], para un `fetch()` sin CORS: el cuerpo de una opaca, que la pagina no lee, se
@@ -748,6 +725,8 @@ pub(crate) fn pump_parking(
     ask: Option<crate::host::auth::Ask>,
     // El renderer es el de un service worker (ver [`relay_headers`]).
     relay: bool,
+    // La de un `/favicon.ico` implicito (ver [`sillar_net::favicon`]).
+    icon: Option<sillar_net::favicon::Watch>,
 ) -> crate::host::auth::Outcome {
     use crate::host::auth::Outcome;
     // Un 401 que pregunta: todo lo suyo se junta aqui en vez de salir.
@@ -816,6 +795,7 @@ pub(crate) fn pump_parking(
             },
         };
         let Some(ev) = ev else { break };
+        icon.iter().for_each(|w| w.see(&ev));
         if let Some(e) = log.as_mut() {
             match &ev {
                 Event::Head(h) => e.response(h),

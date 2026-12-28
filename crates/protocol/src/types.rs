@@ -281,7 +281,7 @@ impl InputEvent {
 
 wire_unit_enum! {
     /// Destino de una peticion de subrecurso. Las navegaciones no van por aqui.
-    pub enum Destination { Script = 0, Style = 1, Image = 2, Font = 3, Media = 4, Worker = 5, Manifest = 6, Empty = 7, AudioWorklet = 8 }
+    pub enum Destination { Script = 0, Style = 1, Image = 2, Font = 3, Media = 4, Worker = 5, Manifest = 6, Empty = 7, AudioWorklet = 8, Favicon = 9 }
 }
 
 wire_unit_enum! {

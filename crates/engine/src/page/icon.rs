@@ -21,10 +21,12 @@ const MAX_TRIES: usize = 8;
 #[derive(Default)]
 pub(crate) struct Icons {
     /// El `<link>` elegido y la direccion que se pidio.
-    node: Option<NodeId>,
+    pub(super) node: Option<NodeId>,
     asked: String,
     /// Las que no valieron (error de red o formato que no se entiende).
     failed: Vec<String>,
+    /// El documento ya disparo `load`: si no declara icono, toca `/favicon.ico`.
+    loaded: bool,
 }
 
 /// Lo que dicen `type` y `sizes` de un candidato: mayor es mejor; `None` si su tipo no se admite.
@@ -62,9 +64,10 @@ fn rank(kind: &str, sizes: &str, path: &str) -> Option<(u8, i64)> {
 
 impl Doc {
     /// El mejor de los `<link rel=icon>` del documento (con `media` que se aplique), y entre
-    /// iguales el ultimo en orden de arbol.
-    fn best_icon(&self) -> Option<(NodeId, String)> {
+    /// iguales el ultimo en orden de arbol. Y si declara alguno, valga o no.
+    fn best_icon(&self) -> (Option<(NodeId, String)>, bool) {
         let doc = self.dom.doc();
+        let mut declared = false;
         let links = doc.descendants(doc.root()).filter_map(|n| {
             let e = doc.element(n).filter(|e| e.is_html("link"))?;
             if !e.attr("rel")?.split_ascii_whitespace().any(|w| w.eq_ignore_ascii_case("icon")) {
@@ -75,16 +78,24 @@ impl Doc {
             }
             let href = e.attr("href").map(trim).filter(|h| !h.is_empty())?;
             let url = self.base.join(href).ok().filter(|u| loads(u, &self.base))?;
+            declared = true;
             let rank = rank(e.attr("type").unwrap_or(""), e.attr("sizes").unwrap_or(""), url.path())?;
             let url = url.as_str().to_string();
             (!self.icons.failed.contains(&url)).then_some((rank, n, url))
         });
-        links.max_by_key(|c| c.0).map(|(_, n, url)| (n, url))
+        let best = links.max_by_key(|c| c.0).map(|(_, n, url)| (n, url));
+        (best, declared)
     }
 
     /// Pide el icono que toca, si no es el que ya se pidio.
     pub(crate) fn pick_icon(&mut self, host: &mut dyn Host) {
-        let Some((n, url)) = self.best_icon() else { return };
+        let (best, declared) = self.best_icon();
+        let Some((n, url)) = best else {
+            if !declared {
+                self.default_icon(host);
+            }
+            return;
+        };
         self.icons.node = Some(n);
         if url == self.icons.asked {
             return;
@@ -93,6 +104,49 @@ impl Doc {
         let Some(e) = self.dom.doc().element(n) else { return };
         let (cors, policy) = (e.attr("crossorigin").map(str::to_string), e.attr("referrerpolicy").map(str::to_string));
         let req = self.request(&url, Destination::Image, cors.as_deref(), policy.as_deref());
+        self.start(host, req, Fetch::Icon(url));
+    }
+
+    /// Acabada la carga se pide `/favicon.ico` si no hay icono declarado; antes no, para no
+    /// pedirlo cuando un script aun puede declarar uno.
+    pub(crate) fn icon_after_load(&mut self, host: &mut dyn Host) {
+        self.icons.loaded = true;
+        self.pick_icon(host);
+    }
+
+    /// Abandona el icono a medio pedir: el documento se va a la cache de ida y vuelta.
+    pub(crate) fn drop_icon_fetches(&mut self, host: &mut dyn Host) {
+        let icon = |f: &Fetch| matches!(f, Fetch::Icon(_));
+        let gone: Vec<RequestId> = self.fetches.iter().filter(|f| icon(f.1)).map(|f| *f.0).collect();
+        let waiting = self.queue.len();
+        self.queue.retain(|q| !icon(&q.1));
+        let dropped = gone.len() + (waiting - self.queue.len());
+        for id in gone {
+            self.fetches.remove(&id);
+            self.buffers.remove(&id);
+            host.cancel_fetch(id);
+            self.js(move |w| w.resource_claimed(super::perf_key(id)));
+        }
+        if dropped > 0 {
+            self.counts.1 += dropped as u32;
+            self.icons.asked.clear();
+        }
+    }
+
+    /// HTML, `rel=icon`: sin ninguno declarado, el `/favicon.ico` de una pagina HTTP(S). Solo el
+    /// documento principal de un integrador que ensena iconos.
+    fn default_icon(&mut self, host: &mut dyn Host) {
+        self.icons.node = None;
+        if !self.icons.loaded || self.view.env.subframe || !matches!(self.url.scheme(), "http" | "https") || !host.default_icon() {
+            return;
+        }
+        let Ok(url) = self.url.join("/favicon.ico") else { return };
+        let url = url.as_str().to_string();
+        if url == self.icons.asked || self.icons.failed.contains(&url) {
+            return;
+        }
+        self.icons.asked.clone_from(&url);
+        let req = self.request(&url, Destination::Favicon, None, None);
         self.start(host, req, Fetch::Icon(url));
     }
 

@@ -2393,6 +2393,7 @@ fn parse_key(s: &str) -> (u16, Modifiers) {
             "pagedown" => key = vk::PAGE_DOWN,
             "delete" | "supr" => key = vk::DELETE,
             "back" | "retroceso" => key = vk::BACK,
+            "f11" => key = vk::F11,
             "plus" | "mas" => key = 0xBB,
             "minus" | "menos" => key = 0xBD,
             "medios_siguiente" => key = 0xB0,

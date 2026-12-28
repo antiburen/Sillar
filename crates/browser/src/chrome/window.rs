@@ -303,8 +303,9 @@ pub struct BrowserWindow {
     pub page_focus: Option<usize>,
     /// Una pagina ocupa toda la ventana (`requestFullscreen`).
     pub page_fullscreen: Option<PageFullscreen>,
-    /// Solo del modo de prueba: el tamano de la pantalla que se simula para la pantalla completa de
-    /// una pagina (sin ella, la ventana no cambia) y donde estaba la ventana antes.
+    /// Solo del modo de prueba: la ventana "esta" a pantalla completa sin estarlo de verdad, el
+    /// tamano de pantalla que se simula (sin el, la ventana no cambia) y donde estaba antes.
+    pub(crate) test_fullscreen: bool,
     pub(crate) test_screen: Option<(i32, i32)>,
     pub(crate) test_restore: Option<sillar_sys::window::Rect>,
     pub page_lock: Option<PageLock>,
@@ -391,6 +392,7 @@ impl BrowserWindow {
             gpu_video_boxes: Vec::new(),
             page_focus: None,
             page_fullscreen: None,
+            test_fullscreen: false,
             test_screen: None,
             test_restore: None,
             page_lock: None,
@@ -464,7 +466,7 @@ impl BrowserWindow {
     pub fn compute_layout(&mut self, bookmarks_bar: bool, home_button: bool, has_downloads: bool) {
         let s = self.scale;
         let (w, h) = (self.w as f32 / s, self.h as f32 / s);
-        let fullscreen = self.win.is_fullscreen() || self.page_fullscreen.is_some();
+        let fullscreen = self.is_fullscreen() || self.page_fullscreen.is_some();
         let mut l = Layout { w, h, fullscreen, ..Layout::default() };
         let tab_internal_ntp = self.tabs.get(self.active).is_some_and(|t| t.is_internal() == Some(Internal::NewTab));
         let show_bm = (bookmarks_bar || tab_internal_ntp) && !fullscreen;

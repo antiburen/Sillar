@@ -700,7 +700,7 @@
   // mismas peticiones que un manejador (nada fuera de lo concedido), y compara. Un movimiento es un
   // archivo que se va y otro que llega con el mismo tamano y la misma fecha. Los errores de estas
   // peticiones son su nombre, sin hacer el `DOMException`.
-  const MAX_WATCHED = 64, MAX_ENTRIES = 5000, MAX_RECORDS = 1000, PERIOD = 1000, PER_ENTRY = 2;
+  const MAX_WATCHED = 64, MAX_ENTRIES = 5000, MAX_RECORDS = 1000, PERIOD = 1000, HIDDEN_FACTOR = 30, PER_ENTRY = 2;
   const blobSize = W['Blob.size'], fileModified = W['File.lastModified'], freeze = W['Object.freeze'];
   // Lo observado, en el orden en que se pidio; si ya hay una mirada pedida, y lo que se miro.
   let watched = list(), looking = false, looked = 0;
@@ -869,11 +869,22 @@
     looking = false;
     schedule();
   };
-  // Cuanto mas hay que mirar, mas espaciado: un aviso por observacion y periodo como mucho.
+  // Cuanto mas hay que mirar, mas espaciado: un aviso por observacion y periodo como mucho. Con la
+  // pagina oculta se mira mucho menos, pero se sigue despertando para ponerse al dia al volver.
   const schedule = () => {
     if (looking || !watched.length) return;
     looking = true;
-    N.later(looked * PER_ENTRY > PERIOD ? looked * PER_ENTRY : PERIOD, () => { sealed(round()); });
+    const period = looked * PER_ENTRY > PERIOD ? looked * PER_ENTRY : PERIOD;
+    let waited = period;
+    const tick = () => {
+      if (N.hidden() && waited < period * HIDDEN_FACTOR) {
+        waited += PERIOD;
+        N.later(PERIOD, tick);
+      } else {
+        sealed(round());
+      }
+    };
+    N.later(period, tick);
   };
   const OBSERVE_ERRORS = { __proto__: null, QuotaExceededError: 'Too many files or observations.' };
   class FileSystemObserver {

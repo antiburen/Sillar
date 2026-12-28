@@ -230,6 +230,8 @@ struct State {
     pointer: PointerEvents,
     /// Relleno y trazo del `<use>` en curso, para `context-fill` y `context-stroke`.
     context: Option<Rc<(Ink, Ink)>>,
+    /// Dentro de la copia de un `<use>`, que no hereda de donde esta el original.
+    copied: bool,
     /// El orden de `paint-order`: 0 relleno, 1 trazo, 2 marcadores.
     order: [u8; 3],
     /// Los `id` de `marker-start`, `marker-mid` y `marker-end`.
@@ -273,6 +275,7 @@ impl State {
             dark: false,
             pointer: PointerEvents::Auto,
             context: None,
+            copied: false,
             order: [0, 1, 2],
             markers: [None, None, None],
             baseline: DominantBaseline::Auto,
@@ -455,7 +458,10 @@ pub fn page_hidden_styles(doc: &Document, styles: &mut StyleEngine, state: &dyn 
     }
     targets.retain(|t| styles.style(*t).is_none());
     // Los marcadores y las mascaras tienen estilo (`display: none`), pero su contenido no.
-    targets.extend(list.iter().copied().filter(|n| needs_hidden_styles(doc, *n) && doc.element(*n).is_some_and(|e| e.name != *"use")));
+    // El texto de un recurso que ni siquiera esta dentro de algo sin caja (un `<svg>` oculto) no.
+    let own = |n: &NodeId| needs_hidden_styles(doc, *n) && doc.element(*n).is_some_and(|e| e.name != *"use");
+    let shown = |n: &NodeId| resource_of(doc, *n).is_none_or(|r| styles.style(r).is_some());
+    targets.extend(list.iter().copied().filter(|n| own(n) && shown(n)));
     targets.sort_unstable();
     targets.dedup();
     hidden_styles(doc, styles, state, targets, out);
@@ -465,10 +471,26 @@ fn is_svg(doc: &Document, n: NodeId) -> bool {
     doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg)
 }
 
-/// Un `<use>`, `<marker>`, `<mask>` o `<filter>` de SVG: lo que dibujan o dicen no tiene caja y
-/// necesita estilo.
+/// Un `<use>`, `<marker>`, `<mask>` o `<filter>` de SVG, o el `<text>` de un recurso: lo que
+/// dibujan o dicen no tiene caja y necesita estilo.
 fn needs_hidden_styles(doc: &Document, n: NodeId) -> bool {
     doc.element(n).is_some_and(|e| e.namespace == Namespace::Svg && matches!(&*e.name.as_str(), "use" | "marker" | "mask" | "filter"))
+        || resource_of(doc, n).is_some()
+}
+
+/// Si `n` es un `<text>` que solo se pinta por referencia, el recurso mas alto que lo contiene.
+fn resource_of(doc: &Document, n: NodeId) -> Option<NodeId> {
+    doc.element(n).filter(|e| e.namespace == Namespace::Svg && e.name == *"text")?;
+    let mut top = None;
+    let mut at = n;
+    for _ in 0..MAX_DEPTH {
+        let Some(p) = doc.get(at).and_then(|x| x.parent()).filter(|p| is_svg(doc, *p)) else { break };
+        if doc.element(p).is_some_and(|e| matches!(&*e.name.as_str(), "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern")) {
+            top = Some(p);
+        }
+        at = p;
+    }
+    top
 }
 
 /// Los elementos que la vista lleva apuntados para [`page_hidden_styles`]: los que necesitan
@@ -603,6 +625,10 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    fn is_text(&self, n: NodeId) -> bool {
+        self.doc.element(n).is_some_and(|e| matches!(&*e.name.as_str(), "text" | "tspan" | "textPath" | "a"))
+    }
+
     fn computed(&self, n: NodeId) -> Option<Rc<ComputedStyle>> {
         self.styles?.style(n).or_else(|| self.hidden?.get(&n).cloned())
     }
@@ -648,7 +674,9 @@ impl<'a> Renderer<'a> {
 
     fn state_from(&self, n: NodeId, up: &State, inherited: bool) -> State {
         let mut s = up.clone();
-        let computed = self.styles.and_then(|e| e.style(n));
+        // El texto de un recurso no tiene caja: su estilo (y su fuente) es el calculado aparte.
+        let apart = || self.hidden.filter(|_| !s.copied && self.is_text(n)).and_then(|h| h.get(&n).cloned());
+        let computed = self.styles.and_then(|e| e.style(n)).or_else(apart);
         let get = |name: &str| self.prop_in(n, name, inherited).filter(|v| v.trim() != "inherit");
         if let Some(st) = &computed {
             // Dentro de un `<use>`, un `color` que solo se hereda del padre del original no vale:
@@ -1085,7 +1113,7 @@ impl<'a> Renderer<'a> {
         let size = (dim(self, "width", self.view.0), dim(self, "height", self.view.1));
         let (x, y) = (self.len(n, "x", self.view.0, st.font_size), self.len(n, "y", self.view.1, st.font_size));
         let host = self.push(Transform::translate(x, y));
-        let st = &State { context: Some(Rc::new((st.fill.clone(), st.stroke.clone()))), ..st.clone() };
+        let st = &State { context: Some(Rc::new((st.fill.clone(), st.stroke.clone()))), copied: true, ..st.clone() };
         // Una copia sale sin el HTML de los `<foreignObject>`.
         let foreign = std::mem::take(&mut self.pics.foreign);
         if let Some(target) = self.href(n) {

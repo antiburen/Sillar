@@ -3380,6 +3380,28 @@ fn a_quality_change_brings_its_pixel_shape_on_the_gpu() {
 /// HEVC solo se decodifica en el proceso de GPU: con el apagado no se anuncia, y un archivo da su
 /// error enseguida, sin esperar a una GPU que no va a llegar.
 #[test]
+fn an_hevc_file_the_gpu_does_not_decode_fails_at_once() {
+    let mut gpu = gpu_on();
+    gpu.launch_env.push((sillar::gpu::ENV_TEST.into(), "sin-dxva".into()));
+    let mut r = open_site("/hevcsingpu?hevc.mp4", false, true, gpu, |p| {
+        let _ = p.media.renderer_formats(true);
+        let end = Instant::now() + Duration::from_secs(120);
+        while !p.gpu_incognito.decided() {
+            assert!(Instant::now() < end, "GPU sin decidir: {:?}", p.gpu_incognito.status());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    if r.p.gpu_incognito.pid().is_none() {
+        omitida(format_args!("sin GPU: no arranca su proceso ({:?})", r.p.gpu_incognito.status()));
+        return;
+    }
+    let said = r.until("ERROR");
+    let error = said.iter().find_map(|l| l.strip_prefix("ERROR 4 ")).unwrap_or_else(|| panic!("{said:?}"));
+    // La espera a una GPU que puede llegar es de 45 s.
+    assert!(error.parse::<u64>().unwrap() < 30_000, "{said:?}");
+}
+
+#[test]
 fn an_hevc_file_without_a_gpu_fails_at_once() {
     for file in ["hevc.mp4", "fragh.mp4"] {
         let mut r = open(&format!("/hevcsingpu?{file}"));

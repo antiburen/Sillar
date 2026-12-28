@@ -24,7 +24,7 @@ fn directive(what: &Fetch, dest: Option<Destination>) -> Option<(&'static str, &
         Fetch::Preload(..) => match dest? {
             Destination::Script | Destination::AudioWorklet => Some(("script-src-elem", sillar_webapi::CSP_SCRIPT)),
             Destination::Style => Some(("style-src-elem", sillar_webapi::CSP_STYLE)),
-            Destination::Image => Some(("img-src", sillar_webapi::CSP_IMG)),
+            Destination::Image | Destination::Favicon => Some(("img-src", sillar_webapi::CSP_IMG)),
             Destination::Font => Some(("font-src", sillar_webapi::CSP_FONT)),
             Destination::Media => Some(("media-src", sillar_webapi::CSP_MEDIA)),
             Destination::Worker => Some(("worker-src", sillar_webapi::CSP_WORKER)),

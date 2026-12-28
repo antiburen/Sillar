@@ -57,6 +57,8 @@ pub struct Fake {
     pub preconnects: Vec<(String, bool, bool)>,
     pub titles: Vec<String>,
     pub favicons: Vec<(u32, u32)>,
+    /// Ensena iconos: quiere el `/favicon.ico` de las paginas que no declaran ninguno.
+    pub shows_icons: bool,
     /// RGBA del ultimo icono.
     pub favicon_pixels: Vec<u8>,
     pub cursors: Vec<Cursor>,
@@ -253,6 +255,9 @@ impl Host for Fake {
     fn set_title(&mut self, title: &str) {
         self.titles.push(title.into());
         self.entry_log.push(title.into());
+    }
+    fn default_icon(&self) -> bool {
+        self.shows_icons
     }
     fn set_favicon(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         assert_eq!(rgba.len(), (width * height * 4) as usize);

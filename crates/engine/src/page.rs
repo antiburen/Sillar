@@ -4,8 +4,8 @@
 //! Con scripts ([`ScriptOptions`]), el documento pasa a ser de la ventana de `sillar-webapi` y
 //! este modulo solo lo lee; lo que los scripts provocan se atiende en `scripted.rs`.
 //!
-//! No soportado: `<embed>` y `<object>` salvo con imagenes (`pictures.rs`) o con un PDF (los marcos, `<iframe>`, `<frame>` y los PDF incrustados, estan en `frames.rs`), `<meta name=viewport>` (el viewport es siempre el de la ventana), hojas
-//! alternativas y el icono implicito `/favicon.ico`, que la pagina no pide.
+//! No soportado: `<embed>` y `<object>` salvo con imagenes (`pictures.rs`) o con un PDF (los marcos, `<iframe>`, `<frame>` y los PDF incrustados, estan en `frames.rs`), `<meta name=viewport>` (el viewport es siempre el de la ventana) ni hojas
+//! alternativas.
 
 use crate::compose::paper::{PrintError, PrintSetup, PrintedPage};
 use crate::compose::{Frame, ScrollOrder};
@@ -1477,7 +1477,11 @@ impl Page {
         d.transition_tick(d.now());
         d.drain(host);
         // Un oyente de `pagehide` pudo pedir algo a la red: entonces ya no se puede.
-        d.can_freeze()
+        let kept = d.can_freeze();
+        if kept {
+            d.drop_icon_fetches(host);
+        }
+        kept
     }
 
     /// El navegador va a dejar el documento: `beforeunload` (ver `Doc::before_unload`).
@@ -1511,6 +1515,8 @@ impl Page {
             d.hid = false;
             d.title_stale = true;
             d.js(|w| w.page_transition(true, true));
+            // El icono que se dejo a medias al congelar.
+            d.pick_icon(host);
         }
         host.invalidate(None);
         host.request_frame();

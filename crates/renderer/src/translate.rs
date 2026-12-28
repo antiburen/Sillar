@@ -19,6 +19,7 @@ pub(crate) fn fetch_request(r: e::FetchRequest) -> FetchRequest {
         match r.destination {
             e::Destination::Style => p::Destination::Style,
             e::Destination::Image => p::Destination::Image,
+            e::Destination::Favicon => p::Destination::Favicon,
             e::Destination::Font => p::Destination::Font,
             e::Destination::Script => p::Destination::Script,
             e::Destination::AudioWorklet => p::Destination::AudioWorklet,
