@@ -86,9 +86,12 @@ pub fn parse_args(args: &[String]) -> Options {
     let mut args = args.iter();
     while let Some(a) = args.next() {
         if a == SINGLE_ARGUMENT {
-            // Asi abre Windows con el navegador una direccion o un archivo. Lo que venga detras son
-            // direcciones, nunca opciones: una con comillas dentro no puede colar ninguna.
-            o.urls.extend(args.by_ref().map(|u| address(u)));
+            // Asi abre Windows con el navegador una direccion o un archivo. Lo que venga detras no son
+            // opciones y en Windows, donde la orden es un texto, solo cuenta lo primero: una direccion
+            // con comillas dentro no puede colar ni una opcion ni otra direccion.
+            let count = if cfg!(windows) { 1 } else { usize::MAX };
+            o.urls.extend(args.take(count).map(|u| address(u)));
+            break;
         } else if let Some(v) = a.strip_prefix("--perfil=") {
             o.profile_dir = Some(PathBuf::from(v));
             o.custom_profile = true;
@@ -220,15 +223,20 @@ mod tests {
     #[test]
     fn nothing_after_single_argument_is_an_option() {
         let args: Vec<String> =
-            ["--incognito", "--single-argument", "http://a.example/x\"y", "--prueba=g", "--perfil=p", "--sin-gpu"].map(String::from).to_vec();
+            ["--incognito", "--single-argument", "http://a.example/x\"y", "--prueba=g", "--perfil=p", "--sin-gpu", "C:\\x.html"].map(String::from).to_vec();
         let o = parse_args(&args);
         assert!(o.incognito && !o.no_gpu && o.test_script.is_none() && o.profile_dir.is_none());
-        assert_eq!(o.urls, args[2..]);
+        if cfg!(windows) {
+            assert_eq!(o.urls, args[2..3]);
+        } else {
+            assert_eq!(o.urls[..4], args[2..6]);
+        }
         assert_eq!(refusal(&args), None);
     }
 
     #[test]
     fn a_path_with_a_drive_letter_is_the_address_of_the_file() {
+        assert_eq!(path_url("C:\\a#1?100%.html").as_deref(), Some("file:///C:/a%231%3F100%25.html"));
         assert_eq!(address("C:\\Mis cosas\\a #1 ñ?.html"), "file:///C:/Mis%20cosas/a%20%231%20%C3%B1%3F.html");
         assert_eq!(address("d:/100%.pdf"), "file:///d:/100%25.pdf");
         for other in ["http://a.example/", "a.example", "C:", "c:relativa", "file:///C:/x", "?q"] {

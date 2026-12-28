@@ -11,7 +11,8 @@ como script, estilo, imagen, fuente o medio: nunca con `fetch`, XHR ni para el s
 `data:` y `blob:` no leen ni navegan a `file:`.
 
 **Qué puede leer: de entrada, su carpeta y lo que cuelga de ella.** Chrome deja leer todo el disco; aquí no de entrada, a
-propósito: un archivo que llega a las descargas no debe poder tirar de otros (ver «El ajuste»). La carpeta es la del documento que abrió el usuario, y la heredan sus
+propósito: un archivo que llega a las descargas no debe poder tirar de los de otras carpetas (ver «El ajuste»); de los que
+tiene al lado o debajo, sí, si acierta el nombre. La carpeta es la del documento que abrió el usuario, y la heredan sus
 marcos y aquello a lo que navega. Se busca como lo elegido con los selectores de archivos: sin `..` que salga, sin seguir
 enlaces ni uniones, sin nombres de dispositivo, flujos (`::$DATA`) ni nombres que Windows lea de otra forma, y con los sitios
 vetados. Una ruta de red (UNC o unidad de red) se rechaza antes de tocarla.
