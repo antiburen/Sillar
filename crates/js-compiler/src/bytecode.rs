@@ -173,6 +173,9 @@ pub enum Op {
     ArrPush(R, R),
     ArrHole(R),
     ArrSpread(R, R),
+    /// El unico `...x` de una lista de argumentos: se queda `x` si es un array que se puede
+    /// copiar de una vez; si no, un array nuevo con lo que da su iterador.
+    SpreadList(R),
     RegExp(R, u32),
     Template(R, u32),
     Closure(R, u32),

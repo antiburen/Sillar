@@ -326,3 +326,45 @@ fn el_spread_lee_por_el_iterador_del_array() {
         "9/9;propio/propio;heredado/heredado;TypeError;1|p|3/1|p|3;1|undefined|3/1|undefined|3;1|g|3|mas;4;1|2/1|2;1|2|3/1|2|3;NaN",
     );
 }
+
+#[test]
+fn un_solo_spread_entrega_los_valores_y_no_la_lista() {
+    check(
+        "const r = [], a = [1, 2];
+         const resto = (...x) => { x.push('r'); x[0] = 'r'; return x; }, args = function () { arguments[0] = 's'; return arguments.length; };
+         const toca = (p) => { a.push(3); p = 'p'; return [p, a.length].join(); };
+         r.push(resto(...a).join(), args(...a), a.join(), toca(...a), a.join());
+         class A { constructor(...x) { x.push(0); this.n = x.length; } } class B extends A { constructor(...x) { super(...x); this.m = x.length; } }
+         const b = new B(...a); r.push(b.n, b.m, a.length, new A(...a).n, Math.max(...a), resto(...'ab').join());
+         function* g() { yield 7; yield 8; } r.push(resto(...g()).join());
+         let veces = 0; const propio = [1]; propio[Symbol.iterator] = function* () { veces++; yield 'i'; };
+         const ligada = resto.bind(null), proxy = new Proxy(resto, {});
+         r.push(resto(...propio).join(), ligada(...propio).join(), proxy(...propio).join(), veces);
+         const original = Array.prototype[Symbol.iterator];
+         Array.prototype[Symbol.iterator] = function () { veces++; return original.call(this); };
+         veces = 0; ligada(...a); new A(...a); resto(...a); r.push(veces);
+         Array.prototype[Symbol.iterator] = original;
+         for (const x of [undefined, 1, {}]) { try { resto(...x); r.push('mal'); } catch (e) { r.push(e.constructor.name); } }
+         r.join(' ')",
+        "r,2,r 2 1,2 p,3 1,2,3 4 3 3 4 3 r,b,r r,8,r r,r r,r r,r 3 3 TypeError TypeError TypeError",
+    );
+}
+
+#[test]
+fn call_apply_y_ligadas_apilan_el_destino() {
+    check(
+        "const r = [], f = function (...a) { return [this === globalThis ? 'g' : typeof this, ...a].join(':'); };
+         const s = function () { 'use strict'; return typeof this + arguments.length; };
+         r.push(f.call(), f.call(5, 1), f.apply(), f.apply(null, undefined), s.call(5), s.apply('x', [1, 2]), s.bind()(3));
+         r.push(f.bind(1).bind(2, 'a').call(3, 'b'), f.apply(o => 0, [, 4]), f.apply(1, { length: 2, 0: 'n' }));
+         r.push(f.call.call(f, null, 'c'), Math.max.call(null, 1, 9), Math.max.bind(null, 7)(2));
+         (function () { r.push(f.apply(null, arguments)); })(8, 6);
+         function cuenta(n) { return n ? cuenta.call(null, n - 1) + 1 : 0; } r.push(cuenta(3000));
+         const lista = [1, 2]; const muta = function (x) { lista.push(x); return [...arguments].join(); }; r.push(muta.apply(null, lista), lista.join());
+         class K {} for (const h of [() => K.call(null), () => K.apply(null, []), () => K.bind(null)(), () => f.apply(null, 1)]) {
+             try { h(); r.push('mal'); } catch (e) { r.push(e.name); }
+         }
+         r.join(' ')",
+        "g object:1 g g number0 string2 undefined1 object:a:b function::4 object:n: g:c 9 7 g:8:6 3000 1,2 1,2,1 TypeError TypeError TypeError TypeError",
+    );
+}

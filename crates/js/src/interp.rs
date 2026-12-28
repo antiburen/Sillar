@@ -1419,6 +1419,10 @@ impl Runtime {
                         let Some(arr) = reg!(a).as_obj() else { continue };
                         tri!(self.spread_into(arr, reg!(s)));
                     }
+                    Op::SpreadList(r) => {
+                        sync!();
+                        reg!(r) = tri!(self.spread_list(reg!(r)));
+                    }
                     Op::RegExp(d, c) => {
                         sync!();
                         safepoint!();
@@ -1537,7 +1541,7 @@ impl Runtime {
                     Op::CallArr(b, d) => {
                         sync!();
                         safepoint!();
-                        // La lista la acaba de montar el propio marco: densa y sin huecos.
+                        // La lista es densa y sin huecos: la monto el marco o la dio `SpreadList`.
                         let list = reg!(b + 2).as_obj().map_or(ArgSource::Slice(&[]), ArgSource::Elems);
                         reg!(d) = tri!(self.call_with(reg!(b), reg!(b + 1), list));
                     }
@@ -2504,7 +2508,7 @@ impl Runtime {
     }
     /// Un array corriente que se recorre como de fabrica: sin nada propio que lo cambie, con
     /// Array.prototype detras y el iterador intacto.
-    fn plain_array_walk(&mut self, o: ObjId) -> bool {
+    pub(crate) fn plain_array_walk(&mut self, o: ObjId) -> bool {
         let ob = self.heap.obj(o);
         matches!(ob.kind, Kind::Array(_))
             && ob.shape == ROOT_SHAPE
@@ -2662,6 +2666,16 @@ impl Runtime {
         }
         Ok(())
     }
+    /// La lista de argumentos de un solo `...src` (ver `Op::SpreadList`).
+    pub(crate) fn spread_list(&mut self, src: Value) -> Res<Value> {
+        if src.as_obj().is_some_and(|o| self.is_full(o) && self.plain_array_walk(o)) {
+            return Ok(src);
+        }
+        let arr = self.new_array(Vec::new());
+        self.spread_into(arr, src)?;
+        Ok(Value::obj(arr))
+    }
+
     /// Recoge en un vector los valores de un iterable.
     pub(crate) fn iterate(&mut self, src: Value) -> Res<Vec<Value>> {
         let arr = self.new_array(Vec::new());

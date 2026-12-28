@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::bytecode::flags;
+use crate::fast::{FORWARD_APPLY, FORWARD_CALL};
 use crate::interp::ArgSource;
 
 fn noop(_: &mut Runtime, _: Args) -> Res<Value> {
@@ -151,11 +152,9 @@ fn fn_bind(rt: &mut Runtime, a: Args) -> Res<Value> {
     let Some(target) = a.this.as_obj().filter(|_| rt.is_callable(a.this)) else {
         return Err(rt.type_err("Bind must be called on a function"));
     };
-    let args = rt.args_vec(&a);
-    let (this, bound) = match args.split_first() {
-        Some((t, r)) => (*t, r.to_vec()),
-        None => (Value::UNDEFINED, Vec::new()),
-    };
+    // Los atados se copian de la pila una sola vez; sin ninguno no se pide memoria.
+    let this = rt.arg(&a, 0);
+    let bound = rt.stack[a.base as usize + usize::from(a.argc > 0)..(a.base + a.argc) as usize].to_vec();
     let nbound = bound.len();
     let proto = rt.get_proto(target)?;
     let mut fl = oflags::EXTENSIBLE | oflags::CALLABLE;
@@ -236,9 +235,11 @@ pub(super) fn init(rt: &mut Runtime) {
     rt.heap.add_prop(fp, atom::LENGTH, A_C, Value::int(0));
     rt.heap.add_prop(fp, atom::NAME, A_C, Value::str(sk(atom::EMPTY)));
     let ctor = rt.make_ctor("Function", 1, function_ctor, fp);
-    rt.method(fp, "apply", 2, fn_apply);
+    let apply = rt.method(fp, "apply", 2, fn_apply);
     rt.method(fp, "bind", 1, fn_bind);
-    rt.method(fp, "call", 1, fn_call);
+    let call = rt.method(fp, "call", 1, fn_call);
+    rt.heap.obj_mut(apply).kind = Kind::Native(fn_apply, FORWARD_APPLY);
+    rt.heap.obj_mut(call).kind = Kind::Native(fn_call, FORWARD_CALL);
     rt.method(fp, "toString", 0, fn_to_string);
 
     // %ThrowTypeError%: unico, congelado.

@@ -39,6 +39,11 @@ enum Spread {
     Other,
 }
 
+/// El `magic` de `Function.prototype.call` y `apply`: el bucle rapido apila el destino el mismo
+/// (ver `Runtime::forward_call`).
+pub(crate) const FORWARD_CALL: i32 = i32::MIN;
+pub(crate) const FORWARD_APPLY: i32 = i32::MIN + 1;
+
 /// Valor numerico de un primitivo que no es cadena, simbolo ni BigInt (ToNumber sin efectos).
 #[inline(always)]
 fn plain_num(v: Value) -> Option<f64> {
@@ -609,6 +614,61 @@ impl Runtime {
             self.stack.truncate(top);
         }
         r
+    }
+
+    /// `f.call`, `f.apply` y una funcion ligada cuyo destino es una funcion escrita en JS: apila
+    /// su marco sin volver a entrar en la maquina. Ninguna de las tres sale en la pila de un
+    /// error, asi que no se nota. Los demas `call` y `apply` son la nativa de siempre, aqui
+    /// mismo; `Other`, sin haber hecho nada, solo para una funcion ligada.
+    #[inline(never)]
+    fn forward_call(&mut self, fo: ObjId, this: Value, args: usize, argc: usize, dst: usize) -> Res<Spread> {
+        let r = self.forward_frame(fo, this, args, argc, dst)?;
+        let (Spread::Other, &Kind::Native(f, _)) = (&r, &self.heap.obj(fo).kind) else { return Ok(r) };
+        let v = self.run_native(f, Args { this, base: args as u32, argc: argc as u32, new_target: Value::EMPTY, callee: fo })?;
+        self.stack[dst] = v;
+        Ok(Spread::Done)
+    }
+
+    /// El marco de [`Self::forward_call`]; `Other` si no le toca.
+    fn forward_frame(&mut self, fo: ObjId, this: Value, args: usize, argc: usize, dst: usize) -> Res<Spread> {
+        let given = |rt: &Runtime, i: usize| if i < argc { rt.stack[args + i] } else { Value::UNDEFINED };
+        let (target, this, skip, list) = match self.heap.obj(fo).kind {
+            Kind::Bound(ref b) => (b.0, b.1, 0, None),
+            Kind::Native(_, FORWARD_CALL) => (this, given(self, 0), argc.min(1), None),
+            Kind::Native(_, FORWARD_APPLY) => (this, given(self, 0), argc, Some(given(self, 1))),
+            _ => return Ok(Spread::Other),
+        };
+        let Some(t) = target.as_obj().filter(|&t| matches!(self.heap.obj(t).kind, Kind::Func(_))) else { return Ok(Spread::Other) };
+        // Una lista que no sea un array sin huecos la lee `apply` por el camino general.
+        let list = match list.filter(|l| !l.is_nullish()) {
+            Some(l) => match l.as_obj().filter(|&o| self.is_full(o)) {
+                Some(o) => Some(o),
+                None => return Ok(Spread::Other),
+            },
+            None => None,
+        };
+        let top = self.stack.len();
+        let n = argc - skip
+            + list.map_or(0, |l| self.heap.obj(l).elems().len())
+            + match self.heap.obj(fo).kind {
+                Kind::Bound(ref b) => b.2.len(),
+                _ => 0,
+            };
+        if top + n > self.limits.stack_values {
+            return Ok(Spread::Other);
+        }
+        if let Kind::Bound(ref b) = self.heap.obj(fo).kind {
+            self.stack.extend_from_slice(&b.2);
+        }
+        if let Some(l) = list {
+            self.stack.extend_from_slice(self.heap.obj(l).elems());
+        }
+        self.stack.extend_from_within(args + skip..args + argc);
+        let r = self.push_frame(t, this, top, n, Value::EMPTY, dst as u32, 0);
+        if r.is_err() {
+            self.stack.truncate(top);
+        }
+        r.map(|()| Spread::Frame)
     }
 
     /// [`Self::push_simple`] de una llamada con `new`, fuera de linea: asi no engorda el bucle
@@ -1362,6 +1422,22 @@ impl Runtime {
                                 enter!();
                             }
                         }
+                        // Una ligada, o `call` y `apply` sobre una funcion escrita en JS.
+                        Kind::Bound(_) | Kind::Native(_, FORWARD_CALL | FORWARD_APPLY)
+                            if self.heap.obj(fo).realm == self.heap.realm
+                                && (matches!(self.heap.obj(fo).kind, Kind::Bound(_))
+                                    || this.as_obj().is_some_and(|t| matches!(self.heap.obj(t).kind, Kind::Func(_)))) =>
+                        {
+                            sync!();
+                            match tri!(self.forward_call(fo, this, args, argc as usize, base + d as usize)) {
+                                Spread::Frame => enter!(),
+                                Spread::Done => {
+                                    reload!();
+                                    self.tmp.truncate(tmp_base);
+                                }
+                                Spread::Other => slow!(),
+                            }
+                        }
                         Kind::Native(nf, _) | Kind::NativeData(nf, _) if self.heap.obj(fo).realm == self.heap.realm => {
                             let a = Args { this, base: args as u32, argc: argc as u32, new_target: Value::EMPTY, callee: fo };
                             let r = call_rt!(self.run_native(nf, a));
@@ -1602,6 +1678,11 @@ impl Runtime {
                 Op::ArrSpread(a, s) => {
                     let (Some(arr), v) = (reg!(a).as_obj(), reg!(s)) else { slow!() };
                     call_rt!(self.spread_into(arr, v));
+                }
+                Op::SpreadList(r) => {
+                    let v = reg!(r);
+                    let list = call_rt!(self.spread_list(v));
+                    reg!(r) = list;
                 }
                 Op::CopyProps(o, s) => {
                     let (Some(dst), v) = (reg!(o).as_obj(), reg!(s)) else { slow!() };

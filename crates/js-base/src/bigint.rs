@@ -1,5 +1,6 @@
 //! Enteros de precision arbitraria (signo y magnitud, base 2^64). Las magnitudes de hasta
-//! [`INLINE`] limbs (256 bits) van dentro del propio valor, sin reservar memoria.
+//! [`INLINE`] limbs (512 bits: el producto de dos de 256) van dentro del propio valor, sin
+//! reservar memoria.
 
 use std::cmp::Ordering;
 
@@ -8,7 +9,7 @@ use std::cmp::Ordering;
 pub const MAX_LIMBS: usize = 1 << 14;
 
 /// Limbs que caben sin memoria aparte.
-const INLINE: usize = 4;
+const INLINE: usize = 8;
 /// Trabajo de hasta este tamano se hace en la pila.
 const SCRATCH: usize = 2 * INLINE + 1;
 
@@ -72,7 +73,12 @@ impl Mag {
     /// La magnitud que `f` escribe sobre `len` limbs a cero.
     #[inline]
     fn build(len: usize, f: impl FnOnce(&mut [u64])) -> Mag {
-        if len <= SCRATCH {
+        if len <= INLINE {
+            // Se escribe ya en su sitio.
+            let mut d = [0; INLINE];
+            f(&mut d[..len]);
+            Mag(Repr::Inline(used(&d) as u8, d))
+        } else if len <= SCRATCH {
             let mut out = [0; SCRATCH];
             f(&mut out[..len]);
             Mag::from_slice(&out[..len])
@@ -745,6 +751,11 @@ mod tests {
         for v in [top.clone(), top.mul(&Big::from_u64(1)), top.shr(1), top.as_uint_n(255), top.div_rem(&Big::from_u64(3)).0] {
             assert_eq!(v.mag.heap_bytes(), 0, "{v:?}");
         }
-        assert_eq!(top.add(&Big::from_u64(1)).mag.heap_bytes(), 40);
+        // Lo que piden la suma y el producto modular de 256 bits: el acarreo y los 512 bits.
+        let p = top.sub(&Big::from_u64(976));
+        for v in [top.add(&top), Big::from_u64(1).shl(256), top.mul(&top), top.mul(&top).div_rem(&p).1] {
+            assert_eq!(v.mag.heap_bytes(), 0, "{v:?}");
+        }
+        assert_eq!(Big::from_u64(1).shl(512).mag.heap_bytes(), 72);
     }
 }

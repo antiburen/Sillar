@@ -371,6 +371,14 @@ impl Compiler<'_> {
                 Some(r) => r,
                 None => self.tmp()?,
             };
+            // La llamada copia los valores de la lista: con un solo `...x` sirve `x` mismo.
+            if let [a] = args
+                && let &Node::Spread(e) = self.ast.get(*a)
+            {
+                self.expr(e, arr)?;
+                self.emit(Op::SpreadList(arr));
+                return Ok(None);
+            }
             self.emit(Op::NewArr(arr, 0));
             let m = self.mark();
             for &a in args {
