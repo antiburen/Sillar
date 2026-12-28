@@ -24,6 +24,10 @@ pub(crate) struct Place {
     pub list: bool,
     /// La tabla mas cercana.
     pub table: Option<NodeId>,
+    /// Bajo un `aria-disabled=true`.
+    pub aria_disabled: bool,
+    /// El elemento mas cercano, el incluido, con `lang`.
+    pub lang: Option<NodeId>,
 }
 
 impl Place {
@@ -73,6 +77,7 @@ impl Query<'_> {
                 Role::Generic | Role::None => here.list && !matches!(tag, "ul" | "ol" | "menu"),
                 _ => false,
             };
+            here.aria_disabled |= is_true(pe, "aria-disabled");
             if tag == "table" || matches!(role, Role::Table | Role::Grid | Role::TreeGrid) {
                 here.table = Some(p);
             }
@@ -82,6 +87,9 @@ impl Query<'_> {
         }
         match doc.get(n).map(|x| &x.data) {
             Some(NodeData::Element(e)) => {
+                if e.attr("lang").is_some() {
+                    here.lang = Some(n);
+                }
                 here.inert = e.attr("inert").is_some() || (self.src.modal != Some(n) && here.inert);
                 // Un `<area>` no tiene caja: esta donde su imagen.
                 if &*html(e) == "area" {

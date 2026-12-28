@@ -22,6 +22,8 @@ pub(crate) struct Index {
     /// Los `<input>` con un `list` que apunta a un `<datalist>`.
     pub suggests: HashSet<NodeId>,
     pub title: Option<NodeId>,
+    /// El popover que abre o cierra cada boton.
+    pub invokes: HashMap<NodeId, NodeId>,
 }
 
 fn labelable(doc: &Document, n: NodeId) -> bool {
@@ -45,6 +47,7 @@ struct Referrer<'a> {
     owns: Option<&'a str>,
     label_for: Option<&'a str>,
     list: Option<&'a str>,
+    invokes: Option<&'a str>,
 }
 
 impl Index {
@@ -111,8 +114,19 @@ impl Index {
                         owns: e.attr("aria-owns"),
                         label_for: e.attr("for").filter(|_| tag == "label"),
                         list: e.attr("list").filter(|_| tag == "input"),
+                        invokes: e.attr("popovertarget").filter(|_| matches!(tag, "button" | "input")).or_else(|| {
+                            let popover =
+                                e.attr("command").is_some_and(|c| ["toggle-popover", "show-popover", "hide-popover"].iter().any(|k| c.eq_ignore_ascii_case(k)));
+                            e.attr("commandfor").filter(|_| tag == "button" && popover)
+                        }),
                     };
-                    if r.labelled_by.is_some() || r.described_by.is_some() || r.owns.is_some() || r.label_for.is_some() || r.list.is_some() {
+                    if r.labelled_by.is_some()
+                        || r.described_by.is_some()
+                        || r.owns.is_some()
+                        || r.label_for.is_some()
+                        || r.list.is_some()
+                        || r.invokes.is_some()
+                    {
                         referrers.push(r);
                     }
                 }
@@ -148,6 +162,11 @@ impl Index {
                 }
                 if let Some(&c) = r.label_for.and_then(|id| ids.get(id)).filter(|&&c| labelable(doc, c)) {
                     x.labels.entry(c).or_default().push(r.node);
+                }
+                if let Some(&t) = r.invokes.and_then(|id| ids.get(id))
+                    && doc.attr(t, "popover").is_some()
+                {
+                    x.invokes.insert(r.node, t);
                 }
                 let list = r.list.and_then(|id| ids.get(id.trim_matches(is_space))).and_then(|&d| doc.element(d));
                 if list.is_some_and(|e| e.is_html("datalist")) {

@@ -1,30 +1,38 @@
 //! Del DOM, los estilos, las cajas y los formularios de un documento, lo que ve un lector de
 //! pantalla: que nodos entran, su papel (WAI-ARIA, HTML-AAM, SVG-AAM) y su nombre y descripcion
-//! (ACCNAME). No guarda nada entre llamadas: sin nadie que pregunte no se calcula ni se reserva.
+//! (ACCNAME), sus estados, valores, tablas, rectangulos, lineas de texto y anuncios. Sin nadie que
+//! pregunte no se calcula ni se reserva nada; quien escucha guarda una [`Memory`].
 //!
 //! Todo lo de la pagina es hostil: no hay recursion (el arbol y el nombre se recorren con pilas
 //! propias), cada `IDREF`, `label` y `aria-owns` se resuelve en una pasada y el trabajo de los
 //! nombres tiene un tope proporcional al documento.
 //!
-//! Los estados, valores, tablas y trozos de texto no se calculan aun: `NodeData` sale con sus
-//! estados vacios, sin valor y sin rectangulo. Un campo secreto sale siempre como
+//! Cada nodo lleva su rectangulo y cada texto sus trozos de linea. Un campo secreto sale siempre como
 //! [`Content::Secret`](sillar_a11y::Content::Secret), que no tiene donde poner su valor.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod geom;
+mod grid;
 mod index;
+mod live;
+mod memory;
 mod name;
 mod place;
 mod role;
+mod sets;
+mod state;
 mod table;
 mod tree;
 mod util;
+mod value;
 
 use sillar_css::StyleEngine;
 use sillar_dom::{Document, NodeId};
 use sillar_editing::forms::Forms;
 use sillar_layout::Layout;
 
+pub use memory::Memory;
 pub use tree::node_id;
 
 /// Los nombres que el navegador pone a lo que la pagina deja sin ninguno, en su idioma.
@@ -67,6 +75,14 @@ pub(crate) struct Query<'a> {
     pub names: name::Work,
     /// El elemento con el foco y sus antepasados, que no se pueden esconder.
     pub focus_chain: std::collections::HashSet<NodeId>,
+    /// Los nombres de la llamada anterior que siguen valiendo, si hay quien los guarde.
+    pub kept: Option<std::collections::HashMap<NodeId, memory::Cached>>,
+    /// Nombres calculados.
+    pub computed: usize,
+    /// Lo ya mirado para saber si un `<fieldset disabled>` desactiva algo.
+    pub fieldsets: std::cell::RefCell<util::Fieldsets>,
+    /// Las opciones elegidas de cada `<select>` ya mirado.
+    pub chosen: std::collections::HashMap<NodeId, std::collections::HashSet<NodeId>>,
 }
 
 impl<'a> Query<'a> {
@@ -74,7 +90,18 @@ impl<'a> Query<'a> {
         let index = index::Index::new(&src);
         let names = name::Work::new(src.doc.len());
         let focus_chain = std::iter::successors(src.focus, |&n| src.doc.shadow_including_parent(n)).collect();
-        Query { src, index, places: Default::default(), tables: Default::default(), names, focus_chain }
+        Query {
+            src,
+            index,
+            places: Default::default(),
+            tables: Default::default(),
+            names,
+            focus_chain,
+            chosen: Default::default(),
+            kept: None,
+            computed: 0,
+            fieldsets: Default::default(),
+        }
     }
 }
 
@@ -82,7 +109,17 @@ impl<'a> Query<'a> {
 /// documento en [`NodeId::ROOT`](sillar_a11y::NodeId::ROOT), y el foco. Los nombres de cada nodo
 /// del DOM salen de [`node_id`].
 pub fn tree(src: Source) -> Vec<sillar_a11y::Change> {
-    tree::build(&mut Query::new(src))
+    tree::build(&mut Query::new(src)).into_changes()
+}
+
+/// [`computed`] del elemento al que se llega desde el documento bajando por `path` (un hijo, o
+/// `None`: la raiz de sombra).
+pub fn computed_at(src: Source, path: &[Option<usize>]) -> Computed {
+    let node = path.iter().try_fold(src.doc.root(), |n, step| match *step {
+        Some(i) => src.doc.children(n).nth(i),
+        None => src.doc.shadow_root(n),
+    });
+    node.map(|n| computed(src, n)).unwrap_or_default()
 }
 
 /// El papel, el nombre y la descripcion de un elemento.

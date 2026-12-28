@@ -25,7 +25,7 @@ fn every_kind_of_change() -> Vec<Change> {
         .children(&[9, 300_000]);
     full.content = Content::Element {
         value: Some("siete".into()),
-        range: Some(Box::new(Range { now: Some(7.5), min: None, max: Some(10.0) })),
+        range: Some(Box::new(Range { now: Some(7.5), min: None, max: Some(10.0), step: Some(0.5) })),
         children: Some(vec![NodeId(9), NodeId(300_000)]),
     };
     let mut kept = NodeData::new(Role::Group);

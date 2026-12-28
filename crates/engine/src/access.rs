@@ -24,17 +24,14 @@ impl Page {
         self.accessibility(sillar_engine_a11y::tree).unwrap_or_default()
     }
 
-    /// Solo para el corredor de pruebas (`get_computed_role` y `get_computed_label`): el elemento
-    /// al que se llega desde el documento bajando por `path` (un hijo, o `None`: la raiz de sombra).
+    /// Los cambios para quien escucha, que guarda `memory` entre llamadas.
+    pub fn accessibility_changes(&mut self, memory: &mut sillar_engine_a11y::Memory) -> Vec<sillar_a11y::Change> {
+        self.accessibility(|src| memory.update(src)).unwrap_or_default()
+    }
+
+    /// Solo para el corredor de pruebas (`get_computed_role` y `get_computed_label`).
     #[doc(hidden)]
     pub fn computed_accessibility(&mut self, path: &[Option<usize>]) -> Computed {
-        let found = self.accessibility(|src| {
-            let node = path.iter().try_fold(src.doc.root(), |n, step| match *step {
-                Some(i) => src.doc.children(n).nth(i),
-                None => src.doc.shadow_root(n),
-            });
-            node.map(|n| sillar_engine_a11y::computed(src, n))
-        });
-        found.flatten().unwrap_or_default()
+        self.accessibility(|src| sillar_engine_a11y::computed_at(src, path)).unwrap_or_default()
     }
 }

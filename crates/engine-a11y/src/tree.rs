@@ -6,11 +6,12 @@ use crate::Query;
 use crate::role::global_aria;
 use crate::util::{blank, child_element, html, input_type, is_true, said};
 use sillar_a11y::limits::{MAX_DEPTH, MAX_NODE_TEXT, MAX_NODES_PER_DOC, MAX_SECRET, MAX_STRING, MAX_TEXT_PER_DOC, clip};
-use sillar_a11y::{Change, Content, NodeData, NodeId as Id, Role, StrKey, TextRun};
-use sillar_css::values::{Display, WhiteSpaceCollapse};
+use sillar_a11y::{Change, Content, NodeData, NodeId as Id, Role, States, StrKey, TextRun};
+use sillar_css::values::{Display, Overflow, WhiteSpaceCollapse};
 use sillar_dom::{Element, Namespace, NodeId};
 use sillar_layout::Part;
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// Bytes de nombres y descripciones de un documento: con el texto y los nodos, caben en lo que
 /// el navegador admite de una pestana.
@@ -60,8 +61,14 @@ enum Leaves {
 }
 
 #[derive(Default)]
-struct Built {
-    nodes: Vec<(Id, NodeData, Vec<Id>)>,
+pub(crate) struct Built {
+    pub nodes: Vec<(Id, NodeData, Vec<Id>)>,
+    /// El elemento del DOM de cada nodo, si es el de uno.
+    pub origin: Vec<Option<NodeId>>,
+    /// De que caja sale cada nodo.
+    pub key: Vec<Option<(NodeId, Part)>>,
+    /// La posicion de cada nodo por su id.
+    pub at: HashMap<Id, usize>,
     text: usize,
     names: usize,
     chunks: u32,
@@ -74,7 +81,10 @@ impl Built {
             return None;
         }
         self.nodes[parent].2.push(id);
+        self.at.insert(id, self.nodes.len());
         self.nodes.push((id, data, Vec::new()));
+        self.origin.push(None);
+        self.key.push(None);
         Some(self.nodes.len() - 1)
     }
 
@@ -149,6 +159,21 @@ impl Query<'_> {
             || global_aria(e) && !is_true(e, "aria-hidden") && e.attr("aria-hidden").is_none()
             || self.focusable(n)
             || self.src.focus == Some(n)
+            || self.scroller(n)
+    }
+
+    /// Un contenedor que el usuario puede desplazar: sus hijos se colocan respecto a el.
+    fn scroller(&self, n: NodeId) -> bool {
+        let scrolls = |o| matches!(o, Overflow::Auto | Overflow::Scroll);
+        self.src.styles.style(n).is_some_and(|s| scrolls(s.layout.overflow_x) || scrolls(s.layout.overflow_y)) && {
+            let m = self.src.layout.scroll_metrics(n);
+            m.max_top > 0.5 || m.max_left - m.min_left > 0.5
+        }
+    }
+
+    fn block(&self, n: NodeId) -> bool {
+        use Display as D;
+        self.src.styles.style(n).is_some_and(|s| !matches!(s.layout.display, D::Inline | D::InlineBlock | D::Contents | D::Ruby | D::RubyText | D::None))
     }
 
     /// El nodo de un elemento, si entra, con lo que les queda a sus hijos.
@@ -175,12 +200,24 @@ impl Query<'_> {
             data.content = Content::Secret { chars: chars as u32 };
         }
         if built.names < MAX_NAMES_PER_DOC {
-            let name = self.name(n);
-            let description = self.description(n, &name);
+            let (name, description) = self.labels(n);
             built.name(&mut data, StrKey::Name, &name);
             built.name(&mut data, StrKey::Description, &description);
         }
+        data.states = self.states(n, e, role, place);
+        self.shape(n, e, role, &mut data);
+        if !matches!(data.content, Content::Secret { .. }) {
+            self.values(n, e, role, &mut data);
+        }
+        self.speak(place, &mut data);
         let at = built.push(frame.parent, node_id(n), data);
+        if let Some(at) = at {
+            built.origin[at] = Some(n);
+            built.key[at] = Some((n, Part::Element));
+            if self.block(n) {
+                built.nodes[at].1.states |= States::BLOCK;
+            }
+        }
         inherited = leaves(role).or(inherited);
         (at, inherited)
     }
@@ -246,7 +283,14 @@ impl Query<'_> {
                 shown = collapse_runs(&shown).into();
             }
         }
+        let first = built.nodes.len();
         built.push_text(frame.parent, node_id(n), &shown);
+        // Los trozos de un texto enorme no llevan lineas.
+        let whole = built.nodes.len() == first + 1;
+        for i in first..built.nodes.len() {
+            self.speak(place, &mut built.nodes[i].1);
+            built.key[i] = whole.then_some((n, Part::Text));
+        }
     }
 }
 
@@ -263,7 +307,33 @@ fn collapse_runs(text: &str) -> String {
     out
 }
 
-pub(crate) fn build(q: &mut Query) -> Vec<Change> {
+/// El arbol calculado, antes de hacer de el cambios.
+pub(crate) struct Parts {
+    pub built: Built,
+    pub scrolls: Vec<Change>,
+    pub focus: Option<Id>,
+}
+
+impl Parts {
+    pub fn into_changes(self) -> Vec<Change> {
+        let mut changes: Vec<Change> = self
+            .built
+            .nodes
+            .into_iter()
+            .map(|(id, mut data, children)| {
+                if let Content::Element { children: c, .. } = &mut data.content {
+                    *c = Some(children);
+                }
+                Change::Node(id, data)
+            })
+            .collect();
+        changes.extend(self.scrolls);
+        changes.push(Change::Focus(self.focus));
+        changes
+    }
+}
+
+pub(crate) fn build(q: &mut Query) -> Parts {
     let doc = q.src.doc;
     let mut built = Built::default();
     let mut root = NodeData::new(Role::Document);
@@ -272,7 +342,12 @@ pub(crate) fn build(q: &mut Query) -> Vec<Change> {
         let text = crate::util::words(clip(&text, MAX_STRING)).collect::<Vec<_>>().join(" ");
         built.name(&mut root, StrKey::Name, &text);
     }
+    if let Some(lang) = doc.document_element().and_then(|h| doc.attr(h, "lang")).map(|v| clip(v, 64).trim()).filter(|v| !v.is_empty()) {
+        built.name(&mut root, StrKey::Language, lang);
+    }
     built.nodes.push((Id::ROOT, root, Vec::new()));
+    built.origin.push(None);
+    built.key.push(None);
     let top = |n| Frame { what: What::Node(n), parent: 0, depth: 1, leaves: None };
     let mut stack: Vec<Frame> = doc.children(doc.root()).map(top).collect();
     stack.reverse();
@@ -317,7 +392,11 @@ pub(crate) fn build(q: &mut Query) -> Vec<Change> {
                     _ => MARKER,
                 };
                 if let Some(text) = q.generated(n, part) {
+                    let at = built.nodes.len();
                     built.push_text(frame.parent, part_id(n, tag), &text);
+                    if built.nodes.len() == at + 1 {
+                        built.key[at] = Some((n, part));
+                    }
                 }
             }
             What::Summary(n) => {
@@ -330,16 +409,8 @@ pub(crate) fn build(q: &mut Query) -> Vec<Change> {
             }
         }
     }
-    let mut changes: Vec<Change> = built
-        .nodes
-        .into_iter()
-        .map(|(id, mut data, children)| {
-            if let Content::Element { children: c, .. } = &mut data.content {
-                *c = Some(children);
-            }
-            Change::Node(id, data)
-        })
-        .collect();
-    changes.push(Change::Focus(focus));
-    changes
+    q.sets(&mut built);
+    q.grids(&mut built);
+    let scrolls = q.place_on_screen(&mut built);
+    Parts { built, scrolls, focus }
 }

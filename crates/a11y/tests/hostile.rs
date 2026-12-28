@@ -190,7 +190,8 @@ fn what_one_node_says_is_bounded() {
     }
     assert_eq!(one(b().at(Rect::new(0.0, 0.0, -1.0, 1.0))), Error::Number);
     let mut slider = b();
-    slider.content = Content::Element { value: None, range: Some(Box::new(Range { now: Some(f64::NAN), min: None, max: None })), children: Some(vec![]) };
+    slider.content =
+        Content::Element { value: None, range: Some(Box::new(Range { now: Some(f64::NAN), min: None, max: None, step: None })), children: Some(vec![]) };
     assert_eq!(one(slider), Error::Number);
     assert_eq!(one(NodeData::secret(Role::TextBox, MAX_SECRET + 1)), Error::TooLong);
     assert_eq!(one(NodeData::text(&"x".repeat(MAX_NODE_TEXT + 1))), Error::TooLong);

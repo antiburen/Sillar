@@ -22,6 +22,7 @@ use sillar_anim::anim;
 // Edicion de texto con sus rutas de siempre (`crate::forms`...).
 use sillar_editing::{edit, forms, moment, selection};
 mod access;
+pub use sillar_engine_a11y::Memory as AccessibilityMemory;
 pub mod autofill;
 mod editable;
 // Rasterizador del lienzo 2D con su ruta de siempre (`crate::canvas2d`).

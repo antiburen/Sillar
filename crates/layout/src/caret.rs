@@ -35,14 +35,14 @@ impl InlineContent {
     }
 
     /// Byte del texto original que corresponde a una posicion del preparado.
-    fn to_dom(&self, at: u32) -> Option<(u32, usize)> {
+    pub(crate) fn to_dom(&self, at: u32) -> Option<(u32, usize)> {
         let i = self.map.partition_point(|m| m.at <= at).checked_sub(1)?;
         let m = &self.map[i];
         Some((m.bx, (m.dom + (at - m.at)) as usize))
     }
 
     /// Texto que cubre un tramo de glifos.
-    fn text_range(&self, r: &Run, glyphs: (u32, u32)) -> Range<u32> {
+    pub(crate) fn text_range(&self, r: &Run, glyphs: (u32, u32)) -> Range<u32> {
         if glyphs.0 >= glyphs.1 {
             return r.start..r.start;
         }

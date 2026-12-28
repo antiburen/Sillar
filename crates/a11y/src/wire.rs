@@ -140,7 +140,7 @@ fn put_node(out: &mut Vec<u8>, n: &NodeData) {
                 put_str(out, v);
             }
             if let Some(r) = range {
-                let all = [r.now, r.min, r.max];
+                let all = [r.now, r.min, r.max, r.step];
                 out.push(all.iter().enumerate().fold(0, |m, (i, v)| m | u8::from(v.is_some()) << i));
                 all.iter().flatten().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
             }
@@ -313,17 +313,17 @@ impl<'a> Reader<'a> {
                 let value = if kind & HAS_VALUE != 0 { Some(self.str()?) } else { None };
                 let range = if kind & HAS_RANGE != 0 {
                     let mask = self.byte()?;
-                    if mask > 7 {
+                    if mask > 15 {
                         return Err(Error::Malformed);
                     }
-                    let mut all = [None; 3];
+                    let mut all = [None; 4];
                     for (i, v) in all.iter_mut().enumerate() {
                         if mask & (1 << i) != 0 {
                             *v = Some(f64::from_le_bytes(self.array()?));
                         }
                     }
-                    let [now, min, max] = all;
-                    Some(Box::new(Range { now, min, max }))
+                    let [now, min, max, step] = all;
+                    Some(Box::new(Range { now, min, max, step }))
                 } else {
                     None
                 };

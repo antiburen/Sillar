@@ -2,7 +2,7 @@
 
 **Resumen:** En Windows un lector de pantalla puede ver y manejar la **interfaz** del navegador y las páginas internas
 (ajustes, historial, descargas...). El contenido de las páginas web todavía no: es un nodo vacío con el título. No se ha
-probado con ningún lector real. El cálculo del árbol de una página (`sillar-engine-a11y`: roles, nombres y descripciones)
+probado con ningún lector real. El cálculo del árbol de una página (`sillar-engine-a11y`: roles, nombres, estados, valores, tablas, rectángulos y anuncios)
 existe, pero no está conectado.
 
 ## La interfaz (`sillar-chrome-a11y` y `crates/browser/src/reader.rs`)
@@ -83,19 +83,31 @@ existe, pero no está conectado.
 - Ni con uno ni con otro hay todavía modo de navegación en NVDA: el documento necesita el patrón de texto.
 
 ## Lo que hay en el motor (`sillar-engine-a11y`)
-- `Page::accessibility_tree` calcula el árbol entero cuando se pide; sin nadie que pida no se calcula ni se guarda nada.
+- `Page::accessibility_tree` calcula el árbol entero cuando se pide; `Page::accessibility_changes` da a quien escucha
+  solo lo que cambió (guarda él un `AccessibilityMemory`). Sin nadie que pida no se calcula ni se reserva nada.
   `get_computed_role` y `get_computed_label` solo existen en el corredor de pruebas.
 - Qué entra: se excluye lo oculto (`display: none`, `visibility`, `content-visibility: hidden`, `aria-hidden`, `inert`,
   fuera de un diálogo modal, sin `slot`), se siguen `aria-owns` y las imágenes con mapa, y lo de adorno deja a sus hijos.
 - Roles de WAI-ARIA, HTML-AAM, SVG-AAM, DPUB-ARIA y `math`; nombre y descripción según accname.
+- Estados (el control nativo manda sobre ARIA), valores y rangos, nivel, posición y tamaño de conjunto, orientación e
+  idioma.
+- Tablas: índices de fila y columna, `rowspan`/`colspan`, cabeceras de cada celda (`headers`, `scope` y el algoritmo de
+  HTML). Las `<table>` de maqueta no entran como tabla (heurística propia: la norma no la define).
+- Rectángulo de cada nodo y trozos de línea de cada texto, con desplazamientos, recorte, transformaciones y escritura
+  vertical.
+- Anuncios de regiones vivas: `aria-live`, `alert`, `status`, `log`, `aria-atomic`, `aria-relevant`, `aria-busy`; 4 KiB
+  y 10 por llamada como mucho; lo que vuelve a ponerse igual no se repite.
 - Contraseñas (y lo que lo haya sido o se pinte con `-webkit-text-security`): solo su longitud.
 - Topes: los nombres de una consulta comparten un presupuesto de trabajo proporcional al documento; al agotarse salen
   cortados. 8 MiB de nombres y descripciones por documento, además de los topes del modelo.
 
 Sin hacer en el motor:
-- Estados, valores, rectángulos, relaciones de tabla, texto por líneas, regiones vivas y cambios incrementales (cada
-  petición calcula el árbol entero).
+- **Los cambios incrementales no ahorran tiempo apenas**: solo se recalculan los nombres y descripciones afectados y
+  solo se manda lo que cambia, pero papeles, estados, tablas y rectángulos se calculan para todo el documento. Con
+  33 700 nodos, 0,30 s tanto el árbol entero como tras cambiar un párrafo. Para bajarlo hace falta que DOM, estilo y
+  cajas digan qué se ha ensuciado.
 - Solo el documento principal: los marcos no se cosen.
+- Rectángulos por carácter (los pide A7), y líneas de los textos de más de 32 KiB (partidos en varios nodos).
 - `aria-actions`, «nombre desde el encabezado», el rol `group` de `div` con `autofocus`/`draggable` y el `<legend>` de
   `<optgroup>` (todo ello aún en borrador).
 - `get_accessibility_properties_for_element`.
@@ -133,7 +145,6 @@ La foto copia el índice de nodos entero: en páginas enormes que cambian mucho 
 
 ## Falta
 - Conectar el árbol de las páginas: que la aplicación lo pida y atienda sus acciones.
-- Estados, valores, tablas y anuncios: motor.
 - Mensajes, ruta, marcos y niveles: protocolo, renderer y host.
 - Patrón de texto de UI Automation (posiciones por carácter y rectángulos de un tramo), `ExpandCollapse`, selección,
   rangos, desplazamiento, tablas y las relaciones entre elementos.

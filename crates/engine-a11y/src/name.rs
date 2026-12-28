@@ -49,7 +49,7 @@ enum Task<'a> {
 const SPACE: Task<'static> = Task::Text(Cow::Borrowed(" "));
 
 pub(crate) struct Work {
-    left: usize,
+    pub left: usize,
     generated: Option<HashMap<(NodeId, Part), String>>,
 }
 

@@ -7,9 +7,12 @@ use crate::table::Header;
 use crate::util::{blank, html, input_type, said, svg, words};
 use sillar_a11y::Role;
 use sillar_dom::{Element, Namespace, NodeId};
+use sillar_layout::Part;
 
 /// Fichas de `role` que se miran como mucho.
 const MAX_TOKENS: usize = 32;
+/// Nodos que se miran para saber si unas referencias dicen algo.
+const MAX_PEEK: usize = 256;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Resolved {
@@ -127,7 +130,7 @@ pub(crate) fn focusable(q: &Query, n: NodeId, e: &Element) -> bool {
     if e.attr("contenteditable").is_some_and(|v| !v.eq_ignore_ascii_case("false")) {
         return true;
     }
-    let enabled = || !sillar_editing::forms::disabled(q.src.doc, n);
+    let enabled = || e.attr("disabled").is_none() && !q.fieldsets.borrow_mut().disable(q.src.doc, n);
     match &*html(e) {
         "a" | "area" => e.attr("href").is_some(),
         "button" | "select" | "textarea" => enabled(),
@@ -266,6 +269,7 @@ impl Query<'_> {
                 if first == Some(n) { Summary } else { Generic }
             }
             "sup" => Superscript,
+            "table" if self.layout_table(n, e) => None,
             "table" => Table,
             "tbody" | "thead" | "tfoot" | "tr" => match self.table_role(place) {
                 Some((_, None)) => None,
@@ -294,8 +298,40 @@ impl Query<'_> {
         }
     }
 
-    fn img_role(&self, n: NodeId, e: &Element) -> Role {
-        if said(e, "aria-label").is_some() || self.index.labelled_by.contains_key(&n) || focusable(self, n, e) {
+    /// Si lo que nombra un `aria-labelledby` puede decir algo. Se mira sin calcular el nombre, que
+    /// preguntaria por el papel otra vez, y sin gastar su presupuesto.
+    fn say_something(&mut self, refs: &[NodeId]) -> bool {
+        let doc = self.src.doc;
+        let mut stack = refs.to_vec();
+        let mut seen = 0;
+        while let Some(n) = stack.pop() {
+            seen += 1;
+            // De lo grande se supone que si.
+            if seen > MAX_PEEK || stack.len() > MAX_PEEK {
+                return true;
+            }
+            if let Some(e) = doc.element(n) {
+                if ["alt", "aria-label", "title", "value"].iter().any(|a| said(e, a).is_some())
+                    || [Part::Before, Part::After].into_iter().any(|p| self.generated(n, p).is_some_and(|t| !blank(&t)))
+                {
+                    return true;
+                }
+                stack.extend(doc.flat_children(n).take(MAX_PEEK));
+            } else if doc.get(n).and_then(|x| x.as_text()).is_some_and(|t| !blank(t)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn img_role(&mut self, n: NodeId, e: &Element) -> Role {
+        if said(e, "aria-label").is_some() || focusable(self, n, e) {
+            return Role::Img;
+        }
+        // Con `alt` en blanco, un `aria-labelledby` que no dice nada no cuenta.
+        if let Some(refs) = self.index.labelled_by.get(&n).cloned()
+            && (!e.attr("alt").is_some_and(blank) || self.say_something(&refs))
+        {
             return Role::Img;
         }
         // Un `alt` en blanco la declara de adorno, salvo que el autor diga otra cosa de ella.

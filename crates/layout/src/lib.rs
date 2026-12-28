@@ -14,6 +14,8 @@
 
 mod anchor;
 mod anchor_scroll;
+mod areas;
+pub use areas::{Area, Piece};
 mod position_try;
 pub use anchor::depends_on_placement;
 mod backface;

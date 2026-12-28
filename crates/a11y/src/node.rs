@@ -254,6 +254,9 @@ keys!(
     ErrorMessage "errormessage",
     Details "details",
     ActiveDescendant "activedescendant",
+    // Las cabeceras de una celda, de fila y de columna.
+    RowHeaders "rowheaders",
+    ColumnHeaders "colheaders",
 );
 
 /// Una propiedad presente.
@@ -281,6 +284,8 @@ pub struct Range {
     pub now: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
+    /// Lo que cambia cada paso; `None` si no lo dice o vale cualquiera.
+    pub step: Option<f64>,
 }
 
 /// El trozo de un nodo de texto que cae en una linea.
@@ -482,7 +487,7 @@ impl NodeData {
                 if value.as_ref().is_some_and(|v| v.len() > MAX_STRING) || children.as_ref().is_some_and(|c| c.len() > crate::limits::MAX_NODES_PER_DOC) {
                     return Err(Error::TooLong);
                 }
-                if range.iter().flat_map(|r| [r.now, r.min, r.max]).flatten().any(|v| !v.is_finite()) {
+                if range.iter().flat_map(|r| [r.now, r.min, r.max, r.step]).flatten().any(|v| !v.is_finite()) {
                     return Err(Error::Number);
                 }
             }

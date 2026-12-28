@@ -390,7 +390,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | svg | url, dom, html, css, image, text, gfx, layout | SVG to drawing commands, its geometry and hit testing (no JavaScript) |
 | compose | css, gfx, layout, text, corners | display list recording with its damage, composition of frames (scrolling without the page) and the sheets of paper of printing; no DOM or scripts |
 | print | codec, compose, gfx, text | PDF of the printed sheets, written in pieces; no I/O, DOM or scripts |
-| engine-a11y | a11y, css, dom, editing, layout | what a screen reader gets from a document: which nodes are in, roles (ARIA, HTML-AAM, SVG-AAM) and accessible names; computed only when asked, without the engine's document |
+| engine-a11y | a11y, css, dom, editing, layout | what a screen reader gets from a document: nodes, roles, names, states, values, tables, rectangles, text lines and announcements; computed only when asked, without the engine's document |
 | engine-highlight | css, dom, editing, gfx, layout, webapi-cssom | what the ranges of `CSS.highlights` paint: backgrounds and letter changes from `::highlight()`, without the engine's document |
 | engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
 | engine-svg | css, dom, gfx, layout, svg, text, webapi-host | an inline `<svg>` already laid out: where its contents fall on screen, hit testing and what the SVG DOM asks, without the engine's document |

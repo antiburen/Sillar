@@ -54,7 +54,7 @@ fn line(out: &mut String, depth: usize, id: NodeId, node: &Node, focused: bool, 
                 let _ = write!(out, " value={:?}", &**v);
             }
             if let Some(r) = range {
-                for (key, v) in [("now", r.now), ("min", r.min), ("max", r.max)] {
+                for (key, v) in [("now", r.now), ("min", r.min), ("max", r.max), ("step", r.step)] {
                     if let Some(v) = v {
                         let _ = write!(out, " {key}={v}");
                     }
