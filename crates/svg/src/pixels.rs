@@ -1,8 +1,10 @@
 //! De los bytes de una imagen, o de la lista de dibujo de un SVG, a sus pixeles. Lo usan
 //! `<image>` y las imagenes de la pagina.
 
+use crate::{Pictures, document, natural_size, render, stylesheet};
 use sillar_gfx::{Builder, DisplayList, IRect, Image, Transform};
 use sillar_image::Limits;
+use sillar_text::TextShaper;
 use std::sync::{Arc, Mutex};
 
 /// Lo que se admite al decodificar.
@@ -103,6 +105,28 @@ pub fn rasterize(list: &DisplayList, natural: (f32, f32), size: (u32, u32)) -> O
     let mut px = vec![0u8; stride * size.1 as usize];
     r.render(&out, &mut px, size.0, size.1, stride, &[IRect::new(0, 0, size.0 as i32, size.1 as i32)]);
     Image::new(size.0, size.1, px)
+}
+
+/// Un archivo SVG como icono: con su proporcion, en `side` px de lado como mucho, en RGBA sin
+/// premultiplicar y con el esquema de color oscuro si `dark`. Sin medidas ni `viewBox`, en un
+/// cuadrado de ese lado.
+pub fn icon(bytes: &[u8], shaper: &TextShaper, side: u32, dark: bool) -> Option<(u32, u32, Vec<u8>)> {
+    let (doc, root) = document(bytes)?;
+    let size = natural_size(&doc, root);
+    let unsized_ = size.width.is_none() && size.height.is_none() && size.ratio.is_none();
+    let (w, h) = if unsized_ { (side as f32, side as f32) } else { size.concrete() };
+    let styles = stylesheet(&doc, root, dark);
+    let list = render(&doc, styles.as_ref().map(|s| (&s.0, &s.1)), shaper, root, (w, h), None, &mut Pictures::default());
+    let k = side as f32 / w.max(h).max(1e-3);
+    let px = |v: f32| (v * k).round().clamp(1.0, side as f32) as u32;
+    let img = rasterize(&list, (w, h), (px(w), px(h)))?;
+    let mut out = Vec::with_capacity(img.data.len());
+    for p in img.data.as_chunks::<4>().0 {
+        let a = u32::from(p[3]);
+        let un = |c: u8| (u32::from(c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
+        out.extend_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
+    }
+    Some((img.width, img.height, out))
 }
 
 #[cfg(test)]

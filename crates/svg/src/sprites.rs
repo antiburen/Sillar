@@ -58,7 +58,7 @@ impl Sprites {
             return;
         }
         let Some(doc) = document(bytes) else { return };
-        let styles = stylesheet(&doc.0, doc.1);
+        let styles = stylesheet(&doc.0, doc.1, false);
         if let Some(s) = self.files.get_mut(url) {
             *s = Some(Rc::new(Sprite { doc: doc.0, styles, url: url.into() }));
         }

@@ -3,15 +3,11 @@
 
 use super::{Doc, Fetch};
 use crate::host::*;
-use crate::limits::MAX_SVG_BYTES;
 use crate::util::trim;
 use crate::view::loads;
-use sillar_css::{Device, MediaList, NoState, Origin, ParseOptions, StyleEngine, StyleSheet};
-use sillar_dom::{Namespace, NodeId};
-use sillar_gfx::DisplayList;
-use sillar_svg::pixels::{looks_like_svg, rasterize};
-use sillar_text::TextShaper;
-use std::rc::Rc;
+use sillar_css::MediaList;
+use sillar_dom::NodeId;
+use sillar_svg::pixels::{icon, looks_like_svg};
 
 /// Lado al que se dibuja o reduce.
 const SIDE: u32 = 32;
@@ -181,33 +177,11 @@ impl Doc {
         }
     }
 
-    /// Un icono SVG, dibujado con su proporcion en [`SIDE`] px de lado y sin premultiplicar. Sin
-    /// medidas ni `viewBox`, en un cuadrado de ese lado.
-    fn vector_favicon(&self, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-        let shaper = self.view.shared.shaper();
-        let svg = sillar_svg::load(bytes, &shaper)?;
-        let size = svg.size;
-        let unsized_ = size.width.is_none() && size.height.is_none() && size.ratio.is_none();
-        let (w, h) = if unsized_ { (SIDE as f32, SIDE as f32) } else { size.concrete() };
-        // `load` dibuja en claro y, sin medidas, en 300x150: en esos dos casos se dibuja aqui.
-        let dark = self.view.styles.device().prefers_dark && bytes.windows(20).any(|w| w == b"prefers-color-scheme");
-        let list = if unsized_ || dark { render_as(bytes, &shaper, (w, h), dark)? } else { svg.list };
-        let k = SIDE as f32 / w.max(h).max(1e-3);
-        let side = |v: f32| (v * k).round().clamp(1.0, SIDE as f32) as u32;
-        let img = rasterize(&list, (w, h), (side(w), side(h)))?;
-        let mut out = Vec::with_capacity(img.data.len());
-        for p in img.data.as_chunks::<4>().0 {
-            let a = u32::from(p[3]);
-            let un = |c: u8| (u32::from(c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
-            out.extend_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
-        }
-        Some((img.width, img.height, out))
-    }
-
     /// Falso si no se entiende.
     fn favicon(&mut self, host: &mut dyn Host, mime: &str, bytes: &[u8]) -> bool {
         if mime == "image/svg+xml" || looks_like_svg(bytes) {
-            let Some((w, h, rgba)) = self.vector_favicon(bytes) else { return false };
+            let (shaper, dark) = (self.view.shared.shaper(), self.view.styles.device().prefers_dark);
+            let Some((w, h, rgba)) = icon(bytes, &shaper, SIDE, dark) else { return false };
             host.set_favicon(w, h, rgba);
             return true;
         }
@@ -230,19 +204,4 @@ impl Doc {
         host.set_favicon(w, h, out);
         true
     }
-}
-
-/// El archivo SVG `bytes` dibujado en `size`, con el esquema de color oscuro si `dark`.
-fn render_as(bytes: &[u8], shaper: &TextShaper, size: (f32, f32), dark: bool) -> Option<DisplayList> {
-    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_SVG_BYTES)]);
-    let doc = sillar_html::parse_document(&text, sillar_html::ParserOptions { scripting: false, ..Default::default() });
-    let root = doc.descendants(doc.root()).find(|n| doc.element(*n).is_some_and(|e| e.namespace == Namespace::Svg && e.name == *"svg"))?;
-    let mut styles = StyleEngine::new(Device { scripting: false, prefers_dark: dark, ..Device::default() });
-    for n in doc.descendants(root).filter(|n| doc.element(*n).is_some_and(|e| e.name == *"style")) {
-        styles.add_sheet(Rc::new(StyleSheet::parse(&doc.text_content(n), ParseOptions::default())), Origin::Author);
-    }
-    styles.restyle(&doc, &NoState);
-    let mut hidden = sillar_svg::Hidden::new();
-    sillar_svg::page_hidden_styles(&doc, &mut styles, &NoState, &mut None, &mut hidden);
-    Some(sillar_svg::render(&doc, Some((&styles, &hidden)), shaper, root, size, None, &mut Default::default()))
 }

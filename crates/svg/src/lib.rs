@@ -388,7 +388,7 @@ fn document(bytes: &[u8]) -> Option<(Document, NodeId)> {
 }
 
 /// Estilos de los `<style>` de un archivo SVG, si tiene, con los de lo que no tiene caja.
-fn stylesheet(doc: &Document, root: NodeId) -> Option<(StyleEngine, Hidden)> {
+fn stylesheet(doc: &Document, root: NodeId, prefers_dark: bool) -> Option<(StyleEngine, Hidden)> {
     let css: Vec<String> = doc
         .descendants(root)
         .filter(|n| doc.element(*n).is_some_and(|e| e.name == *"style"))
@@ -396,7 +396,7 @@ fn stylesheet(doc: &Document, root: NodeId) -> Option<(StyleEngine, Hidden)> {
         .filter(|s| !s.trim().is_empty())
         .collect();
     (!css.is_empty()).then(|| {
-        let mut e = StyleEngine::new(Device { scripting: false, ..Device::default() });
+        let mut e = StyleEngine::new(Device { scripting: false, prefers_dark, ..Device::default() });
         for c in &css {
             e.add_sheet(Rc::new(StyleSheet::parse(c, ParseOptions::default())), Origin::Author);
         }
@@ -509,7 +509,7 @@ pub fn load(bytes: &[u8], shaper: &TextShaper) -> Option<Standalone> {
 fn load_nested(bytes: &[u8], shaper: &TextShaper, nesting: u8) -> Option<Standalone> {
     let (doc, root) = document(bytes)?;
     let size = natural_size(&doc, root);
-    let engine = stylesheet(&doc, root);
+    let engine = stylesheet(&doc, root, false);
     let (w, h) = size.concrete();
     let list = render(&doc, engine.as_ref().map(|e| (&e.0, &e.1)), shaper, root, (w, h), None, &mut Pictures { nesting, ..Pictures::default() });
     Some(Standalone { size, list })
