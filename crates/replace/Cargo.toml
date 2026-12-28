@@ -1,0 +1,13 @@
+[package]
+name = "sillar-replace"
+description = "Archivos del perfil que se reescriben enteros sin perder lo nuevo ni lo que no se puede leer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-sys.workspace = true
+
+[lints]
+workspace = true

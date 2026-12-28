@@ -300,7 +300,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | url | - | URL Standard, origins, registrable domain |
 | shmem | sys | memory shared between threads in safe Rust: the store of `SharedArrayBuffer` and of shared WebAssembly memories; also `LinearBytes`, the bytes of an unshared one, which grow in place on a region of `sys` |
 | encoding | - | Encoding Standard: encodings, BOM, prescan and detection |
-| net | sys, codec, url, tls | HTTP/1.1 and HTTP/2, cookies, cache, HSTS; Schannel TLS, or our own TLS 1.3 (behind an off switch on Windows; the only one, with our own chain validation, where there is no system TLS) |
+| net | sys, replace, codec, url, tls | HTTP/1.1 and HTTP/2, cookies, cache, HSTS; Schannel TLS, or our own TLS 1.3 (behind an off switch on Windows; the only one, with our own chain validation, where there is no system TLS) |
 | dom | - | arena tree |
 | html | dom, encoding | tokenizer and tree construction |
 | css-syntax | - | CSS tokenizer and cursor, serialization utilities, limits against hostile stylesheets |
@@ -320,13 +320,13 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | image | arch, codec, av1, vp8 | PNG, JPEG, GIF, WebP, AVIF, BMP, ICO |
 | store | - | what the browser's data stores share: the message format of lists (`tlv`), the deletion of files that could not be removed yet (`erase`) and the sealing contract |
 | idb | codec, store | IndexedDB: keys, message format and the browser's storage engine |
-| opfs | sys, codec, store, files, protocol | the origin private file system, browser side: tree per partition and origin, sealed records, writers, access handles, quota and the thread that serves the renderers (`hub`) |
+| opfs | sys, replace, codec, store, files, protocol | the origin private file system, browser side: tree per partition and origin, sealed records, writers, access handles, quota and the thread that serves the renderers (`hub`) |
 | crypto | arch, sys, url | WebCrypto: algorithms, key formats (DER, JWK) and operations; TLS crypto base (`prim`: own SHA-2, HMAC/HKDF, ChaCha20-Poly1305, AES and AES-GCM, X25519, CNG behind the same interface for the rest; `x509`) |
 | tls | crypto | own TLS 1.3 client without I/O plus a blocking stream: records, handshake, key schedule, verifier interface (used by net behind `own_tls13`, off, and always where there is no system TLS) |
 | cache-wire | idb | Cache Storage: format of the messages between renderer and browser (the receiver validates) |
 | coord | sys, url, protocol | `BroadcastChannel` and Web Locks, browser side, without I/O: channels, locks, queues and per-process limits |
 | sw | idb, url | service workers, browser side, without I/O: registrations, job queues, life cycle, clients and messages |
-| cache | sys, idb, cache-wire, protocol | the browser's Cache Storage: caches per partition, queries, batches, quotas and filling, and the thread that serves the renderers (`hub`) |
+| cache | sys, replace, idb, cache-wire, protocol | the browser's Cache Storage: caches per partition, queries, batches, quotas and filling, and the thread that serves the renderers (`hub`) |
 | capture | sys, protocol | camera and microphone, browser side: the broker of the capture process, per-site identifiers and what each document may see |
 | devices | sys-devices, url, protocol | devices of the machine, browser side: who may ask for them, which requests are alive and what each document is told; the providers that talk to Windows are in `sillar-sys-devices`, with fake ones for tests |
 | text | codec | TrueType/CFF, shaping, glyph rasterization |
@@ -395,20 +395,23 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine-host | drag, engine-media, formvalue, gfx, js, media, pool, text, webapi-core, webapi-host | the contract between the engine and whoever embeds it: the `Host` trait and the types that cross it |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |
-| host | sys, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy, nettiming, corners | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
+| host | sys, replace, url, net, protocol, media, idb, coord, gfx, text, webgl, webapi, strings, profile, host-base, host-sw, gpuhost, mediahost, headerpolicy, nettiming, corners | broker: orchestration of renderers and of the media and GPU processes, network broker, frames, ports, sockets, the browser's IndexedDB; never the renderer or the engine (`prohibido`) |
 | nettiming | net, url, protocol | the times and sizes measured by the network, turned into what Resource Timing and Navigation Timing show; opaque without `Timing-Allow-Origin` |
 | headerpolicy | url, protocol, webapi-host | what the browser decides from response headers, without I/O: who may show whom in a frame (`X-Frame-Options`, `frame-ancestors`, `frame-src`, `object-src`) and the CSP lists it applies to each request (`sillar-host` adds the redirect checks and workers) |
 | fswrite | sys, protocol, fsaccess | what a page changes in the files and folders the user opened for writing: one thread, a temporary file next to the target that replaces it on close, size and free-space caps, and clean-up of what an unexpected exit left behind |
-| profile | sys, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
+| profile | sys, replace, url, protocol | browser profile (broker only): encrypted files, `localStorage`, passwords, downloads, language |
 | renderer | sys, url, image, text, gfx, protocol, engine, media, webapi, webgl, strings | sandboxed renderer process: page engines, compositor, fonts, identity read from the environment; never network, broker, profile or other processes (`prohibido`) |
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |
 | mediaproc | sys, media, protocol, codecs, opus, vp8 | isolated media process: Media Foundation on hostile data (players and the standalone H.264 decoders for WebCodecs), talks only to the browser |
 | captureproc | sys, media, protocol | isolated capture process: opens camera and microphone streams and writes them into shared memory; the real devices are listed by the browser |
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the time zone it is told about, the queue to the interface thread |
-| host-sw | sys, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
+| host-sw | sys, replace, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
-| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base, pulse | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
+| mediahost | sys, replace, url, net, protocol, media, profile, mediaproc, gpuhost, host-base, pulse | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
+| replace | sys | files of the profile that are rewritten whole: what is new is kept beside when the old one is taken, and what cannot be read is never written over |
+| instance | sys, strings | one browser per profile: a second start hands what it was asked to the one already open |
+| updater | strings, sys, url, net, update | knowing that there is a new version: one anonymous signed check a day with its own network client, its state on disk and what the interface shows; downloads nothing |
 | setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
 | sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |

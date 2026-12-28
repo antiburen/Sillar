@@ -372,7 +372,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     }
     let fonts = Arc::new(FontShare::system());
     // Con varios archivos del perfil tomados, el arranque no espera la suma de todos.
-    let patience = sillar_sys::replace::share_wait(Duration::from_millis(250));
+    let patience = sillar_replace::share_wait(Duration::from_millis(250));
     let mut profile = match profile_dir.clone() {
         Some(d) => Profile::open_with(&d, Some(crate::host::scripts::ScriptPolicy::reset_site_settings)),
         None => Profile::memory(),

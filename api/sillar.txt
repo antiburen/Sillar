@@ -422,6 +422,7 @@ chrome::window: BrowserWindow.scale: f32
 chrome::window: BrowserWindow.settings_notice: bool
 chrome::window: BrowserWindow.tabs: Vec<Tab>
 chrome::window: BrowserWindow.third_party: Option<bool>
+chrome::window: BrowserWindow.update_notice: bool
 chrome::window: BrowserWindow.w: u32
 chrome::window: BrowserWindow.win: Window
 chrome::window: FindBar.edit: TextEdit
@@ -478,6 +479,8 @@ chrome::window: Hit::Tab(usize)
 chrome::window: Hit::TabClose(usize)
 chrome::window: Hit::TabSound(usize)
 chrome::window: Hit::ThirdParty
+chrome::window: Hit::UpdateNoticeOk
+chrome::window: Hit::UpdateNoticeSettings
 chrome::window: Hit::Zoom
 chrome::window: Hit::ZoomFull
 chrome::window: Hit::ZoomIn
@@ -684,6 +687,7 @@ commands: MenuItem.zoom_row: bool
 commands: PageAction::AddSiteRule(sillar_net::cookies::SiteRule)
 commands: PageAction::Back
 commands: PageAction::CancelDownload(u64)
+commands: PageAction::CheckUpdates
 commands: PageAction::ChooseDownloadDir
 commands: PageAction::ClearDownloads
 commands: PageAction::ClearFlag(u8)
@@ -693,6 +697,7 @@ commands: PageAction::CopyText(String)
 commands: PageAction::DoClear
 commands: PageAction::FocusOmnibox
 commands: PageAction::FocusSearch
+commands: PageAction::GetUpdate
 commands: PageAction::Open(String)
 commands: PageAction::OpenNewTab(String)
 commands: PageAction::Pw(crate::autofill_ui::PwAction)
@@ -717,6 +722,7 @@ commands: SettingChange::OpenPdf(bool)
 commands: SettingChange::Startup(u8)
 commands: SettingChange::Theme(u8)
 commands: SettingChange::ThirdPartyCookies(u32)
+commands: SettingChange::Updates(bool)
 commands: SettingChange::Webm(bool)
 commands: enum Cmd
 commands: enum PageAction
@@ -727,8 +733,6 @@ commands: fn page_menu(info: &sillar_protocol::ContextMenuInfo, frame: PageId, c
 commands: fn reserved(c: &Cmd, fullscreen: bool) -> bool
 commands: fn tab_menu(i: usize, pinned: bool, muted: bool, count: usize, can_reopen: bool) -> Vec<MenuItem>
 commands: struct MenuItem
-dates: fn civil(ts: i64) -> (i64, u32, u32, u32, u32)
-dates: fn local_civil(ts: i64) -> (i64, u32, u32, u32, u32)
 dialogs: PageDialog.edit: TextEdit
 dialogs: PageDialog.id: u32
 dialogs: PageDialog.kind: DialogKind

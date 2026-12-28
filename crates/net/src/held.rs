@@ -1,13 +1,13 @@
 //! Cookies y HSTS guardados que estan y no se han podido leer: no se escriben encima, lo que se
 //! borre mientras tanto se apunta en `<archivo>.borrar` y se aplica al leerlos, y entonces se
 //! juntan con lo de ahora. Mientras tanto lo de ahora se guarda al lado
-//! ([`sillar_sys::replace::beside`]) y se carga al arrancar, asi que no se olvida aunque lo de antes no
+//! ([`sillar_replace::beside`]) y se carga al arrancar, asi que no se olvida aunque lo de antes no
 //! se lea nunca. Las cookies se retienen igual mientras no se sepan las reglas del usuario.
 
 use crate::ClearFilter;
 use crate::error::NetError;
 use crate::store::{self, escape};
-use sillar_sys::replace::Stored;
+use sillar_replace::Stored;
 use std::path::{Path, PathBuf};
 
 /// Borrados apuntados por almacen como mucho.
@@ -107,11 +107,11 @@ fn notes(path: &Path, patient: bool) -> Option<Vec<Gone>> {
 
 /// El archivo ya esta escrito entero: lo apuntado sobra.
 pub(crate) fn written(path: &Path) {
-    let _ = sillar_sys::replace::remove(&notes_path(path));
+    let _ = sillar_replace::remove(&notes_path(path));
 }
 
 fn set_aside(path: &Path) -> bool {
-    let done = sillar_sys::replace::set_aside(path).is_ok();
+    let done = sillar_replace::set_aside(path).is_ok();
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     let what = if done { "se ha apartado" } else { "no se ha podido apartar" };
     eprintln!("sillar: {name} estaba danado y {what}");
@@ -121,7 +121,7 @@ fn set_aside(path: &Path) -> bool {
 /// Carga `path` al arrancar, y lo que quedo al lado; si no se puede, `keeper` queda retenido.
 /// `true` si lo de al lado esta y no se puede leer: entonces no se escribe encima.
 pub(crate) fn open(keeper: &impl Keep, path: &Path, entropy: &[u8]) -> bool {
-    let side = sillar_sys::replace::beside(path);
+    let side = sillar_replace::beside(path);
     let (mut newer, mut blocked) = (false, false);
     match store::load(&side, entropy, true) {
         Stored::Value(data) => {
@@ -154,14 +154,14 @@ pub(crate) fn persist(keeper: &impl Keep, path: &Path, entropy: &[u8], blocked: 
         return Ok(());
     }
     let Some(snap) = keeper.snapshot() else { return Ok(()) };
-    let side = sillar_sys::replace::beside(path);
+    let side = sillar_replace::beside(path);
     let done = store::save(if held { &side } else { path }, entropy, &snap);
     if done.is_err() {
         keeper.unsaved();
     } else if !held {
         written(path);
         if !blocked {
-            let _ = sillar_sys::replace::remove(&side);
+            let _ = sillar_replace::remove(&side);
         }
     }
     done
@@ -195,8 +195,8 @@ pub(crate) fn settle<K: Keep>(keeper: &K, path: &Path, entropy: &[u8], patient: 
     };
     if all {
         // Borrarlo todo no necesita leer ni el archivo ni lo apuntado, que sobra con el.
-        if sillar_sys::replace::remove(path).is_ok() {
-            sillar_sys::replace::purge(path);
+        if sillar_replace::remove(path).is_ok() {
+            sillar_replace::purge(path);
             fulfilled();
             if !rules_unknown {
                 keeper.release(None);

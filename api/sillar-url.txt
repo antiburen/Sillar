@@ -10,6 +10,7 @@ MimeType:: fn extract(header: &str) -> Option<MimeType>
 MimeType:: fn is_xml(&self) -> bool
 MimeType:: fn param(&self, name: &str) -> Option<&str>
 MimeType:: fn parse(input: &str) -> Option<MimeType>
+MimeType:: fn set_param(&mut self, name: &str, value: &str)
 Origin:: fn host(&self) -> Option<&Host>
 Origin:: fn is_opaque(&self) -> bool
 Origin:: fn is_potentially_trustworthy(&self) -> bool

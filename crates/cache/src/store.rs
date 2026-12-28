@@ -180,7 +180,7 @@ impl DiskStore {
             if plain.is_some() {
                 c.found(path);
             } else if c.lost(path, &raw[..raw.len().min(sillar_idb::disk::MARKED)]) {
-                let _ = sillar_sys::replace::set_aside(path);
+                let _ = sillar_replace::set_aside(path);
             }
         }
         plain

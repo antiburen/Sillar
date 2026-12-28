@@ -796,7 +796,7 @@ mod tests {
         let offer = s.offer_http(&o, "casa", "ana", "uno").unwrap();
         s.accept(&offer);
         // Una carpeta donde iria cada archivo: no hay donde escribirlo.
-        let taken = [d.join(HTTP_FILE), sillar_sys::replace::beside(&d.join(HTTP_FILE))];
+        let taken = [d.join(HTTP_FILE), sillar_replace::beside(&d.join(HTTP_FILE))];
         for path in &taken {
             std::fs::create_dir_all(path.join("dentro")).unwrap();
         }

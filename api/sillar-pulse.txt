@@ -1,0 +1,59 @@
+# Interfaz publica de sillar-pulse (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Client:: fn cork(&mut self, id: StreamId, on: bool)
+Client:: fn create(&mut self, spec: Spec) -> Result<StreamId, Error>
+Client:: fn delete(&mut self, id: StreamId)
+Client:: fn drain(&mut self, id: StreamId)
+Client:: fn flush(&mut self, id: StreamId)
+Client:: fn new(cookie: &[u8], name: &str) -> Client
+Client:: fn output(&mut self) -> Vec<u8>
+Client:: fn ready(&self) -> bool
+Client:: fn receive(&mut self, bytes: &[u8]) -> Result<Vec<Event>, Error>
+Client:: fn streams(&self) -> usize
+Client:: fn timing(&mut self, id: StreamId, seconds: u32, micros: u32) -> Option<u32>
+Client:: fn writable(&self, id: StreamId) -> usize
+Client:: fn write(&mut self, id: StreamId, data: &[u8]) -> usize
+Error::Full
+Error::Malformed(&'static str)
+Error::Refused(u32)
+Event::Created(StreamId)
+Event::Failed(StreamId, u32)
+Event::Killed(StreamId)
+Event::Overflow(StreamId)
+Event::Ready
+Event::Requested(StreamId)
+Event::Started(StreamId)
+Event::Timing(StreamId, u32, Timing)
+Event::Underflow(StreamId)
+Request::Auth = 8
+Request::CorkPlaybackStream = 41
+Request::CreatePlaybackStream = 3
+Request::DeletePlaybackStream = 4
+Request::DrainPlaybackStream = 12
+Request::FlushPlaybackStream = 42
+Request::GetPlaybackLatency = 14
+Request::SetClientName = 9
+Spec.channels: u8
+Spec.minimum: u32
+Spec.rate: u32
+Spec.target: u32
+Spec:: fn frame(&self) -> usize
+Timing.playing: bool
+Timing.read_index: i64
+Timing.sink_usec: u64
+Timing.write_index: i64
+const COOKIE_LEN: usize
+const MAX_MISSING: u64
+const MAX_PACKET: usize
+const MAX_STREAMS: usize
+const VERSION: u32
+enum Error
+enum Event
+enum Request
+impl Client
+impl Spec
+impl std::error::Error for Error
+impl std::fmt::Display for Error
+struct Client
+struct Spec
+struct StreamId(u32)
+struct Timing

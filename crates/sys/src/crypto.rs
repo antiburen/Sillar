@@ -25,9 +25,6 @@ use windows as os;
 
 pub use os::{protect, unprotect};
 
-/// Si este sistema sella datos con la sesion del usuario (`protect`). Donde no, lo sellado que no se abre no se da
-/// nunca por perdido ([`crate::replace::lost`]).
-pub const SEALS: bool = cfg!(windows);
 #[cfg(windows)]
 pub use windows::{Hasher, hash, sha256};
 

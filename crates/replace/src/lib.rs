@@ -18,7 +18,10 @@
 //! reintentos que se hacen en el hilo de la interfaz. Con [`share_wait`], las esperas de varias
 //! lecturas seguidas (las del arranque) tienen un plazo comun.
 
-use crate::system::{rename_over, write_temp};
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
+use sillar_sys::system::{rename_over, write_temp};
 use std::cell::Cell;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
@@ -34,6 +37,10 @@ const PAUSE: Duration = Duration::from_millis(10);
 /// perdidos.
 const STARTS: u32 = 3;
 const LOST_AFTER: u64 = 24 * 60 * 60;
+
+/// Si el sistema sella datos con la sesion del usuario. Donde no (la clave esta en el perfil), lo sellado que no se
+/// abre no se da nunca por perdido ([`lost`]).
+const SEALS: bool = cfg!(windows);
 
 thread_local! {
     /// Hasta cuando esperan las lecturas de este hilo (ver [`share_wait`]).
@@ -219,7 +226,7 @@ fn failed_again(path: &Path, data: &[u8], now: u64, start: u64) -> bool {
 /// por perdido (ver [`failed_again`]). Para quien lee sus archivos sin [`load`].
 pub fn lost(path: &Path, data: &[u8]) -> bool {
     // Donde el sistema no sella no es el archivo el que falla: se queda como esta, sin contar arranques ni apartarlo.
-    if !crate::crypto::SEALS {
+    if !SEALS {
         return false;
     }
     static START: OnceLock<u64> = OnceLock::new();

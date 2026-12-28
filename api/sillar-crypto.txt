@@ -477,8 +477,14 @@ prim::sig: enum PublicKey
 prim::sig: enum SigAlg
 prim::sig: fn verify(key: &PublicKey, alg: SigAlg, msg: &[u8], sig: &[u8]) -> bool
 rsa: const MAX_GENERATE_BITS: u32
-seal: const AVAILABLE: bool
+seal: Protection::ProfileKey
+seal: Protection::System
+seal: Protection::Unavailable
+seal: enum Protection
+seal: fn available() -> bool
+seal: fn open(profile: &Path) -> Result<(), String>
 seal: fn protect(plain: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
+seal: fn protection() -> Protection
 seal: fn unprotect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>, CryptoError>
 seal: use sillar_sys::crypto::CryptoError
 use alg::{Alg, Member, Normalized, Op, Ty, Value, dictionary}

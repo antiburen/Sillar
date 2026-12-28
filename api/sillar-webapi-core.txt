@@ -95,6 +95,7 @@ FullscreenState:: fn contains(&self, n: NodeId) -> bool
 FullscreenState:: fn has_events(&self) -> bool
 FullscreenState:: fn number(&mut self) -> u32
 HeadersData:: fn append(&mut self, name: &str, value: &str) -> Result<(), &'static str>
+HeadersData:: fn delete(&mut self, name: &str) -> Result<(), &'static str>
 HeadersData:: fn get(&self, name: &str) -> Option<String>
 HeadersData:: fn set(&mut self, name: &str, value: &str) -> Result<(), &'static str>
 HeadersData:: fn sorted(&self) -> Vec<(String, String)>
@@ -1164,6 +1165,7 @@ forms: fn option_select(d: &Document, o: NodeId) -> Option<NodeId>
 forms: fn option_selected(cx: &Cx, d: &Document, o: NodeId) -> bool
 forms: fn option_selected_in(d: &Document, s: &State, o: NodeId) -> bool
 forms: fn options_changed(cx: &Cx, rt: &mut Runtime, parent: NodeId, node: NodeId)
+forms: fn parse_multipart(body: &[u8], boundary: &str, now: f64) -> Option<Vec<(String, Entry)>>
 forms: fn select_options(d: &Document, sel: NodeId) -> Vec<NodeId>
 forms: fn set_user_validity(cx: &Cx, rt: &mut Runtime, n: NodeId)
 forms: fn state_changed(cx: &Cx, _rt: &mut Runtime, n: NodeId)
@@ -1529,6 +1531,8 @@ net: HeadersData.list: Vec<(String, String)>
 net: Inflight.acked: usize
 net: Inflight.boxed: bool
 net: Inflight.clones: Vec<Rooted>
+net: Inflight.head: bool
+net: Inflight.integrity: bool
 net: Inflight.keepalive: usize
 net: Inflight.kept: bool
 net: Inflight.promise: Option<Rooted>
@@ -1567,6 +1571,10 @@ net: ResponseData.status_text: String
 net: ResponseData.ty: String
 net: ResponseData.url: String
 net: ResponseData.used: bool
+net: SchemeResponse.bytes: Vec<u8>
+net: SchemeResponse.headers: Vec<(String, String)>
+net: SchemeResponse.status: u16
+net: SchemeResponse.status_text: &'static str
 net: XhrData.body: Vec<u8>
 net: XhrData.error: bool
 net: XhrData.headers: HeadersData
@@ -1595,6 +1603,7 @@ net: enum Guard
 net: fn forbidden_request_header(name: &str) -> bool
 net: fn join_hidden(hidden: &[(String, String)]) -> String
 net: fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u8>, String)>>
+net: fn scheme_response(cx: &Cx, rt: &mut Runtime, url: &Url, range: Option<&str>) -> Res<Option<SchemeResponse>>
 net: fn split_hidden<'a>(ty: &str, headers: impl IntoIterator<Item = &'a (String, String)>) -> (Vec<(String, String)>, Vec<(String, String)>)
 net: fn valid_name(n: &str) -> bool
 net: struct HeadersData
@@ -1603,6 +1612,7 @@ net: struct NetState
 net: struct Parking
 net: struct RequestData
 net: struct ResponseData
+net: struct SchemeResponse
 net: struct XhrData
 node: fn arg_node(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, what: &str) -> Res<NodeId>
 node: fn arg_node_moving(cx: &Cx, rt: &mut Runtime, call: &CallInfo, i: usize, what: &str, check: impl FnOnce(&Cx, &mut Runtime, NodeId) -> Res<()>) -> Res<NodeId>

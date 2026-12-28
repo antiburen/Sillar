@@ -1,0 +1,17 @@
+# Interfaz publica de sillar-instance (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Ask::Busy
+Ask::CloseHung
+Ask::CloseOlder
+Claim::Forwarded
+Claim::NotOpened
+Claim::Run(Option<(SingleInstance, String)>)
+Launch.incognito: bool
+Launch.urls: Vec<String>
+Launch:: fn decode(data: &[u8]) -> Option<Launch>
+enum Ask
+enum Claim
+fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str], ask: &dyn Fn(Ask) -> bool) -> Claim
+fn dialog(ask: Ask) -> bool
+fn in_use(dir: &Path) -> bool
+impl Launch
+struct Launch

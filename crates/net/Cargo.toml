@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 sillar-sys.workspace = true
+sillar-replace.workspace = true
 sillar-crypto.workspace = true
 sillar-codec.workspace = true
 sillar-url.workspace = true

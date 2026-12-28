@@ -1,0 +1,27 @@
+# Interfaz publica de sillar-replace (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Bad::Damaged
+Bad::Newer
+Bad::Unread
+Stored:: fn value(self) -> Option<T>
+Stored::Damaged
+Stored::Missing
+Stored::Unread
+Stored::Value(T)
+const HEAD: usize
+enum Bad
+enum Stored<T>
+fn beside(path: &Path) -> PathBuf
+fn exists(path: &Path) -> bool
+fn found(path: &Path)
+fn load<T>(path: &Path, max: u64, parse: impl Fn(&[u8]) -> Result<T, Bad>) -> Stored<T>
+fn load_now<T>(path: &Path, max: u64, parse: impl Fn(&[u8]) -> Result<T, Bad>) -> Stored<T>
+fn lost(path: &Path, data: &[u8]) -> bool
+fn purge(path: &Path) -> bool
+fn remove(path: &Path) -> io::Result<()>
+fn set_aside(path: &Path) -> io::Result<()>
+fn share_wait(total: Duration) -> SharedWait
+fn write(path: &Path, data: &[u8]) -> io::Result<()>
+fn write_unless(path: &Path, data: &[u8], newer: impl Fn(&[u8]) -> bool) -> io::Result<()>
+impl Drop for SharedWait
+impl<T> Stored<T>
+struct SharedWait(Option<Instant>)

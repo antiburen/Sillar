@@ -388,7 +388,7 @@ fn two_days_later(files: &[(PathBuf, Vec<u8>, Vec<u8>)]) {
 }
 
 fn beside(path: &Path) -> PathBuf {
-    sillar_sys::replace::beside(path)
+    sillar_replace::beside(path)
 }
 
 #[test]

@@ -1,0 +1,35 @@
+# Interfaz publica de sillar-updater (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Updates:: fn check_now(&self)
+Updates:: fn dismiss_notice(&self)
+Updates:: fn notice_painted(&self)
+Updates:: fn set_enabled(&self, on: bool)
+Updates:: fn start(test_mode: bool, profile: Option<&std::path::Path>) -> Updates
+Updates:: fn take_changed(&self) -> bool
+Updates:: fn view(&self) -> View
+View:: fn dot(&self) -> Option<bool>
+View:: fn menu_item(&self) -> Option<(String, bool)>
+View:: fn status_text(&self) -> String
+const PUBLICATION: bool
+const WEB: &str
+impl Default for View
+impl Updates
+impl View
+service: struct Updates
+use service::Updates
+use view::{Status, View}
+view: Status::Available { version: String, urgent: bool }
+view: Status::Checking
+view: Status::Failed
+view: Status::NotThisVersion
+view: Status::NotYet
+view: Status::Off
+view: Status::Stale
+view: Status::System
+view: Status::UpToDate
+view: View.can_check: bool
+view: View.enabled: bool
+view: View.notice: bool
+view: View.status: Status
+view: View.web: String
+view: enum Status
+view: struct View

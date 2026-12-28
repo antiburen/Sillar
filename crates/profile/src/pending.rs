@@ -4,7 +4,7 @@
 use crate::profile;
 use sillar_protocol::wire::{Reader, Wire, Writer};
 use sillar_protocol::wire_struct;
-use sillar_sys::replace::Stored;
+use sillar_replace::Stored;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -93,9 +93,9 @@ impl Notes {
             self.list.clear();
             self.add(Note { kind: ALL, what: String::new(), since: 0 });
         }
-        let done = sillar_sys::replace::remove(file).is_ok();
+        let done = sillar_replace::remove(file).is_ok();
         if done {
-            sillar_sys::replace::purge(file);
+            sillar_replace::purge(file);
         }
         done
     }
@@ -132,14 +132,14 @@ impl Notes {
 
     /// Ya estan aplicados.
     pub fn done(self) {
-        let _ = sillar_sys::replace::remove(&self.path);
+        let _ = sillar_replace::remove(&self.path);
     }
 }
 
-/// Lo guardado al lado de `file` mientras no se podia leer ([`sillar_sys::replace::beside`]), y si
+/// Lo guardado al lado de `file` mientras no se podia leer ([`sillar_replace::beside`]), y si
 /// esta ahi sin que se pueda leer tampoco: entonces no se escribe encima.
 pub fn read_beside<T>(file: &Path, entropy: &[u8], decode: impl Fn(&[u8]) -> Option<T>) -> (Option<T>, bool) {
-    let path = sillar_sys::replace::beside(file);
+    let path = sillar_replace::beside(file);
     let value = match profile::read_file(&path, Some(entropy)) {
         Stored::Value(data) => decode(&data),
         Stored::Missing => return (None, false),
@@ -180,7 +180,7 @@ impl Backoff {
 /// Aparta un archivo del perfil que no se entiende, y lo dice (sin la ruta). `false` si no se ha
 /// podido: entonces no se puede escribir encima.
 pub fn set_aside(path: &Path) -> bool {
-    let done = sillar_sys::replace::set_aside(path).is_ok();
+    let done = sillar_replace::set_aside(path).is_ok();
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
     let what = if done { "se ha apartado" } else { "no se ha podido apartar" };
     eprintln!("sillar: {name} estaba danado y {what}");

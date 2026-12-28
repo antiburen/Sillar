@@ -77,6 +77,7 @@ mod sprites
 path: fn from_data(data: &PathData) -> Path
 pixels: const LIMITS: Limits
 pixels: fn decode(data: &[u8], natural: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>>
+pixels: fn icon(bytes: &[u8], shaper: &TextShaper, side: u32, dark: bool) -> Option<(u32, u32, Vec<u8>)>
 pixels: fn looks_like_svg(data: &[u8]) -> bool
 pixels: fn rasterize(list: &DisplayList, natural: (f32, f32), size: (u32, u32)) -> Option<Arc<Image>>
 pixels: fn to_bitmap(rgba: &[u8], from: (u32, u32), size: (u32, u32)) -> Option<Arc<Image>>

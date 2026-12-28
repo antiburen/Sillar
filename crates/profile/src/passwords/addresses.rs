@@ -8,7 +8,7 @@ use crate::profile;
 use sillar_protocol::autofill::{FieldRole, MAX_VALUE};
 use sillar_protocol::wire::{Reader, Wire, Writer};
 use sillar_protocol::wire_struct;
-use sillar_sys::replace::Stored;
+use sillar_replace::Stored;
 use std::path::{Path, PathBuf};
 
 pub const MAX_ADDRESSES: usize = 64;
@@ -192,13 +192,13 @@ impl AddressBook {
         let mut w = Writer::new();
         self.list.iter().map(|a| a.1.clone()).collect::<Vec<_>>().put(&mut w);
         let file = d.join(FILE);
-        let side = sillar_sys::replace::beside(&file);
+        let side = sillar_replace::beside(&file);
         let target = if self.unread.is_some() { &side } else { &file };
         if std::fs::create_dir_all(&d).is_ok() && profile::save_file(target, Some(ENTROPY), &w.buf).is_ok() {
             self.dirty = false;
             if self.unread.is_some() {
                 self.beside = true;
-            } else if !self.blocked && sillar_sys::replace::remove(&side).is_ok() {
+            } else if !self.blocked && sillar_replace::remove(&side).is_ok() {
                 self.beside = false;
             }
         }
@@ -237,7 +237,7 @@ impl AddressBook {
             self.dirty = true;
             // Lo apartado puede tener la que se esta borrando.
             if let Some(d) = &self.dir {
-                sillar_sys::replace::purge(&d.join(FILE));
+                sillar_replace::purge(&d.join(FILE));
             }
         }
     }

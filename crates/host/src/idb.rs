@@ -50,10 +50,10 @@ impl Cipher for Dpapi {
         sillar_crypto::seal::unprotect(sealed, E_IDB).ok()
     }
     fn lost(&self, path: &Path, data: &[u8]) -> bool {
-        sillar_sys::replace::lost(path, data)
+        sillar_replace::lost(path, data)
     }
     fn found(&self, path: &Path) {
-        sillar_sys::replace::found(path);
+        sillar_replace::found(path);
     }
 }
 

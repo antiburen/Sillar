@@ -19,7 +19,7 @@ WebFonts:: fn is_empty(&self) -> bool
 WebFonts:: fn loading(&self) -> bool
 WebFonts:: fn matching(&self, query: &FontQuery, text: &str) -> Vec<usize>
 WebFonts:: fn memory(&self) -> usize
-WebFonts:: fn needed(&mut self, doc: &Document, styles: &StyleEngine, now: Instant) -> (Vec<FontRequest>, bool)
+WebFonts:: fn needed(&mut self, doc: &Document, styles: &StyleEngine, apart: &HashMap<NodeId, Rc<ComputedStyle>>, now: Instant) -> (Vec<FontRequest>, bool)
 WebFonts:: fn new(base: Arc<FontDb>, waker: Waker) -> Self
 WebFonts:: fn next_due(&self, now: Instant) -> Option<Instant>
 WebFonts:: fn poll(&mut self, now: Instant) -> (Vec<FontRequest>, bool, bool)

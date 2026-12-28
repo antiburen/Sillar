@@ -145,7 +145,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 /// Un temporal junto a `path` con `data`, ya en disco.
-pub(crate) fn write_temp(path: &Path, data: &[u8]) -> io::Result<PathBuf> {
+pub fn write_temp(path: &Path, data: &[u8]) -> io::Result<PathBuf> {
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -186,7 +186,7 @@ pub fn mark_from_internet(path: &Path) -> io::Result<()> {
 }
 
 /// Renombra `from` sobre `to`, sustituyendolo, sin volver hasta que esta en disco.
-pub(crate) fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
     os::rename_over(from, to)
 }
 

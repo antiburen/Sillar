@@ -55,6 +55,7 @@ Cursor::Text
 Cursor::Wait
 Destination::AudioWorklet
 Destination::Empty
+Destination::Favicon
 Destination::Font
 Destination::Image
 Destination::Media
@@ -147,6 +148,7 @@ Host: fn console(&mut self, level: ConsoleLevel, message: &str, source: &str, li
 Host: fn context_menu(&mut self, menu: ContextMenu)
 Host: fn coord_send(&mut self, ctx: u32, op: sillar_webapi_host::host::CoordOp)
 Host: fn credentials_send(&mut self, op: sillar_webapi_host::credentials::CredentialsOp)
+Host: fn default_icon(&self) -> bool
 Host: fn device_send(&mut self, op: sillar_webapi_host::devices::DeviceOp)
 Host: fn digest(&mut self, alg: HashAlg, data: &[u8]) -> Option<Vec<u8>>
 Host: fn document_base(&mut self, url: &str)

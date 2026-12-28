@@ -23,6 +23,7 @@ sillar-arch = { path = "crates/arch" }
 sillar-strings = { path = "crates/strings" }
 sillar-setup = { path = "crates/setup" }
 sillar-instance = { path = "crates/instance" }
+sillar-replace = { path = "crates/replace" }
 sillar-mediaproc = { path = "crates/mediaproc" }
 sillar-gpuproc = { path = "crates/gpuproc" }
 sillar-renderer = { path = "crates/renderer" }

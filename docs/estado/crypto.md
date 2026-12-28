@@ -73,7 +73,7 @@ suelta de un archivo, o el perfil sin `llave/`) y detecta cambios. Los procesos 
   sin enlaces duros) se avisa por la salida de errores, no se guarda nada cifrado y lo que hay no se toca. Vuelve a
   servir en cuanto vuelve la clave. Si se pierde del todo, no se guarda nada cifrado hasta que el usuario borre lo
   sellado antiguo: no hay orden en el navegador que lo haga.
-- En Linux lo que no se descifra no se da nunca por perdido (`sys::crypto::SEALS` es falso): tampoco lo que se haya
+- En Linux lo que no se descifra no se da nunca por perdido (`sillar-replace`): tampoco lo que se haya
   estropeado en disco, que se queda como esta.
 - Una clave por proceso (`seal::open`, al abrir el perfil). Lo sellado con DPAPI en un perfil traido de Windows no se
   abre.

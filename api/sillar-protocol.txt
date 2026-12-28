@@ -896,6 +896,7 @@ types: Cursor::Text = 1
 types: Cursor::Wait = 3
 types: Destination::AudioWorklet = 8
 types: Destination::Empty = 7
+types: Destination::Favicon = 9
 types: Destination::Font = 3
 types: Destination::Image = 2
 types: Destination::Manifest = 6

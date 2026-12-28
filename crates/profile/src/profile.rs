@@ -4,7 +4,7 @@
 //! `sillar_protocol::wire` (decodificacion validada: el disco tambien puede estar danado).
 //! Todo salvo los ajustes va sellado (`sillar_crypto::seal`: DPAPI en Windows, la clave del perfil en Linux). La
 //! escritura es atomica, y si otro programa no deja
-//! sustituir un archivo lo nuevo queda al lado (`sillar_sys::replace`). En incognito no hay perfil en
+//! sustituir un archivo lo nuevo queda al lado (`sillar_replace`). En incognito no hay perfil en
 //! disco: nada de esto se escribe.
 
 mod before_asked;
@@ -17,7 +17,7 @@ pub use settings_file::saved_settings;
 use crate::storage::LocalStorage;
 use sillar_protocol::wire::{DecodeError, Reader, Wire, Writer};
 use sillar_protocol::{Bytes, FormState, wire_struct};
-use sillar_sys::replace::{Bad, Stored};
+use sillar_replace::{Bad, Stored};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,7 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
             out.extend_from_slice(payload);
         }
     }
-    let written = sillar_sys::replace::write_unless(path, &out, from_newer);
+    let written = sillar_replace::write_unless(path, &out, from_newer);
     // Disco lleno o solo lectura: se dice, una vez.
     if let Err(e) = &written
         && cfg!(target_os = "linux")
@@ -78,7 +78,7 @@ fn from_newer(head: &[u8]) -> bool {
 fn put_file(path: &Path, entropy: &[u8], data: Option<Vec<u8>>) -> bool {
     match data {
         Some(data) => save_file(path, Some(entropy), &data).is_ok(),
-        None => sillar_sys::replace::remove(path).is_ok(),
+        None => sillar_replace::remove(path).is_ok(),
     }
 }
 
@@ -90,12 +90,12 @@ pub fn load_file(path: &Path, entropy: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// Lo que hay en un archivo del perfil. Uno de una version posterior es [`Stored::Unread`].
 pub fn read_file(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
-    sillar_sys::replace::load(path, MAX_FILE, |data| open_file(data, entropy))
+    sillar_replace::load(path, MAX_FILE, |data| open_file(data, entropy))
 }
 
 /// Como [`read_file`] sin esperar a quien lo tenga tomado: para los reintentos.
 pub fn read_file_now(path: &Path, entropy: Option<&[u8]>) -> Stored<Vec<u8>> {
-    sillar_sys::replace::load_now(path, MAX_FILE, |data| open_file(data, entropy))
+    sillar_replace::load_now(path, MAX_FILE, |data| open_file(data, entropy))
 }
 
 /// El contenido de un archivo del perfil ya leido.
@@ -672,9 +672,9 @@ impl Profile {
         p.read_all_beside();
         let saved = p.read_pending();
         p.join_saved(saved);
-        p.session_back_file = sillar_sys::replace::exists(&dir.join(F_SESSION_BACK));
-        p.session_storage_file = sillar_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
-        p.session_forms_file = sillar_sys::replace::exists(&dir.join(F_SESSION_FORMS));
+        p.session_back_file = sillar_replace::exists(&dir.join(F_SESSION_BACK));
+        p.session_storage_file = sillar_replace::exists(&dir.join(F_SESSION_STORAGE));
+        p.session_forms_file = sillar_replace::exists(&dir.join(F_SESSION_FORMS));
         p.keep_form_text = !dir.join(F_NO_FORM_TEXT).exists();
         p
     }
@@ -776,10 +776,10 @@ impl Profile {
         let written = self.put(F_SESSION_BACK, E_SESSION_BACK, reread::BACK.into(), keeps, data);
         if written {
             let scroll = dir.join(F_SESSION_SCROLL);
-            let scroll = if self.keeps_tabs_file(reread::SCROLL) { sillar_sys::replace::beside(&scroll) } else { scroll };
-            let _ = sillar_sys::replace::remove(&scroll);
+            let scroll = if self.keeps_tabs_file(reread::SCROLL) { sillar_replace::beside(&scroll) } else { scroll };
+            let _ = sillar_replace::remove(&scroll);
             // Lo de antes sin leer sigue ahi aunque lo de ahora este vacio.
-            self.session_back_file = !back.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_BACK));
+            self.session_back_file = !back.is_empty() || keeps && sillar_replace::exists(&dir.join(F_SESSION_BACK));
         }
         written
     }
@@ -808,7 +808,7 @@ impl Profile {
             if !keeps && let Some(notes) = self.unread.forms.take() {
                 notes.done();
             }
-            self.session_forms_file = !forms.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_FORMS));
+            self.session_forms_file = !forms.is_empty() || keeps && sillar_replace::exists(&dir.join(F_SESSION_FORMS));
         }
         written
     }
@@ -855,7 +855,7 @@ impl Profile {
         let keeps = self.keeps_tabs_file(reread::AREAS);
         let written = self.put(F_SESSION_STORAGE, E_SESSION_STORAGE, reread::AREAS.into(), keeps, data);
         if written {
-            self.session_storage_file = !areas.is_empty() || keeps && sillar_sys::replace::exists(&dir.join(F_SESSION_STORAGE));
+            self.session_storage_file = !areas.is_empty() || keeps && sillar_replace::exists(&dir.join(F_SESSION_STORAGE));
         }
         written
     }

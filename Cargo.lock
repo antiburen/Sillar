@@ -28,6 +28,7 @@ dependencies = [
  "sillar-profile",
  "sillar-protocol",
  "sillar-renderer",
+ "sillar-replace",
  "sillar-setup",
  "sillar-strings",
  "sillar-sys",
@@ -74,6 +75,7 @@ dependencies = [
  "sillar-crypto",
  "sillar-idb",
  "sillar-protocol",
+ "sillar-replace",
  "sillar-sys",
  "sillar-url",
 ]
@@ -460,6 +462,7 @@ dependencies = [
  "sillar-parked",
  "sillar-profile",
  "sillar-protocol",
+ "sillar-replace",
  "sillar-strings",
  "sillar-sw",
  "sillar-sys",
@@ -485,6 +488,7 @@ dependencies = [
  "sillar-codec",
  "sillar-crypto",
  "sillar-idb",
+ "sillar-replace",
  "sillar-sw",
  "sillar-sys",
 ]
@@ -596,6 +600,7 @@ dependencies = [
  "sillar-profile",
  "sillar-protocol",
  "sillar-pulse",
+ "sillar-replace",
  "sillar-sys",
  "sillar-url",
 ]
@@ -621,6 +626,7 @@ dependencies = [
  "sillar-crypto",
  "sillar-idb",
  "sillar-net",
+ "sillar-replace",
  "sillar-sys",
  "sillar-tls",
  "sillar-url",
@@ -643,6 +649,7 @@ dependencies = [
  "sillar-crypto",
  "sillar-files",
  "sillar-protocol",
+ "sillar-replace",
  "sillar-store",
  "sillar-sys",
 ]
@@ -714,6 +721,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-crypto",
  "sillar-protocol",
+ "sillar-replace",
  "sillar-sys",
  "sillar-url",
 ]
@@ -745,6 +753,13 @@ dependencies = [
  "sillar-url",
  "sillar-webapi",
  "sillar-webgl",
+]
+
+[[package]]
+name = "sillar-replace"
+version = "0.1.0"
+dependencies = [
+ "sillar-sys",
 ]
 
 [[package]]

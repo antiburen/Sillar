@@ -10,7 +10,7 @@ A module that has something of each system is split: `module.rs` holds the inter
 `wait`, `process`, `system`, `time`, `net`, `scratch`, `links`, `tls`, `media`, `power`, `terminal`, `window`; `alloc` needs no
 system of its own). What Linux
 does not have yet returns an "unsupported" error (in `tls`, connecting and checking a chain fail: there is no system TLS
-there). `replace` is the same code on both. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
+there). `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
 and `crypto/linux.rs` keeps the few calls other crates still make, which fail). `secret` exists only on Linux: the
 files of a secret that only its user may read, and locked memory for it. `ipc` works on both (on Linux, a
 `socketpair` and sealed `memfd` regions). `sandbox` on Linux is `sandbox_linux.rs` over `sillar-sys-jail`: `launch` runs
@@ -37,7 +37,7 @@ Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
   checked), and `Locked`, memory left out of core dumps, empty in forked children and wiped on drop.
 - `terminal::read_secret`: a line typed at the console without echo (the passphrase of a signing key); it refuses
   redirected input.
-- `replace`, `system::write_atomic`, `system::replace_file`: files that are rewritten whole, on disk before they
+- `system::write_atomic`, `system::replace_file`: files that are rewritten whole, on disk before they
   return. `system::private` and `create_private_dir_all` make what is created readable by its user only (0600, 0700;
   on Windows the folder's permissions are inherited).
 - `links`: opening and changing a path that was checked without a link put there afterwards taking it elsewhere

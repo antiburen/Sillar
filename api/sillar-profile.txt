@@ -128,6 +128,10 @@ Settings:: fn search_url(&self, query: &str) -> String
 Settings:: fn set_permission(&mut self, origin: &str, kind: u32, granted: Option<bool>)
 Settings:: fn set_zoom(&mut self, host: &str, z: f32)
 Settings:: fn zoom_for(&self, host: &str) -> f32
+dates: fn civil(ts: i64) -> (i64, u32, u32, u32, u32)
+dates: fn local_civil(ts: i64) -> (i64, u32, u32, u32, u32)
+dates: fn local_day(ts: i64) -> i64
+dates: fn local_offset(ts: i64) -> i64
 downloads: const PARTIAL_EXT: &str
 downloads: fn disposition_filename(v: &str) -> Option<String>
 downloads: fn is_attachment(v: &str) -> bool
@@ -165,6 +169,7 @@ locale: fn preferred_for_ui(ui: &str, windows: &[String]) -> Vec<String>
 locale: fn set_ui_language(permissions: &mut Vec<(String, u32)>, v: u32)
 locale: fn site_languages(ui: &str, chosen: bool, windows: &[String]) -> Vec<String>
 locale: fn ui_language(permissions: &[(String, u32)]) -> u32
+mod dates
 mod downloads
 mod locale
 mod passwords
@@ -380,6 +385,7 @@ profile: struct SessionWindow
 profile: struct Settings
 profile: use reread::{Recovered, ResetSites}
 profile: use settings_file::saved_settings
+profile: use sillar_crypto::seal::{Protection, protection}
 profile::reread: Recovered.downloads: Vec<DownloadRecord>
 profile::reread: Recovered.session: Vec<SessionWindow>
 profile::reread: Recovered.settings: bool

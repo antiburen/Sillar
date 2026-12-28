@@ -112,6 +112,10 @@ Element:: fn tick(&mut self, now: Instant) -> Option<Instant>
 Element:: fn update(&mut self, u: Update, m: &Markup, activated: bool, clock: Option<i64>)
 Error:: fn message(&self) -> &'static str
 Error:: fn message(&self) -> String
+File:: fn open(src: &dyn Source, container: Container) -> Result<File, Error>
+File:: fn read(&mut self, src: &dyn Source) -> Result<Step, Error>
+File:: fn seek(&mut self, src: &dyn Source, time: i64) -> Result<(), Error>
+File:: fn select(&mut self, stream: usize, on: bool)
 Formats:: fn can_play_type(&self, mime: &str) -> &'static str
 Formats:: fn container(&self, c: Container) -> bool
 Formats:: fn gpu_decided(&self) -> bool
@@ -303,6 +307,49 @@ element: enum Update
 element: struct Element
 element: struct Markup
 element: struct Source
+file: Codec::Aac
+file: Codec::Av1
+file: Codec::Flac
+file: Codec::H264
+file: Codec::Mp3
+file: Codec::Opus
+file: Codec::Pcm
+file: Codec::Unknown
+file: Codec::Vorbis
+file: Codec::Vp8
+file: Codec::Vp9
+file: Error::Invalid(&'static str)
+file: Error::Io(io::Error)
+file: Error::Unsupported(&'static str)
+file: File.duration: Option<i64>
+file: File.streams: Vec<Stream>
+file: Kind::Audio
+file: Kind::Other
+file: Kind::Video
+file: Sample.data: Vec<u8>
+file: Sample.discard: i64
+file: Sample.duration: i64
+file: Sample.keyframe: bool
+file: Sample.stream: usize
+file: Sample.time: i64
+file: Step::Done
+file: Step::End(usize)
+file: Step::Sample(Sample)
+file: Stream.channels: u32
+file: Stream.codec: Codec
+file: Stream.config: Vec<u8>
+file: Stream.height: u32
+file: Stream.kind: Kind
+file: Stream.par: (u32, u32)
+file: Stream.sample_rate: u32
+file: Stream.width: u32
+file: enum Codec
+file: enum Error
+file: enum Kind
+file: enum Step
+file: struct File
+file: struct Sample
+file: struct Stream
 fmp4: Codec::Aac { config: Vec<u8>, channels: u32, rate: u32 }
 fmp4: Codec::Avc { config: Vec<u8>, width: u32, height: u32, par: (u32, u32) }
 fmp4: Codec::Flac { info: Vec<u8>, channels: u32, rate: u32 }
@@ -517,10 +564,13 @@ impl Default for Settings
 impl Demuxer
 impl Element
 impl Error
+impl File
 impl Formats
 impl FrameLayout
+impl From<Error> for io::Error
 impl From<HeaderError> for Error
 impl From<io::Error> for Error
+impl From<webm::Error> for Error
 impl Header
 impl Init
 impl LocalBytes
@@ -555,8 +605,10 @@ mime: Container::Mp3 = 2
 mime: Container::Mp4 = 1
 mime: Container::Wav = 4
 mime: Container::WebM = 5
+mime: const AAC_LC_ONLY: &str
 mime: const GPU_DECIDED: &str
 mime: const GPU_READY: &str
+mime: const OWN_FORMATS: [&str; 14]
 mime: enum Container
 mime: fn ambiguous(codec: &str) -> bool
 mime: fn codecs_param(mime: &str) -> Option<Vec<String>>
@@ -580,6 +632,7 @@ mime::codec: const VP9: &str
 mod adts
 mod audio
 mod element
+mod file
 mod fmp4
 mod hevc
 mod hevc::bits

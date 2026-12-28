@@ -11,6 +11,7 @@ sillar-devices.workspace = true
 sillar-instance.workspace = true
 sillar-drag.workspace = true
 sillar-sys.workspace = true
+sillar-replace.workspace = true
 sillar-sys-devices.workspace = true
 sillar-url.workspace = true
 sillar-net.workspace = true

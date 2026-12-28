@@ -18,7 +18,6 @@ pub mod net;
 pub mod power;
 pub mod process;
 pub mod random;
-pub mod replace;
 #[cfg(windows)]
 pub mod sandbox;
 #[cfg(target_os = "linux")]

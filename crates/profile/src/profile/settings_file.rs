@@ -171,7 +171,7 @@ impl Profile {
         // Una copia de una version posterior se queda como esta.
         let newer = written.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::Unsupported);
         let copied = written.is_ok();
-        if !copied && !newer && sillar_sys::replace::remove(&copy).is_err() {
+        if !copied && !newer && sillar_replace::remove(&copy).is_err() {
             // Quedaria una copia vieja al lado de un principal nuevo: se intenta mas tarde.
             return;
         }
@@ -204,11 +204,11 @@ impl Profile {
                 Stored::Unread | Stored::Damaged => false,
             };
             if !scrubbed {
-                let _ = sillar_sys::replace::remove(&path);
+                let _ = sillar_replace::remove(&path);
             }
         }
-        sillar_sys::replace::purge(&path);
-        sillar_sys::replace::purge(&dir.join(F_SETTINGS));
+        sillar_replace::purge(&path);
+        sillar_replace::purge(&dir.join(F_SETTINGS));
     }
 
     /// Quita las decisiones guardadas de `key` (un origen u otra clave de permisos).

@@ -18,9 +18,18 @@ Manifest:: fn parse(body: &str) -> Result<Manifest, Error>
 Manifest:: fn to_body(&self) -> String
 Root:: fn name(self) -> &'static str
 Root:: fn parse(text: &str) -> Option<Root>
+State:: fn decode(data: &[u8]) -> Stored
+State:: fn encode(&self) -> String
 Verified:: fn applies(&self, current: Version, os: Version) -> bool
 Verified:: fn artifact(&self) -> &Artifact
 Version:: fn parse(text: &str) -> Option<Version>
+check: Offer.urgent: bool
+check: Offer.version: Version
+check: fn first_valid(sources: &[&str], trust: &Trust, seen: &Seen, now: u64, fetch: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Verified>
+check: fn offer(state: &State, current: Version, os: Version, now: u64) -> Option<Offer>
+check: fn record(state: &mut State, now: u64, result: Option<&Verified>, random: u64, manual: bool)
+check: fn stale(state: &State, now: u64) -> bool
+check: struct Offer
 const MAX_SIGNED: usize
 const PRODUCT: &str
 const STABLE: &str
@@ -28,8 +37,10 @@ const WINDOWS_X64: &str
 enum Error
 fn due(manifest: &Manifest, draw: u8, now: u64) -> bool
 impl Authorization
+impl Default for State
 impl Manifest
 impl Root
+impl State
 impl Verified
 impl Version
 impl std::fmt::Display for Error
@@ -56,6 +67,13 @@ manifest: const MAX_ROLLOUT_HOURS: u32
 manifest: const MAX_VALIDITY: u64
 manifest: struct Artifact
 manifest: struct Manifest
+schedule: const DAY: u64
+schedule: const RETRY: [u64; 3]
+schedule: const STALE_AFTER: u64
+schedule: const START_DELAY: (u64, u64)
+schedule: fn automatic(state: &State) -> bool
+schedule: fn next_check(state: &State, started: u64, delay: u64, now: u64) -> u64
+schedule: fn start_delay(random: u64) -> u64
 signed: Authorization.epoch: u32
 signed: Authorization.key: [u8; 32]
 signed: Authorization.root: Root
@@ -81,10 +99,38 @@ signed: struct Authorization
 signed: struct Seen
 signed: struct Trust
 signed: struct Verified
+state: Latest.published: u64
+state: Latest.rollout_hours: u32
+state: Latest.stopped: bool
+state: Latest.urgent: bool
+state: Latest.version: Version
+state: Latest.windows_min: Version
+state: State.announced: bool
+state: State.draw: Option<(Version, u8)>
+state: State.enabled: bool
+state: State.failures: u32
+state: State.latest: Option<Latest>
+state: State.requested: Option<Version>
+state: State.seen: Seen
+state: State.since: u64
+state: State.succeeded: u64
+state: State.tried: u64
+state: Stored::Damaged
+state: Stored::Newer
+state: Stored::State(Box<State>)
+state: const MAX_STATE: usize
+state: enum Stored
+state: fn is_newer(head: &[u8]) -> bool
+state: struct Latest
+state: struct State
+use check::{Offer, first_valid, offer, record, stale}
 use manifest::{Artifact, MAX_ARTIFACT, MAX_ROLLOUT_HOURS, MAX_VALIDITY, Manifest}
+use schedule::{DAY, RETRY, STALE_AFTER, START_DELAY, automatic, next_check, start_delay}
 use signed::{Authorization, Root, Seen, TRUST, Trust, Verified, sign_manifest, verify}
-use version::Version
+use state::{Latest, MAX_STATE, State, Stored, is_newer}
+use version::{CURRENT, Version}
 version: Version.major: u32
 version: Version.minor: u32
 version: Version.patch: u32
+version: const CURRENT: &str
 version: struct Version

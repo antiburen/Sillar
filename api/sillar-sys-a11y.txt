@@ -1,0 +1,12 @@
+# Interfaz publica de sillar-sys-a11y (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Uia:: fn is_active(&self) -> bool
+Uia:: fn new(window: &Window, on_first_query: Box<dyn Fn()>) -> Uia
+Uia:: fn set_web_document(&mut self, doc: DocKey)
+identity: const PROGRAM_NAME: &str
+identity: const WEB_FRAMEWORK_ID: &str
+impl Drop for Uia
+impl Platform for Uia
+impl Uia
+platform: struct Uia
+use identity::{PROGRAM_NAME, WEB_FRAMEWORK_ID}
+use platform::Uia

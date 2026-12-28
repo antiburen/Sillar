@@ -282,7 +282,7 @@ fn borrar_datos_se_lleva_lo_de_antes_lo_nuevo_y_lo_apartado() {
     let mut p = Profile::open(&d);
     visit(&mut p, "https://b.example/");
     assert!(!p.save(), "queda pendiente");
-    let side = sillar_sys::replace::beside(&file);
+    let side = sillar_replace::beside(&file);
     assert!(side.exists());
     p.clear_history_since(-1);
     assert!(p.save());
@@ -474,7 +474,7 @@ fn las_pestanas_de_un_formato_posterior_no_se_pisan() {
     assert_eq!(p.read_session_back().len(), 1);
     p.clear_history_since(-1);
     for (name, ..) in files {
-        assert!(!sillar_sys::replace::exists(&d.join(name)), "{name}");
+        assert!(!sillar_replace::exists(&d.join(name)), "{name}");
     }
     let _ = std::fs::remove_dir_all(&d);
 }

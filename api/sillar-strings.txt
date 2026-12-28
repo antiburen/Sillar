@@ -155,9 +155,11 @@ const INCOGNITO_TEXT: &Text
 const INCOGNITO_TITLE: &Text
 const JAVASCRIPT: &Text
 const KEY_DELETE: &Text
+const KEY_IN_PROFILE: &Text
 const KEY_LEFT: &Text
 const KEY_RIGHT: &Text
 const KEY_SHIFT: &Text
+const KEY_UNUSABLE: &Text
 const LANGUAGE_ENGLISH: &Text
 const LANGUAGE_SPANISH: &Text
 const LANGUAGE_SYSTEM: &Text
@@ -232,6 +234,8 @@ const PW_IMPORT: &Text
 const PW_IMPORT_WARNING: &Text
 const PW_INCOGNITO: &Text
 const PW_INCOGNITO_TEXT: &Text
+const PW_KEY_IN_PROFILE: &Text
+const PW_KEY_UNUSABLE: &Text
 const PW_MANAGE: &Text
 const PW_MANAGE_ADDRESSES: &Text
 const PW_NEVER: &Text
@@ -377,6 +381,20 @@ const UNLOADED_TITLE: &Text
 const UNMUTE_TAB: &Text
 const UNPIN: &Text
 const UNSUPPORTED_TITLE: &Text
+const UPDATE_AUTO: &Text
+const UPDATE_AUTO_HINT: &Text
+const UPDATE_CHECK: &Text
+const UPDATE_CHECKING: &Text
+const UPDATE_FAILED: &Text
+const UPDATE_GET: &Text
+const UPDATE_NOTICE: &Text
+const UPDATE_NOTICE_OK: &Text
+const UPDATE_NOT_THIS_VERSION: &Text
+const UPDATE_NOT_YET: &Text
+const UPDATE_OFF: &Text
+const UPDATE_STALE: &Text
+const UPDATE_SYSTEM: &Text
+const UPDATE_UP_TO_DATE: &Text
 const UPLOAD: &Text
 const VIEW_FILES: &Text
 const YESTERDAY: &Text
@@ -447,6 +465,8 @@ fn tp_sites(hosts: &[String]) -> String
 fn tr(es: String, en: String) -> String
 fn uninstall_left(what: &str) -> String
 fn unsupported_text(scheme: &str) -> String
+fn update_available(version: &str, urgent: bool) -> String
+fn update_menu(version: &str, urgent: bool) -> String
 fn upload_folder_text(origin: &str, embedded: bool) -> String
 fn upload_folder_title(count: usize) -> String
 fn view_folder_text(origin: &str, embedded: bool) -> String

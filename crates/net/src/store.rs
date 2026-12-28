@@ -4,7 +4,7 @@
 //! de archivo, de modo que un blob no se puede descifrar haciendose pasar por otro.
 
 use crate::error::NetError;
-use sillar_sys::replace::{Bad, Stored};
+use sillar_replace::{Bad, Stored};
 use std::path::Path;
 
 const MAGIC: &[u8; 4] = b"SILN";
@@ -19,7 +19,7 @@ pub(crate) fn save(path: &Path, entropy: &[u8], plain: &[u8]) -> Result<(), NetE
     data.push(VERSION);
     data.extend_from_slice(&blob);
     // Entero en disco, en su sitio o, si otro programa no deja sustituirlo, al lado.
-    sillar_sys::replace::write_unless(path, &data, from_newer).map_err(|e| NetError::Io(e.kind()))
+    sillar_replace::write_unless(path, &data, from_newer).map_err(|e| NetError::Io(e.kind()))
 }
 
 /// Si el principio de un archivo es de un formato posterior: ni se aparta ni se pisa.
@@ -36,7 +36,7 @@ pub(crate) fn load(path: &Path, entropy: &[u8], patient: bool) -> Stored<Vec<u8>
         let body = (data.len() >= 5 && &data[..4] == MAGIC && data[4] == VERSION).then(|| &data[5..]).ok_or(Bad::Damaged)?;
         sillar_crypto::seal::unprotect(body, entropy).map_err(|_| Bad::Unread)
     };
-    let read = if patient { sillar_sys::replace::load } else { sillar_sys::replace::load_now };
+    let read = if patient { sillar_replace::load } else { sillar_replace::load_now };
     read(path, MAX_STATE_FILE, parse)
 }
 

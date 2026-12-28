@@ -79,6 +79,7 @@ TabTree:: fn detach(&mut self, child: DocKey)
 TabTree:: fn document(&self, key: DocKey) -> Option<&DocTree>
 TabTree:: fn dump(&self, from: NodeRef, options: DumpOptions) -> String
 TabTree:: fn focus(&self) -> Option<NodeRef>
+TabTree:: fn hit_test(&self, x: f32, y: f32) -> Option<NodeRef>
 TabTree:: fn is_empty(&self) -> bool
 TabTree:: fn len(&self) -> usize
 TabTree:: fn main_root(&self) -> Option<NodeRef>
@@ -90,6 +91,7 @@ TabTree:: fn prev_sibling(&self, r: NodeRef) -> Option<NodeRef>
 TabTree:: fn receive(&mut self, key: DocKey, message: &[u8], now_ms: u64) -> Result<Option<Changes>, Error>
 TabTree:: fn remove_document(&mut self, key: DocKey)
 TabTree:: fn set_main(&mut self, key: DocKey)
+TabTree:: fn snapshot(&self) -> TabTree
 change: Announcement.politeness: Politeness
 change: Announcement.text: Box<str>
 change: Change::Announce(Announcement)
@@ -215,6 +217,7 @@ platform: ActionRequest.target: NodeRef
 platform: Platform: fn announce(&mut self, announcement: &Announcement)
 platform: Platform: fn close(&mut self)
 platform: Platform: fn focus(&mut self, tree: &TabTree, node: Option<NodeRef>)
+platform: Platform: fn invoked(&mut self, node: NodeRef)
 platform: Platform: fn set_actions(&mut self, sink: ActionSink)
 platform: Platform: fn update(&mut self, tree: &TabTree, doc: DocKey, changes: &Changes)
 platform: enum Action
