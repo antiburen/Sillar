@@ -80,7 +80,7 @@ impl Runtime {
 
     /// `length`, `name` y, con `has_proto`, el hueco de `prototype` de una funcion recien creada.
     pub(crate) fn set_fn_props(&mut self, f: ObjId, len: Value, name: Value, has_proto: bool) {
-        if let Some(shape) = self.fn_shapes[has_proto as usize] {
+        if let Some(shape) = self.init_shapes[has_proto as usize] {
             // Todas las funciones nacen con la misma forma: se asigna de una vez.
             let slots = self.heap.values(2 + has_proto as usize);
             let ob = self.heap.obj_mut(f);
@@ -94,7 +94,7 @@ impl Runtime {
         if has_proto {
             self.heap.add_prop(f, atom::PROTOTYPE, A_W, Value::EMPTY);
         }
-        self.fn_shapes[has_proto as usize] = Some(self.heap.obj(f).shape);
+        self.init_shapes[has_proto as usize] = Some(self.heap.obj(f).shape);
     }
 
     /// Datos de una funcion sin capturas, de la cache si ya se crearon para el mismo codigo.
@@ -182,20 +182,51 @@ impl Runtime {
         Ok(())
     }
 
+    /// Los elementos `start..end` de un `arguments` que los tiene todos como datos propios; los
+    /// ligados a un parametro, con el valor de este.
+    pub(crate) fn arguments_copy(&mut self, o: ObjId, start: usize, end: usize) -> Option<Vec<Value>> {
+        let ob = self.heap.obj(o);
+        let Kind::Arguments(a) = &ob.kind else { return None };
+        if ob.flags & oflags::SPARSE != 0 {
+            return None;
+        }
+        let elems = a.elems.get(start..end)?;
+        if elems.iter().any(|v| v.is_empty()) {
+            return None;
+        }
+        let value = |(i, &v): (usize, &Value)| a.map.get(start + i).and_then(|c| c.as_cell()).map_or(v, |c| self.heap.cell(c));
+        Some(elems.iter().enumerate().map(value).collect())
+    }
+
     pub(crate) fn make_arguments(&mut self, list: Vec<Value>, callee: ObjId, strict: bool) -> ObjId {
         let n = list.len();
         self.heap.charge(n * 8);
         let o = self.new_obj(P::Object, Kind::Arguments(Box::default()));
         *self.heap.obj_mut(o).elems_mut() = list;
-        self.heap.add_prop(o, atom::LENGTH, A_WC, Value::number(n as f64));
         let values = Value::obj(self.proto(P::ArrayValues));
-        self.heap.add_prop(o, sym::ITERATOR, A_WC, values);
-        if strict {
+        let (callee, attrs) = if strict {
             let t = Value::obj(self.proto(P::ThrowTypeError));
-            let c = self.heap.alloc_cell(t, t);
-            self.heap.add_prop(o, atom::CALLEE, A_ACC, Value::cell(c));
+            (Value::cell(self.heap.alloc_cell(t, t)), A_ACC)
         } else {
-            self.heap.add_prop(o, atom::CALLEE, A_WC, Value::obj(callee));
+            (Value::obj(callee), A_WC)
+        };
+        let len = Value::number(n as f64);
+        if let Some(shape) = self.init_shapes[2 + strict as usize] {
+            // Todos los de una clase nacen con la misma forma: se asigna de una vez.
+            let mut slots = self.heap.values(3);
+            slots.extend_from_slice(&[len, values, callee]);
+            let ob = self.heap.obj_mut(o);
+            ob.shape = shape;
+            ob.slots = slots;
+            return o;
+        }
+        self.heap.add_prop(o, atom::LENGTH, A_WC, len);
+        self.heap.add_prop(o, sym::ITERATOR, A_WC, values);
+        self.heap.add_prop(o, atom::CALLEE, attrs, callee);
+        // Un diccionario es de un solo objeto: no vale para los siguientes.
+        let shape = self.heap.obj(o).shape;
+        if !self.heap.is_dict(shape) {
+            self.init_shapes[2 + strict as usize] = Some(shape);
         }
         o
     }
@@ -2399,12 +2430,7 @@ impl Runtime {
             if !self.heap.fits(n * 8) {
                 return Err(self.oom());
             }
-            let shape = self.heap.obj(from).shape;
-            let mut slots = self.heap.values(n);
-            slots.extend_from_slice(&self.heap.obj(from).slots);
-            let b = self.heap.obj_mut(dst);
-            b.shape = shape;
-            b.slots = slots;
+            self.heap.share_shape(dst, from, n);
             return Ok(());
         }
         if let Some(props) = self.heap.plain_props(from) {

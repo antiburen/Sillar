@@ -151,11 +151,18 @@ fn coll_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     if !rt.is_callable(adder) {
         return Err(rt.not_fn(adder));
     }
+    // El `add` o `set` de fabrica, de cualquier realm: se inserta sin llamarlo.
+    let builtin = adder
+        .as_obj()
+        .is_some_and(|f| matches!(rt.heap.obj(f).kind, Kind::Native(n, which) if std::ptr::fn_addr_eq(n, coll_add as NativeFn) && which == set as i32));
     let (it, next) = rt.get_iterator(src)?;
     let mark = rt.tmp.len();
     while let Some(item) = rt.iter_step(it, next)? {
         let r: Res<()> = (|| {
             if set {
+                if builtin {
+                    return rt.map_set(o, item, Value::UNDEFINED);
+                }
                 rt.call(adder, Value::obj(o), &[item])?;
                 return Ok(());
             }
@@ -165,6 +172,9 @@ fn coll_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
             };
             let k = rt.elem(e, 0)?;
             let v = rt.elem(e, 1)?;
+            if builtin {
+                return rt.map_set(o, k, v);
+            }
             rt.call(adder, Value::obj(o), &[k, v])?;
             Ok(())
         })();

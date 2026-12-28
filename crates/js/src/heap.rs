@@ -67,6 +67,17 @@ struct Boxes {
     gens: Vec<Box<GenData>>,
 }
 
+/// Elementos que puede tener como mucho una pila que se guarda para la siguiente llamada.
+const SPARE_DEPTH: usize = 32;
+
+pub(crate) fn spare<T>(mut v: Vec<T>) -> Vec<T> {
+    if v.capacity() > SPARE_DEPTH {
+        return Vec::new();
+    }
+    v.clear();
+    v
+}
+
 /// Lo que ocupa una promesa aparte de su objeto y sus reacciones.
 const PROMISE_BYTES: usize = size_of::<PromiseData>() + 8;
 
@@ -2873,6 +2884,40 @@ impl Heap {
             s = x.parent;
         }
         Some(sh.count as usize)
+    }
+    /// Si alguna clave de la forma compartida `shape` cumple `test`.
+    pub(crate) fn shape_chain_any(&mut self, shape: ShapeId, mut test: impl FnMut(&mut Heap, PropKey) -> bool) -> bool {
+        let mut s = shape;
+        while s != ROOT_SHAPE {
+            let x = &self.shapes.items[s.0 as usize];
+            let (key, parent) = (x.key, x.parent);
+            if key.is_some_and(|k| test(self, k)) {
+                return true;
+            }
+            s = parent;
+        }
+        false
+    }
+    /// Da a `dst`, vacio, la forma de `src` y una copia de sus `n` ranuras (ver
+    /// [`Heap::plain_data_shape`]).
+    pub(crate) fn share_shape(&mut self, dst: ObjId, src: ObjId, n: usize) {
+        // Un literal con mas claves (`{ ...o, k }`) ya trae sitio: se usa si cabe. Si no, y los
+        // de esta forma se han ampliado alguna vez, con una ranura mas: en vez de doblar despues.
+        let mut slots = std::mem::take(&mut self.obj_mut(dst).slots);
+        if slots.capacity() < n {
+            let sh = &self.shapes.items[self.objs.items[src.0 as usize].shape.0 as usize];
+            let more = slots.capacity() > 0 && (!sh.trans.is_empty() || sh.trans_map.is_some());
+            if slots.capacity() == POOLED {
+                self.pool.push(slots);
+            }
+            slots = self.values(n + more as usize);
+        }
+        let from = &self.objs.items[src.0 as usize];
+        slots.extend_from_slice(&from.slots);
+        let shape = from.shape;
+        let b = self.obj_mut(dst);
+        b.shape = shape;
+        b.slots = slots;
     }
     /// Claves y ranuras de un objeto corriente con forma compartida y solo propiedades de
     /// datos con nombre: permite copiarlo sin ejecutar codigo. La ranura es la posicion.

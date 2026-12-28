@@ -312,7 +312,7 @@ impl Runtime {
         Ok(true)
     }
 
-    fn note_index_proto(&mut self, o: ObjId) {
+    pub(crate) fn note_index_proto(&mut self, o: ObjId) {
         if self.is_index_guard(o) {
             self.index_protos = true;
             self.grow_proto = ProtoRef::NONE;
@@ -533,6 +533,63 @@ impl Runtime {
             return Ok(false);
         }
         self.add_own(r, key, v, A_WEC)
+    }
+    /// `Object.assign` de un objeto corriente de solo datos sobre otro: sin listas de claves ni
+    /// buscar cada una tres veces. False, sin haber tocado nada, si hace falta el camino general:
+    /// solo vale cuando ninguna escritura puede ejecutar codigo ni fallar.
+    pub(crate) fn assign_plain(&mut self, to: ObjId, from: ObjId) -> Res<bool> {
+        let root = self.proto(P::Object);
+        let t = self.heap.obj(to);
+        // Con `Object.prototype` de prototipo, la cadena acaba en el: el suyo es siempre null.
+        if !matches!(t.kind, Kind::Plain) || t.flags & oflags::EXTENSIBLE == 0 || t.proto.as_obj() != Some(root) {
+            return Ok(false);
+        }
+        let shape = t.shape;
+        let root_shape = self.heap.obj(root).shape;
+        // En un destino vacio, `Object.assign({}, o)` comparte la forma, como `{ ...o }`.
+        if shape == ROOT_SHAPE
+            && let Some(n) = self.heap.plain_data_shape(from, 64)
+        {
+            let source = self.heap.obj(from).shape;
+            if self.heap.shape_chain_any(source, |heap, k| heap.lookup(root_shape, k).is_some()) {
+                return Ok(false);
+            }
+            if self.heap.obj(to).flags & oflags::WATCHED == 0 {
+                if !self.heap.fits(n * 8) {
+                    return Err(self.oom());
+                }
+                self.heap.share_shape(to, from, n);
+                return Ok(true);
+            }
+        }
+        let Some(props) = self.heap.plain_props(from) else { return Ok(false) };
+        for &(k, a) in &props {
+            if a & A_E == 0 {
+                continue;
+            }
+            let ok = match self.heap.lookup(shape, k) {
+                Some((_, own)) => own & (A_ACC | A_W) == A_W,
+                None => self.heap.lookup(root_shape, k).is_none(),
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+        if !self.heap.fits(props.len() * 8) {
+            return Err(self.oom());
+        }
+        for (i, (k, a)) in props.into_iter().enumerate() {
+            if a & A_E == 0 {
+                continue;
+            }
+            let v = self.heap.obj(from).slots[i];
+            if self.heap.lookup(self.heap.obj(to).shape, k).is_some() {
+                self.write_own(to, k, v)?;
+            } else {
+                self.heap.add_prop(to, k, A_WEC, v);
+            }
+        }
+        Ok(true)
     }
     /// Set con error si falla (modo estricto).
     pub(crate) fn put(&mut self, o: ObjId, key: PropKey, v: Value) -> Res<()> {

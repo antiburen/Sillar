@@ -429,7 +429,7 @@ pub(crate) struct RealmState {
     lex_vals: Vec<(Value, bool)>,
     lex: IdMap<StrId, u32>,
     typed_ctors: Vec<ObjId>,
-    fn_shapes: [Option<ShapeId>; 2],
+    init_shapes: [Option<ShapeId>; 4],
     regex_shapes: Option<(ShapeId, ShapeId, u32)>,
     grow_proto: ProtoRef,
     compile_guard: Option<CompileGuard>,
@@ -588,7 +588,7 @@ pub struct Runtime {
     /// Constructores intrinsecos de ArrayBuffer y los typed arrays.
     pub(crate) typed_ctors: Vec<ObjId>,
     /// Formas iniciales de las funciones sin y con `prototype`.
-    pub(crate) fn_shapes: [Option<ShapeId>; 2],
+    pub(crate) init_shapes: [Option<ShapeId>; 4],
     /// Datos compartidos de las funciones sin capturas, por codigo (cache directa de
     /// [`SHARED_FNS`] entradas; se vacia en cada completa para no retener codigo).
     pub(crate) shared_fns: Option<Box<[Option<Rc<FuncData>>; SHARED_FNS]>>,
@@ -747,7 +747,7 @@ impl Runtime {
             index_protos: false,
             grow_proto: ProtoRef::NONE,
             typed_ctors: Vec::new(),
-            fn_shapes: [None; 2],
+            init_shapes: [None; 4],
             shared_fns: None,
             ctor_proto: (EXOTIC_SHAPE, 0),
             tz_offset_min: 0,
@@ -790,7 +790,7 @@ impl Runtime {
             lex_vals: std::mem::take(&mut self.lex_vals),
             lex: std::mem::take(&mut self.lex),
             typed_ctors: std::mem::take(&mut self.typed_ctors),
-            fn_shapes: std::mem::take(&mut self.fn_shapes),
+            init_shapes: std::mem::take(&mut self.init_shapes),
             regex_shapes: self.regex_shapes.take(),
             grow_proto: self.grow_proto,
             compile_guard: self.compile_guard.take(),
@@ -803,7 +803,7 @@ impl Runtime {
         self.lex_vals = st.lex_vals;
         self.lex = st.lex;
         self.typed_ctors = st.typed_ctors;
-        self.fn_shapes = st.fn_shapes;
+        self.init_shapes = st.init_shapes;
         self.regex_shapes = st.regex_shapes;
         self.compile_guard = st.compile_guard;
         // Si algun prototipo intrinseco tiene indices, ningun realm usa el camino rapido.
@@ -961,7 +961,7 @@ impl Runtime {
             for &p in &st.protos {
                 self.heap.mark(Value::obj(p));
             }
-            for &s in st.fn_shapes.iter().flatten() {
+            for &s in st.init_shapes.iter().flatten() {
                 self.heap.mark_shape(s);
             }
             if let Some((a, b, _)) = st.regex_shapes {
@@ -1148,7 +1148,7 @@ impl Runtime {
         for &p in &self.protos {
             self.heap.mark(Value::obj(p));
         }
-        for &s in self.fn_shapes.iter().flatten() {
+        for &s in self.init_shapes.iter().flatten() {
             self.heap.mark_shape(s);
         }
         if let Some((a, b, _)) = self.regex_shapes {

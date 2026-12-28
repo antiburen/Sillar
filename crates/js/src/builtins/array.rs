@@ -1,6 +1,7 @@
 //! Array.
 
 use super::iter::*;
+use super::number::boolean_ctor;
 use super::*;
 use crate::bytecode::{Op, flags};
 use std::cmp::Ordering;
@@ -371,6 +372,15 @@ fn each(rt: &mut Runtime, a: Args) -> Res<Value> {
         _ => None,
     };
     let mut kept = 0usize;
+    // `filter(Boolean)` y compania: llamar a `Boolean` no se puede observar.
+    let boolean = which != 2
+        && which != 3
+        && f.as_obj().is_some_and(|f| matches!(rt.heap.obj(f).kind, Kind::Native(n, _) if std::ptr::fn_addr_eq(n, boolean_ctor as NativeFn)));
+    if which == 4
+        && let Some(out) = out
+    {
+        rt.note_index_proto(out);
+    }
     // `filter` sujeta aqui el elemento en curso, que guarda despues de llamar.
     let held = rt.tmp.len();
     rt.tmp.push(Value::UNDEFINED);
@@ -392,7 +402,12 @@ fn each(rt: &mut Runtime, a: Args) -> Res<Value> {
         {
             *slot = v;
         }
-        let r = rt.call_cb(&mut cb, this_arg, &[v, Value::number(i as f64), Value::obj(o)])?;
+        let r = if boolean {
+            rt.tick()?;
+            Value::boolean(rt.truthy(v))
+        } else {
+            rt.call_cb(&mut cb, this_arg, &[v, Value::number(i as f64), Value::obj(o)])?
+        };
         match which {
             0 if !rt.truthy(r) => return Ok(Value::FALSE),
             1 if rt.truthy(r) => return Ok(Value::TRUE),
@@ -406,8 +421,12 @@ fn each(rt: &mut Runtime, a: Args) -> Res<Value> {
             }
             4 if rt.truthy(r) => {
                 if let Some(out) = out {
-                    let k = rt.index_key(kept);
-                    rt.create_data(out, k, v)?;
+                    // Lo habitual, un array propio que se va llenando: se anade al final.
+                    let ob = rt.heap.obj(out);
+                    if !(ob.len as usize == kept && ob.flags & oflags::EXTENSIBLE != 0 && rt.heap.push_elem(out, v)) {
+                        let k = rt.index_key(kept);
+                        rt.create_data(out, k, v)?;
+                    }
                     kept += 1;
                 }
             }
@@ -802,6 +821,16 @@ fn slice(rt: &mut Runtime, a: Args) -> Res<Value> {
         rt.work(count)?;
         let ob = rt.heap.obj_mut(out);
         *ob.elems_mut() = vals[start..start + count].to_vec();
+        ob.len = count as u32;
+        return Ok(Value::obj(out));
+    }
+    if let Some(vals) = rt.arguments_copy(o, start, end)
+        && rt.is_dense_empty(out, count)
+    {
+        rt.charge(count * 8)?;
+        rt.work(count)?;
+        let ob = rt.heap.obj_mut(out);
+        *ob.elems_mut() = vals;
         ob.len = count as u32;
         return Ok(Value::obj(out));
     }

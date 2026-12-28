@@ -125,6 +125,9 @@ pub struct Regex {
     first: Option<Bits>,
     /// Solo puede coincidir al principio de la cadena.
     anchored: bool,
+    /// Si empieza por una repeticion voraz sin tope de un caracter (`\w+@`, `\s+$`) y nada de lo que
+    /// sigue depende de donde empezo, la instruccion de ese caracter: ver [`Regex::skip_run`].
+    lead: Option<u32>,
     /// Caracteres Latin1 de cada conjunto, ya con la equivalencia de mayusculas.
     bits: Vec<Bits>,
     /// Los conjuntos que se comparan sin distinguir mayusculas.
@@ -1389,7 +1392,16 @@ pub fn compile(pattern: &[u16], flags: &[u16]) -> Result<Regex, String> {
             Node::Seq(v) => matches!(v.first(), Some(Node::Start)),
             _ => false,
         };
-    Ok(Regex { prog, dets, sets: p.sets, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, bits, folds })
+    let lead = lead(&prog);
+    Ok(Regex { prog, dets, sets: p.sets, ncaps: p.caps + 1, names: p.names, flags: fl, nregs, first, anchored, lead, bits, folds })
+}
+
+/// El caracter de la repeticion con la que empieza `prog`, tras abrir grupos, si es voraz, sin
+/// tope y sin referencias atras, que mirarian donde empezo.
+fn lead(prog: &[I]) -> Option<u32> {
+    let at = prog.iter().position(|i| !matches!(i, I::Save(_)))?;
+    let unbounded = matches!(prog[at], I::Run(_, INF));
+    (unbounded && !prog.iter().any(|i| matches!(i, I::BackRef(..)))).then_some(at as u32 + 1)
 }
 
 /// Lo que queda por probar o por deshacer. Ocupa 16 bytes: las posiciones caben en 32 bits, que
@@ -1889,6 +1901,9 @@ impl Regex {
             if sticky || self.anchored {
                 break;
             }
+            if let Some(atom) = self.lead {
+                at = self.skip_run(m, atom, at);
+            }
             at += match s.code_point(at) {
                 Some((_, n)) if self.flags.unicode => n,
                 _ => 1,
@@ -1896,5 +1911,18 @@ impl Regex {
             m.steps += 1;
         }
         Ok(false)
+    }
+    /// Donde acaba la repeticion inicial que se probo desde `at`. Desde cada posicion que ella
+    /// recorre solo se puede llegar a finales ya probados desde `at`, asi que ninguna coincide.
+    fn skip_run(&self, m: &mut M<'_, '_>, atom: u32, mut at: usize) -> usize {
+        let atom = self.prog[atom as usize];
+        let from = at;
+        while let Some((c, n)) = m.fwd(at)
+            && m.atom_matches(atom, c)
+        {
+            at += n;
+        }
+        m.steps += (at - from) as u64 / 4;
+        at
     }
 }

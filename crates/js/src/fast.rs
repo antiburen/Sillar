@@ -1496,13 +1496,44 @@ impl Runtime {
                         reload!();
                     }
                 }
-                Op::InitFields(c, _) => {
-                    // Sin campos ni metodos privados no hay nada que hacer.
-                    let Some(co) = reg!(c).as_obj() else { slow!() };
-                    match &self.heap.obj(co).kind {
-                        Kind::Func(fd) if fd.class.get().is_none() => {}
+                // Los campos de clase: el marco de su inicializador, sin llamarlo desde fuera del
+                // bucle. Los metodos privados van por el camino general.
+                Op::InitFields(c, t) => {
+                    let (Some(co), this) = (reg!(c).as_obj(), reg!(t)) else { slow!() };
+                    let fields = match &self.heap.obj(co).kind {
+                        Kind::Func(fd) => match fd.class.get() {
+                            None => Value::UNDEFINED,
+                            Some(cd) if this.is_object() && cd.priv_methods.borrow().is_empty() => cd.fields.get(),
+                            _ => slow!(),
+                        },
                         _ => slow!(),
+                    };
+                    let Some(fo) = fields.as_obj() else { continue };
+                    let next = match &self.heap.obj(fo).kind {
+                        Kind::Func(fd) => fd.clone(),
+                        _ => slow!(),
+                    };
+                    tick!();
+                    sync!();
+                    let args = base + code.nregs as usize;
+                    if !self.push_simple::<false>(fo, &next.code, this, args, 0, NO_DST, Value::EMPTY) {
+                        slow!();
                     }
+                    fi += 1;
+                    self.callers.push(std::mem::replace(&mut data, next));
+                    code = &data.code;
+                    (base, pc) = (args, 0);
+                    ops = &code.ops[..];
+                    reload!();
+                }
+                Op::GetSuper(d, k, p) => {
+                    let (Some(po), this, key) = (reg!(p).as_obj(), reg!(p + 1), reg!(k)) else { slow!() };
+                    if !key.is_string() {
+                        slow!();
+                    }
+                    let key = call_rt!(self.to_key(key));
+                    let v = call_rt!(self.get(po, key, this));
+                    reg!(d) = v;
                 }
                 Op::IterNext(d, it) => {
                     let Op::Target(t) = ops[pc] else { slow!() };

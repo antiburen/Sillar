@@ -123,7 +123,7 @@ fn this_bool(rt: &mut Runtime, v: Value) -> Res<bool> {
         _ => Err(rt.type_err("Boolean.prototype method called on incompatible receiver")),
     }
 }
-fn boolean_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
+pub(super) fn boolean_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
     let b = Value::boolean(rt.truthy(rt.arg(&a, 0)));
     if a.new_target.is_empty() {
         return Ok(b);

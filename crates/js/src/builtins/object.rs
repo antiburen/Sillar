@@ -151,6 +151,9 @@ fn assign(rt: &mut Runtime, a: Args) -> Res<Value> {
             continue;
         }
         let from = rt.to_object(src)?;
+        if rt.assign_plain(to, from)? {
+            continue;
+        }
         let keys = rt.own_keys(from)?;
         for &k in &keys {
             rt.keep_key(k);

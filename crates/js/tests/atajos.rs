@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
-use common::{check, ev_in, runtime};
+use common::{check, ev, ev_in, runtime};
 
 #[test]
 fn copia_de_un_objeto_con_puntos_suspensivos() {
@@ -337,4 +337,238 @@ fn posiciones_guardadas_de_funciones_largas() {
         assert_eq!(ev_in(&mut rt, &format!("{{ {src} }}")), (43 + pad).to_string());
         rt.collect_garbage();
     }
+}
+
+#[test]
+fn una_copia_ampliada_no_dobla_sus_ranuras() {
+    let mut rt = runtime();
+    ev_in(
+        &mut rt,
+        "const o = {a: 1, b: 2, c: 3, d: 4, e: 5}; globalThis.make = n => { const list = []; for (let i = 0; i < n; i++) list.push({...o, f: i}); return list }",
+    );
+    ev_in(&mut rt, "globalThis.first = make(1)");
+    rt.collect_garbage();
+    let before = rt.heap_stats().slot_vectors.1;
+    ev_in(&mut rt, "globalThis.kept = make(1000)");
+    rt.collect_garbage();
+    let used = rt.heap_stats().slot_vectors.1 - before;
+    // Seis ranuras por copia; doblando al anadir la sexta serian diez.
+    assert!(used < 1000 * 64, "{used} bytes");
+    assert_eq!(ev_in(&mut rt, "const p = kept[999]; Object.keys(p).join('') + p.f + p.e"), "abcdef9995");
+}
+
+#[test]
+fn copias_ampliadas_y_sobrescritas() {
+    check(&[
+        (
+            "const o = {a: 1, b: 2, c: 3, d: 4, e: 5}; const r = []; for (let i = 0; i < 3; i++) { const p = {...o, f: i}, q = {...o, a: i}, s = {...o}; p.g = 1; q.g = 2; s.g = 3; r.push(Object.values(p).join(''), Object.values(q).join(''), Object.values(s).join('')) } r.slice(6).join()",
+            "1234521,223452,123453",
+        ),
+        ("const o = {a: 1}; let p; for (let i = 0; i < 3; i++) p = {x: 0, ...o, y: i}; Object.entries(p).join(';')", "x,0;a,1;y,2"),
+        ("let p; for (let i = 0; i < 3; i++) p = {...{}, y: i, ...{}}; Object.entries(p).join(';')", "y,2"),
+    ]);
+}
+
+#[test]
+fn assign_de_objetos_corrientes() {
+    check(&[
+        ("const a = Object.assign({}, {x: 1, y: 2}, {y: 3, z: 4}); Object.entries(a).join(';')", "x,1;y,3;z,4"),
+        ("const o = {x: 1}; const c = Object.assign({}, o); c.x = 2; c.n = 3; o.x + ':' + Object.keys(o).join()", "1:x"),
+        ("const o = {a: 1, b: 2}; Object.assign(o, o) === o && JSON.stringify(o)", "{\"a\":1,\"b\":2}"),
+        (
+            "const o = Object.defineProperty({a: 1}, 'h', {value: 2, enumerable: false}); const s = Symbol(); o[s] = 3; const c = Object.assign({}, o); [Object.keys(c).join(), 'h' in c, c[s]].join()",
+            "a,false,3",
+        ),
+        (
+            "const f = Object.freeze({a: 1}); const c = Object.assign({}, f); c.a = 2; [c.a, Object.getOwnPropertyDescriptor(c, 'a').configurable].join()",
+            "2,true",
+        ),
+        // Lo que puede ejecutar codigo o fallar va por el camino general.
+        (
+            "const seen = []; Object.defineProperty(Object.prototype, 'k', {set(v) { seen.push(v) }, configurable: true}); const c = Object.assign({}, {j: 1, k: 2}); const d = Object.assign({z: 0}, {k: 3}); [seen.join(''), Object.keys(c).join(), Object.keys(d).join()].join('|')",
+            "23|j|z",
+        ),
+        (
+            "Object.defineProperty(Object.prototype, 'ro', {value: 1, configurable: true}); let r; try { Object.assign({}, {a: 1, ro: 2}); r = 'sin error' } catch (e) { r = e.constructor.name } r",
+            "TypeError",
+        ),
+        (
+            "let r; const t = Object.defineProperty({}, 'a', {value: 1}); try { Object.assign(t, {b: 2, a: 3}) } catch (e) { r = e.constructor.name } r + t.b",
+            "TypeError2",
+        ),
+        ("let n = 0; const t = {set a(v) { n = v }}; Object.assign(t, {a: 7}); n", "7"),
+        ("let r; try { Object.assign(Object.preventExtensions({}), {a: 1}) } catch (e) { r = e.constructor.name } r", "TypeError"),
+        (
+            "const src = JSON.parse('{\"__proto__\": {\"q\": 1}, \"a\": 2}'); const c = Object.assign({}, src); [Object.keys(c).join(), c.q, Object.getPrototypeOf(c) !== Object.prototype].join()",
+            "a,1,true",
+        ),
+        (
+            "class A { #p = 1; y = 2; static has(o) { return #p in o } } const c = Object.assign({}, new A()); [A.has(c), Reflect.ownKeys(c).join()].join()",
+            "false,y",
+        ),
+        ("const c = Object.assign(Object.create(null), {a: 1}); c.a + String(Object.getPrototypeOf(c))", "1null"),
+        ("let n = 0; const src = {get a() { n++; return 4 }}; Object.assign({}, src).a + n", "5"),
+        // Un objeto del que depende una cache de prototipo.
+        (
+            "const base = Object.assign({}, {m: 1}); const kid = Object.create(base); const read = () => kid.m + (kid.z || 0); let r = ''; for (let i = 0; i < 3; i++) r += read(); Object.assign(base, {m: 5, z: 1}); r + read()",
+            "1116",
+        ),
+    ]);
+}
+
+#[test]
+fn assign_en_un_objeto_vacio_comparte_la_forma() {
+    let mut rt = runtime();
+    ev_in(
+        &mut rt,
+        "globalThis.o = {a: 1, b: 2, c: 3, d: 4, e: 5}; globalThis.make = () => { const list = []; for (let i = 0; i < 1000; i++) list.push(Object.assign({}, o)); return list }",
+    );
+    rt.collect_garbage();
+    let before = rt.heap_stats().slot_vectors.1;
+    ev_in(&mut rt, "globalThis.kept = make()");
+    rt.collect_garbage();
+    let used = rt.heap_stats().slot_vectors.1 - before;
+    // Cinco ranuras justas; anadiendo una a una quedaban ocho.
+    assert!(used < 1000 * 48, "{used} bytes");
+}
+
+#[test]
+fn objetos_arguments_y_sus_copias() {
+    check(&[
+        // El segundo y los siguientes nacen con la forma guardada del primero.
+        (
+            "function f() { return arguments } const d = o => Reflect.ownKeys(o).map(k => { const p = Object.getOwnPropertyDescriptor(o, k); return String(k) + +p.writable + +p.enumerable + +p.configurable }).join(); const a = d(f(1)), b = d(f(1)); (a === b) + ' ' + b",
+            "true 0111,length101,callee101,Symbol(Symbol.iterator)101",
+        ),
+        (
+            "function f() { return arguments } const x = f(), y = f(1, 2); x.length = 9; [x.length, y.length, y.callee === f, typeof y[Symbol.iterator]].join()",
+            "9,2,true,function",
+        ),
+        (
+            "function s() { 'use strict'; return arguments } let r = []; for (const a of [s(1), s(2)]) { try { a.callee; r.push('sin error') } catch (e) { r.push(e.constructor.name + a[0] + Object.keys(a).join('')) } } r.join()",
+            "TypeError10,TypeError20",
+        ),
+        ("function f(a, b) { a = 9; arguments[1] = 8; return [].slice.call(arguments).join() + b } f(1, 2, 3)", "9,8,38"),
+        ("function f(a) { 'use strict'; a = 9; return Array.prototype.slice.call(arguments, 0, 1).join() } f(1)", "1"),
+        ("function f(a) { delete arguments[0]; const r = [].slice.call(arguments); return [r.length, 0 in r, r[1]].join() } f(1, 2)", "2,false,2"),
+        ("function f() { delete arguments[0]; Object.prototype[0] = 'p'; return [].slice.call(arguments).join() } f(1, 2)", "p,2"),
+        ("function f() { Object.defineProperty(arguments, 1, {get: () => 'g'}); return [].slice.call(arguments, -2).join() } f(1, 2, 3)", "g,3"),
+        ("function f(a) { Object.defineProperty(arguments, 0, {value: 5}); return [[].slice.call(arguments).join(), a].join('|') } f(1)", "5|5"),
+        ("function f() { arguments.length = 4; const r = [].slice.call(arguments); return [r.length, 3 in r].join() } f(1, 2)", "4,false"),
+        ("function f() { return [].slice.call(arguments, 5).length + [].slice.call(arguments, 1, -1).join('') } f(1, 2, 3, 4)", "023"),
+    ]);
+}
+
+#[test]
+fn filtrar_con_boolean() {
+    check(&[
+        ("[0, 1, '', 'a', null, NaN, undefined, false, -0, 0n, 2n, [], {}].filter(Boolean).join('|')", "1|a|2||[object Object]"),
+        ("[, 1, , 2].filter(Boolean).join() + [0, 0].some(Boolean) + [1, 'a'].every(Boolean) + [1, 0].every(Boolean)", "1,2falsetruefalse"),
+        ("Array.prototype[1] = 'p'; [0, , 2].filter(Boolean).join()", "p,2"),
+        ("Array.prototype.filter.call({length: 3, 0: 'x', 2: 'y'}, Boolean).join() + new Uint8Array([0, 3, 0, 4]).filter(Boolean)", "x,y3,4"),
+        ("class M extends Array {} const r = M.from([0, 1, 2]).filter(Boolean); [r instanceof M, r.length, r.join('')].join()", "true,2,12"),
+        // La especie puede dar un array con elementos, congelado o el propio `Array.prototype`.
+        ("const a = [1, 0, 2]; a.constructor = {[Symbol.species]: function () { return [7, 8, 9, 10] }}; a.filter(Boolean).join()", "1,2,9,10"),
+        (
+            "const a = [1]; a.constructor = {[Symbol.species]: function () { return Object.preventExtensions([]) }}; let r; try { a.filter(Boolean) } catch (e) { r = e.constructor.name } r",
+            "TypeError",
+        ),
+        (
+            "const a = [3]; a.constructor = {[Symbol.species]: function () { return Array.prototype }}; a.filter(Boolean); [].concat([, 1]).join() + Array.prototype.length",
+            "3,11",
+        ),
+        ("let n = 0; const b = v => { n++; return v }; [1, 0, 1].filter(b).length + n", "5"),
+    ]);
+}
+
+#[test]
+fn map_y_set_desde_un_iterable() {
+    check(&[
+        ("[...new Set([3, 1, 3, 'a', 'a', NaN, NaN, -0, 0])].join()", "3,1,a,NaN,0"),
+        ("Object.is([...new Set([-0])][0], 0) + String(Object.is([...new Map([[-0, 1]]).keys()][0], 0))", "truetrue"),
+        ("const m = new Map([['a', 1], ['b', 2], ['a', 3]]); [...m].join(';') + new Map(Object.entries({x: 1})).get('x')", "a,3;b,21"),
+        // Un `add` o `set` propio se llama como siempre.
+        (
+            "let n = 0; const add = Set.prototype.add; Set.prototype.add = function (v) { n++; return add.call(this, v * 2) }; const s = new Set([1, 2]); Set.prototype.add = add; n + [...s].join()",
+            "22,4",
+        ),
+        ("class S extends Set { add(v) { return super.add('k' + v) } } [...new S([1, 2])].join()", "k1,k2"),
+        ("Set.prototype.add = Map.prototype.set; let r; try { new Set([1]) } catch (e) { r = e.constructor.name } r", "TypeError"),
+        (
+            "let closed = 0; const it = {[Symbol.iterator]() { return {next: () => ({value: 1, done: false}), return: () => (closed++, {})} }}; try { new Map(it) } catch (e) {} closed",
+            "1",
+        ),
+        ("const s = new Set(new Set([1, 2])); const m = new Map(new Map([[1, 2]])); s.size + m.get(1)", "4"),
+    ]);
+}
+
+#[test]
+fn stringify_sin_replacer_no_crea_envoltorios() {
+    let mut rt = runtime();
+    ev_in(&mut rt, "globalThis.f = () => { let n = 0; for (let i = 0; i < 1000; i++) n += JSON.stringify(i).length; return n }");
+    rt.collect_garbage();
+    let before = rt.heap_stats().small_plain.0;
+    assert_eq!(ev_in(&mut rt, "f()"), "2890");
+    let made = rt.heap_stats().small_plain.0.saturating_sub(before);
+    // Con el envoltorio de cada llamada serian mil mas.
+    assert!(made < 100, "{made} objetos");
+}
+
+#[test]
+fn json_reutiliza_sus_pilas_entre_llamadas() {
+    check(&[
+        (
+            "JSON.stringify(1) + JSON.stringify('a') + JSON.stringify(undefined) + JSON.stringify(() => 1) + JSON.stringify(null)",
+            "1\"a\"undefinedundefinednull",
+        ),
+        ("JSON.stringify({toJSON(k) { return [k, this.v] }, v: 2})", "[\"\",2]"),
+        (
+            "let seen; JSON.stringify(5, function (k, v) { seen = [k, this[k], Object.getPrototypeOf(this) === Object.prototype].join(); return v }); seen",
+            ",5,true",
+        ),
+        (
+            "const o = {a: {toJSON: () => JSON.stringify({b: [1, {c: 2}]})}, d: [3]}; JSON.stringify(o) + JSON.stringify(o)",
+            "{\"a\":\"{\\\"b\\\":[1,{\\\"c\\\":2}]}\",\"d\":[3]}{\"a\":\"{\\\"b\\\":[1,{\\\"c\\\":2}]}\",\"d\":[3]}",
+        ),
+        (
+            "const bad = {x: {toJSON() { throw 1 }}}; try { JSON.stringify([bad]) } catch (e) {} const c = {k: []}; c.k.push(c); let r; try { JSON.stringify(c) } catch (e) { r = e.message.split('\\n').slice(1).join('/') } r",
+            "    --> starting at object with constructor 'Object'/    |     property 'k' -> object with constructor 'Array'/    --- index 0 closes the circle",
+        ),
+        (
+            "try { JSON.parse('[{\"a\":[1,') } catch (e) {} JSON.stringify([JSON.parse('[{\"a\":1},{\"a\":2}]'), JSON.parse('{\"b\":{\"c\":[[]]}}')])",
+            "[[{\"a\":1},{\"a\":2}],{\"b\":{\"c\":[[]]}}]",
+        ),
+        // Muy anidado y despues poco.
+        ("const deep = '['.repeat(100) + ']'.repeat(100); JSON.stringify(JSON.parse(deep)) === deep && JSON.stringify(JSON.parse('{\"z\":1}'))", "{\"z\":1}"),
+        // Mas de una forma en la misma llamada, y una forma que se repite despues de otra.
+        ("JSON.stringify([{a: 1}, {b: 2}, {a: 3}, {c: 4}, {b: 5}])", "[{\"a\":1},{\"b\":2},{\"a\":3},{\"c\":4},{\"b\":5}]"),
+    ]);
+}
+
+#[test]
+fn los_campos_de_clase_no_reentran() {
+    // En un hilo que no dice su pila caben 200 reentradas: cada `new` desde un campo gastaba una.
+    assert_eq!(ev("let d = 1000, n = 0; class A { next = (n++, d-- > 0 ? new A() : null) } new A(); n"), "1001");
+}
+
+#[test]
+fn campos_de_clase_y_super() {
+    check(&[
+        (
+            "const log = []; class A { a = log.push('a'); constructor() { log.push('A') } } class B extends A { b = log.push('b', new.target); c = () => this.a; d = this.c(); constructor() { log.push('antes'); super(); log.push('B') } } const x = new B(); [log.join(), x.d, x.c()].join('|')",
+            "antes,a,A,b,,B|2|2",
+        ),
+        (
+            "class A { x = (() => { throw new Error('campo') })() } let r = ''; for (let i = 0; i < 3; i++) { try { new A() } catch (e) { r += e.message } } r",
+            "campocampocampo",
+        ),
+        ("class A { #m() { return 1 } y = this.#m(); #z = 2; get z() { return this.#z } } const a = new A(); a.y + a.z", "3"),
+        (
+            "class P { get v() { return this.k } who() { return this.k + '!' } } class C extends P { k = 'c'; get v() { return super.v } who() { return super.who() + super['who']() } } const c = new C(); [c.v, c.who()].join()",
+            "c,c!c!",
+        ),
+        ("const o = {__proto__: {a: 1}, f() { return super.a + super[0] + super.nada }}; o.f()", "NaN"),
+        ("const o = {f() { return super.x } }; Object.setPrototypeOf(o, null); let r; try { o.f() } catch (e) { r = e.constructor.name } r", "TypeError"),
+        ("class S { static [Symbol.for('s')]() { return 1 } } class T extends S { static f() { return super[Symbol.for('s')]() } } T.f()", "1"),
+    ]);
 }

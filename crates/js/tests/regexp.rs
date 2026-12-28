@@ -201,3 +201,37 @@ fn normalization_composes_the_same_every_time() {
         assert_eq!(ev(&mut rt, r"'\u1100\u1161\u11a8'.normalize() === '\uac01'"), "true");
     }
 }
+
+/// Cada posicion de una tirada de `a` se probaba entera: con esto agotaba los pasos de la busqueda.
+#[test]
+fn una_repeticion_inicial_no_se_reintenta_desde_dentro() {
+    let mut rt = Runtime::new(Limits::default());
+    assert_eq!(ev(&mut rt, "/a+b/.test('a'.repeat(200000))"), "false");
+    assert_eq!(ev(&mut rt, "/\\s+$/.exec(' '.repeat(200000) + 'x  ').index"), "200001");
+}
+
+#[test]
+fn coincidencias_tras_saltar_una_repeticion() {
+    let mut rt = Runtime::new(Limits::default());
+    let cases: &[(&str, &str)] = &[
+        ("'aaa aab ab b'.match(/a+b/g).join()", "aab,ab"),
+        ("JSON.stringify(/(\\w+)@(\\w+)/.exec('uno dos tres@cuatro cinco@x'))", "[\"tres@cuatro\",\"tres\",\"cuatro\"]"),
+        ("'xx12px 3em 45px'.match(/\\d+px/g).join()", "12px,45px"),
+        // Con referencias atras el principio importa: no se salta nada.
+        ("/(\\w+)-\\1/.exec('abc-bc')[0]", "bc-bc"),
+        ("/(?<p>a+)b\\k<p>$/.exec('aaaba')[0]", "aba"),
+        // Sin minimo, con lo que sigue en la propia clase y con miradas.
+        ("'bbxbbbay'.match(/b*y|x*a/g).join()", "a,y"),
+        ("/\\w+1/.exec('..ab1c1..')[0]", "ab1c1"),
+        ("/\\w+(?<=xy)z/.exec('qq xxyz')[0]", "xxyz"),
+        ("/a{2,}(?!a)$/.exec('a aaa')[0]", "aaa"),
+        ("/\\d{3,}x/.exec('12x 3456x')[0]", "3456x"),
+        ("const r = /[^\\s]+=/g; const s = 'ab cd= e= f'; [r.exec(s)[0], r.lastIndex, r.exec(s)[0], r.exec(s)].join()", "cd=,6,e=,"),
+        ("const r = /\\w+!/y; r.lastIndex = 1; String(r.exec(' ab cd!'))", "null"),
+        ("/\\u{1F600}+x/u.exec('\\u{1F600}\\u{1F600} \\u{1F600}x')[0].length + /.+x/u.exec('\\u{1F600}\\n\\u{1F600}x').index", "6"),
+        ("/[a-z]+:/i.exec('AB cd EF:')[0]", "EF:"),
+    ];
+    for (src, want) in cases {
+        assert_eq!(ev(&mut rt, &format!("{{ {src} }}")), *want, "{src}");
+    }
+}

@@ -1,6 +1,7 @@
 //! JSON.
 
 use super::*;
+use crate::heap::spare;
 use crate::numconv;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -245,8 +246,7 @@ impl Parser<'_> {
     }
 
     /// Analiza un valor sin recursion nativa: los contenedores abiertos van en una pila.
-    fn value(&mut self, rt: &mut Runtime) -> Res<Value> {
-        let mut stack: Vec<Frame> = Vec::new();
+    fn value(&mut self, rt: &mut Runtime, stack: &mut Vec<Frame>) -> Res<Value> {
         loop {
             self.ws();
             // Fase 1: un valor (o la apertura de un contenedor).
@@ -461,9 +461,13 @@ impl Parser<'_> {
 
 impl Runtime {
     pub(crate) fn json_parse(&mut self, text: &Str) -> Res<Value> {
-        let mut p = Parser { s: text.view(), i: 0, first: Vec::new() };
+        let mut p = Parser { s: text.view(), i: 0, first: std::mem::take(&mut self.json_shapes.first) };
+        let mut open = std::mem::take(&mut self.json_shapes.open);
         // El resultado parcial queda protegido por las raices temporales.
-        let v = p.value(self)?;
+        let v = p.value(self, &mut open);
+        self.json_shapes.open = spare(open);
+        self.json_shapes.first = spare(std::mem::take(&mut p.first));
+        let v = v?;
         p.ws();
         if p.i < p.s.len() {
             return p.fail_at(self, "Unexpected non-whitespace character after JSON");
@@ -608,13 +612,21 @@ pub(crate) fn quote(out: &mut StrBuf, s: View<'_>) {
     out.push(34);
 }
 
+/// Las claves de una forma, ya entrecomilladas.
+type Keys = Rc<Vec<(PropKey, StrBuf)>>;
+
 /// Claves ya entrecomilladas de las formas que ha visto `JSON.stringify`, de una llamada a la
 /// siguiente: sin ellas cada objeto suelto las volvia a copiar. Valen hasta la recoleccion
 /// siguiente, que reutiliza los identificadores.
 #[derive(Default)]
 pub(crate) struct ShapeCache {
     gc: u64,
-    shapes: IdMap<ShapeId, Rc<Vec<(PropKey, StrBuf)>>>,
+    shapes: IdMap<ShapeId, Keys>,
+    /// Las pilas de la ultima llamada, vacias, para no pedir memoria en cada una.
+    stack: Vec<ObjId>,
+    keys: Vec<PropKey>,
+    open: Vec<Frame>,
+    first: Vec<PropKey>,
 }
 
 /// Formas que se guardan, y claves y texto de la mayor que se guarda.
@@ -632,8 +644,10 @@ struct Ser {
     stack: Vec<ObjId>,
     /// La clave por la que se entro a cada uno de `stack`, para contar un ciclo.
     keys: Vec<PropKey>,
-    /// Claves enumerables, ya entrecomilladas, de las formas vistas.
-    shapes: IdMap<ShapeId, Rc<Vec<(PropKey, StrBuf)>>>,
+    /// Claves enumerables, ya entrecomilladas, de la primera forma vista y de las demas: con una
+    /// sola no se pide la tabla.
+    first: Option<(ShapeId, Keys)>,
+    shapes: IdMap<ShapeId, Keys>,
     /// Recoleccion en la que se llenaron: despues los identificadores se reutilizan.
     gc: u64,
     /// Prototipos cuya cadena no tiene `toJSON`, con la version de esa clave al comprobarlo.
@@ -655,6 +669,7 @@ impl Ser {
             indented: false,
             stack: Vec::new(),
             keys: Vec::new(),
+            first: None,
             shapes: IdMap::default(),
             gc: rt.heap.gc_count,
             no_to_json: Vec::new(),
@@ -664,7 +679,7 @@ impl Ser {
     }
     /// Claves de un objeto corriente con forma compartida y solo propiedades de datos
     /// enumerables, en el orden de sus ranuras.
-    fn shape_keys(&mut self, rt: &mut Runtime, o: ObjId) -> Option<Rc<Vec<(PropKey, StrBuf)>>> {
+    fn shape_keys(&mut self, rt: &mut Runtime, o: ObjId) -> Option<Keys> {
         let ob = rt.heap.obj(o);
         let shape = ob.shape;
         if self.allow.is_some() || !matches!(ob.kind, Kind::Plain) || rt.heap.is_dict(shape) {
@@ -673,6 +688,12 @@ impl Ser {
         if self.gc != rt.heap.gc_count {
             self.gc = rt.heap.gc_count;
             self.shapes.clear();
+            self.first = None;
+        }
+        if let Some((s, k)) = &self.first
+            && *s == shape
+        {
+            return Some(k.clone());
         }
         if let Some(k) = self.shapes.get(&shape) {
             return Some(k.clone());
@@ -687,7 +708,7 @@ impl Ser {
             for &(k, _) in list.iter() {
                 rt.keep_key(k);
             }
-            self.shapes.insert(shape, list.clone());
+            self.remember_shape(shape, &list);
             return Some(list);
         }
         let keys = rt.heap.own_shape_keys(o);
@@ -704,14 +725,19 @@ impl Ser {
             (k, b)
         });
         let list = Rc::new(quoted.collect::<Vec<_>>());
-        if self.shapes.len() < CACHED_SHAPES {
-            self.shapes.insert(shape, list.clone());
-        }
+        self.remember_shape(shape, &list);
         let text: usize = list.iter().map(|(_, b)| b.len()).sum();
         if list.len() <= CACHED_KEYS && text <= CACHED_TEXT && rt.json_shapes.shapes.len() < CACHED_SHAPES {
             rt.json_shapes.shapes.insert(shape, list.clone());
         }
         Some(list)
+    }
+    fn remember_shape(&mut self, shape: ShapeId, list: &Keys) {
+        if self.first.is_none() {
+            self.first = Some((shape, list.clone()));
+        } else if self.shapes.len() < CACHED_SHAPES {
+            self.shapes.insert(shape, list.clone());
+        }
     }
     /// `toJSON` no esta en `o` ni en su cadena de prototipos: lo habitual, y asi no se busca en
     /// cada objeto. Solo objetos corrientes y arrays; los prototipos comprobados quedan vigilados,
@@ -1059,10 +1085,21 @@ fn stringify(rt: &mut Runtime, a: Args) -> Res<Value> {
         ser.gap = st.sub(0, st.len().min(10));
     }
     ser.indented = ser.gap.len() > 0;
-    let holder = rt.new_object();
-    rt.keep(Value::obj(holder));
-    rt.def(holder, atom::EMPTY, value, A_WEC);
-    if !ser.prop(rt, holder, atom::EMPTY)? {
+    // El objeto que envuelve el valor solo lo ve el `replacer`: sin el, no se crea.
+    let holder = if ser.replacer.is_undefined() {
+        rt.proto(P::Object)
+    } else {
+        let holder = rt.new_object();
+        rt.keep(Value::obj(holder));
+        rt.def(holder, atom::EMPTY, value, A_WEC);
+        holder
+    };
+    ser.stack = std::mem::take(&mut rt.json_shapes.stack);
+    ser.keys = std::mem::take(&mut rt.json_shapes.keys);
+    let written = ser.emit(rt, holder, atom::EMPTY, value);
+    rt.json_shapes.stack = spare(std::mem::take(&mut ser.stack));
+    rt.json_shapes.keys = spare(std::mem::take(&mut ser.keys));
+    if !written? {
         return Ok(Value::UNDEFINED);
     }
     rt.finish_buf(ser.out)
