@@ -661,6 +661,7 @@ fn a_sound_service_that_does_not_answer_holds_one_thread_and_nobody_else() {
     }
     let (release, held) = mpsc::channel::<()>();
     let held = Mutex::new(held);
+    let (begin, begun) = mpsc::channel::<()>();
     let reads = Arc::new(AtomicUsize::new(0));
     let released = Arc::new(AtomicBool::new(false));
     let (count, done) = (reads.clone(), released.clone());
@@ -668,6 +669,7 @@ fn a_sound_service_that_does_not_answer_holds_one_thread_and_nobody_else() {
     broker.set_system(
         move || {
             if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                let _ = begin.send(());
                 let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(60));
                 done.store(true, Ordering::SeqCst);
             }
@@ -683,6 +685,8 @@ fn a_sound_service_that_does_not_answer_holds_one_thread_and_nobody_else() {
     assert!(reading.devices.is_none());
     assert!(!released.load(Ordering::SeqCst), "se dio por perdida antes de que contestara");
     assert!(!broker.reading());
+    // Con el equipo cargado, su hilo puede empezar despues de que venza el plazo.
+    begun.recv_timeout(Duration::from_secs(60)).unwrap();
     // Mientras sigue colgado, se contesta al momento y no se le encarga a otro hilo.
     broker.read(&waker);
     assert!(broker.poll().is_some_and(|r| r.devices.is_none()));
