@@ -2,7 +2,7 @@
 //! `User-Agent: SillarUpdate`, solo HTTPS y sin conexiones compartidas con la navegacion. La
 //! direccion no lleva parametros nuestros y nada dice la version ni el sistema.
 
-use sillar_net::{Client, Config, CredentialsMode, Event, RedirectMode, Request};
+use sillar_net::{Client, Config, CredentialsMode, Event, Fetch, RedirectMode, Request, ResponseHead};
 use sillar_url::Url;
 use std::time::{Duration, Instant};
 
@@ -10,9 +10,10 @@ pub(crate) const USER_AGENT: &str = "SillarUpdate";
 /// Redirecciones como mucho (las descargas de GitHub dan una o dos).
 pub(crate) const MAX_HOPS: usize = 5;
 
-/// Un cliente nuevo, solo para una consulta. `own_tls13`: el TLS propio, que es el que admite las
-/// raices de las pruebas; fuera de ellas, el del sistema como al navegar.
-pub(crate) fn client(own_tls13: bool, timeout: Duration) -> Option<Client> {
+/// Un cliente nuevo, solo para una consulta o una descarga. `own_tls13`: el TLS propio, que es el que
+/// admite las raices de las pruebas; fuera de ellas, el del sistema como al navegar. `total`: el
+/// plazo entero, si lo hay; `max_body`: el tope absoluto de lo que se admite.
+pub(crate) fn client(own_tls13: bool, timeout: Duration, total: Option<Duration>, max_body: u64) -> Option<Client> {
     Client::new(Config {
         user_agent: USER_AGENT.into(),
         client_hints: None,
@@ -25,8 +26,8 @@ pub(crate) fn client(own_tls13: bool, timeout: Duration) -> Option<Client> {
         max_idle_connections: 0,
         response_timeout: timeout,
         read_timeout: timeout,
-        total_timeout: Some(timeout),
-        max_body_bytes: sillar_update::MAX_SIGNED as u64,
+        total_timeout: total,
+        max_body_bytes: max_body,
         memory_cache_bytes: 0,
         disk_cache_bytes: 0,
         max_ws_held: 0,
@@ -38,10 +39,15 @@ pub(crate) fn client(own_tls13: bool, timeout: Duration) -> Option<Client> {
     .ok()
 }
 
-/// Lo que hay en `url`: un 200 de como mucho [`sillar_update::MAX_SIGNED`] bytes, entero antes de
-/// `timeout`. Las redirecciones se siguen aqui, una a una: cada salto, por HTTPS y a la red publica.
-pub(crate) fn get(client: &Client, url: &str, timeout: Duration) -> Option<Vec<u8>> {
-    let end = Instant::now().checked_add(timeout)?;
+/// La respuesta de `url`, con su cabecera. Las redirecciones se siguen aqui, una a una: cada salto,
+/// por HTTPS y a la red publica, y con las cabeceras de `headers`. `next` espera el suceso
+/// siguiente; `None` es que se deja.
+pub(crate) fn follow(
+    client: &Client,
+    url: &str,
+    headers: &[(&str, &str)],
+    next: &mut dyn FnMut(&mut Fetch) -> Option<Event>,
+) -> Option<(Fetch, Box<ResponseHead>)> {
     let mut url = Url::parse(url).ok()?;
     for _ in 0..=MAX_HOPS {
         if url.scheme() != "https" || url.has_credentials() {
@@ -53,27 +59,40 @@ pub(crate) fn get(client: &Client, url: &str, timeout: Duration) -> Option<Vec<u
         // Con el origen del propio salto como quien pide, la red no lo deja ir a una direccion
         // de la red local o de este equipo.
         request.initiator = Some(url.origin());
+        for (name, value) in headers {
+            request.headers.set(name, value);
+        }
         let mut fetch = client.fetch(request);
-        let mut body = Vec::new();
-        url = loop {
-            let left = end.checked_duration_since(Instant::now())?;
-            match fetch.recv_timeout(left).ok()?? {
-                Event::Head(head) => match head.status {
-                    200 if head.content_length.is_none_or(|n| n <= sillar_update::MAX_SIGNED as u64) => {}
-                    301 | 302 | 303 | 307 | 308 => break url.join(head.headers.get("location")?).ok()?,
-                    _ => return None,
-                },
-                Event::Data(data) => {
-                    if body.len() + data.len() > sillar_update::MAX_SIGNED {
-                        return None;
-                    }
-                    body.extend_from_slice(&data);
-                }
-                Event::Progress { .. } => {}
-                Event::Done { .. } => return Some(body),
-                Event::Error(_) => return None,
-            }
-        };
+        let Event::Head(head) = next(&mut fetch)? else { return None };
+        if !matches!(head.status, 301 | 302 | 303 | 307 | 308) {
+            return Some((fetch, head));
+        }
+        url = url.join(head.headers.get("location")?).ok()?;
     }
     None
+}
+
+/// Lo que hay en `url`: un 200 de como mucho [`sillar_update::MAX_SIGNED`] bytes, entero antes de
+/// `timeout`.
+pub(crate) fn get(client: &Client, url: &str, timeout: Duration) -> Option<Vec<u8>> {
+    let end = Instant::now().checked_add(timeout)?;
+    let mut next = |fetch: &mut Fetch| fetch.recv_timeout(end.checked_duration_since(Instant::now())?).ok()?;
+    let (mut fetch, head) = follow(client, url, &[], &mut next)?;
+    if head.status != 200 || head.content_length.is_some_and(|n| n > sillar_update::MAX_SIGNED as u64) {
+        return None;
+    }
+    let mut body = Vec::new();
+    loop {
+        match next(&mut fetch)? {
+            Event::Data(data) => {
+                if body.len() + data.len() > sillar_update::MAX_SIGNED {
+                    return None;
+                }
+                body.extend_from_slice(&data);
+            }
+            Event::Head(_) | Event::Progress { .. } => {}
+            Event::Done { .. } => return Some(body),
+            Event::Error(_) => return None,
+        }
+    }
 }

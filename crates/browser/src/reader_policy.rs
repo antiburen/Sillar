@@ -207,6 +207,7 @@ impl BrowserWindow {
             | PageAction::FocusSearch
             | PageAction::CopyText(_)
             | PageAction::CheckUpdates
+            | PageAction::DownloadUpdate
             | PageAction::GetUpdate => false,
         }
     }

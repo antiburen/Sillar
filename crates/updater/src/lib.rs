@@ -1,4 +1,5 @@
-//! Buscar una version nueva y avisar. Nada se descarga ni se instala.
+//! Buscar una version nueva, avisar y, en la copia instalada, dejarla descargada y comprobada.
+//! Nada se instala.
 //!
 //! Una consulta anonima al dia del manifiesto firmado (`sillar-update`), con un cliente de red
 //! propio que no comparte nada con la navegacion. No se hace ninguna peticion si el programa no
@@ -7,6 +8,8 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+#[cfg(windows)]
+mod download;
 #[cfg(windows)]
 mod engine;
 #[cfg(windows)]
@@ -17,13 +20,15 @@ mod service;
 mod system;
 #[cfg(all(test, windows))]
 mod tests;
+#[cfg(all(test, windows))]
+mod tests_download;
 mod view;
 
 #[cfg(windows)]
 pub use service::Updates;
 #[cfg(not(windows))]
 pub use system::Updates;
-pub use view::{Status, View};
+pub use view::{Stage, Status, View};
 
 /// Donde se consigue una version nueva. Fija: no sale del manifiesto.
 pub const WEB: &str = "https://sillar.dev/";

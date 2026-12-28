@@ -415,7 +415,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
 | replace | sys | files of the profile that are rewritten whole: what is new is kept beside when the old one is taken, and what cannot be read is never written over |
 | instance | sys, strings | one browser per profile: a second start hands what it was asked to the one already open |
-| updater | strings, sys, url, net, update | knowing that there is a new version: one anonymous signed check a day with its own network client, its state on disk and what the interface shows; downloads nothing |
+| updater | strings, sys, url, net, update | knowing that there is a new version: one anonymous signed check a day with its own network client; the installed copy downloads it and checks it, installing nothing; its state on disk and what the interface shows |
 | setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
 | sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |

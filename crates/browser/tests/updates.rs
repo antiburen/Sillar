@@ -69,7 +69,7 @@ fn height(name: &str) -> String {
 /// Para mirarlas: las capturas, a la carpeta que diga `SILLAR_CAPTURAS`.
 fn keep_captures(dir: &std::path::Path) {
     if let Some(keep) = std::env::var_os("SILLAR_CAPTURAS") {
-        for name in ["aviso.png", "menu.png", "ajustes.png", "sin_claves.png"] {
+        for name in ["aviso.png", "menu.png", "ajustes.png", "bajando.png", "lista.png", "medida.png", "sin_claves.png"] {
             let _ = std::fs::copy(dir.join(name), std::path::Path::new(&keep).join(name));
         }
     }
@@ -125,7 +125,22 @@ fn notice_menu_entry_and_get_it() {
     assert_eq!(lines[3], "obtener", "{log}");
     assert_eq!(tabs.matches("127.0.0.1").count(), 2, "{tabs}");
     // El boton de los ajustes abre otra (la primera de la web ya se habia ido a los ajustes).
-    assert_eq!((lines[4], again.trim()), ("obtener", "127.0.0.1 ajustes 127.0.0.1*"), "{log}");
+    // (Su nombre va en el idioma de Windows.)
+    assert_eq!((lines[4], again.trim().replace("settings", "ajustes").as_str()), ("obtener", "127.0.0.1 ajustes 127.0.0.1*"), "{log}");
+
+    // La copia instalada: bajando, lista y, en una red de uso medido, con su boton (fingido: sin
+    // claves no hay nada que bajar).
+    for (preview, button) in [("bajando 9.9.9", None), ("lista 9.9.9", Some("obtener")), ("medida 9.9.9", Some("descargar"))] {
+        let name = preview.split(' ').next().unwrap();
+        std::fs::write(dir.join("perfil/actualizaciones.prueba"), preview).unwrap();
+        let click = button.map_or_else(String::new, |b| format!("clic_pregunta {b}\nesperar 300\n"));
+        let script = format!("navegar sillar://ajustes/\nesperar_carga\nrueda 450 400 -48\nesperar 500\ncapturar {name}.png\n{click}salir\n");
+        std::fs::write(dir.join("guion.txt"), script).unwrap();
+        let code = sillar::app::run(opts.clone(), Instant::now());
+        let log = read("prueba.log");
+        assert_eq!(code, 0, "{log}");
+        assert!(!log.contains("no hay pregunta"), "{preview}: {log}");
+    }
 
     // Sin nada fingido, que es lo de cualquier compilacion sin claves: ni aviso ni nada que ofrecer.
     std::fs::remove_file(dir.join("perfil/actualizaciones.prueba")).unwrap();

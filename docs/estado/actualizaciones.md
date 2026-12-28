@@ -1,7 +1,8 @@
 # actualizaciones
 
-**Resumen:** el navegador ya sabe buscar y avisar, pero **hoy no busca**: no hay claves raiz (`TRUST` sin
-definir), asi que no hace ninguna peticion y Configuracion lo dice. No descarga ni instala nada.
+**Resumen:** el navegador ya sabe buscar, avisar y, en la copia instalada, dejar la version nueva descargada
+y comprobada, pero **hoy no hace nada de eso**: no hay claves raiz (`TRUST` sin definir), asi que no hace
+ninguna peticion y Configuracion lo dice. No instala nada.
 
 ## Buscar y avisar (`sillar-updater`)
 
@@ -26,10 +27,36 @@ Configuracion dice que las actualizaciones llegan con el sistema.
   version nueva o van 30 dias sin noticias, aviso no modal la primera vez (no en incognito ni a pantalla
   completa). «Obtener» abre `https://sillar.dev/` en una pestana.
 
+## Descargar (solo la copia instalada)
+
+Instalada: el programa es `sillar.exe` en la carpeta donde instala `sillar-setup` y esta su `install.list`. La
+suelta solo avisa, como antes. Se descarga solo con el interruptor puesto y el aviso ya visto; apagado, ni
+tras buscar con el boton.
+
+- En `%LOCALAPPDATA%\Sillar\Actualizaciones`, con nombres nuestros: `manifiesto` (el firmado, tal cual llego),
+  `sillar-<version>.parcial` y, comprobado, `sillar-<version>.paquete`; `descarga` (validador e intentos) y
+  `cerrojo`. El manifiesto se vuelve a verificar y el paquete se vuelve a resumir cada vez que se usan.
+- Mismo cliente aparte que la consulta. Reanuda con `Range` e `If-Range` (solo con `ETag` fuerte; sin el, de
+  cero); un 200 empieza de cero; un 206 ha de ser justo el resto. Se corta al pasar del tamano firmado (tope
+  de 200 MiB) y al final se comprueba tamano y SHA-256: si no cuadran se borra, dos veces al dia como mucho.
+  Un corte se reintenta a la hora. Un intento dura 4 h como mucho.
+- Antes de pedir nada: libre 3 veces el tamano mas 200 MiB.
+- Red de uso medido (`sillar_sys::net::metered_connection`): no sale sola, hay boton «Descargar»; se vuelve a
+  mirar cada 30 s. Si Windows no lo sabe, cuenta como normal.
+- Uno a la vez: `cerrojo` se abre sin compartir; otro proceso o perfil ensena el avance y lo deja.
+- La carpeta y la de encima no pueden ser enlace ni union. No se sigue ningun enlace puesto dentro y se escribe
+  siempre en un archivo recien creado (lo de antes se copia: el nombre podria ser un enlace fisico).
+- Restos: se quita lo de versiones ya puestas, retiradas o sustituidas; lo que no lleva nuestros nombres no se
+  toca.
+
 Falta o no cubre:
-- Descargar, instalar y volver (entregas 4 y 5). `notas`, `rampa-horas` y `urgente` se guardan o se usan solo
-  para avisar; «urgente» no tiene boton propio en la barra, solo el punto en otro color y su texto.
-- La aplicacion no distingue la copia instalada de la suelta: las dos solo avisan.
+- Instalar y volver (entrega 5). «Lista» solo lo dice; el boton sigue siendo «Obtener». La entrega 5 ha de
+  verificar otra vez con el archivo bloqueado: entre tanto cualquier programa del usuario puede cambiarlo.
+- No se guarda que la descarga fallo: tras reiniciar se ve «hay version nueva» hasta el siguiente intento.
+- El cerrojo y los intentos valen por instalacion, no entre usuarios (cada uno tiene su carpeta).
+- No se ha probado contra los servidores de publicacion de verdad ni con una red de uso medido real.
+- `notas`, `rampa-horas` y `urgente` se guardan o se usan solo para avisar; «urgente» no tiene boton propio en
+  la barra, solo el punto en otro color y su texto.
 - Lo que cambie en una ventana de otro proceso (otro perfil) no se ve hasta la siguiente vuelta (15 min como
   mucho), y dos perfiles abiertos a la vez pueden preguntar dos veces.
 - En una red que resuelva esos dos nombres a direcciones locales la consulta se rechaza.

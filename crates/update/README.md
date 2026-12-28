@@ -15,6 +15,8 @@ argument. `sillar-updater` does the rest.
 - `State` (`encode`, `decode`), `is_newer`: what the client remembers, as versioned text.
 - `next_check`, `start_delay`, `automatic`, `first_valid`, `record`, `offer`, `stale`: when to ask, which origin
   counts and what to show.
+- `wanted`, `keeps`, `Record`, `is_rest`, `strong_etag`, `space_needed`, `Sha256`: which artifact to hold,
+  what is left over, the note kept to resume it and what is accepted from the server.
 - `CURRENT`: this program's version (`[workspace.package]`).
 - `Authorization` and `sign_manifest`: the signing side, used by `cargo x clave` and `cargo x publicacion`.
 
@@ -29,4 +31,4 @@ argument. `sillar-updater` does the rest.
 
 ## Key files
 `src/signed.rs` (envelope and verification), `src/manifest.rs` (body), `src/state.rs`, `src/schedule.rs`,
-`src/check.rs` (client), `src/tests.rs` (attacks), `src/tests_client.rs`.
+`src/check.rs` (client), `src/download.rs`, `src/tests.rs` (attacks), `src/tests_client.rs`.

@@ -2901,6 +2901,7 @@ impl App {
             }
             PageAction::Setting(c) => self.setting(c),
             PageAction::CheckUpdates => self.s.updates.check_now(),
+            PageAction::DownloadUpdate => self.s.updates.download_now(),
             PageAction::GetUpdate => self.exec(el, w, Cmd::OpenInNewTab(self.s.updates.view().web, true)),
             PageAction::Reload => self.reload(w, active, false),
             PageAction::Back => {

@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod check;
+mod download;
 mod manifest;
 mod schedule;
 mod signed;
@@ -34,9 +35,12 @@ mod tests_client;
 mod version;
 
 pub use check::{Offer, first_valid, offer, record, stale};
+pub use download::{BAD_PER_DAY, MAX_RECORD, Record, Wanted, is_rest, keeps, space_needed, strong_etag, wanted};
 pub use manifest::{Artifact, MAX_ARTIFACT, MAX_ROLLOUT_HOURS, MAX_VALIDITY, Manifest};
 pub use schedule::{DAY, RETRY, STALE_AFTER, START_DELAY, automatic, next_check, start_delay};
 pub use signed::{Authorization, Root, Seen, TRUST, Trust, Verified, sign_manifest, verify};
+/// El resumen de los artefactos, a trozos.
+pub use sillar_crypto::prim::Sha256;
 pub use state::{Latest, MAX_STATE, State, Stored, is_newer};
 pub use version::{CURRENT, Version};
 

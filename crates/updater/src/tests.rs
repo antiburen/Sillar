@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 /// Plazo que ninguna respuesta buena agota; las pruebas de lo lento ponen el suyo.
 const PATIENT: Duration = Duration::from_secs(60);
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     crate::service::now()
 }
 
@@ -33,8 +33,8 @@ fn ca() -> &'static Ca {
 }
 
 /// Un servidor HTTPS: `reply` recibe la cabecera de cada peticion y escribe lo que quiera.
-struct Server {
-    port: u16,
+pub(crate) struct Server {
+    pub(crate) port: u16,
     requests: Arc<Mutex<Vec<String>>>,
     connections: Arc<AtomicUsize>,
 }
@@ -43,7 +43,7 @@ type Reply = dyn Fn(&str, &mut tls::Stream) + Send + Sync;
 
 impl Server {
     /// `public`: cuenta como de internet; si no, como lo que es, este equipo.
-    fn start(public: bool, reply: impl Fn(&str, &mut tls::Stream) + Send + Sync + 'static) -> Server {
+    pub(crate) fn start(public: bool, reply: impl Fn(&str, &mut tls::Stream) + Send + Sync + 'static) -> Server {
         let key = fachada::ec_generate(Curve::P256).unwrap();
         let t = now() as i64;
         let chain = vec![ca().issue(&key, &["127.0.0.1"], t - DAY as i64, t + DAY as i64)];
@@ -85,40 +85,40 @@ impl Server {
         server
     }
 
-    fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         format!("https://127.0.0.1:{}/estable.manifest", self.port)
     }
 
-    fn requests(&self) -> Vec<String> {
+    pub(crate) fn requests(&self) -> Vec<String> {
         self.requests.lock().unwrap().clone()
     }
 
-    fn connections(&self) -> usize {
+    pub(crate) fn connections(&self) -> usize {
         self.connections.load(SeqCst)
     }
 }
 
-fn answer(s: &mut tls::Stream, status: &str, headers: &str, body: &[u8]) {
+pub(crate) fn answer(s: &mut tls::Stream, status: &str, headers: &str, body: &[u8]) {
     let head = format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     let _ = s.write_all(head.as_bytes()).and_then(|()| s.write_all(body));
 }
 
-fn serving(body: Vec<u8>) -> Server {
+pub(crate) fn serving(body: Vec<u8>) -> Server {
     Server::start(true, move |_, s| answer(s, "200 OK", "Set-Cookie: rastro=1; Max-Age=600\r\n", &body))
 }
 
-fn redirecting(to: String) -> Server {
+pub(crate) fn redirecting(to: String) -> Server {
     Server::start(true, move |_, s| answer(s, "302 Found", &format!("Location: {to}\r\n"), b""))
 }
 
 /// Claves de usar y tirar.
-struct Keys {
-    auth: Authorization,
-    publisher: [u8; 32],
-    trust: Trust,
+pub(crate) struct Keys {
+    pub(crate) auth: Authorization,
+    pub(crate) publisher: [u8; 32],
+    pub(crate) trust: Trust,
 }
 
-fn keys() -> &'static Keys {
+pub(crate) fn keys() -> &'static Keys {
     static KEYS: OnceLock<Keys> = OnceLock::new();
     KEYS.get_or_init(|| {
         let seed = || {
@@ -184,6 +184,9 @@ fn setup(sources: &[&Server], dir: &Dir) -> Setup {
         test_mode: false,
         own_tls13: true,
         timeout: PATIENT,
+        installed: false,
+        metered: Box::new(|| None),
+        space: Box::new(|_| None),
     }
 }
 

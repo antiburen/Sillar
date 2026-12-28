@@ -16,6 +16,40 @@ use linux as os;
 mod wait;
 pub use wait::wait_readable;
 
+/// Si la conexion a Internet es de uso medido: datos contados, itinerancia o junto al limite.
+/// `None` si Windows no lo sabe.
+#[cfg(windows)]
+pub fn metered_connection() -> Option<bool> {
+    os::connection_cost().and_then(is_metered)
+}
+
+/// Lo que dicen las marcas de `NLM_CONNECTION_COST`: 0 es que no se sabe.
+#[cfg(windows)]
+fn is_metered(cost: u32) -> Option<bool> {
+    // Fijo, variable, pasado del limite, itinerancia y junto al limite.
+    const METERED: u32 = 0x2 | 0x4 | 0x1_0000 | 0x4_0000 | 0x8_0000;
+    (cost != 0).then_some(cost & METERED != 0)
+}
+
+#[cfg(all(windows, test))]
+mod cost_tests {
+    use super::*;
+
+    #[test]
+    fn marcas_del_coste() {
+        assert_eq!(
+            [0, 1, 2, 4, 0x2_0001, 0x4_0001, 0x1_0002, 0x8_0004].map(is_metered),
+            [None, Some(false), Some(true), Some(true), Some(false), Some(true), Some(true), Some(true)]
+        );
+    }
+
+    /// La llamada de verdad: solo mira la red de este equipo.
+    #[test]
+    fn windows_contesta_el_coste() {
+        assert!(os::connection_cost().is_some());
+    }
+}
+
 /// Activa el keepalive de TCP: tras `idle` sin recibir nada se sondea al otro extremo cada
 /// `interval`, y si no contesta a 10 sondeos la conexion se da por muerta: las lecturas y
 /// escrituras fallan (ver [`is_keepalive_failure`]). Los tiempos van en segundos enteros, como

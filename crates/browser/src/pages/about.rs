@@ -5,7 +5,7 @@ use crate::app::Shared;
 use crate::app::cmd::{PageAction, SettingChange};
 use crate::strings as s;
 use sillar_gfx::Rect;
-use sillar_updater::Status;
+use sillar_updater::{Stage, Status};
 
 const ROW: f32 = 44.0;
 const BUTTON: f32 = 200.0;
@@ -21,10 +21,10 @@ pub(super) fn settings(g: &mut Pg, sh: &Shared, x: f32, cw: f32, y: &mut f32) {
         return;
     }
     let button = Rect::new(card.right() - BUTTON - 16.0, card.y + ROW + 11.0, BUTTON, 30.0);
-    if matches!(view.status, Status::Available { .. }) {
-        g.button(button, s::UPDATE_GET, PageAction::GetUpdate, true);
-    } else {
-        g.button(button, s::UPDATE_CHECK, PageAction::CheckUpdates, false);
+    match view.status {
+        Status::Available { .. } | Status::Download { stage: Stage::Ready, .. } => g.button(button, s::UPDATE_GET, PageAction::GetUpdate, true),
+        Status::Download { stage: Stage::Metered, .. } => g.button(button, s::UPDATE_DOWNLOAD, PageAction::DownloadUpdate, true),
+        _ => g.button(button, s::UPDATE_CHECK, PageAction::CheckUpdates, false),
     }
     let row = Rect::new(card.x, card.y + 4.0 + 2.0 * ROW, cw, ROW);
     g.toggle(row, s::UPDATE_AUTO, view.enabled, PageAction::Setting(SettingChange::Updates(!view.enabled)));

@@ -66,6 +66,8 @@ pub enum PageAction {
     /// Anade la regla para el sitio escrito en su campo de los ajustes.
     AddSiteRule(sillar_net::cookies::SiteRule),
     CheckUpdates,
+    /// Baja la version nueva aunque la red sea de uso medido.
+    DownloadUpdate,
     /// Abre la web de la version nueva en una pestana.
     GetUpdate,
 }

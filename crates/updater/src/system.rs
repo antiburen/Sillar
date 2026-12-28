@@ -21,6 +21,8 @@ impl Updates {
 
     pub fn check_now(&self) {}
 
+    pub fn download_now(&self) {}
+
     pub fn notice_painted(&self) {}
 
     pub fn dismiss_notice(&self) {}

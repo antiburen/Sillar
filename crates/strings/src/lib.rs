@@ -473,12 +473,16 @@ pub const UPDATE_UP_TO_DATE: &Text = &Text::new("Sillar está actualizado", "Sil
 pub const UPDATE_FAILED: &Text = &Text::new("No se ha podido buscar actualizaciones", "Couldn't check for updates");
 pub const UPDATE_STALE: &Text = &Text::new("Sillar no puede buscar actualizaciones", "Sillar can't check for updates");
 pub const UPDATE_GET: &Text = &Text::new("Obtener", "Get it");
+pub const UPDATE_DOWNLOAD: &Text = &Text::new("Descargar", "Download");
 pub const UPDATE_CHECK: &Text = &Text::new("Buscar actualizaciones", "Check for updates");
 pub const UPDATE_AUTO: &Text = &Text::new("Buscar actualizaciones automáticamente", "Check for updates automatically");
-pub const UPDATE_AUTO_HINT: &Text = &Text::new("Busca una vez al día. No envía nada sobre ti.", "Checks once a day. Sends nothing about you.");
+pub const UPDATE_AUTO_HINT: &Text = &Text::new(
+    "Busca una vez al día y, si Sillar está instalado, descarga la versión nueva. No envía nada sobre ti.",
+    "Checks once a day and, if Sillar is installed, downloads the new version. Sends nothing about you.",
+);
 pub const UPDATE_NOTICE: &Text = &Text::new(
-    "Sillar busca una vez al día si hay versión nueva. No envía nada sobre ti. Se apaga en Configuración.",
-    "Sillar checks once a day for a new version. It sends nothing about you. Turn it off in Settings.",
+    "Sillar busca una vez al día si hay versión nueva y, si está instalado, la descarga. No envía nada sobre ti. Se apaga en Configuración.",
+    "Sillar checks once a day for a new version and, if installed, downloads it. It sends nothing about you. Turn it off in Settings.",
 );
 pub const UPDATE_NOTICE_OK: &Text = &Text::new("Entendido", "Got it");
 pub const SET_SYSTEM: &Text = &Text::new("Sistema", "System");
@@ -962,6 +966,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("UPDATE_FAILED", UPDATE_FAILED),
     ("UPDATE_STALE", UPDATE_STALE),
     ("UPDATE_GET", UPDATE_GET),
+    ("UPDATE_DOWNLOAD", UPDATE_DOWNLOAD),
     ("UPDATE_CHECK", UPDATE_CHECK),
     ("UPDATE_AUTO", UPDATE_AUTO),
     ("UPDATE_AUTO_HINT", UPDATE_AUTO_HINT),
@@ -1419,6 +1424,32 @@ pub fn update_available(version: &str, urgent: bool) -> String {
 /// La entrada del menu que lleva a la web.
 pub fn update_menu(version: &str, urgent: bool) -> String {
     format!("{}. {}", update_available(version, urgent), UPDATE_GET.get())
+}
+
+pub fn update_downloading(version: &str, percent: u8) -> String {
+    tr(format!("Descargando Sillar {version}… {percent} %"), format!("Downloading Sillar {version}… {percent}%"))
+}
+
+pub fn update_ready(version: &str, urgent: bool) -> String {
+    let (es, en) = if urgent { ("Actualización de seguridad: ", "Security update: ") } else { ("", "") };
+    tr(format!("{es}Sillar {version} está descargado y listo para instalar"), format!("{en}Sillar {version} is downloaded and ready to install"))
+}
+
+pub fn update_metered(version: &str, urgent: bool) -> String {
+    let what = update_available(version, urgent);
+    tr(format!("{what}. Descarga en pausa: red de uso medido"), format!("{what}. Download paused: metered network"))
+}
+
+pub fn update_menu_download(version: &str, urgent: bool) -> String {
+    format!("{}. {}", update_available(version, urgent), UPDATE_DOWNLOAD.get())
+}
+
+pub fn update_no_space(version: &str) -> String {
+    tr(format!("No hay espacio en disco para descargar Sillar {version}"), format!("Not enough disk space to download Sillar {version}"))
+}
+
+pub fn update_download_failed(version: &str) -> String {
+    tr(format!("No se ha podido descargar Sillar {version}"), format!("Couldn't download Sillar {version}"))
 }
 
 pub fn about(version: &str) -> String {

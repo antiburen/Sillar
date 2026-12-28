@@ -1,19 +1,22 @@
-//! El hilo que busca cuando toca y la cara que ve la interfaz. Sin permiso para buscar no hay hilo.
+//! El hilo que busca cuando toca, el que descarga y la cara que ve la interfaz. Sin permiso para
+//! buscar no hay hilos.
 
-use crate::engine::{Engine, Setup};
+use crate::engine::{Engine, IDLE, Setup};
+#[cfg(feature = "pruebas")]
+use crate::view::Stage;
 use crate::view::{Status, View};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// Cada cuanto, como mucho, se vuelve a mirar (la rampa avanza y el equipo se suspende).
-const IDLE: Duration = Duration::from_secs(15 * 60);
-
 enum Message {
     Check,
+    /// El boton de bajar en una red de uso medido.
+    Download,
     /// Algo ha cambiado: volver a calcular la espera.
     Wake,
+    Quit,
 }
 
 #[derive(Default)]
@@ -21,6 +24,7 @@ struct Shared {
     view: Mutex<View>,
     changed: AtomicBool,
     checking: AtomicBool,
+    downloading: AtomicBool,
     notice: AtomicBool,
     painted: AtomicBool,
 }
@@ -59,8 +63,8 @@ impl Updates {
         shared.notice.store(state.enabled && !state.announced, SeqCst);
         publish(&engine, &shared);
         let (tx, rx) = channel();
-        let (e, s) = (engine.clone(), shared.clone());
-        if std::thread::Builder::new().name("sillar-update".into()).spawn(move || run(&e, &s, &rx)).is_err() {
+        let (e, s, again) = (engine.clone(), shared.clone(), tx.clone());
+        if std::thread::Builder::new().name("sillar-update".into()).spawn(move || run(&e, &s, &rx, &again)).is_err() {
             return none(Arc::new(Shared::default()));
         }
         Updates { shared, service: Some((engine, tx)) }
@@ -82,6 +86,7 @@ impl Updates {
                 s.enabled = on;
                 s.announced |= on;
             });
+            engine.switched(on);
             self.shared.notice.store(false, SeqCst);
             publish(engine, &self.shared);
             let _ = tx.send(Message::Wake);
@@ -95,6 +100,13 @@ impl Updates {
         {
             publish(engine, &self.shared);
             let _ = tx.send(Message::Check);
+        }
+    }
+
+    /// El boton de una red de uso medido: se baja la version que se ofrece.
+    pub fn download_now(&self) {
+        if let Some((_, tx)) = &self.service {
+            let _ = tx.send(Message::Download);
         }
     }
 
@@ -120,6 +132,15 @@ impl Updates {
     }
 }
 
+impl Drop for Updates {
+    fn drop(&mut self) {
+        if let Some((engine, tx)) = &self.service {
+            engine.stop();
+            let _ = tx.send(Message::Quit);
+        }
+    }
+}
+
 /// Recalcula la vista y apunta si cambio.
 fn publish(engine: &Engine, shared: &Shared) {
     let mut view = engine.view(now());
@@ -134,19 +155,41 @@ fn publish(engine: &Engine, shared: &Shared) {
     }
 }
 
-fn run(engine: &Engine, shared: &Shared, rx: &Receiver<Message>) {
+fn run(engine: &Arc<Engine>, shared: &Arc<Shared>, rx: &Receiver<Message>, tx: &Sender<Message>) {
     // Si no se pudo apuntar el intento, «toca» seguiria siendo cierto: se espera.
     let mut stuck = false;
+    // El usuario ha pedido algo: la descarga no espera al retraso del arranque.
+    let mut asked = false;
+    engine.tidy(now());
+    // Lo que ya estuviera bajado se dice sin esperar a la red.
+    engine.fetch_update(now(), false, &mut || publish(engine, shared));
     loop {
         publish(engine, shared);
-        let wait = match engine.due_in(now()) {
+        let mut wait = match engine.due_in(now()) {
             Some(seconds) if !stuck => Duration::from_secs(seconds).min(IDLE),
             _ => IDLE,
         };
+        if !shared.downloading.load(SeqCst)
+            && let Some(seconds) = engine.download_in(now())
+        {
+            let early = if asked { 0 } else { engine.network_from().saturating_sub(now()) };
+            match seconds.max(early) {
+                0 => {
+                    asked = false;
+                    download(engine, shared, tx);
+                }
+                seconds => wait = wait.min(Duration::from_secs(seconds)),
+            }
+        }
         let manual = match rx.recv_timeout(wait) {
             Ok(Message::Check) => true,
+            Ok(Message::Download) => {
+                engine.force_download(now());
+                asked = true;
+                false
+            }
             Ok(Message::Wake) | Err(RecvTimeoutError::Timeout) => false,
-            Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
         };
         stuck = false;
         if manual || engine.due_in(now()) == Some(0) {
@@ -154,12 +197,27 @@ fn run(engine: &Engine, shared: &Shared, rx: &Receiver<Message>) {
             publish(engine, shared);
             stuck = !engine.check(now(), manual);
             shared.checking.store(false, SeqCst);
+            engine.tidy(now());
+            asked |= manual;
         }
     }
 }
 
+/// La descarga, en su hilo: buscar y el boton no esperan por ella.
+fn download(engine: &Arc<Engine>, shared: &Arc<Shared>, tx: &Sender<Message>) {
+    shared.downloading.store(true, SeqCst);
+    let (e, s, tx) = (engine.clone(), shared.clone(), tx.clone());
+    // Si no se puede crear el hilo, `downloading` se queda puesto: no se insiste en bucle.
+    let _ = std::thread::Builder::new().name("sillar-download".into()).spawn(move || {
+        e.fetch_update(now(), true, &mut || publish(&e, &s));
+        s.downloading.store(false, SeqCst);
+        let _ = tx.send(Message::Wake);
+    });
+}
+
 /// Lo fingido: lineas `disponible <version>`, `urgente <version>`, `atrasado`, `aviso` y
-/// `web <direccion>` en `actualizaciones.prueba` del perfil.
+/// `web <direccion>` y
+/// `bajando|lista|medida|sinespacio|fallida <version>` en `actualizaciones.prueba` del perfil.
 #[cfg(feature = "pruebas")]
 fn preview(profile: &std::path::Path) -> Option<View> {
     let text = std::fs::read_to_string(profile.join("actualizaciones.prueba")).ok()?;
@@ -168,6 +226,16 @@ fn preview(profile: &std::path::Path) -> Option<View> {
         match line.split_once(' ').unwrap_or((line, "")) {
             (kind @ ("disponible" | "urgente"), version) => {
                 view.status = Status::Available { version: version.into(), urgent: kind == "urgente" };
+            }
+            (kind @ ("bajando" | "lista" | "medida" | "sinespacio" | "fallida"), version) => {
+                let stage = match kind {
+                    "bajando" => Stage::Downloading(42),
+                    "lista" => Stage::Ready,
+                    "medida" => Stage::Metered,
+                    "sinespacio" => Stage::NoSpace,
+                    _ => Stage::Failed,
+                };
+                view.status = Status::Download { version: version.into(), urgent: false, stage };
             }
             ("atrasado", _) => view.status = Status::Stale,
             ("aviso", _) => view.notice = true,

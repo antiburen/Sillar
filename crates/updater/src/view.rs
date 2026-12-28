@@ -19,10 +19,29 @@ pub enum Status {
         version: String,
         urgent: bool,
     },
+    /// Hay version nueva y esta copia la descarga.
+    Download {
+        version: String,
+        urgent: bool,
+        stage: Stage,
+    },
     /// El ultimo intento no trajo un manifiesto que valga.
     Failed,
     /// Treinta dias sin uno.
     Stale,
+}
+
+/// Como va la descarga.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// El tanto por ciento.
+    Downloading(u8),
+    /// Descargada y comprobada.
+    Ready,
+    /// En pausa por la red de uso medido: hay boton.
+    Metered,
+    NoSpace,
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +74,15 @@ impl View {
             Status::Checking => s::UPDATE_CHECKING,
             Status::UpToDate => s::UPDATE_UP_TO_DATE,
             Status::Available { version, urgent } => return s::update_available(version, *urgent),
+            Status::Download { version, urgent, stage } => {
+                return match stage {
+                    Stage::Downloading(percent) => s::update_downloading(version, *percent),
+                    Stage::Ready => s::update_ready(version, *urgent),
+                    Stage::Metered => s::update_metered(version, *urgent),
+                    Stage::NoSpace => s::update_no_space(version),
+                    Stage::Failed => s::update_download_failed(version),
+                };
+            }
             Status::Failed => s::UPDATE_FAILED,
             Status::Stale => s::UPDATE_STALE,
         };
@@ -65,7 +93,9 @@ impl View {
     pub fn menu_item(&self) -> Option<(String, bool)> {
         match &self.status {
             Status::Available { version, urgent } => Some((s::update_menu(version, *urgent), true)),
-            Status::Stale => Some((self.status_text(), false)),
+            Status::Download { stage: Stage::Downloading(_), .. } => None,
+            Status::Download { version, urgent, stage: Stage::Metered } => Some((s::update_menu_download(version, *urgent), false)),
+            Status::Stale | Status::Download { .. } => Some((self.status_text(), false)),
             _ => None,
         }
     }
@@ -74,6 +104,8 @@ impl View {
     pub fn dot(&self) -> Option<bool> {
         match self.status {
             Status::Available { urgent, .. } => Some(urgent),
+            Status::Download { stage: Stage::Downloading(_), .. } => None,
+            Status::Download { urgent, .. } => Some(urgent),
             _ => None,
         }
     }
