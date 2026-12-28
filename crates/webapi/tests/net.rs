@@ -877,6 +877,43 @@ fn xhr_response_tras_un_error_y_repetido() {
     assert_eq!(js(&mut w, "log.sort().join('|')"), "0:0:null|1:0:null|2:200:true");
 }
 
+/// Fetch, "scheme fetch": una respuesta `blob:` lleva su longitud y admite un tramo con `Range`.
+#[test]
+fn blob_con_longitud_y_tramos() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const u = URL.createObjectURL(new Blob(['0123456789'], { type: 'text/plain' }));
+        const pide = (range) => fetch(u, range === undefined ? {} : { headers: { Range: range } }).then(async r =>
+          log.push([range, r.status, r.headers.get('content-length'), r.headers.get('content-range'), r.headers.get('content-type'), await r.text()].join()), e => log.push(range + ',' + e.name));
+        for (const range of [undefined, 'bytes=2-4', 'bytes= \t7-', 'bytes=-3', 'bytes=-99', 'bytes=8-999999999999999999999', 'bytes=10-', 'bytes=4-2', 'bytes=0-1,3-4', 'BYTES=0-1', 'bytes=+1-']) pide(range);
+        const x = new XMLHttpRequest(); x.open('GET', u, true); x.setRequestHeader('Range', 'bytes=1-2');
+        x.onload = () => log.push('xhr,' + x.status + ',' + x.responseText); x.send();
+        "#,
+    );
+    w.run_tasks(40);
+    js(&mut w, "1");
+    let mut want = vec![
+        ",200,10,,text/plain,0123456789",
+        "bytes=2-4,206,3,bytes 2-4/10,text/plain,234",
+        "bytes= \t7-,206,3,bytes 7-9/10,text/plain,789",
+        "bytes=-3,206,3,bytes 7-9/10,text/plain,789",
+        "bytes=-99,206,10,bytes 0-9/10,text/plain,0123456789",
+        "bytes=8-999999999999999999999,206,2,bytes 8-9/10,text/plain,89",
+        "bytes=10-,TypeError",
+        "bytes=4-2,TypeError",
+        "bytes=0-1,3-4,TypeError",
+        "BYTES=0-1,TypeError",
+        "bytes=+1-,TypeError",
+        "xhr,206,12",
+    ];
+    want.sort_unstable();
+    assert_eq!(js(&mut w, "log.sort().join('|')"), want.join("|"));
+    assert!(sh.fetches.borrow().is_empty());
+}
+
 /// Fetch, "abort a fetch": leer despues el cuerpo de una respuesta abortada da el motivo del aborto,
 /// no un fallo de red.
 #[test]

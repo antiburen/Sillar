@@ -885,21 +885,22 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
         return Ok(p);
     }
     if matches!(u.scheme(), "data" | "blob") {
-        let r = local_response(cx, rt, &u)?;
+        let range = headers.iter().find(|h| h.0 == "range").map(|h| h.1.as_str());
+        let r = scheme_response(cx, rt, &u, range)?;
         match r {
             // `data:` vale con cualquier metodo; `blob:`, solo con `GET` (Fetch, "scheme fetch").
-            Some((bytes, mime))
+            Some(SchemeResponse { status, status_text, headers: list, bytes })
                 if (u.scheme() == "data" || method == "GET")
                     && (integrity.trim().is_empty() || method != "HEAD")
                     && sillar_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) =>
             {
-                let h = HeadersData { list: vec![("content-type".into(), mime)], guard: Guard::Immutable };
+                let h = HeadersData { list, guard: Guard::Immutable };
                 let resp = new_response(
                     cx,
                     rt,
                     ResponseData {
-                        status: 200,
-                        status_text: "OK".into(),
+                        status,
+                        status_text: status_text.into(),
                         ty: "basic".into(),
                         url: url.clone(),
                         redirected: false,
@@ -1556,6 +1557,11 @@ fn xhr_done(cx: &Cx, rt: &mut Runtime, x: Value, ok: bool) -> Res<()> {
     xhr_progress(cx, rt, x, "loadend", len, len)
 }
 
+/// La cabecera de una respuesta de `blob:` o `data:` para un `XMLHttpRequest`.
+fn scheme_head(url: String, status: u16, status_text: &str, headers: Vec<(String, String)>) -> ResponseHead {
+    ResponseHead { url, status, status_text: status_text.into(), headers, response_type: "basic".into(), redirected: false }
+}
+
 /// Lo que XHR resuelve sin red: `data:`, y `blob:` solo con `GET` (con otro metodo es un error).
 fn local(u: &Url, method: &str) -> bool {
     u.scheme() == "data" || u.scheme() == "blob" && method == "GET"
@@ -1614,19 +1620,9 @@ fn xhr_send_sync(
         return fail(cx, rt, "NetworkError", &format!("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '{url}'."));
     }
     let (head, bytes, ok) = if let Some(u) = u.as_ref().filter(|u| local(u, &method)) {
-        match local_response(cx, rt, u)? {
-            Some((bytes, mime)) => (
-                Some(ResponseHead {
-                    url: url.clone(),
-                    status: 200,
-                    status_text: "OK".into(),
-                    headers: vec![("content-type".into(), mime)],
-                    response_type: "basic".into(),
-                    redirected: false,
-                }),
-                bytes.to_vec(),
-                true,
-            ),
+        let range = headers.iter().find(|h| h.0 == "range").map(|h| h.1.as_str());
+        match scheme_response(cx, rt, u, range)? {
+            Some(r) => (Some(scheme_head(url.clone(), r.status, r.status_text, r.headers)), r.bytes, true),
             None => (None, Vec::new(), false),
         }
     } else if u.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https")) {
@@ -1806,24 +1802,17 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let u = u.filter(|u| crate::csp::check_connect(cx, u));
     crate::csp::locate(cx, rt, mark);
     if let Some(u) = u.as_ref().filter(|u| local(u, &method)) {
-        let r = local_response(cx, rt, u)?;
+        let range = headers.iter().find(|h| h.0 == "range").map(|h| h.1.as_str());
+        let r = scheme_response(cx, rt, u, range)?;
         let me = rt.root(call.this);
         crate::eventloop::queue_task(
             cx,
             Box::new(move |cx, rt| {
                 let x = me.get(rt);
                 match r {
-                    Some((bytes, mime)) => {
-                        let head = ResponseHead {
-                            url,
-                            status: 200,
-                            status_text: "OK".into(),
-                            headers: vec![("content-type".into(), mime)],
-                            response_type: "basic".into(),
-                            redirected: false,
-                        };
-                        xhr_response(cx, rt, x, &head)?;
-                        xhr_data(cx, rt, x, &bytes)?;
+                    Some(r) => {
+                        xhr_response(cx, rt, x, &scheme_head(url, r.status, r.status_text, r.headers))?;
+                        xhr_data(cx, rt, x, &r.bytes)?;
                         xhr_done(cx, rt, x, true)
                     }
                     None => xhr_done(cx, rt, x, false),

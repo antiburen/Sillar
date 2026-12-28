@@ -331,6 +331,57 @@ impl NetState {
 /// reintentar (como los navegadores).
 #[doc(hidden)] // para sillar-webapi-ws
 pub const CSP_FETCH_ERROR: &str = "Failed to fetch: refused by the Content Security Policy (connect-src).";
+/// La respuesta de una URL `blob:` o `data:` a una peticion (Fetch, "scheme fetch"): estado,
+/// cabeceras y cuerpo. A `blob:` se le puede pedir un tramo con `Range`; uno que no se entienda o
+/// que empiece pasado el final es un error de red (`None`).
+#[doc(hidden)] // interno de sillar-webapi
+pub fn scheme_response(cx: &Cx, rt: &mut Runtime, url: &Url, range: Option<&str>) -> Res<Option<SchemeResponse>> {
+    let Some((mut bytes, mime)) = local_response(cx, rt, url)? else { return Ok(None) };
+    let mut made = SchemeResponse { status: 200, status_text: "OK", headers: vec![("content-type".into(), mime)], bytes: Vec::new() };
+    if url.scheme() == "blob" {
+        if let Some(range) = range {
+            let total = bytes.len() as u64;
+            let Some((start, end)) = single_range(range, total) else { return Ok(None) };
+            bytes.truncate(end as usize + 1);
+            bytes.drain(..start as usize);
+            made.headers.push(("content-range".into(), format!("bytes {start}-{end}/{total}")));
+            (made.status, made.status_text) = (206, "Partial Content");
+        }
+        made.headers.insert(0, ("content-length".into(), bytes.len().to_string()));
+    }
+    made.bytes = bytes;
+    Ok(Some(made))
+}
+
+#[doc(hidden)] // interno de sillar-webapi
+pub struct SchemeResponse {
+    pub status: u16,
+    pub status_text: &'static str,
+    pub headers: Vec<(String, String)>,
+    pub bytes: Vec<u8>,
+}
+
+/// "Parse a single range header value" (Fetch) y los limites que pone `blob:` sobre `total`
+/// bytes: el primero y el ultimo que se entregan.
+fn single_range(value: &str, total: u64) -> Option<(u64, u64)> {
+    let space = |c: char| c == ' ' || c == '\t';
+    let rest = value.strip_prefix("bytes")?.trim_start_matches(space).strip_prefix('=')?.trim_start_matches(space);
+    let number = |s: &str| (!s.is_empty()).then(|| s.parse::<u64>().unwrap_or(u64::MAX));
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (first, rest) = rest.split_at(digits);
+    let last = rest.trim_start_matches(space).strip_prefix('-')?.trim_start_matches(space);
+    if !last.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (start, end) = match (number(first), number(last)) {
+        // Los ultimos `n` bytes.
+        (None, Some(n)) if n > 0 => (total.saturating_sub(n), total.saturating_sub(1)),
+        (Some(a), b) if a < total && b.is_none_or(|b| a <= b) => (a, b.map_or(total - 1, |b| b.min(total - 1))),
+        _ => return None,
+    };
+    (total > 0).then_some((start, end))
+}
+
 #[doc(hidden)] // interno de sillar-webapi
 pub fn local_response(cx: &Cx, rt: &mut Runtime, url: &Url) -> Res<Option<(Vec<u8>, String)>> {
     match url.scheme() {
