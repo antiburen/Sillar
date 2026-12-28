@@ -18,6 +18,9 @@
 * | sin VP9 por hardware | GitHub Actions: sin GPU
 * | no hay nvspcap64.dll | GitHub Actions: sin controlador de NVIDIA
 * | no hay ninguna DLL de controlador conocida | GitHub Actions: sin controlador de GPU
+
+# Su usuario es administrador, y Windows no carga entonces las voces registradas solo para el usuario.
+a_made_up_voice_goes_through_sapi_to_our_output | como administrador, SAPI no admite la voz de prueba | GitHub Actions: administrador
 * | sin dispositivo de audio | GitHub Actions: sin salida de audio
 
 # Vectores y corpus externos: `cargo x probar` quita sus variables y se miden con `cargo x suites`.
