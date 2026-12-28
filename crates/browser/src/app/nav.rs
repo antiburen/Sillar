@@ -278,7 +278,7 @@ pub fn classify(text: &str) -> Option<Input> {
         return Some(Input::Search(q.trim().to_string()));
     }
     // Una ruta de Windows es la de su archivo: ni se busca ni se pide por HTTP.
-    if let Some(u) = crate::cmdline::path_url(t) {
+    if let Some(u) = sillar_net::path_url(t) {
         return Url::parse(&u).ok().map(Input::Url);
     }
     if let Some(u) = explicit_url(t) {

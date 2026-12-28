@@ -45,6 +45,7 @@ mod store;
 pub mod time;
 pub mod timing;
 mod tls;
+mod typed_paths;
 pub mod uploads;
 mod wake;
 pub mod ws;
@@ -80,6 +81,9 @@ pub use sillar_tls::server as test_tls_server;
 pub use timing::{BodyTiming, Timing};
 #[cfg(feature = "pruebas")]
 pub use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_verifier};
+#[cfg(unix)]
+pub use typed_paths::existing_file_url;
+pub use typed_paths::path_url;
 pub use ws::{
     MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest,
     valid_close_code as ws_valid_close_code,

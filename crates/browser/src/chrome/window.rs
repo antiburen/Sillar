@@ -794,7 +794,7 @@ impl BrowserWindow {
             WindowEvent::DroppedFiles { paths, .. } => {
                 for (i, p) in paths.iter().take(16).enumerate() {
                     let p = p.to_string_lossy();
-                    let url = crate::cmdline::path_url(&p).unwrap_or_else(|| format!("file:///{}", p.replace('\\', "/")));
+                    let url = sillar_net::path_url(&p).unwrap_or_else(|| format!("file:///{}", p.replace('\\', "/")));
                     out.push(if i == 0 { Cmd::OpenUrl(url) } else { Cmd::OpenInNewTab(url, false) });
                 }
             }
@@ -1604,7 +1604,7 @@ pub(crate) fn scancode(k: &KeyEvent) -> u16 {
 /// Lo que abre Ctrl+Intro: «www.….com» con una palabra suelta, como Chrome. Una ruta se queda como
 /// esta: «www.\\servidor\x.com» llevaria su nombre fuera.
 fn completed(text: String) -> String {
-    if text.contains('.') || text.contains(' ') || crate::cmdline::path_url(&text).is_some() {
+    if text.contains('.') || text.contains(' ') || sillar_net::path_url(&text).is_some() {
         return text;
     }
     format!("www.{text}.com")
