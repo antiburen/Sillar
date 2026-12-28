@@ -341,8 +341,9 @@ fn a_body_read_whole_while_it_arrives_is_not_kept_twice() {
                 const copy = r.clone();
                 r[how]().then(async b => {
                     out[how] = size(b);
-                    // Los bytes pasaron a la pagina: el flujo de una respuesta usada ya no da nada.
-                    out[how + ' body'] = (await r.body.getReader().read()).done;
+                    // Los bytes pasaron a la pagina: el flujo de una respuesta usada queda bloqueado
+                    // (WPT, `response-stream-disturbed-5`).
+                    try { r.body.getReader(); } catch (e) { out[how + ' body'] = r.body.locked && e instanceof TypeError; }
                     out[how + ' copy'] = size(await copy.arrayBuffer());
                 });
             });
