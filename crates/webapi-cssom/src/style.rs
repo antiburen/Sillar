@@ -951,7 +951,7 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
             None => Vec::new(),
         })
         .obj(rt, reg);
-    register_position_try(cx, rt, reg, declaration.clone());
+    register_position_try(cx, rt, reg, declaration);
     crate::function_rules::register_descriptors(cx, rt, reg, declaration);
 }
 
