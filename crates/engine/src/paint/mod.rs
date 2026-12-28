@@ -27,7 +27,7 @@ use sillar_css::{ComputedStyle, VisitedColors};
 use sillar_dom::{Document, Namespace, NodeId};
 use sillar_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
 pub(crate) use sillar_engine_paint::{content_box, padding_box, whole};
-use sillar_gfx::{BlendMode, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Rect, Transform};
+use sillar_gfx::{BlendMode, BorderSide, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
 use sillar_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -668,12 +668,28 @@ impl<'a> Painter<'a> {
                 }
             }
             PaintKind::ColumnRules => {
-                let c = util::color(st.resolve_color(&st.misc.column_rule_color));
-                if !matches!(st.misc.column_rule_style, BorderStyle::None | BorderStyle::Hidden) {
-                    for r in l.column_rules(i) {
-                        let mut q = self.snap(r);
-                        q.w = self.line(r.w);
-                        self.rec.rect(q, c);
+                for r in l.gap_rules(i) {
+                    let mut q = self.snap(r.rect);
+                    let width = self.line(if r.upright { r.rect.w } else { r.rect.h });
+                    if r.upright {
+                        q.w = width;
+                    } else {
+                        q.h = width;
+                    }
+                    let color = util::color(st.resolve_color(&r.color));
+                    if r.style == BorderStyle::Solid {
+                        self.rec.rect(q, color);
+                    } else {
+                        // Como un borde de un solo lado; `inset` y `outset`, como en tablas.
+                        let style = match r.style {
+                            BorderStyle::Inset => BorderStyle::Ridge,
+                            BorderStyle::Outset => BorderStyle::Groove,
+                            other => other,
+                        };
+                        let side = BorderSide { width, color, style: sillar_engine_paint::border_style(style) };
+                        let none = BorderSide { width: 0.0, ..side };
+                        let sides = if r.upright { [none, none, none, side] } else { [side, none, none, none] };
+                        self.rec.border(q, Radii::default(), sides);
                     }
                 }
             }
@@ -815,7 +831,8 @@ impl<'a> Painter<'a> {
                 // Al que es inerte (un modal delante, `inert`) o lleva `pointer-events: none` el
                 // raton no llega, tape o no algo pintado su hueco.
                 let input = st.inherited.pointer_events != PointerEvents::None && !self.doc.is_inert(n, self.v.modal_dialog(self.doc));
-                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect), input, content_radii(st, i.rect, self.s));
+                let zoom = (st.zoom_factor() * 1000.0).round() as u32;
+                self.rec.frame_slot(crate::frames::key(n), &self.snap(i.rect), input, content_radii(st, i.rect, self.s), zoom);
             }
             _ => {}
         }
@@ -972,6 +989,9 @@ impl<'a> Painter<'a> {
         let key = (self.v.style_gen, self.doc.version(), self.v.smil.generation(n));
         let size = (r.w.to_bits(), r.h.to_bits());
         let dest = self.scaled(r);
+        // Con `zoom` el lienzo mide sin el y se escala entero.
+        let k = self.v.styles.style(n).map_or(1.0, |s| s.zoom_factor());
+        let s = self.s * k;
         // El HTML de dentro puede cambiar sin que cambie el documento: se vuelve a pintar y solo se
         // convierte si sale distinto.
         let foreign = self.foreign(n);
@@ -979,9 +999,10 @@ impl<'a> Painter<'a> {
         let cached = self.canvas.vectors.get(&n).filter(|c| c.0 == key && c.1 == size && same_inside(&c.3)).map(|c| c.2.clone());
         let list = cached.unwrap_or_else(|| {
             let shaper = self.v.shared.shaper();
-            let mut pics = svg::Pictures { zoom: self.s, foreign: foreign.clone(), ..Default::default() };
+            let mut pics = svg::Pictures { zoom: s, foreign: foreign.clone(), ..Default::default() };
             self.canvas.converted += 1;
-            let l = Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w, r.h), Some(&*self.v.shared), &mut pics));
+            let l =
+                Arc::new(svg::render(self.doc, Some((&self.v.styles, &self.v.svg_hidden.1)), &shaper, n, (r.w / k, r.h / k), Some(&*self.v.shared), &mut pics));
             // Con imagenes puede cambiar sin que cambie el documento (otro fotograma, pixeles que
             // llegan): se convierte en cada fotograma, que ademas dice que siguen a la vista.
             let key = if pics.used { (u64::MAX, u64::MAX, u64::MAX) } else { key };
@@ -995,7 +1016,7 @@ impl<'a> Painter<'a> {
             kept
         });
         if !list.items.is_empty() {
-            self.rec.embed(&list, dest, (self.s, self.s), Arc::as_ptr(&list) as usize as u64);
+            self.rec.embed(&list, dest, (s, s), Arc::as_ptr(&list) as usize as u64);
         }
     }
 

@@ -57,8 +57,8 @@ fn paint_only(id: LonghandId) -> bool {
                 | L::overscroll_behavior_x
                 | L::overscroll_behavior_y
                 | L::overflow_anchor
-                | L::column_rule_style
                 | L::column_rule_color
+                | L::row_rule_color
         )
 }
 
@@ -67,7 +67,10 @@ pub(crate) fn only_paint_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
     // Lo que decide la colocacion y no es ninguna propiedad (la posicion estatica y el bloque
     // contenedor de la capa superior).
     let placed = a.original_display == b.original_display && a.top_layer == b.top_layer && a.position_tries == b.position_tries;
-    collapse(a) == collapse(b) && placed && a.diff(b).into_iter().all(paint_only)
+    // Con `zoom`, su entrada de la diferencia tambien salta si cambio algo del computado que
+    // lleva dentro: cuenta solo si cambia lo que multiplica.
+    let same_zoom = a.zoom_factor() == b.zoom_factor() && a.effective_zoom() == b.effective_zoom();
+    collapse(a) == collapse(b) && placed && a.diff(b).into_iter().all(|id| paint_only(id) || same_zoom && id == LonghandId::zoom)
 }
 
 /// Con solo estas diferencias la lista de pintado es la misma: sus elementos nombran cajas, y los

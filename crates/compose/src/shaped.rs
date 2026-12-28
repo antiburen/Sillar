@@ -292,14 +292,14 @@ mod tests {
     #[test]
     fn a_frame_slot_keeps_the_shape_in_device_pixels() {
         let mut r = Recorder::new(VIEW, VIEW, Color::WHITE);
-        r.frame_slot(1, &BOX, true, notched().adjusted([4.0; 4]));
+        r.frame_slot(1, &BOX, true, notched().adjusted([4.0; 4]), 1000);
         r.push_transform(Transform::scale(2.0, 0.5));
-        r.frame_slot(2, &BOX, true, notched());
+        r.frame_slot(2, &BOX, true, notched(), 1000);
         r.pop();
         r.push_transform(Transform::rotate(0.3));
-        r.frame_slot(3, &BOX, true, notched());
+        r.frame_slot(3, &BOX, true, notched(), 1000);
         r.pop();
-        r.frame_slot(4, &BOX, true, Radii::uniform(5.0));
+        r.frame_slot(4, &BOX, true, Radii::uniform(5.0), 1000);
         let slots = r.finish().slots;
         let shapes: Vec<Option<Shape>> = slots.iter().map(|s| s.shape).collect();
         assert_eq!(shapes[0].map(|s| s.insets), Some([4.0; 4]));

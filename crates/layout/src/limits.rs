@@ -31,6 +31,18 @@ pub const MAX_COLSPAN: usize = 1000;
 pub const MAX_ROWSPAN: usize = 65_534;
 /// Columnas maximas de un contenedor multicolumna.
 pub const MAX_COLUMNS: usize = 1000;
+/// Tramos del contorno de un `shape-outside` (tambien puntos de su `polygon()`). Una forma que
+/// pide mas se ignora: el flotado se rodea por su caja de margen.
+pub const MAX_SHAPE_EDGES: usize = 16_384;
+/// Lado maximo, en pixeles, del alfa del que sale la forma de una imagen.
+pub const MAX_SHAPE_IMAGE_SIDE: u32 = 2048;
+/// Tramos vivos de todas las formas de la pagina (cada flotado guarda los suyos): pasados, las
+/// formas nuevas se ignoran.
+pub const MAX_SHAPE_LIVE_EDGES: usize = 1 << 20;
+/// Tramos que miran las lineas en una pasada: pasados, las formas cuentan por su caja de margen.
+pub const MAX_SHAPE_VISITS: usize = 1 << 28;
+/// Pixeles de alfa que se piden en una pasada para formas de imagenes y degradados.
+pub const MAX_SHAPE_MASK_PIXELS: usize = 1 << 26;
 /// Bytes maximos de texto generado por un elemento de `content`.
 pub const MAX_GENERATED: usize = 1 << 16;
 /// Longitud maxima de los tramos que se envian a dar forma de una vez.
@@ -46,3 +58,7 @@ pub(crate) const TRY_WORK_PER_BOX: usize = 8;
 /// Comprobaciones de candidatas a ancla (y de sus antepasados) que se hacen como mucho en una
 /// pasada. Pasadas estas, las cajas que quedan no encuentran ancla.
 pub const MAX_ANCHOR_STEPS: usize = 1 << 22;
+
+/// Casillas de una rejilla que se miran para cortar sus rayas, y trozos de raya por caja.
+pub const MAX_GAP_CELLS: usize = 1 << 18;
+pub const MAX_GAP_SEGMENTS: usize = 1 << 16;

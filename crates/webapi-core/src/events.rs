@@ -2285,7 +2285,9 @@ fn mouse_offset(axis: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult
             Some(n) => cx.with_host(|h, doc| h.client_rects(doc, n)).first().map(|r| if axis == 0 { r.x } else { r.y }).unwrap_or(0.0),
             None => 0.0,
         };
-        num(c - origin)
+        // En las coordenadas del destino, sin su `zoom` (css-viewport-1).
+        let zoom = cx.node_of(rt, t).map_or(1.0, |n| cx.with_host(|h, doc| h.current_zoom(doc, n)));
+        num((c - origin) / zoom)
     }
 }
 

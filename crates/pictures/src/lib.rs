@@ -35,6 +35,10 @@ pub const MAX_IMAGES: usize = 8192;
 const MAX_IMAGE_BYTES: usize = 64 << 20;
 /// Bytes codificados de todas las imagenes de la pagina.
 const IMAGE_DATA_BUDGET: usize = 192 << 20;
+/// Bytes de alfa que se guardan para las formas de `shape-outside`.
+const ALPHA_BUDGET: usize = 16 << 20;
+/// Lado maximo de ese alfa.
+const ALPHA_SIDE: u32 = 2048;
 /// Bytes de pixeles decodificados de la pagina. Se descartan primero las que no se ven.
 const IMAGE_PIXEL_BUDGET: usize = 96 << 20;
 /// Lo que se conserva sin que se vea, para no rehacerlo al volver: pixeles de imagenes fuera de la vista y
@@ -88,6 +92,9 @@ pub fn key_request(key: &str) -> (&str, Option<&'static str>) {
     }
 }
 
+/// El alfa de una imagen: ancho, alto y una fila detras de otra.
+pub type Alpha = (u32, u32, Arc<[u8]>);
+
 /// Pixeles encargados a otro hilo.
 type Order = Arc<Handoff<Bitmap>>;
 
@@ -136,6 +143,8 @@ struct Entry {
     /// La respuesta fue opaca (otro origen sin CORS) o aun no se sabe: sus pixeles ensucian
     /// un lienzo.
     opaque: bool,
+    /// El ultimo alfa que pidio una forma (`shape-outside`).
+    alpha: Option<Alpha>,
 }
 
 impl Entry {
@@ -151,6 +160,21 @@ impl Entry {
         self.asked = (self.asked.0.max(size.0), self.asked.1.max(size.1));
         (self.asked.0.max(self.asked_before.0), self.asked.1.max(self.asked_before.1))
     }
+}
+
+/// `a` reducido a `w` por `h` (si es menor), tomando el pixel del centro de cada hueco.
+fn shrink(a: &Alpha, w: u32, h: u32) -> Alpha {
+    let (sw, sh, data) = a;
+    let (w, h) = (w.clamp(1, (*sw).max(1)), h.clamp(1, (*sh).max(1)));
+    if (w, h) == (*sw, *sh) {
+        return a.clone();
+    }
+    let at = |i: u32, to: u32, from: u32| ((u64::from(i) * 2 + 1) * u64::from(from) / (u64::from(to) * 2)) as usize;
+    let out = (0..h).flat_map(|y| {
+        let row = at(y, h, *sh) * *sw as usize;
+        (0..w).map(move |x| data[row + at(x, w, *sw)])
+    });
+    (w, h, out.collect())
 }
 
 pub struct Images {
@@ -365,6 +389,7 @@ impl Images {
                 loose: None,
                 single_use: false,
                 opaque: true,
+                alpha: None,
             },
         );
         true
@@ -396,6 +421,34 @@ impl Images {
     /// Sus pixeles se pueden leer desde la pagina (respuesta del propio origen o con CORS).
     pub fn origin_clean(&self, url: &str) -> bool {
         self.entries.get(url).is_some_and(|e| !e.opaque)
+    }
+
+    /// El alfa de una imagen que la pagina puede leer, para estirarlo a `w` por `h`: nunca mas
+    /// grande que eso ni que la propia imagen. La imagen se decodifica una vez, en el acto, con
+    /// [`ALPHA_SIDE`] de lado como mucho; un SVG, a cada tamano que se pide.
+    pub fn alpha(&mut self, url: &str, w: u32, h: u32) -> Option<Alpha> {
+        let held: usize = self.entries.values().filter_map(|e| e.alpha.as_ref()).map(|a| a.2.len()).sum();
+        let e = self.entries.get_mut(url).filter(|e| e.status == Status::Ready && !e.broken && !e.opaque)?;
+        let (nw, nh) = e.size?.concrete();
+        let natural = (nw.round().clamp(1.0, 32768.0) as u32, nh.round().clamp(1.0, 32768.0) as u32);
+        let size = if e.is_svg { (w.clamp(1, ALPHA_SIDE), h.clamp(1, ALPHA_SIDE)) } else { (natural.0.min(ALPHA_SIDE), natural.1.min(ALPHA_SIDE)) };
+        if let Some(a) = e.alpha.as_ref().filter(|a| (a.0, a.1) == size) {
+            return Some(shrink(a, w, h));
+        }
+        let image = match &e.vector {
+            Some(v) => rasterize(v, (nw, nh), size),
+            None => {
+                let image = decode(&e.data, natural, size);
+                e.broken = image.is_none();
+                image
+            }
+        }?;
+        let alpha: Arc<[u8]> = image.data.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        let full = (image.width, image.height, alpha);
+        let out = shrink(&full, w, h);
+        // Lo que no cabe en el presupuesto se rehace cada vez.
+        e.alpha = (held + full.2.len() <= ALPHA_BUDGET).then_some(full);
+        Some(out)
     }
 
     /// Anade datos. Devuelve `true` si con ellos se conoce por fin el tamano.

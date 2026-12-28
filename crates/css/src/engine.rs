@@ -488,7 +488,7 @@ fn scoped_names(mut style: Rc<ComputedStyle>, from: &NameFrom, applied: &[Applie
     // El computado de `position-area` no es lo escrito.
     let area = style.anchoring.position_area;
     if area.computed() != area {
-        Rc::make_mut(&mut Rc::make_mut(&mut style).anchoring).position_area = area.computed();
+        Rc::make_mut(&mut style).adjust_both(|s| Rc::make_mut(&mut s.anchoring).position_area = area.computed());
     }
     if style.name_scopes != scopes {
         Rc::make_mut(&mut style).name_scopes = scopes;
@@ -549,7 +549,7 @@ impl<'a> Pass<'a> {
             Some(own) if container == node => Some(own),
             _ => data.get(&container).map(|d| &*d.style),
         };
-        let Some(font) = style.map(|s| &s.font) else { return false };
+        let Some(font) = style.map(|s| &s.unzoomed().font) else { return false };
         let outer = self.container(data, container, None, None);
         let counted = Cell::new(false);
         let place = self.env.tree.at(container, &counted);
@@ -596,7 +596,10 @@ impl<'a> Pass<'a> {
         if l.container_type == ContainerType::Normal || name.is_some_and(|n| !l.container_name.0.iter().any(|c| &*c.0 == n)) {
             return None;
         }
-        let size = self.containers.get(&a);
+        // La caja mide en pixeles ya multiplicados; la consulta se escribe sin multiplicar.
+        let zoom = style.zoom_factor();
+        let size = self.containers.get(&a).map(|&(w, h)| (w / zoom, h / zoom));
+        let size = size.as_ref();
         let vertical = style.is_vertical();
         // Con `inline-size` solo se conoce el eje en linea.
         let both = l.container_type == ContainerType::Size;
@@ -791,6 +794,7 @@ impl<'a> Pass<'a> {
         let extra = u64::from(root_size)
             ^ (u64::from(input.pseudo) << 32)
             ^ (u64::from(visited) << 33)
+            ^ (u64::from(input.svg) << 31)
             ^ bits(input.container.0).rotate_left(34)
             ^ bits(input.container.1).rotate_left(17);
         let mut h = FastHasher::default();
@@ -996,6 +1000,7 @@ impl<'a> Pass<'a> {
             animated_custom: animated_custom.as_deref(),
             pseudo: false,
             no_contents: no_contents(e),
+            svg: e.namespace == sillar_dom::Namespace::Svg && e.name == *"svg",
         };
         // Capa superior: su posicion pasa a absoluta si no es absoluta o fija.
         let flags = self.state.state(node);
@@ -1007,13 +1012,15 @@ impl<'a> Pass<'a> {
             if order > 0 && style.layout.display != Display::None {
                 let s = Rc::make_mut(style);
                 s.top_layer = order;
-                // En la capa superior no hay `contents`: hace falta una caja.
-                if s.layout.display == Display::Contents {
-                    Rc::make_mut(&mut s.layout).display = Display::Block;
-                }
-                if !matches!(s.layout.position, Position::Absolute | Position::Fixed) {
-                    Rc::make_mut(&mut s.layout).position = Position::Absolute;
-                }
+                s.adjust_both(|s| {
+                    // En la capa superior no hay `contents`: hace falta una caja.
+                    if s.layout.display == Display::Contents {
+                        Rc::make_mut(&mut s.layout).display = Display::Block;
+                    }
+                    if !matches!(s.layout.position, Position::Absolute | Position::Fixed) {
+                        Rc::make_mut(&mut s.layout).position = Position::Absolute;
+                    }
+                });
             }
         };
         let mut style = self.style_from(data, &applied, &input, false);
@@ -1052,8 +1059,9 @@ impl<'a> Pass<'a> {
             None
         };
         if is_root {
-            self.root_font = Some(style.font.clone());
-            self.root_base_font = base.as_ref().filter(|b| b.font != style.font).map(|b| b.font.clone());
+            let font = &style.unzoomed().font;
+            self.root_font = Some(font.clone());
+            self.root_base_font = base.as_ref().filter(|b| b.unzoomed().font != *font).map(|b| b.unzoomed().font.clone());
         }
 
         let mut pseudos = Vec::new();
@@ -1088,6 +1096,7 @@ impl<'a> Pass<'a> {
                     animated_custom: running.as_ref().and_then(|a| a.custom.as_deref()),
                     pseudo: true,
                     no_contents: false,
+                    svg: false,
                 };
                 let mut ps = self.style_from(data, &applied, &input, false);
                 if let Some(tries) = self.position_tries(data, node, &ps, &applied, &input) {
@@ -1144,6 +1153,7 @@ impl<'a> Pass<'a> {
                 animated_custom: animated_custom.as_deref(),
                 pseudo: false,
                 no_contents: no_contents(e),
+                svg: input.svg,
             };
             let v = self.style_from(data, &applied, &input, true);
             var_refs = var_refs.union(&self.scratch.var_refs);
@@ -1188,7 +1198,11 @@ fn inherit_change(a: &ComputedStyle, b: &ComputedStyle, seen: &mut crate::custom
     fn eq<T: PartialEq>(x: &Rc<T>, y: &Rc<T>) -> bool {
         Rc::ptr_eq(x, y) || x == y
     }
-    let rest = eq(&a.font, &b.font)
+    // Con `zoom` el hijo no toma lo del padre tal cual.
+    let zoomed = |s: &ComputedStyle| !std::ptr::eq(s, s.unzoomed());
+    let rest = !zoomed(a)
+        && !zoomed(b)
+        && eq(&a.font, &b.font)
         && eq(&a.text, &b.text)
         && eq(&a.rare, &b.rare)
         && a.explicit_font_size == b.explicit_font_size
@@ -1228,7 +1242,7 @@ fn inherit_change(a: &ComputedStyle, b: &ComputedStyle, seen: &mut crate::custom
 
 /// Fuente de la raiz `d` sin sus animaciones, si es otra.
 fn root_base_font(d: &ElementData) -> Option<Rc<Font>> {
-    d.base.as_ref().filter(|b| b.font != d.style.font).map(|b| b.font.clone())
+    d.base.as_ref().filter(|b| b.unzoomed().font != d.style.unzoomed().font).map(|b| b.unzoomed().font.clone())
 }
 
 /// Lo que sus hijos heredan sin las animaciones no es lo que heredan con ellas.
@@ -1243,6 +1257,7 @@ fn takes_inherited(d: &ElementData, (vars, indep, pure): &InheritChange, stamp: 
     let parent_dep = d.parent_dep && !*pure;
     // Con animaciones hay que rehacer tambien el estilo base.
     d.base.is_none()
+        && std::ptr::eq(&*d.style, d.style.unzoomed())
         && d.pseudo_base.is_empty()
         && !d.var_refs.intersects(vars)
         && d.declared_indep & indep == 0
@@ -2450,7 +2465,7 @@ impl StyleEngine {
             scratch: Scratch::default(),
             candidates: Vec::new(),
             matched: Vec::new(),
-            root_font: root.and_then(|r| self.data.get(&r)).map(|d| d.style.font.clone()),
+            root_font: root.and_then(|r| self.data.get(&r)).map(|d| d.style.unzoomed().font.clone()),
             root_base_font: root.and_then(|r| self.data.get(&r)).and_then(root_base_font),
             stats: RestyleStats::default(),
             names: Names::get(),
@@ -2805,7 +2820,7 @@ impl StyleEngine {
             ],
             outline_color: pick(|s| &s.surround.outline_color),
             text_decoration_color: pick(|s| &s.misc.text_decoration_color),
-            column_rule_color: pick(|s| &s.misc.column_rule_color),
+            column_rule_color: pick(|s| s.rare_box.column_rule_color.first()),
             caret_color: caret(v).map(|c| c.with_alpha(caret(n).map_or(c.alpha, |n| n.alpha))),
         })
     }
@@ -2953,8 +2968,8 @@ impl StyleEngine {
             candidates: Vec::new(),
             matched: Vec::new(),
             root_font: root.and_then(|r| self.data.get(&r)).map(|d| match plain {
-                true => d.base.as_ref().unwrap_or(&d.style).font.clone(),
-                false => d.style.font.clone(),
+                true => d.base.as_ref().unwrap_or(&d.style).unzoomed().font.clone(),
+                false => d.style.unzoomed().font.clone(),
             }),
             root_base_font: root.filter(|_| !plain).and_then(|r| self.data.get(&r)).and_then(root_base_font),
             stats: RestyleStats::default(),
@@ -3050,6 +3065,7 @@ impl StyleEngine {
                 animated_custom: None,
                 pseudo: true,
                 no_contents: false,
+                svg: false,
             };
             let style = pass.style_from(&self.data, &list, &input, false);
             if !timed {
@@ -3099,6 +3115,7 @@ impl StyleEngine {
                 animated_custom: None,
                 pseudo: true,
                 no_contents: false,
+                svg: false,
             };
             sets.style = pass.style_from(&self.data, &list, &input, false);
             Some(sets)
@@ -3117,7 +3134,7 @@ impl StyleEngine {
         let (mut cache, mut inline) = (StyleCache::default(), InlineCache::default());
         let device = self.unit_device();
         let tree = TreeCounts::new(doc);
-        let root_font = root.map(|d| d.style.font.clone());
+        let root_font = root.map(|d| d.style.unzoomed().font.clone());
         let mut pass = Pass {
             doc,
             stylist,
@@ -3346,7 +3363,8 @@ fn in_range(v: PropertyValue) -> PropertyValue {
         V::border_bottom_width(l) => V::border_bottom_width(px(l)),
         V::border_left_width(l) => V::border_left_width(px(l)),
         V::outline_width(l) => V::outline_width(px(l)),
-        V::column_rule_width(l) => V::column_rule_width(px(l)),
+        V::column_rule_width(l) => V::column_rule_width(l.map(|w| px(*w))),
+        V::row_rule_width(l) => V::row_rule_width(l.map(|w| px(*w))),
         V::webkit_text_stroke_width(l) => V::webkit_text_stroke_width(px(l)),
         V::width(s) => V::width(size(s)),
         V::height(s) => V::height(size(s)),

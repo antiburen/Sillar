@@ -92,7 +92,7 @@ pub fn measure(shaper: &TextShaper, st: &ComputedStyle, text: &str) -> f32 {
 /// Tamano de una imagen que no se pudo cargar: el de su texto alternativo.
 pub fn broken_size(shaper: &TextShaper, st: &ComputedStyle, alt: Option<&str>) -> NaturalSize {
     match alt.map(alt_text) {
-        None => NaturalSize::fixed(16.0, 16.0),
+        None => NaturalSize::fixed(16.0, 16.0).zoomed(st.zoom_factor()),
         Some(a) if a.is_empty() => NaturalSize::fixed(0.0, 0.0),
         Some(a) => {
             let (lh, base) = line(shaper, st);
@@ -104,6 +104,8 @@ pub fn broken_size(shaper: &TextShaper, st: &ComputedStyle, alt: Option<&str>) -
 /// Tamano natural del contenido de un control.
 pub fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper: &TextShaper, forms: &Forms) -> Option<NaturalSize> {
     let e = doc.element(n)?;
+    // Lo que no sale de la fuente, que ya viene multiplicada.
+    let k = st.zoom_factor();
     // Como Chrome, en `em`: `meter` es la mitad de ancho que `progress`.
     if e.is_html("meter") || e.is_html("progress") {
         let em = st.font.font_size.0;
@@ -130,7 +132,7 @@ pub fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper: &Text
         Kind::Area => {
             // En vertical (aun maquetada en horizontal) no hay hueco que reservar en el ancho.
             let auto = matches!(st.layout.overflow_y, Overflow::Auto | Overflow::Scroll);
-            let bar = if auto && !st.text.writing_mode.is_vertical() { BAR } else { 0.0 };
+            let bar = if auto && !st.text.writing_mode.is_vertical() { BAR * k } else { 0.0 };
             NaturalSize::control((num("cols", 20.0) * average_width(shaper, st)).ceil() + bar, num("rows", 2.0) * lh, None)
         }
         // Sin aspecto nativo no tienen tamano propio (Chrome).
@@ -143,32 +145,32 @@ pub fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper: &Text
             let bottom = q.padding_bottom.resolve(0.0) + edge(q.border_bottom_style, q.border_bottom_width.0);
             let left = q.padding_left.resolve(0.0) + edge(q.border_left_style, q.border_left_width.0);
             let right = q.padding_right.resolve(0.0) + edge(q.border_right_style, q.border_right_width.0);
-            NaturalSize::control((13.0 - left - right).max(0.0), (13.0 - top - bottom).max(0.0), Some((11.0 - top).max(0.0)))
+            NaturalSize::control((13.0 * k - left - right).max(0.0), (13.0 * k - top - bottom).max(0.0), Some((11.0 * k - top).max(0.0)))
         }
-        Kind::Range => NaturalSize::control(129.0, 16.0, None),
-        Kind::Color => NaturalSize::control(44.0, 23.0, None),
+        Kind::Range => NaturalSize::control(129.0, 16.0, None).zoomed(k),
+        Kind::Color => NaturalSize::control(44.0, 23.0, None).zoomed(k),
         Kind::Moment(_) => return crate::moments::natural_size(doc, n, st, shaper, forms, lh),
         Kind::File => {
             let text = measure(shaper, st, file_button(doc, n)) + measure(shaper, st, FILE_NONE);
-            NaturalSize::control(text + 22.0, lh + 6.0, Some(base + 3.0))
+            NaturalSize::control(text + 22.0 * k, lh + 6.0 * k, Some(base + 3.0 * k))
         }
         Kind::Select => {
             let list = forms::choices(doc, n);
-            let widest = list.iter().take(2000).map(|c| measure(shaper, st, &c.label) + if c.nested { 16.0 } else { 0.0 }).fold(0.0, f32::max);
+            let widest = list.iter().take(2000).map(|c| measure(shaper, st, &c.label) + if c.nested { 16.0 * k } else { 0.0 }).fold(0.0, f32::max);
             let rows = forms::rows(doc, n);
             if rows > 1 {
-                NaturalSize::control(widest.ceil() + 8.0 + 15.0, rows as f32 * (lh + 1.0), Some(base))
+                NaturalSize::control(widest.ceil() + (8.0 + 15.0) * k, rows as f32 * (lh + k), Some(base))
             } else {
                 // Como Chrome, sin el interlineado de la fuente. Con aspecto nativo, ademas, 4 px
                 // delante del texto, 16 para la flecha, 2 mas de alto y sin mirar `line-height`.
                 let auto = st.misc.appearance != Appearance::None;
                 let (a, d) = ascent_descent(shaper, st);
                 let h = match st.font.line_height {
-                    _ if auto => a + d + 2.0,
+                    _ if auto => a + d + 2.0 * k,
                     LineHeight::Normal => a + d,
                     _ => lh,
                 };
-                let size = NaturalSize::control(widest.ceil() + if auto { 20.0 } else { 0.0 }, h, Some(((h - a - d) / 2.0).floor() + a));
+                let size = NaturalSize::control(widest.ceil() + if auto { 20.0 * k } else { 0.0 }, h, Some(((h - a - d) / 2.0).floor() + a));
                 NaturalSize { centered: true, ..size }
             }
         }

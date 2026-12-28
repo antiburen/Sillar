@@ -60,11 +60,12 @@ struct Outer {
     /// Desde la caja de borde hasta la de contenido.
     offset: (f32, f32),
     size: (f32, f32),
+    zoom: f32,
 }
 
 /// Longitud en px de un valor resuelto como `12px`.
 fn px(st: &ComputedStyle, property: &str) -> f32 {
-    st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).unwrap_or(0.0)
+    st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).map_or(0.0, |v: f32| v * st.zoom_factor())
 }
 
 /// De una caja de borde, la de relleno o la de contenido segun un estilo.
@@ -92,8 +93,10 @@ impl<'a> Page<'a> {
         let st = self.styles.style(root)?;
         let side = |s: &str| (px(&st, &format!("border-{s}-width")), px(&st, &format!("padding-{s}")));
         let ((bl, pl), (br, pr), (bt, pt), (bb, pb)) = (side("left"), side("right"), side("top"), side("bottom"));
-        let size = ((border.w - bl - br - pl - pr).max(0.0), (border.h - bt - bb - pt - pb).max(0.0));
-        Some(Outer { root, offset: (bl + pl, bt + pt), size })
+        // Dentro, en unidades del lienzo: el `zoom` lo escala entero (css-viewport-1).
+        let zoom = st.zoom_factor();
+        let size = ((border.w - bl - br - pl - pr).max(0.0) / zoom, (border.h - bt - bb - pt - pb).max(0.0) / zoom);
+        Some(Outer { root, offset: (bl + pl, bt + pt), size, zoom })
     }
 
     /// El tamano del `<svg>` de `node`, o nada si no tiene caja.
@@ -107,7 +110,7 @@ impl<'a> Page<'a> {
         let o = self.outer(node)?;
         let (near, outer) = sillar_svg::ctm(self.doc, self.styles_of(), &self.shaper, node, o.size)?;
         let [a, b, c, d, e, f] = self.layout.client_transform(o.root)?;
-        let screen = Transform::new(a, b, c, d, e, f).pre(&Transform::translate(o.offset.0, o.offset.1)).pre(&outer);
+        let screen = Transform::new(a, b, c, d, e, f).pre(&Transform::translate(o.offset.0, o.offset.1)).pre(&Transform::scale(o.zoom, o.zoom)).pre(&outer);
         Some((near, screen))
     }
 
@@ -205,7 +208,8 @@ impl<'a> Page<'a> {
         let (outer, inner) = (padding_box(&st, probe), content_box(&st, probe));
         let (w, ht) = ((pb.w - (outer.w - inner.w)).max(0.0), (pb.h - (outer.h - inner.h)).max(0.0));
         let (x, y) = (h.x - pb.x - (inner.x - outer.x), h.y - pb.y - (inner.y - outer.y));
-        match sillar_svg::hit_test(self.doc, self.styles_of(), &self.shaper, h.element, w, ht, x, y, Some(self.resources)) {
+        let k = st.zoom_factor().recip();
+        match sillar_svg::hit_test(self.doc, self.styles_of(), &self.shaper, h.element, w * k, ht * k, x * k, y * k, Some(self.resources)) {
             Some(n) => Hit { node: n, element: n, ..h },
             None => h,
         }

@@ -136,6 +136,8 @@ pub(crate) struct ElementInput<'a> {
     pub pseudo: bool,
     /// Con `display: contents` no tiene caja: se computa `none` (campos, imagenes...).
     pub no_contents: bool,
+    /// Es un `<svg>`: su zoom escala el lienzo, no lo de dentro.
+    pub svg: bool,
 }
 
 /// Nombre y valor computado de una propiedad personalizada animada.
@@ -721,6 +723,18 @@ impl Computer<'_> {
                 s.set(PropertyValue::border_top_width(Length(0.0)).retarget(id));
             }
         }
+        // Las anchuras de las rayas que salen de una animacion se ajustan como las escritas.
+        let dppx = self.env.device.dppx.max(0.01);
+        let snapped = |w: &Length| {
+            let d = w.0 * dppx;
+            Length(if d > 0.0 && d < 1.0 { 1.0 } else { (d + 0.001).floor() } / dppx)
+        };
+        if s.rare_box.column_rule_width != GapList::INITIAL {
+            s.set(PropertyValue::column_rule_width(s.rare_box.column_rule_width.map(snapped)));
+        }
+        if s.rare_box.row_rule_width != GapList::INITIAL {
+            s.set(PropertyValue::row_rule_width(s.rare_box.row_rule_width.map(snapped)));
+        }
         // `visible` y `clip` solo se conservan si lo son los dos ejes.
         let (x, y) = (s.layout.overflow_x, s.layout.overflow_y);
         let fix = |v: Overflow| match v {
@@ -801,7 +815,8 @@ fn element_cx<'b>(env: &'b CascadeEnv, parent: &'b ComputedStyle, style: &Comput
 
 /// Aplica la cascada sobre `applied`, ya ordenado de mayor a menor prioridad.
 pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEnv, scratch: &mut Scratch, calls: &Calls) -> ComputedStyle {
-    let parent: &ComputedStyle = input.parent.map_or(&**env.base, |p| &**p);
+    // Se hereda lo computado, sin el `zoom` del padre.
+    let parent: &ComputedStyle = input.parent.map_or(&**env.base, |p| p.unzoomed());
     let mut winners = Winners { list: Vec::with_capacity(32), slots: &mut scratch.slots };
     let mut custom: HashMap<&Rc<str>, (&Value, RuleTree)> = HashMap::new();
     let mut custom_floors: HashMap<&Rc<str>, Floor> = HashMap::new();
@@ -1026,5 +1041,6 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     c.adjust(input);
     scratch.parent_dep = c.parent_dep;
     scratch.var_refs = var_refs;
+    c.style.apply_zoom(input.parent.map(|p| &**p), input.svg);
     c.style
 }

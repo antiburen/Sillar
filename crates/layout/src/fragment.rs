@@ -1,9 +1,11 @@
 //! Fragmentos: el resultado del layout. Viven en una arena y se nombran con indices `u32`; las
 //! medidas guardadas de cada caja comparten los de sus descendientes.
 
+use crate::float_shape::FloatShape;
 use crate::geom::{Rect, Sides};
 use crate::tree::Tree;
 use std::ops::Range;
+use std::rc::Rc;
 
 /// Condiciones con las que se coloca una caja independiente. El ancho ya viene resuelto.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -55,10 +57,12 @@ impl Strut {
 }
 
 /// Caja de margen de un flotado.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct FloatBox {
     pub rect: Rect,
     pub left: bool,
+    /// La forma que rodean las lineas (`shape-outside`); sin ella, la caja.
+    pub shape: Option<Rc<FloatShape>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,8 +107,8 @@ pub(crate) struct Extra {
     /// Margenes finales que se colapsan con los de fuera.
     pub end: Strut,
     pub edges: Vec<CollapsedEdge>,
-    /// Desplazamiento y grosor de las lineas entre columnas de texto: (x, alto).
-    pub rules: Vec<(f32, f32)>,
+    /// Rayas de los huecos (multicolumna, rejilla y flex).
+    pub gaps: Option<Box<crate::gaps::Gaps>>,
     /// Tamanos usados de las pistas de una rejilla (columnas, filas).
     pub tracks: Option<(Vec<f32>, Vec<f32>)>,
     /// Donde quedo cada elemento (fila, columna), si el orden de lectura sigue a la rejilla.

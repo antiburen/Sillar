@@ -10,8 +10,8 @@ use crate::motion::Motion;
 use crate::paint::{Anchor, PaintItem, PaintKind, clip_rect, reference_box, transform_of};
 use crate::positioned::relative_offset;
 use crate::tree::{Kind, NONE, Part, flag::*};
-use sillar_css::ComputedStyle;
 use sillar_css::values::*;
+use sillar_css::{ComputedStyle, StyleEngine};
 use sillar_dom::{Document, NodeId};
 
 /// Fragmento colocado: posicion respecto a su padre.
@@ -435,6 +435,37 @@ impl Layout {
     /// El nodo genero una caja.
     pub fn has_box(&self, node: NodeId) -> bool {
         self.tree.box_of(node).is_some()
+    }
+
+    /// `transform-origin` (o `perspective-origin`) resuelto de un elemento con caja: en pixeles de
+    /// su caja de borde sin `zoom`, y `0px 0px` en una caja en linea, que no se transforma. `None`
+    /// deja el valor computado.
+    pub fn resolved_origin(&self, node: NodeId, st: &ComputedStyle, transform: bool) -> Option<String> {
+        let (w, h) = self.border_size(node)?;
+        let st = st.unzoomed();
+        let inline = st.layout.display == Display::Inline && !self.is_replaced(node);
+        let z = self.zoom_of(node);
+        let (w, h) = if inline { (0.0, 0.0) } else { (w / z, h / z) };
+        let origin = if transform { &st.effects.transform_origin } else { &st.effects.perspective_origin };
+        let px = |x: f32| (f64::from(x) * 1000.0).round() / 1000.0;
+        Some(format!("{}px {}px", px(origin.x.resolve(w)), px(origin.y.resolve(h))))
+    }
+
+    /// Si `min-width` y `min-height: auto` de `node` siguen siendo `auto` al resolverlos: en un
+    /// elemento flexible o de rejilla y, con `aspect-ratio`, en cualquier caja.
+    pub fn keeps_auto_min(&self, doc: &Document, styles: &StyleEngine, node: NodeId, st: &ComputedStyle) -> bool {
+        let boxed = !matches!(st.layout.display, Display::None | Display::Contents);
+        let in_flow = !matches!(st.layout.position, Position::Absolute | Position::Fixed);
+        let container = std::iter::successors(doc.flat_parent(node), |&n| doc.flat_parent(n))
+            .find_map(|n| styles.style(n).map(|s| s.layout.display).filter(|d| *d != Display::Contents));
+        let item = matches!(container, Some(Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid));
+        boxed && (item && in_flow || st.layout.aspect_ratio.ratio.is_some())
+    }
+
+    /// El zoom efectivo de la caja de `node`, que `offset*`, `client*`, `scroll*` y el tamano
+    /// resuelto descuentan (css-viewport-1); 1 sin caja.
+    pub fn zoom_of(&self, node: NodeId) -> f32 {
+        self.tree.box_of(node).map_or(1.0, |b| self.tree.b(b).style().effective_zoom())
     }
 
     /// Margen usado del lado `side` (0 arriba, 1 derecha, 2 abajo, 3 izquierda), para

@@ -4,6 +4,7 @@
 //! [`crate::limits::MAX_BOX_DEPTH`].
 
 use crate::NaturalSize;
+use crate::ReplacedContent;
 use crate::classify::is_scroller;
 use crate::fragment::{Constraint, Extra, Frag, Link, Store};
 use crate::geom::{Rect, Sides, snap, snap_up};
@@ -38,6 +39,10 @@ pub(crate) struct Engine<'a> {
     pub f: &'a mut Store,
     pub doc: &'a Document,
     pub text: &'a mut TextCtx,
+    /// Para el alfa de las imagenes de `shape-outside`.
+    pub repl: &'a dyn ReplacedContent,
+    /// Lo gastado de [`crate::limits::MAX_SHAPE_MASK_PIXELS`].
+    pub mask_pixels: usize,
     pub vw: f32,
     pub vh: f32,
     /// Ancho de las barras de desplazamiento.

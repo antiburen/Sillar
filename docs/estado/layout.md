@@ -39,6 +39,31 @@ escritura vertical las tacticas de vuelta son aproximadas y `vertical-lr`/`sidew
 desbordan o `line-clamp` que corte. Diferencia conocida: Chrome no corta justo después de un `span` con `nowrap`
 al equilibrar; aquí sí.
 
+`shape-outside` (CSS Shapes 1) con `shape-margin` y `shape-image-threshold`: las cajas, `inset()`, `rect()`,
+`xywh()`, `circle()`, `ellipse()`, `polygon()`, `path()`, `shape()`, degradados e imágenes por su alfa. Las líneas
+rodean la forma, medida en una franja del alto de línea del bloque (una línea que lleve algo más alto puede pisarla).
+La imagen se pide con CORS; sin permiso no hay forma. Se interpola entre formas de la misma función sobre la misma
+caja. No hay `polygon(round …)` (CSS Shapes 2). Topes (`limits.rs`): 16 384 tramos por forma, 1 048 576 entre todas
+las de la página, 64 millones de píxeles de alfa y 268 millones de tramos mirados por las líneas en cada
+pasada; pasados, el flotado se rodea por su caja.
+
+`zoom` (CSS Viewport 1): la cascada calcula como siempre y multiplica las longitudes del estilo usado; lo
+computado (herencia, animaciones, `getComputedStyle`) no se multiplica. También los tamaños propios de imágenes,
+`canvas`, vídeo y controles, el lienzo de un `<svg>`, los marcos (el documento de dentro se amplía) y
+`currentCSSZoom`; `offset*`, `client*`, `scroll*`, `offsetX`/`Y` y `ResizeObserver` lo descuentan y
+`getBoundingClientRect` no. El efectivo se limita a 0,001–1000. Sin hacer: las barras de desplazamiento no se
+amplían; `window.scroll*`, `innerWidth` y los `client*` de la raíz no lo descuentan; con `zoom`, un lado colocado con
+`anchor()` se lee sin resolver en `getComputedStyle`; la escala mínima de letra no existe.
+
+Rayas de los huecos (CSS Gap Decorations 1) en multicolumna, rejilla y flex: `column-rule`, `row-rule` y `rule` con
+listas y `repeat()` (también `auto`), `*-rule-break`, `*-rule-inset-*` (también `-start`, `-end` y `overlap-join`),
+`rule-overlap` y `*-rule-visibility-items` (en rejilla y multicolumna; en flex no se aplica). Se pintan justo encima del
+borde del contenedor, por debajo de sus hijos; los estilos que no son `solid`, como un borde de un solo lado. Sin
+hacer: los huecos que caen en un corte de página o columna; en multicolumna no hay `column-wrap` ni `column-height`
+(ni, por tanto, rayas de fila) ni se cortan en un `column-span`; `grid-lanes`; las rayas que una subrejilla hereda.
+`repeat()` tiene tope de 10 000 vueltas y una lista 1024 valores escritos; pasadas 262 144 casillas una rejilla lleva
+las rayas enteras, y cada caja, 65 536 trozos como mucho.
+
 Escritura vertical: `vertical-rl` y `sideways-rl` en bloques, texto, flex, rejilla, flotados, posicionados y tablas
 sin bordes fundidos. El subárbol vertical se coloca girado un cuarto de vuelta con los algoritmos de siempre
 (`vertical.rs`: las cajas guardan el estilo girado y el computado aparte) y se pasa a coordenadas físicas; una raíz

@@ -421,7 +421,14 @@ impl Engine<'_> {
             items.iter_mut().for_each(|i| i.rect = rect(i.rect));
             Box::new(Lines { lines, items })
         });
-        f.extra = o.extra.as_ref().map(|e| Box::new(Extra { oofs: e.oofs.iter().map(oof).collect(), tracks: e.tracks.clone(), ..Extra::default() }));
+        f.extra = o.extra.as_ref().map(|e| {
+            Box::new(Extra {
+                oofs: e.oofs.iter().map(oof).collect(),
+                gaps: e.gaps.as_ref().map(|g| Box::new(g.turned(rect, forward))),
+                tracks: e.tracks.clone(),
+                ..Extra::default()
+            })
+        });
         let x = self.t.b(o.bx);
         // Sus lineas se pintan giradas si el contenido de la caja lo esta.
         let mark = if f.lines.is_some() && x.is(TURNED) != x.is(FLIPPED) { frag_flag::TURNED_LINES } else { 0 };

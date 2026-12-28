@@ -343,6 +343,10 @@ pub(crate) fn element_mixin(c: Cls) -> Cls {
     .getter("clientLeft", metric(1))
     .getter("clientWidth", metric(2))
     .getter("clientHeight", metric(3))
+    .getter("currentCSSZoom", |cx, rt, call| {
+        let n = this_element(cx, rt, call)?;
+        num(cx.with_host(|h, d| h.current_zoom(d, n)))
+    })
     .accessor("scrollTop", metric(4), set_scroll(true))
     .accessor("scrollLeft", metric(5), set_scroll(false))
     .getter("scrollWidth", metric(6))

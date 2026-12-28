@@ -67,7 +67,9 @@ impl Track {
     fn subdivide(&mut self, c: [P; 4], depth: u32) {
         // Lo que se separan los puntos de control de donde irian en una recta.
         let off = |p: P, t: f32| (p.0 - (c[0].0 + (c[3].0 - c[0].0) * t)).abs() + (p.1 - (c[0].1 + (c[3].1 - c[0].1) * t)).abs();
-        if depth >= 16 || self.points.len() >= MAX_POINTS || off(c[1], 1.0 / 3.0).max(off(c[2], 2.0 / 3.0)) <= TOLERANCE {
+        let bend = off(c[1], 1.0 / 3.0).max(off(c[2], 2.0 / 3.0));
+        // Con coordenadas que se salen de `f32` no hay nada que afinar, y partir no acaba nunca.
+        if depth >= 16 || self.points.len() >= MAX_POINTS || bend <= TOLERANCE || !bend.is_finite() {
             // Un punto de control pegado a su extremo no dice direccion: vale el siguiente.
             let start = [c[1], c[2], c[3]].into_iter().find(|p| *p != c[0]);
             let end = [c[2], c[1], c[0]].into_iter().find(|p| *p != c[3]);
@@ -140,9 +142,32 @@ impl Track {
         t
     }
 
+    /// Los tramos rectos del contorno, subtrazado a subtrazado y cerrando cada uno, como se
+    /// rellena. Un subtrazado de un solo punto da un tramo sin longitud.
+    pub fn outline(&self, mut f: impl FnMut((f32, f32), (f32, f32))) {
+        let mut start = 0;
+        for i in 1..=self.points.len() {
+            // Un salto no suma longitud.
+            if i < self.points.len() && self.lengths[i] > self.lengths[i - 1] {
+                f(self.points[i - 1], self.points[i]);
+                continue;
+            }
+            let (first, last) = (self.points[start], self.points[i - 1]);
+            if last != first || i - start == 1 {
+                f(last, first);
+            }
+            start = i;
+        }
+    }
+
+    /// El contorno de una forma basica sobre una caja de referencia de `w` por `h`.
+    pub fn basic_shape(shape: &BasicShape, (w, h): (f32, f32)) -> Self {
+        basic(shape, true, (w / 2.0, h / 2.0), (w, h))
+    }
+
     /// Un rectangulo de esquinas elipticas (arriba izquierda, arriba derecha, abajo derecha y
     /// abajo izquierda), recorrido desde el principio del lado de arriba.
-    fn rounded_rect((x, y, w, h): (f32, f32, f32, f32), radii: [P; 4]) -> Self {
+    pub fn rounded_rect((x, y, w, h): (f32, f32, f32, f32), radii: [P; 4]) -> Self {
         // Las esquinas que no caben se reducen a la vez, como en `border-radius`.
         let fit = |a: f32, b: f32, side: f32| if a + b > side && a + b > 0.0 { side / (a + b) } else { 1.0 };
         let f = fit(radii[0].0, radii[1].0, w).min(fit(radii[3].0, radii[2].0, w)).min(fit(radii[0].1, radii[3].1, h)).min(fit(radii[1].1, radii[2].1, h));

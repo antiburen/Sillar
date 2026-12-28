@@ -130,7 +130,7 @@ pub fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Corners {
     outer_radii(st, outer, s).adjusted([e.t * s, e.r * s, e.b * s, e.l * s])
 }
 
-fn border_style(s: BorderStyle) -> sillar_gfx::BorderStyle {
+pub fn border_style(s: BorderStyle) -> sillar_gfx::BorderStyle {
     use sillar_gfx::BorderStyle as G;
     match s {
         BorderStyle::None => G::None,
@@ -373,7 +373,10 @@ impl<H: Host> Boxes<'_, H> {
                 },
                 _ => None,
             };
-            let size = natural.as_ref().map(|n| n.1).unwrap_or_default();
+            // El tamano propio de una imagen tambien se multiplica por `zoom`.
+            let mut size = natural.as_ref().map(|n| n.1).unwrap_or_default();
+            let zoom = st.zoom_factor();
+            (size.width, size.height) = (size.width.map(|w| w * zoom), size.height.map(|h| h * zoom));
             let (mut tw, mut th) = tile_size(bg.background_size.cycle(k).unwrap_or(&BgSize::AUTO), size, area);
             if !(tw > 0.0 && th > 0.0) {
                 continue;

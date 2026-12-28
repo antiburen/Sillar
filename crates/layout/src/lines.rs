@@ -313,6 +313,8 @@ impl Engine<'_> {
     pub fn lines(&mut self, b: u32, area: &LineArea, bfc: &mut Bfc) -> LineOut {
         let mut k = self.breaker(b);
         let st = self.st(b);
+        let (above, below) = self.font(&st).strut();
+        bfc.tall = above + below;
         let mut out = LineOut { bottom: area.y, ..LineOut::default() };
         let indent = snap(st.text.text_indent.resolve(area.w));
         let (ox, oy) = area.origin;
@@ -340,7 +342,7 @@ impl Engine<'_> {
                 let fit = self.fit_line(&mut k, pos, (area, y, indent, band_h, cap), bfc, &mut out, &mut later);
                 match fit {
                     Fit::Line(b) => break b,
-                    Fit::MoveDown => match bfc.next_edge(oy + y) {
+                    Fit::MoveDown => match bfc.next_line_edge(oy + y) {
                         Some(n) => y = n - oy,
                         None => break Break::all(&k),
                     },
@@ -356,7 +358,7 @@ impl Engine<'_> {
                     }
                 }
             };
-            let (l, r) = bfc.band(oy + y, band_h, l0, r0);
+            let (l, r) = bfc.line_band(oy + y, band_h, l0, r0);
             let mut span = (l - ox, (r - l).max(0.0));
             if rtl(&st) {
                 span.1 -= indent;
@@ -459,7 +461,7 @@ impl Engine<'_> {
         let (ox, oy) = area.origin;
         let (l0, r0) = (ox + area.x, ox + area.x + area.w);
         let band = |bfc: &Bfc| {
-            let (l, r) = bfc.band(oy + y, band_h, l0, r0);
+            let (l, r) = bfc.line_band(oy + y, band_h, l0, r0);
             (r - l, r - l < area.w - EPS)
         };
         let (mut avail, mut narrowed) = band(bfc);
@@ -485,7 +487,14 @@ impl Engine<'_> {
                         let bx = k.item(&s).bx;
                         k.segs[i].done = true;
                         let fw = self.float_width(bx, (area.w, area.cb_h));
-                        if later.is_empty() && (w - hang + fw <= avail + EPS || !has) {
+                        // Un flotado se coloca contra las cajas de margen, no contra las formas.
+                        let room = if bfc.shaped {
+                            let (l, r) = bfc.band(oy + y, band_h, l0, r0);
+                            (r - l).min(cap) - indent
+                        } else {
+                            avail
+                        };
+                        if later.is_empty() && (w - hang + fw <= room + EPS || !has) {
                             self.line_float(bx, (area, y), bfc, out);
                             (avail, narrowed) = band(bfc);
                             avail = avail.min(cap) - indent;
@@ -529,7 +538,7 @@ impl Engine<'_> {
                     if let Some(&(_, f, m, _)) = k.atom(s.item) {
                         let h = self.f.get(f).h + m.ver();
                         if h > band_h + EPS {
-                            let (l, r) = bfc.band(oy + y, h, l0, r0);
+                            let (l, r) = bfc.line_band(oy + y, h, l0, r0);
                             if r - l < avail + indent - EPS {
                                 return Fit::Taller(h);
                             }

@@ -2351,7 +2351,9 @@ impl Processes {
         for id in children {
             let Some(f) = self.frames.get(&id) else { continue };
             let Some(child) = f.page else { continue };
-            let place = frames.iter().find(|x| x.frame == f.key);
+            let key = f.key;
+            self.set_frame_zoom(child, self.frame_zoom(page, key));
+            let place = frames.iter().find(|x| x.frame == key);
             let mut shown = place.is_some_and(|x| x.clip.width > 0 && x.clip.height > 0) && tvisible;
             if let Some(x) = place {
                 let (w, h) = ((x.rect.width.max(1) as u32).min(max_w.max(1)), (x.rect.height.max(1) as u32).min(max_h.max(1)));
@@ -2499,30 +2501,25 @@ impl Processes {
         if t.tree.link.is_some() || t.tree.children.is_empty() {
             return;
         }
-        let (visible, zoom, scale) = (t.visible, t.zoom, t.scale);
-        let pages: Vec<(PageId, bool)> = self
+        let (visible, scale) = (t.visible, t.scale);
+        let pages: Vec<(PageId, bool, (PageId, u32))> = self
             .frames
             .values()
             .filter(|f| f.top == top)
             .filter_map(|f| {
                 let placed = self.pages.get(&f.parent)?.tree.placements.iter().any(|x| x.frame == f.key && x.clip.width > 0 && x.clip.height > 0);
-                Some((f.page?, placed))
+                Some((f.page?, placed, (f.parent, f.key)))
             })
             .collect();
-        for (p, placed) in pages {
+        for (p, placed, (parent, key)) in pages {
             let Some(c) = self.pages.get(&p) else { continue };
-            let (w, h, was_zoom) = (c.width, c.height, c.zoom);
+            let (w, h) = (c.width, c.height);
             self.set_visible(p, visible && placed);
             // Tambien la del que sigue sin verse: ver [`Self::frame_keeps_priority`].
             if let Some(host) = self.pages.get(&p).map(|c| c.host) {
                 self.update_priority(host);
             }
-            if was_zoom != zoom {
-                if let Some(c) = self.pages.get_mut(&p) {
-                    c.zoom = zoom;
-                }
-                self.send_page(p, ToRenderer::Zoom { page: p, factor: zoom });
-            }
+            self.set_frame_zoom(p, self.frame_zoom(parent, key));
             self.resize(p, w, h, scale);
         }
         if let Some(t) = self.pages.get_mut(&top) {
@@ -2531,6 +2528,26 @@ impl Processes {
                 t.tree.composed = None;
             }
         }
+    }
+
+    /// El zoom de la pagina de un marco: el de la pestana por el `zoom` CSS de su elemento y de
+    /// los de los marcos que lo contienen.
+    fn frame_zoom(&self, mut parent: PageId, mut key: u32) -> f32 {
+        let mut css = 1.0;
+        for _ in 0..=limits::MAX_FRAME_DEPTH {
+            let Some(p) = self.pages.get(&parent) else { break };
+            css *= p.tree.placements.iter().find(|x| x.frame == key && x.zoom > 0).map_or(1.0, |x| x.zoom as f32 / 1000.0);
+            let Some(f) = p.tree.link.and_then(|f| self.frames.get(&f)) else { break };
+            (parent, key) = (f.parent, f.key);
+        }
+        let tab = self.pages.get(&self.top_of(parent)).map_or(1.0, |t| t.zoom);
+        (tab * css).clamp(limits::MIN_ZOOM, limits::MAX_ZOOM)
+    }
+
+    fn set_frame_zoom(&mut self, page: PageId, zoom: f32) {
+        let Some(p) = self.pages.get_mut(&page).filter(|p| p.zoom != zoom) else { return };
+        p.zoom = zoom;
+        self.send_page(page, ToRenderer::Zoom { page, factor: zoom });
     }
 
     // ---- entrada ----

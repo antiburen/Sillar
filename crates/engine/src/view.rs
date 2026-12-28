@@ -13,19 +13,19 @@ use crate::canvas2d::CanvasKit;
 use crate::fonts::{FontQuery, FontRequest, WebFonts};
 use crate::forms::{Forms, Kind};
 use crate::host::{FrameFocus, Priority, Waker};
-use crate::images::{Images, Status};
+use crate::images::{Images, Status, image_key};
 use crate::limits::*;
 use crate::paint::Canvas;
 use crate::selection::{Find, Selection};
 use crate::svg;
 use crate::util::trim;
-use sillar_css::values::{Content, ContentItem, FieldSizing, Size, Transform, UrlRef};
+use sillar_css::values::{Content, ContentItem, FieldSizing, Image, Size, Transform, UrlRef};
 use sillar_css::{
     ComputedStyle, DeclarationBlock, Device, ElementState, LengthPercentage, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, StyleEngine,
     StyleSheet,
 };
 use sillar_dom::{Document, Namespace, NodeId};
-use sillar_layout::{Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
+use sillar_layout::{AlphaMask, Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
 use sillar_text::{FontDb, TextShaper};
 use sillar_url::Url;
 use sillar_webapi::{CssAnimation, CssControl, CssKeyframe, ScrollBehavior, TimelineRange, TimelineRef, TimelineSample};
@@ -288,9 +288,11 @@ impl ReplacedContent for Shared {
 
     fn natural_size(&self, doc: &Document, n: NodeId, style: &ComputedStyle) -> Option<NaturalSize> {
         let e = doc.element(n)?;
+        // Las medidas propias de lo que no sale de la fuente tambien se multiplican.
+        let k = style.zoom_factor();
         if e.namespace == Namespace::Svg {
             let s = svg::natural_size(doc, n);
-            return Some(NaturalSize { width: s.width, height: s.height, aspect_ratio: s.ratio, ..NaturalSize::default() });
+            return Some(NaturalSize { width: s.width, height: s.height, aspect_ratio: s.ratio, ..NaturalSize::default() }.zoomed(k));
         }
         // Reglas de HTML para enteros no negativos: los digitos del principio (`64px` es 64).
         let dim = |a: &str, d: f32| {
@@ -300,21 +302,21 @@ impl ReplacedContent for Shared {
                 .map_or(d, |v| v.min(32_767) as f32)
         };
         match &*e.name.as_str() {
-            "canvas" => Some(NaturalSize::fixed(dim("width", 300.0), dim("height", 150.0))),
-            "iframe" | "frame" => Some(NaturalSize::control(300.0, 150.0, None)),
-            "audio" => Some(NaturalSize::control(300.0, 54.0, None)),
-            "video" if self.media.borrow().size(n).is_some() => self.media.borrow().size(n).map(|(w, h)| NaturalSize::fixed(w as f32, h as f32)),
-            "video" => Some(self.node_image(n).and_then(|i| i.2).unwrap_or(NaturalSize::fixed(300.0, 150.0))),
+            "canvas" => Some(NaturalSize::fixed(dim("width", 300.0), dim("height", 150.0)).zoomed(k)),
+            "iframe" | "frame" => Some(NaturalSize::control(300.0, 150.0, None).zoomed(k)),
+            "audio" => Some(NaturalSize::control(300.0, 54.0, None).zoomed(k)),
+            "video" if self.media.borrow().size(n).is_some() => self.media.borrow().size(n).map(|(w, h)| NaturalSize::fixed(w as f32, h as f32).zoomed(k)),
+            "video" => Some(self.node_image(n).and_then(|i| i.2).unwrap_or(NaturalSize::fixed(300.0, 150.0)).zoomed(k)),
             // Un PDF es un marco del visor. Lo demas, sin complementos ni documentos anidados: una
             // imagen o su contenido alternativo (tambien mientras llega o si falla).
-            "object" | "embed" if crate::frames::is_pdf_embed(e) => Some(NaturalSize::control(dim("width", 300.0), dim("height", 150.0), None)),
+            "object" | "embed" if crate::frames::is_pdf_embed(e) => Some(NaturalSize::control(dim("width", 300.0), dim("height", 150.0), None).zoomed(k)),
             "object" => match self.node_image(n) {
-                Some((_, Status::Ready, Some(size))) => Some(size),
+                Some((_, Status::Ready, Some(size))) => Some(size.zoomed(k)),
                 _ => None,
             },
             "embed" => None,
             "img" => Some(match self.node_image(n) {
-                Some((_, Status::Ready | Status::Loading, Some(size))) => size,
+                Some((_, Status::Ready | Status::Loading, Some(size))) => size.zoomed(k),
                 Some((_, Status::Loading, None)) => NaturalSize::fixed(0.0, 0.0),
                 _ if e.attr("alt").is_none() && !self.broken_picture(doc, n) => NaturalSize::fixed(0.0, 0.0),
                 _ => controls::broken_size(&self.shaper(), style, e.attr("alt")),
@@ -322,7 +324,7 @@ impl ReplacedContent for Shared {
             _ => {
                 let forms = self.forms.borrow();
                 if forms.kind(n) == Some(Kind::ImageButton) {
-                    return self.node_image(n).and_then(|i| i.2).or(Some(NaturalSize::fixed(0.0, 0.0)));
+                    return self.node_image(n).and_then(|i| i.2).map(|s| s.zoomed(k)).or(Some(NaturalSize::fixed(0.0, 0.0)));
                 }
                 controls::natural_size(doc, n, style, &self.shaper(), &forms)
             }
@@ -331,6 +333,15 @@ impl ReplacedContent for Shared {
 
     fn content_size(&self, doc: &Document, n: NodeId, style: &ComputedStyle, hint: Option<&ComputedStyle>) -> Option<(NaturalSize, Option<WrappedHeight>)> {
         controls::content_size(doc, n, style, hint, &self.shaper(), &self.forms.borrow())
+    }
+
+    fn shape_mask(&self, st: &ComputedStyle, width: u32, height: u32) -> Option<Rc<AlphaMask>> {
+        let (width, height, alpha) = match st.rare_box.shape_outside.image()? {
+            Image::Url(u) => self.images.borrow_mut().alpha(&image_key(&self.resolve(u)?, Some("anonymous")), width, height)?,
+            Image::Gradient(g) => sillar_engine_paint::gradient_alpha(g, st, width, height)?,
+            Image::None => return None,
+        };
+        Some(Rc::new(AlphaMask { width, height, alpha }))
     }
 
     fn image_size(&self, u: &UrlRef) -> Option<NaturalSize> {
@@ -1221,6 +1232,7 @@ impl View {
     /// Llego una imagen que puede ser un fondo.
     pub fn layout_images_changed(&mut self) {
         self.canvas.stale = true;
+        self.relayout |= self.layout.images_changed();
     }
 
     /// Cambiaron las hojas de estilo.
@@ -1617,14 +1629,15 @@ impl View {
         let mut style = self.styles.computed_style(doc, &st, node, None)?;
         // Sin caja no hay matriz, y el minimo automatico vale 0 (Chrome).
         let zero = || Size::Length(LengthPercentage::Px(0.0));
-        let s = Rc::make_mut(&mut style);
-        s.set(PropertyValue::transform(Transform::none()));
-        if s.layout.min_width == Size::Auto {
-            s.set(PropertyValue::min_width(zero()));
-        }
-        if s.layout.min_height == Size::Auto {
-            s.set(PropertyValue::min_height(zero()));
-        }
+        Rc::make_mut(&mut style).adjust_both(|s| {
+            s.set(PropertyValue::transform(Transform::none()));
+            if s.layout.min_width == Size::Auto {
+                s.set(PropertyValue::min_width(zero()));
+            }
+            if s.layout.min_height == Size::Auto {
+                s.set(PropertyValue::min_height(zero()));
+            }
+        });
         if self.unrendered.2.len() >= MAX_UNRENDERED {
             self.unrendered.2 = HashMap::new();
         }
@@ -1638,7 +1651,7 @@ impl View {
         let nothing = Rc::new(DeclarationBlock::parse("", &ParseOptions::default()));
         let mut style = self.styles.computed_pseudo_style(doc, &st, node, pseudo, &nothing)?;
         if matches!(pseudo, PseudoElement::Before | PseudoElement::After) && style.misc.content == Content::Normal {
-            Rc::make_mut(&mut style).set(PropertyValue::content(Content::None));
+            Rc::make_mut(&mut style).adjust_both(|s| s.set(PropertyValue::content(Content::None)));
         }
         Some(style)
     }
@@ -1926,7 +1939,7 @@ impl View {
     pub fn request_style_images(&mut self, doc: &Document) {
         use sillar_css::PseudoElement as P;
         let mut seen: HashSet<*const ComputedStyle> = HashSet::new();
-        let mut urls: Vec<UrlRef> = Vec::new();
+        let mut urls: Vec<(UrlRef, Option<&str>)> = Vec::new();
         let nodes: Box<dyn Iterator<Item = NodeId>> = match self.images_due.replace(Vec::new()) {
             Some(mut v) => {
                 v.sort_unstable();
@@ -1945,12 +1958,14 @@ impl View {
             let pseudos = [P::Before, P::After, P::Marker].into_iter().filter_map(|p| self.styles.pseudo_style(n, p));
             for s in std::iter::once(st).chain(pseudos) {
                 if seen.insert(Rc::as_ptr(&s)) {
-                    s.image_urls(&mut |u| urls.push(u.clone()));
+                    s.image_urls(&mut |u| urls.push((u.clone(), None)));
+                    // La de una forma se pide con CORS: sin permiso, la pagina no puede notar lo que hay.
+                    urls.extend(s.rare_box.shape_outside.image().and_then(Image::url).map(|u| (u.clone(), Some("anonymous"))));
                 }
             }
         }
-        for u in urls {
-            if let Some(k) = self.shared.resolve(&u) {
+        for (u, cors) in urls {
+            if let Some(k) = self.shared.resolve(&u).map(|k| image_key(&k, cors)) {
                 if self.css_images.len() < MAX_CSS_IMAGES && !self.shared.images.borrow().contains(&k) {
                     self.css_images.insert(k.clone());
                 }

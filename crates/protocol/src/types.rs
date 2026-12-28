@@ -1072,6 +1072,8 @@ wire_struct! {
         pub input: bool,
         /// Recorte del contenido cuando las esquinas no son redondas.
         pub shape: Option<FrameShape>,
+        /// El `zoom` CSS del elemento del marco, en milesimas (1000: ninguno).
+        pub zoom: u32,
     }
 }
 

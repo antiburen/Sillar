@@ -17,8 +17,9 @@ mod util {
 }
 
 pub use border_image::outsets;
-pub use boxes::{content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box};
+pub use boxes::{border_style, content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box};
 pub use clip::{Cover, Cut, within};
+pub use gradient::gradient_alpha;
 
 use sillar_compose::display::Recorder;
 use sillar_css::values::{BlendMode as CssBlend, ImageRendering, UrlRef};

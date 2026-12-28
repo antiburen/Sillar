@@ -101,7 +101,7 @@ impl<H: Host> Boxes<'_, H> {
             ImageSide::Number(n) => n * border[k],
             ImageSide::Length(l) => l.resolve_non_negative(extent[k]),
             // Como Chrome: el corte, tambien cuando la imagen no tiene tamano propio.
-            ImageSide::Auto => slice[k],
+            ImageSide::Auto => slice[k] * st.zoom_factor(),
         });
         let over = |avail: f32, sum: f32| if sum > avail { avail / sum } else { 1.0 };
         let f = over(area.w, width[1] + width[3]).min(over(area.h, width[0] + width[2]));

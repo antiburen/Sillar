@@ -70,7 +70,8 @@ listas de longitudes distintas, las capas de `background` y `mask` son tantas co
 `top`, `right`, `bottom`, `left` y los márgenes `auto` en flujo se leen usados (los márgenes de una absoluta, no); una
 absoluta se mide contra su rejilla y no contra su área, y contra el bloque aunque la contenga una caja en línea.
 `text-decoration-thickness: from-font` se lee como `auto`; y `medium` se guarda como `3px`, así que al escribir `3px`
-en `column-rule` se calla (falla por eso una subprueba tentativa de `css-gaps`).
+en `column-rule` se calla (falla por eso una subprueba tentativa de `css-gaps`). En las listas de rayas, `thin` y `thick`
+se escriben en píxeles.
 
 CSS Typed OM (`sillar-webapi-typedom`): los valores y sus cuentas, las fábricas `CSS.px()`…, `attributeStyleMap`,
 `CSSStyleRule.styleMap` y `computedStyleMap()`. Los mapas leen y escriben por el CSSOM, así que ven lo
@@ -150,11 +151,11 @@ No soportado o pendiente:
   `-webkit-column-break-before`/`-after`, `-webkit-perspective-origin-x`/`-y`, `-webkit-transform-origin-x`/`-y`/`-z`,
   `-webkit-user-drag`, `-webkit-user-modify`, `-webkit-locale`, `-webkit-rtl-ordering`, `-webkit-text-combine`,
   `-webkit-text-decorations-in-effect`, `-webkit-hyphenate-character`, `initial-letter`,
-  `print-color-adjust`, `ruby-position`, `shape-outside`/`-margin`, `text-autospace`, `font-language-override`,
+  `print-color-adjust`, `ruby-position`, `text-autospace`, `font-language-override`,
   `-webkit-cross-fade()`, `-webkit-line-break: after-white-space`, `:-webkit-drag`, `:-webkit-full-page-media`,
   `:-webkit-full-screen-ancestor`, `:window-inactive`, el estilo de las barras de desplazamiento y de las partes de los
   controles (`::-webkit-scrollbar`, `::-webkit-slider-thumb`...) y la consulta `(-webkit-transform-3d)`.
-- `mask-mode` (las máscaras solo usan el canal alfa), `zoom`, shapes (`shape-outside`), `offset-*`; de `font-variant`
+- `mask-mode` (las máscaras solo usan el canal alfa), `offset-*`; de `font-variant`
   no hay `font-variant-alternates` (ni `@font-feature-values`), `-position` ni `-emoji`.
 - `scroll-snap`: no hay `pair`; los elementos ajustados son cajas de elemento (no pseudo-elementos); si al colocar de
   nuevo el ajuste mueve el desplazamiento, no hay `scroll` ni `scrollend`; un area mayor que el puerto admite

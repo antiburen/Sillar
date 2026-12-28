@@ -228,6 +228,8 @@ pub struct PlacedFrame {
     pub input: bool,
     /// El de su [`crate::display::Slot::shape`].
     pub shape: Option<crate::Shape>,
+    /// El de su [`crate::display::Slot::zoom`].
+    pub zoom: u32,
 }
 
 /// Zonas que tapan un marco que se detallan una a una; con mas, se unen en una sola.
@@ -495,7 +497,7 @@ impl Composer {
                     covers = vec![covers.iter().skip(1).fold(covers[0], |a, b| a.union(b))];
                 }
             }
-            PlacedFrame { key: s.key, rect, clip, covers, input: s.input, shape: s.shape }
+            PlacedFrame { key: s.key, rect, clip, covers, input: s.input, shape: s.shape, zoom: s.zoom }
         };
         f.slots.iter().map(place).collect()
     }

@@ -499,7 +499,7 @@ fn rect(r: sillar_layout::Rect) -> w::Rect {
 
 /// Longitud en px de un valor resuelto como `12px`.
 pub(crate) fn px(st: &sillar_css::ComputedStyle, property: &str) -> f32 {
-    st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).unwrap_or(0.0)
+    st.resolved_value(property).strip_suffix("px").and_then(|v| v.parse().ok()).map_or(0.0, |v: f32| v * st.zoom_factor())
 }
 
 /// El nombre de un pseudoelemento sin sus dos puntos: uno o dos, no mas.
@@ -514,7 +514,7 @@ fn absent_transition_style(element: &sillar_css::ComputedStyle, name: &str) -> O
     let mut st = sillar_css::ComputedStyle::inheriting(element, &sillar_css::ComputedStyle::initial());
     for d in DeclarationBlock::parse(sheet, &ParseOptions::default()).declarations() {
         if let Value::Parsed(v) = &d.value {
-            st.set(v.clone());
+            st.adjust_both(|s| s.set(v.clone()));
         }
     }
     Some(Rc::new(st))
@@ -531,9 +531,9 @@ fn empty_pseudo_style(element: &sillar_css::ComputedStyle, pseudo: &str) -> Opti
         _ => return None,
     };
     let mut st = sillar_css::ComputedStyle::inheriting(element, &sillar_css::ComputedStyle::initial());
-    st.set(PropertyValue::display(display));
+    st.adjust_both(|s| s.set(PropertyValue::display(display)));
     if generated {
-        st.set(PropertyValue::content(Content::None));
+        st.adjust_both(|s| s.set(PropertyValue::content(Content::None)));
     }
     Some(Rc::new(st))
 }
@@ -751,23 +751,13 @@ fn resolved_transform(v: &View, doc: &Document, node: NodeId, st: &sillar_css::C
         Some((w, h)) => {
             let content = matches!(st.effects.transform_box, TransformBox::ContentBox | TransformBox::FillBox);
             let (w, h) = content.then(|| Bridge::content_size(v, node)).flatten().map_or((w, h), |(_, cw, ch)| (cw, ch));
-            Some(st.effects.transform.resolved(w, h))
+            let z = v.layout.zoom_of(node);
+            Some(st.unzoomed().effects.transform.resolved(w / z, h / z))
         }
         // Las formas de un `<svg>` no tienen caja CSS: queda lo computado.
         None if doc.element(node).is_some_and(|e| e.namespace == sillar_dom::Namespace::Svg) => None,
         None => Some("none".into()),
     }
-}
-
-/// `transform-origin` y `perspective-origin` de un elemento con caja: en pixeles de su caja de
-/// borde, y `0px 0px` en una caja en linea, que no se transforma. `None` deja el valor computado.
-fn resolved_origin(v: &View, node: NodeId, st: &sillar_css::ComputedStyle, property: &str) -> Option<String> {
-    let (w, h) = v.layout.border_size(node)?;
-    let inline = st.resolved_value("display") == "inline" && !v.layout.is_replaced(node);
-    let (w, h) = if inline { (0.0, 0.0) } else { (w, h) };
-    let origin = if property == "transform-origin" { &st.effects.transform_origin } else { &st.effects.perspective_origin };
-    let px = |x: f32| (f64::from(x) * 1000.0).round() / 1000.0;
-    Some(format!("{}px {}px", px(origin.x.resolve(w)), px(origin.y.resolve(h))))
 }
 
 /// Las imagenes por `url()` de un estilo, absolutas: cada una respecto a su hoja. `None` sin
@@ -790,20 +780,6 @@ fn absolute_urls(v: &View, st: &sillar_css::ComputedStyle, property: &str) -> Op
     }))
 }
 
-/// `min-width` y `min-height: auto` solo siguen siendo `auto` en un elemento flexible o de
-/// rejilla; en los demas son `0px`, como en Chrome.
-fn resolved_min_size(v: &View, doc: &Document, node: NodeId, st: &sillar_css::ComputedStyle) -> Option<String> {
-    use sillar_css::values::{Display, Position};
-    let boxed = !matches!(st.layout.display, Display::None | Display::Contents);
-    let in_flow = !matches!(st.layout.position, Position::Absolute | Position::Fixed);
-    let container = std::iter::successors(doc.flat_parent(node), |&n| doc.flat_parent(n))
-        .find_map(|n| v.styles.style(n).map(|s| s.layout.display).filter(|d| *d != Display::Contents));
-    let item = matches!(container, Some(Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid));
-    // Con `aspect-ratio` tambien se queda en `auto` el de cualquier caja.
-    let kept = boxed && (item && in_flow || st.layout.aspect_ratio.ratio.is_some());
-    (!kept).then(|| "0px".to_string())
-}
-
 impl Bridge {
     /// `scrollTo` (a una posicion) y `scrollBy` (con direccion), con su `scroll-snap`.
     fn scroll(&mut self, doc: &Document, node: Option<NodeId>, to: (f64, f64), behavior: w::ScrollBehavior, relative: bool) {
@@ -816,7 +792,8 @@ impl Bridge {
                 return;
             }
             let from = relative.then(|| v.layout.scroll_metrics(n)).map(|m| (m.left, m.top));
-            let (x, y) = v.layout.snap_scroll(n, from, (finite(to.0), finite(to.1)));
+            let z = if doc.document_element() == Some(n) { 1.0 } else { v.layout.zoom_of(n) };
+            let (x, y) = v.layout.snap_scroll(n, from, (finite(to.0) * z, finite(to.1) * z));
             let moved = v.scroll_as(doc, n, (x, y), behavior, now);
             v.root_scripted |= moved && doc.document_element() == Some(n);
         });
@@ -1035,15 +1012,21 @@ impl w::Host for Bridge {
             // Un campo de texto desplaza lo suyo, que no tiene cajas.
             let (cw, width, height, (left, top)) =
                 controls::scroll_extent(v, doc, n, (cw, ch)).unwrap_or((cw, m.width.max(cw), m.height.max(ch), (m.left, m.top)));
+            // Con `zoom` se descuenta el del elemento (el viewport no lo lleva); lo que no desborda
+            // mide lo mismo que su hueco tambien despues.
+            let z = if Some(n) == root { 1.0 } else { v.layout.zoom_of(n) };
+            let width = if z != 1.0 && width <= cw.round() { cw } else { width };
+            let height = if z != 1.0 && height <= ch.round() { ch } else { height };
             // `client*` y `scroll*` dan pixeles enteros (CSSOM View).
-            let (cw, ch, width, height) = (cw.round(), ch.round(), width.round(), height.round());
+            let (cw, ch, width, height) = ((cw / z).round(), (ch / z).round(), (width / z).round(), (height / z).round());
+            let (left, top, x, y) = (left / z, top / z, c.x / z, c.y / z);
             w::ScrollMetrics {
                 scroll_left: f64::from(left),
                 scroll_top: f64::from(top),
                 scroll_width: f64::from(width),
                 scroll_height: f64::from(height),
-                client_left: if Some(n) == root { 0.0 } else { f64::from(c.x) },
-                client_top: if Some(n) == root { 0.0 } else { f64::from(c.y) },
+                client_left: if Some(n) == root { 0.0 } else { f64::from(x) },
+                client_top: if Some(n) == root { 0.0 } else { f64::from(y) },
                 client_width: f64::from(cw),
                 client_height: f64::from(ch),
             }
@@ -1052,6 +1035,8 @@ impl w::Host for Bridge {
     fn offset_box(&mut self, doc: &Document, node: NodeId) -> w::OffsetBox {
         self.boxes(doc, w::OffsetBox::default(), |v| {
             let Some(r) = v.layout.offset_rect(doc, node) else { return w::OffsetBox::default() };
+            let k = v.layout.zoom_of(node).recip();
+            let r = sillar_layout::Rect::new(r.x * k, r.y * k, r.w * k, r.h * k);
             w::OffsetBox {
                 parent: v.layout.offset_parent(doc, node),
                 left: f64::from(r.x.round()),
@@ -1081,6 +1066,9 @@ impl w::Host for Bridge {
             v.flush_for_script(doc, now);
             v.go_to_fragment(doc, fragment, now);
         });
+    }
+    fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64 {
+        self.boxes(doc, 1.0, |v| f64::from(v.layout.zoom_of(node)))
     }
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId> {
         self.fresh(doc, None, |v| v.hit_test(doc, x as f32, y as f32).map(|h| h.element))
@@ -1130,13 +1118,10 @@ impl w::Host for Bridge {
             // `contentRect` empieza donde acaba el relleno de arriba y de la izquierda.
             let (x, y) = if cw > 0.0 || ch > 0.0 { (px(&st, "padding-left"), px(&st, "padding-top")) } else { (0.0, 0.0) };
             let s = f64::from(v.env.px());
-            let (cw, ch) = (f64::from(cw), f64::from(ch));
-            Some(w::BoxSizes {
-                content: w::Rect { x: f64::from(x), y: f64::from(y), width: cw, height: ch },
-                border_box: (f64::from(b.0), f64::from(b.1)),
-                content_box: (cw, ch),
-                device_pixel_content_box: ((cw * s).round(), (ch * s).round()),
-            })
+            let (cw, ch, z) = (f64::from(cw), f64::from(ch), f64::from(v.layout.zoom_of(node)));
+            let dev = ((cw * s).round(), (ch * s).round());
+            let (cw, ch, x, y, b) = (cw / z, ch / z, f64::from(x) / z, f64::from(y) / z, (f64::from(b.0) / z, f64::from(b.1) / z));
+            Some(w::BoxSizes { content: w::Rect { x, y, width: cw, height: ch }, border_box: b, content_box: (cw, ch), device_pixel_content_box: dev })
         })
     }
     fn intersection(&mut self, doc: &Document, target: NodeId, root: Option<NodeId>, margin: w::RootMargin, scroll: w::RootMargin) -> Option<w::Intersection> {
@@ -1337,7 +1322,8 @@ impl w::Host for Bridge {
             let st = self.computed_style(doc, node, None)?;
             if property != "transform" {
                 let auto = st.resolved_value(property) == "auto";
-                return auto.then(|| self.view(None, |v, _| resolved_min_size(v, doc, node, &st))).flatten();
+                // `auto` solo lo sigue siendo en algunas cajas; en las demas es `0px`, como en Chrome.
+                return auto.then(|| self.view(None, |v, _| (!v.layout.keeps_auto_min(doc, &v.styles, node, &st)).then(|| "0px".to_string()))).flatten();
             }
             // Sin transformacion es `none` con caja o sin ella: no hace falta colocar.
             if st.effects.transform.is_none() {
@@ -1347,11 +1333,21 @@ impl w::Host for Bridge {
         }
         if matches!(property, "transform-origin" | "perspective-origin") {
             let st = self.computed_style(doc, node, None)?;
-            return self.fresh(doc, None, |v| resolved_origin(v, node, &st, property));
+            let transform = property == "transform-origin";
+            return self.fresh(doc, None, |v| v.layout.resolved_origin(node, &st, transform));
         }
         if matches!(
             property,
-            "background-image" | "background" | "mask-image" | "mask" | "list-style-image" | "list-style" | "border-image-source" | "border-image" | "cursor"
+            "background-image"
+                | "background"
+                | "mask-image"
+                | "mask"
+                | "list-style-image"
+                | "list-style"
+                | "border-image-source"
+                | "border-image"
+                | "cursor"
+                | "shape-outside"
         ) {
             let st = self.computed_style(doc, node, None)?;
             return self.view(None, |v, _| absolute_urls(v, &st, property));
@@ -1363,7 +1359,8 @@ impl w::Host for Bridge {
                 return None;
             }
             return self.fresh(doc, None, |v| {
-                let m = if group == "margin" { v.layout.used_margin(node, side)? } else { v.layout.used_padding(node, side)? };
+                let used = if group == "margin" { v.layout.used_margin(node, side)? } else { v.layout.used_padding(node, side)? };
+                let m = used / v.layout.zoom_of(node);
                 Some(format!("{}px", (f64::from(m) * 1000.0).round() / 1000.0))
             });
         }
@@ -1374,7 +1371,8 @@ impl w::Host for Bridge {
                 return None;
             }
             return self.fresh(doc, None, |v| {
-                let used = v.layout.used_inset(node, &st, side)?;
+                // Lo computado no viene multiplicado: el hueco se mide como lo usado.
+                let used = v.layout.used_inset(node, v.styles.style(node).as_deref().unwrap_or(&st), side)? / v.layout.zoom_of(node);
                 Some(format!("{}px", (f64::from(used) * 1000.0).round() / 1000.0))
             });
         }
@@ -1382,7 +1380,7 @@ impl w::Host for Bridge {
             let st = self.computed_style(doc, node, None)?;
             return self.view(None, |v, _| {
                 let used = controls::raised_line_height(doc, node, &st, &v.shared.shaper(), &v.shared.forms.borrow())?;
-                Some(format!("{}px", (f64::from(used) * 1000.0).round() / 1000.0))
+                Some(format!("{}px", (f64::from(used / st.zoom_factor()) * 1000.0).round() / 1000.0))
             });
         }
         if matches!(property, "grid-template-columns" | "grid-template-rows") {
@@ -1390,7 +1388,8 @@ impl w::Host for Bridge {
             return self.fresh(doc, None, |v| {
                 let (cols, rows) = v.layout.grid_tracks(node)?;
                 let t = if property.ends_with("rows") { rows } else { cols };
-                let px = |x: &f32| format!("{}px", (f64::from(*x) * 1000.0).round() / 1000.0);
+                let z = f64::from(v.layout.zoom_of(node));
+                let px = |x: &f32| format!("{}px", (f64::from(*x) / z * 1000.0).round() / 1000.0);
                 (!t.is_empty()).then(|| t.iter().map(px).collect::<Vec<_>>().join(" "))
             });
         }
@@ -1411,7 +1410,7 @@ impl w::Host for Bridge {
                 (_, true) => b.1,
                 (_, false) => ch,
             };
-            Some(format!("{}px", (f64::from(x) * 1000.0).round() / 1000.0))
+            Some(format!("{}px", (f64::from(x / v.layout.zoom_of(node)) * 1000.0).round() / 1000.0))
         })
     }
     fn media_matches(&mut self, query: &str) -> bool {

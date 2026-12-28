@@ -68,6 +68,12 @@ pub struct OffsetShape {
     cache: RefCell<Option<([u32; 12], Rc<Track>)>>,
 }
 
+impl OffsetShape {
+    pub(crate) fn coord(&self) -> CoordBox {
+        self.coord
+    }
+}
+
 impl PartialEq for OffsetShape {
     fn eq(&self, o: &Self) -> bool {
         std::ptr::eq(self, o) || self.shape == o.shape && self.coord == o.coord
@@ -108,7 +114,7 @@ impl OffsetPath {
 }
 
 /// `rect()` y `xywh()` se computan como `inset()`.
-fn rect_like(name: &str, f: &mut Parser, cx: &Ctx) -> Option<BasicShape> {
+pub(crate) fn rect_like(name: &str, f: &mut Parser, cx: &Ctx) -> Option<BasicShape> {
     let side = |f: &mut Parser, auto: LengthPercentage| if f.keyword("auto") { Some(auto) } else { parse_lp(f, cx, Range::All) };
     let sides = if name == "rect" {
         let (zero, full) = (LengthPercentage::Px(0.0), LengthPercentage::Percent(100.0));
@@ -263,7 +269,7 @@ impl CssValue for OffsetPath {
 }
 
 /// Una forma como la serializa `offset-path`: sin lo que ya dicen sus valores iniciales.
-fn write_shape(shape: &BasicShape, positioned: bool, out: &mut String) {
+pub(crate) fn write_shape(shape: &BasicShape, positioned: bool, out: &mut String) {
     let closest = ShapeRadius::Extent(crate::values::Extent::ClosestSide);
     let radii: Vec<&ShapeRadius> = match shape {
         BasicShape::Circle { radius, .. } => Some(radius).filter(|r| **r != closest).into_iter().collect(),

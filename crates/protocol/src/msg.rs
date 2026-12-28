@@ -1319,10 +1319,14 @@ impl ToBrowser {
             FramePlacements { frames, .. } => {
                 check(frames.len() <= limits::MAX_FRAMES_PER_DOCUMENT, "demasiados marcos")?;
                 check(
-                    frames
-                        .iter()
-                        .all(|f| f.rect.is_sane() && f.clip.is_sane() && f.covers.len() <= limits::MAX_FRAME_COVERS && f.covers.iter().all(Rect::is_sane))
-                        && frames.iter().all(|f| f.shape.as_ref().is_none_or(FrameShape::is_sane)),
+                    frames.iter().all(|f| {
+                        f.rect.is_sane()
+                            && f.clip.is_sane()
+                            && f.covers.len() <= limits::MAX_FRAME_COVERS
+                            && f.covers.iter().all(Rect::is_sane)
+                            && f.shape.as_ref().is_none_or(FrameShape::is_sane)
+                            && f.zoom <= 1_000_000
+                    }),
                     "marco",
                 )
             }

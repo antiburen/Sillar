@@ -77,9 +77,13 @@ fn keywords(id: LonghandId) -> &'static [(&'static str, Class, f32)] {
         ],
         L::background_position_x | L::mask_position_x => &[("left", C::Percent, 0.0), ("center", C::Percent, 50.0), ("right", C::Percent, 100.0)],
         L::background_position_y | L::mask_position_y => &[("top", C::Percent, 0.0), ("center", C::Percent, 50.0), ("bottom", C::Percent, 100.0)],
-        L::border_top_width | L::border_right_width | L::border_bottom_width | L::border_left_width | L::outline_width | L::column_rule_width => {
-            &[("thin", C::Length, 1.0), ("medium", C::Length, 3.0), ("thick", C::Length, 5.0)]
-        }
+        L::border_top_width
+        | L::border_right_width
+        | L::border_bottom_width
+        | L::border_left_width
+        | L::outline_width
+        | L::column_rule_width
+        | L::row_rule_width => &[("thin", C::Length, 1.0), ("medium", C::Length, 3.0), ("thick", C::Length, 5.0)],
         _ => &[],
     }
 }
@@ -100,7 +104,9 @@ pub(crate) fn may_differ_in(shorthand: ShorthandId, view: View) -> bool {
         S::BorderBlock | S::BorderInline | S::BorderBlockStart | S::BorderBlockEnd | S::BorderInlineStart | S::BorderInlineEnd => {
             (keywords(L::border_top_width), NONE, false)
         }
-        S::BorderBlockWidth | S::BorderInlineWidth | S::Outline | S::ColumnRule => (keywords(L::border_top_width), NONE, false),
+        S::BorderBlockWidth | S::BorderInlineWidth | S::Outline | S::ColumnRule | S::RowRule | S::Rule | S::RuleWidth => {
+            (keywords(L::border_top_width), NONE, false)
+        }
         S::Font => (keywords(L::font_weight), keywords(L::font_stretch), false),
         S::Background | S::Mask | S::BackgroundPosition | S::MaskPosition => (NONE, NONE, true),
         _ => (NONE, NONE, false),

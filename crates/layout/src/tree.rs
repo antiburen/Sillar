@@ -259,6 +259,12 @@ pub(crate) struct Tree {
     pub wrapped: HashMap<u32, WrappedHeight>,
     /// Bordes colapsados de las celdas y tablas, que deciden sus vecinas.
     pub borders: HashMap<u32, Sides>,
+    /// Alguna forma de `shape-outside` salio de una imagen: hay que volver a colocar si cambia.
+    pub image_shapes: bool,
+    /// Los tramos que tienen vivos las formas de los flotados.
+    pub shape_edges: crate::float_shape::LiveEdges,
+    /// La forma de cada flotado que tiene una, con lo que la decidio.
+    pub shapes: HashMap<u32, crate::float_shape::Cached>,
     /// El estilo computado de las cajas giradas.
     physical: HashMap<u32, Rc<ComputedStyle>>,
     /// Alguna caja ha tenido escritura vertical: hay que mirar la orientacion.
@@ -385,6 +391,9 @@ impl Tree {
             natural: HashMap::new(),
             wrapped: HashMap::new(),
             borders: HashMap::new(),
+            image_shapes: false,
+            shape_edges: Default::default(),
+            shapes: HashMap::new(),
             physical: HashMap::new(),
             vertical: false,
             generated: Generated::default(),
@@ -540,6 +549,14 @@ impl Tree {
     /// Estilo con el que se coloco un elemento.
     pub fn element_style(&self, n: NodeId) -> Option<&Rc<ComputedStyle>> {
         self.slot(n)?.style.as_ref()
+    }
+
+    /// Suelta las formas de las cajas que ya no estan.
+    pub(crate) fn drop_stale_shapes(&mut self) {
+        if !self.shapes.is_empty() {
+            let boxes = &self.boxes;
+            self.shapes.retain(|&b, _| boxes.get(b as usize).is_some_and(|x| !x.is(flag::FREE)));
+        }
     }
 
     /// Compara los estilos con los de la ultima pasada. Los cambios que solo afectan a la
@@ -1289,7 +1306,7 @@ impl Tree {
                 ContentItem::Text(t) => t.clone(),
                 ContentItem::Attr(a, fallback) => src.doc.attr(node, a).map_or_else(|| fallback.clone(), Into::into),
                 ContentItem::Image(Image::Url(u)) => {
-                    let n = src.repl.image_size(u).unwrap_or(NaturalSize::fixed(0.0, 0.0));
+                    let n = src.repl.image_size(u).unwrap_or(NaturalSize::fixed(0.0, 0.0)).zoomed(st.zoom_factor());
                     kids.push(self.image_box(node, st, n));
                     continue;
                 }
@@ -1316,7 +1333,7 @@ impl Tree {
     fn marker_box(&mut self, src: Source, node: NodeId, item: &ComputedStyle, st: Rc<ComputedStyle>) -> Option<u32> {
         let inh = &item.inherited;
         let image = match &inh.list_style_image {
-            Image::Url(u) => src.repl.image_size(u),
+            Image::Url(u) => src.repl.image_size(u).map(|n| n.zoomed(st.zoom_factor())),
             _ => None,
         };
         let generated = matches!(st.misc.content, Content::Items(_));

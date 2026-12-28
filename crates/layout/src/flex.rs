@@ -3,6 +3,7 @@
 use crate::calc_size::is_content_size;
 use crate::engine::{Engine, Margins, margins, padding, ratio_of, rtl};
 use crate::fragment::*;
+use crate::gaps::{self, FlexAxes, FlexLine};
 use crate::geom::{Rect, snap};
 use crate::grid::GridZones;
 use crate::positioned::relative_offset;
@@ -286,6 +287,10 @@ impl Engine<'_> {
             (at, between) = distribute(content, free, lines.len(), wrap_reverse);
         }
 
+        // Las lineas y sus huecos, si hay rayas que pintar.
+        let ruled = gaps::wanted(st) != [false, false];
+        let mut drawn: Vec<FlexLine> = Vec::new();
+
         // Alineacion y posiciones finales.
         let mut kids = Vec::with_capacity(items.len());
         let (mut first, mut last) = (f32::NAN, f32::NAN);
@@ -336,6 +341,16 @@ impl Engine<'_> {
                 }
                 kids.push(Link { frag: it.frag, x: x + rel.0, y: y + rel.1 });
             }
+            if ruled {
+                // Entre el margen de un elemento y el del siguiente.
+                let ends = |i: &Item| {
+                    let (s, e) = if ax.row { (i.m.l, i.m.r) } else { (i.m.t, i.m.b) };
+                    let (s, e) = if ax.main_reverse { (e, s) } else { (s, e) };
+                    (s.unwrap_or(0.0), e.unwrap_or(0.0))
+                };
+                let between = line.windows(2).map(|w| (w[0].pos + w[0].main + ends(&w[0]).1, w[1].pos - ends(&w[1]).0));
+                drawn.push(FlexLine { cross: (at, at + size), gaps: between.collect() });
+            }
             if n == 0 {
                 first = line_first;
             }
@@ -356,6 +371,11 @@ impl Engine<'_> {
         self.finish_overflow(&mut f);
         if self.scrolls(b) {
             self.scroll_padding(&mut f, pd);
+        }
+        if ruled {
+            let cross = if ax.row { cross_size } else { iw };
+            let axes = FlexAxes { row: ax.row, main_reverse: ax.main_reverse, cross_reverse: ax.cross_reverse, main, cross, origin: (e.l, e.t) };
+            f.extra.get_or_insert_with(Default::default).gaps = gaps::flex(st, &axes, &drawn);
         }
         self.settle_oofs(b, f, oofs)
     }

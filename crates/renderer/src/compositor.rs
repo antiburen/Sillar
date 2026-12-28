@@ -331,6 +331,7 @@ impl Compositor {
                     covers: f.covers.iter().map(rect).collect(),
                     input: f.input,
                     shape: f.shape.map(|s| frame_shape(s.corners.radii, s.corners.k, s.insets)),
+                    zoom: f.zoom,
                 });
                 let m = ToBrowser::FramePlacements { page, frames: frames.collect() };
                 if m.validate().is_ok() {

@@ -104,7 +104,7 @@ pub enum PaintKind {
     },
     /// Bordes colapsados de una tabla: ver [`Layout::collapsed_borders`].
     CollapsedBorders,
-    /// Lineas entre columnas de texto: ver [`Layout::column_rules`].
+    /// Rayas de los huecos (entre columnas de texto y en rejilla y flex): ver [`Layout::gap_rules`].
     ColumnRules,
     /// Barras de desplazamiento; `rect` es la caja de relleno con ellas incluidas.
     Scrollbars,
@@ -760,10 +760,13 @@ impl<'a> Painter<'a> {
             } else if self.frag(i).flags & frag_flag::TABLE_GRID != 0 {
                 stack.push(Step::Leave(i));
             }
+            // Las rayas van justo encima del borde del contenedor, bajo todo lo de dentro.
+            if phase == Phase::Blocks {
+                self.rules(i);
+            }
             if phase == Phase::Inline {
                 let n = self.frag(i).lines.as_ref().map_or(0, |l| l.items.len() as u32);
                 self.items(i, (0, n), false);
-                self.rules(i);
             }
             let kids = self.l.geo().children(i);
             let first = stack.len();
@@ -802,7 +805,8 @@ impl<'a> Painter<'a> {
 
     fn rules(&mut self, i: u32) {
         let f = self.frag(i);
-        if f.extra.as_ref().is_some_and(|e| !e.rules.is_empty()) {
+        let shown = f.extra.as_ref().is_some_and(|e| e.gaps.is_some()) && self.l.tree.paint_style(f.bx).inherited.visibility == Visibility::Visible;
+        if shown {
             let (bx, r) = (f.bx, self.border_box(i));
             self.push(PaintKind::ColumnRules, r, bx, i);
         }
@@ -997,13 +1001,12 @@ impl Layout {
                 let apart = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) == 0
                     && b.part != Part::Anonymous
                     && (st.layout.position != Position::Static || stacks(st, b.flags, b.kind));
-                let rules = f.extra.as_ref().is_some_and(|e| !e.rules.is_empty());
                 // El contorno del `<summary>` del navegador es el de su `<details>`.
                 let owner = if b.part == Part::Summary && b.parent != NONE { self.tree.paint_style(b.parent) } else { st };
                 let bit = |on: bool, bit: u8| if on { bit } else { 0 };
                 parts[i] |= bit(apart, part::APART)
                     | bit(b.is(FLOAT), part::FLOATS)
-                    | bit(f.lines.is_some() || rules || b.is(ITEM | MARKER_OUT), part::INLINE)
+                    | bit(f.lines.is_some() || b.is(ITEM | MARKER_OUT), part::INLINE)
                     | bit(f.gutter.0 > 0.0 || f.gutter.1 > 0.0 || owner.surround.outline_style != OutlineStyle::None, part::OUTLINE);
             }
             if p.parent != NONE {
@@ -1147,15 +1150,10 @@ impl Layout {
             .collect()
     }
 
-    /// Centro y alto de cada linea entre columnas.
-    pub fn column_rules(&self, i: &PaintItem) -> Vec<Rect> {
-        let Some(f) = self.frag_at(i.placed) else {
-            return Vec::new();
-        };
-        let w = self.tree.paint_style(f.bx).misc.column_rule_width.0;
-        let c = f.content_box();
-        let rules = f.extra.iter().flat_map(|e| &e.rules);
-        rules.map(|(x, h)| Rect::new(x - w / 2.0, c.y, w, *h).shift(i.rect.x, i.rect.y)).collect()
+    /// Las rayas de un elemento, el estilo de su caja y lo que se ha desplazado su contenido.
+    pub(crate) fn gaps_of(&self, i: &PaintItem) -> Option<(&ComputedStyle, &crate::gaps::Gaps, (f32, f32))> {
+        let f = self.frag_at(i.placed)?;
+        Some((self.tree.paint_style(f.bx), f.extra.as_ref()?.gaps.as_ref()?, self.scroll_of(f)))
     }
 }
 

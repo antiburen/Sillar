@@ -26,7 +26,9 @@ mod caret;
 mod classify;
 mod engine;
 mod flex;
+mod float_shape;
 mod fragment;
+mod gaps;
 mod generated;
 mod geom;
 mod grid;
@@ -53,6 +55,7 @@ mod visibility;
 
 pub use caret::TextPosition;
 pub use engine::LayoutStats;
+pub use float_shape::AlphaMask;
 pub use fragment::{CollapsedEdge, Frag, ItemKind, Line, LineItem, Lines, Link};
 pub use geom::{Affine, MAX_LEN, Rect, Sides};
 pub use into_view::{Align, into_view};
@@ -102,6 +105,12 @@ impl NaturalSize {
     /// Contenido sin proporcion, como un control de formulario.
     pub fn control(width: f32, height: f32, baseline: Option<f32>) -> Self {
         Self { no_ratio: true, baseline, ..Self::fixed(width, height) }
+    }
+
+    /// Las mismas medidas en una caja con ese `zoom`.
+    pub fn zoomed(self, k: f32) -> Self {
+        let by = |v: Option<f32>| v.map(|v| v * k);
+        Self { width: by(self.width), height: by(self.height), baseline: by(self.baseline), ..self }
     }
 
     pub fn ratio(&self) -> Option<f32> {
@@ -167,6 +176,13 @@ pub trait ReplacedContent {
 
     /// Tamano de una imagen de `content` o `list-style-image`; `None` si no esta disponible.
     fn image_size(&self, _url: &UrlRef) -> Option<NaturalSize> {
+        None
+    }
+
+    /// El alfa de la imagen o el degradado del `shape-outside` de `style`, para una caja de
+    /// contenido de `width` por `height`. `None` si aun no esta o no se puede leer (otro origen sin
+    /// CORS): la forma no se aplica. Cuando cambie, hay que avisar con [`Layout::images_changed`].
+    fn shape_mask(&self, _style: &ComputedStyle, _width: u32, _height: u32) -> Option<Rc<AlphaMask>> {
         None
     }
 }
@@ -308,6 +324,16 @@ impl Layout {
         self.tree.mark(doc, node);
     }
 
+    /// Llego (o fallo) una imagen. `true` si hay que volver a colocar: alguna forma sale de una.
+    pub fn images_changed(&mut self) -> bool {
+        if self.tree.image_shapes {
+            self.tree.shapes.clear();
+            self.tree.clear_caches();
+            self.stale = true;
+        }
+        self.tree.image_shapes
+    }
+
     /// Se insertaron, quitaron o movieron hijos de `parent`.
     pub fn children_changed(&mut self, doc: &Document, parent: NodeId) {
         self.tree.mark(doc, parent);
@@ -370,6 +396,7 @@ impl Layout {
         self.stale = false;
         let repl = self.replaced.clone();
         self.tree.update(doc, styles, &*repl);
+        self.tree.drop_stale_shapes();
         self.tree.find_path_users();
         self.tree.read_paths(doc);
         if self.tree.trims {
@@ -380,11 +407,14 @@ impl Layout {
             NONE => (0.0, 0.0),
             root => positioned::bars_to_keep(self.store.get(root), self.viewport),
         };
+        self.tree.shape_edges.visited.set(0);
         let mut e = Engine {
             t: &mut self.tree,
             f: &mut self.store,
             doc,
             text: &mut self.text,
+            repl: &*repl,
+            mask_pixels: 0,
             vw: self.viewport.0,
             vh: self.viewport.1,
             bar: self.bar,

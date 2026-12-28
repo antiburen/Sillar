@@ -3,6 +3,7 @@
 use crate::engine::{Engine, margins, padding, ratio_of, rtl};
 use crate::flex::{distribute, self_align};
 use crate::fragment::*;
+use crate::gaps;
 use crate::geom::{Rect, snap};
 use crate::grid_place::{Area, Axis, Place, SubAxis, place};
 use crate::limits::{MAX_GRID_END, MAX_SPANNED_TRACKS};
@@ -699,7 +700,13 @@ impl Engine<'_> {
         self.grid_oofs(b, st, &zones, f.padding_box(), &mut oofs);
         let mut f = self.settle_oofs_in(b, f, oofs, Some(&zones));
         let sizes = |t: &[Track]| t.iter().map(|k| k.base).collect();
+        let bands = |t: &[Track], at: &[(f32, f32)]| t.iter().zip(at).map(|(k, at)| (!k.collapsed).then_some(*at)).collect::<Vec<_>>();
+        let spots = p.items.iter().map(|i| (i.area.0 as usize, i.area.1 as usize, i.area.2 as usize, i.area.3 as usize));
+        // Sin ninguna raya no se calcula nada.
+        let ruled = gaps::wanted(st) != [false, false];
+        let gaps = ruled.then(|| gaps::grid(st, [&bands(&cols, &xs), &bands(&rows, &ys)], spots, (e.l, e.t), iw, right));
         let extra = f.extra.get_or_insert_with(Default::default);
+        extra.gaps = gaps;
         extra.tracks = Some((sizes(&cols), sizes(&rows)));
         extra.areas = areas;
         if matches!(st.misc.reading_flow, ReadingFlow::GridRows | ReadingFlow::GridColumns) {

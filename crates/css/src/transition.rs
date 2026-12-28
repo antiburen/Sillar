@@ -153,6 +153,7 @@ impl<'a> Pass<'a> {
             animated_custom: running.as_ref().and_then(|a| a.custom.as_deref()),
             pseudo: true,
             no_contents: false,
+            svg: false,
         };
         let style = self.style_from(data, &list, &input, false);
         *out.var_refs = out.var_refs.union(&self.scratch.var_refs);

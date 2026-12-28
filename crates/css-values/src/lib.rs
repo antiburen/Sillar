@@ -31,6 +31,7 @@ mod interpolate;
 mod matrix;
 pub mod position_try;
 
+mod gap_rules;
 #[doc(hidden)]
 pub mod media;
 pub mod motion;
@@ -41,6 +42,7 @@ pub mod properties;
 #[doc(hidden)]
 pub mod registered;
 pub mod shape;
+mod shape_outside;
 #[doc(hidden)]
 pub mod shorthand;
 mod text_box;
@@ -48,3 +50,4 @@ mod timeline;
 pub mod values;
 mod written;
 pub use corner::CornerShape;
+mod zoom;

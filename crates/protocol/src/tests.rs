@@ -570,6 +570,7 @@ fn samples_to_browser() -> Vec<ToBrowser> {
                 covers: vec![Rect::new(0, 0, 50, 20)],
                 input: false,
                 shape: Some(FrameShape { radii: [(8.0, 4.0); 4], k: [-100.0, 0.0, 1.0, 100.0], insets: [1.0, 2.0, 3.0, 4.0] }),
+                zoom: 1500,
             }],
         },
         ToBrowser::PostMessage { page: 1, doc: 2, target: WindowRef::Parent {}, target_origin: "*".into(), data: Bytes(vec![7; 16]), ports: vec![(3, 4)] },
@@ -976,12 +977,21 @@ fn frame_messages_are_bounded() {
                 covers: vec![Rect::new(0, 0, 1, 1); covers],
                 input: true,
                 shape: None,
+                zoom: 1000,
             })
             .collect(),
     };
     assert!(place(limits::MAX_FRAMES_PER_DOCUMENT, 1).validate().is_ok());
     assert!(place(limits::MAX_FRAMES_PER_DOCUMENT + 1, 0).validate().is_err());
     assert!(place(1, limits::MAX_FRAME_COVERS + 1).validate().is_err());
+    // Y el `zoom` del elemento: 0 vale (el navegador lo toma por 1); uno enorme, no.
+    for (zoom, ok) in [(0, true), (1_000_000, true), (1_000_001, false), (u32::MAX, false)] {
+        let mut m = place(1, 0);
+        if let ToBrowser::FramePlacements { frames, .. } = &mut m {
+            frames[0].zoom = zoom;
+        }
+        assert_eq!(m.validate().is_ok(), ok, "{zoom}");
+    }
     // La forma de las esquinas la manda contenido hostil: fuera de tope, el mensaje no vale.
     let shaped = |shape: FrameShape| {
         let mut m = place(1, 0);

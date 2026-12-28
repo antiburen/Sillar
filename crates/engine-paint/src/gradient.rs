@@ -5,9 +5,9 @@
 
 use crate::util;
 use sillar_css::values::{Extent, Gradient, GradientKind, GradientStop, LinearDirection, RadialSize};
-use sillar_css::{AbsColor, ColorSpace};
+use sillar_css::{AbsColor, Color, ColorSpace, ComputedStyle};
 use sillar_gfx::list::{Gradient as Out, GradientKind as Kind, Spread};
-use sillar_gfx::{Paint, Point, Rect, Transform};
+use sillar_gfx::{Builder, Paint, Point, Rect, RenderOptions, Renderer, Transform};
 use std::sync::Arc;
 
 /// Paradas maximas tras subdividir.
@@ -116,6 +116,20 @@ pub(crate) fn build(g: &Gradient, r: Rect, s: f32, current: AbsColor) -> Option<
     };
     let spread = if matches!(kind, Kind::Conic { .. }) && !g.repeating && span < 1.0 { Spread::Pad } else { spread };
     Some(Paint::Gradient(Arc::new(Out { kind, stops, spread, transform, premultiplied: true })))
+}
+
+/// El alfa de un degradado en una caja de `w` por `h` px, para la forma de `shape-outside`.
+pub fn gradient_alpha(g: &Gradient, st: &ComputedStyle, w: u32, h: u32) -> Option<(u32, u32, Arc<[u8]>)> {
+    if w == 0 || h == 0 {
+        return Some((0, 0, Arc::from([])));
+    }
+    let r = Rect::new(0.0, 0.0, w as f32, h as f32);
+    let mut list = Builder::new();
+    list.rect(r, build(g, r, 1.0, st.resolve_color(&Color::Current))?);
+    let renderer = Renderer::new(RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 16);
+    let mut pixels = vec![0u8; w as usize * h as usize * 4];
+    renderer.render(&list.finish(), &mut pixels, w, h, w as usize * 4, &[]);
+    Some((w, h, pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect()))
 }
 
 /// Paradas con su posicion como fraccion de la linea, en orden.

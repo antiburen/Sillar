@@ -3,6 +3,7 @@
 use crate::calc::{LengthPercentage, Range, parse_number};
 use crate::color::Color;
 use crate::context::Ctx;
+use crate::gap_rules;
 use crate::names::Names;
 use crate::parser::Parser;
 use crate::position_try::{PositionTryFallbacks, PositionTryOrder};
@@ -150,6 +151,36 @@ shorthands! {
          border_image_repeat];
     Outline "outline" [outline_width outline_style outline_color];
     ColumnRule "column-rule" [column_rule_width column_rule_style column_rule_color];
+    RowRule "row-rule" [row_rule_width row_rule_style row_rule_color];
+    Rule "rule" [column_rule_width column_rule_style column_rule_color row_rule_width row_rule_style row_rule_color];
+    RuleWidth "rule-width" [column_rule_width row_rule_width];
+    RuleStyle "rule-style" [column_rule_style row_rule_style];
+    RuleColor "rule-color" [column_rule_color row_rule_color];
+    RuleBreak "rule-break" [column_rule_break row_rule_break];
+    RuleVisibilityItems "rule-visibility-items" [column_rule_visibility_items row_rule_visibility_items];
+    ColumnRuleInsetCap "column-rule-inset-cap" [column_rule_inset_cap_start column_rule_inset_cap_end];
+    ColumnRuleInsetJunction "column-rule-inset-junction" [column_rule_inset_junction_start column_rule_inset_junction_end];
+    ColumnRuleInset "column-rule-inset"
+        [column_rule_inset_cap_start column_rule_inset_cap_end column_rule_inset_junction_start column_rule_inset_junction_end];
+    RowRuleInsetCap "row-rule-inset-cap" [row_rule_inset_cap_start row_rule_inset_cap_end];
+    RowRuleInsetJunction "row-rule-inset-junction" [row_rule_inset_junction_start row_rule_inset_junction_end];
+    RowRuleInset "row-rule-inset"
+        [row_rule_inset_cap_start row_rule_inset_cap_end row_rule_inset_junction_start row_rule_inset_junction_end];
+    RuleInsetCap "rule-inset-cap"
+        [column_rule_inset_cap_start column_rule_inset_cap_end row_rule_inset_cap_start row_rule_inset_cap_end];
+    RuleInsetJunction "rule-inset-junction"
+        [column_rule_inset_junction_start column_rule_inset_junction_end row_rule_inset_junction_start row_rule_inset_junction_end];
+    ColumnRuleInsetStart "column-rule-inset-start" [column_rule_inset_cap_start column_rule_inset_junction_start];
+    ColumnRuleInsetEnd "column-rule-inset-end" [column_rule_inset_cap_end column_rule_inset_junction_end];
+    RowRuleInsetStart "row-rule-inset-start" [row_rule_inset_cap_start row_rule_inset_junction_start];
+    RowRuleInsetEnd "row-rule-inset-end" [row_rule_inset_cap_end row_rule_inset_junction_end];
+    RuleInsetStart "rule-inset-start"
+        [column_rule_inset_cap_start column_rule_inset_junction_start row_rule_inset_cap_start row_rule_inset_junction_start];
+    RuleInsetEnd "rule-inset-end"
+        [column_rule_inset_cap_end column_rule_inset_junction_end row_rule_inset_cap_end row_rule_inset_junction_end];
+    RuleInset "rule-inset"
+        [column_rule_inset_cap_start column_rule_inset_cap_end column_rule_inset_junction_start column_rule_inset_junction_end
+         row_rule_inset_cap_start row_rule_inset_cap_end row_rule_inset_junction_start row_rule_inset_junction_end];
     Columns "columns" [column_width column_count];
     Background "background"
         [background_image background_position_x background_position_y background_size
@@ -845,13 +876,42 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         | S::BorderInlineStart
         | S::BorderInlineEnd
         | S::Outline
-        | S::ColumnRule
         | S::Columns
         | S::FlexFlow
         | S::TextDecoration
         | S::WebkitTextStroke
         | S::TextEmphasis
         | S::TextWrap => any_order(ids, p, cx)?,
+        // Una sola raya se lee como las demas; una lista, por entradas.
+        S::ColumnRule | S::RowRule => {
+            let mut single = false;
+            let _ = p.attempt(|p| {
+                single = gap_rules::is_single(p, cx);
+                None::<()>
+            });
+            if single { any_order(ids, p, cx)? } else { gap_rules::parse_shorthand(sh, p, cx)? }
+        }
+        S::Rule
+        | S::RuleWidth
+        | S::RuleStyle
+        | S::RuleColor
+        | S::RuleBreak
+        | S::RuleVisibilityItems
+        | S::ColumnRuleInsetCap
+        | S::ColumnRuleInsetJunction
+        | S::ColumnRuleInset
+        | S::RowRuleInsetCap
+        | S::RowRuleInsetJunction
+        | S::RowRuleInset
+        | S::RuleInsetCap
+        | S::RuleInsetJunction
+        | S::RuleInset
+        | S::ColumnRuleInsetStart
+        | S::ColumnRuleInsetEnd
+        | S::RowRuleInsetStart
+        | S::RowRuleInsetEnd
+        | S::RuleInsetStart
+        | S::RuleInsetEnd => gap_rules::parse_shorthand(sh, p, cx)?,
         S::Border | S::BorderBlock | S::BorderInline => {
             let side = any_order(&ids[..3], p, cx)?;
             // `border` restablece ademas border-image.
@@ -1261,8 +1321,9 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
         {
             css[..3].join(" ")
         }
+        S::ColumnRule | S::RowRule if gap_rules::is_list(&values) => gap_rules::serialize_list(&values, computed)?,
         // El estilo `none` se calla; la anchura y el color, no.
-        S::ColumnRule if computed => {
+        S::ColumnRule | S::RowRule if computed => {
             if is_initial(1) {
                 format!("{} {}", css[0], css[2])
             } else {
@@ -1278,7 +1339,33 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
         | S::BorderInlineStart
         | S::BorderInlineEnd
         | S::Outline
-        | S::ColumnRule => non_initial(0..3, 0),
+        | S::ColumnRule
+        | S::RowRule => non_initial(0..3, 0),
+        // Los dos ejes iguales, o no hay forma corta.
+        S::Rule => {
+            let [a, b] = [ShorthandId::ColumnRule, ShorthandId::RowRule].map(|sh| compose(sh, get, computed));
+            a.filter(|a| Some(a) == b.as_ref())?
+        }
+        S::RuleWidth
+        | S::RuleStyle
+        | S::RuleColor
+        | S::RuleBreak
+        | S::RuleVisibilityItems
+        | S::ColumnRuleInsetStart
+        | S::ColumnRuleInsetEnd
+        | S::RowRuleInsetStart
+        | S::RowRuleInsetEnd
+        | S::RuleInsetStart
+        | S::RuleInsetEnd => css.windows(2).all(|w| w[0] == w[1]).then(|| css[0].clone())?,
+        S::ColumnRuleInsetCap | S::ColumnRuleInsetJunction | S::RowRuleInsetCap | S::RowRuleInsetJunction => gap_rules::pair(&css[0], &css[1]),
+        S::RuleInsetCap | S::RuleInsetJunction => (css[..2] == css[2..]).then(|| gap_rules::pair(&css[0], &css[1]))?,
+        S::ColumnRuleInset | S::RowRuleInset | S::RuleInset => {
+            if css.len() == 8 && css[..4] != css[4..] {
+                return None;
+            }
+            let (cap, junction) = (gap_rules::pair(&css[0], &css[1]), gap_rules::pair(&css[2], &css[3]));
+            if cap == junction { cap } else { format!("{cap} / {junction}") }
+        }
         S::Columns | S::FlexFlow | S::TextWrap => non_initial(0..2, 0),
         S::TextBox => match (css[0].as_str(), css[1].as_str()) {
             ("none", "auto") => "normal".into(),

@@ -53,7 +53,7 @@ impl ComputedStyle {
     /// Valor computado serializado de una propiedad, shorthand o propiedad personalizada.
     /// Cadena vacia si el nombre no se reconoce.
     pub fn property_value(&self, name: &str) -> String {
-        self.serialize(name, &|v| v)
+        self.unzoomed().serialize(name, &|v| v)
     }
 
     /// Como [`Self::property_value`], con `currentcolor` sustituido en las propiedades de
@@ -82,8 +82,9 @@ impl ComputedStyle {
 
     fn resolved_with(&self, name: &str, url: Option<&dyn Fn(&UrlRef) -> UrlRef>) -> String {
         use PropertyValue as V;
-        self.serialize(name, &|v| {
-            let c = |c: &Color| Color::Abs(self.resolve_color(c));
+        let this = self.unzoomed();
+        this.serialize(name, &|v| {
+            let c = |c: &Color| Color::Abs(this.resolve_color(c));
             let v = match url {
                 Some(url) => map_urls(v, url),
                 None => v,
@@ -91,7 +92,7 @@ impl ComputedStyle {
             match &v {
                 V::background_color(x) => V::background_color(c(x)),
                 // Con el reloj, `auto` se lee como `0s` (css-animations-2 4.1).
-                V::animation_duration(x) if self.animation.animation_timeline[..] == [AnimationTimeline::Auto] => {
+                V::animation_duration(x) if this.animation.animation_timeline[..] == [AnimationTimeline::Auto] => {
                     V::animation_duration(x.iter().map(|d| AnimationDuration(Some(d.0.unwrap_or_default()))).collect::<Vec<_>>().into())
                 }
                 V::border_top_color(x) => V::border_top_color(c(x)),
@@ -99,7 +100,8 @@ impl ComputedStyle {
                 V::border_bottom_color(x) => V::border_bottom_color(c(x)),
                 V::border_left_color(x) => V::border_left_color(c(x)),
                 V::outline_color(x) => V::outline_color(c(x)),
-                V::column_rule_color(x) => V::column_rule_color(c(x)),
+                V::column_rule_color(x) => V::column_rule_color(x.map(c)),
+                V::row_rule_color(x) => V::row_rule_color(x.map(c)),
                 V::text_decoration_color(x) => V::text_decoration_color(c(x)),
                 V::webkit_text_fill_color(x) => V::webkit_text_fill_color(c(x)),
                 V::webkit_text_stroke_color(x) => V::webkit_text_stroke_color(c(x)),
@@ -119,7 +121,7 @@ impl ComputedStyle {
                 V::stroke(x) => V::stroke(x.map_color(c)),
                 // Los numeros sin unidad ya son pixeles, y los trazados pasan a absolutos.
                 V::stroke_width(x) => V::stroke_width(x.computed()),
-                V::line_height(LineHeight::Number(n)) => V::line_height(LineHeight::Length(n * self.font.font_size.0)),
+                V::line_height(LineHeight::Number(n)) => V::line_height(LineHeight::Length(n * this.font.font_size.0)),
                 V::stroke_dashoffset(x) => V::stroke_dashoffset(x.computed()),
                 V::stroke_dasharray(x) => V::stroke_dasharray(x.computed()),
                 V::cx(x) => V::cx(x.computed()),
@@ -163,6 +165,7 @@ fn map_urls(v: PropertyValue, url: &dyn Fn(&UrlRef) -> UrlRef) -> PropertyValue 
         V::background_image(l) => V::background_image(list(&l)),
         V::mask_image(l) => V::mask_image(list(&l)),
         V::list_style_image(i) => V::list_style_image(image(&i)),
+        V::shape_outside(ShapeOutside::Image(i)) => V::shape_outside(ShapeOutside::Image(image(&i))),
         V::border_image_source(i) => V::border_image_source(image(&i)),
         V::cursor(mut x) => {
             x.images = x.images.iter().map(|(u, hot)| (url(u), *hot)).collect();

@@ -117,7 +117,7 @@ impl Engine<'_> {
         let mut later = Vec::new();
         let fit = self.fit_line(k, from, (t.area, y, indent, 1.0, cap), bfc, out, &mut later);
         let (ox, oy) = t.area.origin;
-        let (l, r) = bfc.band(oy + y, 1.0, ox + t.area.x, ox + t.area.x + t.area.w);
+        let (l, r) = bfc.line_band(oy + y, 1.0, ox + t.area.x, ox + t.area.x + t.area.w);
         let room = r - l - indent;
         // Se deshace lo anotado en los segmentos de la linea probada.
         let touched = match &fit {

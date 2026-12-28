@@ -112,6 +112,8 @@ pub struct Slot {
     pub input: bool,
     /// Sus esquinas, si tienen forma, en pixeles respecto a `rect`.
     pub shape: Option<Shape>,
+    /// El `zoom` CSS del elemento, en milesimas: el documento de dentro se amplia con el.
+    pub zoom: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -391,7 +393,7 @@ impl Recorder {
     }
 
     /// Anota el hueco del marco `key`, que ocupa `r` en las coordenadas actuales.
-    pub fn frame_slot(&mut self, key: u32, r: &Rect, input: bool, corners: impl Into<Corners>) {
+    pub fn frame_slot(&mut self, key: u32, r: &Rect, input: bool, corners: impl Into<Corners>, zoom: u32) {
         if !r.is_finite() || self.slots.len() >= crate::MAX_FRAMES {
             return;
         }
@@ -405,7 +407,7 @@ impl Recorder {
             Corners::Shaped(s) if t.b == 0.0 && t.c == 0.0 && t.a > 0.0 && t.d > 0.0 => Some(s.scaled(t.a, t.d)),
             _ => None,
         };
-        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space, input, shape });
+        self.slots.push(Slot { key, rect, clip, mark: self.marks.len() as u32, space: self.space, input, shape, zoom });
     }
 
     pub fn rounded_rect(&mut self, r: Rect, corners: impl Into<Corners>, p: impl Into<Paint>) {

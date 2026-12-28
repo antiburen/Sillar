@@ -1276,6 +1276,8 @@ pub trait FrameView {
     fn scroll(&mut self, doc: &Document, node: Option<NodeId>, to: (f64, f64), behavior: ScrollBehavior, relative: bool);
     fn offset_box(&mut self, doc: &Document, node: NodeId) -> OffsetBox;
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<BoxSizes>;
+    /// El zoom efectivo del elemento (`currentCSSZoom`); 1 si no se pinta.
+    fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64;
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>;
     fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>;
     fn computed_style(&mut self, doc: &Document, node: NodeId, pseudo: Option<&str>) -> Option<Rc<sillar_css::ComputedStyle>>;
@@ -1563,6 +1565,10 @@ pub trait Host {
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<BoxSizes> {
         let _ = (doc, node);
         None
+    }
+    fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64 {
+        let _ = (doc, node);
+        1.0
     }
     /// Geometria de un elemento de SVG (`getBBox`, `getTotalLength`); con `at`, tambien el punto
     /// a esa distancia del trazado. `None` si no hay.

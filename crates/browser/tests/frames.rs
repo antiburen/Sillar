@@ -3098,7 +3098,7 @@ fn hostile_main() -> ! {
         let clip = if hidden { Rect::new(0, 0, 0, 0) } else { Rect::new(10, 10, 100, 100) };
         send(&ToBrowser::FramePlacements {
             page,
-            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true, shape: None }],
+            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true, shape: None, zoom: 1000 }],
         });
         if scenario == "agente" {
             // Todo lo que puede pedir de sus marcos la pagina de arriba: un `blob:` del otro origen,
@@ -3208,6 +3208,21 @@ fn hostile_main() -> ! {
             "suplantar" => {
                 send(&post(1, WindowRef::Child { frame: 7 }, "*", "soy tu padre"));
             }
+            "ampliado" => {
+                send(&post(page, WindowRef::Parent {}, "*", "listo"));
+                while let Ok(b) = chan.recv() {
+                    match ToRenderer::decode(&b) {
+                        Ok(ToRenderer::Zoom { factor, .. }) => {
+                            say(format!("ampliado por {factor}."));
+                        }
+                        Ok(ToRenderer::Ping { seq }) => {
+                            send(&ToBrowser::Pong { seq });
+                        }
+                        Ok(ToRenderer::Shutdown {}) | Err(_) => break,
+                        _ => {}
+                    }
+                }
+            }
             "colocar" => {
                 send(&ToBrowser::FramePlacements {
                     page: 1,
@@ -3218,6 +3233,7 @@ fn hostile_main() -> ! {
                         covers: vec![],
                         input: true,
                         shape: None,
+                        zoom: 1000,
                     }],
                 });
             }
@@ -3477,10 +3493,26 @@ fn hostile_main() -> ! {
                     for clip in [Rect::new(10, 10, 100, 100), Rect::new(0, 0, 0, 0)] {
                         send(&ToBrowser::FramePlacements {
                             page,
-                            frames: vec![FramePlacement { frame: 7, rect: Rect::new(10, 10, 100, 100), clip, covers: vec![], input: true, shape: None }],
+                            frames: vec![FramePlacement {
+                                frame: 7,
+                                rect: Rect::new(10, 10, 100, 100),
+                                clip,
+                                covers: vec![],
+                                input: true,
+                                shape: None,
+                                zoom: 1000,
+                            }],
                         });
                     }
                 }
+            }
+            // "ampliado": el marco ya escucha; su elemento pasa a tener `zoom: 2`.
+            Ok(ToRenderer::FrameMessage { .. }) if scenario == "ampliado" && !framed => {
+                let rect = Rect::new(10, 10, 100, 100);
+                send(&ToBrowser::FramePlacements {
+                    page,
+                    frames: vec![FramePlacement { frame: 7, rect, clip: rect, covers: vec![], input: true, shape: None, zoom: 2000 }],
+                });
             }
             Ok(ToRenderer::FrameMessage { source, origin, data, .. }) => {
                 say(format!("mensaje origen={origin} fuente={source:?} datos={}", text_of(&data.0)));
@@ -3724,6 +3756,14 @@ fn hostile_renderers_cannot_remove_sandbox_flags() {
     let mut p = processes("hostile_child_entry", env);
     let page = load(&mut p, &net(), &a.url("/"));
     check(&mut p, page);
+}
+
+/// El `zoom` CSS del elemento de un marco llega a la pagina de dentro como su zoom.
+#[test]
+fn css_zoom_of_a_frame_element_zooms_its_page() {
+    let (mut p, page, _a, _b) = hostile("ampliado");
+    let mut seen = Seen::default();
+    assert!(console_has(&mut p, &mut seen, page, "ampliado por 2."), "{:#?}", p.console(page));
 }
 
 /// Hablar en nombre de una pagina de otro renderer (mensajes, colocacion de marcos,

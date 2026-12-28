@@ -152,9 +152,21 @@ impl Engine<'_> {
             f.lines = Some(l);
         }
         f.kids = kids.into();
-        if st.misc.column_rule_width.0 > 0.0 && starts.len() > 1 {
-            let rule = |i: usize| (e.l + (i as f32 + 1.0) * (cw + gap) - gap / 2.0, col_h);
-            f.extra.get_or_insert_with(Default::default).rules = (0..starts.len() - 1).map(rule).collect();
+        // Las rayas van entre columnas con contenido (`normal`, `between`); con `around` tambien
+        // junto a la ultima, y con `all` entre todas.
+        let filled = if atoms.is_empty() { 0 } else { starts.len() };
+        let slots = n.max(filled).saturating_sub(1);
+        let rules = match st.rare_box.column_rule_visibility_items {
+            RuleVisibility::Normal | RuleVisibility::Between => filled.saturating_sub(1),
+            RuleVisibility::Around => filled.min(slots),
+            RuleVisibility::All => slots,
+        };
+        let rules = rules.min(crate::limits::MAX_GAP_SEGMENTS);
+        if rules > 0 && crate::gaps::wanted(&st)[0] {
+            // Con `rtl` el primer hueco es el de la derecha.
+            let at = |i: usize| e.l + (if flip { n as f32 - 1.0 - i as f32 } else { i as f32 + 1.0 }) * (cw + gap) - gap / 2.0;
+            let gaps = crate::gaps::columns((0..rules).map(at), f.content_box().y, col_h);
+            f.extra.get_or_insert_with(Default::default).gaps = Some(Box::new(gaps));
         }
         self.finish_overflow(&mut f);
         let oofs = one.extra.map(|e| e.oofs).unwrap_or_default();

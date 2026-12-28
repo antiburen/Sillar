@@ -133,6 +133,8 @@ impl View {
             frame_margin: (crate::frames::margin(e.attr("marginwidth")), crate::frames::margin(e.attr("marginheight"))),
             video_overlay: false,
             gl_overlay: false,
+            // El `zoom` CSS del marco amplia su documento.
+            zoom: self.env.zoom * st.zoom_factor(),
             ..self.env.clone()
         })
     }
@@ -203,6 +205,9 @@ impl FrameView for FrameBridge<'_> {
     }
     fn box_sizes(&mut self, doc: &Document, node: NodeId) -> Option<w::BoxSizes> {
         self.0.box_sizes(doc, node)
+    }
+    fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64 {
+        self.0.current_zoom(doc, node)
     }
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId> {
         self.0.element_from_point(doc, x, y)

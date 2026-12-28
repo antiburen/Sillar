@@ -4,9 +4,11 @@
 //! se atraviesan depende solo del estilo y del arbol, asi que basta una pasada.
 
 use crate::classify::pct_height;
-use crate::engine::{Engine, margins, padding, ratio_of, rtl};
+use crate::engine::{Engine, margins, padding, ratio_of, rtl, style_border};
+use crate::float_shape::{FloatBoxes, FloatShape, shape_margin};
 use crate::fragment::*;
 use crate::geom::{Rect, Sides, snap};
+use crate::limits::MAX_SHAPE_MASK_PIXELS;
 use crate::lines::{LineArea, LineOut};
 use crate::positioned::relative_offset;
 use crate::tree::{Kind, NONE, Part, flag::*};
@@ -29,6 +31,10 @@ pub(crate) struct Bfc {
     lowest: [Option<f32>; 2],
     /// Ningun flotado puede quedar por encima de los anteriores.
     last_top: f32,
+    /// Alguno tiene `shape-outside`.
+    pub shaped: bool,
+    /// El alto de linea del parrafo en curso: la franja en la que se miran las formas.
+    pub tall: f32,
     /// Altura minima consultada. Con margenes negativos, el contenido de una caja puede subir
     /// por encima de ella y encontrarse con flotados que la caja no toca.
     reach: Cell<f32>,
@@ -45,6 +51,7 @@ impl Bfc {
         self.deepest.push(d.max(f.rect.bottom()));
         let side = &mut self.lowest[usize::from(f.left)];
         *side = Some(side.map_or(f.rect.bottom(), |d| d.max(f.rect.bottom())));
+        self.shaped |= f.shape.is_some();
         self.floats.push(f);
     }
 
@@ -76,12 +83,47 @@ impl Bfc {
         (a, b)
     }
 
+    /// El hueco de una linea: como [`Bfc::band`], pero junto a un flotado con forma cuenta donde
+    /// llega esta, en una franja del alto de la linea (`tall` como poco).
+    pub fn line_band(&self, y: f32, h: f32, l: f32, r: f32) -> (f32, f32) {
+        if !self.shaped {
+            return self.band(y, h, l, r);
+        }
+        self.touch(y);
+        let (mut a, mut b) = (l, r);
+        for f in self.below(y) {
+            let h = if f.shape.is_some() { h.max(self.tall) } else { h };
+            if f.rect.y >= y + h.max(0.02) || f.rect.h <= 0.0 {
+                continue;
+            }
+            let (from, to) = match &f.shape {
+                None => (f.rect.x, f.rect.right()),
+                Some(s) => match s.extent(y - f.rect.y, y - f.rect.y + h.max(0.02)) {
+                    Some((lo, hi)) => (snap(f.rect.x + lo), snap(f.rect.x + hi)),
+                    None => continue,
+                },
+            };
+            if f.left { a = a.max(to) } else { b = b.min(from) }
+        }
+        (a, b)
+    }
+
+    /// Donde vuelve a probar una linea que no cabe: junto a una forma el hueco puede abrirse antes
+    /// de que acabe el flotado, asi que baja de pixel en pixel (o a saltos, si es muy alto).
+    pub fn next_line_edge(&self, y: f32) -> Option<f32> {
+        let edge = self.next_edge(y)?;
+        if !self.shaped || !self.below(y).any(|f| f.shape.is_some()) {
+            return Some(edge);
+        }
+        Some(edge.min(y + ((edge - y) / 512.0).max(1.0)))
+    }
+
     /// Siguiente altura en la que termina algun flotado.
     pub fn next_edge(&self, y: f32) -> Option<f32> {
         self.below(y).map(|f| f.rect.bottom()).reduce(f32::min)
     }
 
-    fn place(&mut self, size: (f32, f32), left: bool, y: f32, l: f32, r: f32) -> (f32, f32) {
+    fn place(&mut self, size: (f32, f32), left: bool, shape: Option<Rc<FloatShape>>, (y, l, r): (f32, f32, f32)) -> (f32, f32) {
         let (w, h) = size;
         let mut y = y;
         self.touch(y);
@@ -99,7 +141,7 @@ impl Bfc {
             }
         };
         let x = if left { a } else { b - w };
-        self.add(FloatBox { rect: Rect::new(x, y, w, h.max(0.0)), left });
+        self.add(FloatBox { rect: Rect::new(x, y, w, h.max(0.0)), left, shape });
         (x, y)
     }
 
@@ -708,7 +750,7 @@ impl Engine<'_> {
             bfc.touch(y - above(self, f));
             if let Some(e) = &self.f.get(f).extra {
                 for b in &e.floats {
-                    bfc.add(FloatBox { rect: b.rect.shift(x, y), ..*b });
+                    bfc.add(FloatBox { rect: b.rect.shift(x, y), ..b.clone() });
                 }
             }
             return f;
@@ -726,7 +768,7 @@ impl Engine<'_> {
         }
         if bfc.floats.len() > n {
             let own = bfc.floats[n..].iter();
-            f.extra.get_or_insert_with(Default::default).floats = own.map(|b| FloatBox { rect: b.rect.shift(-x, -y), ..*b }).collect();
+            f.extra.get_or_insert_with(Default::default).floats = own.map(|b| FloatBox { rect: b.rect.shift(-x, -y), ..b.clone() }).collect();
         }
         if clean {
             self.remember(c, cs, f)
@@ -841,6 +883,42 @@ impl Engine<'_> {
         w + m.hor()
     }
 
+    /// La forma de `shape-outside` del flotado `c`, con caja de borde de `border_box` y margenes
+    /// `margin` (los del eje en que se coloca).
+    fn float_shape(&mut self, c: u32, border_box: (f32, f32), margin: Sides, cb_w: f32) -> Option<Rc<FloatShape>> {
+        if self.st(c).rare_box.shape_outside == ShapeOutside::None {
+            return None;
+        }
+        let st = self.t.paint_style(c).clone();
+        let turned = self.t.b(c).is(TURNED);
+        let boxes = FloatBoxes {
+            border_box: if turned { (border_box.1, border_box.0) } else { border_box },
+            margin: if turned { margins(&st, cb_w).used() } else { margin },
+            border: style_border(&st),
+            padding: padding(&st, cb_w),
+            shape_margin: shape_margin(&st, cb_w),
+            turned,
+        };
+        // La de la pasada anterior vale mientras no cambie lo que la decide.
+        if let Some((old, at, shape)) = self.t.shapes.get(&c)
+            && Rc::ptr_eq(old, &st)
+            && *at == boxes
+        {
+            return Some(shape.clone());
+        }
+        // Antes de hacer otra se suelta la que hubiera, con sus tramos.
+        self.t.shapes.remove(&c);
+        self.t.image_shapes |= st.rare_box.shape_outside.image().is_some();
+        let (repl, spent) = (self.repl, &mut self.mask_pixels);
+        let mask = |w: u32, h: u32| {
+            *spent = spent.saturating_add(w as usize * h as usize);
+            (*spent <= MAX_SHAPE_MASK_PIXELS).then(|| repl.shape_mask(&st, w, h)).flatten()
+        };
+        let shape = Rc::new(FloatShape::new(&st, &boxes, &self.t.shape_edges, mask)?);
+        self.t.shapes.insert(c, (st, boxes, shape.clone()));
+        Some(shape)
+    }
+
     /// Coloca un flotado en `span` (izquierda, derecha, altura minima del contexto).
     pub fn place_float(&mut self, c: u32, bfc: &mut Bfc, span: (f32, f32, f32), cs: (f32, Option<f32>)) -> Link {
         let st = self.st(c);
@@ -854,7 +932,8 @@ impl Engine<'_> {
             y = y.max(d);
         }
         let size = ((fw + m.hor()).max(0.0), fh + m.ver());
-        let (x, y) = bfc.place(size, is_left(&st, host_rtl), y, span.0, span.1);
+        let shape = self.float_shape(c, (fw, fh), m, cs.0);
+        let (x, y) = bfc.place(size, is_left(&st, host_rtl), shape, (y, span.0, span.1));
         let rel = self.relative_shift(c, cs);
         Link { frag, x: x + m.l + rel.0, y: y + m.t + rel.1 }
     }

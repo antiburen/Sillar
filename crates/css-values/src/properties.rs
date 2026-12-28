@@ -7,6 +7,7 @@ use crate::color::Color;
 use crate::context::Ctx;
 use crate::corner::CornerShape;
 use crate::custom::CustomMap;
+use crate::gap_rules::{GapList, RuleBreak, RuleInset, RuleOverlap, RuleVisibility};
 use crate::motion::{OffsetAnchor, OffsetPath, OffsetPosition, OffsetRotate};
 use crate::names::Names;
 use crate::parser::Parser;
@@ -209,9 +210,12 @@ macro_rules! properties {
             }
 
             /// Estilo que hereda de `parent`: grupos heredados compartidos, el resto inicial.
+            /// Si `parent` es un usado con `zoom`, el resultado tambien.
             #[doc(hidden)] // interno de sillar-css
             pub fn inheriting(parent: &Self, initial: &Self) -> Self {
-                Self {
+                let used = parent;
+                let parent = parent.unzoomed();
+                let mut style = Self {
                     $( $gfield: if $inherited { parent.$gfield.clone() } else { initial.$gfield.clone() }, )*
                     custom: CustomMap::heritable(&parent.custom),
                     original_display: initial.original_display,
@@ -220,7 +224,9 @@ macro_rules! properties {
                     svg_declared: 0,
                     name_scopes: NameScopes::default(),
                     position_tries: None,
-                }
+                };
+                style.apply_zoom(Some(used), false);
+                style
             }
 
             pub(crate) fn get_physical(&self, id: LonghandId) -> Option<PropertyValue> {
@@ -622,9 +628,6 @@ properties! {
         column_width "column-width": AutoLength = AutoLength::Auto, ps::column_width;
         column_fill "column-fill": ColumnFill = ColumnFill::Balance;
         column_span "column-span": ColumnSpan = ColumnSpan::None;
-        column_rule_width "column-rule-width": Length = Length(3.0), ps::border_width;
-        column_rule_style "column-rule-style": BorderStyle = BorderStyle::None;
-        column_rule_color "column-rule-color": Color = Color::Current;
         line_clamp "-webkit-line-clamp": AutoInteger = AutoInteger::Auto, ps::line_clamp;
         box_orient "-webkit-box-orient": BoxOrient = BoxOrient::Horizontal;
         view_transition_name "view-transition-name": ViewTransitionName = ViewTransitionName(None);
@@ -696,6 +699,29 @@ properties! {
         corner_top_right_shape "corner-top-right-shape": CornerShape = CornerShape::ROUND;
         corner_bottom_right_shape "corner-bottom-right-shape": CornerShape = CornerShape::ROUND;
         corner_bottom_left_shape "corner-bottom-left-shape": CornerShape = CornerShape::ROUND;
+        shape_outside "shape-outside": ShapeOutside = ShapeOutside::None;
+        shape_margin "shape-margin": ShapeMargin = ShapeMargin(LengthPercentage::Px(0.0));
+        shape_image_threshold "shape-image-threshold": ShapeThreshold = ShapeThreshold(0.0);
+        zoom "zoom": Zoom = Zoom::NORMAL;
+        column_rule_width "column-rule-width": GapList<Length> = GapList::INITIAL;
+        column_rule_style "column-rule-style": GapList<BorderStyle> = GapList::INITIAL;
+        column_rule_color "column-rule-color": GapList<Color> = GapList::INITIAL;
+        row_rule_width "row-rule-width": GapList<Length> = GapList::INITIAL;
+        row_rule_style "row-rule-style": GapList<BorderStyle> = GapList::INITIAL;
+        row_rule_color "row-rule-color": GapList<Color> = GapList::INITIAL;
+        column_rule_break "column-rule-break": RuleBreak = RuleBreak::Normal;
+        row_rule_break "row-rule-break": RuleBreak = RuleBreak::Normal;
+        column_rule_visibility_items "column-rule-visibility-items": RuleVisibility = RuleVisibility::Normal;
+        row_rule_visibility_items "row-rule-visibility-items": RuleVisibility = RuleVisibility::Normal;
+        column_rule_inset_cap_start "column-rule-inset-cap-start": RuleInset = RuleInset::Zero;
+        column_rule_inset_cap_end "column-rule-inset-cap-end": RuleInset = RuleInset::Zero;
+        column_rule_inset_junction_start "column-rule-inset-junction-start": RuleInset = RuleInset::Zero;
+        column_rule_inset_junction_end "column-rule-inset-junction-end": RuleInset = RuleInset::Zero;
+        row_rule_inset_cap_start "row-rule-inset-cap-start": RuleInset = RuleInset::Zero;
+        row_rule_inset_cap_end "row-rule-inset-cap-end": RuleInset = RuleInset::Zero;
+        row_rule_inset_junction_start "row-rule-inset-junction-start": RuleInset = RuleInset::Zero;
+        row_rule_inset_junction_end "row-rule-inset-junction-end": RuleInset = RuleInset::Zero;
+        rule_overlap "rule-overlap": RuleOverlap = RuleOverlap::RowOverColumn;
     }
     logical {
         margin_block_start "margin-block-start" => margin_top, Side(0);
@@ -916,11 +942,12 @@ impl ComputedStyle {
 
     /// Valor computado de una propiedad; las logicas se traducen segun este mismo estilo.
     pub fn get(&self, id: LonghandId) -> PropertyValue {
-        let phys = id.physical(self.text.writing_mode, self.text.direction);
-        match self.get_physical(phys) {
+        let style = self.unzoomed();
+        let phys = id.physical(style.text.writing_mode, style.text.direction);
+        match style.get_physical(phys) {
             Some(v) => v,
             // Inalcanzable: `physical` siempre devuelve una propiedad con almacenamiento.
-            None => PropertyValue::display(self.layout.display),
+            None => PropertyValue::display(style.layout.display),
         }
     }
 
