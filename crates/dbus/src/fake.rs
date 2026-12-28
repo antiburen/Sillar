@@ -6,8 +6,16 @@ use crate::message::{self, FIXED, Kind, Message};
 use crate::wire::Value;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::sync::{Arc, Mutex, PoisonError};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
+
+/// Un usuario delante de los dialogos: lo que contesta a cada uno, en orden, y lo que le pidieron.
+#[derive(Default)]
+pub struct Desk {
+    pub answers: VecDeque<Vec<String>>,
+    pub asked: Vec<Message>,
+}
 
 pub struct Bus {
     /// Lo que da `ReadAll`: espacio, clave y valor.
@@ -30,6 +38,8 @@ pub struct Bus {
     pub chosen: Vec<String>,
     /// Las llamadas recibidas.
     pub calls: Vec<Message>,
+    /// Lo que se elige en cada dialogo, compartido entre las conexiones; sin el, siempre `chosen`.
+    pub desk: Option<Arc<Mutex<Desk>>>,
     pub(crate) input: Vec<u8>,
     pub(crate) output: VecDeque<u8>,
     pub(crate) greeted: bool,
@@ -50,6 +60,7 @@ impl Default for Bus {
             chooser: 4,
             chosen: Vec::new(),
             calls: Vec::new(),
+            desk: None,
             input: Vec::new(),
             output: VecDeque::new(),
             greeted: false,
@@ -133,6 +144,8 @@ impl Bus {
         match call.member.as_deref().filter(|_| !missing) {
             Some("Hello") => self.answer(&call, &[Value::Str(":1.42".into())], BUS),
             Some("AddMatch") => self.answer(&call, &[], BUS),
+            // El nombre es de quien lo pide.
+            Some("RequestName") => self.answer(&call, &[Value::Uint32(1)], BUS),
             Some("StartServiceByName") => self.answer(&call, &[Value::Uint32(1)], BUS),
             Some("GetNameOwner") if !owner.is_empty() => self.answer(&call, &[Value::Str(owner)], BUS),
             Some("ReadAll") => {
@@ -154,6 +167,13 @@ impl Bus {
             Some("Inhibit") => self.request(&call, "sillar", Vec::new()),
             Some("Get") if self.chooser > 0 => self.answer(&call, &[Value::Variant(Box::new(Value::Uint32(self.chooser)))], &owner),
             Some("OpenFile" | "SaveFile") => {
+                if let Some(desk) = &self.desk {
+                    let mut desk = desk.lock().unwrap_or_else(PoisonError::into_inner);
+                    desk.asked.push(call.clone());
+                    self.chosen = desk.answers.pop_front().unwrap_or_default();
+                    // Sin nada que elegir, el usuario lo cancela.
+                    self.response = Some(u32::from(self.chosen.is_empty()));
+                }
                 let uris = Value::Array("s".into(), self.chosen.iter().cloned().map(Value::Str).collect());
                 self.request(&call, "sillar", vec![("uris".into(), Value::Variant(Box::new(uris)))]);
             }

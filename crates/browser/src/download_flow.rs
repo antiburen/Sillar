@@ -50,7 +50,7 @@ impl App {
         // Sin los ajustes no se sabe si queria que se le preguntara: se le pregunta.
         let ask = self.s.profile.settings.ask_download_location || self.s.profile.settings_unread();
         let mut note = None;
-        // Las pruebas no abren dialogos; en Linux aun no hay ninguno que abrir.
+        // Las pruebas no abren dialogos; en Linux los pide al portal, y con `cargo x compositor` no hay bus.
         if ask && (!self.s.test || cfg!(target_os = "linux")) {
             match sillar_sys::window::dialog::save_file_in(Some(&self.windows[w].win), s::SAVE_AS, &[], name, Some(&dir)) {
                 Ok(chosen) => return chosen.map(|p| (p, None)),

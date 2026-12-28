@@ -31,6 +31,7 @@ mod form_privacy;
 pub mod history;
 mod history_menu;
 pub mod identity;
+mod ime;
 use sillar_instance as instance;
 mod leave;
 mod media_panel;

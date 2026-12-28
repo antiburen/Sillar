@@ -266,7 +266,7 @@ pub trait EngineHost {
     }
     /// Lo que la Navigation API pide al historial.
     fn history_command(&mut self, command: sillar_webapi::HistoryCommand);
-    fn text_input_state(&mut self, editable: bool, caret: Rect);
+    fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: Rect, around: Option<(String, usize, usize)>);
     /// Marca una zona para repintar (`None` = toda la pagina).
     fn invalidate(&mut self, rect: Option<Rect>);
     /// Pide un `tick` en el proximo fotograma.

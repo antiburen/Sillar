@@ -292,6 +292,8 @@ impl Drop for Window {
     fn drop(&mut self) {
         // Con la conexion rota no queda nada que deshacer.
         self.send(|c, id| c.destroy_window(id));
+        // Sin la ventana no queda quien atienda al panel.
+        let _ = self.shared.set_media(self.id, None);
         let id = WindowId(self.id as usize);
         self.shared.queue.borrow_mut().retain(|e| !matches!(e, Event::Window { id: of, .. } if *of == id));
         if self.shared.focus.get() == Some(self.id) {
@@ -643,15 +645,20 @@ impl Window {
         self.send(|c, id| c.cancel_ime(id));
     }
 
-    /// Lo que tiene el teclado es una contrasena: no hay metodo de entrada. Solo en Linux.
+    /// Lo que tiene el teclado es una contrasena: no hay metodo de entrada.
     pub fn set_ime_password(&self, password: bool) {
         self.send(|c, id| c.set_ime_secret(id, password));
     }
 
     /// El texto de alrededor del cursor, con este y el otro extremo de la seleccion en bytes: sin el, el metodo
-    /// de entrada no pide borrar ([`WindowEvent::ImeDelete`]). Solo en Linux.
+    /// de entrada no pide borrar ([`WindowEvent::ImeDelete`]).
     pub fn set_ime_surrounding(&self, around: Option<(&str, usize, usize)>) {
         self.send(|c, id| c.set_ime_surrounding(id, around));
+    }
+
+    /// Que se escribe (un `content_purpose` de text-input-v3) y si es sensible (incognito).
+    pub fn set_ime_content(&self, purpose: u8, sensitive: bool) {
+        self.send(|c, id| c.set_ime_content(id, purpose, sensitive));
     }
 
     /// Sin marco del sistema solo cuenta `dark`.
@@ -704,16 +711,19 @@ impl Window {
         self.send(|c, id| c.unlock_pointer(id));
     }
 
+    /// El panel de medios del escritorio (MPRIS). Sin bus de sesion, error.
     pub fn set_media_panel(&self, state: Option<&PanelState>) -> io::Result<()> {
-        state.map_or(Ok(()), |_| Err(missing()))
+        self.shared.set_media(self.id, state)
     }
 
+    /// Si el panel se queda las teclas multimedia ademas de darlas a la ventana, como en Windows. Aqui no: las
+    /// que el escritorio atiende no llegan a la ventana, y las que llegan son para ella.
     pub fn has_media_panel(&self) -> bool {
         false
     }
 
     pub fn take_media_buttons(&self) -> Vec<PanelButton> {
-        Vec::new()
+        self.shared.media_buttons(self.id)
     }
 }
 

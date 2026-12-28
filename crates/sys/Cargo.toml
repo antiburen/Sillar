@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# Solo para pruebas (nunca en el binario): `tls::set_test_root` y, en Linux, `ipc::stream`.
-pruebas = ["sillar-sys-jail/pruebas", "sillar-wayland/pruebas"]
+# Solo para pruebas (nunca en el binario): `tls::set_test_root` y, en Linux, `ipc::stream` y `fake_portal`.
+pruebas = ["sillar-sys-jail/pruebas", "sillar-wayland/pruebas", "sillar-dbus/pruebas"]
 
 [dependencies]
 sillar-sys-ffi.workspace = true

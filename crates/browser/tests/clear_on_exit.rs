@@ -5,6 +5,8 @@
 //! Servidor solo en 127.0.0.1 (`localhost` es el otro sitio).
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::app::{ChildLaunch, Options};
 use sillar::profile::Profile;
 use sillar_sys::sandbox;
@@ -120,6 +122,7 @@ fn fresh_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("sillar-salir-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    llave::give(&dir.join("perfil"));
     dir
 }
 

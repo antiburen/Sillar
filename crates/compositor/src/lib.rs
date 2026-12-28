@@ -7,4 +7,4 @@
 #[cfg(all(target_os = "linux", feature = "pruebas"))]
 mod server;
 #[cfg(all(target_os = "linux", feature = "pruebas"))]
-pub use server::{Compositor, Seen, serve};
+pub use server::{Compositor, Fake, Memory, Request, Script, Seen, serve};

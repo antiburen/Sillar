@@ -13,6 +13,7 @@ use crate::selection::Selection;
 use crate::view::View;
 use sillar_css::ComputedStyle;
 use sillar_dom::{Document, NodeId};
+use sillar_editing::ime::About;
 use sillar_engine_paint::content_radii;
 use sillar_gfx::{Color, IRect};
 use sillar_layout::{PaintItem, PaintKind, Rect};
@@ -43,8 +44,8 @@ pub(crate) struct Blank {
     pub caret: Option<(Rect, Color)>,
     pub inner: bool,
     /// Lo mismo para lo que se escribe, haya o no cursor (con texto seleccionado no lo hay): donde
-    /// pone el IME sus candidatos.
-    pub typing: Option<Rect>,
+    /// pone el IME sus candidatos, y si es una contrasena.
+    pub typing: Option<(Rect, About)>,
 }
 
 impl Blank {
@@ -186,16 +187,23 @@ impl View {
         }
     }
 
-    /// Donde entra lo que se teclea, en este documento o en el del marco de dentro con el foco.
-    pub(crate) fn typing_at(&self, doc: &Document) -> Option<Rect> {
+    /// Donde entra lo que se teclea, en este documento o en el del marco de dentro con el foco, y lo
+    /// que puede saber de ello el metodo de entrada.
+    pub(crate) fn typing_at(&self, doc: &Document) -> Option<(Rect, About)> {
         if let Some((n, child)) = self.ui.focus.and_then(|n| Some((n, &self.frames.get(&n)?.1))) {
-            return self.on_frame(n, child.blank.typing?).map(|x| x.1);
+            let (r, about) = child.blank.typing.clone()?;
+            return self.on_frame(n, r).map(|x| (x.1, about));
         }
         if let Some(n) = self.writable_field(doc) {
-            return controls::field_caret(self, doc, n).map(|c| c.0);
+            return controls::field_caret(self, doc, n).map(|c| (c.0, self.about(doc, n)));
         }
         let s = self.selection.filter(|_| self.writes(doc))?;
-        sillar_editing::caret::caret_rect(doc, &self.layout, s.focus)
+        sillar_editing::caret::caret_rect(doc, &self.layout, s.focus).map(|r| (r, self.about(doc, s.focus.node)))
+    }
+
+    /// Ver [`sillar_editing::ime::about`].
+    pub(crate) fn about(&self, doc: &Document, n: NodeId) -> About {
+        sillar_editing::ime::about(doc, &self.styles, &self.shared.forms.borrow(), n, self.selection)
     }
 
     /// El hueco del marco `n` y `r`, de la vista de su documento, en las coordenadas de esta.

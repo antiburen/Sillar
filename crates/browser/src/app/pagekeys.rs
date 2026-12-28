@@ -77,7 +77,12 @@ impl BrowserWindow {
                 let escapes = k.key == vk::ESCAPE && (self.page_fullscreen.is_some() || self.page_lock.is_some());
                 !escapes && !cmd::accelerator(k, true).is_some_and(|c| cmd::reserved(&c, self.layout.fullscreen))
             }
-            WindowEvent::Text(_) | WindowEvent::ImeStart | WindowEvent::ImePreedit { .. } | WindowEvent::ImeCommit(_) | WindowEvent::ImeEnd => true,
+            WindowEvent::Text(_)
+            | WindowEvent::ImeStart
+            | WindowEvent::ImePreedit { .. }
+            | WindowEvent::ImeCommit(_)
+            | WindowEvent::ImeEnd
+            | WindowEvent::ImeDelete { .. } => true,
             WindowEvent::MouseDown { x, y, .. } | WindowEvent::MouseUp { x, y, .. } => in_page(*x, *y),
             _ => false,
         }

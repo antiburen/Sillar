@@ -413,7 +413,8 @@ fn continuous(e: &InputEvent) -> Option<bool> {
         | E::ImeStart {}
         | E::ImePreedit { .. }
         | E::ImeCommit { .. }
-        | E::ImeEnd {} => Some(false),
+        | E::ImeEnd {}
+        | E::ImeDelete { .. } => Some(false),
         _ => None,
     }
 }

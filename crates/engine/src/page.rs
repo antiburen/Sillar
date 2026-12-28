@@ -1514,6 +1514,8 @@ impl Page {
         if let Some(d) = &mut self.doc {
             d.hid = false;
             d.title_stale = true;
+            // El navegador ha oido entretanto a otro documento: se le vuelve a decir que campo hay.
+            d.input.text_input = None;
             d.js(|w| w.page_transition(true, true));
             // El icono que se dejo a medias al congelar.
             d.pick_icon(host);

@@ -38,6 +38,7 @@ impl Doc {
                 | InputEvent::ImePreedit { .. }
                 | InputEvent::ImeCommit(_)
                 | InputEvent::ImeEnd
+                | InputEvent::ImeDelete { .. }
         );
         if !typed {
             return false;

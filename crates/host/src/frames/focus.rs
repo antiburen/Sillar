@@ -59,7 +59,7 @@ impl Processes {
             }
         }
         // Componer texto tambien es escribir.
-        if gesture || matches!(event, InputEvent::ImeStart {} | InputEvent::ImePreedit { .. } | InputEvent::ImeCommit { .. }) {
+        if gesture || matches!(event, InputEvent::ImeStart {} | InputEvent::ImePreedit { .. } | InputEvent::ImeCommit { .. } | InputEvent::ImeDelete { .. }) {
             let top = self.top_of(page);
             if let Some(t) = self.pages.get_mut(&top) {
                 t.tree.focus.used = Some(page);
@@ -149,7 +149,7 @@ impl Processes {
         // Quien lee los sensores depende de quien tiene el teclado.
         self.devices_update();
         if to != top {
-            out.push(PageEvent::TextInput { page: top, editable: false, caret: Rect::default() });
+            out.push(PageEvent::TextInput { page: top, editable: false, password: false, purpose: 0, caret: Rect::default(), around: None });
         }
     }
 

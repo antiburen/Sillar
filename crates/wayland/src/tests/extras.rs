@@ -111,6 +111,27 @@ fn the_cursor_rectangle_goes_in_surface_units() {
     assert_eq!(sent(&mut rig), [Request::ImeArea(15, 30, 2, 20), Request::ImeCommit]);
 }
 
+/// Que se escribe y si es sensible van al activar; si cambian, se activa de nuevo.
+#[test]
+fn what_is_typed_is_told_when_enabling_and_again_when_it_changes() {
+    let (mut rig, window) = rig();
+    rig.client.set_ime_cursor_area(window, Rect::new(30, 60, 2, 20)).unwrap();
+    rig.client.set_ime_allowed(window, true).unwrap();
+    rig.fake.text_focus(0, true);
+    let area = Request::ImeArea(30, 60, 2, 20);
+    assert_eq!(sent(&mut rig), [Request::ImeEnable, area.clone(), Request::ImeCommit]);
+    rig.client.set_ime_content(window, 6, false).unwrap();
+    assert_eq!(sent(&mut rig), [Request::ImeEnable, Request::ImeContent(0, 6), area.clone(), Request::ImeCommit]);
+    rig.client.set_ime_content(window, 6, false).unwrap();
+    assert_eq!(sent(&mut rig), []);
+    rig.client.set_ime_content(window, 6, true).unwrap();
+    assert_eq!(sent(&mut rig), [Request::ImeEnable, Request::ImeContent(0x80, 6), area.clone(), Request::ImeCommit]);
+    // Sin nada de particular no hace falta decirlo: activar ya lo deja asi.
+    rig.client.set_ime_content(window, 0, false).unwrap();
+    assert_eq!(sent(&mut rig), [Request::ImeEnable, area, Request::ImeCommit]);
+    rig.assert_clean();
+}
+
 #[test]
 fn a_password_field_never_reaches_the_input_method() {
     let (mut rig, window) = rig();
@@ -119,7 +140,9 @@ fn a_password_field_never_reaches_the_input_method() {
     rig.client.set_ime_allowed(window, true).unwrap();
     rig.fake.text_focus(0, true);
     rig.client.set_ime_cursor_area(window, Rect::new(1, 2, 3, 4)).unwrap();
-    assert_eq!(sent(&mut rig), []);
+    // Solo se dice que es una contrasena (tapada, sensible), sin activar nada.
+    let secret = [Request::ImeDisable, Request::ImeContent(0xC0, 8), Request::ImeCommit];
+    assert_eq!(sent(&mut rig), secret);
     // Lo que el compositor mande de todos modos no se entrega.
     rig.fake.compose((0, 0), Some("x"), Some(("y", 1)));
     assert_eq!(ime(&mut rig), []);
@@ -133,7 +156,7 @@ fn a_password_field_never_reaches_the_input_method() {
     rig.fake.requests.clear();
     rig.client.set_ime_secret(window, true).unwrap();
     assert_eq!(ime(&mut rig), [preedit("", None), Ime::End]);
-    assert_eq!(sent(&mut rig), [Request::ImeDisable, Request::ImeCommit]);
+    assert_eq!(sent(&mut rig), secret);
     rig.client.set_ime_secret(window, false).unwrap();
     assert!(!sent(&mut rig).iter().any(|r| matches!(r, Request::ImeSurrounding(..))));
     // Decir que no lo es de lo que ya no lo era no olvida nada.
@@ -372,7 +395,7 @@ fn the_lock_waits_for_the_compositor() {
     // Lo quita y lo vuelve a poner sin que se pierda el teclado.
     rig.fake.requests.clear();
     rig.fake.locked(false);
-    rig.events();
+    assert!(rig.events().contains(&Event::PointerUnlocked { window }));
     assert!(!rig.client.pointer_locked(window) && !hidden(&rig.fake.requests));
     rig.fake.relative((256, 256), (256, 256));
     assert_eq!(motions(&mut rig), []);

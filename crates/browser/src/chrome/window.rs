@@ -266,6 +266,8 @@ pub struct BrowserWindow {
     pub h: u32,
     pub scale: f32,
     pub focused: bool,
+    /// Si el sistema le ha dado alguna vez el teclado (en Wayland, llega despues de abrirla).
+    pub heard_focus: bool,
     /// Turno en que fue la usada por ultima vez (ver `dialogs`).
     pub(crate) focus_seq: u64,
     pub maximized: bool,
@@ -327,6 +329,8 @@ pub struct BrowserWindow {
     /// Lo que dice la pagina de lo que hay bajo el raton (ver `tooltip`).
     pub(crate) page_tips: crate::tooltip::PageTips,
     pub lock_memory: crate::page_pointer::LockMemory,
+    /// Lo puesto al metodo de entrada (ver `ime`).
+    pub(crate) ime: crate::ime::Ime,
     /// La pulsacion de Escape que la termino: su soltado tampoco llega a la pagina.
     pub(crate) swallow_escape: bool,
 }
@@ -368,6 +372,7 @@ impl BrowserWindow {
             h,
             scale,
             focused: true,
+            heard_focus: false,
             focus_seq: crate::dialogs::next_focus(),
             maximized: false,
             page_damage: Vec::new(),
@@ -417,6 +422,7 @@ impl BrowserWindow {
             page_lock: None,
             page_tips: Default::default(),
             lock_memory: Default::default(),
+            ime: Default::default(),
             swallow_escape: false,
         }
     }
@@ -623,9 +629,8 @@ impl BrowserWindow {
         self.omni.popup = false;
         self.omni.suggestions.clear();
         self.focus = Focus::Omnibox;
-        self.win.set_ime_allowed(true);
         let o = self.layout.omnibox;
-        self.win.set_ime_cursor_area(px_rect(Rect::new(o.x + 38.0, o.y + 6.0, 2.0, o.h - 12.0), self.scale));
+        crate::ime::hint(&self.win, true, Some(px_rect(Rect::new(o.x + 38.0, o.y + 6.0, 2.0, o.h - 12.0), self.scale)));
         self.damage_strip();
     }
 
@@ -746,6 +751,7 @@ impl BrowserWindow {
             WindowEvent::Focused(f) => {
                 self.focused = *f;
                 if *f {
+                    self.heard_focus = true;
                     self.focus_seq = crate::dialogs::next_focus();
                     self.question.restart(s.clock.now());
                 }
@@ -826,6 +832,11 @@ impl BrowserWindow {
                     out.push(Cmd::PageInput(InputEvent::ImeEnd {}));
                 }
                 self.redraw();
+            }
+            WindowEvent::ImeDelete { before, after } => {
+                if self.focus == Focus::Content && self.page_input_allowed() {
+                    out.push(Cmd::PageInput(InputEvent::ImeDelete { before: *before as u32, after: *after as u32 }));
+                }
             }
             WindowEvent::DroppedFiles { paths, .. } => {
                 for (i, p) in paths.iter().take(16).enumerate() {

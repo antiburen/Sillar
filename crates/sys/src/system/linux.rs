@@ -1,8 +1,9 @@
 //! Sistema en Linux: `/proc`, las variables del entorno y las carpetas de XDG.
 
 use super::{MAX_LANGUAGES, MemoryStatus};
+use sillar_desktop::user::{self, absolute};
 use sillar_sys_ffi::linux as libc;
-use std::ffi::{CStr, CString, OsString};
+use std::ffi::{CStr, CString};
 use std::fs::{File, OpenOptions, Permissions};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -103,11 +104,6 @@ pub(super) fn on_fixed_drive(_path: &Path) -> bool {
     false
 }
 
-/// Una variable del entorno con una ruta absoluta; XDG manda ignorar las relativas.
-fn absolute(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
-}
-
 fn home() -> io::Result<PathBuf> {
     absolute("HOME").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "sin carpeta del usuario (HOME)"))
 }
@@ -123,40 +119,11 @@ pub(super) fn local_data_dir() -> io::Result<PathBuf> {
 }
 
 pub(super) fn user_folders() -> Vec<PathBuf> {
-    let Ok(home) = home() else { return Vec::new() };
-    user_dirs(&user_dirs_file(&home), &home)
+    home().map(|home| user::folders(&home)).unwrap_or_default()
 }
 
 pub(super) fn download_dir() -> Option<PathBuf> {
-    let home = home().ok()?;
-    Some(download_dir_in(&user_dirs_file(&home), &home))
-}
-
-fn user_dirs_file(home: &Path) -> String {
-    let config = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-    std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default()
-}
-
-/// Escritorio, documentos y descargas segun `user-dirs.dirs` (`XDG_X_DIR="$HOME/..."`). Una
-/// carpeta puesta en la propia del usuario esta desactivada.
-fn user_dirs(text: &str, home: &Path) -> Vec<PathBuf> {
-    ["XDG_DESKTOP_DIR=", "XDG_DOCUMENTS_DIR=", DOWNLOAD_KEY].iter().filter_map(|key| user_dir(text, home, key)).collect()
-}
-
-const DOWNLOAD_KEY: &str = "XDG_DOWNLOAD_DIR=";
-
-fn user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
-    let value = text.lines().rev().find_map(|l| l.trim().strip_prefix(key))?.strip_prefix('"')?.strip_suffix('"')?;
-    let dir = match value.strip_prefix("$HOME") {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
-        None => PathBuf::from(value),
-    };
-    (dir.is_absolute() && dir != home).then_some(dir)
-}
-
-/// Sin carpeta de descargas en `user-dirs.dirs` (o desactivada), `~/Downloads`.
-fn download_dir_in(text: &str, home: &Path) -> PathBuf {
-    user_dir(text, home, DOWNLOAD_KEY).unwrap_or_else(|| home.join("Downloads"))
+    home().ok().map(|home| user::download_dir(&home))
 }
 
 /// Un archivo con cerrojo en la carpeta de ejecucion del usuario (o en la de sus datos). El
@@ -258,35 +225,8 @@ fn copy_attributes(from: &Path, to: &File) -> io::Result<()> {
 
 /// Los idiomas del entorno (`LANGUAGE` y la configuracion regional de los mensajes).
 pub(super) fn preferred_languages() -> io::Result<Vec<String>> {
-    let var = |name: &str| std::env::var_os(name).and_then(|v: OsString| v.into_string().ok()).filter(|v| !v.is_empty());
-    let locale = var("LC_ALL").or_else(|| var("LC_MESSAGES")).or_else(|| var("LANG"));
-    let found = languages(var("LANGUAGE").as_deref(), locale.as_deref());
+    let found = user::languages(MAX_LANGUAGES);
     if found.is_empty() { Err(io::Error::new(io::ErrorKind::NotFound, "el entorno no dice ningun idioma")) } else { Ok(found) }
-}
-
-/// Como gettext: con la configuracion `C` no hay idioma; si no, `LANGUAGE` (una lista) va
-/// delante de ella.
-fn languages(list: Option<&str>, locale: Option<&str>) -> Vec<String> {
-    let Some(tag) = locale.and_then(bcp47) else { return Vec::new() };
-    let mut out: Vec<String> = Vec::new();
-    for t in list.unwrap_or_default().split(':').filter_map(bcp47).chain([tag]) {
-        if !out.contains(&t) && out.len() < MAX_LANGUAGES {
-            out.push(t);
-        }
-    }
-    out
-}
-
-/// `es_ES.UTF-8@euro` es `es-ES`; `C`, `POSIX` y lo que no sea una etiqueta, nada.
-fn bcp47(locale: &str) -> Option<String> {
-    let name = locale.split(['.', '@']).next().unwrap_or_default();
-    let mut parts = name.split('_');
-    let language = parts.next().filter(|l| (2..=8).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphabetic()) && *l != "POSIX")?;
-    let region = parts.next().filter(|r| (2..=3).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_alphanumeric()));
-    Some(match region {
-        Some(r) => format!("{language}-{r}"),
-        None => language.to_string(),
-    })
 }
 
 /// Lo que dice el portal de ajustes, seguido desde el bucle de eventos; el claro mientras no se sepa.
@@ -451,34 +391,5 @@ mod tests {
         let path = dir.join(format!("sillar-sys-sparse-{}", random_u64().unwrap()));
         set_sparse(&File::create(&path).unwrap()).unwrap();
         std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn languages_from_the_environment() {
-        assert_eq!(languages(None, Some("es_ES.UTF-8@euro")), ["es-ES"]);
-        assert_eq!(languages(Some("ca:es_ES:en"), Some("es_ES.UTF-8")), ["ca", "es-ES", "en"]);
-        for none in ["C", "C.UTF-8", "POSIX", "", "../x"] {
-            assert!(languages(Some("es"), Some(none)).is_empty(), "{none}");
-        }
-        assert!(languages(Some("es"), None).is_empty());
-        if let Ok(found) = preferred_languages() {
-            assert!(found.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')), "{found:?}");
-        }
-    }
-
-    #[test]
-    fn the_folders_of_the_user() {
-        let text = "# x\nXDG_DESKTOP_DIR=\"$HOME/Escritorio\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\nXDG_DOWNLOAD_DIR=\"/d/bajadas\"\n";
-        assert_eq!(user_dirs(text, Path::new("/casa/u")), [Path::new("/casa/u/Escritorio"), Path::new("/d/bajadas")]);
-        assert!(user_dirs("XDG_DESKTOP_DIR=relativa\n", Path::new("/casa/u")).is_empty());
-    }
-
-    #[test]
-    fn downloads_go_where_the_user_folders_say_or_to_downloads() {
-        let home = Path::new("/casa/u");
-        assert_eq!(download_dir_in("XDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n", home), Path::new("/casa/u/Descargas"));
-        for text in ["", "XDG_DOWNLOAD_DIR=\"$HOME/\"\n", "XDG_DOWNLOAD_DIR=\"relativa\"\n"] {
-            assert_eq!(download_dir_in(text, home), Path::new("/casa/u/Downloads"), "{text}");
-        }
     }
 }

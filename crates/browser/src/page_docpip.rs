@@ -6,6 +6,7 @@
 
 use crate::app::{App, Shared, cmd, window};
 use crate::host::{PageEvent, PageNavigation, PageOptions};
+use crate::ime::{Ime, PageText};
 use crate::ui::{Align, Painter, icons::Icon};
 use sillar_gfx::{Color, Rect};
 use sillar_protocol::{EditCommand, InputEvent, PageId, PopupFeatures};
@@ -52,6 +53,9 @@ pub struct DocPip {
     over_page: bool,
     /// Escondida mientras hay una pregunta del navegador.
     hidden: bool,
+    /// Lo que su pagina dice del campo con el foco y lo puesto al metodo de entrada (ver `ime`).
+    text_input: Option<PageText>,
+    ime: Ime,
 }
 
 /// Tamano inicial de la pagina, en DIP, en una pantalla de trabajo de `screen`.
@@ -93,6 +97,11 @@ impl DocPip {
     /// Si es la ventana `window` del anfitrion.
     pub(crate) fn holds(&self, window: u32) -> bool {
         self.window == window
+    }
+
+    pub(crate) fn ime_sync(&mut self) {
+        let text = self.text_input.as_ref().filter(|t| self.page == Some(t.page));
+        Ime::of_page(text, (0, self.bar())).tell(&self.win, self.incognito, &mut self.ime);
     }
 
     fn bar(&self) -> i32 {
@@ -268,6 +277,8 @@ impl App {
             held: 0,
             over_page: false,
             hidden: false,
+            text_input: None,
+            ime: Default::default(),
         };
         d.lay_out(self.s.test);
         d.win.show(false);
@@ -352,10 +363,12 @@ impl App {
         match e {
             PageEvent::Frame { .. } | PageEvent::VideoFrame { .. } | PageEvent::GlFrame { .. } => d.win.request_redraw(),
             PageEvent::Cursor { cursor, .. } => d.win.set_cursor(window::sys_cursor(cursor)),
-            PageEvent::TextInput { editable, caret, .. } => {
-                d.win.set_ime_allowed(editable);
-                if editable {
-                    d.win.set_ime_cursor_area(SRect::new(caret.x, caret.y + d.bar(), caret.width, caret.height));
+            PageEvent::TextInput { editable, password, purpose, caret, around, .. } => {
+                let area = SRect::new(caret.x, caret.y + d.bar(), caret.width, caret.height);
+                crate::ime::hint(&d.win, editable, editable.then_some(area));
+                let caret = SRect::new(caret.x, caret.y, caret.width, caret.height);
+                if let Some(d) = &mut self.doc_pip {
+                    PageText { page, editable, password, purpose, caret, around, seq: 0 }.store(&mut d.text_input);
                 }
             }
             // Lo que abre en otro sitio lo abre como si fuera la pestana que la pidio.
@@ -510,6 +523,7 @@ impl App {
             WindowEvent::ImePreedit { text, cursor } => InputEvent::ImePreedit { text, cursor: cursor.map(|c| c as u32) },
             WindowEvent::ImeCommit(text) => InputEvent::ImeCommit { text },
             WindowEvent::ImeEnd => InputEvent::ImeEnd {},
+            WindowEvent::ImeDelete { before, after } => InputEvent::ImeDelete { before: before as u32, after: after as u32 },
             _ => return,
         };
         self.docpip_send(send);

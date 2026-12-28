@@ -1,5 +1,6 @@
 use sillar_sys::ipc::stream;
-use sillar_wayland::fake::{Fake, Files, Request};
+use sillar_wayland::fake::Files;
+pub use sillar_wayland::fake::{Fake, Request};
 use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -42,7 +43,11 @@ pub struct Compositor {
     thread: JoinHandle<io::Result<Seen>>,
 }
 
-struct Memory;
+/// Los archivos del compositor de mentira: memoria anonima.
+pub struct Memory;
+
+/// Lo que una prueba hace en el compositor con lo pedido desde la vez anterior (`Fake::requests`).
+pub type Script = Box<dyn FnMut(&mut Fake<Memory>) + Send>;
 
 impl Files for Memory {
     type Fd = OwnedFd;
@@ -64,11 +69,17 @@ impl Files for Memory {
 impl Compositor {
     /// Escucha en `path`, que no debe existir.
     pub fn listen(path: &Path) -> io::Result<Compositor> {
+        Compositor::scripted(path, &[], Box::new(|_| {}))
+    }
+
+    /// Como [`Compositor::listen`], ofreciendo ademas las extensiones `globals` (en su version 1) y
+    /// con lo que haga `script`.
+    pub fn scripted(path: &Path, globals: &'static [&'static str], script: Script) -> io::Result<Compositor> {
         let listener = UnixListener::bind(path)?;
         let thread = std::thread::spawn(move || {
             let (socket, _) = listener.accept()?;
             drop(listener);
-            attend(&socket)
+            attend(&socket, globals, script)
         });
         Ok(Compositor { path: path.to_path_buf(), thread })
     }
@@ -85,17 +96,18 @@ impl Compositor {
 pub fn serve(listener: &UnixListener) -> io::Result<()> {
     loop {
         let (socket, _) = listener.accept()?;
-        std::thread::Builder::new().spawn(move || match attend(&socket) {
+        std::thread::Builder::new().spawn(move || match attend(&socket, &[], Box::new(|_| {})) {
             Ok(seen) => seen.violations.iter().for_each(|v| eprintln!("sillar-compositor: el cliente incumple el protocolo: {v}")),
             Err(e) => eprintln!("sillar-compositor: {e}"),
         })?;
     }
 }
 
-fn attend(socket: &UnixStream) -> io::Result<Seen> {
+fn attend(socket: &UnixStream, globals: &[&'static str], mut script: Script) -> io::Result<Seen> {
     socket.set_nonblocking(true)?;
     let mut fake = Fake::new(Memory);
     fake.act_as_desktop(KEYMAP);
+    fake.globals.extend(globals.iter().map(|&name| (name, 1)));
     let (idle, _keep) = UnixStream::pair()?;
     let mut seen = Seen::default();
     let mut next_frame = Instant::now();
@@ -118,6 +130,7 @@ fn attend(socket: &UnixStream) -> io::Result<Seen> {
             fake.frames();
             next_frame = Instant::now() + FRAME;
         }
+        script(&mut fake);
         for request in fake.requests.drain(..) {
             match request {
                 Request::Present { .. } => seen.presents += 1,

@@ -2136,6 +2136,14 @@ impl Window {
         self.st.update_ime_position();
     }
 
+    /// Lo que tiene el teclado es una contrasena. Aqui aun no hace nada (ver `docs/estado/sys.md`).
+    pub fn set_ime_password(&self, _password: bool) {}
+
+    /// El texto de alrededor del cursor. Aqui no se usa: el metodo de entrada no pide borrar.
+    pub fn set_ime_surrounding(&self, _around: Option<(&str, usize, usize)>) {}
+
+    pub fn set_ime_content(&self, _purpose: u8, _sensitive: bool) {}
+
     /// Cancela la composicion en curso.
     pub fn cancel_ime(&self) {
         let Some(imm) = self.st.lp.gui.imm else { return };

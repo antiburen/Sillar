@@ -3,7 +3,7 @@
 //! Compose. Nada espera un tiempo dado: cada lado contesta a lo que recibe.
 #![cfg(target_os = "linux")]
 
-use sillar_dbus::{Value, fake as dbus};
+use sillar_dbus::{Message, PLAYER_PATH, Value, fake as dbus};
 use sillar_sys::power::{Keep, PowerRequest};
 use sillar_sys::window::*;
 use sillar_sys_ffi::linux as libc;
@@ -967,4 +967,43 @@ fn the_locked_pointer_gives_relative_motion_and_is_let_go() {
     let held = |r: &&Request| matches!(r, Request::Lock(..) | Request::Unlock);
     let lock = Request::Lock(0, 2);
     assert_eq!(fake.requests.iter().filter(held).collect::<Vec<_>>(), [&lock, &Request::Unlock, &lock, &Request::Unlock]);
+}
+
+#[test]
+fn the_media_panel_is_published_and_its_buttons_wake_the_loop() {
+    if relaunched("the_media_panel_is_published_and_its_buttons_wake_the_loop") {
+        return;
+    }
+    let (el, compositor) = pair(|_| true);
+    let window = Window::new(&el, &attrs()).unwrap();
+    let other = Window::new(&el, &attrs()).unwrap();
+    let state = PanelState { title: "Uno".into(), rate_milli: 1000, ..PanelState::default() };
+    // Sin bus de sesion; mientras siga habiendo que ensenar no se vuelve a probar.
+    assert_eq!(window.set_media_panel(Some(&state)).err().map(|e| e.kind()), Some(io::ErrorKind::Unsupported));
+    window.set_media_panel(Some(&state)).unwrap();
+    window.set_media_panel(None).unwrap();
+
+    let listener = bus_listener();
+    let server = serve_bus(&listener, dbus::Bus::default(), "RequestName");
+    window.set_media_panel(Some(&state)).unwrap();
+    let mut socket = server.join().unwrap().0;
+    // La ventana que no lo lleva no lo quita.
+    other.set_media_panel(None).unwrap();
+    let call = Message::call("x.y", PLAYER_PATH, "org.mpris.MediaPlayer2.Player", "Play", &[]).unwrap();
+    socket.write_all(&call.encode(7).unwrap()).unwrap();
+    let mut pressed = Vec::new();
+    el.run(|event| {
+        if event == Event::Wake {
+            assert!(other.take_media_buttons().is_empty());
+            pressed = window.take_media_buttons();
+            el.exit();
+        }
+    })
+    .unwrap();
+    assert_eq!(pressed, [PanelButton::Play]);
+    // Sin nada que ensenar se corta la conexion.
+    window.set_media_panel(None).unwrap();
+    io::copy(&mut socket, &mut io::sink()).unwrap();
+    drop((window, other, el));
+    assert_eq!(compositor.join().unwrap().violations, Vec::<String>::new());
 }

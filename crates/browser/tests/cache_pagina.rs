@@ -5,6 +5,8 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`).
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::host::fonts::FontShare;
 use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
 use sillar::storage::LocalStorage;
@@ -263,6 +265,7 @@ fn net(incognito: bool) -> NetContext {
 }
 
 fn processes() -> Processes {
+    llave::open();
     let cfg = HostConfig {
         launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
         ping_interval: Duration::from_millis(300),

@@ -2,6 +2,7 @@
 //! (`sillar_wayland`: memoria compartida, el mapa de teclado y el tema de cursores), las tablas de Compose, los
 //! pasos del bucle y la traduccion de lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
 
+mod media;
 pub(crate) mod window;
 
 use crate::ipc::{self, SharedMemory, loops};
@@ -156,6 +157,7 @@ pub(crate) struct Shared {
     pub(crate) image: RefCell<Option<(u32, Image)>>,
     /// Quien sigue los ajustes del escritorio.
     pub(crate) desktop: RefCell<Option<bus::Watcher>>,
+    pub(crate) media: RefCell<media::MediaPanel>,
     /// El socket por el que otro proceso nos manda datos, y por donde los entrega su hilo.
     pub(crate) listening: RefCell<Option<(loops::Listener, Receiver<loops::Incoming>)>>,
     /// El testigo de activacion del ultimo mensaje, sin gastar.
@@ -184,6 +186,7 @@ impl Shared {
             desktop: RefCell::default(),
             listening: RefCell::default(),
             activation: RefCell::default(),
+            media: RefCell::default(),
         };
         let deadline = Instant::now() + PATIENCE;
         while !shared.client.borrow().ready() {
@@ -367,6 +370,7 @@ impl Shared {
                 }
                 wl::Event::RepeatInfo { rate, delay } => self.keyboard.borrow_mut().set_repeat(rate, delay),
                 wl::Event::RelativeMotion { window, dx, dy } => self.emit(window, WindowEvent::MouseMotion { dx, dy, mods: self.mods() }),
+                wl::Event::PointerUnlocked { window } => self.emit(window, WindowEvent::PointerUnlocked),
                 wl::Event::Ime { window, ime } => self.emit(window, ime_event(ime)),
             }
         }

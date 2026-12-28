@@ -130,7 +130,7 @@ impl Host for Outside {
     fn clipboard_write(&mut self, _: u32, _: u32, _: Clipboard) {}
     fn clipboard_read(&mut self, _: u32, _: bool) {}
     fn same_document_navigation(&mut self, _: &sillar_webapi::HistoryUpdate) {}
-    fn text_input_state(&mut self, _: bool, _: sillar_gfx::IRect) {}
+    fn text_input_state(&mut self, _: bool, _: bool, _: u8, _: sillar_gfx::IRect, _: Option<(String, usize, usize)>) {}
     fn invalidate(&mut self, _: Option<sillar_gfx::IRect>) {}
     fn request_frame(&mut self) {}
     fn digest(&mut self, _: HashAlg, _: &[u8]) -> Option<Vec<u8>> {

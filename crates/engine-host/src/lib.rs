@@ -496,6 +496,12 @@ pub enum InputEvent {
     },
     ImeCommit(String),
     ImeEnd,
+    /// El metodo de entrada pide borrar antes y despues de la seleccion, en bytes UTF-8 del texto de
+    /// alrededor que se le dio.
+    ImeDelete {
+        before: usize,
+        after: usize,
+    },
     Focus(bool),
 }
 
@@ -638,8 +644,9 @@ pub trait Host {
     fn history_command(&mut self, command: sillar_webapi_host::host::HistoryCommand) {
         let _ = command;
     }
-    /// El foco esta en un campo editable, con el cursor en `caret`.
-    fn text_input_state(&mut self, editable: bool, caret: IRect);
+    /// El foco esta en un campo editable, con el cursor en `caret`. `around`: el texto junto a el y
+    /// los dos extremos de la seleccion, en bytes (nunca de una contrasena).
+    fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: IRect, around: Option<(String, usize, usize)>);
     /// Zona que hay que repintar; `None` es toda la pagina.
     fn invalidate(&mut self, rect: Option<IRect>);
     /// Pide una llamada a `tick` en el proximo fotograma, si la pagina esta visible.

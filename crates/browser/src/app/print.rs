@@ -27,7 +27,7 @@ impl App {
         let win = &self.windows[w];
         let (t, name) = (win.active, file_name(&win.tab().title()));
         // En el modo de prueba se contesta con lo que dejo la orden `elegir`; sin nada, cancelar. En
-        // Linux, que no tiene selector, sin nada se sigue como fuera de las pruebas.
+        // Linux, sin nada se sigue como fuera de las pruebas, con el portal si lo hay.
         if self.s.test && (!cfg!(target_os = "linux") || !self.s.test_files.is_empty()) {
             let target = self.s.test_files.pop_front().and_then(|p| p.into_iter().next());
             let ok = match script {

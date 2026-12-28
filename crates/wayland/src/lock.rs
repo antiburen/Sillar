@@ -36,6 +36,8 @@ impl<P: Platform> Client<P> {
     pub fn lock_pointer(&mut self, window: u32, unadjusted: bool) -> Result<bool, Error> {
         self.alive()?;
         self.release_lock()?;
+        // Lo que quede por contar de un encierro anterior no habla de este.
+        self.events.retain(|e| !matches!(e, Event::PointerUnlocked { window: w } if *w == window));
         let (Some(constraints), Some(relatives)) = (self.lock.constraints, self.lock.relatives) else { return Ok(false) };
         let Some(pointer) = self.seat.as_ref().and_then(|s| s.pointer) else { return Ok(false) };
         let ours = self.input.pointer == Some(window) && self.input.keyboard == Some(window);
@@ -87,8 +89,11 @@ impl<P: Platform> Client<P> {
 
     pub(crate) fn on_locked(&mut self, id: u32, opcode: u16) -> Result<(), Error> {
         let Some(held) = self.lock.held.as_mut().filter(|h| h.lock == id) else { return Ok(()) };
-        held.engaged = opcode == proto::locked_pointer::LOCKED;
+        let was = std::mem::replace(&mut held.engaged, opcode == proto::locked_pointer::LOCKED);
         held.rest = (0.0, 0.0);
+        if was && !held.engaged {
+            self.events.push_back(Event::PointerUnlocked { window: held.window });
+        }
         self.apply_cursor()
     }
 

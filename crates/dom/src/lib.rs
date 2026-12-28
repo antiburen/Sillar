@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+pub mod advisory;
 mod atom;
 mod classes;
 mod custom;

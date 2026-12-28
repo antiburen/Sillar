@@ -27,7 +27,7 @@ pub use types::*;
 pub use wire::{Bytes, DecodeError};
 
 /// Version del protocolo; ambos extremos deben coincidir.
-pub const PROTOCOL_VERSION: u16 = 78;
+pub const PROTOCOL_VERSION: u16 = 79;
 
 /// Memoria de WebAssembly de un renderer que no pide permiso; por encima, se pide al navegador
 /// ([`ToBrowser::WasmMemory`]) en escalones de [`WASM_STEP_BYTES`].
@@ -147,6 +147,10 @@ pub mod limits {
     /// Texto de una entrada. Una composicion de Windows llega a 8192 unidades UTF-16 (dictado), que
     /// son hasta 24576 bytes.
     pub const MAX_INPUT_TEXT: usize = 32 << 10;
+    /// Texto de alrededor para el metodo de entrada: el tope de text-input-v3.
+    pub const MAX_SURROUNDING: usize = 4000;
+    /// El mayor `content_purpose` de text-input-v3 (`terminal`).
+    pub const MAX_INPUT_PURPOSE: u8 = 13;
     pub const MAX_FONT_FILES: u32 = 8192;
     /// Cambios de hora de la zona del usuario que se envian al renderer.
     pub const MAX_TIME_CHANGES: usize = 1024;

@@ -512,7 +512,10 @@ wire_enum! {
         HistoryStop = 81 { page: PageId, doc: DocumentId, frame: u32 },
         /// Estado de la Navigation API de la navegacion entre documentos que pide a continuacion.
         HistoryNavigationState = 77 { page: PageId, doc: DocumentId, state: Bytes },
-        TextInputState = 23 { page: PageId, editable: bool, caret: Rect },
+        /// `password`: lo que tiene el teclado es una contrasena y no admite metodo de entrada. Solo
+        /// con `editable`. `purpose`: que se escribe, un `content_purpose` de text-input-v3. `around`: el
+        /// texto junto al cursor; nunca de una contrasena.
+        TextInputState = 23 { page: PageId, editable: bool, password: bool, purpose: u8, caret: Rect, around: Option<SurroundingText> },
         /// `history.go(delta)`.
         HistoryGo = 24 { page: PageId, doc: DocumentId, delta: i32 },
         /// El usuario pulso «Descargar» en el visor de PDF: el navegador descarga la URL del
@@ -903,6 +906,7 @@ fn check_input(e: &InputEvent) -> Result<(), DecodeError> {
             check(cursor.is_none_or(|c| (c as usize) <= text.len() && text.is_char_boundary(c as usize)), "cursor IME")
         }
         InputEvent::Wheel { dx, dy, .. } => check(dx.abs() <= 1e4 && dy.abs() <= 1e4, "rueda"),
+        InputEvent::ImeDelete { before, after } => check((*before.max(after) as usize) <= limits::MAX_SURROUNDING, "borrado del IME"),
         InputEvent::MouseMove { buttons, .. } => check(*buttons < 8, "botones"),
         InputEvent::MouseMotion { dx, dy, buttons, .. } => check(dx.unsigned_abs() <= 100_000 && dy.unsigned_abs() <= 100_000 && *buttons < 8, "movimiento"),
         _ => Ok(()),
@@ -1406,7 +1410,15 @@ impl ToBrowser {
             ScrollPosition { x, y, .. } => check(x.is_finite() && y.is_finite(), "desplazamiento"),
             FormState { state, .. } => check(state.is_valid(), "formularios"),
             HistoryGo { delta, .. } => check(delta.abs() <= 1000, "historial"),
-            TextInputState { caret, .. } => check(caret.is_sane(), "cursor de texto"),
+            TextInputState { editable, password, purpose, caret, around, .. } => {
+                let fits = |a: &SurroundingText| {
+                    let at = |i: u32| a.text.is_char_boundary(i as usize);
+                    *editable && !password && a.text.len() <= limits::MAX_SURROUNDING && at(a.cursor) && at(a.anchor)
+                };
+                check(caret.is_sane() && (*editable || !password), "cursor de texto")?;
+                check(*purpose <= limits::MAX_INPUT_PURPOSE, "proposito del campo")?;
+                check(around.as_ref().is_none_or(fits), "texto de alrededor")
+            }
             FrameSight { given, place, .. } => check(given.as_ref().is_none_or(Rect::is_sane) && place.as_ref().is_none_or(Place::is_sane), "rectangulo"),
             AutofillFocus { field, .. } => check(field.as_ref().is_none_or(|f| f.rect.is_sane()), "campo de autorrelleno"),
             FormSubmitted { form, .. } => check(form.is_valid(), "formulario enviado"),

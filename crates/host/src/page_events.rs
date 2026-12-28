@@ -3,7 +3,9 @@
 
 #[cfg(doc)]
 use crate::host::Processes;
-use sillar_protocol::{ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, InputEvent, LoadState, PageId, PermissionKind, Rect, RequestId};
+use sillar_protocol::{
+    ContextMenuInfo, Cursor, DialogKind, Disposition, DocumentId, InputEvent, LoadState, PageId, PermissionKind, Rect, RequestId, SurroundingText,
+};
 use sillar_url::{Origin, Url};
 use std::sync::Arc;
 /// Por que una pagina perdio su renderer.
@@ -298,7 +300,13 @@ pub enum PageEvent {
     TextInput {
         page: PageId,
         editable: bool,
+        /// Lo que tiene el teclado es una contrasena: sin metodo de entrada.
+        password: bool,
+        /// Que se escribe: un `content_purpose` de text-input-v3.
+        purpose: u8,
         caret: Rect,
+        /// El texto de alrededor del cursor; nunca de una contrasena.
+        around: Option<SurroundingText>,
     },
     /// El tabulador paso del ultimo elemento de la pestana (`forward`) o del primero: el teclado
     /// es de la barra del navegador, y para ella lo `typed` mientras se sabia.

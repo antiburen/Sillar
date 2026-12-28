@@ -14,6 +14,17 @@ pub type RequestId = u32;
 pub const MAX_SIDE: u32 = 16_384;
 
 wire_struct! {
+    /// Lo que rodea al cursor donde se escribe, para el metodo de entrada; `cursor` y `anchor` (los
+    /// extremos de la seleccion) en bytes UTF-8 dentro de `text`.
+    #[derive(Eq)]
+    pub struct SurroundingText {
+        pub text: String,
+        pub cursor: u32,
+        pub anchor: u32,
+    }
+}
+
+wire_struct! {
     /// Rectangulo en pixeles fisicos de la superficie.
     #[derive(Copy, Default, Eq)]
     pub struct Rect {
@@ -260,6 +271,9 @@ wire_enum! {
         /// Una tecla multimedia pulsada cuando el sistema ya la entrega por su panel: la pagina
         /// la ve, pero no actua sobre sus medios (lo haria dos veces).
         SystemMediaKey = 14 { key: u16, mods: Modifiers },
+        /// El metodo de entrada pide borrar antes y despues de la seleccion, en bytes UTF-8 del
+        /// ultimo texto de alrededor que dio el documento (`TextInputState`).
+        ImeDelete = 15 { before: u32, after: u32 },
     }
 }
 

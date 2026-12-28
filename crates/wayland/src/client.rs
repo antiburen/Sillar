@@ -146,6 +146,11 @@ pub enum Event {
         dx: i32,
         dy: i32,
     },
+    /// El compositor ha soltado el puntero que tenia encerrado. Sigue pedido (lo vuelve a poner el
+    /// solo) mientras no se llame a [`Client::unlock_pointer`].
+    PointerUnlocked {
+        window: u32,
+    },
 }
 
 /// Un monitor.

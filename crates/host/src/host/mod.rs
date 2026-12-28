@@ -350,7 +350,8 @@ pub(crate) enum HostMsg {
         /// El dialogo del `window.print()` que espera.
         script: Option<u32>,
         backgrounds: bool,
-        target: Option<std::path::PathBuf>,
+        /// `Err`: no hubo selector.
+        target: Result<Option<std::path::PathBuf>, ()>,
     },
     /// El PDF de `page` ya esta en su sitio, o no se pudo poner.
     Printed {
@@ -3610,11 +3611,11 @@ impl Processes {
                     self.frame_same_document(page, (&left, url), replace, (key, id), (state.0, history_state.0), out);
                 }
             }
-            B::TextInputState { editable, mut caret, .. } => {
+            B::TextInputState { editable, password, purpose, mut caret, around, .. } => {
                 // Solo cuenta el campo de la pagina que tiene el teclado.
                 if self.focus_page(top) == page {
                     (caret.x, caret.y) = self.to_top(page, caret.x, caret.y);
-                    out.push(PageEvent::TextInput { page: top, editable, caret });
+                    out.push(PageEvent::TextInput { page: top, editable, password, purpose, caret, around });
                 }
             }
             B::HistoryGo { delta, .. } => {

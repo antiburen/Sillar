@@ -4,6 +4,7 @@
 use super::{CARET_BLINK, Doc, Fetch, PAINT_BLOCK, TIDY_AFTER, TIDY_MIN, TIDY_PERIOD};
 use crate::controls;
 use crate::host::*;
+use crate::input::composing_inside;
 use sillar_dom::NodeId;
 use sillar_gfx::IRect;
 use sillar_layout::Rect;
@@ -329,21 +330,34 @@ impl Doc {
             let caret = self.view.shared.forms.borrow().get(n)?.edit.caret;
             Some(f.caret(caret))
         });
-        let caret = if self.view.ui.focus.is_some_and(|n| self.view.frames.contains_key(&n)) {
+        // Junto a donde se escribe, si es una contrasena.
+        let (caret, about) = if self.view.ui.focus.is_some_and(|n| self.view.frames.contains_key(&n)) {
             // Con el teclado en un marco en blanco, lo dice la vista de su documento.
-            self.view.typing_at(self.dom.doc())
+            self.view.typing_at(self.dom.doc()).unzip()
         } else if let Some(h) = self.edit_context_host() {
             // Donde dice la pagina que escribe (`updateSelectionBounds`...); si no lo dice, su caja.
             let area = self.dom.doc().edit_area(h).map(|[x, y, w, h]| Rect { x, y, w, h });
-            area.or_else(|| self.view.layout.bounding_client_rect(h))
+            (area.or_else(|| self.view.layout.bounding_client_rect(h)), Some(self.view.about(self.dom.doc(), h)))
         } else {
-            field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)))
+            let at = self.editing().or_else(|| editable.and(self.view.selection).map(|s| s.focus.node));
+            let caret =
+                field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)));
+            (caret, at.map(|n| self.view.about(self.dom.doc(), n)))
         };
         let s = self.view.env.px();
         let state = caret.map(|c| IRect::new((c.x * s) as i32, (c.y * s) as i32, 1, (c.h * s).ceil() as i32));
-        if self.input.text_input != Some(state) {
-            self.input.text_input = Some(state);
-            host.text_input_state(state.is_some(), state.unwrap_or_default());
+        let mut about = about.filter(|_| state.is_some()).unwrap_or_default();
+        // En Windows no se usa. Componiendo en un editable, el documento lleva el texto provisional:
+        // vale lo de antes.
+        if cfg!(windows) {
+            about.around = None;
+        } else if (self.input.composing.is_some() || composing_inside(&self.view)) && self.editing().is_none() {
+            about.around = self.input.text_input.as_ref().and_then(|t| t.1.around.clone());
+        }
+        let now = Some((state, about.clone()));
+        if std::mem::take(&mut self.input.text_stale) || self.input.text_input != now {
+            self.input.text_input = now;
+            host.text_input_state(state.is_some(), about.password, about.purpose, state.unwrap_or_default(), about.around);
         }
     }
 }

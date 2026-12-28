@@ -2862,25 +2862,28 @@ fn killing_the_decoder_only_breaks_the_element() {
 /// lo pida la pagina que lo pida. Solo existe mientras el usuario lo permite.
 #[test]
 fn webm_profile_only_launches_when_the_user_allows_it() {
+    // En Linux no hay tal perfil: WebM lo decodifica el propio, se anuncia sin permitir nada y, se
+    // permita o no, no se lanza ningun proceso aparte.
+    let linux = cfg!(target_os = "linux");
     let mut r = open("/webm");
     let said = r.until("FIN");
     println!("{said:?}");
-    assert_eq!(said[0], "tipos |||maybe");
+    assert_eq!(said[0], if linux { "tipos maybe|probably|probably|maybe" } else { "tipos |||maybe" });
     assert_eq!(said.last().unwrap(), "FIN error 4");
     assert!(!r.p.media.extensions());
     assert_eq!(r.p.media.extension_processes(), 0);
-    assert!(r.p.media.formats().is_some_and(|f| !f.has("webm") && !f.has("vp9")));
+    assert!(r.p.media.formats().is_some_and(|f| f.has("webm") == linux && f.has("vp9") == linux));
     assert!(r.p.has_page(r.page) && r.p.violations.is_empty());
     drop(r);
 
     // Permitido: el mismo archivo si llega a un proceso de ese perfil (que lo rechaza por roto).
     let mut r = open_with("/webm", true);
     r.until("FIN");
-    assert_eq!(r.p.media.extension_processes(), 1);
+    assert_eq!(r.p.media.extension_processes(), usize::from(!linux));
     // Al retirar el permiso, el proceso muere en el acto y no vuelve a anunciarse.
     r.p.media.set_extensions(false);
     assert_eq!(r.p.media.extension_processes(), 0);
-    assert!(r.p.media.formats().is_some_and(|f| !f.has("webm")));
+    assert!(r.p.media.formats().is_some_and(|f| f.has("webm") == linux));
 }
 
 /// Una pagina que abre 100 `MediaSource` seguidos en el mismo video no acumula hilos: el de

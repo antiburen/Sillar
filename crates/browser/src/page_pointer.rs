@@ -62,7 +62,7 @@ impl BrowserWindow {
     /// Con el puntero bloqueado el raton no toca la interfaz: va entero a la pagina. `true` si
     /// `ev` se queda aqui.
     pub(crate) fn locked_event(&mut self, ev: &WindowEvent, out: &mut Vec<Cmd>) -> bool {
-        if matches!(ev, WindowEvent::Focused(false)) {
+        if matches!(ev, WindowEvent::Focused(false) | WindowEvent::PointerUnlocked) {
             out.push(Cmd::ReleasePointer);
         }
         if !self.holds_pointer() {
@@ -104,12 +104,13 @@ impl App {
     /// es lo que el usuario esta mirando, en la ventana que tiene delante, y no hay nada suyo
     /// esperando.
     pub(crate) fn pointer_request(&mut self, w: usize, t: usize, page: PageId, origin: String, unadjusted: bool) {
-        let test = self.s.test;
+        // Las ventanas de las pruebas nunca estan delante ni se quedan con el raton de nadie, salvo
+        // tras la orden `escritorio`, con un compositor de mentira.
+        let test = self.s.test && !self.s.test_desktop;
         let win = &mut self.windows[w];
         let tab = &win.tabs[t];
         let watched = t == win.active && tab.page == Some(page) && matches!(tab.view, View::Web);
         let busy = tab.question().is_some() || tab.hung || win.win.is_minimized() || win.omni.focused || win.overlay.is_some();
-        // Las ventanas de las pruebas nunca estan delante ni se quedan con el raton de nadie.
         let now = self.s.clock.now();
         let cooling = win.lock_memory.escaped.is_some_and(|t| now.saturating_duration_since(t) < COOLDOWN);
         let refused = if !watched || busy {

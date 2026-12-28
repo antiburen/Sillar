@@ -300,6 +300,7 @@ pub mod text_input {
     pub const ENABLE: u16 = 1;
     pub const DISABLE: u16 = 2;
     pub const SET_SURROUNDING_TEXT: u16 = 3;
+    pub const SET_CONTENT_TYPE: u16 = 5;
     pub const SET_CURSOR_RECTANGLE: u16 = 6;
     pub const COMMIT: u16 = 7;
     pub const ENTER: u16 = 0;

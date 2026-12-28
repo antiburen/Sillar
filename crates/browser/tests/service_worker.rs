@@ -4,6 +4,8 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`, `hostile_sw_entry`).
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::host::fonts::FontShare;
 use sillar::host::{HostConfig, NetContext, PageEvent, PageOptions, Processes, ServiceWorkerTimeouts, SiteKey, TestDelivery};
 use sillar::storage::LocalStorage;
@@ -2273,6 +2275,7 @@ fn profile_dir(name: &str) -> PathBuf {
 
 /// Un navegador con el perfil en `dir`.
 fn on_disk(dir: &Path) -> Tabs {
+    llave::open();
     let mut t = Tabs::on();
     t.p.open_service_workers(dir, true);
     t

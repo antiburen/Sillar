@@ -28,7 +28,8 @@ etiquetas (`xdg_popup`), formas de cursor (`cursor-shape-v1` o el tema Xcursor),
 teclado (grupos, niveles, texto, repetición, teclas muertas, Compose y AltGr) y mover, redimensionar, minimizar,
 maximizar y cerrar con la barra propia; portapapeles (texto, HTML e imagen), selección primaria y soltar archivos; por
 el portal del escritorio (cliente D-Bus propio, `sillar-dbus`), el tema claro u oscuro, el movimiento reducido, la
-inhibición del reposo y los diálogos de abrir, guardar y elegir carpeta (`FileChooser`); método de entrada
+inhibición del reposo y los diálogos de abrir, guardar y elegir carpeta (`FileChooser`); el panel de medios (MPRIS);
+método de entrada
 (`zwp_text_input_v3`) y puntero encerrado con movimiento relativo (`pointer-constraints`, `relative-pointer`). Probadas
 contra un compositor de mentira y, a mano, contra GNOME 46 sin pantalla (`cargo run -p sillar-sys --example ventana`).
 Ahí el navegador carga y usa
@@ -47,9 +48,12 @@ La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Down
 No soportado o pendiente:
 - Linux: la clave de lo sellado del perfil va en un archivo que solo lee el usuario (ver [crypto](crypto.md)), así que
   no protege de otros programas suyos; con el llavero del escritorio todavía no se guarda nada.
-- Linux, navegador: sin portal de escritorio no hay selector de archivos (con «preguntar dónde guardar», la descarga va
-  a la carpeta de descargas y la lista lo dice). Sin `XDG_RUNTIME_DIR` un segundo arranque no puede pasar la dirección:
-  espera 5 s, lo dice y acaba. Eso depende de esa carpeta: dos arranques con carpetas distintas no se ven.
+- Linux, navegador: los selectores de archivos son los del portal `FileChooser`. Sin portal no hay ninguno: los de una
+  página (`input type=file`, File System Access) se cancelan como si el usuario los cerrara, «Guardar como PDF» lo avisa
+  y, con «preguntar dónde guardar», la descarga va a la carpeta de descargas y la lista lo dice. A una página no se le
+  deja proponer carpeta (`startIn` se ignora); «Guardar como» de una descarga empieza en la de descargas si existe. Sin
+  `XDG_RUNTIME_DIR` un segundo arranque no puede pasar la dirección: espera 5 s, lo dice y acaba. Eso depende de esa
+  carpeta: dos arranques con carpetas distintas no se ven.
 - Linux, captura: Wayland solo dice que la ventana no se ve si el compositor lo cuenta (`suspended`), y tarde: la regla
   de no abrir sin indicador a la vista no se cumple siempre. Hoy no hay cámara ni micrófono reales; hay que resolverlo
   antes de ponerlos.
@@ -66,17 +70,40 @@ No soportado o pendiente:
   sin bus o sin portal da error, pero que el escritorio se niegue después solo sale por la salida de errores. En GNOME
   sin `gnome-session` el portal solo admite `Keep::Display`; lo demás se niega. El portal no deja comprobar que quien
   está detrás haya inhibido de verdad. Sin `SystemTimeChanged`.
-- Linux, diálogos: el de aviso (`dialog::message`) no existe y contesta que no. Sin portal, `Unsupported`; sin ventana
+- Linux, diálogos: el de aviso (`dialog::message`) no existe y contesta que no (uno propio tiene que dibujar texto, y
+  `sillar-sys` no tiene con qué; hoy no llega a usarse, porque sin traspaso entre instancias no se pregunta). Sin portal, `Unsupported`; sin ventana
   dueña, solo desde el hilo del bucle. Solo se admiten `file:` de este equipo (una elección con otra cosa es un error).
   El portal no deja pedir que lo elegido no quede en los recientes (incógnito). Desde el hilo del bucle, mientras están
   delante se descartan teclas y ratón, y que pidan cerrar la dueña los cancela; los de `choose` y `choose_save` esperan
   lo que tarde el usuario y no se cierran al destruir la ventana. Elegir carpeta pide la versión 3 del portal.
-- Linux, método de entrada: no lo hay hasta `set_ime_allowed(true)`. Que un campo es de contraseña solo lo sabe si se le
-  dice (`set_ime_password`), y solo pide borrar si se le da el texto de alrededor (`set_ime_surrounding`): el navegador
-  aún no hace ninguna de las dos cosas. Sin el propósito del campo (`set_content_type`) ni los idiomas.
-- Linux, puntero: si el compositor suelta el encierro sin quitar el foco no hay suceso que lo diga (lo vuelve a poner
-  él). Sin las dos extensiones, `lock_pointer` contesta `false`.
-- Linux, ventanas: sin panel multimedia. Las flotantes son ventanas corrientes: Wayland no deja ponerlas encima de las
+- Linux, método de entrada: no lo hay hasta `set_ime_allowed(true)`. El navegador decide una vez por suceso según quién
+  tiene el teclado (`browser/src/ime.rs`) y no lo pone en contraseñas: las de la página (`type=password`, las que lo han
+  sido aunque ahora se muestren y el texto con `-webkit-text-security`, en marcos y sombras) ni las propias. La página lo
+  dice en `TextInputState` después de cambiar el campo con el foco: entre tanto vale lo anterior (un script que enfoque
+  una contraseña y no suelte el hilo deja el método puesto hasta que termine). No sabe de campos que ocultan lo escrito
+  con su propio JavaScript.
+  Del campo de una página se le da el texto de alrededor y puede pedir borrar junto a la selección (`beforeinput` e
+  `input` con `deleteContentBackward`/`Forward`). No lo hay, y entonces no pide borrar: en incógnito, en la barra
+  de direcciones, la de buscar y los campos propios, con `EditContext`, ni en un editable con la selección en más de un
+  nodo de texto; en uno, solo se ve y se borra el nodo donde está el cursor. No se le dice si el cambio fue suyo
+  (`set_text_change_cause`) ni los idiomas.
+  Con el campo se dice qué se escribe (`set_content_type`): el propósito sale de `inputmode` y, sin él, de `type`
+  (correo, teléfono, número, URL; con `inputmode=numeric`, cifras). En incógnito todo campo va marcado
+  `sensitive_data` y el texto de alrededor no sale del navegador. En una contraseña, con el método desactivado, se dice
+  además `password` con `hidden_text` y `sensitive_data`; el protocolo no obliga a un compositor a atender eso con el
+  método desactivado. Sin probar contra un método de entrada de verdad.
+- Windows, método de entrada: también se activa en las contraseñas (`set_ime_password` no hace nada). Falta que quite el
+  contexto (`ImmAssociateContextEx` con nulo, como `set_ime_allowed(false)`) o que diga `IS_PASSWORD` con
+  `SetInputScope`, y que `browser/src/ime.rs` decida también allí en vez de cada sitio. Tampoco dice el propósito del
+  campo ni marca los de incógnito.
+- Linux, puntero: si el compositor suelta el encierro, llega `PointerUnlocked` y el navegador lo da por perdido (la
+  página ve `pointerlockchange`); hay que pedirlo otra vez. Sin las dos extensiones, `lock_pointer` contesta `false`.
+- Linux, panel de medios: un reproductor MPRIS en el bus de sesión, solo mientras hay algo que enseñar; cualquiera
+  del bus puede leerlo y darle órdenes. Sin carátula, lista de pistas, introspección ni `DesktopEntry`; el volumen es
+  fijo y no se puede cambiar. `has_media_panel` dice que no: las teclas multimedia que lleguen a la ventana siguen
+  contando. Publicarlo puede tener al hilo de la interfaz 2 s con un bus que no contesta, y si el bus se cae no vuelve
+  hasta que se quite y se ponga. Sin probar contra un escritorio de verdad.
+- Linux, ventanas: las flotantes son ventanas corrientes: Wayland no deja ponerlas encima de las
   demás. `activate` solo trae la ventana al frente con el testigo de quien mandó el último mensaje, y no hay posiciones en
   pantalla. `is_minimized` es lo que el compositor dice que no se ve
   (`suspended`, `xdg_wm_base` 6; GNOME lo dice a los pocos segundos) y `restore` no puede sacar de ahí. Las emergentes

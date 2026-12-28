@@ -7,6 +7,7 @@ use crate::hooks::DomEvent;
 use crate::page::Doc;
 use crate::view::View;
 use sillar_dom::NodeId;
+use sillar_editing::ime::beside;
 
 impl Doc {
     /// El texto provisional de la composicion o, con `done`, el definitivo.
@@ -48,6 +49,34 @@ impl Doc {
         if done {
             self.input.composing = None;
             self.dispatch(n, DomEvent::Composition("compositionend", text.to_string()));
+        }
+    }
+
+    /// El metodo de entrada pide borrar junto a la seleccion, que se queda como esta (Input Events 2:
+    /// `deleteContentForward` y `deleteContentBackward`). De una contrasena, nada.
+    pub(super) fn ime_delete(&mut self, before: usize, after: usize) {
+        self.composition_left();
+        // Primero lo de detras: asi lo de delante sigue donde estaba.
+        for (bytes, back, kind) in [(after, false, "deleteContentForward"), (before, true, "deleteContentBackward")] {
+            if bytes == 0 {
+                continue;
+            }
+            if let Some(n) = self.editing() {
+                if !self.view.about(self.dom.doc(), n).password && self.dispatch(n, DomEvent::BeforeInput(String::new(), kind)) {
+                    let changed = self.view.shared.forms.borrow_mut().get_mut(n).is_some_and(|c| c.edit.delete_beside(bytes, back));
+                    self.after_edit_as(n, changed, DomEvent::Input(kind));
+                }
+            } else if let Some(s) = self.view.selection.filter(|_| self.editing_root().is_some() && self.edit_context_host().is_none()) {
+                let doc = self.dom.doc();
+                let Some((range, kept)) = beside(doc, s, bytes, back).filter(|_| !self.view.about(doc, s.focus.node).password) else { continue };
+                let length = |d: &sillar_dom::Document| d.get(s.focus.node).and_then(|n| n.as_text()).map(str::len);
+                let was = length(doc);
+                self.user_edit(kind, None, None, Some(range));
+                // Lo elegido sigue elegido, si de verdad se ha quitado algo.
+                if s.anchor != s.focus && length(self.dom.doc()) < was {
+                    self.user_select(Some(kept));
+                }
+            }
         }
     }
 
@@ -99,6 +128,6 @@ impl Doc {
 }
 
 /// Hay una composicion a medias en el documento de esta vista o en alguno de dentro.
-fn composing_inside(v: &View) -> bool {
+pub(crate) fn composing_inside(v: &View) -> bool {
     v.frame_input.as_ref().is_some_and(|i| i.composing.is_some()) || v.frames.values().any(|f| composing_inside(&f.1))
 }

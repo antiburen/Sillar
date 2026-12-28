@@ -6,6 +6,9 @@ pub mod alloc;
 pub mod crypto;
 #[cfg(target_os = "linux")]
 mod display;
+/// El bus de sesion de mentira, con su portal, para las pruebas de extremo a extremo.
+#[cfg(all(target_os = "linux", feature = "pruebas"))]
+pub use sillar_dbus as fake_portal;
 #[cfg(windows)]
 pub mod install;
 pub mod ipc;

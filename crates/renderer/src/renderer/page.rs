@@ -831,8 +831,8 @@ impl e::Host for Bridge<'_> {
     fn history_command(&mut self, command: sillar_webapi::HistoryCommand) {
         self.after_writes().history_command(command);
     }
-    fn text_input_state(&mut self, editable: bool, caret: IRect) {
-        self.0.text_input_state(editable, rect(caret));
+    fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: IRect, around: Option<(String, usize, usize)>) {
+        self.0.text_input_state(editable, password, purpose, rect(caret), around);
     }
     fn autofill_focus(&mut self, field: Option<sillar_engine::autofill::FocusedField>) {
         self.0.autofill_focus(field.and_then(super::autofill::field_out));

@@ -6,6 +6,8 @@
 //! de la pagina llega en el paso siguiente.
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::host::fonts::FontShare;
 use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
 use sillar::storage::LocalStorage;
@@ -321,6 +323,7 @@ fn persists_sealed_across_restart() {
     let dir = std::env::temp_dir().join(format!("sillar-cache-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let port = server();
+    llave::open();
     let run = |scenario: &str| -> Vec<String> {
         let mut p = processes(scenario);
         p.cache.open_profile(&dir, true);

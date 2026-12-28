@@ -361,13 +361,13 @@ fn open_vp8(path: &str, files: bool) -> Run {
 /// Reproduce `file` por `via` y comprueba saltos, cambio de tamano, final y, si lleva, sonido.
 ///
 /// Los archivos (`src` y `blob:`) los abre Media Foundation con las extensiones permitidas; sin
-/// ellas no se anuncian. `MediaSource` va como viene, por el proceso de medios estricto.
+/// ellas no se anuncian. `MediaSource` va como viene, por el proceso de medios estricto. En Linux no
+/// hay extensiones: el propio lo decodifica todo y todo se anuncia.
 fn walk(file: &str, via: &str, codecs: &str, sound: bool) -> Run {
     walk_with(file, via, codecs, sound, via != "mse")
 }
 
-/// [`walk`] con las extensiones permitidas o no. En Linux no hacen falta: los archivos se anuncian
-/// y se abren siempre.
+/// [`walk`] diciendo si las extensiones estan permitidas.
 fn walk_with(file: &str, via: &str, codecs: &str, sound: bool, files: bool) -> Run {
     let mut r = open_vp8(&page("recorre", file, via, codecs), files);
     r.until("LISTO");
@@ -421,7 +421,7 @@ fn vp8_with_vorbis_or_without_sound_plays() {
 }
 
 /// Media Foundation no tiene Vorbis: un archivo con el no se anuncia (MediaSource y Web Audio si
-/// lo decodifican). En Linux el Vorbis es el propio: el archivo se anuncia y tiene que sonar.
+/// lo decodifican). En Linux el Vorbis es el propio: el archivo se anuncia y, entonces, se reproduce.
 #[test]
 fn vp8_with_vorbis_in_a_file_is_not_announced() {
     if cfg!(target_os = "linux") {
@@ -441,17 +441,18 @@ fn vp8_with_alpha_plays_opaque() {
     }
 }
 
-/// Sin las extensiones (como viene) un WebM suelto no se abre, y `canPlayType` no lo anuncia. En
-/// Linux se abre en el aislamiento estricto: se anuncia y se reproduce entero.
+/// Sin las extensiones (como viene) un WebM suelto no se abre, y `canPlayType` no lo anuncia. En Linux
+/// no hay nada que permitir: sin ello se anuncia y se reproduce entero, sin proceso aparte.
 #[test]
 fn vp8_files_without_extensions_are_not_announced() {
     for via in ["src", "blob"] {
         if cfg!(target_os = "linux") {
-            walk_with("opus", via, "vp8, opus", true, false);
-            continue;
+            let r = walk_with("opus", via, "vp8, opus", true, false);
+            assert!(!r.p.media.extensions() && r.p.media.extension_processes() == 0);
+        } else {
+            let said = open(&page("sin", "opus", via, "vp8, opus")).until("FIN");
+            assert_eq!((find(&said, "tipo "), find(&said, "error ")), (",true", "4"), "{said:?}");
         }
-        let said = open(&page("sin", "opus", via, "vp8, opus")).until("FIN");
-        assert_eq!((find(&said, "tipo "), find(&said, "error ")), (",true", "4"), "{said:?}");
     }
 }
 
@@ -459,7 +460,9 @@ fn vp8_files_without_extensions_are_not_announced() {
 /// de lo que sostiene el decodificador de VP8.
 #[test]
 fn vp8_media_capabilities_say_what_plays() {
-    for (files, want) in [(true, "true,false,true,false"), (false, "true,false,false,false")] {
+    // En Linux no hay extensiones que permitir: el archivo se anuncia igual.
+    let without = if cfg!(target_os = "linux") { "true,false,true,false" } else { "true,false,false,false" };
+    for (files, want) in [(true, "true,false,true,false"), (false, without)] {
         let said = open_vp8(&page("capacidades", "opus", "mse", "vp8, opus"), files).until("FIN");
         assert_eq!(find(&said, "capacidades "), want, "{said:?}");
     }

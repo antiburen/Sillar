@@ -1665,7 +1665,10 @@
 
   // Un cambio pedido por el usuario: `beforeinput`, la accion si no lo cancelan e `input`.
   const user = (type, data, html, target) => {
-    composing = null;
+    // Con lo compuesto vacio, un borrado es del IME, junto a ello: la composicion sigue, donde
+    // quede el cursor.
+    if (composing !== null && composing.len === 0 && type.indexOf('delete') === 0) composing.node = null;
+    else composing = null;
     const painted = N.editContextHost();
     // Lo que se quita de otro editable (al arrastrarlo aqui) sigue siendo de ese.
     if (painted !== null && (target === null || contains(painted, target[0]))) return own(painted, type, data, html);

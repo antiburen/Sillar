@@ -141,6 +141,7 @@ pub(crate) fn input(ev: &p::InputEvent) -> Option<e::InputEvent> {
         I::ImePreedit { text, cursor } => e::InputEvent::ImePreedit { text: text.clone(), cursor: cursor.map(|c| c as usize) },
         I::ImeCommit { text } => e::InputEvent::ImeCommit(text.clone()),
         I::ImeEnd {} => e::InputEvent::ImeEnd,
+        I::ImeDelete { before, after } => e::InputEvent::ImeDelete { before: *before as usize, after: *after as usize },
         I::Focus { focused } => e::InputEvent::Focus(*focused),
     })
 }

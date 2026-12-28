@@ -11,12 +11,16 @@
 pub mod caret;
 #[doc(hidden)]
 pub mod edit;
+#[doc(hidden)] // interno de sillar-engine
+pub mod editable;
 #[doc(hidden)]
 pub mod fieldtext;
 #[doc(hidden)]
 pub mod form_memory;
 #[doc(hidden)]
 pub mod forms;
+#[doc(hidden)] // interno de sillar-engine
+pub mod ime;
 pub mod limits;
 #[doc(hidden)] // interno de sillar-engine
 pub mod listbox;

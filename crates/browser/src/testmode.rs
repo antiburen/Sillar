@@ -34,6 +34,7 @@
 //! la pagina abra un dialogo, en esa pestana o en la activa), `reloj <ms>`
 //! (pinta, para el reloj de las preguntas y denegaciones, y lo adelanta), `rueda <x> <y> <muescas> [ctrl]`, `navegar <texto>`, `ventana <n>`, `capturar <archivo.png>`,
 //! `silenciar <pestana>`, `medios <archivo>` (reloj, nivel de audio y procesos de medios),
+//! `marca <texto>` (lo pone de titulo de la ventana: el compositor de mentira sabe asi por donde va el guion),
 //! `consola <archivo>` (mensajes de consola de la pagina activa), `js <expresion>` (la evalua en el
 //! documento activo y escribe en su consola `[js] resultado` o la excepcion),
 //! `reposo_copia <ms>|no` (tras cuanto sin pintar mucho suelta una ventana su copia de GPU; en este modo,
@@ -55,12 +56,14 @@
 //! `contrasenas accion <boton> <n>` pulsa el boton `n` de esa clase de la pagina pintada, y
 //! `apuntar` / `apuntada` lo pulsan despues, como quien pulsa sobre lo que se ha quedado viejo.
 //! El selector de archivos de una pagina nunca se muestra: `elegir [ruta|ruta...]` deja la
-//! respuesta del proximo.
+//! respuesta del proximo. En Linux, tras `escritorio` se piden al portal y el puntero al compositor
+//! como fuera de las pruebas (quien lo use pone su propio bus y compositor). `orden preguntar_descargas` activa «preguntar donde guardar».
 //! El dialogo de salida (`beforeunload`) tampoco: lo contesta `salida salir|cancelar` (por
 //! defecto, salir), `esperar_salida <n> [s]` espera a que haya habido `n` y `salidas <archivo>`
 //! anota cuantos hubo; con `anotar_salidas <archivo>`, cada uno anota al momento una linea con el
 //! titulo de su pestana. `orden salir_navegador` sale como el menu (preguntando a las pestanas).
-//! `esperar_impresion [s]` espera a que no quede ningun PDF guardandose.
+//! `esperar_impresion [s]` espera a que no quede ningun PDF guardandose, y `esperar_archivo
+//! <archivo> [s]` a que exista ese.
 //! `esperar_cache <n> [s]` espera a que la pestana activa tenga `n` paginas
 //! congeladas en la cache de ida y vuelta (con la confirmacion de su renderer).
 //! `esperar_descargas <n> [s]` espera a que haya habido `n` descargas y ninguna siga en curso
@@ -228,6 +231,8 @@ pub struct Runner {
     /// `esperar_error [s]`: hasta que la pestana de delante muestre una pagina de error.
     wait_error: Option<Instant>,
     wait_print: Option<Instant>,
+    /// `esperar_archivo <archivo> [s]`: hasta que exista (un PDF se deja entero con su nombre).
+    wait_file: Option<(PathBuf, Instant)>,
     /// `esperar_descargas`: cuantas descargas tiene que haber habido, todas ya decididas.
     wait_downloads: Option<(usize, Instant)>,
     wait_queue: Option<(usize, usize, Instant)>,
@@ -320,6 +325,7 @@ impl Runner {
             wait_cache: None,
             wait_error: None,
             wait_print: None,
+            wait_file: None,
             wait_downloads: None,
             wait_queue: None,
             wait_failed: None,
@@ -791,6 +797,16 @@ impl Runner {
                 return true;
             }
         }
+        if let Some((path, limit)) = &self.wait_file {
+            let there = path.exists();
+            if !there && now < *limit {
+                return false;
+            }
+            self.wait_file = None;
+            if !there && self.gave_up("no aparecio el archivo") {
+                return true;
+            }
+        }
         if let Some(limit) = self.wait_print {
             if app.s.procs.printing_any() && now < limit {
                 return false;
@@ -826,7 +842,10 @@ impl Runner {
             }
         }
         if let Some(limit) = self.wait_dialog {
-            let shown = app.windows.get(self.window).is_some_and(|x| x.tabs.get(self.dialog_tab.unwrap_or(x.active)).is_some_and(|t| t.dialog.is_some()));
+            // En Wayland una ventana recien abierta tarda en recibir el teclado, y hasta entonces lo que
+            // se teclee no va a su dialogo.
+            let shown = app.windows.get(self.window).filter(|x| x.heard_focus || cfg!(windows));
+            let shown = shown.is_some_and(|x| x.tabs.get(self.dialog_tab.unwrap_or(x.active)).is_some_and(|t| t.dialog.is_some()));
             if !shown && now < limit {
                 return false;
             }
@@ -1388,6 +1407,7 @@ impl Runner {
                     }
                 }
                 "teclear" => app.window_event(el, w, WindowEvent::Text(rest.to_string())),
+                "marca" => app.windows[w].win.set_title(rest),
                 // Mensaje real de raton publicado a la propia ventana (pasa por el bucle de eventos).
                 "mover" => {
                     let (x, y) = (px(num(0)), px(num(1)));
@@ -1569,6 +1589,7 @@ impl Runner {
                         "no_borrar_al_cerrar" => Some(Cmd::Page(PageAction::Setting(SettingChange::ClearOnExit(false)))),
                         "archivos_todo_el_disco" => Some(Cmd::Page(PageAction::Setting(SettingChange::LocalFiles(true)))),
                         "archivos_su_carpeta" => Some(Cmd::Page(PageAction::Setting(SettingChange::LocalFiles(false)))),
+                        "preguntar_descargas" => Some(Cmd::Page(PageAction::Setting(SettingChange::AskDownload(true)))),
                         "matar_pagina" => Some(Cmd::KillHung),
                         "terceros_incognito" => Some(Cmd::Page(PageAction::Setting(SettingChange::ThirdPartyCookies(1)))),
                         "terceros_permitir" => Some(Cmd::Page(PageAction::Setting(SettingChange::ThirdPartyCookies(2)))),
@@ -1987,6 +2008,9 @@ impl Runner {
                 "salida" => self.leave.0 = rest != "cancelar",
                 // La respuesta del proximo selector de archivos: rutas separadas por `|`
                 // (relativas a la carpeta del guion); sin ninguna, se cancela.
+                // Desde aqui los selectores de archivos y el puntero son los del escritorio: en las
+                // pruebas de Linux, los de un portal y un compositor de mentira.
+                "escritorio" => app.s.test_desktop = cfg!(target_os = "linux"),
                 "elegir" => {
                     let paths = rest.split('|').map(str::trim).filter(|p| !p.is_empty()).map(|p| self.path(p)).collect();
                     app.s.test_files.push_back(paths);
@@ -2002,6 +2026,11 @@ impl Runner {
                     return false;
                 }
                 "anotar_salidas" => self.leave_log = Some(self.path(rest)),
+                "esperar_archivo" => {
+                    let secs = args.get(1).and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
+                    self.wait_file = Some((self.path(args.first().copied().unwrap_or_default()), now + Duration::from_secs(secs)));
+                    return false;
+                }
                 "esperar_impresion" => {
                     let secs = args.first().and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
                     self.wait_print = Some(now + Duration::from_secs(secs));

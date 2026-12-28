@@ -360,8 +360,9 @@ impl EngineHost for PageCtx {
             C::Scroll(_) | C::Traversed { .. } => return,
         });
     }
-    fn text_input_state(&mut self, editable: bool, caret: Rect) {
-        self.out.push(ToBrowser::TextInputState { page: self.id, editable, caret });
+    fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: Rect, around: Option<(String, usize, usize)>) {
+        let around = around.map(|(text, cursor, anchor)| sillar_protocol::SurroundingText { text, cursor: cursor as u32, anchor: anchor as u32 });
+        self.out.push(ToBrowser::TextInputState { page: self.id, editable, password, purpose, caret, around });
     }
     fn autofill_focus(&mut self, field: Option<sillar_protocol::autofill::AutofillField>) {
         self.out.push(ToBrowser::AutofillFocus { page: self.id, doc: self.doc, field });

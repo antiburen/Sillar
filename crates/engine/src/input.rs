@@ -38,6 +38,7 @@ pub(crate) use dnd::Dnd;
 pub(crate) mod frame;
 mod framefocus;
 mod ime;
+pub(crate) use ime::composing_inside;
 pub(crate) mod tooltip;
 
 /// Desplazamiento de una muesca de rueda o de una flecha, en px CSS.
@@ -113,7 +114,9 @@ pub(crate) struct InputState {
     tip: tooltip::Tip,
     seen: tooltip::Seen,
     /// Ultimo estado de edicion comunicado al anfitrion.
-    pub text_input: Option<Option<IRect>>,
+    pub text_input: Option<(Option<IRect>, sillar_editing::ime::About)>,
+    /// Hay que volver a decirlo aunque no haya cambiado.
+    pub text_stale: bool,
     /// Campo de autorrelleno anunciado al anfitrion.
     pub autofill: crate::autofill::State,
     /// Coincidencia de busqueda mostrada.
@@ -541,6 +544,8 @@ impl Doc {
         {
             return;
         }
+        // Puede que la pagina lo cancele: quien pidio borrar tiene que volver a saber lo que hay.
+        self.input.text_stale |= matches!(event, InputEvent::ImeDelete { .. });
         if self.frame_keys(host, event) {
             return;
         }
@@ -607,11 +612,12 @@ impl Doc {
             // `keypress`); lo compuesto con un IME llega por `ImeCommit` y no depende de ella.
             InputEvent::Text(t)
                 if self.picker_open() || self.input.keydown_cancelled.is_some_and(|vk| vk != 229) || self.input.eaten == Some(Key::Space) && t == " " => {}
-            InputEvent::ImePreedit { .. } | InputEvent::ImeCommit(_) | InputEvent::ImeEnd if self.picker_open() => {}
+            InputEvent::ImePreedit { .. } | InputEvent::ImeCommit(_) | InputEvent::ImeEnd | InputEvent::ImeDelete { .. } if self.picker_open() => {}
             InputEvent::Text(t) => self.type_text(t),
             InputEvent::ImePreedit { text, cursor } => self.ime(truncate(text, 4096), *cursor, false),
             InputEvent::ImeCommit(t) => self.ime(t, None, true),
             InputEvent::ImeEnd => self.ime_end(),
+            InputEvent::ImeDelete { before, after } => self.ime_delete(*before, *after),
             InputEvent::Focus(on) => {
                 self.window_switched(*on);
                 self.show_caret();

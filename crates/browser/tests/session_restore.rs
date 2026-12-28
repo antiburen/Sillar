@@ -5,6 +5,8 @@
 //! Servidor solo en 127.0.0.1.
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::app::{ChildLaunch, Options};
 use sillar::profile::Profile;
 use sillar_sys::sandbox;
@@ -289,6 +291,7 @@ impl Browser {
         let dir = std::env::temp_dir().join(format!("sillar-sesion-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        llave::give(&dir.join("perfil"));
         let (port, asked) = server();
         Browser { dir, port, asked }
     }

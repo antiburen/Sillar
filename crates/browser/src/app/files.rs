@@ -17,7 +17,7 @@ fn filters(accept: &str) -> Vec<FileFilter> {
     out
 }
 
-/// Lo que se pide al usuario en el dialogo de Windows.
+/// Lo que se pide al usuario en el dialogo del sistema.
 pub(super) struct Ask {
     pub title: String,
     pub filters: Vec<FileFilter>,
@@ -28,14 +28,11 @@ pub(super) struct Ask {
     pub save: Option<String>,
 }
 
-/// La unica llamada al dialogo de Windows para una pagina, en su propio hilo para no parar las
-/// demas pestanas. `false`: no se pudo abrir.
-pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>) + Send + 'static) -> bool {
-    // Linux aun no tiene selector: se dice aqui, para no contestar despues como si el usuario lo
-    // hubiera cerrado.
-    if cfg!(target_os = "linux") {
-        return false;
-    }
+/// La unica llamada al dialogo del sistema (en Linux, el portal) para una pagina, en su propio hilo
+/// para no parar las demas pestanas. `false`: no se pudo abrir. `reply` recibe lo elegido y, en
+/// Linux, si no hubo dialogo que valga (sin portal, o contesta algo que no son archivos de este
+/// equipo), que no es que el usuario lo cerrara. De una pagina no llega nunca la carpeta.
+pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>, bool) + Send + 'static) -> bool {
     std::thread::Builder::new()
         .name("sillar-dialog".into())
         .spawn(move || {
@@ -44,7 +41,8 @@ pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Op
                 Some(name) => choose_save(owner, &ask.title, &ask.filters, name, ask.remember),
                 None => choose(owner, &ask.title, &ask.filters, ask.multiple, ask.folder, ask.remember),
             };
-            reply(chosen.ok().filter(|p| !p.is_empty()));
+            let failed = cfg!(target_os = "linux") && chosen.is_err();
+            reply(chosen.ok().filter(|p| !p.is_empty()), failed);
         })
         .is_ok()
 }
@@ -71,7 +69,7 @@ impl App {
             return self.s.procs.files_chosen(r.chooser, None);
         }
         // En el modo de prueba se contesta con lo que dejo la orden `elegir`; sin nada, cancelar.
-        if self.s.test {
+        if self.s.test && !self.s.test_desktop {
             let paths = self.s.test_files.pop_front().filter(|p| !p.is_empty());
             return self.s.procs.files_chosen(r.chooser, paths);
         }
@@ -88,7 +86,7 @@ impl App {
         };
         let owner = DialogOwner::of(&win.win);
         let reply = self.s.procs.file_chooser_reply(r.chooser);
-        if !native_chooser(owner, ask, reply) {
+        if !native_chooser(owner, ask, move |paths, _| reply(paths)) {
             self.s.procs.files_chosen(r.chooser, None);
         }
     }

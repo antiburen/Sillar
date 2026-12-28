@@ -142,6 +142,11 @@ fn fake_main() -> ! {
                     if !w.ports.contains_key(&port) {
                         std::process::exit(9);
                     }
+                    // Sin script cargado no hay quien conteste. Lo que la pagina mando antes de
+                    // saberlo llega o no segun quien gane al cierre.
+                    if w.name == "falla" {
+                        continue;
+                    }
                     if w.name == "cierra" {
                         send(&ToBrowser::SharedWorkerClosed { page, doc, failed: false });
                         continue;

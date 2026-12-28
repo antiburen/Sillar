@@ -91,7 +91,8 @@ impl Processes {
             | InputEvent::ImeStart {}
             | InputEvent::ImePreedit { .. }
             | InputEvent::ImeCommit { .. }
-            | InputEvent::ImeEnd {} => {
+            | InputEvent::ImeEnd {}
+            | InputEvent::ImeDelete { .. } => {
                 walk.hold(Held::Input(event));
                 None
             }

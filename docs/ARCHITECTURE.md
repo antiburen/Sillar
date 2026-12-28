@@ -282,9 +282,8 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | Crate | Depends on | Role |
 |---|---|---|
 | wayland | - | the Wayland protocol in safe Rust, without I/O: wire codec, object table, `xdg_toplevel` windows and `xdg_popup` with shared memory buffers, fractional scale, cursors, input, clipboard, primary selection and dropped files; hostile limits and a scripted fake compositor |
-| dbus | - | a D-Bus client in safe Rust, without opening sockets: message format, session bus connection, the Settings, Inhibit and FileChooser portals; hostile limits and a fake bus |
-| desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings and the portal requests |
-| pulse | - | the PulseAudio native protocol in safe Rust, playback only, without I/O: authentication, playback streams and timing; hostile limits (used on Linux by `mediahost`) |
+| dbus | - | a D-Bus client in safe Rust, without opening sockets: message format, session bus connection, the Settings, Inhibit and FileChooser portals, the MPRIS player; hostile limits and a fake bus |
+| desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings, the portal requests and the media panel |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
 | a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system |
 | sys-a11y | a11y, strings, sys, sys-ffi | what Windows screen readers ask (one of the `unsafe` crates): UI Automation providers over a snapshot of the tree; empty elsewhere |

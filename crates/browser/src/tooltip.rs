@@ -493,6 +493,7 @@ impl App {
                 | E::Text(_)
                 | E::ImePreedit { .. }
                 | E::ImeCommit(_)
+                | E::ImeDelete { .. }
                 | E::MouseLeave
                 | E::Focused(false)
                 | E::Resized { .. }

@@ -4,6 +4,8 @@
 //! El mismo binario de prueba hace de renderer (`engine_child_entry`, `hostile_idb_entry`).
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::host::fonts::FontShare;
 use sillar::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
 use sillar::storage::LocalStorage;
@@ -198,6 +200,7 @@ fn net(incognito: bool) -> NetContext {
 }
 
 fn processes(entry: &str, env: Vec<(OsString, OsString)>) -> Processes {
+    llave::open();
     let cfg = HostConfig {
         launch_args: [entry, "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
         launch_env: env,

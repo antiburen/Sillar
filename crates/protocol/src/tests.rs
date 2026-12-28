@@ -53,6 +53,41 @@ fn timing() -> ResourceTiming {
 /// Los tiempos de Resource Timing se validan: once marcas, acotadas, en orden, y todo a 0 si son
 /// opacos (el navegador ya decidio que lo son).
 #[test]
+fn a_password_field_is_only_told_of_an_editable_one() {
+    let caret = Rect::new(1, 2, 1, 16);
+    let told = |editable, password, around| ToBrowser::TextInputState { page: 1, editable, password, purpose: 0, caret, around };
+    let state = |editable, password| told(editable, password, None);
+    for (editable, password) in [(false, false), (true, false), (true, true)] {
+        assert!(state(editable, password).validate().is_ok());
+    }
+    assert!(state(false, true).validate().is_err());
+    // El proposito: uno de los `content_purpose` que hay.
+    let purpose = |purpose| ToBrowser::TextInputState { page: 1, editable: true, password: false, purpose, caret, around: None };
+    assert!(purpose(limits::MAX_INPUT_PURPOSE).validate().is_ok());
+    assert!(purpose(limits::MAX_INPUT_PURPOSE + 1).validate().is_err());
+    // El texto de alrededor: solo de un campo que no es contrasena, acotado y con los extremos de la
+    // seleccion entre caracteres.
+    let around = |text: &str, cursor, anchor| Some(SurroundingText { text: text.into(), cursor, anchor });
+    let long = "a".repeat(limits::MAX_SURROUNDING);
+    assert!(told(true, false, around("a\u{f1}o", 3, 0)).validate().is_ok());
+    assert!(told(true, false, around(&long, 0, 4000)).validate().is_ok());
+    for (editable, password, around) in [
+        (true, true, around("clave", 5, 5)),
+        (false, false, around("x", 0, 0)),
+        (true, false, around(&format!("{long}a"), 0, 0)),
+        (true, false, around("a\u{f1}o", 2, 0)),
+        (true, false, around("a\u{f1}o", 0, 2)),
+        (true, false, around("ab", 3, 0)),
+    ] {
+        assert!(told(editable, password, around).validate().is_err());
+    }
+    for (before, after, ok) in [(4000, 4000, true), (4001, 0, false), (0, u32::MAX, false)] {
+        let event = InputEvent::ImeDelete { before, after };
+        assert_eq!(ToRenderer::Input { page: 1, doc: 1, event }.validate().is_ok(), ok);
+    }
+}
+
+#[test]
 fn resource_timing_is_validated() {
     let msg = |t: ResourceTiming| ToRenderer::NetResponse { page: 1, request: 4, head: head(), timing: Box::new(t) };
     assert!(msg(timing()).validate().is_ok());
@@ -506,7 +541,15 @@ fn samples_to_browser() -> Vec<ToBrowser> {
         ToBrowser::HistoryTraverseCanceled { page: 1, doc: 2, key: "k".into() },
         ToBrowser::HistoryStop { page: 1, doc: 2, frame: 3 },
         ToBrowser::HistoryNavigationState { page: 1, doc: 2, state: Bytes(vec![3]) },
-        ToBrowser::TextInputState { page: 1, editable: true, caret: Rect::new(1, 2, 1, 16) },
+        ToBrowser::TextInputState { page: 1, editable: true, password: true, purpose: 0, caret: Rect::new(1, 2, 1, 16), around: None },
+        ToBrowser::TextInputState {
+            page: 1,
+            editable: true,
+            password: false,
+            purpose: 6,
+            caret: Rect::new(1, 2, 1, 16),
+            around: Some(SurroundingText { text: "ab".into(), cursor: 1, anchor: 2 }),
+        },
         ToBrowser::HistoryGo { page: 1, doc: 2, delta: -1 },
         ToBrowser::SaveDocument { page: 1, doc: 2 },
         ToBrowser::PrintData { page: 1, data: Bytes(b"%PDF".to_vec()) },

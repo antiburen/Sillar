@@ -4,6 +4,8 @@
 //! Servidores solo en 127.0.0.1 y 127.0.0.2, con usuarios y contrasenas inventados.
 #![forbid(unsafe_code)]
 
+mod llave;
+
 use sillar::app::{ChildLaunch, Options};
 use sillar::passwords::{Offer, PasswordStore};
 use sillar_sys::sandbox;
@@ -270,6 +272,8 @@ fn run_with(tag: &str, setup: impl FnOnce(&Path), script: &str) -> (Vec<String>,
     let dir = std::env::temp_dir().join(format!("sillar-auth-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // `setup` guarda contrasenas antes de abrir el perfil.
+    llave::give(&dir.join("perfil"));
     setup(&dir);
     std::fs::write(dir.join("guion.txt"), script).unwrap();
     let opts = Options {
@@ -561,6 +565,8 @@ fn cancel_hands_the_refusal_to_every_waiting_request() {
     let s = sites();
     let script = [
         go(s.port, "/muchas"),
+        // Antes de cancelar: si `/libre` contestara despues, su titulo taparia el de las veintidos.
+        title("libre-0"),
         on_dialog("tecla escape"),
         title("todas-2"),
         "js fetch('/p/dir/dato?mas').then(r => document.title = 'despues-' + r.status)\n".into(),

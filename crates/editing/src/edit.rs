@@ -251,6 +251,31 @@ impl TextEdit {
 
     // --- IME ---
 
+    /// El texto, con los dos extremos de la seleccion (el cursor primero), sin el de una composicion en
+    /// curso.
+    pub fn surrounding(&self) -> (String, usize, usize) {
+        match &self.preedit {
+            Some(r) => ([&self.text[..r.start], &self.text[r.end..]].concat(), r.start, r.start),
+            None => (self.text.clone(), self.caret, self.anchor),
+        }
+    }
+
+    /// Quita `bytes` antes o despues de la seleccion, que sigue elegida (el borrado que pide un metodo
+    /// de entrada). `false` si no hay tanto o se partiria un caracter.
+    pub fn delete_beside(&mut self, bytes: usize, before: bool) -> bool {
+        self.cancel_preedit();
+        let s = self.selection();
+        let range = if before { s.start.checked_sub(bytes).map(|a| a..s.start) } else { s.end.checked_add(bytes).map(|z| s.end..z) };
+        let Some(r) = range.filter(|r| !r.is_empty() && self.text.get(r.clone()).is_some()) else { return false };
+        self.save(Kind::Other);
+        self.text.replace_range(r, "");
+        if before {
+            (self.anchor, self.caret) = (self.anchor - bytes, self.caret - bytes);
+        }
+        self.goal_x = None;
+        true
+    }
+
     /// Texto de la composicion en curso; sustituye al anterior.
     pub fn set_preedit(&mut self, s: &str, cursor: Option<usize>) {
         let r = match self.preedit.take() {

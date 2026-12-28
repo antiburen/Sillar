@@ -13,6 +13,12 @@ use crate::wire::{Arg, Reader};
 /// Bytes del texto de alrededor que se mandan: el tope del protocolo.
 pub const MAX_SURROUNDING: usize = 4000;
 
+/// `content_hint`: que no se ensene lo escrito y que no se guarde ni se aprenda.
+const HIDDEN_TEXT: u32 = 0x40;
+const SENSITIVE_DATA: u32 = 0x80;
+/// `content_purpose` de una contrasena.
+const PASSWORD: u32 = 8;
+
 /// Lo que hace el metodo de entrada. Los desplazamientos, en bytes de UTF-8.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ime {
@@ -83,6 +89,9 @@ impl Around {
 pub(crate) struct Field {
     allowed: bool,
     secret: bool,
+    /// Que se escribe (`content_purpose`) y si es sensible.
+    purpose: u8,
+    sensitive: bool,
     /// Donde esta el cursor, en pixeles.
     area: Rect,
     around: Option<Around>,
@@ -95,6 +104,8 @@ struct Sent {
     /// En unidades de la superficie.
     area: (i32, i32, i32, i32),
     around: Option<Around>,
+    /// `content_hint` y `content_purpose`.
+    content: (u32, u32),
 }
 
 #[derive(Default)]
@@ -104,6 +115,8 @@ pub(crate) struct TextInput {
     /// La ventana con el foco del texto.
     focus: Option<u32>,
     sent: Option<Sent>,
+    /// Ya se ha dicho que lo que tiene el teclado es una contrasena.
+    told_secret: bool,
     /// La composicion en curso de la ventana activada.
     preedit: Option<(String, Option<usize>)>,
     /// Lo que llega hasta el siguiente `done`.
@@ -132,7 +145,7 @@ impl<P: Platform> Client<P> {
     /// El asiento se va, y su texto con el.
     pub(crate) fn text_gone(&mut self) -> Result<(), Error> {
         self.end_composition();
-        (self.text.focus, self.text.sent) = (None, None);
+        (self.text.focus, self.text.sent, self.text.told_secret) = (None, None, false);
         if let Some(object) = self.text.object.take() {
             self.conn.request(object, text_input::DESTROY, &[])?;
             self.conn.retire(object);
@@ -167,6 +180,11 @@ impl<P: Platform> Client<P> {
             f.secret = secret;
             f.around = f.around.take().filter(|_| !secret);
         })
+    }
+
+    /// Que se escribe (un `content_purpose`) y si es sensible: ni se debe guardar ni aprender.
+    pub fn set_ime_content(&mut self, window: u32, purpose: u8, sensitive: bool) -> Result<(), Error> {
+        self.field(window, |f| (f.purpose, f.sensitive) = (purpose, sensitive))
     }
 
     /// El cursor de texto, en pixeles de la ventana: junto a el salen los candidatos.
@@ -208,6 +226,24 @@ impl<P: Platform> Client<P> {
         Ok(())
     }
 
+    fn content_type(&mut self, (hint, purpose): (u32, u32)) -> Result<(), Error> {
+        self.text_request(text_input::SET_CONTENT_TYPE, &[Arg::Uint(hint), Arg::Uint(purpose)])
+    }
+
+    /// Con una contrasena no se activa: solo se dice que lo es, en el mismo `commit` que desactiva.
+    fn text_secret(&mut self) -> Result<(), Error> {
+        if self.text.told_secret {
+            return Ok(());
+        }
+        self.end_composition();
+        self.text.sent = None;
+        self.text_request(text_input::DISABLE, &[])?;
+        self.content_type((HIDDEN_TEXT | SENSITIVE_DATA, PASSWORD))?;
+        self.text_request(text_input::COMMIT, &[])?;
+        self.text.told_secret = true;
+        Ok(())
+    }
+
     fn end_composition(&mut self) {
         (self.text.next_preedit, self.text.next_commit, self.text.next_delete) = Default::default();
         if self.text.preedit.take().is_some()
@@ -227,21 +263,32 @@ impl<P: Platform> Client<P> {
         if self.text.object.is_none() {
             return Ok(());
         }
+        if self.text.focus.and_then(|id| self.windows.get(&id)).is_some_and(|w| w.field.secret) {
+            return self.text_secret();
+        }
+        self.text.told_secret = false;
         let wanted = self.text.focus.and_then(|id| {
-            let w = self.windows.get(&id).filter(|w| w.field.allowed && !w.field.secret)?;
+            let w = self.windows.get(&id).filter(|w| w.field.allowed)?;
             let (a, scale) = (w.field.area, w.scale);
             let side = |v: i32| signed(v, scale, points);
-            Some(Sent { window: id, area: (side(a.x), side(a.y), side(a.width), side(a.height)), around: w.field.around.clone() })
+            let content = (if w.field.sensitive { SENSITIVE_DATA } else { 0 }, u32::from(w.field.purpose));
+            Some(Sent { window: id, area: (side(a.x), side(a.y), side(a.width), side(a.height)), around: w.field.around.clone(), content })
         });
         let Some(wanted) = wanted else { return self.text_disable() };
         if self.text.sent.as_ref() == Some(&wanted) {
             return Ok(());
         }
-        // Lo que ya se ha dicho no se puede desdecir: sin texto alrededor hay que activar de nuevo.
-        let fresh = self.text.sent.as_ref().is_none_or(|s| s.window != wanted.window || (s.around.is_some() && wanted.around.is_none()));
+        // Lo que ya se ha dicho no se puede desdecir: sin texto alrededor, o siendo otra cosa lo que se
+        // escribe (cambiarlo despues puede no tener efecto), hay que activar de nuevo.
+        let stale = |s: &Sent| s.window != wanted.window || s.content != wanted.content || (s.around.is_some() && wanted.around.is_none());
+        let fresh = self.text.sent.as_ref().is_none_or(stale);
         if fresh {
             self.end_composition();
             self.text_request(text_input::ENABLE, &[])?;
+            // Activar lo deja en «nada de particular».
+            if wanted.content != (0, 0) {
+                self.content_type(wanted.content)?;
+            }
         }
         if let Some(around) = &wanted.around {
             let args = [Arg::Str(&around.text), Arg::Int(around.cursor as i32), Arg::Int(around.anchor as i32)];
@@ -259,7 +306,7 @@ impl<P: Platform> Client<P> {
             text_input::ENTER => {
                 let surface = r.uint()?;
                 self.end_composition();
-                self.text.sent = None;
+                (self.text.sent, self.text.told_secret) = (None, false);
                 self.text.focus = self.window_of_surface(surface);
                 self.text_sync()?;
             }
@@ -267,7 +314,7 @@ impl<P: Platform> Client<P> {
             text_input::LEAVE => {
                 r.uint()?;
                 self.end_composition();
-                (self.text.focus, self.text.sent) = (None, None);
+                (self.text.focus, self.text.sent, self.text.told_secret) = (None, None, false);
             }
             text_input::PREEDIT_STRING => {
                 let text = r.nullable_string()?.unwrap_or_default();

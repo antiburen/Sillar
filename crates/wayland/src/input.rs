@@ -245,7 +245,8 @@ impl<P: Platform> Client<P> {
             | Event::Wheel { window, .. }
             | Event::Key { window, .. }
             | Event::Ime { window, .. }
-            | Event::RelativeMotion { window, .. } => *window != id,
+            | Event::RelativeMotion { window, .. }
+            | Event::PointerUnlocked { window } => *window != id,
             Event::Keymap(_) | Event::Modifiers { .. } | Event::RepeatInfo { .. } | Event::KeysReleased => true,
         });
     }

@@ -267,6 +267,9 @@ pub enum WindowEvent {
         dy: i32,
         mods: Modifiers,
     },
+    /// El sistema ha soltado el puntero que estaba bloqueado sin que la ventana lo pidiera: quien
+    /// lo pidio lo da por perdido ([`super::Window::unlock_pointer`]). Windows no lo manda.
+    PointerUnlocked,
     MouseDown {
         button: MouseButton,
         x: i32,
@@ -305,7 +308,7 @@ pub enum WindowEvent {
     ImeCommit(String),
     ImeEnd,
     /// El metodo de entrada pide borrar antes y despues de la seleccion, en bytes UTF-8 del texto dado con
-    /// `set_ime_surrounding`. Solo en Linux.
+    /// `set_ime_surrounding`. Windows no lo manda.
     ImeDelete {
         before: usize,
         after: usize,

@@ -241,6 +241,8 @@ pub struct Tab {
     pub hung: bool,
     /// Su proceso no contesto a tiempo una tecla: hasta que conteste algo no se le espera.
     pub slow_keys: bool,
+    /// Lo ultimo que su pagina dijo del campo con el foco (ver `ime`).
+    pub(crate) text_input: Option<crate::ime::PageText>,
     /// Las otras pestanas que se cierran si se sale de la que no responde.
     pub hung_with: String,
     pub last_active: Instant,
@@ -325,6 +327,7 @@ impl Tab {
             cursor: Cursor::Arrow,
             hung: false,
             slow_keys: false,
+            text_input: None,
             hung_with: String::new(),
             last_active: now,
             dialog: None,

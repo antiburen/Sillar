@@ -91,12 +91,12 @@ impl Processes {
 
     /// Para contestar desde el hilo del dialogo de Windows donde guardar el PDF de `page`; con
     /// `script`, el dialogo de su `window.print()`. Si entretanto cambio de documento, no se guarda.
-    pub fn print_reply(&self, page: PageId, script: Option<u32>, backgrounds: bool) -> impl FnOnce(Option<Vec<PathBuf>>) + Send + 'static {
+    pub fn print_reply(&self, page: PageId, script: Option<u32>, backgrounds: bool) -> impl FnOnce(Option<Vec<PathBuf>>, bool) + Send + 'static {
         let (inbox, doc) = (self.inbox.clone(), self.page_doc(page));
-        move |paths| {
-            let target = paths.and_then(|p| p.into_iter().next());
+        move |paths, failed| {
+            let target = if failed { Err(()) } else { Ok(paths.and_then(|p| p.into_iter().next())) };
             // Al script hay que contestarle tambien si se cerro sin elegir.
-            if target.is_some() || script.is_some() {
+            if !matches!(target, Ok(None)) || script.is_some() {
                 inbox.push(HostMsg::PrintPicked { page, doc, script, backgrounds, target });
             }
         }
@@ -108,15 +108,17 @@ impl Processes {
         doc: Option<DocumentId>,
         script: Option<u32>,
         backgrounds: bool,
-        target: Option<PathBuf>,
+        target: Result<Option<PathBuf>, ()>,
         out: &mut Vec<PageEvent>,
     ) {
+        // Sin selector no hay donde, y se dice.
+        let (failed, target) = (target.is_err(), target.unwrap_or_default());
         let ok = match (script, target) {
             (Some(dialog), target) => self.print_script(page, dialog, backgrounds, target),
             (None, Some(target)) => self.page_doc(page) == doc && self.print_to(page, target, backgrounds),
             (None, None) => true,
         };
-        if !ok {
+        if !ok || failed {
             out.push(PageEvent::Printed { page, ok: false });
         }
     }

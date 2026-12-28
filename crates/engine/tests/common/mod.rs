@@ -79,10 +79,13 @@ pub struct Fake {
     /// Titulos y cambios de entrada en el orden en que llegan.
     pub entry_log: Vec<String>,
     pub text_input: Vec<bool>,
+    pub purposes: Vec<u8>,
     /// El integrador lleva los arrastres, y lo que la pagina ha empezado a arrastrar.
     pub drags: bool,
     pub dragged: Vec<sillar_drag::Offer>,
     pub carets: Vec<IRect>,
+    pub passwords: Vec<bool>,
+    pub arounds: Vec<Option<(String, usize, usize)>>,
     pub damage: Vec<Option<IRect>>,
     pub frames: u32,
     pub console: Vec<(ConsoleLevel, String)>,
@@ -311,8 +314,11 @@ impl Host for Fake {
     fn start_drag(&mut self, offer: sillar_drag::Offer) {
         self.dragged.push(offer);
     }
-    fn text_input_state(&mut self, editable: bool, caret: IRect) {
+    fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: IRect, around: Option<(String, usize, usize)>) {
+        self.purposes.push(purpose);
+        self.arounds.push(around);
         self.text_input.push(editable);
+        self.passwords.push(password);
         self.carets.push(caret);
     }
     fn invalidate(&mut self, rect: Option<IRect>) {

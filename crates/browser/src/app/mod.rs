@@ -26,6 +26,7 @@ use crate::download_queue::DownloadQueue;
 use crate::host::fonts::FontShare;
 use crate::host::gpu_memory;
 use crate::host::{GoneReason, HostConfig, NetContext, PageEvent, PageOptions, Processes, SiteKey};
+use crate::ime::PageText;
 use crate::inbox::{Inbox, Waker};
 use crate::instance::{Claim, Launch};
 use crate::profile::{self, DownloadRecord, Profile, SessionTab, SessionWindow};
@@ -132,6 +133,9 @@ pub struct Shared {
     pub test: bool,
     /// Lo que contestara cada selector de archivos en el modo de prueba (orden `elegir`).
     pub(crate) test_files: std::collections::VecDeque<Vec<PathBuf>>,
+    /// En el modo de prueba, los selectores de archivos y el puntero bloqueado son los del escritorio
+    /// (orden `escritorio`).
+    pub(crate) test_desktop: bool,
     pub window_size: Option<(u32, u32)>,
     /// Agente de usuario de la red si se pidio uno con `--ua` (si no, el de `sillar_net`).
     pub user_agent: Option<String>,
@@ -506,6 +510,7 @@ pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::
         updates: sillar_updater::Updates::start(test, profile_dir.as_deref()),
         test,
         test_files: Default::default(),
+        test_desktop: false,
         window_size: opts.window_size,
         user_agent,
         client_hints,
@@ -636,6 +641,7 @@ impl App {
         self.s.procs.flush_joint_history();
         self.settle_dialogs();
         self.keyboard_sync();
+        self.ime_sync();
         self.pip_sync();
         self.docpip_sync();
         self.tooltip_sync(el);
@@ -2362,14 +2368,14 @@ impl App {
             PageEvent::Form { state, .. } => self.windows[w].tabs[t].note_forms(page, *state),
             PageEvent::FrameForm { doc, frame, fresh, .. } => self.windows[w].tabs[t].note_frame_form((page, doc), *frame, fresh),
             PageEvent::TabOut { forward, typed, .. } => self.tab_out(el, w, t, forward, typed),
-            PageEvent::TextInput { editable, caret, .. } => {
+            PageEvent::TextInput { editable, password, purpose, caret, around, .. } => {
+                let caret = sillar_sys::window::Rect::new(caret.x, caret.y, caret.width, caret.height);
+                PageText { page, editable, password, purpose, caret, around, seq: 0 }.store(&mut self.windows[w].tabs[t].text_input);
                 if active {
                     let win = &self.windows[w];
-                    win.win.set_ime_allowed(editable);
-                    if editable {
-                        let (cx, cy, _, _) = win.layout.content_px;
-                        win.win.set_ime_cursor_area(sillar_sys::window::Rect::new(caret.x + cx, caret.y + cy, caret.width, caret.height));
-                    }
+                    let (cx, cy, _, _) = win.layout.content_px;
+                    let area = sillar_sys::window::Rect::new(caret.x + cx, caret.y + cy, caret.width, caret.height);
+                    crate::ime::hint(&win.win, editable, editable.then_some(area));
                 }
             }
             PageEvent::HistoryGo { delta, by, .. } => self.page_go_history(w, t, delta, by),

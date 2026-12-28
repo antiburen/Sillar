@@ -110,6 +110,8 @@ pub enum Request {
     ImeEnable,
     ImeDisable,
     ImeSurrounding(String, i32, i32),
+    /// `content_hint` y `content_purpose`.
+    ImeContent(u32, u32),
     ImeArea(i32, i32, i32, i32),
     ImeCommit,
     ImeDestroy,
@@ -958,6 +960,7 @@ impl<S: Files> Fake<S> {
             (Object::TextInput, text_input::ENABLE) => Request::ImeEnable,
             (Object::TextInput, text_input::DISABLE) => Request::ImeDisable,
             (Object::TextInput, text_input::SET_SURROUNDING_TEXT) => Request::ImeSurrounding(r.string()?.to_string(), r.int()?, r.int()?),
+            (Object::TextInput, text_input::SET_CONTENT_TYPE) => Request::ImeContent(r.uint()?, r.uint()?),
             (Object::TextInput, text_input::SET_CURSOR_RECTANGLE) => Request::ImeArea(r.int()?, r.int()?, r.int()?, r.int()?),
             (Object::TextInput, text_input::COMMIT) => {
                 self.text_commits += 1;
