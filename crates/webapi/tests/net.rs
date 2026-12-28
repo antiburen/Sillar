@@ -851,6 +851,32 @@ fn clonar_copia_los_trozos() {
     assert_eq!(js(&mut w, "log.join()"), "true,true,true,2,7,true");
 }
 
+/// XHR, getter `response`: un error de red da `null` (antes, un bufer vacio) y lo que llega bien es
+/// el mismo objeto cada vez.
+#[test]
+fn xhr_response_tras_un_error_y_repetido() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        window.xs = ['arraybuffer', 'blob', 'arraybuffer'].map((tipo, i) => { const x = new XMLHttpRequest(); x.open('GET', 'r' + i); x.responseType = tipo;
+          x.onloadend = () => log.push(i + ':' + x.status + ':' + (x.response === null ? 'null' : x.response === x.response));
+          x.send(); return x; });
+        "#,
+    );
+    let reqs: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
+    w.fetch_finished(reqs[0].0, false);
+    head_of(&mut w, reqs[1].0, 200);
+    w.fetch_finished(reqs[1].0, false);
+    head_of(&mut w, reqs[2].0, 200);
+    w.fetch_data(reqs[2].0, b"abc");
+    w.fetch_finished(reqs[2].0, true);
+    w.run_tasks(10);
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "log.sort().join('|')"), "0:0:null|1:0:null|2:200:true");
+}
+
 /// Fetch, "abort a fetch": leer despues el cuerpo de una respuesta abortada da el motivo del aborto,
 /// no un fallo de red.
 #[test]

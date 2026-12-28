@@ -2474,7 +2474,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             if ty.is_empty() || ty == "text" {
                 return sv(rt, &xhr_body_text(cx, d));
             }
-            if state != 4 {
+            // XHR, getter `response`: sin terminar, o tras un error de red (estado 0, sin cuerpo), `null`.
+            if state != 4 || with_xhr(cx, d, |r| r.status) == Some(0) {
                 return Ok(Value::NULL);
             }
             if ty == "document" {
