@@ -27,6 +27,12 @@ const MAX_IN_FLIGHT: usize = sillar_protocol::gpu::MAX_VIDEO_IN_FLIGHT;
 /// con lo que el reproductor tiene por delante y dos de margen, uno decodificandose y otro en
 /// camino. Cada fotograma retenido de mas es una textura en la GPU (12 MB a 2160p).
 const IN_ORDER_HELD: usize = super::player::VIDEO_AHEAD + 2;
+/// Con los que reordenan, fotogramas en camino o listos con los que basta de entrada. Llenar el
+/// cupo entero y gastarlo antes de pedir mas mandaba dos docenas de muestras de golpe: la GPU las
+/// tenia en cola y la presentacion de la ventana esperaba detras (a 2160p, ~100 ms cada vez).
+const AHEAD: usize = super::player::VIDEO_AHEAD + 4;
+/// Lo que crece [`AHEAD`] cuando el decodificador calla: retiene mas y necesita mas entrada.
+const AHEAD_STEP: usize = 4;
 /// Fotogramas ocultos sueltos seguidos como mucho (VP9): no cuentan en el cupo, y sin tope un
 /// flujo hecho solo de ellos llenaria la cola hacia el proceso de GPU. En WebM y MP4 van en una
 /// supertrama con uno que se muestra.
@@ -188,6 +194,10 @@ pub struct Remote {
     shared: Arc<Shared>,
     generation: u32,
     in_flight: usize,
+    /// Fotogramas en camino o listos que se piden ([`AHEAD`], o mas si este flujo lo necesita).
+    ahead: usize,
+    /// Ultima vez que crecio `ahead`.
+    grown: Instant,
     /// VP9: no reordena, y no todos los paquetes devuelven fotograma.
     vp9: bool,
     /// VP9: el decodificador aun espera un fotograma clave (al abrir y tras un salto).
@@ -247,6 +257,8 @@ impl Remote {
             shared,
             generation: 0,
             in_flight: 0,
+            ahead: AHEAD,
+            grown: Instant::now(),
             vp9: in_order(codec),
             need_key: true,
             hidden: 0,
@@ -336,6 +348,17 @@ impl Remote {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "el proceso de GPU no entrega fotogramas"));
                 }
                 return Ok(false);
+            }
+            if !self.vp9 && self.in_flight + queued >= self.ahead {
+                if g.frames.is_empty() && self.patient {
+                    g = self.shared.cv.wait_timeout(g, PATIENCE).unwrap_or_else(|e| e.into_inner()).0;
+                }
+                if !g.frames.is_empty() || self.progress.elapsed() < PATIENCE || self.grown.elapsed() < PATIENCE {
+                    return Ok(false);
+                }
+                // Nada vuelve: reordena mas hondo (o la GPU va lenta) y sin mas entrada no sigue.
+                self.ahead = (self.ahead + AHEAD_STEP).min(MAX_IN_FLIGHT);
+                self.grown = Instant::now();
             }
         }
         let data = p.to_vec()?;
@@ -514,6 +537,8 @@ mod tests {
             shared: Arc::new(Shared::default()),
             generation: 0,
             in_flight: 0,
+            ahead: AHEAD,
+            grown: Instant::now(),
             vp9: true,
             need_key: true,
             hidden: 0,
@@ -528,6 +553,40 @@ mod tests {
             height: 64,
         };
         (r, peer)
+    }
+
+    /// De los que reordenan solo hay unas pocas muestras en camino: un fotograma que se recoge
+    /// deja sitio para una mas, y el cupo no se llena de golpe. Si el decodificador calla (retiene
+    /// mas), se le da mas entrada, hasta el cupo.
+    #[test]
+    fn a_reordering_decoder_is_fed_a_few_pictures_at_a_time() {
+        let (mut r, _peer) = vp9_remote();
+        (r.vp9, r.patient) = (false, false);
+        // Ni el silencio ni el ultimo crecimiento cuentan: en el futuro no pasa tiempo desde ellos.
+        let later = Instant::now() + Duration::from_secs(3600);
+        r.grown = later;
+        assert!(r.push(&packet(0x86), 0).unwrap());
+        r.progress = later;
+        let mut sent = 1;
+        while r.push(&packet(0x86), 0).unwrap() {
+            sent += 1;
+        }
+        assert_eq!(sent, AHEAD);
+        r.shared.frame(GpuFrame { generation: 0, frame: 1, time: 0, duration: 1, width: 64, height: 64 });
+        assert!(matches!(r.pull(), Ok(Pulled::Frame(_))));
+        r.progress = later;
+        // El recogido pasa a estar listo en el reproductor: nada que pedir.
+        assert!(!r.push(&packet(0x86), 1).unwrap());
+        assert!(r.push(&packet(0x86), 0).unwrap());
+        assert!(!r.push(&packet(0x86), 0).unwrap());
+        // Silencio: crece por pasos hasta el cupo y ahi se queda.
+        let old = Instant::now().checked_sub(PATIENCE * 2).expect("equipo recien arrancado");
+        while r.in_flight < MAX_IN_FLIGHT {
+            (r.progress, r.grown) = (old, old);
+            assert!(r.push(&packet(0x86), 0).unwrap());
+        }
+        (r.progress, r.grown) = (old, old);
+        assert!(!r.push(&packet(0x86), 0).unwrap());
     }
 
     /// Marca de fotograma y perfil 0: 0x82 clave, 0x84 inter oculto, 0x86 inter visible.
