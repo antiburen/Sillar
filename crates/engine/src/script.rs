@@ -1322,6 +1322,17 @@ impl w::Host for Bridge {
             }
             p => p,
         };
+        if matches!(property, "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "min-width" | "min-height" | "max-width" | "max-height") {
+            // Lo anclado da lo que se uso al colocarlo.
+            let st = self.computed_style(doc, node, None)?;
+            if sillar_layout::depends_on_placement(&st) {
+                // Un porcentaje o `auto` aun piden el usado, como sin ancla.
+                let placed = self.fresh(doc, None, |v| v.layout.placed_style(node).map(|s| s.resolved_value(property)));
+                if let Some(v) = placed.filter(|v| v != "auto" && !(property.starts_with("margin") && v.contains('%'))) {
+                    return Some(v);
+                }
+            }
+        }
         if matches!(property, "transform" | "min-width" | "min-height") {
             // Lo que no tiene estilo guardado (dentro de `display: none`) queda con lo computado.
             let st = self.computed_style(doc, node, None)?;

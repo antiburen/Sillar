@@ -1,5 +1,6 @@
 //! Numeros con unidad y funciones matematicas.
 
+use crate::anchor::AnchorFn;
 use crate::context::Ctx;
 use crate::limits::MAX_CALC_NODES;
 use crate::parser::Parser;
@@ -26,6 +27,8 @@ pub enum CalcNode {
     Sum(Box<[CalcNode]>),
     Scale(Box<CalcNode>, f32),
     Func(MathFn, Box<[CalcNode]>),
+    /// `anchor()` o `anchor-size()`: la resuelve el layout. Sin resolver vale su alternativa.
+    Anchor(Rc<AnchorFn>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +105,33 @@ impl CalcNode {
                 let args: Vec<f64> = v.iter().map(|n| n.eval(base)).collect();
                 f.eval(&args)
             }
+            CalcNode::Anchor(a) => a.fallback.as_ref().map_or(f64::NAN, |v| v.node().eval(base)),
         }
+    }
+
+    fn has_anchor(&self) -> bool {
+        match self {
+            CalcNode::Linear { .. } => false,
+            CalcNode::Sum(v) | CalcNode::Func(_, v) => v.iter().any(Self::has_anchor),
+            CalcNode::Scale(n, _) => n.has_anchor(),
+            CalcNode::Anchor(_) => true,
+        }
+    }
+
+    fn map_anchors(&self, f: &mut dyn FnMut(&AnchorFn) -> Option<CalcNode>) -> Option<CalcNode> {
+        Some(match self {
+            CalcNode::Linear { px, pct } => CalcNode::Linear { px: *px, pct: *pct },
+            CalcNode::Sum(v) => {
+                let mut acc = CalcNode::Linear { px: 0.0, pct: 0.0 };
+                for n in v {
+                    acc = acc.add(n.map_anchors(f)?);
+                }
+                acc
+            }
+            CalcNode::Scale(n, k) => n.map_anchors(f)?.scale(*k),
+            CalcNode::Func(op, v) => CalcNode::Func(*op, v.iter().map(|n| n.map_anchors(f)).collect::<Option<Vec<_>>>()?.into()),
+            CalcNode::Anchor(a) => f(a)?,
+        })
     }
 
     fn size(&self) -> usize {
@@ -110,6 +139,7 @@ impl CalcNode {
             CalcNode::Linear { .. } => 1,
             CalcNode::Sum(v) | CalcNode::Func(_, v) => 1 + v.iter().map(Self::size).sum::<usize>(),
             CalcNode::Scale(n, _) => 1 + n.size(),
+            CalcNode::Anchor(a) => 1 + a.fallback.as_ref().map_or(0, |v| v.node().size()),
         }
     }
 
@@ -118,6 +148,7 @@ impl CalcNode {
             CalcNode::Linear { .. } => 1,
             CalcNode::Sum(v) | CalcNode::Func(_, v) => 1 + v.iter().map(Self::depth).max().unwrap_or(0),
             CalcNode::Scale(n, _) => 1 + n.depth(),
+            CalcNode::Anchor(a) => 1 + a.fallback.as_ref().map_or(0, |v| v.node().depth()),
         }
     }
 
@@ -195,6 +226,7 @@ impl CalcNode {
                 }
                 out.push(')');
             }
+            CalcNode::Anchor(a) => a.write(out),
         }
     }
 }
@@ -251,6 +283,38 @@ impl LengthPercentage {
         }
     }
 
+    /// Contiene `anchor()` o `anchor-size()`.
+    #[inline]
+    pub fn has_anchor(&self) -> bool {
+        matches!(self, Self::Calc(n) if n.has_anchor())
+    }
+
+    /// El valor con cada funcion de ancla cambiada por los px que da `f` o, si no da, por su
+    /// alternativa. `None` si alguna no tiene ni una cosa ni la otra: la propiedad queda en su
+    /// valor inicial.
+    pub fn resolve_anchors(&self, f: &mut dyn FnMut(&AnchorFn) -> Option<f32>) -> Option<Self> {
+        fn one(a: &AnchorFn, f: &mut dyn FnMut(&AnchorFn) -> Option<f32>) -> Option<CalcNode> {
+            match f(a) {
+                Some(px) => Some(CalcNode::Linear { px, pct: 0.0 }),
+                None => a.fallback.as_ref()?.node().map_anchors(&mut |a| one(a, f)),
+            }
+        }
+        let Self::Calc(n) = self else { return Some(self.clone()) };
+        Some(Self::from_node(n.map_anchors(&mut |a| one(a, f))?))
+    }
+
+    /// El valor con cada funcion de ancla (y las de sus alternativas) cambiada por `f`.
+    pub fn rewrite_anchors(&self, f: &dyn Fn(&mut AnchorFn)) -> Self {
+        fn one(a: &AnchorFn, f: &dyn Fn(&mut AnchorFn)) -> CalcNode {
+            let mut new = a.clone();
+            new.fallback = a.fallback.as_ref().map(|v| v.rewrite_anchors(f));
+            f(&mut new);
+            CalcNode::Anchor(Rc::new(new))
+        }
+        let Self::Calc(n) = self else { return self.clone() };
+        n.map_anchors(&mut |a| Some(one(a, f))).map_or_else(|| self.clone(), Self::from_node)
+    }
+
     /// `100% - self`, para posiciones medidas desde el lado opuesto.
     pub fn from_far_side(&self) -> Self {
         let full = CalcNode::Linear { px: 0.0, pct: 100.0 };
@@ -302,7 +366,7 @@ impl LengthPercentage {
         match self {
             Self::Px(v) => write_unit(*v, "px", out),
             Self::Percent(v) => write_unit(*v, "%", out),
-            Self::Calc(n) if matches!(**n, CalcNode::Func(..)) => n.write(out),
+            Self::Calc(n) if matches!(**n, CalcNode::Func(..) | CalcNode::Anchor(_)) => n.write(out),
             Self::Calc(n) => {
                 out.push_str("calc(");
                 n.write(out);
@@ -417,10 +481,22 @@ pub fn parse_numeric(p: &mut Parser, cx: &Ctx) -> Option<Numeric> {
         Token::Ident(name) => cx.channel(name).map(|v| Numeric::new(Unit::Number, v)),
         Token::Function(name) => {
             let inner = p.nested();
-            math_function(name, inner, cx)
+            if name.eq_ignore_ascii_case("anchor") {
+                anchor_function(inner, cx, false)
+            } else if name.eq_ignore_ascii_case("anchor-size") {
+                anchor_function(inner, cx, true)
+            } else {
+                math_function(name, inner, cx)
+            }
         }
         _ => None,
     })
+}
+
+fn anchor_function(p: Parser, cx: &Ctx, size: bool) -> Option<Numeric> {
+    let a = crate::anchor::parse_function(p, cx, size)?;
+    let has_percent = a.fallback.as_ref().is_some_and(LengthPercentage::has_percent);
+    Some(Numeric { unit: Unit::Length, node: CalcNode::Anchor(Rc::new(a)), has_percent, math: true, int: false })
 }
 
 fn dimension(v: f32, unit: &str, cx: &Ctx) -> Option<Numeric> {

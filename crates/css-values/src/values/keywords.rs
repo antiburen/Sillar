@@ -190,7 +190,7 @@ keywords! {
         End = "end", Center = "center", FlexStart = "flex-start", FlexEnd = "flex-end",
         SelfStart = "self-start", SelfEnd = "self-end", Left = "left", Right = "right",
         Baseline = "baseline", LastBaseline = "last baseline", SpaceBetween = "space-between",
-        SpaceAround = "space-around", SpaceEvenly = "space-evenly" }
+        SpaceAround = "space-around", SpaceEvenly = "space-evenly", AnchorCenter = "anchor-center" }
 }
 
 impl Overflow {
@@ -296,7 +296,8 @@ impl Align {
         let positional = |k| !matches!(k, K::Auto | K::Normal | K::Stretch | K::Baseline | K::LastBaseline | K::SpaceBetween | K::SpaceAround | K::SpaceEvenly);
         let safe = p.keyword("safe");
         if safe || p.keyword("unsafe") {
-            let kind = AlignKind::parse(p, cx).filter(|&k| ok(k) && positional(k))?;
+            // `anchor-center` no admite `safe` ni `unsafe`.
+            let kind = AlignKind::parse(p, cx).filter(|&k| ok(k) && positional(k) && k != K::AnchorCenter)?;
             return Some(Self { kind, safe });
         }
         let kind = if p.keyword("first") {
@@ -311,12 +312,12 @@ impl Align {
 
     pub fn parse_align_content(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         use AlignKind as K;
-        Self::read(p, cx, |k| !matches!(k, K::Auto | K::SelfStart | K::SelfEnd | K::Left | K::Right))
+        Self::read(p, cx, |k| !matches!(k, K::Auto | K::SelfStart | K::SelfEnd | K::Left | K::Right | K::AnchorCenter))
     }
 
     pub fn parse_justify_content(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         use AlignKind as K;
-        Self::read(p, cx, |k| !matches!(k, K::Auto | K::SelfStart | K::SelfEnd | K::Baseline | K::LastBaseline))
+        Self::read(p, cx, |k| !matches!(k, K::Auto | K::SelfStart | K::SelfEnd | K::Baseline | K::LastBaseline | K::AnchorCenter))
     }
 
     fn is_item(k: AlignKind) -> bool {

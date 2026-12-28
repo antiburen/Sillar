@@ -20,6 +20,7 @@ use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewT
 use crate::stylist::*;
 use crate::util::{FastHasher, FastMap};
 use crate::values::*;
+use sillar_css_values::position_try::{MAX_POSITION_TRIES, PositionTryStyle};
 use sillar_dom::{Attribute, Document, Element, Namespace, NodeId, QuirksMode};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -453,14 +454,33 @@ fn scoped_names(mut style: Rc<ComputedStyle>, from: &NameFrom, applied: &[Applie
         Some((_, true)) => NameScope { inherited: parent.inherited.saturating_add(u8::from(!input.pseudo)), ..parent },
         Some((at, false)) => NameScope { inherited: 0, tree: applied.get(at as usize).map_or_else(RuleTree::default, |a| a.tree) },
     };
-    let [animation_name, animation_timeline, view_transition_name, scroll_timeline_name, view_timeline_name] = *from;
+    let [
+        animation_name,
+        animation_timeline,
+        view_transition_name,
+        scroll_timeline_name,
+        view_timeline_name,
+        anchor_name,
+        anchor_scope,
+        position_anchor,
+        position_try_fallbacks,
+    ] = *from;
     let scopes = NameScopes {
         animation_name: scope(animation_name, parent.animation_name),
         animation_timeline: scope(animation_timeline, parent.animation_timeline),
         view_transition_name: scope(view_transition_name, parent.view_transition_name),
         scroll_timeline_name: scope(scroll_timeline_name, parent.scroll_timeline_name),
         view_timeline_name: scope(view_timeline_name, parent.view_timeline_name),
+        anchor_name: scope(anchor_name, parent.anchor_name),
+        anchor_scope: scope(anchor_scope, parent.anchor_scope),
+        position_anchor: scope(position_anchor, parent.position_anchor),
+        position_try_fallbacks: scope(position_try_fallbacks, parent.position_try_fallbacks),
     };
+    // El computado de `position-area` no es lo escrito.
+    let area = style.anchoring.position_area;
+    if area.computed() != area {
+        Rc::make_mut(&mut Rc::make_mut(&mut style).anchoring).position_area = area.computed();
+    }
     if style.name_scopes != scopes {
         Rc::make_mut(&mut style).name_scopes = scopes;
     }
@@ -743,6 +763,7 @@ impl<'a> Pass<'a> {
                     attached: false,
                     depth,
                     tree,
+                    fallback: false,
                 });
             }
         }
@@ -811,6 +832,62 @@ impl<'a> Pass<'a> {
         style
     }
 
+    /// El bloque de la regla `@position-try` de ese nombre, buscado desde el arbol de quien lo
+    /// declaro hacia fuera.
+    fn position_try_rule(&self, node: NodeId, style: &ComputedStyle, name: &str) -> Option<Rc<DeclarationBlock>> {
+        let mut root = name_tree(self.doc, node, style.name_scopes.position_try_fallbacks);
+        while root != self.doc.root() {
+            if let Some(rule) = self.scoped.get(&root).and_then(|s| s.position_tries.get(name)) {
+                return Some(rule.clone());
+            }
+            root = outer_tree(self.doc, root);
+        }
+        self.stylist.position_tries.get(name).cloned()
+    }
+
+    /// Las alternativas de `position-try-fallbacks` que nombran una regla: la cascada entera otra
+    /// vez con las declaraciones de la regla. `None` si no hay ninguna, que es lo normal.
+    #[allow(clippy::type_complexity)]
+    fn position_tries(
+        &mut self,
+        node: NodeId,
+        style: &ComputedStyle,
+        applied: &[Applied],
+        input: &ElementInput,
+    ) -> Option<Vec<Option<(Rc<DeclarationBlock>, Rc<ComputedStyle>)>>> {
+        let list = &style.anchoring.position_try_fallbacks.0;
+        if list.is_empty() || !matches!(style.layout.position, Position::Absolute | Position::Fixed) || style.layout.display == Display::None {
+            return None;
+        }
+        let rules: Vec<_> = list.iter().take(MAX_POSITION_TRIES).map(|o| o.name.as_ref().and_then(|n| self.position_try_rule(node, style, &n.0))).collect();
+        if rules.iter().all(Option::is_none) {
+            return None;
+        }
+        let tries = rules
+            .into_iter()
+            .map(|rule| {
+                let rule = rule?;
+                let mut all = applied.to_vec();
+                all.push(Applied {
+                    block: rule.clone(),
+                    important: false,
+                    origin: Origin::Author,
+                    layer: UNLAYERED,
+                    specificity: 0,
+                    proximity: 0,
+                    order: 0,
+                    attached: false,
+                    depth: 0,
+                    tree: RuleTree::Own,
+                    fallback: true,
+                });
+                Applied::sort(&mut all);
+                Some((rule, self.style_from(&all, input, false)))
+            })
+            .collect();
+        Some(tries)
+    }
+
     /// Calcula el estilo de un elemento y de sus pseudoelementos.
     fn compute(
         &mut self,
@@ -840,6 +917,7 @@ impl<'a> Pass<'a> {
                 attached,
                 depth: own_depth,
                 tree: RuleTree::Own,
+                fallback: false,
             })
         };
         let names = self.names;
@@ -907,10 +985,23 @@ impl<'a> Pass<'a> {
         };
         let mut style = self.style_from(&applied, &input, false);
         lift(&mut style);
-        let parent_dep = self.scratch.parent_dep;
+        let mut parent_dep = self.scratch.parent_dep;
         let mut var_refs = self.scratch.var_refs.clone();
         let own_vars = self.scratch.own_vars.clone();
         let mut declared_indep = self.scratch.declared_indep;
+        if let Some(tries) = self.position_tries(node, &style, &applied, &input) {
+            let mut styles = Vec::with_capacity(tries.len());
+            for t in tries {
+                styles.push(t.map(|(rule, mut style)| {
+                    lift(&mut style);
+                    PositionTryStyle { rule, style }
+                }));
+                parent_dep |= self.scratch.parent_dep;
+                var_refs = var_refs.union(&self.scratch.var_refs);
+                declared_indep |= self.scratch.declared_indep;
+            }
+            Rc::make_mut(&mut style).position_tries = Some(styles.into());
+        }
         // Con animaciones, propias o de un antepasado que le llegan por herencia, tambien el
         // estilo sin ellas, en la misma pasada.
         let skewed = parents.base.as_ref().filter(|b| parents.style.as_ref().is_some_and(|s| parent_dep || !same_heritable(b, s)));
@@ -966,6 +1057,10 @@ impl<'a> Pass<'a> {
                     no_contents: false,
                 };
                 let mut ps = self.style_from(&applied, &input, false);
+                if let Some(tries) = self.position_tries(node, &ps, &applied, &input) {
+                    let styles = tries.into_iter().map(|t| t.map(|(rule, style)| PositionTryStyle { rule, style })).collect();
+                    Rc::make_mut(&mut ps).position_tries = Some(styles);
+                }
                 // El telon se pinta justo debajo de su elemento, en la capa superior.
                 if pseudo == PseudoElement::Backdrop {
                     lift(&mut ps);

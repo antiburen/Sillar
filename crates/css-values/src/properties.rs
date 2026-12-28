@@ -1,6 +1,7 @@
 //! Tabla de propiedades. De ella salen los identificadores, los grupos del estilo computado,
 //! el analisis, la serializacion y la interpolacion de cada longhand.
 
+use crate::anchor::{AnchorNames, PositionAnchor, PositionArea, PositionVisibility};
 use crate::calc::LengthPercentage;
 use crate::color::Color;
 use crate::context::Ctx;
@@ -8,6 +9,7 @@ use crate::custom::CustomMap;
 use crate::motion::{OffsetAnchor, OffsetPath, OffsetPosition, OffsetRotate};
 use crate::names::Names;
 use crate::parser::Parser;
+use crate::position_try::{PositionTryFallbacks, PositionTryOrder, PositionTryStyle};
 use crate::values::layer_parsers as lp;
 use crate::values::parsers as ps;
 use crate::values::*;
@@ -53,6 +55,10 @@ pub struct NameScopes {
     pub view_transition_name: NameScope,
     pub scroll_timeline_name: NameScope,
     pub view_timeline_name: NameScope,
+    pub anchor_name: NameScope,
+    pub anchor_scope: NameScope,
+    pub position_anchor: NameScope,
+    pub position_try_fallbacks: NameScope,
 }
 
 macro_rules! properties {
@@ -90,6 +96,9 @@ macro_rules! properties {
             pub svg_declared: u64,
             /// De que arbol salio cada nombre con alcance de arbol.
             pub name_scopes: NameScopes,
+            /// Lo que deja cada regla de `position-try-fallbacks` (en su puesto; `None`, sin
+            /// regla o sin nombre). Sin ninguna regla, nada.
+            pub position_tries: Option<Rc<[Option<PositionTryStyle>]>>,
         }
 
         #[repr(u16)]
@@ -135,12 +144,15 @@ macro_rules! properties {
         #[doc(hidden)] // interno de sillar-css
         pub fn parse_value(id: LonghandId, p: &mut Parser, cx: &Ctx) -> Option<PropertyValue> {
             let id = id.logical().map_or(id, |l| l.0);
-            match id {
+            let outer = cx.anchors.replace(crate::anchor::allowed(id));
+            let value = match id {
                 $( $( LonghandId::$field => {
                     parser_of!($ty $(, $parse)?)(p, cx).map(PropertyValue::$field)
                 } )* )*
                 _ => None,
-            }
+            };
+            cx.anchors.set(outer);
+            value
         }
 
         impl PropertyValue {
@@ -185,6 +197,7 @@ macro_rules! properties {
                     top_layer: 0,
                     svg_declared: 0,
                     name_scopes: NameScopes::default(),
+                    position_tries: None,
                 }
             }
 
@@ -199,6 +212,7 @@ macro_rules! properties {
                     top_layer: 0,
                     svg_declared: 0,
                     name_scopes: NameScopes::default(),
+                    position_tries: None,
                 }
             }
 
@@ -635,6 +649,15 @@ properties! {
         text_emphasis_color "text-emphasis-color": Color = Color::Current;
         text_emphasis_position "text-emphasis-position": EmphasisPosition =
             EmphasisPosition { under: false, left: false };
+    }
+    group Anchoring anchoring false {
+        anchor_name "anchor-name": AnchorNames = AnchorNames::none();
+        anchor_scope "anchor-scope": TimelineScope = TimelineScope::None;
+        position_anchor "position-anchor": PositionAnchor = PositionAnchor::Normal;
+        position_visibility "position-visibility": PositionVisibility = PositionVisibility(PositionVisibility::ANCHOR_VISIBLE);
+        position_area "position-area": PositionArea = PositionArea::NONE;
+        position_try_order "position-try-order": PositionTryOrder = PositionTryOrder::Normal;
+        position_try_fallbacks "position-try-fallbacks": PositionTryFallbacks = PositionTryFallbacks::none();
     }
     group RareBox rare_box false {
         stop_color "stop-color": Color = Color::BLACK;

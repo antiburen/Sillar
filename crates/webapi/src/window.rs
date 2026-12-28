@@ -684,6 +684,11 @@ impl Window {
         self.cx.s.borrow().node_extra.get(&node).map_or(0, |x| x.layer_entry)
     }
 
+    /// El elemento que invoco el popover abierto `node`.
+    pub fn popover_invoker(&self, node: NodeId) -> Option<NodeId> {
+        self.cx.s.borrow().node_extra.get(&node).and_then(|x| x.popover_invoker)
+    }
+
     // ---- scripts ----
 
     /// Ejecuta codigo como un script clasico de la pagina (una tarea). Devuelve

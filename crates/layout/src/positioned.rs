@@ -1,5 +1,6 @@
 //! Posicionamiento relativo, absoluto y fijo, y fragmento raiz del viewport.
 
+use crate::anchor;
 use crate::engine::{Engine, margins, ratio_of, rtl};
 use crate::fragment::*;
 use crate::geom::{Rect, snap};
@@ -33,6 +34,16 @@ pub(crate) fn relative_offset(st: &ComputedStyle, cb_w: f32, cb_h: Option<f32>) 
     (dx, dy)
 }
 
+/// Lo que el ancla pone en un eje de una caja anclada, medido desde el principio de su bloque
+/// contenedor.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AnchorAxis {
+    /// Centro del ancla, para `anchor-center`.
+    pub center: Option<f32>,
+    /// Hasta donde se puede correr lo que desborda su hueco.
+    pub within: Option<(f32, f32)>,
+}
+
 /// Un eje de una caja absoluta, con los margenes `auto` como `None`.
 struct Axis {
     size: f32,
@@ -45,6 +56,7 @@ struct Axis {
     /// La direccion del eje va de fin a inicio.
     reverse: bool,
     align: AlignKind,
+    anchor: AnchorAxis,
 }
 
 /// Barras del viewport `f` que la pasada siguiente puede poner desde el principio: la vertical
@@ -76,9 +88,28 @@ impl Axis {
     }
 
     fn position(&self, len: f32) -> f32 {
+        let pos = self.aligned(len);
+        let (Some((lo, hi)), Some(s), Some(e)) = (self.anchor.within, self.start, self.end) else { return pos };
+        // Lo que se sale de su hueco por la alineacion del ancla se mete en el bloque contenedor
+        // (css-align-3, desbordamiento por defecto).
+        let (ms, me) = (self.m_start.unwrap_or(0.0), self.m_end.unwrap_or(0.0));
+        let (first, last) = (pos - ms, pos + len + me);
+        if first >= s && last <= self.size - e {
+            return pos;
+        }
+        let (lo, hi) = (lo.min(s), hi.max(self.size - e));
+        ms + first.min(hi - (last - first)).max(lo)
+    }
+
+    fn aligned(&self, len: f32) -> f32 {
         let (ms, me) = (self.m_start.unwrap_or(0.0), self.m_end.unwrap_or(0.0));
         match (self.start, self.end) {
             (Some(s), Some(e)) => {
+                if self.align == AlignKind::AnchorCenter
+                    && let Some(c) = self.anchor.center
+                {
+                    return c - (len + ms + me) / 2.0 + ms;
+                }
                 let free = self.size - s - e - len - ms - me;
                 let half = match (self.m_start, self.m_end) {
                     (None, None) if free >= 0.0 => free / 2.0,
@@ -92,7 +123,7 @@ impl Axis {
                     (None, Some(_)) => free,
                     (Some(_), None) => 0.0,
                     _ => match self.align {
-                        AlignKind::Center => free / 2.0,
+                        AlignKind::Center | AlignKind::AnchorCenter => free / 2.0,
                         AlignKind::End | AlignKind::FlexEnd | AlignKind::SelfEnd => {
                             if self.reverse {
                                 0.0
@@ -164,6 +195,12 @@ impl Engine<'_> {
         let mut kids = std::mem::take(&mut f.kids).into_vec();
         // Solo se buscan cajas en linea posicionadas si hay alguna.
         let inline = self.t.b(b).seq.iter().any(|s| s.kind == SeqKind::Open && self.t.b(s.bx).is(CB_ABS));
+        // Con anclas se colocan en orden de arbol, los de dentro detras del que los contiene.
+        let anchored = queue.iter().any(|o| anchor::uses(self.t.b(o.bx).style()));
+        if anchored {
+            self.sort_oofs(&mut queue);
+        }
+        let mut around: Option<anchor::Around> = None;
         let mut i = 0;
         while i < queue.len() {
             let o = queue[i];
@@ -181,14 +218,25 @@ impl Engine<'_> {
                     continue;
                 }
             };
-            let mut k = self.place_oof(&o, cb, reverse);
+            let mut k = if anchor::uses(self.t.b(o.bx).style()) {
+                let of = holder.unwrap_or(if viewport { NONE } else { b });
+                let around = around.get_or_insert_with(|| anchor::Around::new(of));
+                if around.cb() != of {
+                    *around = anchor::Around::new(of);
+                }
+                self.place_anchored(&o, cb, reverse, around, f, &kids)
+            } else {
+                self.place_oof(&o, cb, reverse)
+            };
             let fixed = viewport && self.t.b(o.bx).style().layout.position == Position::Fixed;
             if fixed {
                 self.f.get_mut(k.frag).flags |= frag_flag::FIXED;
             }
             (k.x, k.y) = (k.x + cb.x, k.y + cb.y);
             let inner = self.f.get(k.frag).oofs();
-            queue.extend(inner.iter().map(|n| Oof { x: n.x + k.x, y: n.y + k.y, ..*n }));
+            let inner = inner.iter().map(|n| Oof { x: n.x + k.x, y: n.y + k.y, ..*n });
+            let at = if anchored { i } else { queue.len() };
+            queue.splice(at..at, inner);
             if !fixed {
                 f.overflow = self.with_child_overflow(f.overflow, f, &k);
             }
@@ -212,6 +260,8 @@ impl Engine<'_> {
     /// Coloca una caja fuera de flujo en `cb`. `reverse`: su contenedor se escribe de derecha
     /// a izquierda.
     pub fn place_oof(&mut self, o: &Oof, cb: Rect, reverse: bool) -> Link {
+        // Lo del ancla es de esta caja: las de dentro no lo ven.
+        let [across, down] = std::mem::take(&mut self.anchor_axes);
         let st = self.st(o.bx);
         let l = &st.layout;
         let m = margins(&st, cb.w);
@@ -226,6 +276,7 @@ impl Engine<'_> {
             fixed: (o.x - cb.x, o.ax),
             reverse,
             align: st.flex.justify_self.kind,
+            anchor: across,
         };
         let ver = Axis {
             size: cb.h,
@@ -236,6 +287,7 @@ impl Engine<'_> {
             fixed: (o.y - cb.y, o.ay),
             reverse: false,
             align: st.flex.align_self.kind,
+            anchor: down,
         };
         let stretches = |a: &Axis| {
             a.start.is_some()

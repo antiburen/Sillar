@@ -8,7 +8,7 @@ use crate::obj::ObjData;
 use crate::rules::{ItemMut, ItemRef, RuleNode};
 use sillar_css::{CssRule, DeclarationBlock, FontFaceRule, LonghandId, ParseOptions, PropertyId, ShorthandId};
 use sillar_dom::NodeId;
-use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_js::{CallInfo, ClassId, HostResult, Runtime, Value};
 use std::borrow::Cow;
 use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
@@ -348,6 +348,7 @@ fn rule_block(cx: &Cx, node: &Rc<RuleNode>) -> Option<DeclarationBlock> {
         ItemRef::Rule(CssRule::Style(r)) => Some((*r.block).clone()),
         ItemRef::Rule(CssRule::NestedDeclarations(b) | CssRule::Page { block: b, .. }) => Some((**b).clone()),
         ItemRef::Frame(f) => Some((*f.block).clone()),
+        ItemRef::Rule(CssRule::PositionTry(r)) => Some((*r.block).clone()),
         ItemRef::Rule(_) => None,
     })
     .flatten()
@@ -362,8 +363,49 @@ fn set_rule_block(cx: &Cx, node: &Rc<RuleNode>, new: DeclarationBlock) {
             let kept = new.declarations().iter().filter(|d| !d.important).cloned().collect();
             f.block = Rc::new(DeclarationBlock::from_declarations(kept));
         }
+        // Lo que no vale en `@position-try` no se guarda.
+        ItemMut::Rule(CssRule::PositionTry(r)) => Rc::make_mut(r).block = Rc::new(sillar_css::position_try_block(new.declarations().to_vec())),
         ItemMut::Rule(_) => {}
     });
+}
+
+/// `style` de una regla `@position-try` es un `CSSPositionTryDescriptors`.
+fn declaration_class(cx: &Cx, data: &StyleData) -> &'static str {
+    match data {
+        StyleData::Rule(node) if node.read(cx, |i| matches!(i, ItemRef::Rule(CssRule::PositionTry(_)))) == Some(true) => "CSSPositionTryDescriptors",
+        _ => "CSSStyleDeclaration",
+    }
+}
+
+/// Los atributos de `CSSPositionTryDescriptors`, en el orden de su IDL.
+const POSITION_TRY_ATTRIBUTES: &str = "margin marginTop marginRight marginBottom marginLeft marginBlock marginBlockStart \
+marginBlockEnd marginInline marginInlineStart marginInlineEnd margin-top margin-right margin-bottom margin-left margin-block \
+margin-block-start margin-block-end margin-inline margin-inline-start margin-inline-end inset insetBlock insetBlockStart \
+insetBlockEnd insetInline insetInlineStart insetInlineEnd top left right bottom inset-block inset-block-start inset-block-end \
+inset-inline inset-inline-start inset-inline-end width minWidth maxWidth height minHeight maxHeight blockSize minBlockSize \
+maxBlockSize inlineSize minInlineSize maxInlineSize min-width max-width min-height max-height block-size min-block-size \
+max-block-size inline-size min-inline-size max-inline-size placeSelf alignSelf justifySelf place-self align-self justify-self \
+positionAnchor position-anchor positionArea position-area";
+
+fn register_position_try(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, parent: ClassId) {
+    let mut class = Cls::new(cx, "CSSPositionTryDescriptors").parent(parent);
+    for name in POSITION_TRY_ATTRIBUTES.split(' ') {
+        class = class.accessor(
+            name,
+            move |cx, rt, call| {
+                let s = this_style(cx, rt, call)?;
+                let v = get_value(cx, &s, &camel_to_kebab(name));
+                sv(rt, &v)
+            },
+            move |cx, rt, call| {
+                let s = this_style(cx, rt, call)?;
+                let v = arg_str(cx, rt, call, 0)?;
+                set_value(cx, rt, &s, &camel_to_kebab(name), &v, "")?;
+                UNDEF
+            },
+        );
+    }
+    class.obj(rt, reg);
 }
 
 fn descriptors(cx: &Cx, node: &Rc<RuleNode>) -> Vec<(Box<str>, Box<str>)> {
@@ -571,7 +613,7 @@ pub(crate) fn style_object(cx: &Cx, rt: &mut Runtime, data: StyleData, owner: Va
             return Ok(v);
         }
     }
-    let c = cx.c().get("CSSStyleDeclaration");
+    let c = cx.c().get(declaration_class(cx, &data));
     let data = match data {
         StyleData::Inline(n) => ObjData::InlineStyle(n),
         other => ObjData::area_new(other),
@@ -769,7 +811,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
 }
 
 fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
-    Cls::new(cx, "CSSStyleDeclaration")
+    let declaration = Cls::new(cx, "CSSStyleDeclaration")
         .movable()
         .accessor(
             "cssText",
@@ -896,6 +938,7 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
             None => Vec::new(),
         })
         .obj(rt, reg);
+    register_position_try(cx, rt, reg, declaration);
 }
 
 /// `CSS` como espacio de nombres e iteradores de las listas del CSSOM.

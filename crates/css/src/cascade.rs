@@ -37,6 +37,8 @@ pub(crate) struct Applied {
     pub depth: u8,
     /// Ver [`RuleTree`].
     pub tree: RuleTree,
+    /// Es de una regla `@position-try`: va sobre lo normal de autor y bajo lo importante.
+    pub fallback: bool,
 }
 
 impl Applied {
@@ -45,6 +47,7 @@ impl Applied {
         let tier = match (self.important, self.origin) {
             (false, Origin::UserAgent) => 0,
             (false, Origin::User) => 1,
+            (false, Origin::Author) if self.fallback => 3,
             (false, Origin::Author) => 2,
             (true, Origin::Author) => 4,
             (true, Origin::User) => 5,
@@ -132,7 +135,7 @@ pub type AnimatedCustom = (Rc<str>, Option<Rc<str>>);
 
 /// Para cada propiedad de `NameScopes`, en su orden, la declaracion que gano (su puesto en la
 /// lista aplicada) y si decia `inherit`.
-pub(crate) type NameFrom = [Option<(u32, bool)>; 5];
+pub(crate) type NameFrom = [Option<(u32, bool)>; 9];
 
 /// Memoria de trabajo que se reutiliza entre elementos.
 pub(crate) struct Scratch {
@@ -680,6 +683,10 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     scratch.name_from = NameFrom::default();
     for (at, a) in applied.iter().enumerate() {
         for d in a.block.declarations().iter().rev().filter(|d| d.important == a.important) {
+            // En `@position-try`, `revert-layer` deja lo que den las reglas de autor.
+            if a.fallback && matches!(d.value, Value::Wide(CssWide::RevertLayer)) {
+                continue;
+            }
             let floor_of = |k: &CssWide| match k {
                 CssWide::Revert => Some(Floor { origin: a.origin, layer: None, attached: false }),
                 CssWide::RevertLayer => Some(Floor { origin: a.origin, layer: Some(a.layer), attached: a.attached }),
@@ -716,6 +723,10 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
                         LonghandId::view_transition_name => 2,
                         LonghandId::scroll_timeline_name => 3,
                         LonghandId::view_timeline_name => 4,
+                        LonghandId::anchor_name => 5,
+                        LonghandId::anchor_scope => 6,
+                        LonghandId::position_anchor => 7,
+                        LonghandId::position_try_fallbacks => 8,
                         _ => usize::MAX,
                     };
                     if let Some(from) = scratch.name_from.get_mut(named) {

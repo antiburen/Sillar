@@ -12,6 +12,10 @@
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
 
+mod anchor;
+mod anchor_scroll;
+mod position_try;
+pub use anchor::depends_on_placement;
 mod backface;
 mod block;
 mod borders;
@@ -62,7 +66,7 @@ use sillar_css::values::UrlRef;
 use sillar_css::{ComputedStyle, StyleEngine};
 use sillar_dom::{Document, NodeId, QuirksMode};
 use sillar_text::TextShaper;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use text::TextCtx;
@@ -205,6 +209,10 @@ pub struct Layout {
     aims: HashMap<NodeId, snap::Aim>,
     aimed: Vec<NodeId>,
     snap_scrolled: Vec<NodeId>,
+    /// El desplazamiento de cada caja anclada ya calculado; `None`, calculandose.
+    shifts: RefCell<HashMap<u32, Option<(f32, f32)>>>,
+    /// Ver [`Layout::anchors_pending`].
+    scrolled: bool,
     geometry: OnceCell<Geometry>,
     /// La de una sola consulta: ver `Layout::geo_for`.
     partial: OnceCell<Geometry>,
@@ -237,6 +245,8 @@ impl Layout {
             aims: HashMap::new(),
             aimed: Vec::new(),
             snap_scrolled: Vec::new(),
+            shifts: RefCell::default(),
+            scrolled: false,
             geometry: OnceCell::new(),
             partial: OnceCell::new(),
             painted: OnceCell::new(),
@@ -303,6 +313,17 @@ impl Layout {
         self.style_generation = 0;
     }
 
+    /// El elemento que invoco el popover `node`, que es su ancla implicita; `None` al cerrarlo.
+    pub fn set_implicit_anchor(&mut self, doc: &Document, node: NodeId, invoker: Option<NodeId>) {
+        let old = match invoker {
+            Some(i) => self.tree.implicit.insert(node, i),
+            None => self.tree.implicit.remove(&node),
+        };
+        if old != invoker {
+            self.tree.mark(doc, node);
+        }
+    }
+
     // --- Calculo ---
 
     /// Pone al dia el layout. `styles` debe estar recalculado para el estado actual de `doc`.
@@ -317,6 +338,9 @@ impl Layout {
             self.style_generation = styles.restyle_generation();
             // Aunque solo cambie la pintura, el apilamiento puede ser otro.
             self.forget_paint();
+        }
+        if std::mem::take(&mut self.scrolled) {
+            self.retry_anchored(doc);
         }
         let quirks = doc.quirks_mode == QuirksMode::Quirks;
         let line_quirks = doc.quirks_mode != QuirksMode::NoQuirks;
@@ -357,8 +381,15 @@ impl Layout {
             budget,
             stats: LayoutStats::default(),
             subs: Default::default(),
+            anchors: None,
+            anchor_steps: 0,
+            anchor_axes: Default::default(),
+            trying: 0,
+            try_work: 0,
+            fresh_choice: false,
         };
         let f = e.viewport();
+        let fresh = e.fresh_choice;
         let mut stats = e.stats;
         stats.boxes = self.tree.rebuilt;
         stats.compared = compared;
@@ -368,15 +399,25 @@ impl Layout {
         self.snapped.retain(|n, _| doc.get(*n).is_some());
         self.aims.retain(|n, _| doc.get(*n).is_some());
         self.aimed.retain(|n| doc.get(*n).is_some());
+        self.tree.implicit.retain(|n, i| doc.get(*n).is_some() && doc.get(*i).is_some());
+        self.tree.chosen.retain(|k, _| doc.get(k.0).is_some());
         self.snap_scrolled.retain(|n| doc.get(*n).is_some());
         self.clamp_scrolls();
+        // Una caja que aparece con algo ya desplazado eligio sin saber cuanto: se mira otra vez.
+        self.scrolled = fresh && (self.root_scroll != (0.0, 0.0) || !self.scroll.is_empty());
         stats
+    }
+
+    /// Un desplazamiento pide mirar otra vez las alternativas de `position-try-fallbacks`.
+    pub fn anchors_pending(&self) -> bool {
+        self.scrolled
     }
 
     /// Las listas de pintado ya no valen.
     fn forget_paint(&mut self) {
         self.painted.take();
         self.prepared.take();
+        self.shifts.get_mut().clear();
     }
 
     /// Fragmentos recorridos al hacer listas de pintado desde que existe: para medir el trabajo

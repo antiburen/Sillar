@@ -1752,7 +1752,7 @@ impl View {
         if std::mem::take(&mut self.style_pending) {
             change = StyleChange::Unknown;
         }
-        if change == StyleChange::None && !self.relayout && self.laid_out {
+        if change == StyleChange::None && !self.relayout && self.laid_out && !self.layout.anchors_pending() {
             self.scan_fonts(doc, now);
             return;
         }
@@ -1859,7 +1859,7 @@ impl View {
 
     /// Queda por recalcular algo que puede cambiar la geometria.
     pub fn geometry_pending(&self) -> bool {
-        self.dirty || self.relayout || self.style_pending
+        self.dirty || self.relayout || self.style_pending || self.layout.anchors_pending()
     }
 
     /// Lo que cambia con la geometria que ven los observadores de tamano e interseccion.
@@ -1896,7 +1896,14 @@ impl View {
 
     /// Queda algo por recalcular.
     pub fn pending(&self) -> bool {
-        self.dirty || self.relayout || self.style_pending || self.animate || self.canvas.stale || self.canvas.order.is_some() || self.blank.dirty
+        self.dirty
+            || self.relayout
+            || self.style_pending
+            || self.layout.anchors_pending()
+            || self.animate
+            || self.canvas.stale
+            || self.canvas.order.is_some()
+            || self.blank.dirty
     }
 
     // --- Recursos ---

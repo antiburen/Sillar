@@ -46,6 +46,8 @@ pub struct Ctx<'a> {
     channels: Option<Channels>,
     /// Donde una abreviatura apunta que tramo toco a cada longhand, si se le pide.
     pub(crate) pieces: Option<&'a crate::written::Pieces>,
+    /// Que funciones de ancla admite la propiedad que se lee ([`crate::anchor::allowed`]).
+    pub(crate) anchors: Cell<u8>,
 }
 
 /// Nombres y valores de los tres canales y, el cuarto, `alpha`.
@@ -57,11 +59,11 @@ pub(crate) struct Channels {
 
 impl<'a> Ctx<'a> {
     pub fn parse_time(quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: None, quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None }
+        Self { element: None, quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None, anchors: Cell::new(0) }
     }
 
     pub fn computed(element: &'a ElementCx<'a>, quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: Some(element), quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None }
+        Self { element: Some(element), quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None, anchors: Cell::new(0) }
     }
 
     /// Marca el valor como dependiente del elemento y devuelve sus datos, si se conocen.
@@ -85,6 +87,7 @@ impl<'a> Ctx<'a> {
             dependent: Cell::new(false),
             channels: self.channels,
             pieces: self.pieces,
+            anchors: self.anchors.clone(),
         }
     }
 
@@ -98,6 +101,7 @@ impl<'a> Ctx<'a> {
             dependent: Cell::new(false),
             channels: Some(channels),
             pieces: None,
+            anchors: Cell::new(0),
         }
     }
 

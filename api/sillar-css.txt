@@ -157,6 +157,7 @@ stylesheet: CssRule::Media { media: MediaList, rules: Vec<CssRule> }
 stylesheet: CssRule::Namespace { prefix: Box<str>, url: Box<str> }
 stylesheet: CssRule::NestedDeclarations(Rc<DeclarationBlock>)
 stylesheet: CssRule::Page { selector: Box<str>, block: Rc<DeclarationBlock>, size: Option<Box<str>> }
+stylesheet: CssRule::PositionTry(Rc<PositionTryRule>)
 stylesheet: CssRule::Property(Rc<PropertyRule>)
 stylesheet: CssRule::Scope(ScopeRule)
 stylesheet: CssRule::StartingStyle { rules: Vec<CssRule> }
@@ -194,6 +195,8 @@ stylesheet: KeyframesRule.name: Rc<str>
 stylesheet: PageRule.block: Rc<DeclarationBlock>
 stylesheet: PageRule.selector: Box<str>
 stylesheet: PageRule.size: Option<Box<str>>
+stylesheet: PositionTryRule.block: Rc<DeclarationBlock>
+stylesheet: PositionTryRule.name: Rc<str>
 stylesheet: PropertyRule.registration: Rc<Registration>
 stylesheet: PropertyRule.syntax: Box<str>
 stylesheet: RuleContext::Group
@@ -220,6 +223,7 @@ stylesheet: enum FontSource
 stylesheet: enum RuleContext<'a>
 stylesheet: fn has_font_face(rules: &[CssRule], face: &Rc<FontFaceRule>) -> bool
 stylesheet: fn parse_keyframe_selector(text: &str) -> Option<Vec<KeyframeOffset>>
+stylesheet: fn position_try_block(decls: Vec<Declaration>) -> DeclarationBlock
 stylesheet: fn replace_font_face(rules: &mut [CssRule], old: &Rc<FontFaceRule>, new: &Rc<FontFaceRule>)
 stylesheet: struct FontFaceRule
 stylesheet: struct ImportRule
@@ -227,6 +231,7 @@ stylesheet: struct Keyframe
 stylesheet: struct KeyframeOffset
 stylesheet: struct KeyframesRule
 stylesheet: struct PageRule
+stylesheet: struct PositionTryRule
 stylesheet: struct PropertyRule
 stylesheet: struct ScopeRule
 stylesheet: struct StyleRule
@@ -262,6 +267,7 @@ use shorthand::ShorthandId
 use sillar_css_syntax::limits
 use sillar_css_values::motion
 use sillar_css_values::values
-use stylesheet::{ CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, replace_font_face }
+use sillar_css_values::{anchor, position_try}
+use stylesheet::{ CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PositionTryRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, position_try_block, replace_font_face }
 use stylist::Origin
 use supports::{supports_condition, supports_declaration}

@@ -11,6 +11,7 @@ DefaultText::Summary
 Frag:: fn content_box(&self) -> Rect
 Frag:: fn padding_box(&self) -> Rect
 Layout:: fn anchor_of(&self, node: NodeId) -> Option<Anchor>
+Layout:: fn anchors_pending(&self) -> bool
 Layout:: fn border_size(&self, node: NodeId) -> Option<(f32, f32)>
 Layout:: fn bounding_client_rect(&self, node: NodeId) -> Option<Rect>
 Layout:: fn caret_rect(&self, pos: TextPosition) -> Option<Rect>
@@ -51,12 +52,14 @@ Layout:: fn paint_island(&self, node: NodeId) -> Vec<PaintItem>
 Layout:: fn paint_source(&self, i: &PaintItem) -> Option<(NodeId, Part)>
 Layout:: fn paint_style(&self, i: &PaintItem) -> Option<&ComputedStyle>
 Layout:: fn paint_visits(&self) -> u64
+Layout:: fn placed_style(&self, node: NodeId) -> Option<&ComputedStyle>
 Layout:: fn position_at(&self, doc: &Document, x: f32, y: f32) -> Option<TextPosition>
 Layout:: fn range_rects(&self, node: NodeId, range: Range<usize>) -> Vec<Rect>
 Layout:: fn root_snaps(&self) -> bool
 Layout:: fn scroll_boxes(&self) -> Vec<NodeId>
 Layout:: fn scroll_container_of(&self, node: NodeId, root: NodeId) -> Option<NodeId>
 Layout:: fn scroll_metrics(&self, node: NodeId) -> ScrollMetrics
+Layout:: fn set_implicit_anchor(&mut self, doc: &Document, node: NodeId, invoker: Option<NodeId>)
 Layout:: fn set_island(&mut self, node: NodeId, island: Island) -> bool
 Layout:: fn set_scroll(&mut self, node: NodeId, left: f32, top: f32) -> (f32, f32)
 Layout:: fn set_scrollbar_width(&mut self, width: f32)
@@ -109,6 +112,7 @@ StickyAxis:: fn at(&self, scroll: f32) -> f32
 StickyAxis:: fn turns(&self, out: &mut Vec<f32>)
 StyleChange::None
 StyleChange::Unknown
+anchor: fn depends_on_placement(st: &ComputedStyle) -> bool
 caret: TextPosition.node: NodeId
 caret: TextPosition.offset: usize
 caret: struct TextPosition
@@ -194,6 +198,7 @@ islands: Island.matrix: Affine
 islands: Island.width: f32
 islands: struct Island
 limits: const LAYOUT_BUDGET: usize
+limits: const MAX_ANCHOR_STEPS: usize
 limits: const MAX_AXIS_CHANGES: u8
 limits: const MAX_BOX_DEPTH: u32
 limits: const MAX_COLSPAN: usize
@@ -291,6 +296,7 @@ tree: Part::Summary
 tree: Part::Text
 tree: enum Part
 type WrappedHeight = Rc<dyn Fn(f32) -> f32>
+use anchor::depends_on_placement
 use caret::TextPosition
 use engine::LayoutStats
 use fragment::{CollapsedEdge, Frag, ItemKind, Line, LineItem, Lines, Link}

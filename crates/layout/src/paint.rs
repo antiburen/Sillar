@@ -6,6 +6,7 @@
 //! cada momento; al principio, el del viewport, con el desplazamiento ya aplicado.
 
 use crate::Layout;
+use crate::anchor_scroll::AnchorSpace;
 use crate::classify::has_transform;
 use crate::fragment::{Frag, ItemKind, frag_flag};
 use crate::geom::{Affine, Rect};
@@ -628,7 +629,14 @@ impl<'a> Painter<'a> {
         if flags & frag_flag::VIEWPORT != 0 {
             return None;
         }
-        let a = if flags & frag_flag::FIXED != 0 {
+        let follows = if self.l.tree.anchored.is_empty() { None } else { self.l.anchor_space(self.l.geo(), i) };
+        let a = if let Some(space) = follows {
+            match space {
+                AnchorSpace::Document => return None,
+                AnchorSpace::Screen => Anchor::Fixed,
+                AnchorSpace::Repaint => return Some(Anchor::Complex),
+            }
+        } else if flags & frag_flag::FIXED != 0 {
             Anchor::Fixed
         } else {
             let (rule, _, root) = self.l.sticky_rule(self.l.geo(), i)?;
@@ -933,7 +941,18 @@ impl Layout {
             order[l.bx as usize] = order[text as usize];
             order[l.piece as usize] = order[text as usize];
         }
-        let mut shared = Prepared { origin, order, turned: self.back_faces(), ..Prepared::default() };
+        let mut unseen = self.back_faces();
+        if !self.tree.anchored.is_empty() {
+            // Lo que `position-visibility` oculta tampoco se pinta, con todo lo de dentro.
+            let hidden = self.hidden_anchored(g, &order);
+            if !hidden.is_empty() {
+                unseen.resize(g.placed.len(), false);
+                for (i, p) in g.placed.iter().enumerate() {
+                    unseen[i] |= hidden.contains(&self.store.get(p.frag).bx) || (p.parent != NONE && unseen[p.parent as usize]);
+                }
+            }
+        }
+        let mut shared = Prepared { origin, order, turned: unseen, ..Prepared::default() };
         let (strays, escaped) = self.painter(&shared, false).find_strays();
         (shared.strays, shared.escaped) = (strays, escaped);
         shared

@@ -10,7 +10,7 @@ use crate::properties::LonghandId;
 use crate::registered::Registration;
 use crate::scope::ScopeDef;
 use crate::selector::*;
-use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
+use crate::stylesheet::{CssRule, FontFaceRule, KeyframesRule, PageRule, PositionTryRule, StyleSheet, ViewTransitionRule};
 use crate::util::{FastMap, name_hash};
 use sillar_dom::{Atom, Document, Element, NodeId};
 use std::collections::HashMap;
@@ -1161,6 +1161,8 @@ pub(crate) struct Stylist {
     pub properties: Vec<Rc<Registration>>,
     /// La ultima `@view-transition` que vale para este dispositivo.
     pub view_transition: Option<Rc<ViewTransitionRule>>,
+    /// Las `@position-try` que valen, por nombre.
+    pub position_tries: HashMap<Rc<str>, Rc<DeclarationBlock>>,
     pub deps: Rc<Deps>,
     /// Cada consulta de medios evaluada al compilar y lo que dio. De ellas depende la tabla del
     /// dispositivo, y de nada mas.
@@ -1191,6 +1193,8 @@ struct Walk<'a> {
     properties: Vec<(Rc<Registration>, Option<usize>)>,
     /// Las `@view-transition` de este origen con su capa.
     view_transitions: Vec<(Rc<ViewTransitionRule>, Option<usize>)>,
+    /// Las `@position-try` de este origen con su capa.
+    position_tries: Vec<(Rc<PositionTryRule>, Option<usize>)>,
     /// El `@scope` que se esta recorriendo (0 fuera de todos) y la posicion de su hoja.
     scope: u32,
     sheet: u32,
@@ -1209,6 +1213,7 @@ impl Stylist {
                 rule_layers: Vec::new(),
                 properties: Vec::new(),
                 view_transitions: Vec::new(),
+                position_tries: Vec::new(),
                 scope: 0,
                 sheet: 0,
                 starting: false,
@@ -1230,6 +1235,8 @@ impl Stylist {
             // Manda la de la capa que gana y, en ella, la ultima.
             let winner = walk.view_transitions.into_iter().max_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
             st.view_transition = winner.map(|p| p.0).or(st.view_transition.take());
+            walk.position_tries.sort_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
+            st.position_tries.extend(walk.position_tries.into_iter().map(|p| (p.0.name.clone(), p.0.block.clone())));
         }
         st.index_from(0);
         st
@@ -1252,6 +1259,7 @@ impl Stylist {
             rule_layers: Vec::new(),
             properties: Vec::new(),
             view_transitions: Vec::new(),
+            position_tries: Vec::new(),
             scope: 0,
             sheet: self.sheets,
             starting: false,
@@ -1267,6 +1275,7 @@ impl Stylist {
         self.properties.extend(walk.properties.into_iter().map(|p| p.0));
         // Sin capas, gana a todas las de antes.
         self.view_transition = walk.view_transitions.pop().map(|p| p.0).or(self.view_transition.take());
+        self.position_tries.extend(walk.position_tries.into_iter().map(|p| (p.0.name.clone(), p.0.block.clone())));
         self.index_from(start);
         true
     }
@@ -1492,6 +1501,7 @@ impl Stylist {
                 }
                 CssRule::Property(p) => walk.properties.push((p.registration.clone(), layer)),
                 CssRule::ViewTransition(r) => walk.view_transitions.push((r.clone(), layer)),
+                CssRule::PositionTry(r) => walk.position_tries.push((r.clone(), layer)),
                 CssRule::Page { selector, block, size } => {
                     if self.pages.len() < MAX_PAGE_RULES {
                         self.pages.push(PageRule { selector: selector.clone(), block: block.clone(), size: size.clone() });

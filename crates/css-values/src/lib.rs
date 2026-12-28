@@ -8,6 +8,7 @@
 // Modulos de sillar-css-syntax con sus rutas de siempre (`crate::parser`...).
 use sillar_css_syntax::{limits, parser, token, util};
 
+pub mod anchor;
 #[doc(hidden)]
 pub mod calc;
 #[doc(hidden)]
@@ -24,6 +25,7 @@ pub mod declaration;
 pub mod device;
 mod font_adjust;
 mod matrix;
+pub mod position_try;
 
 #[doc(hidden)]
 pub mod media;

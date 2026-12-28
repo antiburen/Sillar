@@ -194,7 +194,7 @@ impl Layout {
     }
 
     /// Desplazamiento actual de un fragmento con scroll propio.
-    fn scroll_of(&self, f: &Frag) -> (f32, f32) {
+    pub(crate) fn scroll_of(&self, f: &Frag) -> (f32, f32) {
         if f.flags & frag_flag::VIEWPORT != 0 {
             return self.root_scroll;
         }
@@ -221,6 +221,10 @@ impl Layout {
         let f = self.store.get(p.frag);
         let s = self.sticky(g, i);
         let (mut x, mut y) = (p.x + s.0, p.y + s.1);
+        if !self.tree.anchored.is_empty() && f.flags & frag_flag::TABLE_GRID == 0 {
+            let a = self.anchor_shift(f.bx);
+            (x, y) = (x + a.0, y + a.1);
+        }
         if f.flags & frag_flag::FIXED == 0 {
             let d = self.scroll_of(self.store.get(g.placed[p.parent as usize].frag));
             (x, y) = (x - d.0, y - d.1);
@@ -431,7 +435,13 @@ impl Layout {
         let b = self.tree.box_of(node)?;
         let x = self.tree.b(b);
         let float = x.is(FLOAT);
-        if x.is(OOF) || (!float && matches!(x.kind, Kind::Inline | Kind::Text | Kind::Br | Kind::Wbr)) {
+        if x.is(OOF) {
+            // De lo fuera de flujo solo se sabe lo anclado, que se coloco contra un bloque conocido.
+            let a = self.tree.anchored.get(&b)?;
+            let m = margins(&a.style, a.cb.w);
+            return [m.t, m.r, m.b, m.l][side];
+        }
+        if !float && matches!(x.kind, Kind::Inline | Kind::Text | Kind::Br | Kind::Wbr) {
             return None;
         }
         let g = self.geo_for(&[b]);
@@ -450,7 +460,7 @@ impl Layout {
             true => ((side + 3) % 4, content.h, p.y - content.y),
             false => (side, content.w, p.x - content.x),
         };
-        let st = x.style();
+        let st = self.tree.anchored.get(&b).map_or(x.style(), |a| &a.style);
         let m = margins(st, cb_w);
         let set = [m.t, m.r, m.b, m.l][side];
         match (kind, set) {
@@ -469,6 +479,14 @@ impl Layout {
         }
     }
 
+    /// El estilo con el que se coloco la caja de `node`: con sus funciones de ancla resueltas y
+    /// la alternativa que use.
+    pub fn placed_style(&self, node: NodeId) -> Option<&ComputedStyle> {
+        let b = self.tree.box_of(node)?;
+        let x = self.tree.b(b);
+        (!x.is(TURNED)).then(|| self.tree.anchored.get(&b).map_or(&**x.style(), |a| &*a.style))
+    }
+
     /// Valor resuelto de un lado (0 arriba, 1 derecha, 2 abajo, 3 izquierda) de una caja
     /// posicionada (CSSOM, «resolved value»); `style` es su estilo computado. `None` si queda el
     /// computado: sin caja, o `auto` en una `sticky`.
@@ -479,6 +497,9 @@ impl Layout {
             return None;
         }
         let g = self.geo_for(&[b]);
+        // Lo anclado se coloco con las funciones de ancla ya resueltas, y contra su region.
+        let anchored = self.tree.anchored.get(&b);
+        let style = anchored.map_or(style, |a| &*a.style);
         let l = &style.layout;
         let insets = [&l.top, &l.right, &l.bottom, &l.left];
         // Relativa: lo dado, o la contraria cambiada de signo, o nada (css-position-3 3.2).
@@ -511,7 +532,11 @@ impl Layout {
             }
         }
         let around = self.frag_in(g, around);
-        let cb = if out { around.padding_box() } else { around.content_box() };
+        let cb = match anchored {
+            Some(a) if out => a.cb,
+            _ if out => around.padding_box(),
+            _ => around.content_box(),
+        };
         if position == Position::Relative {
             return Some(relative(cb));
         }
@@ -636,6 +661,12 @@ impl Layout {
         while i != NONE {
             let p = g.placed[i as usize];
             (x, y) = (x + p.x, y + p.y);
+            // `offset*` cuentan lo que la caja sigue a su ancla.
+            let f = self.frag_in(g, i);
+            if !self.tree.anchored.is_empty() && f.flags & frag_flag::TABLE_GRID == 0 {
+                let a = self.anchor_shift(f.bx);
+                (x, y) = (x + a.0, y + a.1);
+            }
             i = p.parent;
         }
         (x, y)
@@ -866,6 +897,7 @@ impl Layout {
         } else {
             self.scroll.insert(node, at);
         }
+        self.scrolled |= !self.tree.chosen.is_empty();
         self.forget_paint();
     }
 

@@ -16,6 +16,16 @@ Capa superior: los diálogos modales (`showModal`), los popovers abiertos y los 
 contenedor inicial (su `position` pasa a `absolute` si no es `absolute` ni `fixed`) y se pintan encima de todo, en el orden en que
 entraron, cada uno con su `::backdrop` justo debajo. La raíz a pantalla completa se queda donde está.
 
+Posicionamiento por ancla (css-anchor-position-1): `anchor-name`, `anchor-scope`, `position-anchor` (con el ancla
+implicita del popover), `anchor()`, `anchor-size()`, `position-area`, `anchor-center`, el desplazamiento con el scroll del
+ancla, `position-try` con `@position-try` y `position-visibility`. Una pasada: un ancla vale solo para las cajas que se
+colocan despues de ella, asi que no hay ciclos; las alternativas se prueban al colocar y se acotan (32 por caja y un
+tope de trabajo por pasada, `limits.rs`); el scroll puede pedir una pasada mas. No hay: `position-anchor: match-parent`,
+`@container anchored()`, el ultimo desplazamiento recordado (las regiones de `position-area` se miden sin scroll), el
+ambito de `anchor-scope` a traves de arboles de sombra ni con `display: contents`, anclas con transformaciones (cuenta
+la caja sin transformar), ni multicolumna. El tamano desplazable del contenedor no sigue del todo a las cajas ancladas. En
+escritura vertical las tacticas de vuelta son aproximadas y `vertical-lr`/`sideways-lr` no existen en el motor.
+
 `text-wrap: balance` y `pretty` reparten las líneas como Chrome (menos hueco al cuadrado con las mismas líneas):
 `balance`, el primer párrafo del bloque hasta un salto forzado, con seis líneas como mucho; `pretty`, las cuatro
 últimas de cada párrafo que acabe en una palabra sola. No se aplican con flotados en medio del párrafo, palabras que

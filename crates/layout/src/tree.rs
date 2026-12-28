@@ -7,7 +7,7 @@
 use crate::classify::*;
 use crate::fragment::Constraint;
 use crate::generated::Generated;
-use crate::geom::Sides;
+use crate::geom::{Rect, Sides};
 use crate::inline::InlineContent;
 use crate::letter::Letter;
 use crate::limits::{CACHE_ENTRIES, MAX_BOX_DEPTH, MAX_GENERATED, MAX_ISLAND_DEPTH, MAX_ISLANDS};
@@ -299,6 +299,50 @@ pub(crate) struct Tree {
     /// Elementos que han tenido `scroll-snap-type`: los unicos que puede haber que volver a
     /// ajustar.
     pub snaps: HashSet<NodeId>,
+    /// Como quedo cada caja anclada la ultima vez que se coloco.
+    pub(crate) anchored: HashMap<u32, Anchored>,
+    /// El ancla implicita de cada popover abierto: quien lo invoco.
+    pub(crate) implicit: HashMap<NodeId, NodeId>,
+    /// La alternativa de `position-try-fallbacks` en uso de cada caja que tiene alguna.
+    pub(crate) chosen: HashMap<(NodeId, Part), crate::position_try::Choice>,
+}
+
+/// Lo que una caja anclada saco de su ancla.
+pub(crate) struct Anchored {
+    /// El estilo con el que se coloco, con las funciones de ancla resueltas.
+    pub style: Rc<ComputedStyle>,
+    /// El bloque contenedor contra el que se coloco (la region de `position-area`), en las
+    /// coordenadas del fragmento que lo contiene.
+    pub cb: Rect,
+    /// El ancla por defecto; `NONE`, ninguna.
+    pub anchor: u32,
+    /// En que ejes (horizontal, vertical) sigue su scroll.
+    pub follows: [bool; 2],
+    /// Lados de `fit` (arriba, derecha, abajo, izquierda) que se mueven con el ancla.
+    pub moving: [bool; 4],
+    /// Le falta un ancla que pide (`position-visibility: anchor-valid`).
+    pub invalid: bool,
+    /// Lo que dejan sus lados del bloque contenedor y lo que ocupa con margenes, al maquetar.
+    pub fit: Rect,
+    pub margin_box: Rect,
+}
+
+impl Anchored {
+    pub fn follows_scroll(&self) -> bool {
+        self.anchor != NONE && (self.follows[0] || self.follows[1])
+    }
+
+    /// La caja, desplazada `shift` por el scroll de su ancla, se sale.
+    pub fn overflows(&self, shift: (f32, f32)) -> bool {
+        // Margen de redondeo.
+        const SLACK: f32 = 0.05;
+        let (fit, m) = (self.fit, self.margin_box);
+        let at = |side: usize, d: f32| if self.moving[side] { d } else { 0.0 };
+        m.x + shift.0 < fit.x + at(3, shift.0) - SLACK
+            || m.right() + shift.0 > fit.right() + at(1, shift.0) + SLACK
+            || m.y + shift.1 < fit.y + at(0, shift.1) - SLACK
+            || m.bottom() + shift.1 > fit.bottom() + at(2, shift.1) + SLACK
+    }
 }
 
 /// Estilo de un `::before` o `::after` que genera caja: con `display: none` no hay ninguna.
@@ -358,6 +402,9 @@ impl Tree {
             rebuilt: 0,
             viewport_hidden: false,
             snaps: HashSet::new(),
+            anchored: HashMap::new(),
+            implicit: HashMap::new(),
+            chosen: HashMap::new(),
         }
     }
 
@@ -383,6 +430,10 @@ impl Tree {
     /// El unico sitio donde cambia el estilo de una caja: el que lee el diseno y el computado
     /// van juntos.
     pub(crate) fn set_style(&mut self, i: u32, computed: Rc<ComputedStyle>) {
+        let computed = crate::anchor::unanchored(computed);
+        if !self.anchored.is_empty() && !(matches!(computed.layout.position, Position::Absolute | Position::Fixed) && crate::anchor::uses(&computed)) {
+            self.anchored.remove(&i);
+        }
         self.vertical |= computed.text.writing_mode.is_vertical();
         if self.b(i).is(flag::TURNED) {
             self.bm(i).style = crate::vertical::turned(&computed);
@@ -391,6 +442,12 @@ impl Tree {
             self.bm(i).style = computed;
             self.physical.remove(&i);
         }
+    }
+
+    /// Cambia un momento el estilo que lee el diseno (ya girado, si la caja lo esta) y devuelve
+    /// el que tenia.
+    pub(crate) fn swap_style(&mut self, i: u32, style: Rc<ComputedStyle>) -> Rc<ComputedStyle> {
+        std::mem::replace(&mut self.bm(i).style, style)
     }
 
     /// Gira o endereza el estilo que lee el diseno.
@@ -637,6 +694,7 @@ impl Tree {
             self.letter_of.clear();
             self.backdrops.clear();
             self.snaps.clear();
+            self.anchored.clear();
             self.root = NONE;
         }
         self.stamp += 1;
@@ -732,7 +790,7 @@ impl Tree {
             part,
             kind,
             flags: 0,
-            style,
+            style: crate::anchor::unanchored(style),
             parent: NONE,
             host: NONE,
             raw: Box::default(),
@@ -777,6 +835,7 @@ impl Tree {
                 stack.push(l.bx);
             }
             self.natural.remove(&i);
+            self.anchored.remove(&i);
             self.wrapped.remove(&i);
             self.borders.remove(&i);
             self.containers.remove(&i);

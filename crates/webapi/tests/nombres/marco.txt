@@ -70,6 +70,8 @@
 0:Window.CSSNumericValue w-c function
 0:Window.CSSPageRule w-c function
 0:Window.CSSPerspective w-c function
+0:Window.CSSPositionTryDescriptors w-c function
+0:Window.CSSPositionTryRule w-c function
 0:Window.CSSPositionValue w-c function
 0:Window.CSSPropertyRule w-c function
 0:Window.CSSRotate w-c function

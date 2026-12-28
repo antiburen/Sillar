@@ -382,6 +382,7 @@ fn class_of(item: ItemRef<'_>) -> (&'static str, u16) {
         CssRule::Property(_) => ("CSSPropertyRule", 0),
         CssRule::ViewTransition(_) => ("CSSViewTransitionRule", 0),
         CssRule::Keyframes(_) => ("CSSKeyframesRule", 7),
+        CssRule::PositionTry(_) => ("CSSPositionTryRule", 0),
         CssRule::Page { .. } => ("CSSPageRule", 6),
         CssRule::Unknown { .. } => ("CSSRule", 0),
     }
@@ -1587,6 +1588,14 @@ fn register_descriptors(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg, rule: sill
             }
         })
         .obj(rt, reg);
+    let position_try = Cls::new(cx, "CSSPositionTryRule").parent(rule).getter("name", |cx, rt, call| {
+        let t = of_rule(cx, rt, call, String::new(), |r| match r {
+            CssRule::PositionTry(p) => Some(p.name.to_string()),
+            _ => None,
+        })?;
+        sv(rt, &t)
+    });
+    style_accessor(position_try, false).obj(rt, reg);
     Cls::new(cx, "CSSKeyframesRule")
         .parent(rule)
         .own_indices()

@@ -55,6 +55,18 @@ pub(crate) struct Engine<'a> {
     pub stats: LayoutStats,
     /// Ejes (filas, columnas) que cada subrejilla toma de la rejilla que la contiene.
     pub subs: std::collections::HashMap<u32, (Option<SubAxis>, Option<SubAxis>)>,
+    /// El indice de anclas de la pasada, si alguna caja se ancla.
+    pub anchors: Option<Rc<crate::anchor::Index>>,
+    /// Se esta probando una alternativa: dentro no se prueban.
+    pub trying: u32,
+    /// Cajas colocadas en pruebas en esta pasada.
+    pub try_work: usize,
+    /// Alguna caja ha elegido alternativa por primera vez.
+    pub fresh_choice: bool,
+    /// Lo gastado de [`crate::limits::MAX_ANCHOR_STEPS`].
+    pub anchor_steps: usize,
+    /// Lo del ancla de la caja fuera de flujo que se va a colocar.
+    pub anchor_axes: [crate::positioned::AnchorAxis; 2],
 }
 
 /// Margenes por lado; `None` es `auto`.

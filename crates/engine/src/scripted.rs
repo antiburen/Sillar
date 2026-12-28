@@ -74,6 +74,8 @@ struct Changes {
     states: Vec<(NodeId, w::ControlState)>,
     /// Dialogos modales y popovers: el estado que cuenta lo lleva la ventana.
     modal: Vec<(u32, NodeId, sillar_css::StateFlags)>,
+    /// Quien invoco cada uno de los de `modal`, si es un popover abierto.
+    invokers: Vec<(NodeId, Option<NodeId>)>,
     selection: Option<((NodeId, u32), (NodeId, u32))>,
     highlights: Vec<w::HighlightRanges>,
     frame_highlights: sillar_engine_highlight::Frames,
@@ -93,10 +95,11 @@ impl Changes {
             .collect();
         // En el orden en que entraron, que es el de pintado, no en el del primer cambio.
         modal.sort_by_key(|m| m.0);
+        let invokers = modal.iter().map(|m| (m.1, s.window.popover_invoker(m.1))).collect();
         let states = changed.into_iter().filter_map(|n| Some((n, s.window.control_state(n)?))).collect();
         let selection = s.window.selection();
         let (highlights, frame_highlights) = (s.window.highlights(), s.window.frame_highlights());
-        Changes { states, modal, selection, highlights, frame_highlights, time: s.clock_time() }
+        Changes { states, modal, invokers, selection, highlights, frame_highlights, time: s.clock_time() }
     }
 }
 
@@ -186,7 +189,7 @@ impl Doc {
 
     /// Lleva al motor lo que los scripts cambiaron sin pasar por la cola.
     fn apply(&mut self, changes: Changes) {
-        let Changes { states, modal, selection, highlights, frame_highlights, time } = changes;
+        let Changes { states, modal, invokers, selection, highlights, frame_highlights, time } = changes;
         if frame_highlights != self.view.blank.highlights {
             self.view.blank.highlights = frame_highlights;
             self.view.blank.changed();
@@ -202,6 +205,9 @@ impl Doc {
         let doc = self.dom.doc();
         for (entry, n, flags) in modal {
             self.view.layer_changed(doc, n, flags, entry);
+        }
+        for (n, invoker) in invokers {
+            self.view.layout.set_implicit_anchor(doc, n, invoker);
         }
         for (n, st) in states {
             self.view.mirror_control(doc, n, &st);

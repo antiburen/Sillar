@@ -11,6 +11,7 @@ use crate::supports::{condition, supports_declaration};
 use crate::token::{Token, close_open_constructs, preprocess, tokenize};
 use crate::util::{lower, write_ident, write_string};
 use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, TimelineRangeName, UrlRef};
+use sillar_css_values::position_try::{allowed_in_position_try, position_try_name};
 use sillar_dom::Namespace;
 use std::rc::Rc;
 
@@ -67,6 +68,7 @@ pub enum CssRule {
     Property(Rc<PropertyRule>),
     ViewTransition(Rc<ViewTransitionRule>),
     Keyframes(Rc<KeyframesRule>),
+    PositionTry(Rc<PositionTryRule>),
     Page {
         selector: Box<str>,
         block: Rc<DeclarationBlock>,
@@ -201,6 +203,20 @@ pub struct Keyframe {
 pub struct KeyframesRule {
     pub name: Rc<str>,
     pub frames: Vec<Keyframe>,
+}
+
+/// `@position-try --nombre { ... }` (css-anchor-position-1): solo lados, margenes, medidas,
+/// alineacion propia, `position-anchor` y `position-area`, sin `!important`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PositionTryRule {
+    pub name: Rc<str>,
+    pub block: Rc<DeclarationBlock>,
+}
+
+/// Las declaraciones que valen en `@position-try`; las demas se descartan.
+pub fn position_try_block(decls: Vec<Declaration>) -> DeclarationBlock {
+    let allowed = |d: &Declaration| !d.important && matches!(d.id, crate::declaration::DeclId::Longhand(id) if allowed_in_position_try(id));
+    DeclarationBlock::from_declarations(decls.into_iter().filter(allowed).collect())
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -543,6 +559,13 @@ impl SheetParser<'_> {
                 };
                 pre.finish()?;
                 Some(CssRule::Keyframes(KeyframesRule { name, frames: self.keyframes(b) }.into()))
+            }
+            ("position-try", Some(b)) if !in_style => {
+                let name = position_try_name(pre)?;
+                pre.finish()?;
+                let mut decls = Vec::new();
+                parse_declarations_only(b, self.opts, &mut decls);
+                Some(CssRule::PositionTry(PositionTryRule { name, block: position_try_block(decls).into() }.into()))
             }
             ("page", Some(b)) if !in_style => {
                 let size = page_size(b.clone());
@@ -1425,6 +1448,16 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
             }
             out.push_str(&pad);
             out.push('}');
+        }
+        CssRule::PositionTry(r) => {
+            out.push_str("@position-try ");
+            write_ident(&r.name, out);
+            let body = r.block.css_text();
+            out.push_str(if body.is_empty() { " { }" } else { " { " });
+            if !body.is_empty() {
+                out.push_str(&body);
+                out.push_str(" }");
+            }
         }
         CssRule::Page { selector, block, size } => {
             let head = format!("@page {selector}");

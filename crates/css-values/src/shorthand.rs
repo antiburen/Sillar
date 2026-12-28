@@ -5,6 +5,7 @@ use crate::color::Color;
 use crate::context::Ctx;
 use crate::names::Names;
 use crate::parser::Parser;
+use crate::position_try::{PositionTryFallbacks, PositionTryOrder};
 use crate::properties::{ComputedStyle, LonghandId, PropertyValue, parse_value};
 use crate::token::Token;
 use crate::util::lower;
@@ -155,6 +156,7 @@ shorthands! {
     Container "container" [container_name container_type];
     Offset "offset" [offset_position offset_path offset_distance offset_rotate offset_anchor];
     ScrollTimeline "scroll-timeline" [scroll_timeline_name scroll_timeline_axis];
+    PositionTry "position-try" [position_try_order position_try_fallbacks];
     ViewTimeline "view-timeline" [view_timeline_name view_timeline_axis view_timeline_inset];
     AnimationRange "animation-range" [animation_range_start animation_range_end];
 }
@@ -857,6 +859,11 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             ]
         }
         S::Flex => flex(p, cx)?,
+        S::PositionTry => {
+            let order = p.attempt(|p| PositionTryOrder::parse(p, cx));
+            let fallbacks = PositionTryFallbacks::parse(p, cx)?;
+            vec![(ids[0], V::position_try_order(order.unwrap_or(PositionTryOrder::Normal))), (ids[1], V::position_try_fallbacks(fallbacks))]
+        }
         S::Marker => {
             let v = one(ids[0], p, cx)?;
             ids.iter().map(|&id| (id, v.clone().retarget(id))).collect()
@@ -1149,6 +1156,9 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
         | S::ColumnRule => non_initial(0..3, 0),
         S::Columns | S::FlexFlow | S::TextWrap => non_initial(0..2, 0),
         S::Marker => css.iter().all(|c| *c == css[0]).then(|| css[0].clone())?,
+        // El orden `normal` se calla.
+        S::PositionTry if is_initial(0) => css[1].clone(),
+        S::PositionTry => css.join(" "),
         // Como en Chrome: el primero siempre, el color si no es el inicial.
         S::WebkitTextStroke | S::TextEmphasis => {
             if is_initial(1) {

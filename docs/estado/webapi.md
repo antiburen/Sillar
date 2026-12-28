@@ -504,7 +504,7 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   `navigationUI` se valida y no cambia nada, sin `:-webkit-full-screen-ancestor`, y no entran `<object>`/`<embed>` ni los
   documentos creados por script.
 - Popover: `hint` se trata como `auto`; el ancestro de un popover es el popover abierto que lo
-  contiene en el árbol o el de su botón (sin anclaje CSS ni `popovertarget` en marcos); no se devuelve el foco al cerrarlo
+  contiene en el árbol o el de su botón (sin `popovertarget` en marcos); no se devuelve el foco al cerrarlo
   ni se enfoca al abrirlo.
 - Foco: mientras salen `change`, `blur` y `focusout`, `activeElement` es el cuerpo, como Chrome (los pasos de HTML
   dejan el foco en el anterior hasta designar el nuevo); `:focus` ya casa ahí con el elemento nuevo. El `change` de

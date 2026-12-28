@@ -66,7 +66,7 @@ pub(crate) fn only_paint_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
     let collapse = |s: &ComputedStyle| s.inherited.visibility == Visibility::Collapse;
     // Lo que decide la colocacion y no es ninguna propiedad (la posicion estatica y el bloque
     // contenedor de la capa superior).
-    let placed = a.original_display == b.original_display && a.top_layer == b.top_layer;
+    let placed = a.original_display == b.original_display && a.top_layer == b.top_layer && a.position_tries == b.position_tries;
     collapse(a) == collapse(b) && placed && a.diff(b).into_iter().all(paint_only)
 }
 

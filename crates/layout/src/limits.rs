@@ -31,3 +31,12 @@ pub const MAX_GENERATED: usize = 1 << 16;
 pub(crate) const MAX_RUN_BYTES: usize = 32 << 10;
 /// Resultados de medida guardados por caja y tipo de restriccion.
 pub(crate) const CACHE_ENTRIES: usize = 3;
+
+/// Cajas colocadas de mas al probar alternativas de `position-try-fallbacks` en una pasada: un
+/// fijo y tantas por caja del arbol. Sin mas, se quedan las elegidas antes.
+pub(crate) const MAX_TRY_WORK: usize = 4096;
+pub(crate) const TRY_WORK_PER_BOX: usize = 8;
+
+/// Comprobaciones de candidatas a ancla (y de sus antepasados) que se hacen como mucho en una
+/// pasada. Pasadas estas, las cajas que quedan no encuentran ancla.
+pub const MAX_ANCHOR_STEPS: usize = 1 << 22;
