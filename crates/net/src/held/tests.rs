@@ -88,6 +88,34 @@ fn lo_borrado_sin_leer_se_cumple_en_el_siguiente_arranque() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Los apuntes de una version posterior no se dejan leer nunca: lo que se pide borrar se borra.
+#[test]
+fn con_apuntes_de_una_version_posterior_se_borra_lo_pedido() {
+    let d = folder("apuntes-posteriores");
+    let file = d.join("cookies.bin");
+    cookie_file(&file, &["a.test", "b.test"]);
+    let notes = notes_path(&file);
+    let newer = b"SILN\xffapuntes de otra version".to_vec();
+    std::fs::write(&notes, &newer).unwrap();
+    // Un sitio: sale del archivo, y los apuntes quedan como estaban.
+    let jar = CookieJar::new(false);
+    open(&jar, &file, E);
+    jar.clear_site("b.test");
+    settle(&jar, &file, E, false, false);
+    assert_eq!(std::fs::read(&notes).unwrap(), newer);
+    std::fs::rename(&notes, d.join("aparte")).unwrap();
+    assert_eq!(on_disk(&file), ["k=disco@a.test"]);
+    std::fs::rename(d.join("aparte"), &notes).unwrap();
+    // Todo: fuera el archivo y los apuntes, que ya no dicen nada.
+    let jar = CookieJar::new(false);
+    open(&jar, &file, E);
+    jar.clear_matching(&ClearFilter::all());
+    settle(&jar, &file, E, false, false);
+    assert!(!file.exists() && !notes.exists(), "lo borrado sigue en disco");
+    assert!(jar.gone().is_none());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn borrar_todo_que_no_se_deja_se_cumple_despues() {
     for reinicia in [false, true] {

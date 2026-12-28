@@ -17,8 +17,9 @@ on:
 permissions:
   contents: write
 
+# Una sola a la vez por etiqueta: el empuje de la etiqueta y una ejecucion a mano tienen ref distinta.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +30,6 @@ jobs:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - name: Obtener el código
@@ -71,7 +71,10 @@ jobs:
           $exe = Get-ChildItem $dir -Recurse -Filter sillar.exe | Select-Object -First 1
           if (-not $exe) { throw 'sillar.exe no esta en el zip' }
           Get-ChildItem (Split-Path $exe.FullName) | Format-Table Name, Length
+      # El permiso de escritura solo llega a este paso: compilar no lo necesita.
       - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes-fijas.md <<'NOTES'
           ## Try it
@@ -90,9 +93,12 @@ jobs:
 
           ## What's changed
           NOTES
-          # Lo ya publicado no se cambia: solo se completa un borrador.
-          if borrador="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+          # Lo ya publicado no se cambia: solo se completa un borrador, y del mismo commit. El dueño puede
+          # haber comprobado ya sus archivos.
+          if datos="$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>/dev/null)"; then
+            read -r borrador commit <<< "$datos"
             if [ "$borrador" != "true" ]; then echo "La release $TAG ya está publicada"; exit 1; fi
+            if [ "$commit" != "$GITHUB_SHA" ]; then echo "El borrador $TAG es de otro commit ($commit): bórralo a mano para rehacerlo"; exit 1; fi
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" \

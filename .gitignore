@@ -6,4 +6,5 @@ target/
 *.pem
 *.pfx
 *.key
+*.clave
 /perfil/

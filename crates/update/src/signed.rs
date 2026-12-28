@@ -120,6 +120,8 @@ pub struct Seen {
     pub issued: u64,
     /// SHA-256 del cuerpo de esa serie.
     pub body: [u8; 32],
+    /// La publica de la raiz que autorizo lo visto.
+    pub root: [u8; 32],
 }
 
 /// Un manifiesto que vale.
@@ -159,6 +161,9 @@ pub fn verify(data: &[u8], trust: &Trust, channel: &str, platform: &str, seen: &
     let (auth, signature) = envelope(head)?;
 
     let root = trust.roots[auth.root as usize].ok_or(Error::NoRoot)?;
+    // Lo visto con una raiz que este programa ya no admite no cuenta: quien la robara pudo poner la
+    // epoca mas alta que hay, y retirarla tiene que sacar al cliente de ahi.
+    let seen = if trust.roots.contains(&Some(seen.root)) { *seen } else { Seen::default() };
     if auth.epoch < trust.min_epoch || auth.epoch < seen.epoch {
         return Err(Error::OldEpoch);
     }
@@ -187,7 +192,7 @@ pub fn verify(data: &[u8], trust: &Trust, channel: &str, platform: &str, seen: &
     if now > manifest.expires {
         return Err(Error::Expired);
     }
-    let seen = Seen { epoch: auth.epoch, serial: manifest.serial, issued: floor.max(manifest.issued), body: digest };
+    let seen = Seen { epoch: auth.epoch, serial: manifest.serial, issued: floor.max(manifest.issued), body: digest, root };
     Ok(Verified { manifest, epoch: auth.epoch, seen, now, artifact })
 }
 

@@ -7,10 +7,11 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 `sillar-update`, `sillar-crypto` and `sillar-sys`, only for signing updates. `#![forbid(unsafe_code)]`.
 
 ## Commands
-- `cargo x clave nueva|autorizar` (key): the signing keys of the updates. The private key is written encrypted
-  (PBKDF2-HMAC-SHA-512 and AES-256-GCM) to a folder outside the repository; the passphrase is only typed, without echo,
+- `cargo x clave nueva|recuperar|autorizar` (key: new, recover, authorize): the signing keys of the updates. The private key is written encrypted
+  (PBKDF2-HMAC-SHA-512 and AES-256-GCM) to a folder outside any git repository; the passphrase is only typed, without echo,
   so it needs a real console (PowerShell, cmd or Windows Terminal; not Git Bash). Creating a root prints its seed for
-  the paper copy and refuses to do it if the output is redirected.
+  the paper copy and refuses to do it if the output is redirected. `recuperar` turns that paper copy back into the
+  encrypted file, pointing at the line that was miscopied and checking the public key.
 - `cargo x publicacion preparar|firmar|comprobar|renovar|detener` (release: prepare, sign, check, renew, halt): the
   signed manifest, checked with the browser's own `sillar-update`. Nothing is uploaded. See
   `docs/estado/actualizaciones.md`.

@@ -109,8 +109,11 @@ cargo x <orden>
 
   clave nueva raiz-a|raiz-b|publicacion <carpeta>
       Crea una clave de firma de las actualizaciones: la privada cifrada con una frase que se teclea
-      sin eco, y la publica. La carpeta esta fuera del repositorio. Una raiz ensena su semilla para
+      sin eco, y la publica. La carpeta esta fuera de cualquier repositorio. Una raiz ensena su semilla para
       copiarla en papel.
+  clave recuperar raiz-a|raiz-b <carpeta> [--publica <hex|archivo.publica>]
+      De la copia en papel de una raiz a su archivo cifrado. Las lineas se teclean sin eco; la que
+      tiene una letra mal copiada se vuelve a pedir, y la publica ha de coincidir.
   clave autorizar --raiz <raiz.clave> --publica <hex|archivo.publica> --epoca N --salida <archivo>
       Una raiz autoriza a publicar esa clave con la epoca N.
   publicacion preparar v<version> --artefacto <instalador> (--anterior <manifiesto> | --primera)

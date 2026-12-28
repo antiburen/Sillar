@@ -15,6 +15,8 @@ use crate::{proceso, toml};
 /// Lo que vale un manifiesto desde que se emite; se renueva a la mitad.
 const VALIDEZ: u64 = 60 * 24 * 3600;
 const RAMPA_HORAS: u32 = 72;
+/// Lo que puede ir adelantado el reloj de quien firmo respecto al de quien comprueba.
+const HOLGURA: u64 = 24 * 3600;
 /// El Windows mas viejo en el que se instala.
 const WINDOWS_MIN: &str = "10.0.22000";
 const REPOSITORIO: &str = "https://github.com/sillar-dev/Sillar";
@@ -84,6 +86,13 @@ fn anterior(ruta: &str, trust: &Trust) -> Result<Verified, String> {
     verify(&leer(ruta)?, trust, STABLE, WINDOWS_X64, &Seen::default(), 0).map_err(|e| format!("{ruta}: {e}"))
 }
 
+/// La autorizacion con la que llega un manifiesto ya verificado: su segunda linea.
+fn autorizacion_de(ruta: &str) -> Result<Authorization, String> {
+    let datos = leer(ruta)?;
+    let linea = datos.split(|&b| b == b'\n').nth(1).and_then(|l| std::str::from_utf8(l).ok()).ok_or_else(|| format!("{ruta}: sin autorizacion"))?;
+    Authorization::parse_line(linea).map_err(|e| format!("{ruta}: {e}"))
+}
+
 /// `AAAA-MM-DD HH:MM UTC` (el algoritmo civil de H. Hinnant).
 fn fecha(segundos: u64) -> String {
     let dias = segundos / 86_400 + 719_468;
@@ -99,7 +108,7 @@ fn fecha(segundos: u64) -> String {
 
 fn resumen(m: &Manifest, c: &mut dyn Consola) {
     c.decir(&format!("Version {} (serie {}), canal {}, producto {}", m.version, m.serial, m.channel, m.product));
-    c.decir(&format!("Emitido {}; caduca {}", fecha(m.issued), fecha(m.expires)));
+    c.decir(&format!("Emitido {}; caduca {}; version publicada {}", fecha(m.issued), fecha(m.expires), fecha(m.published)));
     let urgente = if m.urgent { ", URGENTE" } else { "" };
     let detenido = if m.stopped { ", DETENIDO: no se distribuye" } else { "" };
     c.decir(&format!("Rampa de {} h{urgente}{detenido}; Windows {} o posterior; notas {}", m.rollout_hours, m.windows_min, m.notes));
@@ -199,6 +208,10 @@ impl Firmante {
     /// Ensena lo que se va a firmar, lo confirma, pide la frase y escribe el manifiesto.
     fn firmar(&self, raiz: &Path, a: &Argumentos, cuerpo: &str, c: &mut dyn Consola, ahora: u64) -> Result<(), String> {
         let m = Manifest::parse(cuerpo).map_err(|e| e.to_string())?;
+        // El analizador salta lo que no conoce; aqui no se firma nada que no se vaya a ensenar.
+        if m.to_body() != cuerpo {
+            return Err("el cuerpo no es como lo escribe `preparar` (lleva lineas de mas o en otro orden): no se firma lo que no se ensena".into());
+        }
         let clave = a.exige("--clave")?;
         let salida = Path::new(a.exige("--salida")?);
         if salida.exists() {
@@ -241,6 +254,19 @@ fn repetir(raiz: &Path, args: &[String], c: &mut dyn Consola, ahora: u64, detene
     if firmante.autorizacion.epoch < previo.epoch {
         return Err(format!("la autorizacion es de la epoca {} y el manifiesto de la {}", firmante.autorizacion.epoch, previo.epoch));
     }
+    // Una clave nueva solo sirve si deja fuera a la anterior: con la misma epoca valen las dos.
+    let antes = autorizacion_de(ruta)?;
+    let otra_clave = firmante.autorizacion.key != antes.key;
+    if otra_clave && firmante.autorizacion.epoch == previo.epoch {
+        return Err("la clave es otra y la epoca la misma: la anterior seguiria valiendo; autorizala con una epoca mayor".into());
+    }
+    // Lo firmado antes de cambiar de clave puede ser de quien la robo: no se vuelve a firmar tal
+    // cual para que se distribuya. Detenerlo si.
+    if !detener && (otra_clave || firmante.autorizacion.epoch != previo.epoch) {
+        return Err(
+            "no se renueva lo que firmo otra clave u otra epoca: prepara la version otra vez desde el instalador (preparar --anterior) y firmala".into()
+        );
+    }
     let mut m = previo.manifest;
     if ahora < m.issued {
         return Err("el reloj va por detras del manifiesto anterior".into());
@@ -257,6 +283,12 @@ fn comprobar(args: &[String], c: &mut dyn Consola, ahora: u64) -> Result<(), Str
     let [ruta] = a.sueltos.as_slice() else { return Err("falta el manifiesto: cargo x publicacion comprobar <manifiesto>".into()) };
     let v = verify(&leer(ruta)?, &confianza(&a)?, STABLE, WINDOWS_X64, &Seen::default(), ahora).map_err(|e| format!("{ruta}: {e}"))?;
     resumen(&v.manifest, c);
+    // El navegador toma lo emitido como la hora minima: un manifiesto fechado en el futuro dejaria
+    // fuera a los que se firmen despues, hasta que llegue esa fecha.
+    let ultima = v.manifest.issued.max(v.manifest.published);
+    if ultima > ahora.saturating_add(HOLGURA) {
+        return Err(format!("{ruta}: fechado en el futuro ({}); NO lo publiques: revisa el reloj del equipo que lo preparo o lo firmo", fecha(ultima)));
+    }
     if let Some(artefacto) = a.opcion("--artefacto") {
         let (tamano, sha256) = medir(artefacto)?;
         if (tamano, sha256) != (v.artifact().size, v.artifact().sha256) {
@@ -384,6 +416,75 @@ mod pruebas {
         falla(&PREPARAR.replace("v0.3.0", "v0.3.1"), &[], &[], "no es la version de Cargo.toml");
         falla(&PREPARAR.replace("--primera", "--primer"), &[], &[], "opcion desconocida");
         falla(&PREPARAR.replace("--primera ", ""), &[], &[], "--anterior");
+    }
+
+    #[test]
+    fn un_manifiesto_fechado_en_el_futuro_no_pasa_la_comprobacion() {
+        let (d, p) = montar("futuro");
+        // El reloj del que prepara y firma va un ano adelantado.
+        let adelantado = HOY + 365 * 86_400;
+        orden(&d, &p, PREPARAR, &[], &[], adelantado).0.unwrap();
+        orden(&d, &p, FIRMAR, &[FRASE], &["0.3.0"], adelantado).0.unwrap();
+        let comprobar = "comprobar @m1 --raices @.";
+        assert!(orden(&d, &p, comprobar, &[], &[], HOY).0.unwrap_err().contains("en el futuro"));
+        // Un dia de diferencia entre dos relojes no es un error.
+        orden(&d, &p, comprobar, &[], &[], adelantado - HOLGURA).0.unwrap();
+    }
+
+    #[test]
+    fn con_otra_clave_no_se_renueva_lo_anterior() {
+        let (d, p) = montar("rotar");
+        orden(&d, &p, PREPARAR, &[], &[], HOY).0.unwrap();
+        orden(&d, &p, FIRMAR, &[FRASE], &["0.3.0"], HOY).0.unwrap();
+        // Otra clave de publicacion, autorizada con la epoca siguiente y con la misma.
+        let nueva = d.0.join("nueva");
+        std::fs::create_dir(&nueva).unwrap();
+        crate::claves::ejecutar(
+            &proceso::raiz(),
+            &["nueva".into(), "publicacion".into(), nueva.to_string_lossy().into_owned()],
+            &mut Guion::new(&[FRASE, FRASE], &[]),
+        )
+        .unwrap();
+        for epoca in ["1", "2"] {
+            let args = [
+                "autorizar",
+                "--raiz",
+                &d.ruta("raiz-a.clave"),
+                "--publica",
+                &d.ruta("nueva/publicacion.publica"),
+                "--epoca",
+                epoca,
+                "--salida",
+                &d.ruta(&format!("auth-nueva-{epoca}")),
+            ];
+            crate::claves::ejecutar(&proceso::raiz(), &args.map(String::from), &mut Guion::new(&[FRASE], &[])).unwrap();
+        }
+        let con = |orden_: &str, auth: &str, salida: &str| {
+            let linea = format!("{orden_} @m1 --clave @nueva/publicacion.clave --autorizacion @{auth} --raices @. --salida @{salida}");
+            orden(&d, &p, &linea, &[FRASE], &["0.3.0"], HOY + 10).0
+        };
+        assert!(con("renovar", "auth-nueva-2", "m2").unwrap_err().contains("no se renueva"));
+        assert!(con("renovar", "auth-nueva-1", "m2").unwrap_err().contains("epoca mayor"));
+        assert!(con("detener", "auth-nueva-1", "m2").unwrap_err().contains("epoca mayor"));
+        assert!(!Path::new(&d.ruta("m2")).exists());
+        // Detenerlo con la clave nueva si: es lo que se hace tras un robo.
+        con("detener", "auth-nueva-2", "m3").unwrap();
+    }
+
+    #[test]
+    fn no_se_firma_nada_que_no_se_ensene() {
+        let (d, p) = montar("oculto");
+        orden(&d, &p, PREPARAR, &[], &[], HOY).0.unwrap();
+        let bueno = std::fs::read_to_string(d.ruta("cuerpo")).unwrap();
+        std::fs::write(d.ruta("cuerpo"), format!("{bueno}orden-nueva borrar-todo\n")).unwrap();
+        let (r, _) = orden(&d, &p, FIRMAR, &[FRASE], &["0.3.0"], HOY);
+        assert!(r.unwrap_err().contains("no se firma"));
+        assert!(!Path::new(&d.ruta("m1")).exists());
+        // Y la fecha de la que cuelga la rampa sale en pantalla.
+        std::fs::write(d.ruta("cuerpo"), bueno).unwrap();
+        let (r, dicho) = orden(&d, &p, FIRMAR, &[FRASE], &["0.3.0"], HOY);
+        r.unwrap();
+        assert!(dicho.contains("version publicada 2027-01-15"), "{dicho}");
     }
 
     #[test]

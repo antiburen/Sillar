@@ -6,7 +6,7 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use sillar_crypto::{eddsa, fachada, wipe};
-use sillar_update::{Authorization, Root};
+use sillar_update::{Authorization, Root, TRUST};
 
 /// Primera linea de un archivo de clave.
 const CABECERA: &str = "sillar-clave 1";
@@ -15,7 +15,11 @@ const ITERACIONES: u64 = 1_000_000;
 /// Un archivo que pida mas no se intenta: se colgaria.
 const MAX_ITERACIONES: u64 = 10_000_000;
 /// Caracteres de una frase nueva, como poco.
-const MIN_FRASE: usize = 12;
+const MIN_FRASE: usize = 20;
+/// Bytes de la semilla en cada linea de la copia en papel; detras van dos de control.
+const POR_LINEA: usize = 8;
+/// Veces que se pide una linea mal tecleada antes de dejarlo.
+const INTENTOS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tipo {
@@ -220,6 +224,10 @@ pub fn abrir(texto: &str, frase: &[u8]) -> Result<Clave, String> {
 
 /// Lee el archivo de una clave y pide su frase.
 pub fn desbloquear(ruta: &str, c: &mut dyn Consola) -> Result<Clave, String> {
+    // Una copia dejada en un repositorio no se usa: asi se nota antes de que se suba.
+    if Path::new(ruta).canonicalize().is_ok_and(|p| en_un_repositorio(&crate::proceso::raiz(), &p)) {
+        return Err(format!("{ruta} esta dentro de un repositorio: sacalo de ahi"));
+    }
     let texto = std::fs::read_to_string(ruta).map_err(|e| format!("{ruta}: {e}"))?;
     let frase = c.frase(&format!("Frase de {ruta}"))?;
     abrir(&texto, &frase.0)
@@ -231,12 +239,17 @@ pub fn crear(ruta: &Path, texto: &[u8]) -> Result<(), String> {
     f.write_all(texto).and_then(|()| f.sync_all()).map_err(|e| format!("{}: {e}", ruta.display()))
 }
 
-/// La carpeta de las claves, que no puede estar dentro del repositorio.
+/// Si algo de `ruta` hacia arriba es un arbol de git: este repositorio, otro clon o cualquier otro,
+/// del que la clave podria acabar en un historial.
+fn en_un_repositorio(raiz: &Path, ruta: &Path) -> bool {
+    raiz.canonicalize().is_ok_and(|r| ruta.starts_with(r)) || ruta.ancestors().any(|d| d.join(".git").exists())
+}
+
+/// La carpeta de las claves, que no puede estar dentro de un repositorio.
 fn carpeta_fuera(raiz: &Path, ruta: &str) -> Result<PathBuf, String> {
     let carpeta = Path::new(ruta).canonicalize().map_err(|e| format!("la carpeta {ruta} tiene que existir: {e}"))?;
-    let raiz = raiz.canonicalize().map_err(|e| format!("raiz del repositorio: {e}"))?;
-    if carpeta.starts_with(&raiz) {
-        return Err("las claves no se guardan dentro del repositorio".into());
+    if en_un_repositorio(raiz, &carpeta) {
+        return Err("las claves no se guardan dentro de un repositorio (ni de este ni de otro)".into());
     }
     Ok(carpeta)
 }
@@ -244,8 +257,9 @@ fn carpeta_fuera(raiz: &Path, ruta: &str) -> Result<PathBuf, String> {
 pub fn ejecutar(raiz: &Path, args: &[String], c: &mut dyn Consola) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("nueva") => nueva(raiz, &args[1..], c, ITERACIONES),
+        Some("recuperar") => recuperar(raiz, &args[1..], c, ITERACIONES),
         Some("autorizar") => autorizar(&args[1..], c),
-        _ => Err("cargo x clave nueva|autorizar (ver `cargo x ayuda`)".into()),
+        _ => Err("cargo x clave nueva|recuperar|autorizar (ver `cargo x ayuda`)".into()),
     }
 }
 
@@ -263,6 +277,16 @@ fn nueva(raiz: &Path, args: &[String], c: &mut dyn Consola, iteraciones: u64) ->
     if tipo.raiz().is_some() && !c.a_la_vista() {
         return Err("una raiz se crea con la salida en la pantalla: ensena su semilla para copiarla en papel".into());
     }
+    let frase = frase_nueva(c)?;
+    let mut semilla = [0u8; 32];
+    fachada::random(&mut semilla).map_err(|e| format!("azar: {e:?}"))?;
+    let r = guardar(tipo, &semilla, &frase.0, iteraciones, &privada, &publica, c);
+    wipe(&mut semilla);
+    r
+}
+
+/// Una frase de al menos [`MIN_FRASE`] caracteres, tecleada dos veces.
+fn frase_nueva(c: &mut dyn Consola) -> Result<Frase, String> {
     let frase = c.frase("Frase nueva")?;
     if String::from_utf8_lossy(&frase.0).chars().count() < MIN_FRASE {
         return Err(format!("la frase necesita al menos {MIN_FRASE} caracteres"));
@@ -270,9 +294,106 @@ fn nueva(raiz: &Path, args: &[String], c: &mut dyn Consola, iteraciones: u64) ->
     if c.frase("Repite la frase")?.0 != frase.0 {
         return Err("las frases no coinciden".into());
     }
+    Ok(frase)
+}
+
+/// Los dos bytes de control de la linea `n` (desde 1): cambian con cualquier letra mal copiada y
+/// con las lineas cambiadas de sitio.
+fn control(n: usize, bytes: &[u8]) -> [u8; 2] {
+    let mut datos = [b"sillar-papel-v1\0".as_slice(), &[n as u8], bytes].concat();
+    let resumen = fachada::sha256(&datos);
+    wipe(&mut datos);
+    [resumen[0], resumen[1]]
+}
+
+/// La linea `n` de la copia en papel: grupos de cuatro cifras, el ultimo de control.
+fn linea_de_papel(n: usize, bytes: &[u8]) -> String {
+    let mut cifras = (hex(bytes) + &hex(&control(n, bytes))).into_bytes();
+    let linea = cifras.chunks(4).map(|g| String::from_utf8_lossy(g).into_owned()).collect::<Vec<_>>().join(" ");
+    wipe(&mut cifras);
+    linea
+}
+
+/// Lo tecleado de la linea `n` a sus bytes. El error no repite nada de lo tecleado.
+fn leer_linea(n: usize, tecleado: &[u8], sale: &mut [u8]) -> Result<(), String> {
+    const CIFRAS: usize = 2 * (POR_LINEA + 2);
+    let mut leido = [0u8; POR_LINEA + 2];
+    let mut cuantas = 0;
+    for &b in tecleado.iter().filter(|b| !b.is_ascii_whitespace()) {
+        let v = char::from(b).to_digit(16).ok_or_else(|| format!("el caracter {} no es una cifra (0-9, a-f)", cuantas + 1))?;
+        if cuantas < CIFRAS {
+            leido[cuantas / 2] = leido[cuantas / 2] << 4 | v as u8;
+        }
+        cuantas += 1;
+    }
+    let r = if cuantas != CIFRAS {
+        Err(format!("son {CIFRAS} cifras y hay {cuantas}"))
+    } else if control(n, &leido[..POR_LINEA])[..] != leido[POR_LINEA..] {
+        Err("el control no cuadra: hay alguna letra mal copiada, o es otra linea".into())
+    } else {
+        sale.copy_from_slice(&leido[..POR_LINEA]);
+        Ok(())
+    };
+    wipe(&mut leido);
+    r
+}
+
+/// Pide las lineas de la copia en papel, sin eco: son la clave privada.
+fn teclear_semilla(c: &mut dyn Consola, semilla: &mut [u8; 32]) -> Result<(), String> {
+    let lineas = semilla.len() / POR_LINEA;
+    for (i, trozo) in semilla.chunks_mut(POR_LINEA).enumerate() {
+        let mut fallos = 0;
+        loop {
+            let tecleado = c.frase(&format!("Linea {} de {lineas} de la copia en papel (no se ve)", i + 1))?;
+            if tecleado.0.is_empty() {
+                return Err("no se ha recuperado nada".into());
+            }
+            let Err(e) = leer_linea(i + 1, &tecleado.0, trozo) else { break };
+            c.decir(&format!("Linea {}: {e}", i + 1));
+            fallos += 1;
+            if fallos == INTENTOS {
+                return Err("no se ha recuperado nada".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// De la copia en papel de una raiz a su archivo cifrado. La publica esperada es la de `--publica`
+/// o la compilada en el programa: sin una de las dos no se sabe si lo tecleado es la clave.
+fn recuperar(raiz: &Path, args: &[String], c: &mut dyn Consola, iteraciones: u64) -> Result<(), String> {
+    let a = Argumentos::leer(args, &["--publica"], &[])?;
+    let uso = "cargo x clave recuperar raiz-a|raiz-b <carpeta> [--publica <hex|archivo.publica>]";
+    let [tipo, carpeta] = a.sueltos.as_slice() else { return Err(uso.into()) };
+    let tipo = Tipo::leer(tipo)?;
+    let cual = tipo.raiz().ok_or("solo las raices tienen copia en papel; otra clave de publicacion se crea y se autoriza")?;
+    let esperada = match a.opcion("--publica") {
+        Some(t) => publica_de(t)?,
+        None => TRUST.roots[cual as usize].ok_or("el programa no lleva esta raiz: pasa --publica con la publica apuntada")?,
+    };
+    let carpeta = carpeta_fuera(raiz, carpeta)?;
+    let privada = carpeta.join(format!("{}.clave", tipo.nombre()));
+    let publica = carpeta.join(format!("{}.publica", tipo.nombre()));
+    if privada.exists() {
+        return Err(format!("{} ya existe: no se pisa una clave", privada.display()));
+    }
+    let falta_publica = !publica.exists();
+    if !falta_publica && publica_de(&publica.to_string_lossy())? != esperada {
+        return Err(format!("{} es de otra clave", publica.display()));
+    }
     let mut semilla = [0u8; 32];
-    fachada::random(&mut semilla).map_err(|e| format!("azar: {e:?}"))?;
-    let r = guardar(tipo, &semilla, &frase.0, iteraciones, &privada, &publica, c);
+    let r = teclear_semilla(c, &mut semilla).and_then(|()| {
+        if eddsa::public_key(&semilla).map_err(|e| format!("cifrado: {e:?}"))? != esperada {
+            return Err("las lineas cuadran pero no son de esa publica (es la copia de otra raiz?)".into());
+        }
+        let frase = frase_nueva(c)?;
+        crear(&privada, sellar(tipo, &semilla, &frase.0, iteraciones)?.as_bytes())?;
+        if falta_publica {
+            crear(&publica, format!("{}\n", hex(&esperada)).as_bytes())?;
+        }
+        c.decir(&format!("Recuperada en {}; la publica coincide", privada.display()));
+        Ok(())
+    });
     wipe(&mut semilla);
     r
 }
@@ -284,8 +405,12 @@ fn guardar(tipo: Tipo, semilla: &[u8; 32], frase: &[u8], iteraciones: u64, priva
     c.decir(&format!("Privada cifrada: {}\nPublica: {}", privada.display(), publica.display()));
     c.decir(&format!("Clave publica: {}", hex(&clave)));
     if tipo.raiz().is_some() {
-        let grupos: Vec<String> = hex(semilla).as_bytes().chunks(4).map(|g| String::from_utf8_lossy(g).into_owned()).collect();
-        c.decir(&format!("Copia en papel (es la clave privada, sin cifrar; no la guardes en el equipo):\n  {}", grupos.join(" ")));
+        c.decir("Copia en papel (es la clave privada, sin cifrar; no la guardes en el equipo). Apunta tambien la publica.");
+        for (i, trozo) in semilla.chunks(POR_LINEA).enumerate() {
+            let mut linea = format!("  linea {}:  {}", i + 1, linea_de_papel(i + 1, trozo)).into_bytes();
+            c.decir(&String::from_utf8_lossy(&linea));
+            wipe(&mut linea);
+        }
     }
     Ok(())
 }
@@ -415,12 +540,69 @@ pub mod pruebas {
         assert!(nueva(&crate::proceso::raiz(), &args, &mut tuberia, POCAS).is_err());
         assert!(!Path::new(&d.ruta("raiz-a.clave")).exists());
         let g = nueva_de_prueba(&d, "raiz-a");
-        let papel = g.dicho.lines().last().unwrap().replace(' ', "");
+        let papel: String = copia_en_papel(&g).iter().map(|l| l.replace(' ', "")[..2 * POR_LINEA].to_string()).collect();
         assert_eq!(papel, hex(&semilla_de(&d, "raiz-a")));
         // No se pisa.
         let mut otra = Guion::new(&[FRASE, FRASE], &[]);
         otra.a_la_vista = true;
         assert!(nueva(&crate::proceso::raiz(), &args, &mut otra, POCAS).unwrap_err().contains("ya existe"));
+    }
+
+    /// Lo que se apuntaria en el papel.
+    fn copia_en_papel(g: &Guion) -> Vec<String> {
+        g.dicho.lines().filter_map(|l| l.strip_prefix("  linea ")?.split_once(":  ")).map(|l| l.1.to_string()).collect()
+    }
+
+    fn recupera(d: &Carpeta, args: &[&str], tecleado: &[&str]) -> (Result<(), String>, String) {
+        let args: Vec<String> = args.iter().map(|a| a.strip_prefix('@').map_or_else(|| a.to_string(), |f| d.ruta(f))).collect();
+        let mut g = Guion::new(tecleado, &[]);
+        let r = recuperar(&crate::proceso::raiz(), &args, &mut g, POCAS);
+        (r, g.dicho)
+    }
+
+    #[test]
+    fn una_raiz_se_recupera_de_su_copia_en_papel() {
+        let d = Carpeta::new("recuperar");
+        let papel = copia_en_papel(&nueva_de_prueba(&d, "raiz-a"));
+        assert_eq!(papel.len(), 4);
+        let semilla = semilla_de(&d, "raiz-a");
+        std::fs::remove_file(d.ruta("raiz-a.clave")).unwrap();
+        // Con o sin espacios, en mayusculas, y con una letra mal copiada en la segunda linea.
+        let primera = papel[0].replace(' ', "").to_uppercase();
+        let letra = if papel[1].starts_with('0') { "1" } else { "0" };
+        let mala = format!("{letra}{}", &papel[1][1..]);
+        let tecleado = [primera.as_str(), &mala, &papel[2], &papel[1][1..], &papel[1], &papel[2], &papel[3], "otra frase larga", "otra frase larga"];
+        let (r, dicho) = recupera(&d, &["raiz-a", "@.", "--publica", "@raiz-a.publica"], &tecleado);
+        r.unwrap();
+        assert_eq!(dicho.matches("Linea 2: el control no cuadra").count(), 2, "{dicho}");
+        assert!(dicho.contains("Linea 2: son 20 cifras y hay 19"), "{dicho}");
+        for secreto in [hex(&semilla), papel[0].clone(), mala] {
+            assert!(!dicho.contains(&secreto), "{dicho}");
+        }
+        let texto = std::fs::read_to_string(d.ruta("raiz-a.clave")).unwrap();
+        assert_eq!(abrir(&texto, b"otra frase larga").unwrap().semilla, semilla);
+        // No se pisa.
+        assert!(recupera(&d, &["raiz-a", "@.", "--publica", "@raiz-a.publica"], &[]).0.unwrap_err().contains("ya existe"));
+    }
+
+    #[test]
+    fn no_se_recupera_lo_que_no_es_esa_clave() {
+        let d = Carpeta::new("recuperar-mal");
+        let papel = copia_en_papel(&nueva_de_prueba(&d, "raiz-a"));
+        nueva_de_prueba(&d, "raiz-b");
+        let otra = Carpeta::new("recuperar-mal-destino");
+        let destino = otra.0.to_string_lossy().into_owned();
+        let lineas: Vec<&str> = papel.iter().map(String::as_str).collect();
+        let de_b = d.ruta("raiz-b.publica");
+        let (r, _) = recupera(&d, &["raiz-b", &destino, "--publica", &de_b], &lineas);
+        assert!(r.unwrap_err().contains("no son de esa publica"));
+        // Sin publica con la que comparar, con la de publicacion, sin teclear nada o a base de fallos.
+        let de_a = d.ruta("raiz-a.publica");
+        assert!(recupera(&d, &["raiz-a", &destino], &lineas).0.unwrap_err().contains("--publica"));
+        assert!(recupera(&d, &["publicacion", &destino, "--publica", &de_a], &lineas).0.unwrap_err().contains("solo las raices"));
+        assert!(recupera(&d, &["raiz-a", &destino, "--publica", &de_a], &[""]).0.unwrap_err().contains("no se ha recuperado"));
+        assert!(recupera(&d, &["raiz-a", &destino, "--publica", &de_a], &["0"; INTENTOS]).0.unwrap_err().contains("no se ha recuperado"));
+        assert_eq!(std::fs::read_dir(&otra.0).unwrap().count(), 0);
     }
 
     #[test]
@@ -453,6 +635,25 @@ pub mod pruebas {
             assert!(nueva(&raiz, &args, &mut Guion::new(&frases, &[]), POCAS).is_err());
         }
         assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn en_otro_repositorio_ni_se_crean_ni_se_usan() {
+        let raiz = crate::proceso::raiz();
+        let d = Carpeta::new("otro-repo");
+        nueva_de_prueba(&d, "publicacion");
+        // Otro clon (o el repositorio de la web) no es `raiz`, y tambien se publica.
+        std::fs::create_dir(d.0.join(".git")).unwrap();
+        let dentro = d.0.join("claves");
+        std::fs::create_dir(&dentro).unwrap();
+        let args = ["publicacion".to_string(), dentro.to_string_lossy().into_owned()];
+        let mut g = Guion::new(&[FRASE, FRASE], &[]);
+        assert!(nueva(&raiz, &args, &mut g, POCAS).unwrap_err().contains("repositorio"));
+        assert_eq!(std::fs::read_dir(&dentro).unwrap().count(), 0);
+        let usada = desbloquear(&d.ruta("publicacion.clave"), &mut Guion::new(&[FRASE], &[]));
+        assert!(usada.err().unwrap().contains("repositorio"));
+        let ignorados = std::fs::read_to_string(raiz.join(".gitignore")).unwrap();
+        assert!(ignorados.lines().any(|l| l == "*.clave"), "git admitiria una clave copiada a mano");
     }
 
     #[test]

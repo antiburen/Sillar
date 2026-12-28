@@ -426,6 +426,8 @@ unsafe extern "system" {
     pub fn GetConsoleMode(console: HANDLE, mode: *mut u32) -> BOOL;
     pub fn SetConsoleMode(console: HANDLE, mode: u32) -> BOOL;
     pub fn ReadConsoleW(console: HANDLE, buffer: *mut u16, chars: u32, read: *mut u32, control: *const c_void) -> BOOL;
+    pub fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> BOOL>, add: BOOL) -> BOOL;
+    pub safe fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> BOOL;
     pub fn LoadLibraryExW(name: *const u16, file: HANDLE, flags: u32) -> HMODULE;
     pub fn GetModuleHandleW(name: *const u16) -> HMODULE;
     pub fn GetProcAddress(module: HMODULE, name: *const u8) -> *mut c_void;

@@ -192,6 +192,25 @@ fn no_se_vuelve_a_una_epoca_ni_a_una_serie_anteriores() {
     assert!(Authorization::sign(Root::A, &keys.roots[0], 0, [1; 32]).is_err());
 }
 
+/// Con una raiz robada se puede firmar la epoca mas alta. La version que retira esa raiz tiene que
+/// sacar de ahi a quien lo llego a ver.
+#[test]
+fn retirar_una_raiz_olvida_lo_visto_con_ella() {
+    let keys = Keys::new();
+    let body = manifest().to_body();
+    let stolen = keys.sign(&body, u32::MAX);
+    let seen = keys.verify(&stolen, &Seen::default(), NOW).unwrap().seen;
+    let legit = sign_manifest(&body, &keys.authorize(Root::B, 2), &keys.publisher).unwrap();
+    // Mientras se admiten las dos raices, lo visto manda.
+    assert_eq!(keys.verify(&legit, &seen, NOW), Err(Error::OldEpoch));
+    let without_a = Trust { roots: [None, keys.trust.roots[1]], ..keys.trust };
+    let v = verify(&legit, &without_a, STABLE, WINDOWS_X64, &seen, NOW).unwrap();
+    assert_eq!(v.seen.epoch, 2);
+    // Y desde ahi vuelve a no haber vuelta atras.
+    let older = sign_manifest(&body, &keys.authorize(Root::B, 1), &keys.publisher).unwrap();
+    assert_eq!(verify(&older, &without_a, STABLE, WINDOWS_X64, &v.seen, NOW), Err(Error::OldEpoch));
+}
+
 #[test]
 fn lo_caducado_no_vale_ni_atrasando_el_reloj() {
     let keys = Keys::new();

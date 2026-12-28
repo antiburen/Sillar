@@ -120,6 +120,18 @@ mod pruebas {
     }
 
     #[test]
+    fn la_release_no_cambia_un_borrador_ajeno_ni_presta_el_permiso_al_compilar() {
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let flujo = std::fs::read_to_string(raiz.join(".github/workflows/release.yml")).unwrap().replace('\r', "");
+        let publicar = flujo.find("- name: Publicar").expect("sin paso de publicar");
+        assert_eq!(flujo.matches("github.token").count(), 1);
+        assert!(flujo.find("github.token").unwrap() > publicar, "el token llega a pasos que compilan");
+        assert!(flujo.contains("group: release-${{ inputs.tag || github.ref_name }}"), "dos ejecuciones de la misma etiqueta a la vez");
+        let compara = flujo.find("[ \"$commit\" != \"$GITHUB_SHA\" ]").expect("sin mirar de que commit es el borrador");
+        assert!(compara < flujo.find("gh release upload").unwrap());
+    }
+
+    #[test]
     fn la_variable_de_pruebas_no_llega_a_la_publicacion() {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let leer = |f: &str| std::fs::read_to_string(raiz.join(f)).unwrap().replace('\r', "");

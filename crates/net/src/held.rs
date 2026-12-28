@@ -173,16 +173,28 @@ pub(crate) fn settle<K: Keep>(keeper: &K, path: &Path, entropy: &[u8], patient: 
     if keeper.gone().is_none() {
         return;
     }
-    // Sin lo apuntado en otro arranque no se junta nada.
-    let Some(before) = notes(path, patient) else { return };
-    before.iter().for_each(|g| keeper.note(g.clone()));
+    // Sin lo apuntado en otro arranque no se junta nada, pero lo que se pide borrar se cumple:
+    // apuntes de una version posterior no se dejan leer nunca.
+    let before = notes(path, patient);
+    before.iter().flatten().for_each(|g| keeper.note(g.clone()));
     let Some(gone) = keeper.gone() else { return };
+    let all = gone.first() == Some(&Gone::All);
+    if before.is_none() && !all {
+        // Se quita del archivo; lo apuntado antes queda como esta.
+        if !gone.is_empty()
+            && let Stored::Value(data) = store::load(path, entropy, patient)
+            && store::save(path, entropy, &K::filtered(&data, &gone)).is_ok()
+        {
+            keeper.fulfilled();
+        }
+        return;
+    }
     let fulfilled = || {
         keeper.fulfilled();
         written(path);
     };
-    if gone.first() == Some(&Gone::All) {
-        // Borrarlo todo no necesita leerlo.
+    if all {
+        // Borrarlo todo no necesita leer ni el archivo ni lo apuntado, que sobra con el.
         if sillar_sys::replace::remove(path).is_ok() {
             sillar_sys::replace::purge(path);
             fulfilled();
@@ -213,7 +225,8 @@ pub(crate) fn settle<K: Keep>(keeper: &K, path: &Path, entropy: &[u8], patient: 
         }
     }
     // Lo que queda por cumplir sobrevive a este arranque.
-    if let Some(left) = keeper.gone()
+    if let Some(before) = before
+        && let Some(left) = keeper.gone()
         && !left.is_empty()
         && left != before
     {
