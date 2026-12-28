@@ -159,6 +159,8 @@ QuirksMode::NoQuirks
 QuirksMode::Quirks
 ShadowRoot:: fn new(host: NodeId, mode: ShadowMode) -> ShadowRoot
 ShadowRoot:: fn slots(&self) -> &[NodeId]
+advisory: fn advisory(doc: &Document, n: NodeId) -> Option<(NodeId, String)>
+advisory: fn normalized<'a>(parts: impl Iterator<Item = &'a str>) -> String
 atom: const MAX_ATOMS: usize
 atom: const MAX_ATOM_BYTES: usize
 atom: struct Atom(u32, PhantomData<Rc<()>>)
@@ -203,6 +205,7 @@ impl ShadowRoot
 impl fmt::Debug for Atom
 impl fmt::Display for Atom
 impl<'a> Iterator for DescendantElements<'a>
+mod advisory
 priority: Priority::Auto
 priority: Priority::High
 priority: Priority::Low

@@ -968,6 +968,7 @@ host: Host: fn navigate(&mut self, request: NavigationRequest)
 host: Host: fn navigate_blank(&mut self, navigation: BlankNavigation)
 host: Host: fn navigate_window(&mut self, target: WindowRef, url: &str, replace: bool, user_gesture: bool)
 host: Host: fn net_read(&mut self, id: RequestId, bytes: usize)
+host: Host: fn no_camera(&mut self) -> bool
 host: Host: fn node_inserted(&mut self, doc: &Document, node: NodeId)
 host: Host: fn node_removed(&mut self, doc: &Document, parent: NodeId, node: NodeId, prev: Option<NodeId>, next: Option<NodeId>)
 host: Host: fn now(&mut self) -> f64

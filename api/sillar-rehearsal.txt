@@ -1,0 +1,29 @@
+# Interfaz publica de sillar-rehearsal (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Fail::Hang
+Fail::None
+Fail::Start
+Fail::Trial
+Stamp.fail: Fail
+Stamp.port: u16
+Stamp.root: PathBuf
+Stamp.roots: [[u8; 32]; 2]
+Stamp.version: String
+Stamp:: fn decode(program: &[u8]) -> Option<Stamp>
+Stamp:: fn desktop(&self) -> PathBuf
+Stamp:: fn encode(&self) -> Vec<u8>
+Stamp:: fn install(&self) -> PathBuf
+Stamp:: fn journal(&self) -> PathBuf
+Stamp:: fn log(&self, line: &str)
+Stamp:: fn profile(&self) -> PathBuf
+Stamp:: fn registry(&self) -> PathBuf
+Stamp:: fn start_menu(&self) -> PathBuf
+Stamp:: fn take_cut(&self, step: &str) -> bool
+Stamp:: fn temp(&self) -> PathBuf
+Stamp:: fn updates(&self) -> PathBuf
+const MARK: &str
+const ROOT_FILE: &str
+enum Fail
+fn stamp() -> &'static Stamp
+impl Fail
+impl Stamp
+struct Stamp

@@ -1,0 +1,18 @@
+# Interfaz publica de sillar-question-guard (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Clock:: fn advance(&mut self, by: Duration)
+Clock:: fn now(&self) -> Instant
+Question::Dialog(u64, PageId, u64, bool)
+Question::Downloads(u64, String)
+Question::Permission(u64, PageId, RequestId)
+QuestionGuard.focused: Option<Question>
+QuestionGuard:: fn painted(&mut self, question: Option<Question>, now: Instant)
+QuestionGuard:: fn press(&mut self, now: Instant)
+QuestionGuard:: fn press_key(&mut self, now: Instant, repeat: bool)
+QuestionGuard:: fn release(&mut self, current: Option<Question>) -> bool
+QuestionGuard:: fn restart(&mut self, now: Instant)
+const ARM_DELAY: Duration
+enum Question
+impl Clock
+impl QuestionGuard
+struct Clock(Option<Instant>)
+struct QuestionGuard

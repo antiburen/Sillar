@@ -1,0 +1,140 @@
+# Interfaz publica de sillar-upgrade (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Env:: fn installed(_version: &str, _test_mode: bool) -> Option<Env>
+Env:: fn installed(version: &str, test_mode: bool) -> Option<Env>
+Keeper:: fn ask_restart(&mut self, loses: bool) -> bool
+Keeper:: fn boot(version: &str, test_mode: bool, args: &[OsString]) -> Option<Keeper>
+Keeper:: fn cancel_restart(&mut self)
+Keeper:: fn closing(&mut self, painted: bool)
+Keeper:: fn dismiss(&mut self)
+Keeper:: fn holds_session(&self) -> bool
+Keeper:: fn notice(&self) -> Option<&str>
+Keeper:: fn preview(profile: &Path) -> Keeper
+Keeper:: fn ready(&self) -> Option<&str>
+Keeper:: fn refresh(&mut self)
+Keeper:: fn relaunch(&mut self)
+Keeper:: fn restarting(&self) -> bool
+Keeper:: fn skip_session(&mut self, would: bool) -> bool
+Keeper:: fn skips_session(&self) -> bool
+Keeper:: fn tick(&mut self, shown: Option<Duration>) -> bool
+Keeper:: fn warned(&self) -> bool
+Keeper:: fn with(mut env: Env, args: &[OsString]) -> Option<Keeper>
+Prepared:: fn hand_over(self, env: &mut Env, args: &[OsString]) -> Result<Handover, Refused>
+Prepared:: fn version(&self) -> Version
+State:: fn abandon(&mut self)
+State:: fn blocked(&mut self, version: Version, now: u64)
+State:: fn condemn(&mut self, version: Version)
+State:: fn decode(data: &[u8]) -> Option<State>
+State:: fn encode(&self) -> String
+State:: fn failed_trial(&mut self, version: Version, now: u64)
+State:: fn interrupted(&mut self, version: Version, now: u64)
+State:: fn may_try(&self, version: Version, now: u64) -> bool
+State:: fn postpone(&mut self, version: Version, now: u64)
+State:: fn postponed(&self, version: Version, now: u64) -> bool
+State:: fn settle(&mut self)
+activate: fn activate(env: &mut Env, args: &[OsString]) -> i32
+const ACTIVATE_FLAG: &str
+const REHEARSAL: bool
+const TRIAL_FLAG: &str
+env: Env.current: Version
+env: Env.cut: Box<dyn Fn(Step)>
+env: Env.free: Free
+env: Env.lock: String
+env: Env.me: PathBuf
+env: Env.notice: Option<Notice>
+env: Env.now: u64
+env: Env.os: Version
+env: Env.paths: Paths
+env: Env.patience: Duration
+env: Env.skip_session: bool
+env: Env.starting: Option<File>
+env: Env.system: Box<dyn System>
+env: Env.trial: Duration
+env: Env.trust: Trust
+env: Env.updates: PathBuf
+env: Step::Copied
+env: Step::Launched
+env: Step::Marked
+env: Step::Recorded
+env: Step::Registered
+env: Step::Renamed
+env: Step::Saved
+env: Step::Tried
+env: Step::Waited
+env: enum Step
+env: struct Env
+env: type Free = Box<dyn Fn(&std::path::Path) -> Option<u64>>
+fn program_version() -> &'static str
+fn shown_version() -> String
+impl Env
+impl From<io::Error> for Refused
+impl Handover
+impl Keeper
+impl Prepared
+impl State
+keeper: fn activation(version: &str, args: &[OsString]) -> Option<i32>
+keeper: fn mark_resume(profile: &Path)
+keeper: fn rehearse(run: impl FnOnce(&[String]) -> i32) -> i32
+keeper: fn resumes(profile: &Path) -> bool
+keeper: fn take_resume(profile: &Path) -> bool
+keeper: struct Keeper
+prepare: Refused::Altered
+prepare: Refused::Bad
+prepare: Refused::Busy
+prepare: Refused::Disk(io::ErrorKind)
+prepare: Refused::NotInstalled
+prepare: Refused::NotYet
+prepare: Refused::Nothing
+prepare: Refused::Off
+prepare: Refused::Trial(Trial)
+prepare: Trial::Blocked
+prepare: Trial::Died
+prepare: Trial::Hung
+prepare: Trial::NoSpace
+prepare: enum Refused
+prepare: enum Trial
+prepare: fn prepare(env: &mut Env) -> Result<Prepared, Refused>
+prepare: fn ready(env: &Env) -> Option<Version>
+prepare: struct Handover
+prepare: struct Prepared
+rehearsal: fn program_version() -> &'static str
+rehearsal: fn shown_version() -> String
+start: Startup::Leave(Handover)
+start: Startup::Run
+start: enum Startup
+start: fn started_well(env: &mut Env)
+start: fn startup(env: &mut Env, args: &[OsString]) -> Startup
+state: Build.sha256: [u8; 32]
+state: Build.version: Version
+state: Failed.not_before: u64
+state: Failed.times: u32
+state: Failed.version: Version
+state: Notice::Blocked(Version)
+state: Notice::Returned(Version)
+state: Phase::Activating
+state: Phase::Idle
+state: Phase::Returning
+state: Phase::Trial
+state: State.bad: Vec<Version>
+state: State.counted: u64
+state: State.failed: Option<Failed>
+state: State.good: u32
+state: State.new: Option<Build>
+state: State.notice: Option<Notice>
+state: State.phase: Phase
+state: State.previous: Option<Build>
+state: State.since: u64
+state: State.tries: u32
+state: const TRIALS: u32
+state: enum Notice
+state: enum Phase
+state: struct Build
+state: struct Failed
+state: struct State
+use activate::activate
+use env::{Env, Free, Step}
+use keeper::{Keeper, mark_resume, resumes, take_resume}
+use keeper::{activation, rehearse}
+use prepare::{Handover, Prepared, Refused, Trial, prepare, ready}
+use rehearsal::{program_version, shown_version}
+use start::{Startup, started_well, startup}
+use state::{Build, Failed, Notice, Phase, State, TRIALS}

@@ -12,6 +12,7 @@ Paths.install: PathBuf
 Paths.profile: Option<PathBuf>
 Paths.start_menu: PathBuf
 Paths.temp: PathBuf
+Paths.updates: Option<PathBuf>
 Paths:: fn exe(&self) -> PathBuf
 System: fn associations_changed(&mut self)
 System: fn create_shortcut(&mut self, link: &Path, target: &Path, description: &str) -> io::Result<()>
@@ -38,9 +39,17 @@ command: enum Action
 command: fn parse(args: &[String], exe: &Path) -> Option<Result<Options, String>>
 command: struct Options
 const EXE_NAME: &str
+const LOCK_NAME: &str
+const NEW_NAME: &str
+const PREVIOUS_NAME: &str
+const SETUP_LOCK: &str
+const START_NAME: &str
+const STATE_NAME: &str
 enum Exit
 impl Paths
 install: fn install(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, opts: &Options) -> Exit
+install: fn refresh(sys: &mut dyn System, paths: &Paths, version: &str) -> io::Result<()>
+install: fn registered_version(sys: &dyn System) -> io::Result<Option<String>>
 struct Package
 struct Paths
 trait System
@@ -48,7 +57,8 @@ trait Ui
 uninstall: const PROFILE_MARKERS: [&str; 8]
 uninstall: fn uninstall(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, opts: &Options) -> Exit
 use command::{Action, Options, parse}
-use install::install
+use install::{install, refresh, registered_version}
 use uninstall::{PROFILE_MARKERS, uninstall}
-use windows::run_if_asked
+use windows::{run_if_asked, user_system}
 windows: fn run_if_asked(args: &[String], version: &str, profile: Option<PathBuf>, profile_in_use: &dyn Fn(&Path) -> bool) -> Option<i32>
+windows: fn user_system() -> io::Result<(Box<dyn System>, Paths)>

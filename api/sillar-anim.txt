@@ -18,6 +18,7 @@ Animations:: fn set_scripted(&mut self, doc: &Document, styles: &mut StyleEngine
 Animations:: fn shift(&mut self, by: Duration)
 Animations:: fn show_timelines(&mut self)
 Animations:: fn take_crossed_end(&mut self) -> bool
+Animations:: fn take_events(&mut self, doc: &Document) -> Vec<Event>
 Animations:: fn take_unmeasured(&mut self) -> bool
 Animations:: fn update_timelines(&mut self, resolve: &mut dyn FnMut(&Query) -> Measured) -> bool
 Animations:: fn view_transition_pending(&self) -> bool

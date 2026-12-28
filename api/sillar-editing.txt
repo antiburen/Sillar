@@ -166,6 +166,7 @@ TextEdit:: fn can_undo(&self) -> bool
 TextEdit:: fn cancel_preedit(&mut self)
 TextEdit:: fn compose(&mut self, s: &str, cursor: Option<usize>, done: bool, max: Option<usize>) -> String
 TextEdit:: fn delete(&mut self, word: bool) -> bool
+TextEdit:: fn delete_beside(&mut self, bytes: usize, before: bool) -> bool
 TextEdit:: fn delete_type(&self, back: bool, word: bool) -> &'static str
 TextEdit:: fn history_type(&self, undo: bool) -> Option<&'static str>
 TextEdit:: fn insert(&mut self, s: &str, max: Option<usize>) -> bool
@@ -182,6 +183,7 @@ TextEdit:: fn selected(&self) -> &str
 TextEdit:: fn selection(&self) -> Range<usize>
 TextEdit:: fn set(&mut self, text: String)
 TextEdit:: fn set_preedit(&mut self, s: &str, cursor: Option<usize>)
+TextEdit:: fn surrounding(&self) -> (String, usize, usize)
 TextEdit:: fn text(&self) -> &str
 TextEdit:: fn undo(&mut self) -> bool
 TextEdit:: fn word_at(&self, at: usize) -> Range<usize>
@@ -203,6 +205,7 @@ edit: TextEdit.goal_x: Option<f32>
 edit: fn word_range(text: &str, at: usize) -> Range<usize>
 edit: struct TextEdit
 edit: use sillar_text::unicode::segment::{word_left, word_right}
+editable: fn editing_host(doc: &Document, n: NodeId) -> Option<NodeId>
 fieldtext: FieldText.baseline: f32
 fieldtext: FieldText.line_height: f32
 fieldtext: FieldText.lines: Vec<Line>
@@ -274,6 +277,19 @@ forms: struct Forms
 forms: struct Submission
 forms: type Chosen = RefCell<HashMap<NodeId, HashSet<NodeId>>>
 forms: type PatternTest = fn(&str, &str) -> Option<bool>
+ime: About.around: Option<Around>
+ime: About.password: bool
+ime: About.purpose: u8
+ime: fn about(doc: &Document, styles: &StyleEngine, forms: &Forms, n: NodeId, at: Option<Selection>) -> About
+ime: fn beside(doc: &Document, s: Selection, bytes: usize, before: bool) -> Option<((Point, Point), Selection)>
+ime: struct About
+ime: type Around = (String, usize, usize)
+ime::purpose: const DIGITS: u8
+ime::purpose: const EMAIL: u8
+ime::purpose: const NORMAL: u8
+ime::purpose: const NUMBER: u8
+ime::purpose: const PHONE: u8
+ime::purpose: const URL: u8
 impl Arrows
 impl FieldText
 impl Find
@@ -321,9 +337,12 @@ listbox: struct Popup
 listbox: struct Step
 mod caret
 mod edit
+mod editable
 mod fieldtext
 mod form_memory
 mod forms
+mod ime
+mod ime::purpose
 mod limits
 mod listbox
 mod moment

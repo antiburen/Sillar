@@ -1,1 +1,168 @@
 # Interfaz publica de sillar-desktop (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Rect:: const fn new(x: i32, y: i32, width: i32, height: i32) -> Rect
+Rect:: fn contains(&self, x: i32, y: i32) -> bool
+Rect:: fn intersect(&self, o: &Rect) -> Option<Rect>
+impl Default for WindowAttributes
+impl Rect
+mod window
+window: use data::*
+window: use types::*
+window::data: Buttons::Info
+window::data: Buttons::Ok
+window::data: Buttons::Question
+window::data: Buttons::RetryCancel
+window::data: Buttons::YesNo
+window::data: Contents.html: Option<String>
+window::data: Contents.image: Option<Image>
+window::data: Contents.text: Option<String>
+window::data: FileFilter.name: String
+window::data: FileFilter.patterns: String
+window::data: PanelButton::Next
+window::data: PanelButton::Pause
+window::data: PanelButton::Play
+window::data: PanelButton::Previous
+window::data: PanelButton::SeekTo(u64)
+window::data: PanelButton::Stop
+window::data: PanelState.album: String
+window::data: PanelState.artist: String
+window::data: PanelState.duration_ms: u64
+window::data: PanelState.next: bool
+window::data: PanelState.playing: bool
+window::data: PanelState.position_ms: u64
+window::data: PanelState.previous: bool
+window::data: PanelState.rate_milli: u32
+window::data: PanelState.seek: bool
+window::data: PanelState.title: String
+window::data: Reauth::Cancelled
+window::data: Reauth::Failed
+window::data: Reauth::Verified
+window::data: enum Buttons
+window::data: enum PanelButton
+window::data: enum Reauth
+window::data: struct Contents
+window::data: struct FileFilter
+window::data: struct PanelState
+window::types: AccessibilityRequest::Destroyed
+window::types: AccessibilityRequest::Root { wparam: usize, lparam: isize }
+window::types: Backdrop::Acrylic
+window::types: Backdrop::Mica
+window::types: Backdrop::MicaAlt
+window::types: Backdrop::None
+window::types: Cursor::Arrow
+window::types: Cursor::Crosshair
+window::types: Cursor::Hand
+window::types: Cursor::Help
+window::types: Cursor::Hidden
+window::types: Cursor::Move
+window::types: Cursor::NotAllowed
+window::types: Cursor::Progress
+window::types: Cursor::ResizeEW
+window::types: Cursor::ResizeNESW
+window::types: Cursor::ResizeNS
+window::types: Cursor::ResizeNWSE
+window::types: Cursor::Text
+window::types: Cursor::Wait
+window::types: Event::Message(Vec<u8>)
+window::types: Event::Timer(TimerId)
+window::types: Event::Wake
+window::types: Event::Window { id: WindowId, event: WindowEvent }
+window::types: Frame.height: u32
+window::types: Frame.pixels: &'a [u32]
+window::types: Frame.stride: usize
+window::types: Frame.width: u32
+window::types: FrameOptions.backdrop: Backdrop
+window::types: FrameOptions.border_color: Option<u32>
+window::types: FrameOptions.caption_color: Option<u32>
+window::types: FrameOptions.dark: Option<bool>
+window::types: HitArea::Border
+window::types: HitArea::Caption
+window::types: HitArea::Client
+window::types: HitArea::Close
+window::types: HitArea::Maximize
+window::types: HitArea::Minimize
+window::types: HitTestConfig.activates: bool
+window::types: HitTestConfig.caption_height: i32
+window::types: HitTestConfig.regions: Vec<(Rect, HitArea)>
+window::types: Image.height: u32
+window::types: Image.pixels: Vec<u32>
+window::types: Image.width: u32
+window::types: KeyEvent.extended: bool
+window::types: KeyEvent.key: u16
+window::types: KeyEvent.mods: Modifiers
+window::types: KeyEvent.pressed: bool
+window::types: KeyEvent.repeat: bool
+window::types: KeyEvent.scancode: u16
+window::types: Modifiers.alt: bool
+window::types: Modifiers.ctrl: bool
+window::types: Modifiers.shift: bool
+window::types: Modifiers.win: bool
+window::types: MouseButton::Back
+window::types: MouseButton::Forward
+window::types: MouseButton::Left
+window::types: MouseButton::Middle
+window::types: MouseButton::Right
+window::types: Rect.height: i32
+window::types: Rect.width: i32
+window::types: Rect.x: i32
+window::types: Rect.y: i32
+window::types: SizeState::Fullscreen
+window::types: SizeState::Maximized
+window::types: SizeState::Minimized
+window::types: SizeState::Normal
+window::types: WindowAttributes.accept_files: bool
+window::types: WindowAttributes.activate: bool
+window::types: WindowAttributes.background: u32
+window::types: WindowAttributes.frame: FrameOptions
+window::types: WindowAttributes.min_size: (u32, u32)
+window::types: WindowAttributes.position: Option<(i32, i32)>
+window::types: WindowAttributes.size: (u32, u32)
+window::types: WindowAttributes.title: String
+window::types: WindowAttributes.visible: bool
+window::types: WindowEvent::Activated(bool)
+window::types: WindowEvent::CloseRequested
+window::types: WindowEvent::DroppedFiles { paths: Vec<PathBuf>, x: i32, y: i32 }
+window::types: WindowEvent::Focused(bool)
+window::types: WindowEvent::ImeCommit(String)
+window::types: WindowEvent::ImeDelete { before: usize, after: usize }
+window::types: WindowEvent::ImeEnd
+window::types: WindowEvent::ImePreedit { text: String, cursor: Option<usize> }
+window::types: WindowEvent::ImeStart
+window::types: WindowEvent::Key(KeyEvent)
+window::types: WindowEvent::MouseDown { button: MouseButton, x: i32, y: i32, area: HitArea, clicks: u32, mods: Modifiers }
+window::types: WindowEvent::MouseLeave
+window::types: WindowEvent::MouseMotion { dx: i32, dy: i32, mods: Modifiers }
+window::types: WindowEvent::MouseMove { x: i32, y: i32, area: HitArea, mods: Modifiers }
+window::types: WindowEvent::MouseUp { button: MouseButton, x: i32, y: i32, area: HitArea, mods: Modifiers }
+window::types: WindowEvent::MoveSizeEnded
+window::types: WindowEvent::MoveSizeStarted
+window::types: WindowEvent::Moved { x: i32, y: i32 }
+window::types: WindowEvent::PointerUnlocked
+window::types: WindowEvent::RedrawRequested
+window::types: WindowEvent::Resized { width: u32, height: u32, state: SizeState }
+window::types: WindowEvent::ScaleChanged { dpi: u32 }
+window::types: WindowEvent::SystemTimeChanged
+window::types: WindowEvent::Text(String)
+window::types: WindowEvent::ThemeChanged { dark: bool }
+window::types: WindowEvent::Wheel { x: i32, y: i32, delta_x: f32, delta_y: f32, precise: bool, mods: Modifiers }
+window::types: const MAX_HIT_REGIONS: usize
+window::types: const MAX_SURFACE_SIDE: u32
+window::types: const MIN_TIMER: Duration
+window::types: enum AccessibilityRequest
+window::types: enum Backdrop
+window::types: enum Cursor
+window::types: enum Event
+window::types: enum HitArea
+window::types: enum MouseButton
+window::types: enum SizeState
+window::types: enum WindowEvent
+window::types: struct Frame<'a>
+window::types: struct FrameOptions
+window::types: struct HitTestConfig
+window::types: struct Image
+window::types: struct KeyEvent
+window::types: struct Modifiers
+window::types: struct Rect
+window::types: struct TimerId(#[doc(hidden)] pub usize)
+window::types: struct WindowAttributes
+window::types: struct WindowId(#[doc(hidden)] pub usize)
+window::types: type AccessibilityHook = std::rc::Rc<dyn Fn(AccessibilityRequest) -> Option<isize>>

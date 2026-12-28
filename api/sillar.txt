@@ -153,7 +153,6 @@ app: Shared.user_agent: Option<String>
 app: Shared.waker: Waker
 app: Shared.window_size: Option<(u32, u32)>
 app: const ZOOM_LEVELS: [f32; 17]
-app: fn choose_language(opt: Option<sillar_strings::Lang>, permissions: &[(String, u32)], windows: &[String]) -> sillar_strings::Lang
 app: fn frame_options(t: &crate::ui::theme::Theme) -> FrameOptions
 app: fn run(opts: Options, started: Instant) -> i32
 app: struct App
@@ -165,6 +164,7 @@ app: use crate::cmdline::{ChildLaunch, Options, parse_args}
 app: use crate::commands as cmd
 app: use crate::dates::{civil as pages_civil, local_civil}
 app: use crate::omnibox
+app: use crate::startup::choose_language
 app::nav: AppMsg::DlDone { id: u64, result: Result<PathBuf, String>, partial: Option<u64> }
 app::nav: AppMsg::DlProgress { id: u64, received: u64, total: Option<u64> }
 app::nav: AppMsg::NavData { tab: u64, nav: u64, data: Vec<u8> }
@@ -361,6 +361,7 @@ chrome::window: BrowserWindow.gpu_retry: Option<Instant>
 chrome::window: BrowserWindow.gpu_video_boxes: Vec<(u64, SRect)>
 chrome::window: BrowserWindow.gpu_video_dirty: bool
 chrome::window: BrowserWindow.h: u32
+chrome::window: BrowserWindow.heard_focus: bool
 chrome::window: BrowserWindow.hits: Vec<(Rect, Hit)>
 chrome::window: BrowserWindow.hover: Option<Hit>
 chrome::window: BrowserWindow.incognito: bool
@@ -435,6 +436,7 @@ chrome::window: Hit::Popup
 chrome::window: Hit::PwBubble(u8)
 chrome::window: Hit::Recording
 chrome::window: Hit::Reload
+chrome::window: Hit::RestoreSession
 chrome::window: Hit::RetrySettings
 chrome::window: Hit::SiteField
 chrome::window: Hit::SiteInfo
@@ -546,6 +548,7 @@ cmdline: Options.gpu_crash_window: Option<Duration>
 cmdline: Options.gpu_start_cpu: Option<Duration>
 cmdline: Options.gpu_test: Option<String>
 cmdline: Options.handoff_in_test: bool
+cmdline: Options.hidden: bool
 cmdline: Options.incognito: bool
 cmdline: Options.input_hang_timeout: Option<Duration>
 cmdline: Options.lang: Option<sillar_strings::Lang>
@@ -664,6 +667,7 @@ commands: PageAction::DownloadUpdate
 commands: PageAction::FocusOmnibox
 commands: PageAction::FocusSearch
 commands: PageAction::GetUpdate
+commands: PageAction::Notice(bool)
 commands: PageAction::Open(String)
 commands: PageAction::OpenNewTab(String)
 commands: PageAction::Pw(crate::autofill_ui::PwAction)
@@ -671,6 +675,7 @@ commands: PageAction::Reload
 commands: PageAction::RemoveBookmark(String)
 commands: PageAction::RemoveCookieSetting(String)
 commands: PageAction::RemoveHistory(String)
+commands: PageAction::Restart
 commands: PageAction::ResumeDownload(u64)
 commands: PageAction::Setting(SettingChange)
 commands: PageAction::ToggleAdvanced
@@ -833,12 +838,14 @@ page_pointer: PageLock.page: PageId
 page_pointer: PageLock.tab: u64
 page_pointer: struct LockMemory
 page_pointer: struct PageLock
+startup: fn choose_language(opt: Option<sillar_strings::Lang>, permissions: &[(String, u32)], windows: &[String]) -> sillar_strings::Lang
 strings: fn cert_code(k: CertErrorKind) -> &'static str
 strings: fn cert_lines(c: &CertificateInfo) -> Vec<String>
 strings: fn cert_page_text(k: CertErrorKind, host: &str) -> String
 strings: fn crash_text(r: &GoneReason) -> String
 strings: fn gpu_status(status: &crate::host::gpu::GpuStatus, enabled: bool) -> String
 strings: fn internal_title(i: Internal) -> &'static str
+strings: fn launch_detail(error: String, lang: Lang) -> String
 strings: fn permission_name(k: PermissionKind) -> &'static str
 strings: use sillar_strings::*
 testmode: const EXIT_WAIT_EXHAUSTED: i32

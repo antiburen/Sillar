@@ -23,6 +23,7 @@ Layout:: fn client_rects(&self, node: NodeId) -> Vec<Rect>
 Layout:: fn client_transform(&self, node: NodeId) -> Option<[f32; 6]>
 Layout:: fn clip_to_root(&self, node: NodeId, inside: bool, root: Option<NodeId>, mut r: Rect, grow: &dyn Fn(f32, f32) -> [f32; 4]) -> Option<Option<Rect>>
 Layout:: fn collapsed_borders(&self, i: &PaintItem) -> Vec<(Rect, &ComputedStyle, u8)>
+Layout:: fn collapsed_borders_near(&self, i: &PaintItem, near: impl Fn(&Rect) -> bool) -> Vec<(Rect, &ComputedStyle, u8)>
 Layout:: fn column_rules(&self, i: &PaintItem) -> Vec<Rect>
 Layout:: fn elements_at(&self, x: f32, y: f32) -> Vec<NodeId>
 Layout:: fn elements_at_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Vec<NodeId>
@@ -56,6 +57,7 @@ Layout:: fn offset_rect(&self, doc: &Document, node: NodeId) -> Option<Rect>
 Layout:: fn paginate(&self, max: usize, height: impl Fn(usize) -> f32) -> Option<Vec<PageSlice>>
 Layout:: fn paint(&self) -> &[PaintItem]
 Layout:: fn paint_island(&self, node: NodeId) -> Vec<PaintItem>
+Layout:: fn paint_key(&self) -> (u64, u64)
 Layout:: fn paint_source(&self, i: &PaintItem) -> Option<(NodeId, Part)>
 Layout:: fn paint_style(&self, i: &PaintItem) -> Option<&ComputedStyle>
 Layout:: fn paint_visits(&self) -> u64
@@ -140,6 +142,7 @@ caret: TextPosition.offset: usize
 caret: struct TextPosition
 engine: LayoutStats.boxes: usize
 engine: LayoutStats.compared: usize
+engine: LayoutStats.float_steps: usize
 engine: LayoutStats.laid_out: usize
 engine: LayoutStats.line_steps: usize
 engine: LayoutStats.reused: usize

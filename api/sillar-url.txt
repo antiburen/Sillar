@@ -149,6 +149,7 @@ mod mime
 mod pattern
 mod percent
 mod psl
+mod shown
 mod ua
 origin: Origin::Opaque(u64)
 origin: Origin::Tuple { scheme: String, host: Host, port: Option<u16> }
@@ -213,6 +214,14 @@ search_params::form_urlencoded: fn byte_serialize(input: &str, out: &mut String)
 search_params::form_urlencoded: fn parse(input: &[u8]) -> Vec<(String, String)>
 search_params::form_urlencoded: fn serialize<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> String
 search_params::form_urlencoded: fn serialize_encoded<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>, encode: crate::QueryEncoder<'_>) -> String
+shown: fn break_line(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String>
+shown: fn cut_start(s: &str, fits: impl Fn(&str) -> bool) -> String
+shown: fn elide(origin: &str, fits: impl Fn(&str) -> bool) -> String
+shown: fn elide_line(origin: &str, fits: impl Fn(&str) -> bool) -> String
+shown: fn kept_start(host: &str) -> usize
+shown: fn last_that(max: usize, ok: impl Fn(usize) -> bool) -> usize
+shown: fn lines(origin: &str, text: impl Fn(&str) -> String, fits: impl Fn(&str) -> bool) -> Vec<String>
+shown: fn share(hosts: [&str; 2], room: f32, width: impl Fn(&str) -> f32) -> [String; 2]
 type QueryEncoder<'a> = &'a dyn Fn(&str, &mut dyn FnMut(&[u8], Option<u32>))
 ua: const CHROME_MAJOR: u32
 ua: const CHROME_USER_AGENT: &str

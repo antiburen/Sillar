@@ -157,7 +157,7 @@ Processes:: fn picture_in_picture_toggle(&mut self)
 Processes:: fn pointer_lock_reply(&mut self, top: PageId, result: PointerLockResult)
 Processes:: fn poll(&mut self, out: &mut Vec<PageEvent>)
 Processes:: fn power_wanted(&self) -> (bool, bool)
-Processes:: fn print_reply(&self, page: PageId, script: Option<u32>, backgrounds: bool) -> impl FnOnce(Option<Vec<PathBuf>>) + Send + 'static
+Processes:: fn print_reply(&self, page: PageId, script: Option<u32>, backgrounds: bool) -> impl FnOnce(Option<Vec<PathBuf>>, bool) + Send + 'static
 Processes:: fn print_script(&mut self, page: PageId, dialog: u32, backgrounds: bool, target: Option<PathBuf>) -> bool
 Processes:: fn print_to(&mut self, page: PageId, target: PathBuf, backgrounds: bool) -> bool
 Processes:: fn printing(&self, page: PageId) -> bool
@@ -582,7 +582,7 @@ page_events: PageEvent::Scrolled { page: PageId, x: f32, y: f32 }
 page_events: PageEvent::StopNavigation { page: PageId }
 page_events: PageEvent::StorageAccess { page: PageId, frame: PageId, request: RequestId, origin: Origin }
 page_events: PageEvent::TabOut { page: PageId, forward: bool, typed: Vec<InputEvent> }
-page_events: PageEvent::TextInput { page: PageId, editable: bool, caret: Rect }
+page_events: PageEvent::TextInput { page: PageId, editable: bool, password: bool, purpose: u8, caret: Rect, around: Option<SurroundingText> }
 page_events: PageEvent::Title { page: PageId, title: String }
 page_events: PageEvent::Unresponsive { page: PageId, hung: bool }
 page_events: PageEvent::VideoFrame { page: PageId }

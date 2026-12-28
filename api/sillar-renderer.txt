@@ -96,7 +96,7 @@ engine: EngineHost: fn shared_worker_closed(&mut self, failed: bool)
 engine: EngineHost: fn start_drag(&mut self, offer: sillar_drag::Offer)
 engine: EngineHost: fn storage(&mut self, request: RequestId, op: StorageOp)
 engine: EngineHost: fn take_navigated(&mut self) -> bool
-engine: EngineHost: fn text_input_state(&mut self, editable: bool, caret: Rect)
+engine: EngineHost: fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: Rect, around: Option<(String, usize, usize)>)
 engine: EngineHost: fn visibility_wanted(&mut self, wanted: u8)
 engine: EngineHost: fn window_op(&mut self, op: sillar_protocol::WindowOp)
 engine: EngineHost: fn ws_abort(&mut self, socket: u32)

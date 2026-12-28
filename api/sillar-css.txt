@@ -47,6 +47,7 @@ StyleEngine:: fn restyle_generation(&self) -> u64
 StyleEngine:: fn restyled_after(&self, since: u64) -> Option<Vec<NodeId>>
 StyleEngine:: fn restyled_since(&self, since: u64) -> Option<&[NodeId]>
 StyleEngine:: fn rules_built(&self) -> u64
+StyleEngine:: fn set_above_important(&mut self, node: NodeId, pseudo: Option<PseudoElement>, ids: Vec<LonghandId>) -> bool
 StyleEngine:: fn set_adopted_sheets(&mut self, sheets: Vec<Rc<StyleSheet>>)
 StyleEngine:: fn set_animated(&mut self, node: NodeId, values: Option<Rc<[PropertyValue]>>) -> bool
 StyleEngine:: fn set_animated_custom(&mut self, node: NodeId, values: Option<Rc<[AnimatedCustom]>>) -> bool

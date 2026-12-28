@@ -1,4 +1,5 @@
 # Interfaz publica de sillar-wayland (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Client:: fn activate(&mut self, id: u32, token: &str) -> Result<bool, Error>
 Client:: fn broken(&self) -> bool
 Client:: fn cancel_ime(&mut self, window: u32) -> Result<(), Error>
 Client:: fn canvas(&self, id: u32) -> Option<(&[u8], u32, u32)>
@@ -39,6 +40,7 @@ Client:: fn set_cursor(&mut self, window: u32, shape: Shape) -> Result<(), Error
 Client:: fn set_fullscreen(&mut self, id: u32, on: bool) -> Result<(), Error>
 Client:: fn set_hit_test(&mut self, id: u32, mut hit: HitTest)
 Client:: fn set_ime_allowed(&mut self, window: u32, allowed: bool) -> Result<(), Error>
+Client:: fn set_ime_content(&mut self, window: u32, purpose: u8, sensitive: bool) -> Result<(), Error>
 Client:: fn set_ime_cursor_area(&mut self, window: u32, area: Rect) -> Result<(), Error>
 Client:: fn set_ime_secret(&mut self, window: u32, secret: bool) -> Result<(), Error>
 Client:: fn set_ime_surrounding(&mut self, window: u32, around: Option<(&str, usize, usize)>) -> Result<(), Error>
@@ -57,6 +59,7 @@ Error::Io(io::Error)
 Error::Protocol(&'static str)
 Error::Server { object: u32, code: u32, message: String }
 Error::Unsupported(&'static str)
+Fake:: fn act_as_desktop(&mut self, keymap: &'static [u8])
 Fake:: fn answer(&mut self, bytes: &[u8])
 Fake:: fn bounds(&mut self, i: usize, width: i32, height: i32)
 Fake:: fn button(&mut self, code: u32, pressed: bool, time: u32) -> u32
@@ -73,6 +76,8 @@ Fake:: fn drag_motion(&mut self, x: i32, y: i32)
 Fake:: fn feed(&mut self, bytes: &[u8], fds: impl IntoIterator<Item = S::Fd>)
 Fake:: fn fraction_of(&self, i: usize) -> u32
 Fake:: fn frame(&mut self, i: usize)
+Fake:: fn frame_wanted(&self) -> bool
+Fake:: fn frames(&mut self)
 Fake:: fn introduce(&mut self, primary: bool, types: &[&[u8]]) -> u32
 Fake:: fn key(&mut self, code: u32, pressed: bool)
 Fake:: fn key_enter(&mut self, i: usize)
@@ -133,6 +138,7 @@ client: Event::KeysReleased
 client: Event::Leave { window: u32 }
 client: Event::Modifiers { depressed: u32, latched: u32, locked: u32, group: u32 }
 client: Event::Motion { window: u32, x: i32, y: i32, area: Area }
+client: Event::PointerUnlocked { window: u32 }
 client: Event::PopupDone { window: u32 }
 client: Event::Redraw { window: u32 }
 client: Event::RelativeMotion { window: u32, dx: i32, dy: i32 }
@@ -225,6 +231,7 @@ fake: Files: type Fd
 fake: Request::Accept(Option<String>)
 fake: Request::Ack(u32)
 fake: Request::Actions(u32, u32)
+fake: Request::Activate { token: String, surface: usize }
 fake: Request::AppId(String)
 fake: Request::Bind(String, u32)
 fake: Request::BufferScale(usize, i32)
@@ -240,6 +247,7 @@ fake: Request::Finish
 fake: Request::Fullscreen
 fake: Request::ImeArea(i32, i32, i32, i32)
 fake: Request::ImeCommit
+fake: Request::ImeContent(u32, u32)
 fake: Request::ImeDestroy
 fake: Request::ImeDisable
 fake: Request::ImeEnable
@@ -319,6 +327,7 @@ input::edge: const TOP: u32
 mod fake
 mod formats
 mod proto
+mod proto::activation
 mod proto::buffer
 mod proto::compositor
 mod proto::constraints
@@ -359,6 +368,7 @@ mod proto::wm_base
 mod proto::xdg_surface
 mod wire
 mod xcursor
+proto: Kind::Activation
 proto: Kind::Buffer
 proto: Kind::Callback
 proto: Kind::Compositor
@@ -400,6 +410,8 @@ proto: Kind::Viewporter
 proto: Kind::WmBase
 proto: Kind::XdgSurface
 proto: enum Kind
+proto::activation: const ACTIVATE: u16
+proto::activation: const DESTROY: u16
 proto::buffer: const DESTROY: u16
 proto::buffer: const RELEASE: u16
 proto::compositor: const CREATE_REGION: u16
@@ -533,6 +545,7 @@ proto::text_input: const ENABLE: u16
 proto::text_input: const ENTER: u16
 proto::text_input: const LEAVE: u16
 proto::text_input: const PREEDIT_STRING: u16
+proto::text_input: const SET_CONTENT_TYPE: u16
 proto::text_input: const SET_CURSOR_RECTANGLE: u16
 proto::text_input: const SET_SURROUNDING_TEXT: u16
 proto::text_manager: const GET_TEXT_INPUT: u16

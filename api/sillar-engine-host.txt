@@ -200,7 +200,7 @@ Host: fn shared_worker(&mut self, request: sillar_webapi_host::host::SharedWorke
 Host: fn shared_worker_closed(&mut self, failed: bool)
 Host: fn start_drag(&mut self, offer: sillar_drag::Offer)
 Host: fn sw_send(&mut self, ctx: u32, data: Vec<u8>)
-Host: fn text_input_state(&mut self, editable: bool, caret: IRect)
+Host: fn text_input_state(&mut self, editable: bool, password: bool, purpose: u8, caret: IRect, around: Option<(String, usize, usize)>)
 Host: fn visibility_wanted(&mut self, wanted: u8)
 Host: fn warn(&mut self, message: &str, source: &str)
 Host: fn wheel_zoom(&mut self, zoom_in: bool)
@@ -211,6 +211,7 @@ Host: fn ws_open(&mut self, socket: u32, worker: u32, url: &str, protocols: &[St
 Host: fn ws_send(&mut self, socket: u32, binary: bool, data: Vec<u8>)
 InputEvent::Focus(bool)
 InputEvent::ImeCommit(String)
+InputEvent::ImeDelete { before: usize, after: usize }
 InputEvent::ImeEnd
 InputEvent::ImePreedit { text: String, cursor: Option<usize> }
 InputEvent::KeyDetail { scancode: u16, repeat: bool }

@@ -128,6 +128,7 @@ const DL_CANCELLED: &Text
 const DL_COMPLETE: &Text
 const DL_FAILED: &Text
 const DL_INTERRUPTED: &Text
+const DL_NO_PICKER: &Text
 const DONE: &Text
 const DONT_ALLOW: &Text
 const DOWNLOADS: &Text
@@ -233,6 +234,7 @@ const PRINT_SAVE: &Text
 const PRINT_TEXT: &Text
 const PRINT_TITLE: &Text
 const PROFILE_BUSY: &Text
+const PROFILE_BUSY_LINUX: &Text
 const PROFILE_HUNG: &Text
 const PROFILE_OLDER: &Text
 const PROTOCOL: &Text
@@ -316,6 +318,8 @@ const RESUME: &Text
 const SAVE_AS: &Text
 const SEARCH_HISTORY: &Text
 const SELECT_ALL: &Text
+const SESSION_RESTORE: &Text
+const SESSION_SKIPPED: &Text
 const SETTINGS: &Text
 const SETUP_APP_NOTE: &Text
 const SETUP_BUSY: &Text
@@ -418,6 +422,9 @@ const UPDATE_NOTICE_OK: &Text
 const UPDATE_NOT_THIS_VERSION: &Text
 const UPDATE_NOT_YET: &Text
 const UPDATE_OFF: &Text
+const UPDATE_RESTART: &Text
+const UPDATE_RESTART_ANYWAY: &Text
+const UPDATE_RESTART_LOSES: &Text
 const UPDATE_STALE: &Text
 const UPDATE_SYSTEM: &Text
 const UPDATE_UP_TO_DATE: &Text
@@ -469,6 +476,7 @@ fn percent(value: f32) -> String
 fn permission_short(k: u32) -> String
 fn pointer_locked_by(origin: &str) -> String
 fn pw_imported(added: usize, skipped: usize) -> String
+fn rehearsal_version(version: &str) -> String
 fn resend_text(site: &str) -> String
 fn save_title(origin: &str, embedded: bool) -> String
 fn search_for(text: &str, engine: &str) -> String
@@ -493,6 +501,7 @@ fn tr(es: String, en: String) -> String
 fn uninstall_left(what: &str) -> String
 fn unsupported_text(scheme: &str) -> String
 fn update_available(version: &str, urgent: bool) -> String
+fn update_blocked(version: &str) -> String
 fn update_download_failed(version: &str) -> String
 fn update_downloading(version: &str, percent: u8) -> String
 fn update_menu(version: &str, urgent: bool) -> String
@@ -500,6 +509,7 @@ fn update_menu_download(version: &str, urgent: bool) -> String
 fn update_metered(version: &str, urgent: bool) -> String
 fn update_no_space(version: &str) -> String
 fn update_ready(version: &str, urgent: bool) -> String
+fn update_returned(bad: &str, current: &str) -> String
 fn upload_folder_text(origin: &str, embedded: bool) -> String
 fn upload_folder_title(count: usize) -> String
 fn view_folder_text(origin: &str, embedded: bool) -> String

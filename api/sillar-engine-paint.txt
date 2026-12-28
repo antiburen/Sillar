@@ -18,10 +18,13 @@ Host: fn resources(&self) -> &dyn Resources
 Host: fn shaper(&self) -> Rc<TextShaper>
 Host: fn style_image(&mut self, u: &UrlRef) -> Option<(Rc<str>, SvgSize)>
 Host: fn visited(&self, n: NodeId) -> Option<VisitedColors>
+Near:: fn bytes(&self) -> usize
+Near:: fn skipper(&mut self, layout: &Layout, s: f32, usable: bool) -> Skipper
 Scene.layout: &'a Layout
 Scene.style_gen: u64
 Scene.styles: &'a StyleEngine
 Scene.svg_hidden: &'a Hidden
+Skipper:: fn skips(&mut self, at: usize, visible: impl Fn(&Rect) -> bool) -> bool
 border_image: fn outsets(st: &ComputedStyle) -> [f32; 4]
 boxes: fn border_style(s: BorderStyle) -> sillar_gfx::BorderStyle
 boxes: fn content_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
@@ -49,7 +52,12 @@ fn scaled(s: f32, r: sillar_layout::Rect) -> Rect
 fn snap(s: f32, r: sillar_layout::Rect) -> Rect
 fn whole(b: &Bitmap) -> Rect
 gradient: fn gradient_alpha(g: &Gradient, st: &ComputedStyle, w: u32, h: u32) -> Option<(u32, u32, Arc<[u8]>)>
+impl Near
+impl Skipper
 impl<H: Host> Boxes<'_, H>
+near: fn reach(st: &ComputedStyle, r: Rect, s: f32) -> Rect
+near: struct Near
+near: struct Skipper
 struct Boxes<'a, H: Host>
 struct Scene<'a>
 trait Host
@@ -58,3 +66,4 @@ use border_image::outsets
 use boxes::{border_style, content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box}
 use clip::{Cover, Cut, within}
 use gradient::gradient_alpha
+use near::{Near, Skipper, reach}

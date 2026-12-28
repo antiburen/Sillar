@@ -25,6 +25,9 @@ Message:: fn error(call: &Message, name: &str) -> Result<Message, Malformed>
 Message:: fn first_str(&self) -> Option<String>
 Message:: fn reply(call: &Message, args: &[Value]) -> Result<Message, Malformed>
 Message:: fn signal(path: &str, interface: &str, member: &str, args: &[Value]) -> Result<Message, Malformed>
+Player:: fn handle(&self, call: &Message) -> Option<(Message, Option<Order>)>
+Player:: fn new(name: &str) -> Player
+Player:: fn update(&mut self, track: Track) -> Vec<Message>
 Settings:: fn appearance(&self) -> Appearance
 Settings:: fn changed(&mut self) -> io::Result<Appearance>
 Settings:: fn conn_mut(&mut self) -> &mut Conn<S>
@@ -56,15 +59,20 @@ fake: Bus.calls: Vec<Message>
 fake: Bus.chooser: u32
 fake: Bus.chosen: Vec<String>
 fake: Bus.decoys: Vec<(Message, &'static str)>
+fake: Bus.desk: Option<Arc<Mutex<Desk>>>
 fake: Bus.missing: &'static [&'static str]
 fake: Bus.owner: String
 fake: Bus.response: Option<u32>
 fake: Bus.settings: Vec<(String, String, Value)>
+fake: Desk.answers: VecDeque<Vec<String>>
+fake: Desk.asked: Vec<Message>
 fake: fn serve(stream: &mut (impl Read + Write), bus: &mut Bus, until: &str) -> io::Result<()>
 fake: struct Bus
+fake: struct Desk
 impl Bus
 impl Default for Bus
 impl Message
+impl Player
 impl Read for Bus
 impl Value
 impl Write for Bus
@@ -92,6 +100,27 @@ message: Message.serial: u32
 message: enum Kind
 message: struct Message
 mod fake
+mpris: Order::Next
+mpris: Order::Pause
+mpris: Order::Play
+mpris: Order::Previous
+mpris: Order::SeekTo(u64)
+mpris: Order::Stop
+mpris: Track.album: String
+mpris: Track.artist: String
+mpris: Track.duration_ms: u64
+mpris: Track.next: bool
+mpris: Track.playing: bool
+mpris: Track.position_ms: u64
+mpris: Track.previous: bool
+mpris: Track.rate_milli: u32
+mpris: Track.seek: bool
+mpris: Track.title: String
+mpris: const PLAYER_PATH: &str
+mpris: enum Order
+mpris: fn publish<S: Read + Write>(stream: S, uid: u32, name: &str) -> io::Result<Conn<S>>
+mpris: struct Player
+mpris: struct Track
 portal: Appearance.dark: bool
 portal: Appearance.reduced_motion: bool
 portal: const INHIBIT_IDLE: u32
@@ -104,6 +133,7 @@ use address::{Address, session_addresses}
 use chooser::{FileChooser, FileKind, FileRequest, MAX_CHOSEN}
 use conn::{Conn, MAX_PENDING}
 use message::{Kind, Message}
+use mpris::{Order, PLAYER_PATH, Player, Track, publish}
 use portal::{Appearance, INHIBIT_IDLE, INHIBIT_SUSPEND, Inhibitor, Settings}
 use wire::{MAX_DEPTH, MAX_MESSAGE, MAX_VALUES, Value}
 wire: Value::Array(String, Vec<Value>)

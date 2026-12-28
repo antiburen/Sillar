@@ -42,6 +42,7 @@ Sessions:: fn revoke(&mut self, which: impl Fn(K) -> bool, listing: Option<&mut 
 Sessions:: fn start(&mut self, who: K, request: u32, exact: String, ideal: String) -> Vec<Act<K>>
 Sessions:: fn stop(&mut self, who: K, stream: u32, listing: &mut Listing<K>) -> Vec<Act<K>>
 Source:: fn captures(self) -> bool
+Source:: fn empty(self) -> bool
 broker: Deadlines.close: Duration
 broker: Deadlines.list: Duration
 broker: Deadlines.read: Duration
