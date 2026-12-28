@@ -369,3 +369,33 @@ fn mutated_and_random_input_never_panics() {
         let _ = d.drain();
     }
 }
+
+/// Un SPS y un PPS validos cada uno por su lado pero fuera de lo que la norma permite juntos no
+/// llegan a activarse.
+#[test]
+fn parameter_sets_past_what_the_sps_allows_are_refused() {
+    let body = |nal: Vec<u8>| bits::rbsp(&nal[4..], usize::MAX);
+    let sps = ps::parse_sps(&body(sps(1, 4))).expect("SPS");
+    let active = |sps: &ps::Sps, change: &dyn Fn(&mut ps::Pps)| {
+        let mut d = Decoder::new();
+        let mut pps = ps::Pps::default();
+        change(&mut pps);
+        d.sps[0] = Some(std::sync::Arc::new(sps.clone()));
+        d.pps[0] = Some(std::sync::Arc::new(pps));
+        d.ps(0).is_some()
+    };
+    assert!(active(&sps, &|_| {}));
+    assert!(!active(&sps, &|p| p.diff_cu_qp_delta_depth = sps.log2_diff_max_min_cb + 1));
+    assert!(!active(&sps, &|p| p.log2_parallel_merge_level_minus2 = sps.ctb_log2() as u8 - 1));
+    assert!(!active(&sps, &|p| p.init_qp_minus26 = -27));
+    // Bloques PCM mayores que el CTB, y muestras PCM mas hondas que las de la imagen.
+    let pcm = |diff, depth| {
+        let mut s = sps.clone();
+        (s.pcm, s.log2_min_pcm_cb_minus3, s.log2_diff_max_min_pcm_cb) = (true, 0, diff);
+        (s.pcm_bit_depth_luma_minus1, s.pcm_bit_depth_chroma_minus1) = (depth, 7);
+        active(&s, &|_| {})
+    };
+    assert!(pcm(0, 7));
+    assert!(!pcm(3, 7));
+    assert!(!pcm(0, 15));
+}

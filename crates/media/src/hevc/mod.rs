@@ -212,6 +212,25 @@ impl Decoder {
     fn ps(&self, pps_id: u8) -> Option<(Arc<Sps>, Arc<Pps>)> {
         let pps = self.pps.get(usize::from(pps_id))?.clone()?;
         let sps = self.sps.get(usize::from(pps.sps_id))?.clone()?;
+        // Lo que la norma limita segun el SPS (7.4.3): va tal cual al descodificador del sistema.
+        let ctb_log2 = sps.ctb_log2();
+        if pps.diff_cu_qp_delta_depth > sps.log2_diff_max_min_cb
+            || u32::from(pps.log2_parallel_merge_level_minus2) + 2 > ctb_log2
+            || i32::from(pps.init_qp_minus26) < -26 - 6 * i32::from(sps.bit_depth_luma_minus8)
+        {
+            return None;
+        }
+        if sps.pcm {
+            let (most, min_cb) = (ctb_log2.min(5), u32::from(sps.log2_min_cb_minus3) + 3);
+            let smallest = u32::from(sps.log2_min_pcm_cb_minus3) + 3;
+            if smallest < min_cb.min(5)
+                || smallest + u32::from(sps.log2_diff_max_min_pcm_cb) > most
+                || sps.pcm_bit_depth_luma_minus1 >= sps.bit_depth_luma_minus8 + 8
+                || sps.pcm_bit_depth_chroma_minus1 >= sps.bit_depth_chroma_minus8 + 8
+            {
+                return None;
+            }
+        }
         // Lo que el PPS da por supuesto del SPS.
         if pps.tiles {
             let ctb = 1u32 << sps.ctb_log2();
