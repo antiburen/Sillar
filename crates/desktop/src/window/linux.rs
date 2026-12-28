@@ -1,30 +1,27 @@
 //! Ventanas en Linux: un cliente de Wayland (`sillar_wayland`) sobre el socket del compositor, con el mapa de
 //! teclado de `sillar_xkb`. Aqui esta la interfaz de ventanas; el socket, los pasos del bucle y la traduccion de
-//! los sucesos, en `display`. Las coordenadas son pixeles y las ventanas no tienen posicion en pantalla: la de
+//! los sucesos, en `events`, y lo que pide al nucleo, en `kernel`. Las coordenadas son pixeles y las ventanas no tienen posicion en pantalla: la de
 //! una emergente va respecto a su duena. Lo que falta (el dialogo de aviso, ventanas flotantes, panel de medios)
 //! contesta «no disponible» o no hace nada, segun permita la firma.
 
-use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
-use crate::ipc::loops;
-use crate::process::{Process, ProcessAccess};
-use crate::window::{
+use super::events::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
+use super::kernel::{Kernel, Received};
+use super::{
     Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, Modifiers, PanelButton, PanelState, Rect,
     SizeState, TimerId, WindowAttributes, WindowEvent, WindowId,
 };
-use sillar_desktop::bus;
-use sillar_sys_ffi::linux as libc;
+use crate::bus;
 use sillar_wayland as wl;
 use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-/// Bytes maximos de un mensaje de [`send_to_loop`].
+/// Bytes maximos de un mensaje de `send_to_loop`.
 pub const MAX_LOOP_MESSAGE: usize = 64 * 1024;
 
 /// Con lo que el escritorio agrupa las ventanas del programa.
@@ -34,7 +31,8 @@ const MAX_DAMAGE: usize = 32;
 /// Lo que se espera a que el compositor conteste al pedir el puntero.
 const LOCK: Duration = Duration::from_secs(1);
 
-fn missing() -> io::Error {
+#[doc(hidden)]
+pub fn missing() -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, "no disponible en las ventanas de Linux")
 }
 
@@ -108,20 +106,21 @@ impl EventLoopProxy {
 }
 
 impl EventLoop {
-    pub fn new() -> io::Result<EventLoop> {
-        let el = EventLoop::over(display::connect)?;
+    /// El bucle sobre el compositor de la sesion. Quien lo usa lo pide por `sillar_sys::window`.
+    pub fn start(kernel: &'static dyn Kernel) -> io::Result<EventLoop> {
+        let el = EventLoop::over(kernel, events::connect)?;
         let wake = Arc::clone(&el.shared.wake);
         // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
-        let watcher = bus::Watcher::start(libc::geteuid(), move || drop((&wake.write).write(&[0])));
+        let watcher = bus::Watcher::start(kernel.euid(), move || drop((&wake.write).write(&[0])));
         *el.shared.desktop.borrow_mut() = watcher;
         Ok(el)
     }
 
-    fn over(socket: impl FnOnce() -> io::Result<UnixStream>) -> io::Result<EventLoop> {
+    fn over(kernel: &'static dyn Kernel, socket: impl FnOnce() -> io::Result<UnixStream>) -> io::Result<EventLoop> {
         if LOOP_ON_THREAD.with(|c| c.replace(true)) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ya hay un bucle en este hilo"));
         }
-        let shared = socket().and_then(Shared::connect);
+        let shared = socket().and_then(|s| Shared::connect(kernel, s));
         if shared.is_err() {
             LOOP_ON_THREAD.with(|c| c.set(false));
         }
@@ -131,18 +130,18 @@ impl EventLoop {
     }
 
     /// Desde ahora otros procesos del usuario pueden encontrar este bucle por `name` y enviarle datos, que
-    /// llegan como [`Event::Message`] (ver [`send_to_loop`]). Solo quien tiene `name` para si. Sin
+    /// llegan como [`Event::Message`] (ver `send_to_loop`). Solo quien tiene `name` para si. Sin
     /// `XDG_RUNTIME_DIR` cerrada al usuario no se escucha, y se dice.
     pub fn listen(&self, name: &str) {
         let (messages, received) = std::sync::mpsc::channel();
         let wake = Arc::clone(&self.shared.wake);
-        let deliver = move |m| {
+        let deliver = move |m: Box<dyn Received>| {
             let sent = wake.alive.load(Ordering::Acquire) && messages.send(m).is_ok();
             // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
             let _ = (&wake.write).write(&[0]);
             sent
         };
-        match loops::listen(name, MAX_LOOP_MESSAGE, deliver) {
+        match self.shared.kernel.listen(name, MAX_LOOP_MESSAGE, Box::new(deliver)) {
             Ok(listener) => *self.shared.listening.borrow_mut() = Some((listener, received)),
             Err(e) => eprintln!("sillar: otro arranque no podra pasarle nada a este: {e}"),
         }
@@ -243,26 +242,6 @@ pub fn wait_for_vblank() -> io::Result<()> {
 /// Lo que dice el escritorio; falso hasta que lo diga (hace falta un [`EventLoop`] en el proceso).
 pub fn prefers_reduced_motion() -> bool {
     bus::reduced_motion()
-}
-
-/// Envia `data` al bucle que escucha con `name` en otro proceso del usuario, con el testigo de activacion
-/// (`XDG_ACTIVATION_TOKEN`) con el que arranco este, y espera como mucho `wait` a que lo recoja.
-pub fn send_to_loop(name: &str, data: &[u8], wait: Duration) -> io::Result<()> {
-    if data.len() > MAX_LOOP_MESSAGE {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "mensaje demasiado grande"));
-    }
-    loops::send(name, data, wait)
-}
-
-/// Termina el proceso dueno del bucle que escucha con ese `name`, solo si ejecuta `exe`, y espera a que
-/// acabe. Para un navegador colgado.
-pub fn end_loop_owner(name: &str, exe: &Path) -> io::Result<()> {
-    let pid = loops::owner(name)?;
-    let process = Process::open(pid, ProcessAccess::Manage)?;
-    if pid == crate::process::current_pid() || std::fs::canonicalize(process.image_path()?)? != std::fs::canonicalize(exe)? {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "no es este programa"));
-    }
-    process.terminate(Duration::from_secs(20))
 }
 
 /// Wayland no deja ver las ventanas de otros, y no hay versiones publicadas que no se anunciaran.
@@ -727,30 +706,12 @@ impl Window {
     }
 }
 
-/// Dialogo de comprobacion de identidad.
-pub mod auth {
-    use super::{Window, missing};
-    pub use crate::window::data::{Reauth, ReauthPrompt};
-    use std::io;
-
-    /// El sistema no ofrece el dialogo.
-    pub fn available() -> bool {
-        false
-    }
-
-    impl ReauthPrompt {
-        pub fn show(&self, _owner: Option<&Window>) -> io::Result<Reauth> {
-            Err(missing())
-        }
-    }
-}
-
 /// Portapapeles y seleccion primaria. Hacen falta el bucle en el hilo y, para lo ajeno y para escribir, el
 /// foco del teclado (`WouldBlock` sin el).
 pub mod clipboard {
+    pub use super::super::Contents;
+    use super::super::events::Shared;
     use super::{CURRENT, Image};
-    use crate::display::Shared;
-    pub use crate::window::data::Contents;
     use sillar_wayland::{self as wl, Fetch, Flavor, Selection};
     use std::io;
     use std::time::{Duration, Instant};
@@ -870,10 +831,9 @@ pub mod clipboard {
 
 /// Dialogos del sistema. Los de archivos son los del portal `FileChooser` del escritorio; el de aviso no lo hay.
 pub mod dialog {
+    pub use super::super::{Buttons, FileFilter};
     use super::{CURRENT, Window};
-    pub use crate::window::data::{Buttons, FileFilter};
-    use sillar_desktop::portal::{Ask, Chooser, FileKind};
-    use sillar_sys_ffi::linux as libc;
+    use crate::portal::{Ask, Chooser, FileKind};
     use sillar_wayland as wl;
     use std::io;
     use std::path::{Path, PathBuf};
@@ -909,7 +869,7 @@ pub mod dialog {
         let wake = std::sync::Arc::clone(&shared.wake);
         let ask = ask(kind, parent, title, filters, name, folder);
         // Sin `pending`: solo despierta la espera.
-        let chooser = Chooser::open(libc::geteuid(), ask, move || drop(io::Write::write(&mut &wake.write, &[0])))?;
+        let chooser = Chooser::open(shared.kernel.euid(), ask, move || drop(io::Write::write(&mut &wake.write, &[0])))?;
         let before = std::mem::take(&mut *shared.queue.borrow_mut());
         let chosen = loop {
             if let Some(chosen) = chooser.answer() {
@@ -981,13 +941,21 @@ pub mod dialog {
     }
 
     /// El portal no deja pedir que lo elegido no quede en los recientes: `remember` no cambia nada.
-    pub fn choose(owner: DialogOwner, title: &str, filters: &[FileFilter], multiple: bool, folder: bool, _remember: bool) -> io::Result<Vec<PathBuf>> {
+    pub fn choose(
+        euid: u32,
+        owner: DialogOwner,
+        title: &str,
+        filters: &[FileFilter],
+        multiple: bool,
+        folder: bool,
+        _remember: bool,
+    ) -> io::Result<Vec<PathBuf>> {
         let kind = if folder { FileKind::Folder } else { FileKind::Open { multiple } };
-        Chooser::open(libc::geteuid(), ask(kind, owner, title, filters, "", None), || {})?.wait()
+        Chooser::open(euid, ask(kind, owner, title, filters, "", None), || {})?.wait()
     }
 
-    pub fn choose_save(owner: DialogOwner, title: &str, filters: &[FileFilter], suggested_name: &str, _remember: bool) -> io::Result<Vec<PathBuf>> {
-        Chooser::open(libc::geteuid(), ask(FileKind::Save, owner, title, filters, suggested_name, None), || {})?.wait()
+    pub fn choose_save(euid: u32, owner: DialogOwner, title: &str, filters: &[FileFilter], suggested_name: &str, _remember: bool) -> io::Result<Vec<PathBuf>> {
+        Chooser::open(euid, ask(FileKind::Save, owner, title, filters, suggested_name, None), || {})?.wait()
     }
 }
 

@@ -75,5 +75,6 @@ restricts user namespaces (Ubuntu 23.10 and later) it needs a binary path with a
 `userns` (see `crates/sys-jail/README.md`).
 
 ## Key files
-`src/sandbox.rs`, `src/sandbox_linux.rs`, `src/process.rs` and `src/process/`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/w32/`
+`src/sandbox.rs`, `src/sandbox_linux.rs`, `src/process.rs` and `src/process/`, `src/ipc/`, `src/tls.rs`, `src/media/`, `src/window/`, `src/display.rs` (on Linux, the thin layer over `sillar_desktop::window`, which has the
+window code), `src/w32/`
 (window declarations; the rest are in `sillar-sys-ffi`).

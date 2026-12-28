@@ -22,7 +22,8 @@ espacio de trabajo compila en Linux; no hay códecs del sistema (los medios van 
 y su testigo y lo abre (en el navegador); el protocolo es de `sillar-pulse`.
 
 En Linux hay ventanas sobre Wayland, directamente por su socket (`sillar-wayland` y `sillar-xkb`, sin `libwayland`,
-`libxkbcommon` ni X11): bucle con despertares y temporizadores, ventanas `xdg_toplevel` sin marco del sistema, pintado
+`libxkbcommon` ni X11; el código está en `sillar_desktop::window`, en Rust seguro, y `sys` le da lo que pide
+`unsafe` y lo reexporta en `sys::window`): bucle con despertares y temporizadores, ventanas `xdg_toplevel` sin marco del sistema, pintado
 con sombra y dos búferes `wl_shm` con daño, escala fraccionaria y varios monitores, pantalla completa, emergentes y
 etiquetas (`xdg_popup`), formas de cursor (`cursor-shape-v1` o el tema Xcursor), ratón (botones, rueda, doble clic),
 teclado (grupos, niveles, texto, repetición, teclas muertas, Compose y AltGr) y mover, redimensionar, minimizar,
@@ -71,7 +72,7 @@ No soportado o pendiente:
   sin `gnome-session` el portal solo admite `Keep::Display`; lo demás se niega. El portal no deja comprobar que quien
   está detrás haya inhibido de verdad. Sin `SystemTimeChanged`.
 - Linux, diálogos: el de aviso (`dialog::message`) no existe y contesta que no (uno propio tiene que dibujar texto, y
-  `sillar-sys` no tiene con qué; hoy no llega a usarse, porque sin traspaso entre instancias no se pregunta). Sin portal, `Unsupported`; sin ventana
+  `sillar-desktop` no tiene con qué; hoy no llega a usarse, porque sin traspaso entre instancias no se pregunta). Sin portal, `Unsupported`; sin ventana
   dueña, solo desde el hilo del bucle. Solo se admiten `file:` de este equipo (una elección con otra cosa es un error).
   El portal no deja pedir que lo elegido no quede en los recientes (incógnito). Desde el hilo del bucle, mientras están
   delante se descartan teclas y ratón, y que pidan cerrar la dueña los cancela; los de `choose` y `choose_save` esperan

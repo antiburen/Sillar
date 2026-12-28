@@ -13,13 +13,14 @@ pruebas = ["sillar-sys-jail/pruebas", "sillar-wayland/pruebas", "sillar-dbus/pru
 [dependencies]
 sillar-sys-ffi.workspace = true
 sillar-zoneinfo.workspace = true
+# Los tipos de las ventanas, en todos los sistemas; en Linux, ademas, las ventanas.
+sillar-desktop.workspace = true
 
 # Las ventanas de Linux: el protocolo y el mapa de teclado son crates seguros.
 [target.'cfg(target_os = "linux")'.dependencies]
 sillar-sys-jail.workspace = true
 sillar-wayland.workspace = true
 sillar-dbus.workspace = true
-sillar-desktop.workspace = true
 sillar-xkb.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

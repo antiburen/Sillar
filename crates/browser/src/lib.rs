@@ -71,6 +71,7 @@ mod session_store;
 pub use sillar_renderer::renderer;
 mod site_data;
 mod site_ui;
+mod startup;
 pub mod strings;
 pub mod testmode;
 mod tooltip;

@@ -26,7 +26,8 @@ crate sillar-wayland    0
 crate sillar-pulse      0
 crate sillar-xkb        0
 crate sillar-dbus       0
-# Lo de las ventanas de Linux que no es ni llamada al sistema ni protocolo: sockets, configuracion y portales.
+# Lo de las ventanas que no es ni llamada al sistema ni protocolo: sus tipos, el cliente de Linux, sockets,
+# configuracion y portales.
 crate sillar-desktop    1  sillar-dbus sillar-wayland sillar-xkb
 # La hora civil y las zonas horarias en archivos, sin el sistema.
 crate sillar-zoneinfo   0

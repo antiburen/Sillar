@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// El autenticador de Windows. En modo de prueba nunca, que abriria dialogos del sistema: con
 /// `pruebas`, uno de mentira; sin ella, ninguno.
-pub(super) fn provider(test: bool) -> Option<Arc<dyn Authenticator>> {
+pub(crate) fn provider(test: bool) -> Option<Arc<dyn Authenticator>> {
     if !test {
         return sillar_sys_devices::webauthn::system();
     }

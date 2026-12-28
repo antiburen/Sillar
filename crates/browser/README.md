@@ -32,4 +32,4 @@ sound. `SILLAR_WPT_INFORME=<file>` writes every subtest, `SILLAR_WPT_HILOS` sets
 
 ## Key files
 the broker in `sillar-host` (`crates/host`), `src/renderer/`,
-`tests/wpt_runner/` (WPT runner), `src/app/mod.rs`, `src/app/window.rs`, `src/app/permissions.rs` (site permissions per profile and the prompt queue), `src/commands.rs` (menus and shortcuts), `src/omnibox.rs`, `src/profile.rs`.
+`tests/wpt_runner/` (WPT runner), `src/app/mod.rs`, `src/startup.rs` (what is decided before the first window), `src/app/window.rs`, `src/app/permissions.rs` (site permissions per profile and the prompt queue), `src/commands.rs` (menus and shortcuts), `src/omnibox.rs`, `src/profile.rs`.

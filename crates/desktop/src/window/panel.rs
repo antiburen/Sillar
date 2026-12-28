@@ -1,10 +1,9 @@
-//! El panel de medios del escritorio (`sillar_desktop::media`): hay uno por programa, de la ventana que lo
+//! El panel de medios del escritorio (`crate::media`): hay uno por programa, de la ventana que lo
 //! pide, y solo mientras hay algo que ensenar.
 
-use super::{Shared, Wake};
-use crate::window::{PanelButton, PanelState};
-use sillar_desktop::media::Media;
-use sillar_sys_ffi::linux as libc;
+use super::events::{Shared, Wake};
+use super::{PanelButton, PanelState};
+use crate::media::Media;
 use std::io::{self, Write};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -45,7 +44,7 @@ impl Shared {
         };
         if matches!(*panel, MediaPanel::Off) {
             let loop_wake = Arc::clone(&self.wake);
-            match Media::start(libc::geteuid(), "Sillar", move || wake(&loop_wake)) {
+            match Media::start(self.kernel.euid(), "Sillar", move || wake(&loop_wake)) {
                 Ok(media) => *panel = MediaPanel::On(window, media),
                 Err(e) => {
                     *panel = MediaPanel::Failed(window);
