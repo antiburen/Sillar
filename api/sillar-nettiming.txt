@@ -1,0 +1,6 @@
+# Interfaz publica de sillar-nettiming (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn body_timing(b: &sillar_net::BodyTiming, withheld: bool) -> p::BodyTiming
+fn navigation_timing(head: &sillar_net::ResponseHead) -> p::ResourceTiming
+fn no_timing() -> p::ResourceTiming
+fn redirect_count(head: &sillar_net::ResponseHead) -> u32
+fn resource_timing(t: &sillar_net::Timing, withheld: bool, headers: &sillar_net::Headers) -> p::ResourceTiming

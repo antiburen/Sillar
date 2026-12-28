@@ -32,6 +32,7 @@ Parser:: fn skip_ws(&mut self)
 Parser:: fn source(&self) -> &'t str
 Parser:: fn string(&mut self) -> Option<&'t str>
 Parser:: fn tokens(&self) -> &'t [Tok<'t>]
+Parser:: fn tokens_from(&self, start: usize) -> &'t [Tok<'t>]
 Parser:: fn truncate(&mut self, end: usize)
 Parser:: fn until(&mut self, stop: impl Fn(&Token) -> bool) -> Parser<'t>
 Token:: fn is_open(&self) -> bool

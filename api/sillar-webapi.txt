@@ -26,7 +26,7 @@ Window:: fn clone_to_for_tests(&mut self, to: &mut Window, expr: &str, claim_iso
 Window:: fn codec_event(&mut self, decoder: u32, event: crate::codecs::CodecEvent)
 Window:: fn collect_garbage(&mut self)
 Window:: fn commit_value(&mut self, node: NodeId)
-Window:: fn compose(&mut self, text: Option<&str>, done: bool)
+Window:: fn compose(&mut self, text: Option<&str>, done: bool, cursor: Option<usize>)
 Window:: fn control_state(&self, node: NodeId) -> Option<ControlState>
 Window:: fn cookies_changed(&mut self) -> bool
 Window:: fn coord_event(&mut self, ctx: u32, ev: crate::host::CoordEvent)

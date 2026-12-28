@@ -11,7 +11,12 @@ Conn:: fn receive(&mut self) -> io::Result<Message>
 Conn:: fn send(&mut self, message: &Message) -> io::Result<u32>
 Conn:: fn stream(&self) -> &S
 Conn:: fn stream_mut(&mut self) -> &mut S
+FileChooser:: fn ask(stream: S, uid: u32, ask: &FileRequest<'_>) -> io::Result<FileChooser<S>>
+FileChooser:: fn stream(&self) -> &S
+FileChooser:: fn wait(mut self) -> io::Result<Vec<String>>
 Inhibitor:: fn new(stream: S, uid: u32, flags: u32, reason: &str) -> io::Result<Inhibitor<S>>
+Inhibitor:: fn on(mut conn: Conn<S>, flags: u32, reason: &str) -> io::Result<Inhibitor<S>>
+Inhibitor:: fn reach(stream: S, uid: u32) -> io::Result<Conn<S>>
 Message:: fn args(&self) -> Result<Vec<Value>, Malformed>
 Message:: fn call(destination: &str, path: &str, interface: &str, member: &str, args: &[Value]) -> Result<Message, Malformed>
 Message:: fn decode(bytes: &[u8]) -> Result<Message, Malformed>
@@ -30,10 +35,26 @@ address: Address::Abstract(Vec<u8>)
 address: Address::Path(Vec<u8>)
 address: enum Address
 address: fn session_addresses(variable: Option<&[u8]>, runtime_dir: Option<&[u8]>) -> Vec<Address>
+chooser: FileKind::Folder
+chooser: FileKind::Open { multiple: bool }
+chooser: FileKind::Save
+chooser: FileRequest.filters: &'a [(String, Vec<String>)]
+chooser: FileRequest.folder: Option<&'a [u8]>
+chooser: FileRequest.kind: FileKind
+chooser: FileRequest.name: &'a str
+chooser: FileRequest.parent: &'a str
+chooser: FileRequest.title: &'a str
+chooser: const MAX_CHOSEN: usize
+chooser: enum FileKind
+chooser: struct FileChooser<S>
+chooser: struct FileRequest<'a>
 conn: const MAX_PENDING: usize
 conn: struct Conn<S>
+fake: Bus.activatable: bool
 fake: Bus.auth: &'static str
 fake: Bus.calls: Vec<Message>
+fake: Bus.chooser: u32
+fake: Bus.chosen: Vec<String>
 fake: Bus.decoys: Vec<(Message, &'static str)>
 fake: Bus.missing: &'static [&'static str]
 fake: Bus.owner: String
@@ -50,6 +71,7 @@ impl Write for Bus
 impl fmt::Display for Malformed
 impl std::error::Error for Malformed
 impl<S: Read + Write> Conn<S>
+impl<S: Read + Write> FileChooser<S>
 impl<S: Read + Write> Inhibitor<S>
 impl<S: Read + Write> Settings<S>
 impl<S> std::fmt::Debug for Conn<S>
@@ -79,6 +101,7 @@ portal: struct Inhibitor<S>
 portal: struct Settings<S>
 struct Malformed(pub &'static str)
 use address::{Address, session_addresses}
+use chooser::{FileChooser, FileKind, FileRequest, MAX_CHOSEN}
 use conn::{Conn, MAX_PENDING}
 use message::{Kind, Message}
 use portal::{Appearance, INHIBIT_IDLE, INHIBIT_SUSPEND, Inhibitor, Settings}

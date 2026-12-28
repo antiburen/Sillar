@@ -1,0 +1,17 @@
+# Interfaz publica de sillar-corners (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Contour:: fn contains(&self, x: f32, y: f32) -> bool
+Contour:: fn new(w: f32, h: f32, corners: &Corners, insets: [f32; 4]) -> Contour
+Contour:: fn polygon(&self) -> Vec<(f32, f32)>
+Contour:: fn span(&self, y: f32) -> Option<(f32, f32)>
+Corners.k: [f32; 4]
+Corners.radii: [(f32, f32); 4]
+const MAX_SIZE: f32
+const ROUND: f32
+fn from_half_corner(v: f64) -> f32
+fn half_corner(k: f32) -> f64
+fn interpolate(a: f32, b: f32, t: f32) -> f32
+fn is_round(k: [f32; 4]) -> bool
+fn scale_factor(w: f32, h: f32, radii: [(f32, f32); 4], k: [f32; 4]) -> f32
+impl Contour
+struct Contour
+struct Corners

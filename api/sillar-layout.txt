@@ -26,6 +26,7 @@ Layout:: fn elements_at(&self, x: f32, y: f32) -> Vec<NodeId>
 Layout:: fn elements_at_within(&self, x: f32, y: f32, within: &dyn Fn(&PaintItem, (f32, f32)) -> bool) -> Vec<NodeId>
 Layout:: fn emphasis_centers(&self, i: &PaintItem) -> Vec<f32>
 Layout:: fn glyph_run(&self, i: &PaintItem) -> Option<GlyphRun<'_>>
+Layout:: fn grid_cells(&self, node: NodeId) -> Vec<(NodeId, (i32, i32))>
 Layout:: fn grid_tracks(&self, node: NodeId) -> Option<(&[f32], &[f32])>
 Layout:: fn has_box(&self, node: NodeId) -> bool
 Layout:: fn has_islands(&self) -> bool

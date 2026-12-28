@@ -1,0 +1,5 @@
+# Interfaz publica de sillar-webapi-editcontext (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+fn active_host(cx: &Cx) -> Option<NodeId>
+fn compose(cx: &Cx, rt: &mut Runtime, text: Value, done: Value, cursor: Value, before: Value) -> Res<bool>
+fn input(cx: &Cx, rt: &mut Runtime, host: NodeId, kind: Value, data: Value) -> Res<()>
+fn install(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<()>

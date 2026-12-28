@@ -2,26 +2,29 @@
 Big:: fn add(&self, o: &Big) -> Big
 Big:: fn as_int_n(&self, n: usize) -> Big
 Big:: fn as_uint_n(&self, n: usize) -> Big
-Big:: fn bitop(&self, o: &Big, f: impl Fn(u32, u32) -> u32) -> Big
+Big:: fn bitop(&self, o: &Big, f: impl Fn(u64, u64) -> u64) -> Big
 Big:: fn bits(&self) -> usize
 Big:: fn cmp(&self, o: &Big) -> Ordering
 Big:: fn cmp_f64(&self, n: f64) -> Ordering
 Big:: fn div_rem(&self, o: &Big) -> (Big, Big)
 Big:: fn from_f64(n: f64) -> Big
+Big:: fn from_i128(n: i128) -> Big
 Big:: fn from_i64(n: i64) -> Big
 Big:: fn from_u64(n: u64) -> Big
 Big:: fn is_zero(&self) -> bool
 Big:: fn mul(&self, o: &Big) -> Big
 Big:: fn neg(&self) -> Big
-Big:: fn new(neg: bool, mut mag: Vec<u32>) -> Big
+Big:: fn new(neg: bool, mag: Vec<u64>) -> Big
 Big:: fn parse(digits: &[u8], radix: u32) -> Option<Big>
 Big:: fn pow(&self, mut e: u64) -> Option<Big>
 Big:: fn shl(&self, n: usize) -> Big
 Big:: fn shr(&self, n: usize) -> Big
 Big:: fn sub(&self, o: &Big) -> Big
 Big:: fn to_f64(&self) -> f64
+Big:: fn to_i128(&self) -> Option<i128>
 Big:: fn to_string_radix(&self, radix: u32) -> String
 Big:: fn wrap64(&self) -> u64
+Mag:: fn heap_bytes(&self) -> usize
 NumText:: fn as_str(&self) -> &str
 Str:: const EMPTY: Str = Str::Inline(0, [0; INLINE])
 Str:: fn at(&self, i: usize) -> Option<u16>
@@ -94,10 +97,11 @@ View:: fn rfind(self, pat: View<'_>, from: usize) -> Option<usize>
 View:: fn slice(self, a: usize, b: usize) -> View<'a>
 View:: fn to_units(self) -> Vec<u16>
 View:: fn to_utf8(self) -> String
-bigint: Big.mag: Vec<u32>
+bigint: Big.mag: Mag
 bigint: Big.neg: bool
 bigint: const MAX_LIMBS: usize
 bigint: struct Big
+bigint: struct Mag(Repr)
 date: const DAYS: [&str; 7]
 date: const MONTHS: [&str; 12]
 date: const MS_DAY: f64
@@ -109,14 +113,18 @@ date: fn make_time(h: f64, m: f64, s: f64, ms: f64) -> f64
 date: fn parse(b: &[u8]) -> (f64, bool)
 date: fn time_clip(t: f64) -> f64
 impl Big
+impl Default for Mag
 impl Default for SeedBuild
 impl Default for Str
 impl Default for Value
+impl Eq for Mag
 impl From<bool> for Value
 impl From<f64> for Value
 impl From<i32> for Value
 impl From<u32> for Value
+impl Mag
 impl NumText
+impl PartialEq for Mag
 impl PartialEq for Str
 impl PartialEq for View<'_>
 impl SeedHasher
@@ -125,10 +133,12 @@ impl Str
 impl StrBuf
 impl Value
 impl fmt::Debug for Value
+impl std::fmt::Debug for Mag
 impl std::fmt::Display for Str
 impl std::hash::BuildHasher for SeedBuild
 impl std::hash::Hasher for IdHasher
 impl std::hash::Hasher for SeedHasher
+impl std::ops::Deref for Mag
 impl<'a> View<'a>
 macro ids!
 mod bigint

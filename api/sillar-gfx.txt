@@ -146,6 +146,10 @@ blend: fn blur(buf: &mut [u8], w: usize, h: usize, ch: usize, sigma: f32)
 blend: fn composite_row(dst: &mut [u8], src: &[u8], cov: Option<&[u8]>, opacity: u32, mode: BlendMode)
 blend: fn fill_row(dst: &mut [u8], c: u32)
 blend: fn mul_mask(a: &mut [u8], b: &[u8])
+border: fn curved_regions(rect: Rect, w: [f32; 4]) -> [Vec<(f32, f32)>; 4]
+border: fn shade(c: Color, f: f32) -> Color
+border: fn side_groups(sides: &[BorderSide; 4], w: [f32; 4]) -> (bool, [u8; 4])
+border: fn used_widths(sides: &[BorderSide; 4]) -> [f32; 4]
 codec: DecodeError::BadIndex
 codec: DecodeError::BadMagic
 codec: DecodeError::BadValue
@@ -407,6 +411,7 @@ list: struct Gradient
 list: struct Image
 list: struct ImageId(pub u32)
 mod blend
+mod border
 mod codec
 mod colrpaint
 mod convolve

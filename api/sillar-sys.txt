@@ -588,6 +588,8 @@ net: fn abort(stream: &TcpStream)
 net: fn is_keepalive_failure(error: &io::Error) -> bool
 net: fn keepalive(stream: &TcpStream) -> io::Result<Option<(Duration, Duration)>>
 net: fn set_keepalive(stream: &TcpStream, idle: Duration, interval: Duration) -> io::Result<()>
+net: use wait::wait_readable
+net::wait: fn wait_readable(stream: &TcpStream, wake: Option<&UdpSocket>, timeout: Option<Duration>) -> io::Result<(bool, bool)>
 power: Keep::Display = 0
 power: Keep::System = 1
 power: enum Keep
@@ -978,6 +980,7 @@ window::types: WindowEvent::CloseRequested
 window::types: WindowEvent::DroppedFiles { paths: Vec<PathBuf>, x: i32, y: i32 }
 window::types: WindowEvent::Focused(bool)
 window::types: WindowEvent::ImeCommit(String)
+window::types: WindowEvent::ImeDelete { before: usize, after: usize }
 window::types: WindowEvent::ImeEnd
 window::types: WindowEvent::ImePreedit { text: String, cursor: Option<usize> }
 window::types: WindowEvent::ImeStart

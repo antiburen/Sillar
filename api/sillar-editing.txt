@@ -200,10 +200,9 @@ caret: struct Stops
 edit: TextEdit.anchor: usize
 edit: TextEdit.caret: usize
 edit: TextEdit.goal_x: Option<f32>
-edit: fn word_left(text: &str, at: usize) -> usize
 edit: fn word_range(text: &str, at: usize) -> Range<usize>
-edit: fn word_right(text: &str, at: usize) -> usize
 edit: struct TextEdit
+edit: use sillar_text::unicode::segment::{word_left, word_right}
 fieldtext: FieldText.baseline: f32
 fieldtext: FieldText.line_height: f32
 fieldtext: FieldText.lines: Vec<Line>

@@ -100,6 +100,9 @@ matching: trait ElementState
 mod matching
 mod selector
 mod transition
+selector: AttrNamespace::Any
+selector: AttrNamespace::Named { prefix: Box<str>, url: Atom }
+selector: AttrNamespace::None
 selector: AttrOp::DashMatch
 selector: AttrOp::Equals
 selector: AttrOp::Exists
@@ -110,6 +113,7 @@ selector: AttrOp::Suffix
 selector: AttrSelector.ignore_case: Option<bool>
 selector: AttrSelector.name: Atom
 selector: AttrSelector.name_lower: Atom
+selector: AttrSelector.namespace: AttrNamespace
 selector: AttrSelector.op: AttrOp
 selector: AttrSelector.value: Box<str>
 selector: Bucket::Attr(u32)
@@ -157,7 +161,7 @@ selector: Selector.cue: Option<Rc<[Box<[Simple]>]>>
 selector: Selector.pseudo_element: Option<PseudoElement>
 selector: Selector.specificity: u32
 selector: Selector.transition: Option<Box<TransitionArg>>
-selector: SelectorParser.namespaces: &'a [(Box<str>, Option<Namespace>)]
+selector: SelectorParser.namespaces: &'a [(Box<str>, Box<str>)]
 selector: SelectorParser.nested: bool
 selector: SelectorParser.parent: Option<&'a SelectorList>
 selector: SelectorParser.scoped: bool
@@ -178,12 +182,14 @@ selector: Simple::Not(SelectorList)
 selector: Simple::Nth(Box<Nth>)
 selector: Simple::Parent(Option<SelectorList>)
 selector: Simple::Part(Box<[Box<str>]>)
+selector: Simple::Prefix(Box<str>)
 selector: Simple::Pseudo(PseudoClass)
 selector: Simple::Scoped
 selector: Simple::State(Box<str>)
 selector: Simple::Type { name: Atom, name_lower: Atom }
 selector: Simple::Universal
 selector: Simple::Where(SelectorList)
+selector: enum AttrNamespace
 selector: enum AttrOp
 selector: enum Bucket
 selector: enum Combinator

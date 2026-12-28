@@ -472,7 +472,6 @@ mod host::isolation
 mod idb
 mod page_events
 mod site_data
-mod timing
 network::broker: DocContext.address_space: sillar_net::AddressSpace
 network::broker: DocContext.isolation: crate::host::isolation::Isolation
 network::broker: DocContext.local: Option<crate::LocalDoc>
@@ -620,11 +619,6 @@ requests::capture: Config.launch_args: Option<Vec<OsString>>
 requests::capture: Config.source: Source
 requests::capture: struct Config
 site_data: fn session_area(clear: &DataClear) -> String
-timing: fn body_timing(b: &sillar_net::BodyTiming, withheld: bool) -> p::BodyTiming
-timing: fn navigation_timing(head: &sillar_net::ResponseHead) -> p::ResourceTiming
-timing: fn no_timing() -> p::ResourceTiming
-timing: fn redirect_count(head: &sillar_net::ResponseHead) -> u32
-timing: fn resource_timing(t: &sillar_net::Timing, withheld: bool, headers: &sillar_net::Headers) -> p::ResourceTiming
 use fs_access::FsConfig
 use inherited::Inherited
 use joint_history::{Asked, FrameChange, FrameShown, FrameSource, new_entry_id}
@@ -633,3 +627,4 @@ use sillar_files::extensions as accepted_extensions
 use sillar_fsaccess::Refusal as FsRefusal
 use sillar_host_base::inbox
 use sillar_net::netlog
+use sillar_nettiming as timing

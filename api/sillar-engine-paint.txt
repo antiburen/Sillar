@@ -24,10 +24,10 @@ Scene.styles: &'a StyleEngine
 Scene.svg_hidden: &'a Hidden
 border_image: fn outsets(st: &ComputedStyle) -> [f32; 4]
 boxes: fn content_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
-boxes: fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Radii
-boxes: fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Radii
+boxes: fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Corners
+boxes: fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Corners
 boxes: fn mask_is_clip(st: &ComputedStyle) -> bool
-boxes: fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Radii
+boxes: fn outer_radii(st: &ComputedStyle, r: LRect, s: f32) -> Corners
 boxes: fn padding_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
 clip: Cover.at: Rect
 clip: Cover.list: DisplayList

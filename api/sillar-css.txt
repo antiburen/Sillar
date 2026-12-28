@@ -70,6 +70,7 @@ StyleEngine:: fn style_attr_admitted(&self, node: NodeId, text: &str) -> bool
 StyleEngine:: fn style_gate_len(&self) -> Option<usize>
 StyleEngine:: fn stylist_appends(&self) -> u32
 StyleEngine:: fn take_prior_pseudos(&mut self) -> Option<PriorPseudos>
+StyleEngine:: fn take_recounted(&mut self, node: NodeId) -> bool
 StyleEngine:: fn text_changed(&mut self, doc: &Document, parent: NodeId)
 StyleEngine:: fn transition_pseudo(&self, text: &str) -> Option<PseudoElement>
 StyleEngine:: fn transition_pseudo_text(&self, pseudo: PseudoElement) -> Option<String>
@@ -79,12 +80,13 @@ StyleEngine:: fn view_transition_rule(&self) -> Option<Rc<ViewTransitionRule>>
 StyleEngine:: fn visited_colors(&self, node: NodeId) -> Option<VisitedColors>
 StyleRule:: fn block_mut(&mut self) -> &mut DeclarationBlock
 StyleRule:: fn set_selector_text(&mut self, text: &str) -> bool
-StyleRule:: fn set_selector_text_in(&mut self, text: &str, context: RuleContext) -> bool
+StyleRule:: fn set_selector_text_in(&mut self, text: &str, context: RuleContext, namespaces: &[(Box<str>, Box<str>)]) -> bool
 StyleSheet:: fn check_delete(&self, index: usize) -> Result<(), CssError>
 StyleSheet:: fn css_text(&self) -> String
 StyleSheet:: fn delete_rule(&mut self, index: usize) -> Result<(), CssError>
 StyleSheet:: fn insert(&mut self, rule: CssRule, index: usize) -> Result<usize, CssError>
 StyleSheet:: fn insert_rule(&mut self, text: &str, index: usize) -> Result<usize, CssError>
+StyleSheet:: fn namespaces(&self) -> Vec<(Box<str>, Box<str>)>
 StyleSheet:: fn parse(text: &str, options: ParseOptions) -> Self
 StyleSheet:: fn parse_rule(&self, text: &str, context: RuleContext, depth: usize) -> Result<CssRule, CssError>
 StyleSheet:: fn pending_imports(&self) -> Vec<(usize, &ImportRule)>
@@ -149,6 +151,8 @@ stylesheet: CssError::State
 stylesheet: CssError::Syntax
 stylesheet: CssRule::Container { condition: Rc<ContainerCondition>, rules: Vec<CssRule> }
 stylesheet: CssRule::FontFace(Rc<FontFaceRule>)
+stylesheet: CssRule::Function(Rc<FunctionRule>)
+stylesheet: CssRule::FunctionDeclarations(Rc<DeclarationBlock>)
 stylesheet: CssRule::Import(ImportRule)
 stylesheet: CssRule::Keyframes(Rc<KeyframesRule>)
 stylesheet: CssRule::Layer { name: Option<LayerName>, rules: Vec<CssRule> }
@@ -199,6 +203,7 @@ stylesheet: PositionTryRule.block: Rc<DeclarationBlock>
 stylesheet: PositionTryRule.name: Rc<str>
 stylesheet: PropertyRule.registration: Rc<Registration>
 stylesheet: PropertyRule.syntax: Box<str>
+stylesheet: RuleContext::Function
 stylesheet: RuleContext::Group
 stylesheet: RuleContext::Nested(&'a SelectorList)
 stylesheet: RuleContext::Scope { direct: bool }
@@ -265,9 +270,10 @@ use selector::{ AttrOp, AttrSelector, Combinator, Compound, Nth, NthKind, Pseudo
 use shadow::{name_tree, tree_sees}
 use shorthand::ShorthandId
 use sillar_css_syntax::limits
+use sillar_css_values::CornerShape
 use sillar_css_values::motion
 use sillar_css_values::values
 use sillar_css_values::{anchor, position_try}
-use stylesheet::{ CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PositionTryRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, position_try_block, replace_font_face }
+use stylesheet::{ CssError, CssRule, CssType, FontDisplay, FontFaceRule, FontSource, FunctionParameter, FunctionRule, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PositionTryRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, position_try_block, replace_font_face }
 use stylist::Origin
 use supports::{supports_condition, supports_declaration}

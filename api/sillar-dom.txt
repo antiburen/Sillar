@@ -39,6 +39,7 @@ Document:: fn descendants(&self, id: NodeId) -> Descendants<'_>
 Document:: fn detach(&mut self, id: NodeId)
 Document:: fn document_element(&self) -> Option<NodeId>
 Document:: fn earlier(&self, a: NodeId, b: NodeId) -> NodeId
+Document:: fn edit_area(&self, id: NodeId) -> Option<[f32; 4]>
 Document:: fn element(&self, id: NodeId) -> Option<&Element>
 Document:: fn element_attr_mut(&mut self, id: NodeId, name: &str) -> Option<&mut Element>
 Document:: fn element_by_id(&self, id: &str) -> Option<NodeId>
@@ -53,6 +54,7 @@ Document:: fn flat_parent(&self, n: NodeId) -> Option<NodeId>
 Document:: fn form_associated_elements(&self) -> Vec<NodeId>
 Document:: fn free_subtree(&mut self, id: NodeId)
 Document:: fn get(&self, id: NodeId) -> Option<&Node>
+Document:: fn has_edit_context(&self, id: NodeId) -> bool
 Document:: fn has_outside_form_owners(&self) -> bool
 Document:: fn has_shadow_trees(&self) -> bool
 Document:: fn has_state(&self, id: NodeId, name: &str) -> bool
@@ -84,6 +86,8 @@ Document:: fn root_of(&self, n: NodeId) -> NodeId
 Document:: fn set_adopted_sheets(&mut self, root: NodeId, sheets: Vec<std::rc::Rc<dyn std::any::Any>>)
 Document:: fn set_attr(&mut self, id: NodeId, name: &str, value: &str)
 Document:: fn set_custom_state(&mut self, id: NodeId, state: CustomState)
+Document:: fn set_edit_area(&mut self, id: NodeId, area: [f32; 4])
+Document:: fn set_edit_context(&mut self, id: NodeId, on: bool)
 Document:: fn set_form_associated(&mut self, id: NodeId, on: bool)
 Document:: fn set_manual_assignment(&mut self, slot: NodeId, nodes: Vec<NodeId>)
 Document:: fn set_parser_form_owner(&mut self, control: NodeId, form: Option<NodeId>)

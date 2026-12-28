@@ -12,6 +12,9 @@ FieldRole:: fn is_password(self) -> bool
 FormState:: fn is_valid(&self) -> bool
 FormState:: fn size(&self) -> usize
 FrameLook:: fn is_valid(&self) -> bool
+FrameShape:: const MAX_K: f32 = 100.0
+FrameShape:: const MAX_LENGTH: f32 = 1e6
+FrameShape:: fn is_sane(&self) -> bool
 FromCapture:: fn decode(data: &[u8]) -> Result<FromCapture, DecodeError>
 FromCapture:: fn encode(&self) -> Vec<u8>
 FromGpu:: fn decode(data: &[u8]) -> Result<FromGpu, DecodeError>
@@ -410,6 +413,7 @@ impl Device
 impl FieldRole
 impl FormState
 impl FrameLook
+impl FrameShape
 impl FromCapture
 impl FromGpu
 impl FromMedia
@@ -942,6 +946,10 @@ types: FramePlacement.covers: Vec<Rect>
 types: FramePlacement.frame: u32
 types: FramePlacement.input: bool
 types: FramePlacement.rect: Rect
+types: FramePlacement.shape: Option<FrameShape>
+types: FrameShape.insets: [f32; 4]
+types: FrameShape.k: [f32; 4]
+types: FrameShape.radii: [(f32, f32); 4]
 types: FsAnswer::Access = 7 { handle: u64, size: u64 }
 types: FsAnswer::Data = 9 { data: Bytes }
 types: FsAnswer::Entries = 2 { entries: Vec<FsEntry>, more: bool }
@@ -1340,6 +1348,7 @@ types: struct FileSpan
 types: struct FormState
 types: struct FrameLook
 types: struct FramePlacement
+types: struct FrameShape
 types: struct FsEntry
 types: struct GlRect
 types: struct HistoryItem

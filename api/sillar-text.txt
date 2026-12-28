@@ -795,6 +795,8 @@ unicode::segment: fn grapheme_boundaries(text: &str) -> Vec<usize>
 unicode::segment: fn next_grapheme_boundary(text: &str, at: usize) -> usize
 unicode::segment: fn prev_grapheme_boundary(text: &str, at: usize) -> usize
 unicode::segment: fn word_boundaries(text: &str) -> Vec<usize>
+unicode::segment: fn word_left(text: &str, at: usize) -> usize
+unicode::segment: fn word_right(text: &str, at: usize) -> usize
 unicode::segment: fn words(text: &str) -> Vec<(std::ops::Range<usize>, bool)>
 unicode::tables: const SC_ADLM: u8
 unicode::tables: const SC_AGHB: u8

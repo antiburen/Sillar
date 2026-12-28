@@ -1,0 +1,1 @@
+# Interfaz publica de sillar-desktop (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.

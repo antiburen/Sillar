@@ -721,6 +721,7 @@ tls: fn test_tls_anchors(roots: Option<Vec<Vec<u8>>>)
 tls: fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Duration) -> Result<TlsProbe, NetError>
 tls: fn test_tls_verifier(v: Option<Arc<dyn CertVerifier>>)
 tls: struct TlsProbe
+typed_paths: fn path_url(text: &str) -> Option<String>
 uploads: Chunk::Done(T, Body)
 uploads: Chunk::Join(T, Vec<u8>, Reserved)
 uploads: Chunk::Late
@@ -758,6 +759,7 @@ use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion}
 use sillar_tls::server as test_tls_server
 use timing::{BodyTiming, Timing}
 use tls::{TlsProbe, test_tls_anchors, test_tls_probe, test_tls_verifier}
+use typed_paths::path_url
 use ws::{ MAX_MESSAGE as WS_MAX_MESSAGE, MAX_QUEUED_OUT as WS_MAX_QUEUED_OUT, SendError as WsSendError, WebSocket, WsController, WsEvent, WsRequest, valid_close_code as ws_valid_close_code }
 ws: SendError::Closed
 ws: SendError::Full

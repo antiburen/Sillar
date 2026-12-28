@@ -27,6 +27,10 @@ AspectRatio:: fn value(&self) -> Option<f32>
 AutoLength:: const ZERO: Self = Self::Length(LengthPercentage::ZERO)
 AutoLength:: fn resolve(&self, base: f32) -> Option<f32>
 BgSize:: const AUTO: Self = Self::Size(AutoLength::Auto, AutoLength::Auto)
+CalcSize:: fn apply(&self, size: f32, base: f32) -> f32
+CalcSize:: fn basis(&self) -> &Basis
+CalcSize:: fn keyword(&self) -> Option<Size>
+CalcSize:: fn resolve(&self, base: Option<f32>) -> Option<f32>
 Color:: const BLACK: Self = Self::Abs(AbsColor::BLACK)
 Color:: const TAP_HIGHLIGHT: Self = Self::Abs(AbsColor { alpha: 0.18, ..AbsColor::BLACK })
 Color:: const TRANSPARENT: Self = Self::Abs(AbsColor::TRANSPARENT)
@@ -56,11 +60,14 @@ ContainerCondition:: fn matches(&self, width: Option<f32>, height: Option<f32>, 
 ContainerCondition:: fn matches_in(&self, element: &ElementCx, width: Option<f32>, height: Option<f32>, vertical: bool) -> bool
 ContainerCondition:: fn parse(p: &mut Parser) -> Option<Self>
 ContainerCondition:: fn query_text(&self) -> &str
+CornerShape:: const ROUND: Self = Self
+CornerShape:: fn computed(self) -> Self
 CssWide:: fn as_str(self) -> &'static str
 Ctx:: fn computed(element: &'a ElementCx<'a>, quirks: bool, base: Option<&'a Rc<str>>) -> Self
 Ctx:: fn depend(&self) -> Option<&'a ElementCx<'a>>
 Ctx:: fn parse_time(quirks: bool, base: Option<&'a Rc<str>>) -> Self
 Ctx:: fn px_per_unit(&self, unit: &str) -> Option<f32>
+Ctx:: fn take_dependent(&self) -> bool
 CustomMap:: fn changed_vars(&self, o: &CustomMap, seen: &mut VarDiffs) -> Vec<u32>
 CustomMap:: fn child(parent: &Rc<CustomMap>, own: HashMap<Rc<str>, Option<Rc<str>>>) -> Self
 CustomMap:: fn get(&self, name: &str) -> Option<&Rc<str>>
@@ -75,16 +82,20 @@ DeclarationBlock:: fn css_text(&self) -> String
 DeclarationBlock:: fn css_text_checked(&self) -> (String, bool)
 DeclarationBlock:: fn declarations(&self) -> &[Declaration]
 DeclarationBlock:: fn from_declarations(decls: Vec<Declaration>) -> Self
+DeclarationBlock:: fn into_function(self) -> Self
 DeclarationBlock:: fn is_empty(&self) -> bool
+DeclarationBlock:: fn is_function(&self) -> bool
 DeclarationBlock:: fn item(&self, i: usize) -> Option<Rc<str>>
 DeclarationBlock:: fn len(&self) -> usize
 DeclarationBlock:: fn parse(text: &str, opts: &ParseOptions) -> Self
+DeclarationBlock:: fn parse_function(text: &str, opts: &ParseOptions) -> Self
 DeclarationBlock:: fn property_is_important(&self, name: &str) -> bool
 DeclarationBlock:: fn property_value(&self, name: &str) -> String
 DeclarationBlock:: fn remove_property(&mut self, name: &str) -> Option<String>
 DeclarationBlock:: fn set_property(&mut self, name: &str, value: &str, important: bool, opts: &ParseOptions) -> bool
 Easing:: const EASE: Self = Self::CubicBezier(0.25, 0.1, 0.25, 1.0)
 Easing:: fn eval(&self, t: f32) -> f32
+ElementCx:: fn without_tree(&self) -> ElementCx<'a>
 EmphasisStyle:: fn mark(&self) -> Option<char>
 FontMetrics:: fn fallback(size: f32) -> Self
 FontWeight:: const BOLD: Self = Self(700.0)
@@ -102,12 +113,17 @@ LengthPercentage:: fn as_px(&self) -> Option<f32>
 LengthPercentage:: fn from_far_side(&self) -> Self
 LengthPercentage:: fn has_anchor(&self) -> bool
 LengthPercentage:: fn has_percent(&self) -> bool
+LengthPercentage:: fn is_size(&self) -> bool
 LengthPercentage:: fn is_zero(&self) -> bool
 LengthPercentage:: fn lerp(&self, other: &Self, t: f32) -> Option<Self>
+LengthPercentage:: fn percent_as_size(&self) -> Option<Self>
 LengthPercentage:: fn resolve(&self, base: f32) -> f32
 LengthPercentage:: fn resolve_anchors(&self, f: &mut dyn FnMut(&AnchorFn) -> Option<f32>) -> Option<Self>
 LengthPercentage:: fn resolve_non_negative(&self, base: f32) -> f32
+LengthPercentage:: fn resolve_with_size(&self, base: f32, size: f32) -> f32
 LengthPercentage:: fn rewrite_anchors(&self, f: &dyn Fn(&mut AnchorFn)) -> Self
+LengthPercentage:: fn size() -> Self
+LengthPercentage:: fn with_size(&self, with: &Self) -> Option<Self>
 LengthPercentage:: fn write(&self, out: &mut String)
 LineHeight:: fn resolve(&self, font_size: f32, normal: impl FnOnce() -> f32) -> f32
 List:: fn cycle(&self, i: usize) -> Option<&T>
@@ -162,9 +178,12 @@ RepeatStyle:: fn parse_border(p: &mut Parser, _: &Ctx) -> Option<Self>
 ScrollSnapAlign:: const NONE: Self = Self
 ScrollSnapType:: const NONE: Self = Self
 Shape:: fn path(&self, w: f32, h: f32) -> PathData
+Size:: fn has_anchor(&self) -> bool
 Size:: fn parse_basis(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Size:: fn parse_max(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Size:: fn resolve(&self, base: Option<f32>) -> Option<f32>
+Size:: fn resolve_anchors(&self, f: &mut dyn FnMut(&AnchorFn) -> Option<f32>) -> Option<Self>
+Size:: fn rewrite_anchors(&self, f: &dyn Fn(&mut AnchorFn)) -> Self
 Spacing:: fn parse_gap(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Spacing:: fn resolve(&self, normal: f32, base: f32) -> f32
 Substitution:: fn run(&self, text: &str) -> Option<String>
@@ -251,6 +270,7 @@ calc: CalcNode::Anchor(Rc<AnchorFn>)
 calc: CalcNode::Func(MathFn, Box<[CalcNode]>)
 calc: CalcNode::Linear { px: f32, pct: f32 }
 calc: CalcNode::Scale(Box<CalcNode>, f32)
+calc: CalcNode::Size
 calc: CalcNode::Sum(Box<[CalcNode]>)
 calc: LengthPercentage::Calc(Rc<CalcNode>)
 calc: LengthPercentage::Percent(f32)
@@ -296,6 +316,20 @@ calc: fn parse_numeric(p: &mut Parser, cx: &Ctx) -> Option<Numeric>
 calc: fn parse_time(p: &mut Parser, cx: &Ctx, range: Range) -> Option<f32>
 calc: fn sanitize(v: f64) -> f32
 calc: struct Numeric
+calc_size: Basis::Any
+calc_size: Basis::Auto
+calc_size: Basis::Content
+calc_size: Basis::FitContent
+calc_size: Basis::Length(LengthPercentage)
+calc_size: Basis::MaxContent
+calc_size: Basis::MinContent
+calc_size: Basis::Nested(Rc<CalcSize>)
+calc_size: Basis::Stretch
+calc_size: CalcSize.basis: Basis
+calc_size: CalcSize.calc: LengthPercentage
+calc_size: enum Basis
+calc_size: fn allow_keyword_sizes(from: &mut PropertyValue, to: &mut PropertyValue)
+calc_size: struct CalcSize
 color: AbsColor.alpha: f32
 color: AbsColor.c: [f32; 3]
 color: AbsColor.space: ColorSpace
@@ -348,6 +382,7 @@ context: ElementCx.font: &'a Font
 context: ElementCx.monospace: bool
 context: ElementCx.parent_font: &'a Font
 context: ElementCx.root_font: &'a Font
+context: ElementCx.tree: Option<&'a dyn TreePosition>
 context: ElementCx.vertical: bool
 context: ElementCx.viewport_used: Cell<bool>
 context: FontMetrics.cap: f32
@@ -357,12 +392,17 @@ context: FontMetrics.ic: f32
 context: FontMetrics.normal_line_height: f32
 context: FontMetricsProvider: fn aspect(&self, _font: &Font, _metric: FontAdjustMetric) -> Option<f32>
 context: FontMetricsProvider: fn metrics(&self, font: &Font) -> FontMetrics
+context: TreePosition: fn position(&self) -> (u32, u32)
 context: struct Ctx<'a>
 context: struct ElementCx<'a>
 context: struct FontMetrics
 context: trait FontMetricsProvider
+context: trait TreePosition
 context: type ResolveUrl = dyn Fn(&str, Option<&str>) -> Option<String>
+corner: CornerShape.k: f32
+corner: struct CornerShape
 custom: Substitution.budget: &'a Cell<usize>
+custom: Substitution.calls: Option<&'a CallFn<'a>>
 custom: Substitution.lookup: &'a dyn Fn(&str) -> Option<Rc<str>>
 custom: VarRefs::All
 custom: VarRefs::None
@@ -372,6 +412,8 @@ custom: fn var_hash(name: &str) -> u32
 custom: struct CustomMap
 custom: struct Substitution<'a>
 custom: struct VarDiffs(HashMap<(*const CustomMap, *const CustomMap), Diff>)
+custom: type Arguments = Vec<Option<String>>
+custom: type CallFn<'a> = dyn Fn(&str, Arguments) -> Option<String> + 'a
 declaration: CssWide::Inherit
 declaration: CssWide::Initial
 declaration: CssWide::Revert
@@ -388,6 +430,7 @@ declaration: PropertyId::Custom(Rc<str>)
 declaration: PropertyId::Longhand(LonghandId)
 declaration: PropertyId::Shorthand(ShorthandId)
 declaration: RawValue.base: Option<Rc<str>>
+declaration: RawValue.calls: bool
 declaration: RawValue.deps: Box<[Box<str>]>
 declaration: RawValue.has_vars: bool
 declaration: RawValue.quirks: bool
@@ -403,6 +446,7 @@ declaration: enum Value
 declaration: fn descriptors<'t>(p: &mut Parser<'t>) -> Vec<(&'t str, Parser<'t>)>
 declaration: fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) -> bool
 declaration: fn parse_declarations_only(p: &mut Parser, opts: &ParseOptions, out: &mut Vec<Declaration>)
+declaration: fn parse_function_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) -> bool
 declaration: struct Declaration
 declaration: struct DeclarationBlock
 declaration: struct ParseOptions
@@ -452,6 +496,7 @@ impl AutoLength
 impl BasicShape
 impl BgSize
 impl CalcNode
+impl CalcSize
 impl ClipPath
 impl Cmp
 impl Color
@@ -462,6 +507,7 @@ impl Contain
 impl ContainIntrinsic
 impl ContainerCondition
 impl ControlBase
+impl CornerShape
 impl CounterChange
 impl CssValue for Align
 impl CssValue for AnchorNames
@@ -482,6 +528,7 @@ impl CssValue for ColorScheme
 impl CssValue for Contain
 impl CssValue for ContainIntrinsic
 impl CssValue for Content
+impl CssValue for CornerShape
 impl CssValue for CounterChange
 impl CssValue for Cursor
 impl CssValue for DashArray
@@ -537,6 +584,7 @@ impl CssValue for SvgLength
 impl CssValue for SvgPaint
 impl CssValue for SvgRadius
 impl CssValue for TabSize
+impl CssValue for TextBoxEdge
 impl CssValue for TextDecorationLine
 impl CssValue for TextOverflow
 impl CssValue for TextSizeAdjust
@@ -641,6 +689,7 @@ impl std::fmt::Debug for AbsColor
 impl std::fmt::Debug for UrlResolver
 impl super::OffsetShape
 impl<'a> Ctx<'a>
+impl<'a> ElementCx<'a>
 impl<F> Condition<F>
 impl<T: CssValue> CssValue for List<T>
 impl<T: fmt::Debug> fmt::Debug for List<T>
@@ -801,6 +850,7 @@ shape: struct Shape
 shape: struct ShapeArc
 shorthand: fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded>
 shorthand: type Expanded = Vec<(LonghandId, PropertyValue)>
+text_box: struct TextBoxEdge(pub Option<(OverEdge, UnderEdge)>)
 timeline: AnimationTimeline::Auto
 timeline: AnimationTimeline::Name(Ident)
 timeline: AnimationTimeline::None
@@ -819,6 +869,7 @@ timeline: struct AnimationRangeStart(pub RangeBound)
 timeline: struct RangeBound(pub Option<(Option<TimelineRangeName>, LengthPercentage)>)
 timeline: struct TimelineName(pub Option<Ident>)
 timeline: struct ViewInset
+use corner::CornerShape
 values: AutoColor::Auto
 values: AutoColor::Color(Color)
 values: AutoInteger::Auto
@@ -827,6 +878,7 @@ values: AutoLength::Auto
 values: AutoLength::Length(LengthPercentage)
 values: CssValue: const APPENDS: bool = false
 values: CssValue: const EMPTY: Option<&'static str> = None
+values: CssValue: const REPEATS: bool = false
 values: CssValue: const SEPARATOR: &'static str = ""
 values: CssValue: fn accumulate(&self, over: &Self) -> Option<Self>
 values: CssValue: fn add(&self, _over: &Self) -> Option<Self>
@@ -838,6 +890,7 @@ values: CssValue: fn write(&self, out: &mut String)
 values: Pair.x: LengthPercentage
 values: Pair.y: LengthPercentage
 values: Size::Auto
+values: Size::Calc(Rc<CalcSize>)
 values: Size::Content
 values: Size::FitContent
 values: Size::FitContentLimit(LengthPercentage)
@@ -861,7 +914,9 @@ values: struct Number(pub f32)
 values: struct Pair
 values: trait CssValue: Clone + PartialEq
 values: use contain::*
+values: use crate::calc_size::*
 values: use crate::font_adjust::*
+values: use crate::text_box::*
 values: use crate::timeline::*
 values: use decoration::*
 values: use effects::*

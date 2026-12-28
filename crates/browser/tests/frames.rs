@@ -7806,12 +7806,14 @@ fn hostile_renderers_get_no_device_the_browser_does_not_give() {
 fn autofocus_is_ignored_in_frames_of_another_origin() {
     let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
     const CAMPO: &str = "<!DOCTYPE html><body><input autofocus><script>
-onload = () => top.postMessage(location.search.slice(1) + ' ' + document.activeElement.tagName, '*');
+const dice = () => top.postMessage(location.search.slice(1) + ' ' + document.activeElement.tagName, '*');
+const plazo = setTimeout(dice, 1500);
+document.querySelector('input').onfocus = () => { clearTimeout(plazo); dice(); };
 </script>";
     a.page("/campo", CAMPO);
     b.page("/campo", CAMPO);
     b.page("/medio", &format!("<!DOCTYPE html><body><iframe src='{}'></iframe>", a.url("/campo?nieto")));
-    let srcdoc = |quien: &str| format!("<input autofocus><script>onload = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`)</script>");
+    let srcdoc = |quien: &str| format!("<input autofocus onfocus='clearTimeout(plazo);dice()'><script>const dice = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`), plazo = setTimeout(dice, 1500)</script>");
     a.page(
         "/",
         &format!(
