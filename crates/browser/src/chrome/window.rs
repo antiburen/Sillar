@@ -793,7 +793,8 @@ impl BrowserWindow {
             }
             WindowEvent::DroppedFiles { paths, .. } => {
                 for (i, p) in paths.iter().take(16).enumerate() {
-                    let url = format!("file:///{}", p.to_string_lossy().replace('\\', "/"));
+                    let p = p.to_string_lossy();
+                    let url = crate::cmdline::path_url(&p).unwrap_or_else(|| format!("file:///{}", p.replace('\\', "/")));
                     out.push(if i == 0 { Cmd::OpenUrl(url) } else { Cmd::OpenInNewTab(url, false) });
                 }
             }
