@@ -81,7 +81,7 @@ sillar --test gpu | gpu_process_ends_with_an_abruptly_killed_browser | userns | 
 sillar --test gpu | an_idle_page_releases_its_copy_and_draws_the_same | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test gpu | minimized_window_releases_its_pixels | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test gpu | restored_window_with_a_hung_page_is_painted_again | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
-sillar --test gpu | without_gpu_everything_stays_in_software | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test gpu | without_gpu_everything_stays_in_software | siempre | sin proceso de GPU en Linux (es Direct3D): queda apagado, no «Unavailable»
 sillar --test webgl | renderer_launch_failures_are_retried_and_recoverable | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test webgl | without_gpu_get_context_returns_null | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 
@@ -154,3 +154,140 @@ sillar --test video_decoder_hostile | * | compositor userns | abre el navegador:
 sillar --test windows | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test worker_referrer | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test wpt | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+
+# El navegador, lo que no esta en Linux. Claves del sistema (pasan con un sellado de mentira):
+sillar --test cache | persists_sealed_across_restart | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test cache_pagina | coep_no_recupera_opacas_sin_permiso | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test cache_pagina | cuarenta_opacas_a_la_vez_se_guardan_con_contenido | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test cache_pagina | guarda_lee_y_aisla_desde_la_pagina | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test clear_on_exit | a_clear_on_exit_site_is_forgotten_when_the_last_normal_window_closes | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test clear_on_exit | what_a_cut_session_left_is_cleared_at_the_next_start | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test frame_history | a_restored_session_brings_back_what_the_frames_added | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test frame_history | deleting_the_last_hour_leaves_no_frame_address_on_disk | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test frame_history | frames_of_a_site_cleared_on_exit_are_not_on_disk | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test frame_history | private_frames_and_those_of_a_deleted_site_are_not_on_disk | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test history_initiator | a_restored_session_asks_for_its_pages_as_they_were_asked | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test http_auth | a_saved_login_stays_with_its_port_and_scheme | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test http_auth | a_stale_button_or_suggestion_does_not_act_on_another_entry | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test http_auth | each_window_saves_only_what_it_is_editing | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test idb | crypto_key_is_sealed_on_disk_and_stays_non_extractable | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test idb | persists_across_restart_and_is_partitioned | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test origin_files | the_origin_file_system_persists_sealed_and_is_cleared_with_the_site_data | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test service_worker | a_damaged_file_does_not_get_in_the_way | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test service_worker | an_origin_without_documents_or_threads_leaves_memory | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test service_worker | clear_site_data_forgets_the_registrations_of_its_partition | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test service_worker | clearing_data_removes_the_files_of_that_data | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test service_worker | registrations_survive_a_restart_and_incognito_writes_no_file | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_cut_browser_comes_back_as_it_was | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_form_is_sent_again_only_when_the_user_says_so | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_frame_created_after_clearing_gets_none_of_what_was_typed | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_frame_showing_another_document_gets_none_of_the_saved_text | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_hung_browser_is_only_closed_if_the_user_asks | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_restored_or_duplicated_tab_goes_back_within_its_document_without_loading_it_again | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | a_session_kept_beside_an_unreadable_one_comes_back_with_its_windows | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | addresses_on_the_command_line_are_added_to_the_restored_session | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | after_a_crash_while_loading_nothing_loads_by_itself | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | closing_the_last_normal_window_keeps_its_session_while_incognito_stays_open | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | closing_the_only_window_keeps_its_pinned_tabs_order_and_active_tab | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | of_several_windows_closed_one_after_another_the_last_one_comes_back | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | quitting_from_the_menu_keeps_the_normal_windows | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | restoring_brings_back_the_history_of_each_tab | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | restoring_loads_the_tab_in_front_and_the_rest_when_selected | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | session_cookies_come_back_only_with_continue_where_you_left_off | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | session_storage_comes_back_with_its_tab | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | session_storage_leaves_the_disk_with_the_data_and_with_the_setting | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | starting_in_incognito_neither_restores_nor_touches_the_session | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | text_in_same_site_frames_comes_back_with_the_session | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | text_typed_inside_a_shadow_tree_comes_back_with_the_session | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | the_answer_to_a_form_is_never_requested_again | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | typed_form_text_comes_back_without_secrets | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | typed_form_text_just_before_leaving_is_kept | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | typed_form_text_of_a_no_store_page_stays_in_memory | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+sillar --test session_restore | what_is_typed_in_frames_stays_off_the_disk_when_it_must | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
+
+# Medios.
+sillar --test capture | a_document_that_captures_may_start_sound_without_a_gesture | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_blob_is_played_like_any_other_source | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_busy_page_does_not_freeze_the_video | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_chosen_file_is_played_from_disk | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_media_element_feeds_its_audio_context | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_new_quality_brings_its_size_and_a_clean_picture | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_quality_change_brings_its_pixel_shape | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_quality_change_inside_the_stream_brings_its_size_and_a_clean_picture | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_service_worker_answers_the_ranges_of_a_video | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_video_in_view_keeps_the_screen_on_and_sound_keeps_the_computer_awake | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | a_video_keeps_playing_while_a_dialog_is_open | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_active_cue_is_drawn_over_the_video | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_anamorphic_file_has_the_shape_it_is_seen_with | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_anamorphic_stream_has_the_shape_it_is_seen_with | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_aspect_only_in_the_bitstream_does_not_count | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_aspect_only_in_the_bitstream_of_a_file_does_not_count | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_aspect_only_in_the_container_of_a_file_counts | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | an_aspect_only_in_the_container_of_a_stream_counts | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | autoplay_policy_sound_meter_and_tab_mute | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | cue_styles_colour_the_cue_and_follow_the_sheet | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | decoded_byte_counts_are_those_of_the_file | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | detached_audio_plays_with_its_volume | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | double_speed_keeps_the_pitch_to_the_end | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | events_seek_and_pixels | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | killing_the_decoder_only_breaks_the_element | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_in_a_frame | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_keys_reach_the_media_session | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_process_starts_while_the_first_bytes_download | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_source_extensions | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_source_seeks_like_chrome | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_source_starts_its_process_before_the_first_segment | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_source_with_separate_audio_and_video | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_src_applies_to_blob_and_data | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_vp8::broken_vp8_files_do_not_take_the_media_process_down | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_vp8::vp8_media_capabilities_say_what_plays | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_vp8::vp8_with_alpha_plays_opaque | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_vp8::vp8_with_opus_plays_by_src_blob_and_media_source | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | media_vp8::vp8_with_vorbis_or_without_sound_plays | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | native_controls_with_mouse_and_keyboard | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | opaque_media_is_sniffed | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | paused_video_without_poster_shows_its_first_frame | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | seek_of_a_detached_video_has_data_at_seeked | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | servers_without_ranges | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | sources_loop_and_can_play_type | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | text_track_cues_are_timed_and_painted | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | the_captions_button_lists_and_switches_the_tracks | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | the_container_of_a_file_wins_over_its_bitstream | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | the_container_of_a_stream_wins_over_its_bitstream | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | video_frame_callbacks_count_real_frames | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | video_from_a_worker_keeps_its_last_picture_when_the_worker_dies | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | video_playback_quality_counts_frames | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test media | webm_profile_only_launches_when_the_user_allows_it | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test mediapanel | a_media_key_on_the_focused_window_does_not_act_twice | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test mediapanel | a_private_window_does_not_say_what_plays | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test mediapanel | the_last_tab_that_sounded_is_shown_and_frames_get_their_buttons | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test mediapanel | what_plays_is_shown_and_its_buttons_reach_the_page | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test pictureinpicture | a_gesture_opens_one_floating_window_and_its_buttons_work | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test pictureinpicture | frames_use_it_as_their_permissions_policy_says_and_losing_them_closes_it | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test pictureinpicture | the_menu_opens_the_window_for_a_video_that_already_ended | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test pictureinpicture | the_video_context_menu_opens_and_closes_the_floating_window | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test pictureinpicture | the_window_outlives_the_tab_switch_and_goes_with_its_page | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder | a_dedicated_worker_decodes_with_the_real_decoder | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder | a_page_without_room_for_frames_stops_its_decoder_and_not_its_video | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder | a_worker_in_a_frame_of_another_site_counts_for_its_tab | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder | frames_come_out_in_presentation_order_from_the_real_decoder | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder | the_real_renderer_gives_back_every_section | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | a_renderer_that_never_lets_go_reaches_its_cap | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | a_reused_section_comes_blank | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | a_section_is_free_only_when_its_owner_and_the_media_process_let_it_go | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | a_tab_has_a_cap_of_frame_memory | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | all_tabs_together_have_a_cap_too | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | breaking_the_rules_of_a_decoder_kills_the_renderer | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | private_windows_decode_apart_and_closing_or_freezing_a_page_releases_it_all | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+sillar --test video_decoder_hostile | what_a_renderer_says_of_decoders_it_does_not_have_does_nothing | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
+
+# Prioridad de fondo de los procesos (docs/estado/sys.md).
+sillar --test frames | late_answer_after_boost_is_busy | siempre | Linux sin privilegios no deja devolver la prioridad a un proceso al que se le baja: ninguno pasa a segundo plano
+sillar --test frames | starved_background_frame_can_start | siempre | Linux sin privilegios no deja devolver la prioridad a un proceso al que se le baja: ninguno pasa a segundo plano
+sillar --test frames | starved_background_frame_is_not_taken_for_hung | siempre | Linux sin privilegios no deja devolver la prioridad a un proceso al que se le baja: ninguno pasa a segundo plano
+
+# Lo que Wayland no da a un programa.
+sillar --test windows | a_popup_does_not_move_while_it_asks | siempre | Wayland no deja que un programa coloque sus ventanas
+sillar --test windows | a_script_opened_popup_moves_and_resizes_itself | siempre | Wayland no deja que un programa coloque sus ventanas
+sillar --test windows | an_opener_moves_its_popup_except_while_it_asks | siempre | Wayland no deja que un programa coloque sus ventanas
+sillar --test session_restore | the_profile_is_not_shared_with_an_older_browser_left_open | siempre | Wayland no deja ver las ventanas de otros programas, y en Linux no hay versiones anteriores que tomen el perfil sin anunciarse

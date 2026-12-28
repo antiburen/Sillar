@@ -232,6 +232,9 @@ fn request(cx: &Cx, rt: &mut Runtime, call: &CallInfo, promise: Rooted) -> Res<(
     }
     // Aun no se captura video; y se entrega todo lo pedido o nada.
     if asked(rt, video) {
+        if cx.host().no_camera() {
+            return Err(error(cx, rt, CaptureError::NotFound));
+        }
         return Err(dom_err(cx, rt, "NotReadableError", "Could not start video source"));
     }
     let kept = if audio.is_object() { read_constraints(cx, rt, audio)? } else { None };

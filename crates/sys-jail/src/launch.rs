@@ -205,7 +205,7 @@ fn pointers(strings: &[CString]) -> Vec<*const c_char> {
 fn refuse_root(uid: u32, euid: u32) -> io::Result<()> {
     if uid == 0 || euid == 0 {
         let why = "aislamiento: el navegador corre como administrador (root) y asi no se puede aislar; hay que arrancarlo como usuario";
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+        return Err(refused(false, "the browser is running as root; start it as a regular user".into(), why.into()));
     }
     Ok(())
 }
@@ -348,21 +348,30 @@ fn place_descriptors(plan: &Plan, status: &mut u64) -> Result<(), i32> {
     unsafe { sys::raw(k::SYS_CLOSE_RANGE, [STATUS_FD + 1, u64::from(u32::MAX), 0, 0, 0]) }.map(drop)
 }
 
-/// El error de no poder crear o usar los espacios.
+/// El error de no poder aislar: lo que se cuenta y, aparte, su causa en ingles.
 #[derive(Debug)]
-struct NoNamespaces {
-    /// El nucleo los crea y no deja usarlos: lo que hace AppArmor a quien no tiene perfil.
+struct Refused {
+    /// El nucleo crea los espacios y no deja usarlos: lo que hace AppArmor a quien no tiene perfil.
     unusable: bool,
+    cause: String,
     message: String,
 }
 
-impl std::fmt::Display for NoNamespaces {
+impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
 }
 
-impl std::error::Error for NoNamespaces {}
+impl std::error::Error for Refused {}
+
+fn refused(unusable: bool, cause: String, message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, Refused { unusable, cause, message })
+}
+
+fn details(error: &io::Error) -> Option<&Refused> {
+    error.get_ref().and_then(|e| e.downcast_ref::<Refused>())
+}
 
 /// El error de no poder crear los espacios, con lo que suele faltar.
 fn no_namespaces(what: &str, errno: i32) -> io::Error {
@@ -370,12 +379,24 @@ fn no_namespaces(what: &str, errno: i32) -> io::Error {
         "aislamiento, espacios de usuario: el sistema no deja crearlos a este programa ({what}, error {errno}). En Ubuntu 23.10 y \
          posteriores hace falta un perfil de AppArmor con `userns,` para la ruta del ejecutable"
     );
-    io::Error::new(io::ErrorKind::PermissionDenied, NoNamespaces { unusable: what != "clone", message })
+    refused(what != "clone", format!("user namespaces, {what}, errno {errno}"), message)
 }
 
 /// Si el fallo de [`launch`] o [`probe`] es el que arregla un perfil de AppArmor.
 pub fn lacks_profile(error: &io::Error) -> bool {
-    error.get_ref().and_then(|e| e.downcast_ref::<NoNamespaces>()).is_some_and(|e| e.unusable)
+    details(error).is_some_and(|e| e.unusable)
+}
+
+/// La causa de un fallo de [`launch`] o [`probe`], corta y en ingles; vacia si no se sabe mas.
+pub fn cause_in_english(error: &io::Error) -> String {
+    details(error).map(|e| e.cause.clone()).unwrap_or_default()
+}
+
+/// La causa en ingles de un fallo que el hijo cuenta: la capa, si su nombre vale, y el error.
+fn layer_cause(what: &str, errno: i32) -> String {
+    let layer = ["Landlock", "seccomp", "MDWE", "no_new_privs"].into_iter().find(|layer| what.starts_with(layer));
+    let errno = (errno != 0).then(|| format!("errno {errno}"));
+    layer.map(str::to_string).into_iter().chain(errno).collect::<Vec<_>>().join(", ")
 }
 
 /// Lee el aviso del hijo: `R` si esta listo; `F`, numero de error y texto si algo ha fallado.
@@ -407,8 +428,9 @@ fn await_ready(status: &UnixStream, child: &Child, patience: u32) -> io::Result<
             if let Some(step) = what.strip_prefix(sys::USERNS) {
                 return Err(no_namespaces(step, errno));
             }
+            let cause = layer_cause(&what, errno);
             let errno = if errno == 0 { String::new() } else { format!(" (error {errno})") };
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("aislamiento, {what}{errno}")))
+            Err(refused(false, cause, format!("aislamiento, {what}{errno}")))
         }
         _ => {
             let end = child.wait(Some(SLICE * SLICES))?;
@@ -449,6 +471,16 @@ mod tests {
         assert!(lacks_profile(&no_namespaces("uid_map", 1)));
         assert!(!lacks_profile(&no_namespaces("clone", 1)));
         assert!(!lacks_profile(&io::Error::other("otra cosa")));
+    }
+
+    /// A quien no lee español se le dice la causa sin el resto del mensaje.
+    #[test]
+    fn the_cause_in_english_names_the_layer_and_the_error() {
+        assert_eq!(cause_in_english(&no_namespaces("setgroups", 13)), "user namespaces, setgroups, errno 13");
+        assert_eq!(layer_cause("Landlock: crear las reglas", 95), "Landlock, errno 95");
+        assert_eq!(layer_cause("la raiz: pivot_root", 13), "errno 13");
+        assert_eq!(layer_cause("el navegador no ha dado paso", 0), "");
+        assert_eq!(cause_in_english(&io::Error::other("otra cosa")), "");
     }
 
     #[test]

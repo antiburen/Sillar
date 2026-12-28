@@ -204,6 +204,7 @@ pub struct Client<P: Platform> {
     pub(crate) scale_manager: Option<u32>,
     pub(crate) viewporter: Option<u32>,
     shape_manager: Option<u32>,
+    pub(crate) activation: Option<u32>,
     pub(crate) cursor: Cursor<P::Pool>,
     ready: bool,
     broken: bool,
@@ -238,6 +239,7 @@ impl<P: Platform> Client<P> {
             scale_manager: None,
             viewporter: None,
             shape_manager: None,
+            activation: None,
             cursor: Cursor::default(),
             ready: false,
             broken: false,
@@ -487,6 +489,7 @@ impl<P: Platform> Client<P> {
         self.lock.relatives = self.optional("zwp_relative_pointer_manager_v1", Kind::RelativeManager)?;
         self.exporter = self.optional("zxdg_exporter_v2", Kind::Exporter)?;
         self.text_device()?;
+        self.activation = self.optional("xdg_activation_v1", Kind::Activation)?;
         self.data_devices()
     }
 

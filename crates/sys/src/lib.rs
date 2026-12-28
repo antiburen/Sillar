@@ -6,8 +6,6 @@ pub mod alloc;
 pub mod crypto;
 #[cfg(target_os = "linux")]
 mod display;
-#[cfg(all(target_os = "linux", feature = "pruebas"))]
-pub mod fake_compositor;
 #[cfg(windows)]
 pub mod install;
 pub mod ipc;

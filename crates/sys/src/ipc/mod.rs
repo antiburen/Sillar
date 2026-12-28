@@ -10,6 +10,8 @@
 mod channel;
 #[cfg(target_os = "linux")]
 mod handoff;
+#[cfg(target_os = "linux")]
+pub(crate) mod loops;
 mod shm;
 
 pub use channel::{AsyncChannel, Channel, IpcError, Limits, Patience};
@@ -23,3 +25,16 @@ pub(crate) use channel::pipe_pair;
 pub(crate) use channel::{STREAM_SEND, receive_stream, send_stream, set_nonblocking, wait_stream};
 #[cfg(target_os = "linux")]
 pub(crate) use shm::{frozen_copy, reopen};
+
+/// Solo para pruebas: lo que necesita el otro extremo del cable de Wayland (`sillar-compositor`).
+#[cfg(all(target_os = "linux", feature = "pruebas"))]
+pub mod stream {
+    pub use super::channel::{STREAM_SEND, receive_stream, send_stream, wait_stream};
+
+    /// Un archivo en memoria con `bytes`, para pasar su descriptor.
+    pub fn file(bytes: &[u8]) -> std::io::Result<std::os::fd::OwnedFd> {
+        let memory = super::SharedMemory::create(bytes.len())?;
+        memory.write(0, bytes)?;
+        memory.descriptor()
+    }
+}

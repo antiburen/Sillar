@@ -33,6 +33,11 @@ pub const SYS_PIDFD_OPEN: c_long = 434;
 pub const SIGKILL: c_int = 9;
 pub const ESRCH: i32 = 3;
 pub const EINTR: i32 = 4;
+/// Para `fcntl`: los permisos sobre un archivo abierto y la senal con la que se avisa de que se rompen.
+pub const F_SETSIG: c_int = 10;
+pub const F_SETLEASE: c_int = 1024;
+pub const F_WRLCK: c_int = 1;
+pub const SIGURG: c_int = 23;
 pub const POLLIN: i16 = 1;
 pub const POLLOUT: i16 = 4;
 pub const MSG_CTRUNC: c_int = 0x8;

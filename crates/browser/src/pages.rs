@@ -597,9 +597,11 @@ fn error(g: &mut Pg, w: &BrowserWindow, e: &ErrorKind) {
     };
     g.p.icon(icon, g.r(x, top, 56.0, 56.0), col);
     let mut y = top + 80.0;
-    let r = g.r(x, y, cw, 40.0);
-    g.text(&title, r, 24.0, t.text, false);
-    y += 52.0;
+    for line in crate::ui::wrap(fonts, &title, 24.0, cw) {
+        g.text(&line, g.r(x, y, cw, 40.0), 24.0, t.text, false);
+        y += 32.0;
+    }
+    y += 20.0;
     y += g.p.paragraph(&text, x, y + g.oy, cw, 14.0, t.text_dim, 22.0) + 10.0;
     if !code.is_empty() {
         g.text(&code, g.r(x, y, cw, 20.0), 11.0, t.text_dim, false);
@@ -818,13 +820,22 @@ pub fn paint_downloads_bubble(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &The
     let Some(anchor) = l.downloads else { return };
     let list: Vec<&crate::app::Download> = sh.downloads.iter().filter(|d| d.incognito == w.incognito).rev().take(5).collect();
     let wdt = 360.0;
-    let h = 56.0 + list.len() as f32 * 62.0 + 52.0;
+    // Un aviso de alguna que va adelante (no hay donde elegir la carpeta).
+    let note = list.iter().filter(|d| d.rec.state != profile::DL_FAILED).find_map(|d| d.reason);
+    let note = note.map_or_else(Vec::new, |n| crate::ui::wrap(p.fonts, n, 12.0, wdt - 40.0));
+    let note_height = if note.is_empty() { 0.0 } else { note.len() as f32 * 18.0 + 8.0 };
+    let h = 56.0 + note_height + list.len() as f32 * 62.0 + 52.0;
     let r = Rect::new((anchor.right() - wdt).max(4.0), anchor.bottom() + 6.0, wdt, h);
     p.shadow(r, 10.0, 18.0, t.shadow);
     p.rrect(r, 10.0, t.menu);
     p.hit(r, Hit::Overlay);
     p.text_in(s::RECENT_DOWNLOADS, Rect::new(r.x + 20.0, r.y + 12.0, wdt - 40.0, 30.0), 15.0, t.text, true, Align::Left);
-    let mut y = r.y + 52.0;
+    let mut y = r.y + 46.0;
+    for line in &note {
+        p.text_in(line, Rect::new(r.x + 20.0, y, wdt - 40.0, 18.0), 12.0, t.text, false, Align::Left);
+        y += 18.0;
+    }
+    y = r.y + 52.0 + note_height;
     for d in list {
         p.icon(Icon::Document, Rect::new(r.x + 20.0, y + 14.0, 24.0, 24.0), t.icon);
         p.text_in(&d.rec.name, Rect::new(r.x + 58.0, y + 4.0, wdt - 80.0, 22.0), 13.0, t.text, false, Align::Left);

@@ -162,7 +162,9 @@ fn a_media_process_that_dies_at_birth_is_retried_once_and_says_how_it_ended() {
     let args = ["media_child_dies", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect();
     let cfg = MediaConfig { null_audio: true, launch_args: Some(args), ..MediaConfig::default() };
     let e = sillar::host::media::MediaHub::new(cfg, Arc::new(|_| {})).check_start().unwrap_err();
-    assert!(e.contains("no arranco") && e.contains("salida 0xC0000142") && e.ends_with("; 2 intentos"), "{e}");
+    // El estado de salida de Unix solo lleva los ocho bits bajos.
+    let code = if cfg!(windows) { "salida 0xC0000142" } else { "salida 0x00000042" };
+    assert!(e.contains("no arranco") && e.contains(code) && e.ends_with("; 2 intentos"), "{e}");
 }
 
 /// Mientras arranca el proceso de medios de un renderer, cerrar ese renderer (lo hace el hilo de

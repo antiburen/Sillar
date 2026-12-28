@@ -351,18 +351,18 @@ fn send_descriptors(fd: i32, data: &[u8], control: &[u64; CONTROL], used: usize)
 // en los dos sentidos, sin tramas, y una espera sobre ese socket y el aviso de despertar.
 
 /// Descriptores que se mandan de una vez, como mucho.
-pub(crate) const STREAM_SEND: usize = BATCH;
+pub const STREAM_SEND: usize = BATCH;
 /// Sitio para los de una lectura: el otro extremo puede juntar mas de los que aqui se mandan.
 const STREAM_CONTROL: usize = 2 + 32 / 2;
 
 /// Escribe sin esperar. Los descriptores (hasta [`STREAM_SEND`]) van con el primer byte.
-pub(crate) fn send_stream(socket: &UnixStream, data: &[u8], fds: &[OwnedFd]) -> io::Result<usize> {
+pub fn send_stream(socket: &UnixStream, data: &[u8], fds: &[OwnedFd]) -> io::Result<usize> {
     let (control, used) = rights(fds.iter().map(AsRawFd::as_raw_fd));
     usize::try_from(send_descriptors(socket.as_raw_fd(), data, &control, used)).map_err(|_| io::Error::last_os_error())
 }
 
 /// Lee sin esperar y apunta en `arrived` los descriptores que vengan. Si no han cabido todos, es un error.
-pub(crate) fn receive_stream(socket: &UnixStream, buf: &mut [u8], arrived: &mut Vec<OwnedFd>) -> io::Result<usize> {
+pub fn receive_stream(socket: &UnixStream, buf: &mut [u8], arrived: &mut Vec<OwnedFd>) -> io::Result<usize> {
     let mut cut = false;
     let n = receive::<STREAM_CONTROL>(socket.as_raw_fd(), buf, Some(arrived), &mut cut);
     let n = usize::try_from(n).map_err(|_| io::Error::last_os_error())?;
@@ -383,13 +383,7 @@ pub(crate) fn set_nonblocking(fd: &OwnedFd) -> io::Result<()> {
 /// Espera a que haya algo que leer en `socket` o en `wake`, a que `socket` admita escritura (si `write`), a
 /// que se mueva alguna de `others` (descriptor y si es para escribir) o a que pase `timeout`. Dice que:
 /// (leer, escribir, despertar). Un corte cuenta como algo que leer.
-pub(crate) fn wait_stream(
-    socket: &UnixStream,
-    write: bool,
-    wake: &UnixStream,
-    others: &[(i32, bool)],
-    timeout: Option<Duration>,
-) -> io::Result<(bool, bool, bool)> {
+pub fn wait_stream(socket: &UnixStream, write: bool, wake: &UnixStream, others: &[(i32, bool)], timeout: Option<Duration>) -> io::Result<(bool, bool, bool)> {
     let ms = timeout.map_or(-1, |t| i32::try_from(t.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));
     let events = if write { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN };
     let mut fds = vec![libc::pollfd { fd: socket.as_raw_fd(), events, revents: 0 }, libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 }];

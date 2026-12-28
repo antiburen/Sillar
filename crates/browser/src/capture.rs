@@ -24,12 +24,17 @@ pub(crate) fn config(test: bool, dir: Option<&Path>, launch_args: Option<Vec<OsS
     if test {
         return Some(Config { source: sillar_capture::broker::Source::Fake, key: key(dir)?, launch_args });
     }
+    // En Linux las paginas tienen `mediaDevices` y se les dice que no hay aparatos.
+    #[cfg(target_os = "linux")]
+    if !test {
+        return Some(Config { source: sillar_capture::broker::Source::System, key: key(dir)?, launch_args });
+    }
     let _ = (test, dir, launch_args);
     None
 }
 
 /// La clave guardada en `dir`, o una nueva que se guarda. Sin directorio, una para esta sesion.
-#[cfg(feature = "pruebas")]
+#[cfg(any(feature = "pruebas", target_os = "linux"))]
 fn key(dir: Option<&Path>) -> Option<sillar_capture::IdKey> {
     let kept = dir.and_then(|d| profile::load_file(&d.join(KEY_FILE), None)).and_then(|k| <[u8; 32]>::try_from(k).ok());
     match kept {

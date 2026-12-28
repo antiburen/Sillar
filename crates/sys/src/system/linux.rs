@@ -55,8 +55,21 @@ pub fn session_disconnected() -> bool {
     false
 }
 
-pub(super) fn someone_has_open(_file: &Path) -> io::Result<bool> {
-    Err(unsupported("saber quien tiene abierto un archivo"))
+/// Un permiso de escritura (`F_SETLEASE`, `fcntl(2)`) solo se concede si nadie mas tiene abierto el
+/// archivo, tampoco este proceso; se suelta al cerrarlo. Si otro lo abre mientras, el nucleo avisa
+/// con SIGURG, que sin manejador no hace nada (la de por defecto, SIGIO, terminaria el proceso).
+pub(super) fn someone_has_open(file: &Path) -> io::Result<bool> {
+    let file = File::open(file)?;
+    let fcntl = |command: std::ffi::c_int, value: std::ffi::c_int| {
+        // SAFETY: descriptor de `file`, abierto; las dos ordenes llevan un entero y no tocan memoria.
+        libc::check(unsafe { libc::fcntl(file.as_raw_fd(), command, value) })
+    };
+    fcntl(libc::F_SETSIG, libc::SIGURG)?;
+    match fcntl(libc::F_SETLEASE, libc::F_WRLCK) {
+        Ok(_) => Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(true),
+        Err(e) => Err(e),
+    }
 }
 
 pub(super) fn windows_version() -> Option<(u32, u32, u32)> {
@@ -344,7 +357,20 @@ mod tests {
         assert_eq!(LowMemoryMonitor::new().unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert_eq!(mark_from_internet(Path::new("a")).unwrap_err().kind(), io::ErrorKind::Unsupported);
         assert_eq!(open_external("mailto:a@b.c").unwrap_err().kind(), io::ErrorKind::Unsupported);
-        assert_eq!(someone_has_open(Path::new("a")).unwrap_err().kind(), io::ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn an_open_file_is_known_until_it_is_closed() {
+        let dir = folder("abierto");
+        let path = dir.join("a");
+        std::fs::write(&path, b"x").unwrap();
+        assert!(!someone_has_open(&path).unwrap());
+        let held = File::open(&path).unwrap();
+        assert!(someone_has_open(&path).unwrap());
+        drop(held);
+        assert!(!someone_has_open(&path).unwrap());
+        assert_eq!(someone_has_open(&dir.join("no")).unwrap_err().kind(), io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn folder(name: &str) -> PathBuf {

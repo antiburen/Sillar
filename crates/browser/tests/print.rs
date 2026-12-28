@@ -142,7 +142,8 @@ fn ctrl_p_saves_the_page_as_a_pdf() {
     // El verde de la pagina solo sale con los graficos de fondo.
     assert!(!drawn(&without).contains("0 0.502 0 rg"));
     assert!(drawn(&with).contains("0 0.502 0 rg"), "{}", drawn(&with));
-    assert!(mark.contains("ZoneId=3"), "sin la marca de internet");
+    // La marca de venido de internet es de Windows: donde no la hay no se inventa otra.
+    assert_eq!(mark.contains("ZoneId=3"), cfg!(windows), "la marca de internet: {mark:?}");
     assert!(left.is_empty(), "quedan temporales: {left:?}");
 }
 

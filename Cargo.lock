@@ -11,6 +11,7 @@ dependencies = [
  "sillar-capture",
  "sillar-captureproc",
  "sillar-codec",
+ "sillar-compositor",
  "sillar-crypto",
  "sillar-devices",
  "sillar-drag",
@@ -27,6 +28,7 @@ dependencies = [
  "sillar-net",
  "sillar-profile",
  "sillar-protocol",
+ "sillar-question-guard",
  "sillar-renderer",
  "sillar-replace",
  "sillar-setup",
@@ -143,6 +145,14 @@ dependencies = [
  "sillar-gfx",
  "sillar-layout",
  "sillar-text",
+]
+
+[[package]]
+name = "sillar-compositor"
+version = "0.1.0"
+dependencies = [
+ "sillar-sys",
+ "sillar-wayland",
 ]
 
 [[package]]
@@ -746,6 +756,13 @@ version = "0.1.0"
 [[package]]
 name = "sillar-pulse"
 version = "0.1.0"
+
+[[package]]
+name = "sillar-question-guard"
+version = "0.1.0"
+dependencies = [
+ "sillar-protocol",
+]
 
 [[package]]
 name = "sillar-renderer"

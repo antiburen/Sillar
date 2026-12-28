@@ -352,6 +352,13 @@ pub const PRINT_TEXT: &Text = &Text::new("La página se guardará como un archiv
 pub const PRINT_BACKGROUNDS: &Text = &Text::new("Gráficos de fondo", "Background graphics");
 pub const PRINT_SAVE: &Text = &Text::new("Guardar", "Save");
 pub const PRINT_FAILED: &Text = &Text::new("No se pudo guardar el PDF.", "The PDF could not be saved.");
+pub const DL_NO_PICKER: &Text =
+    &Text::new("No hay selector de archivos: se guarda en la carpeta de descargas.", "There is no file picker yet: saved to your Downloads folder.");
+/// Al salir, donde el sistema no tiene donde guardar la clave del perfil.
+pub const COOKIES_NOT_KEPT: &Text = &Text::new(
+    "En este sistema aún no se guardan cookies, historial, marcadores ni contraseñas: solo los ajustes.",
+    "Cookies, history, bookmarks and passwords are not saved on this system yet: only settings are.",
+);
 pub const PDF_FILES: &Text = &Text::new("Documentos PDF", "PDF documents");
 pub const HANG_TITLE: &Text = &Text::new("La página no responde", "Page unresponsive");
 pub const HANG_TEXT: &Text = &Text::new("Puedes esperar a que responda o salir de la página.", "You can wait for it to become responsive or exit the page.");
@@ -425,6 +432,11 @@ pub const PROFILE_HUNG: &Text = &Text::new(
 pub const PROFILE_OLDER: &Text = &Text::new(
     "Hay abierta una versión anterior del navegador, que no puede compartir tus datos con esta. Ciérrala y pulsa Reintentar.",
     "An older version of the browser is open and cannot share your data with this one. Close it, then press Retry.",
+);
+/// Como `PROFILE_BUSY`, sin nombrar herramientas de Windows.
+pub const PROFILE_BUSY_LINUX: &Text = &Text::new(
+    "El navegador ya está abierto y no responde. Ciérralo y vuelve a intentarlo.",
+    "The browser is already open and is not responding. Close it and try again.",
 );
 pub const PROFILE_BUSY: &Text = &Text::new(
     "El navegador ya está abierto y no responde. Ciérralo (si hace falta, desde el Administrador de tareas) y vuelve a intentarlo.",
@@ -852,6 +864,8 @@ pub const ALL: &[(&str, &Text)] = &[
     ("PRINT_BACKGROUNDS", PRINT_BACKGROUNDS),
     ("PRINT_SAVE", PRINT_SAVE),
     ("PRINT_FAILED", PRINT_FAILED),
+    ("DL_NO_PICKER", DL_NO_PICKER),
+    ("COOKIES_NOT_KEPT", COOKIES_NOT_KEPT),
     ("PDF_FILES", PDF_FILES),
     ("HANG_TITLE", HANG_TITLE),
     ("HANG_TEXT", HANG_TEXT),
@@ -901,6 +915,7 @@ pub const ALL: &[(&str, &Text)] = &[
     ("STARTUP_CONTINUE", STARTUP_CONTINUE),
     ("PROFILE_HUNG", PROFILE_HUNG),
     ("PROFILE_OLDER", PROFILE_OLDER),
+    ("PROFILE_BUSY_LINUX", PROFILE_BUSY_LINUX),
     ("PROFILE_BUSY", PROFILE_BUSY),
     ("SET_DOWNLOAD_DIR", SET_DOWNLOAD_DIR),
     ("SET_ASK_DOWNLOAD", SET_ASK_DOWNLOAD),

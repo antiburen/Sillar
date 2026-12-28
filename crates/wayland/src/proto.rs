@@ -30,6 +30,7 @@ pub enum Kind {
     FractionalScale,
     ShapeManager,
     ShapeDevice,
+    Activation,
     DataManager,
     DataDevice,
     DataSource,
@@ -57,7 +58,7 @@ impl Kind {
             Kind::Registry => 2,
             Kind::Callback | Kind::Shm | Kind::Buffer | Kind::WmBase | Kind::XdgSurface | Kind::FractionalScale => 1,
             Kind::Compositor | Kind::ShmPool | Kind::Positioner | Kind::Region => 0,
-            Kind::Viewporter | Kind::Viewport | Kind::ScaleManager | Kind::ShapeManager | Kind::ShapeDevice => 0,
+            Kind::Viewporter | Kind::Viewport | Kind::ScaleManager | Kind::ShapeManager | Kind::ShapeDevice | Kind::Activation => 0,
             Kind::DataManager | Kind::PrimaryManager => 0,
             Kind::TextManager | Kind::Constraints | Kind::RelativeManager | Kind::Exporter => 0,
             Kind::RelativePointer | Kind::Exported => 1,
@@ -174,6 +175,10 @@ pub mod xdg_surface {
     pub const GET_POPUP: u16 = 2;
     pub const ACK_CONFIGURE: u16 = 4;
     pub const CONFIGURE: u16 = 0;
+}
+pub mod activation {
+    pub const DESTROY: u16 = 0;
+    pub const ACTIVATE: u16 = 2;
 }
 pub mod toplevel {
     pub const DESTROY: u16 = 0;

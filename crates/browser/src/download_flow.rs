@@ -43,19 +43,23 @@ impl App {
     }
 
     /// Donde guardar una descarga llamada `name`: la carpeta de descargas (con el nombre ya
-    /// reservado) o lo que elija el usuario si quiere que se le pregunte (`None` si cancela).
-    pub(crate) fn download_path(&self, w: usize, name: &str) -> Option<PathBuf> {
+    /// reservado) o lo que elija el usuario si quiere que se le pregunte (`None` si cancela). Donde
+    /// no hay selector va a la carpeta, con el aviso que hay que ensenar.
+    pub(crate) fn download_path(&self, w: usize, name: &str) -> Option<(PathBuf, Option<&'static str>)> {
         let dir = self.s.profile.download_dir(self.s.custom_profile);
         // Sin los ajustes no se sabe si queria que se le preguntara: se le pregunta.
-        if (self.s.profile.settings.ask_download_location || self.s.profile.settings_unread()) && !self.s.test {
+        let ask = self.s.profile.settings.ask_download_location || self.s.profile.settings_unread();
+        let mut note = None;
+        // Las pruebas no abren dialogos; en Linux aun no hay ninguno que abrir.
+        if ask && (!self.s.test || cfg!(target_os = "linux")) {
             match sillar_sys::window::dialog::save_file_in(Some(&self.windows[w].win), s::SAVE_AS, &[], name, Some(&dir)) {
-                Ok(Some(p)) => Some(p),
-                _ => None,
+                Ok(chosen) => return chosen.map(|p| (p, None)),
+                Err(e) if cfg!(target_os = "linux") && e.kind() == std::io::ErrorKind::Unsupported => note = Some(s::DL_NO_PICKER.get()),
+                Err(_) => return None,
             }
-        } else {
-            let _ = std::fs::create_dir_all(&dir);
-            nav::reserve_download_path(&dir, name).ok()
         }
+        let _ = std::fs::create_dir_all(&dir);
+        nav::reserve_download_path(&dir, name).ok().map(|p| (p, note))
     }
 
     /// Descarga `url` sin navegar (boton «Descargar» del visor de PDF). La peticion sale del
@@ -72,7 +76,7 @@ impl App {
     /// Empieza una descarga pidiendola desde el navegador, con las cookies del perfil de la ventana.
     pub(crate) fn fetch_download(&mut self, w: usize, url: Url, name: String, validator: Option<String>) {
         let incog = self.windows[w].incognito;
-        let Some(path) = self.download_path(w, &name) else { return };
+        let Some((path, reason)) = self.download_path(w, &name) else { return };
         let id = self.s.id();
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
         let rec = DownloadRecord {
@@ -90,7 +94,7 @@ impl App {
         req.allow_http_fallback = req.url.scheme() == "http";
         let fetch = self.s.ctx(incog).client.fetch(req);
         let cancel = fetch.canceller();
-        self.s.downloads.push(Download { id, incognito: incog, rec, cancel: Some(cancel), validator, partial: None, reason: None });
+        self.s.downloads.push(Download { id, incognito: incog, rec, cancel: Some(cancel), validator, partial: None, reason });
         nav::spawn_resume(fetch, self.s.inbox.clone(), id, path, 0);
         if let Some(win) = self.windows.get_mut(w) {
             win.overlay = Some(Overlay::Downloads);
@@ -279,7 +283,7 @@ impl App {
         let incog = self.windows[w].incognito;
         let Held { head, decide, cancel, .. } = held;
         let name = download_queue::suggested_name(&head);
-        let Some(path) = self.download_path(w, &name) else {
+        let Some((path, reason)) = self.download_path(w, &name) else {
             let _ = decide.send(Decision::Cancel);
             return;
         };
@@ -301,7 +305,7 @@ impl App {
             return;
         }
         let validator = download_queue::validator(&head);
-        self.s.downloads.push(Download { id, incognito: incog, rec, cancel, validator, partial: None, reason: None });
+        self.s.downloads.push(Download { id, incognito: incog, rec, cancel, validator, partial: None, reason });
         if let Some(win) = self.windows.get_mut(w) {
             win.overlay = Some(Overlay::Downloads);
             win.redraw();

@@ -119,7 +119,26 @@ pub enum Request {
     RelativeDone,
     Export(usize),
     Unexport,
+    /// `xdg_activation_v1.activate`: el testigo y la superficie.
+    Activate {
+        token: String,
+        surface: usize,
+    },
 }
+
+/// Lo que un escritorio hace por su cuenta, para quien lanza el programa entero contra este: el teclado y
+/// el foco a la ventana mas nueva (y a la anterior cuando se va), y contestar a maximizar, pantalla completa,
+/// minimizar (`suspended`) y activar.
+#[derive(Default)]
+struct Desktop {
+    keymap: &'static [u8],
+    /// Las ventanas a la vista, la del foco la ultima.
+    stack: Vec<usize>,
+    focused: Option<usize>,
+}
+
+/// El tamano de la pantalla, el mismo que anuncia `wl_output`.
+const SCREEN: (u32, u32) = (1920, 1080);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Object {
@@ -160,6 +179,7 @@ enum Object {
     Relative,
     Exporter,
     Exported,
+    Activation,
 }
 
 /// El primer identificador de los que reparte el servidor.
@@ -219,6 +239,8 @@ pub struct Surface {
     pub destination: Option<(i32, i32)>,
     pub buffer_scale: i32,
     pub gone: bool,
+    /// Minimizada por el escritorio.
+    suspended: bool,
     /// Bufer puesto.
     pub mapped: bool,
     /// Lo que se ve: BGRA, filas seguidas.
@@ -269,6 +291,7 @@ pub struct Fake<S: Files> {
     shape_device: u32,
     serial: u32,
     data: Transfers<S::Fd>,
+    desktop: Option<Desktop>,
 }
 
 impl<S: Files> Fake<S> {
@@ -308,7 +331,69 @@ impl<S: Files> Fake<S> {
             shape_device: 0,
             serial: 100,
             data: Transfers { devices: [0; 2], sources: Vec::new(), selection: [None; 2], wanted: VecDeque::new(), drag: 0, accepted: false, action: 0 },
+            desktop: None,
         }
+    }
+
+    /// Desde ahora se porta como un escritorio (`Desktop`), con `keymap` como mapa de teclado.
+    pub fn act_as_desktop(&mut self, keymap: &'static [u8]) {
+        self.globals.extend([("wl_data_device_manager", 3), ("wp_viewporter", 1), ("xdg_activation_v1", 1)]);
+        self.desktop = Some(Desktop { keymap, ..Desktop::default() });
+    }
+
+    /// Si alguna ventana que se ve espera su aviso de fotograma.
+    pub fn frame_wanted(&self) -> bool {
+        (0..self.surfaces.len()).any(|i| self.surfaces[i].frame.is_some() && !self.surfaces[i].suspended)
+    }
+
+    /// Cumple los avisos de las ventanas que se ven.
+    pub fn frames(&mut self) {
+        for i in 0..self.surfaces.len() {
+            if !self.surfaces[i].suspended {
+                self.frame(i);
+            }
+        }
+    }
+
+    /// Pone `i` delante con el foco, o la saca de la pila si no `shown`.
+    fn stacked(&mut self, i: usize, shown: bool) {
+        let Some(desktop) = &mut self.desktop else { return };
+        desktop.stack.retain(|&s| s != i);
+        if shown {
+            desktop.stack.push(i);
+        }
+        let (old, new) = (desktop.focused, desktop.stack.last().copied());
+        if old == new || self.keyboard == 0 {
+            return;
+        }
+        desktop.focused = new;
+        if let Some(old) = old.filter(|&o| !self.surfaces[o].gone) {
+            self.key_leave(old);
+        }
+        if let Some(new) = new {
+            self.key_enter(new);
+        }
+    }
+
+    /// La respuesta de un escritorio a lo que pide una ventana.
+    fn answer_toplevel(&mut self, i: usize, request: &Request) {
+        if self.desktop.is_none() {
+            return;
+        }
+        let (size, state) = match request {
+            Request::Maximize => (SCREEN, Some(toplevel::STATE_MAXIMIZED)),
+            Request::Fullscreen => (SCREEN, Some(toplevel::STATE_FULLSCREEN)),
+            Request::Unmaximize | Request::Unfullscreen => ((0, 0), None),
+            Request::Minimize => {
+                self.surfaces[i].suspended = true;
+                self.stacked(i, false);
+                self.configure(i, 0, 0, &[toplevel::STATE_SUSPENDED]);
+                return;
+            }
+            _ => return,
+        };
+        let states: Vec<u32> = state.into_iter().chain([toplevel::STATE_ACTIVATED]).collect();
+        self.configure(i, size.0, size.1, &states);
     }
 
     /// Lo llegado del cliente.
@@ -425,6 +510,10 @@ impl<S: Files> Fake<S> {
             (Object::Seat, proto::seat::GET_KEYBOARD) => {
                 self.keyboard = r.uint()?;
                 self.create(self.keyboard, Object::Keyboard);
+                if let Some(text) = self.desktop.as_ref().map(|d| d.keymap) {
+                    self.keymap(1, text, text.len() as u32);
+                    self.repeat_info(0, 0);
+                }
             }
             (Object::Seat, proto::seat::RELEASE) | (Object::Pointer, proto::pointer::RELEASE) => self.destroy(id),
             (Object::Keyboard, proto::keyboard::RELEASE) | (Object::Output, proto::output::RELEASE) => self.destroy(id),
@@ -545,7 +634,18 @@ impl<S: Files> Fake<S> {
                 self.requests.push(Request::Ack(serial));
             }
             (Object::XdgSurface(_), proto::xdg_surface::DESTROY) => self.destroy(id),
-            (Object::Toplevel(_), _) => self.toplevel_request(id, opcode, &mut r)?,
+            (Object::Toplevel(i), _) => self.toplevel_request(id, i, opcode, &mut r)?,
+            (Object::Activation, proto::activation::ACTIVATE) => {
+                let token = r.string()?.to_string();
+                let surface = r.uint()?;
+                let Some(Object::Surface(i)) = self.objects.get(&surface).copied() else { return Err(Error::Protocol("sin superficie")) };
+                self.requests.push(Request::Activate { token, surface: i });
+                if std::mem::take(&mut self.surfaces[i].suspended) {
+                    self.configure(i, 0, 0, &[toplevel::STATE_ACTIVATED]);
+                }
+                self.stacked(i, true);
+            }
+            (Object::Activation, proto::activation::DESTROY) => self.destroy(id),
             (Object::DataManager(..) | Object::DataDevice(_) | Object::DataSource(_) | Object::DataOffer(_), _) => {
                 self.data_request(id, object, opcode, &mut r)?
             }
@@ -585,6 +685,7 @@ impl<S: Files> Fake<S> {
                 self.outputs.push(id);
             }
             "wp_viewporter" => self.create(id, Object::Viewporter),
+            "xdg_activation_v1" => self.create(id, Object::Activation),
             "wl_data_device_manager" => self.create(id, Object::DataManager(false)),
             "zwp_primary_selection_device_manager_v1" => self.create(id, Object::DataManager(true)),
             "wp_fractional_scale_manager_v1" => self.create(id, Object::ScaleManager),
@@ -605,6 +706,7 @@ impl<S: Files> Fake<S> {
                 let id = self.surfaces[i].id;
                 self.surfaces[i].mapped = false;
                 self.surfaces[i].gone = true;
+                self.stacked(i, false);
                 // Los avisos de fotograma se van con su superficie.
                 for callback in [self.surfaces[i].frame.take(), self.surfaces[i].new_frame.take()].into_iter().flatten() {
                     self.destroy(callback);
@@ -653,6 +755,7 @@ impl<S: Files> Fake<S> {
                 (s.mapped, s.initial_commit, s.acked, s.fixed) = (false, false, None, None);
                 s.sent.clear();
                 self.held.retain(|h| h.0 != i);
+                self.stacked(i, false);
             }
             Some(id) => self.present(i, id, damage)?,
             None => {
@@ -705,8 +808,12 @@ impl<S: Files> Fake<S> {
                 }
             }
         }
-        surface.mapped = true;
+        let first = !std::mem::replace(&mut surface.mapped, true);
+        let window = surface.toplevel != 0 && !surface.suspended;
         self.requests.push(Request::Present { width: size.0, height: size.1, damage });
+        if first && window {
+            self.stacked(i, true);
+        }
         self.held.push((i, id, pixels));
         if self.auto_release {
             self.release();
@@ -714,7 +821,7 @@ impl<S: Files> Fake<S> {
         Ok(())
     }
 
-    fn toplevel_request(&mut self, id: u32, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+    fn toplevel_request(&mut self, id: u32, i: usize, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
         let request = match opcode {
             toplevel::DESTROY => {
                 self.destroy(id);
@@ -745,6 +852,7 @@ impl<S: Files> Fake<S> {
             }
             _ => return Err(Error::Protocol("peticion de ventana desconocida")),
         };
+        self.answer_toplevel(i, &request);
         self.requests.push(request);
         Ok(())
     }

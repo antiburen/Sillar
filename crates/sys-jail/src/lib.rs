@@ -54,6 +54,6 @@ pub use enter::{MARK, Status, enter_if_marked, read_meminfo, status, verify_ente
 #[cfg(target_os = "linux")]
 pub use landlock::landlock_abi;
 #[cfg(target_os = "linux")]
-pub use launch::{CHANNEL_FD, GROWTH, STACK_MARGIN, Spawn, ZONES_FD, lacks_profile, launch, launch_detached, probe};
+pub use launch::{CHANNEL_FD, GROWTH, STACK_MARGIN, Spawn, ZONES_FD, cause_in_english, lacks_profile, launch, launch_detached, probe};
 #[cfg(target_os = "linux")]
 pub use seal::{Error, Limits, MAX_TASKS, Sealed, Speculation, Step, seal, verify};

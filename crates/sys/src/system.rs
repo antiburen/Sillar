@@ -56,7 +56,8 @@ pub fn set_sparse(file: &File) -> io::Result<()> {
 
 /// Si alguien, este proceso incluido, tiene abierto `file`: en Windows, que no se deje abrir sin
 /// compartirlo con nadie (tambien lo dice de un archivo que no se puede abrir por otra causa). En
-/// Linux todavia no se sabe preguntar.
+/// Linux, que no se conceda un permiso de escritura sobre el: solo se sabe de archivos del usuario y
+/// donde el sistema de archivos los da; en los demas, error.
 pub fn someone_has_open(file: &Path) -> io::Result<bool> {
     os::someone_has_open(file)
 }

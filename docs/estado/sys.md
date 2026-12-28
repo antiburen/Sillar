@@ -33,16 +33,23 @@ inhibición del reposo y los diálogos de abrir, guardar y elegir carpeta (`File
 contra un compositor de mentira y, a mano, contra GNOME 46 sin pantalla (`cargo run -p sillar-sys --example ventana`).
 Ahí el navegador carga y usa
 páginas `http` y `file:` (texto, CSS, imágenes, formularios, JavaScript, enlaces, historial, pestañas). Lo prueba de
-extremo a extremo `cargo test -p sillar --test linux_page`, desde una ruta con el perfil de AppArmor: usa el compositor
-de mentira servido por un socket (`fake_compositor`, solo con `pruebas`) y falla, sin saltarse, si no puede aislar.
+extremo a extremo `cargo test -p sillar --test linux_page` y `--test linux_instance`, desde una ruta con el perfil de
+AppArmor: usan el compositor de mentira servido por un socket (`sillar-compositor`) y fallan, sin saltarse, si no
+pueden aislar. Las demás que abren ventana corren sin escritorio con `cargo x compositor -- cargo x probar completo`
+(con `--jaula <carpeta>` donde haga falta el perfil); lo que allí no se puede se dice en `pruebas/linux.txt`.
+
+Un segundo arranque con el mismo perfil le pasa la dirección al que está abierto por un socket de `XDG_RUNTIME_DIR`
+(solo del usuario; los dos extremos comprueban el usuario del otro) con su testigo de `xdg-activation-v1`, y ese trae
+la ventana al frente si el compositor lo admite. `navigator.mediaDevices`, la geolocalización, los mandos y las voces
+existen y contestan que no hay ninguno.
 La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Downloads`.
 
 No soportado o pendiente:
 - Linux: la clave de lo sellado del perfil va en un archivo que solo lee el usuario (ver [crypto](crypto.md)), así que
   no protege de otros programas suyos; con el llavero del escritorio todavía no se guarda nada.
-- Linux, navegador: sin portal de escritorio no hay selector de archivos (con «preguntar dónde guardar», la descarga se cancela
-  sin aviso). El método de entrada se activa también en los campos de contraseña: falta llamar a `set_ime_password`. Un segundo arranque sobre el mismo perfil no puede
-  pasar la dirección al primero: espera 5 s, lo dice por la salida de errores y acaba.
+- Linux, navegador: sin portal de escritorio no hay selector de archivos (con «preguntar dónde guardar», la descarga va
+  a la carpeta de descargas y la lista lo dice). Sin `XDG_RUNTIME_DIR` un segundo arranque no puede pasar la dirección:
+  espera 5 s, lo dice y acaba. Eso depende de esa carpeta: dos arranques con carpetas distintas no se ven.
 - Linux, captura: Wayland solo dice que la ventana no se ve si el compositor lo cuenta (`suspended`), y tarde: la regla
   de no abrir sin indicador a la vista no se cumple siempre. Hoy no hay cámara ni micrófono reales; hay que resolverlo
   antes de ponerlos.
@@ -69,13 +76,17 @@ No soportado o pendiente:
   aún no hace ninguna de las dos cosas. Sin el propósito del campo (`set_content_type`) ni los idiomas.
 - Linux, puntero: si el compositor suelta el encierro sin quitar el foco no hay suceso que lo diga (lo vuelve a poner
   él). Sin las dos extensiones, `lock_pointer` contesta `false`.
-- Linux, ventanas: sin ventanas flotantes, panel multimedia ni mensajes entre procesos del bucle (`send_to_loop`).
-  `activate` no hace nada y no hay posiciones en pantalla. `is_minimized` es lo que el compositor dice que no se ve
+- Linux, ventanas: sin panel multimedia. Las flotantes son ventanas corrientes: Wayland no deja ponerlas encima de las
+  demás. `activate` solo trae la ventana al frente con el testigo de quien mandó el último mensaje, y no hay posiciones en
+  pantalla. `is_minimized` es lo que el compositor dice que no se ve
   (`suspended`, `xdg_wm_base` 6; GNOME lo dice a los pocos segundos) y `restore` no puede sacar de ahí. Las emergentes
   no piden agarre: no reciben el teclado ni se cierran al pulsar fuera, y moverlas las crea de nuevo. Los cursores
   animados se quedan en su primer fotograma, y sin `cursor-shape-v1` se piden al tema a escala entera. Se conecta por
   `WAYLAND_DISPLAY` y `XDG_RUNTIME_DIR` (no por `WAYLAND_SOCKET`); un compositor sin lo mínimo (`wl_compositor` 4,
   `wl_shm`, `wl_seat` 5, `xdg_wm_base` 2) da error.
+- Linux, procesos: ninguno pasa a segundo plano (`set_background` contesta que no está): sin privilegios el núcleo deja
+  bajar la prioridad de un proceso pero no devolvérsela, y uno bajado sin vuelta se daría por colgado o iría lento ya
+  a la vista.
 - Linux, teclado: los nombres de símbolo que no están en la tabla no escriben nada. El `keyCode` de la puntuación sigue
   a Windows en las disposiciones española, latinoamericana, alemana y francesa; en las demás sale de la posición. Las
   líneas de Compose que piden modificadores se saltan, y dos nombres de un mismo carácter (el antiguo y el Unicode) no

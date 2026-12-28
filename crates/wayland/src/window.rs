@@ -491,6 +491,16 @@ impl<P: Platform> Client<P> {
         self.ask(id, proto::toplevel::SET_MIN_SIZE, &[side(width), side(height)])
     }
 
+    /// Pide traer la ventana al frente con el testigo de quien lo lanzo (`xdg-activation-v1`); el compositor
+    /// decide. `false`: no ofrece el protocolo y no se ha pedido nada.
+    pub fn activate(&mut self, id: u32, token: &str) -> Result<bool, Error> {
+        self.alive()?;
+        let surface = self.windows.get(&id).ok_or_else(unknown)?.surface;
+        let Some(manager) = self.activation else { return Ok(false) };
+        self.conn.request(manager, proto::activation::ACTIVATE, &[Arg::Str(token), Arg::Uint(surface)])?;
+        Ok(true)
+    }
+
     pub fn set_maximized(&mut self, id: u32, on: bool) -> Result<(), Error> {
         let opcode = if on { proto::toplevel::SET_MAXIMIZED } else { proto::toplevel::UNSET_MAXIMIZED };
         self.ask(id, opcode, &[])
