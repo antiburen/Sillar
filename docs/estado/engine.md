@@ -92,8 +92,16 @@ No soportado o pendiente:
 - Al abrir un menú desplegable hecho con scripts puede quedar una franja sin repintar junto a él.
 - La lista de pintado se graba una vez por fotograma (al entregarlo), no en cada tarea; un `scrollTo` de script que cae
   dentro de lo grabado solo la mueve, y un cambio solo de colores, fondos o sombras conserva el orden de pintado.
-- Pendiente en el coste por pasada: cambiar `transform` vuelve a colocar la cadena de ancestros (Blink solo
-  recalcula el desbordamiento), las cajas con barra de desplazamiento propia se colocan dos veces y no hay límites de
+- Cambiar `transform`, `translate`, `rotate` o `scale` no vuelve a colocar: se rehace el desbordamiento de los
+  antepasados. Si coloca cuando hay scroll snap, escritura vertical, multicolumna por encima, raiz o `<body>`,
+  cambia el bloque contenedor de algo posicionado o cambian las barras de desplazamiento.
+- Cambiar solo margenes, rellenos o `gap` de cajas de bloque, flex o grid vuelve a colocarlas sin rehacerlas ni
+  dar forma otra vez a su texto. No vale para cajas en linea o `inline-block`, escritura vertical ni si cambia que
+  los margenes atraviesen la caja.
+- Al grabar otra vez la misma lista de pintado se saltan por tramos los fondos y el texto que caen lejos; los bordes
+  colapsados de fuera no se resuelven.
+- Pendiente en el coste por pasada: tras cambiar la geometria la lista de pintado del documento se hace entera, al
+  grabar no se reutilizan las ordenes ya hechas, las cajas con barra de desplazamiento propia se colocan dos veces y no hay límites de
   relayout; las hojas de los árboles de sombra se recogen recorriéndolos tras cada cambio del DOM.
 - Animaciones CSS: un elemento con `display: none` las mantiene (Chrome las cancela) y un recálculo completo reinicia
   las de los árboles de sombra.

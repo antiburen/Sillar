@@ -594,9 +594,8 @@ impl<'a> Painter<'a> {
         if moved {
             self.transforms += 1;
             let p = self.l.geo().placed[i as usize];
-            let at = self.l.offset(self.l.geo(), i);
             let up = if p.parent == NONE { (0.0, 0.0) } else { self.shared.origin[p.parent as usize] };
-            let m = Affine::translate(up.0 + at.0, up.1 + at.1).then_outer(transform_of(&st, reference_box(&st, self.frag(i)), self.l.motion(self.l.geo(), i)));
+            let m = self.l.paint_matrix(i, up);
             self.push(PaintKind::PushTransform(m), Rect::default(), bx, i);
         }
         let list = if real { self.collect(i, NONE) } else { Vec::new() };
@@ -895,7 +894,10 @@ pub struct GlyphRun<'a> {
 impl Layout {
     /// Lista de pintado con los desplazamientos actuales.
     pub fn paint(&self) -> &[PaintItem] {
-        self.painted.get_or_init(|| self.build_paint())
+        self.painted.get_or_init(|| {
+            self.lists.set(self.lists.get() + 1);
+            self.build_paint()
+        })
     }
 
     fn build_paint(&self) -> Vec<PaintItem> {
@@ -936,6 +938,46 @@ impl Layout {
             self.listed.set(p.out.len());
         }
         p.out
+    }
+
+    /// La matriz del `PushTransform` del fragmento colocado `i`, cuyo padre empieza en `up`.
+    fn paint_matrix(&self, i: u32, up: (f32, f32)) -> Affine {
+        let g = self.geo();
+        let f = self.frag(i);
+        let st = self.tree.paint_style(f.bx);
+        let at = self.offset(g, i);
+        Affine::translate(up.0 + at.0, up.1 + at.1).then_outer(transform_of(st, reference_box(st, f), self.motion(g, i)))
+    }
+
+    /// La esquina de `i` en el espacio de su ancestro transformado mas cercano (ver
+    /// [`Prepared::origin`]).
+    fn paint_origin(&self, mut i: u32) -> (f32, f32) {
+        let g = self.geo();
+        let mut o = (0.0, 0.0);
+        while i != NONE {
+            let p = g.placed[i as usize];
+            let f = self.store.get(p.frag);
+            let root = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0;
+            if p.parent == NONE || (!root && (has_transform(self.tree.paint_style(f.bx)) || self.is_island(f.bx))) {
+                break;
+            }
+            let d = self.offset(g, i);
+            o = (o.0 + d.0, o.1 + d.1);
+            i = p.parent;
+        }
+        o
+    }
+
+    /// Las cajas de `boxes` solo cambiaron de matriz: se ponen en la lista ya hecha.
+    pub(crate) fn repaint_matrices(&mut self, boxes: &std::collections::HashSet<u32>) {
+        let Some(mut list) = self.painted.take() else { return };
+        for item in &mut list {
+            if matches!(item.kind, PaintKind::PushTransform(_)) && boxes.contains(&item.bx) {
+                let up = self.geo().placed[item.placed as usize].parent;
+                item.kind = PaintKind::PushTransform(self.paint_matrix(item.placed, self.paint_origin(up)));
+            }
+        }
+        let _ = self.painted.set(list);
     }
 
     fn painter<'a>(&'a self, shared: &'a Prepared, island: bool) -> Painter<'a> {
@@ -1138,14 +1180,20 @@ impl Layout {
     /// Bordes colapsados de una tabla: rectangulo, estilo del que se toman color y trazo, y
     /// lado (0 arriba, 1 derecha, 2 abajo, 3 izquierda).
     pub fn collapsed_borders(&self, i: &PaintItem) -> Vec<(Rect, &ComputedStyle, u8)> {
+        self.collapsed_borders_near(i, |_| true)
+    }
+
+    /// Como [`Self::collapsed_borders`], solo los segmentos que acepte `near`: la tabla entera
+    /// tiene aqui los suyos, y de los descartados no se busca ni el estilo.
+    pub fn collapsed_borders_near(&self, i: &PaintItem, near: impl Fn(&Rect) -> bool) -> Vec<(Rect, &ComputedStyle, u8)> {
         let Some(e) = self.frag_at(i.placed).and_then(|f| f.extra.as_ref()) else {
             return Vec::new();
         };
         e.edges
             .iter()
-            .map(|e| {
+            .filter_map(|e| {
                 let r = crate::table::edge_rect(e).shift(i.rect.x, i.rect.y);
-                (r, &**self.tree.paint_style(e.bx), e.side)
+                near(&r).then(|| (r, &**self.tree.paint_style(e.bx), e.side))
             })
             .collect()
     }

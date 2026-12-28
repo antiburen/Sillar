@@ -550,7 +550,10 @@ impl<H: Host> Boxes<'_, H> {
     }
 
     pub fn collapsed(&mut self, i: &PaintItem) {
-        let edges = self.v.layout.collapsed_borders(i);
+        let area = self.rec.clip_to_view(&self.snap(i.rect).inflate(16.0, 16.0)).inflate(16.0, 16.0);
+        let s = self.s;
+        let near = |r: &sillar_layout::Rect| r.x * s < area.right() && (r.x + r.w) * s > area.x && r.y * s < area.bottom() && (r.y + r.h) * s > area.y;
+        let edges = self.v.layout.collapsed_borders_near(i, near);
         // Los segmentos contiguos iguales se unen para que no se noten las juntas.
         let mut lines: BTreeMap<(i32, i32, bool), Rect> = BTreeMap::new();
         let mut done: Vec<(Rect, Color, sillar_gfx::BorderStyle, bool)> = Vec::new();
@@ -572,7 +575,6 @@ impl<H: Host> Boxes<'_, H> {
             } else {
                 q.h = self.line(r.h);
             }
-            // La tabla entera trae todos sus bordes: los de fuera de lo que se graba sobran ya.
             if !self.rec.visible(&q) {
                 continue;
             }

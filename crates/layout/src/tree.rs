@@ -291,6 +291,14 @@ pub(crate) struct Tree {
     backdrops: HashMap<NodeId, u32>,
     all_dirty: bool,
     any_dirty: bool,
+    /// Alguna caja cambio de margenes o rellenos sin rehacerse: hay que colocar.
+    pub resized: bool,
+    /// Cambios de sombras de caja: ver `Layout::paint_key`.
+    pub ink: u64,
+    /// Alguna caja ha tenido `backface-visibility: hidden`.
+    pub hides_backs: bool,
+    /// Elementos cuyo estilo solo cambia en como se transforman, con el nuevo: ver `reshape`.
+    pub reshaped: Vec<(NodeId, Rc<ComputedStyle>)>,
     anon_style: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
     /// El ultimo estilo de `::marker` ya ajustado: las vinetas de una lista salen del mismo.
     marker_style: Option<(Rc<ComputedStyle>, Rc<ComputedStyle>)>,
@@ -408,6 +416,10 @@ impl Tree {
             letter_of: HashMap::new(),
             backdrops: HashMap::new(),
             all_dirty: true,
+            reshaped: Vec::new(),
+            hides_backs: false,
+            ink: 0,
+            resized: false,
             any_dirty: true,
             anon_style: None,
             marker_style: None,
@@ -451,6 +463,7 @@ impl Tree {
             self.anchored.remove(&i);
         }
         self.vertical |= computed.text.writing_mode.is_vertical();
+        self.hides_backs |= computed.effects.backface_visibility == BackfaceVisibility::Hidden;
         self.trims |= computed.misc.text_box_trim != TextBoxTrim::None;
         if self.b(i).is(flag::TURNED) {
             self.bm(i).style = crate::vertical::turned(&computed);
@@ -606,13 +619,40 @@ impl Tree {
         }
         let paint = !pseudo && bx != NONE && !self.b(bx).is(SPILLED) && matches!((&s.style, &new), (Some(a), Some(b)) if only_paint_differs(a, b));
         if !paint {
-            self.mark(doc, node);
+            // Un cambio solo de `transform` y compania se aparta: quiza no haya que colocar.
+            let shape = |a: &Rc<ComputedStyle>, b: &Rc<ComputedStyle>| !pseudo && bx != NONE && only_transform_differs(a, b);
+            match (&s.style, new) {
+                (Some(a), Some(b)) if !pseudo && self.can_respace(bx) && only_spacing_differs(a, &b) => self.respace(node, bx, b),
+                (Some(a), Some(b)) if shape(a, &b) => self.reshaped.push((node, b)),
+                _ => self.mark(doc, node),
+            }
             return;
         }
         let Some(new) = new else { return };
         let canvas = bx == self.root || self.body == Some(bx);
         self.relist = self.relist || canvas || !matches!(&s.style, Some(old) if same_paint_list(old, &new));
         self.repaint_style(bx, &new);
+        if let Some(s) = self.slot_mut(node) {
+            s.style = Some(new);
+        }
+    }
+
+    /// Una caja de bloque, flex o grid corriente, cuyos margenes y rellenos no anota nadie al
+    /// prepararla. Los reemplazados, los campos y los `<fieldset>` se rehacen.
+    fn can_respace(&self, bx: u32) -> bool {
+        bx != NONE && !self.vertical && {
+            let x = self.b(bx);
+            matches!(x.kind, Kind::Block | Kind::Flex | Kind::Grid)
+                && !x.is(INLINE_LEVEL | SPILLED | ISLAND | TURNED | FIELDSET | LEGEND | CONTROL)
+                && !self.natural.contains_key(&bx)
+        }
+    }
+
+    /// Cambia margenes, rellenos o separaciones sin rehacer cajas: solo se vuelven a medir.
+    fn respace(&mut self, node: NodeId, bx: u32, new: Rc<ComputedStyle>) {
+        self.repaint_style(bx, &new);
+        self.invalidate_up(bx);
+        self.resized = true;
         if let Some(s) = self.slot_mut(node) {
             s.style = Some(new);
         }
@@ -672,9 +712,49 @@ impl Tree {
             )
     }
 
+    /// Alguna caja de dentro esta fuera de flujo.
+    pub(crate) fn holds_positioned(&self, bx: u32) -> bool {
+        let mut seen = HashSet::new();
+        let mut stack = vec![bx];
+        while let Some(i) = stack.pop() {
+            let b = self.b(i);
+            for &k in b.raw.iter().chain(b.flow.iter()) {
+                if seen.insert(k) {
+                    if self.b(k).is(OOF) {
+                        return true;
+                    }
+                    stack.push(k);
+                }
+            }
+        }
+        false
+    }
+
+    /// Da a la caja de `node` un estilo que no la mueve (ver `only_transform_differs`).
+    pub(crate) fn restyle_in_place(&mut self, node: NodeId, bx: u32, new: &Rc<ComputedStyle>) {
+        let toggled = contains_fixed(self.paint_style(bx)) != contains_fixed(new);
+        if toggled && self.b(bx).kind != Kind::Inline {
+            let contains = crate::engine::containment(new).any(Contain::LAYOUT | Contain::PAINT);
+            let b = self.bm(bx);
+            if contains_fixed(new) || contains {
+                b.flags |= CB_ABS | CB_FIXED;
+            } else {
+                b.flags &= !CB_FIXED;
+                if new.layout.position == Position::Static {
+                    b.flags &= !CB_ABS;
+                }
+            }
+        }
+        self.repaint_style(bx, new);
+        if let Some(s) = self.slot_mut(node) {
+            s.style = Some(new.clone());
+        }
+    }
+
     /// Cambia el estilo de una caja y de las que comparten el suyo (texto y anonimas).
     fn repaint_style(&mut self, bx: u32, new: &Rc<ComputedStyle>) {
         let old = self.paint_style(bx).clone();
+        self.ink += u64::from(old.effects.box_shadow != new.effects.box_shadow);
         self.set_style(bx, new.clone());
         let kids: Vec<u32> = {
             let b = self.b(bx);
@@ -804,6 +884,7 @@ impl Tree {
     pub(crate) fn alloc(&mut self, b: LBox) -> u32 {
         self.rebuilt += 1;
         self.vertical |= b.style.text.writing_mode.is_vertical();
+        self.hides_backs |= b.style.effects.backface_visibility == BackfaceVisibility::Hidden;
         self.trims |= b.style.misc.text_box_trim != TextBoxTrim::None;
         if let Some(i) = self.free.pop() {
             self.boxes[i as usize] = b;

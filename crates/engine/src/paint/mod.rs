@@ -25,7 +25,7 @@ use crate::view::View;
 use sillar_css::values::*;
 use sillar_css::{ComputedStyle, VisitedColors};
 use sillar_dom::{Document, Namespace, NodeId};
-use sillar_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, outsets, quality};
+use sillar_engine_paint::{Boxes, Cover, Cut, FAR, Mosaics, Near, Scene, blend_mode, content_radii, inner_radii, mask_is_clip, outer_radii, quality, reach};
 pub(crate) use sillar_engine_paint::{content_box, padding_box, whole};
 use sillar_gfx::{BlendMode, BorderSide, Color, DisplayList, FillRule, Filter, IRect, Image as Bitmap, ImageQuality, Path, Point, Radii, Rect, Transform};
 use sillar_layout::{Affine, Anchor, MAX_LEN, PaintItem, PaintKind, Part};
@@ -77,6 +77,7 @@ pub(crate) struct Canvas {
     pub converted: u64,
     /// Mosaicos de imagenes de fondo pequenas.
     tiles: Mosaics,
+    near: Near,
 }
 
 impl Canvas {
@@ -115,7 +116,7 @@ impl Canvas {
     pub fn memory(&self) -> usize {
         let vectors: usize = self.vectors.values().map(|v| v.2.bytes() + v.3.values().map(|f| f.bytes()).sum::<usize>()).sum();
         let tiles: usize = self.tiles.values().map(|t| t.1.bytes()).sum();
-        vectors + tiles + self.frame.as_ref().map_or(0, |f| f.memory())
+        vectors + tiles + self.near.bytes() + self.frame.as_ref().map_or(0, |f| f.memory())
     }
 }
 
@@ -419,6 +420,7 @@ impl<'a> Painter<'a> {
         // alfa de su `clip-path` si no basta un trazado.
         let mut masks: Vec<(Option<&PaintItem>, bool, Option<Cover>)> = Vec::new();
         let island = self.island.clone();
+        let mut far = self.canvas.near.skipper(&v.layout, self.s, island.is_none() && self.highlights.is_empty());
         // Lo que `keep` deja fuera son grupos enteros.
         for (at, i) in island.as_ref().map(|i| &*i.1).unwrap_or_else(|| v.layout.paint()).iter().enumerate().filter(|i| keep(i.0)) {
             let opens = matches!(i.kind, PaintKind::PushTransform(_) | PaintKind::PushClip | PaintKind::PushLayer | PaintKind::PushAnchor(_));
@@ -453,7 +455,9 @@ impl<'a> Painter<'a> {
                 }
                 continue;
             }
-            self.item(i, at);
+            if !far.skips(at, |r| self.rec.visible(r)) {
+                self.item(i, at);
+            }
         }
         self.rec.pop_to(depth);
     }
@@ -629,7 +633,7 @@ impl<'a> Painter<'a> {
             PaintKind::Canvas => self.boxes().canvas_background(st, i),
             PaintKind::Box { on_canvas } => {
                 let r = self.snap(i.rect);
-                if !self.rec.visible(&self.reach(st, r)) {
+                if !self.rec.visible(&reach(st, r, self.s)) {
                     return;
                 }
                 let node = l.paint_source(i);
@@ -645,7 +649,7 @@ impl<'a> Painter<'a> {
             }
             PaintKind::InlineBox { open, close } => {
                 let r = self.snap(i.rect);
-                if self.rec.visible(&self.reach(st, r)) {
+                if self.rec.visible(&reach(st, r, self.s)) {
                     let clip_text = st.background.background_clip.contains(&BgBox::Text);
                     let letters = clip_text.then(|| self.letters(at));
                     let ends = if l.turned(i) { [open, true, close, true] } else { [true, close, true, open] };
@@ -701,17 +705,6 @@ impl<'a> Painter<'a> {
             PaintKind::Outline => self.boxes().outline(i, st),
             _ => {}
         }
-    }
-
-    /// Lo que ocupa una caja con sus sombras.
-    fn reach(&self, st: &ComputedStyle, r: Rect) -> Rect {
-        let o = outsets(st).map(|v| v * self.s);
-        let mut out = r.union(&Rect::new(r.x - o[3], r.y - o[0], r.w + o[1] + o[3], r.h + o[0] + o[2]));
-        for s in st.effects.box_shadow.iter().filter(|s| !s.inset) {
-            let e = (s.blur * 1.5 + s.spread.max(0.0) + 1.0) * self.s;
-            out = out.union(&r.translate(s.x * self.s, s.y * self.s).inflate(e, e));
-        }
-        out
     }
 
     /// Contorno de las letras que pinta la caja que empieza en la posicion `at` de la lista.

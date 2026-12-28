@@ -487,3 +487,27 @@ fn frames(t: &mut Test) -> usize {
     }
     n
 }
+
+/// Con la misma lista, lo lejano se salta sin mirarlo orden a orden: un color cambiado cerca y una
+/// sombra que llega desde muy abajo dan los mismos pixeles que la pagina pintada de una vez.
+#[test]
+fn what_reaches_from_far_down_is_there_after_recording_the_same_list() {
+    const PAGE: &str = "<!DOCTYPE html><style>body{margin:0}p{margin:0;height:20px;background:#eee}</style><div id=d></div>\
+        <script>document.getElementById('d').innerHTML = '<p>uno dos tres</p>'.repeat(400)</script>";
+    const CHANGES: [&str; 4] =
+        ["p[0].style.color = 'red'", "p[1].style.color = 'blue'", "p[300].style.boxShadow = '0 -5950px 0 green'", "p[2].style.color = 'red'"];
+    let mut t = Test::scripted_composited();
+    t.load(PAGE);
+    let mut s = Screen::new();
+    s.commit(&mut t);
+    s.draw();
+    let mut done = String::from("<script>var p = document.querySelectorAll('p');");
+    for change in CHANGES {
+        t.js(&format!("var p = document.querySelectorAll('p'); {change}; 0"));
+        t.tick(20);
+        s.commit(&mut t);
+        s.draw();
+        done = done + change + ";";
+        compare(&format!("{PAGE}{done}</script>"), &s, change);
+    }
+}

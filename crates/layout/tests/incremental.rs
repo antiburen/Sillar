@@ -537,3 +537,175 @@ fn colour_changes_match_fresh_pages() {
         }
     }
 }
+
+/// Estilos que solo cambian como se transforma una caja.
+const TRANSFORMS: &[&str] = &[
+    "transform:translate(1px,2px);opacity:.7",
+    "opacity:.3",
+    "",
+    "transform:translate(3px,4px)",
+    "transform:translate(900px,1500px)",
+    "transform:translate(-60px,-20px)",
+    "transform:scale(1.5)",
+    "transform:rotate(30deg)",
+    "transform:none",
+    "translate:10px 70px",
+    "rotate:45deg",
+    "scale:.5 2",
+    "translate:2px;opacity:.4",
+    "transform:scale(2);transform-origin:0 0",
+    "rotate:80deg;color:red",
+];
+
+/// Cajas donde esas transformaciones cambian lo que se puede desplazar.
+const HOLDERS: &[&str] = &[
+    "height:60px;width:140px;overflow:auto;padding:5px",
+    "overflow:scroll;height:70px",
+    "overflow:hidden;height:40px",
+    "overflow:auto",
+    "display:flex;overflow:auto;height:90px;padding:4px",
+    "display:grid;overflow:auto;height:90px;padding:6px",
+    "display:table;border-collapse:collapse",
+    "display:table-row",
+    "display:table-row-group",
+    "position:relative;overflow:auto;height:100px",
+];
+
+/// Lo desplazable de cada elemento.
+fn scroll_dump(w: &World, l: &Layout) -> String {
+    elements(&w.doc, w.root).into_iter().map(|e| format!("{:?}\n", l.scroll_metrics(e))).collect::<String>()
+        + &format!("{:?}", l.scroll_metrics(w.doc.document_element().unwrap()))
+}
+
+/// Cambiar `transform`, `translate`, `rotate` o `scale`, mezclado con otros cambios, da las mismas
+/// cajas, el mismo desplazamiento y la misma lista que una pagina nueva.
+#[test]
+fn transform_changes_match_fresh_pages() {
+    let mut unplaced = 0;
+    for seed in 1..=40 {
+        let mut w = World::new();
+        w.pool.extend_from_slice(HOLDERS);
+        let mut rng = Rng(seed * 0x51AF_D7ED);
+        for _ in 0..50 {
+            w.insert(&mut rng);
+        }
+        let s = w.styles.restyle(&w.doc, &NoState);
+        w.layout.update(&w.doc, &w.styles, s.into());
+        for step in 0..80 {
+            let other = rng.next(6) == 0;
+            if other {
+                w.mutate(&mut rng);
+            }
+            for _ in 0..1 + rng.next(3) {
+                let all = elements(&w.doc, w.root);
+                let e = all[rng.next(all.len())];
+                let old = w.doc.attr(e, "style").map(str::to_string);
+                let base = old.as_deref().unwrap_or("").split(";;").next().unwrap_or("");
+                let new = format!("{base};;{}", rng.pick(TRANSFORMS));
+                w.doc.set_attr(e, "style", &new);
+                w.styles.attribute_changed(&w.doc, e, "style", old.as_deref());
+            }
+            let s = w.styles.restyle(&w.doc, &NoState);
+            w.layout.paint();
+            let stats = w.layout.update(&w.doc, &w.styles, s.into());
+            unplaced += usize::from(!other && stats.boxes == 0 && stats.laid_out == 0 && stats.reused == 0);
+            let (mut fresh, _) = new_layout();
+            let mut styles = engine_for(&w.doc, w.device.clone());
+            styles.restyle(&w.doc, &NoState);
+            fresh.update(&w.doc, &styles, StyleChange::Unknown);
+            assert_eq!(dump(&w.doc, &w.layout), dump(&w.doc, &fresh), "semilla {seed}, paso {step}");
+            assert_eq!(scroll_dump(&w, &w.layout), scroll_dump(&w, &fresh), "semilla {seed}, paso {step}");
+            let (got, want) = (paint_dump(&w.layout), paint_dump(&fresh));
+            if got != want {
+                let d = got.lines().zip(want.lines()).find(|(a, b)| a != b);
+                panic!("pintura distinta: semilla {seed}, paso {step}: {d:?}");
+            }
+        }
+    }
+    // El atajo se usa: no todo acaba colocando.
+    assert!(unplaced > 500, "{unplaced}");
+}
+
+/// Estilos que solo cambian margenes, rellenos o separaciones.
+const SPACINGS: &[&str] = &[
+    "",
+    "margin:12px 0",
+    "margin:-6px 4px 9px",
+    "margin:0 auto",
+    "margin-bottom:10%",
+    "margin-top:30px",
+    "padding:7px",
+    "padding:0 5% 11px",
+    "padding-top:1px",
+    "gap:9px",
+    "row-gap:3px;column-gap:14px",
+    "margin:3px;color:red",
+    "padding:2px;opacity:.5",
+];
+
+/// Cajas donde esos cambios se reparten de formas distintas.
+const SPACED: &[&str] = &[
+    "display:flex;flex-wrap:wrap",
+    "display:flex;flex-direction:column;height:200px",
+    "display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr))",
+    "display:grid;grid-template-columns:auto 1fr;grid-template-rows:subgrid",
+    "display:table;border-collapse:collapse",
+    "display:table-row",
+    "display:table-cell",
+    "columns:2",
+    "height:60px;overflow:auto",
+    "float:left;width:45%",
+    "position:absolute",
+    "position:relative",
+    "display:flow-root",
+    "height:0",
+];
+
+/// Cambiar margenes, rellenos o `gap`, mezclado con otros cambios, da las mismas cajas, el mismo
+/// desplazamiento y la misma lista que una pagina nueva, sin rehacer cajas ni volver a dar forma
+/// al texto.
+#[test]
+fn spacing_changes_match_fresh_pages() {
+    let mut kept = 0;
+    for seed in 1..=40 {
+        let mut w = World::new();
+        w.pool.extend_from_slice(SPACED);
+        let mut rng = Rng(seed * 0x3C6E_F372);
+        for _ in 0..50 {
+            w.insert(&mut rng);
+        }
+        let s = w.styles.restyle(&w.doc, &NoState);
+        w.layout.update(&w.doc, &w.styles, s.into());
+        for step in 0..80 {
+            let other = rng.next(6) == 0;
+            if other {
+                w.mutate(&mut rng);
+            }
+            for _ in 0..1 + rng.next(3) {
+                let all = elements(&w.doc, w.root);
+                let e = all[rng.next(all.len())];
+                let old = w.doc.attr(e, "style").map(str::to_string);
+                let base = old.as_deref().unwrap_or("").split(";;").next().unwrap_or("");
+                let new = format!("{base};;{}", rng.pick(SPACINGS));
+                w.doc.set_attr(e, "style", &new);
+                w.styles.attribute_changed(&w.doc, e, "style", old.as_deref());
+            }
+            let s = w.styles.restyle(&w.doc, &NoState);
+            w.layout.paint();
+            let stats = w.layout.update(&w.doc, &w.styles, s.into());
+            kept += usize::from(!other && stats.boxes == 0 && stats.shaped == 0 && stats.laid_out > 0);
+            let (mut fresh, _) = new_layout();
+            let mut styles = engine_for(&w.doc, w.device.clone());
+            styles.restyle(&w.doc, &NoState);
+            fresh.update(&w.doc, &styles, StyleChange::Unknown);
+            assert_eq!(dump(&w.doc, &w.layout), dump(&w.doc, &fresh), "semilla {seed}, paso {step}");
+            assert_eq!(scroll_dump(&w, &w.layout), scroll_dump(&w, &fresh), "semilla {seed}, paso {step}");
+            let (got, want) = (paint_dump(&w.layout), paint_dump(&fresh));
+            if got != want {
+                let d = got.lines().zip(want.lines()).find(|(a, b)| a != b);
+                panic!("pintura distinta: semilla {seed}, paso {step}: {d:?}");
+            }
+        }
+    }
+    assert!(kept > 300, "{kept}");
+}

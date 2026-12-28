@@ -45,6 +45,7 @@ mod paginate;
 mod paint;
 mod positioned;
 mod query;
+mod reshape;
 mod snap;
 mod table;
 mod text;
@@ -240,6 +241,8 @@ pub struct Layout {
     painted: OnceCell<Vec<PaintItem>>,
     /// Lo que comparten las listas de pintado de una misma geometria.
     prepared: OnceCell<paint::Prepared>,
+    /// Listas de pintado hechas.
+    lists: Cell<u64>,
     /// Fragmentos recorridos al preparar listas de pintado.
     visited: Cell<u64>,
     /// Lo que midio la ultima lista de pintado, para pedir la siguiente de una vez.
@@ -274,6 +277,7 @@ impl Layout {
             partial: OnceCell::new(),
             painted: OnceCell::new(),
             prepared: OnceCell::new(),
+            lists: Cell::new(0),
             visited: Cell::new(0),
             listed: Cell::new(0),
             container_sizes: HashMap::new(),
@@ -376,6 +380,13 @@ impl Layout {
                 self.forget_paint();
             }
         }
+        self.stale |= std::mem::take(&mut self.tree.resized);
+        let reshaped = std::mem::take(&mut self.tree.reshaped);
+        if !reshaped.is_empty() && (self.tree.is_dirty() || self.stale || !self.reshape(doc, &reshaped)) {
+            for (node, _) in &reshaped {
+                self.tree.mark(doc, *node);
+            }
+        }
         if std::mem::take(&mut self.scrolled) {
             self.retry_anchored(doc);
         }
@@ -408,30 +419,7 @@ impl Layout {
             root => positioned::bars_to_keep(self.store.get(root), self.viewport),
         };
         self.tree.shape_edges.visited.set(0);
-        let mut e = Engine {
-            t: &mut self.tree,
-            f: &mut self.store,
-            doc,
-            text: &mut self.text,
-            repl: &*repl,
-            mask_pixels: 0,
-            vw: self.viewport.0,
-            vh: self.viewport.1,
-            bar: self.bar,
-            quirks,
-            line_quirks,
-            root_fill: 0.0,
-            kept_bars,
-            budget,
-            stats: LayoutStats::default(),
-            subs: Default::default(),
-            anchors: None,
-            anchor_steps: 0,
-            anchor_axes: Default::default(),
-            trying: 0,
-            try_work: 0,
-            fresh_choice: false,
-        };
+        let mut e = self.engine(doc, &*repl, budget, kept_bars);
         let f = e.viewport();
         let fresh = e.fresh_choice;
         let mut stats = e.stats;
@@ -452,9 +440,42 @@ impl Layout {
         stats
     }
 
+    fn engine<'a>(&'a mut self, doc: &'a Document, repl: &'a dyn ReplacedContent, budget: usize, kept_bars: (f32, f32)) -> Engine<'a> {
+        Engine {
+            t: &mut self.tree,
+            f: &mut self.store,
+            doc,
+            text: &mut self.text,
+            repl,
+            mask_pixels: 0,
+            vw: self.viewport.0,
+            vh: self.viewport.1,
+            bar: self.bar,
+            quirks: self.quirks,
+            line_quirks: self.line_quirks,
+            root_fill: 0.0,
+            kept_bars,
+            budget,
+            stats: LayoutStats::default(),
+            subs: Default::default(),
+            anchors: None,
+            anchor_steps: 0,
+            anchor_axes: Default::default(),
+            trying: 0,
+            try_work: 0,
+            fresh_choice: false,
+        }
+    }
+
     /// Un desplazamiento pide mirar otra vez las alternativas de `position-try-fallbacks`.
     pub fn anchors_pending(&self) -> bool {
         self.scrolled
+    }
+
+    /// Cambia cuando la lista de pintado se hace de nuevo, o con ella hecha cambian las sombras
+    /// que agrandan lo que ocupa una caja.
+    pub fn paint_key(&self) -> (u64, u64) {
+        (self.lists.get(), self.tree.ink)
     }
 
     /// Las listas de pintado ya no valen.

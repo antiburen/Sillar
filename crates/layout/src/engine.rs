@@ -821,6 +821,11 @@ impl Engine<'_> {
 
     /// Calcula el area desplazable de un fragmento a partir de sus hijos y lineas.
     pub fn finish_overflow(&self, f: &mut Frag) {
+        f.overflow = self.content_overflow(f);
+    }
+
+    /// El area que abarcan la caja de relleno, los hijos y las lineas de `f`.
+    pub fn content_overflow(&self, f: &Frag) -> Rect {
         let mut r = f.padding_box();
         for k in &f.kids {
             r = self.with_child_overflow(r, f, k);
@@ -832,7 +837,7 @@ impl Engine<'_> {
                 }
             }
         }
-        f.overflow = r;
+        r
     }
 
     /// `r` ampliado con lo que aporta un hijo. Un area sin ancho o sin alto no aporta nada,

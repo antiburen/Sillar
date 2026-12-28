@@ -8,6 +8,7 @@ mod border_image;
 mod boxes;
 mod clip;
 mod gradient;
+mod near;
 /// Lo de `sillar-svg` que usan los recortes, las mascaras y las imagenes.
 mod svg {
     pub(crate) use sillar_svg::{Clip, Pictures, SvgSize, html_clip, html_mask, path_contains};
@@ -20,6 +21,7 @@ pub use border_image::outsets;
 pub use boxes::{border_style, content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box};
 pub use clip::{Cover, Cut, within};
 pub use gradient::gradient_alpha;
+pub use near::{Near, Skipper, reach};
 
 use sillar_compose::display::Recorder;
 use sillar_css::values::{BlendMode as CssBlend, ImageRendering, UrlRef};

@@ -445,6 +445,11 @@ impl Engine<'_> {
     /// en flujo, con los margenes negativos restando (CSS Overflow 3, 2.2). Los bordes de borde
     /// siguen contando por su cuenta en [`Self::finish_overflow`].
     pub fn scroll_padding(&self, f: &mut Frag, pd: Sides) {
+        f.overflow = self.padded_overflow(f, f.overflow, pd);
+    }
+
+    /// `overflow` con el relleno de la caja con desplazamiento `f`.
+    pub fn padded_overflow(&self, f: &Frag, overflow: Rect, pd: Sides) -> Rect {
         let mut r = Rect::new(f.border.l + pd.l, f.border.t + pd.t, 0.0, 0.0);
         let mut any = false;
         for k in &f.kids {
@@ -470,11 +475,12 @@ impl Engine<'_> {
             (r.x, r.w) = (r.x - pd.l, r.w + pd.l + pd.r);
             (r.y, r.h) = (r.y - pd.t, r.h + pd.t + pd.b);
             // Si junto al area de relleno sigue sin ancho o sin alto, no cuenta, como en Chrome.
-            let all = f.overflow.union(r);
+            let all = overflow.union(r);
             if all.w > 0.0 && all.h > 0.0 {
-                f.overflow = all;
+                return all;
             }
         }
+        overflow
     }
 
     /// `<legend>` sobre el borde superior de un `<fieldset>`.

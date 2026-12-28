@@ -63,44 +63,98 @@ fn paint_only(id: LonghandId) -> bool {
 }
 
 pub(crate) fn only_paint_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    same_placement(a, b) && differ_only(a, b, paint_only)
+}
+
+/// Todo lo que cambia de `a` a `b` cumple `kind`. Con `zoom`, su entrada de la diferencia tambien salta
+/// si cambio algo del computado que lleva dentro: cuenta solo si cambia lo que multiplica.
+fn differ_only(a: &ComputedStyle, b: &ComputedStyle, kind: impl Fn(LonghandId) -> bool) -> bool {
+    let same_zoom = a.zoom_factor() == b.zoom_factor() && a.effective_zoom() == b.effective_zoom();
+    a.diff(b).into_iter().all(|id| kind(id) || same_zoom && id == LonghandId::zoom)
+}
+
+/// Coinciden en lo que decide la colocacion sin ser una propiedad que comparar.
+fn same_placement(a: &ComputedStyle, b: &ComputedStyle) -> bool {
     let collapse = |s: &ComputedStyle| s.inherited.visibility == Visibility::Collapse;
     // Lo que decide la colocacion y no es ninguna propiedad (la posicion estatica y el bloque
     // contenedor de la capa superior).
     let placed = a.original_display == b.original_display && a.top_layer == b.top_layer && a.position_tries == b.position_tries;
-    // Con `zoom`, su entrada de la diferencia tambien salta si cambio algo del computado que
-    // lleva dentro: cuenta solo si cambia lo que multiplica.
-    let same_zoom = a.zoom_factor() == b.zoom_factor() && a.effective_zoom() == b.effective_zoom();
-    collapse(a) == collapse(b) && placed && a.diff(b).into_iter().all(|id| paint_only(id) || same_zoom && id == LonghandId::zoom)
+    collapse(a) == collapse(b) && placed
 }
 
 /// Con solo estas diferencias la lista de pintado es la misma: sus elementos nombran cajas, y los
 /// colores y fondos se leen al grabarla. El lienzo elige entre la raiz y el `<body>` por sus
 /// fondos, asi que de esas dos cajas no vale.
 pub(crate) fn same_paint_list(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    differ_only(a, b, |id| kept_in_list(a, b, id))
+}
+
+/// Cambiar `id` de `a` a `b` deja la lista de pintado como esta.
+fn kept_in_list(a: &ComputedStyle, b: &ComputedStyle, id: LonghandId) -> bool {
     use LonghandId as L;
-    let kept = |id: LonghandId| {
-        (L::background_color.index()..=L::background_blend_mode.index()).contains(&id.index())
-            || matches!(
-                id,
-                L::color
-                    | L::border_top_color
-                    | L::border_right_color
-                    | L::border_bottom_color
-                    | L::border_left_color
-                    | L::outline_color
-                    | L::text_decoration_color
-                    | L::text_emphasis_color
-                    | L::webkit_text_fill_color
-                    | L::webkit_text_stroke_color
-                    | L::column_rule_color
-                    | L::caret_color
-                    | L::accent_color
-                    | L::box_shadow
-                    | L::text_shadow
-                    | L::cursor
-            )
+    (L::background_color.index()..=L::background_blend_mode.index()).contains(&id.index())
+        // Con o sin grupo de opacidad el apilamiento es otro; entre dos grupos, no.
+        || (id == L::opacity && a.effects.opacity.0 < 1.0 && b.effects.opacity.0 < 1.0)
+        || matches!(
+            id,
+            L::color
+                | L::border_top_color
+                | L::border_right_color
+                | L::border_bottom_color
+                | L::border_left_color
+                | L::outline_color
+                | L::text_decoration_color
+                | L::text_emphasis_color
+                | L::webkit_text_fill_color
+                | L::webkit_text_stroke_color
+                | L::column_rule_color
+                | L::row_rule_color
+                | L::caret_color
+                | L::accent_color
+                | L::box_shadow
+                | L::text_shadow
+                | L::cursor
+        )
+}
+
+/// La lista vale cambiando solo las matrices de sus `PushTransform`.
+pub(crate) fn only_matrices_differ(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    has_transform(a) == has_transform(b) && differ_only(a, b, |id| moves(id) || kept_in_list(a, b, id))
+}
+
+/// Con solo estas diferencias ninguna caja cambia de sitio ni de tamano, salvo lo posicionado si
+/// cambia quien es su bloque contenedor.
+pub(crate) fn only_transform_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    same_placement(a, b) && differ_only(a, b, |id| paint_only(id) || moves(id))
+}
+
+/// Con solo estas diferencias las cajas y su texto preparado valen: basta volver a colocar la caja
+/// y las que la contienen.
+pub(crate) fn only_spacing_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    use LonghandId as L;
+    let spaces = |id| {
+        matches!(
+            id,
+            L::margin_top
+                | L::margin_right
+                | L::margin_bottom
+                | L::margin_left
+                | L::padding_top
+                | L::padding_right
+                | L::padding_bottom
+                | L::padding_left
+                | L::row_gap
+                | L::column_gap
+        )
     };
-    a.diff(b).into_iter().all(kept)
+    // Que los margenes la atraviesen se decide al ordenar las cajas, que aqui no se rehace.
+    same_placement(a, b) && collapses_through(a) == collapses_through(b) && differ_only(a, b, |id| paint_only(id) || spaces(id))
+}
+
+/// Las propiedades de la matriz de una caja.
+fn moves(id: LonghandId) -> bool {
+    use LonghandId as L;
+    matches!(id, L::transform | L::translate | L::rotate | L::scale | L::transform_origin | L::transform_box)
 }
 
 pub(crate) fn is_scroller(st: &ComputedStyle) -> bool {
@@ -113,7 +167,7 @@ pub(crate) fn has_transform(st: &ComputedStyle) -> bool {
 }
 
 /// El elemento es bloque contenedor tambien de los descendientes `fixed`.
-fn contains_fixed(st: &ComputedStyle) -> bool {
+pub(crate) fn contains_fixed(st: &ComputedStyle) -> bool {
     let e = &st.effects;
     has_transform(st)
         || e.perspective != AutoLength::Auto
