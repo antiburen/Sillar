@@ -94,10 +94,10 @@ fn a_spent_send_budget_holds_back_only_what_goes_to_the_player() {
         settle(&mut w);
     }
     check(&mut w, "eq(done, 3500); assert(!sb.updating);");
-    let (mut data, mut times) = (Vec::new(), Vec::new());
+    let (mut data, mut times) = (Vec::<u8>::new(), Vec::new());
     for r in sh.mse.borrow().iter() {
         if let MseRequest::Samples { samples, data: d, .. } = r {
-            data.extend_from_slice(d);
+            data.extend(d.parts().flatten());
             times.extend(samples.iter().map(|s| s.pts));
         }
     }

@@ -109,6 +109,7 @@ fn player(requests: &[MseRequest]) -> Player {
         match r {
             MseRequest::Samples { track, samples, data } => {
                 let k = (*track > 1) as usize;
+                let data: Vec<u8> = data.parts().flatten().copied().collect();
                 let mut used = 0;
                 for s in samples {
                     let sample = Sample { dts: s.dts, pts: s.pts, duration: s.duration, key: s.key, data: data[used..used + s.size as usize].to_vec() };
