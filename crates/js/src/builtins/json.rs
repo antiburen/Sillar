@@ -627,6 +627,8 @@ struct Ser {
     replacer: Value,
     allow: Option<Vec<PropKey>>,
     gap: Str,
+    /// `gap` no esta vacio.
+    indented: bool,
     stack: Vec<ObjId>,
     /// La clave por la que se entro a cada uno de `stack`, para contar un ciclo.
     keys: Vec<PropKey>,
@@ -650,6 +652,7 @@ impl Ser {
             replacer: Value::UNDEFINED,
             allow: None,
             gap: Str::EMPTY,
+            indented: false,
             stack: Vec::new(),
             keys: Vec::new(),
             shapes: IdMap::default(),
@@ -749,13 +752,55 @@ impl Ser {
         }
         false
     }
+    #[inline]
     fn newline(&mut self) {
-        if self.gap.len() > 0 {
-            self.out.push(10);
-            for _ in 0..self.stack.len() {
-                self.out.push_str(&self.gap);
-            }
+        if self.indented {
+            self.newline_indented();
         }
+    }
+    #[inline(never)]
+    fn newline_indented(&mut self) {
+        self.out.push(10);
+        for _ in 0..self.stack.len() {
+            self.out.push_str(&self.gap);
+        }
+    }
+    /// Los primitivos que no piden nada al script (sin `replacer`, de ellos no se lee `toJSON`):
+    /// se escriben sin pasar por `emit`. false si `v` no es uno.
+    #[inline]
+    fn plain(&mut self, rt: &mut Runtime, v: Value) -> Res<bool> {
+        if !self.replacer.is_undefined() {
+            return Ok(false);
+        }
+        match v.v() {
+            V::Null => self.out.push_ascii("null"),
+            V::Bool(b) => self.out.push_ascii(if b { "true" } else { "false" }),
+            V::Num(n) => self.number(n),
+            V::Str(s) => self.string(rt, s)?,
+            _ => return Ok(false),
+        }
+        rt.check_str_len(self.out.len())?;
+        Ok(true)
+    }
+    #[inline]
+    fn number(&mut self, n: f64) {
+        if n.trunc() == n && n.abs() < 1e15 {
+            self.out.push_str(&Str::from_int(n as i64));
+        } else if n.is_finite() {
+            self.out.push_ascii(numconv::num_text(n).as_str());
+        } else {
+            self.out.push_ascii("null");
+        }
+    }
+    #[inline]
+    fn string(&mut self, rt: &mut Runtime, s: StrId) -> Res<()> {
+        let st = rt.s(s);
+        let long = st.len() > 1024;
+        quote(&mut self.out, st.view());
+        if long {
+            self.room_now(rt)?;
+        }
+        Ok(())
     }
     /// Serializa `holder[key]`; devuelve false si el valor no produce texto.
     fn prop(&mut self, rt: &mut Runtime, holder: ObjId, key: PropKey) -> Res<bool> {
@@ -796,23 +841,8 @@ impl Ser {
         match v.v() {
             V::Null => self.out.push_ascii("null"),
             V::Bool(b) => self.out.push_ascii(if b { "true" } else { "false" }),
-            V::Num(n) => {
-                if n.trunc() == n && n.abs() < 1e15 {
-                    self.out.push_str(&Str::from_int(n as i64));
-                } else if n.is_finite() {
-                    self.out.push_ascii(numconv::num_text(n).as_str());
-                } else {
-                    self.out.push_ascii("null");
-                }
-            }
-            V::Str(s) => {
-                let st = rt.s(s);
-                let long = st.len() > 1024;
-                quote(&mut self.out, st.view());
-                if long {
-                    self.room_now(rt)?;
-                }
-            }
+            V::Num(n) => self.number(n),
+            V::Str(s) => self.string(rt, s)?,
             V::Big(_) => return Err(rt.type_err("Do not know how to serialize a BigInt")),
             V::Obj(o) if !rt.is_callable(v) => {
                 if let Some(at) = self.stack.iter().position(|&x| x == o) {
@@ -869,7 +899,7 @@ impl Ser {
             self.newline();
             let k = rt.index_key(i);
             let direct = rt.heap.elem(o, i);
-            let some = if direct.is_empty() { self.prop(rt, o, k)? } else { self.emit(rt, o, k, direct)? };
+            let some = if direct.is_empty() { self.prop(rt, o, k)? } else { self.plain(rt, direct)? || self.emit(rt, o, k, direct)? };
             if !some {
                 self.out.push_ascii("null");
             }
@@ -897,14 +927,14 @@ impl Ser {
                 self.newline();
                 self.out.push_buf(text);
                 self.out.push(58);
-                if self.gap.len() > 0 {
+                if self.indented {
                     self.out.push(32);
                 }
                 // Serializar un valor puede ejecutar codigo que altere el objeto.
                 let ob = rt.heap.obj(o);
                 let some = if ob.shape == shape && rt.heap.gc_count == gc {
                     let v = ob.slots[i];
-                    self.emit(rt, o, *k, v)?
+                    self.plain(rt, v)? || self.emit(rt, o, *k, v)?
                 } else {
                     self.prop(rt, o, *k)?
                 };
@@ -938,7 +968,7 @@ impl Ser {
             let ks = rt.to_str(kv)?;
             quote(&mut self.out, ks.view());
             self.out.push(58);
-            if self.gap.len() > 0 {
+            if self.indented {
                 self.out.push(32);
             }
             if self.prop(rt, o, k)? {
@@ -1028,6 +1058,7 @@ fn stringify(rt: &mut Runtime, a: Args) -> Res<Value> {
         let st = rt.s(s);
         ser.gap = st.sub(0, st.len().min(10));
     }
+    ser.indented = ser.gap.len() > 0;
     let holder = rt.new_object();
     rt.keep(Value::obj(holder));
     rt.def(holder, atom::EMPTY, value, A_WEC);

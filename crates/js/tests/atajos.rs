@@ -263,3 +263,20 @@ fn llamadas_con_puntos_suspensivos() {
 fn la_recursion_con_puntos_suspensivos_no_reentra() {
     check(&[("function f(n) { return n ? 1 + f(...[n - 1]) : 0 } f(5000)", "5000")]);
 }
+
+#[test]
+fn stringify_de_primitivos_dentro_de_objetos_y_arrays() {
+    check(&[
+        (
+            "const v = [0, -0, 7, -12, 1.5, 1e21, 123456789012345680000, 1e-7, NaN, -Infinity, true, false, null, undefined, Symbol(), () => 1, 'a\"\\n\\ud800ñ']; JSON.stringify(v) + JSON.stringify({a: v[1], b: v[4], c: undefined, d: 'x', e: null, f: () => 1})",
+            "[0,0,7,-12,1.5,1e+21,123456789012345680000,1e-7,null,null,true,false,null,null,null,null,\"a\\\"\\n\\ud800ñ\"]{\"a\":0,\"b\":1.5,\"d\":\"x\",\"e\":null}",
+        ),
+        ("JSON.stringify({a: [1, {b: 'c'}], d: undefined}, null, 1)", "{\n \"a\": [\n  1,\n  {\n   \"b\": \"c\"\n  }\n ]\n}"),
+        ("JSON.stringify([1, 'a', {x: true}], (k, v) => typeof v === 'number' ? v + 1 : typeof v === 'string' ? v + v : v)", "[2,\"aa\",{\"x\":true}]"),
+        (
+            "Number.prototype.toJSON = String.prototype.toJSON = () => 'no'; JSON.stringify([1, 'a', {b: 2}]) + JSON.stringify([new Number(3)])",
+            "[1,\"a\",{\"b\":2}][\"no\"]",
+        ),
+        ("try { JSON.stringify([1, 2n]) } catch (e) { e.name }", "TypeError"),
+    ]);
+}
