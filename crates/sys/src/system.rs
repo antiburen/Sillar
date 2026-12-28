@@ -109,6 +109,12 @@ pub fn user_folders() -> Vec<PathBuf> {
     os::user_folders()
 }
 
+/// La carpeta de descargas del usuario (`user-dirs.dirs` o `~/Downloads`); `None` sin carpeta propia.
+#[cfg(target_os = "linux")]
+pub fn download_dir() -> Option<PathBuf> {
+    os::download_dir()
+}
+
 /// Garantia de instancia unica en la sesion del usuario. Mientras viva, otra llamada a
 /// [`SingleInstance::acquire`] con el mismo identificador devuelve `None`.
 #[derive(Debug)]

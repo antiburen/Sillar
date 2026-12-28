@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 /// Lo que se espera a que el otro conteste antes de darlo por colgado (como Chrome).
 const HUNG_AFTER: Duration = Duration::from_secs(20);
 
+/// Donde no hay a quien pasarle lo pedido (Linux, de momento), lo que se espera a que el otro
+/// acabe de cerrarse.
+const CLOSING: Duration = Duration::from_secs(5);
+
 /// Lo que se le puede preguntar al usuario cuando el perfil esta ocupado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ask {
@@ -76,7 +80,8 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
     let name = name_of(dir);
     let data = request.encode();
     // El otro puede estar arrancando (aun sin ventana), cerrandose (aun con el perfil) u ocupado.
-    let mut give_up = Instant::now() + HUNG_AFTER;
+    let started = Instant::now();
+    let mut give_up = started + HUNG_AFTER;
     loop {
         let held = match SingleInstance::acquire(&name) {
             Ok(Some(guard)) => {
@@ -93,6 +98,10 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
             _ => sillar_sys::window::send_to_loop(&name, &data, HUNG_AFTER),
         };
         let Err(error) = held else { return Claim::Forwarded };
+        if cfg!(target_os = "linux") && error.kind() == ErrorKind::Unsupported && started.elapsed() >= CLOSING {
+            eprintln!("sillar: otro Sillar tiene abierto este perfil, y en Linux aun no se le puede pasar lo pedido");
+            return Claim::NotOpened;
+        }
         if Instant::now() >= give_up {
             // Contesta a medias o nada: solo al colgado se le puede cerrar, y si el usuario quiere.
             if error.kind() != ErrorKind::TimedOut {
@@ -144,6 +153,25 @@ mod tests {
         assert_eq!(Launch::decode(&[0, 0xFF]), None);
         let long = Launch { incognito: false, urls: vec!["x".repeat(sillar_sys::window::MAX_LOOP_MESSAGE), "y".into()] };
         assert_eq!(Launch::decode(&long.encode()).unwrap().urls, ["y"]);
+    }
+
+    /// Con el perfil tomado y sin mensajes entre procesos no se pregunta nada: el aviso no se
+    /// puede ensenar y nadie puede contestar.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_taken_profile_without_handoff_is_not_opened_nor_asked_about() {
+        let dir = std::env::temp_dir().join(format!("sillar-instancia-{}", std::process::id()));
+        let held = SingleInstance::acquire(&name_of(&dir)).unwrap().expect("libre");
+        let asked = std::cell::Cell::new(0);
+        let request = Launch { incognito: false, urls: vec!["http://127.0.0.1/".into()] };
+        let claim = claim(&dir, &request, true, &[], &|_| {
+            asked.set(asked.get() + 1);
+            false
+        });
+        assert!(matches!(claim, Claim::NotOpened));
+        assert_eq!(asked.get(), 0);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

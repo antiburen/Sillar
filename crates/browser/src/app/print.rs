@@ -26,8 +26,9 @@ impl App {
     pub(crate) fn print_accepted(&mut self, w: usize, page: PageId, backgrounds: bool, script: Option<u32>) {
         let win = &self.windows[w];
         let (t, name) = (win.active, file_name(&win.tab().title()));
-        // En el modo de prueba se contesta con lo que dejo la orden `elegir`; sin nada, cancelar.
-        if self.s.test {
+        // En el modo de prueba se contesta con lo que dejo la orden `elegir`; sin nada, cancelar. En
+        // Linux, que no tiene selector, sin nada se sigue como fuera de las pruebas.
+        if self.s.test && (!cfg!(target_os = "linux") || !self.s.test_files.is_empty()) {
             let target = self.s.test_files.pop_front().and_then(|p| p.into_iter().next());
             let ok = match script {
                 Some(dialog) => self.s.procs.print_script(page, dialog, backgrounds, target),

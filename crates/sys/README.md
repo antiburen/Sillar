@@ -48,6 +48,9 @@ Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
   takes.
 
 
+With the `pruebas` feature, Linux also has `fake_compositor`: the fake Wayland compositor of `sillar-wayland` served on
+a socket, so that a test can run the whole browser without a desktop.
+
 ## Security invariants
 - Every `unsafe` block carries `// SAFETY:` and sits behind a safe function: no caller
   can cause undefined behavior with valid Rust arguments.

@@ -111,25 +111,39 @@ pub(super) fn local_data_dir() -> io::Result<PathBuf> {
 
 pub(super) fn user_folders() -> Vec<PathBuf> {
     let Ok(home) = home() else { return Vec::new() };
+    user_dirs(&user_dirs_file(&home), &home)
+}
+
+pub(super) fn download_dir() -> Option<PathBuf> {
+    let home = home().ok()?;
+    Some(download_dir_in(&user_dirs_file(&home), &home))
+}
+
+fn user_dirs_file(home: &Path) -> String {
     let config = absolute("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
-    let text = std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
-    user_dirs(&text, &home)
+    std::fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default()
 }
 
 /// Escritorio, documentos y descargas segun `user-dirs.dirs` (`XDG_X_DIR="$HOME/..."`). Una
 /// carpeta puesta en la propia del usuario esta desactivada.
 fn user_dirs(text: &str, home: &Path) -> Vec<PathBuf> {
-    ["XDG_DESKTOP_DIR=", "XDG_DOCUMENTS_DIR=", "XDG_DOWNLOAD_DIR="]
-        .iter()
-        .filter_map(|key| {
-            let value = text.lines().rev().find_map(|l| l.trim().strip_prefix(key))?.strip_prefix('"')?.strip_suffix('"')?;
-            let dir = match value.strip_prefix("$HOME") {
-                Some(rest) => home.join(rest.trim_start_matches('/')),
-                None => PathBuf::from(value),
-            };
-            (dir.is_absolute() && dir != home).then_some(dir)
-        })
-        .collect()
+    ["XDG_DESKTOP_DIR=", "XDG_DOCUMENTS_DIR=", DOWNLOAD_KEY].iter().filter_map(|key| user_dir(text, home, key)).collect()
+}
+
+const DOWNLOAD_KEY: &str = "XDG_DOWNLOAD_DIR=";
+
+fn user_dir(text: &str, home: &Path, key: &str) -> Option<PathBuf> {
+    let value = text.lines().rev().find_map(|l| l.trim().strip_prefix(key))?.strip_prefix('"')?.strip_suffix('"')?;
+    let dir = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(value),
+    };
+    (dir.is_absolute() && dir != home).then_some(dir)
+}
+
+/// Sin carpeta de descargas en `user-dirs.dirs` (o desactivada), `~/Downloads`.
+fn download_dir_in(text: &str, home: &Path) -> PathBuf {
+    user_dir(text, home, DOWNLOAD_KEY).unwrap_or_else(|| home.join("Downloads"))
 }
 
 /// Un archivo con cerrojo en la carpeta de ejecucion del usuario (o en la de sus datos). El
@@ -454,5 +468,14 @@ mod tests {
         let text = "# x\nXDG_DESKTOP_DIR=\"$HOME/Escritorio\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\nXDG_DOWNLOAD_DIR=\"/d/bajadas\"\n";
         assert_eq!(user_dirs(text, Path::new("/casa/u")), [Path::new("/casa/u/Escritorio"), Path::new("/d/bajadas")]);
         assert!(user_dirs("XDG_DESKTOP_DIR=relativa\n", Path::new("/casa/u")).is_empty());
+    }
+
+    #[test]
+    fn downloads_go_where_the_user_folders_say_or_to_downloads() {
+        let home = Path::new("/casa/u");
+        assert_eq!(download_dir_in("XDG_DOWNLOAD_DIR=\"$HOME/Descargas\"\n", home), Path::new("/casa/u/Descargas"));
+        for text in ["", "XDG_DOWNLOAD_DIR=\"$HOME/\"\n", "XDG_DOWNLOAD_DIR=\"relativa\"\n"] {
+            assert_eq!(download_dir_in(text, home), Path::new("/casa/u/Downloads"), "{text}");
+        }
     }
 }

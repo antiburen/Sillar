@@ -29,8 +29,13 @@ pub(super) struct Ask {
 }
 
 /// La unica llamada al dialogo de Windows para una pagina, en su propio hilo para no parar las
-/// demas pestanas. En el modo de prueba no se llega aqui. `false`: no se pudo abrir.
+/// demas pestanas. `false`: no se pudo abrir.
 pub(super) fn native_chooser(owner: DialogOwner, ask: Ask, reply: impl FnOnce(Option<Vec<std::path::PathBuf>>) + Send + 'static) -> bool {
+    // Linux aun no tiene selector: se dice aqui, para no contestar despues como si el usuario lo
+    // hubiera cerrado.
+    if cfg!(target_os = "linux") {
+        return false;
+    }
     std::thread::Builder::new()
         .name("sillar-dialog".into())
         .spawn(move || {

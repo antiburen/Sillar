@@ -676,6 +676,10 @@ impl Profile {
         if custom_profile && let Some(d) = &self.dir {
             return d.join("Descargas");
         }
+        #[cfg(target_os = "linux")]
+        if let Some(d) = sillar_sys::system::download_dir() {
+            return d;
+        }
         std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")).unwrap_or_else(std::env::temp_dir)
     }
 

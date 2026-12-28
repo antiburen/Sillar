@@ -44,6 +44,7 @@ sillar-idb.workspace = true
 sillar-webapi.workspace = true
 sillar-webgl.workspace = true
 sillar = { path = ".", features = ["pruebas"] }
+sillar-sys = { workspace = true, features = ["pruebas"] }
 sillar-sys-gpu.workspace = true
 sillar-crypto.workspace = true
 

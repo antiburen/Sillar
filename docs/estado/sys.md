@@ -14,9 +14,10 @@ Prototipo de GPU (`gpu`, sin usar aún por el navegador): dispositivo Direct3D 1
 DirectComposition; diseño, tabla de compatibilidad con el sandbox y medidas en `docs/GPU.md`.
 
 En Linux hay canal entre procesos y memoria compartida (`socketpair` y `memfd` sellados; los descriptores viajan solo
-del navegador al hijo), probados contra un otro extremo hostil sin aislar. Todavía no se puede lanzar ningún proceso:
-falta el aislamiento. Todo el espacio de trabajo compila en Linux; no hay todavía medios del sistema, GPU, cámara ni
-micrófono, y quien los pide recibe «no disponible».
+del navegador al hijo), probados contra un otro extremo hostil. El renderer se lanza aislado (`sandbox_linux.rs` sobre
+`sillar-sys-jail`); donde el sistema no lo permite, el navegador explica cómo instalarlo y no carga webs. Todo el
+espacio de trabajo compila en Linux; no hay todavía medios del sistema, GPU, cámara ni micrófono: quien los pide recibe
+«no disponible» y en las páginas `canPlayType` da cadena vacía y `getContext` de WebGL da `null`.
 
 En Linux hay ventanas sobre Wayland, directamente por su socket (`sillar-wayland` y `sillar-xkb`, sin `libwayland`,
 `libxkbcommon` ni X11): bucle con despertares y temporizadores, ventanas `xdg_toplevel` sin marco del sistema, pintado
@@ -25,12 +26,21 @@ etiquetas (`xdg_popup`), formas de cursor (`cursor-shape-v1` o el tema Xcursor),
 teclado (grupos, niveles, texto, repetición, teclas muertas, Compose y AltGr) y mover, redimensionar, minimizar,
 maximizar y cerrar con la barra propia; portapapeles (texto, HTML e imagen), selección primaria y soltar archivos; por el portal del escritorio (cliente
 D-Bus propio, `sillar-dbus`), el tema claro u oscuro, el movimiento reducido y la inhibición del reposo. Probadas contra un compositor de mentira y, a mano, contra GNOME 46 sin
-pantalla (`cargo run -p sillar-sys --example ventana`). Con esto el navegador abre su ventana e interfaz, pero sin
-renderer no carga paginas; navegar no se ha probado.
+pantalla (`cargo run -p sillar-sys --example ventana`). Ahí el navegador carga y usa
+páginas `http` y `file:` (texto, CSS, imágenes, formularios, JavaScript, enlaces, historial, pestañas). Lo prueba de
+extremo a extremo `cargo test -p sillar --test linux_page`, desde una ruta con el perfil de AppArmor: usa el compositor
+de mentira servido por un socket (`fake_compositor`, solo con `pruebas`) y falla, sin saltarse, si no puede aislar.
+La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Downloads`.
 
 No soportado o pendiente:
-- Linux: sin lanzar procesos no hay renderer, medios ni captura. Sin claves del sistema no se guardan contraseñas,
-  perfil cifrado ni registros de service workers.
+- Linux: sin claves del sistema solo se guardan los ajustes: ni historial, marcadores, sesión, cookies, datos de sitios,
+  contraseñas ni registros de service workers.
+- Linux, navegador: no hay selector de archivos (`input type=file` no hace nada, «Guardar como PDF» avisa del fallo y,
+  con «preguntar dónde guardar», la descarga se cancela sin aviso). Un segundo arranque sobre el mismo perfil no puede
+  pasar la dirección al primero: espera 5 s, lo dice por la salida de errores y acaba.
+- Linux, captura: Wayland solo dice que la ventana no se ve si el compositor lo cuenta (`suspended`), y tarde: la regla
+  de no abrir sin indicador a la vista no se cumple siempre. Hoy no hay cámara ni micrófono reales; hay que resolverlo
+  antes de ponerlos.
 - Linux, portapapeles: se usa desde el hilo del bucle y con el foco del teclado (sin él, `WouldBlock`, también para
   vaciarlo). La imagen de otra aplicación llega codificada y no se decodifica: `get_image` contesta `Unsupported` y
   `get_contents` la deja en `None`. La selección primaria está solo en `sys` (`get_primary_text`, `set_primary_text`):

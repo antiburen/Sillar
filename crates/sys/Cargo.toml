@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# Solo para pruebas (nunca en el binario): `tls::set_test_root`.
-pruebas = ["sillar-sys-jail/pruebas"]
+# Solo para pruebas (nunca en el binario): `tls::set_test_root` y, en Linux, `fake_compositor`.
+pruebas = ["sillar-sys-jail/pruebas", "sillar-wayland/pruebas"]
 
 [dependencies]
 sillar-sys-ffi.workspace = true

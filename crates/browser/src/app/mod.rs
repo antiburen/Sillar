@@ -298,7 +298,9 @@ fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, cli
 /// proceso de GPU, ver [`crate::gpu::ENV_TEST`]) y `SILLAR_GPU_BLOQUEO` (fabricante en
 /// hexadecimal que se pone en la lista de bloqueo) permiten provocar fallos.
 fn gpu_config(opts: &Options, profile: &Profile) -> crate::host::gpu::GpuConfig {
-    let mut c = crate::host::gpu::GpuConfig { enabled: !opts.no_gpu && crate::host::scripts::gpu_enabled(&profile.settings.permissions), ..Default::default() };
+    // En Linux no hay proceso de GPU (es Direct3D): apagada, `getContext` de WebGL da null.
+    let enabled = !cfg!(target_os = "linux") && !opts.no_gpu && crate::host::scripts::gpu_enabled(&profile.settings.permissions);
+    let mut c = crate::host::gpu::GpuConfig { enabled, ..Default::default() };
     if opts.test_script.is_some() {
         if let Some(v) = opts.gpu_test.clone().or_else(|| std::env::var(crate::gpu::ENV_TEST).ok()) {
             c.launch_env.push((crate::gpu::ENV_TEST.into(), v.into()));
