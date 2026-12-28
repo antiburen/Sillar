@@ -414,6 +414,9 @@ properties! {
         font_stretch "font-stretch": FontStretch = FontStretch(100.0);
         line_height "line-height": LineHeight = LineHeight::Normal;
         font_variant_caps "font-variant-caps": FontVariantCaps = FontVariantCaps::Normal;
+        font_variant_ligatures "font-variant-ligatures": FontVariantLigatures = FontVariantLigatures::NORMAL;
+        font_variant_numeric "font-variant-numeric": FontVariantNumeric = FontVariantNumeric::NORMAL;
+        font_variant_east_asian "font-variant-east-asian": FontVariantEastAsian = FontVariantEastAsian::NORMAL;
         font_kerning "font-kerning": FontKerning = FontKerning::Auto;
         font_optical_sizing "font-optical-sizing": FontOpticalSizing = FontOpticalSizing::Auto;
         font_synthesis_weight "font-synthesis-weight": FontSynthesisWeight = FontSynthesisWeight::Auto;

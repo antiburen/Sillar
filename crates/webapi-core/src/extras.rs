@@ -130,7 +130,16 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
     (crate::areas::areas().perf_register_observers)(cx, rt, reg)?;
     let fonts = Cls::new(cx, "FontFaceSet")
         .parent(reg.get("EventTarget"))
-        .getter("ready", |cx, rt, c| cx.slot_get(rt, c.this, "ready"))
+        .getter("ready", |cx, rt, c| {
+            let ready = cx.slot_get(rt, c.this, "ready")?;
+            // Cumplida, pero con layout por hacer que pide fuentes: es otra (css-font-loading-3).
+            if rt.promise_state(ready).is_none() || !cx.with_host(|h, d| h.fonts_pending(d)) {
+                return Ok(ready);
+            }
+            let next = rt.create_promise();
+            cx.slot_set(rt, c.this, "ready", next)?;
+            Ok(next)
+        })
         .getter("status", |cx, rt, _| {
             let loading = cx.with_host(|h, _| h.fonts_loading());
             sv(rt, if loading { "loading" } else { "loaded" })

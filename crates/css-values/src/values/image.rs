@@ -240,13 +240,18 @@ fn gradient(name: &str, mut p: Parser, cx: &Ctx) -> Option<Gradient> {
         return None;
     }
     let stops = color_stops(p, cx, matches!(kind, GradientKind::Conic { .. }))?;
-    let legacy_colors = stops.iter().all(|s| match s {
+    let (space, hue) = method.unwrap_or((default_space(&stops), HueMethod::Shorter));
+    Some(Gradient { kind, repeating, space, hue, stops })
+}
+
+/// En que espacio se mezclan las paradas si no se dice (css-color-4 12.1): sRGB si todos los
+/// colores son de la sintaxis antigua.
+fn default_space(stops: &[GradientStop]) -> ColorSpace {
+    let legacy = stops.iter().all(|s| match s {
         GradientStop::Color(c, _) => c.as_abs().is_none_or(|c| c.space == ColorSpace::Legacy),
         _ => true,
     });
-    let default = if legacy_colors { ColorSpace::Srgb } else { ColorSpace::Oklab };
-    let (space, hue) = method.unwrap_or((default, HueMethod::Shorter));
-    Some(Gradient { kind, repeating, space, hue, stops })
+    if legacy { ColorSpace::Srgb } else { ColorSpace::Oklab }
 }
 
 /// `Some(None)` si no hay metodo; `None` si es invalido.
@@ -500,7 +505,8 @@ fn color_stops(p: &mut Parser, cx: &Ctx, conic: bool) -> Option<Vec<GradientStop
         }
     }
     p.finish()?;
-    (colors >= 2 && !after_hint).then_some(stops)
+    // Basta un color (css-images-4 3.4.1): la imagen es de ese color.
+    (colors >= 1 && !after_hint).then_some(stops)
 }
 
 fn write_points(from: &Point, to: &Point, radii: Option<(f32, f32)>, stops: &[GradientStop], out: &mut String) {
@@ -592,13 +598,16 @@ impl Gradient {
                 write_at(position, start, out);
             }
         }
-        if !matches!(self.space, ColorSpace::Srgb | ColorSpace::Legacy) {
+        // El metodo se calla solo si es el que habria sin decir nada (css-images-4 3.1).
+        let space = if self.space == ColorSpace::Legacy { ColorSpace::Srgb } else { self.space };
+        if space != default_space(&self.stops) || self.hue != HueMethod::Shorter {
             let mut s = String::new();
             Color::Mix(Rc::new(crate::color::ColorMix { space: self.space, hue: self.hue, a: Color::Current, b: Color::Current, weight: 0.0, alpha: 1.0 }))
                 .write(&mut s);
             let method = s.trim_start_matches("color-mix(").split(',').next().unwrap_or("");
             out.push_str(if out.len() > start { " " } else { "" });
-            out.push_str(method);
+            // `xyz` se escribe con su iluminante (css-color-4 15.1).
+            out.push_str(if method == "in xyz" { "in xyz-d65" } else { method });
         }
         for (i, s) in self.stops.iter().enumerate() {
             if i > 0 || out.len() > start {

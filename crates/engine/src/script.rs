@@ -1014,6 +1014,12 @@ impl w::Host for Bridge {
     fn fonts_loading(&mut self) -> bool {
         self.view(false, |v, _| v.fonts.set_loading())
     }
+    fn fonts_pending(&mut self, doc: &Document) -> bool {
+        self.view(false, |v, now| {
+            v.flush(doc, now);
+            v.fonts.set_loading()
+        })
+    }
     fn font_progress(&mut self, doc: &Document) -> w::FontProgress {
         self.view(w::FontProgress::default(), |v, now| v.font_progress(doc, now))
     }

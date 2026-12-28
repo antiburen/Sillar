@@ -316,9 +316,10 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
     if calls && !crate::custom::valid_calls(&mut p.clone()) {
         return false;
     }
-    let raw = |shorthand, deps: Vec<Box<str>>| {
+    let raw_of = |text: &str, shorthand, deps: Vec<Box<str>>| {
         Value::Raw(Rc::new(RawValue { text: text.into(), has_vars, shorthand, deps: deps.into(), calls, base: opts.base.clone(), quirks: opts.quirks }))
     };
+    let raw = |shorthand, deps| raw_of(text, shorthand, deps);
     // Los tramos de `var()` y las propiedades propias se leen como hasta ahora.
     let toks = View::new(p.tokens(), p.pos());
     let src = p.source();
@@ -365,12 +366,14 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
             let pieces = Pieces::default();
             let wanted = written::may_differ_in(s, toks);
             let mut cx = Ctx::parse_time(opts.quirks, opts.base.as_ref());
-            if wanted {
+            // `font` sin analizar se guarda en su orden canonico, que necesita sus tramos.
+            if wanted || s == ShorthandId::Font {
                 cx = cx.with_pieces(&pieces);
             }
             let Some(expanded) = shorthand::parse(s, &mut p, &cx) else { return false };
             if cx.take_dependent() {
-                let value = raw(Some(s), Vec::new());
+                let ordered = (s == ShorthandId::Font && !has_vars).then(|| written::font_order(src, toks, &pieces.borrow())).flatten();
+                let value = raw_of(ordered.as_deref().unwrap_or(text), Some(s), Vec::new());
                 for l in s.longhands() {
                     push(*l, value.clone(), None);
                 }

@@ -516,6 +516,17 @@ fn compute_custom(winners: &[(&Rc<str>, &Value, RuleTree)], input: &CustomInput)
     CustomValues { map: custom_over(parent, &own, registry), own, dependent, parent_dep, font_cycle }
 }
 
+/// `font` se expande aparte para el tamano, que mira ya la familia propia (el predeterminado de
+/// las de ancho fijo es otro), y para el interlineado, cuyos `%` y `em` se refieren al tamano
+/// propio ya calculado y no al del padre (css-inline-3 4.2).
+fn font_phase(id: LonghandId) -> u8 {
+    match id {
+        LonghandId::font_size => 1,
+        LonghandId::line_height => 2,
+        _ => 0,
+    }
+}
+
 struct Computer<'a> {
     env: &'a CascadeEnv<'a>,
     parent: &'a ComputedStyle,
@@ -523,15 +534,16 @@ struct Computer<'a> {
     /// Se copio del padre una propiedad que no se hereda.
     parent_dep: bool,
     calls: &'a Calls<'a>,
-    /// Shorthands con `var()` ya expandidos para este elemento.
-    expanded: FastMap<*const RawValue, Option<Rc<shorthand::Expanded>>>,
+    /// Shorthands con `var()` ya expandidos para este elemento. El segundo numero separa lo que se
+    /// expande con otra fuente ([`font_phase`]).
+    expanded: FastMap<(*const RawValue, u8), Option<Rc<shorthand::Expanded>>>,
 }
 
 impl Computer<'_> {
     /// Interpreta un valor pendiente con los datos del elemento.
     fn compute_raw(&mut self, id: LonghandId, raw: &Rc<RawValue>, tree: RuleTree, cx: &ElementCx) -> Option<PropertyValue> {
         if let Some(sh) = raw.shorthand {
-            let key = Rc::as_ptr(raw);
+            let key = (Rc::as_ptr(raw), font_phase(id));
             if !self.expanded.contains_key(&key) {
                 let v = self.with_text(raw, tree, cx, |p, ctx| shorthand::parse(sh, p, ctx)).map(Rc::new);
                 self.expanded.insert(key, v);

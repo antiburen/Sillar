@@ -26,6 +26,10 @@ ambito de `anchor-scope` a traves de arboles de sombra ni con `display: contents
 la caja sin transformar), ni multicolumna. El tamano desplazable del contenedor no sigue del todo a las cajas ancladas. En
 escritura vertical las tacticas de vuelta son aproximadas y `vertical-lr`/`sideways-lr` no existen en el motor.
 
+`line-break`: `auto` y `strict` aplican UAX 14 tal cual; `normal` y `loose` relajan lo que dice css-text-3 5.3 según el
+`lang` del elemento. Con `loose` en chino o japonés no se parte junto a los prefijos y sufijos de anchura ambigua (`°`,
+`‰`, `±`, `€`, `№`...): haría falta la propiedad East_Asian_Width=A, que las tablas no traen.
+
 `text-wrap: balance` y `pretty` reparten las líneas como Chrome (menos hueco al cuadrado con las mismas líneas):
 `balance`, el primer párrafo del bloque hasta un salto forzado, con seis líneas como mucho; `pretty`, las cuatro
 últimas de cada párrafo que acabe en una palabra sola. No se aplican con flotados en medio del párrafo, palabras que

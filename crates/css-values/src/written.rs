@@ -318,6 +318,34 @@ fn of_piece(id: LonghandId, src: &str, toks: View, pieces: &[(usize, usize)], va
     (out != parsed).then(|| Box::new(out.into()))
 }
 
+/// El texto de un `font` sin analizar en el orden de la gramatica, sin lo que dice `normal` y con
+/// espacios a los lados de la barra (CSSOM 6.7.2). `None` si es una fuente del sistema, que no
+/// tiene partes.
+pub(crate) fn font_order(src: &str, toks: View, recorded: &[(LonghandId, usize, usize)]) -> Option<String> {
+    use LonghandId as L;
+    let mut out = String::new();
+    for id in [L::font_style, L::font_variant_caps, L::font_weight, L::font_stretch, L::font_size, L::line_height, L::font_family] {
+        let Some(&(a, b)) = own_pieces(ShorthandId::Font, id, toks, recorded).first() else { continue };
+        let piece = toks.slice(a, b);
+        let first = piece.toks.iter().find(|t| t.token != Token::Whitespace)?;
+        let last = piece.toks.iter().rev().find(|t| t.token != Token::Whitespace)?;
+        let text = src.get(first.start as usize..last.end as usize)?;
+        if id != L::font_family && text.eq_ignore_ascii_case("normal") {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if id == L::line_height { " / " } else { " " });
+        }
+        // Las palabras clave, en minusculas; los nombres de familia, como se escribieron.
+        if id != L::font_family && matches!(first.token, Token::Ident(_)) {
+            out.push_str(&text.to_ascii_lowercase());
+        } else {
+            out.push_str(text);
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Las esquinas de `border-radius` no salen del analizador: la gramatica es `h{1,4} [/ v{1,4}]?`.
 fn radius_pieces(view: View, corner: usize) -> Vec<(usize, usize)> {
     let (mut groups, mut i) = (vec![Vec::new()], 0);

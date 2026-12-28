@@ -12,6 +12,7 @@ mod text;
 
 pub use crate::calc_size::*;
 pub use crate::font_adjust::*;
+pub use crate::font_variant::{FontVariantEastAsian, FontVariantLigatures, FontVariantNumeric, VariantSet};
 pub use crate::text_box::*;
 pub use crate::timeline::*;
 pub use contain::*;

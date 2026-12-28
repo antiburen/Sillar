@@ -162,8 +162,9 @@ shorthands! {
     MaskPosition "mask-position" [mask_position_x mask_position_y];
     Font "font"
         [font_style font_variant_caps font_weight font_stretch font_size line_height
-         font_family font_size_adjust];
-    FontVariant "font-variant" [font_variant_caps];
+         font_family font_size_adjust font_kerning font_optical_sizing font_feature_settings
+         font_variation_settings font_variant_ligatures font_variant_numeric font_variant_east_asian];
+    FontVariant "font-variant" [font_variant_ligatures font_variant_caps font_variant_numeric font_variant_east_asian];
     FontSynthesis "font-synthesis"
         [font_synthesis_weight font_synthesis_style font_synthesis_small_caps];
     ListStyle "list-style" [list_style_position list_style_image list_style_type];
@@ -563,8 +564,15 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             (L::font_size, V::font_size(size)),
             (L::line_height, V::line_height(line_height)),
             (L::font_family, V::font_family(family)),
-            // `font` lo devuelve a su valor inicial y no sabe escribirlo.
-            (L::font_size_adjust, V::font_size_adjust(FontSizeAdjust::None)),
+            // `font` devuelve estas a su valor inicial y no sabe escribirlas (css-fonts-4 2.7).
+            (L::font_size_adjust, initial(L::font_size_adjust)),
+            (L::font_kerning, initial(L::font_kerning)),
+            (L::font_optical_sizing, initial(L::font_optical_sizing)),
+            (L::font_feature_settings, initial(L::font_feature_settings)),
+            (L::font_variation_settings, initial(L::font_variation_settings)),
+            (L::font_variant_ligatures, initial(L::font_variant_ligatures)),
+            (L::font_variant_numeric, initial(L::font_variant_numeric)),
+            (L::font_variant_east_asian, initial(L::font_variant_east_asian)),
         ])
     };
     // Las fuentes de los controles de WebKit: Arial a 13.3333px, sea cual sea la del usuario.
@@ -591,10 +599,10 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             continue;
         }
         if style.is_none()
-            && let Some(s) = p.attempt(|p| FontStyle::parse(p, cx))
+            && let Some(s) = noted(cx, &[L::font_style], p, |p| FontStyle::parse(p, cx))
         {
             style = Some(s);
-        } else if caps.is_none() && p.keyword("small-caps") {
+        } else if caps.is_none() && noted(cx, &[L::font_variant_caps], p, |p| p.keyword("small-caps").then_some(())).is_some() {
             caps = Some(FontVariantCaps::SmallCaps);
         } else if weight.is_none()
             && let Some(w) = noted(cx, &[L::font_weight], p, |p| {
@@ -614,7 +622,7 @@ fn font(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
     }
     let size = noted(cx, &[L::font_size], p, |p| font_size(p, cx))?;
     let line_height = if p.delim('/') { noted(cx, &[L::line_height], p, |p| LineHeight::parse(p, cx))? } else { LineHeight::Normal };
-    let family = List::<FontFamily>::parse(p, cx)?;
+    let family = noted(cx, &[L::font_family], p, |p| List::<FontFamily>::parse(p, cx))?;
     build(
         style.unwrap_or(FontStyle::Normal),
         caps.unwrap_or(FontVariantCaps::Normal),
@@ -912,10 +920,7 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             vec![(ids[0], V::background_position_x(xs.into())), (ids[1], V::background_position_y(ys.into()))]
         }
         S::Font => font(p, cx)?,
-        S::FontVariant => {
-            let caps = if p.keyword("normal") || p.keyword("none") { FontVariantCaps::Normal } else { FontVariantCaps::parse(p, cx)? };
-            vec![(ids[0], V::font_variant_caps(caps))]
-        }
+        S::FontVariant => crate::font_variant::shorthand(p, cx)?,
         S::FontSynthesis => font_synthesis(p)?,
         S::ListStyle => {
             // `none` vale para el tipo y la imagen: se cuentan y se reparten al final.
@@ -1031,14 +1036,35 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         S::WhiteSpace => {
             use TextWrapMode::{Nowrap, Wrap};
             use WhiteSpaceCollapse as C;
-            let (collapse, wrap) = match &*lower(p.ident()?) {
-                "normal" => (C::Collapse, Wrap),
-                "pre" => (C::Preserve, Nowrap),
-                "nowrap" => (C::Collapse, Nowrap),
-                "pre-wrap" => (C::Preserve, Wrap),
-                "pre-line" => (C::PreserveBreaks, Wrap),
-                "break-spaces" => (C::BreakSpaces, Wrap),
-                _ => return None,
+            // Las palabras de CSS 2, o las dos partes en cualquier orden (css-text-4 3).
+            let named = p.attempt(|p| {
+                Some(match &*lower(p.ident()?) {
+                    "normal" => (C::Collapse, Wrap),
+                    "pre" => (C::Preserve, Nowrap),
+                    "pre-wrap" => (C::Preserve, Wrap),
+                    "pre-line" => (C::PreserveBreaks, Wrap),
+                    _ => return None,
+                })
+            });
+            let (collapse, wrap) = if let Some(both) = named {
+                both
+            } else {
+                let (mut collapse, mut wrap) = (None, None);
+                loop {
+                    if collapse.is_none()
+                        && let Some(c) = C::parse(p, cx)
+                    {
+                        collapse = Some(c);
+                    } else if wrap.is_none()
+                        && let Some(w) = TextWrapMode::parse(p, cx)
+                    {
+                        wrap = Some(w);
+                    } else {
+                        break;
+                    }
+                }
+                collapse.map(|_| ()).or(wrap.map(|_| ()))?;
+                (collapse.unwrap_or(C::Collapse), wrap.unwrap_or(Wrap))
             };
             vec![(ids[0], V::white_space_collapse(collapse)), (ids[1], V::text_wrap_mode(wrap))]
         }
@@ -1393,7 +1419,9 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
             layers.join(", ")
         }
         S::Font => {
-            if !is_initial(7) {
+            // Lo que `font` no sabe escribir tiene que estar en su valor inicial, y de las
+            // versalitas solo admite las de CSS 2.1.
+            if !(7..ids.len()).all(is_initial) || !matches!(css[1].as_str(), "normal" | "small-caps") {
                 return None;
             }
             // La abreviatura solo admite la anchura por su nombre (css-fonts-4 2.7).
@@ -1407,7 +1435,7 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
             }
             format!("{s} {}", css[6])
         }
-        S::FontVariant => css[0].clone(),
+        S::FontVariant => crate::font_variant::serialize(&css)?,
         S::FontSynthesis => {
             let weight = if css[0] == "auto" { Some("weight") } else { None };
             let style = match css[1].as_str() {
@@ -1526,15 +1554,12 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
             names.iter().zip(&axes).map(layer).collect::<Vec<_>>().join(", ")
         }
         S::WhiteSpace => match (css[0].as_str(), css[1].as_str()) {
-            ("collapse", "wrap") => "normal",
-            ("preserve", "nowrap") => "pre",
-            ("collapse", "nowrap") => "nowrap",
-            ("preserve", "wrap") => "pre-wrap",
-            ("preserve-breaks", "wrap") => "pre-line",
-            ("break-spaces", "wrap") => "break-spaces",
-            _ => return None,
-        }
-        .into(),
+            ("collapse", "wrap") => "normal".into(),
+            ("preserve", "nowrap") => "pre".into(),
+            ("preserve", "wrap") => "pre-wrap".into(),
+            ("preserve-breaks", "wrap") => "pre-line".into(),
+            _ => non_initial(0..2, 0),
+        },
         S::Container => {
             if is_initial(1) {
                 css[0].clone()

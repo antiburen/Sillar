@@ -155,7 +155,7 @@ No soportado o pendiente:
   `:-webkit-full-screen-ancestor`, `:window-inactive`, el estilo de las barras de desplazamiento y de las partes de los
   controles (`::-webkit-scrollbar`, `::-webkit-slider-thumb`...) y la consulta `(-webkit-transform-3d)`.
 - `mask-mode` (las máscaras solo usan el canal alfa), `zoom`, shapes (`shape-outside`), `offset-*`; de `font-variant`
-  solo `caps`.
+  no hay `font-variant-alternates` (ni `@font-feature-values`), `-position` ni `-emoji`.
 - `scroll-snap`: no hay `pair`; los elementos ajustados son cajas de elemento (no pseudo-elementos); si al colocar de
   nuevo el ajuste mueve el desplazamiento, no hay `scroll` ni `scrollend`; un area mayor que el puerto admite
   posiciones que la norma descarta a favor de otra; las posiciones no tienen en cuenta

@@ -1400,6 +1400,12 @@ pub trait Host {
     fn fonts_loading(&mut self) -> bool {
         self.script_fonts(false).is_some_and(|f| f.loading())
     }
+    /// Como `fonts_loading`, despues de poner al dia estilos y layout y de pedir las fuentes que
+    /// les falten.
+    fn fonts_pending(&mut self, doc: &Document) -> bool {
+        let _ = doc;
+        self.fonts_loading()
+    }
     /// Lo que paso con las fuentes desde la ultima llamada.
     fn font_progress(&mut self, doc: &Document) -> FontProgress {
         let _ = doc;

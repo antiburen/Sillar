@@ -418,7 +418,7 @@ fn text() {
         ("white-space: pre", "white-space", "pre"),
         ("white-space: pre-line", "white-space-collapse", "preserve-breaks"),
         ("white-space-collapse: preserve; text-wrap-mode: wrap", "white-space", "pre-wrap"),
-        ("white-space-collapse: preserve-spaces", "white-space", ""),
+        ("white-space-collapse: preserve-spaces", "white-space", "preserve-spaces"),
         ("text-wrap: balance", "text-wrap-style", "balance"),
         ("text-wrap: nowrap", "text-wrap-mode", "nowrap"),
         ("text-wrap: wrap pretty", "text-wrap", "pretty"),
@@ -706,7 +706,8 @@ fn backgrounds_and_gradients() {
         ),
         ("background-image: conic-gradient(red, blue)", "background-image", "conic-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"),
         // Gradientes invalidos.
-        ("background-image: linear-gradient(red)", "background-image", "none"),
+        ("background-image: linear-gradient(to right)", "background-image", "none"),
+        ("background-image: linear-gradient(red)", "background-image", "linear-gradient(rgb(255, 0, 0))"),
         ("background-image: linear-gradient(red, 50%)", "background-image", "none"),
         ("background-image: linear-gradient(50%, red, blue)", "background-image", "none"),
         ("background-image: linear-gradient(red, 10%, 20%, blue)", "background-image", "none"),

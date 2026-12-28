@@ -664,3 +664,27 @@ fn painting_a_thousand_islands_is_linear() {
     let fragments = p.layout.memory_usage().fragments as u64;
     assert!(visits < 4 * fragments, "{visits} recorridos para {fragments} fragmentos");
 }
+
+/// css-fonts-4 7.2: los rasgos de `font-variant-*` llegan al texto, `letter-spacing` puede con
+/// sus ligaduras y `font-feature-settings` con todo (en el orden en que se aplican).
+#[test]
+fn font_variant_features_reach_shaping_in_precedence_order() {
+    let p = page(
+        "<p id=a style='font-variant: tabular-nums slashed-zero discretionary-ligatures jis04'>0</p>\
+         <p id=b style=\"font-variant-ligatures:common-ligatures;letter-spacing:1px;font-feature-settings:'clig' 1\">x</p>\
+         <p id=c style='font-variant-ligatures:none'>x</p>",
+    );
+    // El ultimo valor de cada rasgo es el que vale.
+    let asked = |id: &str, tag: &[u8; 4]| {
+        let st = p.styles.style(p.id(id)).unwrap();
+        let t = text_style(&st.font, None);
+        t.features.iter().rev().find(|f| f.0 == sillar_text::Tag(*tag)).map(|f| f.1)
+    };
+    for tag in [b"tnum", b"zero", b"dlig", b"jp04"] {
+        assert_eq!(asked("a", tag), Some(1));
+    }
+    assert_eq!((asked("b", b"liga"), asked("b", b"clig")), (Some(0), Some(1)));
+    for tag in [b"liga", b"clig", b"dlig", b"hlig", b"calt"] {
+        assert_eq!(asked("c", tag), Some(0));
+    }
+}

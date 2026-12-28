@@ -21,8 +21,46 @@ struct Unit {
     ends_zwj: bool,
 }
 
-fn resolve(c: u32) -> u8 {
-    match line_break(c) {
+/// `line-break: normal` o `loose` (css-text-3 5.3), que dejan saltos que las clases de UAX 14
+/// prohiben. Sin esto, las reglas por defecto son las de `strict`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Relaxed {
+    pub loose: bool,
+    /// El texto es chino o japones: algunos saltos solo valen en ellos.
+    pub chinese_or_japanese: bool,
+}
+
+/// Lo que `rules` deja partir por delante como si fuera un ideograma.
+fn as_ideograph(c: u32, class: u8, rules: Relaxed) -> bool {
+    // Los kana pequenos y el alargamiento.
+    if class == lb::CJ {
+        return true;
+    }
+    if rules.chinese_or_japanese && matches!(c, 0x301C | 0x30A0) {
+        return true;
+    }
+    if !rules.loose {
+        return false;
+    }
+    // Las marcas de repeticion, en cualquier lengua.
+    if matches!(c, 0x3005 | 0x303B | 0x309D | 0x309E | 0x30FD | 0x30FE) {
+        return true;
+    }
+    // La puntuacion centrada, y los prefijos y sufijos anchos. Los de anchura ambigua no estan:
+    // las tablas solo distinguen los anchos. El signo del won de media anchura no es de estos.
+    rules.chinese_or_japanese
+        && (matches!(c, 0x30FB | 0xFF1A | 0xFF1B | 0xFF65 | 0x203C | 0x2047..=0x2049 | 0xFF01 | 0xFF1F)
+            || matches!(class, lb::PO | lb::PR) && is_east_asian(c) && c != 0x20A9)
+}
+
+fn resolve(c: u32, rules: Option<Relaxed>) -> u8 {
+    let class = line_break(c);
+    if let Some(r) = rules
+        && as_ideograph(c, class, r)
+    {
+        return lb::ID;
+    }
+    match class {
         lb::AI | lb::SG | lb::XX => lb::AL,
         lb::SA => {
             if matches!(general_category(c), gc::MN | gc::MC) {
@@ -38,10 +76,16 @@ fn resolve(c: u32) -> u8 {
 
 /// Calcula todas las oportunidades de salto (la ultima es el final del texto, obligatoria).
 pub fn line_breaks(text: &str) -> Vec<Break> {
+    line_breaks_with(text, None)
+}
+
+/// [`line_breaks`] con lo que relaja `line-break`.
+pub fn line_breaks_with(text: &str, rules: Option<Relaxed>) -> Vec<Break> {
+    let loose = rules.is_some_and(|r| r.loose);
     let mut units: Vec<Unit> = Vec::with_capacity(text.len());
     for (i, ch) in text.char_indices() {
         let c = ch as u32;
-        let cls = resolve(c);
+        let cls = resolve(c, rules);
         if matches!(cls, lb::CM | lb::ZWJ)
             && let Some(last) = units.last_mut()
             && !matches!(last.cls, lb::BK | lb::CR | lb::LF | lb::NL | lb::SP | lb::ZW)
@@ -55,7 +99,7 @@ pub fn line_breaks(text: &str) -> Vec<Break> {
             let g = general_category(c);
             (cls, g, is_east_asian(c), is_extended_pictographic(c) && g == gc::CN)
         };
-        units.push(Unit { start: i, cls, cp: c, gc: gcv, ea, pict_cn: pict, ends_zwj: matches!(resolve(c), lb::ZWJ) });
+        units.push(Unit { start: i, cls, cp: c, gc: gcv, ea, pict_cn: pict, ends_zwj: matches!(resolve(c, rules), lb::ZWJ) });
     }
     let n = units.len();
     let mut out = Vec::new();
@@ -188,7 +232,8 @@ pub fn line_breaks(text: &str) -> Vec<Break> {
             if a == lb::SY && b == lb::HL {
                 break 'r None;
             }
-            if b == lb::IN {
+            // LB22; `loose` parte entre dos inseparables.
+            if b == lb::IN && !(loose && a == lb::IN) {
                 break 'r None;
             }
             let alhl = |x: u8| x == lb::AL || x == lb::HL;

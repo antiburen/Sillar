@@ -26,6 +26,7 @@ pub mod declaration;
 #[doc(hidden)]
 pub mod device;
 mod font_adjust;
+mod font_variant;
 mod interpolate;
 mod matrix;
 pub mod position_try;

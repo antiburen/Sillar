@@ -174,6 +174,12 @@ pub fn text_style(f: &CssFont, lang: Option<&str>) -> TextStyle {
         FontVariantCaps::Unicase => Caps::Unicase,
         FontVariantCaps::TitlingCaps => Caps::Titling,
     };
+    // css-fonts-4 7.2: lo de `font-variant-*`, despues lo que mandan otras propiedades y al final
+    // `font-feature-settings`; cada uno puede con lo anterior.
+    let variants = f.font_variant_ligatures.features().chain(f.font_variant_numeric.features()).chain(f.font_variant_east_asian.features());
+    for (tag, value) in variants {
+        on(&tag, value);
+    }
     if f.font_kerning == FontKerning::None {
         on(b"kern", 0);
     }

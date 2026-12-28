@@ -9,7 +9,7 @@ use crate::tree::{NONE, Part, SeqKind, flag::FLOAT};
 use sillar_css::ComputedStyle;
 use sillar_css::values::*;
 use sillar_text::unicode::bidi::BidiInfo;
-use sillar_text::unicode::linebreak::line_breaks;
+use sillar_text::unicode::linebreak::{Relaxed, line_breaks, line_breaks_with};
 use sillar_text::unicode::segment::grapheme_boundaries;
 use sillar_text::unicode::{bc, bidi_class, is_east_asian};
 use std::rc::Rc;
@@ -265,6 +265,27 @@ fn ascii_break(before: Option<u8>, a: u8, b: u8) -> bool {
     }
 }
 
+/// El sistema de escritura de `lang` es el chino o el japones (css-text-3 1.3).
+fn chinese_or_japanese(lang: &str) -> bool {
+    let primary = lang.split(['-', '_']).next().unwrap_or("");
+    ["zh", "ja", "yue"].iter().any(|l| primary.eq_ignore_ascii_case(l))
+}
+
+/// Pone en `range` los saltos de `found` (ordenados) junto a lo que no es ASCII, que es lo unico
+/// que `line-break` cambia. Tras un espacio manda lo que ya hay.
+fn relax(c: &mut InlineContent, found: &[usize], range: std::ops::Range<usize>) {
+    let text = std::mem::take(&mut c.text);
+    let inside = text.get(range.clone()).unwrap_or_default();
+    for at in inside.char_indices().map(|(i, _)| range.start + i).chain([range.end]) {
+        let bytes = text.as_bytes();
+        let (Some(&before), Some(&after)) = (at.checked_sub(1).and_then(|p| bytes.get(p)), bytes.get(at)) else { continue };
+        if before != b' ' && !(before.is_ascii() && after.is_ascii()) {
+            c.set_break(at, found.binary_search(&at).is_ok());
+        }
+    }
+    c.text = text;
+}
+
 fn needs_bidi(text: &str) -> bool {
     !text.is_ascii()
         && text.chars().any(|c| {
@@ -400,6 +421,8 @@ impl Engine<'_> {
             }
         }
         c.text = String::from_utf8(bytes).unwrap_or_default();
+        // Las posiciones de salto de todo el texto con cada relajacion que se pida, una vez.
+        let mut relaxed: [Option<Vec<usize>>; 4] = [None, None, None, None];
         for i in 0..c.items.len() {
             let it = c.items[i];
             let (s, e) = (it.start as usize, it.end as usize);
@@ -424,6 +447,16 @@ impl Engine<'_> {
                 continue;
             }
             let t = &style.text;
+            if matches!(t.line_break, LineBreak::Normal | LineBreak::Loose) {
+                let lang = match &style.font.webkit_locale {
+                    Locale::Lang(l) => Some(&**l),
+                    Locale::Auto => self.t.lang.as_deref(),
+                };
+                let rules = Relaxed { loose: t.line_break == LineBreak::Loose, chinese_or_japanese: lang.is_some_and(chinese_or_japanese) };
+                let at = usize::from(rules.loose) * 2 + usize::from(rules.chinese_or_japanese);
+                let found = relaxed[at].get_or_insert_with(|| line_breaks_with(&c.text, Some(rules)).iter().map(|b| b.pos).collect());
+                relax(c, found, s..e);
+            }
             let custom = t.word_break != WordBreak::Normal
                 || t.line_break == LineBreak::Anywhere
                 || t.white_space_collapse == WhiteSpaceCollapse::BreakSpaces
