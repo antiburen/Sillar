@@ -1926,6 +1926,38 @@ fn a_page_that_never_answers_freeze_opens_nothing() {
     assert!(p.violations.is_empty(), "{:?}", p.violations);
 }
 
+/// Hasta que contesta a la orden de congelarse no pasa a segundo plano: con la prioridad mas
+/// baja y el equipo cargado, correr su `pagehide` y contestar tardaria segundos.
+#[test]
+fn a_page_being_frozen_keeps_its_priority_until_it_answers() {
+    let (port, _) = server();
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
+    let loaded = |e: &PageEvent| matches!(e, PageEvent::LoadState { state: LoadState::Complete, .. });
+    assert!(pump_until(&mut p, Duration::from_secs(60), loaded).iter().any(loaded));
+    p.freeze(page);
+    assert_eq!(p.page_in_background(page), Some(false), "aun no ha contestado");
+    let evs = pump_until(&mut p, Duration::from_secs(60), |e| matches!(e, PageEvent::Frozen { .. }));
+    assert!(evs.iter().any(|e| matches!(e, PageEvent::Frozen { ok: true, .. })), "{evs:?}");
+    assert_eq!(p.page_in_background(page), Some(true), "congelada, ya si");
+    p.close_page(page);
+}
+
+/// El renderer que se queda sin paginas corre aun los oyentes de salida: no lo hace en segundo
+/// plano, aunque la pestana no estuviera a la vista.
+#[test]
+fn a_retiring_renderer_says_goodbye_at_normal_priority() {
+    let (port, _) = server();
+    let net = net();
+    let mut p = processes("engine_child_entry", vec![]);
+    let (page, _) = load(&mut p, &net, &format!("http://127.0.0.1:{port}/"));
+    p.set_visible(page, false);
+    assert_eq!(p.page_in_background(page), Some(true));
+    p.close_page(page);
+    assert_eq!((p.retiring_count(), p.retiring_in_background()), (1, 0));
+}
+
 /// Descongelada antes de que llegue la respuesta: la respuesta no la deja congelada, y lo que
 /// abra despues vale.
 #[test]

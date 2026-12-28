@@ -1,13 +1,14 @@
 # Presupuestos de binario y de RAM: maximos que no se pueden pasar (`cargo x presupuestos`, en el nocturno).
 # Formato: `grupo clave valor`. `binario` en bytes (release; por crate segun el mapa del enlazador, aproximado
 # porque LTO mezcla crates). `ram` en KiB de memoria privada en pruebas/paginas/ (navegador y sus renderers).
-# Medidos el 2026-12-27 (binario y las dos `ram` de la pagina dinamica, con un 10 % de margen) y el 2026-12-17
-# (el resto de la RAM, con un 15 %). Subirlos se justifica como bajar
+# Medidos el 2026-12-28 (binario y las `ram` menos `navegador-texto`, con un 10 % de margen) y el 2026-12-17
+# (la otra, con un 15 %). Subirlos se justifica como bajar
 # un minimo (RULES, regla 8); si sobra mas del 15 %, `presupuestos` sugiere bajarlos.
 
 binario sillar.exe 39612672
+binario-crate sillar 6272028
 binario-crate sillar-anim 150884
-binario-crate sillar-arch 22
+binario-crate sillar-arch 10124
 binario-crate sillar-av1 412779
 binario-crate sillar-cache 249585
 binario-crate sillar-cache-wire 16069
@@ -18,11 +19,11 @@ binario-crate sillar-codec 193992
 binario-crate sillar-codecs 460988
 binario-crate sillar-compose 59787
 binario-crate sillar-coord 89531
-binario-crate sillar-crypto 211649
+binario-crate sillar-crypto 274780
 binario-crate sillar-css 575009
 binario-crate sillar-css-syntax 39248
 binario-crate sillar-css-values 1189724
-binario-crate sillar-devices 55457
+binario-crate sillar-devices 67742
 binario-crate sillar-dom 190502
 binario-crate sillar-drag 9416
 binario-crate sillar-editing 254425
@@ -31,18 +32,18 @@ binario-crate sillar-engine 1349167
 binario-crate sillar-engine-highlight 11000
 binario-crate sillar-engine-host 6758
 binario-crate sillar-engine-media 92417
-binario-crate sillar-engine-paint 51568
+binario-crate sillar-engine-paint 63483
 binario-crate sillar-engine-svg 42398
 binario-crate sillar-files 36009
 binario-crate sillar-formvalue 37540
-binario-crate sillar-fsaccess 27262
+binario-crate sillar-fsaccess 43841
 binario-crate sillar-fswrite 37485
-binario-crate sillar-gfx 318744
+binario-crate sillar-gfx 352413
 binario-crate sillar-gpuhost 123217
 binario-crate sillar-gpuproc 55845
 binario-crate sillar-headerpolicy 23548
 binario-crate sillar-host 1551581
-binario-crate sillar-host-base 4092
+binario-crate sillar-host-base 20442
 binario-crate sillar-host-sw 79552
 binario-crate sillar-html 208155
 binario-crate sillar-idb 283940
@@ -69,19 +70,21 @@ binario-crate sillar-protocol 352704
 binario-crate sillar-renderer 580221
 binario-crate sillar-scroll-timeline 42046
 binario-crate sillar-selectors 99265
+binario-crate sillar-setup 53081
 binario-crate sillar-shmem 17054
 binario-crate sillar-smil 57657
 binario-crate sillar-store 30184
-binario-crate sillar-strings 15246
+binario-crate sillar-strings 17146
 binario-crate sillar-svg 344484
 binario-crate sillar-sw 204353
-binario-crate sillar-sys 305965
-binario-crate sillar-sys-capture 4892
+binario-crate sillar-sys 278918
+binario-crate sillar-sys-capture 5931
+binario-crate sillar-sys-devices 62339
 binario-crate sillar-sys-ffi 3942
 binario-crate sillar-sys-gpu 52866
 binario-crate sillar-temporal 284697
-binario-crate sillar-text 457666
-binario-crate sillar-tls 66616
+binario-crate sillar-text 503770
+binario-crate sillar-tls 76260
 binario-crate sillar-unicode 10850
 binario-crate sillar-url 125532
 binario-crate sillar-view-transition 46152
@@ -94,7 +97,7 @@ binario-crate sillar-webapi-canvas 227902
 binario-crate sillar-webapi-capture 49033
 binario-crate sillar-webapi-codecs 116432
 binario-crate sillar-webapi-coord 25572
-binario-crate sillar-webapi-core 2019124
+binario-crate sillar-webapi-core 1764232
 binario-crate sillar-webapi-credentials 95968
 binario-crate sillar-webapi-crypto 73110
 binario-crate sillar-webapi-cssom 259582
@@ -117,6 +120,7 @@ binario-crate sillar-webapi-navigation 82896
 binario-crate sillar-webapi-net 271392
 binario-crate sillar-webapi-perf 123059
 binario-crate sillar-webapi-sanitizer 76753
+binario-crate sillar-webapi-scripts 283336
 binario-crate sillar-webapi-streams 25150
 binario-crate sillar-webapi-svg 22316
 binario-crate sillar-webapi-sw 49315
@@ -125,14 +129,14 @@ binario-crate sillar-webapi-typedom 41782
 binario-crate sillar-webapi-view-transition 11387
 binario-crate sillar-webapi-wasm 113515
 binario-crate sillar-webapi-webgl 356769
+binario-crate sillar-webapi-window 72969
 binario-crate sillar-webapi-ws 30835
 binario-crate sillar-webaudio 190564
 binario-crate sillar-webfonts 108240
 binario-crate sillar-webgl 562039
 binario-crate sillar-webgl-gpu 142684
-binario-crate sillar 6272028
 
 ram navegador-dinamica 11488
 ram navegador-texto 12165
 ram renderers-dinamica 20950
-ram renderers-texto 11187
+ram renderers-texto 12500

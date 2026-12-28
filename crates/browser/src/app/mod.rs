@@ -724,6 +724,7 @@ impl App {
         for e in evs {
             self.on_page_event(el, e);
         }
+        self.resume_traversals();
         if !self.s.inbox.is_empty() {
             self.s.inbox.wake();
         }
@@ -1246,6 +1247,7 @@ impl App {
     pub fn discard(&mut self, w: usize, t: usize) {
         self.evict_tab_bfcache(w, t);
         let tab = &mut self.windows[w].tabs[t];
+        tab.awaiting = None;
         if let Some(p) = tab.page.take() {
             self.s.procs.close_page(p);
         }
@@ -1259,6 +1261,7 @@ impl App {
     // --------------------------------------------------------------------------------------
 
     pub(crate) fn cancel_nav(&mut self, w: usize, t: usize) {
+        self.windows[w].tabs[t].awaiting = None;
         if let Some(page) = self.windows[w].tabs[t].page {
             self.s.procs.drop_navigation_uploads(page);
         }
@@ -1537,6 +1540,13 @@ impl App {
                 self.s.procs.traversal_leaving(page, doc, key);
             }
         }
+        if !self.await_frozen(w, t, j, user) {
+            self.finish_traversal(w, t, j, user);
+        }
+    }
+
+    /// El recorrido hasta la entrada `j`, ya avisado el documento que se deja.
+    pub(super) fn finish_traversal(&mut self, w: usize, t: usize, j: usize, user: bool) {
         if self.restore_cached(w, t, j, user) {
             return;
         }

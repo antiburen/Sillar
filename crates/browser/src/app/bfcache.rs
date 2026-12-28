@@ -68,6 +68,42 @@ impl App {
         true
     }
 
+    /// Si la pagina de la entrada `j` aun no ha contestado a la orden de congelarse, no se sabe
+    /// si se puede volver a ella: el recorrido espera (ver [`Self::resume_traversals`]).
+    pub(super) fn await_frozen(&mut self, w: usize, t: usize, j: usize, user: bool) -> bool {
+        let tab = &self.windows[w].tabs[t];
+        let Some(e) = tab.entries.get(j) else { return false };
+        let Some(c) = tab.bfcache.iter().find(|c| !c.confirmed && e.doc == Some((c.page, c.doc))) else { return false };
+        let waiting = (c.page, e.state.key.clone(), user);
+        self.cancel_nav(w, t);
+        let tab = &mut self.windows[w].tabs[t];
+        tab.awaiting = Some(waiting);
+        (tab.loading, tab.progress, tab.load_start) = (true, 0.05, Instant::now());
+        self.windows[w].redraw();
+        true
+    }
+
+    /// Sigue con los recorridos cuya pagina ya contesto, o ya no esta en la cache.
+    pub(super) fn resume_traversals(&mut self) {
+        for w in 0..self.windows.len() {
+            for t in 0..self.windows[w].tabs.len() {
+                let tab = &mut self.windows[w].tabs[t];
+                let Some(asked) = tab.awaiting.as_ref().map(|a| a.0) else { continue };
+                if tab.bfcache.iter().any(|c| c.page == asked && !c.confirmed) && self.s.procs.has_page(asked) {
+                    continue;
+                }
+                let Some((_, key, user)) = tab.awaiting.take() else { continue };
+                tab.loading = false;
+                if let Some(j) = tab.entries.iter().position(|e| e.state.key == key).filter(|&j| tab.index != Some(j)) {
+                    self.s.page_asks = !user;
+                    self.finish_traversal(w, t, j, user);
+                    self.s.page_asks = false;
+                }
+                self.windows[w].redraw();
+            }
+        }
+    }
+
     /// Vuelve a la entrada `j` desde la cache, si su documento esta en ella.
     pub(super) fn restore_cached(&mut self, w: usize, t: usize, j: usize, user: bool) -> bool {
         let tab = &self.windows[w].tabs[t];

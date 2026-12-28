@@ -173,6 +173,7 @@ Processes:: fn resize(&mut self, page: PageId, width: u32, height: u32, scale: f
 Processes:: fn restore_canceled(&mut self, page: PageId, url: &Url)
 Processes:: fn restore_same_document(&mut self, page: PageId, doc: DocumentId, url: &Url, index: u32, history: sillar_protocol::HistoryView, by: Traversal) -> bool
 Processes:: fn retiring_count(&self) -> usize
+Processes:: fn retiring_in_background(&self) -> usize
 Processes:: fn reveal(&mut self, page: PageId, entry: sillar_protocol::HistoryItem, from: Option<sillar_protocol::HistoryItem>, transition: u64)
 Processes:: fn revoke_capture(&mut self, incognito: bool, origin: &str)
 Processes:: fn same_opener_policy(&self, a: PageId, b: PageId) -> bool
