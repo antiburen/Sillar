@@ -162,6 +162,7 @@ pub(crate) fn path_url(text: &str) -> Option<String> {
     if !network && !drive(path) {
         return None;
     }
+    let backslashes = path.starts_with('\\');
     let mut path = path.replace('\\', "/");
     // `//?/C:/x` y `//?/UNC/servidor/x` son las mismas rutas escritas largas.
     if let Some(long) = path.strip_prefix("//?/").or_else(|| path.strip_prefix("//./")) {
@@ -175,8 +176,8 @@ pub(crate) fn path_url(text: &str) -> Option<String> {
     let url = if path.starts_with("//") { format!("file:{path}") } else { format!("file:///{path}") };
     // Lo que no es un servidor (un volumen, un dispositivo, un puerto) va entero en un solo tramo de
     // una ruta sin equipo, que no es de ningun disco: sus `..` no cuentan.
-    // Fuera de Windows el recurso `localhost` seria una ruta de este disco que nadie ha escrito.
-    let here = cfg!(unix) && path.get(..12).is_some_and(|p| p.eq_ignore_ascii_case("//localhost/"));
+    // Fuera de Windows `//localhost/x` y `\\\x` se leerian como rutas de este disco que nadie ha escrito.
+    let here = cfg!(unix) && (path.get(..12).is_some_and(|p| p.eq_ignore_ascii_case("//localhost/")) || backslashes && path.starts_with("///"));
     let url = sillar_url::Url::parse(&url).ok().filter(|_| !here).map_or_else(|| sillar_url::Url::parse(&format!("file:////{}", path.replace('/', "%2F"))), Ok);
     Some(url.map_or_else(|_| "file:////".to_string(), |u| u.as_str().to_string()))
 }

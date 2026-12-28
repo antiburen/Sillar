@@ -56,7 +56,12 @@ pub fn file_path(url: &Url) -> Result<PathBuf, NetError> {
     if decoded.contains(&0) {
         return Err(NetError::InvalidUrl);
     }
-    // En Unix un nombre son bytes, sean o no UTF-8, y la ruta de la URL ya es la del archivo.
+    // En Unix un nombre son bytes, sean o no UTF-8, y la ruta de la URL ya es la del archivo. Ningun
+    // nombre lleva `/`: una codificada no nombra nada, y descodificada nombraria otro archivo.
+    #[cfg(unix)]
+    if url.path().to_ascii_lowercase().contains("%2f") {
+        return Err(NetError::InvalidUrl);
+    }
     #[cfg(unix)]
     return Ok(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(decoded)));
     #[cfg(not(unix))]
@@ -216,6 +221,7 @@ mod tests {
             let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
             assert_eq!(file_path(&Url::parse(&file_url(path)).unwrap()).unwrap(), path);
         }
+        assert!(file_path(&Url::parse("file:///a%2fb").unwrap()).is_err());
     }
 
     #[test]
