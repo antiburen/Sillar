@@ -111,6 +111,26 @@ impl Runtime {
         }
     }
 
+    /// Une las `n` cadenas de la pila desde `first` (una plantilla). `None` si hace falta el
+    /// camino general.
+    #[inline(never)]
+    fn concat_registers(&mut self, first: usize, n: usize) -> Option<Value> {
+        let mut parts = [StrId(0); JOIN_PARTS];
+        let count = self.stack.get(first..first + n)?.iter().take(JOIN_PARTS).map_while(|v| v.as_str()).zip(&mut parts).map(|(s, p)| *p = s).count();
+        if count == n
+            && count > 2
+            && let Some(s) = self.heap.join_parts(&parts[..count])
+        {
+            return self.heap.fits(0).then(|| Value::str(s));
+        }
+        let mut acc = self.stack[first];
+        for i in 1..n {
+            let (Some(x), Some(y)) = (acc.as_str(), self.stack[first + i].as_str()) else { continue };
+            acc = Value::str(self.heap.concat(x, y).filter(|_| self.heap.fits(0))?);
+        }
+        Some(acc)
+    }
+
     /// Busca `keys[k]` en `o` sin ejecutar codigo y anota el resultado en el cache.
     #[inline(never)]
     fn find(&mut self, o: ObjId, k: usize, code: &Code) -> Found {
@@ -152,8 +172,15 @@ impl Runtime {
             return Found::Other;
         }
         // Los arrays comparten forma con los objetos, pero su longitud es propia; no asi la de
-        // los objetos con interceptores.
-        let cacheable = key != atom::LENGTH || n == 1 && hit.is_some() || matches!(self.heap.obj(o).kind, Kind::Host(class, ..) if self.host_hooks(class));
+        // los objetos con interceptores ni la de las vistas tipadas, cuyas formas son suyas (su
+        // `length` es un accesor del prototipo, que se lee en cada vuelta de un bucle).
+        let cacheable = key != atom::LENGTH
+            || n == 1 && hit.is_some()
+            || match self.heap.obj(o).kind {
+                Kind::Host(class, ..) => self.host_hooks(class),
+                Kind::Typed(_) => true,
+                _ => false,
+            };
         // Un diccionario tiene forma propia, que cambia con su estructura si algun cache la nombra.
         if cacheable {
             self.heap.observe(shape);
@@ -1034,15 +1061,14 @@ impl Runtime {
                 }
                 Op::Concat(d, first, n) => {
                     safepoint!();
-                    let mut acc = reg!(first);
-                    for i in 1..n {
-                        let (Some(x), Some(y)) = (acc.as_str(), reg!(first + i).as_str()) else { continue };
-                        acc = match self.heap.concat(x, y) {
-                            Some(s) if self.heap.fits(0) => Value::str(s),
-                            _ => slow!(),
-                        };
+                    // Aparte: su vector de trozos no engorda el marco de este bucle.
+                    let at = base + first as usize;
+                    let joined = self.concat_registers(at, usize::from(n));
+                    reload!();
+                    match joined {
+                        Some(v) => reg!(d) = v,
+                        None => slow!(),
                     }
-                    reg!(d) = acc;
                 }
 
                 Op::Jump(t) => pc = t as usize,

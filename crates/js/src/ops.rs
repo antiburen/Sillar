@@ -66,46 +66,47 @@ impl Runtime {
                 _ => f64::NAN,
             })),
             (V::Big(x), V::Big(y)) => {
-                let (x, y) = (self.big(x).clone(), self.big(y).clone());
                 // Coste cuadratico: se descuenta del presupuesto de trabajo.
-                self.work(x.mag.len() * y.mag.len().max(1))?;
+                self.work(self.big(x).mag.len() * self.big(y).mag.len().max(1))?;
+                // Los operandos se leen donde estan, sin copiarlos.
+                let (x, y) = (self.big(x), self.big(y));
                 let r = match op {
-                    BinOp::Add => x.add(&y),
-                    BinOp::Sub => x.sub(&y),
+                    BinOp::Add => x.add(y),
+                    BinOp::Sub => x.sub(y),
                     BinOp::Mul => {
                         if x.mag.len() + y.mag.len() > crate::bigint::MAX_LIMBS {
                             return Err(self.range_err("Maximum BigInt size exceeded"));
                         }
-                        x.mul(&y)
+                        x.mul(y)
                     }
                     BinOp::Div | BinOp::Mod => {
                         if y.is_zero() {
                             return Err(self.range_err("Division by zero"));
                         }
-                        let (q, r) = x.div_rem(&y);
+                        let (q, r) = x.div_rem(y);
                         if op == BinOp::Div { q } else { r }
                     }
                     BinOp::Exp => {
                         if y.neg {
                             return Err(self.range_err("Exponent must be non-negative"));
                         }
-                        let e = if y.mag.len() > 1 { u64::MAX } else { y.mag.first().copied().unwrap_or(0) as u64 };
+                        let e = if y.mag.len() > 1 { u64::MAX } else { y.mag.first().copied().unwrap_or(0) };
                         match x.pow(e) {
                             Some(r) => r,
                             None => return Err(self.range_err("Maximum BigInt size exceeded")),
                         }
                     }
-                    BinOp::BitAnd => x.bitop(&y, |a, b| a & b),
-                    BinOp::BitOr => x.bitop(&y, |a, b| a | b),
-                    BinOp::BitXor => x.bitop(&y, |a, b| a ^ b),
+                    BinOp::BitAnd => x.bitop(y, |a, b| a & b),
+                    BinOp::BitOr => x.bitop(y, |a, b| a | b),
+                    BinOp::BitXor => x.bitop(y, |a, b| a ^ b),
                     BinOp::Shl | BinOp::Shr => {
                         let left = (op == BinOp::Shl) != y.neg;
-                        let n = if y.mag.len() > 1 { usize::MAX } else { y.mag.first().copied().unwrap_or(0) as usize };
+                        let n = if y.mag.len() > 1 { usize::MAX } else { y.mag.first().copied().map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX)) };
                         if left {
-                            if !x.is_zero() && n > crate::bigint::MAX_LIMBS * 32 {
+                            if !x.is_zero() && n > crate::bigint::MAX_LIMBS * 64 {
                                 return Err(self.range_err("Maximum BigInt size exceeded"));
                             }
-                            if x.is_zero() { x } else { x.shl(n) }
+                            x.shl(n)
                         } else {
                             x.shr(n.min(u32::MAX as usize))
                         }

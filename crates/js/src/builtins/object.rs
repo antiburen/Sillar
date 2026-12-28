@@ -197,6 +197,26 @@ fn keys_values_entries(rt: &mut Runtime, a: Args) -> Res<Value> {
         let keys = rt.enum_keys(o)?;
         return Ok(rt.key_list(keys));
     }
+    // De un objeto corriente con solo datos enumerables con nombre, `values` y `entries` salen
+    // de sus ranuras: no hay codigo que correr ni hace falta buscar cada clave dos veces.
+    if rt.heap.obj(o).elems().is_empty() && rt.heap.plain_data_shape(o, 1024).is_some() {
+        let keys = rt.heap.own_shape_keys(o);
+        let out = rt.new_array_for(keys.len());
+        for (i, &(k, _)) in keys.iter().enumerate() {
+            if matches!(k, PropKey::Sym(_)) {
+                continue;
+            }
+            let v = rt.heap.obj(o).slots[i];
+            let item = if which == 1 {
+                v
+            } else {
+                let kv = rt.key_value(k);
+                Value::obj(rt.new_array(vec![kv, v]))
+            };
+            rt.array_push(out, item)?;
+        }
+        return Ok(Value::obj(out));
+    }
     let keys = rt.own_keys(o)?;
     for &k in &keys {
         rt.keep_key(k);

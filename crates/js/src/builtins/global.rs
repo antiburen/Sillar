@@ -55,7 +55,11 @@ fn encode(rt: &mut Runtime, a: Args) -> Res<Value> {
         let Some(ch) = char::from_u32(c) else { return Err(rt.err(ErrKind::Uri, "URI malformed")) };
         let mut buf = [0u8; 4];
         for b in ch.encode_utf8(&mut buf).bytes() {
-            out.push_ascii(&format!("%{b:02X}"));
+            // Sin `format!`: cada octeto pedia memoria.
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            out.push(u16::from(b'%'));
+            out.push(u16::from(HEX[usize::from(b >> 4)]));
+            out.push(u16::from(HEX[usize::from(b & 15)]));
         }
     }
     rt.finish_buf(out)

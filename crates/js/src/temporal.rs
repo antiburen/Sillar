@@ -217,9 +217,7 @@ impl Host for Bridge<'_> {
     }
 
     fn bigint(&mut self, n: i128) -> R<Val> {
-        let m = n.unsigned_abs();
-        let limbs = (0..4).map(|i| (m >> (32 * i)) as u32).collect();
-        let r = self.rt.new_big(crate::bigint::Big::new(n < 0, limbs));
+        let r = self.rt.new_big(crate::bigint::Big::from_i128(n));
         let v = self.lift(r)?;
         Ok(self.push(v))
     }
@@ -260,11 +258,7 @@ impl Host for Bridge<'_> {
         let v = self.value(v);
         let r = self.rt.to_bigint(v);
         let big = self.lift(r)?;
-        if big.mag.len() > 4 {
-            return Ok(None);
-        }
-        let m = big.mag.iter().rev().fold(0u128, |acc, &d| (acc << 32) | u128::from(d));
-        Ok(i128::try_from(m).ok().map(|m| if big.neg { -m } else { m }))
+        Ok(big.to_i128())
     }
 
     fn slot(&mut self, v: Val) -> Option<Slot> {

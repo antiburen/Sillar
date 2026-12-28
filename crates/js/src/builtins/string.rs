@@ -287,7 +287,9 @@ fn normalize(rt: &mut Runtime, a: Args) -> Res<Value> {
         _ => return Err(rt.range_err("The normalization form should be one of NFC, NFD, NFKC, NFKD.")),
     };
     let v = s.view();
-    if matches!(v, View::L1(b) if b.iter().all(|&c| c < 128)) {
+    // El ASCII no cambia en ninguna forma, ni el resto de Latin-1 al componer: no tiene
+    // combinantes ni ningun caracter que NFC sustituya.
+    if matches!(v, View::L1(b) if (compose && !compat) || b.iter().all(|&c| c < 128)) {
         return rt.to_string(a.this);
     }
     rt.work(v.len() * 8)?;

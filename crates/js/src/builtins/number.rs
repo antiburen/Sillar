@@ -190,8 +190,17 @@ fn bigint_ctor(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn bigint_as_n(rt: &mut Runtime, a: Args) -> Res<Value> {
     let (which, _) = rt.fn_data(&a);
     let bits = rt.to_index(rt.arg(&a, 0))?;
-    let b = rt.to_bigint(rt.arg(&a, 1))?;
-    if bits > crate::bigint::MAX_LIMBS * 32 {
+    let v = rt.arg(&a, 1);
+    // Un BigInt que ya cabe se devuelve tal cual: es un valor, no se distingue de una copia.
+    if which == 1
+        && let V::Big(id) = v.v()
+        && !rt.big(id).neg
+        && rt.big(id).bits() <= bits
+    {
+        return Ok(v);
+    }
+    let b = rt.to_bigint(v)?;
+    if bits > crate::bigint::MAX_LIMBS * 64 {
         if which == 1 && b.neg {
             return Err(rt.range_err("Maximum BigInt size exceeded"));
         }

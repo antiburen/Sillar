@@ -608,6 +608,20 @@ pub(crate) fn quote(out: &mut StrBuf, s: View<'_>) {
     out.push(34);
 }
 
+/// Claves ya entrecomilladas de las formas que ha visto `JSON.stringify`, de una llamada a la
+/// siguiente: sin ellas cada objeto suelto las volvia a copiar. Valen hasta la recoleccion
+/// siguiente, que reutiliza los identificadores.
+#[derive(Default)]
+pub(crate) struct ShapeCache {
+    gc: u64,
+    shapes: IdMap<ShapeId, Rc<Vec<(PropKey, StrBuf)>>>,
+}
+
+/// Formas que se guardan, y claves y texto de la mayor que se guarda.
+const CACHED_SHAPES: usize = 256;
+const CACHED_KEYS: usize = 32;
+const CACHED_TEXT: usize = 1024;
+
 struct Ser {
     out: StrBuf,
     replacer: Value,
@@ -660,6 +674,19 @@ impl Ser {
         if let Some(k) = self.shapes.get(&shape) {
             return Some(k.clone());
         }
+        if rt.json_shapes.gc != rt.heap.gc_count {
+            rt.json_shapes.gc = rt.heap.gc_count;
+            rt.json_shapes.shapes.clear();
+        }
+        if let Some(k) = rt.json_shapes.shapes.get(&shape) {
+            let list = k.clone();
+            // Como al construirla: el codigo que corre al serializar puede borrar las claves.
+            for &(k, _) in list.iter() {
+                rt.keep_key(k);
+            }
+            self.shapes.insert(shape, list.clone());
+            return Some(list);
+        }
         let keys = rt.heap.own_shape_keys(o);
         if !keys.iter().all(|(k, a)| matches!(k, PropKey::Str(_)) && a & (A_E | A_ACC) == A_E) {
             return None;
@@ -674,8 +701,12 @@ impl Ser {
             (k, b)
         });
         let list = Rc::new(quoted.collect::<Vec<_>>());
-        if self.shapes.len() < 256 {
+        if self.shapes.len() < CACHED_SHAPES {
             self.shapes.insert(shape, list.clone());
+        }
+        let text: usize = list.iter().map(|(_, b)| b.len()).sum();
+        if list.len() <= CACHED_KEYS && text <= CACHED_TEXT && rt.json_shapes.shapes.len() < CACHED_SHAPES {
+            rt.json_shapes.shapes.insert(shape, list.clone());
         }
         Some(list)
     }

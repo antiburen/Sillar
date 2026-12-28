@@ -72,6 +72,29 @@ fn ciclos_y_memoria_estable() {
     assert!(after < base + 64 * 1024, "fuga: {base} -> {after}");
 }
 
+/// Los BigInt se sueltan en las recolecciones menores, como las cadenas.
+#[test]
+fn bigint_de_vida_corta_se_sueltan() {
+    let mut rt = runtime();
+    rt.eval("var x = 0n; for (var i = 0; i < 200000; i++) x = BigInt(i) + 1n", "t.js").unwrap();
+    let vivos = rt.heap_stats().bigints.0;
+    assert!(rt.gc_count() > 2);
+    assert!(vivos < 40_000, "{vivos} BigInt sin soltar");
+    assert_eq!(ev_in(&mut rt, "x"), "200000");
+}
+
+/// Lo que un BigInt nuevo guarda en algo viejo sobrevive a las menores: ranuras, celdas,
+/// elementos, claves y valores de `Map`, `WeakMap` y constantes de funciones aplazadas.
+#[test]
+fn bigint_nuevo_en_lo_viejo() {
+    let src = "var o = {v: 0n}, a = [0n], m = new Map(), w = new WeakMap(), k = {};
+        var set, get; (function () { var c = 0n; set = v => { c = v }; get = () => c })();
+        function tarde() { return 123456789012345678901234567890n }
+        for (var i = 0n; i < 40n; i++) { o.v = i << 70n; a[0] = i << 80n; m.set(i + 1n, i << 90n); w.set(k, i << 100n); set(i << 300n); for (var j = 0; j < 5; j++) ({j}) }
+        [o.v === 39n << 70n, a[0] === 39n << 80n, m.get(40n) === 39n << 90n, m.get(1n), w.get(k) === 39n << 100n, get() === 39n << 300n, tarde()].join()";
+    assert_eq!(stress(src), "true,true,true,0,true,true,123456789012345678901234567890");
+}
+
 #[test]
 fn colecciones_debiles() {
     let mut rt = runtime();

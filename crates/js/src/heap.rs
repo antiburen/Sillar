@@ -19,6 +19,10 @@ ids!(CodeId);
 pub(crate) const MAX_STR_LEN: usize = 1 << 28;
 /// Por debajo de esta longitud la concatenacion copia en vez de crear un rope.
 const ROPE_MIN: usize = 40;
+/// Largo hasta el que las piezas de una plantilla se copian de una vez en una cadena plana.
+const JOIN_MAX: usize = 256;
+/// Piezas como mucho que se juntan de una vez.
+pub(crate) const JOIN_PARTS: usize = 16;
 /// Propiedades a partir de las cuales un objeto pasa a modo diccionario.
 const DICT_THRESHOLD: u32 = 96;
 /// Transiciones maximas por shape antes de dejar de compartir.
@@ -111,6 +115,11 @@ impl Boxes {
         self.promises.truncate((self.promises.len() / 2).min(cap / 4));
         self.gens.truncate((self.gens.len() / 2).min(cap / 8));
     }
+}
+
+/// Lo que ocupa un BigInt: su hueco de la tabla y, si no cabe en el, sus limbs.
+fn big_bytes(b: &Big) -> usize {
+    size_of::<Big>() + b.mag.heap_bytes()
 }
 
 /// Entradas de la cache de datos de funciones sin capturas.
@@ -1549,7 +1558,7 @@ pub(crate) struct Heap {
     /// (mapa, clave) escritos en `WeakMap` y `WeakSet` viejos desde la ultima recoleccion.
     written: Vec<(u32, u64)>,
     /// Marcas de la menor guardadas durante la verificacion.
-    saved_marks: Option<Box<[Vec<u64>; 3]>>,
+    saved_marks: Option<Box<[Vec<u64>; 4]>>,
     saved_weak: Vec<ObjId>,
     /// Bytes de lo marcado en la completa en curso.
     marked_bytes: usize,
@@ -1582,6 +1591,7 @@ struct Marks<'a> {
     old_objs: &'a [u64],
     old_strs: &'a [u64],
     old_cells: &'a [u64],
+    old_bigs: &'a [u64],
     /// Bytes de lo marcado en una completa: la cuenta del heap sin recorrerlo otra vez.
     bytes: &'a mut usize,
     /// Realms con algun objeto marcado (bit por realm).
@@ -1606,7 +1616,7 @@ fn bit(words: &[u64], i: u32) -> bool {
 }
 impl Marks<'_> {
     // En una recoleccion menor lo viejo cuenta como marcado y no se recorre; los simbolos,
-    // BigInt, codigos y formas no se liberan y los nuevos se recorren aparte.
+    // codigos y formas no se liberan y los nuevos se recorren aparte.
     #[inline(always)]
     fn mark_obj(&mut self, i: u32) -> bool {
         !(self.minor && bit(self.old_objs, i)) && set_mark(self.objs, i)
@@ -1632,7 +1642,7 @@ impl Marks<'_> {
     }
     #[inline(always)]
     fn mark_big(&mut self, i: u32) -> bool {
-        !self.minor && set_mark(self.bigs, i)
+        !(self.minor && bit(self.old_bigs, i)) && set_mark(self.bigs, i)
     }
     #[inline(always)]
     fn mark_code(&mut self, i: u32) -> bool {
@@ -2036,6 +2046,7 @@ impl Heap {
         let young = |v: Value| match v.v() {
             V::Obj(o) => !self.objs.is_old(o.0),
             V::Str(s) => !self.strs.is_old(s.0),
+            V::Big(b) => !self.bigs.is_old(b.0),
             _ => false,
         };
         self.weak_all.iter().filter(|w| self.objs.is_live(w.0)).all(|w| match (&self.objs.items[w.0 as usize].kind, self.fresh(w.0)) {
@@ -2273,6 +2284,35 @@ impl Heap {
         Some(self.alloc_str(Str::Rope(a, b, len as u32, w)))
     }
 
+    /// Las piezas de una plantilla en una cadena plana, copiando cada una una vez en vez de
+    /// crear las intermedias. None si el resultado es largo (mejor un rope, que no copia).
+    pub fn join_parts(&mut self, parts: &[StrId]) -> Option<StrId> {
+        let mut len = 0;
+        let mut whole = None;
+        for &p in parts {
+            let n = self.str_len(p);
+            len += n;
+            if n > 0 {
+                whole = whole.map_or(Some(Ok(p)), |_| Some(Err(())));
+            }
+        }
+        if len > JOIN_MAX {
+            return None;
+        }
+        // Una sola pieza con texto es el resultado.
+        if let Some(Ok(only)) = whole {
+            return Some(only);
+        }
+        for &p in parts {
+            self.flatten(p);
+        }
+        let mut buf = StrBuf::with_capacity(len);
+        for &p in parts {
+            buf.push_str(&self.strs.items[p.0 as usize]);
+        }
+        Some(self.alloc_str(buf.finish()))
+    }
+
     /// Clave de Map o Set (SameValueZero): valor que se guarda y su hash.
     pub fn map_key(&mut self, v: Value, build: &SeedBuild) -> (Value, u32) {
         use std::hash::{BuildHasher, Hasher};
@@ -2293,7 +2333,7 @@ impl Heap {
             V::Big(b) => {
                 let x = &self.bigs.items[b.0 as usize];
                 h.write_u8(x.neg as u8);
-                x.mag.iter().for_each(|&l| h.write_u32(l));
+                x.mag.iter().for_each(|&l| h.write_u64(l));
             }
             _ => h.write_u64(v.bits()),
         }
@@ -2488,6 +2528,30 @@ impl Heap {
             return true;
         }
         elems.push(v);
+        true
+    }
+    /// Anade a `dst` los elementos de `src`, que no tiene huecos, copiandolos de una vez. `false`
+    /// (sin hacer nada) si `dst` no es un array denso que los admita.
+    pub(crate) fn extend_array(&mut self, dst: ObjId, src: ObjId) -> bool {
+        let n = self.objs.items[src.0 as usize].elems().len();
+        let x = &mut self.objs.items[dst.0 as usize];
+        let Kind::Array(elems) = &mut x.kind else { return false };
+        if dst == src || elems.len() != x.len as usize || x.flags & (oflags::SPARSE | oflags::LEN_RO) != 0 || x.len as usize + n >= u32::MAX as usize {
+            return false;
+        }
+        let mut elems = std::mem::take(elems);
+        let before = elems.capacity();
+        if before == 0 && (1..=POOLED).contains(&n) {
+            elems = self.values(n);
+        } else {
+            elems.reserve(n);
+            self.charge((elems.capacity() - before) * 8);
+        }
+        elems.extend_from_slice(self.objs.items[src.0 as usize].elems());
+        self.objs.set_dirty(dst.0);
+        let x = &mut self.objs.items[dst.0 as usize];
+        x.len = elems.len() as u32;
+        x.kind = Kind::Array(elems);
         true
     }
     /// Anade al final de un array denso; false si requiere el camino general.
@@ -2791,6 +2855,24 @@ impl Heap {
         }
         v.reverse();
         v
+    }
+    /// Cuantas propiedades tiene un objeto corriente cuyas propiedades, `max` como mucho, son
+    /// todas de datos, con nombre y con los atributos de una asignacion: su forma vale para una copia.
+    pub(crate) fn plain_data_shape(&self, o: ObjId, max: usize) -> Option<usize> {
+        let ob = self.obj(o);
+        let sh = &self.shapes.items[ob.shape.0 as usize];
+        if !matches!(ob.kind, Kind::Plain) || sh.dict.is_some() || sh.count as usize > max {
+            return None;
+        }
+        let mut s = ob.shape;
+        while s != ROOT_SHAPE {
+            let x = &self.shapes.items[s.0 as usize];
+            if x.attrs != A_WEC && x.key.is_some() || matches!(x.key, Some(PropKey::Index(_))) {
+                return None;
+            }
+            s = x.parent;
+        }
+        Some(sh.count as usize)
     }
     /// Claves y ranuras de un objeto corriente con forma compartida y solo propiedades de
     /// datos con nombre: permite copiarlo sin ejecutar codigo. La ranura es la posicion.
@@ -3102,7 +3184,7 @@ impl Heap {
         SymId(id)
     }
     pub fn alloc_big(&mut self, b: Big) -> BigId {
-        self.charge(32 + b.mag.len() * 4);
+        self.charge(big_bytes(&b));
         BigId(self.bigs.alloc(b))
     }
     pub fn alloc_code(&mut self, c: Rc<Code>) -> CodeId {
@@ -3200,6 +3282,7 @@ impl Heap {
             old_objs: &self.objs.old,
             old_strs: &self.strs.old,
             old_cells: &self.cells.old,
+            old_bigs: &self.bigs.old,
             bytes: &mut self.marked_bytes,
             realms: &mut self.seen_realms,
             #[cfg(debug_assertions)]
@@ -3252,6 +3335,7 @@ impl Heap {
             old_objs: &self.objs.old,
             old_strs: &self.strs.old,
             old_cells: &self.cells.old,
+            old_bigs: &self.bigs.old,
             bytes: &mut self.marked_bytes,
             realms: &mut self.seen_realms,
             #[cfg(debug_assertions)]
@@ -3296,7 +3380,7 @@ impl Heap {
             V::Str(s) => self.strs.is_marked(s.0) || m && self.strs.is_old(s.0),
             V::Cell(c) => self.cells.is_marked(c.0) || m && self.cells.is_old(c.0),
             V::Sym(s) => m || self.syms.is_marked(s.0),
-            V::Big(b) => m || self.bigs.is_marked(b.0),
+            V::Big(b) => self.bigs.is_marked(b.0) || m && self.bigs.is_old(b.0),
             _ => true,
         }
     }
@@ -3511,6 +3595,7 @@ impl Heap {
             freed += 48;
             self.intern.remove(self.intern.hash(s.view()), i);
         }
+        self.bigs.sweep_young(|_, b| freed += big_bytes(b));
         let mut dead_cells = 0;
         self.cells.sweep_young(|_, _| dead_cells += 1);
         freed += dead_cells * 16;
@@ -3605,10 +3690,16 @@ impl Heap {
 
     /// Verificacion: guarda las marcas de la menor y prepara un marcado completo.
     pub fn verify_begin(&mut self) {
-        let saved = [std::mem::take(&mut self.objs.marks), std::mem::take(&mut self.strs.marks), std::mem::take(&mut self.cells.marks)];
+        let saved = [
+            std::mem::take(&mut self.objs.marks),
+            std::mem::take(&mut self.strs.marks),
+            std::mem::take(&mut self.cells.marks),
+            std::mem::take(&mut self.bigs.marks),
+        ];
         self.objs.marks = vec![0; saved[0].len()];
         self.strs.marks = vec![0; saved[1].len()];
         self.cells.marks = vec![0; saved[2].len()];
+        self.bigs.marks = vec![0; saved[3].len()];
         self.saved_marks = Some(Box::new(saved));
         self.saved_weak = std::mem::take(&mut self.weak);
         self.seen_realms.fill(0);
@@ -3630,7 +3721,7 @@ impl Heap {
         self.trace();
         self.weak = std::mem::take(&mut self.saved_weak);
         let Some(saved) = self.saved_marks.take() else { return };
-        let [mo, ms, mc] = *saved;
+        let [mo, ms, mc, mb] = *saved;
         let check = |name: &str, live: &[u64], old: &[u64], minor: &[u64], full: &[u64]| {
             for w in 0..live.len() {
                 let lost = live[w] & !old[w] & !minor.get(w).copied().unwrap_or(0) & full.get(w).copied().unwrap_or(0);
@@ -3640,10 +3731,12 @@ impl Heap {
         check("objetos", &self.objs.live, &self.objs.old, &mo, &self.objs.marks);
         check("cadenas", &self.strs.live, &self.strs.old, &ms, &self.strs.marks);
         check("celdas", &self.cells.live, &self.cells.old, &mc, &self.cells.marks);
+        check("BigInt", &self.bigs.live, &self.bigs.old, &mb, &self.bigs.marks);
         self.objs.marks = mo;
         self.strs.marks = ms;
         self.cells.marks = mc;
-        for a in [&mut self.syms.marks, &mut self.bigs.marks, &mut self.codes.marks, &mut self.shapes.marks] {
+        self.bigs.marks = mb;
+        for a in [&mut self.syms.marks, &mut self.codes.marks, &mut self.shapes.marks] {
             a.fill(0);
         }
         self.minor = true;
@@ -3721,7 +3814,7 @@ impl Heap {
         // Solo los vivos: los huecos libres tambien estan en `items`.
         for (i, b) in self.bigs.items.iter().enumerate() {
             if self.bigs.is_live(i as u32) {
-                bytes += 32 + b.mag.len() * 4;
+                bytes += big_bytes(b);
             }
         }
         self.codes.sweep(|_, _| {});
@@ -3875,7 +3968,7 @@ impl Heap {
         for (i, b) in self.bigs.items.iter().enumerate() {
             if self.bigs.is_live(i as u32) {
                 st.bigints.0 += 1;
-                st.bigints.1 += 32 + b.mag.len() * 4;
+                st.bigints.1 += big_bytes(b);
             }
         }
         st.pool = self.pool.len() * POOL_VEC_BYTES;

@@ -367,11 +367,12 @@ fn test(rt: &mut Runtime, a: Args) -> Res<Value> {
     let s = rt.to_str_id(rt.arg(&a, 0))?;
     if let Some(o) = a.this.as_obj()
         && let Some(re) = rt.pristine_regex(o)
-        && !re.flags.global
-        && !re.flags.sticky
     {
-        let st = rt.s(s);
-        return Ok(Value::boolean(rt.regex_run(&re, &st, 0, false)?));
+        if !re.flags.global && !re.flags.sticky {
+            let st = rt.s(s);
+            return Ok(Value::boolean(rt.regex_run(&re, &st, 0, false)?));
+        }
+        return Ok(Value::boolean(!rt.regexp_builtin_exec(o, &re, s)?.is_null()));
     }
     Ok(Value::boolean(!rt.regexp_exec(a.this, s)?.is_null()))
 }
@@ -518,7 +519,15 @@ fn get_flag(rt: &mut Runtime, a: Args) -> Res<Value> {
 fn sym_match(rt: &mut Runtime, a: Args) -> Res<Value> {
     let o = rt.this_obj(&a, "RegExp.prototype[Symbol.match]")?;
     let s = rt.to_str_id(rt.arg(&a, 0))?;
-    if let Some(re) = rt.pristine_regex(o)
+    let pristine = rt.pristine_regex(o);
+    // Sin `g` es un `exec`: con la expresion sin modificar no hace falta leer `flags`, que
+    // llama a ocho accesores, ni `exec`.
+    if let Some(re) = &pristine
+        && !re.flags.global
+    {
+        return rt.regexp_builtin_exec(o, re, s);
+    }
+    if let Some(re) = pristine
         && re.flags.global
     {
         let st = rt.s(s);
@@ -1007,6 +1016,8 @@ pub(super) fn init(rt: &mut Runtime) {
         && let shape = rt.heap.obj(p).shape
         && let Some((slot, _)) = rt.heap.lookup(shape, atom::EXEC)
     {
+        // Anotada como la de una entrada de cache: redefinir algo en el prototipo le da otra.
+        rt.heap.observe(shape);
         rt.regex_shapes = Some((rt.heap.obj(ro).shape, shape, slot));
     }
     let ip = rt.proto(P::RegExpIter);

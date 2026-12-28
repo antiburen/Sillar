@@ -2362,27 +2362,30 @@ impl Runtime {
             return Ok(());
         }
         let from = self.to_object(src)?;
+        // Lo habitual, `{ ...o }` en un objeto vacio: comparte la forma y copia las ranuras, sin
+        // hacer la lista de claves.
+        if excluded.is_empty()
+            && self.heap.obj(dst).shape == ROOT_SHAPE
+            && matches!(self.heap.obj(dst).kind, Kind::Plain)
+            && self.heap.obj(dst).flags & (oflags::EXTENSIBLE | oflags::WATCHED) == oflags::EXTENSIBLE
+            && let Some(n) = self.heap.plain_data_shape(from, 64)
+        {
+            // Las ranuras se cargan al crearlas, por capacidad; aqui solo se mira el limite.
+            if !self.heap.fits(n * 8) {
+                return Err(self.oom());
+            }
+            let shape = self.heap.obj(from).shape;
+            let mut slots = self.heap.values(n);
+            slots.extend_from_slice(&self.heap.obj(from).slots);
+            let b = self.heap.obj_mut(dst);
+            b.shape = shape;
+            b.slots = slots;
+            return Ok(());
+        }
         if let Some(props) = self.heap.plain_props(from) {
             // Los slots se cargan al crearlos, por capacidad; aqui solo se mira el limite.
             if !self.heap.fits(props.len() * 8) {
                 return Err(self.oom());
-            }
-            let (a, b) = (self.heap.obj(from), self.heap.obj(dst));
-            if excluded.is_empty()
-                && props.len() <= 64
-                && matches!(b.kind, Kind::Plain)
-                && b.shape == ROOT_SHAPE
-                && b.flags & (oflags::EXTENSIBLE | oflags::WATCHED) == oflags::EXTENSIBLE
-                && props.iter().all(|p| p.1 == A_WEC)
-            {
-                // Copia en un objeto vacio: comparte la forma.
-                let shape = a.shape;
-                let mut slots = self.heap.values(props.len());
-                slots.extend_from_slice(&self.heap.obj(from).slots);
-                let b = self.heap.obj_mut(dst);
-                b.shape = shape;
-                b.slots = slots;
-                return Ok(());
             }
             for (i, (k, a)) in props.into_iter().enumerate() {
                 if a & A_E != 0 && !excluded.contains(&k) {
@@ -2577,6 +2580,9 @@ impl Runtime {
         {
             let n = self.heap.obj(so).elems().len();
             self.charge(n * 8)?;
+            if self.heap.extend_array(arr, so) {
+                return Ok(());
+            }
             for i in 0..n {
                 let v = self.heap.obj(so).elems().get(i).copied().unwrap_or(Value::UNDEFINED);
                 self.array_push(arr, v)?;

@@ -1472,6 +1472,11 @@ impl Compiler<'_> {
                             let k = self.key_num(x)?;
                             self.emit(Op::GetField(v, value, k));
                         }
+                        // Con resto la clave hace falta en un registro; la lectura, la de siempre.
+                        (Key::Name(n), Some(base)) => {
+                            self.load_key(key, base + i as R)?;
+                            self.get_field(v, value, n)?;
+                        }
                         (key, keys) => {
                             let k = match keys {
                                 Some(base) => base + i as R,

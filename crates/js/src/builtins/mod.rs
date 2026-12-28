@@ -16,7 +16,7 @@ mod function;
 pub(crate) use function::function_text;
 mod global;
 pub(crate) mod iter;
-mod json;
+pub(crate) mod json;
 mod math;
 mod math_exact;
 mod number;

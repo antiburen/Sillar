@@ -534,9 +534,21 @@ pub fn read_varint(b: &[u8], i: &mut usize) -> u32 {
 #[doc(hidden)] // interno de sillar-js
 pub fn find_pos(table: &[u8], pc: u32) -> u32 {
     let (mut i, mut p, mut src, mut best) = (0, 0u32, 0i64, 0);
+    // Casi todas las diferencias caben en un byte; la tabla se recorre entera en cada linea de la
+    // pila de un error, y la del programa principal puede ser larga.
+    #[inline(always)]
+    fn next(t: &[u8], i: &mut usize) -> u32 {
+        match t.get(*i) {
+            Some(&c) if c < 128 => {
+                *i += 1;
+                c as u32
+            }
+            _ => read_varint(t, i),
+        }
+    }
     while i < table.len() {
-        p += read_varint(table, &mut i);
-        let z = read_varint(table, &mut i);
+        p += next(table, &mut i);
+        let z = next(table, &mut i);
         src += ((z >> 1) as i64) ^ -((z & 1) as i64);
         if p > pc {
             break;

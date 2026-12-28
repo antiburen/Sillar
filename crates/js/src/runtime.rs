@@ -7,6 +7,7 @@ use crate::object::Own;
 use crate::strings::{Str, StrBuf, View};
 use crate::value::*;
 use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -568,6 +569,7 @@ pub struct Runtime {
     pub(crate) legacy_input: Option<crate::strings::Str>,
     /// Forma inicial de los RegExp, forma de RegExp.prototype y ranura de su `exec`.
     pub(crate) regex_shapes: Option<(ShapeId, ShapeId, u32)>,
+    pub(crate) json_shapes: crate::builtins::json::ShapeCache,
     pub(crate) small_ints: Vec<StrId>,
     pub(crate) in_gc: bool,
     /// Arrays en proceso de `join` (corta los ciclos).
@@ -731,6 +733,7 @@ impl Runtime {
             legacy_match: None,
             legacy_input: None,
             regex_shapes: None,
+            json_shapes: Default::default(),
             small_ints: Vec::new(),
             in_gc: false,
             join_stack: Vec::new(),
@@ -1588,7 +1591,7 @@ impl Runtime {
     /// Sin `internal`, como la ve la pagina: no salen los marcos de los guiones del navegador ni
     /// las nativas que ellos llaman (en Chrome el DOM no deja marcos). Dice si quito alguno.
     pub(crate) fn trace_view(&mut self, skip: usize, limit: usize, internal: bool) -> (String, bool) {
-        let mut out = String::new();
+        let mut out = String::with_capacity(if limit == 0 { 0 } else { 256 });
         let mut hidden = false;
         let n = self.frames.len();
         let natives: Vec<NativeAt> = self.natives.iter().filter(|a| a.f != u32::MAX).copied().collect();
@@ -1657,33 +1660,34 @@ impl Runtime {
         let (l, c) = src.line_col(pos.max(code.src.0));
         // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
         // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
-        let at = match (&src.eval_origin, &src.url) {
-            (Some(o), None) => format!("{}, <anonymous>:{l}:{c}", o.at),
-            _ => format!("{}:{l}:{c}", src.shown()),
-        };
+        // Sin cadenas intermedias: cada linea se escribe directa en `out`.
+        let at = std::fmt::from_fn(|f| match (&src.eval_origin, &src.url) {
+            (Some(o), None) => write!(f, "{}, <anonymous>:{l}:{c}", o.at),
+            _ => write!(f, "{}:{l}:{c}", src.shown()),
+        });
         let name = self.frame_name(func, &code);
         if name.is_empty() && src.eval_origin.is_some() {
-            out.push_str(&format!("    at {prefix}eval ({at})\n"));
+            let _ = writeln!(out, "    at {prefix}eval ({at})");
             return true;
         }
         if flags & F_CONSTRUCT != 0 {
             let name = if name.is_empty() { "<anonymous>" } else { &name };
-            out.push_str(&format!("    at {prefix}new {name} ({at})\n"));
+            let _ = writeln!(out, "    at {prefix}new {name} ({at})");
             return true;
         }
         if let Some(acc) = self.data_name(func).filter(|n| (n.starts_with("get ") || n.starts_with("set ")) && *n == name) {
             // Los accesores, como V8: `at get x`, sin el tipo del receptor.
-            out.push_str(&format!("    at {prefix}{acc} ({at})\n"));
+            let _ = writeln!(out, "    at {prefix}{acc} ({at})");
             return true;
         }
         // El tipo del receptor solo va delante de un identificador (`Object.m`, pero `w.x`).
         let ty = if name.is_empty() || identifier(&name) { self.receiver_type(this) } else { None };
         let alias = self.method_alias(this, func, &name).map(|k| format!(" [as {k}]")).unwrap_or_default();
         match ty {
-            Some(ty) if name.is_empty() => out.push_str(&format!("    at {prefix}{ty}.<anonymous>{alias} ({at})\n")),
-            Some(ty) => out.push_str(&format!("    at {prefix}{ty}.{name}{alias} ({at})\n")),
-            None if name.is_empty() => out.push_str(&format!("    at {prefix}{at}\n")),
-            None => out.push_str(&format!("    at {prefix}{name}{alias} ({at})\n")),
+            Some(ty) if name.is_empty() => drop(writeln!(out, "    at {prefix}{ty}.<anonymous>{alias} ({at})")),
+            Some(ty) => drop(writeln!(out, "    at {prefix}{ty}.{name}{alias} ({at})")),
+            None if name.is_empty() => drop(writeln!(out, "    at {prefix}{at}")),
+            None => drop(writeln!(out, "    at {prefix}{name}{alias} ({at})")),
         }
         true
     }
