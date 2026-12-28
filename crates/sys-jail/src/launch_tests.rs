@@ -3,15 +3,20 @@
 //! Las que empiezan por `userns_` necesitan poder usar espacios de usuario (ver `sealed_tests`).
 
 use crate::enter::empty_root;
-use crate::launch::{NAMESPACES, Spawn, launch, map_identity, spawn_in};
-use crate::seal::{Limits, apply, layer};
+use crate::launch::{NAMESPACES, Spawn, detached, launch, map_identity, spawn_in};
+use crate::seal::{Limits, apply, layer, limit_tasks};
+use crate::sealed_tests::{alone, passes};
 use crate::sys::{self, Failure, exit};
-use crate::{child::Child, outside};
+use crate::{
+    child::{Child, SIGNALED},
+    outside,
+};
 use sillar_sys_ffi::{linux, linux_jail as k};
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
+use std::sync::mpsc;
 
 const LIMITS: Limits = Limits { data_bytes: 2 << 30, data_ceiling: 4 << 30 };
 
@@ -46,6 +51,11 @@ fn litter() -> Result<(), Failure> {
 /// Un hijo en los espacios `flags` que se aisla a medias (con la raiz `root` y las capas `layers`)
 /// y espera. Da lo que la comprobacion desde fuera dice de el.
 fn seen(flags: u64, root: Root, layers: u8) -> Result<(), String> {
+    seen_with(flags, root, layers, true)
+}
+
+/// Como [`seen`], poniendo o no el tope de hilos.
+fn seen_with(flags: u64, root: Root, layers: u8, tasks: bool) -> Result<(), String> {
     let uid = format!("{0} {0} 1", linux::geteuid());
     let gid = format!("{0} {0} 1", k::getgid());
     let (mine, theirs) = UnixStream::pair().unwrap();
@@ -57,6 +67,7 @@ fn seen(flags: u64, root: Root, layers: u8) -> Result<(), String> {
                 Root::Empty => empty_root(),
                 Root::Littered => empty_root().and_then(|()| litter()),
             })
+            .and_then(|()| if tasks { limit_tasks().map_err(Failure::from) } else { Ok(()) })
             .and_then(|()| apply(layers, LIMITS).map(drop).map_err(Failure::from));
         match result {
             Ok(()) => {
@@ -112,22 +123,106 @@ fn userns_a_missing_layer_is_seen_from_outside() {
     assert_eq!(without(layer::CAPABILITIES), err("le quedan capacidades (CapPrm)"));
     assert_eq!(without(layer::SECCOMP), err("sin filtro seccomp"));
     assert_eq!(seen(NAMESPACES, Root::Empty, layer::CAPABILITIES), err("sin no_new_privs"));
+    assert_eq!(seen_with(NAMESPACES, Root::Empty, LAYERS, false), err("sin tope de hilos"));
 }
 
 /// Este binario no lleva la entrada de antes de `main`: su hijo corre `main` sin aislarse y
 /// `launch` no lo da por bueno.
 #[test]
 fn userns_a_child_that_never_isolates_is_not_launched() {
+    let error = launch(spawn("ninguna")).unwrap_err().to_string();
+    assert_eq!(error, NEVER_ISOLATED);
+}
+
+/// Lo que se dice de un hijo de este binario que acaba sin aislarse.
+const NEVER_ISOLATED: &str = "aislamiento: el hijo ha acabado antes de aislarse (codigo 0)";
+const SILENT: &str = "SILLAR_JAIL_SILENT";
+
+/// Un hijo que corre la prueba `test` de este binario, que no lleva la entrada.
+fn spawn(test: &str) -> Spawn {
     let (channel, _other) = UnixStream::pair().unwrap();
-    let spawn = Spawn {
-        args: vec!["--exact".into(), "ninguna".into()],
-        env: Vec::new(),
+    Spawn {
+        args: vec!["--exact".into(), test.into()],
+        env: vec![(SILENT.into(), "1".into())],
         memory_limit: 1 << 30,
         channel: channel.into(),
         zones: std::fs::File::open("/dev/null").unwrap().into(),
-    };
-    let error = launch(spawn).unwrap_err().to_string();
-    assert_eq!(error, "aislamiento: el hijo ha acabado antes de aislarse (codigo 0)");
+    }
+}
+
+/// Solo como hijo: ni avisa ni acaba.
+#[test]
+fn silent_child() {
+    if std::env::var_os(SILENT).is_some() {
+        std::thread::sleep(std::time::Duration::from_secs(600));
+    }
+}
+
+fn silent() -> Spawn {
+    spawn("launch_tests::silent_child")
+}
+
+/// Si ya corre algun hijo callado de este proceso.
+fn a_silent_child_runs() -> bool {
+    let parent = format!("PPid:\t{}", std::process::id());
+    std::fs::read_dir("/proc").unwrap().flatten().any(|d| {
+        std::fs::read_to_string(d.path().join("status")).is_ok_and(|s| s.lines().any(|l| l == parent))
+            && std::fs::read_to_string(d.path().join("cmdline")).is_ok_and(|c| c.contains("silent_child"))
+    })
+}
+
+#[test]
+fn userns_a_silent_child_delays_nobody() {
+    if !alone() {
+        return;
+    }
+    let (done, first) = mpsc::channel();
+    std::thread::spawn(move || done.send(launch(silent()).map(drop).map_err(|e| e.to_string())));
+    while !a_silent_child_runs() {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(launch(spawn("ninguna")).unwrap_err().to_string(), NEVER_ISOLATED);
+    assert!(first.try_recv().is_err(), "el segundo ha esperado al primero");
+}
+
+#[test]
+fn userns_a_detached_launch_does_not_wait_and_kills_a_silent_child() {
+    if !alone() {
+        return;
+    }
+    let child = detached(silent(), 4).unwrap();
+    assert_eq!(child.wait(Some(std::time::Duration::ZERO)).unwrap(), None, "vuelve sin esperar");
+    assert_eq!(child.wait(Some(std::time::Duration::from_secs(600))).unwrap(), Some(SIGNALED + 9));
+}
+
+/// Con `SIGCHLD` ignorada, heredada de quien arranco el navegador, el nucleo recogeria solo a los
+/// hijos.
+#[test]
+fn userns_an_inherited_ignored_sigchld_is_undone() {
+    if !alone() {
+        return;
+    }
+    sys::set_disposition(k::SIGCHLD, true).unwrap();
+    assert_eq!(launch(spawn("ninguna")).unwrap_err().to_string(), NEVER_ISOLATED);
+    assert_eq!(sys::disposition(k::SIGCHLD).unwrap().handler, k::SIG_DFL);
+}
+
+/// Como administrador (aqui, el de un espacio de usuarios propio) no se lanza nada.
+#[test]
+fn userns_the_administrator_is_not_isolated() {
+    if !alone() {
+        return;
+    }
+    passes(|| {
+        let (uid, gid) = (linux::geteuid(), k::getgid());
+        // SAFETY: solo numeros; el proceso tiene un solo hilo.
+        unsafe { sys::raw(k::SYS_UNSHARE, [k::CLONE_NEWUSER, 0, 0, 0, 0]) }.map_err(|e| format!("unshare: error {e}"))?;
+        for (file, content) in [("setgroups", "deny".to_string()), ("uid_map", format!("0 {uid} 1")), ("gid_map", format!("0 {gid} 1"))] {
+            std::fs::write(format!("/proc/self/{file}"), content).map_err(|e| format!("{file}: {e}"))?;
+        }
+        let error = launch(spawn("ninguna")).map(drop).map_err(|e| e.to_string()).err().unwrap_or_default();
+        if error.contains("administrador") { Ok(()) } else { Err(format!("como administrador: {error:?}")) }
+    });
 }
 
 /// Dentro no se puede crear otro espacio de usuarios, ni siquiera antes del filtro.

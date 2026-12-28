@@ -48,6 +48,40 @@ pub(crate) fn write_file(path: &CStr, data: &[u8]) -> Result<(), i32> {
     if written == data.len() { Ok(()) } else { Err(0) }
 }
 
+/// Lo que hay puesto para la senal `signal`.
+pub(crate) fn disposition(signal: u64) -> Result<k::kernel_sigaction, i32> {
+    let mut old = k::kernel_sigaction::default();
+    // SAFETY: `old` es escribible y del tamano de la del nucleo; sin accion nueva.
+    unsafe { raw(k::SYS_RT_SIGACTION, [signal, 0, (&raw mut old) as u64, 8, 0]) }?;
+    Ok(old)
+}
+
+/// Deja la senal `signal` con `SIG_DFL` o `SIG_IGN`, que no llaman a ningun codigo.
+pub(crate) fn set_disposition(signal: u64, ignore: bool) -> Result<(), i32> {
+    let new = k::kernel_sigaction { handler: if ignore { k::SIG_IGN } else { k::SIG_DFL }, ..Default::default() };
+    // SAFETY: `new` es legible; sin manejador no hacen falta `restorer` ni indicadores.
+    unsafe { raw(k::SYS_RT_SIGACTION, [signal, (&raw const new) as u64, 0, 8, 0]) }.map(drop)
+}
+
+/// La biblioteca estandar, si al arrancar ve `SIGSEGV` y `SIGBUS` sin tocar, pone su aviso de pila
+/// desbordada y da a cada hilo una pila de senales con una pagina de guarda hecha con `mprotect`, que
+/// el filtro no deja (quitar la escritura sacaria memoria de la cuenta). Ignoradas, no lo hace; y un
+/// fallo de memoria mata igual, porque el nucleo no deja ignorar el propio.
+pub(crate) fn no_fault_handlers() -> Result<(), i32> {
+    set_disposition(k::SIGSEGV, true)?;
+    set_disposition(k::SIGBUS, true)
+}
+
+/// Con `SIGCHLD` ignorada (o con `SA_NOCLDWAIT`), heredado de quien arranco el navegador, el nucleo
+/// recoge solo a los hijos: no se sabria como acaban y su PID podria ser de otro.
+pub(crate) fn keep_dead_children() -> Result<(), i32> {
+    let now = disposition(k::SIGCHLD)?;
+    if now.handler == k::SIG_IGN || now.flags & k::SA_NOCLDWAIT != 0 {
+        set_disposition(k::SIGCHLD, false)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn exit(code: u64) -> ! {
     // SAFETY: solo un numero.
     let _ = unsafe { raw(k::SYS_EXIT_GROUP, [code, 0, 0, 0, 0]) };

@@ -17,7 +17,7 @@ use std::net::TcpListener;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const SHM_LEN: usize = 64 * 1024;
@@ -67,6 +67,8 @@ fn forbidden(parent: u64) -> Vec<(&'static str, i64, [u64; 6])> {
         n("kill_propio", 62, 1, 0, 0),
         n("kill_padre", 62, parent, 0, 0),
         n("tkill", 200, 2, 0, 0),
+        n("futex_con_herencia_de_prioridad", 202, 0, 6, 0),
+        n("futex_reencolar", 202, 0, 3, 0),
         n("tgkill_ajeno", 234, 2, 2, 0),
         n("rt_sigqueueinfo", 129, parent, 0, 0),
         n("pidfd_open", 434, parent, 0, 0),
@@ -136,6 +138,9 @@ fn refused() -> Vec<(&'static str, i64, [u64; 6], i64)> {
         ("readlink", 89, [c"/proc/self/exe".as_ptr() as u64, 0, 0, 0, 0, 0], 13),
         ("ioctl_tiocsti", 16, [0, 0x5412, path, 0, 0, 0], 25),
         ("clone3", 435, [0, 0, 0, 0, 0, 0], 38),
+        ("mprotect_solo_lectura", 10, [0, 0, 1, 0, 0, 0], 1),
+        ("mprotect_sin_acceso", 10, [0, 0, 0, 0, 0, 0], 1),
+        ("madvise_juntar_paginas", 28, [0, 0, 12, 0, 0, 0], 22),
         ("llamada_nueva", 500, [0, 0, 0, 0, 0, 0], 38),
         ("getpriority_ajena", 140, [0, 2, 0, 0, 0, 0], 1),
         ("setpriority_ajena", 141, [0, 2, 0, 0, 0, 0], 1),
@@ -267,6 +272,14 @@ fn child_main() -> ! {
                 let ok = v.try_reserve_exact(number() as usize).is_ok();
                 chan.send(ok.to_string().as_bytes()).unwrap();
             }
+            "hilos" => chan.send(threads_until_refused().to_string().as_bytes()).unwrap(),
+            "toca" => {
+                // Memoria usada de verdad, que se queda hasta el final.
+                let touched = std::hint::black_box(vec![1u8; number() as usize]);
+                chan.send(touched.len().to_string().as_bytes()).unwrap();
+                std::mem::forget(touched);
+            }
+            "esquiva" => chan.send(mapped_by_taking_writing_away().to_string().as_bytes()).unwrap(),
             "pilas" => {
                 let n = stacks();
                 chan.send(n.to_string().as_bytes()).unwrap();
@@ -350,6 +363,42 @@ fn stacks() -> usize {
         threads.into_iter().for_each(|t| t.join().unwrap());
     }
     n
+}
+
+/// Crea hilos que no acaban hasta que se niegue uno (o hasta 4096); los acaba y dice cuantos fueron.
+fn threads_until_refused() -> usize {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let mut threads = Vec::new();
+    while threads.len() < 4096 {
+        let gate = gate.clone();
+        let wait = move || drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap());
+        match std::thread::Builder::new().stack_size(64 << 10).spawn(wait) {
+            Ok(t) => threads.push(t),
+            Err(_) => break,
+        }
+    }
+    let n = threads.len();
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    threads.into_iter().for_each(|t| t.join().unwrap());
+    n
+}
+
+/// Pide tramos escribibles y les quita la escritura, para que dejen de contar, hasta que no haya
+/// mas o pase de 16 GiB: cuanto ha llegado a tener.
+fn mapped_by_taking_writing_away() -> u64 {
+    const STEP: u64 = 256 << 20;
+    let mut held = 0;
+    while held < 64 * STEP {
+        // `mmap` (9) privada y anonima, `mprotect` (10) a solo lectura.
+        let at = call(9, [0, STEP, 3, 0x22, u64::MAX, 0]);
+        if at < 0 {
+            break;
+        }
+        held += STEP;
+        call(10, [at as u64, STEP, 1, 0, 0, 0]);
+    }
+    held
 }
 
 #[test]
@@ -569,6 +618,55 @@ fn the_memory_limit_holds_and_can_be_raised() {
 fn the_stacks_of_a_full_page_fit() {
     let (_child, chan) = start();
     assert_eq!(ask(&chan, "pilas").unwrap(), "67");
+}
+
+/// El nucleo cuenta lo pedido, no lo usado, y deja sitio a las pilas: el tope en uso lo vigila el
+/// navegador.
+#[test]
+fn a_child_using_more_than_its_limit_is_killed() {
+    for profile in [config(), sandbox::media_config(sandbox::MediaProfile::Extensions), sandbox::capture_config()] {
+        let cfg = SandboxConfig { memory_limit: 64 << 20, ..SandboxConfig { args: config().args, limits: config().limits, ..profile } };
+        let (child, chan) = sandbox::launch(&cfg).unwrap();
+        let _ = chan.send(format!("toca {}", 512 << 20).as_bytes());
+        assert_eq!(end(&child), BY_KILL);
+    }
+}
+
+#[test]
+fn a_lowered_limit_is_watched_too() {
+    let mut cfg = config();
+    cfg.memory_limit = 1 << 30;
+    let (child, chan) = sandbox::launch(&cfg).unwrap();
+    assert_eq!(ask(&chan, &format!("toca {}", 300 << 20)).unwrap(), (300 << 20).to_string());
+    assert_eq!(child.wait(Some(Duration::ZERO)).unwrap(), None);
+    child.set_memory_limit(64 << 20).unwrap();
+    assert_eq!(end(&child), BY_KILL);
+}
+
+#[test]
+fn taking_writing_away_does_not_free_the_memory_limit() {
+    let mut cfg = config();
+    cfg.memory_limit = 256 << 20;
+    let (_child, chan) = sandbox::launch(&cfg).unwrap();
+    let held: u64 = ask(&chan, "esquiva").unwrap().parse().unwrap();
+    // El tope mas el margen de las pilas.
+    assert!(held <= (256 << 20) + (3 << 30), "{held}");
+}
+
+#[test]
+fn the_number_of_threads_is_capped_and_reaching_it_is_not_fatal() {
+    let (_child, chan) = start();
+    for _ in 0..2 {
+        let threads: usize = ask(&chan, "hilos").unwrap().parse().unwrap();
+        assert!((900..1024).contains(&threads), "{threads}");
+    }
+}
+
+#[test]
+fn a_child_launched_without_waiting_works() {
+    let (child, chan) = sandbox::launch_without_waiting(&config()).unwrap();
+    assert_eq!(ask(&chan, "eco ya").unwrap(), "eco ya");
+    assert_eq!(child.wait(Some(Duration::ZERO)).unwrap(), None);
 }
 
 #[test]

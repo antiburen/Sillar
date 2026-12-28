@@ -13,6 +13,7 @@ mod numbers {
     pub const SYS_READ: c_long = 0;
     pub const SYS_WRITE: c_long = 1;
     pub const SYS_CLOSE: c_long = 3;
+    pub const SYS_RT_SIGACTION: c_long = 13;
     pub const SYS_RT_SIGPROCMASK: c_long = 14;
     pub const SYS_IOCTL: c_long = 16;
     pub const SYS_CLONE: c_long = 56;
@@ -51,6 +52,7 @@ mod numbers {
     pub const SYS_CAPGET: c_long = 90;
     pub const SYS_CAPSET: c_long = 91;
     pub const SYS_UNSHARE: c_long = 97;
+    pub const SYS_RT_SIGACTION: c_long = 134;
     pub const SYS_RT_SIGPROCMASK: c_long = 135;
     pub const SYS_PRCTL: c_long = 167;
     pub const SYS_CLONE: c_long = 220;
@@ -95,6 +97,11 @@ pub const F_SETFD: u64 = 2;
 pub const F_DUPFD_CLOEXEC: u64 = 1030;
 pub const FD_CLOEXEC: u64 = 1;
 pub const SIG_SETMASK: u64 = 2;
+pub const SIGBUS: u64 = 7;
+pub const SIGSEGV: u64 = 11;
+pub const SIG_DFL: usize = 0;
+pub const SIG_IGN: usize = 1;
+pub const SA_NOCLDWAIT: u64 = 2;
 
 pub const PR_SET_PDEATHSIG: u64 = 1;
 pub const PR_GET_PDEATHSIG: u64 = 2;
@@ -213,6 +220,7 @@ pub const LINUX_CAPABILITY_VERSION_3: u32 = 0x2008_0522;
 pub const RLIMIT_FSIZE: u64 = 1;
 pub const RLIMIT_DATA: u64 = 2;
 pub const RLIMIT_CORE: u64 = 4;
+pub const RLIMIT_NPROC: u64 = 6;
 pub const RLIMIT_NOFILE: u64 = 7;
 pub const RLIMIT_MEMLOCK: u64 = 8;
 pub const RLIMIT_MSGQUEUE: u64 = 12;
@@ -224,6 +232,17 @@ pub const EBADF: i32 = 9;
 pub const EACCES: i32 = 13;
 pub const EINVAL: i32 = 22;
 pub const ENOTTY: i32 = 25;
+
+/// `struct sigaction` del nucleo (no la de la biblioteca de C): x86-64 y AArch64 la tienen igual. La
+/// mascara que la sigue son 8 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct kernel_sigaction {
+    pub handler: usize,
+    pub flags: u64,
+    pub restorer: usize,
+    pub mask: u64,
+}
 
 /// `struct sock_fprog`: `filter` apunta a `len` instrucciones `struct sock_filter` de 8 bytes.
 #[repr(C)]

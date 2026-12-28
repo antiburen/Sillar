@@ -5,6 +5,9 @@
 //! (`createImageBitmap`, `img.decode()`, `toBlob`), que cede el paso a la primera y deja
 //! siempre un hilo libre si hay mas de uno.
 //!
+//! Si el sistema no deja crear ninguno, el trabajo se hace en el hilo que lo pide: encolado no lo
+//! haria nadie.
+//!
 //! Interno del motor.
 #![forbid(unsafe_code)]
 #![doc(test(attr(forbid(unsafe_code))))]
@@ -23,6 +26,8 @@ struct Jobs {
     behind: VecDeque<Job>,
     /// Hilos ocupados con trabajos de `behind`.
     behind_running: usize,
+    /// Hilos creados.
+    workers: usize,
 }
 
 #[derive(Default)]
@@ -40,17 +45,29 @@ fn threads() -> usize {
 
 fn queue() -> &'static Arc<Queue> {
     static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
-    QUEUE.get_or_init(|| {
-        let q = Arc::new(Queue::default());
-        let n = threads();
+    QUEUE.get_or_init(Arc::default)
+}
+
+/// Encola `job`, creando antes los hilos (con `stack` de pila) que falten.
+fn submit(q: &Arc<Queue>, stack: usize, job: Job, behind: bool) {
+    let mut g = q.jobs.lock().unwrap_or_else(|p| p.into_inner());
+    let n = threads();
+    while g.workers < n {
+        let other = q.clone();
         let most_behind = (n - 1).max(1);
-        for _ in 0..n {
-            let q = q.clone();
-            // Si no se puede crear el hilo, quedan los demas.
-            let _ = std::thread::Builder::new().name("sillar-decode".into()).stack_size(STACK).spawn(move || work(&q, most_behind));
+        // Si no se puede crear, quedan los demas; se vuelve a intentar con el siguiente trabajo.
+        if std::thread::Builder::new().name("sillar-decode".into()).stack_size(stack).spawn(move || work(&other, most_behind)).is_err() {
+            break;
         }
-        q
-    })
+        g.workers += 1;
+    }
+    if g.workers == 0 {
+        drop(g);
+        return job();
+    }
+    if behind { &mut g.behind } else { &mut g.urgent }.push_back(job);
+    drop(g);
+    q.ready.notify_one();
 }
 
 fn work(q: &Queue, most_behind: usize) {
@@ -81,22 +98,36 @@ fn work(q: &Queue, most_behind: usize) {
 
 /// Encola un trabajo de los que hacen falta para pintar.
 pub fn spawn(job: impl FnOnce() + Send + 'static) {
-    let q = queue();
-    q.jobs.lock().unwrap_or_else(|p| p.into_inner()).urgent.push_back(Box::new(job));
-    q.ready.notify_one();
+    submit(queue(), STACK, Box::new(job), false);
 }
 
 /// Como [`spawn`], para lo que pide un script.
 pub fn spawn_behind(job: Box<dyn FnOnce() + Send>) {
-    let q = queue();
-    q.jobs.lock().unwrap_or_else(|p| p.into_inner()).behind.push_back(job);
-    q.ready.notify_one();
+    submit(queue(), STACK, job, true);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    #[test]
+    fn without_threads_the_job_runs_where_it_was_asked() {
+        let q = Arc::new(Queue::default());
+        for behind in [false, true] {
+            let (tx, rx) = channel();
+            // Con una pila que no cabe en ningun sitio no se crea ningun hilo.
+            submit(
+                &q,
+                usize::MAX / 2,
+                Box::new(move || {
+                    let _ = tx.send(std::thread::current().id());
+                }),
+                behind,
+            );
+            assert_eq!(rx.try_recv(), Ok(std::thread::current().id()));
+        }
+    }
 
     #[test]
     fn what_scripts_ask_for_leaves_a_thread_for_painting() {

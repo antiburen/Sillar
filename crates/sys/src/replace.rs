@@ -123,8 +123,10 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
         return Ok(());
     }
     // Si el bueno ni siquiera se puede leer no se sabe que tenia: no se deja nada que le gane.
-    let readable = match File::open(path) {
+    // Ni si es una carpeta, que en algunos sistemas se deja abrir: ahi no va un archivo.
+    let readable = match File::open(path).and_then(|f| f.metadata()) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        Ok(m) if m.is_dir() => Err(ErrorKind::IsADirectory.into()),
         _ => Ok(()),
     };
     let done = readable.and_then(|()| rename_over(&temp, &new));
@@ -532,6 +534,17 @@ mod tests {
         assert!(!failed_again(&f, b"z", t, 8) && !failed_again(&f, b"z", t - 3 * day, 9));
         assert!(!failed_again(&f, b"z", t - 3 * day + day - 1, 10));
         assert!(failed_again(&f, b"z", t - 2 * day, 11));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn una_carpeta_donde_va_el_archivo_es_un_error() {
+        let d = folder("carpeta");
+        let f = d.join("datos");
+        std::fs::create_dir_all(&f).unwrap();
+        assert!(write(&f, b"v1").is_err());
+        assert!(!aside(&f).exists());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "sin temporales sueltos");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

@@ -861,7 +861,8 @@ impl Processes {
             self.cfg.launch_failures -= 1;
             return Err("fallo de lanzamiento de prueba (os error 1450)".into());
         }
-        let (process, chan) = sandbox::launch(&cfg).map_err(|e| e.to_string())?;
+        // Sin esperar al hijo: quien atiende a todas las paginas no puede quedarse parado por uno.
+        let (process, chan) = sandbox::launch_without_waiting(&cfg).map_err(|e| e.to_string())?;
         let id = self.next_host;
         self.next_host += 1;
         let counters = Arc::new(reader::Counters::default());

@@ -6,6 +6,10 @@
 //! raiz por una vacia y llama a [`seal`]; y [`launch`] solo vuelve cuando ha visto desde fuera que
 //! esta aislado. Con cualquier fallo el hijo muere.
 //!
+//! La entrada pone ademas el tope de hilos ([`MAX_TASKS`]), que solo cuenta bien dentro del espacio de
+//! usuarios del hijo, y deja ignoradas `SIGSEGV` y `SIGBUS` para que la biblioteca estandar no use
+//! `mprotect` en cada hilo.
+//!
 //! [`seal`] pone, en este orden, los limites de recursos, ninguna capacidad, no volcable,
 //! `no_new_privs`, las mitigaciones de especulacion, MDWE, Landlock sin ninguna regla y el filtro
 //! `seccomp`, y solo vuelve bien si el nucleo confirma que han quedado puestos. Un error deja el
@@ -50,6 +54,6 @@ pub use enter::{MARK, Status, enter_if_marked, read_meminfo, status, verify_ente
 #[cfg(target_os = "linux")]
 pub use landlock::landlock_abi;
 #[cfg(target_os = "linux")]
-pub use launch::{CHANNEL_FD, GROWTH, STACK_MARGIN, Spawn, ZONES_FD, lacks_profile, launch, probe};
+pub use launch::{CHANNEL_FD, GROWTH, STACK_MARGIN, Spawn, ZONES_FD, lacks_profile, launch, launch_detached, probe};
 #[cfg(target_os = "linux")]
-pub use seal::{Error, Limits, Sealed, Speculation, Step, seal, verify};
+pub use seal::{Error, Limits, MAX_TASKS, Sealed, Speculation, Step, seal, verify};

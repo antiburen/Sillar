@@ -1305,6 +1305,11 @@ pub fn launch(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
     launch_probed(cfg, &mut |_, _| {})
 }
 
+/// Como [`launch`]: en Windows el hijo nace suspendido y se comprueba sin esperar nada de el.
+pub fn launch_without_waiting(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
+    launch(cfg)
+}
+
 /// Como [`launch`], y llama a `before_lock(pid, tid)` en cada intento con el hijo recien creado,
 /// suspendido y todavia con la DACL de nacimiento. Diagnostico para las pruebas de aislamiento:
 /// lo que se comprueba en ese punto no depende de acertar una carrera.

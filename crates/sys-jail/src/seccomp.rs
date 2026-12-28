@@ -1,7 +1,7 @@
 //! El filtro `seccomp`: la tabla de llamadas y el programa BPF que sale de ella. Codigo seguro y sin
 //! sistema: se prueba en cualquiera con un interprete.
 //!
-//! Lo que no esta en la tabla mata el proceso. Los numeros son los de `asm/unistd_64.h` (x86-64) y
+//! Lo que no esta en la tabla mata el proceso (salvo donde la tabla dice que contesta un error). Los numeros son los de `asm/unistd_64.h` (x86-64) y
 //! `asm-generic/unistd.h` (AArch64) de Linux 7.0; `linux/{seccomp,filter,bpf_common,audit}.h` para el
 //! programa; `linux/{sched,fcntl,prctl,mman}.h` para los argumentos.
 
@@ -22,6 +22,7 @@ pub(crate) const ERRNO: u32 = 0x0005_0000;
 
 const EPERM: u16 = 1;
 const EACCES: u16 = 13;
+const EINVAL: u16 = 22;
 const ENOTTY: u16 = 25;
 const ENOSYS: u16 = 38;
 
@@ -63,10 +64,12 @@ pub(crate) enum Val {
     OwnPid,
 }
 
-/// Una condicion sobre un argumento. Se miran sus 64 bits.
+/// Una condicion sobre un argumento. Se miran sus 64 bits, salvo en los que el nucleo lee como `int`.
 pub(crate) enum Cond {
     /// El argumento es uno de estos.
     OneOf(u8, &'static [Val]),
+    /// El argumento, un `int` (el nucleo no mira mas que sus 32 bits bajos), es uno de estos.
+    Int(u8, &'static [u32]),
     /// El argumento no tiene ningun bit fuera de la mascara.
     Within(u8, u64),
 }
@@ -79,6 +82,8 @@ pub(crate) enum Rule {
     If(&'static [&'static [Cond]]),
     /// Como `If`, pero si no se cumplen devuelve este error.
     IfElse(&'static [&'static [Cond]], u16),
+    /// Se permite con las primeras; con las segundas devuelve el error; si no, mata.
+    IfErrorElse(&'static [&'static [Cond]], &'static [&'static [Cond]], u16),
 }
 
 pub(crate) struct Call {
@@ -97,12 +102,24 @@ const fn call(name: &'static str, x86_64: u32, aarch64: u32, rule: Rule) -> Call
     Call { name, x86_64, aarch64, rule }
 }
 
-use Cond::{OneOf, Within};
-use Rule::{Allow, Deny, If, IfElse};
+use Cond::{Int, OneOf, Within};
+use Rule::{Allow, Deny, If, IfElse, IfErrorElse};
 use Val::{Is, OwnPid};
 
-/// `PROT_READ | PROT_WRITE`: nunca `PROT_EXEC`.
+/// `mprotect` solo para dejar escribible (`PROT_READ | PROT_WRITE`), que es como la biblioteca de C y
+/// `sys` comprometen memoria. Quitar la escritura descontaria de `RLIMIT_DATA` paginas que siguen
+/// ocupadas: se podria llenar, proteger y volver a pedir sin fin.
+const WRITABLE: &[&[Cond]] = &[&[OneOf(2, &[Is(0x1 | 0x2)])]];
+/// Lo demas sin `PROT_EXEC` contesta que no; con el, mata.
 const NOT_EXEC: &[&[Cond]] = &[&[Within(2, 0x1 | 0x2)]];
+/// Los consejos de `madvise` que se usan: `MADV_DONTNEED` (la biblioteca de C, al soltar memoria y
+/// pilas) y `MADV_GUARD_INSTALL` (las guardas de las pilas en las bibliotecas de C recientes). Los
+/// demas contestan `EINVAL`, como en un nucleo que no los tenga.
+const ADVICE: &[&[Cond]] = &[&[Int(2, &[4, 102])]];
+/// Las operaciones de `futex` que usan la biblioteca estandar y la de C: `FUTEX_WAIT`, `FUTEX_WAKE`
+/// y `FUTEX_WAIT_BITSET`, con `FUTEX_PRIVATE_FLAG` (128) y `FUTEX_CLOCK_REALTIME` (256). Ni las de
+/// herencia de prioridad ni las que reencolan.
+const FUTEX: &[&[Cond]] = &[&[Int(1, &[0, 128, 1, 129, 9, 137, 265, 393])]];
 /// `mmap`: sin `PROT_EXEC` y solo con los indicadores que usan, ya encerrados, la biblioteca de C y `sys`:
 /// `MAP_SHARED` (0x1), `MAP_PRIVATE` (0x2), `MAP_FIXED`, `MAP_ANONYMOUS` (0x20), `MAP_NORESERVE`,
 /// `MAP_STACK` y `MAP_FIXED_NOREPLACE`. La memoria anonima compartida y la de `MAP_GROWSDOWN` no
@@ -156,14 +173,14 @@ pub(crate) const TABLE: &[Call] = &[
     call("ppoll", 271, 73, Allow),
     // Memoria.
     call("mmap", 9, 222, If(MAP)),
-    call("mprotect", 10, 226, If(NOT_EXEC)),
+    call("mprotect", 10, 226, IfErrorElse(WRITABLE, NOT_EXEC, EPERM)),
     call("mremap", 25, 216, Allow),
     call("munmap", 11, 215, Allow),
-    call("madvise", 28, 233, Allow),
+    call("madvise", 28, 233, IfElse(ADVICE, EINVAL)),
     call("brk", 12, 214, Allow),
     // Hilos y espera.
     call("clone", 56, 220, If(THREAD)),
-    call("futex", 202, 98, Allow),
+    call("futex", 202, 98, If(FUTEX)),
     call("set_robust_list", 273, 99, Allow),
     call("rseq", 334, 293, Allow),
     call("sched_yield", 24, 124, Allow),
@@ -284,6 +301,21 @@ impl Program {
                 }
                 self.push(JA, 0, 0, 0)
             }
+            Int(arg, values) => {
+                let (low, _) = Program::words(arg);
+                self.push(LD, 0, 0, low);
+                let mut left = values.len();
+                for &v in values {
+                    left -= 1;
+                    // Acierto: por encima de los valores que quedan y del salto del fallo.
+                    let over = u8::try_from(left + 1).unwrap_or_else(|_| {
+                        self.broken = true;
+                        0
+                    });
+                    self.push(JEQ, over, 0, v);
+                }
+                self.push(JA, 0, 0, 0)
+            }
             Within(arg, mask) => {
                 let (low, high) = Program::words(arg);
                 self.push(LD, 0, 0, low);
@@ -305,12 +337,27 @@ impl Program {
 
     /// Las instrucciones de una llamada: todos los caminos acaban en `RET`.
     fn body(&mut self, rule: &Rule, pid: u32) {
-        let (alternatives, otherwise) = match *rule {
-            Allow => return self.ret(ALLOW),
-            Deny(e) => return self.ret(ERRNO | u32::from(e)),
-            If(a) => (a, KILL),
-            IfElse(a, e) => (a, ERRNO | u32::from(e)),
-        };
+        match *rule {
+            Allow => self.ret(ALLOW),
+            Deny(e) => self.ret(ERRNO | u32::from(e)),
+            If(a) => {
+                self.when(a, pid, ALLOW);
+                self.ret(KILL);
+            }
+            IfElse(a, e) => {
+                self.when(a, pid, ALLOW);
+                self.ret(ERRNO | u32::from(e));
+            }
+            IfErrorElse(a, b, e) => {
+                self.when(a, pid, ALLOW);
+                self.when(b, pid, ERRNO | u32::from(e));
+                self.ret(KILL);
+            }
+        }
+    }
+
+    /// Devuelve `action` si se cumplen todas las condiciones de alguna alternativa; si no, sigue.
+    fn when(&mut self, alternatives: &[&[Cond]], pid: u32, action: u32) {
         for conditions in alternatives {
             let mut misses = [0usize; 4];
             if conditions.len() > misses.len() {
@@ -320,12 +367,11 @@ impl Program {
             for (miss, c) in misses.iter_mut().zip(*conditions) {
                 *miss = self.require(c, pid);
             }
-            self.ret(ALLOW);
+            self.ret(action);
             for &miss in &misses[..conditions.len()] {
                 self.land(miss);
             }
         }
-        self.ret(otherwise);
     }
 }
 

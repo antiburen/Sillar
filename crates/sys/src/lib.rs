@@ -22,6 +22,8 @@ pub mod sandbox;
 #[cfg(target_os = "linux")]
 #[path = "sandbox_linux.rs"]
 pub mod sandbox;
+#[cfg(target_os = "linux")]
+mod sandbox_watch;
 pub mod scratch;
 pub mod system;
 pub mod terminal;

@@ -15,6 +15,7 @@ use std::net::{TcpListener, UdpSocket};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -46,6 +47,7 @@ const LIMITS: Limits = Limits { data_bytes: 2 * GIB, data_ceiling: 4 * GIB };
 const UNPRIVILEGED: u8 = layer::ALL & !layer::CAPABILITIES;
 
 const SIGABRT: i32 = 6;
+const SIGSEGV: i32 = 11;
 const SIGXFSZ: i32 = 25;
 const SIGSYS: i32 = 31;
 
@@ -59,14 +61,30 @@ enum Exit {
 /// cogido un cerrojo de la biblioteca estandar que otro hilo tuviera (al crear un hilo se toma uno
 /// global) y se quedaria esperandolo. Vuelve a ejecutar la prueba que llama en un proceso para ella
 /// sola y dice `false`; dentro de ese proceso dice `true`.
-fn alone() -> bool {
+pub(crate) fn alone() -> bool {
+    rerun(false)
+}
+
+/// Como [`alone`], para quien crea hilos ya encerrado: el proceso arranca, como los hijos aislados,
+/// con `SIGSEGV` y `SIGBUS` ignoradas, y su biblioteca estandar no usa `mprotect` en cada hilo.
+fn alone_for_threads() -> bool {
+    rerun(true)
+}
+
+fn rerun(without_fault_handlers: bool) -> bool {
     const INSIDE: &str = "SILLAR_JAIL_ALONE";
     if std::env::var_os(INSIDE).is_some() {
         return true;
     }
     let test = std::thread::current().name().unwrap().to_string();
     #[allow(clippy::disallowed_methods)] // en pruebas no hay renderers en creacion
-    let run = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", &test, "--test-threads=1"]).env(INSIDE, "1").output().unwrap();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", &test, "--test-threads=1"]).env(INSIDE, "1");
+    if without_fault_handlers {
+        // SAFETY: entre `fork` y `exec` solo hace llamadas al sistema, sin reservar memoria.
+        unsafe { command.pre_exec(|| sys::no_fault_handlers().map_err(std::io::Error::from_raw_os_error)) };
+    }
+    let run = command.output().unwrap();
     let said = String::from_utf8_lossy(&run.stdout);
     assert!(run.status.success() && said.contains("test result: ok. 1 passed"), "{}\n{said}{}", run.status, String::from_utf8_lossy(&run.stderr));
     false
@@ -109,7 +127,7 @@ fn child(body: impl FnOnce() -> Result<(), String>) -> (Exit, String) {
 }
 
 #[track_caller]
-fn passes(body: impl FnOnce() -> Result<(), String>) {
+pub(crate) fn passes(body: impl FnOnce() -> Result<(), String>) {
     let (exit, said) = child(body);
     assert_eq!(exit, Exit::Code(0), "{said}");
 }
@@ -188,6 +206,8 @@ const NUMBERS: &[(&str, i64, i64)] = &[
     ("pidfd_open", 434, 434),
     ("pidfd_getfd", 438, 438),
     ("fcntl", 72, 25),
+    ("futex", 202, 98),
+    ("madvise", 28, 233),
     ("getpriority", 140, 141),
     ("setpriority", 141, 140),
     ("sched_getscheduler", 145, 120),
@@ -356,12 +376,30 @@ fn escapes(layers: u8) {
     die("pidfd_open", [parent, 0, 0, 0, 0]);
     die("pidfd_getfd", [0, 0, 0, 0, 0]);
 
+    // `futex`: esperar y despertar si; herencia de prioridad y reencolar no.
+    let word = 0u32;
+    let word = (&raw const word) as u64;
+    probe(layers, "futex despertar", Works, || call("futex", [word, 129, 1, 0, 0]));
+    for op in [3, 4, 6, 7, 8, 11, 12, 13] {
+        for flags in [0, 128] {
+            die("futex", [word, op | flags, 0, 0, 0]);
+        }
+    }
+    // `madvise`: soltar si; juntar paginas iguales, paginas grandes o agujerear lo compartido no.
+    probe(layers, "madvise soltar", Works, || call("madvise", [page(RW)? as u64, 4096, 4, 0, 0]));
+    for advice in [8, 9, 12, 14] {
+        probe(layers, "madvise otro", Fails(k::EINVAL), || call("madvise", [page(RW)? as u64, 4096, advice, 0, 0]));
+    }
+
     // Memoria ejecutable.
     for prot in [linux::PROT_READ | EXEC, RW | EXEC, EXEC] {
         probe(layers, "mmap ejecutable", Dies, || page(prot).map(|p| p as i64));
     }
     probe(layers, "mprotect ejecutable", Dies, || protect(page(RW)?, linux::PROT_READ | EXEC).map(i64::from));
-    probe(layers, "mprotect corriente", Works, || protect(page(RW)?, linux::PROT_READ).map(i64::from));
+    probe(layers, "mprotect corriente", Works, || protect(page(0)?, RW).map(i64::from));
+    for prot in [0, linux::PROT_READ] {
+        probe(layers, "mprotect que quita la escritura", Fails(k::EPERM), || protect(page(RW)?, prot).map(i64::from));
+    }
 
     // Ganar permisos o tocar el nucleo.
     die("unshare", [0x1000_0000, 0, 0, 0, 0]);
@@ -564,7 +602,7 @@ fn limits_hold_alone() {
 /// Las pilas de los hilos cuentan enteras en `RLIMIT_DATA` aunque no se usen.
 #[test]
 fn thread_stacks_count_against_the_memory_limit() {
-    if !alone() {
+    if !alone_for_threads() {
         return;
     }
     let limits = Limits { data_bytes: GIB / 4, data_ceiling: GIB };
@@ -696,7 +734,7 @@ fn belongings() -> (std::fs::File, UnixStream, UnixStream, std::fs::File) {
 
 #[test]
 fn a_sealed_process_still_works() {
-    if !alone() {
+    if !alone_for_threads() {
         return;
     }
     let (meminfo, mine, _theirs, region) = belongings();
@@ -718,24 +756,33 @@ fn a_sealed_process_crashes_as_usual() {
         std::process::abort()
     });
     assert_eq!(exit, Exit::Signal(SIGABRT), "{said}");
-    for stack in [0, 1 << 20] {
-        let (exit, said) = child(|| {
-            fn forever(n: u64) -> u64 {
-                let block = std::hint::black_box([n as u8; 4096]);
-                if n == u64::MAX { 0 } else { forever(n + 1) + u64::from(block[0]) }
-            }
-            // El aviso de la biblioteca estandar no se quiere en la salida de las pruebas.
-            let null = std::fs::File::options().write(true).open("/dev/null").map_err(|e| e.to_string())?;
-            call("dup3", [null.as_raw_fd() as u64, 2, 0, 0, 0]).map_err(|e| format!("dup3: {e}"))?;
-            let _ = apply(UNPRIVILEGED, LIMITS).map_err(text)?;
-            let n = match stack {
-                0 => forever(0),
-                size => std::thread::Builder::new().stack_size(size).spawn(|| forever(0)).unwrap().join().unwrap(),
-            };
-            Err(format!("no se desbordo: {n}"))
-        });
-        assert_eq!(exit, Exit::Signal(SIGABRT), "pila {stack}: {said}");
+    let (exit, said) = child(|| {
+        // El aviso de la biblioteca estandar no se quiere en la salida de las pruebas.
+        let null = std::fs::File::options().write(true).open("/dev/null").map_err(|e| e.to_string())?;
+        call("dup3", [null.as_raw_fd() as u64, 2, 0, 0, 0]).map_err(|e| format!("dup3: {e}"))?;
+        let _ = apply(UNPRIVILEGED, LIMITS).map_err(text)?;
+        Err(format!("no se desbordo: {}", forever(0)))
+    });
+    assert_eq!(exit, Exit::Signal(SIGABRT), "{said}");
+}
+
+fn forever(n: u64) -> u64 {
+    let block = std::hint::black_box([n as u8; 4096]);
+    if n == u64::MAX { 0 } else { forever(n + 1) + u64::from(block[0]) }
+}
+
+/// En un hilo creado ya encerrado no hay aviso de la biblioteca: el fallo mata, no el filtro.
+#[test]
+fn an_overflow_in_a_sealed_thread_is_a_memory_fault() {
+    if !alone_for_threads() {
+        return;
     }
+    let (exit, said) = child(|| {
+        let _ = apply(UNPRIVILEGED, LIMITS).map_err(text)?;
+        let n = std::thread::Builder::new().stack_size(1 << 20).spawn(|| forever(0)).unwrap().join().unwrap();
+        Err(format!("no se desbordo: {n}"))
+    });
+    assert_eq!(exit, Exit::Signal(SIGSEGV), "{said}");
 }
 
 /// Ni reservas ni, por tanto, el cerrojo del reservador, tanto si sale bien como si no.
@@ -900,7 +947,7 @@ fn new_user_namespace() -> Result<(), String> {
 
 #[test]
 fn userns_seal_takes_everything() {
-    if !alone() {
+    if !alone_for_threads() {
         return;
     }
     let (meminfo, mine, _theirs, region) = belongings();
@@ -911,6 +958,41 @@ fn userns_seal_takes_everything() {
         ordinary_work(meminfo, mine, region)?;
         expect("abrir", call("openat", [CWD, ptr(c"/etc/passwd"), 0, 0, 0]).err(), Some(k::EACCES))?;
         verify(&sealed).map_err(text)
+    });
+}
+
+/// El tope de hilos lo cuenta el nucleo en el espacio de usuarios propio: llegado, crear otro es un
+/// error y el proceso sigue.
+#[test]
+fn userns_the_number_of_threads_is_capped() {
+    if !alone_for_threads() {
+        return;
+    }
+    passes(|| {
+        new_user_namespace()?;
+        crate::seal::limit_tasks().map_err(text)?;
+        let _ = apply(UNPRIVILEGED, LIMITS).map_err(text)?;
+        crate::seal::check_tasks().map_err(text)?;
+        for round in 0..2 {
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let mut threads = Vec::new();
+            let mut refused = false;
+            while !refused && threads.len() < 2 * crate::MAX_TASKS as usize {
+                let gate = gate.clone();
+                let wait = move || drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open).unwrap());
+                match std::thread::Builder::new().stack_size(64 << 10).spawn(wait) {
+                    Ok(t) => threads.push(t),
+                    Err(_) => refused = true,
+                }
+            }
+            // Todos menos el que los crea.
+            expect("hilos", (refused, threads.len() as u64), (true, crate::MAX_TASKS - 1))?;
+            *gate.0.lock().unwrap() = true;
+            gate.1.notify_all();
+            threads.into_iter().for_each(|t| t.join().unwrap());
+            expect("vuelta", round < 2, true)?;
+        }
+        Ok(())
     });
 }
 

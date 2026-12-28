@@ -77,6 +77,8 @@ fn enter(value: &[u8]) -> Result<(), Failure> {
     empty_root()?;
     #[cfg(feature = "pruebas")]
     crate::trace::prepare().map_err(Failure::at("la traza de llamadas"))?;
+    sys::no_fault_handlers().map_err(Failure::at("los avisos de fallo de memoria"))?;
+    seal::limit_tasks().map_err(Failure::from)?;
     let sealed = seal::seal(limits).map_err(Failure::from)?;
     let _ = SEALED.set(sealed);
     wait_for_the_browser(STATUS_FD)
@@ -138,6 +140,7 @@ pub fn verify_entered() -> Result<Status, Error> {
         return Err(fail("no es el primero de su espacio de PID"));
     }
     seal::verify(&sealed)?;
+    seal::check_tasks()?;
     Ok(now)
 }
 

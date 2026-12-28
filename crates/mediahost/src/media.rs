@@ -696,7 +696,8 @@ impl Inner {
         }
         cfg.memory_limit = MEMORY_LIMIT;
         cfg.limits = media::channel_limits();
-        let (process, chan) = sandbox::launch(&cfg).map_err(|e| (e.to_string(), true))?;
+        // El saludo de abajo ya tiene su plazo: aqui no se espera ademas a que se aisle.
+        let (process, chan) = sandbox::launch_without_waiting(&cfg).map_err(|e| (e.to_string(), true))?;
         // Decodifica en tiempo real: con el equipo cargado no puede esperar turno como los demas.
         let _ = process.set_realtime_media();
         let (tx, rx) = std::sync::mpsc::channel();

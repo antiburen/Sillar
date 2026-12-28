@@ -1,6 +1,7 @@
 //! La comprobacion del navegador, desde fuera, de un hijo que espera parado: lo que dice el nucleo
 //! de el, sin fiarse de lo que el diga. Landlock no se ve desde fuera: se comprueba al ponerlo.
 
+use crate::seal::MAX_TASKS;
 use sillar_sys_ffi::linux;
 use std::os::unix::fs::MetadataExt;
 
@@ -11,6 +12,7 @@ const NAMESPACES: [&str; 7] = ["user", "pid", "net", "ipc", "mnt", "uts", "cgrou
 pub(crate) fn check(pid: u32) -> Result<(), String> {
     let read = |file: &str| std::fs::read_to_string(format!("/proc/{pid}/{file}")).map_err(|e| format!("no se puede leer {file}: {e}"));
     check_status(&read("status")?)?;
+    check_tasks(&read("limits")?)?;
     for name in NAMESPACES {
         let of = |who: &str| std::fs::read_link(format!("/proc/{who}/ns/{name}")).map_err(|e| format!("no se puede mirar ns/{name}: {e}"));
         if of(&pid.to_string())? == of("thread-self")? {
@@ -48,6 +50,16 @@ fn check_status(status: &str) -> Result<(), String> {
         return Err("no es el primero de su espacio de PID".into());
     }
     Ok(())
+}
+
+/// El tope de hilos: blando y duro, los dos puestos.
+fn check_tasks(limits: &str) -> Result<(), String> {
+    let line = limits.lines().find_map(|l| l.strip_prefix("Max processes")).ok_or("limits no dice los procesos")?;
+    let mut values = line.split_whitespace().map(|v| v.parse::<u64>().ok().filter(|&v| v <= MAX_TASKS));
+    match (values.next().flatten(), values.next().flatten()) {
+        (Some(_), Some(_)) => Ok(()),
+        _ => Err("sin tope de hilos".into()),
+    }
 }
 
 /// Un solo montaje: un `tmpfs` en `/`, de solo lectura y sin nada ejecutable.
@@ -99,6 +111,17 @@ mod tests {
             let key = from.split(':').next().unwrap();
             assert!(check_status(&GOOD.replace(key, "Otra")).is_err(), "sin {key}");
         }
+    }
+
+    #[test]
+    fn both_task_limits_are_required() {
+        let line =
+            |soft: &str, hard: &str| format!("Limit  Soft  Hard  Units\nMax processes             {soft}                 {hard}                 processes \n");
+        assert_eq!(check_tasks(&line("1024", "1024")), Ok(()));
+        for (soft, hard) in [("1025", "1024"), ("1024", "1025"), ("unlimited", "1024"), ("1024", "unlimited")] {
+            assert!(check_tasks(&line(soft, hard)).is_err(), "{soft} {hard}");
+        }
+        assert!(check_tasks("Max open files 8 8 files\n").is_err());
     }
 
     #[test]

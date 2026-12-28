@@ -3,13 +3,19 @@
 //! aisla solo, antes de `main`, y [`launch`] no vuelve hasta haberlo visto desde fuera.
 //!
 //! Falla cerrado: sin una de las capas no hay hijo y el error dice cual. No hay modo reducido.
+//!
+//! El tope de memoria del nucleo (`RLIMIT_DATA`) cuenta lo que se puede escribir, no lo que se usa, y
+//! lleva el margen de las pilas. Ademas, un hilo vigila lo que cada hijo tiene de verdad en memoria y
+//! mata al que pasa de su tope (ver `sandbox_watch`).
 
 use crate::ipc::{Channel, ChildPeer, Limits, Peer, SharedAccess, SharedHandle, SharedMemory};
 use crate::process::{self, BorrowedProcess, MemoryUsage};
+use crate::sandbox_watch as watch;
 use sillar_sys_jail as jail;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -99,34 +105,42 @@ pub fn remove_legacy_profiles() -> io::Result<Vec<(&'static str, io::Error)>> {
 /// Hijo aislado. Al soltarlo se le mata y se le recoge.
 #[derive(Debug)]
 pub struct SandboxedProcess {
-    child: jail::Child,
+    watched: Arc<watch::Watched>,
     peer: ChildPeer,
+}
+
+impl Drop for SandboxedProcess {
+    fn drop(&mut self) {
+        // Aqui y no al soltar `child`: el vigilante o quien lo comprueba pueden tenerlo cogido.
+        let _ = self.watched.child.kill();
+        let _ = self.watched.child.wait(None);
+    }
 }
 
 impl SandboxedProcess {
     /// Su PID visto desde aqui (dentro, el hijo es el 1 y no debe mandarlo).
     pub fn pid(&self) -> u32 {
-        self.child.pid()
+        self.watched.child.pid()
     }
 
     /// El numero de su hilo principal, que en Linux es el del proceso.
     pub fn main_thread_id(&self) -> u32 {
-        self.child.pid()
+        self.watched.child.pid()
     }
 
     /// Espera a que termine. `None` si sigue vivo al agotar `timeout`. Un hijo muerto por una senal
     /// da [`SIGNALED`] mas su numero: una caida (`SIGSEGV`, tambien la de `abort`, o `SIGSYS`, la de
     /// una llamada de fuera de la lista) nunca parece una salida.
     pub fn wait(&self, timeout: Option<Duration>) -> io::Result<Option<u32>> {
-        self.child.wait(timeout)
+        self.watched.child.wait(timeout)
     }
 
     pub fn kill(&self) -> io::Result<()> {
-        self.child.kill()
+        self.watched.child.kill()
     }
 
     fn borrowed(&self) -> BorrowedProcess<'_> {
-        process::of_child(self.child.pid(), self.child.pidfd())
+        process::of_child(self.watched.child.pid(), self.watched.child.pidfd())
     }
 
     pub fn memory_usage(&self) -> io::Result<MemoryUsage> {
@@ -135,7 +149,9 @@ impl SandboxedProcess {
 
     /// Cambia el limite de memoria comprometida ([`SandboxConfig::memory_limit`]).
     pub fn set_memory_limit(&self, bytes: usize) -> io::Result<()> {
-        self.child.set_memory_limit(bytes as u64)
+        self.watched.child.set_memory_limit(bytes as u64)?;
+        self.watched.set_limit(bytes as u64);
+        Ok(())
     }
 
     /// Este proceso, para compartir regiones con el: viajan por el canal que dio [`launch`].
@@ -163,8 +179,19 @@ impl SandboxedProcess {
 }
 
 /// Lanza el propio ejecutable aislado y da su canal. Todos salen de un mismo hilo lanzador, asi que
-/// viven aunque acabe el que llama y mueren con el proceso.
+/// viven aunque acabe el que llama y mueren con el proceso. Vuelve cuando el hijo se ha aislado y se
+/// ha comprobado; quien no pueda esperar usa [`launch_without_waiting`].
 pub fn launch(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
+    start(cfg, jail::launch)
+}
+
+/// Como [`launch`], sin esperar al hijo: un hilo aparte lo comprueba y, si no se aisla o no lo dice
+/// a tiempo, lo mata. Hasta que pasa no corre nada suyo, y lo que se le mande queda en el canal.
+pub fn launch_without_waiting(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
+    start(cfg, jail::launch_detached)
+}
+
+fn start(cfg: &SandboxConfig, launch: fn(jail::Spawn) -> io::Result<Arc<jail::Child>>) -> io::Result<(SandboxedProcess, Channel)> {
     linked();
     let (channel, theirs, peer) = Channel::for_sandbox(cfg.limits)?;
     let memory_limit = cfg.memory_limit as u64;
@@ -174,8 +201,9 @@ pub fn launch(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)> {
     if let Some(tz) = tz.filter(|_| !env.iter().any(|(name, _)| name == "TZ")) {
         env.push(("TZ".into(), tz));
     }
-    let child = jail::launch(jail::Spawn { args: cfg.args.clone(), env, memory_limit, channel: theirs, zones })?;
-    Ok((SandboxedProcess { child, peer }, channel))
+    let child = launch(jail::Spawn { args: cfg.args.clone(), env, memory_limit, channel: theirs, zones })?;
+    let watched = watch::add(child, memory_limit)?;
+    Ok((SandboxedProcess { watched, peer }, channel))
 }
 
 /// Por que el sistema no deja aislar un proceso.
@@ -188,7 +216,8 @@ pub struct Refusal {
 }
 
 /// Si el sistema no deja aislar, por que: se comprueba con un hijo que muere sin llegar a ejecutar
-/// nada. Una vez que se puede no se vuelve a probar.
+/// nada. Una vez que se puede no se vuelve a probar. Si el hijo tarda en contestar no se espera: no
+/// se sabe (`None`, sin recordarlo) y el lanzamiento, que si lo comprueba, dira.
 pub fn refusal() -> Option<Refusal> {
     static ABLE: AtomicBool = AtomicBool::new(false);
     linked();
@@ -207,6 +236,7 @@ pub fn refusal() -> Option<Refusal> {
             ABLE.store(true, Ordering::Release);
             None
         }
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
         Err(e) => Some(Refusal { profile: jail::lacks_profile(&e), why: e.to_string() }),
     }
 }

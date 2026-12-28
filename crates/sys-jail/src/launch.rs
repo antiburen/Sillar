@@ -5,6 +5,10 @@
 //!
 //! Entre `clone` y `execve` el hijo es una copia de un proceso con varios hilos: solo llamadas
 //! directas, sin reservar memoria ni tomar cerrojos.
+//!
+//! El hilo lanzador solo crea: el aviso del hijo se espera en el hilo que llama ([`launch`]) o en
+//! uno propio ([`launch_detached`]), asi que un hijo que no avisa no retrasa a los demas. Hasta que
+//! se le ha mirado desde fuera y se le da paso, el hijo no corre nada propio.
 
 use crate::child::Child;
 use crate::enter::MARK;
@@ -18,7 +22,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::net::UnixStream;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 /// Donde encuentra el hijo el socket del canal, la base de zonas horarias y, hasta que entra en
@@ -43,6 +47,8 @@ pub(crate) const NAMESPACES: u64 =
 /// verdad: un proceso parado no los gasta).
 const SLICE: Duration = Duration::from_millis(500);
 const SLICES: u32 = 120;
+/// Y lo que espera [`probe`], que se llama desde quien no puede quedarse parado.
+const PROBE_SLICES: u32 = 10;
 
 /// Lo que se lanza.
 #[derive(Debug)]
@@ -66,14 +72,58 @@ pub(crate) fn limits(memory_limit: u64) -> Limits {
 
 /// Relanza el propio ejecutable aislado y vuelve cuando lo ha comprobado desde fuera. Con
 /// cualquier fallo el hijo muere y el error dice que no ha quedado puesto.
-pub fn launch(spawn: Spawn) -> io::Result<Child> {
-    on_launcher(move || launch_here(spawn, true))?
+pub fn launch(spawn: Spawn) -> io::Result<Arc<Child>> {
+    unborn(spawn)?.confirm(true, SLICES)
+}
+
+/// Como [`launch`], sin esperar al hijo: vuelve nada mas crearlo y un hilo propio lo comprueba. No
+/// corre nada de lo suyo hasta entonces; si no pasa (o no avisa a tiempo) se le mata, y quien lo
+/// lanzo lo ve acabar.
+pub fn launch_detached(spawn: Spawn) -> io::Result<Arc<Child>> {
+    detached(spawn, SLICES)
+}
+
+pub(crate) fn detached(spawn: Spawn, patience: u32) -> io::Result<Arc<Child>> {
+    let unborn = unborn(spawn)?;
+    let child = unborn.child.clone();
+    std::thread::Builder::new().name("sillar-aislando".into()).stack_size(256 << 10).spawn(move || {
+        let child = unborn.child.clone();
+        if let Err(e) = unborn.confirm(true, patience) {
+            let _ = child.kill();
+            eprintln!("sillar: un proceso aislado no ha arrancado: {e}");
+        }
+    })?;
+    Ok(child)
 }
 
 /// Como [`launch`], para saber si el sistema deja: el hijo muere sin haber salido de la entrada,
-/// sin llegar a `main`.
+/// sin llegar a `main`. Espera mucho menos: un error [`io::ErrorKind::TimedOut`] no dice que no
+/// deje.
 pub fn probe(spawn: Spawn) -> io::Result<()> {
-    on_launcher(move || launch_here(spawn, false).map(drop))?
+    unborn(spawn)?.confirm(false, PROBE_SLICES).map(drop)
+}
+
+/// Un hijo creado y aun sin comprobar: espera parado a que se le de paso.
+struct Unborn {
+    child: Arc<Child>,
+    status: UnixStream,
+}
+
+fn unborn(spawn: Spawn) -> io::Result<Unborn> {
+    on_launcher(move || start(spawn))?
+}
+
+impl Unborn {
+    /// Espera su aviso, lo mira desde fuera y, con `release`, le da paso.
+    fn confirm(self, release: bool, patience: u32) -> io::Result<Arc<Child>> {
+        await_ready(&self.status, &self.child, patience)?;
+        let outside = outside::check(self.child.pid());
+        outside.map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, format!("aislamiento incompleto, visto desde fuera: {why}")))?;
+        if release {
+            (&self.status).write_all(b"G")?;
+        }
+        Ok(self.child)
+    }
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -86,6 +136,7 @@ fn on_launcher<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> i
     {
         let mut launcher = LAUNCHER.lock().unwrap_or_else(|p| p.into_inner());
         if launcher.is_none() {
+            sys::keep_dead_children().map_err(io::Error::from_raw_os_error)?;
             raise_open_files()?;
             let (jobs, queue) = mpsc::channel::<Job>();
             // No acaba nunca: con el acabarian los hijos que ha creado.
@@ -149,7 +200,19 @@ fn pointers(strings: &[CString]) -> Vec<*const c_char> {
     strings.iter().map(|s| s.as_ptr()).chain([std::ptr::null()]).collect()
 }
 
-fn launch_here(spawn: Spawn, release: bool) -> io::Result<Child> {
+/// El administrador no esta sujeto a `RLIMIT_NPROC`, y en su espacio el hijo seria el de fuera: no
+/// se aisla.
+fn refuse_root(uid: u32, euid: u32) -> io::Result<()> {
+    if uid == 0 || euid == 0 {
+        let why = "aislamiento: el navegador corre como administrador (root) y asi no se puede aislar; hay que arrancarlo como usuario";
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    }
+    Ok(())
+}
+
+/// Crea el hijo, en el hilo lanzador.
+fn start(spawn: Spawn) -> io::Result<Unborn> {
+    refuse_root(k::getuid(), linux::geteuid())?;
     let limits = limits(spawn.memory_limit);
     let mut args = vec![c_string(std::env::current_exe()?.into_os_string().into_vec())?];
     for a in spawn.args {
@@ -181,14 +244,9 @@ fn launch_here(spawn: Spawn, release: bool) -> io::Result<Child> {
     // SAFETY: `exec_isolated` solo hace llamadas directas con lo preparado en `plan`.
     let (pid, pidfd) = unsafe { spawn_in(NAMESPACES, || exec_isolated(&plan)) }.map_err(|e| no_namespaces("clone", e))?;
     // Desde aqui, soltar `child` lo mata y lo recoge.
-    let child = Child::new(pid, pidfd, limits.data_ceiling);
+    let child = Arc::new(Child::new(pid, pidfd, limits.data_ceiling));
     drop((theirs, null, spawn.channel, spawn.zones));
-    await_ready(&status, &child, SLICES)?;
-    outside::check(pid).map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, format!("aislamiento incompleto, visto desde fuera: {why}")))?;
-    if release {
-        (&status).write_all(b"G")?;
-    }
-    Ok(child)
+    Ok(Unborn { child, status })
 }
 
 /// `clone` como `fork`, con los espacios `flags`; en el hijo llama a `body` y, si vuelve, sale.

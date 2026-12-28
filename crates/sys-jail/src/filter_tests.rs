@@ -50,16 +50,13 @@ fn errno(e: u16) -> u32 {
 const ALLOWED: [(Arch, &[u32]); 2] = [
     (
         Arch::X86_64,
-        &[
-            0, 1, 3, 5, 7, 8, 11, 12, 13, 14, 15, 17, 19, 20, 24, 25, 28, 35, 39, 48, 60, 96, 125, 131, 186, 202, 204, 219, 228, 229, 230, 231, 271, 273, 318,
-            324, 334,
-        ],
+        &[0, 1, 3, 5, 7, 8, 11, 12, 13, 14, 15, 17, 19, 20, 24, 25, 35, 39, 48, 60, 96, 125, 131, 186, 204, 219, 228, 229, 230, 231, 271, 273, 318, 324, 334],
     ),
     (
         Arch::Aarch64,
         &[
-            57, 62, 63, 64, 65, 66, 67, 73, 80, 90, 93, 94, 98, 99, 101, 113, 114, 115, 123, 124, 128, 132, 134, 135, 139, 169, 172, 178, 210, 214, 215, 216,
-            233, 278, 283, 293,
+            57, 62, 63, 64, 65, 66, 67, 73, 80, 90, 93, 94, 99, 101, 113, 114, 115, 123, 124, 128, 132, 134, 135, 139, 169, 172, 178, 210, 214, 215, 216, 278,
+            283, 293,
         ],
     ),
 ];
@@ -90,7 +87,9 @@ const DENIED: [(Arch, &[(u32, u16)]); 2] = [
 ];
 
 /// Las que miran sus argumentos, con el nombre con el que se prueban mas abajo.
-const FILTERED: [(&str, u32, u32); 12] = [
+const FILTERED: [(&str, u32, u32); 14] = [
+    ("futex", 202, 98),
+    ("madvise", 28, 233),
     ("sendto", 44, 206),
     ("recvmsg", 47, 212),
     ("mmap", 9, 222),
@@ -206,9 +205,52 @@ fn masked(name: &str, position: usize, good: &[u64]) {
 
 #[test]
 fn memory_is_never_executable() {
-    for name in ["mmap", "mprotect"] {
-        masked(name, 2, &[0, 1, 2, 3]);
+    masked("mmap", 2, &[0, 1, 2, 3]);
+}
+
+/// `mprotect` solo deja escribible. Quitar la escritura (que descontaria del tope paginas ocupadas)
+/// contesta `EPERM`; lo ejecutable y lo demas, mata.
+#[test]
+fn mprotect_cannot_take_writing_away() {
+    for arch in [Arch::X86_64, Arch::Aarch64] {
+        let p = program(arch);
+        let all = (0..=16).chain([1 << 24, 1 << 25, 1 << 32, 3 | 1 << 32, u64::MAX]);
+        for prot in all {
+            let expected = match prot {
+                3 => ALLOW,
+                0..=2 => errno(1),
+                _ => KILL,
+            };
+            assert_eq!(run(&p, number("mprotect", arch), audit(arch), [0, 4096, prot, 0, 0, 0]), expected, "{arch:?} {prot:#x}");
+        }
     }
+}
+
+/// Un `int`: el nucleo no mira los 32 bits altos y el filtro tampoco.
+fn int_argument(name: &str, position: usize, good: &[u32], otherwise: u32) {
+    for arch in [Arch::X86_64, Arch::Aarch64] {
+        let p = program(arch);
+        let near = good.iter().flat_map(|&g| (0..32).map(move |bit| g ^ (1 << bit)));
+        for value in (0..=1024).chain(near).chain(good.iter().copied()).chain([u32::MAX]) {
+            let expected = if good.contains(&value) { ALLOW } else { otherwise };
+            for high in [0, 1 << 32, 0xffff_ffff_0000_0000] {
+                let mut args = [0x7000; 6];
+                args[position] = u64::from(value) | high;
+                assert_eq!(run(&p, number(name, arch), audit(arch), args), expected, "{arch:?} {name} {value:#x} {high:#x}");
+            }
+        }
+    }
+}
+
+/// Esperar y despertar; nada de herencia de prioridad (6 a 8, 11 a 13) ni de reencolar (3, 4).
+#[test]
+fn futex_only_waits_and_wakes() {
+    int_argument("futex", 1, &[0, 128, 1, 129, 9, 137, 265, 393], KILL);
+}
+
+#[test]
+fn madvise_only_releases_and_guards() {
+    int_argument("madvise", 2, &[4, 102], errno(22));
 }
 
 /// La memoria anonima compartida y la que crece hacia abajo se salen de `RLIMIT_DATA`.

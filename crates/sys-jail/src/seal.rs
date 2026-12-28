@@ -13,6 +13,10 @@ pub(crate) const ARCH: Arch = if cfg!(target_arch = "aarch64") { Arch::Aarch64 }
 /// Descriptores abiertos como mucho: las 1024 fichas que el canal admite sin recoger y un margen
 /// para el canal mismo, la entrada y la salida y lo abierto antes de encerrarse.
 const OPEN_FILES: u64 = 1024 + 64;
+/// Hilos (y procesos) que puede tener un hijo. Un renderer con 64 *workers* usa 69; una pestana mas
+/// del mismo sitio suma otro tanto, y el de medios, con todos sus reproductores y decodificadores a
+/// la vez, no llega a 500.
+pub const MAX_TASKS: u64 = 1024;
 /// El ultimo numero de capacidad que se mira; el nucleo dice antes cual es el suyo (`EINVAL`).
 const CAPABILITIES: u64 = 64;
 
@@ -226,6 +230,22 @@ fn set_limits(limits: Limits) -> Result<(), Error> {
         require(get_limit(resource)? == new, Step::Limits, "un limite no ha quedado como se puso")?;
     }
     Ok(())
+}
+
+/// Pone el tope de [`MAX_TASKS`]. Solo vale dentro de un espacio de usuarios propio, donde el nucleo
+/// cuenta las tareas de ese espacio (fuera contaria todas las del usuario), y no para el
+/// administrador.
+pub(crate) fn limit_tasks() -> Result<(), Error> {
+    let max = MAX_TASKS.min(get_limit(k::RLIMIT_NPROC)?.max);
+    let new = k::rlimit64 { cur: max, max };
+    // SAFETY: `new` es legible; no se pide el anterior.
+    unsafe { sys::raw(k::SYS_PRLIMIT64, [0, k::RLIMIT_NPROC, (&raw const new) as u64, 0, 0]) }.map_err(error(Step::Limits, "poner el tope de hilos"))?;
+    check_tasks()
+}
+
+pub(crate) fn check_tasks() -> Result<(), Error> {
+    let now = get_limit(k::RLIMIT_NPROC)?;
+    require(now.cur <= MAX_TASKS && now.max <= MAX_TASKS, Step::Limits, "no hay tope de hilos")
 }
 
 fn check_limits(limits: Limits) -> Result<(), Error> {
