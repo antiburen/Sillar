@@ -14,7 +14,19 @@ como script, estilo, imagen, fuente o medio: nunca con `fetch`, XHR ni para el s
 propósito: un archivo que llega a las descargas no debe poder tirar de otros (ver «El ajuste»). La carpeta es la del documento que abrió el usuario, y la heredan sus
 marcos y aquello a lo que navega. Se busca como lo elegido con los selectores de archivos: sin `..` que salga, sin seguir
 enlaces ni uniones, sin nombres de dispositivo, flujos (`::$DATA`) ni nombres que Windows lea de otra forma, y con los sitios
-vetados. Una ruta de red (UNC o unidad de red) se rechaza antes de tocarla. Además:
+vetados. Una ruta de red (UNC o unidad de red) se rechaza antes de tocarla.
+
+**Comprobar y abrir son el mismo archivo.** El navegador aprueba la ruta resuelta y, al abrirla (`sillar_sys::links::open_resolved`),
+exige que lo abierto esté justo ahí: en Linux el núcleo no sigue ningún enlace (`openat2`); en Windows se mira la ruta del
+archivo ya abierto. Se lee de ese mismo manejador. Así, cambiar una carpeta del camino por un enlace o una unión entre una
+cosa y otra da error, no el archivo de fuera. En Windows un enlace simbólico (no una unión) puesto en una carpeta de en medio
+se llega a seguir antes de rechazarlo; crearlo exige permiso. Un listado se mira antes y después de hacerlo.
+
+**Abrir un enlace.** Si lo que el usuario abre es un enlace a un archivo de **otra carpeta**, se muestra, pero no lee nada de
+al lado ni guarda nada: la carpeta saldría de donde está el enlace y el almacén de a dónde va. Un enlace a un vecino, o un
+archivo bajo una carpeta enlazada, van como siempre.
+
+Además:
 
 - **Se rompe** la página que use `../css/x.css`, `../img/x.png` o un enlace a `../index.html`: un sitio guardado o la
   documentación generada se abre desde su raíz, y desde una subcarpeta pierde lo de arriba.
@@ -38,6 +50,16 @@ demás: ni `fetch`/XHR/CORS a `file:`, ni leer el contenido de lo cargado, ni na
 **Cuándo vale.** Ponerlo, para los documentos que se carguen o recarguen después: los ya abiertos no ganan acceso. Quitarlo,
 al momento también para los abiertos (lo ya cargado en la página se queda; las peticiones nuevas se niegan).
 
+## Volver a pedir un documento
+
+Recargar, ir atrás o adelante, duplicar la pestaña o reabrirla no reponen ningún permiso: la entrada guarda solo **por qué
+carpeta** se leyó el archivo, y el navegador lo decide otra vez con el ajuste de ahora (`Processes::repeat`). Si ya no puede,
+sale la página de error. Se vuelve a leer con la misma carpeta de la primera vez, no con la suya. Lo que el usuario abrió a
+mano se recarga siempre, como la primera vez.
+
+**Límite:** la carpeta no se guarda en la sesión. Tras reiniciar, una entrada restaurada se pide como si la abriera el
+usuario y recibe su propia carpeta.
+
 ## Lo que guarda cada archivo
 
 `localStorage`, `sessionStorage` e IndexedDB funcionan, con la cuota de un sitio. Chrome comparte un solo almacén entre todos
@@ -47,10 +69,12 @@ archivo ni ninguna web. El origen de sus scripts sigue siendo opaco (`origin` es
 - **Clave.** La calcula el navegador al cargar el documento (`store_key` en `host/src/local_files.rs`): `file:///` más la ruta
   resuelta del archivo (mayúsculas, nombres cortos, enlaces y `file://localhost/` dan la misma; `?` y `#` no cuentan). Ningún
   mensaje del renderer la lleva. No la puede dar un sitio, cuyo origen es `http(s)://…` o `null`.
-- **Sin almacén:** rutas de red o que no se resuelven, flujos, nombres que no son texto, listados de carpeta, `data:`, `blob:`,
-  los hilos, y `sandbox` sin `allow-same-origin`. `srcdoc` y `about:blank` comparten el de quien los escribe, si lo tiene.
+- **Sin almacén:** rutas de red o que no se resuelven, flujos, nombres que no son texto, listados de carpeta, enlaces
+  abiertos que llevan a otra carpeta, `data:`, `blob:`, los hilos, y `sandbox` sin `allow-same-origin`. `srcdoc` y `about:blank` comparten el de quien los escribe, si lo tiene.
 - **Marcos.** Lo de un marco va particionado por el archivo de arriba, como por el sitio de arriba: otro archivo dentro de un
-  marco y un sitio dentro de un marco guardan aparte bajo cada archivo. Sus marcos de la red van en procesos de ese archivo.
+  marco y un sitio dentro de un marco guardan aparte bajo cada archivo. Sus marcos de la red y los hilos compartidos que
+  creen van en procesos de ese archivo. Ahí no hay service workers: bajo un archivo (origen opaco, no seguro) no se pueden
+  registrar y `navigator.serviceWorker` no existe.
 - **Lo demás es lo de los sitios:** se guardan cifrados en el perfil (la ruta no queda en claro), en incógnito solo en memoria,
   el evento `storage` llega a los documentos del mismo archivo, «Borrar datos de navegación» los borra, «Borrar datos de este
   archivo» (información de la página) borra los de uno, y «borrar al cerrar» les aplica el ajuste general (no hay regla por

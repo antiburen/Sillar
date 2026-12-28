@@ -1,7 +1,7 @@
 //! Lo que decide el navegador ante lo que diga un renderer, sea el que sea.
 
 use super::LocalDoc;
-use crate::host::{DocContext, SiteKey};
+use crate::host::{DocContext, Processes, SiteKey};
 use crate::network::broker::{Reject, build_request};
 use sillar_fsaccess::Places;
 use sillar_protocol as p;
@@ -263,5 +263,73 @@ fn each_file_has_its_own_storage_key() {
     let folder = Arc::new(sillar_net::LocalFolder { shown: base.clone(), root: base.canonicalize().unwrap(), deep: true, lent: true });
     let inherited = LocalDoc::loaded(places, Default::default(), &next, Some(folder)).unwrap();
     assert!(inherited.store.is_some_and(|k| k.ends_with("/b.html")));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Lo que guarda una entrada es por que carpeta se leyo, no el archivo: al repetirla se mira otra
+/// vez con el ajuste de ahora.
+#[test]
+fn repeating_a_request_asks_again_what_may_be_read() {
+    let base = std::env::temp_dir().join(format!("sillar-host-repetir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let docs = base.join("Downloads");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::create_dir_all(base.join("Documents")).unwrap();
+    for f in [docs.join("a.html"), base.join("Documents").join("b.html")] {
+        std::fs::write(f, b"x").unwrap();
+    }
+    let mut cfg = crate::host::HostConfig::default();
+    cfg.fs.user_dir = Some(base.clone());
+    let mut procs = Processes::new(cfg, Arc::new(crate::host::fonts::FontShare::system()), Arc::new(|| {}));
+    procs.set_all_disk(true);
+    let places = procs.places();
+    let a = Url::parse(&file_url(&docs.join("a.html"))).unwrap();
+    let opened = LocalDoc::loaded(places, procs.fs.all_disk.clone(), &a, None).unwrap();
+    assert!(opened.asked_folder().is_none(), "lo abrio el usuario");
+    let (own, outside) = (a.clone(), Url::parse(&file_url(&base.join("Documents").join("b.html"))).unwrap());
+    let page = doc(a.as_str(), Some(opened));
+    let asked = |url: &Url| {
+        let mut r = sillar_net::Request::navigate(url.clone());
+        r.local = page.local_target(url);
+        r.initiator = Some(page.origin.clone());
+        crate::Asked::of(&r)
+    };
+    let (own_entry, outside_entry) = (asked(&own), asked(&outside));
+    let mut again = |entry: &crate::Asked, url: &Url| {
+        let mut r = sillar_net::Request::navigate(url.clone());
+        let ok = procs.repeat(entry, &mut r);
+        // Si no, tampoco es una navegacion del usuario.
+        assert!(r.initiator.is_some() && r.local.is_some() == ok);
+        let was = ok;
+        procs.set_all_disk(false);
+        let mut r = sillar_net::Request::navigate(url.clone());
+        let ok = procs.repeat(entry, &mut r);
+        assert!(r.initiator.is_some() && r.local.is_some() == ok);
+        procs.set_all_disk(true);
+        (was, ok)
+    };
+    assert_eq!(again(&own_entry, &own), (true, true));
+    assert_eq!(again(&outside_entry, &outside), (true, false));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Un enlace abierto por el usuario que lleva a otra carpeta no lee ni guarda nada: ni la carpeta
+/// de donde esta ni lo de a donde va. Windows no deja crear enlaces a archivos sin permiso.
+#[cfg(unix)]
+#[test]
+fn a_link_to_another_folder_neither_reads_nor_keeps() {
+    let base = std::env::temp_dir().join(format!("sillar-host-enlace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (hostile, victim) = (base.join("entregado"), base.join("victima"));
+    std::fs::create_dir_all(&hostile).unwrap();
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("pagina.html"), b"<script src=lib.js></script>").unwrap();
+    std::fs::write(hostile.join("lib.js"), b"x").unwrap();
+    std::os::unix::fs::symlink(victim.join("pagina.html"), hostile.join("pagina.html")).unwrap();
+    let var = |name: &str| (name == "HOME").then(|| base.clone().into_os_string());
+    let places = Arc::new(Places::from_env(var, &[], &[]));
+    let load = |p: &Path| LocalDoc::loaded(places.clone(), Default::default(), &Url::parse(&format!("file://{}", p.display())).unwrap(), None);
+    assert!(load(&hostile.join("pagina.html")).is_none());
+    assert!(load(&victim.join("pagina.html")).is_some_and(|d| d.store.is_some()));
     let _ = std::fs::remove_dir_all(&base);
 }

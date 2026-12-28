@@ -2,11 +2,7 @@
 //! ejecutarlos, la copia de cookies y de `localStorage` con la que empieza cada documento,
 //! la zona horaria del usuario y los enlaces que cada sitio puede ver como visitados.
 //!
-//! - **Zona horaria**: el renderer no puede preguntar a Windows, asi que recibe la tabla de
-//!   cambios de hora calculada aqui ([`user_zone`]): con el ICU del sistema, toda la historia de
-//!   la zona entre [`ZONE_FROM_MS`] y [`ZONE_TO_MS`]; sin el, las reglas de Windows en
-//!   [`ZONE_YEARS`] alrededor del ano en curso. La ultima entrada repite la anterior y marca
-//!   el final de lo calculado: despues, `Date` repite las ultimas reglas.
+//! - **Zona horaria**: la calcula [`sillar_host_base::zones`].
 //! - **Enlaces visitados**: el renderer nunca ve el historial. Cada sitio solo recibe los
 //!   enlaces que el mismo llevo al usuario a seguir desde sus paginas (particion por sitio de
 //!   nivel superior y origen), algo que ya sabe porque vio el clic. No hay nada que medir por
@@ -15,21 +11,18 @@
 
 use super::broker::DocContext;
 use crate::host::NetContext;
+use sillar_host_base::zones::{UserZone, user_zone, zone_history};
 use sillar_net::cookies::{CookieContext, SameSiteContext};
 use sillar_protocol::{DocumentId, PageId, StorageOp, StorageResult, ToRenderer, limits};
 use sillar_url::Url;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-/// Anos antes y despues del actual que cubre la tabla de la zona horaria sin ICU.
-pub const ZONE_YEARS: i64 = 40;
-/// Principio y fin (1800 y 2101, ms UTC) de la tabla que se calcula con ICU.
-pub const ZONE_FROM_MS: i64 = -5_364_662_400_000;
-pub const ZONE_TO_MS: i64 = 4_133_980_800_000;
+pub use sillar_host_base::zones::{ZONE_FROM_MS, ZONE_TO_MS, ZONE_YEARS, zone_table};
+
 /// Enlaces visitados que se recuerdan por particion, y particiones.
 const MAX_VISITED: usize = 2000;
 const MAX_PARTITIONS: usize = 2000;
-const DAY_MS: i64 = 86_400_000;
 
 pub struct ScriptPolicy {
     /// JavaScript activado por defecto.
@@ -93,77 +86,6 @@ impl Default for ScriptPolicy {
 
 fn unix_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
-struct UserZone {
-    /// Nombre IANA; vacio si Windows no sabe traducir su zona.
-    name: String,
-    /// Sus cambios de hora, en segundos al este de UTC, y la marca del final.
-    changes: Vec<(i64, i32)>,
-    /// [`sillar_sys::time::zone_key`] de cuando se calculo.
-    key: String,
-}
-
-fn user_zone(now: i64) -> UserZone {
-    // Antes de calcular: si cambia a la vez, el aviso siguiente la rehace.
-    let key = sillar_sys::time::zone_key();
-    let database = sillar_sys::time::ZoneDatabase::open();
-    let name = database.as_ref().and_then(|d| d.local_name()).unwrap_or_default();
-    let history = database.and_then(|d| zone_history(&d, &name));
-    let changes = match history {
-        Some(table) => table,
-        None => {
-            let span = ZONE_YEARS * 366 * DAY_MS;
-            let seconds = |t| sillar_sys::time::offsets_at(t).map_or(0, |o| o.total_minutes * 60);
-            let mut table = zone_table(now - span, now + span, &seconds);
-            table.truncate(limits::MAX_TIME_CHANGES - 1);
-            // Antes de la tabla rige el horario estandar, sea cual sea el mes en que empieza.
-            if let (Some(first), Ok(o)) = (table.first_mut(), sillar_sys::time::offsets_at(now - span)) {
-                first.1 = o.standard_minutes() * 60;
-            }
-            end_mark(&mut table, now + span);
-            table
-        }
-    };
-    UserZone { name, changes, key }
-}
-
-/// La ultima entrada repite el desplazamiento de la anterior: hasta `end` esta calculada.
-fn end_mark(table: &mut Vec<(i64, i32)>, end: i64) {
-    if let Some(&(_, last)) = table.last() {
-        table.push((end, last));
-    }
-}
-
-/// Los cambios de hora de `zone` con su historia (1800 a 2101), en segundos al este de UTC, y la
-/// marca del final. `None` si el sistema no tiene esa zona.
-pub(crate) fn zone_history(database: &sillar_sys::time::ZoneDatabase, zone: &str) -> Option<Vec<(i64, i32)>> {
-    // Un hueco para la marca del final.
-    let mut table = database.changes(zone, ZONE_FROM_MS, ZONE_TO_MS, limits::MAX_TIME_CHANGES - 1)?;
-    end_mark(&mut table, ZONE_TO_MS);
-    Some(table)
-}
-
-/// Cambios de desplazamiento entre `from` y `to` (ms UTC), con precision de un minuto.
-/// Muestrea cada dia y afina cada cambio por biseccion.
-pub fn zone_table(from: i64, to: i64, offset: &dyn Fn(i64) -> i32) -> Vec<(i64, i32)> {
-    let mut out = vec![(from, offset(from))];
-    let mut t = from;
-    while t < to && out.len() < limits::MAX_TIME_CHANGES {
-        let next = (t + DAY_MS).min(to);
-        let (a, b) = (offset(t), offset(next));
-        if a != b {
-            let (mut lo, mut hi) = (t, next);
-            while hi - lo > 60_000 {
-                let mid = lo + (hi - lo) / 2;
-                if offset(mid) == a { lo = mid } else { hi = mid }
-            }
-            // El cambio cae en un minuto exacto.
-            out.push((hi - hi.rem_euclid(60_000), b));
-        }
-        t = next;
-    }
-    out
 }
 
 /// Como se guarda la preferencia de JavaScript entre los permisos del perfil: tipo propio y
@@ -403,7 +325,9 @@ impl ScriptPolicy {
                 | if self.devices { sillar_protocol::frame_features::DEVICES } else { 0 }
                 | if self.drag { sillar_protocol::frame_features::DRAG } else { 0 }
                 | if self.capture_streams { sillar_protocol::frame_features::CAPTURE_STREAMS } else { 0 }
-                | if self.service_workers { sillar_protocol::frame_features::SERVICE_WORKERS } else { 0 },
+                // Bajo un origen no seguro (un archivo entre ellos) no se registran: ofrecerlos en
+                // un marco de la red cerraria su renderer al usarlos.
+                | if self.service_workers && (opaque || ctx.top_origin.is_potentially_trustworthy()) { sillar_protocol::frame_features::SERVICE_WORKERS } else { 0 },
             // Lo pone quien conoce el arbol de la pestana (`Processes::set_agent`).
             agent: 0,
             sandbox: ctx.sandbox,
@@ -462,20 +386,6 @@ pub fn set_webm_allowed(permissions: &mut Vec<(String, u32)>, on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Europa central: +60, y +120 entre el ultimo domingo de marzo y el de octubre de 2024.
-    fn cet(t: i64) -> i32 {
-        if (1_711_846_800_000..1_729_990_800_000).contains(&t) { 120 } else { 60 }
-    }
-
-    #[test]
-    fn zone_table_finds_changes_to_the_minute() {
-        let t = zone_table(1_704_067_200_000, 1_735_689_600_000, &cet);
-        assert_eq!(t, [(1_704_067_200_000, 60), (1_711_846_800_000, 120), (1_729_990_800_000, 60)]);
-        assert_eq!(zone_table(0, 10 * DAY_MS, &|_| -300), [(0, -300)]);
-        // Una zona que cambia sin parar no desborda la tabla.
-        assert!(zone_table(0, 4000 * DAY_MS, &|t| ((t / DAY_MS) % 2) as i32).len() <= limits::MAX_TIME_CHANGES);
-    }
 
     #[test]
     fn the_real_zone_table_is_small_and_valid() {

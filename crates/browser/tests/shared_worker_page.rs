@@ -293,6 +293,7 @@ fn route(path: &str) -> (&'static str, &'static str, &'static str, String) {
     let js = |body: &str| ("200 OK", "text/javascript", "", body.to_string());
     match path {
         "/sh/basico" => page(BASICO),
+        "/sh/marco" => page(MARCO),
         "/sh/otra" => page(OTRA),
         "/sh/errores" => page(ERRORES),
         "/sh/prohibido" => ("200 OK", "text/html", "Content-Security-Policy: worker-src 'none'\r\n", format!("{HELPERS}{PROHIBIDO}")),
@@ -408,6 +409,63 @@ impl Tabs {
         assert!(self.p.violations.is_empty(), "{:?}", self.p.violations);
         assert!(self.trouble.is_empty(), "{:?}", self.trouble);
     }
+}
+
+/// Un marco de la red dentro de un archivo: crea un hilo compartido y, si se lo ofrecen, registra
+/// un service worker.
+const MARCO: &str = "<script>
+console.log('sw ' + typeof navigator.serviceWorker);
+if (navigator.serviceWorker) navigator.serviceWorker.register('w.js').catch(() => {});
+new SharedWorker('w.js').port.onmessage = () => console.log('hilo contesta');
+</script>";
+
+/// Lo que la red ejecuta dentro de un archivo va en procesos de ese archivo, tambien sus hilos
+/// compartidos, y no se le ofrecen service workers, que ahi no se pueden registrar.
+#[test]
+fn a_web_frame_under_a_file_keeps_to_the_processes_of_that_file() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (port, _log) = server();
+    let dir = std::env::temp_dir().join(format!("sillar-hilo-archivo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.html");
+    std::fs::write(&file, format!("<!doctype html><iframe src=\"http://127.0.0.1:{port}/sh/marco\"></iframe>")).unwrap();
+    let url = Url::parse(&format!("file:///{}", file.display().to_string().replace('\\', "/").replace(' ', "%20"))).unwrap();
+    let net = net();
+    // Un archivo no abre la red local sin permiso.
+    net.client.allow_local_network(&sillar_url::Origin::new_opaque());
+    let mut t = Tabs::new();
+    let cfg = HostConfig {
+        launch_args: ["engine_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect(),
+        service_workers: Some(sillar::host::ServiceWorkerTimeouts::default()),
+        ..HostConfig::default()
+    };
+    t.p = Processes::new(cfg, Arc::new(FontShare::system()), Arc::new(|| {}));
+    let key = SiteKey::for_url(&url, false);
+    let page = t.p.create_page(PageOptions { key, net: net.clone(), width: 320, height: 200, scale: 1.0, zoom: 1.0, visible: true }).unwrap();
+    t.p.tab_page(1, page);
+    let mut r = Request::navigate(url);
+    r.user_activated = true;
+    let (head, body, _) = net.client.fetch(r).collect().unwrap();
+    let doc = t.p.load_document(page, &head, String::new(), 1).unwrap();
+    assert!(t.p.document_data(page, doc, body.as_ref()));
+    t.p.document_end(page, doc, None);
+    // Lo que escribe el marco llega a la consola de su pestana.
+    let end = Instant::now() + Duration::from_secs(60);
+    while !t.p.console(page).iter().any(|l| l.contains("hilo contesta")) {
+        assert!(Instant::now() < end && t.trouble.is_empty(), "{:?} {:?} {:?}", t.p.violations, t.trouble, t.p.console(page));
+        t.pump();
+    }
+    let frame = t.p.frame_pages(page)[0].0;
+    t.clean();
+    assert!(t.p.console(page).iter().any(|l| l.contains("sw undefined")), "{:?}", t.p.console(page));
+    let within = |p: u32| t.p.page_key(p).and_then(|k| k.within.clone()).unwrap_or_default();
+    // La pagina oculta del hilo es la siguiente a la del marco.
+    assert_eq!(t.p.shared_worker_count(), 1);
+    assert!(within(frame).starts_with("file:") && within(frame).ends_with("/a.html"), "{}", within(frame));
+    assert_eq!(within(frame + 1), within(frame));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn dest(log: &Log, path: &str) -> Vec<String> {

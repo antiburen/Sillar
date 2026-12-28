@@ -388,7 +388,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | gpuproc | sys, media, protocol, webgl, webgl-gpu | isolated GPU process: window compositing, video with DXVA, WebGL on Direct3D 11 |
 | mediaproc | sys, media, protocol, codecs, opus, vp8 | isolated media process: Media Foundation on hostile data (players and the standalone H.264 decoders for WebCodecs), talks only to the browser |
 | captureproc | sys, media, protocol | isolated capture process: opens camera and microphone streams and writes them into shared memory; the real devices are listed by the browser |
-| host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the queue to the interface thread |
+| host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the time zone it is told about, the queue to the interface thread |
 | host-sw | sys, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
 | mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |

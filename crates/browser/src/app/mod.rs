@@ -1350,12 +1350,13 @@ impl App {
         // Volver a pedir una entrada la pide como la primera vez: la interfaz la recorre o la
         // recarga, pero quien la pidio sigue siendo el de entonces. Lo que ya trae iniciador (la
         // pagina, un reenvio) no se toca.
+        let mut refused = false;
         if let Some(asked) = given.or_else(|| self.windows[w].tabs[t].asked_again(tr, &url)).filter(|_| r.initiator.is_none()) {
-            asked.repeat(&mut r);
+            refused = !self.s.procs.repeat(&asked, &mut r);
         }
         // Volver a un documento del disco del que no queda por que carpeta se leyo (lo abrio el
-        // usuario, o se restauro) lo pide como el usuario.
-        if url.scheme() == "file" && r.local.is_none() && matches!(tr, Transition::Reload | Transition::BackForward(_)) {
+        // usuario, o se restauro) lo pide como el usuario. Uno que ya no puede leerse, no.
+        if url.scheme() == "file" && r.local.is_none() && !refused && matches!(tr, Transition::Reload | Transition::BackForward(_)) {
             (r.initiator, r.user_activated) = (None, true);
         }
         let idempotent = matches!(r.method, sillar_net::Method::Get | sillar_net::Method::Head) && r.body.is_empty();
@@ -1813,6 +1814,10 @@ impl App {
         // Volver a ella la pedira como ahora.
         let request = self.windows[w].tabs[t].nav.as_ref().and_then(|n| n.request.as_deref());
         entry.state.asked = request.map(|r| Arc::new(Asked::of(r).sent(head.referrer.as_deref())));
+        // De un archivo que no abrio el usuario, por que carpeta se leyo: volver a el lo mira otra vez.
+        if let Some(folder) = head.local.clone() {
+            entry.state.asked = Some(Arc::new(Asked { local: Some(folder), ..Asked::unknown() }));
+        }
         // Con un origen opaco (`sandbox`, el visor de PDF) no comparte nada con las demas entradas.
         entry.state.origin = self.s.procs.opaque_document(page, &head).then(sillar_url::Origin::new_opaque);
         if let Some(i) = &inherited {

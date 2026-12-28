@@ -142,7 +142,9 @@ impl Processes {
     /// El proceso de un `about:blank` de la pestana `tab`: el del origen que hereda.
     pub fn inherited_document_key(&self, tab: u64, inherited: &Inherited, incognito: bool) -> SiteKey {
         let origin = &inherited.origin;
-        let url = Url::parse(&origin.serialize()).or_else(|_| Url::parse("about:blank")).expect("about:blank es valida");
+        // Lo que escribe un documento del disco lee de el: su proceso lleva la misma marca.
+        let written_by = if inherited.local.is_some() { "file:///".into() } else { origin.serialize() };
+        let url = Url::parse(&written_by).or_else(|_| Url::parse("about:blank")).expect("about:blank es valida");
         let mut key = SiteKey::for_url(&url, incognito);
         if inherited.isolation.cluster {
             key = key.isolate(origin, None);
@@ -150,5 +152,38 @@ impl Processes {
         let from_csp = sandbox::from_csp(inherited.csp.iter().map(String::as_str));
         key.sandboxed = !sandbox::allows(sandbox::inherit(self.tab_flags(tab), from_csp), sandbox::SAME_ORIGIN);
         key
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La ventana `about:blank` que abre un documento del disco lee de el: su proceso lleva la marca
+    /// de los del disco, y la de la red no.
+    #[test]
+    fn the_blank_window_of_a_file_has_the_process_mark_of_a_file() {
+        let procs = Processes::new(crate::host::HostConfig::default(), Arc::new(crate::host::fonts::FontShare::system()), Arc::new(|| {}));
+        let dir = std::env::temp_dir().join(format!("sillar-host-blanco-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.html"), b"x").unwrap();
+        let file = Url::parse(&format!("file:///{}", dir.join("a.html").display().to_string().replace('\\', "/"))).unwrap();
+        let written = |url: &Url, local: Option<crate::LocalDoc>| Inherited {
+            origin: url.origin(),
+            base: url.clone(),
+            source: url.clone(),
+            address_space: sillar_net::AddressSpace::Local,
+            process: SiteKey::for_url(url, false),
+            csp: Vec::new(),
+            isolation: Default::default(),
+            opener_policy: None,
+            local,
+        };
+        let places = Arc::new(sillar_fsaccess::Places::from_env(|_| None, &[], &[]));
+        let disk = crate::LocalDoc::loaded(places, Default::default(), &file, None).expect("la temporal es un disco");
+        assert!(procs.inherited_document_key(1, &written(&file, Some(disk)), false).is_local());
+        let web = Url::parse("https://a.example/").unwrap();
+        assert!(!procs.inherited_document_key(1, &written(&web, None), false).is_local());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

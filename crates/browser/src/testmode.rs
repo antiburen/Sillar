@@ -78,7 +78,8 @@
 //! terceros, y `orden borrar_al_cerrar|no_borrar_al_cerrar`, el de borrar al cerrar. `orden
 //! matar_pagina` termina el renderer de la pagina activa, `guardar` deja en disco lo de la sesion
 //! `esperar_aviso [s]` espera a que un renderer diga que esta parado esperando al navegador y
-//! `esperar_retirados [s]`, a que los que se retiran hayan enviado todo lo suyo.
+//! `esperar_retirados [s]`, a que los que se retiran hayan enviado todo lo suyo; `esperar_error
+//! [s]`, a que la pestana activa muestre una pagina de error.
 //! El guion tiene que acabar: si el programa se cierra con ordenes sin ejecutar, o en medio de una
 //! espera, la prueba falla (un `salir` final no cuenta). `esperar_cierre [s]` declara que lo que
 //! sigue es que el programa se cierre solo.
@@ -218,6 +219,8 @@ pub struct Runner {
     leave: (bool, u32),
     wait_leave: Option<(u32, Instant)>,
     wait_cache: Option<(usize, Instant)>,
+    /// `esperar_error [s]`: hasta que la pestana de delante muestre una pagina de error.
+    wait_error: Option<Instant>,
     wait_print: Option<Instant>,
     /// `esperar_descargas`: cuantas descargas tiene que haber habido, todas ya decididas.
     wait_downloads: Option<(usize, Instant)>,
@@ -309,6 +312,7 @@ impl Runner {
             leave: (true, 0),
             wait_leave: None,
             wait_cache: None,
+            wait_error: None,
             wait_print: None,
             wait_downloads: None,
             wait_queue: None,
@@ -948,6 +952,20 @@ impl Runner {
             self.surfaces_failed += list.iter().filter(|p| p.answered() == Some(false)).count();
             self.wait_unclaimed = None;
         }
+        if let Some(limit) = self.wait_error {
+            let w = self.window.min(app.windows.len().saturating_sub(1));
+            let failed = app.windows.get(w).is_some_and(|x| matches!(x.tab().view, crate::app::tab::View::Error(_)));
+            if !failed && now < limit {
+                return false;
+            }
+            self.wait_error = None;
+            if !failed && self.gave_up(&format!("pagina de error ({})", tab_state(app, w))) {
+                return true;
+            }
+            self.blocked = None;
+            self.wait_until = Some(now + FRAME_MARGIN);
+            return false;
+        }
         if let Some((prefix, limit)) = &mut self.wait_title {
             let w = self.window.min(app.windows.len().saturating_sub(1));
             let title = app.windows.get(w).map(|x| x.tab().title()).unwrap_or_default();
@@ -1300,6 +1318,11 @@ impl Runner {
                     self.wait_title = Some((args.first().copied().unwrap_or("").to_string(), now + span));
                     self.title_progress = (args.get(2) == Some(&"avance")).then(|| (String::new(), span));
                     self.wait_until = Some(now + Duration::from_millis(50));
+                    return false;
+                }
+                "esperar_error" => {
+                    let secs = args.first().and_then(|a| a.parse::<u64>().ok()).unwrap_or(180).clamp(1, 600);
+                    self.wait_error = Some(now + Duration::from_secs(secs));
                     return false;
                 }
                 "esperar_retirados" => {

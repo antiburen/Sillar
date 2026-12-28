@@ -831,3 +831,110 @@ fn clearing_data_takes_the_files_too() {
     assert_eq!(lines(&heard, "5"), [",,,null"], "{heard:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- volver a pedir lo del disco ----
+
+/// Si la pestana de delante quedo en una pagina de error (`informe`).
+fn refused(dir: &Path, report: &str) -> bool {
+    std::fs::read_to_string(dir.join(report)).unwrap_or_default().lines().any(|l| l.starts_with("pestana") && l.contains("vista=Error"))
+}
+
+/// Una pagina que es un enlace a `to` que la llena: se sigue con un clic, como lo hace el usuario.
+fn link(title: &str, to: &str) -> String {
+    format!("<!doctype html><title>{title}</title><a href='{to}' style='display:block;height:600px;font:200px serif'>ir</a>")
+}
+
+/// Con «todo el disco» quitado, lo que se leyo por el ajuste no vuelve a leerse al recargar, al ir
+/// atras y adelante, al duplicar la pestana ni al reabrirla: el permiso se calcula otra vez.
+#[test]
+fn reload_and_history_ask_again_what_a_file_may_read() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let dir = folder("volver");
+    let home = dir.join("usuario");
+    let (docs, private) = (home.join("Downloads"), home.join("Documents"));
+    put(docs.join("a.html"), link("en-a", "../Documents/b.html").as_bytes());
+    put(private.join("b.html"), b"<!doctype html><title>en-b</title>");
+    let read = |step: &str| format!("{step}esperar_titulo en-b 120\n");
+    let gone = |step: &str, report: &str| format!("{step}esperar_error 120\ninforme {report}\n");
+    // Con el ajuste puesto se vuelve a leer `b`, y se quita otra vez.
+    let again = read("orden archivos_todo_el_disco\norden recargar\n") + "orden archivos_su_carpeta\n";
+    let script = [
+        "esperar_titulo en-a 180\n".into(),
+        read("clic 200 300\n"),
+        "orden archivos_su_carpeta\n".into(),
+        gone("orden recargar\n", "r1.txt"),
+        // La pagina de error tambien se recarga sin leerlo.
+        "orden recargar\nesperar_carga\ninforme r2.txt\n".into(),
+        "orden volver\nesperar_titulo en-a 120\n".into(),
+        gone("orden avanzar\n", "r3.txt"),
+        again.clone(),
+        gone("js location.reload()\n", "r4.txt"),
+        again.clone(),
+        gone("orden duplicar\n", "r5.txt"),
+        again,
+        gone("tecla ctrl+w\ntecla ctrl+shift+t\n", "r6.txt"),
+        "salir\n".into(),
+    ]
+    .concat();
+    run_with(&dir, file_url(&docs.join("a.html")), &script, true);
+    for report in ["r1.txt", "r2.txt", "r3.txt", "r4.txt", "r5.txt", "r6.txt"] {
+        assert!(refused(&dir, report), "{report}: {:?}", std::fs::read_to_string(dir.join(report)));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lo que el usuario abrio a mano se recarga igual, y a lo que se llego desde ello, con la misma
+/// carpeta de la primera vez.
+#[test]
+fn what_the_user_opened_still_reloads_with_its_folder() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let dir = folder("mano");
+    let docs = dir.join("usuario").join("Downloads");
+    let script = "<script src=x.js></script><script>document.title = 'a-' + window.V</script>";
+    put(docs.join("a.html"), (link("cargando", "sub/c.html") + script).as_bytes());
+    put(
+        docs.join("sub").join("c.html"),
+        b"<!doctype html><title>cargando</title><script src=../x.js></script><script>document.title = 'c-' + window.V</script>",
+    );
+    put(docs.join("x.js"), b"window.V = 1;");
+    let again = |title: &str| {
+        format!(
+            "js document.title = 'viejo'\norden recargar\nesperar_titulo {title} 120\njs document.title = 'viejo'; location.reload()\nesperar_titulo {title} 120\n"
+        )
+    };
+    let script = format!(
+        "esperar_titulo a-1 180\n{a}clic 200 300\nesperar_titulo c-1 120\n{c}\
+         orden volver\nesperar_titulo a-1 120\norden avanzar\nesperar_titulo c-1 120\n{c}salir\n",
+        a = again("a-1"),
+        c = again("c-1"),
+    );
+    run(&dir, file_url(&docs.join("a.html")), &script);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Lo mismo en un marco: ir adelante a un archivo que ya no puede leerse deja el marco vacio.
+#[test]
+fn history_in_a_frame_asks_again_too() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let dir = folder("marco-volver");
+    let home = dir.join("usuario");
+    let (docs, private) = (home.join("Downloads"), home.join("Documents"));
+    // El titulo dice cuantas cargas lleva el marco y quien hablo desde la ultima.
+    let top = "<!doctype html><title>cargando</title><script>let n = 0, said = 'nada'; onmessage = e => said = e.data; \
+        function loaded() { document.title = 'c' + (++n) + '-' + said; said = 'nada'; }</script>\
+        <body style='margin:0'><iframe src=f.html onload='loaded()' style='width:600px;height:600px;border:0'></iframe>";
+    let tell = |who: &str| format!("<script>parent.postMessage('{who}', '*')</script>");
+    put(docs.join("a.html"), top.as_bytes());
+    put(docs.join("f.html"), (link("f", "../Documents/b.html") + &tell("f")).as_bytes());
+    put(private.join("b.html"), format!("<!doctype html>{}", tell("b")).as_bytes());
+    let script = "esperar_titulo c1-f 180\nclic 200 300\nesperar_titulo c2-b 120\n\
+        orden archivos_su_carpeta\norden volver\nesperar_titulo c3-f 120\norden avanzar\nesperar_titulo c4-nada 120\nsalir\n";
+    run_with(&dir, file_url(&docs.join("a.html")), script, true);
+    let _ = std::fs::remove_dir_all(&dir);
+}

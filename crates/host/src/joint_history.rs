@@ -44,8 +44,9 @@ pub struct Asked {
     pub space: AddressSpace,
     pub referrer: Option<Url>,
     pub policy: Option<sillar_net::ReferrerPolicy>,
-    /// El archivo local que pidio un documento del disco, con la carpeta por la que podia.
-    pub local: Option<sillar_net::LocalRead>,
+    /// La carpeta por la que un documento del disco pidio el archivo; `None`: lo abrio el usuario
+    /// (o no es del disco). El permiso no se guarda: [`Processes::repeat`] lo calcula cada vez.
+    pub local: Option<Arc<sillar_net::LocalFolder>>,
 }
 
 impl Asked {
@@ -55,16 +56,14 @@ impl Asked {
             space: r.initiator_address_space,
             referrer: r.referrer.clone(),
             policy: r.referrer_policy,
-            local: r.local.clone(),
+            local: r.local.as_ref().map(|read| read.folder.clone()),
         }
     }
 
-    pub fn repeat(&self, r: &mut Request) {
+    /// Todo lo de la peticion menos el archivo (ver [`Processes::repeat`]).
+    pub(crate) fn repeat(&self, r: &mut Request) {
         (r.initiator, r.initiator_address_space) = (self.initiator.clone(), self.space);
         (r.referrer, r.referrer_policy) = (self.referrer.clone(), self.policy);
-        if self.local.is_some() {
-            r.local.clone_from(&self.local);
-        }
     }
 
     /// Con lo que de verdad se mando como `Referer` al ultimo salto.
@@ -234,7 +233,7 @@ impl Processes {
             space: ctx.address_space,
             referrer: self.referrer_source(page),
             policy,
-            local: ctx.local_target(&ctx.url),
+            local: ctx.local.as_ref().and_then(crate::LocalDoc::asked_folder),
         })
     }
 

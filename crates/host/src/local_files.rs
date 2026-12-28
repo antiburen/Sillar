@@ -8,10 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sillar_fsaccess::{Folder, Kind, Places};
-use sillar_net::{LocalFolder, LocalRead, ResponseHead};
+use sillar_net::{LocalFolder, LocalRead, Request, ResponseHead};
 use sillar_protocol::PageId;
-use sillar_url::Url;
+use sillar_url::{Origin, Url};
 
+use crate::Asked;
 use crate::host::{DocContext, Processes};
 use sillar_protocol::sandbox;
 
@@ -50,6 +51,8 @@ pub struct LocalDoc {
     all_disk: bool,
     /// El ajuste de ahora: quitarlo vale tambien para lo que ya esta abierto.
     setting: Arc<AtomicBool>,
+    /// Lo abrio el usuario: volver a pedirlo es volver a abrirlo.
+    by_hand: bool,
     /// Con que se guarda lo suyo (ver [`store_key`]) y, arriba, lo de sus marcos.
     pub(crate) store: Option<Arc<str>>,
 }
@@ -57,13 +60,20 @@ pub struct LocalDoc {
 impl LocalDoc {
     /// La de un documento cargado en `url` cuya carpeta es `folder` (la de quien lo pidio; con
     /// `None`, lo abrio el usuario y es la suya, o el mismo si es un listado). `None`: de el no se
-    /// lee nada (red, dispositivo o algo que no se resuelve).
-    fn loaded(places: Arc<Places>, setting: Arc<AtomicBool>, url: &Url, folder: Option<Arc<LocalFolder>>) -> Option<LocalDoc> {
+    /// lee ni guarda nada (red, dispositivo, algo que no se resuelve, o lo abierto es un enlace a
+    /// otra carpeta).
+    pub(crate) fn loaded(places: Arc<Places>, setting: Arc<AtomicBool>, url: &Url, folder: Option<Arc<LocalFolder>>) -> Option<LocalDoc> {
+        let by_hand = folder.is_none();
         let folder = match folder {
             Some(folder) => folder,
             None => {
                 let path = sillar_net::file_path(url).ok()?;
-                let shown = if url.path().ends_with('/') { path } else { path.parent()?.to_path_buf() };
+                let listing = url.path().ends_with('/');
+                // Con un enlace, la carpeta seria la suya y lo guardado el del destino: ni una ni otro.
+                if !listing && !sillar_fsaccess::lives_where_named(&path) {
+                    return None;
+                }
+                let shown = if listing { path } else { path.parent()?.to_path_buf() };
                 let Folder { root, deep, lent } = places.folder_of(&shown).ok()?;
                 Arc::new(LocalFolder { shown, root, deep, lent })
             }
@@ -71,26 +81,36 @@ impl LocalDoc {
         let all_disk = setting.load(Ordering::Relaxed);
         // La suya, no la de quien lo pidio.
         let store = store_key(url);
-        Some(LocalDoc { places, folder, all_disk, setting, store })
+        Some(LocalDoc { places, folder, all_disk, setting, by_hand, store })
     }
 
     /// El archivo que responde a `url` pedida para `kind`, si este documento puede leerlo.
     pub(crate) fn read(&self, url: &Url, kind: Kind) -> Option<LocalRead> {
-        if url.scheme() != "file" {
-            return None;
-        }
-        let path = sillar_net::file_path(url).ok()?;
-        let directory = kind == Kind::Document && url.path().ends_with('/');
-        let f = &self.folder;
-        let folder = Folder { root: f.root.clone(), deep: f.deep, lent: f.lent };
-        let file = if self.all_disk && self.setting.load(Ordering::Relaxed) {
-            self.places.disk_file(&folder, &f.shown, &path, kind, directory, sillar_sys::system::on_fixed_drive)
-        } else {
-            self.places.local_file(&folder, &f.shown, &path, kind, directory)
-        };
-        let file = file.ok()?;
-        Some(LocalRead { file, folder: f.clone() })
+        let all_disk = self.all_disk && self.setting.load(Ordering::Relaxed);
+        grant(&self.places, &self.folder, all_disk, url, kind)
     }
+
+    /// La carpeta por la que se leyo; `None` si lo abrio el usuario.
+    pub(crate) fn asked_folder(&self) -> Option<Arc<LocalFolder>> {
+        (!self.by_hand).then(|| self.folder.clone())
+    }
+}
+
+/// El archivo que responde a `url` pedida para `kind` a quien lee de la carpeta `f`; con `all_disk`,
+/// esta donde este.
+fn grant(places: &Places, f: &Arc<LocalFolder>, all_disk: bool, url: &Url, kind: Kind) -> Option<LocalRead> {
+    if url.scheme() != "file" {
+        return None;
+    }
+    let path = sillar_net::file_path(url).ok()?;
+    let directory = kind == Kind::Document && url.path().ends_with('/');
+    let folder = Folder { root: f.root.clone(), deep: f.deep, lent: f.lent };
+    let file = if all_disk {
+        places.disk_file(&folder, &f.shown, &path, kind, directory, sillar_sys::system::on_fixed_drive)
+    } else {
+        places.local_file(&folder, &f.shown, &path, kind, directory)
+    };
+    Some(LocalRead { file: file.ok()?, folder: f.clone() })
 }
 
 impl DocContext {
@@ -130,6 +150,24 @@ impl Processes {
     /// La clave con la que guarda el documento de `page`, si es del disco.
     pub fn file_store_of(&self, page: PageId) -> Option<String> {
         Some(self.pages.get(&page)?.ctx.as_ref()?.file_store()?.to_string())
+    }
+
+    /// Pone en `r` lo de la peticion con la que llego el documento de una entrada. El permiso sobre
+    /// un archivo no se guarda ni se repone: se calcula ahora, con la carpeta de entonces y el ajuste
+    /// de ahora. `false`: ya no puede leerse, y `r` queda como la peticion de una pagina sin archivo.
+    pub fn repeat(&mut self, asked: &Asked, r: &mut Request) -> bool {
+        asked.repeat(r);
+        let Some(folder) = &asked.local else { return true };
+        r.local = self.regrant(folder, &r.url);
+        if r.local.is_none() {
+            r.initiator.get_or_insert_with(Origin::new_opaque);
+        }
+        r.local.is_some()
+    }
+
+    /// El documento `url` para quien lo leyo por la carpeta `folder`, si todavia puede.
+    fn regrant(&mut self, folder: &Arc<LocalFolder>, url: &Url) -> Option<LocalRead> {
+        grant(&self.places(), folder, self.fs.all_disk.load(Ordering::Relaxed), url, Kind::Document)
     }
 
     /// Lo que puede leer el documento de `head`: lo de quien lo pidio, si fue un documento del

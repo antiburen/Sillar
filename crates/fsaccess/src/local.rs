@@ -83,8 +83,8 @@ impl Places {
     }
 
     /// El archivo (con `directory`, la carpeta de un listado) que un documento de `folder` pide como
-    /// `path`. `shown` es esa carpeta como la nombra la URL del documento: lo de fuera se rechaza
-    /// por el nombre, sin tocar el disco.
+    /// `path`, resuelto: quien lo abra comprueba que abrio ese. `shown` es esa carpeta como la nombra
+    /// la URL del documento: lo de fuera se rechaza por el nombre, sin tocar el disco.
     pub fn local_file(&self, folder: &Folder, shown: &Path, path: &Path, kind: Kind, directory: bool) -> Result<PathBuf, WalkError> {
         let names = relative(shown, path).ok_or(WalkError::Refused)?;
         if !folder.deep && names.len() > usize::from(!directory) {
@@ -164,13 +164,21 @@ fn key_of(real: &Path) -> Option<String> {
     Some(key)
 }
 
-/// La ruta de lo encontrado, si `kind` lo toma. La extension es la del nombre de verdad: uno corto
-/// la recorta (`datos.jsonx` es `DATOS~1.JSO`).
-fn taken((path, real): (PathBuf, PathBuf), kind: Kind, directory: bool) -> Result<PathBuf, WalkError> {
+/// La ruta resuelta de lo encontrado, si `kind` lo toma. La extension es la del nombre de verdad:
+/// uno corto la recorta (`datos.jsonx` es `DATOS~1.JSO`).
+fn taken((_, real): (PathBuf, PathBuf), kind: Kind, directory: bool) -> Result<PathBuf, WalkError> {
     if !directory && !real.extension().and_then(|e| e.to_str()).is_some_and(|e| kind.takes(e)) {
         return Err(WalkError::Refused);
     }
-    Ok(path)
+    Ok(real)
+}
+
+/// Si el archivo `path` esta en la carpeta en la que se nombra. Un enlace a otra parte no lo esta:
+/// la carpeta de la que leeria su documento y lo que guardaria serian de sitios distintos.
+pub fn lives_where_named(path: &Path) -> bool {
+    // Antes de resolverla: una ruta de red no se toca.
+    let Some(folder) = path.parent().filter(|_| Key::new(path).is_ok()) else { return false };
+    matches!((std::fs::canonicalize(path), std::fs::canonicalize(folder)), (Ok(real), Ok(folder)) if real.parent() == Some(folder.as_path()))
 }
 
 /// La raiz resuelta de la unidad de `path` y los nombres que hay de ella hasta el. `own`: la carpeta

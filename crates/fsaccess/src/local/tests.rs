@@ -293,3 +293,20 @@ fn a_document_is_recognized_by_its_real_path() {
         assert_eq!(key_of(Path::new(&odd)), None);
     }
 }
+
+/// Un archivo que es un enlace a otra carpeta no esta donde se nombra; uno que apunta a su vecino,
+/// o que esta bajo una carpeta enlazada, si. Windows no deja crear enlaces a archivos sin permiso.
+#[cfg(unix)]
+#[test]
+fn a_link_to_another_folder_does_not_live_where_it_is_named() {
+    use std::os::unix::fs::symlink;
+    let d = Disk::new("enlazado");
+    symlink(d.at("home/Documents/secret.js"), d.at("home/Downloads/fuera.js")).unwrap();
+    symlink(d.at("home/Downloads/a.js"), d.at("home/Downloads/vecino.js")).unwrap();
+    symlink(d.at("home/Documents"), d.at("home/Downloads/carpeta")).unwrap();
+    assert!(!lives_where_named(&d.at("home/Downloads/fuera.js")));
+    for here in ["home/Downloads/a.js", "home/Downloads/vecino.js", "home/Downloads/carpeta/secret.js"] {
+        assert!(lives_where_named(&d.at(here)), "{here}");
+    }
+    assert!(!lives_where_named(&d.at("home/Downloads/no.js")));
+}

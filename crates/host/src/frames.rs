@@ -1227,13 +1227,7 @@ impl Processes {
         } else if inherits_process {
             self.page_key(parent)?.clone()
         } else {
-            let mut key = SiteKey::for_frame(&ctx.url, &ctx.top_site, net.incognito);
-            // Bajo un documento del disco, cada archivo aparte: sus marcos de la red no comparten
-            // proceso (ni las copias de lo guardado) con los de otro.
-            if let Some(top) = ctx.top_file.as_ref().filter(|_| !key.is_local()) {
-                key.within = Some(top.to_string());
-            }
-            key
+            SiteKey::under(&ctx, net.incognito)
         };
         // El visor de PDF no ejecuta scripts: su proceso no entra en los grupos aislados.
         if ctx.isolation.cluster && !inherits_process && inherited.is_none() && !pdf {

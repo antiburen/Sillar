@@ -11,7 +11,7 @@
 use sillar_cache::hub as cache;
 use sillar_coord as coord;
 pub use sillar_host_base::inbox;
-use sillar_host_base::{hang, wasm_memory};
+use sillar_host_base::{hang, wasm_memory, zones};
 use sillar_profile::storage;
 use sillar_strings as strings;
 
@@ -53,4 +53,3 @@ mod storage_events;
 pub mod timing;
 mod uploads;
 mod windows;
-mod zone_rules;

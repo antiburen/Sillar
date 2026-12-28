@@ -1286,6 +1286,8 @@ fn a_file_checked_by_the_embedder_answers_a_subresource() {
     std::fs::write(&other, b"secreto").unwrap();
     let url = |p: &std::path::Path| Url::parse(&format!("file:///{}", p.to_string_lossy().replace('\\', "/"))).unwrap();
     let doc = url(&dir.join("a.html"));
+    // Lo comprobado llega resuelto, como lo deja quien integra.
+    let media = std::fs::canonicalize(&media).unwrap();
     let folder = std::sync::Arc::new(sillar_net::LocalFolder { shown: dir.clone(), root: dir.clone(), deep: true, lent: false });
     // Manda el archivo comprobado, no el que diga la URL.
     let ask = |dest, range: Option<&str>| {
@@ -1313,6 +1315,53 @@ fn a_file_checked_by_the_embedder_answers_a_subresource() {
     image.local = Some(sillar_net::LocalRead { file: media.clone(), folder });
     image.mode = Mode::Cors;
     assert!(matches!(c.fetch(image).collect(), Err(NetError::Blocked(BlockReason::Cors(_)))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Entre comprobar un archivo y abrirlo, una carpeta de su camino pasa a ser un enlace (en Windows,
+/// una union): ni como documento, ni como imagen, estilo, script o fuente se lee lo de fuera.
+#[test]
+fn a_checked_file_is_not_followed_elsewhere_when_a_folder_changes() {
+    let c = client();
+    let dir = std::env::temp_dir().join(format!("sillar-net-union-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("dentro")).unwrap();
+    std::fs::create_dir_all(dir.join("fuera")).unwrap();
+    let url = |p: &std::path::Path| Url::parse(&format!("file:///{}", p.to_string_lossy().replace('\\', "/"))).unwrap();
+    let asked = url(&dir.join("dentro").join("a.js"));
+    let doc = url(&dir.join("a.html"));
+    let resolved = std::fs::canonicalize(&dir).unwrap();
+    std::fs::write(resolved.join("dentro").join("a.js"), b"propio").unwrap();
+    std::fs::write(resolved.join("fuera").join("a.js"), b"secreto").unwrap();
+    let file = resolved.join("dentro").join("a.js");
+    let folder = std::sync::Arc::new(sillar_net::LocalFolder { shown: dir.clone(), root: resolved.clone(), deep: true, lent: false });
+    let destinations = [Destination::Iframe, Destination::Image, Destination::Style, Destination::Script, Destination::Font];
+    let ask = |dest, file: &std::path::Path| {
+        let mut r = Request::subresource(asked.clone(), &doc, dest, Site::from_url(&doc));
+        r.local = Some(sillar_net::LocalRead { file: file.to_path_buf(), folder: folder.clone() });
+        c.fetch(r).collect()
+    };
+    for dest in destinations {
+        assert_eq!(ask(dest, &file).unwrap().1, b"propio", "{dest:?}");
+    }
+    std::fs::rename(resolved.join("dentro"), resolved.join("apartada")).unwrap();
+    let link = dir.join("dentro");
+    #[cfg(windows)]
+    {
+        let args = ["/c".as_ref(), "mklink".as_ref(), "/J".as_ref(), link.as_os_str(), dir.join("fuera").as_os_str()].map(std::ffi::OsStr::to_os_string);
+        #[allow(clippy::disallowed_methods, reason = "prueba: mklink crea la union; no hay renderer que herede nada")]
+        let made = std::process::Command::new("cmd").args(args).output().unwrap();
+        assert!(made.status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("fuera"), &link).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"secreto", "la union lleva fuera");
+    for dest in destinations {
+        let got = ask(dest, &file).map(|(_, body, _)| String::from_utf8_lossy(&body).into_owned());
+        assert!(got.is_err(), "{dest:?}: {got:?}");
+    }
+    #[cfg(windows)]
+    std::fs::remove_dir(&link).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

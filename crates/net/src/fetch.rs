@@ -417,17 +417,24 @@ impl Fetcher {
         // `file:` solo en navegaciones de nivel superior iniciadas por el usuario y en lo que quien
         // integra ya comprobo que puede leer el documento que lo pide.
         let navigation = self.req.destination == Destination::Document && self.req.user_activated && self.req.initiator.is_none();
-        let path = match &self.req.local {
-            Some(read) if self.url_list.len() == 1 => read.file.clone(),
-            None if navigation && self.url_list.len() == 1 => crate::schemes::file_path(url)?,
+        // Lo comprobado llega resuelto y se abre sin seguir enlaces: entre comprobarlo y abrirlo
+        // una carpeta del camino puede pasar a ser uno. Lo que abre el usuario si los sigue.
+        let (path, checked) = match &self.req.local {
+            Some(read) if self.url_list.len() == 1 => (read.file.clone(), true),
+            None if navigation && self.url_list.len() == 1 => (crate::schemes::file_path(url)?, false),
             _ => return Err(NetError::Blocked(BlockReason::FileNotAllowed)),
         };
-        let meta = std::fs::metadata(&path).map_err(|e| NetError::Io(e.kind()))?;
+        let meta = if checked { std::fs::symlink_metadata(&path) } else { std::fs::metadata(&path) };
+        let meta = meta.map_err(|e| NetError::Io(e.kind()))?;
         if meta.is_dir() {
             let html = crate::schemes::directory_listing(&path, url)?;
+            if checked && std::fs::canonicalize(&path).ok().as_ref() != Some(&path) {
+                return Err(NetError::Blocked(BlockReason::FileNotAllowed));
+            }
             return Ok(Resp::local(200, "text/html;charset=utf-8", BodySrc::Mem(Arc::new(html), 0)));
         }
-        let mut f = std::fs::File::open(&path).map_err(|e| NetError::Io(e.kind()))?;
+        let f = if checked { sillar_sys::links::open_resolved(&path) } else { std::fs::File::open(&path) };
+        let mut f = f.map_err(|e| NetError::Io(e.kind()))?;
         let mime = match self.req.destination {
             Destination::Media | Destination::Audio => crate::schemes::mime_for_media(&path),
             _ => crate::schemes::mime_for_path(&path),
