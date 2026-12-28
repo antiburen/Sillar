@@ -67,11 +67,17 @@ fn fill_headers(cx: &Cx, rt: &mut Runtime, h: &mut HeadersData, init: Value) -> 
             h.append(&k, &v).map_err(|m| cx.type_error(rt, m))?;
         }
     } else {
-        for k in rt.own_property_names(init).map_err(|e| cx.jerr(e))? {
-            let v = get(cx, rt, init, &k)?;
-            let v = to_str(cx, rt, v)?;
+        // Web IDL, `record`: se lee y convierte entero antes de anadir nada.
+        let record = cx.misc(rt, "byteRecord");
+        let flat = call(cx, rt, record, Value::UNDEFINED, &[init])?;
+        let keep = rt.root(flat);
+        let n = get(cx, rt, flat, "length")?.as_number().unwrap_or(0.0) as usize;
+        for i in (0..n.min(1 << 13)).step_by(2) {
+            let (k, v) = (get(cx, rt, flat, &i.to_string())?, get(cx, rt, flat, &(i + 1).to_string())?);
+            let (k, v) = (to_str(cx, rt, k)?, to_str(cx, rt, v)?);
             h.append(&k, &v).map_err(|m| cx.type_error(rt, m))?;
         }
+        drop(keep);
     }
     Ok(())
 }
@@ -190,18 +196,22 @@ fn body_value(cx: &Cx, rt: &mut Runtime, this: Value, bytes: &[u8], how: u8) -> 
         _ => {
             let h = cx.slot_get(rt, this, "headers")?;
             let ty = headers_of(cx, rt, h).and_then(|d| with_headers(cx, d, |x| x.get("content-type"))).flatten().unwrap_or_default();
-            if !ty.to_ascii_lowercase().starts_with("application/x-www-form-urlencoded") {
-                return Err(cx.type_error(rt, "Failed to fetch: only urlencoded form data bodies are supported."));
+            // Fetch, `formData()`: segun la esencia del tipo, `multipart` o `urlencoded`.
+            let mime = MimeType::extract(&ty);
+            let list = match mime.as_ref().map(|m| (m.essence(), m.param("boundary"))) {
+                Some(("multipart/form-data", Some(boundary))) => {
+                    let now = (cx.page.borrow().time_origin + cx.now()).floor();
+                    crate::forms::parse_multipart(bytes, boundary, now)
+                }
+                Some(("application/x-www-form-urlencoded", _)) => {
+                    Some(sillar_url::form_urlencoded::parse(bytes).into_iter().map(|(k, v)| (k, crate::forms::Entry::Str(v))).collect())
+                }
+                _ => None,
+            };
+            match list {
+                Some(list) => data::new_form_data(cx, rt, list),
+                None => Err(cx.type_error(rt, "Failed to fetch: could not parse the body as form data.")),
             }
-            let c = rt.class_constructor(cx.c().get("FormData"));
-            let fd = rt.construct_object(c, &[]).map_err(|e| cx.jerr(e))?;
-            let app = get(cx, rt, fd, "append")?;
-            for (k, v) in sillar_url::form_urlencoded::parse(bytes) {
-                let kv = rt.string(&k)?;
-                let vv = rt.string(&v)?;
-                call(cx, rt, app, fd, &[kv, vv])?;
-            }
-            Ok(fd)
         }
     }
 }
@@ -306,7 +316,7 @@ fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
             }
         },
         Body::Failed => {
-            let e = cx.type_error(rt, "Failed to fetch");
+            let e = body_failure(cx, rt, this)?;
             data::resolved(cx, rt, Err(e))
         }
         Body::Pending => {
@@ -322,10 +332,16 @@ fn consume(cx: &Cx, rt: &mut Runtime, this: Value, how: u8) -> HostResult {
     }
 }
 
+/// Por que fallo el cuerpo de `this`: el motivo con el que se aborto, o el error de red.
+fn body_failure(cx: &Cx, rt: &mut Runtime, this: Value) -> Res<Value> {
+    let reason = cx.slot_get(rt, this, "failure")?;
+    Ok(if reason.is_undefined() { cx.type_error(rt, "Failed to fetch") } else { reason })
+}
+
 /// El getter `body`.
 fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let Some(d) = cx.obj_data(rt, call.this) else { return Err(cx.type_error(rt, "Illegal invocation")) };
-    let Some((body, _)) = body_of(cx, d) else { return Err(cx.type_error(rt, "Illegal invocation")) };
+    let Some((body, used)) = body_of(cx, d) else { return Err(cx.type_error(rt, "Illegal invocation")) };
     if matches!(body, Body::None) {
         return Ok(Value::NULL);
     }
@@ -335,6 +351,12 @@ fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     let s = data::host_stream(cx, rt)?;
     cx.slot_set(rt, call.this, "stream", s)?;
+    if used {
+        // Ya se leyo entero (`text()` y los demas): el flujo sale bloqueado y gastado, y lo que aun
+        // llegue sigue siendo de quien lo pidio.
+        data::stream_hook(cx, rt, "hostConsumed", &[s])?;
+        return Ok(s);
+    }
     cx.slot_set(rt, call.this, "netStream", s)?;
     if matches!(body, Body::Pending) {
         // Antes de encolar lo que ya habia llegado, para que tambien cuente.
@@ -356,7 +378,7 @@ fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             }
         }
         Body::Failed => {
-            let e = cx.type_error(rt, "Failed to fetch");
+            let e = body_failure(cx, rt, call.this)?;
             data::stream_error(cx, rt, s, e)?;
         }
         Body::None => {}
@@ -607,6 +629,12 @@ fn build_request(cx: &Cx, rt: &mut Runtime, input: Value, init: Value, call_info
                 return Err(cx.type_error(rt, &format!("Failed to construct 'Request': '{}' is unsupported in no-cors mode.", req.method)));
             }
             headers.guard = Guard::NoCors;
+            // Sin `headers` propias, las que venian pasan por la misma criba.
+            if h.is_undefined() {
+                for (k, v) in std::mem::take(&mut headers.list) {
+                    headers.append(&k, &v).map_err(|m| cx.type_error(rt, m))?;
+                }
+            }
         }
         fill_headers(cx, rt, &mut headers, h)?;
         let b = dict_get(cx, rt, init, "body")?;
@@ -760,6 +788,14 @@ fn response_init(cx: &Cx, rt: &mut Runtime, init: Value) -> Res<(u16, String, He
     Ok((status as u16, st, h))
 }
 
+/// Una respuesta con un estado sin cuerpo no admite cuerpo (Fetch, "initialize a response").
+fn null_body_status(cx: &Cx, rt: &mut Runtime, status: u16) -> Res<()> {
+    if matches!(status, 101 | 103 | 204 | 205 | 304) {
+        return Err(cx.type_error(rt, "Failed to construct 'Response': Response with null body status cannot have body"));
+    }
+    Ok(())
+}
+
 // ---- fetch ----
 
 fn network_error(cx: &Cx, rt: &mut Runtime) -> Value {
@@ -851,7 +887,12 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
     if matches!(u.scheme(), "data" | "blob") {
         let r = local_response(cx, rt, &u)?;
         match r {
-            Some((bytes, mime)) if method == "GET" && sillar_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) => {
+            // `data:` vale con cualquier metodo; `blob:`, solo con `GET` (Fetch, "scheme fetch").
+            Some((bytes, mime))
+                if (u.scheme() == "data" || method == "GET")
+                    && (integrity.trim().is_empty() || method != "HEAD")
+                    && sillar_webapi_host::csp::integrity_matches(&integrity, |alg| cx.host().digest(alg, &bytes)) =>
+            {
                 let h = HeadersData { list: vec![("content-type".into(), mime)], guard: Guard::Immutable };
                 let resp = new_response(
                     cx,
@@ -862,7 +903,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
                         ty: "basic".into(),
                         url: url.clone(),
                         redirected: false,
-                        body: Body::Bytes(bytes.into()),
+                        body: if method == "HEAD" { Body::None } else { Body::Bytes(bytes.into()) },
                         used: false,
                         partial: Vec::new(),
                     },
@@ -905,6 +946,7 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
         return Ok(p);
     }
     let (body, files) = wire_body(body);
+    let (head_only, integrity_asked) = (matches!(method.as_str(), "HEAD" | "CONNECT"), !integrity.trim().is_empty());
     let id = cx.host().fetch(FetchRequest {
         url,
         method,
@@ -946,6 +988,8 @@ fn start_fetch(cx: &Cx, rt: &mut Runtime, call: &CallInfo, in_box: bool) -> Host
             kept: keepalive,
             received: 0,
             acked: 0,
+            head: head_only,
+            integrity: integrity_asked,
         },
     );
     let cx2 = cx.self_rc();
@@ -1001,6 +1045,7 @@ fn abort_inflight(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<()> {
 fn fail_body(cx: &Cx, rt: &mut Runtime, resp: Value, reason: Value) -> Res<()> {
     if let Some(d) = response_of(cx, rt, resp) {
         with_resp(cx, d, |r| r.body = Body::Failed);
+        cx.slot_set(rt, resp, "failure", reason)?;
     }
     let s = net_stream(cx, rt, resp)?;
     if s.is_object() {
@@ -1046,8 +1091,9 @@ pub fn on_stopped(cx: &Cx, rt: &mut Runtime, id: RequestId) -> Res<bool> {
 #[doc(hidden)] // interno de sillar-webapi
 pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead) -> Res<()> {
     // Redirigida a un destino que `connect-src` niega: error de red, sin cabecera ni cuerpo.
-    let requested = cx.page.borrow().net.inflight.get(&id).map(|i| i.url.clone());
-    if head.redirected && requested.as_ref().is_some_and(|r| !redirect_allowed(cx, &head.url, r)) {
+    let asked = cx.page.borrow().net.inflight.get(&id).map(|i| (i.url.clone(), i.head, i.integrity));
+    let (requested, head_only, integrity) = asked.unwrap_or_default();
+    if head.redirected && !redirect_allowed(cx, &head.url, &requested) {
         cx.host().abort_fetch(id);
         return fail_by_csp(cx, rt, id);
     }
@@ -1060,23 +1106,35 @@ pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead
         return xhr_response(cx, rt, x, head);
     }
     let Some(pr) = promise else { return Ok(()) };
-    let error = head.response_type == "error";
+    // Fetch, "main fetch": sin cuerpo tras `HEAD` o `CONNECT` y con un estado sin cuerpo; entonces
+    // no hay nada que cumpla un `integrity`.
+    let bodyless = head_only || matches!(head.status, 101 | 103 | 204 | 205 | 304);
+    let opaque = head.response_type == "opaque" || head.response_type == "opaqueredirect";
+    let unmet = bodyless && integrity && !opaque;
+    if unmet {
+        cx.host().abort_fetch(id);
+    }
+    let error = head.response_type == "error" || unmet;
     let p = pr.get(rt);
     if error {
         cx.page.borrow_mut().net.inflight.remove(&id);
         let e = network_error(cx, rt);
         return rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e));
     }
-    let opaque = head.response_type == "opaque" || head.response_type == "opaqueredirect";
     let (list, hidden) = split_hidden(&head.response_type, head.headers.iter().filter(|_| !opaque));
     let headers = HeadersData { list, guard: Guard::Immutable };
     let rd = ResponseData {
         status: if opaque { 0 } else { head.status },
         status_text: if opaque { String::new() } else { head.status_text.clone() },
         ty: head.response_type.clone(),
-        url: if opaque { String::new() } else { head.url.clone() },
+        // La redireccion opaca conserva la URL que pidio la pagina (nunca la del destino).
+        url: match head.response_type.as_str() {
+            "opaque" => String::new(),
+            "opaqueredirect" => Url::parse(&requested).map_or_else(|_| String::new(), |u| u.without_fragment().as_str().to_string()),
+            _ => head.url.clone(),
+        },
         redirected: head.redirected,
-        body: if opaque { Body::None } else { Body::Pending },
+        body: if opaque || bodyless { Body::None } else { Body::Pending },
         used: false,
         partial: Vec::new(),
     };
@@ -1101,7 +1159,7 @@ pub fn on_response(cx: &Cx, rt: &mut Runtime, id: RequestId, head: &ResponseHead
         if let Some((mark, _)) = head.headers.iter().find(|(k, _)| k.starts_with("sillar-parked-")) {
             p.net.parking.push(Parking { id, mark: mark.clone(), waiters: Vec::new() });
         }
-    } else {
+    } else if !bodyless {
         // Su cuerpo se cuenta como consumido segun se lee (ver `note_read`).
         cx.slot_set(rt, resp, SLOT_REQUEST, Value::number(id as f64))?;
         if let Some(inf) = cx.page.borrow_mut().net.inflight.get_mut(&id) {
@@ -1484,6 +1542,7 @@ fn xhr_done(cx: &Cx, rt: &mut Runtime, x: Value, ok: bool) -> Res<()> {
         with_xhr(cx, d, |r| {
             r.status = 0;
             r.status_text.clear();
+            r.response_url.clear();
             r.body.clear();
             r.response_headers.clear();
         });
@@ -1700,11 +1759,19 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     if !call.arg(0).is_nullish() && !matches!(method.as_str(), "GET" | "HEAD") {
         data::reject_shared(cx, rt, call.arg(0), "Failed to execute 'send' on 'XMLHttpRequest'")?;
         let (b, ct) = extract_body(cx, rt, call.arg(0))?;
+        // Un texto sale en UTF-8: el `charset` que dijera la pagina se corrige (XHR, `send()`).
+        let text = ct.as_deref() == Some("text/plain;charset=UTF-8") && data::blob_of(cx, rt, call.arg(0)).is_none();
         with_xhr(cx, d, |r| {
-            if let Some(ct) = ct
-                && r.headers.get("content-type").is_none()
-            {
+            let Some(ct) = ct else { return };
+            let Some(said) = r.headers.get("content-type") else {
                 let _ = r.headers.append("content-type", &ct);
+                return;
+            };
+            if let Some(mut mime) = MimeType::parse(&said).filter(|_| text)
+                && mime.param("charset").is_some_and(|c| !c.eq_ignore_ascii_case("utf-8"))
+            {
+                mime.set_param("charset", "UTF-8");
+                let _ = r.headers.set("content-type", &mime.to_string());
             }
         });
         body = Some(b);
@@ -1819,6 +1886,8 @@ fn xhr_send(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
             kept: false,
             received: 0,
             acked: 0,
+            head: false,
+            integrity: false,
         },
     );
     if timeout > 0 {
@@ -1972,17 +2041,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             if !valid_name(&k) {
                 return Err(cx.type_error(rt, "Invalid name"));
             }
-            let r = with_headers(cx, d, |h| {
-                if h.guard == Guard::Immutable {
-                    return Err("Headers are immutable");
-                }
-                if h.guard == Guard::Request && forbidden_request_header(&k) {
-                    return Ok(());
-                }
-                let n = k.to_ascii_lowercase();
-                h.list.retain(|x| x.0 != n);
-                Ok(())
-            });
+            let r = with_headers(cx, d, |h| h.delete(&k));
             if let Some(Err(m)) = r {
                 return Err(cx.type_error(rt, m));
             }
@@ -2081,6 +2140,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let tag = cx.misc(rt, "tagOf");
             let t = crate::bind::call(cx, rt, tag, Value::UNDEFINED, &[call.arg(0)])?;
             if to_str(cx, rt, t)? == "[object ReadableStream]" {
+                null_body_status(cx, rt, status)?;
                 let (locked, disturbed) = data::stream_usage(cx, rt, call.arg(0))?;
                 if locked || disturbed {
                     return Err(cx.type_error(rt, "Response body object should not be disturbed or locked"));
@@ -2105,9 +2165,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
                 return Ok(r);
             }
             if !call.arg(0).is_nullish() {
-                if matches!(status, 101 | 103 | 204 | 205 | 304) {
-                    return Err(cx.type_error(rt, "Failed to construct 'Response': Response with null body status cannot have body"));
-                }
+                null_body_status(cx, rt, status)?;
                 let (b, ct) = extract_body(cx, rt, call.arg(0))?;
                 if let Some(ct) = ct
                     && h.get("content-type").is_none()
@@ -2161,7 +2219,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             }
             if let Some((s, _)) = taken {
                 // Ya se tomo `body` sin leerlo: el flujo se bifurca, como dice el estandar.
-                let pair = data::stream_hook(cx, rt, "tee", &[s])?;
+                let pair = data::stream_hook(cx, rt, "cloneBody", &[s])?;
                 let (a, b) = (get(cx, rt, pair, "0")?, get(cx, rt, pair, "1")?);
                 cx.slot_set(rt, call.this, "stream", a)?;
                 let rd = with_resp(cx, d, |r| ResponseData {
@@ -2281,6 +2339,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             }
             let text = to_str(cx, rt, s)?;
             let (status, st, mut h) = response_init(cx, rt, call.arg(1))?;
+            null_body_status(cx, rt, status)?;
             if h.get("content-type").is_none() {
                 let _ = h.append("content-type", "application/json");
             }
@@ -2365,6 +2424,8 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             with_xhr(cx, d, |r| {
                 r.send_flag = false;
                 r.status = 0;
+                r.status_text.clear();
+                r.response_url.clear();
                 r.body.clear();
                 r.response_headers.clear();
             });

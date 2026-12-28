@@ -2358,3 +2358,108 @@ fn the_login_a_page_gives_and_forgetting_it() {
     assert_eq!(status(&c, get("/fuera", "")).0, 200);
     assert!(!c.has_login(&page, "casa"));
 }
+
+/// Fetch, "HTTP fetch": con `manual` o `error` basta el estado (sin `Location` tambien), la
+/// comprobacion CORS va antes que el modo, y en modo `no-cors` a otro origen no se pide nada.
+#[test]
+fn a_held_redirect_needs_no_location_and_never_skips_cors() {
+    let srv = serve(|s, req, _| {
+        let cors: &[(&str, &str)] = if req.line().contains("/abierta") { &[("Access-Control-Allow-Origin", "*")] } else { &[] };
+        respond(s, "302 Found", cors, b"cuerpo")
+    });
+    let c = http_client();
+    for (path, redirect) in [("/sin", RedirectMode::Manual), ("/sin", RedirectMode::Error)] {
+        let mut r = Request::get(srv.url(path));
+        r.redirect = redirect;
+        match c.fetch(r).collect() {
+            Ok((head, body, _)) => assert_eq!((redirect, head.response_type, body), (RedirectMode::Manual, ResponseType::OpaqueRedirect, Vec::new())),
+            Err(e) => assert!(redirect == RedirectMode::Error && matches!(e, NetError::RedirectNotAllowed), "{e:?}"),
+        }
+    }
+    // Al seguirlas, sin `Location` se entrega lo que llego.
+    let (head, body, _) = c.fetch(Request::get(srv.url("/sin"))).collect().unwrap();
+    assert_eq!((head.status, body.as_slice()), (302, &b"cuerpo"[..]));
+    let page = Url::parse("http://127.0.0.2/").unwrap();
+    let ask = |path: &str, mode: Mode| {
+        let mut r = from_page(srv.url(path), &page, &page);
+        (r.mode, r.redirect) = (mode, RedirectMode::Manual);
+        c.fetch(r).collect()
+    };
+    assert_eq!(ask("/abierta", Mode::Cors).unwrap().0.response_type, ResponseType::OpaqueRedirect);
+    let e = ask("/cerrada", Mode::Cors).unwrap_err();
+    assert!(matches!(e, NetError::Blocked(BlockReason::Cors(_))), "{e:?}");
+    let before = srv.count();
+    let e = ask("/abierta", Mode::NoCors).unwrap_err();
+    assert!(matches!(e, NetError::Blocked(BlockReason::Cors(_))), "{e:?}");
+    assert_eq!(srv.count(), before, "no se envia");
+}
+
+/// La redireccion se guarda (sin su cookie): `only-if-cached` y `force-cache` la siguen sin red.
+#[test]
+fn cached_redirects_are_followed_from_the_cache() {
+    let srv = serve(|s, req, _| {
+        if req.line().contains("/salto") {
+            respond(s, "302 Found", &[("Location", "/fin"), ("Cache-Control", "max-age=600"), ("Set-Cookie", "salto=1")], b"no se guarda")
+        } else {
+            respond(s, "200 OK", &[("Cache-Control", "max-age=600")], b"fin")
+        }
+    });
+    let c = http_client();
+    let get = |cache: CacheMode| {
+        let mut r = Request::get(srv.url("/salto"));
+        r.cache = cache;
+        c.fetch(r).collect()
+    };
+    assert_eq!(get(CacheMode::Default).unwrap().1, b"fin");
+    for cache in [CacheMode::OnlyIfCached, CacheMode::ForceCache, CacheMode::Default] {
+        let (head, body, _) = get(cache).unwrap();
+        assert_eq!((head.url_list.len(), body.as_slice(), head.from_cache), (2, &b"fin"[..], true), "{cache:?}");
+    }
+    assert_eq!(srv.count(), 2);
+    // Partida por sitio de nivel superior, como todo lo guardado.
+    let top = Url::parse("https://otro.example/").unwrap();
+    let mut r = from_page(srv.url("/salto"), &srv.url("/"), &top);
+    r.cache = CacheMode::OnlyIfCached;
+    assert!(matches!(c.fetch(r).collect(), Err(NetError::NotInCache)));
+    assert_eq!(srv.count(), 2);
+}
+
+/// Fetch, "HTTP-network-or-cache fetch": `only-if-cached` no sale a la red, tampoco con otro metodo
+/// ni con `Cache-Control: no-store`; y una cabecera condicional propia en modo `default` se anuncia
+/// como `no-store`.
+#[test]
+fn only_if_cached_never_reaches_the_network() {
+    let srv = serve(|s, _, _| respond(s, "200 OK", &[("Cache-Control", "max-age=600")], b"red"));
+    let c = http_client();
+    let mut post = Request::get(srv.url("/a"));
+    (post.method, post.cache) = (Method::Post, CacheMode::OnlyIfCached);
+    let mut plain = Request::get(srv.url("/a"));
+    plain.cache = CacheMode::OnlyIfCached;
+    plain.headers.append("cache-control", "no-store");
+    for r in [post, plain] {
+        assert!(matches!(c.fetch(r).collect(), Err(NetError::NotInCache)));
+    }
+    assert_eq!(srv.count(), 0);
+    let mut own = Request::get(srv.url("/a"));
+    own.headers.append("if-none-match", "\"x\"");
+    c.fetch(own).collect().unwrap();
+    let reqs = srv.reqs.lock().unwrap();
+    assert_eq!((reqs[0].header("pragma").as_deref(), reqs[0].header("cache-control").as_deref()), (Some("no-cache"), Some("no-cache")));
+}
+
+/// RFC 9111, 4.2.2: una respuesta `public` con `Last-Modified` tiene frescura heuristica aunque su
+/// estado no la tenga de por si.
+#[test]
+fn public_allows_heuristic_freshness() {
+    let srv = serve(|s, req, _| {
+        let public: &[(&str, &str)] = if req.line().contains("/publica") { &[("Cache-Control", "public")] } else { &[] };
+        let mut headers = vec![("Last-Modified", "Mon, 01 Jan 2001 00:00:00 GMT")];
+        headers.extend_from_slice(public);
+        respond(s, "599 Rara", &headers, b"x")
+    });
+    let c = http_client();
+    for path in ["/publica", "/publica", "/sin", "/sin"] {
+        c.fetch(Request::get(srv.url(path))).collect().unwrap();
+    }
+    assert_eq!(srv.count(), 3);
+}

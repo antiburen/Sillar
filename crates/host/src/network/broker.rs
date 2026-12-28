@@ -202,6 +202,10 @@ pub fn build_request(
     if matches!(mode, p::RequestMode::SameOrigin | p::RequestMode::Navigate) && url.scheme() != "data" && !doc.origin.same_origin(&url.origin()) {
         return Err(Reject::Policy("same-origin a otro origen"));
     }
+    // Fetch: `only-if-cached` solo en `same-origin`; otro modo preguntaria a la cache por lo ajeno.
+    if cache == p::CacheMode::OnlyIfCached && mode != p::RequestMode::SameOrigin {
+        return Err(Reject::Policy("only-if-cached fuera de same-origin"));
+    }
     let mut req = Request::subresource(url, &doc.url, destination(dest), doc.top_site.clone());
     req.method = method;
     req.local = local;
@@ -1022,6 +1026,17 @@ mod tests {
             r.referrer = Some(d.url.clone());
             script_request(&mut r, &d, given, "sha256-x".into());
             assert_eq!((r.referrer, r.integrity.as_str()), (want, "sha256-x"), "{given:?}");
+        }
+    }
+
+    /// Mensaje hostil: un renderer no pregunta a la cache por lo de otro origen con `only-if-cached`.
+    #[test]
+    fn only_if_cached_is_refused_outside_same_origin() {
+        use p::RequestMode as M;
+        for mode in [M::Cors, M::NoCors, M::Navigate, M::SameOrigin] {
+            let (c, x, f, r) = (p::Credentials::Include, p::CacheMode::OnlyIfCached, p::RedirectMode::Follow, p::ReferrerPolicy::Default);
+            let asked = build_request(&doc(), "https://a.example/x", "GET", &[], None, p::Destination::Empty, mode, c, x, f, r);
+            assert_eq!(asked.is_ok(), mode == M::SameOrigin, "{mode:?}");
         }
     }
 

@@ -438,6 +438,91 @@ pub fn multipart(entries: &[(String, Entry)], boundary: &str, enc: Encoding) -> 
     Some(BlobBytes::from_pieces(pieces))
 }
 
+/// Partes y bytes de cabeceras de cada una que admite [`parse_multipart`]; la frontera, como mucho
+/// de este largo (RFC 2046 dice 70).
+const MAX_PARTS: usize = 1 << 16;
+const MAX_PART_HEADERS: usize = 1 << 14;
+const MAX_BOUNDARY: usize = 200;
+
+/// Las entradas de un cuerpo `multipart/form-data` (RFC 7578; lo inverso de [`multipart`]): `None`
+/// si no lo es. Un archivo sin `Content-Type` es `text/plain` y su fecha, `now`.
+#[doc(hidden)] // interno de sillar-webapi
+pub fn parse_multipart(body: &[u8], boundary: &str, now: f64) -> Option<Vec<(String, Entry)>> {
+    if boundary.is_empty() || boundary.len() > MAX_BOUNDARY {
+        return None;
+    }
+    let find = |from: usize, what: &[u8]| body.get(from..)?.windows(what.len()).position(|w| w == what).map(|i| from + i);
+    let close = format!("\r\n--{boundary}").into_bytes();
+    // Lo que haya antes de la primera frontera no cuenta.
+    let mut at = match body.starts_with(&close[2..]) {
+        true => close.len() - 2,
+        false => find(0, &close)? + close.len(),
+    };
+    let mut out = Vec::new();
+    let padding = |b: &[u8]| b.iter().take_while(|&&b| b == b' ' || b == b'\t').count();
+    while !body.get(at..)?.starts_with(b"--") {
+        at += padding(&body[at..]);
+        if !body[at..].starts_with(b"\r\n") || out.len() >= MAX_PARTS {
+            return None;
+        }
+        // Se busca desde ese salto: una parte sin cabeceras lo tiene ya en el par final.
+        let head_end = body[at..body.len().min(at + MAX_PART_HEADERS)].windows(4).position(|w| w == b"\r\n\r\n")? + at;
+        let head = String::from_utf8_lossy(body.get(at + 2..head_end.max(at + 2))?);
+        let (mut disposition, mut ty) = (None, None);
+        for (name, value) in head.split("\r\n").filter_map(|l| l.split_once(':')) {
+            match name.to_ascii_lowercase().as_str() {
+                "content-disposition" => disposition = Some(form_data_disposition(value)?),
+                "content-type" => ty = Some(value.trim().to_string()),
+                _ => {}
+            }
+        }
+        let (name, filename) = disposition?;
+        let start = head_end + 4;
+        let end = find(start, &close)?;
+        let content = &body[start..end];
+        out.push((
+            name,
+            match filename {
+                None => Entry::Str(String::from_utf8_lossy(content).into_owned()),
+                Some(file) => {
+                    let ty = ty.map_or_else(
+                        || "text/plain".into(),
+                        |t| if t.bytes().all(|b| (0x20..0x7f).contains(&b)) { t.to_ascii_lowercase() } else { String::new() },
+                    );
+                    Entry::File(BlobData { bytes: content.to_vec().into(), ty, file: Some((file, now)), path: None })
+                }
+            },
+        ));
+        at = end + close.len();
+    }
+    // Tras la frontera final, nada o un salto de linea y lo que sea.
+    let tail = &body[at + 2..];
+    let tail = &tail[padding(tail)..];
+    (tail.is_empty() || tail.starts_with(b"\r\n")).then_some(out)
+}
+
+/// El `name` y el `filename` de un `Content-Disposition: form-data`, deshechos los tres escapes que
+/// pone quien lo escribe.
+fn form_data_disposition(value: &str) -> Option<(String, Option<String>)> {
+    let mut rest = value.trim().strip_prefix("form-data")?;
+    let (mut name, mut filename) = (None, None);
+    while let Some(next) = rest.trim_start().strip_prefix(';') {
+        let (key, after) = next.split_once('=')?;
+        let (raw, tail) = match after.trim_start().strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"')?,
+            None => after.split_at(after.find(';').unwrap_or(after.len())),
+        };
+        let text = raw.replace("%0A", "\n").replace("%0D", "\r").replace("%22", "\"");
+        match key.trim().to_ascii_lowercase().as_str() {
+            "name" => name = Some(text),
+            "filename" => filename = Some(text),
+            _ => {}
+        }
+        rest = tail;
+    }
+    Some((name?, filename))
+}
+
 // ---- img ----
 
 /// Un `<img>`, o un `<image>` de SVG, declara alguna imagen.

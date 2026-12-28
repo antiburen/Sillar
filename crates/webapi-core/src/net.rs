@@ -78,16 +78,20 @@ fn normalize_value(v: &str) -> String {
 fn valid_value(v: &str) -> bool {
     !v.contains(['\0', '\n', '\r'])
 }
+/// "No-CORS-safelisted request-header" (Fetch): el nombre, el valor (128 bytes como mucho) y sus
+/// bytes.
 fn no_cors_safe(name: &str, value: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    match n.as_str() {
-        "accept" | "accept-language" | "content-language" => value.len() <= 128,
-        "content-type" => {
-            let m = value.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-            matches!(m.as_str(), "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain")
+    let unsafe_byte = |b: u8| b < 0x20 && b != b'\t' || b"\"():<>?@[\\]{}\x7f".contains(&b);
+    value.len() <= 128
+        && match name.to_ascii_lowercase().as_str() {
+            "accept" => !value.bytes().any(unsafe_byte),
+            "accept-language" | "content-language" => value.bytes().all(|b| b.is_ascii_alphanumeric() || b" *,-.;=".contains(&b)),
+            "content-type" => {
+                let essence = value.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+                !value.bytes().any(unsafe_byte) && matches!(essence.as_str(), "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain")
+            }
+            _ => false,
         }
-        _ => false,
-    }
 }
 
 impl HeadersData {
@@ -95,13 +99,13 @@ impl HeadersData {
         if !valid_name(name) {
             return Err("Invalid name");
         }
-        if !valid_value(value) {
+        // Son `ByteString` (Web IDL): nada por encima de U+00FF.
+        if !valid_value(value) || value.chars().any(|c| c > '\u{ff}') {
             return Err("Invalid value");
         }
         match self.guard {
             Guard::Immutable => Err("Headers are immutable"),
             Guard::Request if forbidden_request_header(name) || forbidden_override(name, value) => Ok(false),
-            Guard::NoCors if !no_cors_safe(name, value) => Ok(false),
             Guard::Response if name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("set-cookie2") => Ok(false),
             _ => Ok(true),
         }
@@ -109,13 +113,18 @@ impl HeadersData {
     pub fn append(&mut self, name: &str, value: &str) -> Result<(), &'static str> {
         let value = normalize_value(value);
         if self.check(name, &value)? && self.list.len() < 1 << 12 {
+            // Con `no-cors` cuenta lo que quedaria: lo que ya habia y lo nuevo.
+            if self.guard == Guard::NoCors && !no_cors_safe(name, &self.get(name).map_or_else(|| value.clone(), |old| format!("{old}, {value}"))) {
+                return Ok(());
+            }
             self.list.push((name.to_ascii_lowercase(), value));
+            self.drop_privileged();
         }
         Ok(())
     }
     pub fn set(&mut self, name: &str, value: &str) -> Result<(), &'static str> {
         let value = normalize_value(value);
-        if !self.check(name, &value)? {
+        if !self.check(name, &value)? || self.guard == Guard::NoCors && !no_cors_safe(name, &value) {
             return Ok(());
         }
         let n = name.to_ascii_lowercase();
@@ -133,7 +142,27 @@ impl HeadersData {
             }
             None => self.list.push((n, value)),
         }
+        self.drop_privileged();
         Ok(())
+    }
+    /// `delete()`: con `no-cors` solo se quitan las que la pagina podria poner, y `Range`.
+    pub fn delete(&mut self, name: &str) -> Result<(), &'static str> {
+        let n = name.to_ascii_lowercase();
+        match self.guard {
+            Guard::Immutable => return Err("Headers are immutable"),
+            Guard::Request if forbidden_request_header(&n) => return Ok(()),
+            Guard::NoCors if !matches!(n.as_str(), "accept" | "accept-language" | "content-language" | "content-type" | "range") => return Ok(()),
+            _ => {}
+        }
+        self.list.retain(|x| x.0 != n);
+        self.drop_privileged();
+        Ok(())
+    }
+    /// "Remove privileged no-CORS request-headers": `Range` no sobrevive a un cambio con `no-cors`.
+    fn drop_privileged(&mut self) {
+        if self.guard == Guard::NoCors {
+            self.list.retain(|x| x.0 != "range");
+        }
     }
     pub fn get(&self, name: &str) -> Option<String> {
         let n = name.to_ascii_lowercase();
@@ -252,6 +281,10 @@ pub struct Inflight {
     /// ([`Host::net_read`]).
     pub received: usize,
     pub acked: usize,
+    /// Se pidio con `HEAD` o `CONNECT`: su respuesta no tiene cuerpo.
+    pub head: bool,
+    /// Pedida con `integrity`: sin cuerpo que comprobar es un error de red.
+    pub integrity: bool,
 }
 
 #[derive(Default)]

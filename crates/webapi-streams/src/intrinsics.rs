@@ -55,6 +55,7 @@ const LATE: &[(&str, &str)] = &[
     ("MessageChannel", "MessageChannel"),
     ("portPost", "MessagePort.prototype.postMessage"),
     ("portClose", "MessagePort.prototype.close"),
+    ("structuredClone", "structuredClone"),
     ("Response", "Response"),
     ("resText", "Response.prototype.text"),
     ("resArrayBuffer", "Response.prototype.arrayBuffer"),

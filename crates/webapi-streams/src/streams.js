@@ -23,7 +23,7 @@
   const create = Object.create, ownKeys = I.ownKeys, symAsync = Symbol.asyncIterator;
   const U8 = Uint8Array, AB = ArrayBuffer, DV = DataView;
   const { charCodeAt, slice, textDecode, textEncode, decoderEncoding, decoderFatal, decoderIgnoreBom, register } = I;
-  const { MessageChannel: Channel, port1, port2, portPost, portClose, setOnMessage, eventData } = I;
+  const { structuredClone, MessageChannel: Channel, port1, port2, portPost, portClose, setOnMessage, eventData } = I;
   const { Response: Resp, resText, resArrayBuffer, resJson, resBlob, resBytes, resFormData } = I;
 
   // Listas internas sin prototipo: ni un setter ni un iterador que ponga la pagina en
@@ -649,7 +649,8 @@
   };
 
   // ---- tee ----
-  const teeDefault = s => {
+  // `copy`: la segunda rama recibe una copia estructurada de cada trozo (`cloneForBranch2`).
+  const teeDefault = (s, copy) => {
     let reader = acquireDefault(s), reading = false, again = false, c1 = false, c2 = false, r1, r2, b1, b2;
     const cancelled = deferred();
     const pull = () => {
@@ -658,8 +659,17 @@
       readerRead(reader, {
         chunk: chunk => microtask(() => {
           again = false;
+          let second = chunk;
+          if (copy && !c2) {
+            try { second = structuredClone(chunk); } catch (e) {
+              b1.controller.fail(e);
+              b2.controller.fail(e);
+              cancelled.resolve(sealed(cancelStream(s, e)));
+              return;
+            }
+          }
           if (!c1) b1.controller.enqueue(chunk);
-          if (!c2) b2.controller.enqueue(chunk);
+          if (!c2) b2.controller.enqueue(second);
           reading = false;
           if (again) pull();
         }),
@@ -815,7 +825,7 @@
     forward(reader);
     return [b1.obj, b2.obj];
   };
-  const tee = s => (s.controller.bytes ? teeBytes(s) : teeDefault(s));
+  const tee = (s, copy) => (s.controller.bytes ? teeBytes(s) : teeDefault(s, copy));
   const byobRead = (r, view, minimum, request) => {
     const s = r.stream;
     s.disturbed = true;
@@ -1956,7 +1966,14 @@
       const s = slots(RS, stream);
       return (isLocked(s) ? 1 : 0) | (s.disturbed ? 2 : 0);
     },
-    tee: stream => tee(slots(RS, stream)),
+    // Para clonar un cuerpo (Fetch, "clone a body"): las dos ramas no comparten memoria.
+    cloneBody: stream => tee(slots(RS, stream), true),
+    // El de un cuerpo ya leido entero: con lector y gastado.
+    hostConsumed: stream => {
+      const s = slots(RS, stream);
+      acquireDefault(s);
+      s.disturbed = true;
+    },
     // Para `FileSystemWritableFileStream`: un `WritableStream` con otro prototipo (`make`) y, para
     // sus `write`, `seek` y `truncate`, tomar un escritor, escribir y soltarlo (`write`).
     hostWritable: () => ({

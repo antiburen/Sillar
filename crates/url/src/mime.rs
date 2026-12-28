@@ -117,6 +117,13 @@ impl MimeType {
         self.params.iter().find(|p| p.0 == name).map(|p| p.1.as_str())
     }
 
+    /// Cambia el valor de un parametro que ya tiene (`name` en minusculas).
+    pub fn set_param(&mut self, name: &str, value: &str) {
+        for p in self.params.iter_mut().filter(|p| p.0 == name) {
+            p.1 = value.to_string();
+        }
+    }
+
     /// Si es un tipo XML.
     pub fn is_xml(&self) -> bool {
         self.essence == "text/xml" || self.essence == "application/xml" || self.essence.ends_with("+xml")

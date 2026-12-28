@@ -122,7 +122,8 @@ impl CachedResponse {
             // Expires invalido = ya caducada.
             return time::parse_http_date(exp).map(|e| (e - date).max(0)).unwrap_or(0);
         }
-        if heuristically_cacheable(self.status)
+        // RFC 9111, 4.2.2: tambien la marcada `public`, sea cual sea su estado.
+        if (heuristically_cacheable(self.status) || cc.public)
             && let Some(lm) = self.headers.get("last-modified").and_then(time::parse_http_date)
         {
             return ((date - lm).max(0) / HEURISTIC_FRACTION).min(HEURISTIC_MAX);

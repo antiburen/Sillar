@@ -755,3 +755,231 @@ fn errores_de_cabeceras_y_peticiones_como_en_chrome() {
     );
     assert!(sh.fetches.borrow().is_empty());
 }
+
+fn head_of(w: &mut Window, id: RequestId, status: u16) {
+    let head = ResponseHead {
+        url: "https://example.test/api".into(),
+        status,
+        status_text: String::new(),
+        headers: Vec::new(),
+        response_type: "basic".into(),
+        redirected: false,
+    };
+    w.fetch_response(id, &head);
+}
+
+/// Fetch, "main fetch": tras `HEAD` y con un estado sin cuerpo `body` es `null` (antes, un flujo);
+/// sin cuerpo no hay `integrity` que valga y la respuesta no admite cuerpo al construirla.
+#[test]
+fn respuestas_sin_cuerpo() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const nada = (n, p) => p.then(async r => log.push(n + ':' + r.body + ':' + (await r.text()).length + ':' + r.bodyUsed), e => log.push(n + ':' + e.name));
+        nada('head', fetch('a', { method: 'HEAD' }));
+        nada('204', fetch('b'));
+        nada('205', fetch('c', { method: 'POST' }));
+        nada('304', fetch('d'));
+        nada('integridad', fetch('e', { integrity: 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWG3hSuFU=' }));
+        nada('data-head', fetch('data:,abc', { method: 'HEAD' }));
+        fetch('data:,abc', { method: 'POST' }).then(r => r.text()).then(t => log.push('data-post:' + t));
+        for (const [n, f] of [['json', () => Response.json(1, { status: 204 })], ['flujo', () => new Response(new ReadableStream(), { status: 205 })]]) {
+          try { f(); log.push(n + ':nada'); } catch (e) { log.push(n + ':' + e.name); }
+        }
+        "#,
+    );
+    let reqs: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
+    assert_eq!(reqs.len(), 5);
+    for ((id, _), status) in reqs.iter().zip([200, 204, 205, 304, 204]) {
+        head_of(&mut w, *id, status);
+        w.fetch_finished(*id, true);
+    }
+    w.run_tasks(20);
+    js(&mut w, "1");
+    assert_eq!(
+        js(&mut w, "log.sort().join('|')"),
+        "204:null:0:false|205:null:0:false|304:null:0:false|data-head:null:0:false|data-post:abc|flujo:TypeError|head:null:0:false|integridad:TypeError|json:TypeError"
+    );
+}
+
+/// Leido (o pidiendose) el cuerpo entero, `body` sale bloqueado y gastado, y lo que aun llega sigue
+/// siendo de quien lo pidio. Antes mirar `body` dejaba vacio un `arrayBuffer()` pendiente.
+#[test]
+fn body_tras_pedir_el_cuerpo_entero() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const mirar = (n, r) => { const b = r.body; let lector = 'si'; try { b.getReader(); } catch (e) { lector = e.name; }
+          log.push(n + ':' + b.locked + ':' + lector + ':' + r.bodyUsed + ':' + (b === r.body)); };
+        fetch('api').then(r => { const p = r.arrayBuffer(); mirar('pendiente', r); p.then(a => log.push('bytes:' + a.byteLength)); });
+        const s = new Response('hola'); const t = s.text(); mirar('texto', s); t.then(v => log.push('leido:' + v));
+        "#,
+    );
+    let id = sh.fetches.borrow()[0].0;
+    head_of(&mut w, id, 200);
+    w.fetch_data(id, b"abc");
+    w.run_tasks(10);
+    js(&mut w, "1");
+    w.fetch_data(id, b"de");
+    w.fetch_finished(id, true);
+    w.run_tasks(20);
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "log.sort().join('|')"), "bytes:5|leido:hola|pendiente:true:TypeError:true:true|texto:true:TypeError:true:true");
+}
+
+/// Fetch, "clone a body": la copia recibe una copia estructurada de cada trozo de un flujo propio.
+#[test]
+fn clonar_copia_los_trozos() {
+    let (mut w, _) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const trozo = new DataView(new ArrayBuffer(16), 2, 8); trozo.setUint8(0, 7);
+        const r = new Response(new ReadableStream({ start(c) { c.enqueue(trozo); c.close(); } }));
+        const c = r.clone();
+        Promise.all([r.body.getReader().read(), c.body.getReader().read()]).then(([a, b]) => {
+          log.push(a.value === trozo, b.value !== trozo, b.value.constructor === DataView, b.value.byteOffset, b.value.getUint8(0), b.value.buffer !== trozo.buffer);
+        });
+        "#,
+    );
+    w.run_tasks(10);
+    assert_eq!(js(&mut w, "log.join()"), "true,true,true,2,7,true");
+}
+
+/// Fetch, "abort a fetch": leer despues el cuerpo de una respuesta abortada da el motivo del aborto,
+/// no un fallo de red.
+#[test]
+fn leer_una_respuesta_abortada_da_el_motivo() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        const ac = new AbortController();
+        fetch('api', { signal: ac.signal }).then(r => { const c = r.clone(); ac.abort(); r.text().catch(e => log.push('texto:' + e.name)); c.body.getReader().read().catch(e => log.push('flujo:' + e.name)); });
+        "#,
+    );
+    let id = sh.fetches.borrow()[0].0;
+    head_of(&mut w, id, 200);
+    w.run_tasks(20);
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "log.sort().join('|')"), "flujo:AbortError|texto:AbortError");
+}
+
+/// XHR: tras `abort()` o un error de red no queda texto de estado ni URL; y el `charset` que la
+/// pagina diga de un cuerpo de texto se corrige a UTF-8, que es como se envia.
+#[test]
+fn xhr_abandonado_y_charset_de_un_texto() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.log = [];
+        window.a = new XMLHttpRequest(); a.open('GET', 'a'); a.send();
+        window.b = new XMLHttpRequest(); b.open('GET', 'b'); b.send();
+        for (const [t, body] of [['Text/x-Raro; charset=shift-jis; X=y; charset=otro', 'hola'], ['text/plain;charset=utf-8', 'hola'], ['a/b; charset=x', new Blob(['x'])]]) {
+          const x = new XMLHttpRequest(); x.open('POST', 'c'); x.setRequestHeader('Content-Type', t); x.send(body);
+        }
+        "#,
+    );
+    let reqs: Vec<(RequestId, FetchRequest)> = sh.fetches.borrow().clone();
+    for (id, _) in &reqs[..2] {
+        head_of(&mut w, *id, 200);
+    }
+    js(&mut w, "a.abort(); 1");
+    w.fetch_finished(reqs[1].0, false);
+    w.run_tasks(10);
+    assert_eq!(js(&mut w, "[a.status, a.statusText, a.responseURL, b.statusText, b.responseURL].join()"), "0,,,,");
+    let sent: Vec<&str> = reqs[2..].iter().map(|(_, r)| r.headers.iter().find(|h| h.0 == "content-type").map_or("", |h| h.1.as_str())).collect();
+    assert_eq!(sent, ["text/x-raro;charset=UTF-8;x=y", "text/plain;charset=utf-8", "a/b; charset=x"]);
+}
+
+/// Fetch, "Headers class": con `no-cors` cuenta el valor combinado y sus bytes y `Range` no
+/// sobrevive; un registro se lee clave a clave (Web IDL) y los valores son `ByteString`.
+#[test]
+fn cabeceras_no_cors_y_registro() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const h = new Request('/a', { mode: 'no-cors' }).headers;
+        const largo = 'a'.repeat(100);
+        h.append('accept', largo); h.append('accept', largo); eq(h.get('accept'), largo);
+        h.set('accept-language', 'es;q(1)'); eq(h.get('accept-language'), null);
+        h.set('content-type', 'text/plain;a="'); eq(h.get('content-type'), null);
+        h.set('x-otra', '1'); h.delete('x-otra'); eq(h.get('x-otra'), null);
+        const r = new Request('/a', { headers: { range: 'bytes=0-1', accept: 'b/c', 'x-mia': '1' } });
+        eq(new Request(r, { mode: 'no-cors' }).headers.get('x-mia'), null); eq([...new Request(r, { mode: 'no-cors' }).headers.keys()].join(), 'accept');
+        const pasos = [];
+        const p = new Proxy({ a: '1', b: '2' }, {
+          ownKeys(t) { pasos.push('claves'); return Reflect.ownKeys(t); },
+          getOwnPropertyDescriptor(t, k) { pasos.push('desc ' + k); return Reflect.getOwnPropertyDescriptor(t, k); },
+          get(t, k) { if (typeof k === 'string') pasos.push('leer ' + k); return Reflect.get(t, k); } });
+        new Headers(p);
+        eq(pasos.join(), 'claves,desc a,leer a,desc b,leer b');
+        throws(() => new Headers({ a: 'ā' }), 'TypeError');
+        throws(() => new Headers([['a', 'ā']]), 'TypeError');
+        throws(() => new Headers({ [Symbol('s')]: '1' }), 'TypeError');
+        eq(new Headers({ a: 'ÿ' }).get('a'), 'ÿ');
+        "#,
+    );
+}
+
+/// Fetch, `formData()` de un cuerpo `multipart/form-data` (RFC 7578): lo que escribe `fetch` se
+/// vuelve a leer, y lo mal formado es un `TypeError`.
+#[test]
+fn form_data_de_un_cuerpo_multipart() {
+    let (mut w, _) = window();
+    check(
+        &mut w,
+        r#"
+        const de = new FormData(); de.append('a"\r\n', 'uno\r\ndos'); de.append('f', new File(['bytes'], 'x "y".bin', { type: 'A/B' })); de.append('a"\r\n', '');
+        window.log = [];
+        new Response(de).formData().then(async d => {
+          const e = [...d.entries()];
+          log.push(e.length, JSON.stringify(e[0]), e[1][1].name, e[1][1].type, await e[1][1].text(), JSON.stringify(e[2]));
+        });
+        const malo = (cuerpo, tipo = 'multipart/form-data; boundary=b') => new Response(cuerpo, { headers: { 'content-type': tipo } }).formData()
+          .then(d => log.push('bien:' + [...d].length), e => log.push(e.name));
+        malo('previo\r\n--b\r\nContent-Disposition: form-data; name=n\r\n\r\nv\r\n--b--');
+        for (const c of ['', '--b', '--b--b--\r\n', '--b\r\n\r\nsin nombre\r\n--b--', '--b\r\nContent-Disposition: form-data; name="n"\r\n\r\nsin fin', '--b\r\nContent-Disposition: attachment; name="n"\r\n\r\nv\r\n--b--']) malo(c);
+        malo('x', 'multipart/form-data'); malo('x', 'text/plain');
+        "#,
+    );
+    w.run_tasks(40);
+    let got = js(&mut w, "log.map(String).sort().join('|')");
+    let mut want = vec!["3", "[\"a\\\"\\r\\n\",\"uno\\r\\ndos\"]", "x \"y\".bin", "a/b", "bytes", "[\"a\\\"\\r\\n\",\"\"]", "bien:1"];
+    want.extend(["TypeError"; 8]);
+    want.sort_unstable();
+    assert_eq!(got, want.join("|"));
+}
+
+/// Fetch, "opaque-redirect filtered response": estado 0, sin cuerpo ni cabeceras, y la URL que se
+/// pidio (sin fragmento), nunca la del destino.
+#[test]
+fn la_redireccion_opaca_conserva_la_url_pedida() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        "window.res = ''; fetch('salto?a=1#f', { redirect: 'manual' }).then(r => res = [r.type, r.status, r.url, r.body, [...r.headers].length].map(String).join());",
+    );
+    let id = sh.fetches.borrow()[0].0;
+    let head = ResponseHead {
+        url: String::new(),
+        status: 302,
+        status_text: "Found".into(),
+        headers: vec![("location".into(), "https://otra.invalid/".into())],
+        response_type: "opaqueredirect".into(),
+        redirected: false,
+    };
+    w.fetch_response(id, &head);
+    w.fetch_finished(id, true);
+    w.run_tasks(10);
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "res"), "opaqueredirect,0,https://example.test/dir/salto?a=1,null,0");
+}

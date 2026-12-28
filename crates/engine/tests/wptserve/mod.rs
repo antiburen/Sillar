@@ -9,6 +9,7 @@
 
 pub mod clear_site_data;
 pub mod files;
+mod http_cache;
 pub mod service_workers;
 
 use sillar_engine::host::{Credentials, Destination, FetchRequest, RedirectMode, ReferrerPolicy, RequestMode, ResponseHead};
@@ -639,6 +640,8 @@ impl Server {
                 r.body = b"<script>onload = function() {opener.next()}\ndocument.write(Math.random());</script><form method=\"POST\" action=\"\"><input type=hidden name=test value=test><input type=submit></form><button onclick=\"location.reload()\">Reload</button>".to_vec();
             }
             ("/fetch/api/resources/", "redirect.py") => return Some(self.fetch_redirect(req)),
+            ("/fetch/api/request/resources/", "cache.py") => return Some(self.request_cache_handler(req)),
+            ("/fetch/http-cache/resources/", "http-cache.py") => return Some(self.http_cache_handler(req)),
             ("/common/security-features/subresource/", "script.py" | "worker.py" | "shared-worker.py" | "static-import.py" | "xhr.py") => {
                 return Some(self.security_subresource(name, req));
             }
@@ -1343,6 +1346,13 @@ impl Server {
         // pagina hace que `Origin` pase a ser "null" (y con el, la comprobacion CORS).
         let mut origin_tainted = false;
         let document = page_origin.to_string();
+        // De donde sale `Referer`, como en el navegador (`script_request`): el script solo puede
+        // quitarlo o nombrar una direccion del origen del documento (un worker, la suya).
+        let from = match req.referrer.as_deref() {
+            Some("") => None,
+            Some(s) => Some(Url::parse(s).ok().filter(|u| u.origin().serialize() == document).unwrap_or_else(|| doc.clone())),
+            None => Some(doc.clone()),
+        };
         // Fetch Metadata: el peor `Sec-Fetch-Site` de todas las URL de la cadena.
         let mut site_rank = 0usize;
         let mut authorized = false;
@@ -1356,6 +1366,9 @@ impl Server {
                 return Outcome::NetworkError;
             }
             let cors = req.mode == RequestMode::Cors && tainted;
+            if req.mode == RequestMode::NoCors && tainted && req.redirect != RedirectMode::Follow {
+                return Outcome::NetworkError;
+            }
             let origin = if origin_tainted { "null".to_string() } else { page_origin.to_string() };
             let page_origin = origin.as_str();
             let mut sent = headers.clone();
@@ -1365,7 +1378,7 @@ impl Server {
             if !body.is_empty() || matches!(method.as_str(), "POST" | "PUT") {
                 sent.push(("Content-Length".into(), body.len().to_string()));
             }
-            if let Some(r) = referrer(policy, &doc, &url) {
+            if let Some(r) = from.as_ref().and_then(|f| referrer(policy, f, &url)) {
                 sent.push(("Referer".into(), r));
             }
             // Fetch Metadata: solo a URL de confianza (https).
@@ -1445,16 +1458,17 @@ impl Server {
                 };
                 return Outcome::Endless(head, r.body, e);
             }
+            // Fetch, "HTTP fetch": con `manual` o `error` basta el estado, tras la comprobacion CORS.
+            let held = req.redirect != RedirectMode::Follow && req.mode != RequestMode::Navigate;
+            if matches!(r.status, 301 | 302 | 303 | 307 | 308) && held {
+                if req.redirect == RedirectMode::Error || cors && !cors_allowed(&r, page_origin, req) {
+                    return Outcome::NetworkError;
+                }
+                return Outcome::Response(ResponseHead { opaque_redirect: true, ..ResponseHead::default() }, Vec::new());
+            }
             if matches!(r.status, 301 | 302 | 303 | 307 | 308)
                 && let Some(loc) = r.header("Location")
             {
-                match req.redirect {
-                    RedirectMode::Error => return Outcome::NetworkError,
-                    RedirectMode::Manual => {
-                        return Outcome::Response(ResponseHead { opaque: true, ..ResponseHead::default() }, Vec::new());
-                    }
-                    RedirectMode::Follow => {}
-                }
                 if cors && !cors_allowed(&r, page_origin, req) {
                     return Outcome::NetworkError;
                 }

@@ -379,6 +379,17 @@ impl Fetcher {
             {
                 return Err(NetError::Blocked(BlockReason::Cors("modo same-origin".into())));
             }
+            // Y en modo no-cors a otro origen solo se admite seguir las redirecciones. Lo de un
+            // elemento multimedia no: quien lo descarga pide no seguirlas por su cuenta.
+            if self.req.mode == Mode::NoCors
+                && self.req.redirect != RedirectMode::Follow
+                && !matches!(self.req.destination, Destination::Audio | Destination::Media)
+                && let Some(init) = &self.req.initiator
+                && url.scheme() != "data"
+                && !init.same_origin(&url.origin())
+            {
+                return Err(NetError::Blocked(BlockReason::Cors("modo no-cors sin seguir redirecciones".into())));
+            }
             let resp = match (self.req.answered.take(), url.scheme()) {
                 // Contestada por quien integra: sin red, ni cookies ni nada de lo que diga.
                 (Some((status, headers)), _) => {
@@ -698,8 +709,11 @@ impl Fetcher {
         // `send_h2`).
         let mut h = Headers::new();
         h.append("host", &url.host_port());
-        // Fetch, HTTP-network-or-cache fetch: el modo de cache se cuenta al servidor.
-        match self.req.cache {
+        // Fetch, HTTP-network-or-cache fetch: el modo de cache se cuenta al servidor. Con una
+        // cabecera condicional propia, el modo `default` pasa a `no-store` y tambien se dice.
+        let conditional = ["if-modified-since", "if-none-match", "if-unmodified-since", "if-match", "if-range"].iter().any(|n| self.author_headers.contains(n));
+        let told = if self.req.cache == CacheMode::Default && conditional { CacheMode::NoStore } else { self.req.cache };
+        match told {
             CacheMode::NoStore | CacheMode::Reload => {
                 if !self.author_headers.contains("pragma") {
                     h.append("pragma", "no-cache");
@@ -855,7 +869,8 @@ impl Fetcher {
         if mode == CacheMode::Default && req_cc.no_cache {
             mode = CacheMode::NoCache;
         }
-        if req_cc.no_store {
+        // `only-if-cached` no deja de serlo: nunca sale a la red.
+        if req_cc.no_store && mode != CacheMode::OnlyIfCached {
             mode = CacheMode::NoStore;
         }
         let cacheable = self.method == Method::Get;
@@ -864,20 +879,22 @@ impl Fetcher {
         let with_password = self.sends_auth(url);
         let mut signed_entry = false;
         let mut revalidate: Option<Arc<CachedResponse>> = None;
-        if cacheable && !matches!(mode, CacheMode::NoStore | CacheMode::Reload) {
-            if let Some((entry, signed_in)) = self.inner.cache.find(&key, with_password).filter(|(e, _)| cache::vary_matches(e, &headers)) {
-                signed_entry = signed_in;
-                let now = time::now();
-                match mode {
-                    CacheMode::ForceCache | CacheMode::OnlyIfCached => return Ok(Resp::from_cache(&entry)),
-                    CacheMode::Default if entry.is_fresh(now, &req_cc) => return Ok(Resp::from_cache(&entry)),
-                    _ if entry.has_validator() => revalidate = Some(entry),
-                    _ => {}
-                }
+        if cacheable
+            && !matches!(mode, CacheMode::NoStore | CacheMode::Reload)
+            && let Some((entry, signed_in)) = self.inner.cache.find(&key, with_password).filter(|(e, _)| cache::vary_matches(e, &headers))
+        {
+            signed_entry = signed_in;
+            let now = time::now();
+            match mode {
+                CacheMode::ForceCache | CacheMode::OnlyIfCached => return Ok(Resp::from_cache(&entry)),
+                CacheMode::Default if entry.is_fresh(now, &req_cc) => return Ok(Resp::from_cache(&entry)),
+                _ if entry.has_validator() => revalidate = Some(entry),
+                _ => {}
             }
-            if mode == CacheMode::OnlyIfCached && revalidate.is_none() {
-                return Err(NetError::NotInCache);
-            }
+        }
+        // Fetch: sin una respuesta guardada que valga, error de red sea cual sea el metodo.
+        if self.req.cache == CacheMode::OnlyIfCached {
+            return Err(NetError::NotInCache);
         }
         let mut send = headers.clone();
         if let Some(e) = &revalidate {
@@ -1317,14 +1334,30 @@ impl Fetcher {
         {
             self.referrer_policy = Some(p);
         }
-        let is_redirect = matches!(resp.status, 301 | 302 | 303 | 307 | 308) && resp.headers.contains("location");
-        if !is_redirect || !matches!(url.scheme(), "http" | "https") {
+        // Fetch, "HTTP fetch": con `manual` o `error` basta el estado; para seguirla (y para una
+        // navegacion, que si no muestra lo que llego) hace falta `Location`.
+        let located = resp.headers.contains("location");
+        let held = self.req.redirect != RedirectMode::Follow && self.req.mode != Mode::Navigate;
+        if !matches!(resp.status, 301 | 302 | 303 | 307 | 308) || !(located || held) || !matches!(url.scheme(), "http" | "https") {
             return Ok(Some(resp));
+        }
+        // La redireccion tambien se guarda (sin cuerpo, que nadie lee): sin ella no hay
+        // `only-if-cached` ni `force-cache` que la sigan.
+        if let Some(plan) = resp.store.take().filter(|_| located) {
+            self.keep(plan, &resp, Vec::new());
         }
         // CORP se comprueba en cada salto (Fetch 4.6, paso 4 de "HTTP fetch"), no solo en el ultimo.
         let credentials = self.include_credentials(&url);
         policy::check_corp(self.req.initiator.as_ref(), self.req.mode, &url, &resp.headers, self.req.embedder_policy, credentials)
             .map_err(NetError::Blocked)?;
+        // La comprobacion CORS va antes que el modo: sin permiso ni se sabe que era una redireccion.
+        if held
+            && self.response_tainting(&url) == ResponseType::Cors
+            && let Some(init) = &self.req.initiator
+        {
+            let origin = if self.tainted { "null".into() } else { init.serialize() };
+            policy::cors_check(&origin, self.req.credentials, &resp.headers).map_err(NetError::Blocked)?;
+        }
         match self.req.redirect {
             RedirectMode::Error => return Err(NetError::RedirectNotAllowed),
             RedirectMode::Manual => {
@@ -1387,6 +1420,25 @@ impl Fetcher {
         self.url = next.clone();
         self.url_list.push(next);
         Ok(None)
+    }
+
+    /// Guarda `resp` con `body` segun `plan`, sin sus cookies.
+    fn keep(&self, plan: StorePlan, resp: &Resp, body: Vec<u8>) {
+        let mut headers = resp.headers.clone();
+        headers.remove("set-cookie");
+        let entry = CachedResponse {
+            url: plan.key.clone(),
+            status: resp.status,
+            reason: resp.reason.clone(),
+            headers,
+            body: Arc::new(body),
+            request_time: plan.request_time,
+            response_time: plan.response_time,
+            vary: plan.vary,
+            address_space: resp.space(),
+            identity: resp.identity,
+        };
+        self.inner.cache.keep(&plan.key, entry, plan.signed_in);
     }
 
     fn embeddable(&self, headers: &Headers) -> bool {
@@ -1501,25 +1553,7 @@ impl Fetcher {
         }
         let trailers = resp.body.trailers();
         if let (Some(plan), Some(body)) = (resp.store.take(), tee) {
-            let mut headers = resp.headers.clone();
-            headers.remove("set-cookie");
-            let signed_in = plan.signed_in;
-            self.inner.cache.keep(
-                &plan.key,
-                CachedResponse {
-                    url: plan.key.clone(),
-                    status: resp.status,
-                    reason: resp.reason.clone(),
-                    headers,
-                    body: Arc::new(body),
-                    request_time: plan.request_time,
-                    response_time: plan.response_time,
-                    vary: plan.vary,
-                    address_space: resp.space(),
-                    identity: resp.identity,
-                },
-                signed_in,
-            );
+            self.keep(plan, &resp, body);
         }
         let timing = self.rec.body(received, decoded, resp.from_cache, tainting == ResponseType::Opaque);
         sink.send(Event::Done { trailers, timing })

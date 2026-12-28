@@ -385,17 +385,21 @@ pub(crate) fn install(cx: &Cx, rt: &mut Runtime) -> Res<()> {
         .eval_internal(
             "(() => { 'use strict'; const d = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: typeof k === 'string' });\
              const apply = Reflect.apply, U8 = Uint8Array, gopd = Object.getOwnPropertyDescriptor, TA = Object.getPrototypeOf(Uint8Array).prototype;\
+             const ownKeys = Reflect.ownKeys, code = String.prototype.charCodeAt, TE = TypeError;\
+             const bytes = v => { const s = `${v}`; for (let i = 0; i < s.length; i++) if (apply(code, s, [i]) > 255) throw new TE('String contains non ISO-8859-1 code point.'); return s; };\
              const buf = gopd(TA, 'buffer').get, off = gopd(TA, 'byteOffset').get, len = gopd(TA, 'byteLength').get, set = TA.set;\
              for (const C of [URLSearchParams, FormData]) { const p = C.prototype, pairs = p.__pairs; delete p.__pairs;\
                const it = function* (k) { const a = apply(pairs, this, []); for (let i = 0; i < a.length; i++) yield k === 0 ? a[i][0] : k === 1 ? a[i][1] : a[i]; };\
                d(p, 'entries', function entries() { return apply(it, this, [2]); }); d(p, 'keys', function keys() { return apply(it, this, [0]); }); d(p, 'values', function values() { return apply(it, this, [1]); });\
                d(p, Symbol.iterator, p.entries); d(p, 'forEach', function forEach(cb, thisArg) { const a = apply(pairs, this, []); for (let i = 0; i < a.length; i++) apply(cb, thisArg, [a[i][1], a[i][0], this]); }); }\
              return { u8: b => new U8(b), copyBytesPrefix: (dst, src) => { const s = new U8(src); apply(set, new U8(apply(buf, dst, []), apply(off, dst, []), apply(len, dst, [])), [s]); },\
-               hasIterator: o => typeof o[Symbol.iterator] === 'function', box: v => ({ __proto__: null, v }) }; })()",
+               hasIterator: o => typeof o[Symbol.iterator] === 'function', box: v => ({ __proto__: null, v }),\
+               byteRecord: o => { const out = { __proto__: null }; let n = 0; const keys = ownKeys(o); for (let i = 0; i < keys.length; i++) { const k = keys[i], own = gopd(o, k);\
+                 if (own !== undefined && own.enumerable) { const name = bytes(k); out[n++] = name; out[n++] = bytes(o[k]); } } out.length = n; return out; } }; })()",
             "sillar:data",
         )
         .map_err(|e| cx.jerr(e))?;
-    for name in ["u8", "copyBytesPrefix", "hasIterator", "box"] {
+    for name in ["u8", "copyBytesPrefix", "hasIterator", "box", "byteRecord"] {
         let v = rt.get_property(f, name).map_err(|e| cx.jerr(e))?;
         cx.set_misc(rt, name, v);
     }
