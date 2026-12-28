@@ -1560,7 +1560,7 @@ net: RequestData.referrer_policy: String
 net: RequestData.url: String
 net: RequestData.used: bool
 net: ResponseData.body: Body
-net: ResponseData.partial: Vec<u8>
+net: ResponseData.partial: Vec<Vec<u8>>
 net: ResponseData.redirected: bool
 net: ResponseData.status: u16
 net: ResponseData.status_text: String

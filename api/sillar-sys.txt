@@ -460,6 +460,7 @@ ipc::shm: struct Peer<'a>(pub(super) os::PeerProcess<'a>)
 ipc::shm: struct SharedHandle(pub u64)
 ipc::shm: struct SharedMemory
 links: fn open(path: &Path) -> io::Result<File>
+links: fn open_resolved(path: &Path) -> io::Result<File>
 links: fn pin(path: &Path) -> io::Result<Pinned>
 links: fn symlink_dir(target: &Path, link: &Path) -> io::Result<()>
 links: struct Pinned

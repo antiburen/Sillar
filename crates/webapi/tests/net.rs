@@ -297,6 +297,89 @@ fn clonar_una_respuesta_que_aun_llega() {
 /// respuesta para leer el primer trozo y despues la lee por un lector. Antes `clone()` lanzaba
 /// "body is already used" y la pagina del video salia como "Conectate a Internet".
 #[test]
+fn the_response_of_an_xhr_is_the_same_object_every_time() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.xs = ['arraybuffer', 'blob', 'json'].map(type => {
+            const x = new XMLHttpRequest(); x.responseType = type; x.open('GET', '/' + type); x.send(); return x;
+        });
+        "#,
+    );
+    let ids: Vec<RequestId> = sh.fetches.borrow().iter().map(|f| f.0).collect();
+    for id in ids {
+        respond(&mut w, id, 200, "text/plain", b"[1,2,3]");
+    }
+    w.run_tasks(10);
+    check(
+        &mut w,
+        r#"
+        const [a, b, j] = xs;
+        for (const x of xs) assert(x.response === x.response, x.responseType);
+        eq(new TextDecoder().decode(a.response), '[1,2,3]'); eq(b.response.size, 7); eq(j.response.join(), '1,2,3');
+        window.first = a.response;
+        a.open('GET', '/again'); eq(a.response, null); a.send();
+        "#,
+    );
+    let id = sh.fetches.borrow().last().map(|f| f.0).unwrap();
+    respond(&mut w, id, 200, "text/plain", b"xy");
+    w.run_tasks(10);
+    check(&mut w, "const a = xs[0]; assert(a.response !== first); eq(new TextDecoder().decode(a.response), 'xy'); eq(first.byteLength, 7);");
+}
+
+#[test]
+fn a_body_read_whole_while_it_arrives_is_not_kept_twice() {
+    let (mut w, sh) = window();
+    js(
+        &mut w,
+        r#"
+        window.out = {};
+        const size = b => b.byteLength + ':' + new Uint8Array(b.buffer || b).reduce((s, v) => s + v, 0);
+        for (const how of ['arrayBuffer', 'bytes']) {
+            fetch('/' + how).then(r => {
+                const copy = r.clone();
+                r[how]().then(async b => {
+                    out[how] = size(b);
+                    // Los bytes pasaron a la pagina: el flujo de una respuesta usada ya no da nada.
+                    out[how + ' body'] = (await r.body.getReader().read()).done;
+                    out[how + ' copy'] = size(await copy.arrayBuffer());
+                });
+            });
+        }
+        "#,
+    );
+    let ids: Vec<RequestId> = sh.fetches.borrow().iter().map(|f| f.0).collect();
+    // Mas que un bloque de los que guardan el cuerpo, y en trozos que no encajan con ellos.
+    let body: Vec<u8> = (0..700_001u32).map(|i| (i % 7) as u8).collect();
+    let sum: u32 = body.iter().map(|b| u32::from(*b)).sum();
+    for id in ids {
+        let head = ResponseHead {
+            url: "https://example.test/api".into(),
+            status: 200,
+            status_text: "OK".into(),
+            headers: Vec::new(),
+            response_type: "basic".into(),
+            redirected: false,
+        };
+        w.fetch_response(id, &head);
+        w.run_tasks(10);
+        for piece in body.chunks(99_991) {
+            w.fetch_data(id, piece);
+        }
+        w.fetch_finished(id, true);
+    }
+    w.run_tasks(10);
+    js(&mut w, "1");
+    let whole = format!("{}:{sum}", body.len());
+    let want = |how: &str| format!("{whole} true {whole}|{how}");
+    for how in ["arrayBuffer", "bytes"] {
+        let got = js(&mut w, &format!("out['{how}'] + ' ' + out['{how} body'] + ' ' + out['{how} copy'] + '|{how}'"));
+        assert_eq!(got, want(how));
+    }
+}
+
+#[test]
 fn mirar_body_no_gasta_la_respuesta() {
     let (mut w, sh) = window();
     js(

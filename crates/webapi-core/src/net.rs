@@ -198,8 +198,8 @@ pub struct ResponseData {
     pub redirected: bool,
     pub body: Body,
     pub used: bool,
-    /// Bytes recibidos mientras el cuerpo llega.
-    pub partial: Vec<u8>,
+    /// Bytes recibidos mientras el cuerpo llega, en bloques.
+    pub partial: Vec<Vec<u8>>,
 }
 
 /// Ranura oculta de una `Response` opaca: los nombres, separados por comas, de las marcas que le

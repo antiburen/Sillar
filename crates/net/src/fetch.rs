@@ -23,7 +23,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
 
 /// Redirecciones maximas (Fetch).
@@ -49,37 +49,30 @@ pub(crate) const ALPN: &[&[u8]] = &[b"h2", b"http/1.1"];
 /// Canal hacia el integrador con contrapresion y cancelacion.
 struct Sink {
     tx: SyncSender<Event>,
-    cancel: Arc<AtomicBool>,
+    abort: Arc<Abort>,
 }
 
 impl Sink {
-    fn send(&self, mut ev: Event) -> Result<(), NetError> {
-        loop {
-            if self.cancel.load(Ordering::Relaxed) {
-                return Err(NetError::Cancelled);
-            }
-            match self.tx.try_send(ev) {
-                Ok(()) => return Ok(()),
-                Err(TrySendError::Full(e)) => {
-                    ev = e;
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(TrySendError::Disconnected(_)) => return Err(NetError::Cancelled),
-            }
-        }
+    fn cancelled(&self) -> bool {
+        self.abort.cancel.load(Ordering::Relaxed)
+    }
+
+    /// Con la cola llena espera a que quien lee recoja algo (ver [`crate::room`]).
+    fn send(&self, ev: Event) -> Result<(), NetError> {
+        if self.abort.room.send(&self.tx, ev, || self.cancelled()) { Ok(()) } else { Err(NetError::Cancelled) }
     }
 }
 
 /// Punto de entrada desde el hilo de trabajo.
 pub(crate) fn run(inner: Arc<Inner>, req: Request, rank: Rank, tx: SyncSender<Event>, cancel: Arc<AtomicBool>, abort: Arc<Abort>) {
-    let sink = Sink { tx, cancel: cancel.clone() };
+    let sink = Sink { tx, abort: abort.clone() };
     let total = req.timeout.or(inner.config.total_timeout).unwrap_or(NO_DEADLINE);
     let ctx = Ctx { cancel, idle: inner.config.read_timeout, deadline: Instant::now() + total };
     let mut f = Fetcher::new(inner.clone(), req, ctx);
     f.rank = rank;
     f.writing = Some(abort);
     if let Err(e) = f.main(&sink)
-        && (!matches!(e, NetError::Cancelled) || !sink.cancel.load(Ordering::Relaxed))
+        && (!matches!(e, NetError::Cancelled) || !sink.cancelled())
     {
         let _ = sink.send(Event::Error(e));
     }
@@ -99,9 +92,9 @@ pub(crate) fn follow_supplied(inner: Arc<Inner>, mut req: Request, status: u16, 
     (req.answered, req.stepwise, req.redirect) = (Some((status, headers)), true, RedirectMode::Follow);
     // Contestada de antemano: no espera a nada, y caben los dos avisos que salen.
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
-    let cancel = Arc::new(AtomicBool::new(false));
-    let ctx = Ctx { cancel: cancel.clone(), idle: inner.config.read_timeout, deadline: Instant::now() + inner.config.read_timeout };
-    Fetcher::new(inner, req, ctx).main(&Sink { tx, cancel })?;
+    let abort = Arc::new(Abort::default());
+    let ctx = Ctx { cancel: abort.cancel.clone(), idle: inner.config.read_timeout, deadline: Instant::now() + inner.config.read_timeout };
+    Fetcher::new(inner, req, ctx).main(&Sink { tx, abort })?;
     let mut next = match rx.try_recv() {
         Ok(Event::Head(head)) => head.next.ok_or(NetError::InvalidUrl)?,
         _ => return Err(NetError::InvalidUrl),
@@ -424,17 +417,24 @@ impl Fetcher {
         // `file:` solo en navegaciones de nivel superior iniciadas por el usuario y en lo que quien
         // integra ya comprobo que puede leer el documento que lo pide.
         let navigation = self.req.destination == Destination::Document && self.req.user_activated && self.req.initiator.is_none();
-        let path = match &self.req.local {
-            Some(read) if self.url_list.len() == 1 => read.file.clone(),
-            None if navigation && self.url_list.len() == 1 => crate::schemes::file_path(url)?,
+        // Lo comprobado llega resuelto y se abre sin seguir enlaces: entre comprobarlo y abrirlo
+        // una carpeta del camino puede pasar a ser uno. Lo que abre el usuario si los sigue.
+        let (path, checked) = match &self.req.local {
+            Some(read) if self.url_list.len() == 1 => (read.file.clone(), true),
+            None if navigation && self.url_list.len() == 1 => (crate::schemes::file_path(url)?, false),
             _ => return Err(NetError::Blocked(BlockReason::FileNotAllowed)),
         };
-        let meta = std::fs::metadata(&path).map_err(|e| NetError::Io(e.kind()))?;
+        let meta = if checked { std::fs::symlink_metadata(&path) } else { std::fs::metadata(&path) };
+        let meta = meta.map_err(|e| NetError::Io(e.kind()))?;
         if meta.is_dir() {
             let html = crate::schemes::directory_listing(&path, url)?;
+            if checked && std::fs::canonicalize(&path).ok().as_ref() != Some(&path) {
+                return Err(NetError::Blocked(BlockReason::FileNotAllowed));
+            }
             return Ok(Resp::local(200, "text/html;charset=utf-8", BodySrc::Mem(Arc::new(html), 0)));
         }
-        let mut f = std::fs::File::open(&path).map_err(|e| NetError::Io(e.kind()))?;
+        let f = if checked { sillar_sys::links::open_resolved(&path) } else { std::fs::File::open(&path) };
+        let mut f = f.map_err(|e| NetError::Io(e.kind()))?;
         let mime = match self.req.destination {
             Destination::Media | Destination::Audio => crate::schemes::mime_for_media(&path),
             _ => crate::schemes::mime_for_path(&path),
@@ -1599,7 +1599,7 @@ fn h2_fields(method: &Method, url: &Url, headers: &Headers, content_length: Opti
 
 #[cfg(test)]
 mod tests {
-    use super::{Headers, Method, Url, h2_fields, is_https_first_exempt};
+    use super::{Abort, Arc, Duration, Event, Headers, Method, Sink, Url, h2_fields, is_https_first_exempt};
 
     fn names(f: &[(Vec<u8>, Vec<u8>)]) -> Vec<String> {
         f.iter().map(|(n, _)| String::from_utf8_lossy(n).into_owned()).collect()
@@ -1634,5 +1634,23 @@ mod tests {
         for h in ["example.com", "localhost.example.com", "mylocalhost", "10.0.0.1", "192.168.1.1", "[::2]", "[fe80::1]", ""] {
             assert!(!is_https_first_exempt(h), "{h}");
         }
+    }
+
+    /// Quien descarga sigue en cuanto quien lee recoge un trozo, sin dormir entre miradas: un
+    /// cuerpo largo por una cola de uno. Durmiendo un intervalo por cada cola llena no acabaria en
+    /// el plazo, que es holgado para cualquier equipo.
+    #[test]
+    fn a_long_body_does_not_sleep_between_the_reader_and_the_download() {
+        const PIECES: u32 = 40_000;
+        let abort = Arc::new(Abort::default());
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let sink = Sink { tx, abort: abort.clone() };
+        std::thread::spawn(move || (0..PIECES).all(|_| sink.send(Event::Data(Vec::new())).is_ok()));
+        let mut fetch = crate::response::Fetch { rx, cancel: abort.cancel.clone(), finished: false, source: None, abort: Some(abort) };
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send((0..PIECES).all(|_| matches!(fetch.recv(), Some(Event::Data(_)))));
+        });
+        assert_eq!(ended.recv_timeout(Duration::from_secs(60)), Ok(true));
     }
 }

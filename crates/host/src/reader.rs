@@ -5,7 +5,7 @@
 use crate::host::{HostConfig, HostMsg, MessageQuota};
 use crate::inbox::Inbox;
 use crate::wasm_memory;
-use crate::zone_rules;
+use crate::zones;
 use sillar_protocol::{ToBrowser, WASM_MEMORY_BURST, WASM_MEMORY_PER_SECOND};
 use sillar_sys::ipc::IpcError;
 use sillar_sys::sandbox::SandboxedProcess;
@@ -37,7 +37,7 @@ pub(crate) fn renderer(
     let grant = Arc::new(wasm_memory::Grant::new(ledger.clone()));
     let granted = grant.clone();
     let mut quota = MessageQuota::new(Instant::now(), WASM_MEMORY_BURST);
-    let mut zones = zone_rules::Requests::default();
+    let mut zones = zones::Requests::default();
     let read = move |r: Read| {
         if counters.flooded.load(Ordering::Relaxed) {
             return None;

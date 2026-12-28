@@ -285,3 +285,13 @@ fn a_huge_append_is_split_by_bytes() {
     assert_eq!(sizes.iter().sum::<usize>(), (40 * 160) << 10);
     assert_eq!(player.kept[0].len(), 160);
 }
+
+#[test]
+fn the_audio_quota_waits_until_the_buffer_is_known_to_be_audio() {
+    // 100 fragmentos de 160 KiB (15,6 MiB, mas que la cuota de audio) con su inicializacion en el
+    // primer `appendBuffer`: entra. Despues ya se sabe que es audio y no cabe mas.
+    let fragments: Vec<Piece> = (0..100).map(|i| fragment(1, i * 400, 4, 40 << 10, i as u8)).collect();
+    let first = [vec![Piece::Raw(init(1))], fragments].concat();
+    let (sh, _) = run("", &[first, vec![fragment(1, 40_000, 4, 40 << 10, 1)]]);
+    assert_eq!(player(&sh.mse.borrow()).kept[0].len(), 400);
+}

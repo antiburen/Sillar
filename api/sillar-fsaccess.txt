@@ -24,6 +24,7 @@ local: Kind::Media
 local: Kind::Script
 local: Kind::Style
 local: enum Kind
+local: fn lives_where_named(path: &Path) -> bool
 local: fn storage_key(path: &Path) -> Option<String>
 local: struct Folder
 names: fn valid_name(name: &str) -> bool
@@ -39,7 +40,7 @@ places: Refusal::System
 places: Refusal::WholeFolder
 places: enum Refusal
 places: struct Places
-use local::{Folder, Kind, storage_key}
+use local::{Folder, Kind, lives_where_named, storage_key}
 use names::{valid_name, writable_name}
 use places::{Places, Refusal}
 use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}

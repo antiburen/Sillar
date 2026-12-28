@@ -259,6 +259,10 @@ impl Fetch {
         if matches!(ev, Event::Done { .. } | Event::Error(_)) {
             self.finished = true;
         }
+        // Queda sitio en la cola: la descarga que lo esperaba sigue ya.
+        if let Some(abort) = &self.abort {
+            abort.room.freed();
+        }
         if let (Event::Data(d), Some(source)) = (&ev, &self.source) {
             source.read(d.len());
         }

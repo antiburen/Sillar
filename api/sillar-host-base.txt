@@ -11,6 +11,7 @@ Inbox:: fn push(&self, m: T)
 Inbox:: fn wait(&self, timeout: Duration)
 Inbox:: fn wake(&self)
 Ledger:: fn new(each: u64, all: u64) -> Arc<Ledger>
+Requests:: fn serve(&mut self, read: &Result<Vec<u8>, IpcError>) -> Option<Result<Vec<u8>, &'static str>>
 Silence:: fn hung(&self, limit: Duration) -> bool
 Silence:: fn look(&mut self, now: Instant, cpu: Option<Duration>)
 Silence:: fn lost(&self, limit: Duration, cap: Duration) -> bool
@@ -33,6 +34,7 @@ hang: struct Unacked
 impl Drop for Grant
 impl Grant
 impl Ledger
+impl Requests
 impl Silence
 impl Unacked
 impl<T> Inbox<T>
@@ -43,6 +45,7 @@ mod inbox
 mod send
 mod startup
 mod wasm_memory
+mod zones
 send: fn checked(m: &ToRenderer) -> bool
 send: fn is_control(m: &ToRenderer) -> bool
 send: fn post(chan: &AsyncChannel, m: &ToRenderer) -> Result<(), IpcError>
@@ -56,3 +59,14 @@ startup: struct Limits
 startup: trait Child
 wasm_memory: struct Grant
 wasm_memory: struct Ledger
+zones: UserZone.changes: Vec<(i64, i32)>
+zones: UserZone.key: String
+zones: UserZone.name: String
+zones: const ZONE_FROM_MS: i64
+zones: const ZONE_TO_MS: i64
+zones: const ZONE_YEARS: i64
+zones: fn user_zone(now: i64) -> UserZone
+zones: fn zone_history(database: &sillar_sys::time::ZoneDatabase, zone: &str) -> Option<Vec<(i64, i32)>>
+zones: fn zone_table(from: i64, to: i64, offset: &dyn Fn(i64) -> i32) -> Vec<(i64, i32)>
+zones: struct Requests(u32)
+zones: struct UserZone

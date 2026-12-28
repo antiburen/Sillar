@@ -247,7 +247,7 @@ impl Processes {
     /// Crea la pagina oculta y arranca su hilo. Devuelve su posicion.
     fn shared_start(&mut self, key: Key, options: Options, start: Start) -> Option<usize> {
         let Start { ctx, net, creator, inherited, source } = start;
-        let site = SiteKey::for_frame(&ctx.url, &ctx.top_site, key.incognito);
+        let site = SiteKey::under(&ctx, key.incognito);
         let url = key.url.clone();
         let page_options = PageOptions { key: site, net: net.clone(), width: 1, height: 1, scale: 1.0, zoom: 1.0, visible: false };
         let page = self.create_page(page_options).ok()?;

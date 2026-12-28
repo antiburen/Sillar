@@ -6,6 +6,7 @@
 
 use crate::bind::*;
 use crate::blank::holder;
+use crate::blocks;
 use crate::cx::{Cx, Res, UNDEF};
 use crate::data::{self, BlobData, FdValue};
 use crate::events;
@@ -205,6 +206,20 @@ fn body_value(cx: &Cx, rt: &mut Runtime, this: Value, bytes: &[u8], how: u8) -> 
     }
 }
 
+/// Como [`body_value`] para quien pide los bytes (1 buffer, 4 bytes o en caja), quedandose con
+/// `bytes` sin copiarlos.
+fn owned_value(cx: &Cx, rt: &mut Runtime, bytes: Vec<u8>, how: u8) -> Res<Value> {
+    let buffer = rt.array_buffer_from_vec(bytes).map_err(|e| cx.jerr(e))?;
+    match how {
+        BOXED => boxed(cx, rt, buffer),
+        4 => {
+            let f = cx.misc(rt, "u8");
+            call(cx, rt, f, Value::UNDEFINED, &[buffer])
+        }
+        _ => Ok(buffer),
+    }
+}
+
 /// Los errores que da el propio `JSON.stringify` (ciclos, `BigInt`) los nombra Chrome como de
 /// `Response.json`; lo que lance la pagina en un `toJSON` sale tal cual.
 fn named_stringify_error(cx: &Cx, rt: &mut Runtime, e: Value) -> Res<Value> {
@@ -336,7 +351,7 @@ fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 _ => Vec::new(),
             };
             if !partial.is_empty() {
-                let ch = data::uint8(cx, rt, &partial)?;
+                let ch = data::uint8(cx, rt, &blocks::join(partial))?;
                 data::stream_enqueue(cx, rt, s, ch)?;
             }
         }
@@ -1207,10 +1222,10 @@ fn data_for(cx: &Cx, rt: &mut Runtime, id: RequestId, resp: Value, bytes: &[u8])
     }
     if let Some(d) = response_of(cx, rt, resp) {
         let too_big = with_resp(cx, d, |r| {
-            if r.partial.len() + bytes.len() > MAX_BLOB_BYTES {
+            if blocks::len(&r.partial) + bytes.len() > MAX_BLOB_BYTES {
                 true
             } else {
-                r.partial.extend_from_slice(bytes);
+                blocks::push(&mut r.partial, bytes);
                 false
             }
         });
@@ -1294,16 +1309,7 @@ fn finish_one(cx: &Cx, rt: &mut Runtime, resp: Value, ok: bool) -> Res<()> {
         return fail_body(cx, rt, resp, e);
     }
     let Some(d) = response_of(cx, rt, resp) else { return Ok(()) };
-    let bytes: Arc<[u8]> = with_resp(cx, d, |r| {
-        let b: Arc<[u8]> = std::mem::take(&mut r.partial).into();
-        r.body = Body::Bytes(b.clone().into());
-        b
-    })
-    .unwrap_or_else(|| Arc::from(&[][..]));
     let s = net_stream(cx, rt, resp)?;
-    if s.is_object() {
-        data::stream_close(cx, rt, s)?;
-    }
     let waiters: Vec<(Rooted, Rooted, u8)> = {
         let mut p = cx.page.borrow_mut();
         let all = std::mem::take(&mut p.net.waiters);
@@ -1311,6 +1317,25 @@ fn finish_one(cx: &Cx, rt: &mut Runtime, resp: Value, ok: bool) -> Res<()> {
         p.net.waiters = rest;
         mine
     };
+    let blocks = with_resp(cx, d, |r| std::mem::take(&mut r.partial)).unwrap_or_default();
+    // Quien espera los bytes como tales es el unico que los leera (la respuesta ya esta usada):
+    // se le entrega el propio bufer, sin guardar otra copia en la respuesta.
+    if let [(_, pr, how @ (1 | 4 | BOXED))] = waiters.as_slice()
+        && !s.is_object()
+    {
+        with_resp(cx, d, |r| r.body = Body::Bytes(Default::default()));
+        let p = pr.get(rt);
+        return match owned_value(cx, rt, blocks::join(blocks), *how) {
+            Ok(v) => rt.fulfill_promise(p, v).map_err(|e| cx.jerr(e)),
+            Err(e) if cx.is_term(e) => Err(e),
+            Err(e) => rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e)),
+        };
+    }
+    let bytes = blocks::share(blocks);
+    with_resp(cx, d, |r| r.body = Body::Bytes(bytes.clone().into()));
+    if s.is_object() {
+        data::stream_close(cx, rt, s)?;
+    }
     for (_, pr, how) in waiters {
         let p = pr.get(rt);
         match body_value(cx, rt, resp, &bytes, how) {
@@ -1649,6 +1674,7 @@ fn xhr_open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     })
     .unwrap_or_default();
     cx.slot_set(rt, call.this, "document", Value::UNDEFINED)?;
+    cx.slot_set(rt, call.this, "responseObject", Value::UNDEFINED)?;
     if let Some(id) = old {
         cx.host().abort_fetch(id);
         cx.page.borrow_mut().net.inflight.remove(&id);
@@ -1850,6 +1876,36 @@ fn xhr_body_text(cx: &Cx, d: u64) -> String {
         decode_bytes(&r.body, enc).0
     })
     .unwrap_or_default()
+}
+
+/// El objeto de la respuesta ya completa (XHR, «response object»): se crea la primera vez que se
+/// pide y despues es el mismo. Los bytes pasan a el: con `responseType` fijado no hay otro que los
+/// lea, y asi no se guardan ni se copian dos veces.
+fn xhr_response_object(cx: &Cx, rt: &mut Runtime, this: Value, d: u64, ty: &str) -> HostResult {
+    let held = cx.slot_get(rt, this, "responseObject")?;
+    if !held.is_undefined() {
+        return Ok(held);
+    }
+    let body = with_xhr(cx, d, |r| std::mem::take(&mut r.body)).unwrap_or_default();
+    let object = match ty {
+        "arraybuffer" => rt.array_buffer(&body).map_err(|e| cx.jerr(e))?,
+        "blob" => {
+            let ty = with_xhr(cx, d, |r| final_mime(r).to_string()).unwrap_or_default();
+            data::new_blob(cx, rt, BlobData { bytes: body.into(), ty, file: None, path: None })?
+        }
+        "json" => {
+            let s = rt.string(&data::utf8_decode(&body))?;
+            let f = cx.misc(rt, "jsonParse");
+            match rt.call_raw(f, Value::UNDEFINED, &[s]) {
+                Ok(v) => v,
+                Err(e) if cx.is_term(e) => return Err(e),
+                Err(_) => Value::NULL,
+            }
+        }
+        _ => return Ok(Value::NULL),
+    };
+    cx.slot_set(rt, this, "responseObject", object)?;
+    Ok(object)
 }
 
 /// El documento de la respuesta ya completa (XHR, «document response»): se analiza la primera
@@ -2353,31 +2409,17 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         })
         .getter("response", |cx, rt, call| {
             let d = this_xhr(cx, rt, call)?;
-            let (ty, state, body) = with_xhr(cx, d, |r| (r.response_type.clone(), r.state, r.body.clone())).unwrap_or_default();
+            let (ty, state) = with_xhr(cx, d, |r| (r.response_type.clone(), r.state)).unwrap_or_default();
             if ty.is_empty() || ty == "text" {
                 return sv(rt, &xhr_body_text(cx, d));
             }
             if state != 4 {
                 return Ok(Value::NULL);
             }
-            match ty.as_str() {
-                "document" => xhr_document(cx, rt, call.this, d),
-                "arraybuffer" => rt.array_buffer(&body).map_err(|e| cx.jerr(e)),
-                "blob" => {
-                    let ty = with_xhr(cx, d, |r| final_mime(r).to_string()).unwrap_or_default();
-                    data::new_blob(cx, rt, BlobData { bytes: body.into(), ty, file: None, path: None })
-                }
-                "json" => {
-                    let s = rt.string(&data::utf8_decode(&body))?;
-                    let f = cx.misc(rt, "jsonParse");
-                    match rt.call_raw(f, Value::UNDEFINED, &[s]) {
-                        Ok(v) => Ok(v),
-                        Err(e) if cx.is_term(e) => Err(e),
-                        Err(_) => Ok(Value::NULL),
-                    }
-                }
-                _ => Ok(Value::NULL),
+            if ty == "document" {
+                return xhr_document(cx, rt, call.this, d);
             }
+            xhr_response_object(cx, rt, call.this, d, &ty)
         })
         .accessor(
             "responseType",

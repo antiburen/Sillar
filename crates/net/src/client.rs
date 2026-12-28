@@ -184,6 +184,8 @@ impl Drop for Preconnect {
 pub(crate) struct Abort {
     pub cancel: Arc<AtomicBool>,
     socket: Mutex<Option<std::net::TcpStream>>,
+    /// Donde espera la descarga a que quien la lee le haga sitio.
+    pub room: crate::room::Room,
 }
 
 impl Abort {
@@ -199,6 +201,7 @@ impl Abort {
         if let Some(s) = self.socket().take() {
             sillar_sys::net::abort(&s);
         }
+        self.room.freed();
     }
 
     /// `s` es desde ahora el socket que cerrar si se corta.
