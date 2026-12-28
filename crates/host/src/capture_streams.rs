@@ -32,6 +32,12 @@ impl Processes {
             self.send_page(page, ToRenderer::Capture { page, doc, event });
             return;
         }
+        // Sin ningun aparato no hay nada que preguntar.
+        if self.cfg.capture.as_ref().is_some_and(|c| c.source.empty()) {
+            let event = CaptureEvent::Failed { request, error: CaptureError::NotFound };
+            self.send_page(page, ToRenderer::Capture { page, doc, event });
+            return;
+        }
         let mut acts = self.captures.sessions.start(who, request, exact, ideal);
         if let (Some(true), [Act::Ask { token, .. }]) = (granted, acts.as_slice()) {
             // Este documento ya lo tiene permitido: no se vuelve a preguntar.

@@ -16,7 +16,9 @@ mod linux;
 use linux as os;
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{ChildPeer, STREAM_SEND, receive_stream, send_stream, set_nonblocking, wait_stream};
+pub(crate) use linux::{ChildPeer, set_nonblocking};
+#[cfg(target_os = "linux")]
+pub use linux::{STREAM_SEND, receive_stream, send_stream, wait_stream};
 #[cfg(windows)]
 pub(crate) use windows::pipe_pair;
 

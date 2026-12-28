@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 /// Lo que se espera a que el otro conteste antes de darlo por colgado (como Chrome).
 const HUNG_AFTER: Duration = Duration::from_secs(20);
 
-/// Donde no hay a quien pasarle lo pedido (Linux, de momento), lo que se espera a que el otro
-/// acabe de cerrarse.
+/// En Linux, donde no se le puede pasar lo pedido (sin carpeta de ejecucion propia), lo que se espera a
+/// que el otro acabe de cerrarse.
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// Lo que se le puede preguntar al usuario cuando el perfil esta ocupado.
@@ -35,6 +35,10 @@ pub fn dialog(ask: Ask) -> bool {
         Ask::CloseOlder => (s::PROFILE_OLDER, Buttons::RetryCancel),
         Ask::Busy => (s::PROFILE_BUSY, Buttons::Ok),
     };
+    // En Linux no hay dialogos del sistema: que al menos se diga.
+    if cfg!(target_os = "linux") {
+        eprintln!("sillar: {}", s::PROFILE_BUSY_LINUX.get());
+    }
     message(s::APP_NAME, text, buttons)
 }
 
@@ -61,6 +65,10 @@ impl Launch {
     pub fn decode(data: &[u8]) -> Option<Launch> {
         let (&first, rest) = data.split_first()?;
         let text = std::str::from_utf8(rest).ok()?;
+        // En Linux el mensaje llega por un socket: ni otro primer byte ni caracteres de control.
+        if cfg!(target_os = "linux") && (first > 1 || text.chars().any(|c| c.is_control() && c != '\0')) {
+            return None;
+        }
         Some(Launch { incognito: first != 0, urls: text.split_terminator('\0').map(str::to_string).collect() })
     }
 }
@@ -101,7 +109,7 @@ pub fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str], ask: &
         };
         let Err(error) = held else { return Claim::Forwarded };
         if cfg!(target_os = "linux") && error.kind() == ErrorKind::Unsupported && started.elapsed() >= CLOSING {
-            eprintln!("sillar: otro Sillar tiene abierto este perfil, y en Linux aun no se le puede pasar lo pedido");
+            eprintln!("sillar: otro Sillar tiene abierto este perfil y no se le puede pasar lo pedido: {error}");
             return Claim::NotOpened;
         }
         if Instant::now() >= give_up {
@@ -157,21 +165,22 @@ mod tests {
         assert_eq!(Launch::decode(&long.encode()).unwrap().urls, ["y"]);
     }
 
-    /// Con el perfil tomado y sin mensajes entre procesos no se pregunta nada: el aviso no se
-    /// puede ensenar y nadie puede contestar.
+    /// Con el perfil tomado y sin nadie que recoja lo pedido no se abre ni se cierra a nadie: se dice que
+    /// esta ocupado, como en Windows.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_taken_profile_without_handoff_is_not_opened_nor_asked_about() {
+    fn a_taken_profile_without_handoff_is_not_opened() {
         let dir = std::env::temp_dir().join(format!("sillar-instancia-{}", std::process::id()));
         let held = SingleInstance::acquire(&name_of(&dir)).unwrap().expect("libre");
         let asked = std::cell::Cell::new(0);
         let request = Launch { incognito: false, urls: vec!["http://127.0.0.1/".into()] };
-        let claim = claim(&dir, &request, true, &[], &|_| {
+        let claim = claim(&dir, &request, true, &[], &|question| {
+            assert!(matches!(question, Ask::Busy));
             asked.set(asked.get() + 1);
             false
         });
         assert!(matches!(claim, Claim::NotOpened));
-        assert_eq!(asked.get(), 0);
+        assert_eq!(asked.get(), 1);
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }

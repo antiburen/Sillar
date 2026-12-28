@@ -213,6 +213,8 @@ pub struct Refusal {
     pub profile: bool,
     /// La capa que ha fallado y como.
     pub why: String,
+    /// Lo mismo, corto y en ingles; vacio si no se sabe mas.
+    pub cause: String,
 }
 
 /// Si el sistema no deja aislar, por que: se comprueba con un hijo que muere sin llegar a ejecutar
@@ -237,7 +239,7 @@ pub fn refusal() -> Option<Refusal> {
             None
         }
         Err(e) if e.kind() == io::ErrorKind::TimedOut => None,
-        Err(e) => Some(Refusal { profile: jail::lacks_profile(&e), why: e.to_string() }),
+        Err(e) => Some(Refusal { profile: jail::lacks_profile(&e), why: e.to_string(), cause: jail::cause_in_english(&e) }),
     }
 }
 

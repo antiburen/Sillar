@@ -2064,6 +2064,10 @@ pub trait Host {
     fn capture_streams(&mut self) -> bool {
         false
     }
+    /// No hay camaras que abrir.
+    fn no_camera(&mut self) -> bool {
+        false
+    }
     /// El documento empieza o deja de tener alguna pista de captura viva: con ella puede sonar sin
     /// gesto del usuario, como en Chrome.
     fn set_capturing(&mut self, _on: bool) {}

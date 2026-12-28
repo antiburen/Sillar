@@ -346,7 +346,8 @@ pub fn error_kind(e: &NetError, url: &Url, hsts: bool) -> ErrorKind {
         NetError::Decode(_) => net("ERR_CONTENT_DECODING_FAILED", s::err_invalid(&host)),
         NetError::TooLarge(_) => net("ERR_RESPONSE_TOO_LARGE", s::err_invalid(&host)),
         NetError::Io(k) => net("ERR_FILE_NOT_FOUND", format!("{} ({k:?})", s::ERR_FILE)),
-        other => net("ERR_FAILED", other.to_string()),
+        // El resto solo se describe en español.
+        other => net("ERR_FAILED", s::tr(other.to_string(), "The page couldn't be loaded.".into())),
     }
 }
 

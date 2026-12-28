@@ -1660,7 +1660,7 @@ impl App {
                             d.rec.total = d.rec.received;
                         }
                         Err(_) if d.rec.state == profile::DL_CANCELLED => d.remove_partial(),
-                        Err(_) => d.rec.state = profile::DL_FAILED,
+                        Err(_) => (d.rec.state, d.reason) = (profile::DL_FAILED, None),
                     }
                     if !d.incognito {
                         rec = Some(d.rec.clone());
@@ -1824,7 +1824,9 @@ impl App {
                         let url = head.url.clone();
                         let tr = self.windows[w].tabs[t].nav.as_ref().map_or(Transition::Typed, |n| n.transition);
                         self.windows[w].tabs[t].nav = None;
-                        return self.show_error(w, t, url, ErrorKind::Crashed(GoneReason::LaunchFailed(e)), tr);
+                        eprintln!("sillar: no se ha podido crear el proceso de la pagina: {e}");
+                        let why = crate::strings::launch_detail(e, sillar_strings::lang());
+                        return self.show_error(w, t, url, ErrorKind::Crashed(GoneReason::LaunchFailed(why)), tr);
                     }
                 }
             }

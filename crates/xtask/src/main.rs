@@ -86,6 +86,12 @@ cargo x <orden>
   minimos comparar <resultados>
       Compara un archivo de resultados (`suite clave valor`) con pruebas/minimos.txt.
 
+  compositor [--jaula <carpeta>] [--] <orden> [args...]
+      Linux: ejecuta la orden con un compositor de Wayland sin pantalla y sus propias carpetas, para
+      las pruebas que abren ventana: `cargo x compositor -- cargo x probar completo`. Con --jaula,
+      desde una copia en esa carpeta, que lo lanzado hereda: la que tenga un perfil de AppArmor con
+      `userns,` (Ubuntu 23.10 y posteriores).
+
   vigilar-pruebas <archivo-diff | ->
       Lee un diff unificado (`-`: de la entrada estandar, `git diff | cargo x vigilar-pruebas -`) y
       senala lo que puede debilitar las pruebas. Sale con 1 si encuentra algo.
@@ -182,6 +188,11 @@ fn main() -> ExitCode {
         Some("tabla") => tabla::ejecutar(&raiz, tiene("--rapida"), valor("--paralelo").as_deref(), valor("--salida").as_deref()),
         Some("suites") => probar::suites(&raiz, valor("--solo").as_deref(), valor("--salida").as_deref(), tiene("--exigir")),
         Some("minimos") if args.get(1).map(String::as_str) == Some("comparar") => comparar_minimos(&raiz, args.get(2)),
+        Some("compositor") => {
+            let mut c = proceso::cargo(&raiz);
+            c.args(["run", "--quiet", "-p", "sillar-compositor", "--features", "pruebas", "--"]).args(&args[1..]);
+            proceso::ejecutar("compositor", &mut c).0
+        }
         Some("vigilar-pruebas") => vigilar_pruebas(&raiz, args.get(1)),
         Some("vigilar-alcance") => vigilar_alcance(&raiz, &args[1..]),
         Some("api") => api::escribir(&raiz),

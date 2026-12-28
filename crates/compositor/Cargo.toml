@@ -1,0 +1,22 @@
+[package]
+name = "sillar-compositor"
+description = "Solo para pruebas: el compositor de Wayland sin pantalla, en un socket, para lanzar el navegador sin escritorio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Sin ella no lleva nada: asi compilar todo el espacio de trabajo no activa las `pruebas` de `sys`.
+pruebas = ["dep:sillar-sys", "dep:sillar-wayland", "sillar-sys/pruebas", "sillar-wayland/pruebas"]
+
+[dependencies]
+sillar-sys = { workspace = true, optional = true }
+sillar-wayland = { workspace = true, optional = true }
+
+[[bin]]
+name = "sillar-compositor"
+path = "src/main.rs"
+
+[lints]
+workspace = true

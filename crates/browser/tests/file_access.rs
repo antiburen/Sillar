@@ -41,8 +41,10 @@ fn serve(mut s: TcpStream) -> Option<()> {
         let n = s.read(&mut b).ok().filter(|&n| n > 0)?;
         buf.extend_from_slice(&b[..n]);
     }
-    let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", PAGE.len());
-    s.write_all(out.as_bytes()).and_then(|_| s.write_all(PAGE.as_bytes())).ok()
+    // El navegador dice `Win32` en todas partes: si el disco distingue mayusculas lo dice la prueba.
+    let page = PAGE.replace("DISCO_SIN_MAYUSCULAS", if cfg!(windows) { "true" } else { "false" });
+    let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", page.len());
+    s.write_all(out.as_bytes()).and_then(|_| s.write_all(page.as_bytes())).ok()
 }
 
 fn server() -> u16 {
@@ -97,7 +99,9 @@ const all = async it => { const out = []; for await (const v of it) out.push(v);
   const y = await sub.getFileHandle('y.txt');
   check('dentro', await (await y.getFile()).text(), 'igriega');
   check('resolve', [await dir.resolve(y), await dir.resolve(dir), await sub.resolve(dir), await dir.resolve(a)], [['sub', 'y.txt'], [], null, null]);
-  check('mismo por dos caminos', await (await dir.getDirectoryHandle('SUB')).isSameEntry(sub), true);
+  // Donde el disco distingue mayusculas, otro nombre es otra entrada: no la hay.
+  if (DISCO_SIN_MAYUSCULAS) check('mismo por dos caminos', await (await dir.getDirectoryHandle('SUB')).isSameEntry(sub), true);
+  else check('otras mayusculas', await failed(dir.getDirectoryHandle('SUB')), 'NotFoundError');
   check('errores', [
     await failed(dir.getFileHandle('nada')), await failed(dir.getFileHandle('sub')), await failed(dir.getDirectoryHandle('x.txt')),
     await failed(dir.getFileHandle('..')), await failed(dir.getFileHandle('a/b')),

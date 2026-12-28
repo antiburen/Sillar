@@ -3,31 +3,34 @@
 //! no cuentan, para que un doble clic, o un clic o una tecla que iban a otra cosa, no contesten lo
 //! que no se ha llegado a leer. Aqui esta tambien el reloj de esos plazos, que las pruebas paran y adelantan.
 
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
+
 use sillar_protocol::{PageId, RequestId};
 use std::time::{Duration, Instant};
 
 /// Lo que tiene que llevar pintada una pregunta para poder contestarla.
-pub(crate) const ARM_DELAY: Duration = Duration::from_millis(500);
+pub const ARM_DELAY: Duration = Duration::from_millis(500);
 
 /// El reloj de los plazos de las preguntas: el del sistema, o uno parado que mueve el guion de
 /// pruebas.
 #[derive(Default)]
-pub(crate) struct Clock(Option<Instant>);
+pub struct Clock(Option<Instant>);
 
 impl Clock {
-    pub(crate) fn now(&self) -> Instant {
+    pub fn now(&self) -> Instant {
         self.0.unwrap_or_else(Instant::now)
     }
 
     /// Para el reloj (si no lo estaba) y lo adelanta.
-    pub(crate) fn advance(&mut self, by: Duration) {
+    pub fn advance(&mut self, by: Duration) {
         self.0 = Some(self.now() + by);
     }
 }
 
 /// Que pregunta es: la de una pestana y una peticion concretas.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) enum Question {
+pub enum Question {
     Permission(u64, PageId, RequestId),
     /// Descargar varios archivos: la pestana y el origen.
     Downloads(u64, String),
@@ -38,24 +41,24 @@ pub(crate) enum Question {
 
 /// La pregunta pintada en una ventana y la que habia al bajar el boton.
 #[derive(Default)]
-pub(crate) struct QuestionGuard {
+pub struct QuestionGuard {
     shown: Option<(Question, Instant)>,
     pressed: Option<Question>,
     /// La pregunta cuyos botones tienen el foco del teclado.
-    pub(crate) focused: Option<Question>,
+    pub focused: Option<Question>,
 }
 
 impl QuestionGuard {
     /// Lo que se acaba de pintar (`None`: ninguna a la vista). Otra pregunta, o la misma despues
     /// de haber estado tapada, empieza su plazo de nuevo.
-    pub(crate) fn painted(&mut self, question: Option<Question>, now: Instant) {
+    pub fn painted(&mut self, question: Option<Question>, now: Instant) {
         if self.shown.as_ref().map(|s| &s.0) != question.as_ref() {
             self.shown = question.map(|q| (q, now));
         }
     }
 
     /// La ventana vuelve a activarse: el plazo empieza de nuevo.
-    pub(crate) fn restart(&mut self, now: Instant) {
+    pub fn restart(&mut self, now: Instant) {
         self.pressed = None;
         if let Some(s) = &mut self.shown {
             s.1 = now;
@@ -63,13 +66,13 @@ impl QuestionGuard {
     }
 
     /// Baja el boton: se apunta la pregunta que se podia contestar en ese momento.
-    pub(crate) fn press(&mut self, now: Instant) {
+    pub fn press(&mut self, now: Instant) {
         let armed = self.shown.as_ref().filter(|s| now.saturating_duration_since(s.1) >= ARM_DELAY);
         self.pressed = armed.map(|s| s.0.clone());
     }
 
     /// Baja una tecla que contesta: como el boton, pero una repetida (mantenida) no vale.
-    pub(crate) fn press_key(&mut self, now: Instant, repeat: bool) {
+    pub fn press_key(&mut self, now: Instant, repeat: bool) {
         self.press(now);
         if repeat {
             self.pressed = None;
@@ -78,7 +81,7 @@ impl QuestionGuard {
 
     /// Se suelta el boton sobre una respuesta: vale si `current`, la pregunta que se contestaria,
     /// es la que habia al bajarlo.
-    pub(crate) fn release(&mut self, current: Option<Question>) -> bool {
+    pub fn release(&mut self, current: Option<Question>) -> bool {
         let pressed = self.pressed.take();
         let valid = pressed.is_some() && pressed == current;
         if valid {

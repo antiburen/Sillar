@@ -22,6 +22,9 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
   `SOURCE_DATE_EPOCH` (fixed without it), so the same executable gives the same bytes. It refuses an executable that
   carries the home or repository path (build with `--remap-path-prefix`) or the test hooks; `--exigir` also refuses
   one that needs a glibc newer than 2.35.
+- `cargo x compositor [--jaula <dir>] [--] <command>`: Linux only. Runs the command with the headless Wayland
+  compositor of `sillar-compositor` and its own private folders, so the tests that open a window need no desktop.
+  `--jaula` runs it from a copy in that folder, whose AppArmor profile (with `userns,`) everything launched inherits.
 - `cargo x comprobar [--sin-formato] [--sin-clippy]` (check; the flags skip formatting and clippy):
   - formatting (the `pruebas/formato-pendiente.txt` list, files still pending formatting, only shrinks) and clippy with `-D warnings`;
   - `unsafe` only in the crates listed in `CRATES_UNSAFE` (`src/confinamiento.rs`: `crates/sys`, `crates/arch`; the workspace lints

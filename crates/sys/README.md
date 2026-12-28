@@ -52,8 +52,9 @@ Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
   takes.
 
 
-With the `pruebas` feature, Linux also has `fake_compositor`: the fake Wayland compositor of `sillar-wayland` served on
-a socket, so that a test can run the whole browser without a desktop.
+In Linux, `ipc` also has the socket through which a second launch hands its address and activation token to the
+running browser (`EventLoop::listen`, `send_to_loop`), and with the `pruebas` feature `ipc::stream`, the stream
+sockets with descriptors that the test compositor (`sillar-compositor`) is served on.
 
 ## Security invariants
 - Every `unsafe` block carries `// SAFETY:` and sits behind a safe function: no caller

@@ -24,6 +24,7 @@ sillar-protocol.workspace = true
 sillar-engine.workspace = true
 sillar-media.workspace = true
 sillar-strings.workspace = true
+sillar-question-guard.workspace = true
 sillar-mediaproc.workspace = true
 sillar-gpuproc.workspace = true
 sillar-renderer.workspace = true
@@ -51,6 +52,7 @@ sillar-webgl.workspace = true
 sillar = { path = ".", features = ["pruebas"] }
 sillar-sys = { workspace = true, features = ["pruebas"] }
 sillar-mediahost = { workspace = true, features = ["pruebas"] }
+sillar-compositor = { workspace = true, features = ["pruebas"] }
 sillar-sys-gpu.workspace = true
 sillar-crypto.workspace = true
 

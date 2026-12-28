@@ -13,6 +13,9 @@ crate sillar-sys-ffi    0
 # El aislamiento en Linux (con unsafe): lanzar un proceso aislado y lo que se quita a si mismo.
 crate sillar-sys-jail   1  sillar-sys-ffi
 crate sillar-sys        2  sillar-sys-ffi sillar-sys-jail sillar-wayland sillar-xkb sillar-dbus sillar-desktop sillar-zoneinfo
+crate sillar-compositor 3  sillar-sys sillar-wayland
+# La guarda de las preguntas, fuera del navegador: ahi esta en su tope de lineas.
+crate sillar-question-guard 1  sillar-protocol
 crate sillar-arch       0
 crate sillar-strings    0
 # Las ventanas de Linux sin el sistema: el cliente de Wayland y el mapa de teclado.
@@ -228,7 +231,7 @@ crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url si
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost
+crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost sillar-question-guard dev:sillar-compositor
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

@@ -4,7 +4,7 @@
 
 pub(crate) mod window;
 
-use crate::ipc::{self, SharedMemory};
+use crate::ipc::{self, SharedMemory, loops};
 use crate::window::{Event, HitArea, Image, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
 use sillar_desktop::bus;
 pub(crate) use sillar_desktop::{read_data, wayland_socket as connect_with};
@@ -21,6 +21,7 @@ use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 /// Lo que se espera al compositor al conectar y al crear una ventana.
@@ -155,6 +156,10 @@ pub(crate) struct Shared {
     pub(crate) image: RefCell<Option<(u32, Image)>>,
     /// Quien sigue los ajustes del escritorio.
     pub(crate) desktop: RefCell<Option<bus::Watcher>>,
+    /// El socket por el que otro proceso nos manda datos, y por donde los entrega su hilo.
+    pub(crate) listening: RefCell<Option<(loops::Listener, Receiver<loops::Incoming>)>>,
+    /// El testigo de activacion del ultimo mensaje, sin gastar.
+    pub(crate) activation: RefCell<Option<String>>,
 }
 
 impl Shared {
@@ -177,6 +182,8 @@ impl Shared {
             running: Cell::new(false),
             image: RefCell::default(),
             desktop: RefCell::default(),
+            listening: RefCell::default(),
+            activation: RefCell::default(),
         };
         let deadline = Instant::now() + PATIENCE;
         while !shared.client.borrow().ready() {
@@ -226,6 +233,13 @@ impl Shared {
             // Primero se vacia y luego se baja la marca: un `wake` entre medias queda cubierto por este.
             if self.wake.pending.swap(false, Ordering::AcqRel) {
                 self.queue.borrow_mut().push_back(Event::Wake);
+            }
+        }
+        if let Some((_, messages)) = &*self.listening.borrow() {
+            for message in messages.try_iter() {
+                self.activation.replace(message.token.clone());
+                message.taken();
+                self.queue.borrow_mut().push_back(Event::Message(message.data));
             }
         }
         if self.desktop.borrow().as_ref().is_some_and(bus::Watcher::take_change) {

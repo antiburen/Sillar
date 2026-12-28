@@ -5,9 +5,11 @@
 //! contesta «no disponible» o no hace nada, segun permita la firma.
 
 use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
+use crate::ipc::loops;
+use crate::process::{Process, ProcessAccess};
 use crate::window::{
-    Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, PanelButton, PanelState, Rect, SizeState,
-    TimerId, WindowAttributes, WindowEvent, WindowId,
+    Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, Modifiers, PanelButton, PanelState, Rect,
+    SizeState, TimerId, WindowAttributes, WindowEvent, WindowId,
 };
 use sillar_desktop::bus;
 use sillar_sys_ffi::linux as libc;
@@ -128,10 +130,28 @@ impl EventLoop {
         Ok(EventLoop { shared })
     }
 
-    /// Aun nadie puede encontrar este bucle desde otro proceso: ver [`send_to_loop`].
-    pub fn listen(&self, _name: &str) {}
+    /// Desde ahora otros procesos del usuario pueden encontrar este bucle por `name` y enviarle datos, que
+    /// llegan como [`Event::Message`] (ver [`send_to_loop`]). Solo quien tiene `name` para si. Sin
+    /// `XDG_RUNTIME_DIR` cerrada al usuario no se escucha, y se dice.
+    pub fn listen(&self, name: &str) {
+        let (messages, received) = std::sync::mpsc::channel();
+        let wake = Arc::clone(&self.shared.wake);
+        let deliver = move |m| {
+            let sent = wake.alive.load(Ordering::Acquire) && messages.send(m).is_ok();
+            // Sin `pending`: no es un `Wake` de nadie. Si no cabe, el bucle ya tiene con que despertar.
+            let _ = (&wake.write).write(&[0]);
+            sent
+        };
+        match loops::listen(name, MAX_LOOP_MESSAGE, deliver) {
+            Ok(listener) => *self.shared.listening.borrow_mut() = Some((listener, received)),
+            Err(e) => eprintln!("sillar: otro arranque no podra pasarle nada a este: {e}"),
+        }
+    }
 
-    pub fn stop_listening(&self) {}
+    /// Deja de aceptar datos: quien los envie despues recibe un error.
+    pub fn stop_listening(&self) {
+        self.shared.listening.take();
+    }
 
     pub fn proxy(&self) -> EventLoopProxy {
         EventLoopProxy { wake: Arc::clone(&self.shared.wake) }
@@ -206,6 +226,7 @@ impl EventLoop {
 impl Drop for EventLoop {
     fn drop(&mut self) {
         self.shared.wake.alive.store(false, Ordering::Release);
+        self.stop_listening();
         self.shared.desktop.take();
         LOOP_ON_THREAD.with(|c| c.set(false));
     }
@@ -224,15 +245,27 @@ pub fn prefers_reduced_motion() -> bool {
     bus::reduced_motion()
 }
 
-pub fn send_to_loop(_name: &str, _data: &[u8], _wait: Duration) -> io::Result<()> {
-    Err(missing())
+/// Envia `data` al bucle que escucha con `name` en otro proceso del usuario, con el testigo de activacion
+/// (`XDG_ACTIVATION_TOKEN`) con el que arranco este, y espera como mucho `wait` a que lo recoja.
+pub fn send_to_loop(name: &str, data: &[u8], wait: Duration) -> io::Result<()> {
+    if data.len() > MAX_LOOP_MESSAGE {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "mensaje demasiado grande"));
+    }
+    loops::send(name, data, wait)
 }
 
-pub fn end_loop_owner(_name: &str, _exe: &Path) -> io::Result<()> {
-    Err(missing())
+/// Termina el proceso dueno del bucle que escucha con ese `name`, solo si ejecuta `exe`, y espera a que
+/// acabe. Para un navegador colgado.
+pub fn end_loop_owner(name: &str, exe: &Path) -> io::Result<()> {
+    let pid = loops::owner(name)?;
+    let process = Process::open(pid, ProcessAccess::Manage)?;
+    if pid == crate::process::current_pid() || std::fs::canonicalize(process.image_path()?)? != std::fs::canonicalize(exe)? {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "no es este programa"));
+    }
+    process.terminate(Duration::from_secs(20))
 }
 
-/// No hay bucles que escuchen, ni por tanto un navegador sin ventana.
+/// Wayland no deja ver las ventanas de otros, y no hay versiones publicadas que no se anunciaran.
 pub fn silent_browser_running(_exes: &[&str]) -> bool {
     false
 }
@@ -307,8 +340,13 @@ impl Window {
         self.shared.client.borrow().popup_rect(self.id)
     }
 
-    pub fn new_floating(_el: &EventLoop, _title: &str, _rect: Rect, _min_size: (u32, u32), _topmost: bool) -> io::Result<Window> {
-        Err(missing())
+    /// Una ventana aparte, oculta hasta [`show`](Self::show), del tamano de `rect`. Wayland no deja ponerla
+    /// encima de las demas (`topmost`) ni elegir su sitio.
+    pub fn new_floating(el: &EventLoop, title: &str, rect: Rect, min_size: (u32, u32), _topmost: bool) -> io::Result<Window> {
+        let attrs = WindowAttributes { title: title.into(), min_size, visible: false, ..Default::default() };
+        let window = Window::new(el, &attrs)?;
+        window.set_outer_rect(rect);
+        Ok(window)
     }
 
     fn info(&self) -> Option<wl::Info> {
@@ -363,8 +401,22 @@ impl Window {
         self.send(|c, id| c.set_minimized(id));
     }
 
+    /// Para las pruebas: ademas espera a que el compositor lo cuente y adelanta sus avisos a lo que ya
+    /// esperaba en la cola, como en Windows. Un compositor que no lo cuente agota el plazo y se sigue.
     pub fn minimize_without_activating(&self) {
         self.minimize();
+        let deadline = Instant::now() + PATIENCE;
+        while !self.is_minimized() && self.shared.wait_for(deadline).is_ok() {}
+        let mut queue = self.shared.queue.borrow_mut();
+        let mine = |e: &Event| matches!(e, Event::Window { id, .. } if id.0 == self.id as usize);
+        let (first, rest): (Vec<_>, Vec<_>) = queue.drain(..).partition(mine);
+        queue.extend(first.into_iter().chain(rest));
+    }
+
+    /// Para las pruebas. En Wayland una ventana minimizada solo la devuelve el usuario desde el escritorio:
+    /// se pide con un testigo inventado, que un compositor de verdad ignora y el de pruebas atiende por el.
+    pub fn restore_as_the_user_would(&self) {
+        self.send(|c, id| c.activate(id, "prueba").map(drop));
     }
 
     pub fn maximize(&self) {
@@ -379,7 +431,13 @@ impl Window {
         }
     }
 
-    pub fn activate(&self) {}
+    /// Wayland solo deja traer una ventana al frente con el testigo de quien lo pide (`xdg-activation-v1`): el
+    /// que trajo el ultimo mensaje de otro proceso. Sin el, o sin el protocolo, no pasa nada.
+    pub fn activate(&self) {
+        if let Some(token) = self.shared.activation.take() {
+            self.send(|c, id| c.activate(id, &token).map(drop));
+        }
+    }
 
     pub fn is_maximized(&self) -> bool {
         self.info().is_some_and(|i| i.state == wl::State::Maximized)
@@ -616,7 +674,11 @@ impl Window {
 
     pub fn set_aspect(&self, _aspect: (u32, u32)) {}
 
-    pub fn simulate_mouse_move(&self, _x: i32, _y: i32) {}
+    /// Como si el raton se moviera ahi: el suceso llega por el bucle. Para las pruebas.
+    pub fn simulate_mouse_move(&self, x: i32, y: i32) {
+        let event = WindowEvent::MouseMove { x, y, area: HitArea::Client, mods: Modifiers::default() };
+        self.shared.queue.borrow_mut().push_back(Event::Window { id: WindowId(self.id as usize), event });
+    }
 
     /// Encierra el puntero en la ventana y lo esconde; `unadjusted`: sin la aceleracion del sistema. `false`
     /// si no puede (sin las extensiones, o sin el puntero y el teclado en ella) o el compositor no lo pone.

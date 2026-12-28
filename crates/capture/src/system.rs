@@ -132,6 +132,10 @@ impl System {
 
 /// Los del equipo. Ninguna prueba llega aqui.
 fn devices() -> io::Result<Vec<Device>> {
+    // En Linux todavia no se enumeran: la lista esta vacia.
+    if cfg!(target_os = "linux") {
+        return Ok(Vec::new());
+    }
     // Antes de leer, para no perderse lo que cambie mientras tanto.
     sillar_sys_capture::watch();
     compose(sillar_sys_capture::audio_devices()?, sillar_sys_capture::cameras())

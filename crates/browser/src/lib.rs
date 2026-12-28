@@ -43,7 +43,7 @@ pub mod page_pointer;
 mod pages;
 pub(crate) use sillar_profile::permission_policy;
 mod power;
-pub(crate) mod question_guard;
+use sillar_question_guard as question_guard;
 mod question_keys;
 mod reader;
 mod reader_keys;

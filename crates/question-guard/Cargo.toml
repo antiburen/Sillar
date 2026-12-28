@@ -1,0 +1,13 @@
+[package]
+name = "sillar-question-guard"
+description = "Cuando vale la respuesta a una pregunta de la interfaz: solo si ya estaba a la vista"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-protocol.workspace = true
+
+[lints]
+workspace = true

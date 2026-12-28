@@ -117,10 +117,13 @@ pub fn crash_text(r: &GoneReason) -> String {
             pick("El proceso de la página se ha cerrado. Vuelve a cargarla para intentarlo de nuevo.", "The page's process has closed. Reload it to try again.")
                 .into()
         }
-        GoneReason::Killed(why) => tr(
-            format!("Sillar ha cerrado el proceso de la página porque envió un mensaje no permitido ({why})."),
-            format!("Sillar closed the page's process because it sent a message that isn't allowed ({why})."),
-        ),
+        GoneReason::Killed(why) => {
+            let why = kill_detail(why, lang());
+            tr(
+                format!("Sillar ha cerrado el proceso de la página porque envió un mensaje no permitido{why}."),
+                format!("Sillar closed the page's process because it sent a message that isn't allowed{why}."),
+            )
+        }
         GoneReason::OutOfMemory => pick(
             "Sin memoria: la página ha superado el límite de memoria y se ha cerrado.",
             "Out of memory: the page went over its memory limit and was closed.",
@@ -133,10 +136,27 @@ pub fn crash_text(r: &GoneReason) -> String {
     }
 }
 
+/// El motivo de una expulsion entre parentesis. Los de un mensaje invalido son textos internos,
+/// solo en español: en ingles se dicen nada mas en la salida del programa.
+fn kill_detail(why: &str, lang: Lang) -> String {
+    if lang == Lang::En && why != sillar_strings::FRAME_HUNG.get() { String::new() } else { format!(" ({why})") }
+}
+
+/// El fallo al crear el proceso de una pagina, en el idioma de la interfaz. Los nuestros estan en
+/// español: en ingles queda el numero de error del sistema, y el texto entero en la salida.
+pub fn launch_detail(error: String, lang: Lang) -> String {
+    if lang == Lang::Es {
+        return error;
+    }
+    let number = error.rsplit_once("os error ").and_then(|(_, n)| n.trim_end_matches(')').parse::<i32>().ok());
+    number.map_or_else(|| "internal error".to_string(), |n| format!("system error {n}"))
+}
+
 /// Por que no se abre ninguna pagina (ver [`crash_text`]): el sistema no deja aislarlas. Con lo que
 /// hay que instalar o cambiar.
 #[cfg(target_os = "linux")]
 pub fn unisolated_text(r: &sillar_sys::sandbox::Refusal) -> String {
+    let detail = refusal_detail(r, lang());
     let how = if r.profile {
         pick(
             "Falta el perfil de AppArmor de Sillar: instala su paquete, que lo deja en /opt/sillar con el perfil. Si ya está ahí, cárgalo con: sudo apparmor_parser -r /etc/apparmor.d/sillar",
@@ -148,11 +168,20 @@ pub fn unisolated_text(r: &sillar_sys::sandbox::Refusal) -> String {
             "Linux 5.15 or later with Landlock, seccomp and unprivileged user namespaces is needed. In a container its security profile usually prevents them; on an old Debian, enable them with: sudo sysctl kernel.unprivileged_userns_clone=1",
         )
     };
-    let why = &r.why;
     tr(
-        format!("Este sistema no deja aislar las páginas, y sin aislarlas no se abre ninguna. {how}\nDetalle: {why}"),
-        format!("This system doesn't allow pages to be isolated, and none is opened without isolation. {how}\nDetails: {why}"),
+        format!("Este sistema no deja aislar las páginas, y sin aislarlas no se abre ninguna. {how}{detail}"),
+        format!("This system doesn't allow pages to be isolated, and none is opened without isolation. {how}{detail}"),
     )
+}
+
+/// La linea del detalle tecnico, en el idioma de la interfaz; ninguna si no hay nada que decir.
+#[cfg(target_os = "linux")]
+fn refusal_detail(r: &sillar_sys::sandbox::Refusal, lang: Lang) -> String {
+    match lang {
+        Lang::Es => format!("\nDetalle: {}", r.why),
+        Lang::En if r.cause.is_empty() => String::new(),
+        Lang::En => format!("\nDetails: {}", r.cause),
+    }
 }
 
 pub fn internal_title(i: Internal) -> &'static str {
@@ -176,9 +205,22 @@ mod isolation_tests {
     #[test]
     fn a_refusal_says_how_to_install_and_which_layer_failed() {
         for profile in [true, false] {
-            let text = unisolated_text(&sillar_sys::sandbox::Refusal { profile, why: "la capa que sea".into() });
+            let text = unisolated_text(&sillar_sys::sandbox::Refusal { profile, why: "la capa que sea".into(), cause: String::new() });
             assert_eq!(text.contains("sudo apparmor_parser -r /etc/apparmor.d/sillar"), profile, "{text}");
             assert!(text.contains("la capa que sea"), "{text}");
         }
+    }
+
+    /// Con la interfaz en ingles el detalle no sale en español.
+    #[test]
+    fn the_technical_detail_follows_the_interface_language() {
+        let refusal = |cause: &str| sillar_sys::sandbox::Refusal { profile: true, why: "la capa que sea".into(), cause: cause.into() };
+        assert_eq!(refusal_detail(&refusal("errno 13"), Lang::Es), "\nDetalle: la capa que sea");
+        assert_eq!(refusal_detail(&refusal("errno 13"), Lang::En), "\nDetails: errno 13");
+        assert_eq!(refusal_detail(&refusal(""), Lang::En), "");
+        assert_eq!(kill_detail("trozo de mensaje fuera de sitio", Lang::En), "");
+        assert_eq!(kill_detail("trozo de mensaje fuera de sitio", Lang::Es), " (trozo de mensaje fuera de sitio)");
+        assert_eq!(launch_detail("no se pudo (os error 1450)".into(), Lang::En), "system error 1450");
+        assert_eq!(launch_detail("el perfil no coincide".into(), Lang::En), "internal error");
     }
 }

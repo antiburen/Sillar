@@ -1756,6 +1756,9 @@ impl w::Host for Bridge {
     fn capture_streams(&mut self) -> bool {
         self.services(false, |s| s.capture_streams())
     }
+    fn no_camera(&mut self) -> bool {
+        cfg!(target_os = "linux")
+    }
     fn set_capturing(&mut self, on: bool) {
         self.view((), |v, _| v.shared.media.borrow_mut().capturing = on);
     }

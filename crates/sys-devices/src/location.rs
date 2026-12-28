@@ -44,10 +44,12 @@ pub trait Provider: Send + Sync + std::fmt::Debug {
     fn watch(&self, high_accuracy: bool, report: Report) -> Box<dyn Subscription>;
 }
 
-/// El proveedor de Windows.
+/// El proveedor del sistema.
 pub fn system() -> Option<Arc<dyn Provider>> {
     #[cfg(windows)]
     return Some(Arc::new(system::Windows));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return Some(Arc::new(crate::absent::Absent));
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }

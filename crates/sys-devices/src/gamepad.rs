@@ -34,6 +34,8 @@ pub trait Pads: Send + Sync + std::fmt::Debug {
 pub fn system() -> Option<Arc<dyn Pads>> {
     #[cfg(windows)]
     return system::XInput::load().map(|x| Arc::new(x) as Arc<dyn Pads>);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return Some(Arc::new(crate::absent::Absent));
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }

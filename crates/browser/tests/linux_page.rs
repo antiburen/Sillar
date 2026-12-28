@@ -8,7 +8,7 @@
 #![cfg(target_os = "linux")]
 #![forbid(unsafe_code)]
 
-use sillar_sys::fake_compositor::Compositor;
+use sillar_compositor::Compositor;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::DirBuilderExt;

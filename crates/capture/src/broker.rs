@@ -76,9 +76,15 @@ pub enum Source {
 }
 
 impl Source {
-    /// Si se puede capturar de ella. De los aparatos del equipo aun no esta escrito.
+    /// Si las paginas pueden pedir sus flujos. De los aparatos del equipo aun no esta escrito; en
+    /// Linux ni se enumeran, y pedirlos contesta que no hay.
     pub fn captures(self) -> bool {
-        self == Source::Fake
+        self == Source::Fake || self.empty()
+    }
+
+    /// Una fuente sin ningun aparato.
+    pub fn empty(self) -> bool {
+        cfg!(target_os = "linux") && self == Source::System
     }
 }
 

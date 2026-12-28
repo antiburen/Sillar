@@ -1854,6 +1854,8 @@ impl Runner {
                         win.minimize_without_activating();
                     } else {
                         win.show(false);
+                        #[cfg(target_os = "linux")]
+                        win.restore_as_the_user_would();
                     }
                     return false;
                 }

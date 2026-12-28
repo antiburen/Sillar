@@ -638,6 +638,23 @@ fn automatic_downloads_need_permission_after_the_first() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Sin selector de archivos, «preguntar donde guardar» no cancela la descarga: va a la carpeta de
+/// descargas y la lista dice por que. Solo Linux: en Windows hay dialogo.
+#[cfg(target_os = "linux")]
+#[test]
+fn asking_where_to_save_without_a_picker_keeps_the_file_and_says_so() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let (port, _counters) = server("<!doctype html><title>nada</title>");
+    let script = format!("navegar http://127.0.0.1:{port}/dl1\nesperar_descargas 1 120\ndescargas lista.txt\nsalir\n");
+    let (dir, _) = run("sin-selector", &script, |p| p.settings.ask_download_location = true);
+    assert_eq!(downloaded(&dir), ["archivo.bin"]);
+    let list = std::fs::read_to_string(dir.join("lista.txt")).unwrap();
+    assert!(list.contains(&format!("archivo.bin: {}", sillar_strings::DL_NO_PICKER.get())), "{list}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Los archivos descargados (`cola<i>` o `post<i>`), cada uno con su contenido.
 fn queue_files(dir: &std::path::Path, files: impl Iterator<Item = String>) {
     let mut want: Vec<String> = files.map(|f| format!("{f}.bin")).collect();
