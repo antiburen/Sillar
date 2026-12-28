@@ -10,7 +10,7 @@ pub(crate) mod blankframe;
 mod text;
 mod transition;
 
-pub(crate) use text::draw_run;
+pub(crate) use sillar_engine_paint::draw_run;
 
 use crate::compose::{Composer, Composition, Frame, ScrollOrder, Space};
 use crate::controls;

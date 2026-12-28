@@ -31,6 +31,7 @@ sillar-drag.workspace = true
 sillar-engine-highlight.workspace = true
 sillar-engine-media.workspace = true
 sillar-engine-paint.workspace = true
+sillar-engine-controls.workspace = true
 sillar-engine-host.workspace = true
 sillar-engine-svg.workspace = true
 sillar-pictures.workspace = true

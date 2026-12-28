@@ -206,12 +206,15 @@ crate sillar-engine-a11y 7 sillar-a11y sillar-css sillar-dom sillar-editing sill
 # El contrato con quien incrusta el motor (`Host` y sus tipos): sin el motor, sin red y sin protocolo.
 crate sillar-engine-host 8 sillar-compose sillar-drag sillar-engine-media sillar-formvalue sillar-gfx sillar-js sillar-media sillar-pool sillar-text sillar-webapi-core sillar-webapi-host
 
+# Capa 8: piezas del motor encima de sillar-engine-paint. Los controles nativos, sin la vista del motor.
+crate sillar-engine-controls 8 sillar-compose sillar-css sillar-dom sillar-editing sillar-engine-paint sillar-gfx sillar-layout sillar-strings sillar-text
+
 # Capa 8: motor de paginas (nunca net ni el protocolo: no conoce procesos ni red; ver `prohibido`). No depende
 # de sys directamente, pero lo alcanza por sillar-webapi-core -> sillar-crypto -> sillar-sys: pendiente de partir
 # sillar-sys (docs/CRATE-SPLIT.md).
 crate sillar-engine-svg 6 sillar-css sillar-dom sillar-gfx sillar-layout sillar-smil sillar-svg sillar-text sillar-webapi-host
 crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sillar-layout sillar-svg sillar-text
-crate sillar-engine     9  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-engine-a11y sillar-a11y sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
+crate sillar-engine     9  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-engine-controls sillar-engine-a11y sillar-a11y sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
 crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-nettiming sillar-html sillar-opfs sillar-host-sw sillar-corners
@@ -276,6 +279,7 @@ excepcion sillar-webapi-forms    2655  2027-06-30  sin los dialogos (sillar-weba
 excepcion sillar-webapi-devices  2120  2027-06-30  crate nuevo y pequeno: su tamano actual mas un 10 %
 excepcion sillar-engine         24464  2027-06-30  tras sacar los medios a sillar-engine-media: su tamano con arrastrar y soltar mas 800
 excepcion sillar-engine-paint     1654  2027-06-30  crate nuevo: su tamano al separarlo mas 300
+excepcion sillar-engine-controls 1452  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-engine-media    2418  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-engine-host        1460  2027-06-30  crate nuevo: su tamano al separarlo mas 300
 excepcion sillar-host-sw           1372  2027-06-30  crate nuevo: su tamano al separarlo mas 300

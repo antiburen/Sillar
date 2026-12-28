@@ -18,7 +18,7 @@ use crate::limits::*;
 use crate::paint::Canvas;
 use crate::selection::{Find, Selection};
 use crate::svg;
-use crate::util::{self, trim};
+use crate::util::trim;
 use sillar_css::values::{Content, ContentItem, FieldSizing, Size, Transform, UrlRef};
 use sillar_css::{
     ComputedStyle, DeclarationBlock, Device, ElementState, LengthPercentage, MediaList, ParseOptions, PropertyValue, PseudoElement, StateFlags, StyleEngine,
@@ -2769,11 +2769,6 @@ fn split_top(s: &str) -> Vec<&str> {
     }
     out.push(&s[start..]);
     out
-}
-
-/// Texto alternativo reducido a una linea.
-pub(crate) fn alt_text(s: &str) -> String {
-    util::collapse(util::truncate(s, 4096))
 }
 
 #[cfg(test)]

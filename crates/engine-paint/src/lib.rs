@@ -24,10 +24,10 @@ use sillar_compose::display::Recorder;
 use sillar_css::values::{BlendMode as CssBlend, ImageRendering, UrlRef};
 use sillar_css::{AbsColor, ComputedStyle, StyleEngine, VisitedColors};
 use sillar_dom::{Document, NodeId};
-use sillar_gfx::{BlendMode, Color, Image as Bitmap, ImageQuality, Rect};
+use sillar_gfx::{BlendMode, Color, GlyphInstance, Image as Bitmap, ImageQuality, Rect};
 use sillar_layout::Layout;
 use sillar_svg::{Hidden, Resources};
-use sillar_text::TextShaper;
+use sillar_text::{Font, ShapedRun, TextShaper};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -123,6 +123,19 @@ pub fn scaled(s: f32, r: sillar_layout::Rect) -> Rect {
 /// Grosor de un borde en pixeles enteros, de al menos uno.
 pub fn line(s: f32, w: f32) -> f32 {
     if w <= 0.0 { 0.0 } else { (w * s + 0.01).floor().max(1.0) }
+}
+
+/// Dibuja un tramo ya formado a tamano CSS, con el origen de su linea base en px CSS.
+pub fn draw_run(rec: &mut Recorder, font: &Font, run: &ShapedRun, x: f32, baseline: f32, s: f32, color: Color) {
+    let (mut pen, by) = (x * s, (baseline * s).round());
+    let mut v = Vec::with_capacity(run.glyphs.len());
+    for g in &run.glyphs {
+        v.push(GlyphInstance { id: g.id, x: pen + g.x_offset * s, y: by + g.y_offset * s });
+        pen += g.x_advance * s;
+    }
+    let m = &run.metrics;
+    let area = Rect::new(x * s, by - m.ascent * s, pen - x * s, (m.ascent + m.descent) * s);
+    rec.glyphs(font, run.size * s, run.synthesis, color, v, area);
 }
 
 /// El color de un estilo, ya resuelto, como lo quiere la pintura.

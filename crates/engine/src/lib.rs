@@ -20,7 +20,7 @@
 // Animaciones con su ruta de siempre (`crate::anim`).
 use sillar_anim::anim;
 // Edicion de texto con sus rutas de siempre (`crate::forms`...).
-use sillar_editing::{edit, fieldtext, forms, moment, selection};
+use sillar_editing::{edit, forms, moment, selection};
 mod access;
 pub mod autofill;
 mod editable;

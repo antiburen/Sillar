@@ -263,6 +263,7 @@ dependencies = [
  "sillar-drag",
  "sillar-editing",
  "sillar-engine-a11y",
+ "sillar-engine-controls",
  "sillar-engine-highlight",
  "sillar-engine-host",
  "sillar-engine-media",
@@ -301,6 +302,21 @@ dependencies = [
  "sillar-dom",
  "sillar-editing",
  "sillar-layout",
+]
+
+[[package]]
+name = "sillar-engine-controls"
+version = "0.1.0"
+dependencies = [
+ "sillar-compose",
+ "sillar-css",
+ "sillar-dom",
+ "sillar-editing",
+ "sillar-engine-paint",
+ "sillar-gfx",
+ "sillar-layout",
+ "sillar-strings",
+ "sillar-text",
 ]
 
 [[package]]

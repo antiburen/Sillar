@@ -77,6 +77,7 @@ sillar-engine = { path = "crates/engine" }
 sillar-engine-highlight = { path = "crates/engine-highlight" }
 sillar-engine-media = { path = "crates/engine-media" }
 sillar-engine-paint = { path = "crates/engine-paint" }
+sillar-engine-controls = { path = "crates/engine-controls" }
 sillar-engine-host = { path = "crates/engine-host" }
 sillar-engine-svg = { path = "crates/engine-svg" }
 sillar-protocol = { path = "crates/protocol" }

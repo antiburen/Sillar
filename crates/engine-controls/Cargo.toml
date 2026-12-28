@@ -1,0 +1,21 @@
+[package]
+name = "sillar-engine-controls"
+description = "Los controles nativos de una pagina: medidas, texto de los campos y pintura, sin la vista del motor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-compose.workspace = true
+sillar-css.workspace = true
+sillar-dom.workspace = true
+sillar-editing.workspace = true
+sillar-engine-paint.workspace = true
+sillar-gfx.workspace = true
+sillar-layout.workspace = true
+sillar-strings.workspace = true
+sillar-text.workspace = true
+
+[lints]
+workspace = true

@@ -12,7 +12,8 @@ scripts, network or IPC.
 ## Public interface
 `Boxes` (the painter: `canvas_background`, `decorate`, `mask`, `clip_path`, `uncover`, `outline`,
 `collapsed`), the `Host` trait it asks the page through, `Scene`, `Mosaics`, `within` (hit testing
-against `clip-path`) and the small geometry helpers the engine's painter shares.
+against `clip-path`), `draw_run` (a shaped text run) and the small geometry helpers the engine's painter
+shares.
 
 ## Security invariants
 - At most 32 layers of background, mask or shadow per box and 4096 copies of one image.

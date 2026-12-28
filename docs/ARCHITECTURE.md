@@ -393,6 +393,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | engine-media | compose, css, dom, editing, gfx, layout, media, strings, text, url, webapi-host, webapi-media | `<audio>` and `<video>`: player state, audio outputs, native controls and subtitles, without the engine's document |
 | engine-svg | css, dom, gfx, layout, svg, text, webapi-host | an inline `<svg>` already laid out: where its contents fall on screen, hit testing and what the SVG DOM asks, without the engine's document |
 | engine-paint | compose, css, dom, gfx, layout, svg, text | what is painted around the content of a box: shadows, backgrounds, borders, outlines, masks and `clip-path`, without the engine's view |
+| engine-controls | compose, css, dom, editing, engine-paint, gfx, layout, strings, text | the native form controls: their sizes, the laid out text of text fields and how they are painted, date and time fields included, without the engine's view |
 | engine-host | drag, engine-media, formvalue, gfx, js, media, pool, text, webapi-core, webapi-host | the contract between the engine and whoever embeds it: the `Host` trait and the types that cross it |
 | engine | the renderer ones | page lifecycle, style, layout and painting |
 | protocol | - | browser-renderer messages, with decoding that validates everything |

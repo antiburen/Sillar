@@ -4,15 +4,15 @@
 //! `text-emphasis` y el trazo del texto.
 
 use super::Painter;
-use crate::display::Recorder;
 use crate::util;
 use sillar_css::ComputedStyle;
 use sillar_css::values::*;
 use sillar_dom::NodeId;
+use sillar_engine_paint::draw_run;
 use sillar_gfx::{BlendMode, Color, Filter, GlyphInstance, Path, Point, Rect, Stroke, Transform};
 use sillar_layout::{PaintItem, Part};
+use sillar_text::Synthesis;
 use sillar_text::font::OutlineSink;
-use sillar_text::{Font, ShapedRun, Synthesis};
 use std::rc::Rc;
 
 /// Linea de decoracion que llega a un texto desde un ancestro.
@@ -23,19 +23,6 @@ pub(crate) struct Decoration {
     color: Color,
     thickness: Option<f32>,
     offset: Option<f32>,
-}
-
-/// Dibuja un tramo ya formado a tamano CSS, con el origen de su linea base en px CSS.
-pub(crate) fn draw_run(rec: &mut Recorder, font: &Font, run: &ShapedRun, x: f32, baseline: f32, s: f32, color: Color) {
-    let (mut pen, by) = (x * s, (baseline * s).round());
-    let mut v = Vec::with_capacity(run.glyphs.len());
-    for g in &run.glyphs {
-        v.push(GlyphInstance { id: g.id, x: pen + g.x_offset * s, y: by + g.y_offset * s });
-        pen += g.x_advance * s;
-    }
-    let m = &run.metrics;
-    let area = Rect::new(x * s, by - m.ascent * s, pen - x * s, (m.ascent + m.descent) * s);
-    rec.glyphs(font, run.size * s, run.synthesis, color, v, area);
 }
 
 struct PathSink<'a> {
