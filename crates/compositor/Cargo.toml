@@ -10,7 +10,7 @@ license.workspace = true
 # Sin ella no lleva nada: asi compilar todo el espacio de trabajo no activa las `pruebas` de `sys`.
 pruebas = ["dep:sillar-sys", "dep:sillar-wayland", "sillar-sys/pruebas", "sillar-wayland/pruebas"]
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 sillar-sys = { workspace = true, optional = true }
 sillar-wayland = { workspace = true, optional = true }
 
