@@ -12,6 +12,9 @@ coloca dos veces (sin barra y con ella) en cada cambio.
 Geometría comparada con Chrome 159 (tolerancia de 1 px) en una batería propia: 308 de 315 casos (98 %).
 En casos aleatorios: 99,5 % en los pequeños, 97,3 % en los medianos y 92 % en los muy grandes.
 
+Alineación (css-align-3): `justify-self` y `justify-items` en bloques y en cajas absolutas, `align-content` en bloques y
+celdas, `safe` y `unsafe`, y el desbordamiento por omisión de lo absoluto, que se mete en su bloque contenedor.
+
 Capa superior: los diálogos modales (`showModal`), los popovers abiertos y los elementos a pantalla completa se colocan contra el bloque
 contenedor inicial (su `position` pasa a `absolute` si no es `absolute` ni `fixed`) y se pintan encima de todo, en el orden en que
 entraron, cada uno con su `::backdrop` justo debajo. La raíz a pantalla completa se queda donde está.
@@ -71,7 +74,10 @@ No soportado o pendiente:
 - Las cajas salen del árbol aplanado (Shadow DOM), pero los contadores y la numeración de listas siguen el árbol del DOM.
 - Consumo alto en páginas de mucho texto: unos 57 MiB para 10 000 párrafos.
 - Una caja ajustada al contenido con `overflow: auto` no se ensancha al aparecer la barra de desplazamiento.
+- `min-height` y `max-height` con `min-content`, `max-content` o `fit-content` acotan a bloques, flotados, absolutas y
+  elementos de una columna flexible; no a un `inline-block`, a un elemento de una fila flexible ni a un contenedor
+  flexible o de rejilla con alto definido.
+- `computed` de `flex-start` y `flex-end` se queda así: el borrador nuevo de css-align los pasa a `flow-start` y
+  `flow-end`, que ningún navegador publicado da todavía.
 - Documento de derecha a izquierda más ancho que la ventana: lo que sobresale por la izquierda no se alcanza desplazando (el documento solo admite `scrollLeft` positivo).
-- Un contenedor con desplazamiento y `flex-direction: row-reverse` o `column-reverse` (o `wrap-reverse`): lo que sobresale
-  por el lado en que empiezan no se alcanza desplazando (no hay `scrollLeft` ni `scrollTop` negativos en él).
 - `scrollbar-gutter: stable both-edges` reserva el canal de un solo lado, como `stable`.

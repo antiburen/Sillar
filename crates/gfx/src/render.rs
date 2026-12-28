@@ -56,8 +56,8 @@ pub struct Part<'a> {
 pub struct RenderStats {
     pub ops: usize,
     pub tiles: usize,
-    /// Pixeles que se volvieron a pintar aparte para desenfocar lo de debajo (`backdrop-filter`)
-    /// o una capa con filtro, margenes incluidos.
+    /// Pixeles que se volvieron a pintar aparte para desenfocar lo de debajo (`backdrop-filter`),
+    /// una capa con filtro o una sombra, margenes incluidos.
     pub filtered_px: u64,
     pub prepare_us: u64,
     pub raster_us: u64,
@@ -1109,6 +1109,53 @@ fn raster_geo(g: &Geo, region: IRect, r: &mut Rasterizer, out: &mut Vec<u8>) {
     }
 }
 
+/// Cobertura desenfocada de la forma de una sombra sobre `area`, en `out`; devuelve los pixeles
+/// rasterizados. El margen que pide el desenfoque (tres sigmas por lado) es mucho mayor que una
+/// baldosa: cuando el desenfoque va a resolucion reducida, la forma se rasteriza ya reducida (la
+/// cobertura de un bloque es la media de la de sus pixeles) y solo se amplia `area`, asi que el
+/// coste no crece con el cuadrado del margen.
+fn blurred_shape(g: &Geo, area: IRect, sigma: f32, r: &mut Rasterizer, small: &mut Vec<u8>, out: &mut Vec<u8>) -> u64 {
+    if sigma.is_nan() || sigma <= 0.0 {
+        raster_geo(g, area, r, out);
+        return 0;
+    }
+    let m = (3.0 * sigma).ceil() as i32 + 1;
+    let ext = area.inflate(m);
+    let (w, h, m) = (area.w as usize, area.h as usize, m as usize);
+    let k = blend::reduction(sigma);
+    if k == 1 {
+        raster_geo(g, ext, r, out);
+        let ew = ext.w as usize;
+        blend::blur(out, ew, ext.h as usize, 1, sigma);
+        for y in 0..h {
+            let from = (y + m) * ew + m;
+            out.copy_within(from..from + w, y * w);
+        }
+        out.truncate(w * h);
+        return ext.w as u64 * ext.h as u64;
+    }
+    // Un bloque de `k`x`k` por pixel, con uno vacio alrededor.
+    let (sw, sh) = ((ext.w as usize).div_ceil(k) + 2, (ext.h as usize).div_ceil(k) + 2);
+    let f = 1.0 / k as f32;
+    let (x, y) = (ext.x as f32, ext.y as f32);
+    let at = |v: f32, origin: f32| (v - origin) * f + 1.0;
+    let reduced = match g {
+        Geo::Rect(rc) => Geo::Rect(Rect::new(at(rc.x, x), at(rc.y, y), rc.w * f, rc.h * f)),
+        Geo::Lines(l, rule) => Geo::Lines(l.iter().map(|s| [at(s[0], x), at(s[1], y), at(s[2], x), at(s[3], y)]).collect(), *rule),
+    };
+    raster_geo(&reduced, IRect::new(0, 0, sw as i32, sh as i32), r, small);
+    small[..sw].fill(0);
+    small[(sh - 1) * sw..].fill(0);
+    for row in small.chunks_exact_mut(sw) {
+        row[0] = 0;
+        row[sw - 1] = 0;
+    }
+    out.clear();
+    out.resize(w * h, 0);
+    blend::blur_reduced(small, (sw, sh), sigma, k, out, (w, h), m);
+    (sw * sh + w * h) as u64
+}
+
 /// Pinta las filas de `area` con cobertura por fila de una mascara (o completa) y el recorte.
 fn emit(surf: &mut Surf, clip: &Clip, area: IRect, mask: Option<(&[u8], IRect)>, paint: &PPaint, sc_cov: &mut Vec<u8>, sc_src: &mut Vec<u32>) {
     let len = area.w as usize;
@@ -1421,22 +1468,14 @@ fn render_tile(ops: &[Op], base: &mut [u8], origin: (usize, i32, i32), tile: IRe
                 if area.is_empty() {
                     continue;
                 }
-                let m = (3.0 * sh.sigma).ceil() as i32 + 1;
-                let ext = area.inflate(m);
                 let mut shape = std::mem::take(&mut sc.m1);
-                raster_geo(&sh.shape, ext, &mut sc.r, &mut shape);
-                if sh.sigma > 0.0 {
-                    blend::blur(&mut shape, ext.w as usize, ext.h as usize, 1, sh.sigma);
-                }
                 let mut boxm = std::mem::take(&mut sc.m2);
+                sc.filtered += blurred_shape(&sh.shape, area, sh.sigma, &mut sc.r, &mut boxm, &mut shape);
                 raster_geo(&sh.boxg, area, &mut sc.r, &mut boxm);
                 // Cobertura final sobre `area`.
-                for y in 0..area.h {
-                    for x in 0..area.w {
-                        let sv = shape[((y + m) * ext.w + x + m) as usize] as u32;
-                        let bv = boxm[(y * area.w + x) as usize] as u32;
-                        boxm[(y * area.w + x) as usize] = if sh.inset { (bv * (255 - sv) / 255) as u8 } else { (sv * (255 - bv) / 255) as u8 };
-                    }
+                for (b, s) in boxm.iter_mut().zip(&shape) {
+                    let (bv, sv) = (u32::from(*b), u32::from(*s));
+                    *b = if sh.inset { (bv * (255 - sv) / 255) as u8 } else { (sv * (255 - bv) / 255) as u8 };
                 }
                 let mut s = surf!();
                 emit(&mut s, clip, area, Some((&boxm, area)), &PPaint::Solid(sh.color), &mut sc.cov, &mut sc.src);

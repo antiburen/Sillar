@@ -706,3 +706,43 @@ fn drop_shadow_from_far_away() {
     assert_eq!(at(&px, 20, 20), red);
     assert!(at(&px, 9, 20)[0] < 255, "el borde desenfocado");
 }
+
+/// Una sombra con un desenfoque enorme no rasteriza el margen entero del desenfoque en cada
+/// baldosa: lo que se trabaja queda en unas pocas veces lo que se ve.
+#[test]
+fn huge_shadow_blur_is_bounded() {
+    let (w, h) = (800u32, 600u32);
+    let r = Renderer::new(RenderOptions { threads: 1, ..Default::default() }, 1 << 20, 1 << 20);
+    for inset in [false, true] {
+        for spread in [0.0, 1e9] {
+            let mut b = white();
+            b.box_shadow(Rect::new(50.0, 50.0, 200.0, 100.0), Radii::uniform(20.0), Point::new(0.0, 0.0), 1e9, spread, Color::BLACK, inset);
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            let stats = r.render(&b.finish(), &mut px, w, h, w as usize * 4, &[]);
+            let area = u64::from(w * h);
+            assert!(stats.filtered_px <= area * 6, "trabajado para la sombra: {} px para {area}", stats.filtered_px);
+        }
+    }
+}
+
+/// La sombra rasterizada a resolucion reducida es la misma se pinte en una baldosa o en muchas.
+#[test]
+fn large_shadow_blur_has_no_seams() {
+    let (w, h) = (256u32, 256u32);
+    let draw = |tile: (u32, u32), inset: bool| {
+        let r = Renderer::new(RenderOptions { threads: 1, tile_width: tile.0, tile_height: tile.1 }, 1 << 20, 1 << 20);
+        let mut b = white();
+        b.box_shadow(Rect::new(60.0, 60.0, 136.0, 136.0), Radii::uniform(30.0), Point::new(0.0, 0.0), 60.0, 0.0, Color::BLACK, inset);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        r.render(&b.finish(), &mut px, w, h, w as usize * 4, &[]);
+        px
+    };
+    for inset in [false, true] {
+        let (one, many) = (draw((256, 256), inset), draw((64, 16), inset));
+        let worst = one.iter().zip(&many).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+        assert!(worst <= 3, "costuras entre baldosas: {worst}");
+        // Justo en el borde recto, media sombra.
+        let edge = one[((128 * w + if inset { 62 } else { 58 }) * 4) as usize];
+        assert!((90..=200).contains(&edge), "borde: {edge}");
+    }
+}

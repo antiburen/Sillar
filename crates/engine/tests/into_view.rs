@@ -114,3 +114,19 @@ fn lo_que_no_es_del_tipo_pedido_se_rechaza() {
     assert_eq!(run(&mut t, "String(got)"), ["TypeError"; 6].join(","));
     assert_eq!(run(&mut t, "s.scrollTo(); s.scrollTo(null); s.scrollTo(1, 2, 3); 'bien'"), "bien");
 }
+
+/// En un contenedor que crece al reves lo de arriba esta en posiciones negativas: el de fuera
+/// cuenta con lo que el de dentro aun tiene que recorrer.
+#[test]
+fn el_suave_cuenta_con_un_contenedor_al_reves() {
+    let mut t = page(
+        "<div style='height:1000px'></div>
+         <div id=s class=port style='display:flex;flex-direction:column-reverse'>
+         <div style='flex:none;height:300px'></div><div style='flex:none;height:300px'></div><div id=e style='flex:none;height:300px'></div></div>",
+    );
+    run(&mut t, "e.scrollIntoView({ behavior: 'smooth' })");
+    for _ in 0..5 {
+        turn(&mut t);
+    }
+    assert_eq!(run(&mut t, "[s.scrollTop, scrollY, e.getBoundingClientRect().top].join()"), "-600,1000,0");
+}

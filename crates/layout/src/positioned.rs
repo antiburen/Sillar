@@ -1,6 +1,7 @@
 //! Posicionamiento relativo, absoluto y fijo, y fragmento raiz del viewport.
 
 use crate::anchor;
+use crate::calc_size::is_content_size;
 use crate::engine::{Engine, margins, ratio_of, rtl};
 use crate::fragment::*;
 use crate::geom::{Rect, snap};
@@ -44,6 +45,14 @@ pub(crate) struct AnchorAxis {
     pub within: Option<(f32, f32)>,
 }
 
+/// Donde queda la caja en su hueco, en coordenadas fisicas.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Low,
+    Center,
+    High,
+}
+
 /// Un eje de una caja absoluta, con los margenes `auto` como `None`.
 struct Axis {
     size: f32,
@@ -53,9 +62,12 @@ struct Axis {
     m_end: Option<f32>,
     /// Posicion estatica y borde que se coloca en ella.
     fixed: (f32, Edge),
-    /// La direccion del eje va de fin a inicio.
+    /// La direccion del eje va de fin a inicio, segun el bloque contenedor y segun la caja.
     reverse: bool,
-    align: AlignKind,
+    own_reverse: bool,
+    /// Es el eje en linea.
+    inline: bool,
+    align: Align,
     anchor: AnchorAxis,
 }
 
@@ -70,6 +82,17 @@ pub(crate) fn bars_to_keep(f: &Frag, (vw, vh): (f32, f32)) -> (f32, f32) {
 }
 
 impl Axis {
+    /// Si el hueco que dejan `top`/`bottom` (o `left`/`right`) sale negativo, el lado debil (el
+    /// final) se ajusta para que mida cero (css-position-3, 3.5.1).
+    fn settle(mut self) -> Self {
+        if let (Some(s), Some(e)) = (self.start, self.end)
+            && s + e > self.size
+        {
+            if self.reverse { self.start = Some(self.size - e) } else { self.end = Some(self.size - s) }
+        }
+        self
+    }
+
     fn margins(&self) -> f32 {
         self.m_start.unwrap_or(0.0) + self.m_end.unwrap_or(0.0)
     }
@@ -105,39 +128,20 @@ impl Axis {
         let (ms, me) = (self.m_start.unwrap_or(0.0), self.m_end.unwrap_or(0.0));
         match (self.start, self.end) {
             (Some(s), Some(e)) => {
-                if self.align == AlignKind::AnchorCenter
+                if self.align.kind == AlignKind::AnchorCenter
                     && let Some(c) = self.anchor.center
                 {
                     return c - (len + ms + me) / 2.0 + ms;
                 }
                 let free = self.size - s - e - len - ms - me;
-                let half = match (self.m_start, self.m_end) {
-                    (None, None) if free >= 0.0 => free / 2.0,
-                    (None, None) => {
-                        if self.reverse {
-                            free
-                        } else {
-                            0.0
-                        }
-                    }
-                    (None, Some(_)) => free,
-                    (Some(_), None) => 0.0,
-                    _ => match self.align {
-                        AlignKind::Center | AlignKind::AnchorCenter => free / 2.0,
-                        AlignKind::End | AlignKind::FlexEnd | AlignKind::SelfEnd => {
-                            if self.reverse {
-                                0.0
-                            } else {
-                                free
-                            }
-                        }
-                        AlignKind::Right => free,
-                        AlignKind::Left => 0.0,
-                        _ if self.reverse => free,
-                        _ => 0.0,
-                    },
-                };
-                s + ms + half
+                // Con margenes `auto` la alineacion no cuenta (CSS 2.1, 10.3.7 y 10.6.4).
+                match (self.m_start, self.m_end) {
+                    (None, None) if free >= 0.0 || !self.inline => s + free / 2.0,
+                    (None, None) => s + if self.reverse { free } else { 0.0 },
+                    (None, Some(_)) => s + free,
+                    (Some(_), None) => s + ms,
+                    _ => self.self_aligned(len, free, (s, e), (ms, me)),
+                }
             }
             (Some(s), None) => s + ms,
             (None, Some(e)) => self.size - e - me - len,
@@ -147,6 +151,56 @@ impl Axis {
                 (x, Edge::Center) => x - (len + ms + me) / 2.0 + ms,
             },
         }
+    }
+
+    /// El lado fisico en el que acaba el principio del eje del bloque contenedor (`flip` falso) o
+    /// su final.
+    fn edge(flip: bool) -> Side {
+        if flip { Side::High } else { Side::Low }
+    }
+
+    fn side(&self) -> Side {
+        match self.align.kind {
+            AlignKind::Center | AlignKind::AnchorCenter => Side::Center,
+            AlignKind::End | AlignKind::FlexEnd => Self::edge(!self.reverse),
+            AlignKind::SelfStart | AlignKind::Baseline => Self::edge(self.own_reverse),
+            AlignKind::SelfEnd | AlignKind::LastBaseline => Self::edge(!self.own_reverse),
+            AlignKind::Left => Side::Low,
+            AlignKind::Right => Side::High,
+            _ => Self::edge(self.reverse),
+        }
+    }
+
+    /// `align-self` o `justify-self` en el hueco que dejan los dos lados (css-align-3, 6 y 4.4).
+    fn self_aligned(&self, len: f32, free: f32, (s, e): (f32, f32), (ms, me): (f32, f32)) -> f32 {
+        let at = |side| {
+            s + ms
+                + match side {
+                    Side::Low => 0.0,
+                    Side::Center => free / 2.0,
+                    Side::High => free,
+                }
+        };
+        let a = self.align;
+        let side = self.side();
+        if free >= 0.0 || a.forced || matches!(a.kind, AlignKind::Auto | AlignKind::Normal | AlignKind::Stretch) {
+            return at(side);
+        }
+        let start = Self::edge(self.reverse);
+        let safe = a.safe || matches!(a.kind, AlignKind::Baseline | AlignKind::LastBaseline);
+        // Lo que se alinea al principio se queda donde esta, aunque se salga.
+        if !safe && side == start || self.anchor.within.is_some() {
+            return at(side);
+        }
+        let pos = at(if safe { start } else { side });
+        // Lo que se sale de su hueco se mete entre los bordes del bloque contenedor y los del
+        // hueco; si ni asi cabe, empieza donde empiezan estos.
+        let (lo, hi) = (s.min(0.0), (self.size - e).max(self.size));
+        let outer = len + ms + me;
+        if outer > hi - lo {
+            return ms + if self.reverse { hi - outer } else { lo };
+        }
+        ms + (pos - ms).min(hi - outer).max(lo)
     }
 }
 
@@ -257,6 +311,23 @@ impl Engine<'_> {
         Some(Rect::new(x, y, (last.right() - b.r - x).max(0.0), (last.bottom() - b.b - y).max(0.0)))
     }
 
+    /// En que ejes de la maqueta va de fin a inicio la propia caja, para `self-start` y
+    /// `self-end`. Dentro de un subarbol girado, el primer eje es el vertical y el segundo el
+    /// horizontal de derecha a izquierda.
+    fn own_reverse(&self, bx: u32) -> (bool, bool) {
+        let p = self.t.b(bx).parent;
+        let turned = p != NONE && self.t.paint_style(p).text.writing_mode.is_vertical();
+        let t = &self.t.paint_style(bx).text;
+        let r = t.direction == Direction::Rtl;
+        let (x, y) = match t.writing_mode {
+            WritingMode::HorizontalTb => (r, false),
+            WritingMode::VerticalRl | WritingMode::SidewaysRl => (true, r),
+            WritingMode::VerticalLr => (false, r),
+            WritingMode::SidewaysLr => (false, !r),
+        };
+        if turned { (y, !x) } else { (x, y) }
+    }
+
     /// Coloca una caja fuera de flujo en `cb`. `reverse`: su contenedor se escribe de derecha
     /// a izquierda.
     pub fn place_oof(&mut self, o: &Oof, cb: Rect, reverse: bool) -> Link {
@@ -267,6 +338,7 @@ impl Engine<'_> {
         let m = margins(&st, cb.w);
         let cs = (cb.w, Some(cb.h));
         let kind = self.t.b(o.bx).kind;
+        let (own_x, own_y) = self.own_reverse(o.bx);
         let hor = Axis {
             size: cb.w,
             start: l.left.resolve(cb.w).map(snap),
@@ -275,9 +347,12 @@ impl Engine<'_> {
             m_end: m.r,
             fixed: (o.x - cb.x, o.ax),
             reverse,
-            align: st.flex.justify_self.kind,
+            own_reverse: own_x,
+            inline: true,
+            align: st.flex.justify_self,
             anchor: across,
-        };
+        }
+        .settle();
         let ver = Axis {
             size: cb.h,
             start: l.top.resolve(cb.h).map(snap),
@@ -286,28 +361,64 @@ impl Engine<'_> {
             m_end: m.b,
             fixed: (o.y - cb.y, o.ay),
             reverse: false,
-            align: st.flex.align_self.kind,
+            own_reverse: own_y,
+            inline: false,
+            align: st.flex.align_self,
             anchor: down,
-        };
+        }
+        .settle();
+        // `normal` estira lo que no es reemplazado ni tabla; `stretch`, todo lo que no tiene
+        // margenes `auto` en ese eje (css-align-3, 6.1).
+        let sized = matches!(kind, Kind::Replaced | Kind::Table);
         let stretches = |a: &Axis| {
             a.start.is_some()
                 && a.end.is_some()
-                && matches!(a.align, AlignKind::Auto | AlignKind::Normal | AlignKind::Stretch)
-                && !matches!(kind, Kind::Replaced | Kind::Table)
+                && match a.align.kind {
+                    AlignKind::Auto | AlignKind::Normal => !sized,
+                    AlignKind::Stretch => !sized || (a.m_start.is_some() && a.m_end.is_some()),
+                    _ => false,
+                }
         };
+        let fill_w = l.width == Size::Auto && stretches(&hor);
+        let fill_h = l.height == Size::Auto && stretches(&ver) || kind == Kind::Replaced && l.height == Size::Stretch;
         let mut h = self.definite_height(o.bx, cb.w, cs.1);
-        if h.is_none() && l.height == Size::Auto && stretches(&ver) {
-            let by_ratio = ratio_of(&st).is_some();
-            if !by_ratio {
-                h = Some(self.clamp_height(o.bx, ver.available(), cb.w, cs.1));
-            }
+        // Con proporcion, el alto solo se estira si no lo da el ancho.
+        let by_ratio = ratio_of(&st).is_some() && ver.align.kind != AlignKind::Stretch;
+        if h.is_none() && fill_h && !by_ratio {
+            h = Some(self.clamp_height(o.bx, ver.available(), cb.w, cs.1));
         }
-        if kind == Kind::Replaced {
+        // `stretch` llena el hueco que dejan los desplazamientos, no el bloque contenedor entero
+        // (CSS Sizing 4, 6.1).
+        if [&l.height, &l.min_height, &l.max_height].contains(&&Size::Stretch)
+            && let Some(v) = h
+        {
+            let room = ver.available().max(self.edges(o.bx, cb.w).ver());
+            let of = |s: &Size| if *s == Size::Stretch { Some(room) } else { self.height_value(o.bx, s, cb.w, cs.1) };
+            let v = of(&l.height).unwrap_or(v);
+            let v = of(&l.max_height).map_or(v, |m| v.min(m));
+            h = Some(of(&l.min_height).map_or(v, |m| v.max(m)));
+        }
+        // Con un limite que mide el contenido, el alto lo decide quien coloca el contenido.
+        if kind == Kind::Block && l.height != Size::Auto && (is_content_size(&l.min_height) || is_content_size(&l.max_height)) {
             h = None;
         }
         let avail = hor.available();
         let w = if kind == Kind::Replaced {
-            self.replaced_size(o.bx, cb.w, cs.1, avail).0
+            h = None;
+            let natural = self.replaced_size(o.bx, cb.w, cs.1, avail).0;
+            let tall = fill_h.then(|| self.clamp_height(o.bx, ver.available(), cb.w, cs.1));
+            h = tall.or(h);
+            match (self.replaced_ratio(o.bx), tall) {
+                _ if fill_w => self.clamp_width(o.bx, avail, cb.w, avail),
+                (Some(r), Some(tall)) if l.width == Size::Auto => {
+                    let width = (tall - self.edges(o.bx, cb.w).ver()).max(0.0) * r + self.edges(o.bx, cb.w).hor();
+                    self.clamp_width(o.bx, snap(width), cb.w, avail)
+                }
+                _ => natural,
+            }
+        } else if kind == Kind::Table && fill_w {
+            // `used_width` ajusta las tablas a su contenido.
+            self.clamp_width(o.bx, avail, cb.w, avail)
         } else {
             match (ratio_of(&st), h) {
                 (Some(r), Some(h)) if l.width == Size::Auto && !stretches(&hor) => {

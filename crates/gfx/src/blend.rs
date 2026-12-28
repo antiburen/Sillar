@@ -552,7 +552,7 @@ fn blur_passes(buf: &mut [u8], w: usize, h: usize, ch: usize, sigma: f32, margin
 /// Factor de reduccion para un desenfoque de `sigma`: con desenfoques grandes no se pierde nada
 /// visible desenfocando a menor resolucion y ampliando despues (como hace Skia), y el coste baja
 /// con el cuadrado del factor. Se deja al menos `sigma` 3 a la resolucion reducida.
-fn reduction(sigma: f32) -> usize {
+pub(crate) fn reduction(sigma: f32) -> usize {
     match sigma {
         s if s >= 24.0 => 8,
         s if s >= 12.0 => 4,
@@ -585,8 +585,8 @@ fn shrink(buf: &[u8], w: usize, h: usize, ch: usize, k: usize) -> (Vec<u8>, usiz
 
 /// Posiciones de muestreo bilineal para ampliar por `k` una fila con un bloque de margen: indice
 /// de la primera muestra y peso de la segunda (0..=256), con los centros de los pixeles alineados.
-fn taps(len: usize, k: usize) -> Vec<(usize, u32)> {
-    (0..len)
+fn taps(from: usize, len: usize, k: usize) -> Vec<(usize, u32)> {
+    (from..from + len)
         .map(|x| {
             let f = (x as f32 + 0.5) / k as f32 + 0.5;
             let i = f as usize;
@@ -595,9 +595,10 @@ fn taps(len: usize, k: usize) -> Vec<(usize, u32)> {
         .collect()
 }
 
-/// Amplia `small` (`sw`x`sh`) a `w`x`h` con interpolacion bilineal.
-fn grow(small: &[u8], (sw, sh): (usize, usize), buf: &mut [u8], (w, h): (usize, usize), ch: usize, k: usize) {
-    let (tx, ty) = (taps(w, k), taps(h, k));
+/// Amplia `small` (`sw`x`sh`) con interpolacion bilineal y deja en `buf` la ventana de `w`x`h`
+/// que empieza en `(from, from)`.
+fn grow(small: &[u8], (sw, sh): (usize, usize), buf: &mut [u8], (w, h): (usize, usize), ch: usize, k: usize, from: usize) {
+    let (tx, ty) = (taps(from, w, k), taps(from, h, k));
     let next = |i: usize, n: usize| (i + 1).min(n - 1);
     let mut line = vec![0u32; sw * ch];
     for (y, out) in buf.chunks_exact_mut(w * ch).take(h).enumerate() {
@@ -630,7 +631,15 @@ pub fn blur(buf: &mut [u8], w: usize, h: usize, ch: usize, sigma: f32) {
     // Parte de la ultima columna (fila) de bloques que cae dentro de la imagen.
     let part = |n: usize| ((n - (n.div_ceil(k) - 1) * k) * 256 / k) as u32;
     blur_passes(&mut small, sw, sh, ch, sigma / k as f32, Some((part(w), part(h))));
-    grow(&small, (sw, sh), buf, (w, h), ch, k);
+    grow(&small, (sw, sh), buf, (w, h), ch, k, 0);
+}
+
+/// El final de [`blur`] sobre un canal para quien ya trae la imagen reducida `k` veces y con su
+/// bloque vacio alrededor: desenfoca `small` y amplia en `out` solo la ventana de `w`x`h` que
+/// empieza en `(from, from)` de la imagen sin reducir.
+pub(crate) fn blur_reduced(small: &mut [u8], size: (usize, usize), sigma: f32, k: usize, out: &mut [u8], window: (usize, usize), from: usize) {
+    blur_passes(small, size.0, size.1, 1, sigma.min(256.0) / k as f32, Some((256, 256)));
+    grow(small, size, out, window, 1, k, from);
 }
 
 /// Como [`blur`] sobre cuatro canales, con una desviacion en cada eje (sin reducir la

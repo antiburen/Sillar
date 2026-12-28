@@ -167,7 +167,7 @@ impl Query<'_> {
         let scrolls = |o| matches!(o, Overflow::Auto | Overflow::Scroll);
         self.src.styles.style(n).is_some_and(|s| scrolls(s.layout.overflow_x) || scrolls(s.layout.overflow_y)) && {
             let m = self.src.layout.scroll_metrics(n);
-            m.max_top > 0.5 || m.max_left - m.min_left > 0.5
+            m.max_top - m.min_top > 0.5 || m.max_left - m.min_left > 0.5
         }
     }
 

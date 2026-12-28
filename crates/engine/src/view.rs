@@ -2222,7 +2222,7 @@ impl View {
                 let held = |o| o != sillar_css::values::OverscrollBehavior::Auto;
                 (held(s.misc.overscroll_behavior_x), held(s.misc.overscroll_behavior_y))
             });
-            add(n, (held.0 || m.max_left - m.min_left > 0.5, held.1 || m.max_top > 0.5), false);
+            add(n, (held.0 || m.max_left - m.min_left > 0.5, held.1 || m.max_top - m.min_top > 0.5), false);
         }
         for n in self.wheel_blockers.iter().flatten() {
             add(*n, (true, true), true);
@@ -2302,7 +2302,7 @@ impl View {
 
     pub fn glide_to(&mut self, doc: &Document, n: NodeId, x: f32, y: f32, now: Instant, time: Duration) -> bool {
         let m = self.layout.scroll_metrics(n);
-        let to = (x.clamp(m.min_left, m.max_left), y.clamp(0.0, m.max_top));
+        let to = (x.clamp(m.min_left, m.max_left), y.clamp(m.min_top, m.max_top));
         let had = self.glides.iter().any(|g| g.node == n);
         self.glides.retain(|g| g.node != n);
         if to == (m.left, m.top) {
@@ -2602,7 +2602,7 @@ impl View {
     fn takes_wheel(&self) -> bool {
         let moves = |n| {
             let m = self.layout.scroll_metrics(n);
-            m.max_left - m.min_left > 0.5 || m.max_top > 0.5
+            m.max_left - m.min_left > 0.5 || m.max_top - m.min_top > 0.5
         };
         (!self.env.no_scrollbars && self.root.is_some_and(moves))
             || self.layout.scroll_boxes().into_iter().any(moves)

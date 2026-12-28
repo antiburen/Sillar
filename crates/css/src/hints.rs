@@ -373,7 +373,9 @@ pub(crate) fn presentational_hints(doc: &Document, node: NodeId, e: &Element, de
             let image = name != "input" || lower("type").as_deref() == Some("image");
             let sized = if name == "img" { sizing_source(doc, node, device).unwrap_or(e) } else { e };
             let dim = |n: &str| sized.attr(n).and_then(|v| dimension(v, true));
-            if image {
+            // En un lienzo son el tamano de su mapa de bits, su tamano natural, no `width` y
+            // `height` (HTML, 15.4.3): solo dan la proporcion.
+            if image && name != "canvas" {
                 put("width", dim("width"));
                 put("height", dim("height"));
             }

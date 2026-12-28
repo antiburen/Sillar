@@ -458,7 +458,7 @@ impl Engine<'_> {
             }
             // Un porcentaje aun no tiene con que resolverse: no acota ni fija el ancho, pero
             // permite encoger la caja hasta cero.
-            let (w, _) = self.replaced_fit(b, None, None, f32::MAX);
+            let (w, _) = self.replaced_fit(b, None, None, f32::MAX, true);
             let pct = |s: &Size| matches!(s, Size::Length(p) if p.has_percent());
             let squeeze = pct(&l.width) || pct(&l.max_width);
             return (if squeeze { extra } else { w }, w);
@@ -608,11 +608,17 @@ impl Engine<'_> {
 
     /// Tamano de la caja de borde de un elemento reemplazado. `avail` es el ancho disponible.
     pub fn replaced_size(&mut self, b: u32, cb_w: f32, cb_h: Option<f32>, avail: f32) -> (f32, f32) {
-        self.replaced_fit(b, Some(cb_w), cb_h, avail)
+        self.replaced_fit(b, Some(cb_w), cb_h, avail, true)
+    }
+
+    /// El ancho de un reemplazado sin sus `min-width` y `max-width`: la base de un elemento
+    /// flexible no los mira (css-flexbox-1, 9.2.3).
+    pub fn replaced_base_width(&mut self, b: u32, cb_w: f32, cb_h: Option<f32>) -> f32 {
+        self.replaced_fit(b, Some(cb_w), cb_h, f32::MAX, false).0
     }
 
     /// Como `replaced_size`; sin ancho de contenedor, los porcentajes horizontales no cuentan.
-    fn replaced_fit(&mut self, b: u32, cb: Option<f32>, cb_h: Option<f32>, avail: f32) -> (f32, f32) {
+    fn replaced_fit(&mut self, b: u32, cb: Option<f32>, cb_h: Option<f32>, avail: f32, limit_w: bool) -> (f32, f32) {
         let st = self.st(b);
         let l = &st.layout;
         let cb_w = cb.unwrap_or(0.0);
@@ -649,8 +655,8 @@ impl Engine<'_> {
             }
             en.used_length(b, s, cb_w, avail).map(|v| (v - e.hor()).max(0.0))
         };
-        let min_w = inner_w(self, &l.min_width).unwrap_or(0.0);
-        let max_w = inner_w(self, &l.max_width).unwrap_or(f32::MAX).max(min_w);
+        let min_w = inner_w(self, &l.min_width).filter(|_| limit_w).unwrap_or(0.0);
+        let max_w = inner_w(self, &l.max_width).filter(|_| limit_w).unwrap_or(f32::MAX).max(min_w);
         let inner_h = |s: &Size| self.height_value(b, s, cb_w, cb_h).map(|v| (v - e.ver()).max(0.0));
         let min_h = inner_h(&l.min_height).unwrap_or(0.0);
         let max_h = inner_h(&l.max_height).unwrap_or(f32::MAX).max(min_h);

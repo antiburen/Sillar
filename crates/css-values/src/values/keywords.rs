@@ -288,11 +288,18 @@ pub struct Align {
     pub kind: AlignKind,
     /// `safe`: si el contenido desborda, se alinea al inicio.
     pub safe: bool,
+    /// `unsafe`: se alinea como dice aunque se salga. Sin ninguno de los dos, cada maquetacion
+    /// tiene su comportamiento por omision (css-align-3, 4.4).
+    pub forced: bool,
 }
 
 impl Align {
-    pub const AUTO: Self = Self { kind: AlignKind::Auto, safe: false };
-    pub const NORMAL: Self = Self { kind: AlignKind::Normal, safe: false };
+    pub const AUTO: Self = Self::of(AlignKind::Auto);
+    pub const NORMAL: Self = Self::of(AlignKind::Normal);
+
+    pub const fn of(kind: AlignKind) -> Self {
+        Self { kind, safe: false, forced: false }
+    }
 
     fn read(p: &mut Parser, cx: &Ctx, ok: impl Fn(AlignKind) -> bool) -> Option<Self> {
         use AlignKind as K;
@@ -301,7 +308,7 @@ impl Align {
         if safe || p.keyword("unsafe") {
             // `anchor-center` no admite `safe` ni `unsafe`.
             let kind = AlignKind::parse(p, cx).filter(|&k| ok(k) && positional(k) && k != K::AnchorCenter)?;
-            return Some(Self { kind, safe });
+            return Some(Self { kind, safe, forced: !safe });
         }
         let kind = if p.keyword("first") {
             p.keyword("baseline").then_some(K::Baseline)?
@@ -310,7 +317,7 @@ impl Align {
         } else {
             K::parse(p, cx)?
         };
-        ok(kind).then_some(Self { kind, safe: false })
+        ok(kind).then_some(Self::of(kind))
     }
 
     pub fn parse_align_content(p: &mut Parser, cx: &Ctx) -> Option<Self> {
@@ -363,6 +370,9 @@ impl CssValue for Align {
     fn write(&self, out: &mut String) {
         if self.safe {
             out.push_str("safe ");
+        }
+        if self.forced {
+            out.push_str("unsafe ");
         }
         self.kind.write(out);
     }

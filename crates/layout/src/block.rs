@@ -160,6 +160,45 @@ fn is_left(st: &ComputedStyle, cb_rtl: bool) -> bool {
     }
 }
 
+/// Donde pone `justify-self` (o el `justify-items` de su contenedor) a una caja de bloque, en
+/// lados fisicos (`Start` es el izquierdo). `None` si no lo dice: llena o sigue sus margenes.
+fn justified(st: &ComputedStyle, pst: &ComputedStyle) -> Option<(Edge, Align)> {
+    let a = st.flex.justify_self;
+    let a = if a.kind == AlignKind::Auto { pst.flex.justify_items } else { a };
+    let side = |flip: bool| if flip { Edge::End } else { Edge::Start };
+    let edge = match a.kind {
+        AlignKind::Auto | AlignKind::Normal | AlignKind::Stretch => return None,
+        AlignKind::Center | AlignKind::AnchorCenter => Edge::Center,
+        AlignKind::End | AlignKind::FlexEnd => side(!rtl(pst)),
+        AlignKind::SelfStart | AlignKind::Baseline => side(rtl(st)),
+        AlignKind::SelfEnd | AlignKind::LastBaseline => side(!rtl(st)),
+        AlignKind::Left => Edge::Start,
+        AlignKind::Right => Edge::End,
+        _ => side(rtl(pst)),
+    };
+    Some((edge, a))
+}
+
+/// Cuanto baja `align-content` el contenido de un bloque al que le sobra (o falta) `free` de alto
+/// (css-align-3, 5.1.1). Las distribuciones y las lineas base dan su alternativa.
+fn content_shift(a: Align, free: f32, scrolls: bool) -> f32 {
+    let (kind, safe) = match a.kind {
+        AlignKind::Baseline => (AlignKind::Start, true),
+        AlignKind::LastBaseline => (AlignKind::End, true),
+        AlignKind::SpaceAround | AlignKind::SpaceEvenly => (AlignKind::Center, true),
+        k => (k, a.safe),
+    };
+    // Lo que desborda por arriba un contenedor con desplazamiento no se alcanzaria.
+    if free < 0.0 && (safe || scrolls && !a.forced) {
+        return 0.0;
+    }
+    match kind {
+        AlignKind::Center => snap(free / 2.0),
+        AlignKind::End | AlignKind::FlexEnd => free,
+        _ => 0.0,
+    }
+}
+
 impl Engine<'_> {
     pub fn block(&mut self, b: u32, cs: &Constraint) -> Frag {
         let x = self.t.b(b);
@@ -187,11 +226,21 @@ impl Engine<'_> {
         }
         let p = f.padding_box();
         let mut g = now;
-        if o.1 == Overflow::Auto && f.overflow.bottom() > p.bottom() + 0.05 {
-            g.0 = bar;
+        // Solo cuenta lo que sobresale por el lado al que se puede llegar desplazando.
+        let (from_right, from_bottom) = if f.bx == NONE {
+            (false, false)
+        } else {
+            let x = self.t.b(f.bx);
+            crate::flex::scroll_reversed(x.kind, x.style())
+        };
+        if o.1 == Overflow::Auto {
+            let out = if from_bottom { f.overflow.y < p.y - 0.05 } else { f.overflow.bottom() > p.bottom() + 0.05 };
+            if out {
+                g.0 = bar;
+            }
         }
-        let left = f.bx != NONE && rtl(self.t.b(f.bx).style()) && f.overflow.x < p.x - 0.05;
-        if o.0 == Overflow::Auto && (left || f.overflow.right() > p.right() + 0.05) {
+        let out = if from_right { f.overflow.x < p.x - 0.05 } else { f.overflow.right() > p.right() + 0.05 };
+        if o.0 == Overflow::Auto && out {
             g.1 = bar;
         }
         g
@@ -314,11 +363,18 @@ impl Engine<'_> {
             f.lines = Some(Box::new(Lines { lines: out.lines.into(), items: out.items.into() }));
         }
         let mut oofs = out.oofs;
-        if flags & BUTTON != 0 && h > auto_h {
+        let align = st.flex.align_content;
+        let aligned = align.kind != AlignKind::Normal && flags & FIELDSET == 0;
+        if aligned && (flags & CELL == 0 || cs.h.is_some() && align.kind != AlignKind::Baseline) {
+            let dy = content_shift(align, h - auto_h, self.scrolls(b));
+            shift_content(&mut f, &mut oofs, dy);
+        } else if flags & BUTTON != 0 && h > auto_h {
             shift_content(&mut f, &mut oofs, ((h - auto_h) / 2.0).floor());
         }
-        if flags & CELL != 0 && cs.h.is_some() {
+        // En una celda, `align-content` manda sobre `vertical-align`.
+        if flags & CELL != 0 && cs.h.is_some() && (!aligned || align.kind == AlignKind::Baseline) {
             let dy = match st.layout.vertical_align {
+                _ if aligned => cs.shift,
                 VerticalAlign::Top => 0.0,
                 VerticalAlign::Middle => (h - auto_h).max(0.0) / 2.0,
                 VerticalAlign::Bottom => (h - auto_h).max(0.0),
@@ -463,7 +519,14 @@ impl Engine<'_> {
                 } else {
                     a.x
                 };
-                f.out.oofs.push(Oof { bx: c, x: start, y: top, ax: if r { Edge::End } else { Edge::Start }, ay: Edge::Start });
+                // Con `justify-self` se alinea en el ancho del contenido del padre.
+                let (x, ax) = match justified(x.style(), st) {
+                    Some((Edge::Start, _)) => (a.x, Edge::Start),
+                    Some((Edge::Center, _)) => (a.x + a.w / 2.0, Edge::Center),
+                    Some((Edge::End, _)) => (a.x + a.w, Edge::End),
+                    None => (start, if r { Edge::End } else { Edge::Start }),
+                };
+                f.out.oofs.push(Oof { bx: c, x, y: top, ax, ay: Edge::Start });
                 continue;
             }
             if x.is(FLOAT) {
@@ -530,8 +593,9 @@ impl Engine<'_> {
         if is_bfc {
             (id, cx, y) = self.flow_root(c, &st, a, (bfc, y), m);
         } else {
-            let w = self.used_width(c, fill, false, cs);
-            cx = a.x + self.block_x(self.t.b(c).host, &m, a.w, w);
+            let fit = justified(&st, pst).is_some();
+            let w = self.used_width(c, fill, fit, cs);
+            cx = a.x + self.block_x(c, &m, a.w, w);
             let con = Constraint::new(w, a.w, a.cb_h);
             id = self.flow_child(c, &con, bfc, ox + cx, oy + y);
         }
@@ -563,10 +627,22 @@ impl Engine<'_> {
     }
 
     /// Posicion horizontal de un hijo de ancho `w`, con sus margenes automaticos resueltos.
-    fn block_x(&self, host: u32, m: &crate::engine::Margins, cb_w: f32, w: f32) -> f32 {
+    fn block_x(&self, c: u32, m: &crate::engine::Margins, cb_w: f32, w: f32) -> f32 {
+        let host = self.t.b(c).host;
         let pst = self.t.b(host).style();
         let u = m.used();
         let free = cb_w - w - u.hor();
+        // Los margenes `auto` se quedan con lo que sobra antes que `justify-self`.
+        if let (Some(l), Some(_)) = (m.l, m.r)
+            && let Some((edge, a)) = justified(self.t.b(c).style(), pst)
+        {
+            let edge = if a.safe && free < 0.0 { if rtl(pst) { Edge::End } else { Edge::Start } } else { edge };
+            return l + match edge {
+                Edge::Start => 0.0,
+                Edge::Center => snap(free / 2.0),
+                Edge::End => free,
+            };
+        }
         match (m.l, m.r) {
             (None, None) if free > 0.0 => (free / 2.0).max(0.0),
             (None, Some(_)) if free > 0.0 => free,
@@ -591,16 +667,15 @@ impl Engine<'_> {
         let (ox, oy) = a.origin;
         let (l0, r0) = (ox + a.x, ox + a.x + a.w);
         let u = m.used();
-        let host = self.t.b(c).host;
         let replaced = self.t.b(c).kind == Kind::Replaced;
+        let fit = self.t.b(c).is(FIT | FLIPPED) || justified(st, self.t.b(self.t.b(c).host).style()).is_some();
         loop {
             let (l, r) = bfc.band(oy + y, 1.0, l0, r0);
             let free = l <= l0 && r >= r0;
             // Los margenes pueden quedar bajo los flotados; la caja de borde, no.
             let (ml, mr) = if free { (u.l, u.r) } else { (u.l.max(l - l0) - (l - l0), u.r.max(r0 - r) - (r0 - r)) };
             let avail = (r - l - ml - mr).max(0.0);
-            let w =
-                if replaced { self.replaced_size(c, a.w, a.cb_h, avail).0 } else { self.used_width(c, avail, self.t.b(c).is(FIT | FLIPPED), (a.w, a.cb_h)) };
+            let w = if replaced { self.replaced_size(c, a.w, a.cb_h, avail).0 } else { self.used_width(c, avail, fit, (a.w, a.cb_h)) };
             let id = self.layout(c, &Constraint::new(w, a.w, a.cb_h));
             let w = self.f.get(id).w;
             if !free
@@ -611,12 +686,11 @@ impl Engine<'_> {
                 continue;
             }
             let x = if free {
-                a.x + self.block_x(host, &m, a.w, w)
+                a.x + self.block_x(c, &m, a.w, w)
             } else {
                 let auto = crate::engine::Margins { l: m.l.map(|_| ml), r: m.r.map(|_| mr), ..m };
-                l - ox + self.block_x(host, &auto, r - l, w)
+                l - ox + self.block_x(c, &auto, r - l, w)
             };
-            let _ = st;
             return (id, x, y);
         }
     }

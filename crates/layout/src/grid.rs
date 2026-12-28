@@ -652,6 +652,7 @@ impl Engine<'_> {
         let right = rtl(st);
         let mut kids = Vec::with_capacity(p.items.len());
         let (mut first, mut last) = (f32::NAN, f32::NAN);
+        let mut areas = Vec::new();
         for (n, i) in p.items.iter().enumerate() {
             let (aw, iw_) = widths[n];
             let (top, bottom) = (ys[i.area.0 as usize].0, ys[i.area.1 as usize - 1].1);
@@ -677,6 +678,10 @@ impl Engine<'_> {
             if i.area.1 as usize == rows.len() {
                 last = y + lb;
             }
+            let [none, some] = [0.0, 1000.0].map(|w| margins(&i.st, w).used());
+            if none.hor() != some.hor() || none.ver() != some.ver() {
+                areas.push((i.bx, aw));
+            }
             let rel = relative_offset(&i.st, aw, Some(bottom - top));
             kids.push(Link { frag: link.frag, x: x + rel.0, y: y + rel.1 });
         }
@@ -696,6 +701,7 @@ impl Engine<'_> {
         let sizes = |t: &[Track]| t.iter().map(|k| k.base).collect();
         let extra = f.extra.get_or_insert_with(Default::default);
         extra.tracks = Some((sizes(&cols), sizes(&rows)));
+        extra.areas = areas;
         if matches!(st.misc.reading_flow, ReadingFlow::GridRows | ReadingFlow::GridColumns) {
             extra.cells = p.items.iter().map(|i| (i.bx, (i.area.0, i.area.2))).collect();
         }

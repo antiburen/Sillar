@@ -5,7 +5,7 @@ use crate::Layout;
 use crate::classify::{has_transform, is_scroller};
 use crate::engine::margins;
 use crate::fragment::{Frag, ItemKind, frag_flag};
-use crate::geom::{Affine, Rect};
+use crate::geom::{Affine, Rect, Sides};
 use crate::motion::Motion;
 use crate::paint::{Anchor, PaintItem, PaintKind, clip_rect, reference_box, transform_of};
 use crate::positioned::relative_offset;
@@ -151,6 +151,7 @@ pub struct ScrollMetrics {
     pub max_left: f32,
     pub max_top: f32,
     pub min_left: f32,
+    pub min_top: f32,
 }
 
 /// Lo que hay bajo un punto del viewport.
@@ -301,11 +302,21 @@ impl Layout {
             let root = c.flags & frag_flag::VIEWPORT != 0;
             let host = self.tree.b(c.bx);
             let part = matches!(host.kind, Kind::Row | Kind::RowGroup);
+            let scroller = root || (is_scroller(self.tree.paint_style(c.bx)) && !host.is(OVERFLOW_TO_VIEWPORT));
             if limit.is_none() && !root && !part {
-                // Bloque contenedor, visto desde la caja.
-                limit = Some(c.content_box().shift(-x, -y));
+                // Bloque contenedor, visto desde la caja. Si es el propio contenedor que
+                // desplaza, abarca todo su contenido y no solo lo que se ve.
+                let mut cb = c.content_box();
+                if scroller {
+                    let (p, o) = (c.padding_box(), c.overflow);
+                    let (left, top) = (cb.x.min(o.x + cb.x - p.x), cb.y.min(o.y + cb.y - p.y));
+                    let right = cb.right().max(o.right() - (p.right() - cb.right()));
+                    let bottom = cb.bottom().max(o.bottom() - (p.bottom() - cb.bottom()));
+                    cb = Rect::new(left, top, right - left, bottom - top);
+                }
+                limit = Some(cb.shift(-x, -y));
             }
-            if root || (is_scroller(self.tree.paint_style(c.bx)) && !host.is(OVERFLOW_TO_VIEWPORT)) {
+            if scroller {
                 let (port, s) = (c.padding_box(), self.scroll_of(c));
                 let m = margins(self.tree.paint_style(f.bx), port.w).used();
                 let lim = limit.unwrap_or(Rect::new(-x, -y, c.overflow.w, c.overflow.h));
@@ -430,7 +441,7 @@ impl Layout {
     /// `getComputedStyle` cuando el computado es `auto` o un porcentaje: como Chrome, el
     /// porcentaje resuelto y lo que acabo valiendo `auto` junto al contenido de su bloque.
     /// `None` si queda el computado: sin caja, en linea, posicionada o elemento flexible con
-    /// `auto`, o con porcentaje en una rejilla.
+    /// `auto`.
     pub fn used_margin(&self, node: NodeId, side: usize) -> Option<f32> {
         let b = self.tree.box_of(node)?;
         let x = self.tree.b(b);
@@ -453,18 +464,21 @@ impl Layout {
         let parent = self.frag_in(g, p.parent);
         let kind = self.tree.b(parent.bx).kind;
         let content = parent.content_box();
+        // El porcentaje de un elemento de rejilla es del ancho de su zona.
+        let areas = parent.extra.as_ref().map(|e| &e.areas[..]).unwrap_or_default();
+        let width = areas.iter().find(|a| a.0 == b).map_or(content.w, |a| a.1);
         // En una caja girada se cuenta en el espacio girado, en el que el eje en linea es el
         // horizontal: su izquierda es lo de arriba.
         let turned = x.is(TURNED);
         let (side, cb_w, start) = match turned {
             true => ((side + 3) % 4, content.h, p.y - content.y),
-            false => (side, content.w, p.x - content.x),
+            false => (side, width, p.x - content.x),
         };
         let st = self.tree.anchored.get(&b).map_or(x.style(), |a| &a.style);
         let m = margins(st, cb_w);
         let set = [m.t, m.r, m.b, m.l][side];
         match (kind, set) {
-            (Kind::Block | Kind::Flex, Some(v)) => Some(v),
+            (Kind::Block | Kind::Flex | Kind::Grid, Some(v)) => Some(v),
             (Kind::Block, None) if !float && !st.layout.display.is_inline_level() => {
                 let left = start - relative_offset(st, cb_w, None).0;
                 let frag = self.frag_in(g, i);
@@ -477,6 +491,25 @@ impl Layout {
             (Kind::Block | Kind::Grid, None) => Some(0.0),
             _ => None,
         }
+    }
+
+    /// Relleno usado del lado `side` (como en [`Self::used_margin`]), para `getComputedStyle`
+    /// cuando el computado es un porcentaje. `None` sin caja.
+    pub fn used_padding(&self, node: NodeId, side: usize) -> Option<f32> {
+        let b = self.tree.box_of(node)?;
+        let x = self.tree.b(b);
+        let g = self.geo_for(&[b]);
+        let of = |p: Sides| [p.t, p.r, p.b, p.l][side];
+        if let Some(used) = g.fragments(b).map(|i| of(self.frag_in(g, i).padding)).reduce(f32::max) {
+            return Some(used);
+        }
+        // Una caja en linea: contra el primer antepasado que no lo es.
+        let mut c = x.parent;
+        while c != NONE && (self.tree.b(c).kind == Kind::Inline || self.tree.b(c).part == Part::Anonymous) {
+            c = self.tree.b(c).parent;
+        }
+        let around = g.fragments(c).next()?;
+        Some(of(crate::engine::padding(x.style(), self.frag_in(g, around).content_box().w)))
     }
 
     /// El estilo con el que se coloco la caja de `node`: con sus funciones de ancla resueltas y
@@ -661,7 +694,12 @@ impl Layout {
         while i != NONE {
             let p = g.placed[i as usize];
             (x, y) = (x + p.x, y + p.y);
-            // `offset*` cuentan lo que la caja sigue a su ancla.
+            // `offset*` cuentan lo que `sticky` aparta la caja con el desplazamiento de ahora y lo
+            // que la caja sigue a su ancla.
+            if p.parent != NONE {
+                let s = self.sticky(g, i);
+                (x, y) = (x + s.0, y + s.1);
+            }
             let f = self.frag_in(g, i);
             if !self.tree.anchored.is_empty() && f.flags & frag_flag::TABLE_GRID == 0 {
                 let a = self.anchor_shift(f.bx);
@@ -745,25 +783,26 @@ impl Layout {
         self.block_frag(node).map_or(Rect::default(), Frag::padding_box)
     }
 
-    fn scroll_metrics_of(&self, f: &Frag, at: (f32, f32), rtl: bool) -> ScrollMetrics {
+    /// Los ejes en los que la caja `bx` se desplaza hacia valores negativos.
+    fn reversed_scroll(&self, bx: u32) -> (bool, bool) {
+        crate::flex::scroll_reversed(self.tree.b(bx).kind, self.tree.paint_style(bx))
+    }
+
+    /// `reversed`: en que ejes el contenido empieza por el final de la caja.
+    fn scroll_metrics_of(&self, f: &Frag, at: (f32, f32), reversed: (bool, bool)) -> ScrollMetrics {
         let p = f.padding_box();
         // Lo de un elemento reemplazado no se desborda: sin esto contaba su borde.
         let o = if self.tree.b(f.bx).kind == Kind::Replaced { p } else { f.overflow };
-        // Hacia el principio de la escritura no se puede desplazar.
-        let (left, right) = if rtl { (o.x.min(p.x), p.right()) } else { (p.x, o.right().max(p.right())) };
+        // Hacia donde empieza el contenido no se puede desplazar (CSS Overflow 3, 2.2).
+        let (left, right) = if reversed.0 { (o.x.min(p.x), p.right()) } else { (p.x, o.right().max(p.right())) };
+        let (top, bottom) = if reversed.1 { (o.y.min(p.y), p.bottom()) } else { (p.y, o.bottom().max(p.bottom())) };
         // Medidas en pixeles enteros, como `clientWidth`: el recorrido sale de las redondeadas, para
         // que al final del todo `scrollTop + clientHeight` sea justo `scrollHeight`.
-        let (width, height) = ((right - left).round(), (o.bottom() - p.y).max(p.h).round());
-        let range = (width - p.w.round()).max(0.0);
-        ScrollMetrics {
-            width,
-            height,
-            left: at.0,
-            top: at.1,
-            max_left: if rtl { 0.0 } else { range },
-            max_top: (height - p.h.round()).max(0.0),
-            min_left: if rtl { -range } else { 0.0 },
-        }
+        let (width, height) = ((right - left).round(), (bottom - top).round());
+        let range = ((width - p.w.round()).max(0.0), (height - p.h.round()).max(0.0));
+        let limits = |reversed: bool, range: f32| if reversed { (-range, 0.0) } else { (0.0, range) };
+        let ((min_left, max_left), (min_top, max_top)) = (limits(reversed.0, range.0), limits(reversed.1, range.1));
+        ScrollMetrics { width, height, left: at.0, top: at.1, max_left, max_top, min_left, min_top }
     }
 
     /// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop` y sus limites. Para la raiz,
@@ -771,7 +810,7 @@ impl Layout {
     pub fn scroll_metrics(&self, node: NodeId) -> ScrollMetrics {
         if self.is_root(node) && self.root != NONE {
             let f = self.store.get(self.root);
-            let mut m = self.scroll_metrics_of(f, self.root_scroll, false);
+            let mut m = self.scroll_metrics_of(f, self.root_scroll, (false, false));
             // La direccion del documento sale del `<body>` si lo hay, como en Chrome (Writing
             // Modes 3, 8): `<html dir=rtl>` con `<body dir=ltr>` se desplaza hacia la derecha.
             if crate::engine::rtl(self.tree.paint_style(self.tree.body.unwrap_or(self.tree.root))) {
@@ -787,7 +826,7 @@ impl Layout {
             return ScrollMetrics::default();
         };
         let at = self.scroll.get(&node).copied().unwrap_or_default();
-        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.paint_style(f.bx)))
+        self.scroll_metrics_of(f, at, self.reversed_scroll(f.bx))
     }
 
     /// Elementos que muestran solo una parte de su contenido y pueden desplazarla, y los
@@ -808,7 +847,7 @@ impl Layout {
         });
         let moves = |n: NodeId| {
             let m = self.scroll_metrics(n);
-            m.max_top > 0.5 || m.max_left - m.min_left > 0.5
+            m.max_top - m.min_top > 0.5 || m.max_left - m.min_left > 0.5
         };
         boxes.filter(|&(n, held)| !self.is_root(n) && (held || moves(n))).map(|b| b.0).collect()
     }
@@ -869,7 +908,7 @@ impl Layout {
     pub fn set_scroll(&mut self, node: NodeId, left: f32, top: f32) -> (f32, f32) {
         let m = self.scroll_metrics(node);
         let fix = |v: f32| if v.is_finite() { v } else { 0.0 };
-        let at = (fix(left).clamp(m.min_left, m.max_left), fix(top).clamp(0.0, m.max_top));
+        let at = (fix(left).clamp(m.min_left, m.max_left), fix(top).clamp(m.min_top, m.max_top));
         if self.is_root(node) {
             self.put_scroll(node, at);
         } else {
@@ -916,14 +955,14 @@ impl Layout {
         };
         let f = self.frag_in(g, i);
         let at = self.scroll.get(&node).copied().unwrap_or_default();
-        self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.paint_style(f.bx)))
+        self.scroll_metrics_of(f, at, self.reversed_scroll(f.bx))
     }
 
     /// Devuelve a su rango los desplazamientos tras un cambio de tamano del contenido.
     pub(crate) fn clamp_scrolls(&mut self) {
         let root = self.tree.root;
         if root != NONE && self.root_scroll != (0.0, 0.0) {
-            let m = self.scroll_metrics_of(self.store.get(self.root), (0.0, 0.0), false);
+            let m = self.scroll_metrics_of(self.store.get(self.root), (0.0, 0.0), (false, false));
             let s = self.root_scroll;
             self.root_scroll = (s.0.clamp(0.0, m.max_left), s.1.clamp(0.0, m.max_top));
         }
@@ -941,8 +980,8 @@ impl Layout {
                 };
                 let b = self.tree.b(f.bx);
                 let at = (is_scroller(self.tree.paint_style(f.bx)) && !b.is(OVERFLOW_TO_VIEWPORT)).then(|| {
-                    let m = self.scroll_metrics_of(f, (x, y), crate::engine::rtl(self.tree.paint_style(f.bx)));
-                    (x.clamp(m.min_left, m.max_left), y.clamp(0.0, m.max_top))
+                    let m = self.scroll_metrics_of(f, (x, y), self.reversed_scroll(f.bx));
+                    (x.clamp(m.min_left, m.max_left), y.clamp(m.min_top, m.max_top))
                 });
                 match at.filter(|&at| at != (0.0, 0.0)) {
                     Some(at) => _ = self.scroll.insert(n, at),

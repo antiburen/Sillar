@@ -109,6 +109,8 @@ pub(crate) struct Extra {
     pub tracks: Option<(Vec<f32>, Vec<f32>)>,
     /// Donde quedo cada elemento (fila, columna), si el orden de lectura sigue a la rejilla.
     pub cells: Vec<(u32, (i32, i32))>,
+    /// Ancho de la zona de los elementos de rejilla con margenes que dependen de el.
+    pub areas: Vec<(u32, f32)>,
 }
 
 pub(crate) mod frag_flag {

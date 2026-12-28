@@ -1,5 +1,6 @@
 //! Cajas flexibles (CSS Flexbox, nivel 1).
 
+use crate::calc_size::is_content_size;
 use crate::engine::{Engine, Margins, margins, padding, ratio_of, rtl};
 use crate::fragment::*;
 use crate::geom::{Rect, snap};
@@ -87,27 +88,37 @@ pub(crate) fn self_align(st: &ComputedStyle, parent: &ComputedStyle) -> Align {
     if a.kind == AlignKind::Normal { Align { kind: AlignKind::Stretch, ..a } } else { a }
 }
 
-impl Engine<'_> {
-    fn axes(&self, st: &ComputedStyle) -> Axes {
-        let f = &st.flex;
-        let old = matches!(st.layout.display, Display::WebkitBox | Display::WebkitInlineBox);
-        let dir = match (old, st.misc.box_orient) {
-            (true, BoxOrient::Vertical) => FlexDirection::Column,
-            (true, _) => FlexDirection::Row,
-            _ => f.flex_direction,
-        };
-        let row = matches!(dir, FlexDirection::Row | FlexDirection::RowReverse);
-        let reverse = matches!(dir, FlexDirection::RowReverse | FlexDirection::ColumnReverse);
-        let r = rtl(st);
-        Axes {
-            row,
-            main_reverse: reverse != (row && r),
-            flow_reverse: reverse,
-            cross_reverse: (f.flex_wrap == FlexWrap::WrapReverse) != (!row && r),
-            wrap: f.flex_wrap != FlexWrap::Nowrap && !old,
-        }
+fn axes(st: &ComputedStyle) -> Axes {
+    let f = &st.flex;
+    let old = matches!(st.layout.display, Display::WebkitBox | Display::WebkitInlineBox);
+    let dir = match (old, st.misc.box_orient) {
+        (true, BoxOrient::Vertical) => FlexDirection::Column,
+        (true, _) => FlexDirection::Row,
+        _ => f.flex_direction,
+    };
+    let row = matches!(dir, FlexDirection::Row | FlexDirection::RowReverse);
+    let reverse = matches!(dir, FlexDirection::RowReverse | FlexDirection::ColumnReverse);
+    let r = rtl(st);
+    Axes {
+        row,
+        main_reverse: reverse != (row && r),
+        flow_reverse: reverse,
+        cross_reverse: (f.flex_wrap == FlexWrap::WrapReverse) != (!row && r),
+        wrap: f.flex_wrap != FlexWrap::Nowrap && !old,
     }
+}
 
+/// En que ejes (x, y) una caja con desplazamiento empieza por el final, y por tanto se desplaza
+/// hacia valores negativos: derecha a izquierda, `row-reverse`, `column-reverse` y `wrap-reverse`.
+pub(crate) fn scroll_reversed(kind: Kind, st: &ComputedStyle) -> (bool, bool) {
+    if kind != Kind::Flex {
+        return (rtl(st), false);
+    }
+    let a = axes(st);
+    if a.row { (a.main_reverse, a.cross_reverse) } else { (a.cross_reverse, a.main_reverse) }
+}
+
+impl Engine<'_> {
     /// Elementos en flujo, ordenados por `order`.
     pub fn ordered_items(&self, b: u32) -> Vec<u32> {
         let mut v: Vec<u32> = self.t.b(b).flow.iter().copied().filter(|&c| !self.t.b(c).is(OOF)).collect();
@@ -120,7 +131,7 @@ impl Engine<'_> {
 
     pub fn flex_min_max(&mut self, b: u32) -> (f32, f32) {
         let st = self.st(b);
-        let ax = self.axes(&st);
+        let ax = axes(&st);
         let gap = st.flex.column_gap.resolve(0.0, 0.0);
         let (mut min, mut max) = (0.0f32, 0.0f32);
         for (i, c) in self.ordered_items(b).into_iter().enumerate() {
@@ -152,7 +163,7 @@ impl Engine<'_> {
     }
 
     fn flex_in(&mut self, b: u32, st: &Rc<ComputedStyle>, cs: &Constraint, gutter: (f32, f32)) -> Frag {
-        let ax = self.axes(st);
+        let ax = axes(st);
         let (bd, pd) = (self.border(b), padding(st, cs.cb_w));
         let e = bd + pd;
         let w = cs.w.max(e.hor());
@@ -506,10 +517,7 @@ impl Engine<'_> {
                 _ => None,
             };
             let (mn, mx) = if replaced {
-                let w = by_ratio.unwrap_or_else(|| {
-                    let w = self.replaced_size(c, iw, ih, f32::MAX).0;
-                    if l.width == Size::Auto { w } else { self.min_max(c).1 }
-                });
+                let w = by_ratio.unwrap_or_else(|| if l.width == Size::Auto { self.replaced_base_width(c, iw, ih) } else { self.min_max(c).1 });
                 (w, w)
             } else if let Some(h) = tall.filter(|_| self.t.b(c).is(FLIPPED)) {
                 // Estirada, una raiz ortogonal ocupa lo que pida su contenido con ese tamano.
@@ -528,13 +536,17 @@ impl Engine<'_> {
                     let auto = if self.scrolls(c) {
                         0.0
                     } else {
-                        let own = self.flex_length(c, &l.width, (iw, ih), true);
+                        // Un control de formulario se puede estrechar (CSS Sizing 3, 5.2): para
+                        // este minimo, lo porcentual de su ancho cuenta como cero.
+                        let pct = if self.t.b(c).is(CONTROL) { 0.0 } else { iw };
+                        let own = self.flex_length(c, &l.width, (pct, ih), true);
+                        let most = self.flex_length(c, &l.max_width, (pct, ih), true).unwrap_or(f32::MAX);
                         let content = match (by_ratio, replaced) {
                             (Some(r), true) => r,
                             (Some(r), _) => mn.max(r),
                             _ => mn,
                         };
-                        own.map_or(content, |o| o.min(content)).min(it.max)
+                        own.map_or(content, |o| o.min(content)).min(most)
                     };
                     self.calc_min(c, &l.min_width, auto, edges.hor(), iw)
                 }
@@ -549,10 +561,13 @@ impl Engine<'_> {
                 self.used_width(c, avail_w, true, (iw, ih))
             };
             let specified = self.flex_length(c, basis, (iw, ih), false);
-            it.max = self.flex_length(c, &l.max_height, (iw, ih), false).unwrap_or(f32::MAX);
+            // En columna, una palabra clave de contenido en `min-height` o `max-height` es el alto
+            // del contenido.
+            let (least, most) = (is_content_size(&l.min_height), is_content_size(&l.max_height));
+            let max = self.flex_length(c, &l.max_height, (iw, ih), false);
             let min = self.flex_length(c, &l.min_height, (iw, ih), false);
-            let auto_min = min.is_none() && !self.scrolls(c);
-            let content = if specified.is_none() || auto_min {
+            let auto_min = min.is_none() && !least && !self.scrolls(c);
+            let content = if specified.is_none() || auto_min || least || most {
                 let con = Constraint::new(it.width, iw, ih);
                 let h = match (replaced, ratio) {
                     (true, _) => self.replaced_height(c, it.width, iw, ih),
@@ -566,13 +581,16 @@ impl Engine<'_> {
                 None
             };
             it.base = specified.or(content).unwrap_or(0.0);
-            it.min = match min {
+            it.max = max.or(content.filter(|_| most)).unwrap_or(f32::MAX);
+            it.min = match min.or(content.filter(|_| least)) {
                 Some(v) => v,
                 None => {
                     let auto = if auto_min {
-                        let own = self.flex_length(c, &l.height, (iw, ih), false);
+                        let pct = if self.t.b(c).is(CONTROL) { ih.map(|_| 0.0) } else { ih };
+                        let own = self.flex_length(c, &l.height, (iw, pct), false);
+                        let most = self.flex_length(c, &l.max_height, (iw, pct), false).unwrap_or(f32::MAX);
                         let content = content.unwrap_or(0.0);
-                        own.map_or(content, |o| o.min(content)).min(it.max)
+                        own.map_or(content, |o| o.min(content)).min(most)
                     } else {
                         0.0
                     };

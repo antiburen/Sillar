@@ -117,7 +117,7 @@ impl Layout {
         let mut out: Axes<Vec<Snap>> = [Vec::new(), Vec::new()];
         let end = geo.subtree_end(c.placed);
         let target = [at.0, at.1];
-        let range = [(m.min_left, m.max_left), (0.0, m.max_top)];
+        let range = [(m.min_left, m.max_left), (m.min_top, m.max_top)];
         let mut i = c.placed + 1;
         while i < end {
             let placed = geo.placed[i as usize];
@@ -195,7 +195,7 @@ impl Layout {
     /// ese sentido. Recuerda a que elementos queda ajustado, para seguirlos si se mueven.
     pub fn snap_scroll(&mut self, node: NodeId, from: Option<(f32, f32)>, to: (f32, f32)) -> (f32, f32) {
         let m = self.scroll_metrics(node);
-        let to = (to.0.clamp(m.min_left, m.max_left.max(m.min_left)), to.1.clamp(0.0, m.max_top.max(0.0)));
+        let to = (to.0.clamp(m.min_left, m.max_left.max(m.min_left)), to.1.clamp(m.min_top, m.max_top.max(m.min_top)));
         let Some(c) = self.snap_container(self.geo(), node) else {
             return to;
         };
@@ -312,7 +312,7 @@ impl Layout {
             self.aim(node, c.vertical, aimed);
             if (out[0], out[1]) != now {
                 let x = out[0].clamp(m.min_left, m.max_left.max(m.min_left));
-                self.put_scroll(node, (x, out[1].clamp(0.0, m.max_top.max(0.0))));
+                self.put_scroll(node, (x, out[1].clamp(m.min_top, m.max_top.max(m.min_top))));
             }
         }
     }

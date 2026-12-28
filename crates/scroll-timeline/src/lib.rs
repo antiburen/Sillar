@@ -286,10 +286,11 @@ impl Page<'_> {
             TimelineAxis::Inline => !vertical,
             TimelineAxis::Block => vertical,
         };
-        let reversed = across && m.min_left < 0.0;
+        let reversed = if across { m.min_left < 0.0 } else { m.min_top < 0.0 };
         let (now, max) = match across {
             true if reversed => (-m.left, -m.min_left),
             true => (m.left, m.max_left),
+            false if reversed => (-m.top, -m.min_top),
             false => (m.top, m.max_top),
         };
         // Sin nada que desplazar la linea no esta activa.

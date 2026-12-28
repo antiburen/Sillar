@@ -177,7 +177,7 @@ impl Doc {
         let doc = self.dom.doc();
         std::iter::successors(Some(n), |a| doc.flat_parent(*a)).take(MAX_DEPTH).any(|a| {
             let m = self.view.layout.scroll_metrics(a);
-            m.max_top > 0.0 && self.view.layout.bounding_client_rect(a).is_some_and(|b| top < b.y || bottom > b.bottom())
+            m.max_top - m.min_top > 0.0 && self.view.layout.bounding_client_rect(a).is_some_and(|b| top < b.y || bottom > b.bottom())
         })
     }
 

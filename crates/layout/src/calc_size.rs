@@ -23,19 +23,26 @@ impl Engine<'_> {
         }
     }
 
-    /// El alto `h` de un bloque acotado por un `min-height` o `max-height` que sea `calc-size()`
-    /// sobre una palabra clave, que mide lo que su contenido (`natural`).
+    /// El alto `h` de un bloque acotado por un `min-height` o `max-height` que mida lo que su
+    /// contenido (`natural`): una palabra clave de contenido (CSS Sizing 3, 3.2: en el eje de
+    /// bloque equivalen al tamano de `auto`) o un `calc-size()` sobre una palabra clave.
     pub(crate) fn calc_height_limits(&self, b: u32, cs: &Constraint, h: f32, natural: f32) -> f32 {
         let l = &self.t.b(b).style().layout;
         let mut h = h;
         for (limit, max) in [(&l.max_height, true), (&l.min_height, false)] {
-            // El minimo sobre `auto` no es el del contenido: lo aplica `clamp_height`.
-            // Sobre `stretch` con alto definido tambien lo aplica `height_value`.
-            if let Size::Calc(c) = limit
-                && c.keyword().is_some_and(|k| (max || k != Size::Auto) && (k != Size::Stretch || cs.cb_h.is_none()))
-            {
-                let v = self.calc_sized(b, c, natural, self.edges(b, cs.cb_w).ver(), cs.cb_h.unwrap_or(0.0));
-                h = if max { h.min(v) } else { h.max(v) };
+            let v = match limit {
+                s if is_content_size(s) => natural,
+                // El minimo sobre `auto` no es el del contenido: lo aplica `clamp_height`.
+                // Sobre `stretch` con alto definido tambien lo aplica `height_value`.
+                Size::Calc(c) if c.keyword().is_some_and(|k| (max || k != Size::Auto) && (k != Size::Stretch || cs.cb_h.is_none())) => {
+                    self.calc_sized(b, c, natural, self.edges(b, cs.cb_w).ver(), cs.cb_h.unwrap_or(0.0))
+                }
+                _ => continue,
+            };
+            h = if max { h.min(v) } else { h.max(v) };
+            // Un `min-height` en unidades manda sobre el maximo.
+            if max && let Some(least) = self.height_value(b, &l.min_height, cs.cb_w, cs.cb_h) {
+                h = h.max(least);
             }
         }
         h
@@ -108,4 +115,9 @@ impl Engine<'_> {
         };
         (self.calc_sized(b, c, mn, extra, 0.0), self.calc_sized(b, c, mx, extra, 0.0))
     }
+}
+
+/// El tamano de una palabra clave de contenido.
+pub(crate) fn is_content_size(s: &Size) -> bool {
+    matches!(s, Size::MinContent | Size::MaxContent | Size::FitContent)
 }

@@ -237,7 +237,7 @@ impl View {
             let (x, y) = (w * k / 3.0, (h * k).round());
             let reach = |v: f32, max: f32| v.max(0.0).min(max.max(0.0)).ceil();
             let (l, r) = (reach((m.left - m.min_left) * s, x), reach((m.max_left - m.left) * s, x));
-            Rect::from_ltrb(-l, -reach(m.top * s, y), w + r, h + reach((m.max_top - m.top) * s, y))
+            Rect::from_ltrb(-l, -reach((m.top - m.min_top) * s, y), w + r, h + reach((m.max_top - m.top) * s, y))
         } else {
             port
         };
@@ -273,7 +273,7 @@ impl View {
             spaces,
             moves,
             scroll: (m.left * s, m.top * s),
-            range: [(m.min_left * s, (m.max_left * s).floor()), (0.0, (m.max_top * s).floor())],
+            range: [(m.min_left * s, (m.max_left * s).floor()), (m.min_top * s, (m.max_top * s).floor())],
             area: IRect::new(0, 0, ((client.w * s).round() as i32).min(w as i32), ((client.h * s).round() as i32).min(h as i32)),
             cover: view.round_out(),
             rigid: rigid || !self.ui.fullscreen.is_empty() || self.transition.stage() != sillar_view_transition::Stage::Idle,

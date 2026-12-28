@@ -10,6 +10,9 @@ bilineal, como Skia: frente al desenfoque a resolución completa, de 0,2 a 1,9 n
 en una escena de bordes duros y ruido; el de `blur(20px)` sobre 1920x400 baja de 44-93 ms a 6-10 ms. En la barra de
 apple.com, el fotograma del compositor al abrir los desplegables bajó de 18 ms de mediana (p95 26-31) a 6,5-7.
 
+La forma de una `box-shadow` desenfocada a resolución reducida se rasteriza ya reducida y solo se amplía lo que se ve:
+el coste va con la zona pintada, no con el cuadrado de `sigma` (que ya se acota a 100).
+
 La capa de un filtro cubre lo que se pinta y de donde lo toma cada paso (de `drop-shadow`, de donde viene la sombra).
 Límite: si no cabe en 64 Mpx (un `drop-shadow` desplazado miles de píxeles en los dos ejes a la vez, desde unos 7000 en
 una ventana grande), la forma se pinta sin sombra. La salida, si importa, es pintar forma y sombra en dos capas, sin el

@@ -790,7 +790,7 @@ pub fn bars(v: &View, n: NodeId, rect: LRect) -> (Option<Bar>, Option<Bar>) {
     let client = v.layout.client_rect(n);
     let (gv, gh) = ((rect.w - client.w).max(0.0), (rect.h - client.h).max(0.0));
     let m = v.layout.scroll_metrics(n);
-    let vertical = (gv > 0.5).then(|| bar(LRect::new(rect.right() - gv, rect.y, gv, rect.h - gh), true, client.h, m.height, m.top)).flatten();
+    let vertical = (gv > 0.5).then(|| bar(LRect::new(rect.right() - gv, rect.y, gv, rect.h - gh), true, client.h, m.height, m.top - m.min_top)).flatten();
     let horizontal = (gh > 0.5).then(|| bar(LRect::new(rect.x, rect.bottom() - gh, rect.w - gv, gh), false, client.w, m.width, m.left - m.min_left)).flatten();
     (vertical, horizontal)
 }
@@ -840,7 +840,7 @@ pub fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &ComputedS
         p.rec.pop();
     };
     if gv > 0.5 {
-        one(LRect::new(rect.right() - gv, rect.y, gv, rect.h - gh), true, (client.h, m.height, m.top, m.max_top));
+        one(LRect::new(rect.right() - gv, rect.y, gv, rect.h - gh), true, (client.h, m.height, m.top - m.min_top, m.max_top - m.min_top));
     }
     if gh > 0.5 {
         one(LRect::new(rect.x, rect.bottom() - gh, rect.w - gv, gh), false, (client.w, m.width, m.left - m.min_left, m.max_left - m.min_left));

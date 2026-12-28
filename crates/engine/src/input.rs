@@ -293,7 +293,7 @@ impl Doc {
             {
                 let can = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
                 let m = self.view.layout.scroll_metrics(n);
-                let moves_y = dy != 0.0 && can(st.layout.overflow_y) && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > 0.5 };
+                let moves_y = dy != 0.0 && can(st.layout.overflow_y) && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > m.min_top + 0.5 };
                 let moves_x = dx != 0.0 && can(st.layout.overflow_x) && if dx > 0.0 { m.left < m.max_left - 0.5 } else { m.left > m.min_left + 0.5 };
                 if moves_x || moves_y {
                     return Some((n, dx, dy));
@@ -320,7 +320,7 @@ impl Doc {
         // contiene, salvo que el `overscroll-behavior` de su raiz lo impida.
         if self.in_blank_frame() {
             let m = self.view.layout.scroll_metrics(root);
-            let moves_y = dy != 0.0 && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > 0.5 };
+            let moves_y = dy != 0.0 && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > m.min_top + 0.5 };
             let moves_x = dx != 0.0 && if dx > 0.0 { m.left < m.max_left - 0.5 } else { m.left > m.min_left + 0.5 };
             if moves_x || moves_y {
                 return Some((root, dx, dy));
@@ -1113,7 +1113,7 @@ impl Doc {
                 let (at, lo) = if vertical { (y, bar.track.y) } else { (x, bar.track.x) };
                 let to = (at - grab - lo) * bar.ratio;
                 if vertical {
-                    self.view.scroll_to(doc, n, m.left, to);
+                    self.view.scroll_to(doc, n, m.left, to + m.min_top);
                 } else {
                     self.view.scroll_to(doc, n, to + m.min_left, m.top);
                 }
@@ -1904,7 +1904,7 @@ impl Doc {
             Key::Space => _ = self.scroll_by(from, 0.0, if mods.shift { -page } else { page }, true),
             Key::Home | Key::End if !matches!(self.view.layout.viewport_overflow().1, Overflow::Hidden | Overflow::Clip) => {
                 let m = self.view.layout.scroll_metrics(root);
-                let to = if key == Key::Home { 0.0 } else { m.max_top };
+                let to = if key == Key::Home { m.min_top } else { m.max_top };
                 self.view.glide_to(doc, root, m.left, to, now, Duration::from_millis(250));
             }
             Key::Escape if self.editing_root().is_none() && self.view.selection.take().is_some() => self.view.canvas.stale = true,
@@ -2412,7 +2412,7 @@ impl View {
                 };
                 if how.is_some_and(|h| self.smooth(at, h.0)) {
                     pending.0 += goal.0.clamp(m.min_left, m.max_left) - m.left;
-                    pending.1 += goal.1.clamp(0.0, m.max_top) - m.top;
+                    pending.1 += goal.1.clamp(m.min_top, m.max_top) - m.top;
                 }
                 self.root_scripted |= moved && at == root;
             }

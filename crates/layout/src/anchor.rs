@@ -404,7 +404,7 @@ fn align_to(st: &mut ComputedStyle, region: &Region, cb: Rect, a: Rect) -> [Anch
         });
         if let Some(kind) = kind {
             let f = Rc::make_mut(&mut st.flex);
-            *(if across { &mut f.justify_self } else { &mut f.align_self }) = Align { kind, safe: false };
+            *(if across { &mut f.justify_self } else { &mut f.align_self }) = Align::of(kind);
         }
         let centered = kind.unwrap_or(own.kind) == AlignKind::AnchorCenter;
         // Con region, o centrada en el ancla, los lados sin dar son cero.

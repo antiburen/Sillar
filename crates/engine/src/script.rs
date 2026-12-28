@@ -1356,13 +1356,14 @@ impl w::Host for Bridge {
             let st = self.computed_style(doc, node, None)?;
             return self.view(None, |v, _| absolute_urls(v, &st, property));
         }
-        if let Some(side) = ["margin-top", "margin-right", "margin-bottom", "margin-left"].iter().position(|p| *p == property) {
+        if let Some((group, side)) = property.split_once('-').filter(|g| matches!(g.0, "margin" | "padding")) {
+            let side = ["top", "right", "bottom", "left"].iter().position(|p| *p == side)?;
             let value = self.computed_style(doc, node, None)?.resolved_value(property);
             if value != "auto" && !value.contains('%') {
                 return None;
             }
             return self.fresh(doc, None, |v| {
-                let m = v.layout.used_margin(node, side)?;
+                let m = if group == "margin" { v.layout.used_margin(node, side)? } else { v.layout.used_padding(node, side)? };
                 Some(format!("{}px", (f64::from(m) * 1000.0).round() / 1000.0))
             });
         }

@@ -355,7 +355,8 @@ pub(crate) fn classify_display(st: &ComputedStyle, blockify: bool) -> (Kind, u32
     if kind != Kind::Inline && (contains || contains_fixed(st)) {
         f |= CB_ABS | CB_FIXED;
     }
-    if kind == Kind::Block && contains {
+    // `align-content` en un bloque le da contexto de formato propio (css-align-3, 5.1.1).
+    if kind == Kind::Block && (contains || st.flex.align_content.kind != AlignKind::Normal) {
         f |= BFC;
     }
     (kind, f)
