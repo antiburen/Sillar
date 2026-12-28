@@ -4,7 +4,7 @@
 
 use crate::common::{Image, Limits, be16, orient_dest};
 use crate::{Error, Format, Info, jpeg_simd};
-use sillar_arch::simd::Avx2;
+use sillar_arch::simd::{Avx2, Sse41};
 use std::sync::LazyLock;
 
 pub(crate) const ZZ: [u8; 64] = [
@@ -196,6 +196,7 @@ fn extend(v: u32, s: u32) -> i32 {
     }
 }
 
+#[derive(Clone)]
 struct Comp {
     id: u8,
     h: usize,
@@ -211,6 +212,7 @@ struct Comp {
     ac: usize,
 }
 
+#[derive(Clone)]
 struct Frame {
     w: u32,
     h: u32,
@@ -339,6 +341,8 @@ struct Dec<'a> {
     out: Option<Out>,
     /// El unico scan ya se emitio: lo que venga detras se ignora.
     streamed: bool,
+    /// Pixeles desde los que la salida por bandas va en otro hilo.
+    pipe_from: u64,
 }
 
 /// El ultimo coeficiente, en orden de zigzag, que usa una IDCT de `side` puntos.
@@ -346,10 +350,21 @@ fn last_used(side: usize) -> usize {
     ZZ.iter().rposition(|&at| usize::from(at % 8) < side && usize::from(at / 8) < side).unwrap_or(0)
 }
 
+/// Las imagenes por debajo van en un solo hilo: crear otro no compensa.
+const PIPE_MIN_PIXELS: u64 = 4_000_000;
+
+/// Filas de MCU de coeficientes que se guardan de mas para que los dos hilos no se esperen.
+const PIPE_SPARE: usize = 2;
+
 /// Scans que se aceptan en una imagen, como Chrome; el siguiente hace fallar la decodificacion.
 const MAX_SCANS: u32 = 99;
 
 pub(crate) fn decode(d: &[u8], limits: &Limits, denom: u8) -> Result<Image, Error> {
+    let pipe_from = if crate::decode_threads() > 1 { PIPE_MIN_PIXELS } else { u64::MAX };
+    decode_piped(d, limits, denom, pipe_from)
+}
+
+fn decode_piped(d: &[u8], limits: &Limits, denom: u8, pipe_from: u64) -> Result<Image, Error> {
     let mut dec = Dec {
         d,
         limits: *limits,
@@ -365,6 +380,7 @@ pub(crate) fn decode(d: &[u8], limits: &Limits, denom: u8) -> Result<Image, Erro
         denom: denom as usize,
         out: None,
         streamed: false,
+        pipe_from,
     };
     dec.run()?;
     dec.finish()
@@ -619,12 +635,25 @@ impl Dec<'_> {
                 self.out = Some(Out::new(f, &self.meta, self.denom, true));
             }
         }
+        // Con otro hilo hacen falta unas filas de coeficientes mas; si no caben, en uno solo.
+        let pipe = idx.len() > 1 && u64::from(f.w) * u64::from(f.h) >= self.pipe_from && {
+            let row: u64 = f.comps.iter().map(|c| (c.v * c.bw * 64) as u64).sum();
+            let rings: u64 = f.comps.iter().map(|c| ring_bytes(f, c, 8 / self.denom) as u64).sum();
+            (row * (1 + PIPE_SPARE as u64)).saturating_add(rings) <= self.limits.max_bytes
+        };
         let mut br = Bits::new(self.d, data_start);
         // Al decodificar reducida, los AC que la IDCT no mira se leen y se tiran.
         let mut used = [63; 4];
         for (last, c) in used.iter_mut().zip(&f.comps) {
             *last = last_used(idct_side(f, c, 8 / self.denom));
         }
+        let piped = match self.out.as_mut() {
+            Some(out) if pipe => {
+                let tables = (&self.dc, &self.ac);
+                decode_piped_scan(&mut br, f, &idx, tables, self.ri, used, out)
+            }
+            _ => None,
+        };
         let ok = match self.out.as_mut() {
             Some(out) => {
                 let single = idx.len() == 1;
@@ -636,7 +665,10 @@ impl Dec<'_> {
                         out.advance(f, (uy + 1) / v);
                     }
                 };
-                let ok = decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, used, ss, se, ah, al, prog, &mut row_done);
+                let ok = match piped {
+                    Some(ok) => ok,
+                    None => decode_scan(&mut br, f, &idx, &self.dc, &self.ac, self.ri, used, ss, se, ah, al, prog, &mut row_done),
+                };
                 // Lo que falte (si se corto) sale con los coeficientes que hubiera.
                 out.advance(f, f.mcuy);
                 self.streamed = true;
@@ -713,7 +745,7 @@ struct Out {
     rgba: Vec<u8>,
     idct_done: usize,
     out_done: usize,
-    avx2: Option<Avx2>,
+    cpu: Cpu,
 }
 
 impl Out {
@@ -768,7 +800,7 @@ impl Out {
             rgba: vec![0u8; ow * oh * 4],
             idct_done: 0,
             out_done: 0,
-            avx2: Avx2::detect(),
+            cpu: Cpu::detect(),
         }
     }
 
@@ -799,7 +831,7 @@ impl Out {
             for by in m * c.v..(m + 1) * c.v {
                 for bx in 0..c.bw {
                     let b = &c.coef[((by % stored) * c.bw + bx) * 64..][..64];
-                    idct(b, &c.q, ss, self.avx2, &mut out);
+                    idct(b, &c.q, ss, self.cpu, &mut out);
                     // Las filas de un bloque van seguidas en el anillo. Con el ancho fijo, cada
                     // una es una copia de 8 bytes y no una llamada.
                     let at = ((by * ss) % r.rows) * r.stride + bx * ss;
@@ -1082,9 +1114,27 @@ fn convert_row(mode: Mode, rows: &[&[u8]; 4], o: &mut [u8]) {
 
 // ---------------------------------------------------------------- IDCT
 
-fn idct(b: &[i16], q: &[u16; 64], n: usize, avx2: Option<Avx2>, out: &mut [u8; 64]) {
+/// Con que instrucciones se hace la IDCT.
+#[derive(Clone, Copy, Debug)]
+enum Cpu {
+    Avx2(Avx2),
+    Sse41(Sse41),
+    Portable,
+}
+
+impl Cpu {
+    fn detect() -> Cpu {
+        match (Avx2::detect(), Sse41::detect()) {
+            (Some(t), _) => Cpu::Avx2(t),
+            (None, Some(t)) => Cpu::Sse41(t),
+            (None, None) => Cpu::Portable,
+        }
+    }
+}
+
+fn idct(b: &[i16], q: &[u16; 64], n: usize, cpu: Cpu, out: &mut [u8; 64]) {
     match n {
-        8 => idct8(b, q, avx2, out),
+        8 => idct8(b, q, cpu, out),
         4 => idct_reduced::<4>(b, q, &BASIS[2], out),
         2 => idct_reduced::<2>(b, q, &BASIS[1], out),
         _ => idct_reduced::<1>(b, q, &BASIS[0], out),
@@ -1178,17 +1228,18 @@ const LAST_BIAS: i32 = 65536 + (128 << 17);
 
 /// La IDCT de 8x8. Casi todos los bloques de color de una foto, y los de sus zonas lisas, solo
 /// tienen la DC: salen de una vez, con la misma cuenta. Los demas van por `jpeg_simd` si la CPU
-/// tiene AVX2 y por `idct8_scalar` si no.
-fn idct8(b: &[i16], q: &[u16; 64], avx2: Option<Avx2>, out: &mut [u8; 64]) {
+/// tiene AVX2 o SSE4.1 y por `idct8_scalar` si no.
+fn idct8(b: &[i16], q: &[u16; 64], cpu: Cpu, out: &mut [u8; 64]) {
     let Some(b) = b.first_chunk::<64>() else { return };
     if b[1..].iter().fold(0, |any, &v| any | v) == 0 {
         let dc = (i32::from(b[0]) * i32::from(q[0])) << 2;
         out.fill(clamp(dc.wrapping_mul(4096).wrapping_add(LAST_BIAS) >> 17));
         return;
     }
-    match avx2 {
-        Some(t) => jpeg_simd::idct8(t, b, q, out),
-        None => idct8_scalar(b, q, out),
+    match cpu {
+        Cpu::Avx2(t) => jpeg_simd::idct8(t, b, q, out),
+        Cpu::Sse41(t) => jpeg_simd::idct8_sse(t, b, q, out),
+        Cpu::Portable => idct8_scalar(b, q, out),
     }
 }
 
@@ -1306,6 +1357,56 @@ fn decode_scan(
         }
     }
     true
+}
+
+/// El scan unico de un baseline, con la IDCT, la ampliacion y el color en otro hilo: este decodifica
+/// Huffman y le pasa cada fila de MCU de coeficientes, que vuelve a cero para llenarla otra vez.
+/// `None` si no se pudo crear el hilo, sin haber leido nada.
+fn decode_piped_scan(
+    br: &mut Bits,
+    f: &mut Frame,
+    idx: &[usize],
+    (dc, ac): (&[Option<Huff>; 4], &[Option<Huff>; 4]),
+    ri: usize,
+    used: [usize; 4],
+    out: &mut Out,
+) -> Option<bool> {
+    let rows_of = |f: &mut Frame| f.comps.iter_mut().map(|c| std::mem::take(&mut c.coef)).collect::<Vec<_>>();
+    let put = |f: &mut Frame, rows: Vec<Vec<i16>>| f.comps.iter_mut().zip(rows).for_each(|(c, row)| c.coef = row);
+    let mut far = f.clone();
+    // La copia no necesita coeficientes propios: son los primeros de repuesto.
+    let spare = rows_of(&mut far);
+    std::thread::scope(|scope| {
+        let (full_tx, full_rx) = std::sync::mpsc::channel::<(Vec<Vec<i16>>, usize)>();
+        let (free_tx, free_rx) = std::sync::mpsc::channel::<Vec<Vec<i16>>>();
+        let back = free_tx.clone();
+        std::thread::Builder::new()
+            .name("jpeg".into())
+            .spawn_scoped(scope, move || {
+                for (rows, upto) in full_rx {
+                    put(&mut far, rows);
+                    out.advance(&mut far, upto);
+                    // La salida las deja a cero. Al acabar el scan ya nadie las espera, pero las filas
+                    // que queden en el canal hay que sacarlas igual.
+                    let _ = back.send(rows_of(&mut far));
+                }
+            })
+            .ok()?;
+        for _ in 1..PIPE_SPARE {
+            free_tx.send(spare.iter().map(|row| vec![0i16; row.len()]).collect()).ok()?;
+        }
+        free_tx.send(spare).ok()?;
+        drop(free_tx);
+        let mut row_done = |f: &mut Frame, uy: usize| {
+            // Sin respuesta, el otro hilo ha muerto: el scope lo propaga al cerrar.
+            if let Ok(free) = free_rx.recv() {
+                let rows = rows_of(f);
+                put(f, free);
+                let _ = full_tx.send((rows, uy + 1));
+            }
+        };
+        Some(decode_scan(br, f, idx, dc, ac, ri, used, 0, 63, 0, 0, false, &mut row_done))
+    })
 }
 
 /// Un bloque entero. De los AC solo se guardan los `last` primeros del zigzag.
@@ -1550,8 +1651,43 @@ mod tests {
     }
 
     #[test]
+    fn a_second_thread_gives_the_same_image_whole_or_broken() {
+        let mut seed = 11u64;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        let lim = Limits::default();
+        let both = |d: &[u8], lim: &Limits, denom: u8| {
+            let one = decode_piped(d, lim, denom, u64::MAX).map(|i| (i.width, i.height, i.rgba, i.complete));
+            let two = decode_piped(d, lim, denom, 0).map(|i| (i.width, i.height, i.rgba, i.complete));
+            assert!(one == two, "{denom}: {d:?}");
+        };
+        for round in 0..400u32 {
+            let (w, h) = (1 + noise() % 90, 1 + noise() % 90);
+            let rgba: Vec<u8> = (0..w * h * 4).map(|i| if i % 4 == 3 { 255 } else { noise() as u8 }).collect();
+            let mut d = crate::encode_jpeg(w, h, &rgba, crate::PixelFormat::Straight, 0.8).unwrap();
+            let denom = [1, 2, 4, 8][round as usize / 4 % 4];
+            both(&d, &lim, denom);
+            // Cortado, o con bytes cambiados detras de la cabecera.
+            if round % 2 == 0 {
+                d.truncate(noise() as usize % d.len());
+            } else {
+                for _ in 0..1 + noise() % 4 {
+                    let at = d.len() / 2 + noise() as usize % (d.len() / 2);
+                    d[at] = [0xff, 0xd9, 0xd0, noise() as u8][noise() as usize % 4];
+                }
+            }
+            both(&d, &lim, denom);
+            // Sin sitio para las filas de mas: el mismo resultado o el mismo error.
+            both(&d, &Limits { max_bytes: u64::from(noise() % 100_000), ..lim }, denom);
+        }
+    }
+
+    #[test]
     fn the_fast_idcts_match_the_scalar_one() {
-        let avx2 = Avx2::detect();
+        let avx2 = Avx2::detect().map_or(Cpu::Portable, Cpu::Avx2);
+        let sse41 = Sse41::detect().map_or(Cpu::Portable, Cpu::Sse41);
         let mut seed = 1u64;
         let mut noise = move || {
             seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
@@ -1559,9 +1695,9 @@ mod tests {
         };
         // Bloques llenos, casi vacios, con columnas sin AC y con solo la DC, con valores corrientes
         // y con los mas grandes que puede traer un archivo.
-        for round in 0..60_000u32 {
-            let (rows, cols) = [(1, 1), (4, 4), (4, 8), (8, 4), (8, 8)][round as usize % 5];
-            let keep = [1, 2, 8][round as usize / 5 % 3];
+        for round in 0..72_000u32 {
+            let (rows, cols) = [(1, 1), (4, 4), (4, 8), (8, 4), (8, 8), (2, 3)][round as usize % 6];
+            let keep = [1, 2, 8][round as usize / 6 % 3];
             let loud = round % 7 == 0;
             let mut b = [0i16; 64];
             let mut q = [0u16; 64];
@@ -1574,8 +1710,8 @@ mod tests {
             }
             let mut plain = [0u8; 64];
             idct8_scalar(&b, &q, &mut plain);
-            // Sin AVX2 se compara el atajo; con ella, tambien la de `jpeg_simd`.
-            for with in [None, avx2] {
+            // Sin SIMD se compara el atajo; con ella, tambien las de `jpeg_simd`.
+            for with in [Cpu::Portable, sse41, avx2] {
                 let mut fast = [1u8; 64];
                 idct8(&b, &q, with, &mut fast);
                 assert_eq!(plain, fast, "vuelta {round}, {with:?}: {b:?} {q:?}");

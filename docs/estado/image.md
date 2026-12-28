@@ -33,5 +33,9 @@ No soportado o pendiente:
 - Velocidad de decodificación frente a las bibliotecas de referencia, en ciclos y un hilo. JPEG (160×160 y
   1000×1000, calidad 85, 4:2:0 y 4:4:4, línea base y progresivo): entre 0,9 y 1,25 veces libjpeg-turbo a tamaño
   completo y hasta 1,26 a 1/2 y 1/4; a 1/8 la línea base de 1000 px queda en 1,39 (4:2:0) y 1,31 (4:4:4), que es
-  casi todo Huffman. Con AVX2: sin ella la IDCT es escalar y el 4:4:4 va peor. PNG: al 64 % de zlib a 1920×1080
-  en una medida anterior a las últimas mejoras. WebP y GIF van a la par.
+  casi todo Huffman. Esas cifras son con AVX2; sin ella la IDCT va con SSE4.1 (entre un 12 y un 25 % menos de CPU
+  que con la escalar en fotos de 2 y 12 MP). PNG: al 64 % de zlib a 1920×1080 en una medida anterior a las
+  últimas mejoras. WebP y GIF van a la par.
+- JPEG de línea base de un solo scan y 4 MP o más: con más de un hilo (`set_decode_threads`), la IDCT y el color
+  van en un segundo hilo (cerca de 1,4 veces menos de reloj en 12 MP; el pico sube dos filas de MCU y el hilo).
+  Los progresivos y los pequeños van en uno.

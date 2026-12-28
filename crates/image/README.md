@@ -26,4 +26,4 @@ PNG in `SILLAR_AVIF_IMAGENES`). Not part of the smoke tests: it is covered by `s
 Performance: `examples/imgtool.rs`.
 
 ## Key files
-`src/png.rs`, `src/jpeg.rs` (the 8x8 IDCT with AVX2 in `src/jpeg_simd.rs`), `src/gif.rs`, `src/webp.rs`, `src/webp_yuv.rs`, `src/vp8l.rs`, `src/anim.rs`, `src/timeline.rs`.
+`src/png.rs`, `src/jpeg.rs` (the 8x8 IDCT with AVX2 and SSE4.1 in `src/jpeg_simd.rs`), `src/gif.rs`, `src/webp.rs`, `src/webp_yuv.rs`, `src/vp8l.rs`, `src/anim.rs`, `src/timeline.rs`.
