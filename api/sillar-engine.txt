@@ -2,6 +2,8 @@
 AgentOrder:: fn take(&self, current: u32) -> VecDeque<Emitted>
 Emitted:: fn needs_agent(&self) -> bool
 Emitted:: fn page(&self) -> u32
+Page:: fn accessibility_changes(&mut self, memory: &mut sillar_engine_a11y::Memory) -> Vec<sillar_a11y::Change>
+Page:: fn accessibility_tree(&mut self) -> Vec<sillar_a11y::Change>
 Page:: fn allow_autoplay(&mut self)
 Page:: fn autofill(&mut self, host: &mut dyn Host, field: u32, values: &[(crate::autofill::Role, String)]) -> usize
 Page:: fn before_unload(&mut self, host: &mut dyn Host) -> bool
@@ -14,6 +16,7 @@ Page:: fn codec_event(&mut self, host: &mut dyn Host, decoder: u32, ev: sillar_w
 Page:: fn collect_garbage(&mut self)
 Page:: fn commit(&mut self, host: &mut dyn Host) -> Option<Commit>
 Page:: fn computed(&mut self, node: NodeId, property: &str) -> Option<String>
+Page:: fn computed_accessibility(&mut self, path: &[Option<usize>]) -> Computed
 Page:: fn control_value(&self, node: NodeId) -> Option<String>
 Page:: fn cookies_changed(&mut self, host: &mut dyn Host) -> bool
 Page:: fn coord_event(&mut self, host: &mut dyn Host, ctx: u32, ev: sillar_webapi::CoordEvent)
@@ -206,5 +209,6 @@ use sillar_compose as compose
 use sillar_css::PageBox
 use sillar_drag as drag
 use sillar_editing::form_memory::SavedControl
+use sillar_engine_a11y::Memory as AccessibilityMemory
 use sillar_js::{Cutoff, set_compile_thread_init, set_thread_stack_budget}
 use sillar_view_transition::{Captured, INBOUND_TIMEOUT, MAX_CAPTURE_BYTES}

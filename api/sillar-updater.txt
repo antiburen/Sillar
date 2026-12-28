@@ -1,6 +1,7 @@
 # Interfaz publica de sillar-updater (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Updates:: fn check_now(&self)
 Updates:: fn dismiss_notice(&self)
+Updates:: fn download_now(&self)
 Updates:: fn notice_painted(&self)
 Updates:: fn set_enabled(&self, on: bool)
 Updates:: fn start(test_mode: bool, profile: Option<&std::path::Path>) -> Updates
@@ -12,13 +13,20 @@ View:: fn status_text(&self) -> String
 const PUBLICATION: bool
 const WEB: &str
 impl Default for View
+impl Drop for Updates
 impl Updates
 impl View
 service: struct Updates
 use service::Updates
-use view::{Status, View}
+use view::{Stage, Status, View}
+view: Stage::Downloading(u8)
+view: Stage::Failed
+view: Stage::Metered
+view: Stage::NoSpace
+view: Stage::Ready
 view: Status::Available { version: String, urgent: bool }
 view: Status::Checking
+view: Status::Download { version: String, urgent: bool, stage: Stage }
 view: Status::Failed
 view: Status::NotThisVersion
 view: Status::NotYet
@@ -31,5 +39,6 @@ view: View.enabled: bool
 view: View.notice: bool
 view: View.status: Status
 view: View.web: String
+view: enum Stage
 view: enum Status
 view: struct View

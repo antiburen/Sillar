@@ -1,6 +1,7 @@
 # Interfaz publica de sillar-pictures (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Images.ready: u64
 Images:: fn add(&mut self, url: &Rc<str>, retry: bool) -> bool
+Images:: fn alpha(&mut self, url: &str, w: u32, h: u32) -> Option<Alpha>
 Images:: fn analyzing(&self) -> bool
 Images:: fn begin_frame(&mut self)
 Images:: fn bitmap(&mut self, url: &str, w: f32, h: f32) -> Option<Bitmap>
@@ -49,6 +50,7 @@ impl<K, R> Drop for Offload<K, R>
 offload: struct Offload<K, R>
 struct Images
 struct News
+type Alpha = (u32, u32, Arc<[u8]>)
 type Spawn = fn(Box<dyn FnOnce() + Send>)
 type Waker = Arc<dyn Fn() + Send + Sync>
 use offload::Offload

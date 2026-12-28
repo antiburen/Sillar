@@ -789,8 +789,12 @@ unicode::lb: const ZW: u8
 unicode::lb: const ZWJ: u8
 unicode::linebreak: Break.mandatory: bool
 unicode::linebreak: Break.pos: usize
+unicode::linebreak: Relaxed.chinese_or_japanese: bool
+unicode::linebreak: Relaxed.loose: bool
 unicode::linebreak: fn line_breaks(text: &str) -> Vec<Break>
+unicode::linebreak: fn line_breaks_with(text: &str, rules: Option<Relaxed>) -> Vec<Break>
 unicode::linebreak: struct Break
+unicode::linebreak: struct Relaxed
 unicode::segment: fn grapheme_boundaries(text: &str) -> Vec<usize>
 unicode::segment: fn next_grapheme_boundary(text: &str, at: usize) -> usize
 unicode::segment: fn prev_grapheme_boundary(text: &str, at: usize) -> usize

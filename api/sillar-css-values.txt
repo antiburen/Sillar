@@ -10,8 +10,9 @@ AbsColor:: fn to_rgba8(self) -> [u8; 4]
 AbsColor:: fn to_srgb(self) -> [f32; 4]
 AbsColor:: fn with_alpha(self, alpha: f32) -> Self
 AbsColor:: fn write(&self, out: &mut String)
-Align:: const AUTO: Self = Self
-Align:: const NORMAL: Self = Self
+Align:: const AUTO: Self = Self::of(AlignKind::Auto)
+Align:: const NORMAL: Self = Self::of(AlignKind::Normal)
+Align:: const fn of(kind: AlignKind) -> Self
 Align:: fn parse_align_content(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Align:: fn parse_align_items(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Align:: fn parse_align_self(p: &mut Parser, cx: &Ctx) -> Option<Self>
@@ -100,6 +101,12 @@ EmphasisStyle:: fn mark(&self) -> Option<char>
 FontMetrics:: fn fallback(size: f32) -> Self
 FontWeight:: const BOLD: Self = Self(700.0)
 FontWeight:: const NORMAL: Self = Self(400.0)
+GapList:: const INITIAL: Self = Self(None)
+GapList:: fn any(&self, f: impl Fn(&T) -> bool) -> bool
+GapList:: fn expand(&self, n: usize) -> Vec<T>
+GapList:: fn first(&self) -> &T
+GapList:: fn items(&self) -> &[GapItem<T>]
+GapList:: fn map(&self, f: impl Fn(&T) -> T) -> Self
 Ident:: fn custom(p: &mut Parser, reserved: &[&str]) -> Option<Self>
 Image:: fn parse_some(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Image:: fn url(&self) -> Option<&UrlRef>
@@ -175,9 +182,12 @@ Registry:: fn mix(&self, name: &str, a: &Option<Rc<str>>, b: &Option<Rc<str>>, t
 Registry:: fn names(&self) -> impl Iterator<Item = &Rc<str>>
 Registry:: fn new(registrations: impl IntoIterator<Item = Rc<Registration>>, resolver: Option<UrlResolver>) -> Self
 RepeatStyle:: fn parse_border(p: &mut Parser, _: &Ctx) -> Option<Self>
+RuleInset:: fn get(&self) -> Option<LengthPercentage>
+RuleInset:: fn map(&self, f: impl Fn(LengthPercentage) -> LengthPercentage) -> Self
 ScrollSnapAlign:: const NONE: Self = Self
 ScrollSnapType:: const NONE: Self = Self
 Shape:: fn path(&self, w: f32, h: f32) -> PathData
+ShapeOutside:: fn image(&self) -> Option<&Image>
 Size:: fn has_anchor(&self) -> bool
 Size:: fn parse_basis(p: &mut Parser, cx: &Ctx) -> Option<Self>
 Size:: fn parse_max(p: &mut Parser, cx: &Ctx) -> Option<Self>
@@ -201,9 +211,12 @@ TimelineScope:: fn covers(&self, name: &str) -> bool
 TouchAction:: const AUTO: Self = Self
 TouchAction:: const NONE: Self = Self
 Track:: fn at(&self, distance: f32) -> Option<(P, f32)>
+Track:: fn basic_shape(shape: &BasicShape, (w, h): (f32, f32)) -> Self
 Track:: fn from_path(data: &PathData) -> Self
 Track:: fn from_svg_shape<'a>(name: &str, attr: impl Fn(&str) -> Option<&'a str>) -> Option<Self>
 Track:: fn length(&self) -> f32
+Track:: fn outline(&self, mut f: impl FnMut((f32, f32), (f32, f32)))
+Track:: fn rounded_rect((x, y, w, h): (f32, f32, f32, f32), radii: [P; 4]) -> Self
 TrackSize:: const AUTO: Self = Self::Breadth(TrackBreadth::Auto)
 Transform:: fn is_none(&self) -> bool
 Transform:: fn none() -> Self
@@ -214,7 +227,11 @@ Value:: fn write(&self, out: &mut String)
 VarRefs:: fn from_hashes(mut v: Vec<u32>) -> Self
 VarRefs:: fn intersects(&self, changed: &[u32]) -> bool
 VarRefs:: fn union(&self, o: &VarRefs) -> VarRefs
+VariantSet:: const NORMAL: Self = Self(0)
+VariantSet:: fn features(self) -> impl Iterator<Item = ([u8; 4], u32)>
 ViewInset:: const AUTO: Self = Self
+Zoom:: const NORMAL: Self = Self
+Zoom:: fn new(value: f32) -> Self
 anchor: AnchorFn.fallback: Option<LengthPercentage>
 anchor: AnchorFn.kind: AnchorKind
 anchor: AnchorFn.name: Option<Ident>
@@ -485,6 +502,19 @@ font_adjust: FontSizeAdjust::None
 font_adjust: FontSizeAdjust::Number(FontAdjustMetric, f32)
 font_adjust: enum FontSizeAdjust
 font_adjust: struct FontStretch(pub f32)
+font_variant: struct VariantSet<const K: u8>(u8)
+font_variant: type FontVariantEastAsian = VariantSet<2>
+font_variant: type FontVariantLigatures = VariantSet<0>
+font_variant: type FontVariantNumeric = VariantSet<1>
+gap_rules: GapItem::Auto(Rc<[T]>)
+gap_rules: GapItem::One(T)
+gap_rules: GapItem::Repeat(u32, Rc<[T]>)
+gap_rules: RuleInset::Length(Rc<LengthPercentage>)
+gap_rules: RuleInset::OverlapJoin
+gap_rules: RuleInset::Zero
+gap_rules: enum GapItem<T>
+gap_rules: enum RuleInset
+gap_rules: struct GapList<T>(Option<Rc<[GapItem<T>]>>)
 impl AbsColor
 impl Align
 impl AnchorFn
@@ -506,6 +536,7 @@ impl ColorSpace
 impl Contain
 impl ContainIntrinsic
 impl ContainerCondition
+impl Content
 impl ControlBase
 impl CornerShape
 impl CounterChange
@@ -573,10 +604,14 @@ impl CssValue for PositionTryFallbacks
 impl CssValue for PositionVisibility
 impl CssValue for Quotes
 impl CssValue for RepeatStyle
+impl CssValue for RuleInset
 impl CssValue for ScrollSnapAlign
 impl CssValue for ScrollSnapType
 impl CssValue for ScrollbarGutter
 impl CssValue for Shadow
+impl CssValue for ShapeMargin
+impl CssValue for ShapeOutside
+impl CssValue for ShapeThreshold
 impl CssValue for SingleTransform
 impl CssValue for Size
 impl CssValue for Spacing
@@ -601,6 +636,7 @@ impl CssValue for VerticalAlign
 impl CssValue for ViewInset
 impl CssValue for ViewTransitionName
 impl CssValue for WillChange
+impl CssValue for Zoom
 impl CssWide
 impl CustomMap
 impl DashArray
@@ -617,6 +653,8 @@ impl FontMetrics
 impl FontSetting
 impl FontStretch
 impl FontWeight
+impl GapValue for Color
+impl GapValue for Length
 impl Gradient
 impl GridAreas
 impl GridLine
@@ -636,6 +674,7 @@ impl Numeric
 impl OffsetAnchor
 impl OffsetPath
 impl OffsetRotate
+impl OffsetShape
 impl PaintOrder
 impl Pair
 impl PartialEq for AbsColor
@@ -657,12 +696,15 @@ impl Registry
 impl RelativeColor
 impl Repeat
 impl RepeatStyle
+impl RuleInset
 impl ScrollSnapAlign
 impl ScrollSnapType
 impl Segment
 impl Shadow
 impl Shape
 impl ShapeCommand
+impl ShapeMargin
+impl ShapeOutside
 impl ShapeRadius
 impl SingleTransform
 impl Size
@@ -685,6 +727,7 @@ impl Value
 impl VarDiffs
 impl VarRefs
 impl ViewInset
+impl Zoom
 impl std::fmt::Debug for AbsColor
 impl std::fmt::Debug for UrlResolver
 impl super::OffsetShape
@@ -692,11 +735,16 @@ impl<'a> Ctx<'a>
 impl<'a> ElementCx<'a>
 impl<F> Condition<F>
 impl<T: CssValue> CssValue for List<T>
+impl<T: GapValue> CssValue for GapList<T>
+impl<T: GapValue> GapList<T>
 impl<T: fmt::Debug> fmt::Debug for List<T>
 impl<T> Clone for List<T>
 impl<T> Deref for List<T>
 impl<T> From<Vec<T>> for List<T>
+impl<T> GapItem<T>
 impl<T> List<T>
+impl<const K: u8> CssValue for VariantSet<K>
+impl<const K: u8> VariantSet<K>
 media: Cmp::Eq
 media: Cmp::Ge
 media: Cmp::Gt
@@ -848,6 +896,13 @@ shape: enum ShapeCommand
 shape: struct Control
 shape: struct Shape
 shape: struct ShapeArc
+shape_outside: ShapeOutside::Box(ShapeBox)
+shape_outside: ShapeOutside::Image(Image)
+shape_outside: ShapeOutside::None
+shape_outside: ShapeOutside::Shape { shape: Rc<BasicShape>, positioned: bool, reference: ShapeBox }
+shape_outside: enum ShapeOutside
+shape_outside: struct ShapeMargin(pub LengthPercentage)
+shape_outside: struct ShapeThreshold(pub f32)
 shorthand: fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded>
 shorthand: type Expanded = Vec<(LonghandId, PropertyValue)>
 text_box: struct TextBoxEdge(pub Option<(OverEdge, UnderEdge)>)
@@ -916,8 +971,12 @@ values: trait CssValue: Clone + PartialEq
 values: use contain::*
 values: use crate::calc_size::*
 values: use crate::font_adjust::*
+values: use crate::font_variant::{FontVariantEastAsian, FontVariantLigatures, FontVariantNumeric, VariantSet}
+values: use crate::gap_rules::{GapItem, GapList, RuleBreak, RuleInset, RuleOverlap, RuleVisibility}
+values: use crate::shape_outside::*
 values: use crate::text_box::*
 values: use crate::timeline::*
+values: use crate::zoom::Zoom
 values: use decoration::*
 values: use effects::*
 values: use grid::*
@@ -1105,6 +1164,7 @@ values::image: struct ImageSides
 values::image: struct Point
 values::image: struct RepeatStyle
 values::image: struct UrlRef
+values::keywords: Align.forced: bool
 values::keywords: Align.kind: AlignKind
 values::keywords: Align.safe: bool
 values::keywords: ScrollbarGutter::Auto
@@ -1153,6 +1213,7 @@ values::text: ColorScheme.only: bool
 values::text: Content::Items(Rc<[ContentItem]>)
 values::text: Content::None
 values::text: Content::Normal
+values::text: ContentItem::Alt(Rc<[ContentItem]>)
 values::text: ContentItem::Attr(Rc<str>, Rc<str>)
 values::text: ContentItem::CloseQuote
 values::text: ContentItem::Counter { name: Ident, style: ListStyleType }
@@ -1230,3 +1291,5 @@ values::text: struct TouchAction
 values::text: struct ViewTransitionName(pub Option<Ident>)
 values::text: struct WillChange(pub Rc<[Ident]>)
 values::text: type CursorImage = (UrlRef, Option<(f32, f32)>)
+zoom: Zoom.value: f32
+zoom: struct Zoom

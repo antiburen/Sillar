@@ -32,6 +32,7 @@ MediaHub:: fn kill_processes(&self)
 MediaHub:: fn launches(&self) -> usize
 MediaHub:: fn meters(&self, page: PageId) -> Vec<Meter>
 MediaHub:: fn mse(&self, page: PageId, id: PlayerId, op: sillar_protocol::MseOp)
+MediaHub:: fn mse_shared(&self, host: u32, renderer: Arc<SandboxedProcess>, page: PageId, id: PlayerId, op: sillar_protocol::MseOp)
 MediaHub:: fn mse_threads(&self) -> usize
 MediaHub:: fn new(cfg: MediaConfig, listener: HubListener) -> MediaHub
 MediaHub:: fn open(&self, host: u32, (page, doc): (PageId, DocumentId), id: PlayerId, renderer: Arc<SandboxedProcess>, chan: Arc<AsyncChannel>, source: mediastream::Source, request: Request, mime: String, incognito: bool)

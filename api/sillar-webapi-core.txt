@@ -152,6 +152,8 @@ Validity:: fn of_bits(bits: u16) -> Self
 Validity:: fn valid(&self) -> bool
 Workers:: fn set_task_limit(&self, limit: Duration)
 Workers:: fn task_limit(&self) -> Duration
+activation: fn activation_target(d: &Document, target: NodeId, bubbles: bool, composed: bool) -> Option<NodeId>
+activation: fn svg_href(d: &Document, n: NodeId) -> Option<&str>
 agent: Member.cx: Rc<Cx>
 agent: Member.page: u32
 agent: Member.realm: RealmId
@@ -1015,6 +1017,7 @@ events: EventData.composed: bool
 events: EventData.dispatching: bool
 events: EventData.in_passive: bool
 events: EventData.initialized: bool
+events: EventData.mouse: bool
 events: EventData.nums: Vec<(&'static str, f64)>
 events: EventData.phase: u8
 events: EventData.stop: bool
@@ -1367,6 +1370,7 @@ message: fn decode(data: &[u8], ports: &[(u64, u64)]) -> Option<Vec<Item>>
 message: fn encode(items: &[Item], max: usize) -> Result<Encoded, &'static str>
 message: fn materialize(cx: &crate::cx::Cx, items: &mut [Item]) -> Result<(), &'static str>
 message: fn validate(data: &[u8], ports: usize) -> bool
+mod activation
 mod agent
 mod areas
 mod attrs

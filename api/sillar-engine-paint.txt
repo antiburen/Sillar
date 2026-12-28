@@ -23,6 +23,7 @@ Scene.style_gen: u64
 Scene.styles: &'a StyleEngine
 Scene.svg_hidden: &'a Hidden
 border_image: fn outsets(st: &ComputedStyle) -> [f32; 4]
+boxes: fn border_style(s: BorderStyle) -> sillar_gfx::BorderStyle
 boxes: fn content_box(st: &ComputedStyle, r: sillar_layout::Rect) -> sillar_layout::Rect
 boxes: fn content_radii(st: &ComputedStyle, content: LRect, s: f32) -> Corners
 boxes: fn inner_radii(st: &ComputedStyle, padding_box: LRect, s: f32) -> Corners
@@ -41,16 +42,19 @@ const MAX_LAYERS: usize
 const MAX_TILES: usize
 fn blend_mode(m: CssBlend) -> BlendMode
 fn color(c: AbsColor) -> Color
+fn draw_run(rec: &mut Recorder, font: &Font, run: &ShapedRun, x: f32, baseline: f32, s: f32, color: Color)
 fn line(s: f32, w: f32) -> f32
 fn quality(st: &ComputedStyle) -> ImageQuality
 fn scaled(s: f32, r: sillar_layout::Rect) -> Rect
 fn snap(s: f32, r: sillar_layout::Rect) -> Rect
 fn whole(b: &Bitmap) -> Rect
+gradient: fn gradient_alpha(g: &Gradient, st: &ComputedStyle, w: u32, h: u32) -> Option<(u32, u32, Arc<[u8]>)>
 impl<H: Host> Boxes<'_, H>
 struct Boxes<'a, H: Host>
 struct Scene<'a>
 trait Host
 type Mosaics = HashMap<(usize, u32, u32), (Arc<Bitmap>, Arc<Bitmap>)>
 use border_image::outsets
-use boxes::{content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box}
+use boxes::{border_style, content_box, content_radii, inner_radii, mask_is_clip, outer_radii, padding_box}
 use clip::{Cover, Cut, within}
+use gradient::gradient_alpha

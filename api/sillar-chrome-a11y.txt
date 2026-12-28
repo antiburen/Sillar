@@ -1,0 +1,91 @@
+# Interfaz publica de sillar-chrome-a11y (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Look.announce: bool
+Look.bounds: Option<[f32; 4]>
+Look.description: String
+Look.holds: bool
+Look.id: u64
+Look.name: String
+Look.order: u32
+Look.role: Role
+Look.secret: Option<u32>
+Look.shortcut: String
+Look.states: States
+Look.value: Option<String>
+Look:: fn address(value: String, engine: &str, expanded: bool) -> Look
+Look:: fn bookmarks() -> Look
+Look:: fn button(name: impl Into<String>) -> Look
+Look:: fn check(role: Role, name: impl Into<String>, on: bool) -> Look
+Look:: fn control(c: Control) -> Look
+Look:: fn describe(mut self, text: impl Into<String>) -> Look
+Look:: fn field(name: impl Into<String>, value: impl Into<String>) -> Look
+Look:: fn find() -> Look
+Look:: fn id(mut self, id: u64) -> Look
+Look:: fn menu(app: bool) -> Look
+Look:: fn new(role: Role, name: impl Into<String>) -> Look
+Look:: fn option(name: impl Into<String>, on: bool) -> Look
+Look:: fn password(name: impl Into<String>, chars: usize) -> Look
+Look:: fn prompt(alert: bool, id: u64) -> Look
+Look:: fn state(mut self, s: States) -> Look
+Look:: fn suggestions() -> Look
+Look:: fn tab(title: String, index: usize, on: bool, pinned: bool, muted: bool, audible: bool) -> Look
+Look:: fn tabs() -> Look
+Look:: fn toolbar() -> Look
+Look:: fn value(mut self, v: impl Into<String>) -> Look
+Look:: fn when(self, on: bool, s: States) -> Look
+Reader:: fn ask(&self, like: &str, action: Action) -> bool
+Reader:: fn ask_line(&mut self, what: &str) -> bool
+Reader:: fn attach(window: &Window, wake: Arc<dyn Fn() + Send + Sync>) -> Reader<T>
+Reader:: fn builds(&self) -> u64
+Reader:: fn detached() -> Reader<T>
+Reader:: fn dump(&self) -> String
+Reader:: fn focus_moved(&mut self, key: Option<u64>) -> bool
+Reader:: fn force(&mut self)
+Reader:: fn invoked(&mut self, node: NodeRef)
+Reader:: fn just_asked(&mut self) -> bool
+Reader:: fn listening(&self) -> bool
+Reader:: fn say(&mut self, text: &str)
+Reader:: fn show(&mut self, window: Look, seen: Vec<Seen<T>>, focus: Option<&T>, scale: f32, now_ms: u64)
+Reader:: fn take(&mut self) -> Vec<(NodeRef, Action)>
+Reader:: fn target(&self, node: NodeRef) -> Option<(T, [f32; 4])>
+Reader:: fn tick(&mut self, now_ms: u64)
+Seen::Close
+Seen::Open { look: Look, target: Option<T> }
+Seen::Text { rect: [f32; 4], text: String }
+Seen::Zone { rect: [f32; 4], target: Option<T>, look: Option<Look> }
+const IDLE_MS: u64
+const MAX_SET_VALUE: usize
+enum Seen<T>
+fn click(x: i32, y: i32) -> [WindowEvent; 4]
+fn follow(row: u64, at: usize, rows: impl Iterator<Item = u64>, keep: bool) -> Option<usize>
+fn follow_item<T: PartialEq>(old: &T, at: usize, now: &[T], same: bool, row: impl Fn(&T) -> u64, keep: bool) -> Option<usize>
+fn replace(value: &str) -> Vec<WindowEvent>
+fn reveal(scroll: f32, item: [f32; 4], view: [f32; 4]) -> Option<f32>
+impl Look
+impl<T: Clone + PartialEq> Reader<T>
+struct Look
+struct Reader<T>
+use sillar_a11y::{Action, NodeRef, Role, States}
+use widgets::Control
+widgets: Control::AppMenu(bool)
+widgets: Control::Back(bool)
+widgets: Control::Close
+widgets: Control::CloseTab
+widgets: Control::Downloads
+widgets: Control::Forward(bool)
+widgets: Control::FullScreen
+widgets: Control::Home
+widgets: Control::Maximize
+widgets: Control::Minimize
+widgets: Control::NewTab
+widgets: Control::Next
+widgets: Control::Popup
+widgets: Control::Previous
+widgets: Control::Recording
+widgets: Control::Reload { loading: bool }
+widgets: Control::Restore
+widgets: Control::Sound { muted: bool }
+widgets: Control::Star { bookmarked: bool }
+widgets: Control::ThirdParty
+widgets: Control::ZoomIn
+widgets: Control::ZoomOut
+widgets: enum Control

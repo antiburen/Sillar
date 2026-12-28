@@ -566,6 +566,7 @@ media: FromMedia::Metadata = 5 { player: PlayerId, duration: i64, width: u32, he
 media: FromMedia::Ready = 6 { player: PlayerId, state: u8 }
 media: FromMedia::Resize = 19 { player: PlayerId, width: u32, height: u32 }
 media: FromMedia::Seeked = 8 { player: PlayerId, seq: u32, ticks: i64 }
+media: FromMedia::Taken = 27 { section: u64 }
 media: FromMedia::VideoConfig = 4 { player: PlayerId, width: u32, height: u32 }
 media: FromMedia::Want = 3 { player: PlayerId, stream: u32, offset: u64, upto: u64 }
 media: ToMedia::Close = 8 { player: PlayerId }
@@ -948,6 +949,7 @@ types: FramePlacement.frame: u32
 types: FramePlacement.input: bool
 types: FramePlacement.rect: Rect
 types: FramePlacement.shape: Option<FrameShape>
+types: FramePlacement.zoom: u32
 types: FrameShape.insets: [f32; 4]
 types: FrameShape.k: [f32; 4]
 types: FrameShape.radii: [(f32, f32); 4]
@@ -1122,6 +1124,7 @@ types: MseOp::Data = 2 { track: u32, data: Bytes }
 types: MseOp::End = 5 { ended: bool }
 types: MseOp::Frames = 3 { track: u32, frames: Vec<MseFrame> }
 types: MseOp::Remove = 4 { track: u32, start: i64, end: i64 }
+types: MseOp::Shared = 6 { track: u32, section: u64, len: u32 }
 types: MseOp::Tracks = 1 { tracks: Vec<MseTrack> }
 types: MseTrack.a: u32
 types: MseTrack.b: u32
@@ -1283,6 +1286,7 @@ types: const MAX_MSE_CONFIG: usize
 types: const MAX_MSE_DATA: usize
 types: const MAX_MSE_FRAME: u32
 types: const MAX_MSE_FRAMES: usize
+types: const MAX_MSE_SHARED: usize
 types: const MAX_MSE_TRACKS: usize
 types: const MAX_SIDE: u32
 types: const MAX_VIDEO_SIDE: u32

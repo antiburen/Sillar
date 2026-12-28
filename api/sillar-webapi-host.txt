@@ -28,6 +28,10 @@ CompositeOp:: const NAMES: [(&'static str, CompositeOp); 26] = [("", CompositeOp
 Estimator:: fn body(&mut self, id: u64, response_end: f64, transfer_size: u64)
 Estimator:: fn head(&mut self, id: u64, request_start: f64, response_start: f64, from_cache: bool)
 Estimator:: fn quality(&self, multiplier: f64) -> Quality
+MseBytes:: fn is_empty(&self) -> bool
+MseBytes:: fn len(&self) -> usize
+MseBytes:: fn parts(&self) -> impl Iterator<Item = &[u8]>
+MseBytes:: fn push(&mut self, segment: &std::sync::Arc<Vec<u8>>, range: std::ops::Range<usize>)
 Piece:: fn is_empty(&self) -> bool
 Piece:: fn len(&self) -> u64
 Policy:: fn allows(&self, names: &[&str], url: &Url, doc: &Url) -> bool
@@ -801,6 +805,7 @@ host: FrameView: fn computed_style(&mut self, doc: &Document, node: NodeId, pseu
 host: FrameView: fn control_synced(&mut self, doc: &Document, node: NodeId, state: &ControlState)
 host: FrameView: fn csp_added(&mut self, doc: &Document, header: &str)
 host: FrameView: fn cssom_style(&mut self, node: NodeId, text: &str)
+host: FrameView: fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64
 host: FrameView: fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>
 host: FrameView: fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>
 host: FrameView: fn focus_changed(&mut self, doc: &Document, node: Option<NodeId>)
@@ -890,6 +895,7 @@ host: Host: fn css_control(&mut self, doc: &Document, id: u64, control: CssContr
 host: Host: fn css_keyframes(&mut self, doc: &Document, id: u64) -> Vec<CssKeyframe>
 host: Host: fn css_timeline(&mut self, doc: &Document, id: u64) -> Option<crate::timeline::TimelineRef>
 host: Host: fn cssom_style(&mut self, node: NodeId, text: &str)
+host: Host: fn current_zoom(&mut self, doc: &Document, node: NodeId) -> f64
 host: Host: fn decode_element(&mut self, doc: &Document, node: NodeId) -> bool
 host: Host: fn decode_image(&mut self, bytes: &[u8]) -> Option<crate::Bitmap>
 host: Host: fn device_allowed(&mut self, what: crate::devices::Policy) -> bool
@@ -920,6 +926,7 @@ host: Host: fn font_faces(&mut self, doc: &Document) -> Vec<FontFaceEntry>
 host: Host: fn font_progress(&mut self, doc: &Document) -> FontProgress
 host: Host: fn fonts_load(&mut self, doc: &Document, font: &str, text: &str) -> Option<Vec<usize>>
 host: Host: fn fonts_loading(&mut self) -> bool
+host: Host: fn fonts_pending(&mut self, doc: &Document) -> bool
 host: Host: fn form_submitted(&mut self, form: NodeId)
 host: Host: fn fragment_jump(&mut self, doc: &Document, fragment: &str)
 host: Host: fn frame_content_changed(&mut self)
@@ -1116,7 +1123,7 @@ host: MseRequest::Ended(bool)
 host: MseRequest::Error(u8, String)
 host: MseRequest::Gone
 host: MseRequest::Remove { track: u32, start: i64, end: i64 }
-host: MseRequest::Samples { track: u32, samples: Vec<MseSample>, data: Vec<u8> }
+host: MseRequest::Samples { track: u32, samples: Vec<MseSample>, data: MseBytes }
 host: MseRequest::Tracks(Vec<MseTrackInfo>)
 host: MseSample.discard: i64
 host: MseSample.dts: i64
@@ -1370,6 +1377,7 @@ host: struct ImageState
 host: struct Intersection
 host: struct LockEntry
 host: struct MediaState
+host: struct MseBytes
 host: struct MseSample
 host: struct MseTrackInfo
 host: struct NavigationRequest
@@ -1419,6 +1427,9 @@ impl Estimator
 impl From<Arc<[u8]>> for BlobBytes
 impl From<String> for Referrer
 impl From<Vec<u8>> for BlobBytes
+impl From<Vec<u8>> for MseBytes
+impl MseBytes
+impl PartialEq for MseBytes
 impl Piece
 impl Policy
 impl RemoteGl

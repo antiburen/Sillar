@@ -1,0 +1,27 @@
+# Interfaz publica de sillar-engine-a11y (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Computed.description: String
+Computed.name: String
+Computed.role: &'static str
+DefaultNames.details: &'a str
+DefaultNames.reset: &'a str
+DefaultNames.submit: &'a str
+Memory:: fn computed(&self) -> usize
+Memory:: fn update(&mut self, src: Source) -> Vec<Change>
+Source.doc: &'a Document
+Source.focus: Option<NodeId>
+Source.forms: &'a Forms
+Source.layout: &'a Layout
+Source.modal: Option<NodeId>
+Source.names: DefaultNames<'a>
+Source.styles: &'a StyleEngine
+fn computed(src: Source, node: NodeId) -> Computed
+fn computed_at(src: Source, path: &[Option<usize>]) -> Computed
+fn tree(src: Source) -> Vec<sillar_a11y::Change>
+impl Memory
+memory: struct Memory
+struct Computed
+struct DefaultNames<'a>
+struct Source<'a>
+tree: fn node_id(n: NodeId) -> Id
+use memory::Memory
+use tree::node_id

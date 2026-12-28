@@ -16,6 +16,10 @@ Error::Product
 Error::TooLarge
 Manifest:: fn parse(body: &str) -> Result<Manifest, Error>
 Manifest:: fn to_body(&self) -> String
+Record:: fn encode(&self) -> String
+Record:: fn failed(&mut self, day: u64)
+Record:: fn of(data: &[u8], sha256: [u8; 32]) -> Record
+Record:: fn spent(&self, day: u64) -> bool
 Root:: fn name(self) -> &'static str
 Root:: fn parse(text: &str) -> Option<Root>
 State:: fn decode(data: &[u8]) -> Stored
@@ -34,11 +38,27 @@ const MAX_SIGNED: usize
 const PRODUCT: &str
 const STABLE: &str
 const WINDOWS_X64: &str
+download: Record.bad: u32
+download: Record.day: u64
+download: Record.etag: Option<String>
+download: Record.sha256: [u8; 32]
+download: Wanted.artifact: Artifact
+download: Wanted.version: Version
+download: const BAD_PER_DAY: u32
+download: const MAX_RECORD: usize
+download: fn is_rest(content_range: &str, offset: u64, size: u64) -> bool
+download: fn keeps(state: &State, current: Version, version: Version) -> bool
+download: fn space_needed(size: u64) -> u64
+download: fn strong_etag(etag: &str) -> Option<&str>
+download: fn wanted(signed: &[u8], trust: &Trust, state: &State, current: Version, os: Version, now: u64) -> Option<Wanted>
+download: struct Record
+download: struct Wanted
 enum Error
 fn due(manifest: &Manifest, draw: u8, now: u64) -> bool
 impl Authorization
 impl Default for State
 impl Manifest
+impl Record
 impl Root
 impl State
 impl Verified
@@ -124,9 +144,11 @@ state: fn is_newer(head: &[u8]) -> bool
 state: struct Latest
 state: struct State
 use check::{Offer, first_valid, offer, record, stale}
+use download::{BAD_PER_DAY, MAX_RECORD, Record, Wanted, is_rest, keeps, space_needed, strong_etag, wanted}
 use manifest::{Artifact, MAX_ARTIFACT, MAX_ROLLOUT_HOURS, MAX_VALIDITY, Manifest}
 use schedule::{DAY, RETRY, STALE_AFTER, START_DELAY, automatic, next_check, start_delay}
 use signed::{Authorization, Root, Seen, TRUST, Trust, Verified, sign_manifest, verify}
+use sillar_crypto::prim::Sha256
 use state::{Latest, MAX_STATE, State, Stored, is_newer}
 use version::{CURRENT, Version}
 version: Version.major: u32

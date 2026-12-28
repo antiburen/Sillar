@@ -9,6 +9,31 @@ Text.es: &'static str
 Text:: const fn new(es: &'static str, en: &'static str) -> Text
 Text:: fn get(&self) -> &'static str
 Text:: fn in_lang(&self, l: Lang) -> &'static str
+const A11Y_ADDRESS: &Text
+const A11Y_ANSWER_KEYS: &Text
+const A11Y_BY_KEYBOARD: &Text
+const A11Y_BY_MOUSE: &Text
+const A11Y_DOWNLOADED: &Text
+const A11Y_FIND: &Text
+const A11Y_FULLSCREEN: &Text
+const A11Y_LOCATION: &Text
+const A11Y_MAXIMIZE: &Text
+const A11Y_MENU: &Text
+const A11Y_MINIMIZE: &Text
+const A11Y_MUTED: &Text
+const A11Y_NEXT: &Text
+const A11Y_PINNED: &Text
+const A11Y_PLAYING: &Text
+const A11Y_PREVIOUS: &Text
+const A11Y_PROMPT: &Text
+const A11Y_RECORDING: &Text
+const A11Y_RESTORE: &Text
+const A11Y_SELECTED: &Text
+const A11Y_SUGGESTIONS: &Text
+const A11Y_TABS: &Text
+const A11Y_TOOLBAR: &Text
+const A11Y_ZOOM_IN: &Text
+const A11Y_ZOOM_OUT: &Text
 const ACCEPTED_FILES: &Text
 const ADDRESSES: &Text
 const ADDR_ADD: &Text
@@ -385,6 +410,7 @@ const UPDATE_AUTO: &Text
 const UPDATE_AUTO_HINT: &Text
 const UPDATE_CHECK: &Text
 const UPDATE_CHECKING: &Text
+const UPDATE_DOWNLOAD: &Text
 const UPDATE_FAILED: &Text
 const UPDATE_GET: &Text
 const UPDATE_NOTICE: &Text
@@ -467,7 +493,13 @@ fn tr(es: String, en: String) -> String
 fn uninstall_left(what: &str) -> String
 fn unsupported_text(scheme: &str) -> String
 fn update_available(version: &str, urgent: bool) -> String
+fn update_download_failed(version: &str) -> String
+fn update_downloading(version: &str, percent: u8) -> String
 fn update_menu(version: &str, urgent: bool) -> String
+fn update_menu_download(version: &str, urgent: bool) -> String
+fn update_metered(version: &str, urgent: bool) -> String
+fn update_no_space(version: &str) -> String
+fn update_ready(version: &str, urgent: bool) -> String
 fn upload_folder_text(origin: &str, embedded: bool) -> String
 fn upload_folder_title(count: usize) -> String
 fn view_folder_text(origin: &str, embedded: bool) -> String

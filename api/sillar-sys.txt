@@ -154,6 +154,7 @@ Scratch:: fn read_at(&self, mut out: &mut [u8], mut at: u64) -> io::Result<()>
 Scratch:: fn write_at(&self, mut data: &[u8], mut at: u64) -> io::Result<()>
 Secret:: fn as_bytes(&self) -> &[u8]
 Sender:: fn send(&self, message: T) -> Result<(), SendError<T>>
+SharedMemory:: const CAN_BE_TAKEN: bool = cfg!(windows)
 SharedMemory:: fn access(&self) -> SharedAccess
 SharedMemory:: fn atomic_u32(&self, offset: usize) -> io::Result<&AtomicU32>
 SharedMemory:: fn atomic_u64(&self, offset: usize) -> io::Result<&AtomicU64>
@@ -168,6 +169,7 @@ SharedMemory:: fn load_u64(&self, offset: usize) -> io::Result<u64>
 SharedMemory:: fn open_received(value: SharedHandle, len: usize, access: SharedAccess) -> io::Result<SharedMemory>
 SharedMemory:: fn read(&self, offset: usize, dst: &mut [u8]) -> io::Result<()>
 SharedMemory:: fn share_with(&self, peer: Peer<'_>, access: SharedAccess) -> io::Result<SharedHandle>
+SharedMemory:: fn take_from(peer: Peer<'_>, value: SharedHandle, len: usize) -> io::Result<SharedMemory>
 SharedMemory:: fn write(&self, offset: usize, src: &[u8]) -> io::Result<()>
 SingleInstance:: fn acquire(app_id: &str) -> io::Result<Option<SingleInstance>>
 ThreadBoost:: fn current() -> io::Result<ThreadBoost>
@@ -584,6 +586,7 @@ net: const KEEPALIVE_ERRORS: [i32; 2]
 net: fn abort(stream: &TcpStream)
 net: fn is_keepalive_failure(error: &io::Error) -> bool
 net: fn keepalive(stream: &TcpStream) -> io::Result<Option<(Duration, Duration)>>
+net: fn metered_connection() -> Option<bool>
 net: fn set_keepalive(stream: &TcpStream, idle: Duration, interval: Duration) -> io::Result<()>
 net: use wait::wait_readable
 net::wait: fn wait_readable(stream: &TcpStream, wake: Option<&UdpSocket>, timeout: Option<Duration>) -> io::Result<(bool, bool)>

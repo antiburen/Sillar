@@ -184,6 +184,7 @@ node: Prop::Str(StrKey, Box<str>)
 node: Range.max: Option<f64>
 node: Range.min: Option<f64>
 node: Range.now: Option<f64>
+node: Range.step: Option<f64>
 node: Rect.height: f32
 node: Rect.width: f32
 node: Rect.x: f32
@@ -217,8 +218,10 @@ platform: ActionRequest.target: NodeRef
 platform: Platform: fn announce(&mut self, announcement: &Announcement)
 platform: Platform: fn close(&mut self)
 platform: Platform: fn focus(&mut self, tree: &TabTree, node: Option<NodeRef>)
+platform: Platform: fn heard(&mut self) -> bool
 platform: Platform: fn invoked(&mut self, node: NodeRef)
 platform: Platform: fn set_actions(&mut self, sink: ActionSink)
+platform: Platform: fn sleep(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>)
 platform: Platform: fn update(&mut self, tree: &TabTree, doc: DocKey, changes: &Changes)
 platform: enum Action
 platform: struct ActionRequest

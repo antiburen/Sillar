@@ -1,0 +1,151 @@
+# Interfaz publica de sillar-chrome-paint (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Align::Center
+Align::Left
+Align::Right
+Fonts.shaper: TextShaper
+Fonts:: fn carets(&self, s: &str, size: f32) -> Vec<(usize, f32)>
+Fonts:: fn ellipsize(&self, s: &str, size: f32, bold: bool, w: f32) -> String
+Fonts:: fn measure(&self, s: &str, size: f32, bold: bool) -> f32
+Fonts:: fn metrics(&self, size: f32) -> (f32, f32)
+Fonts:: fn new(db: Arc<FontDb>) -> Fonts
+Fonts:: fn runs(&self, s: &str, size: f32, bold: bool) -> Vec<ShapedRun>
+Fonts:: fn style(size: f32, bold: bool) -> TextStyle
+Painter.b: Builder
+Painter.fonts: &'a Fonts
+Painter.hits: Vec<(Rect, H)>
+Painter.seen: Option<Vec<Seen<H>>>
+Painter:: fn baseline(&self, r: Rect, size: f32) -> f32
+Painter:: fn circle(&mut self, cx: f32, cy: f32, radius: f32, c: Color)
+Painter:: fn close(&mut self)
+Painter:: fn describe(&mut self, look: impl FnOnce() -> Look)
+Painter:: fn hit(&mut self, r: Rect, h: H)
+Painter:: fn icon(&mut self, i: Icon, r: Rect, c: Color)
+Painter:: fn new(fonts: &'a Fonts, background: Color) -> Painter<'a, H>
+Painter:: fn paragraph(&mut self, s: &str, x: f32, y: f32, w: f32, size: f32, c: Color, line_h: f32) -> f32
+Painter:: fn rect(&mut self, r: Rect, c: Color)
+Painter:: fn rrect(&mut self, r: Rect, radius: f32, c: Color)
+Painter:: fn say_text(&mut self, r: Rect, text: &str)
+Painter:: fn see(&mut self, r: Rect, target: Option<H>, look: impl FnOnce() -> Option<Look>)
+Painter:: fn shadow(&mut self, r: Rect, radius: f32, blur: f32, c: Color)
+Painter:: fn stroke_rrect(&mut self, r: Rect, radius: f32, width: f32, c: Color)
+Painter:: fn text(&mut self, s: &str, x: f32, baseline: f32, size: f32, c: Color, bold: bool) -> f32
+Painter:: fn text_in(&mut self, s: &str, r: Rect, size: f32, c: Color, bold: bool, align: Align) -> f32
+Painter:: fn unseen<T>(&mut self, paint: impl FnOnce(&mut Self) -> T) -> T
+TextEdit:: fn backspace(&mut self, word: bool)
+TextEdit:: fn click(&mut self, byte: usize, shift: bool)
+TextEdit:: fn delete(&mut self, word: bool)
+TextEdit:: fn display(&self) -> (String, usize)
+TextEdit:: fn end(&mut self, shift: bool)
+TextEdit:: fn has_selection(&self) -> bool
+TextEdit:: fn home(&mut self, shift: bool)
+TextEdit:: fn insert(&mut self, s: &str)
+TextEdit:: fn left(&mut self, shift: bool, word: bool)
+TextEdit:: fn new(text: &str) -> TextEdit
+TextEdit:: fn right(&mut self, shift: bool, word: bool)
+TextEdit:: fn select_all(&mut self)
+TextEdit:: fn select_word(&mut self, byte: usize)
+TextEdit:: fn selected(&self) -> &str
+TextEdit:: fn selection(&self) -> (usize, usize)
+TextEdit:: fn set(&mut self, text: &str)
+TextEdit:: fn undo(&mut self)
+edit: TextEdit.anchor: usize
+edit: TextEdit.cursor: usize
+edit: TextEdit.preedit: Option<(String, Option<usize>)>
+edit: TextEdit.scroll: f32
+edit: TextEdit.text: String
+edit: const MAX_TEXT: usize
+edit: struct TextEdit
+enum Align
+fn contains(r: &Rect, x: f32, y: f32) -> bool
+fn rr(r: f32) -> Radii
+fn wrap(fonts: &Fonts, s: &str, size: f32, w: f32) -> Vec<String>
+icons: Icon::Back
+icons: Icon::BackToTab
+icons: Icon::Bookmark
+icons: Icon::Check
+icons: Icon::ChevronDown
+icons: Icon::ChevronRight
+icons: Icon::ChevronUp
+icons: Icon::Close
+icons: Icon::Document
+icons: Icon::Download
+icons: Icon::Eye
+icons: Icon::EyeOff
+icons: Icon::Folder
+icons: Icon::Forward
+icons: Icon::Fullscreen
+icons: Icon::Globe
+icons: Icon::History
+icons: Icon::Home
+icons: Icon::Incognito
+icons: Icon::Info
+icons: Icon::Location
+icons: Icon::Lock
+icons: Icon::Maximize
+icons: Icon::Menu
+icons: Icon::Minimize
+icons: Icon::NewWindow
+icons: Icon::Pause
+icons: Icon::Pin
+icons: Icon::Play
+icons: Icon::Plus
+icons: Icon::Reload
+icons: Icon::Restore
+icons: Icon::SadPage
+icons: Icon::Search
+icons: Icon::Settings
+icons: Icon::Sound
+icons: Icon::SoundOff
+icons: Icon::Star
+icons: Icon::StarFilled
+icons: Icon::Trash
+icons: Icon::Tune
+icons: Icon::Warning
+icons: Icon::WinClose
+icons: Icon::ZoomIn
+icons: Icon::ZoomOut
+icons: enum Icon
+icons: fn draw(b: &mut Builder, icon: Icon, r: Rect, col: Color)
+impl Fonts
+impl TextEdit
+impl<'a, H: Copy> Painter<'a, H>
+mod edit
+mod icons
+mod theme
+struct Fonts
+struct Painter<'a, H: Copy>
+theme: Theme.accent: Color
+theme: Theme.button_hover: Color
+theme: Theme.button_pressed: Color
+theme: Theme.card: Color
+theme: Theme.content: Color
+theme: Theme.danger: Color
+theme: Theme.dark: bool
+theme: Theme.focus_ring: Color
+theme: Theme.frame: Color
+theme: Theme.frame_inactive: Color
+theme: Theme.icon: Color
+theme: Theme.icon_disabled: Color
+theme: Theme.link: Color
+theme: Theme.menu: Color
+theme: Theme.menu_hover: Color
+theme: Theme.omnibox: Color
+theme: Theme.omnibox_hover: Color
+theme: Theme.on_accent: Color
+theme: Theme.row_selected: Color
+theme: Theme.selection: Color
+theme: Theme.separator: Color
+theme: Theme.shadow: Color
+theme: Theme.status: Color
+theme: Theme.tab_hover: Color
+theme: Theme.tab_text: Color
+theme: Theme.tab_text_inactive: Color
+theme: Theme.text: Color
+theme: Theme.text_dim: Color
+theme: Theme.toolbar: Color
+theme: Theme.warning: Color
+theme: const DARK: Theme
+theme: const INCOGNITO: Theme
+theme: const LIGHT: Theme
+theme: struct Theme
+use icons::Icon

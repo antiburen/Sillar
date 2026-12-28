@@ -55,13 +55,6 @@ Floating:: fn id(&self) -> WindowId
 Floating:: fn paint(&mut self, sh: &Shared)
 Floating:: fn presented(&self) -> bool
 Floating:: fn resize(&self, width: i32, height: i32)
-Fonts:: fn carets(&self, s: &str, size: f32) -> Vec<(usize, f32)>
-Fonts:: fn ellipsize(&self, s: &str, size: f32, bold: bool, w: f32) -> String
-Fonts:: fn measure(&self, s: &str, size: f32, bold: bool) -> f32
-Fonts:: fn metrics(&self, size: f32) -> (f32, f32)
-Fonts:: fn new(db: Arc<FontDb>) -> Fonts
-Fonts:: fn runs(&self, s: &str, size: f32, bold: bool) -> Vec<ShapedRun>
-Fonts:: fn style(size: f32, bold: bool) -> TextStyle
 Internal:: fn from_url(u: &Url) -> Option<Internal>
 Internal:: fn url(self) -> &'static str
 Internal:: fn url_in(self, lang: sillar_strings::Lang) -> &'static str
@@ -72,18 +65,6 @@ MenuItem:: fn new(label: &str, accel: &str, cmd: Cmd) -> MenuItem
 MenuItem:: fn sep() -> MenuItem
 Options:: fn effective_client_hints(&self) -> Option<crate::identity::ClientHints>
 PageUi:: fn field(&mut self) -> &mut TextEdit
-Painter:: fn baseline(&self, r: Rect, size: f32) -> f32
-Painter:: fn circle(&mut self, cx: f32, cy: f32, radius: f32, c: Color)
-Painter:: fn hit(&mut self, r: Rect, h: H)
-Painter:: fn icon(&mut self, i: Icon, r: Rect, c: Color)
-Painter:: fn new(fonts: &'a Fonts, background: Color) -> Painter<'a, H>
-Painter:: fn paragraph(&mut self, s: &str, x: f32, y: f32, w: f32, size: f32, c: Color, line_h: f32) -> f32
-Painter:: fn rect(&mut self, r: Rect, c: Color)
-Painter:: fn rrect(&mut self, r: Rect, radius: f32, c: Color)
-Painter:: fn shadow(&mut self, r: Rect, radius: f32, blur: f32, c: Color)
-Painter:: fn stroke_rrect(&mut self, r: Rect, radius: f32, width: f32, c: Color)
-Painter:: fn text(&mut self, s: &str, x: f32, baseline: f32, size: f32, c: Color, bold: bool) -> f32
-Painter:: fn text_in(&mut self, s: &str, r: Rect, size: f32, c: Color, bold: bool, align: Align) -> f32
 Runner:: fn cut_short(&self) -> bool
 Runner:: fn exhausted(&self) -> bool
 Runner:: fn load(path: &Path) -> std::io::Result<Runner>
@@ -132,23 +113,6 @@ Tab:: fn title(&self) -> String
 Tab:: fn traversal_changes(&self, to: usize, alive: impl Fn(FrameId) -> bool) -> Option<(bool, Vec<FrameId>)>
 Tab:: fn url(&self) -> Option<&Url>
 Tab:: fn url_title(&self) -> Option<&Url>
-TextEdit:: fn backspace(&mut self, word: bool)
-TextEdit:: fn click(&mut self, byte: usize, shift: bool)
-TextEdit:: fn delete(&mut self, word: bool)
-TextEdit:: fn display(&self) -> (String, usize)
-TextEdit:: fn end(&mut self, shift: bool)
-TextEdit:: fn has_selection(&self) -> bool
-TextEdit:: fn home(&mut self, shift: bool)
-TextEdit:: fn insert(&mut self, s: &str)
-TextEdit:: fn left(&mut self, shift: bool, word: bool)
-TextEdit:: fn new(text: &str) -> TextEdit
-TextEdit:: fn right(&mut self, shift: bool, word: bool)
-TextEdit:: fn select_all(&mut self)
-TextEdit:: fn select_word(&mut self, byte: usize)
-TextEdit:: fn selected(&self) -> &str
-TextEdit:: fn selection(&self) -> (usize, usize)
-TextEdit:: fn set(&mut self, text: &str)
-TextEdit:: fn undo(&mut self)
 UaVariant:: fn parse(s: &str) -> Option<UaVariant>
 UaVariant:: fn user_agent(self) -> String
 app: App.doc_pip: Option<Box<crate::page_docpip::DocPip>>
@@ -440,6 +404,7 @@ chrome::window: Hit::Back
 chrome::window: Hit::Bookmark(usize)
 chrome::window: Hit::BubbleAction(usize)
 chrome::window: Hit::BubbleClose
+chrome::window: Hit::Caption(u8)
 chrome::window: Hit::Content
 chrome::window: Hit::DialogCancel
 chrome::window: Hit::DialogField
@@ -695,6 +660,7 @@ commands: PageAction::ClearRange(u8)
 commands: PageAction::ContinueHttp
 commands: PageAction::CopyText(String)
 commands: PageAction::DoClear
+commands: PageAction::DownloadUpdate
 commands: PageAction::FocusOmnibox
 commands: PageAction::FocusSearch
 commands: PageAction::GetUpdate
@@ -793,7 +759,6 @@ impl Download
 impl DownloadPrompt
 impl Entries
 impl Floating
-impl Fonts
 impl Internal
 impl MenuItem
 impl Options
@@ -804,9 +769,7 @@ impl PageUi
 impl Runner
 impl Shared
 impl Tab
-impl TextEdit
 impl UaVariant
-impl<'a, H: Copy> Painter<'a, H>
 media: fn child_entry()
 media: use sillar_mediaproc::media::*
 mod app
@@ -826,9 +789,6 @@ mod page_pointer
 mod strings
 mod testmode
 mod ui
-mod ui::edit
-mod ui::icons
-mod ui::theme
 omnibox: Omnibox.edit: TextEdit
 omnibox: Omnibox.focused: bool
 omnibox: Omnibox.popup: bool
@@ -885,108 +845,7 @@ testmode: const EXIT_WAIT_EXHAUSTED: i32
 testmode: fn memory_report(app: &App, label: &str) -> String
 testmode: fn net_log(opts: &crate::app::Options) -> Option<std::sync::Arc<sillar_host::netlog::NetLog>>
 testmode: struct Runner
-ui: Align::Center
-ui: Align::Left
-ui: Align::Right
-ui: Fonts.shaper: TextShaper
-ui: Painter.b: Builder
-ui: Painter.fonts: &'a Fonts
-ui: Painter.hits: Vec<(Rect, H)>
-ui: enum Align
-ui: fn contains(r: &Rect, x: f32, y: f32) -> bool
-ui: fn rr(r: f32) -> Radii
-ui: fn wrap(fonts: &Fonts, s: &str, size: f32, w: f32) -> Vec<String>
-ui: struct Fonts
-ui: struct Painter<'a, H: Copy>
-ui: use icons::Icon
-ui::edit: TextEdit.anchor: usize
-ui::edit: TextEdit.cursor: usize
-ui::edit: TextEdit.preedit: Option<(String, Option<usize>)>
-ui::edit: TextEdit.scroll: f32
-ui::edit: TextEdit.text: String
-ui::edit: const MAX_TEXT: usize
-ui::edit: struct TextEdit
-ui::icons: Icon::Back
-ui::icons: Icon::BackToTab
-ui::icons: Icon::Bookmark
-ui::icons: Icon::Check
-ui::icons: Icon::ChevronDown
-ui::icons: Icon::ChevronRight
-ui::icons: Icon::ChevronUp
-ui::icons: Icon::Close
-ui::icons: Icon::Document
-ui::icons: Icon::Download
-ui::icons: Icon::Eye
-ui::icons: Icon::EyeOff
-ui::icons: Icon::Folder
-ui::icons: Icon::Forward
-ui::icons: Icon::Fullscreen
-ui::icons: Icon::Globe
-ui::icons: Icon::History
-ui::icons: Icon::Home
-ui::icons: Icon::Incognito
-ui::icons: Icon::Info
-ui::icons: Icon::Location
-ui::icons: Icon::Lock
-ui::icons: Icon::Maximize
-ui::icons: Icon::Menu
-ui::icons: Icon::Minimize
-ui::icons: Icon::NewWindow
-ui::icons: Icon::Pause
-ui::icons: Icon::Pin
-ui::icons: Icon::Play
-ui::icons: Icon::Plus
-ui::icons: Icon::Reload
-ui::icons: Icon::Restore
-ui::icons: Icon::SadPage
-ui::icons: Icon::Search
-ui::icons: Icon::Settings
-ui::icons: Icon::Sound
-ui::icons: Icon::SoundOff
-ui::icons: Icon::Star
-ui::icons: Icon::StarFilled
-ui::icons: Icon::Trash
-ui::icons: Icon::Tune
-ui::icons: Icon::Warning
-ui::icons: Icon::WinClose
-ui::icons: Icon::ZoomIn
-ui::icons: Icon::ZoomOut
-ui::icons: enum Icon
-ui::icons: fn draw(b: &mut Builder, icon: Icon, r: Rect, col: Color)
-ui::theme: Theme.accent: Color
-ui::theme: Theme.button_hover: Color
-ui::theme: Theme.button_pressed: Color
-ui::theme: Theme.card: Color
-ui::theme: Theme.content: Color
-ui::theme: Theme.danger: Color
-ui::theme: Theme.dark: bool
-ui::theme: Theme.focus_ring: Color
-ui::theme: Theme.frame: Color
-ui::theme: Theme.frame_inactive: Color
-ui::theme: Theme.icon: Color
-ui::theme: Theme.icon_disabled: Color
-ui::theme: Theme.link: Color
-ui::theme: Theme.menu: Color
-ui::theme: Theme.menu_hover: Color
-ui::theme: Theme.omnibox: Color
-ui::theme: Theme.omnibox_hover: Color
-ui::theme: Theme.on_accent: Color
-ui::theme: Theme.row_selected: Color
-ui::theme: Theme.selection: Color
-ui::theme: Theme.separator: Color
-ui::theme: Theme.shadow: Color
-ui::theme: Theme.status: Color
-ui::theme: Theme.tab_hover: Color
-ui::theme: Theme.tab_text: Color
-ui::theme: Theme.tab_text_inactive: Color
-ui::theme: Theme.text: Color
-ui::theme: Theme.text_dim: Color
-ui::theme: Theme.toolbar: Color
-ui::theme: Theme.warning: Color
-ui::theme: const DARK: Theme
-ui::theme: const INCOGNITO: Theme
-ui::theme: const LIGHT: Theme
-ui::theme: struct Theme
+ui: use sillar_chrome_paint::*
 use sillar_gpuproc::gpu
 use sillar_host::abandon
 use sillar_host::host

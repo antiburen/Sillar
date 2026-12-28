@@ -1,0 +1,79 @@
+# Interfaz publica de sillar-engine-controls (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+Blank.inner: bool
+Env.no_scrollbars: bool
+Field:: fn caret(&self, at: usize) -> LRect
+Field:: fn hit(&self, x: f32, y: f32) -> usize
+Field:: fn line_range(&self, at: usize) -> Range<usize>
+Field:: fn reveal(&self, at: usize) -> (f32, f32)
+Field:: fn vertical(&self, at: usize, x: f32, down: bool) -> Option<usize>
+Painter.doc: &'a Document
+Painter.rec: &'a mut Recorder
+Painter.s: f32
+Painter.v: &'a View<'a>
+Painter:: fn line(&self, w: f32) -> f32
+Painter:: fn scaled(&self, r: sillar_layout::Rect) -> Rect
+Painter:: fn snap(&self, r: sillar_layout::Rect) -> Rect
+Shared.field_texts: &'a RefCell<FieldTexts>
+Shared.forms: &'a RefCell<forms::Forms>
+Shared.shaper: &'a RefCell<Rc<TextShaper>>
+Shared:: fn shaper(&self) -> Rc<TextShaper>
+Ui.caret_on: bool
+Ui.focus: Option<NodeId>
+Ui.hover: &'a [NodeId]
+Ui.window_focus: bool
+View.blank: Blank
+View.env: Env
+View.layout: &'a Layout
+View.selection: Option<Selection>
+View.shared: Shared<'a>
+View.styles: &'a StyleEngine
+View.ui: Ui<'a>
+controls: Bar.ratio: f32
+controls: Bar.thumb: LRect
+controls: Bar.track: LRect
+controls: Field.content: LRect
+controls: Field.gutter: f32
+controls: Field.scroll: (f32, f32)
+controls: Field.text: Rc<FieldText>
+controls: fn ascent_descent(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32)
+controls: fn bars(v: &View, n: NodeId, rect: LRect) -> (Option<Bar>, Option<Bar>)
+controls: fn broken_size(shaper: &TextShaper, st: &ComputedStyle, alt: Option<&str>) -> NaturalSize
+controls: fn caret_bar(p: &mut Painter, c: LRect, ink: Color)
+controls: fn content_box(v: &View, n: NodeId) -> Option<(LRect, std::rc::Rc<ComputedStyle>)>
+controls: fn content_size(doc: &Document, n: NodeId, st: &ComputedStyle, hint: Option<&ComputedStyle>, shaper: &Rc<TextShaper>, forms: &Forms) -> Option<(NaturalSize, Option<WrappedHeight>)>
+controls: fn edit_caret(v: &View, doc: &Document) -> Option<(LRect, Color, bool)>
+controls: fn field(v: &View, doc: &Document, n: NodeId, content: LRect, st: &ComputedStyle) -> Option<Field>
+controls: fn field_bar(f: &Field, st: &ComputedStyle) -> Option<(LRect, Option<Bar>)>
+controls: fn field_caret(v: &View, doc: &Document, n: NodeId) -> Option<(LRect, Color, bool)>
+controls: fn label(p: &mut Painter, st: &ComputedStyle, text: &str, x: f32, baseline: f32, color: Color) -> f32
+controls: fn line(shaper: &TextShaper, st: &ComputedStyle) -> (f32, f32)
+controls: fn measure(shaper: &TextShaper, st: &ComputedStyle, text: &str) -> f32
+controls: fn natural_size(doc: &Document, n: NodeId, st: &ComputedStyle, shaper: &TextShaper, forms: &Forms) -> Option<NaturalSize>
+controls: fn on_field_bar(v: &View, doc: &Document, n: NodeId, x: f32, y: f32) -> bool
+controls: fn paint_bar(p: &mut Painter, track: LRect, vertical: bool, visible: f32, total: f32, at: f32)
+controls: fn paint_bar_in(p: &mut Painter, track: LRect, vertical: bool, (visible, total, at): (f32, f32, f32), (back, front): (Color, Color))
+controls: fn paint_box(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedStyle, r: Rect) -> bool
+controls: fn paint_broken(p: &mut Painter, rect: LRect, st: &ComputedStyle, alt: Option<&str>)
+controls: fn paint_content(p: &mut Painter, n: NodeId, kind: Kind, st: &ComputedStyle, rect: LRect)
+controls: fn paint_meter(p: &mut Painter, n: NodeId, rect: LRect, st: &ComputedStyle)
+controls: fn paint_scrollbars(p: &mut Painter, n: NodeId, rect: LRect, _st: &ComputedStyle)
+controls: fn raised_line_height(doc: &Document, n: NodeId, st: &ComputedStyle, shaper: &TextShaper, forms: &Forms) -> Option<f32>
+controls: fn scroll_extent(v: &View, doc: &Document, n: NodeId, client: (f32, f32)) -> Option<(f32, f32, f32, (f32, f32))>
+controls: fn selection_color(focused: bool) -> Color
+controls: struct Bar
+controls: struct Field
+controls: struct FieldTexts(HashMap<(NodeId, bool), Shaped>)
+fn alt_text(s: &str) -> String
+impl Field
+impl FieldTexts
+impl Painter<'_>
+impl Shared<'_>
+moments: fn part_at(v: &View, doc: &Document, n: NodeId, x: f32) -> Option<usize>
+struct Blank
+struct Env
+struct Painter<'a>
+struct Shared<'a>
+struct Ui<'a>
+struct View<'a>
+use controls::{ Bar, Field, FieldTexts, ascent_descent, bars, broken_size, caret_bar, content_box, content_size, edit_caret, field, field_bar, field_caret, label, line, measure, natural_size, on_field_bar, paint_bar, paint_bar_in, paint_box, paint_broken, paint_content, paint_meter, paint_scrollbars, raised_line_height, scroll_extent, selection_color }
+use moments::part_at

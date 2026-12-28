@@ -474,4 +474,4 @@ use sillar_webapi_core::{PageBudget, validate_message}
 use sillar_webapi_host::files::{ChosenFile, FileSpan}
 use sillar_webapi_host::host::Priority
 use sillar_webapi_host::host::{FrameLink, FrameSel, FrameTree, NamedBase, Permission, PopupFeatures, WindowOp, WindowRef, WindowState, WsNotice}
-use sillar_webapi_host::host::{MseCodec, MseRequest}
+use sillar_webapi_host::host::{MseBytes, MseCodec, MseRequest}
