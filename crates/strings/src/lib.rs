@@ -354,11 +354,6 @@ pub const PRINT_SAVE: &Text = &Text::new("Guardar", "Save");
 pub const PRINT_FAILED: &Text = &Text::new("No se pudo guardar el PDF.", "The PDF could not be saved.");
 pub const DL_NO_PICKER: &Text =
     &Text::new("No hay selector de archivos: se guarda en la carpeta de descargas.", "There is no file picker yet: saved to your Downloads folder.");
-/// Al salir, donde el sistema no tiene donde guardar la clave del perfil.
-pub const COOKIES_NOT_KEPT: &Text = &Text::new(
-    "En este sistema aún no se guardan cookies, historial, marcadores ni contraseñas: solo los ajustes.",
-    "Cookies, history, bookmarks and passwords are not saved on this system yet: only settings are.",
-);
 pub const PDF_FILES: &Text = &Text::new("Documentos PDF", "PDF documents");
 pub const HANG_TITLE: &Text = &Text::new("La página no responde", "Page unresponsive");
 pub const HANG_TEXT: &Text = &Text::new("Puedes esperar a que responda o salir de la página.", "You can wait for it to become responsive or exit the page.");
@@ -865,7 +860,6 @@ pub const ALL: &[(&str, &Text)] = &[
     ("PRINT_SAVE", PRINT_SAVE),
     ("PRINT_FAILED", PRINT_FAILED),
     ("DL_NO_PICKER", DL_NO_PICKER),
-    ("COOKIES_NOT_KEPT", COOKIES_NOT_KEPT),
     ("PDF_FILES", PDF_FILES),
     ("HANG_TITLE", HANG_TITLE),
     ("HANG_TEXT", HANG_TEXT),

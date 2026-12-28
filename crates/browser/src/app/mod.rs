@@ -902,12 +902,7 @@ impl App {
         self.clear_on_exit();
         self.s.procs.cache.flush_wait();
         if let Err(e) = self.s.normal.client.close() {
-            // Solo Windows sella con la sesion del usuario: en los demas no hay nada que contar.
-            if cfg!(windows) {
-                eprintln!("sillar: cookies sin guardar: {e}");
-            } else {
-                eprintln!("sillar: {}", s::COOKIES_NOT_KEPT.get());
-            }
+            eprintln!("sillar: cookies sin guardar: {e}");
         }
         // Lo del perfil que no se pudo escribir antes, una vez mas.
         let logins = self.s.autofill.save();
