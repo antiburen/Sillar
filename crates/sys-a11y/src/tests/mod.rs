@@ -587,3 +587,29 @@ fn com_rules_and_null_pointers() {
     }
     assert_eq!(navigate(&top, 9).map(|_| ()), Err(E_INVALIDARG));
 }
+
+#[test]
+fn asleep_it_keeps_no_snapshot_and_the_next_question_wakes_it() {
+    let (_el, window) = hidden_window();
+    let tab = tab();
+    let (mut uia, _) = ready(&window, &tab);
+    let root = object(&uia, Element::Window);
+    uia.shared.take_queried();
+    let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = woken.clone();
+    uia.sleep(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert!(!uia.is_active());
+    assert_eq!(uia.shared.snapshot().tree.len(), 0);
+    uia.update(&tab, UI, &Default::default());
+    assert_eq!(uia.shared.snapshot().tree.len(), 0);
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+    // Un objeto que el cliente conservaba: su pregunta despierta, y solo una vez.
+    let _ = property(&root, NAME);
+    let _ = property(&root, NAME);
+    assert_eq!(woken.load(Ordering::SeqCst), 1);
+    assert!(uia.is_active() && uia.heard());
+    uia.update(&tab, UI, &Default::default());
+    assert!(!uia.shared.snapshot().tree.is_empty());
+}

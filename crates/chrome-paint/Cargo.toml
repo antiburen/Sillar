@@ -1,0 +1,15 @@
+[package]
+name = "sillar-chrome-paint"
+description = "Primitivas de dibujo de la interfaz del navegador: texto, iconos, colores, campos y zonas de impacto"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-chrome-a11y.workspace = true
+sillar-gfx.workspace = true
+sillar-text.workspace = true
+
+[lints]
+workspace = true

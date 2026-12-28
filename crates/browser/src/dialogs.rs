@@ -68,7 +68,7 @@ pub struct PageDialog {
     front: bool,
     /// Se ofrece no dejar abrir mas, y esta marcado.
     offer_mute: bool,
-    mute: bool,
+    pub(crate) mute: bool,
     pub(crate) stop: Stop,
     /// Es el del navegador para reenviar un formulario (ver `repost`).
     pub(crate) resend: Option<std::sync::Arc<crate::repost::Sent>>,

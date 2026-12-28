@@ -1,9 +1,53 @@
 # Accesibilidad
 
-**Resumen:** Existen el modelo común (`sillar-a11y`), los proveedores de UI Automation de Windows (`sillar-sys-a11y`)
-y el cálculo del árbol desde el documento (`sillar-engine-a11y`): qué nodos entran, roles, nombres y descripciones.
-Nada está conectado: el navegador no pide el árbol ni crea ningún proveedor, y un lector de pantalla no puede leer ni
-las páginas ni la interfaz. No se ha probado con ningún lector.
+**Resumen:** En Windows un lector de pantalla puede ver y manejar la **interfaz** del navegador y las páginas internas
+(ajustes, historial, descargas...). El contenido de las páginas web todavía no: es un nodo vacío con el título. No se ha
+probado con ningún lector real. El cálculo del árbol de una página (`sillar-engine-a11y`: roles, nombres y descripciones)
+existe, pero no está conectado.
+
+## La interfaz (`sillar-chrome-a11y` y `crates/browser/src/reader.rs`)
+- Quien pinta dice, en orden, lo que hay: zonas pulsables, textos y grupos. De ahí sale el árbol; no hay una segunda
+  descripción de la ventana que se pueda desfasar. Pestañas (elegida, fijada, con sonido, cerrar), botones de la ventana,
+  barra, dirección y sugerencias, marcadores, buscar, menús, burbujas, permisos, diálogos y páginas internas.
+- Se crea cuando alguien pregunta (`WM_GETOBJECT`). Antes, al pintar solo se mira una marca; después, el árbol se rehace
+  únicamente si lo pintado cambia y se mandan los nodos que cambian.
+- Pulsar y escribir pasan por los mismos sucesos que el ratón y el teclado, con los mismos plazos de las preguntas.
+  Cada fila se identifica por lo que representa (la entrada, la descarga, la regla), no por su puesto: un nodo guardado
+  de una fila que ya no está no hace nada, y lo que se comprueba es el mismo elemento que se pulsa.
+- **A propósito**, el lector solo no puede aflojar una protección, conceder acceso ni sacar o entregar datos guardados
+  (`crates/browser/src/reader_policy.rs`, sin ramas `_`): permisos y descargas múltiples, ventanas emergentes y
+  autorrelleno; dar archivos, reenviar un formulario o entrar con el usuario o la contraseña guardados; actualizar una
+  contraseña guardada, cambiarle el usuario o importar; seguir por HTTP; quitar o
+  rebajar «Bloquear» o «Borrar al cerrar» y lo que olvide bloqueos; permitir más cookies de terceros, scripts, WebM,
+  GPU, archivos o PDF; seguir donde se dejó, guardar formularios o direcciones en incógnito, dejar de preguntar al
+  descargar, de borrar al cerrar o de buscar actualizaciones; mostrar, copiar, exportar o editar a la vista una
+  contraseña. Quitar o bloquear sí puede. En un acceso HTTP rellenado con algo guardado no toca ni los campos: moverían
+  la parada y el siguiente Intro lo mandaría.
+- Si es el lector quien deja el foco sobre algo de eso (páginas, menús y diálogos): no se lo quita a quien ha escrito
+  hace menos de 2 s, e Intro y Espacio no actúan hasta que pasa 1 s sin teclas (cualquiera reinicia la cuenta). Moverse
+  con el tabulador o las flechas, o pulsar con el ratón, lo hace del usuario (`crates/browser/src/reader_keys.rs`). Con un lector escuchando, lo mismo
+  vale para un acceso HTTP que se abre ya rellenado.
+- Con el puntero bloqueado por una página, lo que pide el lector llega a la interfaz, no a la página.
+- Al negarse, el foco va a ese control y se anuncia que hay que pulsarlo en el teclado; en las preguntas de permiso el
+  foco no se mueve y se anuncia `Alt+Mayús+A`. **Con el teclado aún no se llega** (se anuncia que hace falta el ratón)
+  a las burbujas (información del sitio, terceros, zoom, descargas, marcador añadido), al botón de emergentes
+  bloqueadas ni a la lista de autorrelleno. El campo de una contraseña guardada no recibe el foco (se vería en claro):
+  se llega con Tab.
+- Escribir desde el lector admite hasta 32 KiB. Las contraseñas solo dicen cuántos caracteres tienen; las guardadas,
+  ni eso (siempre diez).
+- A los tres minutos sin preguntas ni clientes de sucesos se deja de construir el árbol y se sueltan las copias; la
+  siguiente pregunta lo vuelve a crear.
+- Se anuncian las preguntas y diálogos al aparecer, las páginas que no cargan y las descargas acabadas.
+- Modo de prueba: `arbol <archivo>` y `lector pulsar|foco|valor|apuntar|apuntado`.
+
+### Lo que no hace
+- De una página interna larga solo está lo que queda a menos de tres pantallas de lo que se ve.
+- La pestaña elegida y la sugerencia marcada se dicen en la descripción: falta el patrón de selección de UI Automation.
+- La tira de pestañas no se alcanza con el teclado (`F6` de Chrome).
+- Ventanas flotantes de vídeo y de documento, etiquetas emergentes y el aviso de pantalla completa no salen.
+- Las listas desplegables (`<select>`) las dibuja el renderer dentro de la página: van con su contenido.
+- Un campo de una página interna que está fuera de la vista sale solo como texto hasta que se desplaza hasta él.
+- El ajuste para activar siempre o nunca la accesibilidad.
 
 ## Lo que hay (`sillar-a11y`)
 - Modelo de nodo: rol, estados, rectángulo, propiedades, relaciones y contenido (elemento, texto con sus trozos de
@@ -22,7 +66,8 @@ las páginas ni la interfaz. No se ha probado con ningún lector.
   propiedades ARIA, estados, rectángulos, puntería, foco, `Invoke`, `Toggle` y `Value`, sucesos de estructura,
   propiedades y foco, y anuncios. Contraseñas: solo puntos.
 - Hasta que alguien pregunta (`WM_GETOBJECT`) no se crea nada ni `update` hace foto alguna. Una vez preguntado, sigue
-  activo hasta cerrar la ventana.
+  activo hasta que la aplicación lo duerme (`sleep`): los proveedores que un cliente conserve contestan vacío, y la
+  siguiente consulta avisa para volver a construirlo.
 - Las preguntas llegan por hilos de UI Automation y leen una foto. Las acciones solo se encolan: quien las haga aplica
   las mismas comprobaciones que a un clic, y nada concede permisos.
 - El suceso de pulsado lo levanta quien ha hecho la pulsación (`Platform::invoked`): levantado dentro de la propia
@@ -87,10 +132,9 @@ sintéticas con textos de 55 bytes. No incluye calcular el árbol en el motor, q
 La foto copia el índice de nodos entero: en páginas enormes que cambian mucho habrá que compartirlo también.
 
 ## Falta
-- Conectarlo: que el navegador cree la plataforma, mande el árbol y atienda las acciones.
+- Conectar el árbol de las páginas: que la aplicación lo pida y atienda sus acciones.
 - Estados, valores, tablas y anuncios: motor.
-- Mensajes, ruta, marcos y niveles: protocolo, renderer y host. Volver a no hacer nada cuando el lector se va.
-- Árbol de la interfaz del navegador y sus acciones.
+- Mensajes, ruta, marcos y niveles: protocolo, renderer y host.
 - Patrón de texto de UI Automation (posiciones por carácter y rectángulos de un tramo), `ExpandCollapse`, selección,
   rangos, desplazamiento, tablas y las relaciones entre elementos.
 - AT-SPI (Linux).

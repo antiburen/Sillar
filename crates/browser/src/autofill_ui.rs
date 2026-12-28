@@ -533,6 +533,7 @@ fn button(p: &mut Painter<Hit>, w: &BrowserWindow, t: &Theme, r: Rect, label: &s
         p.text_in(label, r, 13.0, t.accent, true, Align::Center);
     }
     p.hit(r, h);
+    p.describe(|| sillar_chrome_a11y::Look::new(sillar_chrome_a11y::Role::Button, label));
 }
 
 /// Lista de sugerencias y burbuja de la pestana activa, encima del contenido.

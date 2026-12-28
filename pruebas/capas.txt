@@ -85,6 +85,9 @@ crate sillar-update     4  sillar-crypto
 crate sillar-sys-a11y   3  sillar-a11y sillar-strings sillar-sys sillar-sys-ffi
 # Buscar una version nueva y avisar, con un cliente de red aparte: solo lo usa la aplicacion.
 crate sillar-updater    6  sillar-strings sillar-sys sillar-url sillar-net sillar-update dev:sillar-crypto dev:sillar-tls
+# El arbol de la interfaz del navegador para los lectores de pantalla.
+crate sillar-chrome-a11y 4 sillar-a11y sillar-strings sillar-sys sillar-sys-a11y
+crate sillar-chrome-paint 5 sillar-chrome-a11y sillar-gfx sillar-text
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 3 sillar-sys sillar-sys-ffi
 # Voz, ubicacion, sensores, mandos y llaves de acceso (con unsafe): solo el lado del navegador.
@@ -223,7 +226,7 @@ crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url si
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost
+crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

@@ -679,6 +679,42 @@ pub const SUBMIT_BUTTON: &Text = &Text::new("Enviar", "Submit");
 pub const RESET_BUTTON: &Text = &Text::new("Restablecer", "Reset");
 pub const DETAILS_SUMMARY: &Text = &Text::new("Detalles", "Details");
 
+// Lo que dice un lector de pantalla de la interfaz
+pub const A11Y_MINIMIZE: &Text = &Text::new("Minimizar", "Minimize");
+pub const A11Y_MAXIMIZE: &Text = &Text::new("Maximizar", "Maximize");
+pub const A11Y_RESTORE: &Text = &Text::new("Restaurar", "Restore");
+pub const A11Y_ADDRESS: &Text = &Text::new("Barra de direcciones y de búsqueda", "Address and search bar");
+pub const A11Y_TABS: &Text = &Text::new("Pestañas", "Tabs");
+pub const A11Y_TOOLBAR: &Text = &Text::new("Barra de herramientas", "Toolbar");
+pub const A11Y_SUGGESTIONS: &Text = &Text::new("Sugerencias", "Suggestions");
+pub const A11Y_MENU: &Text = &Text::new("Menú", "Menu");
+pub const A11Y_FIND: &Text = &Text::new("Buscar en la página", "Find in page");
+pub const A11Y_PREVIOUS: &Text = &Text::new("Anterior", "Previous");
+pub const A11Y_NEXT: &Text = &Text::new("Siguiente", "Next");
+pub const A11Y_ZOOM_IN: &Text = &Text::new("Acercar", "Zoom in");
+pub const A11Y_ZOOM_OUT: &Text = &Text::new("Alejar", "Zoom out");
+pub const A11Y_FULLSCREEN: &Text = &Text::new("Pantalla completa", "Full screen");
+pub const A11Y_PINNED: &Text = &Text::new("Fijada", "Pinned");
+pub const A11Y_PLAYING: &Text = &Text::new("Reproduciendo audio", "Playing audio");
+pub const A11Y_MUTED: &Text = &Text::new("Audio silenciado", "Audio muted");
+pub const A11Y_SELECTED: &Text = &Text::new("Seleccionada", "Selected");
+pub const A11Y_RECORDING: &Text = &Text::new("Cámara o micrófono en uso", "Camera or microphone in use");
+pub const A11Y_LOCATION: &Text = &Text::new("Usando tu ubicación", "Using your location");
+pub const A11Y_PROMPT: &Text = &Text::new("Respuesta", "Answer");
+pub const A11Y_DOWNLOADED: &Text = &Text::new("Descarga completada", "Download complete");
+pub const A11Y_BY_KEYBOARD: &Text = &Text::new(
+    "El lector de pantalla no puede hacerlo: pulsa Intro en el teclado, o Espacio sobre un botón.",
+    "The screen reader cannot do this: press Enter on the keyboard, or Space on a button.",
+);
+pub const A11Y_ANSWER_KEYS: &Text = &Text::new(
+    "El lector de pantalla no puede permitirlo. En el teclado, Alt+Mayús+A lleva a las respuestas; Tab las recorre e Intro elige.",
+    "The screen reader cannot allow this. On the keyboard, Alt+Shift+A goes to the answers; Tab moves between them and Enter chooses.",
+);
+pub const A11Y_BY_MOUSE: &Text = &Text::new(
+    "El lector de pantalla no puede hacerlo, y con el teclado aún no se llega: hace falta el ratón.",
+    "The screen reader cannot do this, and the keyboard cannot reach it yet: the mouse is needed.",
+);
+
 // Instalador de Windows
 pub const SETUP_CAPTION: &Text = &Text::new("Instalación de Sillar", "Sillar Setup");
 pub const SETUP_APP_NOTE: &Text = &Text::new("Navegador web", "Web browser");
@@ -1061,6 +1097,31 @@ pub const ALL: &[(&str, &Text)] = &[
     ("SUBMIT_BUTTON", SUBMIT_BUTTON),
     ("RESET_BUTTON", RESET_BUTTON),
     ("DETAILS_SUMMARY", DETAILS_SUMMARY),
+    ("A11Y_MINIMIZE", A11Y_MINIMIZE),
+    ("A11Y_MAXIMIZE", A11Y_MAXIMIZE),
+    ("A11Y_RESTORE", A11Y_RESTORE),
+    ("A11Y_ADDRESS", A11Y_ADDRESS),
+    ("A11Y_TABS", A11Y_TABS),
+    ("A11Y_TOOLBAR", A11Y_TOOLBAR),
+    ("A11Y_SUGGESTIONS", A11Y_SUGGESTIONS),
+    ("A11Y_MENU", A11Y_MENU),
+    ("A11Y_FIND", A11Y_FIND),
+    ("A11Y_PREVIOUS", A11Y_PREVIOUS),
+    ("A11Y_NEXT", A11Y_NEXT),
+    ("A11Y_ZOOM_IN", A11Y_ZOOM_IN),
+    ("A11Y_ZOOM_OUT", A11Y_ZOOM_OUT),
+    ("A11Y_FULLSCREEN", A11Y_FULLSCREEN),
+    ("A11Y_PINNED", A11Y_PINNED),
+    ("A11Y_PLAYING", A11Y_PLAYING),
+    ("A11Y_MUTED", A11Y_MUTED),
+    ("A11Y_SELECTED", A11Y_SELECTED),
+    ("A11Y_RECORDING", A11Y_RECORDING),
+    ("A11Y_LOCATION", A11Y_LOCATION),
+    ("A11Y_PROMPT", A11Y_PROMPT),
+    ("A11Y_DOWNLOADED", A11Y_DOWNLOADED),
+    ("A11Y_BY_KEYBOARD", A11Y_BY_KEYBOARD),
+    ("A11Y_ANSWER_KEYS", A11Y_ANSWER_KEYS),
+    ("A11Y_BY_MOUSE", A11Y_BY_MOUSE),
     ("SETUP_CAPTION", SETUP_CAPTION),
     ("SETUP_APP_NOTE", SETUP_APP_NOTE),
     ("SETUP_HTML_DOC", SETUP_HTML_DOC),

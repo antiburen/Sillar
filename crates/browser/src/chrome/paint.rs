@@ -6,8 +6,10 @@ use crate::app::Shared;
 use crate::app::cmd::Cmd;
 use crate::app::omnibox::SugKind;
 use crate::app::tab::{Internal, Security, View};
+use crate::reader::Part;
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
+use sillar_chrome_a11y::{Look, Role};
 use sillar_gfx::{Color, DisplayList, ImageQuality, Item, Rect, Transform};
 use sillar_sys::window::{HitArea, Rect as SRect};
 use std::time::Instant;
@@ -372,6 +374,8 @@ impl BrowserWindow {
     fn record_ui(&mut self, sh: &Shared) -> (DisplayList, usize) {
         let t = *self.theme();
         let mut p: P = Painter::new(&sh.ui, t.frame);
+        self.reader.tick(sh.clock.now().saturating_duration_since(sh.started).as_millis() as u64);
+        p.seen = self.reader.listening().then(Vec::new);
         p.b.push_transform(Transform::scale(self.scale, self.scale));
         let mut actions = Vec::new();
         self.keep_question_focus();
@@ -393,6 +397,9 @@ impl BrowserWindow {
         let on_top = |(r, h): &(Rect, Hit)| self.hit_at(r.x + r.w / 2.0, r.y + r.h / 2.0) == Some(*h);
         let covered = self.omni.focused && self.omni.popup || !self.hits.iter().filter(|x| answer(&x.1)).all(on_top);
         self.question.painted(self.tab().question().filter(|_| !covered), sh.clock.now());
+        if let Some(seen) = p.seen.take() {
+            self.tell_reader(sh, seen);
+        }
         let list = p.b.finish();
         let s = self.scale;
         let outer = |r: Rect| {
@@ -409,10 +416,14 @@ impl BrowserWindow {
         let l = self.layout.clone();
         if !l.fullscreen {
             self.paint_strip(p, sh, t, &l);
+            self.open_part(p, Part::Toolbar);
             self.paint_toolbar(p, sh, t, &l);
+            p.close();
         }
         if let Some(bm) = l.bookmarks {
+            self.open_part(p, Part::Bookmarks);
             self.paint_bookmarks(p, sh, t, bm);
+            p.close();
         }
         if let Some(r) = l.notice {
             self.paint_notice(p, sh, t, r);
@@ -441,15 +452,28 @@ impl BrowserWindow {
             }
             _ => {
                 let mut pa = Vec::new();
-                crate::pages::paint(p, self, sh, t, c, &mut pa);
-                actions.extend(pa);
-                // Las filas de contrasenas y direcciones cambian desde fuera (otra ventana, una
-                // importacion): el foco del teclado sigue a su boton, no a su puesto.
-                if let Some(f) = self.page_focus
-                    && let Some(old @ crate::app::cmd::PageAction::Pw(_)) = self.page_actions.get(f)
-                {
-                    self.page_focus = actions.iter().position(|a| a == old);
+                // Tras un dialogo la pagina no se puede usar: el lector tampoco la ve.
+                if tab.dialog.is_some() {
+                    p.unseen(|p| crate::pages::paint(p, self, sh, t, c, &mut pa));
+                } else {
+                    self.open_part(p, Part::Page);
+                    crate::pages::paint(p, self, sh, t, c, &mut pa);
+                    p.close();
                 }
+                actions.extend(pa);
+                // Las filas cambian al desplazar y desde fuera (otra ventana, una importacion): el
+                // foco del teclado sigue a lo suyo, no a su puesto. Si ya no esta sin haberse
+                // desplazado (se borro), queda el que ocupa su sitio (salvo en el gestor).
+                if let Some(f) = self.page_focus
+                    && let Some(old) = self.page_actions.get(f)
+                {
+                    use crate::{app::cmd::PageAction as A, autofill_ui::PwAction as Pw};
+                    let gone = tab.scroll != self.painted_scroll || matches!(old, A::Pw(_));
+                    // Los huecos del formulario son iguales de una entrada a otra.
+                    let same = !matches!(old, A::Pw(Pw::EditField(_) | Pw::SaveEdit | Pw::CancelEdit));
+                    self.page_focus = sillar_chrome_a11y::follow_item(old, f, actions, same, |a| self.reader_row(a), !gone);
+                }
+                self.painted_scroll = self.tab().scroll;
                 if let Some(f) = self.page_focus
                     && let Some((r, _)) = p.hits.iter().find(|(_, h)| *h == Hit::Page(f)).copied()
                 {
@@ -459,15 +483,26 @@ impl BrowserWindow {
         }
         let above = p.b.len();
         if let Some(fr) = l.find {
+            self.open_part(p, Part::Find);
             self.paint_find(p, sh, t, fr);
+            p.close();
         }
-        self.paint_status(p, t, c);
+        // El globo cambia con cada enlace que se pisa: no es para el lector.
+        p.unseen(|p| self.paint_status(p, t, c));
+        self.open_part(p, Part::Modal);
         self.paint_modal(p, t, c);
+        p.close();
+        self.open_part(p, Part::Autofill);
         crate::autofill_ui::paint(self, p, sh, t, c);
+        p.close();
         if self.omni.focused && self.omni.popup {
+            self.open_part(p, Part::Suggestions);
             self.paint_popup(p, sh, t, &l);
+            p.close();
         }
+        self.open_part(p, Part::Overlay);
         self.paint_overlay(p, sh, t, &l);
+        p.close();
         above
     }
 
@@ -481,6 +516,7 @@ impl BrowserWindow {
             .chain(std::iter::once(active).filter(|_| Some(active) != dragging))
             .chain(dragging)
             .collect();
+        self.open_part(p, Part::Tabs);
         for (k, &i) in order.iter().enumerate() {
             let Some(mut r) = l.tabs.get(i).copied() else { continue };
             if Some(i) == dragging
@@ -572,6 +608,7 @@ impl BrowserWindow {
                 p.hit(cr, Hit::TabClose(i));
             }
         }
+        p.close();
         // Boton de pestana nueva.
         let nt = l.new_tab;
         if self.hover == Some(Hit::NewTab) {
@@ -598,6 +635,8 @@ impl BrowserWindow {
                 p.rect(*r, t.button_hover);
             }
             p.icon(ic, Rect::new(r.x + (r.w - 20.0) / 2.0, r.y + (r.h - 20.0) / 2.0, 20.0, 20.0), col);
+            let button = [HitArea::Minimize, HitArea::Maximize, HitArea::Close].iter().position(|x| *x == a).unwrap_or(0);
+            p.see(*r, Some(Hit::Caption(button as u8)), || None);
         }
         let _ = sh;
     }
@@ -610,8 +649,9 @@ impl BrowserWindow {
         if matches!(self.focus, Focus::Toolbar(i) if TOOLBAR_ORDER[i] == hit) {
             ring(p, r, r.h / 2.0, t);
         }
-        if enabled {
-            p.hit(r, hit);
+        match enabled {
+            true => p.hit(r, hit),
+            false => p.see(r, Some(hit), || None),
         }
     }
 
@@ -758,6 +798,7 @@ impl BrowserWindow {
         }
         if let Some(r) = l.location {
             p.icon(Icon::Location, r.inflate(-5.0, -5.0), t.accent);
+            p.see(r, None, || Some(Look::new(Role::Img, s::A11Y_LOCATION.get())));
         }
         let starred = tab.url().is_some_and(|u| sh.profile.is_bookmarked(u.as_str()));
         if tab.url().is_some() && tab.is_internal() != Some(Internal::NewTab) {
@@ -868,6 +909,7 @@ impl BrowserWindow {
             p.text_in(label, r, 13.0, t.accent, true, Align::Center);
         }
         p.hit(r, hit);
+        p.describe(|| Look::new(Role::Button, label));
     }
 
     /// Dialogos de la pagina, permisos y pagina que no responde (modales sobre el contenido).

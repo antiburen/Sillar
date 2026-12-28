@@ -40,6 +40,7 @@ pub const TOGGLE: usize = 4;
 pub const VALUE: usize = 5;
 
 pub type Sink = dyn Fn(ActionRequest) + Send + Sync;
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -54,6 +55,10 @@ pub struct Shared {
     dead: AtomicBool,
     /// Alguien ha preguntado.
     active: AtomicBool,
+    /// Ha preguntado desde la ultima vez que se miro.
+    queried: AtomicBool,
+    /// Dormido: a quien avisar con la siguiente pregunta.
+    wake: Mutex<Option<Wake>>,
     snapshot: Mutex<Arc<Snapshot>>,
     actions: Mutex<Option<Arc<Sink>>>,
     /// Las pruebas no pueden dar el foco a una ventana que no ensenan.
@@ -75,12 +80,32 @@ impl Shared {
     }
 
     pub fn is_active(&self) -> bool {
-        self.active.load(Ordering::Acquire) && !self.is_dead()
+        self.active.load(Ordering::Acquire) && !self.is_dead() && lock(&self.wake).is_none()
     }
 
     /// Devuelve si es la primera vez.
     pub fn activate(&self) -> bool {
         !self.active.swap(true, Ordering::AcqRel)
+    }
+
+    /// Ha llegado una pregunta: queda apuntado y, si dormia, se avisa (sin ningun cerrojo cogido).
+    pub fn touch(&self) {
+        self.queried.store(true, Ordering::Release);
+        let wake = lock(&self.wake).take();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
+    /// Si ha habido preguntas desde la ultima llamada.
+    pub fn take_queried(&self) -> bool {
+        self.queried.swap(false, Ordering::AcqRel)
+    }
+
+    /// Suelta el arbol hasta la siguiente pregunta.
+    pub fn sleep(&self, wake: Wake) {
+        *lock(&self.wake) = Some(wake);
+        drop(self.replace(Arc::default()));
     }
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
@@ -124,6 +149,8 @@ impl Shared {
         drop(self.replace(Arc::default()));
         let sink = lock(&self.actions).take();
         drop(sink);
+        let wake = lock(&self.wake).take();
+        drop(wake);
     }
 
     /// El teclado esta en la ventana.
@@ -297,6 +324,7 @@ impl Object {
         if self.shared.is_dead() {
             return Err(UIA_E_ELEMENTNOTAVAILABLE);
         }
+        self.shared.touch();
         let snapshot = self.shared.snapshot();
         if snapshot.exists(self.element) { Ok(snapshot) } else { Err(UIA_E_ELEMENTNOTAVAILABLE) }
     }

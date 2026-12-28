@@ -116,6 +116,27 @@ pub(crate) struct Fields {
     unencrypted: bool,
     /// La URL y el `realm` por los que espera un subrecurso o un marco. `None`: la navegacion.
     pub(crate) scope: Option<(Url, String)>,
+    /// Lo guardado con lo que se relleno: la contrasena y el usuario.
+    saved: String,
+    saved_user: String,
+}
+
+impl Fields {
+    /// Se relleno con algo guardado.
+    pub(crate) fn filled(&self) -> bool {
+        !self.saved.is_empty() || !self.saved_user.is_empty()
+    }
+
+    /// Aceptar, con `user` de usuario, entrega al servidor algo guardado.
+    pub(crate) fn holds_saved(&self, user: &str) -> bool {
+        let is = |saved: &str, text: &str| !saved.is_empty() && saved == text;
+        is(&self.saved, &self.password.text) || is(&self.saved_user, user)
+    }
+
+    /// Caracteres de la contrasena que se le dicen al lector: de la guardada, no los suyos.
+    pub(crate) fn told_length(&self) -> usize {
+        if !self.saved.is_empty() && self.saved == self.password.text { crate::reader::SECRET_LENGTH } else { self.password.text.chars().count() }
+    }
 }
 
 /// Sin la contrasena: un `{:?}` del dialogo puede acabar en un registro.
@@ -191,7 +212,8 @@ impl App {
         // A esa direccion la llevo otro sitio, no quien usa el navegador.
         let asker = n.request.as_deref().and_then(|r| r.initiator.as_ref()).filter(|_| !n.by_user);
         let led = asker.is_some_and(|i| Site::from_origin(i) != Site::from_url(&wait.head.url));
-        let fields = Fields { password: TextEdit::new(""), unencrypted: !at.is_potentially_trustworthy(), scope: None };
+        let fields =
+            Fields { password: TextEdit::new(""), unencrypted: !at.is_potentially_trustworthy(), scope: None, saved: String::new(), saved_user: String::new() };
         let page = tab.page.unwrap_or_default();
         let dialog = PageDialog::sign_in(page, id as u32, at.serialize(), fields);
         self.open_login(w, t, &at, &realm, dialog, led);
@@ -208,14 +230,23 @@ impl App {
         let tab = &mut self.windows[w].tabs[t];
         if let (Some(c), Some(fields)) = (saved, dialog.auth.as_mut()) {
             dialog.edit = TextEdit::new(&c.username);
+            fields.saved_user.clone_from(&c.username);
             if !tab.auth_log.failed(&at.serialize()) {
                 fields.password = TextEdit::new(&c.password);
+                fields.saved.clone_from(&c.password);
                 if led {
                     dialog.stop = Stop::Cancel;
                 }
             }
         }
+        let filled = dialog.auth.as_ref().is_some_and(|f| f.filled());
         tab.dialog = Some(dialog);
+        // Un lector pudo traer aqui la pestana: un Intro que ya iba a otra cosa no entrega lo guardado.
+        let now = self.s.clock.now();
+        let win = &mut self.windows[w];
+        if filled && t == win.active && win.reader.listening() {
+            win.lent.mark(now);
+        }
     }
 
     /// El servidor de `url` acepto lo contestado a `realm`: solo entonces se ofrece guardarlo.
@@ -258,7 +289,13 @@ impl App {
                 continue;
             }
             tab.auth_log.ask(&at, &realm);
-            let fields = Fields { password: TextEdit::new(""), unencrypted: !origin.is_potentially_trustworthy(), scope: Some((url, realm.clone())) };
+            let fields = Fields {
+                password: TextEdit::new(""),
+                unencrypted: !origin.is_potentially_trustworthy(),
+                scope: Some((url, realm.clone())),
+                saved: String::new(),
+                saved_user: String::new(),
+            };
             let dialog = PageDialog::sign_in(page, 0, at, fields);
             self.open_login(w, t, &origin, &realm, dialog, false);
             self.leave_fullscreen_to_ask(w, t);
@@ -398,7 +435,7 @@ mod tests {
 
     #[test]
     fn the_password_does_not_show_when_printed() {
-        let fields = Fields { password: TextEdit::new("secreto"), unencrypted: false, scope: None };
+        let fields = Fields { password: TextEdit::new("secreto"), unencrypted: false, scope: None, saved: String::new(), saved_user: String::new() };
         let shown = format!("{:?}", PageDialog::sign_in(1, 2, "http://a.test".into(), fields));
         assert!(shown.contains("Fields") && !shown.contains("secreto"), "{shown}");
     }

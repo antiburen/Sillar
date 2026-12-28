@@ -599,6 +599,7 @@ impl App {
         self.pip_sync();
         self.docpip_sync();
         self.tooltip_sync(el);
+        self.reader_sync(el);
         if self.exiting {
             // Lo que llegue ya no se atendera: quien lo envie abrira su propio navegador.
             el.stop_listening();
@@ -690,7 +691,7 @@ impl App {
     }
 
     /// Ajusta el tamano de la pagina activa y pinta.
-    fn paint(&mut self, w: usize) {
+    pub(crate) fn paint(&mut self, w: usize) {
         self.guard_fullscreen();
         let bm = self.s.profile.settings.show_bookmarks_bar;
         let home = self.s.profile.settings.show_home_button;
@@ -966,6 +967,7 @@ impl App {
             None => win.scale_factor(),
         };
         let mut bw = BrowserWindow::new(win, incognito, scale, dark);
+        bw.reader = crate::reader::Reader::attach(&bw.win, self.s.waker.clone());
         bw.settings_notice = self.s.profile.settings_unread();
         bw.update_notice = !incognito && self.s.updates.view().notice;
         let (w, h) = bw.win.inner_size();
@@ -1670,6 +1672,7 @@ impl App {
                     self.s.profile.dirty_downloads = true;
                 }
                 self.start_queued_downloads();
+                self.reader_downloaded(id);
                 for w in &mut self.windows {
                     w.redraw();
                 }

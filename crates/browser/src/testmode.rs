@@ -97,6 +97,9 @@
 //! Panel multimedia de Windows (en las pruebas no se toca el del sistema): `panel_medios
 //! <archivo>` anota lo que ensenaria, `esperar_panel <texto>` espera a que esa linea lo contenga
 //! y `boton_medios play|pause|stop|siguiente|anterior|ir:<ms>` pulsa un boton suyo.
+//! Lector de pantalla: `arbol <archivo>` vuelca lo que veria de la ventana (con las veces que se ha
+//! montado) y `lector pulsar|foco <parte de una linea>` o `lector valor <parte> = <texto>` piden algo
+//! como lo pediria el.
 //! Energia (en las pruebas no se pide nada a Windows): `energia <archivo>` anota lo que se habria
 //! pedido y `esperar_energia <texto>` espera a que esa linea lo contenga.
 
@@ -1753,6 +1756,15 @@ impl Runner {
                         app.floating_event(WindowEvent::RedrawRequested);
                         self.wait_floating = Some((path, now + Duration::from_secs(60)));
                         return false;
+                    }
+                }
+                "arbol" => {
+                    let path = self.path(rest);
+                    let _ = std::fs::write(path, app.reader_dump(w));
+                }
+                "lector" => {
+                    if !app.reader_ask(el, w, rest) {
+                        log(&self.base, &format!("lector: no hay {rest}"));
                     }
                 }
                 "menu" => {

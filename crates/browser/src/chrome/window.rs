@@ -94,6 +94,9 @@ pub enum Hit {
     PwBubble(u8),
     /// Fondo de una burbuja o menu (absorbe el clic).
     Overlay,
+    /// Minimizar, maximizar y cerrar (0, 1 y 2): solo para el lector de pantalla, el raton los lleva el
+    /// sistema.
+    Caption(u8),
 }
 
 /// Elementos que reciben el foco con el teclado en la barra de herramientas.
@@ -306,6 +309,11 @@ pub struct BrowserWindow {
     pub restoring: Option<Instant>,
     /// Elemento de una pagina interna con el foco del teclado.
     pub page_focus: Option<usize>,
+    /// Lo que ve un lector de pantalla, si alguien pregunta.
+    pub(crate) reader: crate::reader::Reader,
+    pub(crate) lent: crate::reader_keys::Lent,
+    /// El desplazamiento de la pagina interna que se pinto la ultima vez.
+    pub(crate) painted_scroll: f32,
     /// Una pagina ocupa toda la ventana (`requestFullscreen`).
     pub page_fullscreen: Option<PageFullscreen>,
     /// Solo del modo de prueba: la ventana "esta" a pantalla completa sin estarlo de verdad, el
@@ -397,6 +405,9 @@ impl BrowserWindow {
             gpu_video_dirty: false,
             gpu_video_boxes: Vec::new(),
             page_focus: None,
+            reader: crate::reader::Reader::detached(),
+            lent: Default::default(),
+            painted_scroll: 0.0,
             page_fullscreen: None,
             test_fullscreen: false,
             test_screen: None,
@@ -695,9 +706,24 @@ impl BrowserWindow {
 
     /// Evento de la ventana. Lo que afecta a pestanas o procesos sale como `Cmd`.
     pub fn on_event(&mut self, s: &Shared, ev: &WindowEvent, out: &mut Vec<Cmd>) {
+        if self.lent.injecting {
+            return self.dispatch_event(s, ev, out);
+        }
+        if self.lent_swallows(s, ev) {
+            return;
+        }
+        // Quien se mueve solo ya no tiene el foco prestado.
+        let before = self.lent_walks(ev).then(|| self.keyboard_at());
         if self.page_lock.is_some() && self.locked_event(ev, out) {
             return;
         }
+        self.dispatch_event(s, ev, out);
+        if before.is_some_and(|b| b != self.keyboard_at()) {
+            self.lent.clear();
+        }
+    }
+
+    fn dispatch_event(&mut self, s: &Shared, ev: &WindowEvent, out: &mut Vec<Cmd>) {
         match ev {
             WindowEvent::Resized { width, height, state } => {
                 self.maximized = *state == SizeState::Maximized;
@@ -1171,24 +1197,35 @@ impl BrowserWindow {
             Hit::Autofill(i) => out.push(Cmd::Autofill(i)),
             Hit::PwBubble(a) => out.push(Cmd::PasswordBubble(a)),
             Hit::BubbleAction(i) => {
-                let c = match (&self.overlay, i) {
-                    (Some(Overlay::Downloads), _) => Some(Cmd::Show(Internal::Downloads)),
-                    (Some(Overlay::BookmarkAdded(_)), 0) => Some(Cmd::ToggleBookmark),
-                    (Some(Overlay::SiteInfo), 0) => Some(Cmd::ClearSiteData),
-                    (Some(Overlay::SiteInfo), 1) => Some(Cmd::ResetPermissions),
-                    (Some(Overlay::SiteInfo), 2) => Some(Cmd::ZoomReset),
-                    (Some(Overlay::SiteInfo), 3) => Some(Cmd::ToggleSiteScripts),
-                    (Some(Overlay::SiteInfo), 4) | (Some(Overlay::ThirdParty), 0) => Some(Cmd::ToggleThirdPartyCookies),
-                    (Some(Overlay::SiteInfo), 5) => Some(Cmd::SiteCookieRule(SiteRule::Allow)),
-                    (Some(Overlay::SiteInfo), 6) => Some(Cmd::SiteCookieRule(SiteRule::Block)),
-                    (Some(Overlay::SiteInfo), 7) => Some(Cmd::SiteCookieRule(SiteRule::ClearOnExit)),
-                    (Some(Overlay::Zoom), 0) => Some(Cmd::ZoomReset),
-                    _ => None,
-                };
+                let c = self.bubble_cmd(i);
                 self.close_overlay();
                 out.extend(c);
             }
             _ => {}
+        }
+    }
+
+    /// Lo que hace el boton `i` de la burbuja abierta.
+    pub(crate) fn bubble_cmd(&self, i: usize) -> Option<Cmd> {
+        let first = |c| (i == 0).then_some(c);
+        match self.overlay.as_ref()? {
+            Overlay::Downloads => Some(Cmd::Show(Internal::Downloads)),
+            Overlay::BookmarkAdded(_) => first(Cmd::ToggleBookmark),
+            Overlay::ThirdParty => first(Cmd::ToggleThirdPartyCookies),
+            Overlay::Zoom => first(Cmd::ZoomReset),
+            Overlay::SiteInfo => [
+                Cmd::ClearSiteData,
+                Cmd::ResetPermissions,
+                Cmd::ZoomReset,
+                Cmd::ToggleSiteScripts,
+                Cmd::ToggleThirdPartyCookies,
+                Cmd::SiteCookieRule(SiteRule::Allow),
+                Cmd::SiteCookieRule(SiteRule::Block),
+                Cmd::SiteCookieRule(SiteRule::ClearOnExit),
+            ]
+            .into_iter()
+            .nth(i),
+            Overlay::Menu(_) => None,
         }
     }
 

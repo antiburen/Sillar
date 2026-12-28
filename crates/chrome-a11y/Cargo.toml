@@ -1,0 +1,18 @@
+[package]
+name = "sillar-chrome-a11y"
+description = "El arbol de accesibilidad de la interfaz del navegador, a partir de lo que se pinta"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-a11y.workspace = true
+sillar-strings.workspace = true
+sillar-sys.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sillar-sys-a11y.workspace = true
+
+[lints]
+workspace = true

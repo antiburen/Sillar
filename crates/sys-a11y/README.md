@@ -16,6 +16,8 @@ the loading of system libraries). The renderer must not reach it (`pruebas/capas
   `Press` has been carried out (never from the action channel: raising the event inside the call does not return),
   `announce`, `set_actions` and `close`. The action sink is called from UI Automation threads: it only queues and wakes.
   An action is a request, not a permission: whoever carries it out applies the same checks as for a real click.
+- `heard` / `sleep`: whether anybody asked since the last call, and dropping the snapshot until the next query (which
+  calls the `wake` given to `sleep`).
 - `set_web_document(doc)`: that document is a page. The others are interface of the program.
 - `PROGRAM_NAME`, `WEB_FRAMEWORK_ID`: how it names itself (`src/identity.rs`, the only place).
 

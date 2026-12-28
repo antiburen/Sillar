@@ -286,8 +286,10 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings and the portal requests |
 | pulse | - | the PulseAudio native protocol in safe Rust, playback only, without I/O: authentication, playback streams and timing; hostile limits (used on Linux by `mediahost`) |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
-| a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system (not wired to the browser yet) |
-| sys-a11y | a11y, strings, sys, sys-ffi | what Windows screen readers ask (one of the `unsafe` crates): UI Automation providers over a snapshot of the tree; empty elsewhere (not wired to the browser yet) |
+| a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system |
+| sys-a11y | a11y, strings, sys, sys-ffi | what Windows screen readers ask (one of the `unsafe` crates): UI Automation providers over a snapshot of the tree; empty elsewhere |
+| chrome-a11y | a11y, strings, sys, sys-a11y (Windows) | the accessibility tree of the browser's own interface, built from what is painted: diffs, news to announce, the queue of what a screen reader asks |
+| chrome-paint | chrome-a11y, gfx, text | drawing primitives of the browser's own interface: text, icons, colors, the text field and the hit zones |
 | zoneinfo | - | civil time and the time zone files of Linux (TZif, `TZ` rules), and the single block of them an isolated process reads |
 | sys | zoneinfo; sys-jail, wayland, xkb, dbus, desktop (Linux only) | operating system calls (one of the `unsafe` crates): Linux windows, Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-jail | sys-ffi | Linux isolation of a process from the inside (one of the `unsafe` crates): `seccomp` filter, Landlock, capabilities, resource limits, and launching a child in its own namespaces with an empty root |

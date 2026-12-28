@@ -43,4 +43,13 @@ pub trait Platform {
     fn set_actions(&mut self, sink: ActionSink);
     /// La pestana o la ventana se va: el sistema no debe volver a preguntar por ella.
     fn close(&mut self);
+    /// Si alguien ha preguntado desde la ultima llamada o hay quien escucha los sucesos.
+    fn heard(&mut self) -> bool {
+        true
+    }
+    /// Nadie pregunta: soltar lo que se tiene. `wake` se llama, desde cualquier hilo, con la
+    /// siguiente pregunta.
+    fn sleep(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        let _ = wake;
+    }
 }

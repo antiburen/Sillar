@@ -11,6 +11,7 @@ use crate::dates::{date_label, local_civil, local_day};
 use crate::profile::{self, SEARCH_ENGINES};
 use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
+use sillar_chrome_a11y::{Look, Role, States};
 use sillar_gfx::{Color, Rect};
 
 mod about;
@@ -36,8 +37,10 @@ impl Pg<'_, '_, '_> {
     fn r(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::new(x, y + self.oy, w, h)
     }
+    /// Con un lector escuchando, tambien lo que queda a unas pantallas: asi puede llegar a ello.
     fn visible(&self, r: &Rect) -> bool {
-        r.bottom() > self.c.y && r.y < self.c.bottom()
+        let more = if self.p.seen.is_some() { 3.0 * self.c.h } else { 0.0 };
+        r.bottom() > self.c.y - more && r.y < self.c.bottom() + more
     }
     /// Registra una accion; devuelve si el raton esta encima.
     pub(crate) fn act(&mut self, r: Rect, a: PageAction) -> bool {
@@ -45,8 +48,9 @@ impl Pg<'_, '_, '_> {
         self.actions.push(a);
         let clipped = r.intersect(&self.c);
         if !clipped.is_empty() {
-            self.p.hit(clipped, Hit::Page(i));
+            self.p.hits.push((clipped, Hit::Page(i)));
         }
+        self.p.see(r, Some(Hit::Page(i)), || None);
         self.hover == Some(Hit::Page(i))
     }
     pub(crate) fn text(&mut self, txt: &str, r: Rect, size: f32, col: Color, bold: bool) -> f32 {
@@ -57,6 +61,7 @@ impl Pg<'_, '_, '_> {
     }
     pub(crate) fn button(&mut self, r: Rect, label: &str, a: PageAction, primary: bool) {
         let hot = self.act(r, a);
+        self.p.describe(|| Look::new(Role::Button, label));
         let t = self.t;
         if primary {
             self.p.rrect(r, r.h / 2.0, t.accent);
@@ -74,6 +79,7 @@ impl Pg<'_, '_, '_> {
     }
     fn link(&mut self, r: Rect, label: &str, a: PageAction) {
         let hot = self.act(r, a);
+        self.p.describe(|| Look::new(Role::Link, label));
         let t = self.t;
         let w = self.p.text_in(label, r, 13.0, t.link, false, Align::Left);
         if hot {
@@ -82,6 +88,7 @@ impl Pg<'_, '_, '_> {
     }
     pub(crate) fn toggle(&mut self, r: Rect, label: &str, on: bool, a: PageAction) {
         let hot = self.act(r, a);
+        self.p.describe(|| Look::check(Role::Switch, label, on));
         let t = self.t;
         if hot {
             self.p.rect(r, t.menu_hover);
@@ -94,6 +101,7 @@ impl Pg<'_, '_, '_> {
     }
     /// Un interruptor que ahora no se puede tocar.
     fn toggle_disabled(&mut self, r: Rect, label: &str, on: bool) {
+        self.p.see(r, None, || Some(Look::check(Role::Switch, label, on).state(States::DISABLED)));
         let t = self.t;
         self.p.text_in(label, Rect::new(r.x + 16.0, r.y, r.w - 80.0, r.h), 13.0, t.icon_disabled, false, Align::Left);
         let sw = Rect::new(r.right() - 52.0, r.y + (r.h - 18.0) / 2.0, 34.0, 18.0);
@@ -103,6 +111,7 @@ impl Pg<'_, '_, '_> {
     }
     pub(crate) fn radio(&mut self, r: Rect, label: &str, on: bool, a: PageAction) {
         let hot = self.act(r, a);
+        self.p.describe(|| Look::check(Role::Radio, label, on));
         let t = self.t;
         if hot {
             self.p.rect(r, t.menu_hover);
@@ -118,6 +127,7 @@ impl Pg<'_, '_, '_> {
     }
     fn check(&mut self, r: Rect, label: &str, on: bool, a: PageAction) {
         let hot = self.act(r, a);
+        self.p.describe(|| Look::check(Role::Checkbox, label, on));
         let t = self.t;
         if hot {
             self.p.rect(r, t.menu_hover);
@@ -180,6 +190,7 @@ fn column(c: Rect, max: f32) -> (f32, f32) {
 fn page_title(g: &mut Pg, x: f32, w: f32, title: &str) -> f32 {
     let t = g.t;
     let r = g.r(x, 24.0, w, 40.0);
+    g.p.see(r, None, || Some(Look::new(Role::Heading, title)));
     g.text(title, r, 22.0, t.text, false);
     76.0
 }
@@ -220,6 +231,7 @@ fn new_tab(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         let (row, col) = (i / per_row, i % per_row);
         let r = g.r(tx0 + col as f32 * tile, top + 170.0 + row as f32 * 120.0, tile - 8.0, 110.0);
         let hot = g.act(r, PageAction::Open(e.url.clone()));
+        g.p.describe(|| Look::new(Role::Link, if e.title.is_empty() { &e.url } else { &e.title }));
         if hot {
             g.p.rrect(r, 10.0, t.button_hover);
         }
@@ -392,6 +404,7 @@ fn downloads(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
 pub(crate) fn section(g: &mut Pg, x: f32, y: &mut f32, cw: f32, title: &str, rows: usize) -> Rect {
     let t = g.t;
     let r = g.r(x, *y, cw, 30.0);
+    g.p.see(r, None, || Some(Look::new(Role::Heading, title)));
     g.text(title, r, 15.0, t.text, true);
     *y += 36.0;
     let card = g.r(x, *y, cw, rows as f32 * 44.0 + 8.0);
@@ -811,6 +824,7 @@ pub(crate) fn site_button(p: &mut P, w: &BrowserWindow, t: &Theme, r: Rect, labe
     }
     p.text_in(label, r, 12.0, t.accent, true, Align::Center);
     p.hit(r, h);
+    p.describe(|| Look::new(Role::Button, label));
 }
 
 /// Burbuja de descargas recientes.

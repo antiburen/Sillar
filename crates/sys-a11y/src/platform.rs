@@ -30,7 +30,8 @@ pub struct Uia {
 
 impl Uia {
     /// Contesta por `window`. `on_first_query` se llama una vez, desde el procedimiento de ventana y
-    /// antes de contestar la primera pregunta: solo debe apuntarlo y despertar al bucle.
+    /// antes de contestar la primera pregunta: solo debe apuntarlo y despertar al bucle. Tras
+    /// [`Platform::sleep`] avisa lo que se le dio a este.
     pub fn new(window: &Window, on_first_query: Box<dyn Fn()>) -> Uia {
         let shared = Arc::new(Shared::new(window.raw_hwnd()));
         let hook = shared.clone();
@@ -43,6 +44,7 @@ impl Uia {
                 if hook.activate() {
                     on_first_query();
                 }
+                hook.touch();
                 let root = Provider::new(hook.clone(), Element::Window);
                 // SAFETY: los parametros son los de este `WM_GETOBJECT` y el proveedor esta vivo; el
                 // sistema toma su propia referencia.
@@ -115,6 +117,17 @@ impl Platform for Uia {
 
     fn close(&mut self) {
         self.shared.disconnect();
+    }
+
+    fn heard(&mut self) -> bool {
+        // SAFETY: sin parametros ni punteros.
+        let listening = Core::get().is_ok_and(|core| unsafe { (core.UiaClientsAreListening)() } != 0);
+        self.shared.take_queried() || listening
+    }
+
+    fn sleep(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        self.focus = None;
+        self.shared.sleep(wake);
     }
 }
 

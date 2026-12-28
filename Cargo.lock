@@ -10,6 +10,8 @@ dependencies = [
  "sillar-cache-wire",
  "sillar-capture",
  "sillar-captureproc",
+ "sillar-chrome-a11y",
+ "sillar-chrome-paint",
  "sillar-codec",
  "sillar-crypto",
  "sillar-devices",
@@ -117,6 +119,25 @@ dependencies = [
  "sillar-media",
  "sillar-protocol",
  "sillar-sys",
+]
+
+[[package]]
+name = "sillar-chrome-a11y"
+version = "0.1.0"
+dependencies = [
+ "sillar-a11y",
+ "sillar-strings",
+ "sillar-sys",
+ "sillar-sys-a11y",
+]
+
+[[package]]
+name = "sillar-chrome-paint"
+version = "0.1.0"
+dependencies = [
+ "sillar-chrome-a11y",
+ "sillar-gfx",
+ "sillar-text",
 ]
 
 [[package]]

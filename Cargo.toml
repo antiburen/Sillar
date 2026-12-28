@@ -19,6 +19,9 @@ sillar-sys-gpu = { path = "crates/sys-gpu" }
 sillar-sys-capture = { path = "crates/sys-capture" }
 sillar-sys-devices = { path = "crates/sys-devices" }
 sillar-a11y = { path = "crates/a11y" }
+sillar-sys-a11y = { path = "crates/sys-a11y" }
+sillar-chrome-a11y = { path = "crates/chrome-a11y" }
+sillar-chrome-paint = { path = "crates/chrome-paint" }
 sillar-arch = { path = "crates/arch" }
 sillar-strings = { path = "crates/strings" }
 sillar-setup = { path = "crates/setup" }

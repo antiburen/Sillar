@@ -9,6 +9,7 @@ use crate::autofill_ui::{EditTarget, PwAction};
 use crate::passwords::store::{PREF_ADDRESSES, PREF_INCOGNITO, PREF_OFFER_SAVE, display_origin};
 use crate::strings as s;
 use crate::ui::{Align, Icon, origin};
+use sillar_chrome_a11y::Look;
 use sillar_gfx::Rect;
 
 /// Campo de texto de un formulario en edicion; `n` es su posicion.
@@ -31,11 +32,18 @@ fn form_field(g: &mut Pg, w: &BrowserWindow, r: Rect, label: &str, n: usize, sec
         },
     );
     let text = w.page_ui.form.get(n).map(|e| e.text.clone()).unwrap_or_default();
+    g.p.describe(|| field_look(label, &text, secret));
     let shown = if secret && !active { "\u{2022}".repeat(text.chars().count().min(32)) } else { text };
-    let tw = g.p.text_in(&shown, Rect::new(f.x + 8.0, f.y, f.w - 16.0, f.h), 13.0, t.text, false, Align::Left);
+    let at = Rect::new(f.x + 8.0, f.y, f.w - 16.0, f.h);
+    let tw = g.p.unseen(|p| p.text_in(&shown, at, 13.0, t.text, false, Align::Left));
     if active {
         g.p.rect(Rect::new(f.x + 8.0 + tw, f.y + 7.0, 1.0, f.h - 14.0), t.text);
     }
+}
+
+/// El campo para el lector; de una contrasena, solo cuantos caracteres tiene.
+fn field_look(label: &str, text: &str, secret: bool) -> Look {
+    if secret { Look::password(label, crate::reader::SECRET_LENGTH) } else { Look::field(label, text) }
 }
 
 fn message(g: &mut Pg, sh: &Shared, x: f32, y: &mut f32, cw: f32) {
@@ -148,7 +156,8 @@ pub(super) fn passwords(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         }
         let shown = a.revealed.contains(&id);
         let pw = if shown { c.password.clone() } else { "\u{2022}".repeat(10) };
-        g.p.text_in(&pw, Rect::new(row.x + cw * 0.42, row.y, cw * 0.22, row.h), 13.0, t.text, false, Align::Left);
+        // A la vista o no, el lector no la lee.
+        g.p.unseen(|p| p.text_in(&pw, Rect::new(row.x + cw * 0.42, row.y, cw * 0.22, row.h), 13.0, t.text, false, Align::Left));
         let bx = row.right() - 4.0;
         let b =
             |g: &mut Pg, k: f32, label: &str, act: PwAction| g.button(Rect::new(bx - k * 76.0, row.y + 12.0, 70.0, 32.0), label, PageAction::Pw(act), false);
