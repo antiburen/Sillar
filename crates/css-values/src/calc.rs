@@ -29,6 +29,8 @@ pub enum CalcNode {
     Func(MathFn, Box<[CalcNode]>),
     /// `anchor()` o `anchor-size()`: la resuelve el layout. Sin resolver vale su alternativa.
     Anchor(Rc<AnchorFn>),
+    /// La palabra `size` de `calc-size()`.
+    Size,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,22 +98,23 @@ impl MathFn {
 
 // La profundidad de estos arboles esta acotada por MAX_VALUE_DEPTH al leerlos y por `lerp`.
 impl CalcNode {
-    fn eval(&self, base: f64) -> f64 {
+    fn eval(&self, base: f64, size: f64) -> f64 {
         match self {
+            CalcNode::Size => size,
             CalcNode::Linear { px, pct } => f64::from(*px) + if *pct == 0.0 { 0.0 } else { f64::from(*pct) * base / 100.0 },
-            CalcNode::Sum(v) => v.iter().map(|n| n.eval(base)).sum(),
-            CalcNode::Scale(n, k) => n.eval(base) * f64::from(*k),
+            CalcNode::Sum(v) => v.iter().map(|n| n.eval(base, size)).sum(),
+            CalcNode::Scale(n, k) => n.eval(base, size) * f64::from(*k),
             CalcNode::Func(f, v) => {
-                let args: Vec<f64> = v.iter().map(|n| n.eval(base)).collect();
+                let args: Vec<f64> = v.iter().map(|n| n.eval(base, size)).collect();
                 f.eval(&args)
             }
-            CalcNode::Anchor(a) => a.fallback.as_ref().map_or(f64::NAN, |v| v.node().eval(base)),
+            CalcNode::Anchor(a) => a.fallback.as_ref().map_or(f64::NAN, |v| v.node().eval(base, size)),
         }
     }
 
     fn has_anchor(&self) -> bool {
         match self {
-            CalcNode::Linear { .. } => false,
+            CalcNode::Linear { .. } | CalcNode::Size => false,
             CalcNode::Sum(v) | CalcNode::Func(_, v) => v.iter().any(Self::has_anchor),
             CalcNode::Scale(n, _) => n.has_anchor(),
             CalcNode::Anchor(_) => true,
@@ -120,6 +123,7 @@ impl CalcNode {
 
     fn map_anchors(&self, f: &mut dyn FnMut(&AnchorFn) -> Option<CalcNode>) -> Option<CalcNode> {
         Some(match self {
+            CalcNode::Size => CalcNode::Size,
             CalcNode::Linear { px, pct } => CalcNode::Linear { px: *px, pct: *pct },
             CalcNode::Sum(v) => {
                 let mut acc = CalcNode::Linear { px: 0.0, pct: 0.0 };
@@ -136,7 +140,7 @@ impl CalcNode {
 
     fn size(&self) -> usize {
         match self {
-            CalcNode::Linear { .. } => 1,
+            CalcNode::Linear { .. } | CalcNode::Size => 1,
             CalcNode::Sum(v) | CalcNode::Func(_, v) => 1 + v.iter().map(Self::size).sum::<usize>(),
             CalcNode::Scale(n, _) => 1 + n.size(),
             CalcNode::Anchor(a) => 1 + a.fallback.as_ref().map_or(0, |v| v.node().size()),
@@ -145,7 +149,7 @@ impl CalcNode {
 
     fn depth(&self) -> usize {
         match self {
-            CalcNode::Linear { .. } => 1,
+            CalcNode::Linear { .. } | CalcNode::Size => 1,
             CalcNode::Sum(v) | CalcNode::Func(_, v) => 1 + v.iter().map(Self::depth).max().unwrap_or(0),
             CalcNode::Scale(n, _) => 1 + n.depth(),
             CalcNode::Anchor(a) => 1 + a.fallback.as_ref().map_or(0, |v| v.node().depth()),
@@ -165,6 +169,8 @@ impl CalcNode {
     fn add(self, other: CalcNode) -> CalcNode {
         let mut linear = (0.0, 0.0);
         let mut rest = Vec::new();
+        // Cuantas veces `size`, si sale.
+        let mut sizes = None;
         for side in [self, other] {
             let parts = match side {
                 CalcNode::Sum(v) => v.into_vec(),
@@ -173,9 +179,16 @@ impl CalcNode {
             for n in parts {
                 match n {
                     CalcNode::Linear { px, pct } => linear = (linear.0 + px, linear.1 + pct),
+                    CalcNode::Size => *sizes.get_or_insert(0.0) += 1.0,
+                    CalcNode::Scale(n, k) if *n == CalcNode::Size => *sizes.get_or_insert(0.0) += k,
                     n => rest.push(n),
                 }
             }
+        }
+        if let Some(k) = sizes
+            && (k != 0.0 || rest.is_empty() && linear == (0.0, 0.0))
+        {
+            rest.push(if k == 1.0 { CalcNode::Size } else { CalcNode::Scale(CalcNode::Size.into(), k) });
         }
         if rest.is_empty() {
             return CalcNode::Linear { px: linear.0, pct: linear.1 };
@@ -186,8 +199,35 @@ impl CalcNode {
         if rest.len() == 1 { rest.remove(0) } else { CalcNode::Sum(rest.into()) }
     }
 
+    fn size_leaves(&self) -> usize {
+        match self {
+            CalcNode::Size => 1,
+            CalcNode::Linear { .. } => 0,
+            CalcNode::Sum(v) | CalcNode::Func(_, v) => v.iter().map(Self::size_leaves).sum(),
+            CalcNode::Scale(n, _) => n.size_leaves(),
+            CalcNode::Anchor(a) => a.fallback.as_ref().map_or(0, |v| v.node().size_leaves()),
+        }
+    }
+
+    /// El arbol con `with` donde diga `size`.
+    fn substitute(&self, with: &CalcNode) -> CalcNode {
+        match self {
+            CalcNode::Size => with.clone(),
+            CalcNode::Linear { .. } => self.clone(),
+            CalcNode::Sum(v) => v.iter().map(|n| n.substitute(with)).reduce(CalcNode::add).unwrap_or(CalcNode::Size),
+            CalcNode::Scale(n, k) => n.substitute(with).scale(*k),
+            CalcNode::Func(f, v) => CalcNode::Func(*f, v.iter().map(|n| n.substitute(with)).collect()),
+            CalcNode::Anchor(a) => {
+                let mut new = AnchorFn::clone(a);
+                new.fallback = a.fallback.as_ref().map(|v| LengthPercentage::from_node(v.node().substitute(with)));
+                CalcNode::Anchor(Rc::new(new))
+            }
+        }
+    }
+
     fn write(&self, out: &mut String) {
         match self {
+            CalcNode::Size => out.push_str("size"),
             CalcNode::Linear { px, pct } => {
                 if *pct == 0.0 {
                     write_unit(*px, "px", out);
@@ -246,7 +286,63 @@ impl LengthPercentage {
         match self {
             Self::Px(v) => *v,
             Self::Percent(p) => p * base / 100.0,
-            Self::Calc(n) => sanitize(n.eval(base.into())),
+            Self::Calc(n) => sanitize(n.eval(base.into(), 0.0)),
+        }
+    }
+
+    /// Como [`Self::resolve`], con lo que vale `size`.
+    pub fn resolve_with_size(&self, base: f32, size: f32) -> f32 {
+        match self {
+            Self::Calc(n) => sanitize(n.eval(base.into(), size.into())),
+            other => other.resolve(base),
+        }
+    }
+
+    /// La palabra `size` sola.
+    pub fn size() -> Self {
+        Self::Calc(CalcNode::Size.into())
+    }
+
+    pub fn is_size(&self) -> bool {
+        matches!(self, Self::Calc(n) if **n == CalcNode::Size)
+    }
+
+    /// Con `with` donde diga `size`; `None` si creceria sin fin.
+    pub fn with_size(&self, with: &Self) -> Option<Self> {
+        let (into, with) = (self.node(), with.node());
+        let leaves = into.size_leaves();
+        if into.size() + leaves * with.size() > MAX_CALC_NODES || into.depth() + with.depth() > 64 {
+            return None;
+        }
+        Some(Self::from_node(into.substitute(&with)))
+    }
+
+    /// Los porcentajes como partes de `size`; `None` si estan dentro de una funcion.
+    pub fn percent_as_size(&self) -> Option<Self> {
+        let (px, pct) = match self.node() {
+            CalcNode::Linear { px, pct } => (px, pct),
+            _ => return None,
+        };
+        let part = CalcNode::Linear { px, pct: 0.0 }.add(CalcNode::Size.scale(pct / 100.0));
+        Some(Self::from_node(part))
+    }
+
+    /// Sin el `calc()` de fuera y con los productos entre parentesis, como va en `calc-size()`.
+    pub(crate) fn write_bare(&self, out: &mut String) {
+        let Self::Calc(n) = self else { return self.write(out) };
+        let CalcNode::Sum(terms) = &**n else { return n.write(out) };
+        for (i, term) in terms.iter().enumerate() {
+            if i > 0 {
+                out.push_str(" + ");
+            }
+            let product = matches!(term, CalcNode::Scale(..));
+            if product {
+                out.push('(');
+            }
+            term.write(out);
+            if product {
+                out.push(')');
+            }
         }
     }
 
@@ -405,6 +501,11 @@ impl Numeric {
         Self { unit, node, has_percent: unit == Unit::Percent, math: false, int: false }
     }
 
+    /// La palabra `size`: una longitud que no se sabe todavia.
+    fn size_keyword() -> Self {
+        Self { unit: Unit::Length, node: CalcNode::Size, has_percent: true, math: true, int: false }
+    }
+
     fn math(unit: Unit, v: f64) -> Self {
         Self { math: true, ..Self::new(unit, v as f32) }
     }
@@ -558,6 +659,9 @@ fn operand(p: &mut Parser, cx: &Ctx) -> Option<Numeric> {
         return Some(v);
     }
     if let Some(id) = p.ident() {
+        if cx.size_allowed() && id.eq_ignore_ascii_case("size") {
+            return Some(Numeric::size_keyword());
+        }
         if let Some(v) = cx.channel(id) {
             return Some(Numeric::new(Unit::Number, v));
         }
@@ -574,8 +678,17 @@ fn operand(p: &mut Parser, cx: &Ctx) -> Option<Numeric> {
     parse_numeric(p, cx)
 }
 
+/// Una suma de longitudes y porcentajes, con la palabra `size` si `with_size`: los argumentos de
+/// `calc-size()`.
+pub(crate) fn parse_size_sum(p: &mut Parser, cx: &Ctx, with_size: bool) -> Option<LengthPercentage> {
+    let before = cx.allow_size(with_size);
+    let v = sum(p, cx);
+    cx.allow_size(before);
+    v?.length_percentage()
+}
+
 pub fn is_math_function(name: &str) -> bool {
-    const NAMES: [&str; 22] = [
+    const NAMES: [&str; 24] = [
         "calc",
         "min",
         "max",
@@ -598,6 +711,8 @@ pub fn is_math_function(name: &str) -> bool {
         "log",
         "exp",
         "-webkit-calc",
+        "sibling-index",
+        "sibling-count",
     ];
     NAMES.iter().any(|n| name.eq_ignore_ascii_case(n))
 }
@@ -607,6 +722,11 @@ fn math_function(name: &str, mut p: Parser, cx: &Ctx) -> Option<Numeric> {
         return None;
     }
     let name = name.to_ascii_lowercase();
+    if name == "sibling-index" || name == "sibling-count" {
+        p.finish()?;
+        let (index, count) = cx.tree_position();
+        return Some(Numeric::math(Unit::Number, f64::from(if name == "sibling-index" { index } else { count })));
+    }
     let mut strategy = MathFn::RoundNearest;
     if name == "round" {
         let found = p.attempt(|p| {

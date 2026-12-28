@@ -71,7 +71,8 @@ pub fn set_focus(cx: &Cx, rt: &mut Runtime, new: Option<NodeId>) -> Res<()> {
     fire_focus(cx, rt, n, "focus", false, old)?;
     fire_focus(cx, rt, n, "focusin", true, old)?;
     // Al enfocar un editable el cursor va a su principio, si no estaba ya dentro.
-    if cx.page.borrow().focused == Some(n) && crate::elements::is_editing_host(&cx.doc(), n) {
+    // En un `canvas` (con `editContext`) no hay donde ponerlo.
+    if cx.page.borrow().focused == Some(n) && crate::elements::is_editing_host(&cx.doc(), n) && !cx.doc().element(n).is_some_and(|e| e.is_html("canvas")) {
         crate::range::caret_into(cx, rt, n)?;
     }
     Ok(())

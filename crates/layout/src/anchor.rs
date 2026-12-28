@@ -140,9 +140,8 @@ pub fn depends_on_placement(st: &ComputedStyle) -> bool {
 pub(crate) fn has_functions(st: &ComputedStyle) -> bool {
     let (l, s) = (&st.layout, &st.surround);
     let auto = |v: &AutoLength| matches!(v, AutoLength::Length(x) if x.has_anchor());
-    let size = |v: &Size| matches!(v, Size::Length(x) if x.has_anchor());
     [&l.top, &l.right, &l.bottom, &l.left, &s.margin_top, &s.margin_right, &s.margin_bottom, &s.margin_left].into_iter().any(auto)
-        || [&l.width, &l.height, &l.min_width, &l.min_height, &l.max_width, &l.max_height].into_iter().any(size)
+        || [&l.width, &l.height, &l.min_width, &l.min_height, &l.max_width, &l.max_height].into_iter().any(Size::has_anchor)
 }
 
 /// El estilo con cada funcion de ancla resuelta por `f`; la que no se puede resolver y no tiene
@@ -151,22 +150,22 @@ pub(crate) fn resolve(st: &ComputedStyle, mut f: impl FnMut(&AnchorFn, usize) ->
     let mut t = st.clone();
     // El numero de propiedad: 0..4 los lados (arriba, derecha, abajo, izquierda), 4..8 los
     // margenes, 8 un ancho y 9 un alto.
-    let mut lp = |v: &LengthPercentage, at: usize| v.resolve_anchors(&mut |a| f(a, at));
     let l = Rc::make_mut(&mut t.layout);
     for (at, v) in [&mut l.top, &mut l.right, &mut l.bottom, &mut l.left].into_iter().enumerate() {
         if let AutoLength::Length(x) = v
             && x.has_anchor()
         {
-            *v = lp(x, at).map_or(AutoLength::Auto, AutoLength::Length);
+            *v = x.resolve_anchors(&mut |a| f(a, at)).map_or(AutoLength::Auto, AutoLength::Length);
         }
     }
     let sizes = [(&mut l.width, Size::Auto, 8), (&mut l.min_width, Size::Auto, 8), (&mut l.max_width, Size::None, 8)];
     let heights = [(&mut l.height, Size::Auto, 9), (&mut l.min_height, Size::Auto, 9), (&mut l.max_height, Size::None, 9)];
     for (v, initial, at) in sizes.into_iter().chain(heights) {
-        if let Size::Length(x) = v
-            && x.has_anchor()
-        {
-            *v = lp(x, at).map_or(initial, |x| Size::Length(non_negative(x)));
+        if v.has_anchor() {
+            *v = match v.resolve_anchors(&mut |a| f(a, at)) {
+                Some(Size::Length(x)) => Size::Length(non_negative(x)),
+                other => other.unwrap_or(initial),
+            };
         }
     }
     let s = Rc::make_mut(&mut t.surround);
@@ -174,7 +173,7 @@ pub(crate) fn resolve(st: &ComputedStyle, mut f: impl FnMut(&AnchorFn, usize) ->
         if let AutoLength::Length(x) = v
             && x.has_anchor()
         {
-            *v = lp(x, at + 4).map_or(AutoLength::ZERO, AutoLength::Length);
+            *v = x.resolve_anchors(&mut |a| f(a, at + 4)).map_or(AutoLength::ZERO, AutoLength::Length);
         }
     }
     t

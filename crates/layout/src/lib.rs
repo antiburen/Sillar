@@ -19,6 +19,7 @@ pub use anchor::depends_on_placement;
 mod backface;
 mod block;
 mod borders;
+mod calc_size;
 mod caret;
 mod classify;
 mod engine;
@@ -361,6 +362,9 @@ impl Layout {
         self.tree.update(doc, styles, &*repl);
         self.tree.find_path_users();
         self.tree.read_paths(doc);
+        if self.tree.trims {
+            self.tree.clear_caches();
+        }
         let budget = limits::LAYOUT_BUDGET + 64 * self.tree.boxes.len();
         let kept_bars = match self.root {
             NONE => (0.0, 0.0),

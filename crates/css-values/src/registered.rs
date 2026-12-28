@@ -113,7 +113,8 @@ impl Component {
             let toks = tokenize(name);
             let mut p = Parser::new(name, &toks);
             let ident = p.ident()?;
-            if !p.at_end() || ident != name || is_wide(ident) || ident.eq_ignore_ascii_case("default") {
+            // Con escapes, el texto del componente no es el del identificador.
+            if !p.at_end() || ident != name && !name.contains('\\') || is_wide(ident) || ident.eq_ignore_ascii_case("default") {
                 return None;
             }
             Kind::Keyword(name.into())

@@ -17,6 +17,7 @@ sillar:clipboard | crates/engine/tests/internal.rs | la_pagina_no_se_salta_el_sa
 sillar:clone | crates/webapi/tests/workers.rs | enviar_a_un_worker_no_usa_nada_de_la_pagina
 sillar:coord | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
 sillar:coord-boot | crates/browser/tests/internal.rs | nothing_loaded_late_goes_through_the_page
+sillar:editcontext | crates/webapi/tests/editcontext.rs | the_script_uses_nothing_of_the_page
 sillar:sw | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
 sillar:sw-boot | crates/browser/tests/service_worker.rs | nothing_of_the_page_or_the_worker_is_used
 sillar:ctors | crates/engine/tests/internal.rs | image_option_y_audio_no_usan_nada_de_la_pagina

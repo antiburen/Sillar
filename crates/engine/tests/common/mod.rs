@@ -77,6 +77,9 @@ pub struct Fake {
     /// Titulos y cambios de entrada en el orden en que llegan.
     pub entry_log: Vec<String>,
     pub text_input: Vec<bool>,
+    /// El integrador lleva los arrastres, y lo que la pagina ha empezado a arrastrar.
+    pub drags: bool,
+    pub dragged: Vec<sillar_drag::Offer>,
     pub carets: Vec<IRect>,
     pub damage: Vec<Option<IRect>>,
     pub frames: u32,
@@ -296,6 +299,12 @@ impl Host for Fake {
         self.same_document.push(update.url.clone());
         let hash = update.url.find('#').map_or("", |i| &update.url[i..]);
         self.entry_log.push(if update.replace { format!("={hash}") } else { format!("+{hash}") });
+    }
+    fn drag_enabled(&self) -> bool {
+        self.drags
+    }
+    fn start_drag(&mut self, offer: sillar_drag::Offer) {
+        self.dragged.push(offer);
     }
     fn text_input_state(&mut self, editable: bool, caret: IRect) {
         self.text_input.push(editable);

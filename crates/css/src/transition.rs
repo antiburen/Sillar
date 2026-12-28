@@ -103,17 +103,17 @@ impl<'a> Pass<'a> {
             self.match_set(data, node, e, false, Scope { stylist, shadow: None, depth: 0, set: RuleSet::Transition, tree: RuleTree::Own });
         }
         let own = (extra, plain);
-        let root = self.transition_pseudo((node, E::ViewTransition), None, &parent, own, out);
+        let root = self.transition_pseudo(data, (node, E::ViewTransition), None, &parent, own, out);
         let alone = tree.names.len() == 1;
         for (i, name) in (0u16..).zip(tree.names.iter()) {
             let [group, pair, old, new] = named(i);
-            let group = self.transition_pseudo((node, group), Some((name, alone)), &root, own, out);
-            let pair = self.transition_pseudo((node, pair), Some((name, true)), &group, own, out);
+            let group = self.transition_pseudo(data, (node, group), Some((name, alone)), &root, own, out);
+            let pair = self.transition_pseudo(data, (node, pair), Some((name, true)), &group, own, out);
             if name.old {
-                self.transition_pseudo((node, old), Some((name, !name.new)), &pair, own, out);
+                self.transition_pseudo(data, (node, old), Some((name, !name.new)), &pair, own, out);
             }
             if name.new {
-                self.transition_pseudo((node, new), Some((name, !name.old)), &pair, own, out);
+                self.transition_pseudo(data, (node, new), Some((name, !name.old)), &pair, own, out);
             }
         }
     }
@@ -121,6 +121,7 @@ impl<'a> Pass<'a> {
     /// Calcula uno, hijo de `parent`; `name` es el suyo y si es el unico hijo del padre.
     fn transition_pseudo(
         &mut self,
+        data: &FastMap<NodeId, ElementData>,
         (node, pseudo): (NodeId, PseudoElement),
         name: Option<(&TransitionName, bool)>,
         parent: &(Rc<ComputedStyle>, Rc<ComputedStyle>),
@@ -153,13 +154,13 @@ impl<'a> Pass<'a> {
             pseudo: true,
             no_contents: false,
         };
-        let style = self.style_from(&list, &input, false);
+        let style = self.style_from(data, &list, &input, false);
         *out.var_refs = out.var_refs.union(&self.scratch.var_refs);
         let base = if running.is_some() || !Rc::ptr_eq(&parent.0, &parent.1) {
             input.parent = Some(&parent.1);
             input.animated = None;
             input.animated_custom = None;
-            let base = self.style_from(&list, &input, false);
+            let base = self.style_from(data, &list, &input, false);
             out.base.push((pseudo, base.clone()));
             base
         } else {

@@ -15,6 +15,11 @@ use sillar_css_values::position_try::{allowed_in_position_try, position_try_name
 use sillar_dom::Namespace;
 use std::rc::Rc;
 
+#[path = "function_rule.rs"]
+mod function_rule;
+pub(crate) use function_rule::unwrapped;
+pub use function_rule::{CssType, FunctionParameter, FunctionRule};
+
 /// Nombre de capa con sus segmentos (`a.b.c`).
 pub type LayerName = Vec<Box<str>>;
 
@@ -66,6 +71,9 @@ pub enum CssRule {
     },
     FontFace(Rc<FontFaceRule>),
     Property(Rc<PropertyRule>),
+    Function(Rc<FunctionRule>),
+    /// Locales y `result` seguidos dentro de un `@function`.
+    FunctionDeclarations(Rc<DeclarationBlock>),
     ViewTransition(Rc<ViewTransitionRule>),
     Keyframes(Rc<KeyframesRule>),
     PositionTry(Rc<PositionTryRule>),
@@ -112,6 +120,8 @@ pub enum RuleContext<'a> {
     Nested(&'a SelectorList),
     /// En un `@scope`, sin regla de estilo en medio; `direct`, no dentro de otro grupo.
     Scope { direct: bool },
+    /// En un `@function` o en un grupo suyo.
+    Function,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -547,6 +557,16 @@ impl SheetParser<'_> {
             ("scope", None) => None,
             ("font-face", Some(b)) if !in_style => Some(CssRule::FontFace(font_face(b, self.opts).into())),
             ("property", Some(b)) if !in_style => property_rule(pre, b, self.opts).map(|r| CssRule::Property(r.into())),
+            ("function", Some(b)) if !in_style => {
+                let (name, parameters, returns) = function_rule::prelude(pre)?;
+                if self.depth >= MAX_RULE_DEPTH {
+                    return None;
+                }
+                self.depth += 1;
+                let rules = self.function_body(b);
+                self.depth -= 1;
+                Some(CssRule::Function(FunctionRule { name, parameters, returns, rules }.into()))
+            }
             ("view-transition", Some(b)) if !in_style => {
                 pre.finish()?;
                 Some(CssRule::ViewTransition(view_transition_rule(b).into()))
@@ -570,7 +590,12 @@ impl SheetParser<'_> {
             ("page", Some(b)) if !in_style => {
                 let size = page_size(b.clone());
                 let mut decls = Vec::new();
-                parse_declarations_only(b, self.opts, &mut decls);
+                for (name, value) in descriptors(b) {
+                    // Una pagina no tiene hermanos que contar.
+                    if !counts_siblings(&value) {
+                        parse_declaration(name, &value, self.opts, &mut decls);
+                    }
+                }
                 let block = DeclarationBlock::from_declarations(decls).into();
                 Some(CssRule::Page { selector: prelude_text, block, size })
             }
@@ -718,6 +743,12 @@ fn property_rule(prelude: &mut Parser, block: &mut Parser, opts: &ParseOptions) 
     Some(PropertyRule { registration: registration.into(), syntax: syntax?.into() })
 }
 
+/// Si el valor usa `sibling-index()` o `sibling-count()`, que necesitan un elemento.
+fn counts_siblings(value: &Parser) -> bool {
+    let named = |f: &str| f.eq_ignore_ascii_case("sibling-index") || f.eq_ignore_ascii_case("sibling-count");
+    value.tokens().iter().any(|t| matches!(&t.token, Token::Function(f) if named(f)))
+}
+
 fn font_face(p: &mut Parser, opts: &ParseOptions) -> FontFaceRule {
     let cx = Ctx::parse_time(false, opts.base.as_ref());
     let mut face = FontFaceRule {
@@ -742,6 +773,10 @@ fn font_face(p: &mut Parser, opts: &ParseOptions) -> FontFaceRule {
     for (name, mut v) in descriptors(p) {
         let text: Box<str> = v.rest().into();
         let name = lower(name);
+        // Un descriptor no tiene hermanos que contar.
+        if counts_siblings(&v) {
+            continue;
+        }
         let ok = match &*name {
             "font-family" => {
                 let fam = match v.string() {
@@ -1120,7 +1155,9 @@ impl StyleSheet {
         {
             let name = lower(name);
             let nested = matches!(context, RuleContext::Nested(_));
-            if matches!(&*name, "import" | "namespace") || nested && matches!(&*name, "font-face" | "keyframes" | "-webkit-keyframes" | "page" | "property") {
+            if matches!(&*name, "import" | "namespace")
+                || nested && matches!(&*name, "font-face" | "keyframes" | "-webkit-keyframes" | "page" | "property" | "function")
+            {
                 return Err(CssError::Hierarchy);
             }
         }
@@ -1128,6 +1165,7 @@ impl StyleSheet {
             RuleContext::Sheet => parser.rule_list(&mut p, true),
             RuleContext::Group => parser.rule_list(&mut p, false),
             RuleContext::Nested(parent) => parser.scope_body(&mut p, parent),
+            RuleContext::Function => parser.function_body(&mut p),
             RuleContext::Scope { direct } => {
                 let rules = parser.scope_body(&mut p, &SelectorList::scope_anchor());
                 if !direct && rules.iter().any(|r| matches!(r, CssRule::NestedDeclarations(_))) {
@@ -1212,7 +1250,7 @@ impl StyleRule {
                 sp.scoped = true;
                 sp.parse_list(&mut p)
             }
-            RuleContext::Sheet | RuleContext::Group => crate::selector::parse_selector_list(text),
+            RuleContext::Sheet | RuleContext::Group | RuleContext::Function => crate::selector::parse_selector_list(text),
         };
         let Some(list) = list else { return false };
         self.selectors = list;
@@ -1243,6 +1281,7 @@ impl CssRule {
             | Self::Container { rules, .. }
             | Self::StartingStyle { rules }
             | Self::Scope(ScopeRule { rules, .. }) => rules,
+            Self::Function(f) => &f.rules,
             _ => &[],
         }
     }
@@ -1257,6 +1296,7 @@ impl CssRule {
             | Self::Container { rules, .. }
             | Self::StartingStyle { rules }
             | Self::Scope(ScopeRule { rules, .. }) => Some(rules),
+            Self::Function(f) => Some(&mut Rc::make_mut(f).rules),
             _ => None,
         }
     }
@@ -1331,7 +1371,8 @@ fn write_rule(rule: &CssRule, indent: usize, out: &mut String) {
                 out.push('}');
             }
         }
-        CssRule::NestedDeclarations(b) => out.push_str(&b.css_text()),
+        CssRule::NestedDeclarations(b) | CssRule::FunctionDeclarations(b) => out.push_str(&b.css_text()),
+        CssRule::Function(f) => f.write(indent, out),
         CssRule::Media { media, rules } => group(&format!("@media {}", media.text), rules, out),
         CssRule::Supports { condition, rules, .. } => {
             group(&format!("@supports {condition}"), rules, out);

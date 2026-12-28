@@ -669,6 +669,17 @@ enum Node {
     Sum(Terms),
     /// Una funcion que no se puede reducir, ya escrita.
     Func(String),
+    /// `sibling-index()` o `sibling-count()` por un numero o una cantidad: unidad y coeficiente.
+    Scaled(String, f64, String),
+}
+
+/// La posicion entre hermanos, que solo se sabe al calcular.
+fn counts_siblings(name: &str) -> bool {
+    name == "sibling-index()" || name == "sibling-count()"
+}
+
+fn scaled_text(unit: &str, k: f64, function: String) -> String {
+    if unit.is_empty() && k == 1.0 { function } else { format!("{} * {function}", sum_text(vec![(unit.into(), k)])) }
 }
 
 fn add_term(terms: &mut Terms, unit: &str, v: f64) -> Option<()> {
@@ -729,6 +740,22 @@ impl Expr<'_, '_> {
                 Node::Sum(t) if t.len() == 1 && t[0].0.is_empty() => Some(t[0].1),
                 _ => None,
             };
+            // Con la posicion entre hermanos queda el producto: `360deg * sibling-index()`.
+            let amount = |n: &Node| match n {
+                Node::Sum(t) if t.len() == 1 => Some(t[0].clone()),
+                _ => None,
+            };
+            let product = match (&acc, &next) {
+                (Node::Func(f), n) if counts_siblings(f) => amount(n).map(|(u, k)| (u, if op == '/' { 1.0 / k } else { k }, f.clone())),
+                (n, Node::Func(f)) if counts_siblings(f) && op == '*' => amount(n).map(|(u, k)| (u, k, f.clone())),
+                (Node::Scaled(u, k, f), n) => number(n).map(|x| (u.clone(), if op == '/' { k / x } else { k * x }, f.clone())),
+                (n, Node::Scaled(u, k, f)) if op == '*' => number(n).map(|x| (u.clone(), k * x, f.clone())),
+                _ => None,
+            };
+            if let Some((unit, k, f)) = product {
+                acc = Node::Scaled(unit, k, f);
+                continue;
+            }
             let (terms, k) = match (number(&acc), number(&next)) {
                 (_, Some(k)) => (acc, if op == '/' { 1.0 / k } else { k }),
                 (Some(k), None) if op == '*' => (next, k),
@@ -761,6 +788,8 @@ impl Expr<'_, '_> {
                     _ => leaf(&unit, (*value).into()),
                 }
             }
+            Token::Ident(w) if w.eq_ignore_ascii_case("pi") => leaf("", std::f64::consts::PI),
+            Token::Ident(w) if w.eq_ignore_ascii_case("e") => leaf("", std::f64::consts::E),
             Token::ParenOpen => nested(view.inside(self.i, end), self.depth)?,
             Token::Function(f) if f.eq_ignore_ascii_case("calc") || f.eq_ignore_ascii_case("-webkit-calc") => nested(view.inside(self.i, end), self.depth)?,
             Token::Function(f) => function(f, view.inside(self.i, end), self.depth)?,
@@ -784,6 +813,9 @@ fn nested(view: View, depth: usize) -> Option<Node> {
 /// `min()`, `max()` y `clamp()`: se calculan si todos son constantes de la misma unidad absoluta.
 fn function(name: &str, view: View, depth: usize) -> Option<Node> {
     let name = name.to_ascii_lowercase();
+    if matches!(&*name, "sibling-index" | "sibling-count") {
+        return view.toks.iter().all(|t| t.token == Token::Whitespace).then(|| Node::Func(format!("{name}()")));
+    }
     if !matches!(&*name, "min" | "max" | "clamp") || depth >= MAX_DEPTH {
         return None;
     }
@@ -817,6 +849,7 @@ fn function(name: &str, view: View, depth: usize) -> Option<Node> {
         .map(|a| match a {
             Node::Sum(t) => sum_text(t),
             Node::Func(s) => s,
+            Node::Scaled(unit, k, f) => scaled_text(&unit, k, f),
         })
         .collect();
     Some(Node::Func(format!("{name}({})", texts.join(", "))))
@@ -860,6 +893,8 @@ fn math(name: &str, toks: View) -> Option<(String, Option<(Class, f64)>)> {
             (format!("calc({})", sum_text(terms)), constant)
         }
         Node::Func(text) => (text, None),
+        Node::Scaled(unit, k, f) if unit.is_empty() && k == 1.0 => (f, None),
+        Node::Scaled(unit, k, f) => (format!("calc({})", scaled_text(&unit, k, f)), None),
     })
 }
 

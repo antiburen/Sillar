@@ -6,6 +6,7 @@ use crate::controls;
 use crate::host::*;
 use sillar_dom::NodeId;
 use sillar_gfx::IRect;
+use sillar_layout::Rect;
 use std::time::Instant;
 
 impl Doc {
@@ -329,6 +330,10 @@ impl Doc {
         let caret = if self.view.ui.focus.is_some_and(|n| self.view.frames.contains_key(&n)) {
             // Con el teclado en un marco en blanco, lo dice la vista de su documento.
             self.view.typing_at(self.dom.doc())
+        } else if let Some(h) = self.edit_context_host() {
+            // Donde dice la pagina que escribe (`updateSelectionBounds`...); si no lo dice, su caja.
+            let area = self.dom.doc().edit_area(h).map(|[x, y, w, h]| Rect { x, y, w, h });
+            area.or_else(|| self.view.layout.bounding_client_rect(h))
         } else {
             field.or_else(|| editable.and(self.view.selection).and_then(|s| sillar_editing::caret::caret_rect(self.dom.doc(), &self.view.layout, s.focus)))
         };

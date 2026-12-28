@@ -39,6 +39,7 @@ struct Seg {
     done: bool,
 }
 
+mod trim;
 mod wrap;
 
 /// Donde y con que ancho se colocan las lineas, en coordenadas de la caja de borde.
@@ -323,6 +324,7 @@ impl Engine<'_> {
         // Anchos maximos de las lineas del parrafo en curso (`text-wrap-style`), de atras adelante.
         let mut caps: Vec<f32> = Vec::new();
         let mut paragraph = true;
+        let trims = self.line_trims(b);
         while pos < k.segs.len() {
             let indent = if first { indent } else { 0.0 };
             if paragraph && !matches!(st.text.text_wrap_style, TextWrapStyle::Auto | TextWrapStyle::Stable) {
@@ -367,7 +369,8 @@ impl Engine<'_> {
                 Some(p) => p.end,
                 None => k.segs[..fit.end].last().map_or(0, |s| s.end),
             };
-            let place = Place { y, x: span.0, avail: span.1, area, last: last || fit.forced, clamp, text: text_start..text_end };
+            let trim = (trims.0 && first, trims.1 && last);
+            let place = Place { y, x: span.0, avail: span.1, area, last: last || fit.forced, clamp, trim, text: text_start..text_end };
             let h = self.build_line(b, &mut k, pos, &fit, place, &mut out);
             text_start = text_end;
             if h > 0.0 {
@@ -767,7 +770,13 @@ impl Engine<'_> {
                 _ => {}
             }
         }
-        let (h, base) = if content { v.finish() } else { (0.0, f32::NAN) };
+        let (mut h, mut base) = if content { v.finish() } else { (0.0, f32::NAN) };
+        if content && p.trim != (false, false) {
+            let (over, under) = trim::edge_metrics(&root, &root_font);
+            let top = if p.trim.0 { snap(base - over) } else { 0.0 };
+            let bottom = if p.trim.1 { snap(h - base - under) } else { 0.0 };
+            (h, base) = (h - top - bottom, base - top);
+        }
 
         // Posiciones horizontales, abriendo y cerrando cajas en orden visual.
         let first_item = out.items.len();
@@ -905,7 +914,9 @@ impl Engine<'_> {
             return;
         };
         let o = &v.boxes[c];
-        let y = at.0 + at.1 + v.groups[o.group].shift + o.shift - o.font.ascent - o.edges.t;
+        // `text-box-trim` de una caja en linea recorta su contenido, no la linea.
+        let (over, under) = trim::content_box(self.t.b(o.bx).style(), &o.font);
+        let y = at.0 + at.1 + v.groups[o.group].shift + o.shift - over - o.edges.t;
         let n = (out.items.len() - item - 1) as u32;
         let i = &mut out.items[item];
         if let ItemKind::Box { items, close, .. } = &mut i.kind {
@@ -916,7 +927,7 @@ impl Engine<'_> {
             // Linea sin contenido: no tiene alto.
             Rect::new(start + o.rel.0, at.0 + o.rel.1, w, 0.0)
         } else {
-            let h = o.font.ascent + o.font.descent + o.edges.ver();
+            let h = over + under + o.edges.ver();
             Rect::new(start + o.rel.0, y + o.rel.1, w, h)
         };
     }
@@ -1022,6 +1033,8 @@ struct Place<'a> {
     last: bool,
     /// Ultima linea admitida por `line-clamp`.
     clamp: bool,
+    /// `text-box-trim` de la primera linea (por arriba) y de la ultima (por abajo).
+    trim: (bool, bool),
     text: std::ops::Range<u32>,
 }
 

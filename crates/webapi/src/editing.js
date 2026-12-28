@@ -137,8 +137,11 @@
     const t = textField();
     if (t !== null) return { field: t, host: t.el, editable: !t.f.disabled(t.el) && !t.f.readOnly(t.el) };
     const range = current();
-    const host = range === null ? null : hostOf(commonAncestor(range));
-    return { field: null, range, host, editable: host !== null };
+    let host = range === null ? null : hostOf(commonAncestor(range));
+    // Lo de un elemento con `editContext` lo pinta la pagina: ninguna orden lo cambia.
+    const own = host !== null && N.hasEditContext(host);
+    if (own) host = null;
+    return { field: null, range, host, editable: host !== null, own };
   };
   const notify = (host, type, data) => N.input(host, type, data === undefined ? null : data);
 
@@ -914,7 +917,7 @@
       text = secret ? '' : f.value(el).slice(f.start(el), f.end(el));
       target = el;
     } else {
-      text = copyText();
+      text = cut && c.own ? '' : copyText();
       const r = current();
       target = r === null ? N.focused() : isElement(startC(r)) ? startC(r) : parentNode(startC(r));
     }
@@ -1070,7 +1073,7 @@
       return true;
     }
     if (command === 'copy' || command === 'cut') return clipboard(command === 'cut');
-    if (command === 'undo' || command === 'redo') return history(command === 'undo', false);
+    if (command === 'undo' || command === 'redo') return N.editContextHost() === null && history(command === 'undo', false);
     const c = context();
     if (c.field !== null) return IN_FIELDS[command] === 1 && inField(command, value, c);
     if (c.host === null || command === 'selectall' || command === 'unselect') return inDocument(command, value, c);
@@ -1080,7 +1083,7 @@
   const enabled = command => {
     if (SUPPORTED[command] !== 1) return false;
     if (command === 'copy' || command === 'cut') return N.canCopy();
-    if (command === 'undo' || command === 'redo') return (command === 'undo' ? undoStack : redoStack).length > 0;
+    if (command === 'undo' || command === 'redo') return N.editContextHost() === null && (command === 'undo' ? undoStack : redoStack).length > 0;
     const c = context();
     if (ANYWHERE[command] === 1) return true;
     if (c.field !== null) return c.editable && IN_FIELDS[command] === 1;
@@ -1646,14 +1649,33 @@
     rebalanceCaret(0, hidden);
     return true;
   };
+  // Lo que el usuario hace en un elemento con `editContext`: `beforeinput` y, si lo atiende el
+  // `EditContext`, su cambio. Ni se toca el documento ni hay `input`.
+  const own = (host, type, data, html) => {
+    const pasted = type === 'insertFromPaste' || type === 'insertFromDrop';
+    const transfer = pasted ? N.transfer(data === null ? undefined : data, html === null ? undefined : html) : null;
+    // Un `canvas` no tiene donde poner un rango, y al borrar o deshacer no hay ninguno.
+    const r = localName(host) === 'canvas' || type.indexOf('delete') === 0 || type.indexOf('history') === 0 ? null : current();
+    const ranges = r !== null && contains(host, commonAncestor(r))
+      ? [new StaticRange({ startContainer: startC(r), startOffset: startO(r), endContainer: endC(r), endOffset: endO(r) })]
+      : [];
+    if (N.before(host, type, type === 'insertText' ? data : null, true, ranges, transfer)) N.editContextInput(type, data);
+    return true;
+  };
+
   // Un cambio pedido por el usuario: `beforeinput`, la accion si no lo cancelan e `input`.
   const user = (type, data, html, target) => {
     composing = null;
+    const painted = N.editContextHost();
+    // Lo que se quita de otro editable (al arrastrarlo aqui) sigue siendo de ese.
+    if (painted !== null && (target === null || contains(painted, target[0]))) return own(painted, type, data, html);
     if (type === 'historyUndo' || type === 'historyRedo') return history(type === 'historyUndo', true);
     let r = current();
     if (r === null) return false;
     let host = hostOf(commonAncestor(r));
     if (host === null) return false;
+    // Lo elegido es de un `editContext` sin el foco (se solto en el y la pagina se lo llevo).
+    if (N.hasEditContext(host)) return own(host, type, data, html);
     const plain = plainOf(startC(r), host);
     if (plain) {
       if (FORMATS[type] !== undefined) return false;
@@ -1668,7 +1690,7 @@
     r = current();
     if (r === null) return true;
     host = hostOf(commonAncestor(r));
-    if (host === null) return true;
+    if (host === null || N.hasEditContext(host)) return true;
     const moved = !samePoints(was, snapshot());
     const deleting = type.indexOf('delete') === 0;
     // Al borrar no hay texto: si llega uno es que no hay nada que borrar, y el aviso es todo.
@@ -1705,7 +1727,12 @@
 
   // ---- composicion con IME ----
   let composing = null, compositions = 0;
-  const compose = (text, done) => {
+  const compose = (text, done, cursor) => {
+    const before = () => {
+      const host = N.editContextHost();
+      if (host !== null) N.before(host, 'insertCompositionText', text, false, [], null);
+    };
+    if (N.editContextCompose(text, done, cursor, before)) return;
     if (composing !== null && composing.node !== null && !isConnected(composing.node)) composing = null;
     // Sin texto, lo escrito se queda como esta y solo se acaba.
     if (text === null || (composing !== null && done && text === '' && composing.len === 0)) {

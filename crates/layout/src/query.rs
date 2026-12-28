@@ -1183,6 +1183,12 @@ impl Layout {
         out
     }
 
+    /// Fila y columna de cada elemento de una rejilla con `reading-flow` por filas o columnas.
+    pub fn grid_cells(&self, node: NodeId) -> Vec<(NodeId, (i32, i32))> {
+        let cells = self.block_frag(node).and_then(|f| f.extra.as_ref()).map_or(&[][..], |e| &e.cells);
+        cells.iter().filter_map(|&(b, at)| Some((self.tree.b(b).node?, at))).collect()
+    }
+
     /// Tamanos usados de las pistas de una rejilla: (columnas, filas).
     pub fn grid_tracks(&self, node: NodeId) -> Option<(&[f32], &[f32])> {
         let t = self.block_frag(node)?.extra.as_ref()?.tracks.as_ref()?;

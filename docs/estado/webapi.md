@@ -660,6 +660,28 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   líneas ni conoce el orden visual de `thead` y `tfoot`.
 - Límites: 2 millones de nodos por ventana y 4 096 niveles de profundidad al insertar desde scripts.
 
+## `EditContext`
+
+- En ventanas (`webapi-editcontext`), como la norma (w3c.github.io/edit-context): `HTMLElement.editContext` en los
+  nombres que admiten sombra y en `canvas`, `updateText`, `updateSelection`, los tres avisos de límites,
+  `attachedElements()`, `textupdate`, `textformatupdate`, `characterboundsupdate`, `compositionstart`/`end` y los
+  constructores de sus eventos. El elemento es una raíz editable (se enfoca, `isContentEditable`, `:read-write`);
+  lo que se escribe en él no toca el documento ni da `input` ni `textInput`.
+- Lo cambian `insertText`, lo compuesto con un IME y los borrados (por grupo de grafemas o por palabra, con las
+  reglas de los campos). Pegar, soltar, deshacer, partir la línea y el formato solo se avisan con `beforeinput`
+  (la norma; las pruebas de pegar tentativas de WPT esperan además `textupdate`). En un `canvas`, Intro es
+  `insertLineBreak` y las flechas no desplazan.
+- Donde Chrome se aparta: `isContentEditable` y `:read-write` son ciertos (en Chrome no), y componiendo el elemento
+  recibe `beforeinput` `insertCompositionText` (UI Events; Chrome no lo da).
+- `updateText` durante una composición no mueve sus posiciones (se recortan al texto que quede), como Chrome.
+- Windows no dice cómo subrayar cada parte de lo compuesto: `textformatupdate` trae un solo `TextFormat` (sólido,
+  fino) para toda la composición, y ninguno con el texto definitivo.
+- La ventana de candidatos se coloca con el carácter en que empieza la composición (`updateCharacterBounds`), si no
+  con `updateSelectionBounds`, si no `updateControlBounds` y si no la caja del elemento; solo se le pasan posición y
+  alto. No probado con un IME real.
+- El foco no salta solo al `body` al quitar `editContext` de un `canvas` enfocado.
+- `interestfor` (invocadores de interés) no está: no es parte de HTML ni de una especificación estable.
+
 ## `cookieStore`
 
 - En ventanas de contexto seguro (`webapi-net/src/cookiestore.rs`): `get`, `getAll`, `set`, `delete`, `change` y

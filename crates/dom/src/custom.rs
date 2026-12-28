@@ -86,6 +86,36 @@ impl Document {
         self.form_associated.iter().copied().collect()
     }
 
+    /// Tiene un `EditContext` (su `editContext`): es un editable aunque no diga `contenteditable`.
+    pub fn has_edit_context(&self, id: NodeId) -> bool {
+        !self.edit_contexts.is_empty() && self.edit_contexts.contains_key(&id)
+    }
+
+    pub fn set_edit_context(&mut self, id: NodeId, on: bool) {
+        if self.get(id).is_none() || on == self.has_edit_context(id) {
+            return;
+        }
+        if on {
+            self.edit_contexts.insert(id, [0.0; 4]);
+        } else {
+            self.edit_contexts.remove(&id);
+        }
+        // `:read-write` cambia en el y en lo de dentro.
+        self.version += 1;
+        self.mark_subtree(id);
+    }
+
+    /// Donde esta lo que se escribe, segun la pagina; `None` si no lo ha dicho.
+    pub fn edit_area(&self, id: NodeId) -> Option<[f32; 4]> {
+        self.edit_contexts.get(&id).copied().filter(|a| *a != [0.0; 4])
+    }
+
+    pub fn set_edit_area(&mut self, id: NodeId, area: [f32; 4]) {
+        if let Some(a) = self.edit_contexts.get_mut(&id) {
+            *a = area;
+        }
+    }
+
     /// `name` esta en el `CustomStateSet` del elemento (`:state()`).
     pub fn has_state(&self, id: NodeId, name: &str) -> bool {
         !self.states.is_empty() && self.states.get(&id).is_some_and(|s| s.contains(name))

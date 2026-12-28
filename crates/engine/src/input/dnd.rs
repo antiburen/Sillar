@@ -174,7 +174,8 @@ impl Doc {
             Dragged::Selection => {
                 let s = self.view.selection?;
                 (text, html) = (Some(s.text(self.dom.doc(), &self.view.styles)), self.selected_html());
-                if self.editing_host_of(s.focus.node).is_some() {
+                // De un elemento con `editContext` no se quita nada: su texto es de la pagina.
+                if self.editing_host_of(s.focus.node).is_some_and(|h| !self.dom.doc().has_edit_context(h)) {
                     movable = Movable::Editable(s);
                 }
             }
@@ -350,6 +351,10 @@ impl Doc {
                 d.focus(Some(spot.node), false);
                 d.insert_as(spot.node, &text, "insertFromDrop");
             } else {
+                // Al quitar lo movido el foco volvio al origen; con `editContext` insertar no lo trae.
+                if let Some(h) = d.editing_host_of(spot.node).filter(|&h| d.dom.doc().has_edit_context(h)) {
+                    d.focus(Some(h), false);
+                }
                 d.user_edit("insertFromDrop", Some(text), html, None);
             }
         });

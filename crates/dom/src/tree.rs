@@ -157,6 +157,7 @@ impl Document {
             self.form_owners.remove(&n);
             self.custom.remove(&n);
             self.form_associated.remove(&n);
+            self.edit_contexts.remove(&n);
             self.states.remove(&n);
             self.svg_zoom.remove(&n);
             let slot = &mut self.slots[n.index as usize];

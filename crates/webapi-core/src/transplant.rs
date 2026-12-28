@@ -94,6 +94,12 @@ pub(crate) fn prepare(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<Plan>> 
                 stack.push((k, c));
             }
         }
+        // Lo que se trae sigue con su `editContext`.
+        for &(a, b) in &pairs {
+            if src.has_edit_context(a) {
+                dst.set_edit_context(b, true);
+            }
+        }
         pairs
     };
     // Si no se llega a usar, la copia se libera con el resto de arboles sueltos.
@@ -334,6 +340,11 @@ fn pack(owner: &Cx, cx: &Cx, rt: &mut Runtime, roots: &mut Vec<Rooted>, to: Node
             let old = owner.slot_get(rt, w, slot::HANDLERS)?;
             copy(cx, rt, old, new)?;
         }
+    }
+    // El `EditContext` del elemento va con el.
+    let edit_context = owner.slot_get(rt, w, "editContext")?;
+    if edit_context.is_object() {
+        define(cx, rt, store, "editContext", edit_context)?;
     }
     let mut mates = Vec::new();
     for c in companions(owner, rt, w)? {

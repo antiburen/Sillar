@@ -147,6 +147,7 @@ crate sillar-webapi-streams 6 sillar-codec sillar-js sillar-webapi-core
 crate sillar-webapi-coord 6 sillar-js sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-tasks 6 sillar-js sillar-webapi-core sillar-webapi-host
 crate sillar-webapi-view-transition 6 sillar-js sillar-webapi-core sillar-webapi-host
+crate sillar-webapi-editcontext 6 sillar-dom sillar-js sillar-text sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-credentials 6 sillar-codec sillar-js sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-devices 6 sillar-js sillar-webapi-host sillar-webapi-core
 crate sillar-webapi-fonts 6 sillar-url sillar-css sillar-js sillar-webapi-host sillar-webapi-core
@@ -177,7 +178,7 @@ crate sillar-print      5  sillar-codec sillar-gfx sillar-text sillar-compose de
 crate sillar-webapi-decoders 7 sillar-codecs sillar-opus sillar-image sillar-js sillar-media sillar-webapi-codecs sillar-webapi-host sillar-webapi-core
 
 # Capa 7: fachada de la API web.
-crate sillar-webapi     8  sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-webapi-host sillar-webapi-core sillar-webapi-webgl sillar-webapi-canvas sillar-webapi-idb sillar-webapi-cache sillar-webapi-media sillar-webapi-crypto sillar-webapi-cssom sillar-webapi-wasm sillar-webapi-perf sillar-webapi-coord sillar-webapi-fonts sillar-webapi-audio sillar-sys sillar-webapi-credentials sillar-webapi-svg sillar-webapi-dom sillar-webapi-navigation sillar-webapi-devices sillar-webapi-typedom dev:sillar-idb dev:sillar-cache dev:sillar-cache-wire dev:sillar-webgl dev:sillar-webgl-gpu dev:sillar-sys dev:sillar-strings sillar-webapi-streams sillar-webapi-frames sillar-webapi-fullscreen sillar-webapi-ws sillar-webapi-sw sillar-webapi-net sillar-webapi-capture sillar-webapi-codecs sillar-webapi-decoders sillar-webapi-tasks sillar-webapi-files sillar-webapi-fsaccess sillar-webapi-forms sillar-webapi-dialogs sillar-webapi-data sillar-webapi-internals sillar-webapi-sanitizer sillar-webapi-view-transition sillar-webapi-scripts sillar-webapi-window dev:sillar-sys-gpu
+crate sillar-webapi     8  sillar-url sillar-dom sillar-html sillar-css sillar-js sillar-webapi-host sillar-webapi-core sillar-webapi-webgl sillar-webapi-canvas sillar-webapi-idb sillar-webapi-cache sillar-webapi-media sillar-webapi-crypto sillar-webapi-cssom sillar-webapi-wasm sillar-webapi-perf sillar-webapi-coord sillar-webapi-fonts sillar-webapi-audio sillar-sys sillar-webapi-credentials sillar-webapi-svg sillar-webapi-dom sillar-webapi-navigation sillar-webapi-devices sillar-webapi-typedom dev:sillar-idb dev:sillar-cache dev:sillar-cache-wire dev:sillar-webgl dev:sillar-webgl-gpu dev:sillar-sys dev:sillar-strings sillar-webapi-streams sillar-webapi-frames sillar-webapi-fullscreen sillar-webapi-ws sillar-webapi-sw sillar-webapi-net sillar-webapi-capture sillar-webapi-codecs sillar-webapi-decoders sillar-webapi-tasks sillar-webapi-files sillar-webapi-fsaccess sillar-webapi-forms sillar-webapi-dialogs sillar-webapi-data sillar-webapi-internals sillar-webapi-sanitizer sillar-webapi-view-transition sillar-webapi-editcontext sillar-webapi-scripts sillar-webapi-window dev:sillar-sys-gpu
 
 # Lo que pintan los resaltados de `CSS.highlights`, sin el documento del motor.
 crate sillar-engine-highlight 7 sillar-css sillar-dom sillar-editing sillar-gfx sillar-layout sillar-webapi-cssom

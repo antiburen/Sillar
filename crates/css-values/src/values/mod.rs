@@ -10,7 +10,9 @@ mod scroll;
 mod svg;
 mod text;
 
+pub use crate::calc_size::*;
 pub use crate::font_adjust::*;
+pub use crate::text_box::*;
 pub use crate::timeline::*;
 pub use contain::*;
 pub use decoration::*;
@@ -23,6 +25,7 @@ pub use svg::*;
 pub use text::*;
 
 use crate::calc::*;
+use crate::calc_size;
 use crate::color::Color;
 use crate::context::Ctx;
 use crate::parser::Parser;
@@ -425,10 +428,15 @@ pub enum Size {
     /// pistas de una rejilla.
     FitContentLimit(LengthPercentage),
     Length(LengthPercentage),
+    /// `calc-size()`.
+    Calc(Rc<CalcSize>),
 }
 
 impl Size {
-    fn intrinsic(p: &mut Parser, cx: &Ctx) -> Option<Self> {
+    fn intrinsic(p: &mut Parser, cx: &Ctx, auto: bool) -> Option<Self> {
+        if let Some(c) = CalcSize::parse(p, cx, calc_size::Allowed { auto, content: false }) {
+            return Some(Self::Calc(c.into()));
+        }
         let k = p.attempt(|p| {
             Some(match &*crate::util::lower(p.ident()?) {
                 "min-content" | "-webkit-min-content" => Self::MinContent,
@@ -442,12 +450,15 @@ impl Size {
     }
 
     pub fn parse_max(p: &mut Parser, cx: &Ctx) -> Option<Self> {
-        if p.keyword("none") { Some(Self::None) } else { Self::intrinsic(p, cx) }
+        if p.keyword("none") { Some(Self::None) } else { Self::intrinsic(p, cx, false) }
     }
 
     pub fn parse_basis(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         if p.keyword("content") {
             return Some(Self::Content);
+        }
+        if let Some(c) = CalcSize::parse(p, cx, calc_size::Allowed { auto: true, content: true }) {
+            return Some(Self::Calc(c.into()));
         }
         // Chrome no admite aqui los nombres con prefijo.
         let prefixed = ["-webkit-min-content", "-webkit-max-content", "-webkit-fit-content", "-webkit-fill-available"];
@@ -462,6 +473,7 @@ impl Size {
         match (self, base) {
             (Self::Length(LengthPercentage::Px(v)), _) => Some(*v),
             (Self::Length(l), Some(b)) => Some(l.resolve_non_negative(b)),
+            (Self::Calc(c), base) => c.resolve(base),
             _ => None,
         }
     }
@@ -469,7 +481,7 @@ impl Size {
 
 impl CssValue for Size {
     fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
-        if p.keyword("auto") { Some(Self::Auto) } else { Self::intrinsic(p, cx) }
+        if p.keyword("auto") { Some(Self::Auto) } else { Self::intrinsic(p, cx, true) }
     }
     fn write(&self, out: &mut String) {
         let keyword = match self {
@@ -486,18 +498,21 @@ impl CssValue for Size {
                 ")"
             }
             Self::Length(l) => return l.write(out),
+            Self::Calc(c) => return c.write(out),
         };
         out.push_str(keyword);
     }
     fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
         match (self, o) {
             (Self::Length(a), Self::Length(b)) => a.lerp(b, t).map(Self::Length),
+            (Self::Calc(_), _) | (_, Self::Calc(_)) => CalcSize::lerp(self, o, t),
             _ => None,
         }
     }
     fn add(&self, o: &Self) -> Option<Self> {
         match (self, o) {
             (Self::Length(a), Self::Length(b)) => a.add(b).map(Self::Length),
+            (Self::Calc(_), _) | (_, Self::Calc(_)) => CalcSize::add(self, o),
             _ => None,
         }
     }

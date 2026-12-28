@@ -90,6 +90,9 @@ keywords! {
     FlexDirection { Row = "row", RowReverse = "row-reverse", Column = "column",
         ColumnReverse = "column-reverse" }
     FlexWrap { Nowrap = "nowrap", Wrap = "wrap", WrapReverse = "wrap-reverse" }
+    ReadingFlow { Normal = "normal", SourceOrder = "source-order", FlexVisual = "flex-visual",
+        FlexFlow = "flex-flow", GridRows = "grid-rows", GridColumns = "grid-columns",
+        GridOrder = "grid-order" }
     BorderStyle { None = "none", Hidden = "hidden", Dotted = "dotted", Dashed = "dashed",
         Solid = "solid", Double = "double", Groove = "groove", Ridge = "ridge", Inset = "inset",
         Outset = "outset" }

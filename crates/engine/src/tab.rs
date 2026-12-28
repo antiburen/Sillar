@@ -16,6 +16,7 @@ use crate::selection::Selection;
 use crate::util::trim;
 use sillar_dom::{Document, NodeId};
 use sillar_editing::point::Point;
+use std::collections::HashMap;
 
 /// Sitio en el orden de tabulacion: el que ocupa en cada recorrido que lo contiene, de fuera
 /// adentro. Dentro de uno, primero los de `tabindex` positivo, de menor a mayor, y despues los
@@ -82,22 +83,24 @@ impl Doc {
         let mut order: Vec<(Place, NodeId)> = Vec::new();
         let mut at = None;
         // El sitio de cada recorrido abierto (el 0, el del documento) y sus niveles negativos, y
-        // lo pendiente con el recorrido de cada uno.
+        // lo pendiente con el recorrido de cada uno y, con `reading-flow`, su puesto.
         let mut scopes: Vec<(Place, Vec<usize>)> = vec![(Vec::new(), Vec::new())];
         // Con un dialogo modal abierto, lo de fuera no se visita.
-        let mut pending: Vec<(NodeId, usize)> = match self.view.modal_dialog(self.dom.doc()) {
-            Some(m) => vec![(m, 0)],
-            None => doc.flat_children(doc.root()).map(|c| (c, 0)).collect(),
+        let mut pending: Vec<(NodeId, usize, Option<i32>)> = match self.view.modal_dialog(self.dom.doc()) {
+            Some(m) => vec![(m, 0, None)],
+            None => doc.flat_children(doc.root()).map(|c| (c, 0, None)).collect(),
         };
+        let mut ranks = HashMap::new();
         pending.reverse();
         let mut i = 0;
-        while let Some((n, scope)) = pending.pop() {
+        while let Some((n, scope, rank)) = pending.pop() {
             i += 1;
             let element = doc.element(n).is_some();
             let index = doc.attr(n, "tabindex").and_then(|t| trim(t).parse::<i32>().ok()).unwrap_or(0);
             let (mut place, mut negative) = scopes[scope].clone();
-            place.push((if index > 0 { index } else { i32::MAX }, i));
-            if index < 0 {
+            // Lo de un orden de lectura va en ese orden, sin mirar su `tabindex`.
+            place.push((rank.unwrap_or(if index > 0 { index } else { i32::MAX }), i));
+            if index < 0 && rank.is_none() {
                 negative.push(place.len() - 1);
             }
             if Some(n) == from {
@@ -116,14 +119,29 @@ impl Doc {
             if element && index >= 0 && self.tab_stop(n) {
                 order.push((place.clone(), n));
             }
-            let inner = if owner && place.len() <= MAX_NESTED {
+            // Lo de un `display: contents` de un orden de lectura va junto, donde caiga el primero
+            // de sus hijos; entre si, en el mismo orden. Lo de una ranura se reparte entre lo demas.
+            let contents = rank.is_some() && element && self.is_contents(n);
+            let deep = place.len() > MAX_NESTED;
+            let flow = if element && !contents && !deep { self.reading_ranks(n) } else { None };
+            let ordered = contents || flow.is_some();
+            ranks.extend(flow.into_iter().flatten());
+            let slot = contents && doc.element(n).is_some_and(|e| e.is_html("slot"));
+            let inner = if !slot && !deep && (owner || ordered || rank.is_some()) {
                 scopes.push((place, negative));
                 scopes.len() - 1
             } else {
                 scope
             };
             let first = pending.len();
-            pending.extend(doc.flat_children(n).map(|c| (c, inner)));
+            let mut last = 0;
+            pending.extend(doc.flat_children(n).map(|c| {
+                let rank = ordered.then(|| {
+                    last = ranks.get(&c).copied().unwrap_or(last);
+                    last
+                });
+                (c, inner, rank)
+            }));
             pending[first..].reverse();
         }
         order.sort_unstable();

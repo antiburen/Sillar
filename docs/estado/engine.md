@@ -219,6 +219,8 @@ No soportado o pendiente:
   `compositionend` llega después de `blur` (Chrome, antes). Al IME de Windows no se le dice que acabe (haría falta
   `ImmNotifyIME` en `sillar-sys`): al cambiar de campo o pulsar dentro del texto, lo que se sigue componiendo vuelve a
   salir donde esté el cursor, y Chrome en cambio lo confirma. No probado con un IME real.
+- En un elemento con `editContext` el teclado y el IME van a su `EditContext` (ver `webapi.md`), con `beforeinput` en
+  el elemento; el documento no cambia.
 - Arrastrar y soltar, `accesskey` y desplazamiento automático al seleccionar; en `contenteditable` hace falta
   JavaScript (la edición la hace la ventana de scripts; ver `webapi.md`).
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento

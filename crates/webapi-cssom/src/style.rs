@@ -280,7 +280,7 @@ fn camel_to_kebab(name: &str) -> Cow<'_, str> {
 fn style_data(cx: &Cx, rt: &Runtime, v: Value) -> Option<StyleData> {
     data_of(cx, cx.obj_data(rt, v)?)
 }
-fn this_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<StyleData> {
+pub(crate) fn this_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<StyleData> {
     match style_data(cx, rt, call.this) {
         Some(s) => Ok(s),
         None => Err(cx.type_error(rt, "Illegal invocation")),
@@ -342,11 +342,16 @@ fn inline_block(cx: &Cx, n: NodeId) -> Rc<DeclarationBlock> {
     block
 }
 
+/// Si es el `style` de un `CSSFunctionDeclarations`.
+fn is_function_block(cx: &Cx, node: &Rc<RuleNode>) -> bool {
+    node.read(cx, |i| matches!(i, ItemRef::Rule(CssRule::FunctionDeclarations(_)))) == Some(true)
+}
+
 /// El bloque de una regla o de un fotograma.
 fn rule_block(cx: &Cx, node: &Rc<RuleNode>) -> Option<DeclarationBlock> {
     node.read(cx, |i| match i {
         ItemRef::Rule(CssRule::Style(r)) => Some((*r.block).clone()),
-        ItemRef::Rule(CssRule::NestedDeclarations(b) | CssRule::Page { block: b, .. }) => Some((**b).clone()),
+        ItemRef::Rule(CssRule::NestedDeclarations(b) | CssRule::FunctionDeclarations(b) | CssRule::Page { block: b, .. }) => Some((**b).clone()),
         ItemRef::Frame(f) => Some((*f.block).clone()),
         ItemRef::Rule(CssRule::PositionTry(r)) => Some((*r.block).clone()),
         ItemRef::Rule(_) => None,
@@ -357,7 +362,7 @@ fn rule_block(cx: &Cx, node: &Rc<RuleNode>) -> Option<DeclarationBlock> {
 fn set_rule_block(cx: &Cx, node: &Rc<RuleNode>, new: DeclarationBlock) {
     node.write(cx, |i| match i {
         ItemMut::Rule(CssRule::Style(r)) => *r.block_mut() = new,
-        ItemMut::Rule(CssRule::NestedDeclarations(b) | CssRule::Page { block: b, .. }) => *b = Rc::new(new),
+        ItemMut::Rule(CssRule::NestedDeclarations(b) | CssRule::FunctionDeclarations(b) | CssRule::Page { block: b, .. }) => *b = Rc::new(new),
         ItemMut::Frame(f) => {
             // `!important` no vale dentro de un fotograma.
             let kept = new.declarations().iter().filter(|d| !d.important).cloned().collect();
@@ -373,6 +378,7 @@ fn set_rule_block(cx: &Cx, node: &Rc<RuleNode>, new: DeclarationBlock) {
 fn declaration_class(cx: &Cx, data: &StyleData) -> &'static str {
     match data {
         StyleData::Rule(node) if node.read(cx, |i| matches!(i, ItemRef::Rule(CssRule::PositionTry(_)))) == Some(true) => "CSSPositionTryDescriptors",
+        StyleData::Rule(node) if is_function_block(cx, node) => "CSSFunctionDescriptors",
         _ => "CSSStyleDeclaration",
     }
 }
@@ -568,7 +574,7 @@ fn lower_name(name: &str) -> Cow<'_, str> {
     if name.starts_with("--") || !name.bytes().any(|b| b.is_ascii_uppercase()) { name.into() } else { name.to_ascii_lowercase().into() }
 }
 
-fn get_value(cx: &Cx, s: &StyleData, name: &str) -> String {
+pub(crate) fn get_value(cx: &Cx, s: &StyleData, name: &str) -> String {
     let name = lower_name(name);
     match s {
         StyleData::Computed { node, pseudo, window } => in_window(cx, window, |cx| computed_value(cx, *node, pseudo.as_deref(), &name)).unwrap_or_default(),
@@ -577,7 +583,7 @@ fn get_value(cx: &Cx, s: &StyleData, name: &str) -> String {
     }
 }
 
-fn set_value(cx: &Cx, rt: &mut Runtime, s: &StyleData, name: &str, value: &str, priority: &str) -> Res<()> {
+pub(crate) fn set_value(cx: &Cx, rt: &mut Runtime, s: &StyleData, name: &str, value: &str, priority: &str) -> Res<()> {
     if matches!(s, StyleData::Computed { .. }) {
         return write_block(cx, rt, s, DeclarationBlock::parse("", &opts(cx)));
     }
@@ -588,7 +594,8 @@ fn set_value(cx: &Cx, rt: &mut Runtime, s: &StyleData, name: &str, value: &str, 
         return Ok(());
     }
     let name = lower_name(name);
-    if !name.starts_with("--") && PropertyId::parse(&name).is_none() {
+    // Un bloque de `@function` admite `result`: lo demas que no conozca lo descarta el bloque.
+    if !name.starts_with("--") && name != "result" && PropertyId::parse(&name).is_none() {
         return Ok(());
     }
     let important = priority.eq_ignore_ascii_case("important");
@@ -810,8 +817,19 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     crate::rules::register(cx, rt, reg)
 }
 
+/// `style[i]`: el nombre de cada declaracion.
+pub(crate) fn indexed_declarations(c: Cls) -> Cls {
+    c.indexed(
+        |cx, rt, d, i| {
+            let Some(s) = data_of(cx, d) else { return Ok(None) };
+            Ok(decl_item(cx, &s, i as usize).map(|v| rt.string(&v)).transpose()?)
+        },
+        |cx, _, d| data_of(cx, d).map_or(0, |s| decl_len(cx, &s) as u32),
+    )
+}
+
 fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
-    let declaration = Cls::new(cx, "CSSStyleDeclaration")
+    let declaration = indexed_declarations(Cls::new(cx, "CSSStyleDeclaration"))
         .movable()
         .accessor(
             "cssText",
@@ -826,7 +844,9 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
                 if let StyleData::Descriptors(node) = &s {
                     set_descriptors(cx, node, &v);
                 } else {
-                    let b = DeclarationBlock::parse(&v, &opts(cx));
+                    let function = matches!(&s, StyleData::Rule(node) if is_function_block(cx, node));
+                    let parse = if function { DeclarationBlock::parse_function } else { DeclarationBlock::parse };
+                    let b = parse(&v, &opts(cx));
                     write_block(cx, rt, &s, b)?;
                 }
                 UNDEF
@@ -904,13 +924,6 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
                 UNDEF
             },
         )
-        .indexed(
-            |cx, rt, d, i| {
-                let Some(s) = data_of(cx, d) else { return Ok(None) };
-                Ok(decl_item(cx, &s, i as usize).map(|v| rt.string(&v)).transpose()?)
-            },
-            |cx, _, d| data_of(cx, d).map_or(0, |s| decl_len(cx, &s) as u32),
-        )
         .named_getter(|cx, rt, d, name| {
             let Some((s, property)) = named_property(cx, d, name) else { return Ok(None) };
             let v = get_value(cx, &s, &property);
@@ -938,7 +951,8 @@ fn register_declaration(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) {
             None => Vec::new(),
         })
         .obj(rt, reg);
-    register_position_try(cx, rt, reg, declaration);
+    register_position_try(cx, rt, reg, declaration.clone());
+    crate::function_rules::register_descriptors(cx, rt, reg, declaration);
 }
 
 /// `CSS` como espacio de nombres e iteradores de las listas del CSSOM.

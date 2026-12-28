@@ -268,6 +268,14 @@ impl Engine<'_> {
             }
             Size::Stretch => Some(avail.max(extra)),
             Size::Length(l) => Some(self.to_border_box(&st, l.resolve_non_negative(cb_w), extra)),
+            // Sobre `auto` lo calcula quien sabe lo que mide.
+            Size::Calc(c) => match c.keyword() {
+                Some(k) => {
+                    let v = self.used_length(b, &k, cb_w, avail)?;
+                    Some(self.calc_sized(b, c, v, extra, cb_w))
+                }
+                None => c.resolve(Some(cb_w)).map(|v| self.to_border_box(&st, v, extra)),
+            },
         }
     }
 
@@ -285,7 +293,9 @@ impl Engine<'_> {
         {
             w = w.max(m);
         }
-        w.max(self.edges(b, cb_w).hor())
+        // El minimo automatico de lo que no es un elemento flexible o de rejilla es 0.
+        let extra = self.edges(b, cb_w).hor();
+        w.max(self.calc_min(b, &st.layout.min_width, 0.0, extra, cb_w)).max(extra)
     }
 
     /// Alto de una propiedad como caja de borde, si es definido.
@@ -295,6 +305,12 @@ impl Engine<'_> {
         if *s == Size::Stretch {
             let m = margins(x.style(), cb_w).used();
             return cb_h.map(|h| (h - m.ver()).max(extra));
+        }
+        if let Size::Calc(c) = s
+            && c.keyword() == Some(Size::Stretch)
+        {
+            let m = margins(x.style(), cb_w).used();
+            return cb_h.map(|h| self.calc_sized(b, c, (h - m.ver()).max(extra), extra, h));
         }
         s.resolve(cb_h).map(|v| self.to_border_box(x.style(), v, extra))
     }
@@ -315,7 +331,8 @@ impl Engine<'_> {
         if let Some(m) = self.height_value(b, &l.min_height, cb_w, cb_h) {
             h = h.max(m);
         }
-        h.max(self.edges(b, cb_w).ver())
+        let extra = self.edges(b, cb_w).ver();
+        h.max(self.calc_min(b, &l.min_height, 0.0, extra, cb_h.unwrap_or(0.0))).max(extra)
     }
 
     /// Ancho usado de una caja no reemplazada. `avail` es el ancho de borde que llenaria.
@@ -329,14 +346,15 @@ impl Engine<'_> {
                     (Some(r), Some(h)) => Some(self.ratio_width(b, &st, h, r, cb_w)),
                     _ => None,
                 };
-                match by_ratio {
+                let w = match by_ratio {
                     Some(w) => w.max(self.min_if_auto(b, &st)),
                     None if shrink || self.t.b(b).kind == Kind::Table => {
                         let (mn, mx) = self.content_widths(b, cb_w);
                         mx.min(avail).max(mn)
                     }
                     None => avail,
-                }
+                };
+                self.calc_auto_width(b, w, cb_w)
             }
         };
         snap(self.clamp_width(b, w, cb_w, avail))
@@ -458,6 +476,7 @@ impl Engine<'_> {
                 let m = self.min_max(b).1;
                 (m, m)
             }
+            Size::Calc(c) => self.calc_contribution(b, c),
             s => match px(self, s) {
                 Some(w) => (w, w),
                 None => match (ratio_of(&st), self.definite_height(b, 0.0, None)) {
@@ -476,6 +495,7 @@ impl Engine<'_> {
         if let Some(m) = self.intrinsic_limit(b, &l.min_width, px(self, &l.min_width)) {
             (mn, mx) = (mn.max(m), mx.max(m));
         }
+        (mn, mx) = self.calc_width_limits(b, (mn, mx));
         if self.t.b(b).kind == Kind::Table {
             let m = self.min_max(b).0;
             (mn, mx) = (mn.max(m), mx.max(m));
@@ -732,6 +752,15 @@ impl Engine<'_> {
 
     /// Coloca una caja segun su tipo, sin mirar ni guardar medidas.
     pub(crate) fn lay(&mut self, b: u32, cs: &Constraint) -> Frag {
+        let f = self.lay_kind(b, cs);
+        // Los bloques lo aplican al medirse.
+        match (cs.h, self.t.b(b).kind) {
+            (None, Kind::Flex | Kind::Grid) => self.calc_height(b, cs, f),
+            _ => f,
+        }
+    }
+
+    pub(crate) fn lay_kind(&mut self, b: u32, cs: &Constraint) -> Frag {
         match self.t.b(b).kind {
             Kind::Flex => self.flex(b, cs),
             Kind::Grid => self.grid(b, cs),

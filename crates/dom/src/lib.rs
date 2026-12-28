@@ -210,6 +210,9 @@ pub struct Document {
     /// Estado de elemento personalizado guardado (los demas se deducen del nombre).
     custom: FastMap<NodeId, CustomState>,
     form_associated: std::collections::HashSet<NodeId>,
+    /// Los elementos con `editContext`, con donde esta lo que se escribe en el (x, y, ancho y
+    /// alto en px CSS de la ventana; ceros si la pagina no lo ha dicho).
+    edit_contexts: FastMap<NodeId, [f32; 4]>,
     /// Los nombres de `ElementInternals.states` de cada elemento que tiene alguno.
     states: FastMap<NodeId, std::collections::HashSet<Box<str>>>,
     /// El aumento y desplazamiento de los `<svg>` que los tienen (`currentScale` y
@@ -266,6 +269,7 @@ impl Document {
             form_owners: Default::default(),
             custom: Default::default(),
             form_associated: Default::default(),
+            edit_contexts: Default::default(),
             states: Default::default(),
             svg_zoom: Default::default(),
             view_transition: None,

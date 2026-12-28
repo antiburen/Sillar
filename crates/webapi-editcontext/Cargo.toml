@@ -1,0 +1,17 @@
+[package]
+name = "sillar-webapi-editcontext"
+description = "EditContext: la entrada de texto de un elemento que pinta su propio editor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-dom.workspace = true
+sillar-js.workspace = true
+sillar-text.workspace = true
+sillar-webapi-core.workspace = true
+sillar-webapi-host.workspace = true
+
+[lints]
+workspace = true

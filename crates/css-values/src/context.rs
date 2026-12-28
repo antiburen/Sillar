@@ -28,6 +28,21 @@ pub struct ElementCx<'a> {
     pub viewport_used: Cell<bool>,
     /// Tamano del contenedor de consultas mas cercano en cada eje fisico.
     pub container: (Option<f32>, Option<f32>),
+    /// Posicion del elemento entre sus hermanos; `None` si la regla no puede verla.
+    pub tree: Option<&'a dyn TreePosition>,
+}
+
+/// Posicion de un elemento entre sus hermanos, para `sibling-index()` y `sibling-count()`.
+pub trait TreePosition {
+    /// Su indice (desde 1) y cuantos son con el.
+    fn position(&self) -> (u32, u32);
+}
+
+impl<'a> ElementCx<'a> {
+    /// Los mismos datos para una regla de un arbol de fuera, que no puede ver la posicion.
+    pub fn without_tree(&self) -> ElementCx<'a> {
+        ElementCx { viewport_used: Cell::new(false), tree: None, ..*self }
+    }
 }
 
 /// Hace absoluta la URL de un `url()`, escrita en la hoja `base` (`None`: en el documento).
@@ -42,6 +57,10 @@ pub struct Ctx<'a> {
     /// Para los valores que se computan con la URL ya absoluta.
     pub(crate) resolve: Option<&'a ResolveUrl>,
     dependent: Cell<bool>,
+    /// Alguien pidio `sibling-index()` o `sibling-count()`: fuera de una declaracion no valen.
+    counted_tree: Cell<bool>,
+    /// Dentro de `calc-size()`, donde `size` es una longitud.
+    size_keyword: Cell<bool>,
     /// Canales del color de origen que puede nombrar un color relativo (`rgb(from ...)`).
     channels: Option<Channels>,
     /// Donde una abreviatura apunta que tramo toco a cada longhand, si se le pide.
@@ -59,11 +78,33 @@ pub(crate) struct Channels {
 
 impl<'a> Ctx<'a> {
     pub fn parse_time(quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: None, quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None, anchors: Cell::new(0) }
+        Self {
+            element: None,
+            quirks,
+            base,
+            resolve: None,
+            dependent: Cell::new(false),
+            counted_tree: Cell::new(false),
+            size_keyword: Cell::new(false),
+            channels: None,
+            pieces: None,
+            anchors: Cell::new(0),
+        }
     }
 
     pub fn computed(element: &'a ElementCx<'a>, quirks: bool, base: Option<&'a Rc<str>>) -> Self {
-        Self { element: Some(element), quirks, base, resolve: None, dependent: Cell::new(false), channels: None, pieces: None, anchors: Cell::new(0) }
+        Self {
+            element: Some(element),
+            quirks,
+            base,
+            resolve: None,
+            dependent: Cell::new(false),
+            counted_tree: Cell::new(false),
+            size_keyword: Cell::new(false),
+            channels: None,
+            pieces: None,
+            anchors: Cell::new(0),
+        }
     }
 
     /// Marca el valor como dependiente del elemento y devuelve sus datos, si se conocen.
@@ -85,6 +126,8 @@ impl<'a> Ctx<'a> {
             base: self.base,
             resolve: self.resolve,
             dependent: Cell::new(false),
+            counted_tree: Cell::new(false),
+            size_keyword: Cell::new(self.size_keyword.get()),
             channels: self.channels,
             pieces: self.pieces,
             anchors: self.anchors.clone(),
@@ -99,6 +142,8 @@ impl<'a> Ctx<'a> {
             base: self.base,
             resolve: self.resolve,
             dependent: Cell::new(false),
+            counted_tree: Cell::new(false),
+            size_keyword: Cell::new(self.size_keyword.get()),
             channels: Some(channels),
             pieces: None,
             anchors: Cell::new(0),
@@ -112,7 +157,31 @@ impl<'a> Ctx<'a> {
         Some(c.values[i])
     }
 
-    pub(crate) fn take_dependent(&self) -> bool {
+    /// Indice y numero de hermanos del elemento; (1, 1) al analizar y (0, 0) si la regla no puede
+    /// verlos.
+    pub(crate) fn tree_position(&self) -> (u32, u32) {
+        self.counted_tree.set(true);
+        match self.depend() {
+            None => (1, 1),
+            Some(e) => e.tree.map_or((0, 0), |t| t.position()),
+        }
+    }
+
+    /// Admite o no la palabra `size`; devuelve como estaba.
+    pub(crate) fn allow_size(&self, allowed: bool) -> bool {
+        self.size_keyword.replace(allowed)
+    }
+
+    pub(crate) fn size_allowed(&self) -> bool {
+        self.size_keyword.get()
+    }
+
+    /// Se pidio la posicion desde la ultima vez que se pregunto.
+    pub(crate) fn take_counted_tree(&self) -> bool {
+        self.counted_tree.replace(false)
+    }
+
+    pub fn take_dependent(&self) -> bool {
         self.dependent.replace(false)
     }
 

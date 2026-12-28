@@ -287,9 +287,11 @@ impl Engine<'_> {
                     bottom.add(m.b);
                     fill - (top.sum() - m.t) - (bottom.sum() - m.b)
                 });
-                self.clamp_height(b, auto_h.max(fill), cs.cb_w, cs.cb_h)
+                let natural = self.calc_auto_height(b, cs, auto_h.max(fill));
+                self.clamp_height(b, natural, cs.cb_w, cs.cb_h)
             }
         };
+        let h = if cs.h.is_none() { self.calc_height_limits(b, cs, h, auto_h) } else { h };
         if h != auto_h && collapse_bottom {
             end = Strut::default();
         }

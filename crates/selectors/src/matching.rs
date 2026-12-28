@@ -702,10 +702,19 @@ impl<'a> MatchContext<'a> {
                 );
             return text_like && e.attr("readonly").is_none() && !self.is_disabled(node, e);
         }
-        match self.inherited_attr(node, "contenteditable") {
-            Some(v) => !v.eq_ignore_ascii_case("false"),
-            None => self.doc.design_mode,
+        // Manda lo primero que diga algo subiendo: `contenteditable` o tener `editContext`.
+        let mut n = Some(node);
+        while let Some(id) = n {
+            let own = self.doc.has_edit_context(id);
+            if let Some(v) = self.element(id).and_then(|e| e.attr("contenteditable")) {
+                return own || !v.eq_ignore_ascii_case("false");
+            }
+            if own {
+                return true;
+            }
+            n = self.doc.get(id).and_then(|x| x.parent());
         }
+        self.doc.design_mode
     }
 
     fn pseudo(&self, p: PseudoClass, node: NodeId, e: &Element) -> bool {

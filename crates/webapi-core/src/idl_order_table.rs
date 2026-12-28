@@ -44,6 +44,9 @@ CSSAnimation Animation animationName
 CSSConditionRule CSSGroupingRule conditionText
 CSSContainerRule CSSConditionRule containerName containerQuery conditions
 CSSFontFaceRule CSSRule style
+CSSFunctionDeclarations CSSRule style
+CSSFunctionDescriptors CSSStyleDeclaration result
+CSSFunctionRule CSSGroupingRule name getParameters returnType
 CSSGroupingRule CSSRule cssRules insertRule deleteRule
 CSSImageValue CSSStyleValue 
 CSSImportRule CSSRule href media styleSheet layerName supportsText

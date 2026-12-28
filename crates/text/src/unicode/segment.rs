@@ -264,3 +264,31 @@ pub fn words(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
         })
         .collect()
 }
+
+/// Principio de la palabra que hay antes de `at` (Ctrl+izquierda, como en Windows).
+#[doc(hidden)] // interno de la edicion de texto
+pub fn word_left(text: &str, at: usize) -> usize {
+    let mut p = at;
+    for w in word_boundaries(&text[..at]).windows(2).rev() {
+        p = w[0];
+        if text[w[0]..w[1]].chars().any(char::is_alphanumeric) {
+            break;
+        }
+    }
+    p
+}
+
+/// Principio de la palabra siguiente a `at` (Ctrl+derecha, como en Windows).
+#[doc(hidden)] // interno de la edicion de texto
+pub fn word_right(text: &str, at: usize) -> usize {
+    let rest = &text[at..];
+    let mut seen = false;
+    for w in word_boundaries(rest).windows(2) {
+        let alnum = rest[w[0]..w[1]].chars().any(char::is_alphanumeric);
+        if seen && !rest[w[0]..w[1]].chars().all(char::is_whitespace) {
+            return at + w[0];
+        }
+        seen |= alnum || w[0] == 0;
+    }
+    text.len()
+}

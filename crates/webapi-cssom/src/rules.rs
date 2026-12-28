@@ -311,6 +311,7 @@ impl RuleNode {
             let found = n.read(cx, |i| match i {
                 ItemRef::Rule(CssRule::Style(s)) => Some(Inside::Style(s.selectors.clone())),
                 ItemRef::Rule(CssRule::Scope(_)) => Some(Inside::Scope { direct }),
+                ItemRef::Rule(CssRule::Function(_)) => Some(Inside::Function),
                 _ => None,
             });
             if let Some(Some(inside)) = found {
@@ -328,6 +329,7 @@ enum Inside {
     Group,
     Style(sillar_css::SelectorList),
     Scope { direct: bool },
+    Function,
 }
 
 impl Inside {
@@ -336,6 +338,7 @@ impl Inside {
             Self::Group => RuleContext::Group,
             Self::Style(s) => RuleContext::Nested(s),
             Self::Scope { direct } => RuleContext::Scope { direct: *direct },
+            Self::Function => RuleContext::Function,
         }
     }
 }
@@ -355,7 +358,7 @@ fn this_rule(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<Rc<RuleNode>> {
 }
 
 /// Lee la regla de `this` con `f`; `default` si ya no se puede.
-fn of_rule<R>(cx: &Cx, rt: &mut Runtime, call: &CallInfo, default: R, f: impl FnOnce(&CssRule) -> Option<R>) -> Res<R> {
+pub(crate) fn of_rule<R>(cx: &Cx, rt: &mut Runtime, call: &CallInfo, default: R, f: impl FnOnce(&CssRule) -> Option<R>) -> Res<R> {
     let node = this_rule(cx, rt, call)?;
     let r = node.read(cx, |i| match i {
         ItemRef::Rule(r) => f(r),
@@ -384,6 +387,8 @@ fn class_of(item: ItemRef<'_>) -> (&'static str, u16) {
         CssRule::Keyframes(_) => ("CSSKeyframesRule", 7),
         CssRule::PositionTry(_) => ("CSSPositionTryRule", 0),
         CssRule::Page { .. } => ("CSSPageRule", 6),
+        CssRule::Function(_) => ("CSSFunctionRule", 0),
+        CssRule::FunctionDeclarations(_) => ("CSSFunctionDeclarations", 0),
         CssRule::Unknown { .. } => ("CSSRule", 0),
     }
 }
@@ -932,7 +937,7 @@ fn rule_style(cx: &Cx, rt: &mut Runtime, call: &CallInfo, descriptors: bool) -> 
 
 /// Accesor `style`: el objeto es siempre el mismo y asignarlo escribe su `cssText`
 /// (`PutForwards`). Con `descriptors`, los de una regla `@font-face`.
-fn style_accessor(c: Cls, descriptors: bool) -> Cls {
+pub(crate) fn style_accessor(c: Cls, descriptors: bool) -> Cls {
     c.accessor(
         "style",
         move |cx, rt, call| rule_style(cx, rt, call, descriptors),
@@ -1437,6 +1442,7 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             sv(rt, &t)
         })
         .obj(rt, reg);
+    crate::function_rules::register(cx, rt, reg, rule, group);
     register_statements(cx, rt, reg, rule);
     register_descriptors(cx, rt, reg, rule);
     Ok(())

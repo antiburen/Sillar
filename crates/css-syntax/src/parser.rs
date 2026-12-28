@@ -22,6 +22,11 @@ impl<'t> Parser<'t> {
         self.pos
     }
 
+    /// Los tokens ya leidos desde la posicion `start`.
+    pub fn tokens_from(&self, start: usize) -> &'t [Tok<'t>] {
+        self.toks.get(start..self.pos).unwrap_or_default()
+    }
+
     pub fn depth(&self) -> u8 {
         self.depth
     }

@@ -115,6 +115,7 @@ sillar-webapi-decoders = { path = "crates/webapi-decoders" }
 sillar-capture = { path = "crates/capture" }
 sillar-captureproc = { path = "crates/captureproc" }
 sillar-webapi-devices = { path = "crates/webapi-devices" }
+sillar-webapi-editcontext = { path = "crates/webapi-editcontext" }
 sillar-webapi-fsaccess = { path = "crates/webapi-fsaccess" }
 sillar-devices = { path = "crates/devices" }
 sillar-drag = { path = "crates/drag" }

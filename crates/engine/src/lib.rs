@@ -57,6 +57,7 @@ mod picker;
 mod pictures;
 // Hilos de decodificacion con su ruta de siempre (`crate::pool`).
 use sillar_pool as pool;
+mod reading_flow;
 mod script;
 mod scripted;
 mod shadow;

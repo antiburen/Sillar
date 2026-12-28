@@ -11,6 +11,7 @@ use sillar_css_syntax::{limits, parser, token, util};
 pub mod anchor;
 #[doc(hidden)]
 pub mod calc;
+mod calc_size;
 #[doc(hidden)]
 pub mod color;
 #[doc(hidden)]
@@ -39,6 +40,7 @@ pub mod registered;
 pub mod shape;
 #[doc(hidden)]
 pub mod shorthand;
+mod text_box;
 mod timeline;
 pub mod values;
 mod written;

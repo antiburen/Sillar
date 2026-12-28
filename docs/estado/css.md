@@ -25,6 +25,34 @@ tiene efecto: no a `::first-line`, `::first-letter`, `::backdrop`, `::file-selec
 `:playing` ni `:paused`, que se analizan pero no hacen nada. `element.style` y `getComputedStyle` enumeran lo que se
 entiende de lo que enumera Chrome.
 
+`sibling-index()` y `sibling-count()` cuentan los elementos hermanos del árbol (el anfitrión de una sombra no cuenta
+los de otro árbol) y se rehacen al insertar o quitar hermanos, también en las animaciones. Desde una hoja de fuera del
+árbol del elemento (`::part`, `:host` desde otra sombra) valen 0, como dice la norma (Chrome cuenta). No valen en
+descriptores ni en `@page`.
+
+`@function` (css-mixins-1): parámetros con tipo y valor por defecto, `result`, variables locales, `@media`,
+`@supports` y `@container` dentro, capas, ámbito de sombra, ciclos y CSSOM (`CSSFunctionRule`,
+`CSSFunctionDeclarations`, `CSSFunctionDescriptors`). Cada propiedad admite 1024 llamadas y 96 anidadas. Siguiendo la
+letra de la norma, omitir un parámetro sin valor por defecto no invalida la llamada (Chrome sí). `revert` y
+`revert-layer` devueltos por una función valen como `unset`. No hay `@mixin`, ni `if()`, `attr()` o `inherit()` dentro.
+
+`text-box-trim`, `text-box-edge` y `text-box` recortan la primera y la última línea de un bloque, también las de sus
+primeros y últimos hijos en flujo si no hay relleno ni borde en medio. `auto` vale `text`, y las líneas ideográficas
+son las del cuadrado `em` (no se lee la tabla `BASE`). En una caja en línea recorta su fondo y su borde, no la línea. No
+se recortan las columnas de multicol una a una, ni las líneas de un elemento flexible porque lo pida su contenedor. Con alguna caja recortada en la página,
+el diseño no reutiliza medidas.
+
+`reading-flow` (`source-order`, `flex-visual`, `flex-flow`, `grid-rows`, `grid-columns`, `grid-order`) y
+`reading-order` cambian el orden del tabulador; cada hijo del contenedor lleva lo suyo junto. Sin árbol de
+accesibilidad no hay orden de lectura para lectores de pantalla. No hay `grid-lanes`, y un `display: contents` no es
+una parada del tabulador. El recorrido desde un botón con `popovertarget` no salta a su `popover` (tampoco sin
+`reading-flow`).
+
+`calc-size()` (css-sizing-4) en `width`, `height`, sus mínimos y máximos y `flex-basis`, con
+`interpolate-size: allow-keywords` para animar entre una palabra clave y una longitud. La caja se mide como diría
+la base y el resultado pasa por la cuenta. No vale `sign(size)`, en un elemento reemplazado un `height` con
+palabra clave no pasa por la cuenta y lo que sale de animar no se escribe como en Chrome.
+
 El valor calculado de una abreviatura se compone de los de sus partes. Los bordes, `outline` y `background` se dan
 enteros (`0px none rgb(0, 0, 0)`), como los leen las webs; las demás, en su forma más corta (`list-style` `disc`,
 `flex-flow` `row`, `offset` `normal`, `grid` `none`: Chrome escribe otras, y la de `grid` no vale como CSS). Con
@@ -97,8 +125,8 @@ No soportado o pendiente:
   de árbol (vale en esa sombra y en las de dentro): `font-family` tendrá que llevar su árbol, y la tabla de fuentes ir
   por árbol y familia, también en canvas y en `document.fonts`.
 - CSSOM: las reglas desconocidas no se ven. `CSSPageRule` no tiene reglas de margen (no se pintan, así que no hay
-  `CSSMarginRule`), y sin `@counter-style`, `@font-feature-values`, `@font-palette-values`, `@position-try` ni
-  `@function` tampoco sus interfaces; `CSSContainerRule` admite una sola condición. No hay
+  `CSSMarginRule`), y sin `@counter-style`, `@font-feature-values`, `@font-palette-values` ni `@position-try`
+  tampoco sus interfaces; `CSSContainerRule` admite una sola condición. No hay
   `CSSStyleProperties` ni `CSSFontFaceDescriptors`. `cssText` sangra los grupos anidados y escribe `@keyframes nombre {`
   algo distinto que Chrome. No se pueden insertar más reglas anidadas que las que admite el análisis
   (`HierarchyRequestError`).
@@ -107,7 +135,7 @@ No soportado o pendiente:
   `-webkit-box-orient`), `-webkit-box-reflect`, `-webkit-mask-box-image*`, `-webkit-border-*-spacing`,
   `-webkit-column-break-before`/`-after`, `-webkit-perspective-origin-x`/`-y`, `-webkit-transform-origin-x`/`-y`/`-z`,
   `-webkit-user-drag`, `-webkit-user-modify`, `-webkit-locale`, `-webkit-rtl-ordering`, `-webkit-text-combine`,
-  `-webkit-text-decorations-in-effect`, `-webkit-hyphenate-character`, `initial-letter`, `interpolate-size`,
+  `-webkit-text-decorations-in-effect`, `-webkit-hyphenate-character`, `initial-letter`,
   `print-color-adjust`, `ruby-position`, `shape-outside`/`-margin`, `text-autospace`, `font-language-override`,
   `-webkit-cross-fade()`, `-webkit-line-break: after-white-space`, `:-webkit-drag`, `:-webkit-full-page-media`,
   `:-webkit-full-screen-ancestor`, `:window-inactive`, el estilo de las barras de desplazamiento y de las partes de los

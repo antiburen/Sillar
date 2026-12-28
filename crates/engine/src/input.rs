@@ -279,7 +279,7 @@ impl Doc {
         let tab = e.attr("tabindex").and_then(|t| trim(t).parse::<i32>().ok());
         // De lo editable solo se enfoca la raiz: sus enlaces no, que ahi se escribe.
         match self.editing_host_of(n) {
-            Some(h) if h == n && e.attr("contenteditable").is_some() => return true,
+            Some(h) if h == n && (e.attr("contenteditable").is_some() || doc.has_edit_context(n)) => return true,
             Some(h) if h != n && tab.is_none() => return false,
             _ => {}
         }
@@ -1738,7 +1738,14 @@ impl Doc {
             self.close_captions_menus(None);
             return self.tab(!mods.shift);
         }
-        if !mods.ctrl && !mods.alt && !mods.meta && self.editing().is_none() && self.editing_root().is_none() && self.media_key(host, key, self.input.vk) {
+        if !mods.ctrl
+            && !mods.alt
+            && !mods.meta
+            && self.editing().is_none()
+            && self.editing_root().is_none()
+            && self.edit_context_host().is_none()
+            && self.media_key(host, key, self.input.vk)
+        {
             return;
         }
         if self.editable_key(key, mods) {
@@ -2005,7 +2012,8 @@ impl Doc {
             return;
         }
         let field = self.editing();
-        let Some(n) = field.or_else(|| self.view.ui.focus.filter(|_| self.editing_root().is_some()).or_else(|| self.editing_root())) else {
+        let painted = field.is_none() && self.edit_context_host().is_some();
+        let Some(n) = field.or_else(|| self.view.ui.focus.filter(|_| painted || self.editing_root().is_some()).or_else(|| self.editing_root())) else {
             // Fuera de un campo cada caracter tambien se anuncia, en lo que tenga el foco (Chrome).
             let mut it = text.chars().filter(|c| !c.is_control());
             if let (Some(c), None) = (it.next(), it.next())
@@ -2030,7 +2038,7 @@ impl Doc {
             if self.editing() == Some(n) {
                 self.insert(n, &clean);
             }
-        } else if self.editing_root().is_some() {
+        } else if self.editing_root().is_some() || self.edit_context_host().is_some() {
             self.user_edit("insertText", Some(truncate(&clean, MAX_COMPOSITION).to_string()), None, None);
         }
     }
@@ -2260,7 +2268,7 @@ impl Doc {
                     if let Some(t) = input_type {
                         self.field_change(n, t);
                     }
-                } else if editable.is_some() {
+                } else if editable.is_some() || self.edit_context_host().is_some() {
                     self.user_edit(if command == EditCommand::Undo { "historyUndo" } else { "historyRedo" }, None, None, None);
                 }
             }

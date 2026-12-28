@@ -9,6 +9,7 @@ pub(crate) use sillar_webapi_core::{bind, classes, cx, domcore, element, exc, no
 
 pub mod animation;
 mod constructed;
+mod function_rules;
 mod highlights;
 mod rules;
 mod style;

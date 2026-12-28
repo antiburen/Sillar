@@ -318,7 +318,8 @@ impl MediaQuery {
     fn parse(p: &mut Parser) -> Option<Self> {
         // En una consulta de medios, las unidades relativas son las iniciales.
         let cx = Ctx::parse_time(false, None);
-        let mut leaf = |p: &mut Parser| MediaFeature::parse(p, &cx);
+        // La posicion entre hermanos no significa nada fuera de una declaracion.
+        let mut leaf = |p: &mut Parser| MediaFeature::parse(p, &cx).filter(|_| !cx.take_counted_tree());
         let mut function = |_: &str, _: &mut Parser| None;
         let mut q = Self { negated: false, media_type: None, condition: None };
         let typed = p.attempt(|p| {

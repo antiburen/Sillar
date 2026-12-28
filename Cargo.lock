@@ -930,6 +930,7 @@ dependencies = [
  "sillar-webapi-devices",
  "sillar-webapi-dialogs",
  "sillar-webapi-dom",
+ "sillar-webapi-editcontext",
  "sillar-webapi-files",
  "sillar-webapi-fonts",
  "sillar-webapi-forms",
@@ -1117,6 +1118,17 @@ dependencies = [
  "sillar-js",
  "sillar-js-base",
  "sillar-url",
+ "sillar-webapi-core",
+ "sillar-webapi-host",
+]
+
+[[package]]
+name = "sillar-webapi-editcontext"
+version = "0.1.0"
+dependencies = [
+ "sillar-dom",
+ "sillar-js",
+ "sillar-text",
  "sillar-webapi-core",
  "sillar-webapi-host",
 ]

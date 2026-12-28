@@ -682,7 +682,11 @@ impl Engine<'_> {
         self.grid_oofs(b, st, &zones, f.padding_box(), &mut oofs);
         let mut f = self.settle_oofs_in(b, f, oofs, Some(&zones));
         let sizes = |t: &[Track]| t.iter().map(|k| k.base).collect();
-        f.extra.get_or_insert_with(Default::default).tracks = Some((sizes(&cols), sizes(&rows)));
+        let extra = f.extra.get_or_insert_with(Default::default);
+        extra.tracks = Some((sizes(&cols), sizes(&rows)));
+        if matches!(st.misc.reading_flow, ReadingFlow::GridRows | ReadingFlow::GridColumns) {
+            extra.cells = p.items.iter().map(|i| (i.bx, (i.area.0, i.area.2))).collect();
+        }
         f
     }
 

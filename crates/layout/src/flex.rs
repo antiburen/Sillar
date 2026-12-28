@@ -479,10 +479,21 @@ impl Engine<'_> {
         let avail_w = (iw - u.hor()).max(0.0);
         let auto_margins = if ax.row { m.t.is_none() || m.b.is_none() } else { m.l.is_none() || m.r.is_none() };
         let stretch = a.kind == AlignKind::Stretch && !auto_margins && self.auto_cross(&st, ax.row, ih);
-        let basis = match &st.flex.flex_basis {
-            Size::Auto if ax.row => &l.width,
-            Size::Auto => &l.height,
-            s => s,
+        // `calc-size()` sobre `auto` o `content`: la base sale como con ellos y pasa por la cuenta.
+        let calc = match &st.flex.flex_basis {
+            Size::Calc(c) if matches!(c.keyword(), Some(Size::Auto | Size::Content)) => Some(c),
+            // En columna toda palabra clave mide lo que el contenido.
+            Size::Calc(c) if !ax.row && c.keyword().is_some() => Some(c),
+            _ => None,
+        };
+        // Con base `auto`, la de `width` o `height`, que puede llevar su propia cuenta.
+        let (basis, own_calc) = match calc.and_then(|c| c.keyword()).as_ref().unwrap_or(&st.flex.flex_basis) {
+            Size::Auto => match if ax.row { &l.width } else { &l.height } {
+                own @ Size::Calc(c) if matches!(c.keyword(), Some(Size::Auto)) || (!ax.row && c.keyword().is_some()) => (own, Some(c)),
+                own => (own, None),
+            },
+            Size::Content => (&Size::Content, None),
+            _ => (&st.flex.flex_basis, None),
         };
         if ax.row {
             // Alto definido del que deducir el ancho por la proporcion.
@@ -513,15 +524,19 @@ impl Engine<'_> {
             it.max = self.flex_length(c, &l.max_width, (iw, ih), true).unwrap_or(f32::MAX);
             it.min = match self.flex_length(c, &l.min_width, (iw, ih), true) {
                 Some(v) => v,
-                None if self.scrolls(c) => 0.0,
                 None => {
-                    let own = self.flex_length(c, &l.width, (iw, ih), true);
-                    let content = match (by_ratio, replaced) {
-                        (Some(r), true) => r,
-                        (Some(r), _) => mn.max(r),
-                        _ => mn,
+                    let auto = if self.scrolls(c) {
+                        0.0
+                    } else {
+                        let own = self.flex_length(c, &l.width, (iw, ih), true);
+                        let content = match (by_ratio, replaced) {
+                            (Some(r), true) => r,
+                            (Some(r), _) => mn.max(r),
+                            _ => mn,
+                        };
+                        own.map_or(content, |o| o.min(content)).min(it.max)
                     };
-                    own.map_or(content, |o| o.min(content)).min(it.max)
+                    self.calc_min(c, &l.min_width, auto, edges.hor(), iw)
                 }
             };
             it.min = it.min.max(edges.hor());
@@ -553,14 +568,23 @@ impl Engine<'_> {
             it.base = specified.or(content).unwrap_or(0.0);
             it.min = match min {
                 Some(v) => v,
-                None if !auto_min => 0.0,
                 None => {
-                    let own = self.flex_length(c, &l.height, (iw, ih), false);
-                    let content = content.unwrap_or(0.0);
-                    own.map_or(content, |o| o.min(content)).min(it.max)
+                    let auto = if auto_min {
+                        let own = self.flex_length(c, &l.height, (iw, ih), false);
+                        let content = content.unwrap_or(0.0);
+                        own.map_or(content, |o| o.min(content)).min(it.max)
+                    } else {
+                        0.0
+                    };
+                    self.calc_min(c, &l.min_height, auto, edges.ver(), ih.unwrap_or(0.0))
                 }
             };
             it.min = it.min.max(edges.ver());
+        }
+        for c in own_calc.into_iter().chain(calc) {
+            let extra = if ax.row { edges.hor() } else { edges.ver() };
+            let base = if ax.row { iw } else { ih.unwrap_or(0.0) };
+            it.base = self.calc_sized(it.bx, c, it.base, extra, base);
         }
         it.base = it.base.max(if ax.row { edges.hor() } else { edges.ver() });
         it.max = it.max.max(it.min);
@@ -571,7 +595,9 @@ impl Engine<'_> {
     fn content_height(&self, c: u32, f: u32, cb_w: f32) -> f32 {
         let l = &self.t.b(c).style().layout;
         let f = self.f.get(f);
-        let free = !matches!(l.height, Size::Length(_)) && !matches!(l.min_height, Size::Length(_)) && !matches!(l.max_height, Size::Length(_));
+        // Con `calc-size()` el fragmento ya lleva la cuenta: el contenido se mide aparte.
+        let fixed = |s: &Size| matches!(s, Size::Length(_) | Size::Calc(_));
+        let free = !fixed(&l.height) && !fixed(&l.min_height) && !fixed(&l.max_height);
         if free {
             return f.h;
         }
@@ -588,6 +614,7 @@ impl Engine<'_> {
         if !row {
             return match s {
                 Size::Length(_) | Size::Stretch => self.height_value(c, s, cb.0, cb.1),
+                Size::Calc(x) if x.keyword().is_none() => self.height_value(c, s, cb.0, cb.1),
                 _ => None,
             };
         }

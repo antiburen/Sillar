@@ -159,6 +159,7 @@ shorthands! {
     PositionTry "position-try" [position_try_order position_try_fallbacks];
     ViewTimeline "view-timeline" [view_timeline_name view_timeline_axis view_timeline_inset];
     AnimationRange "animation-range" [animation_range_start animation_range_end];
+    TextBox "text-box" [text_box_trim text_box_edge];
 }
 
 impl ShorthandId {
@@ -236,6 +237,29 @@ fn any_order(ids: &[LonghandId], p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
         return None;
     }
     any.then(|| ids.iter().zip(found).map(|(id, v)| (*id, v.unwrap_or_else(|| initial(*id)))).collect())
+}
+
+/// `text-box`: como `any_order`, pero el recorte que se omite es `trim-both`.
+fn text_box(p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
+    let ids = ShorthandId::TextBox.longhands();
+    let (mut trim, mut edge) = (None, None);
+    while !p.at_end() {
+        if trim.is_none()
+            && let Some(v) = noted(cx, &ids[..1], p, |p| parse_value(ids[0], p, cx))
+        {
+            trim = Some(v);
+        } else if edge.is_none()
+            && let Some(v) = noted(cx, &ids[1..], p, |p| parse_value(ids[1], p, cx))
+        {
+            edge = Some(v);
+        } else {
+            return None;
+        }
+    }
+    if trim.is_none() && edge.is_none() {
+        return None;
+    }
+    Some(vec![(ids[0], trim.unwrap_or(V::text_box_trim(TextBoxTrim::TrimBoth))), (ids[1], edge.unwrap_or_else(|| initial(ids[1])))])
 }
 
 fn lines(p: &mut Parser, cx: &Ctx, max: usize) -> Option<Vec<GridLine>> {
@@ -800,6 +824,9 @@ pub fn parse(sh: ShorthandId, p: &mut Parser, cx: &Ctx) -> Option<Expanded> {
             ]
         }
         S::BorderImage => border_image(p, cx)?,
+        // `normal` es `none auto`; al omitir el recorte es `trim-both`.
+        S::TextBox if p.keyword("normal") => vec![(ids[0], initial(ids[0])), (ids[1], initial(ids[1]))],
+        S::TextBox => text_box(p, cx)?,
         S::Background => layers(p, cx, false)?,
         S::Mask => layers(p, cx, true)?,
         S::MaskPosition => {
@@ -1155,6 +1182,12 @@ fn compose(sh: ShorthandId, get: &dyn Fn(LonghandId) -> Option<PropertyValue>, c
         | S::Outline
         | S::ColumnRule => non_initial(0..3, 0),
         S::Columns | S::FlexFlow | S::TextWrap => non_initial(0..2, 0),
+        S::TextBox => match (css[0].as_str(), css[1].as_str()) {
+            ("none", "auto") => "normal".into(),
+            ("trim-both", edge) if edge != "auto" => edge.into(),
+            (trim, "auto") => trim.into(),
+            (trim, edge) => format!("{trim} {edge}"),
+        },
         S::Marker => css.iter().all(|c| *c == css[0]).then(|| css[0].clone())?,
         // El orden `normal` se calla.
         S::PositionTry if is_initial(0) => css[1].clone(),

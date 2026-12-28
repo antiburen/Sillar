@@ -22,11 +22,13 @@ mod engine;
 mod hints;
 mod page;
 pub use sillar_css_syntax::limits;
+mod function;
 mod scope;
 mod shadow;
 mod stylesheet;
 mod stylist;
 mod supports;
+mod tree_counts;
 pub use sillar_css_values::motion;
 pub use sillar_css_values::values;
 pub use sillar_css_values::{anchor, position_try};
@@ -54,9 +56,9 @@ pub use selector::{
 pub use shadow::{name_tree, tree_sees};
 pub use shorthand::ShorthandId;
 pub use stylesheet::{
-    CssError, CssRule, FontDisplay, FontFaceRule, FontSource, ImportRule, Keyframe, KeyframeOffset, KeyframesRule, LayerName, PageRule, PositionTryRule,
-    PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face, parse_keyframe_selector, position_try_block,
-    replace_font_face,
+    CssError, CssRule, CssType, FontDisplay, FontFaceRule, FontSource, FunctionParameter, FunctionRule, ImportRule, Keyframe, KeyframeOffset, KeyframesRule,
+    LayerName, PageRule, PositionTryRule, PropertyRule, RuleContext, ScopeRule, StyleRule, StyleSheet, ViewTransitionRule, has_font_face,
+    parse_keyframe_selector, position_try_block, replace_font_face,
 };
 pub use stylist::Origin;
 pub use supports::{supports_condition, supports_declaration};

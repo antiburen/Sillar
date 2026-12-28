@@ -5,15 +5,17 @@ use crate::context::{Ctx, ElementCx};
 use crate::custom::{CustomMap, Substitution};
 use crate::declaration::{CssWide, DeclId, DeclarationBlock, RawValue, Value};
 use crate::device::Device;
+use crate::function::{Calls, Evaluator, Scope, wide_keyword};
 use crate::parser::Parser;
 use crate::properties::{ComputedStyle, Font, LonghandId, PropertyValue, RuleTree, parse_value};
 use crate::registered::{Registry, uses_font_units};
 use crate::shorthand;
 use crate::stylist::Origin;
 use crate::token::{Token, tokenize};
+use crate::tree_counts::TreeCounts;
 use crate::util::FastMap;
 use crate::values::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -80,6 +82,10 @@ struct Winner<'a> {
     /// Orden en que se encontro: menor es mas prioritario.
     rank: u32,
     important: bool,
+    /// De una regla de un arbol de fuera (`::part()`): no ve la posicion entre hermanos.
+    outer: bool,
+    /// El arbol de su regla: desde el se buscan las funciones que llame.
+    tree: RuleTree,
 }
 
 /// Suelo que deja `revert` o `revert-layer`: solo valen declaraciones por debajo de el.
@@ -114,6 +120,8 @@ pub(crate) struct CascadeEnv<'a> {
     pub viewport_used: &'a Cell<bool>,
     /// Las propiedades registradas del documento.
     pub registry: &'a Registry,
+    /// Posiciones entre hermanos, para `sibling-index()`.
+    pub tree: &'a TreeCounts<'a>,
 }
 
 pub(crate) struct ElementInput<'a> {
@@ -305,47 +313,138 @@ struct CustomValues {
 struct CustomInput<'a> {
     parent: &'a Rc<CustomMap>,
     registry: &'a Registry,
-    /// Datos del elemento para computar las registradas; solo hacen falta si las hay.
+    /// Datos del elemento; solo hacen falta con registradas o con llamadas a funciones.
     element: Option<&'a ElementCx<'a>>,
     /// Lo que usa `font-size`: si ademas usa la fuente, forman un ciclo y toman su inicial.
     font_size_uses: &'a [Box<str>],
     /// Valores animados que ganan a la declaracion.
     animated: &'a [AnimatedCustom],
     budget: &'a Cell<usize>,
+    calls: &'a Calls<'a>,
 }
 
-/// Calcula las propiedades personalizadas del elemento, con deteccion de ciclos.
-fn compute_custom(winners: &[(&Rc<str>, &Value)], input: &CustomInput) -> CustomValues {
-    let CustomInput { parent, registry, element, font_size_uses, animated, budget } = *input;
-    let inherited = CustomMap::heritable(parent);
-    let mut own: HashMap<Rc<str>, Option<Rc<str>>> = HashMap::new();
-    let mut pending: Vec<(&Rc<str>, &RawValue)> = Vec::new();
-    let mut dependent = false;
-    let mut parent_dep = false;
-    let mut font_cycle = false;
-    // Guarda el valor de una declaracion ya sustituida.
-    let mut store = |own: &mut HashMap<Rc<str>, Option<Rc<str>>>, name: &Rc<str>, value: Option<Rc<str>>, base: Option<&Rc<str>>| {
-        let Some(registration) = registry.get(name) else {
-            own.insert(name.clone(), value);
+/// Una variable propia que aun tiene referencias.
+struct Pending<'a> {
+    name: &'a Rc<str>,
+    raw: &'a RawValue,
+    tree: RuleTree,
+}
+
+/// Las variables propias de un elemento mientras se calculan.
+struct Variables<'a> {
+    input: CustomInput<'a>,
+    inherited: Rc<CustomMap>,
+    own: RefCell<HashMap<Rc<str>, Option<Rc<str>>>>,
+    pending: Vec<Pending<'a>>,
+    index: HashMap<&'a str, usize>,
+    /// 0 sin visitar, 1 en curso, 2 resuelta.
+    state: Vec<Cell<u8>>,
+    /// Solo si alguna puede llamar a una funcion.
+    evaluator: Option<Evaluator<'a>>,
+    dependent: Cell<bool>,
+    font_cycle: Cell<bool>,
+}
+
+impl Variables<'_> {
+    /// Guarda el valor de una declaracion ya sustituida.
+    fn store(&self, name: &Rc<str>, value: Option<Rc<str>>, base: Option<&Rc<str>>) {
+        let input = &self.input;
+        let Some(registration) = input.registry.get(name) else {
+            self.own.borrow_mut().insert(name.clone(), value);
             return;
         };
         let computed = value.and_then(|v| {
-            if font_size_uses.iter().any(|u| **u == **name) && uses_font_units(&v) {
-                font_cycle = true;
+            if input.font_size_uses.iter().any(|u| **u == **name) && uses_font_units(&v) {
+                self.font_cycle.set(true);
                 return registration.computed_initial.clone();
             }
-            let Some(element) = element else { return Some(v) };
-            let (v, used) = registry.compute(registration, &v, base, element);
-            dependent |= used;
+            let Some(element) = input.element else { return Some(v) };
+            let (v, used) = input.registry.compute(registration, &v, base, element);
+            self.dependent.set(self.dependent.get() || used);
             v
         });
         // Invalido al computarlo: como `unset`, no se declara.
         if let Some(v) = computed {
-            own.insert(name.clone(), Some(v));
+            self.own.borrow_mut().insert(name.clone(), Some(v));
         }
+    }
+
+    /// Sustituye y guarda la pendiente `i`; `false` si ya estaba calculandose: es un ciclo.
+    fn resolve(&self, i: usize) -> bool {
+        let Pending { name, raw, tree } = self.pending[i];
+        let value = match &self.evaluator {
+            // Con funciones, sus cuerpos pueden volver aqui: ciclo.
+            Some(e) => {
+                if !e.enter_element_var(name) {
+                    return false;
+                }
+                let value = e.substitute(&raw.text, self, self.input.calls.root(tree));
+                if e.leave() { None } else { value }
+            }
+            None => {
+                let lookup = |n: &str| self.var(n);
+                Substitution { lookup: &lookup, calls: None, budget: self.input.budget }.run(&raw.text)
+            }
+        };
+        self.state[i].set(2);
+        // Lo que devuelve una funcion puede ser una palabra global.
+        if raw.calls
+            && let Some(keyword) = value.as_deref().and_then(wide_keyword)
+        {
+            let registration = self.input.registry.get(name);
+            let inherits = registration.is_none_or(|r| r.inherits);
+            let value = match keyword {
+                "inherit" => self.input.parent.get(name).cloned(),
+                "initial" => registration.and_then(|r| r.computed_initial.clone()),
+                _ if inherits => return true,
+                _ => registration.and_then(|r| r.computed_initial.clone()),
+            };
+            self.own.borrow_mut().insert(name.clone(), value);
+            return true;
+        }
+        self.store(name, value.map(|s| Rc::from(s.trim())), raw.base.as_ref());
+        true
+    }
+}
+
+impl Scope for Variables<'_> {
+    fn var(&self, name: &str) -> Option<Rc<str>> {
+        if let Some(v) = self.own.borrow().get(name) {
+            return v.clone();
+        }
+        // Una funcion puede pedir una que aun no toca.
+        if self.evaluator.is_some()
+            && let Some(&i) = self.index.get(name)
+            && self.state[i].get() != 2
+        {
+            if !self.resolve(i) {
+                return None;
+            }
+            if let Some(v) = self.own.borrow().get(name) {
+                return v.clone();
+            }
+        }
+        self.inherited.get(name).cloned()
+    }
+}
+
+/// Calcula las propiedades personalizadas del elemento, con deteccion de ciclos.
+fn compute_custom(winners: &[(&Rc<str>, &Value, RuleTree)], input: &CustomInput) -> CustomValues {
+    let CustomInput { parent, registry, animated, budget, calls, element, .. } = *input;
+    let mut vars = Variables {
+        input: *input,
+        inherited: CustomMap::heritable(parent),
+        own: RefCell::default(),
+        pending: Vec::new(),
+        index: HashMap::new(),
+        state: Vec::new(),
+        evaluator: None,
+        dependent: Cell::new(false),
+        font_cycle: Cell::new(false),
     };
-    own.extend(animated.iter().cloned());
-    for &(name, value) in winners {
+    let mut parent_dep = false;
+    vars.own.get_mut().extend(animated.iter().cloned());
+    for &(name, value, tree) in winners {
         if animated.iter().any(|a| a.0 == *name) {
             continue;
         }
@@ -353,66 +452,67 @@ fn compute_custom(winners: &[(&Rc<str>, &Value)], input: &CustomInput) -> Custom
         let initial = || registration.and_then(|r| r.computed_initial.clone());
         match value {
             Value::Wide(CssWide::Initial) => {
-                own.insert(name.clone(), initial());
+                vars.own.get_mut().insert(name.clone(), initial());
             }
             Value::Wide(CssWide::Inherit) if registration.is_some_and(|r| !r.inherits) => {
-                own.insert(name.clone(), parent.get(name).cloned());
+                vars.own.get_mut().insert(name.clone(), parent.get(name).cloned());
                 parent_dep = true;
             }
-            Value::Raw(r) if r.has_vars => pending.push((name, r)),
-            Value::Raw(r) => store(&mut own, name, Some(r.text.clone()), r.base.as_ref()),
+            Value::Raw(r) if r.has_vars => {
+                parent_dep |= r.calls;
+                vars.index.insert(name, vars.pending.len());
+                vars.pending.push(Pending { name, raw: r, tree });
+            }
+            Value::Raw(r) => vars.store(name, Some(r.text.clone()), r.base.as_ref()),
             _ => {}
         }
     }
-    if !pending.is_empty() {
-        let index: HashMap<&str, usize> = pending.iter().enumerate().map(|(i, p)| (&**p.0, i)).collect();
-        // 0 sin visitar, 1 en curso, 2 resuelta.
-        let mut state = vec![0u8; pending.len()];
-        for start in 0..pending.len() {
-            // Recorrido en profundidad con pila explicita: (propiedad, siguiente dependencia).
-            let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
-            while let Some(&(cur, dep_i)) = stack.last() {
-                if state[cur] == 2 {
-                    stack.pop();
-                    continue;
+    vars.state = (0..vars.pending.len()).map(|_| Cell::new(0)).collect();
+    vars.evaluator = element.filter(|_| vars.pending.iter().any(|p| p.raw.calls)).map(|cx| Evaluator::new(calls, cx, budget));
+    for start in 0..vars.pending.len() {
+        // Recorrido en profundidad con pila explicita: (propiedad, siguiente dependencia).
+        let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+        while let Some(&(cur, dep_i)) = stack.last() {
+            if vars.state[cur].get() == 2 {
+                stack.pop();
+                continue;
+            }
+            vars.state[cur].set(1);
+            let raw = vars.pending[cur].raw;
+            let next = raw.deps[dep_i..]
+                .iter()
+                .enumerate()
+                .filter_map(|(k, d)| vars.index.get(&**d).map(|i| (dep_i + k, *i)))
+                .find(|(_, i)| vars.state[*i].get() != 2);
+            match next {
+                Some((k, dep)) if vars.state[dep].get() == 0 => {
+                    if let Some(top) = stack.last_mut() {
+                        top.1 = k + 1;
+                    }
+                    stack.push((dep, 0));
                 }
-                state[cur] = 1;
-                let raw = pending[cur].1;
-                let next = raw.deps[dep_i..].iter().enumerate().filter_map(|(k, d)| index.get(&**d).map(|i| (dep_i + k, *i))).find(|(_, i)| state[*i] != 2);
-                match next {
-                    Some((k, dep)) if state[dep] == 0 => {
-                        if let Some(top) = stack.last_mut() {
-                            top.1 = k + 1;
-                        }
-                        stack.push((dep, 0));
-                    }
-                    Some((_, dep)) => {
-                        // Ciclo: todas las propiedades que lo forman quedan invalidas (las
-                        // registradas, como `unset`).
-                        let from = stack.iter().position(|s| s.0 == dep).unwrap_or(0);
-                        for (i, _) in &stack[from..] {
-                            state[*i] = 2;
-                            if registry.get(pending[*i].0).is_none() {
-                                own.insert(pending[*i].0.clone(), None);
-                            }
+                Some((_, dep)) => {
+                    // Ciclo: todas las propiedades que lo forman quedan invalidas (las
+                    // registradas, como `unset`).
+                    let from = stack.iter().position(|s| s.0 == dep).unwrap_or(0);
+                    for (i, _) in &stack[from..] {
+                        vars.state[*i].set(2);
+                        let name = vars.pending[*i].name;
+                        if registry.get(name).is_none() {
+                            vars.own.get_mut().insert(name.clone(), None);
                         }
                     }
-                    None => {
-                        let lookup = |name: &str| match own.get(name) {
-                            Some(v) => v.clone(),
-                            None => inherited.get(name).cloned(),
-                        };
-                        let sub = Substitution { lookup: &lookup, budget };
-                        let value = sub.run(&raw.text).map(|s| Rc::from(s.trim()));
-                        store(&mut own, pending[cur].0, value, raw.base.as_ref());
-                        state[cur] = 2;
-                        stack.pop();
-                    }
+                }
+                None => {
+                    vars.resolve(cur);
+                    stack.pop();
                 }
             }
         }
     }
-    let own = Rc::new(own);
+    let dependent = vars.dependent.get() || vars.evaluator.as_ref().is_some_and(|e| e.dependent.get());
+    let font_cycle = vars.font_cycle.get();
+    let own = Rc::new(vars.own.into_inner());
     CustomValues { map: custom_over(parent, &own, registry), own, dependent, parent_dep, font_cycle }
 }
 
@@ -422,32 +522,41 @@ struct Computer<'a> {
     style: ComputedStyle,
     /// Se copio del padre una propiedad que no se hereda.
     parent_dep: bool,
+    calls: &'a Calls<'a>,
     /// Shorthands con `var()` ya expandidos para este elemento.
     expanded: FastMap<*const RawValue, Option<Rc<shorthand::Expanded>>>,
 }
 
 impl Computer<'_> {
     /// Interpreta un valor pendiente con los datos del elemento.
-    fn compute_raw(&mut self, id: LonghandId, raw: &Rc<RawValue>, cx: &ElementCx) -> Option<PropertyValue> {
+    fn compute_raw(&mut self, id: LonghandId, raw: &Rc<RawValue>, tree: RuleTree, cx: &ElementCx) -> Option<PropertyValue> {
         if let Some(sh) = raw.shorthand {
             let key = Rc::as_ptr(raw);
             if !self.expanded.contains_key(&key) {
-                let v = self.with_text(raw, cx, |p, ctx| shorthand::parse(sh, p, ctx)).map(Rc::new);
+                let v = self.with_text(raw, tree, cx, |p, ctx| shorthand::parse(sh, p, ctx)).map(Rc::new);
                 self.expanded.insert(key, v);
             }
             let list = self.expanded.get(&key)?.as_ref()?;
             return list.iter().find(|e| e.0 == id).map(|e| e.1.clone());
         }
-        self.with_text(raw, cx, |p, ctx| parse_value(id, p, ctx).filter(|_| p.at_end()))
+        self.with_text(raw, tree, cx, |p, ctx| parse_value(id, p, ctx).filter(|_| p.at_end()))
     }
 
-    fn with_text<T>(&self, raw: &RawValue, cx: &ElementCx, f: impl FnOnce(&mut Parser, &Ctx) -> Option<T>) -> Option<T> {
+    /// `raw` con sus `var()` y llamadas, con las variables de este elemento.
+    fn substitute(&self, raw: &RawValue, tree: RuleTree, cx: &ElementCx) -> Option<String> {
+        let custom = &*self.style.custom;
+        if raw.calls {
+            let evaluator = Evaluator::new(self.calls, cx, self.env.var_budget);
+            return evaluator.substitute(&raw.text, custom, self.calls.root(tree));
+        }
+        let lookup = |name: &str| custom.get(name).cloned();
+        Substitution { lookup: &lookup, calls: None, budget: self.env.var_budget }.run(&raw.text)
+    }
+
+    fn with_text<T>(&self, raw: &RawValue, tree: RuleTree, cx: &ElementCx, f: impl FnOnce(&mut Parser, &Ctx) -> Option<T>) -> Option<T> {
         let substituted;
         let text: &str = if raw.has_vars {
-            let custom = &self.style.custom;
-            let lookup = |name: &str| custom.get(name).cloned();
-            let sub = Substitution { lookup: &lookup, budget: self.env.var_budget };
-            substituted = sub.run(&raw.text)?;
+            substituted = self.substitute(raw, tree, cx)?;
             &substituted
         } else {
             &raw.text
@@ -458,24 +567,24 @@ impl Computer<'_> {
     }
 
     fn apply(&mut self, id: LonghandId, w: &Winner, cx: &ElementCx) {
+        if w.outer && cx.tree.is_some() {
+            let hidden = cx.without_tree();
+            self.apply(id, w, &hidden);
+            cx.viewport_used.set(cx.viewport_used.get() || hidden.viewport_used.get());
+            return;
+        }
         let value = match w.source {
             Source::Direct(v) => Some(v.clone()),
             Source::Decl(Value::Parsed(v)) => Some(v.clone()),
-            Source::Decl(Value::Raw(r)) => self.compute_raw(w.declared, r, cx),
-            Source::Decl(Value::Wide(k)) => {
-                let inherit = match k {
-                    CssWide::Inherit => true,
-                    CssWide::Initial => false,
-                    _ => id.is_inherited(),
-                };
-                if inherit {
-                    self.parent_dep |= !id.is_inherited();
-                    self.style.copy_from(id, self.parent);
-                } else {
-                    self.style.copy_from(id, self.env.initial);
-                }
-                return;
+            // Lo que devuelve una funcion puede ser una palabra global.
+            Source::Decl(Value::Raw(r))
+                if r.calls
+                    && let Some(k) = self.substitute(r, w.tree, cx).as_deref().and_then(wide_keyword) =>
+            {
+                return self.apply_wide(id, k == "inherit", k == "initial");
             }
+            Source::Decl(Value::Raw(r)) => self.compute_raw(w.declared, r, w.tree, cx),
+            Source::Decl(Value::Wide(k)) => return self.apply_wide(id, *k == CssWide::Inherit, *k == CssWide::Initial),
         };
         match value {
             // `currentcolor` en `color` equivale a heredar.
@@ -487,17 +596,27 @@ impl Computer<'_> {
         }
     }
 
+    /// `inherit`, `initial` o (ninguna de las dos) lo que toque por defecto.
+    fn apply_wide(&mut self, id: LonghandId, inherit: bool, initial: bool) {
+        if inherit || !initial && id.is_inherited() {
+            self.parent_dep |= !id.is_inherited();
+            self.style.copy_from(id, self.parent);
+        } else {
+            self.style.copy_from(id, self.env.initial);
+        }
+    }
+
     /// Al entrar o salir de una familia monoespaciada, un tamano que no sea explicito se
     /// escala segun el predeterminado de cada tipo de fuente, como en Chrome. Va antes de
     /// calcular nada que dependa del tamano (`line-height`, `em` del resto).
-    fn scale_monospace(&mut self, declared: Option<&Winner>) {
+    fn scale_monospace(&mut self, declared: Option<&Winner>, cx: &ElementCx) {
         let parent_explicit = self.parent.explicit_font_size;
         let kind = match declared.map(|w| w.source) {
             None => None,
             Some(Source::Direct(_) | Source::Decl(Value::Parsed(_))) => Some(SizeKind::Absolute),
             Some(Source::Decl(Value::Wide(CssWide::Initial))) => Some(SizeKind::Keyword),
             Some(Source::Decl(Value::Wide(_))) => Some(SizeKind::Relative),
-            Some(Source::Decl(Value::Raw(r))) => Some(self.raw_size_kind(r)),
+            Some(Source::Decl(Value::Raw(r))) => Some(self.raw_size_kind(r, declared.map_or(RuleTree::Own, |w| w.tree), cx)),
         };
         let explicit = match kind {
             None | Some(SizeKind::Relative) => parent_explicit,
@@ -526,14 +645,11 @@ impl Computer<'_> {
         self.style.set(PropertyValue::font_size_adjust(value));
     }
 
-    fn raw_size_kind(&self, raw: &RawValue) -> SizeKind {
+    fn raw_size_kind(&self, raw: &RawValue, tree: RuleTree, cx: &ElementCx) -> SizeKind {
         if !raw.has_vars {
             return font_size_kind(&raw.text);
         }
-        let custom = &self.style.custom;
-        let lookup = |name: &str| custom.get(name).cloned();
-        let sub = Substitution { lookup: &lookup, budget: self.env.var_budget };
-        sub.run(&raw.text).map_or(SizeKind::Absolute, |t| font_size_kind(&t))
+        self.substitute(raw, tree, cx).map_or(SizeKind::Absolute, |t| font_size_kind(&t))
     }
 
     /// Ajustes que el estandar aplica tras la cascada.
@@ -667,18 +783,20 @@ fn element_cx<'b>(env: &'b CascadeEnv, parent: &'b ComputedStyle, style: &Comput
         monospace: is_monospace(&style.font),
         viewport_used: Cell::new(false),
         container: input.container,
+        tree: Some(env.tree),
     }
 }
 
 /// Aplica la cascada sobre `applied`, ya ordenado de mayor a menor prioridad.
-pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEnv, scratch: &mut Scratch) -> ComputedStyle {
+pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEnv, scratch: &mut Scratch, calls: &Calls) -> ComputedStyle {
     let parent: &ComputedStyle = input.parent.map_or(&**env.base, |p| &**p);
     let mut winners = Winners { list: Vec::with_capacity(32), slots: &mut scratch.slots };
-    let mut custom: HashMap<&Rc<str>, Option<&Value>> = HashMap::new();
+    let mut custom: HashMap<&Rc<str>, (&Value, RuleTree)> = HashMap::new();
     let mut custom_floors: HashMap<&Rc<str>, Floor> = HashMap::new();
     let mut important_custom: Vec<&Rc<str>> = Vec::new();
     let mut rank = 0;
     let (mut var_list, mut var_all) = (Vec::new(), false);
+    let mut has_calls = false;
     scratch.touched.clear();
     scratch.name_from = NameFrom::default();
     for (at, a) in applied.iter().enumerate() {
@@ -708,11 +826,14 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
                         continue;
                     }
                     rank += 1;
-                    let w = Winner { declared: *l, source: Source::Decl(&d.value), rank, important: a.important };
+                    let outer = a.origin == Origin::Author && a.depth < env.tree.depth.get();
+                    let w = Winner { declared: *l, source: Source::Decl(&d.value), rank, important: a.important, outer, tree: a.tree };
                     if let Value::Raw(r) = &d.value
                         && r.has_vars
                     {
-                        var_all |= r.deps.is_empty();
+                        // Lo que use el cuerpo de una funcion no se sabe desde aqui.
+                        has_calls |= r.calls;
+                        var_all |= r.deps.is_empty() || r.calls;
                         var_list.extend(r.deps.iter().map(|n| crate::custom::var_hash(n)));
                     }
                     winners.set(*l, w);
@@ -743,7 +864,7 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
                         custom_floors.insert(name, f);
                         continue;
                     }
-                    custom.insert(name, Some(&d.value));
+                    custom.insert(name, (&d.value, a.tree));
                     if a.important && input.animated_custom.is_some() {
                         important_custom.push(name);
                     }
@@ -762,7 +883,7 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
             if current.is_none() {
                 scratch.touched.push(id);
             }
-            let w = Winner { declared: id, source: Source::Direct(v), rank: 0, important: false };
+            let w = Winner { declared: id, source: Source::Direct(v), rank: 0, important: false, outer: false, tree: RuleTree::Own };
             winners.set(id, w);
         }
     }
@@ -770,10 +891,11 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     // Las variables propias dependen de las heredadas que usan; con `revert` o palabras clave
     // (`inherit`...), de todas.
     var_all |= !custom_floors.is_empty();
-    for v in custom.values().flatten() {
+    for (v, _) in custom.values() {
         match v {
             Value::Raw(r) => {
-                var_all |= r.has_vars && r.deps.is_empty();
+                has_calls |= r.calls;
+                var_all |= r.has_vars && r.deps.is_empty() || r.calls;
                 var_list.extend(r.deps.iter().map(|n| crate::custom::var_hash(n)));
             }
             _ => var_all = true,
@@ -783,7 +905,7 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
     scratch.declared_indep = scratch.touched.iter().fold(0, |m, id| m | independent_bit(*id));
     let mut style = ComputedStyle::inheriting(parent, env.initial);
     scratch.own_vars = None;
-    let declared: Vec<(&Rc<str>, &Value)> = custom.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+    let declared: Vec<(&Rc<str>, &Value, RuleTree)> = custom.into_iter().map(|(k, v)| (k, v.0, v.1)).collect();
     let animated: Vec<AnimatedCustom> = input.animated_custom.unwrap_or(&[]).iter().filter(|a| !important_custom.contains(&&a.0)).cloned().collect();
     let registered = !env.registry.is_empty() && (!declared.is_empty() || !animated.is_empty());
     // Las registradas se computan primero con la fuente del padre, como `font-size`, y si
@@ -799,12 +921,13 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
         font_size_uses: &font_size_uses,
         animated: &animated,
         budget: env.var_budget,
+        calls,
     };
     let mut dependent = false;
     let mut parent_dep = false;
     let mut font_cycle = false;
     if !declared.is_empty() || !animated.is_empty() {
-        let cx = registered.then(|| element_cx(env, parent, &style, &parent.font, input));
+        let cx = (registered || has_calls).then(|| element_cx(env, parent, &style, &parent.font, input));
         let values = compute_custom(&declared, &CustomInput { element: cx.as_ref(), ..custom_input });
         env.viewport_used.set(env.viewport_used.get() || cx.as_ref().is_some_and(|cx| cx.viewport_used.get()));
         style.custom = values.map;
@@ -813,13 +936,14 @@ pub(crate) fn cascade(applied: &[Applied], input: &ElementInput, env: &CascadeEn
         parent_dep = values.parent_dep;
         font_cycle = values.font_cycle;
     }
-    let mut c = Computer { env, parent, style, parent_dep, expanded: FastMap::default() };
+    let mut c = Computer { env, parent, style, parent_dep, calls, expanded: FastMap::default() };
 
     // Fase 1: propiedades de las que dependen las demas. Los `em` se refieren al padre.
     let parent_font = parent.font.clone();
     for (n, id) in EARLY.iter().enumerate() {
         if *id == LonghandId::line_height {
-            c.scale_monospace(winners.get(LonghandId::font_size).filter(|_| !font_cycle).as_ref());
+            let cx = element_cx(env, parent, &c.style, &parent_font, input);
+            c.scale_monospace(winners.get(LonghandId::font_size).filter(|_| !font_cycle).as_ref(), &cx);
             c.resolve_font_adjust();
             if dependent {
                 // Ya se conoce la fuente propia.

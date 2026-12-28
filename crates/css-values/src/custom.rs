@@ -1,6 +1,7 @@
 //! Propiedades personalizadas y sustitucion de `var()` y `env()`.
 
 use crate::limits::*;
+use crate::parser::Parser;
 use crate::token::{Tok, Token, tokenize};
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
@@ -302,11 +303,82 @@ fn is_reference(t: &Token) -> Option<bool> {
     }
 }
 
-/// Indica si el valor contiene `var()` o `env()` y, de paso, que propiedades nombra.
+/// Es el nombre de una funcion de `@function` llamada como `--nombre()`.
+fn is_call(t: &Token) -> bool {
+    matches!(t, Token::Function(f) if f.starts_with("--"))
+}
+
+pub(crate) fn has_calls(toks: &[Tok]) -> bool {
+    toks.iter().any(|t| is_call(&t.token))
+}
+
+/// Los argumentos de cada llamada son `<declaration-value>#` (css-values-5): ninguno vacio, sin
+/// `!` ni `;` sueltos, y con llaves solo si lo envuelven entero.
+pub(crate) fn valid_calls(p: &mut Parser) -> bool {
+    while let Some(t) = p.next_raw() {
+        if t.is_open() {
+            let mut inner = p.nested();
+            if is_call(t) && !valid_arguments(inner.clone()) || !valid_calls(&mut inner) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn valid_arguments(mut p: Parser) -> bool {
+    if p.at_end() {
+        return true;
+    }
+    loop {
+        let item = p.until(|t| *t == Token::Comma);
+        if !valid_argument(item) {
+            return false;
+        }
+        if !p.comma() {
+            return true;
+        }
+    }
+}
+
+fn valid_argument(mut p: Parser) -> bool {
+    match p.peek() {
+        None => false,
+        Some(Token::CurlyOpen) => {
+            p.next();
+            let mut inner = p.nested();
+            p.at_end() && !inner.at_end() && is_declaration_value(inner)
+        }
+        Some(Token::Ident(name)) if name.starts_with("--") => {
+            // `--nombre:` queda reservado para argumentos con nombre.
+            let mut after = p.clone();
+            after.next();
+            !after.colon() && is_declaration_value(p) && !has_block(after)
+        }
+        _ => is_declaration_value(p.clone()) && !has_block(p),
+    }
+}
+
+fn is_declaration_value(mut p: Parser) -> bool {
+    while let Some(t) = p.skip_component() {
+        use Token::{BadString, BadUrl, CurlyClose, Delim, ParenClose, Semicolon, SquareClose};
+        if matches!(t, Semicolon | Delim('!') | ParenClose | SquareClose | CurlyClose | BadString | BadUrl) {
+            return false;
+        }
+    }
+    true
+}
+
+fn has_block(mut p: Parser) -> bool {
+    std::iter::from_fn(|| p.skip_component()).any(|t| *t == Token::CurlyOpen)
+}
+
+/// Indica si el valor contiene `var()`, `env()` o una llamada y, de paso, que propiedades nombra.
 pub(crate) fn references(toks: &[Tok]) -> (bool, Vec<Box<str>>) {
     let (mut any, mut names) = (false, Vec::new());
     let mut seen: HashSet<&str> = HashSet::new();
     for (i, t) in toks.iter().enumerate() {
+        any |= is_call(&t.token);
         let Some(var) = is_reference(&t.token) else { continue };
         any = true;
         if !var {
@@ -322,10 +394,20 @@ pub(crate) fn references(toks: &[Tok]) -> (bool, Vec<Box<str>>) {
     (any, names)
 }
 
+/// Argumentos de una llamada; `None` el que quedo sin valor.
+pub type Arguments = Vec<Option<String>>;
+
+pub type CallFn<'a> = dyn Fn(&str, Arguments) -> Option<String> + 'a;
+
+/// Argumentos de una llamada como mucho.
+const MAX_ARGUMENTS: usize = 256;
+
 /// Estado de una pasada de sustituciones: de donde salen los valores y cuanto puede crecer.
 #[doc(hidden)] // interno de sillar-css
 pub struct Substitution<'a> {
     pub lookup: &'a dyn Fn(&str) -> Option<Rc<str>>,
+    /// Evalua `--nombre()` con sus argumentos ya sustituidos; sin el, ninguna llamada vale.
+    pub calls: Option<&'a CallFn<'a>>,
     /// Bytes que aun pueden generar las expansiones grandes de esta pasada.
     pub budget: &'a Cell<usize>,
 }
@@ -358,6 +440,20 @@ impl Substitution<'_> {
                 out.push_str("/**/");
             }
             last_end = Some(t.end);
+            if let Token::Function(name) = &t.token
+                && is_call(&t.token)
+            {
+                let close = (t.close as usize).min(end);
+                let result = (self.calls?)(name, self.arguments(src, toks, i + 1, close, depth)?)?;
+                push(out, &result, true);
+                boundary = true;
+                if out.len() > MAX_VAR_BYTES {
+                    return None;
+                }
+                i = close + 1;
+                last_end = toks.get(close).map(|t| t.end);
+                continue;
+            }
             let Some(var) = is_reference(&t.token) else {
                 push(out, &src[t.start as usize..t.end as usize], boundary);
                 boundary = false;
@@ -410,6 +506,45 @@ impl Substitution<'_> {
             last_end = toks.get(close).map(|t| t.end);
         }
         Some(())
+    }
+}
+
+impl Substitution<'_> {
+    /// Los argumentos entre `i` y `close`, separados por comas y sustituidos. Un valor entre
+    /// llaves es uno solo; el ultimo, si esta vacio, no cuenta.
+    fn arguments(&self, src: &str, toks: &[Tok], mut i: usize, close: usize, depth: u8) -> Option<Arguments> {
+        let mut out = Arguments::new();
+        loop {
+            let mut end = i;
+            while end < close && toks[end].token != Token::Comma {
+                end = if toks[end].token.is_open() { (toks[end].close as usize).saturating_add(1) } else { end + 1 };
+            }
+            let end = end.min(close);
+            let blank = |j: usize| toks[j].token == Token::Whitespace;
+            let (mut from, mut to) = (i, end);
+            while from < to && blank(from) {
+                from += 1;
+            }
+            while to > from && blank(to - 1) {
+                to -= 1;
+            }
+            if end >= close && from == to {
+                return Some(out);
+            }
+            if from < to && toks[from].token == Token::CurlyOpen && toks[from].close as usize == to - 1 {
+                (from, to) = (from + 1, to - 1);
+            }
+            let mut value = String::new();
+            let valid = self.range(src, toks, from, to, depth + 1, &mut value);
+            out.push(valid.map(|()| value.trim().to_string()));
+            if out.len() > MAX_ARGUMENTS {
+                return None;
+            }
+            if end >= close {
+                return Some(out);
+            }
+            i = end + 1;
+        }
     }
 }
 

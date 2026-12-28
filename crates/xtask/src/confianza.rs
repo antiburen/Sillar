@@ -34,6 +34,8 @@ pub const PERMITIDOS: &[&str] = &[
     "crates/webapi-dialogs/src/watcher.rs",
     "crates/webapi-dom/src/observers.rs",
     "crates/webapi-dom/src/pointer.rs",
+    // Los de `EditContext`: se los da solo a `editcontext.js`, que los lanza en su `EditContext`.
+    "crates/webapi-editcontext/src/lib.rs",
     "crates/webapi-files/src/lib.rs",
     "crates/webapi-fonts/src/lib.rs",
     "crates/webapi-forms/src/lib.rs",

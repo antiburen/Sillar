@@ -26,8 +26,8 @@ use crate::limits::MAX_ANIMATIONS;
 pub use crate::timeline::{Attachment, LinkSource, Measured, NamedRanges, Query, TimelineState};
 use crate::timeline::{Link, unlink, whole};
 use sillar_css::values::{
-    AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, IterationCount,
-    RangeBound, TimelineRangeName, TransitionBehavior, TransitionProperty,
+    AnimationComposition, AnimationDirection, AnimationFillMode, AnimationName, AnimationPlayState, AnimationTimeline, Display, Easing, InterpolateSize,
+    IterationCount, RangeBound, TimelineRangeName, TransitionBehavior, TransitionProperty, allow_keyword_sizes,
 };
 use sillar_css::{
     AnimatedCustom, ComputedStyle, DeclId, DeclarationBlock, ElementState, Keyframe, KeyframesRule, LonghandId, ParseOptions, PropertyId, PropertyValue,
@@ -104,6 +104,8 @@ struct Transition<V = PropertyValue> {
     /// (CSS Transitions, "reversing-adjusted start value" y "reversing shortening factor").
     reverse_from: V,
     shortening: f32,
+    /// `interpolate-size: allow-keywords`: un tamano de palabra clave se interpola.
+    keywords: bool,
 }
 
 /// Valor de una propiedad personalizada; `None` es invalido.
@@ -200,6 +202,8 @@ pub(crate) struct Target {
 struct Sample {
     values: HashMap<LonghandId, PropertyValue>,
     custom: HashMap<Rc<str>, Custom>,
+    /// El elemento tiene `interpolate-size: allow-keywords`.
+    keywords: bool,
 }
 
 /// Aviso para los scripts: `transition*` con la propiedad o `animation*` con el nombre de la
@@ -276,6 +280,8 @@ pub struct Animations {
     animated: HashSet<Key>,
     /// Nombres de `animation-name` sin `@keyframes`: empiezan cuando lleguen.
     waiting: HashMap<Key, Vec<Rc<str>>>,
+    /// El elemento que se esta mirando se recalculo porque cambiaron sus hermanos.
+    recounted: bool,
     /// Elementos que miro la ultima deteccion (para las pruebas).
     pub checked: usize,
     /// Veces que se resolvieron los fotogramas clave de una animacion de CSS (para las pruebas).
@@ -385,6 +391,8 @@ impl Animations {
                 keys.for_each(|p| _ = self.waiting.remove(&(n, p)));
             }
             let Some(st) = style else { continue };
+            // Cambiaron sus hermanos: los fotogramas que usan su posicion se resuelven otra vez.
+            self.recounted = styles.take_recounted(n);
             let element_shown = st.layout.display != Display::None;
             // Los de un elemento que no se mostraba no tenian estilo del que partir.
             let was_shown = prev.as_ref().is_some_and(|p| p.layout.display != Display::None);
@@ -626,7 +634,9 @@ impl Animations {
             a.transition_property.iter().enumerate().rev().find(|(_, p)| match p {
                 TransitionProperty::All => true,
                 TransitionProperty::None => false,
-                TransitionProperty::Named(name) => PropertyId::parse(&name.0).is_some_and(|p| p.longhands().contains(&id)),
+                TransitionProperty::Named(name) => {
+                    PropertyId::parse(&name.0).is_some_and(|p| p.longhands().iter().any(|l| l.physical(new.text.writing_mode, new.text.direction) == id))
+                }
             })
         };
         for (id, x) in std::mem::take(&mut t.transitions) {
@@ -639,7 +649,7 @@ impl Animations {
             }
         }
         for id in changed.into_iter().take(room) {
-            if (LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index()) {
+            if (LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index()) || id == LonghandId::interpolate_size {
                 continue;
             }
             let Some((i, _)) = listed(id) else { continue };
@@ -652,7 +662,12 @@ impl Animations {
             // Una transicion interrumpida sigue desde el valor que mostraba, no desde el final.
             let running = cancelled.remove(&id);
             let from = running.as_ref().map_or_else(|| old.get(id), |x| x.value(now));
-            let discrete = from.lerp(&to, 0.5).is_none() && !matches!(from, PropertyValue::visibility(_));
+            let keywords = new.rare.interpolate_size == InterpolateSize::AllowKeywords;
+            let (mut a_end, mut b_end) = (from.clone(), to.clone());
+            if keywords {
+                allow_keyword_sizes(&mut a_end, &mut b_end);
+            }
+            let discrete = a_end.lerp(&b_end, 0.5).is_none() && !matches!(from, PropertyValue::visibility(_));
             let allowed = a.transition_behavior.cycle(i) == Some(&TransitionBehavior::AllowDiscrete);
             if duration + delay <= 0.0 || from == to || (discrete && !allowed) {
                 continue;
@@ -671,6 +686,7 @@ impl Animations {
                 easing,
                 started: false,
                 shortening: 1.0,
+                keywords,
             };
             x.reverse(running, now);
             self.events.push(Event {
@@ -745,6 +761,7 @@ impl Animations {
                 easing,
                 started: false,
                 shortening: 1.0,
+                keywords: false,
             };
             x.reverse(running, now);
             self.events.push(Event { node, pseudo, kind: "transitionrun", name: name.clone(), elapsed: (-x.delay).clamp(0.0, x.duration), id: x.handle.id });
@@ -767,7 +784,7 @@ impl Animations {
                 continue;
             };
             let mut kept = old.iter().rposition(|o| o.name == name.0).map(|k| old.remove(k));
-            let same = |o: &Animation| o.source.as_ref().is_some_and(|(r, b)| Rc::ptr_eq(r, &rule) && (Rc::ptr_eq(b, st) || **b == **st));
+            let same = |o: &Animation| !self.recounted && o.source.as_ref().is_some_and(|(r, b)| Rc::ptr_eq(r, &rule) && (Rc::ptr_eq(b, st) || **b == **st));
             let reuse = kept.as_mut().filter(|o| same(o)).map(|o| (std::mem::take(&mut o.frames), o.ranged.take()));
             let stop = a.animation_play_state.cycle(i) == Some(&AnimationPlayState::Paused);
             let old_link = kept.as_mut().and_then(|o| o.link.take());
@@ -875,7 +892,7 @@ impl Animations {
         }
         let mut done = Vec::new();
         for (&(node, pseudo), t) in &mut self.targets {
-            let mut out = Sample::default();
+            let mut out = Sample { keywords: allows_keywords(styles, (node, pseudo)), ..Sample::default() };
             for a in t.animations.iter_mut().filter(|a| !a.cancelled) {
                 let was = a.over;
                 a.sample(now, &registry, None, &mut out);
@@ -967,7 +984,7 @@ impl Animations {
             }
         }
         for ((n, pseudo), list) in scripted {
-            let mut out = Sample::default();
+            let mut out = Sample { keywords: allows_keywords(styles, (n, pseudo)), ..Sample::default() };
             let base = base_of(styles, (n, pseudo));
             for a in list {
                 a.sample(now, &registry, base.as_deref(), &mut out);
@@ -1205,6 +1222,24 @@ fn base_of(styles: &StyleEngine, (n, pseudo): Key) -> Option<Rc<ComputedStyle>> 
     }
 }
 
+fn allows_keywords(styles: &StyleEngine, (n, pseudo): Key) -> bool {
+    let style = match pseudo {
+        None => styles.style(n),
+        Some(p) => styles.pseudo_style(n, p),
+    };
+    style.is_some_and(|s| s.rare.interpolate_size == InterpolateSize::AllowKeywords)
+}
+
+/// Como `interpolate`, dejando que un tamano de palabra clave se interpole si `keywords`.
+fn interpolate_sizes(from: &PropertyValue, to: &PropertyValue, t: f32, keywords: bool) -> PropertyValue {
+    if !keywords {
+        return interpolate(from, to, t);
+    }
+    let (mut a, mut b) = (from.clone(), to.clone());
+    allow_keyword_sizes(&mut a, &mut b);
+    interpolate(&a, &b, t)
+}
+
 /// Impone a `n` los valores de este instante, o le retira los que tuviera si no hay ninguno.
 fn impose(styles: &mut StyleEngine, applied: &mut HashSet<NodeId>, n: NodeId, values: HashMap<LonghandId, PropertyValue>) -> bool {
     if values.is_empty() {
@@ -1317,7 +1352,7 @@ impl Transition {
         if t == 0.0 {
             return self.from.clone();
         }
-        interpolate(&self.from, &self.to, self.easing.eval(t))
+        interpolate_sizes(&self.from, &self.to, self.easing.eval(t), self.keywords)
     }
 }
 
@@ -1466,11 +1501,17 @@ impl Animation {
                 let Some(below) = under.cloned().or_else(|| base.map(|b| b.get(id))) else { return v };
                 match how {
                     None => below,
-                    Some(how) => below.composite(&v, how == AnimationComposition::Accumulate).unwrap_or(v),
+                    Some(how) => {
+                        let (mut below, mut over) = (below, v);
+                        if out.keywords {
+                            allow_keyword_sizes(&mut below, &mut over);
+                        }
+                        below.composite(&over, how == AnimationComposition::Accumulate).unwrap_or(over)
+                    }
                 }
             };
             let v = match to {
-                Some((vb, k)) => interpolate(&compose(va), &compose(vb), k),
+                Some((vb, k)) => interpolate_sizes(&compose(va), &compose(vb), k, out.keywords),
                 None => compose(va),
             };
             out.values.insert(id, v);
@@ -1558,7 +1599,9 @@ fn frames(doc: &Document, styles: &mut StyleEngine, state: &dyn ElementState, ke
                     easing = st.animation.animation_timing_function.first().cloned();
                 } else if *id == LonghandId::animation_composition {
                     composite = st.animation.animation_composition.first().copied();
-                } else if !(LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index()) {
+                } else if !(LonghandId::transition_property.index()..=LonghandId::timeline_scope.index()).contains(&id.index())
+                    && *id != LonghandId::interpolate_size
+                {
                     // Las de transiciones y animaciones no se animan.
                     ids.push(id.physical(st.text.writing_mode, st.text.direction));
                 }

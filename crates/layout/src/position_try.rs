@@ -193,10 +193,8 @@ pub(crate) fn flip_style(st: &ComputedStyle, flips: &[Flip], cb_rtl: bool, turne
         }
         let sizes = [(&mut l.width, true), (&mut l.min_width, true), (&mut l.max_width, true)];
         for (v, across) in sizes.into_iter().chain([(&mut l.height, false), (&mut l.min_height, false), (&mut l.max_height, false)]) {
-            if let Size::Length(x) = v
-                && x.has_anchor()
-            {
-                *x = turn(x, across);
+            if v.has_anchor() {
+                *v = v.rewrite_anchors(&|a| flip_function(a, f, across, turned, cb_rtl));
             }
         }
         match f {

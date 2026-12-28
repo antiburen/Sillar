@@ -3,6 +3,7 @@
 
 use crate::declaration::{DeclId, DeclarationBlock};
 use crate::device::Device;
+use crate::function::Function;
 use crate::limits::MAX_IMPORT_DEPTH;
 use crate::matching::{Names, StateFlags};
 use crate::media::{ContainerCondition, MediaList};
@@ -1159,6 +1160,8 @@ pub(crate) struct Stylist {
     pub pages: Vec<PageRule>,
     /// Reglas `@property`, de menor a mayor prioridad.
     pub properties: Vec<Rc<Registration>>,
+    /// Las `@function` por nombre: la que gana.
+    pub functions: HashMap<Rc<str>, Rc<Function>>,
     /// La ultima `@view-transition` que vale para este dispositivo.
     pub view_transition: Option<Rc<ViewTransitionRule>>,
     /// Las `@position-try` que valen, por nombre.
@@ -1191,6 +1194,8 @@ struct Walk<'a> {
     rule_layers: Vec<(usize, Option<usize>)>,
     /// Las `@property` de este origen con su capa.
     properties: Vec<(Rc<Registration>, Option<usize>)>,
+    /// Las `@function` de este origen con su capa.
+    functions: Vec<(Rc<Function>, Option<usize>)>,
     /// Las `@view-transition` de este origen con su capa.
     view_transitions: Vec<(Rc<ViewTransitionRule>, Option<usize>)>,
     /// Las `@position-try` de este origen con su capa.
@@ -1212,6 +1217,7 @@ impl Stylist {
                 layers: Layers::default(),
                 rule_layers: Vec::new(),
                 properties: Vec::new(),
+                functions: Vec::new(),
                 view_transitions: Vec::new(),
                 position_tries: Vec::new(),
                 scope: 0,
@@ -1232,6 +1238,8 @@ impl Stylist {
             // Gana la ultima: se ordenan por capa conservando el orden de las hojas.
             walk.properties.sort_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
             st.properties.extend(walk.properties.into_iter().map(|p| p.0));
+            walk.functions.sort_by_key(|f| f.1.map_or(UNLAYERED, |l| ranks[l]));
+            st.functions.extend(walk.functions.into_iter().map(|f| (f.0.rule.name.clone(), f.0)));
             // Manda la de la capa que gana y, en ella, la ultima.
             let winner = walk.view_transitions.into_iter().max_by_key(|p| p.1.map_or(UNLAYERED, |l| ranks[l]));
             st.view_transition = winner.map(|p| p.0).or(st.view_transition.take());
@@ -1258,6 +1266,7 @@ impl Stylist {
             layers,
             rule_layers: Vec::new(),
             properties: Vec::new(),
+            functions: Vec::new(),
             view_transitions: Vec::new(),
             position_tries: Vec::new(),
             scope: 0,
@@ -1273,6 +1282,7 @@ impl Stylist {
             self.rules[rule].layer = UNLAYERED;
         }
         self.properties.extend(walk.properties.into_iter().map(|p| p.0));
+        self.functions.extend(walk.functions.into_iter().map(|f| (f.0.rule.name.clone(), f.0)));
         // Sin capas, gana a todas las de antes.
         self.view_transition = walk.view_transitions.pop().map(|p| p.0).or(self.view_transition.take());
         self.position_tries.extend(walk.position_tries.into_iter().map(|p| (p.0.name.clone(), p.0.block.clone())));
@@ -1422,6 +1432,37 @@ impl Stylist {
         }
     }
 
+    /// Aplana el cuerpo de un `@function`: cada bloque con sus condiciones de contenedor. La
+    /// profundidad esta acotada por la de las reglas.
+    fn function_body(
+        &mut self,
+        rules: &[CssRule],
+        device: &Device,
+        conditions: &mut Vec<Rc<ContainerCondition>>,
+        out: &mut Vec<(Vec<Rc<ContainerCondition>>, Rc<DeclarationBlock>)>,
+    ) {
+        for rule in rules {
+            match rule {
+                CssRule::FunctionDeclarations(block) => out.push((conditions.clone(), block.clone())),
+                CssRule::Media { media, rules } => {
+                    if self.check_media(media, device) {
+                        self.function_body(rules, device, conditions, out);
+                    }
+                }
+                CssRule::Supports { enabled: true, rules, .. } => self.function_body(rules, device, conditions, out),
+                CssRule::Container { condition, rules } => {
+                    // Se anota como las de las reglas: asi se sabe que el estilo depende del layout.
+                    self.relative_containers |= condition.is_relative();
+                    self.containers.push(vec![condition.clone()]);
+                    conditions.push(condition.clone());
+                    self.function_body(rules, device, conditions, out);
+                    conditions.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+
     // La profundidad esta acotada por la de las reglas y la de los `@import`.
     fn walk(&mut self, rules: &[CssRule], walk: &mut Walk, parent: Option<&SelectorList>, layer: Option<usize>, container: u32, import_depth: usize) {
         for rule in rules {
@@ -1502,6 +1543,13 @@ impl Stylist {
                 CssRule::Property(p) => walk.properties.push((p.registration.clone(), layer)),
                 CssRule::ViewTransition(r) => walk.view_transitions.push((r.clone(), layer)),
                 CssRule::PositionTry(r) => walk.position_tries.push((r.clone(), layer)),
+                CssRule::Function(rule) => {
+                    let mut body = Vec::new();
+                    self.function_body(&rule.rules, walk.device, &mut Vec::new(), &mut body);
+                    walk.functions.push((Rc::new(Function { rule: rule.clone(), body }), layer));
+                }
+                // Solo estan dentro de un `@function`.
+                CssRule::FunctionDeclarations(_) => {}
                 CssRule::Page { selector, block, size } => {
                     if self.pages.len() < MAX_PAGE_RULES {
                         self.pages.push(PageRule { selector: selector.clone(), block: block.clone(), size: size.clone() });

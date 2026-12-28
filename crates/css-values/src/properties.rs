@@ -619,6 +619,9 @@ properties! {
         box_orient "-webkit-box-orient": BoxOrient = BoxOrient::Horizontal;
         view_transition_name "view-transition-name": ViewTransitionName = ViewTransitionName(None);
         view_transition_class "view-transition-class": NameList = NameList(Rc::new([]));
+        text_box_trim "text-box-trim": TextBoxTrim = TextBoxTrim::None;
+        reading_flow "reading-flow": ReadingFlow = ReadingFlow::Normal;
+        reading_order "reading-order": Integer = Integer(0);
     }
     // Las de SVG de los dos grupos van seguidas: `ComputedStyle::svg_declared` las numera desde `fill`.
     // Lo que casi nadie usa va aparte, para no engordar los grupos que si se copian.
@@ -649,6 +652,8 @@ properties! {
         text_emphasis_color "text-emphasis-color": Color = Color::Current;
         text_emphasis_position "text-emphasis-position": EmphasisPosition =
             EmphasisPosition { under: false, left: false };
+        text_box_edge "text-box-edge": TextBoxEdge = TextBoxEdge(None);
+        interpolate_size "interpolate-size": InterpolateSize = InterpolateSize::NumericOnly;
     }
     group Anchoring anchoring false {
         anchor_name "anchor-name": AnchorNames = AnchorNames::none();

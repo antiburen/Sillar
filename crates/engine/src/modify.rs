@@ -54,7 +54,7 @@ impl View {
         forward: bool,
         unit: Granularity,
     ) -> Option<(NodeId, u32)> {
-        let editable = |n: &NodeId| doc.attr(*n, "contenteditable").is_some_and(|v| !v.eq_ignore_ascii_case("false"));
+        let editable = |n: &NodeId| doc.has_edit_context(*n) || doc.attr(*n, "contenteditable").is_some_and(|v| !v.eq_ignore_ascii_case("false"));
         let host = std::iter::once(focus.0).chain(doc.ancestors(focus.0)).find(editable);
         let root = host.or_else(|| doc.children(doc.root()).find(|&c| doc.element(c).is_some()))?;
         let stops = Stops::collect(doc, &self.styles, &self.layout, root);

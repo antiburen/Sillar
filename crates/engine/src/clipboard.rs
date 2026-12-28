@@ -128,7 +128,7 @@ impl Doc {
                     if let Some(t) = data.text.as_deref() {
                         self.insert_as(n, truncate(t, MAX_FIELD), "insertFromPaste");
                     }
-                } else if self.editing_root().is_some() {
+                } else if self.editing_root().is_some() || self.edit_context_host().is_some() {
                     let text = data.text.as_deref().map(|t| truncate(t, MAX_FIELD).to_string());
                     let html = data.html.as_deref().map(|t| truncate(t, MAX_FIELD).to_string());
                     if text.is_some() || html.is_some() {

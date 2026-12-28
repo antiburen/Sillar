@@ -20,12 +20,17 @@ const MAX_DEPTH: usize = 4096;
 /// `n` es editable por su `contenteditable` heredado o, sin el, por `design`.
 fn editable(doc: &Document, n: NodeId, design: bool) -> bool {
     for e in std::iter::once(n).chain(doc.ancestors(n)).take(MAX_DEPTH) {
-        let Some(v) = doc.attr(e, "contenteditable") else { continue };
-        if v.is_empty() || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("plaintext-only") {
-            return true;
+        if let Some(v) = doc.attr(e, "contenteditable") {
+            if v.is_empty() || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("plaintext-only") {
+                return true;
+            }
+            if v.eq_ignore_ascii_case("false") && !doc.has_edit_context(e) {
+                return false;
+            }
         }
-        if v.eq_ignore_ascii_case("false") {
-            return false;
+        // Un elemento con `editContext` es editable como uno con `contenteditable`.
+        if doc.has_edit_context(e) {
+            return true;
         }
     }
     // Como Chrome, `designMode` no entra en las sombras.
@@ -72,6 +77,46 @@ impl Doc {
             None if doc.design_mode => Some(host),
             _ => None,
         }
+    }
+
+    /// El elemento con `editContext` que recibe lo que se escribe: la raiz editable de lo que tiene
+    /// el foco, salvo que esto sea un control, que tiene su teclado.
+    pub(crate) fn edit_context_host(&self) -> Option<NodeId> {
+        let f = self.view.ui.focus?;
+        let doc = self.dom.doc();
+        if doc.element(f).is_some_and(|e| e.is_html("input") || e.is_html("textarea") || e.is_html("select")) {
+            return None;
+        }
+        self.editing_host_of(f).filter(|&h| doc.has_edit_context(h))
+    }
+
+    /// Una tecla en el elemento con `editContext`: se pide el cambio con su `beforeinput` y el texto
+    /// lo lleva el `EditContext`. `None`: la de cualquier editable (mover el cursor del documento,
+    /// que no es el suyo).
+    fn edit_context_key(&mut self, host: NodeId, key: Key, mods: Modifiers) -> Option<bool> {
+        if mods.alt || mods.meta {
+            return Some(false);
+        }
+        let canvas = self.dom.doc().element(host).is_some_and(|e| e.is_html("canvas"));
+        let kind = match key {
+            Key::Backspace if mods.ctrl => "deleteWordBackward",
+            Key::Backspace => "deleteContentBackward",
+            Key::Delete if mods.ctrl => "deleteWordForward",
+            Key::Delete => "deleteContentForward",
+            // Su `keypress` ya lo ha dado `key`. En un `canvas` no hay parrafos.
+            Key::Enter if !mods.ctrl && (canvas || mods.shift) => "insertLineBreak",
+            Key::Enter if !mods.ctrl => "insertParagraph",
+            // El espacio llega como texto: no desplaza.
+            Key::Space if !mods.ctrl => return Some(true),
+            // Las flechas son de la pagina, que pinta el cursor: tampoco desplazan.
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End if canvas => return Some(true),
+            Key::Other if mods.ctrl && self.input.vk == 0x42 => "formatBold",
+            Key::Other if mods.ctrl && self.input.vk == 0x49 => "formatItalic",
+            Key::Other if mods.ctrl && self.input.vk == 0x55 => "formatUnderline",
+            _ => return None,
+        };
+        self.user_edit(kind, None, None, None);
+        Some(true)
     }
 
     fn stops(&mut self, root: NodeId) -> Stops {
@@ -143,20 +188,32 @@ impl Doc {
         self.js(move |w| w.user_edit(edit));
         self.input.goal_x = None;
         self.show_caret();
-        self.reveal_caret();
+        // Con `editContext` el cursor lo pinta la pagina: el del documento no dice nada.
+        if self.edit_context_host().is_none() {
+            self.reveal_caret();
+        }
     }
 
     /// Composicion con IME en el editable: el texto provisional o, con `done`, el definitivo. Sin
     /// texto, se queda el que habia.
-    pub(crate) fn user_compose(&mut self, text: Option<String>, done: bool) {
+    pub(crate) fn user_compose(&mut self, text: Option<String>, done: bool, cursor: Option<usize>) {
         self.push_selection();
-        self.js(move |w| w.compose(text.as_deref(), done));
+        // El IME lo da en bytes; la ventana cuenta en unidades UTF-16.
+        let cursor = cursor.zip(text.as_deref()).map(|(c, t)| sillar_editing::util::truncate(t, c).encode_utf16().count());
+        self.js(move |w| w.compose(text.as_deref(), done, cursor));
         self.show_caret();
-        self.reveal_caret();
+        if self.edit_context_host().is_none() {
+            self.reveal_caret();
+        }
     }
 
     /// Una tecla con el teclado en un editable. `false` si no la usa.
     pub(crate) fn editable_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        if let Some(host) = self.edit_context_host()
+            && let Some(used) = self.edit_context_key(host, key, mods)
+        {
+            return used;
+        }
         let Some(root) = self.editing_root() else { return false };
         let Some(sel) = self.view.selection else { return false };
         if mods.alt || mods.meta {

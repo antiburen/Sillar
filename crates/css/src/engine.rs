@@ -7,6 +7,7 @@ use crate::context::ElementCx;
 use crate::custom::CustomMap;
 use crate::declaration::{DeclId, DeclarationBlock, ParseOptions};
 use crate::device::Device;
+use crate::function::Calls;
 use crate::hints::{picks_by_media, picture_of, presentational_hints};
 use crate::limits::*;
 use crate::matching::{ElementState, MatchContext, Names, SIB_ADJACENT, SIB_BACKWARD, SIB_FORWARD, StateFlags, VisitedMode};
@@ -18,6 +19,7 @@ use crate::selector::PseudoElement;
 use crate::shadow::{name_tree, outer_tree};
 use crate::stylesheet::{FontFaceRule, KeyframesRule, PageRule, StyleSheet, ViewTransitionRule};
 use crate::stylist::*;
+use crate::tree_counts::{Counting, TreeCounts};
 use crate::util::{FastHasher, FastMap};
 use crate::values::*;
 use sillar_css_values::position_try::{MAX_POSITION_TRIES, PositionTryStyle};
@@ -180,6 +182,8 @@ struct Dirty {
     has_anchors: FastMap<NodeId, ()>,
     /// Hermanos afectados de cuyo subarbol hay que marcar, al calcular, a los posibles sujetos.
     sibling_scans: FastMap<NodeId, ()>,
+    /// Padres cuyos hijos elemento cambiaron y en los que alguien usa su posicion.
+    counting: FastMap<NodeId, ()>,
 }
 
 /// Hijos hasta los que un cambio entre hermanos los recorre en el acto en vez de agruparlo.
@@ -234,6 +238,11 @@ pub struct StyleEngine {
     grown: u32,
     stylist_quirks: bool,
     data: FastMap<NodeId, ElementData>,
+    /// Quien usa `sibling-index()` o `sibling-count()`.
+    counting: Counting,
+    /// Los que se marcaron porque cambiaron sus hermanos y nadie ha recogido (ver
+    /// [`StyleEngine::take_recounted`]).
+    recounted: FastMap<NodeId, ()>,
     dirty: Dirty,
     cache: StyleCache,
     inline: InlineCache,
@@ -542,6 +551,8 @@ impl<'a> Pass<'a> {
         };
         let Some(font) = style.map(|s| &s.font) else { return false };
         let outer = self.container(data, container, None, None);
+        let counted = Cell::new(false);
+        let place = self.env.tree.at(container, &counted);
         let cx = ElementCx {
             device: self.env.device,
             font,
@@ -552,8 +563,12 @@ impl<'a> Pass<'a> {
             monospace: false,
             viewport_used: Cell::new(false),
             container: outer.map_or((None, None), |c| (c.1, c.2)),
+            tree: Some(&place),
         };
         let ok = condition.matches_in(&cx, width, height, vertical);
+        if counted.get() {
+            self.env.tree.users.borrow_mut().push((container, true));
+        }
         self.env.viewport_used.set(self.env.viewport_used.get() || cx.viewport_used.get());
         self.relative_results.borrow_mut().insert(key, ok);
         ok
@@ -610,6 +625,7 @@ impl<'a> Pass<'a> {
 
     fn match_rules(&mut self, data: &FastMap<NodeId, ElementData>, node: NodeId, e: &Element, visited: bool) {
         self.matched.clear();
+        self.env.tree.node.set(Some(node));
         let doc = self.doc;
         if !doc.has_shadow_trees() {
             return self.match_set(data, node, e, visited, Scope { stylist: self.stylist, shadow: None, depth: 0, set: RuleSet::Own, tree: RuleTree::Own });
@@ -769,7 +785,7 @@ impl<'a> Pass<'a> {
         }
     }
 
-    fn style_from(&mut self, applied: &[Applied], input: &ElementInput, visited: bool) -> Rc<ComputedStyle> {
+    fn style_from(&mut self, data: &FastMap<NodeId, ElementData>, applied: &[Applied], input: &ElementInput, visited: bool) -> Rc<ComputedStyle> {
         let root_size = input.root_font.map_or(0, |f| f.font_size.0.to_bits());
         let bits = |v: Option<f32>| v.map_or(u64::MAX, |v| u64::from(v.to_bits()));
         let extra = u64::from(root_size)
@@ -802,7 +818,21 @@ impl<'a> Pass<'a> {
             // Con los mismos alcances es el mismo estilo: componentes iguales lo comparten.
             return scoped_names(e.style.clone(), &e.name_from, applied, input);
         }
-        let mut style = cascade(applied, input, &self.env, &mut self.scratch);
+        let used = self.env.tree.used.replace(false);
+        // Lo que una `@function` necesita saber de este elemento.
+        let node = self.env.tree.node.get();
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let origin = input.parent.filter(|_| input.pseudo).map(|p| &**p);
+        let container = |c: &ContainerCondition| node.is_some_and(|n| self.container_matches(data, n, origin, c));
+        let calls =
+            Calls { doc: self.doc, stylist: self.stylist, scoped: self.scoped, node, container: &container, count: Cell::new(0), used: Cell::new(false) };
+        let mut style = cascade(applied, input, &self.env, &mut scratch, &calls);
+        // Con sombras o contenedores, los mismos bloques pueden llamar a otra cosa en otro sitio.
+        let called = calls.used.get() && (self.doc.has_shadow_trees() || self.stylist.containers.len() > 1);
+        self.scratch = scratch;
+        // Lo que depende de la posicion no sirve para otro elemento.
+        let counted = self.env.tree.used.replace(false);
+        self.env.tree.used.set(used || counted);
         for recent in &self.cache.recent {
             style.share_groups(recent);
         }
@@ -812,7 +842,7 @@ impl<'a> Pass<'a> {
             self.cache.recent.pop_front();
         }
         self.cache.recent.push_back(style.clone());
-        if cacheable {
+        if cacheable && !counted && !called {
             if self.cache.map.len() >= MAX_CACHE_ENTRIES {
                 self.cache.map.clear();
             }
@@ -850,6 +880,7 @@ impl<'a> Pass<'a> {
     #[allow(clippy::type_complexity)]
     fn position_tries(
         &mut self,
+        data: &FastMap<NodeId, ElementData>,
         node: NodeId,
         style: &ComputedStyle,
         applied: &[Applied],
@@ -882,7 +913,7 @@ impl<'a> Pass<'a> {
                     fallback: true,
                 });
                 Applied::sort(&mut all);
-                Some((rule, self.style_from(&all, input, false)))
+                Some((rule, self.style_from(data, &all, input, false)))
             })
             .collect();
         Some(tries)
@@ -902,6 +933,8 @@ impl<'a> Pass<'a> {
         let mut own: Vec<Applied> = Vec::new();
         let own_depth =
             if self.doc.has_shadow_trees() { self.doc.containing_shadow_root(node).map_or(0, |r| crate::shadow::tree_depth(self.doc, r)) } else { 0 };
+        self.env.tree.depth.set(own_depth);
+        self.env.tree.used.set(false);
         let author = move |block: Rc<DeclarationBlock>, attached: bool, order: u32| {
             let has = |i: bool| block.declarations().iter().any(|d| d.important == i);
             let present = [(false, has(false)), (true, has(true))];
@@ -983,13 +1016,13 @@ impl<'a> Pass<'a> {
                 }
             }
         };
-        let mut style = self.style_from(&applied, &input, false);
+        let mut style = self.style_from(data, &applied, &input, false);
         lift(&mut style);
         let mut parent_dep = self.scratch.parent_dep;
         let mut var_refs = self.scratch.var_refs.clone();
         let own_vars = self.scratch.own_vars.clone();
         let mut declared_indep = self.scratch.declared_indep;
-        if let Some(tries) = self.position_tries(node, &style, &applied, &input) {
+        if let Some(tries) = self.position_tries(data, node, &style, &applied, &input) {
             let mut styles = Vec::with_capacity(tries.len());
             for t in tries {
                 styles.push(t.map(|(rule, mut style)| {
@@ -1012,7 +1045,7 @@ impl<'a> Pass<'a> {
             input.animated = None;
             input.animated_custom = None;
             input.root_font = root_base.as_ref().or(input.root_font);
-            let mut base = self.style_from(&applied, &input, false);
+            let mut base = self.style_from(data, &applied, &input, false);
             lift(&mut base);
             Some(base).filter(|b| moving || **b != *style)
         } else {
@@ -1056,8 +1089,8 @@ impl<'a> Pass<'a> {
                     pseudo: true,
                     no_contents: false,
                 };
-                let mut ps = self.style_from(&applied, &input, false);
-                if let Some(tries) = self.position_tries(node, &ps, &applied, &input) {
+                let mut ps = self.style_from(data, &applied, &input, false);
+                if let Some(tries) = self.position_tries(data, node, &ps, &applied, &input) {
                     let styles = tries.into_iter().map(|t| t.map(|(rule, style)| PositionTryStyle { rule, style })).collect();
                     Rc::make_mut(&mut ps).position_tries = Some(styles);
                 }
@@ -1079,7 +1112,7 @@ impl<'a> Pass<'a> {
                         input.animated = None;
                         input.animated_custom = None;
                         input.root_font = root_base.as_ref().or(input.root_font);
-                        let mut b = self.style_from(&applied, &input, false);
+                        let mut b = self.style_from(data, &applied, &input, false);
                         if pseudo == PseudoElement::Backdrop {
                             lift(&mut b);
                         }
@@ -1112,7 +1145,7 @@ impl<'a> Pass<'a> {
                 pseudo: false,
                 no_contents: no_contents(e),
             };
-            let v = self.style_from(&applied, &input, true);
+            let v = self.style_from(data, &applied, &input, true);
             var_refs = var_refs.union(&self.scratch.var_refs);
             if self.scratch.own_vars.is_some() {
                 var_refs = crate::custom::VarRefs::All;
@@ -1122,6 +1155,9 @@ impl<'a> Pass<'a> {
         } else {
             None
         };
+        if self.env.tree.used.replace(false) {
+            self.env.tree.users.borrow_mut().push((node, false));
+        }
         ElementData { style, base, visited, pseudos, pseudo_base: pseudo_base.into(), stamp: 0, forced: false, parent_dep, var_refs, own_vars, declared_indep }
     }
 }
@@ -1237,6 +1273,8 @@ impl StyleEngine {
             grown: 0,
             stylist_quirks: false,
             data: FastMap::default(),
+            counting: Counting::default(),
+            recounted: FastMap::default(),
             sibling_parents: FastMap::default(),
             dirty: Dirty { all: true, ..Dirty::default() },
             cache: StyleCache::default(),
@@ -1953,6 +1991,13 @@ impl StyleEngine {
     /// Marca los hermanos a los que puede afectar que cambie lo que hay entre `prev` y
     /// `next` (un nodo insertado o retirado), y al padre si depende de su contenido.
     fn structure_changed(&mut self, doc: &Document, node: NodeId, parent: Option<NodeId>, prev: Option<NodeId>, next: Option<NodeId>) {
+        // Solo los elementos cuentan como hermanos.
+        if !self.counting.is_empty()
+            && let Some(p) = parent.filter(|p| self.counting.contains_key(p))
+            && doc.get(node).is_none_or(|n| n.as_element().is_some())
+        {
+            self.dirty.counting.insert(p, ());
+        }
         let Some(deps) = self.deps() else { return self.invalidate_all() };
         if deps.has && deps.may_affect_has(doc, node, next) {
             self.invalidate_has(doc, parent, prev);
@@ -2008,6 +2053,27 @@ impl StyleEngine {
         }
     }
 
+    /// Marca a quien usa su posicion bajo `parent`, cuyos hijos cambiaron.
+    fn mark_counting(&mut self, doc: &Document, parent: NodeId) {
+        let Some(users) = self.counting.get_mut(&parent) else { return };
+        // Lo que ya no cuelga de ahi vuelve a apuntarse cuando se calcule donde este.
+        users.retain(|n, _| doc.get(*n).is_some_and(|x| x.parent() == Some(parent)));
+        let marked: Vec<(NodeId, bool)> = users.iter().map(|(n, s)| (*n, *s)).collect();
+        if marked.is_empty() {
+            self.counting.remove(&parent);
+        }
+        for (node, subtree) in marked {
+            self.recounted.insert(node, ());
+            self.mark(node, subtree);
+        }
+    }
+
+    /// `node` se marco porque cambiaron sus hermanos: lo que se calculo aparte de su estilo con su
+    /// posicion (los fotogramas clave) hay que rehacerlo aunque el estilo no cambie.
+    pub fn take_recounted(&mut self, node: NodeId) -> bool {
+        !self.recounted.is_empty() && self.recounted.remove(&node).is_some()
+    }
+
     /// Un `<source>` de un `<picture>` da medidas a sus `<img>`: si es eso lo que cambio (o algo
     /// que ya no existe), se recalculan.
     fn sources_changed(&mut self, doc: &Document, source: NodeId, parent: Option<NodeId>) {
@@ -2044,11 +2110,15 @@ impl StyleEngine {
             }
             let shadow = doc.has_shadow_trees();
             self.sibling_parents.remove(&node);
+            self.counting.remove(&node);
+            self.recounted.remove(&node);
             for d in doc.descendants(node) {
                 if self.data.remove(&d).is_some() {
                     note(&mut self.removed, d);
                 }
                 self.sibling_parents.remove(&d);
+                self.counting.remove(&d);
+                self.recounted.remove(&d);
             }
             if shadow {
                 for d in doc.shadow_including_inclusive_descendants(node) {
@@ -2294,6 +2364,9 @@ impl StyleEngine {
                 }
             }
         }
+        for (parent, ()) in std::mem::take(&mut self.dirty.counting) {
+            self.mark_counting(doc, parent);
+        }
         if !self.dirty.has_anchors.is_empty() || !self.dirty.sibling_scans.is_empty() {
             let s = self.deps().unwrap_or_else(|| stylist.deps.clone());
             self.mark_has_subjects(doc, &s);
@@ -2313,6 +2386,8 @@ impl StyleEngine {
             self.animated_custom.retain(|n, _| doc.get(*n).is_some());
             self.animated_pseudo.retain(|k, _| doc.get(k.0).is_some());
             self.data.retain(|n, _| doc.get(*n).is_some());
+            self.counting.retain(|n, _| doc.get(*n).is_some());
+            self.recounted.retain(|n, _| doc.get(*n).is_some());
             self.needs_sweep = false;
         }
         self.stamp = self.stamp.wrapping_add(1);
@@ -2333,6 +2408,7 @@ impl StyleEngine {
         let var_budget = Cell::new(MAX_PASS_VAR_BYTES);
         let viewport_used = Cell::new(false);
         let quirks = doc.quirks_mode == QuirksMode::Quirks;
+        let tree = TreeCounts::new(doc);
         let mut cx_visited = MatchContext::new(doc, state);
         cx_visited.visited = VisitedMode::Revealed;
         let root = doc.document_element();
@@ -2352,6 +2428,7 @@ impl StyleEngine {
                 var_budget: &var_budget,
                 viewport_used: &viewport_used,
                 registry: &registry,
+                tree: &tree,
             },
             quirks,
             cache: &mut self.cache,
@@ -2598,6 +2675,7 @@ impl StyleEngine {
             }
         }
         let stats = pass.stats;
+        tree.remember(&mut self.counting);
         for cx in [&pass.cx, &pass.cx_visited] {
             for (p, bits) in cx.take_sibling_parents() {
                 *self.sibling_parents.entry(p).or_insert(0) |= bits;
@@ -2834,6 +2912,7 @@ impl StyleEngine {
         let var_budget = Cell::new(MAX_PASS_VAR_BYTES);
         let viewport_used = Cell::new(false);
         let quirks = doc.quirks_mode == QuirksMode::Quirks;
+        let tree = TreeCounts::new(doc);
         let root = doc.document_element();
         let mut pass = Pass {
             doc,
@@ -2851,6 +2930,7 @@ impl StyleEngine {
                 var_budget: &var_budget,
                 viewport_used: &viewport_used,
                 registry: &registry,
+                tree: &tree,
             },
             quirks,
             cache: &mut self.cache,
@@ -2918,6 +2998,7 @@ impl StyleEngine {
                 None => Some(d.style),
             };
         }
+        tree.remember(&mut self.counting);
         for cx in [&pass.cx, &pass.cx_visited] {
             for (p, bits) in cx.take_sibling_parents() {
                 *self.sibling_parents.entry(p).or_insert(0) |= bits;
@@ -2970,14 +3051,14 @@ impl StyleEngine {
                 pseudo: true,
                 no_contents: false,
             };
-            let style = pass.style_from(&list, &input, false);
+            let style = pass.style_from(&self.data, &list, &input, false);
             if !timed {
                 return style;
             }
             // Con `:past` y `:future` no se cambia la letra (WebVTT): sale de las demas reglas.
             Applied::sort(&mut fonts);
             let mut own = (*style).clone();
-            own.font = pass.style_from(&fonts, &input, false).font.clone();
+            own.font = pass.style_from(&self.data, &fonts, &input, false).font.clone();
             Rc::new(own)
         })
         .unwrap_or_else(|| parent.clone())
@@ -3019,7 +3100,7 @@ impl StyleEngine {
                 pseudo: true,
                 no_contents: false,
             };
-            sets.style = pass.style_from(&list, &input, false);
+            sets.style = pass.style_from(&self.data, &list, &input, false);
             Some(sets)
         })
         .flatten()
@@ -3035,6 +3116,7 @@ impl StyleEngine {
         let root = doc.document_element().and_then(|r| self.data.get(&r));
         let (mut cache, mut inline) = (StyleCache::default(), InlineCache::default());
         let device = self.unit_device();
+        let tree = TreeCounts::new(doc);
         let root_font = root.map(|d| d.style.font.clone());
         let mut pass = Pass {
             doc,
@@ -3052,6 +3134,7 @@ impl StyleEngine {
                 var_budget: &var_budget,
                 viewport_used: &viewport_used,
                 registry: &self.registry,
+                tree: &tree,
             },
             quirks: doc.quirks_mode == QuirksMode::Quirks,
             cache: &mut cache,

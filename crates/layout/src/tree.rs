@@ -294,6 +294,9 @@ pub(crate) struct Tree {
     pub body: Option<u32>,
     /// Cajas creadas en la ultima pasada.
     pub rebuilt: usize,
+    /// Alguna caja pidio `text-box-trim`: lo que recorta depende de sus antepasados y hermanos,
+    /// asi que no se reutilizan medidas.
+    pub trims: bool,
     /// El viewport no muestra barras ni se desplaza con la rueda (`<iframe scrolling=no>`).
     pub viewport_hidden: bool,
     /// Elementos que han tenido `scroll-snap-type`: los unicos que puede haber que volver a
@@ -400,6 +403,7 @@ impl Tree {
             viewport_overflow: (Overflow::Visible, Overflow::Visible),
             body: None,
             rebuilt: 0,
+            trims: false,
             viewport_hidden: false,
             snaps: HashSet::new(),
             anchored: HashMap::new(),
@@ -435,6 +439,7 @@ impl Tree {
             self.anchored.remove(&i);
         }
         self.vertical |= computed.text.writing_mode.is_vertical();
+        self.trims |= computed.misc.text_box_trim != TextBoxTrim::None;
         if self.b(i).is(flag::TURNED) {
             self.bm(i).style = crate::vertical::turned(&computed);
             self.physical.insert(i, computed);
@@ -685,6 +690,7 @@ impl Tree {
             self.borders.clear();
             self.physical.clear();
             self.vertical = false;
+            self.trims = false;
             self.generated = Generated::default();
             self.containers.clear();
             self.islands.clear();
@@ -776,6 +782,7 @@ impl Tree {
     pub(crate) fn alloc(&mut self, b: LBox) -> u32 {
         self.rebuilt += 1;
         self.vertical |= b.style.text.writing_mode.is_vertical();
+        self.trims |= b.style.misc.text_box_trim != TextBoxTrim::None;
         if let Some(i) = self.free.pop() {
             self.boxes[i as usize] = b;
             return i;

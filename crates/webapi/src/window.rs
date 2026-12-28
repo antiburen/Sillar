@@ -2391,10 +2391,11 @@ impl Window {
         });
     }
     /// Composicion con IME en el editable: texto provisional o, con `done`, definitivo.
-    pub fn compose(&mut self, text: Option<&str>, done: bool) {
+    /// `cursor`, donde queda el cursor dentro del texto, en unidades UTF-16.
+    pub fn compose(&mut self, text: Option<&str>, done: bool, cursor: Option<usize>) {
         let text = text.map(str::to_string);
         self.run(move |cx, rt| {
-            let _ = crate::editing::compose(&cx.self_rc(), rt, text.as_deref(), done);
+            let _ = crate::editing::compose(&cx.self_rc(), rt, text.as_deref(), done, cursor);
         });
     }
 
@@ -2590,6 +2591,7 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         sillar_webapi_coord::install(cx, rt)?;
         sillar_webapi_tasks::install(cx, rt)?;
         sillar_webapi_view_transition::install(cx, rt)?;
+        sillar_webapi_editcontext::install(cx, rt)?;
         // Antes que Typed OM, que deja en orden lo que haya en `CSS`.
         sillar_webapi_cssom::install_highlights(cx, rt)?;
         sillar_webapi_typedom::install(cx, rt)?;

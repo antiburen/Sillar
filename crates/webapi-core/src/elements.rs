@@ -434,9 +434,12 @@ pub fn is_editable(d: &Document, n: NodeId) -> bool {
             if v.is_empty() || v == "true" || v == "plaintext-only" {
                 return true;
             }
-            if v == "false" {
+            if v == "false" && !d.has_edit_context(x) {
                 return false;
             }
+        }
+        if d.has_edit_context(x) {
+            return true;
         }
         cur = d.get(x).and_then(|y| y.parent()).filter(|&p| d.element(p).is_some());
     }
@@ -446,7 +449,7 @@ pub fn is_editable(d: &Document, n: NodeId) -> bool {
 /// La raiz de una zona editable por `contenteditable`: su padre no lo es.
 pub(crate) fn is_editing_host(d: &Document, n: NodeId) -> bool {
     let parent = d.get(n).and_then(|x| x.parent()).filter(|&p| d.element(p).is_some());
-    get_attr(d, n, "contenteditable").is_some() && is_editable(d, n) && !parent.is_some_and(|p| is_editable(d, p))
+    (get_attr(d, n, "contenteditable").is_some() || d.has_edit_context(n)) && is_editable(d, n) && !parent.is_some_and(|p| is_editable(d, p))
 }
 
 /// La raiz editable que contiene a `n`, sin contar `designMode`.

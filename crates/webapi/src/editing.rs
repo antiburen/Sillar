@@ -150,6 +150,23 @@ fn api(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     })?;
     native(cx, rt, natives, "canCopy", 0, |cx, _, _| boolean(sillar_webapi_core::page::transient_activation(cx)))?;
     native(cx, rt, natives, "clipboard", 3, copy)?;
+    // `EditContext` (`sillar-webapi-editcontext`): quien lo tiene y lo que le llega.
+    native(cx, rt, natives, "editContextHost", 0, |cx, rt, _| {
+        let h = sillar_webapi_editcontext::active_host(cx);
+        cx.wrap_opt(rt, h)
+    })?;
+    native(cx, rt, natives, "hasEditContext", 1, |cx, rt, call| boolean(cx.node_of(rt, call.arg(0)).is_some_and(|n| cx.doc().has_edit_context(n))))?;
+    native(cx, rt, natives, "editContextInput", 2, |cx, rt, call| {
+        if editing(cx)
+            && let Some(h) = sillar_webapi_editcontext::active_host(cx)
+        {
+            sillar_webapi_editcontext::input(cx, rt, h, call.arg(0), call.arg(1))?;
+        }
+        Ok(Value::UNDEFINED)
+    })?;
+    native(cx, rt, natives, "editContextCompose", 4, |cx, rt, call| {
+        Ok(Value::boolean(editing(cx) && sillar_webapi_editcontext::compose(cx, rt, call.arg(0), call.arg(1), call.arg(2), call.arg(3))?))
+    })?;
     let originals = crate::originals::table(cx, rt)?;
     let api = call(cx, rt, init, Value::UNDEFINED, &[natives, originals])?;
     cx.slot_set(rt, holder, "editApi", api)?;
@@ -269,12 +286,13 @@ pub(crate) fn user(cx: &Rc<Cx>, rt: &mut Runtime, edit: &UserEdit) -> Res<()> {
 }
 
 /// Composicion con IME: el texto provisional o, con `done`, el definitivo.
-pub(crate) fn compose(cx: &Rc<Cx>, rt: &mut Runtime, value: Option<&str>, done: bool) -> Res<()> {
+pub(crate) fn compose(cx: &Rc<Cx>, rt: &mut Runtime, value: Option<&str>, done: bool, cursor: Option<usize>) -> Res<()> {
     let api = api(cx, rt)?;
     let f = get(cx, rt, api, "compose")?;
     let value = text(cx, rt, value)?;
     let keep = rt.root(value);
-    edit_command(cx, rt, |rt| call(cx, rt, f, Value::UNDEFINED, &[value, Value::boolean(done)])).map_err(|e| own_error(cx, rt, e))?;
+    let cursor = cursor.map_or(Value::NULL, |c| Value::number(c as f64));
+    edit_command(cx, rt, |rt| call(cx, rt, f, Value::UNDEFINED, &[value, Value::boolean(done), cursor])).map_err(|e| own_error(cx, rt, e))?;
     drop(keep);
     Ok(())
 }
@@ -319,9 +337,9 @@ fn input_event(cx: &Cx, rt: &mut Runtime, call_: &CallInfo, name: &str, cancelab
     }
     let go = events::dispatch(cx, rt, Tgt::Node(n), call_.arg(0), ev, d)?;
     // Lo tecleado en un editable se anuncia ademas con `textInput` (al partir la linea, con "\n").
-    // Lo compuesto, solo con el texto definitivo.
+    // Lo compuesto, solo con el texto definitivo. Con `EditContext` no lo hay.
     let typed = matches!(kind.as_str(), "insertText" | "insertLineBreak" | "insertParagraph") || rt.to_boolean(call_.arg(6));
-    if !go || name != "beforeinput" || !typed {
+    if !go || name != "beforeinput" || !typed || cx.doc().has_edit_context(n) {
         return Ok(Value::boolean(go));
     }
     let (ev, d) = events::new_trusted_event(cx, rt, "TextEvent", "textInput", true, true)?;

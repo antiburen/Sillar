@@ -35,6 +35,7 @@ sillar-webapi-capture.workspace = true
 sillar-webapi-codecs.workspace = true
 sillar-webapi-decoders.workspace = true
 sillar-webapi-devices.workspace = true
+sillar-webapi-editcontext.workspace = true
 sillar-webapi-fsaccess.workspace = true
 sillar-webapi-fonts.workspace = true
 sillar-webapi-audio.workspace = true

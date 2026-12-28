@@ -46,6 +46,9 @@
 0:Window.CSSConditionRule w-c function
 0:Window.CSSContainerRule w-c function
 0:Window.CSSFontFaceRule w-c function
+0:Window.CSSFunctionDeclarations w-c function
+0:Window.CSSFunctionDescriptors w-c function
+0:Window.CSSFunctionRule w-c function
 0:Window.CSSGroupingRule w-c function
 0:Window.CSSImageValue w-c function
 0:Window.CSSImportRule w-c function
@@ -102,6 +105,7 @@
 0:Window.ChannelMergerNode w-c function
 0:Window.ChannelSplitterNode w-c function
 0:Window.ChapterInformation w-c function
+0:Window.CharacterBoundsUpdateEvent w-c function
 0:Window.CharacterData w-c function
 0:Window.Clipboard w-c function
 0:Window.ClipboardEvent w-c function
@@ -150,6 +154,7 @@
 0:Window.DocumentType w-c function
 0:Window.DragEvent w-c function
 0:Window.DynamicsCompressorNode w-c function
+0:Window.EditContext w-c function
 0:Window.Element w-c function
 0:Window.ElementInternals w-c function
 0:Window.EncodedAudioChunk w-c function
@@ -540,10 +545,13 @@
 0:Window.TextEncoder w-c function
 0:Window.TextEncoderStream w-c function
 0:Window.TextEvent w-c function
+0:Window.TextFormat w-c function
+0:Window.TextFormatUpdateEvent w-c function
 0:Window.TextTrack w-c function
 0:Window.TextTrackCue w-c function
 0:Window.TextTrackCueList w-c function
 0:Window.TextTrackList w-c function
+0:Window.TextUpdateEvent w-c function
 0:Window.TimeRanges w-c function
 0:Window.ToggleEvent w-c function
 0:Window.Touch w-c function

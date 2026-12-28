@@ -20,11 +20,11 @@ impl Doc {
             } else if done {
                 self.insert(n, text);
             }
-        } else if self.editing_root().is_some() {
+        } else if self.editing_root().is_some() || self.edit_context_host().is_some() {
             let text = truncate(text, MAX_COMPOSITION).to_string();
             if going || !done && !text.is_empty() {
                 self.input.composing = self.view.ui.focus.filter(|_| !done);
-                self.user_compose(Some(text), done);
+                self.user_compose(Some(text), done, cursor);
             } else if done {
                 self.user_edit("insertText", Some(text), None, None);
             }
@@ -61,9 +61,12 @@ impl Doc {
             if self.input.composing.take().is_some() {
                 self.dispatch(n, DomEvent::Composition("compositionend", String::new()));
             }
-        } else if self.editing_root().is_some() {
+        } else if self.editing_root().is_some() || self.edit_context_host().is_some() {
             self.input.composing = None;
-            self.user_compose(Some(String::new()), true);
+            self.user_compose(Some(String::new()), true, None);
+        } else {
+            // Ya no hay donde escribir (se quito el `editContext`): no queda composicion.
+            self.input.composing = None;
         }
     }
 
@@ -90,7 +93,7 @@ impl Doc {
             let kept = self.view.shared.forms.borrow_mut().get_mut(n).map(|c| c.edit.keep_preedit()).unwrap_or_default();
             self.dispatch(n, DomEvent::Composition("compositionend", kept));
         } else {
-            self.user_compose(None, true);
+            self.user_compose(None, true, None);
         }
     }
 }

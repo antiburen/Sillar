@@ -47,6 +47,8 @@ pub struct RawValue {
     pub shorthand: Option<ShorthandId>,
     /// Propiedades personalizadas a las que hace referencia (con `var()`).
     pub deps: Box<[Box<str>]>,
+    /// Llama a alguna `--funcion()`: lo que use no se sabe por `deps`.
+    pub calls: bool,
     pub base: Option<Rc<str>>,
     pub quirks: bool,
 }
@@ -280,6 +282,23 @@ fn tokens_are_sane(p: &Parser) -> bool {
     !p.tokens().iter().any(|t| matches!(t.token, Token::BadString | Token::BadUrl))
 }
 
+/// Una declaracion de un bloque de `@function`: una local o `result`, sin `!important`.
+#[doc(hidden)] // interno de sillar-css
+pub fn parse_function_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) -> bool {
+    let result = name.eq_ignore_ascii_case("result");
+    if !result && !(name.starts_with("--") && name.len() > 2) || split_important(value).1 {
+        return false;
+    }
+    let ok = parse_declaration(if result { "--result" } else { name }, value, opts, out);
+    if ok
+        && result
+        && let Some(d) = out.last_mut()
+    {
+        d.id = DeclId::Custom("result".into());
+    }
+    ok
+}
+
 /// Interpreta una declaracion y anade sus longhands a `out`. `false` si no es valida.
 #[doc(hidden)] // interno de sillar-css
 pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &mut Vec<Declaration>) -> bool {
@@ -293,8 +312,12 @@ pub fn parse_declaration(name: &str, value: &Parser, opts: &ParseOptions, out: &
         q.ident().and_then(CssWide::from_keyword).filter(|_| q.at_end())
     };
     let (has_vars, deps) = references(p.tokens());
+    let calls = has_vars && crate::custom::has_calls(p.tokens());
+    if calls && !crate::custom::valid_calls(&mut p.clone()) {
+        return false;
+    }
     let raw = |shorthand, deps: Vec<Box<str>>| {
-        Value::Raw(Rc::new(RawValue { text: text.into(), has_vars, shorthand, deps: deps.into(), base: opts.base.clone(), quirks: opts.quirks }))
+        Value::Raw(Rc::new(RawValue { text: text.into(), has_vars, shorthand, deps: deps.into(), calls, base: opts.base.clone(), quirks: opts.quirks }))
     };
     // Los tramos de `var()` y las propiedades propias se leen como hasta ahora.
     let toks = View::new(p.tokens(), p.pos());
@@ -418,6 +441,8 @@ thread_local! {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeclarationBlock {
     decls: Vec<Declaration>,
+    /// Es de un `@function`: solo admite locales y `result`.
+    function: bool,
 }
 
 impl DeclarationBlock {
@@ -447,7 +472,39 @@ impl DeclarationBlock {
             index.insert(d.id.clone(), slots.len());
             slots.push(Some(d));
         }
-        Self { decls: slots.into_iter().flatten().collect() }
+        Self { decls: slots.into_iter().flatten().collect(), function: false }
+    }
+
+    /// El mismo bloque como el de un `@function`.
+    #[doc(hidden)] // interno de sillar-css
+    pub fn into_function(self) -> Self {
+        Self { function: true, ..self }
+    }
+
+    pub fn is_function(&self) -> bool {
+        self.function
+    }
+
+    /// El `cssText` de un bloque de `@function`.
+    pub fn parse_function(text: &str, opts: &ParseOptions) -> Self {
+        let src = crate::token::preprocess(text);
+        let toks = tokenize(&src);
+        let mut decls = Vec::new();
+        for (name, value) in descriptors(&mut Parser::new(&src, &toks)) {
+            parse_function_declaration(name, &value, opts, &mut decls);
+        }
+        Self::from_declarations(decls).into_function()
+    }
+
+    /// El nombre de una propiedad como lo entiende este bloque.
+    fn property_id(&self, name: &str) -> Option<PropertyId> {
+        if !self.function {
+            return PropertyId::parse(name);
+        }
+        match name {
+            _ if name.eq_ignore_ascii_case("result") => Some(PropertyId::Custom("result".into())),
+            _ => name.starts_with("--").then(|| PropertyId::Custom(name.into())),
+        }
     }
 
     pub fn declarations(&self) -> &[Declaration] {
@@ -531,7 +588,7 @@ impl DeclarationBlock {
     pub fn property_value(&self, name: &str) -> String {
         let _specified = Specified::begin();
         let mut out = String::new();
-        match PropertyId::parse(name) {
+        match self.property_id(name) {
             Some(PropertyId::Shorthand(s)) => return self.shorthand_value(s).unwrap_or_default(),
             Some(PropertyId::Longhand(l)) => {
                 if let Some(d) = self.find(&DeclId::Longhand(l)) {
@@ -550,7 +607,7 @@ impl DeclarationBlock {
 
     /// `getPropertyPriority()`.
     pub fn property_is_important(&self, name: &str) -> bool {
-        match PropertyId::parse(name) {
+        match self.property_id(name) {
             Some(PropertyId::Shorthand(s)) => self.shorthand_parts(s).is_some_and(|p| p[0].important),
             Some(PropertyId::Longhand(l)) => self.find(&DeclId::Longhand(l)).is_some_and(|d| d.important),
             Some(PropertyId::Custom(n)) => self.find(&DeclId::Custom(n)).is_some_and(|d| d.important),
@@ -574,7 +631,11 @@ impl DeclarationBlock {
         }
         let mut new = PARSED.take();
         new.clear();
-        if !parse_declaration(name, &p, opts, &mut new) {
+        let parsed = match self.function {
+            true => !important && parse_function_declaration(name, &p, opts, &mut new),
+            false => parse_declaration(name, &p, opts, &mut new),
+        };
+        if !parsed {
             PARSED.set(new);
             return false;
         }
@@ -601,7 +662,7 @@ impl DeclarationBlock {
 
     /// `removeProperty()`: devuelve el valor que tenia, o `None` si no estaba.
     pub fn remove_property(&mut self, name: &str) -> Option<String> {
-        let id = PropertyId::parse(name)?;
+        let id = self.property_id(name)?;
         let old = self.property_value(name);
         let before = self.decls.len();
         match &id {

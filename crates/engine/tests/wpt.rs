@@ -10,6 +10,7 @@ mod common;
 mod wpt_credentials;
 mod wptserve;
 use common::*;
+use sillar_engine::host::{Key, Modifiers};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -80,11 +81,34 @@ fn out_of_memory() -> (usize, usize, String) {
     (0, 0, format!("memoria: el archivo paso de {} MB", CAP.get() >> 20))
 }
 
-/// `testdriver-vendor.js` del arnes: los clics de `test_driver` son clics de verdad del motor.
+/// `testdriver-vendor.js` del arnes: los clics de `test_driver` son clics de verdad del motor, y
+/// lo mismo el tabulador (las demas teclas no se dan).
 const TESTDRIVER: &str = r#"
 window.__clicks = [];
 if (window.test_driver_internal) {
   test_driver_internal.click = (element, at) => new Promise(done => __clicks.push({ x: Math.round(at.x), y: Math.round(at.y), done }));
+  window.__keys = [];
+  const TAB = '\uE004', SHIFT_KEY = '\uE008';
+  const tabs = list => list.reduce((last, shift) => last.then(() => new Promise(done => __keys.push({ shift, done }))), Promise.resolve());
+  const send = test_driver_internal.send_keys, sequence = test_driver_internal.action_sequence;
+  test_driver_internal.send_keys = (element, keys) => {
+    if (keys !== TAB) return send.call(test_driver_internal, element, keys);
+    element.focus();
+    return tabs([false]);
+  };
+  test_driver_internal.action_sequence = (actions, context) => {
+    const list = [];
+    for (const source of actions.filter(s => s.type === 'key')) {
+      let shift = false;
+      for (const a of source.actions) {
+        if (a.type === 'keyDown' && a.value === TAB) list.push(shift);
+        else if (a.type === 'keyDown' && a.value === SHIFT_KEY) shift = true;
+        else if (a.type === 'keyUp' && a.value === SHIFT_KEY) shift = false;
+        else if (a.type !== 'pause' && a.value !== TAB) return sequence.call(test_driver_internal, actions, context);
+      }
+    }
+    return tabs(list);
+  };
 }
 "#;
 
@@ -133,6 +157,17 @@ fn serve_picture_in_picture(t: &mut Test) {
             Ask::Exit => t.page.picture_in_picture(&mut t.host, player, Event::Left, 0, 0),
             Ask::Update => {}
         }
+    }
+}
+
+/// Da los tabuladores que pidio `test_driver`, uno por vuelta.
+fn serve_keys(t: &mut Test) {
+    let next = t.page.eval(&mut t.host, "self.__keys && __keys.length ? (__keys[0].shift ? 'back' : 'on') : ''");
+    let next = next.and_then(|r| r.ok()).map(|r| r.trim_matches('"').to_string()).unwrap_or_default();
+    if !next.is_empty() {
+        let mods = Modifiers { shift: next == "back", ..Modifiers::default() };
+        t.key_with(Key::Tab, mods);
+        let _ = t.page.eval(&mut t.host, "__keys.shift().done()");
     }
 }
 
@@ -404,6 +439,7 @@ fn run_one(root: &Path, url_path: &str, html: Option<&str>, extra: &[(String, St
         // Antes que los clics: con el raton aun bloqueado, el clic iria al elemento bloqueado.
         serve_pointer_lock(&mut t);
         serve_clicks(&mut t);
+        serve_keys(&mut t);
         serve_fullscreen(&mut t);
         serve_picture_in_picture(&mut t);
         passkeys.serve(&mut t);
