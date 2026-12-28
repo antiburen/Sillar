@@ -239,6 +239,28 @@ fn line_breaking_next_to_floats_scales_linearly() {
     }
 }
 
+/// Muchos flotados no cuestan al cuadrado: cada consulta de hueco mira unas pocas franjas, no todos los anteriores.
+#[test]
+fn many_floats_are_not_quadratic() {
+    let wide = |floats: String| format!("<div style=\"width:100000px\">{floats}</div>");
+    let float = |css: &str| format!("<div style=\"float:left;width:10px;height:10px;{css}\"></div>");
+    let n = 4000;
+    let cases = [
+        ("en una fila", wide(float("").repeat(n))),
+        ("en una fila por la derecha", wide(float("float:right").repeat(n))),
+        // Cada uno mas bajo que el anterior: ninguna franja se junta con otra.
+        ("en escalera", wide((0..n).map(|i| float(&format!("height:{}px", n - i))).collect())),
+        // Uno muy alto delante impide al recorrido parar antes de llegar al principio.
+        ("apilados junto a uno muy alto", float("float:right;height:1000000px") + &float("clear:left;height:1px").repeat(n)),
+    ];
+    for (name, body) in cases {
+        let mut p = page(&body);
+        p.layout.invalidate_all();
+        let steps = p.update().float_steps;
+        assert!(steps > 0 && steps < 20 * n, "{name}: {steps} pasos con {n} flotados");
+    }
+}
+
 #[test]
 fn balanced_and_pretty_wrapping_work_is_bounded() {
     if !has_fonts() {

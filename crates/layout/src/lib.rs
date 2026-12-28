@@ -26,6 +26,7 @@ mod caret;
 mod classify;
 mod engine;
 mod flex;
+mod float_index;
 mod float_shape;
 mod fragment;
 mod gaps;

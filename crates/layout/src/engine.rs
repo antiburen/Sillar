@@ -30,6 +30,8 @@ pub struct LayoutStats {
     /// Segmentos que examino el corte de lineas, contando cada repeticion: mide el trabajo de
     /// partir en lineas sin depender del reloj.
     pub line_steps: usize,
+    /// Flotados y franjas que miraron las consultas de huecos entre flotados.
+    pub float_steps: usize,
     /// Estilos de elementos comparados con los de la pasada anterior para ver que cambio.
     pub compared: usize,
 }

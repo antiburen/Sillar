@@ -5,6 +5,7 @@
 
 use crate::classify::pct_height;
 use crate::engine::{Engine, margins, padding, ratio_of, rtl, style_border};
+use crate::float_index::{FloatIndex, SCAN_LIMIT};
 use crate::float_shape::{FloatBoxes, FloatShape, shape_margin};
 use crate::fragment::*;
 use crate::geom::{Rect, Sides, snap};
@@ -14,7 +15,7 @@ use crate::positioned::relative_offset;
 use crate::tree::{Kind, NONE, Part, flag::*};
 use sillar_css::ComputedStyle;
 use sillar_css::values::*;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 /// Holgura al comparar alturas, menor que 1/64 px: absorbe el redondeo de las sumas.
@@ -29,6 +30,10 @@ pub(crate) struct Bfc {
     /// El borde inferior mas bajo de cada lado (derecha, izquierda): lo que libra `clear` sin
     /// recorrer todos los flotados.
     lowest: [Option<f32>; 2],
+    /// Las franjas de los flotados, desde que una consulta tiene que mirar muchos: ya no se recorren.
+    index: OnceCell<Box<FloatIndex>>,
+    /// Flotados y franjas que han mirado las consultas (`LayoutStats::float_steps`).
+    steps: Cell<usize>,
     /// Ningun flotado puede quedar por encima de los anteriores.
     last_top: f32,
     /// Alguno tiene `shape-outside`.
@@ -52,13 +57,33 @@ impl Bfc {
         let side = &mut self.lowest[usize::from(f.left)];
         *side = Some(side.map_or(f.rect.bottom(), |d| d.max(f.rect.bottom())));
         self.shaped |= f.shape.is_some();
+        if let Some(index) = self.index.get_mut() {
+            index.add(&f);
+        }
         self.floats.push(f);
     }
 
     /// Flotados que llegan mas abajo de `y`.
     fn below(&self, y: f32) -> impl Iterator<Item = &FloatBox> {
         let y = y + SLACK;
-        self.floats.iter().zip(&self.deepest).rev().take_while(move |(_, d)| **d > y).map(|(f, _)| f).filter(move |f| f.rect.bottom() > y)
+        let reaching = self.floats.iter().zip(&self.deepest).rev().take_while(move |(_, d)| **d > y);
+        reaching.inspect(|_| self.count(1)).map(|(f, _)| f).filter(move |f| f.rect.bottom() > y)
+    }
+
+    fn count(&self, steps: usize) {
+        self.steps.set(self.steps.get() + steps);
+    }
+
+    /// Tras un recorrido que empezo con `before` pasos: si ha sido largo, las siguientes van por el indice.
+    fn index_if_long(&self, before: usize) {
+        if self.steps.get() - before > SCAN_LIMIT {
+            self.index.get_or_init(|| Box::new(FloatIndex::new(&self.floats)));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn indexed(&self) -> bool {
+        self.index.get().is_some()
     }
 
     fn touch(&self, y: f32) {
@@ -73,13 +98,23 @@ impl Bfc {
     /// Hueco entre flotados en la franja `[y, y + h)`, dentro de `[l, r]`.
     pub fn band(&self, y: f32, h: f32, l: f32, r: f32) -> (f32, f32) {
         self.touch(y);
+        if let Some(index) = self.index.get() {
+            let mut seen = 0;
+            let band = index.band(y + SLACK, y + h.max(0.02), l, r, &mut seen);
+            self.count(seen);
+            if let Some(band) = band {
+                return band;
+            }
+        }
         let (mut a, mut b) = (l, r);
+        let before = self.steps.get();
         for f in self.below(y) {
             if f.rect.y >= y + h.max(0.02) || f.rect.h <= 0.0 {
                 continue;
             }
             if f.left { a = a.max(f.rect.right()) } else { b = b.min(f.rect.x) }
         }
+        self.index_if_long(before);
         (a, b)
     }
 
@@ -120,7 +155,14 @@ impl Bfc {
 
     /// Siguiente altura en la que termina algun flotado.
     pub fn next_edge(&self, y: f32) -> Option<f32> {
-        self.below(y).map(|f| f.rect.bottom()).reduce(f32::min)
+        if let Some(index) = self.index.get() {
+            self.count(1);
+            return index.next_bottom(y + SLACK);
+        }
+        let before = self.steps.get();
+        let edge = self.below(y).map(|f| f.rect.bottom()).reduce(f32::min);
+        self.index_if_long(before);
+        edge
     }
 
     fn place(&mut self, size: (f32, f32), left: bool, shape: Option<Rc<FloatShape>>, (y, l, r): (f32, f32, f32)) -> (f32, f32) {
@@ -361,6 +403,8 @@ impl Engine<'_> {
         if is_root && let Some(y) = bfc.clamped {
             flow.y = y;
         }
+        // Ya no se consulta mas el contexto propio (el de una caja que comparte el de fuera esta sin usar).
+        self.stats.float_steps += own.steps.get();
         if let Some(h) = self.contained_height(b) {
             flow.y = area.y + h;
         }

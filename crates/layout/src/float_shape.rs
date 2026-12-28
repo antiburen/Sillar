@@ -394,4 +394,22 @@ mod tests {
         assert_eq!(at.0, 0.0);
         assert_eq!(t.extent(80.0, 100.0).unwrap().1, 100.0);
     }
+
+    /// Con muchos flotados las cajas van por el indice de franjas, pero las lineas siguen la forma.
+    #[test]
+    fn lines_follow_the_shape_also_among_many_floats() {
+        use crate::block::Bfc;
+        use crate::fragment::FloatBox;
+        let mut bfc = Bfc::default();
+        for i in 0..200 {
+            let right = Rect::new(900.0 - i as f32, 0.0, 1.0, 300.0);
+            bfc.add(FloatBox { rect: right, left: false, shape: None });
+        }
+        bfc.band(0.0, 25.0, 0.0, 1000.0);
+        assert!(bfc.indexed());
+        bfc.add(FloatBox { rect: Rect::new(0.0, 0.0, 100.0, 100.0), left: true, shape: Some(Rc::new(triangle(0.0))) });
+        assert_eq!(bfc.band(0.0, 25.0, 0.0, 1000.0), (100.0, 701.0));
+        let line = bfc.line_band(0.0, 25.0, 0.0, 1000.0);
+        assert!((line.0 - 25.0).abs() < 0.1 && line.1 == 701.0, "{line:?}");
+    }
 }
