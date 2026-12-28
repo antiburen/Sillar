@@ -410,7 +410,9 @@ impl Runtime {
                             return Err(self.oom());
                         }
                         let next = self.heap.obj(o).shape;
-                        if !self.heap.is_dict(next) {
+                        // Un array vacio de propiedades tiene la forma de este objeto, y su prototipo puede
+                        // ser el mismo: con `length` en el cache, asignarla no lo recortaria.
+                        if key != atom::LENGTH && !self.heap.is_dict(next) {
                             for &c in &chain[..n] {
                                 self.heap.obj_mut(c).flags |= oflags::WATCHED;
                             }

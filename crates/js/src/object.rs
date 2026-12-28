@@ -324,15 +324,22 @@ impl Runtime {
             self.note_index_proto(o);
             let ob = self.heap.obj_mut(o);
             if matches!(ob.kind, Kind::Array(_)) {
-                if i >= ob.len {
-                    if ob.flags & oflags::LEN_RO != 0 {
-                        return Ok(false);
-                    }
-                    ob.len = i + 1;
+                if i >= ob.len && ob.flags & oflags::LEN_RO != 0 {
+                    return Ok(false);
                 }
                 let n = ob.elems().len();
                 let dense = attrs == A_WEC && (i as usize) <= n + 64 && ob.flags & oflags::SPARSE == 0;
                 if dense {
+                    // Antes que nada, el sitio: sin el, el array se queda como estaba.
+                    let need = (i as usize).max(n) + 1;
+                    let capacity = ob.elems_mut().capacity();
+                    if need > capacity {
+                        let add = (need - n).max(n).max(4);
+                        self.charge(add * 8)?;
+                        self.heap.obj_mut(o).elems_mut().reserve_exact(add);
+                    }
+                    let ob = self.heap.obj_mut(o);
+                    ob.len = ob.len.max(i + 1);
                     let i = i as usize;
                     if i < n {
                         ob.elems_mut()[i] = v;
@@ -340,16 +347,11 @@ impl Runtime {
                         if i > n {
                             ob.elems_mut().resize(i, Value::EMPTY);
                         }
-                        let e = ob.elems_mut();
-                        if e.len() == e.capacity() {
-                            let add = e.len().max(4);
-                            self.charge(add * 8)?;
-                            self.heap.obj_mut(o).elems_mut().reserve_exact(add);
-                        }
-                        self.heap.obj_mut(o).elems_mut().push(v);
+                        ob.elems_mut().push(v);
                     }
                     return Ok(true);
                 }
+                ob.len = ob.len.max(i + 1);
                 self.sparsify(o);
             } else if matches!(ob.kind, Kind::Arguments(_)) {
                 self.sparsify(o);

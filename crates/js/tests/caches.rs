@@ -481,3 +481,28 @@ fn accesores_del_global() {
     assert_eq!(ev_in(&mut rt, "let acc = 'lexica'; lee()"), "lexica");
     assert_eq!(ev_in(&mut rt, "lee()"), "lexica");
 }
+
+/// Un array y un objeto sin propiedades comparten forma: que un sitio haya creado `length` en objetos del
+/// mismo prototipo no puede impedir que, en un array, la recorte.
+#[test]
+fn la_longitud_de_un_array_no_sale_del_cache_de_un_objeto() {
+    check(&[
+        (
+            "var f = (o, n) => { o.length = n }; for (let i = 0; i < 200; i++) f(Object.create(null), i);
+             var a = Object.setPrototypeOf([1, 2, 3], null); f(a, 0); var g = (o, n) => { o.length = n }; var b = Object.setPrototypeOf([1, 2, 3], null); g(b, 1);
+             [a.length, b.length, 0 in a, 1 in b].join()",
+            "0,1,false,false",
+        ),
+        (
+            "var p = { x: 1 }, f = (o, n) => { o.length = n }; for (let i = 0; i < 200; i++) f(Object.create(p), i);
+             var a = Object.setPrototypeOf([1, 2, 3], p); f(a, 0); [a.length, 0 in a].join()",
+            "0,false",
+        ),
+        (
+            "var f = function (o, n) { 'use strict'; o.length = n }; for (let i = 0; i < 200; i++) f(Object.create(null), i);
+             var r = []; for (const o of [new String('abc'), Object.freeze([1]), Object.defineProperty([1], 'length', { writable: false })]) {
+               try { Object.isFrozen(o) || Object.setPrototypeOf(o, null); f(o, 0); r.push('sin error') } catch (e) { r.push(e.name) } } r.join()",
+            "TypeError,TypeError,TypeError",
+        ),
+    ]);
+}

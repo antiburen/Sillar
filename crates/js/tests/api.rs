@@ -854,6 +854,18 @@ fn monton_con_fondo_comun() {
     assert_eq!(ev_in(&mut rt, churn), "ok");
 }
 
+/// Anadir un elemento sin sitio en el heap falla y deja el array como estaba, sin un hueco en su lugar.
+#[test]
+fn un_elemento_que_no_cabe_no_cambia_la_longitud() {
+    for make in ["[]", "Object.setPrototypeOf([], null)"] {
+        let mut rt = Runtime::new(Limits { heap_bytes: 16 << 20, ..Limits::default() });
+        // Crece doblando: el que falla es el que pide un vector nuevo.
+        let fill = format!("var a = {make}, n = 0, why = ''; try {{ for (;;) {{ a[a.length] = 1; n++ }} }} catch (e) {{ why = e.name }} why");
+        assert_eq!(ev_in(&mut rt, &fill), "RangeError", "{make}");
+        assert_eq!(ev_in(&mut rt, "[n > 100000, a.length === n, a[n - 1], n in a].join()"), "true,true,1,false", "{make}");
+    }
+}
+
 /// Una cadena grande pedida al anfitrion con codigo en marcha: la basura se recoge antes de
 /// fallar, y si aun asi no cabe es un `RangeError` y el script sigue.
 #[test]
