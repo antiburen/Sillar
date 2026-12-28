@@ -3,6 +3,8 @@
 //!
 //! El mismo binario hace de renderer: `memory_child_entry` no hace nada salvo en un proceso
 //! lanzado por `sandbox::launch`.
+// Mira el limite del job de Windows.
+#![cfg(windows)]
 #![forbid(unsafe_code)]
 
 use sillar_host_base::wasm_memory::{Grant, Ledger};
@@ -79,7 +81,6 @@ fn another_gets(ledger: &Arc<Ledger>, total: u64) -> bool {
     Grant::new(ledger.clone()).set(total, |_| true)
 }
 
-#[cfg(windows)]
 #[test]
 fn what_a_process_keeps_committed_stays_counted_when_it_says_it_gave_it_back() {
     if sandbox::is_sandboxed_child() {

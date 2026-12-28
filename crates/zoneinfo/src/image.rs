@@ -175,7 +175,7 @@ impl Image {
         Some(Image { file, local_name, entries })
     }
 
-    #[cfg(test)]
+    /// Los nombres de las zonas del bloque.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.entries.keys().map(String::as_str)
     }

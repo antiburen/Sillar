@@ -43,8 +43,6 @@ Channel:: fn recv(&self) -> Result<Vec<u8>, IpcError>
 Channel:: fn send(&self, msg: &[u8]) -> Result<(), IpcError>
 Channel:: fn spawn<F>(self, mut on_message: F) -> io::Result<AsyncChannel> where F: FnMut(Result<Vec<u8>, IpcError>) + Send + 'static,
 Channel:: fn spawn_replying<F>(self, mut on_message: F) -> io::Result<AsyncChannel> where F: FnMut(Result<Vec<u8>, IpcError>) -> Option<Vec<u8>> + Send + 'static,
-CivilTime:: fn from_ms(ms: i64) -> CivilTime
-CivilTime:: fn to_ms(&self) -> i64
 Codec:: const DECODED: [Codec; 10] = [Codec::H264, Codec::Hevc, Codec::Vp8, Codec::Vp9, Codec::Av1, Codec::Aac, Codec::Mp3, Codec::Opus, Codec::Vorbis, Codec::Flac]
 Codec:: fn available(self) -> bool
 Codec:: fn is_video(self) -> bool
@@ -342,7 +340,6 @@ impl AsyncChannel
 impl AudioDecoder
 impl AudioOutput
 impl Channel
-impl CivilTime
 impl Codec
 impl Container
 impl CryptoError
@@ -760,14 +757,6 @@ system::windows: fn session_disconnected() -> bool
 terminal: const MAX_SECRET: usize
 terminal: fn read_secret() -> io::Result<Secret>
 terminal: struct Secret(Vec<u8>)
-time: CivilTime.day: u8
-time: CivilTime.hour: u8
-time: CivilTime.millisecond: u16
-time: CivilTime.minute: u8
-time: CivilTime.month: u8
-time: CivilTime.second: u8
-time: CivilTime.weekday: u8
-time: CivilTime.year: i64
 time: LocalTime.offsets: TimeOffsets
 time: LocalTime.time: CivilTime
 time: TimeOffsets.dst_minutes: i32
@@ -777,10 +766,10 @@ time: fn offsets_at(unix_ms: i64) -> io::Result<TimeOffsets>
 time: fn offsets_at_local(local_ms: i64) -> io::Result<TimeOffsets>
 time: fn utc_to_local(unix_ms: i64) -> io::Result<LocalTime>
 time: fn zone_key() -> String
-time: struct CivilTime
 time: struct LocalTime
 time: struct TimeOffsets
 time: struct ZoneDatabase(os::Database)
+time: use sillar_zoneinfo::CivilTime
 tls: CertificateInfo.der: Vec<u8>
 tls: CertificateInfo.dns_names: Vec<String>
 tls: CertificateInfo.issuer: String

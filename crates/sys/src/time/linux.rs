@@ -11,7 +11,6 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-
 const ZONE_FOLDER: &str = "/usr/share/zoneinfo";
 const LOCALTIME: &str = "/etc/localtime";
 

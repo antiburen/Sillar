@@ -1,0 +1,24 @@
+# Interfaz publica de sillar-zoneinfo (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
+CivilTime.day: u8
+CivilTime.hour: u8
+CivilTime.millisecond: u16
+CivilTime.minute: u8
+CivilTime.month: u8
+CivilTime.second: u8
+CivilTime.weekday: u8
+CivilTime.year: i64
+CivilTime:: fn from_ms(ms: i64) -> CivilTime
+CivilTime:: fn to_ms(&self) -> i64
+Zone:: fn at(&self, t: i64) -> (i32, bool)
+Zone:: fn transitions(&self, last_year: i64) -> impl Iterator<Item = (i64, i32)> + '_
+const MS_PER_DAY: i64
+fn days_from_civil(y: i64, m: u8, d: u8) -> i64
+impl CivilTime
+impl Zone
+struct CivilTime
+tzif: Zone.initial: i32
+tzif: fn parse(mut data: &[u8]) -> Option<Zone>
+tzif: fn posix(tz: &str) -> Option<Option<Zone>>
+tzif: fn utc() -> Zone
+tzif: struct Zone
+use tzif::{Zone, parse, posix, utc}

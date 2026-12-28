@@ -65,6 +65,7 @@ signed: Root::B
 signed: Seen.body: [u8; 32]
 signed: Seen.epoch: u32
 signed: Seen.issued: u64
+signed: Seen.root: [u8; 32]
 signed: Seen.serial: u64
 signed: Trust.min_epoch: u32
 signed: Trust.roots: [Option<[u8; 32]>; 2]

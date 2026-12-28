@@ -779,6 +779,7 @@ dependencies = [
  "sillar-sys-jail",
  "sillar-wayland",
  "sillar-xkb",
+ "sillar-zoneinfo",
 ]
 
 [[package]]
@@ -1411,3 +1412,7 @@ dependencies = [
  "sillar-sys",
  "sillar-update",
 ]
+
+[[package]]
+name = "sillar-zoneinfo"
+version = "0.1.0"
