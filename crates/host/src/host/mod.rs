@@ -1067,9 +1067,8 @@ impl Processes {
             h.seq = h.seq.wrapping_add(1);
             h.retire_seq = Some(h.seq);
             let _ = delivery::post(&h.chan, &ToRenderer::Ping { seq: h.seq });
-        } else {
-            self.update_priority(p.host);
         }
+        self.update_priority(p.host);
     }
 
     /// Cierre ordenado: sus peticiones con `keepalive` siguen hasta su plazo.
@@ -1143,8 +1142,14 @@ impl Processes {
     /// Un renderer pasa a segundo plano cuando no tiene ninguna pagina a la vista ni, como en
     /// Chrome, ninguna que este sonando. Ver tambien [`Self::frame_keeps_priority`].
     pub(crate) fn update_priority(&mut self, host: u32) {
-        let wanted =
-            self.pages.iter().any(|(&id, p)| p.host == host && (p.visible || p.tree.audible || self.is_hidden_page(id) || self.frame_keeps_priority(id)));
+        // Y mientras le quede despedirse (en retirada, o sin contestar a la orden de congelarse):
+        // con la prioridad mas baja y el equipo cargado, sus oyentes de salida tardarian segundos.
+        let leaving = self.hosts.get(&host).is_some_and(|h| h.retiring.is_some());
+        let wanted = leaving
+            || self.pages.iter().any(|(&id, p)| {
+                p.host == host
+                    && (p.visible || p.tree.audible || matches!(p.frozen, Frozen::Asked(_)) || self.is_hidden_page(id) || self.frame_keeps_priority(id))
+            });
         if let Some(h) = self.hosts.get_mut(&host)
             && !h.boosted
             && h.background != Some(!wanted)
@@ -1564,6 +1569,10 @@ impl Processes {
         }
         self.send_page(page, ToRenderer::Freeze { page });
         self.set_visible(page, false);
+        // Oculta desde antes, ya estaba en segundo plano.
+        if let Some(host) = self.pages.get(&page).map(|p| p.host) {
+            self.update_priority(host);
+        }
         self.sw_cached(page, true);
     }
 
@@ -1908,6 +1917,12 @@ impl Processes {
     /// Renderers con paginas: los que se retiran tras cerrar la ultima no cuentan.
     pub fn process_count(&self) -> usize {
         self.hosts.values().filter(|h| h.retiring.is_none()).count()
+    }
+
+    /// Los renderers en retirada que estan en segundo plano (pruebas).
+    #[doc(hidden)]
+    pub fn retiring_in_background(&self) -> usize {
+        self.hosts.values().filter(|h| h.retiring.is_some() && h.background == Some(true)).count()
     }
 
     /// Renderers en retirada, que aun pueden enviar lo de sus paginas cerradas (pruebas).
@@ -3634,6 +3649,7 @@ impl Processes {
                 {
                     p.frozen = if ok { Frozen::Yes } else { Frozen::No };
                 }
+                self.update_priority(host_id);
                 out.push(PageEvent::Frozen { page, ok });
             }
             B::BeforeUnloadListeners { doc, any, .. } => p.before_unload = any.then_some(doc),

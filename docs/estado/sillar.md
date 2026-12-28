@@ -168,6 +168,11 @@ Historial y cache de ida y vuelta:
   más recientes por pestaña, 6 en total, 10 minutos, y ninguna con menos de 1 GB libre o más del 80 % de memoria en uso
   (con poca memoria se vacía antes de descartar pestañas). Solo en memoria y por pestaña: cerrar la pestaña o la ventana
   (también de incógnito) o borrar datos la vacía.
+- Volver a una página cuyo proceso aún no ha contestado que la congeló espera esa respuesta (no se descarta ni se
+  recarga); otra navegación entretanto gana al recorrido.
+- Un proceso con una despedida por correr (sin contestar a la orden de congelarse, o sin páginas y aún en retirada) no
+  va en segundo plano. Pendiente: si le quedan otras páginas y ninguna está a la vista, los oyentes de salida de la que
+  se cierra corren con la prioridad más baja.
 - No entran, como en Chrome: documentos con `Cache-Control: no-store`, sin terminar de cargar, con peticiones en curso
   (también `fetch`/XHR), con reproductores de medios abiertos, con workers o con oyentes de `unload`; tampoco al recargar
   ni al sustituir la entrada, ni las páginas internas o de error.
