@@ -32,20 +32,28 @@ fn copy_rows(img: &sillar_gfx::Image, origin: (i32, i32), px: &mut [u8], stride:
 
 /// En `r` (la caja de un video que compone la GPU), donde ninguna capa de la interfaz tapa, deja
 /// los pixeles no opacos de la pagina tal cual: transparentes en el hueco del video y
-/// semitransparentes donde la pagina pinta encima (los controles de un reproductor).
+/// semitransparentes donde la pagina pinta encima (los controles de un reproductor). Va por tramos
+/// de fila: a pantalla completa son millones de pixeles en cada repintado.
 fn punch(img: &sillar_gfx::Image, origin: (i32, i32), px: &mut [u8], stride: usize, r: &SRect, overlays: &[SRect]) {
-    for y in r.y..r.y + r.height {
-        for x in r.x..r.x + r.width {
-            if overlays.iter().any(|o| o.x <= x && x < o.x + o.width && o.y <= y && y < o.y + o.height) {
-                continue;
+    let (ox, oy) = origin;
+    let left = r.x.max(ox).max(0);
+    let right = (r.x + r.width).min(ox + img.width as i32).min((stride / 4) as i32);
+    for y in r.y.max(oy).max(0)..(r.y + r.height).min(oy + img.height as i32) {
+        let mut x = left;
+        while x < right {
+            // El siguiente trozo tapado de la fila, si lo hay.
+            let tapado = overlays.iter().filter(|o| o.y <= y && y < o.y + o.height && o.x < right && x < o.x + o.width);
+            let (from, to) = tapado.map(|o| (o.x.max(x), o.x + o.width)).min().unwrap_or((right, right));
+            let at = ((y - oy) as usize * img.width as usize + (x - ox) as usize) * 4;
+            let into = y as usize * stride + x as usize * 4;
+            let len = (from - x) as usize * 4;
+            if let (Some(src), Some(dst)) = (img.data.get(at..at + len), px.get_mut(into..into + len)) {
+                // Tal cual (premultiplicado): la GPU lo mezcla encima del video, no aqui.
+                for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *d = if s[3] < 255 { *s } else { *d };
+                }
             }
-            // Tal cual (premultiplicado): la GPU lo mezcla encima del video, no aqui.
-            let from = ((y - origin.1) as usize * img.width as usize + (x - origin.0) as usize) * 4;
-            if let Some(src) = img.data.get(from..from + 4).filter(|p| p[3] < 255)
-                && let Some(d) = px.get_mut(y as usize * stride + x as usize * 4..y as usize * stride + x as usize * 4 + 4)
-            {
-                d.copy_from_slice(src);
-            }
+            x = to.max(from);
         }
     }
 }
@@ -423,11 +431,11 @@ impl BrowserWindow {
                     && let Some(img) = sh.procs.content(page).or(held)
                 {
                     let r = Rect::new(c.x, c.y, img.width as f32 / self.scale, img.height as f32 / self.scale);
-                    // Con videos, la interfaz que flota encima necesita la pagina ya compuesta.
-                    let whole = (!sh.procs.videos(page).is_empty())
-                        .then(|| sh.procs.snapshot(page))
-                        .flatten()
-                        .and_then(|d| sillar_gfx::Image::new(img.width, img.height, d));
+                    // Con videos compuestos en la CPU, la interfaz que flota encima necesita la pagina
+                    // ya compuesta. Los de la GPU van debajo: copiar la pagina entera por ellos
+                    // costaba en cada repintado mas que pintarla.
+                    let on_cpu = sh.procs.videos(page).iter().any(|v| !self.gpu_video_boxes.iter().any(|b| b.0 == u64::from(v.player)));
+                    let whole = on_cpu.then(|| sh.procs.snapshot(page)).flatten().and_then(|d| sillar_gfx::Image::new(img.width, img.height, d));
                     p.b.draw_image(whole.as_ref().unwrap_or(img), r, ImageQuality::Pixelated);
                 }
             }
@@ -1091,6 +1099,52 @@ impl BrowserWindow {
             }
             p.hit(row, Hit::MenuItem(i));
             yy += 32.0;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lo mismo que mirando pixel a pixel, con la pagina desplazada en la ventana, cajas que se salen
+    /// de ella y capas solapadas, vacias o pegadas a los bordes.
+    #[test]
+    fn a_video_box_is_punched_row_by_row_like_pixel_by_pixel() {
+        const W: i32 = 41;
+        const H: i32 = 29;
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut below = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n) as i32
+        };
+        let (iw, ih, origin) = (33, 23, (5, 4));
+        let data: Vec<u8> = (0..iw * ih * 4).map(|i| if i % 4 == 3 && below(2) == 0 { 255 } else { below(255) as u8 }).collect();
+        let img = sillar_gfx::Image::new(iw as u32, ih as u32, data).unwrap();
+        for step in 0..3000 {
+            let mut rect = || SRect::new(below(W as u64), below(H as u64), below(30), below(20));
+            let r = rect();
+            let overlays: Vec<SRect> = (0..step % 5).map(|_| rect()).collect();
+            let mut got = vec![7u8; (W * H * 4) as usize];
+            let mut want = got.clone();
+            punch(&img, origin, &mut got, W as usize * 4, &r, &overlays);
+            for y in r.y..(r.y + r.height).min(H) {
+                for x in r.x..(r.x + r.width).min(W) {
+                    let inside = x >= origin.0 && y >= origin.1 && x < origin.0 + iw && y < origin.1 + ih;
+                    let covered = overlays.iter().any(|o| o.x <= x && x < o.x + o.width && o.y <= y && y < o.y + o.height);
+                    if !inside || covered {
+                        continue;
+                    }
+                    let from = (((y - origin.1) * iw + (x - origin.0)) * 4) as usize;
+                    let to = ((y * W + x) * 4) as usize;
+                    if img.data[from + 3] < 255 {
+                        want[to..to + 4].copy_from_slice(&img.data[from..from + 4]);
+                    }
+                }
+            }
+            assert_eq!(got, want, "paso {step}: {r:?} {overlays:?}");
         }
     }
 }
