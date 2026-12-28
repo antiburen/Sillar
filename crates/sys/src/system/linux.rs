@@ -362,35 +362,12 @@ mod tests {
         let d = folder("privado");
         assert_eq!((mode(&d), mode(&d.join("dentro"))), (0o700, 0o700));
         let f = d.join("datos");
-        crate::replace::write(&f, b"v1").unwrap();
+        write_atomic(&f, b"v1").unwrap();
         assert_eq!(mode(&f), 0o600);
         // Uno que otro dejo abierto a todos se cierra al reescribirlo.
         std::fs::set_permissions(&f, Permissions::from_mode(0o644)).unwrap();
         write_atomic(&f, b"v2").unwrap();
         assert_eq!(mode(&f), 0o600);
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn what_cannot_be_read_is_not_written_over() {
-        use crate::replace::{Stored, load, write};
-        let d = folder("sin-leer");
-        let f = d.join("datos");
-        write(&f, b"v1").unwrap();
-        std::fs::set_permissions(&f, Permissions::from_mode(0o000)).unwrap();
-        // El administrador lee lo que sea: entonces no hay nada que comprobar.
-        if File::open(&f).is_err() {
-            assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Unread);
-        }
-        std::fs::set_permissions(&f, Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Value(b"v1".to_vec()));
-        // En una carpeta en la que no se puede escribir falla, y lo que habia sigue entero.
-        std::fs::set_permissions(&d, Permissions::from_mode(0o500)).unwrap();
-        if write_atomic(&d.join("prueba"), b"").is_err() {
-            assert!(write(&f, b"v2").is_err() && crate::replace::remove(&f).is_err());
-            assert_eq!(std::fs::read(&f).unwrap(), b"v1");
-        }
-        std::fs::set_permissions(&d, Permissions::from_mode(0o700)).unwrap();
         std::fs::remove_dir_all(&d).unwrap();
     }
 

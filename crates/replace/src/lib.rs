@@ -555,6 +555,33 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_read_is_not_written_over() {
+        use sillar_sys::system::write_atomic;
+        use std::fs::Permissions;
+        use std::os::unix::fs::PermissionsExt;
+        let d = folder("sin-leer");
+        let f = d.join("datos");
+        write(&f, b"v1").unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::set_permissions(&f, Permissions::from_mode(0o000)).unwrap();
+        // El administrador lee lo que sea: entonces no hay nada que comprobar.
+        if File::open(&f).is_err() {
+            assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Unread);
+        }
+        std::fs::set_permissions(&f, Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(load(&f, 100, |d| Ok(d.to_vec())), Stored::Value(b"v1".to_vec()));
+        // En una carpeta en la que no se puede escribir falla, y lo que habia sigue entero.
+        std::fs::set_permissions(&d, Permissions::from_mode(0o500)).unwrap();
+        if write_atomic(&d.join("prueba"), b"").is_err() {
+            assert!(write(&f, b"v2").is_err() && remove(&f).is_err());
+            assert_eq!(std::fs::read(&f).unwrap(), b"v1");
+        }
+        std::fs::set_permissions(&d, Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn sin_sellado_nada_se_cuenta_como_perdido() {
