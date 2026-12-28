@@ -419,6 +419,22 @@ fn un_estado_de_otra_version_o_danado() {
     assert_eq!(server.connections(), 0);
 }
 
+// Windows no deja sustituir un archivo abierto, y el estado se lee mientras se escribe.
+#[test]
+fn el_estado_se_guarda_aunque_se_este_leyendo() {
+    let dir = Dir::new("leido");
+    let engine = engine(&[], &dir);
+    assert!(engine.edit(now(), |s| s.tried = 1).is_some());
+    let reader = std::fs::File::open(dir.0.join(FILE)).unwrap();
+    let closing = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        drop(reader);
+    });
+    assert!(engine.edit(now(), |s| s.tried = 2).is_some());
+    closing.join().unwrap();
+    assert_eq!(engine.load(now()).0.tried, 2);
+}
+
 /// Espera a que la vista cumpla `done`; el plazo solo evita que la prueba se cuelgue.
 fn until(updates: &Updates, done: impl Fn(&crate::View) -> bool) -> crate::View {
     let end = Instant::now() + PATIENT;

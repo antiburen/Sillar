@@ -6,7 +6,7 @@ the part of `Keeper` that does nothing is built.
 
 ## Allowed dependencies
 `sillar-sys`, `sillar-setup` (names, lock, registry), `sillar-update` (verification) and `sillar-strings` (what
-`Keeper` tells the user).
+`Keeper` tells the user); `sillar-rehearsal` only with the `ensayo` feature.
 
 ## Public interface
 `Keeper` is what the application holds from start to exit: `boot`, `tick`/`closing`, `ready`, `ask_restart` and

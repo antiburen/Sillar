@@ -10,6 +10,11 @@ license.workspace = true
 [target.'cfg(windows)'.dependencies]
 sillar-strings.workspace = true
 sillar-sys.workspace = true
+sillar-rehearsal = { workspace = true, optional = true }
+
+[features]
+# Compilacion de ensayo de las actualizaciones: ni el registro ni las carpetas del usuario. Nunca se publica.
+ensayo = ["dep:sillar-rehearsal"]
 
 [lints]
 workspace = true

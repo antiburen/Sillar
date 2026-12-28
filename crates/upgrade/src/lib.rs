@@ -23,6 +23,8 @@ mod files;
 mod keeper;
 #[cfg(windows)]
 mod prepare;
+#[cfg(all(windows, feature = "ensayo"))]
+mod rehearsal;
 #[cfg(windows)]
 mod start;
 #[cfg(windows)]
@@ -39,6 +41,8 @@ pub use keeper::{Keeper, mark_resume, resumes, take_resume};
 pub use keeper::{activation, rehearse};
 #[cfg(windows)]
 pub use prepare::{Handover, Prepared, Refused, Trial, prepare, ready};
+#[cfg(all(windows, feature = "ensayo"))]
+pub use rehearsal::{program_version, shown_version};
 #[cfg(windows)]
 pub use start::{Startup, started_well, startup};
 #[cfg(windows)]
@@ -49,3 +53,18 @@ pub use state::{Build, Failed, Notice, Phase, State, TRIALS};
 pub const TRIAL_FLAG: &str = "--ensayo";
 /// Con lo que se lanza la que va a ocupar el sitio de `sillar.exe`.
 pub const ACTIVATE_FLAG: &str = "--activar";
+
+/// Si esto es una compilacion de ensayo: sus ventanas no se muestran.
+pub const REHEARSAL: bool = cfg!(all(windows, feature = "ensayo"));
+
+/// La version de este programa. En una compilacion de ensayo la dice su sello.
+#[cfg(not(all(windows, feature = "ensayo")))]
+pub fn program_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Como se ensena en «Acerca de».
+#[cfg(not(all(windows, feature = "ensayo")))]
+pub fn shown_version() -> String {
+    program_version().into()
+}

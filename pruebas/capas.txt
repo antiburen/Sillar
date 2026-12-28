@@ -18,6 +18,8 @@ crate sillar-compositor 3  sillar-sys sillar-wayland
 crate sillar-question-guard 1  sillar-protocol
 crate sillar-arch       0
 crate sillar-strings    0
+# La marca y el sello de las compilaciones de ensayo de las actualizaciones.
+crate sillar-rehearsal  0
 # Las ventanas de Linux sin el sistema: el cliente de Wayland y el mapa de teclado.
 crate sillar-wayland    0
 # El sonido de Linux sin el sistema: el cliente de PulseAudio, solo para reproducir.
@@ -51,16 +53,16 @@ crate sillar-webgl      0  dev:sillar-sys dev:sillar-sys-gpu
 crate sillar-shmem      3  sillar-sys
 crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-crypto dev:sillar-media dev:sillar-opus
 crate sillar-opus       1  sillar-arch dev:sillar-sys
-crate sillar-xtask      5  sillar-codec sillar-crypto sillar-sys sillar-update
+crate sillar-xtask      5  sillar-codec sillar-crypto sillar-sys sillar-update sillar-rehearsal
 crate sillar-css-syntax 0
 # Hilos comunes de decodificacion de un proceso.
 crate sillar-pool       0
 
 # Capa 1: red, analizadores y decodificadores.
 # El instalador de Windows: solo lo usa la aplicacion.
-crate sillar-setup      3  sillar-sys sillar-strings
+crate sillar-setup      3  sillar-sys sillar-strings sillar-rehearsal
 # Poner la version nueva y volver: verifica (update), escribe lo que el instalador (setup).
-crate sillar-upgrade    5  sillar-sys sillar-setup sillar-strings sillar-update dev:sillar-crypto
+crate sillar-upgrade    5  sillar-sys sillar-setup sillar-strings sillar-update dev:sillar-crypto sillar-rehearsal
 # Un solo navegador por perfil.
 crate sillar-instance   3  sillar-sys sillar-strings
 # Archivos del perfil que se reescriben enteros.
@@ -89,7 +91,7 @@ crate sillar-update     4  sillar-crypto
 # Lectores de pantalla (con unsafe): UI Automation sobre el arbol de sillar-a11y.
 crate sillar-sys-a11y   3  sillar-a11y sillar-strings sillar-sys sillar-sys-ffi
 # Buscar una version nueva y avisar, con un cliente de red aparte: solo lo usa la aplicacion.
-crate sillar-updater    6  sillar-strings sillar-sys sillar-url sillar-net sillar-update dev:sillar-crypto dev:sillar-tls
+crate sillar-updater    6  sillar-strings sillar-sys sillar-url sillar-net sillar-update dev:sillar-crypto dev:sillar-tls sillar-rehearsal
 # El arbol de la interfaz del navegador para los lectores de pantalla.
 crate sillar-chrome-a11y 4 sillar-a11y sillar-strings sillar-sys sillar-sys-a11y
 crate sillar-chrome-paint 5 sillar-chrome-a11y sillar-gfx sillar-text

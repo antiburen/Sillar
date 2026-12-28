@@ -1,17 +1,23 @@
 //! Lo que hace falta para cambiar de version: donde esta cada cosa, con que se comprueba y el estado.
 
 use crate::{Notice, State, files, state};
-use sillar_setup::{EXE_NAME, LOCK_NAME, Paths, SETUP_LOCK, System};
+#[cfg(not(feature = "ensayo"))]
+use sillar_setup::SETUP_LOCK;
+use sillar_setup::{EXE_NAME, LOCK_NAME, Paths, System};
 use sillar_sys::system::SingleInstance;
 use sillar_update::{Trust, Version};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+#[cfg(not(feature = "ensayo"))]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Lo que se espera a que acabe el ensayo.
+#[cfg(not(feature = "ensayo"))]
 const TRIAL: Duration = Duration::from_secs(60);
 /// Lo que insiste el que activa mientras el viejo termina de soltar el programa.
+#[cfg(not(feature = "ensayo"))]
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Los puntos de un cambio de version, en su orden: las pruebas cortan en cada uno.
@@ -80,7 +86,8 @@ pub(crate) struct Lock {
 
 impl Env {
     /// El de este equipo. `None`, y no se cambia nada, si este programa no es la copia instalada (la
-    /// suelta, otra carpeta) o esta en modo de prueba.
+    /// suelta, otra carpeta) o esta en modo de prueba. El de un ensayo esta en `rehearsal.rs`.
+    #[cfg(not(feature = "ensayo"))]
     pub fn installed(version: &str, test_mode: bool) -> Option<Env> {
         if test_mode {
             return None;

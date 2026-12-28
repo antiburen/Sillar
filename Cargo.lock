@@ -803,6 +803,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-rehearsal"
+version = "0.1.0"
+
+[[package]]
 name = "sillar-renderer"
 version = "0.1.0"
 dependencies = [
@@ -852,6 +856,7 @@ dependencies = [
 name = "sillar-setup"
 version = "0.1.0"
 dependencies = [
+ "sillar-rehearsal",
  "sillar-strings",
  "sillar-sys",
 ]
@@ -996,6 +1001,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-crypto",
  "sillar-net",
+ "sillar-rehearsal",
  "sillar-strings",
  "sillar-sys",
  "sillar-tls",
@@ -1008,6 +1014,7 @@ name = "sillar-upgrade"
 version = "0.1.0"
 dependencies = [
  "sillar-crypto",
+ "sillar-rehearsal",
  "sillar-setup",
  "sillar-strings",
  "sillar-sys",
@@ -1589,6 +1596,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-codec",
  "sillar-crypto",
+ "sillar-rehearsal",
  "sillar-sys",
  "sillar-update",
 ]

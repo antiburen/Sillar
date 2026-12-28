@@ -24,6 +24,14 @@ if ($Tag -notmatch '^[A-Za-z0-9._-]+$') { throw "Etiqueta no valida para un nomb
 # directorio de trabajo). Rutas del tipo /rustc/<hash>/ de la biblioteca estandar no cuentan.
 $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Exe))
 $ascii = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
+
+# Una compilacion de ensayo confia en claves de usar y tirar y no se publica nunca. Se mira el ejecutable, en
+# ASCII y en UTF-16.
+$marca = 'SILLAR-COMPILACION-DE-ENSAYO'
+if ($ascii.Contains($marca) -or $ascii.Contains($marca.ToCharArray() -join "`0")) {
+    throw "El ejecutable es una compilacion de ensayo ($marca): no se empaqueta."
+}
+
 $prohibidos = @($env:USERNAME, $env:USERPROFILE, $repo.Path) | Where-Object { $_ -and $_.Length -ge 4 }
 $fallos = @()
 foreach ($p in $prohibidos) {

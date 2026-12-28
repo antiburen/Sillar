@@ -4,7 +4,7 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 `cargo x ayuda` (help) lists the commands). It is not part of the browser.
 
 ## Allowed dependencies
-`sillar-update`, `sillar-crypto` and `sillar-sys` for signing updates; `sillar-codec` (and `sillar-crypto`) for the
+`sillar-update`, `sillar-rehearsal`, `sillar-crypto` and `sillar-sys` for signing updates; `sillar-codec` (and `sillar-crypto`) for the
 `.deb` package. `#![forbid(unsafe_code)]`.
 
 ## Commands
@@ -16,6 +16,9 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 - `cargo x publicacion preparar|firmar|comprobar|renovar|detener` (release: prepare, sign, check, renew, halt): the
   signed manifest, checked with the browser's own `sillar-update`. Nothing is uploaded. See
   `docs/estado/actualizaciones.md`.
+- `cargo x ensayo-actualizacion` (update rehearsal): builds the browser with its `ensayo` feature, installs
+  version A in a temporary folder, serves B on 127.0.0.1 and walks the whole update and its failure paths.
+  Throwaway keys, a fake registry and no visible windows. Windows only.
 - `cargo x deb [--exe f] [--salida d] [--exigir]`: the Debian and Ubuntu package, built from an existing release
   executable with the files of `packaging/linux/` (`ar`, `tar` and PNG written here, gzip from `sillar-codec`). The
   `Depends` line comes from the executable itself; an unknown library or symbol version is an error. Dates come from

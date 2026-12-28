@@ -14,6 +14,8 @@ mod download;
 mod engine;
 #[cfg(windows)]
 mod net;
+#[cfg(all(windows, feature = "ensayo"))]
+mod rehearsal;
 #[cfg(windows)]
 mod service;
 #[cfg(not(windows))]

@@ -15,6 +15,7 @@ sillar-sys.workspace = true
 sillar-url.workspace = true
 sillar-net.workspace = true
 sillar-update.workspace = true
+sillar-rehearsal = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 sillar-crypto.workspace = true
@@ -25,6 +26,8 @@ sillar-tls.workspace = true
 # Solo para las pruebas del navegador: en modo de prueba, lo que ensena la interfaz se puede fingir
 # con un archivo del perfil. No admite una compilacion de publicacion.
 pruebas = []
+# Compilacion de ensayo: confia en las raices de su sello y solo habla con 127.0.0.1. Nunca se publica.
+ensayo = ["dep:sillar-rehearsal"]
 
 [lints]
 workspace = true

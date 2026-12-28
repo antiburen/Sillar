@@ -96,12 +96,12 @@ pub fn main_entry() {
     let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     // Instalar o desinstalar: lo piden el primer argumento o el nombre del ejecutable.
     #[cfg(windows)]
-    if let Some(code) = sillar_setup::run_if_asked(&args, env!("CARGO_PKG_VERSION"), profile::default_dir(), &instance::in_use) {
+    if let Some(code) = sillar_setup::run_if_asked(&args, sillar_upgrade::program_version(), profile::default_dir(), &instance::in_use) {
         std::process::exit(code);
     }
     // Lo que pide la version que hay puesta a la que va a entrar, antes de mirar lo demas.
     #[cfg(windows)]
-    if let Some(code) = sillar_upgrade::activation(env!("CARGO_PKG_VERSION"), &given) {
+    if let Some(code) = sillar_upgrade::activation(sillar_upgrade::program_version(), &given) {
         std::process::exit(code);
     }
     #[cfg(windows)]
@@ -118,11 +118,12 @@ pub fn main_entry() {
         eprintln!("{why}");
         std::process::exit(cmdline::REFUSED);
     });
-    let opts = app::parse_args(&args);
+    let mut opts = app::parse_args(&args);
+    opts.hidden |= sillar_upgrade::REHEARSAL;
     // Contar este arranque, volver a la anterior o poner la ya descargada, antes de nada que pueda
     // fallar. En Linux no hay cambios de version.
     #[cfg(windows)]
-    let Some(keeper) = sillar_upgrade::Keeper::boot(env!("CARGO_PKG_VERSION"), opts.test_script.is_some(), &given) else {
+    let Some(keeper) = sillar_upgrade::Keeper::boot(sillar_upgrade::program_version(), opts.test_script.is_some(), &given) else {
         std::process::exit(0);
     };
     #[cfg(not(windows))]

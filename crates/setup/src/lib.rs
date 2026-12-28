@@ -12,6 +12,8 @@ mod files;
 mod install;
 mod plan;
 mod uninstall;
+// Una compilacion de ensayo no lleva nada que toque el Windows de verdad.
+#[cfg_attr(feature = "ensayo", path = "rehearsal.rs")]
 mod windows;
 
 #[cfg(test)]
@@ -39,7 +41,7 @@ pub const START_NAME: &str = "cambio.arranque";
 /// Lo que un cambio de version puede dejar en la carpeta del programa.
 pub(crate) const UPDATE_NAMES: [&str; 5] = [NEW_NAME, PREVIOUS_NAME, STATE_NAME, LOCK_NAME, START_NAME];
 /// El cerrojo (mutex con nombre) de quien cambia los archivos del programa: uno a la vez.
-pub const SETUP_LOCK: &str = "sillar.setup";
+pub const SETUP_LOCK: &str = if cfg!(feature = "ensayo") { "sillar.setup.ensayo" } else { "sillar.setup" };
 
 /// Codigo de salida.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

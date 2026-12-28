@@ -1471,6 +1471,10 @@ pub fn update_blocked(version: &str) -> String {
     )
 }
 
+pub fn rehearsal_version(version: &str) -> String {
+    tr(format!("{version} (compilación de ensayo)"), format!("{version} (rehearsal build)"))
+}
+
 pub fn update_metered(version: &str, urgent: bool) -> String {
     let what = update_available(version, urgent);
     tr(format!("{what}. Descarga en pausa: red de uso medido"), format!("{what}. Download paused: metered network"))

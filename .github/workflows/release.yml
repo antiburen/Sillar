@@ -64,14 +64,28 @@ jobs:
         run: |
           export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup -C target-feature=+crt-static -C link-arg=/DEPENDENTLOADFLAG:0x800"
           cargo build --release --locked -p sillar
+      # Sobre el ejecutable ya hecho, por si algo cambiara como se compila: ni claves de prueba (una compilacion
+      # de ensayo lleva la marca dentro) ni dependencia de Visual C++.
+      - name: No es de ensayo ni pide VCRUNTIME140
+        run: |
+          if grep -aq 'SILLAR-COMPILACION-DE-ENSAYO' target/release/sillar.exe; then echo "Es una compilación de ensayo"; exit 1; fi
+          if grep -aqi 'VCRUNTIME140' target/release/sillar.exe; then echo "Necesita VCRUNTIME140.dll"; exit 1; fi
       - name: Empaquetar
         shell: pwsh
         run: |
           .github/scripts/package-release.ps1 -Exe target/release/sillar.exe -Tag $env:TAG -OutDir dist
           Get-ChildItem dist
-      - name: Comprobar el contenido del zip
+      - name: Comprobar lo que sale
         shell: pwsh
         run: |
+          # El instalador y el zip, cada uno con su .sha256.
+          foreach ($patron in 'sillar-setup-*-windows-x64.exe', 'sillar-v*-windows-x64.zip') {
+            $salida = @(Get-ChildItem dist -Filter $patron)
+            if ($salida.Count -ne 1) { throw "Se esperaba un $patron y hay $($salida.Count)" }
+            $dicho = ((Get-Content -Raw "$($salida[0].FullName).sha256") -split ' ')[0]
+            $real = (Get-FileHash -LiteralPath $salida[0].FullName -Algorithm SHA256).Hash
+            if ($dicho -ne $real) { throw "El .sha256 de $($salida[0].Name) no es el suyo" }
+          }
           $zip = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP 'unzip'
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir

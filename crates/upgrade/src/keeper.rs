@@ -214,6 +214,7 @@ fn install(env: &mut Env, args: &[OsString]) -> Result<(), Refused> {
 #[cfg(windows)]
 impl Keeper {
     /// Lo primero del proceso principal. `None`: salir ya, que vuelve la anterior o entra la nueva.
+    #[cfg(not(feature = "ensayo"))]
     pub fn boot(version: &str, test_mode: bool, args: &[OsString]) -> Option<Keeper> {
         match Env::installed(version, test_mode) {
             Some(env) => Keeper::with(env, args),
@@ -265,6 +266,8 @@ const PAGE: &str = "data:text/html,<title>ensayo</title><p>Sillar</p>";
 /// ventana a la vista. Devuelve su codigo de salida y lo borra todo.
 #[cfg(windows)]
 pub fn rehearse(run: impl FnOnce(&[String]) -> i32) -> i32 {
+    #[cfg(feature = "ensayo")]
+    crate::rehearsal::before_trial();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let folder = std::env::temp_dir().join(format!("sillar-ensayo-{}-{stamp}", std::process::id()));
     let script = folder.join("guion");

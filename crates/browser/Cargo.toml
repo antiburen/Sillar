@@ -42,6 +42,8 @@ sillar-setup.workspace = true
 # Solo para las pruebas de integracion (las activan con la dependencia de desarrollo de abajo):
 # compila ganchos de prueba, como la sonda de aislamiento de los videos, que el binario normal
 # no lleva.
+# Compilacion de ensayo de las actualizaciones (`cargo x ensayo-actualizacion`). Nunca se publica.
+ensayo = ["sillar-setup/ensayo", "sillar-updater/ensayo", "sillar-upgrade/ensayo"]
 pruebas = ["sillar-renderer/pruebas", "sillar-host/pruebas", "sillar-captureproc/pruebas", "sillar-devices/pruebas", "sillar-drag/pruebas", "sillar-updater/pruebas", "sillar-upgrade/pruebas"]
 
 [dev-dependencies]

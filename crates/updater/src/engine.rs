@@ -3,7 +3,7 @@
 use crate::download::{self, Env, MANIFEST, Outcome};
 use crate::view::{Stage, Status, View};
 use sillar_update::{
-    CURRENT, DAY, MAX_STATE, State, Stored, Trust, Version, Wanted, automatic, first_valid, keeps, next_check, offer, record, stale, start_delay, wanted,
+    DAY, MAX_STATE, State, Stored, Trust, Version, Wanted, automatic, first_valid, keeps, next_check, offer, record, stale, start_delay, wanted,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,9 +11,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
+#[cfg(not(feature = "ensayo"))]
+use sillar_update::CURRENT;
 /// El archivo del estado, uno por instalacion.
 pub(crate) const FILE: &str = "estado";
 /// Donde se pregunta: GitHub y, si no vale, la web.
+#[cfg(any(test, not(feature = "ensayo")))]
 pub(crate) const SOURCES: [&str; 2] =
     ["https://github.com/sillar-dev/Sillar/releases/download/actualizaciones/estable.manifest", "https://sillar.dev/update/estable.manifest"];
 /// Lo que puede tardar cada origen.
@@ -22,9 +25,23 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const IDLE: Duration = Duration::from_secs(15 * 60);
 /// Lo que se espera para repetir una descarga que no salio.
 pub(crate) const AGAIN: u64 = 3600;
+/// Las veces que se insiste en guardar un archivo, con un momento entre ellas.
+const WRITE_TRIES: u32 = 30;
 /// Lo que Windows dice de la red y lo que hay libre en un disco: las pruebas ponen lo suyo.
 pub(crate) type Metered = Box<dyn Fn() -> Option<bool> + Send + Sync>;
 pub(crate) type Space = Box<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
+
+/// Sustituye un archivo que quien pregunta si hay version lista lee a la vez (tambien puede tenerlo
+/// abierto un antivirus): Windows no deja mientras tanto, asi que se insiste un momento.
+fn keep(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    for _ in 1..WRITE_TRIES {
+        if sillar_sys::system::write_atomic(path, data).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    sillar_sys::system::write_atomic(path, data)
+}
 
 /// Con que se busca.
 pub(crate) struct Setup {
@@ -53,13 +70,15 @@ pub(crate) fn is_installed(exe: &Path, folder: &Path) -> bool {
         && download::read_small(&folder.join("install.list"), 64 * 1024).starts_with(b"sillar-install 1\n")
 }
 
+#[cfg(not(feature = "ensayo"))]
 fn installed() -> bool {
     let (Ok(exe), Ok(folders)) = (std::env::current_exe(), sillar_sys::install::folders()) else { return false };
     is_installed(&exe, &folders.programs.join("Sillar"))
 }
 
 impl Setup {
-    /// El del programa.
+    /// El del programa. El de una compilacion de ensayo esta en `rehearsal.rs`.
+    #[cfg(not(feature = "ensayo"))]
     pub fn program(test_mode: bool) -> Setup {
         let (major, minor, patch) = sillar_sys::system::windows_version().unwrap_or_default();
         Setup {
@@ -124,7 +143,8 @@ impl Engine {
             file,
             lock: Mutex::new(()),
             started: now,
-            delay: start_delay(random),
+            // En un ensayo no se espera para buscar.
+            delay: if cfg!(feature = "ensayo") { 0 } else { start_delay(random) },
             fetching: Mutex::default(),
             off: AtomicBool::new(false),
             quit: AtomicBool::new(false),
@@ -166,7 +186,7 @@ impl Engine {
         }
         change(&mut state);
         sillar_sys::system::create_private_dir_all(self.file.parent()?).ok()?;
-        sillar_sys::system::write_atomic(&self.file, state.encode().as_bytes()).ok()?;
+        keep(&self.file, state.encode().as_bytes()).ok()?;
         Some(state)
     }
 
@@ -211,7 +231,7 @@ impl Engine {
         if let Some(dir) = self.setup.dir.as_deref().filter(|_| self.setup.installed)
             && download::prepare(dir).is_ok()
         {
-            let _ = sillar_sys::system::write_atomic(&dir.join(MANIFEST), signed);
+            let _ = keep(&dir.join(MANIFEST), signed);
         }
     }
 

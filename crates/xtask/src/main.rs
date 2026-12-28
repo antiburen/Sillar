@@ -26,6 +26,7 @@ mod deb_guiones_pruebas;
 mod diff;
 mod ejecucion;
 mod elf;
+mod ensayo;
 mod grafo;
 mod guiones;
 mod historial;
@@ -143,6 +144,9 @@ cargo x <orden>
       tiene una letra mal copiada se vuelve a pedir, y la publica ha de coincidir.
   clave autorizar --raiz <raiz.clave> --publica <hex|archivo.publica> --epoca N --salida <archivo>
       Una raiz autoriza a publicar esa clave con la epoca N.
+  ensayo-actualizacion [--sin-compilar] [--conservar] [--solo <camino,...>]
+      Una actualizacion entera y sus malos caminos, con el navegador compilado para ensayar: claves de usar
+      y tirar, servidor en 127.0.0.1 y carpetas temporales. No toca nada del usuario.
   publicacion preparar v<version> --artefacto <instalador> (--anterior <manifiesto> | --primera)
          --salida <cuerpo> [--urgente] [--rampa-horas N] [--windows-min V] [--url U] [--notas U]
       Mide el instalador y escribe el cuerpo sin firmar. La etiqueta es la version de Cargo.toml.
@@ -211,6 +215,7 @@ fn main() -> ExitCode {
         Some("deb") => decir(deb::ejecutar(&raiz, &args[1..])),
         Some("codificaciones") => codificaciones::ejecutar(&raiz, args.get(1), tiene("--comprobar")),
         Some("formato-pendiente") => comprobar::formato_pendiente(&raiz, tiene("--crear")),
+        Some("ensayo-actualizacion") => decir(ensayo::ejecutar(&raiz, &args[1..])),
         Some("clave") => decir(claves::ejecutar(&raiz, &args[1..], &mut claves::Terminal)),
         Some("publicacion") => {
             let ahora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());

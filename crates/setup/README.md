@@ -5,7 +5,8 @@ administrator rights. `sillar.exe --install` / `--uninstall` (first argument onl
 `sillar-setup*.exe`. The portable program is not affected.
 
 ## Allowed dependencies
-`sillar-sys` and `sillar-strings` (`pruebas/capas.txt`). Used by the application and `sillar-upgrade`.
+`sillar-sys` and `sillar-strings` (`pruebas/capas.txt`); `sillar-rehearsal` with the `ensayo` feature, which replaces
+the real Windows with a fake one. Used by the application and `sillar-upgrade`.
 
 ## Public interface
 - `run_if_asked`: the entry point of the application; returns the exit code if the command line asked for setup.

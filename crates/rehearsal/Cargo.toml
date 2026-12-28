@@ -1,0 +1,12 @@
+[package]
+name = "sillar-rehearsal"
+description = "La marca y el sello de una compilacion de ensayo de las actualizaciones"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

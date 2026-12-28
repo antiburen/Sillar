@@ -7,7 +7,7 @@ test mode; on Linux none of it is compiled.
 
 ## Allowed dependencies
 `sillar-strings`; on Windows also `sillar-sys`, `sillar-url`, `sillar-net`, `sillar-update`
-(tests: `sillar-crypto`, `sillar-tls`). `#![forbid(unsafe_code)]`.
+(tests: `sillar-crypto`, `sillar-tls`; rehearsal builds, `ensayo` feature: `sillar-rehearsal`). `#![forbid(unsafe_code)]`.
 
 ## Public interface
 - `Updates`: `start`, `view`, `take_changed`, `set_enabled`, `check_now`, `download_now`,

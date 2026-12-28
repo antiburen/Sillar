@@ -1153,6 +1153,13 @@ impl Runner {
                     self.wait_until = Some(now + Duration::from_millis(num(0) as u64));
                     return false;
                 }
+                // Hasta que haya una version descargada que se pueda poner; el plazo lo pone quien lanza.
+                "esperar_version_lista" if app.s.keeper.ready().is_none() => {
+                    self.pc -= 1;
+                    self.wait_until = Some(now + Duration::from_millis(100));
+                    return false;
+                }
+                "esperar_version_lista" => {}
                 "esperar_video_gpu" => {
                     // `esperar_video_gpu <n> [s]`: hasta que haya `n` videos en la GPU (el tope, 180 s
                     // por defecto, solo protege de una prueba colgada).
@@ -1569,6 +1576,7 @@ impl Runner {
                         "volver" => Some(Cmd::Back),
                         "avanzar" => Some(Cmd::Forward),
                         "salir_navegador" => Some(Cmd::Exit),
+                        "reiniciar" => Some(Cmd::Page(PageAction::Restart)),
                         "nueva_ventana" => Some(Cmd::NewWindow),
                         "fijar" => Some(Cmd::PinTab(app.windows[w].active)),
                         "duplicar" => Some(Cmd::DuplicateTab(app.windows[w].active)),

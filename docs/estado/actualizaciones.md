@@ -120,8 +120,7 @@ Contrato entre versiones: `--ensayo`, `--activar` (primer argumento; espera al c
 
 Falta o no cubre:
 - No se ha probado con la copia instalada de verdad ni en un equipo real (Defender, Smart App Control), ni
-  `Env::installed` ni el registro real, ni de punta a punta con el navegador (no hay claves; una compilacion de
-  pruebas con claves de usar y tirar queda para la entrega 6).
+  `Env::installed` ni el registro real. De punta a punta, con el navegador, solo en la compilacion de ensayo.
 - Las pruebas del navegador fingen lo que hay que ensenar (`version.prueba` en el perfil): no instalan.
 - Un programa que corre como el mismo usuario puede cambiar `sillar.exe` directamente; esto no lo evita.
 - Con otra copia abierta, los arranques no se cuentan.
@@ -132,6 +131,70 @@ Falta o no cubre:
 - Instalar a mano borra el estado del cambio, tambien las versiones malas.
 - Poner la version al arrancar o al reiniciar tarda (copiar, resumir y ensayar) sin ninguna ventana a la vista.
 - Si el que activa no puede abrirse (no es la copia instalada), no lanza nada.
+
+## Ensayo de punta a punta (`cargo x ensayo-actualizacion`)
+
+Compila el navegador **de ensayo**, instala la A con su instalador, sirve la B en 127.0.0.1 y recorre el cambio
+entero y los malos caminos: encontrar, descargar, ensayar, reiniciar con su sesion y con la A guardada; una B que
+no arranca, que falla o se cuelga en el ensayo; paquete cambiado (en el servidor o ya descargado), firma mala,
+otras claves, manifiesto caducado, version menor; corte de red y del programa a media descarga; corte en cada
+paso del cambio, a la ida y a la vuelta; desinstalar. `--solo <camino,...>`, `--conservar`, `--sin-compilar`.
+La primera compilacion tarda unos minutos (perfil `ensayo`, carpeta aparte); las siguientes la reutilizan y todos
+los caminos son unos seis minutos.
+
+La de ensayo es `--profile ensayo --features ensayo` (`sillar-rehearsal`):
+
+- Lleva dentro la marca `SILLAR-COMPILACION-DE-ENSAYO`, y «Acerca de» dice «compilacion de ensayo».
+  `release.yml` y `package-release.ps1` rechazan un ejecutable con ella, `cargo x comprobar` tambien si la
+  encuentra en `release/` o `debug/`, y con `SILLAR_PUBLICACION` puesta no compila.
+- Las raices, la version, el puerto y la carpeta van en un sello pegado al ejecutable. Sin sello, o fuera de su
+  carpeta, no arranca. Solo descarga de 127.0.0.1 (por HTTP: el HTTPS lo prueban los tests de `sillar-updater`).
+- No toca el registro (usa un archivo), ni las carpetas del usuario, ni ensena ventanas o cuadros de mensaje.
+- Las claves privadas solo estan en la memoria de `cargo x`, una vez por ejecucion.
+
+Una compilacion normal no enlaza `sillar-rehearsal`: sus raices son `TRUST` y sus origenes, los fijos. Ni una
+variable de entorno, ni un argumento, ni un archivo se los cambia; forzar el `cfg` a mano sin la funcion no
+compila.
+
+No cubre: la copia instalada de verdad (registro, menu Inicio, accesos, `%LOCALAPPDATA%`), Defender, Smart App
+Control, los servidores de publicacion, el perfil de la version anterior publicada, ni Linux.
+
+## Guia del dueno: crear las claves y sacar la primera version
+
+Las ordenes, en PowerShell desde el repositorio. `X:` es una memoria USB; mejor en un ordenador sin red.
+
+**Una vez**
+
+1. `cargo x clave nueva raiz-a X:\a` y `cargo x clave nueva raiz-b Y:\b`, cada una en una memoria que se guarda en
+   un sitio distinto. Copiar en papel la semilla que ensena y la publica.
+2. `cargo x clave nueva publicacion Z:\pub` (la memoria de uso diario), con otra frase.
+3. `cargo x clave autorizar --raiz X:\a\raiz-a.clave --publica Z:\pub\publicacion.publica --epoca 1 --salida Z:\pub\autorizacion`.
+4. Poner las dos publicas en `TRUST` (`crates/update/src/signed.rs`): `roots: [Some([0x.., ...]), Some([...])]`.
+   Para escribir los bytes: `((Get-Content raiz-a.publica).Trim() -split '(..)' -ne '') -replace '^','0x' -join ', '`.
+   Varias pruebas suponen las raices sin definir y fallaran: se ajustan en el mismo cambio. Revisarlo y comparar
+   los bytes con el papel **antes** de publicar nada: una version que salga sin ellas no se actualizara nunca.
+
+**La primera version**
+
+5. Con ese cambio en `main`: `cargo x comprobar`, `cargo x ensayo-actualizacion`, etiqueta `v` + la version de
+   `Cargo.toml` y subirla. `release.yml` deja la release en borrador.
+6. Antes de firmar, comprobar:
+   - la etiqueta es el commit propio (`git rev-parse v0.1.0`) y Actions esta en verde;
+   - se baja del borrador `sillar-setup-v0.1.0-windows-x64.exe`, y su `Get-FileHash` es el de su `.sha256`;
+   - el borrador trae tambien el zip con su `.sha256`, y nada mas que lo esperado;
+   - probar ese instalador en un equipo o maquina virtual limpios: instala, abre, «Acerca de» dice la version
+     (sin «compilacion de ensayo») y desinstala.
+7. `cargo x publicacion preparar v0.1.0 --artefacto sillar-setup-v0.1.0-windows-x64.exe --primera --salida cuerpo.txt`
+8. `cargo x publicacion firmar cuerpo.txt --clave Z:\pub\publicacion.clave --autorizacion Z:\pub\autorizacion --salida estable.manifest`.
+   Ensena version, commit, tamano, resumen y direccion: el resumen ha de ser el del paso 6.
+9. `cargo x publicacion comprobar estable.manifest --artefacto sillar-setup-v0.1.0-windows-x64.exe`
+10. Publicar el borrador. Volver a bajar el instalador publico y repetir el paso 9 con el.
+11. Crear (una vez) la release `actualizaciones` y subirle el archivo con el nombre `estable.manifest`; copiarlo
+    tambien a `https://sillar.dev/update/estable.manifest`.
+
+**Despues**: en cada version, pasos 5 a 10 con `--anterior <estable.manifest publicado>` en lugar de `--primera`,
+y sustituir el manifiesto en los dos sitios. Cada 30 dias, `publicacion renovar` (caduca a los 60). Guardar el
+ultimo manifiesto publicado.
 
 ## Volver a una version anterior (perfil con formato mas nuevo)
 
@@ -232,7 +295,8 @@ cargo x publicacion comprobar <m> --raices <dir> --artefacto <instalador>
 ## Publicacion
 
 `release.yml` falla si la etiqueta no es `v` + la version de `Cargo.toml` y deja la release en borrador; lo ya
-publicado no se sobrescribe, ni un borrador hecho desde otro commit. El permiso de escritura solo llega
+publicado no se sobrescribe, ni un borrador hecho desde otro commit. Deja el instalador y el zip, cada uno con su
+`.sha256`, y antes comprueba que el ejecutable no es de ensayo ni pide `VCRUNTIME140`. El permiso de escritura solo llega
 al paso que publica. No se ha ejecutado en GitHub.
 
 Entre comprobar los archivos del borrador y publicarlo, quien tenga permiso de escritura puede

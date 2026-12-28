@@ -53,12 +53,21 @@ pub(crate) fn follow(
         if url.scheme() != "https" || url.has_credentials() {
             return None;
         }
-        let mut request = Request::get(url.clone());
+        #[cfg(not(feature = "ensayo"))]
+        let sent = url.clone();
+        #[cfg(feature = "ensayo")]
+        let sent = crate::rehearsal::plain(&url);
+        let mut request = Request::get(sent.clone());
         request.credentials = CredentialsMode::Omit;
+        // El unico que va por HTTP es el servidor del ensayo, en este equipo.
+        #[cfg(feature = "ensayo")]
+        {
+            request.allow_local_network = sent.scheme() == "http";
+        }
         request.redirect = RedirectMode::Manual;
         // Con el origen del propio salto como quien pide, la red no lo deja ir a una direccion
         // de la red local o de este equipo.
-        request.initiator = Some(url.origin());
+        request.initiator = Some(sent.origin());
         for (name, value) in headers {
             request.headers.set(name, value);
         }

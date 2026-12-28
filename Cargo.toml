@@ -47,6 +47,7 @@ sillar-codecs = { path = "crates/codecs" }
 sillar-opus = { path = "crates/opus" }
 sillar-unicode = { path = "crates/unicode" }
 sillar-url = { path = "crates/url" }
+sillar-rehearsal = { path = "crates/rehearsal" }
 sillar-update = { path = "crates/update" }
 sillar-updater = { path = "crates/updater" }
 sillar-upgrade = { path = "crates/upgrade" }
@@ -172,6 +173,11 @@ unused_must_use = "deny"
 # binarios de prueba ocupan varias veces menos en disco y enlazan antes.
 debug = "line-tables-only"
 opt-level = 1
+
+# Las compilaciones de ensayo de las actualizaciones (`cargo x ensayo-actualizacion`) salen en su propia
+# carpeta: nunca donde estan las que se prueban o se publican.
+[profile.ensayo]
+inherits = "dev"
 
 [profile.release]
 opt-level = 3

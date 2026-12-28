@@ -6,7 +6,7 @@
 use crate::archivos::{self, Entrada};
 use crate::grafo::{self, Grafo};
 use crate::toml::{self, Valor};
-use crate::{api, asignaciones, capas, confianza, confinamiento, guiones, proceso, protocolo, puerta, rust, sistema};
+use crate::{api, asignaciones, capas, confianza, confinamiento, ensayo, guiones, proceso, protocolo, puerta, rust, sistema};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
@@ -470,6 +470,13 @@ pub fn ejecutar(raiz: &Path, op: &Opciones) -> bool {
             let _ = std::fs::write(&medida, capas::escribir_medida(&por_crate));
         }
         Err(e) => problemas.push(error(capas::ARCHIVO, 0, "capas", e)),
+    }
+    // Una compilacion de ensayo confia en claves de usar y tirar: donde sale lo que se publica no puede haber una.
+    for perfil in ["release", "debug"] {
+        let exe = ensayo::executable(raiz, perfil);
+        if std::fs::read(&exe).is_ok_and(|b| ensayo::marcado(&b)) {
+            problemas.push(error(&exe.display().to_string(), 0, "ensayo", "es una compilacion de ensayo: recompila sin la funcion".into()));
+        }
     }
     for c in g.crates.values() {
         if !raiz.join(&c.dir).join("README.md").is_file() {
