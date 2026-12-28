@@ -1,0 +1,61 @@
+.TH SILLAR 1 "@FECHA@" "Sillar @VERSION@" "User Commands"
+.SH NAME
+sillar \- web browser written from scratch
+.SH SYNOPSIS
+.B sillar
+.RI [ option ]...
+.RI [ url | file ]...
+.SH DESCRIPTION
+Sillar opens each
+.I url
+or
+.I file
+in a tab.
+An argument that names an existing file is opened as a local file; anything else is read as if typed
+in the address bar, so a word that is not an address is searched for.
+If Sillar is already running with the same profile, the addresses are passed to it.
+.PP
+This is early development software: it is not ready for daily use and has had no security audit.
+.SH OPTIONS
+.TP
+.B \-\-incognito
+Open in a private window.
+.TP
+.BR \-\-lang= en | es
+Language of the interface for this session.
+.TP
+.BI \-\-perfil= directory
+Use the browser profile in
+.I directory
+instead of the default one.
+.TP
+.BI \-\-escala= factor
+Interface scale, from 0.5 to 4.
+.TP
+.BI \-\-tamano= width x height
+Initial window size.
+.TP
+.B \-\-sin\-gpu
+Run without the GPU process.
+.TP
+.B \-\-sin\-webgl2
+Disable WebGL 2.
+.TP
+.B \-\-consola
+Print the console messages of pages.
+.TP
+.B \-\-single\-argument
+Everything after this option is an address or a file, never an option.
+.SH FILES
+.TP
+.I ~/.local/share/Sillar/Perfil
+Default profile, under
+.B $XDG_DATA_HOME
+if set.
+Removing the package does not touch it.
+.TP
+.I /etc/apparmor.d/local/sillar
+Local additions to the AppArmor profile of Sillar.
+.SH SEE ALSO
+.UR https://sillar.dev
+.UE

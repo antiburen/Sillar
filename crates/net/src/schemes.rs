@@ -53,14 +53,20 @@ pub fn file_path(url: &Url) -> Result<PathBuf, NetError> {
         Some(_) => return Err(NetError::UnsupportedScheme("file: con host remoto".into())),
     }
     let decoded = sillar_url::percent::percent_decode(url.path().as_bytes());
-    let path = String::from_utf8(decoded).map_err(|_| NetError::InvalidUrl)?;
-    if path.contains('\0') {
+    if decoded.contains(&0) {
         return Err(NetError::InvalidUrl);
     }
-    // Donde `/` es una ruta entera (no Windows), la ruta de la URL ya es la del archivo.
-    if std::path::Path::new("/").is_absolute() {
-        return Ok(PathBuf::from(path));
-    }
+    // En Unix un nombre son bytes, sean o no UTF-8, y la ruta de la URL ya es la del archivo.
+    #[cfg(unix)]
+    return Ok(PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(decoded)));
+    #[cfg(not(unix))]
+    drive_path(decoded)
+}
+
+/// La ruta de Windows de los bytes de la ruta de una URL.
+#[cfg(not(unix))]
+fn drive_path(decoded: Vec<u8>) -> Result<PathBuf, NetError> {
+    let path = String::from_utf8(decoded).map_err(|_| NetError::InvalidUrl)?;
     // "/C:/dir/f" -> "C:/dir/f"
     let p = path.strip_prefix('/').unwrap_or(&path);
     let b = p.as_bytes();
@@ -70,6 +76,21 @@ pub fn file_path(url: &Url) -> Result<PathBuf, NetError> {
         return Ok(PathBuf::from(s.replace('/', "\\")));
     }
     Err(NetError::InvalidUrl)
+}
+
+/// La URL `file:` de la ruta entera y sin `..` `path`, byte a byte: lo contrario de [`file_path`].
+#[cfg(unix)]
+pub fn file_url(path: &std::path::Path) -> String {
+    // Todo lo que la URL leeria de otra forma: `\` separa y `c|` es una unidad.
+    let set = sillar_url::percent::PATH.add(b'%').add(b'\\').add(b'|');
+    let mut url = String::from("file://");
+    for c in path.components() {
+        if let std::path::Component::Normal(name) = c {
+            url.push('/');
+            sillar_url::percent::percent_encode_into(name.as_encoded_bytes(), &set, &mut url);
+        }
+    }
+    url
 }
 
 /// Tipo MIME por extension para archivos locales.
@@ -185,6 +206,16 @@ mod tests {
         assert!(d("data:text/plain;base64,%%%").is_none());
         assert!(d("data:nocomma").is_none());
         assert_eq!(d("data:image/png,a#frag").unwrap().body, b"a");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_url_of_a_path_gives_back_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        for path in [&b"/a b/#1 ?%41.html"[..], b"/a\\b|c/c|", b"/tab\ty\nsalto ", b"/ni\xc3\xb1o/ma\xf1ana \xff.html", b"/C:/..a"] {
+            let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+            assert_eq!(file_path(&Url::parse(&file_url(path)).unwrap()).unwrap(), path);
+        }
     }
 
     #[test]

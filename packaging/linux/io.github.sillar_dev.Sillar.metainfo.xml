@@ -15,7 +15,7 @@
   <developer id="io.github.sillar_dev">
     <name>sillar-dev</name>
   </developer>
-  <url type="homepage">https://github.com/sillar-dev/Sillar</url>
+  <url type="homepage">https://sillar.dev</url>
   <launchable type="desktop-id">sillar.desktop</launchable>
   <provides>
     <binary>sillar</binary>

@@ -1,0 +1,5 @@
+# Cuando cambia el AppArmor del sistema (llega uno que entienda el perfil, o se va), `postinst`
+# vuelve a decidir si lo pone.
+interest-noawait /usr/sbin/apparmor_parser
+interest-noawait /sbin/apparmor_parser
+interest-noawait /etc/apparmor.d/abi

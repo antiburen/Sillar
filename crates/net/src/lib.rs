@@ -69,6 +69,8 @@ pub use request::{
     RedirectMode, ReferrerPolicy, Request, UploadProgress,
 };
 pub use response::{Canceller, ContentRange, Event, Exposed, Fetch, HttpVersion, ResponseHead, ResponseType, SecurityInfo};
+#[cfg(unix)]
+pub use schemes::file_url;
 pub use schemes::{DataUrl, file_path, parse_data_url};
 pub use sillar_sys::tls::{CertificateInfo, ConnectionInfo, TlsVersion};
 /// El servidor TLS de pruebas (con su CA y su verificador), para las de quien usa este crate.

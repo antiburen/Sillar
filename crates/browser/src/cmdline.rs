@@ -155,6 +155,10 @@ pub(crate) fn path_url(text: &str) -> Option<String> {
     let slash = |b: &u8| matches!(b, b'\\' | b'/');
     let drive = |p: &str| matches!(p.as_bytes(), [letter, b':', s, ..] if letter.is_ascii_alphabetic() && slash(s));
     let network = matches!(path.as_bytes(), [a, b, c, ..] if slash(a) && slash(b) && !c.is_ascii_whitespace());
+    #[cfg(unix)]
+    if let Some(url) = whole_path_url(path) {
+        return Some(url);
+    }
     if !network && !drive(path) {
         return None;
     }
@@ -171,8 +175,60 @@ pub(crate) fn path_url(text: &str) -> Option<String> {
     let url = if path.starts_with("//") { format!("file:{path}") } else { format!("file:///{path}") };
     // Lo que no es un servidor (un volumen, un dispositivo, un puerto) va entero en un solo tramo de
     // una ruta sin equipo, que no es de ningun disco: sus `..` no cuentan.
-    let url = sillar_url::Url::parse(&url).or_else(|_| sillar_url::Url::parse(&format!("file:////{}", path.replace('/', "%2F"))));
+    // Fuera de Windows el recurso `localhost` seria una ruta de este disco que nadie ha escrito.
+    let here = cfg!(unix) && path.get(..12).is_some_and(|p| p.eq_ignore_ascii_case("//localhost/"));
+    let url = sillar_url::Url::parse(&url).ok().filter(|_| !here).map_or_else(|| sillar_url::Url::parse(&format!("file:////{}", path.replace('/', "%2F"))), Ok);
     Some(url.map_or_else(|_| "file:////".to_string(), |u| u.as_str().to_string()))
+}
+
+/// La URL de una ruta entera de Unix (`/x`) o de la carpeta del usuario (`~/x`), exista o no: mal
+/// escrita tampoco va al buscador.
+#[cfg(unix)]
+fn whole_path_url(path: &str) -> Option<String> {
+    let full = match path.strip_prefix("~/") {
+        Some(rest) => format!("{}/{rest}", std::env::var("HOME").ok().filter(|h| h.starts_with('/'))?),
+        None => path.to_string(),
+    };
+    if !full.starts_with('/') || full.starts_with("//") {
+        return None;
+    }
+    let full = full.replace('%', "%25").replace('#', "%23").replace('?', "%3F").replace('\\', "%5C").replace('|', "%7C");
+    Some(sillar_url::Url::parse(&format!("file://{full}")).ok()?.as_str().to_string())
+}
+
+/// Donde una ruta no se distingue por como se escribe: el argumento que nombra un archivo que existe
+/// (desde `cwd`) se cambia por su URL `file:`. Lo que lleva su esquema (`https://`, `file:`) es esa
+/// direccion aunque haya un archivo que se llame asi. `Err`: algo que no es texto ni un archivo.
+#[cfg(unix)]
+pub(crate) fn file_args(args: &[std::ffi::OsString], cwd: Option<&std::path::Path>) -> Result<Vec<String>, String> {
+    let mut only_addresses = false;
+    args.iter()
+        .map(|arg| {
+            let text = arg.to_str();
+            let option = !only_addresses && arg.as_encoded_bytes().starts_with(b"--");
+            only_addresses |= text == Some(SINGLE_ARGUMENT);
+            let address = !option && text.is_none_or(|t| crate::app::nav::explicit_url(t.trim()).is_none());
+            if let Some(url) = address.then(|| existing_file_url(std::path::Path::new(arg), cwd)).flatten() {
+                return Ok(url);
+            }
+            text.map(str::to_string).ok_or_else(|| format!("sillar: argumento que no es texto UTF-8 ni un archivo: {}", arg.to_string_lossy()))
+        })
+        .collect()
+}
+
+/// La URL del archivo `path`, si existe. Sin resolver sus enlaces: abrir uno tiene sus reglas.
+#[cfg(unix)]
+fn existing_file_url(path: &std::path::Path, cwd: Option<&std::path::Path>) -> Option<String> {
+    let mut full = if path.is_absolute() { path.to_path_buf() } else { cwd?.join(path) };
+    if !std::fs::metadata(&full).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    // En una URL `..` borra el nombre anterior; en el disco, detras de un enlace, sube desde el
+    // destino. Con `..`, la carpeta se resuelve antes.
+    if full.components().any(|c| c == std::path::Component::ParentDir) {
+        full = std::fs::canonicalize(full.parent()?).ok()?.join(full.file_name()?);
+    }
+    Some(sillar_net::file_url(&full))
 }
 
 /// Codigo de salida del arranque que se rechaza.
@@ -305,6 +361,70 @@ mod tests {
         }
         assert_eq!(asked("example.org/a b").0, "busqueda");
         assert_eq!(asked("example.org"), ("url", "http://example.org/".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_whole_unix_path_is_never_searched_even_if_it_does_not_exist() {
+        let cases = [
+            ("/no/existe/informe salarios.pdf", "file:///no/existe/informe%20salarios.pdf"),
+            ("/no/existe", "file:///no/existe"),
+            ("/a/../b#1?%41|c\\d", "file:///b%231%3F%2541%7Cc%5Cd"),
+        ];
+        for (typed, url) in cases {
+            assert_eq!(asked(typed), ("url", url.to_string()), "{typed}");
+        }
+        assert_eq!(asked("~/no existe").0, "url");
+        assert_eq!(asked("~ hola").0, "busqueda");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_file_is_its_address_and_nothing_else_changes() {
+        use std::ffi::{OsStr, OsString};
+        use std::os::unix::ffi::OsStrExt;
+        let d = std::env::temp_dir().join(format!("sillar-rutas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("otra/sub")).unwrap();
+        let d = std::fs::canonicalize(&d).unwrap();
+        let given = |args: &[&[u8]]| file_args(&args.iter().map(|a| OsStr::from_bytes(a).to_os_string()).collect::<Vec<OsString>>(), Some(&d));
+        let named = |url: &str| sillar_net::file_path(&sillar_url::Url::parse(url).unwrap()).unwrap();
+        for name in [&b"pagina.html"[..], b"con espacios.html", b"a\xffb.html", b"--raro.html", b"example.org"] {
+            let file = d.join(OsStr::from_bytes(name));
+            std::fs::write(&file, "x").unwrap();
+            for typed in [&[b"./", name].concat()[..], file.as_os_str().as_bytes()] {
+                for args in [vec![typed], vec![b"--single-argument".as_slice(), typed]] {
+                    let urls = parse_args(&given(&args).unwrap()).urls;
+                    // La URL nombra ese archivo, byte a byte, y el navegador la toma por URL.
+                    assert_eq!(named(&urls[0]), file, "{typed:?}: {urls:?}");
+                    assert_eq!(asked(&urls[0]), ("url", urls[0].clone()));
+                }
+            }
+        }
+        // Sin `./`, tambien lo que parece un servidor. Con `--` delante es una opcion, salvo detras.
+        assert!(given(&[b"example.org"]).unwrap()[0].ends_with("/example.org"));
+        assert_eq!(given(&[b"--raro.html"]).unwrap(), ["--raro.html"]);
+        assert!(given(&[b"--single-argument", b"--raro.html"]).unwrap()[1].starts_with("file:///"));
+
+        // Lo que no es un archivo existente, y lo que lleva su esquema aunque exista, como venia.
+        std::fs::create_dir_all(d.join("http:/a.example")).unwrap();
+        std::fs::write(d.join("http:/a.example/x"), "x").unwrap();
+        assert!(d.join("http://a.example/x").is_file());
+        for text in ["", ".", "otra", "noexiste.html", "pagina.html/", "un texto", "http://a.example/x", "file://x", "--perfil=pagina.html"] {
+            assert_eq!(given(&[text.as_bytes()]).unwrap(), [text], "{text}");
+        }
+        // Detras de un enlace, `..` sube desde su destino. El enlace que se abre sigue siendo el.
+        std::fs::write(d.join("otra/x.html"), "de otra").unwrap();
+        std::fs::write(d.join("x.html"), "de arriba").unwrap();
+        std::os::unix::fs::symlink(d.join("otra/sub"), d.join("enlace")).unwrap();
+        std::os::unix::fs::symlink(d.join("otra/x.html"), d.join("atajo.html")).unwrap();
+        assert_eq!(named(&given(&[b"enlace/../x.html"]).unwrap()[0]), d.join("otra/x.html"));
+        assert_eq!(named(&given(&[b"atajo.html"]).unwrap()[0]), d.join("atajo.html"));
+        // Lo que no es texto ni un archivo no se cambia por otra cosa: es un error.
+        for wrong in [&[b"no\xff".as_slice()][..], &[b"--perfil=p\xff"], &[b"--single-argument", b"http://a.example/\xff"]] {
+            assert!(given(wrong).is_err(), "{wrong:?}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

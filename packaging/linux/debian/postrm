@@ -1,9 +1,30 @@
 #!/bin/sh
-# Al purgar, lo que AppArmor compilo del perfil (el perfil lo borra dpkg, por ser un conffile).
+# Al quitar y al purgar, el perfil que puso `postinst` y lo que AppArmor compilo de el. El archivo
+# de quien administra, `/etc/apparmor.d/local/sillar`, se queda.
 set -e
 
+CARPETA="$DPKG_ROOT/etc/apparmor.d"
+PERFIL="$CARPETA/sillar"
+MARCA='# sillar: puesto por el paquete'
+
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    # Lo que otro haya escrito ahi se queda, y cargado.
+    otro=
+    if [ -L "$PERFIL" ] || { [ -e "$PERFIL" ] && ! grep -qxF "$MARCA" "$PERFIL"; }; then
+        otro=si
+    fi
+    if [ -z "$otro" ]; then
+        # Por el nombre, sin leer el archivo ni lo que incluye.
+        if [ -d "$DPKG_ROOT/sys/kernel/security/apparmor" ] && command -v apparmor_parser >/dev/null 2>&1; then
+            printf 'profile sillar {\n}\n' | apparmor_parser -R >/dev/null 2>&1 || true
+        fi
+        rm -f "$PERFIL"
+    fi
+    rm -f "$CARPETA"/sillar.??????.dpkg-new "$DPKG_ROOT"/var/cache/apparmor/sillar "$DPKG_ROOT"/var/cache/apparmor/*/sillar
+fi
+# La copia de un `conffile` cambiado (ver `postinst`): es configuracion, y purgar se la lleva.
 if [ "$1" = purge ]; then
-    rm -f /var/cache/apparmor/sillar /var/cache/apparmor/*/sillar
+    rm -f "$PERFIL.dpkg-bak"
 fi
 
 exit 0

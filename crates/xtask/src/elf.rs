@@ -2,6 +2,7 @@
 //! sus simbolos. De aqui salen las dependencias del paquete. Gabi, secciones `SHT_DYNAMIC` y
 //! `SHT_GNU_verneed`.
 
+const SHT_SYMTAB: u32 = 2;
 const SHT_DYNAMIC: u32 = 6;
 const SHT_GNU_VERNEED: u32 = 0x6fff_fffe;
 const DT_NEEDED: u64 = 1;
@@ -13,6 +14,8 @@ pub struct Pide {
     pub bibliotecas: Vec<String>,
     /// Los nombres de version (`GLIBC_2.34`, `GCC_4.2.0`).
     pub versiones: Vec<String>,
+    /// Lleva la tabla de simbolos (`SHT_SYMTAB`), que para ejecutarse no hace falta.
+    pub simbolos: bool,
 }
 
 fn trozo(b: &[u8], desde: u64, n: u64) -> Result<&[u8], String> {
@@ -41,6 +44,7 @@ pub fn leer(b: &[u8]) -> Result<Pide, String> {
     for i in 0..cuantas {
         let c = cabecera(i)?;
         let tipo = numero(c, 4, 4)? as u32;
+        pide.simbolos |= tipo == SHT_SYMTAB;
         if tipo != SHT_DYNAMIC && tipo != SHT_GNU_VERNEED {
             continue;
         }
@@ -134,6 +138,16 @@ pub(crate) mod pruebas {
         let p = leer(&fabricar(&["libm.so.6", "libc.so.6"], &["GLIBC_2.2.5", "GLIBC_2.34"])).unwrap();
         assert_eq!(p.bibliotecas, ["libm.so.6", "libc.so.6"]);
         assert_eq!(p.versiones, ["GLIBC_2.2.5", "GLIBC_2.34"]);
+    }
+
+    #[test]
+    fn se_ve_la_tabla_de_simbolos() {
+        let mut b = fabricar(&["libc.so.6"], &["GLIBC_2.34"]);
+        assert!(!leer(&b).unwrap().simbolos);
+        // La seccion 1 pasa a ser de simbolos.
+        let tipo = u64::from_le_bytes(b[40..48].try_into().unwrap()) as usize + 64 + 4;
+        b[tipo..tipo + 4].copy_from_slice(&SHT_SYMTAB.to_le_bytes());
+        assert!(leer(&b).unwrap().simbolos);
     }
 
     #[test]

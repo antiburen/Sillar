@@ -19,6 +19,8 @@ mod confinamiento;
 mod corredor;
 mod deb;
 mod deb_formatos;
+#[cfg(all(test, target_os = "linux"))]
+mod deb_guiones_pruebas;
 mod diff;
 mod ejecucion;
 mod elf;

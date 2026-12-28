@@ -40,14 +40,20 @@ pub struct Entry {
 }
 
 /// Los nombres de `inner` por debajo de `base` (vacios si son la misma), dos rutas resueltas;
-/// `None` si no esta dentro. Como el disco: sin distinguir mayusculas en Windows.
+/// `None` si no esta dentro. Como el disco: sin distinguir mayusculas en Windows. En Unix, `None`
+/// tambien si alguno no es texto: cambiado por otro que si lo sea nombraria otro archivo.
 pub fn relative(base: &Path, inner: &Path) -> Option<Vec<String>> {
     if !inside(inner, base) {
         return None;
     }
     let depth = |p: &Path| p.components().filter(|c| matches!(c, Component::Normal(_))).count();
     let names = inner.components().filter(|c| matches!(c, Component::Normal(_))).skip(depth(base));
-    Some(names.map(|c| c.as_os_str().to_string_lossy().into_owned()).collect())
+    names
+        .map(|c| match c.as_os_str().to_str() {
+            Some(name) => Some(name.to_string()),
+            None => (!posix()).then(|| c.as_os_str().to_string_lossy().into_owned()),
+        })
+        .collect()
 }
 
 impl Places {

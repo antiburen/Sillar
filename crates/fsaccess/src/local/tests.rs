@@ -88,6 +88,24 @@ fn a_document_reads_its_folder_and_below_and_nothing_else() {
     }
 }
 
+/// En una carpeta cuyo nombre no es texto se lee como en otra; un nombre de debajo que no lo es no
+/// se cambia por el archivo que si lo es.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_text_is_never_taken_for_one_that_is() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = Disk::new("bytes");
+    let shown = d.at("home").join(std::ffi::OsStr::from_bytes(b"d\xff"));
+    std::fs::create_dir_all(&shown).unwrap();
+    for name in ["i.png", "\u{fffd}.png"] {
+        std::fs::write(shown.join(name), b"x").unwrap();
+    }
+    let places = d.places();
+    let folder = places.local_folder(&shown).unwrap();
+    let ask = |name: &[u8]| places.local_file(&folder, &shown, &shown.join(std::ffi::OsStr::from_bytes(name)), Kind::Image, false).map(drop);
+    assert_eq!((ask(b"i.png"), ask("\u{fffd}.png".as_bytes()), ask(b"\xff.png")), (Ok(()), Ok(()), Err(WalkError::Refused)));
+}
+
 #[test]
 fn only_what_is_used_as_what_is_asked() {
     let d = Disk::new("kinds");

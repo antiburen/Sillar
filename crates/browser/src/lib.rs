@@ -84,7 +84,13 @@ pub fn main_entry() {
         gpu::child_entry();
         renderer::child_main(renderer::ENGINE);
     }
+    #[cfg(windows)]
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Donde un argumento son bytes cualesquiera (un nombre de archivo), `args` entraria en panico.
+    #[cfg(unix)]
+    let given: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     // Instalar o desinstalar: lo piden el primer argumento o el nombre del ejecutable.
     #[cfg(windows)]
     if let Some(code) = sillar_setup::run_if_asked(&args, env!("CARGO_PKG_VERSION"), profile::default_dir(), &instance::in_use) {
@@ -94,6 +100,12 @@ pub fn main_entry() {
         eprintln!("{why}");
         std::process::exit(cmdline::REFUSED);
     }
+    // Despues de mirar las opciones: un archivo que se llame como una mal escrita no la esconde.
+    #[cfg(unix)]
+    let args = cmdline::file_args(&given, std::env::current_dir().ok().as_deref()).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(cmdline::REFUSED);
+    });
     let opts = app::parse_args(&args);
     std::process::exit(app::run(opts, started));
 }

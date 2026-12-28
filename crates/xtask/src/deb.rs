@@ -2,7 +2,8 @@
 //! `deb(5)` con los miembros comprimidos con gzip, que admiten todos los `dpkg`.
 //!
 //! El programa va a `/opt/sillar`: la FHS deja `/opt` para el software que no es de la distribucion,
-//! como este paquete. El perfil de AppArmor vale solo para esa ruta (`packaging/linux/apparmor.d`).
+//! como este paquete. El perfil de AppArmor vale solo para esa ruta (`packaging/linux/apparmor.d`) y
+//! va en `/usr/share`: `postinst` lo pone en `/etc` solo donde el AppArmor del sistema lo entienda.
 
 use std::path::{Path, PathBuf};
 
@@ -10,11 +11,12 @@ use sillar_crypto::fachada;
 
 use crate::deb_formatos::{self as formatos, Arbol, Nodo};
 use crate::elf;
-use crate::publicacion::{REPOSITORIO, civil, version_del_proyecto};
+use crate::publicacion::{civil, version_del_proyecto};
 
 /// Donde queda el programa. El texto del navegador y el perfil de AppArmor nombran esta ruta.
 const CARPETA: &str = "opt/sillar";
-const PERFIL: &str = "etc/apparmor.d/sillar";
+const PERFIL: &str = "usr/share/sillar/apparmor/sillar";
+const PORTADA: &str = "https://sillar.dev";
 const METAINFO: &str = "io.github.sillar_dev.Sillar.metainfo.xml";
 /// La glibc mas antigua que se admite: la de Ubuntu 22.04 (Debian 12 trae la 2.36).
 const GLIBC_MINIMA: (u32, u32) = (2, 35);
@@ -51,13 +53,21 @@ pub fn ejecutar(raiz: &Path, args: &[String]) -> Result<(), String> {
         Err(std::env::VarError::NotPresent) => FECHA_FIJA,
         Err(e) => return Err(format!("SOURCE_DATE_EPOCH: {e}")),
     };
+    let simbolos = elf::leer(&binario)?.simbolos;
     let p = paquete(raiz, binario, fecha)?;
+    let mut avisos = Vec::new();
     if p.glibc > GLIBC_MINIMA {
-        let aviso = format!("el ejecutable pide glibc {}.{}, posterior a la {}.{} minima", p.glibc.0, p.glibc.1, GLIBC_MINIMA.0, GLIBC_MINIMA.1);
-        if exigir {
-            return Err(aviso);
-        }
-        eprintln!("AVISO: {aviso}: el paquete no se instala en los sistemas mas antiguos");
+        let pide = format!("el ejecutable pide glibc {}.{}, posterior a la {}.{} minima", p.glibc.0, p.glibc.1, GLIBC_MINIMA.0, GLIBC_MINIMA.1);
+        avisos.push(format!("{pide}: el paquete no se instala en los sistemas mas antiguos"));
+    }
+    if simbolos {
+        avisos.push("el ejecutable lleva la tabla de simbolos: compila con CARGO_PROFILE_RELEASE_STRIP=symbols".into());
+    }
+    if exigir && !avisos.is_empty() {
+        return Err(avisos.join("; "));
+    }
+    for aviso in avisos {
+        eprintln!("AVISO: {aviso}");
     }
     let salida = salida.unwrap_or_else(|| compilacion.join("deb"));
     let destino = salida.join(&p.nombre);
@@ -205,23 +215,21 @@ fn paquete(raiz: &Path, binario: Vec<u8>, fecha: u64) -> Result<Paquete, String>
     // La version no lleva revision de Debian: es un paquete nativo y el registro se llama asi.
     let cambios = format!("sillar ({version}) stable; urgency=medium\n\n  * Sillar {version}.\n\n -- sillar-dev <>  {dia_largo}\n");
     datos.archivo(&format!("{documentos}/changelog.gz"), formatos::gzip(cambios.as_bytes()))?;
+    let manual = texto("packaging/linux/sillar.1")?.replace("@VERSION@", &version.to_string()).replace("@FECHA@", &dia);
+    datos.archivo("usr/share/man/man1/sillar.1.gz", formatos::gzip(manual.as_bytes()))?;
 
     let control = format!(
         "Package: sillar\nVersion: {version}\nArchitecture: amd64\nMaintainer: sillar-dev\nInstalled-Size: {}\n\
          Depends: {depende}\nRecommends: {RECOMIENDA}\nSuggests: {SUGIERE}\nProvides: www-browser\nSection: web\n\
-         Priority: optional\nHomepage: {REPOSITORIO}\nDescription: web browser written from scratch\n \
+         Priority: optional\nHomepage: {PORTADA}\nDescription: web browser written from scratch\n \
          Sillar is a web browser written from scratch in Rust, with no third-party crates.\n .\n \
          Early development software: not ready for daily use and without a security audit.\n",
         datos.tamano_instalado()
     );
-    let conffiles = format!("/{PERFIL}\n");
-    // Las sumas que mira `dpkg --verify`, de los archivos que no son de configuracion. El formato
-    // fija MD5.
+    // Las sumas que mira `dpkg --verify`. El formato fija MD5. No hay archivos de configuracion.
     let mut sumas = String::new();
     for (ruta, nodo) in &datos.0 {
-        if let Nodo::Archivo { datos, .. } = nodo
-            && ruta != PERFIL
-        {
+        if let Nodo::Archivo { datos, .. } = nodo {
             let md5 = fachada::md5(&[datos]).map_err(|e| format!("md5: {e:?}"))?;
             sumas.extend(md5.iter().map(|b| format!("{b:02x}")));
             sumas.push_str(&format!("  {ruta}\n"));
@@ -229,8 +237,8 @@ fn paquete(raiz: &Path, binario: Vec<u8>, fecha: u64) -> Result<Paquete, String>
     }
     let mut mandos = Arbol::default();
     mandos.archivo("control", control.into_bytes())?;
-    mandos.archivo("conffiles", conffiles.into_bytes())?;
     mandos.archivo("md5sums", sumas.into_bytes())?;
+    mandos.archivo("triggers", leer("packaging/linux/debian/triggers")?)?;
     for guion in ["postinst", "prerm", "postrm"] {
         mandos.ejecutable(guion, leer(&format!("packaging/linux/debian/{guion}"))?)?;
     }
@@ -290,8 +298,7 @@ mod pruebas {
         let (control, datos) = abrir(&p.bytes);
         let archivos: Vec<&str> = datos.iter().filter(|e| e.tipo != b'5').map(|e| e.nombre.as_str()).collect();
         let mut esperados = vec![
-            "./etc/apparmor.d/sillar".to_string(),
-            "./opt/sillar/sillar".into(),
+            "./opt/sillar/sillar".to_string(),
             "./usr/bin/sillar".into(),
             "./usr/share/applications/sillar.desktop".into(),
             "./usr/share/doc/sillar/THIRD-PARTY-NOTICES.txt".into(),
@@ -299,8 +306,11 @@ mod pruebas {
             "./usr/share/doc/sillar/copyright".into(),
         ];
         esperados.extend(["16x16", "24x24", "256x256", "32x32", "48x48", "64x64"].map(|t| format!("./usr/share/icons/hicolor/{t}/apps/sillar.png")));
+        esperados.push("./usr/share/man/man1/sillar.1.gz".into());
         esperados.push(format!("./usr/share/metainfo/{METAINFO}"));
+        esperados.push(format!("./{PERFIL}"));
         assert_eq!(archivos, esperados);
+        assert!(datos.iter().all(|e| !e.nombre.starts_with("./etc")), "nada en /etc: lo pone `postinst`");
         assert_eq!(de(&datos, "./opt/sillar/sillar").modo, 0o755);
         assert_eq!(de(&datos, "./usr/bin/sillar").destino, "/opt/sillar/sillar");
 
@@ -308,19 +318,21 @@ mod pruebas {
         let ficha = mandos("./control");
         assert!(ficha.contains(&format!("\nVersion: {version}\n")), "{ficha}");
         assert!(ficha.contains("\nDepends: libc6 (>= 2.35), libgcc-s1 (>= 4.2), ca-certificates, tzdata\n"), "{ficha}");
-        assert_eq!(mandos("./conffiles"), "/etc/apparmor.d/sillar\n");
+        assert!(control.iter().all(|e| e.nombre != "./conffiles"));
+        assert!(mandos("./triggers").contains("\ninterest-noawait /usr/sbin/apparmor_parser\n"));
+        assert!(ficha.contains("\nHomepage: https://sillar.dev\n"), "{ficha}");
         for guion in ["./postinst", "./prerm", "./postrm"] {
             assert_eq!(de(&control, guion).modo, 0o755);
             assert!(mandos(guion).starts_with("#!/bin/sh\n") && mandos(guion).contains("\nset -e\n"), "{guion}");
         }
-        // Una suma por cada archivo que no es de configuracion.
+        // Una suma por cada archivo.
         let sumas = mandos("./md5sums");
         let sumados: Vec<String> = sumas.lines().map(|l| format!("./{}", &l[34..])).collect();
-        let sin_configuracion: Vec<&str> =
-            datos.iter().filter(|e| e.tipo == b'0' && e.nombre != "./etc/apparmor.d/sillar").map(|e| e.nombre.as_str()).collect();
-        assert_eq!(sumados, sin_configuracion);
+        let regulares: Vec<&str> = datos.iter().filter(|e| e.tipo == b'0').map(|e| e.nombre.as_str()).collect();
+        assert_eq!(sumados, regulares);
         let ficha = String::from_utf8(de(&datos, &format!("./usr/share/metainfo/{METAINFO}")).datos.clone()).unwrap();
         assert!(ficha.contains(&format!("<release version=\"{version}\" date=\"2026-01-01\"/>")), "{ficha}");
+        assert!(ficha.contains("<url type=\"homepage\">https://sillar.dev</url>"), "{ficha}");
         let cambios = sillar_codec::gzip_decompress(&de(&datos, "./usr/share/doc/sillar/changelog.gz").datos, 1 << 16).unwrap();
         assert!(String::from_utf8(cambios).unwrap().ends_with("Thu, 01 Jan 2026 00:00:00 +0000\n"));
     }
@@ -334,12 +346,44 @@ mod pruebas {
         let textos = texto_de("crates/browser/src/strings.rs");
         let textos = textos.split("mod isolation_tests").next().unwrap_or_default();
         assert_eq!(textos.matches(&format!("/{CARPETA} ")).count(), 2, "el aviso en los dos idiomas");
-        assert_eq!(textos.matches(&format!("sudo apparmor_parser -r /{PERFIL}\"")).count(), 2);
+        assert_eq!(textos.matches("sudo apparmor_parser -r /etc/apparmor.d/sillar\"").count(), 2);
+        // La marca por la que los guiones reconocen lo que pusieron.
+        let marca = "# sillar: puesto por el paquete";
+        assert!(perfil.lines().any(|l| l == marca), "{perfil}");
+        for guion in ["postinst", "postrm"] {
+            let guion = texto_de(&format!("packaging/linux/debian/{guion}"));
+            assert!(guion.contains(&format!("MARCA='{marca}'\n")), "{guion}");
+        }
         assert!(texto_de("crates/sys/src/display/window.rs").contains("const APP_ID: &str = \"sillar\";"));
         let escritorio = texto_de("packaging/linux/sillar.desktop");
         for linea in ["StartupWMClass=sillar", "Exec=sillar --single-argument %U", "MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;"] {
             assert!(escritorio.lines().any(|l| l == linea), "{linea}");
         }
+    }
+
+    /// El manual nombra cada opcion publica de la linea de ordenes, y ninguna de las de pruebas.
+    #[test]
+    fn el_manual_tiene_las_opciones_publicas() {
+        let ordenes = texto_de("crates/browser/src/cmdline.rs");
+        let lista = |nombre: &str| -> Vec<String> {
+            let desde = ordenes.split(&format!("const {nombre}: [&str; ")).nth(1).unwrap();
+            let lista = desde.split_once("] =").unwrap().1.split_once("];").unwrap().0;
+            lista.split('"').skip(1).step_by(2).map(str::to_string).collect()
+        };
+        let de_pruebas = lista("FOR_TESTS");
+        let manual = texto_de("packaging/linux/sillar.1").replace("\\-", "-");
+        let nombradas: Vec<&str> = manual
+            .lines()
+            .filter_map(|l| l.strip_prefix(".B ").or_else(|| l.strip_prefix(".BI ")).or_else(|| l.strip_prefix(".BR ")))
+            .filter_map(|l| l.split([' ', '=']).next().filter(|o| o.starts_with("--")))
+            .collect();
+        let mut publicas: Vec<String> = [lista("WITH_VALUE"), lista("ALONE"), vec!["--single-argument".into()]].concat();
+        publicas.retain(|o| !de_pruebas.contains(o));
+        publicas.sort_unstable();
+        let mut dichas: Vec<String> = nombradas.iter().map(|o| o.to_string()).collect();
+        dichas.sort_unstable();
+        assert_eq!(dichas, publicas);
+        assert!(de_pruebas.iter().all(|o| !manual.contains(o.as_str())), "{manual}");
     }
 
     #[test]

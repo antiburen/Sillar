@@ -261,6 +261,13 @@ pub enum Input {
 
 const KNOWN_SCHEMES: &[&str] = &["http", "https", "file", "data", "sillar"];
 
+/// La URL que `t` escribe con su esquema, sin adivinar nada.
+pub(crate) fn explicit_url(t: &str) -> Option<Url> {
+    Url::parse(t).ok().filter(|u| {
+        (KNOWN_SCHEMES.contains(&u.scheme()) || sillar_host::Inherited::is_blank(u)) && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))
+    })
+}
+
 /// Clasifica lo escrito como URL o busqueda (sin salir de la maquina).
 pub fn classify(text: &str) -> Option<Input> {
     let t = text.trim();
@@ -274,10 +281,7 @@ pub fn classify(text: &str) -> Option<Input> {
     if let Some(u) = crate::cmdline::path_url(t) {
         return Url::parse(&u).ok().map(Input::Url);
     }
-    if let Ok(u) = Url::parse(t)
-        && (KNOWN_SCHEMES.contains(&u.scheme()) || sillar_host::Inherited::is_blank(&u))
-        && (u.scheme() != "http" && u.scheme() != "https" || t.contains("://"))
-    {
+    if let Some(u) = explicit_url(t) {
         return Some(Input::Url(u));
     }
     if t.chars().any(char::is_whitespace) {

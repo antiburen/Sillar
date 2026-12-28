@@ -1,4 +1,7 @@
-# Perfil de AppArmor de Sillar: el paquete lo deja en /etc/apparmor.d/sillar.
+# Perfil de AppArmor de Sillar: el paquete lo deja en /usr/share/sillar/apparmor y, si el AppArmor
+# del sistema lo entiende, lo copia a /etc/apparmor.d. Esa copia se reescribe al actualizar: los
+# cambios de quien administra van en /etc/apparmor.d/local/sillar.
+# sillar: puesto por el paquete
 #
 # Desde Ubuntu 23.10 un programa sin perfil no puede usar espacios de usuario, que es con lo que
 # se aislan las paginas. El perfil solo concede eso: no restringe nada (el aislamiento lo pone el

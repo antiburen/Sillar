@@ -133,11 +133,16 @@ jobs:
           rustup update stable --no-self-update
           rustup default stable
           rustc -vV
+      # Sin tabla de simbolos (la quita el enlazador): un panico sigue diciendo archivo y linea; con
+      # `RUST_BACKTRACE` no habria nombres de funcion. `cargo x deb --exigir` lo comprueba.
       - name: Compilar
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
         run: |
           export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=.cargo --remap-path-prefix=$HOME/.rustup=.rustup"
           cargo build --release --locked -p sillar
-      # La fecha del paquete es la del commit. --exigir: falla si el ejecutable pide una glibc posterior.
+      # La fecha del paquete es la del commit. --exigir: falla si el ejecutable pide una glibc posterior
+      # o lleva simbolos.
       - name: Empaquetar
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" cargo x deb --exigir --salida dist

@@ -26,6 +26,14 @@ se llega a seguir antes de rechazarlo; crearlo exige permiso. Un listado se mira
 al lado ni guarda nada: la carpeta saldría de donde está el enlace y el almacén de a dónde va. Un enlace a un vecino, o un
 archivo bajo una carpeta enlazada, van como siempre.
 
+**La línea de órdenes fuera de Windows** (`cmdline::file_args`): un argumento que nombra un archivo que existe
+(`pagina.html`, `./x`, una ruta entera, también tras `--single-argument`) es su URL `file:`, byte a byte aunque el
+nombre no sea UTF-8, y se abre como lo abierto por el usuario. Lo que se escribe con su esquema (`https://`, `file:`)
+es esa dirección; una carpeta o algo que no existe se trata como lo escrito en la barra. Ahí una ruta entera (`/x`,
+`~/x`) es siempre un archivo, exista o no: nunca va al buscador. De un nombre que no es texto
+no se guarda nada, y desde una página no se llega a él (ni por un enlace, ni como recurso, ni con
+`location.reload()`); el botón de recargar sí.
+
 Además:
 
 - **Se rompe** la página que use `../css/x.css`, `../img/x.png` o un enlace a `../index.html`: un sitio guardado o la

@@ -1,23 +1,94 @@
 #!/bin/sh
-# Instalar o actualizar. Sin AppArmor o sin escritorio no hay nada que hacer y no falla.
+# Instalar, actualizar y el disparador de `triggers`. Sin AppArmor o sin escritorio no hay nada que
+# hacer y no falla.
 set -e
 
-if [ "$1" = configure ]; then
+ORIGEN="$DPKG_ROOT/usr/share/sillar/apparmor/sillar"
+CARPETA="$DPKG_ROOT/etc/apparmor.d"
+PERFIL="$CARPETA/sillar"
+# La linea del perfil por la que se sabe que lo puso el paquete.
+MARCA='# sillar: puesto por el paquete'
+
+# Si apparmor_parser lee el perfil $1, sin cargarlo ni guardar nada.
+lee() {
+    apparmor_parser -Q -K "$1" >/dev/null 2>&1
+}
+
+entiende() {
+    command -v apparmor_parser >/dev/null 2>&1 || return 1
+    lee "$ORIGEN" && return 0
+    # El perfil incluye el archivo de quien administra: un error ahi no es que no se entienda.
+    [ -e "$CARPETA/local/sillar" ] || return 1
+    sin_local=$(mktemp)
+    sed '/include.*<local\/sillar>/d' "$ORIGEN" >"$sin_local"
+    r=0
+    lee "$sin_local" || r=1
+    rm -f "$sin_local"
+    return "$r"
+}
+
+# Lo puso el paquete: lleva la marca, o es sin cambios el `conffile` de una version anterior.
+nuestro() {
+    [ -f "$PERFIL" ] && [ ! -L "$PERFIL" ] || return 1
+    grep -qxF "$MARCA" "$PERFIL" && return 0
+    suma=$(dpkg-query -W -f='${Conffiles}\n' sillar 2>/dev/null |
+        sed -n 's|^ */etc/apparmor\.d/sillar \([0-9a-f]*\).*|\1|p')
+    [ -n "$suma" ] && [ "$(md5sum <"$PERFIL")" = "$suma  -" ]
+}
+
+# Escrito aparte y renombrado encima: entero o nada, y un enlace en su sitio no se sigue. AppArmor
+# no lee los `*.dpkg-new` ni los `*.dpkg-bak`.
+poner() {
+    mkdir -p "$CARPETA"
+    nuevo=$(mktemp "$CARPETA/sillar.XXXXXX.dpkg-new")
+    if ! { cat "$ORIGEN" >"$nuevo" && chmod 644 "$nuevo" && sync "$nuevo"; }; then
+        rm -f "$nuevo"
+        return 1
+    fi
+    if { [ -e "$PERFIL" ] || [ -L "$PERFIL" ]; } && ! nuestro; then
+        mv -fT "$PERFIL" "$PERFIL.dpkg-bak"
+        echo "sillar: /etc/apparmor.d/sillar had local changes, saved as sillar.dpkg-bak; put them in /etc/apparmor.d/local/sillar" >&2
+    fi
+    mv -fT "$nuevo" "$PERFIL" || { rm -f "$nuevo"; return 1; }
+}
+
+# Solo lo que puso el paquete: lo que otro haya escrito ahi se queda.
+quitar() {
+    nuestro || return 0
+    rm -f "$PERFIL" "$DPKG_ROOT"/var/cache/apparmor/sillar "$DPKG_ROOT"/var/cache/apparmor/*/sillar
+    # Por el nombre, sin leer el archivo ni lo que incluye.
+    if [ -d "$DPKG_ROOT/sys/kernel/security/apparmor" ] && command -v apparmor_parser >/dev/null 2>&1; then
+        printf 'profile sillar {\n}\n' | apparmor_parser -R >/dev/null 2>&1 || true
+    fi
+}
+
+perfil() {
+    if ! entiende; then
+        quitar
+        if command -v apparmor_parser >/dev/null 2>&1; then
+            echo "sillar: this AppArmor cannot read the profile of Sillar; not installed" >&2
+        fi
+        return 0
+    fi
+    poner
+    # Cargarlo sin esperar al reinicio, salvo que quien administra lo haya desactivado.
+    if [ -d "$DPKG_ROOT/sys/kernel/security/apparmor" ] && [ ! -e "$CARPETA/disable/sillar" ] && [ ! -L "$CARPETA/disable/sillar" ]; then
+        apparmor_parser -r -T -W "$PERFIL" || echo "sillar: the AppArmor profile could not be loaded" >&2
+    fi
+}
+
+case "$1" in
+configure)
     # Prioridad 1, la mas baja: solo queda de navegador si no habia otro, y lo elegido a mano no se toca.
     if command -v update-alternatives >/dev/null 2>&1; then
         update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/sillar 1
         update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/sillar 1
     fi
-
-    # Cargar el perfil sin esperar al reinicio. Un AppArmor anterior al 4 no entiende `userns` (y
-    # tampoco le quita a nadie los espacios de usuario): no se carga.
-    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
-        if apparmor_parser -Q -K /etc/apparmor.d/sillar >/dev/null 2>&1; then
-            apparmor_parser -r -T -W /etc/apparmor.d/sillar || echo "sillar: the AppArmor profile could not be loaded" >&2
-        else
-            echo "sillar: this AppArmor cannot read the profile of Sillar; not loaded" >&2
-        fi
-    fi
-fi
+    perfil
+    ;;
+triggered)
+    perfil
+    ;;
+esac
 
 exit 0
