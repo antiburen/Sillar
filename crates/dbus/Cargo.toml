@@ -1,0 +1,16 @@
+[package]
+name = "sillar-dbus"
+description = "Cliente de D-Bus en Rust seguro: codec, conexion y los portales que se usan, sin abrir sockets"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Solo para pruebas (nunca en el binario): el bus de mentira (`fake`).
+pruebas = []
+
+[dependencies]
+
+[lints]
+workspace = true

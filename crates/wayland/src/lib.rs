@@ -8,8 +8,10 @@
 mod client;
 mod conn;
 mod cursor;
+mod data;
 #[cfg(any(test, feature = "pruebas"))]
 pub mod fake;
+pub mod formats;
 mod input;
 mod popup;
 pub mod proto;
@@ -23,6 +25,7 @@ pub mod xcursor;
 pub use client::{Client, Event, MAX_GLOBALS, MAX_KEYMAP, MAX_OUTPUTS, Output, Platform};
 pub use conn::{MAX_OBJECTS, MAX_OUTPUT, MAX_QUEUED_FDS};
 pub use cursor::Shape;
+pub use data::{Contents, Fetch, Flavor, MAX_MIME, MAX_MIME_TYPES, MAX_TEXT, MAX_TRANSFERS, Selection};
 pub use input::{Area, Button, HitTest, MAX_REGIONS, edge};
 pub use scale::{MAX_SCALE, UNIT};
 pub use window::{Attributes, Info, MAX_BUFFER_BYTES, MAX_SIDE, Rect, State};

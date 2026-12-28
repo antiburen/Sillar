@@ -181,6 +181,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-dbus"
+version = "0.1.0"
+
+[[package]]
 name = "sillar-devices"
 version = "0.1.0"
 dependencies = [
@@ -775,6 +779,7 @@ dependencies = [
 name = "sillar-sys"
 version = "0.1.0"
 dependencies = [
+ "sillar-dbus",
  "sillar-sys-ffi",
  "sillar-sys-jail",
  "sillar-wayland",

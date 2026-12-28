@@ -169,6 +169,10 @@ pub(crate) struct Window<Pool> {
     /// El `xdg_toplevel`, o el `xdg_popup` si es una emergente.
     pub toplevel: u32,
     pub popup: Option<Popup>,
+    /// Lo que el compositor olvida al quitar el bufer y hay que repetir.
+    title: String,
+    app_id: String,
+    min_size: (u32, u32),
     pub configured: bool,
     pub hidden: bool,
     /// Hay un bufer puesto en la superficie.
@@ -198,6 +202,7 @@ pub(crate) struct Window<Pool> {
     redraw_wanted: bool,
     pub redraw_queued: bool,
     pub hit: HitTest,
+    pub accepts_files: bool,
     pub cursor: Shape,
     /// Los monitores en los que esta, el ultimo en entrar al final.
     pub outputs: Vec<u32>,
@@ -220,6 +225,9 @@ impl<Pool> Window<Pool> {
             xdg: 0,
             toplevel: 0,
             popup: None,
+            title: String::new(),
+            app_id: String::new(),
+            min_size: (0, 0),
             configured: false,
             hidden,
             has_content: false,
@@ -241,6 +249,7 @@ impl<Pool> Window<Pool> {
             redraw_wanted: false,
             redraw_queued: false,
             hit: HitTest::default(),
+            accepts_files: false,
             cursor: Shape::Default,
             outputs: Vec::new(),
             scale,
@@ -333,16 +342,24 @@ impl<P: Platform> Client<P> {
         self.conn.request(xdg, proto::xdg_surface::GET_TOPLEVEL, &[Arg::Uint(toplevel)])?;
         let mut window = Window::blank(clamp(attrs.size), !attrs.visible, UNIT);
         (window.surface, window.xdg, window.toplevel) = (surface, xdg, toplevel);
+        (window.title, window.app_id, window.min_size) = (trimmed(attrs.title), attrs.app_id.to_string(), attrs.min_size);
         window.viewport = self.viewport_for(surface, Role::Window(id))?;
         window.fraction = self.fraction_for(surface, Role::Window(id))?;
         self.next_window += 1;
         self.windows.insert(id, window);
-        self.set_title(id, attrs.title)?;
-        self.conn.request(toplevel, proto::toplevel::SET_APP_ID, &[Arg::Str(attrs.app_id)])?;
-        self.set_min_size(id, attrs.min_size)?;
+        self.announce(id)?;
         // Sin bufer: pide el primer `configure`.
         self.conn.request(surface, proto::surface::COMMIT, &[])?;
         Ok(id)
+    }
+
+    /// Lo que la ventana dice de si misma; el compositor lo descarta al quitar el bufer.
+    fn announce(&mut self, id: u32) -> Result<(), Error> {
+        let Some(w) = self.windows.get(&id) else { return Ok(()) };
+        let (title, app_id, min_size) = (w.title.clone(), w.app_id.clone(), w.min_size);
+        self.ask(id, proto::toplevel::SET_TITLE, &[Arg::Str(&title)])?;
+        self.ask(id, proto::toplevel::SET_APP_ID, &[Arg::Str(&app_id)])?;
+        self.set_min_size(id, min_size)
     }
 
     /// El `viewport` y el aviso de escala van antes que su superficie.
@@ -368,6 +385,7 @@ impl<P: Platform> Client<P> {
         }
         let Some(mut w) = self.windows.remove(&id) else { return Ok(()) };
         self.window_gone(id);
+        self.data_window_gone(id)?;
         if self.broken() {
             return Ok(());
         }
@@ -419,6 +437,11 @@ impl<P: Platform> Client<P> {
     }
 
     /// El ultimo monitor en el que ha entrado la ventana, o el primero.
+    /// Las ventanas que no son emergentes.
+    pub fn toplevels(&self) -> Vec<u32> {
+        self.windows.iter().filter(|(_, w)| w.popup.is_none()).map(|(&id, _)| id).collect()
+    }
+
     pub fn output_of(&self, id: u32) -> Option<Output> {
         let w = self.windows.get(&id);
         let w = w.and_then(|w| w.popup.as_ref()).and_then(|p| self.windows.get(&p.parent)).or(w);
@@ -442,11 +465,18 @@ impl<P: Platform> Client<P> {
     }
 
     pub fn set_title(&mut self, id: u32, title: &str) -> Result<(), Error> {
-        self.ask(id, proto::toplevel::SET_TITLE, &[Arg::Str(&trimmed(title))])
+        let title = trimmed(title);
+        if let Some(w) = self.windows.get_mut(&id) {
+            w.title.clone_from(&title);
+        }
+        self.ask(id, proto::toplevel::SET_TITLE, &[Arg::Str(&title)])
     }
 
     /// En unidades logicas.
     pub fn set_min_size(&mut self, id: u32, (width, height): (u32, u32)) -> Result<(), Error> {
+        if let Some(w) = self.windows.get_mut(&id) {
+            w.min_size = (width, height);
+        }
         let side = |v: u32| Arg::Int(v.min(MAX_SIDE) as i32);
         self.ask(id, proto::toplevel::SET_MIN_SIZE, &[side(width), side(height)])
     }
@@ -510,6 +540,7 @@ impl<P: Platform> Client<P> {
                 w.damage.all(w.canvas_size);
                 return self.present(id);
             }
+            self.announce(id)?;
             return self.conn.request(surface, proto::surface::COMMIT, &[]);
         }
         // Sus emergentes no pueden seguir sin ella.
@@ -835,7 +866,7 @@ impl<P: Platform> Client<P> {
                 }
                 Ok(())
             }
-            proto::popup::POPUP_DONE => self.hide_popup(id),
+            proto::popup::POPUP_DONE => self.dismiss_popup(id),
             proto::popup::REPOSITIONED => r.uint().map(drop),
             _ => Err(Error::Protocol("suceso de popup desconocido")),
         }

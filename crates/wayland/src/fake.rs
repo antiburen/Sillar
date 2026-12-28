@@ -17,6 +17,14 @@ pub trait Files {
     fn file(&mut self, bytes: &[u8]) -> Self::Fd;
     /// `len` bytes desde `offset` de una memoria que mando el cliente.
     fn read(&mut self, fd: &Self::Fd, offset: usize, len: usize) -> Vec<u8>;
+    /// Una tuberia: el extremo del que lee el compositor y el de escribir que manda al cliente.
+    fn pipe(&mut self) -> (Self::Fd, Self::Fd) {
+        unimplemented!("estas pruebas no tienen tuberias")
+    }
+    /// Escribe en un extremo recibido y lo cierra.
+    fn write(&mut self, _fd: Self::Fd, _bytes: &[u8]) {
+        unimplemented!("estas pruebas no tienen tuberias")
+    }
 }
 
 /// Lo que el cliente ha pedido y a las pruebas les interesa.
@@ -77,6 +85,27 @@ pub enum Request {
     },
     Detach,
     DestroyWindow,
+    /// `wl_data_source.offer` y la de la seleccion primaria (`primary`).
+    Offer {
+        primary: bool,
+        mime: String,
+    },
+    SetSelection {
+        primary: bool,
+        source: bool,
+        serial: u32,
+    },
+    DestroySource {
+        primary: bool,
+    },
+    Receive {
+        primary: bool,
+        mime: String,
+    },
+    Accept(Option<String>),
+    Actions(u32, u32),
+    Finish,
+    DestroyOffer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +134,28 @@ enum Object {
     Fraction(usize),
     ShapeManager,
     ShapeDevice,
+    /// Los tres llevan si son de la seleccion primaria.
+    DataManager(bool),
+    DataDevice(bool),
+    DataSource(bool),
+    DataOffer(bool),
+}
+
+/// El primer identificador de los que reparte el servidor.
+const SERVER_IDS: u32 = 0xFF00_0000;
+
+/// Lo del portapapeles y el arrastre.
+struct Transfers<Fd> {
+    devices: [u32; 2],
+    /// Las fuentes vivas y la que esta puesta en cada seleccion.
+    sources: Vec<u32>,
+    selection: [Option<u32>; 2],
+    /// Lo pedido y sin contestar: el extremo en el que escribir.
+    wanted: VecDeque<Fd>,
+    /// La oferta de arrastre, lo que ha aceptado y la accion elegida.
+    drag: u32,
+    accepted: bool,
+    action: u32,
 }
 
 /// Lo dicho a un `xdg_positioner`.
@@ -187,6 +238,7 @@ pub struct Fake<S: Files> {
     outputs: Vec<u32>,
     shape_device: u32,
     serial: u32,
+    data: Transfers<S::Fd>,
 }
 
 impl<S: Files> Fake<S> {
@@ -219,6 +271,7 @@ impl<S: Files> Fake<S> {
             outputs: Vec::new(),
             shape_device: 0,
             serial: 100,
+            data: Transfers { devices: [0; 2], sources: Vec::new(), selection: [None; 2], wanted: VecDeque::new(), drag: 0, accepted: false, action: 0 },
         }
     }
 
@@ -457,6 +510,9 @@ impl<S: Files> Fake<S> {
             }
             (Object::XdgSurface(_), proto::xdg_surface::DESTROY) => self.destroy(id),
             (Object::Toplevel(_), _) => self.toplevel_request(id, opcode, &mut r)?,
+            (Object::DataManager(..) | Object::DataDevice(_) | Object::DataSource(_) | Object::DataOffer(_), _) => {
+                self.data_request(id, object, opcode, &mut r)?
+            }
             _ => return Err(Error::Protocol("peticion desconocida")),
         }
         r.end()
@@ -491,6 +547,8 @@ impl<S: Files> Fake<S> {
                 self.outputs.push(id);
             }
             "wp_viewporter" => self.create(id, Object::Viewporter),
+            "wl_data_device_manager" => self.create(id, Object::DataManager(false)),
+            "zwp_primary_selection_device_manager_v1" => self.create(id, Object::DataManager(true)),
             "wp_fractional_scale_manager_v1" => self.create(id, Object::ScaleManager),
             "wp_cursor_shape_manager_v1" => self.create(id, Object::ShapeManager),
             _ => return Err(Error::Protocol("enlace de algo que no se conoce")),
@@ -649,7 +707,184 @@ impl<S: Files> Fake<S> {
         Ok(())
     }
 
+    fn data_request(&mut self, id: u32, object: Object, opcode: u16, r: &mut Reader<'_>) -> Result<(), Error> {
+        match object {
+            Object::DataManager(primary) => match opcode {
+                proto::data_manager::CREATE_SOURCE => {
+                    let source = r.uint()?;
+                    self.create(source, Object::DataSource(primary));
+                    self.data.sources.push(source);
+                }
+                proto::data_manager::GET_DEVICE => {
+                    let device = r.uint()?;
+                    r.uint()?;
+                    self.create(device, Object::DataDevice(primary));
+                    self.data.devices[usize::from(primary)] = device;
+                }
+                _ => return Err(Error::Protocol("peticion del gestor de datos desconocida")),
+            },
+            Object::DataDevice(primary) => {
+                let set = if primary { proto::primary_device::SET_SELECTION } else { proto::data_device::SET_SELECTION };
+                let release = if primary { proto::primary_device::DESTROY } else { proto::data_device::RELEASE };
+                if opcode == set {
+                    let (source, serial) = (r.uint()?, r.uint()?);
+                    if (source != 0 && !self.data.sources.contains(&source)) || serial == 0 {
+                        self.violations.push(format!("seleccion con la fuente {source} y la serie {serial}"));
+                    }
+                    self.data.selection[usize::from(primary)] = (source != 0).then_some(source);
+                    self.requests.push(Request::SetSelection { primary, source: source != 0, serial });
+                } else if opcode == release {
+                    self.destroy(id);
+                } else {
+                    return Err(Error::Protocol("peticion del dispositivo de datos desconocida"));
+                }
+            }
+            Object::DataSource(primary) => {
+                let destroy = if primary { proto::primary_source::DESTROY } else { proto::data_source::DESTROY };
+                if opcode == destroy {
+                    self.data.sources.retain(|&s| s != id);
+                    self.data.selection.iter_mut().filter(|s| **s == Some(id)).for_each(|s| *s = None);
+                    self.requests.push(Request::DestroySource { primary });
+                    self.destroy(id);
+                } else if opcode == proto::data_source::OFFER {
+                    let mime = r.string()?.to_string();
+                    self.requests.push(Request::Offer { primary, mime });
+                } else {
+                    return Err(Error::Protocol("peticion de fuente desconocida"));
+                }
+            }
+            Object::DataOffer(primary) => {
+                let (receive, destroy) = if primary { (0, 1) } else { (1, 2) };
+                if opcode == receive {
+                    let mime = r.string()?.to_string();
+                    let fd = self.input_fds.pop_front().ok_or(Error::Protocol("lectura sin descriptor"))?;
+                    self.data.wanted.push_back(fd);
+                    self.requests.push(Request::Receive { primary, mime });
+                } else if opcode == destroy {
+                    // Los de la mitad del servidor no llevan `delete_id`.
+                    self.objects.remove(&id);
+                    self.requests.push(Request::DestroyOffer);
+                } else if opcode == proto::data_offer::ACCEPT && !primary {
+                    r.uint()?;
+                    let mime = r.foreign_string()?;
+                    let mime = (!mime.is_empty()).then(|| String::from_utf8_lossy(mime).into_owned());
+                    self.data.accepted = mime.is_some();
+                    self.requests.push(Request::Accept(mime));
+                } else if opcode == proto::data_offer::SET_ACTIONS && !primary {
+                    self.requests.push(Request::Actions(r.uint()?, r.uint()?));
+                } else if opcode == proto::data_offer::FINISH && !primary {
+                    if !self.data.accepted || self.data.action == 0 {
+                        self.violations.push("termina un arrastre que no habia aceptado".into());
+                    }
+                    self.requests.push(Request::Finish);
+                } else {
+                    return Err(Error::Protocol("peticion de oferta desconocida"));
+                }
+            }
+            _ => return Err(Error::Protocol("peticion desconocida")),
+        }
+        Ok(())
+    }
+
     // ----- lo que manda el guion -----
+
+    /// Presenta una oferta nueva con esos tipos, sin decir aun de que es. Usa el identificador libre mas bajo,
+    /// como un servidor de verdad.
+    pub fn introduce(&mut self, primary: bool, types: &[&[u8]]) -> u32 {
+        let mut id = SERVER_IDS;
+        while self.objects.contains_key(&id) {
+            id += 1;
+        }
+        self.objects.insert(id, Object::DataOffer(primary));
+        let device = self.data.devices[usize::from(primary)];
+        self.send(device, proto::data_device::DATA_OFFER, &[Arg::Uint(id)]);
+        for mime in types {
+            // Con su NUL, como lo escribe un cliente; los bytes son los que sean.
+            let bytes = [mime, &[0][..]].concat();
+            self.send(id, proto::data_offer::OFFER, &[Arg::Array(&bytes)]);
+        }
+        id
+    }
+
+    /// La seleccion pasa a ser una oferta de otra aplicacion con esos tipos; sin tipos, ninguna.
+    pub fn select(&mut self, primary: bool, types: &[&str]) {
+        let bytes: Vec<&[u8]> = types.iter().map(|t| t.as_bytes()).collect();
+        let id = if types.is_empty() { 0 } else { self.introduce(primary, &bytes) };
+        let opcode = if primary { proto::primary_device::SELECTION } else { proto::data_device::SELECTION };
+        self.send(self.data.devices[usize::from(primary)], opcode, &[Arg::Uint(id)]);
+    }
+
+    /// Un suceso cualquiera del dispositivo de datos.
+    pub fn device_event(&mut self, primary: bool, opcode: u16, args: &[Arg<'_>]) {
+        self.send(self.data.devices[usize::from(primary)], opcode, args);
+    }
+
+    /// Un suceso cualquiera de la fuente de lo copiado, si hay alguna.
+    pub fn source_event(&mut self, primary: bool, opcode: u16, args: &[Arg<'_>]) {
+        if let Some(source) = self.data.selection[usize::from(primary)] {
+            self.send(source, opcode, args);
+        }
+    }
+
+    /// Cuantas lecturas esperan respuesta.
+    pub fn wanted(&self) -> usize {
+        self.data.wanted.len()
+    }
+
+    /// Contesta la lectura mas antigua y cierra.
+    pub fn answer(&mut self, bytes: &[u8]) {
+        if let Some(fd) = self.data.wanted.pop_front() {
+            self.files.write(fd, bytes);
+        }
+    }
+
+    /// Otra aplicacion pega lo nuestro: devuelve el extremo del que leer.
+    pub fn paste(&mut self, primary: bool, mime: &str) -> Option<S::Fd> {
+        let source = self.data.selection[usize::from(primary)]?;
+        let (read, write) = self.files.pipe();
+        let opcode = if primary { proto::primary_source::SEND } else { proto::data_source::SEND };
+        self.send(source, opcode, &[Arg::Str(mime)]);
+        self.output_fds.push(write);
+        Some(read)
+    }
+
+    /// Otra aplicacion copia algo: lo nuestro deja de estar.
+    pub fn cancel(&mut self, primary: bool) {
+        if let Some(source) = self.data.selection[usize::from(primary)].take() {
+            let opcode = if primary { proto::primary_source::CANCELLED } else { proto::data_source::CANCELLED };
+            self.send(source, opcode, &[]);
+        }
+    }
+
+    pub fn drag_enter(&mut self, i: usize, x: i32, y: i32, types: &[&str]) -> u32 {
+        let bytes: Vec<&[u8]> = types.iter().map(|t| t.as_bytes()).collect();
+        let offer = self.introduce(false, &bytes);
+        (self.data.drag, self.data.accepted, self.data.action) = (offer, false, 0);
+        let serial = self.next_serial();
+        let args = [Arg::Uint(serial), Arg::Uint(self.surfaces[i].id), Self::fixed(x), Self::fixed(y), Arg::Uint(offer)];
+        self.send(self.data.devices[0], proto::data_device::ENTER, &args);
+        offer
+    }
+
+    /// El compositor elige la accion del arrastre.
+    pub fn drag_action(&mut self, action: u32) {
+        self.data.action = action;
+        self.send(self.data.drag, proto::data_offer::ACTION, &[Arg::Uint(action)]);
+    }
+
+    pub fn drag_motion(&mut self, x: i32, y: i32) {
+        self.send(self.data.devices[0], proto::data_device::MOTION, &[Arg::Uint(0), Self::fixed(x), Self::fixed(y)]);
+    }
+
+    pub fn drag_leave(&mut self) {
+        self.send(self.data.devices[0], proto::data_device::LEAVE, &[]);
+    }
+
+    pub fn drag_drop(&mut self) {
+        self.send(self.data.devices[0], proto::data_device::DROP, &[]);
+    }
+
+    // ----- lo del puntero, el teclado y las pantallas -----
 
     /// El `xdg_toplevel` de una superficie y el `wl_seat` enlazado, para mandar sucesos a mano.
     pub fn toplevel_of(&self, i: usize) -> u32 {

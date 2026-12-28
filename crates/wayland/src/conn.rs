@@ -89,6 +89,19 @@ impl<F> Connection<F> {
         Ok(id)
     }
 
+    /// Un objeto que crea el servidor, con un identificador de su mitad: libre o de uno ya destruido.
+    pub fn adopt(&mut self, id: u32, kind: Kind, version: u32) -> Result<(), Error> {
+        let taken = self.objects.get(&id).map(|o| !o.dead);
+        if id < SERVER_IDS || taken == Some(true) {
+            return Err(Error::Protocol("identificador del servidor que no vale"));
+        }
+        if taken.is_none() && self.objects.len() >= MAX_OBJECTS {
+            return Err(Error::Protocol("demasiados objetos"));
+        }
+        self.objects.insert(id, Object { kind, version, role: Role::None, dead: false });
+        Ok(())
+    }
+
     /// Ya no interesa: el identificador sigue ocupado hasta que el servidor lo confirme.
     pub fn retire(&mut self, id: u32) {
         if let Some(o) = self.objects.get_mut(&id) {

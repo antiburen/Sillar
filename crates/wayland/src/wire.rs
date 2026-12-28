@@ -80,6 +80,13 @@ impl<'a> Reader<'a> {
         std::str::from_utf8(text).map_err(|_| Error::Protocol("cadena que no es UTF-8"))
     }
 
+    /// Los bytes de una cadena que escribe otra aplicacion (el compositor la reenvia sin mirarla): sin el NUL
+    /// final si lo trae, y sin exigir que sea UTF-8.
+    pub fn foreign_string(&mut self) -> Result<&'a [u8], Error> {
+        let bytes = self.array()?;
+        Ok(bytes.strip_suffix(&[0]).unwrap_or(bytes))
+    }
+
     pub fn end(&self) -> Result<(), Error> {
         if self.data.is_empty() { Ok(()) } else { Err(Error::Protocol("sobran bytes en el mensaje")) }
     }

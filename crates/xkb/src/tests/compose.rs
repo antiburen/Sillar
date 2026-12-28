@@ -34,6 +34,7 @@ const A: u32 = AC01 - 8;
 const DEAD: u32 = 40;
 const SPACE: u32 = 57;
 const NTILDE: u32 = 39;
+const ENTER: u32 = 28;
 const SHIFT: u32 = 42;
 const CTRL: u32 = 29;
 const ALTGR: u32 = 100;
@@ -80,8 +81,8 @@ fn dead_keys_compose_with_the_next_key() {
     assert_eq!(typed(&mut k, &[DEAD, E]), ["é"]);
     assert_eq!(shifted(&mut k, DEAD), None);
     assert_eq!(typed(&mut k, &[E]), ["ë"]);
-    // Lo que no sigue ninguna secuencia pierde la tecla muerta y la tecla.
-    assert_eq!(typed(&mut k, &[DEAD, Q, Q]), ["q"]);
+    // Una tecla muerta que no combina se escribe delante de la que la sigue, como en Windows.
+    assert_eq!(typed(&mut k, &[DEAD, Q, Q]), ["´q", "q"]);
     // Una secuencia de tres teclas y mas de un caracter.
     k.set_modifiers(mask::SHIFT | mask::MOD5, 0, 0, 0);
     assert_eq!(press(&mut k, DEAD), None);
@@ -348,4 +349,49 @@ fn mutated_tables_never_panic() {
             typed(&mut k, &[DEAD, A, DEAD, DEAD, E]);
         }
     }
+}
+
+#[test]
+fn a_dead_key_that_does_not_combine_is_written_before_what_follows() {
+    let mut k = keyboard();
+    k.set_compose(Some(table(
+        r#"
+<dead_acute> <dead_acute> : "´"
+<dead_acute> <a> : "á"
+<dead_diaeresis> <space> : "¨"
+<dead_diaeresis> <dead_acute> <e> : "x"
+<dead_caron> <a> <a> : "dos"
+"#,
+    )));
+    let diaeresis = |k: &mut Keyboard| shifted(k, DEAD);
+    let caron = |k: &mut Keyboard| {
+        k.set_modifiers(mask::SHIFT | mask::MOD5, 0, 0, 0);
+        let out = press(k, DEAD);
+        k.set_modifiers(0, 0, 0, 0);
+        out
+    };
+    // El signo sale de la tabla: la tecla repetida o, si no, seguida de un espacio.
+    assert_eq!(typed(&mut k, &[DEAD, Q, Q]), ["´q", "q"]);
+    assert_eq!(diaeresis(&mut k), None);
+    assert_eq!(typed(&mut k, &[Q]), ["¨q"]);
+    // Varias muertas pendientes, todas delante.
+    assert_eq!(diaeresis(&mut k), None);
+    assert_eq!(typed(&mut k, &[DEAD, Q]), ["¨´q"]);
+    // La segunda tambien muerta y sin combinacion: los dos signos.
+    assert_eq!(press(&mut k, DEAD), None);
+    assert_eq!(diaeresis(&mut k).as_deref(), Some("´¨"));
+    // Sin signo en la tabla, queda lo otro.
+    assert_eq!(caron(&mut k), None);
+    assert_eq!(typed(&mut k, &[Q]), ["q"]);
+    // Una secuencia con una tecla que no es muerta se pierde entera, como en libxkbcommon.
+    assert_eq!(caron(&mut k), None);
+    assert_eq!(typed(&mut k, &[A, Q, Q]), ["q"]);
+    // Lo que no escribe nada solo corta.
+    assert_eq!(typed(&mut k, &[DEAD, ENTER, A]), ["a"]);
+    // Y un atajo en medio no deja nada pendiente.
+    assert_eq!(press(&mut k, DEAD), None);
+    k.set_modifiers(mask::CONTROL, 0, 0, 0);
+    assert_eq!(press(&mut k, Q), None);
+    k.set_modifiers(0, 0, 0, 0);
+    assert_eq!(typed(&mut k, &[Q]), ["q"]);
 }

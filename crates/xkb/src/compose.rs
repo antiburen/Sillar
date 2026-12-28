@@ -188,6 +188,17 @@ impl Compose {
         }
     }
 
+    /// Lo que escribe una tecla muerta por si sola: segun la tabla, repetida o seguida de un espacio.
+    pub(crate) fn alone(&self, dead: Sym) -> Option<&str> {
+        [dead, Sym(0x20)].into_iter().find_map(|second| {
+            let mut at = 0;
+            match (self.feed(&mut at, dead), self.feed(&mut at, second)) {
+                (Step::Composing, Step::Composed(result)) => Some(result),
+                _ => None,
+            }
+        })
+    }
+
     /// Una tabla a partir del texto de un archivo; `read` da los que incluya por su ruta. `%H` es `home`.
     pub fn parse(text: &[u8], home: Option<String>, read: &mut Read<'_>) -> Result<Compose, Error> {
         let mut load = Load { table: Compose::empty(), read, home, dir: SYSTEM.into(), system: format!("{SYSTEM}/{FALLBACK}/Compose"), bytes: 0, includes: 0 };

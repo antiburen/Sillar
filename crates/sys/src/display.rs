@@ -2,10 +2,11 @@
 //! (`sillar_wayland`: memoria compartida, el mapa de teclado y el tema de cursores), las tablas de Compose, los
 //! pasos del bucle y la traduccion de lo que llega a los sucesos de `window`, con el teclado de `sillar_xkb`.
 
+pub(crate) mod bus;
 pub(crate) mod window;
 
 use crate::ipc::{self, SharedMemory};
-use crate::window::{Event, HitArea, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
+use crate::window::{Event, HitArea, Image, KeyEvent, Modifiers, MouseButton, Rect, SizeState, TimerId, WindowEvent, WindowId};
 use sillar_wayland::{self as wl, Client, Platform};
 use sillar_xkb::{Compose, Keyboard, Stroke};
 use std::cell::{Cell, RefCell};
@@ -13,7 +14,8 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -55,6 +57,19 @@ pub(crate) struct System;
 impl Platform for System {
     type Fd = OwnedFd;
     type Pool = SharedMemory;
+    type Pipe = File;
+
+    fn pipe(&mut self) -> io::Result<(File, OwnedFd)> {
+        let (read, write) = io::pipe()?;
+        let read = OwnedFd::from(read);
+        ipc::set_nonblocking(&read)?;
+        Ok((read.into(), write.into()))
+    }
+
+    fn writer(&mut self, fd: OwnedFd) -> io::Result<File> {
+        ipc::set_nonblocking(&fd)?;
+        Ok(fd.into())
+    }
 
     fn create_pool(&mut self, len: usize) -> io::Result<(SharedMemory, OwnedFd)> {
         let memory = SharedMemory::create(len)?;
@@ -165,6 +180,10 @@ pub(crate) struct Shared {
     pub(crate) woken: UnixStream,
     pub(crate) quit: Cell<bool>,
     pub(crate) running: Cell<bool>,
+    /// La imagen que hemos copiado y el numero de cambio con el que quedo: leer una ajena no se sabe.
+    pub(crate) image: RefCell<Option<(u32, Image)>>,
+    /// Quien sigue los ajustes del escritorio.
+    pub(crate) desktop: RefCell<Option<bus::Watcher>>,
 }
 
 impl Shared {
@@ -185,6 +204,8 @@ impl Shared {
             woken,
             quit: Cell::new(false),
             running: Cell::new(false),
+            image: RefCell::default(),
+            desktop: RefCell::default(),
         };
         let deadline = Instant::now() + PATIENCE;
         while !shared.client.borrow().ready() {
@@ -217,20 +238,29 @@ impl Shared {
             // Antes de cortar el compositor suele decir por que.
             Err(e) => return read(&self.socket, &self.client).and(Err(e)),
         };
-        let due = self.timers.borrow().iter().map(|t| t.due).chain(self.keyboard.borrow().deadline()).chain(limit).min();
+        let pipes: Vec<(i32, bool)> = self.client.borrow().pipes().map(|(pipe, write)| (pipe.as_raw_fd(), write)).collect();
+        let transfers = self.client.borrow().transfer_deadline();
+        let due = self.timers.borrow().iter().map(|t| t.due).chain(self.keyboard.borrow().deadline()).chain(limit).chain(transfers).min();
         let idle = block && (limit.is_some() || self.queue.borrow().is_empty());
         let timeout = if idle { due.map(|d| d.saturating_duration_since(Instant::now())) } else { Some(Duration::ZERO) };
-        let (readable, _, woken) = ipc::wait_stream(&self.socket, pending, &self.woken, timeout)?;
+        let (readable, _, woken) = ipc::wait_stream(&self.socket, pending, &self.woken, &pipes, timeout)?;
         if readable {
             read(&self.socket, &self.client)?;
-            self.translate();
         }
+        self.client.borrow_mut().pump(Instant::now())?;
+        self.translate();
         if woken {
             let mut bytes = [0; 8];
             while matches!((&self.woken).read(&mut bytes), Ok(n) if n > 0) {}
             // Primero se vacia y luego se baja la marca: un `wake` entre medias queda cubierto por este.
             if self.wake.pending.swap(false, Ordering::AcqRel) {
                 self.queue.borrow_mut().push_back(Event::Wake);
+            }
+        }
+        if self.desktop.borrow().as_ref().is_some_and(bus::Watcher::take_change) {
+            // La preferencia del escritorio; lo que diga la ventana de si misma lo ensena `is_dark`.
+            for window in self.client.borrow().toplevels() {
+                self.emit(window, WindowEvent::ThemeChanged { dark: bus::dark() });
             }
         }
         self.expire(Instant::now());
@@ -301,7 +331,7 @@ impl Shared {
                 wl::Event::Scale { window, scale } => self.emit(window, WindowEvent::ScaleChanged { dpi: dpi(scale) }),
                 wl::Event::KeysReleased => self.keyboard.borrow_mut().release_all(),
                 wl::Event::Redraw { window } => self.emit(window, WindowEvent::RedrawRequested),
-                wl::Event::Close { window } => self.emit(window, WindowEvent::CloseRequested),
+                wl::Event::Close { window } | wl::Event::PopupDone { window } => self.emit(window, WindowEvent::CloseRequested),
                 wl::Event::Focus { window, focused } => {
                     if focused {
                         self.focus.set(Some(window));
@@ -329,6 +359,10 @@ impl Shared {
                 }
                 wl::Event::Wheel { window, x, y, dx, dy, precise } => {
                     self.emit(window, WindowEvent::Wheel { x, y, delta_x: dx, delta_y: dy, precise, mods: self.mods() })
+                }
+                wl::Event::Drop { window, x, y, paths } => {
+                    let paths = paths.into_iter().map(|p| OsString::from_vec(p).into()).collect();
+                    self.emit(window, WindowEvent::DroppedFiles { paths, x, y });
                 }
                 wl::Event::Keymap(text) => {
                     if self.compose_wanted.replace(false) {

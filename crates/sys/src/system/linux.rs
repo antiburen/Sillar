@@ -262,9 +262,9 @@ fn bcp47(locale: &str) -> Option<String> {
     })
 }
 
-/// Todavia no se le pregunta al escritorio: el claro, como cuando no se puede saber.
+/// Lo que dice el portal de ajustes, seguido desde el bucle de eventos; el claro mientras no se sepa.
 pub(super) fn prefers_dark_theme() -> bool {
-    false
+    crate::display::bus::dark()
 }
 
 pub(super) fn open_external(_url: &str) -> io::Result<()> {

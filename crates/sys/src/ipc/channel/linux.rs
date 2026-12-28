@@ -372,18 +372,34 @@ pub(crate) fn receive_stream(socket: &UnixStream, buf: &mut [u8], arrived: &mut 
     Ok(n)
 }
 
-/// Espera a que haya algo que leer en `socket` o en `wake`, a que `socket` admita escritura (si `write`)
-/// o a que pase `timeout`. Dice que: (leer, escribir, despertar). Un corte cuenta como algo que leer.
-pub(crate) fn wait_stream(socket: &UnixStream, write: bool, wake: &UnixStream, timeout: Option<Duration>) -> io::Result<(bool, bool, bool)> {
+/// Que un descriptor recibido o una tuberia propia no dejen esperando.
+pub(crate) fn set_nonblocking(fd: &OwnedFd) -> io::Result<()> {
+    // SAFETY: `fcntl` sobre un descriptor vivo, sin punteros.
+    let flags = libc::check(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) })?;
+    // SAFETY: como el anterior; el argumento es un entero.
+    libc::check(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK as i32) }).map(drop)
+}
+
+/// Espera a que haya algo que leer en `socket` o en `wake`, a que `socket` admita escritura (si `write`), a
+/// que se mueva alguna de `others` (descriptor y si es para escribir) o a que pase `timeout`. Dice que:
+/// (leer, escribir, despertar). Un corte cuenta como algo que leer.
+pub(crate) fn wait_stream(
+    socket: &UnixStream,
+    write: bool,
+    wake: &UnixStream,
+    others: &[(i32, bool)],
+    timeout: Option<Duration>,
+) -> io::Result<(bool, bool, bool)> {
     let ms = timeout.map_or(-1, |t| i32::try_from(t.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));
     let events = if write { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN };
-    let mut fds = [libc::pollfd { fd: socket.as_raw_fd(), events, revents: 0 }, libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
-    // SAFETY: dos elementos escribibles; los descriptores viven mientras duran los prestamos.
-    match libc::check(unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) }) {
+    let mut fds = vec![libc::pollfd { fd: socket.as_raw_fd(), events, revents: 0 }, libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
+    fds.extend(others.iter().map(|&(fd, write)| libc::pollfd { fd, events: if write { libc::POLLOUT } else { libc::POLLIN }, revents: 0 }));
+    // SAFETY: tantos elementos escribibles como se dicen; uno con un descriptor ya cerrado solo se marca.
+    match libc::check(unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as u64, ms) }) {
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok((false, false, false)),
         Err(e) => return Err(e),
     }
-    let [socket, wake] = fds.map(|f| f.revents);
+    let (socket, wake) = (fds[0].revents, fds[1].revents);
     Ok((socket & !libc::POLLOUT != 0, socket & libc::POLLOUT != 0, wake != 0))
 }

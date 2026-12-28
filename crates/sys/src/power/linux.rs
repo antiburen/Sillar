@@ -1,23 +1,28 @@
-//! En Linux todavia no hay peticiones de energia.
+//! Peticion de energia por el portal `Inhibit` del escritorio: dura lo que su conexion al bus, asi que se suelta
+//! tambien si el proceso muere.
 
 use super::Keep;
+use crate::display::bus;
+use sillar_dbus::{INHIBIT_IDLE, INHIBIT_SUSPEND, Inhibitor};
 use std::io;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
-/// Sin valores: no se puede pedir ninguna.
+/// Lo que puede tardar el escritorio en cada respuesta: se pide desde el hilo de la interfaz.
+const PATIENCE: Duration = Duration::from_secs(2);
+
 #[derive(Debug)]
-pub enum PowerRequest {}
-
-impl PowerRequest {
-    pub fn new(_keep: Keep, _reason: &str) -> io::Result<PowerRequest> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "sin peticiones de energia en Linux"))
-    }
+pub struct PowerRequest {
+    _held: Inhibitor<UnixStream>,
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn linux_grants_no_request() {
-        let e = super::PowerRequest::new(super::Keep::System, "sillar-sys: prueba").unwrap_err();
-        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+impl PowerRequest {
+    pub fn new(keep: Keep, reason: &str) -> io::Result<PowerRequest> {
+        let (socket, uid) = bus::connect(PATIENCE)?;
+        let flags = match keep {
+            Keep::Display => INHIBIT_IDLE,
+            Keep::System => INHIBIT_SUSPEND,
+        };
+        Ok(PowerRequest { _held: Inhibitor::new(socket, uid, flags, reason)? })
     }
 }

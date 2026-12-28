@@ -11,6 +11,7 @@ license = "GPL-3.0-only"
 # Regla del proyecto: aqui solo puede haber dependencias `path` internas.
 [workspace.dependencies]
 sillar-sys = { path = "crates/sys" }
+sillar-dbus = { path = "crates/dbus" }
 sillar-sys-ffi = { path = "crates/sys-ffi" }
 sillar-sys-jail = { path = "crates/sys-jail" }
 sillar-sys-gpu = { path = "crates/sys-gpu" }

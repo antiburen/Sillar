@@ -14,9 +14,13 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 - Popups: `create_popup` (with or without input), `place_popup`, `popup_rect`. No grab.
 - Pointer: `set_cursor` (`Shape`): `cursor-shape-v1`, or else an image of the theme (`xcursor`).
 - Sizes and coordinates are pixels; `Info::scale` is in 120ths (`UNIT`), up to `MAX_SCALE`.
+- Clipboard and primary selection (`copy`, `clear_selection`, `fetch`/`fetched`, `clipboard_changes`, `owns`,
+  `offers_image`), only with the keyboard focus; dropped files (`set_accepts_files`, `Event::Drop`). Transfers go
+  through pipes that the caller watches (`pipes`, `transfer_deadline`, `pump`).
+- `formats`: text, `text/uri-list` and PNG (writing only).
 - Painting: `take_canvas`, `commit_canvas` (with damage), `canvas`, `release_surface`, `surface_bytes`.
 - `Platform`: what the operating system provides (a pool of shared memory and its descriptor, writing into
-  it, reading the keyboard map file, a cursor image).
+  it, reading the keyboard map file, a cursor image, non-blocking pipes).
 - `Event`, `HitTest`/`Area`: title bar and resize borders are decided here, on the client side.
 - `wire`: the message codec. `fake` (feature `pruebas`): a scripted compositor that also checks what a client
   must not do.
@@ -27,6 +31,9 @@ None. Used by `sillar-sys` (Linux only), which owns the socket, the shared memor
 - Limits: message 64 KiB, 4096 objects, 512 globals, 32 outputs, 64 queued descriptors, 4 MiB of pending
   output, keyboard map 1 MiB, buffers of 16384 pixels a side and 256 MiB, scale 16, 8 nested popups, 128
   cursor images.
+- What another program offers is foreign data: 64 types of 256 bytes an offer, 32 MiB a transfer, 16 transfers,
+  no transfer blocks; one that does not end is dropped (the caller's deadline; 10 s for a drop, 30 s without
+  progress when sending). Of a dropped list, only absolute `file:` paths of this host, 4096 of 4095 bytes.
 - Cursor theme files are foreign data too: 16 MiB a file, 256 pixels a side, 16 themes followed, names that
   cannot leave the theme directory.
 - Keyboard focus lost while the compositor runs a move, resize or window menu asked by us, with the window
@@ -43,5 +50,5 @@ messages, caps and thousands of mutated conversations. Against a real compositor
 
 ## Key files
 `src/client.rs` (registry, seat, outputs, dispatch), `src/window.rs` (surfaces and buffers), `src/popup.rs`,
-`src/scale.rs`, `src/input.rs`, `src/cursor.rs`, `src/xcursor.rs`, `src/conn.rs` (objects and queues),
+`src/scale.rs`, `src/input.rs`, `src/data.rs`, `src/formats.rs`, `src/cursor.rs`, `src/xcursor.rs`, `src/conn.rs` (objects and queues),
 `src/wire.rs`, `src/fake.rs`.

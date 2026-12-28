@@ -4,18 +4,18 @@
 //! una emergente va respecto a su duena. Lo que falta (dialogos, portapapeles, IME, flotantes) contesta «no
 //! disponible» o no hace nada, segun permita la firma.
 
-use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, dpi, region, shown_state};
+use crate::display::{self, PATIENCE, Shared, System, Timer, Wake, bus, dpi, region, shown_state};
 use crate::window::{
     Cursor, Event, Frame, FrameOptions, HitArea, HitTestConfig, Image, MAX_HIT_REGIONS, MAX_SURFACE_SIDE, MIN_TIMER, PanelButton, PanelState, Rect, SizeState,
     TimerId, WindowAttributes, WindowId,
 };
 use sillar_wayland as wl;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ fn missing() -> io::Error {
 
 thread_local! {
     static LOOP_ON_THREAD: Cell<bool> = const { Cell::new(false) };
+    /// El bucle del hilo, para lo que no recibe ninguna ventana (el portapapeles).
+    static CURRENT: RefCell<Weak<Shared>> = const { RefCell::new(Weak::new()) };
 }
 
 /// Bucle de eventos del hilo actual (uno por hilo).
@@ -68,7 +70,10 @@ impl EventLoopProxy {
 
 impl EventLoop {
     pub fn new() -> io::Result<EventLoop> {
-        EventLoop::over(display::connect)
+        let el = EventLoop::over(display::connect)?;
+        let watcher = bus::Watcher::start(Arc::clone(&el.shared.wake));
+        *el.shared.desktop.borrow_mut() = watcher;
+        Ok(el)
     }
 
     fn over(socket: impl FnOnce() -> io::Result<UnixStream>) -> io::Result<EventLoop> {
@@ -79,7 +84,9 @@ impl EventLoop {
         if shared.is_err() {
             LOOP_ON_THREAD.with(|c| c.set(false));
         }
-        Ok(EventLoop { shared: Rc::new(shared?) })
+        let shared = Rc::new(shared?);
+        CURRENT.with(|c| *c.borrow_mut() = Rc::downgrade(&shared));
+        Ok(EventLoop { shared })
     }
 
     /// Aun nadie puede encontrar este bucle desde otro proceso: ver [`send_to_loop`].
@@ -160,6 +167,7 @@ impl EventLoop {
 impl Drop for EventLoop {
     fn drop(&mut self) {
         self.shared.wake.alive.store(false, Ordering::Release);
+        self.shared.desktop.take();
         LOOP_ON_THREAD.with(|c| c.set(false));
     }
 }
@@ -172,9 +180,9 @@ pub fn wait_for_vblank() -> io::Result<()> {
     Err(missing())
 }
 
-/// No hay de donde leer la preferencia: nadie ha pedido reducir el movimiento.
+/// Lo que dice el escritorio; falso hasta que lo diga (hace falta un [`EventLoop`] en el proceso).
 pub fn prefers_reduced_motion() -> bool {
-    false
+    bus::reduced_motion()
 }
 
 pub fn send_to_loop(_name: &str, _data: &[u8], _wait: Duration) -> io::Result<()> {
@@ -197,6 +205,8 @@ pub struct Window {
     /// El tamano de lo ultimo que pinto quien la usa; `(0, 0)` si no hay superficie suya.
     drawn: Cell<(u32, u32)>,
     background: u32,
+    /// El tema que pide la ventana en vez del del escritorio.
+    dark: Cell<Option<bool>>,
     _not_send: PhantomData<Rc<()>>,
 }
 
@@ -224,7 +234,9 @@ impl Window {
         let shared = Rc::clone(&el.shared);
         let wanted = wl::Attributes { title: &attrs.title, app_id: APP_ID, size: attrs.size, min_size: attrs.min_size, visible: attrs.visible };
         let id = shared.client.borrow_mut().create_window(&wanted)?;
-        let window = Window { shared, id, drawn: Cell::new((0, 0)), background: attrs.background, _not_send: PhantomData };
+        shared.client.borrow_mut().set_accepts_files(id, attrs.accept_files);
+        let dark = Cell::new(attrs.frame.dark);
+        let window = Window { shared, id, drawn: Cell::new((0, 0)), background: attrs.background, dark, _not_send: PhantomData };
         let deadline = Instant::now() + PATIENCE;
         while !window.info().is_some_and(|i| i.configured) {
             window.shared.wait_for(deadline)?;
@@ -248,7 +260,7 @@ impl Window {
     fn popup(el: &EventLoop, owner: &Window, rect: Rect, background: u32, input: bool) -> io::Result<Window> {
         let shared = Rc::clone(&el.shared);
         let id = shared.client.borrow_mut().create_popup(owner.id, region(&rect), input)?;
-        Ok(Window { shared, id, drawn: Cell::new((0, 0)), background, _not_send: PhantomData })
+        Ok(Window { shared, id, drawn: Cell::new((0, 0)), background, dark: Cell::new(None), _not_send: PhantomData })
     }
 
     /// Donde esta una emergente respecto a su duena.
@@ -393,7 +405,7 @@ impl Window {
     }
 
     pub fn is_dark(&self) -> bool {
-        false
+        self.dark.get().unwrap_or_else(bus::dark)
     }
 
     pub fn frame_rect(&self) -> Rect {
@@ -527,7 +539,10 @@ impl Window {
 
     pub fn cancel_ime(&self) {}
 
-    pub fn set_frame_options(&self, _f: FrameOptions) {}
+    /// Sin marco del sistema solo cuenta `dark`.
+    pub fn set_frame_options(&self, f: FrameOptions) {
+        self.dark.set(f.dark);
+    }
 
     pub fn set_min_size(&self, w: u32, h: u32) {
         self.send(|c, id| c.set_min_size(id, (w, h)));
@@ -583,54 +598,126 @@ pub mod auth {
     }
 }
 
-/// Portapapeles del sistema.
+/// Portapapeles y seleccion primaria. Hacen falta el bucle en el hilo y, para lo ajeno y para escribir, el
+/// foco del teclado (`WouldBlock` sin el).
 pub mod clipboard {
-    use super::{Image, missing};
+    use super::{CURRENT, Image};
+    use crate::display::Shared;
     pub use crate::window::data::Contents;
+    use sillar_wayland::{self as wl, Fetch, Flavor, Selection};
     use std::io;
+    use std::time::{Duration, Instant};
+
+    /// Lo que se espera a quien tiene lo copiado.
+    const PATIENCE: Duration = Duration::from_secs(3);
+
+    fn with<T>(run: impl FnOnce(&Shared) -> io::Result<T>) -> io::Result<T> {
+        let missing = || io::Error::new(io::ErrorKind::Unsupported, "el portapapeles se usa desde el hilo del bucle de eventos");
+        let shared = CURRENT.with(|c| c.borrow().upgrade()).ok_or_else(missing)?;
+        // Al dia: quien tiene el foco y que se ofrece.
+        shared.step(false, None)?;
+        run(&shared)
+    }
+
+    fn read(selection: Selection, flavor: Flavor) -> io::Result<Option<String>> {
+        with(|s| {
+            let deadline = Instant::now() + PATIENCE;
+            let id = match s.client.borrow_mut().fetch(selection, flavor, deadline)? {
+                Fetch::Absent => return Ok(None),
+                Fetch::Ready(text) => return Ok(Some(text)),
+                Fetch::Pending(id) => id,
+            };
+            loop {
+                if let Some(done) = s.client.borrow_mut().fetched(id) {
+                    return done.map(Some);
+                }
+                s.step(true, Some(deadline))?;
+            }
+        })
+    }
+
+    fn write(selection: Selection, contents: wl::Contents<'_>) -> io::Result<()> {
+        with(|s| {
+            s.client.borrow_mut().copy(selection, contents)?;
+            s.flush()
+        })
+    }
 
     pub fn sequence_number() -> io::Result<u32> {
-        Err(missing())
+        with(|s| Ok(s.client.borrow().clipboard_changes()))
     }
 
     pub fn get_text() -> io::Result<Option<String>> {
-        Err(missing())
+        read(Selection::Clipboard, Flavor::Text)
     }
 
-    pub fn set_text(_text: &str) -> io::Result<()> {
-        Err(missing())
+    pub fn set_text(text: &str) -> io::Result<()> {
+        write(Selection::Clipboard, wl::Contents { text: Some(text), ..Default::default() })
     }
 
-    pub fn set_secret_text(_text: &str) -> io::Result<u32> {
-        Err(missing())
+    /// La seleccion primaria (lo que pega la rueda): solo existe en Linux.
+    pub fn get_primary_text() -> io::Result<Option<String>> {
+        read(Selection::Primary, Flavor::Text)
     }
 
+    pub fn set_primary_text(text: &str) -> io::Result<()> {
+        write(Selection::Primary, wl::Contents { text: Some(text), ..Default::default() })
+    }
+
+    /// Marcada para que los gestores del portapapeles que lo respetan no la guarden.
+    pub fn set_secret_text(text: &str) -> io::Result<u32> {
+        write(Selection::Clipboard, wl::Contents { text: Some(text), secret: true, ..Default::default() })?;
+        sequence_number()
+    }
+
+    /// Sin foco no se puede (`WouldBlock`): quien lo necesite lo reintenta.
     pub fn clear() -> io::Result<()> {
-        Err(missing())
+        with(|s| {
+            s.client.borrow_mut().clear_selection(Selection::Clipboard)?;
+            s.flush()
+        })
     }
 
     pub fn get_html() -> io::Result<Option<String>> {
-        Err(missing())
+        read(Selection::Clipboard, Flavor::Html)
     }
 
-    pub fn set_html(_fragment: &str, _alt_text: Option<&str>) -> io::Result<()> {
-        Err(missing())
+    pub fn set_html(fragment: &str, alt_text: Option<&str>) -> io::Result<()> {
+        write(Selection::Clipboard, wl::Contents { text: alt_text, html: Some(fragment), ..Default::default() })
     }
 
+    /// La que hemos copiado nosotros, si sigue ahi.
+    fn own_image(s: &Shared) -> Option<Image> {
+        let client = s.client.borrow();
+        let kept = s.image.borrow();
+        kept.as_ref().filter(|k| client.owns(Selection::Clipboard) && k.0 == client.clipboard_changes()).map(|k| k.1.clone())
+    }
+
+    /// La de otra aplicacion llega codificada y aqui no se decodifica: `Unsupported`.
     pub fn get_image() -> io::Result<Option<Image>> {
-        Err(missing())
+        with(|s| match own_image(s) {
+            None if s.client.borrow().offers_image(Selection::Clipboard)? => Err(super::missing()),
+            image => Ok(image),
+        })
     }
 
-    pub fn set_image(_img: &Image) -> io::Result<()> {
-        Err(missing())
+    pub fn set_image(img: &Image) -> io::Result<()> {
+        set_contents(&Contents { image: Some(img.clone()), ..Contents::default() })
     }
 
-    pub fn get_contents(_image: bool) -> io::Result<Contents> {
-        Err(missing())
+    /// La imagen, solo si es la nuestra (ver [`get_image`]).
+    pub fn get_contents(image: bool) -> io::Result<Contents> {
+        Ok(Contents { text: get_text()?, html: get_html()?, image: if image { with(|s| Ok(own_image(s)))? } else { None } })
     }
 
-    pub fn set_contents(_contents: &Contents) -> io::Result<()> {
-        Err(missing())
+    pub fn set_contents(contents: &Contents) -> io::Result<()> {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "imagen invalida");
+        let png = contents.image.as_ref().map(|i| wl::formats::png(i.width, i.height, &i.pixels).ok_or_else(invalid)).transpose()?;
+        write(Selection::Clipboard, wl::Contents { text: contents.text.as_deref(), html: contents.html.as_deref(), png, secret: false })?;
+        with(|s| {
+            *s.image.borrow_mut() = contents.image.clone().map(|i| (s.client.borrow().clipboard_changes(), i));
+            Ok(())
+        })
     }
 }
 

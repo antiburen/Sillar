@@ -1,17 +1,22 @@
 //! Copiar una contrasena: el portapapeles se vacia a los 30 s si nadie lo cambio entretanto
 //! (lo sabe por su contador de cambios), y el texto no entra en el historial de Windows.
 
+use std::io;
 use std::time::{Duration, Instant};
 
 /// Plazo tras el que se vacia.
 pub const CLEAR_AFTER: Duration = Duration::from_secs(30);
+
+/// Cada cuanto se reintenta un vaciado que aun no se puede.
+const RETRY: Duration = Duration::from_secs(1);
 
 /// Operaciones del portapapeles del sistema (sustituibles en las pruebas).
 pub trait Clipboard {
     /// Escribe un secreto y devuelve el contador de cambios tras escribirlo.
     fn set_secret(&mut self, text: &str) -> Option<u32>;
     fn sequence(&mut self) -> Option<u32>;
-    fn clear(&mut self);
+    /// `WouldBlock`: todavia no se puede (en Linux, sin el foco del teclado).
+    fn clear(&mut self) -> io::Result<()>;
 }
 
 /// El portapapeles de Windows.
@@ -24,8 +29,8 @@ impl Clipboard for System {
     fn sequence(&mut self) -> Option<u32> {
         sillar_sys::window::clipboard::sequence_number().ok()
     }
-    fn clear(&mut self) {
-        let _ = sillar_sys::window::clipboard::clear();
+    fn clear(&mut self) -> io::Result<()> {
+        sillar_sys::window::clipboard::clear()
     }
 }
 
@@ -51,18 +56,22 @@ impl SecretCopy {
         self.pending.map(|p| p.1)
     }
 
-    /// Vacia si vencio el plazo y el portapapeles sigue con lo copiado. Devuelve si lo vacio.
+    /// Vacia si vencio el plazo y el portapapeles sigue con lo copiado. Devuelve si lo vacio. Si aun no se puede,
+    /// sigue pendiente.
     pub fn tick(&mut self, cb: &mut dyn Clipboard, now: Instant) -> bool {
         let Some((seq, at)) = self.pending else { return false };
         if now < at {
             return false;
         }
         self.pending = None;
-        if cb.sequence() == Some(seq) {
-            cb.clear();
-            return true;
+        if cb.sequence() != Some(seq) {
+            return false;
         }
-        false
+        if cb.clear().is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock) {
+            self.pending = Some((seq, now + RETRY));
+            return false;
+        }
+        true
     }
 }
 
@@ -74,6 +83,8 @@ mod tests {
     struct Fake {
         text: Option<String>,
         seq: u32,
+        /// Sin el foco.
+        blocked: bool,
     }
     impl Clipboard for Fake {
         fn set_secret(&mut self, text: &str) -> Option<u32> {
@@ -84,9 +95,13 @@ mod tests {
         fn sequence(&mut self) -> Option<u32> {
             Some(self.seq)
         }
-        fn clear(&mut self) {
+        fn clear(&mut self) -> io::Result<()> {
+            if self.blocked {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
             self.text = None;
             self.seq += 1;
+            Ok(())
         }
     }
 
@@ -106,5 +121,17 @@ mod tests {
         assert!(!c.tick(&mut cb, t0 + CLEAR_AFTER));
         assert_eq!(cb.text.as_deref(), Some("suyo"));
         assert_eq!(c.deadline(), None);
+    }
+
+    #[test]
+    fn a_clear_that_cannot_be_done_yet_is_tried_again() {
+        let t0 = Instant::now();
+        let (mut cb, mut c) = (Fake { blocked: true, ..Fake::default() }, SecretCopy::default());
+        assert!(c.copy(&mut cb, "secreta", t0));
+        assert!(!c.tick(&mut cb, t0 + CLEAR_AFTER));
+        assert_eq!((cb.text.as_deref(), c.deadline()), (Some("secreta"), Some(t0 + CLEAR_AFTER + RETRY)));
+        cb.blocked = false;
+        assert!(c.tick(&mut cb, t0 + CLEAR_AFTER + RETRY));
+        assert_eq!((cb.text, c.deadline()), (None, None));
     }
 }

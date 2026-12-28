@@ -1,5 +1,6 @@
 //! El cliente contra el compositor de mentira, todo en memoria: los descriptores son vectores compartidos.
 
+mod data;
 mod hostile;
 mod input;
 mod screen;
@@ -23,11 +24,63 @@ pub(super) struct TestPlatform {
     pub asked: Vec<(String, u32)>,
     /// El tema no tiene imagenes mas grandes que las de escala 1.
     pub small: bool,
+    /// Lo que cabe en una tuberia en la que escribimos; `None`, todo.
+    pub room: Option<usize>,
+}
+
+/// El extremo de una tuberia: se cierra cuando el otro suelta la memoria.
+pub(super) struct Pipe {
+    data: Memory,
+    at: usize,
+    room: Option<usize>,
+}
+
+impl io::Read for Pipe {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let data = self.data.borrow();
+        let left = &data[self.at..];
+        if left.is_empty() {
+            return if Rc::strong_count(&self.data) == 1 { Ok(0) } else { Err(io::ErrorKind::WouldBlock.into()) };
+        }
+        let n = left.len().min(out.len());
+        out[..n].copy_from_slice(&left[..n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+impl io::Write for Pipe {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if Rc::strong_count(&self.data) == 1 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let mut data = self.data.borrow_mut();
+        let n = bytes.len().min(self.room.map_or(usize::MAX, |room| room.saturating_sub(data.len())));
+        if n == 0 && !bytes.is_empty() {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        data.extend_from_slice(&bytes[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl Platform for TestPlatform {
     type Fd = Memory;
     type Pool = Memory;
+    type Pipe = Pipe;
+
+    fn pipe(&mut self) -> io::Result<(Pipe, Memory)> {
+        let data = Memory::default();
+        Ok((Pipe { data: data.clone(), at: 0, room: None }, data))
+    }
+
+    fn writer(&mut self, data: Memory) -> io::Result<Pipe> {
+        Ok(Pipe { data, at: 0, room: self.room })
+    }
 
     fn create_pool(&mut self, len: usize) -> io::Result<(Memory, Memory)> {
         self.pools += 1;
@@ -64,6 +117,15 @@ impl Files for TestFiles {
 
     fn read(&mut self, fd: &Memory, offset: usize, len: usize) -> Vec<u8> {
         fd.borrow()[offset..offset + len].to_vec()
+    }
+
+    fn pipe(&mut self) -> (Memory, Memory) {
+        let data = Memory::default();
+        (data.clone(), data)
+    }
+
+    fn write(&mut self, fd: Memory, bytes: &[u8]) {
+        fd.borrow_mut().extend_from_slice(bytes);
     }
 }
 

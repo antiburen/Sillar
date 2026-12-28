@@ -69,6 +69,8 @@ pub struct Keyboard {
     compose: Option<Compose>,
     /// Por donde va la secuencia de Compose; 0, por ninguna.
     composing: u32,
+    /// Las teclas de la secuencia mientras todas sean muertas; `None` en cuanto entra otra.
+    dead: Option<Vec<Sym>>,
 }
 
 impl Keyboard {
@@ -165,17 +167,33 @@ impl Keyboard {
             self.composing = 0;
             return;
         }
-        match table.feed(&mut self.composing, sym) {
-            Step::Pass => {}
-            Step::Composing | Step::Cancelled => stroke.text = None,
-            Step::Composed(result) => {
-                let mut chars = result.chars();
-                (stroke.text, stroke.composed) = match (chars.next(), chars.next()) {
-                    (first, None) => (first, None),
-                    _ => (None, Some(result.to_string())),
-                };
-            }
+        if self.composing == 0 {
+            self.dead = Some(Vec::new());
         }
+        let result = match table.feed(&mut self.composing, sym) {
+            Step::Pass => return,
+            Step::Composing => {
+                // La secuencia es como mucho de `MAX_COMPOSE_SEQUENCE` teclas.
+                match &mut self.dead {
+                    Some(keys) if sym.is_dead() => keys.push(sym),
+                    keys => *keys = None,
+                }
+                None
+            }
+            Step::Composed(result) => Some(result.to_string()),
+            // Como en Windows, una tecla muerta que no combina se escribe delante de lo que la sigue.
+            Step::Cancelled => {
+                let own = stroke.text.map(String::from).or_else(|| table.alone(sym).filter(|_| sym.is_dead()).map(String::from));
+                let before = self.dead.take().zip(own);
+                before.map(|(keys, own)| keys.into_iter().filter_map(|k| table.alone(k)).chain([own.as_str()]).collect())
+            }
+        };
+        let result = result.unwrap_or_default();
+        let mut chars = result.chars();
+        (stroke.text, stroke.composed) = match (chars.next(), chars.next()) {
+            (first, None) => (first, None),
+            _ => (None, Some(result)),
+        };
     }
 
     /// Una tecla (codigo de evdev). `None` sin mapa.

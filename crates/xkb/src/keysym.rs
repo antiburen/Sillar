@@ -45,6 +45,10 @@ impl Sym {
         matches!(self.0, 0xFE01..=0xFE13 | 0xFF7E | 0xFF7F | 0xFFE1..=0xFFEE)
     }
 
+    pub(crate) fn is_dead(self) -> bool {
+        (0xFE50..=0xFE93).contains(&self.0)
+    }
+
     /// La mayuscula, si es una letra que la tiene.
     pub(crate) fn upper(self) -> Sym {
         self.letter().and_then(upper_of).map_or(self, Sym::from_char)

@@ -1,5 +1,5 @@
 //! Las interfaces que se usan, con sus codigos (de `wayland.xml`, `xdg-shell.xml`, `viewporter.xml`,
-//! `fractional-scale-v1.xml` y `cursor-shape-v1.xml`).
+//! `fractional-scale-v1.xml`, `cursor-shape-v1.xml` y `primary-selection-unstable-v1.xml`).
 
 /// La interfaz de un objeto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,14 @@ pub enum Kind {
     FractionalScale,
     ShapeManager,
     ShapeDevice,
+    DataManager,
+    DataDevice,
+    DataSource,
+    DataOffer,
+    PrimaryManager,
+    PrimaryDevice,
+    PrimarySource,
+    PrimaryOffer,
 }
 
 impl Kind {
@@ -40,6 +48,12 @@ impl Kind {
             Kind::Callback | Kind::Shm | Kind::Buffer | Kind::WmBase | Kind::XdgSurface | Kind::FractionalScale => 1,
             Kind::Compositor | Kind::ShmPool | Kind::Positioner | Kind::Region => 0,
             Kind::Viewporter | Kind::Viewport | Kind::ScaleManager | Kind::ShapeManager | Kind::ShapeDevice => 0,
+            Kind::DataManager | Kind::PrimaryManager => 0,
+            Kind::PrimaryDevice | Kind::PrimarySource => 2,
+            Kind::PrimaryOffer => 1,
+            Kind::DataDevice => 6,
+            Kind::DataSource => at(3, 6, 3),
+            Kind::DataOffer => at(3, 3, 1),
             Kind::Popup => at(3, 3, 2),
             Kind::Surface => at(6, 4, 2),
             Kind::Seat => at(2, 2, 1),
@@ -209,4 +223,53 @@ pub mod shape_manager {
 pub mod shape_device {
     pub const DESTROY: u16 = 0;
     pub const SET_SHAPE: u16 = 1;
+}
+/// `wl_data_device_manager` y `zwp_primary_selection_device_manager_v1`: las mismas peticiones.
+pub mod data_manager {
+    pub const CREATE_SOURCE: u16 = 0;
+    pub const GET_DEVICE: u16 = 1;
+}
+pub mod data_device {
+    pub const SET_SELECTION: u16 = 1;
+    pub const RELEASE: u16 = 2;
+    pub const DATA_OFFER: u16 = 0;
+    pub const ENTER: u16 = 1;
+    pub const LEAVE: u16 = 2;
+    pub const MOTION: u16 = 3;
+    pub const DROP: u16 = 4;
+    pub const SELECTION: u16 = 5;
+}
+pub mod data_source {
+    pub const OFFER: u16 = 0;
+    pub const DESTROY: u16 = 1;
+    pub const SEND: u16 = 1;
+    pub const CANCELLED: u16 = 2;
+}
+pub mod data_offer {
+    pub const ACCEPT: u16 = 0;
+    pub const RECEIVE: u16 = 1;
+    pub const DESTROY: u16 = 2;
+    pub const FINISH: u16 = 3;
+    pub const SET_ACTIONS: u16 = 4;
+    pub const OFFER: u16 = 0;
+    pub const SOURCE_ACTIONS: u16 = 1;
+    pub const ACTION: u16 = 2;
+    pub const COPY: u32 = 1;
+}
+pub mod primary_device {
+    pub const SET_SELECTION: u16 = 0;
+    pub const DESTROY: u16 = 1;
+    pub const DATA_OFFER: u16 = 0;
+    pub const SELECTION: u16 = 1;
+}
+pub mod primary_source {
+    pub const OFFER: u16 = 0;
+    pub const DESTROY: u16 = 1;
+    pub const SEND: u16 = 0;
+    pub const CANCELLED: u16 = 1;
+}
+pub mod primary_offer {
+    pub const RECEIVE: u16 = 0;
+    pub const DESTROY: u16 = 1;
+    pub const OFFER: u16 = 0;
 }

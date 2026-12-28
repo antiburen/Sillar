@@ -1,5 +1,5 @@
 //! Peticion de energia: mientras viva, la pantalla no se apaga o el equipo no se suspende por inactividad, sin cambiar ajustes.
-//! Si el proceso muere, se suelta. En Linux todavia no hay: pedirla contesta «no disponible».
+//! Si el proceso muere, se suelta. En Linux la da el portal del escritorio; sin el, pedirla es un error.
 
 #[cfg(windows)]
 mod windows;

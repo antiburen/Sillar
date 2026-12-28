@@ -12,7 +12,8 @@ None. Used by `sillar-sys` (Linux only).
 - `Keyboard`: `set_keymap`, `set_modifiers`, `set_repeat`, `key` (a `Stroke`: web `keyCode`, scan code,
   modifiers and text), `deadline`/`repeat` (the clock is given by the caller), `release_all`.
   `set_compose` gives it the table for dead keys and Compose; AltGr counts as Control+Alt, as on Windows
-  (`Stroke::altgr_control` is the Control that goes before it).
+  (`Stroke::altgr_control` is the Control that goes before it). A dead key that does not combine with what follows
+  is written before it, as Windows and GTK 3 do (GTK 4 drops both).
 - `Compose::parse`, `Compose::load` (the user's file or the one of the locale; the caller reads the files).
 - `Sym::to_char`.
 

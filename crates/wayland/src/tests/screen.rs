@@ -706,3 +706,72 @@ fn the_size_to_go_back_to_and_empty_bounds() {
     rig.events();
     assert_eq!(rig.client.info(window).unwrap().size, (500, 400));
 }
+
+#[test]
+fn the_window_menu_is_asked_for_in_surface_units_at_any_scale() {
+    for (factor, x, y) in [(120, 90, 30), (150, 72, 24), (180, 60, 20), (240, 45, 15)] {
+        let mut rig = rig(&SCALING);
+        let window = shown(&mut rig, 320, 200);
+        rig.fake.preferred_scale(0, factor);
+        rig.turn().unwrap();
+        paint(&mut rig, window);
+        rig.client.set_hit_test(window, HitTest { caption_height: 100, regions: Vec::new() });
+        // El puntero llega en unidades de la superficie y la ventana lo cuenta en pixeles.
+        rig.fake.pointer_enter(0, x, y);
+        let serial = rig.fake.button(0x111, true, 1);
+        rig.turn().unwrap();
+        assert!(rig.fake.requests.contains(&Request::Menu { serial, x, y }), "escala {factor}: {:?}", rig.fake.requests.last());
+    }
+}
+
+#[test]
+fn whoever_uses_a_popup_learns_that_the_compositor_has_closed_it() {
+    let mut rig = rig(&SCALING);
+    let window = shown(&mut rig, 320, 200);
+    let menu = rig.client.create_popup(window, Rect::new(10, 20, 100, 100), true).unwrap();
+    rig.client.set_visible(menu, true).unwrap();
+    rig.turn().unwrap();
+    paint(&mut rig, menu);
+    let nested = rig.client.create_popup(menu, Rect::new(1, 1, 20, 20), true).unwrap();
+    rig.client.set_visible(nested, true).unwrap();
+    paint(&mut rig, nested);
+    // Una tercera sin ensenar: de esa no hay nada que contar.
+    let quiet = rig.client.create_popup(menu, Rect::new(2, 2, 20, 20), true).unwrap();
+    rig.events();
+
+    // Cierra la de abajo: se van ella y la de encima, y se avisa de las dos, la de arriba primero.
+    rig.fake.popup_done(1);
+    let done: Vec<Event> = rig.events().into_iter().filter(|e| matches!(e, Event::PopupDone { .. })).collect();
+    assert_eq!(done, [Event::PopupDone { window: nested }, Event::PopupDone { window: menu }]);
+    for id in [menu, nested, quiet] {
+        assert!(!rig.client.info(id).unwrap().visible, "{id}");
+    }
+    // Ocultarla quien la usa no es cerrarla el compositor.
+    rig.client.set_visible(menu, true).unwrap();
+    rig.turn().unwrap();
+    rig.client.set_visible(menu, false).unwrap();
+    assert!(!rig.events().iter().any(|e| matches!(e, Event::PopupDone { .. })));
+    rig.assert_clean();
+}
+
+#[test]
+fn showing_a_hidden_window_again_repeats_what_unmapping_forgot() {
+    let mut rig = rig(&SCALING);
+    let window = shown(&mut rig, 320, 200);
+    rig.client.set_title(window, "antes").unwrap();
+    rig.client.set_min_size(window, (30, 40)).unwrap();
+    rig.client.set_visible(window, false).unwrap();
+    rig.turn().unwrap();
+    // Lo cambiado mientras esta oculta es lo que se repite.
+    rig.client.set_title(window, "despues").unwrap();
+    rig.turn().unwrap();
+    rig.fake.requests.clear();
+    rig.client.set_visible(window, true).unwrap();
+    rig.turn().unwrap();
+    let said: Vec<&Request> = rig.fake.requests.iter().filter(|r| matches!(r, Request::Title(_) | Request::AppId(_) | Request::MinSize(..))).collect();
+    assert_eq!(said, [&Request::Title("despues".into()), &Request::AppId("sillar".into()), &Request::MinSize(30, 40)]);
+    // Antes de confirmar el primer `configure`.
+    let at = |wanted: fn(&Request) -> bool| rig.fake.requests.iter().position(wanted).unwrap();
+    assert!(at(|r| matches!(r, Request::MinSize(..))) < at(|r| matches!(r, Request::Ack(_))));
+    rig.assert_screen(0, window);
+}

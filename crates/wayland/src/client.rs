@@ -3,6 +3,7 @@
 use crate::Error;
 use crate::conn::{Connection, DISPLAY, Object, Role};
 use crate::cursor::Cursor;
+use crate::data::Data;
 use crate::input::{Area, Button, Input};
 use crate::proto::{self, Kind};
 use crate::window::{State, Window};
@@ -24,6 +25,12 @@ pub trait Platform {
     type Fd;
     /// Memoria compartida con el compositor.
     type Pool;
+    /// Nuestro extremo de una tuberia con otra aplicacion, siempre sin bloqueo.
+    type Pipe: io::Read + io::Write;
+    /// Una tuberia nueva: nuestro extremo de lectura y el de escritura, que se manda.
+    fn pipe(&mut self) -> io::Result<(Self::Pipe, Self::Fd)>;
+    /// Un extremo de escritura que ha llegado.
+    fn writer(&mut self, fd: Self::Fd) -> io::Result<Self::Pipe>;
     /// `len` bytes a cero y un descriptor de ellos para el compositor.
     fn create_pool(&mut self, len: usize) -> io::Result<(Self::Pool, Self::Fd)>;
     fn write_pool(&mut self, pool: &Self::Pool, offset: usize, data: &[u8]) -> io::Result<()>;
@@ -65,6 +72,17 @@ pub enum Event {
     },
     Close {
         window: u32,
+    },
+    /// El compositor ha cerrado una emergente, que queda oculta.
+    PopupDone {
+        window: u32,
+    },
+    /// Han soltado archivos sobre la ventana: sus rutas, en bytes, y donde.
+    Drop {
+        window: u32,
+        x: i32,
+        y: i32,
+        paths: Vec<Vec<u8>>,
     },
     Focus {
         window: u32,
@@ -180,6 +198,7 @@ pub struct Client<P: Platform> {
     pub(crate) next_window: u32,
     pub(crate) events: VecDeque<Event>,
     pub(crate) input: Input,
+    pub(crate) data: Data<P::Pipe>,
 }
 
 impl<P: Platform> Client<P> {
@@ -208,6 +227,7 @@ impl<P: Platform> Client<P> {
             next_window: 1,
             events: VecDeque::new(),
             input: Input::default(),
+            data: Data::default(),
         };
         client.sync(0)?;
         Ok(client)
@@ -291,7 +311,13 @@ impl<P: Platform> Client<P> {
         }
         if object.dead {
             // El descriptor llega igual: hay que recogerlo para no desordenar los siguientes.
-            if object.kind == Kind::Keyboard && opcode == proto::keyboard::KEYMAP {
+            let carries = match object.kind {
+                Kind::Keyboard => opcode == proto::keyboard::KEYMAP,
+                Kind::DataSource => opcode == proto::data_source::SEND,
+                Kind::PrimarySource => opcode == proto::primary_source::SEND,
+                _ => false,
+            };
+            if carries {
                 drop(self.conn.take_fd()?);
             }
             return Ok(());
@@ -325,6 +351,9 @@ impl<P: Platform> Client<P> {
                     self.on_fraction(window, scale)?;
                 }
             }
+            Kind::DataDevice | Kind::PrimaryDevice => self.on_data_device(object, opcode, r)?,
+            Kind::DataOffer | Kind::PrimaryOffer => self.on_data_offer(id, object, opcode, r)?,
+            Kind::DataSource | Kind::PrimarySource => self.on_data_source(id, object, opcode, r)?,
             // Las demas no tienen sucesos: un codigo suyo ya se ha rechazado.
             _ => return Err(Error::Protocol("suceso desconocido")),
         }
@@ -363,6 +392,7 @@ impl<P: Platform> Client<P> {
     fn removed(&mut self, name: u32) -> Result<(), Error> {
         self.globals.retain(|g| g.name != name);
         if self.seat.as_ref().is_some_and(|s| s.name == name) {
+            self.data_gone()?;
             self.set_capabilities(0)?;
             if let Some(seat) = self.seat.take() {
                 self.conn.request(seat.id, proto::seat::RELEASE, &[])?;
@@ -411,20 +441,26 @@ impl<P: Platform> Client<P> {
         self.scale_manager = self.optional("wp_fractional_scale_manager_v1", Kind::ScaleManager)?;
         self.viewporter = self.optional("wp_viewporter", Kind::Viewporter)?;
         self.shape_manager = self.optional("wp_cursor_shape_manager_v1", Kind::ShapeManager)?;
-        Ok(())
+        self.data_devices()
     }
 
     /// Enlaza en su version 1 lo que no es imprescindible.
     fn optional(&mut self, interface: &str, kind: Kind) -> Result<Option<u32>, Error> {
-        let Some(name) = self.globals.iter().find(|g| g.interface == interface && g.version >= 1).map(|g| g.name) else { return Ok(None) };
-        self.bind(name, interface, kind, 1).map(Some)
+        Ok(self.optional_versioned(interface, kind, 1)?.map(|bound| bound.0))
+    }
+
+    /// Lo mismo, hasta la version `max`.
+    pub(crate) fn optional_versioned(&mut self, interface: &str, kind: Kind, max: u32) -> Result<Option<Bound>, Error> {
+        let Some(global) = self.globals.iter().find(|g| g.interface == interface && g.version >= 1) else { return Ok(None) };
+        let (name, version) = (global.name, global.version.min(max));
+        Ok(Some((self.bind(name, interface, kind, version)?, version)))
     }
 
     fn bind_seat(&mut self, name: u32, version: u32) -> Result<(), Error> {
         let version = version.min(8);
         let id = self.bind(name, "wl_seat", Kind::Seat, version)?;
         self.seat = Some(Seat { name, id, version, pointer: None, keyboard: None });
-        Ok(())
+        self.data_devices()
     }
 
     fn bind_output(&mut self, name: u32, version: u32) -> Result<(), Error> {

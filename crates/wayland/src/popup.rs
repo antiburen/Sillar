@@ -2,7 +2,7 @@
 //! ensenarlas y se destruyen al ocultarlas o moverlas; la sombra pintada se conserva.
 
 use crate::Error;
-use crate::client::{Client, Platform};
+use crate::client::{Client, Event, Platform};
 use crate::conn::Role;
 use crate::proto::{self, Kind, positioner};
 use crate::scale::{points, signed};
@@ -153,6 +153,17 @@ impl<P: Platform> Client<P> {
             self.conn.retire(frame);
         }
         slots.iter_mut().try_for_each(|slot| self.drop_slot(slot))
+    }
+
+    /// El compositor la cierra: se avisa de ella y de las que tenga encima (como mucho [`MAX_NESTED`] niveles).
+    pub(crate) fn dismiss_popup(&mut self, id: u32) -> Result<(), Error> {
+        for child in self.popups_of(id) {
+            self.dismiss_popup(child)?;
+        }
+        if self.windows.get(&id).is_some_and(|w| !w.hidden) {
+            self.events.push_back(Event::PopupDone { window: id });
+        }
+        self.hide_popup(id)
     }
 
     pub(crate) fn hide_popup(&mut self, id: u32) -> Result<(), Error> {

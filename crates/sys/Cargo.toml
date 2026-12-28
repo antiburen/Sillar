@@ -18,10 +18,12 @@ sillar-zoneinfo.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 sillar-sys-jail.workspace = true
 sillar-wayland.workspace = true
+sillar-dbus.workspace = true
 sillar-xkb.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 sillar-wayland = { workspace = true, features = ["pruebas"] }
+sillar-dbus = { workspace = true, features = ["pruebas"] }
 
 # unsafe_code se permite solo aqui; el resto de lints del workspace se repite.
 [lints.rust]

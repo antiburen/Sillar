@@ -4,7 +4,7 @@
 use crate::Error;
 use crate::client::{Client, Event, MAX_KEYMAP, Platform};
 use crate::proto;
-use crate::scale::{UNIT, pixels, signed};
+use crate::scale::{UNIT, pixels, points, signed};
 use crate::window::{Rect, State};
 use crate::wire::{Arg, Reader};
 
@@ -154,6 +154,15 @@ pub(crate) struct Input {
     grab: Option<u32>,
     /// La que lo ha cedido asi y sigue teniendo el foco.
     held: Option<u32>,
+    /// La serie del ultimo suceso que ha causado el usuario.
+    serial: u32,
+}
+
+impl Input {
+    /// La serie con la que pedir algo que solo se concede a quien tiene el teclado; `None` sin el.
+    pub fn focused(&self) -> Option<u32> {
+        self.keyboard.or(self.held).map(|_| self.serial)
+    }
 }
 
 /// De coma fija a pixel. Un compositor no manda nada lejos de la ventana.
@@ -162,7 +171,7 @@ fn pixel(v: f64) -> i32 {
 }
 
 impl<P: Platform> Client<P> {
-    fn window_of_surface(&self, surface: u32) -> Option<u32> {
+    pub(crate) fn window_of_surface(&self, surface: u32) -> Option<u32> {
         self.windows.iter().find(|(_, w)| w.surface == surface && surface != 0).map(|(&id, _)| id)
     }
 
@@ -222,6 +231,8 @@ impl<P: Platform> Client<P> {
             | Event::Suspended { window, .. }
             | Event::Redraw { window }
             | Event::Close { window }
+            | Event::PopupDone { window }
+            | Event::Drop { window, .. }
             | Event::Focus { window, .. }
             | Event::Motion { window, .. }
             | Event::Leave { window }
@@ -260,6 +271,7 @@ impl<P: Platform> Client<P> {
             }
             proto::pointer::BUTTON => {
                 let (serial, time, code, state) = (r.uint()?, r.uint()?, r.uint()?, r.uint()?);
+                self.input.serial = serial;
                 if let Some(button) = Button::from_code(code) {
                     self.button(button, state == 1, serial, time)?;
                 }
@@ -354,7 +366,7 @@ impl<P: Platform> Client<P> {
         self.events.push_back(Event::Button { window, button, pressed, x, y, area, clicks });
         // Una emergente no tiene barra ni bordes propios del compositor.
         let (Some(w), Some(seat)) = (self.windows.get(&window).filter(|w| w.popup.is_none()), &self.seat) else { return Ok(()) };
-        let (toplevel, seat, maximized) = (w.toplevel, seat.id, w.state == State::Maximized);
+        let (toplevel, seat, maximized, scale) = (w.toplevel, seat.id, w.state == State::Maximized, w.scale);
         let toggle = if maximized { proto::toplevel::UNSET_MAXIMIZED } else { proto::toplevel::SET_MAXIMIZED };
         match (pressed, button, area) {
             (true, Button::Left, Area::Border(edges)) => {
@@ -371,7 +383,8 @@ impl<P: Platform> Client<P> {
             }
             (true, Button::Right, Area::Caption) => {
                 self.input.grab = Some(window);
-                let args = [Arg::Uint(seat), Arg::Uint(serial), Arg::Int(x), Arg::Int(y)];
+                // En unidades de la superficie, no en pixeles.
+                let args = [Arg::Uint(seat), Arg::Uint(serial), Arg::Int(signed(x, scale, points)), Arg::Int(signed(y, scale, points))];
                 self.conn.request(toplevel, proto::toplevel::SHOW_WINDOW_MENU, &args)?;
             }
             (true, Button::Left, Area::Minimize | Area::Maximize | Area::Close) => self.input.armed = Some((window, area)),
@@ -408,7 +421,8 @@ impl<P: Platform> Client<P> {
                 self.events.push_back(Event::Keymap(map));
             }
             proto::keyboard::ENTER => {
-                let (_serial, surface) = (r.uint()?, r.uint()?);
+                let (serial, surface) = (r.uint()?, r.uint()?);
+                self.input.serial = serial;
                 r.array()?;
                 let entered = self.window_of_surface(surface);
                 // Vuelve a quien se lo habia cedido: no ha pasado nada.
@@ -436,7 +450,8 @@ impl<P: Platform> Client<P> {
                 }
             }
             proto::keyboard::KEY => {
-                let (_serial, _time, code, state) = (r.uint()?, r.uint()?, r.uint()?, r.uint()?);
+                let (serial, _time, code, state) = (r.uint()?, r.uint()?, r.uint()?, r.uint()?);
+                self.input.serial = serial;
                 if let Some(window) = self.input.keyboard {
                     self.input.grab = None;
                     self.events.push_back(Event::Key { window, code, pressed: state == 1 });
