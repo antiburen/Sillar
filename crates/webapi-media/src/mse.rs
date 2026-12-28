@@ -670,7 +670,9 @@ fn evict(cx: &Cx, d: u64, b: u64, need: usize) -> bool {
     };
     let mut out = Vec::new();
     let ok = sb_data(cx, b, |x| {
-        let quota = if x.tracks.iter().any(|t| t.info.video) { VIDEO_QUOTA } else { AUDIO_QUOTA };
+        // Sin pistas no se sabe aun si es de audio: la cuota de audio no vale hasta saberlo.
+        let audio = !x.tracks.is_empty() && !x.tracks.iter().any(|t| t.info.video);
+        let quota = if audio { AUDIO_QUOTA } else { VIDEO_QUOTA };
         if x.bytes + need <= quota {
             return true;
         }
@@ -722,7 +724,7 @@ fn run_append(cx: &Cx, rt: &mut Runtime, sb: Value, b: u64, generation: u32) -> 
     if sb_data(cx, b, |x| x.removed || x.generation != generation).unwrap_or(true) {
         return Ok(());
     }
-    sb_data(cx, b, |x| x.parser.push(&data));
+    sb_data(cx, b, |x| x.parser.push_vec(data));
     let mut failure: Option<&'static str> = None;
     let mut activated = false;
     let mut highest = 0.0f64;

@@ -38,6 +38,7 @@ mod request;
 mod response;
 #[cfg(test)]
 mod retry_tests;
+mod room;
 mod schemes;
 mod store;
 pub mod time;

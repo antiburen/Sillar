@@ -799,3 +799,32 @@ fn a_new_frame_size_is_shown_when_the_element_says_it() {
     publish(&mut t, &mut third, 50);
     assert_eq!(t.js("look() + ' / ' + log.join()"), "32x18 50 255 / ");
 }
+
+/// Un `requestVideoFrameCallback` pedido justo antes de cambiar `src` no corre sin fotograma ni con
+/// la cuenta del medio de antes: espera al primer fotograma del nuevo.
+#[test]
+fn a_frame_callback_asked_before_a_new_source_waits_for_its_first_frame() {
+    use sillar_media::shared::{CONTROL_LEN, Control, LocalBytes};
+    use std::sync::Arc;
+    let (mut t, player) = driven("");
+    let block = |t: &mut Test, player: u32| {
+        let block = Arc::new(LocalBytes::new(CONTROL_LEN));
+        t.page.media_event(&mut t.host, player, MediaUpdate::Control(Box::new(block.clone())));
+        Control(block)
+    };
+    let old = block(&mut t, player);
+    old.bump_frame_seq();
+    t.tick(50);
+    t.js("v.requestVideoFrameCallback((n, m) => log.push('cuadro ' + m.presentedFrames)); v.src = 'w.mp4'; 0");
+    t.tick(50);
+    t.tick(50);
+    assert_eq!(t.js("log.join()"), "", "sin medio");
+    let next = t.host.media_calls.iter().rev().find_map(|c| if let player::Call::Open { player, .. } = c { Some(*player) } else { None }).expect("abierto");
+    assert_ne!(next, player);
+    let new = block(&mut t, next);
+    t.tick(50);
+    assert_eq!(t.js("log.join()"), "", "sin fotograma");
+    new.bump_frame_seq();
+    t.tick(50);
+    assert_eq!(t.js("log.join()"), "cuadro 1");
+}

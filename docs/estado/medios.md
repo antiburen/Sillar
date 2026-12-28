@@ -136,7 +136,8 @@ avisos propios de YouTube (`Polymer::Attributes: couldn't decode Array as JSON`)
   edición (`elst`).
   `audio/mpeg` y `audio/aac` (ADTS) generan sus tiempos: modo `sequence`, y ponerles `segments` da `TypeError`.
 - La expulsión por cuota solo quita lo que queda más de 10 s por detrás del instante actual. `setLiveSeekableRange` no cambia
-  `seekable`.
+  `seekable`. La cuota de audio solo cuenta cuando ya se sabe que el buffer es de audio: el primer `appendBuffer`, antes
+  de las pistas, no está lleno.
 - Un segmento de inicialización nuevo (cambio de calidad o de codec) no afecta a lo ya añadido: cada muestra guarda su
   configuración y el decodificador se vacía y se recrea (en la GPU si estaba allí) justo antes de la primera muestra de la
   nueva, también tras un salto. Hay como mucho 32 configuraciones vivas por pista. `changeType` solo admite MP4. Añadir un
@@ -329,6 +330,9 @@ Pistas de texto, fotogramas, tono y sesión de medios:
   navegador, que no toma el foco y se va con su página. No hay «Guardar vídeo como» ni copiar el fotograma.
 - `requestVideoFrameCallback` corre con cada fotograma nuevo antes de `requestAnimationFrame`. `mediaTime` es la marca
   del propio fotograma (no se da `processingDuration`) y `presentedFrames` cuenta los que ha visto la página.
+  Un aviso pedido antes de cambiar de fuente espera al primer fotograma de la nueva. Con el vídeo compuesto en la GPU,
+  presentar otro fotograma no para la interfaz hasta el refresco del monitor (paraba también los avisos de todas las
+  páginas y las dejaba a la mitad de ritmo).
 - `controlsList` y `disableRemotePlayback` reflejan su atributo. De `controlsList`, `nofullscreen` quita el botón de
   pantalla completa (salvo estando ya en ella); los controles no tienen descarga, velocidad ni envío a otro aparato.
 - `webkitAudioDecodedByteCount` y `webkitVideoDecodedByteCount` cuentan los bytes comprimidos entregados a cada

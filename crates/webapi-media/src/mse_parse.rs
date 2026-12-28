@@ -140,11 +140,17 @@ impl StreamParser {
         }
     }
 
+    #[cfg(test)]
     pub fn push(&mut self, data: &[u8]) {
+        self.push_vec(data.to_vec());
+    }
+
+    /// Lo de un `appendBuffer`, que se puede quedar sin copiarlo.
+    pub fn push_vec(&mut self, data: Vec<u8>) {
         match &mut self.inner {
-            Inner::Mp4 { parser, .. } => parser.push(data),
-            Inner::WebM(w) => w.parser.push(data),
-            Inner::Mpeg { stream, .. } => stream.push(data),
+            Inner::Mp4 { parser, .. } => parser.push_vec(data),
+            Inner::WebM(w) => w.parser.push(&data),
+            Inner::Mpeg { stream, .. } => stream.push(&data),
         }
     }
 

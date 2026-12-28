@@ -466,6 +466,8 @@ impl Medias {
                     }
                     m.gpu = false;
                     (m.control, m.frames, m.next, m.seen, m.picture) = (None, None, None, None, None);
+                    // El aviso pendiente cuenta desde el primer fotograma del medio nuevo.
+                    m.frame_wait = m.frame_wait.map(|_| 0);
                     // Un `play()` del mismo script llega antes de que se abra: sigue contando.
                     (m.started, m.watched, m.ambient) = (!m.el.paused, true, false);
                     m.pool.clear();
@@ -478,6 +480,7 @@ impl Medias {
                         self.orders.push(Order::Close(p, n));
                     }
                     (m.control, m.frames, m.next) = (None, None, None);
+                    m.frame_wait = m.frame_wait.map(|_| 0);
                     if let Some(capture) = &m.capture {
                         capture.clear();
                     }

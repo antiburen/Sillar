@@ -385,6 +385,7 @@ impl Runner {
         out.push_str(&format!("caidas {:?}\n", app.s.procs.gpu.crash_log()));
         out.push_str(&format!("espera_gpu_max {}\n", app.s.procs.gpu.take_max_wait().max(app.s.procs.gpu_incognito.take_max_wait()).as_millis()));
         out.push_str(&format!("esperas_gpu_agotadas {}\n", app.s.procs.gpu.take_timeouts() + app.s.procs.gpu_incognito.take_timeouts()));
+        out.push_str(&format!("esperas_gpu {}\n", app.s.procs.gpu.take_waits() + app.s.procs.gpu_incognito.take_waits()));
         out.push_str(&format!(
             "bloqueo_max {}\nvideos_gpu {}\nvideo_gpu_paquetes_fotogramas_mostrados_perdidas {:?}\nvideo_gpu_fotogramas_por_pid {:?}\nvideo_gpu_error {}\n",
             self.max_gap.as_millis(),

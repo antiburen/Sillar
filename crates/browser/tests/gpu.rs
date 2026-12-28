@@ -845,6 +845,36 @@ fn counters(report: &str) -> [u32; 4] {
     [v.first().copied().unwrap_or(0), v.get(1).copied().unwrap_or(0), v.get(2).copied().unwrap_or(0), v.get(3).copied().unwrap_or(0)]
 }
 
+/// Presentar otro fotograma de un video que se compone en la GPU no para el hilo de la interfaz
+/// hasta el refresco del monitor: con el video andando y nada mas que pintar, casi ninguna
+/// presentacion se espera. Se cuentan las esperas, no el tiempo.
+#[test]
+fn a_playing_gpu_video_does_not_hold_the_interface() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    if hardware().is_none() {
+        omitida("sin GPU de hardware");
+        return;
+    }
+    let port = video_server(clip());
+    let script = "esperar_gpu
+esperar_video_gpu 1
+esperar 1500
+gpu gpu.txt
+esperar_fotogramas_gpu 45
+gpu gpu.txt
+salir
+";
+    let o = run_app_with("video-sin-esperas", script, None, None, false, |o| o.urls = vec![format!("http://127.0.0.1:{port}/")]);
+    assert_not_hung(&o);
+    let r = o.reports();
+    let number = |report: &str, name: &str| report.lines().find_map(|l| l.strip_prefix(name)?.parse::<u32>().ok()).unwrap_or(u32::MAX);
+    let shown = counters(&r[1])[2].saturating_sub(counters(&r[0])[2]);
+    let waits = number(&r[1], "esperas_gpu ");
+    assert!(shown >= 30 && waits <= shown / 4, "{shown} mostrados, {waits} esperas\n{}", r[1]);
+}
+
 /// El video H.264 se decodifica en el proceso de GPU y se compone alli, sin pasar por la CPU;
 /// si el proceso de GPU muere, el reproductor sigue por software y la imagen no se va.
 #[test]

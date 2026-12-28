@@ -618,6 +618,9 @@ fn parse_moof(moof: &[u8], moof_len: usize, mdat_head: usize, total: usize, moof
 #[derive(Default)]
 pub struct Parser {
     buf: Vec<u8>,
+    /// Primer byte sin consumir de `buf`. Lo consumido se quita de una vez, no caja a caja: con
+    /// un segmento de muchos fragmentos, mover el resto tras cada una costaba mas que todo lo demas.
+    at: usize,
     /// `moof` completo esperando su `mdat`, y su posicion en el flujo.
     moof: Option<(Vec<u8>, u64)>,
     next: Next,
@@ -630,35 +633,73 @@ pub struct Parser {
 
 impl Parser {
     pub fn push(&mut self, data: &[u8]) {
+        self.compact();
         self.buf.extend_from_slice(data);
+    }
+
+    /// Como [`Parser::push`], sin copiar `data` cuando no hay nada a medias.
+    pub fn push_vec(&mut self, data: Vec<u8>) {
+        self.compact();
+        if self.buf.is_empty() {
+            self.buf = data;
+        } else {
+            self.buf.extend_from_slice(&data);
+        }
+    }
+
+    fn compact(&mut self) {
+        if self.at > 0 {
+            self.buf.drain(..self.at);
+            self.at = 0;
+        }
+    }
+
+    /// Lo que aun no se ha consumido.
+    fn rest(&self) -> &[u8] {
+        &self.buf[self.at..]
     }
 
     /// Bytes recibidos que aun no forman un segmento.
     pub fn pending(&self) -> usize {
-        self.buf.len() + self.moof.as_ref().map_or(0, |m| m.0.len())
+        self.rest().len() + self.moof.as_ref().map_or(0, |m| m.0.len())
     }
 
     /// Hay un `moof` o su `mdat` a medio llegar.
     pub fn in_media_segment(&self) -> bool {
-        self.moof.is_some() || matches!(header(&self.buf), Ok(Some((kind, ..))) if &kind == b"moof" || &kind == b"mdat")
+        self.moof.is_some() || matches!(header(self.rest()), Ok(Some((kind, ..))) if &kind == b"moof" || &kind == b"mdat")
     }
 
     /// Olvida lo que estuviera a medias (`abort()`, `changeType()`).
     pub fn reset(&mut self) {
         self.buf.clear();
         self.moof = None;
-        (self.pos, self.origin) = (0, 0);
+        (self.at, self.pos, self.origin) = (0, 0, 0);
     }
 
     /// Siguiente segmento completo. `init` es el ultimo de inicializacion, si lo hubo.
     pub fn next(&mut self, init: Option<&Init>) -> Res<Option<Item>> {
+        let item = self.next_box(init);
+        // Consumido todo, no se guarda nada: ni los bytes ni, si era mucho, su sitio.
+        if self.at > 0 && self.at == self.buf.len() {
+            if self.buf.capacity() > 1 << 20 {
+                self.buf = Vec::new();
+            } else {
+                self.buf.clear();
+            }
+            self.at = 0;
+        }
+        item
+    }
+
+    fn next_box(&mut self, init: Option<&Init>) -> Res<Option<Item>> {
         loop {
-            let Some((kind, head, size)) = header(&self.buf)? else { return Ok(None) };
-            if (self.buf.len() as u64) < size {
+            let Some((kind, head, size)) = header(self.rest())? else { return Ok(None) };
+            if (self.rest().len() as u64) < size {
                 return Ok(None);
             }
             let size = size as usize;
-            let whole: Vec<u8> = self.buf.drain(..size).collect();
+            let start = self.at;
+            self.at += size;
             let at = self.pos;
             self.pos += size as u64;
             match &kind {
@@ -668,20 +709,21 @@ impl Parser {
                     // `moov` de un segmento de inicializacion no tiene muestras), no desde donde
                     // acabo el anterior. Asi se anade otra calidad con su `timestampOffset`.
                     self.next = Next::default();
-                    return parse_init(&whole[head..]).map(|i| Some(Item::Init(i)));
+                    return parse_init(&self.buf[start + head..self.at]).map(|i| Some(Item::Init(i)));
                 }
                 b"moof" => {
                     if init.is_none() {
                         return Err(bad("segmento de medios sin inicializacion"));
                     }
-                    self.moof = Some((whole, at - self.origin));
+                    self.moof = Some((self.buf[start..self.at].to_vec(), at - self.origin));
                 }
                 b"mdat" => {
                     let Some((mut data, moof_at)) = self.moof.take() else { continue };
                     let init = init.ok_or(bad("segmento de medios sin inicializacion"))?;
                     let moof_len = data.len();
                     let moof_head = header(&data)?.map_or(8, |h| h.1);
-                    data.extend_from_slice(&whole);
+                    data.reserve_exact(size);
+                    data.extend_from_slice(&self.buf[start..self.at]);
                     let frames = parse_moof(&data[moof_head..moof_len], moof_len, head, data.len(), moof_at, init, &mut self.next)?;
                     return Ok(Some(Item::Media { frames, data }));
                 }
@@ -689,7 +731,7 @@ impl Parser {
                 // sidx, emsg, free, prft...: no cambian lo que se reproduce.
                 _ => {}
             }
-            if self.buf.len() > MAX_BOX as usize * 2 {
+            if self.rest().len() > MAX_BOX as usize * 2 {
                 return Err(bad("demasiados datos sin segmento"));
             }
         }
@@ -1049,6 +1091,28 @@ mod tests {
         assert!(parse(b"soun", audio(b"fLaC", dfla(0x84, &info))).is_err());
         assert!(parse(b"soun", audio(b"fLaC", dfla(0x80, &info[..18]))).is_err());
         assert!(parse(b"soun", audio(b"fLaC", dfla(0x80, &[0; 34]))).is_err());
+    }
+
+    #[test]
+    fn taking_a_box_does_not_move_the_ones_behind_it() {
+        let fragments: Vec<Vec<u8>> = (0..4).map(|i| media_segment(3000 * (i + 1))).collect();
+        let stream = cat(&[&init_segment(), &fragments.concat()]);
+        let mut p = Parser::default();
+        let len = stream.len();
+        p.push_vec(stream);
+        let start = p.buf.as_ptr();
+        let Ok(Some(Item::Init(init))) = p.next(None) else { panic!("sin inicializacion") };
+        for left in (0..4).rev() {
+            assert!(matches!(p.next(Some(&init)), Ok(Some(Item::Media { .. }))));
+            assert_eq!(p.pending(), left * fragments[0].len());
+            // Mientras quede algo, los bytes siguen donde llegaron.
+            if left > 0 {
+                assert_eq!((p.buf.as_ptr(), p.buf.len()), (start, len));
+            }
+        }
+        // Y consumido todo no queda nada.
+        assert!(p.buf.is_empty());
+        assert!(matches!(p.next(Some(&init)), Ok(None)));
     }
 
     #[test]
