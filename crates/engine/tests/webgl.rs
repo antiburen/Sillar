@@ -66,14 +66,14 @@ fn every_level_of_a_new_depth_texture_is_cleared() {
     let mut t = gl2();
     let r = t.js(r#"
         prog('#version 300 es\nlayout(location = 0) in vec2 p;\nvoid main() { gl_Position = vec4(p, 0.0, 1.0); }',
-             '#version 300 es\nprecision highp float;\nuniform sampler2D s;\nout vec4 o;\nvoid main() { o = vec4(texture(s, vec2(0.5)).r, 0.0, 0.0, 1.0); }');
+             '#version 300 es\nprecision highp float;\nuniform sampler2D s;\nuniform int level;\nout vec4 o;\nvoid main() { o = vec4(texelFetch(s, ivec2(0), level).r, 0.0, 0.0, 1.0); }');
         const out = [];
         for (const [format, levels] of [[gl.DEPTH_COMPONENT16, 4], [gl.DEPTH_COMPONENT24, 4], [gl.DEPTH_COMPONENT32F, 4], [gl.DEPTH24_STENCIL8, 4]]) {
           gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
           gl.texStorage2D(gl.TEXTURE_2D, levels, format, 8, 8);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
           for (let level = 0; level < levels; level++) {
-            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_BASE_LEVEL, level);
+            gl.uniform1i(gl.getUniformLocation(gl.getParameter(gl.CURRENT_PROGRAM), 'level'), level);
             gl.drawArrays(gl.TRIANGLES, 0, 6);
             out.push(px(8, 8).split(',')[0]);
           }
