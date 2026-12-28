@@ -9,18 +9,6 @@
 # llegar la pieza que falta, se quita su linea.
 
 
-# Claves del sistema (docs/estado/sys.md): contrasenas, sesion, cookies y perfil cifrados.
-sillar-net --lib | store::tests::roundtrip_and_tamper | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-net --test local | persistence_and_incognito | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::addresses::tests::values_and_disk | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::store::tests::a_failed_save_is_told_and_retried | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::store::tests::clearing_everything_takes_the_http_logins_too | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::store::tests::encrypted_on_disk | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::store::tests::http_logins_go_by_origin_and_realm_apart_from_forms | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | passwords::store::tests::the_forms_file_keeps_the_published_layout | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | profile::tests::rewriting_the_history_file_drops_the_loose_scrolls | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar-profile --lib | profile::tests::roundtrip_encrypted_profile | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-
 # Medios.
 sillar-mediaproc --lib | codec::tests::a_decoder_without_free_slots_only_stops_itself | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | codec::tests::a_stream_that_does_not_reorder_gives_each_picture_at_once | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)

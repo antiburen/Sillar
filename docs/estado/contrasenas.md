@@ -2,7 +2,8 @@
 
 Las contraseñas viven solo en el proceso navegador; en disco van en `contrasenas.bin` del perfil (las del cuadro de usuario
 y contraseña HTTP, en `contrasenas-http.bin`), cifradas con DPAPI (la clave del usuario de Windows), igual que las
-direcciones (`direcciones.bin`). El renderer no puede pedirlas: solo anuncia el
+direcciones (`direcciones.bin`). En Linux las sella una clave guardada en el propio perfil (ver [crypto](crypto.md)):
+otros programas del mismo usuario podrían leerlas, y la burbuja de guardar y Ajustes lo dicen. El renderer no puede pedirlas: solo anuncia el
 campo con el foco (y su papel) y lo que se envía en un formulario con contraseña. El navegador le pone el origen que él fijó
 al confirmar el documento, exige una entrada del usuario en los últimos 5 s para ofrecer nada, y solo admite documentos
 `https://` de nivel superior o marcos del mismo origen que la pestaña. Una contraseña sale hacia un renderer únicamente en la
@@ -68,6 +69,8 @@ en el guardado siguiente y, si al salir sigue sin escribirse, se avisa por la sa
   muestra el diálogo de Windows (`contrasenas reautenticar si|no` hace sus veces) y no toca el portapapeles.
 
 No soportado o pendiente:
+- Linux: no hay con qué comprobar la identidad, así que las contraseñas guardadas se rellenan pero no se muestran, copian,
+  editan ni exportan.
 - Inicios de sesión sin envío de formulario (por `fetch` o XHR, comunes en aplicaciones de una página): no se detectan.
 - Cuentas que solo usan PIN o Windows Hello: `LogonUserW` no puede comprobarlas y no se muestran las contraseñas (Chrome
   usa Windows Hello; aquí haría falta WinRT).

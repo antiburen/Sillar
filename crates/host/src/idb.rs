@@ -131,7 +131,7 @@ impl IdbHub {
     /// El perfil normal pasa a guardar en `dir` (cifrado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
         // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
-        if encrypt && !sillar_crypto::seal::AVAILABLE {
+        if encrypt && !sillar_crypto::seal::available() {
             return;
         }
         let cipher: Option<Arc<dyn Cipher>> = if encrypt { Some(Arc::new(Dpapi)) } else { None };

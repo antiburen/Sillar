@@ -411,8 +411,11 @@ pub const SET_SEARCH_HINT: &Text = &Text::new(
 );
 pub const SET_STARTUP: &Text = &Text::new("Al iniciar", "On startup");
 pub const SET_KEEP_FORM_TEXT: &Text = &Text::new("Guardar también el texto a medio escribir en formularios", "Also keep text typed into forms");
-pub const SET_KEEP_FORM_TEXT_HINT: &Text =
-    &Text::new("Se guarda cifrado en este equipo; las contraseñas, nunca.", "Saved encrypted on this computer; passwords are never saved.");
+pub const SET_KEEP_FORM_TEXT_HINT: &Text = if cfg!(windows) {
+    &Text::new("Se guarda cifrado en este equipo; las contraseñas, nunca.", "Saved encrypted on this computer; passwords are never saved.")
+} else {
+    &Text::new("Se guarda con el resto del perfil; las contraseñas, nunca.", "Saved with the rest of your profile; passwords are never saved.")
+};
 pub const STARTUP_NEW_TAB: &Text = &Text::new("Abrir la página Nueva pestaña", "Open the New tab page");
 pub const STARTUP_CONTINUE: &Text = &Text::new("Seguir donde lo dejaste", "Continue where you left off");
 pub const PROFILE_HUNG: &Text = &Text::new(
@@ -591,10 +594,28 @@ pub const PW_REAUTH_MESSAGE: &Text = &Text::new(
     "Sillar quiere mostrar o exportar tus contraseñas. Escribe la contraseña de Windows para permitirlo.",
     "Sillar is trying to show or export your passwords. Type your Windows password to allow this.",
 );
-pub const PW_REAUTH_UNAVAILABLE: &Text = &Text::new(
-    "Windows no ofrece la comprobación de identidad: las contraseñas no se pueden mostrar, copiar ni exportar.",
-    "Windows doesn't offer identity verification: passwords can't be shown, copied or exported.",
+pub const PW_REAUTH_UNAVAILABLE: &Text = if cfg!(windows) {
+    &Text::new(
+        "Windows no ofrece la comprobación de identidad: las contraseñas no se pueden mostrar, copiar ni exportar.",
+        "Windows doesn't offer identity verification: passwords can't be shown, copied or exported.",
+    )
+} else {
+    &Text::new(
+        "Este sistema no ofrece la comprobación de identidad: las contraseñas no se pueden mostrar, copiar ni exportar.",
+        "This system doesn't offer identity verification: passwords can't be shown, copied or exported.",
+    )
+};
+/// Donde lo sellado va con la clave del perfil (Linux): lo que de verdad protege, y que pasa sin ella.
+pub const KEY_IN_PROFILE: &Text = &Text::new(
+    "Lo guardado (contraseñas, cookies, historial y demás) se cifra con una clave que está en tu perfil: no lo protege de otros programas que se ejecuten con tu usuario ni de quien copie la carpeta del perfil.",
+    "Saved data (passwords, cookies, history and so on) is encrypted with a key kept in your profile: it isn't protected from other programs running as your user, or from anyone who copies the profile folder.",
 );
+pub const KEY_UNUSABLE: &Text = &Text::new(
+    "No se puede usar la clave de tu perfil: historial, marcadores, sesión, cookies, datos de sitios y contraseñas no se están guardando. Lo guardado antes no se toca.",
+    "The key in your profile can't be used: history, bookmarks, session, cookies, site data and passwords aren't being saved. What was saved before is left untouched.",
+);
+pub const PW_KEY_IN_PROFILE: &Text = &Text::new("Otros programas de tu usuario podrían leerla.", "Other programs running as your user could read it.");
+pub const PW_KEY_UNUSABLE: &Text = &Text::new("No se podrá guardar: se olvidará al cerrar.", "It can't be saved: it will be forgotten on exit.");
 pub const PW_REAUTH_FAILED: &Text = &Text::new("No se ha podido comprobar tu identidad.", "Your identity couldn't be verified.");
 pub const PW_COPIED: &Text =
     &Text::new("Contraseña copiada. El portapapeles se vaciará en 30 segundos.", "Password copied. The clipboard will be cleared in 30 seconds.");
@@ -992,6 +1013,10 @@ pub const ALL: &[(&str, &Text)] = &[
     ("PW_REAUTH_CAPTION", PW_REAUTH_CAPTION),
     ("PW_REAUTH_MESSAGE", PW_REAUTH_MESSAGE),
     ("PW_REAUTH_UNAVAILABLE", PW_REAUTH_UNAVAILABLE),
+    ("KEY_IN_PROFILE", KEY_IN_PROFILE),
+    ("KEY_UNUSABLE", KEY_UNUSABLE),
+    ("PW_KEY_IN_PROFILE", PW_KEY_IN_PROFILE),
+    ("PW_KEY_UNUSABLE", PW_KEY_UNUSABLE),
     ("PW_REAUTH_FAILED", PW_REAUTH_FAILED),
     ("PW_COPIED", PW_COPIED),
     ("PW_EDIT_DUPLICATE", PW_EDIT_DUPLICATE),

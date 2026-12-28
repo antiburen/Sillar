@@ -868,7 +868,7 @@ impl Processes {
     /// con el primero. Sin la opcion y sin nada de antes no hay disco que atender.
     pub fn open_service_workers(&mut self, dir: &Path, encrypt: bool) {
         // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
-        if encrypt && !sillar_crypto::seal::AVAILABLE {
+        if encrypt && !sillar_crypto::seal::available() {
             return;
         }
         if self.cfg.service_workers.is_none() && !dir.exists() {

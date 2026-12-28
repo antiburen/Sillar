@@ -437,6 +437,16 @@ fn privacy(g: &mut Pg, sh: &Shared, x: f32, cw: f32, y: &mut f32) {
     }
 }
 
+/// Lo que hay que avisar de la clave con la que se guarda: con ella en el perfil, `kept`; sin poder usarla, `lost`.
+/// Nada donde protege el sistema.
+pub(crate) fn key_note(kept: &'static str, lost: &'static str) -> Option<&'static str> {
+    match crate::profile::protection() {
+        crate::profile::Protection::System => None,
+        crate::profile::Protection::ProfileKey => Some(kept),
+        crate::profile::Protection::Unavailable => Some(lost),
+    }
+}
+
 fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     let t = g.t;
     let st = &sh.profile.settings;
@@ -513,6 +523,9 @@ fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.p.icon(icon, Rect::new(row.x + 16.0, row.y + 12.0, 20.0, 20.0), t.icon);
         g.p.text_in(label, Rect::new(row.x + 48.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
         g.p.icon(Icon::ChevronRight, Rect::new(row.right() - 36.0, row.y + 12.0, 20.0, 20.0), t.icon);
+    }
+    if let Some(note) = key_note(s::KEY_IN_PROFILE, s::KEY_UNUSABLE) {
+        y += g.p.paragraph(note, card.x + 16.0, card.bottom() + 8.0, cw - 32.0, 12.0, t.text_dim, 19.0) + 8.0;
     }
     // Privacidad.
     privacy(g, sh, x, cw, &mut y);

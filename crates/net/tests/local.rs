@@ -1412,6 +1412,9 @@ fn progress_events() {
 fn persistence_and_incognito() {
     let base = std::env::temp_dir().join(format!("sillar-net-prof-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
+    // En Linux se sella con la clave de un perfil.
+    std::fs::create_dir_all(&base).unwrap();
+    sillar_crypto::seal::open(&base).unwrap();
     let srv = serve(|s, req, _| {
         if req.line().contains("/set") {
             respond(s, "200 OK", &[("Set-Cookie", "keep=1; Max-Age=3600"), ("Cache-Control", "max-age=600")], b"")

@@ -218,7 +218,7 @@ impl Hub {
     /// El perfil normal guarda en `dir` (con el indice sellado si `encrypt`).
     pub fn open_profile(&mut self, dir: &Path, encrypt: bool) {
         // Sin sellado no se monta el disco: lo del perfil se queda en memoria, y lo que hubiera, como esta.
-        if encrypt && !sillar_crypto::seal::AVAILABLE {
+        if encrypt && !sillar_crypto::seal::available() {
             return;
         }
         self.dir = Some((dir.to_path_buf(), encrypt));

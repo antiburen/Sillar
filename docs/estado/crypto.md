@@ -53,12 +53,34 @@ excepcion es el identificador de una entrada del historial, que se queda vacio.
 Los topes de PBKDF2, HMAC y RSA de arriba no cambian, y `SubtleCrypto.supports` contesta lo mismo que con CNG (tambien
 `true` para generar 8192 bits sin hilos, donde `generateKey` da `OperationError`).
 
-**Datos guardados en Linux: no disponibles** (falta decidir como se guarda la clave del usuario). `seal::protect` y
-`unprotect` contestan que no estan y nada se guarda en claro en su lugar. IndexedDB, Cache Storage, el sistema de
-archivos privado y los service workers del perfil no montan su almacen en disco (`seal::AVAILABLE`) y funcionan en
-memoria: montandolo, lo escrito se perderia al soltarlo de memoria. Lo demas que va sellado (cookies, HSTS, historial,
-marcadores, sesion, descargas, `localStorage`, contrasenas) falla al guardar y no escribe nada. Lo sellado que hubiera
-en disco no se toca ni se da por perdido.
+**Datos guardados en Linux: sellados con una clave del perfil** (`seal::profile_key`). El perfil guarda 256 bits del
+azar del sistema en `llave/clave` (carpeta 0700, archivo 0600; `sillar_sys::secret`) y, en `llave.marca`,
+`HKDF-Expand(clave, "sillar-perfil-v1 comprobacion")`. **No protege de otros programas del mismo usuario**, que pueden
+leer el archivo, ni de quien copie la carpeta del perfil entera: solo evita que lo guardado sirva sin la clave (una copia
+suelta de un archivo, o el perfil sin `llave/`) y detecta cambios. Los procesos aislados no llegan a ella
+(`crates/browser/tests/linux_llave.rs`).
+
+- La clave se crea con `O_EXCL` en un temporal, va a disco y se pone con un enlace que no pisa otra; dos arranques a la
+  vez acaban con la misma. Se lee sin seguir enlaces y ha de ser un archivo normal, del mismo usuario, sin permisos de
+  grupo ni de otros y de 32 bytes; no se arregla nada que no cumpla.
+- En memoria va en una pagina propia que no entra en los volcados (`MADV_DONTDUMP`), llega vacia a los hijos de `fork`
+  (`MADV_WIPEONFORK`) y se borra al soltarla. Puede quedar algun resto de las claves derivadas en la pila.
+- Lo sellado: `SLLV`, version 1, origen 1 (el archivo), identificador de la clave (8), sal (32), cifrado y etiqueta.
+  Cada vez se deriva de la sal una clave de un solo uso (`HKDF-Expand`) para AES-256-GCM con nonce cero; la cabecera y
+  la entropia van como dato asociado. El llavero del escritorio sera otro origen: lo de ahora se seguira abriendo.
+- Nunca se crea una clave encima de otra: con la marca puesta, o con algo sellado en el perfil o en `red/`, si la clave
+  falta, no cuadra o no se puede usar (permisos, disco lleno, solo lectura, un sistema de archivos sin permisos POSIX o
+  sin enlaces duros) se avisa por la salida de errores, no se guarda nada cifrado y lo que hay no se toca. Vuelve a
+  servir en cuanto vuelve la clave. Si se pierde del todo, no se guarda nada cifrado hasta que el usuario borre lo
+  sellado antiguo: no hay orden en el navegador que lo haga.
+- En Linux lo que no se descifra no se da nunca por perdido (`sys::crypto::SEALS` es falso): tampoco lo que se haya
+  estropeado en disco, que se queda como esta.
+- Una clave por proceso (`seal::open`, al abrir el perfil). Lo sellado con DPAPI en un perfil traido de Windows no se
+  abre.
+
+Sin clave que usar, `seal::protect` y `unprotect` contestan que no estan y nada se guarda en claro en su lugar.
+IndexedDB, Cache Storage, el sistema de archivos privado y los service workers del perfil no montan su almacen en disco
+(`seal::available()`) y funcionan en memoria; lo demas que va sellado falla al guardar y no escribe nada.
 
 Para probar lo propio donde hay CNG (solo en `cfg(test)` o con la funcion `pruebas`), `SILLAR_CRIPTO=propio` hace como
 un sistema sin CNG; `SILLAR_CRIPTO=parcial` hoy es lo mismo, porque a lo propio ya no le falta nada. Vectores de RFC 1321

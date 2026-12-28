@@ -2,8 +2,9 @@
 //!
 //! Solo la llama `sillar-crypto`, que es la puerta de los demas crates (lo comprueba `cargo x comprobar`). En Windows
 //! es CNG y DPAPI (`crypto/windows.rs`, `crypto/keys.rs`). En Linux no hay ninguna que se use: [`system_crypto`] da
-//! `None`, `sillar-crypto` pone la propia, y [`protect`] y [`unprotect`] contestan que no estan. El azar es de
-//! [`crate::random`] y el borrado, de [`crate::memory::wipe`].
+//! `None` y `sillar-crypto` pone la propia; [`protect`] y [`unprotect`] contestan que no estan, y sella
+//! `sillar_crypto::seal` con una clave que guarda el perfil (`secret`). El azar es de [`crate::random`] y el
+//! borrado, de [`crate::memory::wipe`].
 
 use std::fmt;
 

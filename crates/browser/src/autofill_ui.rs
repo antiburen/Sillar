@@ -579,7 +579,8 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
         let fits = |l: &str| fonts.measure(l, 12.0, false) <= bw - 40.0;
         let site = origin::lines(&crate::passwords::store::display_origin(offer.origin()), str::to_string, fits);
         let extra = 18.0 * (site.len() - 1) as f32;
-        let r = Rect::new((o.right() - bw).max(c.x + 8.0), o.bottom() + 6.0, bw, 196.0 + extra);
+        let note = crate::pages::key_note(s::PW_KEY_IN_PROFILE, s::PW_KEY_UNUSABLE);
+        let r = Rect::new((o.right() - bw).max(c.x + 8.0), o.bottom() + 6.0, bw, 196.0 + extra + if note.is_some() { 20.0 } else { 0.0 });
         p.shadow(r, 10.0, 18.0, t.shadow);
         p.rrect(r, 10.0, t.menu);
         p.hit(r, Hit::Overlay);
@@ -601,6 +602,9 @@ pub fn paint(w: &BrowserWindow, p: &mut Painter<Hit>, sh: &Shared, t: &Theme, c:
         p.stroke_rrect(field, 6.0, 1.0, t.separator);
         p.text_in(user, Rect::new(field.x + 10.0, field.y, field.w * 0.5, field.h), 13.0, t.text, false, Align::Left);
         p.text_in(&"\u{2022}".repeat(10), Rect::new(field.x + field.w * 0.55, field.y, field.w * 0.45 - 10.0, field.h), 13.0, t.text, false, Align::Left);
+        if let Some(note) = note {
+            p.text_in(note, Rect::new(field.x, field.bottom() + 6.0, field.w, 20.0), 11.0, t.text_dim, false, Align::Left);
+        }
         let by = r.bottom() - 50.0;
         button(p, w, t, Rect::new(r.right() - 20.0 - 104.0, by, 104.0, 34.0), if update { s::PW_UPDATE } else { s::PW_SAVE }, Hit::PwBubble(0), true);
         if update {

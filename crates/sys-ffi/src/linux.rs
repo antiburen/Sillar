@@ -14,6 +14,15 @@ pub const PROT_WRITE: c_int = 2;
 pub const MAP_PRIVATE: c_int = 0x02;
 pub const MAP_ANONYMOUS: c_int = 0x20;
 pub const MAP_FAILED: *mut c_void = usize::MAX as *mut c_void;
+/// `madvise`: fuera de los volcados de memoria.
+pub const MADV_DONTDUMP: c_int = 16;
+/// `madvise`: un hijo de `fork` o `clone` la ve a cero.
+pub const MADV_WIPEONFORK: c_int = 18;
+/// `open`: un enlace simbolico al final de la ruta falla (no es el mismo numero en las dos arquitecturas).
+#[cfg(target_arch = "x86_64")]
+pub const O_NOFOLLOW: c_int = 0o400000;
+#[cfg(target_arch = "aarch64")]
+pub const O_NOFOLLOW: c_int = 0o100000;
 
 pub const CLOCK_MONOTONIC: c_int = 1;
 pub const CLOCK_PROCESS_CPUTIME_ID: c_int = 2;
@@ -160,6 +169,7 @@ unsafe extern "C" {
     pub fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
     pub fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
     pub fn munmap(addr: *mut c_void, len: usize) -> c_int;
+    pub fn madvise(addr: *mut c_void, len: usize, advice: c_int) -> c_int;
     pub fn syscall(number: c_long, ...) -> c_long;
     pub fn getrandom(buf: *mut c_void, len: usize, flags: c_uint) -> isize;
     pub fn clock_gettime(clock: c_int, out: *mut timespec) -> c_int;

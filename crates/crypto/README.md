@@ -25,6 +25,9 @@ List, for certificate wildcards in `x509::policy`).
   `wrap_key`, `unwrap_key`: the `SubtleCrypto` methods on already-normalized algorithms.
 - `Key` (`serialize`/`deserialize` for structured cloning), `KeyAlgorithm`, `Usages`, `Format`, `KeyData`, `Jwk`.
 - `der`, `jwk`: DER and JWK readers and writers.
+- `seal`: what protects the secrets of the profile (`open`, `protect`, `unprotect`, `protection`): DPAPI on Windows; on
+  Linux `seal::profile_key`, a key kept in a file of the profile that only its user can read (it does not protect
+  against other programs of that user; format and rules in its module and in `docs/estado/crypto.md`).
 - `keccak` (FIPS 202): `sha3_256`, `sha3_512`, `shake256` over several pieces, and `Keccak` / `Xof` to absorb and squeeze
   incrementally (SHA3-256/512, SHAKE128/256).
 - `mlkem` (FIPS 203, ML-KEM-768 only): `generate`, `encapsulate`, `DecapsKey` (`from_bytes`, `decapsulate`),

@@ -254,6 +254,7 @@ mod tests {
 
     #[test]
     fn values_and_disk() {
+        crate::seal_for_tests();
         let a = Address { name: "Ana García López".into(), city: "Madrid".into(), postal_code: "28001".into(), ..Address::default() };
         let v = a.values();
         assert!(v.contains(&(FieldRole::GivenName, "Ana".into())));

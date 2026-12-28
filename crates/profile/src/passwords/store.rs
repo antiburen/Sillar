@@ -652,6 +652,7 @@ mod tests {
     /// lee entero.
     #[test]
     fn the_forms_file_keeps_the_published_layout() {
+        crate::seal_for_tests();
         let d = std::env::temp_dir().join(format!("sillar-contrasenas-formato-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
@@ -684,6 +685,7 @@ mod tests {
 
     #[test]
     fn clearing_everything_takes_the_http_logins_too() {
+        crate::seal_for_tests();
         let d = std::env::temp_dir().join(format!("sillar-contrasenas-todo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
@@ -785,6 +787,7 @@ mod tests {
     /// Lo que no se puede escribir se dice, y sigue pendiente.
     #[test]
     fn a_failed_save_is_told_and_retried() {
+        crate::seal_for_tests();
         let d = std::env::temp_dir().join(format!("sillar-contrasenas-fallo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
@@ -827,6 +830,7 @@ mod tests {
 
     #[test]
     fn http_logins_go_by_origin_and_realm_apart_from_forms() {
+        crate::seal_for_tests();
         let d = std::env::temp_dir().join(format!("sillar-contrasenas-http-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));
@@ -996,6 +1000,7 @@ mod tests {
 
     #[test]
     fn encrypted_on_disk() {
+        crate::seal_for_tests();
         let d = std::env::temp_dir().join(format!("sillar-contrasenas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let mut s = PasswordStore::open(Some(&d));

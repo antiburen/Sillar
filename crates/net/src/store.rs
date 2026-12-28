@@ -95,6 +95,8 @@ mod tests {
     fn roundtrip_and_tamper() {
         let dir = std::env::temp_dir().join(format!("sillar-net-store-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        // En Linux se sella con la clave de un perfil.
+        sillar_crypto::seal::open(&dir).unwrap();
         let p = dir.join("x.bin");
         save(&p, b"kind-a", b"hola\tmundo").unwrap();
         assert_eq!(load(&p, b"kind-a", true), Stored::Value(b"hola\tmundo".to_vec()));

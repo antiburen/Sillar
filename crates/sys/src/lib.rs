@@ -28,6 +28,8 @@ pub mod sandbox;
 mod sandbox_watch;
 pub mod scratch;
 #[cfg(target_os = "linux")]
+pub mod secret;
+#[cfg(target_os = "linux")]
 pub mod sound;
 pub mod system;
 pub mod terminal;

@@ -680,7 +680,7 @@ mod tests {
         written.write_history(&mut profile, whole());
         written.write_storage(&mut profile, vec![stamp()], &area);
         // Donde el sistema no sella no se escribe nada, tampoco en claro: todo sigue pendiente.
-        if !sillar_crypto::seal::AVAILABLE {
+        if !sillar_crypto::seal::available() {
             assert!(written.back.is_empty() && written.scrolls.is_empty() && written.forms.is_empty() && written.storage.is_empty());
             assert!(files.iter().all(|f| !f.exists()));
             std::fs::remove_dir_all(&dir).unwrap();

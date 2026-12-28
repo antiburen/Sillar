@@ -1,6 +1,6 @@
-//! Linux: no hay criptografia del sistema que se use ([`SYSTEM`] es `None`; la propia es la de `sillar-crypto`) ni
-//! todavia donde sellar los secretos del perfil: [`protect`] y [`unprotect`] contestan que no estan, y quien los pide
-//! no guarda nada antes que guardarlo en claro.
+//! Linux: no hay criptografia del sistema que se use ([`SYSTEM`] es `None`; la propia es la de `sillar-crypto`) ni un
+//! sellado del sistema: [`protect`] y [`unprotect`] contestan que no estan. Los secretos del perfil los sella
+//! `sillar_crypto::seal` con su propia clave.
 
 use super::{CryptoError, SystemCrypto};
 

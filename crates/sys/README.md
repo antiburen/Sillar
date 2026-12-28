@@ -11,7 +11,8 @@ A module that has something of each system is split: `module.rs` holds the inter
 system of its own). What Linux
 does not have yet returns an "unsupported" error (in `tls`, connecting and checking a chain fail: there is no system TLS
 there). `replace` is the same code on both. `random` works on both; `crypto` follows the split above (`system_crypto()` is `None` on Linux,
-and `crypto/linux.rs` keeps the few calls other crates still make, which fail). `ipc` works on both (on Linux, a
+and `crypto/linux.rs` keeps the few calls other crates still make, which fail). `secret` exists only on Linux: the
+files of a secret that only its user may read, and locked memory for it. `ipc` works on both (on Linux, a
 `socketpair` and sealed `memfd` regions). `sandbox` on Linux is `sandbox_linux.rs` over `sillar-sys-jail`: `launch` runs
 the same executable again in its own namespaces and the child isolates itself before `main` (an `.init_array` entry that
 does nothing without the mark); there is no GPU process. `sound` (Linux only) finds the sound server's socket and cookie
@@ -32,6 +33,8 @@ Linux, `sillar-sys-jail` (the isolation of a child), and nothing else.
   MD5 only for checking conformance vectors) plus DPAPI; callers go through `sillar-crypto`. Certificate validation is
   never disabled.
 - `random`, `memory::wipe`: system randomness and wiping of secrets.
+- `secret` (Linux): `private_dir`, `create_private` and `read_private` (0700/0600, no links, owner and permissions
+  checked), and `Locked`, memory left out of core dumps, empty in forked children and wiped on drop.
 - `terminal::read_secret`: a line typed at the console without echo (the passphrase of a signing key); it refuses
   redirected input.
 - `replace`, `system::write_atomic`, `system::replace_file`: files that are rewritten whole, on disk before they

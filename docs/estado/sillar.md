@@ -252,6 +252,10 @@ No soportado o pendiente:
 - Con varias escrituras sin contestar y el cupo de envío agotado, las que un documento que se va no llegó a mandar se
   pierden: su copia las tuvo y el navegador no.
 - Los enlaces visitados no se guardan entre sesiones.
+- En Linux el perfil guarda historial, marcadores, sesión, cookies, datos de sitios, contraseñas y lo demás que va
+  sellado con una clave propia (ver [crypto](crypto.md)), que no protege de otros programas del mismo usuario; lo dicen
+  Ajustes y la burbuja de guardar contraseña. Lo prueba de extremo a extremo `cargo test -p sillar --test linux_perfil`,
+  desde una ruta con el perfil de AppArmor. Los service workers siguen apagados en el producto en los dos sistemas.
 - Si otro programa tiene abierto un archivo del perfil y no deja sustituirlo, lo nuevo queda al lado
   (`<archivo>.nuevo`, siempre entero) y es lo que se lee; lo que se borró no vuelve. El archivo tomado conserva lo viejo
   en disco hasta el siguiente guardado o arranque que pueda sustituirlo.

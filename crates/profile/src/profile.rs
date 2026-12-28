@@ -2,7 +2,8 @@
 //!
 //! Cada archivo: firma `SILP`, version `u16`, indicador de cifrado y contenido codificado con
 //! `sillar_protocol::wire` (decodificacion validada: el disco tambien puede estar danado).
-//! Todo salvo los ajustes va cifrado con DPAPI. La escritura es atomica, y si otro programa no deja
+//! Todo salvo los ajustes va sellado (`sillar_crypto::seal`: DPAPI en Windows, la clave del perfil en Linux). La
+//! escritura es atomica, y si otro programa no deja
 //! sustituir un archivo lo nuevo queda al lado (`sillar_sys::replace`). En incognito no hay perfil en
 //! disco: nada de esto se escribe.
 
@@ -55,8 +56,18 @@ pub fn save_file(path: &Path, entropy: Option<&[u8]>, payload: &[u8]) -> std::io
             out.extend_from_slice(payload);
         }
     }
-    sillar_sys::replace::write_unless(path, &out, from_newer)
+    let written = sillar_sys::replace::write_unless(path, &out, from_newer);
+    // Disco lleno o solo lectura: se dice, una vez.
+    if let Err(e) = &written
+        && cfg!(target_os = "linux")
+    {
+        static TOLD: std::sync::Once = std::sync::Once::new();
+        TOLD.call_once(|| eprintln!("sillar: no se puede guardar en el perfil: {e}"));
+    }
+    written
 }
+
+pub use sillar_crypto::seal::{Protection, protection};
 
 /// Si el principio de un archivo del perfil es de un formato posterior.
 fn from_newer(head: &[u8]) -> bool {
@@ -651,6 +662,10 @@ impl Profile {
         let mut p = Profile::memory();
         if sillar_sys::system::create_private_dir_all(dir).is_err() {
             return p;
+        }
+        // Lo primero: sin ella (en Linux) no se abre ni se guarda nada de lo sellado.
+        if let Err(why) = sillar_crypto::seal::open(dir) {
+            eprintln!("sillar: no se puede usar la clave del perfil ({why}): no se guarda nada cifrado y lo que hay no se toca");
         }
         p.dir = Some(dir.to_path_buf());
         p.unread = reread::Unread::all(dir, reset);

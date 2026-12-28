@@ -38,8 +38,8 @@ de mentira servido por un socket (`fake_compositor`, solo con `pruebas`) y falla
 La carpeta de descargas es la de `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`) o `~/Downloads`.
 
 No soportado o pendiente:
-- Linux: sin claves del sistema solo se guardan los ajustes: ni historial, marcadores, sesión, cookies, datos de sitios,
-  contraseñas ni registros de service workers.
+- Linux: la clave de lo sellado del perfil va en un archivo que solo lee el usuario (ver [crypto](crypto.md)), así que
+  no protege de otros programas suyos; con el llavero del escritorio todavía no se guarda nada.
 - Linux, navegador: sin portal de escritorio no hay selector de archivos (con «preguntar dónde guardar», la descarga se cancela
   sin aviso). El método de entrada se activa también en los campos de contraseña: falta llamar a `set_ime_password`. Un segundo arranque sobre el mismo perfil no puede
   pasar la dirección al primero: espera 5 s, lo dice por la salida de errores y acaba.

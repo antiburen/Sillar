@@ -14,8 +14,9 @@ that processes pages.
 `profile`, `storage`, `passwords`, `downloads`, `locale` (used by `sillar`).
 
 ## Security invariants
-- Everything except the settings is encrypted with DPAPI and writes are atomic (`src/profile.rs`); in
-  incognito the profile is not written.
+- Everything except the settings is sealed (`sillar_crypto::seal`: DPAPI on Windows; on Linux a key kept in the
+  profile, which does not protect against other programs of the same user) and writes are atomic
+  (`src/profile.rs`); in incognito the profile is not written.
 
 ## How to test
 `cargo test -p sillar-profile`; through `sillar`: `cargo test -p sillar` (`autofill`...).
