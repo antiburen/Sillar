@@ -110,6 +110,8 @@ crate sillar-pdf        4  sillar-crypto sillar-codec sillar-image sillar-text s
 crate sillar-webfonts   4  sillar-css sillar-dom sillar-text sillar-layout sillar-webapi-host sillar-pool
 # Lo que el navegador decide con las cabeceras, sin E/S ni red.
 crate sillar-headerpolicy 4 sillar-url sillar-protocol sillar-webapi-host
+# Los tiempos de red hacia Resource Timing, sin E/S.
+crate sillar-nettiming  6  sillar-net sillar-protocol sillar-url
 # El lado del navegador de la reproduccion (sobre el de la GPU).
 # Lo que se escribe en lo que el usuario abrio: sin red y sin el broker.
 crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess
@@ -194,7 +196,7 @@ crate sillar-engine-paint 7 sillar-compose sillar-css sillar-dom sillar-gfx sill
 crate sillar-engine     9  sillar-url sillar-dom sillar-html sillar-css sillar-image sillar-text sillar-gfx sillar-layout sillar-js sillar-webapi sillar-media sillar-canvas sillar-anim sillar-scroll-timeline sillar-editing sillar-strings sillar-webfonts sillar-pool sillar-formvalue sillar-svg sillar-compose sillar-pictures sillar-engine-highlight sillar-engine-media sillar-engine-host sillar-engine-svg sillar-engine-paint sillar-drag sillar-view-transition dev:sillar-webgl-gpu dev:sillar-cache dev:sillar-idb dev:sillar-sys dev:sillar-sys-devices dev:sillar-shmem dev:sillar-codec dev:sillar-crypto
 
 # Capa 8 (con el motor): broker (ver `prohibido`).
-crate sillar-host       9  sillar-sys sillar-crypto sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-html sillar-opfs sillar-host-sw
+crate sillar-host       9  sillar-sys sillar-crypto sillar-url sillar-codec sillar-encoding sillar-net sillar-protocol sillar-media sillar-idb sillar-sw sillar-coord sillar-cache sillar-cache-wire sillar-parked sillar-gfx sillar-text sillar-webgl sillar-webapi sillar-strings sillar-profile sillar-capture sillar-host-base sillar-gpuhost sillar-mediahost sillar-devices sillar-sys-devices sillar-files sillar-fsaccess sillar-fswrite sillar-drag sillar-headerpolicy sillar-nettiming sillar-html sillar-opfs sillar-host-sw
 
 # Capa 9: proceso renderer (en sandbox; ver `prohibido`).
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
@@ -222,6 +224,7 @@ prohibido sillar-gpuhost    sillar-net sillar-host sillar-profile sillar-rendere
 prohibido sillar-mediahost  sillar-host sillar-renderer sillar-engine sillar-layout sillar-webapi sillar-js
 prohibido sillar-fswrite    sillar-host sillar-renderer sillar-engine sillar-webapi sillar-js
 prohibido sillar-host       sillar-renderer sillar-engine sillar-layout
+prohibido sillar-nettiming  sillar-js sillar-webapi sillar-engine sillar-renderer sillar-host sillar-profile
 prohibido sillar-headerpolicy sillar-net sillar-js sillar-webapi sillar-engine sillar-renderer sillar-host sillar-profile
 prohibido sillar-profile    sillar-renderer sillar-engine sillar-webapi
 prohibido sillar-pdf        sillar-net sillar-js sillar-dom sillar-webapi sillar-engine sillar-protocol sillar-host sillar-renderer sillar-profile

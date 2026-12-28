@@ -436,6 +436,7 @@ dependencies = [
  "sillar-media",
  "sillar-mediahost",
  "sillar-net",
+ "sillar-nettiming",
  "sillar-opfs",
  "sillar-parked",
  "sillar-profile",
@@ -592,6 +593,15 @@ dependencies = [
  "sillar-net",
  "sillar-sys",
  "sillar-tls",
+ "sillar-url",
+]
+
+[[package]]
+name = "sillar-nettiming"
+version = "0.1.0"
+dependencies = [
+ "sillar-net",
+ "sillar-protocol",
  "sillar-url",
 ]
 

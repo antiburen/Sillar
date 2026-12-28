@@ -38,6 +38,7 @@ sillar-profile.workspace = true
 sillar-host-base.workspace = true
 sillar-host-sw.workspace = true
 sillar-headerpolicy.workspace = true
+sillar-nettiming.workspace = true
 sillar-html.workspace = true
 sillar-gpuhost.workspace = true
 sillar-mediahost.workspace = true

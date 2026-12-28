@@ -50,6 +50,6 @@ mod service_workers;
 mod shared_workers;
 pub mod site_data;
 mod storage_events;
-pub mod timing;
+pub use sillar_nettiming as timing;
 mod uploads;
 mod windows;

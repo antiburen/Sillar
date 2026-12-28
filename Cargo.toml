@@ -28,6 +28,7 @@ sillar-host = { path = "crates/host" }
 sillar-host-base = { path = "crates/host-base" }
 sillar-host-sw = { path = "crates/host-sw" }
 sillar-headerpolicy = { path = "crates/headerpolicy" }
+sillar-nettiming = { path = "crates/nettiming" }
 sillar-gpuhost = { path = "crates/gpuhost" }
 sillar-mediahost = { path = "crates/mediahost" }
 sillar-codec = { path = "crates/codec" }

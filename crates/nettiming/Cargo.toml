@@ -1,0 +1,15 @@
+[package]
+name = "sillar-nettiming"
+description = "Resource Timing y Navigation Timing: los tiempos y tamanos que mide la red, pasados al protocolo"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-net.workspace = true
+sillar-protocol.workspace = true
+sillar-url.workspace = true
+
+[lints]
+workspace = true

@@ -194,7 +194,7 @@ which are part of the broker's `Processes`) and `sillar-mediahost` (playback). W
 opaque responses moved to `sillar_net::orb::withheld`. Later, at 97 % of the budget: `sillar-headerpolicy` (`embed.rs` and the
 header and list half of `csp.rs`; the redirect checks and workers, which use `sillar-net`, stay). Then `sillar-host-sw`: the
 service worker registrations on disk (`store.rs` and `disk.rs`); the rest of the service workers is tied to the
-broker's `Processes` and stays.
+broker's `Processes` and stays. Then `sillar-nettiming` (`timing.rs`, move only).
 
 **Next work (noted, not done):**
 - Separate executables per process (renderer, media, GPU), so that the broker's code is not even

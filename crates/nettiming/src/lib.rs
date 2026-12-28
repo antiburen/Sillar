@@ -1,6 +1,8 @@
 //! Resource Timing hacia el renderer: los tiempos y tamanos que mide `sillar-net` (ya opacos si no
 //! paso `Timing-Allow-Origin`; eso lo decide la red, aqui no se cambia) pasados al protocolo, en
 //! decimas de milisegundo (la resolucion de `performance.now()`).
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
 
 use sillar_protocol as p;
 

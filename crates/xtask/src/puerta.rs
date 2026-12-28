@@ -123,9 +123,16 @@ mod pruebas {
     fn la_release_no_cambia_un_borrador_ajeno_ni_presta_el_permiso_al_compilar() {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let flujo = std::fs::read_to_string(raiz.join(".github/workflows/release.yml")).unwrap().replace('\r', "");
-        let publicar = flujo.find("- name: Publicar").expect("sin paso de publicar");
-        assert_eq!(flujo.matches("github.token").count(), 1);
-        assert!(flujo.find("github.token").unwrap() > publicar, "el token llega a pasos que compilan");
+        // Un trabajo por paquete; en cada uno, solo el ultimo paso tiene el permiso y no compila.
+        let trabajos: Vec<&str> = flujo.split("\n    steps:\n").skip(1).collect();
+        assert_eq!(trabajos.len(), 2);
+        for t in trabajos {
+            assert_eq!(t.matches("github.token").count(), 1);
+            let (antes, ultimo) = t.rsplit_once("\n      - name: ").unwrap();
+            assert!(!antes.contains("github.token") && antes.contains("cargo build"), "el token llega a pasos que compilan");
+            assert!(ultimo.contains("github.token") && !ultimo.contains("cargo "), "{ultimo}");
+            assert!(ultimo.contains("$GITHUB_SHA") && ultimo.contains("gh release upload"));
+        }
         assert!(flujo.contains("group: release-${{ inputs.tag || github.ref_name }}"), "dos ejecuciones de la misma etiqueta a la vez");
         let compara = flujo.find("[ \"$commit\" != \"$GITHUB_SHA\" ]").expect("sin mirar de que commit es el borrador");
         assert!(compara < flujo.find("gh release upload").unwrap());
