@@ -230,3 +230,36 @@ fn desestructurar_con_resto() {
         ),
     ]);
 }
+
+#[test]
+fn llamadas_con_puntos_suspensivos() {
+    check(&[
+        ("const f = (a, ...r) => a + ':' + r.join('') + ':' + r.length; [f(...[1, 2, 3]), f(0, ...[]), f(...[])].join(' ')", "1:23:2 0::0 undefined::0"),
+        ("function f(a) { return arguments.length + [...arguments].join('') + a } f(...[1, 2], 3)", "31231"),
+        ("const o = {x: 'o', m(y) { return this.x + y }}; o.m(...[1]) + [o][0].m(...[2])", "o1o2"),
+        ("function f() { return typeof this } function g() { 'use strict'; return typeof this } f(...[]) + ' ' + g(...[])", "object undefined"),
+        ("Math.max(...[3, 9, 2], ...[]) + String.fromCharCode(...[104, 105]) + [].concat(...[[1], [2]]).join('')", "9hi12"),
+        ("const a = [1]; a.push(...a, ...a); a.join('')", "111"),
+        ("const b = ((x, y) => x + y).bind(null, 'a'); b(...['b']) + new Proxy((x) => x + 1, {})(...[1])", "ab2"),
+        ("class C {} try { C(...[]) } catch (e) { e.name + ' ' + e.message.includes(\"without 'new'\") }", "TypeError true"),
+        ("try { const n = 1; n(...[2]) } catch (e) { e.name }", "TypeError"),
+        ("try { JSON.parse(...['{']) } catch (e) { e.name }", "SyntaxError"),
+        ("function* g(...a) { yield* a } [...g(...[1, 2])].join() + [...g(...[])].length", "1,20"),
+        (
+            "function f() { return new Error().stack } function g() { return f(...[1]) } g().split('\\n').slice(1, 3).map(l => l.trim().split(' ')[1]).join()",
+            "f,g",
+        ),
+        ("try { Math.max(...Array(2e6).fill(0)) } catch (e) { e.name }", "RangeError"),
+        ("function r() { return r(...[]) } try { r() } catch (e) { e.name }", "RangeError"),
+        ("function t(a) { throw a } let s = 0, k = 'k'; for (let i = 0; i < 3; i++) { try { t(...[i, 2]) } catch (e) { s += e } } s + k", "3k"),
+        ("const id = x => x; function* g() { let a = id(...[1]); yield a; a += Math.min(...[2, 3]); yield a; yield id(...[a]) + 1 } [...g()].join()", "1,3,4"),
+        ("const e = eval; let v = 0; e(...['v = 7']); v + [1, 2].reduce(...[(a, b) => a + b, 10])", "20"),
+    ]);
+}
+
+/// La recursion con `...` es recursion entre funciones del script: no gasta reentradas del
+/// interprete (un hilo que no dice su pila se queda en 200).
+#[test]
+fn la_recursion_con_puntos_suspensivos_no_reentra() {
+    check(&[("function f(n) { return n ? 1 + f(...[n - 1]) : 0 } f(5000)", "5000")]);
+}

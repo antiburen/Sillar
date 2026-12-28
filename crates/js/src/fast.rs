@@ -29,6 +29,16 @@ pub(crate) enum Exit {
     Throw(Value),
 }
 
+/// Como ha quedado `Runtime::spread_call`.
+enum Spread {
+    /// Ha apilado el marco de la funcion.
+    Frame,
+    /// Era nativa y ya ha dejado el resultado.
+    Done,
+    /// Lo hace el camino general.
+    Other,
+}
+
 /// Valor numerico de un primitivo que no es cadena, simbolo ni BigInt (ToNumber sin efectos).
 #[inline(always)]
 fn plain_num(v: Value) -> Option<f64> {
@@ -567,6 +577,38 @@ impl Runtime {
         let flags = if NEW { F_CONSTRUCT } else { 0 };
         self.frames.push(Frame { pc: 0, base: args as u32, func, this, new_target, dst, flags, co: None, realm: 0, argc: argc as u32 });
         true
+    }
+
+    /// `CallArr` sin salir del bucle rapido: `at` es el registro de la funcion, seguido del de
+    /// `this` y el de la lista, que la acaba de montar el propio marco (densa y sin huecos). Los
+    /// argumentos se copian al final de la pila, sin reentrar en el interprete.
+    #[inline(never)]
+    fn spread_call(&mut self, at: usize, dst: usize) -> Res<Spread> {
+        let this = self.stack[at + 1];
+        let (Some(fo), Some(list)) = (self.stack[at].as_obj(), self.stack[at + 2].as_obj()) else { return Ok(Spread::Other) };
+        let x = self.heap.obj(fo);
+        let native = match x.kind {
+            Kind::Func(_) => None,
+            Kind::Native(f, _) | Kind::NativeData(f, _) if x.realm == self.heap.realm => Some(f),
+            _ => return Ok(Spread::Other),
+        };
+        let (top, argc) = (self.stack.len(), self.heap.obj(list).elems().len());
+        if top + argc > self.limits.stack_values {
+            return Ok(Spread::Other);
+        }
+        self.stack.extend_from_slice(self.heap.obj(list).elems());
+        let r = match native {
+            None => self.push_frame(fo, this, top, argc, Value::EMPTY, dst as u32, 0).map(|()| Spread::Frame),
+            Some(f) => self.run_native(f, Args { this, base: top as u32, argc: argc as u32, new_target: Value::EMPTY, callee: fo }).map(|v| {
+                self.stack.truncate(top);
+                self.stack[dst] = v;
+                Spread::Done
+            }),
+        };
+        if r.is_err() {
+            self.stack.truncate(top);
+        }
+        r
     }
 
     /// [`Self::push_simple`] de una llamada con `new`, fuera de linea: asi no engorda el bucle
@@ -1331,6 +1373,19 @@ impl Runtime {
                             reg!(d) = r;
                         }
                         _ => slow!(),
+                    }
+                }
+                Op::CallArr(b, d) => {
+                    safepoint!();
+                    tick!();
+                    sync!();
+                    match tri!(self.spread_call(base + b as usize, base + d as usize)) {
+                        Spread::Frame => enter!(),
+                        Spread::Done => {
+                            reload!();
+                            self.tmp.truncate(tmp_base);
+                        }
+                        Spread::Other => slow!(),
                     }
                 }
                 // `super(...)` de una clase escrita en JS: el marco del padre, sin salir del bucle.
