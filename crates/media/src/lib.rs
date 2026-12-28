@@ -1,7 +1,7 @@
 //! Reproduccion de medios: todo lo que no depende del sistema operativo.
 //!
-//! Los codecs son los de Windows (Media Foundation, en `sillar-sys`) y se ejecutan en un proceso
-//! de medios aislado; aqui vive la logica que comparten el renderer, el navegador y ese proceso:
+//! En Windows los codecs son los del sistema (Media Foundation, en `sillar-sys`) y los propios; en
+//! Linux, solo los propios. Se ejecutan en un proceso de medios aislado; aqui vive la logica que comparten el renderer, el navegador y ese proceso:
 //!
 //! - [`element`]: maquina de estados de `HTMLMediaElement` (eventos en su orden, promesas de
 //!   `play()`, politica de reproduccion automatica), sin DOM ni scripts.
@@ -17,6 +17,7 @@
 //! - [`mp4`]: MP4/M4A no fragmentado: la pista de audio y sus muestras, para los decodificadores
 //!   propios.
 //! - [`adts`]: tramas ADTS de AAC (`.aac`).
+//! - [`file`]: demultiplexores propios de archivos enteros (WebM, MP4, MP3, ADTS, WAV, FLAC).
 //! - [`yuv`]: conversion de 4:2:0 a BGRA.
 //! - [`scale`]: coloca un fotograma en su rectangulo de destino, fila a fila.
 //! - [`shared`]: formato de la memoria compartida (reloj, fotogramas y audio).
@@ -65,6 +66,7 @@ pub fn natural_size(w: u32, h: u32, (n, d): (u32, u32)) -> (u32, u32) {
 pub mod adts;
 pub mod audio;
 pub mod element;
+pub mod file;
 pub mod fmp4;
 pub mod hevc;
 pub mod mime;

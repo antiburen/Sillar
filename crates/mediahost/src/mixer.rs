@@ -7,10 +7,13 @@
 //! esta en cola. Sin sonido (video mudo, elemento o pestana en silencio) el dispositivo ni se
 //! abre: un sumidero nulo consume las muestras al mismo ritmo.
 
+#[cfg(target_os = "linux")]
+use crate::sound::{AudioOutput, device_lost};
 use sillar_media::audio::{Resampler, Stretcher, apply_gain, energy};
 use sillar_media::shared::{Control, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingReader, RingWriter};
 use sillar_media::{TICKS, to_ticks};
 use sillar_mediaproc::media::Shm;
+#[cfg(not(target_os = "linux"))]
 use sillar_sys::media::audio::{AudioOutput, device_lost};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -191,6 +194,16 @@ impl Voice {
             Sink::Device(d) => f64::from(d.queued_frames().unwrap_or(0)),
             Sink::Page(c) => c.ring.queued() as f64,
         }
+    }
+
+    /// Tramas que ya no estan en cola y aun no han sonado. WASAPI no las cuenta; el servidor de
+    /// sonido de Linux dice la latencia del dispositivo.
+    fn behind(&self) -> f64 {
+        #[cfg(target_os = "linux")]
+        if let Sink::Device(d) = &self.sink {
+            return f64::from(d.pending_frames());
+        }
+        0.0
     }
 
     /// Para el sumidero y olvida lo que tenia en cola.
@@ -428,8 +441,8 @@ impl Voice {
                 }
             }
         }
-        let queued = self.queued();
-        if made == 0 && queued <= 1.0 {
+        let (queued, behind) = (self.queued(), self.behind());
+        if made == 0 && queued + behind <= 1.0 {
             if finished && self.ring.available() == 0 {
                 // El audio acabo antes que la imagen: sigue el reloj de pared.
                 self.clock += dt * self.rate;
@@ -439,7 +452,7 @@ impl Voice {
             self.starved = !finished;
         }
         // Nunca hacia atras: un cambio de velocidad o de sumidero no rebobina.
-        let waiting = queued / ohz + (self.stretched.len() / 2) as f64 / hz;
+        let waiting = (queued + behind) / ohz + (self.stretched.len() / 2) as f64 / hz;
         let heard = self.fed - waiting * self.rate;
         self.moving |= heard > self.heard_to + 0.001;
         self.heard_to = heard;

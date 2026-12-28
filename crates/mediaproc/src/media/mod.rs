@@ -11,7 +11,7 @@
 
 pub mod cache;
 mod mse;
-mod opus;
+pub(crate) mod opus;
 mod player;
 mod remote;
 
@@ -121,7 +121,11 @@ fn container(c: mime::Container) -> sys::Container {
     }
 }
 
+#[cfg(target_os = "linux")]
+use crate::own::formats;
+
 /// Lo que este proceso puede abrir y decodificar, comprobado creando cada objeto.
+#[cfg(not(target_os = "linux"))]
 fn formats() -> Vec<String> {
     let mut v: Vec<String> = mime::Container::ALL.into_iter().filter(|c| container(*c).available()).map(|c| c.name().to_string()).collect();
     for (c, name) in [

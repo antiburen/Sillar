@@ -8,8 +8,12 @@
 use super::Shm;
 use super::cache::Cache;
 use super::mse::Store;
-use super::opus::{ADec, SoftFlac};
+use super::opus::ADec;
+#[cfg(not(target_os = "linux"))]
+use super::opus::SoftFlac;
 use super::remote::{self, GpuFrame, Pulled, Remote};
+#[cfg(target_os = "linux")]
+use crate::own::Demuxer;
 use crate::soft::{SoftFrame, SoftVideo};
 use sillar_media::audio::to_stereo;
 use sillar_media::shared::{Control, FrameLayout, FrameWriter, MEDIA_AUDIO_DONE, MEDIA_FINISHED, MEDIA_STARVING, RingWriter, SharedBytes};
@@ -17,7 +21,9 @@ use sillar_protocol::gpu::{VIDEO_CODEC_H264, VIDEO_CODEC_HEVC, VIDEO_CODEC_VP9};
 use sillar_protocol::media::FromMedia;
 use sillar_protocol::{MAX_MEDIA_TICKS, MAX_VIDEO_SIDE};
 use sillar_sys::ipc::Channel;
-use sillar_sys::media::{ColorMatrix, Container, Demuxed, Demuxer, Packet, PixelLayout, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFrame};
+#[cfg(not(target_os = "linux"))]
+use sillar_sys::media::Demuxer;
+use sillar_sys::media::{ColorMatrix, Container, Demuxed, Packet, PixelLayout, StreamKind, TICKS_PER_SECOND, VideoDecoder, VideoFrame};
 use sillar_sys::wait;
 use std::collections::VecDeque;
 use std::io;
@@ -178,6 +184,9 @@ impl Source {
     }
     fn audio_decoder(&self, i: u32) -> io::Result<ADec> {
         match self {
+            #[cfg(target_os = "linux")]
+            Source::File(d) => d.audio_decoder(i),
+            #[cfg(not(target_os = "linux"))]
             Source::File(d) => d.audio_decoder(i).map(ADec::System).or_else(|e| {
                 // FLAC dentro de MP4: Windows lo demultiplexa pero no lo decodifica.
                 let flac = d.streams().iter().find(|s| s.index == i && s.codec == sillar_sys::media::Codec::Flac);

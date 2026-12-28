@@ -157,6 +157,11 @@ fn avc_profile_decodes(c: &str) -> bool {
     matches!(profile, Some(66 | 77 | 100))
 }
 
+/// Si `c` pide HE-AAC (SBR) o HE-AACv2 (PS): `mp4a.40.5` o `mp4a.40.29`.
+fn he_aac(c: &str) -> bool {
+    c.strip_prefix("mp4a.40.").is_some_and(|a| matches!(a.parse(), Ok(5u8 | 29)))
+}
+
 /// El codec de `mp4a.OO[.A]` (RFC 6381): el tipo de objeto de MP4 en dos cifras hexadecimales y,
 /// con `40` (MPEG-4), el de audio en decimal: AAC LC, HE-AAC y HE-AACv2. `mp4a.40` no dice cual.
 pub fn mp4a_codec(c: &str) -> Option<&'static str> {
@@ -226,7 +231,8 @@ impl Formats {
                 let played = |x: &String| {
                     codec_name(c, x).is_some_and(|n| {
                         let decoded = n == codec::PCM || ours(x, n) || self.has(n) || (ten_bit(x) && c == Container::Mp4);
-                        !(audio && video(n)) && decoded && (!ten_bit(x) || self.vp9_hardware(true).is_some())
+                        let too_much = n == codec::AAC && he_aac(x) && self.has(AAC_LC_ONLY);
+                        !(audio && video(n)) && decoded && !too_much && (!ten_bit(x) || self.vp9_hardware(true).is_some())
                     })
                 };
                 match list.iter().all(played) {
@@ -301,6 +307,12 @@ pub fn webm_depends_on_gpu(mime: &str) -> bool {
     codecs_param(mime).is_some_and(|l| l.iter().any(|c| vp9_profile(c).is_some()))
 }
 
+/// Nombre de formato que marca que el AAC que se decodifica es solo LC (el propio): HE-AAC no.
+pub const AAC_LC_ONLY: &str = "aaclc";
+/// Lo que se decodifica con codigo propio: todo lo que hay en Linux. El VP9 de Media Source
+/// Extensions lo anuncia el navegador aparte, con su tamano.
+pub const OWN_FORMATS: [&str; 14] =
+    ["mp4", "mp3file", "adts", "wav", "webm", "flacfile", codec::VP8, codec::VP9, codec::AAC, AAC_LC_ONLY, codec::MP3, codec::OPUS, codec::VORBIS, codec::FLAC];
 /// Nombre de formato que marca que el navegador ya sabe que decodifica el proceso de GPU.
 pub const GPU_DECIDED: &str = "gpu-decidida";
 /// Nombre con que el navegador dice que el proceso de GPU ya no esta arrancando. Con
@@ -504,6 +516,31 @@ mod tests {
             assert!(!f.mse_webm(mime), "{mime}");
             assert_eq!(f.can_play_type(mime), plays, "{mime}");
         }
+    }
+
+    #[test]
+    fn the_own_formats_promise_nothing_from_the_system() {
+        let own = Formats::new(OWN_FORMATS.map(String::from).to_vec());
+        for c in Container::ALL {
+            assert!(own.has(c.name()), "{}", c.name());
+        }
+        for mime in [r#"video/mp4; codecs="avc1.42E01E""#, r#"video/mp4; codecs="hvc1.1.6.L93.B0""#, r#"audio/mp4; codecs="mp4a.40.5""#] {
+            assert_eq!(own.can_play_type(mime), "", "{mime}");
+        }
+        assert_eq!(own.can_play_type(r#"video/webm; codecs="vp9,opus""#), "probably");
+    }
+
+    #[test]
+    fn he_aac_is_not_promised_where_only_lc_is_decoded() {
+        let lc = Formats::new(vec!["mp4".into(), "adts".into(), codec::AAC.into(), AAC_LC_ONLY.into()]);
+        let both = Formats::new(vec!["mp4".into(), "adts".into(), codec::AAC.into()]);
+        for c in ["mp4a.40.5", "mp4a.40.29", "mp4a.40.05"] {
+            let mime = format!("audio/mp4; codecs=\"{c}\"");
+            assert_eq!((lc.can_play_type(&mime), both.can_play_type(&mime)), ("", "probably"), "{c}");
+        }
+        assert_eq!(lc.can_play_type("audio/mp4; codecs=\"mp4a.40.2\""), "probably");
+        assert_eq!(lc.can_play_type("audio/mp4; codecs=\"mp4a.40\""), "maybe");
+        assert_eq!(lc.can_play_type("audio/aac; codecs=\"mp4a.40.5\""), "");
     }
 
     #[test]

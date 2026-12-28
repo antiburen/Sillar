@@ -305,7 +305,8 @@ fn run(chan: Arc<Channel>, factory: EngineFactory) -> i32 {
         scheme,
         waker,
         environment: Arc::default(),
-        formats: Vec::new(),
+        // En Linux, hasta que el navegador diga que hay, lo propio: no lo que el motor supone de Windows.
+        formats: if cfg!(target_os = "linux") { sillar_media::mime::OWN_FORMATS.map(String::from).to_vec() } else { Vec::new() },
         agents: Vec::new(),
         outbox: Outbox::default(),
         gc_pace: Default::default(),

@@ -1,0 +1,12 @@
+[package]
+name = "sillar-pulse"
+description = "Cliente del protocolo nativo de PulseAudio en Rust seguro y solo para reproducir, sin abrir sockets"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

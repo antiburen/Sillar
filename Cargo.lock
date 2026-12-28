@@ -22,6 +22,7 @@ dependencies = [
  "sillar-image",
  "sillar-instance",
  "sillar-media",
+ "sillar-mediahost",
  "sillar-mediaproc",
  "sillar-net",
  "sillar-profile",
@@ -589,10 +590,12 @@ dependencies = [
  "sillar-gpuhost",
  "sillar-host-base",
  "sillar-media",
+ "sillar-mediahost",
  "sillar-mediaproc",
  "sillar-net",
  "sillar-profile",
  "sillar-protocol",
+ "sillar-pulse",
  "sillar-sys",
  "sillar-url",
 ]
@@ -717,6 +720,10 @@ dependencies = [
 
 [[package]]
 name = "sillar-protocol"
+version = "0.1.0"
+
+[[package]]
+name = "sillar-pulse"
 version = "0.1.0"
 
 [[package]]

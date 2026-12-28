@@ -17,11 +17,16 @@ const OPUS_RATE: u32 = 48_000;
 
 /// Un decodificador de audio: el del sistema o uno de los propios.
 pub enum ADec {
+    // En Linux no hay ninguno (su tipo no tiene valores).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     System(AudioDecoder),
     Opus(Box<SoftOpus>),
     Flac(Box<SoftFlac>),
     Mp3(Box<SoftMp3>),
     Vorbis(Box<SoftVorbis>),
+    /// AAC-LC y PCM donde no hay decodificadores del sistema.
+    #[cfg(target_os = "linux")]
+    Own(Box<crate::own::OwnAudio>),
 }
 
 impl ADec {
@@ -32,6 +37,8 @@ impl ADec {
             ADec::Flac(d) => d.rate,
             ADec::Mp3(d) => d.rate,
             ADec::Vorbis(d) => d.dec.ident().sample_rate,
+            #[cfg(target_os = "linux")]
+            ADec::Own(d) => d.sample_rate(),
         }
     }
 
@@ -42,6 +49,8 @@ impl ADec {
             ADec::Flac(d) => d.channels,
             ADec::Mp3(d) => d.channels,
             ADec::Vorbis(d) => d.dec.ident().channels as u32,
+            #[cfg(target_os = "linux")]
+            ADec::Own(d) => d.channels(),
         }
     }
 
@@ -53,6 +62,8 @@ impl ADec {
             ADec::Flac(d) => d.push(&p.to_vec()?, p.time),
             ADec::Mp3(d) => d.push(&p.to_vec()?, p.time),
             ADec::Vorbis(d) => d.push(&p.to_vec()?, p.time, p.discard),
+            #[cfg(target_os = "linux")]
+            ADec::Own(d) => d.push(&p.to_vec()?, p.time),
         }
     }
 
@@ -75,6 +86,8 @@ impl ADec {
                 d.dec.reset();
                 d.ready = None;
             }
+            #[cfg(target_os = "linux")]
+            ADec::Own(d) => d.flush(),
         }
     }
 
@@ -87,6 +100,8 @@ impl ADec {
             ADec::Flac(d) => Ok(take(&mut d.ready, out)),
             ADec::Mp3(d) => Ok(take(&mut d.ready, out)),
             ADec::Vorbis(d) => Ok(take(&mut d.ready, out)),
+            #[cfg(target_os = "linux")]
+            ADec::Own(d) => Ok(d.pull(out)),
         }
     }
 }
@@ -234,6 +249,7 @@ impl SoftFlac {
     }
 
     /// Sin el: con la frecuencia y los canales que dice el contenedor.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn headerless(rate: u32, channels: u32) -> io::Result<SoftFlac> {
         if rate == 0 || channels == 0 || channels as usize > flac::MAX_CHANNELS {
             return Err(invalid("formato de FLAC invalido"));

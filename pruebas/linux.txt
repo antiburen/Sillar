@@ -47,7 +47,6 @@ sillar-mediaproc --lib | media::player::tests::a_seek_to_the_end_of_a_file_shows
 sillar-mediaproc --lib | media::player::tests::audio_goes_on_when_the_gpu_is_lost | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | media::player::tests::audio_goes_on_while_the_gpu_is_busy | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | media::player::tests::audio_goes_on_while_the_relaunched_gpu_opens | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
-sillar-mediaproc --lib | media::player::tests::flac_inside_mp4_plays_with_our_decoder | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | media::player::tests::the_first_picture_of_a_decoder_and_of_a_seek_has_its_time | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | media::player::tests::whatever_happens_the_clock_goes_on_while_there_is_data | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 

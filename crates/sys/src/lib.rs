@@ -27,6 +27,8 @@ pub mod sandbox;
 #[cfg(target_os = "linux")]
 mod sandbox_watch;
 pub mod scratch;
+#[cfg(target_os = "linux")]
+pub mod sound;
 pub mod system;
 pub mod terminal;
 pub mod time;

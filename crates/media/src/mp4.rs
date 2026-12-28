@@ -188,7 +188,7 @@ fn descriptor(b: &[u8], at: usize, tag: u8) -> Option<&[u8]> {
 }
 
 /// Codec de un `esds`: AAC con su configuracion, o MP3.
-fn esds_codec(esds: &[u8]) -> Option<Codec> {
+pub(crate) fn esds_codec(esds: &[u8]) -> Option<Codec> {
     // Version y banderas, y el ES_Descriptor.
     let es = descriptor(esds, 4, 0x03)?;
     let flags = *es.get(2)?;

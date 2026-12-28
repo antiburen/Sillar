@@ -349,7 +349,7 @@ pub(crate) fn run_mse(inner: &Arc<Inner>, p: &Arc<Player>, rx: &std::sync::mpsc:
 /// Crea la memoria compartida, el reloj y el reproductor en su proceso de medios. Sin
 /// contenedor: Media Source Extensions.
 fn open(inner: &Arc<Inner>, p: &Arc<Player>, kind: Option<Container>, total: Option<u64>) -> Result<Option<Arc<Process>>, Failure> {
-    let profile = if kind.is_some_and(|k| k.needs_extensions()) { MediaProfile::Extensions } else { MediaProfile::Strict };
+    let profile = if crate::media::EXTENSIONS_PROFILE && kind.is_some_and(|k| k.needs_extensions()) { MediaProfile::Extensions } else { MediaProfile::Strict };
     // Con WebM desactivado esto falla: el elemento recibe «fuente no admitida».
     let proc = inner.process((p.host, profile)).map_err(|e| (4, e))?;
     let err = |_| (3u8, "memoria compartida".to_string());

@@ -14,7 +14,8 @@ there). `replace` is the same code on both. `random` works on both; `crypto` fol
 and `crypto/linux.rs` keeps the few calls other crates still make, which fail). `ipc` works on both (on Linux, a
 `socketpair` and sealed `memfd` regions). `sandbox` on Linux is `sandbox_linux.rs` over `sillar-sys-jail`: `launch` runs
 the same executable again in its own namespaces and the child isolates itself before `main` (an `.init_array` entry that
-does nothing without the mark); there is no GPU process. On Linux there is no system media, power request or window yet:
+does nothing without the mark); there is no GPU process. `sound` (Linux only) finds the sound server's socket and cookie
+and opens it, for the browser; the protocol is `sillar-pulse`. On Linux there is no system media, power request or window yet:
 nothing opens and the types that would stand for them have no values, except `media::Packet`, which is only bytes and
 times for our own decoders.
 

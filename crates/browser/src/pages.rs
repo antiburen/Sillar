@@ -417,7 +417,9 @@ fn privacy(g: &mut Pg, sh: &Shared, x: f32, cw: f32, y: &mut f32) {
     let fonts = g.p.fonts;
     let height = |text: &str| crate::ui::wrap(fonts, text, 12.0, cw - 32.0).len() as f32 * LINE;
     let (js_at, webm_at, rows) = privacy_layout(height(s::SET_PRIVACY_TEXT), height(s::SET_WEBM_TEXT));
-    let card = section(g, x, y, cw, s::SET_PRIVACY, rows);
+    // En Linux WebM se abre en el aislamiento estricto: no hay ajuste.
+    let setting = !cfg!(target_os = "linux");
+    let card = section(g, x, y, cw, s::SET_PRIVACY, if setting { rows } else { ((webm_at - 8.0) / 44.0).ceil() as usize });
     let row = Rect::new(card.x, card.y + 4.0, cw, 44.0);
     if g.act(row, PageAction::Open(Internal::ClearData.url().into())) {
         g.p.rect(row, t.menu_hover);
@@ -428,9 +430,11 @@ fn privacy(g: &mut Pg, sh: &Shared, x: f32, cw: f32, y: &mut f32) {
     g.p.paragraph(s::SET_PRIVACY_TEXT, card.x + 16.0, card.y + 56.0, cw - 32.0, 12.0, t.text_dim, LINE);
     let js = sh.procs.scripts.enabled;
     g.toggle(Rect::new(card.x, card.y + js_at, cw, 44.0), s::SET_JAVASCRIPT, js, PageAction::Setting(SettingChange::Javascript(!js)));
-    let webm = sh.procs.media.extensions();
-    g.toggle(Rect::new(card.x, card.y + webm_at, cw, 44.0), s::SET_WEBM, webm, PageAction::Setting(SettingChange::Webm(!webm)));
-    g.p.paragraph(s::SET_WEBM_TEXT, card.x + 16.0, card.y + webm_at + 40.0, cw - 32.0, 12.0, t.text_dim, LINE);
+    if setting {
+        let webm = sh.procs.media.extensions();
+        g.toggle(Rect::new(card.x, card.y + webm_at, cw, 44.0), s::SET_WEBM, webm, PageAction::Setting(SettingChange::Webm(!webm)));
+        g.p.paragraph(s::SET_WEBM_TEXT, card.x + 16.0, card.y + webm_at + 40.0, cw - 32.0, 12.0, t.text_dim, LINE);
+    }
 }
 
 fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {

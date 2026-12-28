@@ -145,6 +145,10 @@ pub fn with_gpu(base: &Formats, caps: GpuCaps) -> Formats {
     Formats::new(names)
 }
 
+/// Si hay un perfil de medios con extensiones (un aislamiento menor) para WebM. En Linux no: todo
+/// lo que se decodifica es propio y WebM se abre en el estricto, sin ajuste que encender.
+pub(crate) const EXTENSIONS_PROFILE: bool = cfg!(not(target_os = "linux"));
+
 /// Numero de los saltos que da el navegador por su cuenta: la vuelta de `loop`, la vuelta a la
 /// posicion de una pausa y la del instante actual al dejar la GPU (los de la pagina empiezan en 1).
 const LOOP_SEQ: u32 = 0;
@@ -598,16 +602,19 @@ impl Inner {
                 i.notice(n);
             }
         });
-        let m = Arc::new(Mixer::new(self.cfg.null_audio, listener));
+        // La prueba de sonido de Linux arranca su propio servidor y pide que su navegador, en modo
+        // de prueba, si suene en el.
+        let test_server = cfg!(target_os = "linux") && std::env::var_os("SILLAR_SONIDO_DE_PRUEBA").is_some();
+        let m = Arc::new(Mixer::new(self.cfg.null_audio && !test_server, listener));
         *g = Some(m.clone());
         m
     }
 
-    /// Formatos que se pueden reproducir ahora mismo. WebM solo cuenta con el perfil de
-    /// extensiones permitido, que es el unico que lo abre.
+    /// Formatos que se pueden reproducir ahora mismo. Donde hay perfil de extensiones, WebM solo
+    /// cuenta con el permitido, que es el unico que lo abre.
     fn current_formats(&self) -> Option<Formats> {
         let g = lock(&self.formats);
-        let mut names: Vec<String> = g.0.clone()?.into_iter().filter(|n| n != sillar_media::mime::Container::WebM.name()).collect();
+        let mut names: Vec<String> = g.0.clone()?.into_iter().filter(|n| !EXTENSIONS_PROFILE || n != sillar_media::mime::Container::WebM.name()).collect();
         if self.extensions.load(Ordering::Acquire) {
             for n in g.1.iter().flatten() {
                 if !names.contains(n) {
@@ -1452,6 +1459,9 @@ impl MediaHub {
         let inner = self.inner.clone();
         let _ = std::thread::Builder::new().name("sillar-medios-formatos".into()).spawn(move || {
             for profile in [MediaProfile::Strict, MediaProfile::Extensions] {
+                if profile == MediaProfile::Extensions && !EXTENSIONS_PROFILE {
+                    continue;
+                }
                 let known = {
                     let g = lock(&inner.formats);
                     if profile == MediaProfile::Strict { g.0.is_some() } else { g.1.is_some() }
@@ -1535,6 +1545,9 @@ impl MediaHub {
             Some(_) => lock(&self.inner.remembered_gpu).map_or_else(GpuCaps::default, |c| GpuCaps { decided: true, ready: false, ..c }),
             None => GpuCaps { decided: true, ready: true, ..GpuCaps::default() },
         };
+        // Sin decodificar en la GPU, el VP9 de Media Source Extensions llega hasta donde el propio.
+        #[cfg(target_os = "linux")]
+        let caps = GpuCaps { vp9: caps.vp9.or(f.has(sillar_media::mime::codec::VP9).then_some(sillar_media::vp9::SOFTWARE_MAX)), ..caps };
         Some(with_gpu(&f, caps))
     }
 

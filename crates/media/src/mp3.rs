@@ -122,7 +122,7 @@ pub(crate) fn is_info_frame(frame: &[u8]) -> bool {
 }
 
 /// Tramas que declara la cabecera Xing/Info o VBRI de la primera trama, si la tiene.
-fn declared_frames(frame: &[u8], h: &Header) -> Option<u32> {
+pub(crate) fn declared_frames(frame: &[u8], h: &Header) -> Option<u32> {
     let at = 4 + side_len(h);
     let n = if h.layer == 3 && matches!(frame.get(at..at + 4), Some(b"Xing" | b"Info")) {
         let flags = u32::from_be_bytes(frame.get(at + 4..at + 8)?.try_into().ok()?);

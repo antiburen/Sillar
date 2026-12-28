@@ -16,8 +16,10 @@ DirectComposition; diseño, tabla de compatibilidad con el sandbox y medidas en 
 En Linux hay canal entre procesos y memoria compartida (`socketpair` y `memfd` sellados; los descriptores viajan solo
 del navegador al hijo), probados contra un otro extremo hostil. El renderer se lanza aislado (`sandbox_linux.rs` sobre
 `sillar-sys-jail`); donde el sistema no lo permite, el navegador explica cómo instalarlo y no carga webs. Todo el
-espacio de trabajo compila en Linux; no hay todavía medios del sistema, GPU, cámara ni micrófono: quien los pide recibe
-«no disponible» y en las páginas `canPlayType` da cadena vacía y `getContext` de WebGL da `null`.
+espacio de trabajo compila en Linux; no hay códecs del sistema (los medios van con los propios, ver
+`docs/estado/medios.md`), GPU, cámara ni micrófono: quien los pide recibe «no disponible» y `getContext` de WebGL da
+`null`. El sonido sale por el servidor PulseAudio o `pipewire-pulse` de la sesión: `sys::sound` solo encuentra su socket
+y su testigo y lo abre (en el navegador); el protocolo es de `sillar-pulse`.
 
 En Linux hay ventanas sobre Wayland, directamente por su socket (`sillar-wayland` y `sillar-xkb`, sin `libwayland`,
 `libxkbcommon` ni X11): bucle con despertares y temporizadores, ventanas `xdg_toplevel` sin marco del sistema, pintado

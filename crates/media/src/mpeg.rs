@@ -87,6 +87,17 @@ impl Stream {
         (self.at, self.skip, self.lost) = (0, 0, false);
     }
 
+    /// Bytes anadidos y aun sin consumir.
+    pub(crate) fn buffered(&self) -> usize {
+        self.buf.len() - self.at
+    }
+
+    /// Tras saltar a la mitad de un flujo: la primera cabecera solo vale si tras su trama hay otra.
+    pub(crate) fn jump(&mut self) {
+        self.reset();
+        self.lost = true;
+    }
+
     /// Bytes de la cabecera mas corta.
     fn header_min(&self) -> usize {
         match self.kind {

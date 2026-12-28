@@ -17,5 +17,16 @@ sillar-mediaproc.workspace = true
 sillar-gpuhost.workspace = true
 sillar-host-base.workspace = true
 
+# La salida de sonido de Linux: el protocolo de PulseAudio (solo reproduccion).
+[target.'cfg(target_os = "linux")'.dependencies]
+sillar-pulse.workspace = true
+
+[features]
+# Solo para pruebas: el servidor de sonido propio que levantan las de Linux.
+pruebas = []
+
+[dev-dependencies]
+sillar-mediahost = { path = ".", features = ["pruebas"] }
+
 [lints]
 workspace = true

@@ -17,6 +17,8 @@ crate sillar-arch       0
 crate sillar-strings    0
 # Las ventanas de Linux sin el sistema: el cliente de Wayland y el mapa de teclado.
 crate sillar-wayland    0
+# El sonido de Linux sin el sistema: el cliente de PulseAudio, solo para reproducir.
+crate sillar-pulse      0
 crate sillar-xkb        0
 crate sillar-dbus       0
 # Lo de las ventanas de Linux que no es ni llamada al sistema ni protocolo: sockets, configuracion y portales.
@@ -125,7 +127,7 @@ crate sillar-nettiming  6  sillar-net sillar-protocol sillar-url
 # El lado del navegador de la reproduccion (sobre el de la GPU).
 # Lo que se escribe en lo que el usuario abrio: sin red y sin el broker.
 crate sillar-fswrite    3  sillar-sys sillar-protocol sillar-fsaccess
-crate sillar-mediahost  7  sillar-sys sillar-url sillar-net sillar-protocol sillar-media sillar-profile sillar-mediaproc sillar-gpuhost sillar-host-base
+crate sillar-mediahost  7  sillar-sys sillar-url sillar-net sillar-protocol sillar-media sillar-profile sillar-mediaproc sillar-gpuhost sillar-host-base sillar-pulse dev:sillar-mediahost
 # Las opacas que guarda el navegador, sobre net y Cache Storage.
 crate sillar-parked     6  sillar-sys sillar-crypto sillar-url sillar-net sillar-idb sillar-cache sillar-protocol dev:sillar-sw dev:sillar-cache-wire
 crate sillar-canvas     4  sillar-gfx sillar-image sillar-text sillar-webapi-host
@@ -213,7 +215,7 @@ crate sillar-host       9  sillar-sys sillar-crypto sillar-url sillar-codec sill
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
+crate sillar         11  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

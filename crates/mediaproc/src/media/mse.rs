@@ -8,7 +8,9 @@
 use super::opus::{ADec, SoftFlac, SoftMp3, SoftOpus, SoftVorbis};
 use sillar_media::fmp4;
 use sillar_protocol::{MseFrame, MseOp, MseTrack};
-use sillar_sys::media::{AudioDecoder, Demuxed, Packet, StreamKind, VideoDecoder};
+#[cfg(not(target_os = "linux"))]
+use sillar_sys::media::AudioDecoder;
+use sillar_sys::media::{Demuxed, Packet, StreamKind, VideoDecoder};
 use std::io;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -403,7 +405,7 @@ impl Store {
         (c.cfg.codec == codec).then_some((c.cfg.a, c.cfg.b))
     }
 
-    /// AAC con el decodificador del sistema; Opus y FLAC con los propios.
+    /// AAC con el decodificador del sistema (en Linux, el propio); lo demas, con los propios.
     pub fn audio_decoder(&self, id: u32) -> io::Result<ADec> {
         let (codec, rate, channels, config) = {
             let g = lock(&self.st);
@@ -423,6 +425,12 @@ impl Store {
         if codec == sillar_protocol::MSE_CODEC_FLAC {
             return SoftFlac::new(&config).map(|d| ADec::Flac(Box::new(d)));
         }
+        #[cfg(target_os = "linux")]
+        {
+            let _ = (rate, channels);
+            crate::own::OwnAudio::aac(&config).map(|d| ADec::Own(Box::new(d)))
+        }
+        #[cfg(not(target_os = "linux"))]
         AudioDecoder::aac(rate, channels, &config).map(ADec::System)
     }
 

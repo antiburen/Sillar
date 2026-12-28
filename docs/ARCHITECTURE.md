@@ -213,9 +213,14 @@ ports go silent and the next `new SharedWorker` starts another. Limits: 16 per o
 ## Media
 ```
 network (browser) --bytes--> media process --NV12 in shared memory--> renderer --> compositor
-                                  |--f32 samples in a ring--> browser --> WASAPI
+                                  |--f32 samples in a ring--> browser --> WASAPI (Linux: sound server)
 browser: master clock (control block read by the other two)
 ```
+- On Linux there are no system codecs: the same media process, inside the same jail as the renderer
+  (`sillar-sys-jail`, no relaxation, so no WebM setting), demultiplexes with `sillar_media::file` and decodes with our
+  own decoders (VP8, VP9, AAC-LC, MP3, Opus, Vorbis, FLAC, PCM). Only the browser opens the sound server's socket
+  (`sillar_sys::sound`) and speaks its protocol (`sillar-pulse`, playback only); renderers and the media process write
+  samples into shared memory with checked limits. The bullets below about profiles are Windows'.
 - The codecs are Windows'. They are not in the renderer because `MFStartup` fails without reading the
   machine's registry, and the renderer sandbox is not relaxed for anything.
 - **Strict** profile (MP4, MP3, AAC, WAV, FLAC): the renderer sandbox plus the
@@ -279,6 +284,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | wayland | - | the Wayland protocol in safe Rust, without I/O: wire codec, object table, `xdg_toplevel` windows and `xdg_popup` with shared memory buffers, fractional scale, cursors, input, clipboard, primary selection and dropped files; hostile limits and a scripted fake compositor |
 | dbus | - | a D-Bus client in safe Rust, without opening sockets: message format, session bus connection, the Settings, Inhibit and FileChooser portals; hostile limits and a fake bus |
 | desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings and the portal requests |
+| pulse | - | the PulseAudio native protocol in safe Rust, playback only, without I/O: authentication, playback streams and timing; hostile limits (used on Linux by `mediahost`) |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
 | a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system (not wired to the browser yet) |
 | sys-a11y | a11y, strings, sys, sys-ffi | what Windows screen readers ask (one of the `unsafe` crates): UI Automation providers over a snapshot of the tree; empty elsewhere (not wired to the browser yet) |
@@ -401,7 +407,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | host-base | sys, protocol | what the broker's side shares to launch and attend processes: waiting for a startup, giving a process up for hung, sending to a renderer, the time zone it is told about, the queue to the interface thread |
 | host-sw | sys, codec, idb, sw | the service worker registrations of a profile on disk, for the broker: the store and the thread that serves it |
 | gpuhost | sys, protocol, gpuproc, webgl, host-base | the browser's side of the GPU process: launch and watch, windows, video, WebGL orders, frame pacing |
-| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
+| mediahost | sys, url, net, protocol, media, profile, mediaproc, gpuhost, host-base, pulse | the browser's side of playback: players, range downloads, mixing of the tabs' audio; and of the video decoders of the pages (who may reach which, and the memory of their frames) |
 | strings | - | user interface strings (no broker types); used by renderer, broker and application |
 | setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
 | sillar | all | application, user interface and process orchestration |

@@ -85,6 +85,37 @@ win32k y `registryRead`, y con eso el resto del sandbox se conserva). Lo que har
   propuesta es decodificar en un proceso de GPU con ese perfil, apagable por el usuario. AMD e Intel están sin medir. El
   hardware y el controlador pasan a procesar datos hostiles: Chrome lo asume con listas de controladores defectuosos.
 
+## Linux
+
+El mismo proceso de medios que en Windows, sin Media Foundation: corre en la misma jaula que el renderer (`sillar-sys-jail`:
+sin red, archivos, dispositivos ni procesos; espacios de nombres propios, raíz vacía, `seccomp`, Landlock) y decodifica solo
+con código propio. Como la jaula no se relaja para nada, **no existe el ajuste de WebM**: en Windows está porque su VP9
+necesita un AppContainer menos estricto, y aquí el decodificador es el nuestro dentro del aislamiento de siempre.
+
+| | Se reproduce por `src` y `blob:` | Por MSE |
+|---|---|---|
+| WebM | VP8 y VP9 (8 bits, 4:2:0, hasta 1080p), Opus, Vorbis | igual |
+| MP4 sin fragmentar | VP9, AAC-LC, MP3, Opus, FLAC | (fragmentado) VP9, AAC-LC, Opus, FLAC |
+| Sueltos | MP3, AAC-LC (ADTS), WAV (PCM, A-law, mu-law), FLAC | MP3, AAC-LC (ADTS) |
+| No | H.264, HEVC, AV1, HE-AAC, Ogg, MP4 fragmentado por `src`, HLS, DASH | H.264, HEVC, AV1, HE-AAC |
+
+`canPlayType`, `MediaSource.isTypeSupported`, `MediaCapabilities` y WebCodecs responden según lo anterior (la marca de
+formato `aaclc` hace que `mp4a.40.5` y `.29` den vacío). Los archivos enteros los demultiplexa `sillar_media::file`.
+
+Sonido: `sillar-pulse` (protocolo nativo de PulseAudio, solo reproducir; una prueba comprueba cada mando enviado) sobre el
+socket que abre `sillar_sys::sound` en el navegador (`PULSE_SERVER` con ruta Unix o `$XDG_RUNTIME_DIR/pulse/native`, testigo
+opcional). `mediahost::sound` comparte una conexión; si el servidor calla 5 s o rompe el protocolo se corta y se espera 5 s
+antes de volver a probar. Sin servidor, el vídeo avanza por el reloj y `AudioContext` corre sin sonar. En el modo de prueba
+del navegador no suena nada salvo con `SILLAR_SONIDO_DE_PRUEBA` (para un servidor propio de la prueba).
+
+Pruebas: `cargo test -p sillar-pulse`, `-p sillar-mediahost` (`--test sonido`) y `-p sillar --test linux_media`; las dos
+últimas levantan su `pipewire` con sumidero nulo en un directorio temporal (sin él se omiten) y `linux_media` necesita una
+ruta desde la que se pueda aislar.
+
+Limitaciones: VP9 es por software y de un solo hilo (ver las cifras en el informe del encargo), sin camino por GPU; la
+escala de la imagen la hace la CPU; no hay elección de dispositivo de salida ni se sigue un cambio del predeterminado más
+allá de lo que haga el servidor.
+
 Media Source Extensions (`MediaSource`, `SourceBuffer`, `SourceBufferList`, `URL.createObjectURL(mediaSource)`): el renderer
 demultiplexa lo que se añade con un analizador propio de MP4 fragmentado (`sillar-media::fmp4`; el de Windows exige el archivo
 entero), decide qué muestras quedan (marcas de tiempo, `timestampOffset`, ventana de añadido, sustitución de lo que había en el
