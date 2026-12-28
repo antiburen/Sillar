@@ -397,6 +397,82 @@ fn what_lands_right_after_a_frame_still_gets_its_frame() {
     assert_eq!(frames(&mut t), 0);
 }
 
+#[test]
+fn script_tasks_between_two_frames_are_painted_once() {
+    // Lo que una tarea mueve y la siguiente devuelve antes del fotograma no se ha visto: ni salto
+    // de maquetacion (como Chrome) ni lista grabada de mas.
+    let mut t = Test::scripted_composited();
+    t.load(
+        "<!DOCTYPE html><style>body{margin:0}#a{height:100px;background:red}</style><div id=s></div><div id=a></div>\
+        <script>window.shifts = 0; new PerformanceObserver(l => shifts += l.getEntries().length).observe({type: 'layout-shift'})</script>",
+    );
+    let frame = |t: &mut Test| {
+        t.page.commit(&mut t.host);
+        t.tick(16);
+    };
+    frame(&mut t);
+    t.js("document.getElementById('s').style.height = '200px'");
+    t.js("document.getElementById('s').style.height = '0px'");
+    frame(&mut t);
+    frame(&mut t);
+    assert_eq!(t.js("shifts"), "0");
+    t.js("document.getElementById('s').style.height = '200px'");
+    frame(&mut t);
+    frame(&mut t);
+    assert_eq!(t.js("shifts"), "1");
+}
+
+#[test]
+fn a_script_scroll_inside_what_is_recorded_only_moves_it() {
+    let mut t = Test::scripted_composited();
+    t.load(PAGE);
+    let mut s = Screen::new();
+    s.commit(&mut t);
+    s.draw();
+    let mut again = 0;
+    for y in [40.0, 180.0, 420.0, 90.0, 700.0, 3000.0, 2900.0, 0.0] {
+        t.js(&format!("scrollTo(0, {y}); 0"));
+        t.tick(20);
+        let m = t.page.commit(&mut t.host).expect("la orden de desplazar");
+        let order = m.order.expect("la orden de desplazar");
+        match m.frame {
+            Some(f) => {
+                again += 1;
+                s.c.commit(f, Some(order), Instant::now());
+            }
+            None => s.c.order(order, Instant::now()),
+        }
+        s.draw();
+        assert_eq!(s.c.position().0.1, y);
+        compare(PAGE, &s, "desplazada por un script");
+    }
+    // Solo los saltos que salen de lo grabado vuelven a grabar.
+    assert!((1..=3).contains(&again), "{again}");
+}
+
+/// Los bordes colapsados se graban solo cerca de lo que se ve: al llegar con la rueda son los
+/// mismos que pintando la pagina de una vez.
+#[test]
+fn collapsed_borders_far_down_are_there_when_scrolled_to() {
+    const TABLE: &str = "<!DOCTYPE html><style>body{margin:0}table{border-collapse:collapse}td{width:60px;height:22px;border:3px solid red}\
+        tr:nth-child(3n) td{border:5px double blue}</style><table id=t></table><script>document.getElementById('t').innerHTML = '<tr><td><td><td></tr>'.repeat(400)</script>";
+    let mut t = Test::scripted_composited();
+    t.load(TABLE);
+    let mut s = Screen::new();
+    s.commit(&mut t);
+    s.draw();
+    compare(TABLE, &s, "inicio");
+    for step in [90.0, 700.0, 4000.0, -1300.0] {
+        assert!(s.wheel(step));
+        let (to, serial) = s.c.position();
+        t.page.scrolled(&mut t.host, to, serial);
+        t.tick(20);
+        s.commit(&mut t);
+        s.draw();
+        compare(TABLE, &s, "con la rueda");
+    }
+}
+
 /// Atiende la pagina 1 ms despues del paso anterior y, despues, solo cuando ella lo pide para
 /// pronto (lo de dentro de mucho, como compactar el heap, no cuenta). Cuantas veces lo pidio.
 fn frames(t: &mut Test) -> usize {

@@ -484,3 +484,56 @@ fn past_failures() {
         run(seed, 25, 20);
     }
 }
+
+/// Estilos que solo pintan, con algunos que cambian la lista (contorno, `visibility`, `z-index`).
+const COLOURS: &[&str] = &[
+    "",
+    "color:red",
+    "color:blue;background:green",
+    "background:transparent",
+    "background:linear-gradient(red,blue)",
+    "border-color:red;text-decoration-color:blue",
+    "box-shadow:0 0 2px red;text-shadow:1px 1px blue",
+    "outline:1px solid red",
+    "visibility:hidden",
+    "position:relative;z-index:1",
+    "position:relative;z-index:-1;color:red",
+    "opacity:.5",
+    "color:green;display:none",
+];
+
+/// Cambiar solo colores y fondos, tambien los de la raiz y el `<body>`, de los que sale el lienzo,
+/// da la misma lista que pintar desde cero aunque no se rehaga.
+#[test]
+fn colour_changes_match_fresh_pages() {
+    for seed in 1..=12 {
+        let mut w = World::new();
+        let mut rng = Rng(seed * 0x2C1B_3C6D);
+        for _ in 0..40 {
+            w.insert(&mut rng);
+        }
+        let s = w.styles.restyle(&w.doc, &NoState);
+        w.layout.update(&w.doc, &w.styles, s.into());
+        w.layout.paint();
+        let html = w.doc.document_element().unwrap();
+        let body = w.doc.children(html).last().unwrap();
+        for step in 0..60 {
+            for _ in 0..1 + rng.next(3) {
+                let all = elements(&w.doc, w.root);
+                let e = match rng.next(8) {
+                    0 => html,
+                    1 => body,
+                    _ => all[rng.next(all.len())],
+                };
+                let old = w.doc.attr(e, "style").map(str::to_string);
+                w.doc.set_attr(e, "style", rng.pick(COLOURS));
+                w.styles.attribute_changed(&w.doc, e, "style", old.as_deref());
+            }
+            let s = w.styles.restyle(&w.doc, &NoState);
+            w.layout.update(&w.doc, &w.styles, s.into());
+            let (rects, paint) = w.fresh();
+            assert_eq!(dump(&w.doc, &w.layout), rects, "semilla {seed}, paso {step}");
+            assert_eq!(paint_dump(&w.layout), paint, "semilla {seed}, paso {step}");
+        }
+    }
+}

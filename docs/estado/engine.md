@@ -90,6 +90,8 @@ No soportado o pendiente:
 - `Content-Security-Policy` (cabecera y `<meta>`, también el que pone un script) restringe scripts, imágenes, estilos,
   fuentes y medios.
 - Al abrir un menú desplegable hecho con scripts puede quedar una franja sin repintar junto a él.
+- La lista de pintado se graba una vez por fotograma (al entregarlo), no en cada tarea; un `scrollTo` de script que cae
+  dentro de lo grabado solo la mueve, y un cambio solo de colores, fondos o sombras conserva el orden de pintado.
 - Pendiente en el coste por pasada: cambiar `transform` vuelve a colocar la cadena de ancestros (Blink solo
   recalcula el desbordamiento), las cajas con barra de desplazamiento propia se colocan dos veces y no hay límites de
   relayout; las hojas de los árboles de sombra se recogen recorriéndolos tras cada cambio del DOM.

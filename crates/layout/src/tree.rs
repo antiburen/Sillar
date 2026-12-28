@@ -294,6 +294,8 @@ pub(crate) struct Tree {
     pub body: Option<u32>,
     /// Cajas creadas en la ultima pasada.
     pub rebuilt: usize,
+    /// La revision de estilos cambio algo de lo que decide la lista de pintado.
+    pub relist: bool,
     /// Alguna caja pidio `text-box-trim`: lo que recorta depende de sus antepasados y hermanos,
     /// asi que no se reutilizan medidas.
     pub trims: bool,
@@ -403,6 +405,7 @@ impl Tree {
             viewport_overflow: (Overflow::Visible, Overflow::Visible),
             body: None,
             rebuilt: 0,
+            relist: false,
             trims: false,
             viewport_hidden: false,
             snaps: HashSet::new(),
@@ -590,6 +593,8 @@ impl Tree {
             return;
         }
         let Some(new) = new else { return };
+        let canvas = bx == self.root || self.body == Some(bx);
+        self.relist = self.relist || canvas || !matches!(&s.style, Some(old) if same_paint_list(old, &new));
         self.repaint_style(bx, &new);
         if let Some(s) = self.slot_mut(node) {
             s.style = Some(new);

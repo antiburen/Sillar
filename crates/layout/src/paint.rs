@@ -137,6 +137,18 @@ enum Phase {
     Outline,
 }
 
+impl Phase {
+    /// El bit de [`part`] sin el que la fase no tiene nada que pintar; la de bloques mira todo.
+    fn wants(self, parts: u8) -> bool {
+        match self {
+            Phase::Blocks => true,
+            Phase::Floats => parts & part::FLOATS != 0,
+            Phase::Inline => parts & part::INLINE != 0,
+            Phase::Outline => parts & part::OUTLINE != 0,
+        }
+    }
+}
+
 /// Descendiente que se apila por separado: un fragmento o una caja en linea de sus lineas.
 #[derive(Clone, Copy)]
 struct Entry {
@@ -248,6 +260,18 @@ pub(crate) struct Prepared {
     strays: Vec<bool>,
     /// Los fragmentos que ensenan la espalda y no se ven.
     turned: Vec<bool>,
+    /// De cada fragmento, los bits de [`part`]: si se apila aparte y que fases tienen algo que
+    /// pintar en el o por debajo.
+    parts: Vec<u8>,
+}
+
+/// Bits de [`Prepared::parts`].
+mod part {
+    /// Se pinta en la lista de un contexto de apilamiento y no con su padre.
+    pub const APART: u8 = 1;
+    pub const FLOATS: u8 = 2;
+    pub const INLINE: u8 = 4;
+    pub const OUTLINE: u8 = 8;
 }
 
 struct Painter<'a> {
@@ -318,13 +342,7 @@ impl<'a> Painter<'a> {
 
     /// El fragmento se pinta en la lista del contexto de apilamiento y no con su padre.
     fn detached(&self, i: u32) -> bool {
-        let f = self.frag(i);
-        if f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) != 0 {
-            return false;
-        }
-        let b = self.l.tree.b(f.bx);
-        b.part != Part::Anonymous
-            && (self.l.tree.paint_style(f.bx).layout.position != Position::Static || stacks(self.l.tree.paint_style(f.bx), b.flags, b.kind))
+        self.shared.parts[i as usize] & part::APART != 0
     }
 
     fn real(&self, i: u32) -> bool {
@@ -603,7 +621,9 @@ impl<'a> Painter<'a> {
             self.clipped_entry(*e, i, clip);
         }
         for phase in [Phase::Blocks, Phase::Floats, Phase::Inline, Phase::Outline] {
-            self.walk(i, phase);
+            if phase.wants(self.shared.parts[i as usize]) {
+                self.walk(i, phase);
+            }
         }
         for e in list.iter().filter(|e| e.z >= 0) {
             self.clipped_entry(*e, i, clip);
@@ -748,7 +768,7 @@ impl<'a> Painter<'a> {
             let kids = self.l.geo().children(i);
             let first = stack.len();
             for &k in kids {
-                if self.detached(k) || self.l.is_island(self.frag(k).bx) {
+                if self.detached(k) || !phase.wants(self.shared.parts[k as usize]) || self.l.is_island(self.frag(k).bx) {
                     continue;
                 }
                 let f = self.frag(k);
@@ -892,6 +912,9 @@ impl Layout {
             self.prepared.get_or_init(|| self.prepare())
         };
         let mut p = self.painter(shared, top != 0);
+        if top == 0 {
+            p.out.reserve(self.listed.get());
+        }
         if top != 0 {
             p.layer(top, true);
         } else if self.tree.root != NONE {
@@ -904,6 +927,9 @@ impl Layout {
         if !shared.turned.is_empty() {
             // Sin pintarse tampoco se le puede apuntar.
             p.out.retain(|i| !draws(&i.kind) || !shared.turned.get(i.placed as usize).copied().unwrap_or(false));
+        }
+        if top == 0 {
+            self.listed.set(p.out.len());
         }
         p.out
     }
@@ -952,10 +978,39 @@ impl Layout {
                 }
             }
         }
-        let mut shared = Prepared { origin, order, turned: unseen, ..Prepared::default() };
+        let mut shared = Prepared { origin, order, turned: unseen, parts: self.paint_parts(g), ..Prepared::default() };
         let (strays, escaped) = self.painter(&shared, false).find_strays();
         (shared.strays, shared.escaped) = (strays, escaped);
         shared
+    }
+
+    /// Los bits de [`part`] de cada fragmento: se miran una vez, no en cada fase de cada contexto.
+    fn paint_parts(&self, g: &crate::query::Geometry) -> Vec<u8> {
+        let mut parts = vec![0; g.placed.len()];
+        // Los hijos van detras de su padre: al reves, cada uno llega a el ya completo.
+        for (i, p) in g.placed.iter().enumerate().rev() {
+            let f = self.store.get(p.frag);
+            // El del viewport de un documento sin cajas no tiene ninguna.
+            if f.bx != NONE {
+                let b = self.tree.b(f.bx);
+                let st = self.tree.paint_style(f.bx);
+                let apart = f.flags & (frag_flag::VIEWPORT | frag_flag::TABLE_GRID) == 0
+                    && b.part != Part::Anonymous
+                    && (st.layout.position != Position::Static || stacks(st, b.flags, b.kind));
+                let rules = f.extra.as_ref().is_some_and(|e| !e.rules.is_empty());
+                // El contorno del `<summary>` del navegador es el de su `<details>`.
+                let owner = if b.part == Part::Summary && b.parent != NONE { self.tree.paint_style(b.parent) } else { st };
+                let bit = |on: bool, bit: u8| if on { bit } else { 0 };
+                parts[i] |= bit(apart, part::APART)
+                    | bit(b.is(FLOAT), part::FLOATS)
+                    | bit(f.lines.is_some() || rules || b.is(ITEM | MARKER_OUT), part::INLINE)
+                    | bit(f.gutter.0 > 0.0 || f.gutter.1 > 0.0 || owner.surround.outline_style != OutlineStyle::None, part::OUTLINE);
+            }
+            if p.parent != NONE {
+                parts[p.parent as usize] |= parts[i] & !part::APART;
+            }
+        }
+        parts
     }
 
     /// La caja `b` es una raiz aparte: no se pinta con lo demas.

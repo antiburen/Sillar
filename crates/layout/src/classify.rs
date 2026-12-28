@@ -70,6 +70,36 @@ pub(crate) fn only_paint_differs(a: &ComputedStyle, b: &ComputedStyle) -> bool {
     collapse(a) == collapse(b) && placed && a.diff(b).into_iter().all(paint_only)
 }
 
+/// Con solo estas diferencias la lista de pintado es la misma: sus elementos nombran cajas, y los
+/// colores y fondos se leen al grabarla. El lienzo elige entre la raiz y el `<body>` por sus
+/// fondos, asi que de esas dos cajas no vale.
+pub(crate) fn same_paint_list(a: &ComputedStyle, b: &ComputedStyle) -> bool {
+    use LonghandId as L;
+    let kept = |id: LonghandId| {
+        (L::background_color.index()..=L::background_blend_mode.index()).contains(&id.index())
+            || matches!(
+                id,
+                L::color
+                    | L::border_top_color
+                    | L::border_right_color
+                    | L::border_bottom_color
+                    | L::border_left_color
+                    | L::outline_color
+                    | L::text_decoration_color
+                    | L::text_emphasis_color
+                    | L::webkit_text_fill_color
+                    | L::webkit_text_stroke_color
+                    | L::column_rule_color
+                    | L::caret_color
+                    | L::accent_color
+                    | L::box_shadow
+                    | L::text_shadow
+                    | L::cursor
+            )
+    };
+    a.diff(b).into_iter().all(kept)
+}
+
 pub(crate) fn is_scroller(st: &ComputedStyle) -> bool {
     st.layout.overflow_x.is_scroll_container() || st.layout.overflow_y.is_scroll_container()
 }

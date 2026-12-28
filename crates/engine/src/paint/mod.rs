@@ -185,6 +185,12 @@ impl View {
         (c.frame.as_ref().map(|f| f.list.clone()).unwrap_or_default(), scroll)
     }
 
+    /// [`View::hand_over`] tendria algo que dar.
+    pub fn owes_commit(&self) -> bool {
+        let c = &self.canvas;
+        c.stale || c.frame.is_none() || !c.handed || c.order.is_some()
+    }
+
     /// Lo que el compositor aun no tiene: el fotograma, si cambio, y la orden de desplazamiento.
     pub fn hand_over(&mut self, doc: &Document, now: Instant) -> (Option<Arc<Frame>>, Option<ScrollOrder>) {
         if self.canvas.stale || self.canvas.frame.is_none() {

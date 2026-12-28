@@ -1192,11 +1192,13 @@ impl Doc {
         for n in q.blank_navigations {
             self.send_blank_navigation(host, n);
         }
+        // Desplazar un marco cambia la lista del padre.
+        self.view.canvas.stale |= !q.blank_reveals.is_empty();
         for (chain, node, block) in q.blank_reveals {
             self.reveal_in_frame(&chain, node, align(&block));
         }
+        // Lo grabado lo invalida `View::scroll_to`: la lista compuesta vale mientras lo cubra.
         if q.scrolled {
-            self.view.canvas.stale = true;
             host.request_frame();
         }
     }

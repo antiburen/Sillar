@@ -569,6 +569,10 @@ impl<H: Host> Boxes<'_, H> {
             } else {
                 q.h = self.line(r.h);
             }
+            // La tabla entera trae todos sus bordes: los de fuera de lo que se graba sobran ya.
+            if !self.rec.visible(&q) {
+                continue;
+            }
             done.push((q, util::color(st.resolve_color(c)), border_style(style), vertical));
         }
         lines.clear();

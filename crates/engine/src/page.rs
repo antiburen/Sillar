@@ -1673,9 +1673,17 @@ impl Page {
         }
         let began = Instant::now();
         d.prepare(host, now);
-        match d.view.frame(d.dom.doc(), now) {
-            None => host.invalidate(None),
-            Some(zones) => zones.into_iter().for_each(|z| host.invalidate(Some(z))),
+        if d.view.env.composited {
+            // La lista la graba `commit`: grabarla aqui la repetia entera con cada suceso entre dos
+            // fotogramas.
+            if d.view.owes_commit() {
+                host.invalidate(None);
+            }
+        } else {
+            match d.view.frame(d.dom.doc(), now) {
+                None => host.invalidate(None),
+                Some(zones) => zones.into_iter().for_each(|z| host.invalidate(Some(z))),
+            }
         }
         d.tell_sights(host);
         d.observe_paint(host);
@@ -1726,8 +1734,13 @@ impl Page {
         if d.paint_blocked(now) || d.view.transition.arriving() {
             return None;
         }
+        let began = Instant::now();
         d.prepare(host, now);
         let (frame, order) = d.view.hand_over(d.dom.doc(), now);
+        if !d.parsed {
+            // Lo que cuesta grabar tambien cuenta para el ritmo de pasadas mientras llega.
+            self.laid = Some((Instant::now(), began.elapsed()));
+        }
         d.tell_sights(host);
         d.observe_paint(host);
         if d.view.wants_turn() {

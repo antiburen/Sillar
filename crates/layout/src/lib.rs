@@ -222,6 +222,8 @@ pub struct Layout {
     prepared: OnceCell<paint::Prepared>,
     /// Fragmentos recorridos al preparar listas de pintado.
     visited: Cell<u64>,
+    /// Lo que midio la ultima lista de pintado, para pedir la siguiente de una vez.
+    listed: Cell<usize>,
     container_sizes: HashMap<NodeId, (f32, f32)>,
     stale: bool,
     /// Ultima pasada de estilos revisada (`StyleEngine::restyle_generation`).
@@ -253,6 +255,7 @@ impl Layout {
             painted: OnceCell::new(),
             prepared: OnceCell::new(),
             visited: Cell::new(0),
+            listed: Cell::new(0),
             container_sizes: HashMap::new(),
             stale: true,
             style_generation: 0,
@@ -337,8 +340,11 @@ impl Layout {
             let only = styles.restyled_after(self.style_generation);
             compared = self.tree.scan_styles(doc, styles, only.as_deref());
             self.style_generation = styles.restyle_generation();
-            // Aunque solo cambie la pintura, el apilamiento puede ser otro.
-            self.forget_paint();
+            // Aunque solo cambie la pintura, el apilamiento puede ser otro. Lo que ademas rehace
+            // cajas olvida la lista mas abajo.
+            if std::mem::take(&mut self.tree.relist) {
+                self.forget_paint();
+            }
         }
         if std::mem::take(&mut self.scrolled) {
             self.retry_anchored(doc);
