@@ -18,7 +18,7 @@ use sillar_webapi::{CspDisposition, CspPolicy};
 /// sigue cortando con las listas con las que salio.
 fn directive(what: &Fetch, dest: Option<Destination>) -> Option<(&'static str, &'static [&'static str])> {
     match what {
-        Fetch::Image(_) | Fetch::Icon => Some(("img-src", sillar_webapi::CSP_IMG)),
+        Fetch::Image(_) | Fetch::Icon(_) => Some(("img-src", sillar_webapi::CSP_IMG)),
         Fetch::Sheet(_) => Some(("style-src-elem", sillar_webapi::CSP_STYLE)),
         Fetch::Font(_) => Some(("font-src", sillar_webapi::CSP_FONT)),
         Fetch::Preload(..) => match dest? {

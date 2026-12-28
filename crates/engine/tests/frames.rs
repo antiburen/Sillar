@@ -1884,6 +1884,9 @@ fn a_blank_frame_that_cannot_scroll_passes_the_wheel_on() {
     for (setup, scrolling, expected) in [
         ("0", "", "0 100"),
         ("d.documentElement.style.overflow = 'hidden'", "", "0 100"),
+        // Salvo que la raiz de su documento no deje pasar el gesto.
+        ("d.documentElement.style.overflow = 'hidden'; d.documentElement.style.overscrollBehavior = 'contain'", "", "0 0"),
+        ("d.documentElement.style.overflow = 'hidden'; d.documentElement.style.overscrollBehaviorY = 'none'", "", "0 0"),
         ("0", "no", "0 100"),
         ("w.addEventListener('wheel', e => e.preventDefault(), { passive: false })", "", "0 0"),
     ] {

@@ -170,26 +170,98 @@ fn meta_refresh_and_noscript() {
 fn favicon_is_decoded_and_small() {
     let mut t = Test::new();
     t.resource("https://example.test/i.png", "image/png", png(100, 50, [9, 9, 9, 255]));
-    t.load("<link rel='shortcut icon' href=/i.png><link rel=icon href=/otro.png>");
+    t.load("<link rel='shortcut icon' href=/otro.png><link rel=icon href=/i.png>");
     assert_eq!(t.host.favicons, [(32, 16)]);
-    // Solo se pide el primer icono, y nunca /favicon.ico por iniciativa propia.
+    // Entre iguales se pide solo el ultimo (HTML), y nunca /favicon.ico por iniciativa propia.
     assert_eq!(t.urls(), ["https://example.test/i.png"]);
+}
+
+#[test]
+fn the_favicon_is_the_best_of_those_declared_and_the_next_if_it_fails() {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' fill='#f00'/></svg>";
+    let ask = |head: &str| {
+        let mut t = Test::new();
+        t.resource("https://example.test/i.svg", "image/svg+xml", svg);
+        for name in ["a", "b", "c"] {
+            t.resource(&format!("https://example.test/{name}.png"), "image/png", png(32, 32, [0, 0, 255, 255]));
+        }
+        t.load(head);
+        (t.urls().iter().map(|u| u.to_string()).collect::<Vec<_>>(), t.host.favicons.len())
+    };
+    let url = |n: &str| format!("https://example.test/{n}");
+    // Como la de un generador de sitios: un `.ico` y un SVG con `sizes=any`.
+    let (urls, n) = ask("<link rel=icon href=/favicon.ico sizes=48x48><link rel=icon href=/i.svg type=image/svg+xml sizes=any>");
+    assert_eq!((urls, n), (vec![url("i.svg")], 1));
+    // La medida mas cercana por arriba, sea cual sea el orden.
+    let (urls, _) = ask("<link rel=icon href=/a.png sizes=16x16><link rel=icon href=/b.png sizes=32x32><link rel=icon href=/c.png sizes=192x192>");
+    assert_eq!(urls, [url("b.png")]);
+    // Un tipo que no se entiende o un `media` que no toca no cuentan.
+    let (urls, _) = ask("<link rel=icon href=/a.png><link rel=icon href=/b.png type=image/x-otro><link rel=icon href=/c.png media=print>");
+    assert_eq!(urls, [url("a.png")]);
+    // El que no llega o no se entiende deja paso al siguiente.
+    let (urls, n) = ask("<link rel=icon href=/a.png><link rel=icon href=/no.svg type=image/svg+xml>");
+    assert_eq!((urls, n), (vec![url("no.svg"), url("a.png")], 1));
+    // En el `body`, o sin `body` a la vista, tambien.
+    assert_eq!(ask("<body><p></p><link rel=icon href=/a.png>").1, 1);
+}
+
+#[test]
+fn a_script_changes_the_favicon() {
+    let red = png(8, 8, [255, 0, 0, 255]);
+    let mut t = Test::scripted();
+    for name in ["a", "b", "c"] {
+        t.resource(&format!("https://example.test/{name}.png"), "image/png", red.clone());
+    }
+    t.load("<link id=l rel=icon href=/a.png>");
+    let url = |n: &str| format!("https://example.test/{n}.png");
+    assert_eq!(t.urls(), [url("a")]);
+    t.js("document.getElementById('l').href = '/b.png'");
+    t.settle();
+    assert_eq!(t.urls(), [url("a"), url("b")]);
+    t.js("const n = document.createElement('link'); n.rel = 'icon'; n.href = '/c.png'; document.head.appendChild(n)");
+    t.settle();
+    assert_eq!(t.urls(), [url("a"), url("b"), url("c")]);
+    assert_eq!(t.host.favicons.len(), 3);
+    // Al quitarlo vuelve el que queda.
+    t.js("document.head.lastChild.remove()");
+    t.settle();
+    assert_eq!(t.urls(), [url("a"), url("b"), url("c"), url("b")]);
 }
 
 #[test]
 fn a_vector_favicon_is_drawn_small_with_its_colours() {
     let mut t = Test::new();
     let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 320'><rect width='640' height='320' fill='#ff8000' fill-opacity='.5'/></svg>";
-    t.resource("https://example.test/i.svg", "image/svg+xml", svg.as_bytes());
+    t.resource("https://example.test/i.svg", "image/svg+xml", svg);
     t.load("<link rel=icon href=/i.svg type=image/svg+xml sizes=any>");
     assert_eq!(t.host.favicons, [(32, 16)]);
     // RGBA sin premultiplicar.
     let p = &t.host.favicon_pixels[(8 * 32 + 16) * 4..][..4];
     assert!(p.iter().zip([255u8, 128, 0, 128]).all(|(a, b)| a.abs_diff(b) <= 2), "{p:?}");
 
+    // Sin medidas ni `viewBox` se dibuja en un cuadrado; con su tipo vale aunque empiece por un
+    // comentario largo.
+    let comment = "licencia ".repeat(200);
+    let svg = format!("<?xml version='1.0'?><!-- {comment} --><svg xmlns='http://www.w3.org/2000/svg'><circle cx='50%' cy='50%' r='16' fill='#f00'/></svg>");
+    let mut t = Test::new();
+    t.resource("https://example.test/i.svg", "image/svg+xml", svg);
+    t.load("<link rel=icon href=/i.svg>");
+    assert_eq!(t.host.favicons, [(32, 32)]);
+    assert_eq!(t.host.favicon_pixels[(16 * 32 + 16) * 4..][..4], [255, 0, 0, 255]);
+
+    // `prefers-color-scheme` dentro del archivo sigue al de la pagina.
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><style>rect{fill:#000}@media (prefers-color-scheme:dark){rect{fill:#fff}}</style><rect width='8' height='8'/></svg>";
+    for (dark, grey) in [(false, 0), (true, 255)] {
+        let mut t = Test::new();
+        t.page.set_dark(&mut t.host, dark);
+        t.resource("https://example.test/i.svg", "image/svg+xml", svg);
+        t.load("<link rel=icon href=/i.svg>");
+        assert_eq!(t.host.favicon_pixels[..4], [grey, grey, grey, 255], "oscuro={dark}");
+    }
+
     // Un archivo que no es un SVG de verdad no pone icono.
     let mut t = Test::new();
-    t.resource("https://example.test/i.svg", "image/svg+xml", b"<svg");
+    t.resource("https://example.test/i.svg", "image/svg+xml", "<svg");
     t.load("<link rel=icon href=/i.svg>");
     assert!(t.host.favicons.is_empty());
 }

@@ -11,7 +11,7 @@ medios consigue crear de verdad al arrancar. En un Windows 11 con las extensione
 | MP4 | H.264, AAC, MP3; VP9 (8 bits; 10 solo con GPU), Opus y FLAC con los decodificadores propios |
 | WebM | VP8 (decodificador propio, hasta 1080p), VP9 y Opus; un archivo suelto (`src`, `blob:`), solo si el usuario activa «Permitir vídeo WebM/VP9 con un aislamiento menor» (apagado por defecto); por Media Source Extensions, siempre (VP9 por `isTypeSupported` solo con GPU) y también con Vorbis |
 | Sueltos | MP3, AAC (ADTS), WAV, FLAC |
-| Solo con GPU | HEVC (`hvc1`/`hev1`, Main; Main 10 sin probar con un vídeo real) en MP4: decodificado por DXVA en el proceso de GPU con un analizador propio (`sillar-media::hevc`); nunca por software. `canPlayType` y `MediaSource.isTypeSupported` lo anuncian solo si el proceso de GPU lo decodifica. En incógnito, igual, con su propio proceso de GPU |
+| Solo con GPU | HEVC (`hvc1`/`hev1`, Main; Main 10 sin probar con un vídeo real) en MP4: decodificado por DXVA en el proceso de GPU con un analizador propio (`sillar-media::hevc`); nunca por software. `canPlayType` y `MediaSource.isTypeSupported` lo anuncian solo si el proceso de GPU lo decodifica. En incógnito, igual, con su propio proceso de GPU. Con la GPU apagada (`--sin-gpu`, ajuste) o descartada, el archivo da su error al momento; con una que funciona pero no lo decodifica, aún espera 45 s |
 | No | AV1, Ogg, HLS, DASH; Vorbis solo por Media Source Extensions (y Web Audio) |
 
 Aislamiento del proceso que decodifica, comprobado con un hijo real tras decodificar un vídeo: sin red (tampoco loopback), sin
@@ -138,6 +138,10 @@ avisos propios de YouTube (`Polymer::Attributes: couldn't decode Array as JSON`)
 - La expulsión por cuota solo quita lo que queda más de 10 s por detrás del instante actual. `setLiveSeekableRange` no cambia
   `seekable`. La cuota de audio solo cuenta cuando ya se sabe que el buffer es de audio: el primer `appendBuffer`, antes
   de las pistas, no está lleno.
+- En MP4, como manda el formato de flujo ISO BMFF de MSE, un segmento de medios sin `tfdt`, sin ningún `traf` o con
+  `base-data-offset` en `tfhd` es un error de añadido (`error` del `SourceBuffer` y del elemento). No se exige
+  `default-base-is-moof` cuando hay varios `traf` (la norma sí): como Chrome, porque muchos archivos no lo ponen. No se
+  comprueban las referencias de datos externas (`dref`). El escritor fragmentado de Windows genera lo rechazado.
 - Un segmento de inicialización nuevo (cambio de calidad o de codec) no afecta a lo ya añadido: cada muestra guarda su
   configuración y el decodificador se vacía y se recrea (en la GPU si estaba allí) justo antes de la primera muestra de la
   nueva, también tras un salto. Hay como mucho 32 configuraciones vivas por pista. `changeType` solo admite MP4. Añadir un

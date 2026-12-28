@@ -172,8 +172,27 @@ pub(crate) fn script(cx: &Cx, rt: &mut Runtime, id: u32) -> Res<Option<Value>> {
     Ok(v)
 }
 
+/// Los `<dialog open closedby>` que llegaron sin que cambiara su atributo (puestos en el HTML, o
+/// insertados ya abiertos) establecen su watcher al pedirse un cierre (HTML «dialog setup steps»).
+fn adopt(cx: &Cx, rt: &mut Runtime) -> Res<()> {
+    let open: Vec<NodeId> = {
+        let d = cx.doc();
+        let has = |n| d.element(n).is_some_and(|e| e.is_html("dialog") && e.attr("open").is_some() && e.attr("closedby").is_some());
+        d.descendants(d.root()).filter(|&n| has(n)).collect()
+    };
+    for n in open {
+        let w = Watch::Dialog(n);
+        let watched = manager(cx, rt, false)?.is_some_and(|m| m.borrow().groups.iter().any(|g| g.contains(&w)));
+        if !watched && crate::dialog::closed_by(cx, n) != "none" {
+            add(cx, rt, w)?;
+        }
+    }
+    Ok(())
+}
+
 /// El dialogo abierto mas reciente de la pila.
 pub(crate) fn top_dialog(cx: &Cx, rt: &mut Runtime) -> Res<Option<NodeId>> {
+    adopt(cx, rt)?;
     let Some(m) = manager(cx, rt, false)? else { return Ok(None) };
     sync(cx, &m);
     let m = m.borrow();
@@ -214,6 +233,7 @@ pub(crate) fn cancel(cx: &Cx, rt: &mut Runtime, w: Watch, by_user: bool, send: i
 
 /// Escape (o el gesto de volver): cierra el grupo de encima. Falso si no habia nada que cerrar.
 pub(crate) fn close_request(cx: &Cx, rt: &mut Runtime) -> Res<bool> {
+    adopt(cx, rt)?;
     let Some(m) = manager(cx, rt, false)? else { return Ok(false) };
     sync(cx, &m);
     let Some(group) = m.borrow().groups.last().cloned() else { return Ok(false) };

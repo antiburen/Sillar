@@ -612,3 +612,46 @@ fn a_media_query_read_while_resizing_tells_the_new_size() {
     t.settle();
     assert_eq!(t.js("innerWidth + ' ' + log.splice(0).join()"), "400 ");
 }
+
+/// La rueda se encadena por los bloques contenedores y para en `overscroll-behavior`, como Chrome.
+#[test]
+fn the_wheel_chains_by_containing_blocks_and_stops_at_overscroll_behavior() {
+    let tall = "<div style='height:600px'></div>";
+    let end = "<script>i.scrollTop = 9999</script>";
+    // (lo que va en la caja de fuera, desplazamiento de fuera, desplazamiento del documento)
+    let cases = [
+        (format!("<div id=i style='overflow:hidden'>{tall}</div>"), 100, 0),
+        (format!("<div id=i style='overflow:auto'>{tall}</div>{end}"), 100, 0),
+        (format!("<div id=i style='overflow:auto;overscroll-behavior:contain'>{tall}</div>{end}"), 0, 0),
+        (format!("<div id=i style='overflow:auto;overscroll-behavior-y:none'>{tall}</div>{end}"), 0, 0),
+        (format!("<div id=i style='overflow:auto;overscroll-behavior-x:contain'>{tall}</div>{end}"), 100, 0),
+        (format!("<div id=i style='overflow:hidden;overscroll-behavior:contain'>{tall}</div>"), 0, 0),
+        ("<div id=i style='overflow:auto;overscroll-behavior:contain'>x</div>".into(), 0, 0),
+        ("<div id=i style='overscroll-behavior:contain'>x</div>".into(), 100, 0),
+        ("<div id=i style='overflow:clip;overscroll-behavior:contain'>x</div>".into(), 100, 0),
+        (format!("<textarea id=i style='overscroll-behavior:contain'>{}</textarea>{end}", "a\n".repeat(60)), 0, 0),
+        // Lo `fixed` y lo absoluto que se sale no mueven la caja.
+        ("<div id=i style='position:fixed;left:0;top:0'></div>".into(), 0, 100),
+        ("<div id=i style='position:absolute;left:0;top:0'></div>".into(), 0, 100),
+    ];
+    for (inner, outer, document) in cases {
+        let mut t = Test::scripted();
+        t.load(&format!(
+            "<!DOCTYPE html><style>body{{margin:0;height:3000px}}#o{{width:300px;height:300px;overflow:auto}}#i{{width:200px;height:200px}}</style>\
+             <div id=o>{inner}<div style='height:1000px'></div></div>"
+        ));
+        t.input(InputEvent::Wheel { x: 50, y: 50, dx: 0.0, dy: -1.0, precise: true, mods: Modifiers::default() });
+        let at = t.js("o.scrollTop + ' ' + scrollY");
+        let (got_outer, got_document) = at.split_once(' ').unwrap();
+        assert_eq!((got_outer != "0", got_document != "0"), (outer != 0, document != 0), "{inner}: {at}");
+    }
+    // Lo asignado a un `<slot>` desplaza la caja de la sombra que lo encierra.
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body style='margin:0;height:3000px'><div id=h><div style='height:100px;width:200px'></div></div>\
+         <script>const r = h.attachShadow({mode: 'open'});\
+         r.innerHTML = '<div style=\"height:300px;overflow:auto\"><slot></slot><div style=\"height:1000px\"></div></div>';</script>",
+    );
+    t.input(InputEvent::Wheel { x: 50, y: 50, dx: 0.0, dy: -1.0, precise: true, mods: Modifiers::default() });
+    assert_eq!(t.js("(r.firstChild.scrollTop > 0) + ' ' + scrollY"), "true 0");
+}

@@ -21,6 +21,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 mod media_vp8;
+mod mse_form;
+use mse_form::mse_form;
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
@@ -264,13 +266,13 @@ fn mute_clip() -> &'static [u8] {
 /// El mismo video en MP4 fragmentado, como el que reparte DASH.
 fn fragmented_clip() -> &'static [u8] {
     static V: OnceLock<Vec<u8>> = OnceLock::new();
-    V.get_or_init(|| make_with("frag.mp4", true, true))
+    V.get_or_init(|| mse_form(&make_with("frag.mp4", true, true)))
 }
 
 /// Video sin audio y audio sin video, fragmentados: dos `SourceBuffer`, como YouTube.
 fn fragmented_video() -> &'static [u8] {
     static V: OnceLock<Vec<u8>> = OnceLock::new();
-    V.get_or_init(|| make_with("fragv.mp4", false, true))
+    V.get_or_init(|| mse_form(&make_with("fragv.mp4", false, true)))
 }
 
 /// MP4 fragmentado HEVC, gris como `clip`, guardado en el arbol: el escritor fragmentado del sistema
@@ -281,7 +283,7 @@ const FRAGMENTED_HEVC: &[u8] = include_bytes!("data/hevc-gris-frag.mp4");
 
 fn fragmented_audio() -> &'static [u8] {
     static V: OnceLock<Vec<u8>> = OnceLock::new();
-    V.get_or_init(|| make_audio("fraga.mp4"))
+    V.get_or_init(|| mse_form(&make_audio("fraga.mp4")))
 }
 
 fn make_audio(name: &str) -> Vec<u8> {
@@ -904,6 +906,11 @@ fn html(path: &str) -> Option<String> {
              say('FIN');",
         ),
         // HEVC por MSE: `isTypeSupported` dice lo mismo que lo que de verdad se reproduce.
+        "/hevcsingpu?hevc.mp4" | "/hevcsingpu?fragh.mp4" => page(
+            "<video muted width=320 height=180></video>",
+            "const v = document.querySelector('video'); const t0 = performance.now(); v.addEventListener('error', () => say('ERROR ' + v.error.code + ' ' + Math.round(performance.now() - t0)), { once: true });
+             v.addEventListener('loadeddata', () => say('DATOS'), { once: true }); v.src = '/' + location.search.slice(1); say('LISTO ' + JSON.stringify(v.canPlayType('video/mp4; codecs=\"hvc1.1.6.L93.B0\"')));",
+        ),
         "/msehevc" => page(
             "<video muted width=320 height=180></video>",
             "say('LISTO'); await new Promise(r => addEventListener('mousedown', r, { once: true }));
@@ -1284,6 +1291,8 @@ fn server() -> Server {
                     ("video/mp4", fragmented_video().to_vec(), true)
                 } else if path == "/fragh.mp4" {
                     ("video/mp4", FRAGMENTED_HEVC.to_vec(), true)
+                } else if path == "/hevc.mp4" {
+                    ("video/mp4", include_bytes!("data/hevc-gris-40.mp4").to_vec(), true)
                 } else if path == "/fraga.mp4" {
                     ("audio/mp4", fragmented_audio().to_vec(), true)
                 } else if path == "/frag.mp4" {
@@ -3366,4 +3375,19 @@ fn a_quality_change_brings_its_pixel_shape() {
 #[test]
 fn a_quality_change_brings_its_pixel_shape_on_the_gpu() {
     shape_switch(true);
+}
+
+/// HEVC solo se decodifica en el proceso de GPU: con el apagado no se anuncia, y un archivo da su
+/// error enseguida, sin esperar a una GPU que no va a llegar.
+#[test]
+fn an_hevc_file_without_a_gpu_fails_at_once() {
+    for file in ["hevc.mp4", "fragh.mp4"] {
+        let mut r = open(&format!("/hevcsingpu?{file}"));
+        let said = r.until("ERROR");
+        assert!(said.iter().any(|l| l == "LISTO \"\""), "{file}: {said:?}");
+        let error = said.iter().find_map(|l| l.strip_prefix("ERROR ")).unwrap_or_else(|| panic!("{file}: {said:?}"));
+        let (_, millis) = error.split_once(' ').unwrap();
+        // La espera a una GPU que puede llegar es de 45 s.
+        assert!(millis.parse::<u64>().unwrap() < 30_000, "{file}: {said:?}");
+    }
 }

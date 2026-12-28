@@ -399,6 +399,39 @@ pub(crate) fn section(g: &mut Pg, x: f32, y: &mut f32, cw: f32, title: &str, row
     card
 }
 
+/// Donde van, desde arriba de la tarjeta de privacidad, los dos interruptores, y sus filas (las
+/// de [`section`]). `intro` y `webm` son lo que miden sus dos textos: cada cosa va detras de lo
+/// que ocupa la anterior, sin huecos.
+fn privacy_layout(intro: f32, webm: f32) -> (f32, f32, usize) {
+    // El borrado de datos y su texto; los dos interruptores y el texto del segundo.
+    let js = 56.0 + intro + 8.0;
+    let webm_toggle = js + 44.0;
+    let inner = webm_toggle + 40.0 + webm + 8.0;
+    (js, webm_toggle, ((inner - 8.0) / 44.0).ceil() as usize)
+}
+
+fn privacy(g: &mut Pg, sh: &Shared, x: f32, cw: f32, y: &mut f32) {
+    const LINE: f32 = 19.0;
+    let t = g.t;
+    let fonts = g.p.fonts;
+    let height = |text: &str| crate::ui::wrap(fonts, text, 12.0, cw - 32.0).len() as f32 * LINE;
+    let (js_at, webm_at, rows) = privacy_layout(height(s::SET_PRIVACY_TEXT), height(s::SET_WEBM_TEXT));
+    let card = section(g, x, y, cw, s::SET_PRIVACY, rows);
+    let row = Rect::new(card.x, card.y + 4.0, cw, 44.0);
+    if g.act(row, PageAction::Open(Internal::ClearData.url().into())) {
+        g.p.rect(row, t.menu_hover);
+    }
+    g.p.icon(Icon::Trash, Rect::new(row.x + 16.0, row.y + 12.0, 20.0, 20.0), t.icon);
+    g.p.text_in(s::CLEAR_DATA, Rect::new(row.x + 48.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
+    g.p.icon(Icon::ChevronRight, Rect::new(row.right() - 36.0, row.y + 12.0, 20.0, 20.0), t.icon);
+    g.p.paragraph(s::SET_PRIVACY_TEXT, card.x + 16.0, card.y + 56.0, cw - 32.0, 12.0, t.text_dim, LINE);
+    let js = sh.procs.scripts.enabled;
+    g.toggle(Rect::new(card.x, card.y + js_at, cw, 44.0), s::SET_JAVASCRIPT, js, PageAction::Setting(SettingChange::Javascript(!js)));
+    let webm = sh.procs.media.extensions();
+    g.toggle(Rect::new(card.x, card.y + webm_at, cw, 44.0), s::SET_WEBM, webm, PageAction::Setting(SettingChange::Webm(!webm)));
+    g.p.paragraph(s::SET_WEBM_TEXT, card.x + 16.0, card.y + webm_at + 40.0, cw - 32.0, 12.0, t.text_dim, LINE);
+}
+
 fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     let t = g.t;
     let st = &sh.profile.settings;
@@ -477,20 +510,7 @@ fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
         g.p.icon(Icon::ChevronRight, Rect::new(row.right() - 36.0, row.y + 12.0, 20.0, 20.0), t.icon);
     }
     // Privacidad.
-    let card = section(g, x, &mut y, cw, s::SET_PRIVACY, 6);
-    let js = sh.procs.scripts.enabled;
-    g.toggle(Rect::new(card.x, card.y + 4.0 + 132.0, cw, 44.0), s::SET_JAVASCRIPT, js, PageAction::Setting(SettingChange::Javascript(!js)));
-    let row = Rect::new(card.x, card.y + 4.0, cw, 44.0);
-    if g.act(row, PageAction::Open(Internal::ClearData.url().into())) {
-        g.p.rect(row, t.menu_hover);
-    }
-    g.p.icon(Icon::Trash, Rect::new(row.x + 16.0, row.y + 12.0, 20.0, 20.0), t.icon);
-    g.p.text_in(s::CLEAR_DATA, Rect::new(row.x + 48.0, row.y, cw - 80.0, row.h), 13.0, t.text, false, Align::Left);
-    g.p.icon(Icon::ChevronRight, Rect::new(row.right() - 36.0, row.y + 12.0, 20.0, 20.0), t.icon);
-    g.p.paragraph(s::SET_PRIVACY_TEXT, card.x + 16.0, card.y + 56.0, cw - 32.0, 12.0, t.text_dim, 19.0);
-    let webm = sh.procs.media.extensions();
-    g.toggle(Rect::new(card.x, card.y + 4.0 + 176.0, cw, 44.0), s::SET_WEBM, webm, PageAction::Setting(SettingChange::Webm(!webm)));
-    g.p.paragraph(s::SET_WEBM_TEXT, card.x + 16.0, card.y + 4.0 + 216.0, cw - 32.0, 12.0, t.text_dim, 19.0);
+    privacy(g, sh, x, cw, &mut y);
     local_files::settings(g, sh, x, cw, &mut y);
     crate::site_ui::cookie_settings(g, w, sh, x, cw, &mut y);
     // Idioma (se aplica al reiniciar, como en Chrome).
@@ -808,4 +828,19 @@ pub fn paint_downloads_bubble(p: &mut P, w: &BrowserWindow, sh: &Shared, t: &The
     }
     p.text_in(s::SHOW_ALL_DOWNLOADS, Rect::new(r.x + 20.0, row.y, wdt - 40.0, row.h), 13.0, t.text, false, Align::Left);
     p.hit(row, Hit::BubbleAction(0));
+}
+
+#[cfg(test)]
+mod tests {
+    /// El texto de arriba con una linea o varias: el interruptor va justo debajo y la tarjeta mide
+    /// lo que su contenido (al redondear a filas sobra menos de una).
+    #[test]
+    fn the_privacy_card_has_no_gap() {
+        for (intro, webm) in [(19.0, 38.0), (38.0, 57.0), (95.0, 133.0)] {
+            let (js, webm_toggle, rows) = super::privacy_layout(intro, webm);
+            assert_eq!((js, webm_toggle), (56.0 + intro + 8.0, js + 44.0));
+            let spare = rows as f32 * 44.0 + 8.0 - (webm_toggle + 40.0 + webm);
+            assert!((0.0..52.0).contains(&spare), "{intro} {webm}: {spare}");
+        }
+    }
 }

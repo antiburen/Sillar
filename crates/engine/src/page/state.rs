@@ -30,7 +30,7 @@ impl Doc {
         let waiting = |f: &Fetch| match f {
             Fetch::Script(_, delays, _) | Fetch::Preload(_, delays) => *delays,
             Fetch::Image(key) => self.view.image_awaited(key),
-            Fetch::Icon | Fetch::Blank(..) => false,
+            Fetch::Icon(_) | Fetch::Blank(..) => false,
             _ => true,
         };
         // Los `load` de imagenes y hojas que faltan por avisar van antes que el de la ventana.

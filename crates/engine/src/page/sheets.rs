@@ -1,4 +1,4 @@
-//! Hojas de estilo (`<link>`, `@import`, `<style>`) y el icono de la pagina.
+//! Hojas de estilo (`<link>`, `@import`, `<style>`).
 
 use super::{Doc, Fetch, Loading};
 use crate::host::*;
@@ -7,7 +7,6 @@ use crate::util::trim;
 use crate::view::{SheetSlot, View, allowed, loads};
 use sillar_css::{MediaList, Origin, StyleSheet};
 use sillar_dom::NodeId;
-use sillar_svg::pixels::{looks_like_svg, rasterize};
 use sillar_url::Url;
 use std::rc::Rc;
 
@@ -222,6 +221,13 @@ impl Doc {
         if has("expect") && !scoped {
             self.expect(n);
         }
+        let icon = has("icon") && !scoped;
+        // Los de la cabecera se eligen juntos al llegar al `body` (o al acabar).
+        if !from_parser {
+            self.icon_link_changed(host, n, icon);
+        } else if icon && self.body_seen {
+            self.pick_icon(host);
+        }
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
         let Some(url) = e.attr("href").map(trim).filter(|h| !h.is_empty()).and_then(|h| self.base.join(h).ok()).filter(|u| loads(u, &self.base)) else {
@@ -247,7 +253,7 @@ impl Doc {
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());
             return self.start(host, req, Fetch::Preload(Some(n), true));
         }
-        let (style, icon) = (has("stylesheet") && !has("alternate"), has("icon") && !scoped);
+        let style = has("stylesheet") && !has("alternate");
         let css = e.attr("type").is_none_or(|t| matches!(&*trim(t).to_ascii_lowercase(), "" | "text/css"));
         let disabled = e.attr("disabled").is_some();
         let (media, integrity) = (e.attr("media").map(str::to_string), e.attr("integrity").map(str::to_string));
@@ -288,10 +294,6 @@ impl Doc {
             });
             let req = self.request(url.as_str(), Destination::Style, cors.as_deref(), policy.as_deref());
             self.start(host, FetchRequest { integrity: asked, ..req }, Fetch::Sheet(id));
-        } else if icon && self.icon.is_none() {
-            self.icon = Some(n);
-            let req = self.request(url.as_str(), Destination::Image, cors.as_deref(), policy.as_deref());
-            self.start(host, req, Fetch::Icon);
         }
     }
 
@@ -391,49 +393,5 @@ impl Doc {
             // Lo que estaba retenido ya se puede pintar.
             self.view.canvas.stale = true;
         }
-    }
-
-    // --- Imagenes ---
-
-    /// Un icono SVG, dibujado con su proporcion en 32 px de lado y sin premultiplicar.
-    fn vector_favicon(&self, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-        let svg = sillar_svg::load(bytes, &self.view.shared.shaper())?;
-        let (w, h) = svg.size.concrete();
-        let k = 32.0 / w.max(h).max(1e-3);
-        let side = |v: f32| (v * k).round().clamp(1.0, 32.0) as u32;
-        let img = rasterize(&svg.list, (w, h), (side(w), side(h)))?;
-        let mut out = Vec::with_capacity(img.data.len());
-        for p in img.data.as_chunks::<4>().0 {
-            let a = u32::from(p[3]);
-            let un = |c: u8| (u32::from(c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
-            out.extend_from_slice(&[un(p[2]), un(p[1]), un(p[0]), p[3]]);
-        }
-        Some((img.width, img.height, out))
-    }
-
-    pub(crate) fn favicon(&mut self, host: &mut dyn Host, bytes: &[u8]) {
-        if looks_like_svg(bytes) {
-            if let Some((w, h, rgba)) = self.vector_favicon(bytes) {
-                host.set_favicon(w, h, rgba);
-            }
-            return;
-        }
-        let limits = sillar_image::Limits { max_pixels: 1 << 22, max_bytes: 16 << 20, max_dimension: 2048 };
-        let Ok(img) = sillar_image::decode(bytes, &limits) else { return };
-        // Reduccion por puntos a 32 px de lado como mucho y sin premultiplicar.
-        let k = (img.width.max(img.height) as f32 / 32.0).max(1.0);
-        let (w, h) = (((img.width as f32 / k) as u32).max(1), ((img.height as f32 / k) as u32).max(1));
-        let mut out = Vec::with_capacity((w * h * 4) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = (((x as f32 + 0.5) * k) as u32, ((y as f32 + 0.5) * k) as u32);
-                let at = ((sy.min(img.height - 1) * img.width + sx.min(img.width - 1)) * 4) as usize;
-                let p = &img.rgba[at..at + 4];
-                let a = u32::from(p[3]);
-                let un = |c: u8| (u32::from(c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
-                out.extend_from_slice(&[un(p[0]), un(p[1]), un(p[2]), p[3]]);
-            }
-        }
-        host.set_favicon(w, h, out);
     }
 }

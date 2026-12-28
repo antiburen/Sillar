@@ -510,11 +510,14 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
   dejan el foco en el anterior hasta designar el nuevo); `:focus` ya casa ahí con el elemento nuevo. El `change` de
   lo escrito en un campo sale antes de su `blur`.
 - Diálogos, `commandfor` y Escape: el cierre ligero de popovers y `<dialog closedby=any>` ocurre al soltar el botón
-  donde se pulsó, como dice HTML; un `<dialog open>` puesto en el HTML (no con `show()` ni con el
-  atributo desde un script) no se cierra con Escape ni pulsando fuera.
+  donde se pulsó, como dice HTML; lo mismo un `<dialog open>` con `closedby` puesto en el HTML o insertado ya abierto
+  (**pendiente**: el de una sombra).
 - Foco de un `<dialog>`: como dice HTML, uno con `autofocus` en él mismo se queda el foco (Chrome se lo da a lo primero
-  de dentro). El `autofocus` de la carga se salta lo de un diálogo o popover cerrado y lo `hidden`, pero no mira si el
-  CSS lo pinta.
+  de dentro).
+- `autofocus` al cargar o al insertar, como HTML: se apunta y se atiende en el siguiente pintado, con `focus` y
+  `focusin`, una sola vez por documento y solo si nada tiene el foco ni hay `:target`; vale en cualquier elemento
+  enfocable, salvo dentro de un diálogo o popover cerrado o de algo `hidden`. **Pendiente**: no desplaza hasta él; un anfitrión de sombra con `delegatesFocus` no lo pasa dentro; en
+  un documento sin scripts solo lo atienden los controles de formulario, al insertarse.
 - `keepalive` y `sendBeacon`, como Chrome: 64 KiB de cuerpos en vuelo por documento entre los dos (`fetch` rechaza con
   `TypeError`, `sendBeacon` devuelve `false`); `sendBeacon` admite texto, `Blob`, búferes, `FormData` y
   `URLSearchParams` (no flujos) y con un tipo fuera de la lista segura de CORS pide permiso antes (preflight). Cómo

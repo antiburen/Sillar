@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 mod csp;
 mod hints;
+mod icon;
 mod parse;
 mod render_blocking;
 mod requests;
@@ -68,7 +69,7 @@ pub(crate) enum Fetch {
     Sheet(u32),
     Image(Rc<str>),
     Font(usize),
-    Icon,
+    Icon(String),
     /// Archivo SVG citado por un `<use>`.
     Sprite(Rc<str>),
     /// `<link rel=preload>`, u otro recurso que solo hace falta pedir: al acabar, `load` o `error`
@@ -204,7 +205,10 @@ pub(crate) struct Doc {
     tidy: (Option<Instant>, u64),
     tidied: Instant,
     tidy_bytes: usize,
-    icon: Option<NodeId>,
+    icons: icon::Icons,
+    /// HTML «autofocus candidates»; `None` cuando ya se uso (con scripts: sin ellos `autofocus`
+    /// vale al insertar).
+    pub(crate) autofocus: Option<Vec<NodeId>>,
     refresh: Option<(Instant, String)>,
     started: Instant,
     pub(crate) painted: bool,

@@ -83,8 +83,8 @@ archivo ni ninguna web. El origen de sus scripts sigue siendo opaco (`origin` es
   barata y sólida de evitarlo: el identificador del archivo cambia cuando un editor guarda escribiendo uno nuevo y renombrando,
   y la fecha de creación se conserva al reemplazar (túnel de NTFS), así que ni detecta el cambio ni deja editar y recargar.
   Mover o renombrar un archivo le deja sin lo guardado.
-- La cabecera `Clear-Site-Data` de un sitio dentro de un marco de un archivo no borra lo que ese marco guardó bajo el
-  archivo («Borrar datos de este archivo» y «Borrar datos de navegación» sí).
+- La cabecera `Clear-Site-Data` de un sitio dentro de un marco de un archivo borra lo que ese sitio guardó bajo ese
+  archivo, y nada más. Solo mientras el documento del archivo sigue abierto.
 
 **Lo que Chrome permite y aquí no**, por tener origen opaco:
 

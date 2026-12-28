@@ -503,37 +503,32 @@ fn audio_config(esds: &[u8]) -> Res<Vec<u8>> {
     Ok(c.to_vec())
 }
 
-/// Ultimo instante de decodificacion por pista, para fragmentos sin `tfdt`.
-#[derive(Default)]
-struct Next {
-    by_track: Vec<(u32, i64)>,
-}
-
-/// `moof_at`: posicion del `moof` desde el principio de su archivo o segmento (de ahi cuentan
-/// los desplazamientos absolutos de `tfhd`). `mdat_head`: cabecera del
-/// `mdat`, que va justo detras del `moof`.
-fn parse_moof(moof: &[u8], moof_len: usize, mdat_head: usize, total: usize, moof_at: u64, init: &Init, next: &mut Next) -> Res<Vec<Frame>> {
+/// `mdat_head`: cabecera del `mdat`, que va justo detras del `moof`.
+///
+/// Lo que MSE manda rechazar de un segmento de medios (formato ISO BMFF): sin `traf`, sin
+/// `tfdt` o con posiciones contadas desde el principio del archivo (`base-data-offset`). No se
+/// exige `default-base-is-moof` con varios `traf`, como Chrome: muchos archivos no lo ponen.
+fn parse_moof(moof: &[u8], moof_len: usize, mdat_head: usize, total: usize, init: &Init) -> Res<Vec<Frame>> {
     let mut frames = Vec::new();
+    let mut trafs = 0usize;
     // Fin de los datos de la pista anterior: base de la siguiente si no dice otra.
     let mut previous_end: Option<i64> = None;
     for (kind, traf) in children(moof)? {
         if &kind != b"traf" {
             continue;
         }
+        trafs += 1;
         let tfhd = need(traf, b"tfhd", "traf sin tfhd")?;
         let mut r = Rd::new(tfhd);
         let (_, flags) = r.full()?;
         let id = r.u32()?;
+        if flags & 0x1 != 0 {
+            return Err(bad("tfhd con base-data-offset"));
+        }
+        let tfdt = need(traf, b"tfdt", "traf sin tfdt")?;
         let Some(track) = init.track(id) else { continue };
         let mut d = track.defaults;
-        let base = if flags & 0x1 != 0 {
-            let abs = r.u64()?;
-            Some(i64::try_from(abs.checked_sub(moof_at).ok_or(bad("base-data-offset"))?).map_err(|_| bad("base-data-offset"))?)
-        } else if flags & 0x20000 != 0 {
-            Some(0)
-        } else {
-            previous_end
-        };
+        let base = if flags & 0x20000 != 0 { Some(0) } else { previous_end };
         if flags & 0x2 != 0 {
             r.u32()?;
         }
@@ -546,19 +541,12 @@ fn parse_moof(moof: &[u8], moof_len: usize, mdat_head: usize, total: usize, moof
         if flags & 0x20 != 0 {
             d.flags = r.u32()?;
         }
-        let slot = match next.by_track.iter().position(|x| x.0 == id) {
-            Some(i) => i,
-            None => {
-                next.by_track.push((id, 0));
-                next.by_track.len() - 1
-            }
-        };
-        if let Some(tfdt) = child(traf, b"tfdt")? {
+        let mut time = {
             let mut r = Rd::new(tfdt);
             let (v, _) = r.full()?;
             let t = if v == 1 { r.u64()? } else { u64::from(r.u32()?) };
-            next.by_track[slot].1 = i64::try_from(t).map_err(|_| bad("tfdt"))?;
-        }
+            i64::try_from(t).map_err(|_| bad("tfdt"))?
+        };
         // Sin base ni desplazamiento, los datos empiezan en el contenido del `mdat`.
         let mut data_at = base.unwrap_or((moof_len + mdat_head) as i64);
         let mut first_run = true;
@@ -600,16 +588,19 @@ fn parse_moof(moof: &[u8], moof_len: usize, mdat_head: usize, total: usize, moof
                 if offset < moof_len || end > total {
                     return Err(bad("muestra fuera del mdat"));
                 }
-                let dts = next.by_track[slot].1;
+                let dts = time;
                 // Sin dependencias (`sample_depends_on` = 2) o sin la marca de no sincronizable.
                 let key = !track.codec.is_video() || (sflags >> 24) & 0x3 == 2 || sflags & 0x0001_0000 == 0;
                 let at = dts.saturating_add(track.shift);
                 frames.push(Frame { track: id, dts: at, pts: at.saturating_add(cto), duration: i64::from(duration), key, offset, size, discard: 0 });
-                next.by_track[slot].1 = dts.checked_add(i64::from(duration)).ok_or(bad("tiempo"))?;
+                time = dts.checked_add(i64::from(duration)).ok_or(bad("tiempo"))?;
                 data_at = end as i64;
             }
         }
         previous_end = Some(data_at);
+    }
+    if trafs == 0 {
+        return Err(bad("moof sin traf"));
     }
     Ok(frames)
 }
@@ -621,14 +612,8 @@ pub struct Parser {
     /// Primer byte sin consumir de `buf`. Lo consumido se quita de una vez, no caja a caja: con
     /// un segmento de muchos fragmentos, mover el resto tras cada una costaba mas que todo lo demas.
     at: usize,
-    /// `moof` completo esperando su `mdat`, y su posicion en el flujo.
-    moof: Option<(Vec<u8>, u64)>,
-    next: Next,
-    /// Bytes ya consumidos del flujo.
-    pos: u64,
-    /// Donde empezo el ultimo archivo o segmento (`ftyp`, `styp`): los desplazamientos
-    /// absolutos cuentan desde ahi, y anadir otra vez el mismo archivo funciona.
-    origin: u64,
+    /// `moof` completo esperando su `mdat`.
+    moof: Option<Vec<u8>>,
 }
 
 impl Parser {
@@ -661,7 +646,7 @@ impl Parser {
 
     /// Bytes recibidos que aun no forman un segmento.
     pub fn pending(&self) -> usize {
-        self.rest().len() + self.moof.as_ref().map_or(0, |m| m.0.len())
+        self.rest().len() + self.moof.as_ref().map_or(0, Vec::len)
     }
 
     /// Hay un `moof` o su `mdat` a medio llegar.
@@ -673,7 +658,7 @@ impl Parser {
     pub fn reset(&mut self) {
         self.buf.clear();
         self.moof = None;
-        (self.at, self.pos, self.origin) = (0, 0, 0);
+        self.at = 0;
     }
 
     /// Siguiente segmento completo. `init` es el ultimo de inicializacion, si lo hubo.
@@ -700,35 +685,28 @@ impl Parser {
             let size = size as usize;
             let start = self.at;
             self.at += size;
-            let at = self.pos;
-            self.pos += size as u64;
             match &kind {
                 b"moov" => {
                     self.moof = None;
-                    // Otro archivo: sin `tfdt`, sus fragmentos cuentan desde su principio (el
-                    // `moov` de un segmento de inicializacion no tiene muestras), no desde donde
-                    // acabo el anterior. Asi se anade otra calidad con su `timestampOffset`.
-                    self.next = Next::default();
                     return parse_init(&self.buf[start + head..self.at]).map(|i| Some(Item::Init(i)));
                 }
                 b"moof" => {
                     if init.is_none() {
                         return Err(bad("segmento de medios sin inicializacion"));
                     }
-                    self.moof = Some((self.buf[start..self.at].to_vec(), at - self.origin));
+                    self.moof = Some(self.buf[start..self.at].to_vec());
                 }
                 b"mdat" => {
-                    let Some((mut data, moof_at)) = self.moof.take() else { continue };
+                    let Some(mut data) = self.moof.take() else { continue };
                     let init = init.ok_or(bad("segmento de medios sin inicializacion"))?;
                     let moof_len = data.len();
                     let moof_head = header(&data)?.map_or(8, |h| h.1);
                     data.reserve_exact(size);
                     data.extend_from_slice(&self.buf[start..self.at]);
-                    let frames = parse_moof(&data[moof_head..moof_len], moof_len, head, data.len(), moof_at, init, &mut self.next)?;
+                    let frames = parse_moof(&data[moof_head..moof_len], moof_len, head, data.len(), init)?;
                     return Ok(Some(Item::Media { frames, data }));
                 }
-                b"ftyp" | b"styp" => self.origin = at,
-                // sidx, emsg, free, prft...: no cambian lo que se reproduce.
+                // ftyp, styp, sidx, emsg, free, prft...: no cambian lo que se reproduce.
                 _ => {}
             }
             if self.rest().len() > MAX_BOX as usize * 2 {
@@ -997,12 +975,14 @@ mod tests {
 
     /// Fragmento de video: dos muestras (clave y no clave) con desplazamiento de composicion.
     fn media_segment(base: u64) -> Vec<u8> {
-        media_segment_at(Some(base))
+        media_segment_with(0x20000, Some(base))
     }
 
-    /// Como [`media_segment`]; sin `tfdt` si `base` es `None` (como los del Sink Writer de Windows).
-    fn media_segment_at(base: Option<u64>) -> Vec<u8> {
-        let tfhd = bx(b"tfhd", &full(0, 0x20000, &1u32.to_be_bytes()));
+    /// Como [`media_segment`], con estas marcas en `tfhd` (y su `base-data-offset` si lo llevan) y
+    /// sin `tfdt` si `base` es `None` (como los del Sink Writer de Windows).
+    fn media_segment_with(flags: u32, base: Option<u64>) -> Vec<u8> {
+        let offset: &[u8] = if flags & 1 != 0 { &[0; 8] } else { &[] };
+        let tfhd = bx(b"tfhd", &full(0, flags, &cat(&[&1u32.to_be_bytes(), offset])));
         let tfdt = base.map(|b| bx(b"tfdt", &full(1, 0, &b.to_be_bytes()))).unwrap_or_default();
         let samples = cat(&[&[0, 0, 0, 3, 0x65, 0xAA, 0xBB], &[0, 0, 0, 2, 0x41, 0xCC]]);
         let trun_body = |off: u32| {
@@ -1152,22 +1132,23 @@ mod tests {
         }
     }
 
-    /// Fragmentos sin `tfdt`: siguen donde acabo el anterior del mismo archivo, y los de otro
-    /// archivo (otra calidad, tras su segmento de inicializacion) empiezan en su principio.
+    /// Lo que la norma de MSE para ISO BMFF manda rechazar de un segmento de medios.
     #[test]
-    fn fragments_without_tfdt_count_from_their_own_file() {
-        let file = cat(&[&init_segment(), &media_segment_at(None), &media_segment_at(None)]);
-        let mut p = Parser::default();
-        p.push(&cat(&[&file, &file]));
-        let mut init: Option<Init> = None;
-        let mut dts = Vec::new();
-        while let Some(item) = p.next(init.as_ref()).unwrap() {
-            match item {
-                Item::Init(i) => init = Some(i),
-                Item::Media { frames, .. } => dts.extend(frames.iter().map(|f| f.dts)),
-            }
-        }
-        assert_eq!(dts, [0, 1000, 2000, 3000, 0, 1000, 2000, 3000]);
+    fn media_segments_mse_forbids_are_errors() {
+        let parse = |media: Vec<u8>| {
+            let mut p = Parser::default();
+            p.push(&cat(&[&init_segment(), &media]));
+            let Some(Item::Init(init)) = p.next(None).unwrap() else { panic!("sin inicializacion") };
+            p.next(Some(&init)).map(|i| matches!(i, Some(Item::Media { .. })))
+        };
+        assert_eq!(parse(media_segment_with(0x20000, Some(0))), Ok(true));
+        // Un solo `traf` sin base: tambien cuenta desde su `moof`.
+        assert_eq!(parse(media_segment_with(0, Some(0))), Ok(true));
+        assert_eq!(parse(media_segment_with(0x20000, None)), Err(Error::Malformed("traf sin tfdt")));
+        assert_eq!(parse(media_segment_with(0x1, Some(0))), Err(Error::Malformed("tfhd con base-data-offset")));
+        assert_eq!(parse(media_segment_with(0x2_0001, Some(0))), Err(Error::Malformed("tfhd con base-data-offset")));
+        let empty = cat(&[&bx(b"moof", &bx(b"mfhd", &full(0, 0, &[0; 4]))), &bx(b"mdat", &[0; 4])]);
+        assert_eq!(parse(empty), Err(Error::Malformed("moof sin traf")));
     }
 
     #[test]

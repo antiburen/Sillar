@@ -372,7 +372,7 @@ impl Doc {
             Fetch::Font(_) => Some("css"),
             Fetch::Sprite(_) => Some("other"),
             Fetch::Preload(..) => Some("link"),
-            Fetch::Script(..) | Fetch::Icon | Fetch::Blank(..) => None,
+            Fetch::Script(..) | Fetch::Icon(_) | Fetch::Blank(..) => None,
         };
         let url = req.url.clone();
         let id = match csp {
@@ -554,7 +554,7 @@ impl Doc {
                 drop(images);
                 self.buffers.insert(id, (head.clone(), Vec::new()));
             }
-            Some(Fetch::Sheet(_) | Fetch::Icon | Fetch::Sprite(_) | Fetch::Blank(..)) => {
+            Some(Fetch::Sheet(_) | Fetch::Icon(_) | Fetch::Sprite(_) | Fetch::Blank(..)) => {
                 self.buffers.insert(id, (head.clone(), Vec::new()));
             }
             // Del cuerpo no se guarda nada: solo hace falta saber si la respuesta fue buena.
@@ -586,7 +586,7 @@ impl Doc {
                 let (sid, data) = (*sid, data.to_vec());
                 self.js(move |w| w.fetch_data(sid, &data));
             }
-            Some(Fetch::Sheet(_) | Fetch::Icon | Fetch::Sprite(_)) => {
+            Some(Fetch::Sheet(_) | Fetch::Icon(_) | Fetch::Sprite(_)) => {
                 if let Some((_, b)) = self.buffers.get_mut(&id)
                     && b.len() + data.len() <= MAX_SHEET
                 {
@@ -700,10 +700,9 @@ impl Doc {
                     self.view.canvas.forget_vectors();
                 }
             }
-            Fetch::Icon => {
-                if let Some((_, bytes)) = buffered.filter(|_| ok) {
-                    self.favicon(host, &bytes);
-                }
+            Fetch::Icon(url) => {
+                let good = buffered.filter(|b| ok && b.0.ok()).map(|(head, bytes)| (head.mime(), bytes));
+                self.icon_arrived(host, url, good.as_ref().map(|(mime, bytes)| (mime.as_str(), bytes.as_slice())));
             }
             Fetch::Blank(load, style) => {
                 let answer = buffered.as_ref().filter(|_| ok || !style && arrived);

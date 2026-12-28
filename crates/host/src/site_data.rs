@@ -3,7 +3,7 @@
 //! despues se queda.
 
 use crate::frames::storage_access::partition_of;
-use crate::host::{NetContext, Processes};
+use crate::host::{DocContext, NetContext, Processes};
 use crate::storage::LocalStorage;
 use sillar_net::DataClear;
 use sillar_url::Site;
@@ -58,10 +58,10 @@ impl Processes {
     /// Lo que el origen guarda en la particion desde la que se pidio, y solo eso.
     fn clear_origin_storage(&mut self, net: &NetContext, clear: &DataClear) {
         let origin = clear.origin.serialize();
-        let partition = partition_of(&clear.origin, &clear.top, net);
-        net.storage.clear_area(&partition, &origin);
+        let docs = self.pages.values().filter(|p| p.net.incognito == net.incognito).filter_map(|p| p.ctx.as_ref());
         // El `sessionStorage` de las pestanas con pagina; el de las demas, la interfaz.
-        let session = session_area(clear);
+        let (partition, session) = cleared_areas(clear, docs, net);
+        net.storage.clear_area(&partition, &origin);
         let mut stores: Vec<&Arc<LocalStorage>> = Vec::new();
         for page in self.pages.values().filter(|p| p.net.incognito == net.incognito) {
             if let Some(store) = page.session_storage.as_ref().filter(|s| !stores.iter().any(|x| Arc::ptr_eq(x, s))) {
@@ -82,6 +82,16 @@ impl Processes {
     /// lo que guarda la interfaz: las pestanas sin pagina y las paginas para volver atras.
     pub fn take_site_data_clears(&mut self) -> Vec<(bool, DataClear)> {
         std::mem::take(&mut self.site_data.cleared)
+    }
+}
+
+/// La particion de lo guardado y la del `sessionStorage` que toca un borrado. Bajo un documento
+/// del disco (`docs` son los de arriba abiertos) van con la clave de su archivo: su sitio de arriba
+/// es opaco, propio de ese documento, y por el se sabe cual es.
+pub(crate) fn cleared_areas<'a>(clear: &DataClear, mut docs: impl Iterator<Item = &'a DocContext>, net: &NetContext) -> (String, String) {
+    match docs.find(|c| c.top_site == clear.top).and_then(|c| c.top_file.as_ref()) {
+        Some(file) => (file.to_string(), file.to_string()),
+        None => (partition_of(&clear.origin, &clear.top, net), session_area(clear)),
     }
 }
 

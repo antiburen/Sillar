@@ -362,7 +362,7 @@ impl Doc {
         for n in chain {
             let Some(port) = self.view.scroll_box(self.dom.doc(), n) else { continue };
             let (dx, dy) = sillar_drag::edge::velocity((port.x, port.y, port.w, port.h), (x, y));
-            if (dx, dy) != (0.0, 0.0) && self.scroller(Some(n), dx, dy) == Some(n) {
+            if (dx, dy) != (0.0, 0.0) && self.scroller(Some(n), dx, dy).is_some_and(|(by, x, y)| by == n && (x, y) != (0.0, 0.0)) {
                 self.scroll_by(Some(n), dx, dy, false);
                 return;
             }

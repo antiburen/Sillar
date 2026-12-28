@@ -598,6 +598,7 @@ impl Doc {
         let pending = !self.paint_blocked(now) && self.step_pending();
         let wants = unseen
             || pending
+            || self.autofocus_waits() && !self.paint_blocked(now)
             || repaint
             || retry.is_some_and(|t| t <= now)
             || s.window.wants_animation_frame()
@@ -756,6 +757,9 @@ impl Doc {
             }
             self.drain(host);
             self.after_reveal(host, now);
+        }
+        if !leaving {
+            self.flush_autofocus(host);
         }
         // Antes que el `scroll` que lleva alli (Chrome).
         self.snap_changing(now);
@@ -1058,6 +1062,7 @@ impl Doc {
         if q.removed {
             self.sweep_pictures(self.now(), true);
             self.prune_sheets();
+            self.prune_icon(host);
             self.sweep_frames(host);
         }
         for (n, to) in q.reveal {

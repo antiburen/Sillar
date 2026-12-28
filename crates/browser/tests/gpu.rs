@@ -16,6 +16,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod mse_form;
+use mse_form::mse_form;
+
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
 fn omitida(motivo: impl std::fmt::Display) {
@@ -1857,7 +1860,7 @@ fn quality(width: u32, height: u32, vertical: bool) -> Vec<u8> {
         w.write(v, &frame, i64::from(f) * dur, dur).unwrap();
     }
     w.finish().unwrap();
-    let data = std::fs::read(&path).unwrap();
+    let data = mse_form(&std::fs::read(&path).unwrap());
     let _ = std::fs::remove_dir_all(&dir);
     data
 }
@@ -2006,7 +2009,7 @@ fn silent_aac(seconds: u32) -> Vec<u8> {
         w.write(a, &chunk, i64::from(i) * dur, dur).unwrap();
     }
     w.finish().unwrap();
-    let data = std::fs::read(&path).unwrap();
+    let data = mse_form(&std::fs::read(&path).unwrap());
     let _ = std::fs::remove_dir_all(&dir);
     data
 }

@@ -60,7 +60,8 @@ elemento las guarda en una capa de su mapa de variables que no se hereda, así q
 recorre su subárbol. Las hojas de los árboles de sombra no registran, como en Chrome.
 
 Propiedades con efecto propio de este módulo y de quien lo usa: `scroll-snap-type`/`-align`/`-stop` (con
-`scroll-padding` y `scroll-margin`, rueda, teclas, barra y scripts), `contain`, `contain-intrinsic-size`,
+`scroll-padding` y `scroll-margin`, rueda, teclas, barra y scripts), `overscroll-behavior` (rueda y teclas: un
+contenedor, aunque no pueda moverse, no deja pasar el gesto a quien lo encierra; no hay rebote que quitar), `contain`, `contain-intrinsic-size`,
 `content-visibility`, `-webkit-text-stroke`, `-webkit-text-security`, `text-emphasis` y las de SVG (`fill`, `stroke*`,
 `stop-*`, `clip-rule`, `text-anchor`, `dominant-baseline`, `paint-order`, `marker*`, `mask-type`, `d`, `cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`),
 que van en la cascada como las demás; los atributos de presentación de SVG entran en ella con especificidad cero (`d`

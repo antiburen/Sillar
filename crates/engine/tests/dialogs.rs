@@ -122,3 +122,60 @@ fn autofocus_in_a_closed_dialog_does_not_take_the_focus_of_the_page() {
     t.load("<!DOCTYPE html><dialog><input autofocus></dialog><div popover><input autofocus></div><input autofocus id=shown>");
     assert_eq!(t.js(ACTIVE), "shown");
 }
+
+#[test]
+fn autofocus_takes_the_focus_at_the_next_rendering_with_its_events() {
+    let mut t = Test::scripted();
+    t.load(
+        "<!DOCTYPE html><body><script>var log = [];
+         for (const n of ['focus', 'focusin']) addEventListener(n, e => log.push(n + ' ' + e.target.id), true);</script>\
+         <input id=hidden autofocus style='display:none'><div tabindex=0 id=box autofocus>x</div><input id=late autofocus>\
+         <script>log.push('script ' + document.activeElement.tagName)</script>",
+    );
+    t.tick(20);
+    t.settle();
+    // El primero que se pinta, sea o no un control, y despues de los scripts del analizador.
+    assert_eq!(t.js("log.join()"), "script BODY,focus box,focusin box");
+    assert_eq!(t.js(ACTIVE), "box");
+
+    // Uno puesto por un script tambien vale si nada ha tomado aun el foco.
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><body><p>x</p>");
+    t.js("var seen = 0; const i = document.createElement('input'); i.id = 'made'; i.autofocus = true; i.onfocus = () => seen++; document.body.append(i); 0");
+    t.tick(20);
+    t.settle();
+    assert_eq!(t.js("seen + ' ' + document.activeElement.id"), "1 made");
+
+    // Con el foco ya en otro sitio, no lo quita.
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><input id=first><input id=second autofocus><script>first.focus()</script>");
+    t.tick(20);
+    t.settle();
+    assert_eq!(t.js(ACTIVE), "first");
+
+    // Lo de un diálogo cerrado no se apunta: al abrirlo manda su enfoque, y no vuelve después.
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><dialog id=dl><input><input id=in autofocus></dialog><script>dl.show(); var first = document.activeElement.id; document.activeElement.blur()</script>");
+    t.tick(20);
+    t.settle();
+    assert_eq!(t.js("first + ' ' + document.activeElement.tagName"), "in BODY");
+}
+
+#[test]
+fn a_dialog_open_in_the_markup_closes_as_its_closedby_says() {
+    // Sin `closedby` un dialogo no modal no se cierra con Escape; con el, si.
+    for (closedby, open) in [("", "true"), ("closedby=closerequest", "false"), ("closedby=any", "false"), ("closedby=none", "true")] {
+        let mut t = Test::scripted();
+        t.load(&format!("<!DOCTYPE html><dialog id=dl open {closedby}><p>x</p></dialog>"));
+        t.key(Key::Escape);
+        assert_eq!(t.js("dl.open"), open, "{closedby}");
+    }
+    // Con `any`, tambien pulsando fuera; y el insertado ya abierto.
+    let mut t = Test::scripted();
+    t.load("<!DOCTYPE html><dialog id=dl open closedby=any style='top:200px'><p>x</p></dialog><p>fuera</p>");
+    t.click(5, 5);
+    assert_eq!(t.js("dl.open"), "false");
+    t.js("document.body.insertAdjacentHTML('beforeend', '<dialog id=made open closedby=any>y</dialog>'); 0");
+    t.key(Key::Escape);
+    assert_eq!(t.js("made.open"), "false");
+}

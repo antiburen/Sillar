@@ -638,6 +638,43 @@ enum Shape {
     NoDelimiter,
 }
 
+/// El MP4 por fragmentos del escritor del sistema (posiciones desde el principio del archivo y sin
+/// `tfdt`) como lo pide MSE: posiciones desde su `moof` y `tfdt`.
+fn mse_form(d: &[u8]) -> Vec<u8> {
+    fn boxes(d: &[u8]) -> impl Iterator<Item = &[u8]> {
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            let size = (u32::from_be_bytes(d.get(at..at + 4)?.try_into().unwrap()) as usize).clamp(8, d.len() - at);
+            at += size;
+            Some(&d[at - size..at])
+        })
+    }
+    fn inner<'a>(d: &'a [u8], kind: &[u8]) -> &'a [u8] {
+        boxes(&d[8..]).find(|b| &b[4..8] == kind).expect("caja")
+    }
+    let boxed = |kind: &[u8], body: &[u8]| [&(body.len() as u32 + 8).to_be_bytes()[..], kind, body].concat();
+    let word = |d: &[u8], at: usize| u32::from_be_bytes(d[at..at + 4].try_into().unwrap());
+    let (mut out, mut time) = (Vec::new(), 0u64);
+    for b in boxes(d) {
+        if &b[4..8] != b"moof" {
+            out.extend_from_slice(b);
+            continue;
+        }
+        let traf = inner(b, b"traf");
+        let (tfhd, mut trun) = (inner(traf, b"tfhd"), inner(traf, b"trun").to_vec());
+        let flags = word(tfhd, 8) & 0xFF_FFFF;
+        assert_eq!((flags & 1, word(&trun, 8) & 0xFF_FFFF), (1, 0x0f01));
+        let tfhd = boxed(b"tfhd", &[&(0x02_0000 | (flags & !1)).to_be_bytes()[..], &tfhd[12..16], &tfhd[24..]].concat());
+        let tfdt = boxed(b"tfdt", &[&0x0100_0000u32.to_be_bytes()[..], &time.to_be_bytes()].concat());
+        time += (0..word(&trun, 12) as usize).map(|i| u64::from(word(&trun, 20 + i * 16))).sum::<u64>();
+        let mfhd = inner(b, b"mfhd");
+        let len = 8 + mfhd.len() + 8 + tfhd.len() + tfdt.len() + trun.len();
+        trun[16..20].copy_from_slice(&(len as u32 + 8).to_be_bytes());
+        out.extend(boxed(b"moof", &[mfhd, &boxed(b"traf", &[tfhd, tfdt, trun].concat())].concat()));
+    }
+    out
+}
+
 fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut from: i64, shape: Shape) {
     use sillar_media::fmp4::{Codec, Item, Parser};
     use sillar_protocol::{MseFrame, MseOp, MseTrack};
@@ -655,7 +692,7 @@ fn append_parts_with(store: &Store, name: &str, parts: &[(u32, u32, u32)], mut f
         }
         out.finish().unwrap();
         let mut parser = Parser::default();
-        parser.push(&std::fs::read(&path).unwrap());
+        parser.push(&mse_form(&std::fs::read(&path).unwrap()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut init = None;
         while let Some(item) = parser.next(init.as_ref()).unwrap() {

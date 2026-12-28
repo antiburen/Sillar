@@ -1044,7 +1044,10 @@ impl Inner {
         let compositing = [self.compositing(false), self.compositing(true)];
         let caps = |g: &GpuHost| Decodes { h264: g.dxva_h264(), hevc: g.dxva_hevc(), vp9: g.dxva_vp9(false).is_some() };
         let Some((gpu, only)) = choose_gpu(&gpus, compositing, p.incognito, codec, width, height, caps) else {
-            return tell(p, ToMedia::GpuOpened { player: p.key, ok: false });
+            // Sin otra via y sin proceso de GPU que pueda llegar (apagado o descartado): darlo por
+            // perdido acaba ya la espera de su aviso, que no va a venir.
+            let never = only && self.gpu(p.incognito).is_none_or(|g| !g.webgl_available());
+            return tell(p, if never { ToMedia::GpuLost { player: p.key } } else { ToMedia::GpuOpened { player: p.key, ok: false } });
         };
         // Hay GPU que lo decodifica: ya no espera a ningun aviso (tampoco si se rechaza por sitio).
         p.gpu_only_waiting.store(0, Ordering::Release);

@@ -23,7 +23,7 @@ use crate::script;
 use crate::selection::{self, Selection};
 use crate::util::{collapse, trim, truncate};
 use crate::view::View;
-use sillar_css::values::{AutoLength, CursorKind, Overflow, UserSelect};
+use sillar_css::values::{AutoLength, CursorKind, Overflow, OverscrollBehavior, UserSelect};
 use sillar_dom::{Document, Namespace, NodeId};
 use sillar_editing::point::Point;
 use sillar_gfx::IRect;
@@ -287,45 +287,67 @@ impl Doc {
         tab.is_some() || media || e.is_html("summary") || ((e.is_html("a") || e.is_html("area")) && e.attr("href").is_some())
     }
 
-    /// Elemento que desplaza `(dx, dy)` empezando por `from` y subiendo.
-    fn scroller(&self, from: Option<NodeId>, dx: f32, dy: f32) -> Option<NodeId> {
+    /// Elemento que desplaza `(dx, dy)` empezando por `from`, y con cuanto. Se sube por los bloques
+    /// contenedores, por donde se encadena el desplazamiento: lo `fixed` o absoluto no mueve una caja
+    /// de la que no depende. Un contenedor con `overscroll-behavior` (tambien sin poder moverse) no
+    /// deja pasar de el ese eje; si con eso no queda nada, sale el mismo, con `(0, 0)`.
+    fn scroller(&self, from: Option<NodeId>, mut dx: f32, mut dy: f32) -> Option<(NodeId, f32, f32)> {
         let doc = self.dom.doc();
         let root = doc.document_element()?;
-        for n in from.into_iter().flat_map(|n| std::iter::once(n).chain(doc.ancestors(n))) {
-            if n == root {
-                break;
-            }
+        let mut at = from;
+        while let Some(n) = at.filter(|&n| n != root) {
             // El `<body>` que dio su `overflow` al viewport no se desplaza: lo hace la raiz.
-            if !self.view.layout.is_scroll_container(n) {
-                continue;
+            if self.view.layout.is_scroll_container(n)
+                && let Some(st) = self.view.styles.style(n)
+            {
+                let can = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
+                let m = self.view.layout.scroll_metrics(n);
+                let moves_y = dy != 0.0 && can(st.layout.overflow_y) && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > 0.5 };
+                let moves_x = dx != 0.0 && can(st.layout.overflow_x) && if dx > 0.0 { m.left < m.max_left - 0.5 } else { m.left > m.min_left + 0.5 };
+                if moves_x || moves_y {
+                    return Some((n, dx, dy));
+                }
+                if st.misc.overscroll_behavior_x != OverscrollBehavior::Auto {
+                    dx = 0.0;
+                }
+                if st.misc.overscroll_behavior_y != OverscrollBehavior::Auto {
+                    dy = 0.0;
+                }
+                if dx == 0.0 && dy == 0.0 {
+                    return Some((n, 0.0, 0.0));
+                }
             }
-            let Some(st) = self.view.styles.style(n) else { continue };
-            let can = |o: Overflow| matches!(o, Overflow::Auto | Overflow::Scroll);
-            let m = self.view.layout.scroll_metrics(n);
-            let moves_y = dy != 0.0 && can(st.layout.overflow_y) && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > 0.5 };
-            let moves_x = dx != 0.0 && can(st.layout.overflow_x) && if dx > 0.0 { m.left < m.max_left - 0.5 } else { m.left > m.min_left + 0.5 };
-            if moves_x || moves_y {
-                return Some(n);
-            }
+            // Sin caja (lo de dentro de un `<svg>`), por el arbol.
+            at = self.view.layout.scroll_container_of(n, root).or_else(|| doc.flat_chain(n).nth(1));
         }
         // El viewport solo se desplaza por el usuario si su `overflow` lo permite.
         let cut = |o: Overflow| matches!(o, Overflow::Hidden | Overflow::Clip);
         let (ox, oy) = self.view.layout.viewport_overflow();
+        let asked = (dx, dy);
         let (dx, dy) = (if cut(ox) { 0.0 } else { dx }, if cut(oy) { 0.0 } else { dy });
         // El de un documento de dentro, solo si aun puede moverse: si no, se desplaza quien lo
-        // contiene.
+        // contiene, salvo que el `overscroll-behavior` de su raiz lo impida.
         if self.in_blank_frame() {
             let m = self.view.layout.scroll_metrics(root);
             let moves_y = dy != 0.0 && if dy > 0.0 { m.top < m.max_top - 0.5 } else { m.top > 0.5 };
             let moves_x = dx != 0.0 && if dx > 0.0 { m.left < m.max_left - 0.5 } else { m.left > m.min_left + 0.5 };
-            return (moves_x || moves_y).then_some(root);
+            if moves_x || moves_y {
+                return Some((root, dx, dy));
+            }
+            let st = self.view.styles.style(root)?;
+            let stops = |d: f32, o: OverscrollBehavior| d == 0.0 || o != OverscrollBehavior::Auto;
+            return (stops(asked.0, st.misc.overscroll_behavior_x) && stops(asked.1, st.misc.overscroll_behavior_y)).then_some((root, 0.0, 0.0));
         }
-        (dx != 0.0 || dy != 0.0).then_some(root)
+        (dx != 0.0 || dy != 0.0).then_some((root, dx, dy))
     }
 
     /// Desplaza lo que corresponda desde `from`; `false` si nada se puede.
     fn scroll_by(&mut self, from: Option<NodeId>, dx: f32, dy: f32, smooth: bool) -> bool {
-        let Some(n) = self.scroller(from, dx, dy) else { return false };
+        let Some((n, dx, dy)) = self.scroller(from, dx, dy) else { return false };
+        // Se quedo en un contenedor que no deja pasar el gesto.
+        if (dx, dy) == (0.0, 0.0) {
+            return true;
+        }
         let now = self.now();
         let doc = self.dom.doc();
         if smooth {

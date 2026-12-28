@@ -188,7 +188,8 @@ impl Doc {
             tidy: (None, 0),
             tidied: now.checked_sub(TIDY_PERIOD).unwrap_or(now),
             tidy_bytes: 0,
-            icon: None,
+            icons: Default::default(),
+            autofocus: Some(Vec::new()),
             refresh: None,
             started: now,
             painted: false,
@@ -583,6 +584,10 @@ impl Doc {
         self.raw = None;
         self.scanner = None;
         self.drop_scanned(host);
+        // Sin `body`, los iconos se eligen aqui.
+        if !self.body_seen {
+            self.pick_icon(host);
+        }
         // Lo ultimo llega tras `readystatechange` (interactive), como en Chrome.
         let last = self.dom.take_insertions();
         self.js(move |w| w.finish_parsing_with(last));
@@ -614,6 +619,9 @@ impl Doc {
         self.last = Some(n);
         if !self.body_seen {
             self.body_seen = self.dom.doc().element(n).is_some_and(|e| e.is_html("body") || e.is_html("frameset"));
+            if self.body_seen {
+                self.pick_icon(host);
+            }
         }
         self.view.node_inserted(self.dom.doc(), n);
         self.element_added(host, n, false);
@@ -647,6 +655,11 @@ impl Doc {
     pub(crate) fn element_added(&mut self, host: &mut dyn Host, n: NodeId, scripted: bool) {
         if self.dom.doc().element(n).is_some_and(|e| e.attr("style").is_some()) {
             self.check_style_attr(host, n);
+        }
+        let doc = self.dom.doc();
+        let Some(e) = doc.element(n) else { return };
+        if self.dom.scripted() && e.attr("autofocus").is_some() {
+            self.autofocus_candidate(n);
         }
         let doc = self.dom.doc();
         let Some(e) = doc.element(n) else { return };
@@ -754,10 +767,10 @@ impl Doc {
                 let shut = |a| {
                     doc.element(a).is_some_and(|x| x.is_html("dialog") && x.attr("open").is_none() || x.attr("popover").is_some() || x.attr("hidden").is_some())
                 };
-                if e.attr("autofocus").is_some() && self.view.ui.focus.is_none() && !scripted && !self.view.env.autofocus_denied && !doc.ancestors(n).any(shut)
-                {
+                // Sin scripts no hay pasos de renderizado ni eventos: el foco, al insertarlo.
+                let now = !scripted && !self.dom.scripted();
+                if now && e.attr("autofocus").is_some() && self.view.ui.focus.is_none() && !self.view.env.autofocus_denied && !doc.ancestors(n).any(shut) {
                     self.view.set_focus(doc, Some(n), true);
-                    self.js(move |w| w.set_focus_silently(Some(n)));
                 }
                 if picture {
                     self.picture(host, n, false);

@@ -224,4 +224,9 @@ No soportado o pendiente:
 - `:visited` marca los enlaces seguidos en el propio documento y los que indique el anfitrión. Dentro de un elemento
   con `filter` o `backdrop-filter` los enlaces se pintan como no visitados, para que el tiempo del filtro no lo delate
   (Chrome sí los pinta). Las mezclas (`mix-blend-mode`) no llevan esa condición.
-- La página no pide `/favicon.ico` si no lo declara. El icono puede ser SVG: se dibuja a 32 px, con sus colores.
+- La página no pide `/favicon.ico` si no lo declara. De los `<link rel=icon>` se pide uno: antes un SVG, luego el de
+  `sizes=any`, el mapa de bits de 32 px o más más cercano, uno sin medidas y por último uno menor; entre iguales el
+  último (HTML), sin los de `media` que no toca o `type` desconocido, y si falla el siguiente (hasta 8). Los de la
+  cabecera se eligen al llegar al `body`; un script que los cambie, añada o quite vuelve a elegir. El SVG se dibuja a
+  32 px (sin medidas ni `viewBox`, en un cuadrado de 32) y su `prefers-color-scheme` sigue al de la página al cargarlo
+  (no se redibuja si cambia después). Un `<foreignObject>` dentro de un icono SVG no se pinta.

@@ -790,22 +790,27 @@ impl Layout {
         self.scroll_metrics_of(f, at, crate::engine::rtl(self.tree.paint_style(f.bx)))
     }
 
-    /// Elementos que muestran solo una parte de su contenido y pueden desplazarla, sin contar
-    /// el documento.
+    /// Elementos que muestran solo una parte de su contenido y pueden desplazarla, y los
+    /// contenedores con `overscroll-behavior` (se queden o no con la rueda, no la dejan pasar), sin
+    /// contar el documento.
     pub fn scroll_boxes(&self) -> Vec<NodeId> {
-        let boxes = self.tree.boxes.iter().enumerate().filter(|&(i, b)| {
-            let scrolls = |o| matches!(o, Overflow::Auto | Overflow::Scroll);
+        let boxes = self.tree.boxes.iter().enumerate().filter_map(|(i, b)| {
             // Un hueco libre no tiene estilo que mirar.
-            b.part == Part::Element && !b.is(FREE | OVERFLOW_TO_VIEWPORT) && {
-                let l = &self.tree.paint_style(i as u32).layout;
-                scrolls(l.overflow_x) || scrolls(l.overflow_y)
+            if b.part != Part::Element || b.is(FREE | OVERFLOW_TO_VIEWPORT) {
+                return None;
             }
+            let l = &self.tree.paint_style(i as u32).layout;
+            let scrolls = |o| matches!(o, Overflow::Auto | Overflow::Scroll);
+            let misc = &self.tree.paint_style(i as u32).misc;
+            let held = misc.overscroll_behavior_x != OverscrollBehavior::Auto || misc.overscroll_behavior_y != OverscrollBehavior::Auto;
+            let held = held && is_scroller(self.tree.paint_style(i as u32));
+            (held || scrolls(l.overflow_x) || scrolls(l.overflow_y)).then_some((b.node?, held))
         });
-        let moves = |n: &NodeId| {
-            let m = self.scroll_metrics(*n);
+        let moves = |n: NodeId| {
+            let m = self.scroll_metrics(n);
             m.max_top > 0.5 || m.max_left - m.min_left > 0.5
         };
-        boxes.filter_map(|(_, b)| b.node).filter(|n| !self.is_root(*n)).filter(moves).collect()
+        boxes.filter(|&(n, held)| !self.is_root(n) && (held || moves(n))).map(|b| b.0).collect()
     }
 
     /// `node` es un contenedor con desplazamiento (tambien con `overflow: hidden`), aunque su

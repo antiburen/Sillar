@@ -8,7 +8,51 @@ use sillar_css::values::{Display, Visibility};
 use sillar_dom::NodeId;
 use sillar_webapi as w;
 
+/// Candidatos a `autofocus` que se guardan hasta el paso de renderizado.
+const MAX_AUTOFOCUS: usize = 64;
+
 impl Doc {
+    /// HTML «register an autofocus candidate». Lo de dentro de un diálogo o popover cerrado, o de
+    /// algo oculto, no se apunta: al abrirlo manda su propio enfoque, que en la norma da además el
+    /// `autofocus` de la carga por atendido.
+    pub(crate) fn autofocus_candidate(&mut self, n: NodeId) {
+        let doc = self.dom.doc();
+        let shut =
+            |a| doc.element(a).is_some_and(|x| x.is_html("dialog") && x.attr("open").is_none() || x.attr("popover").is_some() || x.attr("hidden").is_some());
+        if doc.ancestors(n).any(shut) {
+            return;
+        }
+        if let Some(list) = self.autofocus.as_mut().filter(|_| !self.view.env.autofocus_denied) {
+            list.retain(|&x| x != n);
+            if list.len() < MAX_AUTOFOCUS {
+                list.push(n);
+            }
+        }
+    }
+
+    pub(crate) fn autofocus_waits(&self) -> bool {
+        self.autofocus.as_ref().is_some_and(|l| !l.is_empty())
+    }
+
+    /// HTML «flush autofocus candidates», un paso de "actualizar el renderizado": el primero que
+    /// admite el foco lo toma, con sus eventos, si nada lo tiene ni la URL apunta a un elemento.
+    pub(crate) fn flush_autofocus(&mut self, host: &mut dyn Host) {
+        if !self.autofocus_waits() {
+            return;
+        }
+        let list = self.autofocus.as_mut().map(std::mem::take).unwrap_or_default();
+        if self.view.ui.focus.is_some() || self.view.ui.target.is_some() {
+            self.autofocus = None;
+            return;
+        }
+        let at = self.now();
+        self.view.flush(self.dom.doc(), at);
+        let Some(n) = list.into_iter().find(|&n| self.dom.doc().is_connected(n) && self.keeps_focus(n)) else { return };
+        self.autofocus = None;
+        self.focus(Some(n), true);
+        self.drain(host);
+    }
+
     /// El foco de la pestana estaba en `old` y pasa a `at`, visto desde este documento. Quien lo
     /// pierde avisa a su elemento y despues a su ventana; el `<iframe>` que lo tiene pasa a ser su
     /// elemento activo, sin avisos.

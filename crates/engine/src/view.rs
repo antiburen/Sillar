@@ -2217,7 +2217,12 @@ impl View {
         };
         for n in self.layout.scroll_boxes() {
             let m = self.layout.scroll_metrics(n);
-            add(n, (m.max_left - m.min_left > 0.5, m.max_top > 0.5), false);
+            // Un eje con `overscroll-behavior` lo atiende la pagina aunque no se mueva.
+            let held = self.styles.style(n).map_or((false, false), |s| {
+                let held = |o| o != sillar_css::values::OverscrollBehavior::Auto;
+                (held(s.misc.overscroll_behavior_x), held(s.misc.overscroll_behavior_y))
+            });
+            add(n, (held.0 || m.max_left - m.min_left > 0.5, held.1 || m.max_top > 0.5), false);
         }
         for n in self.wheel_blockers.iter().flatten() {
             add(*n, (true, true), true);

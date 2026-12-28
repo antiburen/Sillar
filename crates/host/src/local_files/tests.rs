@@ -258,6 +258,17 @@ fn each_file_has_its_own_storage_key() {
     framed.top_file = plain.top_file.clone();
     assert_eq!(crate::frames::storage_access::storage_partition(&framed, &net), *a);
     assert_eq!(crate::storage_events::session_partition(true, &framed), *a);
+    // Y lo que ese marco pide borrar con `Clear-Site-Data` es eso. El sitio de arriba de un archivo
+    // es opaco y propio del documento: el de otro no llega a lo suyo.
+    let cleared = |top: &Site, docs: &[&DocContext]| {
+        let origin = Url::parse("https://a.example/").unwrap().origin();
+        let clear = sillar_net::DataClear { origin, top: top.clone(), storage: true, cache: false };
+        crate::site_data::cleared_areas(&clear, docs.iter().copied(), &net)
+    };
+    assert_eq!(cleared(&plain.top_site, &[&web, &plain]), (a.to_string(), a.to_string()));
+    let another = load(0);
+    assert_ne!(cleared(&another.top_site, &[&web, &plain]).0, *a);
+    assert_eq!(cleared(&web.top_site, &[&web, &plain]), ("https://a.example".into(), String::new()));
     // El documento de otro, cargado con la carpeta que le pasa este, tiene la clave suya.
     let next = Url::parse(&file_url(&base.join("b.html"))).unwrap();
     let folder = Arc::new(sillar_net::LocalFolder { shown: base.clone(), root: base.canonicalize().unwrap(), deep: true, lent: true });
