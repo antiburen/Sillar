@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Sillar
+GenericName=Web Browser
+GenericName[es]=Navegador web
+Comment=Browse the web
+Comment[es]=Navega por la web
+Keywords=web;browser;internet;
+Keywords[es]=web;navegador;internet;
+Exec=sillar --single-argument %U
+Icon=sillar
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=sillar

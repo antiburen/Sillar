@@ -1,8 +1,8 @@
 //! Herramientas del proyecto: `cargo x <orden>` (alias en `.cargo/config.toml`).
 //!
 //! Todo en Rust y sin codigo de terceros: comprobaciones, niveles de prueba, minimos de las suites
-//! externas, vigilancia de los cambios en las pruebas y firma de las actualizaciones. Ver
-//! `crates/xtask/README.md`.
+//! externas, vigilancia de los cambios en las pruebas, firma de las actualizaciones y paquete `.deb`.
+//! Ver `crates/xtask/README.md`.
 
 #![forbid(unsafe_code)]
 
@@ -17,8 +17,11 @@ mod comprobar;
 mod confianza;
 mod confinamiento;
 mod corredor;
+mod deb;
+mod deb_formatos;
 mod diff;
 mod ejecucion;
+mod elf;
 mod grafo;
 mod guiones;
 mod historial;
@@ -107,6 +110,12 @@ cargo x <orden>
       encodings.json e index-*.txt del Encoding Standard descargados en <carpeta>. Con --comprobar
       no escribe: falla si los del repositorio no coinciden.
 
+  deb [--exe <ejecutable>] [--salida <carpeta>] [--exigir]
+      El paquete de Debian y Ubuntu (sillar_<version>_amd64.deb y su .sha256) a partir del ejecutable de
+      release ya compilado (por omision, el de la carpeta de compilacion), en `<compilacion>/deb`. Las
+      fechas son las de SOURCE_DATE_EPOCH o, sin ella, fijas: del mismo ejecutable sale el mismo archivo.
+      Con --exigir falla si el ejecutable pide una glibc posterior a la minima (2.35).
+
   clave nueva raiz-a|raiz-b|publicacion <carpeta>
       Crea una clave de firma de las actualizaciones: la privada cifrada con una frase que se teclea
       sin eco, y la publica. La carpeta esta fuera de cualquier repositorio. Una raiz ensena su semilla para
@@ -174,6 +183,7 @@ fn main() -> ExitCode {
             print!("{}", historial::informe(&historial::leer(&raiz)));
             true
         }
+        Some("deb") => decir(deb::ejecutar(&raiz, &args[1..])),
         Some("codificaciones") => codificaciones::ejecutar(&raiz, args.get(1), tiene("--comprobar")),
         Some("formato-pendiente") => comprobar::formato_pendiente(&raiz, tiene("--crear")),
         Some("clave") => decir(claves::ejecutar(&raiz, &args[1..], &mut claves::Terminal)),

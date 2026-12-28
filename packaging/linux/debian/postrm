@@ -1,0 +1,9 @@
+#!/bin/sh
+# Al purgar, lo que AppArmor compilo del perfil (el perfil lo borra dpkg, por ser un conffile).
+set -e
+
+if [ "$1" = purge ]; then
+    rm -f /var/cache/apparmor/sillar /var/cache/apparmor/*/sillar
+fi
+
+exit 0

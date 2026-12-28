@@ -4,7 +4,8 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 `cargo x ayuda` (help) lists the commands). It is not part of the browser.
 
 ## Allowed dependencies
-`sillar-update`, `sillar-crypto` and `sillar-sys`, only for signing updates. `#![forbid(unsafe_code)]`.
+`sillar-update`, `sillar-crypto` and `sillar-sys` for signing updates; `sillar-codec` (and `sillar-crypto`) for the
+`.deb` package. `#![forbid(unsafe_code)]`.
 
 ## Commands
 - `cargo x clave nueva|recuperar|autorizar` (key: new, recover, authorize): the signing keys of the updates. The private key is written encrypted
@@ -15,6 +16,12 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 - `cargo x publicacion preparar|firmar|comprobar|renovar|detener` (release: prepare, sign, check, renew, halt): the
   signed manifest, checked with the browser's own `sillar-update`. Nothing is uploaded. See
   `docs/estado/actualizaciones.md`.
+- `cargo x deb [--exe f] [--salida d] [--exigir]`: the Debian and Ubuntu package, built from an existing release
+  executable with the files of `packaging/linux/` (`ar`, `tar` and PNG written here, gzip from `sillar-codec`). The
+  `Depends` line comes from the executable itself; an unknown library or symbol version is an error. Dates come from
+  `SOURCE_DATE_EPOCH` (fixed without it), so the same executable gives the same bytes. It refuses an executable that
+  carries the home or repository path (build with `--remap-path-prefix`) or the test hooks; `--exigir` also refuses
+  one that needs a glibc newer than 2.35.
 - `cargo x comprobar [--sin-formato] [--sin-clippy]` (check; the flags skip formatting and clippy):
   - formatting (the `pruebas/formato-pendiente.txt` list, files still pending formatting, only shrinks) and clippy with `-D warnings`;
   - `unsafe` only in the crates listed in `CRATES_UNSAFE` (`src/confinamiento.rs`: `crates/sys`, `crates/arch`; the workspace lints
@@ -97,5 +104,5 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
 ## Key files
 `src/comprobar.rs`, `src/confinamiento.rs`, `src/capas.rs`, `src/api.rs`, `src/vigilar.rs`, `src/alcance.rs`, `src/probar.rs`,
 `src/corredor.rs`, `src/historial.rs`, `src/ejecucion.rs`, `src/presupuestos.rs`, `src/suites.rs`,
-`src/tabla.rs`, `src/minimos.rs`, `src/grafo.rs`, `src/protocolo.rs`, `src/archivos.rs`, `src/diff.rs`, `src/json.rs`,
+`src/tabla.rs`, `src/deb.rs`, `src/deb_formatos.rs`, `src/elf.rs`, `src/minimos.rs`, `src/grafo.rs`, `src/protocolo.rs`, `src/archivos.rs`, `src/diff.rs`, `src/json.rs`,
 `src/toml.rs`.

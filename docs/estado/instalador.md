@@ -26,3 +26,18 @@ No probado o pendiente:
   mano. Que no haga falta `VCRUNTIME140.dll` lo comprueba el empaquetado; la busqueda en System32, nadie.
 - Sin firma digital: Windows avisa al abrir lo descargado.
 - Las pantallas son cuadros de mensaje de Windows, sin barra de progreso.
+
+## Linux
+
+Paquete `.deb` para Ubuntu 22.04 y Debian 12 o posteriores, x86-64 (núcleo 5.15), que crea `cargo x deb`. Instala el
+programa en `/opt/sillar` con el enlace `/usr/bin/sillar`, la entrada del escritorio, los iconos, la ficha AppStream
+y el perfil de AppArmor `/etc/apparmor.d/sillar`; se ofrece como `x-www-browser` y `gnome-www-browser` con la
+prioridad más baja. Las actualizaciones las lleva el sistema de paquetes. Quitarlo no toca los perfiles de usuario.
+
+No probado o pendiente:
+- Instalar, actualizar, quitar y purgar en un sistema de verdad.
+- El perfil usa `abi/4.0` y `userns`, de AppArmor 4: con el de Ubuntu 22.04 y Debian 12 (3.0) no se espera que se
+  pueda leer. La instalación no falla, pero el servicio `apparmor` puede dar error al arrancar por ese archivo.
+- Sin firma y sin repositorio. `Maintainer` va sin dirección de correo.
+- El ejecutable va con su tabla de símbolos y no hay página de manual.
+- Una ruta de archivo que no sea una URL `file:` en la línea de órdenes no se reconoce en Linux.

@@ -10,8 +10,9 @@ license.workspace = true
 name = "xtask"
 path = "src/main.rs"
 
-# Solo para las claves y la publicacion de las actualizaciones.
+# Las claves y la publicacion de las actualizaciones; `codec`, para comprimir el paquete `.deb`.
 [dependencies]
+sillar-codec.workspace = true
 sillar-crypto.workspace = true
 sillar-sys.workspace = true
 sillar-update.workspace = true

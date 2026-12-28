@@ -1413,6 +1413,7 @@ version = "0.1.0"
 name = "sillar-xtask"
 version = "0.1.0"
 dependencies = [
+ "sillar-codec",
  "sillar-crypto",
  "sillar-sys",
  "sillar-update",

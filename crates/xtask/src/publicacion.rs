@@ -19,7 +19,7 @@ const RAMPA_HORAS: u32 = 72;
 const HOLGURA: u64 = 24 * 3600;
 /// El Windows mas viejo en el que se instala.
 const WINDOWS_MIN: &str = "10.0.22000";
-const REPOSITORIO: &str = "https://github.com/sillar-dev/Sillar";
+pub(crate) const REPOSITORIO: &str = "https://github.com/sillar-dev/Sillar";
 
 const USO: &str = "cargo x publicacion preparar|firmar|comprobar|renovar|detener (ver `cargo x ayuda`)";
 
@@ -57,7 +57,7 @@ fn confianza(a: &Argumentos) -> Result<Trust, String> {
 }
 
 /// La version de `[workspace.package]`.
-fn version_del_proyecto(raiz: &Path) -> Result<Version, String> {
+pub(crate) fn version_del_proyecto(raiz: &Path) -> Result<Version, String> {
     let texto = std::fs::read_to_string(raiz.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     toml::leer(&texto)
         .iter()
@@ -93,8 +93,8 @@ fn autorizacion_de(ruta: &str) -> Result<Authorization, String> {
     Authorization::parse_line(linea).map_err(|e| format!("{ruta}: {e}"))
 }
 
-/// `AAAA-MM-DD HH:MM UTC` (el algoritmo civil de H. Hinnant).
-fn fecha(segundos: u64) -> String {
+/// Ano, mes y dia en UTC (el algoritmo civil de H. Hinnant).
+pub(crate) fn civil(segundos: u64) -> (u64, u64, u64) {
     let dias = segundos / 86_400 + 719_468;
     let (era, d) = (dias / 146_097, dias % 146_097);
     let a = (d - d / 1_460 + d / 36_524 - d / 146_096) / 365;
@@ -103,6 +103,12 @@ fn fecha(segundos: u64) -> String {
     let dia = del_ano - (153 * m + 2) / 5 + 1;
     let mes = if m < 10 { m + 3 } else { m - 9 };
     let ano = era * 400 + a + u64::from(mes <= 2);
+    (ano, mes, dia)
+}
+
+/// `AAAA-MM-DD HH:MM UTC`.
+fn fecha(segundos: u64) -> String {
+    let (ano, mes, dia) = civil(segundos);
     format!("{ano:04}-{mes:02}-{dia:02} {:02}:{:02} UTC", segundos / 3600 % 24, segundos / 60 % 60)
 }
 

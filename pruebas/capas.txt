@@ -42,7 +42,7 @@ crate sillar-webgl      0  dev:sillar-sys dev:sillar-sys-gpu
 crate sillar-shmem      3  sillar-sys
 crate sillar-codecs     1  sillar-arch dev:sillar-sys dev:sillar-crypto dev:sillar-media dev:sillar-opus
 crate sillar-opus       1  sillar-arch dev:sillar-sys
-crate sillar-xtask      5  sillar-crypto sillar-sys sillar-update
+crate sillar-xtask      5  sillar-codec sillar-crypto sillar-sys sillar-update
 crate sillar-css-syntax 0
 # Hilos comunes de decodificacion de un proceso.
 crate sillar-pool       0

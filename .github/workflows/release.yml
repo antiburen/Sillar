@@ -2,7 +2,7 @@ name: Release
 
 # Compila el ejecutable de Windows y lo deja en una release en borrador (draft): la publica el dueño
 # después de comprobarla. La etiqueta tiene que ser la versión de Cargo.toml (v0.1.0); a mano
-# (workflow_dispatch) se admite además con "-prueba" detrás.
+# (workflow_dispatch) se admite además con "-prueba" detrás, y se puede pedir también el paquete .deb.
 on:
   push:
     tags: ["v*"]
@@ -11,8 +11,12 @@ on:
       tag:
         description: "Etiqueta de la release: v<versión de Cargo.toml>, con o sin -prueba (se crea al publicar el borrador)"
         required: true
+      linux:
+        description: "Añadir también el paquete .deb de Linux"
+        type: boolean
+        default: false
 
-# Sin acciones de terceros: solo las herramientas que ya trae el runner (git, rustup, gh, pwsh).
+# Sin acciones de terceros: solo las herramientas que ya trae el runner (git, rustup, gh, pwsh, dpkg-deb).
 # Es el unico workflow con permiso de escritura.
 permissions:
   contents: write
@@ -104,3 +108,53 @@ jobs:
             gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" \
               --title "Sillar $TAG" --notes-file notes-fijas.md --generate-notes
           fi
+
+  # Despues del de Windows, que comprueba la etiqueta y crea el borrador: este solo le anade archivos.
+  # En ubuntu-22.04, la glibc mas antigua que se admite.
+  deb:
+    if: github.event_name == 'workflow_dispatch' && inputs.linux
+    needs: release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Obtener el código
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - name: Rust estable
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc -vV
+      - name: Compilar
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$PWD=. --remap-path-prefix=$HOME/.cargo=.cargo --remap-path-prefix=$HOME/.rustup=.rustup"
+          cargo build --release --locked -p sillar
+      # La fecha del paquete es la del commit. --exigir: falla si el ejecutable pide una glibc posterior.
+      - name: Empaquetar
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" cargo x deb --exigir --salida dist
+          ls -l dist
+      - name: Comprobar el paquete
+        run: |
+          dpkg-deb -I dist/*.deb
+          dpkg-deb -c dist/*.deb
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/deb"
+          cmp "$RUNNER_TEMP/deb/opt/sillar/sillar" target/release/sillar
+          (cd dist && sha256sum -c ./*.sha256)
+      # El permiso de escritura solo llega a este paso: compilar no lo necesita.
+      - name: Añadir al borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Lo ya publicado no se cambia, y el borrador tiene que ser del mismo commit.
+          datos="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')"
+          if [ "$datos" != "true $GITHUB_SHA" ]; then echo "La release $TAG no es un borrador de este commit"; exit 1; fi
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Instalar o actualizar. Sin AppArmor o sin escritorio no hay nada que hacer y no falla.
+set -e
+
+if [ "$1" = configure ]; then
+    # Prioridad 1, la mas baja: solo queda de navegador si no habia otro, y lo elegido a mano no se toca.
+    if command -v update-alternatives >/dev/null 2>&1; then
+        update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/sillar 1
+        update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/sillar 1
+    fi
+
+    # Cargar el perfil sin esperar al reinicio. Un AppArmor anterior al 4 no entiende `userns` (y
+    # tampoco le quita a nadie los espacios de usuario): no se carga.
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null 2>&1; then
+        if apparmor_parser -Q -K /etc/apparmor.d/sillar >/dev/null 2>&1; then
+            apparmor_parser -r -T -W /etc/apparmor.d/sillar || echo "sillar: the AppArmor profile could not be loaded" >&2
+        else
+            echo "sillar: this AppArmor cannot read the profile of Sillar; not loaded" >&2
+        fi
+    fi
+fi
+
+exit 0

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sillar_dev.Sillar</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Sillar</name>
+  <summary>Web browser written from scratch</summary>
+  <summary xml:lang="es">Navegador web escrito desde cero</summary>
+  <description>
+    <p>Sillar is a web browser written from scratch in Rust, with no third-party crates.</p>
+    <p xml:lang="es">Sillar es un navegador web escrito desde cero en Rust, sin crates de terceros.</p>
+    <p>This is early development software: it is not ready for daily use and has had no security audit.</p>
+    <p xml:lang="es">Es una versión temprana: no está lista para el uso diario y no ha pasado ninguna auditoría de seguridad.</p>
+  </description>
+  <developer id="io.github.sillar_dev">
+    <name>sillar-dev</name>
+  </developer>
+  <url type="homepage">https://github.com/sillar-dev/Sillar</url>
+  <launchable type="desktop-id">sillar.desktop</launchable>
+  <provides>
+    <binary>sillar</binary>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@FECHA@"/>
+  </releases>
+</component>
