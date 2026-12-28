@@ -158,6 +158,15 @@ let n = 0, vt = null;
 onpagereveal = e => { vt = e.viewTransition; document.title = q.get('p') + ++n + (vt ? 'vt' : 'sin'); };
 </script>"#;
 
+/// `p=x` tarda en su `pagehide`, y con el la respuesta a la orden de congelarse. `p=r`, al volver
+/// de la cache, va adelante en el acto.
+const SLOW: &str = r#"<!doctype html><script>
+const p = new URLSearchParams(location.search).get('p');
+let n = 0;
+onpagehide = () => { if (p !== 'x') return; const end = Date.now() + 1500; while (Date.now() < end); };
+onpageshow = e => { document.title = p + ++n; if (p === 'r' && e.persisted) history.forward(); };
+</script><p>x</p>"#;
+
 fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
     while let Some(head) = read_request(s) {
         let path = head.split(' ').nth(1).unwrap_or("/").to_string();
@@ -208,6 +217,7 @@ fn serve(s: &mut TcpStream, b: u16, log: &Mutex<Vec<String>>) {
             "/vt" if param("marco") == "1" => format!("<!doctype html>{MOVING}<iframe src='/vt?p=f'></iframe>"),
             "/vt" => format!("<!doctype html>{MOVING}"),
             "/s" => format!("<!doctype html>{SWAPS}<p>x</p>"),
+            "/lenta" => SLOW.to_string(),
             "/log" => {
                 log.lock().unwrap().push(format!("{} {}", param("who"), param("seq")));
                 String::new()
@@ -480,6 +490,25 @@ fn what_a_document_writes_on_leaving_is_there_for_the_one_shown_next() {
     let second: Vec<&str> = first.iter().copied().chain(["a:swap", "a:hide", "a:back", "a:reveal"]).collect();
     assert_eq!(trail(1), second);
     assert_eq!(trail(2), ["x:load", "x:show", "x:swap", "x:hide", "x:back", "x:reveal"]);
+}
+
+/// Recorrer hacia un documento que aun no ha contestado si se congelo no lo descarta: el
+/// recorrido espera la respuesta y vuelve a el desde la cache. Otra navegacion entretanto gana.
+#[test]
+fn a_traversal_waits_for_the_page_that_is_still_being_frozen() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let s = sites();
+    let (here, there) = (format!("http://127.0.0.1:{}", s.a), format!("http://127.0.0.2:{}/lenta?p=x", s.b));
+    let out = format!("navegar {there}\nesperar_titulo x1 120\nesperar_carga\nesperar_cache 1 120\n");
+    let script = format!(
+        "navegar {here}/lenta?p=a\nesperar_titulo a1 120\nesperar_carga\n{out}\
+         orden volver\nesperar_titulo a2 120\norden avanzar\nnavegar {here}/fin?n=0\nesperar_titulo hecho 120\nesperar_carga\ntitulo titulos.txt\n\
+         navegar {here}/lenta?p=r\nesperar_titulo r1 120\nesperar_carga\n{out}\
+         js history.back()\nesperar_titulo x2 120\ntitulo titulos.txt\nsalir\n"
+    );
+    assert_eq!(run("lenta", &script), ["hecho", "x2"]);
 }
 
 /// Hacia un documento sin su origen y desde el, `pageswap` no dice nada ni `navigation.activation`

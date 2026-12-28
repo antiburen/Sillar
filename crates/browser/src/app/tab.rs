@@ -291,6 +291,9 @@ pub struct Tab {
     pub(crate) pending_state: Option<(Origin, Vec<u8>)>,
     /// Recorrido que el documento aun puede cancelar, y el `input_seq` del ultimo cancelado.
     pub(crate) pending_traversal: Option<crate::history::PendingTraversal>,
+    /// Un recorrido que espera a que el renderer diga si congelo la pagina a la que vuelve: esa
+    /// pagina, la clave de la entrada y si lo pidio el usuario.
+    pub(crate) awaiting: Option<(PageId, String, bool)>,
     pub(crate) canceled_at: u64,
 }
 
@@ -348,6 +351,7 @@ impl Tab {
             held: None,
             pending_state: None,
             pending_traversal: None,
+            awaiting: None,
             canceled_at: 0,
         }
     }
