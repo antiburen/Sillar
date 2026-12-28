@@ -247,8 +247,44 @@ pub(crate) fn connect(addrs: Vec<SocketAddr>, timeout: Duration, cancel: &Atomic
 /// Transporte: TCP sin cifrar, TLS de Schannel o TLS 1.3 propio (`crate::tls`).
 pub(crate) enum Stream {
     Plain(TcpStream),
-    Tls(Box<sillar_sys::tls::TlsStream<TcpStream>>),
+    Tls(Box<sillar_sys::tls::TlsStream<Sock>>),
     Own(Box<crate::tls::OwnStream>),
+}
+
+/// El TCP de debajo de un TLS. Con `now`, leer sin que haya llegado nada da `WouldBlock` en vez de
+/// esperar (ver [`Stream::read_now`]); las escrituras no cambian.
+pub(crate) struct Sock {
+    tcp: TcpStream,
+    now: bool,
+}
+
+impl Sock {
+    pub(crate) fn new(tcp: TcpStream) -> Sock {
+        Sock { tcp, now: false }
+    }
+}
+
+impl Read for Sock {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.now { read_arrived(&mut self.tcp, buf) } else { self.tcp.read(buf) }
+    }
+}
+
+impl Write for Sock {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.tcp.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
+/// Lee lo que ya llego; `WouldBlock` si no hay nada. Si no se puede mirar, lee como siempre.
+fn read_arrived(tcp: &mut TcpStream, buf: &mut [u8]) -> std::io::Result<usize> {
+    if matches!(sillar_sys::net::wait_readable(tcp, None, Some(Duration::ZERO)), Ok((false, _))) {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    tcp.read(buf)
 }
 
 /// Lo que hay por leer en un socket en reposo.
@@ -262,8 +298,29 @@ impl Stream {
     pub(crate) fn tcp(&self) -> &TcpStream {
         match self {
             Stream::Plain(s) => s,
-            Stream::Tls(t) => t.get_ref(),
-            Stream::Own(t) => t.stream.get_ref(),
+            Stream::Tls(t) => &t.get_ref().tcp,
+            Stream::Own(t) => &t.stream.get_ref().tcp,
+        }
+    }
+
+    /// Lee sin esperar: lo que el TLS ya tenga descifrado o lo que haya llegado al socket, y si no
+    /// hay un registro entero, `WouldBlock` (lo leido a medias se queda para la vez siguiente). Tras
+    /// un `WouldBlock` se puede esperar al socket sin dejar nada atras.
+    pub(crate) fn read_now(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Stream::Plain(s) => read_arrived(s, buf),
+            Stream::Tls(t) => {
+                t.get_mut().now = true;
+                let read = t.read(buf);
+                t.get_mut().now = false;
+                read
+            }
+            Stream::Own(t) => {
+                t.stream.get_mut().now = true;
+                let read = t.stream.read(buf);
+                t.stream.get_mut().now = false;
+                read
+            }
         }
     }
 
@@ -278,11 +335,6 @@ impl Stream {
 
     pub(crate) fn set_read_timeout(&self, d: Option<Duration>) {
         let _ = self.tcp().set_read_timeout(d);
-    }
-
-    /// Seguro que no ha llegado nada: leer ahora esperaria.
-    pub(crate) fn nothing_to_read(&self) -> bool {
-        self.peek() == Some(Pending::Nothing)
     }
 
     /// Una conexion en reposo es inservible si el servidor la cerro o envio algo sin pedirlo.
@@ -375,6 +427,59 @@ mod tests {
         assert_eq!(s.tcp().try_clone().unwrap().read(&mut b).unwrap(), 1);
         assert_eq!(s.tcp().peek(&mut b).unwrap(), 0);
         assert!(s.is_stale() && s.is_closed());
+    }
+
+    /// Lo que el TLS ya tiene leido del socket sale sin esperar, y sin nada `read_now` no espera.
+    /// Entre medias solo se duerme mirando el socket, como hace HTTP/2.
+    #[test]
+    fn read_now_leaves_nothing_behind_in_tls() {
+        use sillar_crypto::fachada::{self, Curve};
+        use sillar_tls::server::{self, Ca, CaVerifier, Setup};
+        use std::io::{ErrorKind, Read, Write};
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let ca = Ca::new();
+        let key = fachada::ec_generate(Curve::P256).unwrap();
+        let chain = vec![ca.issue(&key, &["prueba.test"], now - 86_400, now + 86_400)];
+        let setup = Setup { chain, key, suite: sillar_tls::CipherSuite::AES_128_GCM_SHA256, alpn: Vec::new(), faults: Default::default(), http_reply: None };
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut s = server::accept(l.accept().unwrap().0, &setup).unwrap();
+            // Tres registros seguidos, y despues nada hasta que el cliente cierre.
+            for part in [b"uno ", b"dos ", b"tres"] {
+                s.write_all(part).unwrap();
+            }
+            let _ = s.read(&mut [0; 1]);
+        });
+        let mut config = sillar_tls::ClientConfig::new(std::sync::Arc::new(CaVerifier(ca.public())));
+        config.now = Some(now);
+        let tls = sillar_tls::TlsStream::connect(Sock::new(TcpStream::connect(addr).unwrap()), std::sync::Arc::new(config), "prueba.test").unwrap();
+        let info = sillar_sys::tls::ConnectionInfo {
+            version: sillar_sys::tls::TlsVersion::Tls13,
+            cipher_suite: String::new(),
+            alpn: None,
+            chain: Vec::new(),
+            revocation_checked: false,
+        };
+        let mut stream = Stream::Own(Box::new(crate::tls::OwnStream { stream: tls, info }));
+        let waker = crate::wake::Waker::new();
+        let mut got = Vec::new();
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        while got.len() < 12 {
+            let mut b = [0u8; 3];
+            match stream.read_now(&mut b) {
+                Ok(n) => got.extend_from_slice(&b[..n]),
+                Err(e) => {
+                    assert_eq!(e.kind(), ErrorKind::WouldBlock);
+                    assert!(std::time::Instant::now() < until, "quedo algo sin entregar: {got:?}");
+                    waker.wait(stream.tcp(), Some(until));
+                }
+            }
+        }
+        assert_eq!(got, b"uno dos tres");
+        assert_eq!(stream.read_now(&mut [0; 3]).map_err(|e| e.kind()), Err(ErrorKind::WouldBlock));
+        stream.shutdown();
+        server.join().unwrap();
     }
 
     #[test]

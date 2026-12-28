@@ -11,7 +11,7 @@
 //! `protocol_version` sin cifrar al primer ClientHello) se repite la conexion con Schannel; cualquier
 //! otro fallo, incluida una rebaja marcada por el servidor o esa alerta mas tarde, es definitivo.
 
-use crate::connect::Stream;
+use crate::connect::{Sock, Stream};
 use crate::error::NetError;
 use crate::error::TimeoutPhase;
 use crate::roots::{RootsVerifier, system_anchors};
@@ -101,7 +101,7 @@ impl CertVerifier for WindowsVerifier {
 
 /// Flujo con el TLS propio y su informacion, en el formato de la de Schannel.
 pub(crate) struct OwnStream {
-    pub(crate) stream: sillar_tls::TlsStream<TcpStream>,
+    pub(crate) stream: sillar_tls::TlsStream<Sock>,
     pub(crate) info: ConnectionInfo,
 }
 
@@ -178,7 +178,7 @@ fn own(tcp: TcpStream, host: &str, alpn: &[&[u8]]) -> Result<Own, NetError> {
     cfg.now = Some(now());
     // Con Windows la revocacion la pregunta su cadena; sin ella solo queda la respuesta grapada.
     cfg.ocsp_stapling = local;
-    match sillar_tls::TlsStream::connect(tcp, Arc::new(cfg), host) {
+    match sillar_tls::TlsStream::connect(Sock::new(tcp), Arc::new(cfg), host) {
         Ok(s) => {
             let i = s.info().cloned().ok_or(NetError::Protocol("TLS: sin datos de la conexion".into()))?;
             let chain = match recorded.take() {
@@ -244,7 +244,7 @@ pub(crate) fn handshake(
     } else {
         tcp
     };
-    let tls = SchannelStream::connect(tcp, host, alpn).map_err(NetError::from_tls)?;
+    let tls = SchannelStream::connect(Sock::new(tcp), host, alpn).map_err(NetError::from_tls)?;
     Ok(Stream::Tls(Box::new(tls)))
 }
 

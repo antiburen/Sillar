@@ -46,6 +46,7 @@ pub mod time;
 pub mod timing;
 mod tls;
 pub mod uploads;
+mod wake;
 pub mod ws;
 mod wsframe;
 

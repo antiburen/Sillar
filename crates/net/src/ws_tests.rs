@@ -548,3 +548,50 @@ fn cookies_are_sent_and_stored() {
     ws.close(Some(1000), "");
     srv.finish();
 }
+
+/// Ociosas no dan vueltas (antes, una cada 30 ms), y enviar, cortar o soltar las despierta: nada
+/// vence mientras tanto.
+#[test]
+fn idle_sockets_do_not_turn_and_wake_for_orders() {
+    let open = || {
+        let (seen, events) = std::sync::mpsc::channel();
+        let srv = serve(move |mut s| {
+            handshake(&mut s, &Hs::default());
+            s.set_read_timeout(Some(Duration::from_secs(120))).unwrap();
+            loop {
+                let mut b = [0u8; 64];
+                match s.read(&mut b) {
+                    Ok(n) if n > 0 => seen.send("datos").unwrap(),
+                    _ => return seen.send("cierre").unwrap(),
+                }
+            }
+        });
+        let mut req = WsRequest::new(srv.url());
+        req.initiator = Some(Url::parse("http://pagina.test/").unwrap().origin());
+        req.initiator_address_space = AddressSpace::Local;
+        let mut ws = client().websocket(req);
+        assert!(matches!(ws.recv_timeout(Duration::from_secs(60)), Ok(Some(WsEvent::Open { .. }))));
+        (ws, events, srv)
+    };
+    let all: Vec<_> = (0..10).map(|_| open()).collect();
+    let turns = || all.iter().map(|(ws, _, _)| ws.ctl.sh.turns.load(Ordering::SeqCst)).sum::<usize>();
+    std::thread::sleep(Duration::from_millis(200));
+    let before = turns();
+    std::thread::sleep(Duration::from_millis(500));
+    let spun = turns() - before;
+    assert!(spun <= 10, "{spun} vueltas sin nada que hacer");
+    for (i, (ws, events, srv)) in all.into_iter().enumerate() {
+        let next = || events.recv_timeout(Duration::from_secs(60)).expect("el servidor no recibio nada mas");
+        ws.send_text("x".into()).unwrap();
+        assert_eq!(next(), "datos");
+        if i % 2 == 0 {
+            ws.abort();
+            assert_eq!(next(), "cierre");
+            drop(ws);
+        } else {
+            drop(ws);
+            assert_eq!(next(), "cierre");
+        }
+        srv.finish();
+    }
+}

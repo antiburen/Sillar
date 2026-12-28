@@ -9,8 +9,9 @@ use crate::h1::Ctx;
 use crate::headers::{Headers, is_token, isomorphic_decode};
 use crate::pipe::Feed;
 use crate::request::{Body, UploadProgress};
+use crate::wake::{self, Waker};
 use std::collections::{HashMap, VecDeque};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -44,8 +45,9 @@ const UPLOAD_ROUNDS: usize = 8;
 const DEFAULT_MAX_CONCURRENT: usize = 100;
 /// Espera al lector de un cuerpo del disco antes de volver a mirar el socket.
 const FEED_POLL: Duration = Duration::from_millis(5);
-/// Espera de lectura en cada vuelta del bucle.
-const LOOP_POLL: Duration = Duration::from_millis(20);
+/// Plazo de las lecturas que si esperan: el bucle lee sin esperar, y solo lo hace una renegociacion
+/// de TLS que cae dentro de una escritura.
+const READ_WAIT: Duration = Duration::from_secs(10);
 /// Plazo para recibir los SETTINGS iniciales del servidor.
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(10);
 /// Sin recibir nada durante esto, la peticion siguiente va precedida de un PING (como Chrome).
@@ -101,11 +103,26 @@ enum Cmd {
 struct Shared {
     usable: AtomicBool,
     active: AtomicUsize,
+    /// Vueltas que ha dado el hilo: una conexion ociosa no da ninguna.
+    #[cfg(test)]
+    turns: AtomicUsize,
+}
+
+impl Shared {
+    fn new() -> Shared {
+        Shared {
+            usable: AtomicBool::new(true),
+            active: AtomicUsize::new(0),
+            #[cfg(test)]
+            turns: AtomicUsize::new(0),
+        }
+    }
 }
 
 /// Manejador compartible de una conexion HTTP/2.
 pub(crate) struct H2Conn {
-    tx: Mutex<Sender<Cmd>>,
+    /// Cada orden despierta al hilo de la conexion, y soltar el ultimo emisor tambien.
+    tx: Mutex<wake::Sender<Cmd>>,
     shared: Arc<Shared>,
     next_key: AtomicU64,
     pub remote: Option<std::net::SocketAddr>,
@@ -118,8 +135,10 @@ impl H2Conn {
         let remote = stream.tcp().peer_addr().ok();
         let tls = stream.tls_info().cloned();
         let (tx, rx) = mpsc::channel();
-        let shared = Arc::new(Shared { usable: AtomicBool::new(true), active: AtomicUsize::new(0) });
-        let mut worker = Worker::new(stream, rx, shared.clone(), idle_timeout);
+        let waker = Waker::new();
+        let tx = wake::Sender::new(tx, waker.clone());
+        let shared = Arc::new(Shared::new());
+        let mut worker = Worker::new(stream, rx, waker, shared.clone(), idle_timeout);
         worker.send_preface()?;
         std::thread::Builder::new().name("sillar-h2".into()).spawn(move || worker.run()).map_err(|_| NetError::Io(std::io::ErrorKind::OutOfMemory))?;
         Ok(Arc::new(H2Conn { tx: Mutex::new(tx), shared, next_key: AtomicU64::new(1), remote, tls }))
@@ -149,7 +168,7 @@ impl H2Conn {
 pub(crate) struct H2Stream {
     key: u64,
     rx: Receiver<StreamEvent>,
-    tx: Sender<Cmd>,
+    tx: wake::Sender<Cmd>,
     sent: Arc<AtomicBool>,
     moved: Arc<AtomicUsize>,
     finished: bool,
@@ -267,6 +286,8 @@ struct HeaderBlock {
 struct Worker {
     stream: Stream,
     rx: Receiver<Cmd>,
+    /// Con lo que duerme: lo despiertan las ordenes de `rx`.
+    waker: Arc<Waker>,
     shared: Arc<Shared>,
     idle_timeout: Duration,
     rbuf: Vec<u8>,
@@ -315,13 +336,14 @@ fn is_disconnect(kind: std::io::ErrorKind) -> bool {
 struct ConnError(ErrorCode, String);
 
 impl Worker {
-    fn new(stream: Stream, rx: Receiver<Cmd>, shared: Arc<Shared>, idle_timeout: Duration) -> Worker {
-        stream.set_read_timeout(Some(LOOP_POLL));
+    fn new(stream: Stream, rx: Receiver<Cmd>, waker: Arc<Waker>, shared: Arc<Shared>, idle_timeout: Duration) -> Worker {
+        stream.set_read_timeout(Some(READ_WAIT));
         let _ = stream.tcp().set_write_timeout(Some(Duration::from_secs(30)));
         let now = Instant::now();
         Worker {
             stream,
             rx,
+            waker,
             shared,
             idle_timeout,
             rbuf: Vec::with_capacity(64 * 1024),
@@ -411,8 +433,11 @@ impl Worker {
     fn run_loop(&mut self) -> Result<(), ConnError> {
         let mut buf = vec![0u8; 32 * 1024];
         loop {
+            #[cfg(test)]
+            self.shared.turns.fetch_add(1, Ordering::SeqCst);
             self.process_commands()?;
             self.open_pending()?;
+            let open = self.streams.len();
             self.send_bodies();
             self.replenish();
             if !self.flush()? {
@@ -439,19 +464,9 @@ impl Worker {
             if !self.got_settings && self.started.elapsed() > SETTINGS_TIMEOUT {
                 return Err(ConnError(ErrorCode::SettingsTimeout, "sin SETTINGS".into()));
             }
-            // Con cuerpo por salir no se espera al socket, que puede no traer nada en mucho rato: se
-            // lee solo lo que ya llego. Y si lo que falta es que el disco lo de, se espera al
-            // lector, que despierta a este hilo en cuanto lo tiene.
             let sending = self.can_send();
-            let read = if (sending || self.wants_disk()) && self.stream.nothing_to_read() {
-                if !sending {
-                    self.wait_for_disk();
-                }
-                Err(std::io::ErrorKind::WouldBlock.into())
-            } else {
-                self.stream.read(&mut buf)
-            };
-            match read {
+            let mut quiet = false;
+            match self.stream.read_now(&mut buf) {
                 Ok(0) => {
                     // Cierre del servidor: `run` avisa a los flujos que queden.
                     self.peer_closed = true;
@@ -462,7 +477,7 @@ impl Worker {
                     self.rbuf.extend_from_slice(&buf[..n]);
                     self.process_frames()?;
                 }
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {}
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => quiet = true,
                 Err(e) => {
                     self.peer_closed = is_disconnect(e.kind());
                     return Ok(());
@@ -473,7 +488,26 @@ impl Worker {
                 self.dead = true;
                 return Ok(());
             }
+            // Sin nada que leer ni que mandar, a dormir. Si en esta vuelta se cerro algun flujo,
+            // antes otra: puede haber sitio para uno pendiente o ventana que devolver. Y si lo que
+            // falta es que el disco de el cuerpo, se espera a su lector.
+            if quiet && !sending && self.streams.len() == open {
+                if self.wants_disk() {
+                    self.wait_for_disk();
+                } else {
+                    self.waker.wait(self.stream.tcp(), self.next_deadline());
+                }
+            }
         }
+    }
+
+    /// El primer plazo que vence sin que llegue nada: el de los SETTINGS, el del PING sin contestar
+    /// o el de la conexion ociosa.
+    fn next_deadline(&self) -> Option<Instant> {
+        let settings = (!self.got_settings).then(|| self.started + SETTINGS_TIMEOUT);
+        let ping = self.ping_sent.and_then(|sent| sent.max(self.last_read).checked_add(self.ping_timeout));
+        let idle = (self.streams.is_empty() && self.pending.is_empty()).then(|| self.idle_since.checked_add(self.idle_timeout)).flatten();
+        [settings, ping, idle].into_iter().flatten().min()
     }
 
     fn process_commands(&mut self) -> Result<(), ConnError> {
@@ -1210,6 +1244,7 @@ fn parse_response_fields(fields: &[(Vec<u8>, Vec<u8>)]) -> Result<(u16, Headers)
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::io::Read;
     use std::net::{TcpListener, TcpStream};
 
     /// Servidor HTTP/2 minimo en claro para pruebas: lee prefacio y tramas y responde con `script`.
@@ -1371,6 +1406,185 @@ pub(crate) mod tests {
 
     fn ping_policy(c: &H2Conn, after: Duration, timeout: Duration) {
         c.tx.lock().unwrap().send(Cmd::PingPolicy { after, timeout }).unwrap();
+    }
+
+    /// El limite de las pruebas de espera: solo evita que cuelguen.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    /// Contesta a cada peticion (a la primera, con `half`, solo a medias) y cuenta lo que le llega.
+    fn watched_server(half: bool) -> (std::net::SocketAddr, Receiver<&'static str>) {
+        let (seen, events) = mpsc::channel();
+        let addr = h2_server(move |s, r| {
+            let mut first = half;
+            while let Some((h, p)) = r.frame(s) {
+                match h.kind {
+                    frame::HEADERS => {
+                        let _ = r.dec.decode(&p, 1 << 20);
+                        let _ = seen.send("peticion");
+                        if std::mem::take(&mut first) {
+                            let mut out = Vec::new();
+                            frame::write_frame(&mut out, frame::HEADERS, frame::FLAG_END_HEADERS, h.stream, &resp_headers("200", &[]));
+                            frame::write_frame(&mut out, frame::DATA, 0, h.stream, b"medio");
+                            let _ = s.write_all(&out);
+                        } else {
+                            answer(s, h.stream);
+                        }
+                    }
+                    frame::RST_STREAM => {
+                        let _ = seen.send("reset");
+                    }
+                    _ => {}
+                }
+            }
+            let _ = seen.send("cierre");
+        });
+        (addr, events)
+    }
+
+    fn idle_client(addr: std::net::SocketAddr, idle: Duration) -> Arc<H2Conn> {
+        H2Conn::start(Stream::Plain(TcpStream::connect(addr).unwrap()), idle).unwrap()
+    }
+
+    fn next(events: &Receiver<&'static str>) -> &'static str {
+        events.recv_timeout(PATIENCE).expect("el servidor no recibio nada mas")
+    }
+
+    /// Antes el hilo miraba las ordenes entre lecturas de 20 ms: diez conexiones ociosas daban
+    /// cientos de vueltas por segundo. Y como la conexion ociosa solo tiene el plazo de diez
+    /// minutos, la peticion siguiente sale porque la orden lo despierta.
+    #[test]
+    fn ten_idle_connections_do_not_turn() {
+        let conns: Vec<_> = (0..10)
+            .map(|_| {
+                let (addr, events) = watched_server(false);
+                let c = idle_client(addr, Duration::from_secs(600));
+                assert_eq!(exchange(&c).unwrap(), 200);
+                (c, events)
+            })
+            .collect();
+        let turns = || conns.iter().map(|(c, _)| c.shared.turns.load(Ordering::SeqCst)).sum::<usize>();
+        // Lo que quede del primer intercambio acaba aqui.
+        std::thread::sleep(Duration::from_millis(200));
+        let before = turns();
+        std::thread::sleep(Duration::from_millis(500));
+        let spun = turns() - before;
+        assert!(spun <= 10, "{spun} vueltas sin nada que hacer");
+        for (c, events) in &conns {
+            assert_eq!(next(events), "peticion");
+            assert_eq!(exchange(c).unwrap(), 200);
+            assert_eq!(next(events), "peticion");
+        }
+    }
+
+    /// Con otra respuesta a medias que no manda nada, la peticion y el RST salen por la orden: no
+    /// hay ni datos ni plazo que despierten al hilo.
+    #[test]
+    fn orders_leave_while_a_response_is_silent() {
+        let (addr, events) = watched_server(true);
+        let c = idle_client(addr, Duration::from_secs(600));
+        let cx = ctx();
+        let mut half = c.open(req(), Body::Empty, None).unwrap();
+        assert!(half.wait_head(&cx, PATIENCE).is_ok());
+        assert_eq!(half.next_chunk(&cx).unwrap().unwrap(), b"medio");
+        assert_eq!(next(&events), "peticion");
+        for _ in 0..50 {
+            assert_eq!(exchange(&c).unwrap(), 200);
+            assert_eq!(next(&events), "peticion");
+        }
+        drop(half);
+        assert_eq!(next(&events), "reset");
+        drop(c);
+        assert_eq!(next(&events), "cierre");
+    }
+
+    /// Al consumir, la ventana vuelve aunque el servidor este callado esperandola.
+    #[test]
+    fn consuming_gives_the_window_back_to_a_silent_server() {
+        let (processed, all_in) = mpsc::channel();
+        let addr = h2_server(move |s, r| {
+            let id = r.request(s).unwrap();
+            let mut out = Vec::new();
+            frame::write_frame(&mut out, frame::HEADERS, frame::FLAG_END_HEADERS, id, &resp_headers("200", &[]));
+            // La ventana del flujo entera y un PING: contestado, el cliente lo ha procesado todo.
+            for _ in 0..STREAM_WINDOW / 16384 {
+                frame::write_frame(&mut out, frame::DATA, 0, id, &[0; 16384]);
+            }
+            frame::write_frame(&mut out, frame::PING, 0, 0, &[1; 8]);
+            let _ = s.write_all(&out);
+            while let Some((h, _)) = r.frame(s) {
+                if h.kind == frame::PING {
+                    let _ = processed.send(());
+                }
+                if h.kind == frame::WINDOW_UPDATE && h.stream == id {
+                    out.clear();
+                    frame::write_frame(&mut out, frame::DATA, frame::FLAG_END_STREAM, id, b"fin");
+                    let _ = s.write_all(&out);
+                    hasta_que_cierre(s);
+                    break;
+                }
+            }
+        });
+        let c = idle_client(addr, Duration::from_secs(600));
+        let cx = Ctx { cancel: Arc::new(AtomicBool::new(false)), idle: PATIENCE, deadline: Instant::now() + PATIENCE };
+        let mut st = c.open(req(), Body::Empty, None).unwrap();
+        assert!(st.wait_head(&cx, PATIENCE).is_ok());
+        all_in.recv_timeout(PATIENCE).unwrap();
+        // Para que se consuma con el hilo ya dormido.
+        std::thread::sleep(Duration::from_millis(100));
+        let mut total = 0;
+        while let Some(d) = st.next_chunk(&cx).unwrap() {
+            total += d.len();
+        }
+        assert_eq!(total, STREAM_WINDOW as usize + 3);
+    }
+
+    /// Soltada o cerrada en cualquier estado, la conexion acaba sin que nada tenga que vencer.
+    #[test]
+    fn a_connection_ends_in_every_state() {
+        // Ociosa.
+        let (addr, events) = watched_server(false);
+        let c = idle_client(addr, Duration::from_secs(600));
+        assert_eq!(exchange(&c).unwrap(), 200);
+        drop(c);
+        assert_eq!((next(&events), next(&events)), ("peticion", "cierre"));
+
+        // Recien abierta, sin SETTINGS del servidor todavia.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let c = idle_client(l.local_addr().unwrap(), Duration::from_secs(600));
+        let mut peer = l.accept().unwrap().0;
+        peer.set_read_timeout(Some(PATIENCE)).unwrap();
+        drop(c);
+        let mut sent = Vec::new();
+        peer.read_to_end(&mut sent).expect("no se cerro");
+
+        // Solo el plazo de inactividad: vence sin ordenes ni datos.
+        let (addr, events) = watched_server(false);
+        let c = idle_client(addr, Duration::from_millis(100));
+        assert_eq!(exchange(&c).unwrap(), 200);
+        assert_eq!((next(&events), next(&events)), ("peticion", "cierre"));
+        drop(c);
+
+        // La cierra el servidor con una respuesta a medias, o le manda un GOAWAY en reposo.
+        for goaway in [false, true] {
+            let addr = h2_server(move |s, r| {
+                let id = r.request(s).unwrap();
+                if goaway {
+                    answer(s, id);
+                    let mut out = Vec::new();
+                    frame::write_goaway(&mut out, id, ErrorCode::NoError);
+                    let _ = s.write_all(&out);
+                    hasta_que_cierre(s);
+                }
+            });
+            let c = idle_client(addr, Duration::from_secs(600));
+            let got = exchange(&c);
+            assert_eq!(got.is_ok(), goaway, "{got:?}");
+            let start = Instant::now();
+            while c.is_usable() {
+                assert!(start.elapsed() < PATIENCE, "sigue en uso");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::error::{BlockReason, NetError, TimeoutPhase};
 use crate::headers::is_token;
 use crate::policy;
 use crate::request::AddressSpace;
+use crate::wake::{self, Waker};
 use crate::wsframe::{self as fr, Assembler, Frame, FrameReader, Message, Violation};
 use sillar_crypto::Hash;
 use sillar_crypto::fachada::random;
@@ -150,9 +151,13 @@ enum Cmd {
 }
 
 struct Shared {
+    /// Quien lo pone despierta al hilo de la conexion.
     cancel: AtomicBool,
     out_bytes: AtomicUsize,
     in_bytes: AtomicUsize,
+    /// Vueltas que ha dado el hilo: una conexion ociosa no da ninguna.
+    #[cfg(test)]
+    turns: AtomicUsize,
 }
 
 /// Conexion en curso. Soltarla la cierra sin esperar al servidor.
@@ -165,7 +170,8 @@ pub struct WebSocket {
 /// Maneja una conexion desde otros hilos: enviar, cerrar y cortar. Se puede clonar.
 #[derive(Clone)]
 pub struct WsController {
-    cmd: Sender<Cmd>,
+    /// Cada orden despierta al hilo de la conexion, y soltar el ultimo emisor tambien.
+    cmd: wake::Sender<Cmd>,
     sh: Arc<Shared>,
 }
 
@@ -228,6 +234,7 @@ impl WsController {
     /// Corta la conexion sin cerrar el protocolo y sin avisar.
     pub fn abort(&self) {
         self.sh.cancel.store(true, Ordering::Release);
+        self.cmd.wake();
     }
 
     /// Da la conexion por fallida: `Error` y `Closed` (1006).
@@ -284,7 +291,7 @@ impl WebSocket {
 
 impl Drop for WebSocket {
     fn drop(&mut self) {
-        self.ctl.sh.cancel.store(true, Ordering::Release);
+        self.ctl.abort();
     }
 }
 
@@ -293,7 +300,15 @@ impl Client {
     pub fn websocket(&self, req: WsRequest) -> WebSocket {
         let (tx, rx) = mpsc::channel();
         let (ctx, crx) = mpsc::channel();
-        let sh = Arc::new(Shared { cancel: AtomicBool::new(false), out_bytes: AtomicUsize::new(0), in_bytes: AtomicUsize::new(0) });
+        let waker = Waker::new();
+        let ctx = wake::Sender::new(ctx, waker.clone());
+        let sh = Arc::new(Shared {
+            cancel: AtomicBool::new(false),
+            out_bytes: AtomicUsize::new(0),
+            in_bytes: AtomicUsize::new(0),
+            #[cfg(test)]
+            turns: AtomicUsize::new(0),
+        });
         let ws = WebSocket { rx, ctl: WsController { cmd: ctx, sh: sh.clone() }, finished: false };
         if SOCKETS.fetch_add(1, Ordering::AcqRel) >= MAX_SOCKETS {
             SOCKETS.fetch_sub(1, Ordering::AcqRel);
@@ -311,7 +326,7 @@ impl Client {
                 }
             }
             let _slot = Slot;
-            run(inner, req, crx, tx2, sh);
+            run(inner, req, crx, waker, tx2, sh);
         });
         if spawned.is_err() {
             SOCKETS.fetch_sub(1, Ordering::AcqRel);
@@ -330,7 +345,7 @@ struct Opened {
     neg: fr::Negotiated,
 }
 
-fn run(inner: Arc<Inner>, req: WsRequest, cmds: Receiver<Cmd>, tx: Sender<WsEvent>, sh: Arc<Shared>) {
+fn run(inner: Arc<Inner>, req: WsRequest, cmds: Receiver<Cmd>, waker: Arc<Waker>, tx: Sender<WsEvent>, sh: Arc<Shared>) {
     let opened = match open(&inner, &req, &sh) {
         Ok(o) => o,
         Err(e) => {
@@ -346,6 +361,8 @@ fn run(inner: Arc<Inner>, req: WsRequest, cmds: Receiver<Cmd>, tx: Sender<WsEven
     if tx.send(WsEvent::Open { protocol, extensions: neg.header.clone() }).is_err() {
         return;
     }
+    // El bucle lee sin esperar; solo lo hace una renegociacion de TLS que cae dentro de una escritura.
+    stream.set_read_timeout(Some(WRITE_TIMEOUT));
     let held = Held { total: inner.ws_held.clone(), n: 0 };
     let mut asm = Assembler::new(req.max_message.min(fr::MAX_MESSAGE), neg.deflate);
     if neg.server_takeover {
@@ -359,7 +376,7 @@ fn run(inner: Arc<Inner>, req: WsRequest, cmds: Receiver<Cmd>, tx: Sender<WsEven
         tx,
         sh,
         sent_close: None,
-        timeout_set: None,
+        waker,
         held,
         max_held: inner.config.max_ws_held,
     };
@@ -576,18 +593,8 @@ struct Session {
     sh: Arc<Shared>,
     /// Cuando se envio el cierre.
     sent_close: Option<Instant>,
-    timeout_set: Option<Duration>,
-}
-
-/// Hay algo que leer (o el otro extremo cerro) sin bloquear.
-fn readable(tcp: &std::net::TcpStream) -> bool {
-    if tcp.set_nonblocking(true).is_err() {
-        return false;
-    }
-    let mut b = [0u8; 1];
-    let r = tcp.peek(&mut b);
-    let _ = tcp.set_nonblocking(false);
-    r.is_ok()
+    /// Con lo que duerme: lo despiertan las ordenes y el corte.
+    waker: Arc<Waker>,
 }
 
 fn abnormal() -> WsEvent {
@@ -619,11 +626,10 @@ impl Session {
     fn drain_readable(&mut self) {
         let mut buf = [0u8; 16 * 1024];
         for _ in 0..64 {
-            if self.sh.in_bytes.load(Ordering::Acquire) > MAX_QUEUED_IN || !readable(self.stream.tcp()) {
+            if self.sh.in_bytes.load(Ordering::Acquire) > MAX_QUEUED_IN {
                 return;
             }
-            self.set_poll(Duration::from_millis(1));
-            match self.stream.read(&mut buf) {
+            match self.stream.read_now(&mut buf) {
                 Ok(n) if n > 0 => self.reader.push(&buf[..n]),
                 _ => return,
             }
@@ -646,13 +652,6 @@ impl Session {
         Ok(())
     }
 
-    fn set_poll(&mut self, d: Duration) {
-        if self.timeout_set != Some(d) {
-            self.stream.set_read_timeout(Some(d));
-            self.timeout_set = Some(d);
-        }
-    }
-
     fn fail(&mut self, e: NetError) -> Option<WsEvent> {
         let _ = self.tx.send(WsEvent::Error(e));
         Some(abnormal())
@@ -670,6 +669,8 @@ impl Session {
         let mut buf = vec![0u8; 64 * 1024];
         let mut last_io = Instant::now();
         loop {
+            #[cfg(test)]
+            self.sh.turns.fetch_add(1, Ordering::SeqCst);
             if self.sh.cancel.load(Ordering::Acquire) {
                 return None;
             }
@@ -733,8 +734,7 @@ impl Session {
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
-            self.set_poll(if last_io.elapsed() < Duration::from_secs(2) { Duration::from_millis(5) } else { Duration::from_millis(30) });
-            match self.stream.read(&mut buf) {
+            match self.stream.read_now(&mut buf) {
                 Ok(0) => {
                     if self.sent_close.is_some() {
                         return Some(abnormal());
@@ -749,6 +749,11 @@ impl Session {
                     if self.reader.has_partial() && last_io.elapsed() >= FRAME_STALL {
                         return self.fail(NetError::Timeout(TimeoutPhase::Body));
                     }
+                    // Nada que leer: a dormir hasta que lo haya, llegue una orden o venza el plazo
+                    // del cierre o el de una trama a medias.
+                    let close = self.sent_close.map(|t| t + CLOSE_WAIT);
+                    let stall = self.reader.has_partial().then(|| last_io + FRAME_STALL);
+                    self.waker.wait(self.stream.tcp(), close.into_iter().chain(stall).min());
                 }
                 Err(e) => return self.fail(NetError::from_io(&e, TimeoutPhase::Body)),
             }

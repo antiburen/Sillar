@@ -13,6 +13,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as os;
 
+mod wait;
+pub use wait::wait_readable;
+
 /// Activa el keepalive de TCP: tras `idle` sin recibir nada se sondea al otro extremo cada
 /// `interval`, y si no contesta a 10 sondeos la conexion se da por muerta: las lecturas y
 /// escrituras fallan (ver [`is_keepalive_failure`]). Los tiempos van en segundos enteros, como

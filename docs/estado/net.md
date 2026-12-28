@@ -55,6 +55,12 @@ El intermediario de `sillar-host` junta los trozos del cuerpo que llegan seguido
 llega poco a poco (eventos del servidor) no espera más que eso; lo juntado sale antes del fin o de un error, y la contrapresión del
 canal es la de siempre.
 
+El hilo de cada conexión HTTP/2 y de cada WebSocket duerme hasta lo primero que llegue: datos en el socket, una orden
+(petición, cancelación, ventana consumida, envío, corte) o su siguiente plazo (`SETTINGS`, `PING`, inactividad, cierre);
+una conexión ociosa no da vueltas (`wake.rs` y `sillar_sys::net::wait_readable`, `WSAPoll` o `poll`; el aviso es un socket
+UDP de 127.0.0.1 conectado consigo mismo, uno por conexión). En HTTP/1.1 las conexiones en reposo no tienen hilo; mientras
+espera una respuesta, el hilo de la petición despierta cada 50 ms para ver si se canceló.
+
 Plazos: ninguna petición tiene plazo total (`total_timeout` queda para quien lo pida, como `keepalive`); Chrome tampoco
 corta una respuesta que no llega ni un cuerpo parado (comprobado hasta 35 minutos). Toda conexión (directa, por proxy y
 WebSocket) lleva el keepalive de TCP de Chrome (45 s de espera y 45 s entre sondeos, `sillar_sys::net`): con los 10 sondeos
