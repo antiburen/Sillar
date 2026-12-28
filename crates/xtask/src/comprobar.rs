@@ -64,6 +64,9 @@ fn dominio_de_ejemplo(d: &str) -> bool {
         || (etiquetas.len() == 2 && segundo.len() == 1)
 }
 
+/// La direccion publica del proyecto, la unica de verdad que puede estar en el arbol.
+const CONTACTO: (&str, &str) = ("support", "sillar.dev");
+
 /// Busca datos privados en una linea: rutas de carpetas de usuario, correos y nombres vetados.
 pub fn privacidad_linea(l: &str, vetadas: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -102,7 +105,7 @@ pub fn privacidad_linea(l: &str, vetadas: &[String]) -> Vec<String> {
         if local == 0 || !dominio.contains('.') || tld.len() < 2 || !tld.bytes().all(|c| c.is_ascii_alphabetic()) {
             continue;
         }
-        if !dominio_de_ejemplo(dominio) {
+        if !dominio_de_ejemplo(dominio) && (&l[i - local..i], dominio) != CONTACTO {
             out.push(format!("direccion de correo ({}@{dominio})", &l[i - local..i]));
         }
     }
@@ -564,7 +567,13 @@ mod pruebas {
     fn correos() {
         let real = format!("contacto: alguien{}correo.es", '@');
         assert_eq!(privacidad_linea(&real, &v()).len(), 1);
+        // Del dominio del proyecto solo vale la de contacto, escrita igual.
+        for otra in ["alguien", "xsupport", "Support"] {
+            assert_eq!(privacidad_linea(&format!("{otra}{}sillar.dev", '@'), &v()).len(), 1, "{otra}");
+        }
+        assert_eq!(privacidad_linea(&format!("support{}sub.sillar.dev", '@'), &v()).len(), 1);
         for l in [
+            "Maintainer: sillar-dev <support@sillar.dev>",
             "ana@example.org",
             "a@b.es",
             "pw@a.com",
