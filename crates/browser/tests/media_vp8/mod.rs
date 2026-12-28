@@ -363,13 +363,18 @@ fn open_vp8(path: &str, files: bool) -> Run {
 /// Los archivos (`src` y `blob:`) los abre Media Foundation con las extensiones permitidas; sin
 /// ellas no se anuncian. `MediaSource` va como viene, por el proceso de medios estricto.
 fn walk(file: &str, via: &str, codecs: &str, sound: bool) -> Run {
-    let files = via != "mse";
+    walk_with(file, via, codecs, sound, via != "mse")
+}
+
+/// [`walk`] con las extensiones permitidas o no. En Linux no hacen falta: los archivos se anuncian
+/// y se abren siempre.
+fn walk_with(file: &str, via: &str, codecs: &str, sound: bool, files: bool) -> Run {
     let mut r = open_vp8(&page("recorre", file, via, codecs), files);
     r.until("LISTO");
     r.click(500, 300);
     let said = r.until("FIN");
     let all = &said[..];
-    assert_eq!(find(all, "tipo "), if files { "probably,true" } else { ",true" }, "{all:?}");
+    assert_eq!(find(all, "tipo "), if files || cfg!(target_os = "linux") { "probably,true" } else { ",true" }, "{all:?}");
     assert_shows(find(all, "inicio "), 0, all);
     for (t, second) in [("1.5", 1), ("0.5", 0), ("2.5", 2), ("0", 0)] {
         assert_shows(find(all, &format!("salto {t} ")), second, all);
@@ -416,9 +421,13 @@ fn vp8_with_vorbis_or_without_sound_plays() {
 }
 
 /// Media Foundation no tiene Vorbis: un archivo con el no se anuncia (MediaSource y Web Audio si
-/// lo decodifican).
+/// lo decodifican). En Linux el Vorbis es el propio: el archivo se anuncia y tiene que sonar.
 #[test]
 fn vp8_with_vorbis_in_a_file_is_not_announced() {
+    if cfg!(target_os = "linux") {
+        walk("vorbis", "src", "vp8, vorbis", true);
+        return;
+    }
     let mut r = open_vp8(&page("tipo", "vorbis", "src", "vp8, vorbis"), true);
     assert_eq!(find(&r.until("FIN"), "tipo "), ",true");
 }
@@ -432,10 +441,15 @@ fn vp8_with_alpha_plays_opaque() {
     }
 }
 
-/// Sin las extensiones (como viene) un WebM suelto no se abre, y `canPlayType` no lo anuncia.
+/// Sin las extensiones (como viene) un WebM suelto no se abre, y `canPlayType` no lo anuncia. En
+/// Linux se abre en el aislamiento estricto: se anuncia y se reproduce entero.
 #[test]
 fn vp8_files_without_extensions_are_not_announced() {
     for via in ["src", "blob"] {
+        if cfg!(target_os = "linux") {
+            walk_with("opus", via, "vp8, opus", true, false);
+            continue;
+        }
         let said = open(&page("sin", "opus", via, "vp8, opus")).until("FIN");
         assert_eq!((find(&said, "tipo "), find(&said, "error ")), (",true", "4"), "{said:?}");
     }

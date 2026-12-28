@@ -151,6 +151,8 @@ fn run(dir: &Path, script: &[String]) -> (i32, String) {
 
 #[test]
 fn the_interface_is_told_and_used_like_with_the_mouse() {
+    // En Linux WebM se abre en el aislamiento estricto: no hay ajuste que aflojar.
+    let webm_setting = !cfg!(target_os = "linux");
     if sandbox::is_sandboxed_child() {
         return;
     }
@@ -181,7 +183,10 @@ fn the_interface_is_told_and_used_like_with_the_mouse() {
         format!("lector pulsar switch \"{}\"\narbol ajustes2.txt", s::SET_HOME_BUTTON.es),
         // Aflojar una proteccion tampoco: quitar JavaScript si, volver a permitirlo no.
         format!("lector pulsar switch \"{}\"\nlector pulsar switch \"{}\"", s::SET_JAVASCRIPT.es, s::SET_JAVASCRIPT.es),
-        format!("lector pulsar switch \"{}\"\nlector pulsar radio \"{}\"\narbol aflojar.txt", s::SET_WEBM.es, s::SET_THIRD_ALLOW.es),
+        match webm_setting {
+            true => format!("lector pulsar switch \"{}\"\nlector pulsar radio \"{}\"\narbol aflojar.txt", s::SET_WEBM.es, s::SET_THIRD_ALLOW.es),
+            false => format!("lector pulsar radio \"{}\"\narbol aflojar.txt", s::SET_THIRD_ALLOW.es),
+        },
         // Negado, el foco queda en el control: con el teclado si se puede, pasado un momento.
         "reloj 1100\ntecla intro\narbol teclado.txt".into(),
         // Acceso con contrasena: se escribe y no se lee.
@@ -260,6 +265,11 @@ fn the_interface_is_told_and_used_like_with_the_mouse() {
     has("ajustes", &format!("switch {:?} focusable checkable\n", s::SET_HOME_BUTTON.es));
     has("ajustes2", &format!("switch {:?} focusable checkable checked", s::SET_HOME_BUTTON.es));
     for (role, name) in [("switch", s::SET_JAVASCRIPT), ("switch", s::SET_WEBM)] {
+        if name.es == s::SET_WEBM.es && !webm_setting {
+            // Nada que aflojar: ni el ajuste ni su texto.
+            lacks("aflojar", name.es);
+            continue;
+        }
         has("aflojar", &format!("{role} \"{}\" focusable checkable\n", name.es));
     }
     has("aflojar", &format!("radio \"{}\" focusable checkable focused\n", s::SET_THIRD_ALLOW.es));

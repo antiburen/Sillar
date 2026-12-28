@@ -9,6 +9,9 @@
 # llegar la pieza que falta, se quita su linea.
 
 
+# `sillar-upgrade` no existe en Linux (se actualiza con el gestor de paquetes): de su biblioteca queda
+# solo lo que no hace nada, y `--test cambio` no declara pruebas, asi que no lleva lineas aqui; lo dice el mismo.
+
 # Medios.
 sillar-mediaproc --lib | codec::tests::a_decoder_without_free_slots_only_stops_itself | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
 sillar-mediaproc --lib | codec::tests::a_stream_that_does_not_reorder_gives_each_picture_at_once | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)
@@ -140,6 +143,7 @@ sillar --test preconnect | * | compositor userns | abre el navegador: hacen falt
 sillar --test print | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test processes | a_grow_the_system_cannot_commit_changes_nothing | siempre | el tope del nucleo cuenta las pilas enteras y su margen deja pasar ese `grow`; lo usado de mas lo corta la vigilancia
 sillar --test processes | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test reader | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test screen | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test sensors | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test service_worker | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario

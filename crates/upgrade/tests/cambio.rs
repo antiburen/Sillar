@@ -7,8 +7,16 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used)]
 
+/// Fuera de Windows el crate queda vacio (el programa llega con el gestor de paquetes). Sin el arnes,
+/// hay que dar el resumen que el daria de un binario sin pruebas.
 #[cfg(not(windows))]
-fn main() {}
+fn main() {
+    if std::env::args().any(|a| a == "--list") {
+        return;
+    }
+    eprintln!("OMITIDA cambio: sin actualizaciones propias fuera de Windows");
+    println!("running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out");
+}
 
 #[cfg(windows)]
 fn main() {

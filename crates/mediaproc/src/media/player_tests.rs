@@ -631,6 +631,17 @@ fn append_parts(store: &Store, name: &str, parts: &[(u32, u32, u32)], from: i64)
     append_parts_with(store, name, parts, from, Shape::AsWritten);
 }
 
+/// Un tramo VP9 desde el principio, con un solo fotograma clave. Las muestras no llevan imagen: la
+/// GPU de mentira no la mira.
+fn append_vp9_part(store: &Store, (w, h, count): (u32, u32, u32)) {
+    use sillar_protocol::{Bytes, MseFrame, MseOp, MseTrack};
+    let track = MseTrack { id: 1, video: true, codec: sillar_protocol::MSE_CODEC_VP9, a: w, b: h, config: Bytes(Vec::new()), par_h: 1, par_v: 1 };
+    store.apply(MseOp::Tracks { tracks: vec![track] }).unwrap();
+    let frames = (0..i64::from(count)).map(|f| MseFrame { pts: f * FRAME, dts: f * FRAME, duration: FRAME, size: 1, key: f == 0, discard: 0 }).collect();
+    store.apply(MseOp::Data { track: 1, data: Bytes(vec![0; count as usize]) }).unwrap();
+    store.apply(MseOp::Frames { track: 1, frames }).unwrap();
+}
+
 /// Como van las muestras que se anaden. Las escritas empiezan por un delimitador de unidad de
 /// acceso y no llevan conjuntos de parametros dentro.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -881,11 +892,16 @@ fn a_gpu_quality_switch_with_pictures_to_show_does_not_stop_the_clock() {
 fn replacing_what_is_being_watched_never_shows_older_pictures() {
     const SEEN: i64 = FRAME * 45;
     let store = Arc::new(Store::default());
-    append_parts(&store, "rehacer-a", &[(320, 180, 90)], 0);
+    // En Linux no hay codificador del sistema ni H.264: lo mismo en VP9, que va a la GPU igual.
+    let append = |name: &str, part| match cfg!(target_os = "linux") {
+        true => append_vp9_part(&store, part),
+        false => append_parts(&store, name, &[part], 0),
+    };
+    append("rehacer-a", (320, 180, 90));
     let mut f = Fake::start_gpu(Vec::new(), Some(store.clone()), 0, true, FakeGpu::default());
     f.play_until(SEEN, "antes del cambio");
     store.apply(sillar_protocol::MseOp::Remove { track: 1, start: 0, end: FRAME * 1000 }).unwrap();
-    append_parts(&store, "rehacer-b", &[(640, 360, 90)], 0);
+    append("rehacer-b", (640, 360, 90));
     store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
     f.play_until(i64::MAX, "tras el cambio");
     let g = f.gpu.lock().unwrap();

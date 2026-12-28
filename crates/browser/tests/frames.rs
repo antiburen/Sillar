@@ -7725,6 +7725,9 @@ fn a_script_brings_forward_only_the_window_it_opened() {
     assert_eq!(forward(&seen), [], "opener.focus()");
     click(&mut p, page, 20, 20);
     title_starting(&mut p, &mut seen, "pedida");
+    // El titulo sale del renderizador antes que lo que el guion dejo pedido: se espera a la peticion.
+    // Si `opener.focus()` hubiera dado otra, habria llegado antes que esta.
+    assert!(pump_progress(&mut p, &mut seen, page, Duration::from_secs(40), |_, s| !forward(s).is_empty()), "{:?}", seen.events);
     assert_eq!(forward(&seen).iter().map(|f| f.0).collect::<Vec<_>>(), [page]);
 }
 
@@ -7845,17 +7848,18 @@ fn hostile_renderers_get_no_device_the_browser_does_not_give() {
 #[test]
 fn autofocus_is_ignored_in_frames_of_another_origin() {
     let (a, b) = (Site::start("127.0.0.1"), Site::start("127.0.0.2"));
-    const CAMPO: &str = "<!DOCTYPE html><body><input autofocus><script>
-const dice = () => top.postMessage(location.search.slice(1) + ' ' + document.activeElement.tagName, '*');
-const plazo = setTimeout(dice, 1500);
-document.querySelector('input').onfocus = () => { clearTimeout(plazo); dice(); };
-</script>";
+    // El guion va delante del campo, asi el foco no puede llegar antes de que se escuche. Donde
+    // `autofocus` vale solo habla el foco, tarde lo que tarde; el plazo es para lo que no debe llegar.
+    const CAMPO: &str = "<!DOCTYPE html><body><script>
+const quien = location.search.slice(1), dice = () => top.postMessage(quien + ' ' + document.activeElement.tagName, '*');
+const plazo = quien === 'propio' ? 0 : setTimeout(dice, 1500);
+</script><input autofocus onfocus='clearTimeout(plazo);dice()'>";
     a.page("/campo", CAMPO);
     b.page("/campo", CAMPO);
     b.page("/medio", &format!("<!DOCTYPE html><body><iframe src='{}'></iframe>", a.url("/campo?nieto")));
-    let srcdoc = |quien: &str| {
+    let srcdoc = |quien: &str, plazo: &str| {
         format!(
-            "<input autofocus onfocus='clearTimeout(plazo);dice()'><script>const dice = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`), plazo = setTimeout(dice, 1500)</script>"
+            "<script>const dice = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`), plazo = {plazo}</script><input autofocus onfocus='clearTimeout(plazo);dice()'>"
         )
     };
     a.page(
@@ -7867,8 +7871,8 @@ document.querySelector('input').onfocus = () => { clearTimeout(plazo); dice(); }
             a.url("/campo?propio"),
             b.url("/campo?ajeno"),
             b.url("/medio"),
-            srcdoc("escrito"),
-            srcdoc("aislado"),
+            srcdoc("escrito", "0"),
+            srcdoc("aislado", "setTimeout(dice, 1500)"),
         ),
     );
     let mut p = processes("engine_child_entry", vec![]);

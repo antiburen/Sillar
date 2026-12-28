@@ -14,3 +14,4 @@
 # Piezas de Windows.
 * | sin WARP | Linux: el dispositivo de software es de Direct3D
 * | sin compilador de HLSL | Linux: el compilador de HLSL es de Windows
+cambio | sin actualizaciones propias fuera de Windows | Linux: sillar-upgrade no existe, actualiza el gestor de paquetes

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use sillar::app::{ChildLaunch, Options};
+use sillar::strings as s;
 use sillar_sys::sandbox;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -111,6 +112,10 @@ fn notice_menu_entry_and_get_it() {
         no_gpu: true,
         ..Options::default()
     };
+    if cfg!(target_os = "linux") {
+        updates_come_from_the_system(&dir, opts, port);
+        return;
+    }
     let code = sillar::app::run(opts.clone(), Instant::now());
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (titles, tabs, log) = (read("titulos.txt"), read("pestanas.txt"), read("prueba.log"));
@@ -278,4 +283,38 @@ fn the_rehearsal_of_a_new_version_runs_and_leaves_nothing() {
     });
     assert_eq!(code, 0);
     assert!(!folder.unwrap().exists());
+}
+
+/// En Linux las actualizaciones llegan con el sistema: aun con todo fingido en el perfil no hay
+/// aviso, ni entrada en el menu, ni boton en los ajustes, que lo dicen.
+fn updates_come_from_the_system(dir: &std::path::Path, opts: Options, port: u16) {
+    let script = [
+        format!("navegar http://127.0.0.1:{port}/inicio\nesperar_carga\n"),
+        height("normal"),
+        format!("tecla ctrl+shift+n\nventana 1\nesperar 500\nnavegar http://127.0.0.1:{port}/privada\nesperar_carga\n"),
+        height("incognito"),
+        "cerrar_ventana\nventana 0\nesperar 500\ncapturar aviso.png\n".into(),
+        "clic_pregunta menu\nesperar_menu\nmenu menu.txt\ncapturar menu.png\ntecla escape\n".into(),
+        "navegar sillar://ajustes/\nesperar_carga\nrueda 450 400 -48\nesperar 500\ncapturar ajustes.png\narbol ajustes.txt\npestanas pestanas.txt\nsalir\n"
+            .into(),
+    ]
+    .concat();
+    std::fs::write(dir.join("guion.txt"), script).unwrap();
+    let code = sillar::app::run(opts, Instant::now());
+    keep_captures(dir);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    let (titles, menu, tree, tabs, log) = (read("titulos.txt"), read("menu.txt"), read("ajustes.txt"), read("pestanas.txt"), read("prueba.log"));
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(code, 0, "{log}");
+    assert!(!log.contains("no hay pregunta"), "{log}");
+    let heights: Vec<&str> = titles.lines().filter_map(|l| l.rsplit(' ').next()).collect();
+    assert!(heights.len() == 2 && heights[0] == heights[1], "hay aviso: {titles}");
+    // La entrada iria la primera y abriria la web o los ajustes.
+    assert!(menu.starts_with("Some(NewTab)"), "{menu}");
+    assert!(!menu.contains("OpenInNewTab") && menu.matches("Show(Settings)").count() == 1, "{menu}");
+    assert!([s::UPDATE_SYSTEM.es, s::UPDATE_SYSTEM.en].iter().any(|t| tree.contains(t)), "{tree}");
+    for button in [s::UPDATE_GET, s::UPDATE_DOWNLOAD] {
+        assert!(![button.es, button.en].iter().any(|t| tree.contains(&format!("button {t:?}"))), "{tree}");
+    }
+    assert!(!tree.contains("9.9.9") && !tabs.contains("127.0.0.1"), "{tabs}\n{tree}");
 }
