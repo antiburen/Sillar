@@ -4,6 +4,7 @@
 use super::reader::*;
 use super::var::ItemVariationStore;
 use super::{Font, Tag};
+use std::cell::Cell;
 
 /// Profundidad maxima de consultas anidadas (contextuales).
 pub const MAX_NESTING: u32 = 6;
@@ -15,6 +16,10 @@ pub const MAX_LEN_MIN: usize = 8192;
 /// Presupuesto de operaciones por glifo.
 pub const MAX_OPS_FACTOR: usize = 256;
 pub const MAX_OPS_MIN: usize = 16384;
+/// Presupuesto por glifo de comparacion de reglas (contextuales y ligaduras): cada regla probada
+/// y cada glifo que se compara u omite con ella.
+const MAX_MATCH_FACTOR: usize = 4096;
+const MAX_MATCH_MIN: usize = 1 << 21;
 
 pub const CLASS_BASE: u8 = 1;
 pub const CLASS_LIG: u8 = 2;
@@ -143,12 +148,22 @@ pub struct Buffer {
     pub max_len: usize,
     pub ops_left: usize,
     next_lig_id: u8,
+    /// Lo que queda para comparar reglas.
+    match_left: Cell<usize>,
 }
 
 impl Buffer {
     pub fn new(info: Vec<GlyphInfo>, rtl: bool) -> Buffer {
         let n = info.len();
-        Buffer { pos: Vec::new(), info, rtl, max_len: (n * MAX_LEN_FACTOR).max(MAX_LEN_MIN), ops_left: (n * MAX_OPS_FACTOR).max(MAX_OPS_MIN), next_lig_id: 0 }
+        Buffer {
+            pos: Vec::new(),
+            info,
+            rtl,
+            max_len: (n * MAX_LEN_FACTOR).max(MAX_LEN_MIN),
+            ops_left: (n * MAX_OPS_FACTOR).max(MAX_OPS_MIN),
+            next_lig_id: 0,
+            match_left: Cell::new((n * MAX_MATCH_FACTOR).max(MAX_MATCH_MIN)),
+        }
     }
     pub fn len(&self) -> usize {
         self.info.len()
@@ -171,6 +186,13 @@ impl Buffer {
         }
         self.ops_left -= 1;
         true
+    }
+    /// Descuenta `n` del presupuesto de comparacion; false si no quedaba tanto.
+    #[inline]
+    pub(crate) fn spend(&self, n: usize) -> bool {
+        let left = self.match_left.get();
+        self.match_left.set(left.saturating_sub(n));
+        left >= n
     }
 }
 
@@ -527,7 +549,11 @@ pub fn match_rule(buf: &Buffer, ctx: &Ctx, flags: &LookupFlags, i: usize, r: &Ru
     pos.push(i);
     let mut j = i;
     for &(k, at) in &r.input {
-        j = next_unskipped(buf, ctx, flags, j)?;
+        let next = next_unskipped(buf, ctx, flags, j)?;
+        if !buf.spend(next - j - 1) {
+            return None;
+        }
+        j = next;
         if !seq_match(ctx.d, k, at, buf.info[j].glyph) {
             return None;
         }
@@ -535,14 +561,22 @@ pub fn match_rule(buf: &Buffer, ctx: &Ctx, flags: &LookupFlags, i: usize, r: &Ru
     }
     let mut b = i;
     for &(k, at) in &r.backtrack {
-        b = prev_unskipped(buf, ctx, flags, b)?;
+        let prev = prev_unskipped(buf, ctx, flags, b)?;
+        if !buf.spend(b - prev - 1) {
+            return None;
+        }
+        b = prev;
         if !seq_match(ctx.d, k, at, buf.info[b].glyph) {
             return None;
         }
     }
     let mut l = j;
     for &(k, at) in &r.lookahead {
-        l = next_unskipped(buf, ctx, flags, l)?;
+        let next = next_unskipped(buf, ctx, flags, l)?;
+        if !buf.spend(next - l - 1) {
+            return None;
+        }
+        l = next;
         if !seq_match(ctx.d, k, at, buf.info[l].glyph) {
             return None;
         }
@@ -565,11 +599,18 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
             let rs = off16(d, sub, sub + 6 + ci as usize * 2)?;
             let rc = u16_at(d, rs)? as usize;
             for k in 0..rc {
+                if !buf.spend(1) {
+                    break;
+                }
                 let Some(ro) = off16(d, rs, rs + 2 + k * 2) else { continue };
                 let gc = u16_at(d, ro)? as usize;
                 let lc = u16_at(d, ro + 2)? as usize;
-                if gc == 0 {
+                // Los glifos los declara la fuente: ni se reservan si no caben en lo que queda.
+                if gc == 0 || gc > buf.len() - i {
                     continue;
+                }
+                if !buf.spend(gc) {
+                    return Some(false);
                 }
                 let input = (1..gc).map(|x| (SeqKind::Glyph, ro + 4 + (x - 1) * 2)).collect();
                 let rule = Rule { backtrack: vec![], input, lookahead: vec![], records: ro + 4 + (gc - 1) * 2, record_count: lc };
@@ -590,11 +631,18 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
             let Some(rs) = off16(d, sub, sub + 8 + c as usize * 2) else { return Some(false) };
             let rc = u16_at(d, rs)? as usize;
             for k in 0..rc {
+                if !buf.spend(1) {
+                    break;
+                }
                 let Some(ro) = off16(d, rs, rs + 2 + k * 2) else { continue };
                 let gc = u16_at(d, ro)? as usize;
                 let lc = u16_at(d, ro + 2)? as usize;
-                if gc == 0 {
+                // Los glifos los declara la fuente: ni se reservan si no caben en lo que queda.
+                if gc == 0 || gc > buf.len() - i {
                     continue;
+                }
+                if !buf.spend(gc) {
+                    return Some(false);
                 }
                 let input = (1..gc).map(|x| (SeqKind::Class(cd), ro + 4 + (x - 1) * 2)).collect();
                 let rule = Rule { backtrack: vec![], input, lookahead: vec![], records: ro + 4 + (gc - 1) * 2, record_count: lc };
@@ -607,7 +655,7 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
         (false, 3) => {
             let gc = u16_at(d, sub + 2)? as usize;
             let lc = u16_at(d, sub + 4)? as usize;
-            if gc == 0 {
+            if gc == 0 || gc > buf.len() - i || !buf.spend(gc) {
                 return Some(false);
             }
             let c0 = off16(d, sub, sub + 6)?;
@@ -625,8 +673,11 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
             let Some(rs) = off16(d, sub, sub + 6 + ci as usize * 2) else { return Some(false) };
             let rc = u16_at(d, rs)? as usize;
             for k in 0..rc {
+                if !buf.spend(1) {
+                    break;
+                }
                 let Some(ro) = off16(d, rs, rs + 2 + k * 2) else { continue };
-                let Some(rule) = chain_rule(d, ro, |_| SeqKind::Glyph, |_| SeqKind::Glyph, |_| SeqKind::Glyph) else { continue };
+                let Some(rule) = chain_rule(d, ro, buf, i, |_| SeqKind::Glyph, |_| SeqKind::Glyph, |_| SeqKind::Glyph) else { continue };
                 if f(&rule) {
                     return Some(true);
                 }
@@ -646,8 +697,11 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
             let Some(rs) = off16(d, sub, sub + 12 + c as usize * 2) else { return Some(false) };
             let rc = u16_at(d, rs)? as usize;
             for k in 0..rc {
+                if !buf.spend(1) {
+                    break;
+                }
                 let Some(ro) = off16(d, rs, rs + 2 + k * 2) else { continue };
-                let Some(rule) = chain_rule(d, ro, |_| SeqKind::Class(bcd), |_| SeqKind::Class(icd), |_| SeqKind::Class(lcd)) else { continue };
+                let Some(rule) = chain_rule(d, ro, buf, i, |_| SeqKind::Class(bcd), |_| SeqKind::Class(icd), |_| SeqKind::Class(lcd)) else { continue };
                 if f(&rule) {
                     return Some(true);
                 }
@@ -657,17 +711,25 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
         (true, 3) => {
             let mut p = sub + 2;
             let bc = u16_at(d, p)? as usize;
-            let backtrack = (0..bc).map(|x| (SeqKind::Coverage(sub), p + 2 + x * 2)).collect();
+            if bc > i {
+                return Some(false);
+            }
+            let backtrack_at = p + 2;
             p += 2 + bc * 2;
             let ic = u16_at(d, p)? as usize;
-            if ic == 0 {
+            if ic == 0 || ic > buf.len() - i {
                 return Some(false);
             }
             let c0 = off16(d, sub, p + 2)?;
             coverage(d, c0, g)?;
-            let input = (1..ic).map(|x| (SeqKind::Coverage(sub), p + 2 + x * 2)).collect();
+            let input_at = p + 2;
             p += 2 + ic * 2;
             let lc = u16_at(d, p)? as usize;
+            if lc > buf.len() - i - ic || !buf.spend(bc + ic + lc) {
+                return Some(false);
+            }
+            let backtrack = (0..bc).map(|x| (SeqKind::Coverage(sub), backtrack_at + x * 2)).collect();
+            let input = (1..ic).map(|x| (SeqKind::Coverage(sub), input_at + x * 2)).collect();
             let lookahead = (0..lc).map(|x| (SeqKind::Coverage(sub), p + 2 + x * 2)).collect();
             p += 2 + lc * 2;
             let rcount = u16_at(d, p)? as usize;
@@ -678,19 +740,34 @@ pub fn for_each_context_rule(d: &[u8], sub: usize, chained: bool, buf: &Buffer, 
     }
 }
 
-fn chain_rule(d: &[u8], ro: usize, b: impl Fn(usize) -> SeqKind, i: impl Fn(usize) -> SeqKind, l: impl Fn(usize) -> SeqKind) -> Option<Rule> {
+/// Regla encadenada en `ro`. `None` si esta mal o no cabe en el texto alrededor de `i` (no se
+/// reserva nada por ella) o si se agoto el presupuesto.
+fn chain_rule(
+    d: &[u8],
+    ro: usize,
+    buf: &Buffer,
+    i: usize,
+    bk: impl Fn(usize) -> SeqKind,
+    ik: impl Fn(usize) -> SeqKind,
+    lk: impl Fn(usize) -> SeqKind,
+) -> Option<Rule> {
     let mut p = ro;
     let bc = u16_at(d, p)? as usize;
-    let backtrack = (0..bc).map(|x| (b(x), p + 2 + x * 2)).collect();
+    let backtrack_at = p + 2;
     p += 2 + bc * 2;
     let ic = u16_at(d, p)? as usize;
-    if ic == 0 {
+    if bc > i || ic == 0 || ic > buf.len() - i {
         return None;
     }
-    let input = (1..ic).map(|x| (i(x), p + 2 + (x - 1) * 2)).collect();
+    let input_at = p + 2;
     p += 2 + (ic - 1) * 2;
     let lc = u16_at(d, p)? as usize;
-    let lookahead = (0..lc).map(|x| (l(x), p + 2 + x * 2)).collect();
+    if lc > buf.len() - i - ic || !buf.spend(bc + ic + lc) {
+        return None;
+    }
+    let backtrack = (0..bc).map(|x| (bk(x), backtrack_at + x * 2)).collect();
+    let input = (1..ic).map(|x| (ik(x), input_at + (x - 1) * 2)).collect();
+    let lookahead = (0..lc).map(|x| (lk(x), p + 2 + x * 2)).collect();
     p += 2 + lc * 2;
     let rc = u16_at(d, p)? as usize;
     Some(Rule { backtrack, input, lookahead, records: p + 2, record_count: rc })

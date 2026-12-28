@@ -126,3 +126,27 @@ var toma = () => L.splice(0).join(' ');
         assert_eq!(t.js("toma()"), want, "{x},{y}");
     }
 }
+
+/// El tope de profundidad del arbol cuenta a traves de las sombras: si no, encadenar anfitriones
+/// no tiene fin y cada insercion recorre toda la cadena hacia arriba.
+#[test]
+fn a_chain_of_shadow_trees_is_as_bounded_as_the_light_tree() {
+    let mut t = common::Test::scripted();
+    t.load("<!DOCTYPE html><div id=h></div>");
+    // Colgando cada anfitrion del anterior: dos niveles por paso.
+    t.js("window.chain = (top, steps) => { let h = top; for (let i = 0; i < steps; i++) { const d = document.createElement('div'); \
+          h.attachShadow({ mode: 'open' }).appendChild(d); h = d; } return h; }; ''");
+    let down = t.js("try { chain(document.getElementById('h'), 3000); 'sin tope' } catch (e) { e.name }");
+    assert_eq!(down, "HierarchyRequestError");
+    // Metiendo una cadena suelta al final de otra: cuentan las sombras de lo que se mete.
+    let join = t.js("window.a = document.createElement('div'); chain(a, 1100); window.end = chain(document.createElement('div'), 1100); \
+                     try { end.appendChild(a); 'sin tope' } catch (e) { e.name }");
+    assert_eq!(join, "HierarchyRequestError");
+    // Tampoco moviendo de uno en uno dentro del documento.
+    let moved = t.js("const box = document.createElement('div'); document.body.appendChild(box); let into = box; \
+                      try { for (let i = 0; i < 5000; i++) { const d = document.createElement('div'); box.appendChild(d); into.moveBefore(d, null); into = d; } 'sin tope' } \
+                      catch (e) { e.name }");
+    assert_eq!(moved, "HierarchyRequestError");
+    // Dentro del tope, como siempre.
+    assert_eq!(t.js("const k = document.createElement('div'); document.body.appendChild(k); chain(k, 100).isConnected"), "true");
+}

@@ -173,8 +173,15 @@ fn ligature(ctx: &Ctx, buf: &mut Buffer, flags: &LookupFlags, s: usize, i: usize
         let Some(lig) = u16_at(d, lo) else { continue };
         let Some(cc) = u16_at(d, lo + 2) else { continue };
         let cc = cc as usize;
-        if cc == 0 {
+        if !buf.spend(1) {
+            break;
+        }
+        // Los componentes los declara la fuente: ni se reservan si no caben en lo que queda.
+        if cc == 0 || cc > buf.len() - i {
             continue;
+        }
+        if !buf.spend(cc) {
+            break;
         }
         let mut pos = Vec::with_capacity(cc);
         pos.push(i);
@@ -283,6 +290,9 @@ fn reverse_chain(ctx: &Ctx, buf: &mut Buffer, flags: &LookupFlags, s: usize, i: 
     let bc = u16_at(d, s + 4)? as usize;
     let mut b = i;
     for k in 0..bc {
+        if !buf.spend(1) {
+            return None;
+        }
         b = prev_unskipped(buf, ctx, flags, b)?;
         if !seq_match(d, SeqKind::Coverage(s), s + 6 + k * 2, buf.info[b].glyph) {
             return None;
@@ -292,6 +302,9 @@ fn reverse_chain(ctx: &Ctx, buf: &mut Buffer, flags: &LookupFlags, s: usize, i: 
     let lc = u16_at(d, p)? as usize;
     let mut l = i;
     for k in 0..lc {
+        if !buf.spend(1) {
+            return None;
+        }
         l = next_unskipped(buf, ctx, flags, l)?;
         if !seq_match(d, SeqKind::Coverage(s), p + 2 + k * 2, buf.info[l].glyph) {
             return None;

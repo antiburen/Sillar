@@ -24,6 +24,9 @@ pub(crate) struct Bfc {
     pub floats: Vec<FloatBox>,
     /// Para cada flotado, el borde inferior mas bajo hasta el. Permite parar pronto al buscar.
     deepest: Vec<f32>,
+    /// El borde inferior mas bajo de cada lado (derecha, izquierda): lo que libra `clear` sin
+    /// recorrer todos los flotados.
+    lowest: [Option<f32>; 2],
     /// Ningun flotado puede quedar por encima de los anteriores.
     last_top: f32,
     /// Altura minima consultada. Con margenes negativos, el contenido de una caja puede subir
@@ -40,6 +43,8 @@ impl Bfc {
         self.last_top = self.last_top.max(f.rect.y);
         let d = self.deepest.last().copied().unwrap_or(f32::MIN);
         self.deepest.push(d.max(f.rect.bottom()));
+        let side = &mut self.lowest[usize::from(f.left)];
+        *side = Some(side.map_or(f.rect.bottom(), |d| d.max(f.rect.bottom())));
         self.floats.push(f);
     }
 
@@ -111,7 +116,7 @@ impl Bfc {
         if left && right {
             return self.deepest.last().copied();
         }
-        self.floats.iter().filter(|f| f.left == left).map(|f| f.rect.bottom()).reduce(f32::max)
+        self.lowest[usize::from(left)]
     }
 
     /// Cuenta para `line-clamp` una linea que acaba en `bottom`.

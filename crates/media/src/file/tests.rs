@@ -238,6 +238,35 @@ fn mp4_with_flac_and_what_is_not_supported() {
 // MP3, ADTS, WAV y FLAC
 
 /// MPEG-1 capa III, 128 kb/s, 48 kHz, estereo: 384 bytes y 1152 muestras (24 ms).
+/// Dieciseis pistas que dicen tener el maximo de muestras en `stsz` y en `stts` solo una: lo
+/// que se guarda es lo que hay, no lo que se declara.
+#[test]
+fn mp4_declared_sample_counts_do_not_keep_memory() {
+    const DECLARED: u32 = 1 << 21;
+    // Cada una declara una menos: lo que queda del tope tras las anteriores.
+    let one = |i| {
+        let stbl = cat(&[
+            &atom(b"stsd", &cat(&[&words(&[0, 1]), &video_entry(b"vp09")])),
+            &atom(b"stts", &words(&[0, 1, 1, 1000])),
+            &atom(b"stsc", &words(&[0, 1, 1, 1, 1])),
+            &atom(b"stsz", &words(&[0, 6, DECLARED - i])),
+            &atom(b"stco", &words(&[0, 1, 0])),
+        ]);
+        let mdia = cat(&[
+            &atom(b"mdhd", &words(&[0, 0, 0, 1000, 1000, 0])),
+            &atom(b"hdlr", &cat(&[&words(&[0, 0]), b"vide", &[0; 13]])),
+            &atom(b"minf", &atom(b"stbl", &stbl)),
+        ]);
+        atom(b"trak", &atom(b"mdia", &mdia))
+    };
+    let traks: Vec<u8> = (0..16).flat_map(one).collect();
+    let data = atom(b"moov", &cat(&[&atom(b"mvhd", &words(&[0, 0, 0, 1000, 1000])), &traks]));
+    let f = File::open(&data, Container::Mp4).unwrap();
+    assert_eq!(f.streams.len(), 16);
+    let Inner::Mp4(mp4) = &f.inner else { panic!("MP4") };
+    assert!(mp4.reserved() <= 16, "{} entradas reservadas con un archivo de {} bytes", mp4.reserved(), data.len());
+}
+
 fn mp3_frame(mark: u16) -> Vec<u8> {
     let mut f = vec![0xFF, 0xFB, 0x94, 0x00];
     f.resize(384, 0);
@@ -373,6 +402,22 @@ fn flac_frames_are_split_and_found_again_after_a_seek() {
         f.seek(&data, at * MS).unwrap();
         assert_eq!(all(&data, &mut f)[0].data, flac_frame(frame, i16::from(frame)), "{at}");
     }
+}
+
+/// Basura de 0xFF entre tramas: buscar la siguiente cuesta en proporcion a lo que hay, no a lo
+/// que hay por el tamano del buffer.
+#[test]
+fn flac_junk_is_skipped_in_linear_time() {
+    const JUNK: usize = 1 << 20;
+    let mut data = flac_file(1);
+    let tail = data.split_off(data.len() - flac_frame(0, 0).len());
+    data.resize(data.len() + JUNK, 0xFF);
+    data.extend(tail);
+    super::flac::MOVED.set(0);
+    let mut f = open(&data, Container::Flac);
+    assert_eq!(all(&data, &mut f)[0].data, flac_frame(0, 0));
+    let moved = super::flac::MOVED.get();
+    assert!(moved < 4 * JUNK as u64, "{moved} bytes movidos");
 }
 
 #[test]

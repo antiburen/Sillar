@@ -987,3 +987,30 @@ fn image_data_goes_in_and_comes_out_whole_or_in_parts() {
     assert_eq!(t.js(same), "true");
     assert!(t.errors().is_empty(), "{:?}", t.errors());
 }
+
+/// Un `ImageBitmap` contaminado no se clona ni se transfiere (HTML, pasos de serializacion): no
+/// llega a otro documento ni hilo. Uno limpio si.
+#[test]
+fn bitmap_contaminado_no_se_clona() {
+    let mut t = Test::scripted();
+    t.resource("https://example.test/dir/rojo.png", "image/png", png(4, 4, [255, 0, 0, 255]));
+    t.resource("https://otro.test/azul.png", "image/png", png(4, 4, [0, 0, 255, 255]));
+    t.load("<!DOCTYPE html><img id=a src=rojo.png><img id=b src='https://otro.test/azul.png'>");
+    t.js("window.tried = f => { try { f(); return 'pasa'; } catch (e) { return e.name; } }; window.bm = {}; \
+         createImageBitmap(a).then(x => bm.limpio = x); createImageBitmap(b).then(x => bm.ajeno = x); ''");
+    t.settle();
+    for (clone, want) in [
+        ("structuredClone(B)", "DataCloneError"),
+        ("structuredClone({ x: [B] })", "DataCloneError"),
+        ("structuredClone(B, { transfer: [B] })", "DataCloneError"),
+        ("postMessage(B, '*')", "DataCloneError"),
+        ("postMessage(0, '*', [B])", "DataCloneError"),
+        ("new MessageChannel().port1.postMessage(B)", "DataCloneError"),
+    ] {
+        assert_eq!(t.js(&format!("tried(() => {})", clone.replace('B', "bm.ajeno"))), want, "{clone}");
+    }
+    // El rechazado sigue entero.
+    assert_eq!(t.js("bm.ajeno.width"), "4");
+    assert_eq!(t.js("tried(() => structuredClone(bm.limpio))"), "pasa");
+    assert_eq!(t.js("tried(() => postMessage(bm.limpio, '*', [bm.limpio])) + ' ' + bm.limpio.width"), "pasa 0");
+}

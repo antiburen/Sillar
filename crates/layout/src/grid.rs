@@ -5,6 +5,7 @@ use crate::flex::{distribute, self_align};
 use crate::fragment::*;
 use crate::geom::{Rect, snap};
 use crate::grid_place::{Area, Axis, Place, SubAxis, place};
+use crate::limits::{MAX_GRID_END, MAX_SPANNED_TRACKS};
 use crate::positioned::relative_offset;
 use crate::tree::{Kind, flag::*};
 use sillar_css::ComputedStyle;
@@ -210,8 +211,13 @@ fn size_tracks(t: &mut [Track], items: &[(std::ops::Range<usize>, Item)], room: 
     }
     // Los que abarcan varias, de menos a mas pistas, y al final los que pisan alguna `fr`.
     let mut wide: Vec<&(std::ops::Range<usize>, Item)> = items.iter().filter(|i| i.0.len() > 1).collect();
-    wide.sort_by_key(|i| (t[i.0.clone()].iter().any(flexible), i.0.len()));
-    for (r, i) in wide {
+    wide.sort_by_cached_key(|i| (t[i.0.clone()].iter().any(flexible), i.0.len()));
+    let mut spanned = 0;
+    wide.retain(|i| {
+        spanned += i.0.len();
+        spanned <= MAX_SPANNED_TRACKS
+    });
+    for (r, i) in wide.iter().copied() {
         let s = &mut t[r.clone()];
         let flex = s.iter().any(flexible);
         let eligible = |k: &Track| !flex || flexible(k);
@@ -268,7 +274,8 @@ fn size_tracks(t: &mut [Track], items: &[(std::ops::Range<usize>, Item)], room: 
         }
         Room::MinContent => {}
     }
-    expand_flexible(t, items, room, gap);
+    let counted = items.iter().filter(|i| i.0.len() == 1).chain(wide);
+    expand_flexible(t, counted, room, gap);
     if let Room::Definite(w) = room {
         let free = w - total(t, gap);
         let auto = |k: &&mut Track| k.max == MaxFn::Auto && !k.collapsed;
@@ -279,7 +286,7 @@ fn size_tracks(t: &mut [Track], items: &[(std::ops::Range<usize>, Item)], room: 
     }
 }
 
-fn expand_flexible(t: &mut [Track], items: &[(std::ops::Range<usize>, Item)], room: Room, gap: f32) {
+fn expand_flexible<'a>(t: &mut [Track], items: impl Iterator<Item = &'a (std::ops::Range<usize>, Item)>, room: Room, gap: f32) {
     let factor = |k: &Track| if let MaxFn::Flex(f) = k.max { f } else { 0.0 };
     if !t.iter().any(|k| factor(k) > 0.0) || room == Room::MinContent {
         return;
@@ -403,6 +410,11 @@ impl Engine<'_> {
             if sub.1.is_some() {
                 (a.2, a.3) = cut(a.2, a.3, cols.explicit);
             }
+        }
+        let end = |s: i32, e: i32| (s.min(MAX_GRID_END - 1), e.min(MAX_GRID_END));
+        for a in &mut found {
+            (a.0, a.1) = end(a.0, a.1);
+            (a.2, a.3) = end(a.2, a.3);
         }
         let (mut lo, mut hi) = ((0, 0), (rows.explicit, cols.explicit));
         for a in &found {

@@ -17,6 +17,12 @@ pub const LAYOUT_BUDGET: usize = 20_000;
 pub const MAX_AXIS_CHANGES: u8 = 8;
 /// Pistas maximas de una rejilla en cada eje.
 pub const MAX_GRID_TRACKS: usize = 10_000;
+/// Ultima linea de la rejilla implicita: lo que la colocacion automatica lleve mas alla queda en
+/// la ultima pista (CSS Grid permite recortar). Sin esto, cada elemento puede anadir mil pistas.
+pub(crate) const MAX_GRID_END: i32 = 1 << 18;
+/// Pistas que suman los elementos de varias que cuentan para el tamano de un eje, de los que
+/// abarcan menos a los que mas; los demas se colocan pero no hacen crecer ninguna.
+pub(crate) const MAX_SPANNED_TRACKS: usize = 1 << 20;
 /// Columnas maximas de una tabla.
 pub const MAX_TABLE_COLUMNS: usize = 10_000;
 /// `colspan` maximo, como en HTML.

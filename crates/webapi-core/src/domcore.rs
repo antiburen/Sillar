@@ -63,13 +63,23 @@ pub fn root_of(doc: &Document, n: NodeId) -> NodeId {
 pub(crate) fn is_connected(doc: &Document, n: NodeId) -> bool {
     doc.is_connected(n)
 }
-/// Los antepasados de `n`: cuantos son (hasta pasar del maximo) y el ultimo, o `n` si no tiene.
+/// Cuantos antepasados tiene `n`, pasando de cada raiz de sombra a su anfitrion (hasta pasar del
+/// maximo), y la raiz de su propio arbol.
 fn above(doc: &Document, n: NodeId) -> (usize, NodeId) {
-    doc.ancestors(n).take(MAX_DEPTH + 1).fold((0, n), |(count, _), a| (count + 1, a))
+    let (mut count, mut at, mut top) = (0, n, None);
+    while count <= MAX_DEPTH
+        && let Some(up) = doc.shadow_including_parent(at)
+    {
+        if top.is_none() && doc.get(at).is_some_and(|x| x.parent().is_none()) {
+            top = Some(at);
+        }
+        (count, at) = (count + 1, up);
+    }
+    (count, top.unwrap_or(at))
 }
 fn subtree_height(doc: &Document, n: NodeId, cap: usize) -> usize {
     // Altura del subarbol, acotada para no recorrer arboles enormes dos veces.
-    if doc.get(n).is_none_or(|x| x.first_child().is_none()) {
+    if doc.get(n).is_none_or(|x| x.first_child().is_none()) && doc.shadow_root(n).is_none() {
         return 0;
     }
     let mut best = 0usize;
@@ -83,7 +93,7 @@ fn subtree_height(doc: &Document, n: NodeId, cap: usize) -> usize {
         if best >= cap || visits > 1 << 22 {
             return best;
         }
-        for c in doc.children(x) {
+        for c in doc.children(x).chain(doc.shadow_root(x)) {
             stack.push((c, d + 1));
         }
     }
@@ -422,6 +432,12 @@ pub fn move_before(cx: &Cx, rt: &mut Runtime, node: NodeId, parent: NodeId, chil
     };
     if let Err((name, message)) = checked {
         return Err(dom_err(cx, rt, name, message));
+    }
+    // El mismo tope que al insertar: moviendo tambien se ahonda el arbol.
+    let (levels, _) = above(&cx.doc(), parent);
+    let height = subtree_height(&cx.doc(), node, MAX_DEPTH);
+    if levels + height >= MAX_DEPTH {
+        return Err(dom_err(cx, rt, "HierarchyRequestError", "The tree would be too deep."));
     }
     let (old_parent, prev, next) = {
         let d = cx.doc();

@@ -13,6 +13,12 @@ const CHUNK: usize = 64 << 10;
 /// Bloques de metadatos que se recorren.
 const MAX_BLOCKS: usize = 1024;
 
+#[cfg(test)]
+thread_local! {
+    /// Bytes que se han movido al principio del buffer (pruebas: miden el trabajo de buscar).
+    pub(super) static MOVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// CRC-16 de FLAC (polinomio 0x8005, empezando en 0), byte a byte.
 fn crc16(crc: u16, byte: u8) -> u16 {
     (0..8).fold(crc ^ (u16::from(byte) << 8), |c, _| if c & 0x8000 != 0 { (c << 1) ^ 0x8005 } else { c << 1 })
@@ -150,6 +156,8 @@ impl Flac {
     }
 
     fn drop_front(&mut self, n: usize) {
+        #[cfg(test)]
+        MOVED.with(|m| m.set(m.get() + (self.buf.len() - n) as u64));
         self.buf.drain(..n);
         self.at += n as u64;
     }
@@ -164,11 +172,17 @@ impl Flac {
             if self.buf.len() < 6 {
                 return Ok(None);
             }
-            if let Some(h) = header(&self.buf, self.fixed) {
-                return Ok(Some(h));
+            // Se miran todos los comienzos posibles que caben enteros y se tira lo anterior de una
+            // vez: tirarlo uno a uno mueve el buffer entero por cada byte 0xFF.
+            let mut at = 0;
+            while at + 6 <= self.buf.len() && (self.eof || at + 16 <= self.buf.len()) {
+                if let Some(h) = header(&self.buf[at..], self.fixed) {
+                    self.drop_front(at);
+                    return Ok(Some(h));
+                }
+                at = self.buf[at + 1..].iter().position(|&b| b == 0xFF).map_or(self.buf.len(), |i| at + 1 + i);
             }
-            let next = self.buf[1..].iter().position(|&b| b == 0xFF).map_or(self.buf.len(), |i| i + 1);
-            self.drop_front(next);
+            self.drop_front(at);
         }
     }
 

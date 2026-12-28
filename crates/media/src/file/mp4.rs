@@ -219,6 +219,8 @@ fn index(b: &[u8], stbl: &Range<usize>, room: usize) -> Option<Vec<Entry>> {
         }
     }
     entries.truncate(sample);
+    // Se reservo lo que `stsz` dice: solo se guarda lo que las demas tablas confirman.
+    entries.shrink_to_fit();
     Some(entries)
 }
 
@@ -358,6 +360,12 @@ pub(super) fn open(src: &dyn Source) -> Result<(Vec<Stream>, Option<i64>, Mp4), 
 }
 
 impl Mp4 {
+    /// Entradas de indice con sitio reservado (pruebas).
+    #[cfg(test)]
+    pub(super) fn reserved(&self) -> usize {
+        self.tracks.iter().map(|t| t.entries.capacity()).sum()
+    }
+
     pub(super) fn read(&mut self, src: &dyn Source, selected: &[bool]) -> Result<Option<Sample>, Error> {
         let first = self
             .tracks

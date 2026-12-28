@@ -345,6 +345,10 @@ pub(crate) fn host_item(cx: &Cx, rt: &mut Runtime, v: Value, transferred: bool) 
         return Ok(HostItem::ImageData { width, height, rgba });
     }
     if let Some(d) = cx.obj_data(rt, v) {
+        // HTML: uno contaminado no se serializa ni se transfiere, y sigue como estaba.
+        if matches!(cx.s.borrow().objs.get(d), Some(ObjData::Bitmap(b)) if !b.clean && b.image.is_some()) {
+            return Err(dom_err(cx, rt, "DataCloneError", "Non-origin-clean ImageBitmap cannot be cloned."));
+        }
         let bm = match cx.s.borrow_mut().objs.get_mut(d) {
             Some(ObjData::Bitmap(b)) => Some((if transferred { b.image.take() } else { b.image.clone() }, b.clean)),
             _ => None,

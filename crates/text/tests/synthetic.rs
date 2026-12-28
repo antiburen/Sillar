@@ -474,3 +474,81 @@ fn woff_without_tables_is_an_error() {
     w.extend_from_slice(&[0; 40]);
     assert!(Font::from_bytes(w, 0).is_err());
 }
+
+fn words(v: &[u16]) -> Vec<u8> {
+    v.iter().flat_map(|w| w.to_be_bytes()).collect()
+}
+
+/// Fuente con `calt`: en 'A' (glifo 1), un conjunto de `failing` reglas contextuales que apuntan
+/// todas a la misma regla de `glyphs` glifos que no casa y, al final, si `last`, una que casa 'AA'
+/// y sustituye la primera por el glifo 0.
+fn contextual_font(failing: u16, glyphs: u16, last: bool) -> Font {
+    let rc = failing + u16::from(last);
+    // Regla: glifos, registros, entrada[glifos - 1] (la que falla no necesita mas de un elemento).
+    let bad_at = 2 + 2 * rc;
+    let good_at = bad_at + 6;
+    let mut set = words(&[rc]);
+    set.extend(words(&vec![bad_at; usize::from(failing)]));
+    if last {
+        set.extend(words(&[good_at]));
+    }
+    set.extend(words(&[glyphs, 0, 0]));
+    set.extend(words(&[2, 1, 1, 0, 1]));
+    let mut context = words(&[1, 8, 1, 14]);
+    context.extend(words(&[1, 1, 1])); // cobertura: el glifo 1
+    context.extend(set);
+    let mut lookup0 = words(&[5, 0, 1, 8]);
+    lookup0.extend(context);
+    // Sustitucion simple: glifo 1 + 0xFFFF = 0.
+    let lookup1 = words(&[1, 0, 1, 8, 1, 6, 0xFFFF, 1, 1, 1]);
+    let mut lookups = words(&[2, 6, 6 + lookup1.len() as u16]);
+    lookups.extend(&lookup1);
+    lookups.extend(&lookup0);
+    // En la lista, la consulta 0 es la contextual y la 1 la simple.
+    lookups[2..6].copy_from_slice(&words(&[6 + lookup1.len() as u16, 6]));
+    let mut scripts = words(&[1]);
+    scripts.extend(b"DFLT");
+    scripts.extend(words(&[8, 4, 0, 0, 0xFFFF, 1, 0]));
+    let mut features = words(&[1]);
+    features.extend(b"calt");
+    features.extend(words(&[8, 0, 1, 0]));
+    let mut gsub = words(&[1, 0, 10, 10 + scripts.len() as u16, 10 + (scripts.len() + features.len()) as u16]);
+    gsub.extend(scripts);
+    gsub.extend(features);
+    gsub.extend(lookups);
+    let mut t = base_tables();
+    t.push((*b"CFF ", cff_table()));
+    t.push((*b"GSUB", gsub));
+    Font::from_bytes(sfnt(b"OTTO", t), 0).unwrap()
+}
+
+fn latin() -> ShapeParams<'static> {
+    ShapeParams { size: 16.0, rtl: false, script: Script::LATIN, lang: None, features: &[] }
+}
+
+/// Comparar reglas contextuales descuenta de un presupuesto: con miles de reglas que no casan,
+/// la regla buena deja de probarse al agotarse.
+#[test]
+fn contextual_rules_are_budgeted() {
+    // Pocas reglas: la sustitucion se hace en todo el texto.
+    let f = contextual_font(10, 2000, true);
+    let text = "A".repeat(200);
+    let out = shape(&f, &text, 0, &latin());
+    assert_eq!(out.iter().filter(|g| g.id == 0).count(), 100, "cada 'AA' cambia la primera");
+
+    let f = contextual_font(30_000, 2, true);
+    let out = shape(&f, &text, 0, &latin());
+    let done = out.iter().filter(|g| g.id == 0).count();
+    assert!((1..100).contains(&done), "sin presupuesto se prueban todas las reglas en todo el texto: {done}");
+}
+
+/// El numero de glifos de una regla lo declara la fuente: no se reserva por el si no caben en lo
+/// que queda del texto.
+#[test]
+fn a_contextual_rule_longer_than_the_text_is_cheap() {
+    let f = contextual_font(30_000, u16::MAX, false);
+    let t0 = std::time::Instant::now();
+    let out = shape(&f, "AAAA", 0, &latin());
+    eprintln!("4 glifos, 30000 reglas de 65535: {:?}", t0.elapsed());
+    assert_eq!(out.iter().filter(|g| g.id == 1).count(), 4);
+}

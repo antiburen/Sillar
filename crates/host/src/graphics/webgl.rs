@@ -23,6 +23,9 @@ const MAX_WAITING_PER_RENDERER: usize = 64;
 
 /// Contextos WebGL abiertos a la vez por pagina: al pedir otro se cierra el mas antiguo.
 pub const MAX_GL_PER_PAGE: usize = MAX_CONTEXTS_PER_PAGE;
+/// Contextos de un renderer entre todas sus paginas (cada marco es una): sin este tope, uno con
+/// muchos marcos se queda con todos los del proceso de GPU y los demas renderers sin ninguno.
+const MAX_GL_PER_RENDERER: usize = 4 * MAX_GL_PER_PAGE;
 
 struct Client {
     host: u32,
@@ -125,13 +128,16 @@ impl GlRoutes {
     }
 
     /// El contexto que se cierra para abrir otro de la pagina en `host`: el mas antiguo (el de
-    /// numero menor) cuando ya tiene el maximo. El de las lecturas de video no se cierra.
+    /// numero menor) de la pagina cuando ya tiene el maximo, o del renderer si es el quien lo
+    /// tiene. El de las lecturas de video no se cierra.
     fn oldest_if_full(&self, host: u32, page: PageId) -> Option<u32> {
-        let mine = || self.by_gid.iter().filter(move |(_, c)| c.page == page && c.host == host);
-        if mine().count() < MAX_GL_PER_PAGE {
+        let theirs = || self.by_gid.iter().filter(move |(_, c)| c.host == host);
+        let page_full = theirs().filter(|(_, c)| c.page == page).count() >= MAX_GL_PER_PAGE;
+        if !page_full && theirs().count() < MAX_GL_PER_RENDERER {
             return None;
         }
-        mine().filter(|(_, c)| c.ctx != VIDEO_PIXELS_CTX).map(|(g, _)| *g).min()
+        let gives = theirs().filter(|(_, c)| c.ctx != VIDEO_PIXELS_CTX && (!page_full || c.page == page));
+        gives.map(|(g, _)| *g).min()
     }
 
     /// La pagina tiene una lectura de fotograma de video sin contestar.
@@ -268,7 +274,7 @@ impl Processes {
                 if let Some(old) = self.gl.oldest_if_full(host, page)
                     && let Some(c) = self.gl.by_gid.get(&old)
                 {
-                    self.gl.lost.insert((host, page, c.ctx));
+                    self.gl.lost.insert((host, c.page, c.ctx));
                     self.close_gl(old);
                 }
                 self.gl.next = self.gl.next.wrapping_add(1).max(1);
@@ -608,5 +614,23 @@ mod tests {
         assert_eq!(r.oldest_if_full(1, 1), Some(3));
         assert_eq!(r.oldest_if_full(1, 2), None);
         assert_eq!(r.oldest_if_full(2, 1), None);
+    }
+
+    /// Un renderer con muchos marcos no pasa de su tope aunque ninguna pagina llene el suyo, y el
+    /// que cede es suyo: los de otro renderer no cuentan ni se tocan.
+    #[test]
+    fn a_renderer_with_many_pages_stays_under_its_own_limit() {
+        let mut r = GlRoutes::default();
+        let add = |r: &mut GlRoutes, gid, host, page| {
+            r.by_gid.insert(gid, Client { host, page, ctx: gid, incognito: false, epoch: 0, video_pending: false });
+        };
+        add(&mut r, 1, 2, 1000);
+        for gid in 2..=MAX_GL_PER_RENDERER as u32 {
+            add(&mut r, gid, 1, PageId::from(gid / 4));
+        }
+        assert_eq!(r.oldest_if_full(1, 999), None);
+        add(&mut r, 900, 1, 998);
+        assert_eq!(r.oldest_if_full(1, 999), Some(2));
+        assert_eq!(r.oldest_if_full(2, 1000), None);
     }
 }
