@@ -146,3 +146,29 @@ fn las_funciones_con_dato_conservan_nombre_longitud_y_dato() {
     );
     assert_eq!(got.0, "\"\"1length,name0 \"\"1length,name0 | false,false,true | TypeError | 2 | 3");
 }
+
+/// Con el getter de especie de fabrica como propio del constructor, `then` no lo llama; heredado,
+/// redefinido o puesto en un objeto que no construye, se consulta como siempre y el orden de las
+/// microtareas es el mismo.
+#[test]
+fn then_consulta_la_especie_que_haya() {
+    let got = trace(
+        "const tick = n => { let p = Promise.resolve(); for (let i = 0; i < n; i++) p = p.then(() => L('t' + i)); }; tick(5); \
+         class A extends Promise {} \
+         class B extends Promise { static get [Symbol.species]() { L('species B'); return Promise; } } \
+         L(A.resolve(1).then(v => (L('A ' + v), v)) instanceof A); L(B.resolve(2).then(v => L('B ' + v)) instanceof B); \
+         const d = Object.getOwnPropertyDescriptor(Promise, Symbol.species); \
+         Object.defineProperty(Promise, Symbol.species, { configurable: true, get() { L('species mine'); return A; } }); \
+         L(Promise.resolve(3).then(v => L('mine ' + v)) instanceof A); \
+         Object.defineProperty(Promise, Symbol.species, d); \
+         const o = Object.defineProperty({}, Symbol.species, d); const p = Promise.resolve(4); p.constructor = o; \
+         try { p.then(L) } catch (e) { L(e.name) } \
+         p.constructor = undefined; p.then(v => L('undef ' + v)); \
+         Promise.resolve(5).then(v => L('plain ' + v)).then(() => L('after plain'));",
+    );
+    assert_eq!(
+        got.0,
+        "true | species B | false | species mine | true | TypeError | t0 | A 1 | B 2 | mine 3 | undef 4 | plain 5 | t1 | after plain | t2 | t3 | t4"
+    );
+    assert_eq!(got.1, 0);
+}

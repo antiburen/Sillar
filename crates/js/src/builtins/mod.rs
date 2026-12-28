@@ -122,6 +122,10 @@ impl Runtime {
             return Ok(default);
         }
         let Some(co) = c.as_obj() else { return Err(self.type_err("object.constructor is not an object")) };
+        // Con el getter de fabrica como propiedad propia, la especie es `c`: no hace falta llamarlo.
+        if self.species_is_self(co) && self.is_ctor(c) {
+            return Ok(c);
+        }
         let s = self.get_o(co, sym::SPECIES)?;
         if s.is_nullish() {
             return Ok(default);
