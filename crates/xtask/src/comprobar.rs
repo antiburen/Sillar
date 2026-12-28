@@ -6,7 +6,7 @@
 use crate::archivos::{self, Entrada};
 use crate::grafo::{self, Grafo};
 use crate::toml::{self, Valor};
-use crate::{api, asignaciones, capas, confianza, confinamiento, guiones, proceso, protocolo, puerta, rust};
+use crate::{api, asignaciones, capas, confianza, confinamiento, guiones, proceso, protocolo, puerta, rust, sistema};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
@@ -414,6 +414,10 @@ pub fn ejecutar(raiz: &Path, op: &Opciones) -> bool {
         .filter_map(|e| Some((e.rel.clone(), std::fs::read_to_string(&e.ruta).ok()?)))
         .collect();
     problemas.extend(guiones::comprobar(&codigo, &pruebas, &std::fs::read_to_string(raiz.join(guiones::LISTA)).unwrap_or_default()));
+    match std::fs::read_to_string(raiz.join(sistema::ARCHIVO)).map_err(|e| e.to_string()).and_then(|t| sistema::leer(&t)) {
+        Ok(l) => problemas.extend(sistema::sin_declarar(&l, &pruebas).into_iter().map(|(ruta, m)| error(&ruta, 0, "linux", m))),
+        Err(e) => problemas.push(error(sistema::ARCHIVO, 0, "linux", e)),
+    }
     match (std::fs::read_to_string(raiz.join(REGLAS)), std::fs::read_to_string(raiz.join(AVISOS))) {
         (Ok(reglas), Ok(avisos)) => problemas.extend(comprobar_avisos(&reglas, &avisos)),
         (Err(e), _) => problemas.push(error(REGLAS, 0, "avisos", e.to_string())),

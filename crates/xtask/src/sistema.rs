@@ -29,6 +29,40 @@ pub struct Entrada {
     pub motivo: String,
 }
 
+/// Los archivos de pruebas del navegador que no dicen en `ARCHIVO` lo que necesitan, como (ruta, mensaje). Los
+/// que abren su ventana (`app::run`) necesitan compositor y espacios de usuario; los que solo arrancan sus
+/// procesos (`child_main`, `child_entry`), espacios de usuario: sin decirlo, donde falten fallan en vez de
+/// omitirse. Los de `#![cfg(target_os = "linux")]` traen su compositor y fallan a proposito; los de Windows no se
+/// compilan aqui. `pruebas` es (ruta, texto) de los archivos de pruebas del repositorio.
+pub fn sin_declarar(lista: &[Entrada], pruebas: &[(String, String)]) -> Vec<(String, String)> {
+    const CARPETA: &str = "crates/browser/tests/";
+    let fuente = |n: String| pruebas.iter().find(|p| p.0.strip_prefix(CARPETA) == Some(n.as_str())).map(|p| p.1.as_str());
+    let mut out = Vec::new();
+    for (ruta, texto) in pruebas {
+        let Some(nombre) = ruta.strip_prefix(CARPETA).and_then(|r| r.strip_suffix(".rs")).filter(|n| !n.contains('/')) else { continue };
+        if texto.lines().any(|l| l == "#![cfg(windows)]" || l == "#![cfg(target_os = \"linux\")]") {
+            continue;
+        }
+        // Lo suyo y los modulos que declara, por si la ventana la abre una ayuda comun.
+        let modulos = texto.lines().filter_map(|l| l.trim().strip_prefix("mod ")?.strip_suffix(';'));
+        let ayudas = modulos.flat_map(|m| [fuente(format!("{m}.rs")), fuente(format!("{m}/mod.rs"))]).flatten();
+        let todo: Vec<&str> = std::iter::once(texto.as_str()).chain(ayudas).collect();
+        let usa = |que: &str| todo.iter().any(|t| t.contains(que));
+        let (faltan, campo): (&[Falta], _) = if usa("app::run") {
+            (&[Falta::Compositor, Falta::Userns], "compositor userns")
+        } else if usa("::child_main(") || usa("::child_entry") {
+            (&[Falta::Userns], "userns")
+        } else {
+            continue;
+        };
+        let dicho = |e: &Entrada| e.paquete == "sillar" && e.objetivo == ["--test", nombre] && faltan.iter().all(|f| e.faltan.contains(f));
+        if !lista.iter().any(dicho) {
+            out.push((ruta.clone(), format!("arranca el navegador y {ARCHIVO} no lo dice: `sillar --test {nombre} | * | {campo} | <motivo>`")));
+        }
+    }
+    out
+}
+
 /// Lo que hay en esta maquina.
 #[derive(Debug, Clone, Copy)]
 pub struct Entorno {
@@ -211,5 +245,34 @@ mod pruebas {
                 assert!(raiz.join(&c.dir).join("tests").join(format!("{}.rs", e.objetivo[1])).is_file(), "{e:?}");
             }
         }
+    }
+
+    #[test]
+    fn toda_prueba_que_abre_el_navegador_dice_lo_que_necesita() {
+        let archivo = |n: &str, t: &str| (format!("crates/browser/tests/{n}"), t.to_string());
+        let pruebas = [
+            archivo("ventana.rs", "fn f() { sillar::app::run(o, t); }"),
+            archivo("procesos.rs", "fn f() { sillar::renderer::child_main(e); }"),
+            archivo("con_ayuda.rs", "mod ayuda;\n"),
+            archivo("ayuda/mod.rs", "pub fn abre() { sillar::app::run(o, t); }"),
+            archivo("sin_nada.rs", "fn f() {}"),
+            archivo("solo_windows.rs", "#![cfg(windows)]\nfn f() { sillar::app::run(o, t); }"),
+            archivo("linux_propia.rs", "#![cfg(target_os = \"linux\")]\nfn f() { sillar::app::run(o, t); }"),
+        ];
+        let malas = |lista: &str| sin_declarar(&leer(lista).unwrap(), &pruebas).into_iter().map(|p| p.0).collect::<Vec<_>>();
+        let ruta = |n: &str| format!("crates/browser/tests/{n}.rs");
+        assert_eq!(malas(""), [ruta("ventana"), ruta("procesos"), ruta("con_ayuda")]);
+        // Con la mitad de lo que necesita no basta.
+        assert_eq!(malas("sillar --test ventana | * | userns | m\nsillar --test procesos | una | userns | m"), [ruta("ventana"), ruta("con_ayuda")]);
+        assert!(malas("sillar --test ventana | * | compositor userns | m\nsillar --test procesos | * | userns | m\nsillar --test con_ayuda | * | compositor userns | m").is_empty());
+    }
+
+    /// Sin el compositor, la CI omitiria en verde casi todas las pruebas del navegador.
+    #[test]
+    fn la_ci_de_linux_prueba_bajo_el_compositor() {
+        let ruta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
+        let ci = std::fs::read_to_string(ruta).unwrap().replace("\r\n", "\n");
+        let linux = ci.split_once("\n  linux:\n").expect("el trabajo linux").1;
+        assert!(linux.contains("run: cargo x compositor -- cargo x probar completo"), "{linux}");
     }
 }

@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use sillar::profile::Profile;
-use sillar_sys::fake_compositor::Compositor;
+use sillar_compositor::Compositor;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

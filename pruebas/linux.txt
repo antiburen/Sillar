@@ -100,13 +100,16 @@ sillar --test coord | * | compositor userns | abre el navegador: hacen falta un 
 sillar --test cors_headers | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test delivery | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test dialogs | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test documentpip | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test downloads | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test drag | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test farewell | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test favicon | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test fetch_metadata | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test file_access | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test file_hostile | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test file_input | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test file_observer | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test file_stream | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test form_data | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test frame_history | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
@@ -148,6 +151,7 @@ sillar --test speech | * | compositor userns | abre el navegador: hacen falta un
 sillar --test sync_xhr | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test time_zone | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test tooltips | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test updates | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test uploads | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test video_decoder | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test video_decoder_hostile | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario

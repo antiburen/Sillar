@@ -8,7 +8,9 @@ use sillar_text::glyph::{GlyphRenderOptions, Synthesis, rasterize_glyph};
 use sillar_text::raster::Rasterizer;
 use sillar_text::shape::{ShapeParams, shape};
 use sillar_text::unicode::Script;
+use sillar_text::{FontBytes, FontDb, FontQuery, FontSource};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Dice que la prueba (o parte de ella) se omite. Por `stderr` directo: lo de `println!` y
 /// `eprintln!` lo retiene el arnes y una omitida pasaria por verde. `cargo x probar` las lista.
@@ -551,4 +553,89 @@ fn a_contextual_rule_longer_than_the_text_is_cheap() {
     let out = shape(&f, "AAAA", 0, &latin());
     eprintln!("4 glifos, 30000 reglas de 65535: {:?}", t0.elapsed());
     assert_eq!(out.iter().filter(|g| g.id == 1).count(), 4);
+}
+
+/// Una familia «Prueba» de version `revision` con los glifos 'A' y, si `space`, el espacio; sin U+200B.
+fn versioned_font(revision: u32, space: bool) -> Vec<u8> {
+    let mut tables = base_tables();
+    tables.push((*b"CFF ", cff_table()));
+    for (tag, t) in &mut tables {
+        match &tag[..] {
+            b"head" => t[4..8].copy_from_slice(&revision.to_be_bytes()),
+            // cmap formato 12, un grupo por caracter.
+            b"cmap" => {
+                let chars: &[u32] = if space { &[0x20, 0x41] } else { &[0x41] };
+                *t = vec![0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12, 0, 12, 0, 0];
+                for v in [16 + 12 * chars.len() as u32, 0, chars.len() as u32] {
+                    t.extend_from_slice(&v.to_be_bytes());
+                }
+                for &c in chars {
+                    for v in [c, c, 1] {
+                        t.extend_from_slice(&v.to_be_bytes());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let records: [(u16, &str); 4] = [(1, "Prueba"), (2, "Regular"), (4, "Prueba"), (6, "Prueba")];
+    let mut name = vec![0, 0, 0, records.len() as u8, 0, 6 + 12 * records.len() as u8];
+    let mut strings = Vec::new();
+    for (id, value) in records {
+        let utf16: Vec<u8> = value.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for v in [3, 1, 0x409, id, utf16.len() as u16, strings.len() as u16] {
+            name.extend_from_slice(&v.to_be_bytes());
+        }
+        strings.extend(utf16);
+    }
+    name.extend(strings);
+    tables.push((*b"name", name));
+    sfnt(b"OTTO", tables)
+}
+
+/// Como HarfBuzz: sin glifo para U+200B queda uno sin avance, que sostiene la linea (un boton sin texto media
+/// solo su relleno con `Liberation Sans` 1.07). En Windows se sigue quitando.
+#[test]
+fn a_zero_width_space_without_a_glyph_still_makes_a_run() {
+    let font = Font::from_bytes(versioned_font(1, true), 0).unwrap();
+    let params = ShapeParams { size: 10.0, rtl: false, script: Script::LATIN, lang: None, features: &[] };
+    let glyphs = shape(&font, "\u{200b}", 0, &params);
+    if cfg!(windows) {
+        assert!(glyphs.is_empty());
+    } else {
+        assert_eq!(glyphs.iter().map(|g| (g.id, g.x_advance)).collect::<Vec<_>>(), [(font.glyph_index(' '), 0.0)]);
+    }
+    // Los demas invisibles sin glifo, y una fuente sin espacio, como antes.
+    assert!(shape(&font, "\u{200d}\u{2060}", 0, &params).is_empty());
+    let spaceless = Font::from_bytes(versioned_font(1, false), 0).unwrap();
+    assert!(shape(&spaceless, "\u{200b}", 0, &params).is_empty());
+}
+
+struct Files(Vec<Vec<u8>>);
+
+impl FontSource for Files {
+    fn file_count(&self) -> u32 {
+        self.0.len() as u32
+    }
+    fn read(&self, file: u32, offset: u64, len: usize) -> Option<Vec<u8>> {
+        let data = self.0.get(file as usize)?;
+        let from = usize::try_from(offset).ok()?.min(data.len());
+        Some(data[from..from.saturating_add(len).min(data.len())].to_vec())
+    }
+    fn load(&self, file: u32) -> Option<FontBytes> {
+        self.0.get(file as usize).map(|d| d.clone().into())
+    }
+}
+
+/// Con dos versiones instaladas de una familia (`Liberation Sans` 1.07 y 2.1) gana la mas nueva, vaya antes o
+/// despues en las carpetas, como en fontconfig. En Windows, la primera.
+#[test]
+fn the_newest_of_two_versions_of_a_font_wins() {
+    let (old, new) = (0x0001_0000, 0x0002_0000);
+    for order in [[old, new], [new, old]] {
+        let db = FontDb::index(Arc::new(Files(order.iter().map(|&r| versioned_font(r, true)).collect())), 1 << 20);
+        let id = db.match_family("Prueba", &FontQuery::default()).unwrap();
+        let expected = if cfg!(windows) { order[0] } else { new };
+        assert_eq!(order[db.face(id).unwrap().file as usize], expected, "{order:?}");
+    }
 }

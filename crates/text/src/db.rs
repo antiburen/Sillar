@@ -371,7 +371,7 @@ impl FontQuery {
 }
 
 /// Lee solo directorio y tablas pequenas de una cara.
-fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &mut Vec<FaceInfo>) -> Option<()> {
+fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &mut Vec<(FaceInfo, u32)>) -> Option<()> {
     let hdr = src.read(file, face_off, 12)?;
     let n = u16_at(&hdr, 4)? as usize;
     if n > 512 {
@@ -466,15 +466,22 @@ fn index_face(src: &dyn FontSource, file: u32, face_off: u64, index: u32, out: &
         system: Some(SystemFace::default()),
         tweaks: None,
     };
+    // `head.fontRevision`: la version del archivo.
+    let revision = head.as_ref().and_then(|h| u32_at(h, 4)).unwrap_or(0);
     match fvar {
-        Some(fv) => out.extend(system::faces(face, &name_t, &fv)),
-        None => out.push(face),
+        Some(fv) => out.extend(system::faces(face, &name_t, &fv).into_iter().map(|f| (f, revision))),
+        None => out.push((face, revision)),
     }
     Some(())
 }
 
 /// Indexa un archivo (todas sus caras si es coleccion).
 pub fn index_file(src: &dyn FontSource, file: u32) -> Vec<FaceInfo> {
+    index_revised(src, file).into_iter().map(|f| f.0).collect()
+}
+
+/// Las caras de un archivo, cada una con su version.
+fn index_revised(src: &dyn FontSource, file: u32) -> Vec<(FaceInfo, u32)> {
     let mut v = Vec::new();
     let Some(h) = src.read(file, 0, 12) else { return v };
     match tag_at(&h, 0).map(|t| t.0) {
@@ -493,6 +500,26 @@ pub fn index_file(src: &dyn FontSource, file: u32) -> Vec<FaceInfo> {
         _ => {}
     }
     v
+}
+
+/// Entre caras iguales (familia, estilo, peso y anchura) pone delante la de version mas nueva, que asi gana el
+/// desempate de `select`, como hace fontconfig cuando hay dos versiones instaladas. Las demas no cambian de sitio.
+fn newest_first(faces: Vec<(FaceInfo, u32)>) -> Vec<FaceInfo> {
+    let mut twins: HashMap<(String, u32, [u32; 4]), Vec<usize>> = HashMap::new();
+    for (i, (f, _)) in faces.iter().enumerate() {
+        let measures = [f.weight.0, f.weight.1, f.stretch.0, f.stretch.1].map(f32::to_bits);
+        twins.entry((f.family.to_lowercase(), f.style as u32, measures)).or_default().push(i);
+    }
+    let mut order: Vec<usize> = (0..faces.len()).collect();
+    for slots in twins.values() {
+        let mut newest = slots.clone();
+        newest.sort_by_key(|&i| std::cmp::Reverse(faces[i].1));
+        for (&slot, &from) in slots.iter().zip(&newest) {
+            order[slot] = from;
+        }
+    }
+    let mut taken: Vec<Option<FaceInfo>> = faces.into_iter().map(|f| Some(f.0)).collect();
+    order.into_iter().filter_map(|i| taken[i].take()).collect()
 }
 
 struct LoadCache {
@@ -700,8 +727,10 @@ impl FontDb {
     pub fn index(source: Arc<dyn FontSource>, budget_bytes: usize) -> FontDb {
         let mut faces = Vec::new();
         for f in 0..source.file_count().min(MAX_FILES as u32) {
-            faces.extend(index_file(&*source, f));
+            faces.extend(index_revised(&*source, f));
         }
+        // En Windows manda el orden de los archivos, como hasta ahora.
+        let faces = if cfg!(windows) { faces.into_iter().map(|f| f.0).collect() } else { newest_first(faces) };
         let mut db = FontDb::new(faces, source, budget_bytes);
         if db.substitutes {
             let var = |name: &str| std::env::var_os(name);

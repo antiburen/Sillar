@@ -77,7 +77,11 @@ impl Servers {
         copy_tree(Path::new(POLICY), &wp)?;
         // Ningun monitor de dispositivos: ni ALSA, ni camaras, ni Bluetooth. Lo demas, como viene.
         for name in ["30-alsa-monitor", "30-libcamera-monitor", "30-v4l2-monitor", "50-alsa-config", "50-libcamera-config", "50-v4l2-config"] {
-            std::fs::remove_file(wp.join(format!("main.lua.d/{name}.lua")))?;
+            // El que no este (no todos los paquetes traen libcamera) ya no hay que quitarlo.
+            match std::fs::remove_file(wp.join(format!("main.lua.d/{name}.lua"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
         std::fs::write(
             wp.join("main.lua.d/90-enable-all.lua"),
@@ -104,8 +108,16 @@ impl Servers {
 
 /// Los nodos del servidor cuyo directorio de ejecucion es `runtime`, segun `pw-dump`.
 pub fn dump(runtime: &Path) -> String {
-    let out = Command::new("pw-dump").env_clear().env("PATH", "/usr/bin:/bin").env("XDG_RUNTIME_DIR", runtime).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    dump_with("pw-dump", runtime)
+}
+
+/// Si el programa no se puede ejecutar, devuelve por que en vez de entrar en panico: quien llama puede ser el hilo
+/// que atiende a las peticiones de la pagina, y la prueba se quedaria esperandolo.
+fn dump_with(program: &str, runtime: &Path) -> String {
+    match Command::new(program).env_clear().env("PATH", "/usr/bin:/bin").env("XDG_RUNTIME_DIR", runtime).output() {
+        Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
+        Err(e) => format!("{program}: {e}"),
+    }
 }
 
 fn wait_for(path: &Path) -> std::io::Result<()> {
@@ -137,4 +149,15 @@ pub fn servers_for(name: &str) -> Option<Servers> {
         return omit("la configuracion de WirePlumber no es la de la serie 0.4");
     }
     Some(Servers::start().unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_dump_tool_is_reported_without_a_panic() {
+        let said = dump_with("sillar-no-existe", Path::new("/nonexistent"));
+        assert!(said.starts_with("sillar-no-existe: "), "{said}");
+    }
 }

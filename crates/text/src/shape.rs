@@ -449,6 +449,12 @@ pub fn shape(font: &Font, text: &str, base: u32, params: &ShapeParams) -> Vec<Sh
             continue;
         }
         if unicode::is_default_ignorable(g.codepoint) && !g.substituted && (g.glyph == 0 || g.codepoint == 0x200D || g.codepoint == 0x200C) {
+            // U+200B sostiene su linea (un boton sin texto): si la fuente no lo tiene queda, como en HarfBuzz, el
+            // glifo del espacio sin avance. En Windows se quita como los demas.
+            if !cfg!(windows) && g.codepoint == 0x200B && font.glyph_index(' ') != 0 {
+                let id = font.glyph_index(' ');
+                out.push(ShapedGlyph { id, cluster: g.cluster, x_advance: 0.0, y_advance: 0.0, x_offset: 0.0, y_offset: 0.0 });
+            }
             continue;
         }
         out.push(ShapedGlyph {

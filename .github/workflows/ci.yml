@@ -118,8 +118,16 @@ jobs:
       # Incluye clippy de todo el workspace con todos sus objetivos y -D warnings.
       - name: Comprobaciones
         run: cargo x comprobar
+      # Lo que las pruebas usan y el runner no trae: fuentes (Liberation 2 junto a la 1.07 que trae, Nimbus, los
+      # ideogramas de Noto y una tailandesa) y el servidor de sonido, que las pruebas arrancan aparte y sin dispositivos.
+      - name: Paquetes para las pruebas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-liberation2 fonts-urw-base35 fonts-noto-cjk fonts-tlwg-loma-otf \
+            pipewire pipewire-pulse wireplumber
+      # Con el compositor de prueba (sin pantalla) se ejecutan tambien las pruebas que abren el navegador.
       - name: Pruebas
-        run: cargo x probar completo
+        run: cargo x compositor -- cargo x probar completo
       - name: Disco que queda
         if: always()
         run: df -h .
