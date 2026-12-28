@@ -175,6 +175,18 @@ pub struct AttrSelector {
     pub value: Box<str>,
     /// `Some(true)` con `i`, `Some(false)` con `s`.
     pub ignore_case: Option<bool>,
+    pub namespace: AttrNamespace,
+}
+
+/// Espacio de nombres que pide un selector de atributo.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum AttrNamespace {
+    /// Ninguno: `[a]` y `[|a]`.
+    None,
+    /// Cualquiera: `[*|a]`.
+    Any,
+    /// El de un prefijo de `@namespace`: `[p|a]`.
+    Named { prefix: Box<str>, url: Atom },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -204,6 +216,9 @@ pub enum Simple {
     /// Restriccion de espacio de nombres: `None` exige que el elemento no tenga ninguno,
     /// cosa que en este DOM no ocurre nunca.
     Namespace(Option<Namespace>),
+    /// El prefijo que hay que volver a escribir ante el tipo o el `*`: `*`, uno de `@namespace`,
+    /// o vacio en `|e`. No restringe: de eso se encarga `Namespace`.
+    Prefix(Box<str>),
     /// Espacio de nombres predeterminado de la hoja, aplicado a un selector de tipo.
     DefaultNamespace(Namespace),
     Id(Box<str>),
@@ -316,7 +331,7 @@ impl SelectorList {
 impl Simple {
     fn specificity(&self) -> u32 {
         match self {
-            Self::Universal | Self::Namespace(_) | Self::DefaultNamespace(_) | Self::Where(_) | Self::HasAnchor | Self::Scoped => 0,
+            Self::Universal | Self::Namespace(_) | Self::Prefix(_) | Self::DefaultNamespace(_) | Self::Where(_) | Self::HasAnchor | Self::Scoped => 0,
             Self::Type { .. } => 1,
             Self::Id(_) => 1 << 20,
             Self::Class(_) | Self::Attr(_) | Self::Pseudo(_) | Self::Lang(_) | Self::Dir(_) | Self::State(_) | Self::ActiveViewTransitionType(_) => 1 << 10,
@@ -339,14 +354,13 @@ impl Simple {
         match self {
             Self::Universal => out.push('*'),
             Self::Type { name, .. } => write_ident(&name.as_str(), out),
-            Self::Namespace(None) => out.push('|'),
-            Self::Namespace(Some(ns)) => out.push_str(match ns {
-                Namespace::Html => "html|",
-                Namespace::Svg => "svg|",
-                Namespace::MathMl => "math|",
-                // No sale de ninguna `@namespace`.
-                Namespace::Other => "",
-            }),
+            Self::Prefix(p) => {
+                match &**p {
+                    "*" => out.push('*'),
+                    p => write_ident(p, out),
+                }
+                out.push('|');
+            }
             Self::Id(i) => {
                 out.push('#');
                 write_ident(i, out);
@@ -357,6 +371,14 @@ impl Simple {
             }
             Self::Attr(a) => {
                 out.push('[');
+                match &a.namespace {
+                    AttrNamespace::None => {}
+                    AttrNamespace::Any => out.push_str("*|"),
+                    AttrNamespace::Named { prefix, .. } => {
+                        write_ident(prefix, out);
+                        out.push('|');
+                    }
+                }
                 write_ident(&a.name.as_str(), out);
                 let op = match a.op {
                     AttrOp::Exists => "",
@@ -453,7 +475,7 @@ impl Simple {
                 }
                 out.push(')');
             }
-            Self::HasAnchor | Self::DefaultNamespace(_) | Self::Scoped => {}
+            Self::HasAnchor | Self::Namespace(_) | Self::DefaultNamespace(_) | Self::Scoped => {}
         }
     }
 }
@@ -556,12 +578,19 @@ impl Selector {
         for i in (0..n).rev() {
             let c = &self.compounds[i];
             // Como en CSSOM, `::before` y no `*::before`.
-            if i == 0 && self.pseudo_element.is_some() && c.parts.iter().all(|p| matches!(p, Simple::Universal)) {
+            let silent = |p: &Simple| matches!(p, Simple::Universal | Simple::Namespace(_) | Simple::DefaultNamespace(_));
+            if i == 0 && self.pseudo_element.is_some() && c.parts.iter().all(silent) {
                 continue;
             }
             let start = out.len();
+            // El `*` solo se escribe si lleva prefijo o no hay nada mas (CSSOM, "serialize a
+            // selector").
+            let mut prefixed = false;
             for p in c.parts.iter() {
-                p.write(out);
+                if !matches!(p, Simple::Universal) || prefixed {
+                    p.write(out);
+                }
+                prefixed = matches!(p, Simple::Prefix(_)) || prefixed && silent(p) && !matches!(p, Simple::Universal);
             }
             let shadow_lead = i > 0 && matches!(self.compounds[i - 1].combinator, Combinator::Slot | Combinator::Part);
             if out.len() == start && !shadow_lead {
@@ -708,8 +737,8 @@ pub struct SelectorParser<'a> {
     pub parent: Option<&'a SelectorList>,
     /// La regla esta anidada: admite selectores relativos y asume `&` si falta.
     pub nested: bool,
-    /// Prefijos declarados con `@namespace`; la entrada de prefijo vacio es el predeterminado.
-    pub namespaces: &'a [(Box<str>, Option<Namespace>)],
+    /// Prefijos declarados con `@namespace` y sus URI; el de prefijo vacio es el predeterminado.
+    pub namespaces: &'a [(Box<str>, Box<str>)],
     parts: usize,
     /// Anidamiento dentro de pseudoclases funcionales (ahi no valen `::slotted` ni `::part`).
     depth: u32,
@@ -905,8 +934,68 @@ impl<'a> SelectorParser<'a> {
         (self.parts <= MAX_SELECTOR_PARTS).then_some(())
     }
 
-    fn namespace(&self, prefix: &str) -> Option<Option<Namespace>> {
-        self.namespaces.iter().find(|n| &*n.0 == prefix).map(|n| n.1)
+    fn namespace(&self, prefix: &str) -> Option<&'a str> {
+        self.namespaces.iter().find(|n| &*n.0 == prefix).map(|n| &*n.1)
+    }
+
+    /// El interior de unos corchetes.
+    fn attribute(&self, p: &mut Parser) -> Option<AttrSelector> {
+        p.skip_ws();
+        let mut namespace = AttrNamespace::None;
+        if p.delim('*') {
+            p.delim('|').then_some(())?;
+            namespace = AttrNamespace::Any;
+        } else {
+            let mut q = p.clone();
+            if q.delim('|') && q.peek_ident().is_some() {
+                *p = q;
+            } else {
+                // `p|a`, que no es el `a|=` de una comparacion.
+                let mut q = p.clone();
+                if let Some(prefix) = q.ident()
+                    && q.next_raw() == Some(&Token::Delim('|'))
+                    && matches!(q.peek_raw(), Some(Token::Ident(_)))
+                {
+                    let url = self.namespace(prefix)?;
+                    if !url.is_empty() {
+                        namespace = AttrNamespace::Named { prefix: prefix.into(), url: Atom::new(url) };
+                    }
+                    *p = q;
+                }
+            }
+        }
+        let name = p.ident()?;
+        let (name, name_lower) = (Atom::new(name), Atom::new(&lower(name)));
+        if p.at_end() {
+            return Some(AttrSelector { name, name_lower, op: AttrOp::Exists, value: "".into(), ignore_case: None, namespace });
+        }
+        let op = match p.next()? {
+            Token::Delim('=') => AttrOp::Equals,
+            Token::Delim(c) => {
+                let op = match c {
+                    '~' => AttrOp::Includes,
+                    '|' => AttrOp::DashMatch,
+                    '^' => AttrOp::Prefix,
+                    '$' => AttrOp::Suffix,
+                    '*' => AttrOp::Substring,
+                    _ => return None,
+                };
+                (p.next_raw() == Some(&Token::Delim('='))).then_some(op)?
+            }
+            _ => return None,
+        };
+        let value: Box<str> = match p.next()? {
+            Token::Ident(s) | Token::Str(s) => (&**s).into(),
+            _ => return None,
+        };
+        let ignore_case = match p.ident().map(lower).as_deref() {
+            Some("i") => Some(true),
+            Some("s") => Some(false),
+            Some(_) => return None,
+            None => None,
+        };
+        p.finish()?;
+        Some(AttrSelector { name, name_lower, op, value, ignore_case, namespace })
     }
 
     /// Selector de tipo o universal, con prefijo de espacio de nombres opcional.
@@ -921,27 +1010,46 @@ impl<'a> SelectorParser<'a> {
             }
             _ => parts.push(Simple::Universal),
         };
-        let mut explicit_ns = true;
-        match p.peek_raw() {
-            Some(Token::Delim('|')) if bar(p) => parts.push(Simple::Namespace(None)),
+        // El prefijo escrito: `Some(None)` en `|e`.
+        let prefix = match p.peek_raw() {
+            Some(Token::Delim('|')) if bar(p) => Some(None),
             Some(first @ (Token::Ident(_) | Token::Delim('*'))) => {
                 p.next_raw();
                 if bar(p) {
-                    // `first` era el prefijo; `*|` admite cualquier espacio de nombres.
-                    if let Token::Ident(prefix) = first {
-                        parts.push(Simple::Namespace(self.namespace(prefix)?));
-                    }
+                    Some(Some(first))
                 } else {
                     name(parts, first);
-                    explicit_ns = false;
+                    None
                 }
             }
             _ => return Some(false),
-        }
-        if explicit_ns {
-            name(parts, p.next_raw()?);
-        } else if let Some(Some(ns)) = self.namespace("") {
-            parts.insert(parts.len() - 1, Simple::DefaultNamespace(ns));
+        };
+        let default = self.namespace("");
+        // Un predeterminado que no es de HTML, SVG ni MathML deja fuera a esos tres.
+        let by_default = default.map(|url| Simple::DefaultNamespace(namespace_of(url).unwrap_or(Namespace::Other)));
+        match prefix {
+            // Sin prefijo vale el predeterminado.
+            None => {
+                if let Some(d) = by_default {
+                    parts.insert(parts.len() - 1, d);
+                }
+            }
+            Some(prefix) => {
+                match prefix {
+                    None => parts.extend([Simple::Prefix("".into()), Simple::Namespace(None)]),
+                    // `*|` admite cualquiera; sin predeterminado no dice nada.
+                    Some(Token::Ident(p)) => {
+                        let url = self.namespace(p)?;
+                        match by_default {
+                            Some(d) if default == Some(url) => parts.push(d),
+                            _ => parts.extend([Simple::Prefix((&**p).into()), Simple::Namespace(namespace_of(url))]),
+                        }
+                    }
+                    Some(_) if default.is_some() => parts.push(Simple::Prefix("*".into())),
+                    Some(_) => {}
+                }
+                name(parts, p.next_raw()?);
+            }
         }
         self.count()?;
         Some(true)
@@ -971,7 +1079,7 @@ impl<'a> SelectorParser<'a> {
                 Some(Token::SquareOpen) => {
                     p.next_raw();
                     let mut inner = p.nested();
-                    parts.push(Simple::Attr(attribute(&mut inner)?.into()));
+                    parts.push(Simple::Attr(self.attribute(&mut inner)?.into()));
                     self.count()?;
                     any = true;
                     continue;
@@ -1229,49 +1337,14 @@ fn reverse(mut compounds: Vec<Compound>) -> Vec<Compound> {
     compounds
 }
 
-fn attribute(p: &mut Parser) -> Option<AttrSelector> {
-    // Se admite y se ignora un prefijo de espacio de nombres (`*|` o `|`).
-    p.skip_ws();
-    if p.delim('*') {
-        p.delim('|').then_some(())?;
-    } else {
-        let mut q = p.clone();
-        if q.delim('|') && q.peek_ident().is_some() {
-            *p = q;
-        }
+/// El espacio de nombres del DOM de un URI, si es de los que distingue.
+fn namespace_of(url: &str) -> Option<Namespace> {
+    match url {
+        "http://www.w3.org/1999/xhtml" => Some(Namespace::Html),
+        "http://www.w3.org/2000/svg" => Some(Namespace::Svg),
+        "http://www.w3.org/1998/Math/MathML" => Some(Namespace::MathMl),
+        _ => None,
     }
-    let name = p.ident()?;
-    let (name, name_lower) = (Atom::new(name), Atom::new(&lower(name)));
-    if p.at_end() {
-        return Some(AttrSelector { name, name_lower, op: AttrOp::Exists, value: "".into(), ignore_case: None });
-    }
-    let op = match p.next()? {
-        Token::Delim('=') => AttrOp::Equals,
-        Token::Delim(c) => {
-            let op = match c {
-                '~' => AttrOp::Includes,
-                '|' => AttrOp::DashMatch,
-                '^' => AttrOp::Prefix,
-                '$' => AttrOp::Suffix,
-                '*' => AttrOp::Substring,
-                _ => return None,
-            };
-            (p.next_raw() == Some(&Token::Delim('='))).then_some(op)?
-        }
-        _ => return None,
-    };
-    let value: Box<str> = match p.next()? {
-        Token::Ident(s) | Token::Str(s) => (&**s).into(),
-        _ => return None,
-    };
-    let ignore_case = match p.ident().map(lower).as_deref() {
-        Some("i") => Some(true),
-        Some("s") => Some(false),
-        Some(_) => return None,
-        None => None,
-    };
-    p.finish()?;
-    Some(AttrSelector { name, name_lower, op, value, ignore_case })
 }
 
 /// Atributos cuyo valor no distingue mayusculas en documentos HTML.

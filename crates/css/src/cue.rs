@@ -42,7 +42,7 @@ pub(crate) fn matches(list: &[Box<[Simple]>], node: &CueTarget) -> bool {
         compound.iter().all(|part| match part {
             // Los trozos no son elementos: el `@namespace` por defecto de la hoja (lo lleva la
             // del agente de usuario) no los descarta.
-            Simple::Universal | Simple::DefaultNamespace(_) => true,
+            Simple::Universal | Simple::Prefix(_) | Simple::DefaultNamespace(_) => true,
             Simple::Type { name_lower, .. } => *name_lower.as_str() == *node.tag,
             Simple::Class(c) => node.classes.iter().any(|x| **x == **c),
             Simple::Id(id) => !node.id.is_empty() && **id == *node.id,

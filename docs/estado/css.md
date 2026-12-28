@@ -131,6 +131,8 @@ No soportado o pendiente:
   algo distinto que Chrome. No se pueden insertar más reglas anidadas que las que admite el análisis
   (`HierarchyRequestError`).
 - `@counter-style`, `@scope`, `@starting-style`; `style()` y `scroll-state()` en `@container`.
+- Espacios de nombres: el DOM solo distingue HTML, SVG y MathML, así que un selector de tipo `p|e` con otro URI no
+  elige nada (los de atributo `p|a` sí van por URI), y el universal implícito (`.a`) no recibe el predeterminado.
 - Chrome tiene y aquí faltan: `app-region`, `box-decoration-break`, las cajas flexibles de 2009 (`-webkit-box-*` salvo
   `-webkit-box-orient`), `-webkit-box-reflect`, `-webkit-mask-box-image*`, `-webkit-border-*-spacing`,
   `-webkit-column-break-before`/`-after`, `-webkit-perspective-origin-x`/`-y`, `-webkit-transform-origin-x`/`-y`/`-z`,

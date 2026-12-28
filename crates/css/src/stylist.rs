@@ -746,6 +746,7 @@ impl Deps {
             Simple::Universal
             | Simple::Type { .. }
             | Simple::Namespace(_)
+            | Simple::Prefix(_)
             | Simple::DefaultNamespace(_)
             | Simple::Parent(None)
             | Simple::Scoped

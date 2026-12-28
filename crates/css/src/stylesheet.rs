@@ -12,7 +12,6 @@ use crate::token::{Token, close_open_constructs, preprocess, tokenize};
 use crate::util::{lower, write_ident, write_string};
 use crate::values::{CssValue, FontStretch, FontStyle, FontWeight, TimelineRangeName, UrlRef};
 use sillar_css_values::position_try::{allowed_in_position_try, position_try_name};
-use sillar_dom::Namespace;
 use std::rc::Rc;
 
 #[path = "function_rule.rs"]
@@ -254,22 +253,13 @@ pub enum CssError {
 
 struct SheetParser<'a> {
     opts: &'a ParseOptions,
-    namespaces: Vec<(Box<str>, Option<Namespace>)>,
+    namespaces: Vec<(Box<str>, Box<str>)>,
     depth: usize,
     /// Aun se admiten `@import` (solo antes de cualquier otra regla).
     imports_allowed: bool,
     namespaces_allowed: bool,
     /// Se lee un `@scope` sin regla de estilo en medio.
     in_scope: bool,
-}
-
-fn namespace_of(url: &str) -> Option<Namespace> {
-    match url {
-        "http://www.w3.org/1999/xhtml" => Some(Namespace::Html),
-        "http://www.w3.org/2000/svg" => Some(Namespace::Svg),
-        "http://www.w3.org/1998/Math/MathML" => Some(Namespace::MathMl),
-        _ => None,
-    }
 }
 
 fn layer_name(p: &mut Parser) -> Option<LayerName> {
@@ -523,7 +513,7 @@ impl SheetParser<'_> {
                     return None;
                 }
                 self.namespaces.retain(|n| n.0 != prefix);
-                self.namespaces.push((prefix.clone(), namespace_of(&url)));
+                self.namespaces.push((prefix.clone(), url.clone()));
                 Some(CssRule::Namespace { prefix, url })
             }
             ("media", Some(b)) => {
@@ -1133,6 +1123,20 @@ impl StyleSheet {
         self.insert(rule, index)
     }
 
+    /// Los prefijos de `@namespace` y sus URI; de un prefijo repetido vale el ultimo.
+    pub fn namespaces(&self) -> Vec<(Box<str>, Box<str>)> {
+        let mut out: Vec<(Box<str>, Box<str>)> = Vec::new();
+        for r in self.rules.iter().rev() {
+            if let CssRule::Namespace { prefix, url } = r
+                && out.len() < MAX_NAMESPACES
+                && !out.iter().any(|n| n.0 == *prefix)
+            {
+                out.push((prefix.clone(), url.clone()));
+            }
+        }
+        out
+    }
+
     /// La regla que escribe `text` para insertarla en `context`. `depth` son las reglas que la
     /// contendran.
     pub fn parse_rule(&self, text: &str, context: RuleContext, depth: usize) -> Result<CssRule, CssError> {
@@ -1142,13 +1146,9 @@ impl StyleSheet {
         }
         let src = preprocess(&text[..end]);
         let toks = tokenize(&src);
-        let namespaces = self.rules.iter().filter_map(|r| match r {
-            CssRule::Namespace { prefix, url } => Some((prefix.clone(), namespace_of(url))),
-            _ => None,
-        });
+        let namespaces = self.namespaces();
         let in_scope = matches!(context, RuleContext::Scope { .. });
-        let mut parser =
-            SheetParser { opts: &self.options, namespaces: namespaces.collect(), depth, imports_allowed: true, namespaces_allowed: true, in_scope };
+        let mut parser = SheetParser { opts: &self.options, namespaces, depth, imports_allowed: true, namespaces_allowed: true, in_scope };
         let mut p = Parser::new(&src, &toks);
         if !matches!(context, RuleContext::Sheet)
             && let Some(Token::AtKeyword(name)) = p.peek()
@@ -1199,7 +1199,8 @@ impl StyleSheet {
             if !fits {
                 return Err(CssError::Hierarchy);
             }
-            if rank == 1 && self.rules.iter().any(|r| order(r) == Some(2)) {
+            // CSSOM, "insert a CSS rule": tampoco si ya hay un `@layer a;`.
+            if rank == 1 && !self.rules.iter().all(preamble) {
                 return Err(CssError::State);
             }
         }
@@ -1217,7 +1218,6 @@ impl StyleSheet {
     /// Si la regla de `index` se puede borrar.
     pub fn check_delete(&self, index: usize) -> Result<(), CssError> {
         let Some(rule) = self.rules.get(index) else { return Err(CssError::IndexSize) };
-        let preamble = |r: &CssRule| matches!(r, CssRule::Import(_) | CssRule::Namespace { .. } | CssRule::LayerStatement(_));
         if matches!(rule, CssRule::Namespace { .. }) && !self.rules.iter().all(preamble) {
             return Err(CssError::State);
         }
@@ -1234,27 +1234,26 @@ impl StyleSheet {
 impl StyleRule {
     /// Cambia `selectorText`. `false` si el texto no es una lista de selectores valida.
     pub fn set_selector_text(&mut self, text: &str) -> bool {
-        self.set_selector_text_in(text, RuleContext::Sheet)
+        self.set_selector_text_in(text, RuleContext::Sheet, &[])
     }
 
-    /// Como [`Self::set_selector_text`] en una regla escrita en `context`.
-    pub fn set_selector_text_in(&mut self, text: &str, context: RuleContext) -> bool {
+    /// Como [`Self::set_selector_text`] en una regla escrita en `context`, en una hoja que
+    /// declara `namespaces` ([`StyleSheet::namespaces`]).
+    pub fn set_selector_text_in(&mut self, text: &str, context: RuleContext, namespaces: &[(Box<str>, Box<str>)]) -> bool {
         let src = preprocess(text);
         let toks = tokenize(&src);
         let mut p = Parser::new(&src, &toks);
-        let list = match context {
-            RuleContext::Nested(outer) => SelectorParser::new(Some(outer), true).parse_list(&mut p),
-            RuleContext::Scope { .. } => {
-                let anchor = SelectorList::scope_anchor();
-                let mut sp = SelectorParser::new(Some(&anchor), true);
-                sp.scoped = true;
-                sp.parse_list(&mut p)
-            }
-            RuleContext::Sheet | RuleContext::Group | RuleContext::Function => crate::selector::parse_selector_list(text),
+        let anchor = SelectorList::scope_anchor();
+        let mut sp = match context {
+            RuleContext::Nested(outer) => SelectorParser::new(Some(outer), true),
+            RuleContext::Scope { .. } => SelectorParser::new(Some(&anchor), true),
+            RuleContext::Sheet | RuleContext::Group | RuleContext::Function => SelectorParser::new(None, false),
         };
-        let Some(list) = list else { return false };
+        sp.scoped = matches!(context, RuleContext::Scope { .. });
+        sp.namespaces = namespaces;
+        let Some(list) = sp.parse_list(&mut p) else { return false };
         self.selectors = list;
-        reparent(&mut self.rules, &self.selectors);
+        reparent(&mut self.rules, &self.selectors, namespaces);
         true
     }
 
@@ -1304,12 +1303,12 @@ impl CssRule {
 
 /// Las reglas anidadas guardan los selectores de la que las contiene (para `&`): al cambiar esos,
 /// hay que dárselos de nuevo. La profundidad esta acotada al leerlas.
-fn reparent(rules: &mut [CssRule], parent: &SelectorList) {
+fn reparent(rules: &mut [CssRule], parent: &SelectorList, namespaces: &[(Box<str>, Box<str>)]) {
     for rule in rules {
         match rule {
             CssRule::Style(s) => {
                 let text = s.selectors.to_css();
-                s.set_selector_text_in(&text, RuleContext::Nested(parent));
+                s.set_selector_text_in(&text, RuleContext::Nested(parent), namespaces);
             }
             // Solo el inicio de un `@scope` anidado depende de la regla: lo demas, de su raiz.
             CssRule::Scope(s) => {
@@ -1317,18 +1316,25 @@ fn reparent(rules: &mut [CssRule], parent: &SelectorList) {
                     let text = start.to_css();
                     let src = preprocess(&text);
                     let toks = tokenize(&src);
-                    if let Some(list) = SelectorParser::new(Some(parent), true).parse_list(&mut Parser::new(&src, &toks)) {
+                    let mut sp = SelectorParser::new(Some(parent), true);
+                    sp.namespaces = namespaces;
+                    if let Some(list) = sp.parse_list(&mut Parser::new(&src, &toks)) {
                         s.start = Some(list);
                     }
                 }
             }
             other => {
                 if let Some(children) = other.child_rules_mut() {
-                    reparent(children, parent);
+                    reparent(children, parent, namespaces);
                 }
             }
         }
     }
+}
+
+/// Las unicas reglas entre las que se puede anadir o quitar un `@namespace`.
+fn preamble(r: &CssRule) -> bool {
+    matches!(r, CssRule::Import(_) | CssRule::Namespace { .. })
 }
 
 fn write_rules(rules: &[CssRule], indent: usize, out: &mut String) {

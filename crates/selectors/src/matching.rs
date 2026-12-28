@@ -496,6 +496,7 @@ impl<'a> MatchContext<'a> {
             Simple::Part(_) => Names::attr(e, Atom::new("part")).is_some(),
             Simple::Type { name, name_lower } => e.name == if html { *name_lower } else { *name },
             Simple::Namespace(ns) => *ns == Some(e.namespace),
+            Simple::Prefix(_) => true,
             Simple::DefaultNamespace(ns) => *ns == e.namespace,
             Simple::Id(id) => self.names.id_of(e).is_some_and(|v| self.name_eq(v, id)),
             Simple::Class(c) => self.names.classes_of(e).any(|v| self.name_eq(v, c)),
@@ -547,10 +548,20 @@ impl<'a> MatchContext<'a> {
 
     fn attribute(&self, a: &AttrSelector, e: &Element, html: bool) -> bool {
         let name = if html { a.name_lower } else { a.name };
-        let Some(attr) = e.attributes.iter().find(|x| x.namespace.is_none() && x.name == name) else {
-            return false;
-        };
-        let (v, want) = (&*attr.value, &*a.value);
+        // Con `*|` puede haber varios del mismo nombre local: basta con que cumpla uno.
+        let mut named = e.attributes.iter().filter(|x| {
+            x.name == name
+                && match &a.namespace {
+                    AttrNamespace::None => x.namespace.is_none(),
+                    AttrNamespace::Any => true,
+                    AttrNamespace::Named { url, .. } => x.namespace == Some(*url),
+                }
+        });
+        named.any(|x| self.value_matches(a, &x.value, html))
+    }
+
+    fn value_matches(&self, a: &AttrSelector, v: &str, html: bool) -> bool {
+        let want = &*a.value;
         let ignore = a.ignore_case.unwrap_or_else(|| html && is_case_insensitive_attr(&a.name_lower.as_str()));
         let eq = |x: &str, y: &str| if ignore { x.eq_ignore_ascii_case(y) } else { x == y };
         let sub = |x: &str, y: &str| {

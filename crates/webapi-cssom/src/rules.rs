@@ -1344,9 +1344,10 @@ fn register_rules(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             let v = arg_str(cx, rt, call, 0)?;
             // Anidada, el selector nuevo tambien es relativo a la regla que la contiene.
             let outer = node.parent().map(|p| p.context_inside(cx));
+            let namespaces = node.sheet.read(cx, StyleSheet::namespaces).unwrap_or_default();
             node.write(cx, |i| {
                 if let ItemMut::Rule(CssRule::Style(s)) = i {
-                    s.set_selector_text_in(&v, outer.as_ref().map_or(RuleContext::Sheet, Inside::context));
+                    s.set_selector_text_in(&v, outer.as_ref().map_or(RuleContext::Sheet, Inside::context), &namespaces);
                 }
             });
             UNDEF
