@@ -1,7 +1,6 @@
 # Interfaz publica de sillar-host (`cargo x api`). Cambiarla es un cambio de contrato: lo revisa el coordinador.
 Asked:: fn by(&self, document: Origin, space: AddressSpace) -> Asked
 Asked:: fn of(r: &Request) -> Asked
-Asked:: fn repeat(&self, r: &mut Request)
 Asked:: fn sent(self, referrer: Option<&str>) -> Asked
 Asked:: fn size(&self) -> usize
 Asked:: fn unknown() -> Asked
@@ -169,6 +168,7 @@ Processes:: fn process_count(&self) -> usize
 Processes:: fn queued_total(&self) -> usize
 Processes:: fn release_pointer(&mut self, top: PageId) -> bool
 Processes:: fn remembered_navigations(&self) -> (usize, usize)
+Processes:: fn repeat(&mut self, asked: &Asked, r: &mut Request) -> bool
 Processes:: fn resize(&mut self, page: PageId, width: u32, height: u32, scale: f32)
 Processes:: fn restore_canceled(&mut self, page: PageId, url: &Url)
 Processes:: fn restore_same_document(&mut self, page: PageId, doc: DocumentId, url: &Url, index: u32, history: sillar_protocol::HistoryView, by: Traversal) -> bool
@@ -429,7 +429,7 @@ impl SiteKey
 impl std::fmt::Debug for Config
 inherited: struct Inherited
 joint_history: Asked.initiator: Option<Origin>
-joint_history: Asked.local: Option<sillar_net::LocalRead>
+joint_history: Asked.local: Option<Arc<sillar_net::LocalFolder>>
 joint_history: Asked.policy: Option<sillar_net::ReferrerPolicy>
 joint_history: Asked.referrer: Option<Url>
 joint_history: Asked.space: AddressSpace
@@ -513,17 +513,14 @@ network::scripts: const GPU_OFF_KEY: &str
 network::scripts: const KIND: u32
 network::scripts: const PDF_DOWNLOAD_KEY: &str
 network::scripts: const WEBM_KEY: &str
-network::scripts: const ZONE_FROM_MS: i64
-network::scripts: const ZONE_TO_MS: i64
-network::scripts: const ZONE_YEARS: i64
 network::scripts: fn gpu_enabled(permissions: &[(String, u32)]) -> bool
 network::scripts: fn pdf_viewer_enabled(permissions: &[(String, u32)]) -> bool
 network::scripts: fn set_gpu_enabled(permissions: &mut Vec<(String, u32)>, on: bool)
 network::scripts: fn set_pdf_viewer(permissions: &mut Vec<(String, u32)>, on: bool)
 network::scripts: fn set_webm_allowed(permissions: &mut Vec<(String, u32)>, on: bool)
 network::scripts: fn webm_allowed(permissions: &[(String, u32)]) -> bool
-network::scripts: fn zone_table(from: i64, to: i64, offset: &dyn Fn(i64) -> i32) -> Vec<(i64, i32)>
 network::scripts: struct ScriptPolicy
+network::scripts: use sillar_host_base::zones::{ZONE_FROM_MS, ZONE_TO_MS, ZONE_YEARS, zone_table}
 page_events: GoneReason::Crashed(Option<u32>)
 page_events: GoneReason::Killed(String)
 page_events: GoneReason::LaunchFailed(String)

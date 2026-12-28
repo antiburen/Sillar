@@ -21,6 +21,7 @@ GpuHost:: fn status(&self) -> GpuStatus
 GpuHost:: fn surfaces_in_flight(&self) -> usize
 GpuHost:: fn take_max_wait(&self) -> Duration
 GpuHost:: fn take_timeouts(&self) -> u64
+GpuHost:: fn take_waits(&self) -> u64
 GpuHost:: fn test_switched(&self) -> bool
 GpuHost:: fn video(&self, m: ToGpu) -> bool
 GpuHost:: fn video_drains(&self) -> u32

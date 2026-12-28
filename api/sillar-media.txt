@@ -156,6 +156,7 @@ Parser:: fn next(&mut self) -> Res<Option<Item>>
 Parser:: fn next(&mut self, init: Option<&Init>) -> Res<Option<Item>>
 Parser:: fn pending(&self) -> usize
 Parser:: fn push(&mut self, data: &[u8])
+Parser:: fn push_vec(&mut self, data: Vec<u8>)
 Parser:: fn reset(&mut self)
 Persist:: fn reset(&mut self)
 Reader:: fn next(&mut self, data: &[u8]) -> Event
