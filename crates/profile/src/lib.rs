@@ -1,5 +1,5 @@
 //! Perfil del navegador: carpeta y archivos del perfil cifrados, `localStorage` particionado,
-//! contrasenas y direcciones guardadas, descargas e idioma de la interfaz. Solo lo usa el broker.
+//! contrasenas y direcciones guardadas, decisiones de permisos, descargas e idioma de la interfaz. Solo lo usa el broker.
 //!
 //! Interno del navegador: `sillar` reexporta cada modulo con su nombre de siempre
 //! (`sillar::profile`, `sillar::storage`...).
@@ -11,6 +11,7 @@ pub mod downloads;
 pub mod locale;
 pub mod passwords;
 pub mod pending;
+pub mod permission_policy;
 pub mod profile;
 pub mod storage;
 

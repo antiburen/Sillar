@@ -128,6 +128,8 @@ Settings:: fn search_url(&self, query: &str) -> String
 Settings:: fn set_permission(&mut self, origin: &str, kind: u32, granted: Option<bool>)
 Settings:: fn set_zoom(&mut self, host: &str, z: f32)
 Settings:: fn zoom_for(&self, host: &str) -> f32
+VisibleDelay:: fn new(left: Duration) -> VisibleDelay
+VisibleDelay:: fn tick(&mut self, now: Instant, visible: bool) -> bool
 dates: fn civil(ts: i64) -> (i64, u32, u32, u32, u32)
 dates: fn local_civil(ts: i64) -> (i64, u32, u32, u32, u32)
 dates: fn local_day(ts: i64) -> i64
@@ -156,6 +158,7 @@ impl PasswordStore
 impl Profile
 impl SecretCopy
 impl Settings
+impl VisibleDelay
 impl Wire for Credential
 impl std::fmt::Debug for Credential
 impl std::fmt::Debug for Offer
@@ -179,6 +182,7 @@ mod passwords::csv
 mod passwords::generator
 mod passwords::store
 mod pending
+mod permission_policy
 mod profile
 mod storage
 passwords: use id::EntryId
@@ -244,6 +248,19 @@ pending: fn set_aside(path: &Path) -> bool
 pending: struct Backoff
 pending: struct Note
 pending: struct Notes
+permission_policy: Ask::Prompt
+permission_policy: Ask::QuietDeny
+permission_policy: Ask::Reply(bool)
+permission_policy: enum Ask
+permission_policy: fn decide(normal: &Settings, private: &Settings, incognito: bool, origin: &Origin, kind: PermissionKind) -> Ask
+permission_policy: fn dismissed(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, day: u32) -> bool
+permission_policy: fn forget(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32) -> bool
+permission_policy: fn listed(normal: &Settings, private: &Settings, incognito: bool, origin: &str) -> Vec<(u32, bool)>
+permission_policy: fn quiet_delay(random: u64) -> Duration
+permission_policy: fn remember(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, granted: bool) -> bool
+permission_policy: fn saved(normal: &Settings, private: &Settings, incognito: bool, origin: &str, kind: u32) -> Option<bool>
+permission_policy: fn today() -> u32
+permission_policy: struct VisibleDelay
 profile: Bookmark.added: i64
 profile: Bookmark.title: String
 profile: Bookmark.url: String

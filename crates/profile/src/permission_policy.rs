@@ -25,7 +25,7 @@ const RECORD: u32 = 1 << 31;
 const COUNT_MAX: u32 = 7;
 
 /// Dias desde 1970.
-pub(crate) fn today() -> u32 {
+pub fn today() -> u32 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| (d.as_secs() / 86_400) as u32)
 }
 
@@ -50,7 +50,7 @@ fn forget_dismissals(s: &mut Settings, origin: &str, kind: u32) {
 
 /// El usuario cerro sin contestar la pregunta de `origin` el dia `day`. `true` si cambio el
 /// perfil (hay que guardarlo).
-pub(crate) fn dismissed(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, day: u32) -> bool {
+pub fn dismissed(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, day: u32) -> bool {
     let s = if incognito { private } else { normal };
     let count = (record(s, origin, kind).0 + 1).min(COUNT_MAX);
     let until = if count >= DISMISSALS_BEFORE_BLOCK { (day + EMBARGO_DAYS).min(0xffff) } else { 0 };
@@ -64,7 +64,7 @@ pub(crate) fn dismissed(normal: &mut Settings, private: &mut Settings, incognito
 
 /// Que se hace con lo que pide una pagina.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Ask {
+pub enum Ask {
     Reply(bool),
     Prompt,
     /// Denegar pasado un rato y sin preguntar (ver [`quiet_delay`]).
@@ -73,7 +73,7 @@ pub(crate) enum Ask {
 
 /// La decision que vale para `origin` en una ventana normal o de incognito. `private`: lo decidido
 /// en incognito.
-pub(crate) fn saved(normal: &Settings, private: &Settings, incognito: bool, origin: &str, kind: u32) -> Option<bool> {
+pub fn saved(normal: &Settings, private: &Settings, incognito: bool, origin: &str, kind: u32) -> Option<bool> {
     saved_on(normal, private, incognito, origin, kind, today())
 }
 
@@ -89,7 +89,7 @@ fn saved_on(normal: &Settings, private: &Settings, incognito: bool, origin: &str
 }
 
 /// Recuerda una decision del usuario donde toca. `true` si cambio el perfil (hay que guardarlo).
-pub(crate) fn remember(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, granted: bool) -> bool {
+pub fn remember(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32, granted: bool) -> bool {
     // Todos los origenes opacos (documentos del disco, `data:`) se escriben igual: lo concedido a
     // uno valdria para todos.
     if origin == "null" {
@@ -109,7 +109,7 @@ pub(crate) fn remember(normal: &mut Settings, private: &mut Settings, incognito:
 
 /// Olvida lo decidido sobre `origin` para `kind` (en incognito, solo lo decidido alli). `true` si
 /// cambio el perfil.
-pub(crate) fn forget(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32) -> bool {
+pub fn forget(normal: &mut Settings, private: &mut Settings, incognito: bool, origin: &str, kind: u32) -> bool {
     let s = if incognito { private } else { normal };
     forget_dismissals(s, origin, kind);
     s.set_permission(origin, kind, None);
@@ -117,7 +117,7 @@ pub(crate) fn forget(normal: &mut Settings, private: &mut Settings, incognito: b
 }
 
 /// Las decisiones que valen para `origin` en la ventana: (tipo, concedido).
-pub(crate) fn listed(normal: &Settings, private: &Settings, incognito: bool, origin: &str) -> Vec<(u32, bool)> {
+pub fn listed(normal: &Settings, private: &Settings, incognito: bool, origin: &str) -> Vec<(u32, bool)> {
     let own = incognito.then_some(&private.permissions);
     let mut kinds: Vec<u32> = Vec::new();
     for (o, k) in normal.permissions.iter().chain(own.into_iter().flatten()) {
@@ -128,7 +128,7 @@ pub(crate) fn listed(normal: &Settings, private: &Settings, incognito: bool, ori
     kinds.into_iter().filter_map(|k| saved(normal, private, incognito, origin, k).map(|g| (k, g))).collect()
 }
 
-pub(crate) fn decide(normal: &Settings, private: &Settings, incognito: bool, origin: &Origin, kind: PermissionKind) -> Ask {
+pub fn decide(normal: &Settings, private: &Settings, incognito: bool, origin: &Origin, kind: PermissionKind) -> Ask {
     // Todos los origenes opacos se escriben igual (`null`): ni se pregunta ni se recuerda.
     if origin.is_opaque() {
         return Ask::Reply(false);
@@ -143,24 +143,24 @@ pub(crate) fn decide(normal: &Settings, private: &Settings, incognito: bool, ori
 /// Lo que tarda en llegar la denegacion sin preguntar de incognito: como Chrome, entre uno y dos
 /// segundos al azar, como si el usuario hubiera contestado; una respuesta inmediata delataria el
 /// modo incognito a la pagina.
-pub(crate) fn quiet_delay(random: u64) -> Duration {
+pub fn quiet_delay(random: u64) -> Duration {
     Duration::from_millis(1000 + random % 1000)
 }
 
 /// Un plazo que solo corre con la pestana a la vista, como los de Chrome.
-pub(crate) struct VisibleDelay {
+pub struct VisibleDelay {
     left: Duration,
     /// La ultima vez que se miro, si estaba a la vista.
     seen: Option<Instant>,
 }
 
 impl VisibleDelay {
-    pub(crate) fn new(left: Duration) -> VisibleDelay {
+    pub fn new(left: Duration) -> VisibleDelay {
         VisibleDelay { left, seen: None }
     }
 
     /// Se llama cada poco con lo que hay. `true`: ya paso el plazo entero a la vista.
-    pub(crate) fn tick(&mut self, now: Instant, visible: bool) -> bool {
+    pub fn tick(&mut self, now: Instant, visible: bool) -> bool {
         // Solo cuenta el tramo entre dos miradas seguidas con la pestana a la vista.
         if let Some(seen) = self.seen.filter(|_| visible) {
             self.left = self.left.saturating_sub(now.saturating_duration_since(seen));
