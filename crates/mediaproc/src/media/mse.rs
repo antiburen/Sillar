@@ -452,6 +452,25 @@ impl Store {
         }
     }
 
+    /// Si lo siguiente de la imagen `id` acaba antes de `at` (lo que ya se ve): se sustituyo lo de
+    /// detras (quitar y volver a anadir, como al cambiar de calidad). Se sigue entonces desde el
+    /// ultimo fotograma clave que no pasa de `at`, sin decodificar lo anterior, y se dice que si.
+    pub fn catch_up(&self, id: u32, at: i64) -> bool {
+        let mut g = lock(&self.st);
+        let Some(t) = g.tracks.iter_mut().find(|t| t.id == id && t.video && t.seek.is_none()) else { return false };
+        let ahead = t.frames.get(t.next..).unwrap_or_default();
+        // Con un fotograma de margen: unas duraciones que se solapen un poco no son esto.
+        if ahead.first().is_none_or(|f| f.pts.saturating_add(f.duration.max(1).saturating_mul(2)) > at) {
+            return false;
+        }
+        let key = ahead.iter().take_while(|f| f.dts <= at).enumerate().filter(|(_, f)| f.key && f.pts <= at).last();
+        if let Some((i, _)) = key.filter(|k| k.0 > 0) {
+            t.next += i;
+            (t.skip, t.reach) = (Some((at, 0)), Reach::Any);
+        }
+        true
+    }
+
     /// Siguiente muestra del flujo `id`, esperando un poco si aun no hay.
     ///
     /// No marca el reloj como bloqueado cuando no la hay: el reproductor pide por delante y puede
@@ -707,6 +726,28 @@ mod tests {
                 *n += 1;
             }
         }
+    }
+
+    #[test]
+    fn the_picture_behind_the_screen_resumes_from_its_last_key_frame() {
+        let store = Store::default();
+        store.apply(MseOp::Tracks { tracks: vec![quality(1, 16)] }).unwrap();
+        for key in [0, 3, 6] {
+            append(&store, key..key + 3, key);
+        }
+        let next = || lock(&store.st).tracks[0].next;
+        // Lo siguiente aun no se ha visto: nada que saltar.
+        assert!(!store.catch_up(1, 0));
+        assert_eq!(next(), 0);
+        // Visto hasta 7: se sigue desde el clave 6, sin decodificar lo anterior.
+        assert!(store.catch_up(1, 7));
+        assert_eq!(next(), 6);
+        assert!(!store.catch_up(1, 6), "lo siguiente acaba despues de lo visto");
+        assert!(!store.catch_up(2, 7), "pista inexistente");
+        // Con un salto pendiente manda el salto.
+        lock(&store.st).tracks[0].next = 0;
+        store.seek(100);
+        assert!(!store.catch_up(1, 7));
     }
 
     #[test]

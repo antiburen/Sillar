@@ -331,8 +331,9 @@ struct FakeGpu {
     opens: u32,
     packets: u32,
     times: std::collections::HashMap<u32, i64>,
-    /// Instante del ultimo fotograma que el reproductor mando mostrar.
+    /// Instante del ultimo fotograma que el reproductor mando mostrar, y el de todos.
     shown: i64,
+    history: Vec<i64>,
 }
 
 /// El navegador escuchando: recoge el anillo y lleva el reloj con lo que ha sonado.
@@ -435,7 +436,11 @@ impl Fake {
                             gpu.drained(generation);
                         }
                     }
-                    Ok(FromMedia::GpuShow { frame, .. }) => s.shown = s.times.get(&frame).copied().unwrap_or(s.shown),
+                    Ok(FromMedia::GpuShow { frame, .. }) => {
+                        s.shown = s.times.get(&frame).copied().unwrap_or(s.shown);
+                        let t = s.shown;
+                        s.history.push(t);
+                    }
                     Ok(FromMedia::GpuRelease { .. }) => {}
                     Ok(m) => {
                         if tell.send(m).is_err() {
@@ -867,6 +872,26 @@ fn a_gpu_quality_switch_with_pictures_to_show_does_not_stop_the_clock() {
         f.play_until(i64::MAX, "cambio en la GPU");
         assert!(f.gpu.lock().unwrap().shown >= FRAME * i64::from(old), "se ve la segunda calidad");
     }
+}
+
+/// Cambiar de calidad quitando lo que se ve y volviendo a anadirlo desde el principio (como al
+/// elegirla a mano en algunos sitios) no hace ir la imagen hacia atras: lo anterior a lo ya visto
+/// se decodifica, si hace falta, sin ensenarlo.
+#[test]
+fn replacing_what_is_being_watched_never_shows_older_pictures() {
+    const SEEN: i64 = FRAME * 45;
+    let store = Arc::new(Store::default());
+    append_parts(&store, "rehacer-a", &[(320, 180, 90)], 0);
+    let mut f = Fake::start_gpu(Vec::new(), Some(store.clone()), 0, true, FakeGpu::default());
+    f.play_until(SEEN, "antes del cambio");
+    store.apply(sillar_protocol::MseOp::Remove { track: 1, start: 0, end: FRAME * 1000 }).unwrap();
+    append_parts(&store, "rehacer-b", &[(640, 360, 90)], 0);
+    store.apply(sillar_protocol::MseOp::End { ended: true }).unwrap();
+    f.play_until(i64::MAX, "tras el cambio");
+    let g = f.gpu.lock().unwrap();
+    assert_eq!(g.opens, 2, "otro decodificador");
+    assert!(g.history.is_sorted(), "hacia atras: {:?}", g.history.iter().map(|t| t / FRAME).collect::<Vec<_>>());
+    assert!(g.shown > SEEN + FRAME * 30, "se ve lo nuevo: {}", g.shown / FRAME);
 }
 
 /// Lo que hay de imagen lo dice el fotograma preparado mas adelantado, no el ultimo en llegar.

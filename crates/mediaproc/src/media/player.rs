@@ -358,6 +358,9 @@ struct Video {
     drained: bool,
     /// Fin del ultimo fotograma publicado.
     end: i64,
+    /// Lo que acaba antes solo sirve de referencia: se sustituyo lo de detras de lo que ya se
+    /// veia ([`Store::catch_up`]) y ensenarlo seria ir hacia atras.
+    floor: i64,
     /// Cambio de configuracion pendiente (otra calidad en Media Source Extensions): cuantas
     /// muestras aparcadas son aun de la anterior. Mientras, no se leen mas; cuando entran todas
     /// se vacia el decodificador y se abre otro con la configuracion nueva.
@@ -480,6 +483,7 @@ impl Player {
                                 draining: false,
                                 drained: false,
                                 end: 0,
+                                floor: 0,
                                 switch: None,
                                 no_data: false,
                                 next_gpu: None,
@@ -657,6 +661,7 @@ impl Player {
             v.ready.clear();
             (v.before, v.lag) = (None, Lag::Synced);
             (v.parked_bytes, v.finished, v.draining, v.drained, v.end, v.no_data) = (0, false, false, false, ticks, false);
+            v.floor = 0;
             if v.switch.is_some() {
                 // No queda nada de la configuracion anterior que decodificar.
                 reopen(v, &self.demux, &self.o)?;
@@ -739,6 +744,7 @@ impl Player {
         v.ready.clear();
         (v.before, v.lag) = (None, Lag::Catching);
         (v.parked_bytes, v.finished, v.draining, v.drained, v.end, v.no_data) = (0, false, false, false, clock, false);
+        v.floor = 0;
         self.open_streams = 1 + usize::from(self.audio.as_ref().is_some_and(|a| !a.finished));
         let flags = self.o.control.media_flags();
         self.o.control.set_media_flags(flags & !MEDIA_FINISHED);
@@ -954,7 +960,7 @@ impl Player {
                     self.o.control.count(3);
                     self.o.control.frame_decoded();
                     // Anterior al punto de salto: solo servia de referencia.
-                    if f.time + f.duration.max(1) > self.from {
+                    if f.time + f.duration.max(1) > self.from.max(v.floor) {
                         v.before = None;
                         v.ready.push_back(f);
                     } else {
@@ -1045,6 +1051,11 @@ impl Player {
             Source::Mse(store) => {
                 let audio = self.audio.as_ref().filter(|a| want_audio && !a.finished).map(|a| a.stream);
                 let video = self.video.as_ref().filter(|v| want_video && !v.finished && v.switch.is_none()).map(|v| v.stream);
+                if let Some(v) = self.video.as_mut().filter(|v| Some(v.stream) == video)
+                    && store.catch_up(v.stream, v.end)
+                {
+                    v.floor = v.end;
+                }
                 if audio.is_none() && video.is_none() {
                     return Ok(false);
                 }

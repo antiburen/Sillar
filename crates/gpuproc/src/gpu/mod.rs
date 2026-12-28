@@ -13,7 +13,7 @@ mod video;
 
 use sillar_protocol::Rect;
 use sillar_protocol::gpu::{FromGpu, GPU_PROTOCOL_VERSION, GlLayer, MAX_GPU_DAMAGE, MAX_GPU_MESSAGE, ToGpu, VideoLayer};
-use sillar_sys::ipc::{Limits, SharedAccess, SharedHandle, SharedMemory};
+use sillar_sys::ipc::{Channel, Limits, SharedAccess, SharedHandle, SharedMemory};
 use sillar_sys::sandbox;
 use sillar_sys_gpu::{Compositor, Device, Driver, GlAlpha, Quad, Source, SurfaceProducer, Texture, VideoDecoderGpu};
 use std::collections::HashMap;
@@ -206,8 +206,15 @@ fn child_main(test: Option<String>) -> ! {
         gl: HashMap::new(),
         gl_budget: sillar_webgl_gpu::Budget::new(sillar_webgl_gpu::DEFAULT_BUDGET),
         mode,
+        pending_flip: None,
         pixel_target: None,
     };
+    serve(&mut gpu, &chan)
+}
+
+/// Atiende lo que manda el navegador, para siempre.
+fn serve(gpu: &mut Gpu, chan: &Channel) -> ! {
+    let send = |m: FromGpu| chan.send(&m.encode()).is_ok();
     loop {
         let Ok(bytes) = chan.recv() else { std::process::exit(0) };
         // El navegador no deberia mandar nada invalido; si lo hace, se ignora.
@@ -228,6 +235,7 @@ fn child_main(test: Option<String>) -> ! {
                 std::process::exit(0);
             }
         }
+        gpu.flip();
         if let Some(e) = gpu.device.removed_reason() {
             send(FromGpu::DeviceLost { reason: clip(&e.to_string()) });
             std::process::exit(0);
@@ -272,6 +280,9 @@ enum Mode {
     LatePresent,
     /// No contesta a nada (como colgado): el latido del navegador lo expulsa.
     Hung,
+    /// El refresco no llega nunca: nada entregado tras dibujar.
+    #[cfg(test)]
+    FlipHang,
 }
 
 struct Gpu {
@@ -285,6 +296,8 @@ struct Gpu {
     /// Memoria de video de los lienzos de todos los contextos de este proceso.
     gl_budget: std::sync::Arc<sillar_webgl_gpu::Budget>,
     mode: Mode,
+    /// Superficie dibujada y aun sin entregar ([`Gpu::flip`]).
+    pending_flip: Option<u32>,
     /// Destino de la ultima lectura de un fotograma de video (se reutiliza si el tamano no
     /// cambia: cada lectura no crea una textura nueva).
     pixel_target: Option<(u32, u32, Texture)>,
@@ -346,6 +359,13 @@ impl Gpu {
                     std::thread::sleep(Duration::from_millis(900));
                 }
                 let _ = self.present(surface, width, height, full, &damage, &videos, &gl);
+                // Con zonas que subir, la interfaz espera la confirmacion para volver a escribir la
+                // memoria, que ya se leyo: se contesta sin esperar al refresco (hasta un periodo
+                // entero con su hilo parado). Sin ellas la confirmacion marca el ritmo, y una entera
+                // tiene que estar en pantalla antes de que la interfaz la de por puesta.
+                if full || damage.is_empty() {
+                    self.flip();
+                }
                 vec![FromGpu::Presented { surface, seq }]
             }
             ToGpu::DestroySurface { surface } => {
@@ -458,6 +478,19 @@ impl Gpu {
         pixels.chunks(rows * row).enumerate().map(chunk).collect()
     }
 
+    /// Entrega al compositor del sistema lo que dibujo [`Self::present`], esperando al refresco.
+    fn flip(&mut self) {
+        if let Some(s) = self.pending_flip.take().and_then(|id| self.surfaces.get(&id)) {
+            #[cfg(test)]
+            if self.mode == Mode::FlipHang {
+                loop {
+                    std::thread::park();
+                }
+            }
+            let _ = s.producer.present(true);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn present(&mut self, surface: u32, width: u32, height: u32, full: bool, damage: &[Rect], videos: &[VideoLayer], gl: &[GlLayer]) -> std::io::Result<()> {
         let Some(s) = self.surfaces.get_mut(&surface) else { return Ok(()) };
@@ -548,11 +581,75 @@ impl Gpu {
             self.compositor.draw(&self.device, &back, Some([0.0; 4]), &quads)?;
         }
         drop(back);
-        s.producer.present(true)?;
+        self.pending_flip = Some(surface);
         s.shown = true;
         for v in videos {
             self.videos.shown(v.stream, v.frame);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// La interfaz espera parada la confirmacion de una presentacion de zonas (para volver a
+    /// escribir la memoria): sale en cuanto se ha leido, no despues del refresco. Aqui el refresco
+    /// no llega nunca, asi que una confirmacion que lo esperase tampoco.
+    #[test]
+    fn a_present_of_areas_is_acknowledged_without_waiting_for_the_refresh() {
+        let (browser, ours) = Channel::pair_with(channel_limits()).unwrap();
+        let shm = SharedMemory::create(64 * 64 * 4).unwrap();
+        let handle = shm.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).unwrap().0;
+        let (ready, started) = mpsc::channel();
+        // El hilo del proceso de GPU se queda en el refresco: acaba con el proceso de la prueba.
+        std::thread::spawn(move || {
+            // Por software: no depende del hardware del equipo.
+            let made = Device::create(Driver::Warp, false).and_then(|d| Ok((Compositor::new(&d)?, d)));
+            let (compositor, device) = match made {
+                Ok(m) => m,
+                Err(e) => return ready.send(Some(e.to_string())).unwrap(),
+            };
+            ready.send(None).unwrap();
+            let mut gpu = Gpu {
+                device,
+                compositor,
+                surfaces: HashMap::new(),
+                videos: Videos::default(),
+                gl: HashMap::new(),
+                gl_budget: sillar_webgl_gpu::Budget::new(sillar_webgl_gpu::DEFAULT_BUDGET),
+                mode: Mode::FlipHang,
+                pending_flip: None,
+                pixel_target: None,
+            };
+            serve(&mut gpu, &ours)
+        });
+        if let Some(e) = started.recv().unwrap() {
+            let test = std::thread::current().name().unwrap_or("?").to_string();
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("OMITIDA {test}: sin GPU ({e})\n").as_bytes());
+            return;
+        }
+        let (got, replies) = mpsc::channel();
+        for m in [
+            ToGpu::CreateSurface { surface: 1, width: 64, height: 64 },
+            ToGpu::Pixels { surface: 1, handle, len: 64 * 64 * 4, width: 64, height: 64 },
+            ToGpu::Present { surface: 1, seq: 7, width: 64, height: 64, full: false, damage: vec![Rect::new(0, 0, 8, 8)], videos: Vec::new(), gl: Vec::new() },
+        ] {
+            browser.send(&m.encode()).unwrap();
+        }
+        std::thread::spawn(move || {
+            while let Ok(bytes) = browser.recv() {
+                if got.send(FromGpu::decode(&bytes)).is_err() {
+                    break;
+                }
+            }
+            // El canal sigue abierto: cerrarlo haria salir al proceso de GPU.
+            std::thread::park();
+        });
+        let next = || replies.recv_timeout(Duration::from_secs(60)).expect("sin respuesta").unwrap();
+        assert!(matches!(next(), FromGpu::SurfaceReady { surface: 1, .. }));
+        assert!(matches!(next(), FromGpu::Presented { surface: 1, seq: 7 }));
     }
 }
