@@ -192,10 +192,15 @@ mod tests {
         let p = unique_path(&d, "a.txt");
         std::fs::write(&p, b"1").unwrap();
         assert_eq!(unique_path(&d, "a.txt").file_name().unwrap(), "a (1).txt");
-        mark_of_the_web(&p).unwrap();
-        let mut ads = p.as_os_str().to_os_string();
-        ads.push(":Zone.Identifier");
-        assert!(std::fs::read_to_string(PathBuf::from(ads)).unwrap().contains("ZoneId=3"));
+        if cfg!(windows) {
+            mark_of_the_web(&p).unwrap();
+            let mut ads = p.as_os_str().to_os_string();
+            ads.push(":Zone.Identifier");
+            assert!(std::fs::read_to_string(PathBuf::from(ads)).unwrap().contains("ZoneId=3"));
+        } else {
+            // En otro sistema no hay marca, y se dice.
+            assert_eq!(mark_of_the_web(&p).unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

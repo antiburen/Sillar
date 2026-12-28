@@ -187,8 +187,10 @@ fn with_the_whole_disk_a_document_reads_other_folders_but_not_the_browser_data()
         assert!(ask_disk(&d, &places, folder, &d.at(path), kind, true).is_ok(), "{path}");
     }
     // Los datos del navegador, nunca: ni por su nombre, ni con otras mayusculas, ni con `..`.
-    for path in ["home/AppData/Local/Sillar/Perfil/p.png", "home/APPDATA/local/SILLAR/perfil/p.png"] {
-        assert_eq!(ask_disk(&d, &places, folder, &d.at(path), Kind::Image, true), Err(WalkError::Refused), "{path}");
+    // Con otras mayusculas, en Windows es el mismo archivo; en Linux, otro que no existe.
+    let odd_case = if cfg!(windows) { WalkError::Refused } else { WalkError::NotFound };
+    for (path, why) in [("home/AppData/Local/Sillar/Perfil/p.png", WalkError::Refused), ("home/APPDATA/local/SILLAR/perfil/p.png", odd_case)] {
+        assert_eq!(ask_disk(&d, &places, folder, &d.at(path), Kind::Image, true), Err(why), "{path}");
     }
     assert_eq!(ask_disk(&d, &places, folder, &d.at("home/AppData/Local/Sillar/Perfil/p.js"), Kind::Script, true), Err(WalkError::Refused));
     // Tampoco desde un documento que este dentro de ellos, ni sin el ajuste.
@@ -258,7 +260,7 @@ fn the_whole_disk_does_not_follow_junctions() {
 /// un flujo o la red no son ninguno.
 #[test]
 fn a_document_is_recognized_by_its_real_path() {
-    use super::{key_of, storage_key};
+    use super::storage_key;
     let d = Disk::new("identity");
     let plain = |p: &Path| PathBuf::from(p.to_string_lossy().trim_start_matches("\\\\?\\"));
     let downloads = plain(&d.at("home/Downloads"));
@@ -288,6 +290,7 @@ fn a_document_is_recognized_by_its_real_path() {
     // La de una ruta que no es texto no existe: no se puede confundir con otra.
     #[cfg(windows)]
     {
+        use super::key_of;
         use std::os::windows::ffi::OsStringExt;
         let odd = std::ffi::OsString::from_wide(&[u16::from(b'C'), u16::from(b':'), 0x5C, 0xD800]);
         assert_eq!(key_of(Path::new(&odd)), None);

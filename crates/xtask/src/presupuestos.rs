@@ -279,6 +279,10 @@ pub fn medir_ram(raiz: &Path, medidas: &mut Tabla) -> Result<(), String> {
 
 /// `cargo x presupuestos [--solo binario|ram] [--salida f]`.
 pub fn ejecutar(raiz: &Path, solo: Option<&str>, salida: Option<&str>) -> bool {
+    if !cfg!(windows) {
+        eprintln!("presupuestos: solo en Windows (miden su ejecutable con el mapa de link.exe)");
+        return false;
+    }
     let maximos = match std::fs::read_to_string(raiz.join(ARCHIVO)).map_err(|e| e.to_string()).and_then(|t| minimos::leer(&t)) {
         Ok(m) => m,
         Err(e) => {

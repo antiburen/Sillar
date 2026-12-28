@@ -1,0 +1,16 @@
+# Lo que, ademas de lo de `omitidas.txt`, se puede omitir en Linux. Mismo formato:
+#
+#   <prueba> | <comienzo del motivo> | <donde y por que>
+
+# Las pruebas piden por su nombre fuentes de Windows, que en Linux no estan.
+* | falta la fuente | Linux: sin las fuentes de Windows
+* | faltan fuentes del sistema | Linux: sin las fuentes de Windows
+* | faltan Segoe UI | Linux: sin las fuentes de Windows
+* | sin Arial | Linux: sin las fuentes de Windows
+* | sin arial.ttf | Linux: sin las fuentes de Windows
+* | sin Consolas | Linux: sin las fuentes de Windows
+* | sin la carpeta de fuentes de Windows | Linux: no la hay
+
+# Piezas de Windows.
+* | sin WARP | Linux: el dispositivo de software es de Direct3D
+* | sin compilador de HLSL | Linux: el compilador de HLSL es de Windows

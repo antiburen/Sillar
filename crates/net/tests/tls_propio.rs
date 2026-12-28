@@ -148,7 +148,9 @@ fn vuelta_a_schannel_solo_con_tls12() {
         let (addr, seen) = spawn(setup(faults));
         // Schannel contra este servidor no llega a nada: lo que importa es que se intento.
         let _ = get(addr);
-        assert_eq!(seen.finish().1, vec![0x16], "una conexion nueva con un ClientHello");
+        // Sin TLS del sistema no hay a que volver: ninguna conexion nueva.
+        let expected = if sillar_sys::tls::HAS_SYSTEM_TLS { vec![0x16] } else { Vec::new() };
+        assert_eq!(seen.finish().1, expected, "una conexion nueva con un ClientHello");
     }
 }
 

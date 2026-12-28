@@ -209,6 +209,8 @@ mod tests {
 
     /// Con una fuente entregada sin copia nadie puede abrirla para escribir; con un escritor ya
     /// abierto, o fuera de la carpeta de fuentes, el renderer la copia.
+    // Solo Windows: lo garantiza abrir sin compartir la escritura ni el borrado.
+    #[cfg(windows)]
     #[test]
     fn a_font_is_shared_without_copy_only_if_nobody_can_change_it() {
         let dir = std::env::temp_dir().join(format!("sillar-fuentes-{}", std::process::id()));
@@ -260,6 +262,8 @@ mod tests {
     }
 
     /// La carpeta que da el sistema existe y esta en un disco en el que se puede confiar.
+    // Solo Windows: su carpeta de fuentes y sus rutas UNC.
+    #[cfg(windows)]
     #[test]
     fn the_windows_font_folder_is_resolved() {
         let dir = system_fonts_dir().expect("carpeta de fuentes");

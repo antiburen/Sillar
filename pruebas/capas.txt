@@ -77,7 +77,7 @@ crate sillar-devices    4  sillar-sys-devices sillar-url sillar-protocol
 crate sillar-cache-wire 2  sillar-idb
 crate sillar-capture    4  sillar-sys sillar-crypto sillar-sys-capture sillar-media sillar-protocol dev:sillar-captureproc dev:sillar-capture
 crate sillar-sw         2  sillar-idb sillar-url
-crate sillar-cache      4  sillar-sys sillar-crypto sillar-url sillar-idb sillar-cache-wire sillar-protocol
+crate sillar-cache      4  sillar-sys sillar-crypto sillar-url sillar-idb sillar-cache-wire dev:sillar-protocol
 crate sillar-profile    4  sillar-sys sillar-crypto sillar-url sillar-protocol
 crate sillar-js-syntax  1  sillar-js-base sillar-unicode
 crate sillar-wasm       4  sillar-shmem

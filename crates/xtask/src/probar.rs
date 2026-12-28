@@ -2,7 +2,7 @@
 
 use crate::ejecucion::{self, Opciones, Veredicto};
 use crate::grafo::Grafo;
-use crate::{diff, minimos, proceso, suites};
+use crate::{diff, minimos, proceso, sistema, suites};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -151,8 +151,16 @@ pub fn humo(raiz: &Path, op: &Opciones) -> Veredicto {
         (Some(_), Ok(g)) => ejecucion::paquetes_con_procesos(raiz, &g),
         _ => BTreeSet::new(),
     };
+    let lista = match sistema::cargar(raiz) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("{e}");
+            return Veredicto::Falla;
+        }
+    };
     let mut v = Veredicto::Bien;
-    for args in leer_humo(&texto) {
+    for mut args in leer_humo(&texto) {
+        omitir_en_humo(raiz, &lista, &mut args);
         let paquete = args.iter().position(|a| a == "-p").and_then(|i| args.get(i + 1));
         let limitar = paquete.is_some_and(|p| con_procesos.contains(p));
         let hilos = if limitar { op.procesos } else { None };
@@ -160,6 +168,24 @@ pub fn humo(raiz: &Path, op: &Opciones) -> Veredicto {
     }
     eprintln!("humo: {} en {:.1} s", ejecucion::texto(v), t.elapsed().as_secs_f64());
     v
+}
+
+/// Anade a una linea de humo (`-p x --lib` o `--test y`) lo que en este sistema no se ejecuta.
+fn omitir_en_humo(raiz: &Path, lista: &[sistema::Entrada], args: &mut Vec<String>) {
+    let Some(i) = args.iter().position(|a| a == "-p") else { return };
+    let Some(paquete) = args.get(i + 1).cloned() else { return };
+    let objetivo: Vec<String> = args.iter().enumerate().filter(|(n, _)| *n != i && *n != i + 1).map(|(_, a)| a.clone()).collect();
+    if !lista.iter().any(|e| e.paquete == paquete && e.objetivo == objetivo) {
+        return;
+    }
+    let mut c = ejecucion::cargo_test(raiz);
+    c.args(args.iter()).args(["--", "--list", "--format", "terse"]);
+    let (omitir, _) = sistema::de_binario(lista, &paquete, &objetivo, &sistema::nombres(&proceso::capturar(&mut c).1));
+    sistema::decir(&omitir);
+    if !omitir.is_empty() {
+        args.push("--".into());
+        args.extend(sistema::argumentos(&omitir));
+    }
 }
 
 pub fn afectado(raiz: &Path, args: &[String], op: &Opciones) -> Veredicto {
@@ -273,6 +299,13 @@ pub fn estres(raiz: &Path, op: &Opciones) -> Veredicto {
 pub fn nocturno(raiz: &Path, exigir: bool, con_presupuestos: bool, con_estres: bool, op: &Opciones) -> Veredicto {
     let a = completo(raiz, op);
     let b = if suites(raiz, None, None, exigir) { Veredicto::Bien } else { Veredicto::Falla };
+    // Los presupuestos son del ejecutable de Windows y de su enlazador.
+    let con_presupuestos = con_presupuestos && {
+        if !cfg!(windows) {
+            eprintln!("OMITIDA presupuestos: se miden sobre el ejecutable de Windows");
+        }
+        cfg!(windows)
+    };
     let c = if !con_presupuestos || crate::presupuestos::ejecutar(raiz, None, None) { Veredicto::Bien } else { Veredicto::Falla };
     let d = if con_estres { estres(raiz, op) } else { Veredicto::Bien };
     a.max(b).max(c).max(d)

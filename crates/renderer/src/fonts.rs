@@ -134,6 +134,8 @@ mod tests {
     use super::*;
 
     /// Congelada se usa la propia seccion; sin congelar, una copia que ya no cambia.
+    // Solo Windows: da por congelada una seccion que aun se escribe; en Linux hacen falta sellos.
+    #[cfg(windows)]
     #[test]
     fn only_frozen_sections_are_borrowed() {
         let m = SharedMemory::create(8).unwrap();
@@ -149,6 +151,32 @@ mod tests {
         m.write(0, b"despues.").unwrap();
         assert_eq!(&copied[..], b"antes...");
         assert_eq!(&borrowed[..], b"despues.");
+    }
+
+    /// En Linux solo se usa sin copia una region sellada: una sin sellos que llegue como congelada
+    /// se rechaza, y la que no llega como congelada se copia.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_sealed_regions_are_borrowed() {
+        let m = SharedMemory::create(8).unwrap();
+        m.write(0, b"antes...").unwrap();
+        let replies = FontReplies::default();
+        for (file, frozen) in [(1, false), (2, true)] {
+            let h = m.share_with(sillar_sys::ipc::Peer::this_process(), SharedAccess::ReadOnly).unwrap();
+            replies.deliver(file, Some((h.0, 8)), frozen);
+        }
+        let copied = replies.wait(1, || {}).unwrap();
+        assert!(replies.wait(2, || {}).is_none(), "sin sellos no se toma por congelada");
+        m.write(0, b"despues.").unwrap();
+        assert_eq!(&copied[..], b"antes...");
+
+        let path = std::env::temp_dir().join(format!("sillar-fuente-sellada-{}.ttf", std::process::id()));
+        std::fs::write(&path, b"sellada.").unwrap();
+        let sealed = FrozenMemory::open_file(&path).unwrap();
+        let h = sealed.share_with(sillar_sys::ipc::Peer::this_process()).unwrap();
+        replies.deliver(3, Some((h.0, 8)), true);
+        assert_eq!(&replies.wait(3, || {}).unwrap()[..], b"sellada.");
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// Lo que llega del navegador son vistas de los archivos del sistema: la base de fuentes no

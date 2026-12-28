@@ -45,6 +45,10 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
     `SILLAR_PRUEBAS_PARALELO`; by default a quarter of the cores, up to 4), first whatever failed recently,
     then the touched crates and the rest from longest to shortest according to the history; tests that launch
     processes go afterwards, one at a time and alone. `--cargo` uses plain `cargo test`.
+  - On Linux, the tests named in `pruebas/linux.txt` are not run (a piece is missing in the port, or the machine
+    has no Wayland compositor or unprivileged user namespaces): each one is printed as `OMITIDA`. The runner and
+    `humo` apply the list; `--cargo` runs everything. Skips that are only accepted on Linux are listed in
+    `pruebas/omitidas-linux.txt`.
   - Whatever fails is rerun alone twice: `FALLA SIEMPRE` (always fails) or `INESTABLE` (flaky) (exit code 1 or 3; a flaky
     test is still a failure). `--repetir N` (repeat) runs everything N times.
   - `--procesos N` (processes): tests that launch processes (detected by `CARGO_BIN_EXE_`, `sandbox::launch`,

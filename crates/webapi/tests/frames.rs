@@ -1838,7 +1838,11 @@ fn a_frame_is_named_by_its_context() {
 /// sin fingirla de otro origen, y al quitar uno vuelve a haber sitio.
 #[test]
 fn past_the_blank_window_cap_a_frame_has_no_window() {
-    let (mut w, _) = window();
+    // Crear cientos de ventanas ronda los 10 s de plazo de una tarea: con el equipo cargado, el corte
+    // dejaba marcos sin ventana. Aqui se prueba el tope, no la rapidez.
+    let options =
+        WindowOptions { url: "https://example.test/dir/page.html".into(), task_time_limit: std::time::Duration::from_secs(120), ..Default::default() };
+    let (mut w, _) = window_with("<!DOCTYPE html><html><body></body></html>", options);
     check(
         &mut w,
         r#"

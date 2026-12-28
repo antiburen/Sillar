@@ -32,6 +32,7 @@ mod protocolo;
 mod publicacion;
 mod puerta;
 mod rust;
+mod sistema;
 mod suites;
 mod tabla;
 mod toml;
@@ -64,6 +65,7 @@ cargo x <orden>
                    aparte, con N hilos y tras tomar una ranura de la maquina (SILLAR_PRUEBAS_PROCESOS).
     --ranuras N    Copias del proyecto que pueden ejecutar esas pruebas a la vez (por omision 1;
                    SILLAR_PRUEBAS_RANURAS).
+  En Linux, lo que nombra pruebas/linux.txt no se ejecuta y se dice (`OMITIDA`); con --cargo, todo.
   Lo que falla se repite a solas: 'FALLA SIEMPRE' o 'INESTABLE'. Una inestable sigue siendo
   un fallo. Salida: 0 bien, 1 fallo que se reproduce, 3 solo inestables.
 

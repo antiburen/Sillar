@@ -318,7 +318,7 @@ pub fn vigilar(archivos: &[Archivo], leer: &dyn Fn(&str) -> Option<String>) -> V
             }
             continue;
         }
-        if ruta.ends_with(OMITIDAS) {
+        if [OMITIDAS, crate::omitidas::ARCHIVO_LINUX, crate::sistema::ARCHIVO].iter().any(|f| ruta.ends_with(f)) {
             for l in a.lineas.iter().filter(|l| l.tipo == Tipo::Anadida && !l.texto.trim().is_empty() && !l.texto.trim_start().starts_with('#')) {
                 if !a.lineas.iter().any(|q| q.tipo == Tipo::Quitada && q.texto.trim() == l.texto.trim()) {
                     out.push(h(l.num, "omision-esperada", "se admite una prueba omitida mas".into(), &l.texto));
@@ -728,6 +728,8 @@ mod pruebas {
         assert_eq!(codigos(&y), ["humo-reducido"]);
         let z = d("pruebas/omitidas.txt", "+a | sin GPU | CI\n+# comentario\n-b | x | y");
         assert_eq!(codigos(&z), ["omision-esperada"]);
+        let l = d("pruebas/linux.txt", "+p --lib | a | siempre | sin a\n+# comentario");
+        assert_eq!(codigos(&l), ["omision-esperada"]);
     }
 
     #[test]

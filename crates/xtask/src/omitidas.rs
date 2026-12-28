@@ -11,6 +11,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 pub const ARCHIVO: &str = "pruebas/omitidas.txt";
+/// Las que solo se admiten en Linux, aparte para no admitirlas en Windows.
+pub const ARCHIVO_LINUX: &str = "pruebas/omitidas-linux.txt";
 
 /// (prueba, motivo) de lo ejecutado en esta orden.
 static VISTAS: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
@@ -72,7 +74,14 @@ pub fn informar(raiz: &Path, exigir: bool) -> bool {
     if vistas.is_empty() {
         return true;
     }
-    let lista = std::fs::read_to_string(raiz.join(ARCHIVO)).map_err(|e| format!("{ARCHIVO}: {e}")).and_then(|t| leer_lista(&t));
+    let leer = |a: &str| std::fs::read_to_string(raiz.join(a)).map_err(|e| format!("{a}: {e}")).and_then(|t| leer_lista(&t));
+    let mut lista = leer(ARCHIVO);
+    if cfg!(target_os = "linux") {
+        lista = lista.and_then(|mut l| {
+            l.extend(leer(ARCHIVO_LINUX)?);
+            Ok(l)
+        });
+    }
     let lista = match lista {
         Ok(l) => l,
         Err(e) => {
@@ -138,7 +147,9 @@ mod pruebas {
     /// La lista del repositorio se puede leer.
     #[test]
     fn la_lista_del_repositorio_esta_bien_escrita() {
-        let texto = std::fs::read_to_string(crate::proceso::raiz().join(ARCHIVO)).unwrap();
-        assert!(!leer_lista(&texto).unwrap().is_empty());
+        for a in [ARCHIVO, ARCHIVO_LINUX] {
+            let texto = std::fs::read_to_string(crate::proceso::raiz().join(a)).unwrap();
+            assert!(!leer_lista(&texto).unwrap().is_empty(), "{a}");
+        }
     }
 }

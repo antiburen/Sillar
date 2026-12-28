@@ -12,6 +12,8 @@ sillar-crypto.workspace = true
 sillar-idb.workspace = true
 sillar-url.workspace = true
 sillar-cache-wire.workspace = true
+
+[dev-dependencies]
 sillar-protocol.workspace = true
 
 [lints]

@@ -3,6 +3,7 @@
 
 use sillar_sys_gpu::gl::{Stage as DStage, compile as d3d_compile};
 use sillar_webgl::glsl::{Options, Stage, compile, hlsl, link};
+use std::io::Write;
 use std::rc::Rc;
 
 fn opts() -> Options {
@@ -15,13 +16,23 @@ pub fn build(vs: &str, fs: &str) -> (String, String) {
     let f = compile(fs, Stage::Fragment, &opts()).unwrap_or_else(|e| panic!("fs: {e}\n{fs}"));
     let p = link::link(Rc::new(v), Rc::new(f), &[]).unwrap_or_else(|e| panic!("link: {e}"));
     let out = hlsl::emit(&p).unwrap_or_else(|e| panic!("hlsl: {e}"));
+    system_compile(&out);
+    (out.vs, out.ps)
+}
+
+/// El compilador de HLSL es de Windows: en otro sistema se comprueba solo la traduccion, y se dice.
+fn system_compile(out: &hlsl::Output) {
+    if !cfg!(windows) {
+        let test = std::thread::current().name().unwrap_or("hlsl").to_string();
+        let _ = writeln!(std::io::stderr(), "OMITIDA {test}: sin compilador de HLSL (solo en Windows)");
+        return;
+    }
     if let Err(e) = d3d_compile(&out.vs, hlsl::VS_ENTRY, DStage::Vertex) {
         panic!("vs no compila: {e}\n{}", numbered(&out.vs));
     }
     if let Err(e) = d3d_compile(&out.ps, hlsl::PS_ENTRY, DStage::Pixel) {
         panic!("ps no compila: {e}\n{}", numbered(&out.ps));
     }
-    (out.vs, out.ps)
 }
 
 fn numbered(s: &str) -> String {
@@ -156,12 +167,7 @@ fn build3(vs: &str, fs: &str) -> (String, String) {
     let f = compile(fs, Stage::Fragment, &o).unwrap_or_else(|e| panic!("fs: {e}\n{fs}"));
     let p = link::link(Rc::new(v), Rc::new(f), &[]).unwrap_or_else(|e| panic!("link: {e}"));
     let out = hlsl::emit(&p).unwrap_or_else(|e| panic!("hlsl: {e}"));
-    if let Err(e) = d3d_compile(&out.vs, hlsl::VS_ENTRY, DStage::Vertex) {
-        panic!("vs no compila: {e}\n{}", numbered(&out.vs));
-    }
-    if let Err(e) = d3d_compile(&out.ps, hlsl::PS_ENTRY, DStage::Pixel) {
-        panic!("ps no compila: {e}\n{}", numbered(&out.ps));
-    }
+    system_compile(&out);
     (out.vs, out.ps)
 }
 

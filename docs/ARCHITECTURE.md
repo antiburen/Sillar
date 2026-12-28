@@ -539,7 +539,8 @@ To keep that from collapsing:
   slowest ones with their trend and those that have failed or been flaky in their last ten runs.
   The output of the failed attempts of each `FALLA SIEMPRE` or `INESTABLE` stays in `sillar-xtask/fallos/`
   (the 100 most recent files) and the warning gives its path.
-- **CI:** on every PR, `comprobar`, `humo` and `afectado` on the diff against the base; on every push to `main`,
+- **CI:** a Linux job (`ubuntu-22.04`) runs `comprobar` and `completo` on every PR and push, without the tests
+  named in `pruebas/linux.txt`. On Windows, on every PR, `comprobar`, `humo` and `afectado` on the diff against the base; on every push to `main`,
   `completo`; every night, `nocturno`. `afectado` is exact with respect to the crate graph (a change outside
   the crates, in manifests or configuration, tests everything), so whatever is merged has passed every
   test it could change. So that two PRs merged at the same time do not break `main` without anyone noticing, the

@@ -78,3 +78,48 @@ jobs:
           if ! git diff "$BASE" HEAD | cargo x vigilar-alcance -; then
             echo "::warning::vigilar-alcance encontró cambios fuera de alcance; ver el registro de este paso"
           fi
+
+  # Lo mismo en Linux, para que no se rompa sin que nos enteremos. Las pruebas que alli aun no pueden pasar
+  # estan en pruebas/linux.txt y el registro dice cada una (`OMITIDA`).
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      # El disco del runner es pequeno: sin informacion de depuracion, simbolos ni compilacion incremental.
+      # Los panicos siguen diciendo archivo y linea.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_STRIP: symbols
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Obtener el código
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q FETCH_HEAD
+      - name: Rust estable
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy rustfmt
+          rustc -vV
+      # Las pruebas de aislamiento necesitan espacios de usuario sin privilegios, que Ubuntu restringe desde
+      # la 23.10: se mira en el propio runner. Sin ellos `cargo x probar` las omite una a una.
+      - name: Espacios de usuario
+        run: |
+          if unshare -U -r true; then
+            echo "Hay espacios de usuario sin privilegios: las pruebas de aislamiento se ejecutan"
+          else
+            echo "::warning::sin espacios de usuario: las pruebas de aislamiento se omiten (OMITIDA en el registro)"
+          fi
+      # Incluye clippy de todo el workspace con todos sus objetivos y -D warnings.
+      - name: Comprobaciones
+        run: cargo x comprobar
+      - name: Pruebas
+        run: cargo x probar completo
+      - name: Disco que queda
+        if: always()
+        run: df -h .

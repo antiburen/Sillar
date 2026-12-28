@@ -478,8 +478,9 @@ fn partial_messages_share_a_total_budget() {
 #[test]
 fn queue_is_bounded_and_messages_checked() {
     let srv = serve(|mut s| {
-        // No contesta al apreton de manos: las ordenes se encolan igualmente.
-        let _ = s.read(&mut [0u8; 1024]);
+        // No contesta al apreton de manos: las ordenes se encolan igualmente. Tampoco cierra: el
+        // cliente veria el fallo antes de llenar la cola y diria `Closed`.
+        while s.read(&mut [0u8; 1024]).is_ok_and(|n| n > 0) {}
     });
     let ws = client().websocket(WsRequest::new(srv.url()));
     assert_eq!(ws.send_binary(vec![0; MAX_QUEUED_OUT + 1]), Err(SendError::TooBig));

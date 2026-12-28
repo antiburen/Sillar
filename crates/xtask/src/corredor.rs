@@ -10,6 +10,7 @@ use crate::grafo::Grafo;
 use crate::historial::{self, Registro};
 use crate::json;
 use crate::proceso;
+use crate::sistema::{self, Entrada};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -79,6 +80,8 @@ pub struct Resultado {
     pub pruebas: u32,
     pub fallos: Vec<String>,
     pub salida: String,
+    /// Las que no se ejecutaron por `pruebas/linux.txt`.
+    pub omitidas: usize,
 }
 
 /// Cifras del resumen de libtest (`test result: ok. 9 passed; 1 failed; 2 ignored; 0 measured; 3 filtered out`).
@@ -160,9 +163,27 @@ pub fn faltan_pruebas(listadas: u32, cuentas: &[Cuenta]) -> Option<String> {
     Some(format!("el binario declara {listadas} pruebas y el resumen cuenta {vistas} ({} filtradas): no se ejecutaron todas", c.filtradas))
 }
 
-fn ejecutar_binario(t: &Tarea, extra: &[String], hilos: Option<usize>) -> Resultado {
+/// Orden para listar las pruebas de un binario, con los mismos filtros que se le den.
+fn listar(t: &Tarea, filtros: &[String]) -> (bool, String) {
+    let mut l = proceso::programa(&t.exe.to_string_lossy());
+    l.current_dir(&t.dir).env("CARGO_MANIFEST_DIR", &t.dir).env("CARGO_PKG_NAME", &t.paquete).args(["--list", "--format", "terse"]).args(filtros);
+    capturar_combinado(l)
+}
+
+/// `lista`: lo que en este sistema no se ejecuta al correr el binario entero.
+fn ejecutar_binario(t: &Tarea, extra: &[String], hilos: Option<usize>, lista: &[Entrada]) -> Resultado {
+    let mut omitir = Vec::new();
+    if extra.is_empty() && lista.iter().any(|e| e.paquete == t.paquete && e.objetivo == t.objetivo) {
+        let (o, sin_prueba) = sistema::de_binario(lista, &t.paquete, &t.objetivo, &sistema::nombres(&listar(t, &[]).1));
+        sistema::decir(&o);
+        for s in sin_prueba {
+            eprintln!("aviso: {s}");
+        }
+        omitir = o;
+    }
+    let filtros = sistema::argumentos(&omitir);
     let mut c = proceso::programa(&t.exe.to_string_lossy());
-    c.current_dir(&t.dir).env("CARGO_MANIFEST_DIR", &t.dir).env("CARGO_PKG_NAME", &t.paquete).args(extra);
+    c.current_dir(&t.dir).env("CARGO_MANIFEST_DIR", &t.dir).env("CARGO_PKG_NAME", &t.paquete).args(extra).args(&filtros);
     if let Some(h) = hilos {
         c.arg(format!("--test-threads={h}"));
     }
@@ -175,16 +196,19 @@ fn ejecutar_binario(t: &Tarea, extra: &[String], hilos: Option<usize>) -> Result
     let (pruebas, fallos) = leer_resultado(&salida, ok);
     // Con el binario entero, cada prueba que declara ha de aparecer en el resumen: ninguna se queda sin ejecutar.
     if extra.is_empty() {
-        let mut l = proceso::programa(&t.exe.to_string_lossy());
-        l.current_dir(&t.dir).env("CARGO_MANIFEST_DIR", &t.dir).env("CARGO_PKG_NAME", &t.paquete).args(["--list", "--format", "terse"]);
-        let (lista_ok, lista) = capturar_combinado(l);
-        let motivo = if lista_ok { faltan_pruebas(leer_lista(&lista), &leer_cuentas(&salida)) } else { Some("no se pudo listar".into()) };
+        let (lista_ok, listadas) = listar(t, &filtros);
+        // Las omitidas cuentan como filtradas: exactamente esas, ni una mas.
+        let mut cuentas = leer_cuentas(&salida);
+        for c in cuentas.iter_mut().filter(|c| c.filtradas as usize == omitir.len()) {
+            c.filtradas = 0;
+        }
+        let motivo = if lista_ok { faltan_pruebas(leer_lista(&listadas), &cuentas) } else { Some("no se pudo listar".into()) };
         if let Some(m) = motivo {
             ok = false;
             salida.push_str(&format!("\nsillar-xtask: {m}\n"));
         }
     }
-    Resultado { ok, segundos: inicio.elapsed().as_secs_f64(), pruebas, fallos, salida }
+    Resultado { ok, segundos: inicio.elapsed().as_secs_f64(), pruebas, fallos, salida, omitidas: omitir.len() }
 }
 
 /// Como `ejecucion::ejecutar_capturando`, pero sin repetir la salida en la terminal.
@@ -209,6 +233,13 @@ pub fn probar(raiz: &Path, nombre: &str, seleccion: &[String], tocados: &BTreeSe
     let t0 = Instant::now();
     let g = match Grafo::leer(raiz) {
         Ok(g) => g,
+        Err(e) => {
+            eprintln!("{e}");
+            return Veredicto::Falla;
+        }
+    };
+    let lista = match sistema::cargar(raiz) {
+        Ok(l) => l,
         Err(e) => {
             eprintln!("{e}");
             return Veredicto::Falla;
@@ -258,7 +289,7 @@ pub fn probar(raiz: &Path, nombre: &str, seleccion: &[String], tocados: &BTreeSe
                     s.spawn(|| {
                         // El candado se suelta dentro del cierre: la tarea corre sin el.
                         while let Some(t) = cola.lock().ok().and_then(|mut q| q.pop_front()) {
-                            let r = ejecutar_binario(&t, &[], if t.procesos { op.procesos } else { None });
+                            let r = ejecutar_binario(&t, &[], if t.procesos { op.procesos } else { None }, &lista);
                             eprintln!("  {}  {:6.1} s  {} ({} pruebas)", if r.ok { "bien " } else { "FALLO" }, r.segundos, t.clave(), r.pruebas);
                             if !r.ok {
                                 let cola_salida: Vec<&str> = r.salida.lines().rev().take(40).collect();
@@ -273,6 +304,10 @@ pub fn probar(raiz: &Path, nombre: &str, seleccion: &[String], tocados: &BTreeSe
             });
         }
         let resultados = resultados.into_inner().unwrap_or_default();
+        let omitidas: usize = resultados.iter().map(|(_, r)| r.omitidas).sum();
+        if omitidas > 0 {
+            eprintln!("{omitidas} prueba(s) sin ejecutar en Linux, una a una mas arriba ({})", sistema::ARCHIVO);
+        }
         for (t, r) in resultados {
             let mut res = "bien";
             if !r.ok {
@@ -287,7 +322,7 @@ pub fn probar(raiz: &Path, nombre: &str, seleccion: &[String], tocados: &BTreeSe
                     let mut intentos = vec![("con las demas".to_string(), r.salida.clone())];
                     let mut pasa = 0;
                     for i in 1..=ejecucion::REPETICIONES_AISLADAS {
-                        let a = ejecutar_binario(&t, &extra, if t.procesos { Some(1) } else { None });
+                        let a = ejecutar_binario(&t, &extra, if t.procesos { Some(1) } else { None }, &lista);
                         if a.ok {
                             pasa += 1;
                         } else {
