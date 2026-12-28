@@ -39,6 +39,7 @@ pub struct ScriptPolicy {
     pub languages: Vec<String>,
     /// Hay proveedor de claves de acceso: los documentos ven `navigator.credentials`.
     pub passkeys: bool,
+    pub(crate) document_pip: bool,
     /// El integrador captura: los documentos ven `navigator.mediaDevices`.
     pub(crate) capture: bool,
     /// El navegador da acceso a los dispositivos del equipo: los documentos ven
@@ -78,6 +79,7 @@ impl Default for ScriptPolicy {
             reduced_motion: sillar_sys::window::prefers_reduced_motion(),
             pdf_viewer: true,
             passkeys: false,
+            document_pip: false,
             capture: false,
             devices: false,
             drag: false,
@@ -399,6 +401,7 @@ impl ScriptPolicy {
             cross_origin_isolated: ctx.isolation.capability(&ctx.policy),
             features: ctx.features()
                 | if self.passkeys { sillar_protocol::frame_features::CREDENTIALS } else { 0 }
+                | if self.document_pip { sillar_protocol::frame_features::DOCUMENT_PIP } else { 0 }
                 | if self.capture { sillar_protocol::frame_features::CAPTURE } else { 0 }
                 | if self.devices { sillar_protocol::frame_features::DEVICES } else { 0 }
                 | if self.drag { sillar_protocol::frame_features::DRAG } else { 0 }

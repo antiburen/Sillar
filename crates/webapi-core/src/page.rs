@@ -44,6 +44,10 @@ pub struct PageState {
     /// En el documento inicial de una emergente que va a una direccion, que no tiene pagina: la
     /// clave con que la conoce quien la abrio y este, que pide lo que aquel pida de su ventana.
     pub stand_in: Option<(u32, std::rc::Weak<Cx>)>,
+    /// Es el documento de una ventana flotante de documento (Document Picture-in-Picture).
+    pub pip_window: bool,
+    /// En ese documento, quien lo pidio; en quien lo pidio, ese. Un gesto en uno vale en los dos.
+    pub pip_peer: Option<std::rc::Weak<Cx>>,
     /// Ya se dio el primer paso de renderizado (`pagereveal`); deja de estarlo al volver de la
     /// cache de ida y vuelta.
     pub revealed: bool,
@@ -137,6 +141,8 @@ impl PageState {
             ready_state: "loading",
             hidden: false,
             leaving: None,
+            pip_window: false,
+            pip_peer: None,
             print_pending: false,
             load_events: false,
             printing: false,
@@ -221,7 +227,7 @@ pub fn replaces_entry(cx: &Cx) -> bool {
 /// gesto no vale una vez por documento. La persistente sigue.
 #[doc(hidden)] // interno de sillar-webapi
 pub fn consume_activation(cx: &Cx) {
-    for c in crate::blank::family(cx) {
+    for c in crate::blank::activation_family(cx) {
         let mut pg = c.page.borrow_mut();
         (pg.user_activation, pg.last_activation) = (false, None);
     }

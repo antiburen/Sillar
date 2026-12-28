@@ -141,7 +141,7 @@ const CONSTRUCTORS: &[(u32, &str)] = &[
          ProgressEvent Request ResizeObserver SecurityPolicyViolationEvent SnapEvent StaticRange StorageEvent SubmitEvent ToggleEvent Touch TouchEvent TrackEvent TransitionEvent UIEvent \
          URL WebSocket WheelEvent Worker",
     ),
-    (2, "File FormDataEvent ImageData OffscreenCanvas PictureInPictureEvent PromiseRejectionEvent"),
+    (2, "DocumentPictureInPictureEvent File FormDataEvent ImageData OffscreenCanvas PictureInPictureEvent PromiseRejectionEvent"),
     (3, "VTTCue"),
 ];
 

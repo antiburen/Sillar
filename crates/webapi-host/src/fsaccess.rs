@@ -6,12 +6,15 @@
 
 use crate::files::ChosenFile;
 
-/// Una entrada elegida o listada. `id` es el permiso de la elegida (0 en las listadas).
+/// Una entrada elegida o listada. `id` es el permiso de la elegida (0 en las listadas); `size` y
+/// `modified` (ms desde 1970), lo que mide y cuando cambio un archivo listado.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FsEntry {
     pub id: u64,
     pub name: String,
     pub directory: bool,
+    pub size: u64,
+    pub modified: u64,
 }
 
 /// Lo que el documento pide; contesta con `Window::fs_answer`.
@@ -29,6 +32,11 @@ pub enum FsCall {
         path: Vec<String>,
     },
     List {
+        root: u64,
+        path: Vec<String>,
+    },
+    /// `List` para `FileSystemObserver`, con lo que mide y cuando cambio cada archivo.
+    Survey {
         root: u64,
         path: Vec<String>,
     },

@@ -1207,3 +1207,43 @@ fn a_tooltip_longer_than_its_limit_is_refused() {
     assert!(ToBrowser::decode(&m(limits::MAX_TOOLTIP)).is_ok());
     assert!(ToBrowser::decode(&m(limits::MAX_TOOLTIP + 1)).is_err());
 }
+
+/// La ventana flotante de documento es siempre en blanco, sin nombre, con quien la abrio y tras un
+/// gesto: un renderer no la pide de otra forma.
+#[test]
+fn a_document_window_request_is_blank() {
+    use crate::types::{PopupFeatures, ReferrerPolicy, WindowOp};
+    let features = |picture| Some(PopupFeatures { width: Some(1), height: Some(1), left: None, top: None, picture });
+    let open = |url: &str, name: &str, noopener, user_gesture, picture| {
+        let op = WindowOp::Open {
+            key: 1,
+            url: url.into(),
+            name: name.into(),
+            features: features(picture),
+            noopener,
+            referrer_policy: ReferrerPolicy::Default,
+            user_gesture,
+        };
+        ToBrowser::Window { page: 1, doc: 2, op }
+    };
+    let good = open("", "", false, true, Some(true));
+    assert!(good.validate().is_ok());
+    assert_eq!(ToBrowser::decode(&good.encode()).unwrap(), good);
+    assert!(open("https://a.invalid/", "", false, true, Some(false)).validate().is_err());
+    assert!(open("", "n", false, true, Some(false)).validate().is_err());
+    assert!(open("", "", true, true, Some(false)).validate().is_err());
+    assert!(open("", "", false, false, Some(false)).validate().is_err());
+    // Las demas emergentes, como estaban.
+    assert!(open("https://a.invalid/", "n", true, false, None).validate().is_ok());
+}
+
+/// El listado de `FileSystemObserver` pasa las mismas comprobaciones de ruta que `List`.
+#[test]
+fn a_survey_of_an_impossible_path_is_rejected() {
+    let survey = |path: Vec<String>| ToBrowser::FsCall { page: 1, doc: 2, request: 3, call: crate::types::FsCall::Survey { root: 4, path } };
+    let good = survey(vec!["a".into()]);
+    assert!(good.validate().is_ok());
+    assert_eq!(ToBrowser::decode(&good.encode()).unwrap(), good);
+    assert!(survey(vec!["a".into(); crate::limits::MAX_FS_DEPTH + 1]).validate().is_err());
+    assert!(survey(vec!["a".repeat(crate::limits::MAX_FILE_NAME + 1)]).validate().is_err());
+}

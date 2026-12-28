@@ -1,5 +1,5 @@
 // Los selectores de archivos, el sistema de archivos del origen, los FileSystem*Handle, el
-// escritor y el manejador sincrono sobre las primitivas de `lib.rs` y `access.rs` (N). Lo que se
+// escritor, `FileSystemObserver` y el manejador sincrono sobre las primitivas de `lib.rs` y `access.rs` (N). Lo que se
 // puede abrir, leer y cambiar lo decide el navegador. `W` son las funciones de fabrica
 // (`originals.rs`): se carga cuando la pagina ya ha corrido. `SYNC`: es un worker dedicado.
 (function (N, W, SYNC) {
@@ -696,11 +696,245 @@
     },
   };
 
+  // --- `FileSystemObserver` (WICG). Sin avisos del sistema: mira cada poco lo observado, con las
+  // mismas peticiones que un manejador (nada fuera de lo concedido), y compara. Un movimiento es un
+  // archivo que se va y otro que llega con el mismo tamano y la misma fecha. Los errores de estas
+  // peticiones son su nombre, sin hacer el `DOMException`.
+  const MAX_WATCHED = 64, MAX_ENTRIES = 5000, MAX_RECORDS = 1000, PERIOD = 1000, PER_ENTRY = 2;
+  const blobSize = W['Blob.size'], fileModified = W['File.lastModified'], freeze = W['Object.freeze'];
+  // Lo observado, en el orden en que se pidio; si ya hay una mirada pedida, y lo que se miro.
+  let watched = list(), looking = false, looked = 0;
+  const OB = new WM();
+  const observerState = o => {
+    const s = isObject(o) ? apply(wmGet, OB, [o]) : undefined;
+    if (s === undefined) throw new TE('Illegal invocation');
+    return s;
+  };
+  const append = (to, v) => { to[to.length] = v; };
+  const same = (a, b) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
+  const joined = (a, b) => {
+    const out = list();
+    for (let i = 0; i < a.length; i++) append(out, a[i]);
+    for (let i = 0; i < b.length; i++) append(out, b[i]);
+    return out;
+  };
+  // El error, con su nombre.
+  const raw = e => e;
+  const stamp = (root, path) => sealed(ask(N.file(root, path),
+    (kind, file) => [{ __proto__: null, size: apply(blobSize, file, []), modified: apply(fileModified, file, []) }], raw));
+  const entriesOf = (root, path) => {
+    const all = list();
+    return sealed(ask(N.survey(root, path), (kind, batch, more) => {
+      for (let i = 0; i < batch.length; i++) append(all, batch[i]);
+      return more ? undefined : [all];
+    }, raw));
+  };
+  // Lo que hay ahora en `w`: cada entrada por su ruta relativa (`/` no cabe en un nombre).
+  const look = async w => {
+    const found = { __proto__: null, map: new MapC(), keys: list() };
+    const add = (key, entry) => {
+      if (found.keys.length >= MAX_ENTRIES) throw 'QuotaExceededError';
+      apply(mSet, found.map, [key, entry]);
+      append(found.keys, key);
+    };
+    if (w.kind === 'file') {
+      const s = await stamp(w.root, w.path);
+      add('', { __proto__: null, directory: false, path: list(), parent: null, size: s.size, modified: s.modified });
+      return found;
+    }
+    const folders = list();
+    append(folders, { __proto__: null, path: list(), key: '' });
+    for (let f = 0; f < folders.length; f++) {
+      const folder = folders[f];
+      let entries;
+      try {
+        entries = await entriesOf(w.root, joined(w.path, folder.path));
+      } catch (e) {
+        // Una carpeta de dentro que se fue mientras se miraba: la vera la siguiente.
+        if (f === 0 || e !== 'NotFoundError') throw e;
+        continue;
+      }
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const path = below(folder.path, e[1]), key = folder.key + '/' + e[1];
+        add(key, { __proto__: null, directory: e[2], path, parent: folder.key, size: e[3], modified: e[4] });
+        if (e[2] && w.recursive) append(folders, { __proto__: null, path, key });
+      }
+    }
+    return found;
+  };
+  // El registro, sus miembros en orden alfabetico como un diccionario.
+  const record = (w, type, entry, from) => {
+    const copy = path => {
+      const out = [];
+      for (let i = 0; i < path.length; i++) dp(out, i, { value: path[i], writable: true, enumerable: true, configurable: true });
+      return freeze(out);
+    };
+    let changedHandle = null;
+    if (type === 'modified' || type === 'appeared' || type === 'moved') {
+      const depth = entry.path.length;
+      changedHandle = make(entry.directory, depth ? entry.path[depth - 1] : w.name, w.root, joined(w.path, entry.path));
+    }
+    return {
+      changedHandle,
+      relativePathComponents: copy(entry === null ? list() : entry.path),
+      relativePathMovedFrom: from === null ? null : copy(from.path),
+      root: w.handle,
+      type,
+    };
+  };
+  const push = (out, w, type, entry, from) => dp(out, out.length, { value: record(w, type, entry, from), writable: true, enumerable: true, configurable: true });
+  const compare = (w, was, is) => {
+    const gone = list(), came = list(), out = [];
+    for (let i = 0; i < was.keys.length; i++) {
+      const key = was.keys[i], a = apply(mGet, was.map, [key]), b = apply(mGet, is.map, [key]);
+      if (b === undefined || b.directory !== a.directory) append(gone, a);
+    }
+    for (let i = 0; i < is.keys.length; i++) {
+      const key = is.keys[i], a = apply(mGet, was.map, [key]), b = apply(mGet, is.map, [key]);
+      if (a === undefined || a.directory !== b.directory) append(came, b);
+      else if (!b.directory && (a.size !== b.size || a.modified !== b.modified)) push(out, w, 'modified', b, null);
+    }
+    // Lo que se fue, por tamano y fecha, para casar los movimientos sin recorrerlo cada vez.
+    const moved = new MapC();
+    for (let i = gone.length - 1; i >= 0; i--) {
+      const a = gone[i];
+      if (a.directory) continue;
+      const key = a.size + ' ' + a.modified;
+      apply(mSet, moved, [key, { __proto__: null, at: i, rest: apply(mGet, moved, [key]) }]);
+    }
+    for (let i = 0; i < came.length; i++) {
+      const b = came[i];
+      const key = b.size + ' ' + b.modified;
+      const from = b.directory ? undefined : apply(mGet, moved, [key]);
+      if (from === undefined) {
+        push(out, w, 'appeared', b, null);
+      } else {
+        apply(mSet, moved, [key, from.rest]);
+        push(out, w, 'moved', b, gone[from.at]);
+        gone[from.at] = null;
+      }
+    }
+    // De lo que se fue con su carpeta, solo la carpeta.
+    const left = new MapC();
+    for (let i = 0; i < gone.length; i++) if (gone[i] !== null && gone[i].directory) apply(mSet, left, [gone[i].parent + '/' + gone[i].path[gone[i].path.length - 1], true]);
+    for (let i = 0; i < gone.length; i++) if (gone[i] !== null && apply(mGet, left, [gone[i].parent]) !== true) push(out, w, 'disappeared', gone[i], null);
+    return out;
+  };
+  const deliver = (w, records) => {
+    N.later(0, () => { if (!w.dead) apply(w.owner.callback, w.observer, [records, w.observer]); });
+  };
+  const forget = test => {
+    const kept = list();
+    for (let i = 0; i < watched.length; i++) {
+      if (test(watched[i])) watched[i].dead = true;
+      else append(kept, watched[i]);
+    }
+    watched = kept;
+  };
+  const round = async () => {
+    const now = watched;
+    looked = 0;
+    for (let i = 0; i < now.length; i++) {
+      const w = now[i];
+      if (w.dead) continue;
+      let seen;
+      try {
+        seen = await sealed(look(w));
+      } catch (e) {
+        // Lo observado ya no esta (o no se puede mirar, o ya no cabe): se dice y se deja.
+        if (!w.dead) {
+          const out = [];
+          push(out, w, e === 'NotFoundError' ? 'disappeared' : 'errored', null, null);
+          deliver(w, out);
+          // Tras entregar lo ultimo suyo.
+          N.later(0, () => forget(o => o === w));
+        }
+        continue;
+      }
+      if (w.dead) continue;
+      looked += seen.keys.length;
+      let records = compare(w, w.seen, seen);
+      w.seen = seen;
+      if (records.length > MAX_RECORDS) {
+        records = [];
+        push(records, w, 'unknown', null, null);
+      }
+      if (records.length) deliver(w, records);
+    }
+    looking = false;
+    schedule();
+  };
+  // Cuanto mas hay que mirar, mas espaciado: un aviso por observacion y periodo como mucho.
+  const schedule = () => {
+    if (looking || !watched.length) return;
+    looking = true;
+    N.later(looked * PER_ENTRY > PERIOD ? looked * PER_ENTRY : PERIOD, () => { sealed(round()); });
+  };
+  const OBSERVE_ERRORS = { __proto__: null, QuotaExceededError: 'Too many files or observations.' };
+  class FileSystemObserver {
+    constructor(callback) {
+      if (arguments.length < 1) throw new TE("Failed to construct 'FileSystemObserver': 1 argument required, but only 0 present.");
+      if (typeof callback !== 'function') throw new TE("Failed to construct 'FileSystemObserver': parameter 1 is not of type 'Function'.");
+      apply(wmSet, OB, [this, { __proto__: null, callback, generation: 0 }]);
+    }
+    observe(target) {
+      return promised(() => {
+        const owner = observerState(this), observer = this;
+        const where = at('observe', 'FileSystemObserver');
+        required(arguments, 1, where);
+        const given = arguments.length ? arguments[0] : undefined;
+        const d = handle(given, where);
+        const options = dictionaryOf(arguments.length > 1 ? arguments[1] : undefined, where, 'FileSystemObserverObserveOptions');
+        const recursive = !!options.recursive;
+        // Las rondas en curso no ven una observacion que `disconnect` quito mientras nacia.
+        const generation = owner.generation;
+        const w = { __proto__: null, owner, observer, handle: given, kind: d.kind, name: d.name, root: d.root, path: d.path, recursive, seen: null, dead: false };
+        return new P((res, rej) => {
+          const fail = e => rej(OBSERVE_ERRORS[e] === undefined ? failure(e, where, d.root) : new DOMEx(where + OBSERVE_ERRORS[e], e));
+          after(look(w), seen => {
+            if (owner.generation !== generation) {
+              res();
+              return;
+            }
+            forget(o => o.owner === owner && o.root === w.root && same(o.path, w.path));
+            if (watched.length >= MAX_WATCHED) {
+              fail('QuotaExceededError');
+              return;
+            }
+            w.seen = seen;
+            append(watched, w);
+            schedule();
+            res();
+          }, fail);
+        });
+      });
+    }
+    unobserve(target) {
+      const owner = observerState(this), where = at('unobserve', 'FileSystemObserver');
+      required(arguments, 1, where);
+      const d = handle(arguments.length ? arguments[0] : undefined, where);
+      forget(o => o.owner === owner && o.root === d.root && same(o.path, d.path));
+    }
+    disconnect() {
+      const owner = observerState(this);
+      owner.generation++;
+      forget(o => o.owner === owner);
+    }
+  }
+  constructorLast(FileSystemObserver);
+  dp(FileSystemObserver.prototype, tagSym, { value: 'FileSystemObserver', configurable: true });
+
   return {
     FileSystemHandle,
     FileSystemFileHandle,
     FileSystemDirectoryHandle,
     FileSystemWritableFileStream,
+    FileSystemObserver,
     FileSystemSyncAccessHandle,
     getDirectory,
     describe,

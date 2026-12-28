@@ -1787,6 +1787,10 @@ impl Window {
     pub fn storage_changed(&mut self, session: bool, key: Option<String>, old: Option<String>, new: Option<String>, url: String) {
         sillar_webapi_core::data::storage_changed(&self.cx, session, key, old, new, url);
     }
+    /// Es el documento de una ventana flotante de documento.
+    pub fn is_picture(&self) -> bool {
+        self.cx.page.borrow().pip_window
+    }
     /// Lo que el navegador dice de esta ventana y de las que conoce.
     pub fn window_state(&mut self, state: crate::WindowState) {
         if let Some(rt) = self.rt.0.as_deref_mut() {
@@ -1796,6 +1800,12 @@ impl Window {
                 crate::WindowState::Location(crate::WindowRef::Popup(key), url) if url.is_empty() => sillar_webapi_frames::popup::abandon(&self.cx, rt, *key),
                 _ => {}
             }
+        }
+        if matches!(state, crate::WindowState::Pictured(_) | crate::WindowState::Closed(_)) {
+            let answered = state.clone();
+            self.run(move |cx, rt| {
+                let _ = sillar_webapi_frames::picture::state(cx, rt, &answered);
+            });
         }
         sillar_webapi_frames::windows::state(&self.cx, state);
     }
@@ -2520,7 +2530,10 @@ const AREAS: crate::areas::Areas = crate::areas::Areas {
         after_remove: sillar_webapi_fullscreen::pointerlock::after_remove,
         shadow_element: sillar_webapi_fullscreen::pointerlock::shadow_element,
     },
-    media_register: crate::media::register,
+    media_register: |cx, rt, reg| {
+        crate::media::register(cx, rt, reg)?;
+        sillar_webapi_frames::picture::register(cx, rt, reg)
+    },
     mse_register: crate::mse::register,
     data_register: sillar_webapi_data::register,
     media_handle_is: sillar_webapi_media::remote::is_handle,

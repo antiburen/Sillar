@@ -45,6 +45,7 @@ BrowserWindow:: fn tab(&self) -> &Tab
 BrowserWindow:: fn tab_mut(&mut self) -> &mut Tab
 BrowserWindow:: fn theme(&self) -> &'static Theme
 BrowserWindow:: fn toolbar_visible(&self, h: Hit) -> bool
+DocPip:: fn id(&self) -> WindowId
 Download:: fn resumable(&self) -> bool
 DownloadPrompt:: fn reject(self)
 Floating:: fn button_center(&self, b: Button) -> (i32, i32)
@@ -150,6 +151,7 @@ TextEdit:: fn set(&mut self, text: &str)
 TextEdit:: fn undo(&mut self)
 UaVariant:: fn parse(s: &str) -> Option<UaVariant>
 UaVariant:: fn user_agent(self) -> String
+app: App.doc_pip: Option<Box<crate::page_docpip::DocPip>>
 app: App.exiting: bool
 app: App.floating: Option<Box<crate::page_pip::Floating>>
 app: App.s: Shared
@@ -570,6 +572,7 @@ cmdline: ChildLaunch.renderer: Vec<std::ffi::OsString>
 cmdline: Options.child_launch: Option<ChildLaunch>
 cmdline: Options.client_hints: Option<crate::identity::ClientHints>
 cmdline: Options.custom_profile: bool
+cmdline: Options.document_pip: bool
 cmdline: Options.gpu_block_vendor: Option<u32>
 cmdline: Options.gpu_crash_window: Option<Duration>
 cmdline: Options.gpu_start_cpu: Option<Duration>
@@ -781,6 +784,7 @@ impl AutofillState
 impl BrowserWindow
 impl Deref for Entries
 impl DerefMut for Entries
+impl DocPip
 impl Download
 impl DownloadPrompt
 impl Entries
@@ -811,6 +815,7 @@ mod history
 mod identity
 mod media
 mod omnibox
+mod page_docpip
 mod page_fullscreen
 mod page_pip
 mod page_pointer
@@ -841,6 +846,11 @@ omnibox: fn inline_completion(typed: &str, sug: &Suggestion) -> Option<String>
 omnibox: fn suggest(text: &str, profile: &Profile, incognito: bool) -> Vec<Suggestion>
 omnibox: struct Omnibox
 omnibox: struct Suggestion
+page_docpip: Button::Back
+page_docpip: Button::Close
+page_docpip: DocPip.win: Window
+page_docpip: enum Button
+page_docpip: struct DocPip
 page_fullscreen: PageFullscreen.origin: String
 page_fullscreen: PageFullscreen.page: PageId
 page_fullscreen: PageFullscreen.tab: u64

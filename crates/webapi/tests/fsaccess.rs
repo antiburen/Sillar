@@ -37,7 +37,7 @@ fn answer(w: &mut Window, sh: &Shared, expected: FsCall, answer: FsAnswer) {
 }
 
 fn entry(id: u64, name: &str, directory: bool) -> FsEntry {
-    FsEntry { id, name: name.into(), directory }
+    FsEntry { id, name: name.into(), directory, size: 0, modified: 0 }
 }
 
 fn names(list: &[&str]) -> Vec<String> {

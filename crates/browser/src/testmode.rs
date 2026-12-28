@@ -90,6 +90,9 @@
 //! cerrar|volver|play` pulsa un boton suyo, `flotante_tamano <ancho> <alto>` la redimensiona y
 //! `flotante_capturar <archivo.png>` la captura; `esperar_flotante_cuadros <n>` espera a que
 //! le lleguen `n` fotogramas mas, y `esperar_flotante_fin` a que ya no haya ventana.
+//! Ventana flotante de documento: `documento_flotante <archivo>` la describe,
+//! `documento_flotante_clic cerrar|volver|<x> <y>` pulsa un boton suyo o un punto de su pagina y
+//! `documento_flotante_capturar <archivo.png>` guarda lo que ensena.
 //! Panel multimedia de Windows (en las pruebas no se toca el del sistema): `panel_medios
 //! <archivo>` anota lo que ensenaria, `esperar_panel <texto>` espera a que esa linea lo contenga
 //! y `boton_medios play|pause|stop|siguiente|anterior|ir:<ms>` pulsa un boton suyo.
@@ -1632,6 +1635,33 @@ impl Runner {
                     let path = self.path(rest);
                     let line = app.floating.as_ref().map_or_else(|| "sin_flotante".into(), |f| f.describe()) + "\n";
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
+                "documento_flotante" => {
+                    let path = self.path(rest);
+                    let line = app.doc_pip.as_ref().map_or_else(|| "sin_flotante_documento".into(), |d| d.describe()) + "\n";
+                    let _ = std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(line.as_bytes()));
+                }
+                "documento_flotante_clic" => {
+                    use crate::page_docpip::Button;
+                    let button = match rest {
+                        "cerrar" => Some(Button::Close),
+                        "volver" => Some(Button::Back),
+                        _ => None,
+                    };
+                    app.docpip_click(button, (num(0) as i32, num(1) as i32));
+                }
+                "documento_flotante_capturar" => {
+                    let path = self.path(rest);
+                    if let Some((w, h, mut frame)) = app.doc_pip.as_ref().map(|d| d.picture(&app.s)) {
+                        for p in frame.as_chunks_mut::<4>().0 {
+                            p.swap(0, 2);
+                            p[3] = 255;
+                        }
+                        let made = sillar_image::encode_png(w, h, &frame, sillar_image::PixelFormat::Straight).map(|png| std::fs::write(path, png));
+                        if !matches!(made, Ok(Ok(()))) {
+                            log(&self.base, "documento_flotante_capturar: no se pudo guardar");
+                        }
+                    }
                 }
                 "flotante_clic" => {
                     use crate::page_pip::Button;

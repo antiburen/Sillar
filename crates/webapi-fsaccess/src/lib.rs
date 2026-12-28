@@ -37,14 +37,14 @@ const MAX_DEPTH: usize = 64;
 /// Bytes que se mandan de una vez al escribir, como en el guion.
 const CHUNK: u64 = 1 << 20;
 
-const CLASSES: [&str; 4] = ["FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle", "FileSystemWritableFileStream"];
+const CLASSES: [&str; 5] = ["FileSystemHandle", "FileSystemFileHandle", "FileSystemDirectoryHandle", "FileSystemWritableFileStream", "FileSystemObserver"];
 /// Solo en un worker dedicado.
 const SYNC_CLASS: &str = "FileSystemSyncAccessHandle";
 const FUNCTIONS: [&str; 3] = ["showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"];
 
 type Native = fn(&Rc<Cx>, &mut Runtime, &CallInfo) -> Res<Value>;
 
-const NATIVES: [(&str, u32, Native); 20] = [
+const NATIVES: [(&str, u32, Native); 22] = [
     ("gesture", 0, gesture as Native),
     ("streams", 0, streams),
     ("save", 2, save),
@@ -60,11 +60,13 @@ const NATIVES: [(&str, u32, Native); 20] = [
     ("open", 4, open),
     ("file", 2, file),
     ("list", 2, list),
+    ("survey", 2, survey),
     ("child", 4, child),
     ("relate", 4, relate),
     ("blank", 0, blank),
     ("moveFile", 4, move_file),
     ("accessOpen", 2, access::open),
+    ("later", 2, later),
 ];
 
 /// Define los nombres donde hay selectores o sistema de archivos del origen. No evalua nada hasta
@@ -178,6 +180,17 @@ fn load(cx: &Rc<Cx>, rt: &mut Runtime) -> Res<Value> {
     Ok(api)
 }
 
+/// Llama a `fn` dentro de `ms`, en un temporizador del navegador: la pagina no puede quitarlo.
+fn later(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let ms = sillar_webapi_core::bind::to_num(cx, rt, call.arg(0))?;
+    let callback = rt.root(call.arg(1));
+    let none = rt.array(&[]).map_err(|e| cx.jerr(e))?;
+    let none = rt.root(none);
+    let now = cx.now();
+    cx.page.borrow_mut().ev.add_timer(now, now + ms, None, 0, callback, none);
+    Ok(Value::UNDEFINED)
+}
+
 /// Gasta la pulsacion del usuario, si la hay.
 fn gesture(cx: &Rc<Cx>, _: &mut Runtime, _: &CallInfo) -> Res<Value> {
     let active = sillar_webapi_core::page::transient_activation(cx);
@@ -236,6 +249,11 @@ fn file(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
 fn list(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
     let path = path(cx, rt, call.arg(1))?;
     send(cx, FsCall::List { root: number(call.arg(0)), path })
+}
+
+fn survey(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
+    let path = path(cx, rt, call.arg(1))?;
+    send(cx, FsCall::Survey { root: number(call.arg(0)), path })
 }
 
 fn child(cx: &Rc<Cx>, rt: &mut Runtime, call: &CallInfo) -> Res<Value> {
@@ -386,7 +404,8 @@ fn entries(cx: &Cx, rt: &mut Runtime, list: Vec<FsEntry>) -> Res<Value> {
     let keep = rt.root(array);
     for (i, e) in (0u32..).zip(list) {
         let name = rt.string(&e.name).map_err(|err| cx.jerr(err))?;
-        let one = rt.array(&[Value::number(e.id as f64), name, Value::boolean(e.directory)]).map_err(|err| cx.jerr(err))?;
+        let [id, size, modified] = [e.id, e.size, e.modified].map(|n| Value::number(n as f64));
+        let one = rt.array(&[id, name, Value::boolean(e.directory), size, modified]).map_err(|err| cx.jerr(err))?;
         let array = keep.get(rt);
         rt.define_property(array, &i.to_string(), one, true).map_err(|err| cx.jerr(err))?;
     }

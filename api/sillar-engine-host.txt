@@ -348,6 +348,7 @@ ScriptServices: fn device_allowed(&mut self, what: sillar_webapi_host::devices::
 ScriptServices: fn devices(&mut self) -> bool
 ScriptServices: fn dialog(&mut self, kind: ScriptDialog<'_>, message: &str) -> Option<String>
 ScriptServices: fn digest(&mut self, alg: DigestAlg, data: &[u8]) -> Option<Vec<u8>>
+ScriptServices: fn document_pip(&mut self) -> bool
 ScriptServices: fn fetch_blocking(&mut self, request: FetchRequest, csp_src: Vec<Vec<String>>, limit: std::time::Duration, max_bytes: usize) -> Option<sillar_webapi_host::host::BlockingResponse>
 ScriptServices: fn file_choose(&mut self, multiple: bool, directory: bool, accept: &str) -> Option<u32>
 ScriptServices: fn file_read(&mut self, file: u64, offset: u64, len: u32) -> Option<u32>

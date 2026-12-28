@@ -854,6 +854,9 @@ impl Host for BlankHost {
             h.coord_send(own, op);
         }
     }
+    fn document_pip(&mut self) -> bool {
+        self.with(false, |h| h.document_pip())
+    }
     fn passkeys(&mut self) -> bool {
         self.with(false, |h| h.passkeys())
     }

@@ -781,7 +781,7 @@ fn check_fs_call(call: &FsCall) -> Result<(), DecodeError> {
     match call {
         FsCall::OpenFile { accept, .. } => max_len(accept, limits::MAX_ACCEPT, "accept"),
         FsCall::OpenDirectory { .. } => Ok(()),
-        FsCall::File { path, .. } | FsCall::List { path, .. } => check_fs_path(path),
+        FsCall::File { path, .. } | FsCall::List { path, .. } | FsCall::Survey { path, .. } => check_fs_path(path),
         FsCall::Child { path, name, .. } => {
             check_fs_path(path)?;
             max_len(name, limits::MAX_FILE_NAME, "nombre de archivo")
@@ -1096,6 +1096,7 @@ impl ToRenderer {
                     crate::types::WindowState::Context { name, .. } => name.len() <= limits::MAX_FRAME_NAME,
                     crate::types::WindowState::TopOpener { .. } => true,
                     crate::types::WindowState::Closed { window }
+                    | crate::types::WindowState::Pictured { window }
                     | crate::types::WindowState::Member { window, .. }
                     | crate::types::WindowState::Opened { window, .. } => window.is_valid(),
                     crate::types::WindowState::Location { window, url } => window.is_valid() && url.len() <= limits::MAX_URL,

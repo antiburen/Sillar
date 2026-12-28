@@ -148,6 +148,8 @@ pub struct HostConfig {
     /// Quien crea y usa las claves de acceso. Sin el, las paginas no ven
     /// `navigator.credentials`; la aplicacion pone el del sistema.
     pub passkeys: Option<Arc<dyn sillar_sys_devices::webauthn::Authenticator>>,
+    /// Quien integra ofrece la ventana flotante de documento (tiene donde ponerla).
+    pub document_pip: bool,
     /// Camara y microfono. Sin ello, las paginas no ven `navigator.mediaDevices`.
     pub capture: Option<capture::Config>,
     /// Ubicacion, mandos y demas aparatos del equipo.
@@ -203,6 +205,7 @@ impl Default for HostConfig {
             first_paint_hold: Duration::from_secs(4),
             tab_wait: Duration::from_secs(3),
             passkeys: None,
+            document_pip: false,
             capture: None,
             devices: Default::default(),
             drag: None,
@@ -717,6 +720,7 @@ impl Processes {
         script_policy.capture_streams = cfg.capture.as_ref().is_some_and(|c| c.source.captures());
         script_policy.devices = cfg.devices.any();
         script_policy.drag = cfg.drag.is_some();
+        script_policy.document_pip = cfg.document_pip;
         let inbox = Inbox::new(waker.clone());
         let uploads = crate::uploads::Uploads::new(cfg.upload_budget, limits::UPLOAD_WINDOW, {
             let inbox = inbox.clone();
@@ -1535,6 +1539,9 @@ impl Processes {
             let _ = self.send_page(page, ToRenderer::AdoptPopup { page, doc, from: adoption });
         }
         let sent = self.send_page(page, ToRenderer::LoadDocument { page, doc, response, secure_context: secure });
+        if let Some(from) = adoption {
+            self.pictured(page, from);
+        }
         self.tell_members(page, true);
         self.tell_keyboard(page, page);
         self.sw_document(page, pdf);

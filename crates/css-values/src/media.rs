@@ -286,7 +286,7 @@ impl Device {
             "update" => id(if self.media == MediaType::Print { "none" } else { "fast" }),
             "overflow-block" => id(if self.media == MediaType::Print { "paged" } else { "scroll" }),
             "overflow-inline" => id(if self.media == MediaType::Print { "none" } else { "scroll" }),
-            "display-mode" => id("browser"),
+            "display-mode" => id(if self.picture_in_picture { "picture-in-picture" } else { "browser" }),
             _ => None,
         }
     }

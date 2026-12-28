@@ -112,6 +112,7 @@ fn start_at(scenario: &str, path: &str) -> Run {
         ping_interval: Duration::from_millis(300),
         hang_timeout: Duration::from_secs(20),
         popups_without_gesture: true,
+        document_pip: true,
         gpu: sillar::host::gpu::GpuConfig {
             enabled: true,
             launch_args: Some(["gpu_child_entry", "--exact", "--test-threads=1", "-q"].iter().map(Into::into).collect()),
@@ -315,6 +316,17 @@ fn a_renderer_gets_a_page_only_once_and_only_for_its_own_open_blank_popup() {
     assert!(!events.iter().any(|e| matches!(e, PageEvent::Gone { .. })));
 }
 
+/// La ventana flotante de documento pide una pulsacion de verdad por cada una, tambien donde las
+/// demas emergentes no la piden.
+#[test]
+fn a_renderer_gets_one_document_window_per_click() {
+    let mut r = start("flotante");
+    let events = attack(&mut r);
+    assert!(r.p.console(r.page).iter().any(|l| l.contains("hecho")), "{:?}", r.p.violations);
+    let asked = events.iter().filter(|e| matches!(e, PageEvent::Window { features: Some(f), .. } if f.picture.is_some()));
+    assert_eq!(asked.count(), 1);
+}
+
 fn hostile_main() -> ! {
     if sandbox::verify_current().is_err() {
         std::process::exit(2);
@@ -446,6 +458,22 @@ fn hostile_main() -> ! {
             send(&fresh(4, "about:blank", false));
             send(&ask(WindowOp::Close { target: Some(WindowRef::Popup { key: 4 }) }));
             send(&wake(4));
+        }
+        "flotante" => {
+            // Con una sola pulsacion, tres ventanas de documento.
+            for key in 1..=3 {
+                let features = sillar_protocol::PopupFeatures { width: None, height: None, left: None, top: None, picture: Some(false) };
+                let op = WindowOp::Open {
+                    key,
+                    url: String::new(),
+                    name: String::new(),
+                    features: Some(features),
+                    noopener: false,
+                    referrer_policy: ReferrerPolicy::Default,
+                    user_gesture: true,
+                };
+                send(&ToBrowser::Window { page, doc, op });
+            }
         }
         "ventana_ajena" => {
             send(&to_window(WindowRef::Popup { key: 9 }));

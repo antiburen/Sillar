@@ -421,6 +421,7 @@ device: Device.forced_colors: bool
 device: Device.height: f32
 device: Device.hover: bool
 device: Device.media: MediaType
+device: Device.picture_in_picture: bool
 device: Device.prefers_contrast: Contrast
 device: Device.prefers_dark: bool
 device: Device.prefers_reduced_motion: bool

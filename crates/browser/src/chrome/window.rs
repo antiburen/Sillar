@@ -327,7 +327,7 @@ pub(crate) fn mods(m: sillar_sys::window::Modifiers) -> Modifiers {
     Modifiers { shift: m.shift, ctrl: m.ctrl, alt: m.alt, meta: m.win }
 }
 
-fn button(b: MouseButton) -> PB {
+pub(crate) fn button(b: MouseButton) -> PB {
     match b {
         MouseButton::Left => PB::Left,
         MouseButton::Right => PB::Right,
@@ -569,7 +569,7 @@ impl BrowserWindow {
             }
         }
         let caption_height = if fullscreen { 0 } else { (STRIP_H * s).round() as i32 };
-        self.win.set_hit_test(HitTestConfig { caption_height, regions });
+        self.win.set_hit_test(HitTestConfig { caption_height, regions, ..Default::default() });
     }
 
     pub fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {

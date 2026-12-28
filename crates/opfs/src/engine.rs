@@ -36,6 +36,7 @@ const COMPACT_FRAMES: usize = 256;
 pub fn is_origin_call(call: &FsCall) -> bool {
     match call {
         FsCall::File { root, .. } | FsCall::List { root, .. } | FsCall::Child { root, .. } | FsCall::Create { root, .. } => *root == 0,
+        FsCall::Survey { root, .. } => *root == 0,
         // `getDirectory`: pedir la raiz.
         FsCall::Grant { root } => *root == 0,
         FsCall::Remove { root, .. } | FsCall::Writer { root, .. } | FsCall::Move { root, .. } => *root == 0,
@@ -693,7 +694,8 @@ impl Engine {
         }
         let result = match call {
             FsCall::File { path, .. } => return self.file(client, key, request, path),
-            FsCall::List { path, .. } => return self.list(client, key, request, &path),
+            FsCall::List { path, .. } => return self.list(client, key, request, &path, false),
+            FsCall::Survey { path, .. } => return self.list(client, key, request, &path, true),
             FsCall::Child { path, name, directory, .. } => self.child(key, path, &name, directory),
             FsCall::Create { path, name, directory, .. } => self.create(key, &path, &name, directory),
             FsCall::Remove { path, name, recursive, .. } => self.remove(key, &path, &name, recursive),
@@ -752,11 +754,22 @@ impl Engine {
         }
     }
 
-    fn list(&mut self, client: Client, key: &OriginKey, request: RequestId, path: &[String]) {
+    fn list(&mut self, client: Client, key: &OriginKey, request: RequestId, path: &[String], stamps: bool) {
+        let record = self.record;
         let listed = self.origin(key).and_then(|o| {
             let dir = o.tree.dir(path)?;
             let children = o.tree.children(dir).ok_or(FsError::TypeMismatch)?;
-            Ok(children.iter().map(|(name, &id)| FsEntry { id: 0, name: name.clone(), directory: o.tree.children(id).is_some() }).collect::<Vec<_>>())
+            let entry = |(name, &id): (&String, &u64)| {
+                let file = o.tree.node(id).filter(|_| stamps).and_then(|n| match &n.kind {
+                    Kind::File(Content::Memory { data, modified }) => Some((data.len() as u64, *modified)),
+                    Kind::File(Content::Disk { number, .. }) => stat(o.dir.as_ref()?, *number, record),
+                    _ => None,
+                });
+                let since = file.and_then(|(_, at)| at.duration_since(std::time::UNIX_EPOCH).ok());
+                let (size, modified) = (file.map_or(0, |f| f.0), since.map_or(0, |d| d.as_millis() as u64));
+                FsEntry { id: 0, name: name.clone(), directory: o.tree.children(id).is_some(), size, modified }
+            };
+            Ok(children.iter().map(entry).collect::<Vec<_>>())
         });
         match listed {
             Err(why) => self.settle(client, request, Err(why)),

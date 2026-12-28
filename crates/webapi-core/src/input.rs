@@ -169,7 +169,7 @@ pub fn dispatch_trusted(cx: &Cx, rt: &mut Runtime, target: Option<NodeId>, ev: &
     if user {
         // El gesto es de toda la familia: la pagina y sus documentos en blanco.
         let now = Some(std::time::Instant::now());
-        for c in crate::blank::family(cx) {
+        for c in crate::blank::activation_family(cx) {
             let mut pg = c.page.borrow_mut();
             (pg.last_activation, pg.has_been_active) = (now, true);
         }

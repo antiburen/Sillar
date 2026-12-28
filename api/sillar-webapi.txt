@@ -92,6 +92,7 @@ Window:: fn image_decoded(&mut self, node: NodeId)
 Window:: fn image_idle(&mut self, node: NodeId)
 Window:: fn implicit_root(&self) -> (bool, bool)
 Window:: fn is_detached(&self) -> bool
+Window:: fn is_picture(&self) -> bool
 Window:: fn is_shared(&self) -> bool
 Window:: fn javascript_frame(&mut self, node: NodeId, again: bool)
 Window:: fn js_heap_bytes(&self) -> usize

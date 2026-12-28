@@ -46,6 +46,11 @@ impl Processes {
             matches!(event, InputEvent::MouseDown { .. } | InputEvent::Key { pressed: true, .. } | InputEvent::SystemMediaKey { .. } | InputEvent::Text { .. });
         if gesture && let Some(p) = self.pages.get_mut(&page).filter(|p| p.sees_current()) {
             (p.last_input, p.activated) = (Some(Instant::now()), Some(p.doc));
+            for peer in self.picture_peers(page) {
+                if let Some(q) = self.pages.get_mut(&peer) {
+                    (q.last_input, q.activated) = (Some(Instant::now()), Some(q.doc));
+                }
+            }
         }
         if let Some(asked) = aside(&event) {
             let top = self.top_of(page);

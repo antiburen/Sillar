@@ -58,6 +58,8 @@ struct Win {
     /// otras ventanas.
     apart: bool,
     asleep: Option<Asleep>,
+    /// Es una ventana flotante de documento: la pidio `opener`.
+    picture: bool,
 }
 
 /// Una emergente en blanco cuyo documento inicial puede crear quien la abrio (la pagina `page`,
@@ -420,6 +422,7 @@ impl Processes {
             origin,
             blank: false,
             apart: false,
+            picture: false,
         };
         self.windows.all.insert(id, w);
         self.windows.tabs.insert(tab, id);
@@ -664,6 +667,15 @@ impl Processes {
             push_console(p, format!("{}: sandbox sin allow-popups", crate::strings::NAV_BLOCKED_FRAME));
             return None;
         }
+        // La flotante de documento: en blanco, de un documento superior seguro sin `sandbox`, con un
+        // gesto de verdad que no haya abierto otra ventana y nunca desde otra flotante.
+        if features.as_ref().is_some_and(|f| f.picture.is_some()) {
+            let pictured = self.windows.pages.get(&page).and_then(|t| self.windows.all.get(self.windows.tabs.get(t)?)).is_some_and(|w| w.picture);
+            let gesture = user_gesture && p.popup_input != p.last_input && p.last_input.is_some_and(|t| t.elapsed() < self.cfg.user_activation);
+            if !(self.cfg.document_pip && blank && top == page && flags == 0 && gesture && !pictured && ctx.origin.is_potentially_trustworthy()) {
+                return None;
+            }
+        }
         let unblocked = self.cfg.popups_without_gesture;
         let gesture = unblocked || user_gesture && p.last_input.is_some_and(|t| t.elapsed() < self.cfg.user_activation);
         let check = crate::csp::form_action(false, &p.tree.csp, &url, ctx).ok()?;
@@ -719,6 +731,12 @@ impl Processes {
             return None;
         }
         p.popup_input = p.last_input;
+        for peer in self.picture_peers(page) {
+            if let Some(q) = self.pages.get_mut(&peer) {
+                q.popup_input = q.last_input;
+            }
+        }
+        let p = self.pages.get_mut(&page)?;
         if !p.net.incognito
             && !blank
             && let Some(ctx) = p.ctx.as_ref()
@@ -781,6 +799,24 @@ impl Processes {
         // que quien la abrio ya creo se descarga.
         self.send_window_state(a.page, a.doc, WindowState::Location { window: WindowRef::Popup { key: a.key }, url: String::new() });
         None
+    }
+
+    /// La pagina `page` se quedo con el documento que creo `opener` (que la llama `key`): si es
+    /// su ventana flotante, ya la tiene.
+    pub(crate) fn pictured(&mut self, page: PageId, (opener, key): (PageId, u32)) {
+        let flies = self.window_of(page).and_then(|w| self.windows.all.get(&w)).is_some_and(|w| w.picture);
+        if let Some(doc) = self.page_doc(opener).filter(|_| flies) {
+            self.send_window_state(opener, doc, WindowState::Pictured { window: WindowRef::Popup { key } });
+        }
+    }
+
+    /// Las que comparten con `page` la activacion del usuario: su ventana flotante de documento
+    /// o la pagina que la pidio.
+    pub(crate) fn picture_peers(&self, page: PageId) -> Vec<PageId> {
+        let Some(own) = self.window_of(self.top_of(page)) else { return Vec::new() };
+        let all = &self.windows.all;
+        let pairs = all.iter().filter(|(_, w)| w.picture).filter_map(|(id, w)| Some((*id, w.opener?.0, w.page)));
+        pairs.filter_map(|(id, opener, page)| if id == own { all.get(&opener)?.page } else { page.filter(|_| opener == own) }).collect()
     }
 
     /// La pagina `page` no puede cargar el documento que se creo para ella: quien lo creo ve la
@@ -879,6 +915,7 @@ impl Processes {
             blank: true,
             apart: parent.apart || self.frame_sandbox(page) & sandbox::ON != 0,
             asleep: None,
+            picture: features.as_ref().is_some_and(|f| f.picture.is_some()),
         };
         self.windows.all.insert(id, w);
         out.push(PageEvent::Window { page: top, window: id, nav: nav.map(Box::new), features });

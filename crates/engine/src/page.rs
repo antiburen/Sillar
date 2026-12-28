@@ -385,6 +385,7 @@ impl Page {
     pub fn new(o: PageOptions) -> Page {
         let env = Env {
             adopt: Default::default(),
+            picture: false,
             width: o.width,
             height: o.height,
             scale: o.scale,
@@ -952,6 +953,7 @@ impl Page {
     /// Como [`Page::load_document`] para un `about:blank` cuyo documento ya existe: no se analiza
     /// ni da `load`, y sale lo que se pidio en el mientras no tenia pagina.
     pub fn load_popup(&mut self, host: &mut dyn Host, head: &ResponseHead, script: ScriptOptions, popup: Popup) {
+        self.env.picture = popup.0.is_picture();
         self.env.adopt.set(Some(Box::new(popup.0)));
         self.load_document(host, head, Some(script));
     }

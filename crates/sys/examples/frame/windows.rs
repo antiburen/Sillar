@@ -47,7 +47,7 @@ impl App {
         let mut regions: Vec<(Rect, HitArea)> = self.buttons().to_vec();
         // Una "pestana" cliente dentro de la barra, como en Chrome.
         regions.push((Rect::new(self.px(8.0), self.px(6.0), self.px(200.0), self.caption() - self.px(6.0)), HitArea::Client));
-        HitTestConfig { caption_height: self.caption(), regions }
+        HitTestConfig { caption_height: self.caption(), regions, ..Default::default() }
     }
 
     fn fill(&mut self, r: Rect, c: u32) {

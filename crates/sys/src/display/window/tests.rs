@@ -120,7 +120,7 @@ fn a_window_opens_paints_types_maximizes_and_closes() {
     assert_eq!((window.inner_size(), window.state()), ((320, 200), SizeState::Normal));
     assert!(!window.has_surface(320, 200));
     assert_eq!(window.capture().unwrap().pixels[0], 0x20_40_60);
-    window.set_hit_test(HitTestConfig { caption_height: 30, regions: vec![(Rect::new(600, 0, 40, 30), HitArea::Close)] });
+    window.set_hit_test(HitTestConfig { caption_height: 30, regions: vec![(Rect::new(600, 0, 40, 30), HitArea::Close)], ..Default::default() });
 
     let proxy = el.proxy();
     let (mut log, mut timer) = (Vec::new(), None);
@@ -444,7 +444,7 @@ fn moving_a_window_does_not_drop_its_focus() {
         true
     });
     let window = Window::new(&el, &attrs()).unwrap();
-    window.set_hit_test(HitTestConfig { caption_height: 30, regions: Vec::new() });
+    window.set_hit_test(HitTestConfig { caption_height: 30, ..Default::default() });
     let mut focus = Vec::new();
     el.run(|event| match event {
         Event::Window { event: WindowEvent::Focused(on), .. } => focus.push(on),

@@ -44,7 +44,9 @@ use names::{valid_name, writable_name}
 use places::{Places, Refusal}
 use walk::{Entry, MAX_DEPTH, MAX_LISTED, WalkError, relative}
 walk: Entry.directory: bool
+walk: Entry.modified: u64
 walk: Entry.name: String
+walk: Entry.size: u64
 walk: WalkError::Name
 walk: WalkError::NotEmpty
 walk: WalkError::NotFound

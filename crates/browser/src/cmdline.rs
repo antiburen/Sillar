@@ -64,6 +64,9 @@ pub struct Options {
     /// `--con-service-workers` (oculta, solo con `--prueba=`): los service workers, que para las
     /// webs siguen apagados, para probarlos y medir lo que cuestan.
     pub service_workers: bool,
+    /// `--con-documento-flotante` (oculta, solo con `--prueba=`): `documentPictureInPicture`, que
+    /// para las webs sigue apagado mientras no se pueda mover a su ventana un video ya cargado.
+    pub document_pip: bool,
 }
 
 impl Options {
@@ -108,6 +111,8 @@ pub fn parse_args(args: &[String]) -> Options {
             o.no_webgl2 = true;
         } else if a == "--con-service-workers" {
             o.service_workers = true;
+        } else if a == "--con-documento-flotante" {
+            o.document_pip = true;
         } else if let Some(v) = a.strip_prefix("--ua=") {
             o.user_agent = crate::identity::UaVariant::parse(v);
         } else if let Some(v) = a.strip_prefix("--client-hints=") {
@@ -176,11 +181,12 @@ pub(crate) const REFUSED: i32 = 2;
 pub(crate) const NO_PROFILE: &str = "sillar: en modo de prueba hace falta --perfil=<carpeta>; el perfil por defecto no se usa";
 
 /// Opciones solo de pruebas, de medida o de diagnostico.
-const FOR_TESTS: [&str; 7] = ["--prueba", "--registro-red", "--ua", "--client-hints", "--window-chrome", "--perfil-js", "--con-service-workers"];
+const FOR_TESTS: [&str; 8] =
+    ["--prueba", "--registro-red", "--ua", "--client-hints", "--window-chrome", "--perfil-js", "--con-service-workers", "--con-documento-flotante"];
 /// Las que se entienden (ver [`crate::app::parse_args`]): con `=valor` y sin el. Una que falte aqui
 /// se rechaza en modo de prueba.
 const WITH_VALUE: [&str; 9] = ["--perfil", "--prueba", "--escala", "--tamano", "--lang", "--ua", "--client-hints", "--window-chrome", "--registro-red"];
-const ALONE: [&str; 6] = ["--incognito", "--sin-gpu", "--sin-webgl2", "--consola", "--perfil-js", "--con-service-workers"];
+const ALONE: [&str; 7] = ["--incognito", "--sin-gpu", "--sin-webgl2", "--consola", "--perfil-js", "--con-service-workers", "--con-documento-flotante"];
 
 /// Por que no se arranca con estos argumentos; `None` si se puede. Sin ninguna opcion de pruebas
 /// no se rechaza nada: Windows y otros programas pasan argumentos que no se conocen.

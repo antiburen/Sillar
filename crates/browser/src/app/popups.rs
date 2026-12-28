@@ -94,14 +94,20 @@ impl App {
     }
 
     /// Lo que piden `window.open` y las ventanas que ya abrio.
-    pub(super) fn script_window_event(&mut self, el: &EventLoop, from: (usize, usize), e: PageEvent) {
+    pub(crate) fn script_window_event(&mut self, el: &EventLoop, from: (usize, usize), e: PageEvent) {
         match e {
-            PageEvent::Window { window, nav, features, .. } => self.script_window(el, from, window, nav, features),
+            PageEvent::Window { window, nav, features, .. } => {
+                if !self.docpip_window(el, from, window, &nav, &features) {
+                    self.script_window(el, from, window, nav, features);
+                }
+            }
             PageEvent::PlaceWindow { window, resize, relative, x, y, .. } => {
                 if let Some((w, _)) = self.s.procs.window_tab(window).and_then(|id| self.find_tab(id)) {
                     self.place_window(w, resize, relative, (x, y));
                 }
             }
+            // La flotante de documento no es una pestana.
+            PageEvent::CloseWindow { window, .. } if self.doc_pip.as_ref().is_some_and(|d| d.holds(window)) => self.docpip_close(),
             PageEvent::CloseWindow { window, .. } => {
                 if let Some((w, t)) = self.s.procs.window_tab(window).and_then(|id| self.find_tab(id)) {
                     let asker = self.windows[from.0].tabs[from.1].id;
@@ -124,7 +130,7 @@ impl App {
     }
 
     /// Si alguna ventana ensena ahora una pregunta nuestra.
-    fn asking(&self) -> bool {
+    pub(crate) fn asking(&self) -> bool {
         self.windows.iter().any(|x| x.tabs.get(x.active).is_some_and(|t| t.question().is_some()))
     }
 

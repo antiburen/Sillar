@@ -539,12 +539,15 @@ fsaccess: FsCall::OpenFile { multiple: bool, accept: String }
 fsaccess: FsCall::OpenSave { suggested: String, accept: String }
 fsaccess: FsCall::Relate { root: u64, path: Vec<String>, other: u64, other_path: Vec<String> }
 fsaccess: FsCall::Remove { root: u64, path: Vec<String>, name: String, recursive: bool }
+fsaccess: FsCall::Survey { root: u64, path: Vec<String> }
 fsaccess: FsCall::Truncate { writer: u64, size: u64 }
 fsaccess: FsCall::Write { writer: u64, offset: u64, data: Vec<u8> }
 fsaccess: FsCall::Writer { root: u64, path: Vec<String>, keep: bool, exclusive: bool }
 fsaccess: FsEntry.directory: bool
 fsaccess: FsEntry.id: u64
+fsaccess: FsEntry.modified: u64
 fsaccess: FsEntry.name: String
+fsaccess: FsEntry.size: u64
 fsaccess: FsError::Abort
 fsaccess: FsError::Busy
 fsaccess: FsError::InvalidModification
@@ -893,6 +896,7 @@ host: Host: fn device_allowed(&mut self, what: crate::devices::Policy) -> bool
 host: Host: fn device_send(&mut self, op: crate::devices::DeviceOp)
 host: Host: fn devices(&mut self) -> bool
 host: Host: fn digest(&mut self, algorithm: DigestAlgorithm, data: &[u8]) -> Option<Vec<u8>>
+host: Host: fn document_pip(&mut self) -> bool
 host: Host: fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId>
 host: Host: fn elements_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Vec<NodeId>
 host: Host: fn fetch(&mut self, request: FetchRequest) -> Option<RequestId>
@@ -1167,6 +1171,7 @@ host: PipNotice::Refused
 host: PipNotice::Resized { width: u32, height: u32 }
 host: PopupFeatures.height: Option<u32>
 host: PopupFeatures.left: Option<i32>
+host: PopupFeatures.picture: Option<bool>
 host: PopupFeatures.top: Option<i32>
 host: PopupFeatures.width: Option<u32>
 host: Rect.height: f64
@@ -1302,6 +1307,7 @@ host: WindowState::Context { opener: bool, script_opened: bool, name: String, po
 host: WindowState::Location(WindowRef, String)
 host: WindowState::Member(WindowRef, u32)
 host: WindowState::Opened(WindowRef, bool)
+host: WindowState::Pictured(WindowRef)
 host: WindowState::TopOpener(bool)
 host: WsData::Binary(Vec<u8>)
 host: WsData::Text(String)

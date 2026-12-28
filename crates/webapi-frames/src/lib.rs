@@ -13,6 +13,7 @@ pub mod frames;
 pub mod identity;
 pub mod javascript;
 pub mod loads;
+pub mod picture;
 pub mod popup;
 pub mod windows;
 pub mod written;
@@ -30,6 +31,8 @@ struct State {
     released: Vec<(WindowRef, Rooted)>,
     /// `opener`, `closed` y las ventanas abiertas.
     windows: windows::WindowsState,
+    /// La ventana flotante de documento.
+    picture: picture::Picture,
     /// Las dos funciones de los intermediarios: crear un objeto y reconocerlo.
     maker: Option<(Rooted, Rooted)>,
     /// Las URL `javascript:` que esperan su tarea, por marco (ver `javascript`).

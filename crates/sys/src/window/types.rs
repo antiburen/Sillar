@@ -133,6 +133,9 @@ pub struct HitTestConfig {
     pub caption_height: i32,
     /// Regiones evaluadas en orden (pestanas, botones...). Maximo [`MAX_HIT_REGIONS`].
     pub regions: Vec<(Rect, HitArea)>,
+    /// En una ventana flotante: un clic la activa, y se puede teclear en ella. En las demas
+    /// emergentes no se pide.
+    pub activates: bool,
 }
 
 pub const MAX_HIT_REGIONS: usize = 256;

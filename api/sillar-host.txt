@@ -317,6 +317,7 @@ fs_access: struct FsConfig
 host: HostConfig.autofill_loopback_http: bool
 host: HostConfig.capture: Option<capture::Config>
 host: HostConfig.devices: sillar_devices::Providers
+host: HostConfig.document_pip: bool
 host: HostConfig.drag: Option<Arc<dyn sillar_drag::Provider>>
 host: HostConfig.first_paint_hold: Duration
 host: HostConfig.frame_load_priority: Duration

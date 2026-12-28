@@ -34,6 +34,9 @@ pub enum WalkError {
 pub struct Entry {
     pub name: String,
     pub directory: bool,
+    /// De un archivo: lo que mide y cuando cambio (ms desde 1970).
+    pub size: u64,
+    pub modified: u64,
 }
 
 /// Los nombres de `inner` por debajo de `base` (vacios si son la misma), dos rutas resueltas;
@@ -112,7 +115,10 @@ impl Places {
             key.names.push(name.to_lowercase());
             if valid_name(&name) && self.allows(&key).is_ok() {
                 bytes += name.len();
-                out.push(Entry { name, directory: meta.is_dir() });
+                let size = if meta.is_dir() { 0 } else { meta.len() };
+                let since = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                let modified = since.filter(|_| !meta.is_dir()).map_or(0, |d| d.as_millis() as u64);
+                out.push(Entry { name, directory: meta.is_dir(), size, modified });
             }
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));

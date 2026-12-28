@@ -97,6 +97,8 @@ impl MovedBoxes {
 pub(crate) struct Env {
     /// La ventana que se queda el documento que empieza (ver `Page::load_popup`).
     pub adopt: std::rc::Rc<std::cell::Cell<Option<Box<crate::script::Script>>>>,
+    /// La pagina es una ventana flotante de documento.
+    pub picture: bool,
     pub width: u32,
     pub height: u32,
     pub scale: f32,
@@ -638,6 +640,7 @@ fn device(env: &Env, shaper: &Rc<TextShaper>) -> Device {
         scripting: env.scripting,
         font_metrics: Some(Rc::new(ShaperMetrics(shaper.clone()))),
         scrollbar_width: if env.no_scrollbars { 0.0 } else { 15.0 / env.zoom.max(0.1) },
+        picture_in_picture: env.picture,
         ..Device::default()
     }
 }

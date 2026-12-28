@@ -114,6 +114,7 @@ pub(crate) const EVENT_CLASSES: &[(&str, &str, &[(&str, F)])] = &[
     ("CustomEvent", "Event", &[("detail", F::J)]),
     ("TrackEvent", "Event", &[("track", F::J)]),
     ("PictureInPictureEvent", "Event", &[("pictureInPictureWindow", F::J)]),
+    ("DocumentPictureInPictureEvent", "Event", &[("window", F::J)]),
     ("IDBVersionChangeEvent", "Event", &[("oldVersion", F::N), ("newVersion", F::J)]),
     ("UIEvent", "Event", &[("view", F::J), ("detail", F::N), ("sourceCapabilities", F::J)]),
     (
@@ -369,8 +370,8 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
                     if name == "formData" && !is_platform_object(cx, rt, v, "FormData") {
                         return Err(cx.type_error(rt, "Failed to construct 'FormDataEvent': Failed to read the 'formData' property: not a 'FormData'."));
                     }
-                    if name == "pictureInPictureWindow" && !v.is_object() {
-                        return Err(cx.type_error(rt, "Failed to read the 'pictureInPictureWindow' property: Required member is undefined."));
+                    if (name == "pictureInPictureWindow" || class == "DocumentPictureInPictureEvent") && !v.is_object() {
+                        return Err(cx.type_error(rt, &format!("Failed to read the '{name}' property: Required member is undefined.")));
                     }
                     js.push((name, if v.is_undefined() && f == F::J { Value::NULL } else { v }));
                 }

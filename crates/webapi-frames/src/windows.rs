@@ -53,6 +53,28 @@ pub(crate) fn is_closed(cx: &Cx, r: &WindowRef) -> bool {
     with(cx, |s| s.windows.closed.contains(r)) || matches!(r, WindowRef::Popup(k) if with(&owner(cx), |s| s.windows.closed.contains(r) || gone(&s.windows, *k)))
 }
 
+/// La clave de una emergente sin nombre que abre este documento (superior), si caben mas; queda
+/// anotada como abierta.
+pub(crate) fn reserve(cx: &Cx) -> Option<u32> {
+    with(cx, |s| {
+        if s.windows.live.len() >= sillar_webapi_host::host::MAX_POPUPS {
+            return None;
+        }
+        s.windows.next_key = s.windows.next_key.wrapping_add(1);
+        let key = s.windows.next_key;
+        opened(&mut s.windows, key, String::new());
+        Some(key)
+    })
+}
+
+fn opened(w: &mut WindowsState, key: u32, name: String) {
+    if w.opened.len() >= REMEMBERED {
+        w.opened.remove(0);
+    }
+    w.opened.push((key, name));
+    w.live.push(key);
+}
+
 pub(crate) fn block_popups(cx: &Cx) {
     with(cx, |s| s.windows.popups_blocked = true);
 }
@@ -107,6 +129,8 @@ fn mark_closed(cx: &Cx, r: WindowRef) {
 #[doc(hidden)] // para sillar-webapi
 pub fn state(cx: &Cx, s: WindowState) {
     match s {
+        // Ver `picture`.
+        WindowState::Pictured(_) => {}
         WindowState::Context { opener, script_opened, name, popups_blocked, unblocked } => {
             with(cx, |s| {
                 (s.windows.popups_blocked, s.windows.unblocked) = (popups_blocked, unblocked);
@@ -357,7 +381,7 @@ fn parse_features(features: &str) -> (bool, bool, Option<PopupFeatures>) {
         });
     let number = |name: &str| all.iter().rev().find(|t| t.0 == name).map(|t| integer(&t.1));
     let size = |name: &str| number(name).filter(|n| *n > 0).map(|n| n as u32);
-    let popup = popup.then(|| PopupFeatures { width: size("width"), height: size("height"), left: number("left"), top: number("top") });
+    let popup = popup.then(|| PopupFeatures { width: size("width"), height: size("height"), left: number("left"), top: number("top"), picture: None });
     (noopener, noreferrer, popup)
 }
 
@@ -456,14 +480,7 @@ pub fn open(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         return Ok(Value::NULL);
     }
     if known.is_none() {
-        with(&owner, |s| {
-            let opened = &mut s.windows.opened;
-            if opened.len() >= REMEMBERED {
-                opened.remove(0);
-            }
-            opened.push((key, name));
-            s.windows.live.push(key);
-        });
+        with(&owner, |s| opened(&mut s.windows, key, name));
         // Con nombre puede ser una que ya existe, que solo el navegador conoce: esa no.
         if unnamed && Rc::ptr_eq(&owner, &cx.self_rc()) {
             crate::popup::defer(cx, key, &url);

@@ -542,6 +542,16 @@ pub fn family(cx: &Cx) -> Vec<Rc<Cx>> {
     std::iter::once(top).chain(below.into_iter().map(|c| c.cx)).collect()
 }
 
+/// Las que comparten la activacion del usuario: la familia y, con una ventana flotante de
+/// documento, la de ella (o la de quien la pidio).
+#[doc(hidden)] // interno de sillar-webapi
+pub fn activation_family(cx: &Cx) -> Vec<Rc<Cx>> {
+    let mut all = family(cx);
+    let peer = all.first().and_then(|top| top.page.borrow().pip_peer.as_ref().and_then(Weak::upgrade));
+    all.extend(peer.iter().flat_map(|p| family(p)));
+    all
+}
+
 /// Ventana del mismo runtime a la que pertenece `this` si es de otro realm (un documento en
 /// blanco o quien lo contiene). Un metodo de la plataforma acepta como `this` cualquier objeto de
 /// su interfaz aunque venga de otro realm, asi que se atiende con la ventana duena del objeto; la

@@ -84,6 +84,7 @@ fn to_wire(call: w::FsCall) -> Option<p::FsCall> {
         w::FsCall::OpenDirectory { write } => P::OpenDirectory { write },
         w::FsCall::File { root, path } => P::File { root, path },
         w::FsCall::List { root, path } => P::List { root, path },
+        w::FsCall::Survey { root, path } => P::Survey { root, path },
         w::FsCall::Child { root, path, name, directory } => P::Child { root, path, name, directory },
         w::FsCall::Relate { root, path, other, other_path } => P::Relate { root, path, other, other_path },
         w::FsCall::OpenSave { suggested, accept } => P::OpenSave { suggested: clip_name(suggested), accept: clip(&accept) },
@@ -107,7 +108,7 @@ fn to_wire(call: w::FsCall) -> Option<p::FsCall> {
     let fits = |path: &[String]| path.len() <= limits::MAX_FS_DEPTH && path.iter().all(|n| n.len() <= limits::MAX_FILE_NAME);
     let ok = match &call {
         P::OpenFile { .. } | P::OpenDirectory { .. } => true,
-        P::File { path, .. } | P::List { path, .. } => fits(path),
+        P::File { path, .. } | P::List { path, .. } | P::Survey { path, .. } => fits(path),
         P::Writer { path, .. } => fits(path),
         P::Child { path, name, .. } | P::Create { path, name, .. } | P::Remove { path, name, .. } => fits(path) && name.len() <= limits::MAX_FILE_NAME,
         P::Relate { path, other_path, .. } => fits(path) && fits(other_path),
@@ -123,7 +124,9 @@ fn to_wire(call: w::FsCall) -> Option<p::FsCall> {
 
 /// La respuesta del navegador, como la entiende la pagina.
 pub(crate) fn fs_answer(answer: p::FsAnswer) -> w::FsAnswer {
-    let entries = |list: Vec<p::FsEntry>| list.into_iter().map(|e| w::FsEntry { id: e.id, name: e.name, directory: e.directory }).collect();
+    let entries = |list: Vec<p::FsEntry>| {
+        list.into_iter().map(|e| w::FsEntry { id: e.id, name: e.name, directory: e.directory, size: e.size, modified: e.modified }).collect()
+    };
     match answer {
         p::FsAnswer::Picked { entries: list } => w::FsAnswer::Picked(entries(list)),
         p::FsAnswer::File { info: f } => w::FsAnswer::File(sillar_webapi::ChosenFile {

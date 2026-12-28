@@ -670,6 +670,29 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Faltan `cookiechange` y `registration.cookies`.
 - Los prefijos `__Http-` y `__Host-Http-` solo entran por HTTP, con `Secure` y `HttpOnly`.
 
+## Ventana flotante de documento (`documentPictureInPicture`)
+
+**Apagada para las webs**: solo existe con `--con-documento-flotante` en modo de prueba (`HostConfig::document_pip`).
+Motivo: a su ventana no se puede mover todavía un `<video>` o `<audio>` ya cargado, un lienzo, un formulario o sus
+controles, un elemento propio ni nada con árbol de sombra (`NotSupportedError`, ver `transplant.rs`), y una web que la
+usa moviendo su reproductor perdería la ventana flotante de vídeo que hoy sí le funciona.
+
+- Hecho: `requestWindow({width, height, disallowReturnToOpener, preferInitialWindowPlacement})`, `window`, `enter` y
+  `DocumentPictureInPictureEvent`; solo ventanas superiores de contexto seguro, sin `sandbox`, con un gesto (que se
+  gasta) y una a la vez (abrirla cierra la anterior y la flotante del vídeo). El documento es un `about:blank` del
+  mismo agente, con el origen, la URL base, la CSP y el modo de quien la pide; un gesto en cualquiera de las dos vale
+  en ambas; `display-mode: picture-in-picture`.
+- La ventana: encima de las demás, con el origen siempre en la barra (si no cabe, se recorta por delante), botón de
+  cerrar y de volver a la pestaña, borde para cambiar su tamaño. Sale abajo a la derecha, de entre 240×120 y el 80 % de
+  la zona de trabajo, sin activarse hasta que se pulsa. La página no la mueve (`moveTo`/`moveBy` se ignoran),
+  `resizeTo`/`resizeBy` piden un gesto, y no hay pantalla completa, puntero bloqueado, permisos ni diálogos en ella. Se
+  esconde mientras el navegador pregunta algo.
+- Se cierra si navega ella, si la pestaña de quien la pidió carga otro documento o se cierra, o con Ctrl+W.
+- Faltan: `preferInitialWindowPlacement` no cambia nada (nunca recuerda el sitio); `opener.focus()` sigue las reglas
+  de cualquier emergente; menú contextual, zoom propio, arrastrar y soltar, listas de `<select>`, selectores, burbujas
+  de validación y autorrelleno no salen en ella; en Linux no hay ventana flotante. La página que la pidió sigue yendo
+  al ritmo de una pestaña oculta cuando la suya no se ve.
+
 ## Archivos del equipo (`<input type=file>`)
 
 - El selector solo se abre con una pulsacion reciente (que se gasta), en la pestana a la vista y de uno en uno; el
@@ -714,7 +737,7 @@ manejadores abiertos por documento (1024 por renderer, y otras tantas copias o v
 un sitio no pasa de una quinta parte del 60 % de lo libre (entre 512 MiB y 10 GiB) ni deja menos de 1 GiB libre.
 
 Diferencias con Chrome y lo que falta: un nombre de mas de 1024 se rechaza con `TypeError`; `move` de carpetas,
-`FileSystemObserver`, `storageBuckets` y el sistema de archivos en `SharedWorker` y service workers no existen; el
+`storageBuckets` y el sistema de archivos en `SharedWorker` y service workers no existen; el
 orden de `keys()` es otro (la norma no fija ninguno); en un worker, cada operacion (tambien las que devuelven promesas)
 espera al navegador en su hilo; y los manejadores de lo elegido por el usuario siguen sin clonarse ni se pueden
 mover, y en ellos `mode` no excluye a otro escritor. Una lectura o escritura con un manejador sincrono es una ida y
@@ -726,6 +749,23 @@ los datos del sitio con un manejador abierto no olvida lo que el renderer ya hab
 
 Un hilo del navegador atiende a todos los origenes. Cargar uno con 50.000 entradas lo ocupa cerca de 1 s, reescribir su
 indice (cada varios cientos de cambios) unos 0,2 s, y al abrir el perfil se leen los indices de todos.
+
+## `FileSystemObserver`
+
+En ventanas y workers dedicados de contexto seguro, sobre lo que el usuario ya dio (archivo o carpeta) y sobre el
+sistema de archivos del origen: `observe(handle, {recursive})`, `unobserve`, `disconnect` y registros `appeared`,
+`disappeared`, `modified`, `moved`, `unknown` y `errored`. No usa avisos del sistema operativo: el guion
+(`fsaccess.js`) mira lo observado cada segundo y compara nombres, tamanos y fechas, con las mismas peticiones que un
+manejador (`Survey`, un listado con tamanos y fechas; `getFile` en un archivo suelto), asi que no ve nada que la
+pagina no pudiera leer ya.
+
+Lo que se nota: un aviso tarda hasta un segundo; dos cambios entre dos miradas se ven como uno (o como ninguno, si
+dejan todo igual); un movimiento es un archivo que se va y otro que llega con el mismo tamano y fecha, asi que una
+carpeta renombrada son una `disappeared`, una `appeared` y un `moved` por archivo. Topes: 64 observaciones por
+documento, 5.000 entradas por observacion (`QuotaExceededError` al observar, `errored` si se pasa despues), 1.000
+registros por aviso (mas: uno solo `unknown`) y como mucho un aviso por observacion y periodo; el periodo crece con lo
+observado (2 ms por entrada, minimo 1 s). Cada mirada de una carpeta recursiva es una peticion por carpeta, y en una
+pestana en segundo plano se sigue mirando. No existe en `SharedWorker` ni en service workers.
 
 ## WebCodecs: datos, `ImageDecoder`, `AudioDecoder` y `VideoDecoder`
 

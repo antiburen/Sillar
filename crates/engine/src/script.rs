@@ -440,6 +440,11 @@ impl Script {
         Some(Script { window, loan, q, seat, clock, popups })
     }
 
+    /// Es el documento de una ventana flotante de documento.
+    pub(crate) fn is_picture(&self) -> bool {
+        self.window.is_picture()
+    }
+
     /// Su agente tiene algo apartado que sale antes que lo de su cola.
     pub(crate) fn held_back(&self) -> bool {
         self.seat.borrow().as_ref().is_some_and(|(order, _)| order.waiting())
@@ -1717,6 +1722,9 @@ impl w::Host for Bridge {
     }
     fn passkeys(&mut self) -> bool {
         self.services(false, |s| s.passkeys())
+    }
+    fn document_pip(&mut self) -> bool {
+        self.services(false, |s| s.document_pip())
     }
     fn devices(&mut self) -> bool {
         self.services(false, |s| s.devices())

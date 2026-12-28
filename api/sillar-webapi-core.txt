@@ -462,6 +462,7 @@ blank: Holder::Here(&'a Cx)
 blank: Holder::There(Rc<Cx>, RealmId)
 blank: const BLANK_CONTEXT: u32
 blank: enum Holder<'a>
+blank: fn activation_family(cx: &Cx) -> Vec<Rc<Cx>>
 blank: fn adopt(cx: &Cx, n: NodeId, ch: Child)
 blank: fn as_owner(cx: &Rc<Cx>, rt: &mut Runtime, this: Value, f: impl FnOnce(&Cx, &mut Runtime) -> HostResult) -> HostResult
 blank: fn channel(cx: &Cx, ctx: u32) -> Option<Rc<Cx>>
@@ -1768,6 +1769,8 @@ page: PageState.mo: crate::mutation::MoState
 page: PageState.navigation: crate::host::NavigationTiming
 page: PageState.net: crate::net::NetState
 page: PageState.pdf_viewer: bool
+page: PageState.pip_peer: Option<std::rc::Weak<Cx>>
+page: PageState.pip_window: bool
 page: PageState.pointer_lock: crate::pointerlock::PointerLockState
 page: PageState.popovers: Vec<NodeId>
 page: PageState.print_pending: bool

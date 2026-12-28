@@ -48,6 +48,8 @@ pub struct Device {
     /// Al imprimir sin graficos de fondo: lo que no diga `print-color-adjust: exact` sale sin fondos
     /// ni sombras de caja, y su texto casi blanco, oscurecido (como Chrome).
     pub economy: bool,
+    /// Es el documento de una ventana flotante de documento (`display-mode`).
+    pub picture_in_picture: bool,
 }
 
 impl Default for Device {
@@ -72,6 +74,7 @@ impl Default for Device {
             font_metrics: None,
             scrollbar_width: 0.0,
             economy: false,
+            picture_in_picture: false,
         }
     }
 }

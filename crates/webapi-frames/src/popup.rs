@@ -37,6 +37,8 @@ struct Deferred {
     policies: Vec<CspPolicy>,
     /// Va a una direccion.
     loads: bool,
+    /// Es la de una ventana flotante de documento.
+    picture: bool,
 }
 
 /// Apunta, al abrirla sin nombre, lo que hereda la ventana `key` de direccion `url` (vacia,
@@ -46,11 +48,11 @@ pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
     let loads = !(url.is_empty() || Url::parse(url).is_ok_and(|u| u.scheme() == "about" && u.path() == "blank"));
     // Antes de tomar la pagina: la apunta en ella.
     let base = sillar_webapi_core::page::base_url(cx);
-    let p = cx.page.borrow();
-    let origin = p.origin();
-    if p.frame.depth > 0 || p.sandboxed_origin || p.sandbox_navigation.is_some() || origin.is_opaque() {
+    if !may_defer(cx) {
         return;
     }
+    let p = cx.page.borrow();
+    let origin = p.origin();
     let options = WindowOptions {
         url: if url.is_empty() || loads { "about:blank".into() } else { url.into() },
         referrer: p.url.as_str().to_string(),
@@ -67,7 +69,19 @@ pub(crate) fn defer(cx: &Cx, key: u32, url: &str) {
     };
     let policies = p.scripts.policies.clone();
     drop(p);
-    with(cx, |s| s.windows.popups.deferred.push(Deferred { key, options, origin, base, policies, loads }));
+    with(cx, |s| s.windows.popups.deferred.push(Deferred { key, options, origin, base, policies, loads, picture: false }));
+}
+
+/// Si las emergentes en blanco de este documento pueden tener su documento inicial aqui.
+pub(crate) fn may_defer(cx: &Cx) -> bool {
+    let p = cx.page.borrow();
+    p.frame.depth == 0 && !p.sandboxed_origin && p.sandbox_navigation.is_none() && !p.origin().is_opaque()
+}
+
+/// Como [`defer`] para la de la ventana flotante de documento (`key`, que abrio este).
+pub(crate) fn defer_picture(cx: &Cx, key: u32) {
+    defer(cx, key, "");
+    with(cx, |s| s.windows.popups.deferred.iter_mut().filter(|d| d.key == key).for_each(|d| d.picture = true));
 }
 
 /// Si `r` aun no tiene el documento que se le puede dar, y entonces si va a una direccion.
@@ -119,6 +133,14 @@ pub(crate) fn wake(cx: &Cx, rt: &mut Runtime, r: &WindowRef, window: Value) -> b
         p.ready_state = "complete";
         p.scripts.policies = d.policies;
         p.stand_in = d.loads.then(|| (key, Rc::downgrade(&cx.self_rc())));
+        p.pip_window = d.picture;
+        p.pip_peer = d.picture.then(|| Rc::downgrade(&cx.self_rc()));
+    }
+    if d.picture {
+        // Con el modo del documento que la pide, y con el mismo gesto en las dos.
+        cx.page.borrow_mut().pip_peer = Some(Rc::downgrade(&c));
+        let mode = cx.doc().quirks_mode;
+        c.doc_mut().quirks_mode = mode;
     }
     if let Err(e) = in_realm(rt, realm, |rt| (sillar_webapi_core::areas::areas().hide_unsupported)(&c, rt).map_err(|v| rt.to_js_error(v).to_string())) {
         cx.console(ConsoleLevel::Warn, &format!("The initial document of a window could not be set up: {e}"));

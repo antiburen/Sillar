@@ -104,7 +104,7 @@ impl Floating {
             (SRect::new((w - side) / 2, h - side - gap, side, side), Button::Play),
         ];
         let regions = self.buttons.iter().map(|b| (b.0, HitArea::Client)).collect();
-        self.win.set_hit_test(HitTestConfig { caption_height: i32::MAX, regions });
+        self.win.set_hit_test(HitTestConfig { caption_height: i32::MAX, regions, ..Default::default() });
     }
 
     /// Donde va el video entero: encajado, con franjas negras si la ventana no tiene su forma.
@@ -327,7 +327,7 @@ impl App {
     }
 
     /// Cierra la ventana: `pause` para tambien el video.
-    fn close_floating(&mut self, pause: bool) {
+    pub(crate) fn close_floating(&mut self, pause: bool) {
         self.floating = None;
         self.s.procs.close_picture_in_picture(pause);
     }

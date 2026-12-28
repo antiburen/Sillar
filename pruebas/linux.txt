@@ -20,7 +20,6 @@ sillar-profile --lib | passwords::store::tests::http_logins_go_by_origin_and_rea
 sillar-profile --lib | passwords::store::tests::the_forms_file_keeps_the_published_layout | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
 sillar-profile --lib | profile::tests::rewriting_the_history_file_drops_the_loose_scrolls | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
 sillar-profile --lib | profile::tests::roundtrip_encrypted_profile | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
-sillar --lib | session_store::tests::a_write_that_fails_is_tried_again | siempre | sin claves del sistema en Linux: no se cifra nada para el disco
 
 # Medios.
 sillar-mediaproc --lib | codec::tests::a_decoder_without_free_slots_only_stops_itself | siempre | sin medios del sistema en Linux (H.264, AAC, GPU de video)

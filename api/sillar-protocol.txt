@@ -972,12 +972,15 @@ types: FsCall::OpenFile = 0 { multiple: bool, accept: String }
 types: FsCall::OpenSave = 6 { suggested: String, accept: String }
 types: FsCall::Relate = 5 { root: u64, path: Vec<String>, other: u64, other_path: Vec<String> }
 types: FsCall::Remove = 14 { root: u64, path: Vec<String>, name: String, recursive: bool }
+types: FsCall::Survey = 50 { root: u64, path: Vec<String> }
 types: FsCall::Truncate = 10 { writer: u64, size: u64 }
 types: FsCall::Write = 9 { writer: u64, offset: u64, data: Bytes }
 types: FsCall::Writer = 8 { root: u64, path: Vec<String>, keep: bool, exclusive: bool }
 types: FsEntry.directory: bool
 types: FsEntry.id: u64
+types: FsEntry.modified: u64
 types: FsEntry.name: String
+types: FsEntry.size: u64
 types: FsError::Abort = 0
 types: FsError::Busy = 7
 types: FsError::InvalidModification = 10
@@ -1156,6 +1159,7 @@ types: PointerLockResult::Released = 0
 types: PointerLockResult::Sandboxed = 4
 types: PopupFeatures.height: Option<u32>
 types: PopupFeatures.left: Option<i32>
+types: PopupFeatures.picture: Option<bool>
 types: PopupFeatures.top: Option<i32>
 types: PopupFeatures.width: Option<u32>
 types: Rect.height: i32
@@ -1261,6 +1265,7 @@ types: WindowState::Context = 1 { opener: bool, script_opened: bool, name: Strin
 types: WindowState::Location = 3 { window: WindowRef, url: String }
 types: WindowState::Member = 4 { window: WindowRef, page: PageId }
 types: WindowState::Opened = 5 { window: WindowRef, mine: bool }
+types: WindowState::Pictured = 7 { window: WindowRef }
 types: WindowState::TopOpener = 6 { opener: bool }
 types: const MAX_AUDIO_RATE: u32
 types: const MAX_AUDIO_RING: u64
@@ -1381,6 +1386,7 @@ types::frame_features: const CLIPBOARD_READ: u32
 types::frame_features: const CLIPBOARD_WRITE: u32
 types::frame_features: const CREDENTIALS: u32
 types::frame_features: const DEVICES: u32
+types::frame_features: const DOCUMENT_PIP: u32
 types::frame_features: const DRAG: u32
 types::frame_features: const FILE_STORAGE: u32
 types::frame_features: const FULLSCREEN: u32

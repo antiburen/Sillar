@@ -181,7 +181,7 @@ impl Processes {
                     chosen.map_or_else(|e| answer(Err(e)), |chosen| Outcome::File { key, chosen })
                 });
             }
-            FsCall::List { root, path } => {
+            FsCall::List { root, path } | FsCall::Survey { root, path } => {
                 let list = self.fs.lists.entry(host).or_default();
                 if list.waiting.len() >= MAX_LISTS_WAITING {
                     return self.fs_fail(a, FsError::Busy);
@@ -412,7 +412,7 @@ impl Processes {
             let write = matches!(pick, Pick::Edit | Pick::Save);
             self.files.holders.insert((page, doc));
             self.fs.roots.insert(self.fs.last, Root { owner: (page, doc), path: Arc::new(path), directory, write });
-            entries.push(FsEntry { id: self.fs.last, name, directory });
+            entries.push(FsEntry { id: self.fs.last, name, directory, size: 0, modified: 0 });
         }
         self.fs_reply(a, FsAnswer::Picked { entries });
     }
@@ -482,8 +482,11 @@ impl Processes {
 
     /// Lo listado, en lotes que cuentan como sin entregar mientras esperan al renderer.
     fn fs_entries(&mut self, host: u32, a: Asker, list: Vec<Entry>) {
-        let mut left: Vec<FsEntry> =
-            list.into_iter().filter(|e| e.name.len() <= limits::MAX_FILE_NAME).map(|e| FsEntry { id: 0, name: e.name, directory: e.directory }).collect();
+        let mut left: Vec<FsEntry> = list
+            .into_iter()
+            .filter(|e| e.name.len() <= limits::MAX_FILE_NAME)
+            .map(|e| FsEntry { id: 0, name: e.name, directory: e.directory, size: e.size, modified: e.modified })
+            .collect();
         loop {
             let rest = left.split_off(left.len().min(limits::MAX_CHOSEN_BATCH));
             let more = !rest.is_empty();

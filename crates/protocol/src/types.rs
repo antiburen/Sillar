@@ -93,12 +93,15 @@ wire_struct! {
         pub id: u64,
         pub name: String,
         pub directory: bool,
+        pub size: u64,
+        pub modified: u64,
     }
 }
 
 wire_enum! {
     // rango 0..=15: selectores del usuario y lo comun con el sistema de archivos del origen
     // rango 16..=49: manejadores sincronos del sistema de archivos del origen
+    // rango 50..=59: vigilar lo abierto
     /// Lo que un documento pide a los selectores de archivos y a lo abierto con ellos. Lo de
     /// dentro de lo elegido se nombra con su permiso `root` y los nombres por debajo, nunca con
     /// una ruta.
@@ -136,6 +139,8 @@ wire_enum! {
         AccessSize = 20 { handle: u64 },
         AccessFlush = 21 { handle: u64 },
         AccessClose = 22 { handle: u64 },
+        /// [`FsCall::List`] con lo que mide y cuando cambio cada archivo (`FileSystemObserver`).
+        Survey = 50 { root: u64, path: Vec<String> },
     }
 }
 
@@ -730,6 +735,9 @@ wire_struct! {
         pub height: Option<u32>,
         pub left: Option<i32>,
         pub top: Option<i32>,
+        /// `documentPictureInPicture.requestWindow`: es una ventana flotante de documento, y si
+        /// pide que no se ofrezca volver a la pestana.
+        pub picture: Option<bool>,
     }
 }
 
@@ -780,6 +788,8 @@ wire_enum! {
         /// A un marco: si su ventana superior tiene `opener`. `parent.opener` y `top.opener` son
         /// entonces otra ventana, que al marco se le nombra como [`WindowRef::Opener`].
         TopOpener = 6 { opener: bool },
+        /// La ventana flotante de documento `window`, que este pidio, ya tiene su pagina.
+        Pictured = 7 { window: WindowRef },
     }
 }
 
@@ -787,8 +797,14 @@ impl WindowOp {
     /// Los textos, acotados, y las referencias con sentido.
     pub fn is_valid(&self) -> bool {
         match self {
-            // La direccion va vacia si no se pidio ninguna (`window.open()`).
-            WindowOp::Open { url, name, .. } => url.len() <= crate::limits::MAX_URL && name.len() <= crate::limits::MAX_FRAME_NAME,
+            // La direccion va vacia si no se pidio ninguna (`window.open()`). La ventana flotante de
+            // documento es siempre en blanco, sin nombre, con quien la abrio y tras un gesto.
+            WindowOp::Open { url, name, features, noopener, user_gesture, .. } => {
+                let blank = url.is_empty() && name.is_empty() && !noopener && *user_gesture;
+                url.len() <= crate::limits::MAX_URL
+                    && name.len() <= crate::limits::MAX_FRAME_NAME
+                    && features.as_ref().is_none_or(|f| f.picture.is_none() || blank)
+            }
             WindowOp::Close { target } => target.as_ref().is_none_or(WindowRef::is_valid),
             WindowOp::Focus { target } => target.is_valid(),
             WindowOp::Disown {} | WindowOp::FocusSelf {} | WindowOp::Place { .. } | WindowOp::Materialize { .. } | WindowOp::DisownPopup { .. } => true,
@@ -871,7 +887,9 @@ pub mod frame_features {
     /// Es del disco (o lo escribio uno que lo es) y guarda `localStorage`, `sessionStorage` e
     /// IndexedDB aunque su origen sea opaco. El navegador decide con que clave.
     pub const FILE_STORAGE: u32 = 1 << 22;
-    pub const ALL: u32 = ((1 << 19) - 1) | SYNC_XHR | WAKE_LOCK | FILE_STORAGE;
+    /// El navegador ofrece la ventana flotante de documento: `documentPictureInPicture` existe.
+    pub const DOCUMENT_PIP: u32 = 1 << 23;
+    pub const ALL: u32 = ((1 << 19) - 1) | SYNC_XHR | WAKE_LOCK | FILE_STORAGE | DOCUMENT_PIP;
 }
 
 /// Lo que el usuario ya decidio sobre los permisos de un sitio, en una palabra: dos bits por

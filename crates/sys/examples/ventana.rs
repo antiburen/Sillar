@@ -86,6 +86,7 @@ fn main() -> std::io::Result<()> {
     let hit = |width: i32| HitTestConfig {
         caption_height: TITLE,
         regions: buttons(width).iter().map(|&(rect, area, _)| (rect, area)).chain([(Rect::new(0, TITLE, width, i32::MAX - TITLE), HitArea::Client)]).collect(),
+        ..Default::default()
     };
     window.set_hit_test(hit(window.inner_size().0 as i32));
     let limit = match seconds {

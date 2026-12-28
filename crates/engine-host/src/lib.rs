@@ -1021,6 +1021,10 @@ pub trait ScriptServices {
     fn fullscreen_allowed(&mut self) -> bool {
         true
     }
+    /// El integrador ofrece la ventana flotante de documento.
+    fn document_pip(&mut self) -> bool {
+        false
+    }
     /// El integrador ofrece claves de acceso (WebAuthn) a este documento.
     fn passkeys(&mut self) -> bool {
         false

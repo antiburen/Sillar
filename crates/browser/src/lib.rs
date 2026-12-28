@@ -36,6 +36,7 @@ mod leave;
 mod media_panel;
 mod notice;
 pub mod omnibox;
+pub mod page_docpip;
 pub mod page_fullscreen;
 pub mod page_pip;
 pub mod page_pointer;

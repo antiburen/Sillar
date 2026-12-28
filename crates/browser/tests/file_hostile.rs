@@ -271,7 +271,7 @@ fn a_folder_opened_to_read_is_not_written_and_its_listings_wait_their_turn() {
     p.folder_confirmed(chooser.unwrap(), true);
     pump(&mut p, |p, _| said(p, page, "rechazado"));
     let console = p.console(page).join("\n");
-    for want in ["escritor: NotAllowed", "crear: NotAllowed", "borrar: NotAllowed", "cerrar: InvalidState", "rechazado"] {
+    for want in ["escritor: NotAllowed", "crear: NotAllowed", "borrar: NotAllowed", "cerrar: InvalidState", "vigilar: NotAllowed", "rechazado"] {
         assert!(console.contains(want), "falta «{want}»:\n{console}");
     }
 
@@ -527,6 +527,7 @@ fn hostile_main() -> ! {
                 ("crear", FsCall::Create { root, path: path.clone(), name: name.clone(), directory: false }),
                 ("borrar", FsCall::Remove { root, path: path.clone(), name: name.clone(), recursive: true }),
                 ("cerrar", FsCall::Commit { writer: 1 }),
+                ("vigilar", FsCall::Survey { root: root + 1000, path: path.clone() }),
             ] {
                 ask(2, call);
                 if let FsAnswer::Failed { why } = answered() {
@@ -535,8 +536,10 @@ fn hostile_main() -> ! {
             }
             say("rechazado".into());
             while !matches!(next(), ToRenderer::Input { .. }) {}
+            // La mitad como las de `FileSystemObserver`: mismo freno.
             for request in 0..8 {
-                ask(10 + request, FsCall::List { root, path: path.clone() });
+                let path = path.clone();
+                ask(10 + request, if request % 2 == 0 { FsCall::List { root, path } } else { FsCall::Survey { root, path } });
             }
             let (mut done, mut entries) = (0, 0);
             while done < 8 {

@@ -689,6 +689,9 @@ pub struct PopupFeatures {
     pub height: Option<u32>,
     pub left: Option<i32>,
     pub top: Option<i32>,
+    /// `documentPictureInPicture.requestWindow`: es una ventana flotante de documento, y si pide
+    /// que no se ofrezca volver a la pestana.
+    pub picture: Option<bool>,
 }
 
 /// Lo que un documento pide hacer con las ventanas que abre o que lo abrieron
@@ -750,6 +753,8 @@ pub enum WindowState {
     Opened(WindowRef, bool),
     /// En un marco: si su ventana superior tiene `opener` (ver [`WindowRef::Opener`]).
     TopOpener(bool),
+    /// La ventana flotante de documento que pidio este ya tiene su pagina.
+    Pictured(WindowRef),
 }
 
 /// De que contexto de navegacion es el documento de un marco. Lo dice el navegador; con ello el
@@ -1906,6 +1911,11 @@ pub trait Host {
     /// [`Host::idb_send`]; las novedades llegan con [`crate::Window::coord_event`].
     fn coord_send(&mut self, ctx: u32, op: CoordOp) {
         let _ = (ctx, op);
+    }
+    /// El integrador ofrece la ventana flotante de documento: sin ella,
+    /// `documentPictureInPicture` no existe.
+    fn document_pip(&mut self) -> bool {
+        false
     }
     /// El integrador ofrece claves de acceso (WebAuthn) a este documento: sin ellas,
     /// `navigator.credentials` y `PublicKeyCredential` no existen.

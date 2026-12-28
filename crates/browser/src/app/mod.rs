@@ -229,6 +229,9 @@ pub struct App {
     pub(crate) waiting: DownloadQueue,
     /// La ventana flotante de un video, si la hay.
     pub floating: Option<Box<crate::page_pip::Floating>>,
+    /// La ventana flotante de documento (ver `page_docpip`), y la ultima que se cerro.
+    pub doc_pip: Option<Box<crate::page_docpip::DocPip>>,
+    pub(crate) doc_pip_gone: Option<u32>,
     /// La etiqueta flotante que se ve o se espera.
     pub(crate) tooltips: crate::tooltip::Tooltips,
     /// El numero de la ultima tecla preguntada a una pagina.
@@ -403,6 +406,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         launch_args: opts.child_launch.as_ref().map_or_else(|| HostConfig::default().launch_args, |l| l.renderer.clone()),
         passkeys: passkeys::provider(opts.test_script.is_some()),
         service_workers: (opts.service_workers && opts.test_script.is_some()).then(Default::default),
+        document_pip: opts.document_pip && opts.test_script.is_some(),
         // En las pruebas el proceso de captura entra por la misma puerta que el de medios.
         capture: crate::capture::config(opts.test_script.is_some(), profile.dir.as_deref(), opts.child_launch.as_ref().map(|l| l.media.clone())),
         devices: crate::devices::providers(opts.test_script.is_some()),
@@ -488,6 +492,8 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         leave_replay: false,
         waiting: DownloadQueue::default(),
         floating: None,
+        doc_pip: None,
+        doc_pip_gone: None,
         next_ask: 0,
         tooltips: Default::default(),
         windows: Vec::new(),
@@ -553,6 +559,13 @@ impl App {
                     self.floating_event(event);
                 }
             }
+            Event::Window { id, event } if self.doc_pip.as_ref().is_some_and(|d| d.id() == id) => {
+                if self.test.is_none()
+                    || !matches!(event, WindowEvent::MouseMove { .. } | WindowEvent::MouseLeave | WindowEvent::MouseDown { .. } | WindowEvent::MouseUp { .. })
+                {
+                    self.docpip_event(event);
+                }
+            }
             Event::Window { id, event } => {
                 let Some(w) = self.windows.iter().position(|x| x.win.id() == id) else { return };
                 // En modo de prueba solo cuenta el raton del guion: el del usuario puede estar
@@ -580,6 +593,7 @@ impl App {
         self.settle_dialogs();
         self.keyboard_sync();
         self.pip_sync();
+        self.docpip_sync();
         self.tooltip_sync(el);
         if self.exiting {
             // Lo que llegue ya no se atendera: quien lo envie abrira su propio navegador.
@@ -1835,6 +1849,8 @@ impl App {
             self.s.procs.set_frame_restores(page, tb.frames_to_restore(&entry, tr));
         }
         self.s.procs.expect_transition(page, transition);
+        let tab = self.windows[w].tabs[t].id;
+        self.docpip_opener_loads(tab);
         let Some(doc) = self.s.procs.load_document(page, &head, referrer, history_length) else {
             let _ = decide.send(Decision::Cancel);
             return;
@@ -1984,6 +2000,7 @@ impl App {
         if let PageEvent::Frozen { ok, .. } = e {
             return self.on_frozen(page, ok);
         }
+        let Some(e) = self.docpip_page_event(el, page, e) else { return };
         let Some((w, t)) = self.find_page(page) else {
             // Una pregunta de una pagina que ya no esta a la vista (quiza en la cache de ida y
             // vuelta) se contesta, para que no espere para siempre.

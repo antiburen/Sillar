@@ -122,6 +122,7 @@ const WM_SIZING: u32 = 0x0214;
 const WS_POPUP: u32 = 0x8000_0000;
 const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+const GWL_EXSTYLE: i32 = -20;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_APPWINDOW: u32 = 0x0004_0000;
 const CS_DROPSHADOW: u32 = 0x0002_0000;
@@ -1348,7 +1349,7 @@ fn handle(st: &WinState, u: &'static User32, hwnd: HWND, msg: u32, wp: usize, lp
         }
         WM_NCHITTEST if st.click_through.get() => Some(HTTRANSPARENT),
         WM_ACTIVATE => None,
-        WM_MOUSEACTIVATE if !main => Some(MA_NOACTIVATE),
+        WM_MOUSEACTIVATE if !main && !st.hit.borrow().activates => Some(MA_NOACTIVATE),
         WM_ERASEBKGND => Some(1),
         WM_PAINT => {
             st.paint();
@@ -2078,7 +2079,18 @@ impl Window {
     /// Define la barra de titulo, los botones y las zonas cliente para la prueba de impacto.
     pub fn set_hit_test(&self, mut cfg: HitTestConfig) {
         cfg.regions.truncate(MAX_HIT_REGIONS);
+        let was = self.st.hit.borrow().activates;
+        let activates = cfg.activates;
         *self.st.hit.borrow_mut() = cfg;
+        if activates != was {
+            let u = self.u();
+            // SAFETY: ventana valida.
+            unsafe {
+                let style = (u.GetWindowLongPtrW)(self.hwnd(), GWL_EXSTYLE);
+                let never = WS_EX_NOACTIVATE as isize;
+                (u.SetWindowLongPtrW)(self.hwnd(), GWL_EXSTYLE, if activates { style & !never } else { style | never });
+            }
+        }
     }
 
     pub fn set_cursor(&self, c: Cursor) {

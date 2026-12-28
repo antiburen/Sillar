@@ -699,6 +699,7 @@ sandbox: fn gpu_incognito_config() -> SandboxConfig
 sandbox: fn is_sandboxed_child() -> bool
 sandbox: fn launch(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)>
 sandbox: fn launch_probed(cfg: &SandboxConfig, before_lock: &mut dyn FnMut(u32, u32)) -> io::Result<(SandboxedProcess, Channel)>
+sandbox: fn launch_without_waiting(cfg: &SandboxConfig) -> io::Result<(SandboxedProcess, Channel)>
 sandbox: fn media_config(profile: MediaProfile) -> SandboxConfig
 sandbox: fn open_probe(id: u32, thread: bool) -> Vec<(&'static str, bool)>
 sandbox: fn open_probe_low_integrity(id: u32, thread: bool) -> io::Result<Vec<(&'static str, bool)>>
@@ -944,6 +945,7 @@ window::types: HitArea::Client
 window::types: HitArea::Close
 window::types: HitArea::Maximize
 window::types: HitArea::Minimize
+window::types: HitTestConfig.activates: bool
 window::types: HitTestConfig.caption_height: i32
 window::types: HitTestConfig.regions: Vec<(Rect, HitArea)>
 window::types: Image.height: u32

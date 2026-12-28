@@ -472,6 +472,9 @@ impl e::ScriptServices for Services {
     fn clipboard_allowed(&mut self, write: bool) -> bool {
         self.features & if write { p::frame_features::CLIPBOARD_WRITE } else { p::frame_features::CLIPBOARD_READ } != 0
     }
+    fn document_pip(&mut self) -> bool {
+        self.features & p::frame_features::DOCUMENT_PIP != 0
+    }
     fn passkeys(&mut self) -> bool {
         self.features & p::frame_features::CREDENTIALS != 0
     }
@@ -1110,7 +1113,7 @@ impl e::Host for Bridge<'_> {
                 key,
                 url,
                 name,
-                features: features.map(|f| p::PopupFeatures { width: f.width, height: f.height, left: f.left, top: f.top }),
+                features: features.map(|f| p::PopupFeatures { width: f.width, height: f.height, left: f.left, top: f.top, picture: f.picture }),
                 noopener,
                 referrer_policy: referrer(referrer_policy),
                 user_gesture,
@@ -1259,6 +1262,10 @@ impl PageEngine for Engine {
                 None => return,
             },
             p::WindowState::TopOpener { opener } => e::WindowState::TopOpener(opener),
+            p::WindowState::Pictured { window } => match incoming_ref(window) {
+                Some(r) => e::WindowState::Pictured(r),
+                None => return,
+            },
         };
         if doc != self.doc {
             // Solo lo de antes del documento espera: una direccion es de una ventana que ya abrio.

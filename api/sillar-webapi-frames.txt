@@ -31,9 +31,12 @@ mod frames
 mod identity
 mod javascript
 mod loads
+mod picture
 mod popup
 mod windows
 mod written
+picture: fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()>
+picture: fn state(cx: &Cx, rt: &mut Runtime, s: &WindowState) -> Res<()>
 popup: fn abandon(cx: &Cx, rt: &mut Runtime, key: u32)
 popup: fn discard(cx: &Cx, rt: &mut Runtime, key: u32)
 popup: fn take(cx: &Cx, key: u32) -> Option<Rc<Cx>>
