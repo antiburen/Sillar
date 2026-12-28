@@ -2,11 +2,13 @@
 //! clave que valen un numero y lo que solo es discreto entre ciertos valores (Web Animations 1,
 //! "animation of specific properties").
 
+use crate::color::Color;
 use crate::context::Ctx;
 use crate::parser::Parser;
 use crate::properties::PropertyValue;
 use crate::values::{
-    AutoLength, Clip, CssValue, FontSetting, FontStyle, List, Spacing, TabSize, TextSizeAdjust, TrackBreadth, TrackItem, TrackSize, mix, write_joined,
+    AutoLength, Clip, CssValue, FilterOp, FontSetting, FontStyle, List, Shadow, Spacing, TabSize, TextSizeAdjust, TrackBreadth, TrackItem, TrackSize, mix,
+    write_joined,
 };
 
 /// Tope de una lista a la que se le van sumando otras, y de la que sale de repetir dos.
@@ -139,6 +141,16 @@ pub(crate) fn clip(a: &Clip, b: &Clip, side: impl Fn(&AutoLength, &AutoLength) -
     let (Clip::Rect(a), Clip::Rect(b)) = (a, b) else { return None };
     let one = |i: usize| if a[i] == AutoLength::Auto && b[i] == AutoLength::Auto { Some(AutoLength::Auto) } else { side(&a[i], &b[i]) };
     Some(Clip::Rect(Box::new([one(0)?, one(1)?, one(2)?, one(3)?])))
+}
+
+/// Los filtros con el color de sus sombras puesto por `color`: en el valor resuelto de `filter`
+/// no queda `currentcolor`.
+pub(crate) fn shadow_colors(list: &List<FilterOp>, color: impl Fn(&Color) -> Color) -> List<FilterOp> {
+    let one = |f: &FilterOp| match f {
+        FilterOp::DropShadow(s) => FilterOp::DropShadow(Shadow { color: color(&s.color), ..s.clone() }),
+        other => other.clone(),
+    };
+    list.iter().map(one).collect::<Vec<_>>().into()
 }
 
 /// Las pistas de dos plantillas, cada una con su pareja; `None` si no tienen las mismas (CSS Grid

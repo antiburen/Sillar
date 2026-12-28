@@ -585,14 +585,22 @@ impl Color {
         if self.depth().max(other.depth()) > 32 {
             return if t < 0.5 { self.clone() } else { other.clone() };
         }
-        let mix = ColorMix { space: ColorSpace::Srgb, hue: HueMethod::Shorter, a: self.clone(), b: other.clone(), weight: t, alpha: 1.0 };
+        // `Legacy` en una mezcla: el espacio lo deciden los dos colores al resolverlos.
+        let mix = ColorMix { space: ColorSpace::Legacy, hue: HueMethod::Shorter, a: self.clone(), b: other.clone(), weight: t, alpha: 1.0 };
         Self::Mix(mix.into())
     }
 }
 
 impl ColorMix {
     fn resolve(&self, current: AbsColor) -> AbsColor {
-        let mut c = self.a.resolve(current).mix(self.b.resolve(current), self.weight, self.space, self.hue);
+        let (a, b) = (self.a.resolve(current), self.b.resolve(current));
+        // Como entre dos colores fijos: dos de la sintaxis antigua se mezclan en sRGB y se
+        // escriben `rgb()`; los demas, en Oklab (CSS Color 4, 12.1).
+        let space = match self.space {
+            ColorSpace::Legacy if a.space != ColorSpace::Legacy || b.space != ColorSpace::Legacy => ColorSpace::Oklab,
+            space => space,
+        };
+        let mut c = a.mix(b, self.weight, space, self.hue);
         if matches!(c.space, ColorSpace::Hsl | ColorSpace::Hwb) {
             c = c.convert(ColorSpace::Srgb);
         }

@@ -111,6 +111,9 @@ impl ComputedStyle {
                 // Como en Chrome: `auto` es el color del texto, y `normal` entre palabras, `0px`.
                 V::caret_color(AutoColor::Auto) => V::caret_color(AutoColor::Color(c(&Color::Current))),
                 V::caret_color(AutoColor::Color(x)) => V::caret_color(AutoColor::Color(c(x))),
+                V::accent_color(AutoColor::Color(x)) => V::accent_color(AutoColor::Color(c(x))),
+                V::filter(x) => V::filter(crate::interpolate::shadow_colors(x, c)),
+                V::backdrop_filter(x) => V::backdrop_filter(crate::interpolate::shadow_colors(x, c)),
                 V::word_spacing(Spacing::Normal) => V::word_spacing(Spacing::Length(LengthPercentage::Px(0.0))),
                 V::fill(x) => V::fill(x.map_color(c)),
                 V::stroke(x) => V::stroke(x.map_color(c)),
