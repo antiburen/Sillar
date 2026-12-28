@@ -7813,7 +7813,11 @@ document.querySelector('input').onfocus = () => { clearTimeout(plazo); dice(); }
     a.page("/campo", CAMPO);
     b.page("/campo", CAMPO);
     b.page("/medio", &format!("<!DOCTYPE html><body><iframe src='{}'></iframe>", a.url("/campo?nieto")));
-    let srcdoc = |quien: &str| format!("<input autofocus onfocus='clearTimeout(plazo);dice()'><script>const dice = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`), plazo = setTimeout(dice, 1500)</script>");
+    let srcdoc = |quien: &str| {
+        format!(
+            "<input autofocus onfocus='clearTimeout(plazo);dice()'><script>const dice = () => top.postMessage(`{quien} ` + document.activeElement.tagName, `*`), plazo = setTimeout(dice, 1500)</script>"
+        )
+    };
     a.page(
         "/",
         &format!(
