@@ -280,3 +280,43 @@ fn stringify_de_primitivos_dentro_de_objetos_y_arrays() {
         ("try { JSON.stringify([1, 2n]) } catch (e) { e.name }", "TypeError"),
     ]);
 }
+
+/// `yield*` sobre un generador con su `next` de fabrica lo reanuda sin llamarlo: lo que se cede,
+/// lo que se recibe, `return`, `throw`, un `next` cambiado y la pila son los de siempre.
+#[test]
+fn delegar_en_un_generador() {
+    check(&[(
+        "const log = []; \
+             function* leaf() { const a = yield 1; log.push('a=' + a); try { const b = yield 2; log.push('b=' + b); } finally { log.push('finally') } return 'r' } \
+             function* mid() { const x = yield* leaf(); log.push('x=' + x); } \
+             let g = mid(); log.push(JSON.stringify([g.next('ignored'), g.next('A'), g.next('B'), g.next()])); \
+             g = mid(); g.next(); log.push(JSON.stringify(g.return(9))); \
+             g = mid(); g.next(); try { g.throw(new Error('boom')) } catch (e) { log.push(e.message) } \
+             function* self() { yield* h } const h = self(); try { h.next() } catch (e) { log.push(e.name + ' ' + e.message) } \
+             function* patched() { yield 'no' } const p = patched(); p.next = () => ({ value: 'propio', done: true }); function* d() { log.push(yield* p) } log.push([...d()].length); \
+             const proto = Object.getPrototypeOf(function* () {}).prototype; const n = proto.next; \
+             function* one() { yield 5; return 6 } const inner = one(); const it = { [Symbol.iterator]() { return { next: () => n.call(inner) } } }; \
+             function* w() { log.push('w=' + (yield* it)) } log.push([...w()].join()); \
+             function* thrower() { yield 1; throw new Error('en hoja') } function* up() { yield* thrower() } \
+             try { const u = up(); u.next(); u.next() } catch (e) { log.push(e.stack.split('\\n').slice(0, 5).map(l => l.trim().replace(/ \\(?[^ ()]*:\\d+:\\d+\\)?$/, '')).join('/')) } \
+             try { for (const v of up()) ; } catch (e) { log.push(e.stack.split('\\n').slice(0, 5).map(l => l.trim().replace(/ \\(?[^ ()]*:\\d+:\\d+\\)?$/, '')).join('/')) } \
+             function* tree(d) { if (d) { yield* tree(d - 1); yield d; yield* tree(d - 1) } } log.push([...tree(3)].join('')); \
+             let gg = (function* () { log.push('done ' + (yield* (function* () { return 'sin ceder' })())); })(); log.push(JSON.stringify(gg.next())); log.join(' | ')",
+        "a=A | b=B | finally | x=r | [{\"value\":1,\"done\":false},{\"value\":2,\"done\":false},{\"done\":true},{\"done\":true}] | {\"value\":9,\"done\":true} | boom | TypeError Generator is already running | propio | 0 | w=6 | 5 | Error: en hoja/at thrower/at thrower.next (<anonymous>)/at up/at up.next (<anonymous>) | Error: en hoja/at thrower/at thrower.next (<anonymous>)/at up/at up.next (<anonymous>) | 1213121 | done sin ceder | {\"done\":true}",
+    )]);
+}
+
+#[test]
+fn delegar_en_un_generador_no_crea_resultados() {
+    let mut rt = runtime();
+    ev_in(
+        &mut rt,
+        "function* leaf() { for (let i = 0; i < 1000; i++) yield i } function* mid() { yield* leaf() } globalThis.f = () => { let s = 0; for (const v of mid()) s += v; return s }",
+    );
+    rt.collect_garbage();
+    let before = rt.heap_stats().small_plain.0;
+    assert_eq!(ev_in(&mut rt, "f()"), "499500");
+    let made = rt.heap_stats().small_plain.0.saturating_sub(before);
+    // Con un objeto resultado por valor serian mil mas.
+    assert!(made < 100, "{made} objetos");
+}

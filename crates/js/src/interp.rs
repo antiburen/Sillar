@@ -1880,6 +1880,31 @@ impl Runtime {
                         let (iter, next, received) = (reg!(r), reg!(r + 1), reg!(r + 2));
                         let mode = reg!(r + 3).as_number().unwrap_or(0.0) as u8;
                         let res = match mode {
+                            // A un generador con su `next` de fabrica se le reanuda sin crear el
+                            // objeto resultado, que nadie veria: el `yield*` hace aqui lo que
+                            // harian `DelegateCheck` y `DelegateYield`.
+                            0 if let Some((co, inner)) = self.direct_delegate(fi, iter, next) => {
+                                let (Some(&Op::Target(done)), Some(Op::DelegateYield(_))) = (ops.get(pc + 2), ops.get(pc + 3)) else {
+                                    throw!(self.type_err("bad bytecode"))
+                                };
+                                match tri!(self.next_of_generator(inner, iter, next, received)) {
+                                    GenStep::Yield(v) => {
+                                        if let Kind::Gen(g) = &mut self.heap.obj_mut(co).kind {
+                                            g.raw = false;
+                                        }
+                                        if self.suspend(pc as u32 + 4).is_none() {
+                                            return Ok(v);
+                                        }
+                                        ret!(v);
+                                    }
+                                    GenStep::Return(v) => {
+                                        reg!(r + 4) = v;
+                                        pc = done as usize;
+                                        continue;
+                                    }
+                                    GenStep::Raw(v) => v,
+                                }
+                            }
                             0 => tri!(self.call(next, iter, &[received])),
                             1 => {
                                 let m = tri!(self.get_method(iter, atom::THROW));
@@ -2519,12 +2544,7 @@ impl Runtime {
                 }
             }
             if no == self.proto(P::GeneratorNext) && matches!(&self.heap.obj(io).kind, Kind::Gen(d) if d.kind == CoKind::Generator) {
-                self.tick()?;
-                // Sin pasar por `next`, pero la pila lo muestra como si se llamara (`at g.next`).
-                self.natives.push(NativeAt { f: no.0, depth: self.frames.len() as u32, this: it, ctor: false });
-                let step = self.generator_step(io, 0, Value::UNDEFINED);
-                self.natives.pop();
-                match step? {
+                match self.next_of_generator(io, it, next, Value::UNDEFINED)? {
                     GenStep::Yield(v) => return Ok(Some(v)),
                     GenStep::Return(_) => return Ok(None),
                     GenStep::Raw(v) => raw = v,
@@ -2547,6 +2567,22 @@ impl Runtime {
             Some(v) => v,
             None => self.get_o(ro, atom::VALUE)?,
         }))
+    }
+    /// El siguiente paso de un generador `g` con el `next` de fabrica de este realm: como llamarlo,
+    /// sin el objeto resultado. La pila lo muestra como si se llamara (`at g.next`).
+    fn next_of_generator(&mut self, g: ObjId, it: Value, next: Value, v: Value) -> Res<GenStep> {
+        self.tick()?;
+        self.natives.push(NativeAt { f: next.as_obj().map_or(u32::MAX, |o| o.0), depth: self.frames.len() as u32, this: it, ctor: false });
+        let step = self.generator_step(g, 0, v);
+        self.natives.pop();
+        step
+    }
+    /// El generador en que delega el `yield*` del marco `fi` si se le puede reanudar sin llamar a
+    /// `next`: los dos son generadores sincronos y `next` es el de fabrica. Da tambien el que delega.
+    fn direct_delegate(&mut self, fi: usize, iter: Value, next: Value) -> Option<(ObjId, ObjId)> {
+        let (co, inner) = (self.frames[fi].co?, iter.as_obj()?);
+        let sync = |rt: &Runtime, o: ObjId| matches!(&rt.heap.obj(o).kind, Kind::Gen(d) if d.kind == CoKind::Generator);
+        (next == Value::obj(self.proto(P::GeneratorNext)) && sync(self, co) && sync(self, inner)).then_some((co, inner))
     }
     /// Cierra un iterador llamando a `return()`.
     pub(crate) fn iter_close(&mut self, it: Value) -> Res<()> {
