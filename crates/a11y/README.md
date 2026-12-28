@@ -1,7 +1,8 @@
 # sillar-a11y
 
 The accessibility model shared by the renderer (which sends the tree of each document), the browser (which checks it,
-keeps a copy and answers screen readers from it) and the operating system layer. Nothing is wired yet.
+keeps a copy and answers screen readers from it) and the operating system layer (`sillar-sys-a11y` on Windows).
+Nothing is wired to the browser yet.
 
 ## Allowed dependencies
 None. Tests and the measuring example use `sillar-text` (UAX 29 boundaries) and `sillar-sys` (process memory).
@@ -10,8 +11,9 @@ None. Tests and the measuring example use `sillar-text` (UAX 29 boundaries) and 
 - Nodes: `NodeData`, `Role`, `States`, `Content`, `Prop`, `NodeId`.
 - Changes and wire format: `Change`, `encode`, `decode` (the protocol only carries the bytes).
 - Trees: `DocTree` (one document, `receive` / `apply`), `TabTree` (documents stitched by their frames, focus, bounds,
-  announcement rate), `FlatText` (text by paragraph, line, word and character), `dump` for tests.
-- `Platform`: what each operating system implements.
+  announcement rate, `hit_test`, `snapshot` for other threads), `FlatText` (text by paragraph, line, word and character), `dump` for tests.
+- `Platform`: what each operating system implements. `invoked` is told by whoever carries out a `Press`, outside the
+  action sink.
 
 ## Security invariants
 - Everything a renderer sends is hostile. No recursion, no allocation from a declared count without its bytes, limits

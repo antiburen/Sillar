@@ -98,6 +98,9 @@ const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const WM_APP_WAKE: u32 = 0x8000 + 1;
 const WM_NULL: u32 = 0;
 const WM_COPYDATA: u32 = 0x004A;
+const WM_GETOBJECT: u32 = 0x003D;
+/// `lParam` de `WM_GETOBJECT` con el que pregunta UI Automation (`UiaRootObjectId`).
+const UIA_ROOT_OBJECT_ID: i32 = -25;
 const SMTO_ABORTIFHUNG: u32 = 0x2;
 /// Marca de los mensajes entre bucles: cualquier otro `WM_COPYDATA` se rechaza.
 const MESSAGE_MARK: usize = 0x5253_4D31;
@@ -940,11 +943,18 @@ struct WinState {
     aspect: Cell<Option<(u32, u32)>>,
     /// El panel multimedia de Windows de esta ventana.
     media: RefCell<media_panel::Panel>,
+    /// Quien contesta a los lectores de pantalla; `None` hasta que alguien lo ponga.
+    accessibility: RefCell<Option<AccessibilityHook>>,
 }
 
 impl WinState {
     fn hwnd(&self) -> HWND {
         self.hwnd.get()
+    }
+    /// Sin prestamo mientras se llama: contestar puede reentrar en el procedimiento de ventana.
+    fn accessibility(&self, request: AccessibilityRequest) -> Option<isize> {
+        let hook = self.accessibility.borrow().clone();
+        hook.and_then(|h| h(request))
     }
     fn u(&self) -> &'static User32 {
         self.lp.gui.u
@@ -1652,7 +1662,12 @@ fn handle(st: &WinState, u: &'static User32, hwnd: HWND, msg: u32, wp: usize, lp
             }
             Some(0)
         }
-        WM_DESTROY => None,
+        // Las demas preguntas (MSAA) siguen a `DefWindowProc`.
+        WM_GETOBJECT if lp as i32 == UIA_ROOT_OBJECT_ID => st.accessibility(AccessibilityRequest::Root { wparam: wp, lparam: lp }),
+        WM_DESTROY => {
+            st.accessibility(AccessibilityRequest::Destroyed);
+            None
+        }
         _ => None,
     }
 }
@@ -1763,6 +1778,16 @@ impl Window {
 
     fn hwnd(&self) -> HWND {
         self.st.hwnd()
+    }
+
+    /// Pone (o quita) a quien contesta a los lectores de pantalla (`sillar-sys-a11y`). Se le llama
+    /// desde el procedimiento de ventana, en el hilo de la ventana, y lo que devuelve es el `LRESULT`
+    /// de la pregunta; un panico ahi termina el proceso.
+    #[doc(hidden)]
+    pub fn set_accessibility_hook(&self, hook: Option<AccessibilityHook>) {
+        let old = self.st.accessibility.replace(hook);
+        // Fuera del prestamo: soltarlo puede llamar a lo que sea.
+        drop(old);
     }
 
     /// HWND para la composicion por GPU (`sillar-sys-gpu`) y para atarle el dialogo de claves de acceso
@@ -2230,6 +2255,7 @@ fn new_state(el: &EventLoop, kind: Kind, frame: FrameOptions, min_size: (u32, u3
         click_through: Cell::new(false),
         aspect: Cell::new(None),
         media: Default::default(),
+        accessibility: RefCell::new(None),
     })
 }
 
@@ -2386,8 +2412,33 @@ mod tests {
         }
     }
 
-    /// Ventana real oculta: eventos de cola, temporizador, despertador, presentacion y captura.
+    /// `WM_GETOBJECT` llega a quien se engancha solo si pregunta UI Automation, y la destruccion se avisa.
+    #[test]
+    fn the_accessibility_hook_gets_root_requests_and_destruction() {
+        let el = EventLoop::new().unwrap();
+        let attrs = WindowAttributes { title: "prueba".into(), size: (200, 120), visible: false, activate: false, ..Default::default() };
+        let win = Window::new(&el, &attrs).unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        win.set_accessibility_hook(Some(Rc::new(move |request| {
+            log.borrow_mut().push(match request {
+                AccessibilityRequest::Root { wparam, .. } => Some(wparam),
+                AccessibilityRequest::Destroyed => None,
+            });
+            Some(7)
+        })));
+        let hwnd = win.hwnd();
+        // SAFETY: ventana valida de este hilo, sin punteros en los parametros.
+        let ask = |object: i32| unsafe { wndproc(hwnd, WM_GETOBJECT, 5, object as isize) };
+        assert_eq!(ask(UIA_ROOT_OBJECT_ID), 7);
+        // `OBJID_CLIENT`, la interfaz antigua: no es para el enganche.
+        assert_ne!(ask(-4), 7);
+        drop(win);
+        assert_eq!(*seen.borrow(), [Some(5), None]);
+    }
+
     /// No se muestra ni toma el foco.
+    /// Ventana real oculta: eventos de cola, temporizador, despertador, presentacion y captura.
     #[test]
     fn hidden_window_loop() {
         let el = EventLoop::new().unwrap();

@@ -36,6 +36,9 @@ pub trait Platform {
     fn update(&mut self, tree: &TabTree, doc: DocKey, changes: &Changes);
     /// El foco de la pestana esta en `node`.
     fn focus(&mut self, tree: &TabTree, node: Option<NodeRef>);
+    /// La pulsacion de `node` que pidio el lector ya esta hecha. La llama quien la ejecuta, nunca desde el
+    /// canal de acciones: avisar dentro de la propia peticion puede no volver.
+    fn invoked(&mut self, node: NodeRef);
     fn announce(&mut self, announcement: &Announcement);
     fn set_actions(&mut self, sink: ActionSink);
     /// La pestana o la ventana se va: el sistema no debe volver a preguntar por ella.

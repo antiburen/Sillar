@@ -75,6 +75,8 @@ crate sillar-sys-gpu     3  sillar-sys sillar-sys-ffi
 crate sillar-webgl-gpu  4  sillar-sys sillar-webgl sillar-sys-gpu
 crate sillar-crypto     3  sillar-arch sillar-sys sillar-url dev:sillar-crypto
 crate sillar-update     4  sillar-crypto
+# Lectores de pantalla (con unsafe): UI Automation sobre el arbol de sillar-a11y.
+crate sillar-sys-a11y   3  sillar-a11y sillar-strings sillar-sys sillar-sys-ffi
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 3 sillar-sys sillar-sys-ffi
 # Voz, ubicacion, sensores, mandos y llaves de acceso (con unsafe): solo el lado del navegador.
@@ -235,6 +237,8 @@ prohibido sillar-profile    sillar-renderer sillar-engine sillar-webapi
 prohibido sillar-pdf        sillar-net sillar-js sillar-dom sillar-webapi sillar-engine sillar-protocol sillar-host sillar-renderer sillar-profile
 prohibido sillar-cache      sillar-js sillar-webapi sillar-webapi-core
 prohibido sillar-renderer   sillar-cache
+# Solo el navegador habla con los lectores de pantalla.
+prohibido sillar-renderer   sillar-sys-a11y
 prohibido sillar-engine     sillar-cache
 prohibido sillar-engine-host sillar-net sillar-protocol sillar-sys-capture sillar-sys-devices sillar-sys-gpu sillar-cache
 prohibido sillar-webapi     sillar-cache

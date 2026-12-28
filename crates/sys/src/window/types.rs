@@ -333,3 +333,17 @@ pub enum Event {
 
 /// Intervalo minimo de temporizador.
 pub const MIN_TIMER: Duration = Duration::from_millis(1);
+
+/// Lo que le llega a una ventana por los lectores de pantalla ([`Window::set_accessibility_hook`](super::Window)).
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum AccessibilityRequest {
+    /// Pregunta UI Automation: `WM_GETOBJECT` con `UiaRootObjectId` y sus dos parametros, los de
+    /// `UiaReturnRawElementProvider`.
+    Root { wparam: usize, lparam: isize },
+    /// La ventana se destruye.
+    Destroyed,
+}
+
+#[doc(hidden)]
+pub type AccessibilityHook = std::rc::Rc<dyn Fn(AccessibilityRequest) -> Option<isize>>;

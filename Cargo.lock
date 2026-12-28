@@ -816,6 +816,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-sys-a11y"
+version = "0.1.0"
+dependencies = [
+ "sillar-a11y",
+ "sillar-strings",
+ "sillar-sys",
+ "sillar-sys-ffi",
+]
+
+[[package]]
 name = "sillar-sys-capture"
 version = "0.1.0"
 dependencies = [

@@ -513,5 +513,5 @@ impl NodeData {
 /// Lo que se lee por cada caracter de un secreto.
 pub(crate) const BULLET: char = '\u{2022}';
 
-/// El nodo en el arbol (con sus campos de enlace) y su hueco en la tabla.
-const NODE_COST: usize = size_of::<crate::doc::Node>() + 32;
+/// El nodo en el arbol (con sus campos de enlace), lo que comparte con las fotos y su hueco en la tabla.
+const NODE_COST: usize = size_of::<crate::doc::Node>() + size_of::<NodeData>() + 48;

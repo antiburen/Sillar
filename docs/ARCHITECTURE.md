@@ -281,6 +281,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | desktop | dbus, wayland, xkb (Linux only) | the parts of the Linux windows that need neither `unsafe` nor the types of `sys`: where the compositor and session bus sockets are, user configuration files, the desktop settings and the portal requests |
 | xkb | - | keyboard maps in the XKB text format: groups, levels, modifiers, keysyms, key repeat; dead keys and Compose tables |
 | a11y | - | the accessibility tree: nodes, changes, wire format, validation of what a renderer sends, the tree of a tab with its frames, its text for reading; no operating system (not wired to the browser yet) |
+| sys-a11y | a11y, strings, sys, sys-ffi | what Windows screen readers ask (one of the `unsafe` crates): UI Automation providers over a snapshot of the tree; empty elsewhere (not wired to the browser yet) |
 | zoneinfo | - | civil time and the time zone files of Linux (TZif, `TZ` rules), and the single block of them an isolated process reads |
 | sys | zoneinfo; sys-jail, wayland, xkb, dbus, desktop (Linux only) | operating system calls (one of the `unsafe` crates): Linux windows, Win32 windows, TLS (Schannel), CNG, IPC, sandbox, Media Foundation, WASAPI; Direct3D 11 and DirectComposition (`docs/GPU.md`) |
 | sys-jail | sys-ffi | Linux isolation of a process from the inside (one of the `unsafe` crates): `seccomp` filter, Landlock, capabilities, resource limits, and launching a child in its own namespaces with an empty root |
@@ -415,9 +416,10 @@ own and the rest of the code is safe Rust by construction:
 | sys | operating system calls (FFI) | with sys-capture and sys-devices, the only crates that know the OS; a Linux port replaces their insides, not their API |
 | sys-capture | camera and microphone capture (FFI) | apart from sys so that each one stays small enough to audit |
 | sys-devices | speech, location, sensors, game pads and passkeys (FFI) | only the browser side links it: the engine, the renderer and the media, GPU and capture processes cannot reach it (`prohibido`) |
+| sys-a11y | screen readers: UI Automation providers (FFI) | only the browser side may link it: the renderer cannot reach it (`prohibido`) |
 | sys-jail | isolation of a process on Linux: `seccomp`, Landlock, capabilities, resource limits | apart from sys so that the confinement can be audited on its own; empty on other systems; no FFI of its own |
 | sys-gpu | Direct3D 11, DXGI and DirectComposition (FFI) | only the GPU side links it; `sillar-sys` hands it the window, the shared memory and, to the decoders, a COM device, through `#[doc(hidden)]` items |
-| sys-ffi | the raw FFI of the five above: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
+| sys-ffi | the raw FFI of the listed crates that talk to the system: Win32 types, `kernel32`, COM, loading system libraries | so that raw pointers and handles are not part of the public interface of `sillar-sys`; only the listed crates may depend on it |
 | arch | CPU instructions: prefetch, SIMD, later PCLMUL CRC and similar | no OS and no FFI, so it builds unchanged on Linux; layer 0, any crate may use it |
 | jit-mem (future) | executable memory for a JIT | never writable and executable at the same time (W^X); created only when a JIT is approved (rule 11) |
 
@@ -439,7 +441,7 @@ The list is `CRATES_UNSAFE` in `crates/xtask/src/confinamiento.rs`. `cargo x com
   a `.md`) only in files that belong exactly to a listed package (not to a package
   nested inside it). File extensions are compared case-insensitively (`a.RS` is `a.rs` on NTFS). FFI (`#[link]`,
   `link_name`, `link_ordinal`, `extern` followed by a block or an ABI string) only in `sillar-sys`, `sillar-sys-ffi`,
-  `sillar-sys-gpu`, `sillar-sys-capture` and `sillar-sys-devices`. Only the listed crates depend on `sillar-sys-ffi`, none re-exports it, and its types appear in their
+  `sillar-sys-gpu`, `sillar-sys-capture`, `sillar-sys-devices` and `sillar-sys-a11y`. Only the listed crates depend on `sillar-sys-ffi`, none re-exports it, and its types appear in their
   public signatures only under `#[doc(hidden)]`.
   Each listed crate also
   has its own banned constructs: `sillar-arch` is `#![no_std]` with no `extern crate` at all (it detects the CPU itself),

@@ -128,6 +128,14 @@ fn main() {
                 black_box(flat.unit_at(Unit::Word, black_box(middle)));
             })
         );
+        println!("foto para otros hilos: {:?}", best(reps, || drop(black_box(tab.snapshot()))));
+        let shot = tab.snapshot();
+        println!(
+            "punteria (fallando en todo): {:?}",
+            best(reps, || {
+                black_box(shot.hit_test(-1.0, -1.0));
+            })
+        );
         println!("volcado: {:?}", best(reps, || drop(black_box(tab.dump(root, DumpOptions::default())))));
     }
 }

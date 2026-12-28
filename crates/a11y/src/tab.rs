@@ -69,6 +69,19 @@ impl TabTree {
         TabTree::default()
     }
 
+    /// Una foto para contestar desde otros hilos: comparte los nodos con este arbol (cuesta copiar
+    /// las tablas, no su contenido) y no cambia cuando este cambia.
+    pub fn snapshot(&self) -> TabTree {
+        TabTree {
+            docs: self.docs.iter().map(|(&k, s)| (k, Slot { tree: s.tree.snapshot(), host: s.host })).collect(),
+            main: self.main,
+            stitched: self.stitched.clone(),
+            nodes: self.nodes,
+            bytes: self.bytes,
+            announcements: Bucket { tokens: self.announcements.tokens, last: self.announcements.last },
+        }
+    }
+
     /// Un documento nuevo, vacio. `false` si ya estaba.
     pub fn add_document(&mut self, key: DocKey) -> bool {
         let new = !self.docs.contains_key(&key);
@@ -246,6 +259,44 @@ impl TabTree {
             }
         }
         Some(at)
+    }
+
+    /// Lo que se ve en (`x`, `y`), en las coordenadas de [`TabTree::bounds`]: el ultimo nodo en orden
+    /// de pintado (el del arbol, que es una aproximacion) cuyo rectangulo contiene el punto. Lo que
+    /// desplaza y los marcos recortan lo de dentro. Cuesta lo que el arbol, sin recursion.
+    pub fn hit_test(&self, x: f32, y: f32) -> Option<NodeRef> {
+        // Cada entrada: el nodo, lo que se suma a su rectangulo y el origen de la vista de su documento.
+        let mut stack = vec![(self.main_root()?, (0.0, 0.0), (0.0, 0.0))];
+        let mut found = None;
+        while let Some((r, origin, view)) = stack.pop() {
+            let Some((tree, node)) = self.document(r.doc).and_then(|t| Some((t, t.node(r.node)?))) else { continue };
+            let (rect, states) = (node.rect(), node.states());
+            let base = if states.contains(States::FIXED) { view } else { origin };
+            let (left, top) = (rect.x + base.0, rect.y + base.1);
+            let inside = x >= left && x < left + rect.width && y >= top && y < top + rect.height;
+            if inside {
+                found = Some(r);
+            }
+            if let Some(root) = self.frame(r) {
+                if inside && let Some((_, (ix, iy))) = self.docs.get(&root.doc).and_then(|s| s.host) {
+                    stack.push((root, (left + ix, top + iy), (left + ix, top + iy)));
+                }
+                continue;
+            }
+            let scrolls = states.contains(States::SCROLLS);
+            // El documento desplaza, pero su rectangulo no recorta.
+            if scrolls && !inside && node.parent().is_some() {
+                continue;
+            }
+            let inner = if scrolls {
+                let (sx, sy) = tree.scroll(r.node);
+                (left - sx, top - sy)
+            } else {
+                origin
+            };
+            stack.extend(node.children().iter().rev().map(|&c| (NodeRef { doc: r.doc, node: c }, inner, view)));
+        }
+        found
     }
 
     /// El rectangulo de `r` respecto a la vista del documento de arriba de su cadena de marcos, con

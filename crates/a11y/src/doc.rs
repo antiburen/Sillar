@@ -10,6 +10,7 @@
 //!   se puede formar un ciclo con ellos.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::limits::{ANNOUNCEMENTS_PER_SECOND, MAX_ANNOUNCEMENT, MAX_COORDINATE, MAX_DEPTH, MAX_NODES_PER_DOC, MAX_TEXT_PER_DOC};
 use crate::{Announcement, Change, Changes, Content, Error, NodeData, NodeId, Position, Rect, Relation, Role, Selection, States};
@@ -28,12 +29,14 @@ impl Default for Room {
     }
 }
 
-/// Un nodo en su sitio.
-#[derive(Debug, PartialEq)]
+/// Un nodo en su sitio. Lo que pesa va compartido, para que una foto del arbol
+/// ([`crate::TabTree::snapshot`]) cueste solo la tabla.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     /// Sin la lista de hijos, que esta en `children`.
-    data: NodeData,
-    children: Vec<NodeId>,
+    data: Arc<NodeData>,
+    /// `None` si no tiene.
+    children: Option<Arc<Vec<NodeId>>>,
     parent: Option<NodeId>,
     index: u32,
     depth: u16,
@@ -62,7 +65,7 @@ impl Node {
     }
 
     pub fn children(&self) -> &[NodeId] {
-        &self.children
+        self.children.as_deref().map_or(&[], Vec::as_slice)
     }
 
     pub fn index_in_parent(&self) -> usize {
@@ -74,7 +77,16 @@ impl Node {
     }
 
     fn cost(&self) -> usize {
-        self.data.cost() + self.children.len() * 4
+        self.data.cost() + self.children().len() * 4
+    }
+
+    fn set_children(&mut self, list: Vec<NodeId>) {
+        self.children = (!list.is_empty()).then(|| Arc::new(list));
+    }
+
+    /// La lista, sacada del nodo; se copia solo si la comparte una foto.
+    fn take_children(&mut self) -> Vec<NodeId> {
+        self.children.take().map_or_else(Vec::new, Arc::unwrap_or_clone)
     }
 }
 
@@ -108,8 +120,8 @@ fn take_listed(data: &mut NodeData) -> Option<Vec<NodeId>> {
 
 #[derive(Default)]
 pub struct DocTree {
-    /// El nodo aparte: los huecos libres de la tabla cuestan 16 bytes y no un nodo entero.
-    nodes: HashMap<NodeId, Box<Node>>,
+    /// Lo que pesa de cada nodo va aparte: un hueco de la tabla cuesta unas decenas de bytes.
+    nodes: HashMap<NodeId, Node>,
     scroll: HashMap<NodeId, (f32, f32)>,
     focus: Option<NodeId>,
     selection: Option<Selection>,
@@ -235,9 +247,9 @@ impl DocTree {
             }
             let Some(node) = self.nodes.get_mut(id) else { continue };
             let before = node.cost();
-            self.work += node.children.len() as u64;
-            let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut node.children).into_iter().partition(|c| claims.get(c) == Some(id));
-            node.children = kept;
+            self.work += node.children().len() as u64;
+            let (kept, gone): (Vec<_>, Vec<_>) = node.take_children().into_iter().partition(|c| claims.get(c) == Some(id));
+            node.set_children(kept);
             self.bytes = self.bytes - before + node.cost();
             self.remove(gone, &mut changes.removed);
         }
@@ -272,9 +284,9 @@ impl DocTree {
             incoming.push(None);
             let (before, text_before) = (node.cost(), node.data.text_bytes());
             let list = take_listed(&mut data);
-            node.data = data;
+            node.data = Arc::new(data);
             if let Some(list) = list {
-                node.children = list;
+                node.set_children(list);
                 relisted.push(id);
             }
             self.bytes = self.bytes - before + node.cost();
@@ -284,17 +296,14 @@ impl DocTree {
         // Las listas nuevas de los que siguen: indices y puertas a lo nuevo.
         // Solo de esos: mirar los hijos de quien no dice su lista no costaria lo recibido.
         for id in relisted {
-            let Some(node) = self.nodes.get_mut(&id) else { continue };
-            let (list, depth) = (std::mem::take(&mut node.children), node.depth() + 1);
+            let Some(node) = self.nodes.get(&id) else { continue };
+            let (Some(list), depth) = (node.children.clone(), node.depth() + 1) else { continue };
             self.work += list.len() as u64;
             for (index, child) in list.iter().enumerate().rev() {
                 match self.nodes.get_mut(child) {
                     Some(c) => c.index = index as u32,
                     None => queue.push((*child, Some(id), index, depth)),
                 }
-            }
-            if let Some(node) = self.nodes.get_mut(&id) {
-                node.children = list;
             }
         }
 
@@ -307,10 +316,11 @@ impl DocTree {
             // Lo que no estaba tiene que decir sus hijos.
             let Some(children) = take_listed(&mut data) else { return Err(Error::Malformed) };
             queue.extend(children.iter().enumerate().rev().map(|(i, &c)| (c, Some(id), i, depth + 1)));
-            let node = Node { data, children, parent, index: index as u32, depth: depth as u16 };
+            let mut node = Node { data: Arc::new(data), children: None, parent, index: index as u32, depth: depth as u16 };
+            node.set_children(children);
             self.bytes += node.cost();
             self.text_bytes += node.data.text_bytes();
-            self.nodes.insert(id, Box::new(node));
+            self.nodes.insert(id, node);
             changes.added.push(id);
         }
         // Lo que no se alcanzo es huerfano o esta en un ciclo.
@@ -373,7 +383,7 @@ impl DocTree {
         self.nodes.get(&p.node).is_some_and(|n| match &n.data.content {
             Content::Text(t) => t.text.is_char_boundary(p.offset as usize),
             Content::Secret { chars } => p.offset <= *chars,
-            Content::Element { .. } => p.offset as usize <= n.children.len(),
+            Content::Element { .. } => p.offset as usize <= n.children().len(),
         })
     }
 
@@ -384,7 +394,7 @@ impl DocTree {
             self.bytes -= node.cost();
             self.text_bytes -= node.data.text_bytes();
             self.scroll.remove(&id);
-            stack.extend(node.children);
+            stack.extend_from_slice(node.children());
             removed.push(id);
         }
     }
@@ -394,7 +404,21 @@ impl DocTree {
     }
 
     pub fn node(&self, id: NodeId) -> Option<&Node> {
-        self.nodes.get(&id).map(|n| &**n)
+        self.nodes.get(&id)
+    }
+
+    /// Una copia que comparte los nodos, sin lo pendiente de un envio a medias.
+    pub(crate) fn snapshot(&self) -> DocTree {
+        DocTree {
+            nodes: self.nodes.clone(),
+            scroll: self.scroll.clone(),
+            focus: self.focus,
+            selection: self.selection,
+            bytes: self.bytes,
+            text_bytes: self.text_bytes,
+            pending: Pending::default(),
+            work: self.work,
+        }
     }
 
     pub fn root(&self) -> Option<&Node> {

@@ -1,7 +1,8 @@
 # Accesibilidad
 
-**Resumen:** Solo existe el modelo común (`sillar-a11y`). Nada está conectado: el navegador todavía no tiene árbol de
-accesibilidad y un lector de pantalla no puede leer ni las páginas ni la interfaz.
+**Resumen:** Existen el modelo común (`sillar-a11y`) y los proveedores de UI Automation de Windows
+(`sillar-sys-a11y`). Nada está conectado: el navegador no crea ninguno todavía y un lector de pantalla no puede leer ni
+las páginas ni la interfaz. No se ha probado con ningún lector.
 
 ## Lo que hay (`sillar-a11y`)
 - Modelo de nodo: rol, estados, rectángulo, propiedades, relaciones y contenido (elemento, texto con sus trozos de
@@ -10,10 +11,30 @@ accesibilidad y un lector de pantalla no puede leer ni las páginas ni la interf
 - Cambios, codificación propia en mensajes de 1 MiB como mucho y validación en el navegador con topes. Aplicar cuesta
   lo recibido más lo que se quita, sin recursión.
 - Árbol de una pestaña: un árbol por documento, con los marcos cosidos por quien llama; padre, hijos y hermanos, foco,
-  rectángulo en la vista y volcado de texto para las pruebas.
+  rectángulo en la vista, puntería y volcado de texto para las pruebas. Foto inmutable para contestar desde otros hilos.
 - Texto aplanado, por párrafo, línea, palabra y carácter. Las fronteras de UAX 29 las pone quien llama (las de
   `sillar-text`).
-- El trait `Platform` para cada sistema, sin implementaciones.
+- El trait `Platform` para cada sistema.
+
+## Lo que hay en Windows (`sillar-sys-a11y`, con `unsafe`)
+- Proveedores de UI Automation de una ventana: árbol, identidad estable, nombres, tipo de control y, en páginas, rol y
+  propiedades ARIA, estados, rectángulos, puntería, foco, `Invoke`, `Toggle` y `Value`, sucesos de estructura,
+  propiedades y foco, y anuncios. Contraseñas: solo puntos.
+- Hasta que alguien pregunta (`WM_GETOBJECT`) no se crea nada ni `update` hace foto alguna. Una vez preguntado, sigue
+  activo hasta cerrar la ventana.
+- Las preguntas llegan por hilos de UI Automation y leen una foto. Las acciones solo se encolan: quien las haga aplica
+  las mismas comprobaciones que a un clic, y nada concede permisos.
+- El suceso de pulsado lo levanta quien ha hecho la pulsación (`Platform::invoked`): levantado dentro de la propia
+  llamada `Invoke`, con un cliente en el mismo proceso, no volvía.
+- `SetFocus` sobre algo que no admite foco no hace nada.
+
+## Cómo se presenta
+- Aplicación, ventana e interfaz: **Sillar** (`PROGRAM_NAME`, `crates/sys-a11y/src/identity.rs`).
+- **Provisional:** el documento web y sus elementos dicen `FrameworkId = "Chrome"` (`WEB_FRAMEWORK_ID`, mismo archivo).
+  Con otro valor NVDA no aplica su trato de página web. Las páginas no pueden verlo. Para quitarlo: que NVDA reconozca
+  `"Sillar"` junto a `"Chrome"` al elegir sus clases (`NVDAObjects/UIA/__init__.py`, dos condiciones), que esa versión
+  esté extendida, probarlo, y poner `PROGRAM_NAME` en la constante.
+- Ni con uno ni con otro hay todavía modo de navegación en NVDA: el documento necesita el patrón de texto.
 
 ## Decisiones del modelo
 - Un nodo se quita dejando de nombrarlo en los hijos de su padre; no hay un cambio «quitar».
@@ -35,15 +56,24 @@ sintéticas con textos de 55 bytes. No incluye calcular el árbol (eso es del mo
 | | 5 000 nodos | 50 000 nodos |
 |---|---|---|
 | En el cable | 355 KB (1 mensaje) | 3,6 MB (4 mensajes) |
-| Memoria privada por árbol | 1,46 MB | 13,6 MB |
-| Codificar | 0,24 ms | 4 ms |
-| Primer árbol (leer, validar y montar) | 2,6 ms | 43 ms |
+| Memoria privada por árbol | 1,6 MB | 14,6 MB |
+| Codificar | 0,34 ms | 3,3 ms |
+| Primer árbol (leer, validar y montar) | 1,7 ms | 38 ms |
 | Cambio de dos textos | 0,7 µs | 0,7 µs |
-| Texto aplanado entero | 0,9 ms | 17 ms |
+| Texto aplanado entero | 0,7 ms | 17 ms |
+| Foto para otros hilos (en cada cambio, si alguien escucha) | 0,08 ms | 4,4 ms |
+| Puntería fallando en todo | 0,2 ms | 8,8 ms |
+
+La foto copia el índice de nodos entero: en páginas enormes que cambian mucho habrá que compartirlo también.
 
 ## Falta
+- Conectarlo: que el navegador cree la plataforma, mande el árbol y atienda las acciones.
 - Roles y nombres calculados desde el DOM (HTML-AAM, ACCNAME), estados y anuncios: motor.
-- Mensajes, ruta, marcos y niveles: protocolo, renderer y host.
-- UI Automation y AT-SPI, árbol de la interfaz del navegador y sus acciones.
-- Posiciones por carácter, rectángulos de un tramo de texto y prueba de puntería.
+- Mensajes, ruta, marcos y niveles: protocolo, renderer y host. Volver a no hacer nada cuando el lector se va.
+- Árbol de la interfaz del navegador y sus acciones.
+- Patrón de texto de UI Automation (posiciones por carácter y rectángulos de un tramo), `ExpandCollapse`, selección,
+  rangos, desplazamiento, tablas y las relaciones entre elementos.
+- AT-SPI (Linux).
+- Probar con un lector de verdad. En las pruebas no se levanta nunca el suceso de foco ni un anuncio con texto: no está
+  comprobado que un cliente los reciba.
 - `WAI-ARIA 1.2`, la recomendación, no se pudo descargar; la lista de roles se cotejó con el borrador 1.3.
