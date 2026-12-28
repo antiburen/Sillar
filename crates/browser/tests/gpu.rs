@@ -151,7 +151,7 @@ impl Drop for Outcome {
 }
 
 /// La aplicacion termina bien y su interfaz nunca se quedo esperando al proceso de GPU: la
-/// unica espera es la de cada fotograma, acotada a 300 ms (`PRESENT_TIMEOUT`); lo que pase de
+/// unica espera es la de cada fotograma, acotada (`PRESENT_TIMEOUT`, `DAMAGE_TIMEOUT`); lo que pase de
 /// ahi es el hilo sin turno en un equipo cargado, no una espera. No se mide el tiempo total ni
 /// los huecos entre eventos: con el equipo saturado crecen sin que la interfaz espere a nadie.
 fn assert_not_hung(o: &Outcome) {
@@ -457,10 +457,51 @@ salir
         assert_not_hung(&o);
         let r = o.reports();
         // La presentacion tardo mas de lo que se espera, y la ventana siguio por GPU.
-        let waited = r[0].lines().find_map(|l| l.strip_prefix("espera_gpu_max ")?.parse::<u64>().ok()).unwrap_or(0);
-        assert!(waited >= 300 && window_pixels(&r[0]).1 > 0, "{}", r[0]);
+        let timeouts = r[0].lines().find_map(|l| l.strip_prefix("esperas_gpu_agotadas ")?.parse::<u64>().ok()).unwrap_or(0);
+        assert!(timeouts >= 1 && window_pixels(&r[0]).1 > 0, "{}", r[0]);
         assert_eq!(difference(&o, "a-trozos.png", "entera.png"), 0.0, "{}", o.dir.display());
     }
+}
+
+/// Un cambio de tamano con una presentacion de zonas aun sin confirmar (el proceso de GPU ocupado con
+/// otra cosa) no la espera: la ventana sigue por GPU. Antes, pasado el plazo de aquella, la ventana
+/// volvia a GDI.
+#[test]
+fn a_resize_with_a_late_present_keeps_the_window_on_the_gpu() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let Some(_) = hardware() else {
+        omitida("sin GPU de hardware");
+        return;
+    };
+    // El primer clic pone una animacion (siempre hay algo que presentar, y cada presentacion de zonas
+    // tarda 900 ms); el segundo, con la ventana ya por GPU, pide la pantalla completa.
+    let page = "<body style='margin:0;height:100vh;background:#258' onclick='this.className?this.requestFullscreen():this.className=1' \
+onresize='document.title=\"grande\"'><i style='display:block;width:30px;height:30px;background:#c62'></i>\
+<style>body[class] i{animation:c .5s steps(10) infinite}@keyframes c{to{background:#0f0}}</style>";
+    let url = format!("http://127.0.0.1:{}/", page_server(page, &[]));
+    let script = "pantalla_simulada 1100 700
+esperar_gpu
+esperar_carga
+esperar_pixeles gpu
+clic 300 300
+esperar 1500
+gpu gpu.txt
+clic 300 300
+esperar_titulo grande 60
+esperar 1500
+gpu gpu.txt
+salir
+";
+    let o = run_app_with("tarde-tamano", script, Some("presenta-tarde"), None, false, |o| o.urls = vec![url]);
+    assert_not_hung(&o);
+    let r = o.reports();
+    let line = |report: &str, name: &str| report.lines().find(|l| l.starts_with(name)).map(str::to_string).unwrap_or_default();
+    for name in ["pinturas_gdi ", "ventana 0 ", "pid "] {
+        assert_eq!(line(&r[0], name), line(&r[1], name), "{}\n{}", r[0], r[1]);
+    }
+    assert!(line(&r[1], "ventana 0 ").contains(" gpu "), "{}", r[1]);
 }
 
 /// Sin pintar un rato, el renderer suelta su copia de la pagina; desplazar y pasar el raton despues

@@ -57,6 +57,10 @@ const MAX_PINGS: usize = 64;
 /// GDI en el acto (el latido decide aparte si el proceso esta colgado): como mucho un instante
 /// sin pintar.
 pub const PRESENT_TIMEOUT: Duration = Duration::from_millis(300);
+/// Una presentacion de solo zonas se espera como mucho esto, algo mas de un refresco: si tarda mas,
+/// el proceso de GPU esta con otra cosa (cambiando de decodificador) y la interfaz no se para por el:
+/// lo que pinte entretanto va a su copia y se sube al confirmar.
+const DAMAGE_TIMEOUT: Duration = Duration::from_millis(20);
 /// Una presentacion que tarda esto en confirmarse es lenta (sin nadie mirando, con la sesion
 /// bloqueada o desconectada, el sistema las retiene): desde entonces no se espera ninguna hasta que
 /// una se confirme antes, o el hilo de la ventana pasaria en la espera casi todo su tiempo.
@@ -509,7 +513,8 @@ pub(crate) struct Inner {
     epoch: AtomicU32,
     /// La espera mas larga de la interfaz a este proceso (ms) desde que se leyo.
     max_wait: AtomicU64,
-    /// Fotogramas en que la interfaz agoto [`PRESENT_TIMEOUT`] esperando.
+    /// Fotogramas en que la interfaz agoto su plazo esperando ([`PRESENT_TIMEOUT`] o
+    /// [`DAMAGE_TIMEOUT`]).
     timeouts: AtomicU64,
     /// Presentaciones que la interfaz se quedo esperando.
     waits: AtomicU64,
@@ -1153,14 +1158,23 @@ pub struct GpuWindow {
     seq: u32,
     /// Se presento entero con este tamano.
     complete: bool,
-    /// Presentacion enviada que aun no se confirmo: numero, desde cuando y si lee la memoria
-    /// compartida (hasta que se confirme no se escribe en ella).
-    waiting: Option<(u32, Instant, bool)>,
+    /// Presentacion enviada que aun no se confirmo.
+    waiting: Option<Unconfirmed>,
     /// Hubo cambios que no se pudieron subir mientras se esperaba: falta una presentacion.
     behind: bool,
     /// La ultima confirmacion tardo [`SLOW_PRESENT`] o mas: no se espera la siguiente.
     slow: bool,
     _view: SurfaceView,
+}
+
+#[derive(Clone, Copy)]
+struct Unconfirmed {
+    seq: u32,
+    at: Instant,
+    /// Lee la memoria compartida: hasta que se confirme no se escribe en ella.
+    reads: bool,
+    /// La lee entera (la primera, o de un tamano nuevo).
+    full: bool,
 }
 
 /// Superficie pedida al proceso de GPU y aun sin respuesta. Mientras tanto la ventana sigue
@@ -1350,7 +1364,7 @@ impl GpuWindow {
     /// El proceso de GPU ya presento todo lo que se le pidio: no hay presentacion sin confirmar
     /// ni cambios sin subir (pruebas: lo que se ve es lo ultimo que se pinto).
     pub fn up_to_date(&self) -> bool {
-        !self.behind && self.waiting.is_none_or(|(seq, ..)| self.confirmed(seq))
+        !self.behind && self.waiting.is_none_or(|w| self.confirmed(w.seq))
     }
 
     /// Solo con la feature `pruebas`: lo ultimo que presento el proceso de GPU para
@@ -1387,13 +1401,14 @@ impl GpuWindow {
 
     /// Hay cambios sin presentar y ya se pueden subir: conviene repintar.
     pub fn wants_redraw(&self) -> bool {
-        self.behind && self.waiting.is_none_or(|(seq, at, _)| self.confirmed(seq) || at.elapsed() >= STALL_LIMIT)
+        self.behind && self.waiting.is_none_or(|w| self.confirmed(w.seq) || w.at.elapsed() >= STALL_LIMIT)
     }
 
     /// Como [`Window::draw`], y compone `videos` y los lienzos WebGL `gl` debajo. Si una presentacion no se confirma en
-    /// [`PRESENT_TIMEOUT`], sigue en la GPU y sube los cambios al confirmar (sin parpadeo); sin
-    /// confirmar en [`STALL_LIMIT`], fuera. Tras una lenta ([`SLOW_PRESENT`]) no se espera ninguna:
-    /// se sigue por ese mismo camino hasta que una se confirme pronto.
+    /// su plazo ([`PRESENT_TIMEOUT`] la entera, `DAMAGE_TIMEOUT` la de zonas), sigue en la GPU y sube los
+    /// cambios al confirmar (sin parpadeo); sin confirmar en [`STALL_LIMIT`], fuera. Tras una lenta
+    /// ([`SLOW_PRESENT`]) no se espera ninguna de zonas: se sigue por ese mismo camino hasta que una se
+    /// confirme pronto.
     pub fn draw(
         &mut self,
         width: u32,
@@ -1409,14 +1424,15 @@ impl GpuWindow {
         let Damage { changed, covered } = damage;
         let len = width as usize * height as usize * 4;
         let same = (self.width, self.height) == (width, height);
-        if let Some((seq, at, reads)) = self.waiting {
-            if let Some(done) = self.confirmation(seq) {
-                self.slow = done.saturating_duration_since(at) >= SLOW_PRESENT;
+        if let Some(w) = self.waiting {
+            if let Some(done) = self.confirmation(w.seq) {
+                self.slow = done.saturating_duration_since(w.at) >= SLOW_PRESENT;
                 self.waiting = None;
-            } else if at.elapsed() >= STALL_LIMIT {
+            } else if w.at.elapsed() >= STALL_LIMIT {
                 return Err(std::io::Error::other("el proceso de GPU no presenta"));
-            } else if !reads {
-                // Solo compone videos: se puede escribir en la memoria ya.
+            } else if !w.reads || (!same && !w.full) {
+                // Solo compone videos: se puede escribir en la memoria ya. O hay otro tamano, que va
+                // en otra memoria: la de antes sigue mapeada al otro lado hasta que lea la nueva.
             } else if let Some(shm) = self.shm.as_ref().filter(|_| same) {
                 // Aun leyendo la memoria: se pinta en la copia propia, entera, y se sube despues.
                 self.copy.prepare(shm, &[SRect::new(0, 0, width as i32, height as i32)], &[])?;
@@ -1426,7 +1442,7 @@ impl GpuWindow {
                     self.complete = false;
                 }
                 return Ok(());
-            } else if self.wait_presented(seq, at + PRESENT_TIMEOUT)? {
+            } else if self.wait_presented(w.seq, w.at + PRESENT_TIMEOUT)? {
                 // Cambio de tamano: hace falta otra memoria, y antes se deja el plazo de siempre.
                 self.waiting = None;
             } else {
@@ -1462,7 +1478,7 @@ impl GpuWindow {
         if !self.proc.send(&ToGpu::Present { surface: self.id, seq, width, height, full, damage, videos: videos.to_vec(), gl: gl.to_vec() }) {
             return Err(std::io::Error::other("proceso de GPU terminado"));
         }
-        // Hasta que lo suba no se puede volver a escribir la memoria. Se espera, salvo tras una
+        // Hasta que lo suba no se puede volver a escribir la memoria. Se espera un poco, salvo tras una
         // lenta: entonces lo que se pinte entretanto va a la copia propia. Una entera se espera
         // siempre, que antes de ella la superficie no tiene que ensenar.
         let start = Instant::now();
@@ -1472,7 +1488,7 @@ impl GpuWindow {
         // Si no lee la memoria no hay nada que esperar: la confirmacion llega con el refresco y
         // esperarla paraba el hilo de la interfaz un refresco por fotograma de video.
         if !reads {
-            self.waiting = (!self.wait_presented(seq, start)?).then_some((seq, start, false));
+            self.waiting = (!self.wait_presented(seq, start)?).then_some(Unconfirmed { seq, at: start, reads, full });
             self.complete = true;
             return Ok(());
         }
@@ -1480,7 +1496,8 @@ impl GpuWindow {
         if patient {
             self.host.waits.fetch_add(1, Ordering::AcqRel);
         }
-        let done = self.wait_presented(seq, if patient { start + PRESENT_TIMEOUT } else { start })?;
+        let limit = if full { PRESENT_TIMEOUT } else { DAMAGE_TIMEOUT };
+        let done = self.wait_presented(seq, if patient { start + limit } else { start })?;
         let waited = start.elapsed();
         self.host.max_wait.fetch_max(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), Ordering::AcqRel);
         if patient && !done {
@@ -1488,7 +1505,7 @@ impl GpuWindow {
         }
         self.slow = !done || waited >= SLOW_PRESENT;
         if !done {
-            self.waiting = Some((seq, start, true));
+            self.waiting = Some(Unconfirmed { seq, at: start, reads, full });
         }
         self.complete = true;
         Ok(())
