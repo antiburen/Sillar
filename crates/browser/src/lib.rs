@@ -87,17 +87,25 @@ pub fn main_entry() {
         gpu::child_entry();
         renderer::child_main(renderer::ENGINE);
     }
+    let given: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     #[cfg(windows)]
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Donde un argumento son bytes cualesquiera (un nombre de archivo), `args` entraria en panico.
-    #[cfg(unix)]
-    let given: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     #[cfg(unix)]
     let args: Vec<String> = given.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     // Instalar o desinstalar: lo piden el primer argumento o el nombre del ejecutable.
     #[cfg(windows)]
     if let Some(code) = sillar_setup::run_if_asked(&args, env!("CARGO_PKG_VERSION"), profile::default_dir(), &instance::in_use) {
         std::process::exit(code);
+    }
+    // Lo que pide la version que hay puesta a la que va a entrar, antes de mirar lo demas.
+    #[cfg(windows)]
+    if let Some(code) = sillar_upgrade::activation(env!("CARGO_PKG_VERSION"), &given) {
+        std::process::exit(code);
+    }
+    #[cfg(windows)]
+    if args.first().is_some_and(|a| a == sillar_upgrade::TRIAL_FLAG) {
+        std::process::exit(sillar_upgrade::rehearse(|a| app::run(app::Options { hidden: true, ..app::parse_args(a) }, started)));
     }
     if let Some(why) = cmdline::refusal(&args) {
         eprintln!("{why}");
@@ -110,7 +118,15 @@ pub fn main_entry() {
         std::process::exit(cmdline::REFUSED);
     });
     let opts = app::parse_args(&args);
-    std::process::exit(app::run(opts, started));
+    // Contar este arranque, volver a la anterior o poner la ya descargada, antes de nada que pueda
+    // fallar. En Linux no hay cambios de version.
+    #[cfg(windows)]
+    let Some(keeper) = sillar_upgrade::Keeper::boot(env!("CARGO_PKG_VERSION"), opts.test_script.is_some(), &given) else {
+        std::process::exit(0);
+    };
+    #[cfg(not(windows))]
+    let keeper = sillar_upgrade::Keeper::default();
+    std::process::exit(app::run_kept(opts, started, keeper));
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@
 
 /// Donde empieza en `host` lo que no puede faltar: el dominio registrable, o el host entero si no
 /// lo tiene.
-pub(crate) fn kept_start(host: &str) -> usize {
-    sillar_url::psl::registrable_domain(host).map_or(0, |d| host.len() - d.len())
+pub fn kept_start(host: &str) -> usize {
+    crate::psl::registrable_domain(host).map_or(0, |d| host.len() - d.len())
 }
 
 /// Lo menos que se ensena de `host[:puerto]`: lo de [`kept_start`] con su puerto.
@@ -20,7 +20,7 @@ fn kept(authority: &str) -> usize {
 /// `origin` (un origen serializado o un host) tal cual si cabe; si no, sin esquema y recortado
 /// por la izquierda lo justo. Nunca pierde el dominio registrable, que puede no caber: quien lo
 /// pinta parte la linea ([`break_line`]).
-pub(crate) fn elide(origin: &str, fits: impl Fn(&str) -> bool) -> String {
+pub fn elide(origin: &str, fits: impl Fn(&str) -> bool) -> String {
     if fits(origin) {
         return origin.to_string();
     }
@@ -50,7 +50,7 @@ pub(crate) fn elide(origin: &str, fits: impl Fn(&str) -> bool) -> String {
 }
 
 /// Parte `line` por caracteres en trozos que quepan.
-pub(crate) fn break_line(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
+pub fn break_line(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();
     for c in line.chars() {
@@ -66,14 +66,14 @@ pub(crate) fn break_line(line: &str, fits: impl Fn(&str) -> bool) -> Vec<String>
 
 /// Como [`elide`] para una sola linea que no se puede partir: si ni el dominio registrable cabe,
 /// se ve su final.
-pub(crate) fn elide_line(origin: &str, fits: impl Fn(&str) -> bool) -> String {
+pub fn elide_line(origin: &str, fits: impl Fn(&str) -> bool) -> String {
     let short = elide(origin, &fits);
-    crate::ui::url_view::cut_start(&short, fits)
+    cut_start(&short, fits)
 }
 
 /// Dos hosts en una linea con `room` para los dos: el que quepa en la mitad deja lo que le
 /// sobra al otro, y cada uno se recorta como en [`elide_line`].
-pub(crate) fn share(hosts: [&str; 2], room: f32, width: impl Fn(&str) -> f32) -> [String; 2] {
+pub fn share(hosts: [&str; 2], room: f32, width: impl Fn(&str) -> f32) -> [String; 2] {
     let half = room / 2.0;
     let wide = hosts.map(&width);
     let budget = |i: usize| half.max(room - wide[1 - i]);
@@ -82,7 +82,7 @@ pub(crate) fn share(hosts: [&str; 2], room: f32, width: impl Fn(&str) -> f32) ->
 
 /// Las lineas de `text(origin)`: una si cabe; si ni recortandolo, el origen en las suyas, con lo
 /// que la frase dice antes encima y lo de despues debajo.
-pub(crate) fn lines(origin: &str, text: impl Fn(&str) -> String, fits: impl Fn(&str) -> bool) -> Vec<String> {
+pub fn lines(origin: &str, text: impl Fn(&str) -> String, fits: impl Fn(&str) -> bool) -> Vec<String> {
     let one = text(&elide(origin, |o| fits(&text(o))));
     if fits(&one) {
         return vec![one];
@@ -98,6 +98,31 @@ pub(crate) fn lines(origin: &str, text: impl Fn(&str) -> String, fits: impl Fn(&
         lines.push(after.trim().to_string());
     }
     lines
+}
+
+/// `s` entero si cabe; si no, puntos suspensivos y su final.
+pub fn cut_start(s: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(s) {
+        return s.to_string();
+    }
+    let starts: Vec<usize> = s.char_indices().map(|(i, _)| i).collect();
+    let cut = |n: usize| format!("\u{2026}{}", &s[starts.len().checked_sub(n).and_then(|i| starts.get(i)).copied().unwrap_or(s.len())..]);
+    cut(last_that(starts.len(), |n| fits(&cut(n))))
+}
+
+/// El mayor `n` de `0..=max` que cumple `ok`, que deja de cumplirse a partir de alguno; 0 si
+/// ninguno.
+pub fn last_that(max: usize, ok: impl Fn(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, max);
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if ok(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo
 }
 
 #[cfg(test)]

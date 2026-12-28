@@ -60,6 +60,12 @@ fn run(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, 
     }
     let mut left = remove_all(sys, paths, &trusted(paths), myself);
     sys.associations_changed();
+    // Antes que el perfil, para que la carpeta de encima pueda quedar vacia.
+    if let Some(dir) = &paths.updates
+        && let Err(e) = remove_updates(dir)
+    {
+        left.push(format!("{}: {e}", dir.display()));
+    }
     if let Some(dir) = delete
         && let Err(e) = remove_profile(dir)
     {
@@ -123,6 +129,40 @@ pub(crate) fn remove_all(sys: &mut dyn System, paths: &Paths, list: &List, exe_m
         left.push(paths.install.display().to_string());
     }
     left
+}
+
+/// Lo que dejan en `Actualizaciones` quien busca y descarga versiones: el estado, el manifiesto, el
+/// apunte, sus temporales, el paquete y sus pedazos.
+fn downloaded(name: &str) -> bool {
+    let package = || {
+        let kind = |k: &str| matches!(k, "parcial" | "paquete" | "anterior");
+        name.strip_prefix("sillar-")
+            .and_then(|n| n.rsplit_once('.'))
+            .is_some_and(|(version, k)| kind(k) && version.split('.').count() == 3 && version.split('.').all(|n| n.parse::<u32>().is_ok()))
+    };
+    // Los temporales de los que se escriben de una vez.
+    let temporary = || name.ends_with(".tmp") && [".estado.", ".manifiesto.", ".descarga."].iter().any(|p| name.starts_with(p));
+    matches!(name, "estado" | "manifiesto" | "descarga" | "cerrojo") || temporary() || package()
+}
+
+/// Borra de `dir`, por nombre, solo lo nuestro, y la carpeta si no queda nada. No sigue enlaces: si
+/// ella o la de encima lo son no se toca, y de un enlace dentro se va el enlace.
+fn remove_updates(dir: &Path) -> io::Result<()> {
+    if matches!(files::kind(dir), Ok(Kind::Missing)) {
+        return Ok(());
+    }
+    if let Some(parent) = dir.parent() {
+        files::expect(parent, Kind::Folder)?;
+    }
+    files::expect(dir, Kind::Folder)?;
+    for entry in fs::read_dir(dir)?.flatten() {
+        if entry.file_name().to_str().is_some_and(downloaded) && !entry.file_type()?.is_dir() {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    // Con algo ajeno dentro, se queda.
+    let _ = fs::remove_dir(dir);
+    Ok(())
 }
 
 fn remove_profile(dir: &Path) -> io::Result<()> {

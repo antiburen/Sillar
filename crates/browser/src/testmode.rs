@@ -1451,6 +1451,8 @@ impl Runner {
                             Some("menu") => matches!(h, Hit::AppMenu),
                             Some("obtener") => matches!(h, Hit::Page(i) if matches!(win.page_actions.get(*i), Some(PageAction::GetUpdate))),
                             Some("descargar") => matches!(h, Hit::Page(i) if matches!(win.page_actions.get(*i), Some(PageAction::DownloadUpdate))),
+                            Some("reiniciar") => matches!(h, Hit::Page(i) if matches!(win.page_actions.get(*i), Some(PageAction::Restart))),
+                            Some("restaurar") => matches!(h, Hit::RestoreSession),
                             _ => matches!(h, Hit::PermBlock | Hit::DownloadsBlock | Hit::DialogCancel | Hit::HangKill),
                         };
                         let Some((r, _)) = win.hits.iter().find(|(_, h)| wanted(h)) else {

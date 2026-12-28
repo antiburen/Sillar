@@ -17,6 +17,7 @@ mod popups;
 mod print;
 mod swap;
 pub mod tab;
+mod upkeep;
 pub use crate::chrome::window;
 
 pub use crate::dates::{civil as pages_civil, local_civil};
@@ -141,6 +142,10 @@ pub struct Shared {
     pub waker: Waker,
     /// Gestor de contrasenas y direcciones.
     pub autofill: crate::autofill_ui::AutofillState,
+    /// Lo del cambio de version de la copia instalada.
+    pub(crate) keeper: sillar_upgrade::Keeper,
+    /// Las ventanas no se ven (el ensayo de una version nueva).
+    hidden: bool,
     /// Origenes que ya hicieron su descarga automatica (sin gesto) desde el ultimo gesto del
     /// usuario hacia ellos, del perfil normal y del de incognito (por separado). Para todas las
     /// pestanas: las que abre una pagina no le dan descargas gratis de nuevo.
@@ -224,6 +229,8 @@ pub struct App {
     pub exiting: bool,
     /// Pruebas: el guion acabo porque un paso agoto su espera.
     script_failed: bool,
+    /// La sesion que no se restauro porque los ultimos arranques no llegaron a estar bien.
+    skipped: Option<(Vec<SessionWindow>, crate::session_store::SavedTabs)>,
     /// Se esta repitiendo una navegacion de la pagina que ya paso por `beforeunload` (ver `leave`).
     pub(crate) leave_replay: bool,
     /// Descargas que esperan plaza.
@@ -288,7 +295,9 @@ fn net_context(profile: &Profile, incognito: bool, user_agent: Option<&str>, cli
         accept_language: crate::locale::accept_language(&languages),
         user_agent: user_agent.map_or_else(sillar_net::default_user_agent, str::to_string),
         client_hints: client_hints.cloned(),
-        keep_session_cookies: !incognito && profile.settings.startup == crate::profile::STARTUP_CONTINUE,
+        // Tambien tras un reinicio para actualizar, que ha de dejar todo como estaba.
+        keep_session_cookies: !incognito
+            && (profile.settings.startup == crate::profile::STARTUP_CONTINUE || profile.dir.as_deref().is_some_and(sillar_upgrade::resumes)),
         ..Config::default()
     };
     let client = Client::new(cfg.clone()).unwrap_or_else(|_| Client::new(Config { profile_dir: None, incognito: true, ..cfg }).expect("cliente en memoria"));
@@ -321,6 +330,11 @@ fn gpu_config(opts: &Options, profile: &Profile) -> crate::host::gpu::GpuConfig 
 
 /// Ejecuta la aplicacion. Devuelve el codigo de salida.
 pub fn run(opts: Options, started: Instant) -> i32 {
+    run_kept(opts, started, Default::default())
+}
+
+/// [`run`] con lo del cambio de version de la copia instalada.
+pub(crate) fn run_kept(opts: Options, started: Instant, keeper: sillar_upgrade::Keeper) -> i32 {
     if let Some(code) = crate::cmdline::without_profile(&opts) {
         return code;
     }
@@ -394,6 +408,16 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     let hints = opts.effective_client_hints();
     let client_hints = hints.map(crate::identity::net_client_hints);
     let normal = net_context(&profile, false, user_agent.as_deref(), client_hints.as_ref());
+    if profile.settings.startup != profile::STARTUP_CONTINUE && profile.dir.as_deref().is_some_and(sillar_upgrade::resumes) {
+        // Las de sesion que dejo el reinicio ya estan cargadas; al cerrar no se vuelven a guardar.
+        normal.client.cookies().set_keep_session(false);
+    }
+    // Las pruebas fingen lo que ensena la interfaz; no instalan nada.
+    #[cfg(feature = "pruebas")]
+    let keeper = match &profile_dir {
+        Some(d) if opts.test_script.is_some() => sillar_upgrade::Keeper::preview(d),
+        _ => keeper,
+    };
     crate::unread::open_stored(&mut profile, &normal);
     crate::host::storage_access::load(&profile.settings.permissions, normal.client.cookies());
     crate::host::storage_access::apply_third_party(&profile.settings.permissions, normal.client.cookies(), false);
@@ -489,6 +513,8 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         first_paint: None,
         waker,
         autofill: crate::autofill_ui::AutofillState::open(profile_dir.as_deref(), test),
+        keeper,
+        hidden: opts.hidden,
         idle_copy: (!test).then_some(crate::chrome::IDLE_COPY),
     };
     drop(patience);
@@ -511,6 +537,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         low_mem: sillar_sys::system::LowMemoryMonitor::new().ok(),
         exiting: false,
         script_failed: false,
+        skipped: None,
     };
     app.close_older_session();
     for rec in app.s.profile.downloads.clone() {
@@ -543,7 +570,20 @@ pub fn run(opts: Options, started: Instant) -> i32 {
     if app.test.take().is_some_and(|t| t.cut_short()) {
         app.script_failed = true;
     }
+    let restarting = app.s.keeper.restarting();
+    if restarting && let Some(d) = &app.s.profile.dir {
+        sillar_upgrade::mark_resume(d);
+        app.s.normal.client.cookies().set_keep_session(true);
+    }
     app.shutdown();
+    if r.is_ok() {
+        app.s.keeper.closing(app.s.first_paint.is_some());
+    }
+    if restarting {
+        // La que se abra ha de poder tomar el perfil.
+        drop(instance);
+        app.s.keeper.relaunch();
+    }
     if let Err(e) = &r {
         eprintln!("sillar: bucle de eventos: {e}");
     }
@@ -798,12 +838,10 @@ impl App {
         self.tick_history_press();
         self.expire_asks(el);
         self.tick_recording();
-        if self.s.updates.take_changed() {
-            let notice = self.s.updates.view().notice;
-            for w in &mut self.windows {
-                w.update_notice = notice && !w.incognito;
-                w.redraw();
-            }
+        let shown = self.s.first_paint.map(|p| self.s.started.elapsed().saturating_sub(p));
+        if self.s.updates.take_changed() | self.s.keeper.tick(shown) {
+            self.s.keeper.refresh();
+            self.refresh_notices();
         }
         // Con el mismo temporizador que todo lo demas: no hay otro que despierte al equipo.
         if let Some(after) = self.s.idle_copy {
@@ -873,7 +911,7 @@ impl App {
         // La sesion es la de las ventanas normales. Sin ninguna abierta no se toca: queda la de la
         // ultima que hubo, aunque sigan las de incognito (como Chrome). Se compara con la
         // guardada y asi entra todo lo que cambie (pestana activa, orden, tamano...).
-        if self.windows.iter().any(|w| !w.incognito) {
+        if !self.s.keeper.holds_session() && self.windows.iter().any(|w| !w.incognito) {
             let sess = self.session();
             if sess != self.s.profile.session || self.s.profile.session_unsaved {
                 self.s.profile.save_session(sess);
@@ -949,7 +987,7 @@ impl App {
             } else {
                 &crate::ui::theme::LIGHT
             }),
-            visible: true,
+            visible: !self.s.hidden,
             activate: !self.s.test,
             accept_files: true,
             background: if dark || incognito { 0x20_21_24 } else { 0xDF_E3_E7 },
@@ -969,7 +1007,7 @@ impl App {
         let mut bw = BrowserWindow::new(win, incognito, scale, dark);
         bw.reader = crate::reader::Reader::attach(&bw.win, self.s.waker.clone());
         bw.settings_notice = self.s.profile.settings_unread();
-        bw.update_notice = !incognito && self.s.updates.view().notice;
+        bw.update_notice = !incognito && self.s.notice_due();
         let (w, h) = bw.win.inner_size();
         bw.w = w;
         bw.h = h;
@@ -1004,10 +1042,15 @@ impl App {
     /// - con direcciones, en pestanas nuevas de la ultima ventana usada de su clase;
     /// - si no, en una ventana nueva.
     fn launch(&mut self, el: &EventLoop, incognito: bool, urls: Vec<String>) -> Option<usize> {
-        let restore = !incognito
-            && self.windows.iter().all(|w| w.incognito)
-            && self.s.profile.settings.startup == profile::STARTUP_CONTINUE
-            && !self.s.profile.session.is_empty();
+        let first = !incognito && self.windows.iter().all(|w| w.incognito);
+        let resumed = first && self.s.profile.dir.as_deref().is_some_and(sillar_upgrade::take_resume);
+        let mut restore = first && (resumed || self.s.profile.settings.startup == profile::STARTUP_CONTINUE) && !self.s.profile.session.is_empty();
+        if first && self.s.keeper.skip_session(restore) && self.s.keeper.holds_session() {
+            if self.skipped.is_none() {
+                self.skipped = Some((self.s.profile.session.clone(), self.saved_tab_data()));
+            }
+            restore = false;
+        }
         if restore {
             let saved = self.saved_tab_data();
             for (k, sw) in self.s.profile.session.clone().iter().enumerate() {
@@ -2905,6 +2948,8 @@ impl App {
             PageAction::CheckUpdates => self.s.updates.check_now(),
             PageAction::DownloadUpdate => self.s.updates.download_now(),
             PageAction::GetUpdate => self.exec(el, w, Cmd::OpenInNewTab(self.s.updates.view().web, true)),
+            PageAction::Restart => self.ask_restart(el, w),
+            PageAction::Notice(restore) => self.answer_notice(el, restore),
             PageAction::Reload => self.reload(w, active, false),
             PageAction::Back => {
                 if self.windows[w].tab().can_back() {

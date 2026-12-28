@@ -6,6 +6,7 @@ use crate::omnibox::display_url;
 use crate::ui::{Painter, origin};
 use sillar_gfx::{Color, Rect};
 use sillar_url::Url;
+use sillar_url::shown::{cut_start, last_that};
 
 /// Caracteres que se miran como mucho de cada trozo: mas no caben en ninguna pantalla.
 const MAX_PART: usize = 2048;
@@ -130,31 +131,6 @@ fn cut_end(s: &str, fits: impl Fn(&str) -> bool) -> String {
     let cut = |n: usize| format!("{}\u{2026}", &s[..ends.get(n).copied().unwrap_or(s.len())]);
     let n = last_that(ends.len(), |n| fits(&cut(n)));
     if fits(&cut(n)) { cut(n) } else { String::new() }
-}
-
-/// `s` entero si cabe; si no, puntos suspensivos y su final.
-pub(crate) fn cut_start(s: &str, fits: impl Fn(&str) -> bool) -> String {
-    if fits(s) {
-        return s.to_string();
-    }
-    let starts: Vec<usize> = s.char_indices().map(|(i, _)| i).collect();
-    let cut = |n: usize| format!("\u{2026}{}", &s[starts.len().checked_sub(n).and_then(|i| starts.get(i)).copied().unwrap_or(s.len())..]);
-    cut(last_that(starts.len(), |n| fits(&cut(n))))
-}
-
-/// El mayor `n` de `0..=max` que cumple `ok`, que deja de cumplirse a partir de alguno; 0 si
-/// ninguno.
-fn last_that(max: usize, ok: impl Fn(usize) -> bool) -> usize {
-    let (mut lo, mut hi) = (0, max);
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if ok(mid) {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    lo
 }
 
 /// La URL en una linea de anchura `width`, con la medida de `p`.

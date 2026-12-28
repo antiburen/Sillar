@@ -70,6 +70,10 @@ pub enum PageAction {
     DownloadUpdate,
     /// Abre la web de la version nueva en una pestana.
     GetUpdate,
+    /// Reiniciar para actualizar.
+    Restart,
+    /// Los botones de la barra de avisos: `true`, restaurar la sesion; si no, enterado.
+    Notice(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]

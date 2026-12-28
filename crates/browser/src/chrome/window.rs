@@ -57,6 +57,8 @@ pub enum Hit {
     Content,
     /// El boton de la barra de los ajustes sin leer.
     RetrySettings,
+    /// En la barra de avisos: restaurar la sesion que no se abrio.
+    RestoreSession,
     /// Los dos del aviso de que se buscan actualizaciones.
     UpdateNoticeOk,
     UpdateNoticeSettings,
@@ -1103,7 +1105,8 @@ impl BrowserWindow {
             Hit::Reload => out.push(if self.tab().loading { Cmd::Stop } else { Cmd::Reload }),
             Hit::Home => out.push(Cmd::Home),
             Hit::RetrySettings => out.push(Cmd::RetrySettings),
-            Hit::UpdateNoticeOk => s.updates.dismiss_notice(),
+            Hit::UpdateNoticeOk => out.push(Cmd::Page(PageAction::Notice(false))),
+            Hit::RestoreSession => out.push(Cmd::Page(PageAction::Notice(true))),
             Hit::UpdateNoticeSettings => {
                 s.updates.dismiss_notice();
                 out.push(Cmd::Show(Internal::Settings));
@@ -1236,8 +1239,10 @@ impl BrowserWindow {
         }
         let mut items = cmd::app_menu(self.incognito, s.profile.settings.show_bookmarks_bar);
         let update = s.updates.view();
-        if let Some((label, web)) = update.menu_item() {
-            let cmd = if web { Cmd::OpenInNewTab(update.web, true) } else { Cmd::Show(Internal::Settings) };
+        let restart = s.keeper.ready().map(|_| (crate::strings::UPDATE_RESTART.get().to_string(), Cmd::Page(PageAction::Restart)));
+        let other =
+            || update.menu_item().map(|(label, web)| (label, if web { Cmd::OpenInNewTab(update.web.clone(), true) } else { Cmd::Show(Internal::Settings) }));
+        if let Some((label, cmd)) = restart.or_else(other) {
             items.splice(0..0, [cmd::MenuItem::new(&label, "", cmd).icon(crate::ui::Icon::Download), cmd::MenuItem::sep()]);
         }
         let r = self.layout.menu;

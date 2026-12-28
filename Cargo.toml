@@ -49,6 +49,7 @@ sillar-unicode = { path = "crates/unicode" }
 sillar-url = { path = "crates/url" }
 sillar-update = { path = "crates/update" }
 sillar-updater = { path = "crates/updater" }
+sillar-upgrade = { path = "crates/upgrade" }
 sillar-encoding = { path = "crates/encoding" }
 sillar-net = { path = "crates/net" }
 sillar-dom = { path = "crates/dom" }

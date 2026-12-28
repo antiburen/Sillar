@@ -1,6 +1,7 @@
 //! Lo que hace el programa viejo: comprobar, copiar, ensayar, guardar la anterior y lanzar al que activa.
 
-use crate::state::{Build, Phase, State};
+use crate::start::GOOD;
+use crate::state::{Build, Notice, Phase, State};
 use crate::{ACTIVATE_FLAG, Env, Lock, Step, TRIAL_FLAG, files};
 use sillar_setup::{NEW_NAME, PREVIOUS_NAME};
 use sillar_sys::install::program_command;
@@ -14,6 +15,10 @@ use std::time::{Duration, Instant};
 
 /// Mas grande no es un programa nuestro.
 const MAX_PROGRAM: u64 = 1 << 30;
+/// El codigo con el que sale un ensayo que no tuvo sitio en disco (el de Windows para eso).
+pub(crate) const NO_SPACE: i32 = 112;
+/// Con menos libre, un ensayo que muere no dice nada de la version.
+const ENOUGH: u64 = 200 << 20;
 
 /// Como acabo mal un ensayo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +28,8 @@ pub enum Trial {
     Hung,
     /// El sistema no dejo arrancarla.
     Blocked,
+    /// No habia sitio en el disco.
+    NoSpace,
 }
 
 /// Por que no se cambia de version. No se ha cambiado nada.
@@ -100,9 +107,20 @@ pub fn ready(env: &Env) -> Option<Version> {
     (usable && package(env, version).is_file()).then_some(version)
 }
 
-/// Sobre una puesta que no ha arrancado bien no se pone otra: la anterior dejaria de servir.
+/// Sobre una puesta que no ha arrancado bien las veces que hacen falta no se pone otra: la anterior
+/// dejaria de servir.
 fn settled(state: &State) -> bool {
-    state.phase == Phase::Idle || (state.phase == Phase::Trial && state.good > 0)
+    state.phase == Phase::Idle || (state.phase == Phase::Trial && state.good >= GOOD)
+}
+
+/// El disco lleno o el sistema que no la deja: se apunta sin contar contra la version.
+fn put_off(env: &mut Env, state: &mut State, version: Version, blocked: bool) -> io::Result<()> {
+    state.blocked(version, env.now);
+    if blocked {
+        state.notice = Some(Notice::Blocked(version));
+        env.notice = state.notice;
+    }
+    env.save(state)
 }
 
 /// Deja la nueva comprobada y ensayada. Solo desde `sillar.exe` instalado, sin otra copia abierta.
@@ -132,7 +150,13 @@ pub fn prepare(env: &mut Env) -> Result<Prepared, Refused> {
     files::real_folder(&env.paths.install)?;
     let new = env.paths.install.join(NEW_NAME);
     let size = wanted.artifact.size;
-    files::copy(&package(env, wanted.version), &new, size)?;
+    if let Err(e) = files::copy(&package(env, wanted.version), &new, size) {
+        if e.kind() == io::ErrorKind::StorageFull {
+            // Puede que ni esto quepa.
+            let _ = put_off(env, &mut state, wanted.version, false);
+        }
+        return Err(e.into());
+    }
     (env.cut)(Step::Copied);
     let held = files::hold(&new)?;
     if held.metadata()?.len() != size || files::digest(&held)? != wanted.artifact.sha256 {
@@ -140,11 +164,20 @@ pub fn prepare(env: &mut Env) -> Result<Prepared, Refused> {
         let _ = fs::remove_file(&new);
         return Err(Refused::Altered);
     }
-    if let Err(failed) = trial(&new, env.trial) {
+    if let Err(mut failed) = trial(&new, env.trial) {
         drop(held);
         let _ = fs::remove_file(&new);
-        state.failed_trial(wanted.version, env.now);
-        env.save(&state)?;
+        let full = || (env.free)(&env.paths.install).is_some_and(|free| free < ENOUGH);
+        if failed == Trial::Died && full() {
+            failed = Trial::NoSpace;
+        }
+        match failed {
+            Trial::Died | Trial::Hung => {
+                state.failed_trial(wanted.version, env.now);
+                env.save(&state)?;
+            }
+            Trial::Blocked | Trial::NoSpace => put_off(env, &mut state, wanted.version, failed == Trial::Blocked)?,
+        }
         return Err(Refused::Trial(failed));
     }
     (env.cut)(Step::Tried);
@@ -159,6 +192,7 @@ fn trial(program: &Path, deadline: Duration) -> Result<(), Trial> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) if status.code() == Some(NO_SPACE) => return Err(Trial::NoSpace),
             Ok(Some(_)) => return Err(Trial::Died),
             Ok(None) if started.elapsed() < deadline => std::thread::sleep(Duration::from_millis(20)),
             _ => {
@@ -188,14 +222,38 @@ impl Prepared {
             return Err(Refused::Busy);
         }
         let previous = env.paths.install.join(PREVIOUS_NAME);
-        // Una copia y no un enlace fisico: con otro enlace, Windows si deja renombrar encima de un
-        // programa en marcha.
-        files::copy(&exe, &previous, MAX_PROGRAM)?;
-        let sha256 = files::digest(&files::hold(&previous)?)?;
+        // Si esta esta condenada y la anterior sigue ahi, la que hay que guardar es la anterior.
+        let kept = state.previous.filter(|p| {
+            let same = || files::hold(&previous).and_then(|f| files::digest(&f)).is_ok_and(|d| d == p.sha256);
+            state.bad.contains(&env.current) && p.version != env.current && same()
+        });
+        let way_back = match kept {
+            Some(build) => build,
+            None => {
+                // Una copia y no un enlace fisico: con otro enlace, Windows si deja renombrar encima de
+                // un programa en marcha.
+                let copied = files::copy(&exe, &previous, MAX_PROGRAM).and_then(|()| files::digest(&files::hold(&previous)?));
+                match copied {
+                    Ok(sha256) => Build { version: env.current, sha256 },
+                    Err(e) => {
+                        // Que no se ensaye otra vez en cada arranque.
+                        if e.kind() == io::ErrorKind::StorageFull {
+                            state.blocked(build.version, env.now);
+                        } else {
+                            state.postpone(build.version, env.now);
+                        }
+                        let _ = env.save(&state);
+                        drop(held);
+                        let _ = fs::remove_file(new);
+                        return Err(e.into());
+                    }
+                }
+            }
+        };
         (env.cut)(Step::Saved);
         state.phase = Phase::Activating;
         state.new = Some(build);
-        state.previous = Some(Build { version: env.current, sha256 });
+        state.previous = Some(way_back);
         (state.since, state.tries, state.good) = (0, 0, 0);
         env.save(&state)?;
         (env.cut)(Step::Marked);
@@ -205,11 +263,12 @@ impl Prepared {
                 Ok(handover)
             }
             Err(_) => {
-                state.failed_trial(build.version, env.now);
-                state.settle();
-                env.save(&state)?;
+                state.abandon();
+                put_off(env, &mut state, build.version, true)?;
                 let _ = fs::remove_file(new);
-                let _ = fs::remove_file(previous);
+                if kept.is_none() {
+                    let _ = fs::remove_file(previous);
+                }
                 Err(Refused::Trial(Trial::Blocked))
             }
         }

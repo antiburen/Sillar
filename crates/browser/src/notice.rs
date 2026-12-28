@@ -19,6 +19,15 @@ impl BrowserWindow {
         let text = if self.settings_notice {
             self.button(p, t, button, s::settings_retry(), Hit::RetrySettings, false);
             s::settings_unread_notice()
+        } else if let Some(told) = sh.keeper.notice() {
+            self.button(p, t, button, s::UPDATE_NOTICE_OK, Hit::UpdateNoticeOk, false);
+            told
+        } else if sh.keeper.skips_session() {
+            self.button(p, t, button, s::UPDATE_NOTICE_OK, Hit::UpdateNoticeOk, false);
+            let restore = Rect::new(button.x - 128.0, button.y, 120.0, button.h);
+            self.button(p, t, restore, s::SESSION_RESTORE, Hit::RestoreSession, true);
+            text_end = restore.x - 12.0;
+            s::SESSION_SKIPPED.get()
         } else {
             sh.updates.notice_painted();
             self.button(p, t, button, s::UPDATE_NOTICE_OK, Hit::UpdateNoticeOk, false);

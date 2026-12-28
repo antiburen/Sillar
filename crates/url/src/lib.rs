@@ -22,6 +22,7 @@ pub mod pattern;
 pub mod percent;
 pub mod psl;
 mod search_params;
+pub mod shown;
 pub mod ua;
 mod url;
 

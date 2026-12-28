@@ -50,6 +50,7 @@ impl BrowserWindow {
             | Hit::RetrySettings
             | Hit::UpdateNoticeOk
             | Hit::UpdateNoticeSettings
+            | Hit::RestoreSession
             | Hit::FindField
             | Hit::FindPrev
             | Hit::FindNext
@@ -175,7 +176,8 @@ impl BrowserWindow {
         let jar = sh.ctx(self.incognito).client.cookies();
         match a {
             PageAction::Setting(c) => setting_refused(sh, c),
-            PageAction::ContinueHttp => true,
+            // Reiniciar cierra todo y pone otro programa: solo a mano.
+            PageAction::ContinueHttp | PageAction::Restart => true,
             // «Ajustes de sitios»: se lleva lo bloqueado.
             PageAction::DoClear => self.page_ui.clear_flags & 16 != 0,
             PageAction::RemoveCookieSetting(key) => removing_loosens(jar, key),
@@ -208,7 +210,8 @@ impl BrowserWindow {
             | PageAction::CopyText(_)
             | PageAction::CheckUpdates
             | PageAction::DownloadUpdate
-            | PageAction::GetUpdate => false,
+            | PageAction::GetUpdate
+            | PageAction::Notice(_) => false,
         }
     }
 

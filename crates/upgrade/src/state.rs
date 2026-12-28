@@ -16,6 +16,9 @@ pub const TRIALS: u32 = 3;
 const DAY: u64 = 86_400;
 /// Lo que se espera tras no poder cambiar (algo tenia abierto el programa).
 const LATER: u64 = 3600;
+/// Lo que se espera si el sistema no la dejo arrancar o no habia sitio: no es culpa suya, y puede
+/// entrar cuando gane reputacion o haya sitio. Es tambien la mayor espera que hay.
+const BLOCKED: u64 = 7 * DAY;
 
 /// Por donde va el cambio.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,12 +50,21 @@ pub struct Failed {
     pub not_before: u64,
 }
 
+/// Lo que hay que contarle al usuario una vez.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// Esta version no arrancaba bien y se ha vuelto a la anterior.
+    Returned(Version),
+    /// El sistema no dejo arrancar esta version.
+    Blocked(Version),
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub phase: Phase,
     pub new: Option<Build>,
     pub previous: Option<Build>,
-    /// Cuando se puso la nueva.
+    /// Cuando se puso la nueva o, volviendo, cuando se decidio volver.
     pub since: u64,
     /// Arranques seguidos sin llegar a estar bien.
     pub tries: u32,
@@ -63,6 +75,7 @@ pub struct State {
     /// Las que no se vuelven a poner.
     pub bad: Vec<Version>,
     pub failed: Option<Failed>,
+    pub notice: Option<Notice>,
 }
 
 impl State {
@@ -74,7 +87,7 @@ impl State {
     /// Si `version` ha de esperar.
     pub fn postponed(&self, version: Version, now: u64) -> bool {
         // Un reloj que se atrasa mucho no la deja fuera para siempre.
-        self.failed.is_some_and(|f| f.version == version && now < f.not_before && f.not_before - now <= DAY)
+        self.failed.is_some_and(|f| f.version == version && now < f.not_before && f.not_before - now <= BLOCKED)
     }
 
     /// Murio, se colgo o el sistema no la dejo arrancar en el ensayo: a la tercera es mala.
@@ -90,6 +103,12 @@ impl State {
     pub fn postpone(&mut self, version: Version, now: u64) {
         let times = self.failed.filter(|f| f.version == version).map_or(0, |f| f.times);
         self.failed = Some(Failed { version, times, not_before: now.saturating_add(LATER) });
+    }
+
+    /// El sistema no la dejo arrancar o no habia sitio: no cuenta contra ella.
+    pub fn blocked(&mut self, version: Version, now: u64) {
+        let times = self.failed.filter(|f| f.version == version).map_or(0, |f| f.times);
+        self.failed = Some(Failed { version, times, not_before: now.saturating_add(BLOCKED) });
     }
 
     /// El que activaba no llego a decir como acabo (murio, o se apago el equipo). No se sabe si es culpa
@@ -114,11 +133,20 @@ impl State {
     /// La nueva esta en su sitio: empiezan a contar sus arranques.
     pub(crate) fn on_trial(&mut self, now: u64) {
         (self.phase, self.since, self.tries, self.good, self.counted, self.failed) = (Phase::Trial, now, 0, 0, 0, None);
+        self.notice = None;
     }
 
-    /// Nada en marcha: lo malo y lo fallido se conservan.
+    /// Nada en marcha: lo malo, lo fallido y lo que haya que contar se conservan.
     pub fn settle(&mut self) {
-        *self = State { bad: std::mem::take(&mut self.bad), failed: self.failed, ..State::default() };
+        *self = State { bad: std::mem::take(&mut self.bad), failed: self.failed, notice: self.notice, ..State::default() };
+    }
+
+    /// Como [`State::settle`], pero se sigue sabiendo cual es la anterior: si la que se queda puesta
+    /// esta rota, la que venga despues ha de volver a esa y no a la rota.
+    pub fn abandon(&mut self) {
+        let previous = self.previous;
+        self.settle();
+        self.previous = previous;
     }
 
     pub fn encode(&self) -> String {
@@ -138,6 +166,11 @@ impl State {
         }
         if let Some(f) = self.failed {
             out.push_str(&format!("fallo {} {} {}\n", f.version, f.times, f.not_before));
+        }
+        match self.notice {
+            Some(Notice::Returned(v)) => out.push_str(&format!("aviso vuelta {v}\n")),
+            Some(Notice::Blocked(v)) => out.push_str(&format!("aviso bloqueada {v}\n")),
+            None => {}
         }
         out
     }
@@ -161,6 +194,8 @@ impl State {
                 ["nueva", v, h] => state.new = Some(build(v, h)?),
                 ["anterior", v, h] => state.previous = Some(build(v, h)?),
                 ["mala", v] => state.condemn(Version::parse(v)?),
+                ["aviso", "vuelta", v] => state.notice = Some(Notice::Returned(Version::parse(v)?)),
+                ["aviso", "bloqueada", v] => state.notice = Some(Notice::Blocked(Version::parse(v)?)),
                 ["fallo", v, times, when] => {
                     state.failed = Some(Failed { version: Version::parse(v)?, times: times.parse().ok()?, not_before: when.parse().ok()? });
                 }
@@ -202,6 +237,7 @@ mod tests {
             counted: 8,
             bad: vec![v("0.1.5")],
             failed: Some(Failed { version: v("0.3.0"), times: 2, not_before: 99 }),
+            notice: Some(Notice::Returned(v("0.2.5"))),
         };
         let text = state.encode();
         assert_eq!(State::decode(text.as_bytes()), Some(state.clone()));
@@ -225,6 +261,18 @@ mod tests {
         }
         assert!(!state.may_try(version, 1000 * DAY));
         assert_eq!(state.bad, [version]);
+    }
+
+    #[test]
+    fn bloqueada_o_sin_sitio_espera_siete_dias_y_nunca_es_mala() {
+        let (mut state, version) = (State::default(), v("0.2.0"));
+        for n in 0..2 * u64::from(TRIALS) {
+            let now = 10 * DAY * (n + 1);
+            assert!(state.may_try(version, now), "{n}");
+            state.blocked(version, now);
+            assert!(!state.may_try(version, now + 7 * DAY - 1) && state.may_try(version, now + 7 * DAY));
+        }
+        assert!(state.bad.is_empty());
     }
 
     #[test]

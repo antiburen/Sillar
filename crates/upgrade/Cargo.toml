@@ -6,7 +6,11 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# Solo en Windows: en Linux las actualizaciones llegan con el sistema.
+[dependencies]
+# Los textos de las pruebas del navegador tambien se fingen en Linux.
+sillar-strings.workspace = true
+
+# Lo demas, solo en Windows: en Linux las actualizaciones llegan con el sistema.
 [target.'cfg(windows)'.dependencies]
 sillar-setup.workspace = true
 sillar-sys.workspace = true
@@ -19,6 +23,11 @@ sillar-crypto.workspace = true
 [[test]]
 name = "cambio"
 harness = false
+
+[features]
+# Solo para las pruebas del navegador: en modo de prueba, lo que ensena la interfaz se puede fingir
+# con un archivo del perfil.
+pruebas = []
 
 [lints]
 workspace = true

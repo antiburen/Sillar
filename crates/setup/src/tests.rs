@@ -131,6 +131,7 @@ fn machine() -> Machine {
         desktop: root.join("escritorio"),
         temp: root.join("temp"),
         profile: Some(root.join("datos").join("Sillar").join("Perfil")),
+        updates: Some(root.join("datos").join("Sillar").join("Actualizaciones")),
     };
     Machine { root, paths, sys: Fake::default() }
 }
@@ -497,6 +498,59 @@ fn links_and_junctions_are_never_followed() {
         junction(&link, &precious);
         assert_eq!(m.quiet(&package, &["--uninstall", "--delete-profile"]), Exit::Done);
         assert!(precious.join("ajustes.bin").exists() && precious.join("Perfil").join("ajustes.bin").exists(), "{link:?}");
+        fs::remove_dir(&link).unwrap();
+    }
+}
+
+#[test]
+fn uninstalling_takes_the_downloads_of_new_versions_by_name() {
+    let mut m = machine();
+    let package = m.download("1.0.0");
+    let folder = m.paths.updates.clone().unwrap();
+    let ours = [
+        "estado",
+        ".estado.0011223344556677.tmp",
+        ".manifiesto.0011223344556677.tmp",
+        ".descarga.0011223344556677.tmp",
+        "manifiesto",
+        "descarga",
+        "cerrojo",
+        "sillar-1.2.3.paquete",
+        "sillar-1.2.3.parcial",
+        "sillar-1.2.4.anterior",
+    ];
+    let others = ["notas.txt", "sillar-1.2.paquete", "sillar-a.b.c.paquete", "sillar-1.2.3.zip", "estado.copia"];
+    let put = |names: &[&str]| {
+        fs::create_dir_all(&folder).unwrap();
+        names.iter().for_each(|name| fs::write(folder.join(name), "x").unwrap());
+    };
+    let gone = |m: &mut Machine| {
+        assert_eq!(m.quiet(&package, &["--install"]), Exit::Done);
+        assert_eq!(m.quiet(&package, &["--uninstall"]), Exit::Done);
+    };
+    put(&ours);
+    put(&others);
+    fs::create_dir(folder.join("sillar-9.9.9.paquete")).unwrap();
+    gone(&mut m);
+    assert!(ours.iter().all(|name| !folder.join(name).exists()));
+    assert!(others.iter().all(|name| folder.join(name).exists()) && folder.join("sillar-9.9.9.paquete").is_dir());
+    // Sin nada ajeno, tambien la carpeta.
+    fs::remove_dir_all(&folder).unwrap();
+    put(&ours);
+    gone(&mut m);
+    assert!(!folder.exists());
+    // Ella o la de encima convertidas en union: no se toca lo de detras.
+    for link in [folder.clone(), folder.parent().unwrap().to_path_buf()] {
+        let precious = m.root.join("ajeno");
+        for dir in [precious.clone(), precious.join("Actualizaciones")] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("estado"), "mio").unwrap();
+        }
+        let _ = fs::remove_dir_all(&link);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        junction(&link, &precious);
+        gone(&mut m);
+        assert!(precious.join("estado").exists() && precious.join("Actualizaciones").join("estado").exists(), "{link:?}");
         fs::remove_dir(&link).unwrap();
     }
 }

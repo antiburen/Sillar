@@ -492,6 +492,14 @@ pub const UPDATE_NOTICE: &Text = &Text::new(
     "Sillar checks once a day for a new version and, if installed, downloads it. It sends nothing about you. Turn it off in Settings.",
 );
 pub const UPDATE_NOTICE_OK: &Text = &Text::new("Entendido", "Got it");
+pub const UPDATE_RESTART: &Text = &Text::new("Reiniciar para actualizar", "Relaunch to update");
+pub const UPDATE_RESTART_ANYWAY: &Text = &Text::new("Reiniciar y perderlas", "Relaunch and lose them");
+pub const UPDATE_RESTART_LOSES: &Text = &Text::new("Se perderán las descargas y el incógnito.", "Downloads and incognito will be lost.");
+pub const SESSION_SKIPPED: &Text = &Text::new(
+    "Sillar no llegó a abrirse bien las dos últimas veces y no ha restaurado la sesión.",
+    "Sillar did not start properly the last two times, so your session was not restored.",
+);
+pub const SESSION_RESTORE: &Text = &Text::new("Restaurar", "Restore");
 pub const SET_SYSTEM: &Text = &Text::new("Sistema", "System");
 pub const SET_GPU: &Text = &Text::new("Usar aceleración por hardware cuando esté disponible", "Use hardware acceleration when available");
 pub const SET_GPU_TEXT: &Text = &Text::new(
@@ -981,6 +989,11 @@ pub const ALL: &[(&str, &Text)] = &[
     ("UPDATE_AUTO_HINT", UPDATE_AUTO_HINT),
     ("UPDATE_NOTICE", UPDATE_NOTICE),
     ("UPDATE_NOTICE_OK", UPDATE_NOTICE_OK),
+    ("UPDATE_RESTART", UPDATE_RESTART),
+    ("UPDATE_RESTART_ANYWAY", UPDATE_RESTART_ANYWAY),
+    ("UPDATE_RESTART_LOSES", UPDATE_RESTART_LOSES),
+    ("SESSION_SKIPPED", SESSION_SKIPPED),
+    ("SESSION_RESTORE", SESSION_RESTORE),
     ("SET_SYSTEM", SET_SYSTEM),
     ("SET_GPU", SET_GPU),
     ("SET_GPU_TEXT", SET_GPU_TEXT),
@@ -1442,6 +1455,20 @@ pub fn update_downloading(version: &str, percent: u8) -> String {
 pub fn update_ready(version: &str, urgent: bool) -> String {
     let (es, en) = if urgent { ("Actualización de seguridad: ", "Security update: ") } else { ("", "") };
     tr(format!("{es}Sillar {version} está descargado y listo para instalar"), format!("{en}Sillar {version} is downloaded and ready to install"))
+}
+
+pub fn update_returned(bad: &str, current: &str) -> String {
+    tr(
+        format!("La versión {bad} no arrancaba bien y se ha vuelto a la {current}."),
+        format!("Version {bad} did not start properly, so Sillar went back to {current}."),
+    )
+}
+
+pub fn update_blocked(version: &str) -> String {
+    tr(
+        format!("El sistema ha bloqueado la versión {version}. Sillar lo volverá a intentar más adelante."),
+        format!("Your system blocked version {version}. Sillar will try again later."),
+    )
 }
 
 pub fn update_metered(version: &str, urgent: bool) -> String {

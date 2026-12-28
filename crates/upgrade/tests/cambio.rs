@@ -21,7 +21,7 @@ mod windows {
     use sillar_setup::{Paths, System};
     use sillar_sys::system::SingleInstance;
     use sillar_update::{Artifact, Authorization, Manifest, Root, Sha256, Trust, Version, WINDOWS_X64};
-    use sillar_upgrade::{Env, Phase, Refused, Startup, State, Step, Trial};
+    use sillar_upgrade::{Env, Keeper, Notice, Phase, Refused, Startup, State, Step, Trial};
     use std::ffi::OsString;
     use std::fs::{self, OpenOptions};
     use std::io::{self, Read, Write};
@@ -42,7 +42,7 @@ mod windows {
         if let Some((version, mode)) = identity(&fs::read(&me).unwrap()) {
             program(&me, &version, &mode);
         }
-        let tests: [(&str, fn()); 14] = [
+        let tests: [(&str, fn()); 21] = [
             ("actualiza_y_a_los_siete_dias_borra_la_anterior", updates),
             ("la_nueva_muere_se_cuelga_o_el_sistema_la_bloquea", trials),
             ("nadie_la_cambia_entre_comprobar_y_lanzar", tamper),
@@ -57,6 +57,13 @@ mod windows {
             ("la_anterior_ocupada_un_momento_no_se_pierde", previous_busy),
             ("varias_pulsaciones_mientras_arranca_no_son_arranques_fallidos", clicks),
             ("una_activacion_que_nunca_acaba_no_se_repite_siempre", unfinished),
+            ("bloqueada_o_sin_sitio_esperan_siete_dias_y_no_se_condenan", put_off),
+            ("al_tercer_arranque_se_abre_sin_la_sesion", third_start),
+            ("una_vuelta_que_no_se_consigue_en_tres_dias_se_abandona", given_up),
+            ("hasta_tres_arranques_buenos_no_se_pone_otra", three_good),
+            ("lo_ya_descargado_se_pone_al_arrancar", keeper_installs),
+            ("reiniciar_pone_la_nueva_y_si_no_puede_vuelve_a_abrir", keeper_relaunches),
+            ("bien_al_minuto_o_al_cerrar_con_la_ventana_pintada", keeper_confirms),
         ];
         let filter: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
         let chosen: Vec<_> = tests.iter().filter(|t| filter.is_empty() || filter.iter().any(|f| t.0.contains(f.as_str()))).collect();
@@ -116,6 +123,9 @@ mod windows {
                 if mode == "ensayo-cuelga" {
                     std::thread::sleep(Duration::from_secs(120));
                 }
+                if mode == "ensayo-lleno" {
+                    std::process::exit(112);
+                }
                 std::process::exit(i32::from(mode == "ensayo-muere"));
             }
             Some("--activar") => {
@@ -130,11 +140,31 @@ mod windows {
                     std::process::exit(1);
                 }
             },
+            // Como el navegador: todo pasa por `Keeper`.
+            Some("--keeper") => {
+                let Some(mut keeper) = Keeper::with(env, &args) else { std::process::exit(0) };
+                log(&root, &format!("abierto {version} {}", text.join("|")));
+                let _ = io::stdin().read_to_end(&mut Vec::new());
+                if fs::remove_file(root.join("reiniciar")).is_ok() {
+                    keeper.refresh();
+                    log(&root, &format!("lista {:?}", keeper.ready()));
+                    assert!(keeper.ask_restart(false) && keeper.restarting());
+                    keeper.relaunch();
+                } else {
+                    keeper.closing(true);
+                }
+                std::process::exit(0);
+            }
             _ => {
                 log(&root, &format!("arranca {version} {}", text.join("|")));
                 if let Startup::Leave(_handover) = sillar_upgrade::startup(&mut env, &args) {
                     log(&root, "vuelve");
                     std::process::exit(0);
+                }
+                match env.notice {
+                    Some(Notice::Returned(v)) => log(&root, &format!("aviso vuelta {v}")),
+                    Some(Notice::Blocked(v)) => log(&root, &format!("aviso bloqueada {v}")),
+                    None => {}
                 }
                 if text.first().is_some_and(|a| a == "--sigue") {
                     log(&root, "sigue");
@@ -208,7 +238,7 @@ mod windows {
         let install = root.join("programas").join("Sillar");
         let folder = root.to_path_buf();
         Env {
-            paths: Paths { install, start_menu: root.join("inicio"), desktop: root.join("escritorio"), temp: root.join("temp"), profile: None },
+            paths: Paths { install, start_menu: root.join("inicio"), desktop: root.join("escritorio"), temp: root.join("temp"), profile: None, updates: None },
             system: Box::new(Fake(root.into())),
             updates: root.join("actualizaciones"),
             me: me.into(),
@@ -228,6 +258,12 @@ mod windows {
                 }
             }),
             starting: None,
+            free: {
+                let folder = root.to_path_buf();
+                Box::new(move |_| Some(number(&folder, "libre", u64::MAX)))
+            },
+            skip_session: false,
+            notice: None,
         }
     }
 
@@ -407,7 +443,7 @@ mod windows {
     }
 
     fn trials() {
-        for (mode, why) in [("ensayo-muere", Trial::Died), ("ensayo-cuelga", Trial::Hung), ("bloqueada", Trial::Blocked)] {
+        for (mode, why) in [("ensayo-muere", Trial::Died), ("ensayo-cuelga", Trial::Hung)] {
             let m = Machine::new(mode);
             if mode == "ensayo-cuelga" {
                 m.set("plazo", "4000");
@@ -596,10 +632,16 @@ mod windows {
         assert_eq!(m.update(), 0);
         let kept = fs::read(m.at("sillar-anterior.exe")).unwrap();
         m.publish("0.3.0", "bien");
+        // Hacen falta tres arranques buenos.
+        assert_eq!((m.start(), m.start()), (0, 0));
         fs::create_dir(m.at("sillar-anterior.exe.new")).unwrap();
         m.said();
         assert_eq!(m.launch(&m.exe(), &["--actualizar"]), 1);
         assert!(m.said().contains("rechazado Disk"));
+        // Y no se vuelve a ensayar en cada arranque.
+        assert_eq!(m.launch(&m.exe(), &["--actualizar"]), 1);
+        let again = m.said();
+        assert!(again.contains("rechazado NotYet") && !again.contains("ensayo"), "{again}");
         assert!(fs::read(m.at("sillar-anterior.exe")).unwrap() == kept);
         assert_eq!((m.running().as_str(), m.state().phase), ("0.2.0", Phase::Trial));
         fs::remove_dir(m.at("sillar-anterior.exe.new")).unwrap();
@@ -649,7 +691,9 @@ mod windows {
     fn rollback() {
         let (m, old, _) = broken("volver");
         assert_eq!(m.start(), 0);
-        assert_eq!(m.said(), "arranca 0.2.0 \nvuelve\nactivar 0.1.0\narranca 0.1.0 \nbien 0.1.0\n");
+        assert_eq!(m.said(), "arranca 0.2.0 \nvuelve\nactivar 0.1.0\narranca 0.1.0 \naviso vuelta 0.2.0\nbien 0.1.0\n");
+        // Se cuenta una vez.
+        assert_eq!(m.state().notice, None);
         m.whole(&[&old]);
         assert_eq!((m.registered().as_str(), m.state().phase), ("0.1.0", Phase::Idle));
         assert_eq!(m.state().bad, [Version::parse("0.2.0").unwrap()]);
@@ -701,7 +745,8 @@ mod windows {
             let (m, old, new) = broken(&format!("vuelta-{step:?}"));
             m.set("corte", &format!("{step:?}"));
             m.start();
-            assert!(m.said().contains(&format!("corte {step:?}")), "no se ha cortado en {step:?}");
+            let first = m.said();
+            assert!(first.contains(&format!("corte {step:?}")), "no se ha cortado en {step:?}");
             m.whole(&[&old, &new]);
             // Como mucho un arranque mas lo termina.
             m.start();
@@ -709,6 +754,9 @@ mod windows {
             assert_eq!(m.start(), 0, "{step:?}");
             assert_eq!((m.registered().as_str(), m.state().phase), ("0.1.0", Phase::Idle), "{step:?}");
             assert_eq!(m.state().bad, [Version::parse("0.2.0").unwrap()], "{step:?}");
+            // El aviso llega, se corte donde se corte.
+            let all = first + &m.log();
+            assert!(all.contains("aviso vuelta 0.2.0"), "{step:?}: {all}");
         }
         // La que vuelve tampoco llega nunca: la mala sigue abriendose en vez de dar vueltas.
         let (m, _, new) = broken("vuelta-imposible");
@@ -815,5 +863,175 @@ mod windows {
         assert_eq!(m.update(), 1);
         assert!(m.said().contains("rechazado Bad"));
         m.whole(&[&old]);
+    }
+
+    fn put_off() {
+        for (name, mode, free, why) in [
+            ("bloqueo", "bloqueada", u64::MAX, Trial::Blocked),
+            ("lleno", "ensayo-lleno", u64::MAX, Trial::NoSpace),
+            ("sin-libre", "ensayo-muere", 0, Trial::NoSpace),
+        ] {
+            let m = Machine::new(name);
+            m.set("libre", &free.to_string());
+            m.publish("0.2.0", mode);
+            // Mas veces de las que harian falta para condenar una que muere.
+            for attempt in 0..4 {
+                assert_eq!(m.update(), 1);
+                assert!(m.said().contains(&format!("rechazado Trial({why:?})")), "{name} {attempt}");
+                m.nothing_changed();
+                m.days(6);
+                assert_eq!(m.update(), 1);
+                assert!(m.said().contains("rechazado NotYet"), "{name} {attempt}");
+                m.days(1);
+            }
+            let state = m.state();
+            assert!(state.bad.is_empty(), "{name}");
+            let told = (why == Trial::Blocked).then(|| Notice::Blocked(version("0.2.0")));
+            assert_eq!(state.notice, told, "{name}");
+            // El arranque siguiente lo cuenta, una vez.
+            assert_eq!(m.start(), 0);
+            assert_eq!(m.said().contains("aviso bloqueada 0.2.0"), told.is_some(), "{name}");
+            assert_eq!(m.state().notice, None);
+        }
+    }
+
+    fn third_start() {
+        let m = Machine::new("sin-sesion");
+        m.publish("0.2.0", "bien");
+        assert_eq!(m.update(), 0);
+        let skips = |after: u64| {
+            let mut env = env(&m.root, &m.exe(), "0.2.0");
+            env.now = NOW + after;
+            assert!(matches!(sillar_upgrade::startup(&mut env, &[]), Startup::Run));
+            env.skip_session
+        };
+        // Dos que no llegan, y el tercero sin sesion.
+        assert_eq!((skips(1000), skips(2000), skips(3000)), (false, false, true));
+        assert_eq!(m.state().tries, 3);
+    }
+
+    fn given_up() {
+        let (m, old, _) = broken("abandono");
+        m.set("corte", "Marked");
+        assert_eq!(m.start(), 99);
+        assert_eq!(m.state().phase, Phase::Returning);
+        // Algo sujeta la anterior y la vuelta no se consigue.
+        let held = grab(&m.at("sillar-anterior.exe"));
+        m.days(2);
+        assert_eq!(m.start(), 3);
+        assert_eq!(m.state().phase, Phase::Returning);
+        m.days(1);
+        assert_eq!(m.start(), 3);
+        assert_eq!((m.state().phase, m.state().bad), (Phase::Idle, vec![version("0.2.0")]));
+        drop(held);
+        assert_eq!(m.start(), 3);
+        assert!(m.at("sillar-anterior.exe").exists(), "es la unica que se sabe que arranca");
+        // Entra una posterior; si tampoco arranca, se vuelve a la buena, no a la rota.
+        m.publish("0.3.0", "muere");
+        m.update();
+        assert_eq!(m.running(), "0.3.0");
+        assert!(fs::read(m.at("sillar-anterior.exe")).unwrap() == old);
+        for _ in 0..2 {
+            m.days(1);
+            m.start();
+        }
+        m.days(1);
+        assert_eq!(m.start(), 0);
+        m.whole(&[&old]);
+        assert_eq!(m.state().bad, [version("0.2.0"), version("0.3.0")]);
+    }
+
+    fn three_good() {
+        let m = Machine::new("tres-buenos");
+        m.publish("0.2.0", "bien");
+        assert_eq!(m.update(), 0);
+        m.publish("0.3.0", "bien");
+        let env = || env(&m.root, &m.exe(), "0.2.0");
+        for good in 1..3 {
+            assert_eq!(m.state().good, good);
+            assert_eq!(sillar_upgrade::ready(&env()), None, "{good}");
+            assert_eq!(sillar_upgrade::prepare(&mut env()).err(), Some(Refused::NotYet), "{good}");
+            assert_eq!(m.start(), 0);
+        }
+        assert_eq!(sillar_upgrade::ready(&env()), Some(version("0.3.0")));
+    }
+
+    fn keeper_installs() {
+        let m = Machine::new("al-arrancar");
+        // Sin claves raiz y sin cambio apuntado no se toca ni el registro.
+        Fake(m.root.clone()).set_string(UNINSTALL, "DisplayVersion", "0.0.1").unwrap();
+        let mut keyless = m.env();
+        keyless.trust = sillar_update::TRUST;
+        assert!(Keeper::with(keyless, &[]).is_some());
+        assert_eq!((m.registered().as_str(), m.at("cambio.estado").exists()), ("0.0.1", false));
+        Fake(m.root.clone()).set_string(UNINSTALL, "DisplayVersion", "0.1.0").unwrap();
+        let new = m.publish("0.2.0", "bien");
+        // Apagado, nada.
+        let state = m.root.join("actualizaciones").join("estado");
+        let on = fs::read_to_string(&state).unwrap();
+        fs::write(&state, on.replace("activado si", "activado no")).unwrap();
+        assert_eq!(m.launch(&m.exe(), &["--keeper"]), 0);
+        assert_eq!(m.said(), "abierto 0.1.0 --keeper\n");
+        fs::write(&state, on).unwrap();
+        // Con otra copia abierta tampoco.
+        m.set("abierto", "");
+        assert_eq!(m.launch(&m.exe(), &["--keeper"]), 0);
+        assert_eq!(m.said(), "abierto 0.1.0 --keeper\n");
+        fs::remove_file(m.root.join("abierto")).unwrap();
+        // Antes de abrir nada se cambia, y la nueva abre con lo mismo que se pidio.
+        assert_eq!(m.launch(&m.exe(), &["--keeper", "una pagina"]), 0);
+        assert_eq!(m.said(), "ensayo 0.2.0\nactivar 0.2.0\nabierto 0.2.0 --keeper|una pagina\n");
+        m.whole(&[&new]);
+        assert_eq!((m.state().tries, m.state().good), (0, 1));
+    }
+
+    fn keeper_relaunches() {
+        for (name, mode, opens) in [("reinicia", "bien", "0.2.0"), ("reinicia-mal", "ensayo-muere", "0.1.0")] {
+            let m = Machine::new(name);
+            let mut first = Command::new(m.exe());
+            first.args(["--keeper", "--incognito", "una pagina"]).stdin(Stdio::piped()).stdout(Stdio::null()).creation_flags(NO_WINDOW);
+            let mut first = first.spawn().unwrap();
+            wait_for(|| m.log().contains("abierto"));
+            m.said();
+            // Llega mientras esta abierto.
+            m.publish("0.2.0", mode);
+            m.set("reiniciar", "");
+            drop(first.stdin.take());
+            first.wait().unwrap();
+            // Sin las direcciones ni incognito: lo abierto vuelve con la sesion.
+            let reopened = format!("abierto {opens} --keeper\n");
+            wait_for(|| m.log().contains(&reopened));
+            let said = m.said();
+            assert!(said.starts_with("lista Some(\"0.2.0\")\nensayo 0.2.0\n") && said.ends_with(&reopened), "{name}: {said}");
+            assert_eq!(said.matches("abierto").count(), 1, "{said}");
+            assert_eq!(m.running(), opens);
+        }
+    }
+
+    fn keeper_confirms() {
+        let m = Machine::new("al-minuto");
+        m.publish("0.2.0", "bien");
+        assert_eq!(m.update(), 0);
+        let open = |after: u64| {
+            let mut env = env(&m.root, &m.exe(), "0.2.0");
+            env.now = NOW + after;
+            Keeper::with(env, &[]).unwrap()
+        };
+        let counted = || (m.state().tries, m.state().good);
+        let mut keeper = open(1000);
+        assert!(!keeper.tick(None) && !keeper.tick(Some(Duration::from_secs(59))));
+        // Cerrado sin ventana pintada no dice nada.
+        keeper.closing(false);
+        assert_eq!(counted(), (1, 1));
+        assert!(keeper.tick(Some(Duration::from_secs(60))));
+        assert_eq!(counted(), (0, 2));
+        assert!(!keeper.tick(Some(Duration::from_secs(90))));
+        keeper.closing(true);
+        assert_eq!(counted(), (0, 2));
+        drop(keeper);
+        // Cerrado antes del minuto con la ventana ya pintada: cuenta como bueno.
+        let mut keeper = open(2000);
+        keeper.closing(true);
+        assert_eq!(counted(), (0, 3));
     }
 }

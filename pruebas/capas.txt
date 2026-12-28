@@ -60,7 +60,7 @@ crate sillar-pool       0
 # El instalador de Windows: solo lo usa la aplicacion.
 crate sillar-setup      3  sillar-sys sillar-strings
 # Poner la version nueva y volver: verifica (update), escribe lo que el instalador (setup).
-crate sillar-upgrade    5  sillar-sys sillar-setup sillar-update dev:sillar-crypto
+crate sillar-upgrade    5  sillar-sys sillar-setup sillar-strings sillar-update dev:sillar-crypto
 # Un solo navegador por perfil.
 crate sillar-instance   3  sillar-sys sillar-strings
 # Archivos del perfil que se reescriben enteros.
@@ -231,7 +231,7 @@ crate sillar-host       9  sillar-sys sillar-replace sillar-crypto sillar-url si
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost sillar-question-guard dev:sillar-compositor
+crate sillar         11  sillar-chrome-a11y sillar-chrome-paint sillar-sys sillar-replace sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater sillar-upgrade dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto dev:sillar-mediahost sillar-question-guard dev:sillar-compositor
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

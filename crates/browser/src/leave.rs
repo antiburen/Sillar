@@ -85,6 +85,10 @@ impl App {
         // La pregunta en curso por otra orden del usuario vale para esta: preguntar otra vez
         // reiniciaria su plazo y, insistiendo, una pagina que no contesta no se cerraria nunca.
         if matches!((&tab.leaving, &l), (Some(Leave::Cmd(_)), Leave::Cmd(_))) {
+            // Otra orden en lugar de salir: el reinicio para actualizar se abandona.
+            if matches!(tab.leaving, Some(Leave::Cmd(Cmd::Exit))) && !matches!(l, Leave::Cmd(Cmd::Exit)) {
+                self.s.keeper.cancel_restart();
+            }
             tab.leaving = Some(l);
             return true;
         }
@@ -291,6 +295,9 @@ impl App {
     fn leave_answered(&mut self, el: &EventLoop, w: usize, t: usize, go: bool) {
         let tb = &mut self.windows[w].tabs[t];
         let Some(l) = tb.leaving.take() else { return };
+        if !go {
+            self.s.keeper.cancel_restart();
+        }
         if !go && l.by_page() {
             tb.leave_refused = Some(tb.input_seq);
         }

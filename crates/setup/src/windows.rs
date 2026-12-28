@@ -66,7 +66,8 @@ impl Ui for Boxes {
 fn paths(profile: Option<PathBuf>) -> io::Result<Paths> {
     let folders = win::folders()?;
     let temp = std::env::temp_dir();
-    Ok(Paths { install: folders.programs.join("Sillar"), start_menu: folders.start_menu, desktop: folders.desktop, temp, profile })
+    let updates = sillar_sys::system::local_data_dir().ok().map(|d| d.join("Sillar").join("Actualizaciones"));
+    Ok(Paths { install: folders.programs.join("Sillar"), start_menu: folders.start_menu, desktop: folders.desktop, temp, profile, updates })
 }
 
 /// El registro del usuario y sus carpetas, para quien cambie de version la copia instalada.

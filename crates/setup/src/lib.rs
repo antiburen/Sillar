@@ -90,6 +90,8 @@ pub struct Paths {
     pub temp: PathBuf,
     /// El perfil del navegador, si se sabe donde esta.
     pub profile: Option<PathBuf>,
+    /// La carpeta de las descargas de versiones nuevas, si se sabe donde esta.
+    pub updates: Option<PathBuf>,
 }
 
 impl Paths {

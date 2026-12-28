@@ -40,6 +40,7 @@ dependencies = [
  "sillar-sys-gpu",
  "sillar-text",
  "sillar-updater",
+ "sillar-upgrade",
  "sillar-url",
  "sillar-webapi",
  "sillar-webgl",
@@ -1008,6 +1009,7 @@ version = "0.1.0"
 dependencies = [
  "sillar-crypto",
  "sillar-setup",
+ "sillar-strings",
  "sillar-sys",
  "sillar-update",
 ]

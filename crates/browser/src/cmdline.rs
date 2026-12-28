@@ -67,6 +67,8 @@ pub struct Options {
     /// `--con-documento-flotante` (oculta, solo con `--prueba=`): `documentPictureInPicture`, que
     /// para las webs sigue apagado mientras no se pueda mover a su ventana un video ya cargado.
     pub document_pip: bool,
+    /// El ensayo de una version nueva: la ventana no se ve.
+    pub hidden: bool,
 }
 
 impl Options {

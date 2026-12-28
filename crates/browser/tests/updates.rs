@@ -159,3 +159,123 @@ fn notice_menu_entry_and_get_it() {
     assert_eq!(code, 0, "{log}");
     assert_eq!(titles.trim().rsplit(' ').next().unwrap().parse::<i32>().unwrap(), number(lines[0]) + 36, "{titles} {log}");
 }
+
+/// Con la version nueva fingida como lista para ponerse (`version.prueba`; no se instala nada):
+/// reiniciar pregunta a las paginas y avisa de lo que se pierde, un lector no lo hace solo, y la
+/// barra cuenta la vuelta atras o la sesion que no se restauro.
+#[test]
+fn restart_to_update_and_what_the_bar_tells() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let port = server();
+    let dir = std::env::temp_dir().join(format!("sillar-reiniciar-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let profile = dir.join("perfil");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(profile.join("actualizaciones.prueba"), "lista 9.9.9\n").unwrap();
+    let preview = |text: &str| std::fs::write(profile.join("version.prueba"), text).unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+    let run = |script: String| {
+        std::fs::write(dir.join("guion.txt"), script).unwrap();
+        for old in ["titulos.txt", "pestanas.txt", "menu.txt", "lector.txt", "prueba.log"] {
+            let _ = std::fs::remove_file(dir.join(old));
+        }
+        let opts = Options {
+            profile_dir: Some(profile.clone()),
+            custom_profile: true,
+            test_script: Some(dir.join("guion.txt")),
+            window_size: Some((900, 600)),
+            scale: Some(1.0),
+            lang: Some(sillar_strings::Lang::Es),
+            child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+            no_gpu: true,
+            ..Options::default()
+        };
+        assert_eq!(sillar::app::run(opts, Instant::now()), 0, "{}", read("prueba.log"));
+        let log = read("prueba.log");
+        assert!(!log.contains("no hay") && !log.contains("desconocida"), "{log}");
+    };
+    let restart = sillar_strings::UPDATE_RESTART.es;
+    let about = "navegar sillar://ajustes/\nesperar_carga\nrueda 450 400 -48\nesperar 500\n";
+
+    // Un lector de pantalla lo ve, pero ni desde el menu ni desde Configuracion reinicia el solo.
+    preview("lista 9.9.9\n");
+    run(format!(
+        "navegar http://127.0.0.1:{port}/uno\nesperar_carga\nclic_pregunta menu\nesperar_menu\nmenu menu.txt\n\
+         lector pulsar menuitem \"{restart}\"\nesperar 500\ntecla escape\n{about}lector pulsar button \"{restart}\"\nesperar 800\narbol lector.txt\n\
+         pestanas pestanas.txt\nsalir\n"
+    ));
+    assert!(read("menu.txt").contains("Page(Restart)"), "{}", read("menu.txt"));
+    assert!(!profile.join("reinicio.prueba").exists() && !profile.join("reanudar").exists(), "{}", read("lector.txt"));
+    // Cerrado con la ventana pintada: el arranque se da por bueno.
+    assert!(profile.join("confirmado.prueba").exists());
+
+    // La pagina con cambios pregunta, y quedarse deja todo como estaba. Con una ventana de incognito,
+    // la primera vez solo avisa.
+    run(format!(
+        "navegar http://127.0.0.1:{port}/antes\nesperar_carga\nnavegar http://127.0.0.1:{port}/cambios\nesperar_carga\njs window.onbeforeunload = e => e.preventDefault()\nclic 450 400\n\
+         esperar 500\nsalida cancelar\nclic_pregunta menu\nesperar_menu\nclic_menu Page(Restart)\nesperar 1000\npestanas pestanas.txt\n\
+         titulo titulos.txt\nsalida salir\ntecla ctrl+shift+n\nventana 1\nesperar 500\nventana 0\ntecla ctrl+t\n{about}clic_pregunta reiniciar\nesperar 800\n\
+         capturar aviso_reinicio.png\ntitulo titulos.txt\nclic_pregunta reiniciar\nesperar 2000\nsalir\n"
+    ));
+    assert_eq!(read("titulos.txt").lines().count(), 2, "con el primer clic sigue abierto: {}", read("titulos.txt"));
+    assert!(profile.join("reinicio.prueba").exists() && profile.join("reanudar").exists(), "{}", read("prueba.log"));
+
+    // Tras el reinicio vuelve la sesion aunque no este puesto «continuar donde lo dejaste», y una vez.
+    preview("vuelta 0.3.0 0.2.0\n");
+    let after = format!("navegar http://127.0.0.1:{port}/tras\nesperar_carga\n");
+    run(format!(
+        "esperar 800\npestanas pestanas.txt\n{after}{}capturar vuelta.png\nclic_pregunta entendido\n{}tecla ctrl+1\nesperar 300\ntecla alt+left\nesperar_titulo antes 60\nsalir\n",
+        height("con"),
+        height("sin")
+    ));
+    let number = |line: &str| line.rsplit(' ').next().unwrap().parse::<i32>().unwrap();
+    let titles = read("titulos.txt");
+    let lines: Vec<&str> = titles.lines().collect();
+    assert_eq!(number(lines[1]) - number(lines[0]), 36, "la barra se quita: {titles}");
+    assert!(!profile.join("reanudar").exists());
+    assert_eq!(read("pestanas.txt").trim().replace("settings", "ajustes"), "127.0.0.1 ajustes*", "{}", read("prueba.log"));
+
+    // Dos arranques sin llegar: se abre sin la sesion, y sin contestar no se pierde.
+    std::fs::remove_file(profile.join("version.prueba")).unwrap();
+    run(format!("orden inicio_continuar\nesperar 300\nnavegar http://127.0.0.1:{port}/guardada\nesperar_carga\nsalir\n"));
+    preview("sin-sesion\n");
+    // Tampoco al volver a abrir ventana con solo una de incognito.
+    let again = "tecla ctrl+shift+n\nventana 1\nesperar 500\nventana 0\ncerrar_ventana\nventana 0\nesperar 300\ntecla ctrl+n\nesperar 500\nventana 1\npestanas otra.txt\n";
+    run(format!("esperar 800\npestanas pestanas.txt\ncapturar sin_sesion.png\n{again}salir\n"));
+    assert_eq!(read("pestanas.txt").trim(), "nueva-pestana*", "{}", read("prueba.log"));
+    assert_eq!(read("otra.txt").trim(), "incognito: nueva-pestana* | nueva-pestana*", "{}", read("prueba.log"));
+    // Sigue ofrecida, y al restaurarla vuelve en su ventana.
+    run("esperar 800\nclic_pregunta restaurar\nesperar 500\nventana 1\nesperar_titulo guardada 60\ntitulo titulos.txt\nsalir\n".into());
+    assert_eq!(read("titulos.txt").trim(), "guardada", "{}", read("prueba.log"));
+
+    if let Some(keep) = std::env::var_os("SILLAR_CAPTURAS") {
+        for name in ["aviso_reinicio.png", "vuelta.png", "sin_sesion.png"] {
+            let _ = std::fs::copy(dir.join(name), std::path::Path::new(&keep).join(name));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// El ensayo de `--ensayo` con el navegador entero: sale con 0 tras pintar una pagina en un renderizador,
+/// sin ventana a la vista, y no deja nada.
+#[cfg(windows)]
+#[test]
+fn the_rehearsal_of_a_new_version_runs_and_leaves_nothing() {
+    if sandbox::is_sandboxed_child() {
+        return;
+    }
+    let mut folder = None;
+    let code = sillar_upgrade::rehearse(|asked| {
+        let opts = Options {
+            hidden: true,
+            child_launch: Some(ChildLaunch { renderer: args("engine_child_entry"), media: args("media_child_entry"), gpu: args("gpu_child_entry") }),
+            ..sillar::app::parse_args(asked)
+        };
+        folder = opts.test_script.as_ref().and_then(|s| s.parent()).map(std::path::Path::to_path_buf);
+        sillar::app::run(opts, Instant::now())
+    });
+    assert_eq!(code, 0);
+    assert!(!folder.unwrap().exists());
+}

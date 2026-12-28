@@ -206,6 +206,7 @@ impl<T: Clone + PartialEq> Reader<T> {
         }
     }
 
+    #[cfg(any(windows, test))]
     fn with(mut platform: Box<dyn Platform>, inbox: Arc<Inbox>, wake: Arc<dyn Fn() + Send + Sync>) -> Reader<T> {
         let ask = Reader::<T>::asking(&inbox, &wake);
         let queue = inbox.clone();
@@ -216,6 +217,7 @@ impl<T: Clone + PartialEq> Reader<T> {
         Reader { platform: Some(platform), inbox, ask, ..Reader::detached() }
     }
 
+    #[cfg(any(windows, test))]
     fn asking(inbox: &Arc<Inbox>, wake: &Arc<dyn Fn() + Send + Sync>) -> Arc<dyn Fn() + Send + Sync> {
         let (inbox, wake) = (inbox.clone(), wake.clone());
         Arc::new(move || {

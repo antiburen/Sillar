@@ -374,7 +374,7 @@ impl App {
     /// desplazamiento, un archivo pequeno con el de cada entrada actual.
     fn save_tab_history(&mut self) {
         let (mut stamps, mut scrolls, mut forms, mut tabs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        if self.s.profile.settings.startup == profile::STARTUP_CONTINUE {
+        if self.s.profile.settings.startup == profile::STARTUP_CONTINUE || self.s.keeper.restarting() {
             let cookies = self.s.normal.client.cookies();
             for (w, (_, kept)) in self.kept_tabs().into_iter().enumerate() {
                 for (i, tab) in kept.into_iter().enumerate() {
@@ -530,7 +530,7 @@ impl App {
     fn save_tab_storage(&mut self) {
         let mut stamps = Vec::new();
         let mut stores = Vec::new();
-        if self.s.profile.settings.startup == profile::STARTUP_CONTINUE {
+        if self.s.profile.settings.startup == profile::STARTUP_CONTINUE || self.s.keeper.restarting() {
             let cookies = self.s.normal.client.cookies();
             let stays = |origin: &str| Url::parse(origin).ok().and_then(|u| u.host_str().map(|h| !cookies.clears_on_exit(h))) == Some(true);
             for (w, (_, tabs)) in self.kept_tabs().into_iter().enumerate() {

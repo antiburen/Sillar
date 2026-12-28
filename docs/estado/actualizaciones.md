@@ -1,9 +1,8 @@
 # actualizaciones
 
-**Resumen:** el navegador ya sabe buscar, avisar y, en la copia instalada, dejar la version nueva descargada
-y comprobada, pero **hoy no hace nada de eso**: no hay claves raiz (`TRUST` sin definir), asi que no hace
-ninguna peticion y Configuracion lo dice. Lo que pone la version nueva y vuelve atras (`sillar-upgrade`) esta
-hecho y probado con programas de mentira, pero **el navegador aun no lo llama**: no instala nada.
+**Resumen:** el navegador ya sabe buscar, avisar y, en la copia instalada, descargar, comprobar, poner la
+version nueva y volver a la anterior si no arranca, pero **hoy no hace nada de eso**: no hay claves raiz
+(`TRUST` sin definir), asi que no hace ninguna peticion ni cambia ningun archivo, y Configuracion lo dice.
 
 ## Buscar y avisar (`sillar-updater`)
 
@@ -51,7 +50,8 @@ tras buscar con el boton.
   toca.
 
 Falta o no cubre:
-- «Lista» solo lo dice; el boton sigue siendo «Obtener» hasta que el navegador llame a `sillar-upgrade`.
+- «Obtener» solo queda cuando lo descargado no se puede poner (una version mala o que ha de esperar, o la
+  puesta aun sin tres arranques buenos); entonces la linea de estado sigue diciendo «listo para instalar».
 - No se guarda que la descarga fallo: tras reiniciar se ve «hay version nueva» hasta el siguiente intento.
 - El cerrojo y los intentos valen por instalacion, no entre usuarios (cada uno tiene su carpeta).
 - No se ha probado contra los servidores de publicacion de verdad ni con una red de uso medido real.
@@ -73,17 +73,23 @@ instalador solo vale en su sesion de Windows; el archivo vale tambien entre sesi
    guardado (firma, epoca, serie, caducidad, version mayor, que no sea una mala), copia el paquete a
    `sillar-nuevo.exe` y comprueba tamano y SHA-256 desde un manejador que no deja escribir, borrar ni renombrar y
    que no suelta hasta salir.
-2. Lo lanza con `--ensayo` (60 s). Si muere, se cuelga o el sistema no lo deja arrancar, se borra y no se ha
-   cambiado nada; se reintenta al dia siguiente y a la tercera es mala.
+2. Lo lanza con `--ensayo` (60 s). Si falla, se borra y no se ha cambiado nada. Si muere o se cuelga se
+   reintenta al dia siguiente y a la tercera es mala. Si el sistema no lo deja arrancar (Smart App Control,
+   antivirus) o no hay sitio en el disco, **no cuenta contra la version**: se reintenta a los 7 dias. Sin sitio
+   es: no cabe la copia, el ensayo sale con 112 o muere con menos de 200 MiB libres.
 3. Copia `sillar.exe` a `sillar-anterior.exe`, lo apunta y lanza `sillar-nuevo.exe --activar <argumentos>`.
 4. Este espera a que su entrada estandar se cierre (el viejo ha salido), se abre sin dejar escribir ni borrar, se
    resume y se renombra **por ese manejador** sobre `sillar.exe`. Pone licencias y version en el registro y lo
    lanza. Si no puede en 30 s (algo tiene abierto el programa), lanza el que habia y no insiste en una hora.
-5. La nueva cuenta cada arranque al empezar y lo pone a cero cuando esta bien. Tras tres seguidos sin llegar,
-   lanza `sillar-anterior.exe --activar`, que vuelve por el mismo camino; su version queda apuntada como mala.
+5. La nueva cuenta cada arranque al empezar y lo pone a cero cuando esta bien. Tras dos seguidos sin llegar,
+   el tercero abre **sin restaurar la sesion** y la ofrece en la barra de avisos; la guardada no se pisa hasta
+   que ese arranque este bien. Tras tres, lanza `sillar-anterior.exe --activar`, que vuelve por el mismo camino;
+   su version queda apuntada como mala. Una vuelta que no se consigue en 3 dias se abandona: se sigue con la
+   puesta, se guarda la anterior y puede entrar una version mas nueva, que volveria a la anterior y no a la rota.
    Otro arranque mientras el primero aun no esta bien (dos pulsaciones del icono) no cuenta, salvo pasados dos
    minutos. Si el que activa nunca llega a apuntar como acabo, se cuenta, y a la tercera la version es mala.
-6. La anterior se borra con la nueva puesta hace 7 dias y 3 arranques buenos.
+6. La anterior se borra con la nueva puesta hace 7 dias y 3 arranques buenos. Hasta esos 3 arranques buenos no
+   se pone otra encima.
 
 Nunca falta `sillar.exe`: el unico cambio es un renombrado. Cortado en cualquier paso, el arranque siguiente lo
 termina o lo deshace (probado cortando el proceso en cada uno, a la ida y a la vuelta).
@@ -93,24 +99,39 @@ encima de el, salvo que tenga un segundo enlace fisico, y entonces si. Por eso l
 enlace duro.
 
 Contrato entre versiones: `--ensayo`, `--activar` (primer argumento; espera al cierre de la entrada) y
-`cambio.estado`, al que solo se le anaden lineas (la primera no cambia).
+`cambio.estado`, al que solo se le anaden lineas (la primera no cambia; lineas nuevas: `aviso vuelta <v>` y
+`aviso bloqueada <v>`).
+
+### En el navegador (`Keeper`, de `sillar-upgrade`)
+
+- Orden del proceso principal: instalar o desinstalar, `--activar`, `--ensayo` y, solo entonces, contar el
+  arranque. Ni los procesos aislados ni el ensayo lo cuentan; la copia suelta y el modo de prueba no hacen nada.
+- Al arrancar, si hay una version descargada que se puede poner, se pone antes de abrir, sin preguntar. Con el
+  interruptor apagado, nada.
+- `--ensayo` es el navegador entero en modo de prueba sobre un perfil desechable en temporales, con la ventana
+  sin mostrar y sin GPU: un renderizador aislado carga una pagina `data:` y ha de pintar un fotograma en 40 s.
+- Bien: al minuto de pintar la primera ventana, o antes si el usuario cierra con ella pintada.
+- «Reiniciar para actualizar» (Configuracion y menu): cierre normal, con las preguntas de las paginas con cambios
+  (quedarse lo anula), y vuelve la sesion aunque no este puesto «continuar donde lo dejaste», con las cookies de
+  sesion. Con descargas en curso o incognito, la primera vez solo avisa. Si no se puede poner, se vuelve a abrir
+  la que habia. Un lector de pantalla no lo pulsa solo: se hace con el teclado.
+- La barra de avisos dice que se volvio a la anterior o que el sistema bloqueo la nueva, una vez.
+- Desinstalar borra de `Actualizaciones` solo lo nuestro, por nombre, y la carpeta si queda vacia.
 
 Falta o no cubre:
-- El navegador: `--ensayo`, llamar a `startup`, `started_well`, `prepare` y `activate`, y el boton. `startup` es
-  solo del proceso principal (no de renderizadores ni del ensayo). `started_well` deberia llamarse tambien cuando
-  el usuario cierra antes del minuto con la ventana ya pintada: si no, tres sesiones muy cortas vuelven atras.
-  El `Env` de `startup` se conserva hasta `started_well`. `startup` va despues de `run_if_asked` (desinstalar no
-  es un arranque). Si `hand_over` falla, el navegador ya esta cerrado: hay que volver a abrirlo.
-- No se ha probado con el programa de verdad ni en un equipo real (Defender, Smart App Control), ni
-  `Env::installed` ni el registro real.
+- No se ha probado con la copia instalada de verdad ni en un equipo real (Defender, Smart App Control), ni
+  `Env::installed` ni el registro real, ni de punta a punta con el navegador (no hay claves; una compilacion de
+  pruebas con claves de usar y tirar queda para la entrega 6).
+- Las pruebas del navegador fingen lo que hay que ensenar (`version.prueba` en el perfil): no instalan.
 - Un programa que corre como el mismo usuario puede cambiar `sillar.exe` directamente; esto no lo evita.
 - Con otra copia abierta, los arranques no se cuentan.
-- No distingue por que no llego a estar bien: tres caidas seguidas del navegador en el primer minuto (una pagina
-  que la sesion restaura, el perfil ocupado en otra sesion) tambien vuelven atras.
-- Mientras la vuelta esta pendiente y no se consigue (algo retiene el programa) no se instala ninguna otra.
+- No distingue por que no llego a estar bien: tres caidas seguidas del navegador en el primer minuto tambien
+  vuelven atras.
 - Los lanzamientos no van aislados y heredan los manejadores heredables del que lanza
   (`sillar_sys::install::program_command`): se llama sin renderizadores en creacion.
-- Desinstalar quita lo del cambio de version, no la carpeta de descargas.
+- Instalar a mano borra el estado del cambio, tambien las versiones malas.
+- Poner la version al arrancar o al reiniciar tarda (copiar, resumir y ensayar) sin ninguna ventana a la vista.
+- Si el que activa no puede abrirse (no es la copia instalada), no lanza nada.
 
 ## Volver a una version anterior (perfil con formato mas nuevo)
 

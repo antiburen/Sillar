@@ -1,7 +1,7 @@
 //! `--activar`: el programa que va a ser `sillar.exe` (la nueva, o la anterior que vuelve) se renombra a
 //! si mismo sobre el cuando el que lo lanzo ha salido, y lo lanza.
 
-use crate::state::Phase;
+use crate::state::{Notice, Phase};
 use crate::{Env, Step, files};
 use sillar_setup::{NEW_NAME, PREVIOUS_NAME};
 use sillar_sys::install::{open_to_rename, program_command, rename_open};
@@ -59,7 +59,7 @@ fn take_place(env: &mut Env, returning: bool) -> bool {
     if !renamed {
         state.postpone(new.version, env.now);
         if !returning {
-            state.settle();
+            state.abandon();
         }
         let _ = env.save(&state);
         return false;
@@ -67,6 +67,7 @@ fn take_place(env: &mut Env, returning: bool) -> bool {
     (env.cut)(Step::Renamed);
     if returning {
         state.settle();
+        state.notice = Some(Notice::Returned(new.version));
     } else {
         state.on_trial(env.now);
     }
