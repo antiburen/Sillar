@@ -338,7 +338,9 @@ impl Engine<'_> {
         f
     }
 
-    /// El relleno final forma parte del area desplazable.
+    /// El relleno forma parte del area desplazable, alrededor de las cajas de margen de lo que va
+    /// en flujo, con los margenes negativos restando (CSS Overflow 3, 2.2). Los bordes de borde
+    /// siguen contando por su cuenta en [`Self::finish_overflow`].
     pub fn scroll_padding(&self, f: &mut Frag, pd: Sides) {
         let mut r = Rect::new(f.border.l + pd.l, f.border.t + pd.t, 0.0, 0.0);
         let mut any = false;
@@ -349,9 +351,12 @@ impl Engine<'_> {
             }
             let m = margins(self.t.b(c.bx).style(), 0.0).used();
             // Una caja vacia cuyos margenes se atraviesan ya los dejo en la posicion de la siguiente
-            // (o en el alto del padre): sumar su margen inferior lo contaria dos veces.
-            let mb = if c.h == 0.0 && self.t.b(c.bx).is(EMPTY) { 0.0 } else { m.b.max(0.0) };
-            r = r.union(Rect::new(k.x, k.y, c.w + m.r.max(0.0), c.h + mb));
+            // (o en el alto del padre): sumar los verticales los contaria dos veces.
+            let (mt, mb) = if c.h == 0.0 && self.t.b(c.bx).is(EMPTY) { (0.0, 0.0) } else { (m.t, m.b) };
+            // La caja de margen es la de antes del desplazamiento de `position: relative`; la
+            // desplazada ya cuenta por su borde.
+            let (dx, dy) = crate::positioned::relative_offset(self.t.b(c.bx).style(), f.w - f.border.hor() - pd.hor(), None);
+            r = r.union(Rect::new(k.x - dx - m.l, k.y - dy - mt, (c.w + m.l + m.r).max(0.0), (c.h + mt + mb).max(0.0)));
             any = true;
         }
         for l in f.lines.iter().flat_map(|l| &l.lines) {
@@ -359,8 +364,8 @@ impl Engine<'_> {
             any = true;
         }
         if any {
-            r.w += pd.r;
-            r.h += pd.b;
+            (r.x, r.w) = (r.x - pd.l, r.w + pd.l + pd.r);
+            (r.y, r.h) = (r.y - pd.t, r.h + pd.t + pd.b);
             // Si junto al area de relleno sigue sin ancho o sin alto, no cuenta, como en Chrome.
             let all = f.overflow.union(r);
             if all.w > 0.0 && all.h > 0.0 {
