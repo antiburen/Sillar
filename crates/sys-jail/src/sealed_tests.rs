@@ -905,10 +905,14 @@ fn the_filter_reaches_threads_that_already_exist() {
     }
     passes(|| {
         let (go, wait) = mpsc::channel::<()>();
+        let (started, ready) = mpsc::channel::<()>();
         let other = std::thread::spawn(move || {
+            started.send(()).unwrap();
             wait.recv().unwrap();
             call("ioctl", [u64::MAX, 0, 0, 0, 0]).err()
         });
+        // Un hilo a medio arrancar aun reserva su pila de avisos, que el filtro no deja.
+        ready.recv().unwrap();
         prctl(k::PR_SET_NO_NEW_PRIVS, 1, 0).map_err(|e| e.to_string())?;
         install_filter().map_err(text)?;
         go.send(()).unwrap();
