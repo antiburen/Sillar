@@ -911,7 +911,9 @@ fn interpolation() {
     assert_eq!(lerp("flex-grow", "1", "2", 0.5), "1.5");
     assert_eq!(lerp("letter-spacing", "normal", "4px", 0.5), "2px");
     assert_eq!(lerp("aspect-ratio", "1 / 1", "4 / 1", 0.5), "2 / 1");
-    assert_eq!(lerp("display", "block", "none", 0.9), "none");
+    // `none` solo vale en su extremo (CSS Display 4, 2.9).
+    assert_eq!(lerp("display", "block", "none", 0.9), "block");
+    assert_eq!(lerp("display", "block", "none", 1.0), "none");
     assert_eq!(lerp("visibility", "visible", "hidden", 0.99), "visible");
     assert_eq!(lerp("visibility", "hidden", "visible", 0.01), "visible");
     assert_eq!(lerp("visibility", "hidden", "collapse", 0.4), "hidden");

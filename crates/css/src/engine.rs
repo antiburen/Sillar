@@ -3274,8 +3274,23 @@ pub fn interpolate(from: &PropertyValue, to: &PropertyValue, t: f32) -> Property
         };
         return PropertyValue::visibility(v);
     }
+    if let Some(v) = shown_while(from, to, t) {
+        return v;
+    }
     let v = from.lerp(to, t).unwrap_or_else(|| if t < 0.5 { from.clone() } else { to.clone() });
     if (0.0..=1.0).contains(&t) { v } else { in_range(v) }
+}
+
+/// `display: none` y `content-visibility: hidden` solo valen en su extremo: en medio manda el
+/// otro, para que lo que entra o sale se vea durante toda la animacion (CSS Display 4, 2.9).
+fn shown_while(from: &PropertyValue, to: &PropertyValue, t: f32) -> Option<PropertyValue> {
+    use PropertyValue as V;
+    let hides = |v: &PropertyValue| matches!(v, V::display(Display::None) | V::content_visibility(ContentVisibility::Hidden));
+    if !matches!(from, V::display(_) | V::content_visibility(_)) || hides(from) == hides(to) {
+        return None;
+    }
+    let (hidden, shown, at) = if hides(from) { (from, to, t) } else { (to, from, 1.0 - t) };
+    Some(if at <= 0.0 { hidden.clone() } else { shown.clone() })
 }
 
 /// Un tamano de fondo sin lados negativos.
