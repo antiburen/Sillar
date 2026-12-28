@@ -320,3 +320,21 @@ fn delegar_en_un_generador_no_crea_resultados() {
     // Con un objeto resultado por valor serian mil mas.
     assert!(made < 100, "{made} objetos");
 }
+
+/// Lo buscado en la tabla de una funcion larga se guarda: vale para su sitio y para ninguno mas,
+/// tampoco para otra funcion compilada despues de soltar aquella.
+#[test]
+fn posiciones_guardadas_de_funciones_largas() {
+    let mut rt = runtime();
+    let line = "+e.stack.split('\\n')[1].split(':').at(-2)";
+    let body: String = (0..80).map(|i| format!("  if (n === {i}) throw new Error('x');\n")).collect();
+    ev_in(&mut rt, &format!("function f(n) {{\n{body}}}\nglobalThis.at = (g, n) => {{ try {{ g(n) }} catch (e) {{ return {line} }} }};"));
+    let want = "for (let r = 0; r < 3; r++) for (let n = 0; n < 80; n++) if (at(f, n) !== n + 2) bad.push(n); bad.join()";
+    assert_eq!(ev_in(&mut rt, &format!("var bad = []; {want}")), "");
+    // `new Function` pone dos lineas delante del cuerpo.
+    for pad in 0..40 {
+        let src = format!("const g = new Function('n', 'n = n;\\n'.repeat(40) + '\\n'.repeat({pad}) + 'throw new Error()'); at(g, 0)");
+        assert_eq!(ev_in(&mut rt, &format!("{{ {src} }}")), (43 + pad).to_string());
+        rt.collect_garbage();
+    }
+}

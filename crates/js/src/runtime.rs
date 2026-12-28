@@ -8,7 +8,7 @@ use crate::strings::{Str, StrBuf, View};
 use crate::value::*;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -237,6 +237,9 @@ pub(crate) const NO_DST: u32 = u32::MAX;
 /// (medido en Chrome 159 hasta 16 M), pero una clave de cientos de MB se copiaria entera en cada
 /// error: las mas largas se abrevian como V8 abrevia las descripciones de simbolo.
 const ERR_KEY_MAX: usize = 1024;
+/// Tablas de posiciones que se recorren sin mas, y posiciones que se guardan de las mas largas.
+const SHORT_POS_TABLE: usize = 96;
+const POS_CACHE: usize = 16;
 /// V8 (medido en Chrome 159): una descripcion de simbolo de mas de 128 unidades se escribe como
 /// sus primeras 56, `...<omitted>...` y las ultimas 56.
 const ERR_SYMBOL_MAX: usize = 128;
@@ -570,6 +573,8 @@ pub struct Runtime {
     /// Forma inicial de los RegExp, forma de RegExp.prototype y ranura de su `exec`.
     pub(crate) regex_shapes: Option<(ShapeId, ShapeId, u32)>,
     pub(crate) json_shapes: crate::builtins::json::ShapeCache,
+    /// Ver [`Runtime::frame_pos`]; vacio hasta la primera pila con una funcion larga.
+    pos_cache: Vec<Option<(Weak<Code>, u32, u32)>>,
     pub(crate) small_ints: Vec<StrId>,
     pub(crate) in_gc: bool,
     /// Arrays en proceso de `join` (corta los ciclos).
@@ -734,6 +739,7 @@ impl Runtime {
             legacy_input: None,
             regex_shapes: None,
             json_shapes: Default::default(),
+            pos_cache: Vec::new(),
             small_ints: Vec::new(),
             in_gc: false,
             join_stack: Vec::new(),
@@ -1651,12 +1657,34 @@ impl Runtime {
         let parts: Vec<String> = code.inferred.iter().map(|&s| text(self.heap.str_flat(s))).filter(|p| !p.is_empty()).collect();
         parts.join(".")
     }
+    /// `find_pos` de la instruccion `pc` de `code`. Recorre la tabla entera de la funcion, y quien
+    /// lanza en bucle la pide en cada vuelta para los mismos sitios: las de tablas largas se
+    /// guardan. La referencia debil impide que otra funcion ocupe esa direccion mientras este.
+    fn frame_pos(&mut self, code: &Rc<Code>, pc: u32) -> u32 {
+        if code.pos.len() <= SHORT_POS_TABLE {
+            return crate::bytecode::find_pos(&code.pos, pc);
+        }
+        let at = Rc::as_ptr(code).cast::<u8>();
+        let slot = (at as usize >> 4 ^ pc as usize) % POS_CACHE;
+        if let Some(Some((c, p, pos))) = self.pos_cache.get(slot)
+            && *p == pc
+            && std::ptr::addr_eq(c.as_ptr(), at)
+        {
+            return *pos;
+        }
+        let pos = crate::bytecode::find_pos(&code.pos, pc);
+        if self.pos_cache.is_empty() {
+            self.pos_cache.resize(POS_CACHE, None);
+        }
+        self.pos_cache[slot] = Some((Rc::downgrade(code), pc, pos));
+        pos
+    }
     /// La linea de un marco del script, como V8, con `prefix` delante (`async `). Falso si no hay
     /// tal funcion.
     fn frame_line(&mut self, out: &mut String, prefix: &str, func: ObjId, pc: u32, flags: u8, this: Value) -> bool {
         let Some(code) = self.heap.func(func).map(|d| d.code.clone()) else { return false };
         let src = &code.consts.source;
-        let pos = crate::bytecode::find_pos(&code.pos, pc.saturating_sub(1));
+        let pos = self.frame_pos(&code, pc.saturating_sub(1));
         let (l, c) = src.line_col(pos.max(code.src.0));
         // Codigo dinamico: V8 lo situa por quien lo pidio, salvo que se ponga nombre, y
         // llama `eval` a lo que no lo tiene (tambien a la funcion de `new Function`).
