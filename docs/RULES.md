@@ -29,6 +29,8 @@ Chromium is a reference for architecture and behavior, never a dependency.
      13.5, 14.1, 16.1, 16.3, 16.4, 17.2 and 18.3; BSD, notice in `THIRD-PARTY-NOTICES.txt` 1.7). Only the numbers; no code of the RFC.
    - `crates/tls/src/rfc8448.rs` (test data only): handshake traces from RFC 8448 (Copyright (c) 2019 IETF Trust and the
      document authors, under the IETF Trust Legal Provisions; notice in the file header).
+   - `crates/crypto/data/`: the list of certificate authorities of Mozilla (`certdata.txt` of NSS, MPL 2.0) converted to our
+     format, with its distrust dates; origin, date and notice next to it. Used where the system has no validator of its own.
    - Short test vectors of cryptographic algorithms published in RFCs (IETF Trust Legal Provisions) and by NIST (public
      domain), inside the tests of `sillar-crypto`, `sillar-tls` and the crates that use them, each with its document and
      section next to it. Only inputs and expected outputs; no code. Large suites (Wycheproof) stay outside the tree.
@@ -48,6 +50,7 @@ Chromium is a reference for architecture and behavior, never a dependency.
    - `sillar-sys-devices`: speech synthesis, location, sensors, game pads and passkeys (FFI), and nothing else.
    - `sillar-sys-jail`: what an isolated process on Linux takes away from itself (`seccomp`, Landlock, capabilities,
      resource limits), and nothing else. Its raw declarations are in `sillar-sys-ffi`.
+   - `sillar-sys-a11y`: what screen readers ask the system for (UI Automation on Windows), and nothing else.
    - `sillar-arch`: CPU instructions (prefetch, SIMD, and later things such as PCLMUL CRC). It never touches the operating
      system, so it works the same on Windows and Linux.
    - `sillar-jit-mem` (future, not created yet): executable memory for the JIT, never writable and executable at the same time.
@@ -55,14 +58,16 @@ Chromium is a reference for architecture and behavior, never a dependency.
    Every other crate inherits `unsafe_code = "forbid"` from the workspace lints, and `cargo x comprobar` rejects
    `unsafe` (and any `allow(unsafe_code)`) outside the list; every target root outside the list also carries
    `#![forbid(unsafe_code)]` (and each `lib.rs` `#![doc(test(attr(forbid(unsafe_code))))]`). FFI (`#[link]`, `extern`
-   blocks) only in `sillar-sys`, `sillar-sys-ffi`, `sillar-sys-gpu`, `sillar-sys-capture` and `sillar-sys-devices`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
+   blocks) only in `sillar-sys`, `sillar-sys-ffi`, `sillar-sys-gpu`, `sillar-sys-capture`, `sillar-sys-devices` and `sillar-sys-a11y`, no versioned linkable binaries, and build scripts only as approved, word for word. Each allowed crate keeps a small safe API (no caller can cause
    undefined behavior with valid Rust arguments), a `// SAFETY:` comment on every block, its own tests, and a security
    review on every change. Adding a crate to the list, or a new reason to an existing one, is a coordinator decision.
    SIMD only through `sillar_arch::simd`: a witness token that exists after the CPU has been detected, `simd_fn!` to declare
    the accelerated function (body in safe code), and loads and stores from references. No other route to intrinsics.
 4. **All web input is hostile.** No panics, no unbounded recursion, no memory allocations
    dictated by a size declared in the input. Explicit limits in constants.
-5. **Privacy by default.** No telemetry and no requests the user did not cause.
+5. **Privacy by default.** No telemetry and no requests the user did not cause. One exception: looking for a new version
+   once a day, on by default, announced the first time and with its switch in Settings; it says nothing about the user, the
+   version or the system.
    Third-party cookies blocked, storage partitioned by top-level site, HTTPS first.
 6. **Measured RAM.** Prefer arenas, u32 indexes and shared data. Caches have a budget in bytes.
 7. **What is not supported is declared** in `docs/estado/`; it is not faked with stubs that pretend to work.

@@ -71,4 +71,4 @@ No probado o pendiente:
 - Instalar, actualizar, quitar y purgar en un sistema de verdad; el disparador; nada con un AppArmor 3.0. Los
   guiones solo se han probado con órdenes de mentira (`crates/xtask/src/deb_guiones_pruebas.rs`).
 - La actualización desde la versión con `conffile`: no consta que se haya publicado ninguna.
-- Sin firma y sin repositorio. `Maintainer` va sin dirección de correo.
+- Sin firma y sin repositorio.

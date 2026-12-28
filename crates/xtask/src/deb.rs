@@ -213,13 +213,13 @@ fn paquete(raiz: &Path, binario: Vec<u8>, fecha: u64) -> Result<Paquete, String>
     datos.archivo(&format!("{documentos}/copyright"), leer("packaging/linux/debian/copyright")?)?;
     datos.archivo(&format!("{documentos}/THIRD-PARTY-NOTICES.txt"), leer("THIRD-PARTY-NOTICES.txt")?)?;
     // La version no lleva revision de Debian: es un paquete nativo y el registro se llama asi.
-    let cambios = format!("sillar ({version}) stable; urgency=medium\n\n  * Sillar {version}.\n\n -- sillar-dev <>  {dia_largo}\n");
+    let cambios = format!("sillar ({version}) stable; urgency=medium\n\n  * Sillar {version}.\n\n -- sillar-dev <support@sillar.dev>  {dia_largo}\n");
     datos.archivo(&format!("{documentos}/changelog.gz"), formatos::gzip(cambios.as_bytes()))?;
     let manual = texto("packaging/linux/sillar.1")?.replace("@VERSION@", &version.to_string()).replace("@FECHA@", &dia);
     datos.archivo("usr/share/man/man1/sillar.1.gz", formatos::gzip(manual.as_bytes()))?;
 
     let control = format!(
-        "Package: sillar\nVersion: {version}\nArchitecture: amd64\nMaintainer: sillar-dev\nInstalled-Size: {}\n\
+        "Package: sillar\nVersion: {version}\nArchitecture: amd64\nMaintainer: sillar-dev <support@sillar.dev>\nInstalled-Size: {}\n\
          Depends: {depende}\nRecommends: {RECOMIENDA}\nSuggests: {SUGIERE}\nProvides: www-browser\nSection: web\n\
          Priority: optional\nHomepage: {PORTADA}\nDescription: web browser written from scratch\n \
          Sillar is a web browser written from scratch in Rust, with no third-party crates.\n .\n \
