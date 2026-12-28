@@ -18,15 +18,28 @@ mod windows;
 mod tests;
 
 pub use command::{Action, Options, parse};
-pub use install::install;
+pub use install::{install, refresh, registered_version};
 pub use uninstall::{PROFILE_MARKERS, uninstall};
-pub use windows::run_if_asked;
+pub use windows::{run_if_asked, user_system};
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// Nombre del programa instalado.
 pub const EXE_NAME: &str = "sillar.exe";
+/// La version nueva, preparada junto al programa (`sillar-upgrade`).
+pub const NEW_NAME: &str = "sillar-nuevo.exe";
+/// La version anterior, por si hay que volver.
+pub const PREVIOUS_NAME: &str = "sillar-anterior.exe";
+/// Lo que se recuerda del cambio de version.
+pub const STATE_NAME: &str = "cambio.estado";
+/// Cerrojos del cambio de version, que se borran al cerrarse: el de quien cambia archivos y el de un arranque.
+pub const LOCK_NAME: &str = "cambio.cerrojo";
+pub const START_NAME: &str = "cambio.arranque";
+/// Lo que un cambio de version puede dejar en la carpeta del programa.
+pub(crate) const UPDATE_NAMES: [&str; 5] = [NEW_NAME, PREVIOUS_NAME, STATE_NAME, LOCK_NAME, START_NAME];
+/// El cerrojo (mutex con nombre) de quien cambia los archivos del programa: uno a la vez.
+pub const SETUP_LOCK: &str = "sillar.setup";
 
 /// Codigo de salida.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

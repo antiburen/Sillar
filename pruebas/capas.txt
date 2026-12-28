@@ -56,6 +56,8 @@ crate sillar-pool       0
 # Capa 1: red, analizadores y decodificadores.
 # El instalador de Windows: solo lo usa la aplicacion.
 crate sillar-setup      3  sillar-sys sillar-strings
+# Poner la version nueva y volver: verifica (update), escribe lo que el instalador (setup).
+crate sillar-upgrade    5  sillar-sys sillar-setup sillar-update dev:sillar-crypto
 # Un solo navegador por perfil.
 crate sillar-instance   3  sillar-sys sillar-strings
 # Archivos del perfil que se reescriben enteros.

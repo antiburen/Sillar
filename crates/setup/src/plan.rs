@@ -114,7 +114,8 @@ const LIST_HEADER: &str = "sillar-install 1";
 pub(crate) const MAX_LIST: u64 = 64 * 1024;
 
 /// Los archivos que puede haber puesto el instalador en su carpeta.
-pub(crate) const FILES: [&str; 3] = [crate::EXE_NAME, "LICENSE", "THIRD-PARTY-NOTICES.txt"];
+pub(crate) const FILES: [&str; 8] =
+    [crate::EXE_NAME, "LICENSE", "THIRD-PARTY-NOTICES.txt", crate::NEW_NAME, crate::PREVIOUS_NAME, crate::STATE_NAME, crate::LOCK_NAME, crate::START_NAME];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct List {

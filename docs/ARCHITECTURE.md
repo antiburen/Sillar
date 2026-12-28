@@ -417,6 +417,7 @@ page --WebGLRenderingContext (webapi)--> State::apply (webgl) --valid commands--
 | instance | sys, strings | one browser per profile: a second start hands what it was asked to the one already open |
 | updater | strings, sys, url, net, update | knowing that there is a new version: one anonymous signed check a day with its own network client; the installed copy downloads it and checks it, installing nothing; its state on disk and what the interface shows |
 | setup | sys, strings | the Windows installer inside the program: install, update and uninstall for one user, over replaceable folders, registry and questions |
+| upgrade | sys, setup, update | puts the downloaded version in place of the installed one and goes back if it does not start: verify, hold, trial run, one rename, start counter. Windows only |
 | sillar | all | application, user interface and process orchestration |
 | xtask | - | project tools (`cargo x`): checks, test levels and suite minimums |
 

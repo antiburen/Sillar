@@ -5,8 +5,12 @@ use crate::w32::gui::{self, GUID, User32};
 use crate::w32::{self, k32};
 use sillar_sys_ffi::com::{self, ComPtr};
 use sillar_sys_ffi::com_call;
+use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 w32::dll_api! { struct Advapi32 from "advapi32.dll" {
     fn RegSetKeyValueW(root: isize, key: *const u16, name: *const u16, kind: u32, data: *const u8, len: u32) -> i32;
@@ -20,6 +24,10 @@ w32::dll_api! { struct Notify from "shell32.dll" {
 
 w32::dll_api! { struct Loader from "kernel32.dll" {
     fn SetDefaultDllDirectories(flags: u32) -> i32;
+}}
+
+w32::dll_api! { struct Rename from "kernel32.dll" {
+    fn SetFileInformationByHandle(file: isize, class: i32, info: *const u8, len: u32) -> i32;
 }}
 
 const REG_SZ: u32 = 1;
@@ -131,6 +139,58 @@ pub fn create_shortcut(link: &Path, target: &Path, description: &str) -> io::Res
     }
 }
 
+/// Abre `path` para leerlo y poder renombrarlo con [`rename_open`]: mientras siga abierto nadie mas
+/// lo escribe, lo borra ni lo renombra. Vale para el programa que se esta ejecutando. Un enlace se abre
+/// a si mismo, no lo que senala.
+pub fn open_to_rename(path: &Path) -> io::Result<File> {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const DELETE: u32 = 0x0001_0000;
+    const SHARE_READ: u32 = 1;
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const WRITE_THROUGH: u32 = 0x8000_0000;
+    OpenOptions::new().access_mode(GENERIC_READ | DELETE).share_mode(SHARE_READ).custom_flags(OPEN_REPARSE_POINT | WRITE_THROUGH).open(path)
+}
+
+/// `FILE_RENAME_INFO`: el nombre sigue a la cabecera.
+#[repr(C)]
+struct RenameInfo {
+    replace: u32,
+    root: isize,
+    length: u32,
+    name: [u16; 1],
+}
+
+/// Renombra el archivo abierto con [`open_to_rename`] a la ruta completa `to`, sustituyendo lo que haya,
+/// en un solo paso. Falla si `to` se esta ejecutando y no tiene otro enlace fisico.
+pub fn rename_open(file: &File, to: &Path) -> io::Result<()> {
+    const FILE_RENAME_INFO: i32 = 3;
+    let name = w32::wide(to)?;
+    let at = std::mem::offset_of!(RenameInfo, name);
+    let bytes = at + name.len() * 2;
+    // En palabras de 64 bits, para que la cabecera quede alineada.
+    let mut buffer = vec![0u64; bytes.div_ceil(8)];
+    let len = u32::try_from(buffer.len() * 8).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let start = buffer.as_mut_ptr().cast::<u8>();
+    let api = Rename::get()?;
+    // SAFETY: `buffer` tiene `len` bytes, alineados, donde caben la cabecera y el nombre con su NUL; el
+    // manejador es de `file`, vivo durante la llamada.
+    let ok = unsafe {
+        start.cast::<u32>().write(1);
+        start.add(std::mem::offset_of!(RenameInfo, length)).cast::<u32>().write(((name.len() - 1) * 2) as u32);
+        std::ptr::copy_nonoverlapping(name.as_ptr(), start.add(at).cast::<u16>(), name.len());
+        (api.SetFileInformationByHandle)(file.as_raw_handle() as isize, FILE_RENAME_INFO, start, len)
+    };
+    w32::check(ok)
+}
+
+/// La orden para lanzar **sin aislar** otra copia del programa, al cambiar de version. Hereda lo que este
+/// proceso tenga heredable: solo se usa cuando no esta creando procesos aislados (antes de la primera
+/// ventana, tras el cierre o en el que activa).
+#[expect(clippy::disallowed_methods, reason = "el cambio de version lanza sin renderizadores en creacion")]
+pub fn program_command(program: &Path) -> Command {
+    Command::new(program)
+}
+
 /// Carpetas del usuario donde instala, segun Windows.
 #[derive(Debug, Clone)]
 pub struct Folders {
@@ -239,6 +299,24 @@ mod tests {
         let name: Vec<u8> = "destino-ñ.exe".encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert!(data.windows(name.len()).any(|w| w == name), "apunta al programa");
         assert!(create_shortcut(&d.join("no").join("x.lnk"), &target, "").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_open_file_is_renamed_over_another_and_nobody_else_touches_it() {
+        let d = scratch("renombrar");
+        let (from, to) = (d.join("nuevo-ñ.bin"), d.join("puesto.bin"));
+        std::fs::write(&from, b"nuevo").unwrap();
+        std::fs::write(&to, b"viejo").unwrap();
+        let held = open_to_rename(&from).unwrap();
+        assert!(OpenOptions::new().write(true).open(&from).is_err());
+        assert!(std::fs::remove_file(&from).is_err());
+        assert!(std::fs::rename(&from, d.join("otro")).is_err());
+        assert_eq!(std::fs::read(&from).unwrap(), b"nuevo", "leerlo si se puede");
+        rename_open(&held, &to).unwrap();
+        drop(held);
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"nuevo");
         let _ = std::fs::remove_dir_all(&d);
     }
 

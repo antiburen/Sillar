@@ -584,3 +584,70 @@ fn a_program_that_is_really_running() {
     assert!(child.wait().unwrap().success());
     assert_eq!((update, other, untouched, own, gone), (Exit::Running, Exit::Running, true, Exit::Done, true));
 }
+
+/// Lo que deja un cambio de version, completo o cortado a medias, incluidos los temporales del estado.
+fn leftovers(m: &Machine) -> Vec<PathBuf> {
+    // Los cerrojos quedan si se va la luz mientras estan abiertos.
+    let names =
+        [NEW_NAME, PREVIOUS_NAME, STATE_NAME, LOCK_NAME, START_NAME, "sillar-nuevo.exe.new", "sillar-anterior.exe.new", ".cambio.estado.0011223344556677.tmp"];
+    names
+        .map(|n| {
+            let path = m.paths.install.join(n);
+            fs::write(&path, "resto").unwrap();
+            path
+        })
+        .to_vec()
+}
+
+#[test]
+fn leftovers_of_a_version_change_are_uninstalled_and_reset_by_a_new_install() {
+    let mut m = machine();
+    let package = m.download("1.0.0");
+    assert_eq!(m.quiet(&package, &["--install"]), Exit::Done);
+    let list = fs::read_to_string(m.paths.install.join(LIST_NAME)).unwrap();
+    for name in [NEW_NAME, PREVIOUS_NAME, STATE_NAME] {
+        assert!(list.contains(&format!("file\t{name}\n")), "{name}: {list}");
+    }
+    // Instalar a mano empieza de cero.
+    let left = leftovers(&m);
+    let package = m.download("1.1.0");
+    assert_eq!(m.quiet(&package, &["--install"]), Exit::Done);
+    assert!(left.iter().all(|p| !p.exists()), "{left:?}");
+
+    // Desinstalar se lleva tambien lo de una instalacion cuya lista es de antes de los cambios de version,
+    // o sin lista: la carpeta queda quitada.
+    for list in [Some("sillar-install 1\nfile\tsillar.exe\nfile\tLICENSE\nfile\tTHIRD-PARTY-NOTICES.txt\n"), None] {
+        let package = m.download("1.1.0");
+        assert_eq!(m.quiet(&package, &["--install"]), Exit::Done);
+        leftovers(&m);
+        let file = m.paths.install.join(LIST_NAME);
+        match list {
+            Some(text) => fs::write(&file, text).unwrap(),
+            None => fs::remove_file(&file).unwrap(),
+        }
+        let installed = m.installed("1.1.0");
+        assert_eq!(m.quiet(&installed, &["--uninstall"]), Exit::Done);
+        assert!(!m.paths.install.exists());
+    }
+}
+
+#[test]
+fn after_a_version_change_the_licences_and_the_registry_say_the_new_one() {
+    let mut m = machine();
+    let package = m.download("1.0.0");
+    assert_eq!(m.quiet(&package, &["--install"]), Exit::Done);
+    let mut program = b"programa 2.0.0".to_vec();
+    program.extend_from_slice(b"licencia nuevaavisos nuevos");
+    program.extend_from_slice(&14u32.to_le_bytes());
+    program.extend_from_slice(&13u32.to_le_bytes());
+    program.extend_from_slice(TEXTS_MARK);
+    fs::write(m.paths.exe(), &program).unwrap();
+    refresh(&mut m.sys, &m.paths, "2.0.0").unwrap();
+    assert_eq!(registered_version(&m.sys).unwrap().as_deref(), Some("2.0.0"));
+    assert_eq!(fs::read_to_string(m.paths.install.join("LICENSE")).unwrap(), "licencia nueva");
+    assert_eq!(fs::read_to_string(m.paths.install.join("THIRD-PARTY-NOTICES.txt")).unwrap(), "avisos nuevos");
+    // Sin instalacion registrada no se escribe en el registro.
+    m.sys.values.clear();
+    refresh(&mut m.sys, &m.paths, "2.0.0").unwrap();
+    assert!(m.sys.values.is_empty());
+}

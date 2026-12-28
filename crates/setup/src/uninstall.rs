@@ -1,9 +1,9 @@
 //! Desinstalar: solo lo que dice la lista propia y ademas pondria este instalador.
 
 use crate::files::{self, Kind};
-use crate::install::{ASIDE, LINK_NAME, fail, read_list, same_file};
+use crate::install::{ASIDE, LINK_NAME, clear_update, fail, read_list, same_file};
 use crate::plan::{self, List, Value};
-use crate::{EXE_NAME, Exit, Options, Package, Paths, System, Ui};
+use crate::{EXE_NAME, Exit, Options, Package, Paths, System, UPDATE_NAMES, Ui};
 use sillar_strings as s;
 use std::fs;
 use std::io;
@@ -27,6 +27,12 @@ fn trusted(paths: &Paths) -> List {
         Some(mut list) => {
             list.files.retain(|f| plan::FILES.contains(&f.as_str()));
             list.values.retain(|v| ours.contains(v));
+            // Una lista de antes de los cambios de version no los nombra, y son nuestros.
+            for name in UPDATE_NAMES {
+                if !list.files.iter().any(|f| f == name) {
+                    list.files.push(name.into());
+                }
+            }
             list
         }
         // El del escritorio no se sabe si es nuestro: se queda.
@@ -100,6 +106,7 @@ pub(crate) fn remove_all(sys: &mut dyn System, paths: &Paths, list: &List, exe_m
         }
     }
     remove(&paths.install.join(plan::LIST_NAME));
+    clear_update(&paths.install);
     let ours = plan::registration(&paths.exe(), "", 0);
     let values: Vec<Value> = ours.into_iter().filter(|v| list.values.iter().any(|(k, n)| *k == v.key && *n == v.name)).collect();
     for v in &values {

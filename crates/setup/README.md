@@ -5,11 +5,14 @@ administrator rights. `sillar.exe --install` / `--uninstall` (first argument onl
 `sillar-setup*.exe`. The portable program is not affected.
 
 ## Allowed dependencies
-`sillar-sys` and `sillar-strings` (`pruebas/capas.txt`). Used only by the application.
+`sillar-sys` and `sillar-strings` (`pruebas/capas.txt`). Used by the application and `sillar-upgrade`.
 
 ## Public interface
 - `run_if_asked`: the entry point of the application; returns the exit code if the command line asked for setup.
 - `install` and `uninstall`, over `System` (registry, shortcuts, running programs), `Ui` (questions) and `Paths`.
+- `refresh`, `registered_version`, `user_system`, `SETUP_LOCK` and the names `NEW_NAME`, `PREVIOUS_NAME`,
+  `STATE_NAME`, `LOCK_NAME` and `START_NAME`: for `sillar-upgrade`, which changes the version of the installed copy. A new install removes
+  whatever a version change left behind, and uninstalling removes it too.
 - `parse` and `Options`: `--silent`, `--desktop-shortcut`, `--delete-profile`, `--allow-downgrade`, `--lang=`.
 - `Exit`: 0 done, 1 failed, 2 bad arguments, 3 Sillar or another setup running, 4 cancelled, 5 newer installed.
 

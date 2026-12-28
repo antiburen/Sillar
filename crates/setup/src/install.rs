@@ -2,7 +2,7 @@
 
 use crate::files::{self, Kind};
 use crate::plan::{self, Data, List, Value};
-use crate::{EXE_NAME, Exit, Options, Package, Paths, System, Ui, uninstall};
+use crate::{EXE_NAME, Exit, Options, Package, Paths, System, UPDATE_NAMES, Ui, uninstall};
 use sillar_strings as s;
 use std::fs;
 use std::io;
@@ -90,8 +90,14 @@ fn run(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, 
         copy(paths, &package.exe, existed, &mut placed)?;
     }
     placed.retain(|f| plan::FILES.contains(&f.as_str()));
-    if !placed.iter().any(|f| f == EXE_NAME) {
-        placed.push(EXE_NAME.into());
+    // Lo instalado a mano deja sin sentido un cambio de version a medias.
+    if !repair {
+        clear_update(&paths.install);
+    }
+    for name in [EXE_NAME].into_iter().chain(UPDATE_NAMES) {
+        if !placed.iter().any(|f| f == name) {
+            placed.push(name.into());
+        }
     }
 
     let size = placed.iter().filter_map(|f| fs::metadata(paths.install.join(f)).ok()).map(|m| m.len()).sum::<u64>();
@@ -110,6 +116,55 @@ fn run(sys: &mut dyn System, ui: &mut dyn Ui, paths: &Paths, package: &Package, 
         ui.info(if existed { s::SETUP_UPDATED } else { s::SETUP_INSTALLED });
     }
     Ok(Exit::Done)
+}
+
+/// Quita lo que haya dejado un cambio de version, con los temporales del estado. De un enlace se va el enlace.
+pub(crate) fn clear_update(folder: &Path) {
+    for name in UPDATE_NAMES {
+        let path = folder.join(name);
+        let _ = fs::remove_file(files::staged(&path));
+        let _ = fs::remove_file(path);
+    }
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    let prefix = format!(".{}.", crate::STATE_NAME);
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".tmp")) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// La version apuntada en «Aplicaciones instaladas».
+pub fn registered_version(sys: &dyn System) -> io::Result<Option<String>> {
+    sys.string(plan::UNINSTALL_KEY, "DisplayVersion")
+}
+
+/// Tras poner otra version en su sitio: sus licencias, la lista y lo que dice el registro de ella.
+/// Se puede repetir. Sin instalacion registrada, el registro no se toca.
+pub fn refresh(sys: &mut dyn System, paths: &Paths, version: &str) -> io::Result<()> {
+    files::expect(&paths.install, Kind::Folder)?;
+    let exe = paths.exe();
+    let program = files::read_small(&exe, MAX_EXE).ok_or_else(|| io::Error::other("the program could not be read"))?;
+    let mut added = Vec::new();
+    if let Some((license, notices)) = appended(&program) {
+        for (name, data) in [(plan::FILES[1], license), (plan::FILES[2], notices)] {
+            files::write_whole(&paths.install.join(name), data)?;
+            added.push(name);
+        }
+    }
+    if let Some(mut list) = read_list(paths) {
+        for name in added.into_iter().chain([EXE_NAME]).chain(UPDATE_NAMES) {
+            if !list.files.iter().any(|f| f == name) {
+                list.files.push(name.into());
+            }
+        }
+        files::write_whole(&paths.install.join(plan::LIST_NAME), list.write().as_bytes())?;
+    }
+    if registered_version(sys)?.is_some() {
+        sys.set_string(plan::UNINSTALL_KEY, "DisplayVersion", version)?;
+        sys.set_dword(plan::UNINSTALL_KEY, "EstimatedSize", u32::try_from(program.len() / 1024).unwrap_or(u32::MAX))?;
+    }
+    Ok(())
 }
 
 /// Copia el programa y sus licencias: todo preparado al lado y despues renombrado, el programa al final.

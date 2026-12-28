@@ -69,6 +69,11 @@ fn paths(profile: Option<PathBuf>) -> io::Result<Paths> {
     Ok(Paths { install: folders.programs.join("Sillar"), start_menu: folders.start_menu, desktop: folders.desktop, temp, profile })
 }
 
+/// El registro del usuario y sus carpetas, para quien cambie de version la copia instalada.
+pub fn user_system() -> io::Result<(Box<dyn System>, Paths)> {
+    Ok((Box::new(Windows { hive: win::Hive::current_user(), profile_in_use: &|_| false }), paths(None)?))
+}
+
 /// Si el arranque pide instalar o desinstalar (ver [`parse`]), lo hace y devuelve el codigo de salida.
 /// `profile` es el perfil por omision y `profile_in_use` dice si un navegador lo tiene abierto.
 pub fn run_if_asked(args: &[String], version: &str, profile: Option<PathBuf>, profile_in_use: &dyn Fn(&Path) -> bool) -> Option<i32> {
@@ -85,7 +90,7 @@ pub fn run_if_asked(args: &[String], version: &str, profile: Option<PathBuf>, pr
     s::set_lang(opts.lang.unwrap_or_else(|| Lang::from_ui_languages(&languages)));
     let mut ui = Boxes;
     // Dos a la vez se pisarian los archivos.
-    let _only = match SingleInstance::acquire("sillar.setup") {
+    let _only = match SingleInstance::acquire(crate::SETUP_LOCK) {
         Ok(Some(guard)) => guard,
         _ => {
             if !opts.silent {

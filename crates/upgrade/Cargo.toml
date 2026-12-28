@@ -1,0 +1,24 @@
+[package]
+name = "sillar-upgrade"
+description = "Poner la version nueva ya descargada y volver a la anterior: comprobar, ensayar, renombrar y contar arranques"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Solo en Windows: en Linux las actualizaciones llegan con el sistema.
+[target.'cfg(windows)'.dependencies]
+sillar-setup.workspace = true
+sillar-sys.workspace = true
+sillar-update.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+sillar-crypto.workspace = true
+
+# Sin el arnes de pruebas: el propio binario hace de programa de mentira.
+[[test]]
+name = "cambio"
+harness = false
+
+[lints]
+workspace = true
