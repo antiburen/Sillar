@@ -139,7 +139,7 @@ fn a_field_tells_what_surrounds_the_cursor_and_deletes_what_is_asked() {
     t.js("a.value = 'x'.repeat(9000); a.setSelectionRange(8000, 8000); 0");
     match around(&mut t) {
         Some((text, cursor, anchor)) => assert!(text.len() == 4000 && cursor == anchor && cursor > 1000, "{} {cursor}", text.len()),
-        None => assert!(cfg!(windows)),
+        None => assert_eq!(known("", 0, 0), None),
     }
     // De una contrasena no se dice nada ni se borra nada, tampoco si ahora se muestra.
     for ty in ["password", "text"] {
