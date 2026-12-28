@@ -23,12 +23,14 @@ use crate::script;
 use crate::selection::{self, Selection};
 use crate::util::{collapse, trim, truncate};
 use crate::view::View;
-use sillar_css::values::{AutoLength, CursorKind, Overflow, OverscrollBehavior, UserSelect};
+use sillar_css::values::{CursorKind, Overflow, OverscrollBehavior, UserSelect};
 use sillar_dom::{Document, Namespace, NodeId};
 use sillar_editing::point::Point;
 use sillar_gfx::IRect;
-use sillar_layout::{Rect, TextPosition};
+pub(crate) use sillar_layout::Align;
+use sillar_layout::{Anchor, Rect, TextPosition, into_view};
 use sillar_url::Url;
+use sillar_webapi::ScrollBehavior;
 use std::time::{Duration, Instant};
 
 mod dnd;
@@ -220,17 +222,6 @@ fn cursor_of(k: CursorKind) -> Option<Cursor> {
         K::NeResize | K::SwResize | K::NeswResize => Cursor::ResizeNESW,
         K::NwResize | K::SeResize | K::NwseResize => Cursor::ResizeNWSE,
     })
-}
-
-/// Donde queda un elemento al llevarlo a la vista (`scrollIntoView`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Align {
-    Nearest,
-    Start,
-    Center,
-    End,
-    /// En medio si no se ve entero; si se ve, no se mueve (`scrollIntoViewIfNeeded`).
-    CenterIfNeeded,
 }
 
 impl Doc {
@@ -1416,7 +1407,8 @@ impl Doc {
 
     pub(crate) fn go_to_fragment(&mut self, url: &Url) {
         self.flush();
-        self.view.go_to_fragment(self.dom.doc(), url.fragment().unwrap_or(""));
+        let now = self.now();
+        self.view.go_to_fragment(self.dom.doc(), url.fragment().unwrap_or(""), now);
     }
 
     fn submit(&mut self, host: &mut dyn Host, form: NodeId, submitter: Option<NodeId>) {
@@ -2379,67 +2371,67 @@ impl View {
         Some(paint::padding_box(&*self.styles.style(n)?, r))
     }
 
-    /// Desplaza lo necesario para que un rectangulo del viewport quede a la vista. Con estilos y
-    /// layout al dia.
+    /// Muestra `n` al momento, como hace la propia interfaz. Con estilos y layout al dia.
     pub(crate) fn reveal(&mut self, doc: &Document, n: NodeId, block: Align) {
+        let inline = if block == Align::CenterIfNeeded { block } else { Align::Nearest };
+        self.reveal_as(doc, n, (block, inline), None);
+    }
+
+    /// Desplaza lo necesario, en cada contenedor de `n` (por sus bloques contenedores), para verlo
+    /// (CSSOM View, "scroll a target into view"). `how`: el `behavior` de un script y la hora; sin
+    /// el, al momento.
+    pub(crate) fn reveal_as(&mut self, doc: &Document, n: NodeId, to: (Align, Align), how: Option<(ScrollBehavior, Instant)>) {
         let Some(root) = doc.document_element() else { return };
-        let chain: Vec<NodeId> = doc.ancestors(n).filter(|a| *a != root).collect();
-        for a in chain.into_iter().chain([root]) {
-            let Some(port) = self.scroll_box(doc, a) else { continue };
-            let client = self.layout.client_rect(a);
-            let mut port = Rect::new(port.x, port.y, client.w, client.h);
-            let Some(mut r) = self.layout.bounding_client_rect(n) else { return };
-            // `scroll-padding` encoge la zona util y `scroll-margin` agranda el destino.
-            if let Some(st) = self.styles.style(a) {
-                let m = &st.misc;
-                let side = |v: &AutoLength, base: f32| match v {
-                    AutoLength::Length(l) => l.resolve(base).max(0.0),
-                    AutoLength::Auto => 0.0,
-                };
-                let (t, b) = (side(&m.scroll_padding_top, port.h), side(&m.scroll_padding_bottom, port.h));
-                let (l, q) = (side(&m.scroll_padding_left, port.w), side(&m.scroll_padding_right, port.w));
-                port = Rect::new(port.x + l, port.y + t, (port.w - l - q).max(0.0), (port.h - t - b).max(0.0));
+        // Lo fijo respecto a la ventana no se mueve al desplazar el documento.
+        let fixed = matches!(self.layout.anchor_of(n), Some(Anchor::Fixed));
+        // Lo que los de dentro aun no han recorrido (el desplazamiento suave).
+        let mut pending = (0.0, 0.0);
+        let mut at = n;
+        loop {
+            if at != root {
+                let Some(next) = self.layout.scroll_container_of(at, root).or_else(|| doc.flat_chain(at).nth(1)) else { return };
+                at = next;
+                if at != root && !self.layout.is_scroll_container(at) {
+                    continue;
+                }
             }
-            if let Some(st) = self.styles.style(n) {
-                let m = &st.misc;
-                let (t, b, l, q) = (m.scroll_margin_top.0, m.scroll_margin_bottom.0, m.scroll_margin_left.0, m.scroll_margin_right.0);
-                r = Rect::new(r.x - l, r.y - t, (r.w + l + q).max(0.0), (r.h + t + b).max(0.0));
-            }
-            let axis = |lo: f32, len: f32, p0: f32, plen: f32, to: Align| match to {
-                Align::Start => lo - p0,
-                Align::End => lo + len - (p0 + plen),
-                Align::Center => lo + len / 2.0 - (p0 + plen / 2.0),
-                Align::Nearest if lo >= p0 && lo + len <= p0 + plen => 0.0,
-                Align::Nearest if lo < p0 || len > plen => lo - p0,
-                Align::Nearest => lo + len - (p0 + plen),
-                Align::CenterIfNeeded if lo >= p0 && lo + len <= p0 + plen => 0.0,
-                Align::CenterIfNeeded => lo + len / 2.0 - (p0 + plen / 2.0),
-            };
-            let inline = if block == Align::CenterIfNeeded { block } else { Align::Nearest };
-            let (dx, dy) = (axis(r.x, r.w, port.x, port.w, inline), axis(r.y, r.h, port.y, port.h, block));
+            let (Some(port), Some(r), false) = (self.scroll_box(doc, at), self.layout.bounding_client_rect(n), fixed && at == root) else { return };
+            let client = self.layout.client_rect(at);
+            let port = Rect::new(port.x, port.y, client.w, client.h);
+            let r = Rect::new(r.x - pending.0, r.y - pending.1, r.w, r.h);
+            // La direccion del documento sale del `<body>` si lo hay.
+            let writing = (at == root).then(|| doc.children(root).find(|&c| doc.element(c).is_some_and(|e| e.is_html("body")))).flatten().unwrap_or(at);
+            let style = |n| self.styles.style(n);
+            let (dx, dy) = into_view(port, r, style(at).as_deref(), style(writing).as_deref(), style(n).as_deref(), to);
             if dx != 0.0 || dy != 0.0 {
-                let m = self.layout.scroll_metrics(a);
-                let to = self.layout.snap_scroll(a, None, (m.left + dx, m.top + dy));
-                let moved = self.scroll_to(doc, a, to.0, to.1);
-                self.root_scripted |= moved && a == root;
+                let m = self.layout.scroll_metrics(at);
+                let goal = self.layout.snap_scroll(at, None, (m.left + dx, m.top + dy));
+                let moved = match how {
+                    Some((behavior, now)) => self.scroll_as(doc, at, goal, behavior, now),
+                    None => self.scroll_to(doc, at, goal.0, goal.1),
+                };
+                if how.is_some_and(|h| self.smooth(at, h.0)) {
+                    pending.0 += goal.0.clamp(m.min_left, m.max_left) - m.left;
+                    pending.1 += goal.1.clamp(0.0, m.max_top) - m.top;
+                }
+                self.root_scripted |= moved && at == root;
+            }
+            if at == root {
+                return;
             }
         }
     }
 
     /// Marca y muestra el destino del fragmento de `url`.
-    pub(crate) fn go_to_fragment(&mut self, doc: &Document, raw: &str) {
+    pub(crate) fn go_to_fragment(&mut self, doc: &Document, raw: &str, now: Instant) {
         let Some(root) = doc.document_element() else { return };
         let target = indicated(doc, raw);
         self.set_target(doc, target);
         self.ui.tab_start = target.or(self.ui.tab_start);
         match target {
-            Some(t) => {
-                self.stop_glide(root);
-                self.reveal(doc, t, Align::Start);
-            }
+            Some(t) => self.reveal_as(doc, t, (Align::Start, Align::Nearest), Some((ScrollBehavior::Auto, now))),
             None if raw.is_empty() || raw.eq_ignore_ascii_case("top") => {
-                self.stop_glide(root);
-                self.scroll_to(doc, root, 0.0, 0.0);
+                self.scroll_as(doc, root, (0.0, 0.0), ScrollBehavior::Auto, now);
             }
             None => {}
         }

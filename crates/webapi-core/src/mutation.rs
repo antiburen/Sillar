@@ -252,12 +252,17 @@ fn enqueue_record(cx: &Cx, rt: &mut Runtime, obs: u64, rec: Value) -> Res<()> {
         let r = rt.root(ov);
         cx.page.borrow_mut().mo.pending.push((obs, r));
     }
+    queue_notify(cx, rt);
+    Ok(())
+}
+
+/// "queue a mutation observer microtask".
+fn queue_notify(cx: &Cx, rt: &mut Runtime) {
     if !cx.page.borrow().mo.microtask_queued {
         cx.page.borrow_mut().mo.microtask_queued = true;
         let f = cx.misc(rt, "moNotify");
         rt.enqueue_microtask(f);
     }
-    Ok(())
 }
 
 pub(crate) fn queue_child_list(
@@ -303,7 +308,6 @@ pub(crate) fn queue_char_data(cx: &Cx, rt: &mut Runtime, target: NodeId, old: &s
 
 /// Registros transitorios al quitar `node` de `parent`.
 pub(crate) fn add_transient(cx: &Cx, rt: &mut Runtime, parent: NodeId, node: NodeId) -> Res<()> {
-    let _ = rt;
     if cx.page.borrow().mo.regs.is_empty() {
         return Ok(());
     }
@@ -315,7 +319,8 @@ pub(crate) fn add_transient(cx: &Cx, rt: &mut Runtime, parent: NodeId, node: Nod
             if let Some(regs) = page.mo.regs.get(&a) {
                 for r in regs {
                     if r.options.subtree {
-                        add.push(Registration { observer: r.observer, options: r.options.clone(), source: Some(a) });
+                        // El origen es el registro puesto con `observe()`, no otro transitorio.
+                        add.push(Registration { observer: r.observer, options: r.options.clone(), source: r.source.or(Some(a)) });
                     }
                 }
             }
@@ -334,6 +339,9 @@ pub(crate) fn add_transient(cx: &Cx, rt: &mut Runtime, parent: NodeId, node: Nod
                 o.nodes.push(node);
             }
         }
+        drop(s);
+        // Aunque no haya registro que entregar, los transitorios duran hasta la microtarea.
+        queue_notify(cx, rt);
     }
     Ok(())
 }
@@ -398,8 +406,9 @@ fn observe(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
         }
         o.attribute_filter = Some(names.into());
     }
-    o.attributes = if attrs.is_undefined() { o.attribute_old_value || o.attribute_filter.is_some() } else { rt.to_boolean(attrs) };
-    o.character_data = if cdata.is_undefined() { o.character_data_old_value } else { rt.to_boolean(cdata) };
+    // Basta con que la opcion este, aunque sea `false` (DOM, `observe()`).
+    o.attributes = if attrs.is_undefined() { !aov.is_undefined() || o.attribute_filter.is_some() } else { rt.to_boolean(attrs) };
+    o.character_data = if cdata.is_undefined() { !cov.is_undefined() } else { rt.to_boolean(cdata) };
     if !o.child_list && !o.attributes && !o.character_data {
         return Err(cx.type_error(rt, "The options object must set at least one of 'attributes', 'characterData', or 'childList' to true."));
     }

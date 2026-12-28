@@ -583,6 +583,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
         .method("toString", 0, url_part("href"))
         .method("toJSON", 0, url_part("href"))
         .static_method("canParse", 1, |cx, rt, call| {
+            need(cx, rt, call, 1, "URL.canParse")?;
             let s = arg_str(cx, rt, call, 0)?;
             let base = if call.arg(1).is_undefined() { None } else { Some(arg_str(cx, rt, call, 1)?) };
             let b = match base {
@@ -595,6 +596,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             boolean(Url::parse_with_base(&s, b.as_ref()).is_ok())
         })
         .static_method("parse", 1, |cx, rt, call| {
+            need(cx, rt, call, 1, "URL.parse")?;
             let ctor = rt.class_constructor(cx.c().get("URL"));
             let args: Vec<Value> = call.args.iter().take(2).copied().collect();
             match rt.construct_object(ctor, &args) {
@@ -631,6 +633,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             sv(rt, &url)
         })
         .static_method("revokeObjectURL", 1, |cx, rt, call| {
+            need(cx, rt, call, 1, "URL.revokeObjectURL")?;
             let s = arg_str(cx, rt, call, 0)?;
             let gone = cx.page.borrow_mut().media_sources.remove(s.as_str());
             for w in crate::blank::family(cx) {

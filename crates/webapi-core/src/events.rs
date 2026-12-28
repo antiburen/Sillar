@@ -74,6 +74,8 @@ pub struct EventData {
     pub in_passive: bool,
     pub initialized: bool,
     pub dispatching: bool,
+    /// Es un `MouseEvent`: un `click` suyo activa.
+    pub mouse: bool,
     /// `isTrusted`. Privado: solo lo pone este modulo (`new_event_by`, y lo quita quien lo despacha o
     /// reinicia a mano).
     trusted: bool,
@@ -273,7 +275,7 @@ fn this_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> Res<u64> {
 pub fn new_event(cx: &Cx, rt: &mut Runtime, class: &str, ty: &str, bubbles: bool, cancelable: bool) -> Res<(Value, u64)> {
     let c = cx.c().get(class);
     let time = crate::window_api::coarse_now(cx);
-    let data = EventData { ty: ty.into(), bubbles, cancelable, initialized: true, time, ..Default::default() };
+    let data = EventData { ty: ty.into(), bubbles, cancelable, initialized: true, time, mouse: is_mouse(class), ..Default::default() };
     let v = cx.new_event_obj(rt, c, ObjData::Event(Box::new(data)))?;
     let d = cx.obj_data(rt, v).unwrap_or(0);
     Ok((v, d))
@@ -331,6 +333,7 @@ pub fn event_ctor(class: &'static str, members: &'static str) -> impl Fn(&Cx, &m
         let composed = dict_bool(cx, rt, dict, "composed", false)?;
         let mut data =
             EventData { ty: ty.into(), bubbles, cancelable, composed, initialized: true, time: crate::window_api::coarse_now(cx), ..Default::default() };
+        data.mouse = is_mouse(class);
         let mut js: Vec<(&'static str, Value)> = Vec::new();
         // Las listas nuevas no las sostiene nadie hasta quedar en el suceso.
         let mut kept = Vec::new();
@@ -943,6 +946,10 @@ fn remove_event_listener(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResu
     }
     UNDEF
 }
+fn is_mouse(class: &str) -> bool {
+    matches!(class, "MouseEvent" | "PointerEvent" | "WheelEvent" | "DragEvent")
+}
+
 fn dispatch_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     let (target, _) = this_target(cx, rt, call)?;
     let theirs = crate::blank::holder(cx, rt, call.arg(0));
@@ -963,7 +970,13 @@ fn dispatch_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     }
     with_event(cx, d, |e| e.trusted = false);
     let t = target_of(cx, rt, target)?;
-    let r = dispatch(cx, rt, t, target, call.arg(0), d)?;
+    // Un `click` de un script tambien activa (DOM, "dispatch": "isActivationEvent").
+    let r = match t {
+        Tgt::Node(n) if with_event(cx, d, |e| e.mouse && &*e.ty == "click") == Some(true) => {
+            (crate::areas::areas().forms.dispatch_click)(cx, rt, n, target, call.arg(0), d)?
+        }
+        _ => dispatch(cx, rt, t, target, call.arg(0), d)?,
+    };
     boolean(r)
 }
 
@@ -2162,7 +2175,7 @@ pub(crate) fn create_event(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostRe
         }
     };
     let c = cx.c().get(class);
-    let mut data = EventData { ty: "".into(), time: crate::window_api::coarse_now(cx), ..Default::default() };
+    let mut data = EventData { ty: "".into(), time: crate::window_api::coarse_now(cx), mouse: is_mouse(class), ..Default::default() };
     for (n, f) in members_of(class) {
         match f {
             F::N | F::B => data.nums.push((n, 0.0)),

@@ -1197,10 +1197,11 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
 
 const HELPERS: &str = r#"(function () {
 'use strict';
-const construct = Reflect.construct;
-class probe {}
+const construct = Reflect.construct, P = Proxy;
+// El sustituto se construye sin leer `f.prototype`: la lee una sola vez la definicion.
+const probe = { __proto__: null, construct: () => probe };
 return {
-  isCtor: f => { if (typeof f !== 'function') return false; try { construct(probe, [], f); return true; } catch (e) { return false; } },
+  isCtor: f => { if (typeof f !== 'function') return false; try { construct(new P(f, probe), []); return true; } catch (e) { return false; } },
   construct: C => construct(C, []),
 };
 })()"#;

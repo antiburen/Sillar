@@ -108,8 +108,28 @@ impl Cls {
             f(&cx, rt, call)
         });
     }
+    /// Web IDL, "overload resolution": con menos argumentos que los obligatorios (el `length`) una
+    /// operacion de instancia no llega a correr; la que devuelve una promesa la devuelve rechazada.
+    fn require(&self, name: &str, arity: u32, f: Native) -> Native {
+        // Los objetos internos de los guiones (`Sillar...`) no son interfaces de Web IDL.
+        if arity == 0 || self.name.starts_with("Sillar") {
+            return f;
+        }
+        let promised = crate::brands::member_flags(&self.name, name) & sillar_js::RETURNS_PROMISE != 0;
+        let name = name.to_string();
+        Box::new(move |cx, rt, call| match need(cx, rt, call, arity as usize, &name) {
+            Ok(()) => f(cx, rt, call),
+            Err(e) if promised => {
+                let p = rt.create_promise();
+                rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
+                Ok(p)
+            }
+            Err(e) => Err(e),
+        })
+    }
     fn add_method(&mut self, name: &str, arity: u32, f: Native) {
         self.flag(name);
+        let f = self.require(name, arity, f);
         let cx = self.cx.clone();
         // Las que la norma deja llamar en una ventana de otro origen.
         let open = ["focus", "blur", "close"].into_iter().find(|n| *n == name);
@@ -405,9 +425,9 @@ pub fn need(cx: &Cx, rt: &mut Runtime, call: &CallInfo, n: usize, what: &str) ->
     }
     Ok(())
 }
-/// `DOMString?`: null y undefined pasan a `None` solo si `null` (undefined se convierte).
+/// `DOMString?`: null y undefined son `None` (Web IDL, tipos que admiten null).
 pub(crate) fn to_str_nullable(cx: &Cx, rt: &mut Runtime, v: Value) -> Res<Option<String>> {
-    if v.is_null() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
+    if v.is_null() || v.is_undefined() { Ok(None) } else { to_str(cx, rt, v).map(|s| Some(s.into())) }
 }
 /// Argumento opcional: undefined es `None`.
 #[doc(hidden)] // interno de sillar-webapi

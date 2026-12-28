@@ -156,8 +156,6 @@ const OPERATIONS: &[(&str, &str)] = &[
     ("Element", "animate:1 getAnimations:0"),
     ("FontFaceSet", "forEach:1"),
     ("FormData", "forEach:1"),
-    ("HTMLOptionsCollection", "add:1"),
-    ("HTMLSelectElement", "add:1"),
     ("Headers", "forEach:1"),
     ("URLSearchParams", "forEach:1"),
     ("Selection", "getRangeAt:1 removeRange:1"),

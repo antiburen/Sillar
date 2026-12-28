@@ -166,6 +166,11 @@ desconectarlo (no pierde el foco, los marcos no se recargan y los elementos pers
 insertarlo. `setDataAttributes` devuelve `false` sin lista `attributes` (la norma; Chrome la acepta y deja una
 configuración que su constructor rechaza) y como mucho hay 10 000 nombres por lista.
 
+Desplazar desde el script (CSSOM View): `scrollIntoView` recorre las cajas contenedoras y cuenta `block`, `inline`,
+`scroll-padding`, `scroll-margin` y el sentido de escritura; `behavior: smooth` y `scroll-behavior: smooth` deslizan,
+también al ir a un fragmento. Un `click` de `MouseEvent` despachado por un script activa como el de `click()` (enlaces,
+botones, casillas y etiquetas); un `Event` corriente llamado `click`, no.
+
 Texto: `caretPositionFromPoint`, `caretRangeFromPoint` y `Selection.modify` (todas sus unidades, sobre las paradas
 visibles del cursor) necesitan la maqueta del motor; en una ventana sin él dan `null` o no hacen nada.
 
@@ -360,6 +365,11 @@ No soportado (las API ausentes faltan de verdad, no son simulacros):
 - Custom elements: el parser no construye los elementos al crearlos, sino al empezar la siguiente tarea (sus hijos ya
   están analizados cuando corre el constructor); sin registros con ámbito. De los elementos de formulario
   (`formAssociated`) no se guarda ni se restaura el valor al volver a la página (`formStateRestoreCallback`).
+  `connectedCallback` y `disconnectedCallback` no llegan en documentos sin ventana (`createHTMLDocument`, XHR).
+- Desplazamiento: `scroll*` y `scrollIntoView` no devuelven promesa (solo rechazada, si fallan los argumentos), no hay `container` en `scrollIntoView`, y en
+  escritura vertical de derecha a izquierda las cajas no desplazan hacia atrás.
+- DOM sin hacer: secciones CDATA (`createCDATASection` lanza `NotSupportedError`), atributos de
+  `ProcessingInstruction`, `getBoxQuads` y los `convert*FromNode`, y `scrollParent`.
 - Shadow DOM: `delegatesFocus` y la navegación con tabulador no entran en las sombras; las `<link rel=stylesheet>` de un árbol
   de sombra no se cargan; `cloneNode` no copia las raíces de sombra `clonable`. Con varios elementos del mismo nombre, la ventana da el primero.
 - Resource Timing (`sillar-webapi-perf`): entradas `resource` de `fetch()`, XHR, `<script src>`, imágenes, hojas

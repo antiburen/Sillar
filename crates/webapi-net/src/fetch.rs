@@ -2290,6 +2290,7 @@ pub fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
             )
         })
         .static_method("redirect", 1, |cx, rt, call| {
+            need(cx, rt, call, 1, "Response.redirect")?;
             let s = arg_str(cx, rt, call, 0)?;
             let Some(u) = crate::page::resolve_utf8(cx, &s) else {
                 return Err(cx.type_error(rt, &format!("Failed to execute 'redirect' on 'Response': Invalid URL '{s}'")));

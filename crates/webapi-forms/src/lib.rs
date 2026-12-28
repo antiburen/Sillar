@@ -10,6 +10,7 @@ use sillar_dom::{Document, Namespace, NodeId};
 use sillar_formvalue::{Kind, Limits, MomentType, Style, civil_from_days, days_from_civil};
 use sillar_html::encoding::Encoding;
 use sillar_js::{CallInfo, HostResult, Runtime, Value};
+use sillar_webapi_core::activation::{activation_target, svg_href};
 use sillar_webapi_core::areas::areas;
 use sillar_webapi_core::bind::*;
 use sillar_webapi_core::cx::{Cx, Res, State, UNDEF};
@@ -22,7 +23,7 @@ use sillar_webapi_core::exc::dom_err;
 use sillar_webapi_core::forms::{
     Entry, Validity, ValiditySeen, checked, checked_in, display_size, entry_str, explicit_selected, form_owner, html_is, image_source, input_type, is_disabled,
     is_listed, label_control, local, multipart, node_of_data, option_disabled, option_select, option_selected, option_selected_in, select_options,
-    set_user_validity, state_changed, tag,
+    set_user_validity, state_changed,
 };
 use sillar_webapi_core::obj::ObjData;
 use sillar_webapi_host::host::ConsoleLevel;
@@ -873,6 +874,10 @@ fn submit_form(cx: &Cx, rt: &mut Runtime, form: NodeId, submitter: Option<NodeId
             return Ok(());
         }
     }
+    // Un formulario suelto no se puede enviar (HTML, "cannot navigate").
+    if !cx.doc().is_connected(form) {
+        return Ok(());
+    }
     // Como Chrome: sin `allow-forms` no pasa nada, ni validacion, ni `submit`, ni `javascript:`.
     if sandboxed(cx) {
         cx.console(ConsoleLevel::Warn, "form submission blocked: the frame is sandboxed without 'allow-forms'");
@@ -1101,18 +1106,14 @@ pub(crate) fn synthetic_click(cx: &Cx, rt: &mut Runtime, n: NodeId, trusted: boo
 
 /// Despacho de un `click` ya creado (sintetico o del integrador) con su activacion.
 pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev: Value, d: u64) -> Res<bool> {
-    // Elemento con comportamiento de activacion: el objetivo o el antepasado mas cercano.
-    let activation = {
-        let doc = cx.doc();
-        std::iter::once(n).chain(doc.ancestors(n)).find(|&a| has_activation(&doc, a))
-    };
+    let (bubbles, composed, by_user) = events::with_event(cx, d, |e| (e.bubbles, e.composed, e.is_trusted())).unwrap_or_default();
+    let activation = activation_target(&cx.doc(), n, bubbles, composed || by_user);
     let pre = match activation {
-        Some(a) => legacy_pre_activation(cx, rt, a)?,
+        Some(a) => legacy_pre_activation(cx, rt, a, by_user)?,
         None => None,
     };
     // Un clic con Ctrl o Mayus abre el enlace aparte, tambien el de un ancla.
     let aside = events::with_event(cx, d, |e| e.is_trusted() && ["ctrlKey", "shiftKey"].iter().any(|k| e.num(k) != 0.0));
-    let by_user = events::with_event(cx, d, |e| e.is_trusted()) == Some(true);
     let ok = events::dispatch(cx, rt, Tgt::Node(n), w, ev, d)?;
     if let Some(a) = activation {
         if ok {
@@ -1130,37 +1131,14 @@ pub(crate) fn dispatch_click(cx: &Cx, rt: &mut Runtime, n: NodeId, w: Value, ev:
     Ok(ok)
 }
 
-/// El `href` de un `<a>` de SVG o, si no lo tiene, su `xlink:href`.
-fn svg_href(d: &Document, n: NodeId) -> Option<&str> {
-    let e = d.element(n).filter(|e| e.namespace == Namespace::Svg && e.name == *"a")?;
-    let find = |plain: bool| e.attributes.iter().find(|a| a.name == *"href" && a.namespace.is_none() == plain);
-    find(true).or_else(|| find(false)).map(|a| &*a.value)
-}
-
-fn has_activation(d: &Document, n: NodeId) -> bool {
-    if svg_href(d, n).is_some() {
-        return !sillar_webapi_core::elements::is_editable(d, n);
-    }
-    match tag(d, n).as_deref().unwrap_or_default() {
-        // Un enlace en una zona editable no se sigue: ahi se escribe.
-        "a" | "area" => has_attr(d, n, "href") && !sillar_webapi_core::elements::is_editable(d, n),
-        "button" | "label" | "summary" => true,
-        "input" => !matches!(
-            input_type(d, n).as_str(),
-            "hidden" | "text" | "search" | "tel" | "url" | "email" | "password" | "number" | "range" | "date" | "month" | "week" | "time" | "datetime-local"
-        ),
-        _ => false,
-    }
-}
-
-/// Estado anterior: (checked, indeterminate, radio antes marcado del grupo).
-type PreState = (bool, bool, Option<NodeId>);
-fn legacy_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<PreState>> {
+/// Estado anterior: (checked, indeterminate, radio antes marcado del grupo, era un radio).
+type PreState = (bool, bool, Option<NodeId>, bool);
+fn legacy_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId, by_user: bool) -> Res<Option<PreState>> {
     let (t, is_input) = {
         let d = cx.doc();
         (input_type(&d, n), html_is(&d, n, "input"))
     };
-    if !is_input || is_disabled(&cx.doc(), n) {
+    if !is_input || by_user && is_disabled(&cx.doc(), n) {
         return Ok(None);
     }
     let old = checked(cx, &cx.doc(), n);
@@ -1169,7 +1147,7 @@ fn legacy_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Pre
         "checkbox" => {
             cx.s.borrow_mut().node_extra.entry(n).or_default().indeterminate = false;
             set_checked(cx, rt, n, !old)?;
-            Ok(Some((old, ind, None)))
+            Ok(Some((old, ind, None, false)))
         }
         "radio" => {
             let prev = {
@@ -1177,22 +1155,20 @@ fn legacy_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId) -> Res<Option<Pre
                 radio_group(cx, &d, n).into_iter().find(|&g| checked(cx, &d, g))
             };
             set_checked(cx, rt, n, true)?;
-            Ok(Some((old, ind, prev)))
+            Ok(Some((old, ind, prev, true)))
         }
         _ => Ok(None),
     }
 }
+/// Deshace lo que hizo la activacion previa, aunque el `type` haya cambiado durante el despacho.
 fn restore_pre_activation(cx: &Cx, rt: &mut Runtime, n: NodeId, prev: PreState) -> Res<()> {
-    let (old, ind, radio_prev) = prev;
-    let t = input_type(&cx.doc(), n);
-    if t == "checkbox" {
+    let (old, ind, radio_prev, radio) = prev;
+    if !radio {
         cx.s.borrow_mut().node_extra.entry(n).or_default().indeterminate = ind;
-        set_checked(cx, rt, n, old)?;
-    } else if t == "radio" {
-        match radio_prev {
-            Some(p) if p != n => set_checked(cx, rt, p, true)?,
-            _ => set_checked(cx, rt, n, old)?,
-        }
+    }
+    set_checked(cx, rt, n, old)?;
+    if let Some(p) = radio_prev.filter(|&p| p != n) {
+        set_checked(cx, rt, p, true)?;
     }
     Ok(())
 }
@@ -1223,10 +1199,12 @@ fn activate(cx: &Cx, rt: &mut Runtime, a: NodeId, target: NodeId, aside: bool, f
             }
         }
         "input" => {
-            if is_disabled(&cx.doc(), a) {
+            let t = input_type(&cx.doc(), a);
+            // Desactivado, solo una casilla o un radio al que le llega el `click` de un script.
+            let toggle = matches!(t.as_str(), "checkbox" | "radio") && events::with_event(cx, from, |e| !e.is_trusted()) == Some(true);
+            if !toggle && is_disabled(&cx.doc(), a) {
                 return Ok(());
             }
-            let t = input_type(&cx.doc(), a);
             let form = form_owner(cx, &cx.doc(), a);
             match t.as_str() {
                 "checkbox" | "radio" => {
@@ -2193,7 +2171,7 @@ pub(crate) fn form_extras(name: &str, c: Cls) -> Cls {
                 };
                 cx.wrap_opt(rt, o)
             })
-            .method("add", 2, |cx, rt, call| {
+            .method("add", 1, |cx, rt, call| {
                 let n = this_control(cx, rt, call, &["select"])?;
                 add_option(cx, rt, n, call)
             })

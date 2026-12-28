@@ -29,7 +29,7 @@ use crate::input::Align;
 use crate::limits::*;
 use crate::order::{AgentOrder, Emitted, Held as SetAside};
 use crate::page::{Doc, Fetch, Held};
-use crate::script::{self, DocTime, Queue, align};
+use crate::script::{self, DocTime, Queue};
 use crate::util::{collapse, trim};
 use sillar_dom::NodeId;
 use sillar_editing::point::byte_of;
@@ -1065,12 +1065,6 @@ impl Doc {
             self.prune_icon(host);
             self.sweep_frames(host);
         }
-        for (n, to) in q.reveal {
-            if self.dom.doc().is_connected(n) {
-                self.flush();
-                self.reveal(n, to);
-            }
-        }
         if q.blank {
             for load in self.js(|w| w.blank_loads()).unwrap_or_default() {
                 self.blank_load(host, load);
@@ -1195,7 +1189,7 @@ impl Doc {
         // Desplazar un marco cambia la lista del padre.
         self.view.canvas.stale |= !q.blank_reveals.is_empty();
         for (chain, node, block) in q.blank_reveals {
-            self.reveal_in_frame(&chain, node, align(&block));
+            self.reveal_in_frame(&chain, node, Align::parse(&block));
         }
         // Lo grabado lo invalida `View::scroll_to`: la lista compuesta vale mientras lo cubra.
         if q.scrolled {
@@ -1589,7 +1583,6 @@ impl Queue {
             && self.csp.is_empty()
             && self.focus.is_none()
             && self.picker.is_none()
-            && self.reveal.is_empty()
             && !self.scrolled
     }
 }

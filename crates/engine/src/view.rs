@@ -28,7 +28,7 @@ use sillar_dom::{Document, Namespace, NodeId};
 use sillar_layout::{Anchor, DefaultText, Layout, NaturalSize, ReplacedContent, ShaperMetrics, StyleChange, WrappedHeight};
 use sillar_text::{FontDb, TextShaper};
 use sillar_url::Url;
-use sillar_webapi::{CssAnimation, CssControl, CssKeyframe, TimelineRange, TimelineRef, TimelineSample};
+use sillar_webapi::{CssAnimation, CssControl, CssKeyframe, ScrollBehavior, TimelineRange, TimelineRef, TimelineSample};
 use std::cell::{Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -2319,6 +2319,24 @@ impl View {
         }
         self.glides.push(Glide { node: n, from: (m.left, m.top), to, start: now, time });
         true
+    }
+
+    /// Si desplazar `n` como pide un script es suave: si lo dice, o con `auto` si lo es su
+    /// `scroll-behavior` (CSSOM View, "perform a scroll").
+    pub(crate) fn smooth(&self, n: NodeId, behavior: ScrollBehavior) -> bool {
+        match behavior {
+            ScrollBehavior::Auto => self.styles.style(n).is_some_and(|s| s.misc.scroll_behavior == sillar_css::values::ScrollBehavior::Smooth),
+            _ => behavior == ScrollBehavior::Smooth,
+        }
+    }
+
+    /// Desplaza `n` como pide un script. `true` si se movio o va a moverse.
+    pub(crate) fn scroll_as(&mut self, doc: &Document, n: NodeId, to: (f32, f32), behavior: ScrollBehavior, now: Instant) -> bool {
+        if self.smooth(n, behavior) {
+            return self.glide_to(doc, n, to.0, to.1, now, Duration::from_millis(300));
+        }
+        self.stop_glide(n);
+        self.scroll_to(doc, n, to.0, to.1)
     }
 
     pub fn stop_glide(&mut self, n: NodeId) {

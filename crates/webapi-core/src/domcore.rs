@@ -516,7 +516,8 @@ pub fn replace(cx: &Cx, rt: &mut Runtime, child: NodeId, node: NodeId, parent: N
 /// "replace all" (textContent, innerHTML, replaceChildren).
 #[doc(hidden)] // interno de sillar-webapi
 pub fn replace_all(cx: &Cx, rt: &mut Runtime, node: Option<NodeId>, parent: NodeId) -> Res<()> {
-    if let Some(n) = node {
+    // Un hijo de `parent` sale con los demas, sin registro aparte.
+    if let Some(n) = node.filter(|&n| parent_of_checked(&cx.doc(), n) != Some(parent)) {
         adopt(cx, rt, n, parent)?;
     }
     let removed: Vec<NodeId> = cx.doc().children(parent).collect();

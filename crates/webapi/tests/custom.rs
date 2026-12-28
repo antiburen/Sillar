@@ -408,3 +408,20 @@ fn un_constructor_envuelto_en_un_proxy() {
     );
     assert!(errors(&s).is_empty(), "{:?}", errors(&s));
 }
+
+#[test]
+fn definir_lee_el_prototipo_una_sola_vez() {
+    let (mut w, s) = window();
+    check(
+        &mut w,
+        r#"
+        const calls = [];
+        const C = new Proxy(class extends HTMLElement {}, { get(t, k) { calls.push(String(k)); return t[k]; } });
+        customElements.define('x-once', C);
+        eq(calls.join(), 'prototype,disabledFeatures,formAssociated');
+        throws(() => customElements.define('x-arrow', () => {}), 'TypeError');
+        throws(() => customElements.define('x-object', {}), 'TypeError');
+        "#,
+    );
+    assert!(errors(&s).is_empty(), "{:?}", errors(&s));
+}

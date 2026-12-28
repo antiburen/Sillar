@@ -923,6 +923,7 @@ pub fn script_mixin(c: Cls) -> Cls {
         },
     )
     .static_method("supports", 1, |cx, rt, call| {
+        need(cx, rt, call, 1, "HTMLScriptElement.supports")?;
         let t = arg_str(cx, rt, call, 0)?;
         boolean(matches!(t.as_str(), "classic" | "module" | "importmap"))
     })

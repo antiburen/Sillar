@@ -22,6 +22,7 @@ use crate::controls;
 use crate::dom::Loan;
 use crate::hooks::DomEvent;
 use crate::host::{self, ConsoleLevel, Key, ScriptOptions, ScriptServices, StorageOp, StorageReply};
+use crate::input::Align;
 use crate::order::{Seat, Used};
 use crate::view::View;
 use sillar_css::values::{Content, Display, TransformBox};
@@ -163,8 +164,6 @@ pub(crate) struct Queue {
     pub left_moments: Vec<NodeId>,
     /// El campo cuyo selector pidio `showPicker()`.
     pub picker: Option<NodeId>,
-    /// (elemento, alineacion vertical).
-    pub reveal: Vec<(NodeId, crate::input::Align)>,
     pub scrolled: bool,
     /// Formularios que los scripts enviaron.
     pub submitted: Vec<NodeId>,
@@ -818,12 +817,8 @@ impl Bridge {
             }
             let from = relative.then(|| v.layout.scroll_metrics(n)).map(|m| (m.left, m.top));
             let (x, y) = v.layout.snap_scroll(n, from, (finite(to.0), finite(to.1)));
-            if behavior == w::ScrollBehavior::Smooth {
-                v.glide_to(doc, n, x, y, now, Duration::from_millis(300));
-            } else {
-                v.stop_glide(n);
-                v.root_scripted |= v.scroll_to(doc, n, x, y) && doc.document_element() == Some(n);
-            }
+            let moved = v.scroll_as(doc, n, (x, y), behavior, now);
+            v.root_scripted |= moved && doc.document_element() == Some(n);
         });
     }
 }
@@ -1072,26 +1067,19 @@ impl w::Host for Bridge {
     fn scroll_relative(&mut self, doc: &Document, node: Option<NodeId>, x: f64, y: f64, behavior: w::ScrollBehavior) {
         self.scroll(doc, node, (x, y), behavior, true);
     }
-    fn scroll_into_view(&mut self, doc: &Document, node: NodeId, block: &str, _inline: &str, behavior: w::ScrollBehavior) {
+    fn scroll_into_view(&mut self, doc: &Document, node: NodeId, block: &str, inline: &str, behavior: w::ScrollBehavior) {
         // Al momento, como en Chrome: lo que el script lea o desplace despues ya cuenta con ello.
-        // El suave no la ha movido aun cuando el script sigue: se deja para el final de la tarea.
-        let mut q = self.q.borrow_mut();
-        if behavior != w::ScrollBehavior::Smooth {
-            q.scrolled = true;
-            drop(q);
-            self.view((), |v, now| {
-                v.flush_for_script(doc, now);
-                v.reveal(doc, node, align(block));
-            });
-        } else if q.reveal.len() < 64 {
-            q.reveal.push((node, align(block)));
-        }
+        self.q.borrow_mut().scrolled = true;
+        self.view((), |v, now| {
+            v.flush_for_script(doc, now);
+            v.reveal_as(doc, node, (Align::parse(block), Align::parse(inline)), Some((behavior, now)));
+        });
     }
     fn fragment_jump(&mut self, doc: &Document, fragment: &str) {
         self.q.borrow_mut().scrolled = true;
         self.view((), |v, now| {
             v.flush_for_script(doc, now);
-            v.go_to_fragment(doc, fragment);
+            v.go_to_fragment(doc, fragment, now);
         });
     }
     fn element_from_point(&mut self, doc: &Document, x: f64, y: f64) -> Option<NodeId> {
@@ -2193,18 +2181,6 @@ impl w::Host for Bridge {
             self.view((), |v, _| v.style_changed(doc, node));
         }
         self.q.borrow_mut().resources.push(node);
-    }
-}
-
-/// El `block` de `scrollIntoView`.
-pub(crate) fn align(block: &str) -> crate::input::Align {
-    use crate::input::Align;
-    match block {
-        "center" => Align::Center,
-        "end" => Align::End,
-        "nearest" => Align::Nearest,
-        "center-if-needed" => Align::CenterIfNeeded,
-        _ => Align::Start,
     }
 }
 

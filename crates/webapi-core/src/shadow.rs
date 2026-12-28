@@ -137,7 +137,7 @@ pub(crate) fn composed_type(ty: &str) -> bool {
 
 /// "get the parent" de un nodo: slot asignado, padre, o anfitrion de la raiz de sombra (si el
 /// evento es `composed` o no empezo en ese arbol, el de `start_root`).
-fn parent_of(d: &Document, n: NodeId, composed: bool, start_root: NodeId) -> Option<NodeId> {
+pub(crate) fn parent_of(d: &Document, n: NodeId, composed: bool, start_root: NodeId) -> Option<NodeId> {
     d.assigned_slot(n).or_else(|| d.get(n).and_then(|x| x.parent())).or_else(|| d.shadow_host(n).filter(|_| composed || n != start_root))
 }
 

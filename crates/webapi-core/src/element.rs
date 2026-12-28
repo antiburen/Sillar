@@ -107,17 +107,25 @@ pub fn find_attr<'d>(d: &'d Document, n: NodeId, qname: &str) -> Option<&'d sill
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.chars().any(|c| matches!(c, '\t' | '\n' | '\u{c}' | '\r' | ' ' | '\0' | '/' | '>' | '='))
 }
-/// Nombre valido de elemento (`createElement`).
+/// Nombre local valido de elemento (DOM, "valid element local name").
 pub(crate) fn valid_element_name(name: &str) -> bool {
     let mut chars = name.chars();
-    let Some(first) = chars.next() else { return false };
-    if first.is_ascii_alphabetic() {
-        return !name.chars().any(|c| matches!(c, '\t' | '\n' | '\u{c}' | '\r' | ' ' | '\0' | '/' | '>'));
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => !name.contains(|c: char| c.is_ascii_whitespace() || matches!(c, '\0' | '/' | '>')),
+        Some(c) if c == ':' || c == '_' || !c.is_ascii() => chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | ':' | '_') || !c.is_ascii()),
+        _ => false,
     }
-    if first == ':' || first == '_' || !first.is_ascii() {
-        return !name.chars().any(|c| matches!(c, '\t' | '\n' | '\u{c}' | '\r' | ' ' | '\0' | '/' | '>'));
-    }
-    false
+}
+/// Nombre segun la produccion `Name` de XML.
+pub(crate) fn valid_xml_name(name: &str) -> bool {
+    let start = |c: char| {
+        matches!(c, ':' | '_' | 'A'..='Z' | 'a'..='z' | '\u{c0}'..='\u{d6}' | '\u{d8}'..='\u{f6}' | '\u{f8}'..='\u{2ff}' | '\u{370}'..='\u{37d}'
+            | '\u{37f}'..='\u{1fff}' | '\u{200c}'..='\u{200d}' | '\u{2070}'..='\u{218f}' | '\u{2c00}'..='\u{2fef}' | '\u{3001}'..='\u{d7ff}'
+            | '\u{f900}'..='\u{fdcf}' | '\u{fdf0}'..='\u{fffd}' | '\u{10000}'..='\u{effff}')
+    };
+    let rest = |c: char| start(c) || matches!(c, '-' | '.' | '0'..='9' | '\u{b7}' | '\u{300}'..='\u{36f}' | '\u{203f}'..='\u{2040}');
+    let mut chars = name.chars();
+    chars.next().is_some_and(start) && chars.all(rest)
 }
 
 /// Valida y separa un nombre cualificado con su espacio de nombres.
@@ -127,8 +135,10 @@ pub(crate) fn validate_and_extract(cx: &Cx, rt: &mut Runtime, ns: Option<String>
         Some((p, l)) => (Some(p.to_string()), l.to_string()),
         None => (None, qname.to_string()),
     };
-    let ok = if element { valid_element_name(&local) || (prefix.is_some() && valid_name(&local)) } else { valid_name(&local) };
-    if !ok || prefix.as_deref().is_some_and(|p| !valid_name(p)) || local.contains(':') {
+    // Solo el primer `:` separa el prefijo; el nombre local puede tener mas.
+    let ok = if element { valid_element_name(&local) } else { valid_name(&local) };
+    let bad_prefix = |p: &str| p.is_empty() || p.contains(|c: char| c.is_ascii_whitespace() || matches!(c, '\0' | '/' | '>'));
+    if !ok || prefix.as_deref().is_some_and(bad_prefix) {
         return Err(dom_err(cx, rt, "InvalidCharacterError", "The qualified name contains an invalid character."));
     }
     let bad = (prefix.is_some() && ns.is_none())

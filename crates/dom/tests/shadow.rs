@@ -89,6 +89,10 @@ fn estado_de_elementos_personalizados() {
     for (n, ok) in [("x-a", true), ("a-", true), ("x-\u{e9}", true), ("font-face", false), ("X-a", false), ("xa", false), ("1-a", false), ("x-A", false)] {
         assert_eq!(is_valid_custom_element_name(n), ok, "{n}");
     }
+    // Tras la primera letra vale lo que valga en un nombre local: tambien signos y controles.
+    for (n, ok) in [("a-<", true), ("a-=\"", true), ("a-\u{1}", true), ("a-\u{d7}", true), ("a- ", false), ("a-/", false), ("a->", false), ("a-\0", false)] {
+        assert_eq!(is_valid_custom_element_name(n), ok, "{n:?}");
+    }
 }
 
 #[test]

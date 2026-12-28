@@ -526,7 +526,7 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             crate::areas::areas().forms.set_length,
         )
         .accessor("selectedIndex", crate::areas::areas().forms.selected_index, crate::areas::areas().forms.set_selected_index)
-        .method("add", 2, crate::areas::areas().forms.add_option)
+        .method("add", 1, crate::areas::areas().forms.add_option)
         .method("remove", 1, crate::areas::areas().forms.remove_option)
         .indexed_setter(crate::areas::areas().forms.set_option)
         .indexed(

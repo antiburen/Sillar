@@ -18,19 +18,14 @@ pub enum CustomState {
 const RESERVED: &[&str] =
     &["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"];
 
-fn pcen_char(c: char) -> bool {
-    matches!(c, '-' | '.' | '0'..='9' | '_' | 'a'..='z' | '\u{B7}' | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{37D}' | '\u{37F}'..='\u{1FFF}'
-        | '\u{200C}'..='\u{200D}' | '\u{203F}'..='\u{2040}' | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}' | '\u{F900}'..='\u{FDCF}'
-        | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}')
-}
-
-/// "valid custom element name": empieza por minuscula ASCII, lleva un guion y no esta reservado.
+/// "valid custom element name" (HTML): un nombre local de elemento valido que empieza por minuscula
+/// ASCII, sin mayusculas ASCII, con un guion y no reservado. Por empezar por letra, de los nombres
+/// locales (DOM) solo se excluyen el espacio ASCII, NUL, `/` y `>`.
 pub fn is_valid_custom_element_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    if !chars.next().is_some_and(|c| c.is_ascii_lowercase()) || !name.contains('-') || RESERVED.contains(&name) {
-        return false;
-    }
-    chars.all(pcen_char)
+    name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.contains('-')
+        && !name.contains(|c: char| c.is_ascii_uppercase() || c.is_ascii_whitespace() || matches!(c, '\0' | '/' | '>'))
+        && !RESERVED.contains(&name)
 }
 
 impl Document {

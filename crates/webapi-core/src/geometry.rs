@@ -233,6 +233,33 @@ fn metrics(cx: &Cx, n: NodeId) -> crate::host::ScrollMetrics {
     cx.with_host(|h, d| h.scroll_metrics(d, if is_root { None } else { Some(n) }))
 }
 
+/// Un miembro de una enumeracion de Web IDL dentro de un diccionario.
+fn dict_enum(cx: &Cx, rt: &mut Runtime, o: Value, name: &str, words: &[&'static str], kind: &str) -> Res<Option<&'static str>> {
+    let Some(v) = dict_str(cx, rt, o, name)? else { return Ok(None) };
+    match words.iter().find(|w| **w == v) {
+        Some(w) => Ok(Some(w)),
+        None => Err(cx.type_error(rt, &format!("The provided value '{v}' is not a valid enum value of type {kind}."))),
+    }
+}
+
+/// El `behavior` de un `ScrollOptions`.
+fn scroll_behavior(cx: &Cx, rt: &mut Runtime, o: Value) -> Res<ScrollBehavior> {
+    Ok(match dict_enum(cx, rt, o, "behavior", &["auto", "instant", "smooth"], "ScrollBehavior")? {
+        Some("smooth") => ScrollBehavior::Smooth,
+        Some("instant") => ScrollBehavior::Instant,
+        _ => ScrollBehavior::Auto,
+    })
+}
+
+/// Las de desplazar devuelven promesa segun su IDL: lo que lancen llega como promesa rechazada
+/// (Web IDL, operaciones que devuelven promesa). Si van bien aun no la devuelven.
+fn or_rejected(cx: &Cx, rt: &mut Runtime, r: Res<()>) -> HostResult {
+    let Err(e) = r else { return UNDEF };
+    let p = rt.create_promise();
+    rt.reject_promise_with(p, e).map_err(|e| cx.jerr(e))?;
+    Ok(p)
+}
+
 fn scroll_opts(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool, n: Option<NodeId>) -> Res<()> {
     let cur = match n {
         Some(n) => metrics(cx, n),
@@ -242,23 +269,24 @@ fn scroll_opts(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool, n: Option<
         }
     };
     let (mut x, mut y, mut behavior) = (if rel { 0.0 } else { cur.scroll_left }, if rel { 0.0 } else { cur.scroll_top }, ScrollBehavior::Auto);
-    if call.arg(0).is_object() {
-        if let Some(v) = dict_num(cx, rt, call.arg(0), "left")? {
-            x = v;
-        }
-        if let Some(v) = dict_num(cx, rt, call.arg(0), "top")? {
-            y = v;
-        }
-        if let Some(b) = dict_str(cx, rt, call.arg(0), "behavior")? {
-            behavior = match b.as_str() {
-                "smooth" => ScrollBehavior::Smooth,
-                "instant" => ScrollBehavior::Instant,
-                _ => ScrollBehavior::Auto,
-            };
-        }
-    } else if !call.args.is_empty() {
+    // Web IDL: con dos argumentos, (x, y); con uno o ninguno, un `ScrollToOptions`.
+    if call.args.len() >= 2 {
         x = to_num(cx, rt, call.arg(0))?;
         y = to_num(cx, rt, call.arg(1))?;
+    } else {
+        let o = call.arg(0);
+        if !o.is_object() && !o.is_nullish() {
+            return Err(cx.type_error(rt, "The provided value is not of type 'ScrollToOptions'."));
+        }
+        if o.is_object() {
+            behavior = scroll_behavior(cx, rt, o)?;
+            if let Some(v) = dict_num(cx, rt, o, "left")? {
+                x = v;
+            }
+            if let Some(v) = dict_num(cx, rt, o, "top")? {
+                y = v;
+            }
+        }
     }
     let fix = |v: f64| if v.is_finite() { v } else { 0.0 };
     let (x, y) = if rel { (cur.scroll_left + fix(x), cur.scroll_top + fix(y)) } else { (fix(x), fix(y)) };
@@ -267,8 +295,8 @@ fn scroll_opts(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool, n: Option<
 }
 #[doc(hidden)] // interno de sillar-webapi
 pub fn window_scroll(cx: &Cx, rt: &mut Runtime, call: &CallInfo, rel: bool) -> HostResult {
-    scroll_opts(cx, rt, call, rel, None)?;
-    UNDEF
+    let r = scroll_opts(cx, rt, call, rel, None);
+    or_rejected(cx, rt, r)
 }
 
 fn metric(which: u8) -> impl Fn(&Cx, &mut Runtime, &CallInfo) -> HostResult {
@@ -321,38 +349,23 @@ pub(crate) fn element_mixin(c: Cls) -> Cls {
     .getter("scrollHeight", metric(7))
     .method("scroll", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        scroll_opts(cx, rt, call, false, Some(n))?;
-        UNDEF
+        let r = scroll_opts(cx, rt, call, false, Some(n));
+        or_rejected(cx, rt, r)
     })
     .method("scrollTo", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        scroll_opts(cx, rt, call, false, Some(n))?;
-        UNDEF
+        let r = scroll_opts(cx, rt, call, false, Some(n));
+        or_rejected(cx, rt, r)
     })
     .method("scrollBy", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        scroll_opts(cx, rt, call, true, Some(n))?;
-        UNDEF
+        let r = scroll_opts(cx, rt, call, true, Some(n));
+        or_rejected(cx, rt, r)
     })
     .method("scrollIntoView", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
-        let a = call.arg(0);
-        let (mut block, mut inline, mut behavior) = ("start".to_string(), "nearest".to_string(), ScrollBehavior::Auto);
-        if a.is_object() {
-            if let Some(b) = dict_str(cx, rt, a, "block")? {
-                block = b;
-            }
-            if let Some(i) = dict_str(cx, rt, a, "inline")? {
-                inline = i;
-            }
-            if dict_str(cx, rt, a, "behavior")?.as_deref() == Some("smooth") {
-                behavior = ScrollBehavior::Smooth;
-            }
-        } else if !a.is_undefined() && !rt.to_boolean(a) {
-            block = "end".into();
-        }
-        cx.with_host(|h, d| h.scroll_into_view(d, n, &block, &inline, behavior));
-        UNDEF
+        let r = scroll_into_view(cx, rt, call.arg(0), n);
+        or_rejected(cx, rt, r)
     })
     .method("checkVisibility", 0, |cx, rt, call| {
         let n = this_element(cx, rt, call)?;
@@ -361,6 +374,21 @@ pub(crate) fn element_mixin(c: Cls) -> Cls {
         let visibility = dict_bool(cx, rt, options, "visibilityProperty", false)? | dict_bool(cx, rt, options, "checkVisibilityCSS", false)?;
         boolean(shown(cx, n, opacity, visibility))
     })
+}
+
+/// `scrollIntoView`: `(boolean or ScrollIntoViewOptions)`, donde `null` es un diccionario vacio.
+fn scroll_into_view(cx: &Cx, rt: &mut Runtime, a: Value, n: NodeId) -> Res<()> {
+    const PLACES: [&str; 4] = ["start", "center", "end", "nearest"];
+    let (mut block, mut inline, mut behavior) = ("start", "nearest", ScrollBehavior::Auto);
+    if a.is_object() {
+        behavior = scroll_behavior(cx, rt, a)?;
+        block = dict_enum(cx, rt, a, "block", &PLACES, "ScrollLogicalPosition")?.unwrap_or(block);
+        inline = dict_enum(cx, rt, a, "inline", &PLACES, "ScrollLogicalPosition")?.unwrap_or(inline);
+    } else if !a.is_nullish() && !rt.to_boolean(a) {
+        block = "end";
+    }
+    cx.with_host(|h, d| h.scroll_into_view(d, n, block, inline, behavior));
+    Ok(())
 }
 
 /// `checkVisibility` (CSSOM View): el elemento tiene caja, ningun antepasado oculta su contenido

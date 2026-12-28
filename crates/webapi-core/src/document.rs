@@ -234,7 +234,7 @@ pub(crate) fn create_element_ns(cx: &Cx, rt: &mut Runtime, doc: NodeId, ns: Opti
 
 /// Una instruccion de proceso, si el destino es un nombre y los datos no la cierran.
 pub(crate) fn instruction(cx: &Cx, rt: &mut Runtime, target: &str, data: &str) -> Res<NodeData> {
-    if !crate::element::valid_name(target) || !target.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == ':') {
+    if !crate::element::valid_xml_name(target) {
         return Err(dom_err(cx, rt, "InvalidCharacterError", "The target provided is not a valid name."));
     }
     if data.contains("?>") {
@@ -525,12 +525,29 @@ pub(crate) fn create_html_document(cx: &Cx, rt: &mut Runtime, title: Option<Stri
     Ok(doc)
 }
 
+/// Envoltorio de un documento recien creado, con la interfaz que pide quien lo crea.
+fn wrap_as(cx: &Cx, rt: &mut Runtime, doc: NodeId, interface: &str) -> HostResult {
+    let w = cx.wrap(rt, doc)?;
+    let c = cx.c().get(interface);
+    let p = rt.class_prototype(c);
+    let f = cx.misc(rt, "setProto");
+    crate::bind::call(cx, rt, f, Value::UNDEFINED, &[w, p])?;
+    Ok(w)
+}
+
+/// `characterSet`: el de la pagina en su documento; los que crea el script son UTF-8.
+fn character_set(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
+    let doc = this_doc(cx, rt, call)?;
+    let own = doc == cx.doc().root();
+    sv(rt, if own { crate::page::doc_encoding(cx).name() } else { "UTF-8" })
+}
+
 pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> {
     let c = Cls::new(cx, "Document")
         .parent(reg.get("Node"))
         .ctor(|cx, rt, _| {
             let d = new_document(cx, rt, DocInfo { html: false, content_type: "application/xml".into(), url: "about:blank".into(), quirks: false })?;
-            cx.wrap(rt, d)
+            wrap_as(cx, rt, d, "Document")
         })
         .getter("implementation", implementation)
         .getter("URL", |cx, rt, call| {
@@ -544,9 +561,9 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             sv(rt, &u)
         })
         .getter("compatMode", compat_mode)
-        .getter("characterSet", |cx, rt, _| sv(rt, crate::page::doc_encoding(cx).name()))
-        .getter("charset", |cx, rt, _| sv(rt, crate::page::doc_encoding(cx).name()))
-        .getter("inputEncoding", |cx, rt, _| sv(rt, crate::page::doc_encoding(cx).name()))
+        .getter("characterSet", character_set)
+        .getter("charset", character_set)
+        .getter("inputEncoding", character_set)
         .getter("contentType", content_type)
         .getter("doctype", doc_getter(|_, d, doc| d.children(doc).find(|&c| domcore::is_doctype(d, c))))
         .getter("documentElement", doc_getter(|_, d, doc| document_element(d, doc)))
@@ -766,8 +783,14 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             if name.contains(|c: char| c.is_ascii_whitespace() || c == '>' || c == '\0') {
                 return Err(dom_err(cx, rt, "InvalidCharacterError", "The qualified name contains an invalid character."));
             }
+            // El tipo de documento es del documento de esta implementacion.
+            let of = cx.slot_get(rt, call.this, "doc")?;
+            let Some(doc) = cx.node_of(rt, of) else { return Err(cx.type_error(rt, "Illegal invocation")) };
             domcore::check_capacity(cx, rt, 1)?;
             let n = cx.doc_mut().create(NodeData::Doctype { name: name.into(), public_id: public_id.into(), system_id: system_id.into() });
+            if doc != cx.doc().root() {
+                cx.s.borrow_mut().owner_doc.insert(n, doc);
+            }
             cx.s.borrow_mut().pending_free.push(n);
             cx.wrap(rt, n)
         })
@@ -775,26 +798,23 @@ pub(crate) fn register(cx: &Rc<Cx>, rt: &mut Runtime, reg: &mut Reg) -> Res<()> 
             need(cx, rt, call, 2, "createDocument")?;
             let ns = to_str_nullable(cx, rt, call.arg(0))?.filter(|s| !s.is_empty());
             let q = if call.arg(1).is_null() { String::new() } else { arg_str(cx, rt, call, 1)?.into() };
-            let dt = cx.node_of(rt, call.arg(2));
+            let given = call.arg(2);
+            let dt = cx.node_of(rt, given).filter(|&n| domcore::is_doctype(&cx.doc(), n));
+            if dt.is_none() && !given.is_null() && !given.is_undefined() {
+                return Err(cx.type_error(rt, "The doctype is not a DocumentType."));
+            }
             let ct = match ns.as_deref() {
                 Some(crate::element::HTML_NS) => "application/xhtml+xml",
                 Some(crate::element::SVG_NS) => "image/svg+xml",
                 _ => "application/xml",
             };
             let doc = new_document(cx, rt, DocInfo { html: false, content_type: ct.into(), url: "about:blank".into(), quirks: false })?;
-            if let Some(dt) = dt {
-                domcore::append(cx, rt, dt, doc)?;
+            // El elemento se crea antes: si el nombre no vale, el tipo de documento no se mueve.
+            let el = if q.is_empty() { None } else { Some(create_element_ns(cx, rt, doc, ns, &q)?) };
+            for n in dt.into_iter().chain(el) {
+                domcore::append(cx, rt, n, doc)?;
             }
-            if !q.is_empty() {
-                let el = create_element_ns(cx, rt, doc, ns, &q)?;
-                domcore::append(cx, rt, el, doc)?;
-            }
-            let w = cx.wrap(rt, doc)?;
-            let xml = cx.c().get("XMLDocument");
-            let p = rt.class_prototype(xml);
-            let f = cx.misc(rt, "setProto");
-            crate::bind::call(cx, rt, f, Value::UNDEFINED, &[w, p])?;
-            Ok(w)
+            wrap_as(cx, rt, doc, "XMLDocument")
         })
         .method("createHTMLDocument", 0, |cx, rt, call| {
             let title = opt_str(cx, rt, call.arg(0))?;
