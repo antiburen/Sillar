@@ -43,6 +43,9 @@ The project's tooling, in Rust and without third-party code: `cargo x <orden>` (
   - public interfaces identical to `api/<crate>.txt`;
   - every third-party data file named in the exceptions of rule 1 appears in `THIRD-PARTY-NOTICES.txt`;
   - private data, protocol tags, licenses, crate sheets and files over 2,000 lines.
+- `cargo x arm`: `cargo check --all-targets --target aarch64-unknown-linux-gnu` of the pure crates (those that neither
+  are `sillar-sys*` nor depend on one, from the manifests), so that x86-only code does not creep back in. It checks
+  compilation only: nothing is linked or run. Needs `rustup target add aarch64-unknown-linux-gnu`.
 - `cargo x api`: regenerates `api/<crate>.txt` (an in-house, tolerant parser: `pub` items reachable from
   the root, fields, variants, trait items, `impl`s of exported types, re-exports and exported
   macros, in a normalized format so that reformatting does not change the interface). The listing is the

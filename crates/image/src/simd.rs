@@ -1,7 +1,10 @@
 //! Filtros PNG y paso a RGBA con SIMD. Cada funcion da exactamente lo mismo que su version escalar
 //! de `png.rs`, que es la referencia y el camino en una CPU sin SSSE3.
 
-use sillar_arch::simd::{self, Ssse3, chunk, chunk_mut};
+use sillar_arch::simd::Ssse3;
+#[cfg(target_arch = "x86_64")]
+use sillar_arch::simd::{self, chunk, chunk_mut};
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 // Macros y no funciones: las intrinsecas solo son seguras dentro de las funciones de `simd_fn!`.

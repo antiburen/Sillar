@@ -11,7 +11,9 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::vp9::tables::SUBPEL_FILTERS;
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{self, chunk, chunk_mut};
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 /// Mascaras de `pshufb` que forman los pares `(s[c + k], s[c + k + 1])` para `c` de 0 a 7.

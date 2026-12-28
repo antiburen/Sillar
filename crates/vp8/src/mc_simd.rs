@@ -4,8 +4,10 @@
 // Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `sillar_arch::simd`).
 #![allow(clippy::needless_range_loop)]
 
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{chunk, load64, load128, store64};
 
 /// Los bytes que junta cada pareja de coeficientes: (1, 2), (3, 4) y (0, 5), para que ningun

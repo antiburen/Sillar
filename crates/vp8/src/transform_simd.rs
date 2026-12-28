@@ -1,8 +1,10 @@
 //! La transformada inversa de 4x4 (RFC 6386, seccion 14.3) sumada a la prediccion, con SSE: los mismos bytes
 //! que la escalar de `transform.rs`.
 
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{chunk, chunk_mut, load64};
 
 /// `(x * k) >> 16` en cuatro carriles de 32 bits que llevan valores de 16.

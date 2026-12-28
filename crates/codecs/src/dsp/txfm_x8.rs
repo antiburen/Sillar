@@ -3,7 +3,9 @@
 //! carriles de 32 bits: con entradas conformes (8.7.2 limita los valores a 16 bits) ningun
 //! producto ni suma se sale de 32 bits y el resultado es identico.
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd;
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 /// `Round2(x, 14)` en carriles de 32 bits.

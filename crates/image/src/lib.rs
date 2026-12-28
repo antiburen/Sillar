@@ -34,9 +34,11 @@ mod gif;
 mod ico;
 mod jpeg;
 mod jpeg_enc;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod jpeg_simd;
 mod png;
 mod png_enc;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod simd;
 mod timeline;
 mod vp8l;

@@ -15,6 +15,7 @@ mod fixed;
 pub mod range;
 mod silk;
 mod silk_tables;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod simd;
 
 use celt::CeltDecoder;

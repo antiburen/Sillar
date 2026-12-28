@@ -407,3 +407,46 @@ pub(crate) fn filter_lanes(v: &mut [[i16; 8]; 16], sg: Seg) -> (usize, usize) {
     }
     if sg.size == 2 { (1, 15) } else { (5, 11) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vp9::frame::Plane;
+
+    /// Un borde filtrado en el sitio con SSSE3 deja el mismo plano que el camino portable, en los dos sentidos.
+    #[test]
+    fn edges_in_place_match_the_scalar_path() {
+        let Some(t) = Ssse3::detect() else {
+            crate::omitida("sin SSSE3");
+            return;
+        };
+        let mut seed = 0x1F12_3BB5u32;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let mut changed = 0;
+        for case in 0..6000 {
+            let base = (rnd() % 256) as i32;
+            let spread = [1u32, 2, 4, 16, 255][case % 5];
+            let data: Vec<u8> = (0..40 * 32).map(|_| (base + (rnd() % (spread + 1)) as i32 - (spread / 2) as i32).clamp(0, 255) as u8).collect();
+            let limit = 1 + (rnd() % 63) as i16;
+            let sg = Seg { size: case % 3, limit, blimit: 3 * limit + 4, thresh: (rnd() % 4) as i16 };
+            // Tambien pegados al principio y al final del plano, donde un nucleo puede no caber. El filtro ancho
+            // necesita 8 muestras a la izquierda: el decodificador no lo pide mas cerca del borde.
+            let (x, y) = ([4, 8, 16, 32][(rnd() % 4) as usize], [4, 8, 16, 24][(rnd() % 4) as usize]);
+            let x = if sg.size == 2 { x.max(8) } else { x };
+            for across_x in [false, true] {
+                let mut plain = Plane { data: data.clone(), stride: 40, width: 40, height: 32 };
+                let mut wide = Plane { data: data.clone(), stride: 40, width: 40, height: 32 };
+                filter_segment(&mut plain, x, y, across_x, sg, 8, None);
+                filter_segment(&mut wide, x, y, across_x, sg, 8, Some(t));
+                assert!(plain.data == wide.data, "caso {case}: ({x}, {y}), vertical {across_x}");
+                changed += usize::from(plain.data != data);
+            }
+        }
+        assert!(changed > 2000, "{changed}");
+    }
+}

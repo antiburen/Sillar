@@ -10,15 +10,18 @@ pub mod by_hand;
 mod coeffs;
 mod decode;
 mod filter;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod filter_simd;
 mod frame;
 mod header;
 mod intra;
 mod mc;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod mc_simd;
 mod modes;
 mod tables;
 mod transform;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 mod transform_simd;
 
 use std::sync::Arc;

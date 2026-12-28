@@ -1,7 +1,9 @@
 //! Nucleos AVX2 de CELT: las mariposas de la FFT y el filtro de peine. Las mismas operaciones que
 //! las versiones escalares, en el mismo orden: dan las mismas muestras.
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd;
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 sillar_arch::simd_fn! {

@@ -85,7 +85,8 @@ pub(crate) fn add_block(c: &[i16; 16], dst: &mut [u8], stride: usize, base: usiz
     }
 }
 
-#[cfg(test)]
+// Comparan con SSSE3: solo hay con que comparar en x86_64.
+#[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
 

@@ -1,7 +1,9 @@
 //! Nucleos AVX2 de los decodificadores de audio: las mariposas de la FFT de Vorbis. Las mismas
 //! operaciones que la version escalar, en el mismo orden: dan las mismas muestras.
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd;
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 sillar_arch::simd_fn! {

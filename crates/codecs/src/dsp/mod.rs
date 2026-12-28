@@ -5,8 +5,13 @@
 // Los bucles siguen los indices de las especificaciones, que son la referencia para revisarlos.
 #![allow(clippy::needless_range_loop)]
 
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 pub(crate) mod audio;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 pub(crate) mod kernels;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 pub(crate) mod lf16;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 pub(crate) mod mc;
+#[cfg_attr(not(target_arch = "x86_64"), allow(unused_macros, dead_code))]
 pub(crate) mod txfm_x8;

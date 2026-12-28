@@ -36,7 +36,9 @@ const PAIRS_I8: [[i8; 16]; 4] = {
     }
     m
 };
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{self, chunk, chunk_mut};
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 /// Filtro horizontal.

@@ -9,6 +9,7 @@
 mod alcance;
 mod api;
 mod archivos;
+mod arm;
 mod asignaciones;
 mod autoridades;
 mod capas;
@@ -74,6 +75,10 @@ cargo x <orden>
   En Linux, lo que nombra pruebas/linux.txt no se ejecuta y se dice (`OMITIDA`); con --cargo, todo.
   Lo que falla se repite a solas: 'FALLA SIEMPRE' o 'INESTABLE'. Una inestable sigue siendo
   un fallo. Salida: 0 bien, 1 fallo que se reproduce, 3 solo inestables.
+
+  arm
+      cargo check para aarch64-unknown-linux-gnu de los crates puros (los que no dependen de sys*), con sus
+      pruebas. Pide el objetivo instalado (`rustup target add aarch64-unknown-linux-gnu`).
 
   suites [--solo <suite>] [--salida <archivo>] [--exigir]
       Ejecuta las suites externas disponibles (variables SILLAR_TEST262_DIR, SILLAR_WPT_DIR,
@@ -185,6 +190,7 @@ fn main() -> ExitCode {
                 ejecucion::Veredicto::Inestable => ExitCode::from(3),
             };
         }
+        Some("arm") => arm::ejecutar(&raiz),
         Some("tabla") => tabla::ejecutar(&raiz, tiene("--rapida"), valor("--paralelo").as_deref(), valor("--salida").as_deref()),
         Some("suites") => probar::suites(&raiz, valor("--solo").as_deref(), valor("--salida").as_deref(), tiene("--exigir")),
         Some("minimos") if args.get(1).map(String::as_str) == Some("comparar") => comparar_minimos(&raiz, args.get(2)),

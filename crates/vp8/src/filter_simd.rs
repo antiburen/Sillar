@@ -4,8 +4,10 @@
 // Con indices: los adaptadores de iteradores se compilan sin la caracteristica de la CPU (ver `sillar_arch::simd`).
 #![allow(clippy::needless_range_loop)]
 
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{chunk, chunk_mut, load64, load128, store64, store128};
 
 use crate::filter::Kind;

@@ -2,8 +2,11 @@
 //! exactamente lo mismo que `jpeg::idct8_scalar`, que es la referencia y el camino en una CPU sin
 //! AVX2.
 
+#[cfg(target_arch = "x86_64")]
 use crate::jpeg::f2f;
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{self, chunk, chunk_mut};
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 // Macros y no funciones: las intrinsecas solo son seguras dentro de las funciones de `simd_fn!`.

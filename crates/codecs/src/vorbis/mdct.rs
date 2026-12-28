@@ -7,6 +7,7 @@
 //! `z[m] = X[2m] + i X[M-1-2m]`: `T = e^{-i pi (p + 1/4)/M} FFT(z[m] e^{-i pi m / M})[p]`,
 //! `u[2p] = Re T[p]` y `u[M-1-2p] = -Im T[p]`.
 
+#[cfg(target_arch = "x86_64")]
 use crate::dsp::audio::small_stages;
 use sillar_arch::simd::Avx2;
 use std::f64::consts::PI;

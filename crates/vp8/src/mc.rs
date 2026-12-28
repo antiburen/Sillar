@@ -71,7 +71,8 @@ fn filter(out: &mut [u8], src: &[u8], at: usize, step: usize, t: &[i16; 6]) {
     }
 }
 
-#[cfg(test)]
+// Comparan con SSSE3: solo hay con que comparar en x86_64.
+#[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
     use crate::frame::Frame;

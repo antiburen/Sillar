@@ -12,7 +12,9 @@
 //!   igual, y sumar de uno en uno un valor del mismo signo satura igual que recortar al final.
 //! - Los filtros planos (7 y 15 tomas) suman en 16 bits con una suma corrida.
 
+#[cfg(target_arch = "x86_64")]
 use sillar_arch::simd::{self, chunk, chunk_mut};
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 /// Parametros de un tramo de 8 muestras: `on` falso lo deja intacto.

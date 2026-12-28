@@ -339,6 +339,16 @@ fn mdct_body(input: &[f32], out: &mut [f32], base: usize, shift: usize, stride: 
     }
 }
 
+/// Un tramo del filtro de peine desde la muestra `from`, de una en una: el camino sin AVX2 y la cola de `comb_run`.
+#[inline(always)]
+fn comb_scalar(cur: &mut [f32], src: &[f32], g: &[f32; 3], from: usize) {
+    let [g10, g11, g12] = *g;
+    for (j, x) in cur.iter_mut().enumerate().skip(from) {
+        let s = &src[j..j + 5];
+        *x = *x + g10 * s[2] + g11 * s[1] + g11 * s[3] + g12 * s[0] + g12 * s[4];
+    }
+}
+
 /// Filtro de peine del posfiltro, en el sitio (`y` = `x` = `buf[off..]`): como en la referencia,
 /// las muestras ya filtradas alimentan las siguientes.
 #[allow(clippy::too_many_arguments)]
@@ -389,10 +399,41 @@ pub(super) fn comb_filter(buf: &mut [f32], off: usize, t0: usize, t1: usize, n: 
         let src = &past[k - t1 - 2..];
         let cur = &mut cur[..len];
         let done = simd.map_or(0, |token| comb_run(token, cur, src, &[g10, g11, g12]));
-        for (j, x) in cur.iter_mut().enumerate().skip(done) {
-            let s = &src[j..j + 5];
-            *x = *x + g10 * s[2] + g11 * s[1] + g11 * s[3] + g12 * s[0] + g12 * s[4];
-        }
+        comb_scalar(cur, src, &[g10, g11, g12], done);
         i += len;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El filtro de peine con AVX2 (y su cola) da las mismas muestras, bit a bit, que el camino portable.
+    #[test]
+    fn the_vectorized_comb_matches_the_scalar_one() {
+        let Some(token) = Avx2::detect() else {
+            // Directo a la salida de error, para que `cargo x probar` lo vea: `println!` lo retiene el arnes.
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), b"OMITIDA the_vectorized_comb_matches_the_scalar_one: sin AVX2\n");
+            return;
+        };
+        let mut seed = 0x51D7u32;
+        let mut noise = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                    (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+                })
+                .collect()
+        };
+        for len in 0..200 {
+            let (src, mut plain) = (noise(len + 12), noise(len));
+            let mut wide = plain.clone();
+            let g = [0.46f32, 0.21, 0.13];
+            comb_scalar(&mut plain, &src, &g, 0);
+            let done = comb_run(token, &mut wide, &src, &g);
+            assert!(done <= len && len - done < 8, "{len}: {done}");
+            comb_scalar(&mut wide, &src, &g, done);
+            assert!(plain.iter().zip(&wide).all(|(a, b)| a.to_bits() == b.to_bits()), "{len}");
+        }
     }
 }
