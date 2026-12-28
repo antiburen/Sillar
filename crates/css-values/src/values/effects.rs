@@ -902,6 +902,12 @@ impl CssValue for Clip {
         }
         out.push(')');
     }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        crate::interpolate::clip(self, o, |a, b| a.lerp(b, t))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        crate::interpolate::clip(self, o, |a, b| a.add(b))
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]

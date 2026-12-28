@@ -167,6 +167,12 @@ impl CssValue for FontStyle {
             }
         }
     }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        crate::interpolate::font_style(*self, *o, t)
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        crate::interpolate::font_style_add(*self, *o)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -308,6 +314,12 @@ impl CssValue for FontSetting {
         out.push(' ');
         write_number(self.value, out);
     }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        crate::interpolate::setting(self, o, |a, b| mix(a, b, t))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        crate::interpolate::setting(self, o, |a, b| a + b)
+    }
 }
 
 /// Lista de ajustes donde `normal` es la lista vacia.
@@ -363,16 +375,19 @@ impl CssValue for VerticalAlign {
         });
     }
     fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
-        match (self, o) {
-            (Self::Length(a), Self::Length(b)) => a.lerp(b, t).map(Self::Length),
-            _ => None,
-        }
+        shift_from_baseline(self)?.lerp(&shift_from_baseline(o)?, t).map(Self::Length)
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        match (self, o) {
-            (Self::Length(a), Self::Length(b)) => a.add(b).map(Self::Length),
-            _ => None,
-        }
+        shift_from_baseline(self)?.add(&shift_from_baseline(o)?).map(Self::Length)
+    }
+}
+
+/// Cuanto sube sobre la linea base, si es una longitud o `baseline` (`baseline-shift: 0`).
+fn shift_from_baseline(v: &VerticalAlign) -> Option<LengthPercentage> {
+    match v {
+        VerticalAlign::Baseline => Some(LengthPercentage::ZERO),
+        VerticalAlign::Length(l) => Some(l.clone()),
+        _ => None,
     }
 }
 
@@ -463,6 +478,9 @@ impl CssValue for TabSize {
             Self::Spaces(n) => write_number(*n, out),
             Self::Length(l) => write_unit(*l, "px", out),
         }
+    }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        crate::interpolate::tab_size(self, o, t)
     }
     fn add(&self, o: &Self) -> Option<Self> {
         match (self, o) {
@@ -994,5 +1012,11 @@ impl CssValue for TextSizeAdjust {
             Self::Auto => out.push_str("auto"),
             Self::Percent(v) => crate::util::write_unit(*v, "%", out),
         }
+    }
+    fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
+        crate::interpolate::text_size_adjust(*self, *o, |a, b| mix(a, b, t))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        crate::interpolate::text_size_adjust(*self, *o, |a, b| a + b)
     }
 }

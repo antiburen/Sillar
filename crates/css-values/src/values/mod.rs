@@ -61,6 +61,10 @@ pub trait CssValue: Clone + PartialEq {
         self.add(over)
     }
 
+    /// Si dos listas de estos de distinto largo se interpolan repitiendolas hasta su minimo comun
+    /// multiplo (la "repeatable list" de Web Animations: las capas de `background` y `mask`).
+    const REPEATS: bool = false;
+
     /// El elemento de una lista que no hace nada, para acumular listas de distinto largo.
     fn neutral(&self) -> Option<Self> {
         None
@@ -117,64 +121,6 @@ impl<T> List<T> {
         if self.0.is_empty() { None } else { self.0.get(i % self.0.len()) }
     }
 }
-
-impl<T: CssValue> CssValue for List<T> {
-    fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
-        if let Some(k) = T::EMPTY
-            && p.keyword(k)
-        {
-            return Some(Self::empty());
-        }
-        if T::SEPARATOR == " " {
-            let mut v = vec![T::parse(p, cx)?];
-            while !p.at_end() {
-                v.push(T::parse(p, cx)?);
-            }
-            return Some(v.into());
-        }
-        p.comma_list(|p| T::parse(p, cx)).map(Into::into)
-    }
-
-    fn write(&self, out: &mut String) {
-        if self.0.is_empty() {
-            return out.push_str(T::EMPTY.unwrap_or("none"));
-        }
-        write_joined(&self.0, T::SEPARATOR, out);
-    }
-
-    fn lerp(&self, other: &Self, t: f32) -> Option<Self> {
-        // En las de filtros y sombras, a la mas corta (o `none`) se le completan las que faltan
-        // con la que no hace nada; en las demas han de ser igual de largas.
-        if !T::APPENDS && self.len() != other.len() {
-            return None;
-        }
-        let at = |a: &Self, b: &Self, i: usize| a.get(i).cloned().or_else(|| b.0[i].neutral());
-        let v: Option<Vec<T>> = (0..self.len().max(other.len())).map(|i| at(self, other, i)?.lerp(&at(other, self, i)?, t)).collect();
-        v.map(Into::into)
-    }
-    fn add(&self, over: &Self) -> Option<Self> {
-        if T::APPENDS {
-            return (self.len() + over.len() <= MAX_APPENDED).then(|| self.iter().chain(over.iter()).cloned().collect::<Vec<_>>().into());
-        }
-        if self.len() != over.len() {
-            return None;
-        }
-        let v: Option<Vec<T>> = self.iter().zip(&*over.0).map(|(a, b)| a.add(b)).collect();
-        v.map(Into::into)
-    }
-
-    fn accumulate(&self, over: &Self) -> Option<Self> {
-        if !T::APPENDS && self.len() != over.len() {
-            return None;
-        }
-        let at = |a: &Self, b: &Self, i: usize| a.get(i).cloned().or_else(|| b.0[i].neutral());
-        let v: Option<Vec<T>> = (0..self.len().max(over.len())).map(|i| at(self, over, i)?.accumulate(&at(over, self, i)?)).collect();
-        v.map(Into::into)
-    }
-}
-
-/// Tope de una lista a la que se le van sumando otras.
-const MAX_APPENDED: usize = 1024;
 
 pub(crate) fn write_joined<T: CssValue>(items: &[T], separator: &str, out: &mut String) {
     for (i, v) in items.iter().enumerate() {
@@ -304,6 +250,8 @@ impl CssValue for AutoInteger {
 }
 
 impl CssValue for LengthPercentage {
+    const REPEATS: bool = true;
+
     fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         parse_lp(p, cx, Range::All)
     }
@@ -559,6 +507,9 @@ impl CssValue for Spacing {
             Self::Normal => LengthPercentage::ZERO,
             Self::Length(l) => l.clone(),
         };
+        if t == 0.0 {
+            return Some(self.clone());
+        }
         get(self).lerp(&get(o), t).map(Self::Length)
     }
     fn add(&self, o: &Self) -> Option<Self> {

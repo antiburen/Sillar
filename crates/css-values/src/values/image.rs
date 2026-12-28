@@ -797,6 +797,8 @@ impl BgSize {
 }
 
 impl CssValue for BgSize {
+    const REPEATS: bool = true;
+
     fn parse(p: &mut Parser, cx: &Ctx) -> Option<Self> {
         if p.keyword("cover") {
             return Some(Self::Cover);
@@ -1090,12 +1092,13 @@ impl CssValue for AspectRatio {
         }
     }
     fn lerp(&self, o: &Self, t: f32) -> Option<Self> {
-        if self.auto || o.auto {
+        // `auto` es discreto y ha de ir en los dos o en ninguno (CSS Sizing 4, 5.1).
+        if self.auto != o.auto {
             return None;
         }
         // Las proporciones se interpolan en escala logaritmica.
         let v = mix(self.value()?.ln(), o.value()?.ln(), t).exp();
-        Some(Self { auto: false, ratio: Some((v, 1.0)) })
+        Some(Self { auto: self.auto, ratio: Some((v, 1.0)) })
     }
 }
 

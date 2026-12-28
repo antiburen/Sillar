@@ -3278,6 +3278,18 @@ pub fn interpolate(from: &PropertyValue, to: &PropertyValue, t: f32) -> Property
     if (0.0..=1.0).contains(&t) { v } else { in_range(v) }
 }
 
+/// Un tamano de fondo sin lados negativos.
+fn sized(s: &BgSize, lp: impl Fn(crate::LengthPercentage) -> crate::LengthPercentage) -> BgSize {
+    let side = |a: &AutoLength| match a {
+        AutoLength::Length(l) => AutoLength::Length(lp(l.clone())),
+        AutoLength::Auto => AutoLength::Auto,
+    };
+    match s {
+        BgSize::Size(x, y) => BgSize::Size(side(x), side(y)),
+        other => other.clone(),
+    }
+}
+
 /// Fuera de [0, 1] lo interpolado puede salirse de lo que admite la propiedad, y se queda en el
 /// limite. Un `calc()` lo recorta quien lo usa.
 fn in_range(v: PropertyValue) -> PropertyValue {
@@ -3341,6 +3353,16 @@ fn in_range(v: PropertyValue) -> PropertyValue {
         V::perspective(a) => V::perspective(auto(a)),
         V::line_height(LineHeight::Number(n)) => V::line_height(LineHeight::Number(n.max(0.0))),
         V::line_height(LineHeight::Length(l)) => V::line_height(LineHeight::Length(l.max(0.0))),
+        V::widows(n) => V::widows(Integer(n.0.max(1))),
+        V::orphans(n) => V::orphans(Integer(n.0.max(1))),
+        V::column_count(AutoInteger::Value(n)) => V::column_count(AutoInteger::Value(n.max(1))),
+        V::column_width(a) => V::column_width(auto(a)),
+        V::border_spacing(p) => V::border_spacing(corner(p)),
+        V::tab_size(TabSize::Spaces(n)) => V::tab_size(TabSize::Spaces(n.max(0.0))),
+        V::tab_size(TabSize::Length(n)) => V::tab_size(TabSize::Length(n.max(0.0))),
+        V::text_size_adjust(TextSizeAdjust::Percent(n)) => V::text_size_adjust(TextSizeAdjust::Percent(n.max(0.0))),
+        V::background_size(l) => V::background_size(l.iter().map(|s| sized(s, lp)).collect::<Vec<_>>().into()),
+        V::mask_size(l) => V::mask_size(l.iter().map(|s| sized(s, lp)).collect::<Vec<_>>().into()),
         v => v,
     }
 }

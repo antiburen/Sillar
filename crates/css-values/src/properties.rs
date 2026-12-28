@@ -167,6 +167,9 @@ macro_rules! properties {
             /// Este valor, que es el de debajo, con `over` compuesto encima (`add`, o
             /// `accumulate`); `None` si no se componen y queda `over`.
             pub fn composite(&self, over: &Self, accumulate: bool) -> Option<Self> {
+                if crate::interpolate::discrete(self, over) {
+                    return None;
+                }
                 match (self, over) {
                     $( $( (Self::$field(a), Self::$field(b)) => {
                         let v = if accumulate { CssValue::accumulate(a, b) } else { CssValue::add(a, b) };
@@ -178,6 +181,9 @@ macro_rules! properties {
 
             /// Interpolacion entre dos valores de la misma propiedad; `None` si es discreta.
             pub fn lerp(&self, other: &Self, t: f32) -> Option<Self> {
+                if crate::interpolate::discrete(self, other) {
+                    return None;
+                }
                 match (self, other) {
                     $( $( (Self::$field(a), Self::$field(b)) => {
                         CssValue::lerp(a, b, t).map(Self::$field)

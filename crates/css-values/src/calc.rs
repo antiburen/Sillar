@@ -424,7 +424,10 @@ impl LengthPercentage {
             (Self::Percent(a), Self::Percent(b)) => return Some(Self::Percent(a + (b - a) * t)),
             _ => {}
         }
-        // Al final del tramo queda el valor de llegada tal cual (`0%`, no `0px`).
+        // En los extremos del tramo queda el valor de ese extremo tal cual (`0%`, no `0px`).
+        if t == 0.0 {
+            return Some(self.clone());
+        }
         if t == 1.0 {
             return Some(other.clone());
         }
