@@ -1,7 +1,8 @@
 # sillar-update
 
-Signed updates: the manifest format, its strict parser and its verification. No network, no disk and
-no clock: everything comes in as an argument. Nothing in the browser uses it yet.
+Signed updates: the manifest format, its strict parser and its verification, plus the client's schedule,
+saved state and what it offers. No network, no disk, no clock and no randomness: everything comes in as an
+argument. `sillar-updater` does the rest.
 
 ## Allowed dependencies
 `sillar-crypto`. `#![forbid(unsafe_code)]`.
@@ -11,6 +12,10 @@ no clock: everything comes in as an argument. Nothing in the browser uses it yet
 - `TRUST`: the root public keys compiled into the program. They are undefined, so verification always fails.
 - `Trust`, `Seen`, `Verified` (`applies`, `artifact`), `Manifest` (`parse`, `to_body`), `Artifact`, `Version`.
 - `due`: whether the staged rollout has reached this user's draw.
+- `State` (`encode`, `decode`), `is_newer`: what the client remembers, as versioned text.
+- `next_check`, `start_delay`, `automatic`, `first_valid`, `record`, `offer`, `stale`: when to ask, which origin
+  counts and what to show.
+- `CURRENT`: this program's version (`[workspace.package]`).
 - `Authorization` and `sign_manifest`: the signing side, used by `cargo x clave` and `cargo x publicacion`.
 
 ## Security invariants
@@ -23,4 +28,5 @@ no clock: everything comes in as an argument. Nothing in the browser uses it yet
 `cargo test -p sillar-update`. Test keys are generated on the fly; there is no private key in the repository.
 
 ## Key files
-`src/signed.rs` (envelope and verification), `src/manifest.rs` (body), `src/tests.rs` (attacks).
+`src/signed.rs` (envelope and verification), `src/manifest.rs` (body), `src/state.rs`, `src/schedule.rs`,
+`src/check.rs` (client), `src/tests.rs` (attacks), `src/tests_client.rs`.

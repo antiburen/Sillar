@@ -31,6 +31,8 @@ pub enum SettingChange {
     ClearOnExit(bool),
     /// «Que pueden leer los archivos locales»: todo el disco, o solo su carpeta.
     LocalFiles(bool),
+    /// «Buscar actualizaciones automaticamente».
+    Updates(bool),
 }
 
 /// Accion de un elemento de una pagina interna o de error.
@@ -63,6 +65,9 @@ pub enum PageAction {
     RemoveCookieSetting(String),
     /// Anade la regla para el sitio escrito en su campo de los ajustes.
     AddSiteRule(sillar_net::cookies::SiteRule),
+    CheckUpdates,
+    /// Abre la web de la version nueva en una pestana.
+    GetUpdate,
 }
 
 #[derive(Clone, Debug, PartialEq)]

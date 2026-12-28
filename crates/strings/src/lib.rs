@@ -461,6 +461,23 @@ pub const SET_LOCAL_NEVER_TEXT: &Text = &Text::new(
     "Network folders and Sillar's data are never read, and websites can't reach your files. Going back to “Only its folder” applies right away; “The whole disk” applies to pages you open or reload afterwards.",
 );
 pub const SET_ABOUT: &Text = &Text::new("Acerca de Sillar", "About Sillar");
+pub const UPDATE_NOT_THIS_VERSION: &Text = &Text::new("Esta versión de Sillar no busca actualizaciones", "This version of Sillar does not check for updates");
+pub const UPDATE_SYSTEM: &Text = &Text::new("Las actualizaciones llegan con tu sistema", "Updates come from your system");
+pub const UPDATE_NOT_YET: &Text = &Text::new("Aún no se ha buscado", "Not checked yet");
+pub const UPDATE_OFF: &Text = &Text::new("La búsqueda automática está desactivada", "Automatic checks are off");
+pub const UPDATE_CHECKING: &Text = &Text::new("Buscando actualizaciones…", "Checking for updates…");
+pub const UPDATE_UP_TO_DATE: &Text = &Text::new("Sillar está actualizado", "Sillar is up to date");
+pub const UPDATE_FAILED: &Text = &Text::new("No se ha podido buscar actualizaciones", "Couldn't check for updates");
+pub const UPDATE_STALE: &Text = &Text::new("Sillar no puede buscar actualizaciones", "Sillar can't check for updates");
+pub const UPDATE_GET: &Text = &Text::new("Obtener", "Get it");
+pub const UPDATE_CHECK: &Text = &Text::new("Buscar actualizaciones", "Check for updates");
+pub const UPDATE_AUTO: &Text = &Text::new("Buscar actualizaciones automáticamente", "Check for updates automatically");
+pub const UPDATE_AUTO_HINT: &Text = &Text::new("Busca una vez al día. No envía nada sobre ti.", "Checks once a day. Sends nothing about you.");
+pub const UPDATE_NOTICE: &Text = &Text::new(
+    "Sillar busca una vez al día si hay versión nueva. No envía nada sobre ti. Se apaga en Configuración.",
+    "Sillar checks once a day for a new version. It sends nothing about you. Turn it off in Settings.",
+);
+pub const UPDATE_NOTICE_OK: &Text = &Text::new("Entendido", "Got it");
 pub const SET_SYSTEM: &Text = &Text::new("Sistema", "System");
 pub const SET_GPU: &Text = &Text::new("Usar aceleración por hardware cuando esté disponible", "Use hardware acceleration when available");
 pub const SET_GPU_TEXT: &Text = &Text::new(
@@ -879,6 +896,20 @@ pub const ALL: &[(&str, &Text)] = &[
     ("SET_LOCAL_DISK_TEXT", SET_LOCAL_DISK_TEXT),
     ("SET_LOCAL_NEVER_TEXT", SET_LOCAL_NEVER_TEXT),
     ("SET_ABOUT", SET_ABOUT),
+    ("UPDATE_NOT_THIS_VERSION", UPDATE_NOT_THIS_VERSION),
+    ("UPDATE_SYSTEM", UPDATE_SYSTEM),
+    ("UPDATE_NOT_YET", UPDATE_NOT_YET),
+    ("UPDATE_OFF", UPDATE_OFF),
+    ("UPDATE_CHECKING", UPDATE_CHECKING),
+    ("UPDATE_UP_TO_DATE", UPDATE_UP_TO_DATE),
+    ("UPDATE_FAILED", UPDATE_FAILED),
+    ("UPDATE_STALE", UPDATE_STALE),
+    ("UPDATE_GET", UPDATE_GET),
+    ("UPDATE_CHECK", UPDATE_CHECK),
+    ("UPDATE_AUTO", UPDATE_AUTO),
+    ("UPDATE_AUTO_HINT", UPDATE_AUTO_HINT),
+    ("UPDATE_NOTICE", UPDATE_NOTICE),
+    ("UPDATE_NOTICE_OK", UPDATE_NOTICE_OK),
     ("SET_SYSTEM", SET_SYSTEM),
     ("SET_GPU", SET_GPU),
     ("SET_GPU_TEXT", SET_GPU_TEXT),
@@ -1291,6 +1322,17 @@ pub fn permission_short(k: u32) -> String {
 
 pub fn dl_progress(received: u64, total: u64) -> String {
     tr(format!("{} de {}", bytes(received), bytes(total)), format!("{} of {}", bytes(received), bytes(total)))
+}
+
+/// La linea de estado cuando hay una version nueva.
+pub fn update_available(version: &str, urgent: bool) -> String {
+    let (es, en) = if urgent { ("Actualización de seguridad: ", "Security update: ") } else { ("", "") };
+    tr(format!("{es}Sillar {version} está disponible"), format!("{en}Sillar {version} is available"))
+}
+
+/// La entrada del menu que lleva a la web.
+pub fn update_menu(version: &str, urgent: bool) -> String {
+    format!("{}. {}", update_available(version, urgent), UPDATE_GET.get())
 }
 
 pub fn about(version: &str) -> String {

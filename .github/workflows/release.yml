@@ -57,7 +57,10 @@ jobs:
       # --remap-path-prefix: el ejecutable no lleva la ruta de la carpeta de trabajo del runner.
       # crt-static: no necesita VCRUNTIME140.dll, que un Windows recien instalado no trae.
       # DEPENDENTLOADFLAG (0x800, solo System32): una DLL dejada junto al programa no se carga.
+      # SILLAR_PUBLICACION: solo lo compilado asi busca versiones nuevas (sillar-updater).
       - name: Compilar
+        env:
+          SILLAR_PUBLICACION: "1"
         run: |
           export RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$PWD")=. --remap-path-prefix=$(cygpath -w "$HOME/.cargo")=.cargo --remap-path-prefix=$(cygpath -w "$HOME/.rustup")=.rustup -C target-feature=+crt-static -C link-arg=/DEPENDENTLOADFLAG:0x800"
           cargo build --release --locked -p sillar

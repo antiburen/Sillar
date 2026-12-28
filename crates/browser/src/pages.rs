@@ -13,6 +13,7 @@ use crate::strings as s;
 use crate::ui::{Align, Icon, Painter, origin, theme::Theme, url_view};
 use sillar_gfx::{Color, Rect};
 
+mod about;
 mod local_files;
 mod passwords;
 
@@ -533,9 +534,7 @@ fn settings(g: &mut Pg, w: &BrowserWindow, sh: &Shared) {
     g.p.paragraph(s::SET_GPU_TEXT, card.x + 16.0, card.y + 48.0, cw - 32.0, 12.0, t.text_dim, 19.0);
     let status = s::gpu_status(&sh.procs.gpu.status(), gpu);
     g.text(&status, Rect::new(card.x + 16.0, card.y + 88.0, cw - 32.0, 44.0), 12.0, t.text_dim, false);
-    // Acerca de.
-    let card = section(g, x, &mut y, cw, s::SET_ABOUT, 1);
-    g.text(&s::about(env!("CARGO_PKG_VERSION")), Rect::new(card.x + 16.0, card.y + 4.0, cw - 32.0, 44.0), 13.0, t.text, false);
+    about::settings(g, sh, x, cw, &mut y);
 }
 
 fn clear_data(g: &mut Pg, w: &BrowserWindow) {

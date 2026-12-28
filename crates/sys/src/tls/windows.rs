@@ -70,8 +70,8 @@ fn wide(s: &str) -> Vec<u16> {
 // ---------------------------------------------------------------------------
 // Manejadores con liberacion automatica.
 
-/// Credenciales de Schannel compartidas por el proceso: compartirlas permite que
-/// Schannel reanude sesiones TLS entre conexiones al mismo servidor.
+/// Credenciales de Schannel. Las conexiones que las comparten (las de navegar, todas las del
+/// proceso) reanudan las sesiones TLS unas de otras; `connect_apart` usa unas propias.
 struct Credentials(SecHandle);
 
 impl Drop for Credentials {
@@ -614,12 +614,20 @@ impl<S: Read + Write> TlsStream<S> {
     /// Establece TLS sobre `stream` contra `server_name` (nombre ASCII o IP literal sin
     /// corchetes), ofreciendo `alpn`. La validacion del certificado es obligatoria.
     pub fn connect(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
+        Self::connect_with(stream, server_name, alpn, shared_credentials()?)
+    }
+
+    /// Como [`TlsStream::connect`], con credenciales solo para esta conexion.
+    pub fn connect_apart(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
+        Self::connect_with(stream, server_name, alpn, Arc::new(acquire_credentials()?))
+    }
+
+    fn connect_with(stream: S, server_name: &str, alpn: &[&[u8]], cred: Arc<Credentials>) -> Result<TlsStream<S>, TlsError> {
         if server_name.is_empty() || server_name.len() > MAX_SERVER_NAME || !server_name.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(TlsError::Protocol("nombre de servidor no valido"));
         }
         let is_ip = server_name.parse::<std::net::IpAddr>().is_ok();
         let alpn_buf = alpn_buffer(alpn)?;
-        let cred = shared_credentials()?;
         let mut s = TlsStream {
             ctx: Context(SecHandle::default()),
             cred,

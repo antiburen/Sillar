@@ -57,6 +57,9 @@ pub enum Hit {
     Content,
     /// El boton de la barra de los ajustes sin leer.
     RetrySettings,
+    /// Los dos del aviso de que se buscan actualizaciones.
+    UpdateNoticeOk,
+    UpdateNoticeSettings,
     FindField,
     FindPrev,
     FindNext,
@@ -250,6 +253,8 @@ pub struct BrowserWindow {
     pub popup: bool,
     /// No se saben los ajustes: se avisa en una barra.
     pub settings_notice: bool,
+    /// El aviso de la primera vez de las actualizaciones (ver `notice`).
+    pub update_notice: bool,
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub w: u32,
@@ -346,6 +351,7 @@ impl BrowserWindow {
             win,
             incognito,
             settings_notice: false,
+            update_notice: false,
             tabs: Vec::new(),
             active: 0,
             w,
@@ -478,7 +484,7 @@ impl BrowserWindow {
             l.bookmarks = Some(Rect::new(0.0, top, w, BOOKMARKS_H));
             ctop += BOOKMARKS_H;
         }
-        if self.settings_notice && !fullscreen {
+        if (self.settings_notice || self.update_notice) && !fullscreen {
             l.notice = Some(Rect::new(0.0, ctop, w, crate::notice::HEIGHT));
             ctop += crate::notice::HEIGHT;
         }
@@ -1071,6 +1077,11 @@ impl BrowserWindow {
             Hit::Reload => out.push(if self.tab().loading { Cmd::Stop } else { Cmd::Reload }),
             Hit::Home => out.push(Cmd::Home),
             Hit::RetrySettings => out.push(Cmd::RetrySettings),
+            Hit::UpdateNoticeOk => s.updates.dismiss_notice(),
+            Hit::UpdateNoticeSettings => {
+                s.updates.dismiss_notice();
+                out.push(Cmd::Show(Internal::Settings));
+            }
             Hit::SiteInfo => {
                 self.overlay = if matches!(self.overlay, Some(Overlay::SiteInfo)) { None } else { Some(Overlay::SiteInfo) };
                 self.blur_omnibox();
@@ -1186,7 +1197,12 @@ impl BrowserWindow {
             self.close_overlay();
             return;
         }
-        let items = cmd::app_menu(self.incognito, s.profile.settings.show_bookmarks_bar);
+        let mut items = cmd::app_menu(self.incognito, s.profile.settings.show_bookmarks_bar);
+        let update = s.updates.view();
+        if let Some((label, web)) = update.menu_item() {
+            let cmd = if web { Cmd::OpenInNewTab(update.web, true) } else { Cmd::Show(Internal::Settings) };
+            items.splice(0..0, [cmd::MenuItem::new(&label, "", cmd).icon(crate::ui::Icon::Download), cmd::MenuItem::sep()]);
+        }
         let r = self.layout.menu;
         self.blur_omnibox();
         self.overlay = Some(Overlay::Menu(Menu { kind: MenuKind::App, items, x: r.right() - 340.0, y: r.bottom() + 4.0, selected: None }));

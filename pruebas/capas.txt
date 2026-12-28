@@ -54,6 +54,8 @@ crate sillar-pool       0
 # Capa 1: red, analizadores y decodificadores.
 # El instalador de Windows: solo lo usa la aplicacion.
 crate sillar-setup      3  sillar-sys sillar-strings
+# Un solo navegador por perfil.
+crate sillar-instance   3  sillar-sys sillar-strings
 # El arbol de accesibilidad: modelo, codificacion y validacion; sin dependencias ni llamadas al sistema.
 crate sillar-a11y       1  dev:sillar-sys dev:sillar-text
 # Las reglas de los valores de formulario, en un solo sitio para el motor y los scripts.
@@ -77,6 +79,8 @@ crate sillar-crypto     3  sillar-arch sillar-sys sillar-url dev:sillar-crypto
 crate sillar-update     4  sillar-crypto
 # Lectores de pantalla (con unsafe): UI Automation sobre el arbol de sillar-a11y.
 crate sillar-sys-a11y   3  sillar-a11y sillar-strings sillar-sys sillar-sys-ffi
+# Buscar una version nueva y avisar, con un cliente de red aparte: solo lo usa la aplicacion.
+crate sillar-updater    6  sillar-strings sillar-sys sillar-url sillar-net sillar-update dev:sillar-crypto dev:sillar-tls
 # FFI de la captura (con unsafe): lo que sillar-sys no tiene por que llevar.
 crate sillar-sys-capture 3 sillar-sys sillar-sys-ffi
 # Voz, ubicacion, sensores, mandos y llaves de acceso (con unsafe): solo el lado del navegador.
@@ -209,7 +213,7 @@ crate sillar-host       9  sillar-sys sillar-crypto sillar-url sillar-codec sill
 crate sillar-renderer   10  sillar-sys sillar-crypto sillar-url sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-webapi sillar-webgl sillar-strings sillar-pdf sillar-drag sillar-print
 
 # Capa 10: la aplicacion.
-crate sillar         11  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
+crate sillar         11  sillar-sys sillar-url sillar-net sillar-image sillar-text sillar-gfx sillar-protocol sillar-engine sillar-media sillar-strings sillar-mediaproc sillar-gpuproc sillar-renderer sillar-profile sillar-host sillar-capture sillar-captureproc sillar-devices sillar-sys-devices sillar-drag sillar-setup sillar-instance sillar-updater dev:sillar-codec dev:sillar-cache-wire dev:sillar-idb dev:sillar-webapi dev:sillar-webgl dev:sillar dev:sillar-sys-gpu dev:sillar-crypto
 
 # Aristas prohibidas: `prohibido <crate> <crates...>`. El crate no puede llegar a ninguno de esos ni
 # directa ni indirectamente (dependencias normales). Son fronteras de seguridad: lo que corre en un

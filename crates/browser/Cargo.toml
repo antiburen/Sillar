@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 sillar-devices.workspace = true
+sillar-instance.workspace = true
 sillar-drag.workspace = true
 sillar-sys.workspace = true
 sillar-sys-devices.workspace = true
@@ -27,6 +28,7 @@ sillar-profile.workspace = true
 sillar-host.workspace = true
 sillar-capture.workspace = true
 sillar-captureproc.workspace = true
+sillar-updater.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 sillar-setup.workspace = true
@@ -35,7 +37,7 @@ sillar-setup.workspace = true
 # Solo para las pruebas de integracion (las activan con la dependencia de desarrollo de abajo):
 # compila ganchos de prueba, como la sonda de aislamiento de los videos, que el binario normal
 # no lleva.
-pruebas = ["sillar-renderer/pruebas", "sillar-host/pruebas", "sillar-captureproc/pruebas", "sillar-devices/pruebas", "sillar-drag/pruebas"]
+pruebas = ["sillar-renderer/pruebas", "sillar-host/pruebas", "sillar-captureproc/pruebas", "sillar-devices/pruebas", "sillar-drag/pruebas", "sillar-updater/pruebas"]
 
 [dev-dependencies]
 sillar-codec.workspace = true

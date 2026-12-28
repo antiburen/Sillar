@@ -415,7 +415,7 @@ impl BrowserWindow {
             self.paint_bookmarks(p, sh, t, bm);
         }
         if let Some(r) = l.notice {
-            self.paint_notice(p, t, r);
+            self.paint_notice(p, sh, t, r);
         }
         // Contenido.
         let c = l.content;
@@ -640,6 +640,9 @@ impl BrowserWindow {
             }
         }
         self.tool_button(p, t, l.menu, Icon::Menu, Hit::AppMenu, true);
+        if let Some(urgent) = sh.updates.view().dot() {
+            p.circle(l.menu.right() - 8.0, l.menu.y + 8.0, 4.0, if urgent { t.danger } else { t.accent });
+        }
         self.paint_omnibox(p, sh, t, l);
         if l.bookmarks.is_none() {
             p.rect(Rect::new(0.0, l.toolbar.bottom() - 1.0, l.w, 1.0), t.separator);

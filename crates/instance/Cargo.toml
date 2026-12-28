@@ -1,0 +1,14 @@
+[package]
+name = "sillar-instance"
+description = "Un solo navegador por perfil: otro arranque le pasa lo pedido al que esta abierto"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-sys.workspace = true
+sillar-strings.workspace = true
+
+[lints]
+workspace = true

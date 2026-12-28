@@ -88,6 +88,9 @@ pub struct Config {
     /// Experimental, apagado: TLS 1.3 con el cliente propio (`sillar-tls`) en lugar de Schannel, que
     /// queda solo para los servidores de TLS 1.2. No lo activa nada del navegador todavia.
     pub own_tls13: bool,
+    /// Cada conexion TLS del sistema con credenciales propias: no reanuda la sesion de ninguna otra ni
+    /// deja la suya. Para lo que no se debe poder unir con la navegacion.
+    pub tls_apart: bool,
 }
 
 impl Default for Config {
@@ -120,6 +123,7 @@ impl Default for Config {
             keep_session_cookies: false,
             proxy: None,
             own_tls13: false,
+            tls_apart: false,
         }
     }
 }

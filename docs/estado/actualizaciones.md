@@ -1,7 +1,38 @@
 # actualizaciones
 
-**Resumen:** primeras piezas de las actualizaciones firmadas. El navegador **no busca, descarga ni instala
-nada**: no hay peticiones, ni interfaz, ni nada en el arranque.
+**Resumen:** el navegador ya sabe buscar y avisar, pero **hoy no busca**: no hay claves raiz (`TRUST` sin
+definir), asi que no hace ninguna peticion y Configuracion lo dice. No descarga ni instala nada.
+
+## Buscar y avisar (`sillar-updater`)
+
+Solo se pregunta si se cumple todo: raices puestas, compilacion de publicacion (`SILLAR_PUBLICACION=1`, que
+pone `release.yml`, y sin aserciones de depuracion), sin modo de prueba y en Windows. En Linux no se compila:
+Configuracion dice que las actualizaciones llegan con el sistema.
+
+- Una consulta al dia: entre 2 y 10 minutos tras arrancar y cada 24 h; tras un fallo, a la hora, a las 4 h y
+  luego cada 24 h. Reiniciar no repite. Nunca antes de haber pintado el aviso de la primera vez, ni con el
+  interruptor apagado (salvo el boton).
+- Cliente propio: sin perfil, cookies, cache, `Referer`, `Accept-Language` ni Client Hints,
+  `User-Agent: SillarUpdate`, sin parametros; lleva `accept`, `accept-encoding` y `Sec-Fetch-*` como cualquier
+  peticion de `sillar-net`. Solo HTTPS, tambien en cada redireccion (5 como mucho) y nunca hacia la red local;
+  16 KiB y 60 s por origen como mucho.
+- No comparte la sesion TLS con la navegacion: usa credenciales de Schannel propias en cada conexion
+  (`Config::tls_apart`), asi que ni reanuda una sesion anterior ni deja la suya. Sin ello se reanudaban
+  (medido en 127.0.0.1 con TLS 1.2 y 1.3) y el servidor podia unir la consulta con la visita.
+- Primero GitHub; `sillar.dev` solo si lo primero falla, no verifica, es mas viejo que lo visto o ha caducado.
+- Estado en `%LOCALAPPDATA%\Sillar\Actualizaciones\estado`, uno por instalacion (lo comparten los perfiles).
+  Danado: cuenta como apagado. De un formato posterior: ni se usa ni se pisa, y no se busca.
+- Interfaz: Configuracion > Acerca de (version, estado, boton e interruptor), punto y entrada en el menu cuando hay
+  version nueva o van 30 dias sin noticias, aviso no modal la primera vez (no en incognito ni a pantalla
+  completa). «Obtener» abre `https://sillar.dev/` en una pestana.
+
+Falta o no cubre:
+- Descargar, instalar y volver (entregas 4 y 5). `notas`, `rampa-horas` y `urgente` se guardan o se usan solo
+  para avisar; «urgente» no tiene boton propio en la barra, solo el punto en otro color y su texto.
+- La aplicacion no distingue la copia instalada de la suelta: las dos solo avisan.
+- Lo que cambie en una ventana de otro proceso (otro perfil) no se ve hasta la siguiente vuelta (15 min como
+  mucho), y dos perfiles abiertos a la vez pueden preguntar dos veces.
+- En una red que resuelva esos dos nombres a direcciones locales la consulta se rechaza.
 
 ## Volver a una version anterior (perfil con formato mas nuevo)
 
@@ -30,7 +61,7 @@ No cubre:
 
 ## Manifiesto firmado (`sillar-update`)
 
-Formato y verificacion, sin red ni disco; el navegador todavia no lo usa. Dos niveles de clave: las raices A y B,
+Formato, verificacion, calendario y estado, sin red ni disco. Dos niveles de clave: las raices A y B,
 cuyas publicas van en el programa (`TRUST`), solo autorizan una clave de publicacion con un numero de epoca; la de
 publicacion firma cada manifiesto (Ed25519, con prefijo de dominio y la epoca dentro de lo firmado).
 

@@ -1,0 +1,30 @@
+[package]
+name = "sillar-updater"
+description = "Buscar una version nueva y avisar: cliente anonimo, estado en disco y lo que ensena la interfaz"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sillar-strings.workspace = true
+
+# Solo en Windows: en Linux las actualizaciones llegan con el sistema y nada de esto se compila.
+[target.'cfg(windows)'.dependencies]
+sillar-sys.workspace = true
+sillar-url.workspace = true
+sillar-net.workspace = true
+sillar-update.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+sillar-crypto.workspace = true
+sillar-net = { workspace = true, features = ["pruebas"] }
+sillar-tls.workspace = true
+
+[features]
+# Solo para las pruebas del navegador: en modo de prueba, lo que ensena la interfaz se puede fingir
+# con un archivo del perfil. No admite una compilacion de publicacion.
+pruebas = []
+
+[lints]
+workspace = true

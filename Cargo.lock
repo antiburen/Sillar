@@ -20,6 +20,7 @@ dependencies = [
  "sillar-host",
  "sillar-idb",
  "sillar-image",
+ "sillar-instance",
  "sillar-media",
  "sillar-mediaproc",
  "sillar-net",
@@ -32,6 +33,7 @@ dependencies = [
  "sillar-sys-devices",
  "sillar-sys-gpu",
  "sillar-text",
+ "sillar-updater",
  "sillar-url",
  "sillar-webapi",
  "sillar-webgl",
@@ -516,6 +518,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sillar-instance"
+version = "0.1.0"
+dependencies = [
+ "sillar-strings",
+ "sillar-sys",
+]
+
+[[package]]
 name = "sillar-intl"
 version = "0.1.0"
 dependencies = [
@@ -888,6 +898,19 @@ name = "sillar-update"
 version = "0.1.0"
 dependencies = [
  "sillar-crypto",
+]
+
+[[package]]
+name = "sillar-updater"
+version = "0.1.0"
+dependencies = [
+ "sillar-crypto",
+ "sillar-net",
+ "sillar-strings",
+ "sillar-sys",
+ "sillar-tls",
+ "sillar-update",
+ "sillar-url",
 ]
 
 [[package]]

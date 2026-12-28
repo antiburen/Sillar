@@ -127,6 +127,7 @@ pub struct Shared {
     pub(crate) page_clipboard: crate::clipboard::PageClipboard,
     /// Lo que se le pide a Windows que no apague ni suspenda.
     pub(crate) power: crate::power::Power,
+    pub(crate) updates: sillar_updater::Updates,
     pub test: bool,
     /// Lo que contestara cada selector de archivos en el modo de prueba (orden `elegir`).
     pub(crate) test_files: std::collections::VecDeque<Vec<PathBuf>>,
@@ -478,6 +479,7 @@ pub fn run(opts: Options, started: Instant) -> i32 {
         clipboard: !test,
         page_clipboard: crate::clipboard::PageClipboard::new(!test),
         power: Default::default(),
+        updates: sillar_updater::Updates::start(test, profile_dir.as_deref()),
         test,
         test_files: Default::default(),
         window_size: opts.window_size,
@@ -795,6 +797,13 @@ impl App {
         self.tick_history_press();
         self.expire_asks(el);
         self.tick_recording();
+        if self.s.updates.take_changed() {
+            let notice = self.s.updates.view().notice;
+            for w in &mut self.windows {
+                w.update_notice = notice && !w.incognito;
+                w.redraw();
+            }
+        }
         // Con el mismo temporizador que todo lo demas: no hay otro que despierte al equipo.
         if let Some(after) = self.s.idle_copy {
             for w in &mut self.windows {
@@ -958,6 +967,7 @@ impl App {
         };
         let mut bw = BrowserWindow::new(win, incognito, scale, dark);
         bw.settings_notice = self.s.profile.settings_unread();
+        bw.update_notice = !incognito && self.s.updates.view().notice;
         let (w, h) = bw.win.inner_size();
         bw.w = w;
         bw.h = h;
@@ -2850,6 +2860,7 @@ impl App {
                 crate::host::set_all_disk_setting(&mut st.permissions, all);
                 self.s.procs.set_all_disk(all);
             }
+            SettingChange::Updates(on) => self.s.updates.set_enabled(on),
             SettingChange::ThirdPartyCookies(v) => {
                 use crate::host::storage_access as sa;
                 sa::set_third_party_setting(&mut st.permissions, v);
@@ -2886,6 +2897,8 @@ impl App {
                 }
             }
             PageAction::Setting(c) => self.setting(c),
+            PageAction::CheckUpdates => self.s.updates.check_now(),
+            PageAction::GetUpdate => self.exec(el, w, Cmd::OpenInNewTab(self.s.updates.view().web, true)),
             PageAction::Reload => self.reload(w, active, false),
             PageAction::Back => {
                 if self.windows[w].tab().can_back() {

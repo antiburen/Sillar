@@ -1,7 +1,9 @@
 //! Un solo navegador por perfil, como Chrome: otro arranque mientras esta abierto le pasa lo que se
 //! le pidio y termina. Dos procesos con el mismo perfil se pisarian lo que guardan.
+#![forbid(unsafe_code)]
+#![doc(test(attr(forbid(unsafe_code))))]
 
-use crate::strings as s;
+use sillar_strings as s;
 use sillar_sys::system::SingleInstance;
 use sillar_sys::window::dialog::{Buttons, message};
 use std::io::ErrorKind;
@@ -17,7 +19,7 @@ const CLOSING: Duration = Duration::from_secs(5);
 
 /// Lo que se le puede preguntar al usuario cuando el perfil esta ocupado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Ask {
+pub enum Ask {
     /// El que lo tiene no responde: ¿cerrarlo y abrir este?
     CloseHung,
     /// Hay abierta una version que no se anunciaba: que la cierre y reintente.
@@ -27,7 +29,7 @@ pub(crate) enum Ask {
 }
 
 /// El aviso de `ask`. `true`: cerrar el colgado o reintentar.
-pub(crate) fn dialog(ask: Ask) -> bool {
+pub fn dialog(ask: Ask) -> bool {
     let (text, buttons) = match ask {
         Ask::CloseHung => (s::PROFILE_HUNG, Buttons::YesNo),
         Ask::CloseOlder => (s::PROFILE_OLDER, Buttons::RetryCancel),
@@ -38,7 +40,7 @@ pub(crate) fn dialog(ask: Ask) -> bool {
 
 /// Lo que pide un arranque.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Launch {
+pub struct Launch {
     pub incognito: bool,
     pub urls: Vec<String>,
 }
@@ -56,7 +58,7 @@ impl Launch {
         out
     }
 
-    pub(crate) fn decode(data: &[u8]) -> Option<Launch> {
+    pub fn decode(data: &[u8]) -> Option<Launch> {
         let (&first, rest) = data.split_first()?;
         let text = std::str::from_utf8(rest).ok()?;
         Some(Launch { incognito: first != 0, urls: text.split_terminator('\0').map(str::to_string).collect() })
@@ -64,7 +66,7 @@ impl Launch {
 }
 
 /// Que hace este arranque.
-pub(crate) enum Claim {
+pub enum Claim {
     /// Se ejecuta. Con el guardia es el navegador del perfil y escucha con ese nombre.
     Run(Option<(SingleInstance, String)>),
     /// Otro lo tenia abierto y ya ha recibido lo pedido.
@@ -76,7 +78,7 @@ pub(crate) enum Claim {
 /// Toma el perfil de `dir` o, si otro lo tiene y `forward`, le pasa `request`. Sin `forward` (las
 /// pruebas por guion) nunca se le pasa nada al que este abierto: puede ser el del usuario.
 /// `older` son los ejecutables de versiones anteriores que pueden tener el perfil sin anunciarse.
-pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str], ask: &dyn Fn(Ask) -> bool) -> Claim {
+pub fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str], ask: &dyn Fn(Ask) -> bool) -> Claim {
     let name = name_of(dir);
     let data = request.encode();
     // El otro puede estar arrancando (aun sin ventana), cerrandose (aun con el perfil) u ocupado.
@@ -124,7 +126,7 @@ pub(crate) fn claim(dir: &Path, request: &Launch, forward: bool, older: &[&str],
 
 /// Si un navegador abierto tiene el perfil de `dir`, que ha de existir. Lo pregunta el instalador.
 #[cfg(windows)]
-pub(crate) fn in_use(dir: &Path) -> bool {
+pub fn in_use(dir: &Path) -> bool {
     !matches!(SingleInstance::acquire(&name_of(dir)), Ok(Some(_)))
 }
 

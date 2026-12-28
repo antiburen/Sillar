@@ -1443,6 +1443,10 @@ impl Runner {
                             Some("grabacion") => matches!(h, Hit::Recording),
                             // El boton de la barra de los ajustes sin leer.
                             Some("reintentar") => matches!(h, Hit::RetrySettings),
+                            // Lo de las actualizaciones: el aviso, el boton del menu y «Obtener» de los ajustes.
+                            Some("entendido") => matches!(h, Hit::UpdateNoticeOk),
+                            Some("menu") => matches!(h, Hit::AppMenu),
+                            Some("obtener") => matches!(h, Hit::Page(i) if matches!(win.page_actions.get(*i), Some(PageAction::GetUpdate))),
                             _ => matches!(h, Hit::PermBlock | Hit::DownloadsBlock | Hit::DialogCancel | Hit::HangKill),
                         };
                         let Some((r, _)) = win.hits.iter().find(|(_, h)| wanted(h)) else {

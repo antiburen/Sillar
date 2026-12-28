@@ -185,6 +185,15 @@ impl<S: Read + Write> TlsStream<S> {
         os::TlsStream::connect(stream, server_name, alpn).map(TlsStream)
     }
 
+    /// Como [`TlsStream::connect`], con credenciales solo para esta conexion: no reanuda la sesion de
+    /// ninguna otra ni deja la suya. En Linux, que no tiene TLS del sistema, es lo mismo.
+    pub fn connect_apart(stream: S, server_name: &str, alpn: &[&[u8]]) -> Result<TlsStream<S>, TlsError> {
+        #[cfg(windows)]
+        return os::TlsStream::connect_apart(stream, server_name, alpn).map(TlsStream);
+        #[cfg(not(windows))]
+        Self::connect(stream, server_name, alpn)
+    }
+
     pub fn info(&self) -> &ConnectionInfo {
         self.0.info()
     }

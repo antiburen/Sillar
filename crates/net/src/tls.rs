@@ -233,6 +233,7 @@ pub(crate) fn handshake(
     host: &str,
     alpn: &[&[u8]],
     own_tls13: bool,
+    apart: bool,
     reconnect: impl FnOnce() -> Result<TcpStream, NetError>,
 ) -> Result<Stream, NetError> {
     let tcp = if own_tls13 || !HAS_SYSTEM_TLS {
@@ -244,7 +245,8 @@ pub(crate) fn handshake(
     } else {
         tcp
     };
-    let tls = SchannelStream::connect(Sock::new(tcp), host, alpn).map_err(NetError::from_tls)?;
+    let connect = if apart { SchannelStream::connect_apart } else { SchannelStream::connect };
+    let tls = connect(Sock::new(tcp), host, alpn).map_err(NetError::from_tls)?;
     Ok(Stream::Tls(Box::new(tls)))
 }
 
@@ -272,7 +274,7 @@ pub fn test_tls_probe(host: &str, port: u16, own: bool, timeout: std::time::Dura
         let _ = tcp.set_write_timeout(Some(timeout));
         Ok(tcp)
     };
-    let mut s = handshake(open()?, host, crate::fetch::ALPN, own, open)?;
+    let mut s = handshake(open()?, host, crate::fetch::ALPN, own, false, open)?;
     let i = s.tls_info().cloned().ok_or(NetError::ConnectionClosed)?;
     let own = matches!(s, Stream::Own(_));
     s.shutdown();

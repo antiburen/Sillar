@@ -456,7 +456,7 @@ fn open(inner: &Arc<Inner>, req: &WsRequest, sh: &Shared) -> Result<Opened, NetE
     let tcp = open()?;
     check_cancel(sh)?;
     let mut stream = if https {
-        crate::tls::handshake(tcp, &bare, &[b"http/1.1"], cfg.own_tls13, || {
+        crate::tls::handshake(tcp, &bare, &[b"http/1.1"], cfg.own_tls13, cfg.tls_apart, || {
             check_cancel(sh)?;
             open()
         })?

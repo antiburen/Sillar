@@ -1,3 +1,7 @@
+/// La version de este programa, la de `[workspace.package]`: el unico sitio donde se escribe. No es
+/// el numero que presenta el `User-Agent`.
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
 /// `MAYOR.MENOR.PARCHE`: tres numeros, sin sufijos. Se ordena como se lee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {

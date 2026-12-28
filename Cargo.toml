@@ -22,6 +22,7 @@ sillar-a11y = { path = "crates/a11y" }
 sillar-arch = { path = "crates/arch" }
 sillar-strings = { path = "crates/strings" }
 sillar-setup = { path = "crates/setup" }
+sillar-instance = { path = "crates/instance" }
 sillar-mediaproc = { path = "crates/mediaproc" }
 sillar-gpuproc = { path = "crates/gpuproc" }
 sillar-renderer = { path = "crates/renderer" }
@@ -41,6 +42,7 @@ sillar-opus = { path = "crates/opus" }
 sillar-unicode = { path = "crates/unicode" }
 sillar-url = { path = "crates/url" }
 sillar-update = { path = "crates/update" }
+sillar-updater = { path = "crates/updater" }
 sillar-encoding = { path = "crates/encoding" }
 sillar-net = { path = "crates/net" }
 sillar-dom = { path = "crates/dom" }

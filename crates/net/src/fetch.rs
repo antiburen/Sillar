@@ -1106,7 +1106,7 @@ impl Fetcher {
         }
         self.ctx.check()?;
         self.rec.tls_start();
-        let tls = crate::tls::handshake(tcp, &bare, ALPN, cfg.own_tls13, || {
+        let tls = crate::tls::handshake(tcp, &bare, ALPN, cfg.own_tls13, cfg.tls_apart, || {
             self.ctx.check()?;
             self.open_tcp(url, &bare)
         })?;
