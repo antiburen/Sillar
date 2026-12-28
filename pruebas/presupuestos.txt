@@ -7,6 +7,7 @@
 
 binario sillar.exe 39612672
 binario-crate sillar 6272028
+binario-crate sillar-a11y 52782
 binario-crate sillar-anim 150884
 binario-crate sillar-arch 10124
 binario-crate sillar-av1 412779
@@ -15,6 +16,8 @@ binario-crate sillar-cache-wire 16069
 binario-crate sillar-canvas 104843
 binario-crate sillar-capture 41540
 binario-crate sillar-captureproc 4276
+binario-crate sillar-chrome-a11y 44246
+binario-crate sillar-chrome-paint 61054
 binario-crate sillar-codec 193992
 binario-crate sillar-codecs 460988
 binario-crate sillar-compose 68464
@@ -22,16 +25,18 @@ binario-crate sillar-coord 89531
 binario-crate sillar-corners 30940
 binario-crate sillar-crypto 274780
 binario-crate sillar-css 575009
-binario-crate sillar-css-syntax 39248
-binario-crate sillar-css-values 1374375
+binario-crate sillar-css-syntax 45936
+binario-crate sillar-css-values 1562316
 binario-crate sillar-devices 67742
 binario-crate sillar-dom 190502
 binario-crate sillar-drag 9416
 binario-crate sillar-editing 254425
 binario-crate sillar-encoding 44432
 binario-crate sillar-engine 1349167
+binario-crate sillar-engine-a11y 246
+binario-crate sillar-engine-controls 81417
 binario-crate sillar-engine-highlight 11000
-binario-crate sillar-engine-host 6758
+binario-crate sillar-engine-host 6283
 binario-crate sillar-engine-media 92417
 binario-crate sillar-engine-paint 63483
 binario-crate sillar-engine-svg 42398
@@ -41,7 +46,7 @@ binario-crate sillar-fsaccess 43841
 binario-crate sillar-fswrite 37485
 binario-crate sillar-gfx 352413
 binario-crate sillar-gpuhost 123217
-binario-crate sillar-gpuproc 55845
+binario-crate sillar-gpuproc 63148
 binario-crate sillar-headerpolicy 23548
 binario-crate sillar-host 1551581
 binario-crate sillar-host-base 20442
@@ -52,10 +57,10 @@ binario-crate sillar-image 223643
 binario-crate sillar-instance 2728
 binario-crate sillar-intl 236209
 binario-crate sillar-js 1608939
-binario-crate sillar-js-base 105107
+binario-crate sillar-js-base 118272
 binario-crate sillar-js-compiler 147946
 binario-crate sillar-js-syntax 234028
-binario-crate sillar-layout 788217
+binario-crate sillar-layout 877685
 binario-crate sillar-media 245600
 binario-crate sillar-mediahost 249136
 binario-crate sillar-mediaproc 144612
@@ -78,10 +83,11 @@ binario-crate sillar-setup 53081
 binario-crate sillar-shmem 17054
 binario-crate sillar-smil 52588
 binario-crate sillar-store 30184
-binario-crate sillar-strings 17146
+binario-crate sillar-strings 21212
 binario-crate sillar-svg 344484
 binario-crate sillar-sw 204353
 binario-crate sillar-sys 278918
+binario-crate sillar-sys-a11y 40550
 binario-crate sillar-sys-capture 5121
 binario-crate sillar-sys-devices 62339
 binario-crate sillar-sys-ffi 3942
@@ -90,8 +96,8 @@ binario-crate sillar-temporal 284697
 binario-crate sillar-text 503770
 binario-crate sillar-tls 86328
 binario-crate sillar-unicode 10850
-binario-crate sillar-update 33440
-binario-crate sillar-updater 28934
+binario-crate sillar-update 11968
+binario-crate sillar-updater 10788
 binario-crate sillar-url 141284
 binario-crate sillar-view-transition 46152
 binario-crate sillar-vp8 77000
