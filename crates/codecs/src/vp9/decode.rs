@@ -2,8 +2,9 @@
 //! prediccion de vectores, coeficientes y reconstruccion.
 
 use super::bits::BoolDecoder;
-use super::frame::Frame;
+use super::frame::{Frame, Plane};
 use super::lf::LoopFilter;
+use super::par;
 use super::probs::{self, Counts, Probs};
 use super::recon;
 use super::tables as t;
@@ -98,19 +99,29 @@ pub(crate) struct FrameCtx<'a> {
     seg_q: [[i32; 4]; 8],
 }
 
-struct Tile<'a, 'b> {
+/// Una columna de teselas en curso: todo lo que cambia al decodificarla. Es su duena un solo hilo
+/// cada vez.
+pub(super) struct Tile<'a, 'b, 'm> {
     f: &'b FrameCtx<'a>,
     d: BoolDecoder<'b>,
-    counts: &'b mut Counts,
-    mi: &'b mut [MiInfo],
-    frame: &'b mut Frame,
+    pub(super) counts: Counts,
+    /// Filas de `mi` del fotograma, cada una desde la columna `mi_x0`.
+    pub(super) mi: Vec<&'m mut [MiInfo]>,
+    mi_x0: usize,
+    /// Donde se reconstruye: el fotograma entero o la tira de la columna. La muestra `(x, y)` del
+    /// plano `p` del fotograma esta en `(x - x0[p], y + lift - top[p])`.
+    pub(super) planes: [Plane; 3],
+    pub(super) x0: [usize; 3],
+    pub(super) top: [usize; 3],
+    lift: usize,
+    ss: (usize, usize),
     col_start: usize,
     col_end: usize,
-    above_nonzero: &'b mut [Vec<u8>; 3],
+    above_nonzero: [Vec<u8>; 3],
     left_nonzero: [[u8; 16]; 3],
-    above_partition: &'b mut [u8],
+    above_partition: Vec<u8>,
     left_partition: [u8; 8],
-    above_seg_pred: &'b mut [u8],
+    above_seg_pred: Vec<u8>,
     left_seg_pred: [u8; 8],
     coef: [i32; 1024],
     token_cache: [u8; 1024],
@@ -125,9 +136,49 @@ fn tile_offset(i: usize, mis: usize, log2: u32) -> usize {
     offset.min(mis)
 }
 
-/// Decodifica todas las teselas y devuelve la informacion de modo del fotograma.
-/// `mi` se rellena con la informacion de modo del fotograma (se reutiliza su memoria).
-/// Con `lf`, ademas aplica el filtro de bucle a cada fila de superbloques en cuanto puede.
+/// Decodificadores booleanos de las teselas, `[fila de teselas][columna]`, y el error de la
+/// primera fila cuyos tamanos no cuadran (esa y las siguientes no estan).
+fn split_tiles<'d>(h: &Header, data: &'d [u8]) -> (Vec<Vec<BoolDecoder<'d>>>, Option<Error>) {
+    let tile_cols = 1usize << h.tile_cols_log2;
+    let tile_rows = 1usize << h.tile_rows_log2;
+    let mut out = Vec::with_capacity(tile_rows);
+    let mut pos = 0usize;
+    for tile_row in 0..tile_rows {
+        let mut decoders = Vec::with_capacity(tile_cols);
+        for tile_col in 0..tile_cols {
+            let last = tile_row == tile_rows - 1 && tile_col == tile_cols - 1;
+            let size = if last {
+                data.len() - pos
+            } else {
+                let Some(b) = data.get(pos..pos + 4) else { return (out, Some(Error::Invalid("tamano de tesela"))) };
+                pos += 4;
+                u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize
+            };
+            let Some(end) = pos.checked_add(size).filter(|&e| e <= data.len()) else { return (out, Some(Error::Invalid("tesela truncada"))) };
+            let Some(d) = BoolDecoder::new(&data[pos..end]) else { return (out, Some(Error::Invalid("tesela vacia"))) };
+            decoders.push(d);
+            pos = end;
+        }
+        out.push(decoders);
+    }
+    (out, None)
+}
+
+/// Hilos y fotograma a partir del cual se reparte.
+#[derive(Clone, Copy)]
+pub(crate) struct Threading {
+    pub threads: usize,
+    /// Con menos muestras de luma que estas, un solo hilo.
+    pub min_pixels: usize,
+    /// Pila de cada hilo que se crea.
+    pub stack: usize,
+    /// En las pruebas, semilla que desordena el reparto (0: el orden normal).
+    #[cfg(test)]
+    pub shuffle: u64,
+}
+
+/// Decodifica todas las teselas en `frame` y deja en `mi` la informacion de modo del fotograma
+/// (se reutiliza su memoria). Con `lf`, ademas aplica el filtro de bucle.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_tiles(
     dec: &Decoder,
@@ -136,11 +187,10 @@ pub(crate) fn decode_tiles(
     frame: &mut Frame,
     counts: &mut Counts,
     mi: &mut Vec<MiInfo>,
-    mut lf: Option<&mut LoopFilter>,
+    lf: Option<&LoopFilter>,
 ) -> Result<(), Error> {
     let mi_cols = (h.width + 7) >> 3;
     let mi_rows = (h.height + 7) >> 3;
-    let sb_cols = (mi_cols + 7) >> 3;
     let mut refs: [Option<Arc<Frame>>; 3] = [None, None, None];
     if !h.intra {
         for i in 0..3 {
@@ -174,95 +224,169 @@ pub(crate) fn decode_tiles(
     };
     mi.clear();
     mi.resize(mi_rows * mi_cols, MiInfo::default());
-    let mut above_nonzero: [Vec<u8>; 3] = [vec![0; sb_cols * 16 + 16], vec![0; sb_cols * 16 + 16], vec![0; sb_cols * 16 + 16]];
-    let mut above_partition = vec![0u8; sb_cols * 8 + 8];
-    let mut above_seg_pred = vec![0u8; mi_cols + 8];
+    let (tiles, truncated) = split_tiles(h, data);
+    // Filas de bloques cubiertas por las filas de teselas que estan enteras.
+    let end = tile_offset(tiles.len(), mi_rows, h.tile_rows_log2);
+    let threading = dec.threading;
     let tile_cols = 1usize << h.tile_cols_log2;
-    let tile_rows = 1usize << h.tile_rows_log2;
-    let mut pos = 0usize;
-    // Con el filtro de bucle, cada fila de superbloques se filtra en cuanto la siguiente esta
-    // decodificada (la prediccion intra de esa siguiente lee la ultima fila sin filtrar): asi las
-    // muestras siguen en la cache. Por eso se decodifican las teselas de una fila de teselas
-    // de fila en fila de superbloques, cada una con su decodificador booleano.
-    let mut filtered = 0usize;
-    for tile_row in 0..tile_rows {
-        let row_start = tile_offset(tile_row, mi_rows, h.tile_rows_log2);
-        let row_end = tile_offset(tile_row + 1, mi_rows, h.tile_rows_log2);
-        let mut decoders = Vec::with_capacity(tile_cols);
-        for tile_col in 0..tile_cols {
-            let last = tile_row == tile_rows - 1 && tile_col == tile_cols - 1;
-            let size = if last {
-                data.len() - pos
-            } else {
-                let b = data.get(pos..pos + 4).ok_or(Error::Invalid("tamano de tesela"))?;
-                pos += 4;
-                u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize
-            };
-            let end = pos.checked_add(size).filter(|&e| e <= data.len()).ok_or(Error::Invalid("tesela truncada"))?;
-            let col_start = tile_offset(tile_col, mi_cols, h.tile_cols_log2);
-            let col_end = tile_offset(tile_col + 1, mi_cols, h.tile_cols_log2);
-            let d = BoolDecoder::new(&data[pos..end]).ok_or(Error::Invalid("tesela vacia"))?;
-            decoders.push(Some((d, col_start, col_end)));
-            pos = end;
+    // Un hilo mas por cada `min_pixels` del fotograma, y ninguno de mas de los que tendrian algo
+    // que hacer: las columnas y los tres carriles.
+    let pixels = h.width * h.height;
+    let by_size = if pixels < threading.min_pixels { 1 } else { pixels / threading.min_pixels.max(1) + 1 };
+    let threads = threading.threads.min(by_size).min(tile_cols + 3);
+    if tiles.is_empty() {
+    } else if threads > 1 {
+        let mut mi_of: Vec<Vec<&mut [MiInfo]>> = (0..tile_cols).map(|_| Vec::with_capacity(mi_rows)).collect();
+        for row in mi.chunks_mut(mi_cols) {
+            let mut rest = row;
+            for (col, of) in mi_of.iter_mut().enumerate() {
+                let w = tile_offset(col + 1, mi_cols, h.tile_cols_log2) - tile_offset(col, mi_cols, h.tile_cols_log2);
+                let (own, tail) = rest.split_at_mut(w);
+                of.push(own);
+                rest = tail;
+            }
         }
-        let Some(Some((d, _, _))) = decoders.first().cloned() else { continue };
-        let mut tile = Tile {
-            f: &fctx,
+        let mut per_col: Vec<Vec<(usize, BoolDecoder)>> = (0..tile_cols).map(|_| Vec::with_capacity(tiles.len())).collect();
+        for (tile_row, decoders) in tiles.into_iter().enumerate() {
+            let first = tile_offset(tile_row, mi_rows, h.tile_rows_log2);
+            for (col, d) in decoders.into_iter().enumerate() {
+                per_col[col].push((first, d));
+            }
+        }
+        let mut columns = Vec::with_capacity(tile_cols);
+        for ((col, mi), decoders) in mi_of.into_iter().enumerate().zip(per_col) {
+            let cols = tile_offset(col, mi_cols, h.tile_cols_log2)..tile_offset(col + 1, mi_cols, h.tile_cols_log2);
+            let Some(d) = decoders.first().map(|x| x.1.clone()) else { continue };
+            // La tira: el ancho de la columna en superbloques enteros y una fila mas de contexto.
+            let width = ((cols.end + 7) & !7) * 8 - cols.start * 8;
+            let ss = (frame.ss_x, frame.ss_y);
+            let planes = std::array::from_fn(|p| par::strip_plane(width, p, ss));
+            let tile = Tile::new(&fctx, d, cols, mi, planes, ss, 1);
+            columns.push(par::Column::new(tile, decoders));
+        }
+        par::run(columns, frame, counts, lf, (mi_cols, mi_rows, end), threads, threading)?;
+    } else {
+        let Some(d) = tiles.first().and_then(|t| t.first()).cloned() else { return Ok(()) };
+        let ss = (frame.ss_x, frame.ss_y);
+        let planes = std::mem::replace(&mut frame.planes, std::array::from_fn(|_| Plane { data: Vec::new(), stride: 0, width: 0, height: 0 }));
+        let mut tile = Tile::new(&fctx, d, 0..mi_cols, mi.chunks_mut(mi_cols).collect(), planes, ss, 0);
+        let done = tile.decode_frame(tiles, lf);
+        *counts = tile.counts;
+        frame.planes = tile.planes;
+        done?;
+    }
+    truncated.map_or(Ok(()), Err)
+}
+
+impl<'a, 'b, 'm> Tile<'a, 'b, 'm> {
+    fn new(
+        f: &'b FrameCtx<'a>,
+        d: BoolDecoder<'b>,
+        cols: std::ops::Range<usize>,
+        mi: Vec<&'m mut [MiInfo]>,
+        planes: [Plane; 3],
+        ss: (usize, usize),
+        lift: usize,
+    ) -> Self {
+        // Columna del fotograma en la que empieza cada plano.
+        let x0 = std::array::from_fn(|p| (cols.start * 8) >> if p > 0 { ss.0 } else { 0 });
+        let sb_cols = (f.mi_cols + 7) >> 3;
+        Tile {
+            f,
             d,
-            counts: &mut *counts,
-            mi: mi.as_mut_slice(),
-            frame: &mut *frame,
-            col_start: 0,
-            col_end: 0,
-            above_nonzero: &mut above_nonzero,
+            counts: Counts::default(),
+            mi,
+            mi_x0: cols.start,
+            planes,
+            x0,
+            top: [0; 3],
+            lift,
+            ss,
+            col_start: cols.start,
+            col_end: cols.end,
+            above_nonzero: std::array::from_fn(|_| vec![0; sb_cols * 16 + 16]),
             left_nonzero: [[0; 16]; 3],
-            above_partition: &mut above_partition,
+            above_partition: vec![0; sb_cols * 8 + 8],
             left_partition: [0; 8],
-            above_seg_pred: &mut above_seg_pred,
+            above_seg_pred: vec![0; f.mi_cols + 8],
             left_seg_pred: [0; 8],
             coef: [0; 1024],
             token_cache: [0; 1024],
             eob_total: 0,
             scratch: recon::Scratch::new(),
             comp: vec![0; 64 * 64],
-        };
-        let mut r = row_start;
-        while r < row_end {
-            for slot in decoders.iter_mut() {
-                let Some((d, col_start, col_end)) = slot.take() else { continue };
-                tile.d = d;
-                tile.col_start = col_start;
-                tile.col_end = col_end;
-                tile.left_nonzero = [[0; 16]; 3];
-                tile.left_partition = [0; 8];
-                tile.left_seg_pred = [0; 8];
-                let mut c = col_start;
-                while c < col_end {
-                    tile.decode_partition(r, c, BLOCK_64X64, 0)?;
-                    c += 8;
-                }
-                *slot = Some((tile.d.clone(), col_start, col_end));
-            }
-            if let Some(lf) = lf.as_deref_mut()
-                && r >= 8
-            {
-                lf.filter_row(tile.mi, tile.frame, r - 8);
-                filtered = r;
-            }
-            r += 8;
         }
     }
-    if let Some(lf) = lf {
-        let mut r = filtered;
-        while r < mi_rows {
-            lf.filter_row(mi, frame, r);
-            r += 8;
-        }
-    }
-    Ok(())
-}
 
-impl Tile<'_, '_> {
+    /// El fotograma entero en este hilo, de fila en fila de superbloques y, dentro de cada una,
+    /// columna a columna. Cada fila se filtra en cuanto la siguiente esta decodificada (la
+    /// prediccion intra de esa siguiente lee la ultima fila sin filtrar): asi las muestras siguen
+    /// en la cache.
+    fn decode_frame(&mut self, tiles: Vec<Vec<BoolDecoder<'b>>>, lf: Option<&LoopFilter>) -> Result<(), Error> {
+        let (mi_cols, mi_rows) = (self.f.mi_cols, self.f.mi_rows);
+        let (cols_log2, rows_log2) = (self.f.h.tile_cols_log2, self.f.h.tile_rows_log2);
+        let mut info = Vec::new();
+        let mut filtered = 0usize;
+        let mut decoded = 0usize;
+        for (tile_row, mut decoders) in tiles.into_iter().enumerate() {
+            let row_end = tile_offset(tile_row + 1, mi_rows, rows_log2);
+            let mut r = tile_offset(tile_row, mi_rows, rows_log2);
+            while r < row_end {
+                for (col, d) in decoders.iter_mut().enumerate() {
+                    self.col_start = tile_offset(col, mi_cols, cols_log2);
+                    self.col_end = tile_offset(col + 1, mi_cols, cols_log2);
+                    std::mem::swap(&mut self.d, d);
+                    let done = self.decode_sb_row(r);
+                    std::mem::swap(&mut self.d, d);
+                    done?;
+                }
+                if let Some(lf) = lf
+                    && r >= 8
+                {
+                    lf.filter_row(&self.mi, &mut self.planes, self.ss, r - 8, &mut info);
+                    filtered = r;
+                }
+                r += 8;
+            }
+            decoded = row_end;
+        }
+        if let Some(lf) = lf {
+            let mut r = filtered;
+            while r < decoded {
+                lf.filter_row(&self.mi, &mut self.planes, self.ss, r, &mut info);
+                r += 8;
+            }
+        }
+        Ok(())
+    }
+
+    /// Columnas de bloques que cubre.
+    pub(super) fn cols(&self) -> std::ops::Range<usize> {
+        self.col_start..self.col_end
+    }
+
+    /// Cambia al decodificador booleano de otra fila de teselas.
+    pub(super) fn set_decoder(&mut self, d: BoolDecoder<'b>) {
+        self.d = d;
+    }
+
+    /// La parte de la columna de la fila de superbloques que empieza en la fila de bloques `r`.
+    pub(super) fn decode_sb_row(&mut self, r: usize) -> Result<(), Error> {
+        self.left_nonzero = [[0; 16]; 3];
+        self.left_partition = [0; 8];
+        self.left_seg_pred = [0; 8];
+        let mut c = self.col_start;
+        while c < self.col_end {
+            self.decode_partition(r, c, BLOCK_64X64, 0)?;
+            c += 8;
+        }
+        Ok(())
+    }
+
+    /// Posicion en `planes[plane]` de la muestra `(x, y)` del fotograma.
+    fn local(&self, plane: usize, x: usize, y: usize) -> (usize, usize) {
+        (x - self.x0[plane], y + self.lift - self.top[plane])
+    }
     fn decode_partition(&mut self, r: usize, c: usize, bsize: u8, depth: u32) -> Result<(), Error> {
         let f = self.f;
         if r >= f.mi_rows || c >= f.mi_cols || depth > 4 {
@@ -328,7 +452,7 @@ impl Tile<'_, '_> {
     }
 
     fn mi_at(&self, r: usize, c: usize) -> &MiInfo {
-        &self.mi[r * self.f.mi_cols + c]
+        &self.mi[r][c - self.mi_x0]
     }
 
     fn seg_feature_active(&self, seg: u8, feature: usize) -> bool {
@@ -363,7 +487,7 @@ impl Tile<'_, '_> {
         };
         for y in 0..bh.min(f.mi_rows - r) {
             for x in 0..bw.min(f.mi_cols - c) {
-                self.mi[(r + y) * f.mi_cols + c + x] = info;
+                self.mi[r + y][c + x - self.mi_x0] = info;
             }
         }
         Ok(())
@@ -1157,7 +1281,7 @@ impl Tile<'_, '_> {
     fn residual(&mut self, b: &mut Block) -> Result<(), Error> {
         let f = self.f;
         let bsize = if b.size < BLOCK_8X8 { BLOCK_8X8 } else { b.size };
-        let ss = (self.frame.ss_x, self.frame.ss_y);
+        let ss = self.ss;
         for plane in 0..3 {
             let (sx, sy) = if plane > 0 { ss } else { (0, 0) };
             let tx_sz = if plane > 0 { uv_tx_size(b.size, b.tx_size, sx, sy) } else { usize::from(b.tx_size) };
@@ -1200,19 +1324,10 @@ impl Tile<'_, '_> {
                             b.sub_modes[block_idx]
                         };
                         if !b.is_inter {
-                            let p = &mut self.frame.planes[plane];
-                            recon::predict_intra(
-                                p,
-                                start_x,
-                                start_y,
-                                b.avail_l || x > 0,
-                                b.avail_u || y > 0,
-                                x + step < n4w,
-                                tx_sz,
-                                mode,
-                                max_x - 1,
-                                max_y - 1,
-                            );
+                            let (lx, ly) = self.local(plane, start_x, start_y);
+                            let (last_x, last_y) = self.local(plane, max_x - 1, max_y - 1);
+                            let p = &mut self.planes[plane];
+                            recon::predict_intra(p, lx, ly, b.avail_l || x > 0, b.avail_u || y > 0, x + step < n4w, tx_sz, mode, last_x, last_y);
                         }
                         if !b.skip {
                             let tx_type = self.tx_type(b, plane, tx_sz, block_idx);
@@ -1220,17 +1335,8 @@ impl Tile<'_, '_> {
                             nonzero = eob > 0;
                             if eob > 0 {
                                 let n = (tx_sz + 2) as u32;
-                                recon::reconstruct(
-                                    &mut self.frame.planes[plane],
-                                    start_x,
-                                    start_y,
-                                    &mut self.coef,
-                                    n,
-                                    tx_type,
-                                    f.h.lossless,
-                                    eob,
-                                    self.scratch.avx2(),
-                                );
+                                let (lx, ly) = self.local(plane, start_x, start_y);
+                                recon::reconstruct(&mut self.planes[plane], lx, ly, &mut self.coef, n, tx_type, f.h.lossless, eob, self.scratch.avx2());
                             }
                         }
                     }
@@ -1270,7 +1376,7 @@ impl Tile<'_, '_> {
         let seg_eob = 16usize << (tx_sz << 1);
         let (scan, nb) = scan_tables(tx_sz, tx_type);
         // Contexto inicial.
-        let (sx, sy) = if plane > 0 { (self.frame.ss_x, self.frame.ss_y) } else { (0, 0) };
+        let (sx, sy) = if plane > 0 { self.ss } else { (0, 0) };
         let max_x4 = (2 * self.f.mi_cols) >> sx;
         let max_y4 = (2 * self.f.mi_rows) >> sy;
         let x4 = start_x >> 2;
@@ -1360,8 +1466,9 @@ impl Tile<'_, '_> {
     fn predict_inter(&mut self, b: &Block, plane: usize, x: usize, y: usize, w: usize, h: usize, block_idx: usize) {
         let f = self.f;
         let is_compound = b.ref_frame[1] > INTRA_FRAME;
-        let (sx, sy) = if plane > 0 { (self.frame.ss_x, self.frame.ss_y) } else { (0, 0) };
+        let (sx, sy) = if plane > 0 { self.ss } else { (0, 0) };
         let nlist = 1 + usize::from(is_compound);
+        let (lx, ly) = self.local(plane, x, y);
         for rl in 0..nlist {
             let bm = &b.block_mvs[rl];
             let mv: [i32; 2] = if plane == 0 || b.size >= BLOCK_8X8 || (sx == 0 && sy == 0) {
@@ -1416,27 +1523,27 @@ impl Tile<'_, '_> {
             let filter = usize::from(b.interp_filter).min(3);
             if rl == 0 {
                 // La primera prediccion va directa al fotograma; la segunda (compuesta) se promedia.
-                let p = &mut self.frame.planes[plane];
+                let p = &mut self.planes[plane];
                 let stride = p.stride;
-                let Some(dst) = p.data.get_mut(y * stride + x..) else { return };
+                let Some(dst) = p.data.get_mut(ly * stride + lx..) else { return };
                 if (h - 1) * stride + w > dst.len() {
                     return;
                 }
                 recon::predict_inter_block(rp, last_x, last_y, start_x, start_y, step_x, step_y, w, h, filter, dst, stride, &mut self.scratch);
             } else {
                 recon::predict_inter_block(rp, last_x, last_y, start_x, start_y, step_x, step_y, w, h, filter, &mut self.comp, w, &mut self.scratch);
-                let p = &mut self.frame.planes[plane];
+                let p = &mut self.planes[plane];
                 let stride = p.stride;
-                if (y + h - 1) * stride + x + w > p.data.len() {
+                if (ly + h - 1) * stride + lx + w > p.data.len() {
                     return;
                 }
                 if let Some(a) = self.scratch.avx2()
-                    && crate::dsp::mc::avg(a, &mut p.data[y * stride + x..], stride, &self.comp, w, h)
+                    && crate::dsp::mc::avg(a, &mut p.data[ly * stride + lx..], stride, &self.comp, w, h)
                 {
                     continue;
                 }
                 for r in 0..h {
-                    let d = &mut p.data[(y + r) * stride + x..(y + r) * stride + x + w];
+                    let d = &mut p.data[(ly + r) * stride + lx..(ly + r) * stride + lx + w];
                     for (px, &q) in d.iter_mut().zip(&self.comp[r * w..r * w + w]) {
                         *px = ((u16::from(*px) + u16::from(q) + 1) >> 1) as u8;
                     }

@@ -46,8 +46,11 @@ fn container_frames(data: &[u8]) -> Vec<Vec<u8>> {
 
 /// Devuelve (fotogramas correctos, fotogramas esperados, primer error).
 pub(super) fn check_vector(webm: &[u8], md5: &str) -> (usize, usize, Option<String>) {
+    check_vector_with(&mut Decoder::new(), webm, md5)
+}
+
+pub(super) fn check_vector_with(dec: &mut Decoder, webm: &[u8], md5: &str) -> (usize, usize, Option<String>) {
     let expected: Vec<&str> = md5.lines().filter_map(|l| l.split_whitespace().next()).collect();
-    let mut dec = Decoder::new();
     let mut ok = 0;
     let mut n = 0;
     for (k, pkt) in container_frames(webm).iter().enumerate() {
@@ -112,10 +115,10 @@ fn official_vectors() {
     assert!(failures.is_empty());
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;

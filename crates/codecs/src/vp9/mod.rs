@@ -11,6 +11,7 @@ mod bits;
 mod decode;
 mod frame;
 pub(crate) mod lf;
+mod par;
 mod probs;
 mod recon;
 pub(crate) mod tables;
@@ -25,6 +26,11 @@ use std::sync::Arc;
 pub const MAX_DIMENSION: usize = 32767;
 /// Muestras de luma maximas por fotograma (8K).
 pub const MAX_PIXELS: usize = 8192 * 4352;
+/// Con menos muestras de luma que estas repartir cuesta mas de lo que da; a partir de ahi, un hilo
+/// mas por cada tantas.
+const PARALLEL_FROM: usize = 640 * 360;
+/// Pila de cada hilo de decodificacion: la recursion de las particiones es de cinco niveles.
+const THREAD_STACK: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -140,7 +146,7 @@ pub struct Decoder {
     mi: Vec<decode::MiInfo>,
     /// Fotogramas que ya no usa nadie, para no reservar (ni poner a cero) uno nuevo cada vez.
     pool: Vec<Frame>,
-    pub(crate) threads: usize,
+    threading: decode::Threading,
     /// Lado mayor y menor que se aceptan (ver [`Decoder::set_max_size`]).
     max_size: (usize, usize),
 }
@@ -178,14 +184,23 @@ impl Decoder {
             prev_mi: Vec::new(),
             mi: Vec::new(),
             pool: Vec::new(),
-            threads: 1,
+            threading: decode::Threading {
+                threads: 1,
+                min_pixels: PARALLEL_FROM,
+                stack: THREAD_STACK,
+                #[cfg(test)]
+                shuffle: 0,
+            },
             max_size: (MAX_DIMENSION, MAX_DIMENSION),
         }
     }
 
-    /// Hilos para decodificar columnas de teselas y el filtro (1 = todo en el llamante).
+    /// Hilos como mucho, contando el que llama, para decodificar las columnas de teselas y
+    /// filtrar detras (1 = todo en el llamante). Se crean en cada fotograma que se reparte; los
+    /// que el sistema no deje crear no hacen falta: el llamante sigue con los que haya. Los
+    /// fotogramas pequenos van siempre en uno. El resultado no depende del numero.
     pub fn set_threads(&mut self, n: usize) {
-        self.threads = n.clamp(1, 16);
+        self.threading.threads = n.clamp(1, 16);
     }
 
     /// Tamano maximo de fotograma, en cualquier orientacion (`big` el lado mayor, `small` el
@@ -242,8 +257,8 @@ impl Decoder {
         frame.color_space = h.color_space;
         frame.color_range = h.color_range;
         let mut mi = std::mem::take(&mut self.mi);
-        let mut lf = (h.lf_level != 0).then(|| lf::LoopFilter::new(&h, &self.persist));
-        let decoded = decode::decode_tiles(self, &h, tiles, &mut frame, &mut counts, &mut mi, lf.as_mut());
+        let lf = (h.lf_level != 0).then(|| lf::LoopFilter::new(&h, &self.persist));
+        let decoded = decode::decode_tiles(self, &h, tiles, &mut frame, &mut counts, &mut mi, lf.as_ref());
         if let Err(e) = decoded {
             self.mi = mi;
             return Err(e);
@@ -655,6 +670,8 @@ fn superframe_index(data: &[u8]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
+#[cfg(test)]
+mod par_tests;
 #[cfg(test)]
 mod tests;
 

@@ -1,7 +1,7 @@
 //! Filtro de bucle de VP9 (seccion 8.8).
 
 use super::decode::{MiInfo, NEARESTMV, NEARMV, NEWMV, uv_tx_size};
-use super::frame::Frame;
+use super::frame::Plane;
 use super::tables as t;
 use super::{Header, Persist, SEG_LVL_ALT_L};
 use crate::dsp::kernels::{loop_filter_cols, loop_filter_lanes, loop_filter_rows};
@@ -49,7 +49,7 @@ pub(crate) struct Seg {
 
 /// Lo que el filtro necesita de cada bloque de 8x8, calculado una vez por fotograma.
 #[derive(Clone, Copy, Default)]
-struct LfInfo {
+pub(super) struct LfInfo {
     level: u8,
     /// Transformada de luma y de croma.
     tx: [u8; 2],
@@ -70,8 +70,6 @@ pub(crate) struct LoopFilter {
     mi_rows: usize,
     simd: Option<Ssse3>,
     avx2: Option<Avx2>,
-    /// `LfInfo` de las filas de bloques de 8x8 de la fila de superbloques en curso.
-    info: Vec<LfInfo>,
 }
 
 impl LoopFilter {
@@ -96,88 +94,98 @@ impl LoopFilter {
             mi_rows: (h.height + 7) >> 3,
             simd: Ssse3::detect(),
             avx2: Avx2::detect(),
-            info: Vec::with_capacity(8 * mi_cols),
         }
     }
 
-    /// Filtra la fila de superbloques que empieza en la fila de bloques `row` (multiplo de 8).
-    pub(crate) fn filter_row(&mut self, mi: &[MiInfo], frame: &mut Frame, row: usize) {
-        let (mi_cols, mi_rows) = (self.mi_cols, self.mi_rows);
-        let (ssx, ssy) = (frame.ss_x, frame.ss_y);
-        let rows = row..(row + 8).min(mi_rows);
-        let Some(src) = mi.get(rows.start * mi_cols..rows.end * mi_cols) else { return };
-        let lvl = &self.lvl;
-        self.info.clear();
-        self.info.extend(src.iter().map(|m| {
-            let mode_type = usize::from(m.y_mode == NEARESTMV || m.y_mode == NEARMV || m.y_mode == NEWMV);
-            let s = usize::from(m.size);
-            let s16 = usize::from(m.size.max(BLOCK_16X16));
-            LfInfo {
-                level: lvl[usize::from(m.seg_id) & 7][m.ref_frame[0].clamp(0, 3) as usize][mode_type],
-                tx: [m.tx_size, uv_tx_size(m.size, m.tx_size, ssx, ssy) as u8],
-                skip_inter: m.skip && m.ref_frame[0] > 0,
-                w8: [t::NUM_8X8_WIDE[s], t::NUM_8X8_WIDE[s16]],
-                h8: [t::NUM_8X8_HIGH[s], t::NUM_8X8_HIGH[s16]],
+    /// Lo que el filtro necesita de un bloque de 8x8, con el submuestreo `ss` del croma.
+    pub(super) fn block_info(&self, m: &MiInfo, ss: (usize, usize)) -> LfInfo {
+        let mode_type = usize::from(m.y_mode == NEARESTMV || m.y_mode == NEARMV || m.y_mode == NEWMV);
+        let s = usize::from(m.size);
+        let s16 = usize::from(m.size.max(BLOCK_16X16));
+        LfInfo {
+            level: self.lvl[usize::from(m.seg_id) & 7][m.ref_frame[0].clamp(0, 3) as usize][mode_type],
+            tx: [m.tx_size, uv_tx_size(m.size, m.tx_size, ss.0, ss.1) as u8],
+            skip_inter: m.skip && m.ref_frame[0] > 0,
+            w8: [t::NUM_8X8_WIDE[s], t::NUM_8X8_WIDE[s16]],
+            h8: [t::NUM_8X8_HIGH[s], t::NUM_8X8_HIGH[s16]],
+        }
+    }
+
+    /// Filtra la fila de superbloques que empieza en la fila de bloques `row` (multiplo de 8) de
+    /// los tres planos. `mi` son las filas de bloques del fotograma y `info`, memoria de trabajo.
+    pub(super) fn filter_row(&self, mi: &[&mut [MiInfo]], planes: &mut [Plane; 3], ss: (usize, usize), row: usize, info: &mut Vec<LfInfo>) {
+        let Some(src) = mi.get(row..(row + 8).min(self.mi_rows)) else { return };
+        info.clear();
+        info.extend(src.iter().flat_map(|r| r.iter()).map(|m| self.block_info(m, ss)));
+        // Orden de la especificacion: superbloque, plano, pasada, borde.
+        for col in (0..self.mi_cols).step_by(8) {
+            for (plane, pl) in planes.iter_mut().enumerate() {
+                self.filter_sb(info, pl, plane, ss, row, col);
             }
-        }));
-        let info = &self.info[..];
+        }
+    }
+
+    /// Como [`LoopFilter::filter_row`], de un solo plano (los planos no se miran entre si) y con
+    /// el `info` de la fila ya reunido.
+    pub(super) fn filter_plane_row(&self, info: &[LfInfo], pl: &mut Plane, plane: usize, ss: (usize, usize), row: usize) {
+        for col in (0..self.mi_cols).step_by(8) {
+            self.filter_sb(info, pl, plane, ss, row, col);
+        }
+    }
+
+    /// Las dos pasadas de un superbloque de un plano.
+    fn filter_sb(&self, info: &[LfInfo], pl: &mut Plane, plane: usize, (ssx, ssy): (usize, usize), row: usize, col: usize) {
+        let (mi_cols, mi_rows) = (self.mi_cols, self.mi_rows);
         let limits = &self.limits;
         let (simd, avx2) = (self.simd, self.avx2);
-        // Mismo orden que la especificacion (superbloque, plano, pasada, borde); dentro de un
-        // borde los tramos de 8 muestras son independientes.
-        for col in (0..mi_cols).step_by(8) {
-            for plane in 0..3 {
-                let (sub_x, sub_y) = if plane > 0 { (ssx, ssy) } else { (0, 0) };
-                let pi = usize::from(plane > 0);
-                for pass in 0..2 {
-                    // `sub_e`: submuestreo a traves del borde; `sub_s`: a lo largo.
-                    let (sub_e, sub_s) = if pass == 0 { (sub_x, sub_y) } else { (sub_y, sub_x) };
-                    let n_edges = 16 >> sub_e;
-                    let n_segs = 8 >> sub_s;
-                    let tab = edge_table(info, row, col, pass, (sub_x, sub_y), pi, (mi_cols, mi_rows));
-                    let pl = &mut frame.planes[plane];
-                    // Posicion en el plano del tramo `s` del borde `e`.
-                    let (bx, by) = ((col * 8) >> sub_x, (row * 8) >> sub_y);
-                    if pass == 0
-                        && let Some(a) = avx2
-                        && n_segs % 2 == 0
-                    {
-                        // Bordes verticales por tiras de 16 filas: con muchos bordes, trasponer la
-                        // tira una vez sale mas barato que trasponer cada borde.
-                        for pair in 0..n_segs / 2 {
-                            let s0 = 2 * pair;
-                            let mut edges = [(0usize, [Half::default(); 2]); 16];
-                            let (mut n, mut whole) = (0, true);
-                            for e in 0..n_edges {
-                                let (v0, v1) = (tab[e][s0], tab[e][s0 + 1]);
-                                if v0 | v1 == 0 {
-                                    continue;
-                                }
-                                whole &= (v0 == 0 || v0 >> 8 == 8) && (v1 == 0 || v1 >> 8 == 8);
-                                edges[n] = (4 * e, [half(v0, limits), half(v1, limits)]);
-                                n += 1;
-                            }
-                            let q0 = (by + 8 * s0) * pl.stride + bx;
-                            if whole && n * 4 >= n_edges + 8 && lf_cols_strip(a, &mut pl.data, q0, pl.stride, 4 * n_edges, &edges[..n]) {
-                                continue;
-                            }
-                            for e in 0..n_edges {
-                                let segs = &tab[e][s0..s0 + 2];
-                                if segs[0] | segs[1] != 0 {
-                                    filter_edge(pl, segs, |s| (bx + 4 * e, by + 8 * (s0 + s)), true, limits, simd, avx2);
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                    for (e, segs) in tab.iter().enumerate().take(n_edges) {
-                        if segs[..n_segs].iter().all(|&v| v == 0) {
+        let (sub_x, sub_y) = if plane > 0 { (ssx, ssy) } else { (0, 0) };
+        let pi = usize::from(plane > 0);
+        for pass in 0..2 {
+            // `sub_e`: submuestreo a traves del borde; `sub_s`: a lo largo.
+            let (sub_e, sub_s) = if pass == 0 { (sub_x, sub_y) } else { (sub_y, sub_x) };
+            let n_edges = 16 >> sub_e;
+            let n_segs = 8 >> sub_s;
+            let tab = edge_table(info, row, col, pass, (sub_x, sub_y), pi, (mi_cols, mi_rows));
+            // Posicion en el plano del tramo `s` del borde `e`.
+            let (bx, by) = ((col * 8) >> sub_x, (row * 8) >> sub_y);
+            if pass == 0
+                && let Some(a) = avx2
+                && n_segs % 2 == 0
+            {
+                // Bordes verticales por tiras de 16 filas: con muchos bordes, trasponer la
+                // tira una vez sale mas barato que trasponer cada borde.
+                for pair in 0..n_segs / 2 {
+                    let s0 = 2 * pair;
+                    let mut edges = [(0usize, [Half::default(); 2]); 16];
+                    let (mut n, mut whole) = (0, true);
+                    for e in 0..n_edges {
+                        let (v0, v1) = (tab[e][s0], tab[e][s0 + 1]);
+                        if v0 | v1 == 0 {
                             continue;
                         }
-                        let at = |s: usize| if pass == 0 { (bx + 4 * e, by + 8 * s) } else { (bx + 8 * s, by + 4 * e) };
-                        filter_edge(pl, &segs[..n_segs], at, pass == 0, limits, simd, avx2);
+                        whole &= (v0 == 0 || v0 >> 8 == 8) && (v1 == 0 || v1 >> 8 == 8);
+                        edges[n] = (4 * e, [half(v0, limits), half(v1, limits)]);
+                        n += 1;
+                    }
+                    let q0 = (by + 8 * s0) * pl.stride + bx;
+                    if whole && n * 4 >= n_edges + 8 && lf_cols_strip(a, &mut pl.data, q0, pl.stride, 4 * n_edges, &edges[..n]) {
+                        continue;
+                    }
+                    for e in 0..n_edges {
+                        let segs = &tab[e][s0..s0 + 2];
+                        if segs[0] | segs[1] != 0 {
+                            filter_edge(pl, segs, |s| (bx + 4 * e, by + 8 * (s0 + s)), true, limits, simd, avx2);
+                        }
                     }
                 }
+                continue;
+            }
+            for (e, segs) in tab.iter().enumerate().take(n_edges) {
+                if segs[..n_segs].iter().all(|&v| v == 0) {
+                    continue;
+                }
+                let at = |s: usize| if pass == 0 { (bx + 4 * e, by + 8 * s) } else { (bx + 8 * s, by + 4 * e) };
+                filter_edge(pl, &segs[..n_segs], at, pass == 0, limits, simd, avx2);
             }
         }
     }
@@ -258,7 +266,7 @@ fn half(v: u16, limits: &[(i16, i16, i16); 64]) -> Half {
 /// Filtra los tramos de un borde (vertical con `across_x`) segun su `edge_table`, de dos en dos
 /// con AVX2 cuando estan enteros; `at(s)` es la posicion del tramo `s` en el plano.
 fn filter_edge(
-    p: &mut super::frame::Plane,
+    p: &mut Plane,
     segs: &[u16],
     at: impl Fn(usize) -> (usize, usize),
     across_x: bool,
@@ -301,7 +309,7 @@ fn filter_edge(
 
 /// Filtra `n` muestras de un borde: vertical (`across_x`, el borde esta a la izquierda de `x`
 /// y las muestras bajan desde `y`) u horizontal (el borde esta encima de `y`).
-fn filter_segment(p: &mut super::frame::Plane, x: usize, y: usize, across_x: bool, sg: Seg, n: usize, simd: Option<Ssse3>) {
+fn filter_segment(p: &mut Plane, x: usize, y: usize, across_x: bool, sg: Seg, n: usize, simd: Option<Ssse3>) {
     let stride = p.stride;
     if let (Some(t), 8) = (simd, n) {
         let q0 = y * stride + x;

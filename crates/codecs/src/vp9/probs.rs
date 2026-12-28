@@ -117,6 +117,25 @@ impl Probs {
 /// Recuentos de coeficientes: `[tx][plano>0][inter][banda][contexto][valor]`.
 pub type CoefCounts<const N: usize> = [[[[[[u32; N]; 6]; 6]; 2]; 2]; 4];
 
+/// Suma de recuentos de varias columnas de teselas.
+trait Sum {
+    fn sum(&mut self, other: &Self);
+}
+
+impl Sum for u32 {
+    fn sum(&mut self, other: &u32) {
+        *self = self.wrapping_add(*other);
+    }
+}
+
+impl<T: Sum, const N: usize> Sum for [T; N] {
+    fn sum(&mut self, other: &[T; N]) {
+        for (a, b) in self.iter_mut().zip(other) {
+            a.sum(b);
+        }
+    }
+}
+
 /// Recuentos de la seccion 8.3.
 #[derive(Clone, Default)]
 pub struct Counts {
@@ -144,6 +163,62 @@ pub struct Counts {
     pub mv_hp: [[u32; 2]; 2],
     pub token: CoefCounts<3>,
     pub more_coefs: CoefCounts<2>,
+}
+
+impl Counts {
+    pub fn add(&mut self, other: &Counts) {
+        // Sin `..`: un campo nuevo que no se sume no compila.
+        let Counts {
+            intra_mode,
+            uv_mode,
+            partition,
+            interp_filter,
+            inter_mode,
+            tx32,
+            tx16,
+            tx8,
+            is_inter,
+            comp_mode,
+            single_ref,
+            comp_ref,
+            skip,
+            mv_joint,
+            mv_sign,
+            mv_class,
+            mv_class0_bit,
+            mv_class0_fr,
+            mv_class0_hp,
+            mv_bits,
+            mv_fr,
+            mv_hp,
+            token,
+            more_coefs,
+        } = other;
+        self.intra_mode.sum(intra_mode);
+        self.uv_mode.sum(uv_mode);
+        self.partition.sum(partition);
+        self.interp_filter.sum(interp_filter);
+        self.inter_mode.sum(inter_mode);
+        self.tx32.sum(tx32);
+        self.tx16.sum(tx16);
+        self.tx8.sum(tx8);
+        self.is_inter.sum(is_inter);
+        self.comp_mode.sum(comp_mode);
+        self.single_ref.sum(single_ref);
+        self.comp_ref.sum(comp_ref);
+        self.skip.sum(skip);
+        self.mv_joint.sum(mv_joint);
+        self.mv_sign.sum(mv_sign);
+        self.mv_class.sum(mv_class);
+        self.mv_class0_bit.sum(mv_class0_bit);
+        self.mv_class0_fr.sum(mv_class0_fr);
+        self.mv_class0_hp.sum(mv_class0_hp);
+        self.mv_bits.sum(mv_bits);
+        self.mv_fr.sum(mv_fr);
+        self.mv_hp.sum(mv_hp);
+        self.token.sum(token);
+        self.more_coefs.sum(more_coefs);
+    }
 }
 
 // ---------------------------------------------------------------------------------------

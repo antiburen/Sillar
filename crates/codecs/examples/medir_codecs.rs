@@ -4,7 +4,7 @@
 //!
 //! En video se decodifican todos los fotogramas de la pista sin mostrarlos.
 //!
-//! Uso: `cargo run --release -p sillar-codecs --example medir_codecs -- <archivo.webm> audio|video [veces] [fotogramas]`.
+//! Uso: `cargo run --release -p sillar-codecs --example medir_codecs -- <archivo.webm> audio|video [veces] [fotogramas] [hilos]`.
 #![forbid(unsafe_code)]
 
 use sillar_codecs::vp9;
@@ -24,7 +24,8 @@ fn main() -> Result<(), String> {
     let track = probe.tracks.iter().find(|t| t.kind == kind).cloned().ok_or("no hay esa pista")?;
     if track.codec == Codec::Vp9 {
         let max: u64 = args.get(3).and_then(|t| t.parse().ok()).unwrap_or(u64::MAX);
-        return video(&data, track.number, times, max);
+        let threads: usize = args.get(4).and_then(|t| t.parse().ok()).unwrap_or(1);
+        return video(&data, track.number, times, max, threads);
     }
     if track.codec != Codec::Opus {
         return Err(format!("por ahora solo Opus y VP9 (la pista es {:?})", track.codec));
@@ -60,7 +61,7 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-fn video(data: &[u8], track: u64, times: u32, max: u64) -> Result<(), String> {
+fn video(data: &[u8], track: u64, times: u32, max: u64, threads: usize) -> Result<(), String> {
     // El demultiplexor lee de un `Source` con tamano conocido.
     let data = &data.to_vec();
     let (mut frames, mut size) = (0u64, (0, 0));
@@ -69,6 +70,7 @@ fn video(data: &[u8], track: u64, times: u32, max: u64) -> Result<(), String> {
     for _ in 0..times {
         let mut demux = Demuxer::open(data).map_err(|e| e.message())?;
         let mut dec = vp9::Decoder::new();
+        dec.set_threads(threads);
         let mut n = 0;
         while let Some(f) = demux.next(data).map_err(|e| e.message())? {
             if n >= max {
@@ -87,11 +89,12 @@ fn video(data: &[u8], track: u64, times: u32, max: u64) -> Result<(), String> {
     let wall = t0.elapsed().as_secs_f64();
     let cpu = (current_cpu_time().map_err(|e| e.to_string())? - cpu0).as_secs_f64();
     println!(
-        "VP9 {}x{}: {frames} fotogramas en {:.0} ms de reloj y {:.0} ms de CPU: {:.2} ms de CPU por fotograma",
+        "VP9 {}x{}: {frames} fotogramas en {:.0} ms de reloj y {:.0} ms de CPU: {:.2} ms de reloj y {:.2} de CPU por fotograma",
         size.0,
         size.1,
         wall * 1e3,
         cpu * 1e3,
+        wall * 1e3 / frames.max(1) as f64,
         cpu * 1e3 / frames.max(1) as f64
     );
     Ok(())

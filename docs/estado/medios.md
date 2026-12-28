@@ -112,7 +112,11 @@ Pruebas: `cargo test -p sillar-pulse`, `-p sillar-mediahost` (`--test sonido`) y
 últimas levantan su `pipewire` con sumidero nulo en un directorio temporal (sin él se omiten) y `linux_media` necesita una
 ruta desde la que se pueda aislar.
 
-Limitaciones: VP9 es por software y de un solo hilo (ver las cifras en el informe del encargo), sin camino por GPU; la
+VP9 por software reparte cada fotograma de 640x360 o más entre hasta 4 hilos (columnas de teselas en paralelo y filtro
+de bucle por planos detrás), con la misma salida bit a bit que con uno. Con una sola columna de teselas apenas gana (el
+filtro va aparte y la decodificación sigue en un hilo). No hay paralelismo entre fotogramas.
+
+Limitaciones: VP9 es por software, sin camino por GPU; la
 escala de la imagen la hace la CPU; no hay elección de dispositivo de salida ni se sigue un cambio del predeterminado más
 allá de lo que haga el servidor.
 
