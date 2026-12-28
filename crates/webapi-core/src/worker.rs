@@ -38,8 +38,9 @@ pub use worklet::{Payload, start_worklet, stop_worklet, worklet_send, worklet_up
 /// Workers vivos por pagina como maximo.
 pub const MAX_WORKERS: usize = 64;
 /// Heap de JavaScript de cada worker. Los programas de Emscripten sin WebAssembly reservan de
-/// entrada una memoria de 32 MiB (`INITIAL_MEMORY`) ademas de su codigo: con 32 MiB no arrancaban.
-pub const WORKER_HEAP_BYTES: usize = 64 << 20;
+/// entrada una memoria de 32 MiB (`INITIAL_MEMORY`) ademas de su codigo, y sus `ArrayBuffer` cuentan
+/// aqui: quien baja y remezcla video en un worker pasa de 64 MiB. Solo ocupa lo que usa.
+pub const WORKER_HEAP_BYTES: usize = 256 << 20;
 /// Memoria de todos los workers de una pagina juntos, contada segun la usan: el monton de cada uno
 /// (con sus `ArrayBuffer`) y lo que tienen fuera de el (`SharedArrayBuffer`, lienzos, `ImageBitmap`
 /// y `Blob`). La memoria de WebAssembly no: tiene su tope, el del proceso.

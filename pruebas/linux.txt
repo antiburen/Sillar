@@ -100,6 +100,7 @@ sillar --test clear_on_exit | * | compositor userns | abre el navegador: hacen f
 sillar --test clipboard | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test cmdline | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test coord | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
+sillar --test body_chunks | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test cors_headers | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test delivery | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario
 sillar --test dialogs | * | compositor userns | abre el navegador: hacen falta un compositor de Wayland y espacios de usuario

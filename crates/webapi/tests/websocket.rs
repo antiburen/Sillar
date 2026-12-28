@@ -287,3 +287,26 @@ fn un_puerto_vetado_falla_despues_y_sin_conectar() {
     assert_eq!(js(&mut w, "log.join()"), "0,0,error 3,close 1006 false,error 3,close 1006 false");
     assert!(ids(&sh).is_empty(), "{:?}", ids(&sh));
 }
+
+/// Un mensaje que no cabe en el monton no se pierde en silencio: la conexion falla.
+#[test]
+fn a_message_that_does_not_fit_fails_the_connection() {
+    let mut o = WindowOptions { url: "https://example.test/".into(), ..Default::default() };
+    o.limits.heap_bytes = 32 << 20;
+    let (mut w, sh) = window_with("<!DOCTYPE html><body></body>", o);
+    js(
+        &mut w,
+        "var log = [], keep = [], ws = new WebSocket('wss://echo.test/s'); ws.binaryType = 'arraybuffer';
+         ws.onmessage = e => log.push(e.data.byteLength); ws.onerror = () => log.push('error');
+         ws.onclose = e => log.push('close:' + e.code + ':' + e.wasClean + ':' + ws.readyState);",
+    );
+    let id = first_id(&sh);
+    w.ws_notice(id, WsNotice::Opened { protocol: "".into(), extensions: "".into() });
+    js(&mut w, "try { for (;;) keep.push(new ArrayBuffer(65536)) } catch (e) {} 1");
+    w.ws_notice(id, WsNotice::Binary(vec![1; 12 << 20]));
+    w.ws_notice(id, WsNotice::Binary(vec![1; 3]));
+    w.run_tasks(10);
+    js(&mut w, "keep = null; 1");
+    assert_eq!(js(&mut w, "log.join('|')"), "error|close:1006:false:3");
+    assert!(ids(&sh).contains(&format!("abort:{id}")), "{:?}", ids(&sh));
+}

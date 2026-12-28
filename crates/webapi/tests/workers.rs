@@ -923,7 +923,7 @@ fn la_memoria_de_webassembly_de_un_worker_no_cuenta_en_el_total() {
     assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 1), "RangeError");
     js(&mut w, "start(`const m = new WebAssembly.Memory({initial: 16384}); postMessage(m.buffer.byteLength);`);");
     assert_eq!(wait_log(&mut w, &sh, &net, &mut served, 2), "RangeError|1073741824");
-    assert!(budget.worker_bytes() < 128 << 20, "{}", budget.worker_bytes());
+    assert!(budget.worker_bytes() < WORKER_HEAP_BYTES + (64 << 20), "{}", budget.worker_bytes());
 }
 
 #[test]

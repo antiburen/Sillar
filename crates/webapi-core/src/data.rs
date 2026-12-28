@@ -133,8 +133,9 @@ pub fn fill_stream(cx: &Cx, rt: &mut Runtime, s: Value, bytes: BlobBytes) -> Res
             let s = stream.get(rt);
             match bytes {
                 Some(b) if !b.is_empty() => {
-                    let chunk = uint8(cx, rt, &b)?;
-                    stream_enqueue(cx, rt, s, chunk)?;
+                    if let Err(e) = uint8(cx, rt, &b).and_then(|chunk| stream_enqueue(cx, rt, s, chunk)) {
+                        return stream_error(cx, rt, s, e);
+                    }
                 }
                 Some(_) => {}
                 None => {

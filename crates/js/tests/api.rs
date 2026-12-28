@@ -845,6 +845,13 @@ fn monton_con_fondo_comun() {
     assert!(pool.0.load(Ordering::SeqCst) <= 10 * MIB);
     drop(rt);
     assert_eq!(pool.0.load(Ordering::SeqCst), 0);
+
+    // Casi lleno, se entra con margen sobre el limite: una completa a media tarea no lo quita.
+    let pool = Arc::new(Pool(AtomicU64::new(0), 1 << 30));
+    let mut rt = with(&pool, 8 * MIB);
+    ev_in(&mut rt, "var keep = new Uint8Array((8 << 20) - (512 << 10))");
+    let churn = "var out = 'ok'; try { for (let i = 0; i < 64; i++) new Uint8Array(256 << 10) } catch (e) { out = e.name } out";
+    assert_eq!(ev_in(&mut rt, churn), "ok");
 }
 
 /// Una cadena grande pedida al anfitrion con codigo en marcha: la basura se recoge antes de

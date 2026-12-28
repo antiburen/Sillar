@@ -372,9 +372,11 @@ fn body_stream(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
                 Some(ObjData::Response(r)) => std::mem::take(&mut r.partial),
                 _ => Vec::new(),
             };
-            if !partial.is_empty() {
-                let ch = data::uint8(cx, rt, &blocks::join(partial))?;
-                data::stream_enqueue(cx, rt, s, ch)?;
+            if !partial.is_empty()
+                && let Err(e) = data::uint8(cx, rt, &blocks::join(partial)).and_then(|ch| data::stream_enqueue(cx, rt, s, ch))
+            {
+                let id = cx.slot_get(rt, call.this, SLOT_REQUEST)?.as_number().unwrap_or_default();
+                lose(cx, rt, id as RequestId, e)?;
             }
         }
         Body::Failed => {
@@ -1233,9 +1235,25 @@ pub fn on_data(cx: &Cx, rt: &mut Runtime, id: RequestId, bytes: &[u8]) -> Res<()
     }
     let Some(resp) = resp else { return Ok(()) };
     for r in std::iter::once(resp).chain(clones) {
-        if cx.page.borrow().net.inflight.contains_key(&id) {
-            data_for(cx, rt, id, r, bytes)?;
+        if cx.page.borrow().net.inflight.contains_key(&id)
+            && let Err(e) = data_for(cx, rt, id, r, bytes)
+        {
+            return lose(cx, rt, id, e);
         }
+    }
+    Ok(())
+}
+
+/// Un trozo que no se puede entregar (sin memoria) parte el cuerpo: la peticion se corta y sus
+/// respuestas fallan, en vez de seguir sin el.
+fn lose(cx: &Cx, rt: &mut Runtime, id: RequestId, reason: Value) -> Res<()> {
+    let lost = if cx.is_term(reason) { None } else { cx.page.borrow_mut().net.inflight.remove(&id) };
+    let Some(inf) = lost else { return Err(reason) };
+    cx.host().abort_fetch(id);
+    let reason = rt.root(reason);
+    for resp in inf.response.iter().chain(&inf.clones) {
+        let (resp, reason) = (resp.get(rt), reason.get(rt));
+        fail_body(cx, rt, resp, reason)?;
     }
     Ok(())
 }

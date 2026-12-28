@@ -1047,3 +1047,123 @@ fn la_redireccion_opaca_conserva_la_url_pedida() {
     js(&mut w, "1");
     assert_eq!(js(&mut w, "res"), "opaqueredirect,0,https://example.test/dir/salto?a=1,null,0");
 }
+
+/// Un trozo que no cabe en el monton no se salta: el cuerpo falla y la peticion se corta. Antes, el
+/// flujo seguia sin el y daba por buena una respuesta mas corta.
+#[test]
+fn un_trozo_que_no_cabe_falla_el_cuerpo() {
+    // Con `body` ya tomado al llegar el trozo, y tomado despues (lo llegado esperaba fuera del monton).
+    for late in [false, true] {
+        let mut o = WindowOptions { url: "https://example.test/dir/page.html".into(), ..Default::default() };
+        o.limits.heap_bytes = 32 << 20;
+        let (mut w, sh) = window_with("<!DOCTYPE html><body></body>", o);
+        js(
+            &mut w,
+            "var out = '', res, keep = [];
+             var all = async () => { let n = 0; try { for await (const c of res.body) n += c.length; out = 'entero ' + n } catch (e) { out = e.name } };
+             fetch('/a').then(r => { res = r })",
+        );
+        let id = sh.fetches.borrow()[0].0;
+        head_of(&mut w, id, 200);
+        w.run_tasks(10);
+        if !late {
+            js(&mut w, "all()");
+        }
+        js(&mut w, "try { for (;;) keep.push(new ArrayBuffer(65536)) } catch (e) {} 1");
+        w.fetch_data(id, &vec![1; 12 << 20]);
+        if late {
+            js(&mut w, "all()");
+        }
+        w.fetch_data(id, b"despues");
+        w.fetch_finished(id, true);
+        w.run_tasks(10);
+        js(&mut w, "1");
+        assert_eq!(js(&mut w, "out"), "RangeError", "late={late}");
+        assert_eq!(sh.aborted.borrow().as_slice(), [id], "late={late}");
+    }
+}
+
+/// Lo mismo con un cuerpo que ya esta entero (un `Blob`): si no cabe, el flujo falla en vez de
+/// quedarse sin cerrar.
+#[test]
+fn un_cuerpo_entero_que_no_cabe_falla() {
+    let mut o = WindowOptions { url: "https://example.test/dir/page.html".into(), ..Default::default() };
+    o.limits.heap_bytes = 32 << 20;
+    let (mut w, _) = window_with("<!DOCTYPE html><body></body>", o);
+    js(
+        &mut w,
+        "var out = '', keep = [], res = new Response(new Blob([new Uint8Array(12 << 20)]));
+         res.body.getReader().read().then(x => { out = 'leido ' + x.done }, e => { out = e.name });
+         try { for (;;) keep.push(new ArrayBuffer(65536)) } catch (e) {} 1",
+    );
+    w.run_tasks(10);
+    js(&mut w, "1");
+    assert_eq!(js(&mut w, "out"), "RangeError");
+}
+
+/// Las formas de leer un cuerpo que llega a trozos dan todos los bytes y en su orden, con el monton
+/// holgado y casi lleno.
+#[test]
+fn cuerpo_a_trozos_entero_se_lea_como_se_lea() {
+    const HOW: &str = "
+        var keep = [], out = {};
+        const sum = (h, v) => { for (let i = 0; i < v.length; i += 1) h = (h * 31 + v[i]) | 0; return h };
+        const tally = () => { const t = { n: 0, h: 0, add(v) { t.n += v.length; t.h = sum(t.h, v) }, end: () => t.n + ':' + t.h }; return t };
+        const drain = async (stream, t = tally()) => { const g = stream.getReader(); for (;;) { const x = await g.read(); if (x.done) return t.end(); t.add(x.value) } };
+        const ways = {
+          lector: r => drain(r.body),
+          suelta: async r => { const t = tally(); for (;;) { const g = r.body.getReader(); const x = await g.read(); g.releaseLock(); if (x.done) return t.end(); t.add(x.value) } },
+          dos: async r => { const g = r.body.getReader(), t = tally(); for (;;) { const [a, b] = await Promise.all([g.read(), g.read()]); if (a.done) return t.end(); t.add(a.value); if (b.done) return t.end(); t.add(b.value) } },
+          byob: async r => { const g = r.body.getReader({ mode: 'byob' }), t = tally(); let buf = new ArrayBuffer(50000); for (;;) { const x = await g.read(new Uint8Array(buf)); if (x.done) return t.end(); t.add(x.value); buf = x.value.buffer } },
+          iterador: async r => { const t = tally(); for await (const c of r.body) t.add(c); return t.end() },
+          copia: async r => { const c = r.clone(); const [a, b] = await Promise.all([drain(r.body), drain(c.body)]); return a === b ? a : a + '!=' + b },
+          ramas: async r => { const [x, y] = r.body.tee(); const [a, b] = await Promise.all([drain(x), drain(y)]); return a === b ? a : a + '!=' + b },
+          tubo: r => drain(r.body.pipeThrough(new TransformStream())),
+          tarde: async r => { await new Promise(go => { window.go = go }); return drain(r.body) },
+          buffer: async r => { const t = tally(); t.add(new Uint8Array(await r.arrayBuffer())); return t.end() },
+          blob: async r => { const t = tally(); t.add(new Uint8Array(await (await r.blob()).arrayBuffer())); return t.end() },
+        };";
+    let body: Vec<u8> = (0..1_200_000u32).map(|k| (k * 7 + k / 251) as u8).collect();
+    let want = format!("{}:{}", body.len(), body.iter().fold(0i32, |h, b| h.wrapping_mul(31).wrapping_add(i32::from(*b))));
+    let ways = ["lector", "suelta", "dos", "byob", "iterador", "copia", "ramas", "tubo", "tarde", "buffer", "blob", "xhr"];
+    for full in [false, true] {
+        for how in ways {
+            for sizes in [&[262_144, 8192][..], &[8192, 253_952, 1, 16_384]] {
+                let mut o = WindowOptions { url: "https://example.test/dir/page.html".into(), ..Default::default() };
+                o.limits.heap_bytes = 32 << 20;
+                let (mut w, sh) = window_with("<!DOCTYPE html><body></body>", o);
+                js(&mut w, HOW);
+                js(
+                    &mut w,
+                    &if how == "xhr" {
+                        "const x = new XMLHttpRequest(); x.open('GET', '/a'); x.responseType = 'arraybuffer'; x.onload = () => { const t = tally(); t.add(new Uint8Array(x.response)); out.r = t.end() }; x.send()".to_string()
+                    } else {
+                        format!("fetch('/a').then(ways['{how}']).then(v => {{ out.r = v }}, e => {{ out.r = String(e) }})")
+                    },
+                );
+                let id = sh.fetches.borrow()[0].0;
+                head_of(&mut w, id, 200);
+                w.run_tasks(10);
+                if full {
+                    // Lleno salvo un octavo, que queda en basura y en el margen.
+                    js(&mut w, "for (let i = 0; i < 448; i++) keep.push(new ArrayBuffer(65536)); 1");
+                }
+                let (mut at, mut i) = (0, 0);
+                while at < body.len() {
+                    let n = sizes[i % sizes.len()].min(body.len() - at);
+                    w.fetch_data(id, &body[at..at + n]);
+                    (at, i) = (at + n, i + 1);
+                    // Unas veces se lee entre trozo y trozo y otras se acumulan.
+                    if i % 3 == 0 {
+                        w.run_tasks(10);
+                    }
+                }
+                w.fetch_finished(id, true);
+                js(&mut w, "window.go && go(); 1");
+                w.run_tasks(100);
+                js(&mut w, "1");
+                assert_eq!(js(&mut w, "out.r"), want, "{how} full={full} {sizes:?}");
+            }
+        }
+    }
+}

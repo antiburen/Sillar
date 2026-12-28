@@ -2132,6 +2132,11 @@ impl Heap {
 
     /// Tras una completa, devuelve al fondo lo que sobra.
     pub fn trim_lease(&mut self) {
+        // Casi lleno, se entro con un margen sobre el limite: recortarlo a media tarea dejaria sin
+        // sitio al script y a lo que el anfitrion le esta entregando.
+        if self.bytes > self.base_limit - self.base_limit / 8 {
+            return;
+        }
         let Some(l) = &mut self.lease else { return };
         let want = (self.bytes + LEASE_RESERVE).next_multiple_of(LEASE_CHUNK).min(self.base_limit + LEASE_RESERVE);
         if want < l.taken {

@@ -223,6 +223,19 @@ fn construct(cx: &Cx, rt: &mut Runtime, call: &CallInfo) -> HostResult {
     Ok(obj)
 }
 
+/// Un mensaje que no cabe en memoria no se salta en silencio: la conexion se da por fallida.
+fn lost(cx: &Cx, rt: &mut Runtime, id: WsId, obj: Value, reason: Value) -> Res<()> {
+    if cx.is_term(reason) {
+        return Err(reason);
+    }
+    cx.host().ws_abort(id);
+    if let Some(d) = ws_of(cx, rt, obj) {
+        with_ws(cx, d, |w| w.ready = 2);
+    }
+    fail_later(cx, rt, obj);
+    Ok(())
+}
+
 /// Lo que el integrador cuenta de una conexion.
 #[doc(hidden)] // interno de sillar-webapi
 pub fn on_notice(cx: &Cx, rt: &mut Runtime, id: WsId, n: WsNotice) -> Res<()> {
@@ -245,19 +258,24 @@ pub fn on_notice(cx: &Cx, rt: &mut Runtime, id: WsId, n: WsNotice) -> Res<()> {
             if ready != 1 {
                 return Ok(());
             }
-            let Ok(v) = rt.string(&s) else { return fire_plain(cx, rt, root, "error") };
-            fire_message(cx, rt, root, "message", v, &origin, "")
+            match rt.string(&s) {
+                Ok(v) => fire_message(cx, rt, root, "message", v, &origin, ""),
+                Err(e) => lost(cx, rt, id, root, cx.jerr(e)),
+            }
         }
         WsNotice::Binary(b) => {
             if ready != 1 {
                 return Ok(());
             }
             let v = if blob {
-                data::new_blob(cx, rt, BlobData { bytes: b.into(), ty: String::new(), file: None, path: None })?
+                data::new_blob(cx, rt, BlobData { bytes: b.into(), ty: String::new(), file: None, path: None })
             } else {
-                rt.array_buffer(&b).map_err(|e| cx.jerr(e))?
+                rt.array_buffer(&b).map_err(|e| cx.jerr(e))
             };
-            fire_message(cx, rt, root, "message", v, &origin, "")
+            match v {
+                Ok(v) => fire_message(cx, rt, root, "message", v, &origin, ""),
+                Err(e) => lost(cx, rt, id, root, e),
+            }
         }
         WsNotice::Sent(n) => {
             with_ws(cx, d, |w| w.buffered = w.buffered.saturating_sub(n));
